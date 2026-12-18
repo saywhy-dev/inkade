@@ -14,19 +14,19 @@ import type {
   UpsertEntityPropertySchemaInput,
 } from "@inkade/core";
 import {
-  attachEntityTagEndpoint,
-  deletePropertySchemaEndpoint,
-  detachEntityTagEndpoint,
-  discoverSchemaEndpoint,
-  listEntityAttachmentsEndpoint,
-  listEntityTagsEndpoint,
-  listPropertySchemasEndpoint,
+  ATTACH_ENTITY_TAG_ENDPOINT,
+  DELETE_PROPERTY_SCHEMA_ENDPOINT,
+  DETACH_ENTITY_TAG_ENDPOINT,
+  DISCOVER_SCHEMA_ENDPOINT,
+  LIST_ENTITY_ATTACHMENTS_ENDPOINT,
+  LIST_ENTITY_TAGS_ENDPOINT,
+  LIST_PROPERTY_SCHEMAS_ENDPOINT,
   POST_ATTACHMENT_BIND_ENDPOINT,
   POST_ATTACHMENT_UNBIND_ENDPOINT,
-  putPropertySchemaEndpoint,
-  queryEntitiesEndpoint,
-  replaceEntityTagsEndpoint,
-  resolveGuidanceEndpoint,
+  PUT_PROPERTY_SCHEMA_ENDPOINT,
+  QUERY_ENTITIES_ENDPOINT,
+  REPLACE_ENTITY_TAGS_ENDPOINT,
+  RESOLVE_GUIDANCE_ENDPOINT,
   type DiscoverGuidanceMetaItem as CoreDiscoverGuidanceMetaItem,
   type DiscoverSchemaInput as CoreDiscoverSchemaInput,
   type DiscoverSchemaResponse as CoreDiscoverSchemaResponse,
@@ -85,7 +85,7 @@ export interface GuidanceResource {
 export function createEntityTagsResource(transport: InkadeHttpTransport): EntityTagsResource {
   return {
     async list(params = {}) {
-      const res = await transport.requestContract(listEntityTagsEndpoint, {
+      const res = await transport.requestContract(LIST_ENTITY_TAGS_ENDPOINT, {
         query: {
           entityType: params.entityType,
           entityId: params.entityId,
@@ -97,16 +97,16 @@ export function createEntityTagsResource(transport: InkadeHttpTransport): Entity
     },
 
     async attach(input) {
-      const res = await transport.requestContract(attachEntityTagEndpoint, { body: input });
+      const res = await transport.requestContract(ATTACH_ENTITY_TAG_ENDPOINT, { body: input });
       return res.tag;
     },
 
     async detach(input) {
-      await transport.requestContract(detachEntityTagEndpoint, { body: input });
+      await transport.requestContract(DETACH_ENTITY_TAG_ENDPOINT, { body: input });
     },
 
     async replace(targetType, targetId, tags) {
-      const res = await transport.requestContract(replaceEntityTagsEndpoint, {
+      const res = await transport.requestContract(REPLACE_ENTITY_TAGS_ENDPOINT, {
         body: { targetType, targetId, tags },
       });
       return res.tags;
@@ -119,7 +119,7 @@ export function createEntityAttachmentsResource(
 ): EntityAttachmentsResource {
   return {
     async list(params = {}) {
-      const res = await transport.requestContract(listEntityAttachmentsEndpoint, {
+      const res = await transport.requestContract(LIST_ENTITY_ATTACHMENTS_ENDPOINT, {
         query: {
           entityType: params.entityType,
           entityId: params.entityId,
@@ -151,7 +151,7 @@ export function createPropertySchemasResource(
 ): PropertySchemasResource {
   return {
     async list(params = {}) {
-      const res = await transport.requestContract(listPropertySchemasEndpoint, {
+      const res = await transport.requestContract(LIST_PROPERTY_SCHEMAS_ENDPOINT, {
         query: {
           entityType: params.entityType,
           scopeType: params.scopeType,
@@ -162,12 +162,12 @@ export function createPropertySchemasResource(
     },
 
     async upsert(input) {
-      const res = await transport.requestContract(putPropertySchemaEndpoint, { body: input });
+      const res = await transport.requestContract(PUT_PROPERTY_SCHEMA_ENDPOINT, { body: input });
       return res.schema;
     },
 
     async delete(schemaId) {
-      await transport.requestContract(deletePropertySchemaEndpoint, {
+      await transport.requestContract(DELETE_PROPERTY_SCHEMA_ENDPOINT, {
         params: { id: schemaId },
       });
     },
@@ -177,11 +177,11 @@ export function createPropertySchemasResource(
 export function createEntitiesResource(transport: InkadeHttpTransport): EntitiesResource {
   return {
     query(input) {
-      return transport.requestContract(queryEntitiesEndpoint, { body: input });
+      return transport.requestContract(QUERY_ENTITIES_ENDPOINT, { body: input });
     },
 
     discoverSchema(input = {}) {
-      return transport.requestContract(discoverSchemaEndpoint, {
+      return transport.requestContract(DISCOVER_SCHEMA_ENDPOINT, {
         query: {
           spaceId: input.spaceId,
           projectId: input.projectId,
@@ -198,7 +198,7 @@ export function createEntitiesResource(transport: InkadeHttpTransport): Entities
 export function createGuidanceResource(transport: InkadeHttpTransport): GuidanceResource {
   return {
     resolve(input = {}) {
-      return transport.requestContract(resolveGuidanceEndpoint, {
+      return transport.requestContract(RESOLVE_GUIDANCE_ENDPOINT, {
         query: {
           spaceId: input.spaceId,
           projectId: input.projectId,

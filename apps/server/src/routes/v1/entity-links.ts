@@ -1,9 +1,9 @@
 import type { Hono } from "hono";
 import {
-  createEntityLinkEndpoint,
-  deleteEntityLinkEndpoint,
-  listEntityLinksEndpoint,
-  updateEntityLinkEndpoint,
+  CREATE_ENTITY_LINK_ENDPOINT,
+  DELETE_ENTITY_LINK_ENDPOINT,
+  LIST_ENTITY_LINKS_ENDPOINT,
+  UPDATE_ENTITY_LINK_ENDPOINT,
 } from "@inkade/core/contracts";
 import {
   createEntityLinkInputSchema,
@@ -75,7 +75,7 @@ export function registerEntityLinkRoutes(
   const { commandPipeline } = services;
 
   router.get(
-    v1Subpath(listEntityLinksEndpoint),
+    v1Subpath(LIST_ENTITY_LINKS_ENDPOINT),
     validateContractQuery(listEntityLinksRouteQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
@@ -83,12 +83,12 @@ export function registerEntityLinkRoutes(
         ...query,
         includeUnresolved: query.includeUnresolved ?? true,
       });
-      return contractJson(c, listEntityLinksEndpoint, { links });
+      return contractJson(c, LIST_ENTITY_LINKS_ENDPOINT, { links });
     },
   );
 
   router.post(
-    v1Subpath(createEntityLinkEndpoint),
+    v1Subpath(CREATE_ENTITY_LINK_ENDPOINT),
     validateContractJson(createEntityLinkInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -97,12 +97,12 @@ export function registerEntityLinkRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return contractJson(c, createEntityLinkEndpoint, result, 201);
+      return contractJson(c, CREATE_ENTITY_LINK_ENDPOINT, result, 201);
     },
   );
 
   router.patch(
-    v1Subpath(updateEntityLinkEndpoint),
+    v1Subpath(UPDATE_ENTITY_LINK_ENDPOINT),
     validateContractParam(entityLinkIdParamSchema),
     validateContractJson(updateEntityLinkInputSchema),
     async (c) => {
@@ -117,7 +117,7 @@ export function registerEntityLinkRoutes(
           },
           c.get("execCtx"),
         );
-        return contractJson(c, updateEntityLinkEndpoint, result);
+        return contractJson(c, UPDATE_ENTITY_LINK_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Entity link "${linkId}" not found`);
       }
@@ -125,7 +125,7 @@ export function registerEntityLinkRoutes(
   );
 
   router.delete(
-    v1Subpath(deleteEntityLinkEndpoint),
+    v1Subpath(DELETE_ENTITY_LINK_ENDPOINT),
     validateContractParam(entityLinkIdParamSchema),
     async (c) => {
       const linkId = c.req.valid("param").id;
@@ -136,7 +136,7 @@ export function registerEntityLinkRoutes(
           { linkId },
           c.get("execCtx"),
         );
-        return contractJson(c, deleteEntityLinkEndpoint, result);
+        return contractJson(c, DELETE_ENTITY_LINK_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Entity link "${linkId}" not found`);
       }

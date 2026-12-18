@@ -7,10 +7,10 @@ import type {
   UpdateEntityLinkInput,
 } from "@inkade/core";
 import {
-  createEntityLinkEndpoint,
-  deleteEntityLinkEndpoint,
-  listEntityLinksEndpoint,
-  updateEntityLinkEndpoint,
+  CREATE_ENTITY_LINK_ENDPOINT,
+  DELETE_ENTITY_LINK_ENDPOINT,
+  LIST_ENTITY_LINKS_ENDPOINT,
+  UPDATE_ENTITY_LINK_ENDPOINT,
   type ListEntityLinksQueryInput,
 } from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
@@ -37,7 +37,7 @@ export function createEntityLinksResource(transport: InkadeHttpTransport): Entit
   const list = async (
     params: ListEntityLinksQueryInput = {},
   ): Promise<readonly EntityLinkRecord[]> => {
-    const res = await transport.requestContract(listEntityLinksEndpoint, {
+    const res = await transport.requestContract(LIST_ENTITY_LINKS_ENDPOINT, {
       query: {
         srcType: params.srcType,
         srcId: params.srcId,
@@ -75,12 +75,12 @@ export function createEntityLinksResource(transport: InkadeHttpTransport): Entit
     },
 
     async create(input) {
-      const res = await transport.requestContract(createEntityLinkEndpoint, { body: input });
+      const res = await transport.requestContract(CREATE_ENTITY_LINK_ENDPOINT, { body: input });
       return res.link;
     },
 
     async update(linkId, input) {
-      const res = await transport.requestContract(updateEntityLinkEndpoint, {
+      const res = await transport.requestContract(UPDATE_ENTITY_LINK_ENDPOINT, {
         params: { id: linkId },
         body: input,
       });
@@ -88,7 +88,7 @@ export function createEntityLinksResource(transport: InkadeHttpTransport): Entit
     },
 
     async delete(linkId) {
-      await transport.requestContract(deleteEntityLinkEndpoint, {
+      await transport.requestContract(DELETE_ENTITY_LINK_ENDPOINT, {
         params: { id: linkId },
       });
     },

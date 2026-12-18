@@ -11,7 +11,7 @@ import {
   MOBILE_CAPTURE_SOURCES,
   buildCaptureSourceMeta,
   extractCaptureSourceMeta,
-  handoffDocumentEndpoint,
+  HANDOFF_DOCUMENT_ENDPOINT,
   hasControlledCaptureSourceKeys,
   hasMobileCaptureSource,
   isCaptureOriginGroup,
@@ -221,18 +221,18 @@ describe("capture-source Zod-free contracts", () => {
     expect(matchesCaptureOriginFilter(null, {})).toBe(true);
   });
 
-  test("defines Zod-free handoffDocumentEndpoint descriptor and wire shapes", () => {
+  test("defines Zod-free HANDOFF_DOCUMENT_ENDPOINT descriptor and wire shapes", () => {
     expect(DOCUMENT_HANDOFF_ACTIONS).toEqual([
       "move_to_target",
       "convert_to_article",
       "append_to_outline",
     ]);
-    expect(handoffDocumentEndpoint).toEqual({
+    expect(HANDOFF_DOCUMENT_ENDPOINT).toEqual({
       method: "POST",
       path: "/api/v1/documents/:id/handoff",
       statuses: [200],
     });
-    expect(JSON.stringify(handoffDocumentEndpoint)).not.toContain("zod");
+    expect(JSON.stringify(HANDOFF_DOCUMENT_ENDPOINT)).not.toContain("zod");
 
     const handoffBody: HandoffDocumentInput = {
       action: "move_to_target",
@@ -240,7 +240,7 @@ describe("capture-source Zod-free contracts", () => {
       targetProjectId: asProjectId("prj_1"),
       expectedVersion: 2,
     };
-    const request: ContractRequestInput<typeof handoffDocumentEndpoint> = {
+    const request: ContractRequestInput<typeof HANDOFF_DOCUMENT_ENDPOINT> = {
       params: { id: asDocumentId("doc_1") },
       body: handoffBody,
     };

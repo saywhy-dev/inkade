@@ -1,15 +1,15 @@
 import type { Hono } from "hono";
 import {
-  batchOutlineNodesEndpoint,
-  createOutlineNodeEndpoint,
-  deleteOutlineNodeEndpoint,
-  listDocumentNodesEndpoint,
-  mirrorOutlineNodeEndpoint,
-  moveOutlineNodeEndpoint,
-  promoteOutlineNodeEndpoint,
-  rolloverOutlineNodesEndpoint,
-  searchOutlineNodesEndpoint,
-  updateOutlineNodeEndpoint,
+  BATCH_OUTLINE_NODES_ENDPOINT,
+  CREATE_OUTLINE_NODE_ENDPOINT,
+  DELETE_OUTLINE_NODE_ENDPOINT,
+  LIST_DOCUMENT_NODES_ENDPOINT,
+  MIRROR_OUTLINE_NODE_ENDPOINT,
+  MOVE_OUTLINE_NODE_ENDPOINT,
+  PROMOTE_OUTLINE_NODE_ENDPOINT,
+  ROLLOVER_OUTLINE_NODES_ENDPOINT,
+  SEARCH_OUTLINE_NODES_ENDPOINT,
+  UPDATE_OUTLINE_NODE_ENDPOINT,
 } from "@inkade/core/contracts";
 import {
   batchOutlineNodesInputSchema,
@@ -212,16 +212,16 @@ export function registerOutlineRoutes(
   const { commandPipeline } = services;
 
   router.get(
-    v1Subpath(listDocumentNodesEndpoint),
+    v1Subpath(LIST_DOCUMENT_NODES_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     async (c) => {
       const nodes = await services.outline.listNodes(c.get("principal"), c.req.valid("param").id);
-      return contractJson(c, listDocumentNodesEndpoint, { nodes });
+      return contractJson(c, LIST_DOCUMENT_NODES_ENDPOINT, { nodes });
     },
   );
 
   router.post(
-    v1Subpath(createOutlineNodeEndpoint),
+    v1Subpath(CREATE_OUTLINE_NODE_ENDPOINT),
     validateContractJson(createOutlineNodeInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -230,12 +230,12 @@ export function registerOutlineRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return contractJson(c, createOutlineNodeEndpoint, result, 201);
+      return contractJson(c, CREATE_OUTLINE_NODE_ENDPOINT, result, 201);
     },
   );
 
   router.post(
-    v1Subpath(batchOutlineNodesEndpoint),
+    v1Subpath(BATCH_OUTLINE_NODES_ENDPOINT),
     validateContractJson(batchOutlineNodesInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -244,12 +244,12 @@ export function registerOutlineRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return contractJson(c, batchOutlineNodesEndpoint, result);
+      return contractJson(c, BATCH_OUTLINE_NODES_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(rolloverOutlineNodesEndpoint),
+    v1Subpath(ROLLOVER_OUTLINE_NODES_ENDPOINT),
     validateContractJson(rolloverOutlineNodesBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -258,22 +258,22 @@ export function registerOutlineRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return contractJson(c, rolloverOutlineNodesEndpoint, result);
+      return contractJson(c, ROLLOVER_OUTLINE_NODES_ENDPOINT, result);
     },
   );
 
   router.get(
-    v1Subpath(searchOutlineNodesEndpoint),
+    v1Subpath(SEARCH_OUTLINE_NODES_ENDPOINT),
     validateContractQuery(outlineNodeSearchQuerySchema),
     async (c) => {
       const { q, limit } = c.req.valid("query");
       const matches = await services.outline.searchWorkspaceNodes(c.get("principal"), q, limit);
-      return contractJson(c, searchOutlineNodesEndpoint, { matches });
+      return contractJson(c, SEARCH_OUTLINE_NODES_ENDPOINT, { matches });
     },
   );
 
   router.post(
-    v1Subpath(mirrorOutlineNodeEndpoint),
+    v1Subpath(MIRROR_OUTLINE_NODE_ENDPOINT),
     validateContractParam(outlineNodeIdParamSchema),
     validateContractJson(createMirrorNodeInputSchema),
     async (c) => {
@@ -283,12 +283,12 @@ export function registerOutlineRoutes(
         { nodeId: c.req.valid("param").id, input: c.req.valid("json") },
         c.get("execCtx"),
       );
-      return contractJson(c, mirrorOutlineNodeEndpoint, result, 201);
+      return contractJson(c, MIRROR_OUTLINE_NODE_ENDPOINT, result, 201);
     },
   );
 
   router.patch(
-    v1Subpath(updateOutlineNodeEndpoint),
+    v1Subpath(UPDATE_OUTLINE_NODE_ENDPOINT),
     validateContractParam(outlineNodeIdParamSchema),
     validateContractJson(updateOutlineNodeInputSchema),
     async (c) => {
@@ -301,12 +301,12 @@ export function registerOutlineRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, updateOutlineNodeEndpoint, result);
+      return contractJson(c, UPDATE_OUTLINE_NODE_ENDPOINT, result);
     },
   );
 
   router.delete(
-    v1Subpath(deleteOutlineNodeEndpoint),
+    v1Subpath(DELETE_OUTLINE_NODE_ENDPOINT),
     validateContractParam(outlineNodeIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -315,12 +315,12 @@ export function registerOutlineRoutes(
         { nodeId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return contractJson(c, deleteOutlineNodeEndpoint, result);
+      return contractJson(c, DELETE_OUTLINE_NODE_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(moveOutlineNodeEndpoint),
+    v1Subpath(MOVE_OUTLINE_NODE_ENDPOINT),
     validateContractParam(outlineNodeIdParamSchema),
     validateContractJson(moveOutlineNodeInputSchema),
     async (c) => {
@@ -330,12 +330,12 @@ export function registerOutlineRoutes(
         { nodeId: c.req.valid("param").id, input: c.req.valid("json") },
         c.get("execCtx"),
       );
-      return contractJson(c, moveOutlineNodeEndpoint, result);
+      return contractJson(c, MOVE_OUTLINE_NODE_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(promoteOutlineNodeEndpoint),
+    v1Subpath(PROMOTE_OUTLINE_NODE_ENDPOINT),
     validateContractParam(outlineNodeIdParamSchema),
     validateContractJson(promoteOutlineNodeBodySchema),
     async (c) => {
@@ -348,7 +348,7 @@ export function registerOutlineRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, promoteOutlineNodeEndpoint, result, 201);
+      return contractJson(c, PROMOTE_OUTLINE_NODE_ENDPOINT, result, 201);
     },
   );
 }

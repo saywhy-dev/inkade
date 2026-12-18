@@ -41,7 +41,7 @@ export interface HandoffDocumentResponse {
   readonly sourceLink: EntityLinkRecord | null;
 }
 
-export const handoffDocumentEndpoint = defineEndpointDescriptor<
+export const HANDOFF_DOCUMENT_ENDPOINT = defineEndpointDescriptor<
   "POST",
   "/api/v1/documents/:id/handoff",
   { readonly id: DocumentId },

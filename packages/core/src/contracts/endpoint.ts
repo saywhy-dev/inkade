@@ -151,6 +151,19 @@ export function defineEndpointDescriptor<
   };
 }
 
+/**
+ * Derives a `RouteContractManifestEntry` from a runtime descriptor without duplicating `method`/`path`.
+ */
+export function manifestEntry(
+  descriptor: AnyEndpointDescriptor,
+  category: EndpointContractCategory = "json_contract",
+  reason?: string,
+): RouteContractManifestEntry {
+  return reason === undefined
+    ? { method: descriptor.method, path: descriptor.path, category }
+    : { method: descriptor.method, path: descriptor.path, category, reason };
+}
+
 const PATH_PARAM_PATTERN = /:([A-Za-z0-9_]+)/g;
 
 /**

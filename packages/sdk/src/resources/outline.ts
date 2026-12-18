@@ -10,16 +10,16 @@ import type {
   UpdateOutlineNodeInput,
 } from "@inkade/core";
 import {
-  batchOutlineNodesEndpoint,
-  createOutlineNodeEndpoint,
-  deleteOutlineNodeEndpoint,
-  listDocumentNodesEndpoint,
-  mirrorOutlineNodeEndpoint,
-  moveOutlineNodeEndpoint,
-  promoteOutlineNodeEndpoint,
-  rolloverOutlineNodesEndpoint,
-  searchOutlineNodesEndpoint,
-  updateOutlineNodeEndpoint,
+  BATCH_OUTLINE_NODES_ENDPOINT,
+  CREATE_OUTLINE_NODE_ENDPOINT,
+  DELETE_OUTLINE_NODE_ENDPOINT,
+  LIST_DOCUMENT_NODES_ENDPOINT,
+  MIRROR_OUTLINE_NODE_ENDPOINT,
+  MOVE_OUTLINE_NODE_ENDPOINT,
+  PROMOTE_OUTLINE_NODE_ENDPOINT,
+  ROLLOVER_OUTLINE_NODES_ENDPOINT,
+  SEARCH_OUTLINE_NODES_ENDPOINT,
+  UPDATE_OUTLINE_NODE_ENDPOINT,
   type CreateMirrorNodeResponse as CoreCreateMirrorNodeResponse,
   type OutlineBatchRequestOptions as CoreOutlineBatchRequestOptions,
   type PromoteOutlineNodeInput as CorePromoteOutlineNodeInput,
@@ -109,7 +109,7 @@ function requestOutlineBatch(
   options?: OutlineBatchRequestOptions,
 ): Promise<BatchOutlineNodesResult> {
   return transport.requestContract(
-    batchOutlineNodesEndpoint,
+    BATCH_OUTLINE_NODES_ENDPOINT,
     { body: input },
     options?.keepalive ? { keepalive: true } : undefined,
   );
@@ -200,14 +200,14 @@ export interface OutlineNodesResource {
 export function createOutlineNodesResource(transport: InkadeHttpTransport): OutlineNodesResource {
   return {
     async list(documentId) {
-      const res = await transport.requestContract(listDocumentNodesEndpoint, {
+      const res = await transport.requestContract(LIST_DOCUMENT_NODES_ENDPOINT, {
         params: { id: documentId },
       });
       return res.nodes;
     },
 
     async search(query, limit) {
-      const res = await transport.requestContract(searchOutlineNodesEndpoint, {
+      const res = await transport.requestContract(SEARCH_OUTLINE_NODES_ENDPOINT, {
         query: { q: query, limit },
       });
       return res.matches;
@@ -216,7 +216,7 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
     batch: (input, options) => executeOutlineBatch(transport, input, options),
 
     async create(input) {
-      const res = await transport.requestContract(createOutlineNodeEndpoint, {
+      const res = await transport.requestContract(CREATE_OUTLINE_NODE_ENDPOINT, {
         body: {
           parentNodeId: null,
           checked: null,
@@ -229,7 +229,7 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
     },
 
     async update(nodeId, input) {
-      const res = await transport.requestContract(updateOutlineNodeEndpoint, {
+      const res = await transport.requestContract(UPDATE_OUTLINE_NODE_ENDPOINT, {
         params: { id: nodeId },
         body: input,
       });
@@ -237,14 +237,14 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
     },
 
     async delete(nodeId) {
-      const res = await transport.requestContract(deleteOutlineNodeEndpoint, {
+      const res = await transport.requestContract(DELETE_OUTLINE_NODE_ENDPOINT, {
         params: { id: nodeId },
       });
       return res.deleted;
     },
 
     async move(nodeId, input) {
-      const res = await transport.requestContract(moveOutlineNodeEndpoint, {
+      const res = await transport.requestContract(MOVE_OUTLINE_NODE_ENDPOINT, {
         params: { id: nodeId },
         body: input,
       });
@@ -252,21 +252,21 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
     },
 
     async rollover(fromDocumentId, toDocumentId) {
-      const res = await transport.requestContract(rolloverOutlineNodesEndpoint, {
+      const res = await transport.requestContract(ROLLOVER_OUTLINE_NODES_ENDPOINT, {
         body: { fromDocumentId, toDocumentId },
       });
       return res.nodes;
     },
 
     promote(nodeId, input) {
-      return transport.requestContract(promoteOutlineNodeEndpoint, {
+      return transport.requestContract(PROMOTE_OUTLINE_NODE_ENDPOINT, {
         params: { id: nodeId },
         body: input,
       });
     },
 
     mirror(nodeId, input) {
-      return transport.requestContract(mirrorOutlineNodeEndpoint, {
+      return transport.requestContract(MIRROR_OUTLINE_NODE_ENDPOINT, {
         params: { id: nodeId },
         body: input,
       });

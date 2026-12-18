@@ -9,30 +9,30 @@ import {
   type PropertySchemaValidationResult,
 } from "@inkade/core";
 import {
-  attestDocumentEndpoint,
-  batchTriageDocumentsEndpoint,
-  createDocumentEndpoint,
-  deleteDocumentEndpoint,
-  ensureDailyDocumentEndpoint,
-  getDailyDocumentEndpoint,
-  getDocumentEndpoint,
-  getDocumentGraphEndpoint,
-  getDocumentRevisionDiffEndpoint,
-  getRelatedDocumentsEndpoint,
-  handoffDocumentEndpoint,
-  linkDocumentTargetEndpoint,
-  listDocumentBacklinksEndpoint,
-  listDocumentNodesEndpoint,
-  listDocumentRevisionsEndpoint,
-  listDocumentUnlinkedMentionsEndpoint,
-  listDocumentsEndpoint,
-  patchDocumentSectionEndpoint,
-  readAgentUpdateDocumentEndpoint,
-  restoreDocumentEndpoint,
-  restoreDocumentRevisionEndpoint,
-  scaffoldDocumentEndpoint,
-  trashDocumentEndpoint,
-  updateDocumentEndpoint,
+  ATTEST_DOCUMENT_ENDPOINT,
+  BATCH_TRIAGE_DOCUMENTS_ENDPOINT,
+  CREATE_DOCUMENT_ENDPOINT,
+  DELETE_DOCUMENT_ENDPOINT,
+  ENSURE_DAILY_DOCUMENT_ENDPOINT,
+  GET_DAILY_DOCUMENT_ENDPOINT,
+  GET_DOCUMENT_ENDPOINT,
+  GET_DOCUMENT_GRAPH_ENDPOINT,
+  GET_DOCUMENT_REVISION_DIFF_ENDPOINT,
+  GET_RELATED_DOCUMENTS_ENDPOINT,
+  HANDOFF_DOCUMENT_ENDPOINT,
+  LINK_DOCUMENT_TARGET_ENDPOINT,
+  LIST_DOCUMENT_BACKLINKS_ENDPOINT,
+  LIST_DOCUMENT_NODES_ENDPOINT,
+  LIST_DOCUMENT_REVISIONS_ENDPOINT,
+  LIST_DOCUMENT_UNLINKED_MENTIONS_ENDPOINT,
+  LIST_DOCUMENTS_ENDPOINT,
+  PATCH_DOCUMENT_SECTION_ENDPOINT,
+  READ_AGENT_UPDATE_DOCUMENT_ENDPOINT,
+  RESTORE_DOCUMENT_ENDPOINT,
+  RESTORE_DOCUMENT_REVISION_ENDPOINT,
+  SCAFFOLD_DOCUMENT_ENDPOINT,
+  TRASH_DOCUMENT_ENDPOINT,
+  UPDATE_DOCUMENT_ENDPOINT,
   type DailyOutlineResponse,
 } from "@inkade/core/contracts";
 import {
@@ -390,31 +390,31 @@ function registerDocumentReadRoutes(
   services: InkadeServices,
 ): void {
   router.get(
-    v1Subpath(listDocumentsEndpoint),
+    v1Subpath(LIST_DOCUMENTS_ENDPOINT),
     validateContractQuery(listDocumentsQuerySchema),
     async (c) => {
       const result = await services.document.listDocumentsPage(
         c.get("principal"),
         c.req.valid("query"),
       );
-      return contractJson(c, listDocumentsEndpoint, result);
+      return contractJson(c, LIST_DOCUMENTS_ENDPOINT, result);
     },
   );
 
   router.get(
-    v1Subpath(getDailyDocumentEndpoint),
+    v1Subpath(GET_DAILY_DOCUMENT_ENDPOINT),
     validateContractParam(dailyDateParamSchema),
     async (c) => {
       const result = await services.outline.getDailyOutline(
         c.get("principal"),
         c.req.valid("param").date,
       );
-      return contractJson(c, getDailyDocumentEndpoint, result);
+      return contractJson(c, GET_DAILY_DOCUMENT_ENDPOINT, result);
     },
   );
 
   router.get(
-    v1Subpath(getDocumentEndpoint),
+    v1Subpath(GET_DOCUMENT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     async (c) => {
       const principal = c.get("principal");
@@ -425,7 +425,7 @@ function registerDocumentReadRoutes(
           : undefined;
       const trustTier = deriveDocumentTrustTier(document);
       const untrustedDataNotice = buildUntrustedDataNotice(trustTier, document.sourceMeta);
-      return contractJson(c, getDocumentEndpoint, {
+      return contractJson(c, GET_DOCUMENT_ENDPOINT, {
         ...(nodes ? { document, nodes } : { document }),
         trustTier,
         ...(untrustedDataNotice ? { untrustedDataNotice } : {}),
@@ -434,7 +434,7 @@ function registerDocumentReadRoutes(
   );
 
   router.get(
-    v1Subpath(listDocumentRevisionsEndpoint),
+    v1Subpath(LIST_DOCUMENT_REVISIONS_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractQuery(listRevisionsQuerySchema),
     async (c) => {
@@ -443,12 +443,12 @@ function registerDocumentReadRoutes(
         c.req.valid("param").id,
         c.req.valid("query"),
       );
-      return contractJson(c, listDocumentRevisionsEndpoint, { revisions });
+      return contractJson(c, LIST_DOCUMENT_REVISIONS_ENDPOINT, { revisions });
     },
   );
 
   router.get(
-    v1Subpath(getDocumentRevisionDiffEndpoint),
+    v1Subpath(GET_DOCUMENT_REVISION_DIFF_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractQuery(revisionDiffQuerySchema),
     async (c) => {
@@ -459,7 +459,7 @@ function registerDocumentReadRoutes(
         from,
         to,
       );
-      return contractJson(c, getDocumentRevisionDiffEndpoint, diff);
+      return contractJson(c, GET_DOCUMENT_REVISION_DIFF_ENDPOINT, diff);
     },
   );
 }
@@ -472,7 +472,7 @@ function registerDocumentCrudRoutes(
   const { commandPipeline } = services;
 
   router.post(
-    v1Subpath(createDocumentEndpoint),
+    v1Subpath(CREATE_DOCUMENT_ENDPOINT),
     validateContractJson(createDocumentInputSchema),
     async (c) => {
       const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
@@ -489,12 +489,12 @@ function registerDocumentCrudRoutes(
         c.get("execCtx"),
       );
       const { replayed, ...body } = outcome;
-      return contractJson(c, createDocumentEndpoint, body, replayed ? 200 : 201);
+      return contractJson(c, CREATE_DOCUMENT_ENDPOINT, body, replayed ? 200 : 201);
     },
   );
 
   router.post(
-    v1Subpath(scaffoldDocumentEndpoint),
+    v1Subpath(SCAFFOLD_DOCUMENT_ENDPOINT),
     validateContractJson(scaffoldDocumentInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -503,12 +503,12 @@ function registerDocumentCrudRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return contractJson(c, scaffoldDocumentEndpoint, result, 201);
+      return contractJson(c, SCAFFOLD_DOCUMENT_ENDPOINT, result, 201);
     },
   );
 
   router.post(
-    v1Subpath(batchTriageDocumentsEndpoint),
+    v1Subpath(BATCH_TRIAGE_DOCUMENTS_ENDPOINT),
     validateContractJson(batchTriageDocumentsInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -517,12 +517,12 @@ function registerDocumentCrudRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return contractJson(c, batchTriageDocumentsEndpoint, result);
+      return contractJson(c, BATCH_TRIAGE_DOCUMENTS_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(handoffDocumentEndpoint),
+    v1Subpath(HANDOFF_DOCUMENT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractJson(handoffDocumentBodySchema),
     async (c) => {
@@ -535,12 +535,12 @@ function registerDocumentCrudRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, handoffDocumentEndpoint, result);
+      return contractJson(c, HANDOFF_DOCUMENT_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(ensureDailyDocumentEndpoint),
+    v1Subpath(ENSURE_DAILY_DOCUMENT_ENDPOINT),
     validateContractParam(dailyDateParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -551,7 +551,7 @@ function registerDocumentCrudRoutes(
       );
       return contractJson(
         c,
-        ensureDailyDocumentEndpoint,
+        ENSURE_DAILY_DOCUMENT_ENDPOINT,
         result,
         result.created === true ? 201 : 200,
       );
@@ -559,7 +559,7 @@ function registerDocumentCrudRoutes(
   );
 
   router.patch(
-    v1Subpath(updateDocumentEndpoint),
+    v1Subpath(UPDATE_DOCUMENT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractJson(updateDocumentInputSchema),
     async (c) => {
@@ -572,12 +572,12 @@ function registerDocumentCrudRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, updateDocumentEndpoint, result);
+      return contractJson(c, UPDATE_DOCUMENT_ENDPOINT, result);
     },
   );
 
   router.delete(
-    v1Subpath(deleteDocumentEndpoint),
+    v1Subpath(DELETE_DOCUMENT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractQuery(deleteDocumentQuerySchema),
     async (c) => {
@@ -592,7 +592,7 @@ function registerDocumentCrudRoutes(
           { documentId: id },
           execCtx,
         );
-        return contractJson(c, deleteDocumentEndpoint, result);
+        return contractJson(c, DELETE_DOCUMENT_ENDPOINT, result);
       }
       const result = await commandPipeline.run(
         commands.trash,
@@ -600,12 +600,12 @@ function registerDocumentCrudRoutes(
         { documentId: id },
         execCtx,
       );
-      return contractJson(c, deleteDocumentEndpoint, result);
+      return contractJson(c, DELETE_DOCUMENT_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(patchDocumentSectionEndpoint),
+    v1Subpath(PATCH_DOCUMENT_SECTION_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractJson(patchDocumentSectionInputSchema),
     async (c) => {
@@ -618,7 +618,7 @@ function registerDocumentCrudRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, patchDocumentSectionEndpoint, { document });
+      return contractJson(c, PATCH_DOCUMENT_SECTION_ENDPOINT, { document });
     },
   );
 }
@@ -631,7 +631,7 @@ function registerDocumentRevisionRoutes(
   const { commandPipeline } = services;
 
   router.post(
-    v1Subpath(restoreDocumentRevisionEndpoint),
+    v1Subpath(RESTORE_DOCUMENT_REVISION_ENDPOINT),
     validateContractParam(documentRevisionRestoreParamSchema),
     async (c) => {
       const { id, version } = c.req.valid("param");
@@ -654,12 +654,12 @@ function registerDocumentRevisionRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, restoreDocumentRevisionEndpoint, result);
+      return contractJson(c, RESTORE_DOCUMENT_REVISION_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(trashDocumentEndpoint),
+    v1Subpath(TRASH_DOCUMENT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -668,12 +668,12 @@ function registerDocumentRevisionRoutes(
         { documentId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return contractJson(c, trashDocumentEndpoint, result);
+      return contractJson(c, TRASH_DOCUMENT_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(restoreDocumentEndpoint),
+    v1Subpath(RESTORE_DOCUMENT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -682,12 +682,12 @@ function registerDocumentRevisionRoutes(
         { documentId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return contractJson(c, restoreDocumentEndpoint, result);
+      return contractJson(c, RESTORE_DOCUMENT_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(attestDocumentEndpoint),
+    v1Subpath(ATTEST_DOCUMENT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractJson(attestDocumentBodySchema),
     async (c) => {
@@ -706,12 +706,12 @@ function registerDocumentRevisionRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, attestDocumentEndpoint, result);
+      return contractJson(c, ATTEST_DOCUMENT_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(readAgentUpdateDocumentEndpoint),
+    v1Subpath(READ_AGENT_UPDATE_DOCUMENT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -720,7 +720,7 @@ function registerDocumentRevisionRoutes(
         { documentId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return contractJson(c, readAgentUpdateDocumentEndpoint, result);
+      return contractJson(c, READ_AGENT_UPDATE_DOCUMENT_ENDPOINT, result);
     },
   );
 }
@@ -735,13 +735,13 @@ function registerDocumentGraphRoutes(
   // Registered before outline.ts so existence-hidden documents normalize their 403 marker to
   // the same 404 the document loader returns for absent IDs.
   router.get(
-    v1Subpath(listDocumentNodesEndpoint),
+    v1Subpath(LIST_DOCUMENT_NODES_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     async (c) => {
       const documentId = c.req.valid("param").id;
       try {
         const nodes = await services.outline.listNodes(c.get("principal"), documentId);
-        return contractJson(c, listDocumentNodesEndpoint, { nodes });
+        return contractJson(c, LIST_DOCUMENT_NODES_ENDPOINT, { nodes });
       } catch (err) {
         rethrowAsResourceNotFound(err, `Document "${documentId}" not found`);
       }
@@ -749,31 +749,31 @@ function registerDocumentGraphRoutes(
   );
 
   router.get(
-    v1Subpath(listDocumentBacklinksEndpoint),
+    v1Subpath(LIST_DOCUMENT_BACKLINKS_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     async (c) => {
       const backlinks = await services.document.listBacklinks(
         c.get("principal"),
         c.req.valid("param").id,
       );
-      return contractJson(c, listDocumentBacklinksEndpoint, { backlinks });
+      return contractJson(c, LIST_DOCUMENT_BACKLINKS_ENDPOINT, { backlinks });
     },
   );
 
   router.get(
-    v1Subpath(listDocumentUnlinkedMentionsEndpoint),
+    v1Subpath(LIST_DOCUMENT_UNLINKED_MENTIONS_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     async (c) => {
       const mentions = await services.graph.findUnlinkedMentions(
         c.get("principal"),
         c.req.valid("param").id,
       );
-      return contractJson(c, listDocumentUnlinkedMentionsEndpoint, { mentions });
+      return contractJson(c, LIST_DOCUMENT_UNLINKED_MENTIONS_ENDPOINT, { mentions });
     },
   );
 
   router.get(
-    v1Subpath(getDocumentGraphEndpoint),
+    v1Subpath(GET_DOCUMENT_GRAPH_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractQuery(documentGraphQuerySchema),
     async (c) => {
@@ -783,12 +783,12 @@ function registerDocumentGraphRoutes(
         c.req.valid("param").id,
         depth,
       );
-      return contractJson(c, getDocumentGraphEndpoint, graph);
+      return contractJson(c, GET_DOCUMENT_GRAPH_ENDPOINT, graph);
     },
   );
 
   router.post(
-    v1Subpath(linkDocumentTargetEndpoint),
+    v1Subpath(LINK_DOCUMENT_TARGET_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractJson(linkDocumentTargetInputSchema),
     async (c) => {
@@ -801,12 +801,12 @@ function registerDocumentGraphRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, linkDocumentTargetEndpoint, result);
+      return contractJson(c, LINK_DOCUMENT_TARGET_ENDPOINT, result);
     },
   );
 
   router.get(
-    v1Subpath(getRelatedDocumentsEndpoint),
+    v1Subpath(GET_RELATED_DOCUMENTS_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractQuery(relatedDocumentsQuerySchema),
     async (c) => {
@@ -816,7 +816,7 @@ function registerDocumentGraphRoutes(
         c.req.valid("param").id,
         limit,
       );
-      return contractJson(c, getRelatedDocumentsEndpoint, { related });
+      return contractJson(c, GET_RELATED_DOCUMENTS_ENDPOINT, { related });
     },
   );
 }

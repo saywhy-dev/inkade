@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { ingestClipUrlEndpoint, lookupClipEndpoint } from "@inkade/core/contracts";
+import { INGEST_CLIP_URL_ENDPOINT, LOOKUP_CLIP_ENDPOINT } from "@inkade/core/contracts";
 import { clipLookupQuerySchema, ingestClipUrlInputSchema } from "@inkade/core/validators";
 import { defineCommand } from "../../application/command-contract.ts";
 import type { InkadeServices } from "../../services/index.ts";
@@ -34,17 +34,17 @@ export function registerClipRoutes(
   });
 
   router.get(
-    v1Subpath(lookupClipEndpoint),
+    v1Subpath(LOOKUP_CLIP_ENDPOINT),
     validateContractQuery(clipLookupQuerySchema),
     async (c) => {
       const { url } = c.req.valid("query");
       const result = await services.clipper.lookupByUrl(c.get("principal"), url);
-      return contractJson(c, lookupClipEndpoint, result);
+      return contractJson(c, LOOKUP_CLIP_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(ingestClipUrlEndpoint),
+    v1Subpath(INGEST_CLIP_URL_ENDPOINT),
     validateContractJson(ingestClipUrlInputSchema),
     async (c) => {
       const result = await services.commandPipeline.run(
@@ -53,7 +53,7 @@ export function registerClipRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return contractJson(c, ingestClipUrlEndpoint, result, 201);
+      return contractJson(c, INGEST_CLIP_URL_ENDPOINT, result, 201);
     },
   );
 }

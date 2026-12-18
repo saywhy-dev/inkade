@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { deleteTagEndpoint, listTagsEndpoint, updateTagEndpoint } from "@inkade/core/contracts";
+import { DELETE_TAG_ENDPOINT, LIST_TAGS_ENDPOINT, UPDATE_TAG_ENDPOINT } from "@inkade/core/contracts";
 import { tagRouteParamSchema, upsertWorkspaceTagInputSchema } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -48,13 +48,13 @@ export function registerTagRoutes(
   const commands = createTagRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get(v1Subpath(listTagsEndpoint), async (c) => {
+  router.get(v1Subpath(LIST_TAGS_ENDPOINT), async (c) => {
     const tags = await services.tag.listTags(c.get("principal"));
-    return contractJson(c, listTagsEndpoint, { tags });
+    return contractJson(c, LIST_TAGS_ENDPOINT, { tags });
   });
 
   router.patch(
-    v1Subpath(updateTagEndpoint),
+    v1Subpath(UPDATE_TAG_ENDPOINT),
     validateContractParam(tagRouteParamSchema),
     validateContractJson(upsertWorkspaceTagInputSchema),
     async (c) => {
@@ -68,12 +68,12 @@ export function registerTagRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, updateTagEndpoint, result);
+      return contractJson(c, UPDATE_TAG_ENDPOINT, result);
     },
   );
 
   router.delete(
-    v1Subpath(deleteTagEndpoint),
+    v1Subpath(DELETE_TAG_ENDPOINT),
     validateContractParam(tagRouteParamSchema),
     async (c) => {
       const { tag } = c.req.valid("param");
@@ -83,7 +83,7 @@ export function registerTagRoutes(
         { tag },
         c.get("execCtx"),
       );
-      return contractJson(c, deleteTagEndpoint, result);
+      return contractJson(c, DELETE_TAG_ENDPOINT, result);
     },
   );
 }

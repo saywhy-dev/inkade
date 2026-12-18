@@ -1,14 +1,14 @@
 import type { Hono } from "hono";
 import {
-  createDocumentArtifactEndpoint,
-  deleteArtifactEndpoint,
-  getArtifactEndpoint,
-  getArtifactRuntimeConfigEndpoint,
-  issueArtifactSandboxTicketEndpoint,
-  listDocumentArtifactsEndpoint,
-  submitArtifactCommentEndpoint,
-  updateArtifactEndpoint,
-  validateArtifactEndpoint,
+  CREATE_DOCUMENT_ARTIFACT_ENDPOINT,
+  DELETE_ARTIFACT_ENDPOINT,
+  GET_ARTIFACT_ENDPOINT,
+  GET_ARTIFACT_RUNTIME_CONFIG_ENDPOINT,
+  ISSUE_ARTIFACT_SANDBOX_TICKET_ENDPOINT,
+  LIST_DOCUMENT_ARTIFACTS_ENDPOINT,
+  SUBMIT_ARTIFACT_COMMENT_ENDPOINT,
+  UPDATE_ARTIFACT_ENDPOINT,
+  VALIDATE_ARTIFACT_ENDPOINT,
 } from "@inkade/core/contracts";
 import {
   createDocumentArtifactInputSchema,
@@ -110,19 +110,19 @@ export function registerArtifactRoutes(
   const { commandPipeline } = services;
 
   router.get(
-    v1Subpath(listDocumentArtifactsEndpoint),
+    v1Subpath(LIST_DOCUMENT_ARTIFACTS_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     async (c) => {
       const artifacts = await services.artifact.listArtifacts(
         c.get("principal"),
         c.req.valid("param").id,
       );
-      return contractJson(c, listDocumentArtifactsEndpoint, { artifacts });
+      return contractJson(c, LIST_DOCUMENT_ARTIFACTS_ENDPOINT, { artifacts });
     },
   );
 
   router.post(
-    v1Subpath(createDocumentArtifactEndpoint),
+    v1Subpath(CREATE_DOCUMENT_ARTIFACT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractJson(createDocumentArtifactInputSchema),
     async (c) => {
@@ -135,37 +135,37 @@ export function registerArtifactRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, createDocumentArtifactEndpoint, result, 201);
+      return contractJson(c, CREATE_DOCUMENT_ARTIFACT_ENDPOINT, result, 201);
     },
   );
 
-  router.get(v1Subpath(getArtifactRuntimeConfigEndpoint), (c) => {
-    return contractJson(c, getArtifactRuntimeConfigEndpoint, services.artifact.getRuntimeConfigStatus());
+  router.get(v1Subpath(GET_ARTIFACT_RUNTIME_CONFIG_ENDPOINT), (c) => {
+    return contractJson(c, GET_ARTIFACT_RUNTIME_CONFIG_ENDPOINT, services.artifact.getRuntimeConfigStatus());
   });
 
   router.post(
-    v1Subpath(validateArtifactEndpoint),
+    v1Subpath(VALIDATE_ARTIFACT_ENDPOINT),
     validateContractJson(validateDocumentArtifactInputSchema),
     (c) => {
       const result = services.artifact.validateArtifact(c.req.valid("json"));
-      return contractJson(c, validateArtifactEndpoint, result);
+      return contractJson(c, VALIDATE_ARTIFACT_ENDPOINT, result);
     },
   );
 
   router.get(
-    v1Subpath(getArtifactEndpoint),
+    v1Subpath(GET_ARTIFACT_ENDPOINT),
     validateContractParam(documentArtifactIdParamSchema),
     async (c) => {
       const artifact = await services.artifact.getArtifact(
         c.get("principal"),
         c.req.valid("param").id,
       );
-      return contractJson(c, getArtifactEndpoint, { artifact });
+      return contractJson(c, GET_ARTIFACT_ENDPOINT, { artifact });
     },
   );
 
   router.patch(
-    v1Subpath(updateArtifactEndpoint),
+    v1Subpath(UPDATE_ARTIFACT_ENDPOINT),
     validateContractParam(documentArtifactIdParamSchema),
     validateContractJson(updateDocumentArtifactInputSchema),
     async (c) => {
@@ -178,12 +178,12 @@ export function registerArtifactRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, updateArtifactEndpoint, result);
+      return contractJson(c, UPDATE_ARTIFACT_ENDPOINT, result);
     },
   );
 
   router.delete(
-    v1Subpath(deleteArtifactEndpoint),
+    v1Subpath(DELETE_ARTIFACT_ENDPOINT),
     validateContractParam(documentArtifactIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
@@ -192,12 +192,12 @@ export function registerArtifactRoutes(
         { artifactId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return contractJson(c, deleteArtifactEndpoint, result);
+      return contractJson(c, DELETE_ARTIFACT_ENDPOINT, result);
     },
   );
 
   router.post(
-    v1Subpath(issueArtifactSandboxTicketEndpoint),
+    v1Subpath(ISSUE_ARTIFACT_SANDBOX_TICKET_ENDPOINT),
     validateContractParam(documentArtifactIdParamSchema),
     async (c) => {
       const serverOrigin = resolveForwardedOrigin(c.req.raw, undefined, forwardedTrust);
@@ -210,12 +210,12 @@ export function registerArtifactRoutes(
         c.req.valid("param").id,
         { serverOrigin, clientOrigin },
       );
-      return contractJson(c, issueArtifactSandboxTicketEndpoint, ticket, 201);
+      return contractJson(c, ISSUE_ARTIFACT_SANDBOX_TICKET_ENDPOINT, ticket, 201);
     },
   );
 
   router.post(
-    v1Subpath(submitArtifactCommentEndpoint),
+    v1Subpath(SUBMIT_ARTIFACT_COMMENT_ENDPOINT),
     validateContractParam(documentArtifactIdParamSchema),
     validateContractJson(submitArtifactCommentInputSchema),
     async (c) => {
@@ -225,7 +225,7 @@ export function registerArtifactRoutes(
         { artifactId: c.req.valid("param").id, input: c.req.valid("json") },
         c.get("execCtx"),
       );
-      return contractJson(c, submitArtifactCommentEndpoint, result, 201);
+      return contractJson(c, SUBMIT_ARTIFACT_COMMENT_ENDPOINT, result, 201);
     },
   );
 }

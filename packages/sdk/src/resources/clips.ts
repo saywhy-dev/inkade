@@ -22,16 +22,16 @@ import type {
   ViewQueryResponse,
 } from "@inkade/core";
 import {
-  createShareLinkEndpoint,
+  CREATE_SHARE_LINK_ENDPOINT,
   DELETE_SAVED_VIEW_ENDPOINT,
   DELETE_TEMPLATE_ENDPOINT,
-  deleteShareLinkEndpoint,
+  DELETE_SHARE_LINK_ENDPOINT,
   GET_PUBLIC_SHARE_ENDPOINT,
   GET_SAVED_VIEWS_ENDPOINT,
   GET_TEMPLATES_ENDPOINT,
-  ingestClipUrlEndpoint,
-  listShareLinksEndpoint,
-  lookupClipEndpoint,
+  INGEST_CLIP_URL_ENDPOINT,
+  LIST_SHARE_LINKS_ENDPOINT,
+  LOOKUP_CLIP_ENDPOINT,
   PATCH_SAVED_VIEW_ENDPOINT,
   PATCH_TEMPLATE_ENDPOINT,
   POST_SAVED_VIEWS_ENDPOINT,
@@ -83,11 +83,11 @@ export interface ViewsResource {
 export function createClipsResource(transport: InkadeHttpTransport): ClipsResource {
   return {
     lookup(url) {
-      return transport.requestContract(lookupClipEndpoint, { query: { url } });
+      return transport.requestContract(LOOKUP_CLIP_ENDPOINT, { query: { url } });
     },
 
     ingestUrl(input) {
-      return transport.requestContract(ingestClipUrlEndpoint, {
+      return transport.requestContract(INGEST_CLIP_URL_ENDPOINT, {
         body: {
           tags: [],
           mirrorImages: true,
@@ -142,19 +142,19 @@ export function createTemplatesResource(transport: InkadeHttpTransport): Templat
 export function createShareLinksResource(transport: InkadeHttpTransport): ShareLinksResource {
   return {
     async list(documentId) {
-      const res = await transport.requestContract(listShareLinksEndpoint, {
+      const res = await transport.requestContract(LIST_SHARE_LINKS_ENDPOINT, {
         query: { documentId },
       });
       return res.shareLinks;
     },
 
     async create(input) {
-      const res = await transport.requestContract(createShareLinkEndpoint, { body: input });
+      const res = await transport.requestContract(CREATE_SHARE_LINK_ENDPOINT, { body: input });
       return res.shareLink;
     },
 
     async revoke(shareLinkId) {
-      const res = await transport.requestContract(deleteShareLinkEndpoint, {
+      const res = await transport.requestContract(DELETE_SHARE_LINK_ENDPOINT, {
         params: { id: shareLinkId },
       });
       return res.shareLink;

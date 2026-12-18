@@ -5,9 +5,9 @@ import {
   INKADE_EXPORT_RECEIPT_HEADERS,
 } from "@inkade/core";
 import {
-  exportDocumentEndpoint,
-  exportWorkspaceZipEndpoint,
-  importDocxEndpoint,
+  EXPORT_DOCUMENT_ENDPOINT,
+  EXPORT_WORKSPACE_ZIP_ENDPOINT,
+  IMPORT_DOCX_ENDPOINT,
 } from "@inkade/core/contracts";
 import {
   documentIdParamSchema,
@@ -61,7 +61,7 @@ export function registerDocumentTransferRoutes(
   services: InkadeServices,
 ): void {
   router.get(
-    v1Subpath(exportDocumentEndpoint),
+    v1Subpath(EXPORT_DOCUMENT_ENDPOINT),
     validateContractParam(documentIdParamSchema),
     validateContractQuery(exportDocumentQuerySchema),
     async (c) => {
@@ -103,7 +103,7 @@ export function registerDocumentTransferRoutes(
     },
   );
 
-  router.post(v1Subpath(importDocxEndpoint), async (c) => {
+  router.post(v1Subpath(IMPORT_DOCX_ENDPOINT), async (c) => {
     const principal = c.get("principal");
     const upload = await readMultipartFileOrBase64(c, {
       defaultFilename: "document.docx",
@@ -133,10 +133,10 @@ export function registerDocumentTransferRoutes(
             conflictRaw: upload.json.conflictPolicy,
           });
     const result = await services.importHub.importSingleDocx(principal, payload, c.get("execCtx"));
-    return contractJson(c, importDocxEndpoint, result, 201);
+    return contractJson(c, IMPORT_DOCX_ENDPOINT, result, 201);
   });
 
-  router.get(v1Subpath(exportWorkspaceZipEndpoint), async (c) => {
+  router.get(v1Subpath(EXPORT_WORKSPACE_ZIP_ENDPOINT), async (c) => {
     const result = await services.export.exportWorkspaceZip(
       c.get("principal"),
       c.get("execCtx"),

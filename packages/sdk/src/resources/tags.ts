@@ -1,8 +1,8 @@
 import type { UpsertWorkspaceTagInput, WorkspaceTagEntry } from "@inkade/core";
 import {
-  deleteTagEndpoint,
-  listTagsEndpoint,
-  updateTagEndpoint,
+  DELETE_TAG_ENDPOINT,
+  LIST_TAGS_ENDPOINT,
+  UPDATE_TAG_ENDPOINT,
   type DeleteWorkspaceTagResponse as CoreDeleteWorkspaceTagResponse,
   type UpdateWorkspaceTagResponse as CoreUpdateWorkspaceTagResponse,
 } from "@inkade/core/contracts";
@@ -21,19 +21,19 @@ export interface TagsResource {
 export function createTagsResource(transport: InkadeHttpTransport): TagsResource {
   return {
     async list() {
-      const res = await transport.requestContract(listTagsEndpoint, {});
+      const res = await transport.requestContract(LIST_TAGS_ENDPOINT, {});
       return res.tags;
     },
 
     update(tag, input) {
-      return transport.requestContract(updateTagEndpoint, {
+      return transport.requestContract(UPDATE_TAG_ENDPOINT, {
         params: { tag },
         body: input,
       });
     },
 
     delete(tag) {
-      return transport.requestContract(deleteTagEndpoint, {
+      return transport.requestContract(DELETE_TAG_ENDPOINT, {
         params: { tag },
       });
     },

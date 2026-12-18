@@ -4,6 +4,7 @@ import {
   defineEndpointDescriptor,
   interpolateEndpointPath,
   isCustomEntityType,
+  manifestEntry,
   type AnyEndpointDescriptor,
   type BootstrapWorkspaceSummary,
   type ClientQueryInput,
@@ -170,5 +171,35 @@ describe("@inkade/core/contracts entrypoint", () => {
     expect(isCustomEntityType("document")).toBe(false);
     expect(isCustomEntityType("custom:Bad")).toBe(false);
     expect(isCustomEntityType("custom:")).toBe(false);
+  });
+
+  test("manifestEntry derives route manifest entries from descriptors without duplicating method/path", () => {
+    const defaultEntry = manifestEntry(health);
+    expect(defaultEntry).toEqual({
+      method: "GET",
+      path: "/api/v1/health",
+      category: "json_contract",
+    });
+    expect("reason" in defaultEntry).toBe(false);
+
+    const explicitUndefinedReason = manifestEntry(readTask, "json_contract", undefined);
+    expect(explicitUndefinedReason).toEqual({
+      method: "GET",
+      path: "/api/v1/tasks/:taskId",
+      category: "json_contract",
+    });
+    expect("reason" in explicitUndefinedReason).toBe(false);
+
+    const streamEntry = manifestEntry(
+      updateTask,
+      "stream_with_json_input",
+      "Streams updates while validating JSON input",
+    );
+    expect(streamEntry).toEqual({
+      method: "PATCH",
+      path: "/api/v1/tasks/:taskId",
+      category: "stream_with_json_input",
+      reason: "Streams updates while validating JSON input",
+    });
   });
 });

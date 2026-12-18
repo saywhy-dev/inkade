@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
 import {
-  createShareLinkEndpoint,
-  deleteShareLinkEndpoint,
-  listShareLinksEndpoint,
+  CREATE_SHARE_LINK_ENDPOINT,
+  DELETE_SHARE_LINK_ENDPOINT,
+  LIST_SHARE_LINKS_ENDPOINT,
 } from "@inkade/core/contracts";
 import {
   createShareLinkInputSchema,
@@ -47,19 +47,19 @@ export function registerShareLinkRoutes(
   });
 
   router.get(
-    v1Subpath(listShareLinksEndpoint),
+    v1Subpath(LIST_SHARE_LINKS_ENDPOINT),
     validateContractQuery(listShareLinksQuerySchema),
     async (c) => {
       const shareLinks = await services.share.listShareLinks(
         c.get("principal"),
         c.req.valid("query").documentId,
       );
-      return contractJson(c, listShareLinksEndpoint, { shareLinks });
+      return contractJson(c, LIST_SHARE_LINKS_ENDPOINT, { shareLinks });
     },
   );
 
   router.post(
-    v1Subpath(createShareLinkEndpoint),
+    v1Subpath(CREATE_SHARE_LINK_ENDPOINT),
     validateContractJson(createShareLinkInputSchema),
     async (c) => {
       const result = await services.commandPipeline.run(
@@ -68,12 +68,12 @@ export function registerShareLinkRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return contractJson(c, createShareLinkEndpoint, result, 201);
+      return contractJson(c, CREATE_SHARE_LINK_ENDPOINT, result, 201);
     },
   );
 
   router.delete(
-    v1Subpath(deleteShareLinkEndpoint),
+    v1Subpath(DELETE_SHARE_LINK_ENDPOINT),
     validateContractParam(shareLinkIdParamSchema),
     async (c) => {
       const result = await services.commandPipeline.run(
@@ -82,7 +82,7 @@ export function registerShareLinkRoutes(
         { shareLinkId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return contractJson(c, deleteShareLinkEndpoint, result);
+      return contractJson(c, DELETE_SHARE_LINK_ENDPOINT, result);
     },
   );
 }

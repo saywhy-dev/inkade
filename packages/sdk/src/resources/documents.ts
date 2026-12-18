@@ -19,34 +19,34 @@ import type {
   ViewerContextSnapshot,
 } from "@inkade/core";
 import {
-  attestDocumentEndpoint,
-  batchTriageDocumentsEndpoint,
-  createDocumentEndpoint,
-  deleteDocumentEndpoint,
-  ensureDailyDocumentEndpoint,
-  exportDocumentEndpoint,
-  getDailyDocumentEndpoint,
-  getDocumentEndpoint,
-  getDocumentGraphEndpoint,
-  getDocumentRevisionDiffEndpoint,
+  ATTEST_DOCUMENT_ENDPOINT,
+  BATCH_TRIAGE_DOCUMENTS_ENDPOINT,
+  CREATE_DOCUMENT_ENDPOINT,
+  DELETE_DOCUMENT_ENDPOINT,
+  ENSURE_DAILY_DOCUMENT_ENDPOINT,
+  EXPORT_DOCUMENT_ENDPOINT,
+  GET_DAILY_DOCUMENT_ENDPOINT,
+  GET_DOCUMENT_ENDPOINT,
+  GET_DOCUMENT_GRAPH_ENDPOINT,
+  GET_DOCUMENT_REVISION_DIFF_ENDPOINT,
   GET_VIEWER_CONTEXT_ENDPOINT,
-  getRelatedDocumentsEndpoint,
-  handoffDocumentEndpoint,
-  importDocxEndpoint,
+  GET_RELATED_DOCUMENTS_ENDPOINT,
+  HANDOFF_DOCUMENT_ENDPOINT,
+  IMPORT_DOCX_ENDPOINT,
   interpolateEndpointPath,
-  linkDocumentTargetEndpoint,
-  listDocumentBacklinksEndpoint,
-  listDocumentRevisionsEndpoint,
-  listDocumentUnlinkedMentionsEndpoint,
-  listDocumentsEndpoint,
-  patchDocumentSectionEndpoint,
-  readAgentUpdateDocumentEndpoint,
-  restoreDocumentEndpoint,
+  LINK_DOCUMENT_TARGET_ENDPOINT,
+  LIST_DOCUMENT_BACKLINKS_ENDPOINT,
+  LIST_DOCUMENT_REVISIONS_ENDPOINT,
+  LIST_DOCUMENT_UNLINKED_MENTIONS_ENDPOINT,
+  LIST_DOCUMENTS_ENDPOINT,
+  PATCH_DOCUMENT_SECTION_ENDPOINT,
+  READ_AGENT_UPDATE_DOCUMENT_ENDPOINT,
+  RESTORE_DOCUMENT_ENDPOINT,
   POST_VIEWER_CONTEXT_ENDPOINT,
-  restoreDocumentRevisionEndpoint,
-  scaffoldDocumentEndpoint,
-  trashDocumentEndpoint,
-  updateDocumentEndpoint,
+  RESTORE_DOCUMENT_REVISION_ENDPOINT,
+  SCAFFOLD_DOCUMENT_ENDPOINT,
+  TRASH_DOCUMENT_ENDPOINT,
+  UPDATE_DOCUMENT_ENDPOINT,
   type AttestDocumentInput,
   type ContractRequestInput,
   type CreateDocumentRequestOptions,
@@ -143,11 +143,11 @@ async function fetchOrEnsureDailyDocument(
   date: string,
 ): Promise<DailyOutlineResponse> {
   try {
-    return await transport.requestContract(getDailyDocumentEndpoint, { params: { date } });
+    return await transport.requestContract(GET_DAILY_DOCUMENT_ENDPOINT, { params: { date } });
   } catch (err) {
     if (!isInkadeApiError(err) || err.status !== 404) throw err;
     try {
-      return await transport.requestContract(ensureDailyDocumentEndpoint, { params: { date } });
+      return await transport.requestContract(ENSURE_DAILY_DOCUMENT_ENDPOINT, { params: { date } });
     } catch (ensureErr) {
       // Read-only callers keep the original anti-existence-oracle 404 instead of a 403 that
       // would reveal that the Daily space exists but requires append permission.
@@ -180,7 +180,7 @@ function createDocumentCrudMethods(
   const listPage = async (
     params: ListDocumentsParams = {},
   ): Promise<PaginatedDocumentListResponse> => {
-    const res = await transport.requestContract(listDocumentsEndpoint, { query: params });
+    const res = await transport.requestContract(LIST_DOCUMENTS_ENDPOINT, { query: params });
     const documents = res.documents ?? [];
     return { documents, total: res.total ?? documents.length, hasMore: Boolean(res.hasMore) };
   };
@@ -191,7 +191,7 @@ function createDocumentCrudMethods(
     },
     listPage,
     async get(documentId) {
-      const res = await transport.requestContract(getDocumentEndpoint, {
+      const res = await transport.requestContract(GET_DOCUMENT_ENDPOINT, {
         params: { id: documentId },
       });
       return res.document;
@@ -199,7 +199,7 @@ function createDocumentCrudMethods(
     getDaily: (date) => fetchOrEnsureDailyDocument(transport, date),
     async create(input, options) {
       const res = await transport.requestContract(
-        createDocumentEndpoint,
+        CREATE_DOCUMENT_ENDPOINT,
         {
           body: { contentMarkdown: "", tags: [], pinned: false, ...input },
         },
@@ -213,14 +213,14 @@ function createDocumentCrudMethods(
       return res.document;
     },
     async scaffold(input) {
-      const res = await transport.requestContract(scaffoldDocumentEndpoint, {
+      const res = await transport.requestContract(SCAFFOLD_DOCUMENT_ENDPOINT, {
         body: { tags: [], pinned: false, ...input },
       });
       return res.document;
     },
     async update(documentId, input, options) {
       const res = await transport.requestContract(
-        updateDocumentEndpoint,
+        UPDATE_DOCUMENT_ENDPOINT,
         {
           params: { id: documentId },
           body: input,
@@ -230,47 +230,47 @@ function createDocumentCrudMethods(
       return res.document;
     },
     batchTriage(input) {
-      return transport.requestContract(batchTriageDocumentsEndpoint, { body: input });
+      return transport.requestContract(BATCH_TRIAGE_DOCUMENTS_ENDPOINT, { body: input });
     },
     handoff(documentId, input) {
-      return transport.requestContract(handoffDocumentEndpoint, {
+      return transport.requestContract(HANDOFF_DOCUMENT_ENDPOINT, {
         params: { id: documentId },
         body: input,
       });
     },
     async patchSection(documentId, input) {
-      const res = await transport.requestContract(patchDocumentSectionEndpoint, {
+      const res = await transport.requestContract(PATCH_DOCUMENT_SECTION_ENDPOINT, {
         params: { id: documentId },
         body: { createIfMissing: false, ...input },
       });
       return res.document;
     },
     async trash(documentId) {
-      const res = await transport.requestContract(trashDocumentEndpoint, {
+      const res = await transport.requestContract(TRASH_DOCUMENT_ENDPOINT, {
         params: { id: documentId },
       });
       return res.document;
     },
     async restore(documentId) {
-      const res = await transport.requestContract(restoreDocumentEndpoint, {
+      const res = await transport.requestContract(RESTORE_DOCUMENT_ENDPOINT, {
         params: { id: documentId },
       });
       return res.document;
     },
     async attestOwner(documentId, input = {}) {
-      const res = await transport.requestContract(attestDocumentEndpoint, {
+      const res = await transport.requestContract(ATTEST_DOCUMENT_ENDPOINT, {
         params: { id: documentId },
         body: input,
       });
       return res.document;
     },
     delete: (documentId, options) =>
-      transport.requestContract(deleteDocumentEndpoint, {
+      transport.requestContract(DELETE_DOCUMENT_ENDPOINT, {
         params: { id: documentId },
         query: { hard: options?.hard },
       }),
     async markAgentUpdateRead(documentId) {
-      const res = await transport.requestContract(readAgentUpdateDocumentEndpoint, {
+      const res = await transport.requestContract(READ_AGENT_UPDATE_DOCUMENT_ENDPOINT, {
         params: { id: documentId },
       });
       return res.document;
@@ -293,51 +293,51 @@ function createDocumentRelationMethods(
 > {
   return {
     async listRevisions(documentId, options) {
-      const res = await transport.requestContract(listDocumentRevisionsEndpoint, {
+      const res = await transport.requestContract(LIST_DOCUMENT_REVISIONS_ENDPOINT, {
         params: { id: documentId },
         query: options,
       });
       return res.revisions;
     },
     getRevisionDiff: (documentId, fromVersion, toVersion) =>
-      transport.requestContract(getDocumentRevisionDiffEndpoint, {
+      transport.requestContract(GET_DOCUMENT_REVISION_DIFF_ENDPOINT, {
         params: { id: documentId },
         query: { from: fromVersion, to: toVersion },
       }),
     async restoreRevision(documentId, version, options) {
-      const input: ContractRequestInput<typeof restoreDocumentRevisionEndpoint> = {
+      const input: ContractRequestInput<typeof RESTORE_DOCUMENT_REVISION_ENDPOINT> = {
         params: { id: documentId, version: String(version) },
         ...(options?.expectedVersion !== undefined
           ? { body: { expectedVersion: options.expectedVersion } }
           : {}),
       };
-      const res = await transport.requestContract(restoreDocumentRevisionEndpoint, input);
+      const res = await transport.requestContract(RESTORE_DOCUMENT_REVISION_ENDPOINT, input);
       return res.document;
     },
     async listBacklinks(documentId) {
-      const res = await transport.requestContract(listDocumentBacklinksEndpoint, {
+      const res = await transport.requestContract(LIST_DOCUMENT_BACKLINKS_ENDPOINT, {
         params: { id: documentId },
       });
       return res.backlinks;
     },
     async unlinkedMentions(documentId) {
-      const res = await transport.requestContract(listDocumentUnlinkedMentionsEndpoint, {
+      const res = await transport.requestContract(LIST_DOCUMENT_UNLINKED_MENTIONS_ENDPOINT, {
         params: { id: documentId },
       });
       return res.mentions;
     },
     graph: (documentId, depth = 2) =>
-      transport.requestContract(getDocumentGraphEndpoint, {
+      transport.requestContract(GET_DOCUMENT_GRAPH_ENDPOINT, {
         params: { id: documentId },
         query: { depth },
       }),
     linkTarget: (documentId, targetDocumentId) =>
-      transport.requestContract(linkDocumentTargetEndpoint, {
+      transport.requestContract(LINK_DOCUMENT_TARGET_ENDPOINT, {
         params: { id: documentId },
         body: { targetDocumentId },
       }),
     async related(documentId, limit) {
-      const res = await transport.requestContract(getRelatedDocumentsEndpoint, {
+      const res = await transport.requestContract(GET_RELATED_DOCUMENTS_ENDPOINT, {
         params: { id: documentId },
         query: { limit },
       });
@@ -355,7 +355,7 @@ function createDocumentIoMethods(
   return {
     async exportMarkdown(documentId) {
       const response = await transport.requestRaw(
-        `${interpolateEndpointPath(exportDocumentEndpoint.path, { id: documentId })}${buildQuery({
+        `${interpolateEndpointPath(EXPORT_DOCUMENT_ENDPOINT.path, { id: documentId })}${buildQuery({
           format: "markdown",
         })}`,
       );
@@ -363,7 +363,7 @@ function createDocumentIoMethods(
     },
     async exportDocx(documentId) {
       const response = await transport.requestRaw(
-        `${interpolateEndpointPath(exportDocumentEndpoint.path, { id: documentId })}${buildQuery({
+        `${interpolateEndpointPath(EXPORT_DOCUMENT_ENDPOINT.path, { id: documentId })}${buildQuery({
           format: "docx",
         })}`,
       );
@@ -381,12 +381,12 @@ function createDocumentIoMethods(
             tags: input.tags,
           },
         );
-        return transport.requestJson<ImportDocxResponse>(importDocxEndpoint.path, {
+        return transport.requestJson<ImportDocxResponse>(IMPORT_DOCX_ENDPOINT.path, {
           method: "POST",
           body: fd,
         });
       }
-      return transport.requestContract(importDocxEndpoint, { body: input });
+      return transport.requestContract(IMPORT_DOCX_ENDPOINT, { body: input });
     },
     getViewerContext: () => transport.requestContract(GET_VIEWER_CONTEXT_ENDPOINT, {}),
     updateViewerContext: (input) =>

@@ -90,7 +90,7 @@ function routeKey(entry: { readonly method: string; readonly path: string }): st
 function collectExportedDescriptors(): ReadonlyMap<string, RuntimeDescriptor> {
   const byName = new Map<string, RuntimeDescriptor>();
   for (const [name, value] of Object.entries(contracts)) {
-    if ((name.endsWith("_ENDPOINT") || name.endsWith("Endpoint")) && isRuntimeDescriptor(value)) {
+    if (name.endsWith("_ENDPOINT") && isRuntimeDescriptor(value)) {
       byName.set(name, value);
     }
   }
@@ -302,6 +302,11 @@ describe("Contract SSOT route parity guards", () => {
   });
 
   test("exported endpoint descriptors stay Zod-free and match every descriptor-backed manifest entry", () => {
+    const camelCaseEndpointExports = Object.keys(contracts).filter((name) =>
+      name.endsWith("Endpoint"),
+    );
+    expect(camelCaseEndpointExports).toEqual([]);
+
     const descriptors = collectExportedDescriptors();
     expect(descriptors.size).toBeGreaterThanOrEqual(DESCRIPTOR_BACKED_MANIFEST_ENTRIES.length);
 

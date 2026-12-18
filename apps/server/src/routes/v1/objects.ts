@@ -1,17 +1,17 @@
 import type { Hono } from "hono";
 import {
-  createObjectEndpoint,
-  createObjectTypeEndpoint,
-  deleteObjectTypeEndpoint,
-  getObjectEndpoint,
-  getObjectTypeEndpoint,
-  hardDeleteObjectEndpoint,
-  listObjectTypesEndpoint,
-  listObjectsEndpoint,
-  restoreObjectEndpoint,
-  trashObjectEndpoint,
-  updateObjectEndpoint,
-  updateObjectTypeEndpoint,
+  CREATE_OBJECT_ENDPOINT,
+  CREATE_OBJECT_TYPE_ENDPOINT,
+  DELETE_OBJECT_TYPE_ENDPOINT,
+  GET_OBJECT_ENDPOINT,
+  GET_OBJECT_TYPE_ENDPOINT,
+  HARD_DELETE_OBJECT_ENDPOINT,
+  LIST_OBJECT_TYPES_ENDPOINT,
+  LIST_OBJECTS_ENDPOINT,
+  RESTORE_OBJECT_ENDPOINT,
+  TRASH_OBJECT_ENDPOINT,
+  UPDATE_OBJECT_ENDPOINT,
+  UPDATE_OBJECT_TYPE_ENDPOINT,
 } from "@inkade/core/contracts";
 import {
   createObjectInputSchema,
@@ -40,23 +40,23 @@ export function registerObjectRoutes(
 ): void {
   const { commandPipeline, objectCommands, objectTypes, objects } = services;
 
-  router.get(v1Subpath(listObjectTypesEndpoint), async (c) =>
-    contractJson(c, listObjectTypesEndpoint, {
+  router.get(v1Subpath(LIST_OBJECT_TYPES_ENDPOINT), async (c) =>
+    contractJson(c, LIST_OBJECT_TYPES_ENDPOINT, {
       objectTypes: await objectTypes.listTypes(c.get("principal")),
     }),
   );
 
   router.get(
-    v1Subpath(getObjectTypeEndpoint),
+    v1Subpath(GET_OBJECT_TYPE_ENDPOINT),
     validateContractParam(typeIdParamSchema),
     async (c) => {
       const objectType = await objectTypes.getType(c.get("principal"), c.req.valid("param").typeId);
-      return contractJson(c, getObjectTypeEndpoint, { objectType });
+      return contractJson(c, GET_OBJECT_TYPE_ENDPOINT, { objectType });
     },
   );
 
   router.post(
-    v1Subpath(createObjectTypeEndpoint),
+    v1Subpath(CREATE_OBJECT_TYPE_ENDPOINT),
     validateContractJson(createObjectTypeInputSchema),
     async (c) => {
       const objectType = await commandPipeline.run(
@@ -65,12 +65,12 @@ export function registerObjectRoutes(
         { input: c.req.valid("json") },
         c.get("execCtx"),
       );
-      return contractJson(c, createObjectTypeEndpoint, { objectType }, 201);
+      return contractJson(c, CREATE_OBJECT_TYPE_ENDPOINT, { objectType }, 201);
     },
   );
 
   router.patch(
-    v1Subpath(updateObjectTypeEndpoint),
+    v1Subpath(UPDATE_OBJECT_TYPE_ENDPOINT),
     validateContractParam(typeIdParamSchema),
     validateContractJson(updateObjectTypeInputSchema),
     async (c) => {
@@ -80,12 +80,12 @@ export function registerObjectRoutes(
         { typeId: c.req.valid("param").typeId, input: c.req.valid("json") },
         c.get("execCtx"),
       );
-      return contractJson(c, updateObjectTypeEndpoint, { objectType });
+      return contractJson(c, UPDATE_OBJECT_TYPE_ENDPOINT, { objectType });
     },
   );
 
   router.delete(
-    v1Subpath(deleteObjectTypeEndpoint),
+    v1Subpath(DELETE_OBJECT_TYPE_ENDPOINT),
     validateContractParam(typeIdParamSchema),
     validateContractQuery(deleteTypeQuerySchema),
     async (c) => {
@@ -98,30 +98,30 @@ export function registerObjectRoutes(
         },
         c.get("execCtx"),
       );
-      return contractJson(c, deleteObjectTypeEndpoint, { deleted });
+      return contractJson(c, DELETE_OBJECT_TYPE_ENDPOINT, { deleted });
     },
   );
 
   router.get(
-    v1Subpath(listObjectsEndpoint),
+    v1Subpath(LIST_OBJECTS_ENDPOINT),
     validateContractQuery(listObjectsRouteQuerySchema),
     async (c) => {
       const result = await objects.listObjects(c.get("principal"), c.req.valid("query"));
-      return contractJson(c, listObjectsEndpoint, result);
+      return contractJson(c, LIST_OBJECTS_ENDPOINT, result);
     },
   );
 
   router.get(
-    v1Subpath(getObjectEndpoint),
+    v1Subpath(GET_OBJECT_ENDPOINT),
     validateContractParam(objectIdParamSchema),
     async (c) => {
       const object = await objects.getObject(c.get("principal"), c.req.valid("param").id);
-      return contractJson(c, getObjectEndpoint, { object });
+      return contractJson(c, GET_OBJECT_ENDPOINT, { object });
     },
   );
 
   router.post(
-    v1Subpath(createObjectEndpoint),
+    v1Subpath(CREATE_OBJECT_ENDPOINT),
     validateContractJson(createObjectInputSchema),
     async (c) => {
       const object = await commandPipeline.run(
@@ -130,12 +130,12 @@ export function registerObjectRoutes(
         { input: c.req.valid("json") },
         c.get("execCtx"),
       );
-      return contractJson(c, createObjectEndpoint, { object }, 201);
+      return contractJson(c, CREATE_OBJECT_ENDPOINT, { object }, 201);
     },
   );
 
   router.patch(
-    v1Subpath(updateObjectEndpoint),
+    v1Subpath(UPDATE_OBJECT_ENDPOINT),
     validateContractParam(objectIdParamSchema),
     validateContractJson(updateObjectInputSchema),
     async (c) => {
@@ -145,12 +145,12 @@ export function registerObjectRoutes(
         { objectId: c.req.valid("param").id, input: c.req.valid("json") },
         c.get("execCtx"),
       );
-      return contractJson(c, updateObjectEndpoint, { object });
+      return contractJson(c, UPDATE_OBJECT_ENDPOINT, { object });
     },
   );
 
   router.delete(
-    v1Subpath(trashObjectEndpoint),
+    v1Subpath(TRASH_OBJECT_ENDPOINT),
     validateContractParam(objectIdParamSchema),
     async (c) => {
       const object = await commandPipeline.run(
@@ -159,12 +159,12 @@ export function registerObjectRoutes(
         { objectId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return contractJson(c, trashObjectEndpoint, { object });
+      return contractJson(c, TRASH_OBJECT_ENDPOINT, { object });
     },
   );
 
   router.post(
-    v1Subpath(restoreObjectEndpoint),
+    v1Subpath(RESTORE_OBJECT_ENDPOINT),
     validateContractParam(objectIdParamSchema),
     async (c) => {
       const object = await commandPipeline.run(
@@ -173,12 +173,12 @@ export function registerObjectRoutes(
         { objectId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return contractJson(c, restoreObjectEndpoint, { object });
+      return contractJson(c, RESTORE_OBJECT_ENDPOINT, { object });
     },
   );
 
   router.post(
-    v1Subpath(hardDeleteObjectEndpoint),
+    v1Subpath(HARD_DELETE_OBJECT_ENDPOINT),
     validateContractParam(objectIdParamSchema),
     async (c) => {
       const deleted = await commandPipeline.run(
@@ -187,7 +187,7 @@ export function registerObjectRoutes(
         { objectId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return contractJson(c, hardDeleteObjectEndpoint, { deleted });
+      return contractJson(c, HARD_DELETE_OBJECT_ENDPOINT, { deleted });
     },
   );
 }
