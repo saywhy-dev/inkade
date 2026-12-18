@@ -21,6 +21,10 @@ import { inkadeQueryKeys } from "../../query-keys.ts";
 import { FIXED_TEST_ISO, makeTestDocument, makeTestProject, makeTestTask } from "../../test-helpers.ts";
 import { hydrateQueryClientFromReplica } from "./replica-hydrate.ts";
 import { buildReplicaEntityRecord } from "./replica-readers.ts";
+import {
+  getRegisteredDirtyMatcherTokens,
+  SYNCED_ENTITY_CACHE_REGISTRY,
+} from "./synced-entity-registry.ts";
 
 const WS_ID = asWorkspaceId("ws_delta_perf");
 const SPC_A = asSpaceId("spc_delta_a");
@@ -909,5 +913,45 @@ describe("Cascade-delete fan-out from root delete deltas", () => {
     expect(refreshedDaily?.document.id).toBe(canonicalDocId);
     expect(refreshedDaily?.created).toBe(false);
     expect(refreshedDaily?.nodes.map((n) => n.id)).toEqual([canonicalNodeId]);
+  });
+});
+
+describe("SYNCED_ENTITY_CACHE_REGISTRY & DIRTY_TOKEN_MATCHERS static parity", () => {
+  test("every declared collectionToken is backed by a dirty matcher or explicit online-only allowlist with zero stale entries", () => {
+    const ONLINE_ONLY_COLLECTION_TOKEN_ALLOWLIST: Readonly<Record<string, string>> = {
+      bootstrap: "Session bootstrap status is server-only and reset-invalidated; not hydrated from local replica.",
+      preferences: "User preferences sync via PreferencesSync / online invalidation rather than replica table reads.",
+      search: "Full-text server search is online-only and invalidated via searchIndex.",
+      "unified-search": "Unified server search is online-only and invalidated via searchIndex.",
+      "semantic-search": "Semantic/vector search is server-only and invalidated via searchIndex.",
+      "share-links": "Public share link management is online-only and invalidated via document.invalidateOnlineDerived.",
+      "revision-diff": "Historical revision diffs are immutable server-computed snapshots; reset-only.",
+      "pdf-assets": "PDF asset lists are online-only (replicaFirstPrimaryRead: false) and invalidated via document_asset.invalidateOnlineDerived.",
+      "pdf-asset": "Single PDF asset details are online-only and never replica-hydrated.",
+      artifact: "Single document artifact details are online-only (replicaFirstPrimaryRead: false) and invalidated via document_artifact.invalidateOnlineDerived.",
+    };
+
+    const registryTokens: ReadonlySet<string> = new Set<string>(
+      Object.values(SYNCED_ENTITY_CACHE_REGISTRY).flatMap((entry) => entry.collectionTokens),
+    );
+    const matcherTokens = getRegisteredDirtyMatcherTokens();
+    const matcherSet = new Set(matcherTokens);
+
+    expect(matcherTokens.length).toBeGreaterThan(0);
+    expect(matcherSet.size).toBe(matcherTokens.length);
+
+    const unregisteredMatchers = [...matcherSet].filter((token) => !registryTokens.has(token)).sort();
+    expect(unregisteredMatchers).toEqual([]);
+
+    const missingMatchers = [...registryTokens]
+      .filter((token) => !matcherSet.has(token) && !ONLINE_ONLY_COLLECTION_TOKEN_ALLOWLIST[token])
+      .sort();
+    expect(missingMatchers).toEqual([]);
+
+    const staleAllowlist = Object.entries(ONLINE_ONLY_COLLECTION_TOKEN_ALLOWLIST)
+      .filter(([token, reason]) => !reason.trim() || !registryTokens.has(token) || matcherSet.has(token))
+      .map(([token]) => token)
+      .sort();
+    expect(staleAllowlist).toEqual([]);
   });
 });

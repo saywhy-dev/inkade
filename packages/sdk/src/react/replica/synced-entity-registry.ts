@@ -1,4 +1,7 @@
 import {
+  asProjectId,
+  asSpaceId,
+  asTaskId,
   isCustomEntityType,
   isPlainRecord,
   type DocumentId,
@@ -100,7 +103,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
     ],
     invalidateOnlineDerived: (collector, dirtyIds) => {
       for (const spaceId of dirtyIds) {
-        inkadeInvalidations.spaceChanged(collector, spaceId as never);
+        inkadeInvalidations.spaceChanged(collector, asSpaceId(spaceId));
       }
       if (dirtyIds.size === 0) {
         inkadeInvalidations.spaceChanged(collector);
@@ -123,7 +126,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
     cascadeDeleteDependents: ["project_milestone", "task"],
     invalidateOnlineDerived: (collector, dirtyIds) => {
       for (const projectId of dirtyIds) {
-        inkadeInvalidations.projectChanged(collector, projectId as never);
+        inkadeInvalidations.projectChanged(collector, asProjectId(projectId));
       }
       if (dirtyIds.size === 0) {
         inkadeInvalidations.projectChanged(collector);
@@ -223,7 +226,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
     replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector, dirtyIds) => {
       for (const taskId of dirtyIds) {
-        inkadeInvalidations.taskChanged(collector, taskId as never);
+        inkadeInvalidations.taskChanged(collector, asTaskId(taskId));
       }
       if (dirtyIds.size === 0) {
         inkadeInvalidations.taskChanged(collector);
@@ -803,6 +806,14 @@ const DIRTY_TOKEN_MATCHERS: Readonly<Record<string, DirtyQueryMatcher>> = {
   "context-packs": (_q, dirty) => dirty.dirtyTypes.has("context_pack"),
   "context-pack": (_q, dirty) => dirty.dirtyTypes.has("context_pack"),
 };
+
+/**
+ * Returns the read-only list of query collection tokens (`queryKey[1]`) covered by
+ * `DIRTY_TOKEN_MATCHERS` for incremental delta invalidation and reconciliation.
+ */
+export function getRegisteredDirtyMatcherTokens(): readonly string[] {
+  return Object.keys(DIRTY_TOKEN_MATCHERS);
+}
 
 /**
  * Determines whether a cached TanStack `Query` matches `dirty` for active reconciliation or

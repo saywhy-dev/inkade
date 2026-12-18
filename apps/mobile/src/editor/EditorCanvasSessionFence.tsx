@@ -10,45 +10,45 @@ import React, {
 import { AppState, type AppStateStatus } from "react-native";
 import { useAppStore, type MobileAppState } from "../store/app-store.ts";
 
-export type EditorCanvasPoolDestroyReason =
+export type EditorCanvasSessionFenceDestroyReason =
   | "background"
   | "workspace_switch"
   | "sign_out"
   | "token_revoked"
   | "manual";
 
-export interface EditorCanvasPoolContextValue {
+export interface EditorCanvasSessionFenceContextValue {
   readonly isProviderMounted: boolean;
   readonly isPrewarmed: boolean;
   readonly prewarmedOrigin: string | null;
   readonly isBundledOffline: boolean;
-  readonly poolEpoch: number;
+  readonly fenceEpoch: number;
   readonly activeScopeKey: string | null;
   readonly isReusableInStack: boolean;
   readonly activeDocId: string | null;
   readonly reusedSwitchCount: number;
-  readonly lastDestroyReason: EditorCanvasPoolDestroyReason | null;
+  readonly lastDestroyReason: EditorCanvasSessionFenceDestroyReason | null;
   readonly markPrewarmed: (origin: string) => void;
   readonly registerActiveDoc: (docId: string) => void;
   readonly recordDocReuse: (fromDocId: string, toDocId: string) => void;
-  readonly invalidatePool: (reason?: EditorCanvasPoolDestroyReason) => void;
+  readonly invalidateFence: (reason?: EditorCanvasSessionFenceDestroyReason) => void;
 }
 
-export interface EditorCanvasPoolState {
-  readonly poolEpoch: number;
+export interface EditorCanvasSessionFenceState {
+  readonly fenceEpoch: number;
   readonly activeScopeKey: string | null;
   readonly isAppActive: boolean;
   readonly prewarmedOrigin: string | null;
   readonly activeDocId: string | null;
   readonly reusedSwitchCount: number;
-  readonly lastDestroyReason: EditorCanvasPoolDestroyReason | null;
+  readonly lastDestroyReason: EditorCanvasSessionFenceDestroyReason | null;
 }
 
-const EditorCanvasPoolContext = createContext<{ readonly isProviderMounted: boolean }>({
+const EditorCanvasSessionFenceContext = createContext<{ readonly isProviderMounted: boolean }>({
   isProviderMounted: false,
 });
 
-export function resolveEditorCanvasPoolScopeKey(
+export function resolveEditorCanvasSessionFenceScopeKey(
   state: Pick<
     MobileAppState,
     "connection" | "activeWorkspaceId" | "sessionExpired" | "fetchStatus" | "bundledShellOrigin"
@@ -69,7 +69,7 @@ export function resolveEditorCanvasPoolScopeKey(
 function classifyInvalidationReason(
   prevState: MobileAppState | null,
   nextState: MobileAppState,
-): EditorCanvasPoolDestroyReason {
+): EditorCanvasSessionFenceDestroyReason {
   if (nextState.fetchStatus === "revoked" || nextState.sessionExpired) {
     return "token_revoked";
   }
@@ -88,11 +88,11 @@ function classifyInvalidationReason(
   return "workspace_switch";
 }
 
-function createInitialPoolState(): EditorCanvasPoolState {
+function createInitialSessionFenceState(): EditorCanvasSessionFenceState {
   const storeState = useAppStore.getState();
   return {
-    poolEpoch: 1,
-    activeScopeKey: resolveEditorCanvasPoolScopeKey(storeState),
+    fenceEpoch: 1,
+    activeScopeKey: resolveEditorCanvasSessionFenceScopeKey(storeState),
     isAppActive: AppState.currentState === "active",
     prewarmedOrigin: null,
     activeDocId: null,
@@ -101,22 +101,22 @@ function createInitialPoolState(): EditorCanvasPoolState {
   };
 }
 
-let poolState: EditorCanvasPoolState = createInitialPoolState();
-const poolListeners = new Set<() => void>();
+let sessionFenceState: EditorCanvasSessionFenceState = createInitialSessionFenceState();
+const sessionFenceListeners = new Set<() => void>();
 
-function emitPoolState(): void {
-  for (const listener of [...poolListeners]) {
+function emitSessionFenceState(): void {
+  for (const listener of [...sessionFenceListeners]) {
     listener();
   }
 }
 
-export function invalidateEditorCanvasPool(
-  reason: EditorCanvasPoolDestroyReason = "manual",
+export function invalidateEditorCanvasSessionFence(
+  reason: EditorCanvasSessionFenceDestroyReason = "manual",
 ): void {
-  const nextScope = resolveEditorCanvasPoolScopeKey(useAppStore.getState());
+  const nextScope = resolveEditorCanvasSessionFenceScopeKey(useAppStore.getState());
   const nextAppActive = reason === "background" ? false : AppState.currentState === "active";
-  poolState = {
-    poolEpoch: poolState.poolEpoch + 1,
+  sessionFenceState = {
+    fenceEpoch: sessionFenceState.fenceEpoch + 1,
     activeScopeKey: nextScope,
     isAppActive: nextAppActive,
     prewarmedOrigin: null,
@@ -124,47 +124,48 @@ export function invalidateEditorCanvasPool(
     reusedSwitchCount: 0,
     lastDestroyReason: reason,
   };
-  emitPoolState();
+  emitSessionFenceState();
 }
 
-function syncPoolWithStoreChange(
+function syncSessionFenceWithStoreChange(
   nextStore: MobileAppState,
   prevStore: MobileAppState,
 ): void {
-  const nextScope = resolveEditorCanvasPoolScopeKey(nextStore);
-  if (nextScope === poolState.activeScopeKey) return;
+  const nextScope = resolveEditorCanvasSessionFenceScopeKey(nextStore);
+  if (nextScope === sessionFenceState.activeScopeKey) return;
   const hadActiveSession =
-    poolState.activeScopeKey !== null ||
-    poolState.activeDocId !== null ||
-    poolState.prewarmedOrigin !== null;
+    sessionFenceState.activeScopeKey !== null ||
+    sessionFenceState.activeDocId !== null ||
+    sessionFenceState.prewarmedOrigin !== null;
   if (!hadActiveSession && nextScope !== null) {
-    poolState = {
-      ...poolState,
+    sessionFenceState = {
+      ...sessionFenceState,
       activeScopeKey: nextScope,
     };
-    emitPoolState();
+    emitSessionFenceState();
     return;
   }
   const reason = classifyInvalidationReason(prevStore, nextStore);
-  poolState = {
-    poolEpoch: poolState.poolEpoch + 1,
+  sessionFenceState = {
+    fenceEpoch: sessionFenceState.fenceEpoch + 1,
     activeScopeKey: nextScope,
     isAppActive: AppState.currentState === "active",
     prewarmedOrigin: null,
     activeDocId: null,
     reusedSwitchCount: 0,
-    lastDestroyReason: hadActiveSession || nextScope === null ? reason : poolState.lastDestroyReason,
+    lastDestroyReason:
+      hadActiveSession || nextScope === null ? reason : sessionFenceState.lastDestroyReason,
   };
-  emitPoolState();
+  emitSessionFenceState();
 }
 
-function syncPoolWithAppState(nextAppState: AppStateStatus): void {
+function syncSessionFenceWithAppState(nextAppState: AppStateStatus): void {
   const nextActive = nextAppState === "active";
-  if (nextActive === poolState.isAppActive) return;
+  if (nextActive === sessionFenceState.isAppActive) return;
   if (!nextActive) {
-    poolState = {
-      poolEpoch: poolState.poolEpoch + 1,
-      activeScopeKey: resolveEditorCanvasPoolScopeKey(useAppStore.getState()),
+    sessionFenceState = {
+      fenceEpoch: sessionFenceState.fenceEpoch + 1,
+      activeScopeKey: resolveEditorCanvasSessionFenceScopeKey(useAppStore.getState()),
       isAppActive: false,
       prewarmedOrigin: null,
       activeDocId: null,
@@ -172,38 +173,41 @@ function syncPoolWithAppState(nextAppState: AppStateStatus): void {
       lastDestroyReason: "background",
     };
   } else {
-    poolState = {
-      ...poolState,
-      poolEpoch: poolState.poolEpoch + 1,
-      activeScopeKey: resolveEditorCanvasPoolScopeKey(useAppStore.getState()),
+    sessionFenceState = {
+      ...sessionFenceState,
+      fenceEpoch: sessionFenceState.fenceEpoch + 1,
+      activeScopeKey: resolveEditorCanvasSessionFenceScopeKey(useAppStore.getState()),
       isAppActive: true,
     };
   }
-  emitPoolState();
+  emitSessionFenceState();
 }
 
 let observerMountCount = 0;
 let unsubscribeStore: (() => void) | null = null;
 let appStateSub: { remove: () => void } | null = null;
 
-function retainPoolObservers(): () => void {
+function retainSessionFenceObservers(): () => void {
   observerMountCount += 1;
   if (!unsubscribeStore) {
-    unsubscribeStore = useAppStore.subscribe(syncPoolWithStoreChange);
+    unsubscribeStore = useAppStore.subscribe(syncSessionFenceWithStoreChange);
   }
   if (!appStateSub) {
-    appStateSub = AppState.addEventListener("change", syncPoolWithAppState);
+    appStateSub = AppState.addEventListener("change", syncSessionFenceWithAppState);
   }
   // Reconcile immediately on mount in case store or AppState mutated before effect ran.
-  const currentScope = resolveEditorCanvasPoolScopeKey(useAppStore.getState());
+  const currentScope = resolveEditorCanvasSessionFenceScopeKey(useAppStore.getState());
   const currentActive = AppState.currentState === "active";
-  if (currentScope !== poolState.activeScopeKey || currentActive !== poolState.isAppActive) {
-    poolState = {
-      ...poolState,
+  if (
+    currentScope !== sessionFenceState.activeScopeKey ||
+    currentActive !== sessionFenceState.isAppActive
+  ) {
+    sessionFenceState = {
+      ...sessionFenceState,
       activeScopeKey: currentScope,
       isAppActive: currentActive,
     };
-    emitPoolState();
+    emitSessionFenceState();
   }
   return () => {
     observerMountCount = Math.max(0, observerMountCount - 1);
@@ -216,123 +220,125 @@ function retainPoolObservers(): () => void {
   };
 }
 
-export function markEditorCanvasPoolPrewarmed(origin: string): void {
-  if (!poolState.isAppActive || poolState.activeScopeKey === null) return;
-  if (poolState.prewarmedOrigin === origin) return;
-  poolState = { ...poolState, prewarmedOrigin: origin };
-  emitPoolState();
+export function markEditorCanvasSessionFencePrewarmed(origin: string): void {
+  if (!sessionFenceState.isAppActive || sessionFenceState.activeScopeKey === null) return;
+  if (sessionFenceState.prewarmedOrigin === origin) return;
+  sessionFenceState = { ...sessionFenceState, prewarmedOrigin: origin };
+  emitSessionFenceState();
 }
 
-export function registerEditorCanvasPoolActiveDoc(docId: string): void {
-  const scopeKey = resolveEditorCanvasPoolScopeKey(useAppStore.getState());
+export function registerEditorCanvasSessionFenceActiveDoc(docId: string): void {
+  const scopeKey = resolveEditorCanvasSessionFenceScopeKey(useAppStore.getState());
   if (!scopeKey || AppState.currentState !== "active") return;
-  if (poolState.activeDocId === docId && poolState.activeScopeKey === scopeKey) return;
-  poolState = {
-    ...poolState,
+  if (sessionFenceState.activeDocId === docId && sessionFenceState.activeScopeKey === scopeKey) {
+    return;
+  }
+  sessionFenceState = {
+    ...sessionFenceState,
     activeScopeKey: scopeKey,
     isAppActive: true,
     activeDocId: docId,
   };
-  emitPoolState();
+  emitSessionFenceState();
 }
 
-export function recordEditorCanvasPoolReuse(fromDocId: string, toDocId: string): void {
-  const scopeKey = resolveEditorCanvasPoolScopeKey(useAppStore.getState());
+export function recordEditorCanvasSessionFenceReuse(fromDocId: string, toDocId: string): void {
+  const scopeKey = resolveEditorCanvasSessionFenceScopeKey(useAppStore.getState());
   if (!scopeKey || AppState.currentState !== "active") return;
   if (fromDocId === toDocId) return;
-  poolState = {
-    ...poolState,
+  sessionFenceState = {
+    ...sessionFenceState,
     activeScopeKey: scopeKey,
     isAppActive: true,
     activeDocId: toDocId,
-    reusedSwitchCount: poolState.reusedSwitchCount + 1,
+    reusedSwitchCount: sessionFenceState.reusedSwitchCount + 1,
   };
-  emitPoolState();
+  emitSessionFenceState();
 }
 
-export function getEditorCanvasPoolSnapshot(): EditorCanvasPoolState {
-  return poolState;
+export function getEditorCanvasSessionFenceSnapshot(): EditorCanvasSessionFenceState {
+  return sessionFenceState;
 }
 
-export function resetEditorCanvasPoolForTesting(): void {
+export function resetEditorCanvasSessionFenceForTesting(): void {
   unsubscribeStore?.();
   unsubscribeStore = null;
   appStateSub?.remove();
   appStateSub = null;
   observerMountCount = 0;
-  poolState = createInitialPoolState();
-  emitPoolState();
+  sessionFenceState = createInitialSessionFenceState();
+  emitSessionFenceState();
 }
 
-export interface EditorCanvasPreloadProviderProps {
+export interface EditorCanvasSessionFenceProviderProps {
   readonly children: React.ReactNode;
-  readonly enabled?: boolean | undefined;
 }
 
 /**
- * Coordinates the controlled in-detail-stack WebView pool without floating any cross-route overlay
- * above `router.back()`. Immediately tears down & increments `poolEpoch` on app background,
- * workspace switch, sign-out, or `401 TOKEN_REVOKED` so zero WebView state leaks across accounts.
+ * Coordinates the controlled in-detail-stack WebView session fence without floating any
+ * cross-route overlay above `router.back()`. Immediately tears down & increments `fenceEpoch`
+ * on app background, workspace switch, sign-out, or `401 TOKEN_REVOKED` so zero WebView state
+ * leaks across accounts.
  */
-export function EditorCanvasPreloadProvider({
+export function EditorCanvasSessionFenceProvider({
   children,
-}: EditorCanvasPreloadProviderProps): React.ReactElement {
-  useEffect(() => retainPoolObservers(), []);
+}: EditorCanvasSessionFenceProviderProps): React.ReactElement {
+  useEffect(() => retainSessionFenceObservers(), []);
 
   const contextValue = useMemo(() => ({ isProviderMounted: true }), []);
 
   return (
-    <EditorCanvasPoolContext.Provider value={contextValue}>
+    <EditorCanvasSessionFenceContext.Provider value={contextValue}>
       {children}
-    </EditorCanvasPoolContext.Provider>
+    </EditorCanvasSessionFenceContext.Provider>
   );
 }
 
 /**
- * Reads live controlled in-stack editor canvas pool state and binds lifecycle teardown fences
- * even when an isolated screen renders without `EditorCanvasPreloadProvider`.
+ * Reads live controlled in-stack editor canvas session fence state and binds lifecycle teardown
+ * fences even when an isolated screen renders without `EditorCanvasSessionFenceProvider`.
  */
-export function useEditorCanvasPool(): EditorCanvasPoolContextValue {
-  const provider = useContext(EditorCanvasPoolContext);
+export function useEditorCanvasSessionFence(): EditorCanvasSessionFenceContextValue {
+  const provider = useContext(EditorCanvasSessionFenceContext);
   const bundledShellOrigin = useAppStore((s) => s.bundledShellOrigin);
-  const liveScopeKey = useAppStore((s) => resolveEditorCanvasPoolScopeKey(s));
+  const liveScopeKey = useAppStore((s) => resolveEditorCanvasSessionFenceScopeKey(s));
 
-  useEffect(() => retainPoolObservers(), []);
+  useEffect(() => retainSessionFenceObservers(), []);
 
   const snapshot = useSyncExternalStore(
     useCallback((listener: () => void) => {
-      poolListeners.add(listener);
+      sessionFenceListeners.add(listener);
       return () => {
-        poolListeners.delete(listener);
+        sessionFenceListeners.delete(listener);
       };
     }, []),
-    getEditorCanvasPoolSnapshot,
-    getEditorCanvasPoolSnapshot,
+    getEditorCanvasSessionFenceSnapshot,
+    getEditorCanvasSessionFenceSnapshot,
   );
 
   const appActiveNow = AppState.currentState === "active" && snapshot.isAppActive;
   const isReusableInStack = liveScopeKey !== null && appActiveNow;
 
   const markPrewarmed = useCallback((origin: string) => {
-    markEditorCanvasPoolPrewarmed(origin);
+    markEditorCanvasSessionFencePrewarmed(origin);
   }, []);
   const registerActiveDoc = useCallback((docId: string) => {
-    registerEditorCanvasPoolActiveDoc(docId);
+    registerEditorCanvasSessionFenceActiveDoc(docId);
   }, []);
   const recordDocReuse = useCallback((fromDocId: string, toDocId: string) => {
-    recordEditorCanvasPoolReuse(fromDocId, toDocId);
+    recordEditorCanvasSessionFenceReuse(fromDocId, toDocId);
   }, []);
-  const invalidatePool = useCallback((reason?: EditorCanvasPoolDestroyReason) => {
-    invalidateEditorCanvasPool(reason);
+  const invalidateFence = useCallback((reason?: EditorCanvasSessionFenceDestroyReason) => {
+    invalidateEditorCanvasSessionFence(reason);
   }, []);
 
-  return useMemo<EditorCanvasPoolContextValue>(
+  return useMemo<EditorCanvasSessionFenceContextValue>(
     () => ({
       isProviderMounted: provider.isProviderMounted,
       isPrewarmed: isReusableInStack && snapshot.prewarmedOrigin !== null,
       prewarmedOrigin: isReusableInStack ? snapshot.prewarmedOrigin : null,
       isBundledOffline: Boolean(bundledShellOrigin),
-      poolEpoch: snapshot.poolEpoch,
+      fenceEpoch: snapshot.fenceEpoch,
       activeScopeKey: liveScopeKey,
       isReusableInStack,
       activeDocId: isReusableInStack ? snapshot.activeDocId : null,
@@ -341,11 +347,11 @@ export function useEditorCanvasPool(): EditorCanvasPoolContextValue {
       markPrewarmed,
       registerActiveDoc,
       recordDocReuse,
-      invalidatePool,
+      invalidateFence,
     }),
     [
       bundledShellOrigin,
-      invalidatePool,
+      invalidateFence,
       isReusableInStack,
       liveScopeKey,
       markPrewarmed,
@@ -353,8 +359,8 @@ export function useEditorCanvasPool(): EditorCanvasPoolContextValue {
       recordDocReuse,
       registerActiveDoc,
       snapshot.activeDocId,
+      snapshot.fenceEpoch,
       snapshot.lastDestroyReason,
-      snapshot.poolEpoch,
       snapshot.prewarmedOrigin,
       snapshot.reusedSwitchCount,
     ],

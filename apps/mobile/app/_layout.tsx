@@ -26,7 +26,7 @@ import {
 } from "../src/api/client.ts";
 import { ToastHost } from "../src/components/ToastHost.tsx";
 import { useOfflineVoiceQueueFlush } from "../src/capture/offline-voice-queue.ts";
-import { EditorCanvasPreloadProvider } from "../src/editor/index.ts";
+import { EditorCanvasSessionFenceProvider } from "../src/editor/index.ts";
 import { KeyboardHost, MobileSdkSyncProvider } from "../src/providers/index.ts";
 import {
   readStoredLocale,
@@ -187,9 +187,9 @@ export default function RootLayout(): React.ReactElement {
             <InkadeMobileThemeProvider>
               <QueryClientProvider client={mobileQueryClient}>
                 <MobileSdkSyncProvider>
-                  <EditorCanvasPreloadProvider>
+                  <EditorCanvasSessionFenceProvider>
                     <AppRuntimeBootstrap />
-                  </EditorCanvasPreloadProvider>
+                  </EditorCanvasSessionFenceProvider>
                 </MobileSdkSyncProvider>
               </QueryClientProvider>
             </InkadeMobileThemeProvider>

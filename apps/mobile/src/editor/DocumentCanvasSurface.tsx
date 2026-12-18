@@ -13,7 +13,7 @@ import {
 } from "./DocumentDetailChromeOverlay.tsx";
 import { DocumentFirstFrameVeil } from "./DocumentFirstFrameVeil.tsx";
 import { DocumentMetadataStrip, DocumentQuickViewCard } from "./DocumentReaderChrome.tsx";
-import { useEditorCanvasPool } from "./EditorCanvasPool.tsx";
+import { useEditorCanvasSessionFence } from "./EditorCanvasSessionFence.tsx";
 import { EditorCanvasWebView, type CanvasInitState } from "./EditorCanvasWebView.tsx";
 
 type DocumentCanvasWebViewComponent = typeof EditorCanvasWebView;
@@ -57,12 +57,12 @@ export function DocumentCanvasSurface({
   const showMetaStrip = ctrl.mode === "read" && !ctrl.chromeHidden && ctrl.metaStripVisible;
   const metaSpace = ctrl.spaces.find((space) => space.id === document.spaceId) ?? null;
   const CanvasWebView = canvasWebViewForTesting ?? EditorCanvasWebView;
-  const pool = useEditorCanvasPool();
+  const sessionFence = useEditorCanvasSessionFence();
   const [canvasInitState, setCanvasInitState] = useState<CanvasInitState>("loading");
 
   useEffect(() => {
     setCanvasInitState("loading");
-  }, [document.id, pool.poolEpoch]);
+  }, [document.id, sessionFence.fenceEpoch]);
 
   const handleCanvasReset = useCallback((): void => {
     setCanvasInitState("loading");
@@ -73,7 +73,7 @@ export function DocumentCanvasSurface({
     !ctrl.canvasReady &&
     !ctrl.canvasError &&
     canvasInitState === "loading" &&
-    pool.isReusableInStack;
+    sessionFence.isReusableInStack;
 
   return (
     <NativeGlassCanvasHost

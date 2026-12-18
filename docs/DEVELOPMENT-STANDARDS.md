@@ -103,6 +103,7 @@
   - 严禁单元测试使用 `Bun.spawnSync(["bun", "-e", ...])` 拉起子进程（改用进程内夹具与 `test-preload.ts`）；
   - 严禁 `e2e/` 使用 `page.waitForTimeout(...)` 或吞错式 `.isVisible().catch(...)`；
   - 严禁单测用 `readFileSync` 正则扫描生产源码（6 个既有结构/合约白名单测试除外，新增结构规约一律编写 ESLint 规则或 `check:*` 脚本）；
+  - 组件单测禁止断言具体 Tailwind 间距/字号/定位工具类（如 `-top-*` / `size-*` / `px-*`），应测语义属性（`data-slot` / `aria-label` / `role` / `data-inkade-surface`）与交互行为；
   - CPU 敏感性能测试统一在 `bun run test` Phase B 串行执行，避免并行抖动。
 - **质量递增四层防线**：
   - **属性基测试（`fast-check` `*.property.test.ts`）**：覆盖 Scope 交集与安全边界、Markdown GFM 任务双向编辑、离线队列状态机、排序分片与 Deep Link 解析；

@@ -747,6 +747,9 @@ const SHARED_SCHEMA_PAIRS: readonly SharedSchemaKeysPair[] = [
   mcpPair("task.cancelDelegate", cancelTaskDelegateBodySchema, "cancelTaskDelegateBodySchema", "cancel_task", {
     counterpartExclusions: excludeKeys(["taskId"], "REST taskId is a path parameter"),
   }),
+  // Intentional empty-intersection bidirectional drift sentinel: every key on both REST
+  // `completeTaskBodySchema` and MCP `manage_task` is explicitly accounted for, so adding any
+  // undeclared field on either side fails the guard and triggers sync review.
   mcpPair("task.complete", completeTaskBodySchema, "completeTaskBodySchema", "manage_task", {
     restExclusions: excludeKeys(["completed", "expectedVersion"], "MCP expresses completion via action='complete' (no boolean flag); manage_task omits expectedVersion"),
     counterpartExclusions: excludeKeys(["action", "taskId", "spaceId", "projectId", "statusId", "parentTaskId", "title", "priority", "dueDate", "scheduledDate", "assigneeId", "descriptionMarkdown", "tags"], "MCP complete action selector/path param plus flat create/update union fields unused by complete"),

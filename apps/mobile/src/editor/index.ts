@@ -21,10 +21,10 @@ export {
   type DocumentSyncLabelKey,
 } from "./editor-canvas-mappers.ts";
 export {
-  EditorCanvasPreloadProvider,
-  type EditorCanvasPoolContextValue,
-  type EditorCanvasPreloadProviderProps,
-} from "./EditorCanvasPool.tsx";
+  EditorCanvasSessionFenceProvider,
+  type EditorCanvasSessionFenceContextValue,
+  type EditorCanvasSessionFenceProviderProps,
+} from "./EditorCanvasSessionFence.tsx";
 export {
   type EditorCanvasWebViewHandle,
   type EditorCanvasWebViewProps,

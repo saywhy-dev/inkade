@@ -46,7 +46,7 @@ import {
   createCanvasHandshakeWatchdog,
   planCanvasHandshake,
 } from "./editor-canvas-handshake.ts";
-import { useEditorCanvasPool } from "./EditorCanvasPool.tsx";
+import { useEditorCanvasSessionFence } from "./EditorCanvasSessionFence.tsx";
 import { useEditorCanvasEntry } from "./useEditorCanvasEntry.ts";
 
 export type { EditorCanvasWebViewHandle };
@@ -109,7 +109,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     } = props;
     const { t } = useInkadeTranslation();
     const { theme } = useMobileTheme();
-    const pool = useEditorCanvasPool();
+    const sessionFence = useEditorCanvasSessionFence();
     const [mountDocId] = useState(document.id);
     const [urlBridgeToken, setUrlBridgeToken] = useState(createMobileBridgeSessionToken);
     const activeTokenRef = useRef(urlBridgeToken);
@@ -124,10 +124,10 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const isDirtyRef = useRef(isDirty);
     const dirtyTrackingDocIdRef = useRef(document.id);
     const pendingSwitchFlushDocIdRef = useRef<string | null>(null);
-    const appliedPoolEpochRef = useRef(pool.poolEpoch);
+    const appliedFenceEpochRef = useRef(sessionFence.fenceEpoch);
     const unmountedRef = useRef(false);
-    const poolActionsRef = useRef({
-      recordDocReuse: pool.recordDocReuse,
+    const fenceActionsRef = useRef({
+      recordDocReuse: sessionFence.recordDocReuse,
     });
     const switchGenerationRef = useRef(0);
     const rotationSeqRef = useRef(0);
@@ -177,8 +177,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       handlersRef.current = pickCanvasHandlers(props, (markdown) => {
         lastCanvasMarkdownRef.current = markdown;
       });
-      poolActionsRef.current = {
-        recordDocReuse: pool.recordDocReuse,
+      fenceActionsRef.current = {
+        recordDocReuse: sessionFence.recordDocReuse,
       };
       onInitStateChangeRef.current = onInitStateChange;
     });
@@ -241,16 +241,16 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       [],
     );
 
-    const { isReusableInStack: poolReusable, registerActiveDoc: registerPoolDoc } = pool;
+    const { isReusableInStack: fenceReusable, registerActiveDoc: registerFenceDoc } = sessionFence;
     useEffect(() => {
-      if (poolReusable) {
-        registerPoolDoc(document.id);
+      if (fenceReusable) {
+        registerFenceDoc(document.id);
       }
-    }, [document.id, poolReusable, registerPoolDoc]);
+    }, [document.id, fenceReusable, registerFenceDoc]);
 
     useEffect(() => {
-      if (appliedPoolEpochRef.current === pool.poolEpoch) return;
-      appliedPoolEpochRef.current = pool.poolEpoch;
+      if (appliedFenceEpochRef.current === sessionFence.fenceEpoch) return;
+      appliedFenceEpochRef.current = sessionFence.fenceEpoch;
       switchGenerationRef.current += 1;
       clearPendingRotation();
       watchdogRef.current?.clear();
@@ -265,10 +265,10 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       setCanvasReady(false);
       updateInitState("loading");
       handlersRef.current.onCanvasReset?.();
-    }, [clearPendingRotation, flushLedger, pool.poolEpoch, updateInitState]);
+    }, [clearPendingRotation, flushLedger, sessionFence.fenceEpoch, updateInitState]);
 
     useEffect(() => {
-      if (!pool.isReusableInStack || !entry.isReadyToMount || initState !== "loading") return;
+      if (!sessionFence.isReusableInStack || !entry.isReadyToMount || initState !== "loading") return;
       const watchdog = createCanvasHandshakeWatchdog(CANVAS_HANDSHAKE_TIMEOUT_MS);
       watchdogRef.current = watchdog;
       watchdog.arm(() => {
@@ -278,7 +278,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         watchdog.clear();
         if (watchdogRef.current === watchdog) watchdogRef.current = null;
       };
-    }, [entry.isReadyToMount, initState, pool.isReusableInStack, reloadAttempt, updateInitState]);
+    }, [entry.isReadyToMount, initState, sessionFence.isReusableInStack, reloadAttempt, updateInitState]);
 
     const retryCanvasLoad = useCallback((): void => {
       switchGenerationRef.current += 1;
@@ -316,7 +316,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     );
 
     useEffect(() => {
-      if (!canvasReady || !poolReusable) return;
+      if (!canvasReady || !fenceReusable) return;
       if (initializedDocIdRef.current !== document.id) {
         const outgoingDocId = initializedDocIdRef.current;
         const hadInitialized = outgoingDocId !== null;
@@ -352,7 +352,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         });
         void (async () => {
           if (dirtyAtSwitch) {
-            await flushLedger.request("pool_doc_switch");
+            await flushLedger.request("session_fence_doc_switch");
           }
           await handlersRef.current.onBeforeDocumentSwitch?.(outgoingDocId, document.id);
           if (
@@ -378,7 +378,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             documentUpdate: updateMessage,
             timer,
           };
-          poolActionsRef.current.recordDocReuse(outgoingDocId, document.id);
+          fenceActionsRef.current.recordDocReuse(outgoingDocId, document.id);
           injectMessageNow({
             kind: "rotate_session_token",
             sessionToken: nextToken,
@@ -409,7 +409,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       flushLedger,
       injectMessageNow,
       outlineNodes,
-      poolReusable,
+      fenceReusable,
       retryCanvasLoad,
       sendMessage,
       updateSig,
@@ -497,7 +497,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
                 queued: pendingMessagesRef.current,
               });
               if (!plan.accept) return;
-              if (snap.activeOrigin) pool.markPrewarmed(snap.activeOrigin);
+              if (snap.activeOrigin) sessionFence.markPrewarmed(snap.activeOrigin);
               initializedDocIdRef.current = snap.document.id;
               lastCanvasMarkdownRef.current = snap.document.contentMarkdown;
               lastUpdateSigRef.current = buildUpdateSignature(snap);
@@ -513,7 +513,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           /* Malformed untrusted WebView payloads are dropped at the bridge boundary. */
         }
       },
-      [clearPendingRotation, flushLedger, injectMessageNow, onLoadError, pool, retryCanvasLoad, updateInitState],
+      [clearPendingRotation, flushLedger, injectMessageNow, onLoadError, retryCanvasLoad, sessionFence, updateInitState],
     );
 
     const canvasBg =
@@ -521,7 +521,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
 
     // Security & lifecycle gate: immediately destroy/unmount the WebView on app background,
     // workspace switch, sign-out, or 401 TOKEN_REVOKED so zero cross-account residue stays alive.
-    if (!pool.isReusableInStack) {
+    if (!sessionFence.isReusableInStack) {
       return null;
     }
 
@@ -551,7 +551,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     return (
       <View testID={testID} style={[styles.container, { backgroundColor: canvasBg }]}>
         <WebView<object>
-          key={`${entry.activeOrigin ?? baseUrl}:${pool.poolEpoch}:${reloadAttempt}`}
+          key={`${entry.activeOrigin ?? baseUrl}:${sessionFence.fenceEpoch}:${reloadAttempt}`}
           ref={webViewRef}
           source={{
             uri: canvasUri,

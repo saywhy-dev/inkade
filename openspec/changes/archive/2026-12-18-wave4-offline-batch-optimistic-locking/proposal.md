@@ -1,5 +1,7 @@
 # Wave 4 · 离线批量版本乐观锁与断点恢复（A3）
 
+> **归档状态（2026-12-18）**：本变更已由 `7d7feb28`（`post-v3-high-value-backlog`）全部验收交付并归档。
+
 > **承接状态（2026-12-18）**：本草案保留为历史设计参考，其全部剩余工程交付项（Web 与 Mobile 收件箱批量/单条分拣全量透传 `expectedVersion`、SQLite Outbox `>100` 篇断点续推与冲突隔离及回归测试）已由外部 OpenSpec 计划 `post-v3-high-value-backlog`（改造项 A / Tasks `2.1–2.3`）正式吸收并按 post-`b58ee334` Contract SSOT 基准推进实施。
 
 ## Why

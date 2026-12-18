@@ -94,16 +94,16 @@ export async function readStored<T>(
       const data = await area.get(key);
       const parsed = parse(data[key]);
       if (parsed !== null) return parsed;
-    } catch (err) {
-      console.warn("[Inkade Clipper] storage area read failed; falling back to localStorage:", key, err);
+    } catch {
+      // intentional-fallback: extension storage read failed; fall through to localStorage/null
     }
   }
   if (shouldMirrorToLocalStorage(area, key, options?.mirrorToLocalStorage)) {
     try {
       const raw = globalThis.localStorage.getItem(key);
       if (raw) return parse(JSON.parse(raw) as unknown);
-    } catch (err) {
-      console.warn("[Inkade Clipper] localStorage read failed:", key, err);
+    } catch {
+      // intentional-fallback: localStorage read/parse failed; absence is a valid fallback
     }
   }
   return null;
@@ -152,21 +152,21 @@ export async function removeStored(
   if (area?.remove) {
     try {
       await area.remove(key);
-    } catch (err) {
-      console.warn("[Inkade Clipper] storage area remove failed:", key, err);
+    } catch {
+      // intentional-fallback: best-effort extension storage remove failed
     }
   } else if (area) {
     try {
       await area.set({ [key]: null });
-    } catch (err) {
-      console.warn("[Inkade Clipper] storage area clear failed:", key, err);
+    } catch {
+      // intentional-fallback: best-effort extension storage clear failed
     }
   }
   if (shouldMirrorToLocalStorage(area, key, options?.mirrorToLocalStorage)) {
     try {
       globalThis.localStorage.removeItem(key);
-    } catch (err) {
-      console.warn("[Inkade Clipper] localStorage remove failed:", key, err);
+    } catch {
+      // intentional-fallback: best-effort localStorage remove failed
     }
   }
 }

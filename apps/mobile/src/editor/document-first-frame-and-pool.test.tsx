@@ -24,11 +24,11 @@ import { useAppStore } from "../store/app-store.ts";
 
 let NativeDocumentDetailScreen: typeof import("../../app/doc/[docId].tsx").default;
 let EditorCanvasWebView: typeof import("./EditorCanvasWebView.tsx").EditorCanvasWebView;
-let EditorCanvasPreloadProvider: typeof import("./EditorCanvasPool.tsx").EditorCanvasPreloadProvider;
-let useEditorCanvasPool: typeof import("./EditorCanvasPool.tsx").useEditorCanvasPool;
-let resetEditorCanvasPoolForTesting: typeof import("./EditorCanvasPool.tsx").resetEditorCanvasPoolForTesting;
-let invalidateEditorCanvasPool: typeof import("./EditorCanvasPool.tsx").invalidateEditorCanvasPool;
-let resolveEditorCanvasPoolScopeKey: typeof import("./EditorCanvasPool.tsx").resolveEditorCanvasPoolScopeKey;
+let EditorCanvasSessionFenceProvider: typeof import("./EditorCanvasSessionFence.tsx").EditorCanvasSessionFenceProvider;
+let useEditorCanvasSessionFence: typeof import("./EditorCanvasSessionFence.tsx").useEditorCanvasSessionFence;
+let resetEditorCanvasSessionFenceForTesting: typeof import("./EditorCanvasSessionFence.tsx").resetEditorCanvasSessionFenceForTesting;
+let invalidateEditorCanvasSessionFence: typeof import("./EditorCanvasSessionFence.tsx").invalidateEditorCanvasSessionFence;
+let resolveEditorCanvasSessionFenceScopeKey: typeof import("./EditorCanvasSessionFence.tsx").resolveEditorCanvasSessionFenceScopeKey;
 let buildOutlinePreviewRows: typeof import("./DocumentFirstFrameVeil.tsx").buildOutlinePreviewRows;
 let handleMobileAuthLifecycleEvent: typeof import("../api/mobile-session-transitions.ts").handleMobileAuthLifecycleEvent;
 
@@ -90,26 +90,26 @@ beforeAll(async () => {
   NativeDocumentDetailScreen = (await import("../../app/doc/[docId].tsx")).default;
   ({ EditorCanvasWebView } = await import("./EditorCanvasWebView.tsx"));
   ({
-    EditorCanvasPreloadProvider,
-    useEditorCanvasPool,
-    resetEditorCanvasPoolForTesting,
-    invalidateEditorCanvasPool,
-    resolveEditorCanvasPoolScopeKey,
-  } = await import("./EditorCanvasPool.tsx"));
+    EditorCanvasSessionFenceProvider,
+    useEditorCanvasSessionFence,
+    resetEditorCanvasSessionFenceForTesting,
+    invalidateEditorCanvasSessionFence,
+    resolveEditorCanvasSessionFenceScopeKey,
+  } = await import("./EditorCanvasSessionFence.tsx"));
   ({ buildOutlinePreviewRows } = await import("./DocumentFirstFrameVeil.tsx"));
   ({ handleMobileAuthLifecycleEvent } = await import("../api/mobile-session-transitions.ts"));
 });
 
 afterEach(async () => {
   await unmountActive();
-  resetEditorCanvasPoolForTesting();
+  resetEditorCanvasSessionFenceForTesting();
 });
 
-describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCanvasPool", () => {
+describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCanvasSessionFence", () => {
   test("renders article first-frame natively via NativeRichTextFallbackBlock without blocking spinner, then hands off on ready", async () => {
     activeScreen = await renderMobileScreen(
       React.createElement(
-        EditorCanvasPreloadProvider,
+        EditorCanvasSessionFenceProvider,
         null,
         React.createElement(NativeDocumentDetailScreen),
       ),
@@ -270,22 +270,22 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
     const docA = makeDoc({ id: asDocumentId("doc_a"), title: "Doc Alpha" });
     const docB = makeDoc({ id: asDocumentId("doc_b"), title: "Doc Beta" });
     const switchEvents: string[] = [];
-    const poolSnapshotRef: { current: ReturnType<typeof useEditorCanvasPool> | null } = {
+    const fenceSnapshotRef: { current: ReturnType<typeof useEditorCanvasSessionFence> | null } = {
       current: null,
     };
 
     let switchToDocB: (() => void) | null = null;
 
-    function PoolSwitchProbe(): React.ReactElement {
+    function SessionFenceSwitchProbe(): React.ReactElement {
       const [current, setCurrent] = React.useState<{
         readonly doc: DocumentRecord;
         readonly mode: "read" | "edit";
         readonly isDirty: boolean;
       }>({ doc: docA, mode: "edit", isDirty: true });
       switchToDocB = () => setCurrent({ doc: docB, mode: "read", isDirty: false });
-      poolSnapshotRef.current = useEditorCanvasPool();
+      fenceSnapshotRef.current = useEditorCanvasSessionFence();
       return React.createElement(EditorCanvasWebView, {
-        testID: "pool-canvas-wrap",
+        testID: "session-fence-canvas-wrap",
         document: current.doc,
         mode: current.mode,
         isDirty: current.isDirty,
@@ -297,9 +297,9 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
 
     activeScreen = await renderMobileScreen(
       React.createElement(
-        EditorCanvasPreloadProvider,
+        EditorCanvasSessionFenceProvider,
         null,
-        React.createElement(PoolSwitchProbe),
+        React.createElement(SessionFenceSwitchProbe),
       ),
       { isOnline: true },
     );
@@ -395,18 +395,18 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
     // Same mounted WebView element reused without reload (same initial URI, incremented reuse count)
     expect(screen.getByTestId("rn-webview")).toBe(webViewEl);
     expect(screen.getByTestId("rn-webview").getAttribute("data-uri")).toBe(initialUri);
-    expect(poolSnapshotRef.current?.reusedSwitchCount).toBe(1);
-    expect(poolSnapshotRef.current?.activeDocId).toBe("doc_b");
+    expect(fenceSnapshotRef.current?.reusedSwitchCount).toBe(1);
+    expect(fenceSnapshotRef.current?.activeDocId).toBe("doc_b");
   });
 
-  test("immediately destroys pool & unmounts WebView on background, workspace switch, sign-out, and 401 TOKEN_REVOKED", async () => {
+  test("immediately destroys session fence & unmounts WebView on background, workspace switch, sign-out, and 401 TOKEN_REVOKED", async () => {
     const docA = makeDoc({ id: asDocumentId("doc_sec"), title: "Secret Doc" });
-    const poolSnapRef: { current: ReturnType<typeof useEditorCanvasPool> | null } = {
+    const fenceSnapRef: { current: ReturnType<typeof useEditorCanvasSessionFence> | null } = {
       current: null,
     };
 
     function SecProbe(): React.ReactElement {
-      poolSnapRef.current = useEditorCanvasPool();
+      fenceSnapRef.current = useEditorCanvasSessionFence();
       return React.createElement(EditorCanvasWebView, {
         testID: "sec-canvas",
         document: docA,
@@ -417,7 +417,7 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
 
     activeScreen = await renderMobileScreen(
       React.createElement(
-        EditorCanvasPreloadProvider,
+        EditorCanvasSessionFenceProvider,
         null,
         React.createElement(SecProbe),
       ),
@@ -425,42 +425,42 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
     );
     const screen = activeScreen;
     await screen.waitFor(() => screen.queryByTestId("rn-webview"));
-    expect(poolSnapRef.current?.isReusableInStack).toBe(true);
-    expect(resolveEditorCanvasPoolScopeKey(useAppStore.getState())).not.toBeNull();
-    const epoch1 = poolSnapRef.current?.poolEpoch ?? 0;
+    expect(fenceSnapRef.current?.isReusableInStack).toBe(true);
+    expect(resolveEditorCanvasSessionFenceScopeKey(useAppStore.getState())).not.toBeNull();
+    const epoch1 = fenceSnapRef.current?.fenceEpoch ?? 0;
 
-    // 1. Background transition immediately tears down & invalidates pool
+    // 1. Background transition immediately tears down & invalidates session fence
     act(() => {
       emitMockAppStateChange("background");
     });
     await screen.waitFor(() => screen.queryByTestId("rn-webview") === null);
-    expect(poolSnapRef.current?.isReusableInStack).toBe(false);
-    expect(poolSnapRef.current?.lastDestroyReason).toBe("background");
-    expect(poolSnapRef.current?.poolEpoch).toBeGreaterThan(epoch1);
+    expect(fenceSnapRef.current?.isReusableInStack).toBe(false);
+    expect(fenceSnapRef.current?.lastDestroyReason).toBe("background");
+    expect(fenceSnapRef.current?.fenceEpoch).toBeGreaterThan(epoch1);
 
     // Return foreground
     act(() => {
       emitMockAppStateChange("active");
     });
     await screen.waitFor(() => screen.queryByTestId("rn-webview"));
-    const epochBgReturn = poolSnapRef.current?.poolEpoch ?? 0;
+    const epochBgReturn = fenceSnapRef.current?.fenceEpoch ?? 0;
 
     // 2. Workspace switch immediately bumps epoch & invalidates previous workspace WebView
     act(() => {
       useAppStore.getState().setActiveWorkspaceId(asWorkspaceId("ws_team"));
     });
-    await screen.waitFor(() => (poolSnapRef.current?.poolEpoch ?? 0) > epochBgReturn);
-    expect(poolSnapRef.current?.lastDestroyReason).toBe("workspace_switch");
+    await screen.waitFor(() => (fenceSnapRef.current?.fenceEpoch ?? 0) > epochBgReturn);
+    expect(fenceSnapRef.current?.lastDestroyReason).toBe("workspace_switch");
 
     // 3. Sign-out (clearConnection) immediately destroys WebView (zero residual)
     act(() => {
       useAppStore.getState().clearConnection();
     });
     await screen.waitFor(() => screen.queryByTestId("rn-webview") === null);
-    expect(poolSnapRef.current?.isReusableInStack).toBe(false);
-    expect(poolSnapRef.current?.lastDestroyReason).toBe("sign_out");
+    expect(fenceSnapRef.current?.isReusableInStack).toBe(false);
+    expect(fenceSnapRef.current?.lastDestroyReason).toBe("sign_out");
 
-    // Reconnect and verify 401 TOKEN_REVOKED also immediately destroys pool & WebView
+    // Reconnect and verify 401 TOKEN_REVOKED also immediately destroys session fence & WebView
     act(() => {
       useAppStore.getState().setConnectionReady({
         baseUrl: "https://mock.inkade.test",
@@ -481,14 +481,14 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
       });
     });
     await screen.waitFor(() => screen.queryByTestId("rn-webview") === null);
-    expect(poolSnapRef.current?.isReusableInStack).toBe(false);
-    expect(poolSnapRef.current?.lastDestroyReason).toBe("token_revoked");
+    expect(fenceSnapRef.current?.isReusableInStack).toBe(false);
+    expect(fenceSnapRef.current?.lastDestroyReason).toBe("token_revoked");
 
-    // Manual invalidatePool helper works cleanly
+    // Manual invalidateEditorCanvasSessionFence helper works cleanly
     act(() => {
-      invalidateEditorCanvasPool("manual");
+      invalidateEditorCanvasSessionFence("manual");
     });
-    expect(poolSnapRef.current?.lastDestroyReason).toBe("manual");
+    expect(fenceSnapRef.current?.lastDestroyReason).toBe("manual");
   });
 
   test("dismisses DocumentFirstFrameVeil on handshake timeout so retry button is visible and recovers on press", async () => {
@@ -508,7 +508,7 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
     try {
       activeScreen = await renderMobileScreen(
         React.createElement(
-          EditorCanvasPreloadProvider,
+          EditorCanvasSessionFenceProvider,
           null,
           React.createElement(NativeDocumentDetailScreen),
         ),

@@ -87,7 +87,7 @@ describe("MarginaliaHighlightCard action hit targets", () => {
     initInkadeI18n("zh-CN");
   });
 
-  it("renders compact icon-xs floating header actions straddling the top edge with size-3.5 glyphs", () => {
+  it("renders floating header actions inside marginalia-card-actions slot with accessible labels and icons", () => {
     const html = renderToStaticMarkup(
       <MarginaliaHighlightCard
         actions={ACTIONS}
@@ -95,6 +95,11 @@ describe("MarginaliaHighlightCard action hit targets", () => {
         state={STATE}
       />,
     );
+    const actionsMatch = /<div[^>]*data-slot="marginalia-card-actions"[^>]*>([\s\S]*?)<\/div>/.exec(
+      html,
+    );
+    expect(actionsMatch).not.toBeNull();
+    const actionsHtml = actionsMatch?.[1] ?? "";
     const actionLabels = [
       "Mark resolved",
       "Edit note",
@@ -102,17 +107,14 @@ describe("MarginaliaHighlightCard action hit targets", () => {
       "Convert to task",
       "Delete highlight",
     ];
+    const renderedButtons = actionsHtml.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
+    expect(renderedButtons).toHaveLength(actionLabels.length);
     for (const label of actionLabels) {
-      const match = html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`));
-      expect(match, `button ${label}`).not.toBeNull();
-      expect(match?.[0]).toContain("size-7 sm:size-6");
-      expect(match?.[0]).not.toContain("size-8 sm:size-7");
+      const buttonHtml = renderedButtons.find((btn) => btn.includes(`aria-label="${label}"`));
+      expect(buttonHtml, `button ${label}`).toBeDefined();
+      expect(buttonHtml).toContain("<svg");
     }
-    expect(html).toMatch(/<svg[^>]*class="[^"]*size-3\.5/);
-    expect(html).toContain('data-slot="marginalia-card-actions"');
-    expect(html).toContain("absolute -top-3.5 right-1.5");
     expect(html).not.toContain("md:hidden");
-    expect(html).toContain("bg-popover/95");
     expect(html).toContain('data-inkade-surface="standalone"');
     expect(html).not.toContain(`data-testid="marginalia-footer-convert-task-${COMMENT.id}"`);
     expect(html.match(new RegExp(`data-testid="marginalia-convert-task-${COMMENT.id}"`, "g"))).toHaveLength(1);
