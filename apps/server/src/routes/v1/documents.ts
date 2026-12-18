@@ -1,7 +1,6 @@
 import type { Hono } from "hono";
 import {
   asDocumentId,
-  InkadeError,
   parseDocumentOnceCached,
   type BatchTriageDocumentsInput,
   type BatchTriageDocumentsResponse,
@@ -64,12 +63,12 @@ import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { Principal, InkadeAppEnv } from "../../types.ts";
 import {
   contractJson,
+  parseContractOptionalJson,
   v1Subpath,
   validateContractJson,
   validateContractParam,
   validateContractQuery,
 } from "../contract-route.ts";
-import { parseOptionalJsonBody } from "../http-io.ts";
 import { registerDocumentTransferRoutes } from "./document-transfer.ts";
 import { replayOrNull, restWriteCommand } from "./write-command.ts";
 
@@ -391,7 +390,7 @@ function registerDocumentReadRoutes(
 ): void {
   router.get(
     v1Subpath(LIST_DOCUMENTS_ENDPOINT),
-    validateContractQuery(listDocumentsQuerySchema),
+    validateContractQuery(LIST_DOCUMENTS_ENDPOINT, listDocumentsQuerySchema),
     async (c) => {
       const result = await services.document.listDocumentsPage(
         c.get("principal"),
@@ -403,7 +402,7 @@ function registerDocumentReadRoutes(
 
   router.get(
     v1Subpath(GET_DAILY_DOCUMENT_ENDPOINT),
-    validateContractParam(dailyDateParamSchema),
+    validateContractParam(GET_DAILY_DOCUMENT_ENDPOINT, dailyDateParamSchema),
     async (c) => {
       const result = await services.outline.getDailyOutline(
         c.get("principal"),
@@ -415,7 +414,7 @@ function registerDocumentReadRoutes(
 
   router.get(
     v1Subpath(GET_DOCUMENT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(GET_DOCUMENT_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const principal = c.get("principal");
       const document = await services.document.getDocument(principal, c.req.valid("param").id);
@@ -435,8 +434,8 @@ function registerDocumentReadRoutes(
 
   router.get(
     v1Subpath(LIST_DOCUMENT_REVISIONS_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractQuery(listRevisionsQuerySchema),
+    validateContractParam(LIST_DOCUMENT_REVISIONS_ENDPOINT, documentIdParamSchema),
+    validateContractQuery(LIST_DOCUMENT_REVISIONS_ENDPOINT, listRevisionsQuerySchema),
     async (c) => {
       const revisions = await services.document.listRevisions(
         c.get("principal"),
@@ -449,8 +448,8 @@ function registerDocumentReadRoutes(
 
   router.get(
     v1Subpath(GET_DOCUMENT_REVISION_DIFF_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractQuery(revisionDiffQuerySchema),
+    validateContractParam(GET_DOCUMENT_REVISION_DIFF_ENDPOINT, documentIdParamSchema),
+    validateContractQuery(GET_DOCUMENT_REVISION_DIFF_ENDPOINT, revisionDiffQuerySchema),
     async (c) => {
       const { from, to } = c.req.valid("query");
       const diff = await services.document.getRevisionDiff(
@@ -473,7 +472,7 @@ function registerDocumentCrudRoutes(
 
   router.post(
     v1Subpath(CREATE_DOCUMENT_ENDPOINT),
-    validateContractJson(createDocumentInputSchema),
+    validateContractJson(CREATE_DOCUMENT_ENDPOINT, createDocumentInputSchema),
     async (c) => {
       const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
       const input = c.req.valid("json");
@@ -495,7 +494,7 @@ function registerDocumentCrudRoutes(
 
   router.post(
     v1Subpath(SCAFFOLD_DOCUMENT_ENDPOINT),
-    validateContractJson(scaffoldDocumentInputSchema),
+    validateContractJson(SCAFFOLD_DOCUMENT_ENDPOINT, scaffoldDocumentInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.scaffold,
@@ -509,7 +508,7 @@ function registerDocumentCrudRoutes(
 
   router.post(
     v1Subpath(BATCH_TRIAGE_DOCUMENTS_ENDPOINT),
-    validateContractJson(batchTriageDocumentsInputSchema),
+    validateContractJson(BATCH_TRIAGE_DOCUMENTS_ENDPOINT, batchTriageDocumentsInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.batchTriage,
@@ -523,8 +522,8 @@ function registerDocumentCrudRoutes(
 
   router.post(
     v1Subpath(HANDOFF_DOCUMENT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractJson(handoffDocumentBodySchema),
+    validateContractParam(HANDOFF_DOCUMENT_ENDPOINT, documentIdParamSchema),
+    validateContractJson(HANDOFF_DOCUMENT_ENDPOINT, handoffDocumentBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.handoff,
@@ -541,7 +540,7 @@ function registerDocumentCrudRoutes(
 
   router.post(
     v1Subpath(ENSURE_DAILY_DOCUMENT_ENDPOINT),
-    validateContractParam(dailyDateParamSchema),
+    validateContractParam(ENSURE_DAILY_DOCUMENT_ENDPOINT, dailyDateParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.ensureDaily,
@@ -560,8 +559,8 @@ function registerDocumentCrudRoutes(
 
   router.patch(
     v1Subpath(UPDATE_DOCUMENT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractJson(updateDocumentInputSchema),
+    validateContractParam(UPDATE_DOCUMENT_ENDPOINT, documentIdParamSchema),
+    validateContractJson(UPDATE_DOCUMENT_ENDPOINT, updateDocumentInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -578,8 +577,8 @@ function registerDocumentCrudRoutes(
 
   router.delete(
     v1Subpath(DELETE_DOCUMENT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractQuery(deleteDocumentQuerySchema),
+    validateContractParam(DELETE_DOCUMENT_ENDPOINT, documentIdParamSchema),
+    validateContractQuery(DELETE_DOCUMENT_ENDPOINT, deleteDocumentQuerySchema),
     async (c) => {
       const { hard } = c.req.valid("query");
       const { id } = c.req.valid("param");
@@ -606,8 +605,8 @@ function registerDocumentCrudRoutes(
 
   router.post(
     v1Subpath(PATCH_DOCUMENT_SECTION_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractJson(patchDocumentSectionInputSchema),
+    validateContractParam(PATCH_DOCUMENT_SECTION_ENDPOINT, documentIdParamSchema),
+    validateContractJson(PATCH_DOCUMENT_SECTION_ENDPOINT, patchDocumentSectionInputSchema),
     async (c) => {
       const document = await commandPipeline.run(
         commands.patchSection,
@@ -632,24 +631,23 @@ function registerDocumentRevisionRoutes(
 
   router.post(
     v1Subpath(RESTORE_DOCUMENT_REVISION_ENDPOINT),
-    validateContractParam(documentRevisionRestoreParamSchema),
+    validateContractParam(RESTORE_DOCUMENT_REVISION_ENDPOINT, documentRevisionRestoreParamSchema),
     async (c) => {
       const { id, version } = c.req.valid("param");
-      const rawBody = await parseOptionalJsonBody(c.req.raw);
-      const parsedBody = restoreRevisionBodySchema.safeParse(rawBody);
-      if (!parsedBody.success) {
-        throw new InkadeError("VALIDATION_ERROR", "Invalid restore revision payload", {
-          issues: parsedBody.error.issues,
-        });
-      }
+      const parsedBody = await parseContractOptionalJson(
+        c,
+        RESTORE_DOCUMENT_REVISION_ENDPOINT,
+        restoreRevisionBodySchema,
+        { message: "Invalid restore revision payload" },
+      );
       const result = await commandPipeline.run(
         commands.restoreRevision,
         c.get("principal"),
         {
           documentId: id,
           version,
-          ...(parsedBody.data.expectedVersion !== undefined
-            ? { expectedVersion: parsedBody.data.expectedVersion }
+          ...(parsedBody.expectedVersion !== undefined
+            ? { expectedVersion: parsedBody.expectedVersion }
             : {}),
         },
         c.get("execCtx"),
@@ -660,7 +658,7 @@ function registerDocumentRevisionRoutes(
 
   router.post(
     v1Subpath(TRASH_DOCUMENT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(TRASH_DOCUMENT_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.trash,
@@ -674,7 +672,7 @@ function registerDocumentRevisionRoutes(
 
   router.post(
     v1Subpath(RESTORE_DOCUMENT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(RESTORE_DOCUMENT_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.restore,
@@ -688,8 +686,8 @@ function registerDocumentRevisionRoutes(
 
   router.post(
     v1Subpath(ATTEST_DOCUMENT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractJson(attestDocumentBodySchema),
+    validateContractParam(ATTEST_DOCUMENT_ENDPOINT, documentIdParamSchema),
+    validateContractJson(ATTEST_DOCUMENT_ENDPOINT, attestDocumentBodySchema),
     async (c) => {
       const body = c.req.valid("json");
       const result = await commandPipeline.run(
@@ -712,7 +710,7 @@ function registerDocumentRevisionRoutes(
 
   router.post(
     v1Subpath(READ_AGENT_UPDATE_DOCUMENT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(READ_AGENT_UPDATE_DOCUMENT_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.readAgentUpdate,
@@ -736,7 +734,7 @@ function registerDocumentGraphRoutes(
   // the same 404 the document loader returns for absent IDs.
   router.get(
     v1Subpath(LIST_DOCUMENT_NODES_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(LIST_DOCUMENT_NODES_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const documentId = c.req.valid("param").id;
       try {
@@ -750,7 +748,7 @@ function registerDocumentGraphRoutes(
 
   router.get(
     v1Subpath(LIST_DOCUMENT_BACKLINKS_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(LIST_DOCUMENT_BACKLINKS_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const backlinks = await services.document.listBacklinks(
         c.get("principal"),
@@ -762,7 +760,7 @@ function registerDocumentGraphRoutes(
 
   router.get(
     v1Subpath(LIST_DOCUMENT_UNLINKED_MENTIONS_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(LIST_DOCUMENT_UNLINKED_MENTIONS_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const mentions = await services.graph.findUnlinkedMentions(
         c.get("principal"),
@@ -774,8 +772,8 @@ function registerDocumentGraphRoutes(
 
   router.get(
     v1Subpath(GET_DOCUMENT_GRAPH_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractQuery(documentGraphQuerySchema),
+    validateContractParam(GET_DOCUMENT_GRAPH_ENDPOINT, documentIdParamSchema),
+    validateContractQuery(GET_DOCUMENT_GRAPH_ENDPOINT, documentGraphQuerySchema),
     async (c) => {
       const { depth } = c.req.valid("query");
       const graph = await services.graph.getDocumentGraph(
@@ -789,8 +787,8 @@ function registerDocumentGraphRoutes(
 
   router.post(
     v1Subpath(LINK_DOCUMENT_TARGET_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractJson(linkDocumentTargetInputSchema),
+    validateContractParam(LINK_DOCUMENT_TARGET_ENDPOINT, documentIdParamSchema),
+    validateContractJson(LINK_DOCUMENT_TARGET_ENDPOINT, linkDocumentTargetInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.linkTarget,
@@ -807,8 +805,8 @@ function registerDocumentGraphRoutes(
 
   router.get(
     v1Subpath(GET_RELATED_DOCUMENTS_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractQuery(relatedDocumentsQuerySchema),
+    validateContractParam(GET_RELATED_DOCUMENTS_ENDPOINT, documentIdParamSchema),
+    validateContractQuery(GET_RELATED_DOCUMENTS_ENDPOINT, relatedDocumentsQuerySchema),
     async (c) => {
       const { limit } = c.req.valid("query");
       const related = await services.semanticSearch.getRelatedDocuments(

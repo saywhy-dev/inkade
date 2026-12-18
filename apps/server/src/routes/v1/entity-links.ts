@@ -76,7 +76,7 @@ export function registerEntityLinkRoutes(
 
   router.get(
     v1Subpath(LIST_ENTITY_LINKS_ENDPOINT),
-    validateContractQuery(listEntityLinksRouteQuerySchema),
+    validateContractQuery(LIST_ENTITY_LINKS_ENDPOINT, listEntityLinksRouteQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const links = await services.entityLink.listLinks(c.get("principal"), {
@@ -89,7 +89,7 @@ export function registerEntityLinkRoutes(
 
   router.post(
     v1Subpath(CREATE_ENTITY_LINK_ENDPOINT),
-    validateContractJson(createEntityLinkInputSchema),
+    validateContractJson(CREATE_ENTITY_LINK_ENDPOINT, createEntityLinkInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.create,
@@ -103,8 +103,8 @@ export function registerEntityLinkRoutes(
 
   router.patch(
     v1Subpath(UPDATE_ENTITY_LINK_ENDPOINT),
-    validateContractParam(entityLinkIdParamSchema),
-    validateContractJson(updateEntityLinkInputSchema),
+    validateContractParam(UPDATE_ENTITY_LINK_ENDPOINT, entityLinkIdParamSchema),
+    validateContractJson(UPDATE_ENTITY_LINK_ENDPOINT, updateEntityLinkInputSchema),
     async (c) => {
       const linkId = c.req.valid("param").id;
       try {
@@ -126,7 +126,7 @@ export function registerEntityLinkRoutes(
 
   router.delete(
     v1Subpath(DELETE_ENTITY_LINK_ENDPOINT),
-    validateContractParam(entityLinkIdParamSchema),
+    validateContractParam(DELETE_ENTITY_LINK_ENDPOINT, entityLinkIdParamSchema),
     async (c) => {
       const linkId = c.req.valid("param").id;
       try {

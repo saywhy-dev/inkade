@@ -132,7 +132,7 @@ function registerEntityTagRoutes(
 
   router.get(
     v1Subpath(LIST_ENTITY_TAGS_ENDPOINT),
-    validateContractQuery(listEntityTagsQuerySchema),
+    validateContractQuery(LIST_ENTITY_TAGS_ENDPOINT, listEntityTagsQuerySchema),
     async (c) => {
       const tags = await services.tag.listEntityTags(
         c.get("principal"),
@@ -144,7 +144,7 @@ function registerEntityTagRoutes(
 
   router.post(
     v1Subpath(ATTACH_ENTITY_TAG_ENDPOINT),
-    validateContractJson(attachEntityTagInputSchema),
+    validateContractJson(ATTACH_ENTITY_TAG_ENDPOINT, attachEntityTagInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.attach,
@@ -158,7 +158,7 @@ function registerEntityTagRoutes(
 
   router.delete(
     v1Subpath(DETACH_ENTITY_TAG_ENDPOINT),
-    validateContractJson(detachEntityTagInputSchema),
+    validateContractJson(DETACH_ENTITY_TAG_ENDPOINT, detachEntityTagInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.detach,
@@ -172,7 +172,7 @@ function registerEntityTagRoutes(
 
   router.put(
     v1Subpath(REPLACE_ENTITY_TAGS_ENDPOINT),
-    validateContractJson(replaceEntityTagsBodySchema),
+    validateContractJson(REPLACE_ENTITY_TAGS_ENDPOINT, replaceEntityTagsBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.replace,
@@ -194,7 +194,7 @@ function registerPropertySchemaRoutes(
 
   router.get(
     v1Subpath(LIST_PROPERTY_SCHEMAS_ENDPOINT),
-    validateContractQuery(entityPropertySchemaQuerySchema),
+    validateContractQuery(LIST_PROPERTY_SCHEMAS_ENDPOINT, entityPropertySchemaQuerySchema),
     async (c) => {
       const schemas = await services.entityPropertySchema.listSchemas(
         c.get("principal"),
@@ -206,7 +206,7 @@ function registerPropertySchemaRoutes(
 
   router.put(
     v1Subpath(PUT_PROPERTY_SCHEMA_ENDPOINT),
-    validateContractJson(upsertEntityPropertySchemaInputSchema),
+    validateContractJson(PUT_PROPERTY_SCHEMA_ENDPOINT, upsertEntityPropertySchemaInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.upsertSchema,
@@ -220,7 +220,7 @@ function registerPropertySchemaRoutes(
 
   router.post(
     v1Subpath(POST_PROPERTY_SCHEMA_ENDPOINT),
-    validateContractJson(upsertEntityPropertySchemaInputSchema),
+    validateContractJson(POST_PROPERTY_SCHEMA_ENDPOINT, upsertEntityPropertySchemaInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.upsertSchema,
@@ -234,7 +234,7 @@ function registerPropertySchemaRoutes(
 
   router.delete(
     v1Subpath(DELETE_PROPERTY_SCHEMA_ENDPOINT),
-    validateContractParam(entityPropertySchemaIdParamSchema),
+    validateContractParam(DELETE_PROPERTY_SCHEMA_ENDPOINT, entityPropertySchemaIdParamSchema),
     async (c) => {
       const schemaId = c.req.valid("param").id;
       try {
@@ -262,7 +262,7 @@ export function registerEntityRoutes(
 
   router.get(
     v1Subpath(LIST_ENTITY_ATTACHMENTS_ENDPOINT),
-    validateContractQuery(listEntityAttachmentsQuerySchema),
+    validateContractQuery(LIST_ENTITY_ATTACHMENTS_ENDPOINT, listEntityAttachmentsQuerySchema),
     async (c) => {
       const attachments = await services.attachment.listEntityAttachments(
         c.get("principal"),
@@ -274,7 +274,7 @@ export function registerEntityRoutes(
 
   router.post(
     v1Subpath(QUERY_ENTITIES_ENDPOINT),
-    validateContractJson(queryEntitiesBodySchema),
+    validateContractJson(QUERY_ENTITIES_ENDPOINT, queryEntitiesBodySchema),
     async (c) => {
       const result = await services.viewQuery.queryEntities(
         c.get("principal"),
@@ -286,7 +286,7 @@ export function registerEntityRoutes(
 
   router.get(
     v1Subpath(DISCOVER_SCHEMA_ENDPOINT),
-    validateContractQuery(discoverSchemaQuerySchema),
+    validateContractQuery(DISCOVER_SCHEMA_ENDPOINT, discoverSchemaQuerySchema),
     async (c) => {
       const result = await services.viewQuery.discoverSchema(
         c.get("principal"),
@@ -298,7 +298,7 @@ export function registerEntityRoutes(
 
   router.get(
     v1Subpath(RESOLVE_GUIDANCE_ENDPOINT),
-    validateContractQuery(resolveGuidanceQuerySchema),
+    validateContractQuery(RESOLVE_GUIDANCE_ENDPOINT, resolveGuidanceQuerySchema),
     async (c) => {
       const { spaceId, projectId, maxTotalTokens } = c.req.valid("query");
       const result = await services.guidance.resolveGuidance(c.get("principal"), {

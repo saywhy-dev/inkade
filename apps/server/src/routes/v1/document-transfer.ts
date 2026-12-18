@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import {
   asSpaceId,
+  deduplicateTags,
   DOCX_MIME_TYPE,
   INKADE_EXPORT_RECEIPT_HEADERS,
 } from "@inkade/core";
@@ -13,11 +14,13 @@ import {
   documentIdParamSchema,
   exportDocumentQuerySchema,
   importConflictPolicySchema,
+  importDocxJsonBodySchema,
 } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   contractJson,
+  parseContractJsonValue,
   v1Subpath,
   validateContractParam,
   validateContractQuery,
@@ -25,7 +28,6 @@ import {
 import {
   buildDownloadHeaders,
   multipartTagsFieldSchema,
-  normalizeTagValues,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
 
@@ -62,8 +64,8 @@ export function registerDocumentTransferRoutes(
 ): void {
   router.get(
     v1Subpath(EXPORT_DOCUMENT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractQuery(exportDocumentQuerySchema),
+    validateContractParam(EXPORT_DOCUMENT_ENDPOINT, documentIdParamSchema),
+    validateContractQuery(EXPORT_DOCUMENT_ENDPOINT, exportDocumentQuerySchema),
     async (c) => {
       const { format } = c.req.valid("query");
       const docId = c.req.valid("param").id;
@@ -108,8 +110,7 @@ export function registerDocumentTransferRoutes(
     const upload = await readMultipartFileOrBase64(c, {
       defaultFilename: "document.docx",
       defaultMimeType: DOCX_MIME_TYPE,
-      base64FieldNames: ["contentBase64", "payloadBase64"],
-      missingBase64Message: "contentBase64, payloadBase64, or multipart file is required",
+      missingBase64Message: "contentBase64 or multipart file is required",
     });
     const payload =
       upload.kind === "multipart"
@@ -121,17 +122,27 @@ export function registerDocumentTransferRoutes(
             tags: multipartTagsFieldSchema.parse(upload.formData.get("tags")),
             conflictRaw: upload.formData.get("conflictPolicy"),
           })
-        : buildDocxImportPayloadFromFields({
-            filename:
-              typeof upload.json.filename === "string" && upload.json.filename.trim()
-                ? upload.json.filename.trim()
-                : "document.docx",
-            bytes: upload.bytes,
-            spaceIdRaw: upload.json.spaceId ?? upload.json.targetSpaceId,
-            titleRaw: upload.json.title,
-            tags: normalizeTagValues(upload.json.tags),
-            conflictRaw: upload.json.conflictPolicy,
-          });
+        : (() => {
+            const parsed = parseContractJsonValue(
+              IMPORT_DOCX_ENDPOINT,
+              importDocxJsonBodySchema,
+              upload.json,
+              "Invalid DOCX import payload",
+            );
+            const tags = parsed.tags ? deduplicateTags(parsed.tags) : undefined;
+            const filename = parsed.filename?.trim();
+            const title = parsed.title?.trim();
+            return {
+              filename: filename && filename.length > 0 ? filename : "document.docx",
+              bytes: upload.bytes,
+              ...(parsed.spaceId !== undefined ? { spaceId: parsed.spaceId } : {}),
+              ...(title && title.length > 0 ? { title } : {}),
+              ...(tags && tags.length > 0 ? { tags } : {}),
+              ...(parsed.conflictPolicy !== undefined
+                ? { conflictPolicy: parsed.conflictPolicy }
+                : {}),
+            };
+          })();
     const result = await services.importHub.importSingleDocx(principal, payload, c.get("execCtx"));
     return contractJson(c, IMPORT_DOCX_ENDPOINT, result, 201);
   });

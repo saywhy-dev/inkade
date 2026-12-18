@@ -111,7 +111,7 @@ export function registerArtifactRoutes(
 
   router.get(
     v1Subpath(LIST_DOCUMENT_ARTIFACTS_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(LIST_DOCUMENT_ARTIFACTS_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const artifacts = await services.artifact.listArtifacts(
         c.get("principal"),
@@ -123,8 +123,8 @@ export function registerArtifactRoutes(
 
   router.post(
     v1Subpath(CREATE_DOCUMENT_ARTIFACT_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
-    validateContractJson(createDocumentArtifactInputSchema),
+    validateContractParam(CREATE_DOCUMENT_ARTIFACT_ENDPOINT, documentIdParamSchema),
+    validateContractJson(CREATE_DOCUMENT_ARTIFACT_ENDPOINT, createDocumentArtifactInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.create,
@@ -145,7 +145,7 @@ export function registerArtifactRoutes(
 
   router.post(
     v1Subpath(VALIDATE_ARTIFACT_ENDPOINT),
-    validateContractJson(validateDocumentArtifactInputSchema),
+    validateContractJson(VALIDATE_ARTIFACT_ENDPOINT, validateDocumentArtifactInputSchema),
     (c) => {
       const result = services.artifact.validateArtifact(c.req.valid("json"));
       return contractJson(c, VALIDATE_ARTIFACT_ENDPOINT, result);
@@ -154,7 +154,7 @@ export function registerArtifactRoutes(
 
   router.get(
     v1Subpath(GET_ARTIFACT_ENDPOINT),
-    validateContractParam(documentArtifactIdParamSchema),
+    validateContractParam(GET_ARTIFACT_ENDPOINT, documentArtifactIdParamSchema),
     async (c) => {
       const artifact = await services.artifact.getArtifact(
         c.get("principal"),
@@ -166,8 +166,8 @@ export function registerArtifactRoutes(
 
   router.patch(
     v1Subpath(UPDATE_ARTIFACT_ENDPOINT),
-    validateContractParam(documentArtifactIdParamSchema),
-    validateContractJson(updateDocumentArtifactInputSchema),
+    validateContractParam(UPDATE_ARTIFACT_ENDPOINT, documentArtifactIdParamSchema),
+    validateContractJson(UPDATE_ARTIFACT_ENDPOINT, updateDocumentArtifactInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -184,7 +184,7 @@ export function registerArtifactRoutes(
 
   router.delete(
     v1Subpath(DELETE_ARTIFACT_ENDPOINT),
-    validateContractParam(documentArtifactIdParamSchema),
+    validateContractParam(DELETE_ARTIFACT_ENDPOINT, documentArtifactIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.remove,
@@ -198,7 +198,7 @@ export function registerArtifactRoutes(
 
   router.post(
     v1Subpath(ISSUE_ARTIFACT_SANDBOX_TICKET_ENDPOINT),
-    validateContractParam(documentArtifactIdParamSchema),
+    validateContractParam(ISSUE_ARTIFACT_SANDBOX_TICKET_ENDPOINT, documentArtifactIdParamSchema),
     async (c) => {
       const serverOrigin = resolveForwardedOrigin(c.req.raw, undefined, forwardedTrust);
       const clientOrigin = extractClientOriginFromHeaders(
@@ -216,8 +216,8 @@ export function registerArtifactRoutes(
 
   router.post(
     v1Subpath(SUBMIT_ARTIFACT_COMMENT_ENDPOINT),
-    validateContractParam(documentArtifactIdParamSchema),
-    validateContractJson(submitArtifactCommentInputSchema),
+    validateContractParam(SUBMIT_ARTIFACT_COMMENT_ENDPOINT, documentArtifactIdParamSchema),
+    validateContractJson(SUBMIT_ARTIFACT_COMMENT_ENDPOINT, submitArtifactCommentInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.comment,

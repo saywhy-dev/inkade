@@ -35,7 +35,7 @@ export function registerClipRoutes(
 
   router.get(
     v1Subpath(LOOKUP_CLIP_ENDPOINT),
-    validateContractQuery(clipLookupQuerySchema),
+    validateContractQuery(LOOKUP_CLIP_ENDPOINT, clipLookupQuerySchema),
     async (c) => {
       const { url } = c.req.valid("query");
       const result = await services.clipper.lookupByUrl(c.get("principal"), url);
@@ -45,7 +45,7 @@ export function registerClipRoutes(
 
   router.post(
     v1Subpath(INGEST_CLIP_URL_ENDPOINT),
-    validateContractJson(ingestClipUrlInputSchema),
+    validateContractJson(INGEST_CLIP_URL_ENDPOINT, ingestClipUrlInputSchema),
     async (c) => {
       const result = await services.commandPipeline.run(
         ingestCommand,

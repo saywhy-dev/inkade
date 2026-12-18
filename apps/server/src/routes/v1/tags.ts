@@ -55,8 +55,8 @@ export function registerTagRoutes(
 
   router.patch(
     v1Subpath(UPDATE_TAG_ENDPOINT),
-    validateContractParam(tagRouteParamSchema),
-    validateContractJson(upsertWorkspaceTagInputSchema),
+    validateContractParam(UPDATE_TAG_ENDPOINT, tagRouteParamSchema),
+    validateContractJson(UPDATE_TAG_ENDPOINT, upsertWorkspaceTagInputSchema),
     async (c) => {
       const { tag } = c.req.valid("param");
       const result = await commandPipeline.run(
@@ -74,7 +74,7 @@ export function registerTagRoutes(
 
   router.delete(
     v1Subpath(DELETE_TAG_ENDPOINT),
-    validateContractParam(tagRouteParamSchema),
+    validateContractParam(DELETE_TAG_ENDPOINT, tagRouteParamSchema),
     async (c) => {
       const { tag } = c.req.valid("param");
       const result = await commandPipeline.run(

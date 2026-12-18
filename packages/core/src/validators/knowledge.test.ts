@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId } from "../ids.ts";
+import { asDocumentId, asSpaceId } from "../ids.ts";
 import {
   attestDocumentBodySchema,
   batchTriageDocumentsInputSchema,
@@ -7,6 +7,7 @@ import {
   deleteTypeQuerySchema,
   discoverSchemaQuerySchema,
   documentRevisionRestoreParamSchema,
+  importDocxJsonBodySchema,
   listDocumentsQuerySchema,
   listEntityAttachmentsQuerySchema,
   listEntityLinksRouteQuerySchema,
@@ -179,6 +180,28 @@ describe("Domain Slice A server validators", () => {
         expectedVersions: { [doc1]: 0 },
         triage: { archived: true },
       }).success,
+    ).toBe(false);
+
+    expect(
+      importDocxJsonBodySchema.parse({
+        filename: "  report.docx  ",
+        spaceId: "spc_inbox",
+        title: "  Quarterly Report  ",
+        tags: ["  q1 ", "finance"],
+        conflictPolicy: "overwrite",
+        contentBase64: "AQID",
+      }),
+    ).toEqual({
+      filename: "report.docx",
+      spaceId: asSpaceId("spc_inbox"),
+      title: "Quarterly Report",
+      tags: ["q1", "finance"],
+      conflictPolicy: "overwrite",
+      contentBase64: "AQID",
+    });
+    expect(importDocxJsonBodySchema.safeParse({ contentBase64: "" }).success).toBe(false);
+    expect(
+      importDocxJsonBodySchema.safeParse({ spaceId: "bad_id", contentBase64: "AQID" }).success,
     ).toBe(false);
   });
 });

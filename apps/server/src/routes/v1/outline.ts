@@ -213,7 +213,7 @@ export function registerOutlineRoutes(
 
   router.get(
     v1Subpath(LIST_DOCUMENT_NODES_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(LIST_DOCUMENT_NODES_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const nodes = await services.outline.listNodes(c.get("principal"), c.req.valid("param").id);
       return contractJson(c, LIST_DOCUMENT_NODES_ENDPOINT, { nodes });
@@ -222,7 +222,7 @@ export function registerOutlineRoutes(
 
   router.post(
     v1Subpath(CREATE_OUTLINE_NODE_ENDPOINT),
-    validateContractJson(createOutlineNodeInputSchema),
+    validateContractJson(CREATE_OUTLINE_NODE_ENDPOINT, createOutlineNodeInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.append,
@@ -236,7 +236,7 @@ export function registerOutlineRoutes(
 
   router.post(
     v1Subpath(BATCH_OUTLINE_NODES_ENDPOINT),
-    validateContractJson(batchOutlineNodesInputSchema),
+    validateContractJson(BATCH_OUTLINE_NODES_ENDPOINT, batchOutlineNodesInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.batch,
@@ -250,7 +250,7 @@ export function registerOutlineRoutes(
 
   router.post(
     v1Subpath(ROLLOVER_OUTLINE_NODES_ENDPOINT),
-    validateContractJson(rolloverOutlineNodesBodySchema),
+    validateContractJson(ROLLOVER_OUTLINE_NODES_ENDPOINT, rolloverOutlineNodesBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.rollover,
@@ -264,7 +264,7 @@ export function registerOutlineRoutes(
 
   router.get(
     v1Subpath(SEARCH_OUTLINE_NODES_ENDPOINT),
-    validateContractQuery(outlineNodeSearchQuerySchema),
+    validateContractQuery(SEARCH_OUTLINE_NODES_ENDPOINT, outlineNodeSearchQuerySchema),
     async (c) => {
       const { q, limit } = c.req.valid("query");
       const matches = await services.outline.searchWorkspaceNodes(c.get("principal"), q, limit);
@@ -274,8 +274,8 @@ export function registerOutlineRoutes(
 
   router.post(
     v1Subpath(MIRROR_OUTLINE_NODE_ENDPOINT),
-    validateContractParam(outlineNodeIdParamSchema),
-    validateContractJson(createMirrorNodeInputSchema),
+    validateContractParam(MIRROR_OUTLINE_NODE_ENDPOINT, outlineNodeIdParamSchema),
+    validateContractJson(MIRROR_OUTLINE_NODE_ENDPOINT, createMirrorNodeInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.mirror,
@@ -289,8 +289,8 @@ export function registerOutlineRoutes(
 
   router.patch(
     v1Subpath(UPDATE_OUTLINE_NODE_ENDPOINT),
-    validateContractParam(outlineNodeIdParamSchema),
-    validateContractJson(updateOutlineNodeInputSchema),
+    validateContractParam(UPDATE_OUTLINE_NODE_ENDPOINT, outlineNodeIdParamSchema),
+    validateContractJson(UPDATE_OUTLINE_NODE_ENDPOINT, updateOutlineNodeInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -307,7 +307,7 @@ export function registerOutlineRoutes(
 
   router.delete(
     v1Subpath(DELETE_OUTLINE_NODE_ENDPOINT),
-    validateContractParam(outlineNodeIdParamSchema),
+    validateContractParam(DELETE_OUTLINE_NODE_ENDPOINT, outlineNodeIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.softDelete,
@@ -321,8 +321,8 @@ export function registerOutlineRoutes(
 
   router.post(
     v1Subpath(MOVE_OUTLINE_NODE_ENDPOINT),
-    validateContractParam(outlineNodeIdParamSchema),
-    validateContractJson(moveOutlineNodeInputSchema),
+    validateContractParam(MOVE_OUTLINE_NODE_ENDPOINT, outlineNodeIdParamSchema),
+    validateContractJson(MOVE_OUTLINE_NODE_ENDPOINT, moveOutlineNodeInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.move,
@@ -336,8 +336,8 @@ export function registerOutlineRoutes(
 
   router.post(
     v1Subpath(PROMOTE_OUTLINE_NODE_ENDPOINT),
-    validateContractParam(outlineNodeIdParamSchema),
-    validateContractJson(promoteOutlineNodeBodySchema),
+    validateContractParam(PROMOTE_OUTLINE_NODE_ENDPOINT, outlineNodeIdParamSchema),
+    validateContractJson(PROMOTE_OUTLINE_NODE_ENDPOINT, promoteOutlineNodeBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.promote,

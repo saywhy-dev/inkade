@@ -48,7 +48,7 @@ export function registerShareLinkRoutes(
 
   router.get(
     v1Subpath(LIST_SHARE_LINKS_ENDPOINT),
-    validateContractQuery(listShareLinksQuerySchema),
+    validateContractQuery(LIST_SHARE_LINKS_ENDPOINT, listShareLinksQuerySchema),
     async (c) => {
       const shareLinks = await services.share.listShareLinks(
         c.get("principal"),
@@ -60,7 +60,7 @@ export function registerShareLinkRoutes(
 
   router.post(
     v1Subpath(CREATE_SHARE_LINK_ENDPOINT),
-    validateContractJson(createShareLinkInputSchema),
+    validateContractJson(CREATE_SHARE_LINK_ENDPOINT, createShareLinkInputSchema),
     async (c) => {
       const result = await services.commandPipeline.run(
         createCommand,
@@ -74,7 +74,7 @@ export function registerShareLinkRoutes(
 
   router.delete(
     v1Subpath(DELETE_SHARE_LINK_ENDPOINT),
-    validateContractParam(shareLinkIdParamSchema),
+    validateContractParam(DELETE_SHARE_LINK_ENDPOINT, shareLinkIdParamSchema),
     async (c) => {
       const result = await services.commandPipeline.run(
         revokeCommand,
