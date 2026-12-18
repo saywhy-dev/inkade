@@ -5,7 +5,7 @@ import {
   buildMobileDocumentRoutePath,
   buildMobileProjectRoutePath,
   buildMobileSpaceRoutePath,
-  buildMobileTasksTabRoutePath,
+  buildMobileTaskRoutePath,
 } from "../../shell/deep-link-mapper.ts";
 
 /**
@@ -24,7 +24,7 @@ export function navigateToInboxTargetEntity(
     return;
   }
   if (target.entityType === "task") {
-    router.push(buildMobileTasksTabRoutePath({ taskId: target.entityId }));
+    router.push(buildMobileTaskRoutePath(target.entityId));
     return;
   }
   if (target.entityType === "project") {
@@ -48,9 +48,8 @@ export function navigateFromInboxCommentReply(entry: MobileInboxCommentReplyEntr
     return;
   }
   if (reply.targetType === "task") {
-    router.dismissTo(
-      buildMobileTasksTabRoutePath({
-        taskId: reply.targetId,
+    router.push(
+      buildMobileTaskRoutePath(reply.targetId, {
         commentId: reply.commentId,
       }),
     );

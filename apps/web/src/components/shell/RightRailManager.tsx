@@ -35,6 +35,7 @@ export interface RightRailManagerProps {
   readonly tocPanel?: React.ReactNode | undefined;
   readonly inspectorDocument?: DocumentRecord | null | undefined;
   readonly inspectorNodeId?: OutlineNodeId | null | undefined;
+  readonly inspectorContainerRef?: { readonly current: HTMLElement | null } | undefined;
   readonly railWidth: number;
   readonly onResizeDelta: (delta: number) => void;
   readonly onResizeStart: () => void;
@@ -51,6 +52,7 @@ function RightRailBody({
   tocPanel,
   inspectorDocument,
   inspectorNodeId,
+  inspectorContainerRef,
   onCloseRightRail,
   onDownloadAttachment,
 }: {
@@ -60,6 +62,7 @@ function RightRailBody({
   readonly tocPanel?: React.ReactNode | undefined;
   readonly inspectorDocument: DocumentRecord | null;
   readonly inspectorNodeId: OutlineNodeId | null;
+  readonly inspectorContainerRef?: { readonly current: HTMLElement | null } | undefined;
   readonly onCloseRightRail: () => void;
   readonly onDownloadAttachment: (event: React.MouseEvent<HTMLAnchorElement>, att: AttachmentRecord) => void;
 }): React.ReactElement | null {
@@ -73,7 +76,7 @@ function RightRailBody({
     return (
       <Suspense fallback={null}>
         <LazyDocumentInspectorPanel
-          activeTab={inspectorTab} documentId={inspectorDocument?.id ?? null} fallbackDoc={inspectorDocument}
+          activeTab={inspectorTab} containerRef={inspectorContainerRef} documentId={inspectorDocument?.id ?? null} fallbackDoc={inspectorDocument}
           focusSeq={inspectorFocusSeq} focusSubTarget={inspectorFocusSubTarget} isDrawer={isDrawer}
           onActiveTabChange={setInspectorTab} onClose={onCloseRightRail}
           onDownloadAttachment={onDownloadAttachment} open selectedNodeId={inspectorNodeId}
@@ -102,7 +105,7 @@ function RightRailBody({
 
 export function RightRailManager({
   activeRightRail, isDesktop, isSettingsRoute, hideInspector, focusPanel, tocPanel,
-  inspectorDocument = null, inspectorNodeId = null, railWidth,
+  inspectorDocument = null, inspectorNodeId = null, inspectorContainerRef, railWidth,
   onResizeDelta, onResizeStart, onResizeEnd, onResetWidth, onCloseRightRail, onMobileOpenChange,
 }: RightRailManagerProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
@@ -159,7 +162,7 @@ export function RightRailManager({
             orientation="vertical" valueMax={PANE_WIDTH_BOUNDS.inspector.maxWidth} valueMin={PANE_WIDTH_BOUNDS.inspector.minWidth} valueNow={railWidth}
           />
           <aside className="hidden h-full shrink-0 flex-col bg-sidebar/55 lg:flex" data-slot="app-right-rail" style={{ width: `${railWidth}px` }}>
-            <RightRailBody activeRightRail={activeRightRail} focusPanel={focusPanel} inspectorDocument={inspectorDocument} inspectorNodeId={inspectorNodeId} isDrawer={false} onCloseRightRail={onCloseRightRail} onDownloadAttachment={onDownload} tocPanel={tocPanel} />
+            <RightRailBody activeRightRail={activeRightRail} focusPanel={focusPanel} inspectorContainerRef={inspectorContainerRef} inspectorDocument={inspectorDocument} inspectorNodeId={inspectorNodeId} isDrawer={false} onCloseRightRail={onCloseRightRail} onDownloadAttachment={onDownload} tocPanel={tocPanel} />
           </aside>
         </>
       ) : null}
@@ -168,7 +171,7 @@ export function RightRailManager({
           <DrawerPopup className="w-[88vw] max-w-sm overflow-hidden bg-sidebar p-0" showCloseButton={false} variant="straight">
             <DrawerHeader className="sr-only"><DrawerTitle>{t("nav.inspectorDrawerTitle")}</DrawerTitle></DrawerHeader>
             <DrawerPanel className="flex h-full flex-col p-0" scroll="none">
-              <RightRailBody activeRightRail={activeRightRail} focusPanel={focusPanel} inspectorDocument={inspectorDocument} inspectorNodeId={inspectorNodeId} isDrawer onCloseRightRail={onCloseRightRail} onDownloadAttachment={onDownload} tocPanel={tocPanel} />
+              <RightRailBody activeRightRail={activeRightRail} focusPanel={focusPanel} inspectorContainerRef={inspectorContainerRef} inspectorDocument={inspectorDocument} inspectorNodeId={inspectorNodeId} isDrawer onCloseRightRail={onCloseRightRail} onDownloadAttachment={onDownload} tocPanel={tocPanel} />
             </DrawerPanel>
           </DrawerPopup>
         </Drawer>

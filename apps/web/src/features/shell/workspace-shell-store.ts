@@ -3,6 +3,8 @@ import { create } from "zustand";
 import { DEFAULT_SETTINGS_SECTION } from "../../pages/settings/types.ts";
 import { mapInspectorOpenTarget } from "./route-meta.ts";
 import type {
+  ResolvedUnsavedBlocker,
+  UnsavedBlockerOwner,
   UnsavedBlockerRegistration,
   WorkspaceShellState,
 } from "./workspace-shell-types.ts";
@@ -15,16 +17,133 @@ const EMPTY_BLOCKER: UnsavedBlockerRegistration = {
   confirmMessage: "",
 };
 
-export function setUnsavedNavigationBlocker(next: UnsavedBlockerRegistration): void {
-  useWorkspaceShellStore.getState().setActiveUnsavedBlocker(next);
+const BLOCKER_OWNER_PRIORITY: readonly UnsavedBlockerOwner[] = [
+  "peek-doc",
+  "main-doc",
+  "settings",
+];
+
+const TRANSIENT_OVERLAY_SEARCH_KEYS = new Set(["peek", "doc", "item", "taskId"]);
+
+function isPlainSearchRecord(
+  val: unknown,
+): val is Readonly<Record<string, unknown>> {
+  return typeof val === "object" && val !== null && !Array.isArray(val);
 }
 
-export function clearUnsavedNavigationBlocker(): void {
-  useWorkspaceShellStore.getState().clearActiveUnsavedBlocker();
+function areComparableSearchValuesEqual(
+  a: unknown,
+  b: unknown,
+  depth = 0,
+): boolean {
+  if (Object.is(a, b)) return true;
+  if (a === undefined || b === undefined) return a === undefined && b === undefined;
+  if (a === null || b === null || depth > 8) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return (
+      a.length === b.length &&
+      a.every((item, idx) => areComparableSearchValuesEqual(item, b[idx], depth + 1))
+    );
+  }
+  if (isPlainSearchRecord(a) && isPlainSearchRecord(b)) {
+    const aKeys = Object.keys(a);
+    const bKeys = Object.keys(b);
+    if (aKeys.length !== bKeys.length) return false;
+    return aKeys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        areComparableSearchValuesEqual(a[key], b[key], depth + 1),
+    );
+  }
+  return false;
 }
 
-export function getUnsavedNavigationBlocker(): UnsavedBlockerRegistration {
-  return useWorkspaceShellStore.getState().activeUnsavedBlocker;
+function searchEqualsExcludingKeys(
+  a: Readonly<Record<string, unknown>> | undefined,
+  b: Readonly<Record<string, unknown>> | undefined,
+  excludedKeys: ReadonlySet<string>,
+): boolean {
+  const keys = new Set<string>([
+    ...Object.keys(a ?? {}),
+    ...Object.keys(b ?? {}),
+  ]);
+  for (const key of keys) {
+    if (excludedKeys.has(key)) continue;
+    if (!areComparableSearchValuesEqual(a?.[key], b?.[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function setUnsavedNavigationBlocker(
+  next: UnsavedBlockerRegistration,
+  owner: UnsavedBlockerOwner = "main-doc",
+): void {
+  useWorkspaceShellStore.getState().setUnsavedBlockerForOwner(owner, next);
+}
+
+export function clearUnsavedNavigationBlocker(owner?: UnsavedBlockerOwner): void {
+  useWorkspaceShellStore.getState().clearUnsavedBlockerForOwner(owner);
+}
+
+export function getUnsavedNavigationBlocker(
+  owner?: UnsavedBlockerOwner,
+): ResolvedUnsavedBlocker {
+  const blockers = useWorkspaceShellStore.getState().unsavedBlockers;
+  if (owner) {
+    const specific = blockers[owner];
+    return { owner: specific ? owner : null, ...(specific ?? EMPTY_BLOCKER) };
+  }
+  for (const candidate of BLOCKER_OWNER_PRIORITY) {
+    const entry = blockers[candidate];
+    if (entry?.shouldBlock) {
+      return { owner: candidate, ...entry };
+    }
+  }
+  return { owner: null, ...EMPTY_BLOCKER };
+}
+
+export function resolveUnsavedBlockerForTransition(
+  transition?: {
+    readonly currentPathname?: string | undefined;
+    readonly nextPathname?: string | undefined;
+    readonly currentSearch?: Readonly<Record<string, unknown>> | undefined;
+    readonly nextSearch?: Readonly<Record<string, unknown>> | undefined;
+  },
+): ResolvedUnsavedBlocker {
+  const blockers = useWorkspaceShellStore.getState().unsavedBlockers;
+  const peekBlocker = blockers["peek-doc"];
+  const samePathname =
+    Boolean(transition?.currentPathname) &&
+    transition?.currentPathname === transition?.nextPathname;
+
+  if (samePathname && transition) {
+    const onlyTransientSearchChanged = searchEqualsExcludingKeys(
+      transition.currentSearch,
+      transition.nextSearch,
+      TRANSIENT_OVERLAY_SEARCH_KEYS,
+    );
+    const peekChanged = !areComparableSearchValuesEqual(
+      transition.currentSearch?.peek,
+      transition.nextSearch?.peek,
+    );
+
+    if (onlyTransientSearchChanged) {
+      if (peekChanged && peekBlocker?.shouldBlock) {
+        return { owner: "peek-doc", ...peekBlocker };
+      }
+      return { owner: null, ...EMPTY_BLOCKER };
+    }
+  }
+
+  for (const candidate of BLOCKER_OWNER_PRIORITY) {
+    const entry = blockers[candidate];
+    if (entry?.shouldBlock) {
+      return { owner: candidate, ...entry };
+    }
+  }
+  return { owner: null, ...EMPTY_BLOCKER };
 }
 
 export function allowNextDraftMaterializationNavigation(docId: DocumentId): void {
@@ -36,10 +155,27 @@ export function consumeDraftMaterializationBypass(nextPathname: string): boolean
 }
 
 export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) => ({
-  activeUnsavedBlocker: EMPTY_BLOCKER,
+  unsavedBlockers: {},
   pendingDraftMaterializePath: null,
-  setActiveUnsavedBlocker: (next) => set({ activeUnsavedBlocker: next }),
-  clearActiveUnsavedBlocker: () => set({ activeUnsavedBlocker: EMPTY_BLOCKER }),
+  setUnsavedBlockerForOwner: (owner, next) =>
+    set((state) => ({
+      unsavedBlockers: {
+        ...state.unsavedBlockers,
+        [owner]: next,
+      },
+    })),
+  clearUnsavedBlockerForOwner: (owner) =>
+    set((state) => {
+      if (!owner) {
+        return { unsavedBlockers: {} };
+      }
+      if (!(owner in state.unsavedBlockers)) {
+        return state;
+      }
+      const next = { ...state.unsavedBlockers };
+      delete next[owner];
+      return { unsavedBlockers: next };
+    }),
   setPendingDraftMaterializePath: (path) => set({ pendingDraftMaterializePath: path }),
   consumePendingDraftMaterializePath: (nextPathname) => {
     const current = get().pendingDraftMaterializePath;
@@ -51,8 +187,11 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   },
   resetTransientNavigationState: () =>
     set({
-      activeUnsavedBlocker: EMPTY_BLOCKER,
+      unsavedBlockers: {},
       pendingDraftMaterializePath: null,
+      peekStack: [],
+      peekStackPathname: null,
+      pendingPeekOp: null,
     }),
 
   activeRightRail: null,
@@ -80,7 +219,9 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   spaceDialog: { open: false },
   gardenDialog: { open: false },
   dispatchDialogTarget: null,
-  sidePeekDocId: null,
+  peekStack: [],
+  peekStackPathname: null,
+  pendingPeekOp: null,
   dailySerendipitySeq: 0,
   documentReviewRequest: null,
   documentReviewRequestSeq: 0,
@@ -248,8 +389,57 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
     })),
 
   openDispatchAdeDialog: (target) => set({ dispatchDialogTarget: target }),
-  openSidePeek: (sidePeekDocId) => set({ sidePeekDocId }),
-  closeSidePeek: () => set({ sidePeekDocId: null }),
+  queuePeekStackSync: (op, docId, pathname) => set({ pendingPeekOp: { op, docId, pathname } }),
+  syncPeekStackWithUrl: (pathname, docId) =>
+    set((state) => {
+      if (!docId) {
+        if (state.peekStack.length === 0 && state.peekStackPathname === null && state.pendingPeekOp === null) {
+          return state;
+        }
+        return { peekStack: [], peekStackPathname: null, pendingPeekOp: null };
+      }
+
+      const samePath = state.peekStackPathname === pathname;
+      const baseStack = samePath ? state.peekStack : [];
+      const pending = state.pendingPeekOp;
+
+      if (pending && pending.pathname === pathname && pending.docId === docId) {
+        if (pending.op === "replace") {
+          const nextStack = baseStack.length > 0 ? [...baseStack.slice(0, -1), docId] : [docId];
+          return { peekStack: nextStack, peekStackPathname: pathname, pendingPeekOp: null };
+        }
+        if (pending.op === "pop") {
+          const existingIdx = baseStack.lastIndexOf(docId);
+          const nextStack = existingIdx >= 0 ? baseStack.slice(0, existingIdx + 1) : [docId];
+          return { peekStack: nextStack, peekStackPathname: pathname, pendingPeekOp: null };
+        }
+        const top = baseStack[baseStack.length - 1];
+        const nextStack = top === docId ? baseStack : [...baseStack, docId];
+        return { peekStack: nextStack, peekStackPathname: pathname, pendingPeekOp: null };
+      }
+
+      if (!samePath) {
+        return { peekStack: [docId], peekStackPathname: pathname, pendingPeekOp: null };
+      }
+      const existingIdx = baseStack.lastIndexOf(docId);
+      if (existingIdx >= 0) {
+        const sliced = baseStack.slice(0, existingIdx + 1);
+        return sliced.length === baseStack.length && state.pendingPeekOp === null
+          ? state
+          : { peekStack: sliced, peekStackPathname: pathname, pendingPeekOp: null };
+      }
+      return {
+        peekStack: [...baseStack, docId],
+        peekStackPathname: pathname,
+        pendingPeekOp: null,
+      };
+    }),
+  clearPeekStack: () =>
+    set((state) =>
+      state.peekStack.length === 0 && state.peekStackPathname === null && state.pendingPeekOp === null
+        ? state
+        : { peekStack: [], peekStackPathname: null, pendingPeekOp: null },
+    ),
 
   openSplitDocument: (docId) => {
     set({ activeRightRail: null });

@@ -1,20 +1,24 @@
-import type { Space, SpaceSummaryResponse } from "@inkade/core";
+import type { Space, SpaceId, SpaceSummaryResponse } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, SpaceIcon, Tabs, TabsList, TabsTab } from "@inkade/ui";
-import { InfoCircleIcon } from "@inkade/ui/icons";
+import { ChevronRightIcon, InfoCircleIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import { useOverflowFadeX } from "../../lib/use-overflow-fade-x.ts";
+import { useAppNavigation } from "../shell/navigation.ts";
+import { resolveSpaceParentChain } from "../shell/space-hierarchy.ts";
 import { resolveSpaceCollaborationTotal } from "./space-collaboration-groups.ts";
 import type { SpaceHubTab } from "./types.ts";
 
 export interface SpaceHubHeaderProps {
   readonly space: Space | null;
+  readonly spaces?: readonly Space[] | undefined;
   readonly summary: SpaceSummaryResponse | undefined;
   readonly projectsCount?: number | undefined;
   readonly activeTab: SpaceHubTab;
   readonly onTabChange: (tab: SpaceHubTab) => void;
   readonly onOpenOverview: () => void;
+  readonly onSelectSpace?: ((spaceId: SpaceId) => void) | undefined;
 }
 
 function SpaceHubTabItem({
@@ -51,16 +55,23 @@ function SpaceHubTabItem({
  */
 export function SpaceHubHeader({
   space,
+  spaces,
   summary,
   projectsCount,
   activeTab,
   onTabChange,
   onOpenOverview,
+  onSelectSpace,
 }: SpaceHubHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
   const tabsRef = useRef<HTMLDivElement | null>(null);
   useOverflowFadeX(tabsRef);
   const spaceTitle = space?.name ?? t("nav.spaces");
+  const ancestorSpaces =
+    space && spaces && spaces.length > 0
+      ? resolveSpaceParentChain(spaces, space.id).slice(0, -1)
+      : [];
   const collabCount = resolveSpaceCollaborationTotal(summary);
   const totalThreadCount = summary
     ? summary.activeThreadCount + (summary.waitingThreadCount ?? 0)
@@ -85,6 +96,29 @@ export function SpaceHubHeader({
       data-testid="space-hub-header"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
+        {ancestorSpaces.length > 0 ? (
+          <nav
+            aria-label={t("nav.spaces")}
+            className="flex min-w-0 shrink items-center gap-0.5 overflow-hidden text-xs text-muted-foreground"
+            data-testid="space-hub-parent-chain"
+          >
+            {ancestorSpaces.map((ancestor) => (
+              <span className="inline-flex min-w-0 items-center gap-0.5" key={ancestor.id}>
+                <button
+                  className="inline-flex max-w-28 cursor-pointer items-center gap-1 truncate rounded px-1 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  data-testid={`space-hub-ancestor-${ancestor.id}`}
+                  onClick={() => (onSelectSpace ? onSelectSpace(ancestor.id) : navigation.openSpace(ancestor.id))}
+                  title={ancestor.name}
+                  type="button"
+                >
+                  <SpaceIcon color={ancestor.color} icon={ancestor.icon} size="xs" />
+                  <span className="truncate">{ancestor.name}</span>
+                </button>
+                <ChevronRightIcon aria-hidden="true" className="size-3 shrink-0 opacity-60" />
+              </span>
+            ))}
+          </nav>
+        ) : null}
         <SpaceIcon color={space?.color} icon={space?.icon} size="sm" withChip />
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight text-foreground">
           {spaceTitle}

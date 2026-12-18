@@ -96,7 +96,10 @@ export interface ShellGardenPresetSource {
   readonly suggestedTitle?: string | undefined;
 }
 
+export type UnsavedBlockerOwner = "main-doc" | "peek-doc" | "settings";
+
 export interface NavigationBlockerOptions {
+  readonly owner?: UnsavedBlockerOwner | undefined;
   readonly onSaveAndLeave?: (() => Promise<boolean> | boolean) | undefined;
   readonly onDiscardAndLeave?: (() => void) | undefined;
 }
@@ -107,11 +110,18 @@ export interface UnsavedBlockerRegistration {
   readonly options?: NavigationBlockerOptions | undefined;
 }
 
+export interface ResolvedUnsavedBlocker extends UnsavedBlockerRegistration {
+  readonly owner: UnsavedBlockerOwner | null;
+}
+
 export interface WorkspaceShellState {
-  readonly activeUnsavedBlocker: UnsavedBlockerRegistration;
+  readonly unsavedBlockers: Readonly<Partial<Record<UnsavedBlockerOwner, UnsavedBlockerRegistration>>>;
   readonly pendingDraftMaterializePath: string | null;
-  readonly setActiveUnsavedBlocker: (next: UnsavedBlockerRegistration) => void;
-  readonly clearActiveUnsavedBlocker: () => void;
+  readonly setUnsavedBlockerForOwner: (
+    owner: UnsavedBlockerOwner,
+    next: UnsavedBlockerRegistration,
+  ) => void;
+  readonly clearUnsavedBlockerForOwner: (owner?: UnsavedBlockerOwner) => void;
   readonly setPendingDraftMaterializePath: (path: string | null) => void;
   readonly consumePendingDraftMaterializePath: (nextPathname: string) => boolean;
   readonly resetTransientNavigationState: () => void;
@@ -148,7 +158,13 @@ export interface WorkspaceShellState {
     readonly presetSource?: ShellGardenPresetSource | null | undefined;
   };
   readonly dispatchDialogTarget: DispatchThreadTarget | null;
-  readonly sidePeekDocId: DocumentId | null;
+  readonly peekStack: readonly DocumentId[];
+  readonly peekStackPathname: string | null;
+  readonly pendingPeekOp: {
+    readonly op: "push" | "replace" | "pop";
+    readonly docId: DocumentId;
+    readonly pathname: string;
+  } | null;
   readonly dailySerendipitySeq: number;
   readonly documentReviewRequest: {
     readonly documentId: DocumentId;
@@ -200,8 +216,9 @@ export interface WorkspaceShellState {
   readonly openGardenDialog: (presetSource?: ShellGardenPresetSource | null) => void;
   readonly setGardenDialogOpen: (open: boolean) => void;
   readonly openDispatchAdeDialog: (target: DispatchThreadTarget | null) => void;
-  readonly openSidePeek: (docId: DocumentId) => void;
-  readonly closeSidePeek: () => void;
+  readonly queuePeekStackSync: (op: "push" | "replace" | "pop", docId: DocumentId, pathname: string) => void;
+  readonly syncPeekStackWithUrl: (pathname: string, docId: DocumentId | null) => void;
+  readonly clearPeekStack: () => void;
   readonly openSplitDocument: (docId: DocumentId) => void;
   readonly triggerDailySerendipity: () => void;
   readonly requestDocumentReview: (documentId: DocumentId, version: number) => void;

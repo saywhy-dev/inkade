@@ -53,6 +53,10 @@ import { resolveDailyQuickTaskInput } from "./daily-task-intent.ts";
 import { resolveProjectQuickTaskInput } from "../projects/project-task-intent.ts";
 import { buildDailyOutlineNodeContextMenuEntries } from "./daily-node-context-menu-entries.tsx";
 import { omitLeadingGhostEmptyRootNodes } from "./daily-outline-helpers.ts";
+import {
+  clearRouteContextSnapshots,
+  recordRouteContextSnapshot,
+} from "../shell/useWorkspaceListReturnRestore.ts";
 import { buildVisibleScheduleGroups, flattenScheduleEntries, indexSpacesById } from "./selectors.ts";
 
 describe("ade-status-labels & daily V2 selectors", () => {
@@ -1002,6 +1006,190 @@ describe("useThreadBindingControlMutations", () => {
       expect(visibleHeadlineText).not.toContain("signal timed out");
     } finally {
       await viewHandle.unmount();
+      if (prevScrollToDescriptor) Object.defineProperty(globalThis, "scrollTo", prevScrollToDescriptor);
+      else Reflect.deleteProperty(globalThis, "scrollTo");
+    }
+  });
+
+  it("preserves ?view= across openDaily date hops, restores focusRootId + scrollTop snapshot, and wires onJumpToContext on TaskDetailDrawer", async () => {
+    harness = installWebDomHarness({ url: "https://inkade.test/daily/2026-12-11?view=document", locale: "en-US" });
+    const prevScrollToDescriptor = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    Object.defineProperty(globalThis.window, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    clearRouteContextSnapshots();
+
+    const space = makeTestSpace({ id: asSpaceId("spc_daily_w2"), name: "Daily Space" });
+    const project = makeTestProject({
+      id: asProjectId("prj_daily_w2"),
+      spaceId: space.id,
+      name: "Daily Linked Project",
+      keyPrefix: "DLY",
+    });
+    const focusRoot = makeTestNode({
+      id: asOutlineNodeId("nod_daily_focus_w2"),
+      parentNodeId: null,
+      contentMarkdown: "Zoomed Branch Root",
+      orderKey: "a0",
+    });
+    const childNode = makeTestNode({
+      id: asOutlineNodeId("nod_daily_child_w2"),
+      parentNodeId: focusRoot.id,
+      contentMarkdown: "Zoomed Branch Child",
+      orderKey: "a1",
+    });
+    const dailyTask = makeTestTask({
+      id: asTaskId("tsk_daily_w2"),
+      spaceId: space.id,
+      projectId: project.id,
+      title: "Linked daily task",
+      scheduledDate: "2026-12-11",
+    });
+    const dailyDoc = makeTestDoc({
+      id: asDocumentId("doc_daily_w2"),
+      spaceId: space.id,
+      kind: "outline",
+      dailyDate: "2026-12-11",
+    });
+
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      let payload: unknown = [];
+      if (url.includes("/whoami")) {
+        payload = {
+          principalId: "usr_daily_w2",
+          workspaceId: "ws_default",
+          scope: { permission: "admin", spaceIds: "*" },
+        };
+      } else if (url.includes("/api/v1/documents/daily/")) {
+        payload = { document: dailyDoc, nodes: [focusRoot, childNode], created: false };
+      } else if (url.includes("/api/v1/spaces")) payload = { spaces: [space] };
+      else if (url.includes("/api/v1/projects")) payload = { projects: [project] };
+      else if (url.includes("/api/v1/tasks/")) payload = { task: dailyTask };
+      else if (url.includes("/api/v1/tasks")) payload = { tasks: [dailyTask], total: 1, hasMore: false };
+      else if (url.includes("/api/v1/workspaces/summary")) payload = { docCount: 1, taskCount: 1, inboxCount: 0 };
+      else if (url.includes("/thread-bindings")) payload = { bindings: [] };
+      return Promise.resolve(
+        new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    });
+
+    recordRouteContextSnapshot("/daily/2026-12-11?view=document", {
+      kind: "doc",
+      scrollTop: 145,
+      focusRootId: focusRoot.id,
+    });
+
+    const rootRoute = createRootRoute({ component: () => <Outlet /> });
+    const dailyIndex = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/daily",
+      component: () => <DailyOutlineView date="2026-12-11" urlState={{ view: "document" }} />,
+    });
+    const dailyDateRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/daily/$date",
+      component: () => {
+        const { date } = dailyDateRoute.useParams();
+        return <DailyOutlineView date={date} urlState={{ view: "document" }} />;
+      },
+    });
+    const projectDetailRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/projects/$projectId",
+      component: () => <div data-testid="jumped-project-route" />,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([dailyIndex, dailyDateRoute, projectDetailRoute]),
+      history: createMemoryHistory({ initialEntries: ["/daily/2026-12-11?view=document"] }),
+    });
+    const queryClient = createTestQueryClient();
+    const viewHandle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      // Snapshot restores scrollTop and zoomed focusRootId on DailyMainCanvas.
+      await waitForCondition(
+        () =>
+          Array.from(harness!.container.querySelectorAll("div")).some((div) => div.scrollTop === 145)
+            ? true
+            : null,
+        { label: "daily canvas scrollTop restored from snapshot" },
+      );
+
+      // Clicking Previous day in ?view=document preserves ?view=document across openDaily date hops.
+      const prevDayBtn = await waitForCondition(
+        () =>
+          harness!.container.querySelector<HTMLButtonElement>(
+            'button[aria-label="Previous day"], button[aria-label="daily.prevDay"]',
+          ),
+        { label: "daily prevDay button" },
+      );
+      act(() => {
+        prevDayBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      });
+      await waitForCondition(
+        () => router.state.location.pathname === "/daily/2026-12-10",
+        { label: "navigated to previous day" },
+      );
+      expect((router.state.location.search as { readonly view?: string }).view).toBe("document");
+
+      // Switching to Tasks mode on 2026-12-11 and clicking a task opens TaskDetailDrawer with onJumpToContext wired to project.
+      await viewHandle.unmount();
+      const tasksRoot = createRootRoute({ component: () => <Outlet /> });
+      const tasksDailyRoute = createRoute({
+        getParentRoute: () => tasksRoot,
+        path: "/daily/$date",
+        component: () => <DailyOutlineView date="2026-12-11" urlState={{ view: "tasks" }} />,
+      });
+      const tasksProjectRoute = createRoute({
+        getParentRoute: () => tasksRoot,
+        path: "/projects/$projectId",
+        component: () => <div data-testid="jumped-project-route" />,
+      });
+      const tasksRouter = createRouter({
+        routeTree: tasksRoot.addChildren([tasksDailyRoute, tasksProjectRoute]),
+        history: createMemoryHistory({ initialEntries: ["/daily/2026-12-11"] }),
+      });
+      const tasksHandle = await renderWithApp(<RouterProvider router={tasksRouter} />, {
+        container: harness.container,
+        client,
+        queryClient,
+      });
+      try {
+        const focusTaskTitle = await waitForCondition(
+          () =>
+            harness!.container.querySelector<HTMLElement>(
+              `[data-testid="daily-focus-task-title-${dailyTask.id}"]`,
+            ),
+          { label: "Daily focus task title rendered" },
+        );
+        act(() => {
+          focusTaskTitle.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        });
+
+        const jumpBtn = await waitForCondition(
+          () =>
+            harness!.document.body.querySelector<HTMLButtonElement>(
+              `button[title="${project.name}"]`,
+            ),
+          { label: "Daily TaskDetailDrawer project context jump button" },
+        );
+        act(() => {
+          jumpBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        });
+        await waitForCondition(
+          () => tasksRouter.state.location.pathname === `/projects/${project.id}`,
+          { label: "onJumpToContext navigated from Daily TaskDetailDrawer to project" },
+        );
+      } finally {
+        await tasksHandle.unmount();
+      }
+    } finally {
+      clearRouteContextSnapshots();
+      await queryClient.cancelQueries();
       if (prevScrollToDescriptor) Object.defineProperty(globalThis, "scrollTo", prevScrollToDescriptor);
       else Reflect.deleteProperty(globalThis, "scrollTo");
     }

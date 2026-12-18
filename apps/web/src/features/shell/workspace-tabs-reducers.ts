@@ -40,14 +40,36 @@ function createTabId(): string {
   return `tab_${Date.now().toString(36)}_${tabCounter.toString(36)}`;
 }
 
+export function stripTransientOverlayParams(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return trimmed;
+  const qIndex = trimmed.indexOf("?");
+  const hIndex = trimmed.indexOf("#");
+  if (qIndex < 0 || (hIndex >= 0 && qIndex > hIndex)) {
+    return trimmed;
+  }
+  const basePath = trimmed.slice(0, qIndex);
+  const queryEnd = hIndex >= 0 ? hIndex : trimmed.length;
+  const rawQuery = trimmed.slice(qIndex + 1, queryEnd);
+  const hash = hIndex >= 0 ? trimmed.slice(hIndex) : "";
+  const params = new URLSearchParams(rawQuery);
+  if (!params.has("peek")) {
+    return trimmed;
+  }
+  params.delete("peek");
+  const nextQuery = params.toString();
+  return nextQuery ? `${basePath}?${nextQuery}${hash}` : `${basePath}${hash}`;
+}
+
 export function matchWorkspaceTab(
   tabs: readonly WorkspaceTabItem[],
   input: Pick<WorkspaceTabInput, "path" | "routeKind" | "docId">,
 ): number {
-  const basePath = input.path.split("?")[0] ?? input.path;
+  const normalizedPath = stripTransientOverlayParams(input.path);
+  const basePath = normalizedPath.split("?")[0] ?? normalizedPath;
   return tabs.findIndex(
     (tab) =>
-      tab.path === input.path ||
+      stripTransientOverlayParams(tab.path) === normalizedPath ||
       (input.routeKind === "doc" && input.docId !== undefined && tab.docId === input.docId) ||
       (input.routeKind !== "doc" &&
         input.routeKind !== "doc-new" &&
@@ -66,19 +88,25 @@ export function shouldShowWorkspaceTabStrip(
 export function reduceSyncRouteToActiveTab(
   state: WorkspaceTabsSlice,
   input: WorkspaceTabInput,
+  options?: { readonly historyTraversal?: boolean | undefined },
 ): Partial<WorkspaceTabsSlice> | null {
-  const existingIndex = matchWorkspaceTab(state.tabs, input);
+  const normalizedInput: WorkspaceTabInput = {
+    ...input,
+    path: stripTransientOverlayParams(input.path),
+  };
+  const existingIndex = matchWorkspaceTab(state.tabs, normalizedInput);
   if (existingIndex >= 0) {
     const existing = state.tabs[existingIndex];
     if (!existing) return null;
-    const nextTitle = input.title.trim().length > 0 ? input.title : existing.title;
+    const nextTitle =
+      normalizedInput.title.trim().length > 0 ? normalizedInput.title : existing.title;
     const nextTab: WorkspaceTabItem = {
       ...existing,
-      path: input.path,
+      path: normalizedInput.path,
       title: nextTitle,
-      routeKind: input.routeKind,
-      docId: input.docId ?? existing.docId,
-      kind: input.kind ?? existing.kind,
+      routeKind: normalizedInput.routeKind,
+      docId: normalizedInput.docId ?? existing.docId,
+      kind: normalizedInput.kind ?? existing.kind,
     };
     const unchanged =
       state.activeTabId === existing.id &&
@@ -93,21 +121,31 @@ export function reduceSyncRouteToActiveTab(
     return { tabs: nextTabs, activeTabId: existing.id };
   }
 
+  if (options?.historyTraversal && state.tabs.length > 0) {
+    const activeIndex = state.tabs.findIndex((tab) => tab.id === state.activeTabId);
+    if (activeIndex < 0) return null;
+    const current = state.tabs[activeIndex];
+    if (!current) return null;
+    const nextTabs = [...state.tabs];
+    nextTabs[activeIndex] = { id: current.id, ...normalizedInput };
+    return { tabs: nextTabs };
+  }
+
   if (state.tabs.length === 0 || !state.activeTabId) {
-    const firstTab: WorkspaceTabItem = { id: createTabId(), ...input };
+    const firstTab: WorkspaceTabItem = { id: createTabId(), ...normalizedInput };
     return { tabs: [firstTab], activeTabId: firstTab.id };
   }
 
   const activeIndex = state.tabs.findIndex((tab) => tab.id === state.activeTabId);
   if (activeIndex < 0) {
-    const created: WorkspaceTabItem = { id: createTabId(), ...input };
+    const created: WorkspaceTabItem = { id: createTabId(), ...normalizedInput };
     return { tabs: [...state.tabs, created], activeTabId: created.id };
   }
 
   const current = state.tabs[activeIndex];
   if (!current) return null;
   const nextTabs = [...state.tabs];
-  nextTabs[activeIndex] = { id: current.id, ...input };
+  nextTabs[activeIndex] = { id: current.id, ...normalizedInput };
   return { tabs: nextTabs };
 }
 
@@ -116,15 +154,21 @@ export function reduceOpenTab(
   input: WorkspaceTabInput,
   options?: { readonly inNewTab?: boolean | undefined },
 ): { readonly tab: WorkspaceTabItem; readonly patch: Partial<WorkspaceTabsSlice> } {
-  const matchedIndex = matchWorkspaceTab(state.tabs, input);
+  const normalizedInput: WorkspaceTabInput = {
+    ...input,
+    path: stripTransientOverlayParams(input.path),
+  };
+  const matchedIndex = matchWorkspaceTab(state.tabs, normalizedInput);
   const existing = matchedIndex >= 0 ? state.tabs[matchedIndex] : undefined;
   if (existing && !options?.inNewTab) {
     const updated: WorkspaceTabItem = {
       ...existing,
-      title: input.title.trim().length > 0 ? input.title : existing.title,
-      routeKind: input.routeKind,
-      docId: input.docId ?? existing.docId,
-      kind: input.kind ?? existing.kind,
+      path: normalizedInput.path,
+      title:
+        normalizedInput.title.trim().length > 0 ? normalizedInput.title : existing.title,
+      routeKind: normalizedInput.routeKind,
+      docId: normalizedInput.docId ?? existing.docId,
+      kind: normalizedInput.kind ?? existing.kind,
     };
     return {
       tab: updated,
@@ -137,7 +181,7 @@ export function reduceOpenTab(
   if (existing && options?.inNewTab) {
     return { tab: existing, patch: { activeTabId: existing.id } };
   }
-  const created: WorkspaceTabItem = { id: createTabId(), ...input };
+  const created: WorkspaceTabItem = { id: createTabId(), ...normalizedInput };
   return {
     tab: created,
     patch: { tabs: [...state.tabs, created], activeTabId: created.id },
@@ -190,11 +234,14 @@ export function reduceReopenLastClosedTab(
   const [top, ...rest] = state.closedTabs;
   if (!top) return null;
 
-  const existing = state.tabs.find((tab) => tab.path === top.path);
+  const cleanPath = stripTransientOverlayParams(top.path);
+  const existing = state.tabs.find(
+    (tab) => stripTransientOverlayParams(tab.path) === cleanPath,
+  );
   if (existing) {
     return { tab: existing, patch: { activeTabId: existing.id, closedTabs: rest } };
   }
-  const restored: WorkspaceTabItem = { ...top, id: createTabId() };
+  const restored: WorkspaceTabItem = { ...top, path: cleanPath, id: createTabId() };
   return {
     tab: restored,
     patch: { tabs: [...state.tabs, restored], activeTabId: restored.id, closedTabs: rest },

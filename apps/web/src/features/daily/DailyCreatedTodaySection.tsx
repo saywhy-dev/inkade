@@ -67,7 +67,7 @@ export function DailyCreatedTodaySection({
                 >
                   <button
                     className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left"
-                    onClick={() => navigation.openDocument(item.id)}
+                    onClick={() => navigation.openSidePeek(item.id)}
                     type="button"
                   >
                     <div className="flex items-center gap-2">

@@ -8,15 +8,12 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MobileHeader, MobileScreen, ScrollEdgeMask } from "../../components/native/index.ts";
+import { navigateBackOrFallback } from "../../navigation/mobile-navigation.ts";
 import { useRequireMobileConnection } from "../../shell/useRequireMobileConnection.tsx";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
 export function navigateSettingsBack(fallbackPath: "/settings" | "/(tabs)/daily" = "/settings"): void {
-  if (router.canGoBack()) {
-    router.back();
-  } else {
-    router.replace(fallbackPath);
-  }
+  navigateBackOrFallback(router, fallbackPath);
 }
 
 /**

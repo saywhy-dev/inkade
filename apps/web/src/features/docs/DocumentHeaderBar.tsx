@@ -82,7 +82,8 @@ export interface DocumentHeaderBarProps {
     readonly onChange: (next: ReaderTypographyPrefs) => void;
   };
   readonly navActions: {
-    readonly onNavigateLibrary: () => void;
+    readonly onNavigateBack: () => void;
+    readonly backLabel?: string | undefined;
     readonly onNavigateTag?: ((tag: string) => void) | undefined;
     readonly onBackToList?: (() => void) | undefined;
     readonly onNavigateSpace: (spaceId: SpaceId) => void;

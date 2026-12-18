@@ -83,8 +83,22 @@ export function buildMobileProjectRoutePath(projectId: string): string {
   return `/project/${encodeURIComponent(projectId)}`;
 }
 
+/** Builds a cross-stack single-task detail route preserving optional context params. */
+export function buildMobileTaskRoutePath(
+  taskId: string,
+  options?: {
+    readonly projectId?: string | undefined;
+    readonly commentId?: string | undefined;
+  },
+): string {
+  return appendQuery(`/task/${encodeURIComponent(taskId)}`, [
+    ["projectId", options?.projectId],
+    ["commentId", options?.commentId],
+  ]);
+}
+
 /** Builds the canonical Inbox path while preserving optional segment & item selectors. */
-export function buildMobileInboxRoutePath(
+function buildMobileInboxRoutePath(
   params: {
     readonly tab?: "pending" | "clips" | "snoozed" | "sync" | undefined;
     readonly threadId?: string | undefined;

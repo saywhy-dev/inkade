@@ -43,6 +43,11 @@ import { CreateProjectDialog } from "./CreateProjectDialog.tsx";
 import { ProjectDetailView } from "./ProjectDetailView.tsx";
 import { ProjectSettingsDrawer } from "./ProjectSettingsDrawer.tsx";
 import { ProjectsView } from "./ProjectsView.tsx";
+import {
+  clearRouteContextSnapshots,
+  peekRouteContextSnapshot,
+  recordRouteContextSnapshot,
+} from "../shell/useWorkspaceListReturnRestore.ts";
 
 function installProjectsHarness(): WebDomHarness {
   const domHarness = installWebDomHarness({ locale: "en-US" });
@@ -849,5 +854,121 @@ describe("Projects V2 domain", () => {
       await Promise.resolve();
     });
     expect(queuedOps.map((op) => op.expectedVersion)).toEqual([3, 4]);
+  });
+
+  it("syncs ProjectDetailView ?tab=overview, restores Overview scroll snapshot, and captures ProjectsView snapshot on CreateProjectDialog create", async () => {
+    harness = installProjectsHarness();
+    harness.window.history.replaceState(null, "", `/projects/prj_p_w2`);
+    clearRouteContextSnapshots();
+    const space = makeTestSpace({ id: asSpaceId("spc_p_w2"), name: "Platform" });
+    const existing = makeTestProject({
+      id: asProjectId("prj_p_w2"),
+      spaceId: space.id,
+      name: "Core Platform",
+      keyPrefix: "PLT",
+    });
+    const createdProject = makeTestProject({
+      id: asProjectId("prj_p_w2_new"),
+      spaceId: space.id,
+      name: "Next Project",
+      keyPrefix: "NXT",
+    });
+
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    client.projects.get = () => Promise.resolve(existing);
+    client.projects.list = () => Promise.resolve([existing]);
+    client.projects.create = () => Promise.resolve(createdProject);
+    client.tasks.list = () => Promise.resolve([]);
+    client.tasks.listPage = () => Promise.resolve({ tasks: [], total: 0, hasMore: false });
+    client.workflows.listStates = () => Promise.resolve([]);
+    client.propertySchemas.list = () => Promise.resolve([]);
+    client.comments.list = () => Promise.resolve([]);
+
+    const tabsSeen: string[] = [];
+    const detailRouter = mountProjectsRouter(
+      <ProjectDetailView
+        projectId={existing.id}
+        tab="tasks"
+        onTabChange={(nextTab) => tabsSeen.push(nextTab)}
+        taskUrlState={{}}
+        onTaskUrlStateChange={() => {}}
+      />,
+      `/projects/${existing.id}`,
+    );
+    rendered = await renderWithApp(<RouterProvider router={detailRouter} />, {
+      container: harness.container,
+      client,
+    });
+
+    const overviewTab = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="project-detail-tab-overview"]'),
+      { label: "project overview tab trigger" },
+    );
+    clickEl(overviewTab);
+    expect(tabsSeen).toEqual(["overview"]);
+
+    // When rendered in overview tab with a saved snapshot on /projects/$projectId?tab=overview, scroll viewport restores.
+    harness.window.history.replaceState(null, "", `/projects/${existing.id}?tab=overview`);
+    recordRouteContextSnapshot(`/projects/${existing.id}?tab=overview`, {
+      kind: "list",
+      scrollTop: 185,
+      anchorId: null,
+    });
+    const overviewRouter = mountProjectsRouter(
+      <ProjectDetailView
+        projectId={existing.id}
+        tab="overview"
+        onTabChange={() => {}}
+        taskUrlState={{}}
+        onTaskUrlStateChange={() => {}}
+      />,
+      `/projects/${existing.id}?tab=overview`,
+    );
+    await rendered.unmount();
+    rendered = await renderWithApp(<RouterProvider router={overviewRouter} />, {
+      container: harness.container,
+      client,
+    });
+    await waitForCondition(
+      () => {
+        const detailRoot = harness!.container.querySelector('[data-testid="project-detail-view"]');
+        return Array.from(detailRoot?.querySelectorAll("div") ?? []).some((div) => div.scrollTop === 185)
+          ? true
+          : null;
+      },
+      { label: "project overview scroll snapshot restored" },
+    );
+
+    // Creating a project from ProjectsView records a /projects list snapshot before opening the created project.
+    harness.window.history.replaceState(null, "", "/projects");
+    clearRouteContextSnapshots();
+    const projectsRouter = mountProjectsRouter(<ProjectsView />, "/projects");
+    await rendered.unmount();
+    rendered = await renderWithApp(<RouterProvider router={projectsRouter} />, {
+      container: harness.container,
+      client,
+    });
+    const createBtn = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="projects-create-btn"]'),
+      { label: "projects create button" },
+    );
+    clickEl(createBtn);
+    const nameInput = await waitForCondition(
+      () => harness!.document.body.querySelector<HTMLInputElement>('[data-testid="create-project-name"]'),
+      { label: "create project dialog input" },
+    );
+    setInputValue(nameInput, "Next Project");
+    clickEl(harness.document.body.querySelector('[data-testid="create-project-submit"]'));
+
+    await waitForCondition(
+      () => projectsRouter.state.location.pathname === `/projects/${createdProject.id}`,
+      { label: "navigated to newly created project" },
+    );
+    expect(peekRouteContextSnapshot("/projects")).toMatchObject({
+      kind: "list",
+      anchorId: createdProject.id,
+    });
+    clearRouteContextSnapshots();
   });
 });

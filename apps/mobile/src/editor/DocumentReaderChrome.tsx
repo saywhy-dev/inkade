@@ -1,4 +1,4 @@
-import type { DocumentKind, Space } from "@inkade/core";
+import type { DocumentKind, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
@@ -13,7 +13,9 @@ import {
   NativeGlassGroup,
   NativeGlassSurface,
   NativeRichText,
+  resolveCompactHitSlop,
   resolveMobileHeaderTopPadding,
+  resolveMobileTouchTarget,
   resolveVisibleHeaderSyncStatus,
   useTopSafeAreaConsumed,
   type MobileHeaderSyncStatus,
@@ -362,6 +364,7 @@ export interface DocumentMetadataStripProps {
   readonly kind: DocumentKind;
   readonly tagCount: number;
   readonly onPress: () => void;
+  readonly onPressSpace?: ((spaceId: SpaceId) => void) | undefined;
 }
 
 function resolveMetadataKindLabelKey(
@@ -391,6 +394,7 @@ export function DocumentMetadataStrip({
   kind,
   tagCount,
   onPress,
+  onPressSpace,
 }: DocumentMetadataStripProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -401,6 +405,7 @@ export function DocumentMetadataStrip({
       ? t(MOBILE_NATIVE_I18N_KEYS.doc.metaStripTagsCount, { count: tagCount })
       : t(resolveMetadataKindLabelKey(kind));
   const cleanTitle = title?.trim();
+  const spaceHitSlop = resolveCompactHitSlop(22, resolveMobileTouchTarget(theme), 8);
 
   return (
     <View
@@ -424,53 +429,74 @@ export function DocumentMetadataStrip({
           {cleanTitle}
         </Text>
       ) : null}
-      <Pressable
-        testID="doc-meta-pill"
-        accessibilityRole="button"
-        accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.metaStripA11y)}
-        onPress={() => {
-          void triggerSelectionHaptic(hapticsEnabled);
-          onPress();
-        }}
-        style={({ pressed }) => [
-          styles.metaPill,
-          {
-            paddingHorizontal: theme.spacing.screenX,
-            backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
-          },
-        ]}
-      >
+      <View style={[styles.metaRow, { paddingHorizontal: theme.spacing.screenX }]}>
         {space ? (
           <>
-            <View
-              testID="doc-meta-space-dot"
-              style={[
-                styles.metaSpaceDot,
-                { backgroundColor: resolveSpaceColor(space.color) },
+            <Pressable
+              testID="doc-space-breadcrumb"
+              accessibilityRole="button"
+              accessibilityLabel={`${t("mobile.projects.spaceBreadcrumb")}: ${space.name}`}
+              hitSlop={spaceHitSlop}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                if (onPressSpace) {
+                  onPressSpace(space.id);
+                  return;
+                }
+                onPress();
+              }}
+              style={({ pressed }) => [
+                styles.metaSpaceChip,
+                pressed ? { opacity: 0.72 } : undefined,
               ]}
-            />
-            <Text
-              testID="doc-meta-space-name"
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.metaSpaceName, { color: theme.colors.foreground }]}
             >
-              {space.name}
-            </Text>
+              <View
+                testID="doc-meta-space-dot"
+                style={[
+                  styles.metaSpaceDot,
+                  { backgroundColor: resolveSpaceColor(space.color) },
+                ]}
+              />
+              <Text
+                testID="doc-meta-space-name"
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[styles.metaSpaceName, { color: theme.colors.foreground }]}
+              >
+                {space.name}
+              </Text>
+              <AltArrowRightIcon size={12} color={theme.colors.recessedForeground} />
+            </Pressable>
             <View
               style={[styles.metaDivider, { backgroundColor: theme.colors.surfaceRim }]}
             />
           </>
         ) : null}
-        <Text
-          testID="doc-meta-summary"
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
-          style={[styles.metaSummary, { color: theme.colors.mutedForeground }]}
+        <Pressable
+          testID="doc-meta-pill"
+          accessibilityRole="button"
+          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.metaStripA11y)}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            onPress();
+          }}
+          style={({ pressed }) => [
+            styles.metaPill,
+            {
+              backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
+            },
+          ]}
         >
-          {summary}
-        </Text>
-      </Pressable>
+          <Text
+            testID="doc-meta-summary"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.metaSummary, { color: theme.colors.mutedForeground }]}
+          >
+            {summary}
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -511,7 +537,9 @@ const styles = StyleSheet.create({
   quickViewPreview: { flex: 1, fontSize: 13, lineHeight: 18, opacity: 0.85 },
   quickViewBody: { marginBottom: 10, paddingHorizontal: 14, paddingVertical: 10 },
   metaStrip: { borderBottomWidth: StyleSheet.hairlineWidth },
-  metaPill: { height: 30, flexDirection: "row", alignItems: "center", gap: 6 },
+  metaRow: { height: 30, flexDirection: "row", alignItems: "center", gap: 6 },
+  metaSpaceChip: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
+  metaPill: { height: 30, flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
   metaSpaceDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
   metaSpaceName: { fontSize: 12.5, lineHeight: 17, fontWeight: "600", flexShrink: 1 },
   metaDivider: { width: StyleSheet.hairlineWidth, height: 11, flexShrink: 0 },

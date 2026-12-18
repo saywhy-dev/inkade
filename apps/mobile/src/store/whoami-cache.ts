@@ -248,13 +248,19 @@ export interface WhoamiCacheBinding {
   readonly authMode: MobileAuthMode;
 }
 
+export interface CachedWhoamiRecord {
+  readonly whoami: WhoAmIScopeResponse;
+  readonly baseUrl?: string | undefined;
+  readonly authMode?: MobileAuthMode | undefined;
+}
+
 /**
- * Loads and runtime-validates the last known `whoami` scope metadata from local SQLite KV so
- * offline cold starts still have valid `workspaceId`, `serverInstanceId`, and `visibleSpaces` IDs.
- * When `expectedBinding` is supplied and the cache was saved with binding metadata, mismatched
- * server origins or auth modes are rejected cleanly.
+ * Loads and runtime-validates the last known `whoami` scope metadata plus optional server/auth
+ * binding metadata from local SQLite KV.
  */
-export function loadCachedWhoami(expectedBinding?: WhoamiCacheBinding): WhoAmIScopeResponse | null {
+export function loadCachedWhoamiWithBinding(
+  expectedBinding?: WhoamiCacheBinding,
+): CachedWhoamiRecord | null {
   const raw = readKvString(MOBILE_KV_KEYS.whoamiCache);
   if (!raw) return null;
   try {
@@ -267,14 +273,18 @@ export function loadCachedWhoami(expectedBinding?: WhoamiCacheBinding): WhoAmISc
       clearCachedWhoami();
       return null;
     }
+    const storedBaseUrl =
+      typeof parsed.baseUrl === "string" ? parsed.baseUrl.trim().replace(/\/+$/, "") : undefined;
+    const storedAuthMode: MobileAuthMode | undefined =
+      parsed.authMode === "token" || parsed.authMode === "local-auto"
+        ? parsed.authMode
+        : undefined;
     if (expectedBinding) {
-      const storedBaseUrl =
-        typeof parsed.baseUrl === "string" ? parsed.baseUrl.trim().replace(/\/+$/, "") : null;
       const expectedBaseUrl = expectedBinding.baseUrl.trim().replace(/\/+$/, "");
-      if (storedBaseUrl !== null && storedBaseUrl !== expectedBaseUrl) {
+      if (storedBaseUrl !== undefined && storedBaseUrl !== expectedBaseUrl) {
         return null;
       }
-      if (typeof parsed.authMode === "string" && parsed.authMode !== expectedBinding.authMode) {
+      if (storedAuthMode !== undefined && storedAuthMode !== expectedBinding.authMode) {
         return null;
       }
     }
@@ -283,12 +293,26 @@ export function loadCachedWhoami(expectedBinding?: WhoamiCacheBinding): WhoAmISc
       clearCachedWhoami();
       return null;
     }
-    return validated;
+    return {
+      whoami: validated,
+      ...(storedBaseUrl !== undefined ? { baseUrl: storedBaseUrl } : {}),
+      ...(storedAuthMode !== undefined ? { authMode: storedAuthMode } : {}),
+    };
   } catch {
     // intentional-fallback: fail closed and evict malformed cached whoami payload
     clearCachedWhoami();
     return null;
   }
+}
+
+/**
+ * Loads and runtime-validates the last known `whoami` scope metadata from local SQLite KV so
+ * offline cold starts still have valid `workspaceId`, `serverInstanceId`, and `visibleSpaces` IDs.
+ * When `expectedBinding` is supplied and the cache was saved with binding metadata, mismatched
+ * server origins or auth modes are rejected cleanly.
+ */
+export function loadCachedWhoami(expectedBinding?: WhoamiCacheBinding): WhoAmIScopeResponse | null {
+  return loadCachedWhoamiWithBinding(expectedBinding)?.whoami ?? null;
 }
 
 export function saveCachedWhoami(

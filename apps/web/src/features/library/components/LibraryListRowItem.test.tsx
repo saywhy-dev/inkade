@@ -1,5 +1,6 @@
 import "../../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
+import { act } from "react";
 import {
   asDocumentId,
   asSpaceId,
@@ -8,9 +9,11 @@ import {
   type DocumentSummary,
   type Space,
 } from "@inkade/core";
-import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
+import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../../test-utils/render-with-app.tsx";
+import { useAppNavigation } from "../../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { formatLibraryCompactDate, presentLibraryCard } from "../document-presenters.ts";
 import type { LibraryDisplayOptions } from "../types.ts";
 import { LibraryListRowItem } from "./LibraryListRowItem.tsx";
@@ -72,7 +75,7 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     rendered = null;
     harness?.cleanup();
     harness = null;
-    useWorkspaceShellStore.setState({ sidePeekDocId: null });
+    useWorkspaceShellStore.getState().clearPeekStack();
   });
 
   it("renders one primary axis with a hover checkbox, no inline space switcher, and a right-click menu", async () => {
@@ -213,25 +216,35 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     });
     let selectClicks = 0;
     const toggleCalls: Array<{ readonly docId: DocumentId; readonly shiftKey: boolean }> = [];
-    rendered = await renderWithApp(
-      <LibraryListRowItem
-        card={card}
-        contextMenuItems={[...CONTEXT_ITEMS]}
-        displayOptions={DISPLAY_OPTIONS}
-        hasAnyBulkSelected={false}
-        isBulkSelected={false}
-        isCompact={false}
-        onSelectRow={() => {
-          selectClicks += 1;
-        }}
-        onToggleSelection={(docId, shiftKey) => {
-          toggleCalls.push({ docId, shiftKey: Boolean(shiftKey) });
-        }}
-        rowRef={() => undefined}
-        virtualIndex={0}
-        virtualStart={0}
-      />,
-    );
+    let capturedNav: ReturnType<typeof useAppNavigation> | null = null;
+    function RowHarness(): React.ReactElement {
+      capturedNav = useAppNavigation();
+      return (
+        <LibraryListRowItem
+          card={card}
+          contextMenuItems={[...CONTEXT_ITEMS]}
+          displayOptions={DISPLAY_OPTIONS}
+          hasAnyBulkSelected={false}
+          isBulkSelected={false}
+          isCompact={false}
+          onSelectRow={() => {
+            selectClicks += 1;
+          }}
+          onToggleSelection={(docId, shiftKey) => {
+            toggleCalls.push({ docId, shiftKey: Boolean(shiftKey) });
+          }}
+          rowRef={() => undefined}
+          virtualIndex={0}
+          virtualStart={0}
+        />
+      );
+    }
+    const rootRoute = createRootRoute({ component: RowHarness });
+    const router = createRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: ["/library"] }),
+    });
+    rendered = await renderWithApp(<RouterProvider router={router} />);
 
     const rowBtn = rendered.container.querySelector<HTMLButtonElement>(`button[title="${DOC.title}"]`);
     if (!rowBtn) throw new Error("Expected row button");
@@ -239,17 +252,26 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     // Shift+Click is the shared range-selection gesture; it never opens SidePeek.
     rowBtn.dispatchEvent(new harness.window.MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }));
     expect(toggleCalls).toEqual([{ docId: DOC.id, shiftKey: true }]);
-    expect(useWorkspaceShellStore.getState().sidePeekDocId === null).toBe(true);
+    expect((router.state.location.search as { readonly peek?: unknown }).peek).toBeUndefined();
     expect(selectClicks).toBe(0);
 
-    // Alt+Click (or the explicit row-end preview button) opens SidePeek.
+    // Alt+Click (or the explicit row-end preview button) opens URL-driven SidePeek.
     rowBtn.dispatchEvent(new harness.window.MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
-    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(DOC.id);
+    await waitForCondition(
+      () => (router.state.location.search as { readonly peek?: unknown }).peek === `doc:${DOC.id}`,
+      { label: "Alt+Click opens URL SidePeek" },
+    );
     expect(selectClicks).toBe(0);
 
-    useWorkspaceShellStore.getState().closeSidePeek();
+    act(() => {
+      capturedNav?.closeSidePeek();
+    });
+    await waitForCondition(
+      () => (router.state.location.search as { readonly peek?: unknown }).peek === undefined,
+      { label: "closeSidePeek strips peek from URL" },
+    );
     rowBtn.dispatchEvent(new harness.window.MouseEvent("click", { bubbles: true, cancelable: true }));
-    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBeNull();
+    expect((router.state.location.search as { readonly peek?: unknown }).peek).toBeUndefined();
     expect(selectClicks).toBe(1);
   });
 

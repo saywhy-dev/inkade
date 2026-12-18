@@ -73,3 +73,30 @@ export function flattenSpaceHierarchy(
   visit(tree, 0, []);
   return result;
 }
+
+/**
+ * Resolves the ancestor chain from root Space down to `targetSpaceId` inclusive,
+ * guarding against cyclic parent pointers.
+ */
+export function resolveSpaceParentChain(
+  spaces: readonly Space[],
+  targetSpaceId: string | null | undefined,
+): readonly Space[] {
+  if (!targetSpaceId) return [];
+  const byId = new Map<string, Space>();
+  for (const space of spaces) {
+    byId.set(space.id, space);
+  }
+  const chain: Space[] = [];
+  const visited = new Set<string>();
+  let cursorId: string | null = targetSpaceId;
+  while (cursorId && !visited.has(cursorId)) {
+    visited.add(cursorId);
+    const space = byId.get(cursorId);
+    if (!space) break;
+    chain.push(space);
+    cursorId = space.parentId ?? null;
+  }
+  chain.reverse();
+  return chain;
+}

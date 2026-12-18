@@ -27,6 +27,8 @@ export type PersistedPaneId =
   | "libraryList"
   | "inboxList";
 
+export type CardOpenMode = "full" | "peek";
+
 export type AppearanceSyncFieldKey =
   | "shellStyle"
   | "accentPreset"
@@ -47,6 +49,7 @@ export interface InkadePersistedPreferencesState {
   readonly typesetPreset: TypesetPreset;
   readonly motionProfile: MotionProfile;
   readonly hoverPeek: boolean;
+  readonly cardOpenMode: CardOpenMode;
   readonly sidebarCollapsed: boolean;
   readonly paneWidths: Readonly<Partial<Record<PersistedPaneId, number>>>;
 }
@@ -77,6 +80,7 @@ export interface InkadePreferencesStoreState extends InkadePersistedPreferencesS
   readonly setTypesetPreset: (next: TypesetPreset) => void;
   readonly setMotionProfile: (next: MotionProfile) => void;
   readonly setHoverPeek: (enabled: boolean) => void;
+  readonly setCardOpenMode: (mode: CardOpenMode) => void;
   readonly setPaperMode: (next: ReaderPaperModePref) => void;
   readonly setReaderFont: (next: ReaderFontFamilyPref) => void;
   readonly setReaderMeasure: (next: ReaderMeasurePref) => void;

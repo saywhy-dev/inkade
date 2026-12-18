@@ -47,6 +47,7 @@ export interface TasksBoardViewProps {
   readonly priorityPickerTaskId?: TaskId | null | undefined;
   readonly schedulePopoverTaskId?: TaskId | null | undefined;
   readonly rowRefs?: React.RefObject<Map<TaskId, HTMLDivElement>> | undefined;
+  readonly trackRef?: React.RefObject<HTMLDivElement | null> | undefined;
   readonly schedulePendingTaskId?: TaskId | null | undefined;
   readonly onSelectTask?: ((taskId: TaskId) => void) | undefined;
   readonly onPriorityPickerOpenChange?: ((taskId: TaskId, open: boolean) => void) | undefined;
@@ -98,7 +99,8 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
     hideGroupControls = false, onGroupByChange, onUpdateSchedule, onQuickAddToColumn,
   } = props;
   const { t } = useInkadeTranslation();
-  const trackRef = useRef<HTMLDivElement>(null);
+  const internalTrackRef = useRef<HTMLDivElement>(null);
+  const trackRef = props.trackRef ?? internalTrackRef;
   const [uncontrolledGroupBy, setUncontrolledGroupBy] = useState<ExtendedTasksBoardGroupMode>("schedule");
   const groupBy = groupByProp ?? uncontrolledGroupBy;
   const setGroupBy = (next: ExtendedTasksBoardGroupMode): void => {
@@ -119,7 +121,7 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
       axis: "x",
       canMonitor: ({ sourceData }) => sourceData["type"] === "inkade-tasks-board-card",
     });
-  }, []);
+  }, [trackRef]);
 
   const handleDropTask = (
     taskId: TaskId,

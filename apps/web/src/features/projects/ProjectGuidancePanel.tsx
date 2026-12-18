@@ -17,7 +17,6 @@ import {
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { DocumentPicker } from "../shell/pickers/DocumentPicker.tsx";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 
 export interface ProjectGuidancePanelProps {
   readonly project: ProjectRecord;
@@ -91,7 +90,7 @@ export function ProjectGuidancePanel({
         />
         {boundDocId ? (
           <>
-            <Button onClick={() => useWorkspaceShellStore.getState().openSidePeek(boundDocId)} size="xs" type="button" variant="ghost">
+            <Button onClick={() => navigation.openSidePeek(boundDocId)} size="xs" type="button" variant="ghost">
               <PanelRightOpenIcon className="size-3.5" />
               <span>{t("document.openInSidePeek")}</span>
             </Button>

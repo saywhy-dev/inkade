@@ -11,6 +11,7 @@ import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { roundToTwoDecimals } from "../../shared/formatters.ts";
+import { useAppNavigation } from "../../shell/navigation.ts";
 import type { LibraryWorkspaceState } from "../useLibraryWorkspace.ts";
 import {
   buildBaseColumns,
@@ -100,6 +101,7 @@ export function useLibraryTableMeta({
   readonly allVisibleSelected: boolean;
 }): LibraryTableMetaBox {
   const { locale } = useInkadeLocale();
+  const navigation = useAppNavigation();
   const mutateTags = state.quickUpdateTagsMutation.mutate;
   const isTagsPending = state.quickUpdateTagsMutation.isPending;
   const mutateProperties = state.quickUpdatePropertiesMutation.mutate;
@@ -140,6 +142,10 @@ export function useLibraryTableMeta({
     (doc: DocumentSummary) => handleOpenStudioDoc(doc),
     [handleOpenStudioDoc],
   );
+  const onSidePeek = useCallback(
+    (doc: DocumentSummary) => navigation.openSidePeek(doc.id),
+    [navigation],
+  );
   const onTogglePin = useCallback(
     (doc: DocumentSummary) => mutatePin({ docId: doc.id, pinned: !doc.pinned }),
     [mutatePin],
@@ -158,6 +164,7 @@ export function useLibraryTableMeta({
         onMoveSpace,
         onSelectPriority,
         onOpenDoc,
+        onSidePeek,
         onTogglePin,
         onSaveProperty: handleSaveProperty,
         handleUpdateTags,
@@ -171,6 +178,7 @@ export function useLibraryTableMeta({
       locale,
       onMoveSpace,
       onOpenDoc,
+      onSidePeek,
       onSelectPriority,
       onTogglePin,
       schemaPriorityField,

@@ -1,6 +1,6 @@
 import type { CalendarApi, DatesSetInfo } from "@fullcalendar/react";
 import { formatLocalIsoDate } from "@inkade/core";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { shiftDailyDate } from "../../shell/dates.ts";
 import type { AgendaKernelDragState } from "./AgendaCalendarKernel.tsx";
 import type { AgendaTimeRangeSelection } from "./agenda-kernel-support.tsx";
@@ -53,8 +53,10 @@ function buildAgendaKeyboardSelection(
 
 export interface UseAgendaNavigationOptions {
   readonly todayDate: string;
+  readonly initialDate?: string | undefined;
   readonly readonly: boolean;
   readonly onSwitchView: (view: AgendaCalendarViewType) => void;
+  readonly onActiveDateChange?: ((nextDate: string | undefined) => void) | undefined;
   readonly onUndo: () => void;
   readonly onBeforeCreate?: (() => void) | undefined;
 }
@@ -66,42 +68,70 @@ export interface UseAgendaNavigationOptions {
  */
 export function useAgendaNavigation({
   todayDate,
+  initialDate,
   readonly,
   onSwitchView,
+  onActiveDateChange,
   onUndo,
   onBeforeCreate,
 }: UseAgendaNavigationOptions) {
+  const resolvedInitialDate = initialDate ?? todayDate;
   const apiRef = useRef<CalendarApi | null>(null);
   const gridWrapRef = useRef<HTMLDivElement | null>(null);
   const anytimeRef = useRef<HTMLElement | null>(null);
-  const [activeDate, setActiveDate] = useState(todayDate);
+  const [activeDate, setActiveDate] = useState(resolvedInitialDate);
+  const activeDateRef = useRef(resolvedInitialDate);
+  const didInitDatesRef = useRef(false);
   const [visibleRange, setVisibleRange] = useState<AgendaVisibleRange>(() =>
-    initialVisibleRange(todayDate),
+    initialVisibleRange(resolvedInitialDate),
   );
   const [dragState, setDragState] = useState<AgendaKernelDragState | null>(null);
   const [selection, setSelection] = useState<AgendaTimeRangeSelection | null>(null);
 
-  const goToDate = useCallback((date: string): void => {
-    const target = date.slice(0, 10);
-    if (!target) return;
-    setActiveDate(target);
-    apiRef.current?.gotoDate(target);
-  }, []);
+  useEffect(() => {
+    if (!initialDate || initialDate === activeDateRef.current) return;
+    activeDateRef.current = initialDate;
+    setActiveDate(initialDate);
+    apiRef.current?.gotoDate(initialDate);
+  }, [initialDate]);
 
-  const handleDatesSet = useCallback((info: DatesSetInfo): void => {
-    const start = info.startStr.slice(0, 10);
-    // FullCalendar ranges end exclusively; the Agenda keeps an inclusive calendar-day window.
-    const inclusiveEnd = shiftDailyDate(info.endStr.slice(0, 10), -1);
-    const rangeStart = formatLocalIsoDate(info.view.currentStart);
-    setActiveDate((previous) =>
-      previous >= start && previous <= inclusiveEnd ? previous : rangeStart,
-    );
-    setVisibleRange((previous) =>
-      previous.start === start && previous.end === inclusiveEnd
-        ? previous
-        : { start, end: inclusiveEnd },
-    );
-  }, []);
+  const goToDate = useCallback(
+    (date: string): void => {
+      const target = date.slice(0, 10);
+      if (!target) return;
+      activeDateRef.current = target;
+      setActiveDate(target);
+      apiRef.current?.gotoDate(target);
+      onActiveDateChange?.(target === todayDate ? undefined : target);
+    },
+    [onActiveDateChange, todayDate],
+  );
+
+  const handleDatesSet = useCallback(
+    (info: DatesSetInfo): void => {
+      const start = info.startStr.slice(0, 10);
+      // FullCalendar ranges end exclusively; the Agenda keeps an inclusive calendar-day window.
+      const inclusiveEnd = shiftDailyDate(info.endStr.slice(0, 10), -1);
+      const rangeStart = formatLocalIsoDate(info.view.currentStart);
+      const prevActive = activeDateRef.current;
+      const nextActive = prevActive >= start && prevActive <= inclusiveEnd ? prevActive : rangeStart;
+      activeDateRef.current = nextActive;
+      setActiveDate(nextActive);
+      setVisibleRange((previous) =>
+        previous.start === start && previous.end === inclusiveEnd
+          ? previous
+          : { start, end: inclusiveEnd },
+      );
+      if (!didInitDatesRef.current) {
+        didInitDatesRef.current = true;
+        return;
+      }
+      if (nextActive !== prevActive) {
+        onActiveDateChange?.(nextActive === todayDate ? undefined : nextActive);
+      }
+    },
+    [onActiveDateChange, todayDate],
+  );
 
   const handleStep = useCallback((direction: -1 | 1): void => {
     const api = apiRef.current;
@@ -111,9 +141,11 @@ export function useAgendaNavigation({
   }, []);
 
   const handleToday = useCallback((): void => {
+    activeDateRef.current = todayDate;
     setActiveDate(todayDate);
     apiRef.current?.today();
-  }, [todayDate]);
+    onActiveDateChange?.(undefined);
+  }, [onActiveDateChange, todayDate]);
 
   const openCreatePopover = useCallback((): void => {
     if (readonly) return;

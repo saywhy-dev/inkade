@@ -121,8 +121,9 @@ export function useInboxUrlState({
   const setSelectedItemId = useCallback(
     (itemId: string | null) => {
       setLocalSelectedItemId(itemId);
-      if (isUrlControlled && urlState?.item !== undefined) {
-        onUrlStateChange?.({ item: itemId ?? undefined });
+      const nextItem = itemId ?? undefined;
+      if (isUrlControlled && urlState?.item !== nextItem) {
+        onUrlStateChange?.({ item: nextItem });
       }
     },
     [isUrlControlled, onUrlStateChange, urlState?.item],
@@ -148,7 +149,13 @@ export function useInboxUrlState({
   );
 
   const resetFiltersAndTab = useCallback(
-    (nextTab: InboxFilterTab, opts?: { readonly syncFilterParam?: boolean | undefined }) => {
+    (
+      nextTab: InboxFilterTab,
+      opts?: {
+        readonly syncFilterParam?: boolean | undefined;
+        readonly syncUnreadOnly?: boolean | undefined;
+      },
+    ) => {
       setLocalFilterText("");
       setSessionSelectedTab(nextTab);
       const tabParam = nextTab === "exceptions" ? undefined : nextTab;
@@ -158,6 +165,7 @@ export function useInboxUrlState({
         q: undefined,
         tab: tabParam,
         ...(opts?.syncFilterParam ? { filter: undefined } : {}),
+        ...(opts?.syncUnreadOnly ? { unreadOnly: undefined } : {}),
       });
     },
     [onUrlStateChange],

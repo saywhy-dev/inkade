@@ -11,6 +11,8 @@ export function buildDocumentHeaderProps(
   part: "bar" | "hero",
   overrides?: {
     readonly hideHeaderActions?: boolean | undefined;
+    readonly onNavigateBack?: (() => void) | undefined;
+    readonly backLabel?: string | undefined;
   },
 ): DocumentHeaderBarProps {
   const { draft, stage, review, dialogs } = state;
@@ -45,7 +47,16 @@ export function buildDocumentHeaderProps(
     },
     typography: { prefs: stage.typographyPrefs, open: dialogs.typographyOpen, onOpenChange: dialogs.setTypographyOpen, onChange: stage.handleTypographyChange },
     navActions: {
-      onNavigateLibrary: () => state.navigation.openLibrary(),
+      onNavigateBack:
+        overrides?.onNavigateBack ??
+        (() => {
+          if (doc?.spaceId) {
+            state.navigation.openSpace(doc.spaceId);
+          } else {
+            state.navigation.openLibrary();
+          }
+        }),
+      backLabel: overrides?.backLabel,
       onNavigateTag: (tag) => state.navigation.openLibrary({ tag }),
       onBackToList: state.onBackToList,
       onNavigateSpace: (spaceId) => state.navigation.openSpace(spaceId),

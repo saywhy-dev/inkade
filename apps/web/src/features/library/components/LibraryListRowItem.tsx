@@ -17,7 +17,7 @@ import { formatTimestamp } from "../../shell/dates.ts";
 import { EntityContextMenu } from "../../shell/EntityContextMenu.tsx";
 import type { EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
 import { MasterListRow } from "../../shell/MasterListPane.tsx";
-import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
+import { useAppNavigation } from "../../shell/navigation.ts";
 import { formatLibraryCompactDate, type LibraryCardViewModel } from "../document-presenters.ts";
 import { DocAdeBadge } from "../LibrarySharedControls.tsx";
 import type { LibraryDisplayOptions } from "../types.ts";
@@ -92,6 +92,7 @@ export function LibraryListRowItem({
   contextMenuItems,
 }: LibraryListRowItemProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
   const shiftClick = useShiftClickCapture();
   const { doc, excerpt, listRowTone, isListSelected } = card;
   const showCheckbox = hasAnyBulkSelected || isBulkSelected;
@@ -104,7 +105,7 @@ export function LibraryListRowItem({
     }
     if (event.altKey) {
       event.preventDefault();
-      useWorkspaceShellStore.getState().openSidePeek(doc.id);
+      navigation.openSidePeek(doc.id);
       return;
     }
     onSelectRow(event);
@@ -202,7 +203,7 @@ export function LibraryListRowItem({
             data-testid={`library-list-row-peek-${doc.id}`}
             onClick={(event) => {
               event.stopPropagation();
-              useWorkspaceShellStore.getState().openSidePeek(doc.id);
+              navigation.openSidePeek(doc.id);
             }}
             size="icon-xs"
             title={t("document.openInSidePeek")}

@@ -47,6 +47,8 @@ const NOOP_NAV: AppNavigationAdapter = {
   openGraph: () => {},
   openTrash: () => {},
   openSettings: () => {},
+  openSidePeek: () => {},
+  closeSidePeek: () => {},
 };
 
 function createTestSyncHarness(online: boolean) {

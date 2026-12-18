@@ -42,6 +42,7 @@ export interface TasksAgendaQuickAddDraft {
 export interface TasksAgendaViewProps {
   readonly tasks: readonly TaskRecord[];
   readonly todayDate: string;
+  readonly agendaDate?: string | undefined;
   readonly visibleTaskIds?: ReadonlySet<TaskId> | undefined;
   readonly showCompletedOverride?: boolean | undefined;
   readonly statusFilterOverridesCompleted?: boolean | undefined;
@@ -58,6 +59,7 @@ export interface TasksAgendaViewProps {
   readonly onJumpToContext?: ((task: TaskRecord) => void) | undefined;
   readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
   readonly onSelectTaskId?: ((taskId: TaskId) => void) | undefined;
+  readonly onAgendaDateChange?: ((nextDate: string | undefined) => void) | undefined;
 }
 
 /**
@@ -68,6 +70,7 @@ export interface TasksAgendaViewProps {
 export function TasksAgendaView({
   tasks,
   todayDate,
+  agendaDate,
   visibleTaskIds,
   showCompletedOverride,
   statusFilterOverridesCompleted = false,
@@ -81,6 +84,7 @@ export function TasksAgendaView({
   onJumpToContext,
   onOpenDetail,
   onSelectTaskId,
+  onAgendaDateChange,
 }: TasksAgendaViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
@@ -141,8 +145,10 @@ export function TasksAgendaView({
 
   const navigation = useAgendaNavigation({
     todayDate,
+    initialDate: agendaDate,
     readonly,
     onSwitchView: handleSwitchView,
+    onActiveDateChange: onAgendaDateChange,
     onUndo: () => {
       void undo.undoLast();
     },

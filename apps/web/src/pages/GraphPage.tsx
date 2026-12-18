@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  asProjectId,
   formatInkadeDeepLink,
   type DocumentKind,
   type EntityType,
@@ -15,15 +16,25 @@ import {
   useInkadeWorkspaceGraph,
   useLinkDocumentTargetMutation,
 } from "@inkade/sdk/react";
-import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
+import { useMediaQuery } from "usehooks-ts";
 import { getDocumentKindLabels } from "../components/shell/domain-labels.ts";
 import { copyTextToClipboard } from "../features/context-pack/clipboard.ts";
 import { buildGraphNodeContextMenuEntries } from "../features/shell/EntityContextMenus.tsx";
+import { useAppNavigation, type AppNavigationAdapter } from "../features/shell/navigation.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { usePaperMode, useSurfaceTheme, useThemePreference } from "../features/shell/preferences-store.ts";
 import type { GraphSearchParams } from "../features/shell/route-search.ts";
+import {
+  buildCurrentRouteRestoreKey,
+  consumeRouteContextSnapshot,
+  peekRouteContextSnapshot,
+  useRegisterRouteSnapshotCapturer,
+  type RouteGraphCameraState,
+  type RouteGraphSnapshot,
+} from "../features/shell/useWorkspaceListReturnRestore.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { GraphCanvas } from "./graph/GraphCanvas.tsx";
 import { resolveGraphPrimaryNodeTarget } from "./graph/graph-navigation.ts";
@@ -33,6 +44,22 @@ import { resolveGraphScope, resolveIsolatedGraphFallback } from "./graph/graph-s
 import { GraphNodeDrawer } from "./graph/GraphNodeDrawer.tsx";
 import { GraphToolbar } from "./graph/GraphToolbar.tsx";
 import { type GraphThemePalette, resolveGraphThemePalette } from "./graph/graph-theme.ts";
+
+function computeGraphLayoutVersion(
+  layoutEpoch: number,
+  nodes: readonly WorkspaceGraphNode[],
+): string {
+  return `v1:${layoutEpoch}:${nodes.map((n) => n.id).join(",")}`;
+}
+
+export function resolveGraphRestorableCamera(
+  snapshot: RouteGraphSnapshot | null,
+  currentLayoutVersion: string,
+): RouteGraphCameraState | undefined {
+  if (!snapshot || snapshot.kind !== "graph") return undefined;
+  if (snapshot.layoutVersion !== currentLayoutVersion) return undefined;
+  return snapshot.camera;
+}
 
 export { buildGraphologyInstance, resolveGraphThemePalette, type GraphThemePalette };
 
@@ -93,19 +120,22 @@ function computeSearchMatchedIds(
 
 function openGraphPrimaryNode(
   node: WorkspaceGraphNode,
-  navigate: ReturnType<typeof useNavigate>,
+  navigation: AppNavigationAdapter,
 ): void {
   const target = resolveGraphPrimaryNodeTarget(node);
   if (!target) return;
   if (target.kind === "project") {
-    void navigate({ to: "/projects/$projectId", params: { projectId: target.projectId } });
+    navigation.openProject(asProjectId(target.projectId));
     return;
   }
   if (target.kind === "task") {
-    void navigate({ to: "/tasks", search: { taskId: target.taskId } });
+    navigation.openTasks({ taskId: target.taskId });
     return;
   }
-  void navigate({ to: "/docs/$docId", params: { docId: target.documentId } });
+  if (target.kind === "document") {
+    navigation.openSidePeek(target.documentId);
+    return;
+  }
 }
 
 function useGraphLinkActions(nodeById: ReadonlyMap<string, WorkspaceGraphNode>) {
@@ -183,11 +213,18 @@ export function GraphPage({
 }: GraphPageProps = {}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
-  const navigate = useNavigate();
+  const navigation = useAppNavigation();
+  const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const requestOpenSplitDoc = useWorkspaceShellStore((s) => s.openSplitDocument);
   const graphProbeRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const lastFocusBeforeDrawerRef = useRef<HTMLElement | null>(null);
+  const cameraRef = useRef<RouteGraphCameraState | undefined>(undefined);
+  const restoreKey = buildCurrentRouteRestoreKey();
+  const [initialGraphSnapshot] = useState<RouteGraphSnapshot | null>(() => {
+    const saved = peekRouteContextSnapshot(restoreKey);
+    return saved?.kind === "graph" ? saved : null;
+  });
   const palette = useSyncedGraphPalette(graphProbeRef);
 
   const [filters, setFilters] = useState<GraphFiltersState>({
@@ -199,7 +236,9 @@ export function GraphPage({
     includeSemantic: urlState?.semantic ?? false,
     includeIsolated: urlState?.isolated ?? false,
   });
-  const [scopeExpanded, setScopeExpanded] = useState(false);
+  const [scopeExpanded, setScopeExpanded] = useState(
+    () => initialGraphSnapshot?.scopeExpanded ?? false,
+  );
 
   const [interaction, setInteraction] = useState<{
     readonly selectedNodeId: string | null;
@@ -207,7 +246,7 @@ export function GraphPage({
     readonly layoutVersion: number;
     readonly fitSignal: number;
   }>({
-    selectedNodeId: urlState?.selectedNodeId ?? null,
+    selectedNodeId: urlState?.selectedNodeId ?? initialGraphSnapshot?.selectedNodeId ?? null,
     hoveredNodeId: null,
     layoutVersion: 0,
     fitSignal: 0,
@@ -326,6 +365,38 @@ export function GraphPage({
   );
   const nodes = scope.nodes;
   const edges = scope.edges;
+  const currentLayoutVersion = useMemo(
+    () => computeGraphLayoutVersion(interaction.layoutVersion, nodes),
+    [interaction.layoutVersion, nodes],
+  );
+  const restoredCamera = useMemo(
+    () =>
+      !graphQuery.isPending && nodes.length > 0
+        ? resolveGraphRestorableCamera(initialGraphSnapshot, currentLayoutVersion)
+        : undefined,
+    [currentLayoutVersion, graphQuery.isPending, initialGraphSnapshot, nodes.length],
+  );
+  const consumedGraphSnapshotRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialGraphSnapshot || graphQuery.isPending || nodes.length === 0 || !restoreKey) return;
+    if (consumedGraphSnapshotRef.current === restoreKey) return;
+    const frame = window.requestAnimationFrame(() => {
+      consumedGraphSnapshotRef.current = restoreKey;
+      consumeRouteContextSnapshot(restoreKey);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [graphQuery.isPending, initialGraphSnapshot, nodes.length, restoreKey]);
+
+  useRegisterRouteSnapshotCapturer(restoreKey, () => {
+    if (graphQuery.isPending) return null;
+    return {
+      kind: "graph",
+      ...(cameraRef.current ? { camera: cameraRef.current } : {}),
+      scopeExpanded,
+      layoutVersion: currentLayoutVersion,
+      selectedNodeId: interaction.selectedNodeId,
+    };
+  });
   const availableTags = useMemo(() => computeAvailableTags(nodes), [nodes]);
   const searchMatchedIds = useMemo(
     () => computeSearchMatchedIds(nodes, filters.searchQuery),
@@ -378,9 +449,11 @@ export function GraphPage({
         {
           node,
           onInspectNode: () => handleSelectNode(node.id),
-          onOpenPrimary: () => openGraphPrimaryNode(node, navigate),
+          onOpenPrimary: resolveGraphPrimaryNodeTarget(node)
+            ? () => openGraphPrimaryNode(node, navigation)
+            : undefined,
           onOpenSplit:
-            node.entityType === "document"
+            isLgUp && node.entityType === "document"
               ? () => requestOpenSplitDoc(asDocumentId(node.id))
               : undefined,
           onCopyLink:
@@ -397,7 +470,7 @@ export function GraphPage({
         },
         t,
       ),
-    [handleSelectNode, navigate, requestOpenSplitDoc, t],
+    [handleSelectNode, isLgUp, navigation, requestOpenSplitDoc, t],
   );
 
   return (
@@ -456,8 +529,13 @@ export function GraphPage({
           buildNodeMenuItems={buildNodeMenuItems}
           edges={edges} fitSignal={interaction.fitSignal} focusedNodeId={interaction.selectedNodeId}
           hasSelectedNode={Boolean(selectedNode)} hoveredNodeId={interaction.hoveredNodeId}
+          initialCamera={restoredCamera}
           isError={graphQuery.isError} isPending={graphQuery.isPending} layoutVersion={interaction.layoutVersion}
-          nodes={nodes} onHoverNode={handleHoverNode} onRetry={() => void graphQuery.refetch()} onSelectNode={handleSelectNode}
+          nodes={nodes}
+          onCameraChange={(cam) => {
+            cameraRef.current = cam;
+          }}
+          onHoverNode={handleHoverNode} onRetry={() => void graphQuery.refetch()} onSelectNode={handleSelectNode}
           palette={palette} searchMatchedIds={searchMatchedIds} spaceColorMap={spaceColorMap}
         />
         {selectedNode ? (
@@ -470,7 +548,7 @@ export function GraphPage({
             linkPending={linkPending}
             onClose={handleCloseDrawer}
             onLinkSemantic={(targetNode) => handleLinkSemantic(selectedNode, targetNode)}
-            onOpenPrimary={() => openGraphPrimaryNode(selectedNode, navigate)}
+            onOpenPrimary={() => openGraphPrimaryNode(selectedNode, navigation)}
             onOpenSplit={(docId) => requestOpenSplitDoc(asDocumentId(docId))}
             onSelectNode={handleSelectNode}
             selectedNode={selectedNode}

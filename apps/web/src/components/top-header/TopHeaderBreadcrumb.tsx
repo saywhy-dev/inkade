@@ -4,6 +4,7 @@ import { DocumentKindIcon, SpaceIcon, TagPill } from "@inkade/ui";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { formatTimestamp, getRelativeDailyBadge, getTodayDailyDate } from "../../features/shell/dates.ts";
+import { resolveSpaceParentChain } from "../../features/shell/space-hierarchy.ts";
 import { matchRouteMeta } from "../shell/route-meta-resolver.ts";
 import { WorkspaceNavIcon } from "../shell/workspace-nav-icons.tsx";
 
@@ -139,37 +140,68 @@ export function TopHeaderBreadcrumb({
   }
 
   if (rule.id === "space") {
-    const space = entities.spaceId ? (spaces.find((s) => s.id === entities.spaceId) ?? null) : null;
+    const spaceChain = resolveSpaceParentChain(spaces, entities.spaceId);
+    if (spaceChain.length === 0) {
+      return (
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+          <SpaceIcon color={null} icon={null} size="xs" tone="mono" />
+          <span className="truncate font-medium text-foreground">{t("nav.spaces")}</span>
+        </div>
+      );
+    }
+    const ancestors = spaceChain.slice(0, -1);
+    const leaf = spaceChain[spaceChain.length - 1];
+    if (!leaf) {
+      return (
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+          <SpaceIcon color={null} icon={null} size="xs" tone="mono" />
+          <span className="truncate font-medium text-foreground">{t("nav.spaces")}</span>
+        </div>
+      );
+    }
     return (
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <SpaceIcon color={space?.color} icon={space?.icon} size="xs" tone="mono" />
-        <span className="truncate font-medium text-foreground">
-          {space?.name ?? t("nav.spaces")}
-        </span>
+      <div className="flex min-w-0 items-center gap-1.5 text-sm">
+        {ancestors.map((ancestor) => (
+          <div className="flex min-w-0 items-center gap-1.5" key={ancestor.id}>
+            <Link
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              params={{ spaceId: ancestor.id }}
+              to="/spaces/$spaceId"
+            >
+              <SpaceIcon color={ancestor.color} icon={ancestor.icon} size="xs" tone="mono" />
+              <span className="hidden max-w-28 truncate sm:inline">{ancestor.name}</span>
+            </Link>
+            <span aria-hidden="true" className="text-muted-foreground/50">
+              /
+            </span>
+          </div>
+        ))}
+        <SpaceIcon color={leaf.color} icon={leaf.icon} size="xs" tone="mono" />
+        <span className="truncate font-medium text-foreground">{leaf.name}</span>
       </div>
     );
   }
 
   if (rule.id === "document") {
     const doc = resolveDocumentFromRoute(entities.docId, docs, inspectorDoc);
-    const space = doc ? (spaces.find((s) => s.id === doc.spaceId) ?? null) : null;
+    const spaceChain = doc?.spaceId ? resolveSpaceParentChain(spaces, doc.spaceId) : [];
     return (
       <div className="flex min-w-0 items-center gap-1.5 text-sm">
-        {space ? (
-          <>
+        {spaceChain.map((chainSpace) => (
+          <div className="flex min-w-0 items-center gap-1.5" key={chainSpace.id}>
             <Link
               className="inline-flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              params={{ spaceId: space.id }}
+              params={{ spaceId: chainSpace.id }}
               to="/spaces/$spaceId"
             >
-              <SpaceIcon color={space.color} icon={space.icon} size="xs" tone="mono" />
-              <span className="hidden max-w-36 truncate sm:inline">{space.name}</span>
+              <SpaceIcon color={chainSpace.color} icon={chainSpace.icon} size="xs" tone="mono" />
+              <span className="hidden max-w-28 truncate sm:inline">{chainSpace.name}</span>
             </Link>
             <span aria-hidden="true" className="text-muted-foreground/50">
               /
             </span>
-          </>
-        ) : null}
+          </div>
+        ))}
         {doc ? <DocumentKindIcon kind={doc.kind} size="xs" /> : null}
         <span className="truncate font-medium text-foreground">
           {doc?.title ?? t("common.loading")}

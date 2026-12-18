@@ -14,15 +14,22 @@ import {
 } from "@inkade/ui";
 import {
   ArrowLeftIcon,
+  ArrowRightIcon,
   ChevronsUpDownIcon,
   MenuIcon,
   PanelLeftOpenIcon,
   PanelRightIcon,
   SearchIcon,
 } from "@inkade/ui/icons";
+import { useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
+import {
+  type AppHistoryRouter,
+  getAppHistoryService,
+  useAppHistory,
+} from "../features/shell/app-history.ts";
 import type { WorkspaceRightRailKind } from "../features/shell/route-meta.ts";
 import { ConnectedSyncStatusPill } from "../features/sync/index.ts";
 import { resolveRealtimeIndicator } from "./shell/realtime-indicator.ts";
@@ -195,6 +202,73 @@ function TopHeaderTrailingActions({
   );
 }
 
+function TopHeaderHistoryButtons({
+  canGoBack,
+  canGoForward,
+  backLabel,
+  forwardLabel,
+  headerTooltipHandle,
+  onGoBack,
+  onGoForward,
+}: {
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly backLabel: string | null;
+  readonly forwardLabel: string | null;
+  readonly headerTooltipHandle: HeaderTooltipHandle;
+  readonly onGoBack: () => void;
+  readonly onGoForward: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const backTooltip = backLabel
+    ? t("nav.historyBackTo", { label: backLabel })
+    : t("nav.historyBack");
+  const forwardTooltip = forwardLabel
+    ? t("nav.historyForwardTo", { label: forwardLabel })
+    : t("nav.historyForward");
+
+  return (
+    <div className="flex shrink-0 items-center gap-0.5" data-slot="topbar-history-controls">
+      <TooltipTrigger
+        handle={headerTooltipHandle}
+        payload={backTooltip}
+        render={
+          <Button
+            aria-label={backTooltip}
+            className="shrink-0"
+            data-testid="topbar-history-back"
+            data-touch-expand="true"
+            disabled={!canGoBack}
+            onClick={onGoBack}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <ArrowLeftIcon />
+          </Button>
+        }
+      />
+      <TooltipTrigger
+        handle={headerTooltipHandle}
+        payload={forwardTooltip}
+        render={
+          <Button
+            aria-label={forwardTooltip}
+            className="shrink-0"
+            data-testid="topbar-history-forward"
+            data-touch-expand="true"
+            disabled={!canGoForward}
+            onClick={onGoForward}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <ArrowRightIcon />
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
 export function TopHeaderBar({
   pathname, searchStr, isSettingsRoute, sidebarCollapsed, inspectorOpen, activeRightRail,
   hasDocToc = false, hasViewHeader = false, viewHeader, scrolled = false, scrollProgress,
@@ -204,6 +278,9 @@ export function TopHeaderBar({
   onBackToWorkspace, onOpenSyncSettings,
 }: TopHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const router = useRouter({ warn: false }) as AppHistoryRouter | undefined;
+  const appHistory = useAppHistory(router);
+  const historyService = getAppHistoryService(router);
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
 
@@ -218,6 +295,14 @@ export function TopHeaderBar({
     () => resolveMobileRouteMeta({ pathname, searchStr, isSettingsRoute, spaces, docs, inspectorDoc, t }),
     [docs, inspectorDoc, isSettingsRoute, pathname, searchStr, spaces, t],
   );
+
+  useEffect(() => {
+    if (!historyService) return;
+    if (mobileCurrentRoute.label && mobileCurrentRoute.label !== t("common.loading")) {
+      historyService.setCurrentLabel(mobileCurrentRoute.label);
+    }
+  }, [historyService, mobileCurrentRoute.label, pathname, searchStr, t]);
+
   const realtimeIndicator = resolveRealtimeIndicator(realtimeState, reconnectAttempt, t);
   const resolvedScrollOpacity = scrollProgress !== undefined ? Math.min(1, Math.max(0, scrollProgress)) : undefined;
   const activeRunCount = activeAgentTools.length + badges.runningThreadsCount;
@@ -239,6 +324,21 @@ export function TopHeaderBar({
             onOpenCommandPalette={onOpenCommandPalette} onOpenMobileNav={onOpenMobileNav}
             sidebarCollapsed={sidebarCollapsed}
           />
+          {!isSettingsRoute ? (
+            <TopHeaderHistoryButtons
+              backLabel={appHistory.backLabel}
+              canGoBack={appHistory.canGoBack}
+              canGoForward={appHistory.canGoForward}
+              forwardLabel={appHistory.forwardLabel}
+              headerTooltipHandle={headerTooltipHandle}
+              onGoBack={() => {
+                historyService?.goBack();
+              }}
+              onGoForward={() => {
+                historyService?.goForward();
+              }}
+            />
+          ) : null}
           <nav
             aria-label={t("nav.breadcrumbAria")}
             className={cn(

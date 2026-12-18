@@ -41,7 +41,10 @@ import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
 import { lazyNamed } from "../router/lazy-named.ts";
 import { useOptionalAuthRetryOnline } from "./auth/AuthGateSupport.tsx";
 import { RouteContentFallback } from "./RouteContentFallback.tsx";
-import { navigateWorkspacePath } from "./shell/route-meta-resolver.ts";
+import {
+  navigateWorkspacePath,
+  type WorkspacePathNavigationOptions,
+} from "./shell/route-meta-resolver.ts";
 import { ShellDialogsRegistry } from "./shell/ShellDialogsRegistry.tsx";
 import { ShellShortcutsBridge } from "./shell/ShellShortcutsBridge.tsx";
 import { UniversalDropzoneProvider } from "./shell/UniversalDropzoneProvider.tsx";
@@ -310,7 +313,11 @@ function AppShellInner(): React.ReactElement {
 
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const navigateToRawPath = useCallback((targetPath: string) => navigateWorkspacePath(router, targetPath), [router]);
+  const navigateToRawPath = useCallback(
+    (targetPath: string, options?: WorkspacePathNavigationOptions) =>
+      navigateWorkspacePath(router, targetPath, options),
+    [router],
+  );
   const handleMobileNavOpenChange = useCallback((next: boolean) => {
     if (next) { setQuickCaptureOpen(false); if (!isDesktop) setActiveRightRail(null); }
     setMobileNavOpen(next);

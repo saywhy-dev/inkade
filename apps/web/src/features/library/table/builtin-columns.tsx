@@ -13,7 +13,6 @@ import type { CellContext, ColumnDef, HeaderContext } from "@tanstack/react-tabl
 import type React from "react";
 import { useShiftClickCapture } from "../../../lib/selection-range.ts";
 import { formatTimestamp } from "../../shell/dates.ts";
-import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import { summarizeDocAde } from "../document-presenters.ts";
 import { DocAdeBadge } from "../LibrarySharedControls.tsx";
 import type { LibraryWorkspaceState } from "../useLibraryWorkspace.ts";
@@ -41,6 +40,7 @@ export interface LibraryTableMeta {
   readonly onMoveSpace: (docId: DocumentId, spaceId: SpaceId) => void;
   readonly onSelectPriority: (doc: DocumentSummary, priority: TaskPriority) => void;
   readonly onOpenDoc: (doc: DocumentSummary) => void;
+  readonly onSidePeek: (doc: DocumentSummary) => void;
   readonly onTogglePin: (doc: DocumentSummary) => void;
   readonly onSaveProperty: (doc: DocumentSummary, fieldKey: string, nextValue: unknown) => void;
   readonly handleUpdateTags: (docId: DocumentId, change: LibraryTagChange) => void;
@@ -227,7 +227,7 @@ function ActionsTableCell({ row, table }: CellContext<DocumentSummary, unknown>)
       isLgUp={meta.state.isLgUp}
       isReadOnly={meta.state.isReadOnly}
       onOpen={meta.onOpenDoc}
-      onSidePeek={(doc) => useWorkspaceShellStore.getState().openSidePeek(doc.id)}
+      onSidePeek={meta.onSidePeek}
       onSplit={meta.state.handleSplitFromStudio}
       onTogglePin={meta.onTogglePin}
     />

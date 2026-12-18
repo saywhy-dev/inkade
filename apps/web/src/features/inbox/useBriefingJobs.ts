@@ -258,7 +258,7 @@ export function useBriefingJobs() {
       setDraft(draftFromBriefingJob(job));
       setDialogOpen(true);
     },
-    handleOpenDoc: (docId: DocumentId) => navigation.openDocument(docId),
+    handleOpenDoc: (docId: DocumentId) => navigation.openSidePeek(docId),
     ...actions,
   };
 }

@@ -35,6 +35,7 @@ export function extractPersistedPreferencesSlice(
     typesetPreset: state.typesetPreset,
     motionProfile: state.motionProfile,
     hoverPeek: state.hoverPeek,
+    cardOpenMode: state.cardOpenMode,
     sidebarCollapsed: state.sidebarCollapsed,
     paneWidths: state.paneWidths,
   };
@@ -149,6 +150,10 @@ export function mergePersistedPreferencesState(
       ? raw.motionProfile
       : currentState.motionProfile,
     hoverPeek: typeof raw.hoverPeek === "boolean" ? raw.hoverPeek : currentState.hoverPeek,
+    cardOpenMode:
+      raw.cardOpenMode === "full" || raw.cardOpenMode === "peek"
+        ? raw.cardOpenMode
+        : currentState.cardOpenMode,
     sidebarCollapsed:
       typeof raw.sidebarCollapsed === "boolean"
         ? raw.sidebarCollapsed

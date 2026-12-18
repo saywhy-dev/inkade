@@ -3,7 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeProjects, useInkadeSpaces } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
 import { getTodayDailyDate } from "../../features/shell/dates.ts";
@@ -47,9 +47,11 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   const [quickTagFilter, setQuickTagFilter] = useState<string | null>(null);
   const [recentVisitsVersion, setRecentVisitsVersion] = useState(0);
 
-  useEffect(() => {
-    if (!open) { setQuery(""); setLockedSpaceId(null); setQuickTagFilter(null); }
-  }, [open]);
+  const clearQueryAndFilters = useCallback(() => {
+    setQuery("");
+    setLockedSpaceId(null);
+    setQuickTagFilter(null);
+  }, []);
 
   const isCommandMode = isCommandQuery(query);
   const { allDocs, activeDocs } = useActiveWorkspaceDocuments({ enabled: open });
@@ -130,7 +132,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   });
 
   return {
-    t, navigate, pathname, query, setQuery, searchMode, setSearchMode, semanticFallbackError,
+    t, navigate, pathname, query, setQuery, clearQueryAndFilters, searchMode, setSearchMode, semanticFallbackError,
     lockedSpace, lockedSpaceId, setLockedSpaceId, quickTagFilter, setQuickTagFilter, availableQuickTags,
     todoQuickAddText: isCommandMode ? null : parseTodoQuickAddQuery(query), activeSpaces, activeProjects, parsedLive, detectedClipUrl,
     defaultArticleSpace, searchQuery, ...mutations, handleExportZip, docById, waitingBindings, filteredRecentDocs,

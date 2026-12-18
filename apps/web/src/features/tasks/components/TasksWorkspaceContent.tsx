@@ -103,9 +103,11 @@ function TasksPaginationFooter({
 function TasksBoardContentSection({
   state,
   schedulePendingTaskId,
+  boardTrackRef,
 }: {
   readonly state: TasksWorkspaceState;
   readonly schedulePendingTaskId: TaskId | null | undefined;
+  readonly boardTrackRef: React.RefObject<HTMLDivElement | null>;
 }): React.ReactElement {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -114,6 +116,7 @@ function TasksBoardContentSection({
         bindingsByTaskId={state.bindingsByTaskId}
         groupBy={state.boardGroupBy}
         memberById={state.memberById}
+        trackRef={boardTrackRef}
         onClickTag={(tag) => state.setTagFilter((prev) => (prev === tag ? "" : tag))}
         onConvertToDoc={state.handleConvertTaskToDoc}
         onDeleteTask={state.handleDeleteTask}
@@ -219,9 +222,13 @@ function TasksPartialScanState({ state }: { readonly state: TasksWorkspaceState 
 export function TasksWorkspaceContent({
   state,
   scrollToTaskIdRef,
+  listScrollRef,
+  boardTrackRef,
 }: {
   readonly state: TasksWorkspaceState;
   readonly scrollToTaskIdRef: React.MutableRefObject<((taskId: TaskId) => void) | null>;
+  readonly listScrollRef: React.RefObject<HTMLDivElement | null>;
+  readonly boardTrackRef: React.RefObject<HTMLDivElement | null>;
 }): React.ReactElement {
   const agendaDuplicate = useAgendaTaskDuplicate();
   if (state.isTasksPending) return <TasksLoadingSkeleton viewMode={state.viewMode} />;
@@ -232,7 +239,13 @@ export function TasksWorkspaceContent({
     : null;
 
   if (state.viewMode === "board") {
-    return <TasksBoardContentSection schedulePendingTaskId={schedulePendingTaskId} state={state} />;
+    return (
+      <TasksBoardContentSection
+        boardTrackRef={boardTrackRef}
+        schedulePendingTaskId={schedulePendingTaskId}
+        state={state}
+      />
+    );
   }
 
   if (state.viewMode === "agenda") {
@@ -248,6 +261,8 @@ export function TasksWorkspaceContent({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 lg:overflow-hidden">
         <Suspense fallback={<TasksLoadingSkeleton viewMode="agenda" />}>
           <LazyTasksAgendaView
+            agendaDate={state.agendaDate}
+            onAgendaDateChange={state.setAgendaDate}
             onDuplicateTask={state.isReadOnly ? undefined : agendaDuplicate.duplicateTask}
             onJumpToContext={state.handleJumpToContext}
             onOpenDetail={(task) => state.setDetailTaskId(task.id)}
@@ -315,7 +330,10 @@ export function TasksWorkspaceContent({
   }
 
   return (
-    <div className={cn("min-h-0 flex-1 overflow-y-auto pb-6", state.selectedBatchIds.size > 0 && "pb-20")}>
+    <div
+      className={cn("min-h-0 flex-1 overflow-y-auto pb-6", state.selectedBatchIds.size > 0 && "pb-20")}
+      ref={listScrollRef}
+    >
       <TasksVirtualList scrollToTaskIdRef={scrollToTaskIdRef} state={state} />
       <TasksPaginationFooter className="mt-3 pt-3" state={state} />
     </div>

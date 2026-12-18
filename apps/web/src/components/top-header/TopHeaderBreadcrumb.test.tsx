@@ -1,7 +1,26 @@
-import { describe, expect, it } from "bun:test";
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, it } from "bun:test";
 import { t } from "@inkade/i18n";
-import type { DocumentRecord, DocumentSummary, Space } from "@inkade/core";
-import { resolveMobileRouteMeta } from "./TopHeaderBreadcrumb.tsx";
+import { asDocumentId, asSpaceId, type DocumentRecord, type DocumentSummary, type Space } from "@inkade/core";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { getAppHistoryService } from "../../features/shell/app-history.ts";
+import {
+  installWebDomHarness,
+  waitForCondition,
+  type WebDomHarness,
+} from "../../test-utils/dom-harness.ts";
+import { createTestInkadeClient } from "../../test-utils/factories.ts";
+import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import { TopHeaderBar } from "../TopHeaderBar.tsx";
+import { resolveMobileRouteMeta, TopHeaderBreadcrumb } from "./TopHeaderBreadcrumb.tsx";
 
 const spaces = [
   {
@@ -106,6 +125,152 @@ describe("resolveMobileRouteMeta", () => {
       ["/settings", t("common.settings")],
     ] as const) {
       expect(meta(path).label).toBe(expected);
+    }
+  });
+});
+
+describe("TopHeaderBar & TopHeaderBreadcrumb", () => {
+  let harness: WebDomHarness | null = null;
+
+  afterEach(() => {
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("renders nested parent-Space breadcrumb chains for spaces and documents", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    harness.window.scrollTo = () => {};
+    const rootSpace = { ...spaces[0]!, id: asSpaceId("spc_root"), name: "Root", parentId: null };
+    const subSpace = { ...spaces[0]!, id: asSpaceId("spc_sub"), name: "Engineering", parentId: rootSpace.id };
+    const doc = { ...docs[0]!, id: asDocumentId("doc_chain"), title: "System Spec", spaceId: subSpace.id };
+
+    const rootRoute = createRootRoute({ component: () => <Outlet /> });
+    const spaceRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/spaces/$spaceId",
+      component: () => (
+        <TopHeaderBreadcrumb
+          docs={[doc]}
+          inspectorDoc={null}
+          isSettingsRoute={false}
+          pathname={`/spaces/${subSpace.id}`}
+          searchStr=""
+          spaces={[rootSpace, subSpace]}
+        />
+      ),
+    });
+    const docRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/docs/$docId",
+      component: () => (
+        <TopHeaderBreadcrumb
+          docs={[doc]}
+          inspectorDoc={null}
+          isSettingsRoute={false}
+          pathname={`/docs/${doc.id}`}
+          searchStr=""
+          spaces={[rootSpace, subSpace]}
+        />
+      ),
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([spaceRoute, docRoute]),
+      history: createMemoryHistory({ initialEntries: [`/spaces/${subSpace.id}`] }),
+    });
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+    });
+    try {
+      await waitForCondition(() => harness!.container.textContent?.includes("Engineering"), {
+        label: "space breadcrumb rendered",
+      });
+      const rootLink = harness.container.querySelector(`a[href="/spaces/${rootSpace.id}"]`);
+      expect(rootLink?.textContent).toContain("Root");
+      expect(harness.container.textContent).toContain("Engineering");
+
+      await act(async () => {
+        await router.navigate({ to: "/docs/$docId", params: { docId: doc.id } });
+      });
+      await waitForCondition(() => harness!.container.textContent?.includes("System Spec"), {
+        label: "doc nested breadcrumb rendered",
+      });
+      expect(harness.container.querySelector(`a[href="/spaces/${rootSpace.id}"]`)).not.toBeNull();
+      expect(harness.container.querySelector(`a[href="/spaces/${subSpace.id}"]`)).not.toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("renders Back/Forward controls with tooltips and drives history traversal", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    harness.window.scrollTo = () => {};
+    const rootRoute = createRootRoute({
+      component: () => (
+        <TopHeaderBar
+          inspectorDoc={null}
+          inspectorOpen={false}
+          isSettingsRoute={false}
+          onBackToWorkspace={() => {}}
+          onExpandSidebar={() => {}}
+          onOpenCommandPalette={() => {}}
+          onOpenMobileNav={() => {}}
+          onOpenQuickCapture={() => {}}
+          onToggleInspector={() => {}}
+          pathname={router.state.location.pathname}
+          realtimeState="connected"
+          reconnectAttempt={0}
+          searchStr=""
+          sidebarCollapsed={false}
+        />
+      ),
+    });
+    const dailyRoute = createRoute({ getParentRoute: () => rootRoute, path: "/daily", component: () => null });
+    const libraryRoute = createRoute({ getParentRoute: () => rootRoute, path: "/library", component: () => null });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([dailyRoute, libraryRoute]),
+      history: createMemoryHistory({ initialEntries: ["/daily"] }),
+    });
+    getAppHistoryService(router);
+    const client = createTestInkadeClient();
+
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const backBtn = await waitForCondition(
+        () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="topbar-history-back"]'),
+        { label: "history back button" },
+      );
+      const forwardBtn = harness.container.querySelector<HTMLButtonElement>('[data-testid="topbar-history-forward"]')!;
+      expect(backBtn.disabled).toBe(true);
+      expect(forwardBtn.disabled).toBe(true);
+
+      await act(async () => {
+        await router.navigate({ to: "/library" });
+      });
+      await waitForCondition(() => (!backBtn.disabled ? true : null), { label: "back button enabled" });
+      expect(backBtn.getAttribute("aria-label")).toContain(t("nav.tabToday"));
+
+      act(() => {
+        backBtn.click();
+      });
+      await waitForCondition(() => (router.state.location.pathname === "/daily" ? true : null), {
+        label: "top bar Back moved to /daily",
+      });
+      await waitForCondition(() => (!forwardBtn.disabled ? true : null), { label: "forward enabled" });
+      expect(forwardBtn.getAttribute("aria-label")).toContain(t("nav.library"));
+
+      act(() => {
+        forwardBtn.click();
+      });
+      await waitForCondition(() => (router.state.location.pathname === "/library" ? true : null), {
+        label: "top bar Forward moved to /library",
+      });
+    } finally {
+      await handle.unmount();
     }
   });
 });

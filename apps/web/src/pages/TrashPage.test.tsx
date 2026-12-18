@@ -1,5 +1,5 @@
 import "../test-utils/bootstrap-dom.ts";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
@@ -7,7 +7,15 @@ import {
   type DocumentRecord,
   type DocumentSummary,
 } from "@inkade/core";
+import { initInkadeI18n, t } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act } from "react";
 import {
   installWebDomHarness,
@@ -23,6 +31,8 @@ import {
   createTestQueryClient,
   renderWithApp,
 } from "../test-utils/render-with-app.tsx";
+import { inkadeNotifier } from "../features/shell/notifier.ts";
+import { buildWorkspaceTabFromMatches } from "../features/shell/route-meta.ts";
 import { TrashPage } from "./TrashPage.tsx";
 
 function makeTrashedDoc(id: string, title: string): DocumentSummary {
@@ -463,4 +473,78 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
     }
   });
 
+  it("sets localized tabs.trash route tab metadata and provides Open action in restore toast navigating to restored doc", async () => {
+    harness = installWebDomHarness({ url: "https://inkade.test/trash", locale: "en-US" });
+    harness.window.scrollTo = () => {};
+    initInkadeI18n("en-US");
+    const doc1 = makeTrashedDoc("doc_trash_open_w2", "Restorable Spec");
+    const tab = buildWorkspaceTabFromMatches(
+      [{ pathname: "/trash", staticData: { tabTitleKey: "tabs.trash", tabKind: "other" } }],
+      "/trash",
+      "",
+      t,
+      new Map(),
+    );
+    expect(tab).toEqual({
+      path: "/trash",
+      routeKind: "other",
+      title: "Trash",
+    });
+
+    const { client } = createStatefulTrashClient({ initialDocs: [doc1], pageSize: 20 });
+    const queryClient = makeTrashQueryClient();
+    const withActionSpy = spyOn(inkadeNotifier, "withAction");
+
+    const rootRoute = createRootRoute();
+    const trashRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/trash",
+      component: TrashPage,
+    });
+    const docRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/docs/$docId",
+      component: () => <div data-testid="restored-doc-route" />,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([trashRoute, docRoute]),
+      history: createMemoryHistory({ initialEntries: ["/trash"] }),
+    });
+
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const restoreBtn = await waitForCondition(
+        () =>
+          Array.from(harness!.container.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+            btn.textContent?.includes("Restore"),
+          ) ?? null,
+        { label: "trash restore button rendered" },
+      );
+      act(() => {
+        restoreBtn.click();
+      });
+
+      await waitForCondition(() => (withActionSpy.mock.calls.length > 0 ? true : null), {
+        label: "restore toast with Open action triggered",
+      });
+      const toastCall = withActionSpy.mock.calls[0]?.[0];
+      expect(toastCall?.actionLabel).toBe("Open");
+      act(() => {
+        toastCall?.onAction();
+      });
+      await waitForCondition(
+        () => (router.state.location.pathname === `/docs/${doc1.id}` ? true : null),
+        { label: "restore toast Open action navigated to restored doc" },
+      );
+    } finally {
+      withActionSpy.mockRestore();
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
 });

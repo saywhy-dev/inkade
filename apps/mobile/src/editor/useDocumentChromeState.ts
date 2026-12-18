@@ -22,7 +22,10 @@ import {
   resolveQuickViewVisibleForScroll,
   shouldHideReaderChrome,
 } from "./editor-canvas-mappers.ts";
-import { exitDocumentWithFlush } from "./editor-exit-navigation.ts";
+import {
+  exitDocumentWithFlush,
+  resolveDocumentExitFallback,
+} from "./editor-exit-navigation.ts";
 import { dismissEditorKeyboardAndMatrix } from "./editor-canvas-protocol.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 
@@ -162,6 +165,7 @@ function resolveChromeHiddenAfterScroll(args: {
 function useDocumentModeTransitions(args: {
   readonly mode: MobileCanvasMode;
   readonly isDirty: boolean;
+  readonly documentSpaceId?: string | undefined;
   readonly readerToolbarPinned: boolean;
   readonly canvasRef: React.RefObject<EditorCanvasWebViewHandle | null>;
   readonly setMode: React.Dispatch<React.SetStateAction<MobileCanvasMode>>;
@@ -172,6 +176,7 @@ function useDocumentModeTransitions(args: {
   const {
     mode,
     isDirty,
+    documentSpaceId,
     readerToolbarPinned,
     canvasRef,
     setMode,
@@ -180,6 +185,7 @@ function useDocumentModeTransitions(args: {
     clearReadSelection,
   } = args;
   const exitInFlightRef = useRef(false);
+  const exitFallback = resolveDocumentExitFallback(documentSpaceId);
 
   const handleNavigateBack = useCallback((): void => {
     // Guard re-entrant taps while the exit waits for the canvas `flush_ack`. Awaiting it (250 ms
@@ -190,10 +196,11 @@ function useDocumentModeTransitions(args: {
       canvas: canvasRef.current,
       isDirty,
       navigation: router,
+      fallback: exitFallback,
     }).finally(() => {
       exitInFlightRef.current = false;
     });
-  }, [canvasRef, isDirty]);
+  }, [canvasRef, exitFallback, isDirty]);
 
   const enterEditMode = useCallback((): void => {
     clearReadSelection();
@@ -360,6 +367,7 @@ export function useDocumentChromeState({
   const transitions = useDocumentModeTransitions({
     mode,
     isDirty,
+    documentSpaceId: document?.spaceId,
     readerToolbarPinned,
     canvasRef,
     setMode,

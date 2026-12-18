@@ -27,7 +27,12 @@ import type { EntityActionSpec } from "../shell/entity-actions.ts";
 import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
 import { InboxBindingContextList } from "./InboxBindingContextList.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
-import { hasNavigableInboxEntityTarget, isActiveThreadStatus } from "./inbox-binding-helpers.ts";
+import {
+  hasNavigableInboxEntityTarget,
+  type InboxDocumentOpenOptions,
+  isActiveThreadStatus,
+  resolveBindingDocumentOpenOptions,
+} from "./inbox-binding-helpers.ts";
 import { getInboxItemKindLabel } from "./inbox-kind-registry.ts";
 import type { UnifiedInboxItem } from "./types.ts";
 
@@ -42,11 +47,11 @@ interface InboxBindingOutcomeViewProps {
   readonly cancelingBindingId?: ThreadBindingId | undefined;
   readonly releasePending?: boolean | undefined;
   readonly onBackToQueue: () => void;
-  readonly onOpenDocument: (docId: DocumentId) => void;
+  readonly onOpenDocument: (docId: DocumentId, options?: InboxDocumentOpenOptions) => void;
   readonly onOpenEntityTarget?:
     | ((
         target: AdeThreadBinding["target"],
-        docOptions?: { readonly reviewDiff?: boolean | undefined },
+        docOptions?: InboxDocumentOpenOptions,
       ) => void)
     | undefined;
   readonly onRetryBinding: (bindingId: ThreadBindingId) => void;
@@ -95,11 +100,11 @@ function InboxBindingOutcomeHeaderActions({
   readonly cancelPending: boolean;
   readonly cancelingBindingId?: ThreadBindingId | undefined;
   readonly releasePending: boolean;
-  readonly onOpenDocument: (docId: DocumentId) => void;
+  readonly onOpenDocument: (docId: DocumentId, options?: InboxDocumentOpenOptions) => void;
   readonly onOpenEntityTarget?:
     | ((
         target: AdeThreadBinding["target"],
-        docOptions?: { readonly reviewDiff?: boolean | undefined },
+        docOptions?: InboxDocumentOpenOptions,
       ) => void)
     | undefined;
   readonly onRetryBinding: (bindingId: ThreadBindingId) => void;
@@ -114,11 +119,12 @@ function InboxBindingOutcomeHeaderActions({
     Boolean(onOpenEntityTarget && hasNavigableInboxEntityTarget(binding.target));
   const openTargetLabel = resolveBindingTargetLabel(binding, targetDoc, t);
   const handleOpenTarget = () => {
+    const anchorOptions = resolveBindingDocumentOpenOptions(binding);
     if (targetDoc) {
-      onOpenDocument(targetDoc.id);
+      onOpenDocument(targetDoc.id, anchorOptions);
       return;
     }
-    onOpenEntityTarget?.(binding.target);
+    onOpenEntityTarget?.(binding.target, anchorOptions);
   };
   const overflowItems: EntityActionSpec[] = [
     ...(!isReadOnly && isActive && !binding.cancelRequestedAt && onCancelBinding
@@ -286,11 +292,11 @@ function InboxBindingActionsBar({
   readonly onArchiveBinding: (bindingId: ThreadBindingId) => void;
   readonly onCancelBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
   readonly onReleaseBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
-  readonly onOpenDocument: (docId: DocumentId) => void;
+  readonly onOpenDocument: (docId: DocumentId, options?: InboxDocumentOpenOptions) => void;
   readonly onOpenEntityTarget?:
     | ((
         target: AdeThreadBinding["target"],
-        docOptions?: { readonly reviewDiff?: boolean | undefined },
+        docOptions?: InboxDocumentOpenOptions,
       ) => void)
     | undefined;
 }): React.ReactElement | null {
@@ -376,11 +382,12 @@ function InboxBindingActionsBar({
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
             onClick={() => {
+              const anchorOptions = resolveBindingDocumentOpenOptions(binding);
               if (targetDoc) {
-                onOpenDocument(targetDoc.id);
+                onOpenDocument(targetDoc.id, anchorOptions);
                 return;
               }
-              onOpenEntityTarget?.(binding.target);
+              onOpenEntityTarget?.(binding.target, anchorOptions);
             }}
             size="xs"
             title={openTargetLabel}
@@ -490,7 +497,22 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
         targetDoc={targetDoc}
       />
 
-      <InboxBindingContextList binding={binding} documentTitle={docTitle} />
+      <InboxBindingContextList
+        binding={binding}
+        documentTitle={docTitle}
+        onOpenTarget={
+          targetDoc || hasNavigableInboxEntityTarget(binding.target)
+            ? () => {
+                const anchorOptions = resolveBindingDocumentOpenOptions(binding);
+                if (targetDoc) {
+                  props.onOpenDocument(targetDoc.id, anchorOptions);
+                  return;
+                }
+                props.onOpenEntityTarget?.(binding.target, anchorOptions);
+              }
+            : undefined
+        }
+      />
 
       {binding.progressSteps && binding.progressSteps.length > 0 ? (
         <AgentStepsLog defaultExpanded steps={binding.progressSteps} />

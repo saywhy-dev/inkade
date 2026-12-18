@@ -1,7 +1,9 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
+  asDocumentId,
   asEntityCommentId,
+  asOutlineNodeId,
   asProjectId,
   asSpaceId,
   asTaskId,
@@ -9,6 +11,13 @@ import {
   type EntityCommentListItem,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, StrictMode, useRef, useState } from "react";
 import {
   installWebDomHarness,
@@ -23,11 +32,20 @@ import {
 } from "../../test-utils/render-with-app.tsx";
 import { LibraryHighlightsMode } from "../library/LibraryHighlightsMode.tsx";
 import {
+  ROUTE_SNAPSHOT_STORAGE_KEY,
   buildCurrentRouteRestoreKey,
+  buildRouteRestoreKey,
+  clearRouteContextSnapshots,
   clearWorkspaceListSnapshots,
+  consumeRouteContextSnapshot,
+  peekRouteContextSnapshot,
+  recordRouteContextSnapshot,
   recordWorkspaceListSnapshot,
+  useRegisterRouteSnapshotCapturer,
   useWorkspaceListReturnRestore,
 } from "./useWorkspaceListReturnRestore.ts";
+import { createAppHistoryService } from "./app-history.ts";
+import { useAppNavigation } from "./navigation.ts";
 
 function clickEl(el: Element | null | undefined): void {
   if (!el) throw new Error("Expected clickable element");
@@ -292,5 +310,230 @@ describe("useWorkspaceListReturnRestore regressions (#9)", () => {
         harness!.container.querySelector('[data-testid="highlight-doc-link-cmt_tsk"]'),
       { label: "task highlight focus restored after return" },
     );
+  });
+
+  it("persists 48-entry LRU snapshots in sessionStorage, strips ?peek=, supports doc/graph snapshots, and falls back to memory", () => {
+    harness = installWebDomHarness({ url: "https://inkade.test/tasks?view=list&peek=doc:doc_9" });
+    clearRouteContextSnapshots();
+
+    expect(buildRouteRestoreKey("/tasks", "?view=list&peek=doc:doc_9")).toBe("/tasks?view=list");
+    expect(buildCurrentRouteRestoreKey()).toBe("/tasks?view=list");
+
+    for (let i = 0; i < 48; i += 1) {
+      recordRouteContextSnapshot(`/route/${i}`, {
+        kind: "list",
+        scrollTop: i * 10,
+        anchorId: `row_${i}`,
+      });
+    }
+    // Re-touch oldest entry (/route/0), then insert a 49th entry -> /route/1 must be evicted, /route/0 kept.
+    recordRouteContextSnapshot("/route/0", {
+      kind: "list",
+      scrollTop: 99,
+      anchorId: "row_0_touched",
+    });
+    recordRouteContextSnapshot("/route/48", {
+      kind: "list",
+      scrollTop: 480,
+      anchorId: "row_48",
+    });
+
+    const raw = harness.window.sessionStorage.getItem(ROUTE_SNAPSHOT_STORAGE_KEY);
+    expect(raw).toBeTruthy();
+    const parsed = JSON.parse(raw!) as Array<[string, unknown]>;
+    expect(parsed.length).toBe(48);
+    expect(peekRouteContextSnapshot("/route/1")).toBeNull();
+    expect(peekRouteContextSnapshot("/route/0")).toEqual({
+      kind: "list",
+      scrollTop: 99,
+      anchorId: "row_0_touched",
+    });
+
+    const focusNodeId = asOutlineNodeId("nod_focus_1");
+    recordRouteContextSnapshot("/docs/doc_1", {
+      kind: "doc",
+      scrollTop: 340,
+      headingSlug: "architecture",
+      focusRootId: focusNodeId,
+    });
+    recordRouteContextSnapshot("/graph", {
+      kind: "graph",
+      camera: { x: 1.25, y: -0.5, ratio: 0.75, angle: 0 },
+      scopeExpanded: true,
+      layoutVersion: "v1:2:n1,n2",
+      selectedNodeId: "doc:doc_1",
+    });
+    expect(consumeRouteContextSnapshot("/docs/doc_1")).toEqual({
+      kind: "doc",
+      scrollTop: 340,
+      headingSlug: "architecture",
+      focusRootId: focusNodeId,
+    });
+    expect(consumeRouteContextSnapshot("/docs/doc_1")).toBeNull();
+    expect(peekRouteContextSnapshot("/graph")).toEqual({
+      kind: "graph",
+      camera: { x: 1.25, y: -0.5, ratio: 0.75, angle: 0 },
+      scopeExpanded: true,
+      layoutVersion: "v1:2:n1,n2",
+      selectedNodeId: "doc:doc_1",
+    });
+
+    const originalSetItem = harness.window.sessionStorage.setItem.bind(harness.window.sessionStorage);
+    harness.window.sessionStorage.setItem = () => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    };
+    try {
+      recordRouteContextSnapshot("/fallback-only", {
+        kind: "list",
+        scrollTop: 215,
+        anchorId: "fallback_item",
+        itemIndex: 4,
+      });
+      expect(consumeRouteContextSnapshot("/fallback-only")).toEqual({
+        kind: "list",
+        scrollTop: 215,
+        anchorId: "fallback_item",
+        itemIndex: 4,
+      });
+    } finally {
+      harness.window.sessionStorage.setItem = originalSetItem;
+      clearRouteContextSnapshots();
+    }
+  });
+
+  it("restores virtual list itemIndex via onScrollToIndex and auto-captures snapshots through navigation.ts and app-history.ts", async () => {
+    harness = installWebDomHarness({ url: "https://inkade.test/inbox?peek=doc:doc_side" });
+    clearRouteContextSnapshots();
+
+    const scrolledIndices: number[] = [];
+    recordRouteContextSnapshot("/inbox", {
+      kind: "list",
+      scrollTop: 0,
+      anchorId: null,
+      itemIndex: 17,
+    });
+
+    let triggerOpenDoc: (() => void) | null = null;
+    function SnapshotHarnessView() {
+      const navigation = useAppNavigation();
+      useWorkspaceListReturnRestore({
+        restoreKey: "/inbox",
+        isReady: true,
+        onScrollToIndex: (index) => {
+          scrolledIndices.push(index);
+        },
+      });
+      useRegisterRouteSnapshotCapturer("/inbox", () => ({
+        kind: "doc",
+        scrollTop: 512,
+        headingSlug: "inbox-section",
+      }));
+      triggerOpenDoc = () => navigation.openDocument(asDocumentId("doc_next_1"));
+      return <div data-testid="snapshot-harness">ready</div>;
+    }
+
+    function SnapshotCapturerOnlyView() {
+      useRegisterRouteSnapshotCapturer("/inbox?tab=triage", () => ({
+        kind: "graph",
+        camera: { x: 2, y: 3, ratio: 0.5 },
+        scopeExpanded: false,
+        layoutVersion: "v1:1:doc_1",
+        selectedNodeId: "doc:doc_1",
+      }));
+      return null;
+    }
+
+    const rootRoute = createRootRoute();
+    const inboxRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/inbox",
+      component: () => (
+        <>
+          <SnapshotHarnessView />
+          <SnapshotCapturerOnlyView />
+        </>
+      ),
+    });
+    const docRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/docs/$docId",
+      component: () => (
+        <>
+          <div data-testid="doc-target" />
+          <SnapshotCapturerOnlyView />
+        </>
+      ),
+    });
+    const testRouter = createRouter({
+      routeTree: rootRoute.addChildren([inboxRoute, docRoute]),
+      history: createMemoryHistory({ initialEntries: ["/inbox?peek=doc:doc_side"] }),
+    });
+
+    const queryClient = createTestQueryClient();
+    const client = createTestInkadeClient();
+    let handle: RenderedAppHandle | null = null;
+    try {
+      handle = await renderWithApp(<RouterProvider router={testRouter} />, {
+        container: harness.container,
+        client,
+        queryClient,
+      });
+
+      await waitForCondition(() => scrolledIndices.includes(17), { timeoutMs: 2000 });
+      expect(scrolledIndices).toEqual([17]);
+
+      // Outgoing navigation via single navigation.ts gateway automatically captures registered snapshot.
+      act(() => {
+        triggerOpenDoc?.();
+      });
+      await waitForCondition(
+        () => Boolean(harness?.document.querySelector('[data-testid="doc-target"]')),
+        { timeoutMs: 2000 },
+      );
+      expect(peekRouteContextSnapshot("/inbox")).toEqual({
+        kind: "doc",
+        scrollTop: 512,
+        headingSlug: "inbox-section",
+      });
+
+      // AppHistoryService onBeforeNavigate captures snapshot keyed by outgoing pathname + search minus ?peek=.
+      clearRouteContextSnapshots();
+      const onBeforeHolder: {
+        cb?: (event: {
+          readonly fromLocation?: { readonly pathname?: string; readonly searchStr?: string };
+          readonly toLocation?: { readonly pathname?: string; readonly searchStr?: string };
+        }) => void;
+      } = {};
+      const historyService = createAppHistoryService({
+        state: {
+          location: {
+            pathname: "/inbox",
+            searchStr: "?tab=triage&peek=doc:doc_side",
+            state: { __TSR_index: 0 },
+          },
+        },
+        history: { back: () => {} },
+        subscribe: (eventType, cb) => {
+          if (eventType === "onBeforeNavigate") onBeforeHolder.cb = cb;
+          return () => {};
+        },
+      });
+      onBeforeHolder.cb?.({
+        fromLocation: { pathname: "/inbox", searchStr: "?tab=triage&peek=doc:doc_side" },
+        toLocation: { pathname: "/library", searchStr: "" },
+      });
+      expect(peekRouteContextSnapshot("/inbox?tab=triage")).toEqual({
+        kind: "graph",
+        camera: { x: 2, y: 3, ratio: 0.5 },
+        scopeExpanded: false,
+        layoutVersion: "v1:1:doc_1",
+        selectedNodeId: "doc:doc_1",
+      });
+      historyService.destroy();
+    } finally {
+      await queryClient.cancelQueries();
+      if (handle) await handle.unmount();
+      clearRouteContextSnapshots();
+    }
   });
 });

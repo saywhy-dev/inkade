@@ -27,6 +27,8 @@ export const WORKSPACE_SHORTCUT_SPECS: readonly WorkspaceShortcutSpec[] = [
   { id: "cmd-dot", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutToggleInspector", settingsLabelKey: "settings.shortcutCmdDot", keys: ["⌘", "."], chord: "⌘.", tinykeysBinding: "$mod+." },
   { id: "toggle-sidebar", surfaceGroup: "global", labelKey: "nav.shortcutToggleSidebar", keys: ["⌘", "\\"], chord: "⌘\\", tinykeysBinding: "$mod+Backslash" },
   { id: "open-settings", surfaceGroup: "global", labelKey: "nav.shortcutOpenSettings", keys: ["⌘", ","], chord: "⌘,", tinykeysBinding: "$mod+Comma" },
+  { id: "history-back", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutHistoryBack", settingsLabelKey: "nav.shortcutHistoryBack", keys: ["⌘", "["], chord: "⌘[", tinykeysBinding: "$mod+[" },
+  { id: "history-forward", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutHistoryForward", settingsLabelKey: "nav.shortcutHistoryForward", keys: ["⌘", "]"], chord: "⌘]", tinykeysBinding: "$mod+]" },
   { id: "go-daily", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoDaily", settingsLabelKey: "settings.shortcutGoDaily", keys: ["G", "D"], chord: "G D", tinykeysBinding: "g d" },
   { id: "go-inbox", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoInbox", settingsLabelKey: "settings.shortcutGoInbox", keys: ["G", "I"], chord: "G I", tinykeysBinding: "g i" },
   { id: "go-tasks", surfaceGroup: "global", labelKey: "nav.shortcutGoTasks", keys: ["G", "K"], chord: "G K", tinykeysBinding: "g k" },

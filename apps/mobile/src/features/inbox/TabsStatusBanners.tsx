@@ -8,6 +8,7 @@ import {
   useSyncEngineState,
 } from "@inkade/sdk/react";
 import { router } from "expo-router";
+import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import React, { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { flushOfflineQueueNow } from "../../api/client.ts";
@@ -225,7 +226,7 @@ export function TabsStatusBanners({
         priority: BANNER_PRIORITY.threadAlert,
         actionLabel: t("mobile.tabs.threadAlertAction"),
         actionTestID: "tabs-thread-alert-btn",
-        onAction: () => router.push("/(tabs)/inbox"),
+        onAction: () => navigateToTab(router, "inbox"),
         testID: "tabs-thread-alert-banner",
       });
     }

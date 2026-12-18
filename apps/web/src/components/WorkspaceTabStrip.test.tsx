@@ -7,6 +7,7 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import React, { act } from "react";
 import {
@@ -24,6 +25,7 @@ import {
   useWorkspaceTabsStore,
   type WorkspaceTabItem,
 } from "../features/shell/workspace-tabs-store.ts";
+import { type WorkspacePathNavigationOptions } from "./shell/route-meta-resolver.ts";
 import { WorkspaceTabStrip } from "./WorkspaceTabStrip.tsx";
 
 const TABS: WorkspaceTabItem[] = [
@@ -80,6 +82,11 @@ describe("WorkspaceTabStrip", () => {
         searchStr=""
       />,
     );
+    // Pre-populate tab_daily / tab_doc strip against /docs/doc_strip?peek=doc:doc_side initial entry.
+    await router.navigate({ to: "/docs/$docId", params: { docId: "doc_strip" }, search: { peek: "doc:doc_side" } as never });
+    await act(async () => {
+      await Promise.resolve();
+    });
     const handle = await renderWithApp(<RouterProvider router={router} />, {
       container: harness.container,
     });
@@ -120,6 +127,11 @@ describe("WorkspaceTabStrip", () => {
         searchStr=""
       />,
     );
+    // Pre-populate tab_daily / tab_doc strip against /docs/doc_strip?peek=doc:doc_side initial entry.
+    await router.navigate({ to: "/docs/$docId", params: { docId: "doc_strip" }, search: { peek: "doc:doc_side" } as never });
+    await act(async () => {
+      await Promise.resolve();
+    });
     const handle = await renderWithApp(<RouterProvider router={router} />, {
       container: harness.container,
     });
@@ -157,6 +169,11 @@ describe("WorkspaceTabStrip", () => {
       );
     }
     const router = createStripRouter(<StripModeHost />);
+    // Pre-populate tab_daily / tab_doc strip against /docs/doc_strip?peek=doc:doc_side initial entry.
+    await router.navigate({ to: "/docs/$docId", params: { docId: "doc_strip" }, search: { peek: "doc:doc_side" } as never });
+    await act(async () => {
+      await Promise.resolve();
+    });
     const handle = await renderWithApp(<RouterProvider router={router} />, {
       container: harness.container,
     });
@@ -226,6 +243,11 @@ describe("WorkspaceTabStrip", () => {
         searchStr=""
       />,
     );
+    // Pre-populate tab_daily / tab_doc strip against /docs/doc_strip?peek=doc:doc_side initial entry.
+    await router.navigate({ to: "/docs/$docId", params: { docId: "doc_strip" }, search: { peek: "doc:doc_side" } as never });
+    await act(async () => {
+      await Promise.resolve();
+    });
     const handle = await renderWithApp(<RouterProvider router={router} />, {
       container: harness.container,
     });
@@ -270,6 +292,85 @@ describe("WorkspaceTabStrip", () => {
       expect(navigated).toEqual(["/daily"]);
     } finally {
       unregisterFlush();
+      await handle.unmount();
+    }
+  });
+
+  it("strips ?peek= from tab paths, passes replace: true on tab switch/close, and highlights matching tab on history traversal without duplicates", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+    harness.window.scrollTo = () => {};
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    useWorkspaceTabsStore.setState({
+      activeTabId: "tab_doc",
+      closedTabs: [],
+      tabs: TABS,
+    });
+
+    const navCalls: Array<{ readonly path: string; readonly replace?: boolean | undefined }> = [];
+    function ReactiveStrip(): React.ReactElement {
+      const loc = useRouterState({ select: (s) => s.location });
+      return (
+        <WorkspaceTabStrip
+          enabled
+          isDesktop
+          isTauriDesktop
+          onNavigatePath={(path, opts?: WorkspacePathNavigationOptions) =>
+            navCalls.push({ path, replace: opts?.replace })
+          }
+          onOpenCommandPalette={() => {}}
+          pathname={loc.pathname}
+          searchStr={loc.searchStr ?? ""}
+        />
+      );
+    }
+    const router = createStripRouter(<ReactiveStrip />);
+
+    // Pre-populate tab_daily / tab_doc strip against /docs/doc_strip?peek=doc:doc_side initial entry.
+    await router.navigate({ to: "/docs/$docId", params: { docId: "doc_strip" }, search: { peek: "doc:doc_side" } as never });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+    });
+    try {
+      const strip = await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="workspace-tab-strip"]'),
+        { label: "strip mounted with peek query" },
+      );
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(2);
+      expect(useWorkspaceTabsStore.getState().tabs.every((tab) => !tab.path.includes("peek="))).toBe(true);
+
+      const tabs = [...strip.querySelectorAll<HTMLElement>('[role="tab"]')];
+      click(tabs[1]);
+      expect(navCalls[0]).toEqual({ path: "/daily", replace: true });
+
+      await act(async () => {
+        await router.navigate({ to: "/daily" });
+      });
+      await waitForCondition(
+        () => useWorkspaceTabsStore.getState().activeTabId === "tab_daily",
+        { label: "tab_daily activated" },
+      );
+
+      // History back highlights existing tab_doc without spawning a duplicate tab.
+      act(() => {
+        router.history.back();
+      });
+      await waitForCondition(
+        () =>
+          router.state.location.pathname === "/docs/doc_strip" &&
+          useWorkspaceTabsStore.getState().activeTabId === "tab_doc",
+        { label: "history traversal highlighted tab_doc" },
+      );
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(2);
+
+      // Closing active tab passes replace: true to onNavigatePath.
+      const closeBtn = strip.querySelector<HTMLButtonElement>('button[aria-label="Close tab"]');
+      click(closeBtn);
+      expect(navCalls[navCalls.length - 1]).toEqual({ path: "/daily", replace: true });
+    } finally {
       await handle.unmount();
     }
   });

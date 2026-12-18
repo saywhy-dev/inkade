@@ -22,21 +22,26 @@ import {
 } from "@inkade/ui";
 import { PlusIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouterState } from "@tanstack/react-router";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useMemo } from "react";
+import {
+  type AppHistoryRouter,
+  useAppHistory,
+} from "../features/shell/app-history.ts";
 import {
   buildWorkspaceTabFromMatches,
   type WorkspaceTabTitleKey,
 } from "../features/shell/route-meta.ts";
 import {
+  matchWorkspaceTab,
   registerTabCloseDialogHost,
   shouldShowWorkspaceTabStrip,
   useWorkspaceTabsStore,
   type WorkspaceTabItem,
   type WorkspaceTabRouteKind,
 } from "../features/shell/workspace-tabs-store.ts";
-import { extractRouteEntityIds } from "./shell/route-meta-resolver.ts";
+import { extractRouteEntityIds, type WorkspacePathNavigationOptions } from "./shell/route-meta-resolver.ts";
 import { registerShellDirtyTabCloseGuard } from "./shell/ShellShortcutsBridge.tsx";
 import { useActiveWorkspaceDocuments } from "./shell/workspace-documents.ts";
 import { renderWorkspaceTabIcon } from "./shell/workspace-nav-icons.tsx";
@@ -47,7 +52,7 @@ export interface WorkspaceTabStripProps {
   readonly isTauriDesktop?: boolean | undefined;
   readonly pathname: string;
   readonly searchStr: string;
-  readonly onNavigatePath: (path: string) => void;
+  readonly onNavigatePath: (path: string, options?: WorkspacePathNavigationOptions) => void;
   readonly onOpenCommandPalette: () => void;
 }
 
@@ -70,6 +75,8 @@ function useWorkspaceTabRouteSync(
 ): void {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
+  const router = useRouter({ warn: false }) as AppHistoryRouter | undefined;
+  const appHistory = useAppHistory(router);
   const matches = useRouterState({ select: (s) => s.matches });
   const openTab = useWorkspaceTabsStore((s) => s.openTab);
   const syncRouteToActiveTab = useWorkspaceTabsStore((s) => s.syncRouteToActiveTab);
@@ -98,23 +105,17 @@ function useWorkspaceTabRouteSync(
     }
 
     const store = useWorkspaceTabsStore.getState();
-    const resolvedBasePath = resolvedTabInput.path.split("?")[0] ?? resolvedTabInput.path;
-    const existingTab = store.tabs.find(
-      (item) =>
-        item.path === resolvedTabInput.path ||
-        (resolvedTabInput.routeKind === "doc" && resolvedTabInput.docId && item.docId === resolvedTabInput.docId) ||
-        (resolvedTabInput.routeKind !== "doc" &&
-          resolvedTabInput.routeKind !== "doc-new" &&
-          resolvedTabInput.routeKind !== "other" &&
-          (item.path.split("?")[0] ?? item.path) === resolvedBasePath),
-    );
-    if (existingTab) {
-      syncRouteToActiveTab(resolvedTabInput);
+    const existingIndex = matchWorkspaceTab(store.tabs, resolvedTabInput);
+    if (existingIndex >= 0) {
+      syncRouteToActiveTab(resolvedTabInput, {
+        historyTraversal: appHistory.isHistoryTraversal,
+      });
       return;
     }
 
     const currentActiveTab = store.tabs.find((item) => item.id === store.activeTabId);
     if (
+      !appHistory.isHistoryTraversal &&
       (resolvedTabInput.routeKind === "doc" || resolvedTabInput.routeKind === "doc-new") &&
       currentActiveTab &&
       ((currentActiveTab.routeKind === "doc" && currentActiveTab.docId && currentActiveTab.docId !== resolvedTabInput.docId) ||
@@ -124,8 +125,21 @@ function useWorkspaceTabRouteSync(
       return;
     }
 
-    syncRouteToActiveTab(resolvedTabInput);
-  }, [docLookup, enabled, matches, openTab, pathname, queryClient, searchStr, syncRouteToActiveTab, t]);
+    syncRouteToActiveTab(resolvedTabInput, {
+      historyTraversal: appHistory.isHistoryTraversal,
+    });
+  }, [
+    appHistory.isHistoryTraversal,
+    docLookup,
+    enabled,
+    matches,
+    openTab,
+    pathname,
+    queryClient,
+    searchStr,
+    syncRouteToActiveTab,
+    t,
+  ]);
 }
 
 function TabCloseUnsavedDialog(): React.ReactElement | null {
@@ -215,7 +229,10 @@ export function WorkspaceTabStrip({
       <Tabs
         className="hidden h-8 shrink-0 flex-row! items-center gap-1 border-b border-border/60 bg-muted/30 px-2 lg:flex print:hidden"
         data-testid="workspace-tab-strip"
-        onValueChange={(id) => { const target = activateTab(id); if (target) onNavigatePath(target.path); }}
+        onValueChange={(id) => {
+          const target = activateTab(id);
+          if (target) onNavigatePath(target.path, { replace: true });
+        }}
         value={activeTabId ?? ""}
       >
         <TabsList aria-label={t("tabs.enableLabel")} className="no-scrollbar min-w-0 flex-1 items-center gap-1 overflow-x-auto" scrollable variant="strip">
@@ -231,12 +248,18 @@ export function WorkspaceTabStrip({
                 closeLabel={t("tabs.closeTab")}
                 key={tab.id}
                 onClose={() => {
-                  requestCloseTab(tab.id, { currentPath: currentFullPath, onNavigatePath });
+                  requestCloseTab(tab.id, {
+                    currentPath: currentFullPath,
+                    onNavigatePath: (nextPath) => onNavigatePath(nextPath, { replace: true }),
+                  });
                 }}
                 onMouseDown={(event) => {
                   if (event.button === 1) {
                     event.preventDefault();
-                    requestCloseTab(tab.id, { currentPath: currentFullPath, onNavigatePath });
+                    requestCloseTab(tab.id, {
+                      currentPath: currentFullPath,
+                      onNavigatePath: (nextPath) => onNavigatePath(nextPath, { replace: true }),
+                    });
                   }
                 }}
                 title={displayTitle}

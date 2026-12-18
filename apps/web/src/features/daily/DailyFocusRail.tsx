@@ -68,7 +68,7 @@ export function DailyFocusRail({
               className="border-0 bg-transparent p-0"
               items={serendipityPicks}
               loading={allDocsQuery.isPending}
-              onOpenDoc={(docId) => navigation.openDocument(docId)}
+              onOpenDoc={(docId) => navigation.openSidePeek(docId)}
               onQuoteToToday={!isReadOnly ? (doc) => void handleQuoteToToday(doc) : undefined}
               quotingDocId={quotingDocId}
             />

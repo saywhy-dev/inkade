@@ -1,5 +1,10 @@
 import { createRoute, Navigate, type StaticDataRouteOption } from "@tanstack/react-router";
-import { settingsSearchSchema, type SettingsSearchParams } from "../features/shell/route-search.ts";
+import {
+  settingsSearchSchema,
+  type SettingsSearchParams,
+  withWorkspaceOverlaySearch,
+  type WorkspaceOverlaySearchParams,
+} from "../features/shell/route-search.ts";
 import { resolveSettingsSection } from "../pages/settings/types.ts";
 import { lazyRouteNamed } from "./lazy-route-named.ts";
 import { rootRoute } from "./root-route.tsx";
@@ -30,14 +35,17 @@ const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
   staticData: SETTINGS_ROUTE_STATIC_DATA,
-  validateSearch: (search: Record<string, unknown>): SettingsSearchParams =>
-    settingsSearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): SettingsSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(settingsSearchSchema).parse(search),
   component: function SettingsIndexRouteComponent() {
-    const { section } = settingsRoute.useSearch();
+    const { section, q, peek } = settingsRoute.useSearch();
     return (
       <Navigate
         params={{ section: resolveSettingsSection(section) }}
         replace
+        search={{ ...(q ? { q } : {}), ...(peek ? { peek } : {}) }}
         to="/settings/$section"
       />
     );
@@ -48,14 +56,23 @@ const settingsSectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/$section",
   staticData: SETTINGS_ROUTE_STATIC_DATA,
-  validateSearch: (search: Record<string, unknown>): SettingsSearchParams =>
-    settingsSearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): SettingsSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(settingsSearchSchema).parse(search),
   component: withRoutePreload(
     function SettingsSectionRouteComponent() {
       const { section } = settingsSectionRoute.useParams();
       const resolved = resolveSettingsSection(section);
       if (section !== resolved) {
-        return <Navigate params={{ section: resolved }} replace to="/settings/$section" />;
+        return (
+          <Navigate
+            params={{ section: resolved }}
+            replace
+            search={(prev) => prev}
+            to="/settings/$section"
+          />
+        );
       }
       return <LazySettingsPage section={resolved} />;
     },

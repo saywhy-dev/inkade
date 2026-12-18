@@ -4,6 +4,7 @@ import type React from "react";
 import { useCallback } from "react";
 import type { AppNavigationAdapter } from "../../shell/navigation.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { usePreferencesStore } from "../../shell/preferences-store.ts";
 import {
   buildCurrentRouteRestoreKey,
   recordWorkspaceListSnapshot,
@@ -175,6 +176,7 @@ export function useLibraryStudioNavigation({
       onError: (err) => inkadeNotifier.error(t("common.pleaseRetry"), err),
     });
 
+  const cardOpenMode = usePreferencesStore((s) => s.cardOpenMode);
   const handleSplitFromStudio = useCallback(
     (doc: DocumentSummary): void => {
       if (selectedDocId && selectedDocId !== doc.id) {
@@ -190,7 +192,7 @@ export function useLibraryStudioNavigation({
     (doc: DocumentSummary, event?: React.MouseEvent<HTMLElement>): void => {
       if (event?.altKey) {
         event.preventDefault();
-        useWorkspaceShellStore.getState().openSidePeek(doc.id);
+        navigation.openSidePeek(doc.id);
         return;
       }
       if (event && (event.metaKey || event.ctrlKey) && isLgUp) {
@@ -206,6 +208,10 @@ export function useLibraryStudioNavigation({
           .catch((err) => inkadeNotifier.error(t("common.pleaseRetry"), err));
         return;
       }
+      if (cardOpenMode === "peek") {
+        navigation.openSidePeek(doc.id);
+        return;
+      }
       recordWorkspaceListSnapshot(buildCurrentRouteRestoreKey(), {
         scrollTop: getScrollTop?.() ?? 0,
         anchorId: doc.id,
@@ -213,6 +219,7 @@ export function useLibraryStudioNavigation({
       navigation.openDocument(doc.id);
     },
     [
+      cardOpenMode,
       getScrollTop,
       handleSplitFromStudio,
       isLgUp,

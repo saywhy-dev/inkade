@@ -25,6 +25,13 @@ function firstSearchParam(raw: string | string[] | undefined): string | undefine
   return Array.isArray(raw) ? raw[0] : raw;
 }
 
+function parsePositivePageParam(raw: string | string[] | undefined): number | undefined {
+  const trimmed = firstSearchParam(raw)?.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
+}
+
 export default function NativeDocumentDetailScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -37,12 +44,14 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     readonly nodeId?: string | string[];
     readonly commentId?: string | string[];
     readonly reviewDiff?: string | string[];
+    readonly page?: string | string[];
   }>();
   const rawDocId = firstSearchParam(params.docId)?.trim();
   const initialMode = firstSearchParam(params.mode) === "edit" ? "edit" : "read";
   const initialNodeId = firstSearchParam(params.nodeId)?.trim() || undefined;
   const initialCommentId = firstSearchParam(params.commentId)?.trim() || undefined;
   const initialReviewDiff = firstSearchParam(params.reviewDiff) === "true";
+  const initialPage = parsePositivePageParam(params.page);
   const documentId: DocumentId | undefined = rawDocId ? asDocumentId(rawDocId) : undefined;
 
   const ctrl = useDocumentDetailController(
@@ -51,8 +60,9 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     initialNodeId,
     initialCommentId,
     initialReviewDiff,
+    initialPage,
   );
-  const { document } = ctrl;
+  const surfaceDocument = ctrl.document ?? ctrl.canvasDocument;
   const keyboardHeight = useActiveKeyboardHeight();
   const usesNativeSticky = resolveKeyboardStickyView() !== null;
   const lastMatrixCommandAtRef = useRef<number>(0);
@@ -99,7 +109,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     );
   }
 
-  if (ctrl.docQuery.isLoading && !document) {
+  if (ctrl.docQuery.isLoading && !surfaceDocument) {
     return (
       <DocumentLoadFallback
         variant="loading"
@@ -109,7 +119,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     );
   }
 
-  if (!document) {
+  if (!surfaceDocument) {
     return (
       <DocumentLoadFallback
         variant="error"
@@ -151,7 +161,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
         <>
           <DocumentCanvasSurface
             ctrl={ctrl}
-            document={document}
+            document={surfaceDocument}
             canvasMarginBottom={editDockState.canvasMarginBottom}
             readHiddenBottomClearance={readHiddenBottomClearance}
           />
@@ -163,7 +173,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
           />
           <DocumentEditBottomDock
             ctrl={ctrl}
-            document={document}
+            document={surfaceDocument}
             keyboardHeight={keyboardHeight}
             editDockState={editDockState}
             lastMatrixCommandAtRef={lastMatrixCommandAtRef}
@@ -172,7 +182,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
       )}
       <DocumentSheetsHost
         ctrl={ctrl}
-        document={document}
+        document={surfaceDocument}
         focusedCommentId={initialCommentId}
       />
     </View>

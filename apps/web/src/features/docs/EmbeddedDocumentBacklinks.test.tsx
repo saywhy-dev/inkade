@@ -1,6 +1,12 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId, asSpaceId, type RelatedDocumentHit } from "@inkade/core";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act } from "react";
 import {
   installWebDomHarness,
@@ -101,5 +107,56 @@ describe("EmbeddedDocumentBacklinks inline related list", () => {
     expect(
       harness!.container.querySelectorAll('[data-testid="embedded-related-full-list"]'),
     ).toHaveLength(0);
+  });
+
+  it("wires RelatedNotesInlineList clicks through the Peek toggle when enabled", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc = makeTestDoc({
+      id: asDocumentId("doc_backlinks_host_peek"),
+      spaceId: asSpaceId("spc_related"),
+    });
+    const navCalls: string[] = [];
+    const client = makeClient([makeRelatedHit(1), makeRelatedHit(2)]);
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <EmbeddedDocumentBacklinks
+            doc={doc}
+            isReadOnly={false}
+            onNavigate={(docId) => navCalls.push(docId)}
+            spaces={[]}
+            workspaceDocs={[]}
+          />
+        ),
+      }),
+      history: createMemoryHistory({ initialEntries: [`/docs/${doc.id}`] }),
+    });
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+
+    const toggle = await waitForCondition(
+      () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="backlinks-side-peek-toggle"]'),
+      { label: "backlinks side-peek toggle visible with inline related notes" },
+    );
+    const firstRelatedBtn = await waitForCondition(
+      () => harness!.container.querySelector<HTMLButtonElement>(`[data-testid="${ROW_TEST_ID_PREFIX}related_1"]`),
+      { label: "first inline related note rendered" },
+    );
+
+    act(() => {
+      toggle.click();
+    });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+
+    act(() => {
+      firstRelatedBtn.click();
+    });
+    await waitForCondition(
+      () => (router.state.location.search as { readonly peek?: unknown }).peek === "doc:doc_related_1",
+      { label: "RelatedNotesInlineList row opens ?peek=doc:doc_related_1 when Peek toggle is active" },
+    );
+    expect(navCalls).toEqual([]);
   });
 });

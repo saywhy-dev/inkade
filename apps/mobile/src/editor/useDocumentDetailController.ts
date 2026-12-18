@@ -1,16 +1,21 @@
 import type {
   DocumentId,
+  DocumentRecord,
   MobileCanvasMode,
   MobileCanvasToHostMessage,
 } from "@inkade/core";
 import { useOptionalSyncEngine } from "@inkade/sdk/react";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { router, usePreventRemove } from "expo-router";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { prefetchMobileDocumentFromReplica } from "../lib/mobile-doc-prefetch.ts";
 import { useAppStore } from "../store/app-store.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
+import {
+  exitDocumentWithFlush,
+  resolveDocumentExitFallback,
+} from "./editor-exit-navigation.ts";
 import { useDocumentActions } from "./useDocumentActions.ts";
 import {
   useDocumentChromeState,
@@ -23,6 +28,14 @@ import { useDocumentSaveLifecycle } from "./useDocumentSaveLifecycle.ts";
 
 export type { ActiveDocumentSheet };
 
+interface InStackTrailItem {
+  readonly documentId: DocumentId;
+  readonly mode: MobileCanvasMode;
+  readonly nodeId?: string | undefined;
+  readonly commentId?: string | undefined;
+  readonly page?: number | undefined;
+}
+
 /**
  * Facade controller composing document queries/sync/rebase, save & SQLite crash-draft
  * lifecycle, reader/edit chrome state, find/format-matrix controls, and document actions.
@@ -33,6 +46,7 @@ export function useDocumentDetailController(
   initialNodeId?: string,
   initialCommentId?: string,
   initialReviewDiff?: boolean,
+  initialPage?: number,
 ) {
   const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
@@ -46,11 +60,16 @@ export function useDocumentDetailController(
     readonly mode: MobileCanvasMode;
     readonly nodeId?: string | undefined;
     readonly commentId?: string | undefined;
+    readonly page?: number | undefined;
   } | null>(null);
-  const inStackTrailRef = useRef<
-    Array<{ readonly documentId: DocumentId; readonly mode: MobileCanvasMode }>
-  >([]);
+  const inStackTrailRef = useRef<InStackTrailItem[]>([]);
+  const [inStackTrailDepth, setInStackTrailDepth] = useState(0);
+  const [exitPreventionDismissed, setExitPreventionDismissed] = useState(false);
+  const nativeExitInFlightRef = useRef(false);
   const lastRootDocIdRef = useRef<DocumentId | undefined>(documentId);
+  const disableRemovalPreventionRef = useRef<() => void>(() => undefined);
+  const onPopInStackTrailRef = useRef<() => void>(() => undefined);
+  const onExitDocumentRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (lastRootDocIdRef.current !== documentId) {
@@ -59,7 +78,9 @@ export function useDocumentDetailController(
       lastRootDocIdRef.current = documentId;
       if (!matchesInStackTarget) {
         inStackTrailRef.current = [];
+        setInStackTrailDepth(0);
         setInStackTarget(null);
+        setExitPreventionDismissed(false);
       }
     }
   }, [documentId, inStackTarget]);
@@ -72,6 +93,7 @@ export function useDocumentDetailController(
   const activeInitialMode = activeOverride ? activeOverride.mode : initialMode;
   const activeInitialNodeId = activeOverride ? activeOverride.nodeId : initialNodeId;
   const activeInitialCommentId = activeOverride ? activeOverride.commentId : initialCommentId;
+  const activeInitialPage = activeOverride ? activeOverride.page : initialPage;
 
   const canvasRef = useRef<EditorCanvasWebViewHandle | null>(null);
   const latestDraftMarkdownRef = useRef<string | null>(null);
@@ -129,16 +151,46 @@ export function useDocumentDetailController(
   const clearSheet = useCallback((): void => setActiveSheet(null), []);
   const revealChrome = useCallback((): void => chrome.setChromeHidden(false), [chrome]);
 
+  const handlePopFromHardwareBack = useCallback((): void => {
+    onPopInStackTrailRef.current();
+  }, []);
+  const handleExitFromHardwareBack = useCallback((): void => {
+    onExitDocumentRef.current();
+  }, []);
+
   const findAndMatrix = useDocumentFindAndMatrix({
     documentId: activeDocumentId,
     initialMode: activeInitialMode,
     canvasRef,
     mode: chrome.mode,
     hasActiveSheet: activeSheet !== null,
+    hasInStackTrail: inStackTrailDepth > 0,
     onClearSheet: clearSheet,
     onRevealChrome: revealChrome,
     onExitEditMode: chrome.exitEditMode,
+    onPopInStackTrail: handlePopFromHardwareBack,
+    onExitDocument: handleExitFromHardwareBack,
   });
+
+  const activeNodeIdRef = useRef<string | undefined>(activeInitialNodeId);
+  const zoomTrail = chrome.selectionState?.zoomBreadcrumb;
+  const latestZoomNode =
+    zoomTrail && zoomTrail.length > 0 ? zoomTrail[zoomTrail.length - 1] : undefined;
+  const nextActiveNodeId =
+    latestZoomNode && latestZoomNode.id !== "__root__" ? latestZoomNode.id : activeInitialNodeId;
+
+  const activeCommentIdRef = useRef<string | undefined>(activeInitialCommentId);
+  const nextActiveCommentId =
+    activeSheet?.kind === "relations"
+      ? (activeSheet.commentId ?? activeInitialCommentId)
+      : activeInitialCommentId;
+
+  const activePdfPageRef = useRef<number | undefined>(activeInitialPage);
+
+  useLayoutEffect(() => {
+    activeNodeIdRef.current = nextActiveNodeId;
+    activeCommentIdRef.current = nextActiveCommentId;
+  }, [nextActiveCommentId, nextActiveNodeId]);
 
   const flushDraftBeforeDocumentSwitch = useCallback(async (): Promise<void> => {
     if (save.isDirty) {
@@ -160,14 +212,22 @@ export function useDocumentDetailController(
       if (inStackTrailRef.current.length >= 50) {
         inStackTrailRef.current.shift();
       }
-      inStackTrailRef.current.push({ documentId: currentId, mode: chrome.mode });
+      inStackTrailRef.current.push({
+        documentId: currentId,
+        mode: chrome.mode,
+        nodeId: activeNodeIdRef.current,
+        commentId: activeCommentIdRef.current,
+        page: activePdfPageRef.current,
+      });
+      setInStackTrailDepth(inStackTrailRef.current.length);
+      setExitPreventionDismissed(false);
       setActiveSheet(null);
       setInStackTarget({
         rootDocId: documentId,
         docId: targetId,
         mode: "read",
       });
-      router.setParams({ docId: targetId, mode: "read", nodeId: "", commentId: "" });
+      router.setParams({ docId: targetId, mode: "read", nodeId: "", commentId: "", page: "" });
     },
     [
       activeDocumentId,
@@ -180,16 +240,23 @@ export function useDocumentDetailController(
     ],
   );
 
+  const performEmptyTrailExit = useCallback((): void => {
+    disableRemovalPreventionRef.current();
+    setExitPreventionDismissed(true);
+    chrome.handleNavigateBack();
+  }, [chrome]);
+
   const handleNavigateBackInStack = useCallback((): void => {
     if (inStackTrailRef.current.length === 0) {
-      chrome.handleNavigateBack();
+      performEmptyTrailExit();
       return;
     }
     void (async () => {
       await flushDraftBeforeDocumentSwitch();
       const prev = inStackTrailRef.current.pop();
+      setInStackTrailDepth(inStackTrailRef.current.length);
       if (!prev) {
-        chrome.handleNavigateBack();
+        performEmptyTrailExit();
         return;
       }
       await prefetchMobileDocumentFromReplica({
@@ -198,24 +265,85 @@ export function useDocumentDetailController(
         replicaStore: syncCtx?.replicaStore,
       });
       setActiveSheet(null);
-      if (inStackTrailRef.current.length === 0 && prev.documentId === documentId) {
+      const matchesRootBaseline =
+        inStackTrailRef.current.length === 0 &&
+        prev.documentId === documentId &&
+        prev.mode === initialMode &&
+        prev.nodeId === initialNodeId &&
+        prev.commentId === initialCommentId &&
+        prev.page === initialPage;
+      if (matchesRootBaseline) {
         setInStackTarget(null);
       } else {
         setInStackTarget({
           rootDocId: documentId,
           docId: prev.documentId,
           mode: prev.mode,
+          nodeId: prev.nodeId,
+          commentId: prev.commentId,
+          page: prev.page,
         });
       }
-      router.setParams({ docId: prev.documentId, mode: prev.mode, nodeId: "", commentId: "" });
+      router.setParams({
+        docId: prev.documentId,
+        mode: prev.mode,
+        nodeId: prev.nodeId ?? "",
+        commentId: prev.commentId ?? "",
+        page: prev.page !== undefined ? String(prev.page) : "",
+      });
     })();
   }, [
-    chrome,
     documentId,
     flushDraftBeforeDocumentSwitch,
+    initialCommentId,
+    initialMode,
+    initialNodeId,
+    initialPage,
+    performEmptyTrailExit,
     queryClient,
     syncCtx?.replicaStore,
   ]);
+
+  const shouldPreventExit = (inStackTrailDepth > 0 || save.isDirty) && !exitPreventionDismissed;
+  const disableRemovalPrevention = usePreventRemove(shouldPreventExit, ({ repeat }) => {
+    if (inStackTrailRef.current.length > 0) {
+      handleNavigateBackInStack();
+      return;
+    }
+    if (nativeExitInFlightRef.current) return;
+    nativeExitInFlightRef.current = true;
+    void exitDocumentWithFlush({
+      canvas: canvasRef.current,
+      isDirty: save.isDirty,
+      fallback: resolveDocumentExitFallback(queries.document?.spaceId),
+      onFlushed: () => {
+        if (save.isDirty) {
+          save.persistCrashDraftNow();
+        }
+      },
+      navigation: {
+        canGoBack: () => router.canGoBack(),
+        back: () => {
+          disableRemovalPreventionRef.current();
+          setExitPreventionDismissed(true);
+          repeat();
+        },
+        replace: (target) => {
+          disableRemovalPreventionRef.current();
+          setExitPreventionDismissed(true);
+          router.replace(target);
+        },
+      },
+    }).finally(() => {
+      nativeExitInFlightRef.current = false;
+    });
+  });
+
+  useLayoutEffect(() => {
+    onPopInStackTrailRef.current = handleNavigateBackInStack;
+    onExitDocumentRef.current = performEmptyTrailExit;
+    disableRemovalPreventionRef.current = disableRemovalPrevention;
+  });
 
   const handleEnterEditMode = useCallback((): void => {
     if (findAndMatrix.findOpen) findAndMatrix.handleCloseFind();
@@ -245,6 +373,17 @@ export function useDocumentDetailController(
     [chrome, findAndMatrix.findOpen],
   );
 
+  const [retainedCanvasDoc, setRetainedCanvasDoc] = useState<DocumentRecord | undefined>(
+    queries.document,
+  );
+  if (queries.document && queries.document !== retainedCanvasDoc) {
+    setRetainedCanvasDoc(queries.document);
+  } else if (!queries.docQuery.isLoading && !queries.document && retainedCanvasDoc !== undefined) {
+    setRetainedCanvasDoc(undefined);
+  }
+  const canvasDocument =
+    queries.document ?? (queries.docQuery.isLoading ? retainedCanvasDoc : undefined);
+
   const actions = useDocumentActions({
     document: queries.document,
     displayTitle: queries.displayTitle,
@@ -260,12 +399,21 @@ export function useDocumentDetailController(
     documentId: activeDocumentId,
     isConnected,
     canvasRef,
+    initialPage: activeInitialPage,
   });
+
+  const nextActivePdfPage =
+    pdfStudy.hasAsset && pdfStudy.activeView === "pdf" ? pdfStudy.currentPage : activeInitialPage;
+  useLayoutEffect(() => {
+    activePdfPageRef.current = nextActivePdfPage;
+  }, [nextActivePdfPage]);
 
   return {
     canvasRef,
+    canvasDocument,
     initialMode: activeInitialMode,
     hasDeepLinkAnchor,
+    inStackTrailDepth,
     ...queries,
     ...save,
     ...chrome,

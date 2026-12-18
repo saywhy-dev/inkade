@@ -56,6 +56,7 @@ function syncColumnsWithDisplayPatch(
 function useSavedViewSessionState(activeViewId: SavedViewId | undefined) {
   const [savedViewOverrides, setSavedViewOverrides] = useState<SavedViewOverrides | null>(null);
   const [layout, setLayout] = useState<SavedViewLayoutState>(EMPTY_LAYOUT);
+  const [appliedSavedViewId, setAppliedSavedViewId] = useState<SavedViewId | null>(null);
   const lastAppliedViewRef = useRef<SavedViewId | null>(null);
 
   const isSavedViewSession = Boolean(activeViewId);
@@ -73,12 +74,14 @@ function useSavedViewSessionState(activeViewId: SavedViewId | undefined) {
   useEffect(() => {
     if (!activeViewId) {
       lastAppliedViewRef.current = null;
+      setAppliedSavedViewId(null);
       setSavedViewOverrides(null);
       setLayout(EMPTY_LAYOUT);
       return;
     }
     if (!activeSavedView || lastAppliedViewRef.current === activeSavedView.id) return;
     lastAppliedViewRef.current = activeSavedView.id;
+    setAppliedSavedViewId(activeSavedView.id);
     setSavedViewOverrides(extractSavedViewOverrides(activeSavedView));
     setLayout({
       boardGroupByField: activeSavedView.groupByField ?? null,
@@ -92,6 +95,7 @@ function useSavedViewSessionState(activeViewId: SavedViewId | undefined) {
     isSavedViewSession,
     savedViewsQuery,
     activeSavedView,
+    appliedSavedViewId,
     savedViewOverrides,
     setSavedViewOverrides,
     layout,
@@ -126,10 +130,6 @@ function resolveLibraryEffectiveViewMode({
 function useSavedViewLayoutSetters(
   setLayout: React.Dispatch<React.SetStateAction<SavedViewLayoutState>>,
 ) {
-  const setBoardGroupByField = useCallback(
-    (next: string | null) => setLayout((prev) => ({ ...prev, boardGroupByField: next })),
-    [setLayout],
-  );
   const setTableVisibleColumns = useCallback(
     (next: readonly string[] | null) => setLayout((prev) => ({ ...prev, tableVisibleColumns: next })),
     [setLayout],
@@ -145,7 +145,6 @@ function useSavedViewLayoutSetters(
     [setLayout],
   );
   return {
-    setBoardGroupByField,
     setTableVisibleColumns,
     setTableColumnWidths,
     setTableSortRules,
@@ -190,9 +189,13 @@ export function useLibraryViewState({
     spaceId,
   );
   const {
-    isSavedViewSession, savedViewsQuery, activeSavedView, savedViewOverrides,
+    isSavedViewSession, savedViewsQuery, activeSavedView, appliedSavedViewId, savedViewOverrides,
     setSavedViewOverrides, layout, setLayout,
   } = useSavedViewSessionState(activeViewId);
+  const [uncontrolledBoardGroup, setUncontrolledBoardGroup] = useState<{
+    readonly seed: string | undefined;
+    readonly value: string | null;
+  } | null>(null);
 
   const viewMode = resolveLibraryEffectiveViewMode({
     isSavedViewSession,
@@ -266,6 +269,36 @@ export function useLibraryViewState({
     [displayOptions, setLayout, updatePreferences],
   );
   const layoutSetters = useSavedViewLayoutSetters(setLayout);
+  const urlBoardGroup = urlState?.boardGroup?.trim() || undefined;
+  const hasAppliedSavedView = Boolean(activeViewId && appliedSavedViewId === activeViewId);
+  const effectiveUncontrolledBoardGroup =
+    uncontrolledBoardGroup && uncontrolledBoardGroup.seed === urlBoardGroup
+      ? uncontrolledBoardGroup.value
+      : (urlBoardGroup ?? null);
+  const boardGroupByField = hasAppliedSavedView
+    ? layout.boardGroupByField
+    : isSavedViewSession
+      ? (urlBoardGroup ?? layout.boardGroupByField)
+      : onUrlStateChange
+        ? (urlBoardGroup ?? null)
+        : effectiveUncontrolledBoardGroup;
+
+  const setBoardGroupByField = useCallback(
+    (next: string | null) => {
+      const normalized = next?.trim() || null;
+      if (isSavedViewSession) {
+        setLayout((prev) => ({ ...prev, boardGroupByField: normalized }));
+        return;
+      }
+      if (onUrlStateChange) {
+        onUrlStateChange({ boardGroup: normalized ?? undefined });
+        return;
+      }
+      setUncontrolledBoardGroup({ seed: urlBoardGroup, value: normalized });
+    },
+    [isSavedViewSession, onUrlStateChange, setLayout, urlBoardGroup],
+  );
+
   const currentDisplayMode: SavedViewDisplayMode =
     viewMode === "table" || viewMode === "board" ? viewMode : "grid";
   const persistableSortBy: LibrarySortField | undefined = sortBy === "space" ? undefined : sortBy;
@@ -276,7 +309,8 @@ export function useLibraryViewState({
     isSavedViewSession, savedViewsQuery, activeSavedView,
     viewMode, setViewMode, sortBy, setSortBy, sortDir, setSortDir, applyLibrarySort,
     displayOptions, updateDisplayOptions, displayPopoverOpen, setDisplayPopoverOpen,
-    boardGroupByField: layout.boardGroupByField,
+    boardGroupByField,
+    setBoardGroupByField,
     tableVisibleColumns: layout.tableVisibleColumns,
     tableColumnWidths: layout.tableColumnWidths,
     tableSortRules: layout.tableSortRules,

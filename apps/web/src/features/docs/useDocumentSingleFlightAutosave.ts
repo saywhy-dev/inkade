@@ -13,7 +13,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useDebounceCallback } from "usehooks-ts";
-import { useUnsavedChangesBlocker } from "../shell/navigation.ts";
+import {
+  useUnsavedBlockerOwner,
+  useUnsavedChangesBlocker,
+} from "../shell/navigation.ts";
 import {
   runSingleFlightSaveLoop,
   type AutosaveFlightController,
@@ -290,9 +293,14 @@ function useAutosaveRebaseAndLeaveBlocker(args: {
     setAutosaveStatus("idle");
   }, [cancelDebouncedAutosave, canonicalEditorBody, flightRef, latestDraftRef, setAutosaveStatus, setDraftMarkdown, setIsDirty]);
 
+  const blockerOwner = useUnsavedBlockerOwner();
   const navBlockerOptions = useMemo(
-    () => ({ onSaveAndLeave: handleSaveForLeave, onDiscardAndLeave: handleDiscardForLeave }),
-    [handleDiscardForLeave, handleSaveForLeave],
+    () => ({
+      owner: blockerOwner,
+      onSaveAndLeave: handleSaveForLeave,
+      onDiscardAndLeave: handleDiscardForLeave,
+    }),
+    [blockerOwner, handleDiscardForLeave, handleSaveForLeave],
   );
   useUnsavedChangesBlocker(isDirty && !isReadOnly, t("document.unsavedConfirmMessage"), navBlockerOptions);
 }

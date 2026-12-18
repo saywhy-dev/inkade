@@ -9,11 +9,17 @@ import { cn, ScrollArea } from "@inkade/ui";
 import { ArrowRightIcon, CheckSquareIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSaveFlushHandler } from "../../lib/shortcuts.ts";
 import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
 import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
+import {
+  buildCurrentRouteRestoreKey,
+  consumeRouteContextSnapshot,
+  peekRouteContextSnapshot,
+  useRegisterRouteSnapshotCapturer,
+} from "../shell/useWorkspaceListReturnRestore.ts";
 import { omitLeadingGhostEmptyRootNodes } from "./daily-outline-helpers.ts";
 import { DailyFocusTasksList } from "./DailyFocusTasksList.tsx";
 import { DailyNodeContextMenu } from "./DailyNodeContextMenu.tsx";
@@ -26,6 +32,7 @@ function DailyOutlineScrollCanvas({
   findOpen,
   setFindOpen,
   containerRef,
+  scrollViewportRef,
   editorRef,
   mirrorActions,
   displayNodes,
@@ -35,12 +42,18 @@ function DailyOutlineScrollCanvas({
   readonly findOpen: boolean;
   readonly setFindOpen: (open: boolean) => void;
   readonly containerRef: React.RefObject<HTMLDivElement | null>;
+  readonly scrollViewportRef: React.RefObject<HTMLDivElement | null>;
   readonly editorRef: React.RefObject<ProseMirrorOutlineEditorHandle | null>;
   readonly mirrorActions: ReturnType<typeof useOutlineMirrorActions>;
   readonly displayNodes: readonly OutlineNode[];
 }): React.ReactElement {
   return (
-    <ScrollArea className="min-h-0 flex-1" lockAxis="x" opticalFade>
+    <ScrollArea
+      className="min-h-0 flex-1"
+      lockAxis="x"
+      opticalFade
+      viewportRef={scrollViewportRef}
+    >
       <div
         className={cn(
           "relative flex flex-col gap-6 pb-8 transition-opacity duration-[var(--duration-quick)]",
@@ -152,7 +165,54 @@ export function DailyMainCanvas({
   const findOpen = findOpenState.forDate === activeDate ? findOpenState.open : false;
   const setFindOpen = (next: boolean) => setFindOpenState({ forDate: activeDate, open: next });
   const dailyFindContainerRef = useRef<HTMLDivElement>(null);
+  const scrollViewportRef = useRef<HTMLDivElement | null>(null);
   const outlineEditorRef = useRef<ProseMirrorOutlineEditorHandle>(null);
+  const restoreKey = !embedded && dailyDoc ? buildCurrentRouteRestoreKey() : "";
+
+  useRegisterRouteSnapshotCapturer(restoreKey, () => {
+    if (!dailyDoc) return null;
+    return {
+      kind: "doc",
+      scrollTop: scrollViewportRef.current?.scrollTop ?? 0,
+      ...(state.focusRootId ? { focusRootId: state.focusRootId } : {}),
+    };
+  });
+
+  const restoredDailyKeyRef = useRef<string | null>(null);
+  const { setFocusRootId } = state;
+  useEffect(() => {
+    if (
+      embedded ||
+      !dailyDoc ||
+      dailyQuery.isPending ||
+      state.hasExplicitFocusTarget ||
+      !restoreKey
+    ) {
+      return;
+    }
+    const instanceKey = `${dailyDoc.id}:${restoreKey}`;
+    if (restoredDailyKeyRef.current === instanceKey) return;
+    const saved = peekRouteContextSnapshot(restoreKey);
+    if (!saved || saved.kind !== "doc") return;
+
+    let cancelled = false;
+    const frame = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      const consumed = consumeRouteContextSnapshot(restoreKey);
+      if (!consumed || consumed.kind !== "doc") return;
+      restoredDailyKeyRef.current = instanceKey;
+      if (consumed.focusRootId && nodes.some((n) => n.id === consumed.focusRootId)) {
+        setFocusRootId(consumed.focusRootId);
+      }
+      if (scrollViewportRef.current && consumed.scrollTop > 0) {
+        scrollViewportRef.current.scrollTop = consumed.scrollTop;
+      }
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [dailyDoc, dailyQuery.isPending, embedded, nodes, restoreKey, setFocusRootId, state.hasExplicitFocusTarget]);
   const mirrorActions = useOutlineMirrorActions({
     documentId: dailyDoc?.id,
     onHighlightLocalNode: state.setHighlightedNodeId,
@@ -205,6 +265,7 @@ export function DailyMainCanvas({
         editorRef={outlineEditorRef}
         findOpen={findOpen}
         mirrorActions={mirrorActions}
+        scrollViewportRef={scrollViewportRef}
         setFindOpen={setFindOpen}
         state={state}
       />

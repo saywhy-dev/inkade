@@ -22,6 +22,7 @@ export function createInitialPersistedPreferencesState(): InkadePersistedPrefere
     ...cloneDefaultAppearancePreferences(),
     uiSkinId: DEFAULT_INKADE_SKIN_ID,
     iconPackPreference: DEFAULT_INKADE_ICON_PACK_PREFERENCE,
+    cardOpenMode: "full",
     sidebarCollapsed: false,
     paneWidths: {},
   };

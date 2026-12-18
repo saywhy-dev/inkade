@@ -18,7 +18,7 @@ import type { MobileOfflineSearchResult } from "../../storage/sync-sqlite-store.
 import {
   buildMobileDocumentRoutePath,
   buildMobileProjectRoutePath,
-  buildMobileTasksTabRoutePath,
+  buildMobileTaskRoutePath,
 } from "../../shell/deep-link-mapper.ts";
 
 export type SearchKindFilter = "all" | DocumentKind | "task" | "project";
@@ -61,7 +61,7 @@ export function resolveSearchResultRoute(
   >,
 ): string {
   if (item.entityType === "task") {
-    return buildMobileTasksTabRoutePath({ taskId: item.entityId });
+    return buildMobileTaskRoutePath(item.entityId);
   }
   if (item.entityType === "project") {
     return buildMobileProjectRoutePath(item.projectId ?? item.entityId);

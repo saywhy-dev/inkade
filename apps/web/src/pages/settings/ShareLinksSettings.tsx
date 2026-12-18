@@ -21,12 +21,12 @@ import {
   SettingsSectionHeader,
 } from "@inkade/ui";
 import { ExternalLinkIcon, Link2Icon, MoreHorizontalIcon, TrashIcon } from "@inkade/ui/icons";
-import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { isShareLinkExpired } from "../../features/docs/share/ShareLinkRow.tsx";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { openExternalUrlWithHostFallback } from "../../features/shell/embed-host-bridge.ts";
+import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { getApiBaseUrl } from "../../lib/api.ts";
 import { buildPublicShareUrl } from "../../lib/public-urls.ts";
@@ -71,6 +71,7 @@ function ShareLinksListGroup({
   onRequestRevoke,
 }: ShareLinksListGroupProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
   if (isPending) return <SettingsGroupSkeleton rows={3} showGroupHeader variant="share" />;
 
   return (
@@ -123,13 +124,14 @@ function ShareLinksListGroup({
               title={
                 <span className="inline-flex min-w-0 items-center gap-2">
                   <Link2Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                  <Link
-                    className="truncate text-sm font-medium text-foreground hover:underline"
-                    params={{ docId: link.documentId }}
-                    to="/docs/$docId"
+                  <button
+                    className="cursor-pointer truncate text-left text-sm font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                    data-testid={`share-link-doc-${link.documentId}`}
+                    onClick={() => navigation.openSidePeek(link.documentId)}
+                    type="button"
                   >
                     {docTitle}
-                  </Link>
+                  </button>
                 </span>
               }
             >

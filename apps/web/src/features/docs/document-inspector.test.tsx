@@ -731,7 +731,7 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
           draft={{ onCommitTitle: () => {}, titleRef: createRef() }}
           navActions={{
             onNavigateDocument: () => {},
-            onNavigateLibrary: () => {},
+            onNavigateBack: () => {},
             onNavigateSpace: () => {},
             onOpenMobileToc: () => {},
           }}

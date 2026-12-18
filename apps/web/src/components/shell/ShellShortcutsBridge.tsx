@@ -1,5 +1,10 @@
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  type AppHistoryRouter,
+  getAppHistoryService,
+} from "../../features/shell/app-history.ts";
 import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
 import {
   WORKSPACE_NAV_ITEMS,
@@ -21,7 +26,10 @@ import {
   useAppShortcut,
   useShortcutScopeClaim,
 } from "../../lib/shortcuts.ts";
-import { WORKSPACE_NAV_ROUTE_MAP } from "./route-meta-resolver.ts";
+import {
+  WORKSPACE_NAV_ROUTE_MAP,
+  type WorkspacePathNavigationOptions,
+} from "./route-meta-resolver.ts";
 
 export interface ShellShortcutsBridgeProps {
   readonly pathname: string;
@@ -39,7 +47,10 @@ export interface ShellShortcutsBridgeProps {
   readonly onOpenShortcuts: () => void;
   readonly onOpenQuickCapture: () => void;
   readonly onNavigate: (to: string) => void;
-  readonly onNavigateRawPath: (rawPath: string) => void;
+  readonly onNavigateRawPath: (
+    rawPath: string,
+    options?: WorkspacePathNavigationOptions,
+  ) => void;
 }
 
 const TINYKEYS_BY_SPEC_ID = new Map(
@@ -54,7 +65,10 @@ function resolveTinykeysBinding(specId: string, fallback: string): string {
 
 export function registerShellDirtyTabCloseGuard(): () => void {
   return registerTabCloseDirtyResolver(() => {
-    const blocker = getUnsavedNavigationBlocker();
+    const mainBlocker = getUnsavedNavigationBlocker("main-doc");
+    const settingsBlocker = getUnsavedNavigationBlocker("settings");
+    const blocker = mainBlocker.shouldBlock ? mainBlocker : settingsBlocker;
+    const owner = blocker.owner ?? undefined;
     const onSaveAndLeave = blocker.options?.onSaveAndLeave;
     return {
       shouldBlock: blocker.shouldBlock,
@@ -62,13 +76,13 @@ export function registerShellDirtyTabCloseGuard(): () => void {
       onSaveAndClose: onSaveAndLeave
         ? async () => {
             const ok = await Promise.resolve(onSaveAndLeave());
-            if (ok) clearUnsavedNavigationBlocker();
+            if (ok && owner) clearUnsavedNavigationBlocker(owner);
             return ok;
           }
         : undefined,
       onDiscardAndClose: () => {
         blocker.options?.onDiscardAndLeave?.();
-        clearUnsavedNavigationBlocker();
+        if (owner) clearUnsavedNavigationBlocker(owner);
       },
     };
   });
@@ -78,7 +92,7 @@ function registerWorkspaceTabShortcuts(
   keymap: ShortcutBindingMap,
   pathname: string,
   searchStr: string,
-  onNavigateRawPath: (rawPath: string) => void,
+  onNavigateRawPath: (rawPath: string, options?: WorkspacePathNavigationOptions) => void,
 ): void {
   keymap["$mod+w"] = (event) => {
     if (isEditableEventTarget(event.target)) return;
@@ -88,7 +102,7 @@ function registerWorkspaceTabShortcuts(
     const currentFull = searchStr ? `${pathname}${searchStr}` : pathname;
     store.requestCloseTab(undefined, {
       currentPath: currentFull,
-      onNavigatePath: onNavigateRawPath,
+      onNavigatePath: (nextPath) => onNavigateRawPath(nextPath, { replace: true }),
     });
   };
   keymap["$mod+Shift+t"] = (event) => {
@@ -102,7 +116,7 @@ function registerWorkspaceTabShortcuts(
       if (store.tabs.length <= 1) return;
       event.preventDefault();
       const target = store.switchToTabIndex(tabNumber - 1);
-      if (target) onNavigateRawPath(target.path);
+      if (target) onNavigateRawPath(target.path, { replace: true });
     };
   }
 }
@@ -195,6 +209,7 @@ function isUnmodifiedKey(event: KeyboardEvent): boolean {
 }
 
 export function ShellShortcutsBridge(props: ShellShortcutsBridgeProps): ReactNode {
+  const router = useRouter({ warn: false }) as AppHistoryRouter | undefined;
   const navChordDeadlineRef = useRef(0);
   const navChordStartEventRef = useRef<KeyboardEvent | null>(null);
   const navChordSuppressedEventRef = useRef<KeyboardEvent | null>(null);
@@ -268,12 +283,35 @@ export function ShellShortcutsBridge(props: ShellShortcutsBridgeProps): ReactNod
 
   const alwaysOnModBindings = buildAlwaysOnModBindings(props);
   const chordBindings = buildChordBindings(props);
+  const historyBindings = useMemo<ShortcutBindingMap>(() => {
+    const handleBack = (event: KeyboardEvent): void => {
+      event.preventDefault();
+      getAppHistoryService(router)?.goBack();
+    };
+    const handleForward = (event: KeyboardEvent): void => {
+      event.preventDefault();
+      getAppHistoryService(router)?.goForward();
+    };
+    return {
+      [resolveTinykeysBinding("history-back", "$mod+[")]: handleBack,
+      [resolveTinykeysBinding("history-forward", "$mod+]")]: handleForward,
+      "Alt+ArrowLeft": handleBack,
+      "Alt+ArrowRight": handleForward,
+    };
+  }, [router]);
 
   useAppShortcut({
     bindings: alwaysOnModBindings,
     ignoreTargets: "none",
     ignoreWhenOverlayOpen: false,
     skipDefaultPrevented: false,
+  });
+
+  useAppShortcut({
+    bindings: historyBindings,
+    ignoreTargets: "text-editable",
+    ignoreWhenOverlayOpen: true,
+    skipDefaultPrevented: true,
   });
 
   useAppShortcut({

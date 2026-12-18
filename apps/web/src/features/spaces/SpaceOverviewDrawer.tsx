@@ -342,7 +342,7 @@ export function SpaceOverviewDrawer({
             }}
             onOpenSidePeek={(docId) => {
               onOpenChange(false);
-              useWorkspaceShellStore.getState().openSidePeek(docId);
+              navigation.openSidePeek(docId);
             }}
             pinnedDocs={summary?.pinnedDocuments ?? []}
           />

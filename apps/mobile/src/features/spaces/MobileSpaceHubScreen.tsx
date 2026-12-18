@@ -13,6 +13,7 @@ import {
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { router } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
+import { navigateBackOrFallback } from "../../navigation/mobile-navigation.ts";
 import { StyleSheet, View } from "react-native";
 import {
   MobileEmptyState,
@@ -146,11 +147,7 @@ export function MobileSpaceHubScreen({
   );
 
   const handleBack = (): void => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/(tabs)/library");
-    }
+    navigateBackOrFallback(router, "/(tabs)/library");
   };
 
   const handleToggleTask = (task: TaskRecord): void => {

@@ -33,18 +33,21 @@ export interface InspectorAnnotationsTabProps {
   readonly isReadOnly: boolean;
   readonly bindings: readonly AdeThreadBinding[];
   readonly annotations: ReturnType<typeof useInspectorAnnotationsData>;
+  readonly containerRef?: { readonly current: HTMLElement | null } | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onAskFromComment?: ((comment: EntityCommentRecord) => void) | undefined;
 }
 
-function scrollToCommentMarkInCanvas(commentId: EntityCommentId): void {
-  if (typeof document === "undefined") return;
+function scrollToCommentMarkInCanvas(
+  containerRef: { readonly current: HTMLElement | null } | undefined,
+  commentId: EntityCommentId,
+): void {
+  const container = containerRef?.current;
+  if (!container) return;
   const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(commentId) : commentId;
   const el =
-    document.querySelector<HTMLElement>(`[data-slot="document-canvas"] mark[data-comment-id="${escaped}"]`) ??
-    document.querySelector<HTMLElement>(`mark[data-comment-id="${escaped}"]`) ??
-    document.querySelector<HTMLElement>(`[data-slot="document-canvas"] mark[data-highlight-id="${escaped}"]`) ??
-    document.querySelector<HTMLElement>(`mark[data-highlight-id="${escaped}"]`);
+    container.querySelector<HTMLElement>(`mark[data-comment-id="${escaped}"]`) ??
+    container.querySelector<HTMLElement>(`mark[data-highlight-id="${escaped}"]`);
   el?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -217,6 +220,7 @@ export function InspectorAnnotationsTab({
   isReadOnly,
   bindings,
   annotations,
+  containerRef,
   onOpenBinding,
   onAskFromComment,
 }: InspectorAnnotationsTabProps): React.ReactElement {
@@ -301,7 +305,7 @@ export function InspectorAnnotationsTab({
     shouldSubmitOnKeyDown,
     onSelectComment: (commentId) => {
       annotationUi.setActiveCommentId(commentId);
-      scrollToCommentMarkInCanvas(commentId);
+      scrollToCommentMarkInCanvas(containerRef, commentId);
     },
     onUpdateComment: (commentId, patch) => annotations.updateComment({ commentId, patch }),
     onDeleteComment: (commentId) => annotations.deleteComment(commentId),

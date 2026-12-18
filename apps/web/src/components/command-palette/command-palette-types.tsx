@@ -116,6 +116,7 @@ export interface CommandPaletteProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
+  readonly onClearQueryAndFilters?: (() => void) | undefined;
   readonly filterText?: string | undefined;
   readonly activeFilters?: readonly CommandPaletteFilterChip[] | undefined;
   readonly scopeLockChip?: CommandPaletteScopeLockChip | null | undefined;
@@ -145,6 +146,7 @@ export interface CommandPaletteProps {
   readonly onSelectHit?: ((hit: CommandPaletteSearchHit) => void) | undefined;
   readonly onSelectDocument?: ((documentId: DocumentId) => void) | undefined;
   readonly onOpenInSplit?: ((documentId: DocumentId) => void) | undefined;
+  readonly onOpenInSidePeek?: ((documentId: DocumentId) => void) | undefined;
   readonly onDispatchAde?: ((documentId: DocumentId, title: string) => void) | undefined;
   readonly className?: string | undefined;
 }

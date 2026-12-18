@@ -16,9 +16,9 @@ import {
   TableHeader,
   TableRow,
 } from "@inkade/ui";
-import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
+import { useAppNavigation } from "../../../features/shell/navigation.ts";
 
 export interface AttachmentsTableProps {
   readonly attachments: readonly AttachmentRecord[];
@@ -32,6 +32,7 @@ export function AttachmentsTable({
   bindingByAttachmentId,
 }: AttachmentsTableProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
 
   return (
     <Table>
@@ -63,11 +64,16 @@ export function AttachmentsTable({
                     {t("settings.attachmentOrphanBadge")}
                   </Badge>
                 ) : binding?.entityType === "document" ? (
-                  <Link params={{ docId: asDocumentId(binding.entityId) }} to="/docs/$docId">
+                  <button
+                    className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-ring"
+                    data-testid={`attachment-linked-doc-${binding.entityId}`}
+                    onClick={() => navigation.openSidePeek(asDocumentId(binding.entityId))}
+                    type="button"
+                  >
                     <Badge size="sm" variant="secondary">
                       {t("settings.attachmentLinkedBadge")}
                     </Badge>
-                  </Link>
+                  </button>
                 ) : (
                   <Badge size="sm" variant="secondary">
                     {binding

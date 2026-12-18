@@ -1,6 +1,10 @@
 import {
   asEntityCommentId,
   asProjectId,
+  asSpaceId,
+  asTaskId,
+  ID_PREFIXES,
+  isPrefixedId,
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
@@ -12,6 +16,7 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { useAppNavigation } from "../../features/shell/navigation.ts";
 import type { DispatchThreadTarget } from "../../features/shell/workspace-shell-store.ts";
 import { matchSpaceByQuery, recordRecentDocVisit } from "./command-helpers.ts";
 import type { CommandPaletteEntry, CommandPaletteSearchHit } from "./command-palette-types.tsx";
@@ -61,6 +66,7 @@ export function useCommandPaletteHandlers({
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const navigate = useNavigate();
+  const navigation = useAppNavigation();
 
   const handleSelectHit = async (hit: CommandPaletteSearchHit): Promise<void> => {
     if (hit.entityType === "project") {
@@ -71,7 +77,23 @@ export function useCommandPaletteHandlers({
       return;
     }
     if (hit.entityType === "task") {
-      void navigate({ to: "/tasks" });
+      const taskId = isPrefixedId(ID_PREFIXES.task, hit.entityId)
+        ? asTaskId(hit.entityId)
+        : undefined;
+      void navigate({
+        to: "/tasks",
+        ...(taskId ? { search: { taskId } } : {}),
+      });
+      return;
+    }
+    if (hit.entityType === "space") {
+      const targetSpaceId = isPrefixedId(ID_PREFIXES.space, hit.entityId)
+        ? asSpaceId(hit.entityId)
+        : hit.spaceId;
+      void navigate({
+        to: "/spaces/$spaceId",
+        params: { spaceId: targetSpaceId },
+      });
       return;
     }
     if (!hit.documentId) {
@@ -102,6 +124,12 @@ export function useCommandPaletteHandlers({
         void navigate({ to: "/daily/$date", params: { date: targetDoc.dailyDate }, search: { nodeId: hit.nodeId } });
         return;
       }
+      void navigate({
+        to: "/docs/$docId",
+        params: { docId: hit.documentId },
+        search: { nodeId: hit.nodeId },
+      });
+      return;
     }
     void navigate({ to: "/docs/$docId", params: { docId: hit.documentId } });
   };
@@ -127,6 +155,15 @@ export function useCommandPaletteHandlers({
       }
     },
     [isDesktopViewport, navigate, onBumpRecentVisits, openSplitDocument, pathname],
+  );
+
+  const handleOpenInSidePeek = useCallback(
+    (documentId: DocumentId) => {
+      recordRecentDocVisit(documentId);
+      onBumpRecentVisits();
+      navigation.openSidePeek(documentId);
+    },
+    [navigation, onBumpRecentVisits],
   );
 
   const handleDispatchAde = useCallback(
@@ -165,5 +202,5 @@ export function useCommandPaletteHandlers({
     return true;
   }, [lockedSpaceId, quickTagFilter, setLockedSpaceId, setQuickTagFilter]);
 
-  return { handleSelectHit, handleSelectDoc, handleOpenInSplit, handleDispatchAde, handleTabAction, handleBackspaceEmpty };
+  return { handleSelectHit, handleSelectDoc, handleOpenInSplit, handleOpenInSidePeek, handleDispatchAde, handleTabAction, handleBackspaceEmpty };
 }

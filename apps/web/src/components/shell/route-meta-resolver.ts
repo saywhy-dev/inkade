@@ -160,16 +160,29 @@ export function matchesNavRoute(
   });
 }
 
+export interface WorkspacePathNavigationOptions {
+  readonly replace?: boolean | undefined;
+}
+
+export interface WorkspacePathNavigatorRouter {
+  readonly navigate: AnyRouter["navigate"];
+}
+
 /**
  * Dispatches navigation for raw internal workspace paths (deep links, tabs, mobile bridge)
  * without duplicating `pathname.slice(...)` or `to: path as never` across shell modules.
  */
-export function navigateWorkspacePath(router: AnyRouter, rawPath: string): void {
+export function navigateWorkspacePath(
+  router: WorkspacePathNavigatorRouter,
+  rawPath: string,
+  options?: WorkspacePathNavigationOptions,
+): void {
   const url = new URL(rawPath, "http://inkade.local");
   const cleanPathname = url.pathname;
   const searchEntries = [...url.searchParams.entries()];
   const hasSearch = searchEntries.length > 0;
   const searchRecord = Object.fromEntries(searchEntries);
+  const replaceOpt = options?.replace !== undefined ? { replace: options.replace } : {};
   const entities = extractRouteEntityIds({ pathname: cleanPathname, searchStr: url.search });
 
   if (entities.docId) {
@@ -177,6 +190,7 @@ export function navigateWorkspacePath(router: AnyRouter, rawPath: string): void 
       to: "/docs/$docId",
       params: { docId: entities.docId },
       ...(hasSearch ? { search: searchRecord } : {}),
+      ...replaceOpt,
     });
     return;
   }
@@ -185,6 +199,7 @@ export function navigateWorkspacePath(router: AnyRouter, rawPath: string): void 
       to: "/spaces/$spaceId",
       params: { spaceId: entities.spaceId },
       ...(hasSearch ? { search: searchRecord } : {}),
+      ...replaceOpt,
     });
     return;
   }
@@ -193,6 +208,7 @@ export function navigateWorkspacePath(router: AnyRouter, rawPath: string): void 
       to: "/projects/$projectId",
       params: { projectId: entities.projectId },
       ...(hasSearch ? { search: searchRecord } : {}),
+      ...replaceOpt,
     });
     return;
   }
@@ -201,6 +217,7 @@ export function navigateWorkspacePath(router: AnyRouter, rawPath: string): void 
       to: "/daily/$date",
       params: { date: entities.dailyDate },
       ...(hasSearch ? { search: searchRecord } : {}),
+      ...replaceOpt,
     });
     return;
   }
@@ -210,11 +227,13 @@ export function navigateWorkspacePath(router: AnyRouter, rawPath: string): void 
       to: "/settings/$section",
       params: { section: settingsSection },
       ...(hasSearch ? { search: searchRecord } : {}),
+      ...replaceOpt,
     });
     return;
   }
   void router.navigate({
     to: cleanPathname,
     ...(hasSearch ? { search: searchRecord } : {}),
+    ...replaceOpt,
   });
 }

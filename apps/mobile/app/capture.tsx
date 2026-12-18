@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo } from "react";
+import { navigateBackOrFallback } from "../src/navigation/mobile-navigation.ts";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCaptureSubmission } from "../src/capture/useCaptureSubmission.ts";
@@ -93,8 +94,7 @@ export default function CaptureModalScreen({
   }, [connection.status]);
 
   const dismissCapture = useCallback((): void => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)/daily");
+    navigateBackOrFallback(router, "/(tabs)/daily");
   }, []);
 
   const submission = useCaptureSubmission(

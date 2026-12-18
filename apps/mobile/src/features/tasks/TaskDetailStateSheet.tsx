@@ -86,6 +86,38 @@ export interface TaskDetailStateSheetProps {
   readonly onRetry: () => void;
 }
 
+export interface TaskDetailStateContentProps {
+  readonly status: TaskDetailStateStatus;
+  readonly onClose: () => void;
+  readonly onRetry: () => void;
+}
+
+/**
+ * Shared terminal-state view (loading, offline-not-cached, forbidden, not-found, trashed, error)
+ * rendered inside both `TaskDetailStateSheet` and the standalone `/task/[taskId]` screen.
+ */
+export function TaskDetailStateContent({
+  status,
+  onClose,
+  onRetry,
+}: TaskDetailStateContentProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const copy = resolveTaskDetailStateCopy(status, t);
+  const actionLabel = resolveActionLabel(copy.action, t);
+  const onAction = resolveActionHandler(copy.action, onClose, onRetry);
+
+  return (
+    <MobileEmptyState
+      testID={`task-detail-state-${status}`}
+      variant={resolveStateVariant(status)}
+      title={copy.title}
+      description={copy.description}
+      actionLabel={actionLabel}
+      onAction={onAction}
+    />
+  );
+}
+
 /**
  * Explicit terminal-state sheet for a task opened by ID: loading, offline-not-cached,
  * forbidden, not-found/deleted, trashed, and transient failure. It keeps the detail
@@ -98,9 +130,6 @@ export function TaskDetailStateSheet({
   onRetry,
 }: TaskDetailStateSheetProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const copy = resolveTaskDetailStateCopy(status, t);
-  const actionLabel = resolveActionLabel(copy.action, t);
-  const onAction = resolveActionHandler(copy.action, onClose, onRetry);
 
   return (
     <MobileBottomSheet
@@ -110,14 +139,7 @@ export function TaskDetailStateSheet({
       title={t("mobile.library.taskDetailTitle")}
       testID="task-detail-state-sheet"
     >
-      <MobileEmptyState
-        testID={`task-detail-state-${status}`}
-        variant={resolveStateVariant(status)}
-        title={copy.title}
-        description={copy.description}
-        actionLabel={actionLabel}
-        onAction={onAction}
-      />
+      <TaskDetailStateContent status={status} onClose={onClose} onRetry={onRetry} />
     </MobileBottomSheet>
   );
 }

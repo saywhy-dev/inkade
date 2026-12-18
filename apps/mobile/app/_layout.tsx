@@ -33,7 +33,6 @@ import {
   withBootstrapTimeout,
 } from "../src/shell/app-bootstrap-helpers.ts";
 import { runMobileAppBootstrap } from "../src/shell/bootstrap-logic.ts";
-import { clearPendingDeepLink } from "../src/shell/pending-deep-link.ts";
 import { loadCredentials } from "../src/storage/credentials.ts";
 import {
   createOfflineFallbackWhoami,
@@ -109,7 +108,6 @@ function AppRuntimeBootstrap(): React.ReactElement {
               .setConnectionConnecting(creds.baseUrl, creds.authMode, creds.token);
           },
           onConnected: (creds, whoami) => {
-            clearPendingDeepLink();
             useAppStore.getState().setConnectionReady({
               baseUrl: creds.baseUrl,
               authMode: creds.authMode,
@@ -122,7 +120,6 @@ function AppRuntimeBootstrap(): React.ReactElement {
           },
           getLifecycleGeneration: getMobileLifecycleGeneration,
           onOfflineFallback: (cachedWhoami, creds) => {
-            clearPendingDeepLink();
             const offlineWhoami =
               cachedWhoami ??
               createOfflineFallbackWhoami(creds.authMode, useAppStore.getState().activeWorkspaceId);
@@ -162,8 +159,10 @@ function AppRuntimeBootstrap(): React.ReactElement {
         <Stack.Screen name="capture" options={{ presentation: "modal", headerShown: false }} />
         <Stack.Screen name="search" options={{ presentation: "modal", headerShown: false }} />
         <Stack.Screen name="tasks" options={{ headerShown: false }} />
+        <Stack.Screen name="task/[taskId]" options={{ headerShown: false }} />
         <Stack.Screen name="space/[spaceId]" options={{ headerShown: false }} />
         <Stack.Screen name="project/[projectId]" options={{ headerShown: false }} />
+        <Stack.Screen name="+not-found" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
         <Stack.Screen name="settings/appearance" options={{ headerShown: false }} />
         <Stack.Screen name="settings/reading" options={{ headerShown: false }} />

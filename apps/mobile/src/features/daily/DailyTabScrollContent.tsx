@@ -10,7 +10,7 @@ import { router } from "expo-router";
 import React from "react";
 import { RefreshControl, ScrollView, StyleSheet } from "react-native";
 import { InsetGroup, MobileBanner } from "../../components/native/index.ts";
-import { buildMobileTasksTabRoutePath } from "../../shell/deep-link-mapper.ts";
+import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { DailySectionFilter } from "./DailyControlsBar.tsx";
 import { DailyFocusTasksCard } from "./DailyFocusTasksCard.tsx";
@@ -123,7 +123,7 @@ export function DailyTabScrollContent({
             selectedDate={selectedDate}
             todayDate={todayIso}
             isViewingToday={isViewingToday}
-            onOpenTasks={() => router.push(buildMobileTasksTabRoutePath())}
+            onOpenTasks={() => navigateToTab(router, "tasks")}
             onOpenTask={onOpenTask}
           />
           <DailyRolloverSection

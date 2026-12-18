@@ -216,9 +216,15 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
             ? undefined
             : (runId) => triage.dismissBriefingMutation.mutate(runId)
         }
-        onOpenDocument={(docId) => openInboxDocument(triage.navigation, docId)}
-        onOpenDocumentDiff={(docId) =>
-          openInboxDocument(triage.navigation, docId, { reviewDiff: true })
+        onOpenDocument={(docId, docOptions) => {
+          if (docOptions?.reviewDiff) {
+            openInboxDocument(triage.navigation, docId, docOptions);
+            return;
+          }
+          triage.navigation.openSidePeek(docId);
+        }}
+        onOpenDocumentDiff={(docId, docOptions) =>
+          openInboxDocument(triage.navigation, docId, { ...docOptions, reviewDiff: true })
         }
         onOpenEntityTarget={(target, docOptions) =>
           openInboxEntityTarget(triage.navigation, target, docOptions)

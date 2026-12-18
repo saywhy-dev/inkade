@@ -2,7 +2,16 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import type { ActiveAgentToolCall } from "@inkade/sdk/react";
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import {
   installWebDomHarness,
+  waitForCondition,
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
@@ -66,6 +75,45 @@ describe("ActiveAgentActivityBadge", () => {
       );
       expect(badge?.getAttribute("aria-label")).toContain("2");
       expect(badge?.getAttribute("title")).toContain("2");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("renders as an interactive button that jumps to Inbox exceptions on click", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const rootRoute = createRootRoute({
+      component: () => <ActiveAgentActivityBadge activeAgentTools={[TOOL]} activeRunCount={1} />,
+    });
+    const inboxRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/inbox",
+      validateSearch: (s: Record<string, unknown>) => ({
+        tab: typeof s.tab === "string" ? s.tab : undefined,
+      }),
+      component: () => null,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([inboxRoute]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+    });
+    try {
+      const badge = await waitForCondition(
+        () => harness!.container.querySelector<HTMLButtonElement>('button[data-slot="topbar-agent-activity"]'),
+        { label: "clickable agent badge" },
+      );
+      act(() => {
+        badge.click();
+      });
+      await waitForCondition(
+        () =>
+          router.state.location.pathname === "/inbox" &&
+          router.state.location.search.tab === "exceptions",
+        { label: "navigated to /inbox?tab=exceptions" },
+      );
     } finally {
       await handle.unmount();
     }

@@ -8,7 +8,6 @@ import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 
 export interface ProjectMainDocumentSectionProps {
   readonly project: ProjectRecord;
@@ -138,7 +137,7 @@ export function ProjectMainDocumentSection({
         </div>
         {doc ? (
           <div className="flex items-center gap-1.5">
-            <Button onClick={() => useWorkspaceShellStore.getState().openSidePeek(doc.id)} size="xs" type="button" variant="ghost">
+            <Button onClick={() => navigation.openSidePeek(doc.id)} size="xs" type="button" variant="ghost">
               <PanelRightOpenIcon className="size-3.5" />
               <span>{t("document.openInSidePeek")}</span>
             </Button>

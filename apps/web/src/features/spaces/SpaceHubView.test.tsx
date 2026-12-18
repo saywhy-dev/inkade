@@ -147,11 +147,11 @@ describe("SpaceHubView", () => {
     harness?.cleanup();
     harness = null;
     useWorkspaceShellStore.setState({
-      sidePeekDocId: null,
       quickCaptureOpen: false,
       quickCapturePrefill: null,
       spaceDialog: { open: false },
     });
+    useWorkspaceShellStore.getState().clearPeekStack();
   });
 
   it("renders Space Hub header, summary counts, projects tab, and overview drawer with Space guidance attestation", async () => {
@@ -279,7 +279,10 @@ describe("SpaceHubView", () => {
     await waitForCondition(() => attestedCalled, { label: "space guidance owner attest called" });
 
     clickElement(drawer.querySelector(`[data-testid="space-overview-side-peek-${pinnedDoc.id}"]`));
-    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(pinnedDoc.id);
+    await waitForCondition(
+      () => (router.state.location.search as { readonly peek?: unknown }).peek === `doc:${pinnedDoc.id}`,
+      { label: "space overview peek updates URL ?peek" },
+    );
   });
 
   it("shows calm empty tasks prompt when open + completed = 0 and opens Quick Capture for task in space", async () => {
@@ -460,7 +463,10 @@ describe("SpaceHubView", () => {
     expect(harness.container.textContent).not.toContain("Other space thread should be hidden");
 
     clickElement(collabCard.querySelector(`[data-testid="collab-side-peek-${docInSpace.id}"]`));
-    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(docInSpace.id);
+    await waitForCondition(
+      () => (router.state.location.search as { readonly peek?: unknown }).peek === `doc:${docInSpace.id}`,
+      { label: "space collab peek updates URL ?peek" },
+    );
 
     clickElement(harness.container.querySelector('[data-testid="space-hub-tab-docs"]'));
     expect(tabChanges).toEqual(["docs"]);

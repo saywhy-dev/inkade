@@ -17,7 +17,9 @@ import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import {
   getConflictDocumentId,
   hasNavigableInboxEntityTarget,
+  type InboxDocumentOpenOptions,
   isActiveThreadStatus,
+  resolveConflictDocumentOpenOptions,
 } from "./inbox-binding-helpers.ts";
 import type { UnifiedInboxItem } from "./types.ts";
 
@@ -163,12 +165,12 @@ export function InboxConflictView({
   readonly cancelingBindingId?: ThreadBindingId | undefined;
   readonly releasePending?: boolean | undefined;
   readonly onBackToQueue: () => void;
-  readonly onOpenDocument: (docId: DocumentId) => void;
-  readonly onOpenDocumentDiff?: ((docId: DocumentId) => void) | undefined;
+  readonly onOpenDocument: (docId: DocumentId, options?: InboxDocumentOpenOptions) => void;
+  readonly onOpenDocumentDiff?: ((docId: DocumentId, options?: InboxDocumentOpenOptions) => void) | undefined;
   readonly onOpenEntityTarget?:
     | ((
         target: AdeThreadBinding["target"],
-        docOptions?: { readonly reviewDiff?: boolean | undefined },
+        docOptions?: InboxDocumentOpenOptions,
       ) => void)
     | undefined;
   readonly onChangeSteeringDraft: (bindingId: ThreadBindingId, text: string) => void;
@@ -203,12 +205,13 @@ export function InboxConflictView({
       ? t("agentControl.threadsOpenTask")
       : t("agentControl.threadsOpenProject");
   const openConflictTarget = () => {
+    const conflictOptions = resolveConflictDocumentOpenOptions(conflict, { reviewDiff: true });
     if (conflictDocId) {
-      (onOpenDocumentDiff ?? onOpenDocument)(conflictDocId);
+      (onOpenDocumentDiff ?? onOpenDocument)(conflictDocId, conflictOptions);
       return;
     }
     if (onOpenEntityTarget && hasNavigableInboxEntityTarget(conflict.target)) {
-      onOpenEntityTarget(conflict.target, { reviewDiff: true });
+      onOpenEntityTarget(conflict.target, conflictOptions);
     }
   };
 

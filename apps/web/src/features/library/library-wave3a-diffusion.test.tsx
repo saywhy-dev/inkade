@@ -1,6 +1,12 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId, type DocumentId } from "@inkade/core";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, useRef } from "react";
 import {
   installWebDomHarness,
@@ -9,6 +15,7 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import { makeTestDoc } from "../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { useAppNavigation } from "../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { LibraryStudioContentPane } from "./components/LibraryStudioContentPane.tsx";
 import { LibraryGridCard } from "./components/LibraryGridCard.tsx";
@@ -32,7 +39,7 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
   let rendered: RenderedAppHandle | null = null;
 
   afterEach(async () => {
-    useWorkspaceShellStore.setState({ sidePeekDocId: null });
+    useWorkspaceShellStore.getState().clearPeekStack();
     await rendered?.unmount();
     rendered = null;
     harness?.cleanup();
@@ -119,21 +126,30 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
     const dom = harness;
     const doc = makeTestDoc({ id: asDocumentId("doc_row_overlay") });
     let opened = false;
-    rendered = await renderWithApp(
-      <RowActionsCell
-        doc={doc}
-        isLgUp
-        onOpen={() => {
-          opened = true;
-        }}
-        onSidePeek={() => {
-          useWorkspaceShellStore.getState().openSidePeek(doc.id);
-        }}
-        onSplit={() => undefined}
-        onTogglePin={() => undefined}
-      />,
-      { container: dom.container },
-    );
+    function RowActionsProbe() {
+      const navigation = useAppNavigation();
+      return (
+        <RowActionsCell
+          doc={doc}
+          isLgUp
+          onOpen={() => {
+            opened = true;
+          }}
+          onSidePeek={() => {
+            navigation.openSidePeek(doc.id);
+          }}
+          onSplit={() => undefined}
+          onTogglePin={() => undefined}
+        />
+      );
+    }
+    const router = createRouter({
+      routeTree: createRootRoute({ component: RowActionsProbe }),
+      history: createMemoryHistory({ initialEntries: ["/library"] }),
+    });
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: dom.container,
+    });
     const peek = dom.container.querySelector<HTMLButtonElement>(
       '[data-testid="library-table-row-peek-doc_row_overlay"]',
     );
@@ -152,7 +168,10 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
       peek?.click();
     });
     expect(opened).toBe(true);
-    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(doc.id);
+    await waitForCondition(
+      () => (router.state.location.search as { readonly peek?: unknown }).peek === `doc:${doc.id}`,
+      { label: "table row peek opens URL ?peek" },
+    );
   });
 
   it("applies horizontal fade data to the Library table viewport only while it overflows", async () => {

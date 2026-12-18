@@ -15,9 +15,10 @@ import {
   useInkadeThreadBindings,
 } from "@inkade/sdk/react";
 import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { MobileSegmentedOption } from "../../components/native/index.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
+import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import { buildMobileTasksTabRoutePath } from "../../shell/deep-link-mapper.ts";
 import { setActiveLibraryView } from "../../shell/tab-fab-visibility.ts";
 import {
@@ -114,6 +115,11 @@ export function useLibraryTabState(params: {
   const [selectedSpaceId, setSelectedSpaceId] = useState<SpaceId | null>(() =>
     parseLibrarySpaceIdParam(params.spaceId),
   );
+  const prevSpaceParamRef = useRef<SpaceId | null>(parseLibrarySpaceIdParam(params.spaceId));
+  const selectedSpaceIdRef = useRef<SpaceId | null>(selectedSpaceId);
+  useLayoutEffect(() => {
+    selectedSpaceIdRef.current = selectedSpaceId;
+  }, [selectedSpaceId]);
   const [filterUi, setFilterUi] = useState<LibraryFilterUiState>({
     sortMode: "updated",
     kindFilter: "all",
@@ -136,17 +142,26 @@ export function useLibraryTabState(params: {
     const nextView = parseLibraryViewParam(params.view);
     if (nextView) setViewMode(nextView);
     const nextSpaceId = parseLibrarySpaceIdParam(params.spaceId);
-    if (nextSpaceId) setSelectedSpaceId(nextSpaceId);
+    if (nextSpaceId !== prevSpaceParamRef.current) {
+      prevSpaceParamRef.current = nextSpaceId;
+      setSelectedSpaceId(nextSpaceId);
+    }
   }, [normalizedViewParam, params.spaceId, params.view]);
 
   useEffect(() => {
     setActiveLibraryView(viewMode);
   }, [viewMode]);
 
+  const handleSelectSpaceId = useCallback((next: SpaceId | null) => {
+    selectedSpaceIdRef.current = next;
+    setSelectedSpaceId(next);
+    router.setParams({ spaceId: next ?? "" });
+  }, []);
+
   const handleSelectViewMode = useCallback((next: LibraryViewMode) => {
     setViewMode(next);
     setActiveLibraryView(next);
-    router.setParams({ view: next });
+    router.setParams({ view: next, spaceId: selectedSpaceIdRef.current ?? "" });
   }, []);
 
   const docsEnabled = isConnected && viewMode === "documents";
@@ -224,7 +239,7 @@ export function useLibraryTabState(params: {
         if (action.hasPartialSupport) {
           showToast({ message: t("mobile.library.savedViewPartialNotice"), tone: "warning" });
         }
-        router.push(buildMobileTasksTabRoutePath({ projectId: action.projectId }));
+        navigateToTab(router, "tasks", { projectId: action.projectId });
         return;
       }
       if (action.kind === "projects") {
@@ -232,11 +247,11 @@ export function useLibraryTabState(params: {
           showToast({ message: t("mobile.library.savedViewPartialNotice"), tone: "warning" });
         }
         setFilterUi((prev) => ({ ...prev, savedViewFilter: null }));
-        setSelectedSpaceId(action.spaceId);
+        handleSelectSpaceId(action.spaceId);
         handleSelectViewMode("projects");
         return;
       }
-      setSelectedSpaceId(action.spaceId);
+      handleSelectSpaceId(action.spaceId);
       setFilterUi((prev) => ({
         ...prev,
         kindFilter: action.kindFilter,
@@ -261,24 +276,24 @@ export function useLibraryTabState(params: {
       }));
       handleSelectViewMode("documents");
     },
-    [handleSelectViewMode, showToast, t],
+    [handleSelectSpaceId, handleSelectViewMode, showToast, t],
   );
 
   const handleClearSavedViewFilter = useCallback(() => {
-    setSelectedSpaceId(null);
+    handleSelectSpaceId(null);
     setFilterUi((prev) => ({
       ...prev,
       kindFilter: "all",
       sortMode: "updated",
       savedViewFilter: null,
     }));
-  }, []);
+  }, [handleSelectSpaceId]);
 
   return {
     viewMode,
     handleSelectViewMode,
     selectedSpaceId,
-    setSelectedSpaceId,
+    setSelectedSpaceId: handleSelectSpaceId,
     sortMode: filterUi.sortMode,
     setSortMode: (sortMode: LibrarySortMode) => setFilterUi((p) => ({ ...p, sortMode })),
     kindFilter: filterUi.kindFilter,

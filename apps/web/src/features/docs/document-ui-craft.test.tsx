@@ -143,7 +143,7 @@ describe("document UI craft wave 2.2 behaviors", () => {
           draft={{ onCommitTitle: () => {}, titleRef: createRef() }}
           navActions={{
             onNavigateDocument: () => {},
-            onNavigateLibrary: () => {},
+            onNavigateBack: () => {},
             onNavigateSpace: () => {},
             onOpenMobileToc: () => {},
           }}
@@ -208,7 +208,7 @@ describe("document UI craft wave 2.2 behaviors", () => {
           draft={{ onCommitTitle: () => {}, titleRef: createRef() }}
           navActions={{
             onNavigateDocument: () => {},
-            onNavigateLibrary: () => {},
+            onNavigateBack: () => {},
             onNavigateSpace: () => {},
             onOpenMobileToc: () => {},
           }}

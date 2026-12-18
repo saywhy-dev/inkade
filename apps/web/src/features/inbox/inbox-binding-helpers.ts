@@ -56,6 +56,57 @@ export interface InboxDocumentOpenOptions
   readonly reviewDiff?: boolean | undefined;
 }
 
+export function resolveBindingDocumentOpenOptions(
+  binding: Pick<AdeThreadBinding, "anchor">,
+  extra?: InboxDocumentOpenOptions,
+): InboxDocumentOpenOptions | undefined {
+  const nodeId = getBindingAnchorNodeId(binding) ?? undefined;
+  const heading = getBindingAnchorSelection(binding)?.headingSlug?.trim() || undefined;
+  const merged: InboxDocumentOpenOptions = {
+    ...(nodeId ? { nodeId } : {}),
+    ...(heading ? { heading } : {}),
+    ...extra,
+  };
+  return merged.nodeId ||
+    merged.heading ||
+    merged.comment ||
+    merged.page ||
+    merged.annotation ||
+    merged.reviewDiff ||
+    merged.replace ||
+    merged.mode
+    ? merged
+    : undefined;
+}
+
+export function resolveConflictDocumentOpenOptions(
+  conflict: Pick<ThreadConflictItem, "nodeId" | "bindings">,
+  extra?: InboxDocumentOpenOptions,
+): InboxDocumentOpenOptions | undefined {
+  const firstAnchored = conflict.bindings.find(
+    (b) => getBindingAnchorNodeId(b) || getBindingAnchorSelection(b)?.headingSlug,
+  );
+  const bindingAnchor = firstAnchored
+    ? resolveBindingDocumentOpenOptions(firstAnchored, extra)
+    : undefined;
+  const nodeId = conflict.nodeId ?? bindingAnchor?.nodeId;
+  const merged: InboxDocumentOpenOptions = {
+    ...bindingAnchor,
+    ...(nodeId ? { nodeId } : {}),
+    ...extra,
+  };
+  return merged.nodeId ||
+    merged.heading ||
+    merged.comment ||
+    merged.page ||
+    merged.annotation ||
+    merged.reviewDiff ||
+    merged.replace ||
+    merged.mode
+    ? merged
+    : undefined;
+}
+
 export function openInboxDocument(
   navigation: Pick<AppNavigationAdapter, "openDocument">,
   docId: DocumentId,

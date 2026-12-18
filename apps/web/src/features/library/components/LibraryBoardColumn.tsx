@@ -34,6 +34,7 @@ import {
 } from "../../shared/pragmatic-dnd.ts";
 import type { BuildLibraryDocMenuOptions } from "../hooks/useLibraryDocRowActions.ts";
 import { EntityContextMenu, type EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
+import { useAppNavigation } from "../../shell/navigation.ts";
 import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../../shared/task-presenters.ts";
 import { extractDocPriority, presentLibraryExcerpt, summarizeDocAde } from "../document-presenters.ts";
 import { DocAdeBadge } from "../LibrarySharedControls.tsx";
@@ -107,6 +108,7 @@ function DraggableBoardCard({
   readonly registerRef?: ((docId: DocumentId, el: HTMLElement | null) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
   const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -184,7 +186,13 @@ function DraggableBoardCard({
       onClick={(e) => onOpen(doc, e)}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || isImeReactKeyEvent(e)) return;
-        if (e.key === "Enter" || e.key === " ") {
+        if (e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          navigation.openSidePeek(doc.id);
+          return;
+        }
+        if (e.key === "Enter") {
           e.preventDefault();
           e.currentTarget.click();
         }

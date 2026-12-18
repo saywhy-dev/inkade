@@ -7,6 +7,7 @@ import {
   type WorkspaceGraphEdge,
   type WorkspaceGraphNode,
 } from "@inkade/core";
+import { initInkadeI18n, t } from "@inkade/i18n";
 import type React from "react";
 import { act } from "react";
 import {
@@ -22,6 +23,7 @@ import { computeGraphNeighbors } from "./graph-neighbors.ts";
 import { resolveGraphScope } from "./graph-scope.ts";
 import { GraphToolbar } from "./GraphToolbar.tsx";
 import { resolveGraphPrimaryNodeTarget } from "./graph-navigation.ts";
+import { buildGraphNodeContextMenuEntries } from "../../features/shell/EntityContextMenus.tsx";
 
 function makeNode(id: string, spaceId: string): WorkspaceGraphNode {
   return {
@@ -40,6 +42,7 @@ function makeNode(id: string, spaceId: string): WorkspaceGraphNode {
 describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, label backdrop)", () => {
   const prevWebGl2Descriptor = Object.getOwnPropertyDescriptor(globalThis, "WebGL2RenderingContext");
   let buildGraphSigmaOptions: typeof import("./graph-sigma.ts").buildGraphSigmaOptions;
+  let resolveGraphRestorableCamera: typeof import("../GraphPage.tsx").resolveGraphRestorableCamera;
   let harness: WebDomHarness | null = null;
 
   beforeAll(async () => {
@@ -62,6 +65,7 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
       });
     }
     ({ buildGraphSigmaOptions } = await import("./graph-sigma.ts"));
+    ({ resolveGraphRestorableCamera } = await import("../GraphPage.tsx"));
   });
 
   afterAll(() => {
@@ -388,6 +392,120 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
       expect(btnB?.hasAttribute("data-loading")).toBe(false);
       expect(btnB?.disabled).toBe(true);
     } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("guards Sigma camera restoration on matching layoutVersion, disables no-op primary open for custom entities, and omits mobile Split menu entry", async () => {
+    harness = installWebDomHarness({ url: "https://inkade.test/graph", locale: "en-US" });
+    initInkadeI18n("en-US");
+    const h = harness;
+    const camera = { x: 1.5, y: -2.25, ratio: 0.65, angle: 0.1 };
+    expect(
+      resolveGraphRestorableCamera(
+        {
+          kind: "graph",
+          camera,
+          scopeExpanded: true,
+          layoutVersion: "v1:3:doc_1,doc_2",
+        },
+        "v1:3:doc_1,doc_2",
+      ),
+    ).toEqual(camera);
+
+    expect(
+      resolveGraphRestorableCamera(
+        {
+          kind: "graph",
+          camera,
+          scopeExpanded: true,
+          layoutVersion: "v1:2:doc_1",
+        },
+        "v1:3:doc_1,doc_2",
+      ),
+    ).toBeUndefined();
+
+    const customNode: WorkspaceGraphNode = {
+      ...makeNode("custom_obj_1", "spc_res"),
+      id: "custom_obj_1",
+      entityType: "custom:note",
+      title: "Custom Graph Item",
+    };
+    expect(resolveGraphPrimaryNodeTarget(customNode)).toBeNull();
+
+    // Custom entity context menu omits open-primary; mobile document context menu (< lg -> onOpenSplit=undefined) omits open-split.
+    const customMenu = buildGraphNodeContextMenuEntries(
+      {
+        node: customNode,
+        onInspectNode: () => {},
+        onOpenPrimary: undefined,
+        onOpenSplit: undefined,
+      },
+      t,
+    );
+    expect(customMenu.some((entry) => entry.id === "open-primary")).toBe(false);
+    expect(customMenu.some((entry) => entry.id === "open-split")).toBe(false);
+
+    const docNode = makeNode("doc_menu_1", "spc_res");
+    const mobileDocMenu = buildGraphNodeContextMenuEntries(
+      {
+        node: docNode,
+        onInspectNode: () => {},
+        onOpenPrimary: () => {},
+        onOpenSplit: undefined,
+      },
+      t,
+    );
+    expect(mobileDocMenu.some((entry) => entry.id === "open-primary")).toBe(true);
+    expect(mobileDocMenu.some((entry) => entry.id === "open-split")).toBe(false);
+
+    const desktopDocMenu = buildGraphNodeContextMenuEntries(
+      {
+        node: docNode,
+        onInspectNode: () => {},
+        onOpenPrimary: () => {},
+        onOpenSplit: () => {},
+      },
+      t,
+    );
+    expect(desktopDocMenu.some((entry) => entry.id === "open-split")).toBe(true);
+
+    // GraphNodeDrawer disables primary open button for custom entities and prevents onOpenPrimary calls.
+    let primaryOpened = 0;
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(
+      <GraphNodeDrawer
+        buildNodeMenuItems={() => []}
+        directNeighbors={[]}
+        excerpt={null}
+        excerptPending={false}
+        kindLabels={{ outline: "Outline", article: "Article", clip: "Clip" }}
+        linkPending={false}
+        onClose={() => {}}
+        onLinkSemantic={() => {}}
+        onOpenPrimary={() => {
+          primaryOpened += 1;
+        }}
+        onOpenSplit={() => {}}
+        onSelectNode={() => {}}
+        selectedNode={customNode}
+        semanticNeighbors={[]}
+        spaceNameMap={new Map([[asSpaceId("spc_res"), "Research"]])}
+      />,
+      { container: h.container, queryClient },
+    );
+    try {
+      const openBtn = h.container.querySelector<HTMLButtonElement>(
+        '[data-testid="graph-drawer-open-primary"]',
+      );
+      expect(openBtn).not.toBeNull();
+      expect(openBtn?.disabled).toBe(true);
+      act(() => {
+        openBtn?.click();
+      });
+      expect(primaryOpened).toBe(0);
+    } finally {
+      await queryClient.cancelQueries();
       await handle.unmount();
     }
   });

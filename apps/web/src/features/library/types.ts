@@ -32,6 +32,7 @@ export interface LibraryHighlightsSummary {
 
 export interface LibraryViewUrlState {
   readonly view?: LibraryViewMode | undefined;
+  readonly boardGroup?: string | undefined;
   readonly sort?: DocumentSortField | undefined;
   readonly dir?: SortDirection | undefined;
   readonly kind?: "all" | DocumentKind | undefined;

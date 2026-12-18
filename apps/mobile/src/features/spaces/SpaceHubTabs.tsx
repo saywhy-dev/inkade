@@ -31,11 +31,11 @@ import {
   MobileTaskCheckbox,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import {
   buildMobileDocumentRoutePath,
-  buildMobileInboxRoutePath,
   buildMobileProjectRoutePath,
-  buildMobileTasksTabRoutePath,
+  buildMobileTaskRoutePath,
 } from "../../shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
@@ -239,7 +239,7 @@ export function SpaceHubTasksTab({
               trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
               onPress={() => {
                 void triggerSelectionHaptic(hapticsEnabled);
-                router.push(buildMobileTasksTabRoutePath({ taskId: task.id }));
+                router.push(buildMobileTaskRoutePath(task.id));
               }}
             />
           );
@@ -403,7 +403,7 @@ export function SpaceHubCollabTab({
         title={t("spaceHub.emptyCollabTitle")}
         description={t("spaceHub.emptyCollabDesc")}
         actionLabel={t("spaceHub.viewSpaceAiActivity")}
-        onAction={() => router.push(buildMobileInboxRoutePath())}
+        onAction={() => navigateToTab(router, "inbox")}
         icon={<StarsMinimalisticIcon size={24} color={theme.colors.mutedForeground} />}
       />
     );
@@ -424,7 +424,7 @@ export function SpaceHubCollabTab({
           size="compact"
           label={t("spaceHub.viewSpaceAiActivity")}
           icon={<StarsMinimalisticIcon size={15} color={theme.colors.actionTint} />}
-          onPress={() => router.push(buildMobileInboxRoutePath())}
+          onPress={() => navigateToTab(router, "inbox")}
         />
       </View>
 
@@ -452,7 +452,7 @@ export function SpaceHubCollabTab({
                 router.push(buildMobileProjectRoutePath(asProjectId(group.entityId)));
                 return;
               }
-              router.push(buildMobileTasksTabRoutePath({ taskId: group.entityId }));
+              router.push(buildMobileTaskRoutePath(group.entityId));
             }}
           />
 
@@ -468,7 +468,7 @@ export function SpaceHubCollabTab({
               showDivider={false}
               onPress={() => {
                 void triggerSelectionHaptic(hapticsEnabled);
-                router.push(buildMobileInboxRoutePath({ threadId: thread.id }));
+                navigateToTab(router, "inbox", { threadId: thread.id });
               }}
             />
           ))}
@@ -499,8 +499,7 @@ export function SpaceHubCollabTab({
                     return;
                   }
                   router.push(
-                    buildMobileTasksTabRoutePath({
-                      taskId: group.entityId,
+                    buildMobileTaskRoutePath(group.entityId, {
                       commentId: comment.id,
                     }),
                   );

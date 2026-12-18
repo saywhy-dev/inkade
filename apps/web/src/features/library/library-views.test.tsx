@@ -4,6 +4,7 @@ import {
   asDocumentId,
   asEntityCommentId,
   asEntityPropertySchemaId,
+  asSavedViewId,
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
@@ -11,6 +12,7 @@ import {
   type DocumentSummary,
   type EntityCommentListItem,
   type PropertyFieldDefinition,
+  type SavedView,
   type Space,
 } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
@@ -27,6 +29,7 @@ import {
   makeTestBinding,
   makeTestDoc,
   makeTestSpace,
+  WEB_TEST_ISO,
 } from "../../test-utils/factories.ts";
 import {
   createTestQueryClient,
@@ -709,6 +712,136 @@ describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive
       expect(card?.textContent).not.toContain("P1");
       expect(card?.textContent).toContain("1 session");
     } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("hydrates boardGroup from URL state, syncs boardGroup changes, and lets explicit SavedView override URL boardGroup", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_board_sv"), name: "Board SV Space" });
+    const docs: DocumentSummary[] = [
+      {
+        ...makeTestDoc({
+          id: asDocumentId("doc_sv_1"),
+          spaceId: space.id,
+          title: "Priority One Draft",
+        }),
+        properties: { priority: "p1", status: "draft" },
+      },
+      {
+        ...makeTestDoc({
+          id: asDocumentId("doc_sv_2"),
+          spaceId: space.id,
+          title: "Priority Three Done",
+        }),
+        properties: { priority: "p3", status: "done" },
+      },
+    ];
+    const savedView: SavedView = {
+      id: asSavedViewId("view_board_status"),
+      workspaceId: asWorkspaceId("ws_default"),
+      targetEntityType: "document",
+      name: "Status Board",
+      filter: { viewMode: "board" },
+      displayMode: "board",
+      groupByField: "status",
+      visibleColumns: null,
+      columnWidths: null,
+      sortRules: null,
+      sortOrder: 0,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [space]);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), [
+      {
+        id: asEntityPropertySchemaId("eps_board_sv"),
+        workspaceId: asWorkspaceId("ws_default"),
+        spaceId: space.id,
+        entityType: "document",
+        scopeType: "space",
+        scopeId: space.id,
+        fields: SAMPLE_SCHEMA_FIELDS,
+        schemaVersion: 1,
+        updatedAt: WEB_TEST_ISO,
+      },
+    ]);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
+    queryClient.setQueryData(inkadeQueryKeys.savedViews(), [savedView]);
+
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/documents")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ documents: docs, total: docs.length, hasMore: false }), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.includes("/api/v1/saved-views")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ savedViews: [savedView] }), { status: 200 }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+
+    const patches: Array<Partial<LibraryViewUrlState>> = [];
+    function BoardUrlProbe({ activeViewId }: { readonly activeViewId?: SavedView["id"] | undefined }) {
+      const [urlState, setUrlState] = useState<LibraryViewUrlState>({
+        view: "board",
+        boardGroup: "priority",
+      });
+      return (
+        <DocumentListView
+          activeViewId={activeViewId}
+          onUrlStateChange={(patch) => {
+            patches.push(patch);
+            setUrlState((prev) => ({ ...prev, ...patch }));
+          }}
+          urlState={urlState}
+        />
+      );
+    }
+
+    const handle = await renderWithApp(<BoardUrlProbe />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="board-column-p1"]'),
+        { label: "board hydrates priority columns from URL boardGroup" },
+      );
+      expect(harness.container.querySelector('[data-testid="board-column-p3"]')).not.toBeNull();
+      expect(harness.container.querySelector('[data-testid="board-column-draft"]')).toBeNull();
+
+      // Applying an explicit SavedView overrides URL boardGroup with the saved view's groupByField
+      await handle.rerender(<BoardUrlProbe activeViewId={savedView.id} />);
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="board-column-draft"]'),
+        { label: "saved view groupByField=status overrides URL boardGroup=priority" },
+      );
+      expect(harness.container.querySelector('[data-testid="board-column-done"]')).not.toBeNull();
+      expect(harness.container.querySelector('[data-testid="board-column-p1"]')).toBeNull();
+
+      // Clearing activeViewId returns control cleanly to URL boardGroup
+      await handle.rerender(<BoardUrlProbe />);
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="board-column-p1"]'),
+        { label: "returning from saved view restores URL boardGroup=priority" },
+      );
+      expect(patches).toEqual([]);
+    } finally {
+      await queryClient.cancelQueries();
       await handle.unmount();
     }
   });

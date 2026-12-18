@@ -193,6 +193,7 @@ export function useDailyWorkspace({
     allDocs: queries.allDocsQuery.data ?? [],
     setFocusRailOpen: ui.setFocusRailOpen,
     serendipitySectionRef,
+    urlView: urlState?.view,
   });
 
   const [detailTaskId, setDetailTaskId] = useState<TaskId | null>(null);
@@ -260,7 +261,10 @@ export function useDailyWorkspace({
   const todayStr = getTodayDailyDate();
   return {
     t, locale, navigation, isReadOnly, isCompact: compact || environment.density === "compact",
-    activeDate, todayStr, relBadge: getRelativeDailyBadge(activeDate, todayStr),
+    activeDate,
+    todayStr,
+    relBadge: getRelativeDailyBadge(activeDate, todayStr),
+    hasExplicitFocusTarget: Boolean(effectiveFocusNodeId || focusCommentId || focusHeading),
     isToday: activeDate === todayStr, reviewedAt: getDailyReviewedAt(queries.dailyDoc),
     ...ui, ...interactions, serendipitySectionRef,
     dailyQuery: queries.dailyQuery, summaryQuery: queries.summaryQuery, whoamiQuery: queries.whoamiQuery,

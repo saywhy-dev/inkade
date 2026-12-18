@@ -235,9 +235,11 @@ function isPersistedBoardGroup(
 }
 
 function buildSavedViewNavigationPatch(
+  viewId: SavedViewId,
   restored: ReturnType<typeof deserializeSavedViewTaskFilter>,
 ): Partial<TasksViewUrlState> {
   return {
+    viewId,
     view: restored.viewMode,
     boardGroup: isPersistedBoardGroup(restored.boardGroup) ? restored.boardGroup : undefined,
     group: restored.group,
@@ -271,6 +273,7 @@ function useTaskSavedViewActions({
           tasks: { viewMode: "list", boardGroupBy: "schedule", groupFilter: "today", statusFilter: "open" },
         });
         onUrlStateChange?.({
+          viewId: undefined,
           view: "list",
           boardGroup: "schedule",
           group: "today",
@@ -303,7 +306,7 @@ function useTaskSavedViewActions({
           },
         });
       }
-      onUrlStateChange?.(buildSavedViewNavigationPatch(restored));
+      onUrlStateChange?.(buildSavedViewNavigationPatch(view.id, restored));
       return restored.filterRules;
     },
     [display, onUrlStateChange, setActiveSavedViewId, setLocalFilters],
@@ -314,6 +317,7 @@ function useTaskSavedViewActions({
     setLocalFilters(DEFAULT_TASK_FILTER_STATE);
     display.updatePreferences({ tasks: { groupFilter: "all", statusFilter: "open" } });
     onUrlStateChange?.({
+      viewId: undefined,
       group: "all",
       status: "open",
       filter: undefined,
@@ -336,10 +340,33 @@ export function useTasksFilterAndUrlState({
   "initialViewMode" | "urlState" | "onUrlStateChange" | "embedded" | "lockedProjectId" | "lockedSpaceId"
 >) {
   const display = useTasksDisplayModeState({ initialViewMode, urlState, onUrlStateChange, embedded });
-  const [activeSavedViewId, setActiveSavedViewId] = useState<SavedViewId | null>(null);
+  const isUrlControlled = Boolean(onUrlStateChange);
+  const [localSavedViewId, setLocalSavedViewId] = useState<SavedViewId | null>(
+    () => urlState?.viewId ?? null,
+  );
+  const [localAgendaDate, setLocalAgendaDate] = useState<string | undefined>(
+    () => urlState?.agendaDate,
+  );
+  const activeSavedViewId: SavedViewId | null = isUrlControlled
+    ? (urlState?.viewId ?? null)
+    : localSavedViewId;
+  const agendaDate: string | undefined = isUrlControlled ? urlState?.agendaDate : localAgendaDate;
+  const setActiveSavedViewId = useCallback(
+    (viewId: SavedViewId | null) => {
+      setLocalSavedViewId(viewId);
+      onUrlStateChange?.({ viewId: viewId ?? undefined });
+    },
+    [onUrlStateChange],
+  );
+  const setAgendaDate = useCallback(
+    (next: string | undefined) => {
+      setLocalAgendaDate(next);
+      onUrlStateChange?.({ agendaDate: next });
+    },
+    [onUrlStateChange],
+  );
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
 
-  const isUrlControlled = Boolean(onUrlStateChange);
   const [localFilters, setLocalFilters] = useState<TaskFilterState>(() => ({
     status: display.statusFilter,
     statusId: urlState?.statusId ?? null,
@@ -381,7 +408,7 @@ export function useTasksFilterAndUrlState({
   const { applyTaskSavedView, clearAllTaskFilters } = useTaskSavedViewActions({
     display,
     onUrlStateChange,
-    setActiveSavedViewId,
+    setActiveSavedViewId: setLocalSavedViewId,
     setLocalFilters,
   });
 
@@ -400,6 +427,8 @@ export function useTasksFilterAndUrlState({
       setFilterPopoverOpen,
       activeSavedViewId,
       setActiveSavedViewId,
+      agendaDate,
+      setAgendaDate,
       applyTaskSavedView,
       clearAllTaskFilters,
     }),
@@ -410,6 +439,9 @@ export function useTasksFilterAndUrlState({
       fieldSetters,
       filterPopoverOpen,
       activeSavedViewId,
+      setActiveSavedViewId,
+      agendaDate,
+      setAgendaDate,
       applyTaskSavedView,
       clearAllTaskFilters,
     ],

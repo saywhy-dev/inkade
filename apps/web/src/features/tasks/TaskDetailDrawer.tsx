@@ -49,8 +49,11 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAppNavigation } from "../shell/navigation.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import {
+  useAppNavigation,
+  useOptionalRouterPeekLocation,
+} from "../shell/navigation.ts";
+import { parseSidePeekDocParam } from "../shell/route-search.ts";
 import { TaskDetailCommentsSection } from "./components/TaskDetailCommentsSection.tsx";
 import { TaskDetailHeader } from "./components/TaskDetailHeader.tsx";
 import { TaskDetailLinksAndProperties } from "./components/TaskDetailLinksAndProperties.tsx";
@@ -226,7 +229,6 @@ function TaskDetailDrawerBody({
   blockedTaskId,
   onClearBlocked,
   onOpenChange,
-  onOpenDocument,
   onOpenBinding,
   onSelectSubtask,
   openLinkedDoc,
@@ -249,7 +251,6 @@ function TaskDetailDrawerBody({
   readonly blockedTaskId: TaskId | null;
   readonly onClearBlocked: () => void;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onSelectSubtask?: ((subtask: TaskRecord) => void) | undefined;
   readonly openLinkedDoc: (docId: DocumentId) => void;
@@ -297,7 +298,7 @@ function TaskDetailDrawerBody({
           {autosave.actionError}
         </InlineCallout>
       ) : null}
-      <TaskDetailTitleField onBlur={autosave.flushPendingTextEdits} onChange={autosave.updateTitleDraft} onFocusNote={() => noteComposerRef.current?.focus()} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} task={task} titleDraft={autosave.titleDraft} workspaceDocs={workspaceDocs} />
+      <TaskDetailTitleField onBlur={autosave.flushPendingTextEdits} onChange={autosave.updateTitleDraft} onFocusNote={() => noteComposerRef.current?.focus()} onOpenDocument={openLinkedDoc} readonly={readonly} spaces={spaces} task={task} titleDraft={autosave.titleDraft} workspaceDocs={workspaceDocs} />
       <TaskDetailPropertyStrip
         durationDraft={autosave.durationDraft} dueDateDraft={autosave.dueDateDraft}
         onDeadlineChange={(nextDue) => autosave.applyDiscretePatch({ dueDate: nextDue || null })}
@@ -312,7 +313,7 @@ function TaskDetailDrawerBody({
         statusIdDraft={autosave.statusIdDraft ?? task.statusId} task={task} todayDate={todayDate} workflowStates={workflowStates}
       />
       <TaskLinkedDocumentsStrip linkedDocs={linkedDocs} onOpen={openLinkedDoc} onSidePeek={openDocInSidePeek} />
-      <TaskDetailNotesPanel noteComposerRef={noteComposerRef} noteDraft={autosave.noteDraft} onBlurNote={autosave.flushPendingTextEdits} onChangeNote={(md) => autosave.updateNoteDraft(md)} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} taskId={task.id} workspaceDocs={workspaceDocs} />
+      <TaskDetailNotesPanel noteComposerRef={noteComposerRef} noteDraft={autosave.noteDraft} onBlurNote={autosave.flushPendingTextEdits} onChangeNote={(md) => autosave.updateNoteDraft(md)} onOpenDocument={openLinkedDoc} readonly={readonly} spaces={spaces} taskId={task.id} workspaceDocs={workspaceDocs} />
       <TaskDetailSubtasksSection fallbackSubtasks={subtasks} onSelectSubtask={onSelectSubtask} readonly={readonly} task={task} />
       <TaskTrackingChip readonly={readonly} task={task} />
       <section className="flex flex-col gap-2" data-testid="task-more-properties-section" ref={morePropertiesSectionRef}>
@@ -379,6 +380,9 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
     finalFocus,
   } = props;
   const navigation = useAppNavigation();
+  const { peekRaw } = useOptionalRouterPeekLocation();
+  const hasSidePeekOpen = parseSidePeekDocParam(peekRaw).status !== "none";
+  const effectiveOpen = open && !hasSidePeekOpen;
   const { t } = useInkadeTranslation();
   const [blockedTaskId, setBlockedTaskId] = useState<TaskId | null>(null);
   const closingRef = useRef(false);
@@ -438,7 +442,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
       );
     }
     return (
-      <Drawer onOpenChange={handleDrawerOpenChange} open={open} side="right">
+      <Drawer onOpenChange={handleDrawerOpenChange} open={effectiveOpen} side="right">
         <DrawerPopup className="min-w-0 max-sm:w-full max-sm:max-w-full sm:max-w-[540px]" showCloseButton side="right">
           <DrawerPanel className="flex min-w-0 flex-col gap-4 pt-8">
             {loading ? (
@@ -503,21 +507,25 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
 
   const openLinkedDoc = (docId: DocumentId): void => {
     autosave.flushPendingTextEdits();
-    onOpenDocument?.(docId);
-    navigation.openDocument(docId);
+    if (onOpenDocument) {
+      onOpenDocument(docId);
+      return;
+    }
+    navigation.openSidePeek(docId);
   };
   const openDocInSidePeek = (docId: DocumentId): void => {
     autosave.flushPendingTextEdits();
-    useWorkspaceShellStore.getState().openSidePeek(docId);
+    navigation.openSidePeek(docId);
   };
 
   return (
     <>
-    <Drawer onOpenChange={handleDrawerOpenChange} open={open} side="right">
+    <Drawer onOpenChange={handleDrawerOpenChange} open={effectiveOpen} side="right">
       <DrawerPopup className="min-w-0 max-sm:w-full max-sm:max-w-full sm:max-w-[540px]" finalFocus={finalFocus} showCloseButton side="right">
         <TaskDetailHeader
           canConvertNote={Boolean(onConvertNoteToDoc && autosave.noteDraft.trim().length > 0)}
           convertingNoteToDoc={convertingNoteToDoc}
+          onBack={onBackToSource}
           onBeforeNavigate={autosave.flushPendingTextEdits}
           onConvertNoteToDoc={onConvertNoteToDoc ? autosave.handleConvertNote : undefined}
           onDispatchAde={onDispatchAde}
@@ -530,6 +538,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
                 }
               : undefined
           }
+          onOpenSpace={(spaceId) => navigation.openSpace(spaceId)}
           onRequestDelete={onDelete ? autosave.requestDelete : undefined}
           onRetrySave={autosave.flushPendingTextEdits} onToggleComplete={onToggleComplete} parentTask={resolvedParentTask} pending={pending}
           project={project} readonly={readonly} saveIndicator={autosave.saveIndicator} space={space} task={task} workflowState={workflowState}
@@ -546,7 +555,6 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
           onClearBlocked={() => setBlockedTaskId(null)}
           onOpenBinding={onOpenBinding}
           onOpenChange={onOpenChange}
-          onOpenDocument={onOpenDocument}
           onSelectSubtask={onSelectSubtask}
           openDocInSidePeek={openDocInSidePeek}
           openLinkedDoc={openLinkedDoc}

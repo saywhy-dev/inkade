@@ -82,7 +82,7 @@ export function SettingsPage({ section }: SettingsPageProps): React.ReactElement
   return (
     <SettingsLayout activeSection={activeSection} track={track}>
       {renderSettingsSection(activeSection, (next) => {
-        void navigate({ to: "/settings/$section", params: { section: next } });
+        void navigate({ to: "/settings/$section", params: { section: next }, replace: true });
       })}
     </SettingsLayout>
   );

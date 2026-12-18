@@ -15,6 +15,7 @@ export interface InboxViewUrlState {
   readonly q?: string | undefined;
   readonly item?: string | undefined;
   readonly filter?: string | undefined;
+  readonly unreadOnly?: boolean | undefined;
 }
 
 export interface InboxViewProps {

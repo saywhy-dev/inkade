@@ -8,6 +8,11 @@ import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { resolveWidthContainerClass, type WidthScope } from "../shell/geometry.ts";
 import {
+  buildCurrentRouteRestoreKey,
+  useRegisterRouteSnapshotCapturer,
+  useWorkspaceListReturnRestore,
+} from "../shell/useWorkspaceListReturnRestore.ts";
+import {
   UnifiedFilterChipsBar,
   UnifiedFilterTrigger,
 } from "../shell/UnifiedFilterBuilder.tsx";
@@ -87,7 +92,7 @@ function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): 
         onOpenChange={(open) => {
           if (!open) state.setDetailTaskId(null);
         }}
-        onOpenDocument={(docId) => navigation.openDocument(docId)}
+        onOpenDocument={(docId) => navigation.openSidePeek(docId)}
         onSave={async (task, patch) => {
           await state.updateDetailMutation.mutateAsync({ task, patch });
         }}
@@ -123,10 +128,14 @@ function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): 
 function TasksViewMainBody({
   state,
   scrollToTaskIdRef,
+  listScrollRef,
+  boardTrackRef,
   widthScope,
 }: {
   readonly state: TasksWorkspaceState;
   readonly scrollToTaskIdRef: React.MutableRefObject<((taskId: TaskId) => void) | null>;
+  readonly listScrollRef: React.RefObject<HTMLDivElement | null>;
+  readonly boardTrackRef: React.RefObject<HTMLDivElement | null>;
   readonly widthScope?: WidthScope | undefined;
 }): React.ReactElement {
   const resolvedScope: WidthScope = widthScope ??
@@ -138,7 +147,12 @@ function TasksViewMainBody({
       className={`flex min-h-0 w-full flex-1 flex-col overflow-hidden pb-0 ${state.viewMode === "agenda" ? "gap-0 px-0 pt-0" : "gap-2.5 px-4 pt-3 lg:px-6"} ${resolveWidthContainerClass(resolvedScope)}`}
       data-testid="tasks-body-container"
     >
-      <TasksWorkspaceContent scrollToTaskIdRef={scrollToTaskIdRef} state={state} />
+      <TasksWorkspaceContent
+        boardTrackRef={boardTrackRef}
+        listScrollRef={listScrollRef}
+        scrollToTaskIdRef={scrollToTaskIdRef}
+        state={state}
+      />
 
       {!state.isReadOnly && state.selectedBatchIds.size > 0 ? (
         <TasksBulkActionBar
@@ -167,16 +181,50 @@ interface TasksViewModel {
   readonly state: TasksWorkspaceState;
   readonly filterModel: ReturnType<typeof useTasksUnifiedFilterModel>;
   readonly scrollToTaskIdRef: React.MutableRefObject<((taskId: TaskId) => void) | null>;
+  readonly listScrollRef: React.RefObject<HTMLDivElement | null>;
+  readonly boardTrackRef: React.RefObject<HTMLDivElement | null>;
   readonly saveViewOpen: boolean;
   readonly setSaveViewOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 function useTasksViewModel(props: TasksViewProps): TasksViewModel {
   const scrollToTaskIdRef = useRef<((taskId: TaskId) => void) | null>(null);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const boardTrackRef = useRef<HTMLDivElement | null>(null);
   const [saveViewOpen, setSaveViewOpen] = useState(false);
   const state = useTasksWorkspace({ ...props, scrollToTaskIdRef });
   const filterModel = useTasksUnifiedFilterModel(state);
   useTaskFocusRequest(state.setDetailTaskId);
+
+  const restoreKey = state.embeddedInSpaceHub ? "" : buildCurrentRouteRestoreKey();
+  useRegisterRouteSnapshotCapturer(restoreKey, () => {
+    if (state.viewMode === "list") {
+      return {
+        kind: "list",
+        scrollTop: listScrollRef.current?.scrollTop ?? 0,
+        anchorId: state.selectedTaskId,
+      };
+    }
+    if (state.viewMode === "board") {
+      return {
+        kind: "list",
+        scrollTop: boardTrackRef.current?.scrollTop ?? 0,
+        scrollLeft: boardTrackRef.current?.scrollLeft ?? 0,
+        anchorId: state.selectedTaskId,
+      };
+    }
+    return null;
+  });
+  useWorkspaceListReturnRestore({
+    restoreKey,
+    isReady:
+      !state.isTasksPending &&
+      (state.viewMode === "board" || (state.viewMode === "list" && state.filteredTasks.length > 0)),
+    getScrollContainer: () =>
+      state.viewMode === "board" ? boardTrackRef.current : listScrollRef.current,
+    getItemElement: (id) => state.rowRefs.current.get(id as TaskId) ?? null,
+    onScrollToItem: (id) => scrollToTaskIdRef.current?.(id as TaskId),
+  });
 
   const { clearBatchSelection, viewMode } = state;
   const prevViewModeRef = useRef(viewMode);
@@ -188,7 +236,15 @@ function useTasksViewModel(props: TasksViewProps): TasksViewModel {
     }
   }, [clearBatchSelection, viewMode]);
 
-  return { state, filterModel, scrollToTaskIdRef, saveViewOpen, setSaveViewOpen };
+  return {
+    state,
+    filterModel,
+    scrollToTaskIdRef,
+    listScrollRef,
+    boardTrackRef,
+    saveViewOpen,
+    setSaveViewOpen,
+  };
 }
 
 function TasksWorkspaceBody({
@@ -198,7 +254,7 @@ function TasksWorkspaceBody({
   readonly model: TasksViewModel;
   readonly widthScope?: WidthScope | undefined;
 }): React.ReactElement {
-  const { state, filterModel, saveViewOpen, scrollToTaskIdRef, setSaveViewOpen } = model;
+  const { state, filterModel, saveViewOpen, scrollToTaskIdRef, listScrollRef, boardTrackRef, setSaveViewOpen } = model;
   const { t } = state;
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
@@ -211,7 +267,13 @@ function TasksWorkspaceBody({
         saveViewPending={state.createTaskSavedViewMutation.isPending}
         testId="tasks-active-filter-chips"
       />
-      <TasksViewMainBody scrollToTaskIdRef={scrollToTaskIdRef} state={state} widthScope={widthScope} />
+      <TasksViewMainBody
+        boardTrackRef={boardTrackRef}
+        listScrollRef={listScrollRef}
+        scrollToTaskIdRef={scrollToTaskIdRef}
+        state={state}
+        widthScope={widthScope}
+      />
       <SavedViewCreateDialog
         description={t("tasks.savedViewNameDesc")}
         namePlaceholder={t("tasks.savedViewNamePlaceholder")}

@@ -13,7 +13,11 @@ import { InboxBindingOutcomeView } from "./InboxBindingOutcomeView.tsx";
 import { InboxBlockingQuestionView } from "./InboxBlockingQuestionView.tsx";
 import { InboxBriefingFailedView } from "./InboxBriefingFailedView.tsx";
 import { InboxConflictView } from "./InboxConflictView.tsx";
-import { resolveBindingTargetDoc, getConflictDocumentId } from "./inbox-binding-helpers.ts";
+import {
+  resolveBindingTargetDoc,
+  getConflictDocumentId,
+  type InboxDocumentOpenOptions,
+} from "./inbox-binding-helpers.ts";
 import type { ExceptionInboxEntry } from "./inbox-kind-registry.ts";
 
 export interface InboxThreadDetailProps {
@@ -23,12 +27,12 @@ export interface InboxThreadDetailProps {
   readonly metaControls: React.ReactNode;
   readonly isReadOnly?: boolean | undefined;
   readonly onBackToQueue: () => void;
-  readonly onOpenDocument: (docId: DocumentId) => void;
-  readonly onOpenDocumentDiff?: ((docId: DocumentId) => void) | undefined;
+  readonly onOpenDocument: (docId: DocumentId, options?: InboxDocumentOpenOptions) => void;
+  readonly onOpenDocumentDiff?: ((docId: DocumentId, options?: InboxDocumentOpenOptions) => void) | undefined;
   readonly onOpenEntityTarget?:
     | ((
         target: AdeThreadBinding["target"],
-        docOptions?: { readonly reviewDiff?: boolean | undefined },
+        docOptions?: InboxDocumentOpenOptions,
       ) => void)
     | undefined;
   readonly approvePending: boolean;

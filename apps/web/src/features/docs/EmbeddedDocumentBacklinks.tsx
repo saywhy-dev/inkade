@@ -26,7 +26,7 @@ import {
 import { ChevronRightIcon, Link2Icon, SidebarRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { useAppNavigation } from "../shell/navigation.ts";
 import {
   BacklinksPanel,
   type BacklinkSourceNodeSummary,
@@ -195,12 +195,18 @@ function EmbeddedRelationsHeader({
   relatedCount,
   totalCount,
   canExpand,
+  peekOnClick,
+  showPeekToggle,
+  onTogglePeek,
 }: {
   readonly expanded: boolean;
   readonly backlinkCount: number;
   readonly relatedCount: number;
   readonly totalCount: number;
   readonly canExpand: boolean;
+  readonly peekOnClick: boolean;
+  readonly showPeekToggle: boolean;
+  readonly onTogglePeek: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const relatedTitle = useRelatedNotesTitle();
@@ -223,21 +229,37 @@ function EmbeddedRelationsHeader({
           </span>
         ) : null}
       </div>
-      {canExpand || expanded ? (
-        <CollapsibleTrigger
-          render={
-            <button
-              aria-label={t("inspector.relatedInlineToggleAria")}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-              data-testid="embedded-relations-toggle"
-              type="button"
-            />
-          }
-        >
-          <span>{t("inspector.relatedInlineToggleAria")}</span>
-          <ChevronRightIcon className={cn("size-3.5 transition-transform", expanded && "rotate-90")} />
-        </CollapsibleTrigger>
-      ) : null}
+      <div className="flex shrink-0 items-center gap-1">
+        {showPeekToggle ? (
+          <Button
+            aria-pressed={peekOnClick}
+            className="gap-1 text-xs"
+            data-testid="backlinks-side-peek-toggle"
+            onClick={onTogglePeek}
+            size="xs"
+            type="button"
+            variant={peekOnClick ? "secondary" : "ghost"}
+          >
+            <SidebarRightIcon className="size-3.5" />
+            <span>{t("document.openInSidePeek")}</span>
+          </Button>
+        ) : null}
+        {canExpand || expanded ? (
+          <CollapsibleTrigger
+            render={
+              <button
+                aria-label={t("inspector.relatedInlineToggleAria")}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                data-testid="embedded-relations-toggle"
+                type="button"
+              />
+            }
+          >
+            <span>{t("inspector.relatedInlineToggleAria")}</span>
+            <ChevronRightIcon className={cn("size-3.5 transition-transform", expanded && "rotate-90")} />
+          </CollapsibleTrigger>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -257,6 +279,7 @@ export function EmbeddedDocumentBacklinks({
   onNavigate,
 }: EmbeddedDocumentBacklinksProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
   const [expanded, setExpanded] = useState(false);
   const handleExpandedChange = (nextExpanded: boolean): void => {
     setExpanded(nextExpanded);
@@ -270,7 +293,7 @@ export function EmbeddedDocumentBacklinks({
 
   const handleBacklinkNavigate = (sourceDocumentId: DocumentId, sourceNodeId: OutlineNodeId | null) => {
     if (peekOnClick) {
-      useWorkspaceShellStore.getState().openSidePeek(sourceDocumentId);
+      navigation.openSidePeek(sourceDocumentId);
       return;
     }
     onNavigate(sourceDocumentId, sourceNodeId);
@@ -283,7 +306,10 @@ export function EmbeddedDocumentBacklinks({
           backlinkCount={links.length}
           canExpand={canExpand}
           expanded={expanded}
+          onTogglePeek={() => setPeekOnClick((prev) => !prev)}
+          peekOnClick={peekOnClick}
           relatedCount={orderedRelatedDocs.length}
+          showPeekToggle={links.length > 0 || orderedRelatedDocs.length > 0}
           totalCount={totalCount}
         />
 
@@ -300,7 +326,7 @@ export function EmbeddedDocumentBacklinks({
               activeTags={doc.tags}
               backlinkDocumentIds={backlinkDocumentIds}
               limit={expanded ? orderedRelatedDocs.length : INLINE_RELATED_LIMIT}
-              onOpen={(documentId) => onNavigate(documentId, null)}
+              onOpen={(documentId) => handleBacklinkNavigate(documentId, null)}
               relatedDocs={orderedRelatedDocs}
               testIdPrefix="embedded-related-inline"
             />
@@ -309,22 +335,6 @@ export function EmbeddedDocumentBacklinks({
 
         {links.length > 0 || mentions.length > 0 ? (
           <CollapsibleContent className="pt-3">
-            {links.length > 0 ? (
-              <div className="mb-2 flex justify-end">
-                <Button
-                  aria-pressed={peekOnClick}
-                  className="gap-1 text-xs"
-                  data-testid="backlinks-side-peek-toggle"
-                  onClick={() => setPeekOnClick((prev) => !prev)}
-                  size="xs"
-                  type="button"
-                  variant={peekOnClick ? "secondary" : "ghost"}
-                >
-                  <SidebarRightIcon className="size-3.5" />
-                  <span>{t("document.openInSidePeek")}</span>
-                </Button>
-              </div>
-            ) : null}
             <BacklinksPanel
               linkingMentionKey={linkingMentionKey}
               links={links}

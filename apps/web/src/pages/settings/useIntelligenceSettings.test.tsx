@@ -307,7 +307,7 @@ describe("useIntelligenceSettings instant AI toggle", () => {
   it("registers an unsaved-changes blocker while AI gateway credentials are dirty", async () => {
     const requests: RecordedFetch[] = [];
     const container = await mountSettings(requests);
-    expect(useWorkspaceShellStore.getState().activeUnsavedBlocker.shouldBlock).toBe(false);
+    expect(useWorkspaceShellStore.getState().unsavedBlockers.settings?.shouldBlock ?? false).toBe(false);
 
     const baseUrlInput = container.querySelector<HTMLInputElement>(
       'input[aria-label="Base URL"]',
@@ -315,9 +315,9 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     await setInput(baseUrlInput!, "https://dirty-leave.example.com/v1");
     await flushUi(4);
 
-    const blocker = useWorkspaceShellStore.getState().activeUnsavedBlocker;
-    expect(blocker.shouldBlock).toBe(true);
-    expect(blocker.confirmMessage).toContain("unsaved AI gateway");
+    const blocker = useWorkspaceShellStore.getState().unsavedBlockers.settings;
+    expect(blocker?.shouldBlock).toBe(true);
+    expect(blocker?.confirmMessage).toContain("unsaved AI gateway");
   });
 
   it("collapses AI gateway when disabled, reveals external embedding inputs only for non-local providers, and folds tech diagnostics in SettingsDisclosure", async () => {

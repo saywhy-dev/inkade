@@ -1,5 +1,10 @@
 import {
+  asEntityCommentId,
+  asOutlineNodeId,
+  ID_PREFIXES,
+  isPrefixedId,
   resolveDocumentDisplayTitle,
+  safeDecodeUriComponent,
   type DocumentId,
   type DocumentSummary,
   type OutlineNodeId,
@@ -8,7 +13,7 @@ import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useCallback } from "react";
-import { useAppNavigation } from "../shell/navigation.ts";
+import { useAppNavigation, useIsInsideSidePeek } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -30,6 +35,7 @@ export function useDocumentMirrorAndLinks({
 }: UseDocumentMirrorAndLinksOptions) {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
+  const insideSidePeek = useIsInsideSidePeek();
 
   const {
     handleSearchWorkspaceNodes,
@@ -62,7 +68,10 @@ export function useDocumentMirrorAndLinks({
 
   const handleOpenWikilink = useCallback(
     (targetSlugOrTitle: string, event?: MouseEvent | React.MouseEvent): void => {
-      const clean = targetSlugOrTitle.split("#")[0]?.trim() ?? "";
+      const hashIdx = targetSlugOrTitle.indexOf("#");
+      const clean = (hashIdx >= 0 ? targetSlugOrTitle.slice(0, hashIdx) : targetSlugOrTitle).trim();
+      const rawFragment = hashIdx >= 0 ? targetSlugOrTitle.slice(hashIdx + 1).trim() : "";
+      const fragment = rawFragment ? safeDecodeUriComponent(rawFragment) : "";
       const matched = findWorkspaceDocByTarget(workspaceDocs, clean, (d) =>
         resolveDocumentDisplayTitle(d),
       );
@@ -71,12 +80,23 @@ export function useDocumentMirrorAndLinks({
           useWorkspaceShellStore.getState().openSplitDocument(matched.id);
           return;
         }
-        navigation.openDocument(matched.id);
+        if (insideSidePeek) {
+          navigation.openSidePeek(matched.id, { drillDown: true });
+          return;
+        }
+        const anchorOptions = fragment
+          ? isPrefixedId(ID_PREFIXES.outlineNode, fragment)
+            ? { nodeId: asOutlineNodeId(fragment) }
+            : isPrefixedId(ID_PREFIXES.entityComment, fragment)
+              ? { comment: asEntityCommentId(fragment) }
+              : { heading: fragment }
+          : undefined;
+        navigation.openDocument(matched.id, anchorOptions);
       } else {
         inkadeNotifier.error(t("document.referencedDocNotFound", { target: targetSlugOrTitle }));
       }
     },
-    [isLgUp, navigation, t, workspaceDocs],
+    [insideSidePeek, isLgUp, navigation, t, workspaceDocs],
   );
 
   return {

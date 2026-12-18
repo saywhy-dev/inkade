@@ -1,12 +1,17 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { asDocumentId, asSavedViewId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asSavedViewId, asSpaceId, asTaskId } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import {
   dailySearchSchema,
   docDetailSearchSchema,
   docNewSearchSchema,
+  inboxSearchSchema,
   librarySearchSchema,
+  preserveWorkspaceOverlaySearch,
+  projectDetailSearchSchema,
+  searchRedirectSchema,
   tasksSearchSchema,
+  withWorkspaceOverlaySearch,
 } from "./route-search.ts";
 import {
   allowNextDraftMaterializationNavigation,
@@ -35,7 +40,7 @@ describe("Wave 2 store & route-search hardening", () => {
       shouldBlock: true,
       confirmMessage: "Discard changes?",
     });
-    expect(useWorkspaceShellStore.getState().activeUnsavedBlocker.shouldBlock).toBe(true);
+    expect(useWorkspaceShellStore.getState().unsavedBlockers["main-doc"]?.shouldBlock).toBe(true);
     expect(getUnsavedNavigationBlocker().confirmMessage).toBe("Discard changes?");
 
     const docId = asDocumentId("doc_123");
@@ -47,7 +52,7 @@ describe("Wave 2 store & route-search hardening", () => {
     expect(consumeDraftMaterializationBypass("/docs/doc_123")).toBe(false);
 
     clearUnsavedNavigationBlocker();
-    expect(useWorkspaceShellStore.getState().activeUnsavedBlocker.shouldBlock).toBe(false);
+    expect(useWorkspaceShellStore.getState().unsavedBlockers["main-doc"]?.shouldBlock ?? false).toBe(false);
   });
 
   test("localizes last-tab fallback title via @inkade/i18n and matches tabs deterministically", () => {
@@ -116,11 +121,28 @@ describe("Wave 2 store & route-search hardening", () => {
         spaceId: "spc_valid",
         viewId: "view_valid",
         doc: "doc_valid",
+        boardGroup: "  priority  ",
       }),
     ).toEqual({
       spaceId: asSpaceId("spc_valid"),
       viewId: asSavedViewId("view_valid"),
       doc: asDocumentId("doc_valid"),
+      boardGroup: "priority",
+    });
+
+    expect(librarySearchSchema.parse({ boardGroup: "   " })).toEqual({
+      boardGroup: undefined,
+    });
+    expect(
+      withWorkspaceOverlaySearch(librarySearchSchema).parse({
+        view: "board",
+        boardGroup: "status",
+        peek: "doc:doc_peek_board",
+      }),
+    ).toEqual({
+      view: "board",
+      boardGroup: "status",
+      peek: "doc:doc_peek_board",
     });
 
     expect(dailySearchSchema.parse({ nodeId: "doc_wrong" }).nodeId).toBeUndefined();
@@ -146,5 +168,94 @@ describe("Wave 2 store & route-search hardening", () => {
     expect(dailySearchSchema.parse({ view: "kanban" })).toEqual({ view: undefined });
     expect(dailySearchSchema.parse({ view: "board" })).toEqual({ view: undefined });
     expect(dailySearchSchema.parse({ kanbanGroup: "status" })).toEqual({});
+  });
+
+  test("extends route schemas with ?peek= and preserves overlay search across same-route updates", () => {
+    const schema = withWorkspaceOverlaySearch(tasksSearchSchema);
+    const taskId = asTaskId("tsk_01JXYZ");
+    expect(schema.parse({ peek: "  doc:doc_missing_123  ", taskId })).toEqual({
+      peek: "doc:doc_missing_123",
+      taskId,
+    });
+
+    expect(
+      preserveWorkspaceOverlaySearch({ peek: "doc:doc_abc" }, { view: "board" }),
+    ).toEqual({
+      view: "board",
+      peek: "doc:doc_abc",
+    });
+
+    expect(
+      preserveWorkspaceOverlaySearch({ peek: "doc:doc_abc" }, { view: "list", peek: undefined }),
+    ).toEqual({
+      view: "list",
+      peek: undefined,
+    });
+
+    expect(
+      withWorkspaceOverlaySearch(searchRedirectSchema).parse({
+        q: "  architecture  ",
+        peek: "doc:doc_9",
+      }),
+    ).toEqual({
+      q: "architecture",
+      peek: "doc:doc_9",
+    });
+  });
+
+  test("keeps /tasks fail-closed on tab while /projects/$projectId preserves tab, and parses Tasks viewId/agendaDate and Inbox unreadOnly", () => {
+    const viewId = asSavedViewId("view_01JXYZ");
+    const taskId = asTaskId("tsk_01JXYZ");
+    expect(
+      tasksSearchSchema.parse({
+        tab: "overview",
+        viewId,
+        agendaDate: "2026-04-12",
+      }),
+    ).toEqual({
+      viewId,
+      agendaDate: "2026-04-12",
+    });
+
+    expect(
+      tasksSearchSchema.parse({
+        tab: "overview",
+        viewId: "not_a_view",
+        agendaDate: "2026-02-29",
+      }),
+    ).toEqual({
+      viewId: undefined,
+      agendaDate: undefined,
+    });
+
+    expect(
+      projectDetailSearchSchema.parse({
+        tab: "overview",
+        taskId,
+      }),
+    ).toEqual({
+      tab: "overview",
+      taskId,
+    });
+
+    expect(
+      projectDetailSearchSchema.parse({
+        tab: "invalid-tab",
+      }),
+    ).toEqual({
+      tab: undefined,
+    });
+
+    expect(
+      withWorkspaceOverlaySearch(inboxSearchSchema).parse({
+        tab: "system",
+        unreadOnly: "true",
+        peek: "doc:doc_in_inbox",
+      }),
+    ).toEqual({
+      tab: "system",
+      unreadOnly: true,
+      peek: "doc:doc_in_inbox",
+    });
   });
 });

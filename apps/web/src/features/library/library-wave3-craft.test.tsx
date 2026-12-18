@@ -10,6 +10,12 @@ import {
   type SortDirection,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, useState } from "react";
 import {
   installWebDomHarness,
@@ -39,6 +45,7 @@ import { presentLibraryCard } from "./document-presenters.ts";
 import { LibraryHighlightsMode } from "./LibraryHighlightsMode.tsx";
 import { LibraryPowerTable } from "./LibraryPowerTable.tsx";
 import { BOARD_GROUP_SPACE_FIELD, resolveBoardGroupField } from "./library-board-columns.ts";
+import { processLibraryKeyDown } from "./library-keyboard.ts";
 import { buildColumnVisibility } from "./table/useTableViewPersistence.ts";
 import type { LibraryDisplayOptions, LibraryViewUrlState } from "./types.ts";
 import { useLibrarySelection } from "./useLibrarySelection.ts";
@@ -59,7 +66,7 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
   let rendered: RenderedAppHandle | null = null;
 
   afterEach(async () => {
-    useWorkspaceShellStore.setState({ sidePeekDocId: null });
+    useWorkspaceShellStore.getState().clearPeekStack();
     await rendered?.unmount();
     rendered = null;
     harness?.cleanup();
@@ -390,65 +397,70 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
     };
     const card = presentLibraryCard({ doc, space });
 
-    rendered = await renderWithApp(
-      <div>
-        <div data-testid="list-row-wrap">
-          <LibraryListRowItem
-            card={card}
-            contextMenuItems={[]}
-            displayOptions={displayOptions}
-            hasAnyBulkSelected={false}
-            isBulkSelected={false}
-            isCompact={false}
-            onSelectRow={() => {}}
-            onToggleSelection={(_id, shift) => listSelections.push(shift)}
-            rowRef={() => {}}
-            virtualIndex={0}
-            virtualStart={0}
-          />
-        </div>
-        <div data-testid="grid-card-wrap">
-          <LibraryGridCard
-            card={card}
-            displayOptions={displayOptions}
-            hasAnyBulkSelected={false}
-            isBulkSelected={false}
-            isCompact={false}
-            isLgUp
-            kindLabel="Article"
-            onOpen={() => {}}
-            onSplit={() => {}}
-            onTogglePin={() => {}}
-            onToggleSelection={(_id, shift) => gridSelections.push(shift)}
-            registerRef={() => {}}
-          />
-        </div>
-        <div data-testid="highlight-card-wrap">
-          <HighlightFeedCard
-            convertingToTask={false}
-            item={highlight}
-            isQuoting={false}
-            isReadOnly={false}
-            isSelected={false}
-            onConvertToTask={() => {}}
-            onOpenTarget={() => {}}
-            onQuoteToDaily={() => {}}
-            onReopen={() => {}}
-            onResolve={() => {}}
-            onToggleSelect={(_id, shift) => hlSelections.push(shift)}
-            space={space}
-          />
-        </div>
-        <LibraryTagEditDialog
-          doc={doc}
-          onCommit={(next) => committedTags.push(next)}
-          onOpenChange={() => {}}
-          pending={false}
-          suggestions={["alpha", "urgent"]}
-        />
-      </div>,
-      { container: harness.container },
-    );
+    const listGridRouter = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <div>
+            <div data-testid="list-row-wrap">
+              <LibraryListRowItem
+                card={card}
+                contextMenuItems={[]}
+                displayOptions={displayOptions}
+                hasAnyBulkSelected={false}
+                isBulkSelected={false}
+                isCompact={false}
+                onSelectRow={() => {}}
+                onToggleSelection={(_id, shift) => listSelections.push(shift)}
+                rowRef={() => {}}
+                virtualIndex={0}
+                virtualStart={0}
+              />
+            </div>
+            <div data-testid="grid-card-wrap">
+              <LibraryGridCard
+                card={card}
+                displayOptions={displayOptions}
+                hasAnyBulkSelected={false}
+                isBulkSelected={false}
+                isCompact={false}
+                isLgUp
+                kindLabel="Article"
+                onOpen={() => {}}
+                onSplit={() => {}}
+                onTogglePin={() => {}}
+                onToggleSelection={(_id, shift) => gridSelections.push(shift)}
+                registerRef={() => {}}
+              />
+            </div>
+            <div data-testid="highlight-card-wrap">
+              <HighlightFeedCard
+                convertingToTask={false}
+                item={highlight}
+                isQuoting={false}
+                isReadOnly={false}
+                isSelected={false}
+                onConvertToTask={() => {}}
+                onOpenTarget={() => {}}
+                onQuoteToDaily={() => {}}
+                onReopen={() => {}}
+                onResolve={() => {}}
+                onToggleSelect={(_id, shift) => hlSelections.push(shift)}
+                space={space}
+              />
+            </div>
+            <LibraryTagEditDialog
+              doc={doc}
+              onCommit={(next) => committedTags.push(next)}
+              onOpenChange={() => {}}
+              pending={false}
+              suggestions={["alpha", "urgent"]}
+            />
+          </div>
+        ),
+      }),
+      history: createMemoryHistory({ initialEntries: ["/library"] }),
+    });
+    rendered = await renderWithApp(<RouterProvider router={listGridRouter} />, { container: harness.container });
 
     const shiftClick = (el: Element | null | undefined) => {
       if (!el) throw new Error("Expected checkbox or row element");
@@ -466,12 +478,15 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
     expect(gridSelections).toEqual([true]);
     expect(hlSelections).toEqual([true]);
 
-    // Alt+Click opens SidePeek without navigating away
+    // Alt+Click opens URL SidePeek without navigating away
     const rowEl = harness.container.querySelector('[data-testid="list-row-wrap"] [data-slot="master-list-row"]');
     act(() => {
       rowEl!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
     });
-    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(doc.id);
+    await waitForCondition(
+      () => (listGridRouter.state.location.search as { readonly peek?: unknown }).peek === `doc:${doc.id}`,
+      { label: "list row Alt+Click opens URL ?peek" },
+    );
 
     // #13: Clicking Save in LibraryTagEditDialog flushes uncommitted tag chip input
     const tagInput = await waitForCondition(
@@ -603,7 +618,11 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
       );
     }
 
-    rendered = await renderWithApp(<TableHarnessProbe />, { container: harness.container });
+    const tableRouter = createRouter({
+      routeTree: createRootRoute({ component: TableHarnessProbe }),
+      history: createMemoryHistory({ initialEntries: ["/library"] }),
+    });
+    rendered = await renderWithApp(<RouterProvider router={tableRouter} />, { container: harness.container });
 
     const tableEl = harness.container.querySelector<HTMLTableElement>('[data-testid="library-power-table"] table');
     expect(tableEl?.className).toContain("table-fixed");
@@ -625,7 +644,10 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
 
     // #10: Table SidePeek action button + row Shift+Click + row checkbox Shift+Click + Alt+Click
     clickEl(harness.container.querySelector('[data-testid="library-table-row-peek-doc_tbl_a"]'));
-    expect(useWorkspaceShellStore.getState().sidePeekDocId).toBe(asDocumentId("doc_tbl_a"));
+    await waitForCondition(
+      () => (tableRouter.state.location.search as { readonly peek?: unknown }).peek === "doc:doc_tbl_a",
+      { label: "table peek button sets URL ?peek=doc:doc_tbl_a" },
+    );
 
     const rowA = harness.container.querySelector('tbody tr[data-doc-id="doc_tbl_a"]');
     const rowACheckbox = rowA?.querySelector('[role="checkbox"]');
@@ -859,5 +881,110 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
     expect(resolveSelectionAnchor(ordered[0]!.id, ordered[2]!.id, false, ordered)).toBe(
       ordered[2]!.id,
     );
+  });
+
+  it("moves activeCursorDocId + focus without forcing Split on full-width list j/k, and opens full page on Enter", () => {
+    harness = installWebDomHarness({ url: "https://inkade.test/library", locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_lib_kb"), name: "Library" });
+    const doc1 = makeTestDoc({ id: asDocumentId("doc_kb_1"), spaceId: space.id, title: "Alpha" });
+    const doc2 = makeTestDoc({ id: asDocumentId("doc_kb_2"), spaceId: space.id, title: "Beta" });
+
+    const btn1 = harness.document.createElement("button");
+    const btn2 = harness.document.createElement("button");
+    harness.container.appendChild(btn1);
+    harness.container.appendChild(btn2);
+
+    const itemRefs = {
+      current: new Map<ReturnType<typeof asDocumentId>, HTMLElement>([
+        [doc1.id, btn1],
+        [doc2.id, btn2],
+      ]),
+    };
+    const scrollToDocIdRef = { current: null };
+
+    const selectedCalls: Array<ReturnType<typeof asDocumentId> | null> = [];
+    const cursorCalls: Array<ReturnType<typeof asDocumentId> | null> = [];
+    const openedDocs: Array<ReturnType<typeof asDocumentId>> = [];
+
+    const makeKeyEvent = (key: string) =>
+      new harness!.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+
+    // Full-width list mode (viewMode="list", showSplitPreview=false): j advances cursor + DOM focus without calling setSelectedDocId.
+    processLibraryKeyDown({
+      event: makeKeyEvent("j"),
+      bulkTagPopoverOpen: false,
+      displayPopoverOpen: false,
+      selectedDocIds: new Set(),
+      filteredDocs: [doc1, doc2],
+      orderedDocs: [doc1, doc2],
+      viewMode: "list",
+      showSplitPreview: false,
+      selectedDocId: null,
+      activeCursorDocId: doc1.id,
+      scrollToDocIdRef,
+      itemRefs,
+      setBulkTagPopoverOpen: () => {},
+      setDisplayPopoverOpen: () => {},
+      setSelectedDocIds: () => {},
+      setSelectedDocId: (next) => selectedCalls.push(next),
+      setActiveCursorDocId: (next) => cursorCalls.push(next),
+      toggleDocSelection: () => {},
+      handleOpenStudioDoc: (doc) => openedDocs.push(doc.id),
+    });
+
+    expect(selectedCalls).toEqual([]);
+    expect(cursorCalls).toEqual([doc2.id]);
+    expect(harness.document.activeElement).toBe(btn2);
+
+    // Pressing Enter in full-width list opens the focused cursor document full-page.
+    processLibraryKeyDown({
+      event: makeKeyEvent("Enter"),
+      bulkTagPopoverOpen: false,
+      displayPopoverOpen: false,
+      selectedDocIds: new Set(),
+      filteredDocs: [doc1, doc2],
+      orderedDocs: [doc1, doc2],
+      viewMode: "list",
+      showSplitPreview: false,
+      selectedDocId: null,
+      activeCursorDocId: doc2.id,
+      scrollToDocIdRef,
+      itemRefs,
+      setBulkTagPopoverOpen: () => {},
+      setDisplayPopoverOpen: () => {},
+      setSelectedDocIds: () => {},
+      setSelectedDocId: (next) => selectedCalls.push(next),
+      setActiveCursorDocId: (next) => cursorCalls.push(next),
+      toggleDocSelection: () => {},
+      handleOpenStudioDoc: (doc) => openedDocs.push(doc.id),
+    });
+
+    expect(selectedCalls).toEqual([]);
+    expect(openedDocs).toEqual([doc2.id]);
+
+    // Contrast: when Split preview IS active, j moves selectedDocId directly.
+    processLibraryKeyDown({
+      event: makeKeyEvent("j"),
+      bulkTagPopoverOpen: false,
+      displayPopoverOpen: false,
+      selectedDocIds: new Set(),
+      filteredDocs: [doc1, doc2],
+      orderedDocs: [doc1, doc2],
+      viewMode: "list",
+      showSplitPreview: true,
+      selectedDocId: doc1.id,
+      activeCursorDocId: null,
+      scrollToDocIdRef,
+      itemRefs,
+      setBulkTagPopoverOpen: () => {},
+      setDisplayPopoverOpen: () => {},
+      setSelectedDocIds: () => {},
+      setSelectedDocId: (next) => selectedCalls.push(next),
+      setActiveCursorDocId: (next) => cursorCalls.push(next),
+      toggleDocSelection: () => {},
+      handleOpenStudioDoc: (doc) => openedDocs.push(doc.id),
+    });
+
+    expect(selectedCalls).toEqual([doc2.id]);
   });
 });

@@ -142,7 +142,10 @@ export interface WorkspaceTabsState {
   readonly pendingClosePrompt: PendingTabClosePrompt | null;
   readonly pendingCloseSaving: boolean;
 
-  readonly syncRouteToActiveTab: (input: WorkspaceTabInput) => void;
+  readonly syncRouteToActiveTab: (
+    input: WorkspaceTabInput,
+    options?: { readonly historyTraversal?: boolean | undefined },
+  ) => void;
   readonly openTab: (
     input: WorkspaceTabInput,
     options?: { readonly inNewTab?: boolean | undefined },
@@ -186,8 +189,8 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
       pendingClosePrompt: null,
       pendingCloseSaving: false,
 
-      syncRouteToActiveTab: (input) => {
-        const patch = reduceSyncRouteToActiveTab(get(), input);
+      syncRouteToActiveTab: (input, options) => {
+        const patch = reduceSyncRouteToActiveTab(get(), input, options);
         if (patch) set(patch);
       },
 

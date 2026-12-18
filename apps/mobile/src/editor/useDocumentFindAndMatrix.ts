@@ -24,9 +24,12 @@ export interface UseDocumentFindAndMatrixParams {
   readonly canvasRef: React.RefObject<EditorCanvasWebViewHandle | null>;
   readonly mode: MobileCanvasMode;
   readonly hasActiveSheet: boolean;
+  readonly hasInStackTrail?: boolean | undefined;
   readonly onClearSheet: () => void;
   readonly onRevealChrome: () => void;
   readonly onExitEditMode: () => void;
+  readonly onPopInStackTrail?: (() => void) | undefined;
+  readonly onExitDocument?: (() => void) | undefined;
 }
 
 function useAndroidDocumentBackHandler(args: {
@@ -34,20 +37,26 @@ function useAndroidDocumentBackHandler(args: {
   readonly findOpen: boolean;
   readonly formatMatrixOpen: boolean;
   readonly mode: MobileCanvasMode;
+  readonly hasInStackTrail: boolean;
   readonly onClearSheet: () => void;
   readonly onCloseFind: () => void;
   readonly onCloseFormatMatrix: () => void;
   readonly onExitEditMode: () => void;
+  readonly onPopInStackTrail?: (() => void) | undefined;
+  readonly onExitDocument?: (() => void) | undefined;
 }): void {
   const {
     hasActiveSheet,
     findOpen,
     formatMatrixOpen,
     mode,
+    hasInStackTrail,
     onClearSheet,
     onCloseFind,
     onCloseFormatMatrix,
     onExitEditMode,
+    onPopInStackTrail,
+    onExitDocument,
   } = args;
 
   useEffect(() => {
@@ -69,6 +78,14 @@ function useAndroidDocumentBackHandler(args: {
         onExitEditMode();
         return true;
       }
+      if (hasInStackTrail && onPopInStackTrail) {
+        onPopInStackTrail();
+        return true;
+      }
+      if (onExitDocument) {
+        onExitDocument();
+        return true;
+      }
       return false;
     });
     return () => sub.remove();
@@ -76,11 +93,14 @@ function useAndroidDocumentBackHandler(args: {
     findOpen,
     formatMatrixOpen,
     hasActiveSheet,
+    hasInStackTrail,
     mode,
     onClearSheet,
     onCloseFind,
     onCloseFormatMatrix,
+    onExitDocument,
     onExitEditMode,
+    onPopInStackTrail,
   ]);
 }
 
@@ -94,9 +114,12 @@ export function useDocumentFindAndMatrix({
   canvasRef,
   mode,
   hasActiveSheet,
+  hasInStackTrail = false,
   onClearSheet,
   onRevealChrome,
   onExitEditMode,
+  onPopInStackTrail,
+  onExitDocument,
 }: UseDocumentFindAndMatrixParams) {
   const [find, setFind] = useState<FindState>(INITIAL_FIND_STATE);
   const { flushPendingReadingProgress, handleScrollProgress, readingProgress } =
@@ -157,10 +180,13 @@ export function useDocumentFindAndMatrix({
     findOpen: find.open,
     formatMatrixOpen,
     mode,
+    hasInStackTrail,
     onClearSheet,
     onCloseFind: handleCloseFind,
     onCloseFormatMatrix: handleCloseFormatMatrix,
     onExitEditMode,
+    onPopInStackTrail,
+    onExitDocument,
   });
 
   return useMemo(

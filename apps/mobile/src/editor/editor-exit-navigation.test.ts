@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   DOCUMENT_EXIT_FLUSH_REASON,
   exitDocumentWithFlush,
+  resolveDocumentExitFallback,
   type DocumentExitNavigation,
   type FlushableCanvas,
 } from "./editor-exit-navigation.ts";
@@ -19,7 +20,7 @@ function createNavigation(options: { readonly canGoBack: boolean }): RecordingNa
       calls.push("back");
     },
     replace: (path) => {
-      calls.push(`replace:${path}`);
+      calls.push(`replace:${typeof path === "string" ? path : path.pathname}`);
     },
   };
 }
@@ -71,7 +72,7 @@ describe("document exit flush gating (S12-P2-5)", () => {
     expect(navigation.calls).toEqual(["back"]);
   });
 
-  test("navigates through replace('/') when there is no back stack", async () => {
+  test("navigates to /(tabs)/library by default or explicit Space fallback when there is no back stack", async () => {
     const calls: string[] = [];
     const navigation = createNavigation({ canGoBack: false });
 
@@ -81,7 +82,19 @@ describe("document exit flush gating (S12-P2-5)", () => {
       navigation,
     });
 
-    expect(navigation.calls).toEqual(["replace:/"]);
+    expect(navigation.calls).toEqual(["replace:/(tabs)/library"]);
+
+    const spaceNav = createNavigation({ canGoBack: false });
+    await exitDocumentWithFlush({
+      canvas: createCanvas({ acked: true, calls }),
+      isDirty: false,
+      navigation: spaceNav,
+      fallback: resolveDocumentExitFallback("spc_research"),
+    });
+    expect(spaceNav.calls).toEqual(["replace:/space/spc_research"]);
+    expect(resolveDocumentExitFallback(undefined)).toBe("/(tabs)/library");
+    expect(resolveDocumentExitFallback("   ")).toBe("/(tabs)/library");
+    expect(resolveDocumentExitFallback("spc/a b")).toBe("/space/spc%2Fa%20b");
   });
 
   test("still leaves the screen when the canvas never acks (timeout fallback)", async () => {

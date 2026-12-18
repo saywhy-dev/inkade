@@ -196,7 +196,7 @@ describe("Mobile Space Hub screen", () => {
     expect(screen.getByTestId("space-hub-collab-comment-cmt_mobile_1")).toBeTruthy();
     await screen.press(screen.getByTestId("space-hub-collab-thread-thr_approval_1"));
     expect(screen.routerCalls).toContainEqual({
-      method: "push",
+      method: "dismissTo",
       target: "/(tabs)/inbox?threadId=thr_approval_1",
     });
   });

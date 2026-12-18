@@ -69,6 +69,7 @@ export function SettingsNavAction({
       className={className}
       data-glide-item={variant === "desktop" ? "" : undefined}
       params={{ section: entry.id }}
+      replace
       to="/settings/$section"
     >
       {content}

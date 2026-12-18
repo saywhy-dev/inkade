@@ -4,7 +4,7 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
@@ -376,8 +376,22 @@ export function useInboxTriage({
       : embedReadOnly || sources.isOperatorReadOnly;
   const [recentApprovalIds, setRecentApprovalIds] = useState<ReadonlySet<ThreadBindingId>>(() => new Set());
   const [archiveNoteDoc, setArchiveNoteDoc] = useState<DocumentSummary | null>(null);
-  /** Real unread-only toggle: an independent projection, never a tab swap. */
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  /** Real unread-only toggle: an independent projection persisted cleanly in Inbox URL search. */
+  const [unreadOnly, setLocalUnreadOnly] = useState(() => Boolean(urlState?.unreadOnly));
+  const prevUrlUnreadOnlyRef = useRef<boolean | undefined>(urlState?.unreadOnly);
+  useEffect(() => {
+    if (urlState?.unreadOnly === prevUrlUnreadOnlyRef.current) return;
+    prevUrlUnreadOnlyRef.current = urlState?.unreadOnly;
+    setLocalUnreadOnly(Boolean(urlState?.unreadOnly));
+  }, [urlState?.unreadOnly]);
+  const setUnreadOnly = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      const next = typeof updater === "function" ? updater(unreadOnly) : updater;
+      setLocalUnreadOnly(next);
+      onUrlStateChange?.({ unreadOnly: next ? true : undefined });
+    },
+    [onUrlStateChange, unreadOnly],
+  );
   const filterController = useInboxFilterControllerBinding(urlState, onUrlStateChange);
   const { filterRules, setFilterRules } = filterController;
 
@@ -444,7 +458,7 @@ export function useInboxTriage({
   }, [queue.filteredItems, scrollToIndexRef, url]);
 
   const resetAllFilters = useCallback(() => {
-    setUnreadOnly(false);
+    setLocalUnreadOnly(false);
     const nextTab = resolveValidInboxTabAfterReset(
       queue.activeTab,
       preferences.inbox.defaultTab,
@@ -453,7 +467,7 @@ export function useInboxTriage({
     );
     if (onUrlStateChange) {
       filterController.clearRules({ syncUrl: false });
-      url.resetFiltersAndTab(nextTab, { syncFilterParam: true });
+      url.resetFiltersAndTab(nextTab, { syncFilterParam: true, syncUnreadOnly: true });
       return;
     }
     filterController.clearRules();

@@ -29,6 +29,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
+import { navigateToTab } from "../navigation/mobile-navigation.ts";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
 import * as ReactNative from "react-native";
@@ -627,10 +628,7 @@ export function useDocumentActions({
       if (payload.spaceId?.trim()) params.spaceId = payload.spaceId.trim();
       if (payload.viewId?.trim()) params.view = payload.viewId.trim();
       if (payload.query?.trim()) params.query = payload.query.trim();
-      router.push({
-        pathname: "/(tabs)/library",
-        ...(Object.keys(params).length > 0 ? { params } : {}),
-      });
+      navigateToTab(router, "library", params);
     },
     [hapticsEnabled],
   );

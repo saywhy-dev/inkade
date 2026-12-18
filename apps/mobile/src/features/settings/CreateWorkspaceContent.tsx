@@ -2,6 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useCreateWorkspaceMutation } from "@inkade/sdk/react";
 import { router } from "expo-router";
 import React, { useState } from "react";
+import { navigateBackOrFallback } from "../../navigation/mobile-navigation.ts";
 import { StyleSheet, Text, View } from "react-native";
 import { switchMobileWorkspace } from "../../api/client.ts";
 import { MobileButton, MobileCard, MobileInput } from "../../components/native/index.ts";
@@ -20,8 +21,7 @@ export interface CreateWorkspaceContentProps {
  */
 export function CreateWorkspaceContent({
   onDone = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/settings/workspace");
+    navigateBackOrFallback(router, "/settings/workspace");
   },
 }: CreateWorkspaceContentProps): React.ReactElement {
   const { t } = useInkadeTranslation();

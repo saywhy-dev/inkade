@@ -14,6 +14,7 @@ function useLibrarySelectionSync({
   isUrlSearchControlled,
   urlDocId,
   viewMode,
+  showSplitPreview,
   isMdUp,
   filteredDocs,
   selectedDocId,
@@ -24,6 +25,7 @@ function useLibrarySelectionSync({
   readonly isUrlSearchControlled: boolean;
   readonly urlDocId: DocumentId | undefined;
   readonly viewMode: LibraryViewMode;
+  readonly showSplitPreview: boolean;
   readonly isMdUp: boolean;
   readonly filteredDocs: readonly DocumentSummary[];
   readonly selectedDocId: DocumentId | null;
@@ -46,7 +48,7 @@ function useLibrarySelectionSync({
       setActiveCursorDocId(null);
       return;
     }
-    if (viewMode === "list") {
+    if (viewMode === "list" && showSplitPreview) {
       if (!selectedDocId || !filteredDocs.some((d) => d.id === selectedDocId)) {
         setLocalSelectedDocId(isMdUp ? (filteredDocs[0]?.id ?? null) : null);
       }
@@ -62,6 +64,7 @@ function useLibrarySelectionSync({
     selectedDocId,
     setActiveCursorDocId,
     setLocalSelectedDocId,
+    showSplitPreview,
     viewMode,
   ]);
 }
@@ -126,6 +129,7 @@ export function useLibrarySelection({
   onUrlStateChange,
   onSelectDocument,
   viewMode,
+  showSplitPreview = false,
   setViewMode,
   isMdUp,
   isLgUp,
@@ -144,6 +148,7 @@ export function useLibrarySelection({
   readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
   readonly onSelectDocument?: ((doc: DocumentSummary) => void) | undefined;
   readonly viewMode: LibraryViewMode;
+  readonly showSplitPreview?: boolean | undefined;
   readonly setViewMode: (next: LibraryViewMode) => void;
   readonly isMdUp: boolean;
   readonly isLgUp: boolean;
@@ -166,7 +171,7 @@ export function useLibrarySelection({
   const selectedDocId = isUrlSearchControlled ? (urlState?.doc ?? localSelectedDocId) : localSelectedDocId;
 
   useLibrarySelectionSync({
-    isUrlSearchControlled, urlDocId: urlState?.doc, viewMode, isMdUp, filteredDocs,
+    isUrlSearchControlled, urlDocId: urlState?.doc, viewMode, showSplitPreview, isMdUp, filteredDocs,
     selectedDocId, activeCursorDocId, setLocalSelectedDocId, setActiveCursorDocId,
   });
 
@@ -189,7 +194,7 @@ export function useLibrarySelection({
         event, bulkTagPopoverOpen, displayPopoverOpen,
         selectedDocIds: bulk.selectedDocIds, filteredDocs,
         orderedDocs: visualOrderDocsRef.current ?? undefined,
-        viewMode, selectedDocId,
+        viewMode, showSplitPreview, selectedDocId,
         activeCursorDocId, scrollToDocIdRef, itemRefs, setBulkTagPopoverOpen,
         setDisplayPopoverOpen, setSelectedDocIds: bulk.setSelectedDocIds, setSelectedDocId,
         setActiveCursorDocId, toggleDocSelection: bulk.toggleDocSelection,
@@ -198,7 +203,7 @@ export function useLibrarySelection({
     [
       activeCursorDocId, bulk.selectedDocIds, bulk.setSelectedDocIds, bulk.toggleDocSelection,
       bulkTagPopoverOpen, displayPopoverOpen, filteredDocs, scrollToDocIdRef, selectedDocId,
-      setBulkTagPopoverOpen, setDisplayPopoverOpen, setSelectedDocId,
+      setBulkTagPopoverOpen, setDisplayPopoverOpen, setSelectedDocId, showSplitPreview,
       studioNav.handleOpenStudioDoc, viewMode,
     ],
   );

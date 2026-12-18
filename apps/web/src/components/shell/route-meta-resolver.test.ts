@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { asDocumentId, asProjectId, asSpaceId } from "@inkade/core";
 import { WORKSPACE_BREADCRUMB_RULES, WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
-import { extractRouteEntityIds, matchesNavRoute, matchRouteMeta } from "./route-meta-resolver.ts";
+import {
+  extractRouteEntityIds,
+  matchesNavRoute,
+  matchRouteMeta,
+  navigateWorkspacePath,
+} from "./route-meta-resolver.ts";
 
 describe("route-meta-resolver", () => {
   it("extracts typed entity IDs from pathname or prefers router leaf params", () => {
@@ -123,5 +128,27 @@ describe("route-meta-resolver", () => {
 
     expect(matchesNavRoute(settingsSpec, "/any", true)).toBe(true);
     expect(matchesNavRoute(settingsSpec, "/settings/rag", false)).toBe(false);
+  });
+
+  it("forwards explicit replace option in navigateWorkspacePath", () => {
+    const calls: unknown[] = [];
+    const mockRouter = {
+      navigate: (opts: unknown) => {
+        calls.push(opts);
+      },
+    };
+    navigateWorkspacePath(mockRouter as never, "/docs/doc_1?nodeId=nod_2", { replace: true });
+    navigateWorkspacePath(mockRouter as never, "/projects/prj_9?tab=tasks");
+    expect(calls[0]).toEqual({
+      to: "/docs/$docId",
+      params: { docId: asDocumentId("doc_1") },
+      search: { nodeId: "nod_2" },
+      replace: true,
+    });
+    expect(calls[1]).toEqual({
+      to: "/projects/$projectId",
+      params: { projectId: asProjectId("prj_9") },
+      search: { tab: "tasks" },
+    });
   });
 });

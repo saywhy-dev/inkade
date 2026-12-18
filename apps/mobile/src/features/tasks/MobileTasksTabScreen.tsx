@@ -4,6 +4,7 @@ import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { router, useLocalSearchParams } from "expo-router";
+import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet } from "react-native";
 import {
@@ -132,7 +133,7 @@ export function MobileTasksTabScreen(): React.ReactElement {
             hitSlop={6}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
-              router.push("/(tabs)/library?view=projects");
+              navigateToTab(router, "library", { view: "projects" });
             }}
             style={({ pressed }) => [
               styles.iconBtn,

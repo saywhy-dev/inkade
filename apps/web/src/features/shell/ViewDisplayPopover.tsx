@@ -99,6 +99,13 @@ export interface ViewDisplayPopoverProps {
   readonly densityValue?: "compact" | "comfortable" | undefined;
   readonly onDensityChange?: ((next: "compact" | "comfortable") => void) | undefined;
   readonly widthControl?: ViewDisplayWidthControl | undefined;
+  readonly cardOpenModeControl?:
+    | {
+        readonly label?: string | undefined;
+        readonly value: "full" | "peek";
+        readonly onChange: (next: "full" | "peek") => void;
+      }
+    | undefined;
   readonly extraContent?: React.ReactNode | undefined;
   readonly footerActions?: readonly ViewDisplayActionItem[] | undefined;
 }
@@ -166,6 +173,76 @@ function ViewDisplayWidthSection({
             {t(opt.labelKey)}
           </SegmentedControlItem>
         ))}
+      </SegmentedControl>
+    </div>
+  );
+}
+
+function ViewDisplayLayoutSection({
+  layoutLabel,
+  layoutValue,
+  layoutOptions,
+  onLayoutChange,
+}: {
+  readonly layoutLabel?: string | undefined;
+  readonly layoutValue?: string | undefined;
+  readonly layoutOptions: readonly ViewDisplayOptionItem[];
+  readonly onLayoutChange?: ((value: string) => void) | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[11px] font-medium text-muted-foreground">
+        {layoutLabel ?? t("display.sectionLayout")}
+      </span>
+      <SegmentedControl className="w-full" size="sm">
+        {layoutOptions.map((option) => (
+          <SegmentedControlItem
+            className="flex-1 justify-center gap-1"
+            data-value={option.value}
+            key={option.value}
+            onClick={() => onLayoutChange?.(option.value)}
+            pressed={layoutValue === option.value}
+          >
+            {option.icon}
+            <span>{option.label}</span>
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+    </div>
+  );
+}
+
+function ViewDisplayCardOpenModeSection({
+  control,
+}: {
+  readonly control: NonNullable<ViewDisplayPopoverProps["cardOpenModeControl"]>;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
+      <span className="text-[11px] font-medium text-muted-foreground">
+        {control.label ?? t("library.cardOpenModeLabel")}
+      </span>
+      <SegmentedControl className="w-full" data-testid="view-display-card-open-mode" size="sm">
+        <SegmentedControlItem
+          className="flex-1 justify-center"
+          data-testid="view-display-card-open-mode-full"
+          data-value="full"
+          onClick={() => control.onChange("full")}
+          pressed={control.value === "full"}
+        >
+          {t("library.cardOpenModeFull")}
+        </SegmentedControlItem>
+        <SegmentedControlItem
+          className="flex-1 justify-center"
+          data-testid="view-display-card-open-mode-peek"
+          data-value="peek"
+          onClick={() => control.onChange("peek")}
+          pressed={control.value === "peek"}
+        >
+          {t("library.cardOpenModePeek")}
+        </SegmentedControlItem>
       </SegmentedControl>
     </div>
   );
@@ -429,6 +506,7 @@ export function ViewDisplayPopover({
   densityValue,
   onDensityChange,
   widthControl = { kind: "none" },
+  cardOpenModeControl,
   extraContent,
   footerActions,
 }: ViewDisplayPopoverProps): React.ReactElement | null {
@@ -441,7 +519,13 @@ export function ViewDisplayPopover({
   const resolvedAriaLabel = triggerAriaLabel ?? t("display.triggerAria");
   const hasAboveWidth = hasLayout || hasGroupBy || hasSort || hasToggles || hasDensity;
   const hasFooterActions = Boolean(footerActions && footerActions.length > 0);
-  if (!hasAboveWidth && widthControl.kind === "none" && !extraContent && !hasFooterActions) {
+  if (
+    !hasAboveWidth &&
+    widthControl.kind === "none" &&
+    !cardOpenModeControl &&
+    !extraContent &&
+    !hasFooterActions
+  ) {
     return null;
   }
 
@@ -466,25 +550,12 @@ export function ViewDisplayPopover({
       <PopoverPopup align="end" className={cn("w-72", className)} viewportClassName="p-3">
         <div className="flex flex-col gap-3 text-xs">
           {hasLayout && layoutOptions ? (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-muted-foreground">
-                {layoutLabel ?? t("display.sectionLayout")}
-              </span>
-              <SegmentedControl className="w-full" size="sm">
-                {layoutOptions.map((option) => (
-                  <SegmentedControlItem
-                    className="flex-1 justify-center gap-1"
-                    data-value={option.value}
-                    key={option.value}
-                    onClick={() => onLayoutChange?.(option.value)}
-                    pressed={layoutValue === option.value}
-                  >
-                    {option.icon}
-                    <span>{option.label}</span>
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            </div>
+            <ViewDisplayLayoutSection
+              layoutLabel={layoutLabel}
+              layoutOptions={layoutOptions}
+              layoutValue={layoutValue}
+              onLayoutChange={onLayoutChange}
+            />
           ) : null}
 
           {hasGroupBy && groupByOptions && onGroupByChange ? (
@@ -513,6 +584,9 @@ export function ViewDisplayPopover({
             togglesLabel={togglesLabel}
           />
           <ViewDisplayWidthSection hasAboveWidth={hasAboveWidth} widthControl={widthControl} />
+          {cardOpenModeControl ? (
+            <ViewDisplayCardOpenModeSection control={cardOpenModeControl} />
+          ) : null}
           {extraContent}
           {footerActions && footerActions.length > 0 ? (
             <ViewDisplayFooterActions footerActions={footerActions} />

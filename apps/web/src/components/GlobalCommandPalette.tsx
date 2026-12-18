@@ -148,8 +148,8 @@ export function GlobalCommandPalette({
       extraGroups={extraGroups} filterText={state.parsedLive.textQuery}
       hintText={state.t("command.superSyntaxHint")}
       loading={state.parsedLive.textQuery.length > 0 && state.filteredSearchHits.length === 0 && state.searchQuery.isFetching}
-      onBackspaceEmpty={state.handleBackspaceEmpty} onDispatchAde={state.handleDispatchAde}
-      onOpenChange={onOpenChange} onOpenInSplit={state.handleOpenInSplit} onQueryChange={state.setQuery}
+      onBackspaceEmpty={state.handleBackspaceEmpty} onClearQueryAndFilters={state.clearQueryAndFilters} onDispatchAde={state.handleDispatchAde}
+      onOpenChange={onOpenChange} onOpenInSidePeek={state.handleOpenInSidePeek} onOpenInSplit={state.handleOpenInSplit} onQueryChange={state.setQuery}
       onSearchModeChange={state.setSearchMode} onSelectDocument={state.handleSelectDoc}
       onSelectHit={(hit) => void state.handleSelectHit(hit)} onTabAction={state.handleTabAction}
       onToggleSpace={(spaceId) => state.setLockedSpaceId((prev) => (prev === spaceId ? null : spaceId))}

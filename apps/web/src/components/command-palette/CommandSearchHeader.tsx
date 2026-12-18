@@ -14,6 +14,7 @@ import type {
 export interface CommandSearchHeaderProps {
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
+  readonly onClearQueryAndFilters?: (() => void) | undefined;
   readonly placeholder: string;
   readonly isCommandMode: boolean;
   readonly inSubPanel?: boolean | undefined;
@@ -142,6 +143,7 @@ function CommandSearchModeToggle({
 export function CommandSearchHeader({
   query,
   onQueryChange,
+  onClearQueryAndFilters,
   placeholder,
   isCommandMode,
   inSubPanel = false,
@@ -160,6 +162,8 @@ export function CommandSearchHeader({
 }: CommandSearchHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const hasActiveQuickFilter = Boolean(selectedSpaceId || selectedTag);
+  const hasClearableState =
+    query.length > 0 || Boolean(scopeLockChip) || hasActiveQuickFilter;
   const hasQuickFilterBar =
     !inSubPanel &&
     !isCommandMode &&
@@ -200,6 +204,27 @@ export function CommandSearchHeader({
         <div className="min-w-32 flex-1 basis-40 overflow-hidden">
           <CommandInput onValueChange={onQueryChange} placeholder={placeholder} ref={inputRef} value={query} />
         </div>
+
+        {!inSubPanel && hasClearableState ? (
+          <Button
+            aria-label={t("cmdk.clearQueryAria")}
+            data-testid="command-clear-query-btn"
+            onClick={() => {
+              if (onClearQueryAndFilters) {
+                onClearQueryAndFilters();
+              } else {
+                onQueryChange("");
+              }
+              inputRef?.current?.focus();
+            }}
+            size="icon-xs"
+            title={t("cmdk.clearQueryAria")}
+            type="button"
+            variant="ghost"
+          >
+            <CloseIcon />
+          </Button>
+        ) : null}
 
         {!inSubPanel ? (
           <CommandSearchModeToggle

@@ -1,11 +1,13 @@
 import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
   MobileEmptyState,
   NativeGlassCanvasHost,
 } from "../components/native/index.ts";
+import { buildMobileSpaceRoutePath } from "../shell/deep-link-mapper.ts";
 import { DocumentCrashDraftBanner } from "./DocumentCrashDraftBanner.tsx";
 import {
   DocumentFloatingCanvasOverlay,
@@ -87,6 +89,7 @@ export function DocumentCanvasSurface({
           kind={document.kind}
           tagCount={document.tags.length}
           onPress={() => ctrl.setActiveSheet({ kind: "relations", tab: "stats" })}
+          onPressSpace={(spaceId) => router.push(buildMobileSpaceRoutePath(spaceId))}
         />
       ) : null}
 

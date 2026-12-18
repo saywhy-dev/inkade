@@ -37,7 +37,6 @@ import { InspectorLiveThreadCapsule } from "../docs/inspector/InspectorLiveThrea
 import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { buildCollaborationGroups } from "./space-collaboration-groups.ts";
 import type { SpaceCollabGroup } from "./types.ts";
 
@@ -155,7 +154,7 @@ function SpaceCollabGroupCard({
               aria-label={t("document.openInSidePeek")}
               className="h-7 gap-1 px-2 text-xs"
               data-testid={`collab-side-peek-${group.documentId}`}
-              onClick={() => useWorkspaceShellStore.getState().openSidePeek(group.documentId!)}
+              onClick={() => navigation.openSidePeek(group.documentId!)}
               size="xs"
               type="button"
               variant="ghost"

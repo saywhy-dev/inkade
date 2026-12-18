@@ -34,9 +34,10 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
+import { navigateBackOrFallback } from "../../navigation/mobile-navigation.ts";
 import {
   buildMobileSpaceRoutePath,
-  buildMobileTasksTabRoutePath,
+  buildMobileTaskRoutePath,
 } from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -98,8 +99,7 @@ function ProjectTasksTabContent({
             trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
             onPress={() =>
               router.push(
-                buildMobileTasksTabRoutePath({
-                  taskId: task.id,
+                buildMobileTaskRoutePath(task.id, {
                   projectId,
                 }),
               )
@@ -204,11 +204,7 @@ export function MobileProjectDetailScreen({
   );
 
   const handleBack = (): void => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/(tabs)/library?view=projects");
-    }
+    navigateBackOrFallback(router, "/(tabs)/library?view=projects");
   };
 
   const handleToggleTask = (task: TaskRecord): void => {

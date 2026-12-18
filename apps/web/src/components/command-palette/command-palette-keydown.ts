@@ -19,6 +19,7 @@ export interface CommandPaletteKeyDownContext {
   readonly onBackspaceEmpty?: CommandPaletteProps["onBackspaceEmpty"];
   readonly onSearchModeChange?: CommandPaletteProps["onSearchModeChange"];
   readonly onOpenInSplit?: CommandPaletteProps["onOpenInSplit"];
+  readonly onOpenInSidePeek?: CommandPaletteProps["onOpenInSidePeek"];
   readonly onDispatchAde?: CommandPaletteProps["onDispatchAde"];
 }
 
@@ -75,11 +76,17 @@ function handleSearchModeToggle(event: KeydownEvent, ctx: CommandPaletteKeyDownC
   return true;
 }
 
-/** Enter opens; Shift+Enter opens in the split pane; Cmd/Ctrl+Enter dispatches to ADE. */
+/** Enter opens; Shift+Enter opens in split pane; Alt+Enter opens in side peek; Cmd/Ctrl+Enter dispatches to ADE. */
 function handleEnterKey(event: KeydownEvent, ctx: CommandPaletteKeyDownContext): boolean {
   if (event.key !== "Enter" || ctx.hasSubPanel) return false;
   const targetDoc = getEntryDocumentTarget(ctx.activeEntry, ctx.untitledLabel);
   if (!targetDoc) return false;
+  if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && ctx.onOpenInSidePeek) {
+    consume(event);
+    ctx.onOpenChange(false);
+    ctx.onOpenInSidePeek(targetDoc.documentId);
+    return true;
+  }
   if (event.shiftKey && hasNoModifier(event) && ctx.onOpenInSplit) {
     consume(event);
     ctx.onOpenChange(false);

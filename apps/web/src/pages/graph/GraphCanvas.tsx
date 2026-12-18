@@ -31,6 +31,7 @@ import type React from "react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EntityActionSpec } from "../../features/shell/entity-actions.ts";
 import { EntityAnchoredMenu } from "../../features/shell/EntityContextMenu.tsx";
+import type { RouteGraphCameraState } from "../../features/shell/useWorkspaceListReturnRestore.ts";
 import { GraphCanvasSkeleton } from "../../features/shell/ViewSkeletons.tsx";
 import {
   buildGraphologyInstance,
@@ -60,8 +61,10 @@ interface GraphCanvasControllerProps {
   readonly hoveredNodeId: string | null;
   readonly layoutVersion: number;
   readonly fitSignal: number;
+  readonly initialCamera?: RouteGraphCameraState | undefined;
   readonly palette: GraphThemePalette;
   readonly spaceColorMap: ReadonlyMap<SpaceId, string>;
+  readonly onCameraChange?: ((camera: RouteGraphCameraState) => void) | undefined;
   readonly onSelectNode: (nodeId: string | null) => void;
   readonly onHoverNode: (nodeId: string | null) => void;
   readonly onRightClickNode?: ((nodeId: string, anchor: { readonly x: number; readonly y: number }) => void) | undefined;
@@ -88,8 +91,10 @@ function GraphCanvasController({
   hoveredNodeId,
   layoutVersion,
   fitSignal,
+  initialCamera,
   palette,
   spaceColorMap,
+  onCameraChange,
   onSelectNode,
   onHoverNode,
   onRightClickNode,
@@ -99,6 +104,11 @@ function GraphCanvasController({
   const registerEvents = useRegisterEvents();
   const { reset } = useCamera();
   const prevTopologyKeyRef = useRef("");
+  const restoredCameraAppliedRef = useRef(false);
+  const onCameraChangeRef = useRef(onCameraChange);
+  useLayoutEffect(() => {
+    onCameraChangeRef.current = onCameraChange;
+  }, [onCameraChange]);
 
   const topologyKey = useMemo(() => {
     const nKey = nodes.map((n) => n.id).join(",");
@@ -111,6 +121,36 @@ function GraphCanvasController({
     prevTopologyKeyRef.current = topologyKey;
     loadGraph(buildGraphologyInstance(nodes, edges, palette, spaceColorMap), true);
   }, [edges, loadGraph, nodes, palette, sigma, spaceColorMap, topologyKey]);
+
+  useEffect(() => {
+    if (restoredCameraAppliedRef.current || !initialCamera || nodes.length === 0) return;
+    restoredCameraAppliedRef.current = true;
+    sigma.getCamera().setState({
+      x: initialCamera.x,
+      y: initialCamera.y,
+      ratio: initialCamera.ratio,
+      ...(initialCamera.angle !== undefined ? { angle: initialCamera.angle } : {}),
+    });
+    sigma.refresh();
+  }, [initialCamera, nodes.length, sigma]);
+
+  useEffect(() => {
+    const camera = sigma.getCamera();
+    const syncCamera = () => {
+      const state = camera.getState();
+      onCameraChangeRef.current?.({
+        x: state.x,
+        y: state.y,
+        ratio: state.ratio,
+        angle: state.angle,
+      });
+    };
+    syncCamera();
+    camera.on("updated", syncCamera);
+    return () => {
+      camera.off("updated", syncCamera);
+    };
+  }, [sigma]);
 
   useEffect(() => {
     if (layoutVersion === 0) return;

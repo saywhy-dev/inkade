@@ -36,6 +36,7 @@ export interface DocumentInspectorPanelProps {
   readonly open?: boolean | undefined;
   readonly isDrawer?: boolean | undefined;
   readonly readonly?: boolean | undefined;
+  readonly containerRef?: { readonly current: HTMLElement | null } | undefined;
   readonly onClose?: (() => void) | undefined;
   readonly onDispatchAde?: ((doc: DocumentRecord) => void) | undefined;
   readonly onDownloadAttachment?:
@@ -149,20 +150,23 @@ function InspectorActivityTabPanel({
 function InspectorTabPanelBody({
   doc,
   data,
+  containerRef,
   onDispatchAde,
 }: {
   readonly doc: DocumentRecord;
   readonly data: ReturnType<typeof useDocumentInspectorData>;
+  readonly containerRef?: { readonly current: HTMLElement | null } | undefined;
   readonly onDispatchAde?: ((doc: DocumentRecord) => void) | undefined;
 }): React.ReactElement | null {
   if (data.activeTab === "outline") {
-    return <InspectorOutlineTab doc={doc} />;
+    return <InspectorOutlineTab containerRef={containerRef} doc={doc} />;
   }
   if (data.activeTab === "annotations") {
     return (
       <InspectorAnnotationsTab
         annotations={data.annotations}
         bindings={data.filteredBindings}
+        containerRef={containerRef}
         doc={doc}
         isReadOnly={data.isReadOnly}
         onAskFromComment={(comment) => {
@@ -230,6 +234,7 @@ function DocumentInspectorPanelContent({
   open = true,
   isDrawer = false,
   readonly: readonlyProp,
+  containerRef,
   onClose,
   onDispatchAde,
   onDownloadAttachment,
@@ -263,7 +268,7 @@ function DocumentInspectorPanelContent({
           />
           <ScrollArea className="min-h-0 flex-1" contentClassName="block w-full min-w-0" lockAxis="x" scrollFade>
             <div className="min-w-0 overflow-x-hidden p-3.5">
-              <InspectorTabPanelBody data={data} doc={doc} onDispatchAde={onDispatchAde} />
+              <InspectorTabPanelBody containerRef={containerRef} data={data} doc={doc} onDispatchAde={onDispatchAde} />
             </div>
           </ScrollArea>
         </Tabs>

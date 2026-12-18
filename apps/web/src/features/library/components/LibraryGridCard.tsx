@@ -14,10 +14,11 @@ import {
 } from "@inkade/ui";
 import { Columns2Icon, PinIcon, PinOffIcon, SidebarRightIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 import { useShiftClickCapture } from "../../../lib/selection-range.ts";
 import { ClipCoverThumbnail, ClipFavicon } from "../../shared/clip-media.tsx";
 import { EntityContextMenu, type EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
-import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
+import { useAppNavigation } from "../../shell/navigation.ts";
 import type { LibraryCardViewModel, LibraryGridCardTone } from "../document-presenters.ts";
 import { DocAdeBadge } from "../LibrarySharedControls.tsx";
 import type { LibraryDisplayOptions } from "../types.ts";
@@ -64,6 +65,7 @@ function LibraryGridCardHeader({
   readonly onSplit: (doc: DocumentSummary) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
   const shiftClick = useShiftClickCapture();
 
   return (
@@ -155,7 +157,7 @@ function LibraryGridCardHeader({
           aria-label={t("document.openInSidePeek")}
           className="pointer-events-none opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
           data-testid={`library-grid-card-peek-${doc.id}`}
-          onClick={() => useWorkspaceShellStore.getState().openSidePeek(doc.id)}
+          onClick={() => navigation.openSidePeek(doc.id)}
           size="icon-xs"
           title={t("document.openInSidePeek")}
           variant="ghost"
@@ -263,6 +265,7 @@ export function LibraryGridCard({
   registerRef,
   contextMenuItems = [],
 }: LibraryGridCardProps): React.ReactElement {
+  const navigation = useAppNavigation();
   const { doc, propsInfo, excerpt, gridCardTone } = card;
 
   return (
@@ -281,14 +284,20 @@ export function LibraryGridCard({
         }
         if (e.altKey) {
           e.preventDefault();
-          useWorkspaceShellStore.getState().openSidePeek(doc.id);
+          navigation.openSidePeek(doc.id);
           return;
         }
         onOpen(doc, e);
       }}
       onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") {
+        if (e.target !== e.currentTarget || isImeReactKeyEvent(e)) return;
+        if (e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          navigation.openSidePeek(doc.id);
+          return;
+        }
+        if (e.key === "Enter") {
           e.preventDefault();
           e.currentTarget.click();
         }

@@ -5,7 +5,11 @@ import {
   type DocumentId,
   type DocumentKind,
 } from "@inkade/core";
-import type { WorkspaceTabInput, WorkspaceTabRouteKind } from "./workspace-tabs-store.ts";
+import {
+  stripTransientOverlayParams,
+  type WorkspaceTabInput,
+  type WorkspaceTabRouteKind,
+} from "./workspace-tabs-reducers.ts";
 
 export type WorkspaceRightRailKind = "focus" | "inspector" | "toc";
 
@@ -32,6 +36,7 @@ export type WorkspaceTabTitleKey =
   | "tabs.library"
   | "tabs.settings"
   | "tabs.newDraft"
+  | "tabs.trash"
   | "tabs.untitled";
 
 export interface InkadeRouteStaticData {
@@ -133,7 +138,9 @@ export function buildWorkspaceTabFromMatches(
     return null;
   }
 
-  const fullPath = searchStr ? `${pathname}${searchStr}` : pathname;
+  const fullPath = stripTransientOverlayParams(
+    searchStr ? `${pathname}${searchStr}` : pathname,
+  );
   const leafMatch = matches[matches.length - 1];
   const params = leafMatch?.params ?? {};
 

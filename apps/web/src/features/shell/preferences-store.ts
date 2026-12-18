@@ -34,6 +34,7 @@ import {
   USER_PREFERENCES_STORAGE_KEY,
   type AppearanceSyncFieldKey,
   type AppearanceSyncSnapshot,
+  type CardOpenMode,
   type InkadePersistedPreferencesState,
   type InkadePreferencesStoreState,
   type PersistedPaneId,
@@ -43,6 +44,7 @@ import { createPreferencesHooks } from "./preferences/use-preferences-hooks.ts";
 
 export { USER_PREFERENCES_STORAGE_KEY };
 export type {
+  CardOpenMode,
   InkadePersistedPreferencesState,
   InkadePreferencesStoreState,
   PersistedPaneId,
@@ -183,6 +185,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
         },
 
         setHoverPeek: (enabled: boolean) => set({ hoverPeek: enabled }),
+        setCardOpenMode: (cardOpenMode: CardOpenMode) => set({ cardOpenMode }),
 
         setPaperMode: (next: ReaderPaperModePref) => get().updatePreferences({ reader: { paper: next } }),
         setReaderFont: (next: ReaderFontFamilyPref) =>

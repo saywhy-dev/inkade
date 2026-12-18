@@ -167,12 +167,12 @@ function isNavigationArrowKey(key: string): boolean {
 }
 
 export function CommandPalette({
-  open, onOpenChange, query, onQueryChange, filterText, activeFilters = [], scopeLockChip = null,
+  open, onOpenChange, query, onQueryChange, onClearQueryAndFilters, filterText, activeFilters = [], scopeLockChip = null,
   onTabAction, onBackspaceEmpty, searchHits = [], recentDocuments = [], spaces = [],
   selectedSpaceId = null, onToggleSpace, availableTags = [], selectedTag = null, onToggleTag,
   bypassDocumentFilter = false, actions = [], extraGroups = [], loading = false, placeholder,
   hintText, searchMode = "keyword", onSearchModeChange, semanticFallbackError = null,
-  urlClipAction = null, onSelectHit, onSelectDocument, onOpenInSplit, onDispatchAde, className,
+  urlClipAction = null, onSelectHit, onSelectDocument, onOpenInSplit, onOpenInSidePeek, onDispatchAde, className,
 }: CommandPaletteProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -243,7 +243,7 @@ export function CommandPalette({
           if (isNavigationArrowKey(event.key)) clearPointerHoverSuppression();
           handleCommandPaletteKeyDown(event, {
             query, searchMode, activeEntry, untitledLabel, onOpenChange, onTabAction, onBackspaceEmpty,
-            onSearchModeChange, onOpenInSplit, onDispatchAde, onSubPanelBack: popSubPanel, hasSubPanel: subPanel !== null,
+            onSearchModeChange, onOpenInSplit, onOpenInSidePeek, onDispatchAde, onSubPanelBack: popSubPanel, hasSubPanel: subPanel !== null,
           });
         },
         shouldFilter: false,
@@ -258,7 +258,8 @@ export function CommandPalette({
       <CommandSearchHeader
         activeFilters={subPanel ? [] : activeFilters} availableTags={availableTags}
         inSubPanel={subPanel !== null} inputRef={searchInputRef} isCommandMode={isCommandMode}
-        onQueryChange={onQueryChange} onSearchModeChange={onSearchModeChange} onToggleSpace={onToggleSpace}
+        onClearQueryAndFilters={onClearQueryAndFilters} onQueryChange={onQueryChange}
+        onSearchModeChange={onSearchModeChange} onToggleSpace={onToggleSpace}
         onToggleTag={onToggleTag} placeholder={resolvedPlaceholder} query={query}
         scopeLockChip={subPanel ? null : scopeLockChip} searchMode={searchMode} selectedSpaceId={subPanel ? null : selectedSpaceId}
         selectedTag={subPanel ? null : selectedTag} semanticFallbackError={semanticFallbackError} spaces={spaces}

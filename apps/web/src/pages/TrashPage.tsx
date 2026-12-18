@@ -23,6 +23,7 @@ import { ViewHeaderBar } from "../features/shell/ViewHeaderBar.tsx";
 import { getDocumentKindLabels } from "../features/shell/document-kind-ui-registry.ts";
 import { useReadOnlyMode } from "../features/shell/embed-host-bridge.ts";
 import { resolveWidthContainerClass } from "../features/shell/geometry.ts";
+import { useAppNavigation } from "../features/shell/navigation.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { useUserPreferences } from "../features/shell/preferences-store.ts";
 import { usePendingConfirm } from "../lib/use-pending-confirm.ts";
@@ -107,6 +108,7 @@ interface TrashPageBodyProps {
   readonly allSelected: boolean;
   readonly onRestore: (documentId: DocumentId) => void;
   readonly onHardDelete: (documentId: DocumentId) => Promise<unknown> | void;
+  readonly onPreview: (doc: DocumentSummary) => void;
   readonly onFetchNextPage: () => void;
   readonly onRetry: () => void;
   readonly onBulkRestore: () => void;
@@ -198,6 +200,7 @@ function TrashPageBody({
   allSelected,
   onRestore,
   onHardDelete,
+  onPreview,
   onFetchNextPage,
   onRetry,
   onBulkRestore,
@@ -233,6 +236,7 @@ function TrashPageBody({
           key={doc.id}
           kindLabel={kindLabels[doc.kind]}
           onHardDelete={onHardDelete}
+          onPreview={onPreview}
           onRestore={onRestore}
           onToggleSelected={onToggleSelected}
           selected={selectedIds.has(doc.id)}
@@ -322,6 +326,7 @@ function TrashHeaderBar({
 
 export function TrashPage(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
   const queryClient = useQueryClient();
   const isReadOnly = useReadOnlyMode();
   const kindLabels = getDocumentKindLabels(t);
@@ -387,11 +392,20 @@ export function TrashPage(): React.ReactElement {
 
   const restoreMutation = useLocalFirstTrashRestoreDocument({
     onSuccess: (result) => {
-      if (result.document) {
-        removeFromCache(result.document.id);
-        removeFromSelection([result.document.id]);
+      const restoredDoc = result.document;
+      if (restoredDoc) {
+        removeFromCache(restoredDoc.id);
+        removeFromSelection([restoredDoc.id]);
+        inkadeNotifier.withAction({
+          title: t("trash.restoredToast"),
+          description: restoredDoc.title || undefined,
+          actionLabel: t("trash.openRestored"),
+          onAction: () => navigation.openDocument(restoredDoc.id),
+          type: "success",
+        });
+        return;
       }
-      inkadeNotifier.success(t("trash.restoredToast"), result.document?.title);
+      inkadeNotifier.success(t("trash.restoredToast"));
     },
     onError: (err) => inkadeNotifier.error(t("trash.restoreFailed"), err),
   });
@@ -544,6 +558,7 @@ export function TrashPage(): React.ReactElement {
             onBulkRestore={() => bulkRestoreMutation.mutate([...visibleSelectedIds])}
             onFetchNextPage={() => void docsQuery.fetchNextPage()}
             onHardDelete={(documentId) => deleteMutation.mutateAsync({ documentId, hard: true })}
+            onPreview={(doc) => navigation.openSidePeek(doc.id)}
             onRequestBulkHardDelete={() => bulkDeleteConfirm.requestOpen([...visibleSelectedIds])}
             onRestore={(documentId) => restoreMutation.mutate({ documentId, action: "restore" })}
             onRetry={() => void docsQuery.refetch()}

@@ -1,5 +1,5 @@
 import { asProjectId, asSpaceId, ID_PREFIXES, isPrefixedId, isValidDailyDate } from "@inkade/core";
-import { createRoute, createRouter, Navigate, type StaticDataRouteOption } from "@tanstack/react-router";
+import { createRoute, createRouter, Navigate, useSearch, type StaticDataRouteOption } from "@tanstack/react-router";
 import { InvalidDailyDateView } from "./features/daily/InvalidDailyDateView.tsx";
 import { spaceSearchSchema, type SpaceSearchParams } from "./features/spaces/space-search.ts";
 import type { WorkspaceTabTitleKey } from "./features/shell/route-meta.ts";
@@ -10,6 +10,9 @@ import {
   type GraphSearchParams,
   projectsSearchSchema,
   type ProjectsSearchParams,
+  projectDetailSearchSchema,
+  type ProjectDetailSearchParams,
+  type ProjectDetailTab,
   docDetailSearchSchema,
   type DocDetailSearchParams,
   docNewSearchSchema,
@@ -18,8 +21,13 @@ import {
   type InboxSearchParams,
   librarySearchSchema,
   type LibrarySearchParams,
+  searchRedirectSchema,
+  type SearchRedirectParams,
   tasksSearchSchema,
   type TasksSearchParams,
+  withWorkspaceOverlaySearch,
+  workspaceOverlaySearchSchema,
+  type WorkspaceOverlaySearchParams,
 } from "./features/shell/route-search.ts";
 import { useUserPreferences } from "./features/shell/preferences-store.ts";
 import type { WorkspaceTabRouteKind } from "./features/shell/workspace-tabs-store.ts";
@@ -80,13 +88,17 @@ const DAILY_STATIC_DATA = workspaceStaticData("daily", "tabs.daily", {
 export function IndexRouteRedirect(): React.ReactElement {
   const { preferences } = useUserPreferences();
   const target = resolveDefaultHomeRoute(preferences.layout.defaultHomeView);
-  return <Navigate replace to={target} />;
+  const searchResult = workspaceOverlaySearchSchema.safeParse(useSearch({ strict: false }));
+  const peek = searchResult.success ? searchResult.data.peek : undefined;
+  return <Navigate replace {...(peek ? { search: { peek } } : {})} to={target} />;
 }
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   staticData: DAILY_STATIC_DATA,
+  validateSearch: (search: Record<string, unknown>): WorkspaceOverlaySearchParams =>
+    workspaceOverlaySearchSchema.parse(search),
   component: IndexRouteRedirect,
 });
 
@@ -94,8 +106,10 @@ const dailyIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/daily",
   staticData: DAILY_STATIC_DATA,
-  validateSearch: (search: Record<string, unknown>): DailySearchParams =>
-    dailySearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): DailySearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(dailySearchSchema).parse(search),
   loader: ({ context, location }) =>
     preloadDailyRoute(context, { searchStr: location.searchStr }),
   component: withRoutePreload(
@@ -111,8 +125,10 @@ const dailyDateRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/daily/$date",
   staticData: DAILY_STATIC_DATA,
-  validateSearch: (search: Record<string, unknown>): DailySearchParams =>
-    dailySearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): DailySearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(dailySearchSchema).parse(search),
   loader: ({ context, params }) => preloadDailyRoute(context, { date: params.date }),
   component: withRoutePreload(
     function DailyDateRouteComponent() {
@@ -131,8 +147,10 @@ const tasksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/tasks",
   staticData: workspaceStaticData("tasks", "tabs.tasks"),
-  validateSearch: (search: Record<string, unknown>): TasksSearchParams =>
-    tasksSearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): TasksSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(tasksSearchSchema).parse(search),
   loaderDeps: ({ search }) => search,
   loader: ({ context, deps }) => preloadTasksRoute(context, deps),
   component: withRoutePreload(
@@ -148,8 +166,10 @@ const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects",
   staticData: workspaceStaticData("projects", "nav.projects"),
-  validateSearch: (search: Record<string, unknown>): ProjectsSearchParams =>
-    projectsSearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): ProjectsSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(projectsSearchSchema).parse(search),
   loader: ({ context }) => preloadProjectsRoute(context),
   component: withRoutePreload(
     function ProjectsRouteComponent() {
@@ -164,19 +184,31 @@ const projectDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects/$projectId",
   staticData: workspaceStaticData("projects", "nav.projects"),
-  // Project campaign homes embed the first-class Tasks workspace, so task filter
-  // deep links (`?group=today&priority=p1`) round-trip through this route too.
-  validateSearch: (search: Record<string, unknown>): TasksSearchParams =>
-    tasksSearchSchema.parse(search),
+  // Project campaign homes embed the first-class Tasks workspace and a dedicated Overview tab.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): ProjectDetailSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(projectDetailSearchSchema).parse(search),
   loader: ({ context, params }) => preloadProjectDetailRoute(context, params.projectId),
   component: withRoutePreload(
     function ProjectDetailRouteComponent() {
       const { projectId } = projectDetailRoute.useParams();
-      const taskUrlState = projectDetailRoute.useSearch();
+      const search = projectDetailRoute.useSearch();
       const navigate = projectDetailRoute.useNavigate();
       if (!isPrefixedId(ID_PREFIXES.project, projectId)) return <Navigate replace to="/projects" />;
       return (
         <LazyProjectDetailView
+          onTabChange={(nextTab: ProjectDetailTab) => {
+            void navigate({
+              params: { projectId },
+              replace: true,
+              search: (prev) => ({
+                ...prev,
+                ...(nextTab === "tasks" ? { tab: undefined } : { tab: nextTab }),
+              }),
+              to: "/projects/$projectId",
+            });
+          }}
           onTaskUrlStateChange={(patch) => {
             void navigate({
               params: { projectId },
@@ -186,7 +218,8 @@ const projectDetailRoute = createRoute({
             });
           }}
           projectId={asProjectId(projectId)}
-          taskUrlState={taskUrlState}
+          tab={search.tab}
+          taskUrlState={search}
         />
       );
     },
@@ -198,12 +231,14 @@ const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/inbox",
   staticData: workspaceStaticData("inbox", "tabs.inbox"),
-  validateSearch: (search: Record<string, unknown>): InboxSearchParams =>
-    inboxSearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): InboxSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(inboxSearchSchema).parse(search),
   loader: ({ context }) => preloadInboxRoute(context),
   component: withRoutePreload(
     function InboxRouteComponent() {
-      const { title, text, url, tab, q, item, filter } = inboxRoute.useSearch();
+      const { title, text, url, tab, q, item, filter, unreadOnly } = inboxRoute.useSearch();
       const hasShareTarget = Boolean(title || text || url);
       return (
         <InboxRouteView
@@ -211,7 +246,7 @@ const inboxRoute = createRoute({
           initialQuery={q}
           initialTab={tab}
           shareTarget={hasShareTarget ? { title, text, url } : undefined}
-          urlState={{ tab, q, item, filter }}
+          urlState={{ tab, q, item, filter, unreadOnly }}
         />
       );
     },
@@ -223,8 +258,10 @@ const libraryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/library",
   staticData: workspaceStaticData("library", "tabs.library"),
-  validateSearch: (search: Record<string, unknown>): LibrarySearchParams =>
-    librarySearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): LibrarySearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(librarySearchSchema).parse(search),
   loaderDeps: ({ search }) => search,
   loader: ({ context, deps }) => preloadLibraryRoute(context, deps),
   component: withRoutePreload(
@@ -238,6 +275,7 @@ const libraryRoute = createRoute({
         filter,
         viewId,
         view,
+        boardGroup,
         sort,
         dir,
         q,
@@ -249,7 +287,7 @@ const libraryRoute = createRoute({
       return (
         <LibraryRouteView
           activeViewId={viewId}
-          urlState={{ view, sort, dir, kind, tag, spaceId, pinnedOnly, unreadOnly, filter, q, doc, surface, hlStatus, hlColor }}
+          urlState={{ view, boardGroup, sort, dir, kind, tag, spaceId, pinnedOnly, unreadOnly, filter, q, doc, surface, hlStatus, hlColor }}
         />
       );
     },
@@ -261,21 +299,24 @@ const spaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/spaces/$spaceId",
   staticData: workspaceStaticData("library", "tabs.library"),
-  validateSearch: (search: Record<string, unknown>): SpaceSearchParams => spaceSearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): SpaceSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(spaceSearchSchema).parse(search),
   loaderDeps: ({ search }) => search,
   loader: ({ context, params, deps }) => preloadSpaceRoute(context, params.spaceId, deps),
   component: withRoutePreload(
     function SpaceRouteComponent() {
       const { spaceId } = spaceRoute.useParams();
       if (!isPrefixedId(ID_PREFIXES.space, spaceId)) return <Navigate replace to="/library" />;
-      const { tab, tag, kind, pinnedOnly, unreadOnly, filter, viewId, view, sort, dir, q, doc, surface, hlStatus, hlColor } =
+      const { tab, tag, kind, pinnedOnly, unreadOnly, filter, viewId, view, boardGroup, sort, dir, q, doc, surface, hlStatus, hlColor } =
         spaceRoute.useSearch();
       return (
         <SpaceHubRouteView
           activeViewId={viewId}
           spaceId={asSpaceId(spaceId)}
           tab={tab}
-          urlState={{ view, sort, dir, kind, tag, pinnedOnly, unreadOnly, filter, q, doc, surface, hlStatus, hlColor }}
+          urlState={{ view, boardGroup, sort, dir, kind, tag, pinnedOnly, unreadOnly, filter, q, doc, surface, hlStatus, hlColor }}
         />
       );
     },
@@ -297,7 +338,12 @@ const docsLayoutRoute = createRoute({
 const docsIndexRoute = createRoute({
   getParentRoute: () => docsLayoutRoute,
   path: "/",
-  component: () => <Navigate to="/library" replace />,
+  validateSearch: (search: Record<string, unknown>): WorkspaceOverlaySearchParams =>
+    workspaceOverlaySearchSchema.parse(search),
+  component: function DocsIndexRedirectComponent() {
+    const { peek } = docsIndexRoute.useSearch();
+    return <Navigate replace {...(peek ? { search: { peek } } : {})} to="/library" />;
+  },
 });
 
 const docNewRoute = createRoute({
@@ -306,8 +352,10 @@ const docNewRoute = createRoute({
   staticData: workspaceStaticData("doc-new", "tabs.newDraft", {
     rightRailCapabilities: ["toc", "inspector"],
   }),
-  validateSearch: (search: Record<string, unknown>): DocNewSearchParams =>
-    docNewSearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): DocNewSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(docNewSearchSchema).parse(search),
   component: () => null,
 });
 
@@ -317,8 +365,10 @@ const docRoute = createRoute({
   staticData: workspaceStaticData("doc", "tabs.untitled", {
     rightRailCapabilities: ["toc", "inspector"],
   }),
-  validateSearch: (search: Record<string, unknown>): DocDetailSearchParams =>
-    docDetailSearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): DocDetailSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(docDetailSearchSchema).parse(search),
   loader: ({ context, params }) => preloadDocumentRoute(context, params.docId),
   component: () => null,
 });
@@ -329,13 +379,19 @@ const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/search",
   staticData: workspaceStaticData("library", "tabs.library"),
-  validateSearch: (search: Record<string, unknown>): { q?: string } => {
-    const raw = search["q"];
-    return typeof raw === "string" && raw.trim() ? { q: raw.trim() } : {};
-  },
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): SearchRedirectParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(searchRedirectSchema).parse(search),
   component: function SearchRouteComponent() {
-    const { q } = searchRoute.useSearch();
-    return <Navigate replace search={q ? { q } : {}} to="/library" />;
+    const { q, peek } = searchRoute.useSearch();
+    return (
+      <Navigate
+        replace
+        search={{ ...(q ? { q } : {}), ...(peek ? { peek } : {}) }}
+        to="/library"
+      />
+    );
   },
 });
 
@@ -345,7 +401,10 @@ const graphRoute = createRoute({
   staticData: workspaceStaticData("graph", "tabs.graph", {
     hasViewHeader: false,
   }),
-  validateSearch: (search: Record<string, unknown>): GraphSearchParams => graphSearchSchema.parse(search),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): GraphSearchParams & WorkspaceOverlaySearchParams =>
+    withWorkspaceOverlaySearch(graphSearchSchema).parse(search),
   component: withRoutePreload(
     function GraphRouteComponent() {
       const urlState = graphRoute.useSearch();
@@ -358,9 +417,11 @@ const graphRoute = createRoute({
 const trashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/trash",
-  staticData: workspaceStaticData("other", "tabs.untitled", {
+  staticData: workspaceStaticData("other", "tabs.trash", {
     rightRailCapabilities: [],
   }),
+  validateSearch: (search: Record<string, unknown>): WorkspaceOverlaySearchParams =>
+    workspaceOverlaySearchSchema.parse(search),
   component: LazyTrashPage,
 });
 

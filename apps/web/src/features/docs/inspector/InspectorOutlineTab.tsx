@@ -13,13 +13,20 @@ import { ListIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 
+export type InspectorContainerRef = { readonly current: HTMLElement | null };
+
 export interface InspectorOutlineTabProps {
   readonly doc: DocumentRecord;
+  readonly containerRef?: InspectorContainerRef | undefined;
 }
 
-function scrollHeadingInCanvas(entry: TocEntry, index: number): void {
-  if (typeof document === "undefined") return;
-  const canvas = document.querySelector<HTMLElement>('[data-slot="document-canvas"]') ?? document.body;
+function scrollHeadingInCanvas(
+  containerRef: InspectorContainerRef | undefined,
+  entry: TocEntry,
+  index: number,
+): void {
+  const canvas = containerRef?.current;
+  if (!canvas) return;
   const escapedSlug = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(entry.slug) : entry.slug;
   const byId = canvas.querySelector<HTMLElement>(`#${escapedSlug}`);
   if (byId) {
@@ -33,17 +40,23 @@ function scrollHeadingInCanvas(entry: TocEntry, index: number): void {
   byIndex?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function scrollOutlineNodeInCanvas(nodeId: string): void {
-  if (typeof document === "undefined") return;
+function scrollOutlineNodeInCanvas(
+  containerRef: InspectorContainerRef | undefined,
+  nodeId: string,
+): void {
+  const canvas = containerRef?.current;
+  if (!canvas) return;
   const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(nodeId) : nodeId;
-  const el = document.querySelector<HTMLElement>(`[data-node-id="${escaped}"]`);
+  const el = canvas.querySelector<HTMLElement>(`[data-node-id="${escaped}"]`);
   el?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 function OutlineRootNodesList({
   documentId,
+  containerRef,
 }: {
   readonly documentId: DocumentRecord["id"];
+  readonly containerRef?: InspectorContainerRef | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const nodesQuery = useInkadeOutlineNodes(documentId);
@@ -72,7 +85,7 @@ function OutlineRootNodesList({
         <button
           className="w-full cursor-pointer truncate rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
           key={node.id}
-          onClick={() => scrollOutlineNodeInCanvas(node.id)}
+          onClick={() => scrollOutlineNodeInCanvas(containerRef, node.id)}
           type="button"
         >
           {node.contentText}
@@ -82,7 +95,10 @@ function OutlineRootNodesList({
   );
 }
 
-export function InspectorOutlineTab({ doc }: InspectorOutlineTabProps): React.ReactElement {
+export function InspectorOutlineTab({
+  doc,
+  containerRef,
+}: InspectorOutlineTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const sdkCtx = useOptionalInkadeSdkContext();
   const toc = useMemo(
@@ -109,7 +125,7 @@ export function InspectorOutlineTab({ doc }: InspectorOutlineTabProps): React.Re
                 entry.depth === 1 && "font-medium text-foreground",
               )}
               key={`${entry.slug}:${entry.startOffset}`}
-              onClick={() => scrollHeadingInCanvas(entry, idx)}
+              onClick={() => scrollHeadingInCanvas(containerRef, entry, idx)}
               style={{ paddingLeft: `${8 + Math.max(0, entry.depth - 1) * 12}px` }}
               title={entry.text}
               type="button"
@@ -119,7 +135,7 @@ export function InspectorOutlineTab({ doc }: InspectorOutlineTabProps): React.Re
           ))}
         </nav>
       ) : doc.kind === "outline" && sdkCtx?.client ? (
-        <OutlineRootNodesList documentId={doc.id} />
+        <OutlineRootNodesList containerRef={containerRef} documentId={doc.id} />
       ) : (
         <Empty className="py-6" density="compact">
           <EmptyHeader>

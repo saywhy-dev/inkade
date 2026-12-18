@@ -30,13 +30,22 @@ import {
 import { ArrowLeftIcon, SettingsIcon } from "@inkade/ui/icons";
 import { useRouter } from "@tanstack/react-router";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
+import {
+  type AppHistoryRouter,
+  getAppHistoryService,
+} from "../shell/app-history.ts";
 import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
+import type { ProjectDetailTab } from "../shell/route-search.ts";
 import {
+  buildCurrentRouteRestoreKey,
+  hasSameOriginInAppHistory,
   navigateBackOrFallback,
-  type OptionalHistoryRouter,
+  recordWorkspaceListSnapshot,
+  useRegisterRouteSnapshotCapturer,
+  useWorkspaceListReturnRestore,
 } from "../shell/useWorkspaceListReturnRestore.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
@@ -56,15 +65,16 @@ import { getProjectStatusLabelKey, getProjectStatusStyle } from "./project-prese
 
 export interface ProjectDetailViewProps {
   readonly projectId: ProjectId;
+  readonly tab?: ProjectDetailTab | undefined;
+  readonly onTabChange?: ((tab: ProjectDetailTab) => void) | undefined;
   readonly taskUrlState?: TasksViewUrlState | undefined;
   readonly onTaskUrlStateChange?: ((patch: Partial<TasksViewUrlState>) => void) | undefined;
 }
 
-type ProjectDetailTab = "tasks" | "overview";
-
 function ProjectCampaignHeader({
   project,
   isReadOnly,
+  backLabel,
   onBack,
   onOpenSettings,
   onOpenSpace,
@@ -72,6 +82,7 @@ function ProjectCampaignHeader({
 }: {
   readonly project: ProjectWithTaskStats;
   readonly isReadOnly: boolean;
+  readonly backLabel: string;
   readonly onBack: () => void;
   readonly onOpenSettings: () => void;
   readonly onOpenSpace: (spaceId: Space["id"]) => void;
@@ -97,7 +108,14 @@ function ProjectCampaignHeader({
       data-testid="project-detail-header"
       seamGroup="project"
     >
-      <Button aria-label={t("projects.backToProjects")} onClick={onBack} size="icon-xs" type="button" variant="ghost">
+      <Button
+        aria-label={backLabel}
+        onClick={onBack}
+        size="icon-xs"
+        title={backLabel}
+        type="button"
+        variant="ghost"
+      >
         <ArrowLeftIcon className="size-3.5" />
       </Button>
       <SpaceColorBadge color={project.color} size="sm" />
@@ -216,6 +234,7 @@ function ProjectOverviewCanvas({
   onBindDocument,
   onCreateMainDocument,
   project,
+  scrollViewportRef,
   spaceArticles,
   tasks,
 }: {
@@ -224,11 +243,12 @@ function ProjectOverviewCanvas({
   readonly onBindDocument: (documentId: DocumentId) => void;
   readonly onCreateMainDocument: () => void;
   readonly project: ProjectWithTaskStats;
+  readonly scrollViewportRef: React.RefObject<HTMLDivElement | null>;
   readonly spaceArticles: readonly DocumentSummary[];
   readonly tasks: readonly TaskRecord[];
 }): React.ReactElement {
   return (
-    <ScrollArea className="min-h-0 flex-1" lockAxis="x">
+    <ScrollArea className="min-h-0 flex-1" lockAxis="x" viewportRef={scrollViewportRef}>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 lg:px-6">
         <ProjectMainDocumentSection
           creating={creatingMainDoc}
@@ -248,6 +268,8 @@ function ProjectOverviewCanvas({
 
 export function ProjectDetailView({
   projectId,
+  tab,
+  onTabChange,
   taskUrlState,
   onTaskUrlStateChange,
 }: ProjectDetailViewProps): React.ReactElement {
@@ -262,7 +284,33 @@ export function ProjectDetailView({
     { includeCompleted: true, limit: 200, ...(project ? { projectId: project.id } : {}) },
     { enabled: Boolean(project) },
   );
-  const [activeTab, setActiveTab] = useState<ProjectDetailTab>("tasks");
+  const [localTab, setLocalTab] = useState<ProjectDetailTab>(tab ?? "tasks");
+  const activeTab: ProjectDetailTab = onTabChange ? (tab ?? "tasks") : localTab;
+  const overviewScrollRef = useRef<HTMLDivElement | null>(null);
+  const restoreKey = buildCurrentRouteRestoreKey();
+  useRegisterRouteSnapshotCapturer(restoreKey, () => {
+    if (activeTab !== "overview") return null;
+    return {
+      kind: "list",
+      scrollTop: overviewScrollRef.current?.scrollTop ?? 0,
+      anchorId: null,
+    };
+  });
+  useWorkspaceListReturnRestore({
+    restoreKey,
+    isReady: Boolean(project) && activeTab === "overview",
+    getScrollContainer: () => overviewScrollRef.current,
+  });
+  const handleSelectTab = (nextTab: ProjectDetailTab): void => {
+    if (activeTab === "overview" && nextTab !== "overview") {
+      recordWorkspaceListSnapshot(restoreKey, {
+        scrollTop: overviewScrollRef.current?.scrollTop ?? 0,
+        anchorId: null,
+      });
+    }
+    if (!onTabChange) setLocalTab(nextTab);
+    onTabChange?.(nextTab);
+  };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
   const { createMainDocument, creatingMainDoc } = useCreateProjectMainDocument({
@@ -278,15 +326,24 @@ export function ProjectDetailView({
     if (project.archivedAt !== null) setSettingsOpen(false);
   }, [project]);
 
-  const router = useRouter({ warn: false }) as OptionalHistoryRouter | undefined;
+  const router = useRouter({ warn: false }) as AppHistoryRouter | undefined;
+  const canGoBackInHistory = hasSameOriginInAppHistory(router ?? null);
+  const backLabel = canGoBackInHistory
+    ? t("nav.backToPrevious")
+    : t("projects.backToProjects");
   const handleBackToProjects = (): void => {
     navigateBackOrFallback(router ?? null, () => navigation.openProjects());
   };
 
+  useEffect(() => {
+    if (!project?.name) return;
+    getAppHistoryService(router)?.setCurrentLabel(project.name);
+  }, [project?.name, router]);
+
   if (projectQuery.isError && !project) {
     return (
       <WorkspaceLayout paneManaged>
-        <ViewLoadErrorCard description={t("projects.notFoundDesc")} detail={projectId} kind="not-found" primaryAction={{ label: t("projects.backToProjects"), onClick: handleBackToProjects }} testId="project-not-found" title={t("projects.notFoundTitle")} />
+        <ViewLoadErrorCard description={t("projects.notFoundDesc")} detail={projectId} kind="not-found" primaryAction={{ label: backLabel, onClick: handleBackToProjects }} testId="project-not-found" title={t("projects.notFoundTitle")} />
       </WorkspaceLayout>
     );
   }
@@ -328,6 +385,7 @@ export function ProjectDetailView({
     <WorkspaceLayout paneManaged>
       <div className="flex h-full min-h-0 w-full flex-col overflow-hidden" data-testid="project-detail-view">
         <ProjectCampaignHeader
+          backLabel={backLabel}
           isReadOnly={isReadOnly}
           onBack={handleBackToProjects}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -335,7 +393,7 @@ export function ProjectDetailView({
           project={project}
           space={space}
         />
-        <ProjectDetailTabs activeTab={activeTab} onChange={setActiveTab} />
+        <ProjectDetailTabs activeTab={activeTab} onChange={handleSelectTab} />
         {activeTab === "tasks" ? (
           <div
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -360,6 +418,7 @@ export function ProjectDetailView({
               }
               onCreateMainDocument={() => void createMainDocument(project)}
               project={project}
+              scrollViewportRef={overviewScrollRef}
               spaceArticles={spaceArticles}
               tasks={tasksQuery.data ?? []}
             />

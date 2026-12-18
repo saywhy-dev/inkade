@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTabDockBottomPadding } from "../../components/native/index.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
-import { buildMobileInboxRoutePath } from "../../shell/deep-link-mapper.ts";
+import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
@@ -85,7 +85,7 @@ export function NativeTasksList({
   const handleOpenDelegate = useCallback((binding: AdeThreadBinding) => {
     setSelectedTaskId(null);
     setFocusedCommentId(null);
-    router.push(buildMobileInboxRoutePath({ threadId: binding.id }));
+    navigateToTab(router, "inbox", { threadId: binding.id });
   }, []);
 
   const handleCloseDetail = useCallback(() => {

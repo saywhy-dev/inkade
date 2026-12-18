@@ -33,7 +33,7 @@ import { useMobileHighlightsFeed } from "./useMobileHighlightsFeed.ts";
 import {
   buildMobileDocumentRoutePath,
   buildMobileProjectRoutePath,
-  buildMobileTasksTabRoutePath,
+  buildMobileTaskRoutePath,
 } from "../../shell/deep-link-mapper.ts";
 
 interface CommentFeedCardProps {
@@ -155,7 +155,7 @@ function CommentFeedCard({
         style={styles.card}
         onPress={() => {
           if (item.targetType === "task") {
-            router.push(buildMobileTasksTabRoutePath({ taskId: item.targetId }));
+            router.push(buildMobileTaskRoutePath(item.targetId));
             return;
           }
           if (item.targetType === "project") {

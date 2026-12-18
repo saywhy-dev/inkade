@@ -72,17 +72,20 @@ function formatInboxBoundTargetLabel(
 export function InboxBindingContextList({
   binding,
   documentTitle,
+  onOpenTarget,
 }: {
   readonly binding: AdeThreadBinding;
   readonly documentTitle?: string | undefined;
+  readonly onOpenTarget?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const statusDetail = OUTCOME_STATUS_DETAILS[binding.status];
+  const nodeLabel = t("threads.propNode");
   const rows: readonly (readonly [string, string])[] = [
     [t(statusDetail.headingKey), t(statusDetail.descKey)],
     [t("threads.propHost"), formatAdeKindLabel(binding.adeKind, t)],
     [t("threads.propExternalId"), binding.externalThreadId],
-    [t("threads.propNode"), formatInboxBoundTargetLabel(binding, documentTitle)],
+    [nodeLabel, formatInboxBoundTargetLabel(binding, documentTitle)],
     [t("threads.propCreated"), formatTimestamp(binding.createdAt, { variant: "local-short" })],
     [t("threads.propSynced"), formatTimestamp(binding.lastSyncedAt, { variant: "local-short" })],
   ];
@@ -96,7 +99,20 @@ export function InboxBindingContextList({
         {rows.map(([label, value]) => (
           <div className="contents" key={label}>
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 break-all font-mono text-foreground">{value}</dd>
+            <dd className="min-w-0 break-all font-mono text-foreground">
+              {label === nodeLabel && onOpenTarget ? (
+                <button
+                  className="cursor-pointer text-left text-primary underline-offset-2 hover:underline"
+                  data-testid="inbox-context-open-target"
+                  onClick={onOpenTarget}
+                  type="button"
+                >
+                  {value}
+                </button>
+              ) : (
+                value
+              )}
+            </dd>
           </div>
         ))}
       </dl>

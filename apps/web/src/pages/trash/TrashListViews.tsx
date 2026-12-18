@@ -65,6 +65,7 @@ export interface TrashDocumentRowProps {
   readonly onToggleSelected: (docId: DocumentId) => void;
   readonly onRestore: (docId: DocumentId) => void;
   readonly onHardDelete: (docId: DocumentId) => Promise<unknown> | void;
+  readonly onPreview?: ((doc: DocumentSummary) => void) | undefined;
 }
 
 export function TrashDocumentRow({
@@ -79,6 +80,7 @@ export function TrashDocumentRow({
   onToggleSelected,
   onRestore,
   onHardDelete,
+  onPreview,
 }: TrashDocumentRowProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const hardDeleteConfirm = usePendingConfirm<DocumentId>(onHardDelete, {
@@ -114,7 +116,18 @@ export function TrashDocumentRow({
         <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <DocumentKindIcon kind={doc.kind} />
-          <span className="truncate font-semibold">{doc.title}</span>
+          {onPreview ? (
+            <button
+              className="min-w-0 cursor-pointer truncate text-left font-semibold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              data-testid={`trash-preview-btn-${doc.id}`}
+              onClick={() => onPreview(doc)}
+              type="button"
+            >
+              <span>{doc.title}</span>
+            </button>
+          ) : (
+            <span className="truncate font-semibold">{doc.title}</span>
+          )}
           <Badge size="sm" variant="outline">{kindLabel}</Badge>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">

@@ -305,9 +305,11 @@ export function SpaceHubView({
       <SpaceHubHeader
         activeTab={activeTab}
         onOpenOverview={() => setOverviewOpen(true)}
+        onSelectSpace={(ancestorId) => navigation.openSpace(ancestorId)}
         onTabChange={handleTabChange}
         projectsCount={projectsCount}
         space={currentSpace}
+        spaces={spacesQuery.data}
         summary={summary}
       />
 

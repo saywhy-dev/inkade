@@ -15,7 +15,12 @@ import type { EntityActionSpec } from "../shell/entity-actions.ts";
 import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
 import { InboxBindingContextList } from "./InboxBindingContextList.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
-import { hasNavigableInboxEntityTarget, isActiveThreadStatus } from "./inbox-binding-helpers.ts";
+import {
+  hasNavigableInboxEntityTarget,
+  type InboxDocumentOpenOptions,
+  isActiveThreadStatus,
+  resolveBindingDocumentOpenOptions,
+} from "./inbox-binding-helpers.ts";
 import type { UnifiedInboxItem } from "./types.ts";
 
 function InboxBlockingActionCard({
@@ -107,11 +112,11 @@ export function InboxBlockingQuestionView({
   readonly cancelingBindingId?: ThreadBindingId | undefined;
   readonly releasePending?: boolean | undefined;
   readonly onBackToQueue: () => void;
-  readonly onOpenDocument: (docId: DocumentId) => void;
+  readonly onOpenDocument: (docId: DocumentId, options?: InboxDocumentOpenOptions) => void;
   readonly onOpenEntityTarget?:
     | ((
         target: AdeThreadBinding["target"],
-        docOptions?: { readonly reviewDiff?: boolean | undefined },
+        docOptions?: InboxDocumentOpenOptions,
       ) => void)
     | undefined;
   readonly onApprove: (vars: {
@@ -137,11 +142,12 @@ export function InboxBlockingQuestionView({
       ? t("agentControl.threadsOpenTask")
       : t("agentControl.threadsOpenProject");
   const handleOpenTarget = () => {
+    const anchorOptions = resolveBindingDocumentOpenOptions(binding);
     if (targetDoc) {
-      onOpenDocument(targetDoc.id);
+      onOpenDocument(targetDoc.id, anchorOptions);
       return;
     }
-    onOpenEntityTarget?.(binding.target);
+    onOpenEntityTarget?.(binding.target, anchorOptions);
   };
   const showStop = !isReadOnly && isActive && !binding.cancelRequestedAt && Boolean(onCancelBinding);
   const showRelease = !isReadOnly && isActive && Boolean(binding.cancelRequestedAt) && Boolean(onReleaseBinding);
@@ -240,7 +246,11 @@ export function InboxBlockingQuestionView({
         showRelease={showRelease}
         showStop={showStop}
       />
-      <InboxBindingContextList binding={binding} documentTitle={targetDoc?.title ?? binding.targetTitle ?? undefined} />
+      <InboxBindingContextList
+        binding={binding}
+        documentTitle={targetDoc?.title ?? binding.targetTitle ?? undefined}
+        onOpenTarget={canOpenTarget ? handleOpenTarget : undefined}
+      />
     </InboxDetailShell>
   );
 }

@@ -4,7 +4,10 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
-import { consumePendingDeepLink } from "../shell/pending-deep-link.ts";
+import {
+  consumePendingDeepLink,
+  formatPendingDeepLinkScopeKey,
+} from "../shell/pending-deep-link.ts";
 import { normalizeServerBaseUrl } from "../lib/url.ts";
 import { formatPrincipalDisplayName } from "../lib/view-models.ts";
 import {
@@ -182,7 +185,15 @@ export function useConnectForm() {
       if (disposition === "purge_and_connect") {
         mobileQueryClient.clear();
       }
-      const nextRoute = consumePendingDeepLink() ?? "/(tabs)/daily";
+      const postConnectScopeKey = formatPendingDeepLinkScopeKey({
+        baseUrl: normalized,
+        authMode: form.authMode,
+        whoami,
+        activeWorkspaceId:
+          disposition === "resume_same_principal" ? useAppStore.getState().activeWorkspaceId : null,
+      });
+      const nextRoute =
+        consumePendingDeepLink({ scopeKey: postConnectScopeKey }) ?? "/(tabs)/daily";
       setPostConnectRoute(nextRoute);
       useAppStore.getState().setConnectionReady({
         baseUrl: normalized,

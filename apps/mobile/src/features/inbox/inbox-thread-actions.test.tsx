@@ -339,7 +339,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
     await screen.press(screen.getByTestId("inbox-diff-thr_task_inbox_1"));
     expect(screen.routerCalls).toContainEqual({
       method: "push",
-      target: "/(tabs)/tasks?taskId=tsk_mobile_open",
+      target: "/task/tsk_mobile_open",
     });
 
     await screen.press(screen.getByTestId("inbox-failed-thr_space_inbox_1"));

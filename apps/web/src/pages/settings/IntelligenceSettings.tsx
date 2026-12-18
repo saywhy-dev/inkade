@@ -30,6 +30,7 @@ export function IntelligenceSettings(): React.ReactElement {
 
   const blockerOptions = useMemo(
     () => ({
+      owner: "settings" as const,
       onDiscardAndLeave: () => s.aiForm.reset(),
       onSaveAndLeave: s.saveAiDraftForLeave,
     }),

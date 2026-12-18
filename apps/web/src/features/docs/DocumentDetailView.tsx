@@ -18,10 +18,20 @@ import {
   useSyncMergeReviews,
 } from "@inkade/sdk/react";
 import { cn, resolveUserFacingError, ScrollArea } from "@inkade/ui";
+import { useRouter } from "@tanstack/react-router";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { useKatexStylesheet } from "@inkade/editor/katex-css";
+import {
+  buildCurrentRouteRestoreKey,
+  consumeRouteContextSnapshot,
+  hasSameOriginInAppHistory,
+  navigateBackOrFallback,
+  peekRouteContextSnapshot,
+  useRegisterRouteSnapshotCapturer,
+  type OptionalHistoryRouter,
+} from "../shell/useWorkspaceListReturnRestore.ts";
 import { DocumentHistoryReviewView } from "./history/DocumentHistoryReviewView.tsx";
 import {
   useDocumentReviewRequestHost,
@@ -30,6 +40,7 @@ import {
 import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
 import { DailyOutlineView } from "../daily/DailyOutlineView.tsx";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
+import { UnsavedBlockerOwnerProvider } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { DocumentDetailHeaderSkeleton, DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
@@ -97,6 +108,7 @@ function DetailScrollCanvas({
   hoveredCommentId, linkedTasksByCommentId, setHoveredCommentId, setReaderAnchorPositions,
   onMarginRailFitChange, marginRailActive, canShowMarginRail, shouldSubmitReplyOnKeyDown,
   onIssueArtifactTicket, onOpenSecuritySettings, onQueryInkadeView, onSubmitArtifactComment,
+  onBeforeDetachScroll,
   relatedScopeDocumentIds,
 }: DetailClientCallbacks & {
   readonly state: DocumentDetailState;
@@ -113,11 +125,25 @@ function DetailScrollCanvas({
   readonly marginRailActive: boolean;
   readonly canShowMarginRail: boolean;
   readonly shouldSubmitReplyOnKeyDown: (event: React.KeyboardEvent) => boolean;
+  readonly onBeforeDetachScroll?: ((scrollTop: number) => void) | undefined;
 }): React.ReactElement {
   const { t, navigation, stage } = state;
+  const beforeDetachRef = useRef(onBeforeDetachScroll);
+  useLayoutEffect(() => {
+    beforeDetachRef.current = onBeforeDetachScroll;
+  }, [onBeforeDetachScroll]);
+  const handleViewportRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el && stage.primaryScrollRef.current) {
+        beforeDetachRef.current?.(stage.primaryScrollRef.current.scrollTop);
+      }
+      (stage.primaryScrollRef as { current: HTMLDivElement | null }).current = el;
+    },
+    [stage.primaryScrollRef],
+  );
   return (
     <div className="relative min-h-0 min-w-0 flex-1">
-      <ScrollArea className="h-full min-h-0 w-full min-w-0" contentClassName="w-full min-w-0 max-w-full" lockAxis="x" overscrollContain viewportClassName="overflow-x-hidden" viewportRef={stage.primaryScrollRef}>
+      <ScrollArea className="h-full min-h-0 w-full min-w-0" contentClassName="w-full min-w-0 max-w-full" lockAxis="x" overscrollContain viewportClassName="overflow-x-hidden" viewportRef={handleViewportRef}>
         <DocumentCanvasFrame
           compactTop={Boolean(stage.pdfAsset || state.embeddedInList)}
           fontFamily={stage.typographyPrefs.fontFamily}
@@ -200,6 +226,7 @@ function DocumentDetailBodyContent({
   historyReviewRequest,
   onClearHistoryReviewRequest,
   onCloseHistoryReview,
+  onBeforeDetachScroll,
 }: DetailClientCallbacks & {
   readonly state: DocumentDetailState;
   readonly doc: DocumentRecord;
@@ -213,6 +240,7 @@ function DocumentDetailBodyContent({
   readonly historyReviewRequest: DocumentReviewRequestSnapshot | null;
   readonly onClearHistoryReviewRequest: () => void;
   readonly onCloseHistoryReview: () => void;
+  readonly onBeforeDetachScroll?: ((scrollTop: number) => void) | undefined;
 }): React.ReactElement {
   const { t, stage, review } = state;
   const annotationUi = useDocumentAnnotationUi();
@@ -293,6 +321,7 @@ function DocumentDetailBodyContent({
           marginRailNode={marginRailNode}
           onIssueArtifactTicket={onIssueArtifactTicket}
           onMarginRailFitChange={setMarginRailActive}
+          onBeforeDetachScroll={onBeforeDetachScroll}
           onOpenSecuritySettings={onOpenSecuritySettings}
           onQueryInkadeView={onQueryInkadeView}
           onSubmitArtifactComment={onSubmitArtifactComment}
@@ -321,6 +350,90 @@ function isDocumentNotFoundError(error: unknown): boolean {
   if (isInkadeApiError(error)) return error.status === 404 || error.code === "NOT_FOUND";
   if (typeof error === "object" && error !== null && "status" in error && Reflect.get(error, "status") === 404) return true;
   return error instanceof Error && (/not found/i.test(error.message) || /\b404\b/.test(error.message));
+}
+
+function useDocumentBackNavigation({
+  docSpaceId,
+  spaceName,
+  navigation,
+  t,
+}: {
+  readonly docSpaceId: DocumentRecord["spaceId"] | undefined;
+  readonly spaceName: string | null | undefined;
+  readonly navigation: DocumentDetailState["navigation"];
+  readonly t: DocumentDetailState["t"];
+}): {
+  readonly canGoBackInHistory: boolean;
+  readonly backLabel: string;
+  readonly handleNavigateBack: () => void;
+} {
+  const router = useRouter({ warn: false }) as OptionalHistoryRouter | undefined;
+  const canGoBackInHistory = hasSameOriginInAppHistory(router ?? null);
+  const backLabel = canGoBackInHistory
+    ? t("nav.backToPrevious")
+    : docSpaceId && spaceName
+      ? t("nav.backToSpace", { name: spaceName })
+      : t("document.backToLibrary");
+  const handleNavigateBack = useCallback((): void => {
+    navigateBackOrFallback(router ?? null, () => {
+      if (docSpaceId) {
+        navigation.openSpace(docSpaceId);
+      } else {
+        navigation.openLibrary();
+      }
+    });
+  }, [docSpaceId, navigation, router]);
+  return { canGoBackInHistory, backLabel, handleNavigateBack };
+}
+
+function renderDocumentLoadErrorCard({
+  docQuery,
+  documentId,
+  canGoBackInHistory,
+  onNavigateBack,
+  backButtonLabel,
+  t,
+}: {
+  readonly docQuery: DocumentDetailState["docQuery"];
+  readonly documentId: DocumentDetailState["documentId"];
+  readonly canGoBackInHistory: boolean;
+  readonly onNavigateBack: () => void;
+  readonly backButtonLabel?: string | undefined;
+  readonly t: DocumentDetailState["t"];
+}): React.ReactElement {
+  const isError = docQuery.isError;
+  const notFound = !isError || isDocumentNotFoundError(docQuery.error);
+  const resolvedError =
+    isError && !notFound
+      ? resolveUserFacingError(docQuery.error, {
+          title: t("document.loadFailedTitle"),
+          fallbackDescription: t("document.loadFailedDesc"),
+        })
+      : null;
+  const detail =
+    isError && docQuery.error instanceof Error && docQuery.error.message.trim()
+      ? docQuery.error.message
+      : documentId;
+  const backAction = {
+    label: backButtonLabel ?? (canGoBackInHistory ? t("nav.backToPrevious") : t("document.backToLibrary")),
+    onClick: onNavigateBack,
+  };
+  return (
+    <ViewLoadErrorCard
+      description={
+        notFound
+          ? t("document.notFoundDesc")
+          : (resolvedError?.description ?? t("document.loadFailedDesc"))
+      }
+      detail={detail}
+      kind={notFound ? "not-found" : "error"}
+      onRetry={isError ? () => void docQuery.refetch() : undefined}
+      primaryAction={notFound ? backAction : undefined}
+      secondaryAction={notFound ? undefined : backAction}
+      testId={notFound ? "document-not-found-card" : "document-load-error-card"}
+      title={notFound ? t("document.notFoundTitle") : t("document.loadFailedTitle")}
+    />
+  );
 }
 
 function DocumentDetailViewWithState({
@@ -412,11 +525,145 @@ function DocumentDetailViewWithState({
     ],
   );
 
+  const { canGoBackInHistory, backLabel, handleNavigateBack } = useDocumentBackNavigation({
+    docSpaceId: doc?.spaceId,
+    spaceName: doc?.spaceId ? state.spaceName : null,
+    navigation,
+    t,
+  });
+
+  const historyReviewActive = review.historyReviewOpen || reviewHost.open;
+  const lastReadingScrollRef = useRef<{
+    readonly documentId: DocumentId;
+    readonly scrollTop: number;
+    readonly headingSlug?: string | undefined;
+  } | null>(null);
+  const captureReadingPosition = useCallback(
+    (scrollTopOverride?: number) => {
+      if (!doc || isDailyOutline || state.overlayOwnerId) return;
+      const container = stage.primaryScrollRef.current;
+      const scrollTop = scrollTopOverride ?? container?.scrollTop ?? 0;
+      const headingSlug = stage.activeHeadingStore.getSnapshot() ?? undefined;
+      lastReadingScrollRef.current = {
+        documentId: doc.id,
+        scrollTop,
+        ...(headingSlug ? { headingSlug } : {}),
+      };
+    },
+    [doc, isDailyOutline, stage.activeHeadingStore, stage.primaryScrollRef, state.overlayOwnerId],
+  );
+
+  useEffect(() => {
+    if (!doc || historyReviewActive || isDailyOutline || state.overlayOwnerId) return;
+    const container = stage.primaryScrollRef.current;
+    if (!container) return;
+    const syncScroll = () => captureReadingPosition(container.scrollTop);
+    container.addEventListener("scroll", syncScroll, { passive: true });
+    return () => container.removeEventListener("scroll", syncScroll);
+  }, [captureReadingPosition, doc, historyReviewActive, isDailyOutline, stage.primaryScrollRef, state.overlayOwnerId]);
+
+  const restoreKey =
+    !state.embeddedInList && !state.overlayOwnerId && doc && !isDailyOutline
+      ? buildCurrentRouteRestoreKey()
+      : "";
+  useRegisterRouteSnapshotCapturer(restoreKey, () => {
+    if (!doc || historyReviewActive) return null;
+    const liveTop = stage.primaryScrollRef.current?.scrollTop;
+    const scrollTop =
+      typeof liveTop === "number" && liveTop > 0
+        ? liveTop
+        : lastReadingScrollRef.current?.documentId === doc.id
+          ? lastReadingScrollRef.current.scrollTop
+          : (liveTop ?? 0);
+    const headingSlug =
+      stage.activeHeadingStore.getSnapshot() ??
+      (lastReadingScrollRef.current?.documentId === doc.id
+        ? lastReadingScrollRef.current.headingSlug
+        : undefined);
+    return {
+      kind: "doc",
+      scrollTop,
+      ...(headingSlug ? { headingSlug } : {}),
+    };
+  });
+
+  const prevHistoryReviewRef = useRef(historyReviewActive);
+  const restoredDocKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const wasHistoryOpen = prevHistoryReviewRef.current;
+    prevHistoryReviewRef.current = historyReviewActive;
+    if (!doc || historyReviewActive || isDailyOutline || state.overlayOwnerId) return;
+
+    if (wasHistoryOpen) {
+      const savedLocal =
+        lastReadingScrollRef.current?.documentId === doc.id ? lastReadingScrollRef.current : null;
+      if (savedLocal && savedLocal.scrollTop > 0) {
+        const rafId = window.requestAnimationFrame(() => {
+          const container = stage.primaryScrollRef.current;
+          if (container) container.scrollTop = savedLocal.scrollTop;
+        });
+        return () => window.cancelAnimationFrame(rafId);
+      }
+      return;
+    }
+
+    if (
+      state.embeddedInList ||
+      !restoreKey ||
+      props.focusNodeId ||
+      props.focusHeading ||
+      props.focusCommentId ||
+      props.focusPage !== undefined
+    ) {
+      return;
+    }
+    const instanceKey = `${doc.id}:${restoreKey}`;
+    if (restoredDocKeyRef.current === instanceKey) return;
+    const saved = peekRouteContextSnapshot(restoreKey);
+    if (!saved || saved.kind !== "doc") return;
+
+    let cancelled = false;
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      const consumed = consumeRouteContextSnapshot(restoreKey);
+      if (!consumed || consumed.kind !== "doc") return;
+      restoredDocKeyRef.current = instanceKey;
+      const container = stage.primaryScrollRef.current;
+      if (container && consumed.scrollTop > 0) {
+        container.scrollTop = consumed.scrollTop;
+        lastReadingScrollRef.current = {
+          documentId: doc.id,
+          scrollTop: consumed.scrollTop,
+          headingSlug: consumed.headingSlug,
+        };
+      } else if (consumed.headingSlug) {
+        const entry = stage.toc.find((item) => item.slug === consumed.headingSlug);
+        if (entry) stage.scrollToHeading(entry);
+      }
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [
+    doc,
+    historyReviewActive,
+    isDailyOutline,
+    props.focusCommentId,
+    props.focusHeading,
+    props.focusNodeId,
+    props.focusPage,
+    restoreKey,
+    stage,
+    state.embeddedInList,
+    state.overlayOwnerId,
+  ]);
+
   const wrapWorkspace = (content: React.ReactElement, header?: React.ReactElement): React.ReactElement => {
     const layout = state.embeddedInList ? content : (
       <WorkspaceLayout
         header={header} paneManaged
-        {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} comments={review.activeComments ?? EMPTY_COMMENTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToComment={stage.scrollToComment} onScrollToHeading={stage.scrollToHeading} store={stage.activeHeadingStore} toc={stage.toc} />, inspectorDocument: doc } } : {})}
+        {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} comments={review.activeComments ?? EMPTY_COMMENTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToComment={stage.scrollToComment} onScrollToHeading={stage.scrollToHeading} store={stage.activeHeadingStore} toc={stage.toc} />, inspectorDocument: doc, inspectorContainerRef: stage.primaryScrollRef } } : {})}
       >{content}</WorkspaceLayout>
     );
     return <DocumentAnnotationUiProvider value={providerValue}>{layout}</DocumentAnnotationUiProvider>;
@@ -432,27 +679,21 @@ function DocumentDetailViewWithState({
     );
   }
   if (!doc) {
-    const isError = docQuery.isError;
-    const notFound = !isError || isDocumentNotFoundError(docQuery.error);
-    const resolvedError = isError && !notFound
-      ? resolveUserFacingError(docQuery.error, {
-          title: t("document.loadFailedTitle"),
-          fallbackDescription: t("document.loadFailedDesc"),
-        })
-      : null;
-    const detail = isError && docQuery.error instanceof Error && docQuery.error.message.trim() ? docQuery.error.message : state.documentId;
-    const backToLibrary = { label: t("document.backToLibrary"), onClick: () => navigation.openLibrary() };
     return wrapWorkspace(
-      <ViewLoadErrorCard
-        description={notFound ? t("document.notFoundDesc") : (resolvedError?.description ?? t("document.loadFailedDesc"))}
-        detail={detail}
-        kind={notFound ? "not-found" : "error"}
-        onRetry={isError ? () => void docQuery.refetch() : undefined}
-        primaryAction={notFound ? backToLibrary : undefined}
-        secondaryAction={notFound ? undefined : backToLibrary}
-        testId={notFound ? "document-not-found-card" : "document-load-error-card"}
-        title={notFound ? t("document.notFoundTitle") : t("document.loadFailedTitle")}
-      />,
+      renderDocumentLoadErrorCard({
+        docQuery,
+        documentId: state.documentId,
+        canGoBackInHistory: state.overlayOwnerId === "side-peek-drawer" ? false : canGoBackInHistory,
+        onNavigateBack:
+          state.overlayOwnerId === "side-peek-drawer" && state.onBackToList
+            ? state.onBackToList
+            : handleNavigateBack,
+        backButtonLabel:
+          state.overlayOwnerId === "side-peek-drawer"
+            ? t("document.sidePeekDismiss")
+            : undefined,
+        t,
+      }),
     );
   }
   if (!supportsDirectMarkdown && doc.dailyDate) {
@@ -472,9 +713,10 @@ function DocumentDetailViewWithState({
     );
   }
 
-  const historyReviewActive = review.historyReviewOpen || reviewHost.open;
   const headerBarProps = buildDocumentHeaderProps(state, "bar", {
     hideHeaderActions: historyReviewActive,
+    onNavigateBack: handleNavigateBack,
+    backLabel,
   });
   return wrapWorkspace(
     <DocumentDetailBodyContent
@@ -482,6 +724,7 @@ function DocumentDetailViewWithState({
       historyReviewOpen={historyReviewActive}
       historyReviewRequest={reviewHost.request}
       mergeReviews={mergeReviewsState.mergeReviews}
+      onBeforeDetachScroll={(scrollTop) => captureReadingPosition(scrollTop)}
       onClearHistoryReviewRequest={reviewHost.clearRequest}
       onCloseHistoryReview={() => {
         setHistoryReviewOpen(false);
@@ -521,8 +764,14 @@ function DocumentDetailViewShared({
 
 export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactElement {
   const sharedAnnotationUi = useOptionalDocumentAnnotationUi();
-  if (sharedAnnotationUi) {
-    return <DocumentDetailViewShared annotationUi={sharedAnnotationUi} {...props} />;
-  }
-  return <DocumentDetailViewStandalone {...props} />;
+  const owner = props.overlayOwnerId === "side-peek-drawer" ? "peek-doc" : "main-doc";
+  return (
+    <UnsavedBlockerOwnerProvider owner={owner}>
+      {sharedAnnotationUi ? (
+        <DocumentDetailViewShared annotationUi={sharedAnnotationUi} {...props} />
+      ) : (
+        <DocumentDetailViewStandalone {...props} />
+      )}
+    </UnsavedBlockerOwnerProvider>
+  );
 }

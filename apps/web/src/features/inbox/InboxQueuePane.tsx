@@ -8,6 +8,11 @@ import { useMediaQuery } from "usehooks-ts";
 import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
 import { MasterListBody, MasterListPane } from "../shell/MasterListPane.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
+import {
+  buildCurrentRouteRestoreKey,
+  useRegisterRouteSnapshotCapturer,
+  useWorkspaceListReturnRestore,
+} from "../shell/useWorkspaceListReturnRestore.ts";
 import { useWorkspaceSearchBar, WorkspaceSearchInput } from "../shell/WorkspaceSearchInput.tsx";
 import type { UnifiedInboxCounts } from "./inbox-engine.ts";
 import { InboxQueueSkeleton } from "./InboxSkeletons.tsx";
@@ -277,6 +282,30 @@ function InboxQueueScrollContent({ props, filterTabs, scrollViewportRef }: {
       scrollToIndexRef.current = null;
     };
   }, [scrollToIndexRef, virtualizer]);
+
+  const restoreKey = buildCurrentRouteRestoreKey();
+  const selectedIndex = props.selectedItemId
+    ? filteredItems.findIndex((item) => item.id === props.selectedItemId)
+    : -1;
+  useRegisterRouteSnapshotCapturer(restoreKey, () => {
+    if (isLoading && filteredItems.length === 0) return null;
+    return {
+      kind: "list",
+      scrollTop: scrollViewportRef.current?.scrollTop ?? 0,
+      anchorId: props.selectedItemId,
+      ...(selectedIndex >= 0 ? { itemIndex: selectedIndex } : {}),
+    };
+  });
+  useWorkspaceListReturnRestore({
+    restoreKey,
+    isReady: !isLoading && filteredItems.length > 0,
+    getScrollContainer: () => scrollViewportRef.current,
+    onScrollToIndex: (index) => virtualizer.scrollToIndex(index, { align: "auto" }),
+    getItemElement: (anchorId) =>
+      Array.from(
+        scrollViewportRef.current?.querySelectorAll<HTMLElement>("[data-inbox-row-id]") ?? [],
+      ).find((el) => el.getAttribute("data-inbox-row-id") === anchorId) ?? null,
+  });
 
   const activeTabLabel = filterTabs.find((tab) => tab.id === activeTab)?.fullLabel ?? activeTab;
   const hasAnyFilterActive =

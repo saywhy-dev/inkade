@@ -16,6 +16,7 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { hasAppliedDailyTemplate } from "./daily-storage.ts";
+import type { DailyViewMode } from "./types.ts";
 
 export function useDailyKeyboardShortcuts(params: {
   readonly activeDate: string;
@@ -56,10 +57,11 @@ export function useDailyEffectsAndNav(params: {
   readonly allDocs: readonly DocumentSummary[];
   readonly setFocusRailOpen: (updater: boolean | ((prev: boolean) => boolean)) => void;
   readonly serendipitySectionRef: React.RefObject<HTMLDivElement | null>;
+  readonly urlView?: DailyViewMode | undefined;
 }) {
   const {
     t, navigation, isReadOnly, activeDate, dailyDoc, dailyCreated, activeNodes, defaultDailyTemplateId, applyTemplateMutate,
-    allDocs, setFocusRailOpen, serendipitySectionRef,
+    allDocs, setFocusRailOpen, serendipitySectionRef, urlView,
   } = params;
 
   const autoAppliedDocsRef = useRef<Set<DocumentId>>(new Set());
@@ -74,7 +76,11 @@ export function useDailyEffectsAndNav(params: {
     applyTemplateMutate(defaultDailyTemplateId);
   }, [activeNodes.length, applyTemplateMutate, dailyDoc, dailyCreated, defaultDailyTemplateId, isReadOnly]);
 
-  const goDate = useCallback((targetDate: string): void => navigation.openDaily(targetDate), [navigation]);
+  const goDate = useCallback(
+    (targetDate: string): void =>
+      navigation.openDaily(targetDate, urlView !== undefined ? { view: urlView } : undefined),
+    [navigation, urlView],
+  );
   useDailyKeyboardShortcuts({ activeDate, goDate, setFocusRailOpen });
 
   useEffect(() => {
@@ -99,7 +105,7 @@ export function useDailyEffectsAndNav(params: {
       const matched = findWorkspaceDocByTarget(allDocs, docIdOrSlug, (doc) =>
         resolveDocumentDisplayTitle(doc),
       );
-      if (matched) navigation.openDocument(matched.id);
+      if (matched) navigation.openSidePeek(matched.id);
       else inkadeNotifier.error(t("daily.docNotFound", { target: docIdOrSlug }));
     },
     [allDocs, navigation, t],

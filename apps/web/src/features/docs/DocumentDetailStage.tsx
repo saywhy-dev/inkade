@@ -14,7 +14,6 @@ import { useResolveDomAttachmentImages } from "../../lib/attachment-resolver.ts"
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { useWebSyncActions } from "../sync/index.ts";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
@@ -65,7 +64,7 @@ function handleDocStageWikilinkClick(
   if (wantsSidePeek) {
     const matchedId = resolveWikilinkTargetId(state, targetSlugOrTitle);
     if (matchedId) {
-      useWorkspaceShellStore.getState().openSidePeek(matchedId);
+      state.navigation.openSidePeek(matchedId);
       return;
     }
   }

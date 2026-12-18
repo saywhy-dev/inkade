@@ -100,11 +100,11 @@ describe("SpaceHub V2: single header, locked scope, collab parity & 404", () => 
     harness?.cleanup();
     harness = null;
     useWorkspaceShellStore.setState({
-      sidePeekDocId: null,
       quickCaptureOpen: false,
       quickCapturePrefill: null,
       spaceDialog: { open: false },
     });
+    useWorkspaceShellStore.getState().clearPeekStack();
   });
 
   it("renders ViewLoadErrorCard not-found state without header for nonexistent spaceId", async () => {
@@ -589,5 +589,79 @@ describe("SpaceHub V2: single header, locked scope, collab parity & 404", () => 
     expect(harness.container.querySelector('[data-testid="space-hub-tab-collab"]')?.textContent).toContain("1");
     expect(harness.document.body.querySelector('[data-testid="space-overview-stat-collab-total"]')?.textContent).toBe("1");
     expect(harness.document.body.querySelector('[data-testid="space-overview-stat-threads"]')?.textContent).toContain("1");
+  });
+
+  it("renders clickable nested parent-space ancestor chain in SpaceHubHeader and routes on click", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/spaces/spc_leaf", locale: "en-US" });
+    const rootSpace = makeTestSpace({ id: asSpaceId("spc_root"), name: "Company" });
+    const midSpace = makeTestSpace({
+      id: asSpaceId("spc_mid"),
+      name: "Engineering",
+      parentId: rootSpace.id,
+    });
+    const leafSpace = makeTestSpace({
+      id: asSpaceId("spc_leaf"),
+      name: "Sync Core",
+      parentId: midSpace.id,
+    });
+    const allSpaces = [rootSpace, midSpace, leafSpace];
+    const client = createTestInkadeClient();
+    const router = mountWithSpaceRouter(
+      <SpaceHubHeader
+        activeTab="docs"
+        onOpenOverview={() => {}}
+        onTabChange={() => {}}
+        space={leafSpace}
+        spaces={allSpaces}
+        summary={makeSpaceSummary(leafSpace.id)}
+      />,
+      `/spaces/${leafSpace.id}`,
+    );
+
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+
+    const chain = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="space-hub-parent-chain"]'),
+      { label: "space hub parent chain rendered" },
+    );
+    const rootBtn = chain.querySelector<HTMLButtonElement>(`[data-testid="space-hub-ancestor-${rootSpace.id}"]`);
+    const midBtn = chain.querySelector<HTMLButtonElement>(`[data-testid="space-hub-ancestor-${midSpace.id}"]`);
+    expect(rootBtn?.textContent).toContain("Company");
+    expect(midBtn?.textContent).toContain("Engineering");
+    expect(chain.querySelector(`[data-testid="space-hub-ancestor-${leafSpace.id}"]`)).toBeNull();
+
+    clickElement(midBtn);
+    await waitForCondition(
+      () => router.state.location.pathname === `/spaces/${midSpace.id}`,
+      { label: "navigated to clicked parent space" },
+    );
+
+    const selectedCalls: string[] = [];
+    await rendered.unmount();
+    const callbackRouter = mountWithSpaceRouter(
+      <SpaceHubHeader
+        activeTab="docs"
+        onOpenOverview={() => {}}
+        onSelectSpace={(sid) => selectedCalls.push(sid)}
+        onTabChange={() => {}}
+        space={leafSpace}
+        spaces={allSpaces}
+        summary={makeSpaceSummary(leafSpace.id)}
+      />,
+      `/spaces/${leafSpace.id}`,
+    );
+    rendered = await renderWithApp(<RouterProvider router={callbackRouter} />, {
+      container: harness.container,
+      client,
+    });
+    const cbRootBtn = await waitForCondition(
+      () => harness!.container.querySelector<HTMLButtonElement>(`[data-testid="space-hub-ancestor-${rootSpace.id}"]`),
+      { label: "root space ancestor button" },
+    );
+    clickElement(cbRootBtn);
+    expect(selectedCalls).toEqual([rootSpace.id]);
   });
 });

@@ -177,6 +177,7 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
     navigation: filters.navigation,
     isUrlSearchControlled, urlState: options.urlState, onUrlStateChange: options.onUrlStateChange,
     onSelectDocument: options.onSelectDocument, viewMode: viewState.viewMode,
+    showSplitPreview: Boolean(viewState.displayOptions.showSplitPreview),
     setViewMode: viewState.setViewMode, isMdUp, isLgUp, allDocs: filters.allDocs,
     filteredDocs: filters.filteredDocs, bulkTagPopoverOpen, setBulkTagPopoverOpen,
     displayPopoverOpen: viewState.displayPopoverOpen, setDisplayPopoverOpen: viewState.setDisplayPopoverOpen,

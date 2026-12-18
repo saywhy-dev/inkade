@@ -5,6 +5,8 @@ import {
   getConflictDocumentId,
   openInboxDocument,
   openInboxEntityTarget,
+  resolveBindingDocumentOpenOptions,
+  resolveConflictDocumentOpenOptions,
 } from "./inbox-binding-helpers.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
@@ -106,20 +108,24 @@ export function InboxQueueSection({
         }
         if (item.kind === "conflict") {
           const docId = getConflictDocumentId(item.conflict);
+          const conflictOptions = resolveConflictDocumentOpenOptions(item.conflict, {
+            reviewDiff: true,
+          });
           if (docId) {
-            openInboxDocument(triage.navigation, docId, { reviewDiff: true });
+            openInboxDocument(triage.navigation, docId, conflictOptions);
             return;
           }
-          openInboxEntityTarget(triage.navigation, item.conflict.target, { reviewDiff: true });
+          openInboxEntityTarget(triage.navigation, item.conflict.target, conflictOptions);
           return;
         }
         if ("binding" in item) {
           const docId = getBindingDocumentId(item.binding);
+          const bindingOptions = resolveBindingDocumentOpenOptions(item.binding);
           if (docId) {
-            openInboxDocument(triage.navigation, docId);
+            openInboxDocument(triage.navigation, docId, bindingOptions);
             return;
           }
-          openInboxEntityTarget(triage.navigation, item.binding.target);
+          openInboxEntityTarget(triage.navigation, item.binding.target, bindingOptions);
         }
       }}
       onResetAllFilters={triage.resetAllFilters}

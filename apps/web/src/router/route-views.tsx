@@ -15,10 +15,12 @@ import type {
   LibraryViewUrlState,
 } from "../features/library/DocumentListView.tsx";
 import type { ProjectsViewUrlState } from "../features/projects/ProjectsView.tsx";
-import type {
-  GraphSearchParams,
-  InboxSearchParams,
-  LibrarySearchParams,
+import {
+  preserveWorkspaceOverlaySearch,
+  type GraphSearchParams,
+  type InboxSearchParams,
+  type LibrarySearchParams,
+  type WorkspaceOverlaySearchParams,
 } from "../features/shell/route-search.ts";
 import type { SpaceSearchParams } from "../features/spaces/space-search.ts";
 import type { SpaceHubTab } from "../features/spaces/types.ts";
@@ -166,7 +168,7 @@ type LibrarySearchBaseline = LibrarySearchParams & {
 function mergeLibrarySearchPatch(
   prevSearch: LibrarySearchBaseline | undefined,
   patch: LibraryRouteUrlPatch,
-): LibrarySearchParams {
+): LibrarySearchParams & WorkspaceOverlaySearchParams {
   const rawKind = "kind" in patch ? patch.kind : prevSearch?.kind;
   const nextKind: DocumentKind | undefined = rawKind === "all" ? undefined : rawKind;
   const pick = <T,>(k: keyof LibraryRouteUrlPatch): T | undefined =>
@@ -178,6 +180,8 @@ function mergeLibrarySearchPatch(
   const nextFilter = pick<string>("filter");
   const nextViewId = pick<SavedViewId>("viewId");
   const nextView = pick<LibraryViewUrlState["view"]>("view");
+  const rawBoardGroup = pick<string>("boardGroup")?.trim();
+  const nextBoardGroup = rawBoardGroup ? rawBoardGroup : undefined;
   const nextSort = pick<LibraryViewUrlState["sort"]>("sort");
   const nextDir = pick<LibraryViewUrlState["dir"]>("dir");
   const nextQ = pick<string>("q");
@@ -186,7 +190,7 @@ function mergeLibrarySearchPatch(
   const nextHlStatus = pick<LibraryViewUrlState["hlStatus"]>("hlStatus");
   const nextHlColor = pick<LibraryViewUrlState["hlColor"]>("hlColor");
 
-  return {
+  return preserveWorkspaceOverlaySearch(prevSearch as WorkspaceOverlaySearchParams | undefined, {
     ...(nextTag ? { tag: nextTag } : {}),
     ...(nextFilter ? { filter: nextFilter } : {}),
     ...(nextSpaceId ? { spaceId: nextSpaceId } : {}),
@@ -194,6 +198,7 @@ function mergeLibrarySearchPatch(
     ...(nextUnreadOnly ? { unreadOnly: true } : {}),
     ...(nextViewId ? { viewId: nextViewId } : {}),
     ...(nextView ? { view: nextView } : {}),
+    ...(nextBoardGroup ? { boardGroup: nextBoardGroup } : {}),
     ...(nextSort ? { sort: nextSort } : {}),
     ...(nextDir ? { dir: nextDir } : {}),
     ...(nextQ ? { q: nextQ } : {}),
@@ -202,7 +207,7 @@ function mergeLibrarySearchPatch(
     ...(nextSurface && nextSurface !== "documents" ? { surface: nextSurface } : {}),
     ...(nextHlStatus && nextHlStatus !== "all" ? { hlStatus: nextHlStatus } : {}),
     ...(nextHlColor ? { hlColor: nextHlColor } : {}),
-  };
+  });
 }
 
 function LibraryRouteViewImpl(props: DocumentListViewProps): React.ReactElement {
@@ -321,16 +326,16 @@ export const SpaceHubRouteView = withRoutePreload(
 );
 
 function buildProjectsRouteSearch(
-  prev: ProjectsViewUrlState | undefined,
+  prev: (ProjectsViewUrlState & WorkspaceOverlaySearchParams) | undefined,
   patch: Partial<ProjectsViewUrlState>,
 ) {
   const merged = buildPatchedSearch(prev, patch);
-  return {
+  return preserveWorkspaceOverlaySearch(prev, {
     ...(merged.q ? { q: merged.q } : {}),
     ...(merged.space ? { space: merged.space } : {}),
     ...(merged.status ? { status: merged.status } : {}),
     ...(merged.archived ? { archived: true } : {}),
-  };
+  });
 }
 
 function ProjectsRouteViewImpl({
@@ -355,11 +360,11 @@ function ProjectsRouteViewImpl({
 export const ProjectsRouteView = withRoutePreload(ProjectsRouteViewImpl, LazyProjectsView);
 
 function buildGraphRouteSearch(
-  prev: GraphSearchParams | undefined,
+  prev: (GraphSearchParams & WorkspaceOverlaySearchParams) | undefined,
   patch: Partial<GraphSearchParams>,
-): GraphSearchParams {
+): GraphSearchParams & WorkspaceOverlaySearchParams {
   const merged = buildPatchedSearch(prev, patch);
-  return {
+  return preserveWorkspaceOverlaySearch(prev, {
     ...(merged.spaceId ? { spaceId: merged.spaceId } : {}),
     ...(merged.q ? { q: merged.q } : {}),
     ...(merged.kind ? { kind: merged.kind } : {}),
@@ -367,7 +372,7 @@ function buildGraphRouteSearch(
     ...(merged.semantic ? { semantic: true } : {}),
     ...(merged.isolated ? { isolated: true } : {}),
     ...(merged.selectedNodeId ? { selectedNodeId: merged.selectedNodeId } : {}),
-  };
+  });
 }
 
 function GraphRouteViewImpl({
@@ -398,10 +403,10 @@ function GraphRouteViewImpl({
 export const GraphRouteView = withRoutePreload(GraphRouteViewImpl, LazyGraphPage);
 
 function buildInboxRouteSearch(
-  prev: InboxSearchParams | undefined,
+  prev: (InboxSearchParams & WorkspaceOverlaySearchParams) | undefined,
   patch: Partial<InboxViewUrlState>,
   shareTarget?: ShareTargetParams,
-): InboxSearchParams {
+): InboxSearchParams & WorkspaceOverlaySearchParams {
   const merged = {
     ...(shareTarget?.title ? { title: shareTarget.title } : {}),
     ...(shareTarget?.text ? { text: shareTarget.text } : {}),
@@ -409,7 +414,7 @@ function buildInboxRouteSearch(
     ...prev,
     ...patch,
   };
-  return {
+  return preserveWorkspaceOverlaySearch(prev, {
     ...(merged.title ? { title: merged.title } : {}),
     ...(merged.text ? { text: merged.text } : {}),
     ...(merged.url ? { url: merged.url } : {}),
@@ -417,7 +422,8 @@ function buildInboxRouteSearch(
     ...(merged.q ? { q: merged.q } : {}),
     ...(merged.item ? { item: merged.item } : {}),
     ...(merged.filter ? { filter: merged.filter } : {}),
-  };
+    ...(merged.unreadOnly ? { unreadOnly: true } : {}),
+  });
 }
 
 function InboxRouteViewImpl({

@@ -269,6 +269,7 @@ describe("command palette shared surfaces", () => {
     const selectedDocs: string[] = [];
     const selectedHits: string[] = [];
     const splitDocs: string[] = [];
+    const peekDocs: string[] = [];
     const dispatched: string[] = [];
     const modes: string[] = [];
     const handle = await renderWithApp(
@@ -281,6 +282,7 @@ describe("command palette shared surfaces", () => {
         }}
         onDispatchAde={(docId, title) => dispatched.push(`${docId}:${title}`)}
         onOpenChange={(next) => opened.push(next)}
+        onOpenInSidePeek={(docId) => peekDocs.push(docId)}
         onOpenInSplit={(docId) => splitDocs.push(docId)}
         onQueryChange={() => {}}
         onSearchModeChange={(mode) => modes.push(mode)}
@@ -332,8 +334,10 @@ describe("command palette shared surfaces", () => {
       key({ key: "Tab" });
       key({ key: "Backspace" });
       key({ key: "Enter", shiftKey: true });
+      key({ key: "Enter", altKey: true });
       key({ key: "Enter", metaKey: true });
       expect(splitDocs.length + dispatched.length).toBeGreaterThan(0);
+      expect(peekDocs).toEqual([DOC.id]);
     } finally {
       await handle.unmount();
     }

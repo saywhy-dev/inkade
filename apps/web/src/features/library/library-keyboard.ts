@@ -11,6 +11,7 @@ export function processLibraryKeyDown({
   filteredDocs,
   orderedDocs,
   viewMode,
+  showSplitPreview = false,
   selectedDocId,
   activeCursorDocId,
   scrollToDocIdRef,
@@ -30,6 +31,7 @@ export function processLibraryKeyDown({
   readonly filteredDocs: readonly DocumentSummary[];
   readonly orderedDocs?: readonly DocumentSummary[] | undefined;
   readonly viewMode: LibraryViewMode;
+  readonly showSplitPreview?: boolean | undefined;
   readonly selectedDocId: DocumentId | null;
   readonly activeCursorDocId: DocumentId | null;
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
@@ -72,7 +74,8 @@ export function processLibraryKeyDown({
   const visibleDocs = orderedDocs && orderedDocs.length > 0 ? orderedDocs : filteredDocs;
   if (event.shiftKey || displayPopoverOpen || bulkTagPopoverOpen || visibleDocs.length === 0) return;
 
-  const currentCursorId = viewMode === "list" ? selectedDocId : activeCursorDocId;
+  const usesSplitPreview = viewMode === "list" && Boolean(showSplitPreview);
+  const currentCursorId = usesSplitPreview ? selectedDocId : activeCursorDocId;
   const currentIdx = currentCursorId ? visibleDocs.findIndex((d) => d.id === currentCursorId) : -1;
 
   if (lower === "j" || event.key === "ArrowDown" || lower === "k" || event.key === "ArrowUp") {
@@ -83,10 +86,18 @@ export function processLibraryKeyDown({
       : Math.max(0, currentIdx < 0 ? 0 : currentIdx - 1);
     const nextDoc = visibleDocs[nextIdx];
     if (!nextDoc) return;
-    if (viewMode === "list") setSelectedDocId(nextDoc.id);
+    if (usesSplitPreview) setSelectedDocId(nextDoc.id);
     else setActiveCursorDocId(nextDoc.id);
     if (scrollToDocIdRef.current) scrollToDocIdRef.current(nextDoc.id);
     else itemRefs.current.get(nextDoc.id)?.scrollIntoView({ block: "nearest" });
+    if (!usesSplitPreview) {
+      const rowEl = itemRefs.current.get(nextDoc.id);
+      const focusTarget =
+        rowEl?.tagName === "BUTTON"
+          ? rowEl
+          : rowEl?.querySelector<HTMLElement>("button[data-library-row-doc], [tabindex]");
+      (focusTarget ?? rowEl)?.focus({ preventScroll: true });
+    }
     return;
   }
 
@@ -95,7 +106,7 @@ export function processLibraryKeyDown({
   if (lower === "x") {
     event.preventDefault();
     toggleDocSelection(activeDoc.id);
-  } else if (event.key === "Enter" && viewMode !== "list") {
+  } else if (event.key === "Enter" && !usesSplitPreview) {
     event.preventDefault();
     handleOpenStudioDoc(activeDoc);
   }

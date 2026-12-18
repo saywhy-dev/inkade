@@ -9,11 +9,16 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  getAppHistoryService,
+} from "../../features/shell/app-history.ts";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
 import { resolveRouteStaticData } from "../../features/shell/route-meta.ts";
 import {
   consumeDraftMaterializationBypass,
   getUnsavedNavigationBlocker,
+  resolveUnsavedBlockerForTransition,
+  type UnsavedBlockerOwner,
   useWorkspaceShellStore,
 } from "../../features/shell/workspace-shell-store.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
@@ -42,36 +47,58 @@ function scheduleClearBypassFlag(flagRef: React.MutableRefObject<boolean>): void
 
 function useUnsavedBlockerController() {
   const bypassNavBlockerRef = useRef(false);
+  const blockedOwnerRef = useRef<UnsavedBlockerOwner | null>(null);
   const [leavingSavePending, setLeavingSavePending] = useState(false);
 
   const blocker = useBlocker({
-    shouldBlockFn: ({ next }) => {
-      if (consumeDraftMaterializationBypass(next.pathname)) return false;
-      return getUnsavedNavigationBlocker().shouldBlock && !bypassNavBlockerRef.current;
+    shouldBlockFn: ({ current, next }) => {
+      if (consumeDraftMaterializationBypass(next.pathname)) {
+        blockedOwnerRef.current = null;
+        return false;
+      }
+      if (bypassNavBlockerRef.current) {
+        return false;
+      }
+      const resolved = resolveUnsavedBlockerForTransition({
+        currentPathname: current.pathname,
+        nextPathname: next.pathname,
+        currentSearch: current.search,
+        nextSearch: next.search,
+      });
+      blockedOwnerRef.current = resolved.shouldBlock ? resolved.owner : null;
+      return resolved.shouldBlock;
     },
     withResolver: true,
     enableBeforeUnload: false,
   });
 
   const handleUnsavedKeepEditing = useCallback(() => {
+    blockedOwnerRef.current = null;
     if (blocker.status === "blocked") blocker.reset();
   }, [blocker]);
 
   const handleUnsavedDiscardAndLeave = useCallback(() => {
     if (blocker.status !== "blocked") return;
-    getUnsavedNavigationBlocker().options?.onDiscardAndLeave?.();
+    const activeOwner = blockedOwnerRef.current ?? undefined;
+    blockedOwnerRef.current = null;
+    getUnsavedNavigationBlocker(activeOwner).options?.onDiscardAndLeave?.();
     bypassNavBlockerRef.current = true;
     blocker.proceed();
     scheduleClearBypassFlag(bypassNavBlockerRef);
   }, [blocker]);
 
   const handleUnsavedSaveAndLeave = useCallback(() => {
-    const saveAndLeave = getUnsavedNavigationBlocker().options?.onSaveAndLeave;
+    const activeOwner = blockedOwnerRef.current ?? undefined;
+    const saveAndLeave = getUnsavedNavigationBlocker(activeOwner).options?.onSaveAndLeave;
     if (!saveAndLeave || blocker.status !== "blocked") return;
     setLeavingSavePending(true);
     void Promise.resolve(saveAndLeave())
       .then((ok) => {
-        if (!ok) { if (blocker.status === "blocked") blocker.reset(); return; }
+        if (!ok) {
+          if (blocker.status === "blocked") blocker.reset();
+          return;
+        }
+        blockedOwnerRef.current = null;
         bypassNavBlockerRef.current = true;
         blocker.proceed();
         scheduleClearBypassFlag(bypassNavBlockerRef);
@@ -80,12 +107,20 @@ function useUnsavedBlockerController() {
       .finally(() => setLeavingSavePending(false));
   }, [blocker]);
 
-  const activeBlocker = getUnsavedNavigationBlocker();
+  const unsavedBlockers = useWorkspaceShellStore((state) => state.unsavedBlockers);
+  const resolvedBlocker = useMemo(() => {
+    const blockedOwner = blocker.status === "blocked" ? blockedOwnerRef.current : null;
+    const blockedOwnerEntry = blockedOwner ? unsavedBlockers[blockedOwner] : undefined;
+    if (blockedOwnerEntry) {
+      return { owner: blockedOwner, ...blockedOwnerEntry };
+    }
+    return getUnsavedNavigationBlocker();
+  }, [blocker.status, unsavedBlockers]);
   return {
     blockerBlocked: blocker.status === "blocked",
     leavingSavePending,
-    unsavedConfirmMessage: activeBlocker.confirmMessage,
-    hasSaveAndLeave: Boolean(activeBlocker.options?.onSaveAndLeave),
+    unsavedConfirmMessage: resolvedBlocker.confirmMessage,
+    hasSaveAndLeave: Boolean(resolvedBlocker.options?.onSaveAndLeave),
     handleUnsavedKeepEditing,
     handleUnsavedDiscardAndLeave,
     handleUnsavedSaveAndLeave,
@@ -94,6 +129,7 @@ function useUnsavedBlockerController() {
 
 export function useAppShellLifecycle(embedConfig: EmbedConfig) {
   const router = useRouter();
+  getAppHistoryService(router);
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const matches = useRouterState({ select: (s) => s.matches });

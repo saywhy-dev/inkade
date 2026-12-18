@@ -79,8 +79,8 @@ describe("Mobile root-stack navigation back to Tabs never stacks duplicate (tabs
 
     await screen.press(screen.getByTestId("search-result-tsk_mobile_open"));
     expect(screen.routerCalls).toContainEqual({
-      method: "dismissTo",
-      target: "/(tabs)/tasks?taskId=tsk_mobile_open",
+      method: "push",
+      target: "/task/tsk_mobile_open",
     });
 
     await screen.press(screen.getByTestId("search-result-doc_article_1"));
@@ -110,6 +110,7 @@ describe("Mobile root-stack navigation back to Tabs never stacks duplicate (tabs
       "capture",
       "search",
       "tasks",
+      "task/[taskId]",
       "space/[spaceId]",
       "project/[projectId]",
       "settings",
@@ -120,6 +121,7 @@ describe("Mobile root-stack navigation back to Tabs never stacks duplicate (tabs
       "settings/sync",
       "settings/conflicts",
       "connect",
+      "+not-found",
     ] as const;
 
     const registeredNames = Array.from(

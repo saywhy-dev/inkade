@@ -33,6 +33,7 @@ export interface UseDocumentPdfStudyParams {
   readonly documentId: DocumentId | undefined;
   readonly isConnected: boolean;
   readonly canvasRef: React.RefObject<EditorCanvasWebViewHandle | null>;
+  readonly initialPage?: number | undefined;
 }
 
 export interface DocumentPdfStudyState {
@@ -77,6 +78,7 @@ export function useDocumentPdfStudy({
   documentId,
   isConnected,
   canvasRef,
+  initialPage,
 }: UseDocumentPdfStudyParams): DocumentPdfStudyState {
   const { t } = useInkadeTranslation();
   const sdkCtx = useOptionalInkadeSdkContext();
@@ -84,18 +86,25 @@ export function useDocumentPdfStudy({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
-  const [activeView, setActiveViewState] = useState<MobilePdfStudyView>("outline");
-  const [currentPage, setCurrentPage] = useState(1);
+  const normalizedInitialPage =
+    typeof initialPage === "number" && Number.isFinite(initialPage) && initialPage >= 1
+      ? Math.round(initialPage)
+      : undefined;
+
+  const [activeView, setActiveViewState] = useState<MobilePdfStudyView>(
+    normalizedInitialPage ? "pdf" : "outline",
+  );
+  const [currentPage, setCurrentPage] = useState(normalizedInitialPage ?? 1);
   const [zoomScale, setZoomScale] = useState(1);
   const [creatingAnnotation, setCreatingAnnotation] = useState(false);
   const [deletingAnnotationId, setDeletingAnnotationId] = useState<string | null>(null);
   const [distillingPage, setDistillingPage] = useState<number | null>(null);
 
   useEffect(() => {
-    setActiveViewState("outline");
-    setCurrentPage(1);
+    setActiveViewState(normalizedInitialPage ? "pdf" : "outline");
+    setCurrentPage(normalizedInitialPage ?? 1);
     setZoomScale(1);
-  }, [documentId]);
+  }, [documentId, normalizedInitialPage]);
 
   const assetQuery = useQuery({
     queryKey: documentId

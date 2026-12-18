@@ -436,7 +436,7 @@ export function ProjectsView(props: ProjectsViewProps = {}): React.ReactElement 
           <>
             <CreateProjectDialog
               defaultSpaceId={effectiveSpaceId}
-              onCreated={(created) => navigation.openProject(created.id)}
+              onCreated={(created) => handleOpenProject(created.id)}
               onOpenChange={setCreateOpen}
               open={createOpen}
               spaceLocked={Boolean(scopedSpaceId)}

@@ -9,6 +9,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
+  Button,
   Checkbox,
   cn,
   DrawerHeader,
@@ -42,6 +43,8 @@ export interface TaskDetailHeaderProps {
   readonly canConvertNote: boolean;
   readonly convertingNoteToDoc: boolean;
   readonly onToggleComplete?: ((task: TaskRecord, nextCompleted: boolean) => void) | undefined;
+  readonly onBack?: (() => void) | undefined;
+  readonly onOpenSpace?: ((spaceId: Space["id"]) => void) | undefined;
   readonly onOpenParentTask?: ((parentTaskId: TaskId) => void) | undefined;
   readonly onJumpToContext?: ((task: TaskRecord) => void) | undefined;
   readonly onBeforeNavigate: () => void;
@@ -164,6 +167,8 @@ export function TaskDetailHeader({
   canConvertNote,
   convertingNoteToDoc,
   onToggleComplete,
+  onBack,
+  onOpenSpace,
   onOpenParentTask,
   onJumpToContext,
   onBeforeNavigate,
@@ -199,6 +204,23 @@ export function TaskDetailHeader({
       ) : null}
       <div className="flex min-w-0 items-center justify-between gap-2 pr-7">
         <div className="flex min-w-0 items-center gap-2">
+          {onBack ? (
+            <Button
+              aria-label={t("tasks.detailBackToSource")}
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+              data-testid="task-detail-header-back-btn"
+              onClick={() => {
+                onBeforeNavigate();
+                onBack();
+              }}
+              size="icon-xs"
+              title={t("tasks.detailBackToSource")}
+              type="button"
+              variant="ghost"
+            >
+              <ChevronLeftIcon className="size-4" />
+            </Button>
+          ) : null}
           {onToggleComplete ? (
             <Checkbox
               aria-label={t("tasks.detailTitle")}
@@ -220,10 +242,26 @@ export function TaskDetailHeader({
             </Badge>
           ) : null}
           {space ? (
-            <span className="hidden min-w-0 items-center gap-1 text-xs text-muted-foreground sm:inline-flex">
-              <SpaceIcon color={space.color} icon={space.icon} size="xs" />
-              <span className="max-w-20 truncate">{space.name}</span>
-            </span>
+            onOpenSpace ? (
+              <button
+                className="hidden min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:inline-flex"
+                data-testid="task-detail-space-link"
+                onClick={() => {
+                  onBeforeNavigate();
+                  onOpenSpace(space.id);
+                }}
+                title={space.name}
+                type="button"
+              >
+                <SpaceIcon color={space.color} icon={space.icon} size="xs" />
+                <span className="max-w-20 truncate">{space.name}</span>
+              </button>
+            ) : (
+              <span className="hidden min-w-0 items-center gap-1 text-xs text-muted-foreground sm:inline-flex">
+                <SpaceIcon color={space.color} icon={space.icon} size="xs" />
+                <span className="max-w-20 truncate">{space.name}</span>
+              </span>
+            )
           ) : null}
           {project && onJumpToContext ? (
             <button

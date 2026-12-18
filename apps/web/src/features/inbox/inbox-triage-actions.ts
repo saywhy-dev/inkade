@@ -87,7 +87,7 @@ export function useInboxOpenWikilink(params: {
         targetSlugOrTitle,
         (doc) => resolveDocumentDisplayTitle(doc),
       );
-      if (matched) navigation.openDocument(asDocumentId(matched.id));
+      if (matched) navigation.openSidePeek(asDocumentId(matched.id));
     },
     [allDocs, navigation],
   );

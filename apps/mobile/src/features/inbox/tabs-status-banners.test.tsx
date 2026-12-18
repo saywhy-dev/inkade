@@ -112,7 +112,7 @@ describe("TabsStatusBanners MobileBanner Budget=1 arbitration", () => {
     expect(threadBanner.textContent).toContain("1 failed");
     await threadScreen.press(threadScreen.getByTestId("tabs-thread-alert-btn"));
     expect(threadScreen.routerCalls).toContainEqual({
-      method: "push",
+      method: "dismissTo",
       target: "/(tabs)/inbox",
     });
   });

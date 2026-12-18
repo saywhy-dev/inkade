@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { asSpaceId, asWorkspaceId, type Space } from "@inkade/core";
-import { buildSpaceHierarchy, flattenSpaceHierarchy } from "./space-hierarchy.ts";
+import {
+  buildSpaceHierarchy,
+  flattenSpaceHierarchy,
+  resolveSpaceParentChain,
+} from "./space-hierarchy.ts";
 
 function makeSpace(
   id: string,
@@ -73,5 +77,22 @@ describe("space-hierarchy", () => {
       [asSpaceId("spc_c"), 1, "Engineering / RFCs"],
       [asSpaceId("spc_g"), 2, "Engineering / RFCs / 2026"],
     ]);
+  });
+
+  test("resolveSpaceParentChain returns ordered root-to-leaf ancestor chain and breaks cycles safely", () => {
+    const root = makeSpace("spc_root", "Root");
+    const sub = makeSpace("spc_sub", "Sub", { parentId: "spc_root" });
+    const leaf = makeSpace("spc_leaf", "Leaf", { parentId: "spc_sub" });
+    const cyc1 = makeSpace("spc_c1", "Cycle1", { parentId: "spc_c2" });
+    const cyc2 = makeSpace("spc_c2", "Cycle2", { parentId: "spc_c1" });
+
+    expect(
+      resolveSpaceParentChain([leaf, root, sub], "spc_leaf").map((s) => s.id),
+    ).toEqual([asSpaceId("spc_root"), asSpaceId("spc_sub"), asSpaceId("spc_leaf")]);
+    expect(resolveSpaceParentChain([cyc1, cyc2], "spc_c1").map((s) => s.id)).toEqual([
+      asSpaceId("spc_c2"),
+      asSpaceId("spc_c1"),
+    ]);
+    expect(resolveSpaceParentChain([root], "spc_missing")).toEqual([]);
   });
 });

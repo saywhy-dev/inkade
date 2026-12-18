@@ -23,6 +23,7 @@ import type {
   GraphNeighborDirection,
   GraphSemanticNeighbor,
 } from "./graph-neighbors.ts";
+import { resolveGraphPrimaryNodeTarget } from "./graph-navigation.ts";
 
 export interface GraphNodeDrawerProps {
   readonly selectedNode: WorkspaceGraphNode;
@@ -202,6 +203,7 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
     onLinkSemantic,
     buildNodeMenuItems,
   } = props;
+  const primaryTarget = resolveGraphPrimaryNodeTarget(selectedNode);
 
   return (
     <aside
@@ -247,7 +249,16 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
       </EntityContextMenu>
 
       <div className="flex items-center gap-2 border-b px-4 py-2">
-        <Button className="flex-1" onClick={() => onOpenPrimary(selectedNode.id)} size="xs" variant="default">
+        <Button
+          className="flex-1"
+          data-testid="graph-drawer-open-primary"
+          disabled={!primaryTarget}
+          onClick={() => {
+            if (primaryTarget) onOpenPrimary(selectedNode.id);
+          }}
+          size="xs"
+          variant="default"
+        >
           <ExternalLinkIcon />
           <span>{t("graph.previewOpenPrimary")}</span>
         </Button>

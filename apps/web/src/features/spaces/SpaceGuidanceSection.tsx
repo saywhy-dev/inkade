@@ -87,7 +87,7 @@ export function SpaceGuidanceSection({
           value={boundDocId ?? null}
         />
         {boundDocId ? (
-          <Button aria-label={t("common.contextOpen")} onClick={() => navigation.openDocument(boundDocId)} size="icon-xs" type="button" variant="ghost">
+          <Button aria-label={t("common.contextOpen")} onClick={() => navigation.openSidePeek(boundDocId)} size="icon-xs" type="button" variant="ghost">
             <ArrowUpRightIcon className="size-3.5" />
           </Button>
         ) : null}

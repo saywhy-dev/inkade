@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { asId, type BrandedId, ID_PREFIXES, type IdPrefix, isPrefixedId } from "@inkade/core";
+import { asDocumentId, asId, type BrandedId, type DocumentId, ID_PREFIXES, type IdPrefix, isPrefixedId, isValidDailyDate } from "@inkade/core";
 import {
   commentColorSchema,
   dailyViewModeSchema,
@@ -47,6 +47,12 @@ function optionalBrandedIdParam<P extends IdPrefix>(prefix: P) {
   });
 }
 
+const optionalDailyDateParam = z.unknown().transform((val): string | undefined => {
+  if (typeof val !== "string") return undefined;
+  const trimmed = val.trim();
+  return isValidDailyDate(trimmed) ? trimmed : undefined;
+});
+
 export const graphSearchSchema = z.object({
   /** Optional focus from the Library / space the user opened the graph from. */
   spaceId: optionalBrandedIdParam(ID_PREFIXES.space).optional(),
@@ -85,10 +91,20 @@ export const tasksSearchSchema = z.object({
   tag: optionalStringParam.optional(),
   q: optionalStringParam.optional(),
   filter: optionalStringParam.optional(),
+  viewId: optionalBrandedIdParam(ID_PREFIXES.savedView).optional(),
+  agendaDate: optionalDailyDateParam.optional(),
   taskId: optionalBrandedIdParam(ID_PREFIXES.task).optional(),
   commentId: optionalBrandedIdParam(ID_PREFIXES.entityComment).optional(),
 });
 export type TasksSearchParams = z.infer<typeof tasksSearchSchema>;
+
+const projectDetailTabSchema = z.enum(["tasks", "overview"]);
+export type ProjectDetailTab = z.infer<typeof projectDetailTabSchema>;
+
+export const projectDetailSearchSchema = tasksSearchSchema.extend({
+  tab: optionalEnumParam(projectDetailTabSchema).optional(),
+});
+export type ProjectDetailSearchParams = z.infer<typeof projectDetailSearchSchema>;
 
 export const inboxUrlTabSchema = z.enum([...INBOX_TABS, "system"]);
 const optionalInboxTabParam = optionalEnumParam(inboxUrlTabSchema);
@@ -101,6 +117,7 @@ export const inboxSearchSchema = z.object({
   q: optionalStringParam.optional(),
   item: optionalStringParam.optional(),
   filter: optionalTrimmedString.optional(),
+  unreadOnly: optionalBooleanParam.optional(),
 });
 export type InboxSearchParams = z.infer<typeof inboxSearchSchema>;
 
@@ -116,6 +133,7 @@ export const librarySearchSchema = z.object({
   unreadOnly: optionalBooleanParam.optional(),
   viewId: optionalBrandedIdParam(ID_PREFIXES.savedView).optional(),
   view: optionalEnumParam(libraryViewModeSchema).optional(),
+  boardGroup: optionalTrimmedString.optional(),
   sort: optionalEnumParam(librarySortBySchema).optional(),
   dir: optionalEnumParam(sortDirectionSchema).optional(),
   q: optionalStringParam.optional(),
@@ -170,3 +188,73 @@ export const docNewSearchSchema = z.object({
   draftKey: optionalStringParam.optional(),
 });
 export type DocNewSearchParams = z.infer<typeof docNewSearchSchema>;
+
+export const workspaceOverlaySearchSchema = z.object({
+  peek: optionalTrimmedString.optional(),
+});
+export type WorkspaceOverlaySearchParams = z.infer<typeof workspaceOverlaySearchSchema>;
+
+export const searchRedirectSchema = z.object({
+  q: optionalTrimmedString.optional(),
+});
+export type SearchRedirectParams = z.infer<typeof searchRedirectSchema>;
+
+/** Extend an authenticated route search schema with the shared `?peek=doc:<id>` overlay param. */
+export function withWorkspaceOverlaySearch<TShape extends z.ZodRawShape>(
+  schema: z.ZodObject<TShape>,
+) {
+  return schema.extend({
+    peek: optionalTrimmedString.optional(),
+  });
+}
+
+/** Preserve an existing `?peek=` overlay param across same-route search updates unless explicitly overwritten. */
+export function preserveWorkspaceOverlaySearch<T extends Record<string, unknown>>(
+  prev: { readonly peek?: string | undefined } | undefined,
+  next: T,
+): T & WorkspaceOverlaySearchParams {
+  if (Object.prototype.hasOwnProperty.call(next, "peek")) {
+    return next;
+  }
+  const peek =
+    typeof prev?.peek === "string" && prev.peek.trim().length > 0 ? prev.peek.trim() : undefined;
+  return peek ? { ...next, peek } : next;
+}
+
+const SIDE_PEEK_DOC_PREFIX = "doc:";
+
+export type ParsedSidePeekParam =
+  | { readonly status: "none" }
+  | { readonly status: "valid"; readonly docId: DocumentId; readonly raw: string }
+  | { readonly status: "malformed"; readonly raw: string };
+
+export function formatSidePeekDocParam(docId: DocumentId): string {
+  return `${SIDE_PEEK_DOC_PREFIX}${docId}`;
+}
+
+export function parseSidePeekDocParam(peek: unknown): ParsedSidePeekParam {
+  if (typeof peek !== "string") return { status: "none" };
+  const trimmed = peek.trim();
+  if (!trimmed) return { status: "none" };
+  if (!trimmed.startsWith(SIDE_PEEK_DOC_PREFIX)) {
+    return { status: "malformed", raw: trimmed };
+  }
+  const rawDocId = trimmed.slice(SIDE_PEEK_DOC_PREFIX.length).trim();
+  if (!rawDocId || /\s/.test(rawDocId)) {
+    return { status: "malformed", raw: trimmed };
+  }
+  return {
+    status: "valid",
+    docId: asDocumentId(rawDocId),
+    raw: trimmed,
+  };
+}
+
+export function stripSidePeekFromSearch<T extends Record<string, unknown>>(
+  prev: T | undefined,
+): Omit<T, "peek"> {
+  if (!prev || typeof prev !== "object") return {} as Omit<T, "peek">;
+  const next = { ...prev } as Record<string, unknown>;
+  delete next.peek;
+  return next as Omit<T, "peek">;
+}

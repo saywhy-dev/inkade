@@ -1,11 +1,22 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, GlideHighlight, Input, Kbd, ScrollArea } from "@inkade/ui";
 import { ArrowLeftIcon, CloseIcon, ExternalLinkIcon, LayersIcon, SearchIcon } from "@inkade/ui/icons";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useEventListener } from "usehooks-ts";
-import { hasActiveOverlayInDom, isImeEvent, isTextEditableEventTarget } from "../../lib/shortcuts.ts";
+import { navigateWorkspacePath } from "../../components/shell/route-meta-resolver.ts";
+import {
+  getAppHistoryService,
+} from "../../features/shell/app-history.ts";
+import {
+  navigateBackOrFallback,
+} from "../../features/shell/useWorkspaceListReturnRestore.ts";
+import {
+  hasActiveOverlayInDom,
+  isImeEvent,
+  isTextEditableEventTarget,
+  useAppShortcut,
+} from "../../lib/shortcuts.ts";
 import { getSettingsSectionEntry, GROUP_LABEL_KEYS } from "./registry.ts";
 import { computeSettingsSearchViewModel, type SettingsSearchViewModel } from "./search-view-model.ts";
 import {
@@ -204,6 +215,7 @@ export function SettingsLayout({
   onOpenFullPage,
 }: SettingsLayoutProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const router = useRouter({ warn: false });
   const navigate = useNavigate();
   const [filterQuery, setFilterQuery] = useState("");
   const [highlightRequest, setHighlightRequest] = useState<SettingsHighlightRequest | null>(null);
@@ -228,14 +240,40 @@ export function SettingsLayout({
     onClear: clearHighlight,
   });
 
-  const onEscapeKeyDown = useCallback((event: KeyboardEvent): void => {
-    if (isModal || event.key !== "Escape" || event.defaultPrevented || isImeEvent(event)) return;
-    if (shouldSkipSettingsEscape(event.target)) return;
-    event.preventDefault();
-    if (onClose) onClose();
-    else void navigate({ to: "/daily" });
-  }, [isModal, navigate, onClose]);
-  useEventListener("keydown", onEscapeKeyDown);
+  const handleExitSettings = useCallback((): void => {
+    if (onClose) {
+      onClose();
+      return;
+    }
+    const service = getAppHistoryService(router);
+    const fallback = (): void => {
+      void navigate({ to: "/daily" });
+    };
+    if (service) {
+      service.exitSettings(fallback, (target) => {
+        if (router) {
+          navigateWorkspacePath(router, target, { replace: true });
+        } else {
+          fallback();
+        }
+      });
+      return;
+    }
+    navigateBackOrFallback(router ?? null, fallback);
+  }, [navigate, onClose, router]);
+
+  useAppShortcut({
+    enabled: !isModal,
+    ignoreTargets: "none",
+    ignoreWhenOverlayOpen: true,
+    onKeyDown: (event) => {
+      if (event.key !== "Escape" || isImeEvent(event) || shouldSkipSettingsEscape(event.target)) {
+        return;
+      }
+      event.preventDefault();
+      handleExitSettings();
+    },
+  });
 
   const searchVm = useMemo(
     () => computeSettingsSearchViewModel({
@@ -252,7 +290,7 @@ export function SettingsLayout({
     setHighlightRequest((prev) => ({ id: item.id, nonce: (prev?.nonce ?? 0) + 1 }));
     if (item.sectionId !== activeSection) {
       if (isModal) onSelectSection?.(item.sectionId);
-      else void navigate({ to: "/settings/$section", params: { section: item.sectionId } });
+      else void navigate({ to: "/settings/$section", params: { section: item.sectionId }, replace: true });
     }
   }, [activeSection, expandDisclosureForSetting, isModal, navigate, onSelectSection]);
 
@@ -262,7 +300,7 @@ export function SettingsLayout({
         <div className={cn("flex flex-col md:flex-row", isModal ? "h-full min-h-0" : "min-h-full")}>
           <SettingsDesktopSidebarRail
             activeSection={activeSection} filterQuery={filterQuery} highlightedSettingId={highlightedSettingId}
-            isModal={isModal} onBackClick={() => (onClose ? onClose() : void navigate({ to: "/daily" }))}
+            isModal={isModal} onBackClick={handleExitSettings}
             onFilterChange={setFilterQuery} onOpenWorkspaceSettings={onOpenWorkspaceSettings}
             onSelectMatchedItem={handleSelectMatchedItem} onSelectSection={onSelectSection} searchVm={searchVm}
           />

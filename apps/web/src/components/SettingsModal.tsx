@@ -1,8 +1,12 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "@inkade/ui";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useState } from "react";
+import {
+  type AppHistoryRouter,
+  getAppHistoryService,
+} from "../features/shell/app-history.ts";
 import { SettingsLayoutAdapter } from "../pages/SettingsPage.tsx";
 import {
   DEFAULT_PERSONAL_SECTION,
@@ -28,6 +32,7 @@ export function SettingsModal({
   initialSection = DEFAULT_PERSONAL_SECTION,
 }: SettingsModalProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const router = useRouter({ warn: false }) as AppHistoryRouter | undefined;
   const navigate = useNavigate();
   const [selectedSection, setSelectedSection] = useState<SettingsSectionId | null>(null);
   if (!open && selectedSection !== null) {
@@ -46,6 +51,13 @@ export function SettingsModal({
   };
 
   const handleOpenWorkspaceSettings = (): void => {
+    const loc = router?.state.location;
+    if (loc) {
+      const searchStr = typeof loc.searchStr === "string" ? loc.searchStr : "";
+      getAppHistoryService(router)?.recordSettingsReturnTarget(
+        `${loc.pathname ?? ""}${searchStr}`,
+      );
+    }
     handleOpenChange(false);
     void navigate({
       to: "/settings/$section",

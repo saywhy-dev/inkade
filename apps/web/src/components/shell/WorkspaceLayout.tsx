@@ -13,7 +13,13 @@ import type React from "react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { useSidebarCollapsed } from "../../features/shell/preferences-store.ts";
+import {
+  getAppHistoryService,
+} from "../../features/shell/app-history.ts";
 import { resolveRouteStaticData, type WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
+import {
+  navigateBackOrFallback,
+} from "../../features/shell/useWorkspaceListReturnRestore.ts";
 import { usePersistedPaneWidth } from "../../features/shell/use-persisted-pane-width.ts";
 import { ViewHeaderVariantProvider } from "../../features/shell/ViewHeaderBar.tsx";
 import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
@@ -25,7 +31,7 @@ import { lazyNamed } from "../../router/lazy-named.ts";
 import { RouteContentFallback } from "../RouteContentFallback.tsx";
 import { TopHeaderBar } from "../TopHeaderBar.tsx";
 import { RightRailManager } from "./RightRailManager.tsx";
-import { extractRouteEntityIds } from "./route-meta-resolver.ts";
+import { extractRouteEntityIds, navigateWorkspacePath } from "./route-meta-resolver.ts";
 
 const LazyWorkspaceSplitPane = lazyNamed(
   () => import("../../features/shell/WorkspaceSplitPane.tsx"),
@@ -37,6 +43,7 @@ export interface WorkspaceLayoutRightRail {
   readonly toc?: React.ReactNode | undefined;
   readonly inspectorDocument?: DocumentRecord | null | undefined;
   readonly inspectorNodeId?: OutlineNodeId | null | undefined;
+  readonly inspectorContainerRef?: { readonly current: HTMLElement | null } | undefined;
 }
 
 export interface WorkspaceLayoutProps {
@@ -244,10 +251,28 @@ function ConnectedWorkspaceLayout({ header, rightRail, paneManaged: paneManagedP
             hasViewHeader={routeMeta.hasViewHeader} hideInspector={embedConfig.hideInspector}
             hideQuickCapture={embedConfig.hideQuickCapture || embedConfig.readonly} hideSidebarTrigger={embedConfig.hideSidebar}
             inspectorDoc={rightRail?.inspectorDocument ?? null} inspectorOpen={!embedConfig.hideInspector && effectiveActiveRightRail === "inspector"}
-            isSettingsRoute={isSettingsRoute} onBackToWorkspace={() => void router.navigate({ to: "/daily" })}
+            isSettingsRoute={isSettingsRoute}
+            onBackToWorkspace={() => {
+              const service = getAppHistoryService(router);
+              const fallback = (): void => {
+                void router.navigate({ to: "/daily" });
+              };
+              if (service) {
+                service.exitSettings(fallback, (target) =>
+                  navigateWorkspacePath(router, target, { replace: true }),
+                );
+              } else {
+                navigateBackOrFallback(router, fallback);
+              }
+            }}
             onExpandSidebar={() => setSidebarCollapsed(false)} onOpenCommandPalette={() => setCommandOpen(true)}
             onOpenMobileNav={() => setMobileNavOpen(true)} onOpenQuickCapture={() => openQuickCapture()}
-            onOpenSyncSettings={() => void router.navigate({ to: "/settings", search: { section: "sync" } })}
+            onOpenSyncSettings={() => {
+              getAppHistoryService(router)?.recordSettingsReturnTarget(
+                `${pathname}${searchStr}`,
+              );
+              void router.navigate({ to: "/settings", search: { section: "sync" } });
+            }}
             onToggleInspector={rail.handleToggleInspector} onToggleRightRail={rail.handleToggleRightRail}
             pathname={pathname} realtimeState={realtimeState} reconnectAttempt={reconnectAttempt}
             scrolled={mainScrolled} searchStr={searchStr} sidebarCollapsed={sidebarCollapsed}
@@ -265,6 +290,7 @@ function ConnectedWorkspaceLayout({ header, rightRail, paneManaged: paneManagedP
       </div>
       <RightRailManager
         activeRightRail={effectiveActiveRightRail} focusPanel={rightRail?.focus} hideInspector={embedConfig.hideInspector}
+        inspectorContainerRef={rightRail?.inspectorContainerRef}
         inspectorDocument={rightRail?.inspectorDocument} inspectorNodeId={rightRail?.inspectorNodeId}
         isDesktop={isDesktop} isSettingsRoute={isSettingsRoute} onCloseRightRail={() => rail.setActiveRightRail(null)}
         onMobileOpenChange={rail.handleMobileRightRailOpenChange} onResetWidth={inspectorPane.resetWidth}

@@ -134,10 +134,10 @@ export function ProjectRelatedDocumentsSection({
           {data.relatedDocs.map((doc) => (
             <div className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-xs" key={doc.id}>
               <DocumentKindIcon className="shrink-0 text-muted-foreground" kind={doc.kind} size="xs" />
-              <button className="min-w-0 flex-1 cursor-pointer truncate text-left text-foreground hover:underline" onClick={() => data.navigation.openDocument(doc.id)} type="button">
+              <button className="min-w-0 flex-1 cursor-pointer truncate text-left text-foreground hover:underline" onClick={() => data.navigation.openSidePeek(doc.id)} type="button">
                 {resolveDocumentDisplayTitle(doc, t("common.untitled"))}
               </button>
-              <Button aria-label={t("common.contextOpen")} onClick={() => data.navigation.openDocument(doc.id)} size="icon-xs" type="button" variant="ghost">
+              <Button aria-label={t("library.openFullPage")} onClick={() => data.navigation.openDocument(doc.id)} size="icon-xs" title={t("library.openFullPage")} type="button" variant="ghost">
                 <ArrowUpRightIcon className="size-3" />
               </Button>
               {!readonly ? (

@@ -19,12 +19,19 @@ import {
 } from "@tanstack/react-router";
 import { act, Component, Suspense, type ReactNode } from "react";
 import {
+  clearRouteContextSnapshots,
+  peekRouteContextSnapshot,
+} from "../features/shell/useWorkspaceListReturnRestore.ts";
+import {
   graphSearchSchema,
   inboxSearchSchema,
   librarySearchSchema,
+  preserveWorkspaceOverlaySearch,
   projectsSearchSchema,
   tasksSearchSchema,
+  withWorkspaceOverlaySearch,
 } from "../features/shell/route-search.ts";
+import { spaceSearchSchema } from "../features/spaces/space-search.ts";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -788,5 +795,328 @@ describe("route-views concurrent functional URL search updates", () => {
 
     expect(caught[0]).toBeInstanceOf(StaleChunkLoadError);
     expect(caught[1]).toBeInstanceOf(StaleChunkLoadError);
+  });
+});
+
+describe("Wave 2 router overlay search and workbench contracts", () => {
+  it("attaches ?peek= to all authenticated workspace routes and excludes public and /mobile-editor routes", () => {
+    const routesByPath = appRouter.routesByPath as Record<
+      string,
+      {
+        readonly options?: {
+          readonly validateSearch?: ((search: Record<string, unknown>) => Record<string, unknown>) | undefined;
+          readonly staticData?: { readonly tabTitleKey?: string | undefined } | undefined;
+        } | undefined;
+      }
+    >;
+
+    const authenticatedPaths = [
+      "/",
+      "/daily",
+      "/daily/$date",
+      "/tasks",
+      "/projects",
+      "/projects/$projectId",
+      "/inbox",
+      "/library",
+      "/spaces/$spaceId",
+      "/docs",
+      "/docs/new",
+      "/docs/$docId",
+      "/search",
+      "/graph",
+      "/trash",
+      "/settings",
+      "/settings/$section",
+    ] as const;
+
+    for (const path of authenticatedPaths) {
+      const validateSearch = routesByPath[path]?.options?.validateSearch;
+      expect(typeof validateSearch).toBe("function");
+      const parsed = validateSearch!({ peek: "doc:doc_peek_1" });
+      expect(parsed["peek"]).toBe("doc:doc_peek_1");
+    }
+
+    const isolatedPaths = [
+      "/share/$token",
+      "/site/$slug",
+      "/site/$slug/$docSlug",
+      "/clipper/pair",
+      "/quick-capture",
+      "/invite/$token",
+      "/mobile-editor",
+      "/mobile-editor/ready",
+    ] as const;
+
+    for (const path of isolatedPaths) {
+      const validateSearch = routesByPath[path]?.options?.validateSearch;
+      if (!validateSearch) continue;
+      const parsed = validateSearch({ peek: "doc:doc_peek_1" });
+      expect(parsed["peek"]).toBeUndefined();
+    }
+
+    expect(routesByPath["/trash"]?.options?.staticData?.tabTitleKey).toBe("tabs.trash");
+
+    const tasksValidate = routesByPath["/tasks"]?.options?.validateSearch;
+    const projectDetailValidate = routesByPath["/projects/$projectId"]?.options?.validateSearch;
+    expect(tasksValidate?.({ tab: "overview", peek: "doc:doc_1" })).toEqual({
+      peek: "doc:doc_1",
+    });
+    expect(projectDetailValidate?.({ tab: "overview", peek: "doc:doc_1" })).toEqual({
+      tab: "overview",
+      peek: "doc:doc_1",
+    });
+  });
+
+  it("preserves ?peek= and drops invalid schema params consistently via overlay search helpers", () => {
+    const schema = withWorkspaceOverlaySearch(librarySearchSchema);
+    const parsed = schema.parse({ tag: "design", peek: "doc:missing_doc" });
+    expect(parsed).toEqual({ tag: "design", peek: "doc:missing_doc" });
+    expect(
+      preserveWorkspaceOverlaySearch(parsed, { sort: "title", peek: parsed.peek }),
+    ).toEqual({
+      sort: "title",
+      peek: "doc:missing_doc",
+    });
+    expect(
+      preserveWorkspaceOverlaySearch({ peek: "doc:doc_keep" }, { unreadOnly: true }),
+    ).toEqual({
+      unreadOnly: true,
+      peek: "doc:doc_keep",
+    });
+  });
+
+  it("syncs Library and SpaceHub boardGroup to URL while preserving ?peek= and restores Board grouping after full-page doc return", async () => {
+    const docHighId = asDocumentId("doc_bg_high");
+    const docLowId = asDocumentId("doc_bg_low");
+    const dom = installWebDomHarness({
+      url: `http://localhost/library?view=board&peek=doc:${docLowId}`,
+      locale: "en-US",
+    });
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    dom.window.scrollTo = () => {};
+    dom.window.HTMLElement.prototype.scrollTo = () => {};
+    clearRouteContextSnapshots();
+    const spaceA = makeTestSpace({ id: asSpaceId("spc_bg_a"), name: "Space Alpha" });
+    const spaceB = makeTestSpace({ id: asSpaceId("spc_bg_b"), name: "Space Beta" });
+    const docHigh = {
+      ...makeTestDoc({
+        id: docHighId,
+        spaceId: spaceA.id,
+        title: "Urgent Board Card",
+      }),
+      properties: { priority: "p1" },
+    };
+    const docLow = {
+      ...makeTestDoc({
+        id: docLowId,
+        spaceId: spaceB.id,
+        title: "Normal Board Card",
+      }),
+      properties: { priority: "p3" },
+    };
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      let payload: unknown = { ok: true };
+      if (url.includes("/api/v1/spaces/") && url.includes("/summary")) {
+        payload = {
+          spaceId: spaceA.id,
+          documentCount: 1,
+          openTaskCount: 0,
+          completedTaskCount: 0,
+          activeThreadCount: 0,
+          waitingThreadCount: 0,
+          openCommentCount: 0,
+          pinnedDocuments: [],
+        };
+      } else if (url.includes("/api/v1/spaces")) payload = { spaces: [spaceA, spaceB] };
+      else if (url.includes("/api/v1/documents")) {
+        payload = { documents: [docHigh, docLow], total: 2, nextCursor: null, hasMore: false };
+      } else if (url.includes("/api/v1/projects")) payload = { projects: [] };
+      else if (url.includes("/api/v1/tasks")) payload = { tasks: [] };
+      else if (url.includes("/thread-bindings")) payload = { bindings: [] };
+      else if (url.includes("/api/v1/property-schemas")) payload = { schemas: [] };
+      else if (url.includes("/api/v1/tags")) payload = { tags: [] };
+      else if (url.includes("/api/v1/saved-views")) payload = { savedViews: [] };
+      return Promise.resolve(
+        new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [spaceA, spaceB]);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
+    queryClient.setQueryData(inkadeQueryKeys.savedViews(), []);
+
+    const rootRoute = createRootRoute();
+    const libRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/library",
+      validateSearch: (s: Record<string, unknown>) => withWorkspaceOverlaySearch(librarySearchSchema).parse(s),
+      component: () => {
+        const urlState = libRoute.useSearch();
+        return (
+          <Suspense fallback={null}>
+            <LibraryRouteView activeViewId={urlState.viewId} urlState={urlState} />
+          </Suspense>
+        );
+      },
+    });
+    const spaceRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/spaces/$spaceId",
+      validateSearch: (s: Record<string, unknown>) => withWorkspaceOverlaySearch(spaceSearchSchema).parse(s),
+      component: () => {
+        const { spaceId } = spaceRoute.useParams();
+        const urlState = spaceRoute.useSearch();
+        return (
+          <Suspense fallback={null}>
+            <SpaceHubRouteView
+              activeViewId={urlState.viewId}
+              spaceId={asSpaceId(spaceId)}
+              tab={urlState.tab}
+              urlState={urlState}
+            />
+          </Suspense>
+        );
+      },
+    });
+    const docRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/docs/$docId",
+      validateSearch: (s: Record<string, unknown>) => withWorkspaceOverlaySearch(librarySearchSchema).parse(s),
+      component: () => <div data-testid="full-doc-destination">Full Doc</div>,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([libRoute, spaceRoute, docRoute]),
+      history: createMemoryHistory({
+        initialEntries: [`/library?view=board&peek=doc:${docLow.id}`],
+      }),
+    });
+    const unsubSyncUrl = router.subscribe("onResolved", ({ toLocation }) => {
+      dom.window.history.replaceState(null, "", toLocation.href);
+    });
+
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: dom.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      // Initially grouped by Space in global Library
+      await waitForCondition(
+        () => dom.container.querySelector(`[data-testid="board-column-${spaceA.id}"]`),
+        { label: "initial library board grouped by space" },
+      );
+
+      // Open ViewDisplayPopover and switch Group By to Priority -> syncs boardGroup=priority & preserves ?peek=
+      const displayTrigger = dom.container.querySelector<HTMLButtonElement>('[data-testid="view-display-trigger"]')!;
+      await act(async () => {
+        displayTrigger.click();
+        await Promise.resolve();
+      });
+      const groupBySection = await waitForCondition(
+        () => dom.document.body.querySelector<HTMLElement>('[data-testid="view-display-group-by"]'),
+        { label: "view-display-group-by rendered" },
+      );
+      const groupByTrigger = groupBySection.querySelector<HTMLElement>('[role="combobox"]');
+      await act(async () => {
+        groupByTrigger?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
+      });
+      const priorityOption = await waitForCondition(
+        () =>
+          Array.from(dom.document.body.querySelectorAll<HTMLElement>('[role="option"]')).find((el) =>
+            el.textContent?.includes("Priority"),
+          ) ?? null,
+        { label: "Priority group-by option" },
+      );
+      await act(async () => {
+        priorityOption.dispatchEvent(new dom.window.MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+        priorityOption.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        priorityOption.dispatchEvent(new dom.window.MouseEvent("pointerup", { bubbles: true, button: 0 }));
+        priorityOption.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0 }));
+        priorityOption.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, button: 0 }));
+        priorityOption.click();
+        await Promise.resolve();
+      });
+
+      await waitForCondition(
+        () => {
+          const search = router.state.location.search as { readonly boardGroup?: unknown; readonly peek?: unknown };
+          return search.boardGroup === "priority" && search.peek === `doc:${docLow.id}` ? true : null;
+        },
+        { label: "boardGroup=priority synced to URL while preserving peek" },
+      );
+      await waitForCondition(
+        () => dom.container.querySelector('[data-testid="board-column-p1"]'),
+        { label: "board lanes re-grouped by priority" },
+      );
+
+      // Open card in Full Page -> snapshot recorded under boardGroup=priority URL key -> Back restores priority grouping
+      const boardCard = await waitForCondition(
+        () => dom.container.querySelector<HTMLElement>(`[data-testid="board-card-${docHigh.id}"]`),
+        { label: "board card rendered under priority lane" },
+      );
+      act(() => {
+        clickEl(boardCard);
+      });
+      await waitForCondition(
+        () => dom.container.querySelector('[data-testid="full-doc-destination"]'),
+        { label: "navigated to full-page doc" },
+      );
+      const restoreKey = `/library?view=board&boardGroup=priority`;
+      expect(peekRouteContextSnapshot(restoreKey)).toMatchObject({
+        kind: "list",
+        anchorId: docHigh.id,
+      });
+
+      act(() => {
+        router.history.back();
+      });
+      await waitForCondition(
+        () => dom.container.querySelector('[data-testid="board-column-p1"]'),
+        { label: "returning from full-page doc preserves boardGroup=priority lanes" },
+      );
+      expect((router.state.location.search as { readonly boardGroup?: unknown }).boardGroup).toBe("priority");
+
+      // SpaceHub preserves boardGroup across tab switches and doc round-trip
+      await act(async () => {
+        await router.navigate({
+          to: "/spaces/$spaceId",
+          params: { spaceId: spaceA.id },
+          search: { view: "board", boardGroup: "__space__" },
+        });
+      });
+      await waitForCondition(
+        () => dom.container.querySelector(`[data-testid="board-column-${spaceA.id}"]`),
+        { label: "SpaceHub hydrates boardGroup=__space__ from URL" },
+      );
+      const collabTab = await waitForCondition(
+        () => dom.container.querySelector<HTMLElement>('[data-testid="space-hub-tab-collab"]'),
+        { label: "space hub collab tab" },
+      );
+      act(() => {
+        clickEl(collabTab);
+      });
+      await waitForCondition(
+        () => (router.state.location.search as { readonly tab?: unknown }).tab === "collab",
+        { label: "switched to collab tab" },
+      );
+      expect((router.state.location.search as { readonly boardGroup?: unknown }).boardGroup).toBe("__space__");
+    } finally {
+      unsubSyncUrl();
+      clearRouteContextSnapshots();
+      await queryClient.cancelQueries();
+      await handle.unmount();
+      dom.cleanup();
+    }
   });
 });

@@ -1,22 +1,26 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { ActiveAgentToolCall } from "@inkade/sdk/react";
 import { StatusDot } from "@inkade/ui";
+import { useRouter } from "@tanstack/react-router";
 import type React from "react";
 
 export interface ActiveAgentActivityBadgeProps {
   readonly activeAgentTools: readonly ActiveAgentToolCall[];
   readonly activeRunCount: number;
+  readonly onClick?: (() => void) | undefined;
 }
 
 /**
- * Renders the pulsing active agent/tool run status badge in the top bar without duplicating JSX
- * across settings vs workspace route branches.
+ * Renders the pulsing active agent/tool run status trigger in the top bar without duplicating JSX
+ * across settings vs workspace route branches, jumping to Inbox approvals/active sessions on click.
  */
 export function ActiveAgentActivityBadge({
   activeAgentTools,
   activeRunCount,
+  onClick,
 }: ActiveAgentActivityBadgeProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const router = useRouter({ warn: false });
 
   if (activeRunCount <= 0) {
     return null;
@@ -40,16 +44,29 @@ export function ActiveAgentActivityBadge({
       ? t("nav.agentToolAria", { count: activeAgentTools.length })
       : t("nav.activeAgentRunning", { count: activeRunCount });
 
+  const handleClick = (): void => {
+    if (onClick) {
+      onClick();
+      return;
+    }
+    if (!router) return;
+    void router.navigate({
+      to: "/inbox",
+      search: { tab: "exceptions" },
+    } as never);
+  };
+
   return (
-    <span
+    <button
       aria-label={ariaLabel}
-      className="hidden items-center gap-1.5 px-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex"
+      className="hidden cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:inline-flex"
       data-slot="topbar-agent-activity"
-      role="status"
+      onClick={handleClick}
       title={title}
+      type="button"
     >
       <StatusDot pulse size="xs" tone="success" />
       <span className="tabular-nums">{activeRunCount}</span>
-    </span>
+    </button>
   );
 }

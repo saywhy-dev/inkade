@@ -482,7 +482,7 @@ export function buildProjectContextMenuEntries(
 export interface GraphNodeContextMenuHandlers {
   readonly node: Pick<WorkspaceGraphNode, "id" | "entityType">;
   readonly onInspectNode?: (() => void) | undefined;
-  readonly onOpenPrimary: () => void;
+  readonly onOpenPrimary?: (() => void) | undefined;
   readonly onOpenSplit?: (() => void) | undefined;
   readonly onCopyLink?: (() => void) | undefined;
 }
@@ -496,7 +496,9 @@ export function buildGraphNodeContextMenuEntries(
   if (handlers.onInspectNode) {
     entries.push({ kind: "item", id: "inspect-node", label: t("common.contextOpenDetails"), icon: <TargetIcon className="size-3.5" />, onSelect: handlers.onInspectNode });
   }
-  entries.push({ kind: "item", id: "open-primary", label: t("graph.previewOpenPrimary"), icon: <ExternalLinkIcon className="size-3.5" />, onSelect: handlers.onOpenPrimary });
+  if (handlers.onOpenPrimary) {
+    entries.push({ kind: "item", id: "open-primary", label: t("graph.previewOpenPrimary"), icon: <ExternalLinkIcon className="size-3.5" />, onSelect: handlers.onOpenPrimary });
+  }
   if (handlers.node.entityType === "document" && handlers.onOpenSplit) {
     entries.push({ kind: "item", id: "open-split", label: t("graph.previewOpenSplit"), icon: <Columns2Icon className="size-3.5" />, onSelect: handlers.onOpenSplit });
   }

@@ -1,4 +1,4 @@
-import type { AudioTranscribeResult, AudioTranscribeTarget } from "@inkade/core";
+import { asDocumentId, type AudioTranscribeResult, type AudioTranscribeTarget } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import { useInkadeMutation, useSessionCapabilities } from "@inkade/sdk/react";
@@ -20,9 +20,9 @@ import {
   SettingRow,
 } from "@inkade/ui";
 import { FileAudioIcon } from "@inkade/ui/icons";
-import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useRef, useState } from "react";
+import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useHighlightedSettingId, useSettingsSearchRegistry } from "./settings-search-context.tsx";
 
@@ -189,7 +189,7 @@ export function BackupIngestAudioPanel(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const capabilities = useSessionCapabilities();
   const canIngestAudio = !capabilities.isOperatorReadOnly;
-  const navigate = useNavigate();
+  const navigation = useAppNavigation();
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
   const audioFileRef = useRef<HTMLInputElement>(null);
@@ -255,9 +255,10 @@ export function BackupIngestAudioPanel(): React.ReactElement {
             <span className="font-semibold text-foreground">{t("ingestHub.audioResultPreview")}</span>
             {audioResult.document ? (
               <Button
-                onClick={() =>
-                  void navigate({ to: "/docs/$docId", params: { docId: audioResult.document?.id ?? "" } })
-                }
+                onClick={() => {
+                  const docId = audioResult.document?.id;
+                  if (docId) navigation.openSidePeek(asDocumentId(docId));
+                }}
                 size="xs"
                 type="button"
                 variant="outline"

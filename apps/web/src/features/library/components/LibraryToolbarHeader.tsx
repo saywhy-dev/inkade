@@ -34,6 +34,7 @@ import {
   type ViewDisplayToggleItem,
 } from "../../shell/ViewDisplayPopover.tsx";
 import { ViewHeaderBar } from "../../shell/ViewHeaderBar.tsx";
+import { type CardOpenMode, usePreferencesStore } from "../../shell/preferences-store.ts";
 import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import {
   BOARD_GROUP_SPACE_FIELD,
@@ -141,7 +142,13 @@ function buildLibrarySortControl(state: LibraryWorkspaceState): ViewDisplayPopov
   };
 }
 
-function buildLibraryDisplayPopoverProps(state: LibraryWorkspaceState): ViewDisplayPopoverProps {
+function buildLibraryDisplayPopoverProps(
+  state: LibraryWorkspaceState,
+  cardOpenModeControl: {
+    readonly value: CardOpenMode;
+    readonly onChange: (next: CardOpenMode) => void;
+  },
+): ViewDisplayPopoverProps {
   const {
     t,
     isReadOnly,
@@ -282,6 +289,7 @@ function buildLibraryDisplayPopoverProps(state: LibraryWorkspaceState): ViewDisp
           onChange: (next) => updatePreferences({ layout: { workspaceCanvasWidth: next } }),
         }
       : { kind: "none" },
+    cardOpenModeControl,
     footerActions,
   };
 }
@@ -571,7 +579,12 @@ export function LibraryToolbarHeader({
     isSavedViewModified,
     handleViewModeChange,
   } = state;
-  const displayPopoverProps = buildLibraryDisplayPopoverProps(state);
+  const cardOpenMode = usePreferencesStore((s) => s.cardOpenMode);
+  const setCardOpenMode = usePreferencesStore((s) => s.setCardOpenMode);
+  const displayPopoverProps = buildLibraryDisplayPopoverProps(state, {
+    value: cardOpenMode,
+    onChange: setCardOpenMode,
+  });
 
   const showActionsMenu =
     surfaceTab === "highlights"

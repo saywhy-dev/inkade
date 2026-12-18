@@ -23,6 +23,7 @@ import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { ViewHeaderVariantProvider } from "../shell/ViewHeaderBar.tsx";
 import { OutlineTreeSkeleton, TasksListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { TaskDetailDrawer } from "../tasks/TaskDetailDrawer.tsx";
+import { useTaskContextJump } from "../tasks/tasks-workspace-actions.ts";
 import { DailyContinueLastBanner } from "./DailyContinueLastBanner.tsx";
 import { DailyFocusRail } from "./DailyFocusRail.tsx";
 import { DailyHeaderBar } from "./DailyHeaderBar.tsx";
@@ -55,6 +56,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
     dailyDoc,
   } = state;
   const reviewHost = useDocumentReviewRequestHost(dailyDoc?.id ?? null);
+  const handleJumpToTaskContext = useTaskContextJump(state.navigation);
 
   const dailyError: unknown = dailyQuery.isError ? dailyQuery.error : null;
   const resolvedError = dailyError
@@ -200,11 +202,12 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
             excerpt: task.descriptionText || task.descriptionMarkdown || task.title,
           })
         }
+        onJumpToContext={handleJumpToTaskContext}
         onOpenBinding={(b) => openBindingInHostOrTab(b)}
         onOpenChange={(open) => {
           if (!open) state.closeTaskDetail();
         }}
-        onOpenDocument={(docId) => state.navigation.openDocument(docId)}
+        onOpenDocument={(docId) => state.navigation.openSidePeek(docId)}
         onSave={async (task, patch) => {
           await state.saveTaskDetailMutation.mutateAsync({ task, patch });
         }}

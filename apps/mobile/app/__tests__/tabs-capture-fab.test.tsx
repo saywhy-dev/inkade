@@ -194,7 +194,7 @@ describe("Mobile tabs capture FAB — real production entry (P2-29)", () => {
     expect(banner.textContent).toContain("1 waiting");
     expect(banner.textContent).toContain("1 failed");
     await screen.press(screen.getByTestId("tabs-thread-alert-btn"));
-    expect(screen.routerCalls).toContainEqual({ method: "push", target: "/(tabs)/inbox" });
+    expect(screen.routerCalls).toContainEqual({ method: "dismissTo", target: "/(tabs)/inbox" });
   });
 
   test("pressing tabs-capture-fab opens the real capture route", async () => {

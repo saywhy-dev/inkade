@@ -68,11 +68,14 @@ function LibraryListVirtualContent({
           if (!doc) return null;
           const isBulkSelected = selectedDocIds.has(doc.id);
           const isSplitActive = splitDocId === doc.id;
+          const showSplit = Boolean(displayOptions.showSplitPreview);
           const card = presentLibraryCard({
             doc,
             space: spaceById.get(doc.spaceId),
             bindings: bindingsByDocId.get(doc.id),
-            isSelected: Boolean(displayOptions.showSplitPreview) && selectedDocId === doc.id,
+            isSelected: showSplit
+              ? selectedDocId === doc.id
+              : state.activeCursorDocId === doc.id,
             isBulkSelected,
             isSplitActive,
             excerptMaxLength: 120,

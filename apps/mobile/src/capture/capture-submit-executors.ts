@@ -22,6 +22,7 @@ import type {
 import { router } from "expo-router";
 import { refreshPendingMutationCount } from "../api/client.ts";
 import { resolveCaptureDocumentKind } from "../lib/capture-intent.ts";
+import { navigateBackOrFallback } from "../navigation/mobile-navigation.ts";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
 import { isStrictHttpUrl } from "../lib/url.ts";
 import {
@@ -59,11 +60,7 @@ export interface TaskCaptureFields {
 }
 
 export function dismissCaptureScreen(): void {
-  if (router.canGoBack()) {
-    router.back();
-  } else {
-    router.replace("/(tabs)/daily");
-  }
+  navigateBackOrFallback(router, "/(tabs)/daily");
 }
 
 async function syncPendingBadgeSafe(): Promise<void> {

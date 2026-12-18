@@ -1,5 +1,6 @@
 import type { DocumentId, DocumentSummary } from "@inkade/core";
 import { EntityContextMenu, type EntityContextMenuEntry } from "../shell/EntityContextMenu.tsx";
+import { useAppNavigation } from "../shell/navigation.ts";
 import { LibraryTagEditDialog } from "./components/LibraryTagEditDialog.tsx";
 import { useLibraryDocRowActions } from "./hooks/useLibraryDocRowActions.ts";
 import { cn, Table, TableBody, TableCell, TableRow } from "@inkade/ui";
@@ -52,6 +53,7 @@ function LibraryPowerDataRow({
   visibleDataDocs,
   flexColumnId,
   measureElement,
+  onSidePeek,
   contextMenuItems,
 }: {
   readonly row: Row<DocumentSummary>;
@@ -61,6 +63,7 @@ function LibraryPowerDataRow({
   readonly visibleDataDocs: readonly DocumentSummary[];
   readonly flexColumnId: string | null;
   readonly measureElement: (el: HTMLTableRowElement | null) => void;
+  readonly onSidePeek: (docId: DocumentId) => void;
   readonly contextMenuItems: readonly EntityContextMenuEntry[];
 }): React.ReactElement {
   const doc = row.original;
@@ -87,7 +90,13 @@ function LibraryPowerDataRow({
       }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || isImeReactKeyEvent(e)) return;
-        if (e.key === "Enter" || e.key === " ") {
+        if (e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          onSidePeek(doc.id);
+          return;
+        }
+        if (e.key === "Enter") {
           e.preventDefault();
           state.handleOpenStudioDoc(doc);
         }
@@ -130,6 +139,7 @@ export function LibraryPowerTable({
   scrollViewportRef,
   scrollToDocIdRef,
 }: LibraryPowerTableProps): React.ReactElement {
+  const navigation = useAppNavigation();
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const {
     table,
@@ -240,6 +250,7 @@ export function LibraryPowerTable({
                   isLastRow={virtualRow.index === tableRows.length - 1}
                   key={row.original.id}
                   measureElement={virtualizer.measureElement}
+                  onSidePeek={(docId) => navigation.openSidePeek(docId)}
                   row={row}
                   state={state}
                   virtualIndex={virtualRow.index}

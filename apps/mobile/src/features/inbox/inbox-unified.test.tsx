@@ -409,8 +409,8 @@ describe("Unified Inbox comment reply target navigation", () => {
       await screen.waitFor(() => screen.queryByTestId("inbox-comment-cmt_reply_task_1")),
     );
     expect(screen.routerCalls).toContainEqual({
-      method: "dismissTo",
-      target: "/(tabs)/tasks?taskId=tsk_inbox_reply_1&commentId=cmt_inbox_task_reply_1",
+      method: "push",
+      target: "/task/tsk_inbox_reply_1?commentId=cmt_inbox_task_reply_1",
     });
 
     await screen.press(screen.getByTestId("inbox-comment-cmt_reply_project_1"));

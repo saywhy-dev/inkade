@@ -90,6 +90,7 @@ export function useTasksWorkspace({
       return;
     }
     if (prevUrlTaskId !== undefined) {
+      detailOriginRef.current = null;
       setDetailTaskId(null);
       setFocusedCommentId(null);
     }
@@ -117,8 +118,12 @@ export function useTasksWorkspace({
       setSelectedTaskId(taskId);
       setDetailTaskId(taskId);
       setFocusedCommentId(commentId ?? null);
+      const nextCommentId = commentId ?? undefined;
+      if (urlState?.taskId !== taskId || urlState?.commentId !== nextCommentId) {
+        onUrlStateChange?.({ taskId, commentId: nextCommentId });
+      }
     },
-    [recordDetailOrigin, setDetailTaskId, setSelectedTaskId],
+    [onUrlStateChange, recordDetailOrigin, setDetailTaskId, setSelectedTaskId, urlState?.commentId, urlState?.taskId],
   );
 
   const restoreFocusAfterDetailClose = useCallback(
@@ -168,7 +173,12 @@ export function useTasksWorkspace({
   }, [closeLocalDetail, onUrlStateChange, urlState?.commentId, urlState?.taskId]);
 
   const handleCloseDetailAndReturn = useCallback(() => {
-    if (!embedded && urlState?.taskId && hasSameOriginInAppHistory(router)) {
+    if (
+      !embedded &&
+      detailOriginRef.current === null &&
+      urlState?.taskId &&
+      hasSameOriginInAppHistory(router)
+    ) {
       closeLocalDetail();
       if (router) router.history.back();
       else window.history.back();
@@ -189,6 +199,46 @@ export function useTasksWorkspace({
       else closeDetailDrawer();
     },
   });
+
+  const hydratedSavedViewIdRef = useRef<string | null>(null);
+  const urlViewId = urlState?.viewId;
+  useEffect(() => {
+    if (!urlViewId) {
+      hydratedSavedViewIdRef.current = null;
+      return;
+    }
+    if (hydratedSavedViewIdRef.current === urlViewId) return;
+    const matched = data.savedViews.taskSavedViews.find((entry) => entry.id === urlViewId);
+    if (!matched) return;
+    hydratedSavedViewIdRef.current = urlViewId;
+    const hasExplicitFilters = Boolean(
+      urlState?.filter ||
+        urlState?.group ||
+        urlState?.status ||
+        urlState?.statusId ||
+        urlState?.priority ||
+        urlState?.project ||
+        urlState?.space ||
+        urlState?.tag ||
+        urlState?.q,
+    );
+    if (!hasExplicitFilters) {
+      actions.applyTaskSavedView(matched);
+    }
+  }, [
+    actions,
+    data.savedViews.taskSavedViews,
+    urlState?.filter,
+    urlState?.group,
+    urlState?.priority,
+    urlState?.project,
+    urlState?.q,
+    urlState?.space,
+    urlState?.status,
+    urlState?.statusId,
+    urlState?.tag,
+    urlViewId,
+  ]);
 
   const batch = useTasksBatchAndKeyboard({
     isReadOnly,

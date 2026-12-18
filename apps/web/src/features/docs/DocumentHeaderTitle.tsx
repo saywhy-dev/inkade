@@ -80,7 +80,14 @@ export function DocumentHeaderTitle({
         </Button>
       )}
       {!view.embeddedInList && (
-        <Button aria-label={t("nav.library")} className="shrink-0 md:hidden" onClick={navActions.onNavigateLibrary} size="icon-xs" title={t("nav.library")} variant="ghost">
+        <Button
+          aria-label={navActions.backLabel ?? t("nav.backToPrevious")}
+          className="shrink-0 md:hidden"
+          onClick={navActions.onNavigateBack}
+          size="icon-xs"
+          title={navActions.backLabel ?? t("nav.backToPrevious")}
+          variant="ghost"
+        >
           <ArrowLeftIcon />
         </Button>
       )}

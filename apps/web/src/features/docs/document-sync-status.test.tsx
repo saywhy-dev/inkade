@@ -31,7 +31,7 @@ function renderHeader(save: never): string {
         navActions={{
           onBackToList: () => {},
           onNavigateDocument: () => {},
-          onNavigateLibrary: () => {},
+          onNavigateBack: () => {},
           onNavigateSpace: () => {},
           onOpenMobileToc: () => {},
           onToggleListPane: () => {},

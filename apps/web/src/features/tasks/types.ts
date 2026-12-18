@@ -1,6 +1,7 @@
 import type {
   EntityCommentId,
   ProjectId,
+  SavedViewId,
   SpaceId,
   TaskBucket,
   TaskId,
@@ -33,6 +34,8 @@ export interface TasksViewUrlState {
   readonly tag?: string | undefined;
   readonly q?: string | undefined;
   readonly filter?: string | undefined;
+  readonly viewId?: SavedViewId | undefined;
+  readonly agendaDate?: string | undefined;
   readonly taskId?: TaskId | undefined;
   readonly commentId?: EntityCommentId | undefined;
 }
