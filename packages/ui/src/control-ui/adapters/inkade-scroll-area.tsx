@@ -60,7 +60,7 @@ export function ScrollArea({
       ? scrollbarGutter
         ? ("stable" as const)
         : ("auto" as const)
-      : scrollbarGutter ?? (lockAxis === "x" ? ("stable" as const) : undefined);
+      : scrollbarGutter;
 
   return (
     <CuScrollArea

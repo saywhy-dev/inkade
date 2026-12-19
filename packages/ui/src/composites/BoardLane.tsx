@@ -1,6 +1,7 @@
 "use client";
 
 import type React from "react";
+import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 import { cn } from "../lib/utils.ts";
 
 export interface BoardTrackProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -90,7 +91,7 @@ export function BoardLane({
       ref={laneRef}
     >
       <header
-        className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-3"
+        className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-2.5"
         data-slot="board-lane-header"
       >
         <div className="flex min-w-0 items-center gap-2">{title}</div>
@@ -103,29 +104,36 @@ export function BoardLane({
       </header>
 
       <div
-        className={cn(
-          "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 [scrollbar-gutter:stable] [&>*]:shrink-0 [&>.contents>*]:shrink-0",
-          bodyClassName,
-        )}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
         data-slot="board-lane-body"
-        ref={bodyRef}
       >
-        {isEmpty && emptyLabel ? (
-          <div
-            className="flex flex-1 items-center justify-center rounded-md px-3 py-8 text-center text-xs text-muted-foreground"
-            data-slot="board-lane-empty"
-            ref={emptyRef}
-          >
-            {emptyLabel}
-          </div>
-        ) : (
-          children
-        )}
+        <ScrollArea
+          className="min-h-0 flex-1"
+          contentClassName={cn(
+            "flex min-h-full flex-col gap-2 px-2.5 py-2 [&>*]:shrink-0 [&>.contents>*]:shrink-0",
+            bodyClassName,
+          )}
+          lockAxis="x"
+          scrollbarGutter="auto"
+          viewportRef={bodyRef}
+        >
+          {isEmpty && emptyLabel ? (
+            <div
+              className="flex flex-1 items-center justify-center rounded-md px-3 py-8 text-center text-xs text-muted-foreground"
+              data-slot="board-lane-empty"
+              ref={emptyRef}
+            >
+              {emptyLabel}
+            </div>
+          ) : (
+            children
+          )}
+        </ScrollArea>
       </div>
 
       {footer ? (
         <div
-          className="shrink-0 border-t border-[var(--inkade-divider)] p-2"
+          className="shrink-0 border-t border-[var(--inkade-divider)] px-2.5 py-2"
           data-slot="board-lane-footer"
         >
           {footer}

@@ -2,7 +2,7 @@
 
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, InlineCallout, StreamText } from "@inkade/ui";
+import { Button, InlineCallout, ScrollArea, StreamText } from "@inkade/ui";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { CheckIcon, RotateCwIcon, SettingsIcon } from "@inkade/ui/icons";
@@ -346,9 +346,15 @@ export function AdeInlineResultBody({
       <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
         {t("editor.aiPreviewLabel")}
       </span>
-      <div className="max-h-48 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-foreground [scrollbar-gutter:stable]">
+      <ScrollArea
+        className="max-h-48"
+        contentClassName="whitespace-pre-wrap font-sans text-xs leading-relaxed text-foreground"
+        lockAxis="x"
+        scrollbarGutter="auto"
+        viewportClassName="max-h-48"
+      >
         <StreamText streaming={isRunning} text={previewText} />
-      </div>
+      </ScrollArea>
       {!isRunning && previewText.length > 0 && (
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Button onClick={onDiscard} size="xs" type="button" variant="ghost">

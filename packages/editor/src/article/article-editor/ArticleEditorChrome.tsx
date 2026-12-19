@@ -23,6 +23,7 @@ import {
   DialogTitle,
   GlideHighlight,
   InlineCallout,
+  ScrollArea,
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
@@ -238,36 +239,43 @@ export function ArticleEditorDialogs({
                 {t("editor.chooseTemplate")}
               </DialogTitle>
             </DialogHeader>
-            <DialogPanel className="max-h-72 overflow-y-auto [scrollbar-gutter:stable]">
-              <GlideHighlight
-                className="flex flex-col gap-0.5"
-                highlightClassName="rounded-[var(--radius-menu-item)] bg-accent"
-                mode="pointer"
+            <DialogPanel className="overflow-hidden">
+              <ScrollArea
+                className="max-h-72"
+                lockAxis="x"
+                scrollbarGutter="auto"
+                viewportClassName="max-h-72"
               >
-                {templates.map((tpl) => (
-                  <button
-                    className="relative z-10 flex w-full cursor-pointer flex-col gap-0.5 rounded-[var(--radius-menu-item)] px-2.5 py-2 text-left text-xs transition-colors hover:bg-accent in-data-[glide-visible=true]:hover:bg-transparent"
-                    data-glide-item
-                    key={tpl.id}
-                    onClick={() => {
-                      editor
-                        .chain()
-                        .focus()
-                        .insertContent(tpl.contentMarkdown, { contentType: "markdown" })
-                        .run();
-                      onTemplatePickerOpenChange(false);
-                    }}
-                    type="button"
-                  >
-                    <span className="font-medium">{tpl.name}</span>
-                    {tpl.description && (
-                      <span className="line-clamp-1 text-[11px] text-muted-foreground">
-                        {tpl.description}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </GlideHighlight>
+                <GlideHighlight
+                  className="flex flex-col gap-0.5"
+                  highlightClassName="rounded-[var(--radius-menu-item)] bg-accent"
+                  mode="pointer"
+                >
+                  {templates.map((tpl) => (
+                    <button
+                      className="relative z-10 flex w-full cursor-pointer flex-col gap-0.5 rounded-[var(--radius-menu-item)] px-2.5 py-2 text-left text-xs transition-colors hover:bg-accent in-data-[glide-visible=true]:hover:bg-transparent"
+                      data-glide-item
+                      key={tpl.id}
+                      onClick={() => {
+                        editor
+                          .chain()
+                          .focus()
+                          .insertContent(tpl.contentMarkdown, { contentType: "markdown" })
+                          .run();
+                        onTemplatePickerOpenChange(false);
+                      }}
+                      type="button"
+                    >
+                      <span className="font-medium">{tpl.name}</span>
+                      {tpl.description && (
+                        <span className="line-clamp-1 text-[11px] text-muted-foreground">
+                          {tpl.description}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </GlideHighlight>
+              </ScrollArea>
             </DialogPanel>
           </DialogPopup>
         </Dialog>
@@ -282,27 +290,34 @@ export function ArticleEditorDialogs({
                 {t("editor.embedThread")}
               </DialogTitle>
             </DialogHeader>
-            <DialogPanel className="max-h-72 overflow-y-auto [scrollbar-gutter:stable]">
-              <GlideHighlight
-                className="flex flex-col gap-0.5"
-                highlightClassName="rounded-[var(--radius-menu-item)] bg-accent"
-                mode="pointer"
+            <DialogPanel className="overflow-hidden">
+              <ScrollArea
+                className="max-h-72"
+                lockAxis="x"
+                scrollbarGutter="auto"
+                viewportClassName="max-h-72"
               >
-                {bindings.map((binding) => (
-                  <button
-                    className="relative z-10 flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2.5 py-2 text-left text-xs transition-colors hover:bg-accent in-data-[glide-visible=true]:hover:bg-transparent"
-                    data-glide-item
-                    key={binding.id}
-                    onClick={() => onInsertBindingChip(binding)}
-                    type="button"
-                  >
-                    <span className="truncate">{binding.title}</span>
-                    <Badge size="sm" variant="secondary">
-                      {formatAdeKindLabel(binding.adeKind, t)}
-                    </Badge>
-                  </button>
-                ))}
-              </GlideHighlight>
+                <GlideHighlight
+                  className="flex flex-col gap-0.5"
+                  highlightClassName="rounded-[var(--radius-menu-item)] bg-accent"
+                  mode="pointer"
+                >
+                  {bindings.map((binding) => (
+                    <button
+                      className="relative z-10 flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2.5 py-2 text-left text-xs transition-colors hover:bg-accent in-data-[glide-visible=true]:hover:bg-transparent"
+                      data-glide-item
+                      key={binding.id}
+                      onClick={() => onInsertBindingChip(binding)}
+                      type="button"
+                    >
+                      <span className="truncate">{binding.title}</span>
+                      <Badge size="sm" variant="secondary">
+                        {formatAdeKindLabel(binding.adeKind, t)}
+                      </Badge>
+                    </button>
+                  ))}
+                </GlideHighlight>
+              </ScrollArea>
             </DialogPanel>
           </DialogPopup>
         </Dialog>

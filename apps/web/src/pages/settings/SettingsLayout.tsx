@@ -153,7 +153,7 @@ function SettingsDesktopSidebarRail({
       <ScrollArea
         className="min-h-0 flex-1"
         lockAxis="x"
-        scrollbarGutter={isModal ? undefined : "auto"}
+        scrollbarGutter="auto"
         scrollFade
       >
         <nav aria-label={t("settings.settingsNavAria")} className="flex flex-col gap-2.5 px-2.5 py-2">

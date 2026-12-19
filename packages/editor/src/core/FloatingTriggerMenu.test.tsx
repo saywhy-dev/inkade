@@ -57,7 +57,9 @@ describe("FloatingTriggerMenu scroll stability", () => {
     };
 
     await renderMenu("slash::a,b,c", 0, 1);
-    const scrollEl = domEnv!.container.querySelector<HTMLElement>('[data-slot="floating-trigger-scroll"]')!;
+    const scrollEl = domEnv!.container.querySelector<HTMLElement>(
+      '[data-slot="floating-trigger-scroll"] [data-scroll-area-viewport]',
+    )!;
     expect(scrollEl).toBeTruthy();
 
     scrollEl.scrollTop = 240;
@@ -93,7 +95,9 @@ describe("FloatingTriggerMenu scroll stability", () => {
       await Promise.resolve();
     });
 
-    const scrollEl = domEnv!.container.querySelector<HTMLElement>('[data-slot="floating-trigger-scroll"]')!;
+    const scrollEl = domEnv!.container.querySelector<HTMLElement>(
+      '[data-slot="floating-trigger-scroll"] [data-scroll-area-viewport]',
+    )!;
     scrollEl.scrollTop = 120;
 
     await act(async () => {
@@ -113,7 +117,9 @@ describe("FloatingTriggerMenu scroll stability", () => {
       await Promise.resolve();
     });
 
-    const scrollElAfter = domEnv!.container.querySelector<HTMLElement>('[data-slot="floating-trigger-scroll"]')!;
+    const scrollElAfter = domEnv!.container.querySelector<HTMLElement>(
+      '[data-slot="floating-trigger-scroll"] [data-scroll-area-viewport]',
+    )!;
     expect(scrollElAfter).toBe(scrollEl);
     expect(scrollElAfter.scrollTop).toBe(120);
     expect(scrollIntoViewCalls).toBe(0);

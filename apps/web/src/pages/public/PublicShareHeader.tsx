@@ -15,6 +15,7 @@ import {
   PopoverClose,
   PopoverPopup,
   PopoverTrigger,
+  ScrollArea,
   Skeleton,
 } from "@inkade/ui";
 import { AlertTriangleIcon, DocumentTextIcon, MoonIcon, SunIcon, UnlinkIcon } from "@inkade/ui/icons";
@@ -171,31 +172,38 @@ export function PublicShareHeader({
                   <div className="border-b border-border px-1.5 pb-1.5 text-xs font-semibold text-foreground">
                     {t("publicShare.tocMenuTitle")}
                   </div>
-                  <nav aria-label={t("reader.tocAriaLabel")} className="flex max-h-72 flex-col gap-0.5 overflow-y-auto [scrollbar-gutter:stable]">
-                    {toc.map((entry) => (
-                      <PopoverClose
-                        key={`${entry.slug}-${entry.startOffset}`}
-                        render={
-                          <a
-                            className={cn(
-                              "block truncate rounded-md py-1.5 pr-2 text-xs transition-colors duration-[var(--duration-quick)]",
-                              activeSlug === entry.slug
-                                ? "bg-muted/70 font-medium text-primary"
-                                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                            )}
-                            href={`#${entry.slug}`}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              onJumpToHeading(entry.slug);
-                            }}
-                            style={{ paddingLeft: `${8 + Math.max(0, entry.depth - 1) * 12}px` }}
-                          >
-                            {entry.text}
-                          </a>
-                        }
-                      />
-                    ))}
-                  </nav>
+                  <ScrollArea
+                    className="max-h-72"
+                    lockAxis="x"
+                    scrollbarGutter="auto"
+                    viewportClassName="max-h-72"
+                  >
+                    <nav aria-label={t("reader.tocAriaLabel")} className="flex flex-col gap-0.5">
+                      {toc.map((entry) => (
+                        <PopoverClose
+                          key={`${entry.slug}-${entry.startOffset}`}
+                          render={
+                            <a
+                              className={cn(
+                                "block truncate rounded-md py-1.5 pr-2 text-xs transition-colors duration-[var(--duration-quick)]",
+                                activeSlug === entry.slug
+                                  ? "bg-muted/70 font-medium text-primary"
+                                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                              )}
+                              href={`#${entry.slug}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                onJumpToHeading(entry.slug);
+                              }}
+                              style={{ paddingLeft: `${8 + Math.max(0, entry.depth - 1) * 12}px` }}
+                            >
+                              {entry.text}
+                            </a>
+                          }
+                        />
+                      ))}
+                    </nav>
+                  </ScrollArea>
                 </div>
               </PopoverPopup>
             </Popover>

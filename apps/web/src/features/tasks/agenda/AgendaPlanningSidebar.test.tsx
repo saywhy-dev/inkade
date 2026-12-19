@@ -156,11 +156,20 @@ describe("AgendaPlanningSidebar", () => {
     expect(track?.className).toContain("bg-muted-foreground/20");
     expect(track?.className).toContain("ring-1");
 
+    const miniMonth = harness.container.querySelector<HTMLElement>('[data-testid="agenda-mini-month"]');
+    expect(miniMonth?.className).toContain("shrink-0");
+    expect(miniMonth?.parentElement?.className).toContain("overflow-hidden");
+    expect(miniMonth?.parentElement?.className).not.toContain("overflow-y-auto");
+
     const list = harness.container.querySelector<HTMLElement>('[data-testid="agenda-backlog-list"]');
-    expect(list?.className).toContain("overflow-y-auto");
-    expect(list?.className).toContain("min-h-0");
+    expect(list?.getAttribute("data-control-ui")).toBe("scroll-area");
+    expect(list?.getAttribute("data-lock-axis")).toBe("x");
+    expect(list?.getAttribute("data-scrollbar-gutter")).toBe("auto");
+    expect(list?.className).toContain("min-h-[120px]");
     expect(list?.className).toContain("flex-1");
-    expect(list?.className).toContain("pt-2");
+    const listContent = list?.querySelector<HTMLElement>('[data-slot="content"]');
+    expect(listContent?.className).toContain("pt-2");
+    expect(listContent?.className).toContain("px-2.5");
   });
 
   it("filters the pool by bucket and keeps drag payload attributes on rows", async () => {

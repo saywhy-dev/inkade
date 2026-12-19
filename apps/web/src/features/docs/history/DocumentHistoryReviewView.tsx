@@ -159,6 +159,7 @@ export function DocumentHistoryReviewView({
       data-slot="history-review-diff-scroll"
       data-testid="history-review-diff-scroll"
       lockAxis="x"
+      scrollbarGutter="auto"
       viewportClassName="overflow-y-auto px-4 py-3"
       viewportRef={contentRef}
     >

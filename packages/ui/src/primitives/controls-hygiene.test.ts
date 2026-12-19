@@ -326,7 +326,8 @@ describe("controls semantic & ARIA contracts", () => {
         React.createElement("div", null, "Content"),
       ),
     );
-    expect(lockedScrollHtml).toContain('data-scrollbar-gutter="stable"');
+    expect(lockedScrollHtml).toContain('data-scrollbar-gutter="auto"');
+    expect(lockedScrollHtml).not.toContain('data-scrollbar-gutter="stable"');
 
     const autoGutterScrollHtml = renderToStaticMarkup(
       React.createElement(

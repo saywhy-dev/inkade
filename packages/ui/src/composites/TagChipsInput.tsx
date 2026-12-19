@@ -483,7 +483,7 @@ export function TagChipsInput({
                 ) : undefined,
             }))}
             overlay={false}
-            scrollable={false}
+            scrollable={true}
             showCheckIcon={false}
           />
         </InkadePortal>

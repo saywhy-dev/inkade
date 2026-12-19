@@ -367,6 +367,12 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
     expect(snapshot?.textContent).toContain("Original body.");
     expect(snapshot?.textContent).toContain("Readable snapshot");
     expect(mounted.container.textContent).not.toContain("Both revisions contain identical Markdown content.");
+    // Snapshot mode shares the single outer diff ScrollArea instead of nesting a second scroller.
+    expect(
+      mounted.container.querySelectorAll(
+        '[data-testid="history-review-diff-scroll"] [data-control-ui="scroll-area"][data-slot="viewport"]',
+      ),
+    ).toHaveLength(1);
   });
 
   it("renders a readable snapshot for a single-version outline document with restore control", async () => {

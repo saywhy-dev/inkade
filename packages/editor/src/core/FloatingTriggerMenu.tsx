@@ -1,7 +1,7 @@
 "use client";
 
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-import { cn, EditorPopoverSurface } from "@inkade/ui";
+import { cn, EditorPopoverSurface, ScrollArea } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EditorPortal, type EditorPortalAnchor } from "./EditorPortal.tsx";
@@ -224,12 +224,20 @@ export function FloatingTriggerMenu({
       <div className={preview ? "grid min-w-0 md:grid-cols-[minmax(0,1fr)_16.5rem]" : "min-w-0"}>
         <div className="relative min-w-0">
           <div
-            className={cn("max-h-60 overflow-y-auto p-1 [scrollbar-gutter:stable]", listClassName)}
+            className={cn("min-w-0 overflow-hidden", listClassName)}
             data-slot="floating-trigger-scroll"
-            onScroll={syncScrollFade}
-            ref={scrollRef}
           >
-            {isEmpty && emptyState ? emptyState : children}
+            <ScrollArea
+              className={cn("max-h-60", listClassName)}
+              contentClassName="p-1"
+              lockAxis="x"
+              onViewportScroll={syncScrollFade}
+              scrollbarGutter="auto"
+              viewportClassName={cn("max-h-60", listClassName)}
+              viewportRef={scrollRef}
+            >
+              {isEmpty && emptyState ? emptyState : children}
+            </ScrollArea>
           </div>
           {fadeBottom && showBottomFade ? (
             <div
