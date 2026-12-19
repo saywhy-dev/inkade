@@ -282,7 +282,7 @@ export function useCommandPaletteActions(options: UseCommandPaletteActionsOption
     t, navigate, waitingOnly: parsedLive.waitingOnly, textQuery: parsedLive.textQuery, waitingBindings, docById,
   });
   const documentActions = useDocumentPaletteActions({
-    t, docById, activeSpaces: options.activeSpaces, pathname: options.pathname,
+    t, docById, activeSpaces: options.activeSpaces,
   });
 
   const actions = useMemo<CommandPaletteAction[]>(

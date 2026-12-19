@@ -16,7 +16,6 @@ import { useCallback } from "react";
 import { useAppNavigation, useIsInsideSidePeek } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
 import type { SplitMode } from "./types.ts";
 
@@ -30,7 +29,6 @@ export interface UseDocumentMirrorAndLinksOptions {
 export function useDocumentMirrorAndLinks({
   documentId,
   workspaceDocs,
-  isLgUp,
   setHighlightedNodeId,
 }: UseDocumentMirrorAndLinksOptions) {
   const { t } = useInkadeTranslation();
@@ -76,10 +74,6 @@ export function useDocumentMirrorAndLinks({
         resolveDocumentDisplayTitle(d),
       );
       if (matched) {
-        if (event && (event.metaKey || event.ctrlKey) && isLgUp) {
-          useWorkspaceShellStore.getState().openSplitDocument(matched.id);
-          return;
-        }
         const anchorOptions = fragment
           ? isPrefixedId(ID_PREFIXES.outlineNode, fragment)
             ? { nodeId: asOutlineNodeId(fragment) }
@@ -87,6 +81,14 @@ export function useDocumentMirrorAndLinks({
               ? { comment: asEntityCommentId(fragment) }
               : { heading: fragment }
           : undefined;
+        if (event && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          navigation.openSidePeek(matched.id, {
+            ...(insideSidePeek ? { drillDown: true } : {}),
+            ...anchorOptions,
+          });
+          return;
+        }
         if (insideSidePeek) {
           navigation.openSidePeek(matched.id, { drillDown: true, ...anchorOptions });
           return;
@@ -96,7 +98,7 @@ export function useDocumentMirrorAndLinks({
         inkadeNotifier.error(t("document.referencedDocNotFound", { target: targetSlugOrTitle }));
       }
     },
-    [insideSidePeek, isLgUp, navigation, t, workspaceDocs],
+    [insideSidePeek, navigation, t, workspaceDocs],
   );
 
   return {

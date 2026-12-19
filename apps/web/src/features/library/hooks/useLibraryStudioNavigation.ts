@@ -129,7 +129,6 @@ export function useLibraryStudioNavigation({
   onUrlStateChange,
   onSelectDocument,
   setViewMode,
-  isLgUp,
   selectedDocId,
   setLocalSelectedDocId,
   setActiveCursorDocId,
@@ -195,8 +194,9 @@ export function useLibraryStudioNavigation({
         navigation.openSidePeek(doc.id);
         return;
       }
-      if (event && (event.metaKey || event.ctrlKey) && isLgUp) {
-        handleSplitFromStudio(doc);
+      if (event && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        navigation.openSidePeek(doc.id);
         return;
       }
       if (!event) setActiveCursorDocId(doc.id);
@@ -221,8 +221,6 @@ export function useLibraryStudioNavigation({
     [
       cardOpenMode,
       getScrollTop,
-      handleSplitFromStudio,
-      isLgUp,
       navigation,
       onSelectDocument,
       requestSelectedDocChange,

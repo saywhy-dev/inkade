@@ -2,22 +2,17 @@ import type { DocumentRecord, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { SpaceIcon } from "@inkade/ui";
 import {
-  BookOpenIcon,
   Code2Icon,
   CodeFileIcon,
   Columns2Icon,
   DownloadIcon,
   ExportIcon,
-  EyeIcon,
-  EyeOffIcon,
   FileTextIcon,
   FolderMoveIcon,
-  Link2Icon,
   PinIcon,
   PinOffIcon,
   PresentationIcon,
   PrinterIcon,
-  SearchIcon,
   SendIcon,
   SparklesIcon,
   TextFormatIcon,
@@ -73,7 +68,7 @@ function buildViewGroupItems(
   supportsDirectMarkdown: boolean,
   t: DocumentMenuTranslateFn,
 ): EntityActionSpec[] {
-  const { isReadOnly, editing, isLgUp, splitMode, shareViewerContext } = props;
+  const { isLgUp, splitMode } = props;
   const items: EntityActionSpec[] = [
     {
       kind: "item",
@@ -83,15 +78,6 @@ function buildViewGroupItems(
       onSelect: props.onOpenTypography,
     },
   ];
-  if (supportsDirectMarkdown && !editing) {
-    items.push({
-      kind: "item",
-      id: "find",
-      label: t("editor.findActionAria"),
-      icon: <SearchIcon className="size-3.5" />,
-      onSelect: props.onToggleFind,
-    });
-  }
   if (supportsDirectMarkdown) {
     items.push({
       kind: "item",
@@ -100,16 +86,6 @@ function buildViewGroupItems(
       label: t("document.presentAction"),
       icon: <PresentationIcon className="size-3.5" />,
       onSelect: props.onOpenPresentation,
-    });
-  }
-  if (!isReadOnly) {
-    items.push({
-      kind: "item",
-      id: "share-viewer-context",
-      testId: "toggle-share-viewer-context",
-      label: shareViewerContext ? t("document.shareViewerContextActive") : t("document.shareViewerContext"),
-      icon: shareViewerContext ? <EyeIcon className="size-3.5" /> : <EyeOffIcon className="size-3.5" />,
-      onSelect: props.onToggleShareViewerContext,
     });
   }
   if (isLgUp) {
@@ -129,19 +105,9 @@ function buildEditGroupItems(
   supportsDirectMarkdown: boolean,
   t: DocumentMenuTranslateFn,
 ): EntityActionSpec[] {
-  const showDirectEditActions = supportsDirectMarkdown && props.editing;
-  if (!showDirectEditActions && !props.onOpenDispatch) return [];
+  if (!supportsDirectMarkdown || !props.editing) return [];
   const items: EntityActionSpec[] = [];
-  if (showDirectEditActions && props.onToggleReadLock) {
-    items.push({
-      kind: "item",
-      id: "reading-lock",
-      label: t("editor.readingLockMode"),
-      icon: <BookOpenIcon className="size-3.5" />,
-      onSelect: props.onToggleReadLock,
-    });
-  }
-  if (showDirectEditActions && props.editorMode === "rich") {
+  if (props.editorMode === "rich") {
     items.push({
       kind: "item",
       id: "toggle-format-bar",
@@ -151,34 +117,13 @@ function buildEditGroupItems(
       onSelect: props.onToggleFormatBar,
     });
   }
-  if (showDirectEditActions) {
-    items.push(
-      {
-        kind: "item",
-        id: "toggle-editor-mode",
-        label: props.editorMode === "rich" ? t("editor.sourceModeToggle") : t("editor.richModeToggle"),
-        icon: <Code2Icon className="size-3.5" />,
-        onSelect: props.onToggleEditorMode,
-      },
-      {
-        kind: "item",
-        id: "toggle-sync-backlinks",
-        label: t("document.syncBacklinksAuto"),
-        icon: <Link2Icon className="size-3.5" />,
-        checked: props.syncBacklinks,
-        onSelect: props.onToggleSyncBacklinks,
-      },
-    );
-  }
-  if (props.onOpenDispatch) {
-    items.push({
-      kind: "item",
-      id: "dispatch-ade",
-      label: t("document.dispatchAde"),
-      icon: <SendIcon className="size-3.5" />,
-      onSelect: props.onOpenDispatch,
-    });
-  }
+  items.push({
+    kind: "item",
+    id: "toggle-editor-mode",
+    label: props.editorMode === "rich" ? t("editor.sourceModeToggle") : t("editor.richModeToggle"),
+    icon: <Code2Icon className="size-3.5" />,
+    onSelect: props.onToggleEditorMode,
+  });
   return items;
 }
 
@@ -214,14 +159,31 @@ function buildFileGroupItems(
       });
     }
   }
+  const aiItems: EntityActionSpec[] = [];
+  if (!isReadOnly && props.onOpenDispatch) {
+    aiItems.push({
+      kind: "item",
+      id: "dispatch-ade",
+      label: t("document.dispatchAde"),
+      icon: <SendIcon className="size-3.5" />,
+      onSelect: props.onOpenDispatch,
+    });
+  }
+  aiItems.push({
+    kind: "item",
+    id: "export-context-pack",
+    testId: "document-export-context-pack-item",
+    label: t("connect.packExportDocumentLabel"),
+    icon: <SparklesIcon className="size-3.5" />,
+    onSelect: handleExportContextPack,
+  });
   items.push(
     {
-      kind: "item",
-      id: "export-context-pack",
-      testId: "document-export-context-pack-item",
-      label: t("connect.packExportDocumentLabel"),
+      kind: "sub",
+      id: "ai-sub",
+      label: t("document.headerMenuAiSubmenu"),
       icon: <SparklesIcon className="size-3.5" />,
-      onSelect: handleExportContextPack,
+      items: aiItems,
     },
     {
       kind: "sub",
@@ -253,8 +215,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
     );
   };
   const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
-  const hasEditSection = !isReadOnly && ((supportsDirectMarkdown && editing) || Boolean(props.onOpenDispatch));
-  const editItems = hasEditSection ? buildEditGroupItems(props, supportsDirectMarkdown, t) : [];
+  const editItems = !isReadOnly && supportsDirectMarkdown && editing ? buildEditGroupItems(props, supportsDirectMarkdown, t) : [];
 
   const menuEntries: EntityActionSpec[] = [
     { kind: "group", id: "view", label: t("document.headerMenuViewGroup"), items: buildViewGroupItems(props, supportsDirectMarkdown, t) },

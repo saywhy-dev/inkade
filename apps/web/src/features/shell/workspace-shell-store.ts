@@ -194,6 +194,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
       peekStackPathname: null,
       peekAnchorsByDocId: {},
       pendingPeekOp: null,
+      pendingPeekSplitDocId: null,
     }),
 
   activeRightRail: null,
@@ -225,6 +226,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   peekStackPathname: null,
   peekAnchorsByDocId: {},
   pendingPeekOp: null,
+  pendingPeekSplitDocId: null,
   dailySerendipitySeq: 0,
   dailyBodyMounted: false,
   documentReviewRequest: null,
@@ -530,6 +532,13 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
             pendingPeekOp: null,
           },
     ),
+
+  setPendingPeekSplitDocId: (pendingPeekSplitDocId) => set({ pendingPeekSplitDocId }),
+  consumePendingPeekSplitDocId: () => {
+    const docId = get().pendingPeekSplitDocId;
+    if (docId !== null) set({ pendingPeekSplitDocId: null });
+    return docId;
+  },
 
   openSplitDocument: (docId) => {
     set({ activeRightRail: null });

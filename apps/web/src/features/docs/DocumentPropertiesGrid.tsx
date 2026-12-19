@@ -47,7 +47,7 @@ function buildPropertyGridRows(
     }))
     .sort((a, b) => Number(b.missingRequired) - Number(a.missingRequired));
   const customRows: PropertyGridRow[] = Object.entries(doc.properties ?? {})
-    .filter(([key]) => !INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) && !schemaPropKeys.has(key))
+    .filter(([key, value]) => !INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) && !schemaPropKeys.has(key) && value !== undefined && value !== null)
     .map(([key, value]) => ({ kind: "custom", key, value }));
   return [...schemaRows, ...customRows];
 }
@@ -355,12 +355,17 @@ export function DocumentPropertiesGrid({
   const schemaPropKeys = useMemo(() => new Set(schemaFields.map((f) => f.key)), [schemaFields]);
   const missingRequiredCount = useMemo(() => getMissingRequiredSchemaFields(doc, schemaFields).length, [doc, schemaFields]);
   const allRows = useMemo(() => buildPropertyGridRows(doc, schemaFields, schemaPropKeys), [doc, schemaFields, schemaPropKeys]);
+  const populatedRows = useMemo(
+    () => allRows.filter((row) => row.kind === "custom" || !isSchemaFieldValueMissing(row.field, doc.properties)),
+    [allRows, doc.properties],
+  );
+  const visibleRows = !isReadOnly && addComposerOpen ? allRows : populatedRows;
   const availablePresets = useMemo(
     () => getPropertyPresets(doc.kind).filter((p) => !(doc.properties && p.key in doc.properties) && !schemaPropKeys.has(p.key)),
     [doc.kind, doc.properties, schemaPropKeys],
   );
 
-  if (allRows.length === 0 && !addComposerOpen) {
+  if (visibleRows.length === 0 && !addComposerOpen) {
     if (!schemaLoading) return null;
     return (
       <div
@@ -385,8 +390,8 @@ export function DocumentPropertiesGrid({
     onUpdateProps(Object.keys(next).length > 0 ? next : null);
   };
 
-  const directRows = allRows.slice(0, DIRECT_VISIBLE_PROPERTY_LIMIT);
-  const overflowRows = allRows.slice(DIRECT_VISIBLE_PROPERTY_LIMIT);
+  const directRows = visibleRows.slice(0, DIRECT_VISIBLE_PROPERTY_LIMIT);
+  const overflowRows = visibleRows.slice(DIRECT_VISIBLE_PROPERTY_LIMIT);
 
   return (
     <div

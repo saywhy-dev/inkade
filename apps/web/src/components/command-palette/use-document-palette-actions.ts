@@ -1,4 +1,4 @@
-import { asDocumentId, type DocumentId, type DocumentSummary, type Space } from "@inkade/core";
+import { type DocumentId, type DocumentSummary, type Space } from "@inkade/core";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
   useInkadeClient,
@@ -9,6 +9,10 @@ import {
 import { saveBlob } from "@inkade/ui";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+import {
+  useActiveDocumentCommandEntry,
+  type ActiveDocumentCommandEntry,
+} from "../../features/docs/active-document-commands-store.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import {
   buildAbsoluteAppUrl,
@@ -17,6 +21,7 @@ import {
 } from "../../lib/public-urls.ts";
 import type { CommandPaletteAction } from "./CommandPalette.tsx";
 import {
+  buildActiveDocumentExtraActions,
   buildDocumentCommandActions,
   type DocumentCommandActionHandlers,
 } from "./command-document-actions.tsx";
@@ -158,19 +163,20 @@ function buildDocumentPaletteActions(params: {
   readonly queryClient: QueryClient;
   readonly docById: ReadonlyMap<DocumentId, DocumentSummary>;
   readonly activeSpaces: readonly Space[];
-  readonly pathname: string;
+  readonly activeEntry: ActiveDocumentCommandEntry | null;
 }): CommandPaletteAction[] {
-  const match = /^\/docs\/([^/?#]+)/.exec(params.pathname);
-  if (!match?.[1]) return [];
-  const documentId = asDocumentId(match[1]);
+  const { activeEntry } = params;
+  if (!activeEntry) return [];
+  const documentId = activeEntry.documentId;
   const doc = params.docById.get(documentId);
-  const title = doc?.title?.trim() || params.t("common.untitled");
-  const kind = doc?.kind ?? "article";
+  const title = (doc?.title || activeEntry.capabilities.title).trim() || params.t("common.untitled");
+  const kind = doc?.kind ?? activeEntry.capabilities.kind;
+  const groupLabel = params.t("cmdk.docGroup");
   const documentUrl = buildAbsoluteAppUrl(`/docs/${encodeURIComponent(documentId)}`);
   const invalidate = async (): Promise<void> => {
     await Promise.all(inkadeInvalidations.documentChanged(params.queryClient, { documentId, kind }));
   };
-  return buildDocumentCommandActions(params.t, buildDocumentPaletteHandlers({
+  const baseActions = buildDocumentCommandActions(params.t, buildDocumentPaletteHandlers({
     t: params.t,
     client: params.client,
     hasSyncEngine: params.hasSyncEngine,
@@ -179,20 +185,21 @@ function buildDocumentPaletteActions(params: {
     documentId,
     documentUrl,
     title,
-    pinned: Boolean(doc?.pinned),
-    currentSpaceId: doc?.spaceId,
+    pinned: doc ? Boolean(doc.pinned) : activeEntry.capabilities.pinned,
+    currentSpaceId: doc?.spaceId ?? activeEntry.capabilities.spaceId,
     spaces: params.activeSpaces,
     invalidate,
     copyText: buildCopyText(params.t),
   }));
+  const extraActions = buildActiveDocumentExtraActions(params.t, activeEntry, title, groupLabel);
+  return [...baseActions, ...extraActions];
 }
 
-/** Page-scoped document verbs for the command palette, memoized per document route. */
+/** Active-document verbs for the command palette across both full-page and SidePeek surfaces. */
 export function useDocumentPaletteActions(params: {
   readonly t: CommandTranslateFn;
   readonly docById: ReadonlyMap<DocumentId, DocumentSummary>;
   readonly activeSpaces: readonly Space[];
-  readonly pathname: string;
 }): CommandPaletteAction[] {
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
@@ -200,7 +207,8 @@ export function useDocumentPaletteActions(params: {
   const patchDocumentMeta = useLocalFirstPatchDocumentMeta();
   const trashRestoreDocument = useLocalFirstTrashRestoreDocument();
   const queryClient = useQueryClient();
-  const { t, docById, activeSpaces, pathname } = params;
+  const activeEntry = useActiveDocumentCommandEntry();
+  const { t, docById, activeSpaces } = params;
   return useMemo(
     () =>
       buildDocumentPaletteActions({
@@ -212,8 +220,8 @@ export function useDocumentPaletteActions(params: {
         queryClient,
         docById,
         activeSpaces,
-        pathname,
+        activeEntry,
       }),
-    [activeSpaces, client, docById, hasSyncEngine, patchDocumentMeta, pathname, queryClient, t, trashRestoreDocument],
+    [activeEntry, activeSpaces, client, docById, hasSyncEngine, patchDocumentMeta, queryClient, t, trashRestoreDocument],
   );
 }

@@ -49,7 +49,14 @@ import { parseSidePeekDocParam } from "../shell/route-search.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { DocumentDetailHeaderSkeleton, DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { buildDocumentContextPackExportRequest } from "../context-pack/context-pack-export-requests.ts";
 import { AutoMergeReviewBanner } from "../sync/index.ts";
+import {
+  useActiveDocumentCommandsStore,
+  type ActiveDocumentCommandCallbacks,
+  type ActiveDocumentCommandSurface,
+} from "./active-document-commands-store.ts";
 import { renderDetailDialogs, type DetailClientCallbacks } from "./document-detail-dialogs.tsx";
 import { buildDocumentHeaderProps, buildDocumentReviewProps } from "./document-detail-view-props.ts";
 import { DocumentDetailStage } from "./DocumentDetailStage.tsx";
@@ -118,6 +125,7 @@ function DetailScrollCanvas({
   onMarginRailFitChange, marginRailActive, canShowMarginRail, shouldSubmitReplyOnKeyDown,
   onIssueArtifactTicket, onOpenSecuritySettings, onQueryInkadeView, onSubmitArtifactComment,
   onBeforeDetachScroll,
+  onScrollViewportChange,
   relatedScopeDocumentIds,
 }: DetailClientCallbacks & {
   readonly state: DocumentDetailState;
@@ -135,18 +143,22 @@ function DetailScrollCanvas({
   readonly canShowMarginRail: boolean;
   readonly shouldSubmitReplyOnKeyDown: (event: React.KeyboardEvent) => boolean;
   readonly onBeforeDetachScroll?: ((scrollTop: number) => void) | undefined;
+  readonly onScrollViewportChange?: ((el: HTMLDivElement | null) => void) | undefined;
 }): React.ReactElement {
   const { t, navigation, stage } = state;
   const beforeDetachRef = useRef(onBeforeDetachScroll);
+  const viewportChangeRef = useRef(onScrollViewportChange);
   useLayoutEffect(() => {
     beforeDetachRef.current = onBeforeDetachScroll;
-  }, [onBeforeDetachScroll]);
+    viewportChangeRef.current = onScrollViewportChange;
+  }, [onBeforeDetachScroll, onScrollViewportChange]);
   const handleViewportRef = useCallback(
     (el: HTMLDivElement | null) => {
       if (!el && stage.primaryScrollRef.current) {
         beforeDetachRef.current?.(stage.primaryScrollRef.current.scrollTop);
       }
       (stage.primaryScrollRef as { current: HTMLDivElement | null }).current = el;
+      viewportChangeRef.current?.(el);
     },
     [stage.primaryScrollRef],
   );
@@ -237,6 +249,7 @@ function DocumentDetailBodyContent({
   onClearHistoryReviewRequest,
   onCloseHistoryReview,
   onBeforeDetachScroll,
+  onScrollViewportChange,
 }: DetailClientCallbacks & {
   readonly state: DocumentDetailState;
   readonly doc: DocumentRecord;
@@ -252,6 +265,7 @@ function DocumentDetailBodyContent({
   readonly onClearHistoryReviewRequest: () => void;
   readonly onCloseHistoryReview: () => void;
   readonly onBeforeDetachScroll?: ((scrollTop: number) => void) | undefined;
+  readonly onScrollViewportChange?: ((el: HTMLDivElement | null) => void) | undefined;
 }): React.ReactElement {
   const { t, stage, review } = state;
   const annotationUi = useDocumentAnnotationUi();
@@ -374,6 +388,7 @@ function DocumentDetailBodyContent({
           onIssueArtifactTicket={onIssueArtifactTicket}
           onMarginRailFitChange={setMarginRailActive}
           onBeforeDetachScroll={onBeforeDetachScroll}
+          onScrollViewportChange={onScrollViewportChange}
           onOpenSecuritySettings={onOpenSecuritySettings}
           onQueryInkadeView={onQueryInkadeView}
           onSubmitArtifactComment={onSubmitArtifactComment}
@@ -585,10 +600,15 @@ function DocumentDetailViewWithState({
   });
 
   const historyReviewActive = review.historyReviewOpen || reviewHost.open;
+  const [scrollViewportEl, setScrollViewportEl] = useState<HTMLDivElement | null>(null);
   const lastReadingScrollRef = useRef<{
     readonly documentId: DocumentId;
     readonly scrollTop: number;
     readonly headingSlug?: string | undefined;
+  } | null>(null);
+  const pendingLocalRestoreRef = useRef<{
+    readonly documentId: DocumentId;
+    readonly scrollTop: number;
   } | null>(null);
   const captureReadingPosition = useCallback(
     (scrollTopOverride?: number) => {
@@ -606,13 +626,11 @@ function DocumentDetailViewWithState({
   );
 
   useEffect(() => {
-    if (!doc || historyReviewActive || isDailyOutline || state.overlayOwnerId) return;
-    const container = stage.primaryScrollRef.current;
-    if (!container) return;
-    const syncScroll = () => captureReadingPosition(container.scrollTop);
-    container.addEventListener("scroll", syncScroll, { passive: true });
-    return () => container.removeEventListener("scroll", syncScroll);
-  }, [captureReadingPosition, doc, historyReviewActive, isDailyOutline, stage.primaryScrollRef, state.overlayOwnerId]);
+    if (!doc || historyReviewActive || isDailyOutline || state.overlayOwnerId || !scrollViewportEl) return;
+    const syncScroll = () => captureReadingPosition(scrollViewportEl.scrollTop);
+    scrollViewportEl.addEventListener("scroll", syncScroll, { passive: true });
+    return () => scrollViewportEl.removeEventListener("scroll", syncScroll);
+  }, [captureReadingPosition, doc, historyReviewActive, isDailyOutline, scrollViewportEl, state.overlayOwnerId]);
 
   const restoreKey =
     !state.embeddedInList && !state.overlayOwnerId && doc && !isDailyOutline
@@ -650,13 +668,25 @@ function DocumentDetailViewWithState({
       const savedLocal =
         lastReadingScrollRef.current?.documentId === doc.id ? lastReadingScrollRef.current : null;
       if (savedLocal && savedLocal.scrollTop > 0) {
-        const rafId = window.requestAnimationFrame(() => {
-          const container = stage.primaryScrollRef.current;
-          if (container) container.scrollTop = savedLocal.scrollTop;
-        });
-        return () => window.cancelAnimationFrame(rafId);
+        pendingLocalRestoreRef.current = { documentId: doc.id, scrollTop: savedLocal.scrollTop };
       }
-      return;
+    }
+
+    const pendingLocal = pendingLocalRestoreRef.current;
+    if (pendingLocal && pendingLocal.documentId === doc.id) {
+      if (!scrollViewportEl) return;
+      let cancelled = false;
+      const rafId = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        const container = stage.primaryScrollRef.current;
+        if (!container) return;
+        pendingLocalRestoreRef.current = null;
+        container.scrollTop = pendingLocal.scrollTop;
+      });
+      return () => {
+        cancelled = true;
+        window.cancelAnimationFrame(rafId);
+      };
     }
 
     if (
@@ -671,17 +701,21 @@ function DocumentDetailViewWithState({
     }
     const instanceKey = `${doc.id}:${restoreKey}`;
     if (restoredDocKeyRef.current === instanceKey) return;
+    // Wait until the scroll viewport actually mounts (after any replica priming skeleton) before
+    // consuming the pending snapshot so we never discard the saved scrollTop prematurely.
+    if (!scrollViewportEl) return;
     const saved = peekRouteContextSnapshot(restoreKey);
     if (!saved || saved.kind !== "doc") return;
 
     let cancelled = false;
     const rafId = window.requestAnimationFrame(() => {
       if (cancelled) return;
+      const container = stage.primaryScrollRef.current;
+      if (!container) return;
       const consumed = consumeRouteContextSnapshot(restoreKey);
       if (!consumed || consumed.kind !== "doc") return;
       restoredDocKeyRef.current = instanceKey;
-      const container = stage.primaryScrollRef.current;
-      if (container && consumed.scrollTop > 0) {
+      if (consumed.scrollTop > 0) {
         container.scrollTop = consumed.scrollTop;
         lastReadingScrollRef.current = {
           documentId: doc.id,
@@ -706,9 +740,107 @@ function DocumentDetailViewWithState({
     props.focusNodeId,
     props.focusPage,
     restoreKey,
+    scrollViewportEl,
     stage,
     state.embeddedInList,
     state.overlayOwnerId,
+  ]);
+
+  const commandSurface: ActiveDocumentCommandSurface =
+    props.overlayOwnerId === "side-peek-drawer" ? "peek" : "page";
+  const commandDocId = state.documentId;
+  const commandDocKind = doc?.kind;
+  const commandDocPinned = Boolean(doc?.pinned);
+  const commandDocSpaceId = doc?.spaceId;
+  const commandDocTitle = doc?.title ?? "";
+  const commandEditing = stage.editing;
+  const commandShareViewerContext = stage.shareViewerContext;
+  const commandSyncBacklinks = state.draft.syncBacklinks;
+  const commandIsReadOnly = state.isReadOnly;
+  const commandCallbacksRef = useRef<ActiveDocumentCommandCallbacks>({
+    onToggleViewerContext: () => stage.setShareViewerContext((prev) => !prev),
+    onToggleReadingLock: () => {
+      if (stage.editing && doc && state.draft.isDirty) {
+        stage.handleImmediateSave(stage.editorRef.current?.flushMarkdown() ?? state.draft.markdown, doc.version);
+      }
+      stage.setViewModeOverride(stage.editing ? "read" : "edit");
+    },
+    onToggleSyncBacklinks: () => state.draft.setSyncBacklinks((prev) => !prev),
+    onFind: () => stage.setFindOpen(true),
+    onExportContextPack: () => {
+      if (!commandDocId) return;
+      useWorkspaceShellStore.getState().openContextPackExport(
+        buildDocumentContextPackExportRequest({
+          documentId: commandDocId,
+          documentTitle: commandDocTitle,
+          t,
+        }),
+      );
+    },
+  });
+  useLayoutEffect(() => {
+    commandCallbacksRef.current = {
+      onToggleViewerContext: () => stage.setShareViewerContext((prev) => !prev),
+      onToggleReadingLock: () => {
+        if (stage.editing && doc && state.draft.isDirty) {
+          stage.handleImmediateSave(stage.editorRef.current?.flushMarkdown() ?? state.draft.markdown, doc.version);
+        }
+        stage.setViewModeOverride(stage.editing ? "read" : "edit");
+      },
+      onToggleSyncBacklinks: () => state.draft.setSyncBacklinks((prev) => !prev),
+      onFind: () => stage.setFindOpen(true),
+      onExportContextPack: () => {
+        if (!commandDocId) return;
+        useWorkspaceShellStore.getState().openContextPackExport(
+          buildDocumentContextPackExportRequest({
+            documentId: commandDocId,
+            documentTitle: commandDocTitle,
+            t,
+          }),
+        );
+      },
+    };
+  });
+  useEffect(() => {
+    if (!commandDocId || !commandDocKind || !commandDocSpaceId || isDailyOutline) return;
+    const token = Symbol(`active-doc-cmd:${commandSurface}:${commandDocId}`);
+    const { register, unregister } = useActiveDocumentCommandsStore.getState();
+    register(token, {
+      surface: commandSurface,
+      documentId: commandDocId,
+      capabilities: {
+        kind: commandDocKind,
+        isReadOnly: commandIsReadOnly,
+        editing: commandEditing,
+        supportsDirectMarkdown,
+        shareViewerContext: commandShareViewerContext,
+        syncBacklinks: commandSyncBacklinks,
+        pinned: commandDocPinned,
+        spaceId: commandDocSpaceId,
+        title: commandDocTitle,
+      },
+      callbacks: {
+        onToggleViewerContext: () => commandCallbacksRef.current.onToggleViewerContext(),
+        onToggleReadingLock: () => commandCallbacksRef.current.onToggleReadingLock(),
+        onToggleSyncBacklinks: () => commandCallbacksRef.current.onToggleSyncBacklinks(),
+        onFind: () => commandCallbacksRef.current.onFind(),
+        onExportContextPack: () => commandCallbacksRef.current.onExportContextPack(),
+      },
+    });
+    return () => unregister(token);
+  }, [
+    commandDocId,
+    commandDocKind,
+    commandDocPinned,
+    commandDocSpaceId,
+    commandDocTitle,
+    commandEditing,
+    commandIsReadOnly,
+    commandShareViewerContext,
+    commandSurface,
+    commandSyncBacklinks,
+    isDailyOutline,
+    supportsDirectMarkdown,
   ]);
 
   const wrapWorkspace = (content: React.ReactElement, header?: React.ReactElement): React.ReactElement => {
@@ -778,6 +910,7 @@ function DocumentDetailViewWithState({
       historyReviewRequest={reviewHost.request}
       mergeReviews={mergeReviewsState.mergeReviews}
       onBeforeDetachScroll={(scrollTop) => captureReadingPosition(scrollTop)}
+      onScrollViewportChange={setScrollViewportEl}
       onClearHistoryReviewRequest={reviewHost.clearRequest}
       onCloseHistoryReview={() => {
         setHistoryReviewOpen(false);

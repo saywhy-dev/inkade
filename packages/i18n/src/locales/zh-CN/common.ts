@@ -254,6 +254,11 @@ export const zhCNCommon = {
     keywordShare: "分享, share",
     keywordExport: "导出, export",
     keywordTrash: "回收站, 删除, trash",
+    keywordFind: "查找, 替换, 搜索, find, replace",
+    keywordReading: "阅读, 批注, 锁定, reading, lock",
+    keywordViewerContext: "视角, 共享, viewer, context",
+    keywordSyncBacklinks: "双链, 反向链接, backlinks, wikilinks",
+    keywordAiPack: "AI, 打包, 导出, context pack",
     goProjectsDesc: "浏览项目、里程碑与关联待办",
   },
   sidebarAux: {

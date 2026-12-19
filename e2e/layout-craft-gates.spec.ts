@@ -1521,7 +1521,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
 
       // 4b. Overflow menu leading icons (zero empty icon slot on toggle items)
       await page.getByRole("button", { name: "更多文档操作" }).click();
-      for (const label of ["切换格式工具栏", "重命名时自动同步 [[双链]]"]) {
+      for (const label of ["切换格式工具栏"]) {
         const item = page.getByRole("menuitemcheckbox", { name: label });
         await expect(item).toBeVisible();
         const leadingIconOk = await item.evaluate((el) => {
@@ -1550,7 +1550,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await page.keyboard.press("Escape");
       await expect(page.locator('[data-slot="editor-context-menu"]')).toHaveCount(0);
 
-      // 4e. Read mode Option A (triggered via document `⋯` menu): clear exit pill, no duplicate ReaderHeader
+      // 4e. Read mode Option A (triggered via Cmd+K command relocated from `⋯` menu): clear exit pill, no duplicate ReaderHeader
       await page.evaluate(() => {
         for (const el of Array.from(document.querySelectorAll("main, main *"))) {
           if (el instanceof HTMLElement && el.scrollTop > 0) {
@@ -1558,8 +1558,10 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
           }
         }
       });
-      await docHeader.getByRole("button", { name: "更多文档操作" }).click();
-      await page.getByRole("menuitem", { name: "阅读批注" }).click();
+      await page.keyboard.press(`${MOD_KEY}+k`);
+      const cmdInput = page.getByPlaceholder("搜索文档、大纲节点，或运行快捷命令…");
+      await cmdInput.fill("阅读批注");
+      await page.getByRole("option", { name: /阅读批注/ }).first().click();
       await expect(docHeader.getByRole("button", { name: "返回编辑" })).toBeVisible();
       await expect(page.locator('[data-slot="reader-header"]')).toHaveCount(0);
       const readerChromeLines = await page.evaluate(() => {

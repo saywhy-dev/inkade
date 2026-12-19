@@ -6,12 +6,13 @@ import {
   DrawerDescription,
   DrawerPopup,
   DrawerTitle,
+  INKADE_MEDIA_QUERIES,
   OVERLAY_OWNER_ATTR,
 } from "@inkade/ui";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
-import { ArrowLeftIcon, CloseIcon, MaximizeIcon, PanelRightOpenIcon } from "@inkade/ui/icons";
+import { ArrowLeftIcon, CloseIcon, Columns2Icon, MaximizeIcon, PanelRightOpenIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { Suspense, useCallback, useEffect, useRef } from "react";
+import { Suspense, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { lazyNamed } from "../../router/lazy-named.ts";
 import {
   navigateRouterDynamic,
@@ -30,12 +31,28 @@ import {
   buildRouteRestoreKey,
   captureActiveRouteSnapshots,
 } from "./useWorkspaceListReturnRestore.ts";
+import { inkadeNotifier } from "./notifier.ts";
 import { ViewLoadErrorCard } from "./ViewLoadErrorCard.tsx";
 import { DocumentDetailSkeleton } from "./ViewSkeletons.tsx";
 import {
   getUnsavedNavigationBlocker,
   useWorkspaceShellStore,
 } from "./workspace-shell-store.ts";
+
+function subscribeMin1440(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const mql = window.matchMedia(INKADE_MEDIA_QUERIES.min1440);
+  if (typeof mql.addEventListener === "function") {
+    mql.addEventListener("change", onStoreChange);
+    return () => mql.removeEventListener("change", onStoreChange);
+  }
+  return () => {};
+}
+
+function getMin1440Snapshot(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia(INKADE_MEDIA_QUERIES.min1440).matches;
+}
 
 const SIDE_PEEK_OVERLAY_OWNER_ID = "side-peek-drawer";
 const EMPTY_PEEK_STACK: readonly DocumentId[] = [];
@@ -61,6 +78,7 @@ export function SidePeekDrawer(): React.ReactElement {
 
   const parsedPeek = parseSidePeekDocParam(peekRaw);
   const isOpen = parsedPeek.status !== "none";
+  const isAtLeast1440 = useSyncExternalStore(subscribeMin1440, getMin1440Snapshot, () => false);
   const activeDocId = parsedPeek.status === "valid" ? parsedPeek.docId : null;
   const activeStack = useWorkspaceShellStore((s) =>
     s.peekStackPathname === pathname ? s.peekStack : EMPTY_PEEK_STACK,
@@ -114,6 +132,45 @@ export function SidePeekDrawer(): React.ReactElement {
       replace: true,
     });
   }, [activeStack, handleClosePeek, pathname, queuePeekStackSync, router]);
+
+  const handleExpandToSplit = useCallback((): void => {
+    if (!activeDocId || !isAtLeast1440) return;
+    const openSplitAfterPeek = (): void => {
+      clearPeekStack();
+      // SplitPane's ArticleReader is read-only without anchor props, so promotion hands off docId.
+      useWorkspaceShellStore.getState().openSplitDocument(activeDocId);
+    };
+    const peekBlocker = getUnsavedNavigationBlocker("peek-doc");
+    if (!router) {
+      if (peekBlocker.shouldBlock && peekBlocker.options?.onSaveAndLeave) {
+        void Promise.resolve(peekBlocker.options.onSaveAndLeave())
+          .then((ok) => {
+            if (ok) openSplitAfterPeek();
+          })
+          .catch((err) => {
+            inkadeNotifier.error(t("document.saveFailed"), err);
+          });
+        return;
+      }
+      if (!peekBlocker.shouldBlock) openSplitAfterPeek();
+      return;
+    }
+    if (peekBlocker.shouldBlock) {
+      useWorkspaceShellStore.getState().setPendingPeekSplitDocId(activeDocId);
+      void navigateRouterDynamic(router, {
+        to: ".",
+        search: (prev) => stripSidePeekFromSearch(prev),
+        replace: true,
+      });
+      return;
+    }
+    clearPeekStack();
+    void navigateRouterDynamic(router, {
+      to: ".",
+      search: (prev) => stripSidePeekFromSearch(prev),
+      replace: true,
+    }).then(openSplitAfterPeek, openSplitAfterPeek);
+  }, [activeDocId, clearPeekStack, isAtLeast1440, router, t]);
 
   const handleOpenFullPage = useCallback((): void => {
     if (!activeDocId) return;
@@ -192,6 +249,19 @@ export function SidePeekDrawer(): React.ReactElement {
             <span className="truncate">{t("document.openInSidePeek")}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {activeDocId && isAtLeast1440 ? (
+              <Button
+                className="h-7 gap-1 px-2 text-xs"
+                data-testid="side-peek-expand-split-btn"
+                onClick={handleExpandToSplit}
+                size="xs"
+                type="button"
+                variant="ghost"
+              >
+                <Columns2Icon className="size-3.5" />
+                <span>{t("document.sidePeekExpandSplit")}</span>
+              </Button>
+            ) : null}
             {activeDocId ? (
               <Button
                 className="h-7 gap-1 px-2 text-xs"

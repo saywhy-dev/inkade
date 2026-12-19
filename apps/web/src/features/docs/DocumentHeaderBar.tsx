@@ -185,22 +185,26 @@ export function DocumentHeaderBar({
 
   const heroSection = (
     <header className="group/hero relative flex flex-col gap-1.5 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
-      <DocumentHeroIdentityControls
-        doc={doc}
-        isReadOnly={effectiveHeroReadOnly}
-        onUpdateIdentity={docActions.onUpdateIdentity}
-      />
-      <InlineDocumentTitle
-        allowEmpty={!doc.dailyDate}
-        documentId={doc.id}
-        onCommitTitle={draft.onCommitTitle}
-        onDraftChange={draft.onDraftTitleChange}
-        onEnterToBody={!effectiveHeroReadOnly && (view.editing || !supportsDirectMarkdown) ? navActions.onFocusEditorStart : undefined}
-        readOnly={effectiveHeroReadOnly}
-        ref={draft.titleRef}
-        sessionKey={draft.sessionKey}
-        title={doc.title}
-      />
+      <div className="flex min-w-0 items-center gap-1.5">
+        <DocumentHeroIdentityControls
+          doc={doc}
+          isReadOnly={effectiveHeroReadOnly}
+          onUpdateIdentity={docActions.onUpdateIdentity}
+        />
+        <div className="min-w-0 flex-1">
+          <InlineDocumentTitle
+            allowEmpty={!doc.dailyDate}
+            documentId={doc.id}
+            onCommitTitle={draft.onCommitTitle}
+            onDraftChange={draft.onDraftTitleChange}
+            onEnterToBody={!effectiveHeroReadOnly && (view.editing || !supportsDirectMarkdown) ? navActions.onFocusEditorStart : undefined}
+            readOnly={effectiveHeroReadOnly}
+            ref={draft.titleRef}
+            sessionKey={draft.sessionKey}
+            title={doc.title}
+          />
+        </div>
+      </div>
       <InlineDocumentMetaStrip
         activeSpaces={space.activeSpaces}
         attachmentsCount={attachmentItems.length}

@@ -209,7 +209,7 @@ describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive
     });
   });
 
-  it("renders DocumentPropertiesGrid with typed Space Schema controls", () => {
+  it("renders DocumentPropertiesGrid with populated Space Schema controls while hiding unset fields", () => {
     initInkadeI18n("en-US");
     const html = renderToStaticMarkup(
       <InkadeI18nProvider>
@@ -217,10 +217,10 @@ describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive
       </InkadeI18nProvider>,
     );
     expect(html).toContain("doc-hero-properties-grid");
-    expect(html).toContain("schema-prop-status");
+    expect(html).not.toContain("schema-prop-status");
     expect(html).toContain("schema-prop-budget");
     expect(html).toContain("schema-prop-approved");
-    expect(html).toContain("schema-prop-relatedDoc");
+    expect(html).not.toContain("schema-prop-relatedDoc");
     expect(html).toContain("customKey");
   });
 

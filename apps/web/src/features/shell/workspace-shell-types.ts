@@ -175,6 +175,7 @@ export interface WorkspaceShellState {
     readonly pathname: string;
     readonly anchor?: SidePeekAnchor | undefined;
   } | null;
+  readonly pendingPeekSplitDocId: DocumentId | null;
   readonly dailySerendipitySeq: number;
   readonly dailyBodyMounted: boolean;
   readonly documentReviewRequest: {
@@ -236,6 +237,8 @@ export interface WorkspaceShellState {
   readonly setPeekAnchor: (docId: DocumentId, anchor?: SidePeekAnchor) => void;
   readonly syncPeekStackWithUrl: (pathname: string, docId: DocumentId | null) => void;
   readonly clearPeekStack: () => void;
+  readonly setPendingPeekSplitDocId: (docId: DocumentId | null) => void;
+  readonly consumePendingPeekSplitDocId: () => DocumentId | null;
   readonly openSplitDocument: (docId: DocumentId) => void;
   readonly triggerDailySerendipity: () => void;
   readonly setDailyBodyMounted: (mounted: boolean) => void;

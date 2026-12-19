@@ -386,7 +386,7 @@ describe("document UI craft wave 2.2 behaviors", () => {
     }
   });
 
-  it("groups DocumentHeaderMenu with MenuGroupLabel, drops duplicate Share & reading meta, and caps read-mode items <= 11", async () => {
+  it("keeps DocumentHeaderMenu concise (<= 10 top-level items), groups Edit only in edit mode, and puts AI actions inside submenu", async () => {
     harness = installWebDomHarness({ locale: "zh-CN" });
     const dom = harness;
 
@@ -406,18 +406,21 @@ describe("document UI craft wave 2.2 behaviors", () => {
       const popup = dom.document.querySelector('[role="menu"]');
       expect(popup).not.toBeNull();
       expect(popup?.textContent).toContain("查看");
-      expect(popup?.textContent).toContain("编辑");
+      expect(popup?.textContent).not.toContain("编辑");
       expect(popup?.textContent).toContain("文件");
+      expect(popup?.textContent).toContain("交给 AI");
       expect(popup?.textContent).toContain("移入废纸篓");
       expect(popup?.querySelector('[data-testid="document-menu-reading-meta"]')).toBeNull();
 
-      const menuItems = Array.from(popup?.querySelectorAll('[role="menuitem"]') ?? []);
+      const menuItems = Array.from(
+        popup?.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]') ?? [],
+      );
       const labels = menuItems.map((el) => el.textContent?.trim() ?? "");
       expect(labels).not.toContain("分享");
-      // The retired-Ask wave adds exactly one sanctioned row: the ContextPack AI export in the
-      // file group. Everything else must stay denser, so the ceiling moves 10 -> 11 and no further.
-      expect(labels.some((label) => label.includes("外部 AI"))).toBe(true);
-      expect(menuItems.length).toBeLessThanOrEqual(11);
+      expect(labels.some((label) => label.includes("共享阅读视角"))).toBe(false);
+      expect(labels.some((label) => label.includes("文内查找"))).toBe(false);
+      expect(labels.some((label) => label.includes("交给 AI"))).toBe(true);
+      expect(menuItems.length).toBeLessThanOrEqual(10);
     } finally {
       await app.unmount();
     }
@@ -439,10 +442,17 @@ describe("document UI craft wave 2.2 behaviors", () => {
       expect(popup?.textContent).toContain("View");
       expect(popup?.textContent).toContain("Edit");
       expect(popup?.textContent).toContain("File");
+      expect(popup?.textContent).toContain("Hand off to AI");
       expect(popup?.textContent).toContain("Move to Trash");
       expect(popup?.querySelector('[data-testid="document-menu-reading-meta"]')).toBeNull();
-      const labels = Array.from(popup?.querySelectorAll('[role="menuitem"]') ?? []).map((el) => el.textContent?.trim() ?? "");
+      const editItems = Array.from(
+        popup?.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]') ?? [],
+      );
+      const labels = editItems.map((el) => el.textContent?.trim() ?? "");
       expect(labels).not.toContain("Share");
+      expect(labels.some((label) => label.includes("Reading & Highlights"))).toBe(false);
+      expect(labels.some((label) => label.includes("Auto-sync [[wikilinks]]"))).toBe(false);
+      expect(editItems.length).toBeLessThanOrEqual(10);
     } finally {
       await enApp.unmount();
     }

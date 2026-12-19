@@ -74,6 +74,7 @@ function useUnsavedBlockerController() {
 
   const handleUnsavedKeepEditing = useCallback(() => {
     blockedOwnerRef.current = null;
+    useWorkspaceShellStore.getState().setPendingPeekSplitDocId(null);
     if (blocker.status === "blocked") blocker.reset();
   }, [blocker]);
 
@@ -81,9 +82,17 @@ function useUnsavedBlockerController() {
     if (blocker.status !== "blocked") return;
     const activeOwner = blockedOwnerRef.current ?? undefined;
     blockedOwnerRef.current = null;
+    const promoteDocId =
+      activeOwner === "peek-doc"
+        ? useWorkspaceShellStore.getState().consumePendingPeekSplitDocId()
+        : null;
     getUnsavedNavigationBlocker(activeOwner).options?.onDiscardAndLeave?.();
     bypassNavBlockerRef.current = true;
     blocker.proceed();
+    if (promoteDocId) {
+      useWorkspaceShellStore.getState().clearPeekStack();
+      useWorkspaceShellStore.getState().openSplitDocument(promoteDocId);
+    }
     scheduleClearBypassFlag(bypassNavBlockerRef);
   }, [blocker]);
 
@@ -95,15 +104,27 @@ function useUnsavedBlockerController() {
     void Promise.resolve(saveAndLeave())
       .then((ok) => {
         if (!ok) {
+          useWorkspaceShellStore.getState().setPendingPeekSplitDocId(null);
           if (blocker.status === "blocked") blocker.reset();
           return;
         }
+        const promoteDocId =
+          activeOwner === "peek-doc"
+            ? useWorkspaceShellStore.getState().consumePendingPeekSplitDocId()
+            : null;
         blockedOwnerRef.current = null;
         bypassNavBlockerRef.current = true;
         blocker.proceed();
+        if (promoteDocId) {
+          useWorkspaceShellStore.getState().clearPeekStack();
+          useWorkspaceShellStore.getState().openSplitDocument(promoteDocId);
+        }
         scheduleClearBypassFlag(bypassNavBlockerRef);
       })
-      .catch(() => { if (blocker.status === "blocked") blocker.reset(); })
+      .catch(() => {
+        useWorkspaceShellStore.getState().setPendingPeekSplitDocId(null);
+        if (blocker.status === "blocked") blocker.reset();
+      })
       .finally(() => setLeavingSavePending(false));
   }, [blocker]);
 

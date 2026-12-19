@@ -254,6 +254,11 @@ export const enUSCommon = {
     keywordShare: "share, 分享",
     keywordExport: "export, 导出",
     keywordTrash: "trash, delete, 回收站, 删除",
+    keywordFind: "find, replace, search, 查找, 替换",
+    keywordReading: "reading, lock, highlights, 阅读, 批注",
+    keywordViewerContext: "viewer, context, share view, 视角, 共享",
+    keywordSyncBacklinks: "backlinks, wikilinks, sync, 双链, 反向链接",
+    keywordAiPack: "ai, pack, context pack, export, 打包, 导出",
     goProjectsDesc: "Browse projects, milestones, and project-scoped tasks",
   },
   sidebarAux: {

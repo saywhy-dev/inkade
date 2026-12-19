@@ -43,12 +43,14 @@ export interface DocumentHeroIdentityControlsProps {
 function DocumentIconPickerControl({
   currentIcon,
   isReadOnly,
+  inlineSiblingEmpty,
   open,
   onOpenChange,
   onSelectIcon,
 }: {
   readonly currentIcon: string | null | undefined;
   readonly isReadOnly: boolean;
+  readonly inlineSiblingEmpty: boolean;
   readonly open: boolean;
   readonly onOpenChange: (next: boolean) => void;
   readonly onSelectIcon?: ((next: string | null) => void) | undefined;
@@ -67,8 +69,11 @@ function DocumentIconPickerControl({
               "h-6 gap-1 px-1.5 text-[11px] transition-opacity duration-[var(--duration-quick)]",
               hasIcon
                 ? "text-foreground"
-                : "text-muted-foreground hover:text-foreground group-hover/hero:opacity-100 group-focus-within/hero:opacity-100",
-              !hasIcon && !open && "opacity-0",
+                : inlineSiblingEmpty
+                  ? "hidden text-muted-foreground hover:text-foreground group-hover/hero:inline-flex group-focus-within/hero:inline-flex"
+                  : "text-muted-foreground hover:text-foreground group-hover/hero:opacity-100 group-focus-within/hero:opacity-100",
+              !hasIcon && !inlineSiblingEmpty && !open && "opacity-0",
+              !hasIcon && inlineSiblingEmpty && open && "inline-flex",
               open && "opacity-100",
             )}
             data-testid="doc-hero-icon-trigger"
@@ -133,12 +138,14 @@ function DocumentIconPickerControl({
 function DocumentStatusPickerControl({
   currentStatus,
   isReadOnly,
+  inlineSiblingEmpty,
   open,
   onOpenChange,
   onSelectStatus,
 }: {
   readonly currentStatus: DocumentStatus | null | undefined;
   readonly isReadOnly: boolean;
+  readonly inlineSiblingEmpty: boolean;
   readonly open: boolean;
   readonly onOpenChange: (next: boolean) => void;
   readonly onSelectStatus?: ((next: DocumentStatus | null) => void) | undefined;
@@ -155,8 +162,12 @@ function DocumentStatusPickerControl({
           <Button
             className={cn(
               "h-6 gap-1 px-1.5 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-quick)] hover:text-foreground",
-              !statusMeta && "group-hover/hero:opacity-100 group-focus-within/hero:opacity-100",
-              !statusMeta && !open && "opacity-0",
+              !statusMeta &&
+                (inlineSiblingEmpty
+                  ? "hidden group-hover/hero:inline-flex group-focus-within/hero:inline-flex"
+                  : "group-hover/hero:opacity-100 group-focus-within/hero:opacity-100"),
+              !statusMeta && !inlineSiblingEmpty && !open && "opacity-0",
+              !statusMeta && inlineSiblingEmpty && open && "inline-flex",
               open && "opacity-100",
             )}
             data-testid="doc-hero-status-trigger"
@@ -237,8 +248,8 @@ export function DocumentHeroIdentityControls({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center gap-1.5 text-xs transition-[opacity,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-        isEmpty && "absolute bottom-full left-0 z-10 pb-0.5",
+        "flex items-center gap-1.5 text-xs transition-[opacity,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+        isEmpty ? "absolute bottom-full left-0 z-10 flex-wrap pb-0.5" : "shrink-0",
         isEmpty &&
           !isPopoverOpen &&
           "pointer-events-none translate-y-0.5 opacity-0 group-hover/hero:pointer-events-auto group-hover/hero:translate-y-0 group-hover/hero:opacity-100 group-focus-within/hero:pointer-events-auto group-focus-within/hero:translate-y-0 group-focus-within/hero:opacity-100",
@@ -249,6 +260,7 @@ export function DocumentHeroIdentityControls({
     >
       <DocumentIconPickerControl
         currentIcon={doc.icon}
+        inlineSiblingEmpty={!isEmpty}
         isReadOnly={isReadOnly}
         onOpenChange={setIconOpen}
         onSelectIcon={onUpdateIdentity ? (icon) => onUpdateIdentity({ icon }) : undefined}
@@ -256,6 +268,7 @@ export function DocumentHeroIdentityControls({
       />
       <DocumentStatusPickerControl
         currentStatus={doc.docStatus}
+        inlineSiblingEmpty={!isEmpty}
         isReadOnly={isReadOnly}
         onOpenChange={setStatusOpen}
         onSelectStatus={onUpdateIdentity ? (docStatus) => onUpdateIdentity({ docStatus }) : undefined}

@@ -48,7 +48,6 @@ function LibraryListVirtualContent({
     setSelectedDocId,
     selectedDocIds,
     splitDocId,
-    setSplitDocId,
     isCompact,
     itemRefs,
     toggleDocSelection,
@@ -90,8 +89,9 @@ function LibraryListVirtualContent({
               isCompact={isCompact}
               key={doc.id}
               onSelectRow={(event) => {
-                if ((event.metaKey || event.ctrlKey) && selectedDocId && selectedDocId !== doc.id && state.isLgUp) {
-                  setSplitDocId(doc.id);
+                if (event.metaKey || event.ctrlKey) {
+                  event.preventDefault();
+                  state.navigation.openSidePeek(doc.id);
                   return;
                 }
                 if (!displayOptions.showSplitPreview && !onSelectDocument) {

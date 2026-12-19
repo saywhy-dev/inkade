@@ -32,6 +32,7 @@ import {
 import { useAppShellLifecycle } from "../../components/shell/useAppShellLifecycle.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
 import { clearUnsavedNavigationBlocker, getUnsavedNavigationBlocker, useWorkspaceShellStore } from "./workspace-shell-store.ts";
+import { useWorkspaceTabsStore } from "./workspace-tabs-store.ts";
 import { consumeRouteContextSnapshot, useRegisterRouteSnapshotCapturer } from "./useWorkspaceListReturnRestore.ts";
 import { SidePeekDrawer } from "./SidePeekDrawer.tsx";
 
@@ -704,5 +705,170 @@ describe("SidePeekDrawer URL-driven stackable drawer", () => {
         (router.state.location.search as { readonly heading?: unknown }).heading === "Deep Section",
       { label: "full-page expand preserved heading fragment" },
     );
+  });
+
+  it("hides expand-split below 1440px and promotes clean or confirmed dirty peek-doc into SplitPane at >=1440px", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.scrollTo = () => {};
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+    useWorkspaceTabsStore.getState().closeSplit();
+
+    const origMatchMedia = harness.window.matchMedia;
+    const origGlobalMatchMedia = globalThis.matchMedia;
+    let isWide = false;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const customMatchMedia = ((query: string) => ({
+      matches: query.includes("1440") ? isWide : false,
+      media: query,
+      onchange: null,
+      addListener: (cb: (event: MediaQueryListEvent) => void) => {
+        listeners.add(cb);
+      },
+      removeListener: (cb: (event: MediaQueryListEvent) => void) => {
+        listeners.delete(cb);
+      },
+      addEventListener: (_type: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === "function") listeners.add(cb);
+      },
+      removeEventListener: (_type: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === "function") listeners.delete(cb);
+      },
+      dispatchEvent: () => false,
+    })) as typeof origMatchMedia;
+    const setWide = (next: boolean): void => {
+      isWide = next;
+      const ev = { matches: next, media: "(min-width: 1440px)" } as MediaQueryListEvent;
+      for (const cb of listeners) cb(ev);
+    };
+    harness.window.matchMedia = customMatchMedia;
+    globalThis.matchMedia = customMatchMedia;
+
+    const space = makeTestSpace({ id: asSpaceId("spc_promote"), name: "Promote Space" });
+    const doc = makeTestDoc({ id: asDocumentId("doc_promote_1"), spaceId: space.id, title: "Promote Note" });
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    client.documents.list = () => Promise.resolve([doc]);
+    client.documents.get = () => Promise.resolve(doc);
+
+    let nav!: ReturnType<typeof useAppNavigation>;
+    let lifecycle!: ReturnType<typeof useAppShellLifecycle>;
+    let peekDirty = false;
+    let savedCalls = 0;
+
+    function PromoteRoot(): React.ReactElement {
+      nav = useAppNavigation();
+      lifecycle = useAppShellLifecycle(TEST_EMBED_CONFIG);
+      return (
+        <>
+          <Outlet />
+          <SidePeekDrawer />
+        </>
+      );
+    }
+    const rootRoute = createRootRoute({ component: PromoteRoot });
+    const libraryRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/library",
+      component: () => <div data-testid="library-promote-base" />,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([libraryRoute]),
+      history: createMemoryHistory({ initialEntries: [`/library?peek=doc:${doc.id}`] }),
+    });
+
+    try {
+      rendered = await renderWithApp(<RouterProvider router={router} />, {
+        container: harness.container,
+        client,
+      });
+
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="side-peek-full-page-btn"]'),
+        { label: "side peek rendered below 1440px" },
+      );
+      expect(harness.document.body.querySelector('[data-testid="side-peek-expand-split-btn"]')).toBeNull();
+
+      // Resize to >=1440px and verify clean promotion clears ?peek= and opens SplitPane
+      act(() => {
+        setWide(true);
+      });
+      const expandBtn = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="side-peek-expand-split-btn"]'),
+        { label: "expand-split visible at >=1440px" },
+      );
+      clickElement(expandBtn);
+      await waitForCondition(
+        () =>
+          (router.state.location.search as { readonly peek?: unknown }).peek === undefined &&
+          useWorkspaceTabsStore.getState().splitOpen &&
+          useWorkspaceTabsStore.getState().splitDocId === doc.id,
+        { label: "clean expand promoted docId to SplitPane and cleared ?peek" },
+      );
+      expect(useWorkspaceShellStore.getState().peekStack).toEqual([]);
+
+      // Reopen peek with dirty peek-doc blocker and verify Keep Editing cancels, then Save & Leave promotes
+      useWorkspaceTabsStore.getState().closeSplit();
+      peekDirty = true;
+      act(() => {
+        nav.openSidePeek(doc.id);
+      });
+      const dirtyExpandBtn = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="side-peek-expand-split-btn"]'),
+        { label: "dirty expand-split button visible" },
+      );
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="side-peek-drawer"]')?.textContent?.includes("Promote Note"),
+        { label: "dirty peek doc mounted before arming unsaved blocker" },
+      );
+      act(() => {
+        useWorkspaceShellStore.getState().setUnsavedBlockerForOwner("peek-doc", {
+          shouldBlock: peekDirty,
+          confirmMessage: "Unsaved peek draft",
+          options: {
+            onSaveAndLeave: () => {
+              savedCalls += 1;
+              return Promise.resolve(true);
+            },
+          },
+        });
+      });
+      clickElement(dirtyExpandBtn);
+      await waitForCondition(() => (lifecycle.blockerBlocked ? true : null), {
+        label: "dirty peek-doc blocks promotion",
+      });
+      expect(lifecycle.unsavedConfirmMessage).toBe("Unsaved peek draft");
+
+      // Keep editing clears pending split promotion and returns blocker to idle
+      act(() => {
+        lifecycle.handleUnsavedKeepEditing();
+      });
+      await waitForCondition(() => (!lifecycle.blockerBlocked ? true : null), {
+        label: "blocker cleared after keep editing",
+      });
+      expect(useWorkspaceShellStore.getState().pendingPeekSplitDocId).toBeNull();
+      expect(useWorkspaceTabsStore.getState().splitOpen).toBe(false);
+
+      // Save & Leave flushes draft, strips ?peek=, clears stack, and opens SplitPane
+      clickElement(dirtyExpandBtn);
+      await waitForCondition(() => (lifecycle.blockerBlocked ? true : null), {
+        label: "dirty peek-doc blocks second promotion",
+      });
+      act(() => {
+        lifecycle.handleUnsavedSaveAndLeave();
+      });
+      await waitForCondition(
+        () =>
+          savedCalls === 1 &&
+          (router.state.location.search as { readonly peek?: unknown }).peek === undefined &&
+          useWorkspaceTabsStore.getState().splitOpen &&
+          useWorkspaceTabsStore.getState().splitDocId === doc.id,
+        { label: "save-and-leave promoted docId into SplitPane" },
+      );
+      expect(useWorkspaceShellStore.getState().peekStack).toEqual([]);
+    } finally {
+      harness.window.matchMedia = origMatchMedia;
+      globalThis.matchMedia = origGlobalMatchMedia;
+      useWorkspaceTabsStore.getState().closeSplit();
+    }
   });
 });

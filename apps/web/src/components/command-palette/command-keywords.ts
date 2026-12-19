@@ -14,7 +14,12 @@ export type CommandKeywordKey =
   | "cmdk.keywordCopy"
   | "cmdk.keywordShare"
   | "cmdk.keywordExport"
-  | "cmdk.keywordTrash";
+  | "cmdk.keywordTrash"
+  | "cmdk.keywordFind"
+  | "cmdk.keywordReading"
+  | "cmdk.keywordViewerContext"
+  | "cmdk.keywordSyncBacklinks"
+  | "cmdk.keywordAiPack";
 
 /**
  * Splits a locale synonym list into searchable words. Source files never carry hardcoded

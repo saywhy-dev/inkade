@@ -64,7 +64,7 @@ describe("Wave 2 Docs #fragment wikilinks and reading scroll restoration", () =>
       title: "Architecture",
     });
 
-    let openWikilink: ((target: string) => void) | null = null;
+    let openWikilink: ((target: string, event?: MouseEvent) => void) | null = null;
     function MirrorProbe() {
       const [, setHighlighted] = useState<OutlineNodeId | null>(null);
       const links = useDocumentMirrorAndLinks({
@@ -117,6 +117,19 @@ describe("Wave 2 Docs #fragment wikilinks and reading scroll restoration", () =>
         to: "/docs/$docId",
         params: { docId: targetDoc.id },
         search: { comment: commentId },
+      });
+
+      const modClick = new harness.window.MouseEvent("click", { metaKey: true, cancelable: true });
+      act(() => openWikilink?.(`Architecture#${nodeId}`, modClick));
+      expect(modClick.defaultPrevented).toBe(true);
+      expect(navSpy.mock.calls.at(-1)?.[0]).toMatchObject({
+        to: ".",
+        replace: false,
+      });
+      expect(useWorkspaceShellStore.getState().pendingPeekOp).toMatchObject({
+        op: "push",
+        docId: targetDoc.id,
+        anchor: { nodeId },
       });
     } finally {
       navSpy.mockRestore();

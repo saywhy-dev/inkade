@@ -661,8 +661,15 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     }
   });
 
-  it("keeps blank notes at 0px properties, shows top 4 schema fields with overflow disclosure, and removes hero warning banner", () => {
+  it("hides empty properties even when Space schema exists, expands filled properties up to 4 (editable + read-only), and reveals missing required fields in add composer", () => {
     initInkadeI18n("zh-CN");
+    const manyFields: readonly PropertyFieldDefinition[] = [
+      makeField({ key: "owner", label: "Owner", type: "text", requiredByAgent: true }),
+      makeField({ key: "priority", label: "Priority", type: "text" }),
+      makeField({ key: "phase", label: "Phase", type: "text" }),
+      makeField({ key: "area", label: "Area", type: "text" }),
+      makeField({ key: "extra", label: "Extra", type: "text" }),
+    ];
     const blankDoc = makeTestDoc({ id: asDocumentId("doc_blank_props"), properties: {} });
     const blankHtml = renderToStaticMarkup(
       <InkadeI18nProvider locale="zh-CN">
@@ -672,21 +679,18 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
           isReadOnly={false}
           onAddComposerOpenChange={() => {}}
           onUpdateProps={() => {}}
-          schemaFields={[]}
+          schemaFields={manyFields}
           workspaceDocs={[]}
         />
       </InkadeI18nProvider>,
     );
     expect(blankHtml).toBe("");
 
-    const manyFields: readonly PropertyFieldDefinition[] = [
-      makeField({ key: "owner", label: "Owner", type: "text", requiredByAgent: true }),
-      makeField({ key: "priority", label: "Priority", type: "text" }),
-      makeField({ key: "phase", label: "Phase", type: "text" }),
-      makeField({ key: "area", label: "Area", type: "text" }),
-      makeField({ key: "extra", label: "Extra", type: "text" }),
-    ];
-    const space = makeTestSpace({ id: blankDoc.spaceId });
+    const filledDoc = makeTestDoc({
+      id: asDocumentId("doc_filled_props"),
+      properties: { owner: "Alice", priority: "P1", phase: "D2", area: "Web", extra: "Hero" },
+    });
+    const space = makeTestSpace({ id: filledDoc.spaceId });
     const att: AttachmentRecord = {
       id: asAttachmentId("att_hero_1"),
       workspaceId: asWorkspaceId("ws_default"),
@@ -703,7 +707,7 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       <InkadeI18nProvider locale="zh-CN">
         <DocumentHeaderBar
           attachments={{ items: [att], baseUrl: "http://127.0.0.1:4173" }}
-          doc={{ ...blankDoc, icon: "🧪", docStatus: "evergreen" }}
+          doc={{ ...filledDoc, icon: "🧪", docStatus: "evergreen" }}
           docActions={{
             onEnterEditMode: () => {},
             onExportDocx: () => {},
@@ -758,10 +762,40 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     );
 
     expect(heroHtml).not.toContain("hero-required-props-banner");
-    expect(heroHtml).toContain("prop-required-dot-owner");
     expect(heroHtml).toContain("doc-props-overflow-toggle");
     expect(heroHtml).toContain("doc-hero-attachments-pill");
     expect(heroHtml).toContain("🧪");
+
+    const readOnlyFilledHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="zh-CN">
+        <DocumentPropertiesGrid
+          addComposerOpen={false}
+          doc={filledDoc}
+          isReadOnly
+          onAddComposerOpenChange={() => {}}
+          onUpdateProps={() => {}}
+          schemaFields={manyFields}
+          workspaceDocs={[]}
+        />
+      </InkadeI18nProvider>,
+    );
+    expect(readOnlyFilledHtml).toContain("doc-hero-properties-grid");
+    expect(readOnlyFilledHtml).toContain("doc-props-overflow-toggle");
+
+    const composerMissingRequiredHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="zh-CN">
+        <DocumentPropertiesGrid
+          addComposerOpen
+          doc={blankDoc}
+          isReadOnly={false}
+          onAddComposerOpenChange={() => {}}
+          onUpdateProps={() => {}}
+          schemaFields={manyFields}
+          workspaceDocs={[]}
+        />
+      </InkadeI18nProvider>,
+    );
+    expect(composerMissingRequiredHtml).toContain("prop-required-dot-owner");
   });
 
   it("renders orthogonal 4-tab Inspector without duplicate property editors and creates anchorKind=document discussions", async () => {
