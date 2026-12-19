@@ -274,7 +274,12 @@ function buildMirrorSchedulerRuntime(initialOptions: MirrorSchedulerRuntimeOptio
       const supportChanged = nextOptions.support !== core.options.support;
       core.options = nextOptions;
       // Clearing a now-invalid timer is safe during render; notifications happen in start().
-      if (supportChanged) clearTimer(core);
+      if (supportChanged) {
+        clearTimer(core);
+        const stored = nextOptions.readConfig();
+        core.config = stored;
+        core.lastMirroredAt = stored.lastMirroredAt;
+      }
     },
     getState: () => currentSnapshot(core),
     subscribe: (listener) => {

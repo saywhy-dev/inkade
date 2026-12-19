@@ -481,7 +481,7 @@ export function useCaptureSubmission(
       asset: NativeMediaAsset,
       existingQueued?: QueuedVoiceCaptureRecord | null,
     ): Promise<{ readonly ok: boolean; readonly queuedOffline: boolean }> => {
-      if (mediaBusyRef.current !== null || voiceSessionRef.current !== null) {
+      if (mediaBusyRef.current !== null || voiceSessionRef.current !== null || !isMountedRef.current) {
         return { ok: false, queuedOffline: false };
       }
       mediaBusyRef.current = "voice";
@@ -529,7 +529,7 @@ export function useCaptureSubmission(
             void runVoiceTranscription(asset, existingQueued);
           },
           signal: uploadAbort.controller.signal,
-          isStale: () => getVoicePurgeEpoch() !== startPurgeEpoch,
+          isStale: () => !isMountedRef.current || getVoicePurgeEpoch() !== startPurgeEpoch,
         });
         if (getVoicePurgeEpoch() !== startPurgeEpoch) {
           return { ok: false, queuedOffline: false };
@@ -704,7 +704,7 @@ export function useCaptureSubmission(
 
     if (voiceSession) {
       const asset = await stopActiveVoiceRecording();
-      if (asset) {
+      if (asset && isMountedRef.current) {
         await runVoiceTranscription(asset);
       }
       return;
@@ -753,7 +753,7 @@ export function useCaptureSubmission(
       setSubmitting(true);
       try {
         const stoppedAsset = await stopActiveVoiceRecording();
-        if (stoppedAsset) {
+        if (stoppedAsset && isMountedRef.current) {
           const outcome = await runVoiceTranscription(stoppedAsset);
           if (outcome.queuedOffline && isMountedRef.current) {
             dismissCaptureScreen();

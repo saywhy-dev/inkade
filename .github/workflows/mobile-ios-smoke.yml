@@ -95,7 +95,9 @@ jobs:
         run: bun run prepare:mobile-editor
 
       - name: Typecheck and unit test @inkade/mobile
-        run: bun run --cwd apps/mobile typecheck && bun test apps/mobile/
+        run: |
+          ulimit -n 10240 || ulimit -n 8192 || true
+          bun run --cwd apps/mobile typecheck && bun test apps/mobile/
 
       - name: Verify Hermes/Metro iOS JS bundle export
         run: bun run --cwd apps/mobile export:ios

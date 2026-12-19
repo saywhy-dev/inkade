@@ -1,9 +1,10 @@
-import { expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import { apiJson, expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
 import { selectTextRange } from "./helpers/ui.ts";
 
 test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () => {
   test("Chinese 1/2/3+ char FTS5 search, super filters, wikilink hover/click, highlights, graph, and share page", async ({
     page,
+    request,
     seeder,
     browser,
   }) => {
@@ -104,6 +105,20 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
 
     await expect(page.locator("mark[data-comment-id]").first()).toBeVisible();
     await expect(page.getByText(marginaliaNote).first()).toBeVisible();
+
+    // Wait for optimistic comment mutation to persist on the server before reloading
+    await expect
+      .poll(async () => {
+        const res = await apiJson<{
+          readonly comments?: readonly { readonly bodyMarkdown?: string }[];
+        }>(request, "GET", `/api/v1/comments?targetType=document&targetId=${encodeURIComponent(sourceDocId)}`);
+        const comments = res.body.comments;
+        if (res.status !== 200 || !Array.isArray(comments)) return false;
+        return comments.some(
+          (comment: { readonly bodyMarkdown?: string }) => comment.bodyMarkdown === marginaliaNote,
+        );
+      }, { timeout: 10_000 })
+      .toBe(true);
 
     // Reload to prove highlight + Marginalia persist in SQLite
     await page.reload();

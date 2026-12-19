@@ -4,6 +4,7 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MIN_PROTOCOL_VERSION,
+  type DocumentId,
   type SyncPushResponse,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
@@ -32,7 +33,7 @@ import {
 } from "./engine-push-wire.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
 import { findOversizedAtomicGroup, packPushBatch } from "./partitioner.ts";
-import { settlePushResult } from "./rebase.ts";
+import { settlePushBatch, settlePushResult, type SettlePushBatchEntry } from "./rebase.ts";
 
 async function deadLetterBatchAsRejected(
   ctx: EngineRuntimeContext,
@@ -183,62 +184,6 @@ async function resetAndRebootstrapFromPush(
   await ctx.refreshState();
 }
 
-async function markCascadeBlockedDependency(
-  ctx: EngineRuntimeContext,
-  mutationId: string,
-  nowIso: string,
-): Promise<void> {
-  await ctx.serializeOutboxOp(async () => {
-    await ctx.outboxStore.updateMutation(mutationId, (prev) => ({
-      ...prev,
-      status: "blocked_by_dependency",
-      lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
-      lastErrorMessage: "Blocked by dead-lettered upstream dependency",
-      updatedAt: nowIso,
-    }));
-  });
-}
-
-async function settleDeferredGroupAborted(
-  ctx: EngineRuntimeContext,
-  deferred: ReadonlyArray<{
-    readonly mutation: OutboxMutationRecord;
-    readonly res: SyncPushResponse["results"][number];
-  }>,
-  cascadeBlockedInBatch: Set<string>,
-  nowIso: string,
-): Promise<void> {
-  for (const { mutation, res } of deferred) {
-    if (cascadeBlockedInBatch.has(mutation.mutationId)) {
-      await markCascadeBlockedDependency(ctx, mutation.mutationId, nowIso);
-      continue;
-    }
-    const outcome = await ctx.serializeOutboxOp(() =>
-      settlePushResult({
-        replicaStore: ctx.replicaStore,
-        outboxStore: ctx.outboxStore,
-        mutation,
-        result: res,
-        nowIso,
-      }),
-    );
-    for (const blockedId of outcome.blockedMutationIds ?? []) {
-      cascadeBlockedInBatch.add(blockedId);
-    }
-    if (outcome.status === "rejected") {
-      await ctx.recordDiagnostic(
-        "error",
-        "push",
-        `Mutation ${mutation.mutationId} rejected -> dead letter (${res.errorCode ?? "UNKNOWN"})`,
-        {
-          errorCode: res.errorCode,
-          blockedMutationIds: outcome.blockedMutationIds ?? [],
-        },
-      );
-    }
-  }
-}
-
 async function settlePushBatchResults(
   ctx: EngineRuntimeContext,
   frozenBatch: readonly OutboxMutationRecord[],
@@ -246,56 +191,47 @@ async function settlePushBatchResults(
 ): Promise<"ok" | "rebootstrapped"> {
   const resultById = new Map(pushRes.results.map((r) => [r.mutationId, r]));
   const unsettled: OutboxMutationRecord[] = [];
-  const cascadeBlockedInBatch = new Set<string>();
-  const deferredGroupAborted: Array<{
-    readonly mutation: OutboxMutationRecord;
-    readonly res: SyncPushResponse["results"][number];
-  }> = [];
+  const entries: SettlePushBatchEntry[] = [];
   const nowIso = ctx.nowIso();
 
-  for (let i = 0; i < frozenBatch.length; i += 1) {
-    const mutation = frozenBatch[i];
-    if (!mutation) continue;
+  for (const mutation of frozenBatch) {
     const res = resultById.get(mutation.mutationId);
     if (!res) {
       unsettled.push(mutation);
       continue;
     }
-    if (res.status === "rejected" && res.errorCode === "GROUP_ABORTED") {
-      deferredGroupAborted.push({ mutation, res });
-      continue;
-    }
-    if (cascadeBlockedInBatch.has(mutation.mutationId) && res.status === "rejected") {
-      await markCascadeBlockedDependency(ctx, mutation.mutationId, nowIso);
-      continue;
-    }
+    const deferredGroupAborted =
+      res.status === "rejected" && res.errorCode === "GROUP_ABORTED";
+    entries.push({ mutation, result: res, deferredGroupAborted });
+  }
 
-    let outcome;
-    try {
-      outcome = await ctx.serializeOutboxOp(() =>
-        settlePushResult({
-          replicaStore: ctx.replicaStore,
-          outboxStore: ctx.outboxStore,
-          mutation,
-          result: res,
-          nowIso,
-        }),
+  let settledItems;
+  try {
+    settledItems = await ctx.serializeOutboxOp(() =>
+      settlePushBatch({
+        replicaStore: ctx.replicaStore,
+        outboxStore: ctx.outboxStore,
+        entries,
+        nowIso,
+      }),
+    );
+  } catch (err) {
+    if (err instanceof UnknownSyncEntityTypeError) {
+      await resetAndRebootstrapFromPush(
+        ctx,
+        frozenBatch,
+        `Push settlement encountered unknown entity type "${err.entityType}"; resetting replica`,
       );
-    } catch (err) {
-      if (err instanceof UnknownSyncEntityTypeError) {
-        const remaining = [...frozenBatch.slice(i), ...unsettled];
-        await resetAndRebootstrapFromPush(
-          ctx,
-          remaining,
-          `Push settlement encountered unknown entity type "${err.entityType}"; resetting replica`,
-        );
-        return "rebootstrapped";
-      }
-      throw err;
+      return "rebootstrapped";
     }
-    for (const blockedId of outcome.blockedMutationIds ?? []) {
-      cascadeBlockedInBatch.add(blockedId);
-    }
+    throw err;
+  }
+
+  const searchDeleteDocIds: DocumentId[] = [];
+  const searchUpsertDocs: NonNullable<ReturnType<typeof buildSearchDocInputFromRecord>>[] = [];
+
+  for (const { mutation, result: res, outcome, cascadeBlockedWithoutSettle } of settledItems) {
+    if (cascadeBlockedWithoutSettle) continue;
 
     if (outcome.redirectAlias && outcome.redirectAlias.entityType === "document") {
       await reassignRedirectedBlobs(
@@ -306,17 +242,16 @@ async function settlePushBatchResults(
     }
 
     if (ctx.searchIndex) {
-      const removeDocIds = [
-        ...(outcome.searchDeleteDocId ? [outcome.searchDeleteDocId] : []),
-        ...(outcome.searchDeleteDocIds ?? []),
-      ];
-      if (removeDocIds.length > 0) {
-        await ctx.searchIndex.removeDocuments(removeDocIds);
+      if (outcome.searchDeleteDocId) {
+        searchDeleteDocIds.push(outcome.searchDeleteDocId);
+      }
+      if (outcome.searchDeleteDocIds?.length) {
+        searchDeleteDocIds.push(...outcome.searchDeleteDocIds);
       }
       if (outcome.searchUpsertDoc) {
         const searchInput = buildSearchDocInputFromRecord(outcome.searchUpsertDoc);
         if (searchInput) {
-          await ctx.searchIndex.upsertDocuments([searchInput]);
+          searchUpsertDocs.push(searchInput);
         }
       }
     }
@@ -365,7 +300,14 @@ async function settlePushBatchResults(
     }
   }
 
-  await settleDeferredGroupAborted(ctx, deferredGroupAborted, cascadeBlockedInBatch, nowIso);
+  if (ctx.searchIndex) {
+    if (searchDeleteDocIds.length > 0) {
+      await ctx.searchIndex.removeDocuments([...new Set(searchDeleteDocIds)]);
+    }
+    if (searchUpsertDocs.length > 0) {
+      await ctx.searchIndex.upsertDocuments(searchUpsertDocs);
+    }
+  }
 
   if (unsettled.length > 0) {
     await revertInFlightBatch(ctx, unsettled, { incrementRetry: true });

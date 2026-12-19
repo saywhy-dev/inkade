@@ -160,12 +160,22 @@ async function enqueueBatchTriageToOutbox(params: {
       const ops: SyncMutationOp[] = [];
       const summaryPatches: BatchTriageSummaryPatch[] = [];
       const replicaEntries: StoredSyncEntity<DocumentRecord>[] = [];
+      const existingById = new Map<string, StoredSyncEntity<DocumentRecord>>();
+      if (replicaStore) {
+        const loaded =
+          typeof replicaStore.getEntitiesByKeys === "function"
+            ? await replicaStore.getEntitiesByKeys(chunkDocs.map((d) => `document:${d.id}`))
+            : await Promise.all(chunkDocs.map((d) => replicaStore.getEntity<DocumentRecord>("document", d.id)));
+        for (const entity of loaded) {
+          if (entity) {
+            existingById.set(entity.entityId, entity as StoredSyncEntity<DocumentRecord>);
+          }
+        }
+      }
 
       for (const doc of chunkDocs) {
         const archived = resolveArchived(doc);
-        const existingEntity = replicaStore
-          ? await replicaStore.getEntity<DocumentRecord>("document", doc.id)
-          : null;
+        const existingEntity = existingById.get(doc.id) ?? null;
         const replicaDoc =
           existingEntity && isPlainRecord(existingEntity.data)
             ? existingEntity.data

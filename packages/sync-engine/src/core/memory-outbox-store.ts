@@ -108,6 +108,12 @@ export class MemoryOutboxStore implements LocalOutboxStore {
           this.mutations.delete(mutationId);
           return Promise.resolve();
         },
+        deleteMutations: (mutationIds) => {
+          for (const mutationId of mutationIds) {
+            this.mutations.delete(mutationId);
+          }
+          return Promise.resolve();
+        },
         putDeadLetter: (record) => {
           this.deadLetters.set(record.mutationId, { ...record });
           return Promise.resolve();

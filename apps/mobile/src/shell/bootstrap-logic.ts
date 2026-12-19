@@ -179,29 +179,9 @@ export async function runMobileAppBootstrap(
 
   const generationBeforeFetch = deps.getLifecycleGeneration?.();
   deps.onConnecting(creds);
+  let boot: SessionBootResponse;
   try {
-    const boot = await deps.fetchSessionBoot(creds);
-    if (deps.isActive && !deps.isActive()) return { kind: "cancelled" };
-    if (boot.authenticated && boot.authStatus === "authenticated") {
-      const whoami = deps.queryClient
-        ? (seedMobileSessionBootCaches(deps.queryClient, boot) ??
-          normalizeMobileSessionBootWhoami(boot))
-        : normalizeMobileSessionBootWhoami(boot);
-      deps.onConnected(creds, whoami);
-      return { kind: "connected", whoami };
-    }
-    if (deps.queryClient) {
-      seedMobileSessionBootCaches(deps.queryClient, boot);
-    }
-    const authErr = sessionBootStatusToMobileAuthDetails(boot.authStatus);
-    await deps.onAuthError(authErr.message, {
-      status: authErr.status,
-      code: authErr.code,
-      kind: authErr.kind,
-      creds,
-      ...(generationBeforeFetch !== undefined ? { generation: generationBeforeFetch } : {}),
-    });
-    return { kind: "auth_error", status: authErr.status, message: authErr.message };
+    boot = await deps.fetchSessionBoot(creds);
   } catch (error) {
     if (deps.isActive && !deps.isActive()) return { kind: "cancelled" };
     const status = extractHttpStatus(error);
@@ -222,4 +202,25 @@ export async function runMobileAppBootstrap(
     deps.onOfflineFallback(cachedWhoami, creds);
     return { kind: "offline_fallback", cachedWhoami };
   }
+  if (deps.isActive && !deps.isActive()) return { kind: "cancelled" };
+  if (boot.authenticated && boot.authStatus === "authenticated") {
+    const whoami = deps.queryClient
+      ? (seedMobileSessionBootCaches(deps.queryClient, boot) ??
+        normalizeMobileSessionBootWhoami(boot))
+      : normalizeMobileSessionBootWhoami(boot);
+    deps.onConnected(creds, whoami);
+    return { kind: "connected", whoami };
+  }
+  if (deps.queryClient) {
+    seedMobileSessionBootCaches(deps.queryClient, boot);
+  }
+  const authErr = sessionBootStatusToMobileAuthDetails(boot.authStatus);
+  await deps.onAuthError(authErr.message, {
+    status: authErr.status,
+    code: authErr.code,
+    kind: authErr.kind,
+    creds,
+    ...(generationBeforeFetch !== undefined ? { generation: generationBeforeFetch } : {}),
+  });
+  return { kind: "auth_error", status: authErr.status, message: authErr.message };
 }

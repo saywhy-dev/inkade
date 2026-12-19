@@ -138,11 +138,13 @@ function useDocumentSaveContentMutation(
   const mutationAck = options.mutationAck ?? fallbackMutationAck;
   const conflictLatestDocMapRef = useRef(new WeakMap<object, DocumentRecord>());
   const saveAttemptMetaRef = useRef(new WeakMap<object, SaveAttemptMeta>());
+  const latestAttemptSeqByDocRef = useRef(new Map<DocumentId, number>());
 
   return useInkadeMutation<DocumentRecord, SaveDocumentVariables>(
     {
       mutationFn: async (apiClient, payload) => {
         const sequence = mutationAck.beginAttempt(payload.targetDocId);
+        latestAttemptSeqByDocRef.current.set(payload.targetDocId, sequence);
         const capturedEmergencyDraft = readStoredEmergencyArticleDraft(
           workspaceScope,
           payload.targetDocId,
@@ -167,6 +169,24 @@ function useDocumentSaveContentMutation(
               contentMarkdown: payload.markdown,
               baseVersion: payload.expectedVersion,
               immediate: true,
+              onQueued: (mutId) => {
+                // Release dirty/navigation-blocker state as soon as the durable outbox row commits,
+                // before asynchronous replica list hydration and observer macrotasks finish.
+                queuedMutationId = mutId;
+                const isLatestAttempt =
+                  latestAttemptSeqByDocRef.current.get(payload.targetDocId) === sequence;
+                const noActiveConflict =
+                  activeConflictRef.current === null && !(hasSyncConflictRef?.current ?? false);
+                if (
+                  payload.targetDocId === documentId &&
+                  isLatestAttempt &&
+                  noActiveConflict &&
+                  latestDraftRef.current === payload.markdown
+                ) {
+                  setIsDirty(false);
+                  setAutosaveStatus("idle");
+                }
+              },
             });
             queuedMutationId = res.mutationId;
             if (queuedMutationId !== null) {

@@ -188,6 +188,12 @@ export function useDocumentDraftAndAutosave({
   const lastCleanServerMarkdownRef = useRef<string | null>(
     doc && doc.id === documentId ? doc.contentMarkdown : null,
   );
+  const lastAckedServerVersionRef = useRef<{
+    readonly docId: DocumentId;
+    readonly version: number;
+  } | null>(
+    doc && doc.id === documentId ? { docId: doc.id, version: doc.version } : null,
+  );
 
   const conflictRestoreInputRef = useRef<ConflictRestoreInput>({
     documentId,
@@ -239,13 +245,13 @@ export function useDocumentDraftAndAutosave({
 
   const { handleImmediateSave, cancelDebouncedAutosave } = useDocumentSingleFlightAutosave({
     documentId, doc, editing, isReadOnly, draftMarkdown, canonicalEditorBody,
-    setDraftMarkdown, latestDraftRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, isDirty, setIsDirty,
+    setDraftMarkdown, latestDraftRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, lastAckedServerVersionRef, isDirty, setIsDirty,
     setAutosaveStatus, conflict, setConflict, editorRef, saveMutation, onSaveAckRef, autosaveDebounceMs,
   });
 
   useDocumentEmergencyDraftLifecycle({
     documentId, doc, isReadOnly, isDirty, hasConflict, conflictServerDoc, canonicalEditorBody, draftMarkdown,
-    latestDraftRef, lastCleanServerBodyRef, editorRef, setDraftMarkdown,
+    latestDraftRef, lastCleanServerBodyRef, lastAckedServerVersionRef, editorRef, setDraftMarkdown,
     setIsDirty, setConflict, setAutosaveStatus, saveMutation, cancelDebouncedAutosave,
   });
 

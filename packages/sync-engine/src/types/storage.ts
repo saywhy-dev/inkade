@@ -381,6 +381,7 @@ export interface OutboxTxContext {
   getAllMutations(): Promise<OutboxMutationRecord[]>;
   putMutation(record: OutboxMutationRecord): Promise<void>;
   deleteMutation(mutationId: string): Promise<void>;
+  deleteMutations?(mutationIds: readonly string[]): Promise<void>;
   putDeadLetter(record: DeadLetterRecord): Promise<void>;
   deleteDeadLetter(mutationId: string): Promise<void>;
   putAlias(entityType: OpenEntityType, clientEntityId: string, canonicalEntityId: string): Promise<void>;

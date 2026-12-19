@@ -519,6 +519,323 @@ async function buildAndApplyReplicaPut(
   };
 }
 
+export interface SettledReplicaBatchItem {
+  readonly mutationId: string;
+  readonly op: SyncMutationOp;
+  readonly result: SyncPushMutationResult;
+}
+
+export interface SettledReplicaBatchOutcome {
+  readonly searchUpsertByMutationId: ReadonlyMap<string, Record<string, unknown>>;
+  readonly searchDeleteDocIdByMutationId: ReadonlyMap<string, DocumentId>;
+  readonly searchDeleteDocIdsByMutationId: ReadonlyMap<string, readonly DocumentId[]>;
+}
+
+interface ResolvedBatchReplicaTarget {
+  readonly item: SettledReplicaBatchItem;
+  readonly opEntityId: string;
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly rawEntity: Record<string, unknown> | null;
+  readonly isDelete: boolean;
+}
+
+function buildStoredEntityForReplicaPut(args: {
+  readonly opEntityId: string;
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly rawEntity: Record<string, unknown> | null;
+  readonly fallbackExisting: StoredSyncEntity | null;
+  readonly result: SyncPushMutationResult;
+  readonly nowIso: string;
+}): StoredSyncEntity | null {
+  const { entityType, entityId, rawEntity, fallbackExisting, result, nowIso } = args;
+  const baseData = rawEntity ?? (isPlainRecord(fallbackExisting?.data) ? fallbackExisting.data : null);
+  const assigned = isPlainRecord(result.assignedFields) ? result.assignedFields : null;
+  if (!baseData && !assigned) return null;
+
+  const data: Record<string, unknown> = {
+    ...(baseData ?? {}),
+    ...(assigned ?? {}),
+    id: entityId,
+    ...(result.newVersion !== undefined ? { version: result.newVersion } : {}),
+  };
+  const version = typeof data.version === "number"
+    ? data.version
+    : (result.newVersion ?? fallbackExisting?.version ?? null);
+  const updatedAt = typeof data.updatedAt === "string"
+    ? data.updatedAt
+    : (fallbackExisting?.updatedAt ?? nowIso);
+  const spaceId = entityType === "space"
+    ? asSpaceId(entityId)
+    : typeof data.spaceId === "string"
+      ? asSpaceId(data.spaceId)
+      : (fallbackExisting?.spaceId ?? null);
+  const scopeRoot = resolveScopeRootForRecord(
+    entityType,
+    entityId,
+    data,
+    fallbackExisting
+      ? { scopeRootType: fallbackExisting.scopeRootType, scopeRootId: fallbackExisting.scopeRootId }
+      : null,
+  );
+  return {
+    key: `${entityType}:${entityId}`,
+    entityType,
+    entityId,
+    spaceId,
+    scopeRootType: scopeRoot.scopeRootType,
+    scopeRootId: scopeRoot.scopeRootId,
+    syncSeq: result.syncSeq ?? fallbackExisting?.syncSeq ?? 0,
+    version,
+    updatedAt,
+    data,
+  };
+}
+
+function resolveBatchReplicaTargets(
+  items: readonly SettledReplicaBatchItem[],
+): ResolvedBatchReplicaTarget[] {
+  const targets: ResolvedBatchReplicaTarget[] = [];
+  for (const item of items) {
+    const opEntityId = getOpPrimaryEntityId(item.op);
+    if (item.result.entityType !== undefined && !isKnownSyncEntityType(item.result.entityType)) {
+      throw new UnknownSyncEntityTypeError(
+        String(item.result.entityType),
+        item.result.entityId ?? opEntityId,
+      );
+    }
+    const entityType = item.result.entityType ?? inferSyncEntityTypeFromOp(item.op);
+    if (!isKnownSyncEntityType(entityType)) {
+      throw new UnknownSyncEntityTypeError(
+        String(entityType),
+        item.result.entityId ?? opEntityId,
+      );
+    }
+    const rawEntity = isPlainRecord(item.result.entity) ? item.result.entity : null;
+    const entityId =
+      item.result.canonicalEntityId ??
+      (rawEntity && typeof rawEntity.id === "string"
+        ? rawEntity.id
+        : item.result.entityId ?? opEntityId);
+    const isDelete =
+      isDeleteSyncMutationOp(item.op) ||
+      (entityType === "document" &&
+        rawEntity !== null &&
+        typeof rawEntity.trashedAt === "string" &&
+        rawEntity.trashedAt.length > 0);
+    targets.push({ item, opEntityId, entityType, entityId, rawEntity, isDelete });
+  }
+  return targets;
+}
+
+async function fetchExistingEntitiesByKeys(
+  replicaStore: LocalReplicaStore,
+  refs: ReadonlyArray<{ readonly entityType: OpenEntityType; readonly entityId: string }>,
+): Promise<Map<string, StoredSyncEntity>> {
+  const existingByKey = new Map<string, StoredSyncEntity>();
+  if (refs.length === 0) return existingByKey;
+  if (typeof replicaStore.getEntitiesByKeys === "function") {
+    const loaded = await replicaStore.getEntitiesByKeys(
+      refs.map((r) => `${r.entityType}:${r.entityId}`),
+    );
+    for (const entry of loaded) {
+      existingByKey.set(entry.key, entry);
+    }
+    return existingByKey;
+  }
+  const loaded = await Promise.all(
+    refs.map((r) => replicaStore.getEntity(r.entityType, r.entityId)),
+  );
+  for (const entry of loaded) {
+    if (entry) existingByKey.set(entry.key, entry);
+  }
+  return existingByKey;
+}
+
+async function hydrateOutlineSearchDoc(
+  replicaStore: LocalReplicaStore,
+  entityId: string,
+  data: Record<string, unknown>,
+): Promise<Record<string, unknown> | undefined> {
+  if (isDocumentHiddenFromSearch(data)) return undefined;
+  const nodes = await replicaStore.listEntities("outline_node", {
+    scopeRootType: "document",
+    scopeRootId: entityId,
+  });
+  const nodesById = new Map<string, Record<string, unknown>>();
+  for (const node of nodes) {
+    if (isPlainRecord(node.data)) {
+      nodesById.set(node.entityId, node.data);
+    }
+  }
+  return { ...data, contentText: aggregateOutlineNodesPlainText(nodesById) };
+}
+
+/**
+ * Applies a batch of settled server entities to `replicaStore` using one batched key lookup and
+ * one atomic monotonic write so N-row push settlements never incur N SQLite transactions or N
+ * replica delta fan-outs. Pre-validates all entity types before committing any write.
+ */
+export async function applySettledBatchToReplica(
+  replicaStore: LocalReplicaStore,
+  items: readonly SettledReplicaBatchItem[],
+  nowIso: string,
+): Promise<SettledReplicaBatchOutcome> {
+  const searchUpsertByMutationId = new Map<string, Record<string, unknown>>();
+  const searchDeleteDocIdByMutationId = new Map<string, DocumentId>();
+  const searchDeleteDocIdsByMutationId = new Map<string, readonly DocumentId[]>();
+  if (items.length === 0) {
+    return {
+      searchUpsertByMutationId,
+      searchDeleteDocIdByMutationId,
+      searchDeleteDocIdsByMutationId,
+    };
+  }
+
+  const targets = resolveBatchReplicaTargets(items);
+  const hasDocumentAsset = targets.some(
+    (t) =>
+      (t.item.op.op === "object.upsert" || t.item.op.op === "object.lifecycle") &&
+      t.item.op.entityType === "document_asset",
+  );
+  if (hasDocumentAsset || items.length === 1) {
+    for (const item of items) {
+      const outcome = await applySettledEntityToReplica(
+        replicaStore,
+        item.op,
+        item.result,
+        nowIso,
+      );
+      if (outcome.searchUpsertDoc) {
+        searchUpsertByMutationId.set(item.mutationId, outcome.searchUpsertDoc);
+      }
+      if (outcome.searchDeleteDocId) {
+        searchDeleteDocIdByMutationId.set(item.mutationId, outcome.searchDeleteDocId);
+      }
+      if (outcome.searchDeleteDocIds?.length) {
+        searchDeleteDocIdsByMutationId.set(item.mutationId, outcome.searchDeleteDocIds);
+      }
+    }
+    return {
+      searchUpsertByMutationId,
+      searchDeleteDocIdByMutationId,
+      searchDeleteDocIdsByMutationId,
+    };
+  }
+
+  const lookupRefs = new Map<string, { readonly entityType: OpenEntityType; readonly entityId: string }>();
+  for (const t of targets) {
+    if (t.isDelete) continue;
+    lookupRefs.set(`${t.entityType}:${t.entityId}`, {
+      entityType: t.entityType,
+      entityId: t.entityId,
+    });
+    if (t.opEntityId !== t.entityId) {
+      lookupRefs.set(`${t.entityType}:${t.opEntityId}`, {
+        entityType: t.entityType,
+        entityId: t.opEntityId,
+      });
+    }
+  }
+  const existingByKey = await fetchExistingEntitiesByKeys(replicaStore, [...lookupRefs.values()]);
+  const pendingPutsByKey = new Map<string, StoredSyncEntity>();
+  const pendingDeletesByKey = new Map<string, EntityDeleteRef>();
+  const lastPutMutationByKey = new Map<string, string>();
+  const dailyDocsToReconcile: Array<{
+    readonly mutationId: string;
+    readonly entityId: string;
+    readonly dailyDate: string;
+  }> = [];
+
+  for (const t of targets) {
+    const key = `${t.entityType}:${t.entityId}`;
+    if (t.isDelete) {
+      pendingPutsByKey.delete(key);
+      pendingDeletesByKey.set(key, { entityType: t.entityType, entityId: t.entityId });
+      existingByKey.delete(key);
+      lastPutMutationByKey.delete(key);
+      if (t.entityType === "document") {
+        searchDeleteDocIdByMutationId.set(t.item.mutationId, asDocumentId(t.entityId));
+      }
+      continue;
+    }
+    const existingCanonical = existingByKey.get(key) ?? null;
+    const existingOptimistic =
+      t.opEntityId !== t.entityId ? (existingByKey.get(`${t.entityType}:${t.opEntityId}`) ?? null) : null;
+    const entry = buildStoredEntityForReplicaPut({
+      opEntityId: t.opEntityId,
+      entityType: t.entityType,
+      entityId: t.entityId,
+      rawEntity: t.rawEntity,
+      fallbackExisting: existingCanonical ?? existingOptimistic,
+      result: t.item.result,
+      nowIso,
+    });
+    if (!entry) continue;
+    pendingDeletesByKey.delete(key);
+    pendingPutsByKey.set(key, entry);
+    existingByKey.set(key, entry);
+    lastPutMutationByKey.set(key, t.item.mutationId);
+    if (t.item.result.status === "redirected" && t.opEntityId !== t.entityId) {
+      const oldKey = `${t.entityType}:${t.opEntityId}`;
+      pendingPutsByKey.delete(oldKey);
+      pendingDeletesByKey.set(oldKey, { entityType: t.entityType, entityId: t.opEntityId });
+      existingByKey.delete(oldKey);
+      lastPutMutationByKey.delete(oldKey);
+    }
+    if (
+      t.entityType === "document" &&
+      isPlainRecord(entry.data) &&
+      typeof entry.data.dailyDate === "string" &&
+      entry.data.dailyDate.length > 0
+    ) {
+      dailyDocsToReconcile.push({
+        mutationId: t.item.mutationId,
+        entityId: t.entityId,
+        dailyDate: entry.data.dailyDate,
+      });
+    }
+  }
+
+  const applyRes = await replicaStore.applyEntriesMonotonic(
+    [...pendingPutsByKey.values()],
+    [...pendingDeletesByKey.values()],
+  );
+  for (const daily of dailyDocsToReconcile) {
+    const evicted = await reconcileDailyPlaceholdersForCanonicalDoc(
+      replicaStore,
+      daily.entityId,
+      daily.dailyDate,
+      nowIso,
+    );
+    if (evicted.length > 0) {
+      searchDeleteDocIdsByMutationId.set(daily.mutationId, evicted);
+    }
+  }
+  const appliedKeys = new Set(
+    applyRes.appliedEntities.map((ref) => `${ref.entityType}:${ref.entityId}`),
+  );
+  for (const [key, entry] of pendingPutsByKey) {
+    if (entry.entityType !== "document" || !appliedKeys.has(key) || !isPlainRecord(entry.data)) {
+      continue;
+    }
+    const mutationId = lastPutMutationByKey.get(key);
+    if (!mutationId) continue;
+    if (entry.data.kind === "outline") {
+      const doc = await hydrateOutlineSearchDoc(replicaStore, entry.entityId, entry.data);
+      if (doc) searchUpsertByMutationId.set(mutationId, doc);
+    } else {
+      searchUpsertByMutationId.set(mutationId, entry.data);
+    }
+  }
+  return {
+    searchUpsertByMutationId,
+    searchDeleteDocIdByMutationId,
+    searchDeleteDocIdsByMutationId,
+  };
+}
+
 export async function applySettledEntityToReplica(
   replicaStore: LocalReplicaStore,
   op: SyncMutationOp,

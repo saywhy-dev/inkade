@@ -83,7 +83,7 @@ function isTrustedExpectedErrorModuleSpecifier(
   specifier: string,
   options?: ExpectedErrorAuditOptions,
 ): boolean {
-  if (specifier === "@inkade/core") return true;
+  if (specifier === "@inkade/core" || specifier === "@inkade/core/worker-safe") return true;
   if (!specifier.startsWith("./") && !specifier.startsWith("../")) return false;
   if (!options?.filePath || !options.repoRoot) return false;
   const absCurrentFile = isAbsolute(options.filePath)

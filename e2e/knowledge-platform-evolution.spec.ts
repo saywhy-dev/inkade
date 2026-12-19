@@ -1015,6 +1015,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     await tabA.click();
     await expect(page).toHaveURL(new RegExp(`/docs/${docA.id}`));
+    await expect(page.getByText(`Alpha panel content ${suffix}`)).toBeVisible();
 
     // Open Split View side-by-side via Document Header More menu
     await page.getByRole("button", { name: "更多文档操作" }).click();
