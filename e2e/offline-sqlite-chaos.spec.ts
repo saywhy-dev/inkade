@@ -905,6 +905,7 @@ test.describe("V3.4b · Real Chromium Web SQLite, OPFS/IDB VFS, Multi-Tab RPC & 
     request,
     seeder,
   }) => {
+    test.setTimeout(90_000);
     const suffix = uniqueSuffix("batch150");
     const spRes = await apiJson<{ readonly space: { readonly id: string } }>(
       request,

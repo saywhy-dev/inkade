@@ -29,6 +29,7 @@ import { buildDocumentContextPackExportRequest } from "../context-pack/context-p
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import type { EntityActionSpec } from "../shell/entity-actions.ts";
 import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
+import { useIsRoutePathTransitioning } from "../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { SplitMode } from "./types.ts";
 
@@ -240,6 +241,7 @@ function buildFileGroupItems(
 
 export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const isRouteTransitioning = useIsRoutePathTransitioning();
   const { doc, isReadOnly, editing } = props;
   const handleExportContextPack = (): void => {
     useWorkspaceShellStore.getState().openContextPackExport(
@@ -281,6 +283,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
 
   return (
     <EntityMoreActionsMenu
+      disabled={isRouteTransitioning}
       items={menuEntries}
       label={t("document.moreActionsAria")}
       size="icon-sm"

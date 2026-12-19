@@ -227,6 +227,44 @@ export function useOptionalRouterPeekLocation(): {
   return { router, pathname, peekRaw };
 }
 
+/**
+ * Returns `true` while TanStack Router is loading a different pathname so outgoing route
+ * triggers and portal menus can disable/close instead of detaching mid-interaction.
+ */
+export function useIsRoutePathTransitioning(): boolean {
+  const router = useRouter({ warn: false }) as PeekRouterLike | null;
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (!router) return () => {};
+      const unsubStore = router.__store?.subscribe?.(listener);
+      const unsubResolved = router.subscribe("onResolved", listener);
+      const unsubBeforeLoad = router.subscribe("onBeforeLoad", listener);
+      return () => {
+        unsubStore?.();
+        unsubResolved();
+        unsubBeforeLoad();
+      };
+    },
+    [router],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      if (!router) return false;
+      const state = router.state;
+      const resolvedPath = state.resolvedLocation?.pathname;
+      const nextPath = state.location?.pathname;
+      return Boolean(
+        (state.status === "pending" || state.isLoading) &&
+          resolvedPath &&
+          nextPath &&
+          resolvedPath !== nextPath,
+      );
+    },
+    () => false,
+  );
+}
+
 export function useAppNavigation(): AppNavigationAdapter {
   const router = useRouter({ warn: false }) as AnyRouter | null;
   const insideSidePeek = useIsInsideSidePeek();

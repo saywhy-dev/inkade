@@ -42,6 +42,9 @@ export interface UseDocumentSingleFlightAutosaveOptions {
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
   readonly lastCleanServerMarkdownRef?: React.MutableRefObject<string | null> | undefined;
+  readonly lastAckedServerVersionRef?:
+    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
+    | undefined;
   readonly isDirty: boolean;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setAutosaveStatus: React.Dispatch<
@@ -71,6 +74,9 @@ function useAutosaveVersionAndScheduleEffects(args: {
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
   readonly lastCleanServerMarkdownRef: React.MutableRefObject<string | null>;
+  readonly lastAckedServerVersionRef?:
+    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
+    | undefined;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
   readonly setAutosaveStatus: React.Dispatch<
     React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
@@ -82,7 +88,7 @@ function useAutosaveVersionAndScheduleEffects(args: {
   const {
     documentId, doc, editing, draftMarkdown, canonicalEditorBody, isDirty, hasConflict,
     saveMutationData, flightRef, lastSeenSaveDataRef, isDirtyRef, conflictRef, latestDraftRef,
-    lastCleanServerBodyRef, lastCleanServerMarkdownRef, setConflict, setAutosaveStatus, debouncedAutosave,
+    lastCleanServerBodyRef, lastCleanServerMarkdownRef, lastAckedServerVersionRef, setConflict, setAutosaveStatus, debouncedAutosave,
   } = args;
 
   useEffect(() => {
@@ -105,12 +111,19 @@ function useAutosaveVersionAndScheduleEffects(args: {
           ? canonicalEditorBody
           : null;
       lastCleanServerMarkdownRef.current = doc && doc.id === documentId ? doc.contentMarkdown : null;
+      if (lastAckedServerVersionRef) {
+        lastAckedServerVersionRef.current =
+          doc && doc.id === documentId ? { docId: doc.id, version: doc.version } : null;
+      }
       lastSeenSaveDataRef.current = saveMutationData;
       return;
     }
     if (doc && doc.id === documentId && doc.version > flight.state.latestAckVersion) {
       if (flight.state.latestAckVersion === 0) {
         flight.state.latestAckVersion = doc.version;
+        if (lastAckedServerVersionRef) {
+          lastAckedServerVersionRef.current = { docId: doc.id, version: doc.version };
+        }
         lastCleanServerMarkdownRef.current = doc.contentMarkdown;
         if (!isDirtyRef.current && latestDraftRef.current === canonicalEditorBody) {
           lastCleanServerBodyRef.current = canonicalEditorBody;
@@ -124,6 +137,9 @@ function useAutosaveVersionAndScheduleEffects(args: {
         // Pure metadata / title updates advance `doc.version` without changing contentMarkdown;
         // converge `latestAckVersion` silently so tag/property edits never block body autosave.
         flight.state.latestAckVersion = doc.version;
+        if (lastAckedServerVersionRef) {
+          lastAckedServerVersionRef.current = { docId: doc.id, version: doc.version };
+        }
         lastCleanServerMarkdownRef.current = doc.contentMarkdown;
         if (
           !isDirtyRef.current &&
@@ -143,6 +159,9 @@ function useAutosaveVersionAndScheduleEffects(args: {
         !isDirtyRef.current && !conflictRef.current && !flight.state.inFlight && flight.state.pendingMarkdown === null && !draftDiverged;
       if (isCleanSynced) {
         flight.state.latestAckVersion = doc.version;
+        if (lastAckedServerVersionRef) {
+          lastAckedServerVersionRef.current = { docId: doc.id, version: doc.version };
+        }
         lastCleanServerBodyRef.current = canonicalEditorBody;
         lastCleanServerMarkdownRef.current = doc.contentMarkdown;
       } else if (!flight.state.inFlight && (isDirtyRef.current || draftDiverged || flight.state.pendingMarkdown !== null)) {
@@ -157,7 +176,7 @@ function useAutosaveVersionAndScheduleEffects(args: {
       lastCleanServerBodyRef.current = canonicalEditorBody;
       lastCleanServerMarkdownRef.current = doc.contentMarkdown;
     }
-  }, [canonicalEditorBody, conflictRef, doc, documentId, flightRef, hasConflict, isDirty, isDirtyRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, lastSeenSaveDataRef, latestDraftRef, saveMutationData, setAutosaveStatus, setConflict]);
+  }, [canonicalEditorBody, conflictRef, doc, documentId, flightRef, hasConflict, isDirty, isDirtyRef, lastAckedServerVersionRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, lastSeenSaveDataRef, latestDraftRef, saveMutationData, setAutosaveStatus, setConflict]);
 
   const autosaveDocId = documentId ?? null;
   const autosaveDocVersion = doc && documentId && doc.id === documentId ? doc.version : null;
@@ -210,6 +229,9 @@ function useAutosaveRebaseAndLeaveBlocker(args: {
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
   readonly lastCleanServerMarkdownRef: React.MutableRefObject<string | null>;
+  readonly lastAckedServerVersionRef?:
+    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
+    | undefined;
   readonly conflictRef: React.MutableRefObject<DocumentConflictState | null>;
   readonly flightRef: React.MutableRefObject<AutosaveFlightController>;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
@@ -222,7 +244,7 @@ function useAutosaveRebaseAndLeaveBlocker(args: {
 }): void {
   const {
     documentId, doc, docRef, isReadOnly, isDirty, canonicalEditorBody, editorRef, latestDraftRef,
-    lastCleanServerBodyRef, lastCleanServerMarkdownRef, conflictRef, flightRef, setDraftMarkdown, setIsDirty, setAutosaveStatus,
+    lastCleanServerBodyRef, lastCleanServerMarkdownRef, lastAckedServerVersionRef, conflictRef, flightRef, setDraftMarkdown, setIsDirty, setAutosaveStatus,
     cancelDebouncedAutosave, enqueueSingleFlightSave,
   } = args;
   const { t } = useInkadeTranslation();
@@ -239,7 +261,11 @@ function useAutosaveRebaseAndLeaveBlocker(args: {
         cancelDebouncedAutosave();
         latestDraftRef.current = event.mergedContentMarkdown;
         setDraftMarkdown(event.mergedContentMarkdown);
-        flightRef.current.state.latestAckVersion = Math.max(flightRef.current.state.latestAckVersion, event.mergedVersion);
+        const nextAckVersion = Math.max(flightRef.current.state.latestAckVersion, event.mergedVersion);
+        flightRef.current.state.latestAckVersion = nextAckVersion;
+        if (lastAckedServerVersionRef) {
+          lastAckedServerVersionRef.current = { docId: documentId, version: nextAckVersion };
+        }
         lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(
           event.mergedContentMarkdown,
           docRef.current?.title ?? "",
@@ -252,7 +278,7 @@ function useAutosaveRebaseAndLeaveBlocker(args: {
         );
         return { applied: true, currentSha256: sha256Hex(event.mergedContentMarkdown) };
       },
-      [cancelDebouncedAutosave, docRef, documentId, editorRef, flightRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, latestDraftRef, queryClient, setAutosaveStatus, setDraftMarkdown, setIsDirty],
+      [cancelDebouncedAutosave, docRef, documentId, editorRef, flightRef, lastAckedServerVersionRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, latestDraftRef, queryClient, setAutosaveStatus, setDraftMarkdown, setIsDirty],
     ),
   );
 
@@ -316,6 +342,7 @@ function useSyncedAutosaveFlightRefs({
   saveMutationData,
   lastCleanServerBodyRef,
   lastCleanServerMarkdownRef,
+  lastAckedServerVersionRef,
   onSaveAckRef,
 }: {
   readonly documentId?: DocumentId | undefined;
@@ -326,6 +353,9 @@ function useSyncedAutosaveFlightRefs({
   readonly saveMutationData: DocumentRecord | undefined;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
   readonly lastCleanServerMarkdownRef: React.MutableRefObject<string | null>;
+  readonly lastAckedServerVersionRef?:
+    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
+    | undefined;
   readonly onSaveAckRef?: React.MutableRefObject<((updated: DocumentRecord) => void) | null> | undefined;
 }) {
   const docRef = useRef(doc);
@@ -352,22 +382,30 @@ function useSyncedAutosaveFlightRefs({
     if (!onSaveAckRef) return;
     onSaveAckRef.current = (updated) => {
       if (flightRef.current.docId !== updated.id || isQueuedDocumentSaveResult(updated)) return;
-      flightRef.current.state.latestAckVersion = Math.max(flightRef.current.state.latestAckVersion, updated.version);
+      const nextAckVersion = Math.max(flightRef.current.state.latestAckVersion, updated.version);
+      flightRef.current.state.latestAckVersion = nextAckVersion;
+      if (lastAckedServerVersionRef) {
+        lastAckedServerVersionRef.current = { docId: updated.id, version: nextAckVersion };
+      }
       lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(updated.contentMarkdown, updated.title);
       lastCleanServerMarkdownRef.current = updated.contentMarkdown;
     };
-  }, [lastCleanServerBodyRef, lastCleanServerMarkdownRef, onSaveAckRef]);
+  }, [lastAckedServerVersionRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, onSaveAckRef]);
 
   useLayoutEffect(() => {
     if (saveMutationData && saveMutationData !== lastSeenSaveDataRef.current && saveMutationData.id === documentId && flightRef.current.docId === documentId) {
       lastSeenSaveDataRef.current = saveMutationData;
       if (!isQueuedDocumentSaveResult(saveMutationData)) {
-        flightRef.current.state.latestAckVersion = Math.max(flightRef.current.state.latestAckVersion, saveMutationData.version);
+        const nextAckVersion = Math.max(flightRef.current.state.latestAckVersion, saveMutationData.version);
+        flightRef.current.state.latestAckVersion = nextAckVersion;
+        if (lastAckedServerVersionRef) {
+          lastAckedServerVersionRef.current = { docId: saveMutationData.id, version: nextAckVersion };
+        }
         lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(saveMutationData.contentMarkdown, saveMutationData.title);
         lastCleanServerMarkdownRef.current = saveMutationData.contentMarkdown;
       }
     }
-  }, [documentId, lastCleanServerBodyRef, lastCleanServerMarkdownRef, saveMutationData]);
+  }, [documentId, lastAckedServerVersionRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, saveMutationData]);
 
   return { docRef, isDirtyRef, conflictRef, saveMutateAsyncRef, lastSeenSaveDataRef, flightRef };
 }
@@ -383,9 +421,10 @@ export function useDocumentSingleFlightAutosave(options: UseDocumentSingleFlight
   );
   const lastCleanServerMarkdownRef =
     options.lastCleanServerMarkdownRef ?? fallbackCleanServerMarkdownRef;
+  const { lastAckedServerVersionRef } = options;
   const { mutateAsync: triggerSaveDocumentAsync, data: saveMutationData } = saveMutation;
   const { docRef, isDirtyRef, conflictRef, saveMutateAsyncRef, lastSeenSaveDataRef, flightRef } = useSyncedAutosaveFlightRefs({
-    documentId, doc, isDirty, conflict, triggerSaveDocumentAsync, saveMutationData, lastCleanServerBodyRef, lastCleanServerMarkdownRef, onSaveAckRef,
+    documentId, doc, isDirty, conflict, triggerSaveDocumentAsync, saveMutationData, lastCleanServerBodyRef, lastCleanServerMarkdownRef, lastAckedServerVersionRef, onSaveAckRef,
   });
 
   const enqueueSingleFlightSave = useCallback(
@@ -426,11 +465,11 @@ export function useDocumentSingleFlightAutosave(options: UseDocumentSingleFlight
   useAutosaveVersionAndScheduleEffects({
     documentId, doc, editing, draftMarkdown, canonicalEditorBody, isDirty, hasConflict: Boolean(conflict),
     saveMutationData, flightRef, lastSeenSaveDataRef, isDirtyRef, conflictRef, latestDraftRef,
-    lastCleanServerBodyRef, lastCleanServerMarkdownRef, setConflict, setAutosaveStatus, debouncedAutosave,
+    lastCleanServerBodyRef, lastCleanServerMarkdownRef, lastAckedServerVersionRef, setConflict, setAutosaveStatus, debouncedAutosave,
   });
   useAutosaveRebaseAndLeaveBlocker({
     documentId, doc, docRef, isReadOnly, isDirty, canonicalEditorBody, editorRef, latestDraftRef,
-    lastCleanServerBodyRef, lastCleanServerMarkdownRef, conflictRef, flightRef, setDraftMarkdown, setIsDirty, setAutosaveStatus, cancelDebouncedAutosave, enqueueSingleFlightSave,
+    lastCleanServerBodyRef, lastCleanServerMarkdownRef, lastAckedServerVersionRef, conflictRef, flightRef, setDraftMarkdown, setIsDirty, setAutosaveStatus, cancelDebouncedAutosave, enqueueSingleFlightSave,
   });
 
   const handleImmediateSave = useCallback(

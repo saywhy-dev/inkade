@@ -14,6 +14,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import type React from "react";
 import { act, useState } from "react";
 import type { OfflineSyncControlProps } from "../../features/sync/index.ts";
+import { disposeAppMirrorSchedulerRuntime } from "../../features/desktop/index.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, makeTestDoc, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
@@ -180,6 +181,7 @@ function setupDom(locale: "zh-CN" | "en-US" = "zh-CN"): WebDomHarness {
 }
 
 afterEach(() => {
+  disposeAppMirrorSchedulerRuntime();
   harness?.cleanup();
   harness = null;
 });

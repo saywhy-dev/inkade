@@ -1,4 +1,4 @@
-import { CJK_CHAR_REGEX } from "@inkade/core";
+import { CJK_CHAR_REGEX } from "@inkade/core/worker-safe";
 
 const CJK_RUN_REGEX =
   /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]+/g;

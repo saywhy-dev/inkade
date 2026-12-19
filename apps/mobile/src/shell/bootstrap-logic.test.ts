@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asApiTokenId, asSpaceId, asWorkspaceId, type BootstrapResponse, type WorkspaceSummary } from "@inkade/core";
 import {
   InkadeApiError,
@@ -14,6 +14,7 @@ import {
   handleMobileBootstrapAuthError,
   resetMobileSessionLifecycleForTesting,
 } from "../api/mobile-session-lifecycle.ts";
+import { useAppStore } from "../store/app-store.ts";
 import { runMobileAppBootstrap, type MobileBootstrapAuthDetails } from "./bootstrap-logic.ts";
 
 const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
@@ -92,6 +93,16 @@ function makeAuthenticatedSessionBoot(): SessionBootAuthenticatedResponse {
 }
 
 describe("@inkade/mobile cold-start bootstrap logic", () => {
+  beforeEach(() => {
+    resetMobileSessionLifecycleForTesting();
+    useAppStore.setState({ connection: { status: "booting" } });
+  });
+
+  afterEach(() => {
+    resetMobileSessionLifecycleForTesting();
+    useAppStore.setState({ connection: { status: "booting" } });
+  });
+
   test("runMobileAppBootstrap seeds caches on single-RTT auth, transitions 401/403 to error, and degrades TypeError offline", async () => {
     const events: string[] = [];
 
@@ -274,5 +285,40 @@ describe("@inkade/mobile cold-start bootstrap logic", () => {
     ]);
     expect(getMobileSessionLifecycleController().getSnapshot().phase).toBe("revoked");
     resetMobileSessionLifecycleForTesting();
+  });
+
+  test("propagates errors thrown by onAuthError instead of degrading to offline_fallback", async () => {
+    let offlineCalled = false;
+    const authBoom = new Error("auth handler assertion failure");
+    let caught: unknown = null;
+    try {
+      await runMobileAppBootstrap({
+        loadCredentials: () =>
+          Promise.resolve({
+            baseUrl: "https://inkade.app",
+            authMode: "token",
+            token: "tok_expired",
+          }),
+        loadCachedWhoami: () => SAMPLE_WHOAMI,
+        fetchSessionBoot: () =>
+          Promise.resolve({
+            bootstrap: SAMPLE_BOOTSTRAP,
+            authenticated: false,
+            authStatus: "session_expired",
+          }),
+        onUnconfigured: () => {},
+        onConnecting: () => {},
+        onConnected: () => {},
+        onAuthError: () => Promise.reject(authBoom),
+        onOfflineFallback: () => {
+          offlineCalled = true;
+        },
+        fallbackErrorMessage: "Unknown error",
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBe(authBoom);
+    expect(offlineCalled).toBe(false);
   });
 });

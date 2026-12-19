@@ -81,6 +81,18 @@ function createSqliteOutboxTxContext(executorTx: SqliteExecutor): OutboxTxContex
         [mutationId],
       );
     },
+    deleteMutations: async (mutationIds) => {
+      if (mutationIds.length === 0) return;
+      const chunkSize = 500;
+      for (let i = 0; i < mutationIds.length; i += chunkSize) {
+        const chunk = mutationIds.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => "?").join(", ");
+        await executorTx.run(
+          `DELETE FROM local_outbox_mutations WHERE mutation_id IN (${placeholders})`,
+          [...chunk],
+        );
+      }
+    },
     putDeadLetter: (record) => upsertDeadLetterSql(executorTx, record),
     deleteDeadLetter: async (mutationId) => {
       await executorTx.run(

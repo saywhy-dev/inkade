@@ -110,6 +110,7 @@ export function DocumentHeaderTitle({
         <span
           aria-label={t("editor.syncStatusAria", { status: statusLabel })}
           className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
+          data-dirty={save.isDirty ? "true" : "false"}
           data-sync-status={syncStatus}
           data-testid="document-autosave-status"
         >

@@ -149,6 +149,10 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await siblingDay.click();
     await expect(page).toHaveURL(new RegExp(`/daily/${siblingDate}`));
     await expect(page.getByTestId("daily-inline-date-strip")).toHaveCount(0);
+    await expect(dateNavTrigger).toBeEnabled();
+    await expect(topbar.getByRole("heading", { level: 1 })).toContainText(
+      String(Number(siblingDate!.slice(8, 10))),
+    );
 
     await dateNavTrigger.click();
     const todayJump = page.getByTestId("daily-inline-today-jump");
@@ -156,6 +160,10 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
 
     await todayJump.click();
     await expect(page).toHaveURL(new RegExp(`/daily/${today}`));
+    await expect(dateNavTrigger).toBeEnabled();
+    await expect(topbar.getByRole("heading", { level: 1 })).toContainText(
+      String(Number(today.slice(8, 10))),
+    );
 
     await dateNavTrigger.click();
     await expect(page.getByTestId("daily-inline-date-strip").locator(`[data-date="${today}"]`)).toHaveAttribute(

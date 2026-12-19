@@ -104,6 +104,9 @@ export interface UseDocumentEmergencyDraftLifecycleOptions {
   readonly draftMarkdown: string;
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
+  readonly lastAckedServerVersionRef?:
+    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
+    | undefined;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
@@ -158,6 +161,9 @@ function applyEmergencyDraftSnapshot(args: {
   readonly activeSessionId: string | null;
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
+  readonly lastAckedServerVersionRef?:
+    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
+    | undefined;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
@@ -169,7 +175,7 @@ function applyEmergencyDraftSnapshot(args: {
 }): void {
   const {
     documentId, doc, isDirty, hasConflict, canonicalEditorBody, activeSessionId,
-    latestDraftRef, lastCleanServerBodyRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
+    latestDraftRef, lastCleanServerBodyRef, lastAckedServerVersionRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
     workspaceScope, recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, wroteEmergencyThisMountRef,
   } = args;
 
@@ -216,6 +222,8 @@ function applyEmergencyDraftSnapshot(args: {
     return;
   }
   if (!doc || isDirty || hasConflict || (!documentId && doc.version === 0)) return;
+  const acked = lastAckedServerVersionRef?.current;
+  if (acked && acked.docId === doc.id && doc.version < acked.version) return;
   const divergedBeforeDirtyFlag =
     lastCleanServerBodyRef.current !== null &&
     latestDraftRef.current !== lastCleanServerBodyRef.current &&
@@ -236,6 +244,9 @@ function replayPersistedEmergencyDraft(args: {
   readonly activeSession: EmergencyDraftMountSession | null;
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
+  readonly lastAckedServerVersionRef?:
+    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
+    | undefined;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
@@ -370,17 +381,17 @@ function useEmergencyDraftRecoveryEffects(args: {
   } = args;
   const {
     documentId, doc, isReadOnly, isDirty, hasConflict, canonicalEditorBody,
-    latestDraftRef, lastCleanServerBodyRef, editorRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, saveMutation,
+    latestDraftRef, lastCleanServerBodyRef, lastAckedServerVersionRef, editorRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, saveMutation,
   } = options;
 
   useEffect(() => {
     applyEmergencyDraftSnapshot({
       documentId, doc, isDirty, hasConflict, canonicalEditorBody,
       activeSessionId: activeSession?.sessionId ?? null,
-      latestDraftRef, lastCleanServerBodyRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
+      latestDraftRef, lastCleanServerBodyRef, lastAckedServerVersionRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
       workspaceScope, recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, wroteEmergencyThisMountRef,
     });
-  }, [activeSession?.sessionId, canonicalEditorBody, doc, documentId, hasConflict, isDirty, lastCleanServerBodyRef, latestDraftRef, recoveredCommittedMarkdownRef, recoveredEmergencyKeyRef, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
+  }, [activeSession?.sessionId, canonicalEditorBody, doc, documentId, hasConflict, isDirty, lastAckedServerVersionRef, lastCleanServerBodyRef, latestDraftRef, recoveredCommittedMarkdownRef, recoveredEmergencyKeyRef, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
 
   useEffect(() => {
     replayPersistedEmergencyDraft({

@@ -28,6 +28,7 @@ import {
 } from "@inkade/ui";
 import { MoreHorizontalIcon } from "@inkade/ui/icons";
 import { useAppHotkeys, useDefaultHotkeysOptions } from "@tanstack/react-hotkeys";
+import { useState } from "react";
 import type React from "react";
 import { isAppHotkeyId } from "./app-hotkeys.ts";
 import {
@@ -269,6 +270,7 @@ export interface EntityMoreActionsMenuProps {
   readonly align?: "start" | "center" | "end" | undefined;
   readonly stopPropagation?: boolean | undefined;
   readonly touchExpand?: boolean | undefined;
+  readonly disabled?: boolean | undefined;
 }
 
 /**
@@ -285,18 +287,27 @@ export function EntityMoreActionsMenu({
   align = "end",
   stopPropagation = false,
   touchExpand = false,
+  disabled = false,
 }: EntityMoreActionsMenuProps): React.ReactElement | null {
+  const [open, setOpen] = useState(false);
   if (items.length === 0) return null;
 
   return (
-    <Menu>
+    <Menu
+      onOpenChange={(nextOpen) => {
+        if (!disabled) setOpen(nextOpen);
+      }}
+      open={disabled ? false : open}
+    >
       <MenuTrigger
+        disabled={disabled}
         render={
           <Button
             aria-label={label}
             {...(triggerClassName ? { className: triggerClassName } : {})}
             data-testid={testId}
             {...(touchExpand ? { "data-touch-expand": "true" } : {})}
+            disabled={disabled}
             onClick={stopPropagation ? (event) => event.stopPropagation() : undefined}
             size={size}
             title={label}

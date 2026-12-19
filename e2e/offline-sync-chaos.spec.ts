@@ -948,6 +948,10 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           );
         })
         .toBe(true);
+      await expect(page.getByTestId("document-autosave-status")).toHaveAttribute(
+        "data-dirty",
+        "false",
+      );
 
       const navDoc1 = page.getByRole("link", { name: doc1Title }).first();
       await expect(navDoc1).toBeVisible();
@@ -1436,6 +1440,10 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           );
         })
         .toBe(true);
+      await expect(page.getByTestId("document-autosave-status")).toHaveAttribute(
+        "data-dirty",
+        "false",
+      );
 
       // Navigate in-app via SyncStatusPill -> Sync Settings while offline
       await page.getByTestId("sync-status-pill").click();

@@ -11,7 +11,10 @@ import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import type { TaskEmbedSummary } from "../../core/task-embed-types.ts";
 import { InkadeSearchReplaceExtension } from "../../core/tiptap-search-bridge.ts";
 import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
-import { inkadeHighlightsDecorationKey } from "../extensions/highlights-decoration.ts";
+import {
+  inkadeHighlightsDecorationKey,
+  REFRESH_HIGHLIGHT_DECORATIONS_META,
+} from "../extensions/highlights-decoration.ts";
 import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
 import type { ArticleEditorHandle, ArticleImeSuppressionOptions } from "../types.ts";
 import { buildArticleEditorHandle } from "./article-editor-handle.ts";
@@ -301,7 +304,9 @@ export function useArticleEditorInstance({
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    editor.view.dispatch(editor.state.tr.setMeta(inkadeHighlightsDecorationKey, true));
+    editor.view.dispatch(
+      editor.state.tr.setMeta(inkadeHighlightsDecorationKey, REFRESH_HIGHLIGHT_DECORATIONS_META),
+    );
   }, [activeCommentId, comments, editor, hoveredCommentId]);
 
   useEffect(() => {

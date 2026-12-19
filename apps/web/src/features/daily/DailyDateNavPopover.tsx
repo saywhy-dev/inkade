@@ -10,6 +10,7 @@ import { ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { formatDailyCompactHeading, formatDailyHeading } from "../shell/dates.ts";
+import { useIsRoutePathTransitioning } from "../shell/navigation.ts";
 import { MiniCalendarHeatmap } from "./MiniCalendarHeatmap.tsx";
 import { DailyInlineWeekStrip } from "./DailyInlineWeekStrip.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
@@ -65,6 +66,7 @@ export function DailyDateNavPopover({
 }: {
   readonly state: DailyWorkspaceState;
 }): React.ReactElement {
+  const isRouteTransitioning = useIsRoutePathTransitioning();
   const {
     t,
     locale,
@@ -84,11 +86,18 @@ export function DailyDateNavPopover({
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <Popover onOpenChange={setDatePickerOpen} open={datePickerOpen}>
+      <Popover
+        onOpenChange={(nextOpen) => {
+          if (!isRouteTransitioning) setDatePickerOpen(nextOpen);
+        }}
+        open={datePickerOpen && !isRouteTransitioning}
+      >
         <PopoverTrigger
+          disabled={isRouteTransitioning}
           render={
             <button
-              className="group inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-left transition-colors duration-[var(--duration-micro)] hover:bg-muted/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]"
+              className="group inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-left transition-colors duration-[var(--duration-micro)] hover:bg-muted/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)] disabled:cursor-default disabled:opacity-60"
+              disabled={isRouteTransitioning}
               type="button"
             />
           }

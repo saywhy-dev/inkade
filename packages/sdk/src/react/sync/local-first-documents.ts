@@ -54,6 +54,7 @@ export interface LocalFirstSaveDocumentContentInput {
   readonly baseContentSha256?: string | undefined;
   readonly immediate?: boolean | undefined;
   readonly referencedAttachmentIds?: readonly AttachmentId[] | undefined;
+  readonly onQueued?: ((mutationId: string) => void) | undefined;
 }
 
 export interface LocalFirstSaveDocumentContentResult {
@@ -394,6 +395,7 @@ export function useLocalFirstSaveDocumentContent(
           ...(optimisticPut ? { projection: { puts: [optimisticPut] } } : {}),
         });
         mutationId = record.mutationId;
+        vars.onQueued?.(record.mutationId);
         if (updatedDoc) {
           await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
         }

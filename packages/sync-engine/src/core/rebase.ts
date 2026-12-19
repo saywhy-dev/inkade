@@ -12,6 +12,7 @@ import type {
   LocalOutboxStore,
   LocalReplicaStore,
   OutboxMutationRecord,
+  OutboxTxContext,
 } from "../types/index.ts";
 import { inferSyncEntityTypeFromOp } from "./alias-rewriter.ts";
 import { settleConflictInTx, settleMergedInTx } from "./rebase-merge.ts";
@@ -21,6 +22,7 @@ import {
   settleRejectedInTx,
 } from "./rebase-outbox.ts";
 import {
+  applySettledBatchToReplica,
   applySettledEntityToReplica,
   isDeleteSyncMutationOp,
   pruneDiscardedDailyAppendOptimistic,
@@ -209,4 +211,293 @@ export async function settlePushResult(
     ...(searchDeleteDocIds !== undefined ? { searchDeleteDocIds } : {}),
     ...(blockedMutationIds !== undefined ? { blockedMutationIds } : {}),
   };
+}
+
+export interface SettlePushBatchEntry {
+  readonly mutation: OutboxMutationRecord;
+  readonly result: SyncPushMutationResult;
+  readonly deferredGroupAborted?: boolean | undefined;
+}
+
+export interface SettlePushBatchItemOutcome {
+  readonly mutation: OutboxMutationRecord;
+  readonly result: SyncPushMutationResult;
+  readonly outcome: SettlePushResultOutcome;
+  readonly cascadeBlockedWithoutSettle: boolean;
+}
+
+function shouldApplyResultToReplica(
+  mutation: OutboxMutationRecord,
+  result: SyncPushMutationResult,
+): boolean {
+  return (
+    (result.status === "applied" ||
+      result.status === "merged" ||
+      result.status === "redirected") &&
+    (result.entity !== undefined ||
+      result.assignedFields !== undefined ||
+      isDeleteSyncMutationOp(mutation.op))
+  );
+}
+
+function normalizeSearchUpsertDoc(
+  searchUpsertDoc: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (
+    searchUpsertDoc &&
+    typeof searchUpsertDoc.contentText !== "string" &&
+    typeof searchUpsertDoc.contentMarkdown === "string"
+  ) {
+    return {
+      ...searchUpsertDoc,
+      contentText: markdownToPlainText(searchUpsertDoc.contentMarkdown),
+    };
+  }
+  return searchUpsertDoc;
+}
+
+function createCachedOutboxTx(tx: OutboxTxContext, initialAll: readonly OutboxMutationRecord[]) {
+  const byId = new Map(initialAll.map((m) => [m.mutationId, m]));
+  const pendingDeletes = new Set<string>();
+  let sortedCache = [...initialAll].sort((a, b) => a.clientSeq - b.clientSeq);
+  let dirty = false;
+
+  const getAll = (): OutboxMutationRecord[] => {
+    if (dirty) {
+      sortedCache = [...byId.values()].sort((a, b) => a.clientSeq - b.clientSeq);
+      dirty = false;
+    }
+    return sortedCache;
+  };
+
+  const proxy: OutboxTxContext = {
+    getAllMutations: () => Promise.resolve(getAll()),
+    putMutation: async (record) => {
+      pendingDeletes.delete(record.mutationId);
+      byId.set(record.mutationId, record);
+      dirty = true;
+      await tx.putMutation(record);
+    },
+    deleteMutation: (mutationId) => {
+      pendingDeletes.add(mutationId);
+      byId.delete(mutationId);
+      dirty = true;
+      return Promise.resolve();
+    },
+    deleteMutations: (mutationIds) => {
+      for (const id of mutationIds) {
+        pendingDeletes.add(id);
+        byId.delete(id);
+      }
+      dirty = true;
+      return Promise.resolve();
+    },
+    putDeadLetter: (record) => tx.putDeadLetter(record),
+    deleteDeadLetter: (mutationId) => tx.deleteDeadLetter(mutationId),
+    putAlias: (entityType, clientEntityId, canonicalEntityId) =>
+      tx.putAlias(entityType, clientEntityId, canonicalEntityId),
+    putMergeReview: (review) => tx.putMergeReview(review),
+  };
+
+  return {
+    proxy,
+    getAll,
+    getMutationById: (id: string) => byId.get(id),
+    flushDeletes: async (): Promise<void> => {
+      if (pendingDeletes.size === 0) return;
+      const ids = [...pendingDeletes];
+      pendingDeletes.clear();
+      if (typeof tx.deleteMutations === "function") {
+        await tx.deleteMutations(ids);
+        return;
+      }
+      for (const id of ids) {
+        await tx.deleteMutation(id);
+      }
+    },
+  };
+}
+
+async function settleOneEntryInCachedTx(args: {
+  readonly cachedTx: ReturnType<typeof createCachedOutboxTx>;
+  readonly entry: SettlePushBatchEntry;
+  readonly cascadeBlockedInBatch: Set<string>;
+  readonly nowIso: string;
+}): Promise<{
+  readonly editorRebase?: ActiveEditorRebaseEvent | undefined;
+  readonly redirectAlias?: SettlePushResultOutcome["redirectAlias"];
+  readonly blockedMutationIds?: readonly string[] | undefined;
+  readonly rejectedDidRebase: boolean;
+  readonly cascadeBlockedWithoutSettle: boolean;
+}> {
+  const { cachedTx, entry, cascadeBlockedInBatch, nowIso } = args;
+  const liveMutation = cachedTx.getMutationById(entry.mutation.mutationId) ?? entry.mutation;
+  if (
+    cascadeBlockedInBatch.has(entry.mutation.mutationId) &&
+    entry.result.status === "rejected"
+  ) {
+    await cachedTx.proxy.putMutation({
+      ...liveMutation,
+      status: "blocked_by_dependency",
+      lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      lastErrorMessage: "Blocked by dead-lettered upstream dependency",
+      updatedAt: nowIso,
+    });
+    return { rejectedDidRebase: false, cascadeBlockedWithoutSettle: true };
+  }
+
+  const all = cachedTx.getAll();
+  switch (entry.result.status) {
+    case "applied":
+      await settleAppliedInTx(cachedTx.proxy, all, liveMutation, entry.result, nowIso);
+      return { rejectedDidRebase: false, cascadeBlockedWithoutSettle: false };
+    case "redirected": {
+      const redirectAlias = await settleRedirectedInTx(
+        cachedTx.proxy,
+        all,
+        liveMutation,
+        entry.result,
+        nowIso,
+      );
+      return {
+        ...(redirectAlias !== undefined ? { redirectAlias } : {}),
+        rejectedDidRebase: false,
+        cascadeBlockedWithoutSettle: false,
+      };
+    }
+    case "merged": {
+      const editorRebase = await settleMergedInTx(
+        cachedTx.proxy,
+        all,
+        liveMutation,
+        entry.result,
+        nowIso,
+      );
+      return { editorRebase, rejectedDidRebase: false, cascadeBlockedWithoutSettle: false };
+    }
+    case "conflict":
+      await settleConflictInTx(cachedTx.proxy, all, liveMutation, entry.result, nowIso);
+      return { rejectedDidRebase: false, cascadeBlockedWithoutSettle: false };
+    case "rejected": {
+      const rejectedOutcome = await settleRejectedInTx(
+        cachedTx.proxy,
+        all,
+        liveMutation,
+        entry.result,
+        nowIso,
+      );
+      for (const blockedId of rejectedOutcome.blockedMutationIds) {
+        cascadeBlockedInBatch.add(blockedId);
+      }
+      return {
+        blockedMutationIds: rejectedOutcome.blockedMutationIds,
+        rejectedDidRebase: rejectedOutcome.rebased,
+        cascadeBlockedWithoutSettle: false,
+      };
+    }
+  }
+}
+
+/**
+ * Settles an entire push batch using strict cross-DB crash ordering in O(1) SQLite transactions:
+ * Step 1 applies all authoritative server entities monotonically to `replicaStore` in one batch,
+ * Step 2 settles all outbox entries (non-deferred first, then `GROUP_ABORTED`) in one atomic tx
+ * with a batched delete, and Step 3 reconciles any non-rebased rejections against `replicaStore`.
+ */
+export async function settlePushBatch(input: {
+  readonly replicaStore: LocalReplicaStore;
+  readonly outboxStore: LocalOutboxStore;
+  readonly entries: readonly SettlePushBatchEntry[];
+  readonly nowIso: string;
+}): Promise<SettlePushBatchItemOutcome[]> {
+  const { replicaStore, outboxStore, entries, nowIso } = input;
+  if (entries.length === 0) return [];
+
+  const nonDeferred = entries.filter((entry) => !entry.deferredGroupAborted);
+  const deferred = entries.filter((entry) => entry.deferredGroupAborted);
+  const replicaItems = nonDeferred
+    .filter((entry) => shouldApplyResultToReplica(entry.mutation, entry.result))
+    .map((entry) => ({
+      mutationId: entry.mutation.mutationId,
+      op: entry.mutation.op,
+      result: entry.result,
+    }));
+
+  // STEP 1: Write Replica FIRST with monotonic guard before mutating Outbox.
+  const replicaBatchOutcome = await applySettledBatchToReplica(replicaStore, replicaItems, nowIso);
+
+  // STEP 2: Atomic single-tx Outbox settlement for the entire batch.
+  const txResults: Array<{
+    readonly entry: SettlePushBatchEntry;
+    readonly editorRebase?: ActiveEditorRebaseEvent | undefined;
+    readonly redirectAlias?: SettlePushResultOutcome["redirectAlias"];
+    readonly blockedMutationIds?: readonly string[] | undefined;
+    readonly rejectedDidRebase: boolean;
+    readonly cascadeBlockedWithoutSettle: boolean;
+  }> = [];
+  const cascadeBlockedInBatch = new Set<string>();
+
+  await outboxStore.runAtomicOutboxTx(async (tx) => {
+    const initialAll = await tx.getAllMutations();
+    const cachedTx = createCachedOutboxTx(tx, initialAll);
+    for (const entry of [...nonDeferred, ...deferred]) {
+      const settled = await settleOneEntryInCachedTx({
+        cachedTx,
+        entry,
+        cascadeBlockedInBatch,
+        nowIso,
+      });
+      txResults.push({ entry, ...settled });
+    }
+    await cachedTx.flushDeletes();
+  });
+
+  // STEP 3: Reconcile any non-rebased rejections against Replica after Outbox commits.
+  const outcomes: SettlePushBatchItemOutcome[] = [];
+  for (const item of txResults) {
+    const mutId = item.entry.mutation.mutationId;
+    let searchUpsertDoc = replicaBatchOutcome.searchUpsertByMutationId.get(mutId);
+    let searchDeleteDocId = replicaBatchOutcome.searchDeleteDocIdByMutationId.get(mutId);
+    const batchDeleteIds = replicaBatchOutcome.searchDeleteDocIdsByMutationId.get(mutId);
+    let searchDeleteDocIds: DocumentId[] | undefined = batchDeleteIds
+      ? [...batchDeleteIds]
+      : undefined;
+
+    if (
+      !item.cascadeBlockedWithoutSettle &&
+      item.entry.result.status === "rejected" &&
+      !item.rejectedDidRebase
+    ) {
+      const rollbackOutcome = await reconcileRejectedReplica({
+        replicaStore,
+        op: item.entry.mutation.op,
+        result: item.entry.result,
+        nowIso,
+      });
+      searchUpsertDoc = rollbackOutcome.searchUpsertDoc ?? searchUpsertDoc;
+      searchDeleteDocId = rollbackOutcome.searchDeleteDocId ?? searchDeleteDocId;
+      if (rollbackOutcome.searchDeleteDocIds?.length) {
+        searchDeleteDocIds = [...(searchDeleteDocIds ?? []), ...rollbackOutcome.searchDeleteDocIds];
+      }
+    }
+
+    const normalizedUpsert = normalizeSearchUpsertDoc(searchUpsertDoc);
+    outcomes.push({
+      mutation: item.entry.mutation,
+      result: item.entry.result,
+      cascadeBlockedWithoutSettle: item.cascadeBlockedWithoutSettle,
+      outcome: {
+        status: item.entry.result.status,
+        ...(item.editorRebase !== undefined ? { editorRebase: item.editorRebase } : {}),
+        ...(item.redirectAlias !== undefined ? { redirectAlias: item.redirectAlias } : {}),
+        ...(normalizedUpsert !== undefined ? { searchUpsertDoc: normalizedUpsert } : {}),
+        ...(searchDeleteDocId !== undefined ? { searchDeleteDocId } : {}),
+        ...(searchDeleteDocIds !== undefined ? { searchDeleteDocIds } : {}),
+        ...(item.blockedMutationIds !== undefined
+          ? { blockedMutationIds: item.blockedMutationIds }
+          : {}),
+      },
+    });
+  }
+  return outcomes;
 }

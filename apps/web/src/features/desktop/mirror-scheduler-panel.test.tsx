@@ -151,6 +151,7 @@ describe("app-level desktop mirror survives the settings panel lifecycle", () =>
   const originalInternals = Object.getOwnPropertyDescriptor(globalThis, "__TAURI_INTERNALS__");
 
   beforeEach(async () => {
+    disposeAppMirrorSchedulerRuntime();
     harness = installWebDomHarness({ locale: "en-US" });
     Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
     Object.defineProperty(window, "scrollTo", { configurable: true, writable: true, value: () => {} });
