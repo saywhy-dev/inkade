@@ -426,13 +426,16 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
       return <div />;
     }
 
-    const handle = await renderWithApp(<Probe />, { container: harness.container });
+    const handle = await renderWithApp(<Probe />, {
+      container: harness.container,
+      hotkeyScopes: ["shell", "workspace", "view:tasks"],
+    });
     try {
       expect(latest!.detailTask?.id).toBe(t2.id);
 
       const fireKey = async (key: string, init: KeyboardEventInit = {}) => {
         await act(async () => {
-          window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+          document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
           await Promise.resolve();
         });
       };
@@ -549,7 +552,7 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
         />
         <Probe />
       </>,
-      { container: harness.container, hotkeyScopes: ["shell", "workspace"] },
+      { container: harness.container, hotkeyScopes: ["shell", "workspace", "view:tasks"] },
     );
     try {
       const fire = async (key: string) => {

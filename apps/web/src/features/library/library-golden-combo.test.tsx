@@ -393,10 +393,11 @@ describe("Library Golden Combo opening matrix & Space isolation", () => {
     });
     rendered = await renderWithApp(<RouterProvider router={router} />, {
       container: harness.container,
+      hotkeyScopes: ["shell", "workspace", "view:tasks"],
     });
 
     act(() => {
-      harness!.window.dispatchEvent(
+      harness!.document.body.dispatchEvent(
         new harness!.window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }),
       );
     });

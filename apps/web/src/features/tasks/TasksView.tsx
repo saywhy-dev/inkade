@@ -1,5 +1,6 @@
 import type { TaskId } from "@inkade/core";
 import { ConfirmActionDialog } from "@inkade/ui";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -296,7 +297,7 @@ function TasksWorkspaceBody({
  * It deliberately owns no WorkspaceLayout, never writes global Tasks view preferences,
  * and honors hard-locked project/space filters plus an explicit WidthScope.
  */
-export function TasksViewBody(
+function TasksViewBodyInner(
   props: TasksViewProps & { readonly widthScope?: WidthScope | undefined } = {},
 ): React.ReactElement {
   const { widthScope, ...workspaceProps } = props;
@@ -304,7 +305,17 @@ export function TasksViewBody(
   return <TasksWorkspaceBody model={model} widthScope={widthScope} />;
 }
 
-export function TasksView(props: TasksViewProps = {}): React.ReactElement {
+export function TasksViewBody(
+  props: TasksViewProps & { readonly widthScope?: WidthScope | undefined } = {},
+): React.ReactElement {
+  return (
+    <HotkeysProvider scope="view:tasks">
+      <TasksViewBodyInner {...props} />
+    </HotkeysProvider>
+  );
+}
+
+function TasksViewInner(props: TasksViewProps = {}): React.ReactElement {
   const model = useTasksViewModel(props);
   const { filterModel, setSaveViewOpen, state } = model;
   const header = (
@@ -354,5 +365,13 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     <WorkspaceLayout header={header} paneManaged>
       <TasksWorkspaceBody model={model} />
     </WorkspaceLayout>
+  );
+}
+
+export function TasksView(props: TasksViewProps = {}): React.ReactElement {
+  return (
+    <HotkeysProvider scope="view:tasks">
+      <TasksViewInner {...props} />
+    </HotkeysProvider>
   );
 }

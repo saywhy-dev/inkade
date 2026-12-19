@@ -8,18 +8,12 @@ import {
 } from "@inkade/core";
 import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import { useCallback, useEffect, useRef } from "react";
-import { useEventListener } from "usehooks-ts";
 import { shiftDailyDate } from "../shell/dates.ts";
 import type { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import {
-  hasActiveOverlayInDom,
-  isEditableEventTarget,
-  isHotkeyRecorderActive,
-  isImeEvent,
-  isSuppressedBySequencePrefix,
-} from "../../lib/shortcuts.ts";
+import { useInkadeHotkey } from "../../lib/shortcuts.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { hasAppliedDailyTemplate } from "./daily-storage.ts";
 import type { DailyViewMode } from "./types.ts";
@@ -29,33 +23,39 @@ export function useDailyKeyboardShortcuts(params: {
   readonly goDate: (targetDate: string) => void;
   readonly setFocusRailOpen: (updater: boolean | ((prev: boolean) => boolean)) => void;
 }) {
-  useEventListener("keydown", (event: KeyboardEvent) => {
-    if (
-      event.defaultPrevented ||
-      hasActiveOverlayInDom() ||
-      isImeEvent(event) ||
-      isHotkeyRecorderActive() ||
-      isSuppressedBySequencePrefix(event)
-    ) {
-      return;
-    }
-    // Editable targets come first: browsers define no default action for Mod+B inside an input, so
-    // a "bold" habit while typing would otherwise toggle the whole Daily focus rail.
-    if (isEditableEventTarget(event.target)) return;
-    if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+  const appHotkeys = useAppHotkeys();
+  useInkadeHotkey(
+    appHotkeys["daily-focus-rail"],
+    (event) => {
       event.preventDefault();
       params.setFocusRailOpen((prev) => !prev);
-      return;
-    }
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === "[") {
+    },
+    { guardMode: "editable", ignoreWhenOverlayOpen: true },
+  );
+  useInkadeHotkey(
+    appHotkeys["daily-prev-day"],
+    (event) => {
       event.preventDefault();
       params.goDate(shiftDailyDate(params.activeDate, -1));
-    } else if (event.key === "]") {
+    },
+    {
+      guardMode: "editable",
+      ignoreWhenOverlayOpen: true,
+      shouldHandle: (event) => !event.metaKey && !event.ctrlKey && !event.altKey,
+    },
+  );
+  useInkadeHotkey(
+    appHotkeys["daily-next-day"],
+    (event) => {
       event.preventDefault();
       params.goDate(shiftDailyDate(params.activeDate, 1));
-    }
-  });
+    },
+    {
+      guardMode: "editable",
+      ignoreWhenOverlayOpen: true,
+      shouldHandle: (event) => !event.metaKey && !event.ctrlKey && !event.altKey,
+    },
+  );
 }
 
 export function useDailyEffectsAndNav(params: {

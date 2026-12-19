@@ -52,7 +52,9 @@ describe("useDailyKeyboardShortcuts", () => {
       });
       return null;
     }
-    const rendered = await renderWithApp(<Probe />);
+    const rendered = await renderWithApp(<Probe />, {
+      hotkeyScopes: ["shell", "workspace", "view:daily"],
+    });
     return { unmount: () => rendered.unmount() };
   }
 
@@ -78,8 +80,8 @@ describe("useDailyKeyboardShortcuts", () => {
     const { unmount } = await renderShortcuts(calls);
 
     await act(async () => {
-      dispatchKey(harness.window, "b", { metaKey: true, shiftKey: true });
-      dispatchKey(harness.window, "b", { metaKey: true });
+      dispatchKey(harness.window.document.body, "b", { metaKey: true, shiftKey: true });
+      dispatchKey(harness.window.document.body, "b", { metaKey: true });
       await Promise.resolve();
     });
 
@@ -94,8 +96,8 @@ describe("useDailyKeyboardShortcuts", () => {
     const { unmount } = await renderShortcuts(calls);
 
     await act(async () => {
-      dispatchKey(harness.window, "[");
-      dispatchKey(harness.window, "]");
+      dispatchKey(harness.window.document.body, "[");
+      dispatchKey(harness.window.document.body, "]");
       await Promise.resolve();
     });
 

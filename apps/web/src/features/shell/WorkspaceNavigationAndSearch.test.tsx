@@ -21,6 +21,7 @@ import { AuditLogsSettings } from "../../pages/settings/AuditLogsSettings.tsx";
 import { LibraryHighlightsMode } from "../library/LibraryHighlightsMode.tsx";
 import type { LibraryViewUrlState } from "../library/types.ts";
 import { ProjectsView } from "../projects/ProjectsView.tsx";
+import { SearchShortcutOwnerProvider } from "./SearchShortcutOwnerContext.tsx";
 import { WorkspaceSearchInput } from "./WorkspaceSearchInput.tsx";
 import {
   clearWorkspaceListSnapshots,
@@ -110,7 +111,12 @@ describe("Workspace Search & Return Navigation Unification (Tasks 4.1 & 4.2)", (
       );
     }
 
-    rendered = await renderWithApp(<SearchProbe />, { container: harness.container });
+    rendered = await renderWithApp(
+      <SearchShortcutOwnerProvider>
+        <SearchProbe />
+      </SearchShortcutOwnerProvider>,
+      { container: harness.container, hotkeyScopes: ["workspace"] },
+    );
     const searchInput = harness.container.querySelector<HTMLInputElement>('[data-testid="probe-search"]')!;
     const otherEditable = harness.container.querySelector<HTMLInputElement>('[data-testid="other-editable"]')!;
 
@@ -127,7 +133,7 @@ describe("Workspace Search & Return Navigation Unification (Tasks 4.1 & 4.2)", (
       harness!.container.querySelector<HTMLButtonElement>('[data-testid="toggle-overlay"]')!.click();
     });
     act(() => {
-      harness!.window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
+      harness!.document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
     });
     expect(harness.document.activeElement).not.toBe(searchInput);
 
@@ -136,7 +142,7 @@ describe("Workspace Search & Return Navigation Unification (Tasks 4.1 & 4.2)", (
       harness!.container.querySelector<HTMLButtonElement>('[data-testid="toggle-overlay"]')!.click();
     });
     act(() => {
-      harness!.window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
+      harness!.document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
     });
     expect(harness.document.activeElement).toBe(searchInput);
 

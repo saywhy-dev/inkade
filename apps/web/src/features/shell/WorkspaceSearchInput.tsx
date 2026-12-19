@@ -3,8 +3,9 @@ import { Button, cn, Input } from "@inkade/ui";
 import { CloseIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
-import { useAppShortcut, isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import { useDebouncedSearchText } from "../library/hooks/useDebouncedSearchText.ts";
+import { useRegisterSearchFocusHandler } from "./SearchShortcutOwnerContext.tsx";
 
 export interface UseWorkspaceSearchBarOptions {
   readonly value: string;
@@ -81,16 +82,7 @@ export function useWorkspaceSearchBar({
     inputRef.current?.focus();
   }, [inputRef, onSlashOpen]);
 
-  useAppShortcut({
-    enabled: slashFocus,
-    ignoreWhenOverlayOpen: true,
-    shouldHandle: (event) =>
-      event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey,
-    onKeyDown: (event) => {
-      event.preventDefault();
-      focusSearchInput();
-    },
-  });
+  useRegisterSearchFocusHandler(focusSearchInput, slashFocus);
 
   return { inputRef, debouncedQuery, handleClear, handleKeyDown };
 }

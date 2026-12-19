@@ -21,8 +21,10 @@ import {
   SmartphoneIcon,
   TrashIcon,
 } from "@inkade/ui/icons";
+import { HotkeysProvider, useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
@@ -68,6 +70,9 @@ function InboxEmptyOrErrorState({
   readonly openQuickCapture: (opts: { readonly target: "inbox" }) => void;
 }): React.ReactElement {
   const { t, navigation } = triage;
+  const appHotkeys = useAppHotkeys();
+  const formatShortcut = useShortcutDisplayFormatter();
+  const quickCaptureShortcut = formatShortcut(appHotkeys["quick-capture"]?.hotkey);
   if (hasEmptyQueueError) {
     return (
       <ViewLoadErrorCard
@@ -94,7 +99,9 @@ function InboxEmptyOrErrorState({
             <Button onClick={() => openQuickCapture({ target: "inbox" })} size="sm">
               <PlusIcon />
               {t("inbox.recordOne")}
-              <Kbd className="ml-1 hidden sm:inline-flex">C</Kbd>
+              {quickCaptureShortcut ? (
+                <Kbd className="ml-1 hidden sm:inline-flex">{quickCaptureShortcut}</Kbd>
+              ) : null}
             </Button>
           ) : null}
           <Button onClick={() => navigation.openDaily()} size="sm" variant="outline">
@@ -329,7 +336,7 @@ function InboxQueueAndDetailSplit({
   );
 }
 
-export function InboxView(props: InboxViewProps = {}): React.ReactElement {
+function InboxViewInner(props: InboxViewProps = {}): React.ReactElement {
   const scrollToIndexRef = useRef<((index: number) => void) | null>(null);
   const clearReadPreviewRef = useRef<(() => void) | null>(null);
   const handleRequestClearReadPreview = useCallback(() => {
@@ -529,5 +536,13 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
         />
       </div>
     </WorkspaceLayout>
+  );
+}
+
+export function InboxView(props: InboxViewProps = {}): React.ReactElement {
+  return (
+    <HotkeysProvider scope="view:inbox">
+      <InboxViewInner {...props} />
+    </HotkeysProvider>
   );
 }

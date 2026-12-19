@@ -1,8 +1,9 @@
 import type { DocumentId, DocumentSummary, LibraryViewMode } from "@inkade/core";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeAnchorRangeSelection, resolveSelectionAnchor } from "../../lib/selection-range.ts";
-import { useEventListener } from "usehooks-ts";
+import { useInkadeHotkey } from "../../lib/shortcuts.ts";
 import type { AppNavigationAdapter } from "../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
@@ -207,7 +208,16 @@ export function useLibrarySelection({
       studioNav.handleOpenStudioDoc, viewMode,
     ],
   );
-  useEventListener("keydown", handleListKeyDown);
+  const appHotkeys = useAppHotkeys();
+  const baseLibraryHotkeyOpts = { guardMode: "editable" as const, ignoreWhenOverlayOpen: true };
+  useInkadeHotkey(appHotkeys["library-clear-selection"], handleListKeyDown, baseLibraryHotkeyOpts);
+  useInkadeHotkey(appHotkeys["library-display-options"], handleListKeyDown, baseLibraryHotkeyOpts);
+  useInkadeHotkey(appHotkeys["library-next"], handleListKeyDown, baseLibraryHotkeyOpts);
+  useInkadeHotkey("ArrowDown", handleListKeyDown, baseLibraryHotkeyOpts);
+  useInkadeHotkey(appHotkeys["library-prev"], handleListKeyDown, baseLibraryHotkeyOpts);
+  useInkadeHotkey("ArrowUp", handleListKeyDown, baseLibraryHotkeyOpts);
+  useInkadeHotkey(appHotkeys["library-select-toggle"], handleListKeyDown, baseLibraryHotkeyOpts);
+  useInkadeHotkey(appHotkeys["library-open"], handleListKeyDown, baseLibraryHotkeyOpts);
 
   return {
     selectedDocId, setSelectedDocId, activeCursorDocId,

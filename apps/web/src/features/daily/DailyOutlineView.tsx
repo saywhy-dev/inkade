@@ -11,6 +11,7 @@ import {
   resolveUserFacingError,
 } from "@inkade/ui";
 import { CalendarIcon } from "@inkade/ui/icons";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useEffect } from "react";
 import { VoiceCaptureBar } from "../../components/VoiceCaptureBar.tsx";
@@ -40,7 +41,7 @@ import { useDailyWorkspace } from "./useDailyWorkspace.ts";
 
 export type { DailyOutlineViewProps, DailyViewMode, DailyViewUrlState };
 
-export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.ReactElement {
+function DailyOutlineViewInner(props: DailyOutlineViewProps = {}): React.ReactElement {
   useKatexStylesheet();
   const embedded = Boolean(props.embedded);
   const setDailyBodyMounted = useWorkspaceShellStore((s) => s.setDailyBodyMounted);
@@ -264,5 +265,13 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
     >
       {body}
     </WorkspaceLayout>
+  );
+}
+
+export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.ReactElement {
+  return (
+    <HotkeysProvider scope="view:daily">
+      <DailyOutlineViewInner {...props} />
+    </HotkeysProvider>
   );
 }

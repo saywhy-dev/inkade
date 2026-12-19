@@ -1,4 +1,5 @@
 import { isTaskCompleted, type TaskId, type TaskRecord } from "@inkade/core";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useCallback, useMemo, useRef } from "react";
 import { computeAnchorRangeSelection } from "../../../lib/selection-range.ts";
@@ -8,7 +9,7 @@ import {
   isHotkeyRecorderActive,
   isImeEvent,
   isSuppressedBySequencePrefix,
-  useAppShortcut,
+  useInkadeHotkey,
 } from "../../../lib/shortcuts.ts";
 import type { DispatchAdeTarget } from "../../shell/DispatchAdeDialog.tsx";
 
@@ -229,33 +230,47 @@ export function useTasksBatchAndKeyboard({
     onOpenQuickAdd();
   }, [onOpenQuickAdd]);
 
-  useAppShortcut({
+  const appHotkeys = useAppHotkeys();
+  const baseHotkeyOpts = {
     enabled: keyboardEnabled,
-    ignoreTargets: "editable",
+    guardMode: "editable" as const,
     ignoreWhenOverlayOpen: true,
-    shouldHandle: (event) =>
+    shouldHandle: (event: KeyboardEvent) =>
       !event.metaKey && !event.ctrlKey && !event.altKey && dispatchTarget === null,
-    onKeyDown: (event) => {
-      handleTasksKeydownShortcut(event, {
-        isReadOnly,
-        visibleOrderedTasks,
-        dispatchTarget,
-        whenOpenTaskId,
-        effectiveSelectedTaskId,
-        selectedBatchSize: selectedBatchIds.size,
-        clearBatchSelection,
-        focusQuickAdd,
-        setSelectedTaskId,
-        scrollRowIntoView,
-        onToggleComplete,
-        handleToggleBatchSelect,
-        setWhenOpenTaskId,
-        setDispatchTarget,
-        onJumpToContext,
-        onOpenDetail,
-      });
-    },
-  });
+  };
+  const fireKeydown = (event: KeyboardEvent): void => {
+    handleTasksKeydownShortcut(event, {
+      isReadOnly,
+      visibleOrderedTasks,
+      dispatchTarget,
+      whenOpenTaskId,
+      effectiveSelectedTaskId,
+      selectedBatchSize: selectedBatchIds.size,
+      clearBatchSelection,
+      focusQuickAdd,
+      setSelectedTaskId,
+      scrollRowIntoView,
+      onToggleComplete,
+      handleToggleBatchSelect,
+      setWhenOpenTaskId,
+      setDispatchTarget,
+      onJumpToContext,
+      onOpenDetail,
+    });
+  };
+  useInkadeHotkey(appHotkeys["tasks-clear-selection"], fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey(appHotkeys["tasks-quick-add"], fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey(appHotkeys["tasks-next"], fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey("ArrowDown", fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey(appHotkeys["tasks-prev"], fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey("ArrowUp", fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey(appHotkeys["tasks-toggle-complete"], fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey("X", fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey("Shift+X", fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey(appHotkeys["tasks-when"], fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey(appHotkeys["tasks-dispatch"], fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey(appHotkeys["tasks-open-details"], fireKeydown, baseHotkeyOpts);
+  useInkadeHotkey("Shift+Enter", fireKeydown, baseHotkeyOpts);
 
   const selectedItemsList = useMemo(
     () => allTasks.filter((item) => selectedBatchIds.has(item.id)),

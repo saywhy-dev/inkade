@@ -32,7 +32,13 @@ import { BookmarkIcon, ChatIcon, CopyIcon, SparklesIcon } from "@inkade/ui/icons
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeAnchorRangeSelection, resolveSelectionAnchor } from "../../lib/selection-range.ts";
-import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
+import {
+  hasActiveOverlayInDom,
+  isEditableEventTarget,
+  isHotkeyRecorderActive,
+  isImeEvent,
+  isSuppressedBySequencePrefix,
+} from "../../lib/shortcuts.ts";
 import { canResetEmptyKind, resolveEmptyKind } from "../shell/empty-state-resolver.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import {
@@ -309,6 +315,8 @@ function useCommentsFeedSelection({
       if (
         event.key !== "Escape" ||
         isImeEvent(event) ||
+        isHotkeyRecorderActive() ||
+        isSuppressedBySequencePrefix(event) ||
         hasActiveOverlayInDom() ||
         isEditableEventTarget(event.target)
       ) {

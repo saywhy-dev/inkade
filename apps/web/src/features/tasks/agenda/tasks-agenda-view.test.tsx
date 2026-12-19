@@ -31,7 +31,7 @@ function click(el: Element | null | undefined): void {
 
 function pressKey(key: string, options: KeyboardEventInit = {}): void {
   act(() => {
-    window.dispatchEvent(
+    document.body.dispatchEvent(
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }),
     );
   });
@@ -93,7 +93,7 @@ describe("TasksAgendaView assembly", () => {
         tasks={[task]}
         todayDate={TODAY}
       />,
-      { client, queryClient, container: harness.container },
+      { client, queryClient, container: harness.container, hotkeyScopes: ["shell", "workspace", "view:agenda"] },
     );
     return dashboard;
   }
@@ -285,7 +285,7 @@ describe("TasksAgendaView assembly", () => {
         tasks={[mondayTask]}
         todayDate={TODAY}
       />,
-      { client, queryClient, container: harness.container },
+      { client, queryClient, container: harness.container, hotkeyScopes: ["shell", "workspace", "view:agenda"] },
     );
 
     const toolbar = harness.container.querySelector<HTMLElement>('[data-testid="agenda-toolbar"]')!;

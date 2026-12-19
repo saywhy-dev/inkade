@@ -2,6 +2,7 @@ import type { DocumentId, EntityCommentId, SpaceId } from "@inkade/core";
 import type { MarginaliaStatusFilter } from "@inkade/editor/core";
 import { useInkadeDocument } from "@inkade/sdk/react";
 import { FloatingBulkActionBar } from "@inkade/ui";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -280,7 +281,7 @@ function LibraryPdfFileInput({
   );
 }
 
-export function DocumentListView(props: DocumentListViewProps = {}): React.ReactElement {
+function DocumentListViewInner(props: DocumentListViewProps = {}): React.ReactElement {
   const scrollToDocIdRef = useRef<((docId: DocumentId) => void) | null>(null);
   const studioScrollRef = useRef<HTMLDivElement>(null);
   const listScrollRef = useRef<HTMLDivElement>(null);
@@ -473,5 +474,13 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
       </div>
     </WorkspaceLayout>
     </DocumentAnnotationUiProvider>
+  );
+}
+
+export function DocumentListView(props: DocumentListViewProps = {}): React.ReactElement {
+  return (
+    <HotkeysProvider scope="view:library">
+      <DocumentListViewInner {...props} />
+    </HotkeysProvider>
   );
 }

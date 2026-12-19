@@ -33,6 +33,7 @@ import {
   useUserPreferences,
 } from "../features/shell/preferences-store.ts";
 import { usePersistedPaneWidth } from "../features/shell/use-persisted-pane-width.ts";
+import { SearchShortcutOwnerProvider } from "../features/shell/SearchShortcutOwnerContext.tsx";
 import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { useWebSyncActions, WorkspaceSyncOverlays } from "../features/sync/index.ts";
@@ -354,7 +355,8 @@ function AppShellInner(): React.ReactElement {
         <PreferencesServerSyncBridge />
         <TaskReminderPollerHost enabled={!embedConfig.embed && !embedConfig.readonly} />
         <HotkeysProvider scope="workspace">
-          <div className={cn("inkade-shell-root flex h-svh w-full overflow-hidden text-foreground", isInsetDesktop ? "bg-[var(--studio-ground,var(--sidebar))] lg:p-1.5" : "bg-background")}>
+          <SearchShortcutOwnerProvider>
+            <div className={cn("inkade-shell-root flex h-svh w-full overflow-hidden text-foreground", isInsetDesktop ? "bg-[var(--studio-ground,var(--sidebar))] lg:p-1.5" : "bg-background")}>
             <AppShellSidebarChrome
               hideMobileNav={embedConfig.hideMobileNav} hideSidebar={embedConfig.hideSidebar} isDesktop={isDesktop}
               isInsetDesktop={isInsetDesktop} isSettingsRoute={isSettingsRoute} mobileNavOpen={mobileNavOpen}
@@ -381,6 +383,7 @@ function AppShellInner(): React.ReactElement {
             onToggleRightRail={handleToggleRightRail} onToggleSettingsModal={() => setSettingsModalOpen((prev) => !prev)}
             pathname={pathname} searchStr={searchStr} sidebarCollapsed={sidebarCollapsed}
           />
+          </SearchShortcutOwnerProvider>
         </HotkeysProvider>
         <ShellDialogsRegistry
           unsavedBlocker={{
