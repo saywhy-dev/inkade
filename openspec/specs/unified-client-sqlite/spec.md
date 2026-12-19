@@ -61,3 +61,10 @@ The SQLite FTS5 index SHALL expose `searchEnriched` joining `local_replica_fts` 
 #### Scenario: Empty, aborted, or empty-space-scope search fails closed without full-table scan
 - **WHEN** the caller passes an aborted `AbortSignal`, an empty `spaceIds: []` scope intersection, or a punctuation-only query with no FTS tokens, or checks whether local synced entities exist
 - **THEN** the search immediately rejects on abort or returns `[]` on empty scope/tokens without executing a full-table replica scan, and empty-replica detection uses O(1) `SELECT 1 ... LIMIT 1` (`hasAnyEntities`) instead of listing all workspace entities
+
+### Requirement: Offline Local FTS5 Indexing for Outline Documents
+Local SQLite replica hydration SHALL aggregate live `outline_node` plain text into each parent outline document's `local_replica_fts` row using post-merge page state (handling both node-first and document-first pagination, daily placeholder reparents, and local optimistic edits) with a bounded text cap and deletion-safe `searchDeletes` for trashed or hidden parents.
+
+#### Scenario: Offline search matches outline text across pagination orders without resurrecting deleted docs
+- **WHEN** an outline document and its `outline_node` items sync in either node-first or document-first page order, or an outline node arrives in the same pull page that trashes or deletes its parent document
+- **THEN** live outline documents match node-body queries in `searchEnriched` (resolving cleanly to the parent outline document), editing or deleting a node updates the index, and trashed, `system_hidden`, or deleted parent documents emit `searchDeletes` and are never resurrected into `local_replica_fts`
