@@ -11,6 +11,12 @@ const WORKSPACE_TS_FILES = [
   "apps/**/*.{ts,tsx,mts,cts}",
 ];
 
+const ALL_TYPECHECKED_TS_FILES = [
+  ...WORKSPACE_TS_FILES,
+  "scripts/**/*.{ts,tsx,mts,cts}",
+  "e2e/**/*.{ts,tsx,mts,cts}",
+];
+
 const UI_I18N_FILES = [
   "packages/ui/src/**/*.{ts,tsx}",
   "packages/editor/src/**/*.{ts,tsx}",
@@ -56,7 +62,7 @@ export default [
   },
   ...tseslint.configs.recommendedTypeChecked.map((cfg) => ({
     ...cfg,
-    files: WORKSPACE_TS_FILES,
+    files: ALL_TYPECHECKED_TS_FILES,
   })),
   {
     files: WORKSPACE_TS_FILES,
@@ -161,6 +167,8 @@ export default [
       "inkade-arch/no-app-n-plus-one-search": "error",
       "inkade-arch/no-mobile-hot-path-secure-token": "error",
       "inkade-arch/no-router-react-lazy": "error",
+      "inkade-arch/no-as-never": "error",
+      "inkade-arch/no-constant-true-type-predicate": "error",
       "boundaries/dependencies": [
         "error",
         {
@@ -818,18 +826,6 @@ export default [
     },
   },
   // Scripts lint config (allow node:/bun: and CLI console output; enforce strict TS hygiene)
-  ...tseslint.configs.recommendedTypeChecked.map((cfg) => ({
-    ...cfg,
-    files: ["scripts/**/*.{ts,tsx,mts,cts}"],
-    languageOptions: {
-      ...(cfg.languageOptions ?? {}),
-      parserOptions: {
-        ...(cfg.languageOptions?.parserOptions ?? {}),
-        project: "./tsconfig.scripts.json",
-        tsconfigRootDir: import.meta.dirname,
-      },
-    },
-  })),
   {
     files: ["scripts/**/*.{ts,tsx,mts,cts}"],
     languageOptions: {
@@ -837,6 +833,9 @@ export default [
         project: "./tsconfig.scripts.json",
         tsconfigRootDir: import.meta.dirname,
       },
+    },
+    plugins: {
+      "inkade-arch": inkadeArchitecturePlugin,
     },
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
@@ -859,6 +858,8 @@ export default [
         },
       ],
       "no-nested-ternary": "error",
+      "inkade-arch/no-as-never": "error",
+      "inkade-arch/no-constant-true-type-predicate": "error",
     },
   },
   {
@@ -882,18 +883,6 @@ export default [
     },
   },
   // E2E Playwright lint config
-  ...tseslint.configs.recommendedTypeChecked.map((cfg) => ({
-    ...cfg,
-    files: ["e2e/**/*.{ts,tsx,mts,cts}"],
-    languageOptions: {
-      ...(cfg.languageOptions ?? {}),
-      parserOptions: {
-        ...(cfg.languageOptions?.parserOptions ?? {}),
-        project: "./tsconfig.e2e.json",
-        tsconfigRootDir: import.meta.dirname,
-      },
-    },
-  })),
   {
     files: ["e2e/**/*.{ts,tsx,mts,cts}"],
     languageOptions: {
@@ -901,6 +890,9 @@ export default [
         project: "./tsconfig.e2e.json",
         tsconfigRootDir: import.meta.dirname,
       },
+    },
+    plugins: {
+      "inkade-arch": inkadeArchitecturePlugin,
     },
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
@@ -922,6 +914,8 @@ export default [
           minimumDescriptionLength: 8,
         },
       ],
+      "inkade-arch/no-skipped-or-focused-tests": "error",
+      "inkade-arch/no-constant-true-type-predicate": "error",
       "no-restricted-syntax": [
         "error",
         {
@@ -935,25 +929,19 @@ export default [
           message:
             "Do not swallow Playwright visibility/click failures with .catch(() => false/{}); assert state deterministically instead.",
         },
-        {
-          selector:
-            "CallExpression[callee.object.name=/^(test|describe)$/][callee.property.name='only']",
-          message: "Do not commit focused .only() E2E tests.",
-        },
       ],
     },
   },
   // Permanent anti-rot hygiene rules for unit/integration tests
   {
     files: ["packages/**/*.test.{ts,tsx}", "apps/**/*.test.{ts,tsx}", "scripts/**/*.test.{ts,tsx}"],
+    plugins: {
+      "inkade-arch": inkadeArchitecturePlugin,
+    },
     rules: {
+      "inkade-arch/no-skipped-or-focused-tests": "error",
       "no-restricted-syntax": [
         "error",
-        {
-          selector:
-            "CallExpression[callee.object.name=/^(test|it|describe)$/][callee.property.name='only']",
-          message: "Do not commit focused .only() tests.",
-        },
         {
           selector:
             "CallExpression[callee.object.name='Bun'][callee.property.name='spawnSync'][arguments.0.type='ArrayExpression'][arguments.0.elements.0.value='bun'][arguments.0.elements.1.value='-e']",
@@ -976,11 +964,6 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
-        {
-          selector:
-            "CallExpression[callee.object.name=/^(test|it|describe)$/][callee.property.name='only']",
-          message: "Do not commit focused .only() tests.",
-        },
         {
           selector:
             "CallExpression[callee.object.name='Bun'][callee.property.name='spawnSync'][arguments.0.type='ArrayExpression'][arguments.0.elements.0.value='bun'][arguments.0.elements.1.value='-e']",

@@ -132,6 +132,44 @@ type PeekRouterLike = AnyRouter & {
   readonly __store?: { readonly subscribe?: (cb: () => void) => () => void } | undefined;
 };
 
+export interface RouterLocationSnapshot {
+  readonly pathname?: string | undefined;
+  readonly search?: Readonly<Record<string, unknown>> | undefined;
+  readonly searchStr?: string | undefined;
+}
+
+export type RouterSearchUpdater = (
+  prev: Record<string, unknown> | undefined,
+) => Record<string, unknown>;
+
+export interface DynamicRouterNavigationOptions {
+  readonly to: string;
+  readonly params?: Readonly<Record<string, string>> | undefined;
+  readonly search?: Readonly<Record<string, unknown>> | RouterSearchUpdater | undefined;
+  readonly replace?: boolean | undefined;
+}
+
+/**
+ * Single typed adapter encapsulating TanStack Router's route-union generic mismatch
+ * so shell components never scatter `as never` casts.
+ */
+export function readOptionalRouterLocation(
+  router: AnyRouter | null,
+): RouterLocationSnapshot | undefined {
+  return router?.state.location as never;
+}
+
+export function navigateRouterDynamic(
+  router: AnyRouter,
+  options: DynamicRouterNavigationOptions,
+): Promise<void> {
+  const normalizedOptions =
+    typeof options.search === "function"
+      ? { ...options, search: options.search }
+      : options;
+  return Promise.resolve(router.navigate(normalizedOptions as never));
+}
+
 function readPeekRawFromRouterLocation(
   location:
     | {
@@ -178,12 +216,12 @@ export function useOptionalRouterPeekLocation(): {
   );
   const pathname = useSyncExternalStore(
     subscribe,
-    () => (router?.state.location as { readonly pathname?: string } | undefined)?.pathname ?? "",
+    () => readOptionalRouterLocation(router)?.pathname ?? "",
     () => "",
   );
   const peekRaw = useSyncExternalStore(
     subscribe,
-    () => readPeekRawFromRouterLocation(router?.state.location as never),
+    () => readPeekRawFromRouterLocation(readOptionalRouterLocation(router)),
     () => undefined,
   );
   return { router, pathname, peekRaw };
@@ -196,13 +234,14 @@ export function useAppNavigation(): AppNavigationAdapter {
     if (!router) return null;
     return {
       openDocument: (documentId) => {
-        const loc = router.state.location as
-          | { readonly pathname?: string; readonly searchStr?: string }
-          | undefined;
+        const loc = readOptionalRouterLocation(router);
         captureActiveRouteSnapshots(
           loc?.pathname ? buildRouteRestoreKey(loc.pathname, loc.searchStr ?? "") : undefined,
         );
-        void router.navigate({ to: "/docs/$docId", params: { docId: documentId } } as never);
+        void navigateRouterDynamic(router, {
+          to: "/docs/$docId",
+          params: { docId: documentId },
+        });
       },
     };
   }, [router]);
@@ -215,19 +254,17 @@ export function useAppNavigation(): AppNavigationAdapter {
 
   return useMemo<AppNavigationAdapter>(() => {
     const navigate = (
-      opts: Record<string, unknown>,
+      opts: DynamicRouterNavigationOptions,
       navigationMeta?: { readonly captureSnapshot?: boolean | undefined },
     ): void => {
       if (!router) return;
       if (navigationMeta?.captureSnapshot !== false) {
-        const loc = router.state.location as
-          | { readonly pathname?: string; readonly searchStr?: string }
-          | undefined;
+        const loc = readOptionalRouterLocation(router);
         captureActiveRouteSnapshots(
           loc?.pathname ? buildRouteRestoreKey(loc.pathname, loc.searchStr ?? "") : undefined,
         );
       }
-      void router.navigate(opts as never);
+      void navigateRouterDynamic(router, opts);
     };
 
     const resolveActiveDailyView = (): DailyViewMode | undefined => {
@@ -389,33 +426,27 @@ export function useAppNavigation(): AppNavigationAdapter {
         useWorkspaceShellStore
           .getState()
           .queuePeekStackSync(isSiblingSwitch ? "replace" : "push", documentId, pathname, anchor);
-        void router.navigate({
+        void navigateRouterDynamic(router, {
           to: ".",
-          search: ((prev: Record<string, unknown> | undefined) => ({
+          search: (prev) => ({
             ...(prev ?? {}),
             peek: formatSidePeekDocParam(documentId),
-          })) as never,
+          }),
           replace: isSiblingSwitch,
-        } as never);
+        });
       },
       closeSidePeek: () => {
         if (!router) return;
-        const location = router.state.location as
-          | {
-              readonly search?: Readonly<Record<string, unknown>> | undefined;
-              readonly searchStr?: string | undefined;
-            }
-          | undefined;
+        const location = readOptionalRouterLocation(router);
         if (!readPeekRawFromRouterLocation(location)) {
           useWorkspaceShellStore.getState().clearPeekStack();
           return;
         }
-        void router.navigate({
+        void navigateRouterDynamic(router, {
           to: ".",
-          search: ((prev: Record<string, unknown> | undefined) =>
-            stripSidePeekFromSearch(prev)) as never,
+          search: (prev) => stripSidePeekFromSearch(prev),
           replace: true,
-        } as never);
+        });
       },
     };
   }, [insideSidePeek, router]);

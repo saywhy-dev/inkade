@@ -113,6 +113,21 @@ export interface I18nReferenceIndex {
   readonly dynamicPrefixes: Set<string>;
 }
 
+export const MIN_DYNAMIC_I18N_PREFIX_LENGTH = 6;
+const VALID_DYNAMIC_I18N_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9_-]*(?:\.[a-zA-Z0-9_-]*)+$/;
+
+/**
+ * Only clean dotted i18n namespace template prefixes of at least 6 characters (e.g.
+ * `settings.`, `command.`, `ns.dyn`) may keep catalog keys alive dynamically. Single-character,
+ * dotless, leading-dot, whitespace/newline, SQL/HTML, or short namespace templates fail closed.
+ */
+export function isValidDynamicI18nPrefix(prefix: string): boolean {
+  return (
+    prefix.length >= MIN_DYNAMIC_I18N_PREFIX_LENGTH &&
+    VALID_DYNAMIC_I18N_PREFIX_RE.test(prefix)
+  );
+}
+
 function extractStringRefsFromAst(
   filePath: string,
   text: string,
@@ -128,8 +143,8 @@ function extractStringRefsFromAst(
       literals.add(node.text);
     } else if (
       collectDynamicPrefixes &&
-      (ts.isTemplateExpression(node) || ts.isTemplateLiteralTypeNode(node)) &&
-      node.head.text.length > 0
+      ts.isTemplateExpression(node) &&
+      isValidDynamicI18nPrefix(node.head.text)
     ) {
       dynamicPrefixes.add(node.head.text);
     }
@@ -142,18 +157,20 @@ function extractStringRefsFromAst(
  * Collect every string and template literal in the given sources, then decide
  * which i18n leaf keys are never referenced. A key counts as referenced when
  *   1. some literal equals it exactly (`t("common.save")`, key tables, `<Trans i18nKey>`), or
- *   2. its static template prefix matches (`t(` + "`common.kind${kind}`" + `)`).
- * Both rules only ever keep keys, so a live key can never be reported unused.
+ *   2. its static dotted template prefix (length >= 6) matches (`t(` + "`common.kind${kind}`" + `)`).
  */
 export function findUnusedKeys(
   keys: Iterable<string>,
   index: I18nReferenceIndex,
 ): string[] {
+  const validPrefixes = [...index.dynamicPrefixes].filter((prefix) =>
+    isValidDynamicI18nPrefix(prefix),
+  );
   const unused: string[] = [];
   for (const key of keys) {
     if (index.literals.has(key)) continue;
     let referenced = false;
-    for (const prefix of index.dynamicPrefixes) {
+    for (const prefix of validPrefixes) {
       if (key.startsWith(prefix)) {
         referenced = true;
         break;
@@ -254,7 +271,8 @@ function main(): void {
 
   console.log(
     `i18n check passed: ${keyCount} keys verified symmetrically across zh-CN and en-US, ` +
-      `0 unused keys, 0 copy-style violations (${LOCALE_STYLE_RULES.length} rules).`,
+      `0 unused keys, ` +
+      `0 copy-style violations (${LOCALE_STYLE_RULES.length} rules).`,
   );
 }
 

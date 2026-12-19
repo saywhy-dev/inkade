@@ -1,7 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, type Stats } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import {
+  auditBundleDirectoryParity,
+  buildBundleDirectoryManifest,
+  sha256Hex,
+  type BundleFileDigest,
+} from "../apps/mobile/scripts/mobile-editor-bundle-contract.ts";
 import {
   runCommandStep,
   type CommandResult,
@@ -54,7 +59,7 @@ export const ARTIFACT_MANIFEST: readonly ArtifactManifestEntry[] = [
     critical: "dist/ade-plugins",
   },
   {
-    id: "mobile-web-dist",
+    id: "mobile-editor-dist",
     path: "apps/mobile/assets/web-dist",
     critical: "apps/mobile/assets/web-dist/index.html",
     verifyLabel: "verify:mobile-editor (assets)",
@@ -294,10 +299,6 @@ function statSyncSafe(path: string): Stats | null {
   }
 }
 
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
 function listBridgeFiles(root: string): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
@@ -356,64 +357,24 @@ export function auditAdePluginsCliParity(repoRoot: string = REPO_ROOT): Artifact
   return { passed: errors.length === 0, errors, checked: bridges.length };
 }
 
-export interface ArtifactDirectoryManifestEntry {
-  readonly path: string;
-  readonly sha256: string;
-  readonly bytes: number;
-}
-
 export interface ArtifactDirectoryManifest {
   readonly root: string;
-  readonly entries: readonly ArtifactDirectoryManifestEntry[];
+  readonly entries: readonly BundleFileDigest[];
   /** SHA-256 over the sorted `path\0sha256` lines: one comparable digest per directory. */
   readonly digest: string;
 }
 
 /**
- * Full-file content manifest for a directory artifact: every file's relative path, byte length
- * and SHA-256. W1-G OBS-5 was open because only the newest mtime was compared, so two directories
- * with the same file count and a fresh index.html could drift silently.
+ * Full-file content manifest for a directory artifact, delegating hashing and digest assembly to
+ * `mobile-editor-bundle-contract.ts` so there is a single SHA-256 manifest implementation.
  */
 export function buildArtifactDirectoryManifest(
   repoRoot: string,
   relRoot: string,
-  maxDepth = 8,
 ): ArtifactDirectoryManifest | null {
-  const root = resolve(repoRoot, relRoot);
-  if (!existsSync(root)) return null;
-  const entries: ArtifactDirectoryManifestEntry[] = [];
-  const walk = (current: string, depth: number): void => {
-    let dirEntries;
-    try {
-      dirEntries = readdirSync(current, { withFileTypes: true });
-    } catch {
-      // intentional-fallback: unreadable artifact subdirectory is reported by digest mismatch
-      return;
-    }
-    for (const entry of dirEntries) {
-      if (entry.isDirectory() && IGNORED_ARTIFACT_SCAN_DIRS.has(entry.name)) continue;
-      const full = join(current, entry.name);
-      if (entry.isDirectory()) {
-        if (depth < maxDepth) walk(full, depth + 1);
-        continue;
-      }
-      let bytes: Buffer;
-      try {
-        bytes = readFileSync(full);
-      } catch {
-        continue;
-      }
-      entries.push({
-        path: relative(root, full).replace(/\\/g, "/"),
-        sha256: sha256Hex(bytes),
-        bytes: bytes.byteLength,
-      });
-    }
-  };
-  walk(root, 0);
-  entries.sort((a, b) => a.path.localeCompare(b.path));
-  const digest = sha256Hex(Buffer.from(entries.map((e) => `${e.path}\0${e.sha256}`).join("\n")));
-  return { root: relRoot, entries, digest };
+  const manifest = buildBundleDirectoryManifest(resolve(repoRoot, relRoot));
+  if (!manifest) return null;
+  return { root: relRoot, entries: manifest.entries, digest: manifest.digest };
 }
 
 /**
@@ -440,16 +401,15 @@ export interface ArtifactDirectoryParityAudit {
 
 export function auditMobileEditorAssetParity(
   repoRoot: string = REPO_ROOT,
-  maxDepth = 8,
 ): ArtifactDirectoryParityAudit {
   const errors: string[] = [];
   const pairs: Array<ArtifactDirectoryParityAudit["pairs"][number]> = [];
   let checkedFiles = 0;
 
   for (const pair of MOBILE_EDITOR_ASSET_PAIRS) {
-    const source = buildArtifactDirectoryManifest(repoRoot, pair.source, maxDepth);
-    const copy = buildArtifactDirectoryManifest(repoRoot, pair.copy, maxDepth);
-    if (!source && !copy) {
+    const sourceAbs = resolve(repoRoot, pair.source);
+    const copyAbs = resolve(repoRoot, pair.copy);
+    if (!existsSync(sourceAbs) && !existsSync(copyAbs)) {
       pairs.push({
         id: pair.id,
         source: pair.source,
@@ -460,52 +420,18 @@ export function auditMobileEditorAssetParity(
       });
       continue;
     }
-    if (!source || !copy) {
-      const present = source ? pair.source : pair.copy;
-      const missing = source ? pair.copy : pair.source;
-      errors.push(`${pair.id}: ${present} exists but ${missing} is missing (W1-G OBS-5 asset drift)`);
-      pairs.push({
-        id: pair.id,
-        source: pair.source,
-        copy: pair.copy,
-        sourceDigest: source?.digest ?? null,
-        copyDigest: copy?.digest ?? null,
-        fileCount: source?.entries.length ?? copy?.entries.length ?? 0,
-      });
-      continue;
-    }
-    checkedFiles += source.entries.length;
+    const audit = auditBundleDirectoryParity(sourceAbs, copyAbs);
+    checkedFiles += audit.checkedFiles;
     pairs.push({
       id: pair.id,
       source: pair.source,
       copy: pair.copy,
-      sourceDigest: source.digest,
-      copyDigest: copy.digest,
-      fileCount: source.entries.length,
+      sourceDigest: audit.expectedDigest,
+      copyDigest: audit.actualDigest,
+      fileCount: audit.checkedFiles,
     });
-    if (source.entries.length !== copy.entries.length) {
-      errors.push(
-        `${pair.id}: ${pair.source} has ${source.entries.length} file(s) but ${pair.copy} has ${copy.entries.length}`,
-      );
-    }
-    const copyByPath = new Map(copy.entries.map((entry) => [entry.path, entry]));
-    const sourcePaths = new Set(source.entries.map((entry) => entry.path));
-    for (const entry of source.entries) {
-      const mirror = copyByPath.get(entry.path);
-      if (!mirror) {
-        errors.push(`${pair.id}: ${pair.copy} is missing ${entry.path}`);
-        continue;
-      }
-      if (mirror.sha256 !== entry.sha256) {
-        errors.push(
-          `${pair.id}: ${entry.path} sha256=${mirror.sha256} != source ${entry.sha256} (W1-G OBS-5 asset drift)`,
-        );
-      }
-    }
-    for (const entry of copy.entries) {
-      if (!sourcePaths.has(entry.path)) {
-        errors.push(`${pair.id}: ${pair.copy} has unexpected stale file ${entry.path}`);
-      }
+    for (const error of audit.errors) {
+      errors.push(`${pair.id}: ${error} (W1-G OBS-5 asset drift)`);
     }
   }
 
@@ -530,10 +456,58 @@ export function planArtifactChecks(rootDir: string = REPO_ROOT): readonly Artifa
   return plans;
 }
 
+export interface ArtifactCliOptions {
+  readonly strictFreshness: boolean;
+  readonly requiredFreshIds: ReadonlySet<string>;
+}
+
+export type ArtifactCliParseResult =
+  | { readonly ok: true; readonly options: ArtifactCliOptions }
+  | { readonly ok: false; readonly error: string };
+
+const KNOWN_ARTIFACT_IDS = new Set(ARTIFACT_MANIFEST.map((entry) => entry.id));
+
+export function parseArtifactCliArgs(argv: readonly string[]): ArtifactCliParseResult {
+  let strictFreshness = false;
+  const requiredFreshIds = new Set<string>();
+  const addIds = (raw: string): string | null => {
+    const ids = raw
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean);
+    if (ids.length === 0) return "--require-fresh requires a non-empty comma-separated list of artifact IDs.";
+    const unknown = ids.filter((id) => !KNOWN_ARTIFACT_IDS.has(id));
+    if (unknown.length > 0) {
+      return `--require-fresh received unknown artifact ID(s): ${unknown.join(", ")} (valid: ${[...KNOWN_ARTIFACT_IDS].join(", ")}).`;
+    }
+    for (const id of ids) requiredFreshIds.add(id);
+    return null;
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? "";
+    if (arg === "--strict-freshness") {
+      strictFreshness = true;
+    } else if (arg.startsWith("--require-fresh=")) {
+      const error = addIds(arg.slice("--require-fresh=".length));
+      if (error) return { ok: false, error };
+    } else if (arg === "--require-fresh") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("-")) {
+        return { ok: false, error: "--require-fresh requires a non-empty comma-separated list of artifact IDs." };
+      }
+      const error = addIds(next);
+      if (error) return { ok: false, error };
+      i += 1;
+    }
+  }
+  return { ok: true, options: { strictFreshness, requiredFreshIds } };
+}
+
 export async function runArtifactChecks(
   rootDir: string = REPO_ROOT,
   runner: (spec: CommandSpec) => Promise<CommandResult> = runCommandStep,
   strictFreshness = false,
+  requiredFreshIds: ReadonlySet<string> = new Set(),
 ): Promise<boolean> {
   let passed = true;
   for (const plan of planArtifactChecks(rootDir)) {
@@ -584,16 +558,30 @@ export async function runArtifactChecks(
 
   const freshness = auditArtifactFreshness(rootDir);
   for (const item of freshness) {
-    console.log(`[check:artifacts] ${item.status.toUpperCase()} ${item.id}: ${item.detail}`);
-    if (strictFreshness && item.status !== "fresh") passed = false;
+    const mustBeFresh = strictFreshness || requiredFreshIds.has(item.id);
+    if (mustBeFresh && item.status !== "fresh") {
+      console.error(`[check:artifacts] FAIL ${item.status.toUpperCase()} ${item.id} (required fresh): ${item.detail}`);
+      passed = false;
+    } else {
+      console.log(`[check:artifacts] ${item.status.toUpperCase()} ${item.id}: ${item.detail}`);
+    }
   }
 
   return passed;
 }
 
 if (import.meta.main) {
-  const strictFreshness = process.argv.includes("--strict-freshness");
-  const passed = await runArtifactChecks(REPO_ROOT, runCommandStep, strictFreshness);
+  const parsed = parseArtifactCliArgs(process.argv.slice(2));
+  if (!parsed.ok) {
+    console.error(`[check:artifacts] FAIL: ${parsed.error}`);
+    process.exit(1);
+  }
+  const passed = await runArtifactChecks(
+    REPO_ROOT,
+    runCommandStep,
+    parsed.options.strictFreshness,
+    parsed.options.requiredFreshIds,
+  );
   if (!passed) {
     console.error(
       "[check:artifacts] FAIL: an artifact violated its verification, hash, or freshness contract.",

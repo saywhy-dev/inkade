@@ -4,6 +4,7 @@ import { controlFlowRules } from "./rules-control-flow.ts";
 import { hygieneRules } from "./rules-hygiene.ts";
 import { layoutRules } from "./rules-layout.ts";
 import { reactRules } from "./rules-react.ts";
+import { testAndTypeRules } from "./rules-test-and-types.ts";
 import { uiPrimitiveRules } from "./rules-ui-primitives.ts";
 
 export const inkadeArchitecturePlugin = {
@@ -19,5 +20,6 @@ export const inkadeArchitecturePlugin = {
     ...layoutRules,
     ...controlFlowRules,
     ...uiPrimitiveRules,
+    ...testAndTypeRules,
   },
 };

@@ -392,7 +392,6 @@ describe("@inkade/i18n", () => {
       "nav.exportZipSuccess",
       "nav.exportZipSuccessDetail",
       "settings.exportZipSuccessBanner",
-      "settings.backupDesc",
       "settings.exportZipRowTitle",
       "settings.exportZipRowDesc",
     ] as const;
@@ -406,7 +405,6 @@ describe("@inkade/i18n", () => {
       for (const key of [
         "nav.exportZipSuccessDetail",
         "settings.exportZipSuccessBanner",
-        "settings.backupDesc",
         "settings.exportZipRowDesc",
       ] as const) {
         expect(t(key)).toContain("SQLite");

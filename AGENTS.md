@@ -11,7 +11,7 @@
 5. **双引擎与结构化写入**：`outline` 通过稳定 `nodeId` 增量操作变更，禁止整篇文本覆写丢失 `AdeThreadBinding`；`article`/`clip` 以干净 Markdown 为 canonical，更新留 revision 快照，用 ```` ```inkade-task ```` 嵌块（`packages/editor/task-embed`）引用一等 `TaskRecord`，禁止影子正则任务表。Markdown 扩展单一源 `ARTICLE_MARKDOWN_EXTENSIONS` 由编辑器与自动往返测试共用，不得输出旧 emoji/`sourceEngine` 标记。
 6. **ADE 无关内核**：domain、API transport、UI 模块与 embed 协议保持宿主中立（`packages/*`、`apps/*`）。宿主插件（Cursor/Claude Code/Codex/OpenCode 等）在独立仓库或 `dist/ade-plugins` 清单中通过 `/mcp`、Web embed + `inkade.embed.v1` 或 `@inkade/ade-kit` + `@inkade/sdk/react` 消费。
 7. **强制 i18n**：`packages/ui`、`packages/editor`、`packages/editor-host`、`apps/{web,clipper,desktop,mobile}` 所有用户可见文案（JSX text、placeholder、title、aria-label、label、description、Toast）必须走 `@inkade/i18n`（`useInkadeTranslation` / `t(...)`）；禁止硬编码中英文、locale 分支双语或 `labelZh`/`labelEn` 旁路字段；`zh-CN`/`en-US` 必须 100% key 对称（`bun run lint`、`bun run check:i18n`）。
-8. **结构健康**：逻辑文件 `<= 1000` 行（声明式字典/SVG 目录豁免），`apps/mobile/app/**` 路由壳 `<= 220` 行，函数圈复杂度 `<= 35`；旧 400L/120L/8-hook 墙已退役。`SIZE_EXEMPT_FILES` 为空。
+8. **结构健康**：逻辑文件软墙 `<= 1000` 行 / 硬顶 `HARD_CAP_LOGIC_FILE_LINES = 1500` 行（声明式字典/SVG 目录豁免），`apps/mobile/app/**` 路由壳 `<= 220` 行，函数圈复杂度软墙 `<= 35` / 硬顶 `HARD_CAP_CC = 60`（存量 22 函数冻结在 `LEGACY_HIGH_COMPLEXITY_FREEZE_LIST`）；`intentionalFallbackCatches` 单调只降不升（禁新增自由文本 `intentional-fallback:` 注释，改用 `ignoreExpectedError(err, reasonCode)`），`asNeverEscapes <= 3`（禁将 `as never` 转为 `as unknown as`，禁恒 `true` 类型谓词体）。旧 400L/120L/8-hook 墙已退役。`SIZE_EXEMPT_FILES` 为空。
 9. **内核结构**：禁 legacy DDL/shim 列；9 张多态表必须由 `objects(type_id,id)` 复合 FK `ON DELETE CASCADE`（含 `object_blobs`），零 `entity_roots` / `attachments` / `entity_attachments` 残留，`PRAGMA foreign_key_check=0`；跨实体标签重命名必须原子覆盖 `entity_tags`、saved view 与 API token `tagAllowlist`；`search_fts` 10 列（7 `UNINDEXED`）。孤儿 GC 为单 SQL 零正文表扫描并保护活跃与可恢复回收站对象（`objects.deleted_at IS NULL`）；`BlobProcessorRegistry` 严格在 `kernel.withTx` 之外执行。由 `check:orphans`、`check:fts-schema` 与行为测试守护。
 10. **棘轮只收紧**：`HEALTH_RATCHET_CEILINGS`、`DEFAULT_COVERAGE_THRESHOLDS`、`DEFAULT_MUTATION_TARGETS`、`MAX_MCP_TOOL_COUNT<=42`（现役 MCP 工具 `40`、`ID_PREFIXES` 49 个）只有收紧没有放宽；已迁移目录/靶标须显式标记 `retired: true` + `replacedBy` 等强替代校验（旧路径必须已删除且替代项满足原阈值）；`check:ratchet-lock` 对比 `--base-ref`（默认 `HEAD`）与工作树，支持 `--ci-auto` / `--require-distinct-base` 拒绝缺失或自比基线。
 11. **同构性能防腐蚀四铁律**：(a) `.dependency-cruiser.cjs` `apps-sync-via-runtime-coordinator` + ESLint `no-restricted-imports` 禁止 `apps/{web,mobile}` 直接 import `ObjectReplicaController` 绕开 `SyncRuntimeCoordinator`；(b) `packages/sdk/src/react/replica/synced-entity-registry.ts` `SYNCED_ENTITY_CACHE_REGISTRY`（TS 穷举 `satisfies Record<...>`）为在线 Replica-First 白名单与 Delta 活性/非活性（`refetchType: "none"`）水合唯一事实源；(c) ESLint `inkade-arch/{no-app-n-plus-one-search,no-mobile-hot-path-secure-token,no-router-react-lazy}` 禁止双端搜索 N+1、Mobile 热路径裸调 `getSecureToken()`/`loadCredentials()` 与 `apps/web/src/router*` 使用 `React.lazy`/`lazy`/`lazyNamed`；(d) 客户端量化性能预算回归单测纳入 `bun run test` 常驻守护。
@@ -77,7 +77,7 @@ bun run check:i18n      # 双语 key/插值对称
 bun run check:motion    # UI 动效令牌
 bun run check:css-tokens # CSS token 契约与 skin 隔离
 bun run check:icons     # 5 图标包语义对称与懒加载隔离
-bun run check:test-hygiene # 禁 skip/only/todo 与 E2E waitForTimeout
+bun run check:test-hygiene # 新建测试禁考古命名；skip/only/todo/skipIf/waitForTimeout/bun-e 统一由 ESLint 守护
 bun run check:mcp-ssot  # MCP 工具/handler 1:1、40/42 工具、49 ID 前缀
 bun run check:knip      # 未列出/未解析依赖硬失败；files<=1、deadExports=0（零死导出）
 bun run check:deps      # 零循环、层边界、MPL 隔离

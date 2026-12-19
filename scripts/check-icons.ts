@@ -1,11 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as ts from "typescript";
-import { walkFiles } from "./lib/fs-walk.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
-const FORBIDDEN_DIRECT_IMPORT_RE =
-  /from\s+["'](?:@solar-icons\/react|lucide-react|@phosphor-icons\/react|pixelarticons)(?:\/[^"']*)?["']/;
 
 function unwrapExpression(expr: ts.Expression): ts.Expression {
   let current = expr;
@@ -208,31 +205,6 @@ export function auditIcons(repoRoot: string): IconAuditResult {
     }
   }
 
-  // 5. Verify zero raw third-party icon library imports outside packs/** and apps/mobile/**
-  for (const rootRel of ["packages", "apps"]) {
-    const absRoot = path.join(repoRoot, rootRel);
-    if (!fs.existsSync(absRoot)) continue;
-    const files = walkFiles(absRoot, {
-      rootDir: repoRoot,
-      extensions: [".ts", ".tsx"],
-      relativePaths: true,
-    });
-    for (const rel of files) {
-      if (
-        rel.startsWith("packages/ui/src/icons/packs/") ||
-        rel.startsWith("apps/mobile/")
-      ) {
-        continue;
-      }
-      const txt = fs.readFileSync(path.join(repoRoot, rel), "utf8");
-      if (FORBIDDEN_DIRECT_IMPORT_RE.test(txt)) {
-        errors.push(
-          `Direct third-party icon import forbidden in ${rel}; import from "@inkade/ui/icons" instead.`,
-        );
-      }
-    }
-  }
-
   return {
     errors,
     packCount: packIds.length,
@@ -250,6 +222,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   console.log(
-    `[check:icons] passed: ${result.packCount} packs x ${result.iconCount} semantic icons verified (100% key-symmetric, zero direct imports).`,
+    `[check:icons] passed: ${result.packCount} packs x ${result.iconCount} semantic icons verified (100% key-symmetric, lazy-pack isolation intact).`,
   );
 }

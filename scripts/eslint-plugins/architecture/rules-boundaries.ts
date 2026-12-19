@@ -1,3 +1,5 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AstNodeLike, EslintRuleContext, EslintRuleModule } from "./ast-utils.ts";
 import {
   getContextFilename,
@@ -7,6 +9,32 @@ import {
   normalizePath,
   unwrapExpr,
 } from "./ast-utils.ts";
+
+const RULE_REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const ALLOWLISTED_ICON_PATH_RE = /^(?:packages\/ui\/src\/icons\/packs\/|apps\/mobile\/)/;
+
+function toRepoRelativePath(context: EslintRuleContext, filename: string): string {
+  if (!filename || filename === "<input>") return filename;
+  const cwd = (context as { readonly cwd?: string }).cwd;
+  let candidate = filename;
+  if (!path.isAbsolute(filename)) {
+    candidate = cwd
+      ? path.resolve(cwd, filename)
+      : path.posix.normalize(normalizePath(filename).replace(/^\.\//, ""));
+  }
+  if (!path.isAbsolute(candidate)) return candidate;
+  const relFromRepo = normalizePath(path.relative(RULE_REPO_ROOT, candidate));
+  if (!relFromRepo.startsWith("../") && relFromRepo !== "..") {
+    return relFromRepo;
+  }
+  if (cwd) {
+    const relFromCwd = normalizePath(path.relative(cwd, candidate));
+    if (!relFromCwd.startsWith("../") && relFromCwd !== "..") {
+      return relFromCwd;
+    }
+  }
+  return relFromRepo;
+}
 
 export const boundaryRules: Record<string, EslintRuleModule> = {
   "no-reexport-shim": {
@@ -385,27 +413,59 @@ export const boundaryRules: Record<string, EslintRuleModule> = {
       },
     },
     create(context: EslintRuleContext) {
-      const normalized = normalizePath(getContextFilename(context));
-      if (
-        /(?:^|\/)packages\/ui\/src\/icons\/packs\//.test(normalized) ||
-        /(?:^|\/)apps\/mobile\//.test(normalized)
-      ) {
+      const repoRelative = toRepoRelativePath(context, getContextFilename(context));
+      if (ALLOWLISTED_ICON_PATH_RE.test(repoRelative)) {
         return {};
       }
       const FORBIDDEN_ICON_LIB_RE =
         /^(?:@solar-icons\/react|lucide-react|@phosphor-icons\/react|pixelarticons)(?:\/|$)/;
 
+      const checkSourceNode = (source: AstNodeLike | null | undefined): void => {
+        const unwrapped = unwrapExpr(source);
+        if (!unwrapped) return;
+        let specifier: string | null = null;
+        if (unwrapped.type === "Literal" && typeof unwrapped.value === "string") {
+          specifier = unwrapped.value;
+        } else if (unwrapped.type === "TemplateLiteral") {
+          const exprs = (unwrapped.expressions as readonly AstNodeLike[] | undefined) ?? [];
+          const quasis = (unwrapped.quasis as readonly AstNodeLike[] | undefined) ?? [];
+          if (exprs.length === 0 && quasis.length > 0) {
+            specifier = quasis
+              .map((q) => ((q.value as { cooked?: string; raw?: string } | undefined)?.cooked ?? ""))
+              .join("");
+          }
+        }
+        if (specifier !== null && FORBIDDEN_ICON_LIB_RE.test(specifier)) {
+          context.report({
+            node: unwrapped,
+            messageId: "directIconImport",
+            data: { source: specifier },
+          });
+        }
+      };
+
       return {
         ImportDeclaration(node: AstNodeLike) {
-          const source = node.source as AstNodeLike | undefined;
-          if (source?.type !== "Literal" || typeof source.value !== "string") return;
-          if (FORBIDDEN_ICON_LIB_RE.test(source.value)) {
-            context.report({
-              node: source,
-              messageId: "directIconImport",
-              data: { source: source.value },
-            });
+          checkSourceNode(node.source as AstNodeLike | undefined);
+        },
+        ExportNamedDeclaration(node: AstNodeLike) {
+          checkSourceNode(node.source as AstNodeLike | undefined);
+        },
+        ExportAllDeclaration(node: AstNodeLike) {
+          checkSourceNode(node.source as AstNodeLike | undefined);
+        },
+        ImportExpression(node: AstNodeLike) {
+          checkSourceNode(node.source as AstNodeLike | undefined);
+        },
+        CallExpression(node: AstNodeLike) {
+          const callee = unwrapExpr(node.callee as AstNodeLike | undefined);
+          if (callee?.type === "Identifier" && callee.name === "require") {
+            const args = (node.arguments as readonly AstNodeLike[] | undefined) ?? [];
+            if (args.length >= 1) checkSourceNode(args[0]);
           }
+        },
+        TSExternalModuleReference(node: AstNodeLike) {
+          checkSourceNode(node.expression as AstNodeLike | undefined);
         },
       };
     },

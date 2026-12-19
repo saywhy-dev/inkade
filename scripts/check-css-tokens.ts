@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import postcss, { type Root } from "postcss";
 import * as ts from "typescript";
-import { walkFiles } from "./lib/fs-walk.ts";
+import { normalizePosixPath, walkFiles } from "./lib/fs-walk.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 
@@ -98,28 +99,115 @@ function parseSkinIdsFromSource(skinTsx: string): string[] | null {
   return found;
 }
 
-function stripCssComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, "");
+function parseCssRoot(
+  css: string,
+  from: string,
+  errors?: string[],
+): Root | null {
+  try {
+    return postcss.parse(css, { from });
+  } catch (err) {
+    if (errors) {
+      errors.push(`${from}: failed to parse CSS (${err instanceof Error ? err.message : String(err)})`);
+    }
+    return null;
+  }
 }
 
-function extractCssImportSpecifiers(css: string): string[] {
-  const stripped = stripCssComments(css);
+function extractCssImportSpecifiers(css: string, from = "input.css"): string[] {
+  const root = parseCssRoot(css, from);
+  if (!root) return [];
   const specifiers: string[] = [];
-  const importRe = /@import\s+(?:url\(\s*)?["']([^"']+)["']\s*\)?[^;]*;/g;
-  for (const match of stripped.matchAll(importRe)) {
-    const specifier = match[1];
+  root.walkAtRules("import", (atRule) => {
+    const match = /^\s*(?:url\(\s*(?:["']([^"']+)["']|([^"')]+?))\s*\)|["']([^"']+)["'])/i.exec(
+      atRule.params,
+    );
+    const specifier = match?.[1] ?? match?.[2]?.trim() ?? match?.[3];
     if (specifier) {
       specifiers.push(specifier);
     }
-  }
+  });
   return specifiers;
 }
 
+function unwrapTsExpression(node: ts.Expression): ts.Expression {
+  let curr = node;
+  while (ts.isParenthesizedExpression(curr) || ts.isAsExpression(curr) || ts.isSatisfiesExpression(curr)) {
+    curr = curr.expression;
+  }
+  return curr;
+}
+
 function getStringLiteralValue(node: ts.Expression): string | null {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    return node.text;
+  const expr = unwrapTsExpression(node);
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+    return expr.text;
   }
   return null;
+}
+
+interface ScannedTsFragment {
+  readonly text: string;
+  readonly line: number;
+}
+
+interface ScannedTsAsset {
+  readonly fragments: readonly ScannedTsFragment[];
+  readonly setPropertyDecls: ReadonlySet<string>;
+  readonly inlineDecls: ReadonlySet<string>;
+}
+
+function scanTsAsset(fileName: string, rawContent: string): ScannedTsAsset {
+  const scriptKind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(fileName, rawContent, ts.ScriptTarget.Latest, true, scriptKind);
+  const fragments: ScannedTsFragment[] = [];
+  const setPropertyDecls = new Set<string>();
+  const inlineDecls = new Set<string>();
+
+  const lineOf = (pos: number): number => sourceFile.getLineAndCharacterOfPosition(pos).line + 1;
+  const pushFragment = (text: string, pos: number): void => {
+    fragments.push({ text, line: lineOf(pos) });
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const firstArg = node.arguments[0];
+      if (node.expression.name.text === "setProperty" && firstArg) {
+        const keyLiteral = getStringLiteralValue(firstArg);
+        if (keyLiteral && keyLiteral.startsWith("--")) {
+          setPropertyDecls.add(keyLiteral);
+        }
+      }
+    }
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      pushFragment(node.text, node.getStart(sourceFile));
+    } else if (ts.isTemplateExpression(node)) {
+      pushFragment(node.head.text, node.head.getStart(sourceFile));
+      for (const span of node.templateSpans) {
+        pushFragment(span.literal.text, span.literal.getStart(sourceFile));
+      }
+    } else if (ts.isPropertyAssignment(node)) {
+      let nameText: string | null = null;
+      if (
+        ts.isIdentifier(node.name) ||
+        ts.isStringLiteral(node.name) ||
+        ts.isNoSubstitutionTemplateLiteral(node.name)
+      ) {
+        nameText = node.name.text;
+      } else if (ts.isComputedPropertyName(node.name)) {
+        nameText = getStringLiteralValue(node.name.expression);
+      }
+      if (nameText && nameText.startsWith("--")) {
+        inlineDecls.add(nameText);
+      }
+    } else if (ts.isJsxText(node)) {
+      pushFragment(node.text, node.getStart(sourceFile));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+
+  return { fragments, setPropertyDecls, inlineDecls };
 }
 
 function findFirstDynamicImportSpecifier(node: ts.Node): string | null {
@@ -356,105 +444,97 @@ export interface CssTokenAuditResult {
   readonly errors: readonly string[];
 }
 
-export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
-  const errors: string[] = [];
+interface AssetScanIndex {
+  readonly tsAssets: ReadonlyMap<string, ScannedTsAsset>;
+  readonly cssRoots: ReadonlyMap<string, Root>;
+  readonly setPropertyByDir: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly getFragments: (file: string) => readonly ScannedTsFragment[];
+}
 
-  // 1. Verify default inkade skin in control-ui.css, lazy skin-loader.ts coverage, and static all-skins.css parity
-  const controlUiCssPath = path.join(repoRoot, "packages/ui/src/control-ui/control-ui.css");
-  const controlUiCss = readOptionalFile(controlUiCssPath);
-  auditSkinCoverage(repoRoot, controlUiCss, errors);
-
-  // 2. Verify inkade semantic bridges exist in the single canonical control-ui.css
-  for (const cssPath of [
-    "packages/ui/src/control-ui/control-ui.css",
-  ]) {
-    const css = readOptionalFile(path.join(repoRoot, cssPath));
-    if (css === null) {
-      errors.push(`Missing required Control UI stylesheet: ${cssPath}`);
-      continue;
-    }
-    for (const token of REQUIRED_INKADE_TOKENS) {
-      if (!css.includes(`${token}:`)) {
-        errors.push(`${cssPath} is missing required bridge token declaration: ${token}`);
-      }
-    }
-  }
-
-  // 3. Forbid semantic *-foreground misuse on non-solid text/icons in app/editor/ui sources
-  const FORBIDDEN_RE = /\b(text-|hover:text-|var\(--)(destructive|info|success|warning)-foreground\b/;
-  for (const root of TSX_SCAN_ROOTS) {
-    for (const file of listAssetFiles(repoRoot, root, true)) {
-      const lines = fs.readFileSync(path.join(repoRoot, file), "utf8").split("\n");
-      lines.forEach((line, idx) => {
-        if (FORBIDDEN_RE.test(line)) {
-          errors.push(`${file}:${idx + 1} uses *-foreground for text/icon; use *-text instead`);
-        }
+function collectCssFragments(root: Root): ScannedTsFragment[] {
+  const fragments: ScannedTsFragment[] = [];
+  root.walkDecls((decl) => {
+    fragments.push({
+      text: `${decl.prop}: ${decl.value}`,
+      line: decl.source?.start?.line ?? 1,
+    });
+  });
+  root.walkAtRules((atRule) => {
+    const lowerName = atRule.name.toLowerCase();
+    if (lowerName === "apply" || lowerName === "supports") {
+      fragments.push({
+        text: atRule.params,
+        line: atRule.source?.start?.line ?? 1,
       });
     }
-  }
+  });
+  return fragments;
+}
 
-  // 4. Verify L1 framework layout/geometry/z-index tokens are declared in tokens.css
-  const tokensCss = readOptionalFile(path.join(repoRoot, "packages/ui/src/theme/tokens.css"));
-  if (tokensCss === null) {
-    errors.push("Missing packages/ui/src/theme/tokens.css");
-  } else {
-    for (const token of REQUIRED_L1_LAYOUT_TOKENS) {
-      if (!tokensCss.includes(`${token}:`)) {
-        errors.push(
-          `packages/ui/src/theme/tokens.css is missing required L1 layout token: ${token}`,
-        );
+function scanAssetsForTokenAudit(repoRoot: string, errors: string[]): AssetScanIndex {
+  const tsAssets = new Map<string, ScannedTsAsset>();
+  const cssRoots = new Map<string, Root>();
+  const cssFragments = new Map<string, readonly ScannedTsFragment[]>();
+  const setPropertyByDir = new Map<string, Set<string>>();
+
+  for (const root of TSX_SCAN_ROOTS) {
+    for (const file of listAssetFiles(repoRoot, root, true)) {
+      if (tsAssets.has(file) || cssRoots.has(file)) continue;
+      const rawContent = fs.readFileSync(path.join(repoRoot, file), "utf8");
+      if (file.endsWith(".css")) {
+        const parsed = parseCssRoot(rawContent, file, errors);
+        if (parsed) {
+          cssRoots.set(file, parsed);
+          cssFragments.set(file, collectCssFragments(parsed));
+        }
+        continue;
+      }
+      const scanned = scanTsAsset(file, rawContent);
+      tsAssets.set(file, scanned);
+      if (scanned.setPropertyDecls.size > 0) {
+        const dirKey = path.posix.dirname(normalizePosixPath(file));
+        let dirSet = setPropertyByDir.get(dirKey);
+        if (!dirSet) {
+          dirSet = new Set<string>();
+          setPropertyByDir.set(dirKey, dirSet);
+        }
+        for (const prop of scanned.setPropertyDecls) dirSet.add(prop);
       }
     }
   }
 
-  // 5. Forbid skin stylesheets from declaring/overriding --inkade-* or --z-* L1 tokens
-  const SKIN_L1_DECL_RE = /(--inkade-[a-z0-9-]+|--z-[a-z0-9-]+)\s*:/i;
-  for (const skinFile of listAssetFiles(repoRoot, "packages/ui/src/vendor/skins")) {
-    if (!skinFile.endsWith(".css")) continue;
-    const lines = fs.readFileSync(path.join(repoRoot, skinFile), "utf8").split("\n");
-    lines.forEach((line, idx) => {
-      const match = line.match(SKIN_L1_DECL_RE);
-      if (match) {
-        errors.push(
-          `${skinFile}:${idx + 1} declares L1 token "${match[1]}"; skins must not override L1 --inkade-* / --z-* tokens (declare exclusively in packages/ui/src/theme/tokens.css)`,
-        );
-      }
-    });
-  }
+  return {
+    tsAssets,
+    cssRoots,
+    setPropertyByDir,
+    getFragments: (file: string): readonly ScannedTsFragment[] => {
+      const tsAsset = tsAssets.get(file);
+      if (tsAsset) return tsAsset.fragments;
+      return cssFragments.get(file) ?? [];
+    },
+  };
+}
 
-  // 6. Forbid control-ui.css from shadowing L1 --inkade-* layout or --z-* tokens declared in tokens.css
-  if (controlUiCss !== null) {
-    const controlUiLines = controlUiCss.split("\n");
-    controlUiLines.forEach((line, idx) => {
-      const match = line.match(SKIN_L1_DECL_RE);
-      if (!match) return;
-      const tokenName = match[1]!;
-      const isAllowedBridge = ALLOWED_CONTROL_UI_BRIDGE_PREFIXES.some((prefix) =>
-        tokenName.startsWith(prefix),
-      );
-      if (!isAllowedBridge) {
-        errors.push(
-          `packages/ui/src/control-ui/control-ui.css:${idx + 1} shadows L1 token "${tokenName}"; keep L1 --inkade-* geometry and --z-* exclusively in packages/ui/src/theme/tokens.css`,
-        );
-      }
-    });
-  }
+function collectDeclaredCustomProps(root: Root, out: Set<string>): void {
+  root.walkDecls((decl) => {
+    if (decl.prop.startsWith("--")) {
+      out.add(decl.prop);
+    }
+  });
+}
 
-  // 7. Verify all referenced --radius-*, --shadow-*, --z-*, --duration-*, --ease-*, --inkade-* tokens are declared
-  const TOKEN_AUTHORITY_FILES = [
+function collectDeclaredAuthorityTokens(repoRoot: string): Set<string> {
+  const tokenAuthorityFiles = [
     ...listAssetFiles(repoRoot, "packages/ui/src/theme").filter((f) => f.endsWith(".css")),
     ...listAssetFiles(repoRoot, "packages/ui/src/control-ui").filter((f) => f.endsWith(".css")),
     "apps/web/src/index.css",
   ];
   const declaredTokens = new Set<string>();
-  const DECL_RE = /(--[a-z0-9-]+)\s*:/gi;
-  for (const rel of TOKEN_AUTHORITY_FILES) {
+  for (const rel of tokenAuthorityFiles) {
     const full = path.join(repoRoot, rel);
     if (!fs.existsSync(full)) continue;
-    const content = fs.readFileSync(full, "utf8");
-    for (const m of content.matchAll(DECL_RE)) {
-      declaredTokens.add(m[1]!);
-    }
+    const root = parseCssRoot(fs.readFileSync(full, "utf8"), rel);
+    if (root) collectDeclaredCustomProps(root, declaredTokens);
   }
   const cuThemeCandidates = [
     path.join(repoRoot, "packages/ui/node_modules/@ctrl-ui/react/dist/styles/theme.css"),
@@ -462,72 +542,160 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
   ];
   for (const candidate of cuThemeCandidates) {
     if (!fs.existsSync(candidate)) continue;
-    const content = fs.readFileSync(candidate, "utf8");
-    for (const m of content.matchAll(DECL_RE)) {
-      declaredTokens.add(m[1]!);
-    }
+    const root = parseCssRoot(fs.readFileSync(candidate, "utf8"), candidate);
+    if (root) collectDeclaredCustomProps(root, declaredTokens);
   }
+  return declaredTokens;
+}
 
+function auditUndeclaredTokenRefs(
+  repoRoot: string,
+  assets: AssetScanIndex,
+  declaredTokens: ReadonlySet<string>,
+  errors: string[],
+): void {
+  // Scoped setProperty tracking: only declarations in the same file or same directory may satisfy a ref.
   const GUARDED_TOKEN_REF_RE =
     /var\(\s*(--(?:radius|shadow|z|duration|ease|inkade)-[a-z0-9-]+)\s*(?:,|\))/g;
-  const SET_PROPERTY_DECL_RE = /setProperty\(\s*["'](--[a-z0-9-]+)["']/gi;
   for (const root of TSX_SCAN_ROOTS) {
-    const rootFiles = listAssetFiles(repoRoot, root, true);
-    const rootSetPropertyDecls = new Set<string>();
-    const fileContents = new Map<string, string>();
-    for (const file of rootFiles) {
-      const rawContent = fs.readFileSync(path.join(repoRoot, file), "utf8");
-      fileContents.set(file, rawContent);
-      for (const m of rawContent.matchAll(SET_PROPERTY_DECL_RE)) {
-        if (m[1]) rootSetPropertyDecls.add(m[1]);
+    for (const file of listAssetFiles(repoRoot, root, true)) {
+      const dirKey = path.posix.dirname(normalizePosixPath(file));
+      const localDecls = new Set<string>(assets.setPropertyByDir.get(dirKey) ?? []);
+      const tsAsset = assets.tsAssets.get(file);
+      if (tsAsset) {
+        for (const decl of tsAsset.inlineDecls) localDecls.add(decl);
+      } else {
+        const cssRoot = assets.cssRoots.get(file);
+        if (cssRoot) collectDeclaredCustomProps(cssRoot, localDecls);
       }
-    }
-    for (const [file, rawContent] of fileContents) {
-      const fileLocalDecls = new Set<string>(rootSetPropertyDecls);
-      for (const m of rawContent.matchAll(DECL_RE)) {
-        fileLocalDecls.add(m[1]!);
-      }
-      const lines = rawContent.split("\n");
-      lines.forEach((line, idx) => {
-        for (const m of line.matchAll(GUARDED_TOKEN_REF_RE)) {
-          const token = m[1]!;
-          if (!declaredTokens.has(token) && !fileLocalDecls.has(token)) {
+      for (const fragment of assets.getFragments(file)) {
+        for (const m of fragment.text.matchAll(GUARDED_TOKEN_REF_RE)) {
+          const token = m[1];
+          if (token && !declaredTokens.has(token) && !localDecls.has(token)) {
             errors.push(
-              `${file}:${idx + 1} references undeclared CSS token "${token}"; declare it in packages/ui/src/theme/tokens.css or use an existing semantic token (e.g. --radius-control, --radius-card, --radius-panel)`,
+              `${file}:${fragment.line} references undeclared CSS token "${token}"; declare it in packages/ui/src/theme/tokens.css or use an existing semantic token (e.g. --radius-control, --radius-card, --radius-panel)`,
             );
           }
         }
-      });
+      }
     }
   }
+}
+
+export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
+  const errors: string[] = [];
+
+  // 1. Verify default inkade skin in control-ui.css, lazy skin-loader.ts coverage, and static all-skins.css parity
+  const controlUiRel = "packages/ui/src/control-ui/control-ui.css";
+  const controlUiCss = readOptionalFile(path.join(repoRoot, controlUiRel));
+  const controlUiRoot =
+    controlUiCss !== null ? parseCssRoot(controlUiCss, controlUiRel, errors) : null;
+  auditSkinCoverage(repoRoot, controlUiCss, errors);
+
+  // 2. Verify inkade semantic bridges exist in the single canonical control-ui.css (comments ignored via PostCSS AST)
+  if (controlUiRoot === null) {
+    if (controlUiCss === null) {
+      errors.push(`Missing required Control UI stylesheet: ${controlUiRel}`);
+    }
+  } else {
+    const controlUiProps = new Set<string>();
+    collectDeclaredCustomProps(controlUiRoot, controlUiProps);
+    for (const token of REQUIRED_INKADE_TOKENS) {
+      if (!controlUiProps.has(token)) {
+        errors.push(`${controlUiRel} is missing required bridge token declaration: ${token}`);
+      }
+    }
+  }
+
+  // Pre-scan assets once: PostCSS AST for CSS, TS AST literal/property/call extraction for TS/TSX
+  const assets = scanAssetsForTokenAudit(repoRoot, errors);
+
+  // 3. Forbid semantic *-foreground misuse on non-solid text/icons in app/editor/ui sources
+  const FORBIDDEN_RE = /\b(text-|hover:text-|var\(--)(destructive|info|success|warning)-foreground\b/;
+  for (const root of TSX_SCAN_ROOTS) {
+    for (const file of listAssetFiles(repoRoot, root, true)) {
+      for (const fragment of assets.getFragments(file)) {
+        if (FORBIDDEN_RE.test(fragment.text)) {
+          errors.push(`${file}:${fragment.line} uses *-foreground for text/icon; use *-text instead`);
+        }
+      }
+    }
+  }
+
+  // 4. Verify L1 framework layout/geometry/z-index tokens are declared in tokens.css (comments ignored via PostCSS AST)
+  const tokensRel = "packages/ui/src/theme/tokens.css";
+  const tokensCss = readOptionalFile(path.join(repoRoot, tokensRel));
+  if (tokensCss === null) {
+    errors.push(`Missing ${tokensRel}`);
+  } else {
+    const tokensRoot = parseCssRoot(tokensCss, tokensRel, errors);
+    if (tokensRoot) {
+      const tokenProps = new Set<string>();
+      collectDeclaredCustomProps(tokensRoot, tokenProps);
+      for (const token of REQUIRED_L1_LAYOUT_TOKENS) {
+        if (!tokenProps.has(token)) {
+          errors.push(`${tokensRel} is missing required L1 layout token: ${token}`);
+        }
+      }
+    }
+  }
+
+  // 5. Forbid skin stylesheets from declaring/overriding --inkade-* or --z-* L1 tokens (comments ignored via PostCSS AST)
+  const SKIN_L1_PROP_RE = /^(?:--inkade-[a-z0-9-]+|--z-[a-z0-9-]+)$/i;
+  for (const skinFile of listAssetFiles(repoRoot, "packages/ui/src/vendor/skins")) {
+    if (!skinFile.endsWith(".css")) continue;
+    const skinRoot = parseCssRoot(fs.readFileSync(path.join(repoRoot, skinFile), "utf8"), skinFile, errors);
+    skinRoot?.walkDecls((decl) => {
+      if (SKIN_L1_PROP_RE.test(decl.prop)) {
+        errors.push(
+          `${skinFile}:${decl.source?.start?.line ?? 1} declares L1 token "${decl.prop}"; skins must not override L1 --inkade-* / --z-* tokens (declare exclusively in packages/ui/src/theme/tokens.css)`,
+        );
+      }
+    });
+  }
+
+  // 6. Forbid control-ui.css from shadowing L1 --inkade-* layout or --z-* tokens declared in tokens.css
+  controlUiRoot?.walkDecls((decl) => {
+    if (!SKIN_L1_PROP_RE.test(decl.prop)) return;
+    const isAllowedBridge = ALLOWED_CONTROL_UI_BRIDGE_PREFIXES.some((prefix) =>
+      decl.prop.startsWith(prefix),
+    );
+    if (!isAllowedBridge) {
+      errors.push(
+        `${controlUiRel}:${decl.source?.start?.line ?? 1} shadows L1 token "${decl.prop}"; keep L1 --inkade-* geometry and --z-* exclusively in packages/ui/src/theme/tokens.css`,
+      );
+    }
+  });
+
+  // 7. Verify all referenced --radius-*, --shadow-*, --z-*, --duration-*, --ease-*, --inkade-* tokens are declared
+  auditUndeclaredTokenRefs(repoRoot, assets, collectDeclaredAuthorityTokens(repoRoot), errors);
 
   // 8. Forbid thick/colored left-border card stripes (e.g. border-l-4, border-l-amber-400, border-l-primary/40)
   const FORBIDDEN_LEFT_STRIPE_RE =
     /\b(?:border-l-[348]|border-l-(?:amber|emerald|sky|blue|rose|red|green|yellow|orange|purple|violet|teal|cyan|pink|primary|warning|success|destructive|info)(?:-[0-9]+|\/[0-9]+)?)\b|border-left:\s*[3-9]px\s+solid\s+var\(--accent/;
   for (const root of ["apps/web/src", "packages/editor/src", "packages/editor-host/src"] as const) {
     for (const file of listAssetFiles(repoRoot, root, true)) {
-      const lines = fs.readFileSync(path.join(repoRoot, file), "utf8").split("\n");
-      lines.forEach((line, idx) => {
-        const m = line.match(FORBIDDEN_LEFT_STRIPE_RE);
+      for (const fragment of assets.getFragments(file)) {
+        const m = fragment.text.match(FORBIDDEN_LEFT_STRIPE_RE);
         if (m) {
           errors.push(
-            `${file}:${idx + 1} uses forbidden left-border stripe "${m[0]}"; use uniform 1px border + subtle color dot/badge instead`,
+            `${file}:${fragment.line} uses forbidden left-border stripe "${m[0]}"; use uniform 1px border + subtle color dot/badge instead`,
           );
         }
-      });
+      }
     }
   }
 
   // 9. The calendar surface must never reintroduce decorative left-edge stripes: every event is a
   //    uniform-rim pill, and a left stripe breaks that silhouette next to the completion checkbox.
-  const calendarThemeCss = readOptionalFile(
-    path.join(repoRoot, "packages/ui/src/theme/fullcalendar.css"),
-  );
+  const calendarRel = "packages/ui/src/theme/fullcalendar.css";
+  const calendarThemeCss = readOptionalFile(path.join(repoRoot, calendarRel));
   if (calendarThemeCss !== null) {
-    maskCssCommentsPreserveLines(calendarThemeCss).split("\n").forEach((line, idx) => {
-      if (/(?<![-\w])border-left\s*:/i.test(line)) {
+    const calendarRoot = parseCssRoot(calendarThemeCss, calendarRel, errors);
+    calendarRoot?.walkDecls((decl) => {
+      if (decl.prop.toLowerCase() === "border-left") {
         errors.push(
-          `packages/ui/src/theme/fullcalendar.css:${idx + 1} declares a left-edge stripe; calendar pills use one uniform 1px rim (and a color dot) instead`,
+          `${calendarRel}:${decl.source?.start?.line ?? 1} declares a left-edge stripe; calendar pills use one uniform 1px rim (and a color dot) instead`,
         );
       }
     });
@@ -550,8 +718,11 @@ const REQUIRED_BODY_BADGE_COLORS = [
   "pink",
 ] as const;
 
-function maskCssCommentsPreserveLines(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+function ruleHasDecl(rule: import("postcss").Rule, propName: string): boolean {
+  const expected = propName.toLowerCase();
+  return rule.nodes.some(
+    (node) => node.type === "decl" && node.prop.toLowerCase() === expected,
+  );
 }
 
 function auditSkinCardBadgeAndTiming(repoRoot: string, errors: string[]): void {
@@ -560,49 +731,60 @@ function auditSkinCardBadgeAndTiming(repoRoot: string, errors: string[]): void {
     ...listAssetFiles(repoRoot, "packages/ui/src/vendor/skins", true),
   ].filter((file) => file.endsWith(".css"));
 
-  const skinCssByGroup = new Map<string, string>();
+  const skinRulesByGroup = new Map<string, import("postcss").Rule[]>();
   for (const file of skinFiles) {
-    const masked = maskCssCommentsPreserveLines(fs.readFileSync(path.join(repoRoot, file), "utf8"));
+    const cssRoot = parseCssRoot(fs.readFileSync(path.join(repoRoot, file), "utf8"), file, errors);
+    if (!cssRoot) continue;
     const groupKey = file.startsWith("packages/ui/src/vendor/skins/")
       ? (file.split("/")[4] ?? file)
       : file;
-    skinCssByGroup.set(groupKey, `${skinCssByGroup.get(groupKey) ?? ""}\n${masked}`);
+    let groupRules = skinRulesByGroup.get(groupKey);
+    if (!groupRules) {
+      groupRules = [];
+      skinRulesByGroup.set(groupKey, groupRules);
+    }
 
-    masked.split("\n").forEach((line, idx) => {
-      if (/--cui-card-border-width\s*:\s*0(?:px|rem|em)?\s*;/i.test(line)) {
+    cssRoot.walkDecls((decl) => {
+      if (
+        decl.prop.toLowerCase() === "--cui-card-border-width" &&
+        /^0(?:px|rem|em)?$/i.test(decl.value.trim())
+      ) {
         errors.push(
-          `${file}:${idx + 1} sets --cui-card-border-width to 0; preserve visible card rim (>= 1px) so cards stay bounded with shadow-none`,
+          `${file}:${decl.source?.start?.line ?? 1} sets --cui-card-border-width to 0; preserve visible card rim (>= 1px) so cards stay bounded with shadow-none`,
         );
       }
     });
 
-    for (const ruleMatch of masked.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const selector = ruleMatch[1] ?? "";
-      const body = ruleMatch[2] ?? "";
+    cssRoot.walkRules((rule) => {
+      groupRules.push(rule);
+      const selector = rule.selector;
       if (
         selector.includes('[data-control-family="badge"]') &&
         selector.includes('[data-variant="default"]') &&
         !selector.includes("[data-color=") &&
         !selector.includes('[data-control-family="app-shell-corner"]') &&
-        /--cui-badge-background\s*:/.test(body)
+        ruleHasDecl(rule, "--cui-badge-background")
       ) {
-        const lineNo = masked.slice(0, ruleMatch.index ?? 0).split("\n").length;
         errors.push(
-          `${file}:${lineNo} overrides --cui-badge-background on [data-variant="default"] without [data-color=...], breaking primary/semantic badge contrast`,
+          `${file}:${rule.source?.start?.line ?? 1} overrides --cui-badge-background on [data-variant="default"] without [data-color=...], breaking primary/semantic badge contrast`,
         );
       }
-    }
+    });
   }
 
-  for (const [skinKey, combinedCss] of skinCssByGroup) {
-    const overridesNeutralBg = /\[data-color="neutral"\]\[data-variant="default"\]\s*\)?\s*\{[^}]*--cui-badge-background\s*:/s.test(
-      combinedCss,
+  for (const [skinKey, rules] of skinRulesByGroup) {
+    const overridesNeutralBg = rules.some(
+      (rule) =>
+        rule.selector.includes('[data-color="neutral"][data-variant="default"]') &&
+        ruleHasDecl(rule, "--cui-badge-background"),
     );
     if (overridesNeutralBg) {
-      const hasPrimaryRule =
-        /\[data-control-family="badge"\][^{}]*\[data-color="primary"\]\[data-variant="default"\][^{}]*\{[^}]*--cui-badge-foreground\s*:/s.test(
-          combinedCss,
-        );
+      const hasPrimaryRule = rules.some(
+        (rule) =>
+          rule.selector.includes('[data-control-family="badge"]') &&
+          rule.selector.includes('[data-color="primary"][data-variant="default"]') &&
+          ruleHasDecl(rule, "--cui-badge-foreground"),
+      );
       if (!hasPrimaryRule) {
         errors.push(
           `skin "${skinKey}" customizes [data-color="neutral"][data-variant="default"] badge background without pairing [data-color="primary"][data-variant="default"] foreground/background rules`,
@@ -617,9 +799,15 @@ function auditSkinCardBadgeAndTiming(repoRoot: string, errors: string[]): void {
   ] as const) {
     const skinCss = readOptionalFile(path.join(repoRoot, relPath));
     if (!skinCss) continue;
+    const skinRoot = parseCssRoot(skinCss, relPath, errors);
+    if (!skinRoot) continue;
+    const selectors: string[] = [];
+    skinRoot.walkRules((rule) => {
+      selectors.push(rule.selector);
+    });
     for (const color of REQUIRED_BODY_BADGE_COLORS) {
       const expected = `[data-skin="${skinName}"] :where([data-control-family="badge"][data-slot="root"][data-color="${color}"][data-variant="default"])`;
-      if (!skinCss.includes(expected)) {
+      if (!selectors.some((sel) => sel.includes(expected))) {
         errors.push(
           `${relPath} must lift [data-color="${color}"][data-variant="default"] badge styling to [data-skin="${skinName}"] root scope`,
         );
@@ -629,14 +817,20 @@ function auditSkinCardBadgeAndTiming(repoRoot: string, errors: string[]): void {
 
   const tokensBaseRel = "packages/ui/src/theme/tokens-base.css";
   const tokensBaseCss = readOptionalFile(path.join(repoRoot, tokensBaseRel)) ?? "";
-  const fastMatch = /--duration-fast\s*:\s*([\d.]+)(ms|s)\s*;/i.exec(stripCssComments(tokensBaseCss));
+  const tokensBaseRoot = parseCssRoot(tokensBaseCss, tokensBaseRel, errors);
+  let fastRaw = "";
   let fastMs = Number.NaN;
-  if (fastMatch?.[1]) {
-    fastMs = fastMatch[2]?.toLowerCase() === "s" ? Number(fastMatch[1]) * 1000 : Number(fastMatch[1]);
-  }
+  tokensBaseRoot?.walkDecls((decl) => {
+    if (decl.prop.toLowerCase() !== "--duration-fast") return;
+    fastRaw = decl.value.trim();
+    const fastMatch = /^([\d.]+)(ms|s)$/i.exec(fastRaw);
+    if (fastMatch?.[1]) {
+      fastMs = fastMatch[2]?.toLowerCase() === "s" ? Number(fastMatch[1]) * 1000 : Number(fastMatch[1]);
+    }
+  });
   if (!Number.isFinite(fastMs) || fastMs > 160) {
     errors.push(
-      `${tokensBaseRel} must keep --duration-fast <= 160ms (found ${fastMatch?.[1] ?? "missing"}${fastMatch?.[2] ?? ""})`,
+      `${tokensBaseRel} must keep --duration-fast <= 160ms (found ${fastRaw || "missing"})`,
     );
   }
 }
@@ -649,7 +843,7 @@ function main(): void {
   }
 
   console.log(
-    "check:css-tokens passed (skin-loader.ts & all-skins.css coverage, L1 --inkade-* lock, skin namespace isolation, inkade bridges, declared token refs, left-stripe ban, and *-text hygiene verified).",
+    "check:css-tokens passed (PostCSS AST parsing, skin-loader.ts & all-skins.css coverage, directory-scoped AST setProperty tracking, L1 --inkade-* lock, skin namespace isolation, inkade bridges, declared token refs, left-stripe ban, and *-text hygiene verified).",
   );
 }
 

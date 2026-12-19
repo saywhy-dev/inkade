@@ -32,8 +32,13 @@ jobs:
           GITHUB_REF: ${{ github.ref }}
         run: bun run check:ratchet-lock --ci-auto
 
-      - name: Run all 16 static governance gates (licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema, ratchet-lock)
-        run: bun run check:static
+      - name: Run 15 static governance gates (licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema; ratchet-lock enforced above)
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+          GITHUB_REF: ${{ github.ref }}
+        run: bun run check:static -- --skip-ratchet-lock --ci-auto
 
       - name: Lint
         run: bun run lint
@@ -53,8 +58,8 @@ jobs:
           BASE_BRANCH: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "$BASE_BRANCH" --depth=1
-          CHANGED=$(git diff --name-only --diff-filter=d "origin/$BASE_BRANCH...HEAD" -- '*.ts' '*.tsx' | tr '\n' ',' || true)
+          git fetch --no-tags origin "$BASE_BRANCH"
+          CHANGED=$(git diff --name-only --diff-filter=d "origin/$BASE_BRANCH...HEAD" -- '*.ts' '*.tsx' | tr '\n' ',')
           if [ -z "$CHANGED" ]; then
             echo "[mutation] no changed TypeScript sources on this PR; nothing to mutate."
             exit 0
@@ -74,6 +79,9 @@ jobs:
 
       - name: Build and verify clipper extension
         run: bun run --filter @inkade/clipper build && bun run --filter @inkade/clipper verify
+
+      - name: Verify built artifact freshness and hash parity
+        run: bun run check:artifacts --require-fresh=ade-plugins,web-dist,cli-dist,mobile-editor-dist,clipper-dist
 
       - name: Run live API/MCP/SSE verification
         run: bun run verify:e2e

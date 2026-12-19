@@ -17,6 +17,9 @@ const REDUCED_MOTION_GUARD_RE =
   /\b(?:reducedMotion|reduceMotion|effectiveReducedMotion|systemReduceMotion|prefersReducedMotion|isReduceMotionEnabled)\b/i;
 const NEGATED_GUARD_RE = /!|\bfalse\b|!==\s*true|!=\s*true/i;
 
+const RN_LAYOUT_DRIVER_COMMENT_RE =
+  /^rn-layout-driver:\s*(?:layout|width|height|flex|padding|margin|border|color|backgroundColor|shadow|elevation|fontSize|lineHeight)\b/;
+
 function hasMeaningfulCommentText(rawComment: string): boolean {
   const cleaned = rawComment
     .replace(/^\/\//, "")
@@ -24,7 +27,7 @@ function hasMeaningfulCommentText(rawComment: string): boolean {
     .replace(/\*\/$/, "")
     .replace(/^\s*\*\s?/gm, "")
     .trim();
-  return cleaned.length >= 4;
+  return RN_LAYOUT_DRIVER_COMMENT_RE.test(cleaned);
 }
 
 function hasMeaningfulCommentRanges(

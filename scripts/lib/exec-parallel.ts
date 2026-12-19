@@ -36,23 +36,38 @@ function terminateActiveChildren(signal: NodeJS.Signals): void {
   }
 }
 
-function ensureSignalHooks(): void {
+function handleProcessSignal(signal: NodeJS.Signals): void {
+  terminateActiveChildren("SIGTERM");
+  setTimeout(() => terminateActiveChildren("SIGKILL"), 1_500).unref();
+  process.exit(signal === "SIGINT" ? 130 : 143);
+}
+
+const onSigint = (): void => {
+  handleProcessSignal("SIGINT");
+};
+
+const onSigterm = (): void => {
+  handleProcessSignal("SIGTERM");
+};
+
+function attachSignalHooks(): void {
   if (signalHooksInstalled) return;
   signalHooksInstalled = true;
-  const onSignal = (signal: NodeJS.Signals): void => {
-    terminateActiveChildren("SIGTERM");
-    setTimeout(() => terminateActiveChildren("SIGKILL"), 1_500).unref();
-    process.exit(signal === "SIGINT" ? 130 : 143);
-  };
-  process.on("SIGINT", () => onSignal("SIGINT"));
-  process.on("SIGTERM", () => onSignal("SIGTERM"));
+  process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onSigterm);
+}
+
+function releaseSignalHooksIfIdle(): void {
+  if (!signalHooksInstalled || activeChildren.size > 0) return;
+  signalHooksInstalled = false;
+  process.off("SIGINT", onSigint);
+  process.off("SIGTERM", onSigterm);
 }
 
 /**
  * Executes a single child command and captures output unless `inheritOutput` is enabled.
  */
 export async function runCommandStep(spec: CommandSpec): Promise<CommandResult> {
-  ensureSignalHooks();
   const startedAt = performance.now();
   const [exe, ...args] = spec.cmd;
   if (!exe) {
@@ -66,6 +81,7 @@ export async function runCommandStep(spec: CommandSpec): Promise<CommandResult> 
       stdio: spec.inheritOutput ? "inherit" : ["ignore", "pipe", "pipe"],
     });
     activeChildren.add(child);
+    attachSignalHooks();
 
     let timedOut = false;
     let settled = false;
@@ -96,6 +112,7 @@ export async function runCommandStep(spec: CommandSpec): Promise<CommandResult> 
 
     const cleanup = (): void => {
       activeChildren.delete(child);
+      releaseSignalHooksIfIdle();
       if (timeoutHandle) clearTimeout(timeoutHandle);
       if (killHandle) clearTimeout(killHandle);
     };

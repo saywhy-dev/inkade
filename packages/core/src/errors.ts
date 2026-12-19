@@ -52,3 +52,26 @@ export class InkadeError extends Error {
 export function isInkadeError(error: unknown): error is InkadeError {
   return error instanceof InkadeError;
 }
+
+export type ExpectedErrorReasonCode =
+  | "storage_unavailable"
+  | "storage_quota"
+  | "abort_cancelled"
+  | "not_found"
+  | "parse_invalid"
+  | "unsupported_platform"
+  | "stream_closed"
+  | "network_offline"
+  | "cleanup_best_effort"
+  | "optimistic_secondary";
+
+/**
+ * Explicitly acknowledges an expected, non-fatal error at a catch boundary using a
+ * closed reason code instead of a free-text fallback comment.
+ */
+export function ignoreExpectedError(
+  _err: unknown,
+  _reasonCode: ExpectedErrorReasonCode,
+): void {
+  // Intentional no-op; the structured reasonCode documents the catch contract.
+}

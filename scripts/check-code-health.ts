@@ -8,22 +8,34 @@
  *   bun run scripts/check-code-health.ts --strict          # zero tolerance + whole-repo ratchet ceilings
  *
  * Every workspace under packages/* and apps/* is scanned. Logic files are
- * capped at 1000 lines (declarative dictionaries/SVG catalogs exempt); mobile route
- * shells at 220 lines. All remaining metrics are only-decreasing ceilings in
- * HEALTH_RATCHET_CEILINGS, so any new silent catch, hardcoded CJK prompt, type-assertion
- * escape, or complexity regression fails `bun run check:health:strict` immediately.
+ * soft-capped at 1000 lines (declarative dictionaries/SVG catalogs exempt) with a
+ * hard ceiling of 1500 lines; mobile route shells at 220 lines; functions are
+ * soft-capped at CC 35 with a hard ceiling of 60. All remaining metrics are
+ * only-decreasing ceilings in HEALTH_RATCHET_CEILINGS, plus MAX_AS_NEVER_ESCAPES = 3,
+ * so any new silent catch, free-text intentional-fallback comment, hardcoded CJK prompt,
+ * type-assertion escape, `as never` escape, or complexity regression fails
+ * `bun run check:health:strict` immediately.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import * as ts from "typescript";
 import { normalizePosixPath, walkFiles } from "./lib/fs-walk.ts";
+import {
+  collectExpectedErrorAuditContext,
+  EXPECTED_ERROR_REASON_CODES,
+  isInertExpectedErrorAliasDeclaration,
+  isInvalidExpectedErrorCallExpr,
+  isTrackedExpectedErrorRef,
+  isValidExpectedErrorCall,
+  type ExpectedErrorAuditContext,
+} from "./lib/expected-error-audit.ts";
+export { EXPECTED_ERROR_REASON_CODES };
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 export const WORKSPACE_ROOTS = ["packages", "apps"] as const;
 const SCAN_DIRS = [...WORKSPACE_ROOTS, "scripts"] as const;
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mjs", ".js"] as const;
-const ENTITY_CHANGED_EVENT = ["entity", "changed"].join(".");
 
 /**
  * No production file is exempt any more. Previously `dispatcher.ts` and
@@ -34,18 +46,51 @@ export const SIZE_EXEMPT_FILES: ReadonlySet<string> = new Set<string>();
 
 /** Hundreds of lines are tolerable, but thousand-line logic files are not. */
 export const hardMaxLogicFileLines = 1000;
+/** Absolute hard ceiling for any non-declarative logic file (zero legacy entries above 1500L). */
+export const HARD_CAP_LOGIC_FILE_LINES = 1500;
 /** Pure declarative data tables (translation dictionaries, icon/SVG catalogs) are data, not business logic. */
 export const DECLARATIVE_DATA_FILE_RE =
   /(?:^|\/)locales\/|(?:^|\/)(?:SiteBrandIcons|BrandIcons)\.tsx$/;
 /**
  * Cyclomatic-complexity ratchet (OPT-02). Functions above this score are counted into an
- * only-decreasing ceiling so a 70-96 score god-function can never reappear unnoticed. The
- * historical worst offenders (`sync-hydrate.ts` 96, `document.repo.ts` 84,
- * `outline-diff-ops.ts` 66) are the Wave R3 paydown target; the ceiling only ever shrinks.
+ * only-decreasing ceiling so a 70-96 score god-function can never reappear unnoticed.
  */
 export const MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35;
+/** Absolute hard ceiling for cyclomatic complexity across every function (zero legacy entries > 60). */
+export const HARD_CAP_CC = 60;
+/** Frozen zero-slack cap on `as never` escapes (third-party adapter sites). */
+export const MAX_AS_NEVER_ESCAPES = 3;
 export const MAX_MOBILE_ROUTE_SHELL_LINES = 220;
 export const MOBILE_ROUTE_SHELL_PREFIX = "apps/mobile/app/";
+
+/**
+ * Frozen legacy functions between MAX_FUNCTION_CYCLOMATIC_COMPLEXITY (35) and HARD_CAP_CC (60),
+ * measured on main@8fb7a264. May only shrink; never add entries or let any function exceed HARD_CAP_CC.
+ */
+export const LEGACY_HIGH_COMPLEXITY_FREEZE_LIST: ReadonlySet<string> = new Set<string>([
+  "apps/server/src/realtime/scope-filter.ts::isEventVisibleToScope",
+  "packages/ui/src/icons/SiteBrandIcons.tsx::renderBrandPaths",
+  "apps/mobile/src/test-utils/rn-mock-project-routes.ts::handleMockSpaceAndProjectRoutes",
+  "apps/server/src/services/ingest/feed-parser.ts::extractFeedEntries",
+  "apps/web/src/features/library/library-keyboard.ts::processLibraryKeyDown",
+  "packages/core/src/markdown/inline-tokenizer.ts::tokenizeInlineMarkdown",
+  "apps/server/src/mcp/resolvers.ts::executeUpsertDocument",
+  "packages/db/src/repositories/sqlite/scope-pushdown.ts::buildEntityScopeConditions",
+  "packages/core/src/projections/library-projection.ts::projectLibraryDocuments",
+  "packages/sync-engine/src/core/memory-query-evaluator.ts::readScalarValue",
+  "apps/mobile/src/shell/deep-link-mapper.ts::mapParsedRouteToShellAction",
+  "apps/server/src/lib/trust.ts::inferProvenanceTrustTier",
+  "packages/db/src/repositories/sqlite/sync-hydrate-core.ts::loadAllowedTargetRoots",
+  "packages/core/src/markdown/parse-once.ts::walkNodeForDocumentSignals",
+  "apps/server/src/lib/context-pack-assembler.ts::assembleContextPack",
+  "apps/web/src/features/sync/WebSyncProvider.tsx::syncConnectivitySignals",
+  "packages/editor-host/vite.config.ts::resolveMobileEditorChunk",
+  "packages/editor/src/article/article-editor/article-commands.ts::executeArticleEditorCommand",
+  "apps/clipper/src/core/clip-sync.ts::syncClipPage",
+  "apps/server/src/services/import/parsers/readwise.ts::parseReadwiseCsv",
+  "apps/web/src/features/inbox/inbox-engine-collectors.ts::collectTerminalAndAttentionBindings",
+  "scripts/run-tests-parallel.ts::mergeLcovFiles",
+]);
 
 const CJK_RE = /[\u3400-\u9FFF\u3000-\u303F\uFF00-\uFFEF]/;
 /** Only real ideographs/kana count as user-facing copy; CJK punctuation alone is benign. */
@@ -65,12 +110,13 @@ export const CJK_BENIGN_TOKEN_ALLOWLIST: ReadonlySet<string> = new Set([
 /** Curated dictionaries/catalogs are data, not ad-hoc user-facing prompts. */
 const CJK_DICTIONARY_PATH_RE =
   /(?:^|\/)(?:locales|i18n|dictionar(?:y|ies)|catalogs?)(?:\/|$)|(?:^|\/)(?:registry|descriptors|presets|messages|labels|template-catalog)\.ts$/;
-const LOGGING_CALL_RE = /\b(?:console\s*\.\s*(?:log|warn|error|info|debug)|logger\s*\.\s*\w+)\s*\(/;
-const INTENTIONAL_FALLBACK_RE = /intentional-fallback:/;
+const CONSOLE_LOG_METHODS: ReadonlySet<string> = new Set(["log", "warn", "error", "info", "debug"]);
+const INTENTIONAL_FALLBACK_RE = /intentional-fallback:/g;
 
 /**
  * Measured after the Wave R3-A convergence (mobile canvas host split + template i18n migration).
- * Every value is the live whole-repo measurement and may only ever decrease.
+ * Original 6 keys remain frozen untouched; `intentionalFallbackCatches` is added monotonically
+ * to block any new free-text fallback marker comment without touching old baselines.
  */
 export interface HealthRatchetCeilings {
   readonly giantLogicFiles: number;
@@ -79,6 +125,7 @@ export interface HealthRatchetCeilings {
   readonly typeAssertionEscapes: number;
   readonly highComplexityFunctions: number;
   readonly maxCyclomaticComplexity: number;
+  readonly intentionalFallbackCatches: number;
 }
 
 export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
@@ -92,9 +139,13 @@ export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   // Tightened with zero slack from the live measurement (297 -> 246).
   typeAssertionEscapes: 246,
   // OPT-02: functions scoring > 35 and the repo-wide worst score, tightened after decomposing
-  // outline-diff-ops (66), deep-link (63), inline-tokenizer (59), and the remaining hot spots.
-  highComplexityFunctions: 23,
+  // outline-diff-ops (66), deep-link (63), inline-tokenizer (59), and isSafeRegexPattern (29).
+  highComplexityFunctions: 22,
   maxCyclomaticComplexity: 49,
+  // main@8fb7a264 had 326 raw matches (325 AST comments + 1 regex literal in this file);
+  // Stage 1.1 removed 1 comment in check-artifacts.ts, leaving 324 live AST comment matches.
+  // Pinned with zero slack: any single new free-text fallback marker comment fails closed.
+  intentionalFallbackCatches: 324,
 } as const;
 
 export interface Finding {
@@ -109,16 +160,19 @@ export interface HealthReport {
   readonly workspaces: readonly string[];
   readonly staleExemptFiles: readonly string[];
   readonly giantLogicFiles: readonly Finding[];
+  readonly hardCapLogicFiles: readonly Finding[];
   readonly oversizedMobileRouteShells: readonly Finding[];
   readonly silentCatches: readonly Finding[];
+  readonly intentionalFallbackCatches: readonly Finding[];
   readonly hardcodedCjkStrings: readonly Finding[];
   readonly typeAssertionEscapes: readonly Finding[];
+  readonly asNeverEscapes: readonly Finding[];
   /** Highest function cyclomatic score in the repo. */
   readonly maxCyclomaticComplexity: number;
   /** Functions above `MAX_FUNCTION_CYCLOMATIC_COMPLEXITY`; `lines` carries the score. */
   readonly highComplexityFunctions: readonly Finding[];
-  readonly rawPrimitives: { readonly total: number; readonly byLabel: Record<string, number> };
-  readonly boilerplate: { readonly total: number; readonly byLabel: Record<string, number> };
+  /** Functions above `HARD_CAP_CC`; `lines` carries the score. */
+  readonly hardCapComplexityFunctions: readonly Finding[];
 }
 
 export interface StrictFrontendAuditResult {
@@ -138,6 +192,7 @@ export interface HealthRatchetAuditResult {
 
 function functionName(node: ts.Node, sourceFile: ts.SourceFile): string {
   if (ts.isFunctionDeclaration(node) && node.name) return node.name.text;
+  if (ts.isConstructorDeclaration(node)) return "constructor";
   if (ts.isMethodDeclaration(node) || ts.isGetAccessor(node) || ts.isSetAccessor(node)) {
     return node.name.getText(sourceFile);
   }
@@ -152,46 +207,169 @@ function functionName(node: ts.Node, sourceFile: ts.SourceFile): string {
   return "<anonymous>";
 }
 
-function incrementRecord(record: Record<string, number>, key: string): void {
-  record[key] = (record[key] ?? 0) + 1;
+function unwrapTsExprNode(expr: ts.Expression): ts.Expression {
+  let curr = expr;
+  while (ts.isParenthesizedExpression(curr) || ts.isAsExpression(curr) || ts.isSatisfiesExpression(curr) || ts.isNonNullExpression(curr)) {
+    curr = curr.expression;
+  }
+  return curr;
 }
 
-function getCalleeName(expr: ts.LeftHandSideExpression): string | null {
-  if (ts.isIdentifier(expr)) return expr.text;
-  if (ts.isPropertyAccessExpression(expr)) return expr.name.text;
+function getStaticPropertyAccess(expr: ts.Expression): { readonly target: ts.Expression; readonly name: string } | null {
+  const u = unwrapTsExprNode(expr);
+  if (ts.isPropertyAccessExpression(u)) return { target: unwrapTsExprNode(u.expression), name: u.name.text };
+  if (ts.isElementAccessExpression(u) && (ts.isStringLiteral(u.argumentExpression) || ts.isNoSubstitutionTemplateLiteral(u.argumentExpression))) {
+    return { target: unwrapTsExprNode(u.expression), name: u.argumentExpression.text };
+  }
   return null;
 }
 
-function isUrlCreateObjectUrlCall(expr: ts.LeftHandSideExpression): boolean {
-  if (!ts.isPropertyAccessExpression(expr) || expr.name.text !== "createObjectURL") {
-    return false;
-  }
-  const target = expr.expression;
-  if (ts.isIdentifier(target) && target.text === "URL") return true;
-  if (ts.isPropertyAccessExpression(target) && target.name.text === "URL") return true;
+function isLoggingCallExpression(call: ts.CallExpression): boolean {
+  const member = getStaticPropertyAccess(call.expression);
+  if (!member) return false;
+  if (ts.isIdentifier(member.target) && member.target.text === "console" && CONSOLE_LOG_METHODS.has(member.name)) return true;
+  if (ts.isIdentifier(member.target) && member.target.text === "logger") return true;
+  const targetMember = getStaticPropertyAccess(member.target);
+  return targetMember !== null && targetMember.name === "logger";
+}
+
+function blockHasNonNestedMatch(block: ts.Block, pred: (call: ts.CallExpression) => boolean): boolean {
+  let found = false;
+  const visit = (curr: ts.Node): void => {
+    if (found || isFunctionBoundary(curr)) return;
+    if (ts.isCallExpression(curr) && pred(curr)) { found = true; return; }
+    ts.forEachChild(curr, visit);
+  };
+  for (const stmt of block.statements) { visit(stmt); if (found) return true; }
   return false;
 }
 
-function hasWildcardOriginArg(args: ts.NodeArray<ts.Expression>): boolean {
-  return args.some(
-    (arg) =>
-      (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) && arg.text === "*",
+function hasExpectedErrorHelperCall(block: ts.Block, auditContext: ExpectedErrorAuditContext): boolean {
+  if (auditContext.trustedNames.size === 0) return false;
+  return blockHasNonNestedMatch(block, (call) => isValidExpectedErrorCall(call, auditContext));
+}
+
+function collectCalledLocalIdentifiers(block: ts.Block): Set<string> {
+  const called = new Set<string>();
+  blockHasNonNestedMatch(block, (call) => {
+    const callee = unwrapTsExprNode(call.expression);
+    if (ts.isIdentifier(callee)) called.add(callee.text);
+    return false;
+  });
+  return called;
+}
+
+function isInertExpectedErrorAssignment(
+  expr: ts.Expression,
+  auditContext: ExpectedErrorAuditContext,
+): boolean {
+  return (
+    ts.isBinaryExpression(expr) &&
+    expr.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isIdentifier(expr.left) &&
+    isTrackedExpectedErrorRef(expr.right, auditContext)
   );
 }
 
-function isSilentCatch(node: ts.CatchClause, sourceFile: ts.SourceFile): boolean {
-  if (INTENTIONAL_FALLBACK_RE.test(node.getText(sourceFile))) return false;
-  const statements = node.block.statements;
-  if (statements.length === 0) return true;
-  const onlyReturnOrEmpty = statements.every(
-    (statement) =>
-      ts.isReturnStatement(statement) || statement.kind === ts.SyntaxKind.EmptyStatement,
-  );
-  if (!onlyReturnOrEmpty) return false;
-  return !statements.some(
-    (statement) =>
-      ts.isReturnStatement(statement) && LOGGING_CALL_RE.test(statement.getText(sourceFile)),
-  );
+function isInertCatchStatement(stmt: ts.Statement, calledLocals: ReadonlySet<string>, auditContext: ExpectedErrorAuditContext): boolean {
+  if (ts.isReturnStatement(stmt) || stmt.kind === ts.SyntaxKind.EmptyStatement) return true;
+  if (ts.isExpressionStatement(stmt)) {
+    const expr = unwrapTsExprNode(stmt.expression);
+    return (
+      ts.isVoidExpression(expr) ||
+      isInvalidExpectedErrorCallExpr(expr, auditContext) ||
+      isInertExpectedErrorAssignment(expr, auditContext) ||
+      ts.isArrowFunction(expr) ||
+      ts.isFunctionExpression(expr)
+    );
+  }
+  if (ts.isFunctionDeclaration(stmt)) return !stmt.name || !calledLocals.has(stmt.name.text);
+  if (ts.isVariableStatement(stmt)) {
+    return stmt.declarationList.declarations.every((decl) => {
+      if (!decl.initializer) return false;
+      const init = unwrapTsExprNode(decl.initializer);
+      if (
+        ts.isVoidExpression(init) ||
+        isInvalidExpectedErrorCallExpr(init, auditContext) ||
+        isInertExpectedErrorAliasDeclaration(decl, auditContext)
+      ) {
+        return true;
+      }
+      return (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) && (!ts.isIdentifier(decl.name) || !calledLocals.has(decl.name.text));
+    });
+  }
+  return false;
+}
+
+function forEachCommentInNode(
+  text: string,
+  node: ts.Node,
+  sourceFile: ts.SourceFile,
+  callback: (range: ts.CommentRange, commentText: string) => boolean | void,
+  explicitBounds?: { readonly minPos: number; readonly maxEnd: number },
+): void {
+  let bounds = explicitBounds;
+  if (!bounds) {
+    if (ts.isCatchClause(node)) {
+      bounds = { minPos: node.block.getStart(sourceFile), maxEnd: node.block.getEnd() };
+    } else if (ts.isBlock(node)) {
+      bounds = { minPos: node.getStart(sourceFile), maxEnd: node.getEnd() };
+    }
+  }
+  const seen = new Set<string>();
+  let stopped = false;
+  const inspectRanges = (ranges: readonly ts.CommentRange[] | undefined): void => {
+    if (!ranges || stopped) return;
+    for (const range of ranges) {
+      if (bounds && !(range.pos > bounds.minPos && range.end < bounds.maxEnd)) continue;
+      const key = `${range.pos}:${range.end}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (callback(range, text.slice(range.pos, range.end)) === true) { stopped = true; return; }
+    }
+  };
+  const visit = (curr: ts.Node): void => {
+    if (stopped) return;
+    inspectRanges(ts.getLeadingCommentRanges(text, curr.pos));
+    inspectRanges(ts.getTrailingCommentRanges(text, curr.end));
+    for (const child of curr.getChildren(sourceFile)) { visit(child); if (stopped) return; }
+  };
+  visit(node);
+}
+
+function collectIntentionalFallbackComments(relPath: string, text: string, sourceFile: ts.SourceFile): Finding[] {
+  if (!text.includes("intentional-fallback:")) return [];
+  const findings: Finding[] = [];
+  forEachCommentInNode(text, sourceFile, sourceFile, (range, commentText) => {
+    INTENTIONAL_FALLBACK_RE.lastIndex = 0;
+    let match = INTENTIONAL_FALLBACK_RE.exec(commentText);
+    while (match !== null) {
+      findings.push({ file: relPath, name: "intentional-fallback", lines: sourceFile.getLineAndCharacterOfPosition(range.pos + match.index).line + 1 });
+      match = INTENTIONAL_FALLBACK_RE.exec(commentText);
+    }
+  });
+  return findings;
+}
+
+function hasIntentionalFallbackComment(node: ts.CatchClause, text: string, sourceFile: ts.SourceFile): boolean {
+  if (!text.includes("intentional-fallback:")) return false;
+  let found = false;
+  const bounds = { minPos: node.block.getStart(sourceFile), maxEnd: node.block.getEnd() };
+  forEachCommentInNode(text, node.block, sourceFile, (_r, t) => {
+    if (t.includes("intentional-fallback:")) {
+      found = true;
+      return true;
+    }
+    return false;
+  }, bounds);
+  return found;
+}
+
+function isSilentCatch(node: ts.CatchClause, text: string, sourceFile: ts.SourceFile, auditContext: ExpectedErrorAuditContext): boolean {
+  if (hasExpectedErrorHelperCall(node.block, auditContext) || hasIntentionalFallbackComment(node, text, sourceFile) || blockHasNonNestedMatch(node.block, isLoggingCallExpression)) return false;
+  if (node.block.statements.length === 0) return true;
+  const calledLocals = collectCalledLocalIdentifiers(node.block);
+  return node.block.statements.every((stmt) => isInertCatchStatement(stmt, calledLocals, auditContext));
 }
 
 /**
@@ -267,25 +445,37 @@ interface MeasureAccumulator {
   readonly sourceFile: ts.SourceFile;
   readonly auditCjk: boolean;
   readonly highComplexity: Finding[];
+  readonly hardCapComplexity: Finding[];
   readonly silentCatches: Finding[];
   readonly cjkStrings: Finding[];
   readonly assertionEscapes: Finding[];
-  readonly rawByLabel: Record<string, number>;
-  readonly boilerplateByLabel: Record<string, number>;
+  readonly asNeverEscapes: Finding[];
   readonly lineOf: (node: ts.Node) => number;
   maxComplexity: number;
 }
 
+function isExportDefaultFunctionExpr(node: ts.Node): boolean {
+  if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return false;
+  let curr: ts.Node = node;
+  while (curr.parent && (ts.isParenthesizedExpression(curr.parent) || ts.isAsExpression(curr.parent) || ts.isSatisfiesExpression(curr.parent))) {
+    curr = curr.parent;
+  }
+  return curr.parent !== undefined && ts.isExportAssignment(curr.parent) && curr.parent.expression === curr;
+}
+
 function isMeasuredFunctionNode(node: ts.Node): boolean {
   return (
-    ts.isFunctionDeclaration(node) ||
-    ts.isMethodDeclaration(node) ||
-    ts.isGetAccessor(node) ||
-    ts.isSetAccessor(node) ||
-    (ts.isVariableDeclaration(node) &&
-      node.initializer !== undefined &&
-      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)))
+    ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node) ||
+    ts.isGetAccessor(node) || ts.isSetAccessor(node) ||
+    (ts.isVariableDeclaration(node) && node.initializer !== undefined && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) ||
+    isExportDefaultFunctionExpr(node)
   );
+}
+
+function unwrapTypeNode(typeNode: ts.TypeNode): ts.TypeNode {
+  let curr = typeNode;
+  while (ts.isParenthesizedTypeNode(curr)) curr = curr.type;
+  return curr;
 }
 
 function collectFunctionComplexity(node: ts.Node, acc: MeasureAccumulator): void {
@@ -299,12 +489,28 @@ function collectFunctionComplexity(node: ts.Node, acc: MeasureAccumulator): void
       lines: score,
     });
   }
+  if (score > HARD_CAP_CC) {
+    acc.hardCapComplexity.push({
+      file: acc.relPath,
+      name: functionName(node, acc.sourceFile),
+      lines: score,
+    });
+  }
 }
 
 function collectAssertionEscapes(node: ts.Node, acc: MeasureAccumulator): void {
   if (
+    (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) &&
+    unwrapTypeNode(node.type).kind === ts.SyntaxKind.NeverKeyword
+  ) {
+    acc.asNeverEscapes.push({
+      file: acc.relPath,
+      name: ts.isTypeAssertionExpression(node) ? "<never>" : "as never",
+      lines: acc.lineOf(node),
+    });
+  } else if (
     ts.isAsExpression(node) &&
-    node.type.kind === ts.SyntaxKind.UnknownKeyword &&
+    unwrapTypeNode(node.type).kind === ts.SyntaxKind.UnknownKeyword &&
     ts.isAsExpression(node.parent)
   ) {
     acc.assertionEscapes.push({ file: acc.relPath, name: "as unknown as", lines: acc.lineOf(node) });
@@ -324,63 +530,33 @@ function isCjkCopyLiteral(node: ts.Node, auditCjk: boolean): boolean {
   );
 }
 
-function collectRawPrimitiveMetric(node: ts.Node, acc: MeasureAccumulator): void {
-  if (ts.isCallExpression(node)) {
-    const calleeName = getCalleeName(node.expression);
-    if (calleeName === "unzipSync") {
-      incrementRecord(acc.rawByLabel, "unzipSync(");
-    } else if (calleeName === "decodeURIComponent") {
-      incrementRecord(acc.rawByLabel, "decodeURIComponent(");
-    } else if (calleeName === "postMessage" && hasWildcardOriginArg(node.arguments)) {
-      incrementRecord(acc.rawByLabel, 'postMessage(…"*"');
-    } else if (isUrlCreateObjectUrlCall(node.expression)) {
-      incrementRecord(acc.rawByLabel, "URL.createObjectURL(");
-    }
-  } else if (ts.isNewExpression(node)) {
-    const ctorName = getCalleeName(node.expression);
-    if (ctorName === "RegExp") {
-      incrementRecord(acc.rawByLabel, "new RegExp(");
-    }
-  }
-}
-
-function collectBoilerplateMetric(node: ts.Node, acc: MeasureAccumulator): void {
-  if (
-    (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-    node.text === ENTITY_CHANGED_EVENT
-  ) {
-    incrementRecord(acc.boilerplateByLabel, ENTITY_CHANGED_EVENT);
-  } else if (
-    ts.isPropertyAccessExpression(node) &&
-    ts.isIdentifier(node.expression) &&
-    node.expression.text === "inkadeQueryKeys" &&
-    node.name.text === "all"
-  ) {
-    incrementRecord(acc.boilerplateByLabel, "inkadeQueryKeys.all");
-  }
-}
-
 function measure(
   relPath: string,
   text: string,
+  repoRoot: string,
 ): {
   silentCatches: Finding[];
+  intentionalFallbackCatches: Finding[];
   cjkStrings: Finding[];
   assertionEscapes: Finding[];
+  asNeverEscapes: Finding[];
   highComplexity: Finding[];
+  hardCapComplexity: Finding[];
   maxComplexity: number;
-  rawByLabel: Record<string, number>;
-  boilerplateByLabel: Record<string, number>;
 } {
   const sourceKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, sourceKind);
   const highComplexity: Finding[] = [];
+  const hardCapComplexity: Finding[] = [];
   const silentCatches: Finding[] = [];
   const cjkStrings: Finding[] = [];
   const assertionEscapes: Finding[] = [];
-  const rawByLabel: Record<string, number> = {};
-  const boilerplateByLabel: Record<string, number> = {};
+  const asNeverEscapes: Finding[] = [];
   const auditCjk = isCjkAuditTarget(relPath);
+  const auditContext = collectExpectedErrorAuditContext(sourceFile, {
+    filePath: relPath,
+    repoRoot,
+  });
 
   const lineOf = (node: ts.Node): number =>
     sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
@@ -389,37 +565,38 @@ function measure(
     sourceFile,
     auditCjk,
     highComplexity,
+    hardCapComplexity,
     silentCatches,
     cjkStrings,
     assertionEscapes,
-    rawByLabel,
-    boilerplateByLabel,
+    asNeverEscapes,
     lineOf,
     maxComplexity: 1,
   };
 
   const visit = (node: ts.Node) => {
     collectFunctionComplexity(node, acc);
-    if (ts.isCatchClause(node) && isSilentCatch(node, sourceFile)) {
+    if (ts.isCatchClause(node) && isSilentCatch(node, text, sourceFile, auditContext)) {
       silentCatches.push({ file: relPath, name: "silent-catch", lines: lineOf(node) });
     }
     collectAssertionEscapes(node, acc);
     if (isCjkCopyLiteral(node, auditCjk)) {
       cjkStrings.push({ file: relPath, name: "cjk-literal", lines: lineOf(node) });
     }
-    collectRawPrimitiveMetric(node, acc);
-    collectBoilerplateMetric(node, acc);
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
+
+  const intentionalFallbackCatches = collectIntentionalFallbackComments(relPath, text, sourceFile);
   return {
     silentCatches,
+    intentionalFallbackCatches,
     cjkStrings,
     assertionEscapes,
+    asNeverEscapes,
     highComplexity,
+    hardCapComplexity,
     maxComplexity: acc.maxComplexity,
-    rawByLabel,
-    boilerplateByLabel,
   };
 }
 
@@ -455,14 +632,16 @@ export function buildHealthReport(
       : [];
 
   const giantLogicFiles: Finding[] = [];
+  const hardCapLogicFiles: Finding[] = [];
   const oversizedMobileRouteShells: Finding[] = [];
   const silentCatches: Finding[] = [];
+  const intentionalFallbackCatches: Finding[] = [];
   const hardcodedCjkStrings: Finding[] = [];
   const typeAssertionEscapes: Finding[] = [];
+  const asNeverEscapes: Finding[] = [];
   const highComplexityFunctions: Finding[] = [];
+  const hardCapComplexityFunctions: Finding[] = [];
   let maxCyclomaticComplexity = 1;
-  const rawByLabel: Record<string, number> = {};
-  const boilerplateByLabel: Record<string, number> = {};
   let sourceLines = 0;
 
   for (const file of files) {
@@ -472,12 +651,13 @@ export function buildHealthReport(
 
     if (text.length > 0) {
       const lineCount = text.split("\n").length;
-      if (
-        lineCount > hardMaxLogicFileLines &&
-        !exemptFiles.has(relPath) &&
-        !DECLARATIVE_DATA_FILE_RE.test(relPath)
-      ) {
-        giantLogicFiles.push({ file: relPath, lines: lineCount });
+      if (!exemptFiles.has(relPath) && !DECLARATIVE_DATA_FILE_RE.test(relPath)) {
+        if (lineCount > hardMaxLogicFileLines) {
+          giantLogicFiles.push({ file: relPath, lines: lineCount });
+        }
+        if (lineCount > HARD_CAP_LOGIC_FILE_LINES) {
+          hardCapLogicFiles.push({ file: relPath, lines: lineCount });
+        }
       }
       if (
         relPath.startsWith(MOBILE_ROUTE_SHELL_PREFIX) &&
@@ -485,25 +665,19 @@ export function buildHealthReport(
       ) {
         oversizedMobileRouteShells.push({ file: relPath, lines: lineCount });
       }
-      const measured = measure(relPath, text);
+      const measured = measure(relPath, text, repoRoot);
       silentCatches.push(...measured.silentCatches);
+      intentionalFallbackCatches.push(...measured.intentionalFallbackCatches);
       hardcodedCjkStrings.push(...measured.cjkStrings);
       typeAssertionEscapes.push(...measured.assertionEscapes);
+      asNeverEscapes.push(...measured.asNeverEscapes);
       highComplexityFunctions.push(...measured.highComplexity);
+      hardCapComplexityFunctions.push(...measured.hardCapComplexity);
       if (measured.maxComplexity > maxCyclomaticComplexity) {
         maxCyclomaticComplexity = measured.maxComplexity;
       }
-      for (const [label, hits] of Object.entries(measured.rawByLabel)) {
-        rawByLabel[label] = (rawByLabel[label] ?? 0) + hits;
-      }
-      for (const [label, hits] of Object.entries(measured.boilerplateByLabel)) {
-        boilerplateByLabel[label] = (boilerplateByLabel[label] ?? 0) + hits;
-      }
     }
   }
-
-  const sum = (record: Record<string, number>) =>
-    Object.values(record).reduce((total, value) => total + value, 0);
 
   return {
     sourceFiles: files.length,
@@ -511,18 +685,22 @@ export function buildHealthReport(
     workspaces: listWorkspaces(repoRoot),
     staleExemptFiles,
     giantLogicFiles: giantLogicFiles.sort((a, b) => b.lines - a.lines),
+    hardCapLogicFiles: hardCapLogicFiles.sort((a, b) => b.lines - a.lines),
     oversizedMobileRouteShells: oversizedMobileRouteShells.sort((a, b) => b.lines - a.lines),
     silentCatches: silentCatches.sort((a, b) => a.file.localeCompare(b.file) || a.lines - b.lines),
+    intentionalFallbackCatches: intentionalFallbackCatches.sort(
+      (a, b) => a.file.localeCompare(b.file) || a.lines - b.lines,
+    ),
     hardcodedCjkStrings: hardcodedCjkStrings.sort(
       (a, b) => a.file.localeCompare(b.file) || a.lines - b.lines,
     ),
     typeAssertionEscapes: typeAssertionEscapes.sort(
       (a, b) => a.file.localeCompare(b.file) || a.lines - b.lines,
     ),
+    asNeverEscapes: asNeverEscapes.sort((a, b) => a.file.localeCompare(b.file) || a.lines - b.lines),
     maxCyclomaticComplexity,
     highComplexityFunctions: highComplexityFunctions.sort((a, b) => b.lines - a.lines),
-    rawPrimitives: { total: sum(rawByLabel), byLabel: rawByLabel },
-    boilerplate: { total: sum(boilerplateByLabel), byLabel: boilerplateByLabel },
+    hardCapComplexityFunctions: hardCapComplexityFunctions.sort((a, b) => b.lines - a.lines),
   };
 }
 
@@ -540,7 +718,7 @@ function printSummary(report: HealthReport): void {
   const ratchetLine = (label: string, value: number, ceiling: number) =>
     `${label}: ${value} (ratchet ceiling ${ceiling}${value > ceiling ? " — REGRESSION" : ""})`;
   console.log(ratchetLine(
-    `logic files > ${hardMaxLogicFileLines}L (declarative data exempt)`,
+    `logic files > ${hardMaxLogicFileLines}L (hard cap ${HARD_CAP_LOGIC_FILE_LINES}L; declarative data exempt)`,
     report.giantLogicFiles.length,
     HEALTH_RATCHET_CEILINGS.giantLogicFiles,
   ));
@@ -552,27 +730,19 @@ function printSummary(report: HealthReport): void {
   ));
   console.log("");
   console.log(ratchetLine("silent catch { return … }", report.silentCatches.length, HEALTH_RATCHET_CEILINGS.silentCatches));
+  console.log(ratchetLine("intentional-fallback: comments", report.intentionalFallbackCatches.length, HEALTH_RATCHET_CEILINGS.intentionalFallbackCatches));
   console.log(ratchetLine("hardcoded CJK prompts (.ts/.tsx)", report.hardcodedCjkStrings.length, HEALTH_RATCHET_CEILINGS.hardcodedCjkStrings));
   console.log(ratchetLine("type assertion escapes (as unknown as / !)", report.typeAssertionEscapes.length, HEALTH_RATCHET_CEILINGS.typeAssertionEscapes));
+  console.log(ratchetLine("as never escapes", report.asNeverEscapes.length, MAX_AS_NEVER_ESCAPES));
   console.log(
     ratchetLine(
       `functions with cyclomatic complexity > ${MAX_FUNCTION_CYCLOMATIC_COMPLEXITY}`,
       report.highComplexityFunctions.length,
       HEALTH_RATCHET_CEILINGS.highComplexityFunctions,
-    ) + ` [max ${report.maxCyclomaticComplexity} / ceiling ${HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity}]`,
+    ) + ` [max ${report.maxCyclomaticComplexity} / ceiling ${HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity}; hard cap ${HARD_CAP_CC}]`,
   );
   for (const finding of report.highComplexityFunctions.slice(0, 10)) {
     console.log(`  complexity ${finding.lines}  ${finding.file} :: ${finding.name}`);
-  }
-  console.log("");
-  console.log(`raw dangerous primitives (zero-tolerance workspaces): ${report.rawPrimitives.total}`);
-  for (const [label, hits] of Object.entries(report.rawPrimitives.byLabel).sort((a, b) => b[1] - a[1])) {
-    console.log(`  ${hits}   ${label}`);
-  }
-  console.log("");
-  console.log(`boilerplate: ${report.boilerplate.total}`);
-  for (const [label, hits] of Object.entries(report.boilerplate.byLabel).sort((a, b) => b[1] - a[1])) {
-    console.log(`  ${hits}   ${label}`);
   }
 }
 
@@ -603,6 +773,7 @@ export const CEILING_METRICS = [
   "hardcodedCjkStrings",
   "typeAssertionEscapes",
   "highComplexityFunctions",
+  "intentionalFallbackCatches",
 ] as const;
 
 const ALL_CEILING_KEYS = [...CEILING_METRICS, "maxCyclomaticComplexity"] as const;
@@ -615,7 +786,7 @@ function unwrapTsExpr(expr: ts.Expression): ts.Expression {
   return curr;
 }
 
-export function parseHealthRatchetCeilingsFromSource(sourceText: string): HealthRatchetCeilings {
+function readHealthRatchetCeilingsObject(sourceText: string): Record<string, number> {
   const sf = ts.createSourceFile("check-code-health.ts", sourceText, ts.ScriptTarget.Latest, true);
   let objectLit: ts.ObjectLiteralExpression | undefined;
   const findDecl = (node: ts.Node): void => {
@@ -637,6 +808,11 @@ export function parseHealthRatchetCeilingsFromSource(sourceText: string): Health
     const init = unwrapTsExpr(prop.initializer);
     if (key && ts.isNumericLiteral(init)) parsed[key] = Number(init.text);
   }
+  return parsed;
+}
+
+export function parseHealthRatchetCeilingsFromSource(sourceText: string): HealthRatchetCeilings {
+  const parsed = readHealthRatchetCeilingsObject(sourceText);
   const getMetric = (key: keyof HealthRatchetCeilings): number => {
     const val = parsed[key];
     if (typeof val !== "number" || !Number.isFinite(val)) {
@@ -645,18 +821,41 @@ export function parseHealthRatchetCeilingsFromSource(sourceText: string): Health
     return val;
   };
   return {
-    giantLogicFiles: getMetric("giantLogicFiles"), silentCatches: getMetric("silentCatches"),
-    hardcodedCjkStrings: getMetric("hardcodedCjkStrings"), typeAssertionEscapes: getMetric("typeAssertionEscapes"),
-    highComplexityFunctions: getMetric("highComplexityFunctions"), maxCyclomaticComplexity: getMetric("maxCyclomaticComplexity"),
+    giantLogicFiles: getMetric("giantLogicFiles"),
+    silentCatches: getMetric("silentCatches"),
+    hardcodedCjkStrings: getMetric("hardcodedCjkStrings"),
+    typeAssertionEscapes: getMetric("typeAssertionEscapes"),
+    highComplexityFunctions: getMetric("highComplexityFunctions"),
+    maxCyclomaticComplexity: getMetric("maxCyclomaticComplexity"),
+    intentionalFallbackCatches: getMetric("intentionalFallbackCatches"),
   };
 }
 
-export function auditCeilingRegression(base: HealthRatchetCeilings, current: HealthRatchetCeilings): readonly string[] {
-  return ALL_CEILING_KEYS.flatMap((key) =>
-    current[key] > base[key]
-      ? [`HEALTH_RATCHET_CEILINGS.${key} increased from ${base[key]} to ${current[key]} (+${current[key] - base[key]})`]
-      : [],
-  );
+export function parseBaseHealthRatchetCeilingsFromSource(
+  sourceText: string,
+): Partial<HealthRatchetCeilings> {
+  const parsed = readHealthRatchetCeilingsObject(sourceText);
+  const result: Partial<Record<keyof HealthRatchetCeilings, number>> = {};
+  for (const key of ALL_CEILING_KEYS) {
+    const val = parsed[key];
+    if (typeof val === "number" && Number.isFinite(val)) {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+export function auditCeilingRegression(
+  base: Partial<HealthRatchetCeilings>,
+  current: HealthRatchetCeilings,
+): readonly string[] {
+  return ALL_CEILING_KEYS.flatMap((key) => {
+    const baseVal = base[key];
+    if (typeof baseVal !== "number" || !Number.isFinite(baseVal)) return [];
+    return current[key] > baseVal
+      ? [`HEALTH_RATCHET_CEILINGS.${key} increased from ${baseVal} to ${current[key]} (+${current[key] - baseVal})`]
+      : [];
+  });
 }
 
 function parseBaseRefArg(argv: readonly string[]): string {
@@ -682,7 +881,10 @@ function assertNoCeilingIncrease(baseRef: string, quietJson: boolean): void {
     console.error(`[check:health] FAIL: unable to read scripts/check-code-health.ts from "${baseRef}": ${gitRes.stderr.trim()}`);
     process.exit(1);
   }
-  const regressions = auditCeilingRegression(parseHealthRatchetCeilingsFromSource(gitRes.stdout), HEALTH_RATCHET_CEILINGS);
+  const regressions = auditCeilingRegression(
+    parseBaseHealthRatchetCeilingsFromSource(gitRes.stdout),
+    HEALTH_RATCHET_CEILINGS,
+  );
   if (regressions.length > 0) {
     reportFailures(`code health ceiling increase against ${baseRef}`, regressions);
     process.exit(1);
@@ -693,10 +895,38 @@ function assertNoCeilingIncrease(baseRef: string, quietJson: boolean): void {
 export function auditHealthRatchet(
   report: HealthReport,
   ceilings: HealthRatchetCeilings = HEALTH_RATCHET_CEILINGS,
+  frozenHighComplexity: ReadonlySet<string> = LEGACY_HIGH_COMPLEXITY_FREEZE_LIST,
 ): HealthRatchetAuditResult {
   const zeroToleranceDiagnostics = [...auditStrictFrontendHealth(report).diagnostics];
   if (report.staleExemptFiles.length > 0) {
     zeroToleranceDiagnostics.push(`staleExemptFiles=${report.staleExemptFiles.length} (${report.staleExemptFiles.join(", ")})`);
+  }
+  for (const f of report.hardCapLogicFiles) {
+    zeroToleranceDiagnostics.push(
+      `[hard-cap-logic-file >${HARD_CAP_LOGIC_FILE_LINES}L] ${f.file} (${f.lines}L) exceeds absolute hard cap ${HARD_CAP_LOGIC_FILE_LINES}L.`,
+    );
+  }
+  for (const f of report.hardCapComplexityFunctions) {
+    zeroToleranceDiagnostics.push(
+      `[hard-cap-cc >${HARD_CAP_CC}] ${f.file} :: ${f.name} (CC=${f.lines}) exceeds absolute hard cap ${HARD_CAP_CC}.`,
+    );
+  }
+  const liveHighComplexityKeys = new Set<string>();
+  for (const f of report.highComplexityFunctions) {
+    const freezeKey = `${f.file}::${f.name ?? "<anonymous>"}`;
+    liveHighComplexityKeys.add(freezeKey);
+    if (!frozenHighComplexity.has(freezeKey)) {
+      zeroToleranceDiagnostics.push(
+        `[unfrozen-high-cc >${MAX_FUNCTION_CYCLOMATIC_COMPLEXITY}] ${freezeKey} (CC=${f.lines}) is not in LEGACY_HIGH_COMPLEXITY_FREEZE_LIST — decompose it to <= ${MAX_FUNCTION_CYCLOMATIC_COMPLEXITY}.`,
+      );
+    }
+  }
+  for (const freezeKey of [...frozenHighComplexity].sort()) {
+    if (!liveHighComplexityKeys.has(freezeKey)) {
+      zeroToleranceDiagnostics.push(
+        `[stale-freeze-entry] ${freezeKey} in LEGACY_HIGH_COMPLEXITY_FREEZE_LIST is no longer above CC ${MAX_FUNCTION_CYCLOMATIC_COMPLEXITY} — remove it to tighten the ratchet.`,
+      );
+    }
   }
   const ratchetDiagnostics: string[] = [];
   for (const metric of CEILING_METRICS) {
@@ -710,6 +940,9 @@ export function auditHealthRatchet(
   }
   if (report.maxCyclomaticComplexity > ceilings.maxCyclomaticComplexity) {
     ratchetDiagnostics.push(`maxCyclomaticComplexity=${report.maxCyclomaticComplexity} exceeds ceiling ${ceilings.maxCyclomaticComplexity}`);
+  }
+  if (report.asNeverEscapes.length > MAX_AS_NEVER_ESCAPES) {
+    ratchetDiagnostics.push(`asNeverEscapes=${report.asNeverEscapes.length} exceeds cap ${MAX_AS_NEVER_ESCAPES} (+${report.asNeverEscapes.length - MAX_AS_NEVER_ESCAPES})`);
   }
   const diagnostics = [...zeroToleranceDiagnostics, ...ratchetDiagnostics];
   return { passed: diagnostics.length === 0, zeroToleranceDiagnostics, ratchetDiagnostics, diagnostics, ceilings };
@@ -749,7 +982,7 @@ function main(): void {
       process.exit(1);
     }
     if (!args.has("--json")) {
-      console.log(`[check:health:strict] PASS: ${report.workspaces.length} workspaces inside only-decreasing ceilings (${CEILING_METRICS.map((m) => `${m}=${report[m].length}/${ratchet.ceilings[m]}`).join(", ")}).`);
+      console.log(`[check:health:strict] PASS: ${report.workspaces.length} workspaces inside only-decreasing ceilings (${CEILING_METRICS.map((m) => `${m}=${report[m].length}/${ratchet.ceilings[m]}`).join(", ")}, asNeverEscapes=${report.asNeverEscapes.length}/${MAX_AS_NEVER_ESCAPES}).`);
     }
   }
 }

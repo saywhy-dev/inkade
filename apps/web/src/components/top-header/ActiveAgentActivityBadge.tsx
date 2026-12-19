@@ -3,6 +3,7 @@ import type { ActiveAgentToolCall } from "@inkade/sdk/react";
 import { StatusDot } from "@inkade/ui";
 import { useRouter } from "@tanstack/react-router";
 import type React from "react";
+import { navigateRouterDynamic } from "../../features/shell/navigation.ts";
 
 export interface ActiveAgentActivityBadgeProps {
   readonly activeAgentTools: readonly ActiveAgentToolCall[];
@@ -50,10 +51,10 @@ export function ActiveAgentActivityBadge({
       return;
     }
     if (!router) return;
-    void router.navigate({
+    void navigateRouterDynamic(router, {
       to: "/inbox",
       search: { tab: "exceptions" },
-    } as never);
+    });
   };
 
   return (

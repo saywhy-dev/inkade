@@ -75,43 +75,37 @@ export function auditKnipExports(
 }
 
 if (import.meta.main) {
-  const strict = await runCommandStep({
-    label: "knip strict",
+  const report = await runCommandStep({
+    label: "knip",
     cmd: [
       "bunx",
       "knip",
       "--include",
-      "files,dependencies,unlisted,binaries,unresolved",
+      "files,dependencies,unlisted,binaries,unresolved,exports",
       "--reporter",
       "json",
     ],
     cwd: REPO_ROOT,
     timeoutMs: 120_000,
   });
-  if (strict.exitCode !== 0) {
-    console.error(`[check:knip] FAIL: knip exited ${strict.exitCode}\n${strict.stderr}`);
+  if (report.stdout.indexOf("{") < 0) {
+    console.error(`[check:knip] FAIL: knip exited ${report.exitCode} with no JSON report\n${report.stderr}`);
     process.exit(1);
   }
-  const strictAudit = auditKnipReport(strict.stdout);
+  const strictAudit = auditKnipReport(report.stdout);
+  const exportsAudit = auditKnipExports(report.stdout);
   console.log(
     `[check:knip] hard gates: ${JSON.stringify(strictAudit.counts)} (ceiling ${JSON.stringify(KNIP_BASELINE)})`,
   );
-  if (!strictAudit.passed) {
-    for (const diag of strictAudit.diagnostics) console.error(`  - ${diag}`);
+  console.log(`[check:knip] dead exports baseline: ${exportsAudit.count}/${KNIP_BASELINE.deadExports}`);
+  if (!strictAudit.passed || !exportsAudit.passed) {
+    for (const diag of [...strictAudit.diagnostics, ...exportsAudit.diagnostics]) {
+      console.error(`  - ${diag}`);
+    }
     process.exit(1);
   }
-
-  const exportsRun = await runCommandStep({
-    label: "knip exports",
-    cmd: ["bunx", "knip", "--include", "exports", "--reporter", "json"],
-    cwd: REPO_ROOT,
-    timeoutMs: 120_000,
-  });
-  const exportsAudit = auditKnipExports(exportsRun.stdout);
-  console.log(`[check:knip] dead exports baseline: ${exportsAudit.count}/${KNIP_BASELINE.deadExports}`);
-  if (!exportsAudit.passed || exportsRun.stdout.indexOf("{") < 0) {
-    for (const diag of exportsAudit.diagnostics) console.error(`  - ${diag}`);
-    if (exportsRun.stdout.indexOf("{") < 0) console.error(exportsRun.stderr || "no JSON report");
+  if (report.exitCode !== 0) {
+    console.error(`[check:knip] FAIL: knip exited ${report.exitCode}\n${report.stderr}`);
     process.exit(1);
   }
   console.log("[check:knip] PASS: no dead files/dependencies/unresolved imports/dead exports.");

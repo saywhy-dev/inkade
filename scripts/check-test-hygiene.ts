@@ -1,14 +1,11 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import * as ts from "typescript";
-import { TEST_FILE_SUFFIX_RE, walkFiles } from "./lib/fs-walk.ts";
+import { resolveCiRatchetBaseRef, resolveCiRatchetBaseRefFromEnv } from "./check-ratchet-lock.ts";
+import { normalizePosixPath, TEST_FILE_SUFFIX_RE } from "./lib/fs-walk.ts";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
 
-export type TestHygieneRule =
-  | "no-archaeology-test-name"
-  | "no-e2e-wait-for-timeout"
-  | "no-bun-e-subprocess-test"
-  | "no-skipped-or-focused-tests";
+export type TestHygieneRule = "no-archaeology-test-name";
 
 export interface TestHygieneViolation {
   readonly rule: TestHygieneRule;
@@ -16,246 +13,181 @@ export interface TestHygieneViolation {
   readonly detail: string;
 }
 
+export interface TestHygieneOptions {
+  /** Explicit repo-relative newly added file list (used by tests and targeted CI runs). */
+  readonly addedFiles?: readonly string[];
+  /** Optional git base ref to include committed additions in `<baseRef>...HEAD`. */
+  readonly baseRef?: string;
+}
+
 const ARCHAEOLOGY_TEST_NAME_RE =
   /(?:^|\/)(?:(?:pr|phase|w)\d+[a-z]?[-_].*|hygiene[-_].*|.*-v\d+)\.(?:test|spec)\.tsx?$/i;
 
-/** Test-runner roots that expose the skip/only/todo modifiers. */
-const TEST_ROOTS = new Set(["test", "it", "describe"]);
-/** Modifier methods that silently disable or over-focus a test. */
-const BANNED_MODIFIERS = new Set(["skip", "only", "todo", "skipIf", "onlyIf", "failIf"]);
-/** Chain segments that may sit between a root and its banned modifier. */
-const CHAIN_PASSTHROUGH = new Set(["concurrent", "sequential"]);
+const TEST_ROOT_PREFIX_RE = /^(?:packages|apps|scripts|e2e)\//;
 
-const SKIP_DETAIL =
-  "Never commit test/it/describe .skip, .only, .todo, .skipIf, .onlyIf or .failIf (including .concurrent/.sequential chains, bracket access and local aliases); fix the test or remove it instead of leaving a silent hole.";
-
-type ChainResolution =
-  | { readonly root: string; readonly members: readonly string[] }
-  | null;
-
-function scriptKindFor(fileName: string): ts.ScriptKind {
-  if (fileName.endsWith(".tsx")) return ts.ScriptKind.TSX;
-  if (fileName.endsWith(".jsx")) return ts.ScriptKind.JSX;
-  // `.mts` / `.cts` parse fine as TS; only JSX needs a dedicated script kind.
-  return ts.ScriptKind.TS;
-}
-
-function parseSource(fileName: string, text: string): ts.SourceFile {
-  return ts.createSourceFile(
-    fileName,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKindFor(fileName),
-  );
-}
-
-/** Resolve `a.b.c`, `a["b"].c` and `a?.["b"]` into a root identifier plus member names. */
-function resolveChain(expr: ts.Expression | undefined): ChainResolution {
-  const members: string[] = [];
-  let current: ts.Expression | undefined = expr;
-  while (current) {
-    if (ts.isPropertyAccessExpression(current)) {
-      members.unshift(current.name.text);
-      current = current.expression;
-      continue;
-    }
-    if (ts.isElementAccessExpression(current)) {
-      const arg = current.argumentExpression;
-      const literal =
-        arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg))
-          ? arg.text
-          : null;
-      if (literal === null) return null;
-      members.unshift(literal);
-      current = current.expression;
-      continue;
-    }
-    if (ts.isIdentifier(current)) {
-      return { root: current.text, members };
-    }
-    return null;
+function runGitFileList(rootDir: string, args: readonly string[]): string[] {
+  const res = spawnSync("git", args, { cwd: rootDir, encoding: "utf8" });
+  if (res.status !== 0) {
+    throw new Error(
+      `git ${args.join(" ")} failed in ${rootDir}: ${(res.stderr || res.stdout).trim()}`,
+    );
   }
-  return null;
+  return res.stdout
+    .split("\0")
+    .map((entry) => normalizePosixPath(entry.trim()))
+    .filter((entry) => entry.length > 0);
 }
 
-function collectTestAliases(sourceFile: ts.SourceFile): {
-  readonly rootAliases: ReadonlySet<string>;
-  readonly modifierAliases: ReadonlySet<string>;
-} {
-  const rootAliases = new Set<string>();
-  const modifierAliases = new Set<string>();
-
-  const resolveRootName = (expr: ts.Expression | undefined): string | null => {
-    if (!expr) return null;
-    if (ts.isIdentifier(expr)) {
-      return TEST_ROOTS.has(expr.text) || rootAliases.has(expr.text) ? "test" : null;
+function collectAddedFilesFromGit(rootDir: string, baseRef?: string): string[] {
+  if (!existsSync(resolve(rootDir, ".git"))) {
+    return [];
+  }
+  const added = new Set<string>();
+  for (const file of runGitFileList(rootDir, ["diff", "--name-only", "-M", "-z", "--diff-filter=AR", "HEAD"])) {
+    added.add(file);
+  }
+  if (baseRef) {
+    for (const file of runGitFileList(rootDir, ["diff", "--name-only", "-M", "-z", "--diff-filter=AR", `${baseRef}...HEAD`])) {
+      added.add(file);
     }
-    return null;
-  };
-
-  const visit = (node: ts.Node): void => {
-    // `import { test as t } from "bun:test"` / `import { describe as spec }`
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      const clause = node.importClause;
-      const bindings = clause?.namedBindings;
-      if (bindings && ts.isNamedImports(bindings)) {
-        for (const element of bindings.elements) {
-          const imported = (element.propertyName ?? element.name).text;
-          const local = element.name.text;
-          if (TEST_ROOTS.has(imported)) rootAliases.add(local);
-        }
-      }
-    }
-    // `const t = test;` / `const { skip } = test;` / `const { skip: s } = test;`
-    if (ts.isVariableDeclaration(node) && node.initializer) {
-      const root = resolveRootName(node.initializer);
-      if (root) {
-        if (ts.isIdentifier(node.name)) {
-          rootAliases.add(node.name.text);
-        } else if (ts.isObjectBindingPattern(node.name)) {
-          for (const element of node.name.elements) {
-            if (element.dotDotDotToken) continue;
-            const modifier = (element.propertyName ?? element.name);
-            if (ts.isIdentifier(modifier) && BANNED_MODIFIERS.has(modifier.text)) {
-              if (ts.isIdentifier(element.name)) modifierAliases.add(element.name.text);
-            }
-          }
-        }
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return { rootAliases, modifierAliases };
+  }
+  for (const file of runGitFileList(rootDir, ["ls-files", "--others", "--exclude-standard", "-z"])) {
+    added.add(file);
+  }
+  return [...added].sort();
 }
 
 /**
- * True when a call target resolves to a skipped/focused test runner call, including
- * `test.skip(...)`, `test["only"](...)`, `test.concurrent.skipIf(...)`, the imported alias
- * `import { test as t }` → `t.skip(...)`, and the destructured `const { skip } = test` shape.
- */
-function isBannedTestControl(
-  callee: ts.Expression | undefined,
-  rootAliases: ReadonlySet<string>,
-  modifierAliases: ReadonlySet<string>,
-): boolean {
-  if (!callee) return false;
-  let target = callee;
-  // `test.skipIf(true)(...)` curried form: unwrap the outer call chain.
-  while (ts.isCallExpression(target)) target = target.expression;
-
-  if (ts.isIdentifier(target) && modifierAliases.has(target.text)) return true;
-
-  const chain = resolveChain(target);
-  if (!chain) return false;
-  const isRoot = TEST_ROOTS.has(chain.root) || rootAliases.has(chain.root);
-  if (!isRoot) return false;
-  if (chain.members.length === 0) return false;
-  const modifiers = chain.members.filter((member) => !CHAIN_PASSTHROUGH.has(member));
-  return modifiers.some((member) => BANNED_MODIFIERS.has(member));
-}
-
-function collectViolationsForFile(
-  rel: string,
-  text: string,
-): readonly TestHygieneViolation[] {
-  const sourceFile = parseSource(rel, text);
-  const { rootAliases, modifierAliases } = collectTestAliases(sourceFile);
-  const violations: TestHygieneViolation[] = [];
-  const isE2e = rel.startsWith("e2e/");
-  const isUiSubprocessScope = rel.startsWith("apps/web/") || rel.startsWith("packages/editor/");
-
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node)) {
-      // Curried form `test.skipIf(true)("name", fn)` reports once, on the outer call.
-      const isCurriedInnerCall =
-        node.parent !== undefined &&
-        ts.isCallExpression(node.parent) &&
-        node.parent.expression === node;
-      if (!isCurriedInnerCall && isBannedTestControl(node.expression, rootAliases, modifierAliases)) {
-        violations.push({ rule: "no-skipped-or-focused-tests", file: rel, detail: SKIP_DETAIL });
-      }
-
-      const chain = resolveChain(node.expression);
-      if (isE2e && chain && chain.members.includes("waitForTimeout")) {
-        violations.push({
-          rule: "no-e2e-wait-for-timeout",
-          file: rel,
-          detail:
-            "E2E specs forbid page.waitForTimeout(...); use expect(locator), waitForResponse, expect.poll, waitForTwoFrames, or page.clock.",
-        });
-      }
-
-      if (
-        isUiSubprocessScope &&
-        chain &&
-        chain.root === "Bun" &&
-        chain.members.length === 1 &&
-        chain.members[0] === "spawnSync"
-      ) {
-        const firstArg = node.arguments[0];
-        const literals: string[] = [];
-        if (firstArg && ts.isArrayLiteralExpression(firstArg)) {
-          for (const element of firstArg.elements) {
-            if (ts.isStringLiteral(element) || ts.isNoSubstitutionTemplateLiteral(element)) {
-              literals.push(element.text);
-            }
-          }
-        }
-        if (literals[0] === "bun" && literals[1] === "-e") {
-          violations.push({
-            rule: "no-bun-e-subprocess-test",
-            file: rel,
-            detail:
-              "Do not spawn inline `Bun.spawnSync(['bun', '-e', ...])` subprocesses for UI tests; use the shared DOM harness instead.",
-          });
-        }
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return violations;
-}
-
-/**
- * Audits workspace test naming and anti-pattern regressions across `packages/`, `apps/`,
- * `scripts/`, and `e2e/` so fixed test-hygiene invariants never regress.
+ * Audits newly added workspace test filenames across `packages/`, `apps/`, `scripts/`, and `e2e/`
+ * so historical PR/Phase/version filenames (`prNN-*`, `phaseNN-*`, `wN-*`, `hygiene-*`, `*-vN`)
+ * cannot be introduced on new test files.
  *
- * Skip/only detection is a real TypeScript AST walk (DEF-06): the former cross-line regex
- * string-stripping was defeated by aliases (`const t = test; t.skip(...)`), bracket access
- * (`test["skip"]`) and any apostrophe inside a regex literal (`/don't/` swallowed the rest of
- * the file). AST parsing ignores comments, strings and JSX text by construction.
+ * AST checks for skipped/focused tests, E2E `waitForTimeout`, and `bun -e` UI subprocesses are
+ * enforced by ESLint (`inkade-arch/no-skipped-or-focused-tests` and `no-restricted-syntax` in
+ * `eslint.config.mjs`) to eliminate duplicate AST scans.
  */
-export function auditTestHygiene(rootDir = REPO_ROOT): TestHygieneViolation[] {
-  const violations: TestHygieneViolation[] = [];
-  const files = walkFiles(["packages", "apps", "scripts", "e2e"], {
-    rootDir,
-    extensions: [".ts", ".tsx"],
-    filePattern: TEST_FILE_SUFFIX_RE,
-    relativePaths: true,
-  });
+export function auditTestHygiene(
+  rootDir = REPO_ROOT,
+  options: TestHygieneOptions = {},
+): TestHygieneViolation[] {
+  const candidates = options.addedFiles
+    ? [...new Set(options.addedFiles.map((f) => normalizePosixPath(f)))].sort()
+    : collectAddedFilesFromGit(rootDir, options.baseRef);
 
-  for (const rel of files) {
+  const violations: TestHygieneViolation[] = [];
+  for (const rel of candidates) {
+    if (!TEST_ROOT_PREFIX_RE.test(rel)) continue;
+    if (!TEST_FILE_SUFFIX_RE.test(rel) || !/\.tsx?$/.test(rel)) continue;
     if (ARCHAEOLOGY_TEST_NAME_RE.test(rel)) {
       violations.push({
         rule: "no-archaeology-test-name",
         file: rel,
         detail:
-          "Name test files by domain capability instead of historical PR/Phase/version numbers (prNN-*, phaseNN-*, *-vN).",
+          "Name newly added test files by domain capability instead of historical PR/Phase/version numbers (prNN-*, phaseNN-*, wN-*, hygiene-*, *-vN).",
       });
     }
-
-    const source = readFileSync(resolve(rootDir, rel), "utf8");
-    violations.push(...collectViolationsForFile(rel, source));
   }
-
   return violations;
 }
 
+export interface TestHygieneCliOptions {
+  readonly baseRef?: string | undefined;
+  readonly ciAuto: boolean;
+}
+
+export function resolveTestHygieneBaseRefFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  repoRoot: string = REPO_ROOT,
+): { readonly ok: true; readonly baseRef: string } | { readonly ok: false; readonly error: string } {
+  const eventName = env.GITHUB_EVENT_NAME?.trim() ?? "";
+  if (eventName.length > 0) {
+    const resolved = resolveCiRatchetBaseRefFromEnv(env, repoRoot);
+    return resolved.ok ? { ok: true, baseRef: resolved.baseSha } : resolved;
+  }
+  const baseBranch = env.GITHUB_BASE_REF?.trim();
+  if (baseBranch) {
+    const resolved = resolveCiRatchetBaseRef(
+      { eventName: "pull_request", baseRef: baseBranch },
+      {
+        resolveCommit: (ref) => {
+          const proc = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
+            cwd: repoRoot,
+            encoding: "utf8",
+          });
+          return proc.status === 0 ? proc.stdout.trim() || null : null;
+        },
+        mergeBase: (left, right) => {
+          const proc = spawnSync("git", ["merge-base", left, right], {
+            cwd: repoRoot,
+            encoding: "utf8",
+          });
+          return proc.status === 0 ? proc.stdout.trim() || null : null;
+        },
+        fetch: () => false,
+        isShallow: () => false,
+      },
+    );
+    return resolved.ok ? { ok: true, baseRef: resolved.baseSha } : resolved;
+  }
+  const beforeSha = env.GITHUB_EVENT_BEFORE?.trim();
+  if (beforeSha && !/^0+$/.test(beforeSha)) {
+    const proc = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${beforeSha}^{commit}`], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    if (proc.status === 0 && proc.stdout.trim()) {
+      return { ok: true, baseRef: proc.stdout.trim() };
+    }
+    return { ok: false, error: `GITHUB_EVENT_BEFORE "${beforeSha}" could not be resolved to a commit.` };
+  }
+  const headParent = spawnSync("git", ["rev-parse", "--verify", "--quiet", "HEAD~1^{commit}"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  if (headParent.status === 0 && headParent.stdout.trim()) {
+    return { ok: true, baseRef: headParent.stdout.trim() };
+  }
+  return {
+    ok: false,
+    error: "Could not resolve CI base ref (no GITHUB_EVENT_NAME, GITHUB_BASE_REF, GITHUB_EVENT_BEFORE, or HEAD~1).",
+  };
+}
+
+function parseCliArgs(argv: readonly string[]): TestHygieneCliOptions {
+  let baseRef: string | undefined;
+  let ciAuto = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--ci-auto") {
+      ciAuto = true;
+    } else if (arg === "--base-ref") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("--")) {
+        throw new Error("--base-ref requires a git ref argument");
+      }
+      baseRef = next;
+      i += 1;
+    } else if (arg?.startsWith("--base-ref=")) {
+      const value = arg.slice("--base-ref=".length).trim();
+      if (!value) throw new Error("--base-ref= requires a non-empty git ref");
+      baseRef = value;
+    }
+  }
+  return { baseRef, ciAuto };
+}
+
 if (import.meta.main) {
-  const violations = auditTestHygiene(REPO_ROOT);
+  const cli = parseCliArgs(process.argv.slice(2));
+  let baseRef = cli.baseRef;
+  if (!baseRef && cli.ciAuto) {
+    const resolved = resolveTestHygieneBaseRefFromEnv(process.env, REPO_ROOT);
+    if (!resolved.ok) {
+      console.error(`[check:test-hygiene] CI baseline resolution failed: ${resolved.error}`);
+      process.exit(1);
+    }
+    baseRef = resolved.baseRef;
+  }
+  const violations = auditTestHygiene(REPO_ROOT, baseRef ? { baseRef } : {});
   if (violations.length > 0) {
     console.error(`[check:test-hygiene] FAIL (${violations.length} violation(s)):`);
     for (const v of violations) {
@@ -264,6 +196,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   console.log(
-    "[check:test-hygiene] PASS (0 archaeology names, 0 E2E waitForTimeout, 0 bun -e UI subprocesses, 0 skipped/focused tests; TS-AST detection covers aliases, bracket access and .concurrent chains).",
+    `[check:test-hygiene] PASS (0 archaeology names among newly added/renamed test files${baseRef ? ` against ${baseRef.slice(0, 12)}` : ""}; skip/only/waitForTimeout/bun-e enforced in ESLint).`,
   );
 }

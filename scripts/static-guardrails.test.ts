@@ -3,24 +3,40 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import tsParser from "@typescript-eslint/parser";
+import { ESLint } from "eslint";
 import {
   auditCeilingRegression,
   auditHealthRatchet,
   auditStrictFrontendHealth,
   buildHealthReport,
   DECLARATIVE_DATA_FILE_RE,
+  EXPECTED_ERROR_REASON_CODES,
+  HARD_CAP_CC,
+  HARD_CAP_LOGIC_FILE_LINES,
   hardMaxLogicFileLines,
   HEALTH_RATCHET_CEILINGS,
+  LEGACY_HIGH_COMPLEXITY_FREEZE_LIST,
+  MAX_AS_NEVER_ESCAPES,
   MAX_FUNCTION_CYCLOMATIC_COMPLEXITY,
+  parseBaseHealthRatchetCeilingsFromSource,
   parseHealthRatchetCeilingsFromSource,
   SIZE_EXEMPT_FILES,
   type HealthRatchetCeilings,
 } from "./check-code-health.ts";
 import {
+  buildReferenceIndex,
+  findUnusedKeys,
+  isValidDynamicI18nPrefix,
+} from "./check-i18n.ts";
+import { inkadeArchitecturePlugin } from "./eslint-plugins/architecture/index.ts";
+import { ignoreExpectedError as ignoreCoreExpectedError } from "../packages/core/src/index.ts";
+import {
   auditAdePluginsCliParity,
   auditArtifactFreshness,
   auditMobileEditorAssetParity,
   buildArtifactDirectoryManifest,
+  parseArtifactCliArgs,
   planArtifactChecks,
   runArtifactChecks,
   scanDirectoryOutputs,
@@ -29,8 +45,10 @@ import {
   auditCoverageRatchet,
   countEffectiveSourceLines,
   DEFAULT_COVERAGE_THRESHOLDS,
+  summarizeCoverageByLongestPrefix,
   type CoverageThreshold,
 } from "./check-coverage-ratchet.ts";
+import { buildStaticCheckSteps } from "./run-static-checks.ts";
 import {
   auditRatchetLock,
   auditRatchetLockSnapshots,
@@ -52,7 +70,7 @@ import {
   type McpSsotAuditInput,
 } from "./check-mcp-ssot.ts";
 import { auditMotion } from "./check-motion.ts";
-import { auditTestHygiene } from "./check-test-hygiene.ts";
+import { auditTestHygiene, resolveTestHygieneBaseRefFromEnv } from "./check-test-hygiene.ts";
 import { auditKnipExports, auditKnipReport, KNIP_BASELINE } from "./check-knip.ts";
 import {
   applyMutantToSource,
@@ -72,7 +90,41 @@ const ZERO_CEILINGS: HealthRatchetCeilings = {
   typeAssertionEscapes: 0,
   highComplexityFunctions: 0,
   maxCyclomaticComplexity: 2,
+  intentionalFallbackCatches: 0,
 };
+
+async function lintArchRule(
+  ruleName: string,
+  code: string,
+  filePath: string,
+): Promise<readonly string[]> {
+  const eslint = new ESLint({
+    overrideConfigFile: true,
+    overrideConfig: [
+      {
+        files: ["**/*.{ts,tsx}"],
+        languageOptions: {
+          parser: tsParser,
+          parserOptions: {
+            ecmaVersion: "latest",
+            sourceType: "module",
+            ecmaFeatures: { jsx: true },
+          },
+        },
+        plugins: {
+          "inkade-arch": inkadeArchitecturePlugin as never,
+        },
+        rules: {
+          [ruleName]: "error",
+        },
+      },
+    ],
+  });
+  const results = await eslint.lintText(code, { filePath });
+  return results.flatMap((res) =>
+    res.messages.map((msg) => `${msg.ruleId ?? "unknown"}: ${msg.message}`),
+  );
+}
 
 const tempDirs: string[] = [];
 
@@ -411,94 +463,94 @@ describe("CI static guardrail scripts self-tests (positive & negative controls)"
     expect(rules.has("keyframe-reduced-motion")).toBe(true);
   });
 
-  test("check-code-health AST traversal ignores comments/strings while catching real hooks and raw primitives", () => {
+  test("check-code-health AST traversal ignores comments/strings while catching real catches, fallback comments, and as never escapes", () => {
     const repo = createTempRepo();
 
-    // Positive control: comments and string literals mentioning hooks & dangerous primitives must yield 0 hits
+    // Positive control: strings & regex literals mentioning intentional-fallback: or as never yield 0 hits
     writeRepoFile(
       repo,
-      "packages/core/src/clean-with-comments.ts",
-      `// Never call useState() or useEffect() or new RegExp("x") or decodeURIComponent(y)
-/*
- * unzipSync(buf);
- * window.postMessage(data, "*");
- * URL.createObjectURL(blob);
- * useState(); useState(); useState(); useState(); useState();
- * useEffect(); useEffect(); useEffect(); useEffect(); useEffect();
- */
+      "packages/core/src/clean-with-strings.ts",
+      `export const rx = /intentional-fallback:/;
 export const docStrings = [
-  "useState(1)",
-  "useEffect(() => {})",
-  "new RegExp('abc')",
-  "decodeURIComponent('%20')",
-  "unzipSync(bytes)",
-  "URL.createObjectURL(blob)",
-  'postMessage(payload, "*")',
+  "intentional-fallback: only a string",
+  "value as never",
+  "try { a(); } catch { return null; }",
 ];
 `,
     );
 
     const cleanReport = buildHealthReport(repo);
     expect(cleanReport.sourceFiles).toBe(1);
-    expect(cleanReport.rawPrimitives.total).toBe(0);
+    expect(cleanReport.silentCatches).toEqual([]);
+    expect(cleanReport.intentionalFallbackCatches).toEqual([]);
+    expect(cleanReport.asNeverEscapes).toEqual([]);
 
-    // Negative control: real AST calls must be caught accurately
+    // Negative control: real AST catch, free-text fallback comment, and `as never` are caught accurately
     writeRepoFile(
       repo,
-      "apps/web/src/real-violations.tsx",
-      `export function BadComponent(buf: Uint8Array, blob: Blob, raw: string) {
-  const a = useState(1);
-  const b = useState(2);
-  const c = useState(3);
-  const d = useState(4);
-  const e = useState(5);
-  useEffect(() => {}, []);
-  useEffect(() => {}, []);
-  useEffect(() => {}, []);
-  useEffect(() => {}, []);
-  const rx = new RegExp(raw);
-  const dec = decodeURIComponent(raw);
-  const out = unzipSync(buf);
-  const url = URL.createObjectURL(blob);
-  window.postMessage({ a, b, c, d, e, rx, dec, out, url }, "*");
-  return null;
+      "apps/web/src/real-violations.ts",
+      `import { ignoreExpectedError } from "@inkade/core";
+export function handle(x: unknown): number {
+  try {
+    return (x as never);
+  } catch {
+    // intentional-fallback: free text comment should be counted
+    return 0;
+  }
+}
+export function ack(err: unknown): void {
+  try {
+    throw err;
+  } catch (caught) {
+    ignoreExpectedError(caught, "not_found");
+  }
 }
 `,
     );
 
     const badReport = buildHealthReport(repo);
-    expect(badReport.rawPrimitives.total).toBe(5);
-    expect(badReport.rawPrimitives.byLabel).toEqual({
-      "new RegExp(": 1,
-      "decodeURIComponent(": 1,
-      "unzipSync(": 1,
-      "URL.createObjectURL(": 1,
-      'postMessage(…"*"': 1,
-    });
+    expect(badReport.asNeverEscapes).toHaveLength(1);
+    expect(badReport.intentionalFallbackCatches).toHaveLength(1);
+    expect(badReport.silentCatches).toEqual([]);
+    expect(auditHealthRatchet(badReport, ZERO_CEILINGS).ratchetDiagnostics.some((d) =>
+      d.includes("intentionalFallbackCatches=1"),
+    )).toBe(true);
   });
 
   test("mutation gate fails closed on unconfigured protected sources and never counts timeouts as kills (DEF-04/DEF-18)", async () => {
-    expect(isProtectedMutationSource("apps/server/src/routes/v1/documents.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/auth/principal.ts")).toBe(true);
     expect(isProtectedMutationSource("apps/server/src/services/scope-guard.ts")).toBe(true);
     expect(isProtectedMutationSource("packages/core/src/scope.ts")).toBe(true);
+    expect(isProtectedMutationSource("packages/core/src/sync/protocol.ts")).toBe(true);
+    expect(isProtectedMutationSource("packages/core/src/query/compiler.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/application/command-pipeline.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/services/attachment-orphan-gc.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/lib/ssrf-fetch.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/routes/v1/documents.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/mcp/handlers/objects.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/services/public-attachment-binding.ts")).toBe(true);
+    expect(isProtectedMutationSource("packages/db/src/repositories/sqlite/stores/workspace-auth/space-ops.ts")).toBe(true);
+    expect(isProtectedMutationSource("packages/db/src/repositories/sqlite/sync-hydrate-scope.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/services/preferences-service.ts")).toBe(false);
+    expect(isProtectedMutationSource("packages/sdk/src/query-keys.ts")).toBe(false);
     expect(isProtectedMutationSource("apps/server/src/services/scope-guard.test.ts")).toBe(false);
     expect(isProtectedMutationSource("docs/DEPLOYMENT.md")).toBe(false);
     expect(isProtectedMutationSource("apps/web/src/index.css")).toBe(false);
 
     const failClosed = await runMutationAudit({
-      mutateFiles: ["apps/server/src/routes/v1/documents.ts"],
+      mutateFiles: ["apps/server/src/services/scope-guard.ts"],
       reportJsonPath: "/tmp/inkade-test-mutation-fail-closed.json",
-      // Isolated target list: this assertion must keep failing closed even after
-      // `apps/server/src/routes/v1/documents.ts` is registered in DEFAULT_MUTATION_TARGETS.
+      // Isolated target list: this assertion must keep failing closed even while
+      // `apps/server/src/services/scope-guard.ts` is registered in DEFAULT_MUTATION_TARGETS.
       targetsOverride: DEFAULT_MUTATION_TARGETS.filter(
-        (t) => t.file !== "apps/server/src/routes/v1/documents.ts",
+        (t) => t.file !== "apps/server/src/services/scope-guard.ts",
       ),
     });
     expect(failClosed.passed).toBe(false);
     expect(failClosed.summaries).toEqual([]);
     expect(failClosed.failure).toEqual({
       reason: "unmatched-protected-sources",
-      files: ["apps/server/src/routes/v1/documents.ts"],
+      files: ["apps/server/src/services/scope-guard.ts"],
     });
 
     // Docs/styles/test-only changes may skip without a target.
@@ -531,41 +583,24 @@ export const docStrings = [
     expect(honestPass.passed).toBe(true);
   });
 
-  test("check-test-hygiene passes clean domain tests (ignoring comments) and catches archaeology names, E2E waitForTimeout, and bun -e subprocesses", () => {
+  test("check-test-hygiene restricts archaeology filenames to newly added files", () => {
     const repo = createTempRepo();
-    writeRepoFile(
-      repo,
-      "packages/core/src/scope-rules.test.ts",
-      `// Do not use waitForTimeout(100) or Bun.spawnSync(["bun", "-e", "1"])\nexport const ok = true;\n`,
-    );
-    writeRepoFile(
-      repo,
-      "e2e/auth-flow.spec.ts",
-      `/* waitForTimeout(50) in comment is ignored */\nexport const ok = true;\n`,
-    );
-    expect(auditTestHygiene(repo)).toEqual([]);
+    // Pre-existing archaeology filenames not in addedFiles must not fail closed.
+    writeRepoFile(repo, "apps/server/src/pr01-grandfathered.test.ts", "export const ok = true;\n");
+    expect(auditTestHygiene(repo, { addedFiles: ["packages/core/src/scope-rules.test.ts"] })).toEqual([]);
 
-    // Inject all 3 banned anti-patterns
-    writeRepoFile(repo, "apps/server/src/pr99-legacy.test.ts", "export const a = 1;\n");
-    writeRepoFile(repo, "apps/web/src/phase12-tabs.test.tsx", "export const b = 1;\n");
-    writeRepoFile(repo, "packages/core/src/tasks-v9.test.ts", "export const c = 1;\n");
-    writeRepoFile(
-      repo,
-      "e2e/flaky.spec.ts",
-      `export async function run(page: { waitForTimeout: (n: number) => Promise<void> }) { await page.waitForTimeout(300); }\n`,
-    );
-    writeRepoFile(
-      repo,
-      "apps/web/src/components/bad-subproc.test.tsx",
-      `export function run() { return Bun.spawnSync(["bun", "-e", "console.log(1)"]); }\n`,
-    );
-
-    const violations = auditTestHygiene(repo);
+    const violations = auditTestHygiene(repo, {
+      addedFiles: [
+        "apps/server/src/pr99-legacy.test.ts",
+        "apps/web/src/phase12-tabs.test.tsx",
+        "packages/core/src/tasks-v9.test.ts",
+        "packages/core/src/scope-rules.test.ts",
+        "docs/phase12-notes.md",
+      ],
+    });
     expect(violations.map((v) => `${v.rule}:${v.file}`)).toEqual([
       "no-archaeology-test-name:apps/server/src/pr99-legacy.test.ts",
-      "no-bun-e-subprocess-test:apps/web/src/components/bad-subproc.test.tsx",
       "no-archaeology-test-name:apps/web/src/phase12-tabs.test.tsx",
-      "no-e2e-wait-for-timeout:e2e/flaky.spec.ts",
       "no-archaeology-test-name:packages/core/src/tasks-v9.test.ts",
     ]);
   });
@@ -684,15 +719,26 @@ export const docStrings = [
     expect(auditStrictFrontendHealth(buildHealthReport(repo)).passed).toBe(false);
   });
 
-  test("check-code-health ratchet ceilings are locked to the live measured baseline with zero slack", () => {
+  test("check-code-health ratchet ceilings, hard caps, and asNeverEscapes are locked cleanly", () => {
     const live = buildHealthReport();
     expect(live.workspaces).toHaveLength(16);
+    expect(HARD_CAP_LOGIC_FILE_LINES).toBe(1500);
+    expect(HARD_CAP_CC).toBe(60);
+    expect(MAX_AS_NEVER_ESCAPES).toBe(3);
+    expect(LEGACY_HIGH_COMPLEXITY_FREEZE_LIST.size).toBe(22);
+    expect(HEALTH_RATCHET_CEILINGS.giantLogicFiles).toBe(0);
+    expect(HEALTH_RATCHET_CEILINGS.silentCatches).toBe(165);
+    expect(HEALTH_RATCHET_CEILINGS.hardcodedCjkStrings).toBe(97);
+    expect(HEALTH_RATCHET_CEILINGS.typeAssertionEscapes).toBe(246);
+    expect(HEALTH_RATCHET_CEILINGS.highComplexityFunctions).toBe(22);
+    expect(HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity).toBe(49);
     for (const metric of [
       "giantLogicFiles",
       "silentCatches",
       "hardcodedCjkStrings",
       "typeAssertionEscapes",
       "highComplexityFunctions",
+      "intentionalFallbackCatches",
     ] as const) {
       // One-way ratchet: paying down debt must never turn green builds red, while any new
       // violation above the locked ceiling still fails immediately.
@@ -701,6 +747,9 @@ export const docStrings = [
     expect(live.maxCyclomaticComplexity).toBeLessThanOrEqual(
       HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity,
     );
+    expect(live.hardCapLogicFiles).toEqual([]);
+    expect(live.hardCapComplexityFunctions).toEqual([]);
+    expect(live.asNeverEscapes.length).toBeLessThanOrEqual(MAX_AS_NEVER_ESCAPES);
     expect(auditHealthRatchet(live).passed).toBe(true);
   }, 30_000);
 
@@ -750,7 +799,7 @@ export const docStrings = [
     writeRepoFile(repo, "packages/core/src/clean.ts", "export const clean = 1;\n");
     const cleanReport = buildHealthReport(repo);
     expect(cleanReport.workspaces).toContain("packages/core");
-    expect(auditHealthRatchet(cleanReport, ZERO_CEILINGS).passed).toBe(true);
+    expect(auditHealthRatchet(cleanReport, ZERO_CEILINGS, new Set()).passed).toBe(true);
 
     // The retired 400L/120L/8-hook walls must no longer fail either audit.
     writeRepoFile(repo, "packages/core/src/huge.ts", "export const v = 1;\n".repeat(450));
@@ -804,53 +853,42 @@ export const docStrings = [
     )).toBe(true);
   });
 
-  test("check-test-hygiene rejects injected skipped, focused and todo tests", () => {
-    const repo = createTempRepo();
-    const skip = ["it", "skip"].join(".");
-    const only = ["test", "only"].join(".");
-    const todo = ["describe", "todo"].join(".");
-    // Comments and string literals must not trigger any skip/only/todo variant.
-    writeRepoFile(
-      repo,
-      "packages/core/src/clean.test.ts",
-      [
-        '// test.skipIf(true)("comment only", () => {});',
-        '/* test.concurrent.onlyIf(false)("comment only", () => {}); */',
-        'export const note = "it.failIf(true)";',
-        "export const ok = true;",
-        "",
-      ].join("\n"),
-    );
-    expect(auditTestHygiene(repo)).toEqual([]);
+  test("ESLint inkade-arch/no-skipped-or-focused-tests rejects skipIf/onlyIf/failIf, alias destructuring, ImportNamespaceSpecifier, and const r = test.skip", async () => {
+    expect(
+      await lintArchRule(
+        "inkade-arch/no-skipped-or-focused-tests",
+        [
+          '// test.skipIf(true)("comment only", () => {});',
+          '/* test.concurrent.onlyIf(false)("comment only", () => {}); */',
+          'export const note = "it.failIf(true)";',
+          'const pagination = { skip: (n: number) => n }; pagination.skip(5);',
+          "",
+        ].join("\n"),
+        "packages/core/src/clean.test.ts",
+      ),
+    ).toEqual([]);
 
-    writeRepoFile(repo, "apps/web/src/a.test.ts", `${skip}("deferred", () => {});\n`);
-    writeRepoFile(repo, "apps/web/src/b.test.ts", `${only}("focused", () => {});\n`);
-    writeRepoFile(repo, "apps/web/src/c.test.ts", `${todo}("missing", () => {});\n`);
-    writeRepoFile(
-      repo,
-      "apps/web/src/d.test.ts",
+    const cases = [
+      'it.skip("deferred", () => {});\n',
+      'test.only("focused", () => {});\n',
+      'describe.todo("missing", () => {});\n',
       'test.skipIf(true)("deferred", () => {});\n',
-    );
-    writeRepoFile(
-      repo,
-      "apps/web/src/e.test.ts",
       'it.concurrent.onlyIf(false)("focused", () => {});\n',
-    );
-    writeRepoFile(
-      repo,
-      "apps/web/src/f.test.ts",
       'describe.sequential.failIf(true)("expected failure", () => {});\n',
-    );
-    const violations = auditTestHygiene(repo).filter((v) => v.rule === "no-skipped-or-focused-tests");
-    expect(violations.map((v) => v.file)).toEqual([
-      "apps/web/src/a.test.ts",
-      "apps/web/src/b.test.ts",
-      "apps/web/src/c.test.ts",
-      "apps/web/src/d.test.ts",
-      "apps/web/src/e.test.ts",
-      "apps/web/src/f.test.ts",
-    ]);
-    expect(violations.every((v) => v.detail.includes("skipIf"))).toBe(true);
+      'test["skip"]("bracket", () => {});\n',
+      'import { test as t } from "bun:test";\nt.skip("aliased", () => {});\n',
+      'import * as bt from "bun:test";\nbt.test.skip("ns", () => {});\n',
+      'const { skip: s } = test;\ns("destructured", () => {});\n',
+      'const r = test.skip;\nr("bound", () => {});\n',
+    ];
+    for (const snippet of cases) {
+      const msgs = await lintArchRule(
+        "inkade-arch/no-skipped-or-focused-tests",
+        snippet,
+        "apps/web/src/sample.test.ts",
+      );
+      expect(msgs.length).toBeGreaterThanOrEqual(1);
+    }
   });
 
   test("check:artifacts verifies built output, honestly skips unbuilt output and fails bad artifacts", async () => {
@@ -1132,35 +1170,67 @@ export function check(a: number, b: number, items: number[]): boolean {
     expect(broken.errors.some((e) => e.includes("nonexistent-harness-xyz"))).toBe(true);
   });
 
-  test("check-test-hygiene blocks w4-* and hygiene-* campaign filenames", () => {
+  test("check-test-hygiene blocks w4-* and hygiene-* newly added filenames", () => {
     const repo = createTempRepo();
-    writeRepoFile(repo, "apps/server/src/w4-smoke.test.ts", "export const a = 1;\n");
-    writeRepoFile(repo, "scripts/hygiene-regression.test.ts", "export const b = 1;\n");
-    writeRepoFile(repo, "scripts/static-guardrails.test.ts", "export const c = 1;\n");
-    const violations = auditTestHygiene(repo);
+    const violations = auditTestHygiene(repo, {
+      addedFiles: [
+        "apps/server/src/w4-smoke.test.ts",
+        "scripts/hygiene-regression.test.ts",
+        "scripts/static-guardrails.test.ts",
+      ],
+    });
     expect(violations.map((v) => v.file)).toEqual([
       "apps/server/src/w4-smoke.test.ts",
       "scripts/hygiene-regression.test.ts",
     ]);
   });
 
-  test("check-css-tokens supports fallback var() tokens and root-local setProperty declarations", () => {
+  test("check-css-tokens supports quote-aware comment masking and directory-scoped setProperty declarations", () => {
     const repo = createTempRepo();
     seedValidCssTokensRepo(repo);
+    writeRepoFile(
+      repo,
+      "packages/ui/src/vendor/skins/linear/skin.css",
+      `/* --inkade-header-h: 99px; */
+[data-skin="linear"] {
+  content: "/* not a comment */";
+  --primary: #5e6ad2;
+}
+`,
+    );
     writeRepoFile(
       repo,
       "apps/web/src/components/GoodTokens.tsx",
       `el.style.setProperty("--inkade-dynamic-row", "12px");\nexport const cls = "gap-[var(--inkade-pad-pane,12px)] m-[var(--inkade-dynamic-row,8px)]";\n`,
     );
+    writeRepoFile(
+      repo,
+      "apps/web/src/components/SiblingConsumer.css",
+      `.row { gap: var(--inkade-dynamic-row, 8px); }\n`,
+    );
     expect(auditCssTokens(repo).errors).toEqual([]);
 
+    // Cross-directory reference must NOT inherit setProperty from components/.
+    writeRepoFile(
+      repo,
+      "apps/web/src/other/CrossDirLeak.css",
+      `.leak { gap: var(--inkade-dynamic-row, 8px); }\n`,
+    );
     writeRepoFile(
       repo,
       "apps/web/src/components/BadFallbackToken.tsx",
       `export const badCls = "gap-[var(--inkade-missing-fallback,12px)]";\n`,
     );
+    // Real L1 override after a quoted "/* not a comment */" must still be caught.
+    writeRepoFile(
+      repo,
+      "packages/ui/src/vendor/skins/linear/skin.css",
+      `[data-skin="linear"] {\n  content: "/* not a comment */";\n  --inkade-header-h: 99px;\n}\n`,
+    );
     const failed = auditCssTokens(repo).errors;
     expect(failed.some((e) => e.includes("--inkade-missing-fallback"))).toBe(true);
+    expect(failed.some((e) => e.includes("CrossDirLeak.css") && e.includes("--inkade-dynamic-row"))).toBe(true);
+    expect(failed.some((e) => e.includes("--inkade-header-h"))).toBe(true);
   });
 
   test("check-motion ignores trailing inline // comments in TS/TSX while catching real violations", () => {
@@ -1203,7 +1273,7 @@ export function check(a: number, b: number, items: number[]): boolean {
     expect(staleReport.staleExemptFiles).toEqual(["packages/core/src/does-not-exist.ts"]);
   }, 30_000);
 
-  test("check-icons passes symmetric packs and catches missing keys, lazy leaks, and direct icon imports", () => {
+  test("check-icons passes symmetric packs and catches missing keys, lazy leaks, and direct icon imports", async () => {
     const repo = createTempRepo();
     writeRepoFile(
       repo,
@@ -1230,22 +1300,34 @@ export const SKIN_DEFAULT_ICON_PACKS = { inkade: "solar-linear", linear: "lucide
 
     expect(auditIcons(repo).errors).toEqual([]);
 
-    // Inject all 3 failure classes
+    // Inject missing keys & lazy leak (direct icon imports are enforced by ESLint).
     writeRepoFile(repo, "packages/ui/src/icons/packs/lucide.ts", 'const ICONS = { check: () => null } as const;\nexport const lucidePack = { id: "lucide", icons: ICONS };\n');
     writeRepoFile(repo, "packages/ui/src/icons/index.ts", 'export { lucidePack } from "./packs/lucide.ts";\n');
-    writeRepoFile(repo, "apps/web/src/BadIconUsage.tsx", 'import { Search } from "lucide-react";\nexport const x = Search;\n');
 
     const failed = auditIcons(repo).errors;
     expect(failed.some((e) => e.includes('missing semantic key "search"'))).toBe(true);
     expect(failed.some((e) => e.includes("must not statically import lazy icon packs"))).toBe(true);
-    expect(failed.some((e) => e.includes("BadIconUsage.tsx"))).toBe(true);
+    expect(
+      (await lintArchRule(
+        "inkade-arch/no-direct-icon-library-import",
+        'import { Search } from "lucide-react";\nexport const x = Search;\n',
+        "apps/web/src/BadIconUsage.tsx",
+      )).length,
+    ).toBe(1);
+    expect(
+      (await lintArchRule(
+        "inkade-arch/no-direct-icon-library-import",
+        'export { Search } from "lucide-react";\nexport * from "lucide-react";\nexport const load = () => import("lucide-react");\n',
+        "apps/web/src/BadIconReexport.tsx",
+      )).length,
+    ).toBe(3);
   });
 
-  test("check-motion audits React Native Animated useNativeDriver and LayoutAnimation reduced-motion wrappers", () => {
+  test("check-motion audits React Native Animated useNativeDriver and rejects arbitrary >=4-char comments", () => {
     const repo = createTempRepo();
     seedValidCssTokensRepo(repo);
 
-    // Positive controls: explicit useNativeDriver: true, documented useNativeDriver: false,
+    // Positive controls: explicit useNativeDriver: true, structured rn-layout-driver comment on false,
     // and reduced-motion-guarded LayoutAnimation.configureNext (both early-return and negated if).
     writeRepoFile(
       repo,
@@ -1255,7 +1337,7 @@ export function runGoodMotion(v: Animated.Value, reducedMotion: boolean) {
   Animated.timing(v, { toValue: 1, duration: 120, useNativeDriver: true }).start();
   Animated.spring(v, {
     toValue: 2,
-    useNativeDriver: false, // width layout interpolation cannot run on native driver
+    useNativeDriver: false, // rn-layout-driver: width interpolation cannot run on native driver
   }).start();
   if (!reducedMotion) {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -1269,7 +1351,7 @@ export function runEarlyReturnLayout(reducedMotion: boolean) {
     );
     expect(auditMotion(repo).violations).toEqual([]);
 
-    // Negative controls: missing useNativeDriver, undocumented useNativeDriver: false,
+    // Negative controls: missing useNativeDriver, arbitrary >=4-char comment on useNativeDriver: false,
     // and unguarded LayoutAnimation.configureNext in both apps/mobile/app and apps/mobile/src.
     writeRepoFile(
       repo,
@@ -1278,6 +1360,7 @@ export function runEarlyReturnLayout(reducedMotion: boolean) {
 export function runBadScreenMotion(v: Animated.Value) {
   Animated.timing(v, { toValue: 1, duration: 150 }).start();
   Animated.spring(v, { toValue: 0, useNativeDriver: false }).start();
+  Animated.timing(v, { toValue: 1, duration: 120, useNativeDriver: false /* todo fix later */ }).start();
   LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
 }
 `,
@@ -1286,6 +1369,7 @@ export function runBadScreenMotion(v: Animated.Value) {
     const failed = auditMotion(repo);
     expect(failed.violations.map((v) => `${v.file}:${v.rule}`)).toEqual([
       "apps/mobile/app/BadScreenMotion.tsx:rn-animated-use-native-driver",
+      "apps/mobile/app/BadScreenMotion.tsx:rn-animated-native-driver-false-comment",
       "apps/mobile/app/BadScreenMotion.tsx:rn-animated-native-driver-false-comment",
       "apps/mobile/app/BadScreenMotion.tsx:rn-layout-animation-reduced-motion",
     ]);
@@ -1415,14 +1499,14 @@ describe("mutation hardening (M0-03)", () => {
       repoRoot: repo,
       mutateFiles: [
         "packages/core/src/scope.ts",
-        "apps/server/src/routes/v1/unconfigured-partial.ts",
+        "apps/server/src/services/sync/unconfigured-partial.ts",
       ],
     });
     expect(res.passed).toBe(false);
     expect(res.summaries).toEqual([]);
     expect(res.failure).toEqual({
       reason: "unmatched-protected-sources",
-      files: ["apps/server/src/routes/v1/unconfigured-partial.ts"],
+      files: ["apps/server/src/services/sync/unconfigured-partial.ts"],
     });
   });
 
@@ -1430,7 +1514,7 @@ describe("mutation hardening (M0-03)", () => {
     const repo = createTempRepo();
     writeRepoFile(
       repo,
-      "apps/server/src/services/pure-barrel.ts",
+      "apps/server/src/services/sync/pure-barrel.ts",
       `export { helper } from "./helper.ts";\nexport type { Options } from "./types.ts";\n`,
     );
 
@@ -1454,7 +1538,7 @@ describe("mutation hardening (M0-03)", () => {
     // 2. On-disk pure re-export/type barrel with 0 AST mutants is skipped.
     const barrelSkip = await runMutationAudit({
       repoRoot: repo,
-      mutateFiles: ["apps/server/src/services/pure-barrel.ts"],
+      mutateFiles: ["apps/server/src/services/sync/pure-barrel.ts"],
       targetsOverride: [],
     });
     expect(barrelSkip.passed).toBe(true);
@@ -1468,32 +1552,32 @@ describe("mutation hardening (M0-03)", () => {
     // Absent from disk => still fail closed (never a blind `!existsSync` skip).
     const missing = await runMutationAudit({
       repoRoot: repo,
-      mutateFiles: ["apps/server/src/services/never-created.ts"],
+      mutateFiles: ["apps/server/src/services/sync/never-created.ts"],
       targetsOverride: [],
     });
     expect(missing.passed).toBe(false);
     expect(missing.summaries).toEqual([]);
     expect(missing.failure).toEqual({
       reason: "unmatched-protected-sources",
-      files: ["apps/server/src/services/never-created.ts"],
+      files: ["apps/server/src/services/sync/never-created.ts"],
     });
 
     // Present on disk but still mutable => fail closed too (only true 0-mutant barrels skip).
     writeRepoFile(
       repo,
-      "apps/server/src/services/mutable-unregistered.ts",
+      "apps/server/src/services/sync/mutable-unregistered.ts",
       `export function pick(a: number, b: number): boolean {\n  return a >= b && !Number.isNaN(a);\n}\n`,
     );
     const mutable = await runMutationAudit({
       repoRoot: repo,
-      mutateFiles: ["apps/server/src/services/mutable-unregistered.ts"],
+      mutateFiles: ["apps/server/src/services/sync/mutable-unregistered.ts"],
       targetsOverride: [],
     });
     expect(mutable.passed).toBe(false);
     expect(mutable.summaries).toEqual([]);
     expect(mutable.failure).toEqual({
       reason: "unmatched-protected-sources",
-      files: ["apps/server/src/services/mutable-unregistered.ts"],
+      files: ["apps/server/src/services/sync/mutable-unregistered.ts"],
     });
   });
 });
@@ -1579,6 +1663,7 @@ describe("code-health ceiling regression (M0-03)", () => {
         typeAssertionEscapes: 60,
         highComplexityFunctions: 7,
         maxCyclomaticComplexity: 35,
+        intentionalFallbackCatches: 10,
       } as const;
     `;
     const base = parseHealthRatchetCeilingsFromSource(syntheticSource);
@@ -2796,11 +2881,48 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     ).toBe(true);
 
     const guardedReplacementEntry = `  { prefix: "${COVERAGE_NEW}", minLinePct: 74, minTrueSourceLinePct: 79, minInstrumentedFilePct: 100, requireInstrumentedFiles: ["packages/editor-host/src/host.ts"] },`;
+    // Passes only when the retired bucket's required file is confirmed deleted on disk.
     const lockAccepted = auditRatchetLockSnapshots(
       { coverage: coverageSnapshot([retiredSnapshot, guardedReplacementEntry]) },
       { coverage: coverageSnapshot([retiredSnapshot, guardedReplacementEntry]) },
+      "base",
+      { repoRoot: repo },
     );
     expect(lockAccepted.passed).toBe(true);
+
+    // Fails when the retired bucket's required file still exists on disk and is not carried over.
+    writeRepoFile(repo, oldRequired, "export const stillHere = true;\n");
+    const lockDroppedLiveRequired = auditRatchetLockSnapshots(
+      { coverage: coverageSnapshot([retiredSnapshot, guardedReplacementEntry]) },
+      { coverage: coverageSnapshot([retiredSnapshot, guardedReplacementEntry]) },
+      "base",
+      { repoRoot: repo },
+    );
+    expect(lockDroppedLiveRequired.passed).toBe(false);
+    expect(
+      lockDroppedLiveRequired.violations.some((violation) =>
+        violation.includes(oldRequired) && violation.includes("not preserved"),
+      ),
+    ).toBe(true);
+
+    // Passes when the replacement bucket explicitly preserves the still-existing required file.
+    const preservedReplacementEntry = `  { prefix: "${COVERAGE_NEW}", minLinePct: 74, minTrueSourceLinePct: 79, minInstrumentedFilePct: 100, requireInstrumentedFiles: ["packages/editor-host/src/host.ts", "${oldRequired}"] },`;
+    expect(
+      auditRatchetLockSnapshots(
+        { coverage: coverageSnapshot([retiredSnapshot, preservedReplacementEntry]) },
+        { coverage: coverageSnapshot([retiredSnapshot, preservedReplacementEntry]) },
+        "base",
+        { repoRoot: repo },
+      ).passed,
+    ).toBe(true);
+
+    // Pure snapshot mode (without repoRoot/fileExists) fails closed instead of assuming deletion.
+    expect(
+      auditRatchetLockSnapshots(
+        { coverage: coverageSnapshot([retiredSnapshot, guardedReplacementEntry]) },
+        { coverage: coverageSnapshot([retiredSnapshot, guardedReplacementEntry]) },
+      ).passed,
+    ).toBe(false);
   });
 
   test("parseRatchetLockCli rejects empty or missing --base-ref values and never falls back to HEAD", () => {
@@ -2833,5 +2955,1239 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
       expect(parsed.ok).toBe(false);
       if (!parsed.ok) expect(parsed.error).toContain("--base-ref");
     }
+  });
+
+  test("run-static-checks --skip-ratchet-lock drops only ratchet-lock while preserving the other 15 gates", () => {
+    const full = buildStaticCheckSteps(false).map((s) => s.label);
+    const skipped = buildStaticCheckSteps(true).map((s) => s.label);
+    expect(full).toHaveLength(16);
+    expect(full).toContain("check:ratchet-lock");
+    expect(skipped).toHaveLength(15);
+    expect(skipped).not.toContain("check:ratchet-lock");
+    expect(skipped).toEqual(full.filter((label) => label !== "check:ratchet-lock"));
+  });
+
+  test("check-artifacts --require-fresh enforces only named artifact IDs and rejects unknown or empty IDs", async () => {
+    const ok = parseArtifactCliArgs([
+      "--require-fresh=ade-plugins,web-dist,cli-dist,mobile-editor-dist,clipper-dist",
+    ]);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect([...ok.options.requiredFreshIds]).toEqual([
+        "ade-plugins",
+        "web-dist",
+        "cli-dist",
+        "mobile-editor-dist",
+        "clipper-dist",
+      ]);
+      expect(ok.options.strictFreshness).toBe(false);
+    }
+    expect(parseArtifactCliArgs(["--require-fresh="]).ok).toBe(false);
+    expect(parseArtifactCliArgs(["--require-fresh"]).ok).toBe(false);
+    expect(parseArtifactCliArgs(["--require-fresh=nonexistent-artifact"]).ok).toBe(false);
+
+    const repo = createTempRepo();
+    const canonical = "export const bridge = 1;\n";
+    writeRepoFile(repo, "apps/web/dist/index.html", "html");
+    writeRepoFile(repo, "apps/clipper/dist/manifest.json", "{}");
+    writeRepoFile(repo, "packages/cli/dist/inkade-bridge.mjs", canonical);
+    writeRepoFile(repo, "packages/editor-host/dist/index.html", "html");
+    writeRepoFile(repo, "apps/mobile/assets/web-dist/index.html", "html");
+    for (const plugin of [
+      "claude-code",
+      "codex",
+      "cursor",
+      "opencode",
+      "antigravity",
+      "zed",
+      "cline",
+    ]) {
+      writeRepoFile(repo, `dist/ade-plugins/${plugin}/inkade-bridge.mjs`, canonical);
+    }
+    const stubRunner = (spec: { readonly label: string }) =>
+      Promise.resolve({ label: spec.label, exitCode: 0, durationMs: 0, stdout: "", stderr: "" });
+    const required = new Set(["ade-plugins", "web-dist", "cli-dist", "mobile-editor-dist", "clipper-dist"]);
+    // Unbuilt mobile-release-apk and desktop-tauri-target must not fail Linux CI.
+    expect(await runArtifactChecks(repo, stubRunner, false, required)).toBe(true);
+    // Missing one required artifact fails closed.
+    rmSync(join(repo, "apps/clipper/dist/manifest.json"));
+    expect(await runArtifactChecks(repo, stubRunner, false, required)).toBe(false);
+  });
+
+  test("coverage summary deduplicates overlapping parent/child buckets by longest prefix without changing 23 thresholds", () => {
+    expect(DEFAULT_COVERAGE_THRESHOLDS).toHaveLength(23);
+    const repo = createTempRepo();
+    writeRepoFile(repo, "apps/mobile/src/storage/credentials.ts", "export const c = 1;\n");
+    writeRepoFile(repo, "apps/mobile/src/shared.ts", "export const s = 2;\n");
+    const lcov =
+      "SF:apps/mobile/src/storage/credentials.ts\nLF:10\nLH:8\nend_of_record\n" +
+      "SF:apps/mobile/src/shared.ts\nLF:10\nLH:10\nend_of_record\n";
+    const thresholds: readonly CoverageThreshold[] = [
+      { prefix: "apps/mobile/src/storage/", minLinePct: 80, minTrueSourceLinePct: 80, minInstrumentedFilePct: 100 },
+      { prefix: "apps/mobile/src/", minLinePct: 80, minTrueSourceLinePct: 80, minInstrumentedFilePct: 100 },
+    ];
+    const audited = auditCoverageRatchet(lcov, repo, thresholds);
+    expect(audited.passed).toBe(true);
+    // Per-bucket checks stay independent (parent still sees both files).
+    expect(audited.results[1]!.totalSourceFiles).toBe(2);
+    // Summary counts each file once under its longest matching prefix.
+    const summary = summarizeCoverageByLongestPrefix(lcov, repo, thresholds);
+    expect(summary.totalSourceFiles).toBe(2);
+    expect(summary.instrumentedFiles).toBe(2);
+    expect(summary.linesFound).toBe(20);
+    expect(summary.linesHit).toBe(18);
+    expect(summary.byPrefix).toEqual([
+      {
+        prefix: "apps/mobile/src/storage/",
+        instrumentedFiles: 1,
+        totalSourceFiles: 1,
+        linesHit: 8,
+        linesFound: 10,
+        uninstrumentedSourceLines: 0,
+      },
+      {
+        prefix: "apps/mobile/src/",
+        instrumentedFiles: 1,
+        totalSourceFiles: 1,
+        linesHit: 10,
+        linesFound: 10,
+        uninstrumentedSourceLines: 0,
+      },
+    ]);
+  });
+
+  test("mutation tiers and zeroMutantContract enforce >=85% new core floors, allow declared 0-mutant contracts, and reject uncontracted 0-mutant targets", async () => {
+    expect(DEFAULT_MUTATION_TARGETS).toHaveLength(392);
+    const active = DEFAULT_MUTATION_TARGETS.filter((t) => !t.retired);
+    expect(active).toHaveLength(382);
+    for (const target of active) {
+      expect(target.tier === "core" || target.tier === "advisory").toBe(true);
+      if (isProtectedMutationSource(target.file)) expect(target.tier).toBe("core");
+    }
+    const byFile = new Map(DEFAULT_MUTATION_TARGETS.map((t) => [t.file, t]));
+    expect(byFile.get("apps/server/src/services/sync/sync-checksums-service.ts")).toMatchObject({ tier: "core", minKillRatePct: 55 });
+    expect(byFile.get("apps/server/src/services/sync/sync-push-service.ts")).toMatchObject({ tier: "core", minKillRatePct: 37 });
+    expect(byFile.get("packages/core/src/query/compiler.ts")).toMatchObject({ tier: "core", minKillRatePct: 75 });
+    expect(byFile.get("packages/sync-engine/src/core/engine-push-phase.ts")).toMatchObject({ tier: "core", minKillRatePct: 55 });
+    expect(byFile.get("packages/sdk/src/resources/objects.ts")?.zeroMutantContract).toBe("delegation");
+    expect(byFile.get("packages/sync-engine/src/sqlite/outbox-sql.ts")?.zeroMutantContract).toBe("sql-binding");
+    expect(byFile.get("apps/server/src/routes/v1/spaces.ts")?.zeroMutantContract).toBe("delegation");
+
+    // evaluateMutationVerdict: total === 0 fails without zeroMutantContract or with failing baseline.
+    expect(evaluateMutationVerdict({ total: 0, killed: 0, timeouts: 0, minKillRatePct: 80 }).passed).toBe(false);
+    expect(evaluateMutationVerdict({ total: 0, killed: 0, timeouts: 0, minKillRatePct: 80, zeroMutantContract: "delegation", baselinePassed: false }).passed).toBe(false);
+    expect(evaluateMutationVerdict({ total: 0, killed: 0, timeouts: 0, minKillRatePct: 80, zeroMutantContract: "sql-binding", baselinePassed: true }).passed).toBe(true);
+
+    const repo = createTempRepo();
+    // New core target below 85% fails closed as invalid-target.
+    const lowCore = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [{ file: "apps/server/src/auth/new-core.ts", tests: ["apps/server/src/auth/new-core.test.ts"], tier: "core", minKillRatePct: 60 }],
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(lowCore.passed).toBe(false);
+    expect(lowCore.failure).toEqual({ reason: "invalid-target", files: ["apps/server/src/auth/new-core.ts"] });
+
+    // Explicit active target with 0 AST mutants and no zeroMutantContract fails closed as invalid-target.
+    writeRepoFile(repo, "packages/sdk/src/resources/empty.ts", "export const forward = (x: number) => x;\n");
+    writeRepoFile(repo, "packages/sdk/src/resources/empty.test.ts", 'import { expect, test } from "bun:test";\ntest("ok", () => expect(1).toBe(1));\n');
+    const uncontractedZero = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [{ file: "packages/sdk/src/resources/empty.ts", tests: ["packages/sdk/src/resources/empty.test.ts"], tier: "advisory", minKillRatePct: 80 }],
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(uncontractedZero.passed).toBe(false);
+    expect(uncontractedZero.failure).toEqual({ reason: "invalid-target", files: ["packages/sdk/src/resources/empty.ts"] });
+
+    // Declared zeroMutantContract passes when AST=0 and paired tests pass.
+    const contractedPass = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [{ file: "packages/sdk/src/resources/empty.ts", tests: ["packages/sdk/src/resources/empty.test.ts"], tier: "advisory", zeroMutantContract: "delegation", minKillRatePct: 80 }],
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(contractedPass.passed).toBe(true);
+    expect(contractedPass.summaries[0]?.total).toBe(0);
+
+    // Declared zeroMutantContract fails closed when paired tests fail.
+    writeRepoFile(repo, "packages/sdk/src/resources/empty-fail.test.ts", 'import { expect, test } from "bun:test";\ntest("fail", () => expect(1).toBe(2));\n');
+    const contractedFail = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [{ file: "packages/sdk/src/resources/empty.ts", tests: ["packages/sdk/src/resources/empty-fail.test.ts"], tier: "advisory", zeroMutantContract: "delegation", minKillRatePct: 80 }],
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(contractedFail.passed).toBe(false);
+    expect(contractedFail.failure).toEqual({ reason: "invalid-target", files: ["packages/sdk/src/resources/empty.ts"] });
+
+    // Once a branch/mutant is added, zeroMutantContract auto-resumes normal mutation testing.
+    writeRepoFile(repo, "packages/sdk/src/resources/grown.ts", "export function check(a: number, b: number): boolean { return a === b; }\n");
+    writeRepoFile(repo, "packages/sdk/src/resources/grown.test.ts", 'import { expect, test } from "bun:test";\nimport { check } from "./grown.ts";\ntest("eq", () => { expect(check(1, 1)).toBe(true); expect(check(1, 2)).toBe(false); });\n');
+    const resumed = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [{ file: "packages/sdk/src/resources/grown.ts", tests: ["packages/sdk/src/resources/grown.test.ts"], tier: "advisory", zeroMutantContract: "delegation", minKillRatePct: 80 }],
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(resumed.passed).toBe(true);
+    expect(resumed.summaries[0]?.total).toBe(1);
+    expect(resumed.summaries[0]?.killed).toBe(1);
+  });
+});
+
+describe("Stage 1.2 negative controls (expected-error, as never, predicates, i18n prefixes)", () => {
+  test("EXPECTED_ERROR_REASON_CODES stays in lockstep with packages/core/src/errors.ts", () => {
+    expect(() => ignoreCoreExpectedError(new Error("e"), "not_found")).not.toThrow();
+    const errorsSource = readFileSync("packages/core/src/errors.ts", "utf8");
+    const unionMatch = /export type ExpectedErrorReasonCode =([\s\S]*?);/.exec(errorsSource);
+    expect(unionMatch).not.toBeNull();
+    const coreCodes = [...(unionMatch?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+    expect([...EXPECTED_ERROR_REASON_CODES].sort()).toEqual([...coreCodes].sort());
+    expect(EXPECTED_ERROR_REASON_CODES.size).toBe(10);
+  });
+
+  test("new intentional-fallback: comment exceeds ceiling and fails closed", () => {
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "apps/web/src/new-fallback.ts",
+      `export function read() {
+  try { return 1; } catch { /* intentional-fallback: sneak new comment */ return 0; }
+}
+`,
+    );
+    const report = buildHealthReport(repo);
+    const audit = auditHealthRatchet(report, ZERO_CEILINGS);
+    expect(audit.passed).toBe(false);
+    expect(audit.ratchetDiagnostics.some((d) => d.includes("intentionalFallbackCatches=1"))).toBe(true);
+  });
+
+  test("new as never fails closed in ESLint and check-code-health cap, and constant-true predicates are banned", async () => {
+    expect(
+      (await lintArchRule(
+        "inkade-arch/no-as-never",
+        "export const bad = (x: unknown): string => x as never;\n",
+        "apps/web/src/features/tasks/BadCast.ts",
+      )).length,
+    ).toBe(1);
+    expect(
+      await lintArchRule(
+        "inkade-arch/no-as-never",
+        "export const ok = (x: unknown): string => x as never;\n",
+        "apps/web/src/features/shell/navigation.ts",
+      ),
+    ).toEqual([]);
+
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "packages/core/src/too-many-as-never.ts",
+      Array.from({ length: MAX_AS_NEVER_ESCAPES + 1 }, (_, i) => `export const v${i} = ${i} as never;`).join("\n") + "\n",
+    );
+    const overCap = auditHealthRatchet(buildHealthReport(repo), ZERO_CEILINGS);
+    expect(overCap.passed).toBe(false);
+    expect(overCap.ratchetDiagnostics.some((d) => d.includes(`asNeverEscapes=${MAX_AS_NEVER_ESCAPES + 1}`))).toBe(true);
+
+    expect(
+      (await lintArchRule(
+        "inkade-arch/no-constant-true-type-predicate",
+        "export const isAlways = (_x: unknown): _x is string => true;\n",
+        "packages/core/src/BadPred1.ts",
+      )).length,
+    ).toBe(1);
+    expect(
+      (await lintArchRule(
+        "inkade-arch/no-constant-true-type-predicate",
+        "export function isAlways(_x: unknown): _x is string { return !false; }\n",
+        "scripts/BadPred2.ts",
+      )).length,
+    ).toBe(1);
+    expect(
+      await lintArchRule(
+        "inkade-arch/no-constant-true-type-predicate",
+        'export const isStr = (x: unknown): x is string => typeof x === "string";\n',
+        "packages/core/src/GoodPred.ts",
+      ),
+    ).toEqual([]);
+  });
+
+  test("single-char and short/dotless i18n template prefixes fail closed while key tables and dotted >=6-char prefixes work", () => {
+    expect(isValidDynamicI18nPrefix("a")).toBe(false);
+    expect(isValidDynamicI18nPrefix("p")).toBe(false);
+    expect(isValidDynamicI18nPrefix("t")).toBe(false);
+    expect(isValidDynamicI18nPrefix("nav.")).toBe(false);
+    expect(isValidDynamicI18nPrefix("tabs.")).toBe(false);
+    expect(isValidDynamicI18nPrefix("abcdef")).toBe(false);
+    expect(isValidDynamicI18nPrefix("ns.dyn")).toBe(true);
+    expect(isValidDynamicI18nPrefix("settings.")).toBe(true);
+    expect(isValidDynamicI18nPrefix("SELECT foo.bar")).toBe(false);
+    expect(isValidDynamicI18nPrefix("<div class=\"a.b\">")).toBe(false);
+    expect(isValidDynamicI18nPrefix("ns.key\nline2")).toBe(false);
+    expect(isValidDynamicI18nPrefix("ns.key;drop")).toBe(false);
+    expect(isValidDynamicI18nPrefix(".local-server.")).toBe(false);
+
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "apps/web/src/prefixes.ts",
+      [
+        "export const a = (i: number) => `a${i}`;",
+        "export const p = (i: number) => `p${i}`;",
+        "export const t = (i: number) => `t${i}`;",
+        "export type NavKey = `nav.${string}`;",
+        "export type SettingsKey = `settings.${string}`;",
+        "export const dyn = (k: string) => `settings.${k}`;",
+        "export const html = (x: string) => `<div class=\"a.b\">${x}</div>`;",
+        "export const sql = (t: string) => `SELECT a.b FROM ${t}`;",
+        'export const KEY_TABLE = { save: "common.save" } as const;',
+      ].join("\n"),
+    );
+    const index = buildReferenceIndex(repo);
+    expect(index.dynamicPrefixes.has("a")).toBe(false);
+    expect(index.dynamicPrefixes.has("p")).toBe(false);
+    expect(index.dynamicPrefixes.has("t")).toBe(false);
+    expect(index.dynamicPrefixes.has("nav.")).toBe(false);
+    expect(index.dynamicPrefixes.has("settings.")).toBe(true);
+    expect(index.literals.has("common.save")).toBe(true);
+    expect([...index.dynamicPrefixes]).toEqual(["settings."]);
+
+    // Type-only TemplateLiteralTypeNode alone must never keep catalog keys alive.
+    const typeOnlyRepo = createTempRepo();
+    writeRepoFile(
+      typeOnlyRepo,
+      "apps/web/src/type-only.ts",
+      "export type SettingsKey = `settings.${string}`;\n",
+    );
+    expect([...buildReferenceIndex(typeOnlyRepo).dynamicPrefixes]).toEqual([]);
+
+    const unused = findUnusedKeys(
+      ["auth.dead", "pdfStudy.dead", "threads.dead", "nav.dead", "settings.live", "common.save"],
+      index,
+    );
+    expect(unused).toEqual(["auth.dead", "nav.dead", "pdfStudy.dead", "threads.dead"]);
+
+    // Manual index injection of a single-char prefix also fails closed inside findUnusedKeys.
+    expect(
+      findUnusedKeys(["auth.dead"], {
+        literals: new Set(),
+        dynamicPrefixes: new Set(["a"]),
+      }),
+    ).toEqual(["auth.dead"]);
+  });
+});
+
+describe("Stage 1 blind-review root-cause negative probes", () => {
+  test("code-health partial base ceilings, unfrozen CC=39 rejection, silent-catch hardening, and <never>", () => {
+    const legacyBaseSource = `
+      export const HEALTH_RATCHET_CEILINGS = {
+        giantLogicFiles: 0,
+        silentCatches: 165,
+        hardcodedCjkStrings: 97,
+        typeAssertionEscapes: 246,
+        highComplexityFunctions: 23,
+        maxCyclomaticComplexity: 49,
+      } as const;
+    `;
+    expect(() => parseHealthRatchetCeilingsFromSource(legacyBaseSource)).toThrow();
+    const partialBase = parseBaseHealthRatchetCeilingsFromSource(legacyBaseSource);
+    expect(auditCeilingRegression(partialBase, HEALTH_RATCHET_CEILINGS)).toEqual([]);
+    expect(
+      auditCeilingRegression(partialBase, { ...HEALTH_RATCHET_CEILINGS, silentCatches: 166 }),
+    ).toEqual(["HEALTH_RATCHET_CEILINGS.silentCatches increased from 165 to 166 (+1)"]);
+
+    // Unfrozen CC=39 function must fail zeroToleranceDiagnostics even when count <= 23.
+    const repo = createTempRepo();
+    const ifs = Array.from({ length: 38 }, (_, i) => `  if (n === ${i}) return ${i};`).join("\n");
+    writeRepoFile(
+      repo,
+      "packages/core/src/unfrozen-cc.ts",
+      `export function unfrozenFn(n: number): number {\n${ifs}\n  return -1;\n}\n`,
+    );
+    const ccReport = buildHealthReport(repo);
+    expect(ccReport.highComplexityFunctions).toHaveLength(1);
+    expect(ccReport.highComplexityFunctions[0]?.lines).toBe(39);
+    const ccAudit = auditHealthRatchet(ccReport);
+    expect(ccAudit.passed).toBe(false);
+    expect(
+      ccAudit.zeroToleranceDiagnostics.some((d) => d.includes("[unfrozen-high-cc >35]") && d.includes("unfrozenFn")),
+    ).toBe(true);
+
+    // Stale freeze entry must fail zeroToleranceDiagnostics so freeze list cannot retain slack.
+    const staleFreezeAudit = auditHealthRatchet(
+      ccReport,
+      HEALTH_RATCHET_CEILINGS,
+      new Set(["packages/core/src/unfrozen-cc.ts::unfrozenFn", "packages/core/src/url.ts::isSafeRegexPattern"]),
+    );
+    expect(staleFreezeAudit.passed).toBe(false);
+    expect(
+      staleFreezeAudit.zeroToleranceDiagnostics.some((d) =>
+        d.includes("[stale-freeze-entry]") && d.includes("packages/core/src/url.ts::isSafeRegexPattern"),
+      ),
+    ).toBe(true);
+
+    // Silent-catch bypass attempts (string literal, receiver method, <2 args, uncalled closure,
+    // parameter/local fake, untrusted import, invalid/non-literal reasonCode) all fail.
+    const catchRepo = createTempRepo();
+    writeRepoFile(
+      catchRepo,
+      "packages/core/src/catch-bypasses.ts",
+      `import { ignoreExpectedError } from "@inkade/core";
+export function bad1() { try { return 1; } catch { return "intentional-fallback:"; } }
+export function bad2(o: { ignoreExpectedError: (e: unknown, r: string) => number }) { try { return 1; } catch (e) { return o.ignoreExpectedError(e, "not_found"); } }
+export function bad3(ignoreExpectedError: (e: unknown) => number) { try { return 1; } catch (e) { return ignoreExpectedError(e); } }
+export function bad4(ignoreExpectedError: (e: unknown, r: string) => void) { try { return 1; } catch (e) { return (() => ignoreExpectedError(e, "not_found"))(); } }
+export function bad5(ignoreExpectedError: (e: unknown, r: string) => void) { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); } }
+export function bad6() { const ignoreExpectedError = (_e: unknown, _r: string) => {}; try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); } }
+export function bad7(err: unknown) { try { return 1; } catch (e) { ignoreExpectedError(e, "made_up_reason"); } void err; }
+export function bad8(reason: string) { try { return 1; } catch (e) { ignoreExpectedError(e, reason); } }
+export function bad9(x: unknown) { return <never>x; }
+export function good() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); return 0; } }
+`,
+    );
+    writeRepoFile(
+      catchRepo,
+      "packages/core/src/catch-untrusted-import.ts",
+      `import { ignoreExpectedError } from "./evil-errors.ts";
+export function badImport() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); } }
+`,
+    );
+    writeRepoFile(
+      catchRepo,
+      "packages/core/src/catch-aliased-spoof.ts",
+      `import { noop as ignoreExpectedError } from "@inkade/core";
+export function badAlias() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); } }
+`,
+    );
+    writeRepoFile(
+      catchRepo,
+      "packages/core/src/catch-local-fn-fake.ts",
+      `function ignoreExpectedError(_e: unknown, _r: string) {}
+export function badLocalFn() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); } }
+`,
+    );
+    const catchReport = buildHealthReport(catchRepo);
+    expect(
+      catchReport.silentCatches
+        .filter((s) => s.file === "packages/core/src/catch-bypasses.ts")
+        .map((s) => s.lines),
+    ).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(
+      catchReport.silentCatches
+        .filter((s) => s.file !== "packages/core/src/catch-bypasses.ts")
+        .map((s) => `${s.file}:${s.lines}`)
+        .sort(),
+    ).toEqual([
+      "packages/core/src/catch-aliased-spoof.ts:2",
+      "packages/core/src/catch-local-fn-fake.ts:2",
+      "packages/core/src/catch-untrusted-import.ts:2",
+    ]);
+    expect(catchReport.asNeverEscapes.map((s) => `${s.name}:${s.lines}`)).toEqual(["<never>:10"]);
+  });
+
+  test("expected-error audit blocks forged relative errors.ts, outer var/for-var shadows, duplicate imports, and alias/namespace/local-copy bypasses", () => {
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/evil/errors.ts",
+      `export function ignoreExpectedError(_e: unknown, _r: string) {}\n`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/evil/use-fake-errors.ts",
+      `import { ignoreExpectedError } from "./errors.ts";
+export function forgedRelative() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); } }
+`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/core/src/errors.ts",
+      `export function ignoreExpectedError(_e: unknown, _r: string) {}\n`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/core/src/valid-relative.ts",
+      `import { ignoreExpectedError } from "./errors.ts";
+export function legit() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); } }
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/evil/nested-var-shadow.ts",
+      `import { ignoreExpectedError } from "@inkade/core";
+export function outer() {
+  const inner = () => {
+    try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); }
+  };
+  if (false) { var ignoreExpectedError = (_e: unknown, _r: string) => {}; }
+  return inner();
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/evil/for-var-outer.ts",
+      `import { ignoreExpectedError } from "@inkade/core";
+export function outer() {
+  const inner = () => {
+    try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); }
+  };
+  for (var ignoreExpectedError = 0; ignoreExpectedError < 1; ignoreExpectedError++) {}
+  return inner();
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/evil/dup-import-shadow.ts",
+      `import { ignoreExpectedError } from "@inkade/core";
+import { fake as ignoreExpectedError } from "./errors.ts";
+export function dupDirect() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); } }
+export function dupCopy() { try { return 1; } catch (e) { const h = ignoreExpectedError; h(e, "bogus"); } }
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/evil/alias-namespace-copy.ts",
+      `import { ignoreExpectedError, ignoreExpectedError as renamed } from "@inkade/core";
+import * as core from "@inkade/core";
+export function badRenamed() { try { return 1; } catch (e) { renamed(e, "bogus"); } }
+export function badNamespace() { try { return 1; } catch (e) { core.ignoreExpectedError(e, "bogus"); } }
+export function badOuterCopy() { const h = ignoreExpectedError; try { return 1; } catch (e) { h(e, "bogus"); } }
+export function badInnerCopy() { try { return 1; } catch (e) { const h = ignoreExpectedError; h(e, "bogus"); } }
+export function badDestructured() { try { return 1; } catch (e) { const { ignoreExpectedError: h } = core; h(e, "bogus"); } }
+export function badChainedCopy() { const h1 = core.ignoreExpectedError; const h2 = h1; try { return 1; } catch (e) { h2(e, "bogus"); } }
+export function unrelatedShadowedHelper(h: (e: unknown) => void) { const local = () => { const h = ignoreExpectedError; return local; }; try { return 1; } catch (e) { h(e); } }
+`,
+    );
+
+    const report = buildHealthReport(repo);
+    const hits = report.silentCatches.map((s) => `${s.file}:${s.lines}`).sort();
+    expect(hits).toEqual([
+      "apps/web/src/features/evil/alias-namespace-copy.ts:3",
+      "apps/web/src/features/evil/alias-namespace-copy.ts:4",
+      "apps/web/src/features/evil/alias-namespace-copy.ts:5",
+      "apps/web/src/features/evil/alias-namespace-copy.ts:6",
+      "apps/web/src/features/evil/alias-namespace-copy.ts:7",
+      "apps/web/src/features/evil/alias-namespace-copy.ts:8",
+      "apps/web/src/features/evil/dup-import-shadow.ts:3",
+      "apps/web/src/features/evil/dup-import-shadow.ts:4",
+      "apps/web/src/features/evil/for-var-outer.ts:4",
+      "apps/web/src/features/evil/nested-var-shadow.ts:4",
+      "apps/web/src/features/evil/use-fake-errors.ts:2",
+    ]);
+  });
+
+  test("ratchet-lock monotonically locks new hard caps, freeze lists, core floors, and target tiers", () => {
+    const baseHealth = `
+      export const MAX_AS_NEVER_ESCAPES = 7;
+      export const HARD_CAP_LOGIC_FILE_LINES = 1500;
+      export const HARD_CAP_CC = 60;
+      export const LEGACY_HIGH_COMPLEXITY_FREEZE_LIST = new Set<string>(["a.ts::fn"]);
+      export const HEALTH_RATCHET_CEILINGS = {
+        giantLogicFiles: 0,
+        silentCatches: 165,
+        hardcodedCjkStrings: 97,
+        typeAssertionEscapes: 246,
+        highComplexityFunctions: 23,
+        maxCyclomaticComplexity: 49,
+        intentionalFallbackCatches: 324,
+      } as const;
+    `;
+    const baseRunner = `
+      export const NEW_CORE_MIN_KILL_RATE_PCT = 85;
+      export const LEGACY_LOWER_CORE_FLOORS = { "a.ts": 50 };
+    `;
+    const baseMutation = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85, tier: "core" },
+      ];
+    `;
+
+    // First-time introduction when base lacks the new constants/fields is allowed.
+    const legacyHealth = `export const HEALTH_RATCHET_CEILINGS = { giantLogicFiles: 0, silentCatches: 165 } as const;\n`;
+    const legacyMutation = `export const DEFAULT_MUTATION_TARGETS = [{ file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85 }];\n`;
+    expect(
+      auditRatchetLockSnapshots(
+        { health: legacyHealth, mutation: legacyMutation, mutationRunner: "" },
+        { health: baseHealth, mutation: baseMutation, mutationRunner: baseRunner },
+      ).passed,
+    ).toBe(true);
+
+    const relaxedAsNever = auditRatchetLockSnapshots(
+      { health: baseHealth },
+      { health: baseHealth.replace("MAX_AS_NEVER_ESCAPES = 7", "MAX_AS_NEVER_ESCAPES = 999") },
+    );
+    expect(relaxedAsNever.passed).toBe(false);
+    expect(relaxedAsNever.violations.some((v) => v.includes("MAX_AS_NEVER_ESCAPES"))).toBe(true);
+
+    const relaxedHardCapCc = auditRatchetLockSnapshots(
+      { health: baseHealth },
+      { health: baseHealth.replace("HARD_CAP_CC = 60", "HARD_CAP_CC = 999") },
+    );
+    expect(relaxedHardCapCc.passed).toBe(false);
+    expect(relaxedHardCapCc.violations.some((v) => v.includes("HARD_CAP_CC"))).toBe(true);
+
+    const expandedFreeze = auditRatchetLockSnapshots(
+      { health: baseHealth },
+      { health: baseHealth.replace('"a.ts::fn"', '"a.ts::fn", "b.ts::fn2"') },
+    );
+    expect(expandedFreeze.passed).toBe(false);
+    expect(expandedFreeze.violations.some((v) => v.includes("LEGACY_HIGH_COMPLEXITY_FREEZE_LIST"))).toBe(true);
+
+    const loweredCoreMin = auditRatchetLockSnapshots(
+      { mutationRunner: baseRunner },
+      { mutationRunner: baseRunner.replace("85", "50") },
+    );
+    expect(loweredCoreMin.passed).toBe(false);
+    expect(loweredCoreMin.violations.some((v) => v.includes("NEW_CORE_MIN_KILL_RATE_PCT"))).toBe(true);
+
+    const expandedLegacyFloor = auditRatchetLockSnapshots(
+      { mutationRunner: baseRunner },
+      { mutationRunner: baseRunner.replace('{ "a.ts": 50 }', '{ "a.ts": 40, "b.ts": 10 }') },
+    );
+    expect(expandedLegacyFloor.passed).toBe(false);
+    expect(expandedLegacyFloor.violations.some((v) => v.includes("lowered"))).toBe(true);
+    expect(expandedLegacyFloor.violations.some((v) => v.includes("added new entry"))).toBe(true);
+
+    const downgradedTier = auditRatchetLockSnapshots(
+      { mutation: baseMutation },
+      { mutation: baseMutation.replace('tier: "core"', 'tier: "advisory"') },
+    );
+    expect(downgradedTier.passed).toBe(false);
+    expect(downgradedTier.violations.some((v) => v.includes('downgraded from "core"'))).toBe(true);
+  });
+
+  test("check-test-hygiene catches committed additions and git mv renames under --diff-filter=AR and --ci-auto", () => {
+    const repo = createTempRepo();
+    const git = (args: readonly string[]) => {
+      const res = spawnSync("git", args, {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
+      });
+      if (res.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.stderr}`);
+    };
+    git(["init", "-b", "main"]);
+    writeRepoFile(repo, "apps/server/src/clean.test.ts", "export const ok = true;\n");
+    git(["add", "."]);
+    git(["commit", "-m", "init"]);
+
+    // Committed archaeology addition caught against HEAD~1 via --ci-auto fallback.
+    writeRepoFile(repo, "apps/server/src/pr99-bad.test.ts", "export const bad = true;\n");
+    git(["add", "."]);
+    git(["commit", "-m", "add-bad"]);
+    const resolved = resolveTestHygieneBaseRefFromEnv({}, repo);
+    expect(resolved.ok).toBe(true);
+    if (resolved.ok) {
+      const committed = auditTestHygiene(repo, { baseRef: resolved.baseRef });
+      expect(committed.map((v) => v.file)).toEqual(["apps/server/src/pr99-bad.test.ts"]);
+    }
+
+    // git mv rename caught via --diff-filter=AR (both uncommitted and committed).
+    git(["mv", "apps/server/src/clean.test.ts", "apps/server/src/pr99-renamed.test.ts"]);
+    const renamedUncommitted = auditTestHygiene(repo);
+    expect(renamedUncommitted.map((v) => v.file)).toEqual(["apps/server/src/pr99-renamed.test.ts"]);
+
+    git(["commit", "-m", "rename-bad"]);
+    const renamedCommitted = auditTestHygiene(repo, { baseRef: "HEAD~1" });
+    expect(renamedCommitted.map((v) => v.file)).toEqual(["apps/server/src/pr99-renamed.test.ts"]);
+
+    const ciSteps = buildStaticCheckSteps(true, true);
+    expect(ciSteps.find((s) => s.label === "check:test-hygiene")?.cmd).toContain("--ci-auto");
+  });
+
+  test("mutation-runner blocks advisory downgrade on protected sources and fails closed on omitted baselinePassed", async () => {
+    expect(
+      evaluateMutationVerdict({
+        total: 0,
+        killed: 0,
+        timeouts: 0,
+        minKillRatePct: 80,
+        zeroMutantContract: "delegation",
+      }).passed,
+    ).toBe(false);
+
+    const repo = createTempRepo();
+    const downgraded = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [
+        {
+          file: "apps/server/src/routes/v1/documents.ts",
+          tests: ["apps/server/src/routes/v1/documents.test.ts"],
+          tier: "advisory",
+          minKillRatePct: 85,
+        },
+      ],
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(downgraded.passed).toBe(false);
+    expect(downgraded.failure).toEqual({
+      reason: "invalid-target",
+      files: ["apps/server/src/routes/v1/documents.ts"],
+    });
+  });
+
+  test("ESLint rules close AST bypasses and eliminate scope/non-runner false positives", async () => {
+    // 1. no-skipped-or-focused-tests bypasses
+    const bypassSnippets = [
+      'test.each([1])("a", () => {});\ntest.each([1]).skip("b", () => {});\n',
+      'describe.each([1]).only("suite", () => {});\n',
+      'it.each([1]).skipIf(true)("case", () => {});\n',
+      'test.extend({ x: 1 }).skip("ext", () => {});\n',
+      'test.each`a`\n.skip("tpl", () => {});\n',
+      'let r: any;\nr = test.skip;\nr("reassigned", () => {});\n',
+      'const obj = { s: test.skip };\nobj.s("wrapped", () => {});\n',
+      'Reflect.get(test, "skip")("reflect", () => {});\n',
+      'function run() { const { skip: s } = t; s("rev", () => {}); }\nconst t = test;\n',
+    ];
+    for (const snippet of bypassSnippets) {
+      const msgs = await lintArchRule(
+        "inkade-arch/no-skipped-or-focused-tests",
+        snippet,
+        "apps/web/src/bypass.test.ts",
+      );
+      expect(msgs.length).toBeGreaterThanOrEqual(1);
+    }
+
+    // Exact single report (no duplicate) + no cross-function false positive
+    const dedupMsgs = await lintArchRule(
+      "inkade-arch/no-skipped-or-focused-tests",
+      'import { test } from "bun:test";\nfunction a() { const { skip } = test; skip("x", () => {}); }\nfunction b() { const skip = () => {}; skip(); }\n',
+      "apps/web/src/dedup.test.ts",
+    );
+    expect(dedupMsgs).toHaveLength(1);
+
+    // Parameter shadowing & non-test module import must not false-positive
+    expect(
+      await lintArchRule(
+        "inkade-arch/no-skipped-or-focused-tests",
+        'export function helper(test: any) { test.skip("ok"); }\n',
+        "apps/web/src/shadow.test.ts",
+      ),
+    ).toEqual([]);
+    expect(
+      await lintArchRule(
+        "inkade-arch/no-skipped-or-focused-tests",
+        'import { test } from "./my-runner";\ntest.skip("custom");\n',
+        "apps/web/src/custom-runner.test.ts",
+      ),
+    ).toEqual([]);
+
+    // 2. no-as-never catches <never>x angle-bracket assertion
+    expect(
+      await lintArchRule(
+        "inkade-arch/no-as-never",
+        "export const bad = (x: unknown): string => <never>x;\n",
+        "apps/web/src/features/tasks/BadAngleCast.ts",
+      ),
+    ).toHaveLength(1);
+
+    // 3. no-constant-true-type-predicate catches compound/const/multi-branch constant true
+    for (const snippet of [
+      "export const p1 = (_x: unknown): _x is string => !!true;\n",
+      "export const p2 = (_x: unknown): _x is string => true && true;\n",
+      "export const p3 = (x: unknown): x is string => true || Boolean(x);\n",
+      "export function p4(_x: unknown): _x is string { const ok = true; return ok; }\n",
+      "export function p5(x: unknown): x is string { if (x) return true; return true; }\n",
+    ]) {
+      expect(
+        await lintArchRule(
+          "inkade-arch/no-constant-true-type-predicate",
+          snippet,
+          "packages/core/src/BadPred.ts",
+        ),
+      ).toHaveLength(1);
+    }
+    expect(
+      await lintArchRule(
+        "inkade-arch/no-constant-true-type-predicate",
+        "export function real(x: unknown): x is string { if (typeof x === 'string') return true; return false; }\n",
+        "packages/core/src/RealPred.ts",
+      ),
+    ).toEqual([]);
+  });
+
+  test("check-css-tokens recognizes quoted style custom props and rejects plain-string token spoofing", () => {
+    const repo = createTempRepo();
+    seedValidCssTokensRepo(repo);
+    writeRepoFile(
+      repo,
+      "apps/web/src/InlineCustomProp.tsx",
+      'export function Box() { return <div style={{ "--inkade-local-x": "1px" } as React.CSSProperties} className="w-[var(--inkade-local-x)]" />; }\n',
+    );
+    expect(auditCssTokens(repo).errors).toEqual([]);
+
+    writeRepoFile(
+      repo,
+      "apps/web/src/SpoofedToken.tsx",
+      'export const doc = "example --inkade-ghost: 1px";\nexport function Ghost() { return <div className="w-[var(--inkade-ghost)]" />; }\n',
+    );
+    const spoofed = auditCssTokens(repo).errors;
+    expect(spoofed.some((e) => e.includes("--inkade-ghost"))).toBe(true);
+  });
+});
+
+describe("Stage 1 closing negative probes (CI, AST health, ratchet lock, barrel guard, ESLint, CSS)", () => {
+  test("ci.yml avoids shallow fetch truncation and fail-open || true; workflow_dispatch resolves HEAD~1 and fails closed on orphan commit", () => {
+    const ciYml = readFileSync(".github/workflows/ci.yml", "utf8");
+    const mutationStep = ciYml.slice(ciYml.indexOf("Run targeted mutation tests"));
+    expect(mutationStep).toContain('git fetch --no-tags origin "$BASE_BRANCH"');
+    expect(mutationStep).not.toContain("--depth=1");
+    expect(mutationStep).not.toContain("|| true");
+
+    const HEAD_SHA = "a".repeat(40);
+    const PARENT_SHA = "b".repeat(40);
+    const runtimeWithParent: CiRatchetGitRuntime = {
+      resolveCommit: (ref) => ({ HEAD: HEAD_SHA, "HEAD~1": PARENT_SHA })[ref] ?? null,
+      mergeBase: () => null,
+      fetch: () => false,
+      isShallow: () => false,
+    };
+    const okDispatch = resolveCiRatchetBaseRef(
+      { eventName: "workflow_dispatch" },
+      runtimeWithParent,
+    );
+    expect(okDispatch).toMatchObject({ ok: true, baseSha: PARENT_SHA, strategy: "push-before" });
+
+    const explicitDispatch = resolveCiRatchetBaseRef(
+      { eventName: "workflow_dispatch", baseRef: "HEAD~1" },
+      runtimeWithParent,
+    );
+    expect(explicitDispatch).toMatchObject({ ok: true, baseSha: PARENT_SHA, strategy: "explicit" });
+
+    const singleCommitRuntime: CiRatchetGitRuntime = {
+      resolveCommit: (ref) => (ref === "HEAD" ? HEAD_SHA : null),
+      mergeBase: () => null,
+      fetch: () => false,
+      isShallow: () => false,
+    };
+    expect(resolveCiRatchetBaseRef({ eventName: "workflow_dispatch" }, singleCommitRuntime).ok).toBe(
+      false,
+    );
+
+    const repo = createTempRepo();
+    const git = (args: readonly string[]) => {
+      const res = spawnSync("git", args, {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
+      });
+      if (res.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.stderr}`);
+    };
+    git(["init", "-b", "main"]);
+    writeRepoFile(repo, "apps/server/src/first.test.ts", "export const first = true;\n");
+    git(["add", "."]);
+    git(["commit", "-m", "init"]);
+    expect(
+      resolveTestHygieneBaseRefFromEnv({ GITHUB_EVENT_NAME: "workflow_dispatch" }, repo).ok,
+    ).toBe(false);
+
+    writeRepoFile(repo, "apps/server/src/second.test.ts", "export const second = true;\n");
+    git(["add", "."]);
+    git(["commit", "-m", "second"]);
+    const resolvedSecond = resolveTestHygieneBaseRefFromEnv(
+      { GITHUB_EVENT_NAME: "workflow_dispatch" },
+      repo,
+    );
+    expect(resolvedSecond.ok).toBe(true);
+  });
+
+  test("check-code-health blocks comment leakage, raw logging regex bypass, inert multi-statement catches, constructor/export-default CC, and parenthesized never casts", () => {
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "packages/core/src/catch-edge-probes.ts",
+      [
+        "export function trailingOutside() { try { return 1; } catch { return 0; } // intentional-fallback: outside",
+        "}",
+        "// intentional-fallback: before",
+        "export function leadingOutside() { try { return 1; } catch { return 0; } }",
+        "export function betweenKeywordAndBlock() { try { return 1; } catch /* intentional-fallback: gap */ { return 0; } }",
+        'export function fakeLogString() { try { return 1; } catch { return "console.log(1)"; } }',
+        "export function nestedLogArrow() { try { return 1; } catch { return (() => console.log(1))(); } }",
+        "export function voidAndReturn() { try { return 1; } catch { void 0; return 0; } }",
+        'export function uncalledArrow(ignoreExpectedError: (e: unknown, r: string) => void) { try { return 1; } catch (e) { const f = () => ignoreExpectedError(e, "not_found"); return 0; } }',
+        'export function invalidReceiver(o: { ignoreExpectedError: (e: unknown, r: string) => void }) { try { return 1; } catch (e) { o.ignoreExpectedError(e, "not_found"); return 0; } }',
+        "export function tooFewArgs(ignoreExpectedError: (e: unknown) => void) { try { return 1; } catch (e) { ignoreExpectedError(e); return 0; } }",
+        "export function insideCommentOk() { try { return 1; } catch { /* intentional-fallback: inside */ return 0; } }",
+        "export function realConsoleOk() { try { return 1; } catch (e) { console.error(e); return 0; } }",
+        'export function realLoggerOk(logger: { warn: (m: string) => void }) { try { return 1; } catch { logger.warn("x"); return 0; } }',
+        "export function calledLocalOk() { try { return 1; } catch { const report = () => 1; report(); return 0; } }",
+        "export const parenAsNever = 3 as (never);",
+        "export const parenAngleNever = <(never)>4;",
+        "export const doubleParenAngleNever = <((never))>5;",
+      ].join("\n") + "\n",
+    );
+    const ifs = Array.from({ length: 36 }, (_, i) => `    if (n === ${i}) return ${i};`).join("\n");
+    writeRepoFile(
+      repo,
+      "packages/core/src/ctor-cc.ts",
+      `export class Heavy { constructor(n: number) {\n${ifs}\n  } }\n`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/core/src/default-arrow-cc.ts",
+      `export default (n: number): number => {\n${ifs}\n  return -1;\n};\n`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/core/src/default-fn-cc.ts",
+      `export default function (n: number): number {\n${ifs}\n  return -1;\n}\n`,
+    );
+
+    const report = buildHealthReport(repo);
+    expect(report.silentCatches.map((s) => s.lines)).toEqual([1, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(report.asNeverEscapes.map((s) => `${s.name}:${s.lines}`)).toEqual([
+      "as never:16",
+      "<never>:17",
+      "<never>:18",
+    ]);
+    expect(
+      report.highComplexityFunctions.map((f) => `${f.file}::${f.name}`).sort(),
+    ).toEqual([
+      "packages/core/src/ctor-cc.ts::constructor",
+      "packages/core/src/default-arrow-cc.ts::<anonymous>",
+      "packages/core/src/default-fn-cc.ts::<anonymous>",
+    ]);
+  });
+
+  test("ratchet-lock rejects duplicate mutation targets, core->retired+advisory downgrades, and double-quoted unset tier", () => {
+    const baseMutation = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/helper.ts", tests: [], minKillRatePct: 85, tier: "advisory" },
+      ];
+    `;
+    const dupHead = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 0, tier: "advisory" },
+        { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/helper.ts", tests: [], minKillRatePct: 85, tier: "advisory" },
+      ];
+    `;
+    const dupRes = auditRatchetLockSnapshots({ mutation: baseMutation }, { mutation: dupHead });
+    expect(dupRes.passed).toBe(false);
+    expect(dupRes.violations.some((v) => v.includes("duplicated"))).toBe(true);
+
+    const retiredToAdvisory = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], retired: true, replacedBy: ["packages/core/src/helper.ts"], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/helper.ts", tests: [], minKillRatePct: 85, tier: "advisory" },
+      ];
+    `;
+    const retireBad = auditRatchetLockSnapshots(
+      { mutation: baseMutation },
+      { mutation: retiredToAdvisory },
+    );
+    expect(retireBad.passed).toBe(false);
+    expect(retireBad.violations.some((v) => v.includes('tier="core"'))).toBe(true);
+
+    const retiredToCore = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], retired: true, replacedBy: ["packages/core/src/scope-v2.ts"], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/scope-v2.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/helper.ts", tests: [], minKillRatePct: 85, tier: "advisory" },
+      ];
+    `;
+    expect(
+      auditRatchetLockSnapshots({ mutation: baseMutation }, { mutation: retiredToCore }).passed,
+    ).toBe(true);
+
+    const unsetTier = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85 },
+        { file: "packages/core/src/helper.ts", tests: [], minKillRatePct: 85, tier: "advisory" },
+      ];
+    `;
+    const unsetRes = auditRatchetLockSnapshots({ mutation: baseMutation }, { mutation: unsetTier });
+    expect(unsetRes.passed).toBe(false);
+    expect(unsetRes.violations.some((v) => v.includes('to "unset".'))).toBe(true);
+    expect(unsetRes.violations.some((v) => v.includes('""unset""'))).toBe(false);
+
+    // Many-to-one collapse of multiple retired core targets onto one active core target fails.
+    const twoCoreBase = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/old-a.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/old-b.ts", tests: [], minKillRatePct: 85, tier: "core" },
+      ];
+    `;
+    const collapsedCore = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/old-a.ts", tests: [], retired: true, replacedBy: ["packages/core/src/merged.ts"], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/old-b.ts", tests: [], retired: true, replacedBy: ["packages/core/src/merged.ts"], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/merged.ts", tests: [], minKillRatePct: 85, tier: "core" },
+      ];
+    `;
+    const collapseRes = auditRatchetLockSnapshots(
+      { mutation: twoCoreBase },
+      { mutation: collapsedCore },
+    );
+    expect(collapseRes.passed).toBe(false);
+    expect(
+      collapseRes.violations.some((v) =>
+        v.includes("reuses active core replacement") && v.includes("packages/core/src/merged.ts"),
+      ),
+    ).toBe(true);
+
+    // Distinct active core replacements remain valid even with a shared secondary core file.
+    const distinctSplitCore = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/old-a.ts", tests: [], retired: true, replacedBy: ["packages/core/src/a-v2.ts", "packages/core/src/shared.ts"], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/old-b.ts", tests: [], retired: true, replacedBy: ["packages/core/src/b-v2.ts", "packages/core/src/shared.ts"], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/a-v2.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/b-v2.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/shared.ts", tests: [], minKillRatePct: 85, tier: "core" },
+      ];
+    `;
+    expect(
+      auditRatchetLockSnapshots({ mutation: twoCoreBase }, { mutation: distinctSplitCore }).passed,
+    ).toBe(true);
+
+    // Non-normalized .. and // segments must not bypass duplicate detection or bipartite collision checks.
+    const dotDotDuplicate = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/merged.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/../src/merged.ts", tests: [], minKillRatePct: 0, tier: "advisory" },
+      ];
+    `;
+    const doubleSlashDuplicate = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/merged.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core//src/merged.ts", tests: [], minKillRatePct: 0, tier: "advisory" },
+      ];
+    `;
+    expect(
+      auditRatchetLockSnapshots({ mutation: dotDotDuplicate }, { mutation: dotDotDuplicate }).violations.some((v) =>
+        v.includes("duplicated"),
+      ),
+    ).toBe(true);
+    expect(
+      auditRatchetLockSnapshots({ mutation: doubleSlashDuplicate }, { mutation: doubleSlashDuplicate }).violations.some((v) =>
+        v.includes("duplicated"),
+      ),
+    ).toBe(true);
+
+    const normalizedCollapse = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/old-a.ts", tests: [], retired: true, replacedBy: ["packages/core/src/../src/merged.ts"], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/old-b.ts", tests: [], retired: true, replacedBy: ["packages/core//src/merged.ts"], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/merged.ts", tests: [], minKillRatePct: 85, tier: "core" },
+      ];
+    `;
+    const normalizedCollapseRes = auditRatchetLockSnapshots(
+      { mutation: twoCoreBase },
+      { mutation: normalizedCollapse },
+    );
+    expect(normalizedCollapseRes.passed).toBe(false);
+    expect(
+      normalizedCollapseRes.violations.some((v) =>
+        v.includes("reuses active core replacement") && v.includes("packages/core/src/merged.ts"),
+      ),
+    ).toBe(true);
+
+    // Duplicate coverage prefixes (exact and after posix normalization) must fail closed.
+    const dupCoverageExact = `
+      export const DEFAULT_COVERAGE_THRESHOLDS = [
+        { prefix: "packages/core/src/", minLinePct: 80, minTrueSourceLinePct: 80, minInstrumentedFilePct: 80 },
+        { prefix: "packages/core/src/", minLinePct: 0, minTrueSourceLinePct: 0, minInstrumentedFilePct: 0 },
+      ];
+    `;
+    const dupCoverageNormalized = `
+      export const DEFAULT_COVERAGE_THRESHOLDS = [
+        { prefix: "packages/core/src/", minLinePct: 80, minTrueSourceLinePct: 80, minInstrumentedFilePct: 80 },
+        { prefix: "packages/core/src/../src/", minLinePct: 0, minTrueSourceLinePct: 0, minInstrumentedFilePct: 0 },
+      ];
+    `;
+    const dupCoverageExactRes = auditRatchetLockSnapshots(
+      { coverage: dupCoverageExact },
+      { coverage: dupCoverageExact },
+    );
+    expect(dupCoverageExactRes.passed).toBe(false);
+    expect(dupCoverageExactRes.violations.some((v) => v.includes("duplicated"))).toBe(true);
+    const dupCoverageNormRes = auditRatchetLockSnapshots(
+      { coverage: dupCoverageNormalized },
+      { coverage: dupCoverageNormalized },
+    );
+    expect(dupCoverageNormRes.passed).toBe(false);
+    expect(dupCoverageNormRes.violations.some((v) => v.includes("duplicated"))).toBe(true);
+  });
+
+  test("mutation-runner rejects zero-mutant executable protected files and side-effect imports while allowing pure barrels", async () => {
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "apps/server/src/routes/v1/dangerous.ts",
+      "export function deleteWorkspace(db: { dropAll: () => void }, id: string) { if (id) { db.dropAll(); } }\n",
+    );
+    writeRepoFile(repo, "apps/server/src/services/sync/side-effect.ts", 'import "./boot";\n');
+    writeRepoFile(
+      repo,
+      "apps/server/src/services/sync/barrel.ts",
+      'import type { A } from "./a";\nexport type { A } from "./a";\nexport interface B { id: string }\nexport * from "./c";\n',
+    );
+    expect(
+      collectAstMutants(
+        "apps/server/src/routes/v1/dangerous.ts",
+        readFileSync(join(repo, "apps/server/src/routes/v1/dangerous.ts"), "utf8"),
+        1,
+      ),
+    ).toEqual([]);
+
+    const dangerousRes = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [],
+      mutateFiles: ["apps/server/src/routes/v1/dangerous.ts"],
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(dangerousRes.passed).toBe(false);
+    expect(dangerousRes.failure).toEqual({
+      reason: "unmatched-protected-sources",
+      files: ["apps/server/src/routes/v1/dangerous.ts"],
+    });
+
+    const sideEffectRes = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [],
+      mutateFiles: ["apps/server/src/services/sync/side-effect.ts"],
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(sideEffectRes.passed).toBe(false);
+    expect(sideEffectRes.failure).toEqual({
+      reason: "unmatched-protected-sources",
+      files: ["apps/server/src/services/sync/side-effect.ts"],
+    });
+
+    const barrelRes = await runMutationAudit({
+      repoRoot: repo,
+      targetsOverride: [],
+      mutateFiles: ["apps/server/src/services/sync/barrel.ts"],
+      reportJsonPath: "coverage/mutation-report.json",
+    });
+    expect(barrelRes.passed).toBe(true);
+  });
+
+  test("ESLint rules close rest/nested/anonymous bypasses, dedupe var-init test.skip, anchor icon allowlist, and block require/import=", async () => {
+    const bypassSnippets = [
+      'const { ...rest } = test;\nrest.skip("a", () => {});\n',
+      'const obj = { inner: { t: test } };\nconst { inner } = obj;\ninner.t.skip("a", () => {});\n',
+      'const { s } = { s: test.skip };\ns("a", () => {});\n',
+      '({ s: test.skip }).s("a", () => {});\n',
+      '({ inner: { t: test } }).inner.t.skip("a", () => {});\n',
+    ];
+    for (const snippet of bypassSnippets) {
+      const msgs = await lintArchRule(
+        "inkade-arch/no-skipped-or-focused-tests",
+        snippet,
+        "apps/web/src/closing-bypass.test.ts",
+      );
+      expect(msgs.length).toBeGreaterThanOrEqual(1);
+    }
+
+    const excludedRest = await lintArchRule(
+      "inkade-arch/no-skipped-or-focused-tests",
+      'const { s, ...rest } = { s: test.skip, ok: () => {} };\nrest.ok();\n',
+      "apps/web/src/excluded-rest.test.ts",
+    );
+    expect(excludedRest).toHaveLength(1);
+
+    const singleReport = await lintArchRule(
+      "inkade-arch/no-skipped-or-focused-tests",
+      'const res = test.skip("a", () => {});\nvoid res;\n',
+      "apps/web/src/single-report.test.ts",
+    );
+    expect(singleReport).toHaveLength(1);
+
+    expect(
+      (
+        await lintArchRule(
+          "inkade-arch/no-direct-icon-library-import",
+          'import { Search } from "lucide-react";\nexport const x = Search;\n',
+          "apps/web/src/packages/ui/src/icons/packs/evil.ts",
+        )
+      ).length,
+    ).toBe(1);
+    expect(
+      (
+        await lintArchRule(
+          "inkade-arch/no-direct-icon-library-import",
+          'import { Search } from "lucide-react";\nexport const x = Search;\n',
+          "apps/web/src/apps/mobile/evil.ts",
+        )
+      ).length,
+    ).toBe(1);
+    expect(
+      await lintArchRule(
+        "inkade-arch/no-direct-icon-library-import",
+        'import { Search } from "lucide-react";\nexport const x = Search;\n',
+        "packages/ui/src/icons/packs/lucide.tsx",
+      ),
+    ).toEqual([]);
+    expect(
+      await lintArchRule(
+        "inkade-arch/no-direct-icon-library-import",
+        'import { Search } from "lucide-react";\nexport const x = Search;\n',
+        "apps/mobile/src/icon.tsx",
+      ),
+    ).toEqual([]);
+    expect(
+      (
+        await lintArchRule(
+          "inkade-arch/no-direct-icon-library-import",
+          'const L = require("lucide-react");\nexport const x = L;\n',
+          "apps/web/src/bad-require.ts",
+        )
+      ).length,
+    ).toBe(1);
+    expect(
+      (
+        await lintArchRule(
+          "inkade-arch/no-direct-icon-library-import",
+          'import L = require("lucide-react");\nexport const x = L;\n',
+          "apps/web/src/bad-import-equals.ts",
+        )
+      ).length,
+    ).toBe(1);
+  });
+
+  test("check-css-tokens parses unquoted @import url(...), scans @supports params, and tracks computed style custom props", () => {
+    const repo = createTempRepo();
+    seedValidCssTokensRepo(repo);
+    writeRepoFile(
+      repo,
+      "packages/ui/src/control-ui/all-skins.css",
+      "@import url(../vendor/skins/linear/skin.css);\n",
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/ComputedCustomProp.tsx",
+      'export function Box() { return <div style={{ ["--inkade-comp"]: "1px" } as React.CSSProperties} className="w-[var(--inkade-comp)]" />; }\n',
+    );
+    expect(auditCssTokens(repo).errors).toEqual([]);
+
+    const controlUiPath = join(repo, "packages/ui/src/control-ui/control-ui.css");
+    writeFileSync(
+      controlUiPath,
+      readFileSync(controlUiPath, "utf8") + "\n@import url(../vendor/skins/linear/skin.css);\n",
+      "utf8",
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/supports-bad.css",
+      "@supports (width: var(--inkade-missing-supports)) { .x { display: block; } }\n",
+    );
+    const errors = auditCssTokens(repo).errors;
+    expect(
+      errors.some((e) => e.includes("control-ui.css must not statically @import non-default skin")),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes("--inkade-missing-supports"))).toBe(true);
   });
 });

@@ -39,6 +39,30 @@ export interface CoverageBucketResult {
   readonly failures: readonly string[];
 }
 
+export interface CoverageDeduplicatedBucketSummary {
+  readonly prefix: string;
+  readonly instrumentedFiles: number;
+  readonly totalSourceFiles: number;
+  readonly linesHit: number;
+  readonly linesFound: number;
+  readonly uninstrumentedSourceLines: number;
+}
+
+export interface CoverageDeduplicatedSummary {
+  readonly activeBuckets: number;
+  readonly totalBuckets: number;
+  readonly instrumentedFiles: number;
+  readonly totalSourceFiles: number;
+  readonly instrumentedFilePct: number;
+  readonly linesHit: number;
+  readonly linesFound: number;
+  readonly linePct: number;
+  readonly uninstrumentedSourceLines: number;
+  readonly effectiveSourceLines: number;
+  readonly trueSourceLinePct: number;
+  readonly byPrefix: readonly CoverageDeduplicatedBucketSummary[];
+}
+
 /**
  * Coverage ratchets calibrated against two consecutive fresh full `bun run test --coverage`
  * LCOV reports; floors use the lower observed whole-percentage value (shard-level
@@ -343,13 +367,115 @@ function pct(numerator: number, denominator: number): number {
   return denominator > 0 ? Number(((numerator / denominator) * 100).toFixed(2)) : 0;
 }
 
+/**
+ * Aggregates coverage across active buckets with each source file counted at most once, assigned
+ * to the active bucket whose prefix is longest. Per-bucket threshold checks remain untouched.
+ */
+export function summarizeCoverageByLongestPrefix(
+  lcovText: string,
+  rootDir: string = REPO_ROOT,
+  thresholds: readonly CoverageThreshold[] = DEFAULT_COVERAGE_THRESHOLDS,
+  effectiveLinesCache?: ReadonlyMap<string, number>,
+): CoverageDeduplicatedSummary {
+  const records = parseLcovRecords(lcovText);
+  const activeThresholds = thresholds.filter((threshold) => threshold.retired !== true);
+  const longestFirst = [...activeThresholds].sort((a, b) => b.prefix.length - a.prefix.length);
+  const ownerByFile = new Map<string, string>();
+  const bucketTotals = new Map<
+    string,
+    {
+      instrumentedFiles: number;
+      totalSourceFiles: number;
+      linesHit: number;
+      linesFound: number;
+      uninstrumentedSourceLines: number;
+    }
+  >();
+  for (const threshold of activeThresholds) {
+    bucketTotals.set(threshold.prefix, {
+      instrumentedFiles: 0,
+      totalSourceFiles: 0,
+      linesHit: 0,
+      linesFound: 0,
+      uninstrumentedSourceLines: 0,
+    });
+  }
+
+  for (const threshold of activeThresholds) {
+    for (const rel of sourceFilesForPrefix(rootDir, threshold.prefix)) {
+      if (ownerByFile.has(rel)) continue;
+      const owner = longestFirst.find((candidate) => rel.startsWith(candidate.prefix));
+      if (owner) ownerByFile.set(rel, owner.prefix);
+    }
+  }
+
+  let instrumentedFiles = 0;
+  let totalSourceFiles = 0;
+  let linesHit = 0;
+  let linesFound = 0;
+  let uninstrumentedSourceLines = 0;
+  for (const [rel, ownerPrefix] of ownerByFile) {
+    const totals = bucketTotals.get(ownerPrefix);
+    if (!totals) continue;
+    totalSourceFiles += 1;
+    totals.totalSourceFiles += 1;
+    const record = records.get(rel);
+    if (record) {
+      instrumentedFiles += 1;
+      linesHit += record.lh;
+      linesFound += record.lf;
+      totals.instrumentedFiles += 1;
+      totals.linesHit += record.lh;
+      totals.linesFound += record.lf;
+    } else {
+      let uninstrumented = effectiveLinesCache?.get(rel);
+      if (uninstrumented === undefined) {
+        const path = resolve(rootDir, rel);
+        uninstrumented = existsSync(path) ? countEffectiveSourceLines(readFileSync(path, "utf8")) : 0;
+      }
+      uninstrumentedSourceLines += uninstrumented;
+      totals.uninstrumentedSourceLines += uninstrumented;
+    }
+  }
+
+  const effectiveSourceLines = linesFound + uninstrumentedSourceLines;
+  return {
+    activeBuckets: activeThresholds.length,
+    totalBuckets: thresholds.length,
+    instrumentedFiles,
+    totalSourceFiles,
+    instrumentedFilePct: pct(instrumentedFiles, totalSourceFiles),
+    linesHit,
+    linesFound,
+    linePct: pct(linesHit, linesFound),
+    uninstrumentedSourceLines,
+    effectiveSourceLines,
+    trueSourceLinePct: pct(linesHit, effectiveSourceLines),
+    byPrefix: activeThresholds.map((threshold) => {
+      const totals = bucketTotals.get(threshold.prefix) ?? {
+        instrumentedFiles: 0,
+        totalSourceFiles: 0,
+        linesHit: 0,
+        linesFound: 0,
+        uninstrumentedSourceLines: 0,
+      };
+      return { prefix: threshold.prefix, ...totals };
+    }),
+  };
+}
+
 export function auditCoverageRatchet(
   lcovText: string,
   rootDir: string = REPO_ROOT,
   thresholds: readonly CoverageThreshold[] = DEFAULT_COVERAGE_THRESHOLDS,
-): { readonly results: readonly CoverageBucketResult[]; readonly passed: boolean } {
+): {
+  readonly results: readonly CoverageBucketResult[];
+  readonly passed: boolean;
+  readonly summary: CoverageDeduplicatedSummary;
+} {
   const records = parseLcovRecords(lcovText);
   const thresholdByPrefix = new Map(thresholds.map((threshold) => [threshold.prefix, threshold]));
+  const effectiveLinesCache = new Map<string, number>();
   const results: CoverageBucketResult[] = thresholds.map((threshold) => {
     const sources = sourceFilesForPrefix(rootDir, threshold.prefix);
     const instrumentedSources = sources.filter((rel) => records.has(rel));
@@ -364,9 +490,13 @@ export function auditCoverageRatchet(
     let uninstrumentedSourceLines = 0;
     for (const rel of sources) {
       if (records.has(rel)) continue;
-      const path = resolve(rootDir, rel);
-      if (!existsSync(path)) continue;
-      uninstrumentedSourceLines += countEffectiveSourceLines(readFileSync(path, "utf8"));
+      let count = effectiveLinesCache.get(rel);
+      if (count === undefined) {
+        const path = resolve(rootDir, rel);
+        count = existsSync(path) ? countEffectiveSourceLines(readFileSync(path, "utf8")) : 0;
+        effectiveLinesCache.set(rel, count);
+      }
+      uninstrumentedSourceLines += count;
     }
 
     const instrumentedFilePct = pct(instrumentedSources.length, sources.length);
@@ -506,7 +636,11 @@ export function auditCoverageRatchet(
     results[index] = { ...current, passed: failures.length === 0, failures };
   }
 
-  return { results, passed: results.every((r) => r.passed) };
+  return {
+    results,
+    passed: results.every((r) => r.passed),
+    summary: summarizeCoverageByLongestPrefix(lcovText, rootDir, thresholds, effectiveLinesCache),
+  };
 }
 
 if (import.meta.main) {
@@ -529,7 +663,7 @@ if (import.meta.main) {
     );
     process.exit(1);
   }
-  const { results, passed } = auditCoverageRatchet(readFileSync(lcovPath, "utf8"));
+  const { results, passed, summary } = auditCoverageRatchet(readFileSync(lcovPath, "utf8"));
   const retiredByPrefix = new Map(
     DEFAULT_COVERAGE_THRESHOLDS.filter((threshold) => threshold.retired === true).map(
       (threshold) => [threshold.prefix, threshold.replacedBy ?? []],
@@ -545,6 +679,9 @@ if (import.meta.main) {
     );
     for (const failure of r.failures) console.error(`         - ${failure}`);
   }
+  console.log(
+    `  [SUMMARY] longest-prefix deduplicated (${summary.activeBuckets}/${summary.totalBuckets} active buckets): files ${summary.instrumentedFiles}/${summary.totalSourceFiles} (${summary.instrumentedFilePct}%)  lcov ${summary.linesHit}/${summary.linesFound} (${summary.linePct}%)  true ${summary.trueSourceLinePct}% (+${summary.uninstrumentedSourceLines} uninstrumented lines)`,
+  );
   if (!passed) {
     console.error("[check:coverage] FAIL: one or more scopes fell below an honest coverage ratchet.");
     process.exit(1);

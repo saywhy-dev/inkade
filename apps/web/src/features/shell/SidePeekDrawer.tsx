@@ -13,6 +13,8 @@ import type React from "react";
 import { Suspense, useCallback, useEffect, useRef } from "react";
 import { lazyNamed } from "../../router/lazy-named.ts";
 import {
+  navigateRouterDynamic,
+  readOptionalRouterLocation,
   SidePeekScopeProvider,
   UnsavedBlockerOwnerProvider,
   useAppNavigation,
@@ -75,12 +77,11 @@ export function SidePeekDrawer(): React.ReactElement {
     if (prevPath !== null && prevPath !== pathname) {
       clearPeekStack();
       if (parsedPeek.status !== "none" && router) {
-        void router.navigate({
+        void navigateRouterDynamic(router, {
           to: ".",
-          search: ((prev: Record<string, unknown> | undefined) =>
-            stripSidePeekFromSearch(prev)) as never,
+          search: (prev) => stripSidePeekFromSearch(prev),
           replace: true,
-        } as never);
+        });
       }
       return;
     }
@@ -103,14 +104,14 @@ export function SidePeekDrawer(): React.ReactElement {
       return;
     }
     queuePeekStackSync("pop", previousDocId, pathname);
-    void router.navigate({
+    void navigateRouterDynamic(router, {
       to: ".",
-      search: ((prev: Record<string, unknown> | undefined) => ({
+      search: (prev) => ({
         ...(prev ?? {}),
         peek: formatSidePeekDocParam(previousDocId),
-      })) as never,
+      }),
       replace: true,
-    } as never);
+    });
   }, [activeStack, handleClosePeek, pathname, queuePeekStackSync, router]);
 
   const handleOpenFullPage = useCallback((): void => {
@@ -119,19 +120,14 @@ export function SidePeekDrawer(): React.ReactElement {
       navigation.openDocument(activeDocId, activeAnchor);
       return;
     }
-    const currentSearchStr =
-      (router.state.location as { readonly searchStr?: string | undefined } | undefined)
-        ?.searchStr ?? "";
+    const currentSearchStr = readOptionalRouterLocation(router)?.searchStr ?? "";
     captureActiveRouteSnapshots(buildRouteRestoreKey(pathname, currentSearchStr));
     clearPeekStack();
-    void Promise.resolve(
-      router.navigate({
-        to: ".",
-        search: ((prev: Record<string, unknown> | undefined) =>
-          stripSidePeekFromSearch(prev)) as never,
-        replace: true,
-      } as never),
-    ).then(
+    void navigateRouterDynamic(router, {
+      to: ".",
+      search: (prev) => stripSidePeekFromSearch(prev),
+      replace: true,
+    }).then(
       () => {
         navigation.openDocument(activeDocId, activeAnchor);
       },

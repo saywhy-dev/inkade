@@ -13,11 +13,35 @@ export interface EslintReportDescriptor {
   readonly data?: Record<string, string>;
 }
 
+export interface VariableDefLike {
+  readonly type: string;
+  readonly name?: AstNodeLike;
+  readonly node?: AstNodeLike;
+  readonly parent?: AstNodeLike | null;
+}
+
+export interface VariableLike {
+  readonly name: string;
+  readonly defs: readonly VariableDefLike[];
+}
+
+export interface ScopeReferenceLike {
+  readonly identifier: AstNodeLike;
+  readonly resolved: VariableLike | null;
+}
+
+export interface ScopeLike {
+  readonly upper: ScopeLike | null;
+  readonly set: ReadonlyMap<string, VariableLike>;
+  readonly references: readonly ScopeReferenceLike[];
+}
+
 export interface SourceCodeLike {
   getText(node?: unknown): string;
   getAllComments?(): readonly AstNodeLike[];
   getCommentsInside?(node: unknown): readonly AstNodeLike[];
   getCommentsBefore?(node: unknown): readonly AstNodeLike[];
+  getScope?(node: unknown): ScopeLike;
 }
 
 export interface EslintRuleContext {
