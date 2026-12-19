@@ -243,7 +243,7 @@ export function EntityPickerPopover<T extends string = string>(
   return (
     <Popover onOpenChange={s.setOpen} open={s.open}>
       <PopoverTrigger render={trigger} />
-      <PopoverPopup align={align} className={cn("w-60", popupClassName)} side={side} sideOffset={4} viewportClassName="p-1.5">
+      <PopoverPopup align={align} className={cn("w-60 p-1.5", popupClassName)} density="flush" side={side} sideOffset={4}>
         <div
           className="flex flex-col gap-1 outline-none"
           data-testid={testId}

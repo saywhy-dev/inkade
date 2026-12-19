@@ -62,7 +62,7 @@ export function TasksSavedViewsControl({
         <span className="hidden md:inline">{t("tasks.savedViewsLabel")}</span>
         <span className="font-mono text-[11px] tabular-nums">{savedViews.length}</span>
       </PopoverTrigger>
-      <PopoverPopup align="end" className="w-60" sideOffset={4} viewportClassName="p-1.5">
+      <PopoverPopup align="end" className="flex w-60 flex-col p-1.5" density="flush" sideOffset={4}>
         <ScrollArea className="max-h-72" lockAxis="x" scrollFade>
           <div className="flex flex-col gap-0.5">
             {savedViews.map((view) => {

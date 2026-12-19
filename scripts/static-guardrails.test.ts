@@ -182,12 +182,59 @@ function seedValidCssTokensRepo(root: string): void {
     "--success-text: #16a34a;",
     "--warning-text: #d97706;",
     "--corner-shape: round;",
+    "--info-border: color-mix(in oklab, blue 30%, transparent);",
+    "--info-subtle: color-mix(in oklab, blue 10%, transparent);",
+    "--success-border: color-mix(in oklab, green 30%, transparent);",
+    "--success-subtle: color-mix(in oklab, green 10%, transparent);",
+    "--warning-border: color-mix(in oklab, amber 35%, transparent);",
+    "--warning-subtle: color-mix(in oklab, amber 10%, transparent);",
+    "--destructive-border: color-mix(in oklab, red 30%, transparent);",
+    "--destructive-subtle: color-mix(in oklab, red 10%, transparent);",
+  ].join("\n  ");
+  const requiredDarkBoundaries = [
+    "--info-border: color-mix(in oklab, blue 40%, transparent);",
+    "--info-subtle: color-mix(in oklab, blue 15%, transparent);",
+    "--success-border: color-mix(in oklab, green 40%, transparent);",
+    "--success-subtle: color-mix(in oklab, green 15%, transparent);",
+    "--warning-border: color-mix(in oklab, amber 40%, transparent);",
+    "--warning-subtle: color-mix(in oklab, amber 15%, transparent);",
+    "--destructive-border: color-mix(in oklab, red 40%, transparent);",
+    "--destructive-subtle: color-mix(in oklab, red 15%, transparent);",
   ].join("\n  ");
   writeRepoFile(
     root,
     "packages/ui/src/control-ui/control-ui.css",
-    `@import "./inkade-skin.css";\n:root {\n  ${requiredBridges}\n}\n`,
+    `@import "./inkade-skin.css";\n[data-skin="inkade"] {\n  ${requiredBridges}\n}\n.dark [data-skin="inkade"] {\n  ${requiredDarkBoundaries}\n}\n`,
   );
+  writeRepoFile(
+    root,
+    "packages/ui/src/control-ui/control-ui-base.css",
+    `@layer components {\n  :where(:root, [data-skin]) {\n    --pill-radius: var(--radius-control);\n  }\n}\n`,
+  );
+  const retroBadgeColors = ["neutral", "primary", "red", "orange", "yellow", "green", "blue", "purple", "pink"] as const;
+  for (const [rel, val, retroSkin] of [
+    ["packages/ui/src/vendor/skins/cuicui/skin.css", "9999px", null],
+    ["packages/ui/src/vendor/skins/linear/linear-surfaces.css", "9999px", null],
+    ["packages/ui/src/vendor/skins/mastra/skin.css", "calc(var(--radius) * 1.75)", null],
+    ["packages/ui/src/vendor/skins/sketch/skin.css", "4px", null],
+    ["packages/ui/src/vendor/skins/xp/skin.css", "2px", "xp"],
+    ["packages/ui/src/vendor/skins/windows-98/skin.css", "0px", "windows-98"],
+    ["packages/ui/src/vendor/skins/rig/skin.css", "0px", null],
+  ] as const) {
+    const retroBadges = retroSkin
+      ? retroBadgeColors
+          .map(
+            (color) =>
+              `[data-skin="${retroSkin}"] :where([data-control-family="badge"][data-slot="root"][data-color="${color}"][data-variant="default"]) { --cui-badge-foreground: var(--foreground); }\n`,
+          )
+          .join("")
+      : "";
+    writeRepoFile(
+      root,
+      rel,
+      `@layer components {\n  :where([data-skin]) {\n    --pill-radius: ${val};\n  }\n}\n${retroBadges}`,
+    );
+  }
   writeRepoFile(
     root,
     "packages/ui/src/vendor/skins/linear/skin.css",
@@ -196,7 +243,7 @@ function seedValidCssTokensRepo(root: string): void {
   writeRepoFile(
     root,
     "packages/ui/src/theme/tokens-base.css",
-    ":root {\n  --duration-fast: 150ms;\n}\n",
+    `:root {\n  --duration-fast: 150ms;\n  ${requiredBridges}\n}\n.dark {\n  ${requiredDarkBoundaries}\n}\n`,
   );
   writeRepoFile(
     root,
@@ -216,6 +263,12 @@ function seedValidCssTokensRepo(root: string): void {
   --inkade-measure-default: 72ch;
   --inkade-measure-wide: 90ch;
   --inkade-board-lane-min: 280px;
+  --inkade-pill-h-compact: 1.125rem;
+  --inkade-pill-h: 1.25rem;
+  --inkade-pill-h-chip: 1.5rem;
+  --inkade-pill-text: 0.6875rem;
+  --inkade-pill-text-chip: 0.75rem;
+  --inkade-scroll-gutter: 8px;
   --inkade-divider: #e5e5e5;
   --inkade-divider-strong: #d4d4d4;
   --z-raised: 10;
@@ -248,6 +301,36 @@ html[data-motion="reduced-pulse"] [data-motion-essential="pulse"] {
   animation-name: inkade-essential-pulse;
 }
 `,
+  );
+  writeRepoFile(
+    root,
+    "packages/ui/src/primitives/tag-pill.tsx",
+    `export function TagPill() { const classes = "inline-flex rounded-[var(--nest-radius,var(--pill-radius))] border"; return <span className={classes} data-slot="tag-pill"><button className="rounded-full" data-slot="tag-pill-remove" /></span>; }\n`,
+  );
+  writeRepoFile(
+    root,
+    "packages/ui/src/primitives/tag-list.tsx",
+    `export const TAG_OVERFLOW_PILL_BASE_CLASS = "inline-flex rounded-[var(--nest-radius,var(--pill-radius))] border";\n`,
+  );
+  writeRepoFile(
+    root,
+    "packages/ui/src/primitives/property-option-pill.tsx",
+    `export function PropertyOptionPill() { return <span className="inline-flex rounded-[var(--nest-radius,var(--pill-radius))] border" data-slot="property-option-pill" />; }\n`,
+  );
+  writeRepoFile(
+    root,
+    "packages/ui/src/primitives/filter-chip.tsx",
+    `const SHAPE_CLASSES = { pill: "rounded-[var(--nest-radius,var(--pill-radius))]", rounded: "rounded-[var(--radius-control)]" }; export function FilterChip() { return <button className={\`inline-flex border \${SHAPE_CLASSES.pill}\`} data-slot="filter-chip" />; }\n`,
+  );
+  writeRepoFile(
+    root,
+    "packages/ui/src/primitives/domain-badges.tsx",
+    `export function AdePlatformBadge() { return <span className="inline-flex rounded-[var(--nest-radius,var(--pill-radius))] border" data-slot="ade-platform-badge" />; }\n`,
+  );
+  writeRepoFile(
+    root,
+    "packages/editor/src/core/AdeThreadChip.tsx",
+    `export function AdeThreadChip() { return <><button className="inline-flex rounded-[var(--nest-radius,var(--pill-radius))] border" data-slot="ade-thread-chip"><span className="size-1.5 rounded-full" /></button><div className="rounded-md" /></>; }\n`,
   );
   writeRepoFile(
     root,
@@ -349,6 +432,50 @@ describe("CI static guardrail scripts self-tests (positive & negative controls)"
     const errors = auditCssTokens(repo).errors;
     expect(errors.some((e) => e.includes("--inkade-pane-header-h"))).toBe(true);
     expect(errors.some((e) => e.includes("--inkade-pane-divider"))).toBe(true);
+  });
+
+  test("check-css-tokens enforces semantic light/dark tokens, L1 pill/scroll tokens, layered --pill-radius across 7 skins, and allowlisted pill primitive AST rules", () => {
+    const repo = createTempRepo();
+    seedValidCssTokensRepo(repo);
+    expect(auditCssTokens(repo).errors).toEqual([]);
+
+    // Drop L1 pill/scroll tokens, drop dark --warning-border, unlayer --pill-radius + spoof in comment, and break pill primitive radius/border
+    const tokensPath = join(repo, "packages/ui/src/theme/tokens.css");
+    writeFileSync(
+      tokensPath,
+      readFileSync(tokensPath, "utf8")
+        .split("\n")
+        .filter((line) => !line.includes("--inkade-pill-h:") && !line.includes("--inkade-scroll-gutter:"))
+        .join("\n"),
+      "utf8",
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/theme/tokens-base.css",
+      readFileSync(join(repo, "packages/ui/src/theme/tokens-base.css"), "utf8").replace(
+        /--warning-border: color-mix\(in oklab, amber 40%, transparent\);/,
+        "",
+      ),
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/vendor/skins/rig/skin.css",
+      `/* @layer components { :where([data-skin]) { --pill-radius: 0px; } } */\n[data-skin="rig"] { --pill-radius: 0px; }\n`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/primitives/tag-pill.tsx",
+      `export function TagPill() { const classes = "inline-flex rounded-full border-0"; return <span className={classes} data-slot="tag-pill"><button className="rounded-full" data-slot="tag-pill-remove" /></span>; }\n`,
+    );
+
+    const errors = auditCssTokens(repo).errors;
+    expect(errors.some((e) => e.includes("--inkade-pill-h"))).toBe(true);
+    expect(errors.some((e) => e.includes("--inkade-scroll-gutter"))).toBe(true);
+    expect(errors.some((e) => e.includes("dark-mode semantic boundary token: --warning-border"))).toBe(true);
+    expect(errors.some((e) => e.includes("rig/skin.css") && e.includes("outside @layer components"))).toBe(true);
+    expect(errors.some((e) => e.includes('skin "rig" is missing --pill-radius'))).toBe(true);
+    expect(errors.some((e) => e.includes("tag-pill.tsx") && e.includes("rounded-full"))).toBe(true);
+    expect(errors.some((e) => e.includes("tag-pill.tsx") && e.includes("border-0"))).toBe(true);
   });
 
   test("check-css-tokens blocks zero card border-width, unguarded default badge background, and --duration-fast > 160ms", () => {

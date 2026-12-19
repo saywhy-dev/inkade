@@ -32,7 +32,7 @@
      - `split-pane`（`Inbox` / `Library list` / `Threads status`）：始终贴左全宽 `max-w-none`，禁止套 `mx-auto max-w-*` 或在 `ViewDisplayPopover` 暴露无效的画布宽度选项（由 `inkade-arch/no-canvas-width-on-split` 守卫）；
      - `board-or-agenda`（`Library board|table` / `Tasks board|agenda` / `Daily kanban`）：始终铺满流体宽 `max-w-none`；
      - `single-column`（`Library grid` / `Tasks list` / `Threads conflicts` / `Trash`）：真实响应 `workspaceCanvasWidth`（`fluid` vs `centered 960px`）；
-     - `reader`（`DocumentDetail` / `Daily outline|tasks`）：统一由 4 档 `readerMeasure`（`65ch` / `72ch` / `88ch` / `full`）经 L1 光学排版令牌 `--inkade-measure-narrow: 42rem` / `--inkade-measure-default: 48rem` / `--inkade-measure-wide: 60rem` / `none` 驱动，由 `@inkade/editor/core` `DocumentCanvasFrame` 三轨画布网格（`.inkade-doc-canvas-grid`）承接；
+     - `reader`（`DocumentDetail` / `Daily outline|tasks`）：统一由 4 档 `readerMeasure`（`65ch` / `72ch` / `88ch` / `full`）经 L1 光学排版令牌 `--inkade-measure-narrow: 42rem` / `--inkade-measure-default: 48rem` / `--inkade-measure-wide: 60rem` / `none` 驱动，由 `@inkade/editor/core` `DocumentCanvasFrame` 三轨画布网格（`.inkade-doc-canvas-grid`）承接（按版心阈值 `65ch: 1056px` / `72ch: 1152px` / `88ch: 1320px` / `full: ∞` 展开第 3 轨边注）；
    - **`MasterListPane` 统一槽位与圆角卡片范式**：`Inbox` / `Library(list)` / `Threads` 共享 `MasterListPane`、`MasterListBody`、`MasterListGroupHeader`、`MasterListRow`；采用 `40px` 等高栏头 + `p-2` 留白圆角卡片行（无组头浮动 `border-b`、无多余左侧 `border-l`）；
    - **分屏与右轨互斥守卫**：在 `< 1440px` 视口下，`WorkspaceSplitPane` 与桌面端右轨严格互斥，打开任一方自动收起另一方；
    - 视图展示偏好通过统一 `ViewDisplayPopover`（`⇧V`，判别联合 `ViewDisplayWidthControl`）收口，文档阅读排版配置以锚定 `Popover` 挂在操作组下方不遮挡顶栏；
@@ -46,7 +46,7 @@
    - 右侧上下文轨在桌面端严格互斥（同一时刻 `[data-slot="app-right-rail"]` 最多存在 `1` 个），在 **Focus（今日焦点） / TOC（文档大纲） / Inspector / Ask** 之间自动切换或让位；无宿主 `toggleInspector` 的 Mode B/C 嵌入场景自动降级为右滑 `Drawer` 打开同一 `DocumentInspectorPanel`；
    - **内容页四区单一职责骨架（4-Zone Single-Owner，`DocumentDetailView.tsx`）**：
      1. 顶栏与文档身份区：`DocumentHeaderBar`（`44px` 顶栏 / 内嵌 Hero）+ `DocumentHeroIdentityControls`（可选 Emoji/预设 `doc.icon` 与 `doc.docStatus` 状态胶囊）+ `InlineDocumentMetaStrip`；
-     2. 三轨阅读与编排主画布：`DocumentCanvasFrame`（列 2 正文/大纲与文末 `EmbeddedDocumentBacklinks`，宽度 `>= 1152px` (`72rem`) 时列 3 按需激活外边注轨）；
+     2. 三轨阅读与编排主画布：`DocumentCanvasFrame`（列 2 正文/大纲与文末 `EmbeddedDocumentBacklinks`，按版心阈值 `65ch: 1056px` / `72ch: 1152px` / `88ch: 1320px` 满足时列 3 按需激活外边注轨）；
      3. 边缘标题标尺：`OutlineTickScrubber`（外边注轨未激活时展示文档目录刻度）；
      4. 右侧四标签上下文 Inspector（`CanonicalInspectorTab`: `outline` | `annotations` | `relations` | `activity`）：
         - **大纲与属性（`outline`，默认）**：可编辑 `所属空间 / 文档类型 / 标签 / 空间 Typed Schema`、文档目录与核心属性；
@@ -93,9 +93,9 @@
 
 - **V9 克制 Hero 元信息条与零弹窗惰性建档**：`/docs/new` 空白画布直接就绪，标题下方提供可退场的 `NewDocStarterStrip`（`空白文章 | 大纲文档 | 从模板开始 | 粘贴链接剪藏 | 导入 Markdown/PDF`），首笔输入或建块时无闪烁静默落库并切换 URL（未输入离开零空壳文档，允许空标题配合动态摘要展示）；文档顶部（`[data-testid="document-hero"]`）在可编辑 H1 标题下方嵌有一行静止高度 `<= 36px` 的轻量 `InlineDocumentMetaStrip`（就地切 Space、内联 `#Tag` 增删与按需折叠展开 Schema 属性），同时保留右栏 `DocumentInspectorPanel` 作为完整属性与动态面板；仅当存在缺失 `requiredByAgent` 属性时，按 Tier 2 异常显现原则渲染单行琥珀色提醒；正文区顶部工具栏统一采用右对齐 `28×28`（`size="icon-sm"`）纯单色图标。
 - **默认阅读态，按需编辑与内嵌反向链接**：剪藏与只读视图默认以沉浸阅读器打开；文章支持流畅编辑，按 `E` 或点击工具栏锁定/编辑图标无感切换阅读批注与编辑态；桌面非只读非嵌入正文右下角提供克制的上下文 AI 图标菜单（`向 AI 提问` / `派发给 ADE 线程`），正文末尾按需直接嵌入 `EmbeddedDocumentBacklinks`。
-- **出版级长文排版、宽块破框与三层边注（3-Tier Marginalia）**：
-  - 光学行宽令牌（`tokens.css` & `prose.css`）：`65ch` → `42rem`（`--inkade-measure-narrow`）、`72ch` → `48rem`（`--inkade-measure-default`）、`88ch` → `60rem`（`--inkade-measure-wide`）；在 `@container doc-canvas (min-width: 64rem)` 且未启用外边注轨（`:not([data-has-margin-rail="true"])`）时，宽表格（`.tableWrapper`/`.inkade-table-wrap`）、代码块（`pre`/`.inkade-block-code`）、Mermaid 图表与 `InkadeViewBlock` 通过 `--prose-breakout-width` 向两侧克制破框展开，不撑破正文基础版心；
-  - `DocumentCanvasFrame` 三轨栅格（`DOCUMENT_CANVAS_RAIL_MIN_WIDTH = 1152px`）：主内容居中固定于第 2 轨，`>= 1152px` 且无右轨/分屏冲突时第 3 轨自动展开边注列；
+- **出版级长文排版、零破框版心与三层边注（3-Tier Marginalia）**：
+  - 光学行宽令牌（`tokens.css` & `prose.css`）：`65ch` → `42rem`（`--inkade-measure-narrow`）、`72ch` → `48rem`（`--inkade-measure-default`）、`88ch` → `60rem`（`--inkade-measure-wide`）；已移除旧宽块破框（wide-block breakout），宽表格、代码块与嵌块统一收敛在正文版心内，防止跨容器布局抖动；
+  - `DocumentCanvasFrame` 三轨栅格（与 `prose.css` 版心限定 `@container doc-canvas` 规则严格对齐：`65ch: 66rem / 1056px`、`72ch: 72rem / 1152px`、`88ch: 82.5rem / 1320px`、`full: ∞`）：主内容居中固定于第 2 轨，满足对应版心阈值且无右轨/分屏冲突时第 3 轨自动展开边注列；
   - **三层渐进式批注（3-Tier Marginalia）**：
     1. **Layer 1 · 外边注轨（`MarginaliaOverlay mode="rail"`）**：仅展示文本锚点批注（通过 `partitionMarginaliaComments` 过滤掉 `anchorKind === "entity"`），随段落位置对齐；
     2. **Layer 2 · 行内锚定浮层（`MarginaliaInlinePopover` / `MarginaliaInlineLayer`）**：窄屏或外轨未激活时，点击正文 `<mark data-highlight-id>` 触发锚定气泡快速查看/回复；
@@ -159,7 +159,7 @@ packages/ui/src/
 
 - **表面、圆角与层级哲学（继承 `cosscom/ui` 与 Linear/Craft/Raycast 高密度克制原则）**：
   - 90% 界面保持中性灰阶与清晰留白：亮色背景 `#ffffff`、侧栏 `neutral-50`，边框使用极细半透明 `--alpha(var(--color-black) / 8%)`；引入语义选中底色 `--surface-active` 区分柔和选中态与悬浮高亮态；
-  - 统一 `1x` 圆角收敛策略：卡片与面板收敛至 `rounded-lg`，列表行、按钮与命令项收敛至 `rounded-md`；`Card` 与 `Empty` 原语默认保持扁平无强阴影，禁用多套嵌套双框与重装饰外框；
+  - 现行 `inkade` 皮肤圆角体系：`--radius: 0.625rem`（10px）种子派生 `--radius-control: 10px` / `--radius-field: 12px` / `--radius-panel: 16px` / `--radius-scene: 18px` / `--radius-popup-item: 8px`（即 `10/10/12/16/18px` 活跃圆角阶梯）；`Card` 与 `Empty` 原语默认保持扁平单框与单层内边距，禁用多套嵌套双框与重装饰外框；
   - **`TagPill` 与 `Badge` 柔和语义着色**：`TagPill`（`packages/ui/src/primitives/tag-pill.tsx`）默认采用 `tone="tinted"` 轻量柔和底色配合 `#` 前缀或 `TAGCON_RULES` 语义小图标；`Badge` 默认柔和无重框，任务行与卡片避免重装饰左侧彩条，顶栏与导航铬保持静态可读计数；
   - **统一设置语法与搜索自展开（`SettingRow.tsx`）**：全站设置分组统一使用 `SettingsGroup`（支持右上角 `action` 动作槽位）与 `SettingsDisclosure`（基于 `GridDisclosure` + `useSettingsDisclosureAutoExpand`，声明式搜索高亮自动展开折叠区）；
   - 静态结构守卫：L1 `--inkade-*` 布局令牌隔离由 `bun run check:css-tokens` 强制校验（禁止皮肤覆写壳层几何）；`SegmentedControlItem` 禁止传无效 `data-checked`（由 `inkade-arch/no-segmented-data-checked` 守卫）；split-pane 禁止消费 `workspaceCanvasWidth`（由 `inkade-arch/no-canvas-width-on-split` 守卫）；Clipper 按 Runtime Split 隔离宿主注入脚本与扩展本地页（由 `apps/clipper/scripts/verify-bundles.ts` 守卫）。
@@ -188,12 +188,11 @@ packages/ui/src/
 - **四种 Inkade Surface**（Paper Light / Night / Slate / Sepia）由 `html` 的 `data-surface` / `data-paper` 驱动；
   **四种强调色**（indigo / sage / terracotta / mono）由 `data-accent` 驱动；**十套 Control UI 纯 CSS Skin**
   （4 Standard：`inkade` / `refined` / `modern-apple` / `linear`；6 Expressive：`sketch` / `cuicui` / `mastra` / `rig` / `xp` / `windows-98`）由内容子树根 `<div data-skin>` 驱动，互不叠加作用域。
-- **L1/L2 Token 命名空间隔离**：壳层几何与层级（14 个 `--inkade-*` 布局令牌 + 11 个 `--z-*` 层级令牌，共 25 项）由 `tokens.css` 独占声明，皮肤目录与 `control-ui.css` 均禁止覆写 L1 布局/层级变量（`check:css-tokens` 强守卫）；固定浅色经典皮肤（`windows-98`）即使在 `.dark` 下也锁定 `color-scheme: light` 防止原生控件反色，`xp` 则自带完整亮/暗两套调色板与 `color-scheme`。
+- **L1/L2 Token 命名空间隔离**：壳层几何、微胶囊尺度、滚动槽与层级（`--inkade-*`：16 个布局/分割令牌 + 5 个微胶囊令牌 + 1 个 `--inkade-scroll-gutter` + 8 个排版密度令牌 + 3 个交互辅助令牌；以及 11 个 `--z-*` 层级令牌）由 `tokens.css` 独占声明，皮肤目录与 `control-ui.css` 均禁止覆写 L1 布局/层级变量（`check:css-tokens` 强守卫）；固定浅色经典皮肤（`windows-98`）即使在 `.dark` 下也锁定 `color-scheme: light` 防止原生控件反色，`xp` 则自带完整亮/暗两套调色板与 `color-scheme`。
 - `<InkadeSkinBoundary skin={createInkadeSkin({ id: uiSkinId })}>` 只渲染 `<div data-skin={id}>`；
   `skin.id` 必须与 DOM 属性逐字一致，`data-skin` 严禁挂到 `<html>`，skin 对象严禁携带
   `colorScheme` / `motion`（否则会劫持 `.dark` 与 `data-motion="reduced-pulse"`）。
-- **圆角种子代数**：`[data-skin="inkade"]` 内 `--radius: 3px` 为种子，`--radius-control/field/panel/scene`
-  显式锁定为 6/6/10/12px；其余皮肤使用各自 `theme.css` 的 `--radius` 种子，由各皮肤 `[data-skin][data-skin]` 规则覆盖，绝不继承 Inkade `:root` 的结果值造成膨胀。
+- **圆角种子代数**：`[data-skin="inkade"]` 内 `--radius: 0.625rem`（10px）为种子，活跃圆角显式锁定为 `--radius-control: 10px` / `--radius-field: 12px` / `--radius-panel: 16px` / `--radius-scene: 18px`（`10/10/12/16/18px`，另有 `--radius-popup-item: 8px`）；其余皮肤使用各自 `theme.css` 的 `--radius` 种子，由各皮肤 `[data-skin][data-skin]` 规则覆盖，绝不继承 Inkade `:root` 的结果值造成膨胀。
 - **字体栈**：每个非 inkade 皮肤显式重申 `"Inter", "PingFang SC", "Noto Sans SC"`，避免皮肤自带的 `--font-sans` 丢失中文回退。
 - **双层 Token 桥接与 Prose 分层**：`theme.css` 的 `:where(:root, [data-skin])` 为 0 特异性，Inkade `:root` 与 `[data-skin="inkade"]` 桥接始终生效；`prose.css` 通过 `@layer components` 声明 `.inkade-prose` 默认宽，允许外层 `resolveReaderMeasureClass` 工具类干净覆盖；Inkade 侧浮层层级统一使用 `--inkade-shadow-overlay`。
 - **设置入口**：`AppearanceSettings` 诚实区分「本设备外观（主题/壳层/表面/强调色/10 套皮肤悬浮预览/动效）」与「阅读与工作区偏好（跨设备同步：字体/字号/阅读版心/工作台画布宽度/标签页）」。
@@ -225,6 +224,24 @@ packages/ui/src/
    - 所有分栏页面（`/inbox`、`/tasks?view=agenda`、`/library`、`/threads`、`/spaces/$spaceId`、`/projects/$projectId`、`/docs` + Inspector）的栏头必须使用 `<PaneHeader seamGroup="…" />`：固定单行 `h-[var(--inkade-pane-header-h)]`、`flex-nowrap`、`overflow-hidden`，由组件独占 `border-b border-[var(--inkade-pane-divider)]`，禁止调用方再叠加 `flex-wrap` / `py-2` / `py-2.5` / `min-h-11` 或第二条全宽横线；
    - 高频动作留在 40px 行内，低频动作收进 `⋯` 溢出菜单（`Menu` + `MenuPopup`），不得通过折行或裁切容纳；
    - 自动门禁：同组 `[data-pane-header]` 在 1280×800 与 1440×900 下 `|Δbottom| <= 0.5px`、高度 `|rect.height - 40| <= 0.5px`；`/daily` 的 Today Focus 底线与写作区之间保持 24px 呼吸间距，写作区分区头改为无底线 `今日笔记` + 静默工具，禁止 `<12px` 紧贴双线。
+9. **Micro-Pill 18/20/24px 与同层 `--pill-radius` 契约**：
+   - L1 尺度令牌声明于 `tokens.css`：`--inkade-pill-h-compact: 1.125rem`（18px）、`--inkade-pill-h: 1.25rem`（20px）、`--inkade-pill-h-chip: 1.5rem`（24px）、`--inkade-pill-text: 0.6875rem`（11px）、`--inkade-pill-text-chip: 0.75rem`（12px）；
+   - 8 个语义边界令牌 `--{info,success,warning,destructive}-{border,subtle}` 在 `tokens-base.css` 与 `control-ui.css` 的亮/暗双模同时声明，取代零散 `border-{semantic}/NN`；
+   - 默认 `--pill-radius: var(--radius-control)` 声明于 `control-ui-base.css` 的 `@layer components`（禁放无层 `control-ui.css`），7 套自定义皮肤（`cuicui: 9999px`、`linear: 9999px`、`mastra: calc(var(--radius) * 1.75)`、`sketch: 4px`、`xp: 2px`、`windows-98: 0px`、`rig: 0px`）均在同一 `@layer components` 层内单次覆写；
+   - `Badge` 的 `sm`/`default`/`lg` 高度与字号采用全局 `:where(...)` 规则（`xp`/`windows-98` 将 `sm` 覆写为 `1rem`）；`Button`/`Input` 响应式高度阶梯严格限定 `[data-skin="inkade"]` 与 `:not([data-skin] *)`；
+   - 白名单定制胶囊原语（`TagPill`、`TagList` 溢出胶囊、`PropertyOptionPill`、`FilterChip`、`AdePlatformBadge`、`AdeThreadChip`）统一绑定 `rounded-[var(--nest-radius,var(--pill-radius))]` 与 1px `border` 轮廓（排除正圆指示点、`TagPill` 删除按钮 `data-slot="tag-pill-remove"`、`FilterChip shape="rounded"` 与 `AdeThreadChip` 状态点）；由 `check:css-tokens` 以 PostCSS + TS AST 永久守卫。
+10. **ScrollArea Overlay 默认与复古皮肤垫片**：
+    - `control-ui-base.css` 的 `@layer components` 声明 `--cui-scroll-area-scrollbar-size: 0.375rem`（6px），`tokens.css` 派生 `--inkade-scroll-gutter: calc(var(--cui-scroll-area-scrollbar-size) + 2px)`（8px）；
+    - `ScrollArea` 的 `lockAxis="x"` 不再强制锁定 `scrollbarGutter="stable"`，默认维持 overlay 无额外占位；
+    - 复古皮肤 `xp`（17px）与 `windows-98`（16px）在皮肤根与 ScrollArea 根双写尺寸，并仅在真实溢出时通过 `::before` 第二列垫片预留轨道空间（不触碰 `::after`）。
+11. **Zero-CLS Document Canvas 与异步块固有几何**：
+    - `prose.css` 移除宽块破框并将 `.inkade-prose mark` / `mark[data-inkade-mark]` 的 `padding-inline` 清零；
+    - `DocumentCanvasFrame` 与 `prose.css` 采用 3 组版心限定 `@container doc-canvas` 阈值（`65ch: 66rem / 1056px`、`72ch: 72rem / 1152px`、`88ch: 82.5rem / 1320px`、`full: ∞`），且 `measuredWidth === 0` 时返回 `false` 防止首帧抖动；
+    - `packages/editor/src/core/block-geometry.ts` 统一异步块固有几何：`InkadeViewBlock`（容器 `max-h-[24rem]`，`limit >= 10` 骨架 `h-[24rem]`、`< 10` 骨架 `h-[12rem]`）、`MermaidBlock`（`min-h-[12rem]`）、`InkadeArtifactBlock`、`InkadeTaskBlock`（`min-h-[2.75rem]` / 紧凑 `min-h-[2.125rem]`）与图片占位（`min-h-32`）；`DocumentDetailSkeleton` 复用 `.inkade-doc-canvas-grid` 三轨骨架（目标冷加载 `CLS < 0.02`）。
+12. **Composer 纯类名尺寸与 Drawer / Dialog / Popover 面板节奏契约**：
+    - `RichMarkdownComposer` 禁止内联 `style={{ minHeight }}`，改由 `minHeightClassName` 与 `minRows`（`1..12`）静态 Tailwind 字面量查表（`bordered`/`borderless` × `standard`/`compact`，如 `inline/borderless/1` → `min-h-7`）驱动；
+    - `DrawerPanel` / `DialogPanel` 提供类型化 `padding: "default" | "compact" | "none"`，`DrawerHeader` 提供 `bordered?: boolean`，`DrawerPopup` / `DialogPopup` 输出 `data-has-close-button` 并由 `--_popup-header-close-clearance: 2.75rem` 集中预留关闭按钮净空；
+    - `PopoverPopup` 已彻底删除 `viewportClassName`，统一经单通道 `density: "default" | "compact" | "flush"` + `className` 控制内边距（传入显式 padding 工具类自动将 `data-padding` 降为 `"none"` 防双倍 padding）；`overflow-*`/`max-h-*` 滚动约束仅挂内层可滚动元素（如 `<ScrollArea>`）。
 
 ### 4.6 活视觉基线维护规范（`docs/ui-baseline/INDEX.md`）
 

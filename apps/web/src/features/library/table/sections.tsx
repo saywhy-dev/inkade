@@ -138,7 +138,7 @@ export function LibraryTableToolbar({
               </Button>
             }
           />
-          <PopoverPopup align="start" className="w-52" viewportClassName="p-2.5">
+          <PopoverPopup align="start" className="w-52 p-2.5" density="flush">
             <div className="flex flex-col gap-1.5">
               {toggleableColumns.map((col) => {
                 const label =

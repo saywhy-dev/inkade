@@ -104,7 +104,7 @@ function SchedulePropertyPill({
           {scheduleSummary || t("tasks.scheduleSectionTitle")}
         </span>
       </PopoverTrigger>
-      <PopoverPopup align="start" className="w-80" viewportClassName="gap-3 p-3">
+      <PopoverPopup align="start" className="flex w-80 flex-col gap-3 p-3" density="flush">
         <TaskScheduleHeaderRow
           disabled={readonly}
           onClearToAnytime={() => onScheduleChange({ date: "", time: "", duration: null })}

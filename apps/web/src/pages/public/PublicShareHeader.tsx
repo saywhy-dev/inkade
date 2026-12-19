@@ -167,7 +167,7 @@ export function PublicShareHeader({
                   </Button>
                 }
               />
-              <PopoverPopup align="end" className="w-72" viewportClassName="p-2.5">
+              <PopoverPopup align="end" className="w-72 p-2.5" density="flush">
                 <div className="flex flex-col gap-1">
                   <div className="border-b border-border px-1.5 pb-1.5 text-xs font-semibold text-foreground">
                     {t("publicShare.tocMenuTitle")}

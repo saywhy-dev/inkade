@@ -157,7 +157,7 @@ export function PriorityCellEditor({
             <span>{formatDocumentPriorityLabel(doc, null, t)}</span>
           </Badge>
         </PopoverTrigger>
-        <PopoverPopup align="start" className="w-40" viewportClassName="p-1.5">
+        <PopoverPopup align="start" className="w-40 p-1.5" density="flush">
           <SelectPopoverList
             onSelect={(opt) => {
               onOpenChange(false);

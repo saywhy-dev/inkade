@@ -214,7 +214,7 @@ export function CodeBlockNodeView({
                   <span>{displayLangLabel}</span>
                   <ChevronDownIcon className="size-3 opacity-70" />
                 </PopoverTrigger>
-                <PopoverPopup align="start" className="w-52" viewportClassName="gap-1.5 p-2">
+                <PopoverPopup align="start" className="flex w-52 flex-col gap-1.5" density="compact">
                   <Input
                     autoFocus
                     onChange={(e) => setLangQuery(e.target.value)}

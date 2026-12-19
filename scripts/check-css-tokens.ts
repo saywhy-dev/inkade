@@ -3,6 +3,14 @@ import path from "node:path";
 import postcss, { type Root } from "postcss";
 import * as ts from "typescript";
 import { normalizePosixPath, walkFiles } from "./lib/fs-walk.ts";
+import {
+  auditPillPrimitives,
+  auditPillRadiusAcrossSkins,
+  auditSemanticBoundaryTokens,
+  collectTsNodeFragments,
+  getStringLiteralValue,
+  type ScannedTsFragment,
+} from "./lib/css-pill-token-audit.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 
@@ -30,6 +38,12 @@ const REQUIRED_L1_LAYOUT_TOKENS = [
   "--inkade-measure-default",
   "--inkade-measure-wide",
   "--inkade-board-lane-min",
+  "--inkade-pill-h-compact",
+  "--inkade-pill-h",
+  "--inkade-pill-h-chip",
+  "--inkade-pill-text",
+  "--inkade-pill-text-chip",
+  "--inkade-scroll-gutter",
   "--inkade-divider",
   "--inkade-divider-strong",
   "--z-raised",
@@ -130,27 +144,6 @@ function extractCssImportSpecifiers(css: string, from = "input.css"): string[] {
   return specifiers;
 }
 
-function unwrapTsExpression(node: ts.Expression): ts.Expression {
-  let curr = node;
-  while (ts.isParenthesizedExpression(curr) || ts.isAsExpression(curr) || ts.isSatisfiesExpression(curr)) {
-    curr = curr.expression;
-  }
-  return curr;
-}
-
-function getStringLiteralValue(node: ts.Expression): string | null {
-  const expr = unwrapTsExpression(node);
-  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
-    return expr.text;
-  }
-  return null;
-}
-
-interface ScannedTsFragment {
-  readonly text: string;
-  readonly line: number;
-}
-
 interface ScannedTsAsset {
   readonly fragments: readonly ScannedTsFragment[];
   readonly setPropertyDecls: ReadonlySet<string>;
@@ -164,48 +157,10 @@ function scanTsAsset(fileName: string, rawContent: string): ScannedTsAsset {
   const setPropertyDecls = new Set<string>();
   const inlineDecls = new Set<string>();
 
-  const lineOf = (pos: number): number => sourceFile.getLineAndCharacterOfPosition(pos).line + 1;
-  const pushFragment = (text: string, pos: number): void => {
-    fragments.push({ text, line: lineOf(pos) });
-  };
-
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const firstArg = node.arguments[0];
-      if (node.expression.name.text === "setProperty" && firstArg) {
-        const keyLiteral = getStringLiteralValue(firstArg);
-        if (keyLiteral && keyLiteral.startsWith("--")) {
-          setPropertyDecls.add(keyLiteral);
-        }
-      }
-    }
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      pushFragment(node.text, node.getStart(sourceFile));
-    } else if (ts.isTemplateExpression(node)) {
-      pushFragment(node.head.text, node.head.getStart(sourceFile));
-      for (const span of node.templateSpans) {
-        pushFragment(span.literal.text, span.literal.getStart(sourceFile));
-      }
-    } else if (ts.isPropertyAssignment(node)) {
-      let nameText: string | null = null;
-      if (
-        ts.isIdentifier(node.name) ||
-        ts.isStringLiteral(node.name) ||
-        ts.isNoSubstitutionTemplateLiteral(node.name)
-      ) {
-        nameText = node.name.text;
-      } else if (ts.isComputedPropertyName(node.name)) {
-        nameText = getStringLiteralValue(node.name.expression);
-      }
-      if (nameText && nameText.startsWith("--")) {
-        inlineDecls.add(nameText);
-      }
-    } else if (ts.isJsxText(node)) {
-      pushFragment(node.text, node.getStart(sourceFile));
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  collectTsNodeFragments(sourceFile, sourceFile, fragments, {
+    onPropertyDecl: (name) => inlineDecls.add(name),
+    onSetPropertyCall: (name) => setPropertyDecls.add(name),
+  });
 
   return { fragments, setPropertyDecls, inlineDecls };
 }
@@ -642,9 +597,11 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
 
   // 5. Forbid skin stylesheets from declaring/overriding --inkade-* or --z-* L1 tokens (comments ignored via PostCSS AST)
   const SKIN_L1_PROP_RE = /^(?:--inkade-[a-z0-9-]+|--z-[a-z0-9-]+)$/i;
+  const skinRootsByFile = new Map<string, Root>();
   for (const skinFile of listAssetFiles(repoRoot, "packages/ui/src/vendor/skins")) {
     if (!skinFile.endsWith(".css")) continue;
     const skinRoot = parseCssRoot(fs.readFileSync(path.join(repoRoot, skinFile), "utf8"), skinFile, errors);
+    if (skinRoot) skinRootsByFile.set(skinFile, skinRoot);
     skinRoot?.walkDecls((decl) => {
       if (SKIN_L1_PROP_RE.test(decl.prop)) {
         errors.push(
@@ -653,6 +610,18 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
       }
     });
   }
+
+  // 5b. Verify light/dark semantic boundary tokens, layered --pill-radius across all 7 custom skins, and pill primitives
+  const tokensBaseRel = "packages/ui/src/theme/tokens-base.css";
+  const tokensBaseCss = readOptionalFile(path.join(repoRoot, tokensBaseRel));
+  const tokensBaseRoot =
+    tokensBaseCss !== null ? parseCssRoot(tokensBaseCss, tokensBaseRel, errors) : null;
+  if (tokensBaseCss === null) {
+    errors.push(`Missing ${tokensBaseRel}`);
+  }
+  auditSemanticBoundaryTokens(tokensBaseRel, tokensBaseRoot, controlUiRel, controlUiRoot, errors);
+  auditPillRadiusAcrossSkins(repoRoot, controlUiRel, controlUiRoot, skinRootsByFile, parseCssRoot, errors);
+  auditPillPrimitives(repoRoot, errors);
 
   // 6. Forbid control-ui.css from shadowing L1 --inkade-* layout or --z-* tokens declared in tokens.css
   controlUiRoot?.walkDecls((decl) => {
@@ -843,7 +812,7 @@ function main(): void {
   }
 
   console.log(
-    "check:css-tokens passed (PostCSS AST parsing, skin-loader.ts & all-skins.css coverage, directory-scoped AST setProperty tracking, L1 --inkade-* lock, skin namespace isolation, inkade bridges, declared token refs, left-stripe ban, and *-text hygiene verified).",
+    "check:css-tokens passed (PostCSS AST parsing, skin-loader.ts & all-skins.css coverage, directory-scoped AST setProperty tracking, L1 --inkade-* lock, pill/scroll tokens, 8 semantic light/dark boundary tokens, layered --pill-radius across 7 custom skins, pill primitive AST checks, skin namespace isolation, inkade bridges, declared token refs, left-stripe ban, and *-text hygiene verified).",
   );
 }
 

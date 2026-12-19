@@ -112,7 +112,7 @@ export function SchemaMultiSelectCell({
             })
           )}
         </PopoverTrigger>
-        <PopoverPopup align="start" className="w-52" viewportClassName="gap-1.5 p-2">
+        <PopoverPopup align="start" className="flex w-52 flex-col gap-1.5" density="compact">
           <div className="flex items-center justify-between gap-2 px-1 pb-1 text-[11px] font-medium text-muted-foreground">
             <span className="truncate">{field.label}</span>
             {vals.length > 0 && (

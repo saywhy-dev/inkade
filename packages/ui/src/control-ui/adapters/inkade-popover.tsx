@@ -69,7 +69,6 @@ function resolvePopoverPadding(options: {
   readonly density?: PopoverPopupDensity | undefined;
   readonly padding?: PopoverPopupPadding | undefined;
   readonly className?: PopoverPopupProps["className"];
-  readonly viewportClassName?: string | undefined;
 }): PopoverPopupPadding {
   if (options.density !== undefined) {
     return DENSITY_TO_PADDING[options.density];
@@ -78,8 +77,8 @@ function resolvePopoverPadding(options: {
     return options.padding;
   }
   if (
-    (typeof options.className === "string" && EXPLICIT_PADDING_UTILITY_RE.test(options.className)) ||
-    (options.viewportClassName && EXPLICIT_PADDING_UTILITY_RE.test(options.viewportClassName))
+    typeof options.className === "string" &&
+    EXPLICIT_PADDING_UTILITY_RE.test(options.className)
   ) {
     return "none";
   }
@@ -89,8 +88,6 @@ function resolvePopoverPadding(options: {
 export type PopoverPopupProps = CuPopoverContentProps & {
   /** Single-channel density preset (`default` = 16px, `compact` = 8px, `flush` = 0px). */
   density?: PopoverPopupDensity | undefined;
-  /** @deprecated Prefer `className` + `density` / `padding`; kept for caller flex layout compatibility. */
-  viewportClassName?: string | undefined;
   tooltipStyle?: boolean | undefined;
   alignOffset?: PopoverPrimitive.Positioner.Props["alignOffset"];
   collisionBoundary?: PopoverPrimitive.Positioner.Props["collisionBoundary"];
@@ -100,7 +97,6 @@ export type PopoverPopupProps = CuPopoverContentProps & {
 /** Inkade calls this `PopoverPopup`; Control UI calls it `PopoverContent`. */
 export function PopoverPopup({
   className,
-  viewportClassName,
   density,
   padding,
   tooltipStyle = false,
@@ -125,21 +121,11 @@ export function PopoverPopup({
         : null,
   });
   const { sepiaClassName, dataAttrs, portalProps } = splitInkadePortalScopeAttrs(scopeAttrs);
-  const resolvedPadding = resolvePopoverPadding({ density, padding, className, viewportClassName });
-  const usesExplicitDensityChannel = density !== undefined || padding !== undefined;
-  const resolvedViewportClassName =
-    usesExplicitDensityChannel && viewportClassName
-      ? viewportClassName
-          .split(/\s+/)
-          .filter((token) => token.length > 0 && !EXPLICIT_PADDING_UTILITY_RE.test(token))
-          .join(" ")
-      : viewportClassName;
+  const resolvedPadding = resolvePopoverPadding({ density, padding, className });
   const baseClasses = cn(
     "w-72",
     tooltipStyle && "w-fit text-balance text-xs shadow-[var(--shadow-raised)]",
     sepiaClassName,
-    resolvedViewportClassName && "flex flex-col",
-    resolvedViewportClassName,
   );
   const resolvedClassName =
     typeof className === "function"

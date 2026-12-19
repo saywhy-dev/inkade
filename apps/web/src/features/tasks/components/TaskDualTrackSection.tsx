@@ -133,7 +133,7 @@ function DelegatePopoverControl({
           <BotIcon className="size-3.5" />
           <span>{t("tasks.delegateToAgentBtn")}</span>
         </PopoverTrigger>
-        <PopoverPopup align="end" className="w-72" viewportClassName="gap-2 p-3">
+        <PopoverPopup align="end" className="w-72 p-3" density="flush">
           <div className="flex flex-col gap-2">
             <span className="text-xs font-semibold text-foreground">{t("tasks.delegateToAgentBtn")}</span>
             <Select onValueChange={(v) => v && setAdeKind(v)} value={adeKind}>

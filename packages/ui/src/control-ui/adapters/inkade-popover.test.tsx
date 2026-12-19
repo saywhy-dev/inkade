@@ -96,7 +96,7 @@ describe("PopoverPopup single-channel density", () => {
     }
   });
 
-  it("maps single-channel density presets and prevents dual padding collision on legacy class overrides", () => {
+  it("maps single-channel density presets and prevents dual padding collision on explicit className overrides", () => {
     const doc = mount(
       <div>
         <Popover open>
@@ -109,15 +109,27 @@ describe("PopoverPopup single-channel density", () => {
           <PopoverPopup data-testid="pop-flush" density="flush">Flush</PopoverPopup>
         </Popover>
         <Popover open>
-          <PopoverPopup data-testid="pop-legacy-vp" viewportClassName="p-3">Legacy VP</PopoverPopup>
+          <PopoverPopup className="p-3" data-testid="pop-custom-pad">Custom Pad</PopoverPopup>
+        </Popover>
+        <Popover open>
+          <PopoverPopup className="p-3" data-testid="pop-flush-pad" density="flush">Flush Pad</PopoverPopup>
         </Popover>
       </div>,
     );
+    const rejectedTypeCheck = (): React.ReactElement => (
+      <Popover open>
+        {/* @ts-expect-error viewportClassName was removed in favor of density + className */}
+        <PopoverPopup viewportClassName="p-3">Rejected</PopoverPopup>
+      </Popover>
+    );
+    void rejectedTypeCheck;
 
     expect(doc.querySelector('[data-testid="pop-default"]')?.getAttribute("data-padding")).toBe("default");
     expect(doc.querySelector('[data-testid="pop-compact"]')?.getAttribute("data-padding")).toBe("sm");
     expect(doc.querySelector('[data-testid="pop-flush"]')?.getAttribute("data-padding")).toBe("none");
-    expect(doc.querySelector('[data-testid="pop-legacy-vp"]')?.getAttribute("data-padding")).toBe("none");
-    expect(doc.querySelector('[data-testid="pop-legacy-vp"]')?.className).toContain("p-3");
+    expect(doc.querySelector('[data-testid="pop-custom-pad"]')?.getAttribute("data-padding")).toBe("none");
+    expect(doc.querySelector('[data-testid="pop-custom-pad"]')?.className).toContain("p-3");
+    expect(doc.querySelector('[data-testid="pop-flush-pad"]')?.getAttribute("data-padding")).toBe("none");
+    expect(doc.querySelector('[data-testid="pop-flush-pad"]')?.className).toContain("p-3");
   });
 });

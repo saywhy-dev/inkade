@@ -547,7 +547,7 @@ export function ViewDisplayPopover({
         <SlidersHorizontalIcon />
         {!compact ? <span>{t("display.triggerLabel")}</span> : null}
       </PopoverTrigger>
-      <PopoverPopup align="end" className={cn("w-72", className)} viewportClassName="p-3">
+      <PopoverPopup align="end" className={cn("w-72 p-3", className)} density="flush">
         <div className="flex flex-col gap-3 text-xs">
           {hasLayout && layoutOptions ? (
             <ViewDisplayLayoutSection

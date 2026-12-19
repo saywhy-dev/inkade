@@ -68,7 +68,7 @@ export function InlineTagEditorCell({
             <PlusIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/tagbtn:opacity-100" />
           )}
         </PopoverTrigger>
-        <PopoverPopup align="start" className="w-64" viewportClassName="p-2.5">
+        <PopoverPopup align="start" className="w-64 p-2.5" density="flush">
           <div className="flex flex-col gap-2.5">
             <form
               className="flex items-center gap-1.5"

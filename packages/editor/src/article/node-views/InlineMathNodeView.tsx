@@ -113,7 +113,7 @@ export function InlineMathNodeView({
           <span className="sr-only">{t("editor.mathClickToEdit")}</span>
           {pillContent}
         </PopoverTrigger>
-        <PopoverPopup align="start" className="w-76" viewportClassName="gap-2 p-2.5">
+        <PopoverPopup align="start" className="flex w-76 flex-col gap-2 p-2.5" density="flush">
           <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
             <span className="inline-flex items-center gap-1">
               <SigmaIcon className="size-3" />
