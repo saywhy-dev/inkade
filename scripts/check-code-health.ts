@@ -72,7 +72,6 @@ export const LEGACY_HIGH_COMPLEXITY_FREEZE_LIST: ReadonlySet<string> = new Set<s
   "packages/ui/src/icons/SiteBrandIcons.tsx::renderBrandPaths",
   "apps/mobile/src/test-utils/rn-mock-project-routes.ts::handleMockSpaceAndProjectRoutes",
   "apps/server/src/services/ingest/feed-parser.ts::extractFeedEntries",
-  "apps/web/src/features/library/library-keyboard.ts::processLibraryKeyDown",
   "packages/core/src/markdown/inline-tokenizer.ts::tokenizeInlineMarkdown",
   "apps/server/src/mcp/resolvers.ts::executeUpsertDocument",
   "packages/db/src/repositories/sqlite/scope-pushdown.ts::buildEntityScopeConditions",
@@ -139,8 +138,9 @@ export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   // Tightened with zero slack from the live measurement (297 -> 246).
   typeAssertionEscapes: 246,
   // OPT-02: functions scoring > 35 and the repo-wide worst score, tightened after decomposing
-  // outline-diff-ops (66), deep-link (63), inline-tokenizer (59), and isSafeRegexPattern (29).
-  highComplexityFunctions: 22,
+  // outline-diff-ops (66), deep-link (63), inline-tokenizer (59), isSafeRegexPattern (29),
+  // and removing library-keyboard.ts::processLibraryKeyDown in the TanStack Hotkeys migration.
+  highComplexityFunctions: 21,
   maxCyclomaticComplexity: 49,
   // main@8fb7a264 had 326 raw matches (325 AST comments + 1 regex literal in this file);
   // Stage 1.1 removed 1 comment in check-artifacts.ts, leaving 324 live AST comment matches.

@@ -18,9 +18,12 @@ import {
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { useAgendaKeyboard } from "../tasks/agenda/useAgendaKeyboard.ts";
 import { useTasksKeyboardExtras } from "../tasks/tasks-keyboard-extras.ts";
+import { useTasksBatchAndKeyboard } from "../tasks/hooks/useTasksBatchAndKeyboard.ts";
+import { useLibrarySelection } from "../library/useLibrarySelection.ts";
+import { useInboxKeyboard, type InboxKeyboardDeps } from "../inbox/useInboxKeyboard.ts";
 import { useApprovalCardState } from "../agents/useApprovalCardState.ts";
-import { asApprovalId, asTaskId } from "@inkade/core";
-import { makeTestTask } from "../../test-utils/factories.ts";
+import { asApprovalId, asDocumentId, asSpaceId, asTaskId } from "@inkade/core";
+import { makeTestDoc, makeTestTask } from "../../test-utils/factories.ts";
 import { APP_HOTKEYS, formatAppHotkeyChord } from "./app-hotkeys.ts";
 import { SearchShortcutOwnerProvider, useRegisterSearchFocusHandler } from "./SearchShortcutOwnerContext.tsx";
 
@@ -153,24 +156,39 @@ describe("APP_HOTKEYS contract, isolation, mutual exclusion, and recorder UX", (
 
     function Probes(): React.ReactElement {
       const appHotkeys = useAppHotkeys();
+      useTasksBatchAndKeyboard({
+        isReadOnly: false,
+        keyboardEnabled: true,
+        allTasks: [t1],
+        visibleOrderedTasks: [t1],
+        dispatchTarget: null,
+        whenOpenTaskId: null,
+        selectedTaskId: t1.id,
+        setSelectedTaskId: () => {},
+        selectedBatchIds: new Set(),
+        setSelectedBatchIds: () => {},
+        detailTaskId: null,
+        clearBatchSelection: () => {},
+        rowRefs: { current: new Map() },
+        scrollToTaskIdRef: { current: null },
+        setDispatchTarget: () => {},
+        onOpenQuickAdd: () => {},
+        setWhenOpenTaskId: () => {},
+        onToggleComplete: () => {},
+        onJumpToContext: () => events.push("task:jump"),
+        onOpenDetail: () => events.push("task:detail"),
+      });
       useTasksKeyboardExtras({
         enabled: true,
         isReadOnly: false,
         dispatchOpen: false,
         visibleOrderedTasks: [t1],
         activeTaskId: t1.id,
-        onOpenDetail: () => events.push("task:detail"),
-        onJumpToContext: () => events.push("task:jump"),
         onOpenPriorityPicker: () => events.push("task:priority"),
       });
       useInkadeHotkey(
         appHotkeys["agenda-today"],
         () => events.push("agenda:today"),
-        { guardMode: "editable", ignoreWhenOverlayOpen: true },
-      );
-      useInkadeHotkey(
-        appHotkeys["library-open"],
-        () => events.push("library:enter"),
         { guardMode: "editable", ignoreWhenOverlayOpen: true },
       );
       return (
@@ -195,8 +213,8 @@ describe("APP_HOTKEYS contract, isolation, mutual exclusion, and recorder UX", (
     }
 
     const handle = await renderWithApp(
-      <HotkeysProvider scope="view:agenda">
-        <HotkeysProvider scope="view:library">
+      <HotkeysProvider scope="view:tasks">
+        <HotkeysProvider scope="view:agenda">
           <Probes />
         </HotkeysProvider>
       </HotkeysProvider>,
@@ -231,7 +249,7 @@ describe("APP_HOTKEYS contract, isolation, mutual exclusion, and recorder UX", (
       fireKey(harness.document.body, "p");
       expect(events).toEqual(["nav:/projects"]);
 
-      // g + Enter is NOT suppressed by DEFAULT_PREFIX_SUPPRESSED_KEYS
+      // g + Enter is NOT suppressed by the dynamic alphanumeric prefix rule
       events.length = 0;
       fireKey(harness.document.body, "g");
       fireKey(harness.document.body, "Enter");
@@ -578,6 +596,188 @@ describe("APP_HOTKEYS contract, isolation, mutual exclusion, and recorder UX", (
         reopened.querySelector<HTMLButtonElement>('[data-testid="shortcuts-reset-all"]')!.click();
       });
       expect(reopened.querySelector('[data-testid="shortcuts-reset-all"]')).toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("applies customHotkeys rebinds at runtime across Tasks, Library, and Inbox with dynamic sequence suppression", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const events: string[] = [];
+    const task = makeTestTask({ id: asTaskId("tsk_rebind_1"), title: "Rebind Task" });
+    const doc1 = makeTestDoc({ id: asDocumentId("doc_rb_1"), spaceId: asSpaceId("spc_rb"), title: "Doc 1" });
+    const doc2 = makeTestDoc({ id: asDocumentId("doc_rb_2"), spaceId: asSpaceId("spc_rb"), title: "Doc 2" });
+
+    function TasksProbe(): null {
+      useTasksBatchAndKeyboard({
+        isReadOnly: false,
+        keyboardEnabled: true,
+        allTasks: [task],
+        visibleOrderedTasks: [task],
+        dispatchTarget: null,
+        whenOpenTaskId: null,
+        selectedTaskId: task.id,
+        setSelectedTaskId: () => {},
+        selectedBatchIds: new Set(),
+        setSelectedBatchIds: () => {},
+        detailTaskId: null,
+        clearBatchSelection: () => {},
+        rowRefs: { current: new Map() },
+        scrollToTaskIdRef: { current: null },
+        setDispatchTarget: () => {},
+        onOpenQuickAdd: () => {},
+        setWhenOpenTaskId: (updater) => {
+          const next = typeof updater === "function" ? updater(null) : updater;
+          if (next) events.push(`tasks:when:${next}`);
+        },
+        onToggleComplete: () => {},
+        onJumpToContext: () => {},
+      });
+      useTasksKeyboardExtras({
+        enabled: true,
+        isReadOnly: false,
+        dispatchOpen: false,
+        visibleOrderedTasks: [task],
+        activeTaskId: task.id,
+        onOpenPriorityPicker: () => events.push("tasks:priority"),
+      });
+      return null;
+    }
+
+    function LibraryProbe(): null {
+      const sel = useLibrarySelection({
+        navigation: {
+          openDocument: () => {},
+          openDaily: () => {},
+          openSpace: () => {},
+          openProjects: () => {},
+          openProject: () => {},
+          openLibrary: () => {},
+          openGraph: () => {},
+          openTasks: () => {},
+          openInbox: () => {},
+          openTrash: () => {},
+          openSettings: () => {},
+          openSidePeek: () => {},
+          closeSidePeek: () => {},
+        },
+        isUrlSearchControlled: false,
+        viewMode: "list",
+        showSplitPreview: false,
+        setViewMode: () => {},
+        isMdUp: true,
+        isLgUp: true,
+        allDocs: [doc1, doc2],
+        filteredDocs: [doc1, doc2],
+        bulkTagPopoverOpen: false,
+        setBulkTagPopoverOpen: () => {},
+        displayPopoverOpen: false,
+        setDisplayPopoverOpen: () => {},
+        scrollToDocIdRef: { current: null },
+      });
+      if (sel.activeCursorDocId) events.push(`library:cursor:${sel.activeCursorDocId}`);
+      return null;
+    }
+
+    function InboxProbe(): null {
+      const deps = {
+        isReadOnly: false,
+        dispatchTarget: null,
+        moveMenuOpen: false,
+        snoozePopoverOpen: false,
+        filteredItems: [{ id: `doc:${doc1.id}`, kind: "clip", doc: doc1 }],
+        selectedItem: { id: `doc:${doc1.id}`, kind: "clip", doc: doc1 },
+        selectedDoc: doc1,
+        selectedFullDoc: null,
+        hasReviewDiff: false,
+        todayStr: "2026-12-19",
+        scrollToIndexRef: { current: null },
+        setSelectedItemId: () => {},
+        setCustomSnoozeDate: () => {},
+        setSnoozePopoverOpen: () => {},
+        setMoveMenuOpen: (open: boolean) => {
+          if (open) events.push("inbox:move");
+        },
+        setDispatchTarget: () => {},
+        clearReadMutation: { isPending: false, mutate: () => {} },
+        approveBindingMutation: { isPending: false, mutateAsync: () => Promise.resolve() },
+        toggleUnreadMutation: { isPending: false, mutate: () => {} },
+        archiveBindingMutation: { isPending: false, mutate: () => {} },
+        dismissBriefingMutation: { isPending: false, mutate: () => {} },
+        convertToArticleMutation: { isPending: false, mutate: () => {} },
+        markReadMutation: { isPending: false, mutate: () => {} },
+        archiveOutMutation: { isPending: false, mutate: () => events.push("inbox:dismiss") },
+        trashMutation: { isPending: false, mutate: () => {} },
+      } as unknown as InboxKeyboardDeps;
+      useInboxKeyboard(deps);
+      return null;
+    }
+
+    const handle = await renderWithApp(
+      <>
+        <HotkeysProvider scope="view:tasks">
+          <TasksProbe />
+        </HotkeysProvider>
+        <HotkeysProvider scope="view:library">
+          <LibraryProbe />
+        </HotkeysProvider>
+        <HotkeysProvider scope="view:inbox">
+          <InboxProbe />
+        </HotkeysProvider>
+        <ShellShortcutsBridge
+          enableWorkspaceTabs={false}
+          hideQuickCapture={false}
+          isDesktop={false}
+          isSettingsRoute={false}
+          onNavigate={(to) => events.push(`nav:${to}`)}
+          onNavigateRawPath={() => {}}
+          onOpenQuickCapture={() => {}}
+          onOpenShortcuts={() => {}}
+          onSetSidebarCollapsed={() => {}}
+          onToggleCommandPalette={() => {}}
+          onToggleRightRail={() => {}}
+          onToggleSettingsModal={() => {}}
+          pathname="/tasks"
+          searchStr=""
+          sidebarCollapsed={false}
+        />
+      </>,
+      {
+        container: harness.container,
+        hotkeyScopes: ["shell", "workspace"],
+        customHotkeys: {
+          "tasks-priority": "Q",
+          "tasks-when": "R",
+          "library-next": "N",
+          "inbox-dismiss": "Y",
+          "inbox-move": "V",
+        },
+      },
+    );
+    try {
+      // Old default keys must stay completely inert after rebind
+      for (const oldKey of ["p", "s", "j", "e", "m"]) {
+        fireKey(harness.document.body, oldKey);
+      }
+      expect(events).toEqual([]);
+
+      // New rebound keys must fire real semantic callbacks
+      fireKey(harness.document.body, "q");
+      fireKey(harness.document.body, "r");
+      fireKey(harness.document.body, "n");
+      fireKey(harness.document.body, "y");
+      fireKey(harness.document.body, "v");
+      expect(events).toContain("tasks:priority");
+      expect(events).toContain(`tasks:when:${task.id}`);
+      expect(events).toContain(`library:cursor:${doc1.id}`);
+      expect(events).toContain("inbox:dismiss");
+      expect(events).toContain("inbox:move");
+
+      // Dynamic sequence prefix window suppresses ANY bare alphanumeric rebound key (e.g. Q/R) without hardcoded lists
+      events.length = 0;
+      fireKey(harness.document.body, "g");
+      fireKey(harness.document.body, "q");
+      expect(events).toEqual([]);
     } finally {
       await handle.unmount();
     }

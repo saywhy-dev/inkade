@@ -3,14 +3,7 @@ import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useCallback, useMemo, useRef } from "react";
 import { computeAnchorRangeSelection } from "../../../lib/selection-range.ts";
-import {
-  hasActiveOverlayInDom,
-  isEditableEventTarget,
-  isHotkeyRecorderActive,
-  isImeEvent,
-  isSuppressedBySequencePrefix,
-  useInkadeHotkey,
-} from "../../../lib/shortcuts.ts";
+import { useInkadeHotkey, withShiftModifier } from "../../../lib/shortcuts.ts";
 import type { DispatchAdeTarget } from "../../shell/DispatchAdeDialog.tsx";
 
 export interface UseTasksBatchAndKeyboardOptions {
@@ -37,139 +30,18 @@ export interface UseTasksBatchAndKeyboardOptions {
   readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
 }
 
-interface TasksKeydownContext {
-  readonly isReadOnly: boolean;
-  readonly visibleOrderedTasks: readonly TaskRecord[];
-  readonly dispatchTarget: DispatchAdeTarget | null;
-  readonly whenOpenTaskId: TaskId | null;
-  readonly effectiveSelectedTaskId: TaskId | null;
-  readonly selectedBatchSize: number;
-  readonly clearBatchSelection: () => void;
-  readonly focusQuickAdd: () => void;
-  readonly setSelectedTaskId: (id: TaskId | null) => void;
-  readonly scrollRowIntoView: (id: TaskId) => void;
-  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
-  readonly handleToggleBatchSelect: (taskId: TaskId, shiftKey: boolean) => void;
-  readonly setWhenOpenTaskId: React.Dispatch<React.SetStateAction<TaskId | null>>;
-  readonly setDispatchTarget: (target: DispatchAdeTarget | null) => void;
-  readonly onJumpToContext: (task: TaskRecord) => void;
-  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
-}
-
-function isTasksShortcutBlocked(event: KeyboardEvent, ctx: TasksKeydownContext): boolean {
-  return (
-    event.defaultPrevented ||
-    hasActiveOverlayInDom() ||
-    isImeEvent(event) ||
-    isHotkeyRecorderActive() ||
-    isSuppressedBySequencePrefix(event) ||
-    isEditableEventTarget(event.target) ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.altKey ||
-    ctx.dispatchTarget !== null
-  );
-}
-
-function handleGlobalTasksShortcut(
-  event: KeyboardEvent,
-  lower: string,
-  ctx: TasksKeydownContext,
-): boolean {
-  if (event.key === "Escape" && ctx.selectedBatchSize > 0) {
-    event.preventDefault();
-    ctx.clearBatchSelection();
-    return true;
+function resolveActiveTask(
+  visibleOrderedTasks: readonly TaskRecord[],
+  effectiveSelectedTaskId: TaskId | null,
+): { readonly activeTask: TaskRecord | null; readonly currentIndex: number } {
+  if (visibleOrderedTasks.length === 0) {
+    return { activeTask: null, currentIndex: -1 };
   }
-  if (lower === "n" && !ctx.isReadOnly) {
-    event.preventDefault();
-    ctx.focusQuickAdd();
-    return true;
-  }
-  return false;
-}
-
-function handleTasksArrowNavigation(
-  event: KeyboardEvent,
-  lower: string,
-  ctx: TasksKeydownContext,
-  currentIndex: number,
-): boolean {
-  const isForward = lower === "j" || event.key === "ArrowDown";
-  const isBackward = lower === "k" || event.key === "ArrowUp";
-  if (!isForward && !isBackward) return false;
-  event.preventDefault();
-  const taskCount = ctx.visibleOrderedTasks.length;
-  const nextIdx =
-    ctx.effectiveSelectedTaskId === null
-      ? isForward
-        ? 0
-        : taskCount - 1
-      : Math.max(
-          0,
-          Math.min(taskCount - 1, (currentIndex < 0 ? 0 : currentIndex) + (isForward ? 1 : -1)),
-        );
-  const nextItem = ctx.visibleOrderedTasks[nextIdx];
-  if (nextItem) {
-    ctx.setSelectedTaskId(nextItem.id);
-    ctx.scrollRowIntoView(nextItem.id);
-  }
-  return true;
-}
-
-function handleActiveTaskShortcut(
-  event: KeyboardEvent,
-  lower: string,
-  activeTask: TaskRecord,
-  ctx: TasksKeydownContext,
-): void {
-  if (event.key === " " && !ctx.isReadOnly) {
-    event.preventDefault();
-    ctx.onToggleComplete(activeTask, !isTaskCompleted(activeTask));
-    return;
-  }
-  if (lower === "x" && !ctx.isReadOnly) {
-    event.preventDefault();
-    ctx.handleToggleBatchSelect(activeTask.id, event.shiftKey);
-    return;
-  }
-  if (lower === "s" && !ctx.isReadOnly) {
-    event.preventDefault();
-    ctx.setWhenOpenTaskId((prev) => (prev === activeTask.id ? null : activeTask.id));
-    return;
-  }
-  if (lower === "d" && !ctx.isReadOnly) {
-    event.preventDefault();
-    ctx.setDispatchTarget({
-      target: { entityType: "task", entityId: activeTask.id },
-      spaceId: activeTask.spaceId,
-      title: activeTask.title,
-      excerpt: activeTask.descriptionText || activeTask.descriptionMarkdown || activeTask.title,
-    });
-    return;
-  }
-  if (event.key === "Enter" && ctx.whenOpenTaskId === null) {
-    event.preventDefault();
-    if (event.shiftKey || !ctx.onOpenDetail) ctx.onJumpToContext(activeTask);
-    else ctx.onOpenDetail(activeTask);
-  }
-}
-
-function handleTasksKeydownShortcut(event: KeyboardEvent, ctx: TasksKeydownContext): void {
-  if (isTasksShortcutBlocked(event, ctx)) return;
-
-  const lower = event.key.toLowerCase();
-  if (handleGlobalTasksShortcut(event, lower, ctx)) return;
-  if (ctx.visibleOrderedTasks.length === 0) return;
-
-  const currentIndex = ctx.effectiveSelectedTaskId
-    ? ctx.visibleOrderedTasks.findIndex((item) => item.id === ctx.effectiveSelectedTaskId)
+  const currentIndex = effectiveSelectedTaskId
+    ? visibleOrderedTasks.findIndex((item) => item.id === effectiveSelectedTaskId)
     : 0;
-  if (handleTasksArrowNavigation(event, lower, ctx, currentIndex)) return;
-
-  const activeTask = ctx.visibleOrderedTasks[Math.max(0, currentIndex)] ?? ctx.visibleOrderedTasks[0];
-  if (!activeTask) return;
-  handleActiveTaskShortcut(event, lower, activeTask, ctx);
+  const activeTask = visibleOrderedTasks[Math.max(0, currentIndex)] ?? visibleOrderedTasks[0] ?? null;
+  return { activeTask, currentIndex };
 }
 
 export function useTasksBatchAndKeyboard({
@@ -226,51 +98,130 @@ export function useTasksBatchAndKeyboard({
     [rowRefs, scrollToTaskIdRef],
   );
 
-  const focusQuickAdd = useCallback((): void => {
-    onOpenQuickAdd();
-  }, [onOpenQuickAdd]);
+  const { activeTask, currentIndex } = resolveActiveTask(
+    visibleOrderedTasks,
+    effectiveSelectedTaskId,
+  );
+
+  const moveSelection = (event: KeyboardEvent, delta: 1 | -1): void => {
+    if (visibleOrderedTasks.length === 0) return;
+    event.preventDefault();
+    const taskCount = visibleOrderedTasks.length;
+    const nextIdx =
+      effectiveSelectedTaskId === null
+        ? delta > 0
+          ? 0
+          : taskCount - 1
+        : Math.max(
+            0,
+            Math.min(taskCount - 1, (currentIndex < 0 ? 0 : currentIndex) + delta),
+          );
+    const nextItem = visibleOrderedTasks[nextIdx];
+    if (nextItem) {
+      setSelectedTaskId(nextItem.id);
+      scrollRowIntoView(nextItem.id);
+    }
+  };
 
   const appHotkeys = useAppHotkeys();
   const baseHotkeyOpts = {
     enabled: keyboardEnabled,
     guardMode: "editable" as const,
     ignoreWhenOverlayOpen: true,
-    shouldHandle: (event: KeyboardEvent) =>
-      !event.metaKey && !event.ctrlKey && !event.altKey && dispatchTarget === null,
+    shouldHandle: () => dispatchTarget === null,
   };
-  const fireKeydown = (event: KeyboardEvent): void => {
-    handleTasksKeydownShortcut(event, {
-      isReadOnly,
-      visibleOrderedTasks,
-      dispatchTarget,
-      whenOpenTaskId,
-      effectiveSelectedTaskId,
-      selectedBatchSize: selectedBatchIds.size,
-      clearBatchSelection,
-      focusQuickAdd,
-      setSelectedTaskId,
-      scrollRowIntoView,
-      onToggleComplete,
-      handleToggleBatchSelect,
-      setWhenOpenTaskId,
-      setDispatchTarget,
-      onJumpToContext,
-      onOpenDetail,
-    });
-  };
-  useInkadeHotkey(appHotkeys["tasks-clear-selection"], fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey(appHotkeys["tasks-quick-add"], fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey(appHotkeys["tasks-next"], fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey("ArrowDown", fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey(appHotkeys["tasks-prev"], fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey("ArrowUp", fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey(appHotkeys["tasks-toggle-complete"], fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey("X", fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey("Shift+X", fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey(appHotkeys["tasks-when"], fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey(appHotkeys["tasks-dispatch"], fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey(appHotkeys["tasks-open-details"], fireKeydown, baseHotkeyOpts);
-  useInkadeHotkey("Shift+Enter", fireKeydown, baseHotkeyOpts);
+
+  useInkadeHotkey(
+    appHotkeys["tasks-clear-selection"],
+    (event) => {
+      if (selectedBatchIds.size === 0) return;
+      event.preventDefault();
+      clearBatchSelection();
+    },
+    baseHotkeyOpts,
+  );
+  useInkadeHotkey(
+    appHotkeys["tasks-quick-add"],
+    (event) => {
+      if (isReadOnly) return;
+      event.preventDefault();
+      onOpenQuickAdd();
+    },
+    baseHotkeyOpts,
+  );
+  useInkadeHotkey(appHotkeys["tasks-next"], (e) => moveSelection(e, 1), baseHotkeyOpts);
+  useInkadeHotkey("ArrowDown", (e) => moveSelection(e, 1), baseHotkeyOpts);
+  useInkadeHotkey(appHotkeys["tasks-prev"], (e) => moveSelection(e, -1), baseHotkeyOpts);
+  useInkadeHotkey("ArrowUp", (e) => moveSelection(e, -1), baseHotkeyOpts);
+  useInkadeHotkey(
+    appHotkeys["tasks-toggle-complete"],
+    (event) => {
+      if (isReadOnly || !activeTask) return;
+      event.preventDefault();
+      onToggleComplete(activeTask, !isTaskCompleted(activeTask));
+    },
+    baseHotkeyOpts,
+  );
+  useInkadeHotkey(
+    appHotkeys["tasks-select-toggle"],
+    (event) => {
+      if (isReadOnly || !activeTask) return;
+      event.preventDefault();
+      handleToggleBatchSelect(activeTask.id, false);
+    },
+    baseHotkeyOpts,
+  );
+  useInkadeHotkey(
+    withShiftModifier(appHotkeys["tasks-select-toggle"]),
+    (event) => {
+      if (isReadOnly || !activeTask) return;
+      event.preventDefault();
+      handleToggleBatchSelect(activeTask.id, true);
+    },
+    baseHotkeyOpts,
+  );
+  useInkadeHotkey(
+    appHotkeys["tasks-when"],
+    (event) => {
+      if (isReadOnly || !activeTask) return;
+      event.preventDefault();
+      setWhenOpenTaskId((prev) => (prev === activeTask.id ? null : activeTask.id));
+    },
+    baseHotkeyOpts,
+  );
+  useInkadeHotkey(
+    appHotkeys["tasks-dispatch"],
+    (event) => {
+      if (isReadOnly || !activeTask) return;
+      event.preventDefault();
+      setDispatchTarget({
+        target: { entityType: "task", entityId: activeTask.id },
+        spaceId: activeTask.spaceId,
+        title: activeTask.title,
+        excerpt: activeTask.descriptionText || activeTask.descriptionMarkdown || activeTask.title,
+      });
+    },
+    baseHotkeyOpts,
+  );
+  useInkadeHotkey(
+    appHotkeys["tasks-open-details"],
+    (event) => {
+      if (!activeTask || whenOpenTaskId !== null) return;
+      event.preventDefault();
+      if (onOpenDetail) onOpenDetail(activeTask);
+      else onJumpToContext(activeTask);
+    },
+    baseHotkeyOpts,
+  );
+  useInkadeHotkey(
+    withShiftModifier(appHotkeys["tasks-open-details"]),
+    (event) => {
+      if (!activeTask || whenOpenTaskId !== null) return;
+      event.preventDefault();
+      onJumpToContext(activeTask);
+    },
+    baseHotkeyOpts,
+  );
 
   const selectedItemsList = useMemo(
     () => allTasks.filter((item) => selectedBatchIds.has(item.id)),

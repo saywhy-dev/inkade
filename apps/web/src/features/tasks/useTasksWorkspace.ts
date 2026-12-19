@@ -270,8 +270,6 @@ export function useTasksWorkspace({
     dispatchOpen: selection.dispatchTarget !== null,
     visibleOrderedTasks,
     activeTaskId: batch.selectedTaskId,
-    onOpenDetail: actions.handleOpenDetail,
-    onJumpToContext: handleJumpToContext,
     onOpenPriorityPicker: (task) => {
       selection.setSelectedTaskId(task.id);
       selection.setPriorityPickerTaskId((prev) => (prev === task.id ? null : task.id));

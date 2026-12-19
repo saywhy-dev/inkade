@@ -1,7 +1,7 @@
 import type { DocumentRecord, DocumentSummary, Space, SpaceId } from "@inkade/core";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useCallback } from "react";
-import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import {
   hasActiveModalDialogInDom,
   hasActiveOverlayInDom,
@@ -10,11 +10,13 @@ import {
   isSuppressedBySequencePrefix,
   passesAppShortcutGuards,
   useAppShortcut,
+  useInkadeHotkey,
 } from "../../lib/shortcuts.ts";
+import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import { isArchivableBindingInboxItem } from "./inbox-kind-registry.ts";
 
-interface InboxKeyboardDeps {
+export interface InboxKeyboardDeps {
   readonly isReadOnly: boolean;
   readonly dispatchTarget: DispatchAdeTarget | null;
   readonly moveMenuOpen: boolean;
@@ -76,71 +78,7 @@ interface InboxKeyboardDeps {
   };
 }
 
-function handleBlockingQuestionShortcut(
-  event: KeyboardEvent,
-  selectedItem: UnifiedInboxEntry,
-  approveBindingMutation: InboxKeyboardDeps["approveBindingMutation"],
-): boolean {
-  if (selectedItem.kind !== "blocking_question") return false;
-  const pending = selectedItem.binding.pendingApproval;
-  if (!pending || pending.decision != null || approveBindingMutation.isPending) return false;
-  const optionCount = pending.options?.length ?? 0;
-  const digit = Number.parseInt(event.key, 10);
-  const option =
-    Number.isFinite(digit) && digit >= 1 && digit <= optionCount
-      ? pending.options?.[digit - 1]
-      : undefined;
-  // Only the numbered option shortcuts (`1`..`n`) belong to a blocking question. Bare letter keys
-  // stay owned by the document shortcuts, so the documented `D` (dispatch ADE) can never silently
-  // deny a pending agent action; denying stays on the explicit button / card-level Escape.
-  if (!option) return false;
-  event.preventDefault();
-  void approveBindingMutation
-    .mutateAsync({
-      bindingId: selectedItem.binding.id,
-      approvalId: pending.id,
-      decision: "approved",
-      note: option,
-    })
-    .catch(() => undefined);
-  return true;
-}
-
-function handleSelectedDocShortcut(
-  event: KeyboardEvent,
-  lowerKey: string,
-  selectedItem: UnifiedInboxEntry,
-  selectedDoc: DocumentSummary,
-  deps: InboxKeyboardDeps,
-): void {
-  if (lowerKey === "m") {
-    event.preventDefault();
-    deps.setMoveMenuOpen(true);
-  } else if (lowerKey === "a" && selectedItem.kind === "clip") {
-    event.preventDefault();
-    if (!deps.convertToArticleMutation.isPending) deps.convertToArticleMutation.mutate(selectedDoc);
-  } else if (lowerKey === "d") {
-    event.preventDefault();
-    deps.setDispatchTarget({
-      target: { entityType: "document", entityId: selectedDoc.id },
-      spaceId: selectedDoc.spaceId,
-      title: selectedDoc.title,
-      excerpt: selectedDoc.excerpt || deps.selectedFullDoc?.contentText.slice(0, 260) || "",
-    });
-  } else if (lowerKey === "e") {
-    event.preventDefault();
-    if (selectedItem.kind === "digest") {
-      if (!deps.markReadMutation.isPending) deps.markReadMutation.mutate(selectedDoc.id);
-    } else if (!deps.archiveOutMutation.isPending) {
-      deps.archiveOutMutation.mutate(selectedDoc);
-    }
-  } else if (event.key === "Backspace" && !event.shiftKey && selectedItem.kind === "clip") {
-    event.preventDefault();
-    if (!deps.trashMutation.isPending) deps.trashMutation.mutate(selectedDoc.id);
-  }
-}
-
-function canRunInboxShortcut(event: KeyboardEvent): boolean {
+function canRunInboxBaseGuard(event: KeyboardEvent): boolean {
   if (isHotkeyRecorderActive() || isSuppressedBySequencePrefix(event)) return false;
   const target = event.target instanceof Element ? event.target : null;
   return passesAppShortcutGuards(event, {
@@ -155,12 +93,65 @@ function canRunInboxShortcut(event: KeyboardEvent): boolean {
   });
 }
 
+function isInboxItemTargetBlocked(event: KeyboardEvent, deps: InboxKeyboardDeps): boolean {
+  const target = event.target instanceof Element ? event.target : null;
+  if (
+    deps.moveMenuOpen ||
+    deps.snoozePopoverOpen ||
+    deps.dispatchTarget !== null ||
+    deps.filteredItems.length === 0 ||
+    hasActiveOverlayInDom() ||
+    target?.closest('[role="menu"]')
+  ) {
+    return true;
+  }
+  if (isEditableEventTarget(event.target)) {
+    const queueRow = target?.closest("button[data-inbox-kind]");
+    if (!queueRow || event.key === " " || event.key === "Enter") return true;
+  }
+  return deps.hasReviewDiff && ["y", "n", "z"].includes(event.key.toLowerCase());
+}
+
+function handleBlockingQuestionDigit(
+  event: KeyboardEvent,
+  deps: InboxKeyboardDeps,
+): void {
+  const selectedItem = deps.selectedItem;
+  if (
+    deps.isReadOnly ||
+    !selectedItem ||
+    selectedItem.kind !== "blocking_question" ||
+    !canRunInboxBaseGuard(event) ||
+    isInboxItemTargetBlocked(event, deps)
+  ) {
+    return;
+  }
+  const pending = selectedItem.binding.pendingApproval;
+  if (!pending || pending.decision != null || deps.approveBindingMutation.isPending) return;
+  const optionCount = pending.options?.length ?? 0;
+  const digit = Number.parseInt(event.key, 10);
+  const option =
+    Number.isFinite(digit) && digit >= 1 && digit <= optionCount
+      ? pending.options?.[digit - 1]
+      : undefined;
+  if (!option) return;
+  event.preventDefault();
+  void deps.approveBindingMutation
+    .mutateAsync({
+      bindingId: selectedItem.binding.id,
+      approvalId: pending.id,
+      decision: "approved",
+      note: option,
+    })
+    .catch(() => undefined);
+}
+
 /** Handles Inbox M -> 1..6 Space move-menu shortcuts in capture phase before menu typeahead. */
 export function processInboxMoveMenuCaptureKeyDown(
   event: KeyboardEvent,
   deps: InboxKeyboardDeps,
 ): boolean {
-  if (!deps.moveMenuOpen || !canRunInboxShortcut(event)) {
+  if (!deps.moveMenuOpen || !canRunInboxBaseGuard(event)) {
     return false;
   }
   if (event.key === "Escape") {
@@ -185,101 +176,178 @@ export function processInboxMoveMenuCaptureKeyDown(
   return false;
 }
 
-export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDeps): void {
-  if (!canRunInboxShortcut(event)) return;
-  if (deps.moveMenuOpen) {
-    processInboxMoveMenuCaptureKeyDown(event, deps);
-    return;
-  }
-  const target = event.target as HTMLElement | null;
-  if (hasActiveOverlayInDom() || target?.closest('[role="menu"]') || deps.dispatchTarget) return;
-
-  if (event.shiftKey && event.key === "Backspace") {
-    event.preventDefault();
-    if (!deps.clearReadMutation.isPending && !deps.isReadOnly) {
-      if (deps.onRequestClearReadPreview) deps.onRequestClearReadPreview();
-      else deps.clearReadMutation.mutate();
-    }
-    return;
-  }
-  if (isEditableEventTarget(event.target)) {
-    const queueRow = event.target instanceof Element ? event.target.closest("button[data-inbox-kind]") : null;
-    if (!queueRow || event.key === " " || event.key === "Enter") return;
-  }
-  if (deps.snoozePopoverOpen || deps.filteredItems.length === 0) return;
-
-  const lowerKey = event.key.toLowerCase();
-  if (deps.hasReviewDiff && ["y", "n", "z"].includes(lowerKey)) return;
-  if (handleInboxNavigationShortcut(event, lowerKey, deps)) return;
-  if (deps.selectedItem) handleInboxItemShortcut(event, lowerKey, deps.selectedItem, deps);
-}
-
-function handleInboxNavigationShortcut(
-  event: KeyboardEvent,
-  lowerKey: string,
-  deps: InboxKeyboardDeps,
-): boolean {
-  if (event.key !== "ArrowDown" && lowerKey !== "j" && event.key !== "ArrowUp" && lowerKey !== "k") {
-    return false;
-  }
-  event.preventDefault();
-  const currentIdx = deps.selectedItem
-    ? deps.filteredItems.findIndex((item) => item.id === deps.selectedItem?.id)
-    : -1;
-  const isDown = event.key === "ArrowDown" || lowerKey === "j";
-  const nextIdx = isDown
-    ? Math.min(deps.filteredItems.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)
-    : Math.max(0, currentIdx < 0 ? 0 : currentIdx - 1);
-  const nextItem = deps.filteredItems[nextIdx];
-  if (nextItem) {
-    deps.setSelectedItemId(nextItem.id);
-    deps.scrollToIndexRef.current?.(nextIdx);
-  }
-  return true;
-}
-
-function handleInboxItemShortcut(
-  event: KeyboardEvent,
-  lowerKey: string,
-  item: UnifiedInboxEntry,
-  deps: InboxKeyboardDeps,
-): void {
-  if (!deps.isReadOnly && handleBlockingQuestionShortcut(event, item, deps.approveBindingMutation)) return;
-  if (lowerKey === "h") {
-    event.preventDefault();
-    deps.setCustomSnoozeDate(deps.todayStr);
-    deps.setSnoozePopoverOpen((prev) => !prev);
-    return;
-  }
-  if (lowerKey === "u") {
-    event.preventDefault();
-    if (!deps.toggleUnreadMutation.isPending && !deps.isReadOnly) deps.toggleUnreadMutation.mutate(item);
-    return;
-  }
-  if (lowerKey === "e" && isArchivableBindingInboxItem(item)) {
-    event.preventDefault();
-    if (!deps.archiveBindingMutation.isPending && !deps.isReadOnly) deps.archiveBindingMutation.mutate(item.binding.id);
-    return;
-  }
-  if (item.kind === "briefing_failed" && lowerKey === "e") {
-    event.preventDefault();
-    if (!deps.dismissBriefingMutation.isPending && !deps.isReadOnly) deps.dismissBriefingMutation.mutate(item.briefingRun.id);
-    return;
-  }
-  if (deps.selectedDoc && !deps.isReadOnly) {
-    handleSelectedDocShortcut(event, lowerKey, item, deps.selectedDoc, deps);
-  }
-}
-
-/** Registers global inbox keyboard triage shortcuts with queue-row focus and modal guards. */
+/**
+ * Registers Inbox keyboard triage shortcuts directly on `APP_HOTKEYS` under `view:inbox` so
+ * custom rebinds take effect immediately. Only dynamic `M -> 1..6` Space selection and `1..n`
+ * blocking-question approval remain on guarded contextual listeners.
+ */
 export function useInboxKeyboard(deps: InboxKeyboardDeps): void {
+  const appHotkeys = useAppHotkeys();
+  const baseItemOpts = {
+    guardMode: "none" as const,
+    ignoreWhenOverlayOpen: false,
+    shouldHandle: (event: KeyboardEvent) =>
+      canRunInboxBaseGuard(event) && !isInboxItemTargetBlocked(event, deps),
+  };
+
+  const moveSelection = (event: KeyboardEvent, delta: 1 | -1): void => {
+    event.preventDefault();
+    const currentIdx = deps.selectedItem
+      ? deps.filteredItems.findIndex((item) => item.id === deps.selectedItem?.id)
+      : -1;
+    const nextIdx =
+      delta > 0
+        ? Math.min(deps.filteredItems.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)
+        : Math.max(0, currentIdx < 0 ? 0 : currentIdx - 1);
+    const nextItem = deps.filteredItems[nextIdx];
+    if (nextItem) {
+      deps.setSelectedItemId(nextItem.id);
+      deps.scrollToIndexRef.current?.(nextIdx);
+    }
+  };
+
+  useInkadeHotkey(
+    appHotkeys["inbox-clear-read"],
+    (event) => {
+      event.preventDefault();
+      if (!deps.clearReadMutation.isPending && !deps.isReadOnly) {
+        if (deps.onRequestClearReadPreview) deps.onRequestClearReadPreview();
+        else deps.clearReadMutation.mutate();
+      }
+    },
+    {
+      guardMode: "none",
+      ignoreWhenOverlayOpen: false,
+      shouldHandle: (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        return (
+          canRunInboxBaseGuard(event) &&
+          !deps.moveMenuOpen &&
+          deps.dispatchTarget === null &&
+          !hasActiveOverlayInDom() &&
+          !target?.closest('[role="menu"]')
+        );
+      },
+    },
+  );
+
+  useInkadeHotkey(appHotkeys["inbox-next"], (e) => moveSelection(e, 1), baseItemOpts);
+  useInkadeHotkey("ArrowDown", (e) => moveSelection(e, 1), baseItemOpts);
+  useInkadeHotkey(appHotkeys["inbox-prev"], (e) => moveSelection(e, -1), baseItemOpts);
+  useInkadeHotkey("ArrowUp", (e) => moveSelection(e, -1), baseItemOpts);
+
+  useInkadeHotkey(
+    appHotkeys["inbox-snooze"],
+    (event) => {
+      if (!deps.selectedItem) return;
+      event.preventDefault();
+      deps.setCustomSnoozeDate(deps.todayStr);
+      deps.setSnoozePopoverOpen((prev) => !prev);
+    },
+    baseItemOpts,
+  );
+
+  useInkadeHotkey(
+    appHotkeys["inbox-unread"],
+    (event) => {
+      if (!deps.selectedItem) return;
+      event.preventDefault();
+      if (!deps.toggleUnreadMutation.isPending && !deps.isReadOnly) {
+        deps.toggleUnreadMutation.mutate(deps.selectedItem);
+      }
+    },
+    baseItemOpts,
+  );
+
+  useInkadeHotkey(
+    appHotkeys["inbox-move"],
+    (event) => {
+      if (deps.isReadOnly || !deps.selectedDoc) return;
+      event.preventDefault();
+      deps.setMoveMenuOpen(true);
+    },
+    baseItemOpts,
+  );
+
+  useInkadeHotkey(
+    appHotkeys["inbox-convert-article"],
+    (event) => {
+      if (deps.isReadOnly || !deps.selectedDoc || deps.selectedItem?.kind !== "clip") return;
+      event.preventDefault();
+      if (!deps.convertToArticleMutation.isPending) {
+        deps.convertToArticleMutation.mutate(deps.selectedDoc);
+      }
+    },
+    baseItemOpts,
+  );
+
+  useInkadeHotkey(
+    appHotkeys["inbox-dispatch"],
+    (event) => {
+      if (deps.isReadOnly || !deps.selectedDoc) return;
+      event.preventDefault();
+      deps.setDispatchTarget({
+        target: { entityType: "document", entityId: deps.selectedDoc.id },
+        spaceId: deps.selectedDoc.spaceId,
+        title: deps.selectedDoc.title,
+        excerpt: deps.selectedDoc.excerpt || deps.selectedFullDoc?.contentText.slice(0, 260) || "",
+      });
+    },
+    baseItemOpts,
+  );
+
+  useInkadeHotkey(
+    appHotkeys["inbox-dismiss"],
+    (event) => {
+      const item = deps.selectedItem;
+      if (!item) return;
+      if (isArchivableBindingInboxItem(item)) {
+        event.preventDefault();
+        if (!deps.archiveBindingMutation.isPending && !deps.isReadOnly) {
+          deps.archiveBindingMutation.mutate(item.binding.id);
+        }
+        return;
+      }
+      if (item.kind === "briefing_failed") {
+        event.preventDefault();
+        if (!deps.dismissBriefingMutation.isPending && !deps.isReadOnly) {
+          deps.dismissBriefingMutation.mutate(item.briefingRun.id);
+        }
+        return;
+      }
+      if (deps.isReadOnly || !deps.selectedDoc) return;
+      event.preventDefault();
+      if (item.kind === "digest") {
+        if (!deps.markReadMutation.isPending) deps.markReadMutation.mutate(deps.selectedDoc.id);
+      } else if (!deps.archiveOutMutation.isPending) {
+        deps.archiveOutMutation.mutate(deps.selectedDoc);
+      }
+    },
+    baseItemOpts,
+  );
+
+  useInkadeHotkey(
+    appHotkeys["inbox-trash"],
+    (event) => {
+      if (deps.isReadOnly || !deps.selectedDoc || deps.selectedItem?.kind !== "clip") return;
+      event.preventDefault();
+      if (!deps.trashMutation.isPending) deps.trashMutation.mutate(deps.selectedDoc.id);
+    },
+    baseItemOpts,
+  );
+
   const handleMoveMenuCapture = useCallback(
     (event: KeyboardEvent) => {
       processInboxMoveMenuCaptureKeyDown(event, deps);
     },
     [deps],
   );
-  const handleKeyDown = useCallback((event: KeyboardEvent) => processInboxKeyDown(event, deps), [deps]);
+  const handleBlockingDigit = useCallback(
+    (event: KeyboardEvent) => {
+      handleBlockingQuestionDigit(event, deps);
+    },
+    [deps],
+  );
 
   useAppShortcut({
     enabled: deps.moveMenuOpen,
@@ -291,9 +359,10 @@ export function useInboxKeyboard(deps: InboxKeyboardDeps): void {
   });
 
   useAppShortcut({
+    enabled: !deps.isReadOnly && deps.selectedItem?.kind === "blocking_question",
     ignoreTargets: "none",
     ignoreWhenOverlayOpen: false,
     skipDefaultPrevented: false,
-    onKeyDown: handleKeyDown,
+    onKeyDown: handleBlockingDigit,
   });
 }

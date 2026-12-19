@@ -45,7 +45,6 @@ import { presentLibraryCard } from "./document-presenters.ts";
 import { LibraryHighlightsMode } from "./LibraryHighlightsMode.tsx";
 import { LibraryPowerTable } from "./LibraryPowerTable.tsx";
 import { BOARD_GROUP_SPACE_FIELD, resolveBoardGroupField } from "./library-board-columns.ts";
-import { processLibraryKeyDown } from "./library-keyboard.ts";
 import { buildColumnVisibility } from "./table/useTableViewPersistence.ts";
 import type { LibraryDisplayOptions, LibraryViewUrlState } from "./types.ts";
 import { useLibrarySelection } from "./useLibrarySelection.ts";
@@ -886,108 +885,110 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
     );
   });
 
-  it("moves activeCursorDocId + focus without forcing Split on full-width list j/k, and opens full page on Enter", () => {
+  it("moves activeCursorDocId + focus without forcing Split on full-width list j/k, and opens full page on Enter", async () => {
     harness = installWebDomHarness({ url: "https://inkade.test/library", locale: "en-US" });
     const space = makeTestSpace({ id: asSpaceId("spc_lib_kb"), name: "Library" });
     const doc1 = makeTestDoc({ id: asDocumentId("doc_kb_1"), spaceId: space.id, title: "Alpha" });
     const doc2 = makeTestDoc({ id: asDocumentId("doc_kb_2"), spaceId: space.id, title: "Beta" });
 
-    const btn1 = harness.document.createElement("button");
-    const btn2 = harness.document.createElement("button");
-    harness.container.appendChild(btn1);
-    harness.container.appendChild(btn2);
-
-    const itemRefs = {
-      current: new Map<ReturnType<typeof asDocumentId>, HTMLElement>([
-        [doc1.id, btn1],
-        [doc2.id, btn2],
-      ]),
-    };
-    const scrollToDocIdRef = { current: null };
-
-    const selectedCalls: Array<ReturnType<typeof asDocumentId> | null> = [];
-    const cursorCalls: Array<ReturnType<typeof asDocumentId> | null> = [];
     const openedDocs: Array<ReturnType<typeof asDocumentId>> = [];
+    const urlChanges: Array<Partial<LibraryViewUrlState>> = [];
+    let latestSelection!: ReturnType<typeof useLibrarySelection>;
 
-    const makeKeyEvent = (key: string) =>
-      new harness!.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    function Probe({ showSplitPreview }: { readonly showSplitPreview: boolean }): React.ReactElement {
+      const scrollToDocIdRef = useRef<((docId: ReturnType<typeof asDocumentId>) => void) | null>(null);
+      const selection = useLibrarySelection({
+        navigation: {
+          openDocument: (id) => openedDocs.push(id),
+          openDaily: () => {},
+          openSpace: () => {},
+          openProjects: () => {},
+          openProject: () => {},
+          openLibrary: () => {},
+          openGraph: () => {},
+          openTasks: () => {},
+          openInbox: () => {},
+          openTrash: () => {},
+          openSettings: () => {},
+          openSidePeek: () => {},
+          closeSidePeek: () => {},
+        },
+        isUrlSearchControlled: false,
+        onUrlStateChange: (patch) => urlChanges.push(patch),
+        viewMode: "list",
+        showSplitPreview,
+        setViewMode: () => {},
+        isMdUp: true,
+        isLgUp: true,
+        allDocs: [doc1, doc2],
+        filteredDocs: [doc1, doc2],
+        bulkTagPopoverOpen: false,
+        setBulkTagPopoverOpen: () => {},
+        displayPopoverOpen: false,
+        setDisplayPopoverOpen: () => {},
+        scrollToDocIdRef,
+      });
+      latestSelection = selection;
+      return (
+        <div>
+          <button
+            data-library-row-doc={doc1.id}
+            ref={(el) => {
+              if (el) selection.itemRefs.current.set(doc1.id, el);
+            }}
+            type="button"
+          >
+            {doc1.title}
+          </button>
+          <button
+            data-library-row-doc={doc2.id}
+            ref={(el) => {
+              if (el) selection.itemRefs.current.set(doc2.id, el);
+            }}
+            type="button"
+          >
+            {doc2.title}
+          </button>
+        </div>
+      );
+    }
 
-    // Full-width list mode (viewMode="list", showSplitPreview=false): j advances cursor + DOM focus without calling setSelectedDocId.
-    processLibraryKeyDown({
-      event: makeKeyEvent("j"),
-      bulkTagPopoverOpen: false,
-      displayPopoverOpen: false,
-      selectedDocIds: new Set(),
-      filteredDocs: [doc1, doc2],
-      orderedDocs: [doc1, doc2],
-      viewMode: "list",
-      showSplitPreview: false,
-      selectedDocId: null,
-      activeCursorDocId: doc1.id,
-      scrollToDocIdRef,
-      itemRefs,
-      setBulkTagPopoverOpen: () => {},
-      setDisplayPopoverOpen: () => {},
-      setSelectedDocIds: () => {},
-      setSelectedDocId: (next) => selectedCalls.push(next),
-      setActiveCursorDocId: (next) => cursorCalls.push(next),
-      toggleDocSelection: () => {},
-      handleOpenStudioDoc: (doc) => openedDocs.push(doc.id),
+    const handle = await renderWithApp(<Probe showSplitPreview={false} />, {
+      container: harness.container,
+      hotkeyScopes: ["view:library"],
     });
+    try {
+      const btn2 = harness.container.querySelector<HTMLButtonElement>(`[data-library-row-doc="${doc2.id}"]`)!;
 
-    expect(selectedCalls).toEqual([]);
-    expect(cursorCalls).toEqual([doc2.id]);
-    expect(harness.document.activeElement).toBe(btn2);
+      // First j in full-width list mode advances cursor to doc1; second j advances to doc2 and moves DOM focus without selecting split doc.
+      act(() => {
+        harness!.document.body.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+      });
+      expect(latestSelection.activeCursorDocId).toBe(doc1.id);
+      act(() => {
+        harness!.document.body.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+      });
+      expect(latestSelection.selectedDocId).toBeNull();
+      expect(latestSelection.activeCursorDocId).toBe(doc2.id);
+      expect(harness.document.activeElement).toBe(btn2);
 
-    // Pressing Enter in full-width list opens the focused cursor document full-page.
-    processLibraryKeyDown({
-      event: makeKeyEvent("Enter"),
-      bulkTagPopoverOpen: false,
-      displayPopoverOpen: false,
-      selectedDocIds: new Set(),
-      filteredDocs: [doc1, doc2],
-      orderedDocs: [doc1, doc2],
-      viewMode: "list",
-      showSplitPreview: false,
-      selectedDocId: null,
-      activeCursorDocId: doc2.id,
-      scrollToDocIdRef,
-      itemRefs,
-      setBulkTagPopoverOpen: () => {},
-      setDisplayPopoverOpen: () => {},
-      setSelectedDocIds: () => {},
-      setSelectedDocId: (next) => selectedCalls.push(next),
-      setActiveCursorDocId: (next) => cursorCalls.push(next),
-      toggleDocSelection: () => {},
-      handleOpenStudioDoc: (doc) => openedDocs.push(doc.id),
-    });
+      // Pressing Enter in full-width list opens the focused cursor document full-page.
+      act(() => {
+        harness!.document.body.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      });
+      expect(latestSelection.selectedDocId).toBeNull();
+      expect(openedDocs).toEqual([doc2.id]);
 
-    expect(selectedCalls).toEqual([]);
-    expect(openedDocs).toEqual([doc2.id]);
-
-    // Contrast: when Split preview IS active, j moves selectedDocId directly.
-    processLibraryKeyDown({
-      event: makeKeyEvent("j"),
-      bulkTagPopoverOpen: false,
-      displayPopoverOpen: false,
-      selectedDocIds: new Set(),
-      filteredDocs: [doc1, doc2],
-      orderedDocs: [doc1, doc2],
-      viewMode: "list",
-      showSplitPreview: true,
-      selectedDocId: doc1.id,
-      activeCursorDocId: null,
-      scrollToDocIdRef,
-      itemRefs,
-      setBulkTagPopoverOpen: () => {},
-      setDisplayPopoverOpen: () => {},
-      setSelectedDocIds: () => {},
-      setSelectedDocId: (next) => selectedCalls.push(next),
-      setActiveCursorDocId: (next) => cursorCalls.push(next),
-      toggleDocSelection: () => {},
-      handleOpenStudioDoc: (doc) => openedDocs.push(doc.id),
-    });
-
-    expect(selectedCalls).toEqual([doc2.id]);
+      // Contrast: when Split preview IS active, j moves selectedDocId directly.
+      await handle.rerender(<Probe showSplitPreview />);
+      harness.document.body.focus();
+      act(() => {
+        harness!.document.body.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+      });
+      expect(latestSelection.selectedDocId).toBe(doc2.id);
+      void urlChanges;
+    } finally {
+      await handle.unmount();
+    }
   });
 });

@@ -373,6 +373,7 @@ export const APP_HOTKEYS = defineAppHotkeys({
   // Tasks list
   "tasks-quick-add": { hotkey: "N", scope: "view:tasks", meta: { name: "Quick add task", group: "tasks", labelKey: "nav.shortcutTasksQuickAdd", surfaceGroup: "tasks" } },
   "tasks-toggle-complete": { hotkey: "Space", scope: "view:tasks", meta: { name: "Toggle task complete", group: "tasks", labelKey: "nav.shortcutTasksToggleComplete", surfaceGroup: "tasks" } },
+  "tasks-select-toggle": { hotkey: "X", scope: "view:tasks", meta: { name: "Toggle batch selection", group: "tasks", labelKey: "nav.shortcutTasksSelectToggle", surfaceGroup: "tasks" } },
   "tasks-open-details": { hotkey: "Enter", scope: "view:tasks", meta: { name: "Open task details", group: "tasks", labelKey: "nav.shortcutTasksOpenDetails", surfaceGroup: "tasks" } },
   "tasks-when": { hotkey: "S", scope: "view:tasks", meta: { name: "Reschedule task", group: "tasks", labelKey: "nav.shortcutTasksWhen", surfaceGroup: "tasks" } },
   "tasks-dispatch": { hotkey: "D", scope: "view:tasks", meta: { name: "Dispatch task", group: "tasks", labelKey: "nav.shortcutTasksDispatch", surfaceGroup: "tasks" } },
@@ -389,7 +390,10 @@ export const APP_HOTKEYS = defineAppHotkeys({
   "library-prev": { hotkey: "K", scope: "view:library", meta: { name: "Previous item", group: "library", labelKey: "nav.shortcutLibraryPrev", surfaceGroup: "library" } },
   "library-clear-selection": { hotkey: "Escape", scope: "view:library", meta: { name: "Clear selection", group: "library", labelKey: "nav.shortcutLibraryClearSelection", surfaceGroup: "library" } },
 
-  // Inbox (display/metadata + migration anchor; guarded raw listener preserves dynamic 1..n / M->1..6)
+  // Inbox
+  "inbox-next": { hotkey: "J", scope: "view:inbox", meta: { name: "Next inbox item", group: "inbox", labelKey: "nav.shortcutInboxNext", surfaceGroup: "inbox" } },
+  "inbox-prev": { hotkey: "K", scope: "view:inbox", meta: { name: "Previous inbox item", group: "inbox", labelKey: "nav.shortcutInboxPrev", surfaceGroup: "inbox" } },
+  "inbox-move": { hotkey: "M", scope: "view:inbox", meta: { name: "Move to Space", group: "inbox", labelKey: "nav.shortcutInboxMove", surfaceGroup: "inbox" } },
   "inbox-snooze": { hotkey: "H", scope: "view:inbox", meta: { name: "Snooze", group: "inbox", labelKey: "nav.shortcutInboxSnooze", surfaceGroup: "inbox" } },
   "inbox-unread": { hotkey: "U", scope: "view:inbox", meta: { name: "Toggle unread", group: "inbox", labelKey: "nav.shortcutInboxUnread", surfaceGroup: "inbox" } },
   "inbox-convert-article": { hotkey: "A", scope: "view:inbox", meta: { name: "Convert to article", group: "inbox", labelKey: "nav.shortcutInboxConvertArticle", surfaceGroup: "inbox" } },

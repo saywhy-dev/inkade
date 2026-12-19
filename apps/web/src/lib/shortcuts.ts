@@ -42,21 +42,7 @@ export type InkadeHotkeyGuardMode =
   | "editable"
   | "agenda-exempt";
 
-const DEFAULT_PREFIX_SUPPRESSED_KEYS = new Set<string>([
-  "d",
-  "k",
-  "p",
-  "i",
-  "l",
-  "t",
-  "g",
-  "c",
-  "w",
-  "m",
-  "a",
-  "3",
-  "5",
-]);
+const ALPHANUMERIC_SINGLE_KEY_RE = /^[a-z0-9]$/;
 
 const AGENDA_EXEMPT_SELECTOR = [
   "input",
@@ -157,7 +143,10 @@ function getPrefixMaxTimeout(firstKey: string): number {
 }
 
 function shouldSuppressFollowupKey(normalizedKey: string, firstKey: string): boolean {
-  if (firstKey === "g" && DEFAULT_PREFIX_SUPPRESSED_KEYS.has(normalizedKey)) {
+  // Any bare alphanumeric key pressed inside an active sequence prefix window is suppressed so
+  // single-key shortcuts never double-fire while non-alphanumeric keys (Enter, Space, Backspace,
+  // arrows, brackets) pass through untouched.
+  if (ALPHANUMERIC_SINGLE_KEY_RE.test(normalizedKey)) {
     return true;
   }
   for (const entry of activeSequencePrefixes.values()) {
@@ -309,6 +298,17 @@ function resolveEffectiveHotkey(input: AppHotkey | Hotkey | null | undefined): H
   if (!input) return null;
   if (isAppHotkey(input)) return resolvePlatformHotkey(input.hotkey);
   return input;
+}
+
+/** Derives a `Shift+<hotkey>` variant for single-chord bindings so shifted companions follow rebinds. */
+export function withShiftModifier(
+  input: AppHotkey | Hotkey | null | undefined,
+): Hotkey | null {
+  const effective = resolveEffectiveHotkey(input);
+  if (typeof effective !== "string") return null;
+  const parts = effective.split("+").filter(Boolean);
+  if (parts.some((part) => part.toLowerCase() === "shift")) return null;
+  return `Shift+${effective}` as Hotkey;
 }
 
 /**

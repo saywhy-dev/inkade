@@ -8,7 +8,6 @@ import type { AppNavigationAdapter } from "../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
 import { useLibraryStudioNavigation } from "./hooks/useLibraryStudioNavigation.ts";
-import { processLibraryKeyDown } from "./library-keyboard.ts";
 import type { LibraryViewUrlState } from "./types.ts";
 
 function useLibrarySelectionSync({
@@ -122,6 +121,17 @@ function useLibrarySplitControl() {
   return { splitDocId, setSplitDocId };
 }
 
+function focusLibraryRowElement(
+  rowEl: HTMLElement | undefined,
+): void {
+  if (!rowEl) return;
+  const focusTarget =
+    rowEl.tagName === "BUTTON"
+      ? rowEl
+      : rowEl.querySelector<HTMLElement>("button[data-library-row-doc], [tabindex]");
+  (focusTarget ?? rowEl).focus({ preventScroll: true });
+}
+
 /** Manages library document selection, bulk selection, navigation, and keyboard controls. */
 export function useLibrarySelection({
   navigation,
@@ -189,35 +199,81 @@ export function useLibrarySelection({
     [studioNav],
   );
 
-  const handleListKeyDown = useCallback(
-    (event: KeyboardEvent) =>
-      processLibraryKeyDown({
-        event, bulkTagPopoverOpen, displayPopoverOpen,
-        selectedDocIds: bulk.selectedDocIds, filteredDocs,
-        orderedDocs: visualOrderDocsRef.current ?? undefined,
-        viewMode, showSplitPreview, selectedDocId,
-        activeCursorDocId, scrollToDocIdRef, itemRefs, setBulkTagPopoverOpen,
-        setDisplayPopoverOpen, setSelectedDocIds: bulk.setSelectedDocIds, setSelectedDocId,
-        setActiveCursorDocId, toggleDocSelection: bulk.toggleDocSelection,
-        handleOpenStudioDoc: studioNav.handleOpenStudioDoc,
-      }),
-    [
-      activeCursorDocId, bulk.selectedDocIds, bulk.setSelectedDocIds, bulk.toggleDocSelection,
-      bulkTagPopoverOpen, displayPopoverOpen, filteredDocs, scrollToDocIdRef, selectedDocId,
-      setBulkTagPopoverOpen, setDisplayPopoverOpen, setSelectedDocId, showSplitPreview,
-      studioNav.handleOpenStudioDoc, viewMode,
-    ],
-  );
+  const usesSplitPreview = viewMode === "list" && Boolean(showSplitPreview);
+  // Read `visualOrderDocsRef` at event time because child views (e.g. LibraryPowerTable)
+  // mutate it during render/effect without triggering a parent re-render.
+  const readLibraryNavState = () => {
+    const ordered = visualOrderDocsRef.current;
+    const docs = ordered && ordered.length > 0 ? ordered : filteredDocs;
+    const cursorId = usesSplitPreview ? selectedDocId : activeCursorDocId;
+    const idx = cursorId ? docs.findIndex((d) => d.id === cursorId) : -1;
+    const doc = docs[Math.max(0, idx)] ?? null;
+    const canDrive = !displayPopoverOpen && !bulkTagPopoverOpen && docs.length > 0;
+    return { docs, idx, doc, canDrive };
+  };
+
+  const moveLibraryCursor = (event: KeyboardEvent, delta: 1 | -1): void => {
+    const { docs, idx, canDrive } = readLibraryNavState();
+    if (!canDrive) return;
+    event.preventDefault();
+    const nextIdx =
+      delta > 0
+        ? Math.min(docs.length - 1, idx < 0 ? 0 : idx + 1)
+        : Math.max(0, idx < 0 ? 0 : idx - 1);
+    const nextDoc = docs[nextIdx];
+    if (!nextDoc) return;
+    if (usesSplitPreview) setSelectedDocId(nextDoc.id);
+    else setActiveCursorDocId(nextDoc.id);
+    if (scrollToDocIdRef.current) scrollToDocIdRef.current(nextDoc.id);
+    else itemRefs.current.get(nextDoc.id)?.scrollIntoView({ block: "nearest" });
+    if (!usesSplitPreview) focusLibraryRowElement(itemRefs.current.get(nextDoc.id));
+  };
+
   const appHotkeys = useAppHotkeys();
   const baseLibraryHotkeyOpts = { guardMode: "editable" as const, ignoreWhenOverlayOpen: true };
-  useInkadeHotkey(appHotkeys["library-clear-selection"], handleListKeyDown, baseLibraryHotkeyOpts);
-  useInkadeHotkey(appHotkeys["library-display-options"], handleListKeyDown, baseLibraryHotkeyOpts);
-  useInkadeHotkey(appHotkeys["library-next"], handleListKeyDown, baseLibraryHotkeyOpts);
-  useInkadeHotkey("ArrowDown", handleListKeyDown, baseLibraryHotkeyOpts);
-  useInkadeHotkey(appHotkeys["library-prev"], handleListKeyDown, baseLibraryHotkeyOpts);
-  useInkadeHotkey("ArrowUp", handleListKeyDown, baseLibraryHotkeyOpts);
-  useInkadeHotkey(appHotkeys["library-select-toggle"], handleListKeyDown, baseLibraryHotkeyOpts);
-  useInkadeHotkey(appHotkeys["library-open"], handleListKeyDown, baseLibraryHotkeyOpts);
+
+  useInkadeHotkey(
+    appHotkeys["library-clear-selection"],
+    () => {
+      if (bulkTagPopoverOpen) setBulkTagPopoverOpen(false);
+      else if (displayPopoverOpen) setDisplayPopoverOpen(false);
+      else if (bulk.selectedDocIds.size > 0) bulk.setSelectedDocIds(new Set());
+      else if (activeCursorDocId !== null) setActiveCursorDocId(null);
+    },
+    baseLibraryHotkeyOpts,
+  );
+  useInkadeHotkey(
+    appHotkeys["library-display-options"],
+    (event) => {
+      event.preventDefault();
+      setDisplayPopoverOpen((prev) => !prev);
+    },
+    baseLibraryHotkeyOpts,
+  );
+  useInkadeHotkey(appHotkeys["library-next"], (e) => moveLibraryCursor(e, 1), baseLibraryHotkeyOpts);
+  useInkadeHotkey("ArrowDown", (e) => moveLibraryCursor(e, 1), baseLibraryHotkeyOpts);
+  useInkadeHotkey(appHotkeys["library-prev"], (e) => moveLibraryCursor(e, -1), baseLibraryHotkeyOpts);
+  useInkadeHotkey("ArrowUp", (e) => moveLibraryCursor(e, -1), baseLibraryHotkeyOpts);
+  useInkadeHotkey(
+    appHotkeys["library-select-toggle"],
+    (event) => {
+      const { doc, canDrive } = readLibraryNavState();
+      if (!canDrive || !doc) return;
+      event.preventDefault();
+      bulk.toggleDocSelection(doc.id);
+    },
+    baseLibraryHotkeyOpts,
+  );
+  useInkadeHotkey(
+    appHotkeys["library-open"],
+    (event) => {
+      const { doc, canDrive } = readLibraryNavState();
+      if (!canDrive || !doc || usesSplitPreview) return;
+      event.preventDefault();
+      studioNav.handleOpenStudioDoc(doc);
+    },
+    baseLibraryHotkeyOpts,
+  );
 
   return {
     selectedDocId, setSelectedDocId, activeCursorDocId,

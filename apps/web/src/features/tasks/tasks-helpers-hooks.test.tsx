@@ -523,8 +523,6 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
         dispatchOpen: dispatchTarget !== null,
         visibleOrderedTasks: [t1],
         activeTaskId: res.selectedTaskId,
-        onOpenDetail: () => undefined,
-        onJumpToContext: () => undefined,
         onOpenPriorityPicker: (task) => priorityOpened.push(task.id),
       });
       latest = { dispatchTarget };
