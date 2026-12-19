@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   asAuditBatchId,
   asDocumentId,
@@ -19,6 +19,7 @@ import {
   renderWithApp,
   type RenderedAppHandle,
 } from "../../../test-utils/render-with-app.tsx";
+import { inkadeNotifier } from "../../shell/notifier.ts";
 import { DocumentHistoryReviewView } from "./DocumentHistoryReviewView.tsx";
 
 function makeRevision(version: number, markdown: string): DocumentRevision {
@@ -48,6 +49,8 @@ interface FetchOptions {
   readonly revisionsError?: boolean;
   readonly revisionsGate?: Promise<void>;
   readonly patchGate?: Promise<void>;
+  readonly patchStatus?: number;
+  readonly patchErrorCode?: string;
   readonly onPatch?: (body: unknown) => void;
 }
 
@@ -89,6 +92,22 @@ function makeFetch(diffUrls: string[], fetchOptions?: FetchOptions) {
       body = { document: makeTestDoc() };
     } else if (url.includes("/documents/") && init?.method === "PATCH") {
       fetchOptions?.onPatch?.(typeof init.body === "string" ? JSON.parse(init.body) : init.body);
+      if (fetchOptions?.patchStatus && fetchOptions.patchStatus >= 400) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              error: {
+                code: fetchOptions.patchErrorCode ?? "VERSION_CONFLICT",
+                message: "Document version changed on another device",
+              },
+            }),
+            {
+              status: fetchOptions.patchStatus,
+              headers: { "content-type": "application/json" },
+            },
+          ),
+        );
+      }
       body = { document: makeTestDoc({ version: 8 }) };
       const makePatchResponse = () => new Response(JSON.stringify(body), {
         status: 200,
@@ -133,6 +152,8 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
       readonly revisionsError?: boolean;
       readonly revisionsGate?: Promise<void>;
       readonly patchGate?: Promise<void>;
+      readonly patchStatus?: number;
+      readonly patchErrorCode?: string;
       readonly onPatch?: (body: unknown) => void;
     },
   ): Promise<RenderedAppHandle> {
@@ -621,5 +642,96 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
     } finally {
       Object.defineProperty(harness!.window, "innerWidth", { configurable: true, writable: true, value: origWidth });
     }
+  });
+
+  it("keeps review view open and preserves selected hunk decisions on 409 VERSION_CONFLICT", async () => {
+    const errorSpy = spyOn(inkadeNotifier, "error").mockImplementation(() => {});
+    try {
+      let closed = false;
+      const patchBodies: Array<Record<string, unknown>> = [];
+      const doc = makeTestDoc({
+        version: 7,
+        contentMarkdown: "# Title\n\nOriginal body.\n\nSection v3.\n\nAI change.\n\nFinal change.",
+      });
+      const revisions = [
+        makeRevision(3, "# Title\n\nOriginal body.\n\nSection v3."),
+        makeRevision(7, "# Title\n\nOriginal body.\n\nSection v3.\n\nAI change.\n\nFinal change."),
+      ];
+      const mounted = await mount(
+        doc,
+        [],
+        () => {
+          closed = true;
+        },
+        {
+          reviewRequest: { documentId: doc.id, version: 7, seq: 1 },
+          revisions,
+          patchStatus: 409,
+          patchErrorCode: "VERSION_CONFLICT",
+          onPatch: (body) => patchBodies.push((body ?? {}) as Record<string, unknown>),
+        },
+      );
+
+      const hunkEl = await waitForCondition(
+        () => mounted.container.querySelector<HTMLElement>("[data-hunk-id]"),
+        { label: "hunk card rendered for conflict test" },
+      );
+      const rejectBtn = [...hunkEl.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes("Reject"),
+      );
+      expect(rejectBtn).toBeDefined();
+      await act(async () => {
+        rejectBtn?.click();
+        await Promise.resolve();
+      });
+      const applyBtn = [...mounted.container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes("Apply selected changes"),
+      );
+      expect(applyBtn).toBeDefined();
+      await act(async () => {
+        applyBtn?.click();
+        await Promise.resolve();
+      });
+
+      await waitForCondition(() => errorSpy.mock.calls.length === 1, {
+        label: "PATCH conflict error notification fired",
+      });
+      expect(patchBodies).toHaveLength(1);
+      expect(patchBodies[0]?.expectedVersion).toBe(7);
+      expect(closed).toBe(false);
+      expect(mounted.container.querySelector('[data-slot="document-history-review"]')).not.toBeNull();
+      const stillHunkEl = mounted.container.querySelector<HTMLElement>("[data-hunk-id]");
+      expect(stillHunkEl).not.toBeNull();
+      expect(stillHunkEl?.textContent).toContain("Rejected");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("never triggers Markdown PATCH write-back for outline documents", async () => {
+    const patchBodies: Array<Record<string, unknown>> = [];
+    const outlineDoc = makeTestDoc({
+      kind: "outline",
+      version: 7,
+      contentMarkdown: "- Item A\n- Item B",
+    });
+    const mounted = await mount(outlineDoc, [], () => {}, {
+      reviewRequest: { documentId: outlineDoc.id, version: 7, seq: 1 },
+      revisions: [
+        makeRevision(3, "- Item A"),
+        makeRevision(7, "- Item A\n- Item B"),
+      ],
+      onPatch: (body) => patchBodies.push((body ?? {}) as Record<string, unknown>),
+    });
+
+    await waitForCondition(
+      () => mounted.container.querySelector('[data-slot="document-history-review"]') !== null,
+      { label: "outline history review mounted" },
+    );
+    const applyBtn = [...mounted.container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Apply"),
+    );
+    expect(applyBtn).toBeUndefined();
+    expect(patchBodies).toHaveLength(0);
   });
 });

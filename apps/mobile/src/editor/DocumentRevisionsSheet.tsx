@@ -1,14 +1,18 @@
 import {
+  buildInlineReviewModel,
   computeRevisionDiff,
+  reconstructMarkdownFromSuggestions,
   type ActorType,
   type AuditBatchId,
   type BatchRollbackResult,
   type DocumentRecord,
   type DocumentRevision,
   type RevisionDiffResult,
+  type SuggestionDecision,
+  type SuggestionHunk,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys, isInkadeApiError } from "@inkade/sdk";
 import {
   useInkadeMutation,
   useInkadeRevisionDiff,
@@ -67,9 +71,15 @@ function RevisionHistoryItem({
   showDivider,
   diff,
   isRestoring,
+  isApplyingHunks,
+  canApplyHunks,
+  hunks,
+  hunkDecisions,
   hasBatchConflict,
   isRollingBackBatch,
   onToggleSelect,
+  onToggleHunkDecision,
+  onApplyHunks,
   onRestore,
   onRollbackBatch,
   onForceRollbackBatch,
@@ -80,9 +90,15 @@ function RevisionHistoryItem({
   readonly showDivider: boolean;
   readonly diff: RevisionDiffResult | null;
   readonly isRestoring: boolean;
+  readonly isApplyingHunks?: boolean | undefined;
+  readonly canApplyHunks?: boolean | undefined;
+  readonly hunks?: readonly SuggestionHunk[] | undefined;
+  readonly hunkDecisions?: Readonly<Record<string, SuggestionDecision>> | undefined;
   readonly hasBatchConflict: boolean;
   readonly isRollingBackBatch: boolean;
   readonly onToggleSelect: () => void;
+  readonly onToggleHunkDecision?: ((hunkId: string, next: SuggestionDecision) => void) | undefined;
+  readonly onApplyHunks?: (() => void) | undefined;
   readonly onRestore: () => void;
   readonly onRollbackBatch?: (() => void) | undefined;
   readonly onForceRollbackBatch?: (() => void) | undefined;
@@ -135,9 +151,15 @@ function RevisionHistoryItem({
             title={t("mobile.doc.revisionDiffTitle", { version: rev.version })}
             isOutline={document.kind === "outline"}
             isRestoring={isRestoring}
+            isApplyingHunks={isApplyingHunks}
+            canApplyHunks={canApplyHunks}
+            hunks={hunks}
+            hunkDecisions={hunkDecisions}
             batchId={rev.batchId ?? null}
             hasBatchConflict={hasBatchConflict}
             isRollingBackBatch={isRollingBackBatch}
+            onToggleHunkDecision={onToggleHunkDecision}
+            onApplyHunks={onApplyHunks}
             onRestore={onRestore}
             onRollbackBatch={onRollbackBatch}
             onForceRollbackBatch={onForceRollbackBatch}
@@ -167,6 +189,7 @@ export function DocumentRevisionsSheet({
 
   const [selectedRevision, setSelectedRevision] = useState<DocumentRevision | null>(null);
   const [conflictBatchId, setConflictBatchId] = useState<AuditBatchId | null>(null);
+  const [hunkDecisions, setHunkDecisions] = useState<Record<string, SuggestionDecision>>({});
   const activeSelectedRevision =
     visible && selectedRevision?.documentId === document.id ? selectedRevision : null;
 
@@ -174,17 +197,24 @@ export function DocumentRevisionsSheet({
     if (!visible) {
       setSelectedRevision(null);
       setConflictBatchId(null);
+      setHunkDecisions({});
     }
   }, [visible]);
 
   useEffect(() => {
     setSelectedRevision(null);
     setConflictBatchId(null);
+    setHunkDecisions({});
   }, [document.id]);
+
+  useEffect(() => {
+    setHunkDecisions({});
+  }, [document.version]);
 
   const handleClose = useCallback(() => {
     setSelectedRevision(null);
     setConflictBatchId(null);
+    setHunkDecisions({});
     onClose();
   }, [onClose]);
 
@@ -215,6 +245,110 @@ export function DocumentRevisionsSheet({
       context: 2,
     });
   }, [activeSelectedRevision, diffQuery.data?.diff, document.contentMarkdown, document.version]);
+
+  const inlineReviewModel = useMemo(() => {
+    if (
+      document.kind === "outline" ||
+      !activeSelectedRevision ||
+      activeSelectedRevision.version === document.version
+    ) {
+      return null;
+    }
+    return buildInlineReviewModel(activeSelectedRevision.contentMarkdown, document.contentMarkdown);
+  }, [activeSelectedRevision, document.contentMarkdown, document.kind, document.version]);
+
+  const applyHunksMutation = useInkadeMutation<
+    DocumentRecord,
+    {
+      readonly contentMarkdown: string;
+      readonly expectedVersion: number;
+      readonly changeSummary: string;
+    }
+  >(
+    {
+      mutationFn: (client, vars) =>
+        client.documents.update(document.id, {
+          contentMarkdown: vars.contentMarkdown,
+          expectedVersion: vars.expectedVersion,
+          changeSummary: vars.changeSummary,
+        }),
+      onSuccessInvalidate: ({ data: updated, queryClient }) => {
+        queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+        return inkadeInvalidations.documentChanged(queryClient, {
+          documentId: updated.id,
+          kind: updated.kind,
+        });
+      },
+    },
+    {
+      onSuccess: (updated) => {
+        clearCrashDraft(updated.id);
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("mobile.doc.revisionHunkAppliedToast"), tone: "success" });
+        onRestored?.(updated);
+        handleClose();
+      },
+      onError: (err) => {
+        const isConflict =
+          isInkadeApiError(err) &&
+          err.code !== "PROTOCOL_MISMATCH_BLOCKED" &&
+          (err.status === 409 || err.code === "VERSION_CONFLICT");
+        showToast({
+          message: isConflict
+            ? t("mobile.doc.revisionHunkConflictToast")
+            : t("mobile.doc.revisionHunkApplyFailedToast"),
+          tone: isConflict ? "warning" : "error",
+        });
+      },
+    },
+  );
+
+  const handleToggleHunkDecision = useCallback(
+    (hunkId: string, next: SuggestionDecision): void => {
+      setHunkDecisions((prev) => ({ ...prev, [hunkId]: next }));
+    },
+    [],
+  );
+
+  const handleApplyHunks = useCallback((): void => {
+    if (
+      document.kind === "outline" ||
+      !activeSelectedRevision ||
+      !inlineReviewModel ||
+      !isOnline ||
+      !isConnected ||
+      applyHunksMutation.isPending
+    ) {
+      return;
+    }
+    const revertedCount = inlineReviewModel.hunks.filter(
+      (hunk) => hunkDecisions[hunk.id] === "rejected",
+    ).length;
+    if (revertedCount === 0) return;
+    const resolvedMarkdown = reconstructMarkdownFromSuggestions(
+      inlineReviewModel.segments,
+      hunkDecisions,
+      "new",
+    );
+    applyHunksMutation.mutate({
+      contentMarkdown: resolvedMarkdown,
+      expectedVersion: document.version,
+      changeSummary: t("mobile.doc.revisionHunkApplySummary", {
+        version: activeSelectedRevision.version,
+        count: revertedCount,
+      }),
+    });
+  }, [
+    activeSelectedRevision,
+    applyHunksMutation,
+    document.kind,
+    document.version,
+    hunkDecisions,
+    inlineReviewModel,
+    isConnected,
+    isOnline,
+    t,
+  ]);
 
   const restoreMutation = useInkadeMutation<DocumentRecord, number>(
     {
@@ -339,13 +473,20 @@ export function DocumentRevisionsSheet({
               showDivider={idx < revisions.length - 1}
               diff={isSelected ? resolvedDiff : null}
               isRestoring={restoreMutation.isPending}
+              isApplyingHunks={applyHunksMutation.isPending}
+              canApplyHunks={isOnline && isConnected}
+              hunks={isSelected ? inlineReviewModel?.hunks : undefined}
+              hunkDecisions={isSelected ? hunkDecisions : undefined}
               hasBatchConflict={hasBatchConflict}
               isRollingBackBatch={rollbackBatchMutation.isPending}
               onToggleSelect={() => {
                 void triggerSelectionHaptic(hapticsEnabled);
                 setConflictBatchId(null);
+                setHunkDecisions({});
                 setSelectedRevision(isSelected ? null : rev);
               }}
+              onToggleHunkDecision={handleToggleHunkDecision}
+              onApplyHunks={handleApplyHunks}
               onRestore={() => restoreMutation.mutate(rev.version)}
               onRollbackBatch={
                 batchId ? () => rollbackBatchMutation.mutate({ batchId }) : undefined

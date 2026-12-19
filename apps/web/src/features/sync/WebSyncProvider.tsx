@@ -24,6 +24,10 @@ import { createInkadeAttachmentResolver } from "../../lib/attachment-resolver.ts
 import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
 import { resolveCurrentEmbedConfig } from "../../lib/embed-config.ts";
 import { buildEscapeZipBytes, triggerBrowserDownload } from "../../lib/escape-export.ts";
+import {
+  readProtocolMismatchFlag,
+  writeProtocolMismatchFlag,
+} from "../../lib/protocol-mismatch-storage.ts";
 import { applySafePwaUpdate, getPwaUpdateSnapshot, subscribePwaUpdate, type PwaUpdateSnapshot } from "../../lib/pwa-update.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import { createWebSyncRuntime, type WebSyncRuntime, type WebSyncRuntimeSnapshot } from "../../lib/sync-runtime.ts";
@@ -60,6 +64,7 @@ export {
 export interface WebSyncProviderProps {
   readonly client: InkadeClient;
   readonly queryClient: QueryClient;
+  readonly syncProtocolMismatchFlag?: boolean | undefined;
   readonly children: React.ReactNode;
 }
 
@@ -98,11 +103,20 @@ export function cancelScheduledRuntimeDispose(runtime: DisposableRuntime): void 
   scheduledRuntimeDisposals.delete(runtime);
 }
 
+function throwProtocolMismatchBlocked(): never {
+  throw new InkadeApiError(
+    409,
+    "PROTOCOL_MISMATCH_BLOCKED",
+    "Sync protocol version mismatch blocked this write; export an escape bundle or resolve protocol recovery before retrying.",
+  );
+}
+
 function useWebSyncRuntimeLifecycle(
   client: InkadeClient,
   queryClient: QueryClient,
   embed: boolean,
   rebaseRegistry: ActiveEditorRebaseRegistry,
+  syncProtocolMismatchFlag: boolean,
 ): WebSyncRuntime {
   // Subscribe reactively to the verified `whoami` query populated by AuthGate without
   // issuing any extra network request when mounted standalone in unit tests.
@@ -182,24 +196,24 @@ function useWebSyncRuntimeLifecycle(
   }, [queryClient, runtime.objectReplica]);
 
   useEffect(() => {
+    const serverBaseUrl = client.getConnectionConfig().baseUrl;
     client.setMutationGuard(() => {
       const syncState = runtime.engine.getState();
-      if (syncState.protocolMismatchBlocked || syncState.protocolMismatch?.blocked) {
-        throw new InkadeApiError(
-          409,
-          "PROTOCOL_MISMATCH_BLOCKED",
-          "Sync protocol version mismatch blocked this write; export an escape bundle or resolve protocol recovery before retrying.",
-        );
+      if (
+        syncState.protocolMismatchBlocked ||
+        syncState.protocolMismatch?.blocked ||
+        readProtocolMismatchFlag(serverBaseUrl)
+      ) {
+        throwProtocolMismatchBlocked();
       }
     });
     return () => {
       client.setMutationGuard(() => {
-        if (sessionConnectivityStore.getState().protocolMismatch.blocked) {
-          throw new InkadeApiError(
-            409,
-            "PROTOCOL_MISMATCH_BLOCKED",
-            "Sync protocol version mismatch blocked this write; export an escape bundle or resolve protocol recovery before retrying.",
-          );
+        if (
+          sessionConnectivityStore.getState().protocolMismatch.blocked ||
+          readProtocolMismatchFlag(serverBaseUrl)
+        ) {
+          throwProtocolMismatchBlocked();
         }
       });
     };
@@ -219,6 +233,12 @@ function useWebSyncRuntimeLifecycle(
     void runtime
       .start()
       .then(() => {
+        if (syncProtocolMismatchFlag) {
+          writeProtocolMismatchFlag(
+            client.getConnectionConfig().baseUrl,
+            resolveProtocolMismatchSignal(runtime.getSnapshot()),
+          );
+        }
         if (!runtime.engine.getState().online) {
           return hydrateQueryClientFromReplica(queryClient, runtime.replicaStore, {
             online: false,
@@ -260,7 +280,7 @@ function useWebSyncRuntimeLifecycle(
       unsubscribeConnectivity();
       scheduleRuntimeDispose(runtime);
     };
-  }, [deferSyncStart, embed, queryClient, runtime]);
+  }, [client, deferSyncStart, embed, queryClient, runtime, syncProtocolMismatchFlag]);
 
   return runtime;
 }
@@ -369,6 +389,8 @@ function syncConnectivitySignals(
   pwaUpdate: PwaUpdateSnapshot,
   safariItpDismissed: boolean,
   embed: boolean,
+  serverBaseUrl: string,
+  syncProtocolMismatchFlag: boolean,
 ): void {
   if (prev.engineOnline === null) {
     prev.engineOnline = snapshot.syncState.online;
@@ -421,6 +443,9 @@ function syncConnectivitySignals(
   ) {
     prev.protocolMismatch = nextMismatch;
     sessionConnectivityStore.setProtocolMismatch(nextMismatch);
+    if (syncProtocolMismatchFlag) {
+      writeProtocolMismatchFlag(serverBaseUrl, nextMismatch);
+    }
   }
 
   const hasPending = snapshot.syncState.pendingCount > 0 || snapshot.syncState.inFlightCount > 0;
@@ -455,6 +480,8 @@ function useConnectivityStoreSync(
   pwaUpdate: PwaUpdateSnapshot,
   safariItpDismissed: boolean,
   embed: boolean,
+  serverBaseUrl: string,
+  syncProtocolMismatchFlag: boolean,
 ): void {
   const prevRef = useRef<ConnectivitySyncState>({
     engineOnline: null,
@@ -468,8 +495,16 @@ function useConnectivityStoreSync(
   });
 
   useEffect(() => {
-    syncConnectivitySignals(prevRef.current, snapshot, pwaUpdate, safariItpDismissed, embed);
-  }, [embed, pwaUpdate, safariItpDismissed, snapshot]);
+    syncConnectivitySignals(
+      prevRef.current,
+      snapshot,
+      pwaUpdate,
+      safariItpDismissed,
+      embed,
+      serverBaseUrl,
+      syncProtocolMismatchFlag,
+    );
+  }, [embed, pwaUpdate, safariItpDismissed, serverBaseUrl, snapshot, syncProtocolMismatchFlag]);
 
   useEffect(() => () => sessionConnectivityStore.setSyncRuntimeDegraded(null), []);
 }
@@ -480,6 +515,8 @@ function WebSyncVolatileStateProvider({
   conflictDrawerOpen,
   focusedConflictMutationId,
   safariItpDismissed,
+  serverBaseUrl,
+  syncProtocolMismatchFlag,
   children,
 }: {
   readonly runtime: WebSyncRuntime;
@@ -487,6 +524,8 @@ function WebSyncVolatileStateProvider({
   readonly conflictDrawerOpen: boolean;
   readonly focusedConflictMutationId: string | null;
   readonly safariItpDismissed: boolean;
+  readonly serverBaseUrl: string;
+  readonly syncProtocolMismatchFlag: boolean;
   readonly children: React.ReactNode;
 }): React.ReactElement {
   const snapshot = useSyncExternalStore(
@@ -526,7 +565,14 @@ function WebSyncVolatileStateProvider({
     getPwaUpdateSnapshot,
   );
 
-  useConnectivityStoreSync(snapshot, pwaUpdate, safariItpDismissed, embed);
+  useConnectivityStoreSync(
+    snapshot,
+    pwaUpdate,
+    safariItpDismissed,
+    embed,
+    serverBaseUrl,
+    syncProtocolMismatchFlag,
+  );
 
   const snapshotValue = useMemo<WebSyncSnapshotValue>(
     () => ({
@@ -557,6 +603,7 @@ function WebSyncVolatileStateProvider({
 export function WebSyncProvider({
   client,
   queryClient,
+  syncProtocolMismatchFlag = true,
   children,
 }: WebSyncProviderProps): React.ReactElement {
   const embedConfig = useMemo(() => resolveCurrentEmbedConfig(), []);
@@ -564,7 +611,13 @@ export function WebSyncProvider({
     () => createActiveEditorRebaseRegistry(),
     [],
   );
-  const runtime = useWebSyncRuntimeLifecycle(client, queryClient, embedConfig.embed, rebaseRegistry);
+  const runtime = useWebSyncRuntimeLifecycle(
+    client,
+    queryClient,
+    embedConfig.embed,
+    rebaseRegistry,
+    syncProtocolMismatchFlag,
+  );
 
   const isLocalStorageDegraded = useSyncExternalStore(
     useCallback((listener) => runtime.subscribe(listener), [runtime]),
@@ -630,6 +683,8 @@ export function WebSyncProvider({
           focusedConflictMutationId={focusedConflictMutationId}
           runtime={runtime}
           safariItpDismissed={safariItpDismissed}
+          serverBaseUrl={client.getConnectionConfig().baseUrl}
+          syncProtocolMismatchFlag={syncProtocolMismatchFlag}
         >
           {children}
         </WebSyncVolatileStateProvider>
