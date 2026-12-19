@@ -79,7 +79,7 @@
     "fflate": "^0.8.2",
     "knip": "^6.51.1",
     "postcss": "^8.5.33",
-    "typescript": "^5.9.0",
+    "typescript": "6.0.3",
     "typescript-eslint": "^8.74.0"
   },
   "patchedDependencies": {

@@ -4,5 +4,10 @@
     "jsx": "react-jsx",
     "types": ["bun"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "scripts/**/*.ts",
+    "../../packages/ui/src/css-modules.d.ts"
+  ]
 }

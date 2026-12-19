@@ -242,7 +242,7 @@ export async function inspectPhysicalBrowserStorage(
               };
               for await (const fileHandle of nsHandle.values()) {
                 if (fileHandle.kind !== "file") continue;
-                const file = await (fileHandle as FileSystemFileHandle).getFile();
+                const file = await fileHandle.getFile();
                 opfsBlobFiles.push({
                   path: `inkade-blobs/${nsDir.name}/${fileHandle.name}`,
                   size: file.size,
