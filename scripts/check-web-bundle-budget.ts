@@ -10,6 +10,9 @@ import {
   FORBIDDEN_INITIAL_CSS_CHUNKS,
   FORBIDDEN_INITIAL_JS_CONTENT_PATTERNS,
   FORBIDDEN_PRECACHE_PATTERNS,
+  FORBIDDEN_WORKER_JS_CONTENT_PATTERNS,
+  MAX_SYNC_WORKER_RAW_BYTES,
+  SYNC_WORKER_CHUNK_RE,
   type InitialAssetRefs,
   type MeasuredAssetEntry,
   type WebBundleAuditReport,
@@ -343,16 +346,34 @@ export function auditWebBundleBudget(
   checkThresholdMetric("sw.js precache raw size", "B", totalSwPrecacheRawBytes, budget.maxSwPrecacheRawBytes, budget.advisorySwPrecacheRawBytes, warnings, violations);
   checkThresholdMetric("sw.js precache gzip size", "B", totalSwPrecacheGzipBytes, budget.maxSwPrecacheGzipBytes, budget.advisorySwPrecacheGzipBytes, warnings, violations);
 
-  // Guard against uncompiled TypeScript workers inlined as `data:video/mp2t` (blocked by CSP worker-src).
+  // Guard against uncompiled TypeScript workers inlined as `data:video/mp2t` (blocked by CSP worker-src)
+  // and against Zod leaking into lightweight sync/SQLite worker chunks (Wave 0d).
   const assetsDir = join(resolvedDist, "assets");
   if (existsSync(assetsDir)) {
     for (const file of readdirSync(assetsDir)) {
       if (!file.endsWith(".js") && !file.endsWith(".mjs")) continue;
-      const content = readFileSync(join(assetsDir, file), "utf8");
+      const absAsset = join(assetsDir, file);
+      const content = readFileSync(absAsset, "utf8");
       if (content.includes("data:video/mp2t;base64,")) {
         violations.push(
           `Raw TypeScript asset inlined as data:video/mp2t in assets/${file} (use static \`new Worker(new URL(...))\` so Vite emits a CSP-safe chunk).`,
         );
+      }
+      if (SYNC_WORKER_CHUNK_RE.test(file)) {
+        const rawBytes = statSync(absAsset).size;
+        if (rawBytes > MAX_SYNC_WORKER_RAW_BYTES) {
+          violations.push(
+            `Sync worker chunk assets/${file} (${rawBytes} B) exceeds hard guardrail ${MAX_SYNC_WORKER_RAW_BYTES} B.`,
+          );
+        }
+        for (const pattern of FORBIDDEN_WORKER_JS_CONTENT_PATTERNS) {
+          const match = pattern.exec(content);
+          if (match) {
+            violations.push(
+              `Forbidden Zod marker leaked into worker chunk assets/${file} (${pattern.source}: "${match[0]}").`,
+            );
+          }
+        }
       }
     }
   }
