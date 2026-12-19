@@ -13,7 +13,7 @@ import { BookmarkIcon } from "@solar-icons/react-native/linear/bookmark";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { HistoryIcon } from "@solar-icons/react-native/linear/history";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
@@ -58,6 +58,7 @@ export function LibraryLaunchpadHeader({
   hapticsEnabled,
   onPressSavedView,
 }: LibraryLaunchpadHeaderProps): React.ReactElement {
+  const router = useRouter();
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const jumpBackInItems = useMemo(

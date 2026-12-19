@@ -10,7 +10,7 @@ import type {
   MobileCanvasTriggerKind,
   OutlineNode,
 } from "@inkade/core";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";
@@ -173,6 +173,7 @@ function useDocumentModeTransitions(args: {
   readonly setChrome: React.Dispatch<React.SetStateAction<ReaderChromeState>>;
   readonly clearReadSelection: () => void;
 }) {
+  const router = useRouter();
   const {
     mode,
     isDirty,
@@ -200,7 +201,7 @@ function useDocumentModeTransitions(args: {
     }).finally(() => {
       exitInFlightRef.current = false;
     });
-  }, [canvasRef, exitFallback, isDirty]);
+  }, [router, canvasRef, exitFallback, isDirty]);
 
   const enterEditMode = useCallback((): void => {
     clearReadSelection();

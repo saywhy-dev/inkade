@@ -19,7 +19,7 @@ import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
 import { ListIcon } from "@solar-icons/react-native/linear/list";
 import { MoveToFolderIcon } from "@solar-icons/react-native/linear/move-to-folder";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -204,6 +204,7 @@ function InboxDocumentRow({
   readonly onSnooze?: ((doc: DocumentSummary) => void) | undefined;
   readonly onUnsnooze?: ((doc: DocumentSummary) => void) | undefined;
 }): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const { doc, item, snoozedUntil } = entry;

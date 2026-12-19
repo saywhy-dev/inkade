@@ -6,7 +6,7 @@ import type {
   TaskId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React from "react";
 import { RefreshControl, ScrollView, StyleSheet } from "react-native";
 import { InsetGroup, MobileBanner } from "../../components/native/index.ts";
@@ -75,6 +75,7 @@ export function DailyTabScrollContent({
   onOpenWikilink,
   onClickTag,
 }: DailyTabScrollContentProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const showFocus = sectionFilter === "all" || sectionFilter === "focus";

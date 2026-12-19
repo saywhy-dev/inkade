@@ -66,7 +66,7 @@ import {
 } from "./rn-mock-media-fs.ts";
 
 export interface RouterCall {
-  readonly method: "push" | "replace" | "back" | "setParams" | "dismissTo";
+  readonly method: "navigate" | "push" | "replace" | "back" | "setParams" | "dismissTo";
   readonly target?: unknown;
 }
 
@@ -667,6 +667,7 @@ function useFallbackMobileTheme(): FallbackThemeContextValue {
 
 function installExpoCoreMocks(): void {
   const mockRouter = {
+    navigate: (target: unknown) => routerCalls.push({ method: "navigate", target }),
     push: (target: unknown) => routerCalls.push({ method: "push", target }),
     replace: (target: unknown) => routerCalls.push({ method: "replace", target }),
     back: () => routerCalls.push({ method: "back" }),
@@ -681,7 +682,10 @@ function installExpoCoreMocks(): void {
     addListener: () => () => undefined,
   };
   void mock.module("expo-router", () => ({
-    router: mockRouter,
+    // A previous Activity's bridge may detach the singleton after this tree mounted.
+    router: new Proxy({}, {
+      get() { throw new Error("The global Expo router is detached"); },
+    }),
     useRouter: () => mockRouter,
     useNavigation: () => mockNavigation,
     usePreventRemove: (

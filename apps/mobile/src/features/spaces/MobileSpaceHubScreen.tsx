@@ -11,7 +11,7 @@ import {
   useLocalFirstTaskMutations,
 } from "@inkade/sdk/react";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import { navigateBackOrFallback } from "../../navigation/mobile-navigation.ts";
 import { StyleSheet, View } from "react-native";
@@ -49,6 +49,7 @@ export function MobileSpaceHubScreen({
   spaceId,
   initialTab = "docs",
 }: MobileSpaceHubScreenProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const isConnected = useAppStore((s) => s.connection.status === "connected");

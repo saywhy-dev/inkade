@@ -24,7 +24,7 @@ import { FlagIcon } from "@solar-icons/react-native/linear/flag";
 import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
@@ -59,6 +59,7 @@ export function ProjectOverviewTab({
   tasks,
   spaceArticles,
 }: ProjectOverviewTabProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const queryClient = useQueryClient();

@@ -1,6 +1,6 @@
 import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -49,6 +49,7 @@ export function DocumentCanvasSurface({
   canvasMarginBottom,
   readHiddenBottomClearance,
 }: DocumentCanvasSurfaceProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const showQuickView =
     ctrl.mode === "read" &&

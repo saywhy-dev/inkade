@@ -13,7 +13,7 @@ import { DownloadMinimalisticIcon } from "@solar-icons/react-native/linear/downl
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ShieldWarningIcon } from "@solar-icons/react-native/linear/shield-warning";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -43,11 +43,8 @@ import { SettingsTelemetryList, type SettingsTelemetryItem } from "./SettingsTel
  * Stack sub-screen content for Sync Health telemetry, dead letters,
  * conflict escalation row, protocol mismatch recovery, and local cache purge.
  */
-export function SyncHealthContent({
-  onOpenConflicts = () => router.push("/settings/conflicts"),
-}: {
-  readonly onOpenConflicts?: () => void;
-}): React.ReactElement {
+export function SyncHealthContent(): React.ReactElement {
+  const router = useRouter();
   const { t, i18n } = useInkadeTranslation();
   const locale = i18n.language || "en-US";
   const { theme } = useMobileTheme();
@@ -288,7 +285,7 @@ export function SyncHealthContent({
             }
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
-              onOpenConflicts();
+              router.push("/settings/conflicts");
             }}
           />
         </View>

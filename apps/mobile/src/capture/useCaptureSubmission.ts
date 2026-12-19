@@ -18,7 +18,7 @@ import {
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useInkadeClient } from "../api/client.ts";
 import {
@@ -63,8 +63,8 @@ import {
   type QueuedVoiceCaptureRecord,
   type QueuedVoiceCaptureSnapshot,
 } from "./offline-voice-queue.ts";
+import { navigateBackOrFallback } from "../navigation/mobile-navigation.ts";
 import {
-  dismissCaptureScreen,
   executeClipCapture,
   executeDailyCapture,
   executeInboxCapture,
@@ -259,6 +259,7 @@ export function useCaptureSubmission(
   params: CaptureIncomingParams,
   options: UseCaptureSubmissionOptions = {},
 ) {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const queryClient = useQueryClient();
@@ -603,7 +604,7 @@ export function useCaptureSubmission(
             ) {
               router.replace(buildMobileDocumentRoutePath(docId, { mode: "edit" }));
             } else {
-              dismissCaptureScreen();
+              navigateBackOrFallback(router);
             }
           }
           return { ok: true, queuedOffline: false };
@@ -636,7 +637,7 @@ export function useCaptureSubmission(
         if (isMountedRef.current) setMediaBusyAction(null);
       }
     },
-    [defaultSpaceId, queryClient, queuedVoice, showToast, syncCtx?.engine, syncCtx?.replicaStore, t],
+    [router, defaultSpaceId, queryClient, queuedVoice, showToast, syncCtx?.engine, syncCtx?.replicaStore, t],
   );
 
   useEffect(() => {
@@ -756,7 +757,7 @@ export function useCaptureSubmission(
         if (stoppedAsset && isMountedRef.current) {
           const outcome = await runVoiceTranscription(stoppedAsset);
           if (outcome.queuedOffline && isMountedRef.current) {
-            dismissCaptureScreen();
+            navigateBackOrFallback(router);
           }
         }
       } finally {
@@ -791,7 +792,7 @@ export function useCaptureSubmission(
               : t("mobile.capture.voiceOfflineQueued"),
           tone: "warning",
         });
-        dismissCaptureScreen();
+        navigateBackOrFallback(router);
         return;
       }
       const entry = getQueuedVoiceCaptureForCurrentSession();
@@ -862,7 +863,7 @@ export function useCaptureSubmission(
         router.replace(buildMobileDocumentRoutePath(outcome.documentId, { mode: "edit" }));
         return;
       }
-      if (outcome.done) dismissCaptureScreen();
+      if (outcome.done) navigateBackOrFallback(router);
     } catch (error) {
       if (isMountedRef.current) {
         showToast({ message: formatErrorMessage(error, t), tone: "error" });
@@ -871,6 +872,7 @@ export function useCaptureSubmission(
       if (isMountedRef.current) setSubmitting(false);
     }
   }, [
+    router,
     client,
     connection.status,
     defaultSpaceId,

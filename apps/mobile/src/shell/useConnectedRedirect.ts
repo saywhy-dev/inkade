@@ -1,5 +1,5 @@
-import { useRouter, type Href } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useIsFocused, useRouter, type Href } from "expo-router";
+import { useEffect, useRef } from "react";
 import { consumePendingDeepLink } from "./pending-deep-link.ts";
 
 /**
@@ -8,26 +8,20 @@ import { consumePendingDeepLink } from "./pending-deep-link.ts";
  */
 export function useConnectedDeepLinkRedirect(options: {
   readonly isReady: boolean;
-  readonly preferredTarget?: string | null | undefined;
   readonly fallbackTarget?: Href | undefined;
-}): Href | null {
+}): void {
   const router = useRouter();
-  const [resolvedTarget, setResolvedTarget] = useState<Href | null>(null);
+  const focused = useIsFocused();
   const didRedirectRef = useRef(false);
   const fallback = options.fallbackTarget ?? "/(tabs)/daily";
 
   useEffect(() => {
     if (!options.isReady) {
       didRedirectRef.current = false;
-      setResolvedTarget(null);
       return;
     }
-    if (didRedirectRef.current) return;
+    if (!focused || didRedirectRef.current) return;
     didRedirectRef.current = true;
-    const target: Href = options.preferredTarget ?? consumePendingDeepLink() ?? fallback;
-    setResolvedTarget(target);
-    router.replace(target);
-  }, [fallback, options.isReady, options.preferredTarget, router]);
-
-  return resolvedTarget;
+    router.replace(consumePendingDeepLink() ?? fallback);
+  }, [fallback, focused, options.isReady, router]);
 }

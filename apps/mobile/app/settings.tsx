@@ -1,10 +1,10 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { router, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MobileHeader, MobileScreen, ScrollEdgeMask } from "../src/components/native/index.ts";
 import { SettingsHubContent } from "../src/features/settings/SettingsHubContent.tsx";
-import { navigateSettingsBack } from "../src/features/settings/SettingsSubScreenShell.tsx";
+import { navigateBackOrFallback } from "../src/navigation/mobile-navigation.ts";
 import { resolveSettingsRouteFromSection } from "../src/features/settings/settings-helpers.ts";
 import { useRequireMobileConnection } from "../src/shell/useRequireMobileConnection.tsx";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
@@ -14,6 +14,7 @@ function firstParam(raw: string | string[] | undefined): string | undefined {
 }
 
 export default function NativeSettingsScreen(): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
@@ -31,7 +32,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
     lastForwardedRef.current = initialSection;
     const route = resolveSettingsRouteFromSection(initialSection);
     if (route) router.push(route);
-  }, [initialSection]);
+  }, [router, initialSection]);
 
   if (connectionGate) return connectionGate;
 
@@ -40,7 +41,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
       <MobileHeader
         variant="detail"
         title={t("mobile.settings.title")}
-        onBack={() => navigateSettingsBack("/(tabs)/daily")}
+        onBack={() => navigateBackOrFallback(router)}
         bordered={scrolled}
       />
 

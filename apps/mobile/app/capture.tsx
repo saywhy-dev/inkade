@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo } from "react";
 import { navigateBackOrFallback } from "../src/navigation/mobile-navigation.ts";
 import { StyleSheet, View } from "react-native";
@@ -73,6 +73,7 @@ function CaptureBottomOverlay({
 export default function CaptureModalScreen({
   mediaAdapter,
 }: CaptureModalScreenProps = {}): React.ReactElement {
+  const router = useRouter();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const connection = useAppStore((s) => s.connection);
@@ -91,11 +92,11 @@ export default function CaptureModalScreen({
     if (connection.status === "unconfigured" || connection.status === "error") {
       router.replace("/connect");
     }
-  }, [connection.status]);
+  }, [router, connection.status]);
 
   const dismissCapture = useCallback((): void => {
     navigateBackOrFallback(router, "/(tabs)/daily");
-  }, []);
+  }, [router]);
 
   const submission = useCaptureSubmission(
     {

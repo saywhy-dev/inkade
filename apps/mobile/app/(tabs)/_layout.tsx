@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Redirect, router, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
+import { Redirect, useRouter, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Keyboard, StyleSheet, View } from "react-native";
@@ -36,6 +36,7 @@ const TAB_ROUTES: Readonly<
 };
 
 function ConnectedMobileTabsLayout(): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
@@ -75,7 +76,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
       if (tab === activeTab) return;
       router.navigate(TAB_ROUTES[tab]);
     },
-    [activeTab],
+    [router, activeTab],
   );
 
   const handlePressCapture = useCallback(() => {
@@ -84,11 +85,11 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
       return;
     }
     router.push("/capture");
-  }, [activeTab]);
+  }, [router, activeTab]);
 
   const handleLongPressCapture = useCallback(() => {
     router.push("/capture?target=daily");
-  }, []);
+  }, [router]);
 
   const dockOverlay = (
     <FloatingCapsuleTabBar

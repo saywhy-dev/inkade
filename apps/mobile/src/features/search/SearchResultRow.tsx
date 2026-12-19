@@ -1,6 +1,6 @@
 import { formatRelativeTime, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -37,6 +37,7 @@ export function SearchResultRow({
   onOpen,
   onPressIn,
 }: SearchResultRowProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const prefetchDocument = usePrefetchMobileDocument();

@@ -28,7 +28,7 @@ import {
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import { navigateToTab } from "../navigation/mobile-navigation.ts";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -526,6 +526,7 @@ export function useDocumentActions({
   onNavigateBack,
   onNavigateToDocument,
 }: UseDocumentActionsParams) {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const sdkCtx = useOptionalInkadeSdkContext();
   const syncCtx = useOptionalSyncEngine();
@@ -547,7 +548,7 @@ export function useDocumentActions({
       }
       router.push(`/doc/${encodeURIComponent(targetId)}`);
     },
-    [hapticsEnabled, onNavigateToDocument],
+    [router, hapticsEnabled, onNavigateToDocument],
   );
 
   const handleNavigateWikilink = useCallback(
@@ -630,7 +631,7 @@ export function useDocumentActions({
       if (payload.query?.trim()) params.query = payload.query.trim();
       navigateToTab(router, "library", params);
     },
-    [hapticsEnabled],
+    [router, hapticsEnabled],
   );
 
   return {

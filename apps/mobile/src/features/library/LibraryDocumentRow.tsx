@@ -34,7 +34,7 @@ import { StarIcon } from "@solar-icons/react-native/linear/star";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import { TagIcon } from "@solar-icons/react-native/linear/tag";
 import { TestTubeIcon } from "@solar-icons/react-native/linear/test-tube";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -237,6 +237,7 @@ export function LibraryDocumentRow({
   hasTasks = false,
   onPressIn,
 }: LibraryDocumentRowProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const prefetchDocument = usePrefetchMobileDocument();

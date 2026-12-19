@@ -12,7 +12,7 @@ import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calen
 import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { PenIcon } from "@solar-icons/react-native/linear/pen";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
@@ -64,6 +64,7 @@ function ProjectTasksTabContent({
   readonly projectId: ProjectId;
   readonly onToggleTask: (task: TaskRecord) => void;
 }): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
 
@@ -114,6 +115,7 @@ function ProjectTasksTabContent({
 export function MobileProjectDetailScreen({
   projectId,
 }: MobileProjectDetailScreenProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const isConnected = useAppStore((s) => s.connection.status === "connected");

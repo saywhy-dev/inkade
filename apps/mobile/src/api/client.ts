@@ -1,7 +1,6 @@
 import { t as inkadeT } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
 import type { SyncEngine } from "@inkade/sync-engine";
-import { router } from "expo-router";
 import * as Network from "expo-network";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
@@ -167,11 +166,6 @@ export async function discardMobileDeadLetterMutation(
   return true;
 }
 
-/**
- * Signs out of the current mobile server session: performs bounded server-side revocation, clears
- * stored credentials and all user-scoped KV/SQLite/WebView/query caches, resets store state + toast
- * timers, navigates to `/connect`, and shows a strictly honest remote-state message.
- */
 function resolveSignOutToastTone(outcome: SignOutOutcome): "error" | "success" | "warning" {
   if (!outcome.localCleared && outcome.remoteStatus !== "blocked_unsynced") {
     return "error";
@@ -179,8 +173,9 @@ function resolveSignOutToastTone(outcome: SignOutOutcome): "error" | "success" |
   return outcome.remoteStatus === "revoked" ? "success" : "warning";
 }
 
-async function signOutMobileSession(
-  onSignedOut: () => void = () => router.replace("/connect"),
+/** Blocked sign-out keeps local work and offers to flush; only local clearance invokes the caller. */
+export async function requestInteractiveMobileSignOut(
+  onSignedOut: () => void,
   options?: SignOutMobileSessionOptions,
 ): Promise<SignOutOutcome> {
   const outcome = await executeSignOutMobileSession(onSignedOut, options);
@@ -200,18 +195,6 @@ async function signOutMobileSession(
     6_000,
   );
   return outcome;
-}
-
-/**
- * Interactive sign-out shared by Settings and shell flows. When unsynced local work blocks the
- * exit, nothing is cleared; a warning toast offers one-tap queue flush and callers may present a
- * `ConfirmActionSheet` to force-discard and sign out anyway.
- */
-export async function requestInteractiveMobileSignOut(
-  onSignedOut?: () => void,
-  options?: SignOutMobileSessionOptions,
-): Promise<SignOutOutcome> {
-  return signOutMobileSession(onSignedOut, options);
 }
 
 /**

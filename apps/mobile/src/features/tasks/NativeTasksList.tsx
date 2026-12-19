@@ -1,5 +1,5 @@
 import type { AdeThreadBinding, EntityCommentId, ProjectId, SpaceId, TaskId } from "@inkade/core";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTabDockBottomPadding } from "../../components/native/index.ts";
@@ -38,6 +38,7 @@ export function NativeTasksList({
   showInlineControls = true,
   onDetailClosed,
 }: NativeTasksListProps): React.ReactElement {
+  const router = useRouter();
   const { theme } = useMobileTheme();
   const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
   const connection = useAppStore((s) => s.connection);
@@ -86,7 +87,7 @@ export function NativeTasksList({
     setSelectedTaskId(null);
     setFocusedCommentId(null);
     navigateToTab(router, "inbox", { threadId: binding.id });
-  }, []);
+  }, [router]);
 
   const handleCloseDetail = useCallback(() => {
     setSelectedTaskId(null);

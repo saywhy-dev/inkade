@@ -156,6 +156,21 @@ async function renderTabsLayout(
 }
 
 describe("Mobile tabs capture FAB — real production entry (P2-29)", () => {
+  test("after remount the visible tab bar routes once per action without the global bridge", async () => {
+    const previous = await renderTabsLayout();
+    await previous.unmount();
+    activeScreen = null;
+    const current = await renderTabsLayout();
+    await current.press(current.getByTestId("tab-btn-inbox"));
+    expect(current.routerCalls).toEqual([]);
+    await current.press(current.getByTestId("tab-btn-library"));
+    await current.press(current.getByTestId(CAPTURE_FAB_TEST_ID));
+    expect(current.routerCalls).toEqual([
+      { method: "navigate", target: "/(tabs)/library" },
+      { method: "push", target: "/capture" },
+    ]);
+  });
+
   test("real tabs layout renders tabs-capture-fab on eligible tabs and on daily", async () => {
     const screen = await renderTabsLayout();
     const fab = screen.getByTestId(CAPTURE_FAB_TEST_ID);

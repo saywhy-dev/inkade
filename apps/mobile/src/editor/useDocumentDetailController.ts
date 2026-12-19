@@ -7,7 +7,7 @@ import type {
 import { useOptionalSyncEngine } from "@inkade/sdk/react";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
-import { router, usePreventRemove } from "expo-router";
+import { useRouter, usePreventRemove } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { prefetchMobileDocumentFromReplica } from "../lib/mobile-doc-prefetch.ts";
 import { useAppStore } from "../store/app-store.ts";
@@ -48,6 +48,7 @@ export function useDocumentDetailController(
   initialReviewDiff?: boolean,
   initialPage?: number,
 ) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
   const connectionStatus = useAppStore((s) => s.connection.status);
@@ -230,6 +231,7 @@ export function useDocumentDetailController(
       router.setParams({ docId: targetId, mode: "read", nodeId: "", commentId: "", page: "" });
     },
     [
+      router,
       activeDocumentId,
       chrome.mode,
       documentId,
@@ -293,6 +295,7 @@ export function useDocumentDetailController(
       });
     })();
   }, [
+    router,
     documentId,
     flushDraftBeforeDocumentSwitch,
     initialCommentId,

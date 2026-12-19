@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CompassIcon } from "@solar-icons/react-native/linear/compass";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -16,6 +16,7 @@ import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
  * return safely to the previous screen or unwind to Library.
  */
 export default function NotFoundScreen(): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
 
