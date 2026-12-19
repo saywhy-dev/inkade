@@ -1,20 +1,24 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
   type InkadeEvent,
   type InkadeMcpToolName,
+  type InkadeToolArgsMap,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createCommandPipeline } from "../application/command-pipeline.ts";
 import { createExecutionContext, type AuditSink, type ExecutionContext } from "../application/execution-context.ts";
 import { createPostCommitQueue } from "../application/post-commit.ts";
+import { AuditService } from "../services/audit-service.ts";
 import { fixtureRegistry } from "../test/command-pipeline-fixture.ts";
 import {
   createTestApp,
   makeOwnerPrincipal,
   registerAutoCleanup,
 } from "../test/harness.ts";
-import { createAdeWakeHandlers } from "./handlers/ade-wake.ts";
+import { createAdeWakeHandlers, createPollWakeEventsSplitHandler, type PreparedMcpPollWakeEvents } from "./handlers/ade-wake.ts";
+import { createClipUrlSplitHandler, type PreparedMcpClipUrl } from "./handlers/docs-packs.ts";
 import {
   createMcpToolCommand,
   resolveMcpToolWritePlan,
@@ -126,48 +130,54 @@ describe("MCP write-plan classification", () => {
   });
 });
 
-describe("MCP lock-free prepare hands the pipeline context to the handler", () => {
+describe("MCP lock-free prepare/commit split hands pipeline context and commits audit atomically", () => {
   const fixtures = fixtureRegistry();
 
-  test("LOCK_FREE_HANDLER_TOOLS keep the boundary post-commit queue, the ingress and the shared sink", async () => {
+  test("split commands run prepare outside tx and commit inside tx with shared sink and queue", async () => {
     for (const tool of LOCK_FREE_TOOLS) {
       const f = await fixtures.next();
       const sink: AuditSink = {};
       const execCtx = createExecutionContext({ transport: "mcp", auditSink: sink });
-      const handlerCtxs: ExecutionContext[] = [];
+      const phases: Array<{ readonly phase: "prepare" | "commit"; readonly inTx: boolean; readonly ctx: ExecutionContext }> = [];
       const cleaned: string[] = [];
-      const command = createMcpToolCommand<{ readonly url: string }>({
+      const command = createMcpToolCommand<{ readonly url: string }, { readonly token: string }>({
         toolName: tool,
         plan: resolveMcpToolWritePlan(tool, {}, baseMutating(tool)),
         auditTarget: { spaceId: null, documentId: null, artifactId: null },
-        invoke: (_input, handlerCtx) => {
-          handlerCtxs.push(handlerCtx);
-          handlerCtx.postCommit?.enqueueCleanup("handler-effect", () => {
-            cleaned.push(tool);
-          });
-          return Promise.resolve({ tool });
+        invoke: () => Promise.reject(new Error("invoke must not run when split is provided")),
+        split: {
+          prepare: (_input, prepareCtx) => {
+            phases.push({ phase: "prepare", inTx: f.sqlite.inTransaction, ctx: prepareCtx });
+            return { token: `prepared:${tool}` };
+          },
+          commit: (_input, prepared, commitCtx) => {
+            phases.push({ phase: "commit", inTx: f.sqlite.inTransaction, ctx: commitCtx });
+            commitCtx.postCommit?.enqueueCleanup("handler-effect", () => {
+              cleaned.push(prepared.token);
+            });
+            return Promise.resolve({ tool, token: prepared.token });
+          },
         },
-        // Mirrors `mcp/server.ts`: `runAudited` closes over the pre-pipeline execution context.
-        runAudited: async (execute) => await execute(execCtx),
       });
 
       const result = await f.pipeline.run(command, f.principal, { url: "https://example.com/a" }, execCtx);
 
-      expect(result).toEqual({ tool });
-      expect(handlerCtxs).toHaveLength(1);
-      const handlerCtx = handlerCtxs[0];
-      // The handler writes into the pipeline's own boundary queue (the caller's ctx has none), and
-      // that queue is live: its cleanup flushes exactly once the command commits.
+      expect(result).toEqual({ tool, token: `prepared:${tool}` });
+      expect(phases.map((p) => ({ phase: p.phase, inTx: p.inTx }))).toEqual([
+        { phase: "prepare", inTx: false },
+        { phase: "commit", inTx: true },
+      ]);
       expect(execCtx.postCommit).toBeUndefined();
-      expect(handlerCtx?.postCommit).toBeDefined();
-      expect(handlerCtx?.commandTransport).toBe("mcp");
-      // Same sink object as `runAudited`: `sink.recorded` propagates, so no double audit row.
-      expect(handlerCtx?.auditSink).toBe(sink);
-      expect(cleaned).toEqual([tool]);
+      expect(phases[0]?.ctx.postCommit).toBeDefined();
+      expect(phases[1]?.ctx.postCommit).toBe(phases[0]?.ctx.postCommit);
+      expect(phases[1]?.ctx.commandTransport).toBe("mcp");
+      expect(phases[0]?.ctx.auditSink).toBe(sink);
+      expect(phases[1]?.ctx.auditSink).toBe(sink);
+      expect(cleaned).toEqual([`prepared:${tool}`]);
     }
   });
 
-  test("a nested lock-free handler hands effects to its caller without draining the batch", async () => {
+  test("a nested lock-free split handler hands effects to its caller without draining the batch", async () => {
     const f = await fixtures.next();
     const queue = createPostCommitQueue();
     const execCtx = createExecutionContext({
@@ -175,24 +185,27 @@ describe("MCP lock-free prepare hands the pipeline context to the handler", () =
       commandTransport: "mcp",
       postCommit: queue,
     });
-    const handlerCtxs: ExecutionContext[] = [];
-    const command = createMcpToolCommand<{ readonly url: string }>({
+    const commitCtxs: ExecutionContext[] = [];
+    const command = createMcpToolCommand<{ readonly url: string }, { readonly ok: boolean }>({
       toolName: "clip_url",
       plan: resolveMcpToolWritePlan("clip_url", {}, baseMutating("clip_url")),
       auditTarget: { spaceId: null, documentId: null, artifactId: null },
-      invoke: (_input, handlerCtx) => {
-        handlerCtxs.push(handlerCtx);
-        handlerCtx.postCommit?.enqueueCleanup("test.mcp", () => undefined);
-        return Promise.resolve({ ok: true });
+      invoke: () => Promise.reject(new Error("invoke must not run when split is provided")),
+      split: {
+        prepare: () => ({ ok: true }),
+        commit: (_input, prepared, commitCtx) => {
+          commitCtxs.push(commitCtx);
+          commitCtx.postCommit?.enqueueCleanup("test.mcp", () => undefined);
+          return Promise.resolve({ ok: prepared.ok });
+        },
       },
-      runAudited: async (execute) => await execute(execCtx),
     });
 
     await f.pipeline.run(command, f.principal, { url: "https://example.com/b" }, execCtx);
 
-    expect(handlerCtxs[0]?.postCommit).not.toBe(queue);
+    expect(commitCtxs[0]?.postCommit).not.toBe(queue);
     expect(queue.pendingCounts().cleanups).toBe(1);
-    expect(handlerCtxs[0]?.commandTransport).toBe("mcp");
+    expect(commitCtxs[0]?.commandTransport).toBe("mcp");
   });
 
   test("a non-lock-free handler stays on the commit path with the pipeline context", async () => {
@@ -207,7 +220,6 @@ describe("MCP lock-free prepare hands the pipeline context to the handler", () =
         handlerCtxs.push(handlerCtx);
         return Promise.resolve({ ok: true });
       },
-      runAudited: async (execute) => await execute(execCtx),
     });
 
     await f.pipeline.run(command, f.principal, { title: "commit path" }, execCtx);
@@ -225,7 +237,6 @@ describe("MCP lock-free prepare hands the pipeline context to the handler", () =
       plan: resolveMcpToolWritePlan("get_thread_binding", { consumeSteering: true }, false),
       auditTarget: { spaceId: null, documentId: null, artifactId: null },
       invoke: () => Promise.resolve(withMcpSyncMutationFlag({ binding: { id: "tb_empty" } }, false)),
-      runAudited: async (execute) => await execute(execCtx),
     });
 
     const result = await f.pipeline.run(
@@ -238,6 +249,249 @@ describe("MCP lock-free prepare hands the pipeline context to the handler", () =
     expect(result).toEqual({ binding: { id: "tb_empty" } });
     expect(Object.keys(result)).toEqual(["binding"]);
     expect(f.published.filter((e) => e.type === "sync.poke")).toHaveLength(0);
+  });
+
+  test("MCP clip_url prepares lock-free with zero DB writes and commits doc + audit atomically", async () => {
+    const harness = await createTestApp({ prefix: "inkade-mcp-clip-split-", inMemory: true });
+    const { kernel, services, sseHub } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const initialDocsTotal = (await services.document.listDocumentsPage(owner, { limit: 10 })).total;
+    const prepareSpy = spyOn(services.clipper, "prepareClipIngest").mockImplementation(() => {
+      expect(kernel.tx.isInTransaction()).toBe(false);
+      return Promise.resolve({
+        targetSpaceId: DEFAULT_SPACE_IDS.research,
+        tags: ["clipped"],
+        title: "Prepared Clip Title",
+        markdown: "# Prepared Clip",
+        finalUrl: "https://example.com/prepared-clip",
+        sourceMeta: { extractor: "test" },
+        snapshotBytes: undefined,
+        images: [],
+        coverImageUrl: undefined,
+      });
+    });
+    const commitSpy = spyOn(services.clipper, "commitClipIngest");
+    const split = createClipUrlSplitHandler({ services, kernel, activeToolsets: [] });
+    const args: InkadeToolArgsMap["clip_url"] = {
+      url: "https://example.com/prepared-clip",
+      spaceId: DEFAULT_SPACE_IDS.research,
+      tags: ["clipped"],
+      mirrorImages: false,
+      saveHtmlSnapshot: false,
+    };
+
+    try {
+      // 1) In-tx audit failure rolls back both clipped document and audit row
+      const failingAudit = new AuditService(kernel);
+      failingAudit.recordPrincipalEvent = () => Promise.reject(new Error("clip audit boom"));
+      const failingPipeline = createCommandPipeline({ kernel, sseHub, auditService: failingAudit });
+      const failingSink: AuditSink = {};
+      const clipErr = await failingPipeline
+        .run(
+          createMcpToolCommand<InkadeToolArgsMap["clip_url"], PreparedMcpClipUrl>({
+            toolName: "clip_url",
+            plan: resolveMcpToolWritePlan("clip_url", args, baseMutating("clip_url")),
+            auditTarget: { spaceId: DEFAULT_SPACE_IDS.research, documentId: null, artifactId: null },
+            invoke: () => Promise.reject(new Error("invoke must not run")),
+            split: {
+              prepare: (input, ctx) => split.prepare(owner, input, ctx),
+              commit: (input, prepared, ctx) => {
+                expect(kernel.tx.isInTransaction()).toBe(true);
+                return split.commit(owner, input, prepared, ctx);
+              },
+            },
+          }),
+          owner,
+          args,
+          createExecutionContext({ transport: "mcp", commandTransport: "mcp", auditSink: failingSink }),
+          { action: "clip_url" },
+        )
+        .then(
+          () => {
+            throw new Error("Expected clip_url audit failure to reject");
+          },
+          (err: unknown) => err,
+        );
+      expect(clipErr instanceof Error ? clipErr.message : String(clipErr)).toContain("clip audit boom");
+      expect(prepareSpy).toHaveBeenCalledTimes(1);
+      expect(commitSpy).toHaveBeenCalledTimes(1);
+      expect(failingSink.recorded).toBe(true);
+      const afterRollbackDocs = await services.document.listDocumentsPage(owner, { limit: 10 });
+      expect(afterRollbackDocs.total).toBe(initialDocsTotal);
+      expect(afterRollbackDocs.documents.some((d) => d.title === "Prepared Clip Title")).toBe(false);
+      expect(
+        (await kernel.syncAudit.listAuditLogs(owner.workspaceId, { limit: 20 })).filter(
+          (row) => row.action === "clip_url",
+        ),
+      ).toHaveLength(0);
+
+      // 2) Normal commit persists doc + allowed audit row atomically with stamped documentId
+      const okSink: AuditSink = {};
+      await services.commandPipeline.run(
+        createMcpToolCommand<InkadeToolArgsMap["clip_url"], PreparedMcpClipUrl>({
+          toolName: "clip_url",
+          plan: resolveMcpToolWritePlan("clip_url", args, baseMutating("clip_url")),
+          auditTarget: { spaceId: DEFAULT_SPACE_IDS.research, documentId: null, artifactId: null },
+          invoke: () => Promise.reject(new Error("invoke must not run")),
+          split: {
+            prepare: (input, ctx) => split.prepare(owner, input, ctx),
+            commit: (input, prepared, ctx) => {
+              expect(kernel.tx.isInTransaction()).toBe(true);
+              return split.commit(owner, input, prepared, ctx);
+            },
+          },
+        }),
+        owner,
+        args,
+        createExecutionContext({ transport: "mcp", commandTransport: "mcp", auditSink: okSink }),
+        { action: "clip_url" },
+      );
+      const docs = await services.document.listDocumentsPage(owner, { limit: 10 });
+      expect(docs.total).toBe(initialDocsTotal + 1);
+      const clippedDoc = docs.documents.find((d) => d.title === "Prepared Clip Title");
+      expect(clippedDoc).toBeDefined();
+      const logs = (await kernel.syncAudit.listAuditLogs(owner.workspaceId, { limit: 20 })).filter(
+        (row) => row.action === "clip_url",
+      );
+      expect(logs).toHaveLength(1);
+      expect(logs[0]?.decision).toBe("allowed");
+      expect(logs[0]?.documentId).toBe(clippedDoc?.id ?? null);
+      expect(okSink.recorded).toBe(true);
+    } finally {
+      prepareSpy.mockRestore();
+      commitSpy.mockRestore();
+    }
+  });
+
+  test("MCP poll_wake_events waits with zero DB writes in prepare and commits claim + audit atomically", async () => {
+    const harness = await createTestApp({ prefix: "inkade-mcp-wake-split-", inMemory: true });
+    const { kernel, services, sseHub, sqlite } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const doc = await services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "MCP wake split doc",
+      contentMarkdown: "body",
+    });
+    const staleWake = await services.wake.enqueueWake(owner, {
+      target: { entityType: "document", entityId: doc.id },
+      reason: "task_delegated",
+      summary: "stale wake",
+      messageText: "stale",
+    });
+    expect(staleWake).not.toBeNull();
+    sqlite
+      .query("UPDATE thread_wake_events SET created_at = ? WHERE id = ?")
+      .run(new Date(Date.now() - 8 * 24 * 60 * 60 * 1_000).toISOString(), staleWake!.id);
+    const freshWake = await services.wake.enqueueWake(owner, {
+      target: { entityType: "document", entityId: doc.id },
+      reason: "task_delegated",
+      summary: "fresh wake",
+      messageText: "fresh",
+    });
+    expect(freshWake).not.toBeNull();
+
+    const expireSpy = spyOn(kernel.object, "expireStalePendingWakeEvents");
+    const claimSpy = spyOn(kernel.object, "claimPendingWakeEvents");
+    const split = createPollWakeEventsSplitHandler({ services, kernel, activeToolsets: [] });
+    const args: InkadeToolArgsMap["poll_wake_events"] = {
+      timeoutMs: 200,
+      limit: 10,
+      markDelivered: true,
+    };
+
+    try {
+      // 1) In-tx audit failure rolls back stale expiration, wake claim, and audit row
+      const failingAudit = new AuditService(kernel);
+      failingAudit.recordPrincipalEvent = () => Promise.reject(new Error("wake audit boom"));
+      const failingPipeline = createCommandPipeline({ kernel, sseHub, auditService: failingAudit });
+      const failingSink: AuditSink = {};
+      const wakeErr = await failingPipeline
+        .run(
+          createMcpToolCommand<InkadeToolArgsMap["poll_wake_events"], PreparedMcpPollWakeEvents>({
+            toolName: "poll_wake_events",
+            plan: resolveMcpToolWritePlan("poll_wake_events", args, baseMutating("poll_wake_events")),
+            auditTarget: { spaceId: null, documentId: null, artifactId: null },
+            invoke: () => Promise.reject(new Error("invoke must not run")),
+            split: {
+              prepare: async (input, ctx) => {
+                expect(kernel.tx.isInTransaction()).toBe(false);
+                const prepared = await split.prepare(owner, input, ctx);
+                expect(expireSpy).toHaveBeenCalledTimes(0);
+                expect(claimSpy).toHaveBeenCalledTimes(0);
+                return prepared;
+              },
+              commit: (input, prepared, ctx) => {
+                expect(kernel.tx.isInTransaction()).toBe(true);
+                return split.commit(owner, input, prepared, ctx);
+              },
+            },
+          }),
+          owner,
+          args,
+          createExecutionContext({ transport: "mcp", commandTransport: "mcp", auditSink: failingSink }),
+          { action: "poll_wake_events" },
+        )
+        .then(
+          () => {
+            throw new Error("Expected poll_wake_events audit failure to reject");
+          },
+          (err: unknown) => err,
+        );
+      expect(wakeErr instanceof Error ? wakeErr.message : String(wakeErr)).toContain("wake audit boom");
+      expect(expireSpy).toHaveBeenCalledTimes(1);
+      expect(claimSpy).toHaveBeenCalledTimes(1);
+      expect(failingSink.recorded).toBe(true);
+      expect((await kernel.object.getWakeEventById(owner.workspaceId, staleWake!.id))?.deliveryStatus).toBe("pending");
+      expect((await kernel.object.getWakeEventById(owner.workspaceId, freshWake!.id))?.deliveryStatus).toBe("pending");
+      expect(
+        (await kernel.syncAudit.listAuditLogs(owner.workspaceId, { limit: 20 })).filter(
+          (row) => row.action === "poll_wake_events",
+        ),
+      ).toHaveLength(0);
+
+      // 2) Normal commit expires stale, claims fresh wake, and records allowed audit row atomically
+      expireSpy.mockClear();
+      claimSpy.mockClear();
+      const okSink: AuditSink = {};
+      const result = await services.commandPipeline.run(
+        createMcpToolCommand<InkadeToolArgsMap["poll_wake_events"], PreparedMcpPollWakeEvents>({
+          toolName: "poll_wake_events",
+          plan: resolveMcpToolWritePlan("poll_wake_events", args, baseMutating("poll_wake_events")),
+          auditTarget: { spaceId: null, documentId: null, artifactId: null },
+          invoke: () => Promise.reject(new Error("invoke must not run")),
+          split: {
+            prepare: async (input, ctx) => {
+              expect(kernel.tx.isInTransaction()).toBe(false);
+              const prepared = await split.prepare(owner, input, ctx);
+              expect(expireSpy).toHaveBeenCalledTimes(0);
+              expect(claimSpy).toHaveBeenCalledTimes(0);
+              return prepared;
+            },
+            commit: (input, prepared, ctx) => {
+              expect(kernel.tx.isInTransaction()).toBe(true);
+              return split.commit(owner, input, prepared, ctx);
+            },
+          },
+        }),
+        owner,
+        args,
+        createExecutionContext({ transport: "mcp", commandTransport: "mcp", auditSink: okSink }),
+        { action: "poll_wake_events" },
+      );
+      expect((result.wakes as Array<{ id: string }>).map((w) => w.id)).toEqual([freshWake!.id]);
+      expect((await kernel.object.getWakeEventById(owner.workspaceId, staleWake!.id))?.deliveryStatus).not.toBe("pending");
+      expect((await kernel.object.getWakeEventById(owner.workspaceId, freshWake!.id))?.deliveryStatus).toBe("delivered");
+      const wakeLogs = (await kernel.syncAudit.listAuditLogs(owner.workspaceId, { limit: 20 })).filter(
+        (row) => row.action === "poll_wake_events",
+      );
+      expect(wakeLogs).toHaveLength(1);
+      expect(wakeLogs[0]?.decision).toBe("allowed");
+      expect(okSink.recorded).toBe(true);
+    } finally {
+      expireSpy.mockRestore();
+      claimSpy.mockRestore();
+    }
   });
 
   test("MCP get_thread_binding suppresses sync.poke on empty consumeSteering and emits entity.changed outside tx", async () => {
@@ -279,7 +533,6 @@ describe("MCP lock-free prepare hands the pipeline context to the handler", () =
         plan: resolveMcpToolWritePlan("get_thread_binding", args, false),
         auditTarget: { spaceId: doc.spaceId, documentId: doc.id, artifactId: null },
         invoke: (input, ctx) => handlers.get_thread_binding(owner, input, ctx),
-        runAudited: async (execute) => await execute(execCtx),
       });
       return services.commandPipeline.run(command, owner, args, execCtx);
     };

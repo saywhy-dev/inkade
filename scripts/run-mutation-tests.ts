@@ -167,6 +167,16 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     sampleLimit: 60,
   },
   {
+    file: "apps/server/src/application/audit-runner.ts",
+    tests: [
+      "apps/server/src/application/audit-runner.test.ts",
+      "apps/server/src/application/command-pipeline.test.ts",
+      "apps/server/src/mcp/tool-command.test.ts",
+    ],
+    minKillRatePct: 85, tier: "core",
+    sampleLimit: 60,
+  },
+  {
     file: "packages/sync-engine/src/core/namespace.ts",
     tests: ["packages/sync-engine/src/core/engine.test.ts"],
     minKillRatePct: 85, tier: "core",

@@ -43,9 +43,17 @@ import {
 } from "./errors.ts";
 import { createMcpToolHandlers } from "./handlers.ts";
 import {
+  createPollWakeEventsSplitHandler,
+  type PreparedMcpPollWakeEvents,
+} from "./handlers/ade-wake.ts";
+import {
+  createClipUrlSplitHandler,
+  type PreparedMcpClipUrl,
+} from "./handlers/docs-packs.ts";
+import {
   createMcpToolCommand,
   resolveMcpToolWritePlan,
-  type McpAuditRunner,
+  type McpToolCommandSplit,
 } from "./handlers/tool-command.ts";
 import {
   McpAppsCardStore,
@@ -117,11 +125,14 @@ export function createInkadeMcpServer(
     { instructions: INKADE_MCP_INSTRUCTIONS },
   );
 
-  const handlers = createMcpToolHandlers({
+  const toolDeps = {
     services,
     kernel: deps.kernel,
     activeToolsets,
-  });
+  };
+  const handlers = createMcpToolHandlers(toolDeps);
+  const clipUrlSplit = createClipUrlSplitHandler(toolDeps);
+  const pollWakeSplit = createPollWakeEventsSplitHandler(toolDeps);
   const piggybackWakeCommand = createPiggybackWakeCommand(services.wake);
 
   const sseTargetDeps = {
@@ -185,7 +196,7 @@ export function createInkadeMcpServer(
       ...(deps.bridgeContext ? { bridgeContext: deps.bridgeContext } : {}),
       auditSink: sink,
     });
-    const runAudited: McpAuditRunner = (execute) =>
+    const runAudited = <T>(execute: (ctx: ExecutionContext) => Promise<T>): Promise<T> =>
       runAuditedUseCase(
         {
           auditService: services.audit,
@@ -210,19 +221,55 @@ export function createInkadeMcpServer(
       ) => Promise<Record<string, unknown>>;
       const invoke = (input: InkadeToolArgsMap[K], effectiveCtx: ExecutionContext) =>
         handler(principal, input, effectiveCtx, signal);
+      const split: McpToolCommandSplit<InkadeToolArgsMap[K], unknown> | undefined =
+        toolName === "clip_url"
+          ? {
+              prepare: (input, effectiveCtx) =>
+                clipUrlSplit.prepare(
+                  principal,
+                  input as InkadeToolArgsMap["clip_url"],
+                  effectiveCtx,
+                ),
+              commit: (input, prepared, effectiveCtx) =>
+                clipUrlSplit.commit(
+                  principal,
+                  input as InkadeToolArgsMap["clip_url"],
+                  prepared as PreparedMcpClipUrl,
+                  effectiveCtx,
+                ),
+            }
+          : toolName === "poll_wake_events"
+            ? {
+                prepare: (input, effectiveCtx) =>
+                  pollWakeSplit.prepare(
+                    principal,
+                    input as InkadeToolArgsMap["poll_wake_events"],
+                    effectiveCtx,
+                    signal,
+                  ),
+                commit: (input, prepared, effectiveCtx) =>
+                  pollWakeSplit.commit(
+                    principal,
+                    input as InkadeToolArgsMap["poll_wake_events"],
+                    prepared as PreparedMcpPollWakeEvents,
+                    effectiveCtx,
+                    signal,
+                  ),
+              }
+            : undefined;
 
       // Every mutating invocation (including `clip_url`'s lock-free fetch and `poll_wake_events`'
-      // long poll) enters the single write pipeline: it owns the transaction, the audit outcome and
-      // the post-commit `sync.poke` (`reason: "mcp_write"`, which restricted tokens never receive).
-      // Pure reads and read-only subactions (`manage_task(get)`, …) stay on the audited read path.
+      // read-only long poll) enters the single write pipeline: it owns the transaction, the in-tx
+      // principal audit outcome and the post-commit `sync.poke` (`reason: "mcp_write"`, which
+      // restricted tokens never receive). Pure reads and read-only subactions stay on `runAudited`.
       const rawResult = writePlan.throughPipeline
         ? await services.commandPipeline.run(
-            createMcpToolCommand<InkadeToolArgsMap[K]>({
+            createMcpToolCommand<InkadeToolArgsMap[K], unknown>({
               toolName,
               plan: writePlan,
               auditTarget: targetIds,
               invoke,
-              runAudited,
+              split,
             }),
             principal,
             parsedArgs,

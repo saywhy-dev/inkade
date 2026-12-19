@@ -1,4 +1,12 @@
-import { InkadeError, manageThreadBindingStrictSchema } from "@inkade/core";
+import {
+  InkadeError,
+  manageThreadBindingStrictSchema,
+  type InkadeToolArgsMap,
+  type InkadeToolOutputMap,
+  type PollWakeEventsInput,
+} from "@inkade/core";
+import type { ExecutionContext } from "../../application/execution-context.ts";
+import type { Principal } from "../../types.ts";
 import {
   projectRequestHumanDecisionResultForMcp,
   projectViewerContextForMcp,
@@ -8,6 +16,70 @@ import { projectThreadBindingForMcp } from "../projections-entities.ts";
 import { resolveSpaceRefForMcp } from "../resolvers.ts";
 import { withMcpSyncMutationFlag } from "./tool-command.ts";
 import type { McpToolExecutionDeps, McpToolHandlerMap } from "./types.ts";
+
+function resolveEffectivePollWakeArgs(
+  args: InkadeToolArgsMap["poll_wake_events"],
+  ctx: ExecutionContext,
+): PollWakeEventsInput {
+  return {
+    ...args,
+    adeKind: args.adeKind ?? ctx.bridgeContext?.host,
+    externalThreadId: args.externalThreadId ?? ctx.bridgeContext?.sessionId,
+    workspacePath: args.workspacePath ?? ctx.bridgeContext?.workspacePath,
+  };
+}
+
+export interface PreparedMcpPollWakeEvents {
+  readonly effectiveArgs: PollWakeEventsInput;
+}
+
+/**
+ * Lock-free read-only `waitForWakeCandidates` + short transactional `pollWakeEvents` split for
+ * MCP `poll_wake_events`: zero DB writes happen during `prepare`, and stale expiration + wake claim
+ * commit atomically with the principal audit row inside `CommandPipeline`'s `kernel.withTx`.
+ */
+export function createPollWakeEventsSplitHandler(deps: McpToolExecutionDeps): {
+  readonly prepare: (
+    principal: Principal,
+    args: InkadeToolArgsMap["poll_wake_events"],
+    ctx: ExecutionContext,
+    signal?: AbortSignal,
+  ) => Promise<PreparedMcpPollWakeEvents>;
+  readonly commit: (
+    principal: Principal,
+    args: InkadeToolArgsMap["poll_wake_events"],
+    prepared: PreparedMcpPollWakeEvents,
+    ctx: ExecutionContext,
+    signal?: AbortSignal,
+  ) => Promise<InkadeToolOutputMap["poll_wake_events"]>;
+} {
+  const { services } = deps;
+  return {
+    prepare: async (principal, args, ctx, signal) => {
+      const effectiveArgs = resolveEffectivePollWakeArgs(args, ctx);
+      if (effectiveArgs.timeoutMs !== undefined && effectiveArgs.timeoutMs > 0) {
+        await services.wake.waitForWakeCandidates(
+          principal,
+          effectiveArgs,
+          signal,
+          ctx.bridgeContext,
+        );
+      }
+      return { effectiveArgs };
+    },
+    commit: async (principal, _args, { effectiveArgs }, ctx, signal) => {
+      if (signal?.aborted) {
+        return { wakes: [] };
+      }
+      const wakes = await services.wake.pollWakeEvents(
+        principal,
+        effectiveArgs,
+        ctx.bridgeContext,
+      );
+      return { wakes: wakes.map(projectWakeEventForMcp) };
+    },
+  };
+}
 
 export function createAdeWakeHandlers(
   deps: McpToolExecutionDeps,
@@ -158,12 +230,7 @@ export function createAdeWakeHandlers(
     },
 
     poll_wake_events: async (principal, args, ctx, signal) => {
-      const effectiveArgs = {
-        ...args,
-        adeKind: args.adeKind ?? ctx.bridgeContext?.host,
-        externalThreadId: args.externalThreadId ?? ctx.bridgeContext?.sessionId,
-        workspacePath: args.workspacePath ?? ctx.bridgeContext?.workspacePath,
-      };
+      const effectiveArgs = resolveEffectivePollWakeArgs(args, ctx);
       const wakes =
         effectiveArgs.timeoutMs !== undefined && effectiveArgs.timeoutMs > 0
           ? await services.wake.waitWakeEvents(principal, effectiveArgs, signal, ctx.bridgeContext)

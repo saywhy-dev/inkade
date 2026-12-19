@@ -1553,4 +1553,228 @@ describe("CommandPipeline (h) transport-vs-kernel audit and poke fidelity", () =
       expect(sink.recorded).toBe(true);
     }
   });
+
+  test("in-tx audit write failure rolls back business write and audit row without fallback duplicate", async () => {
+    const f = await fixture();
+    const auditService = new AuditService(f.kernel);
+    const originalRecord = auditService.recordPrincipalEvent.bind(auditService);
+    let callCount = 0;
+    auditService.recordPrincipalEvent = (principal, event, ctx) => {
+      callCount += 1;
+      expect(f.sqlite.inTransaction).toBe(true);
+      return originalRecord(principal, event, ctx).then(() => {
+        throw new Error("audit insert boom");
+      });
+    };
+    const pipeline = createCommandPipeline({
+      kernel: f.kernel,
+      sseHub: f.sseHub,
+      auditService,
+    });
+    const sink: AuditSink = {};
+    const execCtx = createExecutionContext({
+      transport: "rest",
+      commandTransport: "rest",
+      auditSink: sink,
+    });
+
+    const err = await rejectionOf(
+      pipeline.run(
+        f.commands.createDocument,
+        f.principal,
+        documentInput(DEFAULT_SPACE_IDS.research, { title: "audit-rollback-single" }),
+        execCtx,
+      ),
+    );
+    expect(err.message).toContain("audit insert boom");
+    expect(callCount).toBe(1);
+    expect(sink.recorded).toBe(true);
+    expect(countDocuments(f.kernel, f.workspaceId)).toBe(0);
+    expect(await auditLogsFor(f, "document.create")).toHaveLength(0);
+    expect(pokeReasons(f.published)).toEqual([]);
+  });
+
+  test("runGroup and runBulkChunked roll back all writes and allowed audits when an in-tx audit throws", async () => {
+    // runGroup: member 1 writes doc+audit, member 2 throws in audit -> all rolled back, 0 rows
+    {
+      const f = await fixture();
+      const auditService = new AuditService(f.kernel);
+      const originalRecord = auditService.recordPrincipalEvent.bind(auditService);
+      let callCount = 0;
+      auditService.recordPrincipalEvent = (principal, event, ctx) => {
+        callCount += 1;
+        expect(f.sqlite.inTransaction).toBe(true);
+        if (callCount === 2) {
+          return Promise.reject(new Error("group audit boom"));
+        }
+        return originalRecord(principal, event, ctx);
+      };
+      const pipeline = createCommandPipeline({
+        kernel: f.kernel,
+        sseHub: f.sseHub,
+        auditService,
+      });
+      const sink: AuditSink = {};
+      const execCtx = createExecutionContext({
+        transport: "rest",
+        commandTransport: "rest",
+        auditSink: sink,
+      });
+
+      const err = await rejectionOf(
+        pipeline.runGroup(
+          [
+            pipeline.groupEntry(
+              f.commands.createDocument,
+              documentInput(DEFAULT_SPACE_IDS.research, { title: "grp-1" }),
+            ),
+            pipeline.groupEntry(
+              f.commands.createDocument,
+              documentInput(DEFAULT_SPACE_IDS.research, { title: "grp-2" }),
+            ),
+          ],
+          f.principal,
+          execCtx,
+        ),
+      );
+      expect(err.message).toContain("group audit boom");
+      expect(callCount).toBe(2);
+      expect(sink.recorded).toBe(true);
+      expect(countDocuments(f.kernel, f.workspaceId)).toBe(0);
+      expect(await auditLogsFor(f, "document.create")).toHaveLength(0);
+      expect(pokeReasons(f.published)).toEqual([]);
+    }
+
+    // runBulkChunked: chunk 1 commits (doc+audit), chunk 2 fails on 2nd item audit -> chunk 2 rolls back
+    {
+      const f = await fixture();
+      const auditService = new AuditService(f.kernel);
+      const originalRecord = auditService.recordPrincipalEvent.bind(auditService);
+      let callCount = 0;
+      auditService.recordPrincipalEvent = (principal, event, ctx) => {
+        callCount += 1;
+        expect(f.sqlite.inTransaction).toBe(true);
+        if (callCount === 4) {
+          return Promise.reject(new Error("bulk audit boom"));
+        }
+        return originalRecord(principal, event, ctx);
+      };
+      const pipeline = createCommandPipeline({
+        kernel: f.kernel,
+        sseHub: f.sseHub,
+        auditService,
+      });
+      const sink: AuditSink = {};
+      const execCtx = createExecutionContext({
+        transport: "rest",
+        commandTransport: "rest",
+        auditSink: sink,
+      });
+
+      const err = await rejectionOf(
+        pipeline.runBulkChunked(
+          f.commands.createDocument,
+          f.principal,
+          ["c1-a", "c1-b", "c2-a", "c2-b"].map((title) =>
+            documentInput(DEFAULT_SPACE_IDS.research, { title }),
+          ),
+          execCtx,
+          { chunkSize: 2 },
+        ),
+      );
+      expect(err.message).toContain("bulk audit boom");
+      expect(callCount).toBe(4);
+      expect(sink.recorded).toBe(true);
+      expect(countDocuments(f.kernel, f.workspaceId)).toBe(2);
+      const logs = await auditLogsFor(f, "document.create");
+      expect(logs).toHaveLength(2);
+      expect(logs.every((row) => row.decision === "allowed")).toBe(true);
+    }
+  });
+
+  test("idempotent replay does not duplicate principal audit rows and marks sink.recorded", async () => {
+    const f = await fixture();
+    const pipeline = auditedPipeline(f);
+    const input = documentInput(DEFAULT_SPACE_IDS.research, {
+      title: "idempotent-audit",
+      idempotencyKey: "idem-audit-key-0001",
+      requestHash: "hash-audit-1",
+    });
+
+    const firstSink: AuditSink = {};
+    const first = await pipeline.run(
+      f.commands.createDocument,
+      f.principal,
+      input,
+      createExecutionContext({ transport: "rest", commandTransport: "rest", auditSink: firstSink }),
+    );
+    expect(firstSink.recorded).toBe(true);
+    expect(await auditLogsFor(f, "document.create")).toHaveLength(1);
+
+    const replaySink: AuditSink = {};
+    const replay = await pipeline.run(
+      f.commands.createDocument,
+      f.principal,
+      input,
+      createExecutionContext({ transport: "rest", commandTransport: "rest", auditSink: replaySink }),
+    );
+    expect(replay.id).toBe(first.id);
+    expect(replaySink.recorded).toBe(true);
+    expect(await auditLogsFor(f, "document.create")).toHaveLength(1);
+  });
+
+  test("non-tx denied audit write failure emits structured alert log without masking primary error", async () => {
+    const f = await fixture();
+    const chunks: string[] = [];
+    const logger = createServerLogger({
+      level: "error",
+      destination: {
+        write(chunk: string) {
+          chunks.push(chunk);
+          return true;
+        },
+      },
+    });
+    const auditService = new AuditService(f.kernel);
+    auditService.recordPrincipalEvent = () => Promise.reject(new Error("audit ledger unavailable"));
+    const pipeline = createCommandPipeline({
+      kernel: f.kernel,
+      sseHub: f.sseHub,
+      auditService,
+      logger,
+    });
+    const deniedPrepare = defineCommand<CreateDocumentCommandInput, undefined, DocumentRecord>({
+      kind: "test.denied_audit_alert",
+      auditTarget: ({ input }) => ({ spaceId: input.spaceId }),
+      prepare: () => {
+        throw new InkadeError("FORBIDDEN", "primary access denied error");
+      },
+      commit: () => {
+        throw new Error("unreachable");
+      },
+    });
+
+    const err = await rejectionOf(
+      pipeline.run(deniedPrepare, f.principal, documentInput(DEFAULT_SPACE_IDS.research), restCtx()),
+    );
+    expect(err).toBeInstanceOf(InkadeError);
+    expect(err.message).toBe("primary access denied error");
+
+    const parsed = chunks
+      .join("")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(
+      parsed.some(
+        (entry) =>
+          entry.level === 50 &&
+          entry.alert === "audit_persistence_failed" &&
+          entry.action === "test.denied_audit_alert" &&
+          entry.decision === "denied" &&
+          entry.msg === "Failed to persist audit event",
+      ),
+    ).toBe(true);
+  });
 });

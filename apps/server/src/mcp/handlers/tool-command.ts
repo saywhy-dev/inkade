@@ -93,40 +93,51 @@ export function resolveMcpToolWritePlan(
 }
 
 /** What the lock-free `prepare` phase hands to `commit` so the write lock stays uncontended. */
-type PreparedMcpToolRun<Output> =
-  | { readonly phase: "prepared"; readonly result: Output }
+type PreparedMcpToolRun<Prepared> =
+  | { readonly phase: "prepared"; readonly prepared: Prepared }
   | { readonly phase: "pending" };
 
-/** One audited handler invocation: the parsed tool arguments plus the effective context. */
+/** One handler invocation: the parsed tool arguments plus the effective context. */
 export type McpToolHandlerRun<Input> = (
   input: Input,
   ctx: ExecutionContext,
 ) => Promise<Record<string, unknown>>;
 
-/** Applies the MCP audit contract (`runAuditedUseCase`) around one handler execution. */
-export type McpAuditRunner = <T>(
-  execute: (ctx: ExecutionContext) => Promise<T>,
-) => Promise<T>;
+/**
+ * Lock-free `prepare` + transactional `commit` pair for MCP handlers whose `prepare` performs
+ * network I/O or read-only long polling outside `kernel.withTx` (with zero DB writes or auditing
+ * inside `prepare`).
+ */
+export interface McpToolCommandSplit<Input, Prepared> {
+  readonly prepare: (input: Input, ctx: ExecutionContext) => Promise<Prepared> | Prepared;
+  readonly commit: (
+    input: Input,
+    prepared: Prepared,
+    ctx: ExecutionContext,
+  ) => Promise<Record<string, unknown>>;
+}
 
-export interface McpToolCommandSpec<Input> {
+export interface McpToolCommandSpec<Input, Prepared = undefined> {
   readonly toolName: InkadeMcpToolName;
   readonly plan: McpToolWritePlan;
   readonly auditTarget: AuditTargetIds;
   readonly invoke: McpToolHandlerRun<Input>;
-  readonly runAudited: McpAuditRunner;
+  readonly split?: McpToolCommandSplit<Input, Prepared> | undefined;
 }
 
 /**
  * Wraps one MCP tool invocation in a `DomainCommand` so `CommandPipeline` owns the write
- * transaction, the audit outcome and the post-commit `sync.poke` (`reason: "mcp_write"`).
+ * transaction, the in-transaction principal audit outcome and the post-commit `sync.poke`
+ * (`reason: "mcp_write"`).
  *
- * Lock-free tools run the handler in `prepare` and replay its result from `commit`: the pipeline
- * still owns the poke, but the network fetch / long poll never holds the SQLite write lock.
+ * Lock-free tools supply `split`: `prepare` runs strictly outside `kernel.withTx` with zero DB
+ * writes and no `runAuditedUseCase` wrapper; `commit` executes inside `kernel.withTx` atomically
+ * with the principal audit row.
  */
-export function createMcpToolCommand<Input>(
-  spec: McpToolCommandSpec<Input>,
-): DomainCommand<Input, PreparedMcpToolRun<Record<string, unknown>>, Record<string, unknown>> {
-  const { plan } = spec;
+export function createMcpToolCommand<Input, Prepared = undefined>(
+  spec: McpToolCommandSpec<Input, Prepared>,
+): DomainCommand<Input, PreparedMcpToolRun<Prepared>, Record<string, unknown>> {
+  const { plan, split } = spec;
   return {
     kind: `mcp.${spec.toolName}`,
     mutating: plan.mutating,
@@ -139,24 +150,15 @@ export function createMcpToolCommand<Input>(
       documentId: spec.auditTarget.documentId,
       artifactId: spec.auditTarget.artifactId,
     }),
-    prepare: plan.lockFreeHandler
+    prepare: split
       ? async (ctx) => ({
           phase: "prepared" as const,
-          result: await spec.runAudited((effectiveCtx) =>
-            spec.invoke(ctx.input, {
-              ...effectiveCtx,
-              // The MCP server's `runAudited` closes over an execution context that predates the
-              // pipeline boundary: forward the queue + precise ingress so the handler's own
-              // side effects land after commit instead of inside `BEGIN IMMEDIATE`.
-              postCommit: ctx.execCtx.postCommit,
-              commandTransport: ctx.execCtx.commandTransport ?? effectiveCtx.commandTransport,
-            }),
-          ),
+          prepared: await split.prepare(ctx.input, ctx.execCtx),
         })
       : () => ({ phase: "pending" as const }),
     commit: (ctx) =>
-      ctx.prepared.phase === "prepared"
-        ? ctx.prepared.result
+      ctx.prepared.phase === "prepared" && split
+        ? split.commit(ctx.input, ctx.prepared.prepared, ctx.execCtx)
         : spec.invoke(ctx.input, ctx.execCtx),
   };
 }
