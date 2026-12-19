@@ -3,7 +3,18 @@ import type {
   MutationAuditResult,
   MutationTargetConfig,
 } from "./lib/mutation-runner.ts";
-import { parseMutationCli, runMutationAudit as runMutationAuditEngine } from "./lib/mutation-runner.ts";
+import {
+  collectAstMutants,
+  isProtectedMutationSource,
+  parseMutationCli,
+  runMutationAudit as runMutationAuditEngine,
+} from "./lib/mutation-runner.ts";
+import { REPO_ROOT } from "./lib/exec-parallel.ts";
+import {
+  auditAllProtectedMutationCoverage,
+  auditMutationTargetCoverage,
+  formatMutationCoverageReport,
+} from "./lib/mutation-target-coverage.ts";
 
 export type {
   MutationTargetConfig,
@@ -876,6 +887,33 @@ export async function runMutationAudit(
 
 if (import.meta.main) {
   const parsed = parseMutationCli(process.argv.slice(2));
+  if (parsed.auditTargetCoverage || parsed.auditAllProtected) {
+    const coverage = parsed.auditAllProtected
+      ? auditAllProtectedMutationCoverage({
+          targets: DEFAULT_MUTATION_TARGETS,
+          repoRoot: REPO_ROOT,
+          isProtected: isProtectedMutationSource,
+          collectMutantCount: (relFile, sourceText) =>
+            collectAstMutants(relFile, sourceText, 1).length,
+        })
+      : auditMutationTargetCoverage({
+          mutateFiles: parsed.mutateFiles,
+          targets: DEFAULT_MUTATION_TARGETS,
+          repoRoot: REPO_ROOT,
+          isProtected: isProtectedMutationSource,
+          collectMutantCount: (relFile, sourceText) =>
+            collectAstMutants(relFile, sourceText, 1).length,
+        });
+    if (parsed.json) {
+      console.log(JSON.stringify(coverage, null, 2));
+    } else {
+      console.log(
+        formatMutationCoverageReport(coverage, parsed.auditAllProtected ? "all" : "changed"),
+      );
+    }
+    if (!coverage.passed) process.exit(1);
+    process.exit(0);
+  }
   const { summaries, passed, failure } = await runMutationAudit({
     mutateFiles: parsed.mutateFiles.length > 0 ? parsed.mutateFiles : undefined,
     thresholdOverride: Number.isFinite(parsed.thresholdOverride) ? parsed.thresholdOverride : undefined,
