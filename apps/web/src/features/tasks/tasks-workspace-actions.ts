@@ -60,7 +60,8 @@ export function useTasksWorkspaceActions(params: TasksWorkspaceActionsParams) {
     const prefillSpaceId = spaceFilter ?? activeProject?.spaceId;
     const scheduledDate = filterState.groupFilter === "today" ? todayStr : undefined;
     useWorkspaceShellStore.getState().openQuickCapture({
-      target: "task",
+      intent: "task",
+      destination: "space",
       ...(prefillSpaceId ? { spaceId: prefillSpaceId } : {}),
       ...(projectFilter ? { projectId: projectFilter } : {}),
       ...(priorityFilter ? { priority: priorityFilter } : {}),

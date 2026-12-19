@@ -49,6 +49,7 @@ export function useDocumentStarterActions({
 }: UseDocumentStarterActionsOptions) {
   const [starterBusy, setStarterBusy] = useState(false);
   const appliedSeedTemplateKeyRef = useRef<string | null>(null);
+  const autoFocusedDraftKeyRef = useRef<string | null>(null);
 
   const resolveWritableSpaceId = useCallback(
     (): SpaceId => resolveDefaultWritableSpaceId(spacesRef.current, principalSpaceIds, localDraftRef.current.spaceId),
@@ -69,11 +70,6 @@ export function useDocumentStarterActions({
     },
     [isReadOnly, materializePromiseRef, resolveWritableSpaceId, starterBusy],
   );
-
-  const handleStarterSelectBlankArticle = useCallback(() => {
-    setLocalDraft((prev) => ({ ...prev, kind: "article" }));
-    window.requestAnimationFrame(() => editorRef.current?.focusStart());
-  }, [editorRef, setLocalDraft]);
 
   const handleStarterSelectOutline = useCallback(() => {
     setLocalDraft((prev) => ({ ...prev, kind: "outline" }));
@@ -98,6 +94,20 @@ export function useDocumentStarterActions({
     void handleStarterApplyTemplate(seedTemplateId);
   }, [activeDraftKey, handleStarterApplyTemplate, isDraftRoute, isReadOnly, materializedDocRef, seedTemplateId]);
 
+  useEffect(() => {
+    if (!isDraftRoute || isReadOnly || seedTemplateId || materializedDocRef.current) return;
+    if (localDraftRef.current.kind !== "article" || localDraftRef.current.hasUserInput) return;
+    if (autoFocusedDraftKeyRef.current === activeDraftKey) return;
+    autoFocusedDraftKeyRef.current = activeDraftKey;
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const frameId = window.requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement) return;
+      editorRef.current?.focusStart();
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [activeDraftKey, editorRef, isDraftRoute, isReadOnly, localDraftRef, materializedDocRef, seedTemplateId]);
+
   const handleStarterClipUrl = useCallback(
     (rawUrl: string) => {
       const trimmed = rawUrl.trim();
@@ -121,7 +131,6 @@ export function useDocumentStarterActions({
 
   return {
     starterBusy,
-    handleStarterSelectBlankArticle,
     handleStarterSelectOutline,
     handleStarterApplyTemplate,
     handleStarterClipUrl,

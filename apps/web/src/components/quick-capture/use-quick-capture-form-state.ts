@@ -16,9 +16,9 @@ import {
   INITIAL_CAPTURE_UI,
   QUICK_CAPTURE_DRAFT_DEBOUNCE_MS,
   type QuickCaptureFormValues,
-  type QuickCaptureMode,
   type QuickCapturePrefill,
   resolveInitialQuickCaptureDraft,
+  type RouteCapturePreset,
   toStoredDraft,
 } from "./quick-capture-types.ts";
 
@@ -28,7 +28,7 @@ export interface UseQuickCaptureFormStateOptions {
   readonly defaultInboxSpaceId: SpaceId;
   readonly defaultWritableSpaceId: SpaceId;
   readonly setUi: React.Dispatch<React.SetStateAction<CaptureUiState>>;
-  readonly routePresetMode?: QuickCaptureMode | undefined;
+  readonly routePreset?: RouteCapturePreset | undefined;
   readonly onPrefillHydrate?: (() => void) | undefined;
 }
 
@@ -37,7 +37,8 @@ function hasPrefillContent(prefill: QuickCapturePrefill | null): boolean {
     prefill?.title?.trim() ||
       prefill?.text?.trim() ||
       prefill?.sourceUrl?.trim() ||
-      prefill?.target ||
+      prefill?.intent ||
+      prefill?.destination ||
       prefill?.projectId ||
       prefill?.priority ||
       prefill?.statusId ||
@@ -49,7 +50,8 @@ function hasPrefillContent(prefill: QuickCapturePrefill | null): boolean {
 function getPrefillSignature(prefill: QuickCapturePrefill | null): string {
   if (!hasPrefillContent(prefill) || !prefill) return "";
   return JSON.stringify([
-    prefill.target ?? "",
+    prefill.intent ?? "",
+    prefill.destination ?? "",
     prefill.spaceId ?? "",
     prefill.projectId ?? "",
     prefill.title ?? "",
@@ -64,7 +66,8 @@ function getPrefillSignature(prefill: QuickCapturePrefill | null): string {
 
 function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   return z.object({
-    mode: z.enum(["note", "task", "daily", "inbox"]),
+    intent: z.enum(["note", "task"]),
+    destination: z.enum(["inbox", "space", "daily"]),
     spaceId: z.string(),
     projectId: z.string(),
     title: z.string(),
@@ -82,13 +85,15 @@ function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]
   });
 }
 
+const DEFAULT_ROUTE_PRESET: RouteCapturePreset = { intent: "note", destination: "inbox" };
+
 export function useQuickCaptureFormState({
   open,
   prefill,
   defaultInboxSpaceId,
   defaultWritableSpaceId,
   setUi,
-  routePresetMode = "daily",
+  routePreset = DEFAULT_ROUTE_PRESET,
   onPrefillHydrate,
 }: UseQuickCaptureFormStateOptions) {
   const { t } = useInkadeTranslation();
@@ -96,14 +101,18 @@ export function useQuickCaptureFormState({
   const form = useForm<QuickCaptureFormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      mode: routePresetMode, spaceId: "", projectId: "", title: "", text: "", sourceUrl: "", tagsText: "",
+      intent: routePreset.intent,
+      destination: routePreset.destination,
+      spaceId: routePreset.spaceId ?? "",
+      projectId: "", title: "", text: "", sourceUrl: "", tagsText: "",
       captureAsTodo: false, markForAde: false, priority: "none", statusId: "", scheduledDate: "", scheduledSlot: "",
       docKind: "article", templateId: "",
     },
   });
   const { reset, setValue, getValues } = form;
   const watched = useWatch({ control: form.control });
-  const watchedMode = watched.mode ?? "note";
+  const watchedIntent = watched.intent ?? "note";
+  const watchedDestination = watched.destination ?? "inbox";
   const watchedSpaceId = watched.spaceId ?? "";
   const watchedProjectId = watched.projectId ?? "";
   const watchedTitle = watched.title ?? "";
@@ -121,7 +130,8 @@ export function useQuickCaptureFormState({
 
   const watchedValues = useMemo<QuickCaptureFormValues>(
     () => ({
-      mode: watchedMode,
+      intent: watchedIntent,
+      destination: watchedDestination,
       spaceId: watchedSpaceId,
       projectId: watchedProjectId,
       title: watchedTitle,
@@ -138,18 +148,18 @@ export function useQuickCaptureFormState({
       templateId: watchedTemplateId,
     }),
     [
-      watchedCaptureAsTodo, watchedDocKind, watchedMarkForAde, watchedMode, watchedPriority,
-      watchedProjectId, watchedScheduledDate, watchedScheduledSlot, watchedSourceUrl, watchedSpaceId,
-      watchedStatusId, watchedTagsText, watchedTemplateId, watchedText, watchedTitle,
+      watchedCaptureAsTodo, watchedDestination, watchedDocKind, watchedIntent, watchedMarkForAde,
+      watchedPriority, watchedProjectId, watchedScheduledDate, watchedScheduledSlot, watchedSourceUrl,
+      watchedSpaceId, watchedStatusId, watchedTagsText, watchedTemplateId, watchedText, watchedTitle,
     ],
   );
 
-  const routePresetRef = useRef(routePresetMode);
+  const routePresetRef = useRef(routePreset);
   const prefillHydrateRef = useRef(onPrefillHydrate);
   useLayoutEffect(() => {
-    routePresetRef.current = routePresetMode;
+    routePresetRef.current = routePreset;
     prefillHydrateRef.current = onPrefillHydrate;
-  }, [onPrefillHydrate, routePresetMode]);
+  }, [onPrefillHydrate, routePreset]);
 
   const wasOpenRef = useRef(false);
   const lastPrefillSigRef = useRef("");
@@ -190,7 +200,8 @@ export function useQuickCaptureFormState({
     prevDefaultInboxRef.current = defaultInboxSpaceId;
     if (defaultWritableSpaceId !== prevWritable) {
       const currentSpaceId = getValues("spaceId");
-      if (!form.getFieldState("spaceId").isDirty && (!currentSpaceId || currentSpaceId === prevWritable)) {
+      const hasExplicitRouteSpace = Boolean(prefill?.spaceId ?? routePresetRef.current.spaceId);
+      if (!hasExplicitRouteSpace && !form.getFieldState("spaceId").isDirty && (!currentSpaceId || currentSpaceId === prevWritable)) {
         setValue("spaceId", defaultWritableSpaceId, { shouldDirty: false });
       }
     }

@@ -13,7 +13,6 @@ import {
 import {
   CloseIcon,
   CodeFileIcon,
-  DocumentTextIcon,
   Link2Icon,
   MicrophoneAltIcon,
   PaperclipIcon,
@@ -30,7 +29,6 @@ export interface NewDocStarterStripProps {
   readonly initialStarterAction?: "clip" | "import" | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly userNotesMarkdown?: string | undefined;
-  readonly onSelectBlankArticle: () => void;
   readonly onSelectOutline: () => void;
   readonly onApplyTemplate: (templateId: TemplateId) => void;
   readonly onClipUrl: (url: string) => void;
@@ -150,6 +148,49 @@ function StarterClipUrlForm({
   );
 }
 
+function StarterImportClipMenu({
+  active,
+  busy,
+  onOpenClip,
+  onTriggerImport,
+}: {
+  readonly active: boolean;
+  readonly busy: boolean;
+  readonly onOpenClip: () => void;
+  readonly onTriggerImport: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            className={cn("h-7 gap-1.5 rounded-full px-2.5 text-xs", active && "border-primary/40 bg-accent/60 text-foreground")}
+            data-testid="starter-import-clip"
+            disabled={busy}
+            size="xs"
+            type="button"
+            variant="outline"
+          />
+        }
+      >
+        <PaperclipIcon className="size-3.5 text-muted-foreground" />
+        <span>{t("document.starterImportOrClip")}</span>
+      </MenuTrigger>
+      <MenuPopup align="start">
+        <MenuItem data-testid="starter-paste-clip" onClick={onOpenClip}>
+          <Link2Icon className="size-3.5 text-muted-foreground" />
+          <span>{t("document.starterPasteClip")}</span>
+        </MenuItem>
+        <MenuItem data-testid="starter-import-file" onClick={onTriggerImport}>
+          <PaperclipIcon className="size-3.5 text-muted-foreground" />
+          <span>{t("document.starterImportFile")}</span>
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 export function NewDocStarterStrip({
   activeKind,
   templates,
@@ -157,7 +198,6 @@ export function NewDocStarterStrip({
   initialStarterAction,
   spaceId,
   userNotesMarkdown,
-  onSelectBlankArticle,
   onSelectOutline,
   onApplyTemplate,
   onClipUrl,
@@ -192,11 +232,9 @@ export function NewDocStarterStrip({
         type="file"
       />
       <div className="flex flex-wrap items-center gap-1.5">
-        <StarterPillButton active={activeKind === "article"} disabled={busy} icon={<DocumentTextIcon className="size-3.5 text-muted-foreground" />} label={t("document.starterBlankArticle")} onClick={onSelectBlankArticle} testId="starter-blank-article" />
         <StarterPillButton active={activeKind === "outline"} disabled={busy} icon={<ListTreeIcon className="size-3.5 text-muted-foreground" />} label={t("document.starterOutlineDoc")} onClick={onSelectOutline} testId="starter-outline-doc" />
         <StarterTemplateMenu busy={busy} onApplyTemplate={onApplyTemplate} templates={templates} />
-        <StarterPillButton active={activeInputPanel === "clip"} disabled={busy} expanded={activeInputPanel === "clip"} icon={<Link2Icon className="size-3.5 text-muted-foreground" />} label={t("document.starterPasteClip")} onClick={() => togglePanel("clip")} testId="starter-paste-clip" />
-        <StarterPillButton active={initialStarterAction === "import"} disabled={busy} icon={<PaperclipIcon className="size-3.5 text-muted-foreground" />} label={t("document.starterImportFile")} onClick={() => fileInputRef.current?.click()} testId="starter-import-file" />
+        <StarterImportClipMenu active={activeInputPanel === "clip" || initialStarterAction === "import"} busy={busy} onOpenClip={() => togglePanel("clip")} onTriggerImport={() => fileInputRef.current?.click()} />
         <StarterPillButton active={activeInputPanel === "voice"} disabled={busy} expanded={activeInputPanel === "voice"} icon={<MicrophoneAltIcon className="size-3.5 text-muted-foreground" />} label={t("document.starterVoiceCapture")} onClick={() => togglePanel("voice")} testId="starter-voice-capture" />
       </div>
       {activeInputPanel === "voice" && (

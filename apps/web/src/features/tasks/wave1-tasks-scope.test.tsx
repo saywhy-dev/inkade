@@ -63,7 +63,8 @@ describe("Tasks header & QuickCapture prefill unification", () => {
     const statusId = asWorkflowStateId("wfs_started");
     const init = resolveInitialQuickCaptureDraft(
       {
-        target: "task",
+        intent: "task",
+        destination: "space",
         spaceId: space.id,
         projectId: project.id,
         priority: "p1",
@@ -71,10 +72,11 @@ describe("Tasks header & QuickCapture prefill unification", () => {
         scheduledDate: "2026-12-17",
       },
       asSpaceId("spc_default"),
-      "note",
+      { intent: "note", destination: "inbox" },
       null,
     );
-    expect(init.formValues.mode).toBe("task");
+    expect(init.formValues.intent).toBe("task");
+    expect(init.formValues.destination).toBe("space");
     expect(init.formValues.spaceId).toBe(space.id);
     expect(init.formValues.projectId).toBe(project.id);
     expect(init.formValues.priority).toBe("p1");

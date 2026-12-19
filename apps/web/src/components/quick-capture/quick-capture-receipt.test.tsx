@@ -51,7 +51,7 @@ function createCaptureRouter(ui: React.ReactElement, initialEntries: string[] = 
     "/inbox",
     "/library",
     "/tasks",
-    "/space/$spaceId",
+    "/spaces/$spaceId",
   ].map(
     (path) => createRoute({ getParentRoute: () => rootRoute, path, component: () => null }),
   );
@@ -128,7 +128,8 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
   async function mount(options: {
     readonly client?: ReturnType<typeof createTestInkadeClient>;
     readonly prefill: {
-      readonly target: "space" | "inbox" | "task" | "daily";
+      readonly intent: "note" | "task";
+      readonly destination: "space" | "inbox" | "daily";
       readonly spaceId?: ReturnType<typeof asSpaceId>;
       readonly text?: string;
     };
@@ -196,7 +197,7 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
     };
     const { handle, dialog, router, toasts, trigger } = await mount({
       client,
-      prefill: { target: "space", spaceId: asSpaceId("spc_research"), text: "Audit-701" },
+      prefill: { intent: "note", destination: "space", spaceId: asSpaceId("spc_research"), text: "Audit-701" },
     });
     try {
       const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
@@ -228,7 +229,7 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
       }));
     const { handle, dialog, toasts, trigger } = await mount({
       client,
-      prefill: { target: "inbox", text: "Inbox note" },
+      prefill: { intent: "note", destination: "inbox", text: "Inbox note" },
     });
     try {
       await submitCreateAndOpen(dialog, trigger);
@@ -245,7 +246,7 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
 
   it("reports the offline queue with its concrete target space when creation is only queued locally", async () => {
     const { handle, dialog, toasts, trigger } = await mount({
-      prefill: { target: "space", spaceId: asSpaceId("spc_research"), text: "Offline audit" },
+      prefill: { intent: "note", destination: "space", spaceId: asSpaceId("spc_research"), text: "Offline audit" },
       offline: true,
     });
     try {
@@ -321,7 +322,7 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
       }));
     };
 
-    const { handle, dialog, toasts, trigger } = await mount({ client, prefill: { target: "space", spaceId: asSpaceId("spc_research") } });
+    const { handle, dialog, toasts, trigger } = await mount({ client, prefill: { intent: "note", destination: "space", spaceId: asSpaceId("spc_research") } });
     try {
       const form = dialog.querySelector("form")!;
       const file = new File(["payload"], "report.txt", { type: "text/plain" });
@@ -370,7 +371,7 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
       );
     const { handle, dialog, router, toasts } = await mount({
       client,
-      prefill: { target: "task", spaceId: asSpaceId("spc_research") },
+      prefill: { intent: "task", destination: "space", spaceId: asSpaceId("spc_research") },
     });
     try {
       const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
@@ -428,7 +429,7 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
       });
     const { handle, dialog, router, toasts } = await mount({
       client,
-      prefill: { target: "daily", text: "Retrospective takeaway" },
+      prefill: { intent: "note", destination: "daily", text: "Retrospective takeaway" },
       initialEntries: ["/daily/2026-04-10"],
     });
     try {
@@ -510,7 +511,7 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
 
     const { handle, dialog, toasts } = await mount({
       client,
-      prefill: { target: "task", spaceId: asSpaceId("spc_research") },
+      prefill: { intent: "task", destination: "space", spaceId: asSpaceId("spc_research") },
     });
     try {
       // Enable Create more to verify draft is NOT cleared when attachment bind fails.

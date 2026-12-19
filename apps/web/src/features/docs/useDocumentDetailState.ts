@@ -231,10 +231,15 @@ function computeDetailSecondaryFlags(params: {
 }) {
   const { ui, effectiveDocumentId, documentReviewRequest } = params;
   const showStarterStrip =
-    params.isDraftRoute && !effectiveDocumentId && !params.isReadOnly && !params.hasUserInput;
+    params.isDraftRoute &&
+    !effectiveDocumentId &&
+    !params.isReadOnly &&
+    !params.hasUserInput &&
+    ui.draftMarkdown.trim().length === 0;
   const hasReviewRequest =
     documentReviewRequest !== null && documentReviewRequest.documentId === effectiveDocumentId;
   return {
+    showStarterStrip,
     revisionsEnabled:
       ui.showAgentDiff ||
       ui.historyReviewOpen ||
@@ -289,7 +294,7 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
   });
   const today = useMemo(() => getTodayDailyDate(), []);
   const pdfStudy = useDocumentPdfStudy({ documentId: draftStore.effectiveDocumentId, focusPage, focusAnnotationId });
-  const secondaryFlags = computeDetailSecondaryFlags({
+  const { showStarterStrip, ...secondaryQueryFlags } = computeDetailSecondaryFlags({
     isDraftRoute,
     effectiveDocumentId: draftStore.effectiveDocumentId,
     isReadOnly,
@@ -305,7 +310,7 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
     isReadOnly,
     viewModeOverride: ui.viewModeOverride,
     shareOpen: ui.shareOpen,
-    ...secondaryFlags,
+    ...secondaryQueryFlags,
     spacesProp,
     workspaceDocsProp,
   });
@@ -336,10 +341,10 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
     promoteOutlineNode: wf.promoteOutlineNode, extractArticleSelectionToDoc: wf.extractArticleSelectionToDoc,
     draft: {
       isDraftRoute, isMaterializedDraft, kind: draftStore.localDraft.kind, initialStarterAction: draftSeed?.starterAction,
-      showStarterStrip: isDraftRoute && !isMaterializedDraft && !isReadOnly && !draftStore.localDraft.hasUserInput,
+      showStarterStrip,
       starterBusy: wf.starter.starterBusy, ensureMaterializedDoc: wf.localDraftLifecycle.ensureMaterializedDoc,
       handleDraftTitleChange: wf.localDraftLifecycle.handleDraftTitleChange, handleDraftMarkdownChange: wf.localDraftLifecycle.handleDraftMarkdownChange,
-      handleStarterSelectBlankArticle: wf.starter.handleStarterSelectBlankArticle, handleStarterSelectOutline: wf.starter.handleStarterSelectOutline,
+      handleStarterSelectOutline: wf.starter.handleStarterSelectOutline,
       handleStarterApplyTemplate: wf.starter.handleStarterApplyTemplate, handleStarterClipUrl: wf.starter.handleStarterClipUrl,
       handleStarterImportFile: wf.starter.handleStarterImportFile, markdown: ui.draftMarkdown, isDirty: ui.isDirty,
       autosaveStatus: ui.autosaveStatus, setIsDirty: ui.setIsDirty, setAutosaveStatus: ui.setAutosaveStatus,

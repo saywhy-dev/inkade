@@ -322,7 +322,8 @@ describe("SpaceHubView", () => {
     const storeState = useWorkspaceShellStore.getState();
     expect(storeState.quickCaptureOpen).toBe(true);
     expect(storeState.quickCapturePrefill).toEqual({
-      target: "task",
+      intent: "task",
+      destination: "space",
       spaceId: space.id,
     });
   });

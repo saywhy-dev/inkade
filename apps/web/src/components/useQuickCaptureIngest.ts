@@ -25,15 +25,17 @@ import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.
 import { isImeEvent } from "../lib/shortcuts.ts";
 import { useQuickCaptureMutations } from "./useQuickCaptureMutations.ts";
 import {
-  CAPTURE_TARGET_BY_MODE,
   type CaptureUiState,
   INITIAL_CAPTURE_UI,
+  normalizeCaptureDestination,
+  type PendingCaptureSwitch,
   type QuickCaptureContextValue,
+  type QuickCaptureDestination,
   type QuickCaptureFormValues,
-  type QuickCaptureMode,
+  type QuickCaptureIntent,
   type QuickCapturePrefill,
   type QuickCaptureTemplateOption,
-  resolveRoutePresetMode,
+  resolveRouteCapturePreset,
   resolveRouteTargetDailyDate,
 } from "./quick-capture/quick-capture-types.ts";
 import { useQuickCaptureAttachments } from "./quick-capture/use-quick-capture-attachments.ts";
@@ -72,14 +74,12 @@ function assembleQuickCaptureContext(params: {
   readonly attachments: ReturnType<typeof useQuickCaptureAttachments>;
   readonly mutations: ReturnType<typeof useQuickCaptureMutations>;
   readonly commit: ReturnType<typeof useQuickCaptureCommit>;
-  readonly selectMode: (mode: QuickCaptureMode) => void;
-  readonly confirmModeSwitch: () => void;
-  readonly cancelModeSwitch: () => void;
+  readonly selectIntent: (intent: QuickCaptureIntent) => void;
+  readonly selectDestination: (destination: QuickCaptureDestination) => void;
+  readonly confirmCaptureSwitch: () => void;
+  readonly cancelCaptureSwitch: () => void;
   readonly targetDailyDate: string;
-  readonly pendingModeSwitch: {
-    readonly nextMode: QuickCaptureMode;
-    readonly reason: "attachments" | "fields";
-  } | null;
+  readonly pendingCaptureSwitch: PendingCaptureSwitch | null;
   readonly handleFormKeyDown: (event: React.KeyboardEvent<HTMLFormElement>) => void;
   readonly titleInputRef: React.RefObject<HTMLInputElement | null>;
   readonly composerRef: React.RefObject<RichMarkdownComposerHandle | null>;
@@ -88,14 +88,16 @@ function assembleQuickCaptureContext(params: {
 }): QuickCaptureContextValue {
   const { formState, ui, setUi, attachments, mutations, commit } = params;
   const values: QuickCaptureFormValues = formState.watchedValues;
+  const effectiveDestination = normalizeCaptureDestination(values.intent, values.destination);
   const detectedUrl = extractDetectedUrl(values.sourceUrl, values.text);
   const hasDraftContent = hasQuickCaptureDraftText(values) || attachments.items.length > 0;
 
   return {
     draft: {
       form: formState.form,
-      mode: values.mode,
-      target: CAPTURE_TARGET_BY_MODE[values.mode],
+      intent: values.intent,
+      destination: effectiveDestination,
+      target: effectiveDestination,
       spaceId: values.spaceId,
       projectId: values.projectId,
       title: values.title,
@@ -125,7 +127,7 @@ function assembleQuickCaptureContext(params: {
       hasDraftContent,
       isDraggingFiles: ui.isDraggingFiles,
       targetDailyDate: params.targetDailyDate,
-      pendingModeSwitch: params.pendingModeSwitch,
+      pendingCaptureSwitch: params.pendingCaptureSwitch,
       taskDismissedTokenIds: ui.taskDismissedTokenIds,
       expanded: params.expanded,
       createMore: params.createMore,
@@ -156,9 +158,10 @@ function assembleQuickCaptureContext(params: {
               : [...p.taskDismissedTokenIds, tokenId]
             : p.taskDismissedTokenIds.filter((entry) => entry !== tokenId),
         })),
-      selectMode: params.selectMode,
-      confirmModeSwitch: params.confirmModeSwitch,
-      cancelModeSwitch: params.cancelModeSwitch,
+      selectIntent: params.selectIntent,
+      selectDestination: params.selectDestination,
+      confirmCaptureSwitch: params.confirmCaptureSwitch,
+      cancelCaptureSwitch: params.cancelCaptureSwitch,
       toggleExpanded: params.onToggleExpanded,
       toggleCreateMore: params.onToggleCreateMore,
       applyTemplate: commit.applyTemplate,
@@ -192,7 +195,7 @@ function assembleQuickCaptureContext(params: {
 
 function useComposerCatalogs(open: boolean, spaces: readonly Space[], prefill: QuickCapturePrefill | null) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const routePresetMode = useMemo(() => resolveRoutePresetMode(pathname), [pathname]);
+  const routePreset = useMemo(() => resolveRouteCapturePreset(pathname), [pathname]);
   const targetDailyDate = useMemo(() => resolveRouteTargetDailyDate(pathname), [pathname]);
   const docsQuery = useInkadeDocuments({ limit: BOUNDED_COMPOSER_DOCS_LIMIT }, { enabled: open });
   const projectsQuery = useInkadeProjects({}, { enabled: open });
@@ -204,12 +207,15 @@ function useComposerCatalogs(open: boolean, spaces: readonly Space[], prefill: Q
   );
   const composerDocs = useMemo(() => (docsQuery.data ?? []).filter((doc) => doc.trashedAt === null), [docsQuery.data]);
   const defaultInboxSpaceId = useMemo(() => resolveDefaultInboxSpaceId(activeSpaces) ?? asSpaceId("spc_inbox"), [activeSpaces]);
-  const defaultWritableSpaceId = useMemo(() => resolveDefaultWritableSpaceId(activeSpaces, null, prefill?.spaceId), [activeSpaces, prefill?.spaceId]);
+  const defaultWritableSpaceId = useMemo(
+    () => resolveDefaultWritableSpaceId(activeSpaces, null, prefill?.spaceId ?? routePreset.spaceId),
+    [activeSpaces, prefill?.spaceId, routePreset.spaceId],
+  );
   const composerTemplates = useMemo<QuickCaptureTemplateOption[]>(
     () => (templatesQuery.data ?? []).map((tpl) => ({ id: tpl.id, name: tpl.name, description: tpl.description, contentMarkdown: tpl.contentMarkdown })),
     [templatesQuery.data],
   );
-  return { routePresetMode, targetDailyDate, activeSpaces, activeProjects, composerDocs, defaultInboxSpaceId, defaultWritableSpaceId, composerTemplates };
+  return { routePreset, targetDailyDate, activeSpaces, activeProjects, composerDocs, defaultInboxSpaceId, defaultWritableSpaceId, composerTemplates };
 }
 
 /**
@@ -234,10 +240,10 @@ export function useQuickCaptureIngest({
   const catalogs = useComposerCatalogs(open, spaces, prefill);
 
   const [ui, setUi] = useState(INITIAL_CAPTURE_UI);
-  const [pendingModeSwitch, setPendingModeSwitch] = useState<{
-    readonly nextMode: QuickCaptureMode;
-    readonly reason: "attachments" | "fields";
-  } | null>(null);
+  const [pendingCaptureSwitch, setPendingCaptureSwitch] = useState<PendingCaptureSwitch | null>(null);
+  const lastNoteDestinationRef = useRef<QuickCaptureDestination>(
+    catalogs.routePreset.intent === "note" ? catalogs.routePreset.destination : "space",
+  );
   const attachInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
@@ -251,7 +257,7 @@ export function useQuickCaptureIngest({
     defaultInboxSpaceId: catalogs.defaultInboxSpaceId,
     defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
     setUi,
-    routePresetMode: catalogs.routePresetMode,
+    routePreset: catalogs.routePreset,
     onPrefillHydrate: () => prefillHydrateCleanupRef.current?.(),
   });
   const { form, getValues, setValue } = formState;
@@ -276,17 +282,17 @@ export function useQuickCaptureIngest({
     formState.discardDraft();
     composerRef.current?.setContent("");
     clearAttachments();
-    setPendingModeSwitch(null);
+    setPendingCaptureSwitch(null);
   }, [clearAttachments, composerRef, formState]);
   useLayoutEffect(() => {
     prefillHydrateCleanupRef.current = () => {
       clearAttachments();
-      setPendingModeSwitch(null);
+      setPendingCaptureSwitch(null);
     };
   }, [clearAttachments]);
 
   useEffect(() => {
-    if (!open) setPendingModeSwitch(null);
+    if (!open) setPendingCaptureSwitch(null);
   }, [open]);
 
   const flushPendingTags = useCallback(() => {
@@ -299,7 +305,8 @@ export function useQuickCaptureIngest({
     const resolvedMarkdown = liveMarkdown ?? composerRef.current?.flushMarkdown() ?? values.text;
     const resolvedTagsText = flushedTags && flushedTags.length > 0 ? flushedTags.join(", ") : values.tagsText;
     return {
-      target: CAPTURE_TARGET_BY_MODE[values.mode], spaceId: values.spaceId, docKind: values.docKind, title: values.title,
+      target: normalizeCaptureDestination(values.intent, values.destination),
+      spaceId: values.spaceId, docKind: values.docKind, title: values.title,
       text: resolvedMarkdown.trim() ? resolvedMarkdown : values.text, sourceUrl: values.sourceUrl,
       tagsText: resolvedTagsText, captureAsTodo: values.captureAsTodo, markForAde: values.markForAde,
     };
@@ -319,7 +326,7 @@ export function useQuickCaptureIngest({
   });
 
   const resetUiAfterCreate = useCallback(() => {
-    setPendingModeSwitch(null);
+    setPendingCaptureSwitch(null);
     setUi((prev) => ({ ...prev, ingestedResult: null, showUrlField: false, taskDismissedTokenIds: [] }));
   }, []);
 
@@ -337,37 +344,77 @@ export function useQuickCaptureIngest({
     getDismissedTaskTokenIds: () => ui.taskDismissedTokenIds,
   });
 
-  const selectMode = useCallback(
-    (nextMode: QuickCaptureMode) => {
+  const requestCaptureSwitch = useCallback(
+    (nextIntent: QuickCaptureIntent, nextDestination: QuickCaptureDestination) => {
       const current = getValues();
-      if (current.mode === nextMode) {
-        setPendingModeSwitch(null);
+      const resolvedNextDest = normalizeCaptureDestination(nextIntent, nextDestination);
+      const currentDest = normalizeCaptureDestination(current.intent, current.destination);
+      if (current.intent === nextIntent && currentDest === resolvedNextDest) {
+        setPendingCaptureSwitch(null);
         return;
       }
-      if (attachments.items.length > 0 && nextMode === "daily") {
-        setPendingModeSwitch({ nextMode, reason: "attachments" });
+      if (attachments.items.length > 0 && nextIntent === "note" && resolvedNextDest === "daily") {
+        setPendingCaptureSwitch({ nextIntent, nextDestination: resolvedNextDest, reason: "attachments" });
+        return;
+      }
+      const leavingDailyTodo =
+        current.intent === "note" &&
+        currentDest === "daily" &&
+        current.captureAsTodo &&
+        !(nextIntent === "note" && resolvedNextDest === "daily");
+      if (leavingDailyTodo) {
+        setPendingCaptureSwitch({ nextIntent, nextDestination: resolvedNextDest, reason: "dailyTodo" });
         return;
       }
       const hasTaskOnlyFields =
-        current.mode === "task" &&
-        nextMode !== "task" &&
-        Boolean(current.projectId.trim() || current.scheduledDate.trim() || current.priority !== "none");
+        current.intent === "task" &&
+        nextIntent !== "task" &&
+        Boolean(
+          current.projectId.trim() ||
+            current.scheduledDate.trim() ||
+            current.priority !== "none" ||
+            current.statusId.trim(),
+        );
       if (hasTaskOnlyFields) {
-        setPendingModeSwitch({ nextMode, reason: "fields" });
+        setPendingCaptureSwitch({ nextIntent, nextDestination: resolvedNextDest, reason: "fields" });
         return;
       }
-      setPendingModeSwitch(null);
-      form.setValue("mode", nextMode, { shouldDirty: true });
+      setPendingCaptureSwitch(null);
+      if (nextIntent === "note") lastNoteDestinationRef.current = resolvedNextDest;
+      form.setValue("intent", nextIntent, { shouldDirty: true });
+      form.setValue("destination", resolvedNextDest, { shouldDirty: true });
     },
     [attachments.items.length, form, getValues],
   );
-  const confirmModeSwitch = useCallback(() => {
-    if (!pendingModeSwitch) return;
-    form.setValue("mode", pendingModeSwitch.nextMode, { shouldDirty: true });
-    setPendingModeSwitch(null);
-  }, [form, pendingModeSwitch]);
-  const cancelModeSwitch = useCallback(() => {
-    setPendingModeSwitch(null);
+  const selectIntent = useCallback(
+    (nextIntent: QuickCaptureIntent) => {
+      const current = getValues();
+      if (current.intent === "note" && nextIntent === "task") {
+        lastNoteDestinationRef.current = current.destination;
+      }
+      const nextDestination =
+        nextIntent === "task" ? "space" : lastNoteDestinationRef.current;
+      requestCaptureSwitch(nextIntent, nextDestination);
+    },
+    [getValues, requestCaptureSwitch],
+  );
+  const selectDestination = useCallback(
+    (nextDestination: QuickCaptureDestination) => {
+      requestCaptureSwitch("note", nextDestination);
+    },
+    [requestCaptureSwitch],
+  );
+  const confirmCaptureSwitch = useCallback(() => {
+    if (!pendingCaptureSwitch) return;
+    if (pendingCaptureSwitch.nextIntent === "note") {
+      lastNoteDestinationRef.current = pendingCaptureSwitch.nextDestination;
+    }
+    form.setValue("intent", pendingCaptureSwitch.nextIntent, { shouldDirty: true });
+    form.setValue("destination", pendingCaptureSwitch.nextDestination, { shouldDirty: true });
+    setPendingCaptureSwitch(null);
+  }, [form, pendingCaptureSwitch]);
+  const cancelCaptureSwitch = useCallback(() => {
+    setPendingCaptureSwitch(null);
   }, []);
   const handleFormKeyDown = useCallback((event: React.KeyboardEvent<HTMLFormElement>) => {
     if (!isImeEvent(event.nativeEvent) && (event.metaKey || event.ctrlKey) && event.key === "Enter") {
@@ -380,11 +427,11 @@ export function useQuickCaptureIngest({
     () =>
       assembleQuickCaptureContext({
         client, formState, ui, setUi, ...catalogs, expanded, onToggleExpanded, createMore, onToggleCreateMore,
-        attachments, mutations, commit, selectMode, confirmModeSwitch, cancelModeSwitch, discardDraft,
-        targetDailyDate: catalogs.targetDailyDate, pendingModeSwitch,
+        attachments, mutations, commit, selectIntent, selectDestination, confirmCaptureSwitch, cancelCaptureSwitch, discardDraft,
+        targetDailyDate: catalogs.targetDailyDate, pendingCaptureSwitch,
         handleFormKeyDown, titleInputRef, composerRef, attachInputRef, tagsInputRef,
       }),
-    [attachments, cancelModeSwitch, catalogs, client, commit, confirmModeSwitch, createMore, discardDraft, expanded, formState, handleFormKeyDown, mutations, onToggleCreateMore, onToggleExpanded, pendingModeSwitch, selectMode, ui],
+    [attachments, cancelCaptureSwitch, catalogs, client, commit, confirmCaptureSwitch, createMore, discardDraft, expanded, formState, handleFormKeyDown, mutations, onToggleCreateMore, onToggleExpanded, pendingCaptureSwitch, selectDestination, selectIntent, ui],
   );
 }
 

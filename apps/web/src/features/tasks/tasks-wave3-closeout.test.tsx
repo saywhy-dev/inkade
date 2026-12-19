@@ -367,7 +367,8 @@ describe("Wave 3 tasks closeout: A6 / A7 / A10 and milestone binding", () => {
       const shellState = useWorkspaceShellStore.getState();
       expect(shellState.quickCaptureOpen).toBe(true);
       expect(shellState.quickCapturePrefill).toEqual({
-        target: "task",
+        intent: "task",
+        destination: "space",
         spaceId: space.id,
         projectId: project.id,
         scheduledDate: today,
@@ -376,10 +377,11 @@ describe("Wave 3 tasks closeout: A6 / A7 / A10 and milestone binding", () => {
       const resolved = resolveInitialQuickCaptureDraft(
         shellState.quickCapturePrefill,
         space.id,
-        "note",
+        { intent: "note", destination: "inbox" },
         null,
       );
-      expect(resolved.formValues.mode).toBe("task");
+      expect(resolved.formValues.intent).toBe("task");
+      expect(resolved.formValues.destination).toBe("space");
       expect(resolved.formValues.spaceId).toBe(space.id);
       expect(resolved.formValues.projectId).toBe(project.id);
       expect(resolved.formValues.scheduledDate).toBe(today);

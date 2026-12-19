@@ -256,7 +256,7 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     const dialog = page.getByTestId("quick-capture-dialog");
     await expect(dialog).toBeVisible();
 
-    const taskTab = dialog.locator('[data-testid="quick-capture-mode-tabs"] [data-mode="task"]');
+    const taskTab = dialog.locator('[data-testid="quick-capture-intent-tabs"] [data-intent="task"]');
     await taskTab.click();
     await expect(taskTab).toHaveAttribute("aria-pressed", "true");
 

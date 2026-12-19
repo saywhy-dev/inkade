@@ -143,7 +143,8 @@ function SpaceHubBody({
           isReadOnly={isReadOnly}
           onCreateTask={() =>
             useWorkspaceShellStore.getState().openQuickCapture({
-              target: "task",
+              intent: "task",
+              destination: "space",
               spaceId,
             })
           }

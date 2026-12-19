@@ -44,7 +44,7 @@ describe("QuickCapture composer controls", () => {
     harness = null;
   });
 
-  it("renders Dispatch to ADE as a plain MenuItem without a checkbox gutter and toggles its active state", async () => {
+  it("folds Dispatch to External AI inside More properties and toggles its active state", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const origScrollTo = globalThis.scrollTo;
     globalThis.scrollTo = () => {};
@@ -62,36 +62,28 @@ describe("QuickCapture composer controls", () => {
       container: harness.container,
     });
     try {
-      const trigger = await waitForCondition(
-        () => harness!.document.body.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-actions"]'),
-        { label: "quick capture more actions trigger" },
+      expect(harness.document.body.querySelector('[data-testid="quick-capture-ade-toggle"]')).toBeNull();
+      const moreToggle = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'),
+        { label: "quick capture more properties toggle" },
       );
-      click(trigger);
+      click(moreToggle);
 
-      const menuItem = await waitForCondition(
+      const adeBtn = await waitForCondition(
         () =>
-          harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-ade-menu-item"]'),
-        { label: "dispatch to ADE menu item" },
+          harness!.document.body.querySelector<HTMLButtonElement>('[data-testid="quick-capture-ade-toggle"]'),
+        { label: "dispatch to External AI toggle" },
       );
-      expect(menuItem.getAttribute("role")).toBe("menuitem");
-      expect(menuItem.hasAttribute("aria-checked")).toBe(false);
-      expect(menuItem.getAttribute("data-state")).toBeNull();
-      expect(menuItem.textContent).toContain("Send to External AI");
-      expect(harness.document.body.querySelector('[role="menuitemcheckbox"]')).toBeNull();
+      expect(adeBtn.getAttribute("aria-pressed")).toBe("false");
+      expect(adeBtn.getAttribute("data-state")).toBeNull();
+      expect(adeBtn.textContent).toContain("Send to External AI");
 
-      click(menuItem);
+      click(adeBtn);
       await waitForCondition(
-        () => harness!.document.body.querySelector('[data-testid="quick-capture-ade-menu-item"]') === null,
-        { label: "menu closes after toggling dispatch" },
+        () => (adeBtn.getAttribute("data-state") === "active" ? true : null),
+        { label: "ADE toggle active state" },
       );
-
-      click(trigger);
-      const activeItem = await waitForCondition(
-        () =>
-          harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-ade-menu-item"]'),
-        { label: "reopened dispatch menu item" },
-      );
-      expect(activeItem.getAttribute("data-state")).toBe("active");
+      expect(adeBtn.getAttribute("aria-pressed")).toBe("true");
     } finally {
       globalThis.scrollTo = origScrollTo;
       await handle.unmount();

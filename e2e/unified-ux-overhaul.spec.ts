@@ -27,7 +27,15 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     // Visiting /docs/new and leaving untouched must create zero empty documents
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/docs/new");
-    await expect(page.getByTestId("new-doc-starter-strip")).toBeVisible();
+    const starterStrip = page.getByTestId("new-doc-starter-strip");
+    await expect(starterStrip).toBeVisible();
+    await expect(page.getByTestId("starter-blank-article")).toHaveCount(0);
+    await expect(starterStrip.locator("button[data-testid]")).toHaveCount(4);
+    await expect(starterStrip.locator("button[data-testid]").first()).toHaveAttribute(
+      "data-testid",
+      "starter-outline-doc",
+    );
+    await expect(page.getByTestId("starter-import-clip")).toBeVisible();
     await page.goto("/daily");
     await expect(page.locator(".inkade-pm-outliner .ProseMirror")).toBeVisible();
 
@@ -50,6 +58,7 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     const articlePm = page.locator(".ProseMirror").first();
     await expect(articlePm).toBeFocused();
     await page.keyboard.insertText(articleBody);
+    await expect(page.getByTestId("new-doc-starter-strip")).toHaveCount(0);
 
     await expect(page).toHaveURL(/\/docs\/doc_/, { timeout: 10_000 });
     const articleId = new URL(page.url()).pathname.replace("/docs/", "").split("?")[0] ?? "";

@@ -7,13 +7,13 @@ import { useMediaQuery } from "usehooks-ts";
 import { QuickCaptureFormFields } from "./QuickCaptureFormFields.tsx";
 import { QuickCaptureProvider } from "./quick-capture/quick-capture-context.tsx";
 import { QuickCaptureSurface, useDraftCloseGuard } from "./quick-capture/quick-capture-surface.tsx";
-import type { QuickCaptureContextValue, QuickCaptureMode } from "./quick-capture/quick-capture-types.ts";
+import type { QuickCaptureContextValue } from "./quick-capture/quick-capture-types.ts";
 import {
   type QuickCapturePrefill,
   useQuickCaptureIngest,
 } from "./useQuickCaptureIngest.ts";
 
-export type { QuickCapturePrefill, QuickCaptureMode };
+export type { QuickCapturePrefill };
 
 export interface QuickCaptureDrawerProps {
   readonly open: boolean;
@@ -43,7 +43,7 @@ export function QuickCaptureDrawer({
     (next: boolean) => {
       if (!next) {
         setExpanded(false);
-        ingestRef.current?.actions.cancelModeSwitch();
+        ingestRef.current?.actions.cancelCaptureSwitch();
         ingestRef.current?.actions.clearAttachments();
       }
       onOpenChange(next);
@@ -90,7 +90,7 @@ export function QuickCaptureDrawer({
 
   const handleDiscardOnClose = useCallback(() => {
     ingestRef.current?.actions.clearAttachments();
-    ingestRef.current?.actions.cancelModeSwitch();
+    ingestRef.current?.actions.cancelCaptureSwitch();
   }, []);
 
   const guard = useDraftCloseGuard(ingest.draft.hasDraftContent, handleOpenChange, {

@@ -196,7 +196,7 @@ function useSinglePdfStudyImport(params: {
     if (!file) return;
     const values = getValues();
     let targetSpaceId = defaultWritableSpaceId;
-    if (values.mode === "inbox") targetSpaceId = defaultInboxSpaceId;
+    if (values.intent === "note" && values.destination === "inbox") targetSpaceId = defaultInboxSpaceId;
     else if (values.spaceId.trim()) targetSpaceId = asSpaceId(values.spaceId.trim());
     setImportingPdf(true);
     try {

@@ -61,8 +61,9 @@ export interface DispatchThreadTarget {
 }
 
 export interface ShellQuickCapturePrefill {
-  /** Unified creation mode preselect: note / task / daily / inbox, or `space` for a space-scoped note. */
-  readonly target?: "note" | "task" | "daily" | "inbox" | "space" | undefined;
+  /** 2D creation preselect: `intent` (`note` / `task`) × `destination` (`inbox` / `space` / `daily`). */
+  readonly intent?: "note" | "task" | undefined;
+  readonly destination?: "inbox" | "space" | "daily" | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly projectId?: ProjectId | undefined;
   readonly scheduledDate?: string | undefined;

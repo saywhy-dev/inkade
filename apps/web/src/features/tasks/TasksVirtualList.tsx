@@ -69,7 +69,8 @@ function GroupQuickAddTrigger({
     const activeProject = state.projectFilter ? state.projectById.get(state.projectFilter) : undefined;
     const prefillSpaceId = state.spaceFilter ?? activeProject?.spaceId;
     useWorkspaceShellStore.getState().openQuickCapture({
-      target: "task",
+      intent: "task",
+      destination: "space",
       ...(prefillSpaceId ? { spaceId: prefillSpaceId } : {}),
       ...(state.projectFilter ? { projectId: state.projectFilter } : {}),
       ...(scheduledDate ? { scheduledDate } : {}),

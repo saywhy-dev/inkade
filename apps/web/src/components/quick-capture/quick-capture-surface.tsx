@@ -25,7 +25,7 @@ import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import {
   ComposerCreateMoreToggle,
   ComposerSplitButton,
-  QuickCaptureModeTabs,
+  QuickCaptureIntentTabs,
 } from "./composer-controls.tsx";
 import {
   QuickCaptureDisclosure,
@@ -290,11 +290,14 @@ function QuickCaptureDraftBar({
   );
 }
 
-function QuickCaptureModeSwitchConfirmBar(): React.ReactElement {
+function QuickCaptureSwitchConfirmBar(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
   const actions = useQuickCaptureActions();
-  const pending = draft.pendingModeSwitch;
+  const pending = draft.pendingCaptureSwitch;
+  let warningText = t("composer.modeSwitchWarningFields");
+  if (pending?.reason === "attachments") warningText = t("composer.modeSwitchWarningAttachments");
+  else if (pending?.reason === "dailyTodo") warningText = t("composer.modeSwitchWarningDailyTodo");
   return (
     <QuickCaptureDisclosure open={pending !== null}>
       <InlineCallout
@@ -302,7 +305,7 @@ function QuickCaptureModeSwitchConfirmBar(): React.ReactElement {
           <>
             <Button
               data-testid="quick-capture-mode-switch-confirm"
-              onClick={actions.confirmModeSwitch}
+              onClick={actions.confirmCaptureSwitch}
               size="xs"
               type="button"
               variant="secondary"
@@ -311,7 +314,7 @@ function QuickCaptureModeSwitchConfirmBar(): React.ReactElement {
             </Button>
             <Button
               data-testid="quick-capture-mode-switch-cancel"
-              onClick={actions.cancelModeSwitch}
+              onClick={actions.cancelCaptureSwitch}
               size="xs"
               type="button"
               variant="ghost"
@@ -326,11 +329,7 @@ function QuickCaptureModeSwitchConfirmBar(): React.ReactElement {
         title={<span className="text-foreground">{t("composer.modeSwitchWarningTitle")}</span>}
         tone="warning"
       >
-        <span className="text-muted-foreground">
-          {pending?.reason === "attachments"
-            ? t("composer.modeSwitchWarningAttachments")
-            : t("composer.modeSwitchWarningFields")}
-        </span>
+        <span className="text-muted-foreground">{warningText}</span>
       </InlineCallout>
     </QuickCaptureDisclosure>
   );
@@ -445,7 +444,7 @@ export function QuickCaptureSurface({
             <DropFilesHintOverlay visible={draft.isDraggingFiles} />
             <Form {...draft.form}>
               <div className="flex items-center justify-between gap-2 px-3.5 pt-1 pb-2">
-                <QuickCaptureModeTabs />
+                <QuickCaptureIntentTabs />
                 <QuickCaptureTopBarActions guard={guard} showExpand={false} />
               </div>
               <DrawerPanel className="flex flex-col">
@@ -453,7 +452,7 @@ export function QuickCaptureSurface({
                   {fields}
                 </div>
               </DrawerPanel>
-              <QuickCaptureModeSwitchConfirmBar />
+              <QuickCaptureSwitchConfirmBar />
               <QuickCaptureDraftBar guard={guard} onOpenChange={onOpenChange} />
               <DrawerFooter><QuickCaptureFooterActions guard={guard} /></DrawerFooter>
             </Form>
@@ -487,7 +486,7 @@ export function QuickCaptureSurface({
           <DropFilesHintOverlay visible={draft.isDraggingFiles} />
           <Form {...draft.form}>
             <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5">
-              <QuickCaptureModeTabs />
+              <QuickCaptureIntentTabs />
               <QuickCaptureTopBarActions guard={guard} showExpand />
             </div>
             <DialogPanel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
@@ -498,7 +497,7 @@ export function QuickCaptureSurface({
                 {fields}
               </div>
             </DialogPanel>
-            <QuickCaptureModeSwitchConfirmBar />
+            <QuickCaptureSwitchConfirmBar />
             <QuickCaptureDraftBar guard={guard} onOpenChange={onOpenChange} />
             <DialogFooter className="gap-2 px-4 py-2">
               <QuickCaptureFooterActions guard={guard} />

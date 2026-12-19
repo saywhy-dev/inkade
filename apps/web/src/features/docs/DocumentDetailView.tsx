@@ -98,7 +98,7 @@ function buildDetailCanvasHeader(params: {
           activeKind={draft.kind} busy={draft.starterBusy} initialStarterAction={draft.initialStarterAction}
           onApplyTemplate={(tplId) => void draft.handleStarterApplyTemplate(tplId)}
           onClipUrl={(url) => void draft.handleStarterClipUrl(url)} onImportFile={(file) => void draft.handleStarterImportFile(file)}
-          onSelectBlankArticle={draft.handleStarterSelectBlankArticle} onSelectOutline={draft.handleStarterSelectOutline}
+          onSelectOutline={draft.handleStarterSelectOutline}
           onVoiceTranscribed={(res) => { if (res.document) navigation.openDocument(res.document.id); }}
           spaceId={doc.spaceId} templates={dialogs.allTemplatesQuery.data ?? []} userNotesMarkdown={draft.markdown}
         />

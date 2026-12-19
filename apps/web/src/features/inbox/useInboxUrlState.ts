@@ -184,7 +184,8 @@ export function useInboxUrlState({
     if (!shareTarget.title && !shareTarget.text && !shareTarget.url) return;
     shareHandledRef.current = true;
     useWorkspaceShellStore.getState().openQuickCapture({
-      target: "inbox",
+      intent: "note",
+      destination: "inbox",
       title: shareTarget.title,
       text: shareTarget.text,
       sourceUrl: shareTarget.url,

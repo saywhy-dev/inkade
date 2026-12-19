@@ -14,19 +14,24 @@ import {
 } from "@inkade/ui";
 import {
   CalendarIcon,
+  CheckIcon,
   FileTextIcon,
   FlagIcon,
   FolderKanbanIcon,
+  InboxIcon,
   LayoutFreeformIcon,
   TextSquareIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
+import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import { EntityPickerPopover } from "../../features/shell/EntityPickerPopover.tsx";
 import { SpacePicker } from "../../features/shell/pickers/SpacePicker.tsx";
 import { useQuickCaptureActions, useQuickCaptureDraft } from "./quick-capture-context.tsx";
 import {
   type ComposerSchedulePresetId,
+  NOTE_CAPTURE_DESTINATIONS,
+  type QuickCaptureDestination,
   resolveSchedulePreset,
 } from "./quick-capture-types.ts";
 
@@ -76,6 +81,57 @@ export function ComposerChip({
       <span className="[&_svg]:size-3">{icon}</span>
       <span className="max-w-32 truncate">{label}</span>
     </Button>
+  );
+}
+
+export function DestinationChip(): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const draft = useQuickCaptureDraft();
+  const actions = useQuickCaptureActions();
+  const isToday = draft.targetDailyDate === getTodayDailyDate();
+  const dailyLabel = isToday ? t("composer.destDaily") : draft.targetDailyDate;
+  const labelByDest: Record<QuickCaptureDestination, string> = {
+    inbox: t("composer.destInbox"),
+    space: t("composer.destSpace"),
+    daily: dailyLabel,
+  };
+  const iconByDest: Record<QuickCaptureDestination, React.ReactElement> = {
+    inbox: <InboxIcon className="size-3" />,
+    space: <FolderKanbanIcon className="size-3" />,
+    daily: <CalendarIcon className="size-3" />,
+  };
+
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            aria-label={t("composer.destinationChipAria")}
+            data-testid="quick-capture-destination-picker"
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            {iconByDest[draft.destination]}
+            <span className="max-w-28 truncate">{labelByDest[draft.destination]}</span>
+          </Button>
+        }
+      />
+      <MenuPopup align="start" side="top">
+        {NOTE_CAPTURE_DESTINATIONS.map((dest) => (
+          <MenuItem
+            data-destination={dest}
+            data-testid={`quick-capture-dest-${dest}`}
+            key={dest}
+            onClick={() => actions.selectDestination(dest)}
+          >
+            {iconByDest[dest]}
+            <span className="flex-1">{labelByDest[dest]}</span>
+            {draft.destination === dest ? <CheckIcon className="size-3.5 text-primary" /> : null}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }
 

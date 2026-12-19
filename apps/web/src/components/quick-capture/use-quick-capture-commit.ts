@@ -237,17 +237,18 @@ function useQuickCaptureDocumentCreation(params: Pick<
     const readyAttachments = getReadyAttachments();
     const fallbackTitle = readyAttachments[0]?.filename ?? t("dialogs.defaultCaptureTitle");
     const title = values.title.trim() || inferCaptureTitle(liveMarkdown, undefined, fallbackTitle, 120);
-    const targetSpaceId = values.mode === "inbox" ? defaultInboxSpaceId : values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
+    const isInboxNote = values.intent === "note" && values.destination === "inbox";
+    const targetSpaceId = isInboxNote ? defaultInboxSpaceId : values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
     const body = liveMarkdown.trim();
     if (!body && !title && readyAttachments.length === 0) return;
     try {
       const created = await localFirstCreateDoc.mutateAsync({
         spaceId: targetSpaceId,
-        kind: values.mode === "inbox" ? "clip" : values.docKind,
+        kind: isInboxNote ? "clip" : values.docKind,
         title,
         contentMarkdown: body,
         tags: parseCaptureTags(values.tagsText, body),
-        ...(values.mode === "inbox" && values.sourceUrl.trim() ? { sourceUrl: values.sourceUrl.trim() } : {}),
+        ...(isInboxNote && values.sourceUrl.trim() ? { sourceUrl: values.sourceUrl.trim() } : {}),
       });
       const bindOutcome = await bindReadyAttachments(
         { entityType: "document", entityId: created.document.id },
@@ -255,10 +256,10 @@ function useQuickCaptureDocumentCreation(params: Pick<
         created.document.spaceId,
       );
       const receipt = buildQuickCaptureReceipt({
-        targetKind: values.mode === "inbox" ? "clip" : "document",
+        targetKind: isInboxNote ? "clip" : "document",
         spaceId: created.document.spaceId,
         spaces,
-        isInbox: values.mode === "inbox",
+        isInbox: isInboxNote,
         isOffline,
         attachmentFailureCount: bindOutcome.failures.length,
         documentTitle: created.document.title || title,
@@ -292,7 +293,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
 
   const handleExpandToFullDraft = useCallback(() => {
     const values = getValues();
-    if (values.mode !== "note") return;
+    if (values.intent !== "note" || values.destination !== "space") return;
     const liveMarkdown = readLiveMarkdown();
     const readyAttachments = getReadyAttachments();
     const targetSpaceId = values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
@@ -367,7 +368,7 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
     form.reset({ ...values, title: "", text: "", sourceUrl: "", templateId: "" });
     clearAttachments();
     onResetUiAfterCreate();
-    refocusComposerAfterReset(values.mode, titleInputRef, composerRef);
+    refocusComposerAfterReset(values.intent, values.destination, titleInputRef, composerRef);
   }, [clearAttachments, composerRef, form, getValues, onResetUiAfterCreate, t, titleInputRef, triggerFeedback]);
 
   const { taskPending, runTaskCreate } = useQuickCaptureTaskCreation({ ...params, readLiveMarkdown, confirmEmptyDraft });
@@ -385,14 +386,15 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
       params.flushPendingTags?.();
       const values = getValues();
       const liveMarkdown = readLiveMarkdown();
-      if (values.mode === "task") { await runTaskCreate(intent); return; }
+      if (values.intent === "task") { await runTaskCreate(intent); return; }
+      const isDaily = values.destination === "daily";
       if (!liveMarkdown.trim() && !values.title.trim() && getReadyAttachments().length === 0) { confirmEmptyDraft(); return; }
-      if ((intent === "open" || intent === "dispatch") && values.mode !== "daily") {
+      if ((intent === "open" || intent === "dispatch") && !isDaily) {
         await createDocumentInline(intent, values, liveMarkdown);
         return;
       }
       await submitCapture(toSubmission(liveMarkdown));
-      if (intent === "open" && values.mode === "daily") {
+      if (intent === "open" && isDaily) {
         expandInFlightRef.current = true;
         navigation.openDaily(params.targetDailyDate);
       }

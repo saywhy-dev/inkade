@@ -27,6 +27,7 @@ import { QuickCaptureDrawer, type QuickCapturePrefill } from "./QuickCaptureDraw
 import { QuickCaptureFormFields } from "./QuickCaptureFormFields.tsx";
 import { QuickCaptureProvider } from "./quick-capture/quick-capture-context.tsx";
 import { QuickCaptureSurface, useDraftCloseGuard } from "./quick-capture/quick-capture-surface.tsx";
+import { resolveRouteCapturePreset } from "./quick-capture/quick-capture-types.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { useQuickCaptureIngest } from "./useQuickCaptureIngest.ts";
 
@@ -40,7 +41,7 @@ function createCaptureRouter(ui: React.ReactElement, initialEntries: string[] = 
     "/inbox",
     "/library",
     "/tasks",
-    "/space/$spaceId",
+    "/spaces/$spaceId",
   ].map(
     (path) => createRoute({ getParentRoute: () => rootRoute, path, component: () => null }),
   );
@@ -71,7 +72,25 @@ function typeInto(input: HTMLInputElement, value: string): void {
   });
 }
 
-const MODE_TABS = ["Write doc", "Create task", "Append to day", "Save clip"] as const;
+const INTENT_TABS = ["Note", "Task"] as const;
+
+async function selectDestinationOption(
+  doc: Document,
+  dialog: HTMLElement,
+  dest: "inbox" | "space" | "daily",
+): Promise<void> {
+  const picker = dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-destination-picker"]');
+  click(picker);
+  const item = await waitForCondition(
+    () => doc.body.querySelector<HTMLElement>(`[data-testid="quick-capture-dest-${dest}"]`),
+    { label: `destination option ${dest}` },
+  );
+  click(item);
+  await waitForCondition(
+    () => (doc.body.querySelector(`[data-testid="quick-capture-dest-${dest}"]`) === null ? true : null),
+    { label: `destination menu closed after picking ${dest}` },
+  );
+}
 
 describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
   let harness: WebDomHarness | null = null;
@@ -84,6 +103,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
   async function renderDrawer(options: {
     readonly prefill?: QuickCapturePrefill | null;
     readonly onOpenChange?: (open: boolean) => void;
+    readonly initialEntries?: string[];
   } = {}) {
     harness = installWebDomHarness({ locale: "en-US" });
     const router = createCaptureRouter(
@@ -96,6 +116,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
           makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
         ]}
       />,
+      options.initialEntries ?? ["/"],
     );
     const handle = await renderWithApp(<RouterProvider router={router} />, {
       container: harness.container,
@@ -107,35 +128,50 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     return { handle, dialog };
   }
 
-  it("renders the four creation modes and preselects Note from a space prefill", async () => {
+  it("maps routes to 2D intent x destination presets with explicit spaceId preserved", () => {
+    expect(resolveRouteCapturePreset("/spaces/spc_work")).toEqual({
+      intent: "note",
+      destination: "space",
+      spaceId: asSpaceId("spc_work"),
+    });
+    expect(resolveRouteCapturePreset("/daily")).toEqual({ intent: "note", destination: "daily" });
+    expect(resolveRouteCapturePreset("/daily/2026-04-10")).toEqual({ intent: "note", destination: "daily" });
+    expect(resolveRouteCapturePreset("/tasks")).toEqual({ intent: "task", destination: "space" });
+    expect(resolveRouteCapturePreset("/inbox")).toEqual({ intent: "note", destination: "inbox" });
+    expect(resolveRouteCapturePreset("/library")).toEqual({ intent: "note", destination: "inbox" });
+  });
+
+  it("renders 2 top-level intents, destination picker for notes, and preselects Note+Space from prefill", async () => {
     const { handle, dialog } = await renderDrawer({
-      prefill: { title: "Prefilled title", text: "Prefilled body", target: "space" },
+      prefill: { title: "Prefilled title", text: "Prefilled body", intent: "note", destination: "space" },
     });
     try {
       expect(dialog.textContent).toContain("Quick Capture");
-      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-mode-tabs"] [data-mode]')];
-      expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([...MODE_TABS]);
+      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-intent-tabs"] [data-intent]')];
+      expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([...INTENT_TABS]);
       expect(tabs[0]?.getAttribute("aria-pressed")).toBe("true");
-      // Note/Task modes expose a borderless title input; Daily/Inbox go straight to the canvas.
+      // Space-scoped Note exposes title, composer, destination picker, space picker, tags, and More properties.
       expect(dialog.querySelector('[data-testid="quick-capture-title-input"]')).not.toBeNull();
       expect(dialog.querySelector('[data-testid="quick-capture-composer"]')).not.toBeNull();
+      expect(dialog.querySelector('[data-testid="quick-capture-destination-picker"]')).not.toBeNull();
       expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')).not.toBeNull();
+      expect(dialog.querySelector('[data-testid="quick-capture-more-props-toggle"]')).not.toBeNull();
+      expect(findButton(dialog, "Add URL")).toBeUndefined();
 
-      click(tabs[2]);
-      expect(tabs[2]?.getAttribute("aria-pressed")).toBe("true");
+      await selectDestinationOption(harness!.document, dialog, "daily");
       await waitForCondition(
         () => (dialog.querySelector('[data-testid="quick-capture-title-input"]') === null ? true : null),
-        { label: "title input collapses when switching to daily mode" },
+        { label: "title input collapses when switching destination to daily" },
       );
     } finally {
       await handle.unmount();
     }
   });
 
-  it("keeps Quick Capture mode tabs scrollable with conditional right fade for narrow sheets", async () => {
-    const { handle, dialog } = await renderDrawer({ prefill: { target: "space" } });
+  it("keeps Quick Capture intent tabs scrollable with conditional right fade for narrow sheets", async () => {
+    const { handle, dialog } = await renderDrawer({ prefill: { intent: "note", destination: "space" } });
     try {
-      const tabs = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-mode-tabs"]');
+      const tabs = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-intent-tabs"]');
       expect(tabs).not.toBeNull();
       expect(tabs?.className).toContain("inkade-scroll-fade-x");
       expect(tabs?.className).toContain("overflow-x-auto");
@@ -159,20 +195,21 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     }
   });
 
-  it("keeps the typed title when switching modes (lossless draft across tabs)", async () => {
-    const { handle, dialog } = await renderDrawer({ prefill: { target: "space" } });
+  it("keeps the typed title when switching intents and destinations (lossless draft)", async () => {
+    const { handle, dialog } = await renderDrawer({ prefill: { intent: "note", destination: "space" } });
     try {
       const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
       expect(titleInput).not.toBeNull();
       typeInto(titleInput!, "Draft that must survive");
 
-      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-mode-tabs"] [data-mode]')];
+      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-intent-tabs"] [data-intent]')];
       click(tabs[1]);
       const taskTitle = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
       expect(taskTitle?.value).toBe("Draft that must survive");
 
-      click(tabs[2]);
       click(tabs[0]);
+      await selectDestinationOption(harness!.document, dialog, "daily");
+      await selectDestinationOption(harness!.document, dialog, "space");
       const restoredTitle = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
       expect(restoredTitle?.value).toBe("Draft that must survive");
     } finally {
@@ -180,19 +217,21 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     }
   });
 
-  it("switches to the Inbox clip tab, reveals the URL field, and toggles tags/voice", async () => {
-    const { handle, dialog } = await renderDrawer({ prefill: { target: "space", text: "Body" } });
+  it("switches to the Inbox destination, reveals the URL field under More properties, and toggles tags/voice", async () => {
+    const { handle, dialog } = await renderDrawer({ prefill: { intent: "note", destination: "space", text: "Body" } });
     try {
-      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-mode-tabs"] [data-mode]')];
-      click(tabs[3]);
-      expect(tabs[3]?.getAttribute("aria-pressed")).toBe("true");
-      // Inbox mode keeps the CLI clip copy but stays progressive: the URL field is chip-revealed.
+      await selectDestinationOption(harness!.document, dialog, "inbox");
+      expect(dialog.querySelector('[data-testid="quick-capture-destination-picker"]')?.textContent).toContain("Inbox");
+      // Inbox destination keeps the URL field progressive behind Add URL inside More properties.
       expect(dialog.querySelector('input[placeholder="https://..."]')).toBeNull();
 
+      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
+      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags inside task More properties" });
       click(findButton(dialog, "Add tags"));
       expect(dialog.querySelector('input[placeholder*="idea"]')).not.toBeNull();
 
-      // The URL chip toggles the inline URL field on/off without dropping the Inbox mode.
+      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
+      await waitForCondition(() => (findButton(dialog, "Add URL") ? true : null), { label: "Add URL inside More properties" });
       click(findButton(dialog, "Add URL"));
       expect(dialog.querySelector('input[placeholder="https://..."]')).not.toBeNull();
       click(findButton(dialog, "Add URL"));
@@ -239,7 +278,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "task", sourceUrl: "https://example.com/craft/article" }}
+        prefill={{ intent: "task", destination: "space", sourceUrl: "https://example.com/craft/article" }}
         spaces={[
           makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
           makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
@@ -259,15 +298,18 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       // URL banner keeps domain badge without repeating the raw URL text outside the input.
       expect(dialog.textContent).toContain("example.com");
       expect(dialog.textContent).not.toContain("https://example.com/craft/article");
-      expect(dialog.querySelector('[data-testid="quick-capture-more-actions"]')).not.toBeNull();
+      expect(dialog.querySelector('[data-testid="quick-capture-more-props-toggle"]')).not.toBeNull();
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
       expect(submitBtn?.textContent).not.toContain("⌘⏎");
 
-      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-mode-tabs"] [data-mode]')];
-      click(tabs[3]);
+      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-intent-tabs"] [data-intent]')];
+      click(tabs[0]);
+      await selectDestinationOption(harness.document, dialog, "inbox");
       expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')).toBeNull();
 
       click(tabs[1]);
+      expect(dialog.querySelector('[data-testid="quick-capture-destination-picker"]')).toBeNull();
+      expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')).not.toBeNull();
       const createMoreSwitch = dialog.querySelector<HTMLElement>("#quick-capture-create-more");
       click(createMoreSwitch);
 
@@ -299,7 +341,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
   });
 
   it("uses distinct title vs body placeholders in task mode and deepens dialog backdrop scrim", async () => {
-    const { handle, dialog } = await renderDrawer({ prefill: { target: "task" } });
+    const { handle, dialog } = await renderDrawer({ prefill: { intent: "task", destination: "space" } });
     try {
       const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
       expect(titleInput?.getAttribute("placeholder")).toBe("What needs to be done?");
@@ -376,7 +418,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "space" }}
+        prefill={{ intent: "note", destination: "space" }}
         spaces={[
           makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
           makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
@@ -538,7 +580,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "task" }}
+        prefill={{ intent: "task", destination: "space" }}
         spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
       />,
     );
@@ -640,7 +682,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "space" }}
+        prefill={{ intent: "note", destination: "space" }}
         spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
       />,
     );
@@ -706,7 +748,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "space", spaceId: asSpaceId("spc_work"), text: "Initial body for reset" }}
+        prefill={{ intent: "note", destination: "space", spaceId: asSpaceId("spc_work"), text: "Initial body for reset" }}
         spaces={[
           makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
           makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
@@ -723,6 +765,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         { label: "quick capture dialog" },
       );
 
+      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
+      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags inside task More properties" });
       click(findButton(dialog, "Add tags"));
       const tagsInput = await waitForCondition(
         () => dialog.querySelector<HTMLInputElement>("#quick-capture-tags-input"),
@@ -803,7 +847,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "space" }}
+        prefill={{ intent: "note", destination: "space" }}
         spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
       />,
     );
@@ -816,6 +860,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
         { label: "quick capture dialog" },
       );
+      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
+      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags inside task More properties" });
       click(findButton(dialog, "Add tags"));
       const tagsInput = await waitForCondition(
         () => dialog.querySelector<HTMLInputElement>("#quick-capture-tags-input"),
@@ -849,7 +895,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
           <QuickCaptureDrawer
             onOpenChange={setOpen}
             open={open}
-            prefill={{ target: "task", spaceId: asSpaceId("spc_work") }}
+            prefill={{ intent: "task", destination: "space", spaceId: asSpaceId("spc_work") }}
             spaces={[
               makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
               makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
@@ -920,7 +966,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
 
       // Must stay on Task tab, keep all entered fields/chips, and never navigate away.
       expect(router.state.location.pathname).toBe("/");
-      expect(dialog.querySelector('[data-testid="quick-capture-mode-tabs"] [data-mode="task"]')?.getAttribute("aria-pressed")).toBe("true");
+      expect(dialog.querySelector('[data-testid="quick-capture-intent-tabs"] [data-intent="task"]')?.getAttribute("aria-pressed")).toBe("true");
       expect(titleInput?.value).toBe("In-place expanded task");
       expect(dialog.querySelector<HTMLButtonElement>('button[aria-label="Schedule"]')?.textContent).toContain("Today");
       expect(dialog.querySelector<HTMLButtonElement>('button[aria-label="Priority"]')?.textContent).toContain("P1 Urgent");
@@ -965,8 +1011,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     }
   });
 
-  it("shows expandToFullDraft in split-button dropdown only in Note mode and hides it in Task mode", async () => {
-    const { handle, dialog } = await renderDrawer({ prefill: { target: "task" } });
+  it("shows expandToFullDraft in split-button dropdown only in Note+Space mode and hides it in Task mode", async () => {
+    const { handle, dialog } = await renderDrawer({ prefill: { intent: "task", destination: "space" } });
     try {
       const splitBtn = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-split-button"]');
       expect(splitBtn).not.toBeNull();
@@ -982,15 +1028,16 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       expect(taskMenu.textContent).toContain("Create task");
       expect(taskMenu.textContent).not.toContain("Expand to full draft");
 
-      // Close menu, switch to Note mode, and verify Expand to full draft appears.
+      // Close menu, switch to Note+Space mode, and verify Expand to full draft appears.
       click(dropdownTrigger);
       await waitForCondition(
         () => (harness!.document.body.querySelector('[role="menu"]') === null ? true : null),
         { label: "task menu closed" },
       );
 
-      const noteTab = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-mode-tabs"] [data-mode="note"]');
+      const noteTab = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-intent-tabs"] [data-intent="note"]');
       click(noteTab);
+      await selectDestinationOption(harness!.document, dialog, "space");
       click(dropdownTrigger);
       const noteMenu = await waitForCondition(
         () => harness!.document.body.querySelector<HTMLElement>('[role="menu"]'),
@@ -1043,7 +1090,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "task", spaceId: asSpaceId("spc_work") }}
+        prefill={{ intent: "task", destination: "space", spaceId: asSpaceId("spc_work") }}
         spaces={[
           makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
           makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
@@ -1075,6 +1122,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
           { label: "P1 priority option" },
         ),
       );
+      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
+      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags inside task More properties" });
       click(findButton(dialog, "Add tags"));
       const tagsInput = await waitForCondition(
         () => dialog.querySelector<HTMLInputElement>('input[placeholder*="idea"]'),
@@ -1102,7 +1151,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       expect(bodyContainer!.className).not.toContain("opacity-0");
       expect(bodyContainer!.className).not.toContain("-translate-y-1");
       expect(dialog.querySelector('[data-created="true"]')).not.toBeNull();
-      expect(dialog.querySelector('[data-testid="quick-capture-mode-tabs"] [data-mode="task"]')?.getAttribute("aria-pressed")).toBe("true");
+      expect(dialog.querySelector('[data-testid="quick-capture-intent-tabs"] [data-intent="task"]')?.getAttribute("aria-pressed")).toBe("true");
       expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')?.textContent).toContain("Work");
       expect(dialog.querySelector<HTMLButtonElement>('button[aria-label="Priority"]')?.textContent).toContain("P1 Urgent");
       expect(dialog.querySelector<HTMLButtonElement>('button[aria-label="Schedule"]')?.textContent).toContain("Today");
@@ -1117,7 +1166,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
   it("does not render the expand toggle in mobile Drawer mode", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const mobileSpaces = [makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })];
-    const mobilePrefill: QuickCapturePrefill = { target: "task" };
+    const mobilePrefill: QuickCapturePrefill = { intent: "task", destination: "space" };
     const noop = (): void => undefined;
     const noopNav = (_docId: string): void => undefined;
     const noopKeyDown = (_event: React.KeyboardEvent): void => undefined;
@@ -1229,7 +1278,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "space" }}
+        prefill={{ intent: "note", destination: "space" }}
         spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
       />,
     );
@@ -1299,7 +1348,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "daily", spaceId: asSpaceId("spc_work") }}
+        prefill={{ intent: "note", destination: "daily", spaceId: asSpaceId("spc_work") }}
         spaces={[
           makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
           makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
@@ -1318,12 +1367,13 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       const dest = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-destination"]');
       expect(dest?.textContent).toContain("2026-04-10");
 
-      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-mode-tabs"] [data-mode]')];
-      click(tabs[0]);
+      await selectDestinationOption(harness.document, dialog, "space");
       expect(dialog.querySelector('[data-testid="quick-capture-destination"]')?.textContent).toContain("Work");
+      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-intent-tabs"] [data-intent]')];
       click(tabs[1]);
       expect(dialog.querySelector('[data-testid="quick-capture-destination"]')?.textContent).toContain("Work");
-      click(tabs[3]);
+      click(tabs[0]);
+      await selectDestinationOption(harness.document, dialog, "inbox");
       expect(dialog.querySelector('[data-testid="quick-capture-destination"]')?.textContent).toContain("Inbox");
     } finally {
       await handle.unmount();
@@ -1354,7 +1404,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "task", spaceId: asSpaceId("spc_work") }}
+        prefill={{ intent: "task", destination: "space", spaceId: asSpaceId("spc_work") }}
         spaces={[
           makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
           makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
@@ -1382,7 +1432,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       );
 
       // Switching away from task with task-only priority set prompts confirmation.
-      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-mode-tabs"] [data-mode]')];
+      const tabs = [...dialog.querySelectorAll<HTMLElement>('[data-testid="quick-capture-intent-tabs"] [data-intent]')];
       click(tabs[0]);
       const warningBar = await waitForCondition(
         () => dialog.querySelector<HTMLElement>('[data-testid="quick-capture-mode-switch-bar"]'),
@@ -1391,7 +1441,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       expect(warningBar.textContent).toContain("Task-only fields");
       expect(tabs[1]?.getAttribute("aria-pressed")).toBe("true");
 
-      // Cancelling keeps mode and priority intact.
+      // Cancelling keeps intent and priority intact.
       click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-mode-switch-cancel"]'));
       expect(tabs[1]?.getAttribute("aria-pressed")).toBe("true");
       expect(dialog.querySelector<HTMLButtonElement>('button[aria-label="Priority"]')?.textContent).toContain("P1 Urgent");
@@ -1409,7 +1459,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         "Keep this shared title",
       );
 
-      // Attach a file in Note mode, then attempt switching to Daily: prompts attachment warning.
+      // Attach a file in Note mode, then attempt switching destination to Daily: prompts attachment warning.
       const form = dialog.querySelector("form")!;
       const file = new File(["payload"], "spec.txt", { type: "text/plain" });
       act(() => {
@@ -1423,7 +1473,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         () => (dialog.querySelector('[data-attachment-status="ready"]') ? true : null),
         { label: "attachment staged" },
       );
-      click(tabs[2]);
+      await selectDestinationOption(harness.document, dialog, "daily");
       const attachWarning = await waitForCondition(
         () => dialog.querySelector<HTMLElement>('[data-testid="quick-capture-mode-switch-bar"]'),
         { label: "mode switch warning bar for attachments" },
@@ -1433,6 +1483,28 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
 
       click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-mode-switch-cancel"]'));
       expect(dialog.querySelector('[data-testid="quick-capture-attachment-item"]')).not.toBeNull();
+
+      // Remove attachment, switch to Daily, enable Mark as to-do inside More properties, then verify leaving Daily prompts confirmation.
+      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-attachment-remove"]'));
+      await waitForCondition(
+        () => (dialog.querySelector('[data-testid="quick-capture-attachment-item"]') === null ? true : null),
+        { label: "attachment removed" },
+      );
+      await selectDestinationOption(harness.document, dialog, "daily");
+      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
+      const todoChip = await waitForCondition(
+        () => findButton(dialog, "Mark as to-do"),
+        { label: "Mark as to-do chip inside daily More properties" },
+      );
+      click(todoChip);
+      click(tabs[1]);
+      const dailyTodoWarning = await waitForCondition(
+        () => dialog.querySelector<HTMLElement>('[data-testid="quick-capture-mode-switch-bar"]'),
+        { label: "daily todo switch warning bar" },
+      );
+      expect(dailyTodoWarning.textContent).toContain("Mark as to-do");
+      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-mode-switch-cancel"]'));
+      expect(tabs[0]?.getAttribute("aria-pressed")).toBe("true");
     } finally {
       await handle.unmount();
     }
@@ -1509,7 +1581,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "space" }}
+        prefill={{ intent: "note", destination: "space" }}
         spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
       />,
     );
@@ -1710,17 +1782,16 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         { label: "attachment staged" },
       );
 
-      // Switch from current mode to daily -> opens pendingModeSwitch confirmation bar
-      const dailyTab = dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-mode-tabs"] [data-mode="daily"]');
-      click(dailyTab);
+      // Switch from current destination to daily -> opens pendingCaptureSwitch confirmation bar
+      await selectDestinationOption(harness.document, dialog, "daily");
       await waitForCondition(
         () => harness!.document.body.querySelector('[data-testid="quick-capture-mode-switch-bar"]'),
         { label: "mode switch confirm bar shown" },
       );
 
-      // Reopen with prefill -> synchronously clears attachments and pendingModeSwitch
+      // Reopen with prefill -> synchronously clears attachments and pendingCaptureSwitch
       act(() => {
-        setDrawerState({ open: true, prefill: { target: "note", title: "Prefilled Title" } });
+        setDrawerState({ open: true, prefill: { intent: "note", destination: "space", title: "Prefilled Title" } });
       });
       await waitForCondition(
         () =>
@@ -1743,7 +1814,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         () => (dialog.querySelectorAll('[data-attachment-status="ready"]').length === 1 ? true : null),
         { label: "second attachment staged" },
       );
-      click(dailyTab);
+      await selectDestinationOption(harness.document, dialog, "daily");
       await waitForCondition(
         () => harness!.document.body.querySelector('[data-testid="quick-capture-mode-switch-bar"]'),
         { label: "second mode switch bar shown" },
@@ -1817,7 +1888,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     function ColdStartHarness(): React.ReactElement {
       const [spaces, updateSpaces] = useState<readonly ReturnType<typeof makeTestSpace>[]>([]);
       setSpaces = updateSpaces;
-      return <QuickCaptureDrawer onOpenChange={() => undefined} open prefill={{ target: "space", text: "- Outline branch" }} spaces={spaces} />;
+      return <QuickCaptureDrawer onOpenChange={() => undefined} open prefill={{ intent: "note", destination: "space", text: "- Outline branch" }} spaces={spaces} />;
     }
 
     const router = createCaptureRouter(<ColdStartHarness />);
@@ -1844,6 +1915,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       );
       expect(titleInput!.value).toBe("Preserved outline title");
 
+      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
+      await waitForCondition(() => (findButton(dialog, "Article") ? true : null), { label: "docKind chip inside More properties" });
       const docKindChip = findButton(dialog, "Article");
       click(docKindChip);
       await waitForCondition(
@@ -1877,7 +1950,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       <QuickCaptureDrawer
         onOpenChange={() => undefined}
         open
-        prefill={{ target: "space" }}
+        prefill={{ intent: "note", destination: "space" }}
         spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
       />,
     );

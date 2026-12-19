@@ -155,7 +155,8 @@ function TasksBoardContentSection({
                   : undefined;
                 const prefillSpaceId = state.spaceFilter ?? resolvedProject?.spaceId;
                 useWorkspaceShellStore.getState().openQuickCapture({
-                  target: "task",
+                  intent: "task",
+                  destination: "space",
                   ...(prefillSpaceId ? { spaceId: prefillSpaceId } : {}),
                   ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
                   ...(contextDefaults.scheduledDate ? { scheduledDate: contextDefaults.scheduledDate } : {}),

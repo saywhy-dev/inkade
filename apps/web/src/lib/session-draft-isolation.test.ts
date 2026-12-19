@@ -78,7 +78,8 @@ function seedAliceDrafts() {
   markNewDocDraftCreateStarted(SCOPE, "draft_alice_1");
   resolveActiveNewDocDraftKey(SCOPE);
   writeQuickCaptureDraft({
-    target: "note",
+    intent: "note",
+    destination: "space",
     title: "Alice Capture",
     spaceId: "spc_research",
     text: "Alice capture secret",

@@ -97,8 +97,8 @@ function OnboardingModalDialog({
         <LazyDialogGate open={onboardingOpen}>
           <LazyOnboardingGuideCard
             className="border-0 shadow-none" forceVisible onAfterDismiss={() => setOnboardingOpen(false)}
-            onCaptureLink={() => { setOnboardingOpen(false); openQuickCapture({ target: "inbox" }); }}
-            onCreateNote={() => { setOnboardingOpen(false); openQuickCapture({ target: "note" }); }}
+            onCaptureLink={() => { setOnboardingOpen(false); openQuickCapture({ intent: "note", destination: "inbox" }); }}
+            onCreateNote={() => { setOnboardingOpen(false); openQuickCapture({ intent: "note", destination: "inbox" }); }}
             onCreateSpace={() => { setOnboardingOpen(false); openCreateSpaceDialog(); }}
             onOpenToday={() => { setOnboardingOpen(false); void navigate({ to: "/daily" }); }}
             variant="card"

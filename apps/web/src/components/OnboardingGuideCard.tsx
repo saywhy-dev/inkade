@@ -42,11 +42,11 @@ export { ONBOARDING_DISMISSED_STORAGE_KEY, ONBOARDING_STEPS_STORAGE_KEY, type On
 
 /** Real first-run actions: each step opens the surface a brand-new user actually needs. */
 function defaultCreateNote(): void {
-  useWorkspaceShellStore.getState().openQuickCapture({ target: "note" });
+  useWorkspaceShellStore.getState().openQuickCapture({ intent: "note", destination: "inbox" });
 }
 
 function defaultCaptureLink(): void {
-  useWorkspaceShellStore.getState().openQuickCapture({ target: "inbox" });
+  useWorkspaceShellStore.getState().openQuickCapture({ intent: "note", destination: "inbox" });
 }
 
 function defaultCreateSpace(): void {

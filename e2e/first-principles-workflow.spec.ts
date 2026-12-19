@@ -39,24 +39,31 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     const qcDialog = page.getByTestId("quick-capture-dialog");
     await expect(qcDialog).toBeVisible();
 
-    const modeTabs = qcDialog.getByTestId("quick-capture-mode-tabs");
-    await expect(modeTabs).toBeVisible();
-    await expect(modeTabs.locator('[data-slot="segmented-control-indicator"]')).toBeVisible();
+    const intentTabs = qcDialog.getByTestId("quick-capture-intent-tabs");
+    await expect(intentTabs).toBeVisible();
+    await expect(intentTabs.locator('[data-slot="segmented-control-indicator"]')).toBeVisible();
 
-    // Switch across all 4 modes cleanly
-    for (const mode of ["task", "daily", "inbox", "note"] as const) {
-      const tab = modeTabs.locator(`[data-mode="${mode}"]`);
-      await tab.click();
-      await expect(tab).toHaveAttribute("aria-pressed", "true");
+    // Switch across both intents and all 3 note destinations cleanly
+    const taskTab = intentTabs.locator('[data-intent="task"]');
+    await taskTab.click();
+    await expect(taskTab).toHaveAttribute("aria-pressed", "true");
+    await expect(qcDialog.getByTestId("quick-capture-destination-picker")).toHaveCount(0);
+
+    const noteTab = intentTabs.locator('[data-intent="note"]');
+    await noteTab.click();
+    await expect(noteTab).toHaveAttribute("aria-pressed", "true");
+    for (const dest of ["daily", "inbox", "space"] as const) {
+      await qcDialog.getByTestId("quick-capture-destination-picker").click();
+      await page.getByTestId(`quick-capture-dest-${dest}`).click();
     }
 
-    // Attach button is directly visible on primary chip bar, NOT buried inside `···` more-actions
+    // Attach button is directly visible on primary chip bar, NOT buried inside `+ 更多属性`
     const attachBtn = qcDialog.getByTestId("quick-capture-attach-btn");
     await expect(attachBtn).toBeVisible();
     const attachBox = await attachBtn.boundingBox();
     expect(attachBox).not.toBeNull();
     expect(attachBox!.width).toBeGreaterThan(10);
-    await expect(qcDialog.getByTestId("quick-capture-more-actions")).toBeVisible();
+    await expect(qcDialog.getByTestId("quick-capture-more-props-toggle")).toBeVisible();
 
     // Fill Note title + body and upload a non-image .txt file via quick-capture-attach-input
     await qcDialog.getByTestId("quick-capture-title-input").fill(captureTitle);

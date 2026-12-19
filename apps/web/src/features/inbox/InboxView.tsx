@@ -67,7 +67,7 @@ function InboxEmptyOrErrorState({
 }: {
   readonly triage: ReturnType<typeof useInboxTriage>;
   readonly hasEmptyQueueError: boolean;
-  readonly openQuickCapture: (opts: { readonly target: "inbox" }) => void;
+  readonly openQuickCapture: (opts: { readonly intent: "note"; readonly destination: "inbox" }) => void;
 }): React.ReactElement {
   const { t, navigation } = triage;
   const appHotkeys = useAppHotkeys();
@@ -96,7 +96,7 @@ function InboxEmptyOrErrorState({
         </EmptyHeader>
         <EmptyContent className="flex-row flex-wrap justify-center gap-2">
           {!triage.isReadOnly ? (
-            <Button onClick={() => openQuickCapture({ target: "inbox" })} size="sm">
+            <Button onClick={() => openQuickCapture({ intent: "note", destination: "inbox" })} size="sm">
               <PlusIcon />
               {t("inbox.recordOne")}
               {quickCaptureShortcut ? (

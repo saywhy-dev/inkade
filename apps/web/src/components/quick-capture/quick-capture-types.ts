@@ -1,23 +1,24 @@
-import type {
-  AttachmentId,
-  DocumentId,
-  DocumentRecord,
-  DocumentSummary,
-  EntityRef,
-  ProjectId,
-  ProjectRecord,
-  Space,
-  SpaceId,
-  TaskPriority,
-  TaskScheduleSlot,
-  WorkflowStateId,
+import {
+  asSpaceId,
+  safeDecodeUriComponent,
+  type AttachmentId,
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentSummary,
+  type EntityRef,
+  type ProjectId,
+  type ProjectRecord,
+  type Space,
+  type SpaceId,
+  type TaskPriority,
+  type TaskScheduleSlot,
+  type WorkflowStateId,
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import type { TagChipsInputHandle } from "@inkade/ui";
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import type {
-  QuickCaptureDraftTarget,
   QuickCaptureFormDraftValues,
   StoredQuickCaptureDraft,
 } from "../../features/capture/quick-capture-storage.ts";
@@ -57,8 +58,23 @@ export interface PendingAttachmentRecovery {
   readonly failures: readonly RecoverableAttachmentBinding[];
 }
 
-/** Unified creation modes (Linear `Create new…` parity): note / task / daily / clip-inbox. */
-export type QuickCaptureMode = "note" | "task" | "daily" | "inbox";
+/** Top-level creation intent (`记一笔` / `建待办`). */
+export type QuickCaptureIntent = "note" | "task";
+
+/** Capture destination. `task` intent always fixes destination to `"space"`. */
+export type QuickCaptureDestination = "inbox" | "space" | "daily";
+
+export interface RouteCapturePreset {
+  readonly intent: QuickCaptureIntent;
+  readonly destination: QuickCaptureDestination;
+  readonly spaceId?: SpaceId | undefined;
+}
+
+export interface PendingCaptureSwitch {
+  readonly nextIntent: QuickCaptureIntent;
+  readonly nextDestination: QuickCaptureDestination;
+  readonly reason: "attachments" | "fields" | "dailyTodo";
+}
 
 export type QuickCaptureCreateIntent = "create" | "open" | "dispatch";
 
@@ -69,10 +85,12 @@ export interface QuickCaptureTemplateOption {
   readonly contentMarkdown: string;
 }
 
-export const QUICK_CAPTURE_MODES: readonly QuickCaptureMode[] = ["note", "task", "daily", "inbox"];
+export const QUICK_CAPTURE_INTENTS: readonly QuickCaptureIntent[] = ["note", "task"];
+export const NOTE_CAPTURE_DESTINATIONS: readonly QuickCaptureDestination[] = ["inbox", "space", "daily"];
 
 export interface QuickCapturePrefill {
-  readonly target?: "daily" | "inbox" | "space" | "note" | "task" | undefined;
+  readonly intent?: QuickCaptureIntent | undefined;
+  readonly destination?: QuickCaptureDestination | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly projectId?: ProjectId | undefined;
   readonly scheduledDate?: string | undefined;
@@ -85,7 +103,8 @@ export interface QuickCapturePrefill {
 }
 
 export interface QuickCaptureFormValues {
-  mode: QuickCaptureMode;
+  intent: QuickCaptureIntent;
+  destination: QuickCaptureDestination;
   spaceId: string;
   projectId: string;
   title: string;
@@ -135,17 +154,18 @@ export const INITIAL_CAPTURE_UI: CaptureUiState = {
   taskDismissedTokenIds: [],
 };
 
-export const CAPTURE_TARGET_BY_MODE: Readonly<Record<QuickCaptureMode, "daily" | "inbox" | "space">> = {
-  note: "space",
-  task: "space",
-  daily: "daily",
-  inbox: "inbox",
-};
+export function normalizeCaptureDestination(
+  intent: QuickCaptureIntent,
+  destination: QuickCaptureDestination,
+): QuickCaptureDestination {
+  return intent === "task" ? "space" : destination;
+}
 
 export interface QuickCaptureDraftSlice {
   readonly form: UseFormReturn<QuickCaptureFormValues>;
-  readonly mode: QuickCaptureMode;
-  readonly target: "daily" | "inbox" | "space";
+  readonly intent: QuickCaptureIntent;
+  readonly destination: QuickCaptureDestination;
+  readonly target: QuickCaptureDestination;
   readonly spaceId: string;
   readonly projectId: string;
   readonly title: string;
@@ -176,10 +196,7 @@ export interface QuickCaptureDraftSlice {
   readonly hasDraftContent: boolean;
   readonly isDraggingFiles: boolean;
   readonly targetDailyDate: string;
-  readonly pendingModeSwitch: {
-    readonly nextMode: QuickCaptureMode;
-    readonly reason: "attachments" | "fields";
-  } | null;
+  readonly pendingCaptureSwitch: PendingCaptureSwitch | null;
   readonly expanded: boolean;
   readonly createMore: boolean;
   readonly createdFeedback: boolean;
@@ -205,9 +222,10 @@ export interface QuickCaptureActionsSlice {
   ) => void;
   readonly setIsDraggingFiles: (dragging: boolean) => void;
   readonly setTaskTokenDismissed: (tokenId: string, dismissed: boolean) => void;
-  readonly selectMode: (mode: QuickCaptureMode) => void;
-  readonly confirmModeSwitch: () => void;
-  readonly cancelModeSwitch: () => void;
+  readonly selectIntent: (intent: QuickCaptureIntent) => void;
+  readonly selectDestination: (destination: QuickCaptureDestination) => void;
+  readonly confirmCaptureSwitch: () => void;
+  readonly cancelCaptureSwitch: () => void;
   readonly toggleExpanded: () => void;
   readonly toggleCreateMore: (next: boolean) => void;
   readonly applyTemplate: (templateId: string) => void;
@@ -256,11 +274,25 @@ export function resolveSchedulePreset(preset: ComposerSchedulePresetId): Compose
   return { scheduledDate: shiftDailyDate(today, 3), scheduledSlot: "" };
 }
 
-export function resolveRoutePresetMode(pathname: string): QuickCaptureMode {
-  if (pathname.startsWith("/tasks")) return "task";
-  if (pathname.startsWith("/daily")) return "daily";
-  if (pathname.startsWith("/inbox")) return "inbox";
-  return "note";
+const SPACE_ROUTE_ID_REGEX = /^\/spaces\/([^/?#]+)(?:\/|$)/;
+
+/**
+ * Resolves route-aware defaults for the 2D `intent × destination` Quick Capture model.
+ * Keeps explicit `/spaces/$spaceId` separate from `defaultWritableSpaceId`.
+ */
+export function resolveRouteCapturePreset(pathname: string): RouteCapturePreset {
+  const spaceMatch = SPACE_ROUTE_ID_REGEX.exec(pathname);
+  if (spaceMatch?.[1]) {
+    const rawId = safeDecodeUriComponent(spaceMatch[1]) ?? spaceMatch[1];
+    return { intent: "note", destination: "space", spaceId: asSpaceId(rawId) };
+  }
+  if (pathname === "/daily" || pathname.startsWith("/daily/")) {
+    return { intent: "note", destination: "daily" };
+  }
+  if (pathname === "/tasks" || pathname.startsWith("/tasks/")) {
+    return { intent: "task", destination: "space" };
+  }
+  return { intent: "note", destination: "inbox" };
 }
 
 const DAILY_ROUTE_DATE_REGEX = /^\/daily\/(\d{4}-\d{2}-\d{2})(?:\/|$)/;
@@ -269,21 +301,6 @@ const DAILY_ROUTE_DATE_REGEX = /^\/daily\/(\d{4}-\d{2}-\d{2})(?:\/|$)/;
 export function resolveRouteTargetDailyDate(pathname: string): string {
   const match = DAILY_ROUTE_DATE_REGEX.exec(pathname);
   return match?.[1] ?? getTodayDailyDate();
-}
-
-function normalizePrefillMode(target: QuickCapturePrefill["target"]): QuickCaptureMode | null {
-  if (target === "daily") return "daily";
-  if (target === "inbox") return "inbox";
-  if (target === "task") return "task";
-  if (target === "note" || target === "space") return "note";
-  return null;
-}
-
-function modeFromStoredTarget(target: QuickCaptureDraftTarget): QuickCaptureMode {
-  if (target === "daily") return "daily";
-  if (target === "inbox") return "inbox";
-  if (target === "task") return "task";
-  return "note";
 }
 
 interface InitialDraft {
@@ -295,22 +312,40 @@ interface InitialDraft {
 export function resolveInitialQuickCaptureDraft(
   prefill: QuickCapturePrefill | null,
   defaultWritableSpaceId: SpaceId,
-  routePresetMode: QuickCaptureMode,
+  routePreset: RouteCapturePreset,
   restored: StoredQuickCaptureDraft | null,
 ): InitialDraft {
   const prefillParts = [prefill?.title?.trim(), prefill?.text?.trim()].filter(Boolean);
   const nextUrl = prefill?.sourceUrl?.trim() ?? restored?.sourceUrl?.trim() ?? "";
-  let nextMode: QuickCaptureMode = routePresetMode;
-  const prefillMode = normalizePrefillMode(prefill?.target);
-  if (prefillMode) nextMode = prefillMode;
-  else if (prefill?.sourceUrl) nextMode = "inbox";
-  else if (restored?.target) nextMode = modeFromStoredTarget(restored.target);
+  let nextIntent: QuickCaptureIntent = routePreset.intent;
+  let nextDestination: QuickCaptureDestination = normalizeCaptureDestination(
+    routePreset.intent,
+    routePreset.destination,
+  );
+  if (prefill?.intent) {
+    nextIntent = prefill.intent;
+    nextDestination = normalizeCaptureDestination(
+      prefill.intent,
+      prefill.destination ?? routePreset.destination,
+    );
+  } else if (prefill?.destination) {
+    nextIntent = "note";
+    nextDestination = prefill.destination;
+  } else if (prefill?.sourceUrl) {
+    nextIntent = "note";
+    nextDestination = "inbox";
+  } else if (restored?.intent) {
+    nextIntent = restored.intent;
+    nextDestination = normalizeCaptureDestination(restored.intent, restored.destination ?? "inbox");
+  }
+  const explicitSpaceId = prefill?.spaceId ?? (restored?.spaceId || undefined) ?? routePreset.spaceId;
   return {
     nextUrl,
     hasTags: Boolean(restored?.tagsText?.trim()),
     formValues: {
-      mode: nextMode,
-      spaceId: prefill?.spaceId ?? restored?.spaceId ?? defaultWritableSpaceId,
+      intent: nextIntent,
+      destination: nextDestination,
+      spaceId: explicitSpaceId ?? defaultWritableSpaceId,
       projectId: prefill?.projectId ?? "",
       title: restored?.title ?? "",
       text: prefillParts.length > 0 ? prefillParts.join("\n\n") : (restored?.text ?? ""),
@@ -330,7 +365,8 @@ export function resolveInitialQuickCaptureDraft(
 
 export function toStoredDraft(values: QuickCaptureFormValues): QuickCaptureFormDraftValues {
   return {
-    target: values.mode,
+    intent: values.intent,
+    destination: normalizeCaptureDestination(values.intent, values.destination),
     title: values.title,
     spaceId: values.spaceId,
     text: values.text,

@@ -212,6 +212,7 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await quickInput.fill(`${taskTitle} #craft`);
     await captureDialog.getByTestId("quick-capture-space-picker").click();
     await page.getByRole("option", { name: /^Daily$/ }).click();
+    await captureDialog.getByTestId("quick-capture-more-props-toggle").click();
     await captureDialog.getByTestId("quick-capture-project-picker").click();
     await page
       .getByRole("option", {

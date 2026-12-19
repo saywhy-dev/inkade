@@ -279,7 +279,7 @@ describe("Web secondary document queries lazy gating (Task 3.2)", () => {
     await rendered.unmount();
     rendered = null;
 
-    // 2. Blank draft route starter strip enables templates immediately.
+    // 2. Blank draft route starter strip enables templates immediately and renders 4 capsules (no redundant blank-article pill).
     const draftProbe = makeSecondaryProbeClient(doc);
     const draftQc = createTestQueryClient();
     draftQc.setDefaultOptions({
@@ -293,6 +293,18 @@ describe("Web secondary document queries lazy gating (Task 3.2)", () => {
       () => (draftProbe.log.templates > 0 ? true : null),
       { label: "draft starter strip fetches templates" },
     );
+    const strip = harness.container.querySelector('[data-testid="new-doc-starter-strip"]');
+    expect(strip).not.toBeNull();
+    expect(strip?.querySelector('[data-testid="starter-blank-article"]')).toBeNull();
+    const capsuleIds = [...(strip?.querySelectorAll("button[data-testid]") ?? [])].map((el) =>
+      el.getAttribute("data-testid"),
+    );
+    expect(capsuleIds).toEqual([
+      "starter-outline-doc",
+      "starter-from-template",
+      "starter-import-clip",
+      "starter-voice-capture",
+    ]);
     await rendered.unmount();
     rendered = null;
 

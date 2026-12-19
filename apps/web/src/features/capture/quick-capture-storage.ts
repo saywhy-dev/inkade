@@ -38,18 +38,14 @@ export const QUICK_CAPTURE_STORAGE_KEYS = {
   draft: "inkade:quick-capture-draft:v1",
 } as const;
 
-/**
- * Draft targets cover every unified creation mode. `space` is the legacy pre-unification label for
- * a plain note; older drafts that still carry it keep restoring as a note instead of being dropped.
- */
-const QUICK_CAPTURE_DRAFT_TARGETS = ["note", "task", "daily", "inbox", "space"] as const;
-
-export type QuickCaptureDraftTarget = (typeof QUICK_CAPTURE_DRAFT_TARGETS)[number];
+const QUICK_CAPTURE_DRAFT_INTENTS = ["note", "task"] as const;
+const QUICK_CAPTURE_DRAFT_DESTINATIONS = ["inbox", "space", "daily"] as const;
 
 export const QUICK_CAPTURE_DRAFT_TEXT_FIELDS = ["title", "text", "sourceUrl", "tagsText"] as const;
 
 const QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA = z.object({
-  target: z.enum(QUICK_CAPTURE_DRAFT_TARGETS),
+  intent: z.enum(QUICK_CAPTURE_DRAFT_INTENTS),
+  destination: z.enum(QUICK_CAPTURE_DRAFT_DESTINATIONS),
   /** Optional so drafts written before title persistence still validate. */
   title: z.string().optional(),
   spaceId: z.string(),
@@ -62,8 +58,8 @@ const QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA = z.object({
 });
 
 const QUICK_CAPTURE_DRAFT_SCHEMA = QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA.extend({
-  ownerKey: z.string(),
-}).partial();
+  ownerKey: z.string().optional(),
+});
 
 export type StoredQuickCaptureDraft = z.infer<typeof QUICK_CAPTURE_DRAFT_SCHEMA>;
 

@@ -132,7 +132,8 @@ describe("quick-capture-core & storage Zod boundary", () => {
     expect(readCachedCaptureSpaces().map((s) => s.id)).toEqual([asSpaceId("spc_valid")]);
 
     writeQuickCaptureDraft({
-      target: "inbox",
+      intent: "note",
+      destination: "inbox",
       spaceId: validSpace.id,
       text: "Draft thought",
       sourceUrl: "",
@@ -140,8 +141,25 @@ describe("quick-capture-core & storage Zod boundary", () => {
       captureAsTodo: false,
       markForAde: false,
     });
+    expect(readQuickCaptureDraft()?.intent).toBe("note");
+    expect(readQuickCaptureDraft()?.destination).toBe("inbox");
     expect(readQuickCaptureDraft()?.text).toBe("Draft thought");
     clearQuickCaptureDraft();
+    expect(readQuickCaptureDraft()).toBeNull();
+
+    // Zero-compat: legacy single-field target drafts are dropped instead of adapted.
+    window.localStorage.setItem(
+      QUICK_CAPTURE_STORAGE_KEYS.draft,
+      JSON.stringify({
+        target: "space",
+        spaceId: validSpace.id,
+        text: "Legacy draft",
+        sourceUrl: "",
+        tagsText: "",
+        captureAsTodo: false,
+        markForAde: false,
+      }),
+    );
     expect(readQuickCaptureDraft()).toBeNull();
   });
 

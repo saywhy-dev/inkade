@@ -19,21 +19,21 @@ import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import { useOverflowFadeX } from "../../lib/use-overflow-fade-x.ts";
 import {
   ArrowUpRightIcon,
-  CheckIcon,
   CheckSquareIcon,
   ChevronDownIcon,
   HashtagIcon,
   Link2Icon,
   MaximizeIcon,
   MicrophoneAltIcon,
-  MoreHorizontalIcon,
   PaperclipIcon,
+  PlusIcon,
   SparklesIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import {
   ComposerChip,
+  DestinationChip,
   DocKindChip,
   PriorityChip,
   ProjectChip,
@@ -42,28 +42,27 @@ import {
   TemplateChip,
 } from "./composer-chips.tsx";
 import {
+  QuickCaptureDisclosure,
   useQuickCaptureActions,
   useQuickCaptureAttachments,
   useQuickCaptureDraft,
 } from "./quick-capture-context.tsx";
 import {
-  QUICK_CAPTURE_MODES,
-  type QuickCaptureMode,
+  QUICK_CAPTURE_INTENTS,
+  type QuickCaptureDestination,
+  type QuickCaptureIntent,
 } from "./quick-capture-types.ts";
 
-const MODE_LABEL_KEYS = {
-  note: "composer.tabNote",
-  task: "composer.tabTask",
-  daily: "composer.tabDaily",
-  /** E2E contract (`inbox-clipper-scope.spec.ts`) looks up a tab literally named "保存到 Inbox". */
-  inbox: "dialogs.saveToInbox",
+const INTENT_LABEL_KEYS = {
+  note: "composer.intentNote",
+  task: "composer.intentTask",
 } as const;
 
 /**
- * Mode selector segmented switch using `@inkade/ui` `SegmentedControl`
- * with built-in animated glide indicator and `aria-pressed` semantics.
+ * Top-level 2-intent segmented switch (`记一笔` / `建待办`) using `@inkade/ui`
+ * `SegmentedControl` with built-in animated glide indicator and `aria-pressed` semantics.
  */
-export function QuickCaptureModeTabs(): React.ReactElement {
+export function QuickCaptureIntentTabs(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
   const actions = useQuickCaptureActions();
@@ -73,18 +72,18 @@ export function QuickCaptureModeTabs(): React.ReactElement {
   return (
     <SegmentedControl
       className="inkade-scroll-fade-x min-w-0 max-w-full overflow-x-auto scroll-px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      data-testid="quick-capture-mode-tabs"
+      data-testid="quick-capture-intent-tabs"
       ref={tabsRef}
       size="sm"
     >
-      {QUICK_CAPTURE_MODES.map((mode) => (
+      {QUICK_CAPTURE_INTENTS.map((intent) => (
         <SegmentedControlItem
-          data-mode={mode}
-          key={mode}
-          onClick={() => actions.selectMode(mode)}
-          pressed={draft.mode === mode}
+          data-intent={intent}
+          key={intent}
+          onClick={() => actions.selectIntent(intent)}
+          pressed={draft.intent === intent}
         >
-          {t(MODE_LABEL_KEYS[mode])}
+          {t(INTENT_LABEL_KEYS[intent])}
         </SegmentedControlItem>
       ))}
     </SegmentedControl>
@@ -119,7 +118,6 @@ function ChipBarTrailingControls({
   readonly onToggleVoice: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const draft = useQuickCaptureDraft();
   const attachments = useQuickCaptureAttachments();
   const actions = useQuickCaptureActions();
   const attachCount = attachments.items.length;
@@ -154,108 +152,160 @@ function ChipBarTrailingControls({
       >
         <MicrophoneAltIcon />
       </Button>
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              aria-label={t("common.moreActions")}
-              data-testid="quick-capture-more-actions"
-              size="icon-xs"
-              title={t("common.moreActions")}
-              type="button"
-              variant={draft.markForAde ? "secondary" : "ghost"}
-            />
-          }
-        >
-          <MoreHorizontalIcon />
-        </MenuTrigger>
-        <MenuPopup align="start" side="top">
-          <MenuItem
-            closeOnClick
-            data-state={draft.markForAde ? "active" : undefined}
-            data-testid="quick-capture-ade-menu-item"
-            onClick={() =>
-              draft.form.setValue("markForAde", !draft.markForAde, { shouldDirty: true })
-            }
-          >
-            <SparklesIcon className={cn(draft.markForAde && "text-primary")} />
-            <span className="flex-1">{t("composer.adeChip")}</span>
-            {draft.markForAde ? <CheckIcon className="size-3.5 text-primary" /> : null}
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
     </div>
   );
+}
+
+function countActiveSecondaryProps(
+  draft: ReturnType<typeof useQuickCaptureDraft>,
+  tagsFieldVisible: boolean,
+  urlFieldVisible: boolean,
+): number {
+  let count = 0;
+  if (urlFieldVisible) count += 1;
+  if (draft.markForAde) count += 1;
+  if (draft.intent === "task") {
+    if (draft.projectId.trim()) count += 1;
+    if (tagsFieldVisible) count += 1;
+    return count;
+  }
+  if (draft.destination === "space" && draft.docKind === "outline") count += 1;
+  if (draft.destination === "daily" && draft.captureAsTodo) count += 1;
+  return count;
 }
 
 export function QuickCaptureChipBar({
   selectedSpaceId,
   tagsFieldVisible,
   urlFieldVisible,
+  moreOpen,
+  onToggleMore,
   voiceOpen,
   onToggleVoice,
 }: {
   readonly selectedSpaceId: SpaceId;
   readonly tagsFieldVisible: boolean;
   readonly urlFieldVisible: boolean;
+  readonly moreOpen: boolean;
+  readonly onToggleMore: () => void;
   readonly voiceOpen: boolean;
   readonly onToggleVoice: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
   const actions = useQuickCaptureActions();
-  const isTaskMode = draft.mode === "task";
-  const isNoteMode = draft.mode === "note";
+  const isTask = draft.intent === "task";
+  const isSpaceNote = draft.intent === "note" && draft.destination === "space";
+  const isDailyNote = draft.intent === "note" && draft.destination === "daily";
+  const activeSecondaryCount = countActiveSecondaryProps(draft, tagsFieldVisible, urlFieldVisible);
 
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      {isNoteMode || isTaskMode ? <SpaceChip selectedSpaceId={selectedSpaceId} /> : null}
-      {isTaskMode ? (
-        <>
-          <ProjectChip />
-          <ScheduleChip />
-          <PriorityChip />
-        </>
-      ) : null}
-      {isNoteMode ? (
-        <>
-          <DocKindChip />
-          {draft.composerTemplates.length > 0 ? <TemplateChip /> : null}
-        </>
-      ) : null}
-      {draft.mode === "daily" ? (
-        <ComposerChip
-          active={draft.captureAsTodo || draft.markForAde}
-          ariaPressed={draft.captureAsTodo}
-          icon={<CheckSquareIcon />}
-          label={t("dialogs.captureAsTodoLabel")}
-          onClick={() => draft.form.setValue("captureAsTodo", !draft.captureAsTodo, { shouldDirty: true })}
-        />
-      ) : null}
-      <ComposerChip
-        active={tagsFieldVisible}
-        ariaPressed={tagsFieldVisible}
-        icon={<HashtagIcon />}
-        label={t("dialogs.addTagsToggle")}
-        onClick={() => actions.setShowTagsField((prev) => !prev)}
-      />
-      <ComposerChip
-        active={urlFieldVisible}
-        ariaPressed={urlFieldVisible}
-        icon={<Link2Icon />}
-        label={t("dialogs.addLinkToggle")}
-        onClick={() => actions.setShowUrlField((prev) => !prev)}
-      />
-      <ChipBarTrailingControls onToggleVoice={onToggleVoice} voiceOpen={voiceOpen} />
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-1">
+        {isTask ? (
+          <>
+            <SpaceChip selectedSpaceId={selectedSpaceId} />
+            <ScheduleChip />
+            <PriorityChip />
+          </>
+        ) : (
+          <>
+            <DestinationChip />
+            {isSpaceNote ? <SpaceChip selectedSpaceId={selectedSpaceId} /> : null}
+            <ComposerChip
+              active={tagsFieldVisible}
+              ariaPressed={tagsFieldVisible}
+              icon={<HashtagIcon />}
+              label={t("dialogs.addTagsToggle")}
+              onClick={() => actions.setShowTagsField((prev) => !prev)}
+            />
+          </>
+        )}
+        <Button
+          aria-expanded={moreOpen}
+          data-testid="quick-capture-more-props-toggle"
+          onClick={onToggleMore}
+          size="xs"
+          type="button"
+          variant={moreOpen || activeSecondaryCount > 0 ? "secondary" : "ghost"}
+        >
+          <PlusIcon className="size-3" />
+          <span>{t("composer.moreProperties")}</span>
+          {!moreOpen && activeSecondaryCount > 0 ? (
+            <Badge className="font-mono font-semibold tabular-nums" size="sm" variant="info">
+              {activeSecondaryCount}
+            </Badge>
+          ) : null}
+        </Button>
+        <ChipBarTrailingControls onToggleVoice={onToggleVoice} voiceOpen={voiceOpen} />
+      </div>
+      <QuickCaptureDisclosure open={moreOpen} testId="quick-capture-more-props-row">
+        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+          {isTask ? (
+            <>
+              <ProjectChip />
+              <ComposerChip
+                active={tagsFieldVisible}
+                ariaPressed={tagsFieldVisible}
+                icon={<HashtagIcon />}
+                label={t("dialogs.addTagsToggle")}
+                onClick={() => actions.setShowTagsField((prev) => !prev)}
+              />
+            </>
+          ) : null}
+          {isSpaceNote ? (
+            <>
+              <DocKindChip />
+              {draft.composerTemplates.length > 0 ? <TemplateChip /> : null}
+            </>
+          ) : null}
+          {isDailyNote ? (
+            <ComposerChip
+              active={draft.captureAsTodo}
+              ariaPressed={draft.captureAsTodo}
+              icon={<CheckSquareIcon />}
+              label={t("dialogs.captureAsTodoLabel")}
+              onClick={() => draft.form.setValue("captureAsTodo", !draft.captureAsTodo, { shouldDirty: true })}
+            />
+          ) : null}
+          <ComposerChip
+            active={urlFieldVisible}
+            ariaPressed={urlFieldVisible}
+            icon={<Link2Icon />}
+            label={t("dialogs.addLinkToggle")}
+            onClick={() => actions.setShowUrlField((prev) => !prev)}
+          />
+          <Button
+            aria-pressed={draft.markForAde}
+            data-state={draft.markForAde ? "active" : undefined}
+            data-testid="quick-capture-ade-toggle"
+            onClick={() =>
+              draft.form.setValue("markForAde", !draft.markForAde, { shouldDirty: true })
+            }
+            size="xs"
+            type="button"
+            variant={draft.markForAde ? "secondary" : "ghost"}
+          >
+            <SparklesIcon className={cn("size-3", draft.markForAde && "text-primary")} />
+            <span>{t("composer.adeChip")}</span>
+          </Button>
+        </div>
+      </QuickCaptureDisclosure>
     </div>
   );
 }
 
-function ComposerSubmitLabel({ mode }: { readonly mode: QuickCaptureMode }): React.ReactElement {
+function ComposerSubmitLabel({
+  intent,
+  destination,
+}: {
+  readonly intent: QuickCaptureIntent;
+  readonly destination: QuickCaptureDestination;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (mode === "task") return <span>{t("composer.createTask")}</span>;
-  if (mode === "daily") return <span>{t("dialogs.writeToDaily")}</span>;
-  if (mode === "inbox") return <span>{t("dialogs.saveToInboxBtn")}</span>;
+  if (intent === "task") return <span>{t("composer.createTask")}</span>;
+  if (destination === "daily") return <span>{t("dialogs.writeToDaily")}</span>;
+  if (destination === "inbox") return <span>{t("dialogs.saveToInboxBtn")}</span>;
   return <span>{t("composer.create")}</span>;
 }
 
@@ -266,8 +316,8 @@ export function ComposerSplitButton(): React.ReactElement {
   const draft = useQuickCaptureDraft();
   const attachments = useQuickCaptureAttachments();
   const actions = useQuickCaptureActions();
-  const canDispatch = draft.mode !== "daily";
-  const canExpandToFullDraft = draft.mode === "note";
+  const canDispatch = !(draft.intent === "note" && draft.destination === "daily");
+  const canExpandToFullDraft = draft.intent === "note" && draft.destination === "space";
   const disabled = attachments.uploading || attachments.importingPdf;
 
   return (
@@ -283,7 +333,7 @@ export function ComposerSplitButton(): React.ReactElement {
         {draft.createdFeedback ? (
           <span>{t("composer.createdCheckmark")}</span>
         ) : (
-          <ComposerSubmitLabel mode={draft.mode} />
+          <ComposerSubmitLabel destination={draft.destination} intent={draft.intent} />
         )}
       </Button>
       <Menu>
@@ -303,7 +353,7 @@ export function ComposerSplitButton(): React.ReactElement {
         </MenuTrigger>
         <MenuPopup align="end" side="top">
           <MenuItem onClick={() => void actions.handleCreateIntent("create")}>
-            <ComposerSubmitLabel mode={draft.mode} />
+            <ComposerSubmitLabel destination={draft.destination} intent={draft.intent} />
             <MenuShortcut><Kbd>{formatShortcut("Mod+Enter")}</Kbd></MenuShortcut>
           </MenuItem>
           <MenuSeparator />

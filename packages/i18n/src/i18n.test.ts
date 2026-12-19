@@ -78,7 +78,6 @@ describe("@inkade/i18n", () => {
     expect(t("nav.tasks")).toBe("待办");
     expect(t("nav.newSpace")).toBe("新建空间");
     expect(t("nav.spaceActions")).toBe("空间操作");
-    expect(t("dialogs.saveToInbox")).toBe("保存到收件箱");
     expect(t("dialogs.saveToInboxBtn")).toBe("存入收件箱");
     expect(t("dialogs.savedToInbox")).toBe("已保存到收件箱");
     expect(t("settings.sectionSpacesLabel")).toBe("空间管理");
