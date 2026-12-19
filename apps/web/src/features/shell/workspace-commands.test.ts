@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import {
+  APP_HOTKEYS,
+  EDITOR_AND_NATIVE_SHORTCUT_HINTS,
+} from "./app-hotkeys.ts";
+import {
   PANE_WIDTH_BOUNDS,
   WORKSPACE_BREADCRUMB_RULES,
   WORKSPACE_NAV_ITEMS,
-  WORKSPACE_SHORTCUT_SPECS,
   resolveWorkspaceBreadcrumbRule,
 } from "./workspace-commands.ts";
 
@@ -34,25 +37,35 @@ describe("workspace-commands registry", () => {
     }
   });
 
-  test("defines unique shortcut specs covering all settings categories and surface groups", () => {
-    const ids = WORKSPACE_SHORTCUT_SPECS.map((item) => item.id);
-    expect(new Set(ids).size).toBe(ids.length);
+  test("defines unique app hotkeys and read-only hints covering all settings categories and surface groups", () => {
+    const appEntries = Object.values(APP_HOTKEYS);
+    const allIds = [...appEntries.map((item) => item.id), ...EDITOR_AND_NATIVE_SHORTCUT_HINTS.map((item) => item.id)];
+    expect(new Set(allIds).size).toBe(allIds.length);
 
     const settingsCats = new Set(
-      WORKSPACE_SHORTCUT_SPECS.map((item) => item.settingsCategory).filter(Boolean),
+      [
+        ...appEntries.map((item) => item.meta?.settingsCategory),
+        ...EDITOR_AND_NATIVE_SHORTCUT_HINTS.map((item) => item.settingsCategory),
+      ].filter(Boolean),
     );
     expect(settingsCats).toEqual(new Set(["navigation", "outliner", "editor", "review"]));
 
-    const groups = new Set(WORKSPACE_SHORTCUT_SPECS.map((item) => item.surfaceGroup));
-    expect(groups).toEqual(new Set(["global", "tabs-split", "daily", "inbox", "tasks", "library"]));
+    const groups = new Set([
+      ...appEntries.map((item) => item.meta?.surfaceGroup),
+      ...EDITOR_AND_NATIVE_SHORTCUT_HINTS.map((item) => item.surfaceGroup),
+    ]);
+    expect(groups).toEqual(new Set(["global", "tabs-split", "daily", "agenda", "inbox", "tasks", "library"]));
 
-    for (const spec of WORKSPACE_SHORTCUT_SPECS) {
-      expect(spec.keys.length).toBeGreaterThan(0);
-      expect(spec.chord.length).toBeGreaterThan(0);
-      expect(t(spec.labelKey).length).toBeGreaterThan(0);
-      if (spec.settingsLabelKey) {
-        expect(t(spec.settingsLabelKey).length).toBeGreaterThan(0);
-      }
+    for (const entry of appEntries) {
+      expect(entry.hotkey).toBeTruthy();
+      expect(entry.meta?.labelKey).toBeTruthy();
+      expect(entry.meta?.surfaceGroup).toBeTruthy();
+      if (entry.meta?.labelKey) expect(t(entry.meta.labelKey).length).toBeGreaterThan(0);
+      if (entry.meta?.settingsLabelKey) expect(t(entry.meta.settingsLabelKey).length).toBeGreaterThan(0);
+    }
+    for (const hint of EDITOR_AND_NATIVE_SHORTCUT_HINTS) {
+      expect(hint.hotkey.length).toBeGreaterThan(0);
+      expect(t(hint.labelKey).length).toBeGreaterThan(0);
     }
   });
 

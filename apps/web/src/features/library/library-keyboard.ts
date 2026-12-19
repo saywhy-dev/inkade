@@ -1,6 +1,12 @@
 import type { DocumentId, DocumentSummary, LibraryViewMode } from "@inkade/core";
 import type React from "react";
-import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
+import {
+  hasActiveOverlayInDom,
+  isEditableEventTarget,
+  isHotkeyRecorderActive,
+  isImeEvent,
+  isSuppressedBySequencePrefix,
+} from "../../lib/shortcuts.ts";
 
 /** Processes Library list/grid/table/board keyboard shortcuts (j/k, x, Enter, Shift+V, Escape). */
 export function processLibraryKeyDown({
@@ -48,6 +54,8 @@ export function processLibraryKeyDown({
     event.defaultPrevented ||
     hasActiveOverlayInDom() ||
     isImeEvent(event) ||
+    isHotkeyRecorderActive() ||
+    isSuppressedBySequencePrefix(event) ||
     isEditableEventTarget(event.target) ||
     event.metaKey ||
     event.ctrlKey ||

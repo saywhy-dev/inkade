@@ -5,7 +5,9 @@ import { computeAnchorRangeSelection } from "../../../lib/selection-range.ts";
 import {
   hasActiveOverlayInDom,
   isEditableEventTarget,
+  isHotkeyRecorderActive,
   isImeEvent,
+  isSuppressedBySequencePrefix,
   useAppShortcut,
 } from "../../../lib/shortcuts.ts";
 import type { DispatchAdeTarget } from "../../shell/DispatchAdeDialog.tsx";
@@ -58,6 +60,8 @@ function isTasksShortcutBlocked(event: KeyboardEvent, ctx: TasksKeydownContext):
     event.defaultPrevented ||
     hasActiveOverlayInDom() ||
     isImeEvent(event) ||
+    isHotkeyRecorderActive() ||
+    isSuppressedBySequencePrefix(event) ||
     isEditableEventTarget(event.target) ||
     event.metaKey ||
     event.ctrlKey ||
@@ -229,7 +233,6 @@ export function useTasksBatchAndKeyboard({
     enabled: keyboardEnabled,
     ignoreTargets: "editable",
     ignoreWhenOverlayOpen: true,
-    priority: 0,
     shouldHandle: (event) =>
       !event.metaKey && !event.ctrlKey && !event.altKey && dispatchTarget === null,
     onKeyDown: (event) => {

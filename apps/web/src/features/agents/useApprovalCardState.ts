@@ -143,6 +143,12 @@ export function useApprovalCardState({
       if (isGlobalListener !== autoFocusShortcuts) return;
 
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        if (
+          isGlobalListener &&
+          (isEditableEventTarget(event.target) || event.defaultPrevented || hasActiveOverlayInDom())
+        ) {
+          return;
+        }
         event.preventDefault();
         const noteValue = adjustState.note.trim();
         const useAdjust = adjustState.adjusting && Boolean(noteValue);

@@ -209,6 +209,8 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
 
         clearPendingServerPatch: () => set({ pendingServerPatch: null }),
         setSyncing: (syncing: boolean) => set({ isSyncing: syncing }),
+        setCustomHotkeys: (next) => set({ customHotkeys: next }),
+        resetCustomHotkeys: () => set({ customHotkeys: {} }),
       };
     },
     {
@@ -276,3 +278,4 @@ export const useReaderMeasure = preferencesHooks.useReaderMeasure;
 export const useReaderTypography = preferencesHooks.useReaderTypography;
 export const useResolvedColorScheme = preferencesHooks.useResolvedColorScheme;
 export const useSidebarCollapsed = preferencesHooks.useSidebarCollapsed;
+export const useCustomHotkeysPreference = preferencesHooks.useCustomHotkeysPreference;

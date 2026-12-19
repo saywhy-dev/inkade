@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeSpaces } from "@inkade/sdk/react";
 import {
@@ -348,44 +349,48 @@ function AppShellInner(): React.ReactElement {
   );
 
   return (
-    <UniversalDropzoneProvider disabled={embedConfig.embed || embedConfig.readonly} onOpenDocument={(docId) => navigation.openDocument(docId)} spaces={spaces}>
-      <PreferencesServerSyncBridge />
-      <TaskReminderPollerHost enabled={!embedConfig.embed && !embedConfig.readonly} />
-      <div className={cn("inkade-shell-root flex h-svh w-full overflow-hidden text-foreground", isInsetDesktop ? "bg-[var(--studio-ground,var(--sidebar))] lg:p-1.5" : "bg-background")}>
-        <AppShellSidebarChrome
-          hideMobileNav={embedConfig.hideMobileNav} hideSidebar={embedConfig.hideSidebar} isDesktop={isDesktop}
-          isInsetDesktop={isInsetDesktop} isSettingsRoute={isSettingsRoute} mobileNavOpen={mobileNavOpen}
-          onMobileNavOpenChange={handleMobileNavOpenChange} peekOpen={peekOpen} renderSidebar={renderSidebar}
-          setPeekOpen={setPeekOpen} sidebarCollapsed={sidebarCollapsed} sidebarPane={sidebarPane}
+    <HotkeysProvider scope="shell">
+      <UniversalDropzoneProvider disabled={embedConfig.embed || embedConfig.readonly} onOpenDocument={(docId) => navigation.openDocument(docId)} spaces={spaces}>
+        <PreferencesServerSyncBridge />
+        <TaskReminderPollerHost enabled={!embedConfig.embed && !embedConfig.readonly} />
+        <HotkeysProvider scope="workspace">
+          <div className={cn("inkade-shell-root flex h-svh w-full overflow-hidden text-foreground", isInsetDesktop ? "bg-[var(--studio-ground,var(--sidebar))] lg:p-1.5" : "bg-background")}>
+            <AppShellSidebarChrome
+              hideMobileNav={embedConfig.hideMobileNav} hideSidebar={embedConfig.hideSidebar} isDesktop={isDesktop}
+              isInsetDesktop={isInsetDesktop} isSettingsRoute={isSettingsRoute} mobileNavOpen={mobileNavOpen}
+              onMobileNavOpenChange={handleMobileNavOpenChange} peekOpen={peekOpen} renderSidebar={renderSidebar}
+              setPeekOpen={setPeekOpen} sidebarCollapsed={sidebarCollapsed} sidebarPane={sidebarPane}
+            />
+            <div className={cn("flex min-w-0 flex-1 flex-col overflow-hidden", isInsetDesktop && "lg:rounded-xl lg:border lg:border-border lg:bg-background")}>
+              <AppShellGlobalBanner embed={embedConfig.embed} onRetryRealtime={lifecycle.retryRealtime} />
+              {!embedConfig.hideTopbar && !isSettingsRoute ? (
+                <WorkspaceTabStrip enabled={enableWorkspaceTabs} isDesktop={isDesktop} onNavigatePath={navigateToRawPath} onOpenCommandPalette={() => setCommandOpen(true)} pathname={pathname} searchStr={searchStr} />
+              ) : null}
+              <WorkspaceSyncOverlays />
+              {lifecycle.routeMeta.hasViewHeader ? outletContent : <WorkspaceLayout paneManaged={lifecycle.routeMeta.paneManaged}>{outletContent}</WorkspaceLayout>}
+            </div>
+            {!embedConfig.hideMobileNav && !isSettingsRoute ? (
+              <MobileNavChrome hideQuickCapture={hideQuickCapture} onOpenQuickCapture={() => openQuickCapture()} pathname={pathname} />
+            ) : null}
+          </div>
+          <ShellShortcutsBridge
+            enableWorkspaceTabs={enableWorkspaceTabs} hideQuickCapture={hideQuickCapture} isDesktop={isDesktop}
+            isSettingsRoute={isSettingsRoute} onNavigate={navigateToRawPath} onNavigateRawPath={navigateToRawPath}
+            onOpenQuickCapture={() => openQuickCapture()} onOpenShortcuts={() => setShortcutsOpen((prev) => !prev)}
+            onSetSidebarCollapsed={setSidebarCollapsed} onToggleCommandPalette={() => setCommandOpen((prev) => !prev)}
+            onToggleRightRail={handleToggleRightRail} onToggleSettingsModal={() => setSettingsModalOpen((prev) => !prev)}
+            pathname={pathname} searchStr={searchStr} sidebarCollapsed={sidebarCollapsed}
+          />
+        </HotkeysProvider>
+        <ShellDialogsRegistry
+          unsavedBlocker={{
+            blocked: lifecycle.blockerBlocked, leavingSavePending: lifecycle.leavingSavePending,
+            confirmMessage: lifecycle.unsavedConfirmMessage, hasSaveAndLeave: lifecycle.hasSaveAndLeave,
+            onKeepEditing: lifecycle.handleUnsavedKeepEditing, onDiscardAndLeave: lifecycle.handleUnsavedDiscardAndLeave,
+            onSaveAndLeave: lifecycle.handleUnsavedSaveAndLeave,
+          }}
         />
-        <div className={cn("flex min-w-0 flex-1 flex-col overflow-hidden", isInsetDesktop && "lg:rounded-xl lg:border lg:border-border lg:bg-background")}>
-          <AppShellGlobalBanner embed={embedConfig.embed} onRetryRealtime={lifecycle.retryRealtime} />
-          {!embedConfig.hideTopbar && !isSettingsRoute ? (
-            <WorkspaceTabStrip enabled={enableWorkspaceTabs} isDesktop={isDesktop} onNavigatePath={navigateToRawPath} onOpenCommandPalette={() => setCommandOpen(true)} pathname={pathname} searchStr={searchStr} />
-          ) : null}
-          <WorkspaceSyncOverlays />
-          {lifecycle.routeMeta.hasViewHeader ? outletContent : <WorkspaceLayout paneManaged={lifecycle.routeMeta.paneManaged}>{outletContent}</WorkspaceLayout>}
-        </div>
-        {!embedConfig.hideMobileNav && !isSettingsRoute ? (
-          <MobileNavChrome hideQuickCapture={hideQuickCapture} onOpenQuickCapture={() => openQuickCapture()} pathname={pathname} />
-        ) : null}
-      </div>
-      <ShellShortcutsBridge
-        enableWorkspaceTabs={enableWorkspaceTabs} hideQuickCapture={hideQuickCapture} isDesktop={isDesktop}
-        isSettingsRoute={isSettingsRoute} onNavigate={navigateToRawPath} onNavigateRawPath={navigateToRawPath}
-        onOpenQuickCapture={() => openQuickCapture()} onOpenShortcuts={() => setShortcutsOpen((prev) => !prev)}
-        onSetSidebarCollapsed={setSidebarCollapsed} onToggleCommandPalette={() => setCommandOpen((prev) => !prev)}
-        onToggleRightRail={handleToggleRightRail} onToggleSettingsModal={() => setSettingsModalOpen((prev) => !prev)}
-        pathname={pathname} searchStr={searchStr} sidebarCollapsed={sidebarCollapsed}
-      />
-      <ShellDialogsRegistry
-        unsavedBlocker={{
-          blocked: lifecycle.blockerBlocked, leavingSavePending: lifecycle.leavingSavePending,
-          confirmMessage: lifecycle.unsavedConfirmMessage, hasSaveAndLeave: lifecycle.hasSaveAndLeave,
-          onKeepEditing: lifecycle.handleUnsavedKeepEditing, onDiscardAndLeave: lifecycle.handleUnsavedDiscardAndLeave,
-          onSaveAndLeave: lifecycle.handleUnsavedSaveAndLeave,
-        }}
-      />
-    </UniversalDropzoneProvider>
+      </UniversalDropzoneProvider>
+    </HotkeysProvider>
   );
 }

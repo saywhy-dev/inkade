@@ -13,7 +13,6 @@ import {
 import type React from "react";
 import { act, useState } from "react";
 import { InkadeApiError } from "@inkade/sdk";
-import { parseKeybinding } from "tinykeys";
 import { SettingsModal } from "../../components/SettingsModal.tsx";
 import { ShellShortcutsBridge } from "../../components/shell/ShellShortcutsBridge.tsx";
 import { useAppShellLifecycle } from "../../components/shell/useAppShellLifecycle.ts";
@@ -284,6 +283,7 @@ describe("Wave 1 navigation closure & keyed draft guard", () => {
 
     const handle = await renderWithApp(<RouterProvider router={router} />, {
       container: harness.container,
+      hotkeyScopes: ["shell", "workspace"],
     });
     try {
       await waitForCondition(() => harness!.container.querySelector('[data-testid="tiptap-editor"]'), {
@@ -294,8 +294,7 @@ describe("Wave 1 navigation closure & keyed draft guard", () => {
       });
       expect(router.state.location.pathname).toBe("/library");
 
-      const parsedMod = parseKeybinding("$mod+[")[0]?.[0] ?? [];
-      const modKey = parsedMod.includes("Meta") ? { metaKey: true } : { ctrlKey: true };
+      const modKey = { metaKey: true };
 
       // 1. Inside ProseMirror editor, Cmd+[ must yield (no navigation, defaultPrevented === false).
       const pmPara = harness.container.querySelector('[data-testid="tiptap-editor"] p')!;

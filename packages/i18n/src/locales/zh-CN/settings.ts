@@ -427,7 +427,7 @@ export const zhCNSettings = {
     shortcutReviewPrev: "上一处待审阅修订",
     shortcutReviewAccept: "采纳当前修订片段",
     shortcutReviewReject: "驳回当前修订片段",
-    shortcutReviewRollback: "跳转至审计账本撤回",
+    shortcutReviewRollback: "撤销上一修订决定",
     storageQuotaCardTitle: "工作区存储分桶明细",
     storageQuotaCardDesc:
       "实时统计工作区中文章、大纲、网页剪藏与本地附件的空间占比。",

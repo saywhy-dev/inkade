@@ -1,21 +1,17 @@
 import type { InkadeTranslationSchema } from "@inkade/i18n";
 import type { PersistedPaneId } from "./preferences-store.ts";
-import {
-  getWorkspaceShortcutChord,
-  WORKSPACE_SHORTCUT_SPECS,
-  type ShortcutLabelKey,
-  type ShortcutSettingsCategory,
-  type ShortcutSurfaceGroup,
-  type WorkspaceShortcutSpec,
-} from "./workspace-shortcuts-registry.ts";
+import type {
+  AppHotkeyId,
+  ShortcutLabelKey,
+  ShortcutSettingsCategory,
+  ShortcutSurfaceGroup,
+} from "./app-hotkeys.ts";
 
-export {
-  getWorkspaceShortcutChord,
-  WORKSPACE_SHORTCUT_SPECS,
-  type ShortcutLabelKey,
-  type ShortcutSettingsCategory,
-  type ShortcutSurfaceGroup,
-  type WorkspaceShortcutSpec,
+export type {
+  AppHotkeyId,
+  ShortcutLabelKey,
+  ShortcutSettingsCategory,
+  ShortcutSurfaceGroup,
 };
 
 export interface PaneWidthSpec {
@@ -69,8 +65,7 @@ export interface WorkspaceNavItemSpec {
   readonly labelKey: WorkspaceNavLabelKey;
   readonly compactLabelKey?: WorkspaceNavLabelKey | undefined;
   readonly iconKey: WorkspaceNavIconKey;
-  readonly chord?: string | undefined;
-  readonly tinykeysBinding?: string | undefined;
+  readonly hotkeyId?: AppHotkeyId | undefined;
   readonly inPrimarySidebar: boolean;
   readonly inMobileSwitcher: boolean;
   readonly inCommandPalette: boolean;
@@ -84,8 +79,7 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     labelKey: "nav.dailyToday",
     compactLabelKey: "nav.tabToday",
     iconKey: "daily",
-    chord: "G D",
-    tinykeysBinding: "g d",
+    hotkeyId: "go-daily",
     inPrimarySidebar: true,
     inMobileSwitcher: true,
     inCommandPalette: true,
@@ -96,8 +90,7 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     matchPrefixes: ["/tasks"],
     labelKey: "nav.tasks",
     iconKey: "tasks",
-    chord: "G K",
-    tinykeysBinding: "g k",
+    hotkeyId: "go-tasks",
     inPrimarySidebar: true,
     inMobileSwitcher: true,
     inCommandPalette: true,
@@ -108,8 +101,7 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     matchPrefixes: ["/projects"],
     labelKey: "nav.projects",
     iconKey: "projects",
-    chord: "G P",
-    tinykeysBinding: "g p",
+    hotkeyId: "go-projects",
     inPrimarySidebar: true,
     inMobileSwitcher: true,
     inCommandPalette: true,
@@ -121,8 +113,7 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     labelKey: "nav.inbox",
     compactLabelKey: "nav.tabInbox",
     iconKey: "inbox",
-    chord: "G I",
-    tinykeysBinding: "g i",
+    hotkeyId: "go-inbox",
     inPrimarySidebar: true,
     inMobileSwitcher: true,
     inCommandPalette: true,
@@ -134,8 +125,7 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     labelKey: "nav.library",
     compactLabelKey: "nav.tabLibrary",
     iconKey: "library",
-    chord: "G L",
-    tinykeysBinding: "g l",
+    hotkeyId: "go-library",
     inPrimarySidebar: true,
     inMobileSwitcher: true,
     inCommandPalette: true,
@@ -146,8 +136,7 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     matchPrefixes: ["/graph"],
     labelKey: "graph.navTitle",
     iconKey: "graph",
-    chord: "G G",
-    tinykeysBinding: "g g",
+    hotkeyId: "go-graph",
     inPrimarySidebar: false,
     inMobileSwitcher: true,
     inCommandPalette: true,
@@ -168,8 +157,7 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     matchPrefixes: ["/settings"],
     labelKey: "common.settings",
     iconKey: "settings",
-    chord: "⌘,",
-    tinykeysBinding: "$mod+Comma",
+    hotkeyId: "open-settings",
     inPrimarySidebar: false,
     inMobileSwitcher: true,
     inCommandPalette: true,

@@ -4,6 +4,7 @@ import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { createInkadeSkin, InkadeSkinBoundary, ToastProvider } from "@inkade/ui";
 import { IconPackProvider } from "@inkade/ui/icons/packs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { RouterProvider } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -13,7 +14,12 @@ import { resolveCurrentEmbedConfig } from "./lib/embed-config.ts";
 import { sessionConnectivityStore } from "./lib/session-connectivity-store.ts";
 import { formatSyncLifecycleError } from "./lib/sync-runtime/web-session-fence.ts";
 import { reconcileWebPersistedFenceOnBoot } from "./lib/sync-runtime/web-session-lifecycle.ts";
-import { useIconPackPreference, useUiSkinId } from "./features/shell/preferences-store.ts";
+import {
+  useCustomHotkeysPreference,
+  useIconPackPreference,
+  useUiSkinId,
+} from "./features/shell/preferences-store.ts";
+import { APP_HOTKEYS } from "./features/shell/app-hotkeys.ts";
 import { router } from "./router.tsx";
 import { createWebRouterContext } from "./router/router-context.ts";
 
@@ -41,6 +47,7 @@ const queryClient = new QueryClient({
 export function App(): React.ReactElement {
   const { effectiveUiSkinId } = useUiSkinId();
   const { effectiveIconPackId } = useIconPackPreference();
+  const [customHotkeys, setCustomHotkeys] = useCustomHotkeysPreference();
   const inkadeSkin = useMemo(() => createInkadeSkin({ id: effectiveUiSkinId }), [effectiveUiSkinId]);
   const routerContext = useMemo(() => createWebRouterContext(queryClient), []);
 
@@ -70,7 +77,13 @@ export function App(): React.ReactElement {
             <QueryClientProvider client={queryClient}>
               <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
                 <ToastProvider>
-                  <RouterProvider context={routerContext} router={router} />
+                  <HotkeysProvider
+                    appHotkeys={APP_HOTKEYS}
+                    customHotkeys={customHotkeys}
+                    onCustomHotkeysChange={setCustomHotkeys}
+                  >
+                    <RouterProvider context={routerContext} router={router} />
+                  </HotkeysProvider>
                 </ToastProvider>
               </InkadeSdkProvider>
             </QueryClientProvider>

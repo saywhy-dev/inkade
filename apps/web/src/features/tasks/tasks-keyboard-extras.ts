@@ -2,7 +2,9 @@ import type { TaskId, TaskRecord } from "@inkade/core";
 import {
   hasActiveOverlayInDom,
   isEditableEventTarget,
+  isHotkeyRecorderActive,
   isImeEvent,
+  isSuppressedBySequencePrefix,
   useAppShortcut,
 } from "../../lib/shortcuts.ts";
 
@@ -32,13 +34,14 @@ export function useTasksKeyboardExtras({
     capture: true,
     ignoreTargets: "editable",
     ignoreWhenOverlayOpen: true,
-    priority: 0,
     shouldHandle: (event) =>
       !event.metaKey && !event.ctrlKey && !event.altKey && !dispatchOpen,
     onKeyDown: (event) => {
       if (
         event.defaultPrevented ||
         isImeEvent(event) ||
+        isHotkeyRecorderActive() ||
+        isSuppressedBySequencePrefix(event) ||
         dispatchOpen ||
         isEditableEventTarget(event.target) ||
         hasActiveOverlayInDom()

@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import type React from "react";
 import { act } from "react";
+import { formatAppHotkeyChord } from "../../features/shell/app-hotkeys.ts";
 import { parseSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
 import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
@@ -70,6 +71,7 @@ describe("command palette settings, preferences & language actions", () => {
     let languageSwitched = 0;
     const prefActionsEn = buildPersonalPreferenceCommandActions({
       t: enT,
+      resolveShortcut: (id) => formatAppHotkeyChord(id, { platform: "mac" }),
       onOpenPreferences: () => {
         prefsOpened += 1;
       },

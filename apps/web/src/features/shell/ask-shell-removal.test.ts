@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { initInkadeI18n } from "@inkade/i18n";
 import { router } from "../../router.tsx";
+import { APP_HOTKEYS } from "./app-hotkeys.ts";
 import {
   WORKSPACE_BREADCRUMB_RULES,
   WORKSPACE_NAV_ITEMS,
-  WORKSPACE_SHORTCUT_SPECS,
 } from "./workspace-commands.ts";
 import { DEFAULT_ROUTE_STATIC_DATA, type WorkspaceRightRailKind } from "./route-meta.ts";
 import { useWorkspaceShellStore } from "./workspace-shell-store.ts";
@@ -40,10 +40,15 @@ describe("retired Web Ask shell leaves zero residue", () => {
     expect(WORKSPACE_BREADCRUMB_RULES.map((rule) => rule.id)).not.toContain("ask" as never);
     expect(WORKSPACE_BREADCRUMB_RULES.some((rule) => rule.exactPaths?.includes("/ask"))).toBe(false);
 
-    const shortcutIds = WORKSPACE_SHORTCUT_SPECS.map((spec) => spec.id);
+    const appEntries = Object.values(APP_HOTKEYS);
+    const shortcutIds = appEntries.map((spec) => spec.id);
     expect(shortcutIds).not.toContain("cmd-shift-j" as never);
     expect(shortcutIds).not.toContain("go-ask" as never);
-    expect(WORKSPACE_SHORTCUT_SPECS.some((spec) => spec.tinykeysBinding === "g a")).toBe(false);
+    expect(
+      appEntries.some(
+        (spec) => Array.isArray(spec.hotkey) && spec.hotkey[0] === "G" && spec.hotkey[1] === "A",
+      ),
+    ).toBe(false);
   });
 
   test("the live route tree has no `/ask` page and keeps the search landing route", () => {

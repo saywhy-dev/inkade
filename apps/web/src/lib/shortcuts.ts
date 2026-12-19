@@ -1,12 +1,23 @@
 import {
-  isShortcutClaimedByHigherPriority,
-  passesAppShortcutGuards,
+  getHotkeyManager,
+  isAppHotkey,
+  normalizeKeyName,
+  resolvePlatformHotkey,
+  useHotkey,
+  type AppHotkey,
+  type Hotkey,
+} from "@tanstack/react-hotkeys";
+import {
+  hasActiveOverlayInDom,
+  isEditableEventTarget,
+  isImeEvent,
+  isInsideOutlineEditor,
+  isTextEditableEventTarget,
   useAppShortcut as useBaseAppShortcut,
   type AppShortcutGuardConfig,
   type ShortcutListenerTarget,
 } from "@inkade/ui";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { createKeybindingsHandler } from "tinykeys";
+import { useCallback, useLayoutEffect, useRef } from "react";
 
 export {
   flushActiveSaveHandlers,
@@ -16,151 +27,418 @@ export {
   isEditableEventTarget,
   isImeEvent,
   isImeReactKeyEvent,
-  isInsideOutlineEditor,
   isTextEditableEventTarget,
   passesAppShortcutGuards,
   useSaveFlushHandler,
-  useShortcutScopeClaim,
   type AppShortcutGuardConfig,
   type AppShortcutIgnoreTarget,
   type ShortcutListenerTarget,
-  type ShortcutScopeClaim,
 } from "@inkade/ui";
 
-export type ShortcutBindingMap = Record<string, (event: KeyboardEvent) => void>;
+export type InkadeHotkeyGuardMode =
+  | "none"
+  | "outline-safe"
+  | "text-editable"
+  | "editable"
+  | "agenda-exempt";
 
-export interface UseAppShortcutCommonOptions extends Omit<AppShortcutGuardConfig, "shouldHandle"> {
+const DEFAULT_PREFIX_SUPPRESSED_KEYS = new Set<string>([
+  "d",
+  "k",
+  "p",
+  "i",
+  "l",
+  "t",
+  "g",
+  "c",
+  "w",
+  "m",
+  "a",
+  "3",
+  "5",
+]);
+
+const AGENDA_EXEMPT_SELECTOR = [
+  "input",
+  "textarea",
+  "select",
+  "[contenteditable='']",
+  "[contenteditable='true']",
+  "[contenteditable='plaintext-only']",
+  "[role='textbox']",
+  "[role='combobox']",
+  "[role='listbox']",
+  "[role='menu']",
+  "[role='dialog']",
+  "[data-agenda-keyboard='off']",
+].join(", ");
+
+function isAgendaExemptTarget(target: EventTarget | null): boolean {
+  if (isTextEditableEventTarget(target)) return true;
+  if (!target || typeof Element === "undefined" || !(target instanceof Element)) {
+    return false;
+  }
+  return target.closest(AGENDA_EXEMPT_SELECTOR) !== null;
+}
+
+function passesGuardMode(target: EventTarget | null, mode: InkadeHotkeyGuardMode): boolean {
+  if (mode === "none") return true;
+  if (mode === "outline-safe") return !isInsideOutlineEditor(target);
+  if (mode === "text-editable") return !isTextEditableEventTarget(target);
+  if (mode === "editable") return !isEditableEventTarget(target);
+  return !isAgendaExemptTarget(target);
+}
+
+function isModifierOnlyKey(key: string): boolean {
+  return key === "Shift" || key === "Control" || key === "Meta" || key === "Alt";
+}
+
+function isUnmodifiedKey(event: KeyboardEvent): boolean {
+  return !event.metaKey && !event.ctrlKey && !event.altKey;
+}
+
+function normalizeEventKey(rawKey: string): string {
+  const normalized = normalizeKeyName(rawKey);
+  return normalized.toLowerCase();
+}
+
+function extractStepKey(step: string): string {
+  const parts = step.split("+");
+  const last = parts[parts.length - 1] ?? step;
+  return normalizeKeyName(last).toLowerCase();
+}
+
+let recorderActiveCount = 0;
+
+export function isHotkeyRecorderActive(): boolean {
+  return recorderActiveCount > 0;
+}
+
+export function setHotkeyRecorderActive(active: boolean): () => void {
+  if (!active) {
+    recorderActiveCount = Math.max(0, recorderActiveCount - 1);
+    return () => undefined;
+  }
+  recorderActiveCount += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    recorderActiveCount = Math.max(0, recorderActiveCount - 1);
+  };
+}
+
+interface SequencePrefixEntry {
+  readonly firstKey: string;
+  readonly secondKey: string;
+  readonly timeoutMs: number;
+}
+
+const activeSequencePrefixes = new Map<symbol, SequencePrefixEntry>();
+let prefixDeadline = 0;
+let prefixStartEvent: KeyboardEvent | null = null;
+let prefixSuppressedEvent: KeyboardEvent | null = null;
+let sequenceBlockedUntilReset = false;
+let prefixListenerWindow: Window | null = null;
+
+function clearPendingPrefixWindow(): void {
+  prefixDeadline = 0;
+  prefixStartEvent = null;
+}
+
+function getPrefixMaxTimeout(firstKey: string): number {
+  let maxTimeout = 0;
+  for (const entry of activeSequencePrefixes.values()) {
+    if (entry.firstKey === firstKey && entry.timeoutMs > maxTimeout) {
+      maxTimeout = entry.timeoutMs;
+    }
+  }
+  return maxTimeout;
+}
+
+function shouldSuppressFollowupKey(normalizedKey: string, firstKey: string): boolean {
+  if (firstKey === "g" && DEFAULT_PREFIX_SUPPRESSED_KEYS.has(normalizedKey)) {
+    return true;
+  }
+  for (const entry of activeSequencePrefixes.values()) {
+    if (entry.firstKey === firstKey && entry.secondKey === normalizedKey) {
+      return true;
+    }
+  }
+  return false;
+}
+
+let activePrefixFirstKey = "";
+
+function handleWindowCapturePrefix(event: KeyboardEvent): void {
+  if (event.repeat || isImeEvent(event)) return;
+
+  if (sequenceBlockedUntilReset) {
+    getHotkeyManager().resetSequenceProgress();
+    sequenceBlockedUntilReset = false;
+  }
+
+  if (prefixStartEvent === event || prefixSuppressedEvent === event) return;
+
+  const isBlockedContext =
+    isHotkeyRecorderActive() ||
+    hasActiveOverlayInDom() ||
+    isEditableEventTarget(event.target);
+
+  if (prefixDeadline > 0 && Date.now() <= prefixDeadline) {
+    if (isModifierOnlyKey(event.key)) return;
+    if (!isUnmodifiedKey(event) || isBlockedContext) {
+      clearPendingPrefixWindow();
+      prefixSuppressedEvent = null;
+      return;
+    }
+    const lowerKey = normalizeEventKey(event.key);
+    if (shouldSuppressFollowupKey(lowerKey, activePrefixFirstKey)) {
+      prefixSuppressedEvent = event;
+    }
+    clearPendingPrefixWindow();
+    activePrefixFirstKey = "";
+    return;
+  }
+
+  if (prefixDeadline > 0) {
+    clearPendingPrefixWindow();
+    activePrefixFirstKey = "";
+  }
+
+  if (!isUnmodifiedKey(event) || event.shiftKey || isModifierOnlyKey(event.key)) {
+    return;
+  }
+  const lowerKey = normalizeEventKey(event.key);
+  const timeoutMs = getPrefixMaxTimeout(lowerKey);
+  if (timeoutMs <= 0) return;
+
+  if (isBlockedContext) {
+    sequenceBlockedUntilReset = true;
+    getHotkeyManager().resetSequenceProgress();
+    return;
+  }
+  prefixStartEvent = event;
+  prefixSuppressedEvent = null;
+  activePrefixFirstKey = lowerKey;
+  prefixDeadline = Date.now() + timeoutMs;
+}
+
+function syncPrefixWindowListener(): void {
+  if (typeof window === "undefined") {
+    if (prefixListenerWindow) {
+      prefixListenerWindow.removeEventListener("keydown", handleWindowCapturePrefix, true);
+      prefixListenerWindow = null;
+    }
+    return;
+  }
+  if (prefixListenerWindow && prefixListenerWindow !== window) {
+    prefixListenerWindow.removeEventListener("keydown", handleWindowCapturePrefix, true);
+    prefixListenerWindow = null;
+  }
+  if (activeSequencePrefixes.size > 0 && !prefixListenerWindow) {
+    window.addEventListener("keydown", handleWindowCapturePrefix, true);
+    prefixListenerWindow = window;
+  } else if (activeSequencePrefixes.size === 0 && prefixListenerWindow) {
+    prefixListenerWindow.removeEventListener("keydown", handleWindowCapturePrefix, true);
+    prefixListenerWindow = null;
+    clearPendingPrefixWindow();
+    prefixSuppressedEvent = null;
+    activePrefixFirstKey = "";
+    sequenceBlockedUntilReset = false;
+  }
+}
+
+function registerSequencePrefix(entry: SequencePrefixEntry): () => void {
+  const token = Symbol("sequence-prefix");
+  activeSequencePrefixes.set(token, entry);
+  syncPrefixWindowListener();
+  return () => {
+    activeSequencePrefixes.delete(token);
+    syncPrefixWindowListener();
+  };
+}
+
+export function isSuppressedBySequencePrefix(event: KeyboardEvent): boolean {
+  if (prefixSuppressedEvent === event) return true;
+  if (!isUnmodifiedKey(event) || isModifierOnlyKey(event.key)) return false;
+  if (prefixStartEvent === event || prefixDeadline === 0) return false;
+  if (Date.now() > prefixDeadline) {
+    clearPendingPrefixWindow();
+    activePrefixFirstKey = "";
+    return false;
+  }
+  if (isEditableEventTarget(event.target) || hasActiveOverlayInDom() || isHotkeyRecorderActive()) {
+    return false;
+  }
+  const lowerKey = normalizeEventKey(event.key);
+  if (shouldSuppressFollowupKey(lowerKey, activePrefixFirstKey)) {
+    prefixSuppressedEvent = event;
+    clearPendingPrefixWindow();
+    activePrefixFirstKey = "";
+    return true;
+  }
+  return false;
+}
+
+export function resetInkadeShortcutRuntimeState(): void {
+  activeSequencePrefixes.clear();
+  recorderActiveCount = 0;
+  clearPendingPrefixWindow();
+  prefixSuppressedEvent = null;
+  activePrefixFirstKey = "";
+  sequenceBlockedUntilReset = false;
+  syncPrefixWindowListener();
+  getHotkeyManager().resetSequenceProgress();
+}
+
+export interface UseInkadeHotkeyOptions {
   readonly enabled?: boolean | undefined;
+  readonly guardMode?: InkadeHotkeyGuardMode | undefined;
+  readonly ignoreWhenOverlayOpen?: boolean | undefined;
+  readonly overlayOwnerId?: string | undefined;
+  readonly ignoreDefaultPrevented?: boolean | undefined;
+  readonly shouldHandle?: ((event: KeyboardEvent) => boolean) | undefined;
   readonly target?: ShortcutListenerTarget;
-  readonly priority?: number | undefined;
-  readonly shouldHandle?: ((event: KeyboardEvent, binding?: string) => boolean) | undefined;
+  readonly eventType?: "keydown" | "keyup" | undefined;
+  readonly timeout?: number | undefined;
+  readonly conflictBehavior?: "warn" | "error" | "allow" | undefined;
 }
 
-export interface UseAppShortcutListenerOptions extends UseAppShortcutCommonOptions {
-  readonly capture?: boolean | undefined;
-  readonly onKeyDown: (event: KeyboardEvent) => void;
-  readonly bindings?: undefined;
-}
-
-export interface UseAppShortcutBindingsOptions extends UseAppShortcutCommonOptions {
-  readonly bindings: ShortcutBindingMap;
-  readonly onKeyDown?: undefined;
-  readonly capture?: undefined;
-}
-
-export type UseAppShortcutOptions =
-  | UseAppShortcutListenerOptions
-  | UseAppShortcutBindingsOptions;
-
-const NOOP_KEY_HANDLER = (): void => undefined;
-
-function isSupportedShortcutTarget(
-  target: ShortcutListenerTarget,
-): target is Window | Document | HTMLElement {
-  if (!target) return false;
-  if (typeof window !== "undefined" && target === window) return true;
-  if (typeof document !== "undefined" && target === document) return true;
-  if (typeof Document !== "undefined" && target instanceof Document) return true;
-  return typeof HTMLElement !== "undefined" && target instanceof HTMLElement;
+function resolveEffectiveHotkey(input: AppHotkey | Hotkey | null | undefined): Hotkey | null {
+  if (!input) return null;
+  if (isAppHotkey(input)) return resolvePlatformHotkey(input.hotkey);
+  return input;
 }
 
 /**
- * Web-layer unified shortcut hook combining `@inkade/ui` guards (IME, editable targets,
- * self-excluding `overlayOwnerId`, scope priority claims) with either raw `keydown` listeners
- * or declarative `tinykeys` keymaps.
+ * Unified Inkade wrapper around TanStack `useHotkey`:
+ * - Passes `ignoreInputs: false`, `preventDefault: false`, `stopPropagation: false`,
+ *   `ignoreDefaultPrevented: false` so rejected events never swallow propagation or
+ *   trigger premature `preventDefault()`.
+ * - Registers live sequence prefixes in `useLayoutEffect` so `window` capture guards run
+ *   strictly before passive `useEffect` capture listeners and TanStack's `document` listener.
  */
-export function useAppShortcut(options: UseAppShortcutOptions): void {
+export function useInkadeHotkey(
+  hotkey: AppHotkey | Hotkey | null | undefined,
+  handler: (event: KeyboardEvent) => void,
+  options: UseInkadeHotkeyOptions = {},
+): void {
   const enabled = options.enabled ?? true;
-  const isBindingMode = Boolean(options.bindings);
-  const bindingsMap = options.bindings;
-  const bindingsSignature = bindingsMap ? Object.keys(bindingsMap).sort().join("|") : "";
-  const listenerShouldHandle = options.shouldHandle;
+  const effectiveHotkey = resolveEffectiveHotkey(hotkey);
+  const isSequence = Array.isArray(effectiveHotkey) && effectiveHotkey.length >= 2;
+  const firstStep =
+    isSequence && typeof effectiveHotkey[0] === "string" ? effectiveHotkey[0] : undefined;
+  const secondStep =
+    isSequence && typeof effectiveHotkey[1] === "string" ? effectiveHotkey[1] : undefined;
+  const declaredTimeout =
+    isAppHotkey(hotkey) &&
+    hotkey.options &&
+    "timeout" in hotkey.options &&
+    typeof hotkey.options.timeout === "number"
+      ? hotkey.options.timeout
+      : 1000;
+  const timeoutMs = options.timeout ?? declaredTimeout;
 
-  const bindingStateRef = useRef<{
-    readonly bindings: ShortcutBindingMap;
-    readonly priority: number;
-    readonly skipDefaultPrevented: boolean | undefined;
-    readonly ignoreTargets: AppShortcutGuardConfig["ignoreTargets"];
-    readonly ignoreWhenOverlayOpen: boolean | undefined;
-    readonly overlayOwnerId: string | undefined;
-    readonly shouldHandle: ((event: KeyboardEvent, binding?: string) => boolean) | undefined;
-  }>({
-    bindings: bindingsMap ?? {},
-    priority: options.priority ?? 0,
-    skipDefaultPrevented: options.skipDefaultPrevented,
-    ignoreTargets: options.ignoreTargets,
-    ignoreWhenOverlayOpen: options.ignoreWhenOverlayOpen,
+  const stateRef = useRef({
+    handler,
+    guardMode: options.guardMode ?? "editable",
+    ignoreWhenOverlayOpen: options.ignoreWhenOverlayOpen ?? true,
     overlayOwnerId: options.overlayOwnerId,
-    shouldHandle: listenerShouldHandle,
+    ignoreDefaultPrevented: options.ignoreDefaultPrevented ?? true,
+    shouldHandle: options.shouldHandle,
+    isSequence,
   });
 
   useLayoutEffect(() => {
-    bindingStateRef.current = {
-      bindings: bindingsMap ?? {},
-      priority: options.priority ?? 0,
-      skipDefaultPrevented: options.skipDefaultPrevented,
-      ignoreTargets: options.ignoreTargets,
-      ignoreWhenOverlayOpen: options.ignoreWhenOverlayOpen,
+    stateRef.current = {
+      handler,
+      guardMode: options.guardMode ?? "editable",
+      ignoreWhenOverlayOpen: options.ignoreWhenOverlayOpen ?? true,
       overlayOwnerId: options.overlayOwnerId,
-      shouldHandle: listenerShouldHandle,
+      ignoreDefaultPrevented: options.ignoreDefaultPrevented ?? true,
+      shouldHandle: options.shouldHandle,
+      isSequence,
     };
   });
 
-  const handleListenerShouldHandle = useCallback((event: KeyboardEvent): boolean => {
-    const current = bindingStateRef.current;
-    if (isShortcutClaimedByHigherPriority(event.key, current.priority, event)) {
-      return false;
-    }
-    return current.shouldHandle ? current.shouldHandle(event) : true;
-  }, []);
+  useLayoutEffect(() => {
+    if (!enabled || !isSequence || !firstStep || !secondStep) return;
+    return registerSequencePrefix({
+      firstKey: extractStepKey(firstStep),
+      secondKey: extractStepKey(secondStep),
+      timeoutMs,
+    });
+  }, [enabled, firstStep, isSequence, secondStep, timeoutMs]);
+
+  const guardedTarget =
+    options.target === null || options.target === undefined ? undefined : options.target;
+
+  useHotkey(
+    hotkey as AppHotkey,
+    (event) => {
+      const current = stateRef.current;
+      if (current.ignoreDefaultPrevented && event.defaultPrevented) return;
+      if (isImeEvent(event)) return;
+      if (isHotkeyRecorderActive()) return;
+      if (current.ignoreWhenOverlayOpen && hasActiveOverlayInDom(current.overlayOwnerId)) return;
+      if (!passesGuardMode(event.target, current.guardMode)) return;
+      if (!current.isSequence && isSuppressedBySequencePrefix(event)) return;
+      if (current.shouldHandle && !current.shouldHandle(event)) return;
+      current.handler(event);
+    },
+    {
+      enabled: enabled && effectiveHotkey !== null,
+      ...(guardedTarget !== undefined ? { target: guardedTarget } : {}),
+      ...(options.eventType !== undefined ? { eventType: options.eventType } : {}),
+      ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
+      ignoreDefaultPrevented: false,
+      ...(options.conflictBehavior ? { conflictBehavior: options.conflictBehavior } : {}),
+      ...(isSequence ? { timeout: timeoutMs } : {}),
+    },
+  );
+}
+
+export interface UseAppShortcutOptions extends AppShortcutGuardConfig {
+  readonly enabled?: boolean | undefined;
+  readonly target?: ShortcutListenerTarget;
+  readonly capture?: boolean | undefined;
+  readonly bypassPrefixSuppression?: boolean | undefined;
+  readonly onKeyDown: (event: KeyboardEvent) => void;
+}
+
+/**
+ * Guarded raw `keydown` listener for dynamic / capture-phase contextual routes
+ * (Inbox `M -> 1..6`, Tasks capture extras, ScopedFind, Settings page Escape, Presentation).
+ * Automatically silenced while `useHotkeyRecorder` is active or inside a sequence prefix window.
+ */
+export function useAppShortcut(options: UseAppShortcutOptions): void {
+  const bypassPrefixSuppression = options.bypassPrefixSuppression ?? false;
+  const shouldHandleRef = useRef(options.shouldHandle);
+  useLayoutEffect(() => {
+    shouldHandleRef.current = options.shouldHandle;
+  }, [options.shouldHandle]);
+
+  const handleShouldHandle = useCallback(
+    (event: KeyboardEvent): boolean => {
+      if (isHotkeyRecorderActive()) return false;
+      if (!bypassPrefixSuppression && isSuppressedBySequencePrefix(event)) return false;
+      return shouldHandleRef.current ? shouldHandleRef.current(event) : true;
+    },
+    [bypassPrefixSuppression],
+  );
 
   useBaseAppShortcut({
-    enabled: enabled && !isBindingMode && Boolean(options.onKeyDown),
+    enabled: options.enabled,
     target: options.target,
     capture: options.capture,
     skipDefaultPrevented: options.skipDefaultPrevented,
     ignoreTargets: options.ignoreTargets,
     ignoreWhenOverlayOpen: options.ignoreWhenOverlayOpen,
     overlayOwnerId: options.overlayOwnerId,
-    shouldHandle: handleListenerShouldHandle,
-    onKeyDown: options.onKeyDown ?? NOOP_KEY_HANDLER,
+    shouldHandle: handleShouldHandle,
+    onKeyDown: options.onKeyDown,
   });
-
-  useEffect(() => {
-    if (!enabled || !isBindingMode || !bindingsSignature) return;
-    const listener =
-      options.target === undefined ? (typeof window === "undefined" ? null : window) : options.target;
-    if (!isSupportedShortcutTarget(listener)) return;
-
-    const bindingKeys = bindingsSignature.split("|");
-    const wrappedKeymap: ShortcutBindingMap = {};
-    for (const binding of bindingKeys) {
-      wrappedKeymap[binding] = (event: KeyboardEvent) => {
-        const current = bindingStateRef.current;
-        if (
-          !passesAppShortcutGuards(event, {
-            skipDefaultPrevented: current.skipDefaultPrevented,
-            ignoreTargets: current.ignoreTargets,
-            ignoreWhenOverlayOpen: current.ignoreWhenOverlayOpen,
-            overlayOwnerId: current.overlayOwnerId,
-            shouldHandle: current.shouldHandle
-              ? (candidate) => current.shouldHandle?.(candidate, binding) ?? true
-              : undefined,
-          })
-        ) {
-          return;
-        }
-        if (isShortcutClaimedByHigherPriority(binding, current.priority, event)) {
-          return;
-        }
-        current.bindings[binding]?.(event);
-      };
-    }
-
-    const handler = createKeybindingsHandler(wrappedKeymap);
-    listener.addEventListener("keydown", handler);
-    return () => {
-      listener.removeEventListener("keydown", handler);
-    };
-  }, [bindingsSignature, enabled, isBindingMode, options.target]);
 }

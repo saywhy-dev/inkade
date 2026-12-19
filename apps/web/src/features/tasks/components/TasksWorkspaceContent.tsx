@@ -10,6 +10,7 @@ import {
   EmptyTitle,
 } from "@inkade/ui";
 import { CheckSquareIcon } from "@inkade/ui/icons";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { Suspense } from "react";
 import { lazyNamed } from "../../../router/lazy-named.ts";
@@ -260,31 +261,33 @@ export function TasksWorkspaceContent({
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 lg:overflow-hidden">
         <Suspense fallback={<TasksLoadingSkeleton viewMode="agenda" />}>
-          <LazyTasksAgendaView
-            agendaDate={state.agendaDate}
-            onAgendaDateChange={state.setAgendaDate}
-            onDuplicateTask={state.isReadOnly ? undefined : agendaDuplicate.duplicateTask}
-            onJumpToContext={state.handleJumpToContext}
-            onOpenDetail={(task) => state.setDetailTaskId(task.id)}
-            onQuickAddToSlot={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
-            onSelectTaskId={(taskId) => state.setDetailTaskId(taskId)}
-            onToggleComplete={(task, nextCompleted) =>
-              state.toggleTodoMutation.mutate({ task, nextCompleted })
-            }
-            onUpdateSchedule={(task, patch) =>
-              state.updateScheduleMutation.mutateAsync({ task, patch })
-            }
-            onUpdateTask={(task, patch) => state.updateDetailMutation.mutateAsync({ task, patch })}
-            readonly={state.isReadOnly}
-            schedulePendingTaskId={schedulePendingTaskId}
-            // Agenda applies the top-bar unified filters while keeping showCompleted independent
-            // whenever no explicit status rule is present.
-            showCompletedOverride={resolveAgendaShowCompletedOverride(state.filterRules)}
-            statusFilterOverridesCompleted={state.hasStatusRule}
-            tasks={state.agendaFilteredTasks}
-            todayDate={state.todayStr}
-            visibleTaskIds={agendaVisibleTaskIds}
-          />
+          <HotkeysProvider enabled={!state.isReadOnly} scope="view:agenda">
+            <LazyTasksAgendaView
+              agendaDate={state.agendaDate}
+              onAgendaDateChange={state.setAgendaDate}
+              onDuplicateTask={state.isReadOnly ? undefined : agendaDuplicate.duplicateTask}
+              onJumpToContext={state.handleJumpToContext}
+              onOpenDetail={(task) => state.setDetailTaskId(task.id)}
+              onQuickAddToSlot={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
+              onSelectTaskId={(taskId) => state.setDetailTaskId(taskId)}
+              onToggleComplete={(task, nextCompleted) =>
+                state.toggleTodoMutation.mutate({ task, nextCompleted })
+              }
+              onUpdateSchedule={(task, patch) =>
+                state.updateScheduleMutation.mutateAsync({ task, patch })
+              }
+              onUpdateTask={(task, patch) => state.updateDetailMutation.mutateAsync({ task, patch })}
+              readonly={state.isReadOnly}
+              schedulePendingTaskId={schedulePendingTaskId}
+              // Agenda applies the top-bar unified filters while keeping showCompleted independent
+              // whenever no explicit status rule is present.
+              showCompletedOverride={resolveAgendaShowCompletedOverride(state.filterRules)}
+              statusFilterOverridesCompleted={state.hasStatusRule}
+              tasks={state.agendaFilteredTasks}
+              todayDate={state.todayStr}
+              visibleTaskIds={agendaVisibleTaskIds}
+            />
+          </HotkeysProvider>
         </Suspense>
       </div>
     );

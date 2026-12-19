@@ -10,8 +10,9 @@ import {
   TranslateIcon,
 } from "@inkade/ui/icons";
 import type { ParsedSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
+import { formatAppHotkeyChord } from "../../features/shell/app-hotkeys.ts";
 import type { WorkspaceNavId, WorkspaceNavItemSpec } from "../../features/shell/workspace-commands.ts";
-import { getWorkspaceShortcutChord, WORKSPACE_NAV_ROUTE_MAP } from "../shell/route-meta-resolver.ts";
+import { WORKSPACE_NAV_ROUTE_MAP } from "../shell/route-meta-resolver.ts";
 import { WorkspaceNavIcon } from "../shell/workspace-nav-icons.tsx";
 import type { CommandPaletteAction } from "./CommandPalette.tsx";
 import { commandKeywords, type CommandKeywordKey } from "./command-keywords.ts";
@@ -85,10 +86,12 @@ export function buildCommandNavAction(
   spec: WorkspaceNavItemSpec,
   t: CommandTranslateFn,
   navigate: CommandNavigateFn,
+  resolveShortcut: (id: string) => string = (id) => formatAppHotkeyChord(id),
 ): CommandPaletteAction {
   const descriptor = NAV_COMMAND_DESCRIPTORS[spec.id];
   const to = WORKSPACE_NAV_ROUTE_MAP[spec.id];
-  const shortcut = spec.id === "settings" ? undefined : spec.chord;
+  const shortcut =
+    spec.id === "settings" || !spec.hotkeyId ? undefined : resolveShortcut(spec.hotkeyId) || undefined;
   return {
     id: `go-${spec.id}`,
     label: t(descriptor.labelKey),
@@ -108,18 +111,26 @@ export interface PersonalPreferenceCommandActionParams {
   readonly onOpenPreferences: () => void;
   readonly onSwitchLanguage: () => void;
   readonly onCustomizeSidebar?: (() => void) | undefined;
+  readonly resolveShortcut?: ((id: string) => string) | undefined;
 }
 
 export function buildPersonalPreferenceCommandActions(
   params: PersonalPreferenceCommandActionParams,
 ): CommandPaletteAction[] {
-  const { t, onOpenPreferences, onSwitchLanguage, onCustomizeSidebar } = params;
+  const {
+    t,
+    onOpenPreferences,
+    onSwitchLanguage,
+    onCustomizeSidebar,
+    resolveShortcut = (id: string) => formatAppHotkeyChord(id),
+  } = params;
+  const settingsShortcut = resolveShortcut("open-settings");
   const items: CommandPaletteAction[] = [
     {
       id: "open-preferences",
       label: t("command.openPreferencesLabel"),
       description: t("command.openPreferencesDesc"),
-      shortcut: getWorkspaceShortcutChord("open-settings"),
+      ...(settingsShortcut ? { shortcut: settingsShortcut } : {}),
       icon: <SlidersHorizontalIcon className="size-4" />,
       keywords: [
         "preferences",

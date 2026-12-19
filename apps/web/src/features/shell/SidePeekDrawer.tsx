@@ -8,6 +8,7 @@ import {
   DrawerTitle,
   OVERLAY_OWNER_ATTR,
 } from "@inkade/ui";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { ArrowLeftIcon, CloseIcon, MaximizeIcon, PanelRightOpenIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Suspense, useCallback, useEffect, useRef } from "react";
@@ -235,24 +236,26 @@ export function SidePeekDrawer(): React.ReactElement {
               />
             </div>
           ) : activeDocId ? (
-            <SidePeekScopeProvider>
-              <UnsavedBlockerOwnerProvider owner="peek-doc">
-                <Suspense fallback={<DocumentDetailSkeleton />}>
-                  <LazyDocumentDetailView
-                    documentId={activeDocId}
-                    embeddedInList
-                    focusCommentId={activeAnchor?.comment}
-                    focusHeading={activeAnchor?.heading}
-                    focusNodeId={activeAnchor?.nodeId}
-                    hideHeaderActions={false}
-                    key={activeDocId}
-                    onBackToList={handleClosePeek}
-                    overlayOwnerId={SIDE_PEEK_OVERLAY_OWNER_ID}
-                    readonly={isTrashRoute}
-                  />
-                </Suspense>
-              </UnsavedBlockerOwnerProvider>
-            </SidePeekScopeProvider>
+            <HotkeysProvider enabled={isOpen} scope="peek">
+              <SidePeekScopeProvider>
+                <UnsavedBlockerOwnerProvider owner="peek-doc">
+                  <Suspense fallback={<DocumentDetailSkeleton />}>
+                    <LazyDocumentDetailView
+                      documentId={activeDocId}
+                      embeddedInList
+                      focusCommentId={activeAnchor?.comment}
+                      focusHeading={activeAnchor?.heading}
+                      focusNodeId={activeAnchor?.nodeId}
+                      hideHeaderActions={false}
+                      key={activeDocId}
+                      onBackToList={handleClosePeek}
+                      overlayOwnerId={SIDE_PEEK_OVERLAY_OWNER_ID}
+                      readonly={isTrashRoute}
+                    />
+                  </Suspense>
+                </UnsavedBlockerOwnerProvider>
+              </SidePeekScopeProvider>
+            </HotkeysProvider>
           ) : null}
         </div>
       </DrawerPopup>

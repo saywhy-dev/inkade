@@ -2,12 +2,14 @@ import type { PrimaryNavItemId, SidebarBadgeStyle } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, GlideHighlight, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
 import { MoreHorizontalIcon } from "@inkade/ui/icons";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import {
   WORKSPACE_NAV_ITEMS,
   type WorkspaceNavItemSpec,
 } from "../../features/shell/workspace-commands.ts";
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import { matchesNavRoute, WORKSPACE_NAV_ROUTE_MAP } from "../shell/route-meta-resolver.ts";
 import { WorkspaceNavIcon } from "../shell/workspace-nav-icons.tsx";
 import { SidebarNavLink } from "./SidebarNavLink.tsx";
@@ -143,6 +145,9 @@ export function SidebarPrimaryNavSection({
     }
   }
 
+  const appHotkeys = useAppHotkeys();
+  const formatHotkey = useShortcutDisplayFormatter();
+
   return (
     <nav aria-label={t("nav.primaryWorkspaces")}>
       <div className="flex flex-col gap-0.5">
@@ -151,6 +156,7 @@ export function SidebarPrimaryNavSection({
             const spec = PRIMARY_NAV_SPECS[id];
             if (!spec) return null;
             const active = matchesNavRoute(spec, pathname, false);
+            const shortcut = spec.hotkeyId ? formatHotkey(appHotkeys[spec.hotkeyId]?.hotkey) : undefined;
             return (
               <SidebarNavLink
                 active={active}
@@ -160,7 +166,7 @@ export function SidebarPrimaryNavSection({
                 key={id}
                 label={t(spec.labelKey)}
                 onNavigate={onCloseDrawers}
-                shortcut={spec.chord}
+                shortcut={shortcut || undefined}
                 to={WORKSPACE_NAV_ROUTE_MAP[spec.id]}
               />
             );

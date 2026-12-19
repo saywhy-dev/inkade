@@ -431,7 +431,7 @@ export const enUSSettings = {
     shortcutReviewPrev: "Previous pending change hunk",
     shortcutReviewAccept: "Accept active change hunk",
     shortcutReviewReject: "Reject active change hunk",
-    shortcutReviewRollback: "Open audit ledger rollback",
+    shortcutReviewRollback: "Undo last hunk decision",
     storageQuotaCardTitle: "Workspace Storage Buckets",
     storageQuotaCardDesc:
       "Live breakdown of Articles, Outlines, Web Clips, and Attachments stored on your workspace host.",

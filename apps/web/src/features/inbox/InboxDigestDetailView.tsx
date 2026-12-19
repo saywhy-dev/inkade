@@ -11,8 +11,9 @@ import { InlineTrackChangesViewer } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, DocumentKindIcon, Kbd } from "@inkade/ui";
 import { ArchiveIcon, CheckIcon, GitDiffIcon, RotateCcwIcon } from "@inkade/ui/icons";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
-import { getWorkspaceShortcutChord } from "../shell/workspace-shortcuts-registry.ts";
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import { InboxUndoBatchConflictBanner } from "./InboxDocumentActions.tsx";
 import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
@@ -55,6 +56,9 @@ interface InboxDigestDetailViewProps {
 
 function InboxDigestHeaderActions(props: InboxDigestDetailViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const appHotkeys = useAppHotkeys();
+  const formatShortcut = useShortcutDisplayFormatter();
+  const dismissShortcut = formatShortcut(appHotkeys["inbox-dismiss"].hotkey);
   const doc = props.item.doc;
   const isReadOnly = props.isReadOnly === true;
   return (
@@ -73,7 +77,7 @@ function InboxDigestHeaderActions(props: InboxDigestDetailViewProps): React.Reac
         >
           <ArchiveIcon />
           <span className="hidden 2xl:inline">{t("inbox.archiveOut")}</span>
-          <Kbd className="hidden 2xl:inline-flex">{getWorkspaceShortcutChord("inbox-dismiss")}</Kbd>
+          {dismissShortcut ? <Kbd className="hidden 2xl:inline-flex">{dismissShortcut}</Kbd> : null}
         </Button>
       ) : null}
       {!isReadOnly ? (

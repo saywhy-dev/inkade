@@ -1,5 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Badge,
   Drawer,
   DrawerDescription,
   DrawerHeader,
@@ -7,16 +8,25 @@ import {
   DrawerPopup,
   DrawerTitle,
   Input,
-  KbdChordGroup,
 } from "@inkade/ui";
 import { SearchIcon } from "@inkade/ui/icons";
+import {
+  resolvePlatformHotkey,
+  useAppHotkeyList,
+  useDefaultHotkeysOptions,
+  type AppHotkeyStatus,
+  type Hotkey,
+} from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useMemo, useState } from "react";
 import {
+  EDITOR_AND_NATIVE_SHORTCUT_HINTS,
+  formatAppHotkeyChord,
+  formatShortcutHintDisplay,
+  type ShortcutSettingsCategory,
   type ShortcutSurfaceGroup,
-  WORKSPACE_SHORTCUT_SPECS,
-  type WorkspaceShortcutSpec,
-} from "../features/shell/workspace-commands.ts";
+} from "../features/shell/app-hotkeys.ts";
+import { HotkeyChordDisplay } from "../lib/hotkey-display.tsx";
 
 export interface GlobalShortcutsDrawerProps {
   readonly open: boolean;
@@ -29,6 +39,7 @@ const DRAWER_GROUP_ORDER: readonly DrawerShortcutGroupId[] = [
   "global",
   "tabs-split",
   "daily",
+  "agenda",
   "editor",
   "tasks",
   "library",
@@ -40,6 +51,7 @@ type GroupTitleKey =
   | "nav.shortcutsGroupGlobal"
   | "tabs.shortcutsGroupTitle"
   | "nav.shortcutsGroupDaily"
+  | "nav.shortcutsGroupAgenda"
   | "nav.shortcutsGroupEditor"
   | "nav.shortcutsGroupInbox"
   | "nav.shortcutsGroupReview"
@@ -50,6 +62,7 @@ const DRAWER_GROUP_TITLE_KEYS: Readonly<Record<DrawerShortcutGroupId, GroupTitle
   global: "nav.shortcutsGroupGlobal",
   "tabs-split": "tabs.shortcutsGroupTitle",
   daily: "nav.shortcutsGroupDaily",
+  agenda: "nav.shortcutsGroupAgenda",
   editor: "nav.shortcutsGroupEditor",
   inbox: "nav.shortcutsGroupInbox",
   review: "nav.shortcutsGroupReview",
@@ -57,49 +70,108 @@ const DRAWER_GROUP_TITLE_KEYS: Readonly<Record<DrawerShortcutGroupId, GroupTitle
   library: "nav.shortcutsGroupLibrary",
 };
 
-function resolveDrawerGroup(spec: WorkspaceShortcutSpec): DrawerShortcutGroupId {
-  if (spec.settingsCategory === "editor" || spec.settingsCategory === "outliner") return "editor";
-  if (spec.settingsCategory === "review") return "review";
-  return spec.surfaceGroup;
+const STATUS_LABEL_KEYS: Readonly<Record<AppHotkeyStatus, "nav.shortcutStatusActive" | "nav.shortcutStatusSuspended" | "nav.shortcutStatusDisabled" | "nav.shortcutStatusInactive" | "nav.shortcutStatusUnbound">> = {
+  active: "nav.shortcutStatusActive",
+  suspended: "nav.shortcutStatusSuspended",
+  disabled: "nav.shortcutStatusDisabled",
+  inactive: "nav.shortcutStatusInactive",
+  unbound: "nav.shortcutStatusUnbound",
+};
+
+interface DrawerShortcutItem {
+  readonly id: string;
+  readonly label: string;
+  readonly searchText: string;
+  readonly hotkey?: Hotkey | null | undefined;
+  readonly literal?: string | undefined;
+  readonly status?: AppHotkeyStatus | undefined;
+}
+
+function resolveDrawerGroup(
+  surfaceGroup: ShortcutSurfaceGroup,
+  settingsCategory?: ShortcutSettingsCategory,
+): DrawerShortcutGroupId {
+  if (settingsCategory === "editor" || settingsCategory === "outliner") return "editor";
+  if (settingsCategory === "review") return "review";
+  return surfaceGroup;
 }
 
 function buildShortcutGroups(
   t: ReturnType<typeof useInkadeTranslation>["t"],
+  registeredItems: ReturnType<typeof useAppHotkeyList>,
+  platform: ReturnType<typeof useDefaultHotkeysOptions>["platform"],
 ): ReadonlyArray<{
   readonly id: DrawerShortcutGroupId;
   readonly title: string;
-  readonly items: readonly { readonly id: string; readonly label: string; readonly chord: string }[];
+  readonly items: readonly DrawerShortcutItem[];
 }> {
-  const byGroup = new Map<DrawerShortcutGroupId, WorkspaceShortcutSpec[]>();
+  const byGroup = new Map<DrawerShortcutGroupId, DrawerShortcutItem[]>();
   for (const group of DRAWER_GROUP_ORDER) {
     byGroup.set(group, []);
   }
-  for (const spec of WORKSPACE_SHORTCUT_SPECS) {
-    byGroup.get(resolveDrawerGroup(spec))?.push(spec);
+
+  for (const { appHotkey, status } of registeredItems) {
+    const meta = appHotkey.meta;
+    if (!meta?.labelKey || !meta.surfaceGroup) continue;
+    const groupId = resolveDrawerGroup(meta.surfaceGroup, meta.settingsCategory);
+    const label = t(meta.settingsLabelKey ?? meta.labelKey);
+    const resolvedHotkey = resolvePlatformHotkey(appHotkey.hotkey, platform);
+    const searchChord = formatAppHotkeyChord(appHotkey.id, {
+      platform,
+      customHotkeys: { [appHotkey.id]: resolvedHotkey },
+    });
+    byGroup.get(groupId)?.push({
+      id: appHotkey.id,
+      label,
+      searchText: searchChord,
+      hotkey: resolvedHotkey,
+      status,
+    });
   }
+
+  for (const hint of EDITOR_AND_NATIVE_SHORTCUT_HINTS) {
+    const groupId = resolveDrawerGroup(hint.surfaceGroup, hint.settingsCategory);
+    const isLiteral = hint.id === "inbox-approve" || hint.hotkey === "[ / ]" || hint.hotkey === "[[";
+    const literal =
+      hint.id === "inbox-approve"
+        ? "1–N"
+        : hint.hotkey === "[ / ]" || hint.hotkey === "[["
+          ? hint.hotkey
+          : undefined;
+    const searchChord =
+      hint.id === "inbox-approve" ? "1–N" : formatShortcutHintDisplay(hint.hotkey, platform);
+    byGroup.get(groupId)?.push({
+      id: hint.id,
+      label: t(hint.labelKey),
+      searchText: searchChord,
+      ...(isLiteral ? { literal } : { hotkey: hint.hotkey }),
+    });
+  }
+
   return DRAWER_GROUP_ORDER.map((groupId) => ({
     id: groupId,
     title: t(DRAWER_GROUP_TITLE_KEYS[groupId]),
-    items: (byGroup.get(groupId) ?? []).map((spec) => ({
-      id: spec.id,
-      label: t(spec.settingsLabelKey ?? spec.labelKey),
-      chord: spec.chord,
-    })),
+    items: byGroup.get(groupId) ?? [],
   })).filter((group) => group.items.length > 0);
 }
 
 /**
- * Right-docked searchable keyboard shortcuts drawer (`?` / `⌘/`), consolidating all global,
- * editor, outliner, and review shortcuts in a single surface without occupying a Settings tab.
+ * Right-docked searchable keyboard shortcuts drawer (`?` / `⌘/`), consolidating all registered
+ * `APP_HOTKEYS` plus read-only editor/outliner/review hints in a single surface.
  */
 export function GlobalShortcutsDrawer({
   open,
   onOpenChange,
 }: GlobalShortcutsDrawerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const registeredItems = useAppHotkeyList();
+  const { platform } = useDefaultHotkeysOptions();
   const [query, setQuery] = useState("");
 
-  const groups = useMemo(() => buildShortcutGroups(t), [t]);
+  const groups = useMemo(
+    () => buildShortcutGroups(t, registeredItems, platform),
+    [platform, registeredItems, t],
+  );
   const normalizedQuery = query.trim().toLowerCase();
 
   const filteredGroups = useMemo(() => {
@@ -110,7 +182,7 @@ export function GlobalShortcutsDrawer({
         items: group.items.filter(
           (item) =>
             item.label.toLowerCase().includes(normalizedQuery) ||
-            item.chord.toLowerCase().includes(normalizedQuery) ||
+            item.searchText.toLowerCase().includes(normalizedQuery) ||
             group.title.toLowerCase().includes(normalizedQuery),
         ),
       }))
@@ -124,13 +196,13 @@ export function GlobalShortcutsDrawer({
 
   return (
     <Drawer onOpenChange={handleOpenChange} open={open} side="right">
-      <DrawerPopup className="sm:max-w-[360px]" data-testid="global-shortcuts-drawer" showCloseButton side="right">
+      <DrawerPopup className="sm:max-w-[380px]" data-testid="global-shortcuts-drawer" showCloseButton side="right">
         <DrawerHeader>
           <DrawerTitle>{t("nav.shortcutsTitle")}</DrawerTitle>
           <DrawerDescription>{t("nav.shortcutsDesc")}</DrawerDescription>
         </DrawerHeader>
         <DrawerPanel className="flex flex-col gap-3 pt-2">
-          <div className="shrink-0">
+          <div className="shrink-0 space-y-1.5">
             <Input
               autoFocus
               onChange={(e) => setQuery(e.target.value)}
@@ -140,6 +212,9 @@ export function GlobalShortcutsDrawer({
               type="text"
               value={query}
             />
+            <p className="px-0.5 text-[11px] text-muted-foreground">
+              {t("nav.shortcutScopeHint")}
+            </p>
           </div>
           {filteredGroups.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted-foreground">
@@ -153,17 +228,33 @@ export function GlobalShortcutsDrawer({
                     {group.title}
                   </h3>
                   <div className="flex flex-col">
-                    {group.items.map((item) => (
-                      <div
-                        className="flex h-7 items-center justify-between gap-2 rounded-md px-2 text-xs transition-colors hover:bg-muted/50"
-                        key={item.id}
-                      >
-                        <span className="min-w-0 flex-1 truncate text-foreground/90">
-                          {item.label}
-                        </span>
-                        <KbdChordGroup className="shrink-0 gap-0.5" chord={item.chord} separator={null} size="sm" />
-                      </div>
-                    ))}
+                    {group.items.map((item) => {
+                      const showMutedStatus =
+                        item.status !== undefined &&
+                        (item.status === "suspended" || item.status === "disabled" || item.status === "unbound");
+                      return (
+                        <div
+                          className="flex h-7 items-center justify-between gap-2 rounded-md px-2 text-xs transition-colors hover:bg-muted/50"
+                          data-hotkey-status={item.status}
+                          key={item.id}
+                        >
+                          <span className="min-w-0 flex-1 truncate text-foreground/90">
+                            {item.label}
+                          </span>
+                          {showMutedStatus && item.status ? (
+                            <Badge className="shrink-0 text-[10px]" size="sm" variant="secondary">
+                              {t(STATUS_LABEL_KEYS[item.status])}
+                            </Badge>
+                          ) : null}
+                          <HotkeyChordDisplay
+                            className="shrink-0 gap-0.5"
+                            hotkey={item.hotkey}
+                            literal={item.literal}
+                            size="sm"
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 </section>
               ))}

@@ -25,6 +25,7 @@ export function createInitialPersistedPreferencesState(): InkadePersistedPrefere
     cardOpenMode: "full",
     sidebarCollapsed: false,
     paneWidths: {},
+    customHotkeys: {},
   };
 }
 

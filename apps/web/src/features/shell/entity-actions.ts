@@ -1,5 +1,5 @@
 import type React from "react";
-import { getWorkspaceShortcutChord } from "./workspace-shortcuts-registry.ts";
+import { formatAppHotkeyChord } from "./app-hotkeys.ts";
 
 export type EntityActionGroup = "primary" | "secondary" | "share" | "danger";
 
@@ -8,7 +8,7 @@ export interface EntityActionItemSpec {
   readonly id: string;
   readonly label: string;
   readonly icon?: React.ReactNode | undefined;
-  /** Registered shortcut spec ID in `workspace-shortcuts-registry.ts` (prevents phantom hints). */
+  /** Registered shortcut ID in `app-hotkeys.ts` (`APP_HOTKEYS` or read-only hints). */
   readonly shortcutId?: string | undefined;
   readonly group?: EntityActionGroup | undefined;
   readonly checked?: boolean | undefined;
@@ -46,7 +46,10 @@ export type EntityActionSpec =
   | EntityActionGroupSpec
   | EntityActionSeparatorSpec;
 
-/** Resolves a registered chord from `workspace-shortcuts-registry.ts`; returns empty string if unset. */
-export function resolveEntityActionShortcut(entry: Pick<EntityActionItemSpec, "shortcutId">): string {
-  return entry.shortcutId ? getWorkspaceShortcutChord(entry.shortcutId) : "";
+/** Resolves a registered chord from `APP_HOTKEYS` or `EDITOR_AND_NATIVE_SHORTCUT_HINTS`; returns empty string if unset. */
+export function resolveEntityActionShortcut(
+  entry: Pick<EntityActionItemSpec, "shortcutId">,
+  options?: Parameters<typeof formatAppHotkeyChord>[1],
+): string {
+  return entry.shortcutId ? formatAppHotkeyChord(entry.shortcutId, options) : "";
 }

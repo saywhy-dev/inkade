@@ -12,6 +12,7 @@ import {
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
 import { makeTestSpace } from "../../test-utils/factories.ts";
+import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import {
   buildDocumentContextMenuEntries,
   buildSpaceContextMenuEntries,
@@ -321,38 +322,34 @@ describe("Wave 0 shared UX primitives", () => {
 
   it("renders a document context menu, exposes every verb, and fires the clicked action", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    const root = createRoot(harness.container);
     const calls: string[] = [];
     const space = makeTestSpace({ id: asSpaceId("spc_menu"), name: "Menu Space" });
 
-    act(() => {
-      root.render(
-        <InkadeI18nProvider>
-          <ContextMenuProbe
-            build={(t) => {
-              const handlers: DocumentContextMenuHandlers = {
-                doc: {
-                  id: asDocumentId("doc_menu"),
-                  title: "Menu Document",
-                  spaceId: space.id,
-                  pinned: false,
-                },
-                spaces: [space],
-                onOpen: () => calls.push("open"),
-                onMoveSpace: (spaceId) => calls.push(`move:${spaceId}`),
-                onTogglePin: () => calls.push("pin"),
-                onCopyLink: () => calls.push("copy-link"),
-                onCopyMarkdown: () => calls.push("copy-md"),
-                onShare: () => calls.push("share"),
-                onExportMd: () => calls.push("export-md"),
-                onTrash: () => calls.push("trash"),
-              };
-              return buildDocumentContextMenuEntries(handlers, t);
-            }}
-          />
-        </InkadeI18nProvider>,
-      );
-    });
+    const handle = await renderWithApp(
+      <ContextMenuProbe
+        build={(t) => {
+          const handlers: DocumentContextMenuHandlers = {
+            doc: {
+              id: asDocumentId("doc_menu"),
+              title: "Menu Document",
+              spaceId: space.id,
+              pinned: false,
+            },
+            spaces: [space],
+            onOpen: () => calls.push("open"),
+            onMoveSpace: (spaceId) => calls.push(`move:${spaceId}`),
+            onTogglePin: () => calls.push("pin"),
+            onCopyLink: () => calls.push("copy-link"),
+            onCopyMarkdown: () => calls.push("copy-md"),
+            onShare: () => calls.push("share"),
+            onExportMd: () => calls.push("export-md"),
+            onTrash: () => calls.push("trash"),
+          };
+          return buildDocumentContextMenuEntries(handlers, t);
+        }}
+      />,
+      { container: harness.container },
+    );
 
     const restore = bridgeBaseUiAnchoring(harness);
     try {
@@ -372,35 +369,31 @@ describe("Wave 0 shared UX primitives", () => {
       expect(calls).toContain("open");
     } finally {
       restore();
-      act(() => root.unmount());
+      await handle.unmount();
     }
   });
 
   it("builds the sidebar space context menu with document, schema, publish and archive verbs", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    const root = createRoot(harness.container);
     const calls: string[] = [];
     const space = makeTestSpace({ id: asSpaceId("spc_ctx"), name: "Ctx Space" });
 
-    act(() => {
-      root.render(
-        <InkadeI18nProvider>
-          <ContextMenuProbe
-            build={(t) => {
-              const handlers: SpaceContextMenuHandlers = {
-                space,
-                onCreateDoc: () => calls.push("new-doc"),
-                onEditSpace: () => calls.push("edit"),
-                onOpenFieldSchema: () => calls.push("schema"),
-                onPublishGarden: () => calls.push("publish"),
-                onArchiveSpace: () => calls.push("archive"),
-              };
-              return buildSpaceContextMenuEntries(handlers, t);
-            }}
-          />
-        </InkadeI18nProvider>,
-      );
-    });
+    const handle = await renderWithApp(
+      <ContextMenuProbe
+        build={(t) => {
+          const handlers: SpaceContextMenuHandlers = {
+            space,
+            onCreateDoc: () => calls.push("new-doc"),
+            onEditSpace: () => calls.push("edit"),
+            onOpenFieldSchema: () => calls.push("schema"),
+            onPublishGarden: () => calls.push("publish"),
+            onArchiveSpace: () => calls.push("archive"),
+          };
+          return buildSpaceContextMenuEntries(handlers, t);
+        }}
+      />,
+      { container: harness.container },
+    );
 
     const restore = bridgeBaseUiAnchoring(harness);
     try {
@@ -419,7 +412,7 @@ describe("Wave 0 shared UX primitives", () => {
       expect(calls).toEqual(["schema"]);
     } finally {
       restore();
-      act(() => root.unmount());
+      await handle.unmount();
     }
   });
 
@@ -448,23 +441,19 @@ describe("Wave 0 shared UX primitives", () => {
     act(() => root.unmount());
   });
 
-  it("renders GlobalShortcutsDrawer as a right-side searchable drawer including editor shortcuts", () => {
+  it("renders GlobalShortcutsDrawer as a right-side searchable drawer including editor shortcuts", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    const root = createRoot(harness.container);
-
-    act(() => {
-      root.render(
-        <InkadeI18nProvider>
-          <GlobalShortcutsDrawer onOpenChange={() => undefined} open />
-        </InkadeI18nProvider>,
-      );
+    const handle = await renderWithApp(<GlobalShortcutsDrawer onOpenChange={() => undefined} open />, {
+      container: harness.container,
     });
 
-    const drawer = document.querySelector('[data-testid="global-shortcuts-drawer"]');
-    expect(drawer).not.toBeNull();
-    expect(drawer?.textContent).toContain("Editor & Outliner");
-    expect(drawer?.textContent).toContain("Review & Diff");
-
-    act(() => root.unmount());
+    try {
+      const drawer = document.querySelector('[data-testid="global-shortcuts-drawer"]');
+      expect(drawer).not.toBeNull();
+      expect(drawer?.textContent).toContain("Editor & Outliner");
+      expect(drawer?.textContent).toContain("Review & Diff");
+    } finally {
+      await handle.unmount();
+    }
   });
 });

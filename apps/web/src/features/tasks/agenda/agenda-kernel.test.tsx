@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { DateSelectInfo, EventDisplayInfo, EventInput } from "@fullcalendar/react";
 import { asTaskId, type TaskId, type TaskRecord } from "@inkade/core";
 import { t as translate } from "@inkade/i18n";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
 import { makeTestTask } from "../../../test-utils/factories.ts";
@@ -484,7 +485,9 @@ describe("Agenda keyboard shortcuts", () => {
       });
       return null;
     }
-    rendered = await renderWithApp(<Probe />);
+    rendered = await renderWithApp(<Probe />, {
+      hotkeyScopes: ["shell", "workspace", "view:agenda"],
+    });
     return rendered.container;
   }
 
@@ -523,17 +526,17 @@ describe("Agenda keyboard shortcuts", () => {
     const calls: string[] = [];
     await mountKeyboard(calls);
 
-    expect(pressKey(harness.window, { key: "3" }).defaultPrevented).toBe(true);
-    pressKey(harness.window, { key: "5" });
-    pressKey(harness.window, { key: "d" });
-    pressKey(harness.window, { key: "w" });
-    pressKey(harness.window, { key: "m" });
-    pressKey(harness.window, { key: "a" });
-    pressKey(harness.window, { key: "t" });
-    pressKey(harness.window, { key: "ArrowLeft" });
-    pressKey(harness.window, { key: "ArrowRight" });
-    pressKey(harness.window, { key: "c" });
-    pressKey(harness.window, { key: "z", ctrlKey: true });
+    expect(pressKey(harness.document.body, { key: "3" }).defaultPrevented).toBe(true);
+    pressKey(harness.document.body, { key: "5" });
+    pressKey(harness.document.body, { key: "d" });
+    pressKey(harness.document.body, { key: "w" });
+    pressKey(harness.document.body, { key: "m" });
+    pressKey(harness.document.body, { key: "a" });
+    pressKey(harness.document.body, { key: "t" });
+    pressKey(harness.document.body, { key: "ArrowLeft" });
+    pressKey(harness.document.body, { key: "ArrowRight" });
+    pressKey(harness.document.body, { key: "c" });
+    pressKey(harness.document.body, { key: "z", metaKey: true });
 
     expect(calls).toEqual([
       "view:timeGridThreeDay",
@@ -572,6 +575,12 @@ describe("Agenda keyboard shortcuts", () => {
     optOut.setAttribute("data-agenda-keyboard", "off");
     container.appendChild(optOut);
     pressKey(optOut, { key: "ArrowLeft" });
+    pressKey(optOut, { key: "c" });
+
+    const combobox = harness.document.createElement("div");
+    combobox.setAttribute("role", "combobox");
+    container.appendChild(combobox);
+    pressKey(combobox, { key: "c" });
 
     expect(calls).toEqual([]);
     expect(isAgendaKeyboardExemptTarget(input)).toBe(true);
@@ -594,10 +603,12 @@ describe("Agenda keyboard shortcuts", () => {
       return null;
     }
 
-    // Mount AgendaProbe before ShellShortcutsBridge (matches AppShell rendering Outlet before bridge)
+    // Mount AgendaProbe inside view:agenda scope (matches TasksWorkspaceContent inside workspace)
     rendered = await renderWithApp(
       <>
-        <AgendaProbe />
+        <HotkeysProvider scope="view:agenda">
+          <AgendaProbe />
+        </HotkeysProvider>
         <ShellShortcutsBridge
           enableWorkspaceTabs={false}
           hideQuickCapture={false}
@@ -616,27 +627,27 @@ describe("Agenda keyboard shortcuts", () => {
           sidebarCollapsed={false}
         />
       </>,
-      { container: harness.container },
+      { container: harness.container, hotkeyScopes: ["shell", "workspace"] },
     );
 
-    pressKey(harness.window, { key: "g" });
-    pressKey(harness.window, { key: "d" });
-    pressKey(harness.window, { key: "g" });
-    pressKey(harness.window, { key: "i" });
-    pressKey(harness.window, { key: "g" });
-    pressKey(harness.window, { key: "t" });
-    pressKey(harness.window, { key: "g" });
-    pressKey(harness.window, { key: "w" });
-    pressKey(harness.window, { key: "g" });
-    pressKey(harness.window, { key: "m" });
-    pressKey(harness.window, { key: "g" });
-    pressKey(harness.window, { key: "a" });
+    pressKey(harness.document.body, { key: "g" });
+    pressKey(harness.document.body, { key: "d" });
+    pressKey(harness.document.body, { key: "g" });
+    pressKey(harness.document.body, { key: "i" });
+    pressKey(harness.document.body, { key: "g" });
+    pressKey(harness.document.body, { key: "t" });
+    pressKey(harness.document.body, { key: "g" });
+    pressKey(harness.document.body, { key: "w" });
+    pressKey(harness.document.body, { key: "g" });
+    pressKey(harness.document.body, { key: "m" });
+    pressKey(harness.document.body, { key: "g" });
+    pressKey(harness.document.body, { key: "a" });
     expect(calls).toEqual(["nav:/daily", "nav:/inbox"]);
 
     // Standalone keys after a chord completes or aborts still drive Agenda normally
-    pressKey(harness.window, { key: "d" });
-    pressKey(harness.window, { key: "t" });
-    pressKey(harness.window, { key: "c" });
+    pressKey(harness.document.body, { key: "d" });
+    pressKey(harness.document.body, { key: "t" });
+    pressKey(harness.document.body, { key: "c" });
     expect(calls).toEqual(["nav:/daily", "nav:/inbox", "view:timeGridDay", "today", "create"]);
   });
 });

@@ -30,7 +30,7 @@ import {
   buildTaskContextMenuEntries,
   buildTrashDocumentContextMenuEntries,
 } from "./EntityContextMenus.tsx";
-import { getWorkspaceShortcutChord } from "./workspace-shortcuts-registry.ts";
+import { formatAppHotkeyChord } from "./app-hotkeys.ts";
 
 function flattenActionItems(entries: readonly EntityActionSpec[]): Extract<EntityActionSpec, { kind: "item" }>[] {
   const out: Extract<EntityActionSpec, { kind: "item" }>[] = [];
@@ -90,7 +90,7 @@ describe("Unified EntityActionSpec & Context Menus", () => {
       ),
     );
     expect(docGridItems.find((item) => item.id === "open")?.shortcutId).toBe("library-open");
-    expect(getWorkspaceShortcutChord("library-open")).toBe("⏎");
+    expect(formatAppHotkeyChord("library-open", { platform: "mac" })).toBe("↵");
 
     const spaceItems = flattenActionItems(
       buildSpaceContextMenuEntries({ space, onCreateDoc: noop, onEditSpace: noop }, t),
@@ -264,9 +264,9 @@ describe("Unified EntityActionSpec & Context Menus", () => {
         ) ?? null,
       { label: "unified more menu opened" },
     );
-    expect(morePopup.textContent).toContain(getWorkspaceShortcutChord("inbox-convert-article"));
-    expect(morePopup.textContent).toContain(getWorkspaceShortcutChord("inbox-dispatch"));
-    expect(morePopup.textContent).toContain(getWorkspaceShortcutChord("inbox-trash"));
+    expect(morePopup.textContent).toContain(formatAppHotkeyChord("inbox-convert-article", { platform: "mac" }));
+    expect(morePopup.textContent).toContain(formatAppHotkeyChord("inbox-dispatch", { platform: "mac" }));
+    expect(morePopup.textContent).toContain(formatAppHotkeyChord("inbox-trash", { platform: "mac" }));
     const dangerItem = morePopup.querySelector('[data-tone="danger"]');
     expect(dangerItem).not.toBeNull();
     expect(dangerItem?.textContent).toContain(t("inbox.trashAria"));

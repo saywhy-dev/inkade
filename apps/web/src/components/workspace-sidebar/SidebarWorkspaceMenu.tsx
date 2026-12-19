@@ -24,11 +24,12 @@ import {
   SlidersHorizontalIcon,
   UsersIcon,
 } from "@inkade/ui/icons";
+import { useAppHotkeys, useDefaultHotkeysOptions } from "@tanstack/react-hotkeys";
 import type React from "react";
+import { formatAppHotkeyChord } from "../../features/shell/app-hotkeys.ts";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
 import { getWorkspaceRoleLabel } from "../../features/shell/workspace-role-labels.ts";
-import { getWorkspaceShortcutChord } from "../shell/route-meta-resolver.ts";
 
 export interface SidebarWorkspaceMenuProps {
   readonly isPeek: boolean;
@@ -92,6 +93,12 @@ function WorkspaceAccountMenuPopup({
   | "onSignOut"
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const appHotkeys = useAppHotkeys();
+  const { platform } = useDefaultHotkeysOptions();
+  const settingsShortcut = formatAppHotkeyChord("open-settings", {
+    platform,
+    customHotkeys: { "open-settings": appHotkeys["open-settings"].hotkey },
+  });
   const summary = resolveWorkspaceAccountSummary(whoami, workspaceName, permissionLabels, t);
 
   return (
@@ -114,9 +121,9 @@ function WorkspaceAccountMenuPopup({
       >
         <SlidersHorizontalIcon className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{t("nav.openPreferencesModal")}</span>
-        {!isDrawer ? (
+        {!isDrawer && settingsShortcut ? (
           <MenuShortcut className="shrink-0 pl-2">
-            <Kbd>{getWorkspaceShortcutChord("open-settings")}</Kbd>
+            <Kbd>{settingsShortcut}</Kbd>
           </MenuShortcut>
         ) : null}
       </MenuItem>
@@ -170,6 +177,12 @@ function SidebarQuickActionsBar({
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const isReadOnly = useReadOnlyMode();
+  const appHotkeys = useAppHotkeys();
+  const { platform } = useDefaultHotkeysOptions();
+  const cmdKShortcut = formatAppHotkeyChord("cmd-k", {
+    platform,
+    customHotkeys: { "cmd-k": appHotkeys["cmd-k"].hotkey },
+  });
   return (
     <div className="flex items-center gap-1.5 px-2.5 pt-2 pb-1">
       <button
@@ -181,7 +194,7 @@ function SidebarQuickActionsBar({
           <SearchIcon className="size-3.5 shrink-0" />
           <span className="truncate">{t("nav.searchOrCommand")}</span>
         </span>
-        {!isDrawer ? <Kbd>{getWorkspaceShortcutChord("cmd-k")}</Kbd> : null}
+        {!isDrawer && cmdKShortcut ? <Kbd>{cmdKShortcut}</Kbd> : null}
       </button>
       {!isReadOnly ? (
         <Button

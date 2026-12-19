@@ -194,6 +194,12 @@ function createWorkspacePreferencesHooks(useStore: PreferencesStoreHook) {
     return useStore(useShallow((s) => [s.sidebarCollapsed, s.setSidebarCollapsed] as const));
   }
 
+  function useCustomHotkeysPreference() {
+    return useStore(
+      useShallow((s) => [s.customHotkeys, s.setCustomHotkeys, s.resetCustomHotkeys] as const),
+    );
+  }
+
   return {
     useUserPreferences,
     useHoverPeekPreference,
@@ -202,6 +208,7 @@ function createWorkspacePreferencesHooks(useStore: PreferencesStoreHook) {
     useReaderMeasure,
     useReaderTypography,
     useSidebarCollapsed,
+    useCustomHotkeysPreference,
   };
 }
 

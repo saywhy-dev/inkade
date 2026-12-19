@@ -18,6 +18,7 @@ import {
   useSyncMergeReviews,
 } from "@inkade/sdk/react";
 import { cn, resolveUserFacingError, ScrollArea } from "@inkade/ui";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -40,7 +41,11 @@ import {
 import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
 import { DailyOutlineView } from "../daily/DailyOutlineView.tsx";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
-import { UnsavedBlockerOwnerProvider } from "../shell/navigation.ts";
+import {
+  UnsavedBlockerOwnerProvider,
+  useOptionalRouterPeekLocation,
+} from "../shell/navigation.ts";
+import { parseSidePeekDocParam } from "../shell/route-search.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { DocumentDetailHeaderSkeleton, DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
@@ -764,13 +769,22 @@ function DocumentDetailViewShared({
 
 export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactElement {
   const sharedAnnotationUi = useOptionalDocumentAnnotationUi();
+  const { peekRaw } = useOptionalRouterPeekLocation();
+  const isSidePeekOpen = parseSidePeekDocParam(peekRaw).status !== "none";
   const owner = props.overlayOwnerId === "side-peek-drawer" ? "peek-doc" : "main-doc";
+  const inner = sharedAnnotationUi ? (
+    <DocumentDetailViewShared annotationUi={sharedAnnotationUi} {...props} />
+  ) : (
+    <DocumentDetailViewStandalone {...props} />
+  );
   return (
     <UnsavedBlockerOwnerProvider owner={owner}>
-      {sharedAnnotationUi ? (
-        <DocumentDetailViewShared annotationUi={sharedAnnotationUi} {...props} />
+      {props.overlayOwnerId ? (
+        inner
       ) : (
-        <DocumentDetailViewStandalone {...props} />
+        <HotkeysProvider enabled={!isSidePeekOpen} scope="view:docs">
+          {inner}
+        </HotkeysProvider>
       )}
     </UnsavedBlockerOwnerProvider>
   );

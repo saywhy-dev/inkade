@@ -55,7 +55,7 @@
 | `packages/sdk` | Subpath 分包、SSE 解析与本地同步 | `eventsource-parser` + `idb` + `y-protocols` + `@tanstack/react-query` | MIT / ISC | 拆分 `.` / `./offline` / `./sync` / `./embed` / `./react`（根目录零 Yjs/DOM/Zod）；统一 WHATWG SSE 跨包 `\r\n` 与 `retry:` 解析、标准 IndexedDB 包装、`queryOptions` 与收敛后的 11 变体缓存同步 |
 | `packages/i18n` | 跨端国际化与强类型文案 | `i18next` + `react-i18next` | MIT | 零打包器宏依赖，UI / Editor / Web / Clipper / Desktop / RN 统一共享 `zh-CN` / `en-US` 词典 |
 | 根工程门禁 | 插件 ZIP 打包、CLI 解析、硬编码文案与架构守卫 | `fflate` + `node:util` `parseArgs` + `eslint` + `@typescript-eslint/parser` + `eslint-plugin-i18next`（+ `scripts/check-i18n.ts`） | MIT | `fflate.zipSync` 生成多 ADE 插件归档，原生 `parseArgs` 解析 `@inkade/cli` 与工程脚本；ESLint 聚焦 `no-reexport-shim` / `no-service-cycle` / `no-feature-cycle` 与 UI 字符串国际化强制检验 |
-| `apps/web` | 路由、状态缓存、懒加载分包、快捷键与 PWA | `@tanstack/react-router` (`validateSearch` + Zod) + `@tanstack/react-query` + `@tanstack/react-virtual` + `date-fns` + `tinykeys` + `pdfjs-dist` + `vite-plugin-pwa` | MIT / Apache-2.0 | `apps/web/src/features/shell/route-search.ts` 集中定义路由查询 Schema；Vite `manualChunks` 拆分 `vendor-pdf`、`vendor-graph`、`vendor-calendar` 等重依赖，并提供无壳 `/quick-capture` 悬浮路由 |
+| `apps/web` | 路由、状态缓存、懒加载分包、快捷键与 PWA | `@tanstack/react-router` (`validateSearch` + Zod) + `@tanstack/react-query` + `@tanstack/react-virtual` + `date-fns` + `@tanstack/react-hotkeys` + `pdfjs-dist` + `vite-plugin-pwa` | MIT / Apache-2.0 | `apps/web/src/features/shell/route-search.ts` 集中定义路由查询 Schema；`apps/web/src/features/shell/app-hotkeys.ts` 集中声明全站快捷键 SSOT 与自定义改键；Vite `manualChunks` 拆分 `vendor-pdf`、`vendor-graph`、`vendor-calendar` 等重依赖，并提供无壳 `/quick-capture` 悬浮路由 |
 
 ---
 

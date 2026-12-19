@@ -18,7 +18,9 @@ import {
 } from "@inkade/ui/icons";
 import { type InkadeLocale, useInkadeLocale } from "@inkade/i18n";
 import { SpaceIcon } from "@inkade/ui";
+import { useAppHotkeys, useDefaultHotkeysOptions } from "@tanstack/react-hotkeys";
 import { useCallback, useMemo } from "react";
+import { formatAppHotkeyChord, isAppHotkeyId } from "../../features/shell/app-hotkeys.ts";
 import { getTodayDailyDate, shiftDailyDate } from "../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useAccentPreset, useIconPackPreference, useSurfaceTheme, useUiSkinId } from "../../features/shell/preferences-store.ts";
@@ -26,7 +28,6 @@ import type { ParsedSuperCommandQuery } from "../../features/shell/super-command
 import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { SETTINGS_SECTION_REGISTRY } from "../../pages/settings/registry.ts";
-import { getWorkspaceShortcutChord } from "../shell/route-meta-resolver.ts";
 import {
   buildAppearanceCommandActions,
   buildCommandNavAction,
@@ -70,15 +71,16 @@ export interface UseCommandPaletteActionsOptions {
 function buildDailyNavActions(
   t: CommandTranslateFn,
   navigate: CommandNavigateFn,
-  options: { readonly pathname: string; readonly yesterdayDate: string; readonly tomorrowDate: string; readonly onToggleFocusRail: () => void; readonly onRequestDailySerendipity: () => void },
+  options: { readonly pathname: string; readonly yesterdayDate: string; readonly tomorrowDate: string; readonly onToggleFocusRail: () => void; readonly onRequestDailySerendipity: () => void; readonly resolveShortcut: (id: string) => string },
 ): CommandPaletteAction[] {
-  const { pathname, yesterdayDate, tomorrowDate } = options;
+  const { pathname, yesterdayDate, tomorrowDate, resolveShortcut } = options;
   const items: CommandPaletteAction[] = [
     { id: "jump-yesterday", label: t("command.jumpYesterdayLabel"), description: t("command.jumpYesterdayDesc"), icon: <CalendarIcon className="size-4" />, keywords: ["yesterday", "daily", yesterdayDate], onSelect: () => void navigate({ to: "/daily/$date", params: { date: yesterdayDate } }) },
     { id: "jump-tomorrow", label: t("command.jumpTomorrowLabel"), description: t("command.jumpTomorrowDesc"), icon: <CalendarIcon className="size-4" />, keywords: ["tomorrow", "daily", tomorrowDate], onSelect: () => void navigate({ to: "/daily/$date", params: { date: tomorrowDate } }) },
   ];
   if (pathname.startsWith("/daily")) {
-    items.push({ id: "toggle-focus-rail", label: t("command.toggleFocusRailLabel"), description: t("command.toggleFocusRailDesc"), shortcut: getWorkspaceShortcutChord("daily-focus-rail"), icon: <PanelRightCloseIcon className="size-4" />, keywords: ["focus", "rail", "kanban", "daily", "schedule"], onSelect: options.onToggleFocusRail });
+    const focusShortcut = resolveShortcut("daily-focus-rail");
+    items.push({ id: "toggle-focus-rail", label: t("command.toggleFocusRailLabel"), description: t("command.toggleFocusRailDesc"), ...(focusShortcut ? { shortcut: focusShortcut } : {}), icon: <PanelRightCloseIcon className="size-4" />, keywords: ["focus", "rail", "kanban", "daily", "schedule"], onSelect: options.onToggleFocusRail });
   }
   items.push({ id: "open-daily-serendipity", label: t("command.openSerendipityLabel"), description: t("command.openSerendipityDesc"), icon: <CalendarIcon className="size-4 text-muted-foreground" />, keywords: ["serendipity", "review", "random", "notes", "daily"], onSelect: options.onRequestDailySerendipity });
   return items;
@@ -104,6 +106,7 @@ interface BuildCommandActionsListParams {
   readonly onOpenPreferences: () => void;
   readonly onSwitchLanguage: () => void;
   readonly onCustomizeSidebar: () => void;
+  readonly resolveShortcut: (id: string) => string;
 }
 
 function buildCommandActionsList({
@@ -126,6 +129,7 @@ function buildCommandActionsList({
   onOpenPreferences,
   onSwitchLanguage,
   onCustomizeSidebar,
+  resolveShortcut,
 }: BuildCommandActionsListParams): CommandPaletteAction[] {
   const { t, navigate, pathname } = options;
   const contextualActions = buildContextualCommandActions({ ...options, todayDate });
@@ -144,7 +148,7 @@ function buildCommandActionsList({
   });
 
   const navActions = WORKSPACE_NAV_ITEMS.filter((item) => item.inCommandPalette).flatMap((item) => {
-    const baseItem = buildCommandNavAction(item, t, navigate);
+    const baseItem = buildCommandNavAction(item, t, navigate, resolveShortcut);
     if (item.id !== "daily") return [baseItem];
     return [
       baseItem,
@@ -154,6 +158,7 @@ function buildCommandActionsList({
         tomorrowDate,
         onToggleFocusRail: () => toggleRightRail("focus"),
         onRequestDailySerendipity: options.onRequestDailySerendipity,
+        resolveShortcut,
       }),
     ];
   });
@@ -163,14 +168,17 @@ function buildCommandActionsList({
     onOpenPreferences,
     onSwitchLanguage,
     onCustomizeSidebar,
+    resolveShortcut,
   });
 
+  const quickCaptureShortcut = resolveShortcut("quick-capture");
+  const inspectorShortcut = resolveShortcut("cmd-dot");
   const utilityActions: CommandPaletteAction[] = [
     { id: "export-context-pack", label: t("command.exportContextPackLabel"), description: t("command.exportContextPackDesc"), icon: <SparklesIcon className="size-4" />, keywords: ["context", "pack", "ai", "claude", "chatgpt", "cursor", "export", "markdown"], onSelect: options.onExportContextPack },
-    { id: "quick-capture", label: t("command.quickCaptureLabel"), description: t("command.quickCaptureDesc"), shortcut: getWorkspaceShortcutChord("quick-capture"), icon: <BoltIcon className="size-4" />, keywords: ["capture", "note", "quick"], onSelect: options.onQuickCapture },
+    { id: "quick-capture", label: t("command.quickCaptureLabel"), description: t("command.quickCaptureDesc"), ...(quickCaptureShortcut ? { shortcut: quickCaptureShortcut } : {}), icon: <BoltIcon className="size-4" />, keywords: ["capture", "note", "quick"], onSelect: options.onQuickCapture },
     { id: "open-briefings", label: t("briefings.commandActionLabel"), description: t("briefings.commandActionDesc"), icon: <CalendarMarkIcon className="size-4" />, keywords: ["briefing", "schedule", "digest"], onSelect: onOpenBriefings },
     { id: "new-article", label: t("command.newArticleLabel"), description: t("command.newArticleDesc"), icon: <FilePlusIcon className="size-4" />, keywords: ["new", "create", "article", "document"], onSelect: options.onNewDocument },
-    { id: "toggle-inspector", label: t("command.toggleInspectorLabel"), description: t("command.toggleInspectorDesc"), shortcut: getWorkspaceShortcutChord("cmd-dot"), icon: <PanelRightIcon className="size-4" />, keywords: ["inspector", "backlinks", "revisions"], onSelect: toggleInspector },
+    { id: "toggle-inspector", label: t("command.toggleInspectorLabel"), description: t("command.toggleInspectorDesc"), ...(inspectorShortcut ? { shortcut: inspectorShortcut } : {}), icon: <PanelRightIcon className="size-4" />, keywords: ["inspector", "backlinks", "revisions"], onSelect: toggleInspector },
     ...preferenceActions,
     ...appearanceActions,
   ];
@@ -227,6 +235,16 @@ export function useCommandPaletteActions(options: UseCommandPaletteActionsOption
   const { accent, setAccent } = useAccentPreset();
   const { uiSkinId, setUiSkinId } = useUiSkinId();
   const { iconPackPreference, setIconPackPreference } = useIconPackPreference();
+  const appHotkeys = useAppHotkeys();
+  const { platform } = useDefaultHotkeysOptions();
+  const resolveShortcut = useCallback(
+    (id: string) =>
+      formatAppHotkeyChord(id, {
+        platform,
+        customHotkeys: isAppHotkeyId(id) ? { [id]: appHotkeys[id].hotkey } : undefined,
+      }),
+    [appHotkeys, platform],
+  );
   const todayDate = getTodayDailyDate();
   const yesterdayDate = shiftDailyDate(todayDate, -1);
   const tomorrowDate = shiftDailyDate(todayDate, 1);
@@ -289,8 +307,9 @@ export function useCommandPaletteActions(options: UseCommandPaletteActionsOption
         onOpenPreferences: handleOpenPreferences,
         onSwitchLanguage: handleSwitchLanguage,
         onCustomizeSidebar: handleCustomizeSidebar,
+        resolveShortcut,
       }),
-    [accent, documentActions, handleCustomizeSidebar, handleOpenBriefings, handleOpenPreferences, handleSwitchLanguage, iconPackPreference, options, setAccent, setIconPackPreference, setSurfaceTheme, setUiSkinId, surfaceTheme, todayDate, toggleInspector, toggleRightRail, tomorrowDate, uiSkinId, yesterdayDate],
+    [accent, documentActions, handleCustomizeSidebar, handleOpenBriefings, handleOpenPreferences, handleSwitchLanguage, iconPackPreference, options, resolveShortcut, setAccent, setIconPackPreference, setSurfaceTheme, setUiSkinId, surfaceTheme, todayDate, toggleInspector, toggleRightRail, tomorrowDate, uiSkinId, yesterdayDate],
   );
 
   return { extraGroups, actions };

@@ -9,14 +9,11 @@ import {
 } from "@inkade/core";
 import type { AnyRouter } from "@tanstack/react-router";
 import {
-  getWorkspaceShortcutChord,
   resolveWorkspaceBreadcrumbRule,
   type WorkspaceBreadcrumbRule,
   type WorkspaceNavId,
   type WorkspaceNavItemSpec,
 } from "../../features/shell/workspace-commands.ts";
-
-export { getWorkspaceShortcutChord };
 
 export type WorkspaceNavRoutePath =
   | "/daily"

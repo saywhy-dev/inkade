@@ -549,12 +549,12 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
         />
         <Probe />
       </>,
-      { container: harness.container },
+      { container: harness.container, hotkeyScopes: ["shell", "workspace"] },
     );
     try {
       const fire = async (key: string) => {
         await act(async () => {
-          window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+          document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
           await Promise.resolve();
         });
       };

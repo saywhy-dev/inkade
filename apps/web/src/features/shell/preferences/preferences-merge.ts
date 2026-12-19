@@ -10,6 +10,8 @@ import {
   type UserPreferencesPatch,
 } from "@inkade/core";
 import { isInkadeIconPackPreference, isInkadeSkinId } from "@inkade/ui";
+import { validateHotkey, type Hotkey } from "@tanstack/react-hotkeys";
+import { isAppHotkeyId } from "../app-hotkeys.ts";
 import type {
   InkadePersistedPreferencesState,
   InkadePreferencesStoreState,
@@ -38,7 +40,40 @@ export function extractPersistedPreferencesSlice(
     cardOpenMode: state.cardOpenMode,
     sidebarCollapsed: state.sidebarCollapsed,
     paneWidths: state.paneWidths,
+    customHotkeys: state.customHotkeys,
   };
+}
+
+const MAX_PERSISTED_HOTKEY_STEPS = 4;
+
+function isValidPersistedHotkeyValue(value: unknown): value is Hotkey | null {
+  if (value === null) return true;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed === "Shift+/") return false;
+    return validateHotkey(trimmed).valid;
+  }
+  if (Array.isArray(value) && value.length > 0 && value.length <= MAX_PERSISTED_HOTKEY_STEPS) {
+    if (!value.every((step) => typeof step === "string" && step.trim().length > 0 && step.trim() !== "Shift+/")) {
+      return false;
+    }
+    return validateHotkey(value as Hotkey).valid;
+  }
+  return false;
+}
+
+function parsePersistedCustomHotkeys(
+  raw: unknown,
+): Readonly<Record<string, Hotkey | null>> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const record = raw as Record<string, unknown>;
+  const out: Record<string, Hotkey | null> = {};
+  for (const [id, value] of Object.entries(record)) {
+    if (!isAppHotkeyId(id)) continue;
+    if (!isValidPersistedHotkeyValue(value)) continue;
+    out[id] = value;
+  }
+  return out;
 }
 
 function parsePersistedPaneWidths(
@@ -162,5 +197,9 @@ export function mergePersistedPreferencesState(
       raw.paneWidths !== undefined
         ? parsePersistedPaneWidths(raw.paneWidths)
         : currentState.paneWidths,
+    customHotkeys:
+      raw.customHotkeys !== undefined
+        ? parsePersistedCustomHotkeys(raw.customHotkeys)
+        : currentState.customHotkeys,
   };
 }

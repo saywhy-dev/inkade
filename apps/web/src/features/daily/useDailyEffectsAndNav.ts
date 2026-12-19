@@ -13,7 +13,13 @@ import { useEventListener } from "usehooks-ts";
 import { shiftDailyDate } from "../shell/dates.ts";
 import type { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
+import {
+  hasActiveOverlayInDom,
+  isEditableEventTarget,
+  isHotkeyRecorderActive,
+  isImeEvent,
+  isSuppressedBySequencePrefix,
+} from "../../lib/shortcuts.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { hasAppliedDailyTemplate } from "./daily-storage.ts";
 import type { DailyViewMode } from "./types.ts";
@@ -24,7 +30,15 @@ export function useDailyKeyboardShortcuts(params: {
   readonly setFocusRailOpen: (updater: boolean | ((prev: boolean) => boolean)) => void;
 }) {
   useEventListener("keydown", (event: KeyboardEvent) => {
-    if (event.defaultPrevented || hasActiveOverlayInDom() || isImeEvent(event)) return;
+    if (
+      event.defaultPrevented ||
+      hasActiveOverlayInDom() ||
+      isImeEvent(event) ||
+      isHotkeyRecorderActive() ||
+      isSuppressedBySequencePrefix(event)
+    ) {
+      return;
+    }
     // Editable targets come first: browsers define no default action for Mod+B inside an input, so
     // a "bold" habit while typing would otherwise toggle the whole Daily focus rail.
     if (isEditableEventTarget(event.target)) return;

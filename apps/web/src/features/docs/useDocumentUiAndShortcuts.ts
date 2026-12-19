@@ -10,7 +10,8 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useLayoutEffect, useRef } from "react";
-import { useAppShortcut } from "../../lib/shortcuts.ts";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
+import { useInkadeHotkey } from "../../lib/shortcuts.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { clearStoredEmergencyArticleDraft } from "../shell/unload-draft-persistence.ts";
@@ -155,14 +156,18 @@ export function useDocumentUiAndShortcuts(options: {
     [kindSpec, setViewModeOverride],
   );
 
-  useAppShortcut({
+  const appHotkeys = useAppHotkeys();
+  const toggleHotkey =
+    overlayOwnerId === "side-peek-drawer"
+      ? appHotkeys["editor-toggle-peek"]
+      : appHotkeys["editor-toggle"];
+
+  useInkadeHotkey(toggleHotkey, handleToggleEditShortcut, {
     enabled: canToggleEditMode,
-    ignoreTargets: "editable",
+    guardMode: "editable",
     ignoreWhenOverlayOpen: true,
     overlayOwnerId,
+    ignoreDefaultPrevented: true,
     shouldHandle: (event) => !event.metaKey && !event.ctrlKey && !event.altKey,
-    bindings: {
-      e: handleToggleEditShortcut,
-    },
   });
 }

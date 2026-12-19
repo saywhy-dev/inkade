@@ -266,4 +266,58 @@ describe("apps/web unified Zustand preferences store", () => {
     expect(afterServer.hoverPeek).toBe(false);
     expect(afterServer.preferences.reader.paper).toBe("sepia");
   });
+
+  test("persists validated customHotkeys locally without queueing pendingServerPatch and resets on identity reset", async () => {
+    const { store } = installMemoryDom(false);
+    resetPreferencesStoreForTests();
+
+    usePreferencesStore.getState().setCustomHotkeys({ "go-daily": ["Z", "D"], "quick-capture": null });
+    expect(usePreferencesStore.getState().pendingServerPatch).toBeNull();
+    expect(usePreferencesStore.getState().customHotkeys).toEqual({
+      "go-daily": ["Z", "D"],
+      "quick-capture": null,
+    });
+
+    usePreferencesStore.getState().resetPreferences();
+    expect(usePreferencesStore.getState().customHotkeys).toEqual({
+      "go-daily": ["Z", "D"],
+      "quick-capture": null,
+    });
+
+    usePreferencesStore.getState().applyServerRecord({
+      preferences: DEFAULT_USER_PREFERENCES,
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+    expect(usePreferencesStore.getState().customHotkeys).toEqual({
+      "go-daily": ["Z", "D"],
+      "quick-capture": null,
+    });
+
+    resetPreferencesStoreForTests();
+    store.set(
+      USER_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        state: {
+          customHotkeys: {
+            "go-daily": ["Z", "D"],
+            "quick-capture": null,
+            "unknown-id": "Mod+X",
+            "open-shortcuts": "Shift+/",
+            "go-inbox": ["A", "B", "C", "D", "E"],
+            "go-tasks": { nested: true },
+            "go-library": "",
+          },
+        },
+      }),
+    );
+    await usePreferencesStore.persist.rehydrate();
+    expect(usePreferencesStore.getState().customHotkeys).toEqual({
+      "go-daily": ["Z", "D"],
+      "quick-capture": null,
+    });
+
+    usePreferencesStore.getState().resetCustomHotkeys();
+    expect(usePreferencesStore.getState().customHotkeys).toEqual({});
+  });
 });

@@ -8,11 +8,12 @@ import {
   SendIcon,
   TrashIcon,
 } from "@inkade/ui/icons";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import type { EntityActionSpec } from "../shell/entity-actions.ts";
 import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
-import { getWorkspaceShortcutChord } from "../shell/workspace-shortcuts-registry.ts";
 import { InboxCaptureSourceBadge } from "./InboxCaptureSourceBadge.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import {
@@ -44,6 +45,9 @@ interface InboxClipDetailViewProps {
 
 function InboxClipHeaderActions(props: InboxClipDetailViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const appHotkeys = useAppHotkeys();
+  const formatShortcut = useShortcutDisplayFormatter();
+  const dismissShortcut = formatShortcut(appHotkeys["inbox-dismiss"].hotkey);
   const doc = props.item.doc;
   const isReadOnly = props.isReadOnly === true;
   const safeOriginUrl = resolveSafeDocOriginUrl(doc);
@@ -64,7 +68,7 @@ function InboxClipHeaderActions(props: InboxClipDetailViewProps): React.ReactEle
         >
           <ArchiveIcon />
           <span className="hidden lg:inline">{t("inbox.archiveOut")}</span>
-          <Kbd className="hidden 2xl:inline-flex">{getWorkspaceShortcutChord("inbox-dismiss")}</Kbd>
+          {dismissShortcut ? <Kbd className="hidden 2xl:inline-flex">{dismissShortcut}</Kbd> : null}
         </Button>
       ) : null}
       {safeOriginUrl ? (

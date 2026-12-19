@@ -27,7 +27,9 @@ import {
   MenuTrigger,
 } from "@inkade/ui";
 import { MoreHorizontalIcon } from "@inkade/ui/icons";
+import { useAppHotkeys, useDefaultHotkeysOptions } from "@tanstack/react-hotkeys";
 import type React from "react";
+import { isAppHotkeyId } from "./app-hotkeys.ts";
 import {
   type EntityActionGroupSpec,
   type EntityActionItemSpec,
@@ -35,6 +37,37 @@ import {
   type EntityActionSubSpec,
   resolveEntityActionShortcut,
 } from "./entity-actions.ts";
+
+function EntityActionShortcutKbd({
+  shortcutId,
+  surface,
+}: {
+  readonly shortcutId?: string | undefined;
+  readonly surface: EntityActionMenuSurface;
+}): React.ReactNode {
+  const appHotkeys = useAppHotkeys();
+  const { platform } = useDefaultHotkeysOptions();
+  if (!shortcutId) return null;
+  const chord = resolveEntityActionShortcut(
+    { shortcutId },
+    {
+      platform,
+      customHotkeys: isAppHotkeyId(shortcutId)
+        ? { [shortcutId]: appHotkeys[shortcutId].hotkey }
+        : undefined,
+    },
+  );
+  if (!chord) return null;
+  return surface === "menu" ? (
+    <MenuShortcut>
+      <Kbd>{chord}</Kbd>
+    </MenuShortcut>
+  ) : (
+    <ContextMenuShortcut>
+      <Kbd>{chord}</Kbd>
+    </ContextMenuShortcut>
+  );
+}
 
 export type EntityContextMenuEntry = EntityActionSpec;
 export type EntityActionMenuSurface = "context" | "menu";
@@ -54,7 +87,6 @@ export interface EntityContextMenuProps {
 }
 
 function renderContextItem(entry: EntityActionItemSpec): React.ReactNode {
-  const chord = resolveEntityActionShortcut(entry);
   if (entry.checked !== undefined) {
     return (
       <ContextMenuCheckboxItem
@@ -67,11 +99,7 @@ function renderContextItem(entry: EntityActionItemSpec): React.ReactNode {
       >
         {entry.icon}
         <span className="flex-1 truncate">{entry.label}</span>
-        {chord ? (
-          <ContextMenuShortcut>
-            <Kbd>{chord}</Kbd>
-          </ContextMenuShortcut>
-        ) : null}
+        <EntityActionShortcutKbd shortcutId={entry.shortcutId} surface="context" />
       </ContextMenuCheckboxItem>
     );
   }
@@ -85,17 +113,12 @@ function renderContextItem(entry: EntityActionItemSpec): React.ReactNode {
     >
       {entry.icon}
       <span className="flex-1 truncate">{entry.label}</span>
-      {chord ? (
-        <ContextMenuShortcut>
-          <Kbd>{chord}</Kbd>
-        </ContextMenuShortcut>
-      ) : null}
+      <EntityActionShortcutKbd shortcutId={entry.shortcutId} surface="context" />
     </ContextMenuItem>
   );
 }
 
 function renderMenuItem(entry: EntityActionItemSpec): React.ReactNode {
-  const chord = resolveEntityActionShortcut(entry);
   if (entry.checked !== undefined) {
     return (
       <MenuCheckboxItem
@@ -108,11 +131,7 @@ function renderMenuItem(entry: EntityActionItemSpec): React.ReactNode {
       >
         {entry.icon}
         <span className="flex-1 truncate">{entry.label}</span>
-        {chord ? (
-          <MenuShortcut>
-            <Kbd>{chord}</Kbd>
-          </MenuShortcut>
-        ) : null}
+        <EntityActionShortcutKbd shortcutId={entry.shortcutId} surface="menu" />
       </MenuCheckboxItem>
     );
   }
@@ -126,11 +145,7 @@ function renderMenuItem(entry: EntityActionItemSpec): React.ReactNode {
     >
       {entry.icon}
       <span className="flex-1 truncate">{entry.label}</span>
-      {chord ? (
-        <MenuShortcut>
-          <Kbd>{chord}</Kbd>
-        </MenuShortcut>
-      ) : null}
+      <EntityActionShortcutKbd shortcutId={entry.shortcutId} surface="menu" />
     </MenuItem>
   );
 }

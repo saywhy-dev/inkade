@@ -16,6 +16,7 @@ import type {
   UserPreferencesRecord,
 } from "@inkade/core";
 import type { InkadeIconPackPreference, InkadeSkinId } from "@inkade/ui";
+import type { Hotkey } from "@tanstack/react-hotkeys";
 import type { StoreApi, UseBoundStore } from "zustand";
 
 export const USER_PREFERENCES_STORAGE_KEY = "inkade:preferences:v1";
@@ -52,6 +53,7 @@ export interface InkadePersistedPreferencesState {
   readonly cardOpenMode: CardOpenMode;
   readonly sidebarCollapsed: boolean;
   readonly paneWidths: Readonly<Partial<Record<PersistedPaneId, number>>>;
+  readonly customHotkeys: Readonly<Record<string, Hotkey | null>>;
 }
 
 export interface InkadePreferencesStoreState extends InkadePersistedPreferencesState {
@@ -88,6 +90,8 @@ export interface InkadePreferencesStoreState extends InkadePersistedPreferencesS
   readonly applyServerRecord: (record: UserPreferencesRecord) => void;
   readonly clearPendingServerPatch: () => void;
   readonly setSyncing: (syncing: boolean) => void;
+  readonly setCustomHotkeys: (next: Readonly<Record<string, Hotkey | null>>) => void;
+  readonly resetCustomHotkeys: () => void;
 }
 
 export type PreferencesStoreHook = UseBoundStore<StoreApi<InkadePreferencesStoreState>> & {

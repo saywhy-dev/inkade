@@ -4,15 +4,20 @@ import type { InkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { ToastProvider } from "@inkade/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { HotkeysProvider, type HotkeyPlatform } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
+import { APP_HOTKEYS } from "../features/shell/app-hotkeys.ts";
 import { createTestInkadeClient } from "./factories.ts";
 
 export interface RenderWithAppOptions {
   readonly container?: HTMLElement | undefined;
   readonly client?: InkadeClient | undefined;
   readonly queryClient?: QueryClient | undefined;
+  readonly hotkeyPlatform?: HotkeyPlatform | undefined;
+  readonly hotkeyScopes?: readonly string[] | undefined;
+  readonly customHotkeys?: Readonly<Record<string, import("@tanstack/react-hotkeys").Hotkey | null>> | undefined;
 }
 
 export interface RenderedAppHandle {
@@ -37,9 +42,17 @@ export function createTestQueryClient(): QueryClient {
   });
 }
 
+function wrapWithScopes(node: React.ReactElement, scopes?: readonly string[]): React.ReactElement {
+  if (!scopes || scopes.length === 0) return node;
+  return scopes.reduceRight<React.ReactElement>(
+    (acc, scope) => <HotkeysProvider scope={scope}>{acc}</HotkeysProvider>,
+    node,
+  );
+}
+
 /**
  * Mounts a React element wrapped in Inkade's canonical providers
- * (`QueryClientProvider` + `InkadeSdkProvider` + `InkadeI18nProvider` + `ToastProvider`).
+ * (`QueryClientProvider` + `InkadeSdkProvider` + `InkadeI18nProvider` + `ToastProvider` + `HotkeysProvider`).
  */
 export async function renderWithApp(
   ui: React.ReactElement,
@@ -54,7 +67,15 @@ export async function renderWithApp(
     <QueryClientProvider client={queryClient}>
       <InkadeSdkProvider client={client}>
         <InkadeI18nProvider>
-          <ToastProvider>{node}</ToastProvider>
+          <ToastProvider>
+            <HotkeysProvider
+              appHotkeys={APP_HOTKEYS}
+              customHotkeys={options.customHotkeys ?? {}}
+              defaultOptions={{ platform: options.hotkeyPlatform ?? "mac" }}
+            >
+              {wrapWithScopes(node, options.hotkeyScopes)}
+            </HotkeysProvider>
+          </ToastProvider>
         </InkadeI18nProvider>
       </InkadeSdkProvider>
     </QueryClientProvider>

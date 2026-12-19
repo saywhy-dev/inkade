@@ -6,6 +6,8 @@ import {
   hasActiveModalDialogInDom,
   hasActiveOverlayInDom,
   isEditableEventTarget,
+  isHotkeyRecorderActive,
+  isSuppressedBySequencePrefix,
   passesAppShortcutGuards,
   useAppShortcut,
 } from "../../lib/shortcuts.ts";
@@ -139,6 +141,7 @@ function handleSelectedDocShortcut(
 }
 
 function canRunInboxShortcut(event: KeyboardEvent): boolean {
+  if (isHotkeyRecorderActive() || isSuppressedBySequencePrefix(event)) return false;
   const target = event.target instanceof Element ? event.target : null;
   return passesAppShortcutGuards(event, {
     ignoreTargets: "text-editable",

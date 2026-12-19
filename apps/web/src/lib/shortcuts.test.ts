@@ -2,6 +2,7 @@ import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { act, createElement, useRef } from "react";
 import { INKADE_UI_OVERLAY_ATTR, OVERLAY_OWNER_ATTR, useOverlayDismiss } from "@inkade/ui";
+import { HotkeysProvider, useAppHotkeys } from "@tanstack/react-hotkeys";
 import {
   installWebDomHarness,
   type WebDomHarness,
@@ -13,14 +14,17 @@ import {
   hasActiveOverlayInDom,
   hasActivePopupMenuInDom,
   isEditableEventTarget,
+  resetInkadeShortcutRuntimeState,
+  setHotkeyRecorderActive,
   useAppShortcut,
+  useInkadeHotkey,
   useSaveFlushHandler,
-  useShortcutScopeClaim,
 } from "./shortcuts.ts";
 
 let activeHarness: WebDomHarness | null = null;
 
 afterEach(() => {
+  resetInkadeShortcutRuntimeState();
   activeHarness?.cleanup();
   activeHarness = null;
 });
@@ -274,87 +278,90 @@ describe("shortcuts overlay detection", () => {
     }
   });
 
-  it("supports document target in bindings mode and enforces priority in onKeyDown mode", async () => {
+  it("enforces recorder muting and non-swallowing useInkadeHotkey guards across scopes", async () => {
     activeHarness = installWebDomHarness({ locale: "en-US" });
     const doc = activeHarness.document;
     const events: string[] = [];
 
-    function HarnessComponent({
-      claimActive,
-      listenerPriority,
-    }: {
-      readonly claimActive: boolean;
-      readonly listenerPriority: number;
-    }): React.ReactElement | null {
-      useShortcutScopeClaim({
-        enabled: true,
-        keys: ["k"],
-        priority: 10,
-        isActive: () => claimActive,
-      });
-      useAppShortcut({
-        target: doc,
-        bindings: {
-          "g d": (event) => {
-            event.preventDefault();
-            events.push("doc:g d");
-          },
+    function HarnessComponent(): React.ReactElement | null {
+      const appHotkeys = useAppHotkeys();
+      useInkadeHotkey(
+        appHotkeys["quick-capture"],
+        (event) => {
+          event.preventDefault();
+          events.push("workspace:quick-capture");
         },
-      });
-      useAppShortcut({
-        priority: listenerPriority,
-        onKeyDown: (event) => {
-          if (event.key === "k") {
-            events.push(`keydown:k:${listenerPriority}`);
-          }
+        { guardMode: "editable", ignoreWhenOverlayOpen: true },
+      );
+      useInkadeHotkey(
+        appHotkeys["go-daily"],
+        (event) => {
+          event.preventDefault();
+          events.push("workspace:go-daily");
         },
-      });
+        { guardMode: "editable", ignoreWhenOverlayOpen: true },
+      );
       return null;
     }
 
     const handle = await renderWithApp(
-      createElement(HarnessComponent, { claimActive: true, listenerPriority: 0 }),
+      createElement(HotkeysProvider, {
+        scope: "workspace",
+        children: createElement(HarnessComponent),
+      }),
       { container: activeHarness.container },
     );
     try {
-      act(() => {
-        doc.dispatchEvent(
-          new activeHarness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }),
-        );
-        doc.dispatchEvent(
-          new activeHarness!.window.KeyboardEvent("keydown", { key: "d", bubbles: true }),
-        );
-      });
-      expect(events).toEqual(["doc:g d"]);
+      const input = doc.createElement("input");
+      doc.body.appendChild(input);
+      input.focus();
 
-      // Priority 0 onKeyDown is blocked by active priority-10 scope claim
-      act(() => {
-        activeHarness!.window.dispatchEvent(
-          new activeHarness!.window.KeyboardEvent("keydown", { key: "k", bubbles: true }),
-        );
-      });
-      expect(events).toEqual(["doc:g d"]);
+      let propagated = false;
+      const bubbleListener = (): void => {
+        propagated = true;
+      };
+      doc.body.addEventListener("keydown", bubbleListener);
 
-      // Equal or higher listener priority is allowed, and deactivating claim also unblocks
-      await handle.rerender(
-        createElement(HarnessComponent, { claimActive: true, listenerPriority: 15 }),
-      );
-      act(() => {
-        activeHarness!.window.dispatchEvent(
-          new activeHarness!.window.KeyboardEvent("keydown", { key: "k", bubbles: true }),
-        );
+      const blockedEv = new activeHarness.window.KeyboardEvent("keydown", {
+        key: "c",
+        bubbles: true,
+        cancelable: true,
       });
-      expect(events).toEqual(["doc:g d", "keydown:k:15"]);
+      act(() => {
+        input.dispatchEvent(blockedEv);
+      });
+      expect(blockedEv.defaultPrevented).toBe(false);
+      expect(propagated).toBe(true);
+      expect(events).toEqual([]);
+      doc.body.removeEventListener("keydown", bubbleListener);
 
-      await handle.rerender(
-        createElement(HarnessComponent, { claimActive: false, listenerPriority: 0 }),
-      );
+      // Recorder active mutes both raw and TanStack hotkeys
+      const releaseRecorder = setHotkeyRecorderActive(true);
       act(() => {
-        activeHarness!.window.dispatchEvent(
-          new activeHarness!.window.KeyboardEvent("keydown", { key: "k", bubbles: true }),
+        doc.body.dispatchEvent(
+          new activeHarness!.window.KeyboardEvent("keydown", { key: "c", bubbles: true, cancelable: true }),
         );
       });
-      expect(events).toEqual(["doc:g d", "keydown:k:15", "keydown:k:0"]);
+      expect(events).toEqual([]);
+      releaseRecorder();
+
+      // Input g -> blur -> d must NOT navigate
+      act(() => {
+        input.dispatchEvent(new activeHarness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }));
+        input.dispatchEvent(new activeHarness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }));
+      });
+      input.blur();
+      act(() => {
+        doc.body.dispatchEvent(new activeHarness!.window.KeyboardEvent("keydown", { key: "d", bubbles: true }));
+      });
+      expect(events).toEqual([]);
+
+      // Clean g -> d fires go-daily
+      act(() => {
+        doc.body.dispatchEvent(new activeHarness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }));
+        doc.body.dispatchEvent(new activeHarness!.window.KeyboardEvent("keydown", { key: "d", bubbles: true }));
+      });
+      expect(events).toEqual(["workspace:go-daily"]);
     } finally {
       await handle.unmount();
     }

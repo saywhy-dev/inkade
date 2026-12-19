@@ -1,15 +1,12 @@
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
+import { HotkeysProvider, useAppHotkeys } from "@tanstack/react-hotkeys";
 import { useRouter } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect } from "react";
 import {
   type AppHistoryRouter,
   getAppHistoryService,
 } from "../../features/shell/app-history.ts";
 import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
-import {
-  WORKSPACE_NAV_ITEMS,
-  WORKSPACE_SHORTCUT_SPECS,
-} from "../../features/shell/workspace-commands.ts";
 import {
   clearUnsavedNavigationBlocker,
   getUnsavedNavigationBlocker,
@@ -20,11 +17,7 @@ import {
 } from "../../features/shell/workspace-tabs-store.ts";
 import {
   flushActiveSaveHandlers,
-  isEditableEventTarget,
-  isInsideOutlineEditor,
-  type ShortcutBindingMap,
-  useAppShortcut,
-  useShortcutScopeClaim,
+  useInkadeHotkey,
 } from "../../lib/shortcuts.ts";
 import {
   WORKSPACE_NAV_ROUTE_MAP,
@@ -53,16 +46,6 @@ export interface ShellShortcutsBridgeProps {
   ) => void;
 }
 
-const TINYKEYS_BY_SPEC_ID = new Map(
-  WORKSPACE_SHORTCUT_SPECS.flatMap((spec) =>
-    spec.tinykeysBinding ? ([[spec.id, spec.tinykeysBinding]] as const) : [],
-  ),
-);
-
-function resolveTinykeysBinding(specId: string, fallback: string): string {
-  return TINYKEYS_BY_SPEC_ID.get(specId) ?? fallback;
-}
-
 export function registerShellDirtyTabCloseGuard(): () => void {
   return registerTabCloseDirtyResolver(() => {
     const mainBlocker = getUnsavedNavigationBlocker("main-doc");
@@ -88,239 +71,163 @@ export function registerShellDirtyTabCloseGuard(): () => void {
   });
 }
 
-function registerWorkspaceTabShortcuts(
-  keymap: ShortcutBindingMap,
-  pathname: string,
-  searchStr: string,
-  onNavigateRawPath: (rawPath: string, options?: WorkspacePathNavigationOptions) => void,
-): void {
-  keymap["$mod+w"] = (event) => {
-    if (isEditableEventTarget(event.target)) return;
+function DesktopTabHotkeys({
+  pathname,
+  searchStr,
+  onNavigateRawPath,
+}: Pick<ShellShortcutsBridgeProps, "pathname" | "searchStr" | "onNavigateRawPath">): null {
+  const appHotkeys = useAppHotkeys();
+
+  const handleSwitchTab = (event: KeyboardEvent, index: number): void => {
     const store = useWorkspaceTabsStore.getState();
-    if (store.tabs.length === 0) return;
+    if (store.tabs.length <= 1) return;
     event.preventDefault();
-    const currentFull = searchStr ? `${pathname}${searchStr}` : pathname;
-    store.requestCloseTab(undefined, {
-      currentPath: currentFull,
-      onNavigatePath: (nextPath) => onNavigateRawPath(nextPath, { replace: true }),
-    });
+    const target = store.switchToTabIndex(index);
+    if (target) onNavigateRawPath(target.path, { replace: true });
   };
-  keymap["$mod+Shift+t"] = (event) => {
-    event.preventDefault();
-    const restored = useWorkspaceTabsStore.getState().reopenLastClosedTab();
-    if (restored) onNavigateRawPath(restored.path);
-  };
-  for (let tabNumber = 1; tabNumber <= 9; tabNumber += 1) {
-    keymap[`$mod+${tabNumber}`] = (event) => {
+
+  useInkadeHotkey(
+    appHotkeys["tab-close"],
+    (event) => {
       const store = useWorkspaceTabsStore.getState();
-      if (store.tabs.length <= 1) return;
+      if (store.tabs.length === 0) return;
       event.preventDefault();
-      const target = store.switchToTabIndex(tabNumber - 1);
-      if (target) onNavigateRawPath(target.path, { replace: true });
-    };
-  }
-}
+      const currentFull = searchStr ? `${pathname}${searchStr}` : pathname;
+      store.requestCloseTab(undefined, {
+        currentPath: currentFull,
+        onNavigatePath: (nextPath) => onNavigateRawPath(nextPath, { replace: true }),
+      });
+    },
+    { guardMode: "editable", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
+  );
 
-function buildAlwaysOnModBindings(props: ShellShortcutsBridgeProps): ShortcutBindingMap {
-  const keymap: ShortcutBindingMap = {
-    [resolveTinykeysBinding("cmd-k", "$mod+k")]: (event) => {
+  useInkadeHotkey(
+    appHotkeys["tab-reopen"],
+    (event) => {
       event.preventDefault();
-      props.onToggleCommandPalette();
+      const restored = useWorkspaceTabsStore.getState().reopenLastClosedTab();
+      if (restored) onNavigateRawPath(restored.path);
     },
-    [resolveTinykeysBinding("cmd-dot", "$mod+.")]: (event) => {
-      if (isInsideOutlineEditor(event.target)) return;
-      event.preventDefault();
-      props.onToggleRightRail("inspector");
-    },
-    [resolveTinykeysBinding("toggle-sidebar", "$mod+Backslash")]: (event) => {
-      event.preventDefault();
-      props.onSetSidebarCollapsed(!props.sidebarCollapsed);
-    },
-    [resolveTinykeysBinding("open-settings", "$mod+Comma")]: (event) => {
-      event.preventDefault();
-      if (!props.isSettingsRoute) props.onToggleSettingsModal();
-    },
-    [resolveTinykeysBinding("editor-save", "$mod+s")]: (event) => {
-      event.preventDefault();
-      flushActiveSaveHandlers();
-    },
-    "$mod+Slash": (event) => {
-      event.preventDefault();
-      props.onOpenShortcuts();
-    },
-  };
-  const isTauriDesktop = props.isTauriDesktop ?? detectTauriRuntime() !== null;
-  if (isTauriDesktop && props.isDesktop && props.enableWorkspaceTabs) {
-    registerWorkspaceTabShortcuts(keymap, props.pathname, props.searchStr, props.onNavigateRawPath);
-  }
-  return keymap;
-}
+    { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
+  );
 
-function buildChordBindings(props: ShellShortcutsBridgeProps): ShortcutBindingMap {
-  const keymap: ShortcutBindingMap = {
-    [resolveTinykeysBinding("quick-capture", "c")]: (event) => {
-      if (props.hideQuickCapture) return;
-      event.preventDefault();
-      props.onOpenQuickCapture();
-    },
-  };
-  const handleOpenShortcuts = (event: KeyboardEvent): void => {
-    event.preventDefault();
-    props.onOpenShortcuts();
-  };
-  keymap["Shift+?"] = handleOpenShortcuts;
-  keymap["?"] = handleOpenShortcuts;
+  useInkadeHotkey(appHotkeys["tab-switch-1"], (e) => handleSwitchTab(e, 0), { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false });
+  useInkadeHotkey(appHotkeys["tab-switch-2"], (e) => handleSwitchTab(e, 1), { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false });
+  useInkadeHotkey(appHotkeys["tab-switch-3"], (e) => handleSwitchTab(e, 2), { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false });
+  useInkadeHotkey(appHotkeys["tab-switch-4"], (e) => handleSwitchTab(e, 3), { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false });
+  useInkadeHotkey(appHotkeys["tab-switch-5"], (e) => handleSwitchTab(e, 4), { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false });
+  useInkadeHotkey(appHotkeys["tab-switch-6"], (e) => handleSwitchTab(e, 5), { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false });
+  useInkadeHotkey(appHotkeys["tab-switch-7"], (e) => handleSwitchTab(e, 6), { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false });
+  useInkadeHotkey(appHotkeys["tab-switch-8"], (e) => handleSwitchTab(e, 7), { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false });
+  useInkadeHotkey(appHotkeys["tab-switch-9"], (e) => handleSwitchTab(e, 8), { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false });
 
-  for (const item of WORKSPACE_NAV_ITEMS) {
-    if (item.id === "settings" || !item.tinykeysBinding) continue;
-    const targetRoute = WORKSPACE_NAV_ROUTE_MAP[item.id];
-    keymap[item.tinykeysBinding] = (event) => {
-      event.preventDefault();
-      props.onNavigate(targetRoute);
-    };
-  }
-  return keymap;
-}
-
-const NAV_CHORD_TIMEOUT_MS = 1000;
-const NAV_CHORD_PRIORITY = 20;
-const NAV_CHORD_FOLLOWUP_KEYS = [
-  "d",
-  "k",
-  "p",
-  "i",
-  "l",
-  "t",
-  "g",
-  "c",
-  "w",
-  "m",
-  "a",
-  "3",
-  "5",
-] as const;
-
-function isModifierOnlyKey(key: string): boolean {
-  return key === "Shift" || key === "Control" || key === "Meta" || key === "Alt";
-}
-
-function isUnmodifiedKey(event: KeyboardEvent): boolean {
-  return !event.metaKey && !event.ctrlKey && !event.altKey;
+  return null;
 }
 
 export function ShellShortcutsBridge(props: ShellShortcutsBridgeProps): ReactNode {
   const router = useRouter({ warn: false }) as AppHistoryRouter | undefined;
-  const navChordDeadlineRef = useRef(0);
-  const navChordStartEventRef = useRef<KeyboardEvent | null>(null);
-  const navChordSuppressedEventRef = useRef<KeyboardEvent | null>(null);
+  const appHotkeys = useAppHotkeys();
+  const isTauriDesktop = props.isTauriDesktop ?? detectTauriRuntime() !== null;
+  const tabsEnabled = isTauriDesktop && props.isDesktop && props.enableWorkspaceTabs;
 
-  useEffect(() => {
-    const unregisterGuard = registerShellDirtyTabCloseGuard();
-    return () => {
-      unregisterGuard();
-      navChordDeadlineRef.current = 0;
-      navChordStartEventRef.current = null;
-      navChordSuppressedEventRef.current = null;
-    };
-  }, []);
+  useEffect(() => registerShellDirtyTabCloseGuard(), []);
 
-  const isNavChordActive = useCallback((event: KeyboardEvent): boolean => {
-    if (!isUnmodifiedKey(event)) return false;
-    if (navChordStartEventRef.current === event) return false;
-    if (navChordSuppressedEventRef.current === event) return true;
-    if (navChordDeadlineRef.current === 0) return false;
-    if (Date.now() > navChordDeadlineRef.current) {
-      navChordDeadlineRef.current = 0;
-      return false;
-    }
-    if (isModifierOnlyKey(event.key) || isEditableEventTarget(event.target)) {
-      return false;
-    }
-    navChordSuppressedEventRef.current = event;
-    navChordDeadlineRef.current = 0;
-    return true;
-  }, []);
-
-  const handleNavChordTracker = useCallback((event: KeyboardEvent): void => {
-    if (event.defaultPrevented || isModifierOnlyKey(event.key)) return;
-    if (navChordStartEventRef.current === event || navChordSuppressedEventRef.current === event) {
-      return;
-    }
-    if (navChordDeadlineRef.current > 0 && Date.now() <= navChordDeadlineRef.current) {
-      if (isUnmodifiedKey(event) && !isEditableEventTarget(event.target)) {
-        navChordSuppressedEventRef.current = event;
-      }
-      navChordDeadlineRef.current = 0;
-      return;
-    }
-    if (
-      !isEditableEventTarget(event.target) &&
-      !event.shiftKey &&
-      isUnmodifiedKey(event) &&
-      event.key.toLowerCase() === "g"
-    ) {
-      navChordStartEventRef.current = event;
-      navChordDeadlineRef.current = Date.now() + NAV_CHORD_TIMEOUT_MS;
-    } else {
-      navChordDeadlineRef.current = 0;
-    }
-  }, []);
-
-  useShortcutScopeClaim({
-    enabled: true,
-    keys: NAV_CHORD_FOLLOWUP_KEYS,
-    priority: NAV_CHORD_PRIORITY,
-    isActive: isNavChordActive,
-  });
-
-  useAppShortcut({
-    capture: true,
-    ignoreTargets: "none",
-    ignoreWhenOverlayOpen: true,
-    onKeyDown: handleNavChordTracker,
-    priority: 0,
-  });
-
-  const alwaysOnModBindings = buildAlwaysOnModBindings(props);
-  const chordBindings = buildChordBindings(props);
-  const historyBindings = useMemo<ShortcutBindingMap>(() => {
-    const handleBack = (event: KeyboardEvent): void => {
+  // Always-on shell shortcuts (`scope: "shell"`)
+  useInkadeHotkey(
+    appHotkeys["cmd-k"],
+    (event) => {
       event.preventDefault();
-      getAppHistoryService(router)?.goBack();
-    };
-    const handleForward = (event: KeyboardEvent): void => {
+      props.onToggleCommandPalette();
+    },
+    { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
+  );
+  useInkadeHotkey(
+    appHotkeys["cmd-dot"],
+    (event) => {
       event.preventDefault();
-      getAppHistoryService(router)?.goForward();
-    };
-    return {
-      [resolveTinykeysBinding("history-back", "$mod+[")]: handleBack,
-      [resolveTinykeysBinding("history-forward", "$mod+]")]: handleForward,
-      "Alt+ArrowLeft": handleBack,
-      "Alt+ArrowRight": handleForward,
-    };
-  }, [router]);
+      props.onToggleRightRail("inspector");
+    },
+    { guardMode: "outline-safe", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
+  );
+  useInkadeHotkey(
+    appHotkeys["toggle-sidebar"],
+    (event) => {
+      event.preventDefault();
+      props.onSetSidebarCollapsed(!props.sidebarCollapsed);
+    },
+    { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
+  );
+  useInkadeHotkey(
+    appHotkeys["open-settings"],
+    (event) => {
+      event.preventDefault();
+      if (!props.isSettingsRoute) props.onToggleSettingsModal();
+    },
+    { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
+  );
+  useInkadeHotkey(
+    appHotkeys["editor-save"],
+    (event) => {
+      event.preventDefault();
+      flushActiveSaveHandlers();
+    },
+    { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
+  );
+  useInkadeHotkey(
+    appHotkeys["open-shortcuts"],
+    (event) => {
+      event.preventDefault();
+      props.onOpenShortcuts();
+    },
+    { guardMode: "none", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
+  );
 
-  useAppShortcut({
-    bindings: alwaysOnModBindings,
-    ignoreTargets: "none",
-    ignoreWhenOverlayOpen: false,
-    skipDefaultPrevented: false,
-  });
+  // History (`scope: "workspace"`, yields inside text-editable incl. readonly/checkbox/ProseMirror)
+  const handleBack = (event: KeyboardEvent): void => {
+    event.preventDefault();
+    getAppHistoryService(router)?.goBack();
+  };
+  const handleForward = (event: KeyboardEvent): void => {
+    event.preventDefault();
+    getAppHistoryService(router)?.goForward();
+  };
+  useInkadeHotkey(appHotkeys["history-back"], handleBack, { guardMode: "text-editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
+  useInkadeHotkey(appHotkeys["history-back-alt"], handleBack, { guardMode: "text-editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
+  useInkadeHotkey(appHotkeys["history-forward"], handleForward, { guardMode: "text-editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
+  useInkadeHotkey(appHotkeys["history-forward-alt"], handleForward, { guardMode: "text-editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
 
-  useAppShortcut({
-    bindings: historyBindings,
-    ignoreTargets: "text-editable",
-    ignoreWhenOverlayOpen: true,
-    skipDefaultPrevented: true,
-  });
+  // Single-key & sequence workspace shortcuts (`scope: "workspace"`)
+  useInkadeHotkey(
+    appHotkeys["quick-capture"],
+    (event) => {
+      if (props.hideQuickCapture) return;
+      event.preventDefault();
+      props.onOpenQuickCapture();
+    },
+    { guardMode: "editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true },
+  );
+  useInkadeHotkey(
+    appHotkeys["open-shortcuts-help"],
+    (event) => {
+      event.preventDefault();
+      props.onOpenShortcuts();
+    },
+    { guardMode: "editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true },
+  );
+  useInkadeHotkey(appHotkeys["go-daily"], (e) => { e.preventDefault(); props.onNavigate(WORKSPACE_NAV_ROUTE_MAP.daily); }, { guardMode: "editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
+  useInkadeHotkey(appHotkeys["go-inbox"], (e) => { e.preventDefault(); props.onNavigate(WORKSPACE_NAV_ROUTE_MAP.inbox); }, { guardMode: "editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
+  useInkadeHotkey(appHotkeys["go-tasks"], (e) => { e.preventDefault(); props.onNavigate(WORKSPACE_NAV_ROUTE_MAP.tasks); }, { guardMode: "editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
+  useInkadeHotkey(appHotkeys["go-projects"], (e) => { e.preventDefault(); props.onNavigate(WORKSPACE_NAV_ROUTE_MAP.projects); }, { guardMode: "editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
+  useInkadeHotkey(appHotkeys["go-library"], (e) => { e.preventDefault(); props.onNavigate(WORKSPACE_NAV_ROUTE_MAP.library); }, { guardMode: "editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
+  useInkadeHotkey(appHotkeys["go-graph"], (e) => { e.preventDefault(); props.onNavigate(WORKSPACE_NAV_ROUTE_MAP.graph); }, { guardMode: "editable", ignoreWhenOverlayOpen: true, ignoreDefaultPrevented: true });
 
-  useAppShortcut({
-    bindings: chordBindings,
-    priority: 0,
-    ignoreTargets: "editable",
-    ignoreWhenOverlayOpen: true,
-    shouldHandle: isUnmodifiedKey,
-  });
-
-  return null;
+  return (
+    <HotkeysProvider enabled={tabsEnabled} scope="shell-tabs">
+      <DesktopTabHotkeys
+        onNavigateRawPath={props.onNavigateRawPath}
+        pathname={props.pathname}
+        searchStr={props.searchStr}
+      />
+    </HotkeysProvider>
+  );
 }

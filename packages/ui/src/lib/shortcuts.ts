@@ -114,60 +114,6 @@ export function hasActiveOverlayInDom(excludeOwnerId?: string): boolean {
   return hasMatchingOverlayInDom(ACTIVE_OVERLAY_SELECTOR, excludeOwnerId);
 }
 
-export interface ShortcutScopeClaim {
-  readonly keys: ReadonlySet<string>;
-  readonly priority: number;
-  readonly isActive: (event: KeyboardEvent) => boolean;
-}
-
-const activeScopeClaims = new Map<symbol, ShortcutScopeClaim>();
-
-export function registerShortcutScopeClaim(claim: ShortcutScopeClaim): () => void {
-  const token = Symbol("shortcut-scope-claim");
-  activeScopeClaims.set(token, claim);
-  return () => {
-    activeScopeClaims.delete(token);
-  };
-}
-
-export function isShortcutClaimedByHigherPriority(
-  key: string,
-  priority: number,
-  event: KeyboardEvent,
-): boolean {
-  const normalized = key.toLowerCase();
-  for (const claim of activeScopeClaims.values()) {
-    if (claim.priority > priority && claim.keys.has(normalized) && claim.isActive(event)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export function useShortcutScopeClaim(options: {
-  readonly enabled: boolean;
-  readonly keys: readonly string[];
-  readonly priority: number;
-  readonly isActive: (event: KeyboardEvent) => boolean;
-}): void {
-  const isActiveRef = useRef(options.isActive);
-  useLayoutEffect(() => {
-    isActiveRef.current = options.isActive;
-  }, [options.isActive]);
-
-  const keysSignature = options.keys.map((k) => k.toLowerCase()).join("|");
-
-  useEffect(() => {
-    if (!options.enabled || !keysSignature) return;
-    const keySet = new Set(keysSignature.split("|"));
-    return registerShortcutScopeClaim({
-      keys: keySet,
-      priority: options.priority,
-      isActive: (event) => isActiveRef.current(event),
-    });
-  }, [keysSignature, options.enabled, options.priority]);
-}
-
 const activeSaveFlushHandlers = new Map<symbol, () => void>();
 
 export function registerSaveFlushHandler(handler: () => void): () => void {

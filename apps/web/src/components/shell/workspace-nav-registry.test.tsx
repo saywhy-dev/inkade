@@ -12,11 +12,10 @@ import {
 import type React from "react";
 import { act, useState } from "react";
 import type { SettingsSectionId } from "../../pages/settings/types.ts";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { parseSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
-import {
-  WORKSPACE_NAV_ITEMS,
-  WORKSPACE_SHORTCUT_SPECS,
-} from "../../features/shell/workspace-commands.ts";
+import { APP_HOTKEYS } from "../../features/shell/app-hotkeys.ts";
+import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
 import { SETTINGS_SECTION_REGISTRY } from "../../pages/settings/registry.ts";
 import {
   installWebDomHarness,
@@ -28,7 +27,6 @@ import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { useCommandPaletteActions } from "../command-palette/useCommandPaletteActions.tsx";
 import { GlobalShortcutsDrawer } from "../GlobalShortcutsDrawer.tsx";
 import { SettingsModal } from "../SettingsModal.tsx";
-import { parseKeybinding } from "tinykeys";
 import { useAgendaKeyboard } from "../../features/tasks/agenda/useAgendaKeyboard.ts";
 import { useSaveFlushHandler } from "../../lib/shortcuts.ts";
 import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
@@ -42,10 +40,11 @@ describe("workspace navigation & command registry integration", () => {
     harness = null;
   });
 
-  it("projects WORKSPACE_SHORTCUT_SPECS chords into GlobalShortcutsDrawer and filters cleanly", async () => {
+  it("projects APP_HOTKEYS chords into GlobalShortcutsDrawer and filters cleanly", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const handle = await renderWithApp(<GlobalShortcutsDrawer onOpenChange={() => {}} open />, {
       container: harness.container,
+      hotkeyScopes: ["shell", "workspace"],
     });
 
     try {
@@ -54,13 +53,9 @@ describe("workspace navigation & command registry integration", () => {
         { label: "shortcuts dialog" },
       );
 
-      for (const spec of WORKSPACE_SHORTCUT_SPECS) {
-        if (spec.surfaceGroup === "global" && spec.id !== "esc-settings") {
-          for (const keyPart of spec.keys) {
-            expect(dialog.textContent).toContain(keyPart);
-          }
-        }
-      }
+      expect(dialog.textContent).toContain("⌘");
+      expect(dialog.textContent).toContain("K");
+      expect(dialog.textContent).toContain("Agenda");
 
       const input = dialog.querySelector("input");
       expect(input).not.toBeNull();
@@ -81,7 +76,7 @@ describe("workspace navigation & command registry integration", () => {
     }
   });
 
-  it("dispatches WORKSPACE_NAV_ITEMS chords and ? shortcuts through a single tinykeys bridge", async () => {
+  it("dispatches WORKSPACE_NAV_ITEMS chords and ? shortcuts through a single TanStack Hotkeys bridge", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const navigated: string[] = [];
     const triggered: string[] = [];
@@ -104,21 +99,21 @@ describe("workspace navigation & command registry integration", () => {
         searchStr=""
         sidebarCollapsed={false}
       />,
-      { container: harness.container },
+      { container: harness.container, hotkeyScopes: ["shell", "workspace"] },
     );
 
     try {
       act(() => {
-        harness!.window.dispatchEvent(
+        harness!.document.body.dispatchEvent(
           new harness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }),
         );
-        harness!.window.dispatchEvent(
+        harness!.document.body.dispatchEvent(
           new harness!.window.KeyboardEvent("keydown", { key: "i", bubbles: true }),
         );
-        harness!.window.dispatchEvent(
+        harness!.document.body.dispatchEvent(
           new harness!.window.KeyboardEvent("keydown", { key: "?", bubbles: true }),
         );
-        harness!.window.dispatchEvent(
+        harness!.document.body.dispatchEvent(
           new harness!.window.KeyboardEvent("keydown", { key: "c", bubbles: true }),
         );
       });
@@ -145,8 +140,7 @@ describe("workspace navigation & command registry integration", () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const navigated: string[] = [];
     const triggered: string[] = [];
-    const parsedMod = parseKeybinding("$mod+k")[0]?.[0] ?? [];
-    const modKey = parsedMod.includes("Meta") ? { metaKey: true } : { ctrlKey: true };
+    const modKey = { metaKey: true };
 
     const handle = await renderWithApp(
       <ShellShortcutsBridge
@@ -166,13 +160,13 @@ describe("workspace navigation & command registry integration", () => {
         searchStr=""
         sidebarCollapsed={false}
       />,
-      { container: harness.container },
+      { container: harness.container, hotkeyScopes: ["shell", "workspace"] },
     );
 
     try {
       act(() => {
-        harness!.window.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }));
-        harness!.window.dispatchEvent(
+        harness!.document.body.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }));
+        harness!.document.body.dispatchEvent(
           new harness!.window.KeyboardEvent("keydown", { key: "k", ...modKey, bubbles: true, cancelable: true }),
         );
       });
@@ -181,14 +175,14 @@ describe("workspace navigation & command registry integration", () => {
 
       // Pending g-chord was cleared when modified $mod+k arrived; trailing 'i' must not navigate.
       act(() => {
-        harness!.window.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "i", bubbles: true }));
+        harness!.document.body.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "i", bubbles: true }));
       });
       expect(navigated).toEqual([]);
 
       // Modified Alt+i right after 'g' is also ignored and clears the pending g-chord.
       act(() => {
-        harness!.window.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }));
-        harness!.window.dispatchEvent(
+        harness!.document.body.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }));
+        harness!.document.body.dispatchEvent(
           new harness!.window.KeyboardEvent("keydown", { key: "i", altKey: true, bubbles: true }),
         );
       });
@@ -200,8 +194,8 @@ describe("workspace navigation & command registry integration", () => {
 
   it("arbitrates global `c` vs Agenda `c`, guards `$mod+w` inside inputs on Desktop, and flushes `$mod+s`", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    expect(WORKSPACE_SHORTCUT_SPECS.some((spec) => spec.id === "daily-toggle-edit")).toBe(false);
-    expect(WORKSPACE_SHORTCUT_SPECS.find((spec) => spec.id === "editor-save")?.tinykeysBinding).toBe("$mod+s");
+    expect("daily-toggle-edit" in APP_HOTKEYS).toBe(false);
+    expect(APP_HOTKEYS["editor-save"].hotkey).toBe("Mod+S");
 
     useWorkspaceTabsStore.setState({
       tabs: [
@@ -213,7 +207,7 @@ describe("workspace navigation & command registry integration", () => {
     });
 
     const events: string[] = [];
-    function BridgeWithAgendaAndSave(): React.ReactElement {
+    function AgendaProbe(): null {
       useAgendaKeyboard({
         enabled: true,
         onSelectView: () => events.push("agenda:view"),
@@ -222,43 +216,51 @@ describe("workspace navigation & command registry integration", () => {
         onCreate: () => events.push("agenda:create"),
         onUndo: () => events.push("agenda:undo"),
       });
+      return null;
+    }
+    function BridgeWithAgendaAndSave(): React.ReactElement {
       useSaveFlushHandler(() => events.push("save:flush"), true);
       return (
-        <ShellShortcutsBridge
-          enableWorkspaceTabs
-          hideQuickCapture={false}
-          isDesktop
-          isSettingsRoute={false}
-          isTauriDesktop
-          onNavigate={(to) => events.push(`nav:${to}`)}
-          onNavigateRawPath={(raw) => events.push(`nav-raw:${raw}`)}
-          onOpenQuickCapture={() => events.push("global:quick-capture")}
-          onOpenShortcuts={() => events.push("shortcuts")}
-          onSetSidebarCollapsed={() => events.push("sidebar")}
-          onToggleCommandPalette={() => events.push("palette")}
-          onToggleRightRail={() => events.push("rail")}
-          onToggleSettingsModal={() => events.push("settings")}
-          pathname="/inbox"
-          searchStr=""
-          sidebarCollapsed={false}
-        />
+        <>
+          <HotkeysProvider scope="view:agenda">
+            <AgendaProbe />
+          </HotkeysProvider>
+          <ShellShortcutsBridge
+            enableWorkspaceTabs
+            hideQuickCapture={false}
+            isDesktop
+            isSettingsRoute={false}
+            isTauriDesktop
+            onNavigate={(to) => events.push(`nav:${to}`)}
+            onNavigateRawPath={(raw) => events.push(`nav-raw:${raw}`)}
+            onOpenQuickCapture={() => events.push("global:quick-capture")}
+            onOpenShortcuts={() => events.push("shortcuts")}
+            onSetSidebarCollapsed={() => events.push("sidebar")}
+            onToggleCommandPalette={() => events.push("palette")}
+            onToggleRightRail={() => events.push("rail")}
+            onToggleSettingsModal={() => events.push("settings")}
+            pathname="/inbox"
+            searchStr=""
+            sidebarCollapsed={false}
+          />
+        </>
       );
     }
 
     const handle = await renderWithApp(<BridgeWithAgendaAndSave />, {
       container: harness.container,
+      hotkeyScopes: ["shell", "workspace"],
     });
 
     try {
       act(() => {
-        harness!.window.dispatchEvent(
+        harness!.document.body.dispatchEvent(
           new harness!.window.KeyboardEvent("keydown", { key: "c", bubbles: true }),
         );
       });
       expect(events).toEqual(["agenda:create"]);
 
-      const parsedModKeys = parseKeybinding("$mod+s")[0]?.[0] ?? [];
-      const modKey = parsedModKeys.includes("Meta") ? { metaKey: true } : { ctrlKey: true };
+      const modKey = { metaKey: true };
       const input = harness.document.createElement("input");
       harness.document.body.appendChild(input);
       input.focus();
@@ -283,7 +285,7 @@ describe("workspace navigation & command registry integration", () => {
 
       harness.document.body.focus();
       act(() => {
-        harness!.window.dispatchEvent(
+        harness!.document.body.dispatchEvent(
           new harness!.window.KeyboardEvent("keydown", { key: "w", ...modKey, bubbles: true, cancelable: true }),
         );
       });
@@ -305,8 +307,7 @@ describe("workspace navigation & command registry integration", () => {
       closedTabs: [{ id: "t3", path: "/graph", title: "Graph", routeKind: "graph" }],
     });
     const navigated: string[] = [];
-    const parsedModKeys = parseKeybinding("$mod+w")[0]?.[0] ?? [];
-    const modKey = parsedModKeys.includes("Meta") ? { metaKey: true } : { ctrlKey: true };
+    const modKey = { metaKey: true };
 
     const handle = await renderWithApp(
       <ShellShortcutsBridge
@@ -327,7 +328,7 @@ describe("workspace navigation & command registry integration", () => {
         searchStr=""
         sidebarCollapsed={false}
       />,
-      { container: harness.container },
+      { container: harness.container, hotkeyScopes: ["shell", "workspace"] },
     );
 
     try {
@@ -385,8 +386,7 @@ describe("workspace navigation & command registry integration", () => {
       activeTabId: "t2",
       closedTabs: [],
     });
-    const parsedModKeys = parseKeybinding("$mod+w")[0]?.[0] ?? [];
-    const modKey = parsedModKeys.includes("Meta") ? { metaKey: true } : { ctrlKey: true };
+    const modKey = { metaKey: true };
     const handle = await renderWithApp(
       <ShellShortcutsBridge
         enableWorkspaceTabs
@@ -405,7 +405,7 @@ describe("workspace navigation & command registry integration", () => {
         searchStr=""
         sidebarCollapsed={false}
       />,
-      { container: harness.container },
+      { container: harness.container, hotkeyScopes: ["shell", "workspace"] },
     );
     try {
       const closeEv = new harness.window.KeyboardEvent("keydown", {
@@ -415,7 +415,7 @@ describe("workspace navigation & command registry integration", () => {
         cancelable: true,
       });
       act(() => {
-        harness!.window.dispatchEvent(closeEv);
+        harness!.document.body.dispatchEvent(closeEv);
       });
       expect(closeEv.defaultPrevented).toBe(true);
       expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);

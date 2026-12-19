@@ -93,18 +93,14 @@ export {
   isImeEvent,
   isImeReactKeyEvent,
   isInsideOutlineEditor,
-  isShortcutClaimedByHigherPriority,
   isTextEditableEventTarget,
   passesAppShortcutGuards,
   registerSaveFlushHandler,
-  registerShortcutScopeClaim,
   useAppShortcut,
   useSaveFlushHandler,
-  useShortcutScopeClaim,
   type AppShortcutGuardConfig,
   type AppShortcutIgnoreTarget,
   type ShortcutListenerTarget,
-  type ShortcutScopeClaim,
   type UseBaseAppShortcutOptions,
 } from "./lib/shortcuts.ts";
 export { normalizeTagKey, stripTagPrefix } from "./lib/tag.ts";

@@ -1,9 +1,7 @@
-import { useCallback } from "react";
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import {
   isTextEditableEventTarget,
-  passesAppShortcutGuards,
-  useAppShortcut,
-  useShortcutScopeClaim,
+  useInkadeHotkey,
 } from "../../../lib/shortcuts.ts";
 import type { AgendaCalendarViewType } from "./agenda-view-config.ts";
 
@@ -108,73 +106,33 @@ export interface UseAgendaKeyboardOptions {
   readonly target?: AgendaKeyboardTarget;
 }
 
-const AGENDA_PRIORITY = 10;
-const AGENDA_CLAIMED_KEYS = ["c"] as const;
-
 /**
  * Keyboard-first Agenda navigation (`D 3 5 W M A`, `T`, `←`/`→`, `C`, `Cmd/Ctrl+Z`)
- * that stays inert while the user types or has a popover/overlay open, and wins `c`
- * over global Quick Capture via unified scope claims.
+ * registered under `view:agenda` scope so it stays inert while typing or under overlays
+ * and shadows `workspace` Quick Capture (`C`) cleanly while active.
  */
 export function useAgendaKeyboard(options: UseAgendaKeyboardOptions): void {
   const { enabled = true, overlayOwnerId, target, onSelectView, onToday, onStep, onCreate, onUndo } =
     options;
-
-  const isAgendaShortcutContextActive = useCallback(
-    (event: KeyboardEvent) =>
-      !event.metaKey &&
-      !event.ctrlKey &&
-      !event.altKey &&
-      passesAppShortcutGuards(event, {
-        ignoreTargets: "none",
-        ignoreWhenOverlayOpen: true,
-        overlayOwnerId,
-        shouldHandle: (candidate) => !isAgendaKeyboardExemptTarget(candidate.target),
-      }),
-    [overlayOwnerId],
-  );
-
-  useShortcutScopeClaim({
-    enabled,
-    keys: AGENDA_CLAIMED_KEYS,
-    priority: AGENDA_PRIORITY,
-    isActive: isAgendaShortcutContextActive,
-  });
-
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent): void => {
-      if (isAgendaKeyboardExemptTarget(event.target)) return;
-      const command = resolveAgendaKeyboardCommand(event);
-      if (!command) return;
-      event.preventDefault();
-      switch (command.kind) {
-        case "view":
-          onSelectView(command.view);
-          return;
-        case "today":
-          onToday();
-          return;
-        case "step":
-          onStep(command.direction);
-          return;
-        case "create":
-          onCreate();
-          return;
-        case "undo":
-          onUndo();
-          return;
-      }
-    },
-    [onCreate, onSelectView, onStep, onToday, onUndo],
-  );
-
-  useAppShortcut({
+  const appHotkeys = useAppHotkeys();
+  const common = {
     enabled,
     target,
-    priority: AGENDA_PRIORITY,
-    ignoreTargets: "none",
+    guardMode: "agenda-exempt" as const,
     ignoreWhenOverlayOpen: true,
     overlayOwnerId,
-    onKeyDown: handleKeyDown,
-  });
+    ignoreDefaultPrevented: true,
+  };
+
+  useInkadeHotkey(appHotkeys["agenda-view-day"], (e) => { e.preventDefault(); onSelectView("timeGridDay"); }, common);
+  useInkadeHotkey(appHotkeys["agenda-view-3day"], (e) => { e.preventDefault(); onSelectView("timeGridThreeDay"); }, common);
+  useInkadeHotkey(appHotkeys["agenda-view-workweek"], (e) => { e.preventDefault(); onSelectView("timeGridWorkWeek"); }, common);
+  useInkadeHotkey(appHotkeys["agenda-view-week"], (e) => { e.preventDefault(); onSelectView("timeGridWeek"); }, common);
+  useInkadeHotkey(appHotkeys["agenda-view-month"], (e) => { e.preventDefault(); onSelectView("dayGridMonth"); }, common);
+  useInkadeHotkey(appHotkeys["agenda-view-list"], (e) => { e.preventDefault(); onSelectView("listWeek"); }, common);
+  useInkadeHotkey(appHotkeys["agenda-today"], (e) => { e.preventDefault(); onToday(); }, common);
+  useInkadeHotkey(appHotkeys["agenda-prev"], (e) => { e.preventDefault(); onStep(-1); }, common);
+  useInkadeHotkey(appHotkeys["agenda-next"], (e) => { e.preventDefault(); onStep(1); }, common);
+  useInkadeHotkey(appHotkeys["agenda-create"], (e) => { e.preventDefault(); onCreate(); }, common);
+  useInkadeHotkey(appHotkeys["agenda-undo"], (e) => { e.preventDefault(); onUndo(); }, common);
 }
