@@ -401,14 +401,14 @@ describe("sidebar zero-CLS skeleton, kind icons, footer gear & deduplicated menu
         const footerActions = harness.container.querySelector<HTMLElement>('[data-testid="sidebar-footer-actions"]');
         expect(footer?.firstElementChild).toBe(footerActions);
         expect(footer?.children.length).toBe(1);
-        expect(settingsBtn.className).toContain("size-8");
-        expect(settingsBtn.className).toContain("sm:size-7");
+        expect(settingsBtn.getAttribute("data-inkade-size")).toBe("icon-sm");
+        expect(settingsBtn.getAttribute("data-icon-only")).toBe("true");
         const helpBtn = harness.container.querySelector<HTMLElement>('[data-testid="sidebar-help-menu-trigger"]');
-        expect(helpBtn?.className).toContain("size-8");
-        expect(helpBtn?.className).toContain("sm:size-7");
+        expect(helpBtn?.getAttribute("data-inkade-size")).toBe("icon-sm");
+        expect(helpBtn?.getAttribute("data-icon-only")).toBe("true");
         const trashLink = footerActions?.querySelector<HTMLElement>('a[aria-label="Trash"]');
-        expect(trashLink?.className).toContain("size-8");
-        expect(trashLink?.className).toContain("sm:size-7");
+        expect(trashLink?.getAttribute("data-inkade-size")).toBe("icon-sm");
+        expect(trashLink?.getAttribute("data-icon-only")).toBe("true");
 
         click(settingsBtn);
         expect(settingsOpened).toBe(1);

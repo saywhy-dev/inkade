@@ -226,7 +226,7 @@ describe("InlineCallout", () => {
     );
     expect(html).toContain('data-tone="warning"');
     expect(html).toContain("items-center");
-    expect(html).toContain("dark:bg-warning/15");
+    expect(html).toContain("bg-warning-subtle");
     expect(html).toContain("Heads up");
     expect(html).toContain("Retry");
     expect(html).toContain("关闭提示");
@@ -237,8 +237,8 @@ describe("InlineCallout", () => {
       </InlineCallout>,
     );
     expect(dangerHtml).toContain('data-tone="danger"');
-    expect(dangerHtml).toContain("dark:border-destructive/40");
-    expect(dangerHtml).toContain("dark:bg-destructive/15");
+    expect(dangerHtml).toContain("border-destructive-border");
+    expect(dangerHtml).toContain("bg-destructive-subtle");
     expect(dangerHtml).toContain("var(--destructive-text)");
 
     const successHtml = renderToStaticMarkup(

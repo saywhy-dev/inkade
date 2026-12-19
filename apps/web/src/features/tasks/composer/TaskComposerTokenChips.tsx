@@ -26,7 +26,7 @@ import {
 import { TaskSlotIcon } from "../../shared/TaskSlotIcon.tsx";
 
 const TOKEN_CHIP_CLASS =
-  "inline-flex h-5 max-w-full items-center gap-1 rounded-md border border-border/70 bg-muted/40 px-1.5 text-[11px] font-medium text-foreground";
+  "inline-flex h-5 max-w-full items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] border border-border/70 bg-muted/40 px-1.5 text-[11px] font-medium text-foreground";
 
 function tokenValueString(token: QuickTaskSyntaxToken): string {
   return token.value === null ? "" : String(token.value);

@@ -89,12 +89,13 @@ export function AdeThreadChip({
         render={
           <button
             className={cn(
-              "inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex h-5 max-w-full cursor-pointer items-center gap-1.5 rounded-[var(--nest-radius,var(--pill-radius))] border px-2 text-[11px] leading-none font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
               statusMeta.chipClassName,
               className,
             )}
             data-ade-kind={binding.adeKind}
             data-ade-status={binding.status}
+            data-slot="ade-thread-chip"
             onClick={() => onOpenInAde?.(binding)}
             type="button"
           />

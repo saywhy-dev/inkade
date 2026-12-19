@@ -111,7 +111,7 @@ function CommandSearchModeToggle({
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       {isCommandMode && (
-        <Badge data-testid="command-slash-mode-badge" size="sm" variant="info">
+        <Badge data-testid="command-slash-mode-badge" size="lg" variant="info">
           {t("command.slashModeBadge")}
         </Badge>
       )}
@@ -185,15 +185,16 @@ export function CommandSearchHeader({
       >
         {!inSubPanel && scopeLockChip && (
           <Badge
-            className="ml-3 min-w-0 max-w-full shrink gap-1 py-0.5 pr-0.5 pl-2"
+            className="ml-3 min-w-0 max-w-full shrink gap-1 pr-0.5 pl-2"
             data-testid="command-scope-lock-pill"
-            size="sm"
+            size="lg"
             variant="info"
           >
             <SpaceIcon color={scopeLockChip.color} icon={scopeLockChip.icon} size="xs" />
             <span className="min-w-0 max-w-28 truncate">{scopeLockChip.label}</span>
             <Button
               aria-label={t("command.scopeUnlockAria")}
+              className="size-5"
               onClick={scopeLockChip.onClear}
               size="icon-xs"
               variant="ghost"
@@ -251,7 +252,7 @@ export function CommandSearchHeader({
       {!inSubPanel && activeFilters.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-3 pt-1.5 pb-1">
           {activeFilters.map((chip) => (
-            <Badge key={chip.key} size="sm" variant="info">{chip.label}</Badge>
+            <Badge key={chip.key} size="default" variant="info">{chip.label}</Badge>
           ))}
         </div>
       )}

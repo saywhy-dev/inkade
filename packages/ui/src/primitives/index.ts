@@ -202,6 +202,8 @@ export {
 } from "../control-ui/adapters/inkade-tabs.tsx";
 export {
   computeVisibleTagCount,
+  TAG_OVERFLOW_PILL_BASE_CLASS,
+  TAG_OVERFLOW_PILL_SIZE_CLASS,
   TagList,
   type TagListProps,
 } from "./tag-list.tsx";

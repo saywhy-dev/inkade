@@ -37,6 +37,10 @@
 }
 
 @layer components {
+  [data-skin="mastra"] {
+    --pill-radius: calc(var(--radius) * 1.75);
+  }
+
   [data-skin="mastra"] :where([data-control-family="card"][data-slot="root"]) {
     --cui-card-border-width: var(--control-rim-width, 1px);
     --cui-card-border-color: var(--border);
@@ -121,7 +125,7 @@
   }
 
   [data-skin="mastra"] :where([data-control-family="badge"][data-slot="root"]) {
-    --cui-badge-radius: var(--nest-radius, calc(var(--radius) * 1.75));
+    --cui-badge-radius: var(--nest-radius, var(--pill-radius));
     --cui-badge-font-size: var(--text-caption);
     box-shadow:
       inset 0 1px 0 var(--mastra-inset-highlight),

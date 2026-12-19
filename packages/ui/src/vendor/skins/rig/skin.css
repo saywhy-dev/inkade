@@ -5,6 +5,14 @@
 }
 
 @layer components {
+  [data-skin="rig"] {
+    --pill-radius: 0px;
+  }
+
+  [data-skin="rig"] :where([data-control-family="badge"][data-slot="root"]) {
+    --cui-badge-radius: var(--pill-radius);
+  }
+
   [data-skin="rig"] [data-control-family][data-control="true"] {
     clip-path: polygon(
       0 0,

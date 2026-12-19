@@ -23,15 +23,23 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-text: var(--destructive-text);
+  --color-destructive-border: var(--destructive-border);
+  --color-destructive-subtle: var(--destructive-subtle);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
   --color-info-text: var(--info-text);
+  --color-info-border: var(--info-border);
+  --color-info-subtle: var(--info-subtle);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-success-text: var(--success-text);
+  --color-success-border: var(--success-border);
+  --color-success-subtle: var(--success-subtle);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning-text: var(--warning-text);
+  --color-warning-border: var(--warning-border);
+  --color-warning-subtle: var(--warning-subtle);
   --color-border: var(--border);
   --color-border-overlay: var(--border-overlay);
   --color-border-focus: var(--border-focus);
@@ -145,15 +153,23 @@
   --destructive: var(--color-red-500);
   --destructive-foreground: #ffffff;
   --destructive-text: var(--color-red-700);
+  --destructive-border: color-mix(in oklab, var(--destructive) 30%, transparent);
+  --destructive-subtle: color-mix(in oklab, var(--destructive) 10%, transparent);
   --info: var(--color-blue-500);
   --info-foreground: #ffffff;
   --info-text: var(--color-blue-700);
+  --info-border: color-mix(in oklab, var(--info) 30%, transparent);
+  --info-subtle: color-mix(in oklab, var(--info) 10%, transparent);
   --success: var(--color-emerald-500);
   --success-foreground: #ffffff;
   --success-text: var(--color-emerald-700);
+  --success-border: color-mix(in oklab, var(--success) 30%, transparent);
+  --success-subtle: color-mix(in oklab, var(--success) 10%, transparent);
   --warning: var(--color-amber-500);
   --warning-foreground: #ffffff;
   --warning-text: var(--color-amber-800);
+  --warning-border: color-mix(in oklab, var(--warning) 35%, transparent);
+  --warning-subtle: color-mix(in oklab, var(--warning) 10%, transparent);
 
   /* Kubai duotone secondary tone harmonizes on light and dark paper */
   --kd-b: color-mix(in srgb, currentColor 32%, transparent);
@@ -176,15 +192,23 @@
   --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
   --destructive-foreground: #ffffff;
   --destructive-text: var(--color-red-400);
+  --destructive-border: color-mix(in oklab, var(--destructive) 40%, transparent);
+  --destructive-subtle: color-mix(in oklab, var(--destructive) 15%, transparent);
   --info: var(--color-blue-500);
   --info-foreground: #ffffff;
   --info-text: var(--color-blue-400);
+  --info-border: color-mix(in oklab, var(--info) 40%, transparent);
+  --info-subtle: color-mix(in oklab, var(--info) 15%, transparent);
   --success: var(--color-emerald-500);
   --success-foreground: #ffffff;
   --success-text: var(--color-emerald-400);
+  --success-border: color-mix(in oklab, var(--success) 40%, transparent);
+  --success-subtle: color-mix(in oklab, var(--success) 15%, transparent);
   --warning: var(--color-amber-500);
   --warning-foreground: #ffffff;
   --warning-text: var(--color-amber-400);
+  --warning-border: color-mix(in oklab, var(--warning) 40%, transparent);
+  --warning-subtle: color-mix(in oklab, var(--warning) 15%, transparent);
 }
 
 :root[data-typeset="standard"],

@@ -345,7 +345,7 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     expect(await tagPills.count()).toBeGreaterThanOrEqual(2);
     const firstPill = tagPills.first();
     await expect(firstPill).toHaveAttribute("data-tone", "tinted");
-    await expect(firstPill).toHaveClass(/rounded-full/);
+    await expect(firstPill).toHaveClass(/rounded-\[var\(--nest-radius,var\(--pill-radius\)\)\]/);
     await expectZeroHorizontalOverflow(page, "Document 1440x900 4-zone");
 
     // 1024x768: outer margin rail hides WITHOUT dumping marginalia to the bottom; inline popover + Inspector annotations tab work

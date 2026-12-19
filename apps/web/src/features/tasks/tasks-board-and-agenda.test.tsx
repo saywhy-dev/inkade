@@ -302,9 +302,12 @@ describe("Tasks V2 cards, WorkflowState board columns & quick-syntax", () => {
     const pillTag =
       /<span[^>]*data-slot="task-workflow-state-pill"[^>]*>/.exec(visibleHtml)?.[0] ?? "";
     expect(pillTag).toContain("px-1.5");
-    expect(pillTag).toContain("py-[2px]");
-    expect(pillTag).toContain("text-[11px]");
-    expect(pillTag).toContain("leading-[1.2]");
+    expect(pillTag).toContain("h-[var(--inkade-pill-h-compact)]");
+    expect(pillTag).toContain("rounded-[var(--nest-radius,var(--pill-radius))]");
+    expect(pillTag).toContain("text-[length:var(--inkade-pill-text)]");
+    expect(pillTag).toContain("leading-none");
+    expect(pillTag).toContain("border-indigo-500/25");
+    expect(pillTag).not.toContain("py-[2px]");
     expect(pillTag).toContain("xl:w-[5.75rem]");
     expect(pillTag).toContain("xl:shrink-0");
     expect(pillTag).toContain("xl:justify-center");

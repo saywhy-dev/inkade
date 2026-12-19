@@ -11,8 +11,8 @@ const SIZE_CLASSES: Readonly<Record<FilterChipSize, string>> = {
 };
 
 const SHAPE_CLASSES: Readonly<Record<FilterChipShape, string>> = {
-  pill: "rounded-full",
-  rounded: "rounded-md",
+  pill: "rounded-[var(--nest-radius,var(--pill-radius))]",
+  rounded: "rounded-[var(--radius-control)]",
 };
 
 const ACTIVE_VARIANT_CLASSES: Readonly<Record<FilterChipVariant, string>> = {
@@ -23,7 +23,7 @@ const ACTIVE_VARIANT_CLASSES: Readonly<Record<FilterChipVariant, string>> = {
 
 const INACTIVE_VARIANT_CLASSES: Readonly<Record<FilterChipVariant, string>> = {
   primary: "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground",
-  neutral: "border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+  neutral: "border-border/55 bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
   solid: "border-border bg-background text-muted-foreground hover:border-foreground/25 hover:text-foreground",
 };
 

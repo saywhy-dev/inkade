@@ -52,7 +52,7 @@ describe("hold-confirm-button", () => {
     expect(html).toContain('aria-valuemin="0"');
     expect(html).toContain('aria-valuemax="100"');
     expect(html).toContain("h-[2px]");
-    expect(html).toContain("border-destructive/35");
+    expect(html).toContain("border-destructive-border");
     expect(html).toContain("Delete permanently");
     expect(html).not.toContain('data-almost-ready="true"');
   });

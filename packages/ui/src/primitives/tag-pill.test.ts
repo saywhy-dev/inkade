@@ -50,16 +50,17 @@ describe("tag-pill", () => {
     );
     expect(staticHtml.startsWith("<span")).toBe(true);
     expect(staticHtml).toContain('data-tone="tinted"');
-    expect(staticHtml).toContain("rounded-full");
+    expect(staticHtml).toContain("rounded-[var(--nest-radius,var(--pill-radius))]");
+    expect(staticHtml).not.toContain("rounded-full");
     expect(staticHtml).toContain("h-5 px-2 text-[11px]");
     expect(staticHtml).toContain("tracking-[0.01em]");
     expect(staticHtml).toContain("bg-emerald-500/8");
     expect(staticHtml).toContain("dark:bg-emerald-500/14");
-    expect(staticHtml).toContain("border-transparent");
-    expect(staticHtml).not.toContain("border-emerald-500/20");
+    expect(staticHtml).toContain("border-emerald-500/20");
+    expect(staticHtml).not.toContain("border-transparent");
     expect(staticHtml).toContain("text-emerald-800");
     expect(staticHtml).toContain("dark:text-emerald-200");
-    expect(staticHtml).toContain("inkade-tinted-tag");
+    expect(staticHtml).not.toContain("inkade-tinted-tag");
     expect(staticHtml).toContain('data-slot="tag-pill-icon"');
     expect(staticHtml).toContain("size-2.5 shrink-0");
     expect(staticHtml).not.toContain("data-tag-icon");
@@ -75,6 +76,7 @@ describe("tag-pill", () => {
       React.createElement(TagPill, { tag: "#research", tone: "neutral", count: 3 }),
     );
     expect(neutralHtml).toContain('data-tone="neutral"');
+    expect(neutralHtml).toContain("border-border/55");
     expect(neutralHtml).toContain("bg-muted/65");
     expect(neutralHtml).not.toContain("inkade-tinted-tag");
 
@@ -173,6 +175,8 @@ describe("tag-pill", () => {
       React.createElement(AdePlatformBadge, { kind: "bb", label: "BB" }),
     );
     expect(bbHtml).toContain("data-ade-kind=\"bb\"");
+    expect(bbHtml).toContain("rounded-[var(--nest-radius,var(--pill-radius))]");
+    expect(bbHtml).toContain("border-blue-500/20");
     expect(bbHtml).toContain("text-blue-700");
     expect(bbHtml).toContain("BB");
 

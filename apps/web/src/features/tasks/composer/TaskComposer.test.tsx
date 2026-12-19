@@ -217,14 +217,12 @@ describe("TaskComposer", () => {
         if (!inputGroup || !submit || !schedulePill || !notesToggle) {
           throw new Error(`Expected all ${tier} controls`);
         }
-        const expectedBox = tier === "sm" ? "h-8" : "h-7";
-        const unexpectedBox = tier === "sm" ? "h-7" : "h-8";
-        const expectedIconBox = tier === "sm" ? "size-8" : "size-7";
+        const expectedIconSize = tier === "sm" ? "icon-sm" : "icon-xs";
         for (const control of [inputGroup, submit, schedulePill]) {
-          expect(control.className).toContain(expectedBox);
-          expect(control.className.split(" ")).not.toContain(unexpectedBox);
+          expect(control.getAttribute("data-inkade-size")).toBe(tier);
         }
-        expect(notesToggle.className).toContain(expectedIconBox);
+        expect(notesToggle.getAttribute("data-inkade-size")).toBe(expectedIconSize);
+        expect(notesToggle.getAttribute("data-icon-only")).toBe("true");
       }
     } finally {
       await handle.unmount();

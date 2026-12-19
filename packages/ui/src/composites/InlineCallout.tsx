@@ -9,13 +9,13 @@ import { cn } from "../lib/utils.ts";
 export type InlineCalloutTone = "info" | "success" | "warning" | "danger" | "neutral";
 
 const TONE_CLASS: Readonly<Record<InlineCalloutTone, string>> = {
-  info: "border-info/30 bg-info/10 text-[color-mix(in_oklab,var(--info-text)_45%,var(--foreground))] dark:border-info/40 dark:bg-info/15 dark:text-[color-mix(in_oklab,var(--info-text)_50%,var(--foreground))]",
+  info: "border-info-border bg-info-subtle text-[color-mix(in_oklab,var(--info-text)_45%,var(--foreground))] dark:text-[color-mix(in_oklab,var(--info-text)_50%,var(--foreground))]",
   success:
-    "border-success/30 bg-success/10 text-[color-mix(in_oklab,var(--success-text)_45%,var(--foreground))] dark:border-success/40 dark:bg-success/15 dark:text-[color-mix(in_oklab,var(--success-text)_50%,var(--foreground))]",
+    "border-success-border bg-success-subtle text-[color-mix(in_oklab,var(--success-text)_45%,var(--foreground))] dark:text-[color-mix(in_oklab,var(--success-text)_50%,var(--foreground))]",
   warning:
-    "border-warning/35 bg-warning/10 text-[color-mix(in_oklab,var(--warning-text)_45%,var(--foreground))] dark:border-warning/40 dark:bg-warning/15 dark:text-[color-mix(in_oklab,var(--warning-text)_50%,var(--foreground))]",
+    "border-warning-border bg-warning-subtle text-[color-mix(in_oklab,var(--warning-text)_45%,var(--foreground))] dark:text-[color-mix(in_oklab,var(--warning-text)_50%,var(--foreground))]",
   danger:
-    "border-destructive/30 bg-destructive/10 text-[color-mix(in_oklab,var(--destructive-text)_45%,var(--foreground))] dark:border-destructive/40 dark:bg-destructive/15 dark:text-[color-mix(in_oklab,var(--destructive-text)_50%,var(--foreground))]",
+    "border-destructive-border bg-destructive-subtle text-[color-mix(in_oklab,var(--destructive-text)_45%,var(--foreground))] dark:text-[color-mix(in_oklab,var(--destructive-text)_50%,var(--foreground))]",
   neutral: "border-border/80 bg-muted/50 text-foreground",
 };
 

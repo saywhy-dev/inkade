@@ -5,10 +5,10 @@ import { useIsomorphicLayoutEffect } from "usehooks-ts";
 import { cn } from "../lib/utils.ts";
 import { TagPill, type TagPillProps } from "./tag-pill.tsx";
 
-const OVERFLOW_PILL_BASE_CLASS =
-  "inline-flex shrink-0 items-center rounded-full border border-transparent bg-muted/75 font-medium tracking-[0.01em] text-muted-foreground tabular-nums";
+export const TAG_OVERFLOW_PILL_BASE_CLASS =
+  "inline-flex shrink-0 items-center rounded-[var(--nest-radius,var(--pill-radius))] border border-border/55 bg-muted/75 font-medium tracking-[0.01em] text-muted-foreground tabular-nums";
 
-const OVERFLOW_PILL_SIZE_CLASS: Readonly<Record<NonNullable<TagPillProps["size"]>, string>> = {
+export const TAG_OVERFLOW_PILL_SIZE_CLASS: Readonly<Record<NonNullable<TagPillProps["size"]>, string>> = {
   sm: "h-5 px-1.5 text-[11px]",
   md: "h-6 px-2 text-xs",
 };
@@ -163,7 +163,7 @@ export function TagList({
           </span>
         ))}
         <span data-overflow-measure="">
-          <span className={cn(OVERFLOW_PILL_BASE_CLASS, OVERFLOW_PILL_SIZE_CLASS[size])}>
+          <span className={cn(TAG_OVERFLOW_PILL_BASE_CLASS, TAG_OVERFLOW_PILL_SIZE_CLASS[size])}>
             {formatOverflow ? formatOverflow(tags.length) : `+${tags.length}`}
           </span>
         </span>
@@ -184,7 +184,7 @@ export function TagList({
       {hiddenCount > 0 ? (
         <span
           data-testid="tag-list-overflow"
-          className={cn(OVERFLOW_PILL_BASE_CLASS, OVERFLOW_PILL_SIZE_CLASS[size])}
+          className={cn(TAG_OVERFLOW_PILL_BASE_CLASS, TAG_OVERFLOW_PILL_SIZE_CLASS[size])}
         >
           {overflowText}
         </span>
