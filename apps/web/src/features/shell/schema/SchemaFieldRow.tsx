@@ -45,7 +45,7 @@ export interface SchemaFieldRowProps {
 }
 
 function resolveSchemaRowBorderClass(error: string | undefined): string {
-  return error ? "border-destructive/70" : "border-border/80";
+  return error ? "border-destructive-border" : "border-border/80";
 }
 
 export function resolveSchemaDropTargetIndex(

@@ -12,9 +12,9 @@ import { usePendingConfirm } from "../../lib/use-pending-confirm.ts";
 export type PdfHighlightColor = "amber" | "emerald" | "blue" | "rose";
 
 const HIGHLIGHT_FILL_CLASSES: Readonly<Record<PdfHighlightColor, string>> = {
-  amber: "bg-warning/32 border-warning/60",
+  amber: "bg-amber-400/30 border-amber-500/60",
   emerald: "bg-emerald-400/30 border-emerald-500/60",
-  blue: "bg-sky-400/30 border-sky-500/60",
+  blue: "bg-blue-400/30 border-blue-500/60",
   rose: "bg-rose-400/30 border-rose-500/60",
 };
 

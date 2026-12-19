@@ -79,10 +79,10 @@ export const CLIPPER_LOCALES = [
 export const HIGHLIGHT_COLOR_ORDER = ["amber", "rose", "emerald", "sky", "violet", "slate"] as const;
 
 export const HIGHLIGHT_COLORS = [
-  { id: "amber", labelKey: "clipper.colorAmber", swatchCss: "var(--warning)" },
+  { id: "amber", labelKey: "clipper.colorAmber", swatchCss: "var(--color-amber-500, #f59e0b)" },
   { id: "rose", labelKey: "clipper.colorRose", swatchCss: "var(--color-rose-500, #f43f5e)" },
-  { id: "emerald", labelKey: "clipper.colorEmerald", swatchCss: "var(--success)" },
-  { id: "sky", labelKey: "clipper.colorSky", swatchCss: "var(--info)" },
+  { id: "emerald", labelKey: "clipper.colorEmerald", swatchCss: "var(--color-emerald-500, #10b981)" },
+  { id: "sky", labelKey: "clipper.colorSky", swatchCss: "var(--color-sky-500, #0ea5e9)" },
   { id: "violet", labelKey: "clipper.colorViolet", swatchCss: "var(--color-violet-500, #8b5cf6)" },
   { id: "slate", labelKey: "clipper.colorSlate", swatchCss: "var(--color-slate-500, #64748b)" },
 ] as const satisfies readonly (CatalogOption<CommentColor> & { readonly swatchCss: string })[];

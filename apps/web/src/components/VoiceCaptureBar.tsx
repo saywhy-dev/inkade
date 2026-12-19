@@ -137,7 +137,7 @@ function VoiceSuggestedActionsList({
             <Button
               className={cn(
                 "h-auto max-w-full rounded-full py-0.5 text-[11px]",
-                added && "border-success/40 bg-success/10 text-success-text",
+                added && "border-success-border bg-success-subtle text-success-text",
               )}
               disabled={added} key={item} onClick={() => onAddTodo(item)} size="xs" type="button" variant="outline"
             >
@@ -222,7 +222,7 @@ export function StandaloneVoiceCaptureBar({
     <div className={cn("flex flex-col gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs", className)} data-testid="voice-capture-bar">
       <input accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void submitBlob(file, file.name); }} ref={uploadInputRef} type="file" />
       {recorder.recoverableBlob && recorder.status === "idle" && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning-text" data-testid="voice-recovery-banner">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning-border bg-warning-subtle px-2.5 py-1.5 text-[11px] text-warning-text" data-testid="voice-recovery-banner">
           <span>{t("voice.recoveryBannerText")}</span>
           <div className="flex items-center gap-1">
             <Button disabled={submitting} onClick={onRecoverClick} size="xs" type="button" variant="default">{t("voice.recoverSubmitBtn")}</Button>

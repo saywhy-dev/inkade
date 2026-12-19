@@ -110,7 +110,7 @@ function WebhookJustCreatedBanner({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-warning/35 bg-warning/10 p-3 text-xs">
+    <div className="flex flex-col gap-2 rounded-lg border border-warning-border bg-warning-subtle p-3 text-xs">
       <p className="font-medium text-warning-text">{t("ingestHub.webhookTokenWarning")}</p>
       <div className="flex items-center gap-2">
         <code className="min-w-0 flex-1 truncate rounded bg-background/85 px-2 py-1 font-mono text-[11px] text-foreground">

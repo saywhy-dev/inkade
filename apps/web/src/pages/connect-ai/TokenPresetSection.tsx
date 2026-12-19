@@ -165,7 +165,7 @@ function TokenPresetSnippetOutput({
   return (
     <div className="flex flex-col gap-3">
       {issuedSecret ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/35 bg-success/10 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success-border bg-success-subtle px-3.5 py-2.5 text-xs">
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="font-medium text-success-text">{t("connect.newTokenSecretHint")}</span>
             <code className="truncate font-mono text-[11px] text-foreground">{issuedSecret}</code>

@@ -113,7 +113,7 @@ export function TagGovernanceModeFields({
       ) : null}
 
       {mode === "clear" ? (
-        <p className={cn("rounded-lg border border-warning/40 bg-warning/8 px-3 py-2 text-xs text-warning-text")}>
+        <p className={cn("rounded-lg border border-warning-border bg-warning-subtle px-3 py-2 text-xs text-warning-text")}>
           {t("settings.tagsClearHint", { tag: sourceTag })}
         </p>
       ) : null}

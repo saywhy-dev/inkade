@@ -167,7 +167,7 @@ export function TaskDetailCommentsSection({
       </div>
       {focusedCommentMissing ? (
         <p
-          className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning-text"
+          className="rounded-md border border-warning-border bg-warning-subtle px-2.5 py-1.5 text-xs text-warning-text"
           data-testid="task-comment-missing-notice"
           role="status"
         >

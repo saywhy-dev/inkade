@@ -68,7 +68,7 @@ export function SidePanelHighlightsCard({
               </div>
               {isDrifted ? (
                 <div className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-muted/40 px-2 py-1">
-                  <Badge className="ink-badge amber" size="sm" variant="outline">
+                  <Badge size="sm" variant="warning">
                     {t("clipper.sidePanelHighlightDriftedBadge")}
                   </Badge>
                   <CopyButton

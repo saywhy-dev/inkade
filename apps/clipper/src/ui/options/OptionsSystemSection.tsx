@@ -63,7 +63,7 @@ export function OptionsSystemSection({
               {t("clipper.offlineQueueTitle", { count: offlineQueue.length })}
             </h2>
             {deadLetterCount > 0 ? (
-              <Badge className="ink-badge warn tabular-nums" size="sm" variant="outline">
+              <Badge className="tabular-nums" size="sm" variant="destructive">
                 {t("clipper.offlineDeadLetterBadge", { count: deadLetterCount })}
               </Badge>
             ) : null}
@@ -89,7 +89,7 @@ export function OptionsSystemSection({
         ) : null}
         {offlineQueue.length > 0 ? (
           offlineQueue.map((item, index) => {
-            const { isDead, badgeClassName, statusLabel, errorText } = presentQueueItem(item, t);
+            const { isDead, badgeVariant, statusLabel, errorText } = presentQueueItem(item, t);
             return (
               <div className="flex flex-col gap-1.5" key={item.id}>
                 {index > 0 ? <Separator /> : null}
@@ -99,7 +99,7 @@ export function OptionsSystemSection({
                       <strong className="truncate text-xs font-medium text-foreground">
                         {item.label}
                       </strong>
-                      <Badge className={badgeClassName} size="sm" variant="outline">
+                      <Badge size="sm" variant={badgeVariant}>
                         {statusLabel}
                       </Badge>
                     </div>

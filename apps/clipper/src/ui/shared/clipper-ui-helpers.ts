@@ -39,7 +39,7 @@ export function statusError(text: string): ClipperUiStatus {
 
 export interface QueueItemPresentation {
   readonly isDead: boolean;
-  readonly badgeClassName: string;
+  readonly badgeVariant: "destructive" | "warning" | "outline";
   readonly statusLabel: string;
   readonly errorText: string | null;
 }
@@ -52,7 +52,7 @@ export function presentQueueItem(
   const isRetryWait = item.status === "retry_wait";
   return {
     isDead,
-    badgeClassName: isDead ? "ink-badge warn" : isRetryWait ? "ink-badge amber" : "",
+    badgeVariant: isDead ? "destructive" : isRetryWait ? "warning" : "outline",
     statusLabel: isDead
       ? t("clipper.offlineStatusDeadLetter")
       : isRetryWait

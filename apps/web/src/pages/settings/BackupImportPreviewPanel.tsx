@@ -48,7 +48,7 @@ function PreviewWarnings({ count, warnings }: { readonly count: number; readonly
   const { t } = useInkadeTranslation();
   if (count === 0) return null;
   return (
-    <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-text">
+    <div className="rounded-lg border border-warning-border bg-warning-subtle p-3 text-xs text-warning-text">
       <div className="mb-1 flex items-center gap-1.5 font-semibold">
         <AlertTriangleIcon className="size-3.5" />
         <span>{t("importHub.warningsHeading", { count })}</span>
@@ -189,7 +189,7 @@ export function BackupImportResultPanel({
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-success/30 bg-success/8 p-4">
+    <div className="flex flex-col gap-3 rounded-lg border border-success-border bg-success-subtle p-4">
       <div className="flex items-center gap-2 text-sm font-semibold text-success-text">
         <CheckCircleIcon className="size-4" />
         <span>{t("importHub.commitSuccessTitle")}</span>

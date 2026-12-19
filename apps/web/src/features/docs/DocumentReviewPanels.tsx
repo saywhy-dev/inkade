@@ -58,7 +58,7 @@ function DocumentConflictBanner({
   if (!conflict.active || !conflict.serverDoc || !conflict.diff) return null;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-warning/45 bg-card" data-testid="document-conflict-banner">
+    <div className="overflow-hidden rounded-lg border border-warning-border bg-card" data-testid="document-conflict-banner">
       <InlineCallout
         actions={
           <div className="flex flex-wrap items-center gap-1.5">

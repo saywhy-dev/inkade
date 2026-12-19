@@ -44,18 +44,18 @@ export function ClipperShellHeader({
       <div className="flex shrink-0 items-center gap-1.5">
         {deadLetterCount > 0 ? (
           <Badge
-            className="ink-badge warn cursor-pointer tabular-nums"
+            className="cursor-pointer tabular-nums"
             onClick={onOpenDeadLetter}
             size="sm"
             title={t("clipper.offlineDeadLetterTitle", { count: deadLetterCount })}
-            variant="outline"
+            variant="destructive"
           >
             {t("clipper.offlineDeadLetterBadge", { count: deadLetterCount })}
           </Badge>
         ) : null}
         {offlineCount > 0 ? (
           <Button
-            className="ink-badge amber h-6 rounded-full px-2 text-[11px] tabular-nums"
+            className="border-warning-border bg-warning-subtle px-2 text-[length:var(--inkade-pill-text)] text-warning-text tabular-nums hover:bg-warning/15"
             disabled={flushingOffline || !isConfigured}
             onClick={onFlushOffline}
             size="xs"
@@ -67,12 +67,10 @@ export function ClipperShellHeader({
         ) : null}
         {connectionBadge ? (
           <Badge
-            className={cn(
-              "ink-badge",
-              connectionBadge.connected ? "ok" : isConfigured ? "warn" : "amber",
-            )}
             size="sm"
-            variant="outline"
+            variant={
+              connectionBadge.connected ? "success" : isConfigured ? "destructive" : "warning"
+            }
           >
             <span
               aria-hidden="true"

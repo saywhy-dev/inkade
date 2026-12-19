@@ -5,6 +5,7 @@
 
 /* Explicit minimal @source closure for popup, sidepanel, and options (skins stay static via all-skins.css). */
 @source "../../../../packages/ui/src/primitives/{copy-button,domain-badges,form,glide-highlight,grid-disclosure,hold-confirm-button,segmented-control,space-icon,status-dot,tag-pill,thinking-indicator}.tsx";
+@source "../../../../packages/ui/src/theme/semantic-palette.ts";
 @source "../../../../packages/ui/src/control-ui/adapters/inkade-{badge,button,card,command,dialog,empty,input,menu,popover,scroll-area,select,tabs,textarea,toast}.tsx";
 @source "../../../../packages/ui/src/control-ui/{popup-surface.ts,skin.tsx}";
 @source "../../../../packages/ui/src/composites/{ConfirmActionDialog,EditorPopoverSurface,EmptyState,InlineCallout,KbdChordGroup,SelectPopoverList,SettingRow,StepperNumberInput,TagChipsInput,optional-select}.tsx";
@@ -73,43 +74,23 @@
   /* Desktop browser extension panels (360–420px wide) must keep crisp desktop control density
      rather than falling back to Tailwind <640px mobile touch sizes. */
   :is(.popup-shell, .sidepanel-shell) :where([data-control-family="button"][data-size="xs"]) {
-    block-size: 1.5rem;
-    min-block-size: 1.5rem;
+    --cui-button-height: 1.5rem;
     font-size: 0.75rem;
   }
 
   :is(.popup-shell, .sidepanel-shell) :where([data-control-family="button"][data-size="sm"]) {
-    block-size: 1.75rem;
-    min-block-size: 1.75rem;
+    --cui-button-height: 1.75rem;
     font-size: 0.78125rem;
   }
 
   :is(.popup-shell, .sidepanel-shell) :where([data-control-family="field"][data-size="sm"]) {
-    block-size: 1.75rem;
+    --cui-field-height: 1.75rem;
     font-size: 0.78125rem;
   }
 
   :is(.popup-shell, .sidepanel-shell) :where([data-control-family="field"][data-size="xs"]) {
-    block-size: 1.5rem;
+    --cui-field-height: 1.5rem;
     font-size: 0.75rem;
-  }
-
-  .ink-badge.ok {
-    border-color: color-mix(in srgb, var(--success) 26%, transparent);
-    background: color-mix(in srgb, var(--success) 10%, transparent);
-    color: var(--success-text);
-  }
-
-  .ink-badge.warn {
-    border-color: color-mix(in srgb, var(--destructive) 28%, transparent);
-    background: color-mix(in srgb, var(--destructive) 10%, transparent);
-    color: var(--destructive-text);
-  }
-
-  .ink-badge.amber {
-    border-color: color-mix(in srgb, var(--warning) 28%, transparent);
-    background: color-mix(in srgb, var(--warning) 12%, transparent);
-    color: var(--warning-text);
   }
 
   .ink-quote-preview {
@@ -127,33 +108,6 @@
     max-height: 76px;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .ink-status {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    border-radius: var(--radius-control);
-    corner-shape: var(--corner-shape, superellipse(1.5));
-    border: 1px solid var(--border-overlay);
-    background: var(--card);
-    padding: 8px 10px;
-    font-size: 12px;
-    line-height: 1.4;
-    box-shadow: var(--shadow-control);
-  }
-
-  .ink-status.success {
-    border-color: color-mix(in srgb, var(--success) 32%, transparent);
-    background: color-mix(in srgb, var(--success) 10%, var(--card));
-    color: var(--success-text);
-  }
-
-  .ink-status.error {
-    border-color: color-mix(in srgb, var(--destructive) 34%, transparent);
-    background: color-mix(in srgb, var(--destructive) 10%, var(--card));
-    color: var(--destructive-text);
   }
 
   .ink-search-snippet mark {

@@ -128,7 +128,7 @@ export function ConflictRadarBanner({
     <Card
       className={cn(
         "flex-row flex-wrap items-center justify-between gap-3 px-3.5 py-2.5",
-        isDelegateRace ? "border-destructive/40" : "border-border",
+        isDelegateRace ? "border-destructive-border" : "border-border",
         className,
       )}
       data-conflict-count={conflicts.length}

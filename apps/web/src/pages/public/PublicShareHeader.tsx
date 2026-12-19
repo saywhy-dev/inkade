@@ -77,7 +77,7 @@ export function PublicShareErrorView({
     return (
       <div className="flex min-h-svh items-center justify-center bg-background p-6">
         <Empty
-          className="max-w-md rounded-lg border border-destructive/30 bg-card py-12"
+          className="max-w-md rounded-lg border border-destructive-border bg-card py-12"
           data-testid="public-share-error-state"
           role="alert"
         >

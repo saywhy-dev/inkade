@@ -120,9 +120,9 @@ export function SidePanelCaptureTab({
       <Card className="gap-2.5 rounded-lg px-3 py-3">
         <div className="flex items-center justify-between gap-2">
           <Badge
-            className={lookup?.found ? "ink-badge ok tabular-nums" : "ink-badge"}
+            className={lookup?.found ? "tabular-nums" : undefined}
             size="sm"
-            variant="outline"
+            variant={lookup?.found ? "success" : "outline"}
           >
             <span
               aria-hidden="true"
@@ -299,7 +299,7 @@ export function SidePanelCaptureTab({
       ) : null}
 
       {pendingDeleteHl ? (
-        <div className="ink-status">
+        <div className="flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border-overlay)] bg-card px-2.5 py-2 text-xs leading-snug shadow-[var(--shadow-control)]">
           <span className="truncate text-xs">{t("clipper.sidePanelDeleteUndoPrompt")}</span>
           <Button onClick={onUndoDeleteHighlight} size="xs" variant="outline">
             <UndoIcon className="size-3" />

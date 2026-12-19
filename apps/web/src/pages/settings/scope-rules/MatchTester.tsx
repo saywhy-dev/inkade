@@ -78,7 +78,7 @@ export function MatchTester({
             />
 
             {topMatch.extraInstructions ? (
-              <div className="border-t border-success/15 pt-2 text-[11px] text-muted-foreground">
+              <div className="border-t border-success-border pt-2 text-[11px] text-muted-foreground">
                 <span className="font-medium text-foreground">
                   {t("settings.extraInstructionsPreview")}
                 </span>{" "}

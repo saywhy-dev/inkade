@@ -30,11 +30,11 @@ const PILL_TONE_CLASS: Readonly<Record<SyncStatusPillTone, string>> = {
   quiet:
     "size-7 justify-center border-transparent bg-transparent px-0 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground",
   syncing:
-    "size-7 justify-center border-info/35 bg-info/10 px-0 text-info-text hover:bg-info/15",
+    "size-7 justify-center border-info-border bg-info-subtle px-0 text-info-text hover:bg-info/15",
   warning:
-    "border-warning/40 bg-warning/10 px-2.5 text-warning-text hover:bg-warning/15",
+    "border-warning-border bg-warning-subtle px-2.5 text-warning-text hover:bg-warning/15",
   destructive:
-    "border-destructive/35 bg-destructive/10 px-2.5 text-destructive-text hover:bg-destructive/15",
+    "border-destructive-border bg-destructive-subtle px-2.5 text-destructive-text hover:bg-destructive/15",
 };
 
 function renderStatusIcon(
@@ -361,7 +361,7 @@ export function SyncStatusPill({
 
           {degraded?.degraded ? (
             <p
-              className="break-words rounded-md border border-warning/35 bg-warning/10 px-2.5 py-2 text-[11px] leading-relaxed text-warning-text"
+              className="break-words rounded-md border border-warning-border bg-warning-subtle px-2.5 py-2 text-[11px] leading-relaxed text-warning-text"
               data-testid="sync-degraded-recovery-hint"
             >
               {degraded.kind === "opfs_locked"
@@ -375,7 +375,7 @@ export function SyncStatusPill({
             const resolved = resolveUserFacingError(rawErr);
             return (
               <div
-                className="flex flex-col gap-1.5 rounded-md border border-destructive/25 bg-destructive/10 px-2.5 py-2 text-[11px] leading-relaxed text-destructive-text"
+                className="flex flex-col gap-1.5 rounded-md border border-destructive-border bg-destructive-subtle px-2.5 py-2 text-[11px] leading-relaxed text-destructive-text"
                 data-testid="sync-pill-error-summary"
               >
                 <p className="break-words">{resolved.description}</p>

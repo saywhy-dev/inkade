@@ -89,7 +89,7 @@ function AutoMergeReviewItem({
   return (
     <section
       aria-label={t("sync.mergeBannerTitle")}
-      className="overflow-hidden rounded-lg border border-info/35 bg-info/5 text-foreground"
+      className="overflow-hidden rounded-lg border border-info-border bg-info-subtle text-foreground"
       data-review-id={review.id}
       data-testid="auto-merge-review-banner"
       role="status"

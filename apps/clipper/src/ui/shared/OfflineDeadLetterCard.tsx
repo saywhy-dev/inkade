@@ -27,7 +27,7 @@ export function OfflineDeadLetterCard({
   if (items.length === 0) return null;
 
   return (
-    <Card className="gap-2 rounded-lg border-destructive/40 px-3 py-2.5">
+    <Card className="gap-2 rounded-lg border-destructive-border px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-destructive-text">
         <AlertTriangleIcon className="size-3.5 shrink-0" />
         <strong className="text-xs font-semibold tabular-nums">

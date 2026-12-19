@@ -358,10 +358,14 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
         waitUntil: "domcontentloaded",
       });
       await expect(
-        sidePanelPage.locator(".ink-badge.ok", { hasText: /已连接|Connected/ }),
+        sidePanelPage.locator('[data-control-family="badge"][data-color="green"]', {
+          hasText: /已连接|Connected/,
+        }),
       ).toBeVisible({ timeout: 12_000 });
       await expect(
-        sidePanelPage.locator(".ink-badge.ok", { hasText: /已入库|Saved in Inkade/ }),
+        sidePanelPage.locator('[data-control-family="badge"][data-color="green"]', {
+          hasText: /已入库|Saved in Inkade/,
+        }),
       ).toBeVisible({ timeout: 12_000 });
       await expect(sidePanelPage.locator(".ink-quote-preview")).toContainText(highlightQuote);
 
@@ -393,7 +397,9 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
         waitUntil: "domcontentloaded",
       });
       await expect(
-        popupRevisit.locator(".ink-badge.ok", { hasText: /已入库|Saved in Inkade/ }),
+        popupRevisit.locator('[data-control-family="badge"][data-color="green"]', {
+          hasText: /已入库|Saved in Inkade/,
+        }),
       ).toBeVisible({
         timeout: 12_000,
       });
@@ -658,7 +664,9 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       await pairPage.close();
 
       await expect(optionsPage.locator("#opt-token")).toHaveValue(/^ink_/, { timeout: 10_000 });
-      await expect(optionsPage.locator("aside .ink-badge.ok")).toBeVisible({ timeout: 10_000 });
+      await expect(
+        optionsPage.locator('aside [data-control-family="badge"][data-color="green"]'),
+      ).toBeVisible({ timeout: 10_000 });
       await optionsPage.close();
 
       expect(pageErrors).toEqual([]);

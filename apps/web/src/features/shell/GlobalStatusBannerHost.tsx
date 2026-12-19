@@ -39,11 +39,11 @@ export interface GlobalStatusBannerHostProps {
 
 const TONE_SURFACE_CLASSES: Readonly<Record<GlobalStatusBannerTone, string>> = {
   danger:
-    "border-destructive/35 bg-destructive/10 text-[color-mix(in_oklab,var(--destructive-text)_78%,var(--foreground))]",
+    "border-destructive-border bg-destructive-subtle text-[color-mix(in_oklab,var(--destructive-text)_78%,var(--foreground))]",
   warning:
-    "border-warning/35 bg-warning/10 text-[color-mix(in_oklab,var(--warning-text)_78%,var(--foreground))]",
+    "border-warning-border bg-warning-subtle text-[color-mix(in_oklab,var(--warning-text)_78%,var(--foreground))]",
   info:
-    "border-info/35 bg-info/10 text-[color-mix(in_oklab,var(--info-text)_78%,var(--foreground))]",
+    "border-info-border bg-info-subtle text-[color-mix(in_oklab,var(--info-text)_78%,var(--foreground))]",
 };
 
 function ReauthModalDialog(props: {

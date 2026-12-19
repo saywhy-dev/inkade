@@ -136,7 +136,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-6">
         <Empty
-          className="max-w-md border border-destructive/30"
+          className="max-w-md border border-destructive-border"
           data-testid="public-site-transient-error"
           role="alert"
         >

@@ -208,9 +208,9 @@ function OptionsView() {
               </p>
               {controller.connInfo ? (
                 <Badge
-                  className="ink-badge ok w-fit max-w-full"
+                  className="w-fit max-w-full"
                   size="sm"
-                  variant="outline"
+                  variant="success"
                 >
                   <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
                   <span className="truncate">{controller.connInfo.tokenName}</span>
@@ -273,7 +273,7 @@ function OptionsView() {
                 </span>
               </div>
               {controller.connInfo ? (
-                <Badge className="ink-badge ok shrink-0" size="sm" variant="outline">
+                <Badge className="shrink-0" size="sm" variant="success">
                   <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
                   <span>{controller.connInfo.tokenName}</span>
                 </Badge>

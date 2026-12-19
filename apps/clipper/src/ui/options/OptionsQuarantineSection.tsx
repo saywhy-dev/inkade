@@ -63,14 +63,13 @@ export function OptionsQuarantineSection({
                     {slot.serverUrl || slot.scopeKey}
                   </code>
                   {slot.matchesActiveScope ? (
-                    <Badge className="ink-badge ok" size="sm" variant="outline">
+                    <Badge size="sm" variant="success">
                       {t("clipper.quarantineActiveBadge")}
                     </Badge>
                   ) : null}
                   <Badge
-                    className={slot.hasVerifiedOwnerIdentity ? "ink-badge ok" : "ink-badge warn"}
                     size="sm"
-                    variant="outline"
+                    variant={slot.hasVerifiedOwnerIdentity ? "success" : "destructive"}
                   >
                     {slot.hasVerifiedOwnerIdentity
                       ? t("clipper.quarantineVerifiedOwnerBadge")
@@ -88,7 +87,7 @@ export function OptionsQuarantineSection({
                     </Badge>
                   ) : null}
                   {slot.counts.deadLetter > 0 ? (
-                    <Badge className="ink-badge warn" size="sm" variant="outline">
+                    <Badge size="sm" variant="destructive">
                       {t("clipper.quarantineDeadLetterBadge", { count: slot.counts.deadLetter })}
                     </Badge>
                   ) : null}

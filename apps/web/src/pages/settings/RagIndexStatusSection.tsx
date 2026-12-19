@@ -84,7 +84,7 @@ function RagReindexFeedback({
 
       {lastResult ? (
         <div
-          className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-text"
+          className="flex items-center gap-2 rounded-lg border border-success-border bg-success-subtle px-3 py-2 text-xs text-success-text"
           role="status"
         >
           <CheckCircleIcon className="size-4 shrink-0" />

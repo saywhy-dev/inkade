@@ -35,9 +35,9 @@ export type { PdfHighlightColor };
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const SWATCH_CLASSES: Readonly<Record<PdfHighlightColor, string>> = {
-  amber: "bg-warning hover:bg-warning",
+  amber: "bg-amber-400 hover:bg-amber-500",
   emerald: "bg-emerald-400 hover:bg-emerald-500",
-  blue: "bg-sky-400 hover:bg-sky-500",
+  blue: "bg-blue-400 hover:bg-blue-500",
   rose: "bg-rose-400 hover:bg-rose-500",
 };
 

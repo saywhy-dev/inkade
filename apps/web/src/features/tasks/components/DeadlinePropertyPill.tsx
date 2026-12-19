@@ -63,7 +63,7 @@ export function DeadlinePropertyPill({
     : t("tasks.deadlineSectionTitle");
   const triggerClass = dueDateDraft
     ? isUrgent
-      ? "h-7 gap-1.5 border-warning/40 bg-warning/10 px-2 text-xs font-medium text-warning-text"
+      ? "h-7 gap-1.5 border-warning-border bg-warning-subtle px-2 text-xs font-medium text-warning-text"
       : "h-7 gap-1.5 px-2 text-xs font-medium"
     : "h-7 gap-1.5 px-2 text-xs font-normal text-muted-foreground";
 

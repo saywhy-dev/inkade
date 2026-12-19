@@ -129,9 +129,9 @@ export function PopupNoticeCards({
           <div className="flex min-w-0 items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <Badge
-                className="ink-badge ok max-w-full min-w-0 shrink overflow-hidden tabular-nums"
+                className="max-w-full min-w-0 shrink overflow-hidden tabular-nums"
                 size="sm"
-                variant="outline"
+                variant="success"
               >
                 <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
                 <span className="min-w-0 truncate">

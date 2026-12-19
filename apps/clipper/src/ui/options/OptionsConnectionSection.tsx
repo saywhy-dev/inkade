@@ -50,7 +50,7 @@ export function OptionsConnectionSection({
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
             {form.formState.isDirty ? (
-              <Badge className="ink-badge amber" size="sm" variant="outline">
+              <Badge size="sm" variant="warning">
                 {t("clipper.unsavedChangesBadge")}
               </Badge>
             ) : null}

@@ -60,7 +60,7 @@ export function OptionsAiSection({
       <SettingsSectionHeader
         actions={
           form.formState.isDirty ? (
-            <Badge className="ink-badge amber" size="sm" variant="outline">
+            <Badge size="sm" variant="warning">
               {t("clipper.unsavedChangesBadge")}
             </Badge>
           ) : null

@@ -47,9 +47,9 @@ function RevisionRow({
         isFrom && isTo
           ? "border-primary/60 bg-primary/10"
           : isFrom
-            ? "border-info/50 bg-info/8"
+            ? "border-info-border bg-info-subtle"
             : isTo
-              ? "border-success/50 bg-success/8"
+              ? "border-success-border bg-success-subtle"
               : "border-border/70 bg-card",
       )}
       data-review-version={rev.version}
