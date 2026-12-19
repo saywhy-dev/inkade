@@ -780,4 +780,71 @@ describe("packages/core mobile-bridge", () => {
     };
     expect(parseMobileCanvasMessage(JSON.stringify(rotatedAck))).toEqual(rotatedAck);
   });
+
+  test("validates payload-free bridge_auth_mismatch and rejects extra fields or token envelopes", () => {
+    const mismatch: MobileCanvasToHostMessage = {
+      kind: "bridge_auth_mismatch",
+      protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+      reason: "token_mismatch",
+    };
+    const missing: MobileCanvasToHostMessage = {
+      kind: "bridge_auth_mismatch",
+      protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+      reason: "missing_session_token",
+    };
+
+    expect(parseMobileCanvasMessageEnvelope(JSON.stringify(mismatch))).toEqual({
+      message: mismatch,
+    });
+    expect(parseMobileCanvasMessage(JSON.stringify(missing))).toEqual(missing);
+    expect(
+      parseMobileCanvasMessage({
+        kind: "bridge_auth_mismatch",
+        reason: "token_mismatch",
+      }),
+    ).toEqual({
+      kind: "bridge_auth_mismatch",
+      reason: "token_mismatch",
+    });
+
+    // Strict payload-free boundary: reject leaked token/payload fields, unknown reason, wrong version.
+    expect(
+      parseMobileCanvasMessage({
+        kind: "bridge_auth_mismatch",
+        protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+        reason: "token_mismatch",
+        sessionToken: "leaked_token_1234567890",
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileCanvasMessage({
+        kind: "bridge_auth_mismatch",
+        protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+        reason: "token_mismatch",
+        payload: { secret: "x" },
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileCanvasMessage({
+        kind: "bridge_auth_mismatch",
+        protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+        reason: "other_reason",
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileCanvasMessage({
+        kind: "bridge_auth_mismatch",
+        protocolVersion: 1,
+        reason: "token_mismatch",
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileCanvasMessageEnvelope(
+        JSON.stringify({
+          [MOBILE_BRIDGE_SESSION_TOKEN_FIELD]: "tok_bridge_1234567890abcdef",
+          message: mismatch,
+        }),
+      ),
+    ).toBeNull();
+  });
 });

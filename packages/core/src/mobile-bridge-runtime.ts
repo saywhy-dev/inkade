@@ -58,6 +58,7 @@ export function parseMobileCanvasMessageEnvelope(
     if (!tokenParsed.success) return null;
     const messageParsed = mobileCanvasToHostMessageSchema.safeParse(record.message);
     if (!messageParsed.success) return null;
+    if (messageParsed.data.kind === "bridge_auth_mismatch") return null;
     return {
       message: messageParsed.data,
       sessionToken: tokenParsed.data,

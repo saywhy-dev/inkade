@@ -33,7 +33,17 @@ import {
   dispatchMobileCanvasToHostMessage,
   type MobileCanvasHostEventHandlers,
 } from "./editor-canvas-url.ts";
-import { createCanvasFlushLedger } from "./editor-canvas-flush.ts";
+import {
+  createCanvasFlushLedger,
+  type CanvasFlushTimeoutInfo,
+} from "./editor-canvas-flush.ts";
+import {
+  consumeRecoveryRebuildSlot,
+  DIRTY_LIVENESS_PROBE_DELAY_MS,
+  DIRTY_LIVENESS_PROBE_REASON,
+  persistRecoveryDraftSnapshot,
+  resolveRecoveryTimeoutAction,
+} from "./editor-canvas-recovery.ts";
 import { resolveMobileExternalLaunchUrl } from "./editor-external-link-policy.ts";
 import {
   buildUpdateSignature,
@@ -74,13 +84,21 @@ export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers 
 
 function pickCanvasHandlers(
   props: EditorCanvasWebViewProps,
-  onMarkdownSaved: (markdown: string) => void,
+  onDraftUpdated: (payload: {
+    readonly documentId: string;
+    readonly markdown: string;
+    readonly expectedVersion: number;
+  }) => void,
 ): MobileCanvasHostEventHandlers {
   return {
     ...props,
     onSaveMarkdown: (payload) => {
-      onMarkdownSaved(payload.markdown);
+      onDraftUpdated(payload);
       props.onSaveMarkdown?.(payload);
+    },
+    onDraftSnapshot: (payload) => {
+      onDraftUpdated(payload);
+      props.onDraftSnapshot?.(payload);
     },
   };
 }
@@ -120,12 +138,25 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const initializedDocIdRef = useRef<string | null>(null);
     const pendingMessagesRef = useRef<MobileHostToCanvasMessage[]>([]);
     const lastCanvasMarkdownRef = useRef(document.contentMarkdown);
+    const lastDraftDocIdRef = useRef<string>(document.id);
+    const lastDraftVersionRef = useRef(document.version);
+    const outgoingDirtySnapshotRef = useRef<{
+      document: DocumentRecord;
+      markdown: string;
+      version: number;
+      isDirty: boolean;
+    } | null>(null);
     const lastUpdateSigRef = useRef("");
     const isDirtyRef = useRef(isDirty);
     const dirtyTrackingDocIdRef = useRef(document.id);
     const pendingSwitchFlushDocIdRef = useRef<string | null>(null);
     const appliedFenceEpochRef = useRef(sessionFence.fenceEpoch);
     const unmountedRef = useRef(false);
+    const recoveryAttemptsRef = useRef(0);
+    const dirtyProbeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const dirtyProbeFiredForCycleRef = useRef(false);
+    const retryCanvasLoadRef = useRef<() => void>(() => undefined);
+    const handleFlushTimeoutRef = useRef<(info: CanvasFlushTimeoutInfo) => void>(() => undefined);
     const fenceActionsRef = useRef({
       recordDocReuse: sessionFence.recordDocReuse,
     });
@@ -140,6 +171,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const [canvasReady, setCanvasReady] = useState(false);
     const [initState, setInitState] = useState<CanvasInitState>("loading");
     const [reloadAttempt, setReloadAttempt] = useState(0);
+    const [recoveryExhausted, setRecoveryExhausted] = useState(false);
     const watchdogRef = useRef<ReturnType<typeof createCanvasHandshakeWatchdog> | null>(null);
     const onInitStateChangeRef = useRef(onInitStateChange);
 
@@ -159,9 +191,111 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     });
     const handlersRef = useRef<MobileCanvasHostEventHandlers>({});
 
+    const recordCanvasDraftSnapshot = useCallback(
+      (payload: {
+        readonly documentId: string;
+        readonly markdown: string;
+        readonly expectedVersion: number;
+      }): void => {
+        if (outgoingDirtySnapshotRef.current?.document.id === payload.documentId) {
+          outgoingDirtySnapshotRef.current.markdown = payload.markdown;
+          outgoingDirtySnapshotRef.current.version = payload.expectedVersion;
+        }
+        if (
+          payload.documentId === latestPropsRef.current.document.id ||
+          payload.documentId === lastDraftDocIdRef.current
+        ) {
+          lastDraftDocIdRef.current = payload.documentId;
+          lastCanvasMarkdownRef.current = payload.markdown;
+          lastDraftVersionRef.current = payload.expectedVersion;
+        }
+      },
+      [],
+    );
+
+    const persistLatestRecoveryDraft = useCallback((reason?: string): void => {
+      const isSwitchReason = reason === "doc_switch" || reason === "session_fence_doc_switch";
+      const outgoing = isSwitchReason ? outgoingDirtySnapshotRef.current : null;
+      if (outgoing) {
+        persistRecoveryDraftSnapshot({
+          document: outgoing.document,
+          latestMarkdown: outgoing.markdown,
+          baseVersion: outgoing.version,
+          isDirty: outgoing.isDirty,
+        });
+        return;
+      }
+      const activeDoc = latestPropsRef.current.document;
+      const latestMarkdown =
+        lastDraftDocIdRef.current === activeDoc.id
+          ? lastCanvasMarkdownRef.current
+          : activeDoc.contentMarkdown;
+      const baseVersion =
+        lastDraftDocIdRef.current === activeDoc.id
+          ? lastDraftVersionRef.current
+          : activeDoc.version;
+      persistRecoveryDraftSnapshot({
+        document: activeDoc,
+        latestMarkdown,
+        baseVersion,
+        isDirty: isDirtyRef.current,
+      });
+    }, []);
+
+    const clearDirtyProbeTimer = useCallback((): void => {
+      if (dirtyProbeTimerRef.current !== null) {
+        clearTimeout(dirtyProbeTimerRef.current);
+        dirtyProbeTimerRef.current = null;
+      }
+    }, []);
+
+    const triggerBoundedRecovery = useCallback(
+      (reason: string): void => {
+        persistLatestRecoveryDraft(reason);
+        const slot = consumeRecoveryRebuildSlot(recoveryAttemptsRef.current);
+        recoveryAttemptsRef.current = slot.nextAttempts;
+        if (slot.allowed) {
+          retryCanvasLoadRef.current();
+          return;
+        }
+        setRecoveryExhausted(true);
+      },
+      [persistLatestRecoveryDraft],
+    );
+
+    const handleFlushTimeout = useCallback(
+      (info: CanvasFlushTimeoutInfo): void => {
+        const action = resolveRecoveryTimeoutAction({
+          reason: info.reason,
+          appState: AppState.currentState,
+          unmounted: unmountedRef.current,
+          canvasReady: canvasReadyRef.current,
+        });
+        if (action === "persist_and_recover") {
+          triggerBoundedRecovery(info.reason ?? "flush_timeout");
+          return;
+        }
+        persistLatestRecoveryDraft(info.reason);
+      },
+      [persistLatestRecoveryDraft, triggerBoundedRecovery],
+    );
+
     useLayoutEffect(() => {
       if (dirtyTrackingDocIdRef.current !== document.id && isDirtyRef.current) {
         pendingSwitchFlushDocIdRef.current = dirtyTrackingDocIdRef.current;
+        const prevDoc = latestPropsRef.current.document;
+        outgoingDirtySnapshotRef.current = {
+          document: prevDoc,
+          markdown:
+            lastDraftDocIdRef.current === prevDoc.id
+              ? lastCanvasMarkdownRef.current
+              : prevDoc.contentMarkdown,
+          version:
+            lastDraftDocIdRef.current === prevDoc.id
+              ? lastDraftVersionRef.current
+              : prevDoc.version,
+          isDirty: isDirtyRef.current,
+        };
       }
       dirtyTrackingDocIdRef.current = document.id;
       isDirtyRef.current = isDirty;
@@ -174,13 +308,12 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         themePayload: entry.themePayload,
         activeOrigin: entry.activeOrigin,
       };
-      handlersRef.current = pickCanvasHandlers(props, (markdown) => {
-        lastCanvasMarkdownRef.current = markdown;
-      });
+      handlersRef.current = pickCanvasHandlers(props, recordCanvasDraftSnapshot);
       fenceActionsRef.current = {
         recordDocReuse: sessionFence.recordDocReuse,
       };
       onInitStateChangeRef.current = onInitStateChange;
+      handleFlushTimeoutRef.current = handleFlushTimeout;
     });
 
     const clearPendingRotation = useCallback((): void => {
@@ -202,14 +335,20 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     );
 
     const flushLedger = useMemo(
-      () => createCanvasFlushLedger({ send: (message) => injectMessageNow(message) }),
+      () =>
+        createCanvasFlushLedger({
+          send: (message) => injectMessageNow(message),
+          onTimeout: (info) => handleFlushTimeoutRef.current(info),
+        }),
       [injectMessageNow],
     );
 
     const sendMessage = useCallback(
       (message: MobileHostToCanvasMessage): void => {
         if (message.kind === "document_update") {
+          lastDraftDocIdRef.current = message.documentId;
           lastCanvasMarkdownRef.current = message.markdown;
+          lastDraftVersionRef.current = message.version;
         }
         if (
           !canvasReadyRef.current ||
@@ -253,6 +392,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       appliedFenceEpochRef.current = sessionFence.fenceEpoch;
       switchGenerationRef.current += 1;
       clearPendingRotation();
+      clearDirtyProbeTimer();
+      dirtyProbeFiredForCycleRef.current = false;
+      outgoingDirtySnapshotRef.current = null;
       watchdogRef.current?.clear();
       canvasReadyRef.current = false;
       initializedDocIdRef.current = null;
@@ -265,7 +407,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       setCanvasReady(false);
       updateInitState("loading");
       handlersRef.current.onCanvasReset?.();
-    }, [clearPendingRotation, flushLedger, sessionFence.fenceEpoch, updateInitState]);
+    }, [clearDirtyProbeTimer, clearPendingRotation, flushLedger, sessionFence.fenceEpoch, updateInitState]);
 
     useEffect(() => {
       if (!sessionFence.isReusableInStack || !entry.isReadyToMount || initState !== "loading") return;
@@ -283,6 +425,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const retryCanvasLoad = useCallback((): void => {
       switchGenerationRef.current += 1;
       clearPendingRotation();
+      clearDirtyProbeTimer();
+      dirtyProbeFiredForCycleRef.current = false;
       watchdogRef.current?.clear();
       canvasReadyRef.current = false;
       initializedDocIdRef.current = null;
@@ -296,7 +440,46 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       updateInitState("loading");
       setReloadAttempt((attempt) => attempt + 1);
       handlersRef.current.onCanvasReset?.();
-    }, [clearPendingRotation, flushLedger, updateInitState]);
+    }, [clearDirtyProbeTimer, clearPendingRotation, flushLedger, updateInitState]);
+
+    useLayoutEffect(() => {
+      retryCanvasLoadRef.current = retryCanvasLoad;
+    }, [retryCanvasLoad]);
+
+    const handleManualRetry = useCallback((): void => {
+      setRecoveryExhausted(false);
+      retryCanvasLoad();
+    }, [retryCanvasLoad]);
+
+    useEffect(() => {
+      clearDirtyProbeTimer();
+      if (!isDirty) {
+        dirtyProbeFiredForCycleRef.current = false;
+        return;
+      }
+      if (
+        !canvasReady ||
+        !fenceReusable ||
+        AppState.currentState !== "active" ||
+        dirtyProbeFiredForCycleRef.current
+      ) {
+        return;
+      }
+      dirtyProbeTimerRef.current = setTimeout(() => {
+        dirtyProbeTimerRef.current = null;
+        if (
+          unmountedRef.current ||
+          !canvasReadyRef.current ||
+          !isDirtyRef.current ||
+          AppState.currentState !== "active"
+        ) {
+          return;
+        }
+        dirtyProbeFiredForCycleRef.current = true;
+        void flushLedger.request(DIRTY_LIVENESS_PROBE_REASON);
+      }, DIRTY_LIVENESS_PROBE_DELAY_MS);
+      return clearDirtyProbeTimer;
+    }, [canvasReady, clearDirtyProbeTimer, fenceReusable, flushLedger, isDirty]);
 
     useEffect(() => {
       if (canvasReady && initializedDocIdRef.current === document.id) {
@@ -326,7 +509,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         pendingSwitchFlushDocIdRef.current = null;
         const targetMode = latestPropsRef.current.mode;
         initializedDocIdRef.current = document.id;
+        lastDraftDocIdRef.current = document.id;
         lastCanvasMarkdownRef.current = document.contentMarkdown;
+        lastDraftVersionRef.current = document.version;
         lastUpdateSigRef.current = updateSig;
         if (!hadInitialized) {
           injectMessageNow(
@@ -363,6 +548,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           ) {
             return;
           }
+          outgoingDirtySnapshotRef.current = null;
           const nextToken = createMobileBridgeSessionToken();
           rotationSeqRef.current += 1;
           const requestId = `rot_${rotationSeqRef.current}`;
@@ -390,7 +576,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       if (updateSig === lastUpdateSigRef.current) return;
       if (isDirtyRef.current && document.contentMarkdown === lastCanvasMarkdownRef.current) return;
       lastUpdateSigRef.current = updateSig;
+      lastDraftDocIdRef.current = document.id;
       lastCanvasMarkdownRef.current = document.contentMarkdown;
+      lastDraftVersionRef.current = document.version;
       sendMessage(
         toMobileCanvasDocumentUpdateMessage({
           document,
@@ -429,13 +617,14 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       });
       return () => {
         sub.remove();
+        clearDirtyProbeTimer();
         // Unmount destroys the WebView before any injected flush can run, so the ack-gated flush
         // resolves as unacknowledged here and the crash-draft fallback persists the latest draft.
         if (isDirtyRef.current) void flushNow("unmount");
         clearPendingRotation();
         flushLedger.settleAll(false);
       };
-    }, [clearPendingRotation, flushLedger, flushNow]);
+    }, [clearDirtyProbeTimer, clearPendingRotation, flushLedger, flushNow]);
 
     const handleWebMessage = useCallback(
       (event: WebViewMessageEvent): void => {
@@ -445,6 +634,12 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             onFlushAck: (ack) => {
               flushLedger.acknowledge(ack.requestId);
               handlersRef.current.onFlushAck?.(ack);
+            },
+            onBridgeAuthMismatch: (mismatch) => {
+              handlersRef.current.onBridgeAuthMismatch?.(mismatch);
+              if (!unmountedRef.current && AppState.currentState === "active") {
+                triggerBoundedRecovery("bridge_auth_mismatch");
+              }
             },
             onSessionTokenRotated: (ack) => {
               const pending = pendingRotationRef.current;
@@ -499,7 +694,11 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
               if (!plan.accept) return;
               if (snap.activeOrigin) sessionFence.markPrewarmed(snap.activeOrigin);
               initializedDocIdRef.current = snap.document.id;
-              lastCanvasMarkdownRef.current = snap.document.contentMarkdown;
+              if (!isDirtyRef.current || lastDraftDocIdRef.current !== snap.document.id) {
+                lastDraftDocIdRef.current = snap.document.id;
+                lastCanvasMarkdownRef.current = snap.document.contentMarkdown;
+                lastDraftVersionRef.current = snap.document.version;
+              }
               lastUpdateSigRef.current = buildUpdateSignature(snap);
               pendingMessagesRef.current = [];
               for (const message of [...plan.messages, ...plan.drained]) injectMessageNow(message);
@@ -513,7 +712,16 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           /* Malformed untrusted WebView payloads are dropped at the bridge boundary. */
         }
       },
-      [clearPendingRotation, flushLedger, injectMessageNow, onLoadError, retryCanvasLoad, sessionFence, updateInitState],
+      [
+        clearPendingRotation,
+        flushLedger,
+        injectMessageNow,
+        onLoadError,
+        retryCanvasLoad,
+        sessionFence,
+        triggerBoundedRecovery,
+        updateInitState,
+      ],
     );
 
     const canvasBg =
@@ -595,6 +803,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             // A loading page (reload / origin switch / crash recovery) starts a new handshake
             // cycle: drop the ready claim and settle flushes the dead context can never ack.
             clearPendingRotation();
+            clearDirtyProbeTimer();
+            dirtyProbeFiredForCycleRef.current = false;
             canvasReadyRef.current = false;
             initializedDocIdRef.current = null;
             handshakeGateRef.current.reset();
@@ -615,6 +825,40 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             }
           }}
         />
+        {recoveryExhausted ? (
+          <View
+            testID="editor-canvas-recovery-warning"
+            accessibilityRole="alert"
+            style={[
+              styles.recoveryBanner,
+              {
+                backgroundColor: theme.colors.warningWash,
+                borderBottomColor: theme.colors.warningBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.recoveryText, { color: theme.colors.foreground }]}>
+              {t("mobile.editor.recoveryUnsavedBanner")}
+            </Text>
+            <Pressable
+              testID="editor-canvas-recovery-retry"
+              accessibilityRole="button"
+              onPress={handleManualRetry}
+              style={({ pressed }) => [
+                styles.recoveryRetryButton,
+                {
+                  backgroundColor: pressed
+                    ? theme.colors.actionTintSubtle
+                    : theme.colors.actionTint,
+                },
+              ]}
+            >
+              <Text style={[styles.recoveryRetryLabel, { color: theme.colors.actionTintOnSolid }]}>
+                {t("mobile.editor.retryLoad")}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
         {!canvasReady && initState === "loading" ? firstFrameVeil : null}
         {!canvasReady && (initState === "timeout" || initState === "error") ? (
           <View
@@ -638,7 +882,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             <Pressable
               testID="editor-canvas-retry"
               accessibilityRole="button"
-              onPress={retryCanvasLoad}
+              onPress={handleManualRetry}
               style={({ pressed }) => [
                 styles.retryButton,
                 { backgroundColor: pressed ? theme.colors.actionTintSubtle : theme.colors.actionTint },
@@ -689,6 +933,35 @@ const styles = StyleSheet.create({
   },
   retryLabel: {
     fontSize: 14,
+    fontWeight: "600",
+  },
+  recoveryBanner: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    left: 0,
+    zIndex: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  recoveryText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  recoveryRetryButton: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recoveryRetryLabel: {
+    fontSize: 13,
     fontWeight: "600",
   },
 });

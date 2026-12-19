@@ -16,6 +16,7 @@ import {
   stripLeadingDuplicateTitle,
   stripMarkdownSpeakerNotes,
   type DocumentKind,
+  type MobileBridgeAuthMismatchReason,
   type MobileCanvasCommentSummary,
   type MobileCanvasMode,
   type MobileCanvasOutlineNodeSummary,
@@ -228,14 +229,45 @@ export function registerMobileCanvasBridge(
   activeBridgeSessionToken = activeSessionToken;
 
   let active = true;
-  const dispatchRaw = (raw: unknown, providedToken?: string | null): boolean => {
+  let authMismatchEmitted = false;
+  const emitAuthMismatchOnce = (reason: MobileBridgeAuthMismatchReason): void => {
+    if (authMismatchEmitted) return;
+    authMismatchEmitted = true;
+    postMobileCanvasMessage(
+      {
+        kind: "bridge_auth_mismatch",
+        protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+        reason,
+      },
+      resolveSinkForWindow(win, options?.sink),
+    );
+  };
+  const dispatchRaw = (
+    raw: unknown,
+    providedToken?: string | null,
+    fromTrustedMessageEvent = false,
+  ): boolean => {
     // A stale mount (unmounted/reloaded WebView) must ignore late host messages and acks.
     if (!active) return false;
+    const envelope = unwrapBridgeSessionEnvelope(raw);
+    const shouldSignalAuthMismatch =
+      fromTrustedMessageEvent &&
+      (envelope.hasTokenEnvelope || parseMobileHostMessage(envelope.payload) !== null);
     // Fail closed: a canvas without a mounted per-WebView session token rejects every message,
     // regardless of host UA, ReactNativeWebView presence, or webdriver flags.
-    if (!activeSessionToken) return false;
-    const envelope = unwrapBridgeSessionEnvelope(raw);
-    if ((providedToken ?? envelope.token) !== activeSessionToken) return false;
+    if (!activeSessionToken) {
+      if (shouldSignalAuthMismatch) emitAuthMismatchOnce("missing_session_token");
+      return false;
+    }
+    const candidateToken = providedToken ?? envelope.token;
+    if (candidateToken !== activeSessionToken) {
+      if (shouldSignalAuthMismatch) {
+        emitAuthMismatchOnce(
+          candidateToken === null ? "missing_session_token" : "token_mismatch",
+        );
+      }
+      return false;
+    }
     const parsed = parseMobileHostMessage(envelope.payload);
     if (!parsed) return false;
     if (parsed.kind === "rotate_session_token") {
@@ -303,12 +335,12 @@ export function registerMobileCanvasBridge(
   };
 
   const receive = (raw: unknown, providedToken?: string): boolean =>
-    dispatchRaw(raw, providedToken);
+    dispatchRaw(raw, providedToken, false);
 
   const handleMessageEvent = (event: Event): void => {
     const messageEvent = event as MessageEvent<unknown>;
     if (!win || !isTrustedCanvasMessageEvent(win, messageEvent)) return;
-    dispatchRaw(messageEvent.data);
+    dispatchRaw(messageEvent.data, undefined, true);
   };
 
   if (win) {
@@ -373,25 +405,52 @@ export function isTrustedCanvasMessageEvent(
   return event.origin === "null" || event.origin === "";
 }
 
-function unwrapBridgeSessionEnvelope(raw: unknown): { payload: unknown; token: string | null } {
+function resolveSinkForWindow(
+  win: Window | null | undefined,
+  explicitSink: MobileCanvasBridgeSink | null | undefined,
+): MobileCanvasBridgeSink | null {
+  if (explicitSink !== undefined) return explicitSink;
+  if (!win) return null;
+  const rnWebView = win.ReactNativeWebView;
+  if (typeof rnWebView?.postMessage !== "function") return null;
+  return {
+    postMessage: (payload: string): void => {
+      rnWebView.postMessage?.(payload);
+    },
+  };
+}
+
+function unwrapBridgeSessionEnvelope(raw: unknown): {
+  payload: unknown;
+  token: string | null;
+  hasTokenEnvelope: boolean;
+} {
   let candidate = raw;
   if (typeof candidate === "string") {
     try {
       candidate = JSON.parse(candidate) as unknown;
     } catch (error) {
-      if (error instanceof SyntaxError) return { payload: raw, token: null };
+      if (error instanceof SyntaxError) {
+        return { payload: raw, token: null, hasTokenEnvelope: false };
+      }
       throw error;
     }
   }
-  if (candidate && typeof candidate === "object" && MOBILE_BRIDGE_SESSION_TOKEN_FIELD in candidate) {
+  if (
+    candidate &&
+    typeof candidate === "object" &&
+    !Array.isArray(candidate) &&
+    MOBILE_BRIDGE_SESSION_TOKEN_FIELD in candidate
+  ) {
     const envelope = candidate as Record<string, unknown>;
     const token = envelope[MOBILE_BRIDGE_SESSION_TOKEN_FIELD];
     return {
       payload: envelope.message,
       token: typeof token === "string" && token.length > 0 ? token : null,
+      hasTokenEnvelope: true,
     };
   }
-  return { payload: candidate, token: null };
+  return { payload: candidate, token: null, hasTokenEnvelope: false };
 }
 
 export function clampMobileFontScale(fontScale: number | undefined): number {

@@ -500,6 +500,8 @@ export const mobileEnUS = {
     errorBoundaryDesc:
       "The editor canvas stopped responding. Your local draft is preserved — reload the editor.",
     reloadEditor: "Reload editor",
+    recoveryUnsavedBanner:
+      "Editor connection was interrupted. Your latest edits are cached locally but may not be saved yet — retry loading or copy a backup.",
   },
   connect: {
     title: "Connect to your Inkade server",

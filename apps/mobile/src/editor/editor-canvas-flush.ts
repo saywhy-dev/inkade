@@ -9,12 +9,18 @@ export interface CanvasFlushMessage {
   readonly requestId: string;
 }
 
+export interface CanvasFlushTimeoutInfo {
+  readonly requestId: string;
+  readonly reason?: string | undefined;
+}
+
 export interface CanvasFlushLedgerOptions {
   readonly send: (message: CanvasFlushMessage) => void;
   readonly timeoutMs?: number | undefined;
   readonly maxPending?: number | undefined;
   readonly schedule?: ((callback: () => void, delayMs: number) => number) | undefined;
   readonly cancel?: ((handle: number) => void) | undefined;
+  readonly onTimeout?: ((info: CanvasFlushTimeoutInfo) => void) | undefined;
 }
 
 export interface CanvasFlushLedger {
@@ -58,22 +64,30 @@ export function createCanvasFlushLedger(options: CanvasFlushLedgerOptions): Canv
   const pending = new Map<string, PendingFlush>();
   let sequence = 0;
 
-  const settle = (requestId: string, acked: boolean): void => {
+  const settle = (requestId: string, acked: boolean): boolean => {
     const entry = pending.get(requestId);
-    if (!entry) return;
+    if (!entry) return false;
     pending.delete(requestId);
     cancel(entry.timer);
     entry.resolve(acked);
+    return true;
   };
 
   return {
     request(reason?: string): Promise<boolean> {
       sequence += 1;
+      const normalizedReason = reason?.trim() || undefined;
       const requestId = `${toRequestIdSegment(reason)}_${sequence}`;
       const acked = new Promise<boolean>((resolve) => {
         pending.set(requestId, {
           resolve,
-          timer: schedule(() => settle(requestId, false), timeoutMs),
+          timer: schedule(() => {
+            if (!settle(requestId, false)) return;
+            options.onTimeout?.({
+              requestId,
+              ...(normalizedReason !== undefined ? { reason: normalizedReason } : {}),
+            });
+          }, timeoutMs),
         });
       });
       while (pending.size > maxPending) {

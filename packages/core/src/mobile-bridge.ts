@@ -46,6 +46,16 @@ export const MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH = 5 * 1024 * 1024;
 
 export const mobileBridgeSessionTokenSchema = z.string().min(16).max(256);
 
+export const MOBILE_BRIDGE_AUTH_MISMATCH_REASONS = [
+  "missing_session_token",
+  "token_mismatch",
+] as const;
+export type MobileBridgeAuthMismatchReason =
+  (typeof MOBILE_BRIDGE_AUTH_MISMATCH_REASONS)[number];
+export const mobileBridgeAuthMismatchReasonSchema = z.enum(
+  MOBILE_BRIDGE_AUTH_MISMATCH_REASONS,
+);
+
 const mobileBridgeHandshakeFields = {
   protocolVersion: z.literal(MOBILE_BRIDGE_PROTOCOL_VERSION),
   sessionToken: mobileBridgeSessionTokenSchema.optional(),
@@ -352,6 +362,13 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
     error: z.string().max(2000).optional(),
     protocolVersion: z.literal(MOBILE_BRIDGE_PROTOCOL_VERSION).optional(),
   }),
+  z
+    .object({
+      kind: z.literal("bridge_auth_mismatch"),
+      protocolVersion: z.literal(MOBILE_BRIDGE_PROTOCOL_VERSION).optional(),
+      reason: mobileBridgeAuthMismatchReasonSchema,
+    })
+    .strict(),
   z.object({
     kind: z.literal("runtime_error"),
     documentId: z.string().min(1),
