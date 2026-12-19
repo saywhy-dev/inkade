@@ -117,6 +117,7 @@ export const DOCUMENT_SUMMARY_MCP_FIELD_POLICY = {
   unreadAgentUpdate: "detailed",
   lastEditedByType: "detailed",
   trashedAt: "concise",
+  trashGeneration: "omitted:internal_trash_precondition",
   createdAt: "detailed",
   updatedAt: "concise",
 } satisfies Record<keyof DocumentSummary, McpFieldProjectionPolicy>;
@@ -147,6 +148,7 @@ export const DOCUMENT_READ_MCP_FIELD_POLICY = {
   unreadAgentUpdate: "detailed",
   lastEditedByType: "detailed",
   trashedAt: "concise",
+  trashGeneration: "omitted:internal_trash_precondition",
   createdAt: "detailed",
   updatedAt: "concise",
   contentMarkdown: "concise",

@@ -19,6 +19,7 @@ import {
   taskIdSchema,
   templateIdSchema,
   threadBindingIdSchema,
+  trashGenerationSchema,
   workflowStateIdSchema,
 } from "../ids.ts";
 import { normalizedTagSchema } from "../normalizers.ts";
@@ -495,6 +496,7 @@ const syncLifecycleTransitionParamsSchema = z
     annotationId: pdfAnnotationIdSchema.optional(),
     documentId: documentIdSchema.optional(),
     archived: z.boolean().optional(),
+    expectedTrashGeneration: trashGenerationSchema.optional(),
   })
   .strict();
 
@@ -566,6 +568,22 @@ function validateLifecycleParams(
       code: "custom",
       path: ["transitionParams"],
       message: "document_asset annotation delete requires transitionParams.annotationId and documentId",
+    });
+  }
+  const hasExpectedTrashGeneration = val.transitionParams?.expectedTrashGeneration !== undefined;
+  if (val.entityType === "document" && val.transition === "hard_delete") {
+    if (!val.transitionParams?.expectedTrashGeneration) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["transitionParams", "expectedTrashGeneration"],
+        message: "document hard_delete requires transitionParams.expectedTrashGeneration",
+      });
+    }
+  } else if (hasExpectedTrashGeneration) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["transitionParams", "expectedTrashGeneration"],
+      message: "transitionParams.expectedTrashGeneration is only allowed for document hard_delete",
     });
   }
 }

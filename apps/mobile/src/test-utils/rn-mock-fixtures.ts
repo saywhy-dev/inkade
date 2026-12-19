@@ -225,6 +225,7 @@ function buildDefaultDocuments(today: string): DocumentRecord[] {
       slug: "archived-legacy-draft",
       contentMarkdown: "Old draft ready for restore.",
       trashedAt: SEED_FIXED_ISO,
+      trashGeneration: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     }),
   ];
 }

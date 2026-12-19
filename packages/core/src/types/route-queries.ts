@@ -30,10 +30,15 @@ import {
   taskReminderIdSchema,
   templateIdSchema,
   threadBindingIdSchema,
+  trashGenerationSchema,
   wakeEventIdSchema,
   workflowStateIdSchema,
 } from "../ids.ts";
-import { coercedBooleanSchema, emptyStringToUndefined } from "../normalizers.ts";
+import {
+  coercedBooleanSchema,
+  emptyStringToUndefined,
+  httpQueryBooleanSchema,
+} from "../normalizers.ts";
 import { parseHttpQueryCsvItems } from "../normalizers-pure.ts";
 import { entityAttachmentRoleSchema } from "./attachment.ts";
 import { briefingRunStatusSchema } from "./briefing.ts";
@@ -84,9 +89,28 @@ export const listDocumentsQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
-export const deleteDocumentQuerySchema = z.object({
+export const deleteTaskQuerySchema = z.object({
   hard: optionalBooleanQuerySchema,
 });
+
+const softDeleteDocumentQuerySchema = z
+  .object({
+    hard: httpQueryBooleanSchema.pipe(z.literal(false)).optional(),
+    expectedTrashGeneration: z.never().optional(),
+  })
+  .strict();
+
+const hardDeleteDocumentQuerySchema = z
+  .object({
+    hard: httpQueryBooleanSchema.pipe(z.literal(true)),
+    expectedTrashGeneration: trashGenerationSchema,
+  })
+  .strict();
+
+export const deleteDocumentQuerySchema = z.union([
+  softDeleteDocumentQuerySchema,
+  hardDeleteDocumentQuerySchema,
+]);
 
 export const exportDocumentQuerySchema = z.object({
   format: z.enum(["markdown", "md", "docx"]).default("markdown"),

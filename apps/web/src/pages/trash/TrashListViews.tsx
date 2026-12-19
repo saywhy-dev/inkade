@@ -22,6 +22,7 @@ import { EntityContextMenu } from "../../features/shell/EntityContextMenu.tsx";
 import { buildTrashDocumentContextMenuEntries } from "../../features/shell/EntityContextMenus.tsx";
 import { ViewLoadErrorCard } from "../../features/shell/ViewLoadErrorCard.tsx";
 import { usePendingConfirm } from "../../lib/use-pending-confirm.ts";
+import { toTrashDeleteTarget, type TrashDeleteTarget } from "./trash-pagination.ts";
 
 export function TrashLoadingList(): React.ReactElement {
   return (
@@ -59,12 +60,13 @@ export interface TrashDocumentRowProps {
   readonly kindLabel: string;
   readonly isReadOnly: boolean;
   readonly canHardDelete: boolean;
+  readonly hardDeleteReady: boolean;
   readonly isRestoring: boolean;
   readonly isDeleting: boolean;
   readonly selected: boolean;
-  readonly onToggleSelected: (docId: DocumentId) => void;
+  readonly onToggleSelected: (doc: DocumentSummary) => void;
   readonly onRestore: (docId: DocumentId) => void;
-  readonly onHardDelete: (docId: DocumentId) => Promise<unknown> | void;
+  readonly onHardDelete: (target: TrashDeleteTarget) => Promise<unknown> | void;
   readonly onPreview?: ((doc: DocumentSummary) => void) | undefined;
 }
 
@@ -74,6 +76,7 @@ export function TrashDocumentRow({
   kindLabel,
   isReadOnly,
   canHardDelete,
+  hardDeleteReady,
   isRestoring,
   isDeleting,
   selected,
@@ -83,17 +86,25 @@ export function TrashDocumentRow({
   onPreview,
 }: TrashDocumentRowProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const hardDeleteConfirm = usePendingConfirm<DocumentId>(onHardDelete, {
+  const deleteTarget = toTrashDeleteTarget(doc);
+  const canRequestHardDelete = canHardDelete && hardDeleteReady && deleteTarget !== null;
+  const hardDeleteConfirm = usePendingConfirm<TrashDeleteTarget>(onHardDelete, {
     externalPending: isDeleting,
   });
+  const requestHardDelete = () => {
+    const snapshot = toTrashDeleteTarget(doc);
+    if (snapshot && hardDeleteReady) {
+      hardDeleteConfirm.requestOpen(snapshot);
+    }
+  };
   const contextMenuItems = buildTrashDocumentContextMenuEntries(
     {
       isReadOnly,
-      canHardDelete,
+      canHardDelete: canRequestHardDelete,
       isRestoring,
       isDeleting: hardDeleteConfirm.pending,
       onRestore: () => onRestore(doc.id),
-      onRequestHardDelete: () => hardDeleteConfirm.requestOpen(doc.id),
+      onRequestHardDelete: requestHardDelete,
     },
     t,
   );
@@ -111,7 +122,7 @@ export function TrashDocumentRow({
           checked={selected}
           className="mt-0.5"
           disabled={isReadOnly}
-          onCheckedChange={() => onToggleSelected(doc.id)}
+          onCheckedChange={() => onToggleSelected(doc)}
         />
         <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -167,8 +178,8 @@ export function TrashDocumentRow({
         ) : null}
         {!isReadOnly && canHardDelete ? (
           <Button
-            disabled={hardDeleteConfirm.pending || isRestoring}
-            onClick={() => hardDeleteConfirm.requestOpen(doc.id)}
+            disabled={hardDeleteConfirm.pending || isRestoring || !canRequestHardDelete}
+            onClick={requestHardDelete}
             size="sm"
             variant="destructive-outline"
           >
@@ -194,7 +205,9 @@ export function TrashDocumentRow({
         open={hardDeleteConfirm.open}
         pending={hardDeleteConfirm.pending}
         testId="trash-hard-delete-confirm"
-        title={t("trash.hardDeleteConfirmTitle", { title: doc.title })}
+        title={t("trash.hardDeleteConfirmTitle", {
+          title: hardDeleteConfirm.target ? hardDeleteConfirm.target.title : doc.title,
+        })}
       />
     </>
   );

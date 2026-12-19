@@ -259,7 +259,7 @@ function createDocumentRouteCommands(services: InkadeServices) {
     }),
 
     hardDelete: restWriteCommand<
-      { readonly documentId: DocumentRecord["id"] },
+      { readonly documentId: DocumentRecord["id"]; readonly expectedTrashGeneration: string },
       { readonly deleted: true; readonly id: DocumentRecord["id"] }
     >({
       kind: "document.hard_delete",
@@ -267,7 +267,12 @@ function createDocumentRouteCommands(services: InkadeServices) {
       mutatesSync: true,
       auditTarget: (input) => ({ documentId: input.documentId }),
       write: async (principal, input, execCtx) => {
-        await document.hardDeleteDocument(principal, input.documentId, execCtx);
+        await document.hardDeleteDocument(
+          principal,
+          input.documentId,
+          input.expectedTrashGeneration,
+          execCtx,
+        );
         return { deleted: true, id: input.documentId };
       },
     }),
@@ -580,15 +585,15 @@ function registerDocumentCrudRoutes(
     validateContractParam(DELETE_DOCUMENT_ENDPOINT, documentIdParamSchema),
     validateContractQuery(DELETE_DOCUMENT_ENDPOINT, deleteDocumentQuerySchema),
     async (c) => {
-      const { hard } = c.req.valid("query");
+      const query = c.req.valid("query");
       const { id } = c.req.valid("param");
       const principal = c.get("principal");
       const execCtx = c.get("execCtx");
-      if (hard) {
+      if (query.hard === true) {
         const result = await commandPipeline.run(
           commands.hardDelete,
           principal,
-          { documentId: id },
+          { documentId: id, expectedTrashGeneration: query.expectedTrashGeneration },
           execCtx,
         );
         return contractJson(c, DELETE_DOCUMENT_ENDPOINT, result);

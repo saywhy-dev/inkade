@@ -498,7 +498,10 @@ async function runJourney4IsolationAndHotUpdate(
   let hardDeleteBlocked = false;
   try {
     const writeAgentSdk = createInkadeClient({ baseUrl, token: agentToken });
-    await writeAgentSdk.documents.delete(reportDocumentId, { hard: true });
+    await writeAgentSdk.documents.delete(reportDocumentId, {
+      hard: true,
+      expectedTrashGeneration: crypto.randomUUID(),
+    });
   } catch (err: unknown) {
     if ((err as { code?: string }).code === "HARD_DELETE_BLOCKED") hardDeleteBlocked = true;
   }

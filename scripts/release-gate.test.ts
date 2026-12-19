@@ -76,6 +76,11 @@ describe("release behavior evidence", () => {
       expect(evidence.control).toBe(true);
       const checkResult = record(evidence.checks)[key];
       expect(typeof checkResult).toBe("boolean");
+      if (id === "#3") {
+        expect(row?.surface).toBe("http + web-dom (not real browser)");
+        expect(record(evidence.checks).confirmedPurge).toBe(true);
+        expect(record(evidence.checks).selectionCleared).toBe(true);
+      }
       if (!checkResult && report.stable) expect(row?.status).toBe("FAIL");
       if (!report.stable) expect(row?.status).toBe("BLOCKED");
     }
@@ -94,5 +99,86 @@ describe("release behavior evidence", () => {
     expect(assessEvidence(undefined, required, true)).toBe("BLOCKED");
     expect(assessEvidence(full, [], true)).toBe("BLOCKED");
     expect(assessEvidence({control: true, checks: {readBack: true, isolation: true, extra: false}}, required, true)).toBe("FAIL");
+  });
+
+  test("web selection JUnit parser and merger reject fake greens and never mask HTTP negatives", async () => {
+    const {
+      assessEvidence,
+      mergeWebSelectionEvidence,
+      parseWebSelectionJunit,
+      WEB_SELECTION_TEST_FILE,
+      WEB_SELECTION_TEST_NAME,
+    } = await import("./check-release-gate.ts");
+    const validXml = `<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="1" assertions="12" failures="0" skipped="0" time="1.2">
+  <testsuite name="${WEB_SELECTION_TEST_FILE}" file="${WEB_SELECTION_TEST_FILE}" tests="1" assertions="12" failures="0" skipped="0" time="1.2">
+    <testcase name="${WEB_SELECTION_TEST_NAME}" file="${WEB_SELECTION_TEST_FILE}" assertions="12" time="1.1" />
+  </testsuite>
+</testsuites>`;
+    expect(parseWebSelectionJunit(validXml)).toMatchObject({ status: "PASS", tests: 1, assertions: 12 });
+    const filteredXml = `<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="2" assertions="8" failures="0" skipped="1" time="1.2">
+  <testsuite name="${WEB_SELECTION_TEST_FILE}" file="${WEB_SELECTION_TEST_FILE}" tests="2" assertions="8" failures="0" skipped="1" time="1.2">
+    <testcase name="sibling filtered" file="${WEB_SELECTION_TEST_FILE}" assertions="0" time="0"><skipped /></testcase>
+    <testcase name="${WEB_SELECTION_TEST_NAME}" file="${WEB_SELECTION_TEST_FILE}" assertions="8" time="1.1" />
+  </testsuite>
+</testsuites>`;
+    expect(parseWebSelectionJunit(filteredXml)).toMatchObject({ status: "PASS", tests: 2, assertions: 8, skipped: 1 });
+    expect(parseWebSelectionJunit(filteredXml.replace("<skipped />", "")).status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(filteredXml.replace("skipped=\"1\"", "skipped=\"2\"").replace("assertions=\"8\" time=\"1.1\" />", "assertions=\"0\" time=\"0\"><skipped /></testcase>")).status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit("").status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit("not xml").status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(validXml.replaceAll('tests="1"', 'tests="0"')).status).toBe("BLOCKED");
+    expect(
+      parseWebSelectionJunit(
+        validXml.replace(
+          "/>",
+          `/><testcase name="${WEB_SELECTION_TEST_NAME}" file="${WEB_SELECTION_TEST_FILE}" assertions="1" time="0.1" />`,
+        ).replace('tests="1"', 'tests="2"'),
+      ).status,
+    ).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(validXml.replace(WEB_SELECTION_TEST_NAME, "wrong test")).status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(validXml.replace(`file="${WEB_SELECTION_TEST_FILE}"`, 'file="other.test.tsx"').replace(`file="${WEB_SELECTION_TEST_FILE}"`, 'file="other.test.tsx"')).status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(validXml.replaceAll('assertions="12"', 'assertions="0"')).status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(validXml.replace('skipped="0"', 'skipped="1"')).status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(validXml.replace("/>", "><skipped/></testcase>")).status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(validXml.replace("/>", "><error message=\"crash\"/></testcase>")).status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(validXml.replace('failures="0"', 'failures="1"').replace("/>", "><failure>boom</failure></testcase>")).status).toBe("FAIL");
+
+    const required = ["restoredSurvives", "newTrashGenerationSurvives", "selectionCleared", "attachmentsIntact", "confirmedPurge"];
+    const serverPass = {
+      control: true,
+      checks: {
+        restoredSurvives: true,
+        newTrashGenerationSurvives: true,
+        attachmentsIntact: true,
+        confirmedPurge: true,
+      },
+    };
+    const serverFail = {
+      control: true,
+      checks: {
+        restoredSurvives: false,
+        newTrashGenerationSurvives: true,
+        attachmentsIntact: true,
+        confirmedPurge: true,
+      },
+    };
+    expect(parseWebSelectionJunit(validXml.slice(0, validXml.indexOf("</testsuite>"))).status).toBe("BLOCKED");
+    expect(parseWebSelectionJunit(validXml.replaceAll(` file="${WEB_SELECTION_TEST_FILE}"`, "")).status).toBe("BLOCKED");
+    const blockedWeb = { status: "BLOCKED" as const, reason: "timeout", rawXml: null, exitCode: null };
+    const failedWeb = { status: "FAIL" as const, reason: "web-selection-assertion-failed", rawXml: "<xml/>", exitCode: 1 };
+    const passedWeb = { status: "PASS" as const, rawXml: validXml, exitCode: 0 };
+
+    expect(assessEvidence(mergeWebSelectionEvidence(serverPass, passedWeb), required, true)).toBe("PASS");
+    const negative = { ...serverPass, checks: { ...serverPass.checks, selectionCleared: false } };
+    expect(assessEvidence(mergeWebSelectionEvidence(negative, passedWeb), required, true)).toBe("FAIL");
+    const forgedWeb = { ...serverPass, checks: { ...serverPass.checks, selectionCleared: true } };
+    expect(assessEvidence(mergeWebSelectionEvidence(forgedWeb, blockedWeb), required, true)).toBe("BLOCKED");
+    expect(assessEvidence(mergeWebSelectionEvidence(serverPass, blockedWeb), required, true)).toBe("BLOCKED");
+    expect(assessEvidence(mergeWebSelectionEvidence(serverPass, failedWeb), required, true)).toBe("FAIL");
+    expect(assessEvidence(mergeWebSelectionEvidence(serverFail, blockedWeb), required, true)).toBe("FAIL");
+    expect(assessEvidence(mergeWebSelectionEvidence(serverFail, passedWeb), required, true)).toBe("FAIL");
+    expect(assessEvidence(mergeWebSelectionEvidence(undefined, passedWeb), required, true)).toBe("BLOCKED");
   });
 });

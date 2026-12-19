@@ -84,6 +84,7 @@ export interface DocumentSummaryBase {
   readonly unreadAgentUpdate: boolean;
   readonly lastEditedByType: ActorType;
   readonly trashedAt: string | null;
+  readonly trashGeneration?: string | undefined;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

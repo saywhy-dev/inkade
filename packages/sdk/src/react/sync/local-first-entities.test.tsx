@@ -5181,6 +5181,18 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     expect(tagRes.document?.tags).toEqual(["base", "urgent"]);
     expect(enqueuedOps).toEqual([{ expectedVersion: 1, addTags: ["urgent"] }]);
 
+    // An unrelated dead letter must not block a settled follow-up or its remove-only projection.
+    await act(async () => {
+      const removed = await hook.mutateAsync({
+        documentId: targetDoc.id,
+        removeTags: ["base"],
+        expectedVersion: 1,
+        followUpMutationId: "mut_already_settled",
+      });
+      expect(removed.document?.tags).toEqual(["urgent"]);
+    });
+    expect(enqueuedOps.at(-1)?.expectedVersion).toBe(2);
+
     // 2. When enqueue hits 409 and authoritative fetch fails, cache must roll back instead of keeping speculative title
     throwConflictOnEnqueue = true;
     let conflictErr: unknown = null;

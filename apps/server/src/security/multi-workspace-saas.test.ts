@@ -528,7 +528,7 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
 
     // Editor hard_delete is blocked
     const editorHardDelete = await bob.fetch(
-      `${baseUrl}/api/v1/documents/${editorDoc.id}?hard=true`,
+      `${baseUrl}/api/v1/documents/${editorDoc.id}?hard=true&expectedTrashGeneration=${crypto.randomUUID()}`,
       { method: "DELETE", headers: { "x-inkade-workspace": createdWs.workspaceId } },
     );
     expect(editorHardDelete.status).toBe(403);

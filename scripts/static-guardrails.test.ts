@@ -3224,14 +3224,18 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
   });
 
   test("mutation tiers and zeroMutantContract enforce >=85% new core floors, allow declared 0-mutant contracts, and reject uncontracted 0-mutant targets", async () => {
-    expect(DEFAULT_MUTATION_TARGETS).toHaveLength(395);
+    expect(DEFAULT_MUTATION_TARGETS).toHaveLength(396);
     const active = DEFAULT_MUTATION_TARGETS.filter((t) => !t.retired);
-    expect(active).toHaveLength(385);
-    for (const file of ["apps/server/src/routes/v1/sync.ts", "apps/server/src/services/sync/sync-blob-store.ts"]) {
-      const staging = active.find((target) => target.file === file);
-      expect(staging?.tier).toBe("core");
-      expect(staging?.minKillRatePct).toBeGreaterThanOrEqual(85);
-      expect(staging?.zeroMutantContract).toBeUndefined();
+    expect(active).toHaveLength(386);
+    for (const file of [
+      "apps/server/src/routes/v1/tasks.ts",
+      "apps/server/src/routes/v1/sync.ts",
+      "apps/server/src/services/sync/sync-blob-store.ts",
+    ]) {
+      const target = active.find((entry) => entry.file === file);
+      expect(target?.tier).toBe("core");
+      expect(target?.minKillRatePct).toBeGreaterThanOrEqual(85);
+      expect(target?.zeroMutantContract).toBeUndefined();
     }
     for (const target of active) {
       expect(target.tier === "core" || target.tier === "advisory").toBe(true);

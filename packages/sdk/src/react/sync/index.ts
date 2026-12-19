@@ -5,13 +5,17 @@ export {
   type ActiveEditorRebaseResult,
 } from "./sync-engine-store.ts";
 export {
+  readPendingDocumentLifecycleIds,
+  usePendingDocumentLifecycle,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncDiagnostics,
   useSyncMergeReviews,
   useDocumentOutboxState,
   type OutboxListHookState,
+  type PendingDocumentLifecycleSets,
   type UseDocumentOutboxStateResult,
+  type UsePendingDocumentLifecycleResult,
   type UseSyncConflictsResult,
   type UseSyncDeadLettersResult,
   type UseSyncDiagnosticsResult,

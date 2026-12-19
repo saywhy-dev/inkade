@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { apiJson, expect, test, uniqueSuffix } from "./fixtures.ts";
+import { apiJson, expect, hardDeleteDocumentViaTrash, test, uniqueSuffix } from "./fixtures.ts";
 import { expectZeroHorizontalOverflow, waitForTwoFrames } from "./helpers/ui.ts";
 
 interface CreatedDocBody {
@@ -579,9 +579,7 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     const scaleDocIds: string[] = [];
     seeder.onCleanup(async () => {
       await batchExecute(scaleDocIds, 25, async (id) => {
-        await apiJson(request, "DELETE", `/api/v1/documents/${encodeURIComponent(id)}?hard=true`).catch(
-          () => undefined,
-        );
+        await hardDeleteDocumentViaTrash(request, id);
       });
     });
 

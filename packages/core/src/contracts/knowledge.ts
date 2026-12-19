@@ -119,9 +119,9 @@ export interface ListRevisionsQueryInput {
   readonly offset?: number | undefined;
 }
 
-export interface DeleteDocumentQueryInput {
-  readonly hard?: boolean | undefined;
-}
+export type DeleteDocumentQueryInput =
+  | { readonly hard?: false | undefined; readonly expectedTrashGeneration?: undefined }
+  | { readonly hard: true; readonly expectedTrashGeneration: string };
 
 interface DocumentGraphQueryInput {
   readonly depth?: number | undefined;

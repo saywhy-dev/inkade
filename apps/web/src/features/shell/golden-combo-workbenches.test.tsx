@@ -564,6 +564,7 @@ describe("Golden Combo non-library workbenches default to URL SidePeek", () => {
         <TrashDocumentRow
           canHardDelete
           doc={{ ...doc, trashedAt: WEB_TEST_ISO }}
+          hardDeleteReady={false}
           isDeleting={false}
           isReadOnly={false}
           isRestoring={false}

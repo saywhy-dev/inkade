@@ -702,7 +702,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       {
         name: "DELETE allowed clip hard_delete (denyHardDelete)",
         method: "DELETE",
-        path: `/api/v1/documents/${allowedClip.id}?hard=true`,
+        path: `/api/v1/documents/${allowedClip.id}?hard=true&expectedTrashGeneration=${crypto.randomUUID()}`,
         actors: ALL_ACTORS,
       },
       {
@@ -3777,7 +3777,13 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         todayDate,
       );
       if (seededDailyId) {
-        await instance.services.document.hardDeleteDocument(ownerPrincipal, seededDailyId);
+        const trashedDaily = await instance.services.document.trashDocument(ownerPrincipal, seededDailyId);
+        if (!trashedDaily.trashGeneration) throw new Error("Missing trashGeneration");
+        await instance.services.document.hardDeleteDocument(
+          ownerPrincipal,
+          seededDailyId,
+          trashedDaily.trashGeneration,
+        );
       }
       expect(
         await instance.kernel.proseTree.findActiveDailyDocumentId(DEFAULT_WORKSPACE_ID, todayDate),

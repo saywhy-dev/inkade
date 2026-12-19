@@ -1,5 +1,5 @@
-import { asAttachmentId } from "@inkade/core";
-import type { DocumentId, DocumentRecord, WorkspaceId } from "@inkade/core";
+import { InkadeError, trashGenerationSchema } from "@inkade/core";
+import type { AttachmentId, DocumentId, DocumentRecord, WorkspaceId } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { loadAuthorizedDocument, resolvePrincipalActorKey } from "../scope-guard.ts";
@@ -99,14 +99,15 @@ export async function restoreDocumentOp(
   return restored;
 }
 
+const ORPHAN_CANDIDATE_CHUNK_SIZE = 200;
+
 export function purgeDocumentWithinTxOp(
   deps: Pick<DocumentServiceDeps, "kernel">,
   workspaceId: WorkspaceId,
   documentId: DocumentId,
 ): Promise<PurgedDocumentResources> {
   return deps.kernel.tx.runInTx(async () => {
-    const storageKeys = new Set<string>();
-    const attachmentIds = new Set<string>();
+    const candidateIdSet = new Set<AttachmentId>();
     const linkedAsset = await deps.kernel.blob.getDocumentAssetByDocumentId(
       workspaceId,
       documentId,
@@ -117,46 +118,20 @@ export function purgeDocumentWithinTxOp(
     });
 
     for (const att of attached) {
-      attachmentIds.add(att.id);
-      storageKeys.add(att.storageKey);
+      candidateIdSet.add(att.id);
     }
     if (linkedAsset) {
       await deps.kernel.searchRag.deleteFtsByEntityKeyPrefix(`pdf:${linkedAsset.id}:`);
-      if (!attachmentIds.has(linkedAsset.attachmentId)) {
+      if (!candidateIdSet.has(linkedAsset.attachmentId)) {
         const assetAttachment = await deps.kernel.blob.getAttachmentById(
           workspaceId,
           linkedAsset.attachmentId,
         );
         if (assetAttachment) {
-          attachmentIds.add(assetAttachment.id);
-          storageKeys.add(assetAttachment.storageKey);
+          candidateIdSet.add(assetAttachment.id);
         }
       }
       await deps.kernel.blob.deleteDocumentAsset(workspaceId, linkedAsset.id);
-    }
-
-    const releasableStorageKeys = new Set<string>();
-    for (const attachmentId of attachmentIds) {
-      const deleted = await deps.kernel.blob.deleteAttachment(
-        workspaceId,
-        asAttachmentId(attachmentId),
-      );
-      if (deleted.releasableStorageKey !== null) {
-        releasableStorageKeys.add(deleted.releasableStorageKey);
-      }
-    }
-
-    // Durable unlink intent: recorded inside the purge transaction so a crash before the
-    // post-commit disk unlink is drained on next startup instead of leaking orphan bytes.
-    const unlinkIntentAt = new Date().toISOString();
-    for (const storageKey of releasableStorageKeys) {
-      await deps.kernel.blob.recordPendingBlobUnlink(
-        workspaceId,
-        storageKey,
-        storageKey,
-        unlinkIntentAt,
-        null,
-      );
     }
 
     await deps.kernel.searchRag.deleteEntityChunks(workspaceId, {
@@ -166,10 +141,39 @@ export function purgeDocumentWithinTxOp(
     await deps.kernel.searchRag.deleteEntitySearchIndex("document", documentId);
     await deps.kernel.proseTree.hardDeleteDocument(workspaceId, documentId);
 
+    const nowIso = new Date().toISOString();
+    const candidateIds = [...candidateIdSet];
+    const releasableStorageKeys = new Set<string>();
+    for (let i = 0; i < candidateIds.length; i += ORPHAN_CANDIDATE_CHUNK_SIZE) {
+      const chunk = candidateIds.slice(i, i + ORPHAN_CANDIDATE_CHUNK_SIZE);
+      const reclaimed = await deps.kernel.blob.reclaimOrphanCandidates(workspaceId, nowIso, chunk);
+      const reclaimedAttachments = reclaimed.reclaimed !== undefined ? reclaimed.reclaimed : reclaimed;
+      for (const attachment of reclaimedAttachments) {
+        await deps.kernel.searchRag.deleteFtsByEntityKeyPrefix(`att:${attachment.id}:`);
+      }
+      if (reclaimed.releasableStorageKeys !== undefined) {
+        for (const storageKey of reclaimed.releasableStorageKeys) {
+          releasableStorageKeys.add(storageKey);
+        }
+      }
+    }
+
+    // Durable unlink intent: recorded inside the purge transaction so a crash before the
+    // post-commit disk unlink is drained on next startup instead of leaking orphan bytes.
+    for (const storageKey of releasableStorageKeys) {
+      await deps.kernel.blob.recordPendingBlobUnlink(
+        workspaceId,
+        storageKey,
+        storageKey,
+        nowIso,
+        null,
+      );
+    }
+
     return {
       workspaceId,
       documentId,
-      storageKeys: [...storageKeys],
+      storageKeys: [...releasableStorageKeys],
     };
   });
 }
@@ -193,32 +197,51 @@ export async function hardDeleteDocumentOp(
   deps: DocumentServiceDeps,
   principal: Principal,
   documentId: DocumentId,
+  expectedTrashGeneration: string,
   ctx?: ExecutionContext,
 ): Promise<void> {
-  const { doc: current } = await loadAuthorizedDocument(
-    deps.kernel,
-    principal,
-    documentId,
-    "hard_delete",
-    { allowTrashed: true },
-  );
+  const parsedGeneration = trashGenerationSchema.safeParse(expectedTrashGeneration);
+  if (!parsedGeneration.success) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "A valid UUID expectedTrashGeneration is required for permanent document deletion",
+    );
+  }
+  const expectedGen = parsedGeneration.data;
 
-  const purged = await deps.kernel.tx.runInTx(async () => {
+  const { doc: current, purged } = await deps.kernel.tx.runInTx(async () => {
+    const { doc } = await loadAuthorizedDocument(
+      deps.kernel,
+      principal,
+      documentId,
+      "hard_delete",
+      { allowTrashed: true },
+    );
+    if (
+      doc.trashedAt === null ||
+      !doc.trashGeneration ||
+      doc.trashGeneration !== expectedGen
+    ) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Document "${documentId}" trash generation mismatch or document is no longer in trash`,
+      );
+    }
     const resources = await purgeDocumentWithinTxOp(deps, principal.workspaceId, documentId);
     await deps.auditService?.captureOrRecord(
       principal,
       {
-        spaceId: current.spaceId,
-        documentId: current.id,
+        spaceId: doc.spaceId,
+        documentId: doc.id,
         reversible: false,
         irreversibleReason: "Permanent hard deletion cannot be undone",
-        summary: `Hard-deleted "${current.title}"`,
+        summary: `Hard-deleted "${doc.title}"`,
         fallbackAction: "document.hard_delete",
-        fallbackResource: `document:${current.id}`,
+        fallbackResource: `document:${doc.id}`,
       },
       ctx,
     );
-    return resources;
+    return { doc, purged: resources };
   });
 
   // Disk unlinks and Orama eviction are unrecoverable: a rollback of this command must leave zero

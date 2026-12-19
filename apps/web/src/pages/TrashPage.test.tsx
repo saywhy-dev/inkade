@@ -9,6 +9,9 @@ import {
 } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { SyncEngineProvider } from "@inkade/sdk/react";
+import { createSdkSyncTransport, MemoryOutboxStore, MemoryReplicaStore, SyncEngine } from "@inkade/sync-engine";
+import { TRASH_QUERY_KEY } from "./trash/trash-pagination.ts";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -335,7 +338,10 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
 
   it("opens unified right-click EntityContextMenu on trash rows with Restore and Hard Delete danger tone", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    const doc1 = makeTrashedDoc("doc_ctx_trash_1", "Trash Menu Target");
+    const doc1 = {
+      ...makeTrashedDoc("doc_ctx_trash_1", "Trash Menu Target"),
+      trashGeneration: "9a3f9490-0eb4-4085-aa26-bcfa77b25116",
+    };
     let restoredId: string | null = null;
     const { client } = createStatefulTrashClient({
       initialDocs: [doc1],
@@ -382,6 +388,69 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
       await handle.unmount();
     }
   });
+  it("pending restore clears the trash row and selection despite a stale remote page", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const first = { ...makeTrashedDoc("doc_restore_pending_1", "Restore pending"),
+      trashGeneration: "10a3f949-0eb4-4085-aa26-bcfa77b25116" };
+    const other = { ...makeTrashedDoc("doc_restore_pending_2", "Keep this row"),
+      trashGeneration: "388d37dc-927e-42fa-9b6a-b1d136b64252" };
+    const { client, serverDocs } = createStatefulTrashClient({ initialDocs: [first, other], pageSize: 10 });
+    const namespace = "ns_trash_pending";
+    const outboxStore = new MemoryOutboxStore(namespace);
+    const replicaStore = new MemoryReplicaStore(namespace);
+    // Online reads, no push worker: the server still returns the old generation after enqueue.
+    const engine = new SyncEngine({
+      namespace, replicaStore, outboxStore, initialOnline: true, transport: createSdkSyncTransport(client),
+    });
+    const queryClient = makeTrashQueryClient();
+    const { container } = harness;
+    const page = (key: string) => (
+      <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+        <TrashPage key={key} />
+      </SyncEngineProvider>
+    );
+    const handle = await renderWithApp(page("initial"), { container, client, queryClient });
+    const row = () => container.querySelector(`[data-testid="trash-row-${first.id}"]`);
+    const selected = () => container.textContent?.includes("Restore selected") === true;
+    try {
+      await waitForCondition(() => row() !== null, { label: "pending restore fixture" });
+      const checkbox = row()?.querySelector<HTMLElement>('[role="checkbox"]');
+      if (!checkbox) throw new Error("Missing row checkbox");
+      act(() => checkbox.click());
+      await waitForCondition(selected, { label: "restore target selected" });
+      const restore = [...(row()?.querySelectorAll("button") ?? [])].find((button) => button.textContent?.trim() === t("common.restore"));
+      if (!restore) throw new Error("Missing row restore");
+      expect(queryClient.getQueryData(inkadeQueryKeys.document(first.id))).toBeUndefined();
+      expect(await replicaStore.getEntity("document", first.id)).toBeNull();
+      await act(async () => {
+        restore.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => queryClient.isMutating() === 0, { label: "local restore settled" });
+      const queued = await outboxStore.listMutations();
+      expect(queued).toHaveLength(1);
+      expect(queued[0]?.op).toMatchObject({
+        op: "object.lifecycle", entityType: "document", entityId: first.id, transition: "restore",
+      });
+      await waitForCondition(() => !row() && !selected(), { label: "restore clears row and selection" });
+      serverDocs[1] = { ...other, title: "Still visible after refetch" };
+      await handle.rerender(page("remount"));
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: TRASH_QUERY_KEY });
+      });
+      await waitForCondition(() => container.textContent?.includes("Still visible after refetch") === true,
+        { label: "stale page reached the UI" });
+      expect(serverDocs[0]).toEqual(first);
+      expect(row()).toBeNull();
+      expect(selected()).toBe(false);
+      expect(await outboxStore.listMutations()).toHaveLength(1);
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+      await engine.stop();
+    }
+  });
+
   it("bulk-selects trashed documents and restores them through the local-first path", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const doc1 = makeTrashedDoc("doc_bulk_1", "Bulk One");

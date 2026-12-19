@@ -2,6 +2,7 @@ import {
   apiJson,
   expect,
   getTodayLocalDate,
+  hardDeleteDocumentViaTrash,
   MOD_KEY,
   test,
   uniqueSuffix,
@@ -428,8 +429,8 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
           tasks: { viewMode: "list", boardGroupBy: "schedule" },
         },
       });
-      await apiJson(request, "DELETE", `/api/v1/documents/${docAId}?hard=true`);
-      await apiJson(request, "DELETE", `/api/v1/documents/${docBId}?hard=true`);
+      await hardDeleteDocumentViaTrash(request, docAId);
+      await hardDeleteDocumentViaTrash(request, docBId);
     }
   });
 
@@ -576,7 +577,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
 
       expect(pageErrors).toEqual([]);
     } finally {
-      await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`);
+      await hardDeleteDocumentViaTrash(request, docId);
     }
   });
 
@@ -765,15 +766,9 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await apiJson(request, "DELETE", `/api/v1/thread-bindings/${b2.body.binding.id}`).catch(
         () => undefined,
       );
-      await apiJson(request, "DELETE", `/api/v1/documents/${clipId}?hard=true`).catch(
-        () => undefined,
-      );
-      await apiJson(request, "DELETE", `/api/v1/documents/${articleId}?hard=true`).catch(
-        () => undefined,
-      );
-      await apiJson(request, "DELETE", `/api/v1/documents/${hostDocId}?hard=true`).catch(
-        () => undefined,
-      );
+      await hardDeleteDocumentViaTrash(request, clipId);
+      await hardDeleteDocumentViaTrash(request, articleId);
+      await hardDeleteDocumentViaTrash(request, hostDocId);
     }
   });
 
@@ -965,12 +960,8 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await apiJson(request, "DELETE", `/api/v1/thread-bindings/${bindingId}`).catch(
         () => undefined,
       );
-      await apiJson(request, "DELETE", `/api/v1/documents/${clipId}?hard=true`).catch(
-        () => undefined,
-      );
-      await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`).catch(
-        () => undefined,
-      );
+      await hardDeleteDocumentViaTrash(request, clipId);
+      await hardDeleteDocumentViaTrash(request, docId);
     }
   });
 
@@ -1097,12 +1088,8 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
           },
         },
       }).catch(() => undefined);
-      await apiJson(request, "DELETE", `/api/v1/documents/${clipId}?hard=true`).catch(
-        () => undefined,
-      );
-      await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`).catch(
-        () => undefined,
-      );
+      await hardDeleteDocumentViaTrash(request, clipId);
+      await hardDeleteDocumentViaTrash(request, docId);
     }
   });
 
@@ -1215,9 +1202,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         expect(dailyStack!.sectionBorders, `${viewport.width}px daily duplicate section hairline`).toBe(0);
       }
     } finally {
-      await apiJson(request, "DELETE", `/api/v1/documents/${clipRes.body.document.id}?hard=true`).catch(
-        () => undefined,
-      );
+      await hardDeleteDocumentViaTrash(request, clipRes.body.document.id);
       await apiJson(request, "DELETE", `/api/v1/tasks/${focusRes.body.task.id}?hard=true`).catch(
         () => undefined,
       );
@@ -1634,12 +1619,8 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await apiJson(request, "DELETE", `/api/v1/tasks/${craftTaskId}?hard=true`).catch(
         () => undefined,
       );
-      await apiJson(request, "DELETE", `/api/v1/documents/${articleDocId}?hard=true`).catch(
-        () => undefined,
-      );
-      await apiJson(request, "DELETE", `/api/v1/documents/${targetDocId}?hard=true`).catch(
-        () => undefined,
-      );
+      await hardDeleteDocumentViaTrash(request, articleDocId);
+      await hardDeleteDocumentViaTrash(request, targetDocId);
     }
   });
 

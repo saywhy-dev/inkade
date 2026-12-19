@@ -127,9 +127,7 @@ export const listDocumentsQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
-export const deleteDocumentQuerySchema = z.object({
-  hard: httpQueryBooleanSchema.optional(),
-});
+export { deleteDocumentQuerySchema } from "../types/route-queries.ts";
 
 export const exportDocumentQuerySchema = z.object({
   format: z.enum(["markdown", "md", "docx"]).default("markdown"),

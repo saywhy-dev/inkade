@@ -6,15 +6,18 @@ import type {
   DocumentId,
   DocumentRecord,
 } from "@inkade/core";
-import type { AttestDocumentInput, LinkDocumentTargetResponse } from "@inkade/core/contracts";
+import type {
+  AttestDocumentInput,
+  DeleteDocumentQueryInput,
+  LinkDocumentTargetResponse,
+} from "@inkade/core/contracts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
 
-export interface DeleteDocumentMutationVariables {
+export type DeleteDocumentMutationVariables = {
   readonly documentId: DocumentId;
-  readonly hard?: boolean | undefined;
-}
+} & DeleteDocumentQueryInput;
 
 export interface RollbackAuditBatchVariables {
   readonly batchId: AuditBatchId;
@@ -56,7 +59,8 @@ export function useDeleteDocumentMutation(
 > {
   return useInkadeMutation(
     {
-      mutationFn: (client, { documentId, hard }) => client.documents.delete(documentId, { hard }),
+      mutationFn: (client, { documentId, ...options }) =>
+        client.documents.delete(documentId, options),
       onSuccessInvalidate: ({ variables, queryClient }) =>
         inkadeInvalidations.documentChanged(queryClient, { documentId: variables.documentId }),
     },

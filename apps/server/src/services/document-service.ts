@@ -164,8 +164,13 @@ export class DocumentService {
     return cleanupPurgedResourcesAfterCommitOp(this.deps, purgedList);
   }
 
-  hardDeleteDocument(principal: Principal, documentId: DocumentId, ctx?: ExecutionContext): Promise<void> {
-    return hardDeleteDocumentOp(this.deps, principal, documentId, ctx);
+  hardDeleteDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    expectedTrashGeneration: string,
+    ctx?: ExecutionContext,
+  ): Promise<void> {
+    return hardDeleteDocumentOp(this.deps, principal, documentId, expectedTrashGeneration, ctx);
   }
 
   markAgentUpdateRead(principal: Principal, documentId: DocumentId, ctx?: ExecutionContext): Promise<DocumentRecord> {

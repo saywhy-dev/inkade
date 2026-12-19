@@ -334,10 +334,16 @@ describe("Inkade Server & SDK Integration", () => {
     expect(manifestJson).not.toContain('"slug": "projects"');
 
     // Hard delete is blocked by denyHardDelete: true.
-    await expectRejectsMatch(agentSdk.documents.delete(publicDoc.id, { hard: true }), {
-      status: 403,
-      code: "HARD_DELETE_BLOCKED",
-    });
+    await expectRejectsMatch(
+      agentSdk.documents.delete(publicDoc.id, {
+        hard: true,
+        expectedTrashGeneration: crypto.randomUUID(),
+      }),
+      {
+        status: 403,
+        code: "HARD_DELETE_BLOCKED",
+      },
+    );
 
     // Soft delete (trash) works, and admin can restore.
     const trashed = await agentSdk.documents.trash(publicDoc.id);

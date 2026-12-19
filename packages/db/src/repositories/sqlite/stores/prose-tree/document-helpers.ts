@@ -51,6 +51,7 @@ export const DOCUMENT_SUMMARY_COLUMNS = {
   unreadAgentUpdate: documents.unreadAgentUpdate,
   lastEditedByType: documents.lastEditedByType,
   trashedAt: documents.trashedAt,
+  trashGeneration: documents.trashGeneration,
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
 } as const;

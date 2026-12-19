@@ -131,6 +131,7 @@ function dispatchOperation(
       aliasKey,
       op as SyncDocumentOp,
       stagedBody,
+      execCtx,
     );
   }
   if (serverGroup === "outline") {

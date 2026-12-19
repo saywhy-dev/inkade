@@ -225,6 +225,95 @@ export interface UseSyncDiagnosticsResult extends OutboxListHookState {
 
 const MAX_REACTIVE_DIAGNOSTICS = 50;
 
+const PENDING_OUTBOX_STATUSES = ["pending", "in_flight", "blocked_by_dependency"] as const;
+
+export interface PendingDocumentLifecycleSets {
+  readonly pendingRestoreIds: ReadonlySet<DocumentId>;
+}
+
+/**
+ * Reads all unsettled document restore transitions from the outbox without per-row scans or
+ * permanent masking after settlement. Any unsettled restore keeps the document blocked even if a
+ * later trash transition is also queued against the same document ID.
+ */
+export async function readPendingDocumentLifecycleIds(
+  outboxStore: LocalOutboxStore,
+): Promise<PendingDocumentLifecycleSets> {
+  const pending = await outboxStore.listMutations({ status: PENDING_OUTBOX_STATUSES });
+  const pendingRestoreIds = new Set<DocumentId>();
+  for (const record of pending) {
+    const op = record.op;
+    if (
+      op.op === "object.lifecycle" &&
+      op.entityType === "document" &&
+      op.transition === "restore"
+    ) {
+      pendingRestoreIds.add(op.entityId);
+    }
+  }
+  return { pendingRestoreIds };
+}
+
+export interface UsePendingDocumentLifecycleResult extends OutboxListHookState {
+  readonly pendingRestoreIds: ReadonlySet<DocumentId>;
+  readonly isLoaded: boolean;
+}
+
+const EMPTY_DOCUMENT_LIFECYCLE_SETS: PendingDocumentLifecycleSets = {
+  pendingRestoreIds: new Set<DocumentId>(),
+};
+
+function buildPendingLifecycleTriggerKey(
+  syncState: ReturnType<typeof useEngineStateSubscription>,
+): string {
+  if (!syncState) return "none";
+  return [
+    syncState.phase,
+    syncState.pendingCount,
+    syncState.inFlightCount,
+    syncState.conflictCount,
+    syncState.deadLetterCount,
+    syncState.lastSyncAt,
+    syncState.lastError,
+  ].join(":");
+}
+
+/** Reactively tracks pending document restore transitions using one scoped outbox read. */
+export function usePendingDocumentLifecycle(): UsePendingDocumentLifecycleResult {
+  const ctx = useContext(SyncEngineContext);
+  const syncState = useEngineStateSubscription(ctx?.engine ?? null);
+  const outboxStore = ctx?.outboxStore ?? null;
+  const triggerKey = buildPendingLifecycleTriggerKey(syncState);
+  const loader = useCallback(
+    async (
+      store: LocalOutboxStore,
+    ): Promise<readonly [{ readonly store: LocalOutboxStore; readonly sets: PendingDocumentLifecycleSets }]> => [
+      { store, sets: await readPendingDocumentLifecycleIds(store) },
+    ],
+    [],
+  );
+
+  const { items, isLoading, error, refresh } = useReactiveOutboxList(
+    outboxStore,
+    loader,
+    triggerKey,
+  );
+  const matched = outboxStore !== null && items[0]?.store === outboxStore ? items[0].sets : null;
+  const sets = matched !== null ? matched : EMPTY_DOCUMENT_LIFECYCLE_SETS;
+  const isLoaded = outboxStore === null || matched !== null;
+
+  return useMemo(
+    () => ({
+      pendingRestoreIds: sets.pendingRestoreIds,
+      isLoaded,
+      isLoading,
+      error,
+      refresh,
+    }),
+    [error, isLoaded, isLoading, refresh, sets.pendingRestoreIds],
+  );
+}
+
 /** Reactively loads the most recent 50 `SyncDiagnosticEntry[]` from `outboxStore`. */
 export function useSyncDiagnostics(): UseSyncDiagnosticsResult {
   const ctx = useContext(SyncEngineContext);

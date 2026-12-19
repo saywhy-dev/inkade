@@ -9,6 +9,7 @@ import {
   type Space,
 } from "@inkade/core";
 import type { SyncClientIdAliasKey } from "@inkade/db";
+import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { syncRenamedDocumentBacklinks } from "../document/backlinks.ts";
 import {
@@ -614,6 +615,7 @@ export async function handleDocumentSyncOp(
   aliasKey: SyncClientIdAliasKey,
   op: SyncDocumentOp,
   stagedBody: PreparedStagedBody,
+  execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   switch (op.op) {
     case "object.upsert":
@@ -625,7 +627,7 @@ export async function handleDocumentSyncOp(
     case "object.lifecycle":
       if (op.transition === "trash") return handleDocumentTrash(deps, principal, op);
       if (op.transition === "restore") return handleDocumentRestore(deps, principal, op);
-      if (op.transition === "hard_delete") return handleDocumentHardDelete(deps, principal, op);
+      if (op.transition === "hard_delete") return handleDocumentHardDelete(deps, principal, op, execCtx);
       throw new InkadeError("VALIDATION_ERROR", `Unsupported document lifecycle transition "${op.transition}"`);
   }
 }

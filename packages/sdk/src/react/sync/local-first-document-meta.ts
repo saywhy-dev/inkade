@@ -461,9 +461,16 @@ export function useLocalFirstTrashRestoreDocument(
         null;
 
       const nowIso = shared?.nowIso ?? new Date().toISOString();
-      const updatedDoc: DocumentRecord | null = existingDoc
-        ? { ...existingDoc, trashedAt: vars.action === "trash" ? nowIso : null, updatedAt: nowIso }
-        : null;
+      let updatedDoc: DocumentRecord | null = null;
+      if (existingDoc) {
+        const { trashGeneration: _discarded, ...rest } = existingDoc;
+        void _discarded;
+        updatedDoc = {
+          ...rest,
+          trashedAt: vars.action === "trash" ? nowIso : null,
+          updatedAt: nowIso,
+        };
+      }
 
       const optimisticPut =
         updatedDoc && replicaStore

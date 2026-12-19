@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { cloneDefaultUserPreferences } from "../packages/core/src/preferences.ts";
 import { type APIRequestContext, test as base, expect, type Page } from "@playwright/test";
 
@@ -35,6 +36,30 @@ export function shiftDateString(dateStr: string, deltaDays: number): string {
   const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
   const dd = String(dt.getUTCDate()).padStart(2, "0");
   return `${yy}-${mm}-${dd}`;
+}
+
+/** Moves a document to trash to obtain its confirmed generation before permanent cleanup. */
+export async function hardDeleteDocumentViaTrash(
+  request: APIRequestContext,
+  documentId: string,
+): Promise<void> {
+  const encodedId = encodeURIComponent(documentId);
+  const trashed = await apiJson<{ document?: { trashGeneration?: string } }>(
+    request,
+    "POST",
+    `/api/v1/documents/${encodedId}/trash`,
+  ).catch(() => null);
+  const generation = trashed?.body?.document?.trashGeneration;
+  if (!generation) return;
+  await apiJson(
+    request,
+    "DELETE",
+    `/api/v1/documents/${encodedId}?hard=true&expectedTrashGeneration=${encodeURIComponent(generation)}`,
+  ).catch(() => undefined);
+}
+
+export function createPlaceholderTrashGeneration(): string {
+  return randomUUID();
 }
 
 export async function apiJson<T>(
@@ -253,11 +278,7 @@ function createE2eSeeder(request: APIRequestContext): E2eSeeder {
         );
       }
       for (const id of [...docIds]) {
-        await apiJson(
-          request,
-          "DELETE",
-          `/api/v1/documents/${encodeURIComponent(id)}?hard=true`,
-        ).catch(() => undefined);
+        await hardDeleteDocumentViaTrash(request, id);
       }
       for (const id of [...commentIds]) {
         await apiJson(request, "DELETE", `/api/v1/comments/${encodeURIComponent(id)}`).catch(

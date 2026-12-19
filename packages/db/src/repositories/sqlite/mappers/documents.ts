@@ -53,6 +53,7 @@ export function mapDocumentSummaryRow(
     unreadAgentUpdate: row.unreadAgentUpdate,
     lastEditedByType: row.lastEditedByType,
     trashedAt: row.trashedAt,
+    ...(row.trashedAt !== null && row.trashGeneration !== null ? { trashGeneration: row.trashGeneration } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

@@ -106,10 +106,22 @@ export function assessEvidence(value: unknown, required: readonly string[], stab
 }
 
 // Only repository-owned probes are executable. Names or commands in a document never reach a shell.
+export const WEB_SELECTION_TEST_FILE = "apps/web/src/pages/TrashPage.test.tsx";
+export const WEB_SELECTION_TEST_NAME =
+  "pending restore clears the trash row and selection despite a stale remote page";
+const WEB_SELECTION_SCENARIO = "web-capture-docs-1";
+const WEB_SELECTION_SURFACE = "http + web-dom (not real browser)";
+
 const SERVER_PROBES = new Map([
-  ["web-capture-docs-1", {
+  [WEB_SELECTION_SCENARIO, {
     fixture: "Isolated owner restores a document before an old trash confirmation is submitted",
-    required: ["restoredSurvives", "newTrashGenerationSurvives", "selectionCleared", "attachmentsIntact"],
+    required: [
+      "restoredSurvives",
+      "newTrashGenerationSurvives",
+      "selectionCleared",
+      "attachmentsIntact",
+      "confirmedPurge",
+    ],
   }],
   ["server-sync-v3-3", {
     fixture: "Two identities, one workspace, isolated staging, identical document bytes",
@@ -140,6 +152,224 @@ function candidate() {
     clean: git("status", "--porcelain", "--untracked-files=all") === "" };
 }
 
+export interface WebSelectionJunitResult {
+  readonly status: Status;
+  readonly reason?: string | undefined;
+  readonly tests: number;
+  readonly assertions: number;
+  readonly failures: number;
+  readonly errors: number;
+  readonly skipped: number;
+}
+
+function parseAttrs(raw: string): Map<string, string> {
+  const attrs = new Map<string, string>();
+  for (const m of raw.matchAll(/([A-Za-z_:][\w:.-]*)="([^"]*)"/g)) {
+    if (m[1] !== undefined && m[2] !== undefined) {
+      attrs.set(
+        m[1],
+        m[2]
+          .replaceAll("&quot;", "\"")
+          .replaceAll("&apos;", "'")
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .replaceAll("&amp;", "&"),
+      );
+    }
+  }
+  return attrs;
+}
+
+function readInt(attrs: ReadonlyMap<string, string>, name: string, fallback: number | null = null): number | null {
+  const raw = attrs.get(name);
+  if (raw === undefined) return fallback;
+  return /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
+}
+
+function blockedJunit(reason: string, tests = 0, assertions = 0, failures = 0, errors = 0, skipped = 0): WebSelectionJunitResult {
+  return { status: "BLOCKED", reason, tests, assertions, failures, errors, skipped };
+}
+
+/** Strictly parses a complete Bun JUnit report for the single Web DOM selection test. */
+export function parseWebSelectionJunit(
+  xml: string,
+  expectedName: string = WEB_SELECTION_TEST_NAME,
+  expectedFile: string = WEB_SELECTION_TEST_FILE,
+): WebSelectionJunitResult {
+  if (typeof xml !== "string") return blockedJunit("empty-junit-report");
+  const root = xml.match(/^\s*(?:<\?xml[^?]*\?>\s*)?<testsuites\b([^>]*)>([\s\S]*)<\/testsuites>\s*$/);
+  if (!root?.[1] || root[2] === undefined) return blockedJunit("incomplete-junit-report");
+  const inner = root[2];
+  const openSuites = inner.match(/<testsuite\b/g);
+  const closeSuites = inner.match(/<\/testsuite>/g);
+  if (!openSuites || !closeSuites || openSuites.length !== closeSuites.length) {
+    return blockedJunit("unbalanced-testsuite-elements");
+  }
+  const rootAttrs = parseAttrs(root[1]);
+  const tests = readInt(rootAttrs, "tests");
+  const failures = readInt(rootAttrs, "failures", 0);
+  const errors = readInt(rootAttrs, "errors", 0);
+  const skipped = readInt(rootAttrs, "skipped", 0);
+  const rootAssertions = readInt(rootAttrs, "assertions");
+  if (tests === null || failures === null || errors === null || skipped === null) {
+    return blockedJunit("invalid-testsuites-counts");
+  }
+  const rawCaseCount = inner.match(/<testcase\b/g);
+  const cases = [...inner.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)].map((m) => {
+    const attrs = parseAttrs(m[1] === undefined ? "" : m[1]);
+    const body = m[2] === undefined ? "" : m[2];
+    const file = attrs.get("file");
+    return {
+      name: attrs.get("name"),
+      file: file === undefined ? undefined : file.replaceAll("\\", "/"),
+      assertions: readInt(attrs, "assertions"),
+      skipped: /<(?:skipped|disabled)\b/.test(body),
+      error: /<error\b/.test(body),
+      failure: /<failure\b/.test(body),
+    };
+  });
+  if (!rawCaseCount || rawCaseCount.length !== cases.length || cases.length === 0 || tests !== cases.length) {
+    return blockedJunit("unexpected-testcase-count", tests, rootAssertions === null ? 0 : rootAssertions, failures, errors, skipped);
+  }
+  const targetMatches = cases.filter((tc) => tc.name === expectedName);
+  const executed = cases.filter((tc) => !tc.skipped);
+  const actualSkipped = cases.length - executed.length;
+  if (targetMatches.length !== 1) return blockedJunit("testcase-name-mismatch", tests, 0, failures, errors, actualSkipped);
+  const target = targetMatches[0]!;
+  const targetAssertions = target.assertions === null ? 0 : target.assertions;
+  if (executed.length !== 1 || executed[0] !== target) {
+    return blockedJunit(target.skipped ? "web-selection-skipped" : "unexpected-executed-testcases", tests, targetAssertions, failures, errors, actualSkipped);
+  }
+  const expectedNorm = expectedFile.replaceAll("\\", "/");
+  if (target.file === undefined || (target.file !== expectedNorm && !target.file.endsWith(`/${expectedNorm}`))) {
+    return blockedJunit("testcase-file-mismatch", tests, targetAssertions, failures, errors, actualSkipped);
+  }
+  if (skipped !== actualSkipped) return blockedJunit("inconsistent-skipped-count", tests, targetAssertions, failures, errors, actualSkipped);
+  const anyFailure = failures > 0 || cases.some((tc) => tc.failure);
+  const anyError = errors > 0 || cases.some((tc) => tc.error);
+  if (anyFailure) {
+    return { status: "FAIL", reason: "web-selection-assertion-failed", tests, assertions: targetAssertions, failures: failures > 0 ? failures : 1, errors, skipped: actualSkipped };
+  }
+  if (anyError) return blockedJunit("web-selection-error", tests, targetAssertions, failures, errors > 0 ? errors : 1, actualSkipped);
+  if (target.assertions === null || target.assertions < 1 || (rootAssertions !== null && rootAssertions !== target.assertions)) {
+    return blockedJunit("missing-or-invalid-assertions", tests, targetAssertions, failures, errors, actualSkipped);
+  }
+  return { status: "PASS", tests, assertions: target.assertions, failures: 0, errors: 0, skipped: actualSkipped };
+}
+
+export interface WebSelectionProbeResult {
+  readonly status: Status;
+  readonly reason?: string | undefined;
+  readonly rawXml: string | null;
+  readonly reportSha256?: string | undefined;
+  readonly junit?: WebSelectionJunitResult | undefined;
+  readonly exitCode: number | null;
+}
+
+function runWebSelectionProbe(): WebSelectionProbeResult {
+  const root = mkdtempSync(join(tmpdir(), "inkade-release-web-"));
+  const reportPath = join(root, "junit.xml");
+  try {
+    const child = spawnSync(
+      process.execPath,
+      [
+        "test",
+        WEB_SELECTION_TEST_FILE,
+        "-t",
+        WEB_SELECTION_TEST_NAME,
+        "--reporter=junit",
+        `--reporter-outfile=${reportPath}`,
+      ],
+      {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        timeout: 25_000,
+        killSignal: "SIGKILL",
+        env: { ...process.env, TMPDIR: root },
+      },
+    );
+    if (child.error) {
+      return {
+        status: "BLOCKED",
+        reason: `web probe ${child.error.name}`,
+        rawXml: null,
+        exitCode: child.status,
+      };
+    }
+    let rawXml: string;
+    try {
+      rawXml = readFileSync(reportPath, "utf8");
+    } catch {
+      return {
+        status: "BLOCKED",
+        reason: `web probe missing junit report (exit ${child.status})`,
+        rawXml: null,
+        exitCode: child.status,
+      };
+    }
+    const reportSha256 = createHash("sha256").update(rawXml).digest("hex");
+    const junit = parseWebSelectionJunit(rawXml);
+    if (junit.status === "FAIL") {
+      return { status: "FAIL", reason: junit.reason, rawXml, reportSha256, junit, exitCode: child.status };
+    }
+    if (junit.status !== "PASS") {
+      return { status: "BLOCKED", reason: junit.reason, rawXml, reportSha256, junit, exitCode: child.status };
+    }
+    if (child.status !== 0) {
+      return {
+        status: "BLOCKED",
+        reason: `web probe exited ${child.status}`,
+        rawXml,
+        reportSha256,
+        junit,
+        exitCode: child.status,
+      };
+    }
+    return { status: "PASS", rawXml, reportSha256, junit, exitCode: child.status };
+  } catch (error) {
+    const reason = error instanceof Error ? error.name : "web probe unavailable";
+    console.error("[release] Cannot collect web selection evidence:", reason);
+    return { status: "BLOCKED", reason, rawXml: null, exitCode: null };
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+}
+
+export function mergeWebSelectionEvidence(
+  serverEvidence: unknown,
+  web: WebSelectionProbeResult,
+): unknown {
+  const webSummary = {
+    surface: "web-dom",
+    testFile: WEB_SELECTION_TEST_FILE,
+    testName: WEB_SELECTION_TEST_NAME,
+    status: web.status,
+    ...(web.reason !== undefined ? { reason: web.reason } : {}),
+    ...(web.reportSha256 !== undefined ? { reportSha256: web.reportSha256 } : {}),
+    ...(web.junit !== undefined
+      ? {
+          tests: web.junit.tests,
+          assertions: web.junit.assertions,
+          failures: web.junit.failures,
+          errors: web.junit.errors,
+          skipped: web.junit.skipped,
+        }
+      : {}),
+  };
+  if (!record(serverEvidence)) {
+    return { control: false, checks: {}, webSelection: webSummary };
+  }
+  const mergedChecks: Record<string, unknown> = record(serverEvidence.checks)
+    ? { ...serverEvidence.checks }
+    : {};
+  // Server HTTP cannot self-certify Web DOM selection clearing; keep only explicit negatives.
+  if (mergedChecks.selectionCleared !== false) {
+    if (web.status === "BLOCKED") delete mergedChecks.selectionCleared;
+    else mergedChecks.selectionCleared = web.status === "PASS";
+  }
+  return { ...serverEvidence, checks: mergedChecks, webSelection: webSummary };
+}
+
 function runServer() {
   const root = mkdtempSync(join(tmpdir(), "inkade-release-"));
   try {
@@ -147,16 +377,17 @@ function runServer() {
       cwd: REPO_ROOT, encoding: "utf8", timeout: 25_000, killSignal: "SIGKILL",
     });
     if (child.status !== 0) {
-      return { error: child.error?.name ?? `server probe exited ${child.status}`, results: null };
+      const errorLabel = child.error ? child.error.name : `server probe exited ${child.status}`;
+      return { error: errorLabel, results: null, rawJson: null };
     }
     const raw = readFileSync(join(root, "observations.json"), "utf8");
     const results: unknown = JSON.parse(raw);
     if (!record(results)) throw new Error("Invalid server evidence");
-    return { results, evidenceSha256: createHash("sha256").update(raw).digest("hex") };
+    return { results, rawJson: raw, evidenceSha256: createHash("sha256").update(raw).digest("hex") };
   } catch (error) {
     const reason = error instanceof Error ? error.name : "probe unavailable";
     console.error("[release] Cannot collect server evidence:", reason);
-    return { results: null, error: reason };
+    return { results: null, rawJson: null, error: reason };
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
@@ -164,22 +395,49 @@ function runServer() {
 
 function execute(plan: ReturnType<typeof readReleasePlan>, before: ReturnType<typeof candidate>) {
   const server = runServer();
+  const webSelection = plan.cases.some((row) => row.scenario === WEB_SELECTION_SCENARIO)
+    ? runWebSelectionProbe()
+    : null;
   const after = candidate();
   const stable = before.clean && after.clean && before.head === after.head;
+  const webJunit = webSelection !== null ? webSelection.rawXml : null;
+  const combinedEvidenceSha256 =
+    server.rawJson !== null || webJunit !== null
+      ? createHash("sha256")
+          .update(JSON.stringify({ server: server.rawJson, webJunit }))
+          .digest("hex")
+      : undefined;
   const cases = plan.cases.map((row) => {
     const probe = SERVER_PROBES.get(row.scenario);
     if (!probe) return { ...row, status: "BLOCKED", reason: "not-implemented" };
-    const evidence = server.results?.[row.scenario];
+    const isWebSelectionRow = row.scenario === WEB_SELECTION_SCENARIO;
+    const rawServerEvidence = server.results?.[row.scenario];
+    const evidence =
+      isWebSelectionRow && webSelection !== null
+        ? mergeWebSelectionEvidence(rawServerEvidence, webSelection)
+        : rawServerEvidence;
     const status = assessEvidence(evidence, probe.required, stable);
     let reason = server.error;
     if (!stable) reason = "dirty-or-changed-candidate";
-    else if (!reason && status === "BLOCKED") reason = "missing-control-or-incomplete-checks";
-    return { ...row, ...probe, surface: "server-http", status, reason, evidence };
+    else if (!reason && isWebSelectionRow && webSelection?.status !== "PASS" && webSelection?.reason) {
+      reason = webSelection.reason;
+    } else if (!reason && status === "BLOCKED") reason = "missing-control-or-incomplete-checks";
+    return {
+      ...row,
+      ...probe,
+      surface: isWebSelectionRow ? WEB_SELECTION_SURFACE : "server-http",
+      status,
+      reason,
+      evidence,
+    };
   });
   return {
     ...before, ...plan, mode: "run", stable, runtime: Bun.version,
     command: `bun run release:gate -- --stage ${plan.stage} --json`,
-    evidenceSha256: server.evidenceSha256, cases,
+    evidenceSha256: combinedEvidenceSha256,
+    ...(server.evidenceSha256 !== undefined ? { serverEvidenceSha256: server.evidenceSha256 } : {}),
+    ...(webSelection?.reportSha256 !== undefined ? { webEvidenceSha256: webSelection.reportSha256 } : {}),
+    cases,
     passed: stable && cases.length > 0 && cases.every((c) => c.status === "PASS"),
   };
 }
