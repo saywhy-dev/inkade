@@ -38,7 +38,11 @@ export function QuickCapturePage({ chromeless = false }: QuickCapturePageProps):
   const inner = <QuickCapturePageContent chromeless={chromeless} session={session} />;
   const syncedInner =
     !existingSync && hasConnectionCreds ? (
-      <WebSyncProvider client={session.client} queryClient={effectiveQueryClient}>
+      <WebSyncProvider
+        client={session.client}
+        queryClient={effectiveQueryClient}
+        syncProtocolMismatchFlag={false}
+      >
         {inner}
       </WebSyncProvider>
     ) : (

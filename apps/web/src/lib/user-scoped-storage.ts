@@ -1,4 +1,5 @@
 import { CONTINUE_LAST_OUTLINE_STORAGE_PREFIX } from "./continue-last-storage.ts";
+import { PROTOCOL_MISMATCH_FLAG_PREFIX } from "./protocol-mismatch-storage.ts";
 import { readStorageRaw, removeStorageKey, removeStorageKeysByPrefix } from "./storage.ts";
 
 /**
@@ -28,6 +29,7 @@ const USER_SCOPED_DRAFT_STORAGE_PREFIXES = [
 const USER_SCOPED_CACHE_STORAGE_PREFIXES = [
   "inkade:web:markdown-export-baseline:v1:",
   CONTINUE_LAST_OUTLINE_STORAGE_PREFIX,
+  PROTOCOL_MISMATCH_FLAG_PREFIX,
 ] as const;
 
 /**

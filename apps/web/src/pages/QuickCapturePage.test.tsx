@@ -18,6 +18,11 @@ import {
 import { createRoot } from "../test-utils/bootstrap-dom.ts";
 import { installWebDomHarness, type WebDomHarness } from "../test-utils/dom-harness.ts";
 import { makeTestDoc, makeTestSpace } from "../test-utils/factories.ts";
+import {
+  getProtocolMismatchFlagKey,
+  readProtocolMismatchFlag,
+  writeProtocolMismatchFlag,
+} from "../lib/protocol-mismatch-storage.ts";
 import { QuickCapturePage } from "./QuickCapturePage.tsx";
 
 interface RecordedRequest {
@@ -404,6 +409,93 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and Local-F
 
     expect(flushedOps.map((m) => m.op)).toEqual(["object.upsert", "daily.append"]);
     expect(host.querySelector('[data-testid="qc-offline-queued-badge"]')).toBeNull();
+  });
+
+  it("blocks domain writes when the main tab persists a per-origin D5 flag even after WebSyncProvider mounts", async () => {
+    const serverUrl = "http://localhost:3456";
+    const otherServerUrl = "https://other.example.com";
+    const requests: RecordedRequest[] = [];
+    writeProtocolMismatchFlag(serverUrl, { blocked: true, reason: "protocol_version_mismatch" });
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      requests.push({ method, url, body });
+
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "token",
+            tokenId: "tok_qc",
+            workspaceId: "ws_default",
+            scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+            visibleSpaces: [inboxSpace],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/sync/pull")) return Promise.resolve(jsonResponse(buildSyncPullResponse()));
+      if (url.includes("/api/v1/clips/ingest-url")) {
+        return Promise.resolve(
+          jsonResponse({
+            document: makeTestDoc({
+              id: asDocumentId("doc_clipped_unblocked"),
+              kind: "clip",
+              title: "Unblocked Clip",
+            }),
+            mirroredImages: 0,
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }) as unknown as typeof fetch;
+
+    const host = await mountQuickCapture();
+    // Standalone /capture must never wipe the main tab's live D5 flag on startup.
+    expect(readProtocolMismatchFlag(serverUrl)).toBe(true);
+    expect(readProtocolMismatchFlag(otherServerUrl)).toBe(false);
+
+    const pm = await waitForProseMirror(host);
+    await act(async () => {
+      replaceProseMirrorText(pm, "https://example.com/blocked-by-d5");
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    const submitBtn = host.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
+    await act(async () => {
+      submitBtn.click();
+      await Promise.resolve();
+    });
+    await waitForCondition(
+      () => (host.querySelector('[data-testid="quick-capture-status"]')?.textContent ?? "").length > 0,
+    );
+
+    expect(requests.filter((r) => r.method === "POST" && r.url.includes("/api/v1/clips/ingest-url"))).toHaveLength(0);
+    expect(host.querySelector('[data-testid="quick-capture-status"]')?.textContent ?? "").toContain("mismatch");
+
+    // Once the main tab clears the flag and broadcasts storage change, writes resume immediately.
+    writeProtocolMismatchFlag(serverUrl, { blocked: false, reason: null });
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: getProtocolMismatchFlagKey(serverUrl),
+          newValue: null,
+        }),
+      );
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click();
+      await Promise.resolve();
+    });
+    await waitForCondition(() =>
+      requests.some((r) => r.method === "POST" && r.url.includes("/api/v1/clips/ingest-url")),
+    );
+    expect(requests.filter((r) => r.method === "POST" && r.url.includes("/api/v1/clips/ingest-url"))).toHaveLength(1);
+    expect(host.textContent).toContain("Unblocked Clip");
   });
 });
 

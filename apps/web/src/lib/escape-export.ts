@@ -73,10 +73,104 @@ function assignUniqueZipPath(
 }
 
 const EMERGENCY_ARTICLE_DRAFT_PREFIX = "inkade:doc-emergency-draft:v1:";
+const EMERGENCY_OUTLINE_OPS_PREFIX = "inkade:outline-emergency-ops:v1:";
+
+function extractScopedStorageDocId(key: string, prefix: string): string {
+  const rest = key.slice(prefix.length);
+  const scopeSeparator = rest.lastIndexOf(":");
+  return scopeSeparator >= 0 ? rest.slice(scopeSeparator + 1) : rest;
+}
+
+function formatOutlineEmergencyOpsDraft(
+  docId: string,
+  operations: readonly unknown[],
+  updatedAt: string,
+): SupplementalEscapeDraft {
+  const summaryLines = operations.map((entry, idx) => {
+    const opName =
+      entry && typeof entry === "object" && typeof (entry as { op?: unknown }).op === "string"
+        ? (entry as { op: string }).op
+        : "unknown";
+    return `- #${idx + 1} \`${opName}\``;
+  });
+  return {
+    id: `outline-ops:${docId}`,
+    title: `Outline emergency ops (${docId})`,
+    contentMarkdown: [
+      `Pending outline operations: ${operations.length}`,
+      "",
+      ...summaryLines,
+      "",
+      "```json",
+      JSON.stringify(operations, null, 2),
+      "```",
+    ].join("\n"),
+    updatedAt,
+  };
+}
+
+function readSupplementalDraftForStorageKey(
+  storage: Storage,
+  key: string,
+  seen: Set<string>,
+): SupplementalEscapeDraft | null {
+  if (key.startsWith("inkade:new-doc-draft:v1:")) {
+    if (readStorageRaw(storage, key) === null) return null;
+    const parsed = readStorageJson<Record<string, unknown>>(storage, key);
+    if (!parsed || typeof parsed !== "object") return null;
+    const draftKey = key.slice(key.lastIndexOf(":") + 1);
+    if (seen.has(`queue:${draftKey}`)) return null;
+    const title = typeof parsed.title === "string" ? parsed.title : draftKey;
+    const md = typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "";
+    if (!title.trim() && !md.trim()) return null;
+    return {
+      id: `draft:${draftKey}`,
+      title,
+      contentMarkdown: md,
+      updatedAt:
+        typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+    };
+  }
+  if (key.startsWith(EMERGENCY_OUTLINE_OPS_PREFIX)) {
+    if (seen.has(`outline-ops:${key}`)) return null;
+    const parsed = readStorageJson<Record<string, unknown>>(storage, key);
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.operations)) return null;
+    if (parsed.operations.length === 0) return null;
+    const docId = extractScopedStorageDocId(key, EMERGENCY_OUTLINE_OPS_PREFIX);
+    if (!docId) return null;
+    seen.add(`outline-ops:${key}`);
+    return formatOutlineEmergencyOpsDraft(
+      docId,
+      parsed.operations,
+      typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+    );
+  }
+  if (!key.startsWith(EMERGENCY_ARTICLE_DRAFT_PREFIX)) return null;
+  if (seen.has(`draft:${key}`)) return null;
+  const parsed = readStorageJson<Record<string, unknown>>(storage, key);
+  if (!parsed || typeof parsed !== "object") return null;
+  const contentMarkdown =
+    typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "";
+  if (!contentMarkdown.trim()) return null;
+  const docId = extractScopedStorageDocId(key, EMERGENCY_ARTICLE_DRAFT_PREFIX);
+  if (!docId) return null;
+  seen.add(`draft:${key}`);
+  return {
+    id: `draft:${docId}`,
+    title:
+      typeof parsed.title === "string" && parsed.title.trim().length > 0
+        ? parsed.title
+        : docId,
+    contentMarkdown,
+    updatedAt:
+      typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+  };
+}
 
 /**
- * Collects app-layer local drafts (new-doc offline queue/drafts and DraftSafetyController
- * emergency article snapshots) so escape archives merge them with pure outbox rows.
+ * Collects app-layer local drafts (new-doc offline queue/drafts, DraftSafetyController emergency
+ * article snapshots, and outline emergency op snapshots) so escape archives merge them with pure
+ * outbox rows.
  */
 export function exportSupplementalEscapeDrafts(): SupplementalEscapeDraft[] {
   if (typeof window === "undefined") return [];
@@ -96,46 +190,8 @@ export function exportSupplementalEscapeDrafts(): SupplementalEscapeDraft[] {
     for (let i = 0; i < storage.length; i += 1) {
       const key = storage.key(i);
       if (!key) continue;
-      if (key.startsWith("inkade:new-doc-draft:v1:")) {
-        if (readStorageRaw(storage, key) === null) continue;
-        const parsed = readStorageJson<Record<string, unknown>>(storage, key);
-        if (!parsed || typeof parsed !== "object") continue;
-        const draftKey = key.slice(key.lastIndexOf(":") + 1);
-        if (seen.has(`queue:${draftKey}`)) continue;
-        const title = typeof parsed.title === "string" ? parsed.title : draftKey;
-        const md = typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "";
-        if (!title.trim() && !md.trim()) continue;
-        drafts.push({
-          id: `draft:${draftKey}`,
-          title,
-          contentMarkdown: md,
-          updatedAt:
-            typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
-        });
-        continue;
-      }
-      if (!key.startsWith(EMERGENCY_ARTICLE_DRAFT_PREFIX)) continue;
-      if (seen.has(`draft:${key}`)) continue;
-      const parsed = readStorageJson<Record<string, unknown>>(storage, key);
-      if (!parsed || typeof parsed !== "object") continue;
-      const contentMarkdown =
-        typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "";
-      if (!contentMarkdown.trim()) continue;
-      const rest = key.slice(EMERGENCY_ARTICLE_DRAFT_PREFIX.length);
-      const scopeSeparator = rest.lastIndexOf(":");
-      const docId = scopeSeparator >= 0 ? rest.slice(scopeSeparator + 1) : rest;
-      if (!docId) continue;
-      seen.add(`draft:${key}`);
-      drafts.push({
-        id: `draft:${docId}`,
-        title:
-          typeof parsed.title === "string" && parsed.title.trim().length > 0
-            ? parsed.title
-            : docId,
-        contentMarkdown,
-        updatedAt:
-          typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
-      });
+      const draft = readSupplementalDraftForStorageKey(storage, key, seen);
+      if (draft) drafts.push(draft);
     }
   } catch (error) {
     console.warn("[web-session-lifecycle] failed reading supplemental drafts", error);

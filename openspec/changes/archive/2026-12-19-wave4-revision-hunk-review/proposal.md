@@ -1,5 +1,7 @@
 # Wave 4 · 事后文档修订级分段 Diff 接受/拒绝（G2）
 
+> **已拆分替代说明（2026-12-19）**：经对照 `main @ 753c1b42` 核查，Web 端已基于 `packages/core/src/track-changes/diff-model.ts`（`buildInlineReviewModel` / `reconstructMarkdownFromSuggestions`）与既有 `UPDATE_DOCUMENT_ENDPOINT` 具备分段接受/拒绝能力；为避免重复造第二套 diff 引擎与写端点，本草案已拆分为两份独立零冲突变更：`revision-hunk-diff-pbt-and-web-guard`（Core PBT + Web 409/outline 验证）与 `mobile-revision-hunk-review`（Mobile 端复用现有 SSOT 补齐分段审阅）。本旧草案待确认后归档清理，不再直接执行。
+
 ## Why
 
 在确立“**事前护栏（Scoped Token + 6-mouth SQL Scope Pushdown）+ 事后原文 Diff 审阅与一键回滚**”的轻量 AI 协作范式后，我们已经取消了 Web 打开文档即静默标已读的行为，并补齐了移动端修订 Diff 查看与整版回滚。但目前当 Agent 或协作者在一次修订中同时修改了文档的多处段落时，用户只能“整版接受”或“整版回滚”，缺少按变更块（hunk）粒度选择性保留或撤销的能力。本变更以轻量化事后审阅方式落地修订级分段 Diff 接受/拒绝（重新定位后的 G2），绝不回退为重型线程事前逐项审批台。

@@ -4,7 +4,7 @@ import {
   getLocalSidecarStatus,
   toggleQuickCaptureWindow,
 } from "@inkade/desktop/bridge";
-import { createInkadeClient, type WhoAmIScopeResponse } from "@inkade/sdk";
+import { createInkadeClient, InkadeApiError, type WhoAmIScopeResponse } from "@inkade/sdk";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -16,6 +16,10 @@ import {
 import { readDesktopModePreference } from "../../lib/desktop-runtime.ts";
 import { hasActiveOverlayInDom, isImeEvent } from "../../lib/shortcuts.ts";
 import { readStorageString } from "../../lib/storage.ts";
+import {
+  getProtocolMismatchFlagKey,
+  readProtocolMismatchFlag,
+} from "../../lib/protocol-mismatch-storage.ts";
 import { normalizeCaptureServerUrl, resolveDefaultInboxSpaceId } from "./quick-capture-core.ts";
 import {
   clearCachedCaptureWhoami,
@@ -174,8 +178,10 @@ function useQuickCaptureSidecarProbe(
 }
 
 function useQuickCaptureWindowSync(params: {
+  readonly serverUrl: string;
   readonly showSettings: boolean;
   readonly probeLocalSidecar: () => Promise<void>;
+  readonly setProtocolMismatchBlocked: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>;
   readonly setSessionData: React.Dispatch<
     React.SetStateAction<{
@@ -184,10 +190,16 @@ function useQuickCaptureWindowSync(params: {
     }>
   >;
 }): void {
-  const { showSettings, probeLocalSidecar, setConnState, setSessionData } = params;
+  const { serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSessionData } = params;
   useEffect(() => {
+    const normalizedServerUrl = normalizeCaptureServerUrl(serverUrl, DEFAULT_SERVER_URL);
+    const mismatchFlagKey = getProtocolMismatchFlagKey(normalizedServerUrl);
+    setProtocolMismatchBlocked(readProtocolMismatchFlag(normalizedServerUrl));
     const onStorage = (event: StorageEvent) => {
       applyQuickCaptureStorageEvent(event, setConnState, setSessionData);
+      if (event.key === mismatchFlagKey || event.key === null) {
+        setProtocolMismatchBlocked(readProtocolMismatchFlag(normalizedServerUrl));
+      }
       if (event.key === QUICK_CAPTURE_STORAGE_KEYS.serverUrl || event.key === null) {
         void probeLocalSidecar();
       }
@@ -204,7 +216,7 @@ function useQuickCaptureWindowSync(params: {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [showSettings, probeLocalSidecar, setConnState, setSessionData]);
+  }, [serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSessionData]);
 }
 
 function useQuickCaptureWhoamiSync(params: {
@@ -302,16 +314,32 @@ export function useQuickCapturePageSession() {
     connState.serverUrl.trim() && (connState.token.trim() || sidecarSession.active),
   );
 
-  const client = useMemo(
-    () =>
-      createInkadeClient({
-        baseUrl: normalizeCaptureServerUrl(connState.serverUrl, DEFAULT_SERVER_URL),
-        token: connState.token.trim(),
-        credentials: "include",
-        ...(sidecarFetch ? { fetch: sidecarFetch } : {}),
-      }),
-    [connState.serverUrl, connState.token, sidecarFetch],
+  const normalizedServerUrl = useMemo(
+    () => normalizeCaptureServerUrl(connState.serverUrl, DEFAULT_SERVER_URL),
+    [connState.serverUrl],
   );
+  const [protocolMismatchBlocked, setProtocolMismatchBlocked] = useState<boolean>(() =>
+    readProtocolMismatchFlag(normalizedServerUrl),
+  );
+
+  const client = useMemo(() => {
+    const created = createInkadeClient({
+      baseUrl: normalizedServerUrl,
+      token: connState.token.trim(),
+      credentials: "include",
+      ...(sidecarFetch ? { fetch: sidecarFetch } : {}),
+    });
+    created.setMutationGuard(() => {
+      if (readProtocolMismatchFlag(normalizedServerUrl)) {
+        throw new InkadeApiError(
+          409,
+          "PROTOCOL_MISMATCH_BLOCKED",
+          "Sync protocol version mismatch blocked this write; open the main Inkade window to export an escape bundle or recover before retrying.",
+        );
+      }
+    });
+    return created;
+  }, [normalizedServerUrl, connState.token, sidecarFetch]);
 
   const cacheCredential = useMemo(
     () =>
@@ -330,8 +358,10 @@ export function useQuickCapturePageSession() {
   });
 
   useQuickCaptureWindowSync({
+    serverUrl: connState.serverUrl,
     showSettings: connState.showSettings,
     probeLocalSidecar,
+    setProtocolMismatchBlocked,
     setConnState,
     setSessionData,
   });
@@ -373,6 +403,7 @@ export function useQuickCapturePageSession() {
       toggleSettings,
       hasConnectionCreds,
       isLocalSidecar: sidecarSession.active,
+      protocolMismatchBlocked,
     }),
     [
       connState,
@@ -385,6 +416,7 @@ export function useQuickCapturePageSession() {
       toggleSettings,
       hasConnectionCreds,
       sidecarSession.active,
+      protocolMismatchBlocked,
     ],
   );
 }
