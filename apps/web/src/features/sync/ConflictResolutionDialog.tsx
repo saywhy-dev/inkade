@@ -1,5 +1,8 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { OutboxMutationRecord } from "@inkade/sync-engine";
+import {
+  extractObjectPatchConflictEntries,
+  type OutboxMutationRecord,
+} from "@inkade/sync-engine";
 import {
   Button,
   Dialog,
@@ -135,6 +138,56 @@ interface ConflictResolutionBodyProps {
   readonly onDuplicateAsNew: (mutationId: string) => void | Promise<void>;
 }
 
+type ConflictTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
+
+function formatGenericPatchFieldLabel(field: string, t: ConflictTranslateFn): string {
+  switch (field) {
+    case "title":
+      return t("sync.conflictMetaFieldTitle");
+    case "spaceId":
+      return t("sync.conflictMetaFieldSpace");
+    case "pinned":
+      return t("sync.conflictMetaFieldPinned");
+    default:
+      return field;
+  }
+}
+
+function formatGenericPatchValue(
+  value: string | boolean | number | null,
+  t: ConflictTranslateFn,
+): string {
+  if (value === true) return t("sync.conflictMetaBoolTrue");
+  if (value === false) return t("sync.conflictMetaBoolFalse");
+  if (value === null || value === "") return t("sync.conflictMetaUnset");
+  return String(value);
+}
+
+function formatGenericObjectPatchSides(
+  conflict: OutboxMutationRecord,
+  t: ConflictTranslateFn,
+): { readonly localText: string; readonly serverText: string } | null {
+  const entries = extractObjectPatchConflictEntries(conflict);
+  if (entries.length === 0) return null;
+  const localText = entries
+    .map((entry) =>
+      t("sync.conflictMetaLine", {
+        field: formatGenericPatchFieldLabel(entry.field, t),
+        value: formatGenericPatchValue(entry.localValue, t),
+      }),
+    )
+    .join("\n");
+  const serverText = entries
+    .map((entry) =>
+      t("sync.conflictMetaLine", {
+        field: formatGenericPatchFieldLabel(entry.field, t),
+        value: formatGenericPatchValue(entry.serverValue, t),
+      }),
+    )
+    .join("\n");
+  return { localText, serverText };
+}
+
 function ConflictResolutionBody({
   conflict,
   totalCount,
@@ -155,12 +208,19 @@ function ConflictResolutionBody({
     Boolean(detail.outline),
     identity?.kind,
   );
-  const metadataPatchConflict =
+  const documentPatchConflict =
     conflict.op.op === "object.patch" && conflict.op.entityType === "document";
-  const metadataSides = useMemo(
-    () => (metadataPatchConflict ? formatDocumentMetadataConflictSides(conflict, t) : null),
-    [conflict, metadataPatchConflict, t],
-  );
+  const genericObjectPatchConflict =
+    conflict.op.op === "object.patch" && conflict.op.entityType !== "document";
+  const nonDocumentLifecycleConflict =
+    conflict.op.op === "object.lifecycle" && conflict.op.entityType !== "document";
+  const nonProseConflict =
+    documentPatchConflict || genericObjectPatchConflict || nonDocumentLifecycleConflict;
+  const comparisonSides = useMemo(() => {
+    if (documentPatchConflict) return formatDocumentMetadataConflictSides(conflict, t);
+    if (genericObjectPatchConflict) return formatGenericObjectPatchSides(conflict, t);
+    return null;
+  }, [conflict, documentPatchConflict, genericObjectPatchConflict, t]);
   const [manualMode, setManualMode] = useState(false);
   const [mergedDraft, setMergedDraft] = useState(() =>
     buildManualMergeTemplate(detail.localContentMarkdown, detail.serverContentMarkdown, t),
@@ -188,7 +248,7 @@ function ConflictResolutionBody({
       />
 
       <DialogPanel className="flex min-w-0 flex-col gap-3 overflow-x-hidden">
-        {manualMode && !metadataPatchConflict ? (
+        {manualMode && !nonProseConflict ? (
           <div className="flex min-w-0 flex-col gap-2" data-testid="conflict-manual-merge-panel">
             <span className="text-xs font-medium text-foreground">
               {t("sync.conflictManualEditorLabel")}
@@ -204,14 +264,14 @@ function ConflictResolutionBody({
         ) : (
           <ConflictComparisonGrid
             detail={detail}
-            localContentOverride={metadataSides?.localText}
-            serverContentOverride={metadataSides?.serverText}
+            localContentOverride={comparisonSides?.localText}
+            serverContentOverride={comparisonSides?.serverText}
           />
         )}
 
-        {metadataPatchConflict ? null : <ConflictDiffSummaryLine summary={identity?.diff} />}
+        {nonProseConflict ? null : <ConflictDiffSummaryLine summary={identity?.diff} />}
 
-        {outlineConflict || metadataPatchConflict ? null : (
+        {outlineConflict || nonProseConflict ? null : (
           <InlineCallout
             icon={<InfoCircleIcon className="size-3.5" />}
             testId="conflict-duplicate-hint"
@@ -225,8 +285,8 @@ function ConflictResolutionBody({
       </DialogPanel>
 
       <ConflictResolutionFooter
-        allowDuplicate={!outlineConflict && !metadataPatchConflict}
-        allowManualMerge={!metadataPatchConflict}
+        allowDuplicate={!outlineConflict && !nonProseConflict}
+        allowManualMerge={!nonProseConflict}
         busy={busy}
         manualMode={manualMode}
         mergedDraft={mergedDraft}

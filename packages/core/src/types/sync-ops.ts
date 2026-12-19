@@ -205,8 +205,11 @@ export interface SyncDocumentMetaPatch {
   readonly title?: string | undefined;
   readonly icon?: string | null | undefined;
   readonly docStatus?: DocumentStatus | null | undefined;
+  readonly slug?: string | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly pinned?: boolean | undefined;
+  readonly sourceUrl?: string | null | undefined;
+  readonly sourceMeta?: Record<string, unknown> | null | undefined;
   readonly addTags?: readonly string[] | undefined;
   readonly removeTags?: readonly string[] | undefined;
   readonly propertiesPatch?: Readonly<Record<string, unknown>> | undefined;

@@ -237,16 +237,6 @@ CREATE INDEX IF NOT EXISTS idx_lrt_lookup
 CREATE INDEX IF NOT EXISTS idx_lrt_source
   ON local_replica_tags (source_entity_key);
 
-CREATE TABLE IF NOT EXISTS local_replica_search_chunks (
-  chunk_id TEXT PRIMARY KEY,
-  generation TEXT NOT NULL,
-  seq INTEGER NOT NULL,
-  chunk_index INTEGER NOT NULL,
-  total_chunks INTEGER NOT NULL,
-  data TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS local_replica_fts_rowid_map (
   doc_id TEXT PRIMARY KEY,
   fts_rowid INTEGER NOT NULL
@@ -354,6 +344,7 @@ export async function initializeSqliteSyncSchema(executor: SqliteExecutor): Prom
   await ensureDeadLetterGroupColumns(executor);
   await ensurePendingBlobColumns(executor);
   await executor.exec(REPLICA_ZONE_SCHEMA_SQL);
+  await executor.exec("DROP TABLE IF EXISTS local_replica_search_chunks;");
   await ensureReplicaColumns(executor);
   await executor.exec(REPLICA_ENTITY_HOT_INDEXES_SQL);
   await backfillReplicaFtsRowidMap(executor);

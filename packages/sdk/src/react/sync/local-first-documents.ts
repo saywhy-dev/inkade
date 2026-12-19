@@ -203,28 +203,33 @@ export function useLocalFirstCreateDocument(
           : buildOptimisticDocumentRecord({ docId, workspaceId, nowIso, docInput });
 
       const { contentMarkdown: _ignoredContent, ...documentMeta } = docInput;
-      const record = await syncCtx.engine.enqueueMutation({
-        op: "object.upsert",
-        entityType: "document",
-        entityId: docId,
-        payload: {
-          ...documentMeta,
-          contentMarkdown,
-          ...(mergedRefs.length > 0 ? { referencedAttachmentIds: mergedRefs } : {}),
+      const { record } = await syncCtx.engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: docId,
+          payload: {
+            ...documentMeta,
+            contentMarkdown,
+            ...(mergedRefs.length > 0 ? { referencedAttachmentIds: mergedRefs } : {}),
+          },
         },
+        ...(replicaStore
+          ? {
+              projection: {
+                puts: [
+                  buildReplicaEntityRecord("document", docId, optimisticDoc, {
+                    spaceId: optimisticDoc.spaceId,
+                    scopeRootType: "document",
+                    scopeRootId: docId,
+                    version: optimisticDoc.version,
+                    updatedAt: nowIso,
+                  }),
+                ],
+              },
+            }
+          : {}),
       });
-
-      if (replicaStore) {
-        await replicaStore.applyEntriesMonotonic([
-          buildReplicaEntityRecord("document", docId, optimisticDoc, {
-            spaceId: optimisticDoc.spaceId,
-            scopeRootType: "document",
-            scopeRootId: docId,
-            version: optimisticDoc.version,
-            updatedAt: nowIso,
-          }),
-        ]);
-      }
 
       await applyOptimisticDocToCaches(queryClient, optimisticDoc, replicaStore);
       if (dailyDate && optimisticDoc.kind === "outline") {
@@ -363,17 +368,35 @@ export function useLocalFirstSaveDocumentContent(
         : null;
 
       let mutationId: string | null = null;
+      let resultDoc = updatedDoc;
       if (vars.immediate) {
-        const record = await syncCtx.engine.enqueueMutation({
-          op: "prose.patch",
-          documentId: vars.documentId,
-          baseVersion,
-          baseContentSha256,
-          contentMarkdown: vars.contentMarkdown,
-          contentSha256,
-          referencedAttachmentIds,
+        const optimisticPut =
+          updatedDoc && replicaStore
+            ? buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
+                existing: existingEntity,
+                spaceId: updatedDoc.spaceId,
+                scopeRootType: "document",
+                scopeRootId: updatedDoc.id,
+                version: updatedDoc.version,
+                updatedAt: nowIso,
+              })
+            : null;
+        const { record } = await syncCtx.engine.enqueueMutationWithProjection({
+          op: {
+            op: "prose.patch",
+            documentId: vars.documentId,
+            baseVersion,
+            baseContentSha256,
+            contentMarkdown: vars.contentMarkdown,
+            contentSha256,
+            referencedAttachmentIds,
+          },
+          ...(optimisticPut ? { projection: { puts: [optimisticPut] } } : {}),
         });
         mutationId = record.mutationId;
+        if (updatedDoc) {
+          await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
+        }
       } else {
         syncCtx.engine.enqueueDraftContent({
           documentId: vars.documentId,
@@ -382,18 +405,16 @@ export function useLocalFirstSaveDocumentContent(
           contentMarkdown: vars.contentMarkdown,
           ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
         });
-      }
-
-      let resultDoc = updatedDoc;
-      if (updatedDoc) {
-        resultDoc = await persistOptimisticDocumentToReplicaAndCaches({
-          queryClient,
-          replicaStore,
-          documentId: vars.documentId,
-          existingEntity,
-          updatedDoc,
-          nowIso,
-        });
+        if (updatedDoc) {
+          resultDoc = await persistOptimisticDocumentToReplicaAndCaches({
+            queryClient,
+            replicaStore,
+            documentId: vars.documentId,
+            existingEntity,
+            updatedDoc,
+            nowIso,
+          });
+        }
       }
 
       return { document: resultDoc, contentSha256, referencedAttachmentIds, mutationId };

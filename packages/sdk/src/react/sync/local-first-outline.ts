@@ -311,13 +311,6 @@ export function useLocalFirstOutlineBatch(
       };
       applyOutlineBatchToDraft(draft, vars.operations);
 
-      const record = await syncCtx.engine.enqueueMutation({
-        op: "outline.batch",
-        entityId: vars.documentId,
-        ...(vars.dailyDate !== undefined ? { dailyDate: vars.dailyDate } : {}),
-        operations: draft.normalizedOps,
-      });
-
       const puts: StoredSyncEntity[] = [];
       for (const putId of draft.dirtyPutIds) {
         const node = draft.nodesById.get(putId);
@@ -337,9 +330,17 @@ export function useLocalFirstOutlineBatch(
         entityType: "outline_node",
         entityId: id,
       }));
-      if (replicaStore && (puts.length > 0 || deletes.length > 0)) {
-        await replicaStore.applyEntriesMonotonic(puts, deletes);
-      }
+      const { record } = await syncCtx.engine.enqueueMutationWithProjection({
+        op: {
+          op: "outline.batch",
+          entityId: vars.documentId,
+          ...(vars.dailyDate !== undefined ? { dailyDate: vars.dailyDate } : {}),
+          operations: draft.normalizedOps,
+        },
+        ...(replicaStore && (puts.length > 0 || deletes.length > 0)
+          ? { projection: { puts, deletes } }
+          : {}),
+      });
 
       const sortedNodes = [...draft.nodesById.values()]
         .filter((n) => n.deletedAt === null)

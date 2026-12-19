@@ -5,6 +5,7 @@ import {
   markdownToPlainText,
   sha256Hex,
   type DocumentId,
+  type OpenEntityType,
 } from "@inkade/core";
 import type {
   OutboxMutationRecord,
@@ -21,6 +22,7 @@ import type {
 } from "./engine-types.ts";
 import { derivePartitionKey } from "./partitioner.ts";
 import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
+import { resolveScopeRootForRecord } from "./rebase-replica.ts";
 
 export function findPendingFollowupUpdate(
   all: readonly OutboxMutationRecord[],
@@ -171,6 +173,104 @@ export function extractDocumentPatchConflictEntries(
   return entries;
 }
 
+export interface ObjectPatchConflictEntry {
+  readonly field: string;
+  readonly localValue: string | boolean | number | null;
+  readonly serverValue: string | boolean | number | null;
+}
+
+function toConflictScalar(value: unknown): string | boolean | number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string" || typeof value === "boolean" || typeof value === "number") {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Extracts field-level local vs server comparison entries for any `object.patch` conflict
+ * (`document` metadata/triage patches via `extractDocumentPatchConflictEntries`, and generic
+ * key/value diffs for `task`, `project`, `object_type`, `user_preferences`, and `custom:*`).
+ */
+export function extractObjectPatchConflictEntries(
+  record: OutboxMutationRecord,
+): readonly ObjectPatchConflictEntry[] {
+  if (record.op.op !== "object.patch") {
+    return [];
+  }
+  if (record.op.entityType === "document") {
+    return extractDocumentPatchConflictEntries(record);
+  }
+  const patch = isPlainRecord(record.op.patch) ? record.op.patch : {};
+  const serverEntity =
+    record.conflictDetail && isPlainRecord(record.conflictDetail.serverEntity)
+      ? record.conflictDetail.serverEntity
+      : null;
+  const entries: ObjectPatchConflictEntry[] = [];
+  for (const [field, rawLocal] of Object.entries(patch)) {
+    if (rawLocal === undefined || field === "expectedVersion") continue;
+    entries.push({
+      field,
+      localValue: toConflictScalar(rawLocal),
+      serverValue: toConflictScalar(serverEntity?.[field]),
+    });
+  }
+  return entries;
+}
+
+export async function applyConflictServerEntityToReplica(
+  ctx: EngineRuntimeContext,
+  entityType: OpenEntityType,
+  detail: SyncConflictDetail,
+  nowIso: string,
+): Promise<void> {
+  if (!isPlainRecord(detail.serverEntity)) {
+    return;
+  }
+  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
+    entityType,
+    detail.entityId,
+  );
+  const entity = detail.serverEntity;
+  const spaceId =
+    typeof entity.spaceId === "string" && entity.spaceId.length > 0
+      ? asSpaceId(entity.spaceId)
+      : (existing?.spaceId ?? null);
+  const version =
+    typeof entity.version === "number" ? entity.version : detail.serverVersion;
+  const updatedAt =
+    typeof entity.updatedAt === "string" && entity.updatedAt.length > 0
+      ? entity.updatedAt
+      : nowIso;
+  const scopeRoot = resolveScopeRootForRecord(
+    entityType,
+    detail.entityId,
+    entity,
+    existing
+      ? { scopeRootType: existing.scopeRootType, scopeRootId: existing.scopeRootId }
+      : null,
+  );
+  await ctx.replicaStore.applyEntriesMonotonic([
+    {
+      key: `${entityType}:${detail.entityId}`,
+      entityType,
+      entityId: detail.entityId,
+      spaceId,
+      scopeRootType: scopeRoot.scopeRootType,
+      scopeRootId: scopeRoot.scopeRootId,
+      syncSeq: detail.serverSyncSeq ?? existing?.syncSeq ?? 0,
+      version,
+      updatedAt,
+      data: {
+        ...entity,
+        id: detail.entityId,
+        version,
+        updatedAt,
+      },
+    },
+  ]);
+}
+
 export async function applyConflictDocumentToReplicaAndSearch(
   ctx: EngineRuntimeContext,
   detail: SyncConflictDetail,
@@ -297,8 +397,8 @@ export async function duplicateAsNewInTx(params: {
   if (target.op.op === "outline.batch" || Boolean(detail.outline) || input.kind === "outline") {
     throw new Error("Duplicate-as-new is not supported for outline conflicts");
   }
-  if (target.op.op === "object.patch") {
-    throw new Error("Duplicate-as-new is not supported for metadata/triage conflicts");
+  if (target.op.op === "object.patch" || target.op.op === "object.lifecycle") {
+    throw new Error("Duplicate-as-new is not supported for metadata/patch/lifecycle conflicts");
   }
   const followup = findPendingFollowupUpdate(all, target.mutationId, detail.entityId);
   const localContent =

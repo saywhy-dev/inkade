@@ -15,6 +15,7 @@ import {
 import type { useInkadeTranslation } from "@inkade/i18n";
 import {
   extractDocumentPatchConflictEntries,
+  extractObjectPatchConflictEntries,
   type DocumentPatchConflictField,
   type OutboxMutationRecord,
   type SyncEnginePhase,
@@ -133,6 +134,10 @@ export interface ConflictDiffViewModel {
   readonly documentId: string;
   /** Outline conflicts have no safe mobile merge path, so they escalate differently than articles. */
   readonly isOutline: boolean;
+  /** Generic non-document `object.patch` / `object.lifecycle` conflicts disable manual merge & duplicate-as-new. */
+  readonly isPatchConflict: boolean;
+  readonly allowManualMerge: boolean;
+  readonly allowDuplicate: boolean;
   readonly nodeId: string | null;
   readonly baseVersion: number;
   readonly serverVersion: number;
@@ -415,16 +420,30 @@ function formatMobileMetaFieldLabel(
   }
 }
 
-function formatMobileMetaValue(value: string | boolean | null, t: SettingsTranslateFn): string {
+function formatMobileGenericFieldLabel(field: string, t: SettingsTranslateFn): string {
+  switch (field) {
+    case "title":
+      return t("sync.conflictMetaFieldTitle");
+    case "spaceId":
+      return t("sync.conflictMetaFieldSpace");
+    case "pinned":
+      return t("sync.conflictMetaFieldPinned");
+    default:
+      return field;
+  }
+}
+
+function formatMobileMetaValue(value: string | boolean | number | null, t: SettingsTranslateFn): string {
   if (value === true) return t("sync.conflictMetaBoolTrue");
   if (value === false) return t("sync.conflictMetaBoolFalse");
   if (value === null || value === "") return t("sync.conflictMetaUnset");
-  return value;
+  return String(value);
 }
 
 /**
  * Transforms a conflicted `OutboxMutationRecord` into a diff-tokenized view model
- * comparing server content vs local draft content (or localized metadata diff for `object.patch`).
+ * comparing server content vs local draft content (or localized metadata/patch diffs for
+ * document and non-document `object.patch` conflicts).
  */
 export function buildConflictDiffViewModel(
   record: OutboxMutationRecord,
@@ -434,6 +453,11 @@ export function buildConflictDiffViewModel(
   if (!detail) {
     return null;
   }
+
+  const isOutline = isOutlineConflictRecord(record);
+  const isPatchConflict =
+    record.op.op === "object.patch" ||
+    (record.op.op === "object.lifecycle" && record.op.entityType !== "document");
 
   let localSource = detail.localContentMarkdown;
   let serverSource = detail.serverContentMarkdown;
@@ -457,6 +481,26 @@ export function buildConflictDiffViewModel(
         )
         .join("\n");
     }
+  } else if (t && record.op.op === "object.patch") {
+    const entries = extractObjectPatchConflictEntries(record);
+    if (entries.length > 0) {
+      localSource = entries
+        .map((e) =>
+          t("sync.conflictMetaLine", {
+            field: formatMobileGenericFieldLabel(e.field, t),
+            value: formatMobileMetaValue(e.localValue, t),
+          }),
+        )
+        .join("\n");
+      serverSource = entries
+        .map((e) =>
+          t("sync.conflictMetaLine", {
+            field: formatMobileGenericFieldLabel(e.field, t),
+            value: formatMobileMetaValue(e.serverValue, t),
+          }),
+        )
+        .join("\n");
+    }
   }
 
   const tokens = computeLineAwareDiffTokens(serverSource, localSource);
@@ -472,7 +516,10 @@ export function buildConflictDiffViewModel(
   return {
     mutationId: record.mutationId,
     documentId: detail.entityId,
-    isOutline: isOutlineConflictRecord(record),
+    isOutline,
+    isPatchConflict,
+    allowManualMerge: !isPatchConflict,
+    allowDuplicate: !isOutline && !isPatchConflict,
     nodeId: detail.outline?.nodeId ?? detail.nodeId ?? null,
     baseVersion: detail.baseVersion,
     serverVersion: detail.serverVersion,

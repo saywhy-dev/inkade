@@ -353,10 +353,7 @@ describe("SyncEngine runSyncLoop, guards, visibility, poke, and follower forward
       upsertDocuments: () => Promise.resolve(),
       removeDocuments: () => Promise.resolve(),
       replaceAll: () => Promise.resolve(),
-      search: () => Promise.resolve([]),
       searchEnriched: () => Promise.resolve([]),
-      exportChunks: () => Promise.resolve([]),
-      importChunks: () => Promise.resolve(),
       clear: () => {
         clearedSearch += 1;
         return Promise.resolve();
@@ -370,6 +367,8 @@ describe("SyncEngine runSyncLoop, guards, visibility, poke, and follower forward
         forwardedGroups.push({ requestId: input.requestId, count: input.ops.length });
         return Promise.resolve([]);
       },
+      enqueueMutationWithProjection: () => Promise.reject(new Error("unused")),
+      enqueueMutationGroupWithProjection: () => Promise.reject(new Error("unused")),
     };
 
     // Follower without tabRpcForwarder writes group locally
@@ -865,6 +864,8 @@ describe("engine-drafts boundaries", () => {
         });
       },
       enqueueMutationGroup: () => Promise.resolve([]),
+      enqueueMutationWithProjection: () => Promise.reject(new Error("unused")),
+      enqueueMutationGroupWithProjection: () => Promise.reject(new Error("unused")),
     };
 
     const { ctx, outbox, replica, timers } = makeEngineCtx({
@@ -1054,6 +1055,14 @@ describe("engine-drafts boundaries", () => {
         },
         enqueueMutationGroup: () => {
           forwarded.push("group");
+          return Promise.reject(new Error("tabRpcForwarder must not run during boot start"));
+        },
+        enqueueMutationWithProjection: () => {
+          forwarded.push("single_proj");
+          return Promise.reject(new Error("tabRpcForwarder must not run during boot start"));
+        },
+        enqueueMutationGroupWithProjection: () => {
+          forwarded.push("group_proj");
           return Promise.reject(new Error("tabRpcForwarder must not run during boot start"));
         },
       },

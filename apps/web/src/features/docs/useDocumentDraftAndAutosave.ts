@@ -17,6 +17,7 @@ import type {
   DocumentConflictState,
   useDocumentDetailMutations,
 } from "./useDocumentDetailMutations.ts";
+import { isQueuedDocumentSaveResult } from "./useDocumentSaveAndOutlineMutations.ts";
 import { useDocumentEmergencyDraftLifecycle, readRestorableConflictEmergencyDraft } from "./useDocumentEmergencyDraftLifecycle.ts";
 import {
   type AutosaveFlightState,
@@ -30,6 +31,7 @@ interface ConflictRestoreInput {
   readonly documentId?: DocumentId | undefined;
   readonly workspaceScope: string;
   readonly canonicalEditorBody: string;
+  readonly cleanServerVersion: number | null;
   readonly cleanServerMarkdown: string | null;
 }
 
@@ -191,16 +193,36 @@ export function useDocumentDraftAndAutosave({
     documentId,
     workspaceScope,
     canonicalEditorBody,
+    cleanServerVersion: doc && doc.id === documentId ? doc.version : null,
     cleanServerMarkdown: doc && doc.id === documentId ? doc.contentMarkdown : null,
   });
   useLayoutEffect(() => {
+    const prev = conflictRestoreInputRef.current;
+    const sameDoc = prev.documentId === documentId;
+    const preserveCleanBaseline =
+      sameDoc &&
+      doc !== null &&
+      doc.id === documentId &&
+      isQueuedDocumentSaveResult(saveMutation.data) &&
+      prev.cleanServerVersion !== null &&
+      doc.version <= prev.cleanServerVersion &&
+      lastCleanServerMarkdownRef.current !== null;
     conflictRestoreInputRef.current = {
       documentId,
       workspaceScope,
       canonicalEditorBody,
-      cleanServerMarkdown: doc && doc.id === documentId ? doc.contentMarkdown : null,
+      cleanServerVersion: preserveCleanBaseline
+        ? prev.cleanServerVersion
+        : doc && doc.id === documentId
+          ? doc.version
+          : null,
+      cleanServerMarkdown: preserveCleanBaseline
+        ? lastCleanServerMarkdownRef.current
+        : doc && doc.id === documentId
+          ? doc.contentMarkdown
+          : null,
     };
-  }, [canonicalEditorBody, doc, documentId, workspaceScope]);
+  }, [canonicalEditorBody, doc, documentId, saveMutation.data, workspaceScope]);
 
   useEffect(() => {
     resetDraftSessionState({

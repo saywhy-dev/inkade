@@ -1,37 +1,12 @@
 import { normalizeTagKey } from "@inkade/core";
-import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
 import type { SyncEngine } from "@inkade/sync-engine";
+import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 
 export function isSyncOfflineNow(engine: SyncEngine | null | undefined): boolean {
   return (
     Boolean(engine && engine.getState().online === false) ||
-    (typeof navigator !== "undefined" && navigator.onLine === false)
+    !sessionConnectivityStore.getState().navigatorOnline
   );
-}
-
-/** Runs online SDK write when connected and falls back to local-first SyncEngine mutations when offline. */
-export async function runOnlineWithLocalFirstFallback<T>({
-  engine,
-  runOnline,
-  runLocalFirst,
-}: {
-  readonly engine: SyncEngine | null | undefined;
-  readonly runOnline: () => Promise<T>;
-  readonly runLocalFirst: () => Promise<T | null>;
-}): Promise<T> {
-  if (isSyncOfflineNow(engine) && engine) {
-    const queued = await runLocalFirst();
-    if (queued !== null) return queued;
-  }
-  try {
-    return await runOnline();
-  } catch (err) {
-    if (engine && isOfflineOrNetworkFailure(err, engine)) {
-      const queued = await runLocalFirst();
-      if (queued !== null) return queued;
-    }
-    throw err;
-  }
 }
 
 export function buildPropertiesPatch(

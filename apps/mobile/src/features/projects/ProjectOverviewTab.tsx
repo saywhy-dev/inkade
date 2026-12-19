@@ -10,10 +10,10 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
-  useInkadeClient,
   useInkadeDocument,
   useInkadeEntityLinks,
   useInkadeProjectMilestones,
+  useLocalFirstCreateDocument,
   useLocalFirstEntityLinkMutations,
   useLocalFirstProjectMutations,
 } from "@inkade/sdk/react";
@@ -62,7 +62,6 @@ export function ProjectOverviewTab({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const queryClient = useQueryClient();
-  const client = useInkadeClient();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -73,6 +72,7 @@ export function ProjectOverviewTab({
   const linksQuery = useInkadeEntityLinks({ srcType: "project", srcId: project.id });
   const projectMutations = useLocalFirstProjectMutations();
   const linkMutations = useLocalFirstEntityLinkMutations();
+  const createDocumentMutation = useLocalFirstCreateDocument();
 
   const [newMilestoneName, setNewMilestoneName] = useState("");
   const [creatingMainDoc, setCreatingMainDoc] = useState(false);
@@ -109,7 +109,7 @@ export function ProjectOverviewTab({
     if (!writeAccess.canWrite) return;
     setCreatingMainDoc(true);
     try {
-      const created = await client.documents.create({
+      const { document: created } = await createDocumentMutation.mutateAsync({
         spaceId: project.spaceId,
         kind: "article",
         title: project.name,
@@ -150,9 +150,6 @@ export function ProjectOverviewTab({
         input: { projectId: project.id, name: trimmed, sortOrder: milestones.length },
       });
       setNewMilestoneName("");
-      await queryClient.invalidateQueries({
-        queryKey: inkadeQueryKeys.projectMilestones(project.id),
-      });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("projects.milestoneCreatedToast"), tone: "success", haptic: "none" });
     } catch (err) {
@@ -170,9 +167,6 @@ export function ProjectOverviewTab({
         milestoneId: milestone.id,
         input: { completed: milestone.completedAt === null },
       });
-      await queryClient.invalidateQueries({
-        queryKey: inkadeQueryKeys.projectMilestones(project.id),
-      });
       void triggerSelectionHaptic(hapticsEnabled);
     } catch (err) {
       const msg = formatErrorMessage(err, t, "projects.milestoneActionFailed");
@@ -189,9 +183,6 @@ export function ProjectOverviewTab({
       await projectMutations.removeMilestone.mutateAsync({
         projectId: project.id,
         milestoneId: targetMilestone.id,
-      });
-      await queryClient.invalidateQueries({
-        queryKey: inkadeQueryKeys.projectMilestones(project.id),
       });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({

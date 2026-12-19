@@ -1,7 +1,8 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asSpaceId, asUserId, asWorkspaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, asUserId, asWorkspaceId, type SyncMutationOp } from "@inkade/core";
 import { inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
+import type { SyncEngine } from "@inkade/sync-engine";
 import { createElement } from "react";
 import { SignInView } from "../components/auth/SignInView.tsx";
 import {
@@ -50,8 +51,8 @@ import {
 } from "../features/capture/quick-capture-storage.ts";
 import { readStoredNewDocDraft, writeStoredNewDocDraft } from "../features/shell/new-doc-draft.ts";
 import {
+  drainPendingNewDocCrashSnapshotsToOutbox,
   enqueueOfflineCreateDocumentDraft,
-  flushPendingNewDocOfflineQueue,
 } from "../features/shell/new-doc-offline-queue.ts";
 import {
   clearNewDocDraftCreateStarted,
@@ -168,20 +169,16 @@ describe("cross-account localStorage draft isolation & ownerKey validation", () 
     ).toBe(true);
     expect(readWebOwnerIsolatedDrafts(resolveCurrentWebSessionIdentity().ownerKey)).toHaveLength(0);
 
-    // Bob's replay path posts nothing.
-    const posted: string[] = [];
-    const bobClient = createTestInkadeClient((input) => {
-      const url =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.href
-            : input.url;
-      posted.push(url);
-      return Promise.resolve(new Response(JSON.stringify({ id: "doc_bob" }), { status: 201 }));
-    });
-    expect(await flushPendingNewDocOfflineQueue(SCOPE, bobClient)).toBe(0);
-    expect(posted).toEqual([]);
+    // Bob's drain path enqueues nothing.
+    const enqueued: SyncMutationOp[] = [];
+    const bobEngine = {
+      enqueueMutationWithProjection: (input: { readonly op: SyncMutationOp }) => {
+        enqueued.push(input.op);
+        return Promise.resolve({ record: { mutationId: "mut_bob" }, appliedEntities: [], deletedEntities: [] });
+      },
+    } as unknown as SyncEngine;
+    expect(await drainPendingNewDocCrashSnapshotsToOutbox(SCOPE, bobEngine, BOB_TOKEN)).toBe(0);
+    expect(enqueued).toEqual([]);
 
     // SW attachment caches are cleared before the new account completes login.
     expect(await cachesMock.has("inkade-att-ns_alice")).toBe(false);

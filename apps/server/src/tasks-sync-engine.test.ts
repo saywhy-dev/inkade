@@ -118,7 +118,7 @@ describe("V2 Task Sync Engine Push/Pull/Conflict, TokenScope & Read-Only ICS Cal
     expect(replay.results[0]?.status).toBe("applied");
     expect(replay.results[0]?.idempotentReplay).toBe(true);
 
-    // Offline Client B pushing stale baseVersion=1 gets VERSION_CONFLICT rejection, then succeeds with baseVersion=2
+    // Offline Client B pushing stale baseVersion=1 gets a metadata version conflict, then succeeds with version=3
     const conflictPush = await clientB.sync.push({
       clientId: "cli_sync_tasks_b",
       mutations: [
@@ -138,8 +138,17 @@ describe("V2 Task Sync Engine Push/Pull/Conflict, TokenScope & Read-Only ICS Cal
         },
       ],
     });
-    expect(conflictPush.results[0]?.status).toBe("rejected");
-    expect(conflictPush.results[0]?.errorCode).toBe("VERSION_CONFLICT");
+    expect(conflictPush.results[0]?.status).toBe("conflict");
+    expect(conflictPush.results[0]?.newVersion).toBe(3);
+    expect(conflictPush.results[0]?.conflict).toMatchObject({
+      reason: "metadata_version_conflict",
+      baseVersion: 1,
+      serverVersion: 3,
+    });
+    expect(conflictPush.results[0]?.entity).toMatchObject({
+      id: deterministicTaskId,
+      version: 3,
+    });
 
     const pullRes = await clientB.sync.pull({
       clientId: "cli_sync_tasks_b",

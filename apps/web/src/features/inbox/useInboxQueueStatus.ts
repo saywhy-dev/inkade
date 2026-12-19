@@ -1,5 +1,6 @@
 import { useOptionalSyncEngine } from "@inkade/sdk/react";
 import { useCallback, useMemo } from "react";
+import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import type { useInboxSources } from "./useInboxSources.ts";
 
 /**
@@ -12,9 +13,7 @@ export function useInboxQueueStatus(
   snoozedCount: number,
 ) {
   const syncCtx = useOptionalSyncEngine();
-  const isOffline =
-    syncCtx?.engine?.getState().online === false ||
-    (typeof navigator !== "undefined" && navigator.onLine === false);
+  const isOffline = isSyncOfflineNow(syncCtx?.engine);
   const isQueueSourcesLoading = isOffline
     ? sources.docsQuery.isPending && sources.clipDocsQuery.isPending
     : sources.docsQuery.isPending || sources.bindingsQuery.isPending || sources.briefingRunsQuery.isPending;

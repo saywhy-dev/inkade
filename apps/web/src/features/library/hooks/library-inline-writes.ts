@@ -1,6 +1,5 @@
 import type { DocumentId, DocumentRecord, DocumentSummary } from "@inkade/core";
 import type { QueryClient } from "@tanstack/react-query";
-import { isDocumentVersionConflict } from "../../shell/document-version-guard.ts";
 import { enqueueLibraryDocumentWrite } from "./library-doc-write-queue.ts";
 import {
   applyPropertyChanges,
@@ -9,7 +8,7 @@ import {
   writeCachedLibraryDocumentUpdate,
   writeCachedLibrarySnapshot,
 } from "./library-inline-snapshots.ts";
-import { buildPropertiesPatch, runOnlineWithLocalFirstFallback } from "../../shared/mutation-helpers.ts";
+import { buildPropertiesPatch } from "../../shared/mutation-helpers.ts";
 
 export type LocalFirstPropertiesPatch = (input: {
   readonly documentId: DocumentId;
@@ -24,37 +23,21 @@ type InlineWriteBaseline = Pick<DocumentSummary, "properties" | "tags"> & {
 /**
  * Inline property write for one Library row.
  *
- * Whole-map `properties` replaces are the REST contract, so the payload is always rebased on the
- * freshest React Query snapshot and per-document writes are serialised. Two rapid cell clicks
- * therefore compose (`{A,B}`) instead of the second one reverting the first.
- *
- * A `VERSION_CONFLICT` means another writer advanced the row between our snapshot and the write
- * (a peer tab, an agent, or a replica hydrate that landed late). Blind retries would clobber that
- * write, so the recovery refetches the authoritative record, rebases the same key-scoped change on
- * it, and retries exactly once with the fresh optimistic-lock token.
+ * The payload is always rebased on the freshest React Query snapshot and per-document writes are
+ * serialised, so two rapid cell clicks compose (`{A,B}`) instead of the second reverting the
+ * first. Writes go directly through `useLocalFirstPatchDocumentMeta` (atomic Outbox+Replica when
+ * SyncEngine is mounted, online REST with 409 convergence when degraded).
  */
 export function writeLibraryPropertiesInline({
-  client,
   docId,
   changes,
   queryClient,
-  engine,
   localPatchMeta,
   fallback,
 }: {
-  readonly client: {
-    documents: {
-      update: (
-        id: DocumentId,
-        input: { properties: Record<string, unknown> | null; expectedVersion?: number },
-      ) => Promise<DocumentRecord>;
-      get?: ((id: DocumentId) => Promise<DocumentRecord>) | undefined;
-    };
-  };
   readonly docId: DocumentId;
   readonly changes: Readonly<Record<string, unknown>>;
   readonly queryClient: QueryClient;
-  readonly engine: Parameters<typeof runOnlineWithLocalFirstFallback>[0]["engine"];
   readonly localPatchMeta: LocalFirstPropertiesPatch;
   readonly fallback: InlineWriteBaseline;
 }): Promise<DocumentRecord | null> {
@@ -64,60 +47,24 @@ export function writeLibraryPropertiesInline({
     tags: base.tags,
   });
 
-  const writeOnce = (
-    baseline: InlineWriteBaseline,
-    isLatestQueuedWrite: () => boolean,
-  ): Promise<DocumentRecord | null> => {
-    const fresh = readFreshestLibrarySnapshot(queryClient, docId, baseline);
-    const expectedVersion = readFreshestLibraryVersion(queryClient, docId, baseline.version);
+  return enqueueLibraryDocumentWrite(docId, async ({ isLatestQueuedWrite }) => {
+    const fresh = readFreshestLibrarySnapshot(queryClient, docId, fallback);
+    const expectedVersion = readFreshestLibraryVersion(queryClient, docId, fallback.version);
     const merged = applyPropertyChanges(fresh.properties, changes);
     const properties = Object.keys(merged).length > 0 ? merged : null;
-    return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
-      engine,
-      runOnline: () =>
-        client.documents.update(docId, {
-          properties,
-          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-        }),
-      runLocalFirst: async () => {
-        const propertiesPatch = buildPropertiesPatch(fresh.properties, properties);
-        return (
-          await localPatchMeta({
-            documentId: docId,
-            propertiesPatch,
-            ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-          })
-        ).document;
-      },
-    }).then((updated) => {
-      if (updated) {
-        writeCachedLibraryDocumentUpdate(queryClient, updated, {
-          versionOnly: !isLatestQueuedWrite(),
-        });
-      }
-      return updated;
-    });
-  };
-
-  const rebaseAfterConflict = async (error: unknown): Promise<InlineWriteBaseline | null> => {
-    if (!isDocumentVersionConflict(error) || !client.documents.get) return null;
-    const latest = await client.documents.get(docId).catch(() => null);
-    if (!latest) return null;
-    writeCachedLibraryDocumentUpdate(queryClient, latest);
-    return {
-      properties: latest.properties ?? {},
-      tags: latest.tags ?? [],
-      version: latest.version,
-    };
-  };
-
-  return enqueueLibraryDocumentWrite(docId, async ({ isLatestQueuedWrite }) => {
-    try {
-      return await writeOnce(fallback, isLatestQueuedWrite);
-    } catch (error) {
-      const rebased = await rebaseAfterConflict(error);
-      if (rebased === null) throw error;
-      return writeOnce(rebased, isLatestQueuedWrite);
+    const propertiesPatch = buildPropertiesPatch(fresh.properties, properties);
+    const updated = (
+      await localPatchMeta({
+        documentId: docId,
+        propertiesPatch,
+        ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+      })
+    ).document;
+    if (updated) {
+      writeCachedLibraryDocumentUpdate(queryClient, updated, {
+        versionOnly: !isLatestQueuedWrite(),
+      });
     }
+    return updated;
   });
 }

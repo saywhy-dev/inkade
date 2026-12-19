@@ -7,7 +7,12 @@ import {
   readStoredNewDocDraft,
   resolveNewDocWorkspaceScope,
 } from "../shell/new-doc-draft.ts";
-import { flushPendingNewDocOfflineQueue } from "../shell/new-doc-offline-queue.ts";
+import {
+  deriveDeterministicDraftDocumentId,
+  drainPendingNewDocCrashSnapshotsToOutbox,
+} from "../shell/new-doc-offline-queue.ts";
+import type { SyncMutationOp } from "@inkade/core";
+import type { SyncEngine } from "@inkade/sync-engine";
 import {
   installWebDomHarness,
   type WebDomHarness,
@@ -126,7 +131,7 @@ describe("useDocumentDetailState ensureMaterializedDoc single-flight & offline q
     const space = makeTestSpace({ id: asSpaceId("spc_research"), slug: "research" });
     const replayedInputs: Array<{ title: string; contentMarkdown?: string | undefined }> = [];
     const client = createTestInkadeClient();
-    let offlineMode = true;
+    const offlineMode = true;
     client.documents.create = (input) => {
       if (offlineMode) {
         return Promise.reject(new TypeError("Failed to fetch"));
@@ -175,16 +180,31 @@ describe("useDocumentDetailState ensureMaterializedDoc single-flight & offline q
       expect(snapshot?.title).toBe("Offline Queued Note");
       expect(snapshot?.contentMarkdown).toBe("Preserved offline prose");
 
-      // Once connectivity returns, flushing the offline create queue replays the exact queued document
-      offlineMode = false;
-      const flushed = await flushPendingNewDocOfflineQueue(scope, client);
-      expect(flushed).toBe(1);
-      expect(replayedInputs).toEqual([
+      // Once SyncEngine mounts, draining the crash snapshot hands it directly into Outbox with a deterministic ID
+      const enqueuedOps: SyncMutationOp[] = [];
+      const engine = {
+        enqueueMutationWithProjection: (input: { readonly op: SyncMutationOp }) => {
+          enqueuedOps.push(input.op);
+          return Promise.resolve({ record: { mutationId: "mut_1" }, appliedEntities: [], deletedEntities: [] });
+        },
+      } as unknown as SyncEngine;
+      const drained = await drainPendingNewDocCrashSnapshotsToOutbox(scope, engine);
+      expect(drained).toBe(1);
+      expect(enqueuedOps).toEqual([
         {
-          title: "Offline Queued Note",
-          contentMarkdown: "# Offline Queued Note\n\nPreserved offline prose",
+          op: "object.upsert",
+          entityType: "document",
+          entityId: deriveDeterministicDraftDocumentId("offline_draft_2"),
+          payload: {
+            spaceId: space.id,
+            kind: "article",
+            title: "Offline Queued Note",
+            contentMarkdown: "# Offline Queued Note\n\nPreserved offline prose",
+            tags: [],
+          },
         },
       ]);
+      expect(replayedInputs).toEqual([]);
     } finally {
       await handle.unmount();
     }

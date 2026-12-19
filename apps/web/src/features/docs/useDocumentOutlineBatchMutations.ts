@@ -19,7 +19,9 @@ import { useCallback } from "react";
 import { recordContinueLastOutlineFromBatch } from "../../lib/continue-last-record.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import {
+  clearStoredEmergencyOutlineOps,
   executeOutlineBatchWithUnloadSupport,
+  recordEmergencyOutlineOps,
   usePageUnloadingRef,
 } from "../shell/unload-draft-persistence.ts";
 import { runDocOutlineBatch } from "./document-mutation-helpers.ts";
@@ -82,32 +84,43 @@ export function useDocumentOutlineBatchMutations({
       const currentNodes =
         queryClient.getQueryData<readonly OutlineNode[]>(inkadeQueryKeys.outlineNodes(resolvedDocId)) ?? [];
       const baselineOperations = withOutlineBatchBaselines(operations, currentNodes);
-      const result = await executeOutlineBatchWithUnloadSupport({
-        client,
-        documentId: resolvedDocId,
-        operations,
-        isUnloading: isUnloadingRef.current,
-        isOffline: isSyncOfflineNow(engine),
-        workspaceScope,
-        currentNodes,
-        applyNodesToCache: (nodes) =>
-          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
-        executeOnlineBatch: () =>
-          runDocOutlineBatch({
-            execute: () =>
-              client.outlineNodes.batch({ documentId: resolvedDocId, operations: [...baselineOperations] }),
-            applyNodesToCache: (nodes) =>
-              queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
-            onPartialOrSuccessInvalidate: () =>
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(resolvedDocId) }),
-            onFullFailureInvalidate: () =>
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(resolvedDocId) }),
-            t,
-          }),
-        runOfflineBatch: engine ? runOfflineBatch : undefined,
-        flushLocalDrafts: engine ? () => engine.flushLocalDraftsNow() : undefined,
-        isNetworkFailure: (err) => Boolean(engine && isOfflineOrNetworkFailure(err, engine)),
-      });
+      let result: BatchOutlineNodesResult | void;
+      if (engine) {
+        // Single-track Local-First: when SyncEngine is mounted, always write through Outbox + Replica.
+        if (isUnloadingRef.current) {
+          recordEmergencyOutlineOps(workspaceScope, resolvedDocId, operations, currentNodes);
+        }
+        result = await runOfflineBatch();
+        if (isUnloadingRef.current) {
+          await engine.flushLocalDraftsNow();
+        }
+        clearStoredEmergencyOutlineOps(workspaceScope, resolvedDocId);
+      } else {
+        result = await executeOutlineBatchWithUnloadSupport({
+          client,
+          documentId: resolvedDocId,
+          operations,
+          isUnloading: isUnloadingRef.current,
+          isOffline: isSyncOfflineNow(null),
+          workspaceScope,
+          currentNodes,
+          applyNodesToCache: (nodes) =>
+            queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
+          executeOnlineBatch: () =>
+            runDocOutlineBatch({
+              execute: () =>
+                client.outlineNodes.batch({ documentId: resolvedDocId, operations: [...baselineOperations] }),
+              applyNodesToCache: (nodes) =>
+                queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
+              onPartialOrSuccessInvalidate: () =>
+                void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(resolvedDocId) }),
+              onFullFailureInvalidate: () =>
+                void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(resolvedDocId) }),
+              t,
+            }),
+          isNetworkFailure: (err) => isOfflineOrNetworkFailure(err, null),
+        });
+      }
       if (result) {
         recordContinueLastOutlineFromBatch({
           client,

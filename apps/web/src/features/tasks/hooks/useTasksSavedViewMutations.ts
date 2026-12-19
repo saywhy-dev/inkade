@@ -1,12 +1,8 @@
 import { isTaskSavedView, type SavedView, type SavedViewId } from "@inkade/core";
-import { inkadeInvalidations } from "@inkade/sdk";
-import {
-  useDeleteSavedViewMutation,
-  useInkadeMutation,
-  useInkadeSavedViews,
-} from "@inkade/sdk/react";
+import { useInkadeMutation, useInkadeSavedViews } from "@inkade/sdk/react";
 import { useMemo } from "react";
 import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
+import { useLocalFirstSavedViewMutations } from "../../shared/local-first-saved-view.ts";
 import type { ActiveFilterRule } from "../../shell/unified-filter-logic.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { serializeTaskFilterToSavedView, type TaskFilterState } from "../task-filters.ts";
@@ -39,6 +35,7 @@ export function useTasksSavedViewMutations({
   readonly statusFilter: TaskStatusFilter;
 }) {
   const savedViewsQuery = useInkadeSavedViews();
+  const savedViewMutations = useLocalFirstSavedViewMutations();
   const taskSavedViews = useMemo(
     () => (savedViewsQuery.data ?? []).filter(isTaskSavedView),
     [savedViewsQuery.data],
@@ -46,8 +43,8 @@ export function useTasksSavedViewMutations({
 
   const createTaskSavedViewMutation = useInkadeMutation<SavedView, string>(
     {
-      mutationFn: (client, name) =>
-        client.savedViews.create({
+      mutationFn: (_client, name) =>
+        savedViewMutations.create.mutateAsync({
           targetEntityType: "task",
           name: name.trim(),
           filter: {
@@ -62,9 +59,9 @@ export function useTasksSavedViewMutations({
             }),
           },
         }),
-      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.savedViewChanged(queryClient),
     },
     {
+      networkMode: "always",
       onSuccess: (created) => {
         setActiveSavedViewId(created.id);
         inkadeNotifier.success(t("tasks.savedViewCreated", { name: created.name }));
@@ -73,13 +70,19 @@ export function useTasksSavedViewMutations({
     },
   );
 
-  const deleteTaskSavedViewMutation = useDeleteSavedViewMutation({
-    onSuccess: (_, deletedId) => {
-      if (activeSavedViewId === deletedId) setActiveSavedViewId(null);
-      inkadeNotifier.success(t("tasks.savedViewDeleted"));
+  const deleteTaskSavedViewMutation = useInkadeMutation<void, SavedViewId>(
+    {
+      mutationFn: (_client, viewId) => savedViewMutations.remove.mutateAsync(viewId),
     },
-    onError: (err) => inkadeNotifier.error(t("tasks.savedViewActionFailed"), err),
-  });
+    {
+      networkMode: "always",
+      onSuccess: (_, deletedId) => {
+        if (activeSavedViewId === deletedId) setActiveSavedViewId(null);
+        inkadeNotifier.success(t("tasks.savedViewDeleted"));
+      },
+      onError: (err) => inkadeNotifier.error(t("tasks.savedViewActionFailed"), err),
+    },
+  );
 
   return useMemo(
     () => ({

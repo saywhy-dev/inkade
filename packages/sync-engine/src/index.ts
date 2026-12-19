@@ -9,8 +9,10 @@ export * from "./core/rebase.ts";
 export { extractReferencedAttachmentIds } from "./core/attachment-refs.ts";
 export {
   extractDocumentPatchConflictEntries,
+  extractObjectPatchConflictEntries,
   type DocumentPatchConflictEntry,
   type DocumentPatchConflictField,
+  type ObjectPatchConflictEntry,
 } from "./core/conflict-resolution-helpers.ts";
 export * from "./core/attachment-gc.ts";
 export * from "./core/base64.ts";
@@ -20,6 +22,8 @@ export * from "./core/sdk-transport.ts";
 export type {
   DiscardDeadLetterOptions,
   EnqueueDraftContentInput,
+  EnqueueMutationGroupWithProjectionInput,
+  EnqueueMutationWithProjectionInput,
   ResolveConflictDuplicateInput,
   StageOfflineAttachmentInput,
   StageOfflineAttachmentResult,

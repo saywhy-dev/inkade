@@ -31,6 +31,7 @@ import {
   type DrawerCaptureSubmission,
 } from "../features/capture/quick-capture-core.ts";
 import { getTodayDailyDate } from "../features/shell/dates.ts";
+import { isSyncOfflineNow } from "../features/shared/mutation-helpers.ts";
 import type { AppNavigationAdapter } from "../features/shell/navigation.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 
@@ -205,7 +206,7 @@ export async function resolveExistingDailyDocumentId(params: {
 }
 
 export function isCaptureCurrentlyOffline(online: boolean | undefined): boolean {
-  return online === false || (typeof navigator !== "undefined" && navigator.onLine === false);
+  return online === false || isSyncOfflineNow(null);
 }
 
 async function executeLocalFirstDrawerCapture(ctx: {

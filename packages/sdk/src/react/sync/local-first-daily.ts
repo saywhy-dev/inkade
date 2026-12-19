@@ -311,38 +311,41 @@ export function useLocalFirstDailyAppend(
         nowIso,
       });
 
-      const record = await syncCtx.engine.enqueueMutation({
-        op: "daily.append",
-        entityId: targetDoc?.id ?? `daily:${vars.date}`,
-        date: vars.date,
-        nodeId,
-        input: vars.input,
-      });
-
       const nextNodes = [...existingNodes, optimisticNode].sort(compareOrderKeyAndId);
-      if (replicaStore && effectiveDoc && resolvedDocId) {
-        const entries = [
-          ...(placeholderDoc
-            ? [
-                buildReplicaEntityRecord("document", placeholderDoc.id, placeholderDoc, {
-                  spaceId: placeholderDoc.spaceId,
-                  scopeRootType: "document" as const,
-                  scopeRootId: placeholderDoc.id,
-                  version: placeholderDoc.version,
-                  updatedAt: nowIso,
-                }),
-              ]
-            : []),
-          buildReplicaEntityRecord("outline_node", nodeId, optimisticNode, {
-            spaceId: effectiveDoc.spaceId,
-            scopeRootType: "document",
-            scopeRootId: resolvedDocId,
-            version: null,
-            updatedAt: nowIso,
-          }),
-        ];
-        await replicaStore.applyEntriesMonotonic(entries);
-      }
+      const entries =
+        replicaStore && effectiveDoc && resolvedDocId
+          ? [
+              ...(placeholderDoc
+                ? [
+                    buildReplicaEntityRecord("document", placeholderDoc.id, placeholderDoc, {
+                      spaceId: placeholderDoc.spaceId,
+                      scopeRootType: "document" as const,
+                      scopeRootId: placeholderDoc.id,
+                      version: placeholderDoc.version,
+                      updatedAt: nowIso,
+                    }),
+                  ]
+                : []),
+              buildReplicaEntityRecord("outline_node", nodeId, optimisticNode, {
+                spaceId: effectiveDoc.spaceId,
+                scopeRootType: "document",
+                scopeRootId: resolvedDocId,
+                version: null,
+                updatedAt: nowIso,
+              }),
+            ]
+          : [];
+
+      const { record } = await syncCtx.engine.enqueueMutationWithProjection({
+        op: {
+          op: "daily.append",
+          entityId: targetDoc?.id ?? `daily:${vars.date}`,
+          date: vars.date,
+          nodeId,
+          input: vars.input,
+        },
+        ...(entries.length > 0 ? { projection: { puts: entries } } : {}),
+      });
       if (resolvedDocId) {
         queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nextNodes);
       }

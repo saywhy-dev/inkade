@@ -22,6 +22,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { recordContinueLastOutlineFromBatch } from "../../lib/continue-last-record.ts";
+import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -100,9 +101,7 @@ function useDailyOutlineBatchHandlers(
       if (!dailyDoc) return;
       const resolvedDate = dailyDoc.dailyDate ?? activeDate;
       const targetQueryKey = inkadeQueryKeys.dailyOutline(resolvedDate);
-      const isOffline =
-        (typeof navigator !== "undefined" && navigator.onLine === false) ||
-        Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false);
+      const isOffline = isSyncOfflineNow(syncCtx?.engine);
       const currentNodes = queryClient.getQueryData<DailyOutlineResponse>(targetQueryKey)?.nodes ?? [];
       const baselineOperations = withOutlineBatchBaselines(operations, currentNodes);
       const runOfflineBatch = async (): Promise<BatchOutlineNodesResult> => {

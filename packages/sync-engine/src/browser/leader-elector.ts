@@ -6,7 +6,7 @@ export const LEADER_CHANNEL_PREFIX = "inkade_sync_bc_" as const;
 export interface WebLockManagerLike {
   request<T>(
     name: string,
-    options: { readonly signal?: AbortSignal },
+    options: { readonly signal?: AbortSignal; readonly ifAvailable?: boolean },
     callback: (lock: unknown) => Promise<T>,
   ): Promise<T>;
 }
@@ -90,12 +90,6 @@ function resolveDefaultLifecycleTarget(): LifecycleTargetLike | null {
     return globalThis.window;
   }
   return null;
-}
-
-async function yieldMicrotasks(turns: number): Promise<void> {
-  for (let i = 0; i < turns; i += 1) {
-    await Promise.resolve();
-  }
 }
 
 /**
@@ -259,7 +253,8 @@ export class WebLocksLeaderElector implements LeaderElector {
   private async acquireLeadership(): Promise<void> {
     const myEpoch = ++this.epoch;
 
-    if (this.locks === null) {
+    const locks = this.locks;
+    if (locks === null) {
       this.setLeaderState(true);
       return;
     }
@@ -267,46 +262,97 @@ export class WebLocksLeaderElector implements LeaderElector {
     const controller = new AbortController();
     this.abortController = controller;
 
-    let resolveInitialResolution: (() => void) | null = null;
+    let resolveInitialResolution!: () => void;
     const initialGrantedOrQueued = new Promise<void>((resolve) => {
       resolveInitialResolution = resolve;
     });
+    let handedOffToQueue = false;
 
-    const lockPromise = this.locks
-      .request(this.lockName, { signal: controller.signal }, () => {
+    const handleLockFailure = (err: unknown): void => {
+      const isExpectedAbort =
+        controller.signal.aborted ||
+        (typeof err === "object" &&
+          err !== null &&
+          "name" in err &&
+          err.name === "AbortError");
+      if (!isExpectedAbort) {
+        this.onError?.(err);
+      }
+    };
+
+    const startQueuedRequest = (): void => {
+      if (!this.started || this.epoch !== myEpoch) {
+        resolveInitialResolution();
+        return;
+      }
+      handedOffToQueue = true;
+      const queuedPromise = locks
+        .request(this.lockName, { signal: controller.signal }, () => {
+          if (!this.started || this.epoch !== myEpoch) {
+            return Promise.resolve();
+          }
+          return new Promise<void>((resolveHold) => {
+            this.releaseLockHold = resolveHold;
+            this.setLeaderState(true);
+          });
+        })
+        .catch(handleLockFailure)
+        .finally(() => {
+          if (this.epoch === myEpoch) {
+            this.releaseLockHold = null;
+            this.abortController = null;
+            this.setLeaderState(false);
+          }
+        });
+      this.lockRequestPromise = queuedPromise;
+      resolveInitialResolution();
+    };
+
+    const probePromise = locks
+      .request(this.lockName, { ifAvailable: true }, (lock) => {
         if (!this.started || this.epoch !== myEpoch) {
-          resolveInitialResolution?.();
+          resolveInitialResolution();
+          return Promise.resolve();
+        }
+        if (lock === null || lock === undefined) {
+          startQueuedRequest();
           return Promise.resolve();
         }
         return new Promise<void>((resolveHold) => {
           this.releaseLockHold = resolveHold;
           this.setLeaderState(true);
-          resolveInitialResolution?.();
+          resolveInitialResolution();
         });
       })
       .catch((err: unknown) => {
-        resolveInitialResolution?.();
-        const isExpectedAbort =
-          controller.signal.aborted ||
-          (typeof err === "object" &&
-            err !== null &&
-            "name" in err &&
-            err.name === "AbortError");
-        if (!isExpectedAbort) {
-          this.onError?.(err);
-        }
+        resolveInitialResolution();
+        handleLockFailure(err);
       })
       .finally(() => {
-        if (this.epoch === myEpoch) {
+        if (!handedOffToQueue && this.epoch === myEpoch) {
           this.releaseLockHold = null;
           this.abortController = null;
           this.setLeaderState(false);
         }
       });
 
-    this.lockRequestPromise = lockPromise;
+    this.lockRequestPromise = probePromise;
 
-    await Promise.race([initialGrantedOrQueued, yieldMicrotasks(3)]);
+    // Await immediate `ifAvailable` resolution without hanging indefinitely if a mock lock
+    // manager ignores `ifAvailable` and leaves the probe queued.
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        initialGrantedOrQueued,
+        new Promise<void>((resolve) => {
+          settleTimer = setTimeout(resolve, 0);
+        }),
+      ]);
+    } finally {
+      if (settleTimer !== undefined) {
+        clearTimeout(settleTimer);
+      }
+    }
   }
 
   private async releaseLockOnly(): Promise<void> {

@@ -39,7 +39,7 @@ describe("utf8 lazy fallback helpers (Hermes compatibility)", () => {
     )) as SqliteTxMod;
 
     expect(typeof partitionerMod.utf8ByteLength).toBe("function");
-    expect(typeof sqliteTxMod.splitSqliteUtf8SafeChunks).toBe("function");
+    expect(typeof sqliteTxMod.runInSqliteTransaction).toBe("function");
 
     for (const sample of samples) {
       const actualBytes = utf8Mod.utf8Encode(sample);
@@ -48,13 +48,5 @@ describe("utf8 lazy fallback helpers (Hermes compatibility)", () => {
       expect(utf8Mod.utf8Length(sample)).toBe(expectedBytes.byteLength);
       expect(partitionerMod.utf8ByteLength(sample)).toBe(expectedBytes.byteLength);
     }
-
-    const chunks = sqliteTxMod.splitSqliteUtf8SafeChunks("中文🚀测试", 6);
-    expect(chunks.join("")).toBe("中文🚀测试");
-    for (const chunk of chunks) {
-      expect(nativeEncoder.encode(chunk).byteLength).toBeLessThanOrEqual(6);
-    }
-    expect(sqliteTxMod.splitSqliteUtf8SafeChunks("", 4)).toEqual([""]);
-    expect(() => sqliteTxMod.splitSqliteUtf8SafeChunks("abc", 3)).toThrow(RangeError);
   });
 });

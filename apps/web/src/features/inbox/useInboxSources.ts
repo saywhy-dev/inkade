@@ -27,6 +27,7 @@ import {
 import { type InfiniteData, useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
+import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import {
   extractDocsAndCommentRepliesFromFeed,
   type UnifiedInboxEntry,
@@ -101,9 +102,7 @@ function useInboxFeedPagination() {
 
 export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   const syncCtx = useOptionalSyncEngine();
-  const isOffline =
-    syncCtx?.engine?.getState().online === false ||
-    (typeof navigator !== "undefined" && navigator.onLine === false);
+  const isOffline = isSyncOfflineNow(syncCtx?.engine);
   const capabilities = useSessionCapabilities();
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);

@@ -33,7 +33,6 @@ import {
   printDocumentAsPdf,
 } from "./document-export-actions.ts";
 import { createSubmissionDedupe } from "../../lib/submission-dedupe.ts";
-import { runOnlineWithLocalFirstFallback } from "../shared/mutation-helpers.ts";
 import {
   useDocumentHighlightMutations,
   type UseDocumentHighlightMutationsOptions,
@@ -185,17 +184,13 @@ function useDocumentPinAndCreateMutations(
 
   const pinMutation = useInkadeMutation<DocumentRecord | null, boolean>(
     {
-      mutationFn: async (client, pinned) => {
+      mutationFn: async (_client, pinned) => {
         const targetDocId = documentId ?? (await ensureMaterializedDoc?.())?.id;
         if (!targetDocId) throw new Error("Draft not created");
-        return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
-          engine: syncCtx?.engine,
-          runOnline: () => client.documents.update(targetDocId, { pinned }),
-          runLocalFirst: async () => (await localPatchMeta.mutateAsync({ documentId: targetDocId, pinned })).document,
-        });
+        return (await localPatchMeta.mutateAsync({ documentId: targetDocId, pinned })).document;
       },
       onSuccessInvalidate: ({ data: updated, queryClient }) => {
-        if (!updated) return [];
+        if (!updated || syncCtx?.engine) return [];
         queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
         return inkadeInvalidations.documentChanged(queryClient, {
           documentId: updated.id,
@@ -214,7 +209,7 @@ function useDocumentPinAndCreateMutations(
 
   const createMissingDocMutation = useInkadeMutation<DocumentRecord, string>(
     {
-      mutationFn: (client, title) => {
+      mutationFn: async (_client, title) => {
         const researchSpace = spaces.find((s) => s.slug === DEFAULT_SPACE_SLUGS.research) ?? spaces[0];
         const input = {
           spaceId: doc?.spaceId ?? researchSpace?.id ?? asSpaceId("spc_research"),
@@ -222,16 +217,15 @@ function useDocumentPinAndCreateMutations(
           title,
           contentMarkdown: `# ${title}\n\n`,
         };
-        return runOnlineWithLocalFirstFallback<DocumentRecord>({
-          engine: syncCtx?.engine,
-          runOnline: () => client.documents.create(input),
-          runLocalFirst: async () => (await localCreateDoc.mutateAsync(input)).document,
-        });
+        return (await localCreateDoc.mutateAsync(input)).document;
       },
-      onSuccessInvalidate: ({ queryClient }) => [
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ],
+      onSuccessInvalidate: ({ queryClient }) =>
+        syncCtx?.engine
+          ? []
+          : [
+              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
+              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
+            ],
     },
     {
       networkMode: "always",

@@ -2250,7 +2250,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         return Promise.resolve(jsonResponse({}));
       },
     });
-    engine.enqueueMutation = () =>
+    engine.enqueueMutationWithProjection = () =>
       Promise.reject(new InkadeApiError(409, "VERSION_CONFLICT", "stale expectedVersion"));
     const conflictQc = makeQueryClient();
     conflictQc.setQueryData(inkadeQueryKeys.document(metaDocId), baseDoc);
@@ -2337,21 +2337,21 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       </QueryClientProvider>
     ));
 
-    // 1) Hold engine.enqueueMutation pending while testing useLocalFirstCreateDocument (no explicit ID).
-    const origEnqueue = engine.enqueueMutation.bind(engine);
+    // 1) Hold engine.enqueueMutationWithProjection pending while testing useLocalFirstCreateDocument (no explicit ID).
+    const origEnqueue = engine.enqueueMutationWithProjection.bind(engine);
     let releaseEnqueue!: () => void;
     let shouldFailNext = false;
     const nextEnqueueError: Error = new InkadeApiError(403, "FORBIDDEN", "Permission denied");
     const recordedOps: SyncMutationOp[] = [];
-    engine.enqueueMutation = async (op, opts) => {
-      recordedOps.push(op);
+    engine.enqueueMutationWithProjection = async (input) => {
+      recordedOps.push(input.op);
       await new Promise<void>((resolve) => {
         releaseEnqueue = resolve;
       });
       if (shouldFailNext) {
         throw nextEnqueueError;
       }
-      return origEnqueue(op, opts);
+      return origEnqueue(input);
     };
 
     let pendingCreatePromise!: Promise<{ readonly document: DocumentRecord; readonly mutationId: string | null }>;
@@ -2738,15 +2738,15 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       </QueryClientProvider>
     ));
 
-    const origEnqueue = engine.enqueueMutation.bind(engine);
+    const origEnqueue = engine.enqueueMutationWithProjection.bind(engine);
     let releaseEnqueue!: () => void;
     let failError: Error | null = null;
-    engine.enqueueMutation = async (op, opts) => {
+    engine.enqueueMutationWithProjection = async (input) => {
       await new Promise<void>((resolve) => {
         releaseEnqueue = resolve;
       });
       if (failError) throw failError;
-      return origEnqueue(op, opts);
+      return origEnqueue(input);
     };
 
     // 1) Partial pin patch (`pinned: true`) updates list & infinite list in-place same-frame,
@@ -2931,14 +2931,14 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       </QueryClientProvider>
     ));
 
-    // Gate enqueueMutation so both calls overlap between onMutate/mutationFn and completion.
-    const origEnqueue = engine.enqueueMutation.bind(engine);
+    // Gate enqueueMutationWithProjection so both calls overlap between onMutate/mutationFn and completion.
+    const origEnqueue = engine.enqueueMutationWithProjection.bind(engine);
     const waiters: Array<() => void> = [];
-    engine.enqueueMutation = async (op, opts) => {
+    engine.enqueueMutationWithProjection = async (input) => {
       await new Promise<void>((resolve) => {
         waiters.push(resolve);
       });
-      return origEnqueue(op, opts);
+      return origEnqueue(input);
     };
 
     const sharedCreateVars = {
@@ -3271,7 +3271,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     qc.setQueryData<readonly EntityCommentRecord[]>(cmtListBKey, [mkCmt(cmtBId, docBId, "Comment B")]);
 
     let rejectPending!: () => void;
-    engine.enqueueMutation = () =>
+    engine.enqueueMutationWithProjection = () =>
       new Promise((_, reject) => {
         rejectPending = () => reject(new InkadeApiError(403, "FORBIDDEN", "Denied"));
       });
@@ -3879,7 +3879,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     expect(applyCount).toBe(0);
 
     // Sync enqueue failure rolls back synchronous optimistic patch on task + calendarEvents
-    engine.enqueueMutation = () => Promise.reject(new InkadeApiError(409, "VERSION_CONFLICT", "stale"));
+    engine.enqueueMutationWithProjection = () => Promise.reject(new InkadeApiError(409, "VERSION_CONFLICT", "stale"));
     let caughtErr: unknown;
     await act(async () => {
       try {
@@ -4040,22 +4040,22 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       },
       initialOnline: false,
     });
-    const origEnqueue = engine.enqueueMutation.bind(engine);
+    const origEnqueue = engine.enqueueMutationWithProjection.bind(engine);
     const deferredEnqueue = new Map<
       string,
       { readonly resolve: () => void; readonly reject: (err: Error) => void }
     >();
-    Object.defineProperty(engine, "enqueueMutation", {
-      value: (op: SyncMutationOp, opts?: { readonly groupId?: string }) => {
-        if ("entityId" in op && op.entityId === taskAId) {
-          return new Promise<OutboxMutationRecord>((resolve, reject) => {
+    Object.defineProperty(engine, "enqueueMutationWithProjection", {
+      value: (input: Parameters<typeof engine.enqueueMutationWithProjection>[0]) => {
+        if ("entityId" in input.op && input.op.entityId === taskAId) {
+          return new Promise<Awaited<ReturnType<typeof origEnqueue>>>((resolve, reject) => {
             deferredEnqueue.set(taskAId, {
-              resolve: () => void origEnqueue(op, opts).then(resolve, reject),
+              resolve: () => void origEnqueue(input).then(resolve, reject),
               reject,
             });
           });
         }
-        return origEnqueue(op, opts);
+        return origEnqueue(input);
       },
       configurable: true,
     });
@@ -5129,18 +5129,18 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       value: undefined,
       configurable: true,
     });
-    const origEnqueue = engine.enqueueMutation.bind(engine);
-    engine.enqueueMutation = async (op, options) => {
+    const origEnqueue = engine.enqueueMutationWithProjection.bind(engine);
+    engine.enqueueMutationWithProjection = async (input) => {
       if (throwConflictOnEnqueue) {
         throw new InkadeApiError(409, "VERSION_CONFLICT", "stale version");
       }
-      if (op.op === "object.patch" && op.entityType === "document") {
+      if (input.op.op === "object.patch" && input.op.entityType === "document") {
         enqueuedOps.push({
-          expectedVersion: op.expectedVersion,
-          addTags: op.patch.addTags,
+          expectedVersion: input.op.expectedVersion,
+          addTags: input.op.patch.addTags,
         });
       }
-      return origEnqueue(op, options);
+      return origEnqueue(input);
     };
 
     const qc = makeQueryClient();

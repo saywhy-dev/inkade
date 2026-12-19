@@ -1,6 +1,11 @@
 import { asDocumentId, type DocumentId, type DocumentSummary, type Space } from "@inkade/core";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import {
+  useInkadeClient,
+  useLocalFirstPatchDocumentMeta,
+  useLocalFirstTrashRestoreDocument,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import { saveBlob } from "@inkade/ui";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -22,6 +27,9 @@ type InkadeClient = ReturnType<typeof useInkadeClient>;
 interface DocumentPaletteContext {
   readonly t: CommandTranslateFn;
   readonly client: InkadeClient;
+  readonly hasSyncEngine: boolean;
+  readonly patchDocumentMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
+  readonly trashRestoreDocument: ReturnType<typeof useLocalFirstTrashRestoreDocument>;
   readonly documentId: DocumentId;
   readonly documentUrl: string;
   readonly title: string;
@@ -44,7 +52,21 @@ function buildCopyText(t: CommandTranslateFn) {
 }
 
 function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentCommandActionHandlers {
-  const { client, documentId, documentUrl, title, pinned, currentSpaceId, spaces, invalidate, copyText, t } = ctx;
+  const {
+    client,
+    hasSyncEngine,
+    patchDocumentMeta,
+    trashRestoreDocument,
+    documentId,
+    documentUrl,
+    title,
+    pinned,
+    currentSpaceId,
+    spaces,
+    invalidate,
+    copyText,
+    t,
+  } = ctx;
   return {
     title,
     pinned,
@@ -55,8 +77,8 @@ function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentComm
       const spaceName = spaces.find((space) => space.id === spaceId)?.name;
       void (async () => {
         try {
-          await client.documents.update(documentId, { spaceId });
-          await invalidate();
+          await patchDocumentMeta.mutateAsync({ documentId, spaceId });
+          if (!hasSyncEngine) await invalidate();
           inkadeNotifier.success(t("cmdk.moveDocSuccess"), spaceName);
         } catch (err) {
           inkadeNotifier.error(t("cmdk.moveDocFailed"), err);
@@ -66,8 +88,8 @@ function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentComm
     onTogglePin: () => {
       void (async () => {
         try {
-          await client.documents.update(documentId, { pinned: !pinned });
-          await invalidate();
+          await patchDocumentMeta.mutateAsync({ documentId, pinned: !pinned });
+          if (!hasSyncEngine) await invalidate();
           inkadeNotifier.success(pinned ? t("document.unpin") : t("document.pin"), title);
         } catch (err) {
           inkadeNotifier.error(t("document.pinFailed"), err);
@@ -109,14 +131,14 @@ function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentComm
     onTrash: () => {
       void (async () => {
         try {
-          await client.documents.trash(documentId);
-          await invalidate();
+          await trashRestoreDocument.mutateAsync({ documentId, action: "trash" });
+          if (!hasSyncEngine) await invalidate();
           inkadeNotifier.withUndo({
             title: t("cmdk.trashTitle"),
             description: t("cmdk.trashDesc", { title }),
             onUndo: async () => {
-              await client.documents.restore(documentId);
-              await invalidate();
+              await trashRestoreDocument.mutateAsync({ documentId, action: "restore" });
+              if (!hasSyncEngine) await invalidate();
             },
           });
         } catch (err) {
@@ -130,6 +152,9 @@ function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentComm
 function buildDocumentPaletteActions(params: {
   readonly t: CommandTranslateFn;
   readonly client: InkadeClient;
+  readonly hasSyncEngine: boolean;
+  readonly patchDocumentMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
+  readonly trashRestoreDocument: ReturnType<typeof useLocalFirstTrashRestoreDocument>;
   readonly queryClient: QueryClient;
   readonly docById: ReadonlyMap<DocumentId, DocumentSummary>;
   readonly activeSpaces: readonly Space[];
@@ -148,6 +173,9 @@ function buildDocumentPaletteActions(params: {
   return buildDocumentCommandActions(params.t, buildDocumentPaletteHandlers({
     t: params.t,
     client: params.client,
+    hasSyncEngine: params.hasSyncEngine,
+    patchDocumentMeta: params.patchDocumentMeta,
+    trashRestoreDocument: params.trashRestoreDocument,
     documentId,
     documentUrl,
     title,
@@ -167,10 +195,25 @@ export function useDocumentPaletteActions(params: {
   readonly pathname: string;
 }): CommandPaletteAction[] {
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const hasSyncEngine = Boolean(syncCtx?.engine);
+  const patchDocumentMeta = useLocalFirstPatchDocumentMeta();
+  const trashRestoreDocument = useLocalFirstTrashRestoreDocument();
   const queryClient = useQueryClient();
   const { t, docById, activeSpaces, pathname } = params;
   return useMemo(
-    () => buildDocumentPaletteActions({ t, client, queryClient, docById, activeSpaces, pathname }),
-    [activeSpaces, client, docById, pathname, queryClient, t],
+    () =>
+      buildDocumentPaletteActions({
+        t,
+        client,
+        hasSyncEngine,
+        patchDocumentMeta,
+        trashRestoreDocument,
+        queryClient,
+        docById,
+        activeSpaces,
+        pathname,
+      }),
+    [activeSpaces, client, docById, hasSyncEngine, patchDocumentMeta, pathname, queryClient, t, trashRestoreDocument],
   );
 }

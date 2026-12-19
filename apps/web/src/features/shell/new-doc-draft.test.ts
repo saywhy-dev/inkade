@@ -1,7 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asSpaceId, sha256Hex } from "@inkade/core";
-import { createInkadeClient } from "@inkade/sdk";
+import { asSpaceId, sha256Hex } from "@inkade/core";
 import { setStoredBearerToken, signOutSession } from "../../lib/api.ts";
 import { collectWebRevocationDraftCandidates } from "../../lib/sync-runtime/web-session-fence.ts";
 import {
@@ -17,17 +16,19 @@ import {
   cancelSessionExitGuard,
 } from "../../lib/sync-runtime/session-exit-guard.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
-import { createTestInkadeClient, makeTestDoc, makeTestSpace } from "../../test-utils/factories.ts";
+import { makeTestSpace } from "../../test-utils/factories.ts";
 import {
   readStoredNewDocDraft,
   resolveDefaultWritableSpaceId,
   writeStoredNewDocDraft,
 } from "./new-doc-draft.ts";
 import {
+  drainPendingNewDocCrashSnapshotsToOutbox,
   enqueueOfflineCreateDocumentDraft,
-  flushPendingNewDocOfflineQueue,
   listAllPendingNewDocOfflineQueueItems,
 } from "./new-doc-offline-queue.ts";
+import type { SyncEngine } from "@inkade/sync-engine";
+import type { SyncMutationOp } from "@inkade/core";
 
 describe("new-doc-draft offline queue single-flight, corrupted storage tolerance, and writable space filtering", () => {
   let harness: WebDomHarness | null = null;
@@ -37,7 +38,7 @@ describe("new-doc-draft offline queue single-flight, corrupted storage tolerance
     harness = null;
   });
 
-  it("enforces single-flight lock on concurrent flushPendingNewDocOfflineQueue calls", async () => {
+  it("enforces single-flight lock on concurrent drainPendingNewDocCrashSnapshotsToOutbox calls", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const scope = "http://localhost:3456";
     const spaceId = asSpaceId("spc_research");
@@ -61,33 +62,29 @@ describe("new-doc-draft offline queue single-flight, corrupted storage tolerance
       tags: ["offline"],
     });
 
-    let createCalls = 0;
-    let releaseCreate!: () => void;
+    let enqueueCalls = 0;
+    let releaseEnqueue!: () => void;
     const gate = new Promise<void>((resolve) => {
-      releaseCreate = resolve;
+      releaseEnqueue = resolve;
     });
 
-    const client = createTestInkadeClient();
-    client.documents.create = async (input) => {
-      createCalls += 1;
-      await gate;
-      return makeTestDoc({
-        id: asDocumentId("doc_flushed_1"),
-        spaceId: input.spaceId,
-        title: input.title ?? "Untitled",
-        contentMarkdown: input.contentMarkdown ?? "",
-      });
-    };
+    const engine = {
+      enqueueMutationWithProjection: async () => {
+        enqueueCalls += 1;
+        await gate;
+        return { record: { mutationId: "mut_1" }, appliedEntities: [], deletedEntities: [] };
+      },
+    } as unknown as SyncEngine;
 
-    const p1 = flushPendingNewDocOfflineQueue(scope, client);
-    const p2 = flushPendingNewDocOfflineQueue(scope, client);
-    const p3 = flushPendingNewDocOfflineQueue(scope, client);
-    releaseCreate();
+    const p1 = drainPendingNewDocCrashSnapshotsToOutbox(scope, engine);
+    const p2 = drainPendingNewDocCrashSnapshotsToOutbox(scope, engine);
+    const p3 = drainPendingNewDocCrashSnapshotsToOutbox(scope, engine);
+    releaseEnqueue();
 
     const results = await Promise.all([p1, p2, p3]);
-    expect(createCalls).toBe(1);
+    expect(enqueueCalls).toBe(1);
     expect(results).toEqual([1, 1, 1]);
-    // Draft is cleared after successful flush
+    // Draft is cleared after successful drain into SyncEngine outbox
     expect(readStoredNewDocDraft(scope, "draft_sf_1")).toBeNull();
   });
 
@@ -105,9 +102,16 @@ describe("new-doc-draft offline queue single-flight, corrupted storage tolerance
     expect(readStoredNewDocDraft(scope, "broken_key")).toBeNull();
     expect(readStoredNewDocDraft(scope, "bad_shape")).toBeNull();
 
-    const client = createTestInkadeClient();
-    const applied = await flushPendingNewDocOfflineQueue(scope, client);
+    let enqueued = 0;
+    const engine = {
+      enqueueMutationWithProjection: () => {
+        enqueued += 1;
+        return Promise.resolve({ record: { mutationId: "mut_corrupt" }, appliedEntities: [], deletedEntities: [] });
+      },
+    } as unknown as SyncEngine;
+    const applied = await drainPendingNewDocCrashSnapshotsToOutbox(scope, engine);
     expect(applied).toBe(0);
+    expect(enqueued).toBe(0);
   });
 
   it("resolveDefaultWritableSpaceId filters archived and out-of-scope spaces", () => {
@@ -173,19 +177,17 @@ describe("new-doc-draft offline queue single-flight, corrupted storage tolerance
       window.localStorage.setItem("inkade:qc-cached-spaces:v1", '[{"id":"spc_secret"}]');
       window.localStorage.setItem("inkade:workspace-tabs", '{"state":{}}');
 
-      // Even BEFORE sign-out, a client carrying Bob's token must NOT flush Alice's queued item
-      const bobPostedBodies: string[] = [];
-      const bobClient = createInkadeClient({
-        baseUrl: scope,
-        token: "ink_bob_other",
-        fetch: (_input: string | URL | Request, init?: RequestInit) => {
-          bobPostedBodies.push(typeof init?.body === "string" ? init.body : "");
-          return Promise.resolve(new Response(JSON.stringify({ id: "doc_bob" }), { status: 201 }));
+      // Even BEFORE sign-out, a session carrying Bob's token must NOT drain Alice's queued item
+      const bobEnqueued: SyncMutationOp[] = [];
+      const bobEngine = {
+        enqueueMutationWithProjection: (input: { readonly op: SyncMutationOp }) => {
+          bobEnqueued.push(input.op);
+          return Promise.resolve({ record: { mutationId: "mut_bob" }, appliedEntities: [], deletedEntities: [] });
         },
-      });
-      const bobFlushed = await flushPendingNewDocOfflineQueue(scope, bobClient);
-      expect(bobFlushed).toBe(0);
-      expect(bobPostedBodies).toEqual([]);
+      } as unknown as SyncEngine;
+      const bobDrained = await drainPendingNewDocCrashSnapshotsToOutbox(scope, bobEngine, "ink_bob_other");
+      expect(bobDrained).toBe(0);
+      expect(bobEnqueued).toEqual([]);
 
       // An explicit sign-out must no longer wipe unsynced drafts without a guard decision.
       globalThis.fetch = (() =>
@@ -294,20 +296,17 @@ describe("new-doc-draft offline queue owner scope (fail-closed replay)", () => {
       ]),
     );
 
-    let requests = 0;
-    const countingClient = (token?: string) =>
-      createInkadeClient({
-        baseUrl: scope,
-        ...(token ? { token } : {}),
-        fetch: () => {
-          requests += 1;
-          return Promise.resolve(new Response("{}", { status: 200 }));
-        },
-      });
+    let enqueued = 0;
+    const engine = {
+      enqueueMutationWithProjection: () => {
+        enqueued += 1;
+        return Promise.resolve({ record: { mutationId: "mut_unowned" }, appliedEntities: [], deletedEntities: [] });
+      },
+    } as unknown as SyncEngine;
 
-    expect(await flushPendingNewDocOfflineQueue(scope, countingClient("ink_bob_token"))).toBe(0);
-    expect(await flushPendingNewDocOfflineQueue(scope, countingClient())).toBe(0);
-    expect(requests).toBe(0);
+    expect(await drainPendingNewDocCrashSnapshotsToOutbox(scope, engine, "ink_bob_token")).toBe(0);
+    expect(await drainPendingNewDocCrashSnapshotsToOutbox(scope, engine)).toBe(0);
+    expect(enqueued).toBe(0);
     expect(window.localStorage.getItem(`inkade:offline-create-queue:v1:${scope}`)).not.toBeNull();
   });
 
@@ -325,21 +324,13 @@ describe("new-doc-draft offline queue owner scope (fail-closed replay)", () => {
       scope,
     );
 
-    let requests = 0;
-    const client = (token?: string) =>
-      createInkadeClient({
-        baseUrl: scope,
-        ...(token ? { token } : {}),
-        fetch: () => {
-          requests += 1;
-          return Promise.resolve(
-            new Response(JSON.stringify({ document: makeTestDoc({ title: "Flushed" }) }), {
-              status: 201,
-              headers: { "content-type": "application/json" },
-            }),
-          );
-        },
-      });
+    const enqueued: SyncMutationOp[] = [];
+    const engine = {
+      enqueueMutationWithProjection: (input: { readonly op: SyncMutationOp }) => {
+        enqueued.push(input.op);
+        return Promise.resolve({ record: { mutationId: "mut_c" }, appliedEntities: [], deletedEntities: [] });
+      },
+    } as unknown as SyncEngine;
 
     const enqueue = async (key: string) => {
       await enqueueOfflineCreateDocumentDraft(scope, key, {
@@ -356,27 +347,27 @@ describe("new-doc-draft offline queue owner scope (fail-closed replay)", () => {
       window.localStorage.getItem(`inkade:offline-create-queue:v1:${scope}`) ?? "[]",
     ) as Array<{ ownerScope?: string }>;
     expect(stored[0]?.ownerScope).toBe(`cookie:${aliceHint}`);
-    expect(await flushPendingNewDocOfflineQueue(scope, client())).toBe(1);
-    expect(requests).toBe(1);
+    expect(await drainPendingNewDocCrashSnapshotsToOutbox(scope, engine)).toBe(1);
+    expect(enqueued).toHaveLength(1);
 
-    // Another cookie principal must not be able to replay Alice's queued drafts.
+    // Another cookie principal must not be able to drain Alice's queued drafts.
     await enqueue("cookie_alice_2");
     document.cookie = `${SESSION_HINT_COOKIE_NAME}=${bobHint}; Path=/; SameSite=Lax`;
-    expect(await flushPendingNewDocOfflineQueue(scope, client())).toBe(0);
-    expect(requests).toBe(1);
+    expect(await drainPendingNewDocCrashSnapshotsToOutbox(scope, engine)).toBe(0);
+    expect(enqueued).toHaveLength(1);
 
-    // Returning to the same principal resumes replay.
+    // Returning to the same principal resumes drain into outbox.
     document.cookie = `${SESSION_HINT_COOKIE_NAME}=${aliceHint}; Path=/; SameSite=Lax`;
-    expect(await flushPendingNewDocOfflineQueue(scope, client())).toBe(1);
-    expect(requests).toBe(2);
+    expect(await drainPendingNewDocCrashSnapshotsToOutbox(scope, engine)).toBe(1);
+    expect(enqueued).toHaveLength(2);
 
-    // A bearer-token principal and an empty cookie jar are equally unable to replay cookie drafts.
+    // A bearer-token principal and an empty cookie jar are equally unable to drain cookie drafts.
     await enqueue("cookie_alice_3");
     document.cookie = `${SESSION_HINT_COOKIE_NAME}=${bobHint}; Path=/; SameSite=Lax`;
-    expect(await flushPendingNewDocOfflineQueue(scope, client("ink_bob_token"))).toBe(0);
+    expect(await drainPendingNewDocCrashSnapshotsToOutbox(scope, engine, "ink_bob_token")).toBe(0);
     clearSessionHintCookie();
-    expect(await flushPendingNewDocOfflineQueue(scope, client())).toBe(0);
-    expect(requests).toBe(2);
+    expect(await drainPendingNewDocCrashSnapshotsToOutbox(scope, engine)).toBe(0);
+    expect(enqueued).toHaveLength(2);
   });
 
   it("blocks voluntary sign-out inspection when only new-doc-offline-queue has unsynced create records and retains them", async () => {

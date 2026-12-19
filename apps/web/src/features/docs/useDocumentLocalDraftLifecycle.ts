@@ -201,7 +201,7 @@ function useLocalDraftRouteAndUnloadEffects(args: {
       const liveBody = cur.kind === "article" ? (editorRef.current?.flushMarkdown() ?? latestDraftRef.current) : outlineDraftMarkdownRef.current;
       if (!hasNonEmptyNewDocDraftContent({ title: liveTitle, contentMarkdown: liveBody, tags: cur.tags, properties: cur.properties })) return;
       persistCurrentDraftSnapshot({ title: liveTitle, contentMarkdown: liveBody });
-      if (typeof navigator === "undefined" || navigator.onLine !== false) {
+      if (!isSyncOfflineNow(null)) {
         keepaliveFiredRef.current = true;
         dispatchKeepaliveCreateDraft({ client, workspaceScope, activeDraftKey, currentWorkspaceId, draft: cur, title: liveTitle, contentMarkdown: liveBody, enqueueOnError: true });
       }

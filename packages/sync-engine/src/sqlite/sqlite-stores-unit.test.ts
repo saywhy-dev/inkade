@@ -806,15 +806,22 @@ describe("SqliteReplicaStore boundary branches", () => {
       expect(docBuckets.every((b) => b.entityType === "document")).toBe(true);
       expect(docBuckets.reduce((s, b) => s + b.count, 0)).toBe(2);
 
-      // saveSearchIndexChunks empty vs populated
-      await replica.saveSearchIndexChunks("g1", 1, []);
-      expect(await replica.loadSearchIndexChunks()).toBeNull();
-      await replica.saveSearchIndexChunks("g2", 2, ["c0", "c1"]);
-      expect(await replica.loadSearchIndexChunks()).toEqual({
-        generation: "g2",
-        seq: 2,
-        chunks: ["c0", "c1"],
-      });
+      // clearSearchIndex returns count of live FTS rows (doc_u1 + doc_u2 = 2), then 0 when empty, then 1 after re-insert
+      expect(await replica.clearSearchIndex()).toBe(2);
+      expect(await replica.clearSearchIndex()).toBe(0);
+      await executor.run(
+        "INSERT INTO local_replica_fts (doc_id, space_id, updated_at, title, tags, body) VALUES ('doc_clr', 'spc_a', '2026-12-01T00:00:00.000Z', 'clr', '', 'clr')",
+      );
+      await executor.run(
+        "INSERT INTO local_replica_fts_rowid_map (doc_id, fts_rowid) VALUES ('doc_clr', last_insert_rowid())",
+      );
+      expect(await replica.clearSearchIndex()).toBe(1);
+      expect(
+        (await executor.get<{ readonly cnt: number }>("SELECT COUNT(*) AS cnt FROM local_replica_fts"))?.cnt,
+      ).toBe(0);
+      expect(
+        (await executor.get<{ readonly cnt: number }>("SELECT COUNT(*) AS cnt FROM local_replica_fts_rowid_map"))?.cnt,
+      ).toBe(0);
 
       // deleteEntity & deletes array in applyEntriesMonotonic (non-document + space + empty deletes)
       await replica.applyEntriesMonotonic([], []);

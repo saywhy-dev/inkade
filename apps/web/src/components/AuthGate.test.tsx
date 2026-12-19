@@ -65,7 +65,6 @@ import {
   resolveAuthSkeletonVariant,
 } from "./auth/AuthLoadingSkeleton.tsx";
 import { GlobalStatusBannerHost } from "../features/shell/GlobalStatusBannerHost.tsx";
-import { isAuthOfflineFallbackActive } from "../lib/auth-reachability.ts";
 import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
 import { enqueueOfflineCreateDocumentDraft } from "../features/shell/new-doc-offline-queue.ts";
 import { registerWebSyncSessionPurger } from "../lib/sync-session-purge.ts";
@@ -423,7 +422,6 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
       const banner = harness.container.querySelector('[data-testid="global-status-banner"]');
       expect(banner?.getAttribute("data-banner-kind")).toBe("offline_local");
-      expect(isAuthOfflineFallbackActive()).toBe(true);
       expect(sessionConnectivityStore.getState().authOfflineFallback).toBe(true);
       expect(harness.container.textContent).not.toContain("Unable to connect to Inkade server");
     } finally {

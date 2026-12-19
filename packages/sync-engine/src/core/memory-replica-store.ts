@@ -61,11 +61,6 @@ export class MemoryReplicaStore implements LocalReplicaStore {
   private readonly enableFts: boolean;
   private meta: ReplicaSyncMeta | null = null;
   private readonly entities = new Map<string, ReplicaQueryEntity>();
-  private searchChunks: {
-    readonly generation: string;
-    readonly seq: number;
-    readonly chunks: readonly string[];
-  } | null = null;
 
   constructor(namespace: string, options?: MemoryReplicaStoreOptions) {
     this.namespace = namespace;
@@ -261,44 +256,15 @@ export class MemoryReplicaStore implements LocalReplicaStore {
     return Promise.resolve(sorted);
   }
 
-  saveSearchIndexChunks(
-    generation: string,
-    seq: number,
-    chunks: readonly string[],
-  ): Promise<void> {
-    this.searchChunks = { generation, seq, chunks: [...chunks] };
-    return Promise.resolve();
-  }
-
-  loadSearchIndexChunks(): Promise<{
-    readonly generation: string;
-    readonly seq: number;
-    readonly chunks: readonly string[];
-  } | null> {
-    if (!this.searchChunks) return Promise.resolve(null);
-    return Promise.resolve({
-      generation: this.searchChunks.generation,
-      seq: this.searchChunks.seq,
-      chunks: [...this.searchChunks.chunks],
-    });
-  }
-
-  clearSearchIndexChunks(): Promise<void> {
-    this.searchChunks = null;
-    return Promise.resolve();
-  }
-
   clearAll(): Promise<void> {
     this.entities.clear();
     this.meta = null;
-    this.searchChunks = null;
     return Promise.resolve();
   }
 
   selfHealReset(): Promise<void> {
     this.entities.clear();
     this.meta = null;
-    this.searchChunks = null;
     return Promise.resolve();
   }
 

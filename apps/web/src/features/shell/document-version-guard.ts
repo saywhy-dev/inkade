@@ -1,10 +1,6 @@
 import type { DocumentId, DocumentRecord, DocumentSummary } from "@inkade/core";
-import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
-import { inkadeNotifier } from "../shell/notifier.ts";
-
-type TranslationFn = ReturnType<typeof useInkadeTranslation>["t"];
 
 /**
  * Optimistic-lock helpers for inline document writes (title, tags, properties, full-collection
@@ -99,44 +95,4 @@ export function readCachedDocumentVersion(
   documentId: DocumentId,
 ): number | undefined {
   return readFreshestCachedDocumentSummary(queryClient, documentId)?.version;
-}
-
-/**
- * Announces a rejected optimistic-lock write and refetches the authoritative rows so the next edit
- * is composed from server truth. One toast per user action, even for a bulk write touching many
- * documents.
- */
-export async function refreshDocumentsAfterVersionConflict(options: {
-  readonly queryClient: QueryClient;
-  readonly documentIds: readonly DocumentId[];
-  readonly t: TranslationFn;
-}): Promise<void> {
-  const { queryClient, documentIds, t } = options;
-  inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-    ...documentIds.flatMap((documentId) => [
-      queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) }),
-      queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(documentId) }),
-    ]),
-  ]);
-}
-
-/**
- * Converges a single document to the server after a rejected optimistic-lock write: the
- * authoritative copy replaces the cached one and the stale payload is never retried.
- */
-export async function recoverFromDocumentVersionConflict(options: {
-  readonly queryClient: QueryClient;
-  readonly documentId: DocumentId;
-  readonly t: TranslationFn;
-  readonly fetchLatest: () => Promise<DocumentRecord>;
-}): Promise<DocumentRecord | null> {
-  const { queryClient, documentId, t, fetchLatest } = options;
-  const latest = await fetchLatest().catch(() => null);
-  if (latest) {
-    queryClient.setQueryData(inkadeQueryKeys.document(latest.id), latest);
-  }
-  await refreshDocumentsAfterVersionConflict({ queryClient, documentIds: [documentId], t });
-  return latest;
 }

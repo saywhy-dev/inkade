@@ -209,6 +209,28 @@ async function handleTaskCreate(
   };
 }
 
+function buildTaskVersionConflictResult(
+  task: TaskRecord,
+  baseVersion: number,
+): SyncOpHandledResult {
+  return {
+    status: "conflict",
+    canonicalEntityId: task.id,
+    newVersion: task.version,
+    entity: task,
+    conflict: {
+      reason: "metadata_version_conflict",
+      baseVersion,
+      serverVersion: task.version,
+      ancestorMarkdown: null,
+      serverMarkdown: task.descriptionMarkdown ?? "",
+      localMarkdown: task.descriptionMarkdown ?? "",
+      serverUpdatedAt: task.updatedAt,
+    },
+    mutated: false,
+  };
+}
+
 async function handleTaskUpdate(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
@@ -226,10 +248,7 @@ async function handleTaskUpdate(
 
   const expectedVersion = op.expectedVersion ?? op.patch.expectedVersion;
   if (expectedVersion !== undefined && existing.version !== expectedVersion) {
-    throw new SyncRejectedError(
-      "VERSION_CONFLICT",
-      `Task "${op.entityId}" version mismatch (expected ${expectedVersion}, got ${existing.version})`,
-    );
+    return buildTaskVersionConflictResult(existing, expectedVersion);
   }
   const parsed = updateTaskInputSchema.parse(op.patch);
   const nextSpaceId = parsed.spaceId ?? existing.spaceId;
@@ -321,10 +340,7 @@ async function handleTaskLifecycle(
       { allowTrashed: true },
     );
     if (op.expectedVersion !== undefined && existing.version !== op.expectedVersion) {
-      throw new SyncRejectedError(
-        "VERSION_CONFLICT",
-        `Task "${op.entityId}" version mismatch (expected ${op.expectedVersion}, got ${existing.version})`,
-      );
+      return buildTaskVersionConflictResult(existing, op.expectedVersion);
     }
     if (existing.trashedAt === null) {
       return {
@@ -352,10 +368,7 @@ async function handleTaskLifecycle(
     { allowTrashed: true },
   );
   if (op.expectedVersion !== undefined && existing.version !== op.expectedVersion) {
-    throw new SyncRejectedError(
-      "VERSION_CONFLICT",
-      `Task "${op.entityId}" version mismatch (expected ${op.expectedVersion}, got ${existing.version})`,
-    );
+    return buildTaskVersionConflictResult(existing, op.expectedVersion);
   }
   if (isHardDelete) {
     await deps.kernel.work.hardDeleteTaskTree(wsId, existing.id);

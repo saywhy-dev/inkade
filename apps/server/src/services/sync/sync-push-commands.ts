@@ -73,6 +73,8 @@ export interface SyncMutationCommandInput {
   readonly preparedBytesBudget?: PreparedBytesBudget | undefined;
   /** Sequential group preparation context for intra-group alias prediction & text overlay. */
   readonly groupContext?: SyncGroupPrepareContext | undefined;
+  /** True when `documentId` is targeted by a later `prose.patch` sibling in the same atomic group. */
+  readonly isDailyRedirectSuperseded?: ((documentId: string) => boolean) | undefined;
 }
 
 export interface SyncMutationCommandPrepared {
@@ -327,6 +329,9 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
               ...runtime.deps,
               preparedInlineRefs: inlineRefs,
               clientAliasKey: input.aliasKey,
+              ...(input.isDailyRedirectSuperseded !== undefined
+                ? { isDailyRedirectSuperseded: input.isDailyRedirectSuperseded }
+                : {}),
             },
             principal,
             input.aliasKey,

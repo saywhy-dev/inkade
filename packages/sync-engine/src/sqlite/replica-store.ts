@@ -12,6 +12,7 @@ import {
 } from "@inkade/core";
 import type {
   ApplyEntriesMonotonicResult,
+  AtomicSyncWriteTxContext,
   EntityDeleteRef,
   LocalReplicaStore,
   ObjectQueryIdPage,
@@ -23,6 +24,7 @@ import type {
   StoredSyncEntity,
   SyncSearchDocInput,
 } from "../types/index.ts";
+import { createTxScopedOutboxStore } from "./outbox-store.ts";
 import {
   resolveAppliedReplicaSyncSeq,
   shouldApplyIncomingReplicaEntity,
@@ -52,7 +54,6 @@ import {
 } from "./property-index.ts";
 import {
   aggregateSqliteChecksumBuckets,
-  assembleLoadedSearchChunks,
   buildReplicaEntityUpsertParams,
   DEFAULT_REPLICA_META,
   extractDocumentFtsPayload,
@@ -65,7 +66,6 @@ import {
   UPSERT_REPLICA_ENTITY_SQL,
   type ReplicaChecksumRow,
   type ReplicaEntityRow,
-  type SearchChunkRow,
 } from "./replica-mappers.ts";
 
 const REPLICA_ID_PAGE_SELECT_COLS =
@@ -266,6 +266,326 @@ function buildMetaUpsertStatement(
   };
 }
 
+async function getReplicaEntityInTx<T = unknown>(
+  tx: SqliteExecutor,
+  entityType: OpenEntityType,
+  entityId: string,
+): Promise<StoredSyncEntity<T> | null> {
+  const row = await tx.get<ReplicaEntityRow>(
+    `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS}
+     FROM local_replica_entities
+     WHERE entity_key = ?`,
+    [makeReplicaEntityKey(entityType, entityId)],
+  );
+  return row ? mapReplicaEntityRow<T>(row) : null;
+}
+
+async function listReplicaEntitiesInTx<T = unknown>(
+  tx: SqliteExecutor,
+  entityType: OpenEntityType,
+  filter?: {
+    readonly spaceId?: SpaceId | undefined;
+    readonly scopeRootType?: OpenEntityType | undefined;
+    readonly scopeRootId?: string | undefined;
+  },
+): Promise<StoredSyncEntity<T>[]> {
+  const clauses: string[] = ["entity_type = ?"];
+  const params: unknown[] = [entityType];
+
+  if (filter?.spaceId !== undefined) {
+    clauses.push("space_id = ?");
+    params.push(filter.spaceId);
+  }
+  if (filter?.scopeRootType !== undefined) {
+    clauses.push("scope_root_type = ?");
+    params.push(filter.scopeRootType);
+  }
+  if (filter?.scopeRootId !== undefined) {
+    clauses.push("scope_root_id = ?");
+    params.push(filter.scopeRootId);
+  }
+
+  const rows = await tx.all<ReplicaEntityRow>(
+    `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS}
+     FROM local_replica_entities
+     WHERE ${clauses.join(" AND ")}
+     ORDER BY sync_seq ASC, entity_id ASC`,
+    params,
+  );
+  return rows.map((row) => mapReplicaEntityRow<T>(row));
+}
+
+async function deleteReplicaKeysInTx(
+  tx: SqliteExecutor,
+  rootDel: EntityDeleteRef,
+  resolved: ResolvedCascadeDeleteSet,
+): Promise<EntityRef[]> {
+  const { keysToDelete, loadedEntityRefs, queriedCandidates } = resolved;
+  const keyList = [...keysToDelete];
+  await deletePropertyAndTagIndexesForKeysInTx(tx, keyList);
+  const deleteStmts: SqliteBatchStatement[] = [];
+  for (let offset = 0; offset < keyList.length; offset += 400) {
+    const chunk = keyList.slice(offset, offset + 400);
+    const placeholders = chunk.map(() => "?").join(", ");
+    deleteStmts.push({
+      kind: "run",
+      sql: `DELETE FROM local_replica_entities WHERE entity_key IN (${placeholders})`,
+      params: chunk,
+    });
+  }
+  const batchResults = await runSqliteBatchInTx(tx, deleteStmts);
+  let deletedChanges = 0;
+  for (const res of batchResults) {
+    deletedChanges += Number(res.changes ?? 0);
+  }
+  if (deletedChanges === 0) {
+    return [];
+  }
+  if (!queriedCandidates) {
+    return [{ entityType: rootDel.entityType, entityId: rootDel.entityId }];
+  }
+  const deletedRefs: EntityRef[] = [];
+  for (const key of keyList) {
+    const existingRef = loadedEntityRefs.get(key);
+    if (existingRef) {
+      deletedRefs.push(existingRef);
+    }
+  }
+  return deletedRefs;
+}
+
+async function deleteReplicaEntityInTx(
+  tx: SqliteExecutor,
+  entityType: OpenEntityType,
+  entityId: string,
+): Promise<EntityRef[]> {
+  const rootDel: EntityDeleteRef = { entityType, entityId };
+  const resolved = await resolveCascadeDeleteKeysInTx(tx, rootDel);
+  const deletedRefs = await deleteReplicaKeysInTx(tx, rootDel, resolved);
+  const deletedDocIds: string[] = [];
+  for (const ref of deletedRefs) {
+    if (ref.entityType === "document") {
+      deletedDocIds.push(ref.entityId);
+    }
+  }
+  if (deletedDocIds.length > 0) {
+    await deleteSqliteFtsDocumentRows(tx, deletedDocIds);
+  }
+  return deletedRefs;
+}
+
+async function deleteReplicaByRootInTx(
+  tx: SqliteExecutor,
+  entityType: OpenEntityType,
+  entityId: string,
+): Promise<number> {
+  if (entityType === "entity_property_schema") {
+    const schemaRow = await tx.get<ReplicaEntityRow>(
+      `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS} FROM local_replica_entities WHERE entity_key = ?`,
+      [makeReplicaEntityKey(entityType, entityId)],
+    );
+    const deleted = (await deleteReplicaEntityInTx(tx, entityType, entityId)).length;
+    const targetType = schemaRow
+      ? extractSchemaTargetEntityType(mapReplicaQueryEntityRow(schemaRow))
+      : "*";
+    await reconcileSchemaAndSpaceDriftInTx(tx, new Set([targetType]), new Set(), new Set());
+    return deleted;
+  }
+  if (entityType === "space") {
+    const deleted = (await deleteReplicaEntityInTx(tx, entityType, entityId)).length;
+    await reconcileSchemaAndSpaceDriftInTx(tx, new Set(), new Set([entityId]), new Set());
+    return deleted;
+  }
+  return (await deleteReplicaEntityInTx(tx, entityType, entityId)).length;
+}
+
+async function applyEntriesMonotonicInTx(
+  tx: SqliteExecutor,
+  entries: readonly (StoredSyncEntity | ReplicaQueryEntity)[],
+  deletes?: readonly EntityDeleteRef[],
+  metaUpdate?: Partial<ReplicaSyncMeta>,
+): Promise<ApplyEntriesMonotonicResult> {
+  const preload = await preloadApplyContextInTx(tx, entries, metaUpdate !== undefined);
+  let appliedCount = 0;
+  let skippedStaleCount = 0;
+  let catalog = preload.catalog;
+  let catalogStaleFromBatch = false;
+  const touchedSchemaTargetTypes = new Set<string>();
+  const touchedSpaceIds = new Set<string>();
+  const reindexedKeys = new Set<string>();
+  const appliedByKey = new Map<string, EntityRef>();
+  const deletedByKey = new Map<string, EntityRef>();
+  const pendingDocFts = new Map<string, SyncSearchDocInput | null>();
+  const writeStmts: SqliteBatchStatement[] = [];
+
+  for (const entry of entries) {
+    const entityKey = makeReplicaEntityKey(entry.entityType, entry.entityId);
+    const existingSnapshot = preload.existingByKey.get(entityKey) ?? null;
+
+    if (!shouldApplyIncomingReplicaEntity(existingSnapshot, entry)) {
+      skippedStaleCount += 1;
+      continue;
+    }
+
+    const appliedSeq = resolveAppliedReplicaSyncSeq(entry, existingSnapshot);
+    const normalizedEntry: ReplicaQueryEntity =
+      appliedSeq === entry.syncSeq ? entry : { ...entry, syncSeq: appliedSeq };
+
+    writeStmts.push(
+      {
+        kind: "run",
+        sql: UPSERT_REPLICA_ENTITY_SQL,
+        params: buildReplicaEntityUpsertParams(entityKey, normalizedEntry),
+      },
+      ...buildSyncReplicaEntityTagsStatements(normalizedEntry),
+    );
+
+    if (normalizedEntry.entityType === "entity_property_schema") {
+      touchedSchemaTargetTypes.add(extractSchemaTargetEntityType(normalizedEntry));
+      catalog = null;
+      catalogStaleFromBatch = true;
+      reindexedKeys.clear();
+    } else if (normalizedEntry.entityType === "space") {
+      touchedSpaceIds.add(normalizedEntry.entityId);
+      catalog = null;
+      catalogStaleFromBatch = true;
+      reindexedKeys.clear();
+    } else if (hasReplicaEntityProperties(normalizedEntry)) {
+      if (!catalog) {
+        if (catalogStaleFromBatch) {
+          await runSqliteBatchInTx(tx, writeStmts);
+          writeStmts.length = 0;
+          catalogStaleFromBatch = false;
+        }
+        catalog = await loadReplicaSchemaCatalogInTx(tx);
+      }
+      writeStmts.push(...buildRebuildEntityPropertyIndexStatements(normalizedEntry, catalog));
+      reindexedKeys.add(entityKey);
+    } else if (existingSnapshot !== null) {
+      writeStmts.push({
+        kind: "run",
+        sql: "DELETE FROM local_replica_property_index WHERE entity_key = ?",
+        params: [entityKey],
+      });
+    }
+
+    if (normalizedEntry.entityType === "document") {
+      pendingDocFts.set(normalizedEntry.entityId, extractDocumentFtsPayload(normalizedEntry));
+    }
+
+    preload.existingByKey.set(entityKey, {
+      version: normalizedEntry.version,
+      syncSeq: appliedSeq,
+    });
+    appliedByKey.set(entityKey, {
+      entityType: normalizedEntry.entityType,
+      entityId: normalizedEntry.entityId,
+    });
+    appliedCount += 1;
+  }
+
+  appendPendingDocumentFtsStatements(writeStmts, pendingDocFts, preload.ftsRowidByDocId);
+
+  const hasDeletes = Boolean(deletes?.length);
+  const hasDrift = Boolean(touchedSchemaTargetTypes.size || touchedSpaceIds.size);
+  const metaStmt = metaUpdate ? buildMetaUpsertStatement(preload.baseMeta, metaUpdate) : null;
+
+  if (!hasDeletes && !hasDrift) {
+    if (metaStmt) {
+      writeStmts.push(metaStmt);
+    }
+    await runSqliteBatchInTx(tx, writeStmts);
+    return {
+      appliedCount,
+      skippedStaleCount,
+      appliedEntities: [...appliedByKey.values()],
+      deletedEntities: [],
+    };
+  }
+
+  await runSqliteBatchInTx(tx, writeStmts);
+
+  if (deletes) {
+    for (const del of deletes) {
+      if (del.entityType === "entity_property_schema") {
+        const schemaRow = await tx.get<ReplicaEntityRow>(
+          `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS} FROM local_replica_entities WHERE entity_key = ?`,
+          [makeReplicaEntityKey(del.entityType, del.entityId)],
+        );
+        touchedSchemaTargetTypes.add(
+          schemaRow ? extractSchemaTargetEntityType(mapReplicaQueryEntityRow(schemaRow)) : "*",
+        );
+        reindexedKeys.clear();
+      } else if (del.entityType === "space") {
+        touchedSpaceIds.add(del.entityId);
+        reindexedKeys.clear();
+      }
+      const deletedRefs = await deleteReplicaEntityInTx(tx, del.entityType, del.entityId);
+      for (const ref of deletedRefs) {
+        const delKey = makeReplicaEntityKey(ref.entityType, ref.entityId);
+        deletedByKey.set(delKey, ref);
+        appliedByKey.delete(delKey);
+      }
+    }
+  }
+
+  await reconcileSchemaAndSpaceDriftInTx(
+    tx,
+    touchedSchemaTargetTypes,
+    touchedSpaceIds,
+    reindexedKeys,
+  );
+
+  if (metaStmt) {
+    await tx.run(metaStmt.sql, metaStmt.params);
+  }
+
+  return {
+    appliedCount,
+    skippedStaleCount,
+    appliedEntities: [...appliedByKey.values()],
+    deletedEntities: [...deletedByKey.values()],
+  };
+}
+
+/**
+ * Transaction-scoped replica adapter used inside an already-open exclusive SQLite transaction
+ * (never calling `ensureSqliteSyncSchema` or opening a nested transaction).
+ */
+export function createTxScopedReplicaStore(
+  tx: SqliteExecutor,
+): AtomicSyncWriteTxContext["replica"] {
+  return {
+    getEntity: (entityType, entityId) => getReplicaEntityInTx(tx, entityType, entityId),
+    listEntities: (entityType, filter) => listReplicaEntitiesInTx(tx, entityType, filter),
+    applyEntriesMonotonic: (entries, deletes, metaUpdate) =>
+      applyEntriesMonotonicInTx(tx, entries, deletes, metaUpdate),
+    deleteByRoot: (entityType, entityId) => deleteReplicaByRootInTx(tx, entityType, entityId),
+    deleteEntity: async (entityType, entityId) => {
+      await deleteReplicaByRootInTx(tx, entityType, entityId);
+    },
+  };
+}
+
+/**
+ * Runs an atomic Outbox + Replica callback inside ONE exclusive SQLite transaction handle so
+ * FIFO non-reentrant mutexes never deadlock and partial failures roll back both zones together.
+ */
+export async function runSqliteAtomicWriteTx<T>(
+  executor: SqliteExecutor,
+  fn: (tx: AtomicSyncWriteTxContext) => Promise<T>,
+  options?: { readonly assertWriteAllowed?: (() => void) | undefined },
+): Promise<T> {
+  options?.assertWriteAllowed?.();
+  await ensureSqliteSyncSchema(executor);
+  return runInSqliteTransaction(executor, (tx) =>
+    fn({
+      outbox: createTxScopedOutboxStore(tx),
+      replica: createTxScopedReplicaStore(tx),
+    }),
+  );
+}
+
 export interface SqliteReplicaStoreOptions {
   readonly enableFts?: boolean | undefined;
 }
@@ -311,13 +631,7 @@ export class SqliteReplicaStore implements LocalReplicaStore {
     entityId: string,
   ): Promise<StoredSyncEntity<T> | null> {
     await ensureSqliteSyncSchema(this.executor);
-    const row = await this.executor.get<ReplicaEntityRow>(
-      `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS}
-       FROM local_replica_entities
-       WHERE entity_key = ?`,
-      [makeReplicaEntityKey(entityType, entityId)],
-    );
-    return row ? mapReplicaEntityRow<T>(row) : null;
+    return getReplicaEntityInTx<T>(this.executor, entityType, entityId);
   }
 
   async listEntities<T = unknown>(
@@ -329,30 +643,7 @@ export class SqliteReplicaStore implements LocalReplicaStore {
     },
   ): Promise<StoredSyncEntity<T>[]> {
     await ensureSqliteSyncSchema(this.executor);
-    const clauses: string[] = ["entity_type = ?"];
-    const params: unknown[] = [entityType];
-
-    if (filter?.spaceId !== undefined) {
-      clauses.push("space_id = ?");
-      params.push(filter.spaceId);
-    }
-    if (filter?.scopeRootType !== undefined) {
-      clauses.push("scope_root_type = ?");
-      params.push(filter.scopeRootType);
-    }
-    if (filter?.scopeRootId !== undefined) {
-      clauses.push("scope_root_id = ?");
-      params.push(filter.scopeRootId);
-    }
-
-    const rows = await this.executor.all<ReplicaEntityRow>(
-      `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS}
-       FROM local_replica_entities
-       WHERE ${clauses.join(" AND ")}
-       ORDER BY sync_seq ASC, entity_id ASC`,
-      params,
-    );
-    return rows.map((row) => mapReplicaEntityRow<T>(row));
+    return listReplicaEntitiesInTx<T>(this.executor, entityType, filter);
   }
 
   async listAllEntities(): Promise<StoredSyncEntity[]> {
@@ -497,150 +788,9 @@ export class SqliteReplicaStore implements LocalReplicaStore {
     metaUpdate?: Partial<ReplicaSyncMeta>,
   ): Promise<ApplyEntriesMonotonicResult> {
     await ensureSqliteSyncSchema(this.executor);
-
-    return runInSqliteTransaction(this.executor, async (tx) => {
-      const preload = await preloadApplyContextInTx(tx, entries, metaUpdate !== undefined);
-      let appliedCount = 0;
-      let skippedStaleCount = 0;
-      let catalog = preload.catalog;
-      let catalogStaleFromBatch = false;
-      const touchedSchemaTargetTypes = new Set<string>();
-      const touchedSpaceIds = new Set<string>();
-      const reindexedKeys = new Set<string>();
-      const appliedByKey = new Map<string, EntityRef>();
-      const deletedByKey = new Map<string, EntityRef>();
-      const pendingDocFts = new Map<string, SyncSearchDocInput | null>();
-      const writeStmts: SqliteBatchStatement[] = [];
-
-      for (const entry of entries) {
-        const entityKey = makeReplicaEntityKey(entry.entityType, entry.entityId);
-        const existingSnapshot = preload.existingByKey.get(entityKey) ?? null;
-
-        if (!shouldApplyIncomingReplicaEntity(existingSnapshot, entry)) {
-          skippedStaleCount += 1;
-          continue;
-        }
-
-        const appliedSeq = resolveAppliedReplicaSyncSeq(entry, existingSnapshot);
-        const normalizedEntry: ReplicaQueryEntity =
-          appliedSeq === entry.syncSeq ? entry : { ...entry, syncSeq: appliedSeq };
-
-        writeStmts.push(
-          {
-            kind: "run",
-            sql: UPSERT_REPLICA_ENTITY_SQL,
-            params: buildReplicaEntityUpsertParams(entityKey, normalizedEntry),
-          },
-          ...buildSyncReplicaEntityTagsStatements(normalizedEntry),
-        );
-
-        if (normalizedEntry.entityType === "entity_property_schema") {
-          touchedSchemaTargetTypes.add(extractSchemaTargetEntityType(normalizedEntry));
-          catalog = null;
-          catalogStaleFromBatch = true;
-          reindexedKeys.clear();
-        } else if (normalizedEntry.entityType === "space") {
-          touchedSpaceIds.add(normalizedEntry.entityId);
-          catalog = null;
-          catalogStaleFromBatch = true;
-          reindexedKeys.clear();
-        } else if (hasReplicaEntityProperties(normalizedEntry)) {
-          if (!catalog) {
-            if (catalogStaleFromBatch) {
-              await runSqliteBatchInTx(tx, writeStmts);
-              writeStmts.length = 0;
-              catalogStaleFromBatch = false;
-            }
-            catalog = await loadReplicaSchemaCatalogInTx(tx);
-          }
-          writeStmts.push(...buildRebuildEntityPropertyIndexStatements(normalizedEntry, catalog));
-          reindexedKeys.add(entityKey);
-        } else if (existingSnapshot !== null) {
-          writeStmts.push({
-            kind: "run",
-            sql: "DELETE FROM local_replica_property_index WHERE entity_key = ?",
-            params: [entityKey],
-          });
-        }
-
-        if (normalizedEntry.entityType === "document") {
-          pendingDocFts.set(normalizedEntry.entityId, extractDocumentFtsPayload(normalizedEntry));
-        }
-
-        preload.existingByKey.set(entityKey, {
-          version: normalizedEntry.version,
-          syncSeq: appliedSeq,
-        });
-        appliedByKey.set(entityKey, {
-          entityType: normalizedEntry.entityType,
-          entityId: normalizedEntry.entityId,
-        });
-        appliedCount += 1;
-      }
-
-      appendPendingDocumentFtsStatements(writeStmts, pendingDocFts, preload.ftsRowidByDocId);
-
-      const hasDeletes = Boolean(deletes?.length);
-      const hasDrift = Boolean(touchedSchemaTargetTypes.size || touchedSpaceIds.size);
-      const metaStmt = metaUpdate ? buildMetaUpsertStatement(preload.baseMeta, metaUpdate) : null;
-
-      if (!hasDeletes && !hasDrift) {
-        if (metaStmt) {
-          writeStmts.push(metaStmt);
-        }
-        await runSqliteBatchInTx(tx, writeStmts);
-        return {
-          appliedCount,
-          skippedStaleCount,
-          appliedEntities: [...appliedByKey.values()],
-          deletedEntities: [],
-        };
-      }
-
-      await runSqliteBatchInTx(tx, writeStmts);
-
-      if (deletes) {
-        for (const del of deletes) {
-          if (del.entityType === "entity_property_schema") {
-            const schemaRow = await tx.get<ReplicaEntityRow>(
-              `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS} FROM local_replica_entities WHERE entity_key = ?`,
-              [makeReplicaEntityKey(del.entityType, del.entityId)],
-            );
-            touchedSchemaTargetTypes.add(
-              schemaRow ? extractSchemaTargetEntityType(mapReplicaQueryEntityRow(schemaRow)) : "*",
-            );
-            reindexedKeys.clear();
-          } else if (del.entityType === "space") {
-            touchedSpaceIds.add(del.entityId);
-            reindexedKeys.clear();
-          }
-          const deletedRefs = await this.deleteEntityInTx(tx, del.entityType, del.entityId);
-          for (const ref of deletedRefs) {
-            const delKey = makeReplicaEntityKey(ref.entityType, ref.entityId);
-            deletedByKey.set(delKey, ref);
-            appliedByKey.delete(delKey);
-          }
-        }
-      }
-
-      await reconcileSchemaAndSpaceDriftInTx(
-        tx,
-        touchedSchemaTargetTypes,
-        touchedSpaceIds,
-        reindexedKeys,
-      );
-
-      if (metaStmt) {
-        await tx.run(metaStmt.sql, metaStmt.params);
-      }
-
-      return {
-        appliedCount,
-        skippedStaleCount,
-        appliedEntities: [...appliedByKey.values()],
-        deletedEntities: [...deletedByKey.values()],
-      };
-    });
+    return runInSqliteTransaction(this.executor, (tx) =>
+      applyEntriesMonotonicInTx(tx, entries, deletes, metaUpdate),
+    );
   }
 
   async hasAnyEntities(entityTypes?: readonly OpenEntityType[]): Promise<boolean> {
@@ -662,95 +812,11 @@ export class SqliteReplicaStore implements LocalReplicaStore {
     return Boolean(row);
   }
 
-  /** Resolves a tombstone's full key set from indexed candidate rows only (see `replica-cascade.ts`). */
-  private collectDeleteKeysInTx(
-    tx: SqliteExecutor,
-    del: EntityDeleteRef,
-  ): Promise<ResolvedCascadeDeleteSet> {
-    return resolveCascadeDeleteKeysInTx(tx, del);
-  }
-
-  private async deleteKeysInTx(
-    tx: SqliteExecutor,
-    rootDel: EntityDeleteRef,
-    resolved: ResolvedCascadeDeleteSet,
-  ): Promise<EntityRef[]> {
-    const { keysToDelete, loadedEntityRefs, queriedCandidates } = resolved;
-    const keyList = [...keysToDelete];
-    await deletePropertyAndTagIndexesForKeysInTx(tx, keyList);
-    const deleteStmts: SqliteBatchStatement[] = [];
-    for (let offset = 0; offset < keyList.length; offset += 400) {
-      const chunk = keyList.slice(offset, offset + 400);
-      const placeholders = chunk.map(() => "?").join(", ");
-      deleteStmts.push({
-        kind: "run",
-        sql: `DELETE FROM local_replica_entities WHERE entity_key IN (${placeholders})`,
-        params: chunk,
-      });
-    }
-    const batchResults = await runSqliteBatchInTx(tx, deleteStmts);
-    let deletedChanges = 0;
-    for (const res of batchResults) {
-      deletedChanges += Number(res.changes ?? 0);
-    }
-    if (deletedChanges === 0) {
-      return [];
-    }
-    if (!queriedCandidates) {
-      return [{ entityType: rootDel.entityType, entityId: rootDel.entityId }];
-    }
-    const deletedRefs: EntityRef[] = [];
-    for (const key of keyList) {
-      const existingRef = loadedEntityRefs.get(key);
-      if (existingRef) {
-        deletedRefs.push(existingRef);
-      }
-    }
-    return deletedRefs;
-  }
-
-  private async deleteEntityInTx(
-    tx: SqliteExecutor,
-    entityType: OpenEntityType,
-    entityId: string,
-  ): Promise<EntityRef[]> {
-    const rootDel: EntityDeleteRef = { entityType, entityId };
-    const resolved = await this.collectDeleteKeysInTx(tx, rootDel);
-    const deletedRefs = await this.deleteKeysInTx(tx, rootDel, resolved);
-    const deletedDocIds: string[] = [];
-    for (const ref of deletedRefs) {
-      if (ref.entityType === "document") {
-        deletedDocIds.push(ref.entityId);
-      }
-    }
-    if (deletedDocIds.length > 0) {
-      await deleteSqliteFtsDocumentRows(tx, deletedDocIds);
-    }
-    return deletedRefs;
-  }
-
   async deleteByRoot(entityType: OpenEntityType, entityId: string): Promise<number> {
     await ensureSqliteSyncSchema(this.executor);
-    return runInSqliteTransaction(this.executor, async (tx) => {
-      if (entityType === "entity_property_schema") {
-        const schemaRow = await tx.get<ReplicaEntityRow>(
-          `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS} FROM local_replica_entities WHERE entity_key = ?`,
-          [makeReplicaEntityKey(entityType, entityId)],
-        );
-        const deleted = (await this.deleteEntityInTx(tx, entityType, entityId)).length;
-        const targetType = schemaRow
-          ? extractSchemaTargetEntityType(mapReplicaQueryEntityRow(schemaRow))
-          : "*";
-        await reconcileSchemaAndSpaceDriftInTx(tx, new Set([targetType]), new Set(), new Set());
-        return deleted;
-      }
-      if (entityType === "space") {
-        const deleted = (await this.deleteEntityInTx(tx, entityType, entityId)).length;
-        await reconcileSchemaAndSpaceDriftInTx(tx, new Set(), new Set([entityId]), new Set());
-        return deleted;
-      }
-      return (await this.deleteEntityInTx(tx, entityType, entityId)).length;
-    });
+    return runInSqliteTransaction(this.executor, (tx) =>
+      deleteReplicaByRootInTx(tx, entityType, entityId),
+    );
   }
 
   async deleteEntity(entityType: OpenEntityType, entityId: string): Promise<void> {
@@ -778,47 +844,19 @@ export class SqliteReplicaStore implements LocalReplicaStore {
     return aggregateSqliteChecksumBuckets(rows);
   }
 
-  async saveSearchIndexChunks(
-    generation: string,
-    seq: number,
-    chunks: readonly string[],
-  ): Promise<void> {
+  async clearSearchIndex(): Promise<number> {
     await ensureSqliteSyncSchema(this.executor);
-    const updatedAt = new Date().toISOString();
-    const totalChunks = chunks.length;
-
-    await runInSqliteTransaction(this.executor, async (tx) => {
-      await tx.run("DELETE FROM local_replica_search_chunks");
-      for (let i = 0; i < totalChunks; i += 1) {
-        const data = chunks[i];
-        if (data === undefined) continue;
-        await tx.run(
-          `INSERT INTO local_replica_search_chunks (
-             chunk_id, generation, seq, chunk_index, total_chunks, data, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [`${generation}:${i}`, generation, seq, i, totalChunks, data, updatedAt],
-        );
-      }
+    return runInSqliteTransaction(this.executor, async (tx) => {
+      const row = await tx.get<{ readonly cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM local_replica_fts",
+      );
+      const docCount = Number(row?.cnt ?? 0);
+      await runSqliteBatchInTx(tx, [
+        { kind: "run", sql: "DELETE FROM local_replica_fts" },
+        { kind: "run", sql: "DELETE FROM local_replica_fts_rowid_map" },
+      ]);
+      return docCount;
     });
-  }
-
-  async loadSearchIndexChunks(): Promise<{
-    readonly generation: string;
-    readonly seq: number;
-    readonly chunks: readonly string[];
-  } | null> {
-    await ensureSqliteSyncSchema(this.executor);
-    const rows = await this.executor.all<SearchChunkRow>(
-      `SELECT generation, seq, chunk_index, total_chunks, data
-       FROM local_replica_search_chunks
-       ORDER BY chunk_index ASC`,
-    );
-    return assembleLoadedSearchChunks(rows);
-  }
-
-  async clearSearchIndexChunks(): Promise<void> {
-    await ensureSqliteSyncSchema(this.executor);
-    await this.executor.run("DELETE FROM local_replica_search_chunks");
   }
 
   async clearAll(): Promise<void> {
@@ -829,7 +867,6 @@ export class SqliteReplicaStore implements LocalReplicaStore {
         { kind: "run", sql: "DELETE FROM local_replica_fts" },
         { kind: "run", sql: "DELETE FROM local_replica_property_index" },
         { kind: "run", sql: "DELETE FROM local_replica_tags" },
-        { kind: "run", sql: "DELETE FROM local_replica_search_chunks" },
         { kind: "run", sql: "DELETE FROM local_replica_entities" },
         { kind: "run", sql: "DELETE FROM local_replica_meta" },
       ]).then(() => undefined),

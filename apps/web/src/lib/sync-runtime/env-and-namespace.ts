@@ -317,19 +317,6 @@ export async function hydrateInitialSearchIndex(
 ): Promise<void> {
   try {
     if ((await searchIndex.getStats()).docCount > 0) return;
-    const isSqliteFts = searchIndex instanceof SqliteFtsSearchIndex;
-    const meta = await replicaStore.getMeta();
-    if (!isSqliteFts) {
-      const saved = await replicaStore.loadSearchIndexChunks();
-      if (saved && meta && saved.seq === meta.lastSeq && saved.chunks.length > 0) {
-        try {
-          await searchIndex.importChunks(saved.chunks);
-          return;
-        } catch (err) {
-          console.warn("[env-and-namespace] search chunk cache invalid; rebuilding", err);
-        }
-      }
-    }
     const docs = replicaStore.queryEntitiesByAst
       ? (
           await replicaStore.queryEntitiesByAst(

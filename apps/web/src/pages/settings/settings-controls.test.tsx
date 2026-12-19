@@ -761,7 +761,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       // Active runtime coordinated rebuild internally: ZERO extra Worker spawned!
       expect(totalWorkerSpawns).toBe(spawnsAfterRuntimeStart);
       expect(await replica.getEntity("document", asDocumentId("doc_p22_active"))).toBeNull();
-      expect(await fts.search("Rebuild")).toEqual([]);
+      expect(await fts.searchEnriched("Rebuild")).toEqual([]);
       expect((await outbox.listMutations()).map((m) => m.mutationId)).toEqual(["mut_p22_keep"]);
     } finally {
       await activeRuntime.dispose();

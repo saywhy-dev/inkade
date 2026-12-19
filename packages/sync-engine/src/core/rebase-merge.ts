@@ -255,7 +255,8 @@ export async function settleConflictInTx(
     conflictInfo?.baseVersion ??
     (mutation.op.op === "prose.patch"
       ? mutation.op.baseVersion
-      : mutation.op.op === "object.patch" && mutation.op.expectedVersion !== undefined
+      : (mutation.op.op === "object.patch" || mutation.op.op === "object.lifecycle") &&
+          mutation.op.expectedVersion !== undefined
         ? mutation.op.expectedVersion
         : 0);
   const serverVersion = conflictInfo?.serverVersion ?? baseVersion;

@@ -163,6 +163,78 @@ describe("runInSqliteTransaction concurrency isolation", () => {
     }
   });
 
+  test("passing the fallback tx handle into a nested runInSqliteTransaction does not deadlock", async () => {
+    const db = new Database(":memory:");
+    try {
+      db.exec("CREATE TABLE nested_items (id TEXT PRIMARY KEY)");
+      const executor = makeExecutor(db);
+      await runInSqliteTransaction(executor, async (tx) => {
+        await tx.run("INSERT INTO nested_items (id) VALUES (?)", ["outer"]);
+        await runInSqliteTransaction(tx, async (innerTx) => {
+          await innerTx.run("INSERT INTO nested_items (id) VALUES (?)", ["inner"]);
+        });
+      });
+      const rows = db.query<{ readonly id: string }, []>("SELECT id FROM nested_items ORDER BY id").all();
+      expect(rows.map((r) => r.id)).toEqual(["inner", "outer"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("passing a tx handle from executor.transaction into nested runInSqliteTransaction does not issue a second BEGIN IMMEDIATE", async () => {
+    const db = new Database(":memory:");
+    try {
+      db.exec("CREATE TABLE nested_tx_cap (id TEXT PRIMARY KEY)");
+      let beginCount = 0;
+      const base = makeExecutor(db);
+      const reusableTx: SqliteExecutor = {
+        exec: (sql) => {
+          if (sql.startsWith("BEGIN")) beginCount += 1;
+          return base.exec(sql);
+        },
+        run: (sql, params) => base.run(sql, params),
+        get: (sql, params) => base.get(sql, params),
+        all: (sql, params) => base.all(sql, params),
+      };
+      const txCapable: SqliteExecutor = {
+        ...reusableTx,
+        async transaction<T>(fn: (tx: SqliteExecutor) => Promise<T> | T): Promise<T> {
+          beginCount += 1;
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            const res = await fn(reusableTx);
+            db.exec("COMMIT");
+            return res;
+          } catch (err) {
+            db.exec("ROLLBACK");
+            throw err;
+          }
+        },
+      };
+
+      await runInSqliteTransaction(txCapable, async (tx) => {
+        await tx.run("INSERT INTO nested_tx_cap (id) VALUES (?)", ["outer"]);
+        await runInSqliteTransaction(tx, async (innerTx) => {
+          await innerTx.run("INSERT INTO nested_tx_cap (id) VALUES (?)", ["inner"]);
+        });
+      });
+      expect(beginCount).toBe(1);
+
+      // Once outer tx finishes, the reused tx handle is removed from activeTxHandles
+      await runInSqliteTransaction(reusableTx, async (afterTx) => {
+        await afterTx.run("INSERT INTO nested_tx_cap (id) VALUES (?)", ["after"]);
+      });
+      expect(beginCount).toBe(2);
+
+      const rows = db
+        .query<{ readonly id: string }, []>("SELECT id FROM nested_tx_cap ORDER BY id")
+        .all();
+      expect(rows.map((r) => r.id)).toEqual(["after", "inner", "outer"]);
+    } finally {
+      db.close();
+    }
+  });
+
   test("a replica rollback never discards a concurrently committed outbox write", async () => {
     const db = new Database(":memory:");
     try {
@@ -318,9 +390,7 @@ describe("SQLite stores route in-transaction statements through the tx handle", 
       await expectRouted("replica.deleteEntity", () =>
         replica.deleteEntity("document", "doc_routing_1"),
       );
-      await expectRouted("replica.saveSearchIndexChunks", () =>
-        replica.saveSearchIndexChunks("gen_1", 1, ["chunk-1"]),
-      );
+      await expectRouted("replica.clearSearchIndex", () => replica.clearSearchIndex());
       await expectRouted("replica.clearAll", () => replica.clearAll());
       await expectRouted("replica.selfHealReset", () => replica.selfHealReset());
 
@@ -358,9 +428,6 @@ describe("SQLite stores route in-transaction statements through the tx handle", 
       );
       await expectRouted("fts.replaceAll", () =>
         fts.replaceAll([makeDocInput("doc_routing_fts_3")]),
-      );
-      await expectRouted("fts.importChunks", () =>
-        fts.importChunks([JSON.stringify({ version: 1, rows: [] })]),
       );
     } finally {
       db.close();

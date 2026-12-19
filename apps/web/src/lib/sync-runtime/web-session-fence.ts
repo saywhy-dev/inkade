@@ -1,4 +1,4 @@
-import { isPlainRecord, sha256Hex } from "@inkade/core";
+import { ignoreExpectedError, isPlainRecord, sha256Hex } from "@inkade/core";
 import {
   SharedFenceWriteBlockedError,
   StaleSessionGenerationError,
@@ -280,7 +280,7 @@ export function subscribeWebGenerationFence(
                 } satisfies FenceBroadcastPayload);
               } catch (postError) {
                 // Channel closed while async stale runtime teardown settled.
-                void postError;
+                ignoreExpectedError(postError, "stream_closed");
               }
             }
           });

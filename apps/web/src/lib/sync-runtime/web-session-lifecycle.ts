@@ -438,9 +438,6 @@ function createWebPlatformSessionAdapter(): PlatformSessionAdapter {
       const matchingHandles = [...activeWebSyncRuntimes].filter(
         (item) => item.namespace === namespace,
       );
-      for (const handle of matchingHandles) {
-        activeWebSyncRuntimes.delete(handle);
-      }
       const registry = createRegistry();
       await deleteNamespaceStoragePhysicallyWeb({
         namespace,
@@ -450,6 +447,7 @@ function createWebPlatformSessionAdapter(): PlatformSessionAdapter {
             ? async () => {
                 for (const handle of matchingHandles) {
                   await handle.purgeAndDispose();
+                  activeWebSyncRuntimes.delete(handle);
                 }
               }
             : undefined,

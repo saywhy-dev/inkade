@@ -57,6 +57,8 @@ interface WorkerHostState {
   lastOpenOptions: BrowserSqliteOpenOptions | null;
   activeGeneration: number;
   destroyed: boolean;
+  txEpoch: number;
+  abortBarrier: Promise<void>;
   inFlightOps: Set<Promise<void>>;
   abortController: AbortController;
   activeTx: ActiveWorkerTx | null;
@@ -70,6 +72,15 @@ async function abortAndAwaitActiveTx(state: WorkerHostState, reason: string): Pr
   await txRef.drainStmts();
   txRef.reject(createSqliteAbortError(reason));
   await txRef.getDone().catch(() => undefined);
+}
+
+async function abortActiveTxSerialized(state: WorkerHostState, reason: string): Promise<void> {
+  // Bump txEpoch synchronously before awaiting so any in-flight delayed tx_begin
+  // aborts itself on entry instead of resurrecting state.activeTx later.
+  state.txEpoch += 1;
+  const abortTask = state.abortBarrier.then(() => abortAndAwaitActiveTx(state, reason));
+  state.abortBarrier = abortTask.catch(() => undefined);
+  await abortTask;
 }
 
 function createHostRequestDispatcher(
@@ -93,6 +104,7 @@ function createHostRequestDispatcher(
     statements: readonly SqliteBatchStatement[],
   ): Promise<readonly SqliteBatchResult[]> {
     if (statements.length === 0) return [];
+    await state.abortBarrier;
     if (state.activeTx) {
       throw new Error(
         `Top-level batch cannot run while worker transaction "${state.activeTx.txId}" is active`,
@@ -117,6 +129,7 @@ function createHostRequestDispatcher(
       }
       return active.enqueueStmt(fn);
     }
+    await state.abortBarrier;
     return fn(requireBackend().executor);
   }
 
@@ -140,6 +153,7 @@ function createHostRequestDispatcher(
     }
 
     state.destroyed = true;
+    state.txEpoch += 1;
     state.abortController.abort(
       createSqliteAbortError("Namespace destruction aborted in-flight operations"),
     );
@@ -168,6 +182,7 @@ function createHostRequestDispatcher(
   }
 
   async function handleTxBegin(): Promise<{ readonly txId: string }> {
+    await state.abortBarrier;
     const backend = requireBackend();
     if (typeof backend.executor.transaction !== "function") {
       throw new Error("Worker backend executor does not support transactions");
@@ -177,6 +192,7 @@ function createHostRequestDispatcher(
         `Nested worker transaction unsupported while "${state.activeTx.txId}" is active`,
       );
     }
+    const startEpoch = state.txEpoch;
     const txId = `tx_${++txCounter}`;
     let txExecutorReadyResolve!: () => void;
     let txExecutorReadyReject!: (err: unknown) => void;
@@ -188,6 +204,9 @@ function createHostRequestDispatcher(
     let txDone: Promise<void> = Promise.resolve();
     txDone = backend.executor
       .transaction(async (rawTx) => {
+        if (state.destroyed || state.txEpoch !== startEpoch || state.backend !== backend) {
+          throw createSqliteAbortError("Worker transaction aborted before entering active state");
+        }
         let txEndResolve!: () => void;
         let txEndReject!: (err: unknown) => void;
         const holdPromise = new Promise<void>((res, rej) => {
@@ -254,6 +273,7 @@ function createHostRequestDispatcher(
             `RPC_STALE_GENERATION: open generation ${nextGen} < active ${state.activeGeneration}`,
           );
         }
+        await abortActiveTxSerialized(state, "Worker open aborted active tx");
         if (state.backend) {
           await state.backend.close();
           state.backend = null;
@@ -275,6 +295,7 @@ function createHostRequestDispatcher(
             `RPC_STALE_GENERATION: reopen generation ${nextGen} < active ${state.activeGeneration}`,
           );
         }
+        await abortActiveTxSerialized(state, "Worker reopen aborted active tx");
         if (state.backend) {
           await state.backend.close();
           state.backend = null;
@@ -337,6 +358,10 @@ function createHostRequestDispatcher(
         }
         return null;
       }
+      case "tx_abort_active": {
+        await abortActiveTxSerialized(state, msg.reason ?? "RPC timeout");
+        return null;
+      }
       case "incremental_vacuum":
         await requireBackend().incrementalVacuum(msg.pages);
         return null;
@@ -347,6 +372,7 @@ function createHostRequestDispatcher(
       case "destroy_namespace":
         return handleDestroy(msg.namespace, msg.sessionGeneration);
       case "close": {
+        await abortActiveTxSerialized(state, "Worker close aborted active tx");
         if (state.backend) {
           await state.backend.close();
           state.backend = null;
@@ -381,6 +407,8 @@ export function attachWaSqliteWorkerHost(
     lastOpenOptions: null,
     activeGeneration: 0,
     destroyed: false,
+    txEpoch: 0,
+    abortBarrier: Promise.resolve(),
     inFlightOps: new Set(),
     abortController: new AbortController(),
     activeTx: null,
@@ -421,6 +449,7 @@ export function attachWaSqliteWorkerHost(
   return () => {
     port.onmessage = null;
     state.destroyed = true;
+    state.txEpoch += 1;
     const detachAsync = async (): Promise<void> => {
       await abortAndAwaitActiveTx(state, "Worker host detached");
       await Promise.allSettled(Array.from(state.inFlightOps));

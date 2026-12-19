@@ -11,10 +11,19 @@ import {
   SharedFenceWriteBlockedError,
   StaleSessionGenerationError,
 } from "@inkade/sdk";
-import { MemoryOutboxStore, MemoryReplicaStore } from "@inkade/sync-engine";
 import {
+  createSdkSyncTransport,
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  SyncEngine,
+  type LeaderElector,
+  type SyncSearchIndex,
+} from "@inkade/sync-engine";
+import {
+  BrowserTabRpcClient,
   getNamespaceIdbVfsDbName,
   SyncNamespaceRegistry,
+  type BroadcastChannelLike,
   type KeyValueStorageLike,
 } from "@inkade/sync-engine/browser";
 import { createTestInkadeClient } from "../test-utils/factories.ts";
@@ -29,6 +38,8 @@ import {
 } from "./api.ts";
 import { sessionConnectivityStore } from "./session-connectivity-store.ts";
 import { createWebSyncRuntime } from "./sync-runtime.ts";
+import { createRuntimePurgeHandle, HEALTHY_DEGRADED_STATE } from "./sync-runtime/runtime-methods.ts";
+import { createWebTabRpcForwarder } from "./sync-runtime/tab-rpc.ts";
 import {
   beginSessionExitGuard,
   authorizeSessionExitDiscard,
@@ -47,12 +58,15 @@ import {
   completeWebVoluntaryExit,
   exportIsolatedPersonalDraftsZipForOwner,
   exportSupplementalEscapeDrafts,
+  getActiveWebSyncRuntimeForNamespace,
   handleWebAuthLifecycleEvent,
   listIsolatedPersonalDraftsForOwner,
+  purgeWebSessionsFenced,
   purgeWebSessionsForIdentitySwitch,
   reconcileWebPersistedFenceOnBoot,
   resetWebSessionLifecycleForTests,
   syncWebSessionIdentity,
+  trackActiveWebSyncRuntime,
 } from "./sync-runtime/web-session-lifecycle.ts";
 import {
   invokeRegisteredWebSyncSessionPurge,
@@ -1192,4 +1206,201 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
         peerBroadcastChannel.close();
       }
     });
+
+  it("retries follower purgeAndDispose cleanly with real SyncEngine + BrowserTabRpcClient after Attempt 1 fails", async () => {
+    harness = installWebDomHarness({ url: "http://localhost:3456/", locale: "en-US" });
+    idbControl = installFakeIndexedDb();
+    setStoredBearerToken("ink_follower_retry");
+    const ns = "ns_follower_purge_retry";
+    const scope = "http://localhost:3456";
+    const registry = new SyncNamespaceRegistry({ storage: harness.window.localStorage });
+    registry.setActiveNamespace({
+      namespace: ns,
+      serverInstanceId: "srv_retry",
+      serverOrigin: scope,
+      workspaceId: asWorkspaceId("ws_retry"),
+      principalId: "usr_follower",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+      protocolVersion: SYNC_SCHEMA_VERSION,
+    });
+    const identity = resolveCurrentWebSessionIdentity({ baseUrl: scope });
+    syncWebSessionIdentity(identity);
+
+    const channels = new Map<string, Set<BroadcastChannelLike>>();
+    const busFactory = (name: string): BroadcastChannelLike => {
+      let set = channels.get(name);
+      if (!set) {
+        set = new Set();
+        channels.set(name, set);
+      }
+      const ch: BroadcastChannelLike = {
+        onmessage: null,
+        postMessage(message: unknown) {
+          for (const peer of channels.get(name) ?? []) {
+            if (peer !== ch) queueMicrotask(() => peer.onmessage?.({ data: message }));
+          }
+        },
+        close() {
+          ch.onmessage = null;
+          channels.get(name)?.delete(ch);
+        },
+      };
+      set.add(ch);
+      return ch;
+    };
+
+    const tabRpcClient = new BrowserTabRpcClient({
+      namespace: ns,
+      sessionGeneration: 1,
+      requestTimeoutMs: 25,
+      maxRetries: 0,
+      broadcastChannelFactory: busFactory,
+      lifecycleTarget: null,
+    });
+    tabRpcClient.start();
+
+    let releaseCount = 0;
+    const followerElector: LeaderElector = {
+      get isLeader() {
+        return false;
+      },
+      start: () => Promise.resolve(),
+      release: () => {
+        releaseCount += 1;
+        return Promise.resolve();
+      },
+      broadcast: () => undefined,
+    };
+
+    const outboxStore = new MemoryOutboxStore(ns);
+    const replicaStore = new MemoryReplicaStore(ns);
+    let storesClosed = false;
+    const origListMutations = outboxStore.listMutations.bind(outboxStore);
+    const origOutboxClearAll = outboxStore.clearAll.bind(outboxStore);
+    const origOutboxClose = outboxStore.close.bind(outboxStore);
+    outboxStore.listMutations = (filter) =>
+      storesClosed ? Promise.reject(new Error("outbox closed")) : origListMutations(filter);
+    outboxStore.clearAll = () =>
+      storesClosed ? Promise.reject(new Error("outbox closed")) : origOutboxClearAll();
+    outboxStore.close = () => {
+      storesClosed = true;
+      return origOutboxClose();
+    };
+    const origGetMeta = replicaStore.getMeta.bind(replicaStore);
+    const origReplicaClearAll = replicaStore.clearAll.bind(replicaStore);
+    const origReplicaClose = replicaStore.close.bind(replicaStore);
+    replicaStore.getMeta = () =>
+      storesClosed ? Promise.reject(new Error("replica closed")) : origGetMeta();
+    replicaStore.clearAll = () =>
+      storesClosed ? Promise.reject(new Error("replica closed")) : origReplicaClearAll();
+    replicaStore.close = () => {
+      storesClosed = true;
+      return origReplicaClose();
+    };
+
+    const dummyExec = {
+      exec: () => undefined,
+      run: () => ({ changes: 0 }),
+      get: () => null,
+      all: () => [],
+    };
+    const forwarder = createWebTabRpcForwarder({
+      tabRpcClient,
+      executor: dummyExec,
+      writerGeneration: 1,
+      getActiveSessionGeneration: () => 1,
+      assertWriteAllowed: () => undefined,
+      isSelfLeader: () => false,
+    });
+
+    const engine = new SyncEngine({
+      namespace: ns,
+      replicaStore,
+      outboxStore,
+      transport: createSdkSyncTransport(createTestInkadeClient()),
+      leaderElector: followerElector,
+      tabRpcForwarder: forwarder,
+      initialOnline: false,
+      localDebounceMs: 60_000,
+    });
+    await engine.start();
+    engine.enqueueDraftContent({
+      documentId: asDocumentId("doc_follower_draft"),
+      baseVersion: 1,
+      contentMarkdown: "Unsent follower draft",
+    });
+
+    const searchIndex: SyncSearchIndex = {
+      upsertDocuments: () => Promise.resolve(),
+      removeDocuments: () => Promise.resolve(),
+      replaceAll: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+      getStats: () => Promise.resolve({ docCount: 0, estimatedBytes: 0 }),
+    };
+    const state = {
+      authAction: null,
+      domainMigration: null,
+      quotaDegradedLevel: 0 as const,
+      persistentStorage: null,
+      degradedState: HEALTHY_DEGRADED_STATE,
+      started: true,
+      disposed: false,
+    };
+
+    const handle = createRuntimePurgeHandle({
+      namespace: ns,
+      embed: false,
+      writerGeneration: 1,
+      state,
+      engine,
+      leaderElector: followerElector,
+      replicaStore,
+      outboxStore,
+      searchIndex,
+      sqliteHandle: null,
+      tabRpcHost: null,
+      tabRpcClient,
+      unregisterDiagnostics: () => undefined,
+      removeListeners: () => undefined,
+      unsubscribeEngine: () => undefined,
+      clearListeners: () => undefined,
+      closeStores: async () => {
+        await Promise.all([outboxStore.close(), replicaStore.close()]);
+      },
+      disposeSearch: () => undefined,
+    });
+    let failFirstLifecyclePurge = true;
+    const trackedHandle = {
+      ...handle,
+      freezeForSessionExit: () => Promise.resolve(),
+      purgeAndDispose: async () => {
+        if (failFirstLifecyclePurge) {
+          failFirstLifecyclePurge = false;
+          await handle.purgeAndDispose();
+          throw new Error("should have thrown on attempt 1");
+        }
+        await handle.purgeAndDispose();
+      },
+    };
+    trackActiveWebSyncRuntime(trackedHandle, 1);
+
+    // Attempt 1: fails transiently flushing buffered follower draft via unresponsive BroadcastChannel;
+    // handle must stay tracked in activeWebSyncRuntimes for retry.
+    const attempt1 = await purgeWebSessionsFenced("token_revoked", identity, 1);
+    expect(attempt1.localCleared).toBe(false);
+    expect(attempt1.retryRequired).toBe(true);
+    expect(state.disposed).toBe(false);
+    expect(getActiveWebSyncRuntimeForNamespace(ns)).toBe(trackedHandle);
+    expect(releaseCount).toBeGreaterThanOrEqual(1);
+
+    // Attempt 2: retry succeeds cleanly despite tabRpcClient and stores being closed.
+    const releaseBeforeRetry = releaseCount;
+    const attempt2 = await purgeWebSessionsFenced("token_revoked", identity);
+    expect(attempt2.localError).toBeUndefined();
+    expect(attempt2.localCleared).toBe(true);
+    expect(attempt2.retryRequired).toBe(false);
+    expect(state.disposed).toBe(true);
+    expect(releaseCount).toBeGreaterThan(releaseBeforeRetry);
+    expect(getActiveWebSyncRuntimeForNamespace(ns)).toBeNull();
+  });
 });

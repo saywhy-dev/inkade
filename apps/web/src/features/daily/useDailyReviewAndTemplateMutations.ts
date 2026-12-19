@@ -4,18 +4,15 @@ import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeClient,
   useLocalFirstPatchDocumentMeta,
-  useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
+import { buildPropertiesPatch } from "../shared/mutation-helpers.ts";
 import { withDailyReviewedAt } from "../shell/daily-studio.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useBoundMutation } from "../shell/useBoundMutation.ts";
-import {
-  isDocumentVersionConflict,
-  recoverFromDocumentVersionConflict,
-} from "../shell/document-version-guard.ts";
+import { isDocumentVersionConflict } from "../shell/document-version-guard.ts";
 import { markDailyTemplateApplied } from "./daily-storage.ts";
 
 function useDailyApplyTemplateMutation(
@@ -74,8 +71,6 @@ export function useDailyReviewAndTemplateMutations({
     readonly authorType: "human";
   }) => Promise<OutlineNode>;
 }) {
-  const client = useInkadeClient();
-  const syncCtx = useOptionalSyncEngine();
   const patchDocMeta = useLocalFirstPatchDocumentMeta();
   const queryClient = useQueryClient();
   const bound = { activeDate, dailyDoc, dailyDocId: dailyDoc?.id ?? null };
@@ -86,34 +81,24 @@ export function useDailyReviewAndTemplateMutations({
       if (!currentBound.dailyDoc) return null;
       const nextValue = nextReviewed ? new Date().toISOString() : null;
       const nextProps = withDailyReviewedAt(currentBound.dailyDoc.properties, nextValue);
+      const propertiesPatch = buildPropertiesPatch(currentBound.dailyDoc.properties, nextProps);
       const expectedVersion = currentBound.dailyDoc.version;
-      if (syncCtx?.engine) {
-        const res = await patchDocMeta.mutateAsync({
-          documentId: currentBound.dailyDoc.id,
-          propertiesPatch: nextProps,
-          expectedVersion,
-        });
-        return res.document ?? { ...currentBound.dailyDoc, properties: nextProps };
-      }
-      return client.documents.update(currentBound.dailyDoc.id, {
-        properties: nextProps,
+      const res = await patchDocMeta.mutateAsync({
+        documentId: currentBound.dailyDoc.id,
+        propertiesPatch,
         expectedVersion,
       });
+      return res.document ?? { ...currentBound.dailyDoc, properties: nextProps };
     },
     successTitle: (_data, nextReviewed) =>
       nextReviewed ? t("daily.reviewedToast") : t("daily.unreviewedToast"),
     // A version conflict shows the shared conflict toast instead of the generic failure copy.
     errorTitle: (error) =>
       isDocumentVersionConflict(error) ? null : t("daily.reviewedUpdateFailed"),
-    onError: async (error, _input, _ctx, currentBound) => {
-      const dailyDocId = currentBound.dailyDoc?.id;
-      if (!dailyDocId || !isDocumentVersionConflict(error)) return;
-      await recoverFromDocumentVersionConflict({
-        queryClient,
-        documentId: dailyDocId,
-        t,
-        fetchLatest: () => client.documents.get(dailyDocId),
-      });
+    onError: (error, _input, _ctx, currentBound) => {
+      if (!currentBound.dailyDoc?.id || !isDocumentVersionConflict(error)) return;
+      // local-first-document-meta already converged cache to authoritative server doc on 409.
+      inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
     },
     onSuccess: (updated, _input, _ctx, currentBound) => {
       if (!updated) return;

@@ -25,7 +25,6 @@ import {
 import { act, useState } from "react";
 import { AppShell } from "../../components/AppShell.tsx";
 import { AuthGate } from "../../components/AuthGate.tsx";
-import { setAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
 import { resetInkadeClient } from "../../lib/api.ts";
 import { resetPwaUpdateStateForTesting } from "../../lib/pwa-update.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
@@ -1408,7 +1407,7 @@ describe("Wave 3C Sync UI Components", () => {
         await capturedSyncCtx!.triggerSyncNow().catch(() => undefined);
       });
       act(() => {
-        setAuthOfflineFallbackActive(true);
+        sessionConnectivityStore.setAuthOfflineFallback(true);
       });
 
       await waitForCondition(

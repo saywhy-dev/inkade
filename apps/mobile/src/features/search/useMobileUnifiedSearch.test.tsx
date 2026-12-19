@@ -189,7 +189,7 @@ describe("useMobileUnifiedSearch (two-phase instant search)", () => {
     };
   }
 
-  test("Phase 1 uses single-SQL searchEnriched on frame 1 (0 getEntity / 0 legacy search), merges Phase 2 smoothly, and isolates stale 403 on B5 abort", async () => {
+  test("Phase 1 uses single-SQL searchEnriched on frame 1 (0 getEntity), merges Phase 2 smoothly, and isolates stale 403 on B5 abort", async () => {
     setupConnectedTestStore(true);
     const stores = await getActiveMobileSyncStores();
     const nowIso = "2026-12-10T10:00:00.000Z";
@@ -259,7 +259,6 @@ describe("useMobileUnifiedSearch (two-phase instant search)", () => {
     ]);
 
     const getEntitySpy = spyOn(SqliteReplicaStore.prototype, "getEntity");
-    const legacySearchSpy = spyOn(SqliteFtsSearchIndex.prototype, "search");
     const enrichedSpy = spyOn(SqliteFtsSearchIndex.prototype, "searchEnriched");
 
     const alphaRemote = createDeferred<SearchHit[]>();
@@ -301,7 +300,6 @@ describe("useMobileUnifiedSearch (two-phase instant search)", () => {
       expect(phase1.results.map((r) => r.entityId)).toEqual(["doc_m_alpha"]);
       expect(phase1.isSearching).toBe(false);
       expect(enrichedSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
-      expect(legacySearchSpy.mock.calls.length).toBe(0);
       expect(getEntitySpy.mock.calls.length).toBe(0);
 
       await waitForCondition(() => alphaSignal !== undefined);
@@ -349,10 +347,8 @@ describe("useMobileUnifiedSearch (two-phase instant search)", () => {
         "doc_m_beta_remote",
       ]);
       expect(getEntitySpy.mock.calls.length).toBe(0);
-      expect(legacySearchSpy.mock.calls.length).toBe(0);
     } finally {
       getEntitySpy.mockRestore();
-      legacySearchSpy.mockRestore();
       enrichedSpy.mockRestore();
     }
   });

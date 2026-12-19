@@ -24,7 +24,6 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { clearStoredEmergencyArticleDraft } from "../shell/unload-draft-persistence.ts";
 import { clearConflictedEmergencyDraftMarker } from "./emergency-draft-markers.ts";
 import { saveDocumentContentWithConflictHeal } from "./document-mutation-helpers.ts";
-import { runOnlineWithLocalFirstFallback } from "../shared/mutation-helpers.ts";
 import type { DocumentDraftMetaPatch } from "./useDocumentMetaMutations.ts";
 import { useDocumentOutlineBatchMutations } from "./useDocumentOutlineBatchMutations.ts";
 import { useDocumentTitleMutations } from "./useDocumentTitleMutations.ts";
@@ -33,9 +32,16 @@ export interface DocumentConflictState {
   readonly serverDoc: DocumentRecord | null;
 }
 
-const conflictLatestDocMap = new WeakMap<object, DocumentRecord>();
-const saveAttemptSequence = new WeakMap<object, number>();
-const queuedSaveMutationId = new WeakMap<object, string | null>();
+interface SaveAttemptMeta {
+  readonly sequence: number;
+  readonly queuedMutationId: string | null;
+}
+
+const queuedSaveResults = new WeakSet<object>();
+
+export function isQueuedDocumentSaveResult(record: DocumentRecord | null | undefined): boolean {
+  return record !== null && record !== undefined && queuedSaveResults.has(record);
+}
 
 export interface UseDocumentSaveAndOutlineMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -87,6 +93,7 @@ function useDocumentSaveContentMutation(
     conflictRef, hasSyncConflictRef,
   } = options;
   const client = useInkadeClient();
+  const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
   const localSaveContent = useLocalFirstSaveDocumentContent();
   const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
@@ -94,18 +101,23 @@ function useDocumentSaveContentMutation(
   const activeConflictRef = conflictRef ?? fallbackConflictRef;
   const fallbackMutationAck = useDocumentMutationAckTracker();
   const mutationAck = options.mutationAck ?? fallbackMutationAck;
+  const conflictLatestDocMapRef = useRef(new WeakMap<object, DocumentRecord>());
+  const saveAttemptMetaRef = useRef(new WeakMap<object, SaveAttemptMeta>());
 
   return useInkadeMutation<DocumentRecord, SaveDocumentVariables>(
     {
       mutationFn: async (apiClient, payload) => {
         const sequence = mutationAck.beginAttempt(payload.targetDocId);
-        saveAttemptSequence.set(payload, sequence);
+        saveAttemptMetaRef.current.set(payload, { sequence, queuedMutationId: null });
+        const preSaveDoc =
+          queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(payload.targetDocId)) ??
+          (doc && doc.id === payload.targetDocId ? doc : null);
         let queuedMutationId: string | null = null;
         const updated = await saveDocumentContentWithConflictHeal({
           client: apiClient,
           engine: syncCtx?.engine,
           payload,
-          conflictLatestDocMap,
+          conflictLatestDocMap: conflictLatestDocMapRef.current,
           runLocalFirst: async () => {
             const res = await localSaveContent.mutateAsync({
               documentId: payload.targetDocId,
@@ -114,27 +126,40 @@ function useDocumentSaveContentMutation(
               immediate: true,
             });
             queuedMutationId = res.mutationId;
-            return res.document ?? (doc && doc.id === payload.targetDocId ? { ...doc, contentMarkdown: payload.markdown } : null);
+            if (queuedMutationId !== null) {
+              // Preserve the pre-mutation server-confirmed baseline so offline queueing never
+              // masquerades as a server-acked version/body advancement.
+              const queuedResult = preSaveDoc ? { ...preSaveDoc } : res.document;
+              if (queuedResult) {
+                queuedSaveResults.add(queuedResult);
+              }
+              return queuedResult;
+            }
+            return res.document ?? preSaveDoc;
           },
         });
-        queuedSaveMutationId.set(payload, queuedMutationId);
+        saveAttemptMetaRef.current.set(payload, { sequence, queuedMutationId });
         return updated;
       },
-      onSuccessInvalidate: ({ data: updated, variables: vars, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.document(vars.targetDocId), updated);
+      onSuccessInvalidate: ({ data: updated, variables: vars, queryClient: qc }) => {
+        if (saveAttemptMetaRef.current.get(vars)?.queuedMutationId) {
+          return [];
+        }
+        qc.setQueryData(inkadeQueryKeys.document(vars.targetDocId), updated);
         return [
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(vars.targetDocId) }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(vars.targetDocId) }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentGraph(vars.targetDocId, 2) }),
+          qc.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
+          qc.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(vars.targetDocId) }),
+          qc.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(vars.targetDocId) }),
+          qc.invalidateQueries({ queryKey: inkadeQueryKeys.documentGraph(vars.targetDocId, 2) }),
         ];
       },
     },
     {
       networkMode: "always",
       onSuccess: (updated, vars) => {
-        const sequence = saveAttemptSequence.get(vars) ?? 0;
-        const queuedMutationId = queuedSaveMutationId.get(vars) ?? null;
+        const meta = saveAttemptMetaRef.current.get(vars);
+        const sequence = meta?.sequence ?? 0;
+        const queuedMutationId = meta?.queuedMutationId ?? null;
         const accepted = mutationAck.record(vars.targetDocId, {
           sequence,
           mutationId: queuedMutationId,
@@ -174,11 +199,14 @@ function useDocumentSaveContentMutation(
         }
       },
       onError: async (err, vars) => {
-        const sequence = saveAttemptSequence.get(vars) ?? 0;
+        const sequence = saveAttemptMetaRef.current.get(vars)?.sequence ?? 0;
         if (err instanceof InkadeApiError && (err.status === 409 || err.code === "VERSION_CONFLICT")) {
           mutationAck.record(vars.targetDocId, { sequence, mutationId: null, outcome: "conflict" });
           if (vars.targetDocId !== documentId) return;
-          const cachedLatest = typeof err === "object" && err !== null ? conflictLatestDocMap.get(err) : undefined;
+          const cachedLatest =
+            typeof err === "object" && err !== null
+              ? conflictLatestDocMapRef.current.get(err)
+              : undefined;
           setConflict({ serverDoc: cachedLatest ?? null });
           setAutosaveStatus("unsaved");
           if (!cachedLatest) {
@@ -201,7 +229,6 @@ function useDocumentTrashMutation(
   options: Pick<UseDocumentSaveAndOutlineMutationsOptions, "t" | "documentId" | "doc">,
 ) {
   const { t, documentId, doc } = options;
-  const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
   const localTrashRestore = useLocalFirstTrashRestoreDocument();
   const navigation = useAppNavigation();
@@ -209,16 +236,14 @@ function useDocumentTrashMutation(
 
   return useInkadeMutation<DocumentRecord, void>(
     {
-      mutationFn: async (apiClient) => {
+      mutationFn: async () => {
         if (!documentId) throw new Error("Missing documentId");
-        return runOnlineWithLocalFirstFallback<DocumentRecord>({
-          engine: syncCtx?.engine,
-          runOnline: () => apiClient.documents.trash(documentId),
-          runLocalFirst: async () =>
-            (await localTrashRestore.mutateAsync({ documentId, action: "trash" })).document ?? doc,
-        });
+        const trashed = (await localTrashRestore.mutateAsync({ documentId, action: "trash" })).document ?? doc;
+        if (!trashed) throw new Error("Document not found");
+        return trashed;
       },
-      onSuccessInvalidate: ({ queryClient: qc }) => [qc.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() })],
+      onSuccessInvalidate: ({ queryClient: qc }) =>
+        syncCtx?.engine ? [] : [qc.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() })],
     },
     {
       networkMode: "always",
@@ -227,13 +252,11 @@ function useDocumentTrashMutation(
         inkadeNotifier.withUndo?.({
           title: t("document.trashedToast", { title: displayTitle }),
           onUndo: async () => {
-            await runOnlineWithLocalFirstFallback({
-              engine: syncCtx?.engine,
-              runOnline: () => client.documents.restore(trashed.id),
-              runLocalFirst: async () => (await localTrashRestore.mutateAsync({ documentId: trashed.id, action: "restore" })).document ?? trashed,
-            });
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(trashed.id) });
+            await localTrashRestore.mutateAsync({ documentId: trashed.id, action: "restore" });
+            if (!syncCtx?.engine) {
+              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
+              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(trashed.id) });
+            }
             inkadeNotifier.success(t("document.restoredToast"), displayTitle);
           },
         });

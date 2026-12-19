@@ -11,7 +11,6 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { setActiveWorkspaceId } from "../../lib/api.ts";
-import { setAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import { performForcedSessionWipe } from "../../lib/sync-runtime/session-exit-guard.ts";
 import {
@@ -67,7 +66,7 @@ function useOnlineReverifyProbe(
   useEffect(() => {
     if (!effectiveOfflineSnapshot || typeof window === "undefined") return;
     const probeIfVisible = (): void => {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (!sessionConnectivityStore.getState().navigatorOnline) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       if (sessionConnectivityStore.getState().syncAuthAction !== null) return;
       void reverifyOnlineSession();
@@ -112,9 +111,9 @@ function useOfflineCacheSeed(
       }
       if (seeded) setOfflineCacheSeededTick((n) => n + 1);
     }
-    setAuthOfflineFallbackActive(Boolean(effectiveOfflineSnapshot));
+    sessionConnectivityStore.setAuthOfflineFallback(Boolean(effectiveOfflineSnapshot));
     return () => {
-      setAuthOfflineFallbackActive(false);
+      sessionConnectivityStore.setAuthOfflineFallback(false);
     };
   }, [effectiveOfflineSnapshot, queryClient]);
 

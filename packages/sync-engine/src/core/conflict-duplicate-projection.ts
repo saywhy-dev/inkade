@@ -2,6 +2,7 @@ import {
   asDocumentId,
   extractExcerpt,
   ID_PREFIXES,
+  ignoreExpectedError,
   isPlainRecord,
   markdownToPlainText,
   sha256Hex,
@@ -215,7 +216,7 @@ export async function replayConflictDuplicateProjectionsSafely(
       );
     } catch (diagnosticErr) {
       /* A failing diagnostic sink must not break state refresh; the outbox keeps the draft. */
-      void diagnosticErr;
+      ignoreExpectedError(diagnosticErr, "optimistic_secondary");
     }
     return 0;
   }
@@ -247,7 +248,7 @@ async function replayConflictDuplicateProjections(
         );
       } catch (diagnosticErr) {
         /* The outbox record still carries the draft; a failing diagnostic sink must not abort replay. */
-        void diagnosticErr;
+        ignoreExpectedError(diagnosticErr, "optimistic_secondary");
       }
     }
   }

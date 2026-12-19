@@ -11,10 +11,6 @@ import {
   resetWebSessionLifecycleForTests,
   syncWebSessionIdentity,
 } from "../../lib/sync-runtime/web-session-lifecycle.ts";
-import {
-  isAuthOfflineFallbackActive,
-  setAuthOfflineFallbackActive,
-} from "../../lib/auth-reachability.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import {
   clearCachedSessionSnapshot,
@@ -173,14 +169,14 @@ describe("useAuthOfflineFallback workspace revocation", () => {
     }
   });
 
-  it("syncs auth-reachability <-> sessionConnectivityStore and preserves outbox on in-session 401 SESSION_EXPIRED", async () => {
+  it("updates sessionConnectivityStore offline fallback and preserves outbox on in-session 401 SESSION_EXPIRED", async () => {
     harness = installWebDomHarness({ url: "http://localhost/docs/doc_live", locale: "en-US" });
-    setAuthOfflineFallbackActive(true);
+    sessionConnectivityStore.setAuthOfflineFallback(true);
     expect(sessionConnectivityStore.getState().authOfflineFallback).toBe(true);
     expect(sessionConnectivityStore.getState().phase).toBe("offline_local");
 
     sessionConnectivityStore.resetAfterRelogin();
-    expect(isAuthOfflineFallbackActive()).toBe(false);
+    expect(sessionConnectivityStore.getState().authOfflineFallback).toBe(false);
 
     let purged = false;
     registerWebSyncSessionPurger(() => {

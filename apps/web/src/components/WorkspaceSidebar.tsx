@@ -9,12 +9,12 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useDeleteSavedViewMutation,
   useInkadeSavedViews,
   useInkadeSpaces,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
+import { useLocalFirstSavedViewMutations } from "../features/shared/local-first-saved-view.ts";
 import {
   Button,
   cn,
@@ -298,10 +298,20 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
   }, [sidebarPrefs.collapsedSections, updatePreferences]);
 
   const data = useWorkspaceSidebarData();
-  const deleteSavedViewMutation = useDeleteSavedViewMutation({
-    onSuccess: () => inkadeNotifier.success(t("nav.savedViewDeleted")),
-    onError: (err) => inkadeNotifier.error(t("nav.savedViewDeleteFailed"), err),
-  });
+  const savedViewMutations = useLocalFirstSavedViewMutations();
+  const deleteSavedViewMutation = {
+    isPending: savedViewMutations.remove.isPending,
+    mutateAsync: (viewId: SavedView["id"]) =>
+      savedViewMutations.remove
+        .mutateAsync(viewId)
+        .then(() => {
+          inkadeNotifier.success(t("nav.savedViewDeleted"));
+        })
+        .catch((err) => {
+          inkadeNotifier.error(t("nav.savedViewDeleteFailed"), err);
+          throw err;
+        }),
+  };
   const handleSignOut = useCallback(async () => {
     // Shared guard: freezes writes, flushes drafts, and inspects every namespace/local draft slot
     // before any sign-out or account switch is allowed to clear local state.

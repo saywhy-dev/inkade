@@ -1,13 +1,18 @@
 import {
+  asOutlineNodeId,
+  deduplicateTags,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
+  sha256Hex,
   type DocumentRecord,
+  type Space,
 } from "@inkade/core";
 import type { SyncClientIdAliasKey } from "@inkade/db";
 import type { Principal } from "../../types.ts";
 import { syncRenamedDocumentBacklinks } from "../document/backlinks.ts";
 import {
+  assertNewInlineTagsAllowed,
   planDocumentCreateWrite,
   validateAndNormalizeDocumentProperties,
 } from "../document/write-validation.ts";
@@ -33,6 +38,245 @@ import {
 import { handleDocumentUpdateContent } from "./sync-push-document-merge.ts";
 
 export type { SyncDocumentOp };
+
+function mergeDailyRedirectTags(
+  principal: Principal,
+  canonicalDoc: DocumentRecord,
+  incomingTags: readonly string[] | undefined,
+  spaces: readonly Space[],
+): string[] | undefined {
+  const existingTagSet = new Set(canonicalDoc.tags);
+  const addedTags = deduplicateTags(incomingTags ?? []).filter((tag) => !existingTagSet.has(tag));
+  if (addedTags.length === 0) return undefined;
+
+  for (const tag of addedTags) {
+    assertScope(
+      principal.scope,
+      "write",
+      {
+        entityType: "document",
+        spaceId: canonicalDoc.spaceId,
+        tags: [tag],
+        trustTier: canonicalDoc.trustTier,
+      },
+      spaces,
+    );
+  }
+  const nextTags = deduplicateTags([...canonicalDoc.tags, ...addedTags]);
+  assertScope(
+    principal.scope,
+    "write",
+    {
+      entityType: "document",
+      spaceId: canonicalDoc.spaceId,
+      tags: nextTags,
+      trustTier: canonicalDoc.trustTier,
+    },
+    spaces,
+  );
+  return nextTags;
+}
+
+async function mergeDailyRedirectProperties(
+  deps: SyncPushServiceDeps,
+  workspaceId: Principal["workspaceId"],
+  canonicalDoc: DocumentRecord,
+  incomingProperties: Readonly<Record<string, unknown>> | null | undefined,
+): Promise<Record<string, unknown> | undefined> {
+  if (!incomingProperties || Object.keys(incomingProperties).length === 0) return undefined;
+
+  const mergedProps: Record<string, unknown> = { ...(canonicalDoc.properties ?? {}) };
+  let addedProp = false;
+  for (const [key, value] of Object.entries(incomingProperties)) {
+    if (value === undefined || value === null) continue;
+    if (!(key in mergedProps)) {
+      mergedProps[key] = value;
+      addedProp = true;
+    }
+  }
+  if (!addedProp) return undefined;
+
+  return (
+    (await validateAndNormalizeDocumentProperties(
+      deps.kernel.object,
+      workspaceId,
+      canonicalDoc.spaceId,
+      mergedProps,
+    )) ?? undefined
+  );
+}
+
+function resolveDailyRedirectTitle(
+  canonicalTitle: string,
+  incomingTitle: string | undefined,
+  dailyDate: string,
+): string | undefined {
+  const trimmedIncoming = (incomingTitle ?? "").trim();
+  if (trimmedIncoming.length === 0 || trimmedIncoming === dailyDate) return undefined;
+  const trimmedCanonical = canonicalTitle.trim();
+  return trimmedCanonical.length === 0 || trimmedCanonical === dailyDate
+    ? trimmedIncoming
+    : undefined;
+}
+
+async function applyDailyRedirectContent(params: {
+  readonly deps: SyncPushServiceDeps;
+  readonly principal: Principal;
+  readonly opEntityId: string;
+  readonly canonicalDoc: DocumentRecord;
+  readonly effectiveTags: readonly string[];
+  readonly incomingContent: string;
+  readonly spaces: readonly Space[];
+  readonly actorType: ReturnType<typeof resolveSyncActorMeta>["actorType"];
+  readonly actorId: ReturnType<typeof resolveSyncActorMeta>["actorId"];
+}): Promise<{ readonly nextArticleContent?: string | undefined; readonly outlineNodeCreated: boolean }> {
+  const {
+    deps,
+    principal,
+    opEntityId,
+    canonicalDoc,
+    effectiveTags,
+    incomingContent,
+    spaces,
+    actorType,
+    actorId,
+  } = params;
+  if (incomingContent.trim().length === 0) {
+    return { outlineNodeCreated: false };
+  }
+
+  assertNewInlineTagsAllowed(
+    principal,
+    canonicalDoc.spaceId,
+    effectiveTags,
+    incomingContent,
+    spaces,
+    { trustTier: canonicalDoc.trustTier },
+  );
+
+  if (canonicalDoc.kind === "outline") {
+    const redirectNodeId = asOutlineNodeId(
+      `${ID_PREFIXES.outlineNode}_${sha256Hex(`daily-redirect:${opEntityId}`).slice(0, 26)}`,
+    );
+    const existingNode = await deps.kernel.proseTree.getOutlineNodeById(
+      canonicalDoc.id,
+      redirectNodeId,
+    );
+    if (existingNode) return { outlineNodeCreated: false };
+
+    await deps.kernel.proseTree.ensureOutlineBaselineRevision(canonicalDoc);
+    await deps.kernel.proseTree.createOutlineNode(
+      principal.workspaceId,
+      {
+        documentId: canonicalDoc.id,
+        parentNodeId: null,
+        contentMarkdown: incomingContent,
+      },
+      { id: redirectNodeId, actorType, actorId, recordRevision: true },
+    );
+    return { outlineNodeCreated: true };
+  }
+
+  if (canonicalDoc.contentMarkdown.includes(incomingContent)) {
+    return { outlineNodeCreated: false };
+  }
+  const nextArticleContent =
+    canonicalDoc.contentMarkdown.trim().length > 0
+      ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
+      : incomingContent;
+  return { nextArticleContent, outlineNodeCreated: false };
+}
+
+async function preserveOfflineDailyPayloadOnRedirect(params: {
+  readonly deps: SyncPushServiceDeps;
+  readonly principal: Principal;
+  readonly op: Extract<SyncDocumentOp, { op: "object.upsert" }>;
+  readonly canonicalDoc: DocumentRecord;
+  readonly dailyDate: string;
+  readonly spaces: readonly Space[];
+  readonly stagedBody: PreparedStagedBody;
+}): Promise<{ readonly doc: DocumentRecord; readonly mutated: boolean }> {
+  const { deps, principal, op, canonicalDoc, dailyDate, spaces, stagedBody } = params;
+  const workspaceId = principal.workspaceId;
+  const payload = op.payload;
+  const { actorType, actorId } = resolveSyncActorMeta(principal);
+  const incomingContent = consumePreparedOrInlineMarkdown(
+    stagedBody,
+    payload.contentBlobSha256,
+    payload.contentMarkdown,
+  );
+  // In an atomic group like [object.upsert(daily, localId), prose.patch(localId)], the sibling
+  // prose.patch supplies the authoritative post-create markdown; appending upsert body here would
+  // bump the canonical doc and cause a self-inflicted conflict against the group's own patch.
+  const bodySupersededBySiblingPatch =
+    canonicalDoc.kind !== "outline" &&
+    Boolean(
+      deps.isDailyRedirectSuperseded?.(op.entityId) ||
+        deps.isDailyRedirectSuperseded?.(canonicalDoc.id),
+    );
+  const hasIncomingContent = !bodySupersededBySiblingPatch && incomingContent.trim().length > 0;
+
+  const nextTags = mergeDailyRedirectTags(principal, canonicalDoc, payload.tags, spaces);
+  const nextProperties = await mergeDailyRedirectProperties(
+    deps,
+    workspaceId,
+    canonicalDoc,
+    payload.properties,
+  );
+  const adoptedTitle = resolveDailyRedirectTitle(canonicalDoc.title, payload.title, dailyDate);
+  const { nextArticleContent, outlineNodeCreated } = bodySupersededBySiblingPatch
+    ? { nextArticleContent: undefined, outlineNodeCreated: false }
+    : await applyDailyRedirectContent({
+        deps,
+        principal,
+        opEntityId: op.entityId,
+        canonicalDoc,
+        effectiveTags: nextTags ?? canonicalDoc.tags,
+        incomingContent,
+        spaces,
+        actorType,
+        actorId,
+      });
+
+  let effectiveDoc = canonicalDoc;
+  let mutated = outlineNodeCreated;
+  const hasDocUpdate =
+    adoptedTitle !== undefined ||
+    nextTags !== undefined ||
+    nextProperties !== undefined ||
+    nextArticleContent !== undefined;
+  if (hasDocUpdate) {
+    effectiveDoc = await deps.kernel.proseTree.updateDocument(
+      workspaceId,
+      canonicalDoc.id,
+      {
+        ...(adoptedTitle !== undefined ? { title: adoptedTitle } : {}),
+        ...(nextTags !== undefined ? { tags: nextTags } : {}),
+        ...(nextProperties !== undefined ? { properties: nextProperties } : {}),
+        ...(nextArticleContent !== undefined ? { contentMarkdown: nextArticleContent } : {}),
+        changeSummary: "offline_daily_redirect",
+      },
+      { actorType, actorId },
+    );
+    mutated = true;
+  } else if (outlineNodeCreated) {
+    effectiveDoc =
+      (await deps.kernel.proseTree.getDocumentById(workspaceId, canonicalDoc.id)) ?? canonicalDoc;
+  }
+
+  if (payload.referencedAttachmentIds && payload.referencedAttachmentIds.length > 0) {
+    await bindReferencedAttachments(
+      deps,
+      principal,
+      effectiveDoc,
+      payload.referencedAttachmentIds,
+      nextArticleContent ?? (hasIncomingContent ? incomingContent : effectiveDoc.contentMarkdown),
+      canonicalDoc.contentMarkdown,
+      op.entityId,
+    );
+  }
+  return { doc: effectiveDoc, mutated };
+}
 
 async function handleDocumentCreate(
   deps: SyncPushServiceDeps,
@@ -87,23 +331,22 @@ async function handleDocumentCreate(
           clientEntityId: op.entityId,
           canonicalEntityId: canonicalDoc.id,
         });
-        if (payload.referencedAttachmentIds && payload.referencedAttachmentIds.length > 0) {
-          await bindReferencedAttachments(
-            deps,
-            principal,
-            canonicalDoc,
-            payload.referencedAttachmentIds,
-            canonicalDoc.contentMarkdown,
-            undefined,
-            op.entityId,
-          );
-        }
+        const preserved = await preserveOfflineDailyPayloadOnRedirect({
+          deps,
+          principal,
+          op,
+          canonicalDoc,
+          dailyDate,
+          spaces,
+          stagedBody,
+        });
         return {
           status: "redirected",
-          canonicalEntityId: canonicalDoc.id,
-          canonicalDocumentId: canonicalDoc.id,
-          entity: canonicalDoc,
-          mutated: false,
+          canonicalEntityId: preserved.doc.id,
+          canonicalDocumentId: preserved.doc.id,
+          ...(preserved.mutated ? { newVersion: preserved.doc.version } : {}),
+          entity: preserved.doc,
+          mutated: preserved.mutated,
         };
       }
     }
@@ -254,8 +497,11 @@ function buildPatchMetaUpdatePayload(
     ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
     ...(patch.docStatus !== undefined ? { docStatus: patch.docStatus } : {}),
+    ...(patch.slug !== undefined ? { slug: patch.slug } : {}),
     ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
     ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+    ...(patch.sourceUrl !== undefined ? { sourceUrl: patch.sourceUrl } : {}),
+    ...(patch.sourceMeta !== undefined ? { sourceMeta: patch.sourceMeta } : {}),
     ...(patch.addTags !== undefined || patch.removeTags !== undefined
       ? { tags: nextTags }
       : {}),

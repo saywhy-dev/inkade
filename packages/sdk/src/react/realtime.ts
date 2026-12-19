@@ -1,5 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { InkadeEvent, WorkspaceId } from "@inkade/core";
+import {
+  asTaskId,
+  ID_PREFIXES,
+  isPrefixedId,
+  type InkadeEvent,
+  type WorkspaceId,
+} from "@inkade/core";
 import type { SyncEnginePhase } from "@inkade/sync-engine";
 import { useEffect, useRef, useState } from "react";
 import type { FetchCredentials, FetchLike } from "../client.ts";
@@ -101,7 +107,10 @@ export function applyInkadeEventToQueryCache(
           });
           inkadeInvalidations.outlineChanged(queryClient, item.document.id);
         } else if (item.target.entityType === "task") {
-          inkadeInvalidations.taskChanged(queryClient, item.target.entityId as never);
+          const taskId = isPrefixedId(ID_PREFIXES.task, item.target.entityId)
+            ? asTaskId(item.target.entityId)
+            : undefined;
+          inkadeInvalidations.taskChanged(queryClient, taskId);
         }
       }
       return;

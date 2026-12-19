@@ -789,29 +789,40 @@ describe("Projects V2 domain", () => {
         updatedAt: WEB_TEST_ISO,
       }),
     ]);
+    const recordQueuedOp = async (op: {
+      readonly op: string;
+      readonly entityType?: string | undefined;
+      readonly expectedVersion?: number | undefined;
+    }) => {
+      queuedOps.push(op);
+      if (
+        op.op === "object.patch" &&
+        op.entityType === "project" &&
+        queuedOps.length === 1
+      ) {
+        await replicaStore.applyEntriesMonotonic([
+          buildReplicaEntityRecord("project", project.id, { ...project, version: 4, archivedAt: WEB_TEST_ISO }, {
+            spaceId: space.id,
+            scopeRootType: "space",
+            scopeRootId: space.id,
+            version: 4,
+            updatedAt: WEB_TEST_ISO,
+          }),
+        ]);
+      }
+      return { mutationId: `mut_${queuedOps.length}` };
+    };
     const fakeEngine = {
-      enqueueMutation: async (op: {
-        readonly op: string;
-        readonly entityType?: string | undefined;
-        readonly expectedVersion?: number | undefined;
+      enqueueMutation: recordQueuedOp,
+      enqueueMutationWithProjection: async (input: {
+        readonly op: {
+          readonly op: string;
+          readonly entityType?: string | undefined;
+          readonly expectedVersion?: number | undefined;
+        };
       }) => {
-        queuedOps.push(op);
-        if (
-          op.op === "object.patch" &&
-          op.entityType === "project" &&
-          queuedOps.length === 1
-        ) {
-          await replicaStore.applyEntriesMonotonic([
-            buildReplicaEntityRecord("project", project.id, { ...project, version: 4, archivedAt: WEB_TEST_ISO }, {
-              spaceId: space.id,
-              scopeRootType: "space",
-              scopeRootId: space.id,
-              version: 4,
-              updatedAt: WEB_TEST_ISO,
-            }),
-          ]);
-        }
-        return { mutationId: `mut_${queuedOps.length}` };
+        const record = await recordQueuedOp(input.op);
+        return { record, appliedEntities: [], deletedEntities: [] };
       },
       getState: () => ({ online: true, pendingCount: 0, inFlightCount: 0 }),
       subscribe: () => () => {},

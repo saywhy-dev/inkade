@@ -1,34 +1,40 @@
 import {
   BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS,
   isPlainRecord,
+  SYNC_MAX_PUSH_BATCH_SIZE,
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
+  type DocumentTriageState,
   type InboxFeedItem,
   type InboxFeedResponse,
+  type SyncMutationOp,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, isInkadeApiError, type InkadeClient } from "@inkade/sdk";
 import {
   useInkadeClient,
   useInkadeMutation,
-  useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
-import type { StoredSyncEntity } from "@inkade/sync-engine";
+import type { LocalOutboxStore, StoredSyncEntity, SyncEngine } from "@inkade/sync-engine";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { resolveUserFacingError } from "@inkade/ui";
+import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { notifyWithUndo } from "./inbox-mutation-helpers.ts";
 
 export interface BatchArchiveDocsResult {
   readonly archivedDocs: readonly DocumentSummary[];
   readonly queuedOffline: boolean;
+  readonly followUpMutationIds?: Readonly<Record<string, string>> | undefined;
 }
 
-function isBrowserOffline(): boolean {
-  return typeof navigator !== "undefined" && navigator.onLine === false;
+interface BatchTriageSummaryPatch {
+  readonly id: DocumentId;
+  readonly triage: DocumentTriageState;
+  readonly updatedAt: string;
 }
 
 function isVersionConflictError(err: unknown): boolean {
@@ -36,30 +42,6 @@ function isVersionConflictError(err: unknown): boolean {
     return true;
   }
   return err instanceof PartialBatchTriageError && isVersionConflictError(err.cause);
-}
-
-function isLikelyNetworkInterruptionError(err: unknown): boolean {
-  if (isInkadeApiError(err)) {
-    return err.status === 0;
-  }
-  if (err instanceof TypeError) return true;
-  if (!(err instanceof Error)) return false;
-  if (err.name === "AbortError" || err.name === "NetworkError") return true;
-  return /failed to fetch|load failed|networkerror|network request failed|offline|timeout|econnrefused/i.test(
-    err.message,
-  );
-}
-
-function isRecoverableOfflineInterruption(
-  err: unknown,
-  syncCtx: ReturnType<typeof useOptionalSyncEngine>,
-): boolean {
-  if (!syncCtx?.engine) return false;
-  return (
-    isBrowserOffline() ||
-    syncCtx.engine.getState().online === false ||
-    isLikelyNetworkInterruptionError(err)
-  );
 }
 
 function buildArchivedDocsWithCommittedVersions(
@@ -74,107 +56,172 @@ function buildArchivedDocsWithCommittedVersions(
   });
 }
 
-function toOptimisticDocumentRecord(
-  summary: DocumentSummary,
+function resolveTriageState(
+  source: Pick<DocumentSummary, "triage"> | Pick<DocumentRecord, "triage">,
   archived: boolean,
-  nowIso: string,
-  baseRecord?: DocumentRecord | null,
-): DocumentRecord {
-  const source = baseRecord ?? summary;
+): DocumentTriageState {
   return {
-    id: summary.id,
-    workspaceId: summary.workspaceId,
-    spaceId: source.spaceId,
-    kind: source.kind,
-    title: source.title,
-    slug: source.slug,
-    dailyDate: source.dailyDate,
-    contentMarkdown: baseRecord?.contentMarkdown ?? "",
-    contentText: baseRecord?.contentText ?? source.excerpt,
-    excerpt: source.excerpt,
-    tags: source.tags,
-    version: source.version,
-    pinned: source.pinned,
-    unreadAgentUpdate: source.unreadAgentUpdate,
-    sourceUrl: source.sourceUrl,
-    sourceMeta: source.sourceMeta,
-    properties: source.properties,
-    trustTier: source.trustTier,
-    ownerAttestedHash: source.ownerAttestedHash,
-    ownerAttestedBy: source.ownerAttestedBy,
-    ownerAttestedAt: source.ownerAttestedAt,
-    triage: {
-      archived,
-      snoozedUntil: source.triage?.snoozedUntil ?? null,
-      markedUnread: source.triage?.markedUnread ?? false,
-      ...(source.triage?.noteMarkdown !== undefined ? { noteMarkdown: source.triage.noteMarkdown } : {}),
-    },
-    lastEditedByType: source.lastEditedByType,
-    trashedAt: source.trashedAt,
-    createdAt: source.createdAt,
-    updatedAt: nowIso,
+    archived,
+    snoozedUntil: source.triage?.snoozedUntil ?? null,
+    markedUnread: source.triage?.markedUnread ?? false,
+    ...(source.triage?.noteMarkdown !== undefined ? { noteMarkdown: source.triage.noteMarkdown } : {}),
   };
+}
+
+async function resolveRestoreExpectedVersion(params: {
+  readonly doc: DocumentSummary;
+  readonly followUpId: string | undefined;
+  readonly engine: SyncEngine;
+  readonly outboxStore: LocalOutboxStore | null;
+  readonly replicaDoc: DocumentRecord | null;
+}): Promise<number | undefined> {
+  const { doc, followUpId, engine, outboxStore, replicaDoc } = params;
+  const baseVersion =
+    typeof doc.version === "number" && Number.isFinite(doc.version) && doc.version >= 1
+      ? doc.version
+      : undefined;
+
+  if (followUpId) {
+    if (typeof engine.getSettledMutationVersion === "function") {
+      const settledVersion = engine.getSettledMutationVersion(followUpId);
+      if (settledVersion !== undefined) return settledVersion;
+    }
+    if (
+      typeof engine.wasMutationDiscarded === "function" &&
+      engine.wasMutationDiscarded(followUpId)
+    ) {
+      return baseVersion;
+    }
+    if (outboxStore) {
+      const unsettled = await outboxStore.getMutation(followUpId);
+      if (unsettled) {
+        // Grouped archive ops are never compacted by compactor.ts. While the archive op is still
+        // pending/in_flight it will advance the server document version by +1 before this restore
+        // runs, so locking on the old baseVersion causes a self-inflicted metadata_version_conflict.
+        // Keeping baseVersion + 1 preserves optimistic locking against unrelated external edits.
+        if (unsettled.status === "pending" || unsettled.status === "in_flight") {
+          const archiveExpectedVersion =
+            unsettled.op.op === "object.patch" &&
+            unsettled.op.entityType === "document" &&
+            typeof unsettled.op.expectedVersion === "number" &&
+            Number.isFinite(unsettled.op.expectedVersion) &&
+            unsettled.op.expectedVersion >= 1
+              ? unsettled.op.expectedVersion
+              : baseVersion;
+          return archiveExpectedVersion !== undefined ? archiveExpectedVersion + 1 : undefined;
+        }
+        return baseVersion;
+      }
+      const deadLetters = await outboxStore.listDeadLetters();
+      if (deadLetters.some((entry) => entry.mutationId === followUpId)) return baseVersion;
+      if (replicaDoc && (baseVersion === undefined || replicaDoc.version === baseVersion + 1)) {
+        return replicaDoc.version;
+      }
+    }
+    return baseVersion;
+  }
+
+  // Fallback for direct restore callers without followUpMutationIds: only advance by +1 when the
+  // replica reflects the completed archive mutation, avoiding clobbering unrelated external edits.
+  if (
+    replicaDoc &&
+    baseVersion !== undefined &&
+    replicaDoc.version === baseVersion + 1 &&
+    replicaDoc.triage?.archived === true
+  ) {
+    return replicaDoc.version;
+  }
+  return baseVersion;
 }
 
 async function enqueueBatchTriageToOutbox(params: {
   readonly docs: readonly DocumentSummary[];
   readonly resolveArchived: (doc: DocumentSummary) => boolean;
+  readonly mode: "archive" | "restore";
+  readonly followUpMutationIds?: Readonly<Record<string, string>> | undefined;
   readonly syncCtx: NonNullable<ReturnType<typeof useOptionalSyncEngine>>;
-  readonly patchDocMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
   readonly queryClient: QueryClient;
-}): Promise<void> {
-  const { docs, resolveArchived, syncCtx, patchDocMeta, queryClient } = params;
-  if (docs.length === 0) return;
+}): Promise<Record<string, string>> {
+  const { docs, resolveArchived, mode, followUpMutationIds, syncCtx, queryClient } = params;
+  const resultMutationIds: Record<string, string> = {};
+  if (docs.length === 0) return resultMutationIds;
 
   const engine = syncCtx.engine;
-  if (!engine || typeof engine.enqueueMutation !== "function") {
-    for (const doc of docs) {
-      await patchDocMeta.mutateAsync({
-        documentId: doc.id,
-        triagePatch: { archived: resolveArchived(doc) },
-        ...(typeof doc.version === "number" ? { expectedVersion: doc.version } : {}),
-      });
-    }
-    return;
-  }
+  if (!engine) return resultMutationIds;
 
   const nowIso = new Date().toISOString();
   const replicaStore = syncCtx.replicaStore ?? null;
-  const cacheRecords: DocumentRecord[] = [];
-  const replicaEntries: StoredSyncEntity<DocumentRecord>[] = [];
+  const outboxStore = syncCtx.outboxStore ?? null;
+  const committedDocs: DocumentSummary[] = [];
 
-  for (const doc of docs) {
-    const archived = resolveArchived(doc);
-    const existingEntity = replicaStore
-      ? await replicaStore.getEntity<DocumentRecord>("document", doc.id)
-      : null;
-    const cachedDoc = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc.id));
-    const baseRecord =
-      existingEntity && isPlainRecord(existingEntity.data)
-        ? existingEntity.data
-        : cachedDoc ?? null;
-    await engine.enqueueMutation({
-      op: "object.patch",
-      entityType: "document",
-      entityId: doc.id,
-      ...(typeof doc.version === "number" ? { expectedVersion: doc.version } : {}),
-      patch: { triagePatch: { archived } },
-    });
-    const optimisticDoc = toOptimisticDocumentRecord(doc, archived, nowIso, baseRecord);
-    cacheRecords.push(optimisticDoc);
-    if (replicaStore && existingEntity && isPlainRecord(existingEntity.data)) {
-      replicaEntries.push({
-        ...existingEntity,
-        updatedAt: nowIso,
-        data: { ...existingEntity.data, triage: optimisticDoc.triage, updatedAt: nowIso },
+  try {
+    for (let offset = 0; offset < docs.length; offset += SYNC_MAX_PUSH_BATCH_SIZE) {
+      const chunkDocs = docs.slice(offset, offset + SYNC_MAX_PUSH_BATCH_SIZE);
+      const ops: SyncMutationOp[] = [];
+      const summaryPatches: BatchTriageSummaryPatch[] = [];
+      const replicaEntries: StoredSyncEntity<DocumentRecord>[] = [];
+
+      for (const doc of chunkDocs) {
+        const archived = resolveArchived(doc);
+        const existingEntity = replicaStore
+          ? await replicaStore.getEntity<DocumentRecord>("document", doc.id)
+          : null;
+        const replicaDoc =
+          existingEntity && isPlainRecord(existingEntity.data)
+            ? existingEntity.data
+            : null;
+        const cachedDoc = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc.id));
+        const source = replicaDoc ?? cachedDoc ?? doc;
+        const expectedVersion =
+          mode === "restore"
+            ? await resolveRestoreExpectedVersion({
+                doc,
+                followUpId: followUpMutationIds?.[doc.id],
+                engine,
+                outboxStore,
+                replicaDoc,
+              })
+            : typeof doc.version === "number" && Number.isFinite(doc.version) && doc.version >= 1
+              ? doc.version
+              : undefined;
+        ops.push({
+          op: "object.patch",
+          entityType: "document",
+          entityId: doc.id,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+          patch: { triagePatch: { archived } },
+        });
+        const nextTriage = resolveTriageState(source, archived);
+        summaryPatches.push({ id: doc.id, triage: nextTriage, updatedAt: nowIso });
+        if (replicaStore && existingEntity && replicaDoc) {
+          replicaEntries.push({
+            ...existingEntity,
+            updatedAt: nowIso,
+            data: { ...replicaDoc, triage: nextTriage, updatedAt: nowIso },
+          });
+        }
+      }
+
+      const enqueueRes = await engine.enqueueMutationGroupWithProjection({
+        ops,
+        ...(replicaStore && replicaEntries.length > 0
+          ? { projection: { puts: replicaEntries } }
+          : {}),
       });
+      chunkDocs.forEach((doc, idx) => {
+        const mutId = enqueueRes.records[idx]?.mutationId;
+        if (mutId) resultMutationIds[doc.id] = mutId;
+      });
+      committedDocs.push(...chunkDocs);
+      applyBatchTriageSummaryPatchesToCaches(queryClient, summaryPatches);
     }
+    return resultMutationIds;
+  } catch (err) {
+    if (committedDocs.length > 0) {
+      throw new PartialBatchTriageError(err, committedDocs, resultMutationIds);
+    }
+    throw err;
   }
-
-  if (replicaStore && replicaEntries.length > 0) {
-    await replicaStore.applyEntriesMonotonic(replicaEntries);
-  }
-  applyBatchTriageDocsToCaches(queryClient, cacheRecords);
 }
 
 function groupDocsByOriginalArchived(
@@ -196,19 +243,83 @@ function isArrayLike(value: unknown): boolean {
 
 export class PartialBatchTriageError extends Error {
   readonly committedDocs: readonly DocumentSummary[];
+  readonly followUpMutationIds: Readonly<Record<string, string>>;
   override readonly cause: unknown;
 
-  constructor(cause: unknown, committedDocs: readonly DocumentSummary[]) {
+  constructor(
+    cause: unknown,
+    committedDocs: readonly DocumentSummary[],
+    followUpMutationIds: Readonly<Record<string, string>> = {},
+  ) {
     super(cause instanceof Error ? cause.message : "Batch triage failed");
     this.name = "PartialBatchTriageError";
     this.cause = cause;
     this.committedDocs = committedDocs;
+    this.followUpMutationIds = followUpMutationIds;
   }
+}
+
+function applyBatchTriageSummaryPatchesToCaches(
+  queryClient: QueryClient,
+  patches: readonly BatchTriageSummaryPatch[],
+): void {
+  if (patches.length === 0) return;
+  const byId = new Map(patches.map((patch) => [patch.id, patch]));
+  for (const patch of patches) {
+    // Never write a fabricated document record with empty contentMarkdown into the detail cache.
+    const existingDetail = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(patch.id));
+    if (existingDetail) {
+      queryClient.setQueryData<DocumentRecord>(inkadeQueryKeys.document(patch.id), {
+        ...existingDetail,
+        triage: patch.triage,
+        updatedAt: patch.updatedAt,
+      });
+    }
+  }
+  queryClient.setQueriesData<readonly DocumentSummary[]>(
+    { queryKey: inkadeQueryKeys.documentsPrefix() },
+    (existing) => {
+      if (!Array.isArray(existing)) return existing;
+      return (existing as readonly DocumentSummary[]).map((doc) => {
+        const patch = byId.get(doc.id);
+        return patch ? { ...doc, triage: patch.triage, updatedAt: patch.updatedAt } : doc;
+      });
+    },
+  );
+  queryClient.setQueriesData<InfiniteData<InboxFeedResponse>>(
+    { queryKey: inkadeQueryKeys.inboxFeedPrefix() },
+    (existing) => {
+      if (!existing?.pages || !Array.isArray(existing.pages)) return existing;
+      return {
+        ...existing,
+        pages: existing.pages.map((page) => {
+          const pageItems = (page as { readonly items?: readonly InboxFeedItem[] }).items;
+          if (!pageItems || !isArrayLike(pageItems)) return page;
+          return {
+            ...page,
+            items: pageItems.map((item) => {
+              if ((item.kind === "triage" || item.kind === "agent_update") && item.document) {
+                const patch = byId.get(item.document.id);
+                if (patch) {
+                  return {
+                    ...item,
+                    document: { ...item.document, triage: patch.triage, updatedAt: patch.updatedAt },
+                  };
+                }
+              }
+              return item;
+            }),
+          };
+        }),
+      };
+    },
+  );
 }
 
 function applyBatchTriageDocsToCaches(
   queryClient: QueryClient,
   updatedDocs: readonly DocumentRecord[],
+  options?: { readonly skipSummaryInvalidate?: boolean | undefined },
 ): void {
   if (updatedDocs.length === 0) return;
   const byId = new Map(updatedDocs.map((doc) => [doc.id, doc]));
@@ -245,9 +356,11 @@ function applyBatchTriageDocsToCaches(
       };
     },
   );
-  // Summary / inbox derived counts must refresh after an online batchTriage even when SyncEngine
-  // is mounted (the REST batch path bypasses the outbox/replica pipeline).
-  void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+  if (!options?.skipSummaryInvalidate) {
+    // Summary / inbox derived counts must refresh after an online batchTriage when SyncEngine
+    // is absent (the REST batch path bypasses the outbox/replica pipeline).
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+  }
 }
 
 function triggerSyncEngineAlignment(syncCtx: ReturnType<typeof useOptionalSyncEngine>): void {
@@ -304,30 +417,29 @@ async function runChunkedBatchTriage(params: {
 
 /**
  * Executes chunked server batch-triage archive transactions (preserving each document's original
- * Space and unread state). When offline or interrupted mid-batch with an active SyncEngine, queues
- * only unconfirmed items into the SQLite Outbox (`expectedVersion: doc.version`) and reports
- * `queuedOffline: true`.
+ * Space and unread state). When SyncEngine is present, routes atomically through the SQLite Outbox
+ * (`expectedVersion: doc.version`) and reports `queuedOffline` from connectivity state.
  */
 export async function executeBatchArchiveDocs(params: {
   readonly client: InkadeClient;
   readonly docs: readonly DocumentSummary[];
   readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
-  readonly patchDocMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
   readonly queryClient: QueryClient;
 }): Promise<BatchArchiveDocsResult> {
-  const { client, docs, syncCtx, patchDocMeta, queryClient } = params;
+  const { client, docs, syncCtx, queryClient } = params;
   if (docs.length === 0) return { archivedDocs: [], queuedOffline: false };
 
-  const offline = isBrowserOffline() || syncCtx?.engine?.getState().online === false;
-  if (offline && syncCtx?.engine) {
-    await enqueueBatchTriageToOutbox({
+  const offline = isSyncOfflineNow(syncCtx?.engine);
+  if (syncCtx?.engine) {
+    const followUpMutationIds = await enqueueBatchTriageToOutbox({
       docs,
       resolveArchived: () => true,
+      mode: "archive",
       syncCtx,
-      patchDocMeta,
       queryClient,
     });
-    return { archivedDocs: docs, queuedOffline: true };
+    if (!offline) triggerSyncEngineAlignment(syncCtx);
+    return { archivedDocs: docs, queuedOffline: offline, followUpMutationIds };
   }
 
   try {
@@ -337,30 +449,11 @@ export async function executeBatchArchiveDocs(params: {
       archived: true,
       queryClient,
     });
-    triggerSyncEngineAlignment(syncCtx);
     return {
       archivedDocs: buildArchivedDocsWithCommittedVersions(docs, committedDocs),
       queuedOffline: false,
     };
   } catch (err) {
-    const partialCommitted = err instanceof PartialBatchTriageError ? err.committedDocs : [];
-    const rootCause = err instanceof PartialBatchTriageError ? err.cause : err;
-    if (syncCtx?.engine && isRecoverableOfflineInterruption(rootCause, syncCtx)) {
-      const committedIds = new Set(partialCommitted.map((doc) => doc.id));
-      const remainingDocs = docs.filter((doc) => !committedIds.has(doc.id));
-      await enqueueBatchTriageToOutbox({
-        docs: remainingDocs,
-        resolveArchived: () => true,
-        syncCtx,
-        patchDocMeta,
-        queryClient,
-      });
-      return {
-        archivedDocs: buildArchivedDocsWithCommittedVersions(docs, partialCommitted),
-        queuedOffline: true,
-      };
-    }
-    triggerSyncEngineAlignment(syncCtx);
     if (err instanceof PartialBatchTriageError) {
       const committedIds = new Set(err.committedDocs.map((doc) => doc.id));
       throw new PartialBatchTriageError(
@@ -368,6 +461,7 @@ export async function executeBatchArchiveDocs(params: {
         buildArchivedDocsWithCommittedVersions(docs, err.committedDocs).filter((doc) =>
           committedIds.has(doc.id),
         ),
+        err.followUpMutationIds,
       );
     }
     throw err;
@@ -376,65 +470,41 @@ export async function executeBatchArchiveDocs(params: {
 
 /**
  * Restores a group of previously archived documents to their original `archived` flags.
- * Online callers use one atomic `batchTriage` request per original flag group (chunked at the
- * server cap) instead of firing N single-document PATCH calls; offline SyncEngine callers keep
- * enqueueing triage patches through `patchDocMeta` / SQLite Outbox.
+ * SyncEngine callers enqueue atomic `SYNC_MAX_PUSH_BATCH_SIZE`-chunked outbox groups resolving
+ * settled `followUpMutationIds` / replica archive versions to avoid self-inflicted 409 conflicts;
+ * degraded callers without SyncEngine fall back to chunked REST `batchTriage`.
  */
 export async function executeBatchRestoreDocs(params: {
   readonly client: InkadeClient;
   readonly docs: readonly DocumentSummary[];
+  readonly followUpMutationIds?: Readonly<Record<string, string>> | undefined;
   readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
-  readonly patchDocMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
   readonly queryClient: QueryClient;
 }): Promise<void> {
-  const { client, docs, syncCtx, patchDocMeta, queryClient } = params;
+  const { client, docs, followUpMutationIds, syncCtx, queryClient } = params;
   if (docs.length === 0) return;
   const engine = syncCtx?.engine;
-  if (engine && (isBrowserOffline() || engine.getState().online === false)) {
+  if (engine) {
+    const offline = isSyncOfflineNow(engine);
     await enqueueBatchTriageToOutbox({
       docs,
       resolveArchived: (doc) => doc.triage?.archived ?? false,
+      mode: "restore",
+      followUpMutationIds,
       syncCtx,
-      patchDocMeta,
       queryClient,
     });
+    if (!offline) triggerSyncEngineAlignment(syncCtx);
     return;
   }
-  const committedIds = new Set<DocumentId>();
-  try {
-    for (const [archived, groupDocs] of groupDocsByOriginalArchived(docs)) {
-      const committed = await runChunkedBatchTriage({
-        client,
-        docs: groupDocs,
-        archived,
-        queryClient,
-      });
-      for (const doc of committed) {
-        committedIds.add(doc.id);
-      }
-    }
-  } catch (err) {
-    if (err instanceof PartialBatchTriageError) {
-      for (const doc of err.committedDocs) {
-        committedIds.add(doc.id);
-      }
-    }
-    const rootCause = err instanceof PartialBatchTriageError ? err.cause : err;
-    if (syncCtx?.engine && isRecoverableOfflineInterruption(rootCause, syncCtx)) {
-      const remainingDocs = docs.filter((doc) => !committedIds.has(doc.id));
-      await enqueueBatchTriageToOutbox({
-        docs: remainingDocs,
-        resolveArchived: (doc) => doc.triage?.archived ?? false,
-        syncCtx,
-        patchDocMeta,
-        queryClient,
-      });
-      return;
-    }
-    triggerSyncEngineAlignment(syncCtx);
-    throw err;
+  for (const [archived, groupDocs] of groupDocsByOriginalArchived(docs)) {
+    await runChunkedBatchTriage({
+      client,
+      docs: groupDocs,
+      archived,
+      queryClient,
+    });
   }
-  triggerSyncEngineAlignment(syncCtx);
 }
 
 export function notifyPartialBatchTriageUndo(params: {
@@ -442,11 +512,10 @@ export function notifyPartialBatchTriageUndo(params: {
   readonly error: PartialBatchTriageError;
   readonly client: InkadeClient;
   readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
-  readonly patchDocMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
   readonly queryClient: QueryClient;
   readonly invalidateAllTriageQueries: (docId?: DocumentId) => void;
 }): void {
-  const { t, error, client, syncCtx, patchDocMeta, queryClient, invalidateAllTriageQueries } = params;
+  const { t, error, client, syncCtx, queryClient, invalidateAllTriageQueries } = params;
   if (error.committedDocs.length === 0) return;
   notifyWithUndo(
     t("inbox.batchTriagePartialFailed", { count: error.committedDocs.length }),
@@ -454,8 +523,8 @@ export function notifyPartialBatchTriageUndo(params: {
       await executeBatchRestoreDocs({
         client,
         docs: error.committedDocs,
+        followUpMutationIds: error.followUpMutationIds,
         syncCtx,
-        patchDocMeta,
         queryClient,
       });
       if (!syncCtx?.engine) invalidateAllTriageQueries();
@@ -475,7 +544,6 @@ export function useArchiveClipsMutation(
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
-  const patchDocMeta = useLocalFirstPatchDocumentMeta();
   const queryClient = useQueryClient();
 
   return useInkadeMutation<BatchArchiveDocsResult, { readonly docs: readonly DocumentSummary[] }>(
@@ -485,13 +553,12 @@ export function useArchiveClipsMutation(
           client: sdkClient,
           docs: vars.docs,
           syncCtx,
-          patchDocMeta,
           queryClient,
         }),
     },
     {
       networkMode: "always",
-      onSuccess: ({ archivedDocs, queuedOffline }, _vars) => {
+      onSuccess: ({ archivedDocs, queuedOffline, followUpMutationIds }, _vars) => {
         if (!syncCtx?.engine) invalidateAllTriageQueries();
         if (archivedDocs.length === 0) {
           inkadeNotifier.success(t("inbox.archiveClipsNone"));
@@ -509,8 +576,8 @@ export function useArchiveClipsMutation(
             await executeBatchRestoreDocs({
               client,
               docs: archivedDocs,
+              followUpMutationIds,
               syncCtx,
-              patchDocMeta,
               queryClient,
             });
             if (!syncCtx?.engine) invalidateAllTriageQueries();
@@ -525,7 +592,6 @@ export function useArchiveClipsMutation(
             error: err,
             client,
             syncCtx,
-            patchDocMeta,
             queryClient,
             invalidateAllTriageQueries,
           });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asOutlineNodeId } from "@inkade/core";
+import { asDocumentId, asOutlineNodeId, asTaskId } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
 import type { OutboxMutationRecord, SyncConflictDetail } from "@inkade/sync-engine";
 import {
@@ -202,5 +202,59 @@ describe("settings-helpers conflict classification & Web escalation pricing", ()
     expect(buildConflictWebDocUrl("", { documentId: "doc_1" })).toBeNull();
     expect(buildConflictWebDocUrl("   ", { documentId: "doc_1" })).toBeNull();
     expect(buildConflictWebDocUrl("https://inkade.test", { documentId: "  " })).toBeNull();
+  });
+
+  test("renders generic non-document object.patch conflicts and disables manual merge/duplicate", () => {
+    const taskId = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const record: OutboxMutationRecord = {
+      mutationId: "om_task_patch_conflict",
+      clientId: "cl_mobile_test",
+      clientSeq: 2,
+      partitionKey: `task:${taskId}`,
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "task",
+        entityId: taskId,
+        expectedVersion: 1,
+        patch: { priority: "p3", title: "Local Mobile Task" },
+      },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: CONFLICT_NOW,
+      updatedAt: CONFLICT_NOW,
+      conflictDetail: {
+        entityId: asDocumentId(taskId),
+        serverVersion: 3,
+        baseVersion: 1,
+        serverContentMarkdown: "",
+        localContentMarkdown: "",
+        reason: "metadata_version_conflict",
+        detectedAt: CONFLICT_NOW,
+        serverEntity: {
+          id: taskId,
+          priority: "p1",
+          title: "Server Mobile Task",
+          version: 3,
+        },
+      },
+    };
+    const fakeT = ((key: string, opts?: Record<string, unknown>) => {
+      if (key === "sync.conflictMetaLine") return `${String(opts?.field)}: ${String(opts?.value)}`;
+      if (key === "sync.conflictMetaFieldTitle") return "Title";
+      if (key === "sync.conflictReasonMetadataVersionConflict") return "Metadata version conflict";
+      return key;
+    }) as unknown as Parameters<typeof buildConflictDiffViewModel>[1];
+
+    const vm = buildConflictDiffViewModel(record, fakeT);
+    expect(vm?.isPatchConflict).toBe(true);
+    expect(vm?.allowManualMerge).toBe(false);
+    expect(vm?.allowDuplicate).toBe(false);
+    expect(vm?.localExcerpt).toContain("priority: p3");
+    expect(vm?.serverExcerpt).toContain("priority: p1");
+    expect(vm?.localExcerpt).toContain("Title: Local Mobile Task");
+    expect(vm?.serverExcerpt).toContain("Title: Server Mobile Task");
+    expect(vm?.reason).toBe("Metadata version conflict");
   });
 });

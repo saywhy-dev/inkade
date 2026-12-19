@@ -8,12 +8,16 @@ import type {
 } from "@inkade/core";
 import type {
   ActiveEditorRebaseBridge,
+  AtomicReplicaProjection,
+  EnqueueGroupWithProjectionResult,
+  EnqueueWithProjectionResult,
   EntityDeleteRef,
   LeaderElector,
   LocalOutboxStore,
   LocalReplicaStore,
   OutboxMutationRecord,
   ReplicaSyncMeta,
+  RunAtomicWriteTxFn,
   StoredSyncEntity,
   SyncAuthAction,
   SyncDiagnosticLevel,
@@ -66,6 +70,7 @@ export interface SyncEngineOptions {
   readonly namespace: string;
   readonly replicaStore: LocalReplicaStore;
   readonly outboxStore: LocalOutboxStore;
+  readonly runAtomicWriteTx?: RunAtomicWriteTxFn | undefined;
   readonly transport: SyncTransport;
   readonly leaderElector?: LeaderElector | undefined;
   readonly searchIndex?: SyncSearchIndex | undefined;
@@ -118,6 +123,38 @@ export interface SyncTabRpcForwarder {
     readonly nowMs: number;
     readonly requestId?: string | undefined;
   }): Promise<readonly OutboxMutationRecord[]>;
+  enqueueMutationWithProjection(input: {
+    readonly clientId: string;
+    readonly op: SyncMutationOp;
+    readonly projection?: AtomicReplicaProjection | undefined;
+    readonly groupId?: string | undefined;
+    readonly nowIso: string;
+    readonly nowMs: number;
+    readonly requestId?: string | undefined;
+  }): Promise<EnqueueWithProjectionResult>;
+  enqueueMutationGroupWithProjection(input: {
+    readonly clientId: string;
+    readonly ops: readonly SyncMutationOp[];
+    readonly projection?: AtomicReplicaProjection | undefined;
+    readonly groupId?: string | undefined;
+    readonly nowIso: string;
+    readonly nowMs: number;
+    readonly requestId?: string | undefined;
+  }): Promise<EnqueueGroupWithProjectionResult>;
+}
+
+export interface EnqueueMutationWithProjectionInput {
+  readonly op: SyncMutationOp;
+  readonly projection?: AtomicReplicaProjection | undefined;
+  readonly groupId?: string | undefined;
+  readonly requestId?: string | undefined;
+}
+
+export interface EnqueueMutationGroupWithProjectionInput {
+  readonly ops: readonly SyncMutationOp[];
+  readonly projection?: AtomicReplicaProjection | undefined;
+  readonly groupId?: string | undefined;
+  readonly requestId?: string | undefined;
 }
 
 export interface EnqueueDraftContentInput {
@@ -217,7 +254,9 @@ export interface EngineRuntimeContext {
   readonly clientId: string;
   readonly namespace: string;
   readonly replicaStore: LocalReplicaStore;
+  readonly rawReplicaStore?: LocalReplicaStore | undefined;
   readonly outboxStore: LocalOutboxStore;
+  readonly runAtomicWriteTx?: RunAtomicWriteTxFn | undefined;
   readonly transport: SyncTransport;
   readonly leaderElector: LeaderElector;
   readonly searchIndex: SyncSearchIndex | undefined;

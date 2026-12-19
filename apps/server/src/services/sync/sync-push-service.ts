@@ -1,12 +1,16 @@
 import {
+  asDocumentId,
+  asProjectId,
+  asTaskId,
+  asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  ignoreExpectedError,
   InkadeError,
   isCustomEntityType,
   resolveSyncOpMetadata,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MIN_PROTOCOL_VERSION,
-  asWorkspaceId,
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPushMutationResult,
@@ -329,8 +333,16 @@ export class SyncPushService {
     for (const sha256 of consumed) {
       try {
         await blobReader.releaseAssembledBlob(workspaceId, sha256);
-      } catch {
+      } catch (err) {
         // Best-effort cleanup: quota also prunes expired entries on the periodic schedule.
+        if (this.deps.logger) {
+          this.deps.logger.warn(
+            { err, workspaceId, sha256 },
+            "Failed to release consumed assembled sync blob",
+          );
+        } else {
+          ignoreExpectedError(err, "optimistic_secondary");
+        }
       }
     }
   }
@@ -372,13 +384,22 @@ export class SyncPushService {
               ? op.documentId
               : entityId;
         const doc = await this.deps.kernel.proseTree.getDocumentById(
-          workspaceId as never,
-          hostDocId as never,
+          asWorkspaceId(workspaceId),
+          asDocumentId(hostDocId),
         );
         if (doc?.spaceId) out.add(doc.spaceId);
-      } else if (entityType === "task" || entityType === "project") {
-        const task = await this.deps.kernel.work.getTaskById(workspaceId as never, entityId as never);
+      } else if (entityType === "task") {
+        const task = await this.deps.kernel.work.getTaskById(
+          asWorkspaceId(workspaceId),
+          asTaskId(entityId),
+        );
         if (task?.spaceId) out.add(task.spaceId);
+      } else if (entityType === "project") {
+        const project = await this.deps.kernel.work.getProjectById(
+          asWorkspaceId(workspaceId),
+          asProjectId(entityId),
+        );
+        if (project?.spaceId) out.add(project.spaceId);
       } else if (isCustomEntityType(entityType)) {
         const obj = await this.deps.kernel.object.getObjectById(asWorkspaceId(workspaceId), entityId, {
           scope: { includeTrashed: true, includeSystem: true },
@@ -387,7 +408,14 @@ export class SyncPushService {
       }
     } catch (err) {
       // Fail-open on lookup: op-derived ids are already authoritative when present.
-      void err;
+      if (this.deps.logger) {
+        this.deps.logger.warn(
+          { err, workspaceId, entityType, entityId },
+          "sync push target space lookup failed; falling back to op-derived spaces",
+        );
+      } else {
+        ignoreExpectedError(err, "optimistic_secondary");
+      }
     }
   }
 
@@ -418,8 +446,18 @@ export class SyncPushService {
       maxBytes: this.deps.maxGroupPreparedBytes ?? MAX_GROUP_PREPARED_STAGED_BYTES,
     };
     const groupContext = createSyncGroupPrepareContext();
-    const members = envelopes.map((envelope, index) =>
-      this.commandPipeline.groupEntry(this.mutationCommand, {
+    // Single backward O(N) scan recording the latest `prose.patch` index per documentId, so
+    // each member checks for a strictly later sibling patch in O(1) time and O(N) total space.
+    const supersededDailyRedirectLastIndex = new Map<string, number>();
+    for (let idx = envelopes.length - 1; idx >= 0; idx -= 1) {
+      const op = envelopes[idx]?.op;
+      if (op?.op === "prose.patch" && !supersededDailyRedirectLastIndex.has(op.documentId)) {
+        supersededDailyRedirectLastIndex.set(op.documentId, idx);
+      }
+    }
+    const members = envelopes.map((envelope, index) => {
+      const hasLaterPatch = supersededDailyRedirectLastIndex.size > 0;
+      return this.commandPipeline.groupEntry(this.mutationCommand, {
         envelope,
         idempotencyClientKey,
         aliasKey,
@@ -427,8 +465,14 @@ export class SyncPushService {
         group: { groupId, index },
         preparedBytesBudget,
         groupContext,
-      }),
-    );
+        ...(hasLaterPatch
+          ? {
+              isDailyRedirectSuperseded: (documentId: string) =>
+                (supersededDailyRedirectLastIndex.get(documentId) ?? -1) > index,
+            }
+          : {}),
+      });
+    });
 
     try {
       const outcomes = await this.commandPipeline.runGroup(members, principal, groupExecCtx);

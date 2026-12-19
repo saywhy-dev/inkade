@@ -21,6 +21,7 @@ import { QueryClientContext, useMutation } from "@tanstack/react-query";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useContext, useEffect, useMemo, useState } from "react";
+import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../shared/task-presenters.ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -36,7 +37,7 @@ function notifyOfflineInfo(message: string): void {
 }
 
 function isPopoverOfflineNow(engine: SyncEngine | null | undefined): boolean {
-  return Boolean(engine && engine.getState().online === false) || (typeof navigator !== "undefined" && navigator.onLine === false);
+  return isSyncOfflineNow(engine);
 }
 
 export interface DocumentTasksPopoverProps {

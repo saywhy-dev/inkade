@@ -8,7 +8,10 @@ import type {
   TemplateId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
+import {
+  useInkadePropertySchemas,
+  useLocalFirstEntityPropertyMutations,
+} from "@inkade/sdk/react";
 import {
   Button,
   Dialog,
@@ -258,20 +261,16 @@ export function SpaceSchemaDialog({
     { entityType, scopeType, scopeId },
     { enabled: open },
   );
-  const currentFields = useMemo(() => {
-    const matched = (schemasQuery.data ?? []).find(
-      (s) => s.entityType === entityType && s.scopeType === scopeType && s.scopeId === scopeId,
-    );
-    return matched?.fields ?? EMPTY_SCHEMA_FIELDS;
-  }, [entityType, schemasQuery.data, scopeId, scopeType]);
+  const matchedSchema = useMemo(
+    () =>
+      (schemasQuery.data ?? []).find(
+        (s) => s.entityType === entityType && s.scopeType === scopeType && s.scopeId === scopeId,
+      ),
+    [entityType, schemasQuery.data, scopeId, scopeType],
+  );
+  const currentFields = matchedSchema?.fields ?? EMPTY_SCHEMA_FIELDS;
 
-  const upsertMutation = useUpsertPropertySchemaMutation({
-    onSuccess: () => {
-      inkadeNotifier.success(t("schema.savedToast"));
-      onOpenChange(false);
-    },
-    onError: (err) => inkadeNotifier.error(t("schema.saveFailedToast"), err),
-  });
+  const { upsertPropertySchema: upsertMutation } = useLocalFirstEntityPropertyMutations();
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
@@ -308,13 +307,23 @@ export function SpaceSchemaDialog({
           <SpaceSchemaEditor
             fields={currentFields}
             onSave={async (nextFields) => {
-              await upsertMutation.mutateAsync({
-                entityType,
-                scopeType,
-                scopeId,
-                spaceId,
-                fields: [...nextFields],
-              });
+              try {
+                await upsertMutation.mutateAsync({
+                  ...(matchedSchema ? { schemaId: matchedSchema.id } : {}),
+                  input: {
+                    entityType,
+                    scopeType,
+                    scopeId,
+                    spaceId,
+                    fields: [...nextFields],
+                  },
+                });
+                inkadeNotifier.success(t("schema.savedToast"));
+                onOpenChange(false);
+              } catch (err) {
+                inkadeNotifier.error(t("schema.saveFailedToast"), err);
+                throw err;
+              }
             }}
             readOnly={readOnly}
             saving={upsertMutation.isPending}

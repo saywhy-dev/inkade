@@ -308,18 +308,12 @@ describe("@inkade/mobile sync-sqlite-helpers dead-letter formatter", () => {
     ]);
 
     let getEntityCalls = 0;
-    let legacySearchCalls = 0;
     let enrichedSearchCalls = 0;
     const origGetEntity = stores.replicaStore.getEntity.bind(stores.replicaStore);
-    const origLegacySearch = stores.searchIndex.search.bind(stores.searchIndex);
     const origSearchEnriched = stores.searchIndex.searchEnriched.bind(stores.searchIndex);
     stores.replicaStore.getEntity = async (...args) => {
       getEntityCalls += 1;
       return origGetEntity(...args);
-    };
-    stores.searchIndex.search = async (...args) => {
-      legacySearchCalls += 1;
-      return origLegacySearch(...args);
     };
     stores.searchIndex.searchEnriched = async (...args) => {
       enrichedSearchCalls += 1;
@@ -336,7 +330,6 @@ describe("@inkade/mobile sync-sqlite-helpers dead-letter formatter", () => {
     expect(fallbackHit?.kind).toBe("article");
     expect(fallbackHit?.tags).toEqual([]);
     expect(enrichedSearchCalls).toBe(1);
-    expect(legacySearchCalls).toBe(0);
     expect(getEntityCalls).toBe(0);
   });
 

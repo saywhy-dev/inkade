@@ -19,6 +19,7 @@ import {
   type SyncEngineState,
   type SyncTransport,
 } from "@inkade/sync-engine";
+import { runSqliteAtomicWriteTx } from "@inkade/sync-engine/sqlite-adapter";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { setMobileProtocolMismatchBlocked } from "./mobile-client-factory.ts";
 import {
@@ -151,6 +152,10 @@ function buildSessionEngine(
     namespace: stores.namespace,
     replicaStore: coordinator.observedReplicaStore,
     outboxStore: coordinator.observedOutboxStore,
+    runAtomicWriteTx: (fn) =>
+      runSqliteAtomicWriteTx(stores.executor, fn, {
+        assertWriteAllowed: () => coordinator.assertWriteAllowed(),
+      }),
     searchIndex: stores.searchIndex,
     transport,
     leaderElector: new SingleTabLeaderElector(),

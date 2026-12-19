@@ -753,7 +753,7 @@ describe("Task 5.3 Client Quantitative Performance Budgets", () => {
     );
   });
 
-  test("Budget 3: 1,000-doc local single-SQL searchEnriched executes with 0 getEntity, 0 legacy search(), and p95 < 25ms", async () => {
+  test("Budget 3: 1,000-doc local single-SQL searchEnriched executes with 0 getEntity and p95 < 25ms", async () => {
     const db = new Database(":memory:");
     activeDbs.push(db);
     const exec = createCountingBunSqliteExecutor(db);
@@ -799,16 +799,10 @@ describe("Task 5.3 Client Quantitative Performance Budgets", () => {
     await store.applyEntriesMonotonic(entries, [], readyMeta(1000));
 
     let getEntityCalls = 0;
-    let legacySearchCalls = 0;
     const origGetEntity = store.getEntity.bind(store);
-    const origLegacySearch = searchIndex.search.bind(searchIndex);
     store.getEntity = async (entityType, entityId) => {
       getEntityCalls += 1;
       return origGetEntity(entityType, entityId);
-    };
-    searchIndex.search = async (query, options) => {
-      legacySearchCalls += 1;
-      return origLegacySearch(query, options);
     };
 
     const queryPlan: ReadonlyArray<{
@@ -830,7 +824,6 @@ describe("Task 5.3 Client Quantitative Performance Budgets", () => {
     }
 
     getEntityCalls = 0;
-    legacySearchCalls = 0;
     const samplesMs: number[] = [];
     for (let round = 0; round < 5; round += 1) {
       for (const item of queryPlan) {
@@ -849,12 +842,11 @@ describe("Task 5.3 Client Quantitative Performance Budgets", () => {
     const maxMs = sorted[sorted.length - 1] ?? 0;
 
     expect(getEntityCalls).toBe(0);
-    expect(legacySearchCalls).toBe(0);
     // Isolated serial runner enforces strict < 25ms p95 budget (no parallel shard CPU contention).
     expect(p95Ms).toBeLessThan(25);
 
     console.info(
-      `[PERF-BUDGET-3] searchEnriched_1000_docs queries=${samplesMs.length} p50Ms=${p50Ms.toFixed(2)} p95Ms=${p95Ms.toFixed(2)} maxMs=${maxMs.toFixed(2)} getEntityCalls=${getEntityCalls} legacySearchCalls=${legacySearchCalls}`,
+      `[PERF-BUDGET-3] searchEnriched_1000_docs queries=${samplesMs.length} p50Ms=${p50Ms.toFixed(2)} p95Ms=${p95Ms.toFixed(2)} maxMs=${maxMs.toFixed(2)} getEntityCalls=${getEntityCalls}`,
     );
   });
 

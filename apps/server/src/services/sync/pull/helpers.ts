@@ -1,6 +1,7 @@
 import type { SyncHydratedEntityItem, SyncScopeFilter, SyncWorkspaceStateRecord } from "@inkade/db";
 import {
   ENTITY_TYPE_MANIFEST_HASH,
+  type OpenEntityType,
   type SyncPullEntityRecord,
   type SyncPullResponse,
   type SyncRebootstrapReason,
@@ -41,11 +42,11 @@ export async function indexHydratedPuts(
   deps: SyncPullServiceDeps,
   workspaceId: WorkspaceId,
   scopeFilter: SyncScopeFilter,
-  items: readonly { readonly entityType: string; readonly entityId: string; readonly syncSeq: number }[],
+  items: readonly { readonly entityType: OpenEntityType; readonly entityId: string; readonly syncSeq: number }[],
 ): Promise<Map<string, SyncHydratedEntityItem>> {
   const map = new Map<string, SyncHydratedEntityItem>();
   if (items.length === 0) return map;
-  const hydrated = await deps.kernel.syncAudit.hydrateEntitiesForSync(workspaceId, scopeFilter, items as never);
+  const hydrated = await deps.kernel.syncAudit.hydrateEntitiesForSync(workspaceId, scopeFilter, items);
   for (const item of hydrated) {
     map.set(lookupKey(item.entityType, item.entityId), item);
   }

@@ -1,17 +1,12 @@
 import {
-  asWorkspaceId,
-  buildOutlineBatchOpsFromMarkdown,
+  asDocumentId,
   isPlainRecord,
   sha256Hex,
   type CreateDocumentInput,
+  type DocumentId,
   type WorkspaceId,
 } from "@inkade/core";
-import {
-  isInkadeApiError,
-  isLikelyNetworkError,
-  isRetryableOfflineStatus,
-  type InkadeClient,
-} from "@inkade/sdk";
+import type { SyncEngine } from "@inkade/sync-engine";
 import {
   readBrowserCookieValue,
   readCachedSessionSnapshot,
@@ -25,27 +20,20 @@ import {
 } from "../../lib/storage.ts";
 import {
   clearNewDocDraftCreateStarted,
-  createDocumentIdempotencyKey,
   draftStorageKey,
 } from "./new-doc-draft-session.ts";
 
 export const OFFLINE_CREATE_QUEUE_PREFIX = "inkade:offline-create-queue:v1:";
 const AUTH_TOKEN_STORAGE_KEY = "inkade:auth-token";
 const LOCAL_UNSCOPED_OWNER = "local-unscoped";
-const MAX_RETRY_ATTEMPTS = 6;
 
 export interface QueuedOfflineCreateDocument {
   readonly id: string;
+  readonly documentId?: DocumentId | undefined;
   readonly kind: "create_document";
-  readonly workspaceId: WorkspaceId;
   readonly input: CreateDocumentInput;
-  readonly idempotencyKey?: string | undefined;
   readonly queuedAt: string;
-  readonly attempts: number;
-  readonly status: "pending" | "dead_letter";
   readonly ownerScope?: string | undefined;
-  readonly lastError?: string | undefined;
-  readonly lastStatus?: number | undefined;
 }
 
 export interface PendingNewDocOfflineQueueEntry {
@@ -54,12 +42,17 @@ export interface PendingNewDocOfflineQueueEntry {
   readonly item: QueuedOfflineCreateDocument;
 }
 
+/** Derives a deterministic Sync V3 document ID from a draft key so crash-snapshot drains are idempotent. */
+export function deriveDeterministicDraftDocumentId(draftKey: string): DocumentId {
+  return asDocumentId(`doc_${sha256Hex(`draft:${draftKey}`).slice(0, 20)}`);
+}
+
 function computeTokenHash(token: string | null | undefined): string | undefined {
   const trimmed = token?.trim();
   return trimmed ? sha256Hex(trimmed).slice(0, 16) : undefined;
 }
 
-/** Strict owner identity of a queued create; an unmarked item can never be replayed. */
+/** Strict owner identity of a queued create; an unmarked item can never be drained. */
 function resolveCurrentOwnerScope(workspaceScope: string, explicitToken?: string | null): string {
   const tokenHash = computeTokenHash(explicitToken);
   if (tokenHash !== undefined) return `tok:${tokenHash}`;
@@ -96,22 +89,18 @@ function parseQueuedItem(value: unknown): QueuedOfflineCreateDocument | null {
   if (value.kind !== "create_document" || typeof value.id !== "string" || value.id.length === 0) {
     return null;
   }
-  if (!isCreateDocumentInput(value.input) || typeof value.workspaceId !== "string") {
+  if (!isCreateDocumentInput(value.input)) {
     return null;
   }
-  const status = value.status === "dead_letter" ? "dead_letter" : "pending";
   return {
     id: value.id,
+    ...(typeof value.documentId === "string" && value.documentId.length > 0
+      ? { documentId: asDocumentId(value.documentId) }
+      : {}),
     kind: "create_document",
-    workspaceId: asWorkspaceId(value.workspaceId),
     input: value.input,
-    ...(typeof value.idempotencyKey === "string" ? { idempotencyKey: value.idempotencyKey } : {}),
     queuedAt: typeof value.queuedAt === "string" ? value.queuedAt : new Date().toISOString(),
-    attempts: typeof value.attempts === "number" && Number.isFinite(value.attempts) ? value.attempts : 0,
-    status,
     ...(typeof value.ownerScope === "string" ? { ownerScope: value.ownerScope } : {}),
-    ...(typeof value.lastError === "string" ? { lastError: value.lastError } : {}),
-    ...(typeof value.lastStatus === "number" ? { lastStatus: value.lastStatus } : {}),
   };
 }
 
@@ -144,17 +133,6 @@ function matchesOwnerScope(item: QueuedOfflineCreateDocument, allowedOwnerScope:
   );
 }
 
-function readErrorHttpStatus(error: unknown): number {
-  if (isInkadeApiError(error)) return error.status;
-  if (isPlainRecord(error) && typeof error.status === "number") return error.status;
-  return 0;
-}
-
-function formatQueueError(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return String(error);
-}
-
 function clearAssociatedDraft(workspaceScope: string, itemId: string): void {
   if (typeof window === "undefined" || !itemId.startsWith("offline_create_")) return;
   const draftKey = itemId.slice("offline_create_".length);
@@ -162,50 +140,25 @@ function clearAssociatedDraft(workspaceScope: string, itemId: string): void {
   clearNewDocDraftCreateStarted(workspaceScope, draftKey);
 }
 
-async function applyOutlineFollowUpBestEffort(
-  client: InkadeClient,
-  item: QueuedOfflineCreateDocument,
-): Promise<void> {
-  if (item.input.kind !== "outline" || !item.input.contentMarkdown?.trim()) return;
-  try {
-    const recent = await client.documents.list({
-      spaceId: item.input.spaceId,
-      kind: "outline",
-      limit: 10,
-    });
-    const matched = recent.find((doc) => doc.title === (item.input.title ?? ""));
-    if (!matched) return;
-    const ops = buildOutlineBatchOpsFromMarkdown(item.input.contentMarkdown, {
-      tempIdPrefix: "temp_offline_",
-    });
-    if (ops.length === 0) return;
-    await client.outlineNodes.batch({
-      documentId: matched.id,
-      operations: [...ops],
-    });
-  } catch (err) {
-    console.warn("[new-doc-offline-queue] outline follow-up failed", err);
-  }
-}
-
+/**
+ * Persists a synchronous deterministic-ID `localStorage` crash snapshot during `beforeunload`/`pagehide`
+ * or when `SyncEngine` is unavailable. Drained into the single `SyncEngine` Outbox track on boot.
+ */
 export function enqueueOfflineCreateDocumentDraft(
   workspaceScope: string,
   draftKey: string,
   input: CreateDocumentInput,
-  workspaceId?: WorkspaceId,
+  _workspaceId?: WorkspaceId,
 ): Promise<void> {
   const storageKey = offlineQueueStorageKey(workspaceScope);
   const ownerScope = resolveCurrentOwnerScope(workspaceScope, readCurrentStoredToken());
   const itemId = `offline_create_${draftKey}`;
   const entry: QueuedOfflineCreateDocument = {
     id: itemId,
+    documentId: deriveDeterministicDraftDocumentId(draftKey),
     kind: "create_document",
-    workspaceId: workspaceId ?? asWorkspaceId("ws_default"),
     input,
-    idempotencyKey: createDocumentIdempotencyKey(draftKey),
     queuedAt: new Date().toISOString(),
-    attempts: 0,
-    status: "pending",
     ownerScope,
   };
   const current = readQueueItems(storageKey).filter((item) => item.id !== itemId);
@@ -214,67 +167,59 @@ export function enqueueOfflineCreateDocumentDraft(
   return Promise.resolve();
 }
 
-let flushingQueuePromise: Promise<number> | null = null;
+let drainingSnapshotsPromise: Promise<number> | null = null;
 
-export async function flushPendingNewDocOfflineQueue(
+/**
+ * Hands owner-matched crash snapshots directly into the single `SyncEngine` Outbox track using
+ * deterministic document IDs, eliminating the legacy dual-track HTTP retry loop.
+ */
+export async function drainPendingNewDocCrashSnapshotsToOutbox(
   workspaceScope: string,
-  client: InkadeClient,
+  engine: SyncEngine,
+  explicitToken?: string | null,
 ): Promise<number> {
-  if (flushingQueuePromise) return flushingQueuePromise;
+  if (drainingSnapshotsPromise) return drainingSnapshotsPromise;
   const storageKey = offlineQueueStorageKey(workspaceScope);
-  const clientToken =
-    typeof client.getConnectionConfig === "function"
-      ? client.getConnectionConfig().token
-      : undefined;
-  const allowedOwnerScope = resolveCurrentOwnerScope(workspaceScope, clientToken);
+  const allowedOwnerScope = resolveCurrentOwnerScope(
+    workspaceScope,
+    explicitToken !== undefined ? explicitToken : readCurrentStoredToken(),
+  );
 
-  flushingQueuePromise = (async () => {
-    const ownedItems = readQueueItems(storageKey).filter(
-      (item) => item.status !== "dead_letter" && matchesOwnerScope(item, allowedOwnerScope),
+  drainingSnapshotsPromise = (async () => {
+    const ownedItems = readQueueItems(storageKey).filter((item) =>
+      matchesOwnerScope(item, allowedOwnerScope),
     );
     if (ownedItems.length === 0) return 0;
 
-    let appliedCount = 0;
+    let drainedCount = 0;
     for (const item of ownedItems) {
-      try {
-        await client.documents.create(
-          item.input,
-          item.idempotencyKey ? { idempotencyKey: item.idempotencyKey } : undefined,
-        );
-        const remaining = readQueueItems(storageKey).filter((entry) => entry.id !== item.id);
-        writeQueueItems(storageKey, remaining);
-        clearAssociatedDraft(workspaceScope, item.id);
-        appliedCount += 1;
-        await applyOutlineFollowUpBestEffort(client, item);
-      } catch (err) {
-        const status = readErrorHttpStatus(err);
-        if (status === 401 || status === 403) {
-          break;
-        }
-        const retryable = status > 0 ? isRetryableOfflineStatus(status) : isLikelyNetworkError(err) || status === 0;
-        const nextAttempts = item.attempts + 1;
-        const nextStatus: QueuedOfflineCreateDocument["status"] =
-          !retryable || nextAttempts >= MAX_RETRY_ATTEMPTS ? "dead_letter" : "pending";
-        const updated = readQueueItems(storageKey).map((entry) =>
-          entry.id === item.id
-            ? {
-                ...entry,
-                attempts: nextAttempts,
-                status: nextStatus,
-                lastError: formatQueueError(err),
-                ...(status > 0 ? { lastStatus: status } : {}),
-              }
-            : entry,
-        );
-        writeQueueItems(storageKey, updated);
-      }
+      const draftKey = item.id.startsWith("offline_create_")
+        ? item.id.slice("offline_create_".length)
+        : item.id;
+      const entityId = item.documentId ?? deriveDeterministicDraftDocumentId(draftKey);
+      const { contentMarkdown, ...documentMeta } = item.input;
+      await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.upsert",
+          entityType: "document",
+          entityId,
+          payload: {
+            ...documentMeta,
+            contentMarkdown: contentMarkdown ?? "",
+          },
+        },
+      });
+      const remaining = readQueueItems(storageKey).filter((entry) => entry.id !== item.id);
+      writeQueueItems(storageKey, remaining);
+      clearAssociatedDraft(workspaceScope, item.id);
+      drainedCount += 1;
     }
-    return appliedCount;
+    return drainedCount;
   })().finally(() => {
-    flushingQueuePromise = null;
+    drainingSnapshotsPromise = null;
   });
 
-  return flushingQueuePromise;
+  return drainingSnapshotsPromise;
 }
 
 /** Enumerates all locally persisted offline create-document records for exit inspection and owner isolation. */

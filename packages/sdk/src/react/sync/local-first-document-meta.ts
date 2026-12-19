@@ -19,11 +19,11 @@ import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import { buildReplicaEntityRecord, readReplicaDocument } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
+  applyOptimisticDocToCaches,
   applyOptimisticDocumentPatchSynchronously,
   mergeDocumentProperties,
   mergeDocumentTags,
   mergeDocumentTriage,
-  persistOptimisticDocumentToReplicaAndCaches,
   projectDocumentSummary,
   pushQueuedState,
   removeQueuedState,
@@ -316,28 +316,43 @@ export function useLocalFirstPatchDocumentMeta(
         outboxStore: syncCtx.outboxStore,
         replicaDoc,
       });
+      const optimisticPut =
+        updatedDoc && replicaStore
+          ? buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
+              existing: existingEntity,
+              spaceId: updatedDoc.spaceId,
+              scopeRootType: "document",
+              scopeRootId: updatedDoc.id,
+              version: updatedDoc.version,
+              updatedAt: nowIso,
+            })
+          : null;
       let record: Awaited<ReturnType<typeof syncCtx.engine.enqueueMutation>>;
       try {
-        record = await syncCtx.engine.enqueueMutation({
-          op: "object.patch",
-          entityType: "document",
-          entityId: vars.documentId,
-          ...(effectiveExpectedVersion !== undefined
-            ? { expectedVersion: effectiveExpectedVersion }
-            : {}),
-          patch: {
-            ...(vars.title !== undefined ? { title: vars.title } : {}),
-            ...(vars.icon !== undefined ? { icon: vars.icon } : {}),
-            ...(vars.docStatus !== undefined ? { docStatus: vars.docStatus } : {}),
-            ...(vars.spaceId !== undefined ? { spaceId: vars.spaceId } : {}),
-            ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
-            ...(vars.addTags !== undefined ? { addTags: vars.addTags } : {}),
-            ...(vars.removeTags !== undefined ? { removeTags: vars.removeTags } : {}),
-            ...(vars.propertiesPatch !== undefined ? { propertiesPatch: vars.propertiesPatch } : {}),
-            ...(vars.triagePatch !== undefined ? { triagePatch: vars.triagePatch } : {}),
-            ...(vars.syncBacklinks !== undefined ? { syncBacklinks: vars.syncBacklinks } : {}),
+        const res = await syncCtx.engine.enqueueMutationWithProjection({
+          op: {
+            op: "object.patch",
+            entityType: "document",
+            entityId: vars.documentId,
+            ...(effectiveExpectedVersion !== undefined
+              ? { expectedVersion: effectiveExpectedVersion }
+              : {}),
+            patch: {
+              ...(vars.title !== undefined ? { title: vars.title } : {}),
+              ...(vars.icon !== undefined ? { icon: vars.icon } : {}),
+              ...(vars.docStatus !== undefined ? { docStatus: vars.docStatus } : {}),
+              ...(vars.spaceId !== undefined ? { spaceId: vars.spaceId } : {}),
+              ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
+              ...(vars.addTags !== undefined ? { addTags: vars.addTags } : {}),
+              ...(vars.removeTags !== undefined ? { removeTags: vars.removeTags } : {}),
+              ...(vars.propertiesPatch !== undefined ? { propertiesPatch: vars.propertiesPatch } : {}),
+              ...(vars.triagePatch !== undefined ? { triagePatch: vars.triagePatch } : {}),
+              ...(vars.syncBacklinks !== undefined ? { syncBacklinks: vars.syncBacklinks } : {}),
+            },
           },
+          ...(optimisticPut ? { projection: { puts: [optimisticPut] } } : {}),
         });
+        record = res.record;
       } catch (error) {
         if (isVersionConflict(error)) {
           // Stale optimistic lock: restore the authoritative server document (and replica) so a
@@ -358,25 +373,8 @@ export function useLocalFirstPatchDocumentMeta(
 
       let resultDoc = updatedDoc;
       if (updatedDoc) {
-        try {
-          resultDoc = await persistOptimisticDocumentToReplicaAndCaches({
-            queryClient,
-            replicaStore,
-            documentId: vars.documentId,
-            existingEntity,
-            updatedDoc,
-            nowIso,
-          });
-        } catch (replicaErr) {
-          if (replicaStore) {
-            if (existingEntity) {
-              await replicaStore.applyEntriesMonotonic([existingEntity]).catch(() => undefined);
-            } else {
-              await replicaStore.deleteEntity("document", vars.documentId).catch(() => undefined);
-            }
-          }
-          throw replicaErr;
-        }
+        await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
+        resultDoc = updatedDoc;
       }
       return { document: resultDoc, mutationId: record.mutationId };
     },
@@ -467,23 +465,30 @@ export function useLocalFirstTrashRestoreDocument(
         ? { ...existingDoc, trashedAt: vars.action === "trash" ? nowIso : null, updatedAt: nowIso }
         : null;
 
-      const record = await syncCtx.engine.enqueueMutation({
-        op: "object.lifecycle",
-        entityType: "document",
-        entityId: vars.documentId,
-        transition: vars.action,
+      const optimisticPut =
+        updatedDoc && replicaStore
+          ? buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
+              existing: existingEntity,
+              spaceId: updatedDoc.spaceId,
+              scopeRootType: "document",
+              scopeRootId: updatedDoc.id,
+              version: updatedDoc.version,
+              updatedAt: nowIso,
+            })
+          : null;
+      const { record } = await syncCtx.engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.lifecycle",
+          entityType: "document",
+          entityId: vars.documentId,
+          transition: vars.action,
+        },
+        ...(optimisticPut ? { projection: { puts: [optimisticPut] } } : {}),
       });
 
-      let resultDoc = updatedDoc;
+      const resultDoc = updatedDoc;
       if (updatedDoc) {
-        resultDoc = await persistOptimisticDocumentToReplicaAndCaches({
-          queryClient,
-          replicaStore,
-          documentId: vars.documentId,
-          existingEntity,
-          updatedDoc,
-          nowIso,
-        });
+        await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
       }
       await Promise.all(
         inkadeInvalidations.documentChanged(queryClient, {

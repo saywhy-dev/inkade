@@ -77,6 +77,8 @@ function createObservedReplicaStore(
 
   const hasAnyFn =
     typeof raw.hasAnyEntities === "function" ? raw.hasAnyEntities.bind(raw) : undefined;
+  const clearSearchIndexFn =
+    typeof raw.clearSearchIndex === "function" ? raw.clearSearchIndex.bind(raw) : undefined;
   const queryEntitiesFn =
     typeof raw.queryEntitiesByAst === "function" ? raw.queryEntitiesByAst.bind(raw) : undefined;
   const queryEntityIdsFn =
@@ -135,10 +137,7 @@ function createObservedReplicaStore(
       }
     },
     computeLocalBucketChecksums: (entityTypes) => raw.computeLocalBucketChecksums(entityTypes),
-    saveSearchIndexChunks: (generation, seq, chunks) =>
-      raw.saveSearchIndexChunks(generation, seq, chunks),
-    loadSearchIndexChunks: () => raw.loadSearchIndexChunks(),
-    clearSearchIndexChunks: () => raw.clearSearchIndexChunks(),
+    ...(clearSearchIndexFn ? { clearSearchIndex: clearSearchIndexFn } : {}),
     async clearAll() {
       await raw.clearAll();
       onReplicaDelta({
@@ -226,7 +225,9 @@ export function createEngineContext(
     clientId: options.clientId ?? createDefaultClientId(),
     namespace: options.namespace,
     replicaStore: observedReplicaStore,
+    rawReplicaStore: options.replicaStore,
     outboxStore: options.outboxStore,
+    runAtomicWriteTx: options.runAtomicWriteTx,
     transport: options.transport,
     leaderElector,
     searchIndex: options.searchIndex,

@@ -6,9 +6,11 @@ import {
 import {
   BrowserTabRpcClient,
   BrowserTabRpcHost,
+  extractTabRpcReplicaDelta,
   SyncNamespaceRegistry,
   WebLocksLeaderElector,
 } from "@inkade/sync-engine/browser";
+import { runSqliteAtomicWriteTx } from "@inkade/sync-engine/sqlite-adapter";
 import {
   createWebTabRpcForwarder,
   executeDefaultWebTabRpcMutationInTx,
@@ -119,6 +121,13 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
             }
             return executeDefaultWebTabRpcMutationInTx(tx, request);
           },
+          onMutationCommitted: ({ request, result, replayed }) => {
+            if (replayed) return;
+            const delta = extractTabRpcReplicaDelta(request.op, result);
+            if (delta) {
+              engineRef?.notifyReplicaDelta(delta);
+            }
+          },
         })
       : null;
 
@@ -140,6 +149,8 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
           tabRpcClient,
           executor: sqliteHandle.executor,
           writerGeneration,
+          getActiveSessionGeneration: () => ensureWebSessionController().getGeneration(),
+          assertWriteAllowed,
           isSelfLeader: () => engineRef?.getState().isLeader ?? false,
           onCommitted: () => {
             void coordinator.refreshFromStores().catch((error: unknown) => {
@@ -172,6 +183,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
         ...(options.webLocks !== undefined ? { locks: options.webLocks } : {}),
         onPageHide: async () => {
           await engineRef?.flushLocalDraftsNow();
+          await engineRef?.abortInFlightSync(500);
           if (tabRpcHost) await tabRpcHost.stop();
           if (tabRpcClient) await tabRpcClient.close();
           await Promise.all([outboxStore.close(), replicaStore.close()]);
@@ -179,18 +191,25 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
         },
         onPageShowPersisted: async () => {
           if (sqliteHandle) await sqliteHandle.reopen();
+          engineRef?.resumeAfterPageShow();
           tabRpcHost?.start();
           tabRpcClient?.start();
         },
       });
 
   const snapshots = createSnapshotStore(() => engine, state, detectSafariItpRisk());
+  const runAtomicWriteTx = sqliteHandle
+    ? <T>(fn: Parameters<typeof runSqliteAtomicWriteTx<T>>[1]): Promise<T> =>
+        runSqliteAtomicWriteTx(sqliteHandle.executor, fn, { assertWriteAllowed })
+    : undefined;
+
   const engine = createWebSyncEngine({
     namespace,
     registry,
     options,
     replicaStore,
     outboxStore,
+    ...(runAtomicWriteTx !== undefined ? { runAtomicWriteTx } : {}),
     leaderElector,
     searchIndex,
     state,

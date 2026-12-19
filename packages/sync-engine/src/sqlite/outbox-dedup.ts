@@ -119,13 +119,16 @@ function validateGenerationAndWindow(
   retentionMs: number,
   nowMs: number,
 ): void {
+  const activeGen = options.activeSessionGeneration;
   if (
-    options.activeSessionGeneration !== undefined &&
-    options.sessionGeneration < options.activeSessionGeneration
+    !Number.isSafeInteger(options.sessionGeneration) ||
+    options.sessionGeneration < 0 ||
+    (activeGen !== undefined &&
+      !(Number.isSafeInteger(activeGen) && options.sessionGeneration >= activeGen))
   ) {
     throw new SqliteRpcError(
       "RPC_STALE_GENERATION",
-      `Rejected stale RPC generation ${options.sessionGeneration} (< active ${options.activeSessionGeneration}) for request ${options.requestId}`,
+      `Rejected stale RPC generation ${String(options.sessionGeneration)} (< active ${String(activeGen)}) for request ${options.requestId}`,
     );
   }
   if (!Number.isFinite(options.sentAtMs) || nowMs - options.sentAtMs > retentionMs) {

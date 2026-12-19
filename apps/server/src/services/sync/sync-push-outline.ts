@@ -16,6 +16,7 @@ import type {
 import {
   assertOutlineEmbeddedEntityReadable,
   loadDocumentNodeMap,
+  reconcileOutlineCommentAnchors,
   recordOutlineDocumentSyncChange,
 } from "./sync-push-outline-helpers.ts";
 import {
@@ -148,6 +149,13 @@ async function handleOutlineBatch(
     });
     latestDoc = await deps.kernel.proseTree.getDocumentById(workspaceId, doc.id);
     if (latestDoc) {
+      await reconcileOutlineCommentAnchors(
+        deps.kernel,
+        workspaceId,
+        latestDoc.id,
+        op.operations,
+        nodeMap,
+      );
       await recordOutlineDocumentSyncChange(deps, latestDoc);
     }
   }

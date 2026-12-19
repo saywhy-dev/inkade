@@ -20,6 +20,7 @@ function isCustomEntityRefType(entityType: string): entityType is CustomEntityTy
 
 export interface InvalidationOptions {
   readonly cancelRefetch?: boolean;
+  readonly refetchType?: "all" | "none";
 }
 
 /**
@@ -28,7 +29,10 @@ export interface InvalidationOptions {
  */
 export interface InvalidationSink {
   invalidateQueries(
-    filters: { readonly queryKey: readonly unknown[] },
+    filters: {
+      readonly queryKey: readonly unknown[];
+      readonly refetchType?: "all" | "none";
+    },
     options?: InvalidationOptions,
   ): unknown;
 }
@@ -70,12 +74,19 @@ function hasActiveFetchMoreForKey(sink: InvalidationSink, queryKey: readonly unk
   return false;
 }
 
-function invalidate(sink: InvalidationSink, keys: readonly (readonly unknown[])[]): readonly unknown[] {
-  return keys.map((queryKey) =>
-    hasActiveFetchMoreForKey(sink, queryKey)
-      ? sink.invalidateQueries({ queryKey }, { cancelRefetch: false })
-      : sink.invalidateQueries({ queryKey }),
-  );
+function invalidate(
+  sink: InvalidationSink,
+  keys: readonly (readonly unknown[])[],
+  options?: Pick<InvalidationOptions, "refetchType">,
+): readonly unknown[] {
+  return keys.map((queryKey) => {
+    const filters = options?.refetchType
+      ? { queryKey, refetchType: options.refetchType }
+      : { queryKey };
+    return hasActiveFetchMoreForKey(sink, queryKey)
+      ? sink.invalidateQueries(filters, { cancelRefetch: false })
+      : sink.invalidateQueries(filters);
+  });
 }
 
 /**
@@ -320,13 +331,21 @@ export const inkadeInvalidations = {
     ]);
   },
 
-  projectMilestonesChanged(sink: InvalidationSink, projectId?: ProjectId): readonly unknown[] {
-    return invalidate(sink, [
-      inkadeQueryKeys.projectsPrefix(),
-      ...(projectId
-        ? [inkadeQueryKeys.project(projectId), inkadeQueryKeys.projectMilestones(projectId)]
-        : [inkadeQueryKeys.projectPrefix(), inkadeQueryKeys.projectMilestonesPrefix()]),
-    ]);
+  projectMilestonesChanged(
+    sink: InvalidationSink,
+    projectId?: ProjectId,
+    options?: Pick<InvalidationOptions, "refetchType">,
+  ): readonly unknown[] {
+    return invalidate(
+      sink,
+      [
+        inkadeQueryKeys.projectsPrefix(),
+        ...(projectId
+          ? [inkadeQueryKeys.project(projectId), inkadeQueryKeys.projectMilestones(projectId)]
+          : [inkadeQueryKeys.projectPrefix(), inkadeQueryKeys.projectMilestonesPrefix()]),
+      ],
+      options,
+    );
   },
 
   workflowStateChanged(sink: InvalidationSink): readonly unknown[] {

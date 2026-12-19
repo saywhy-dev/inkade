@@ -1,12 +1,9 @@
-import { asDocumentId, asSpaceId, isPlainRecord } from "@inkade/core";
 import type {
   ExternalBlobStorage,
   LocalOutboxStore,
   SqliteExecutor,
   SyncSearchDocInput,
-  SyncSearchHit,
   SyncSearchIndex,
-  SyncSearchQueryOptions,
 } from "@inkade/sync-engine";
 import {
   BrowserSqliteExecutor,
@@ -19,7 +16,7 @@ import {
   type BrowserVfsKind,
   type WorkerRpcPortLike,
 } from "@inkade/sync-engine/browser";
-import { SqliteOutboxStore } from "@inkade/sync-engine/sqlite-adapter";
+import { runInSqliteTransaction, SqliteOutboxStore } from "@inkade/sync-engine/sqlite-adapter";
 import type {
   CreateWebSyncRuntimeOptions,
   WebSyncRuntimeDiagnostics,
@@ -296,10 +293,7 @@ export function createWebSqliteBackendHandle(args: {
     },
     transaction: async <T>(fn: (tx: SqliteExecutor) => Promise<T> | T) => {
       const target = await getExecutorForQuery();
-      if (!target.transaction) {
-        return fn(target);
-      }
-      return target.transaction(fn);
+      return runInSqliteTransaction(target, fn);
     },
   };
 
@@ -511,12 +505,6 @@ export async function openTemporaryWebSqliteOutbox(
  */
 export function createInMemoryFallbackSearchIndex(): SyncSearchIndex {
   const docs = new Map<string, SyncSearchDocInput>();
-  const tokenize = (text: string): string[] =>
-    text
-      .toLowerCase()
-      .split(/\s+/)
-      .map((part) => part.trim())
-      .filter(Boolean);
 
   return {
     upsertDocuments(items) {
@@ -530,61 +518,6 @@ export function createInMemoryFallbackSearchIndex(): SyncSearchIndex {
     replaceAll(items) {
       docs.clear();
       for (const item of items) docs.set(item.id, item);
-      return Promise.resolve();
-    },
-    search(query: string, opts?: SyncSearchQueryOptions): Promise<SyncSearchHit[]> {
-      if (opts?.signal?.aborted) {
-        return Promise.reject(new DOMException("Search aborted", "AbortError"));
-      }
-      const terms = tokenize(query);
-      if (terms.length === 0) return Promise.resolve([]);
-      const allowedSpaces = opts?.spaceIds ? new Set(opts.spaceIds) : null;
-      const limit = opts?.limit ?? 20;
-      const hits: SyncSearchHit[] = [];
-      for (const doc of docs.values()) {
-        if (allowedSpaces && !allowedSpaces.has(doc.spaceId)) continue;
-        const haystack = `${doc.title}\n${doc.tags.join(" ")}\n${doc.contentText}`.toLowerCase();
-        if (terms.every((t) => haystack.includes(t))) {
-          hits.push({
-            id: asDocumentId(doc.id),
-            spaceId: asSpaceId(doc.spaceId),
-            updatedAt: doc.updatedAt,
-            score: doc.title.toLowerCase().includes(terms[0] ?? "") ? 2 : 1,
-            terms,
-          });
-        }
-      }
-      hits.sort((a, b) => b.score - a.score || (b.updatedAt > a.updatedAt ? 1 : -1));
-      return Promise.resolve(hits.slice(0, Math.max(0, limit)));
-    },
-    exportChunks() {
-      return Promise.resolve([JSON.stringify([...docs.values()])]);
-    },
-    importChunks(chunks) {
-      docs.clear();
-      for (const chunk of chunks) {
-        const parsed: unknown = JSON.parse(chunk);
-        if (!Array.isArray(parsed)) continue;
-        for (const item of parsed) {
-          if (
-            isPlainRecord(item) &&
-            typeof item["id"] === "string" &&
-            typeof item["spaceId"] === "string"
-          ) {
-            docs.set(item["id"], {
-              id: asDocumentId(item["id"]),
-              spaceId: asSpaceId(item["spaceId"]),
-              title: typeof item["title"] === "string" ? item["title"] : "",
-              contentText: typeof item["contentText"] === "string" ? item["contentText"] : "",
-              tags: Array.isArray(item["tags"])
-                ? item["tags"].filter((t): t is string => typeof t === "string")
-                : [],
-              updatedAt:
-                typeof item["updatedAt"] === "string" ? item["updatedAt"] : new Date().toISOString(),
-            });
-          }
-        }
-      }
       return Promise.resolve();
     },
     getStats() {

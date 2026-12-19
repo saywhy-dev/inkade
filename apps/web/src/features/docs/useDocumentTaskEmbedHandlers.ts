@@ -15,6 +15,7 @@ import {
   notifyAttachmentMetaReady,
   stageOfflineImageAttachment,
 } from "../../lib/attachment-resolver.ts";
+import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import type { useWebSyncActions } from "../sync/index.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 
@@ -35,9 +36,7 @@ export async function uploadDocumentAttachmentWithOfflineFallback(options: {
     void queryClient?.invalidateQueries({ queryKey: inkadeQueryKeys.attachmentsPrefix() });
     return { url: staged.url, filename: staged.filename };
   };
-  const isOffline =
-    (offlineEngine !== null && offlineEngine.getState().online === false) ||
-    (typeof navigator !== "undefined" && navigator.onLine === false);
+  const isOffline = isSyncOfflineNow(offlineEngine);
   if (isOffline && offlineEngine) return stageOffline();
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());

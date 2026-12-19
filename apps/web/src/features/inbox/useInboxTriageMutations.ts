@@ -344,7 +344,6 @@ function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: Tr
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
-  const patchDocMeta = useLocalFirstPatchDocumentMeta();
   const queryClient = useQueryClient();
   const { invalidateAllTriageQueries } = helpers;
 
@@ -361,14 +360,13 @@ function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: Tr
           client,
           docs: targetDocs,
           syncCtx,
-          patchDocMeta,
           queryClient,
         });
       },
     },
     {
       networkMode: "always",
-      onSuccess: ({ archivedDocs, queuedOffline }) => {
+      onSuccess: ({ archivedDocs, queuedOffline, followUpMutationIds }) => {
         if (archivedDocs.length === 0) {
           inkadeNotifier.success(t("inbox.clearReadNone"));
           return;
@@ -382,8 +380,8 @@ function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: Tr
           await executeBatchRestoreDocs({
             client,
             docs: archivedDocs,
+            followUpMutationIds,
             syncCtx,
-            patchDocMeta,
             queryClient,
           });
           if (!syncCtx?.engine) invalidateAllTriageQueries();
@@ -397,7 +395,6 @@ function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: Tr
             error: err,
             client,
             syncCtx,
-            patchDocMeta,
             queryClient,
             invalidateAllTriageQueries,
           });

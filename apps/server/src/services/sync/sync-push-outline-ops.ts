@@ -327,7 +327,7 @@ export async function executeOutlineUpdateOp(
   }
 
   if (hasSubstantiveUpdateFields(subOp)) {
-    await syncPermittedMirrorSiblings(deps, principal, spaces, updatedNode, warnings);
+    await syncPermittedMirrorSiblings(deps, principal, spaces, updatedNode);
   }
 
   return true;

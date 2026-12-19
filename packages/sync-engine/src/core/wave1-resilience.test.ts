@@ -828,7 +828,6 @@ describe("Wave 1 Sync-Engine resilience", () => {
         return Promise.resolve();
       },
       clear: () => Promise.resolve(),
-      search: () => Promise.resolve([]),
     };
 
     const dailyDate = "2026-12-15";

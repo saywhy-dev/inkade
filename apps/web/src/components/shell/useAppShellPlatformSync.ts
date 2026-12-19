@@ -4,12 +4,12 @@ import {
   syncTrayWaitingInputCount,
 } from "@inkade/desktop/bridge";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { resolveNewDocWorkspaceScope } from "../../features/shell/new-doc-draft.ts";
-import { flushPendingNewDocOfflineQueue } from "../../features/shell/new-doc-offline-queue.ts";
+import { drainPendingNewDocCrashSnapshotsToOutbox } from "../../features/shell/new-doc-offline-queue.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
 import { navigateWorkspacePath } from "./route-meta-resolver.ts";
 
@@ -60,6 +60,7 @@ export function useAppShellPlatformSync(params: {
 }): void {
   const { embedConfig, router, tauriRuntime, waitingCount } = params;
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -90,25 +91,29 @@ export function useAppShellPlatformSync(params: {
   }, [embedConfig.embed]);
 
   useEffect(() => {
-    if (embedConfig.embed || embedConfig.readonly || typeof window === "undefined") return;
+    const engine = syncCtx?.engine;
+    if (embedConfig.embed || embedConfig.readonly || !engine || typeof window === "undefined") return;
     const scope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
-    const runFlush = (): void => {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-      void flushPendingNewDocOfflineQueue(scope, client)
-        .then((applied) => {
-          if (applied > 0) {
+    const token =
+      typeof client.getConnectionConfig === "function"
+        ? client.getConnectionConfig().token
+        : undefined;
+    const runDrain = (): void => {
+      void drainPendingNewDocCrashSnapshotsToOutbox(scope, engine, token)
+        .then((drained) => {
+          if (drained > 0) {
             void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
             void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
           }
         })
         .catch(() => undefined);
     };
-    runFlush();
-    window.addEventListener("online", runFlush);
+    runDrain();
+    window.addEventListener("online", runDrain);
     return () => {
-      window.removeEventListener("online", runFlush);
+      window.removeEventListener("online", runDrain);
     };
-  }, [client, embedConfig.embed, embedConfig.readonly, queryClient]);
+  }, [client, embedConfig.embed, embedConfig.readonly, queryClient, syncCtx?.engine]);
 
   useEffect(() => {
     if (!tauriRuntime) return;

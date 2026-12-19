@@ -1,7 +1,6 @@
 import type { DocumentId, DocumentRecord } from "@inkade/core";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
-  isOfflineOrNetworkFailure,
   useInkadeClient,
   useInkadeMutation,
   useLocalFirstPatchDocumentMeta,
@@ -13,9 +12,7 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import {
   isDocumentVersionConflict,
   readCachedDocumentVersion,
-  recoverFromDocumentVersionConflict,
 } from "../shell/document-version-guard.ts";
-import { isSyncOfflineNow, runOnlineWithLocalFirstFallback } from "../shared/mutation-helpers.ts";
 import type { UseDocumentSaveAndOutlineMutationsOptions } from "./useDocumentSaveAndOutlineMutations.ts";
 
 interface UpdateTitleVariables {
@@ -38,34 +35,24 @@ export function useDocumentTitleMutations(
 
   const updateTitleMutation = useInkadeMutation<DocumentRecord | null, UpdateTitleVariables>(
     {
-      mutationFn: async (apiClient, payload) => {
+      mutationFn: async (_apiClient, payload) => {
         const targetId = payload.targetDocId ?? documentId;
         if (!targetId) throw new Error("Missing targetDocId");
         const expectedVersion =
           readCachedDocumentVersion(queryClient, targetId) ??
           (doc && doc.id === targetId ? doc.version : undefined);
-        return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
-          engine: syncCtx?.engine,
-          runOnline: () =>
-            apiClient.documents.update(targetId, {
-              title: payload.title,
-              syncBacklinks: payload.syncBacklinks,
-              ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-            }),
-          runLocalFirst: async () =>
-            (
-              await localPatchMeta.mutateAsync({
-                documentId: targetId,
-                title: payload.title,
-                syncBacklinks: payload.syncBacklinks,
-                ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-              })
-            ).document,
-        });
+        return (
+          await localPatchMeta.mutateAsync({
+            documentId: targetId,
+            title: payload.title,
+            syncBacklinks: payload.syncBacklinks,
+            ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+          })
+        ).document;
       },
       onSuccessInvalidate: ({ data: updated, variables: vars, queryClient: qc }) => {
         const targetId = vars.targetDocId ?? documentId;
-        if (!targetId) return [];
+        if (!targetId || syncCtx?.engine) return [];
         if (updated) qc.setQueryData(inkadeQueryKeys.document(targetId), updated);
         return inkadeInvalidations.documentChanged(qc, {
           documentId: targetId,
@@ -75,15 +62,11 @@ export function useDocumentTitleMutations(
     },
     {
       networkMode: "always",
-      onError: async (err, vars) => {
+      onError: (err, vars) => {
         const targetId = vars.targetDocId ?? documentId;
         if (targetId && isDocumentVersionConflict(err)) {
-          await recoverFromDocumentVersionConflict({
-            queryClient,
-            documentId: targetId,
-            t,
-            fetchLatest: () => client.documents.get(targetId),
-          });
+          // local-first-document-meta already converged cache to authoritative server doc on 409.
+          inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
           return;
         }
         inkadeNotifier.error(t("document.titleUpdateFailed"), err);
@@ -105,8 +88,8 @@ export function useDocumentTitleMutations(
         const expectedVersion =
           readCachedDocumentVersion(queryClient, targetId) ??
           (doc && doc.id === targetId ? doc.version : undefined);
-        const queueTitle = () =>
-          localPatchMeta
+        if (syncCtx?.engine) {
+          void localPatchMeta
             .mutateAsync({
               documentId: targetId,
               title: payload.title,
@@ -114,8 +97,6 @@ export function useDocumentTitleMutations(
               ...(expectedVersion !== undefined ? { expectedVersion } : {}),
             })
             .catch(() => undefined);
-        if (isSyncOfflineNow(syncCtx?.engine) && syncCtx?.engine) {
-          void queueTitle();
           return;
         }
         void client.documents
@@ -128,7 +109,7 @@ export function useDocumentTitleMutations(
             },
             { keepalive: true },
           )
-          .catch((err) => (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine) ? queueTitle() : undefined));
+          .catch(() => undefined);
         return;
       }
       updateTitleMutation.mutate({ targetDocId: targetId, title: payload.title, syncBacklinks: payload.syncBacklinks });

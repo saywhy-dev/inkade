@@ -46,6 +46,7 @@ import {
   documentIconSchema,
   documentStatusSchema,
   documentTriagePatchSchema,
+  updateDocumentInputSchema,
 } from "../types/document.ts";
 import {
   createEntityCommentInputSchema,
@@ -226,8 +227,11 @@ const syncDocumentMetaPatchSchema = z
     title: z.string().trim().max(300).optional(),
     icon: documentIconSchema.nullable().optional(),
     docStatus: documentStatusSchema.nullable().optional(),
+    slug: z.string().trim().min(1).max(160).optional(),
     spaceId: spaceIdSchema.optional(),
     pinned: z.boolean().optional(),
+    sourceUrl: updateDocumentInputSchema.shape.sourceUrl,
+    sourceMeta: updateDocumentInputSchema.shape.sourceMeta,
     addTags: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
     removeTags: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
     propertiesPatch: z.record(z.string(), z.unknown()).optional(),

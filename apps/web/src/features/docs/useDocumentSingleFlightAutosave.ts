@@ -27,6 +27,7 @@ import type {
   DocumentConflictState,
   useDocumentDetailMutations,
 } from "./useDocumentDetailMutations.ts";
+import { isQueuedDocumentSaveResult } from "./useDocumentSaveAndOutlineMutations.ts";
 
 export type { AutosaveFlightState };
 
@@ -150,7 +151,8 @@ function useAutosaveVersionAndScheduleEffects(args: {
       }
     } else if (
       doc && doc.id === documentId && !isDirtyRef.current && !conflictRef.current &&
-      !flight.state.inFlight && flight.state.pendingMarkdown === null && latestDraftRef.current === canonicalEditorBody
+      !flight.state.inFlight && flight.state.pendingMarkdown === null && latestDraftRef.current === canonicalEditorBody &&
+      (lastCleanServerMarkdownRef.current === null || doc.contentMarkdown === lastCleanServerMarkdownRef.current)
     ) {
       lastCleanServerBodyRef.current = canonicalEditorBody;
       lastCleanServerMarkdownRef.current = doc.contentMarkdown;
@@ -257,7 +259,7 @@ function useAutosaveRebaseAndLeaveBlocker(args: {
   const handleSaveForLeave = useCallback(async (): Promise<boolean> => {
     if (!doc || !documentId || isReadOnly) return true;
     const serverContentChanged =
-      lastCleanServerMarkdownRef.current !== null &&
+      lastCleanServerMarkdownRef.current === null ||
       doc.contentMarkdown !== lastCleanServerMarkdownRef.current;
     if (
       conflictRef.current ||
@@ -349,7 +351,7 @@ function useSyncedAutosaveFlightRefs({
   useLayoutEffect(() => {
     if (!onSaveAckRef) return;
     onSaveAckRef.current = (updated) => {
-      if (flightRef.current.docId !== updated.id) return;
+      if (flightRef.current.docId !== updated.id || isQueuedDocumentSaveResult(updated)) return;
       flightRef.current.state.latestAckVersion = Math.max(flightRef.current.state.latestAckVersion, updated.version);
       lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(updated.contentMarkdown, updated.title);
       lastCleanServerMarkdownRef.current = updated.contentMarkdown;
@@ -359,9 +361,11 @@ function useSyncedAutosaveFlightRefs({
   useLayoutEffect(() => {
     if (saveMutationData && saveMutationData !== lastSeenSaveDataRef.current && saveMutationData.id === documentId && flightRef.current.docId === documentId) {
       lastSeenSaveDataRef.current = saveMutationData;
-      flightRef.current.state.latestAckVersion = Math.max(flightRef.current.state.latestAckVersion, saveMutationData.version);
-      lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(saveMutationData.contentMarkdown, saveMutationData.title);
-      lastCleanServerMarkdownRef.current = saveMutationData.contentMarkdown;
+      if (!isQueuedDocumentSaveResult(saveMutationData)) {
+        flightRef.current.state.latestAckVersion = Math.max(flightRef.current.state.latestAckVersion, saveMutationData.version);
+        lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(saveMutationData.contentMarkdown, saveMutationData.title);
+        lastCleanServerMarkdownRef.current = saveMutationData.contentMarkdown;
+      }
     }
   }, [documentId, lastCleanServerBodyRef, lastCleanServerMarkdownRef, saveMutationData]);
 

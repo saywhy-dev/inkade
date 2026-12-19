@@ -1,10 +1,15 @@
 export type {
   ApplyEntriesMonotonicResult,
+  AtomicReplicaProjection,
+  AtomicSyncWriteTxContext,
+  EnqueueGroupWithProjectionResult,
+  EnqueueWithProjectionResult,
   ExternalBlobStorage,
   LocalOutboxStore,
   LocalReplicaStore,
   ObjectQueryIdPage,
   RpcDedupRecord,
+  RunAtomicWriteTxFn,
   SqliteBatchResult,
   SqliteBatchStatement,
   SqliteBatchStatementKind,
@@ -44,7 +49,11 @@ export {
 } from "./sqlite/fts-tokenizer.ts";
 
 export { SqliteFtsSearchIndex } from "./sqlite/fts-search.ts";
-export { SqliteReplicaStore } from "./sqlite/replica-store.ts";
+export {
+  createTxScopedReplicaStore,
+  runSqliteAtomicWriteTx,
+  SqliteReplicaStore,
+} from "./sqlite/replica-store.ts";
 export { executeSqliteBatchStatementsSequentially, runInSqliteTransaction } from "./sqlite/tx.ts";
 export { uint8ArrayToBase64 as encodeUint8ArrayToBase64 } from "./core/base64.ts";
 export {

@@ -12,9 +12,7 @@ import { inkadeNotifier } from "../../shell/notifier.ts";
 import {
   isDocumentVersionConflict,
   readCachedDocumentVersion,
-  refreshDocumentsAfterVersionConflict,
 } from "../../shell/document-version-guard.ts";
-import { runOnlineWithLocalFirstFallback } from "../../shared/mutation-helpers.ts";
 
 export interface UseLibraryBulkMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -40,7 +38,7 @@ function useLibraryBulkAddTagMutation({
 
   return useInkadeMutation<{ readonly cleanTags: readonly string[]; readonly count: number }, readonly string[]>(
     {
-      mutationFn: async (client, rawTags) => {
+      mutationFn: async (_client, rawTags) => {
         const cleanTags = [...new Set(rawTags.map(stripTagPrefix).filter(Boolean))];
         if (cleanTags.length === 0) return { cleanTags: [], count: 0 };
         const targets = selectedDocs;
@@ -49,26 +47,17 @@ function useLibraryBulkAddTagMutation({
             const missingTags = cleanTags.filter((tag) => !doc.tags.includes(tag));
             if (missingTags.length === 0) return Promise.resolve();
             const expectedVersion = readCachedDocumentVersion(queryClient, doc.id) ?? doc.version;
-            return runOnlineWithLocalFirstFallback<unknown>({
-              engine: syncCtx?.engine,
-              runOnline: () =>
-                client.documents.update(doc.id, {
-                  tags: [...doc.tags, ...missingTags],
-                  ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-                }),
-              runLocalFirst: () =>
-                localPatchMeta.mutateAsync({
-                  documentId: doc.id,
-                  addTags: missingTags,
-                  ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-                }),
+            return localPatchMeta.mutateAsync({
+              documentId: doc.id,
+              addTags: missingTags,
+              ...(expectedVersion !== undefined ? { expectedVersion } : {}),
             });
           }),
         );
         return { cleanTags, count: targets.length };
       },
       onSuccessInvalidate: ({ data, queryClient: qc }) =>
-        data.cleanTags.length > 0 ? inkadeInvalidations.documentChanged(qc) : [],
+        data.cleanTags.length > 0 && !syncCtx?.engine ? inkadeInvalidations.documentChanged(qc) : [],
     },
     {
       networkMode: "always",
@@ -78,13 +67,10 @@ function useLibraryBulkAddTagMutation({
         onClearSelection();
         inkadeNotifier.success(t("library.bulkTaggedToast", { tag: cleanTags.join(", "), count }));
       },
-      onError: async (err) => {
+      onError: (err) => {
         if (isDocumentVersionConflict(err)) {
-          await refreshDocumentsAfterVersionConflict({
-            queryClient,
-            documentIds: selectedDocs.map((doc) => doc.id),
-            t,
-          });
+          // local-first-document-meta already converged each conflicted doc on 409.
+          inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
           return;
         }
         inkadeNotifier.error(t("library.bulkActionFailed"), err);
@@ -110,21 +96,17 @@ function useLibraryBulkMetaMutations({
 
   const bulkMoveSpaceMutation = useInkadeMutation<number, SpaceId>(
     {
-      mutationFn: async (client, targetSpaceId) => {
+      mutationFn: async (_client, targetSpaceId) => {
         const targets = selectedDocs;
         await Promise.all(
           targets.map((doc) =>
-            runOnlineWithLocalFirstFallback<unknown>({
-              engine: syncCtx?.engine,
-              runOnline: () => client.documents.update(doc.id, { spaceId: targetSpaceId }),
-              runLocalFirst: () =>
-                localPatchMeta.mutateAsync({ documentId: doc.id, spaceId: targetSpaceId }),
-            }),
+            localPatchMeta.mutateAsync({ documentId: doc.id, spaceId: targetSpaceId }),
           ),
         );
         return targets.length;
       },
-      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.documentChanged(queryClient),
+      onSuccessInvalidate: ({ queryClient }) =>
+        syncCtx?.engine ? [] : inkadeInvalidations.documentChanged(queryClient),
     },
     {
       networkMode: "always",
@@ -138,21 +120,17 @@ function useLibraryBulkMetaMutations({
 
   const bulkPinMutation = useInkadeMutation<number, boolean>(
     {
-      mutationFn: async (client, nextPinned) => {
+      mutationFn: async (_client, nextPinned) => {
         const targets = selectedDocs;
         await Promise.all(
           targets.map((doc) =>
-            runOnlineWithLocalFirstFallback<unknown>({
-              engine: syncCtx?.engine,
-              runOnline: () => client.documents.update(doc.id, { pinned: nextPinned }),
-              runLocalFirst: () =>
-                localPatchMeta.mutateAsync({ documentId: doc.id, pinned: nextPinned }),
-            }),
+            localPatchMeta.mutateAsync({ documentId: doc.id, pinned: nextPinned }),
           ),
         );
         return targets.length;
       },
-      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.documentChanged(queryClient),
+      onSuccessInvalidate: ({ queryClient }) =>
+        syncCtx?.engine ? [] : inkadeInvalidations.documentChanged(queryClient),
     },
     {
       networkMode: "always",
@@ -179,40 +157,28 @@ function useLibraryBulkTrashMutation({
 
   const bulkRestoreMutation = useInkadeMutation<void, readonly DocumentId[]>(
     {
-      mutationFn: async (client, ids) => {
+      mutationFn: async (_client, ids) => {
         await Promise.all(
-          ids.map((id) =>
-            runOnlineWithLocalFirstFallback<unknown>({
-              engine: syncCtx?.engine,
-              runOnline: () => client.documents.restore(id),
-              runLocalFirst: () =>
-                localTrashRestore.mutateAsync({ documentId: id, action: "restore" }),
-            }),
-          ),
+          ids.map((id) => localTrashRestore.mutateAsync({ documentId: id, action: "restore" })),
         );
       },
-      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.documentChanged(queryClient),
+      onSuccessInvalidate: ({ queryClient }) =>
+        syncCtx?.engine ? [] : inkadeInvalidations.documentChanged(queryClient),
     },
     { networkMode: "always" },
   );
 
   return useInkadeMutation<readonly DocumentId[], void>(
     {
-      mutationFn: async (client) => {
+      mutationFn: async () => {
         const ids = selectedDocs.map((d) => d.id);
         await Promise.all(
-          ids.map((id) =>
-            runOnlineWithLocalFirstFallback<unknown>({
-              engine: syncCtx?.engine,
-              runOnline: () => client.documents.trash(id),
-              runLocalFirst: () =>
-                localTrashRestore.mutateAsync({ documentId: id, action: "trash" }),
-            }),
-          ),
+          ids.map((id) => localTrashRestore.mutateAsync({ documentId: id, action: "trash" })),
         );
         return ids;
       },
-      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.documentChanged(queryClient),
+      onSuccessInvalidate: ({ queryClient }) =>
+        syncCtx?.engine ? [] : inkadeInvalidations.documentChanged(queryClient),
     },
     {
       networkMode: "always",

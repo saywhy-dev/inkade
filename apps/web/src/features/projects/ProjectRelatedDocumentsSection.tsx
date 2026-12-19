@@ -7,8 +7,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useInkadeClient,
   useInkadeEntityLinks,
+  useLocalFirstCreateDocument,
   useLocalFirstEntityLinkMutations,
 } from "@inkade/sdk/react";
 import {
@@ -34,7 +34,7 @@ function useProjectRelatedDocuments(
 ) {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
-  const client = useInkadeClient();
+  const createDocumentMutation = useLocalFirstCreateDocument();
   const linksQuery = useInkadeEntityLinks({ srcType: "project", srcId: project.id });
   const linkMutations = useLocalFirstEntityLinkMutations();
   const [creating, setCreating] = useState(false);
@@ -68,7 +68,7 @@ function useProjectRelatedDocuments(
   const createRelatedDocument = async (): Promise<void> => {
     setCreating(true);
     try {
-      const created = await client.documents.create(
+      const { document: created } = await createDocumentMutation.mutateAsync(
         buildProjectRelatedDocumentInput(project, t("common.untitled")),
       );
       await linkMutations.create.mutateAsync({

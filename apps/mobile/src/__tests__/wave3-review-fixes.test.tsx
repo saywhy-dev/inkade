@@ -461,12 +461,18 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
         const engine = syncCtx?.engine;
         if (!engine) return;
         const origEnqueue = engine.enqueueMutation.bind(engine);
+        const origEnqueueWithProjection = engine.enqueueMutationWithProjection.bind(engine);
         engine.enqueueMutation = async (op, options) => {
           recordedOps.push(op as (typeof recordedOps)[number]);
           return origEnqueue(op, options);
         };
+        engine.enqueueMutationWithProjection = async (input) => {
+          recordedOps.push(input.op as (typeof recordedOps)[number]);
+          return origEnqueueWithProjection(input);
+        };
         return () => {
           engine.enqueueMutation = origEnqueue;
+          engine.enqueueMutationWithProjection = origEnqueueWithProjection;
         };
       }, [syncCtx]);
       return null;

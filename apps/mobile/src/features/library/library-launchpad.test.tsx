@@ -148,7 +148,7 @@ describe("Library Domain 3 Launchpad & navigation", () => {
     await screen.waitFor(async () =>
       (await stores.replicaStore.getEntity("document", "doc_trashed_1")) === null ? true : null,
     );
-    expect(await stores.searchIndex.search("Legacy")).toEqual([]);
+    expect(await stores.searchIndex.searchEnriched("Legacy")).toEqual([]);
   });
 
   test("Trash restore removes restored row immediately and supports Saved View partial-filter notice", async () => {

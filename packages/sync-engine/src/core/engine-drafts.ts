@@ -7,19 +7,178 @@ import {
   type DocumentId,
   type SyncMutationOp,
 } from "@inkade/core";
-import type { OutboxMutationRecord } from "../types/index.ts";
+import type {
+  AtomicReplicaProjection,
+  EnqueueGroupWithProjectionResult,
+  EnqueueWithProjectionResult,
+  OutboxMutationRecord,
+} from "../types/index.ts";
 import { buildAliasMap } from "./alias-rewriter.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
-import { enqueueWithCompaction } from "./compactor.ts";
+import { enqueueGroupWithCompaction, enqueueWithCompaction } from "./compactor.ts";
 import { extractErrorMessage } from "./engine-helpers.ts";
 import type { EngineTimerController } from "./engine-timers.ts";
 import type {
   EnqueueDraftContentInput,
+  EnqueueMutationGroupWithProjectionInput,
+  EnqueueMutationWithProjectionInput,
   EngineRuntimeContext,
   PendingDraftEntry,
   StageOfflineAttachmentInput,
   StageOfflineAttachmentResult,
 } from "./engine-types.ts";
+
+function hasAtomicReplicaProjection(
+  projection: AtomicReplicaProjection | undefined,
+): projection is AtomicReplicaProjection {
+  if (!projection) return false;
+  return (
+    (projection.puts !== undefined && projection.puts.length > 0) ||
+    (projection.deletes !== undefined && projection.deletes.length > 0) ||
+    projection.metaUpdate !== undefined
+  );
+}
+
+export async function enqueueSingleMutationWithProjectionForContext(
+  ctx: EngineRuntimeContext,
+  input: EnqueueMutationWithProjectionInput,
+): Promise<EnqueueWithProjectionResult> {
+  const nowIso = ctx.nowIso();
+  const nowMs = ctx.now();
+  if (!ctx.state.isLeader && ctx.tabRpcForwarder) {
+    return ctx.tabRpcForwarder.enqueueMutationWithProjection({
+      clientId: ctx.clientId,
+      op: input.op,
+      projection: input.projection,
+      groupId: input.groupId,
+      nowIso,
+      nowMs,
+      requestId: input.requestId,
+    });
+  }
+  const hasProj = hasAtomicReplicaProjection(input.projection);
+  if (ctx.runAtomicWriteTx) {
+    return ctx.runAtomicWriteTx(async (tx) => {
+      const record = await enqueueWithCompaction(tx.outbox, {
+        clientId: ctx.clientId,
+        op: input.op,
+        nowIso,
+        nowMs,
+        groupId: input.groupId,
+      });
+      if (!hasProj) {
+        return { record, appliedEntities: [], deletedEntities: [] };
+      }
+      const applyRes = await tx.replica.applyEntriesMonotonic(
+        input.projection.puts ?? [],
+        input.projection.deletes,
+        input.projection.metaUpdate,
+      );
+      return {
+        record,
+        appliedEntities: applyRes.appliedEntities,
+        deletedEntities: applyRes.deletedEntities,
+      };
+    });
+  }
+
+  const record = await enqueueWithCompaction(ctx.outboxStore, {
+    clientId: ctx.clientId,
+    op: input.op,
+    nowIso,
+    nowMs,
+    groupId: input.groupId,
+  });
+  if (!hasProj) {
+    return { record, appliedEntities: [], deletedEntities: [] };
+  }
+  const targetReplica = ctx.rawReplicaStore ?? ctx.replicaStore;
+  const applyRes = await targetReplica.applyEntriesMonotonic(
+    input.projection.puts ?? [],
+    input.projection.deletes,
+    input.projection.metaUpdate,
+  );
+  return {
+    record,
+    appliedEntities: applyRes.appliedEntities,
+    deletedEntities: applyRes.deletedEntities,
+  };
+}
+
+export async function enqueueMutationGroupWithProjectionForContext(
+  ctx: EngineRuntimeContext,
+  input: EnqueueMutationGroupWithProjectionInput,
+): Promise<EnqueueGroupWithProjectionResult> {
+  const hasProj = hasAtomicReplicaProjection(input.projection);
+  if (input.ops.length === 0 && !hasProj) {
+    return { records: [], appliedEntities: [], deletedEntities: [] };
+  }
+  const nowIso = ctx.nowIso();
+  const nowMs = ctx.now();
+  if (!ctx.state.isLeader && ctx.tabRpcForwarder) {
+    return ctx.tabRpcForwarder.enqueueMutationGroupWithProjection({
+      clientId: ctx.clientId,
+      ops: input.ops,
+      projection: input.projection,
+      groupId: input.groupId,
+      nowIso,
+      nowMs,
+      requestId: input.requestId,
+    });
+  }
+  if (ctx.runAtomicWriteTx) {
+    return ctx.runAtomicWriteTx(async (tx) => {
+      const records =
+        input.ops.length > 0
+          ? await enqueueGroupWithCompaction(tx.outbox, {
+              clientId: ctx.clientId,
+              ops: input.ops,
+              groupId: input.groupId,
+              nowIso,
+              nowMs,
+            })
+          : [];
+      if (!hasProj) {
+        return { records, appliedEntities: [], deletedEntities: [] };
+      }
+      const applyRes = await tx.replica.applyEntriesMonotonic(
+        input.projection.puts ?? [],
+        input.projection.deletes,
+        input.projection.metaUpdate,
+      );
+      return {
+        records,
+        appliedEntities: applyRes.appliedEntities,
+        deletedEntities: applyRes.deletedEntities,
+      };
+    });
+  }
+
+  const records =
+    input.ops.length > 0
+      ? await enqueueGroupWithCompaction(ctx.outboxStore, {
+          clientId: ctx.clientId,
+          ops: input.ops,
+          groupId: input.groupId,
+          nowIso,
+          nowMs,
+        })
+      : [];
+  if (!hasProj) {
+    return { records, appliedEntities: [], deletedEntities: [] };
+  }
+  const targetReplica = ctx.rawReplicaStore ?? ctx.replicaStore;
+  const applyRes = await targetReplica.applyEntriesMonotonic(
+    input.projection.puts ?? [],
+    input.projection.deletes,
+    input.projection.metaUpdate,
+  );
+  return {
+    records,
+    appliedEntities: applyRes.appliedEntities,
+    deletedEntities: applyRes.deletedEntities,
+  };
+}
 
 export async function enqueueSingleMutationForContext(
   ctx: EngineRuntimeContext,

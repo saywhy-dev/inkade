@@ -1,6 +1,8 @@
 import type { DocumentId, SyncMutationOp } from "@inkade/core";
 import type {
   AutoMergeReviewRecord,
+  EnqueueGroupWithProjectionResult,
+  EnqueueWithProjectionResult,
   OutboxEscapeBundle,
   OutboxMutationRecord,
   SyncDiagnosticEntry,
@@ -26,7 +28,9 @@ import {
 import {
   bufferLocalDraftContent,
   drainLocalDraftsToOutbox,
+  enqueueMutationGroupWithProjectionForContext,
   enqueueSingleMutationForContext,
+  enqueueSingleMutationWithProjectionForContext,
   stageOfflineAttachmentToOutbox,
 } from "./engine-drafts.ts";
 import {
@@ -52,6 +56,8 @@ import { EngineTimerController } from "./engine-timers.ts";
 import type {
   DiscardDeadLetterOptions,
   EnqueueDraftContentInput,
+  EnqueueMutationGroupWithProjectionInput,
+  EnqueueMutationWithProjectionInput,
   EngineRuntimeContext,
   PendingDraftEntry,
   ResolveConflictDuplicateInput,
@@ -160,16 +166,30 @@ export class SyncEngine {
     await startTask;
   }
 
+  /** Discards buffered unsent local drafts (used during irreversible storage purge/reset). */
+  discardLocalDrafts(): void {
+    this.pendingLocalDrafts.clear();
+    this.timers.clearDraftTimer();
+  }
+
   /**
    * Stops sync timers, flushes buffered local drafts to the durable outbox so no
-   * keystrokes are lost, aborts in-flight requests, and releases leadership.
+   * keystrokes are lost (unless `discardLocalDrafts` is set for purge retries),
+   * aborts in-flight requests, and releases leadership.
    */
-  async stop(): Promise<void> {
+  async stop(options?: {
+    readonly discardLocalDrafts?: boolean | undefined;
+    readonly skipStateRefresh?: boolean | undefined;
+  }): Promise<void> {
     const { state } = this.ctx;
     state.started = false;
     this.timers.clearAllTimers();
     state.stopController.abort(new Error("SyncEngine stopped"));
-    await this.flushLocalDraftsNow();
+    if (options?.discardLocalDrafts) {
+      this.discardLocalDrafts();
+    } else {
+      await this.flushLocalDraftsNow();
+    }
     if (this.activeSyncPromise) {
       try {
         await this.activeSyncPromise;
@@ -179,7 +199,43 @@ export class SyncEngine {
     }
     await this.ctx.leaderElector.release();
     state.isLeader = this.ctx.leaderElector.isLeader;
-    await this.ctx.refreshState();
+    if (!options?.skipStateRefresh) {
+      await this.ctx.refreshState();
+    }
+  }
+
+  /**
+   * Aborts any in-flight sync cycle for `pagehide` (bfcache) and waits up to `timeoutMs`
+   * for it to settle before closing or suspending SQLite handles.
+   */
+  async abortInFlightSync(timeoutMs = 500): Promise<void> {
+    this.timers.clearAllTimers();
+    this.ctx.state.stopController.abort(new Error("SyncEngine suspended for pagehide"));
+    const inFlight = this.activeSyncPromise;
+    if (!inFlight) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        inFlight.catch(() => undefined),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, Math.max(0, timeoutMs));
+        }),
+      ]);
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  }
+
+  /** Restores abort signal and leader timers when resuming from bfcache (`pageshow` persisted). */
+  resumeAfterPageShow(): void {
+    const { state } = this.ctx;
+    if (!state.started) return;
+    if (state.stopController.signal.aborted) {
+      state.stopController = new AbortController();
+    }
+    if (state.isLeader && this.ctx.canHitNetwork()) {
+      this.timers.startFallbackPullTimer(this.ctx, () => this.syncNow());
+    }
   }
 
   /** Returns a referentially stable immutable snapshot of the current `SyncEngineState`. */
@@ -215,6 +271,11 @@ export class SyncEngine {
     for (const listener of this.listeners) {
       listener(snapshot);
     }
+  }
+
+  /** Emits an already-committed replica delta (e.g. Leader Tab RPC commit) to all subscribers. */
+  notifyReplicaDelta(delta: SyncReplicaDeltaEvent): void {
+    this.notifyReplicaDeltaListeners(delta);
   }
 
   private notifyReplicaDeltaListeners(delta: SyncReplicaDeltaEvent): void {
@@ -288,6 +349,62 @@ export class SyncEngine {
     await this.ctx.refreshState();
     this.ctx.schedulePushOrPoke();
     return records;
+  }
+
+  /**
+   * Atomically writes a single semantic mutation and its optimistic replica projection inside
+   * one exclusive transaction (or forwards via Tab RPC on Follower tabs), deferring
+   * `onReplicaDelta` until strictly after commit.
+   */
+  async enqueueMutationWithProjection(
+    input: EnqueueMutationWithProjectionInput,
+  ): Promise<EnqueueWithProjectionResult> {
+    if (this.activeStartPromise !== null) {
+      await this.activeStartPromise.catch(() => undefined);
+    }
+    this.assertNotProtocolMismatchBlocked("enqueueMutationWithProjection");
+    const result = await this.serializeOutboxOp(() =>
+      enqueueSingleMutationWithProjectionForContext(this.ctx, input),
+    );
+    if (result.appliedEntities.length > 0 || result.deletedEntities.length > 0) {
+      this.notifyReplicaDeltaListeners({
+        upserts: result.appliedEntities,
+        deletes: result.deletedEntities,
+        reset: false,
+        source: "apply",
+      });
+    }
+    await this.ctx.refreshState();
+    this.ctx.schedulePushOrPoke();
+    return result;
+  }
+
+  /**
+   * Atomically writes a coordinated group of mutations and their optimistic replica projection
+   * inside one exclusive transaction (or forwards via Tab RPC on Follower tabs), deferring
+   * `onReplicaDelta` until strictly after commit.
+   */
+  async enqueueMutationGroupWithProjection(
+    input: EnqueueMutationGroupWithProjectionInput,
+  ): Promise<EnqueueGroupWithProjectionResult> {
+    if (this.activeStartPromise !== null) {
+      await this.activeStartPromise.catch(() => undefined);
+    }
+    this.assertNotProtocolMismatchBlocked("enqueueMutationGroupWithProjection");
+    const result = await this.serializeOutboxOp(() =>
+      enqueueMutationGroupWithProjectionForContext(this.ctx, input),
+    );
+    if (result.appliedEntities.length > 0 || result.deletedEntities.length > 0) {
+      this.notifyReplicaDeltaListeners({
+        upserts: result.appliedEntities,
+        deletes: result.deletedEntities,
+        reset: false,
+        source: "apply",
+      });
+    }
+    await this.ctx.refreshState();
+    this.ctx.schedulePushOrPoke();
+    return result;
   }
 
   /** Buffers editor markdown edits locally and flushes to the outbox within `<= localDebounceMs`. */

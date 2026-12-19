@@ -280,9 +280,14 @@ export async function renderMobileScreen(
       fallbackPullIntervalMs: 0,
     });
     const origEnqueueMutation = engine.enqueueMutation.bind(engine);
-    engine.enqueueMutation = async (op) => {
+    engine.enqueueMutation = async (op, options) => {
       applySyncOpToSeedState(seedState, op);
-      return origEnqueueMutation(op);
+      return origEnqueueMutation(op, options);
+    };
+    const origEnqueueMutationWithProjection = engine.enqueueMutationWithProjection.bind(engine);
+    engine.enqueueMutationWithProjection = async (input) => {
+      applySyncOpToSeedState(seedState, input.op);
+      return origEnqueueMutationWithProjection(input);
     };
 
     const root = createRoot(domSession.container);

@@ -29,6 +29,7 @@ import {
   writeLocalStorageJson,
 } from "../../lib/storage.ts";
 import { resolveNewDocWorkspaceScope } from "./new-doc-draft.ts";
+import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import {
   clearStoredEmergencyOutlineOps,
   readStoredEmergencyOutlineOps,
@@ -367,9 +368,7 @@ export function useOutlineEmergencyRecovery(options: {
       applyNodesToCache(optimisticNodes);
     }
 
-    const isOffline =
-      (typeof navigator !== "undefined" && navigator.onLine === false) ||
-      syncCtx?.engine?.getState().online === false;
+    const isOffline = isSyncOfflineNow(syncCtx?.engine);
     if (!isOffline && isFetching) return;
     if (isOffline && !syncCtx?.engine) return;
     if (replayedKeyRef.current === snapshotKey) return;

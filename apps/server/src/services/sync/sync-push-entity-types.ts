@@ -64,6 +64,7 @@ export interface SyncPushServiceDeps {
   readonly threadBindingService?: ThreadBindingService | undefined;
   readonly preparedInlineRefs?: ReadonlyMap<string, PreparedInlineBlobRefs> | undefined;
   readonly clientAliasKey?: SyncClientIdAliasKey | undefined;
+  readonly isDailyRedirectSuperseded?: ((documentId: string) => boolean) | undefined;
   readonly blobReader?: SyncBlobReader | undefined;
   readonly maxGroupPreparedBytes?: number | undefined;
   readonly onDocumentChanged?:

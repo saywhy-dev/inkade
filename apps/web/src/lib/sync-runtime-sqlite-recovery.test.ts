@@ -71,4 +71,51 @@ describe("web SQLite backend worker open failure recovery", () => {
     expect(info?.namespace).toBe("ns_worker_retry");
     void handle.executor.exec("SELECT 1");
   });
+
+  it("wraps lazyExecutor.transaction in BEGIN IMMEDIATE and ROLLBACK when target lacks .transaction", async () => {
+    const sqlLog: string[] = [];
+    const bareExecutor = {
+      exec(sql: string) {
+        sqlLog.push(sql);
+      },
+      run(sql: string) {
+        sqlLog.push(sql);
+        return { changes: 1 };
+      },
+      get() {
+        return null;
+      },
+      all() {
+        return [];
+      },
+    };
+    const handle = createWebSqliteBackendHandle({
+      namespace: "ns_no_tx_fallback",
+      writerGeneration: 1,
+      options: {
+        client: createTestInkadeClient(),
+        embed: false,
+        sqliteExecutor: bareExecutor,
+      },
+    });
+    cleanups.push(() => handle.closeAndDispose());
+
+    let txError: unknown = null;
+    try {
+      await handle.executor.transaction!(async (tx) => {
+        await tx.run("INSERT INTO demo (id) VALUES (?)", ["row_1"]);
+        throw new Error("boom inside tx");
+      });
+    } catch (err) {
+      txError = err;
+    }
+    expect(txError).toBeInstanceOf(Error);
+    expect((txError as Error).message).toContain("boom inside tx");
+
+    expect(sqlLog).toEqual([
+      "BEGIN IMMEDIATE",
+      "INSERT INTO demo (id) VALUES (?)",
+      "ROLLBACK",
+    ]);
+  });
 });

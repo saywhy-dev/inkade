@@ -118,7 +118,7 @@ function didCacheClearFreeSpace(
 
 /**
  * 3-Level `QuotaExceededError` degradation chain (R5):
- * - Level 1: Clears `search_index_chunks` and invokes `clearAttachmentCache()`.
+ * - Level 1: Clears live `local_replica_fts` search index and invokes `clearAttachmentCache()`.
  * - Level 2: Evicts oldest unpinned `document` subtrees beyond `maxWarmDocs` (default 200),
  *   never touching Outbox tables.
  * - Level 3: Signals read-only degraded replica mode while protecting Outbox.
@@ -130,13 +130,12 @@ export async function runQuotaDegradationChain(
   const maxWarmDocs = Math.max(0, Math.floor(deps.maxWarmDocs ?? DEFAULT_MAX_WARM_DOCS));
 
   if (startLevel < 1) {
-    const existingChunks = await deps.replicaStore.loadSearchIndexChunks();
-    await deps.replicaStore.clearSearchIndexChunks();
+    const clearedFtsDocs = (await deps.replicaStore.clearSearchIndex?.()) ?? 0;
     const cacheResult = deps.clearAttachmentCache
       ? await deps.clearAttachmentCache()
       : undefined;
     const freedLevel1 =
-      existingChunks !== null ||
+      clearedFtsDocs > 0 ||
       didCacheClearFreeSpace(deps.clearAttachmentCache !== undefined, cacheResult);
 
     if (freedLevel1) {

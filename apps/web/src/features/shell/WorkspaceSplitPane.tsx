@@ -10,6 +10,7 @@ import {
   useInkadeDocuments,
   useInkadeOutlineNodes,
   useInkadeSpaces,
+  useLocalFirstOutlineBatch,
 } from "@inkade/sdk/react";
 import type {
   BatchOutlineNodesResult,
@@ -68,6 +69,7 @@ function useSplitPaneDataAndBatches(args: {
   const { primaryDocumentId, splitMode, splitDocId } = args;
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const localOutlineBatch = useLocalFirstOutlineBatch();
   const queryClient = useQueryClient();
   const today = useMemo(() => getTodayDailyDate(), []);
   const spacesQuery = useInkadeSpaces();
@@ -99,17 +101,38 @@ function useSplitPaneDataAndBatches(args: {
       operations: readonly OutlineBatchOperation[],
       applyNodesToCache: (nodes: readonly OutlineNode[]) => void,
       invalidateOnFullFailure: () => void,
-    ): Promise<BatchOutlineNodesResult | void> =>
-      runDocOutlineBatch({
-        execute: () => client.outlineNodes.batch({ documentId: targetDocId, operations: [...operations] }),
+      dailyDate?: string,
+    ): Promise<BatchOutlineNodesResult | void> => {
+      let localMutationId: string | null = null;
+      return runDocOutlineBatch({
+        execute: async () => {
+          const res = await localOutlineBatch.mutateAsync({
+            documentId: targetDocId,
+            operations,
+            ...(dailyDate !== undefined ? { dailyDate } : {}),
+          });
+          localMutationId = res.mutationId;
+          return {
+            documentId: targetDocId,
+            tempIdMap: res.tempIdMap,
+            created: [],
+            updated: [],
+            moved: [],
+            deletedIds: [],
+            nodes: res.nodes,
+          };
+        },
         applyNodesToCache,
         onPartialOrSuccessInvalidate: () => {
-          void Promise.all(inkadeInvalidations.taskChanged(queryClient));
+          if (localMutationId === null) {
+            void Promise.all(inkadeInvalidations.taskChanged(queryClient));
+          }
         },
         onFullFailureInvalidate: invalidateOnFullFailure,
         t,
-      }),
-    [client.outlineNodes, queryClient, t],
+      });
+    },
+    [localOutlineBatch, queryClient, t],
   );
 
   const handleSplitOutlineBatch = useCallback(
@@ -137,6 +160,7 @@ function useSplitPaneDataAndBatches(args: {
             prev ? { ...prev, nodes } : prev,
           ),
         () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) }),
+        today,
       );
     },
     [queryClient, runSplitBatch, splitDailyQuery.data?.document.id, today],

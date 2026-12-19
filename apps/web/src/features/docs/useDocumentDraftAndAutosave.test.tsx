@@ -1,5 +1,5 @@
 import "../../test-utils/bootstrap-dom.ts";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import {
   asDocumentId,
   type DocumentRecord,
@@ -7,6 +7,13 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import { SyncEngineProvider } from "@inkade/sdk/react";
+import {
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  SyncEngine,
+  type SyncTransport,
+} from "@inkade/sync-engine";
 import { act, useRef, useState } from "react";
 import {
   installWebDomHarness,
@@ -21,6 +28,7 @@ import {
   type DocumentConflictState,
   useDocumentDetailMutations,
 } from "./useDocumentDetailMutations.ts";
+import { isQueuedDocumentSaveResult } from "./useDocumentSaveAndOutlineMutations.ts";
 import { useDocumentDetailState } from "./useDocumentDetailState.ts";
 import { useDocumentDraftAndAutosave } from "./useDocumentDraftAndAutosave.ts";
 
@@ -932,6 +940,295 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       expect(updateCalls).toEqual([{ expectedVersion: 2, markdown: "human dirty body" }]);
       expect(api!.getState().isDirty).toBe(false);
     } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("offline queued save preserves server 3-way merge baseline across mode switches, optimistic doc updates, and 409 heal", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const docV1 = makeDoc({ version: 1, contentMarkdown: "server-v1", contentText: "server-v1" });
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.document(docV1.id), docV1);
+
+    const replicaStore = new MemoryReplicaStore("ns_offline_merge_baseline");
+    const outboxStore = new MemoryOutboxStore("ns_offline_merge_baseline");
+    await replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${docV1.id}`,
+        entityType: "document",
+        entityId: docV1.id,
+        spaceId: docV1.spaceId,
+        scopeRootType: "document",
+        scopeRootId: docV1.id,
+        syncSeq: 1,
+        version: 1,
+        updatedAt: docV1.updatedAt,
+        data: docV1,
+      },
+    ]);
+
+    const unusedTransport = (): Promise<never> => Promise.reject(new Error("unused"));
+    const transport: SyncTransport = {
+      push: unusedTransport,
+      pull: unusedTransport,
+      checksums: unusedTransport,
+      uploadBlobChunk: unusedTransport,
+      getOversizeEntity: unusedTransport,
+      uploadAttachment: unusedTransport,
+    };
+    const engine = new SyncEngine({
+      namespace: "ns_offline_merge_baseline",
+      replicaStore,
+      outboxStore,
+      transport,
+      initialOnline: false,
+    });
+    await engine.start();
+
+    const updateCalls: Array<{ expectedVersion: number | undefined; markdown: string | undefined }> =
+      [];
+    let serverDoc = makeDoc({ version: 2, contentMarkdown: "server-v1", contentText: "server-v1" });
+    let should409Once = true;
+
+    const client = createTestInkadeClient();
+    client.documents.update = (_id, payload) => {
+      updateCalls.push({
+        expectedVersion: payload.expectedVersion,
+        markdown: payload.contentMarkdown,
+      });
+      if (should409Once) {
+        should409Once = false;
+        return Promise.reject(new InkadeApiError(409, "VERSION_CONFLICT", "Version conflict"));
+      }
+      return Promise.resolve(
+        makeDoc({
+          version: (payload.expectedVersion ?? 2) + 1,
+          contentMarkdown: payload.contentMarkdown ?? "",
+          contentText: payload.contentMarkdown ?? "",
+        }),
+      );
+    };
+    client.documents.get = () => Promise.resolve(serverDoc);
+
+    const setQueryDataSpyCalls: unknown[] = [];
+    const origSetQueryData = queryClient.setQueryData.bind(queryClient);
+    spyOn(queryClient, "setQueryData").mockImplementation(((key, updater, options) => {
+      const result: unknown = Reflect.apply(origSetQueryData, queryClient, [key, updater, options]);
+      if (Array.isArray(key) && key[0] === "document" && key[1] === docV1.id && result) {
+        setQueryDataSpyCalls.push(result);
+      }
+      return result;
+    }) as typeof queryClient.setQueryData);
+
+    let api: {
+      setDoc: (next: DocumentRecord) => void;
+      setMode: (m: "edit" | "read") => void;
+      setDraft: (md: string) => void;
+      handleImmediateSave: (md: string, ver: number) => void;
+      getSaveData: () => DocumentRecord | undefined;
+      getState: () => {
+        hasConflict: boolean;
+        conflictVersion: number | null;
+        isDirty: boolean;
+        status: string;
+      };
+    } | null = null;
+
+    function OfflineBaselineHarness() {
+      const { t } = useInkadeTranslation();
+      const [currentDoc, setCurrentDoc] = useState<DocumentRecord>(docV1);
+      const [mode, setMode] = useState<"edit" | "read">("edit");
+      const [draftMarkdown, setDraftMarkdown] = useState("server-v1");
+      const latestDraftRef = useRef("server-v1");
+      const [isDirty, setIsDirty] = useState(false);
+      const [autosaveStatus, setAutosaveStatus] = useState<
+        "idle" | "saving" | "saved" | "unsaved"
+      >("idle");
+      const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
+      const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
+      const [, setEditorMode] = useState<"rich" | "source">("rich");
+      const [, setFindOpen] = useState(false);
+      const [, setSelectedReaderQuote] = useState<string | null>(null);
+      const [, setShowAgentDiff] = useState(false);
+      const [, setUndoBatchConflict] = useState<null>(null);
+      const primaryScrollRef = useRef<HTMLDivElement | null>(null);
+      const primaryContentRef = useRef<HTMLDivElement | null>(null);
+      const editorRef = useRef(null);
+      const editorHostRef = useRef<HTMLDivElement | null>(null);
+      const tocJumpLockUntilRef = useRef(0);
+      const activeHeadingStore = useRef(createActiveHeadingStore()).current;
+      const onSaveAckRef = useRef<((updated: DocumentRecord) => void) | null>(null);
+
+      const mutations = useDocumentDetailMutations({
+        t,
+        documentId: docV1.id,
+        doc: currentDoc,
+        today: "2026-12-01",
+        spaces: [],
+        splitDocId: null,
+        effectiveTheme: "light",
+        typographyPrefs: DEFAULT_TYPOGRAPHY,
+        latestDraftRef,
+        primaryContentRef,
+        setConflict,
+        setIsDirty,
+        setAutosaveStatus,
+        setShowAgentDiff,
+        onSaveSuccess: (updated) => onSaveAckRef.current?.(updated),
+        setUndoBatchConflict: setUndoBatchConflict as never,
+      });
+
+      const draftHook = useDocumentDraftAndAutosave({
+        documentId: docV1.id,
+        mode,
+        doc: currentDoc,
+        editing: mode === "edit",
+        isReadOnly: false,
+        draftMarkdown,
+        setDraftMarkdown,
+        latestDraftRef,
+        isDirty,
+        setIsDirty,
+        setAutosaveStatus,
+        conflict,
+        setConflict,
+        setViewModeOverride,
+        setEditorMode,
+        setFindOpen,
+        setSelectedReaderQuote,
+        setShowAgentDiff,
+        primaryScrollRef,
+        editorRef,
+        editorHostRef,
+        activeComments: [],
+        readerFont: "sans",
+        readerMeasure: "72ch",
+        tocJumpLockUntilRef,
+        activeHeadingStore,
+        saveMutation: mutations.saveMutation,
+        onSaveAckRef,
+        autosaveDebounceMs: 60_000,
+      });
+
+      api = {
+        setDoc: (next) => setCurrentDoc(next),
+        setMode: (nextMode) => setMode(nextMode),
+        setDraft: (md) => {
+          latestDraftRef.current = md;
+          setDraftMarkdown(md);
+          setIsDirty(true);
+        },
+        handleImmediateSave: draftHook.handleImmediateSave,
+        getSaveData: () => mutations.saveMutation.data,
+        getState: () => ({
+          hasConflict: Boolean(conflict),
+          conflictVersion: conflict?.serverDoc?.version ?? null,
+          isDirty,
+          status: autosaveStatus,
+        }),
+      };
+      return <div />;
+    }
+
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+        <OfflineBaselineHarness />
+      </SyncEngineProvider>,
+      {
+        container: harness.container,
+        client,
+        queryClient,
+      },
+    );
+
+    try {
+      // 1. Offline save queues mutation; saveMutation.data is flagged queued and preserves server-v1 baseline
+      await act(async () => {
+        api!.setDraft("offline-edit");
+        api!.handleImmediateSave("offline-edit", 1);
+        await Promise.resolve();
+      });
+      await waitForCondition(async () => (await outboxStore.getPendingCount()) === 1, {
+        label: "offline prose.patch queued",
+      });
+      await waitForCondition(() => api!.getSaveData() !== undefined, {
+        label: "queued save settled",
+      });
+      const queuedSave = api!.getSaveData();
+      expect(isQueuedDocumentSaveResult(queuedSave)).toBe(true);
+      expect(queuedSave?.contentMarkdown).toBe("server-v1");
+      expect(queuedSave?.version).toBe(1);
+      // Verify onSuccessInvalidate did NOT call setQueryData with queuedSave
+      expect(setQueryDataSpyCalls.some((entry) => entry === queuedSave)).toBe(false);
+
+      // Simulate optimistic local doc prop arriving at same version 1 + mode toggle
+      await act(async () => {
+        api!.setDoc(makeDoc({ version: 1, contentMarkdown: "offline-edit", contentText: "offline-edit" }));
+        api!.setMode("read");
+        await Promise.resolve();
+        api!.setMode("edit");
+        await Promise.resolve();
+      });
+
+      // 2. Reconnect and save against a metadata-only v2 server bump ("server-v1" unchanged):
+      //    must auto-heal via preserved baseCleanMarkdown === "server-v1" instead of falsely conflicting
+      engine.setOnline(true);
+      await act(async () => {
+        api!.setDraft("offline-edit-2");
+        api!.handleImmediateSave("offline-edit-2", 1);
+        await Promise.resolve();
+      });
+      await waitForCondition(() => updateCalls.length === 2, {
+        label: "409 conflict-heal retried with v2",
+      });
+      expect(updateCalls).toEqual([
+        { expectedVersion: 1, markdown: "offline-edit-2" },
+        { expectedVersion: 2, markdown: "offline-edit-2" },
+      ]);
+      expect(api!.getState().hasConflict).toBe(false);
+      expect(isQueuedDocumentSaveResult(api!.getSaveData())).toBe(false);
+
+      // 3. Offline save followed by concurrent server content edit v4 ("server-v4") must still conflict
+      await act(async () => {
+        engine.setOnline(false);
+        api!.setDoc(makeDoc({ version: 3, contentMarkdown: "offline-edit-2", contentText: "offline-edit-2" }));
+        await Promise.resolve();
+        api!.setDraft("offline-edit-3");
+        api!.handleImmediateSave("offline-edit-3", 3);
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        async () => {
+          const muts = await outboxStore.listMutations();
+          return muts.some(
+            (m) => m.op.op === "prose.patch" && m.op.contentMarkdown === "offline-edit-3",
+          );
+        },
+        { label: "second offline prose.patch coalesced/queued" },
+      );
+      await waitForCondition(() => isQueuedDocumentSaveResult(api!.getSaveData()), {
+        label: "second queued save settled",
+      });
+
+      engine.setOnline(true);
+      serverDoc = makeDoc({ version: 4, contentMarkdown: "server-v4", contentText: "server-v4" });
+      should409Once = true;
+      updateCalls.length = 0;
+      await act(async () => {
+        api!.setDraft("offline-edit-4");
+        api!.handleImmediateSave("offline-edit-4", 3);
+        await Promise.resolve();
+      });
+      await waitForCondition(() => api!.getState().hasConflict === true, {
+        label: "real concurrent server edit raised conflict",
+      });
+      expect(api!.getState().conflictVersion).toBe(4);
+      expect(updateCalls).toEqual([{ expectedVersion: 3, markdown: "offline-edit-4" }]);
+    } finally {
+      await engine.stop();
       await handle.unmount();
     }
   });

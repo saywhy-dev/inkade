@@ -92,28 +92,33 @@ function validatePullSchemaVersion(
 }
 
 async function buildCvrRootSlices(ctx: EngineRuntimeContext): Promise<SyncPullCvrRootSlice[]> {
-  const staticRoots: SyncPullCvrRootSlice[] = await Promise.all(
-    CVR_ROOT_ENTITY_TYPES.map(async (entityType) => ({
-      entityType,
-      entityIds: (await ctx.replicaStore.listEntities(entityType)).map((entity) => entity.entityId),
-    })),
-  );
   const allEntities = await ctx.replicaStore.listAllEntities();
-  const customIdsByType = new Map<OpenEntityType, string[]>();
-  for (const entity of allEntities) {
-    if (!isCustomEntityType(entity.entityType)) continue;
-    const ids = customIdsByType.get(entity.entityType);
-    if (ids) ids.push(entity.entityId);
-    else customIdsByType.set(entity.entityType, [entity.entityId]);
+  const idsByType = new Map<OpenEntityType, string[]>();
+  for (const entityType of CVR_ROOT_ENTITY_TYPES) {
+    idsByType.set(entityType, []);
   }
-  const customTypes = [...customIdsByType.keys()].sort();
+  const customTypes: OpenEntityType[] = [];
+  for (const entity of allEntities) {
+    const existing = idsByType.get(entity.entityType);
+    if (existing) {
+      existing.push(entity.entityId);
+    } else if (isCustomEntityType(entity.entityType)) {
+      idsByType.set(entity.entityType, [entity.entityId]);
+      customTypes.push(entity.entityType);
+    }
+  }
+  const slices: SyncPullCvrRootSlice[] = CVR_ROOT_ENTITY_TYPES.map((entityType) => ({
+    entityType,
+    entityIds: idsByType.get(entityType) ?? [],
+  }));
+  customTypes.sort();
   for (const customType of customTypes) {
-    staticRoots.push({
+    slices.push({
       entityType: customType,
-      entityIds: customIdsByType.get(customType) ?? [],
+      entityIds: idsByType.get(customType) ?? [],
     });
   }
-  return staticRoots;
+  return slices;
 }
 
 async function runCvrReconcile(
@@ -313,9 +318,6 @@ export async function runPullPhase(ctx: EngineRuntimeContext): Promise<void> {
     await ctx.refreshState();
 
     if (isFinalPage) {
-      break;
-    }
-    if (res.nextCursor === null) {
       break;
     }
     cursor = res.nextCursor;

@@ -31,7 +31,6 @@ import type {
   SyncSearchDocInput,
   SyncSearchEnrichedHit,
   SyncSearchEnrichedQueryOptions,
-  SyncSearchHit,
   SyncSearchIndex,
   SyncTransport,
 } from "../types/index.ts";
@@ -103,10 +102,6 @@ class RecordingSearchIndex implements SyncSearchIndex {
     return this.upsertDocuments(docs);
   }
 
-  search(_query: string): Promise<SyncSearchHit[]> {
-    return Promise.resolve([]);
-  }
-
   searchEnriched(
     query: string,
     options?: SyncSearchEnrichedQueryOptions,
@@ -142,14 +137,6 @@ class RecordingSearchIndex implements SyncSearchIndex {
       });
     }
     return Promise.resolve(hits);
-  }
-
-  exportChunks(): Promise<readonly string[]> {
-    return Promise.resolve([JSON.stringify([...this.docs.values()])]);
-  }
-
-  importChunks(_chunks: readonly string[]): Promise<void> {
-    return Promise.resolve();
   }
 
   clear(): Promise<void> {

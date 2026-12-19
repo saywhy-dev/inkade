@@ -66,16 +66,6 @@ export interface ReplicaSyncMeta {
   readonly workspaceSchemaVersion?: number | null | undefined;
 }
 
-export interface SearchIndexChunkRecord {
-  readonly chunkId: string;
-  readonly generation: string;
-  readonly seq: number;
-  readonly index: number;
-  readonly totalChunks: number;
-  readonly data: string;
-  readonly updatedAt: string;
-}
-
 export type OutboxMutationStatus =
   | "pending"
   | "in_flight"
@@ -238,6 +228,44 @@ export interface ApplyEntriesMonotonicResult {
   readonly deletedEntities: readonly EntityRef[];
 }
 
+/**
+ * Serializable optimistic replica projection applied atomically alongside one or more
+ * outbox mutations inside the same SQLite transaction (and forwarded cleanly over Tab RPC).
+ */
+export interface AtomicReplicaProjection {
+  readonly puts?: readonly StoredSyncEntity[] | undefined;
+  readonly deletes?: readonly EntityDeleteRef[] | undefined;
+  readonly metaUpdate?: Partial<ReplicaSyncMeta> | undefined;
+}
+
+/**
+ * Platform-neutral transaction-scoped Outbox + Replica handles sharing one underlying
+ * exclusive database transaction so SDK/engine callers never touch `SqliteExecutor`.
+ */
+export interface AtomicSyncWriteTxContext {
+  readonly outbox: Pick<LocalOutboxStore, "listAliases" | "nextClientSeq" | "runAtomicOutboxTx">;
+  readonly replica: Pick<
+    LocalReplicaStore,
+    "getEntity" | "listEntities" | "applyEntriesMonotonic" | "deleteByRoot" | "deleteEntity"
+  >;
+}
+
+export type RunAtomicWriteTxFn = <T>(
+  fn: (tx: AtomicSyncWriteTxContext) => Promise<T>,
+) => Promise<T>;
+
+export interface EnqueueWithProjectionResult {
+  readonly record: OutboxMutationRecord;
+  readonly appliedEntities: readonly EntityRef[];
+  readonly deletedEntities: readonly EntityRef[];
+}
+
+export interface EnqueueGroupWithProjectionResult {
+  readonly records: readonly OutboxMutationRecord[];
+  readonly appliedEntities: readonly EntityRef[];
+  readonly deletedEntities: readonly EntityRef[];
+}
+
 export type ReplicaQueryEntity<T = unknown> = StoredSyncEntity<T>;
 
 export interface ObjectQueryResult<T = ReplicaQueryEntity> {
@@ -289,13 +317,7 @@ export interface LocalReplicaStore {
   computeLocalBucketChecksums(
     entityTypes?: readonly OpenEntityType[],
   ): Promise<SyncChecksumBucket[]>;
-  saveSearchIndexChunks(generation: string, seq: number, chunks: readonly string[]): Promise<void>;
-  loadSearchIndexChunks(): Promise<{
-    readonly generation: string;
-    readonly seq: number;
-    readonly chunks: readonly string[];
-  } | null>;
-  clearSearchIndexChunks(): Promise<void>;
+  clearSearchIndex?(): Promise<number>;
   clearAll(): Promise<void>;
   queryEntitiesByAst?(
     ast: ObjectQueryAST,

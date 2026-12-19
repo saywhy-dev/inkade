@@ -187,13 +187,10 @@ export interface SyncSearchIndex {
   upsertDocuments(docs: readonly SyncSearchDocInput[]): Promise<void>;
   removeDocuments(docIds: readonly DocumentId[]): Promise<void>;
   replaceAll(docs: readonly SyncSearchDocInput[]): Promise<void>;
-  search(query: string, options?: SyncSearchQueryOptions): Promise<SyncSearchHit[]>;
   searchEnriched?(
     query: string,
     options?: SyncSearchEnrichedQueryOptions,
   ): Promise<SyncSearchEnrichedHit[]>;
-  exportChunks(maxChunkBytes?: number): Promise<readonly string[]>;
-  importChunks(chunks: readonly string[]): Promise<void>;
   clear(): Promise<void>;
   getStats(): Promise<{ readonly docCount: number; readonly estimatedBytes: number }>;
 }

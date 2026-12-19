@@ -119,27 +119,36 @@ async function runUpsertWorkflowState(
     };
   }
 
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "object.upsert",
-    entityType: "workflow_state",
-    entityId: stateId,
-    payload: vars.input,
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "object.upsert",
+      entityType: "workflow_state",
+      entityId: stateId,
+      payload: vars.input,
+    },
+    ...(optimistic && replicaStore
+      ? {
+          projection: {
+            puts: [
+              buildReplicaEntityRecord("workflow_state", stateId, optimistic, {
+                existing: existingEntity,
+                spaceId:
+                  optimistic.scopeType === "space" &&
+                  isPrefixedId(ID_PREFIXES.space, optimistic.scopeId)
+                    ? optimistic.scopeId
+                    : null,
+                scopeRootType: optimistic.scopeType,
+                scopeRootId: optimistic.scopeId ?? optimistic.workspaceId,
+                version: null,
+                updatedAt: nowIso,
+              }),
+            ],
+          },
+        }
+      : {}),
   });
 
   if (optimistic && replicaStore) {
-    await replicaStore.applyEntriesMonotonic([
-      buildReplicaEntityRecord("workflow_state", stateId, optimistic, {
-        existing: existingEntity,
-        spaceId:
-          optimistic.scopeType === "space" && isPrefixedId(ID_PREFIXES.space, optimistic.scopeId)
-            ? optimistic.scopeId
-            : null,
-        scopeRootType: optimistic.scopeType,
-        scopeRootId: optimistic.scopeId ?? optimistic.workspaceId,
-        version: null,
-        updatedAt: nowIso,
-      }),
-    ]);
     await syncWorkflowCaches(deps.queryClient, replicaStore);
   }
   if (optimistic) deps.queryClient.setQueryData(inkadeQueryKeys.workflowState(stateId), optimistic);
@@ -157,16 +166,24 @@ async function runRemoveWorkflowState(
     await Promise.all(inkadeInvalidations.workflowStateChanged(deps.queryClient));
     return { mutationId: null };
   }
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "object.lifecycle",
-    entityType: "workflow_state",
-    entityId: vars.stateId,
-    transition: "delete",
-    transitionParams: { fallbackStateId: vars.fallbackStateId },
-  });
   const replicaStore = deps.syncCtx.replicaStore;
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "object.lifecycle",
+      entityType: "workflow_state",
+      entityId: vars.stateId,
+      transition: "delete",
+      transitionParams: { fallbackStateId: vars.fallbackStateId },
+    },
+    ...(replicaStore
+      ? {
+          projection: {
+            deletes: [{ entityType: "workflow_state", entityId: vars.stateId }],
+          },
+        }
+      : {}),
+  });
   if (replicaStore) {
-    await replicaStore.deleteEntity("workflow_state", vars.stateId);
     await syncWorkflowCaches(deps.queryClient, replicaStore);
   }
   deps.queryClient.removeQueries({ queryKey: inkadeQueryKeys.workflowState(vars.stateId) });

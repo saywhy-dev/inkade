@@ -88,6 +88,7 @@ export {
   BrowserTabRpcHost,
   DEFAULT_TAB_RPC_MAX_RETRIES,
   DEFAULT_TAB_RPC_TIMEOUT_MS,
+  extractTabRpcReplicaDelta,
   TAB_RPC_CHANNEL_PREFIX,
   type BrowserTabRpcClientOptions,
   type BrowserTabRpcHostOptions,

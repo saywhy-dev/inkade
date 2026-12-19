@@ -10,10 +10,12 @@ import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import {
   applyConflictDocumentToReplicaAndSearch,
+  applyConflictServerEntityToReplica,
   applyConflictServerEntityToReplicaAndSearch,
   duplicateAsNewInTx,
   findPendingFollowupUpdate,
 } from "./conflict-resolution-helpers.ts";
+import { inferSyncEntityTypeFromOp } from "./alias-rewriter.ts";
 import {
   isConflictDuplicateProjected,
   projectConflictDuplicateRecord,
@@ -159,7 +161,7 @@ export async function resolveConflictKeepLocal(
           contentSha256: sha256Hex(localMarkdown),
           referencedAttachmentIds: mergedRefs,
         };
-      } else if (nextOp.op === "object.patch") {
+      } else if (nextOp.op === "object.patch" || nextOp.op === "object.lifecycle") {
         nextOp = {
           ...nextOp,
           expectedVersion: detail.serverVersion,
@@ -231,8 +233,10 @@ export async function resolveConflictAcceptServer(
             ? m.op.documentId === detailSnapshot.entityId
             : m.op.entityId === detailSnapshot.entityId),
       );
+      const targetEntityType = inferSyncEntityTypeFromOp(target.op);
       return {
         detail: detailSnapshot,
+        entityType: targetEntityType,
         blockedIds,
         preservedContentMarkdown,
         hasPendingAfterAccept,
@@ -240,6 +244,7 @@ export async function resolveConflictAcceptServer(
     });
     return {
       detail: res.detail,
+      entityType: res.entityType,
       blockedIds: res.blockedIds,
       preservedContentMarkdown: res.preservedContentMarkdown,
       hasPendingAfterAccept: res.hasPendingAfterAccept,
@@ -267,6 +272,15 @@ export async function resolveConflictAcceptServer(
         },
         appliedDoc.nowIso,
       );
+    } else if (appliedDoc.entityType !== "document") {
+      if (appliedDoc.detail.serverEntity) {
+        await applyConflictServerEntityToReplica(
+          ctx,
+          appliedDoc.entityType,
+          appliedDoc.detail,
+          appliedDoc.nowIso,
+        );
+      }
     } else if (appliedDoc.detail.serverEntity) {
       await applyConflictServerEntityToReplicaAndSearch(
         ctx,
@@ -320,8 +334,8 @@ export async function resolveConflictManualMerge(
         throw new Error(`Conflict mutation ${mutationId} not found`);
       }
       const conflictDetail = target.conflictDetail;
-      if (target.op.op === "object.patch") {
-        throw new Error("Manual merge is not supported for metadata/triage conflicts");
+      if (target.op.op === "object.patch" || target.op.op === "object.lifecycle") {
+        throw new Error("Manual merge is not supported for metadata/patch/lifecycle conflicts");
       }
       const followup =
         target.op.op === "prose.patch"

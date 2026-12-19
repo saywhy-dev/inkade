@@ -1127,4 +1127,137 @@ describe("Web V3.4b SQLite Worker + OPFS/CacheStorage physical wipe & failure pr
     expect(readPersistedGenerationFenceSync()?.retryPending).toBe(false);
     expect(sessionConnectivityStore.getState().syncPurgeError).toBeNull();
   });
+
+  it("Follower with pendingLocalDrafts runs purgeAndDispose stopping engine BEFORE TabRpc and still wipes all stores when engine.stop throws", async () => {
+    const { createRuntimePurgeHandle } = await import("./sync-runtime/runtime-methods.ts");
+    const order: string[] = [];
+    let stopCalls = 0;
+    let releaseCalls = 0;
+    let shouldFailStop = true;
+
+    const replicaStore = {
+      clearAll: () => {
+        order.push("replica.clearAll");
+        return Promise.resolve();
+      },
+    } as unknown as Parameters<typeof createRuntimePurgeHandle>[0]["replicaStore"];
+    const outboxStore = {
+      clearAll: () => {
+        order.push("outbox.clearAll");
+        return Promise.resolve();
+      },
+    } as unknown as Parameters<typeof createRuntimePurgeHandle>[0]["outboxStore"];
+    const searchIndex = {
+      clear: () => {
+        order.push("searchIndex.clear");
+        return Promise.resolve();
+      },
+    } as unknown as Parameters<typeof createRuntimePurgeHandle>[0]["searchIndex"];
+    const sqliteHandle = {
+      destroyPhysically: () => {
+        order.push("sqlite.destroyPhysically");
+        return Promise.resolve();
+      },
+    } as unknown as Parameters<typeof createRuntimePurgeHandle>[0]["sqliteHandle"];
+
+    const state = {
+      authAction: null,
+      domainMigration: null,
+      quotaDegradedLevel: 0 as const,
+      persistentStorage: null,
+      degradedState: {
+        degraded: false,
+        kind: null,
+        errorName: null,
+        errorMessage: null,
+        directOnlineFallback: false,
+      },
+      started: true,
+      disposed: false,
+    };
+
+    const handle = createRuntimePurgeHandle({
+      namespace: "ns_follower_purge_tdd",
+      embed: false,
+      writerGeneration: 1,
+      state,
+      engine: {
+        stop: () => {
+          stopCalls += 1;
+          order.push("engine.stop");
+          if (shouldFailStop) {
+            return Promise.reject(new Error("follower draft flush failed"));
+          }
+          return Promise.resolve();
+        },
+        flushLocalDraftsNow: () => Promise.resolve(),
+        syncNow: () => Promise.resolve(),
+        start: () => Promise.resolve(),
+        rebuildReplicaOnly: () => Promise.resolve(),
+        exportEscapeBundle: () => Promise.resolve({}),
+      } as unknown as Parameters<typeof createRuntimePurgeHandle>[0]["engine"],
+      leaderElector: {
+        release: () => {
+          releaseCalls += 1;
+          order.push("leaderElector.release");
+          return Promise.resolve();
+        },
+      },
+      replicaStore,
+      outboxStore,
+      searchIndex,
+      sqliteHandle,
+      tabRpcHost: {
+        stop: () => {
+          order.push("tabRpcHost.stop");
+          return Promise.resolve();
+        },
+      } as unknown as Parameters<typeof createRuntimePurgeHandle>[0]["tabRpcHost"],
+      tabRpcClient: {
+        close: () => {
+          order.push("tabRpcClient.close");
+          return Promise.resolve();
+        },
+      } as unknown as Parameters<typeof createRuntimePurgeHandle>[0]["tabRpcClient"],
+      unregisterDiagnostics: () => undefined,
+      removeListeners: () => undefined,
+      unsubscribeEngine: () => undefined,
+      clearListeners: () => undefined,
+      closeStores: () => {
+        order.push("closeStores");
+        return Promise.resolve();
+      },
+      disposeSearch: () => {
+        order.push("disposeSearch");
+      },
+    });
+
+    // First attempt: engine.stop rejects -> TabRpc STILL stops after engine.stop, AND all local wipe steps still run
+    let firstPurgeErr: unknown = null;
+    try {
+      await handle.purgeAndDispose();
+    } catch (err) {
+      firstPurgeErr = err;
+    }
+    expect(firstPurgeErr).toBeInstanceOf(Error);
+    expect((firstPurgeErr as Error).message).toMatch(/follower draft flush failed/);
+    expect(order.indexOf("engine.stop")).toBeLessThan(order.indexOf("tabRpcHost.stop"));
+    expect(order.indexOf("engine.stop")).toBeLessThan(order.indexOf("tabRpcClient.close"));
+    expect(order).toContain("replica.clearAll");
+    expect(order).toContain("outbox.clearAll");
+    expect(order).toContain("searchIndex.clear");
+    expect(order).toContain("sqlite.destroyPhysically");
+    expect(order).toContain("closeStores");
+    expect(order).toContain("disposeSearch");
+    expect(state.disposed).toBe(false);
+    expect(releaseCalls).toBe(1);
+
+    // Retry succeeds and re-runs engine.stop instead of skipping because of premature disposed=true
+    shouldFailStop = false;
+    order.length = 0;
+    await handle.purgeAndDispose();
+    expect(stopCalls).toBe(2);
+    expect(order.indexOf("engine.stop")).toBeLessThan(order.indexOf("tabRpcClient.close"));
+    expect(state.disposed).toBe(true);
+  });
 });

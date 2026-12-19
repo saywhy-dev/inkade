@@ -9,11 +9,11 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useInkadeClient,
   useInkadeDocuments,
   useInkadeProject,
   useInkadeSpaces,
   useInkadeTasks,
+  useLocalFirstCreateDocument,
   useLocalFirstEntityLinkMutations,
   useLocalFirstProjectMutations,
 } from "@inkade/sdk/react";
@@ -146,13 +146,13 @@ function ProjectCampaignHeader({
 }
 
 function useCreateProjectMainDocument({
-  client,
+  createDocumentMutation,
   linkMutations,
   navigation,
   projectMutations,
   t,
 }: {
-  readonly client: ReturnType<typeof useInkadeClient>;
+  readonly createDocumentMutation: ReturnType<typeof useLocalFirstCreateDocument>;
   readonly linkMutations: ReturnType<typeof useLocalFirstEntityLinkMutations>;
   readonly navigation: ReturnType<typeof useAppNavigation>;
   readonly projectMutations: ReturnType<typeof useLocalFirstProjectMutations>;
@@ -163,7 +163,7 @@ function useCreateProjectMainDocument({
     setCreatingMainDoc(true);
     try {
       const documentId = await createAndBindProjectMainDocument(project, t("common.untitled"), {
-        createDocument: (input) => client.documents.create(input),
+        createDocument: async (input) => (await createDocumentMutation.mutateAsync(input)).document,
         updateProject: (patch) =>
           projectMutations.update.mutateAsync({ projectId: project.id, patch, baseVersion: project.version }),
         linkDocument: (createdId) =>
@@ -276,7 +276,7 @@ export function ProjectDetailView({
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
   const isReadOnly = useReadOnlyMode();
-  const client = useInkadeClient();
+  const createDocumentMutation = useLocalFirstCreateDocument();
   const projectMutations = useLocalFirstProjectMutations();
   const linkMutations = useLocalFirstEntityLinkMutations();
   const { project, projectQuery, space, spaceArticles } = useProjectCampaignData(projectId);
@@ -314,7 +314,7 @@ export function ProjectDetailView({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
   const { createMainDocument, creatingMainDoc } = useCreateProjectMainDocument({
-    client,
+    createDocumentMutation,
     linkMutations,
     navigation,
     projectMutations,

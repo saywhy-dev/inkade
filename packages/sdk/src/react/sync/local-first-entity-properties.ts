@@ -8,6 +8,7 @@ import {
   asSpaceId,
   createClientDeterministicId,
   ID_PREFIXES,
+  isCustomEntityType,
   isPlainRecord,
   normalizeTagKey,
   type AttachEntityTagInput,
@@ -30,12 +31,13 @@ import {
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
-import {
-  applyOptimisticAttachmentBindToReplicaAndCaches,
-  removeOptimisticAttachmentBindFromReplicaAndCaches,
-} from "../replica/replica-cache-sync.ts";
+import { syncNonDocCachesFromReplica } from "../replica/replica-cache-sync.ts";
 import { requireInkadeClient } from "../replica/replica-fallback.ts";
-import { buildReplicaEntityRecord, toReplicaSyncEntityType } from "../replica/replica-readers.ts";
+import {
+  buildReplicaEntityRecord,
+  readReplicaObjectBlobs,
+  toReplicaSyncEntityType,
+} from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import { resolveWorkspaceId } from "./sync-hook-helpers.ts";
 
@@ -130,27 +132,33 @@ async function runAttachTag(
     createdAt: nowIso,
     deletedAt: null,
   };
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_tag",
-    action: "attach",
-    entityId: tagId,
-    spaceId,
-    targetType: vars.entityType,
-    targetId: vars.entityId,
-    tagKey: tagRecord.tagKey,
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "relation.mutate",
+      relation: "entity_tag",
+      action: "attach",
+      entityId: tagId,
+      spaceId,
+      targetType: vars.entityType,
+      targetId: vars.entityId,
+      tagKey: tagRecord.tagKey,
+    },
+    ...(replicaStore
+      ? {
+          projection: {
+            puts: [
+              buildReplicaEntityRecord("entity_tag", tagId, tagRecord, {
+                spaceId,
+                scopeRootType: syncRootType,
+                scopeRootId: vars.entityId,
+                version: null,
+                updatedAt: nowIso,
+              }),
+            ],
+          },
+        }
+      : {}),
   });
-  if (replicaStore) {
-    await replicaStore.applyEntriesMonotonic([
-      buildReplicaEntityRecord("entity_tag", tagId, tagRecord, {
-        spaceId,
-        scopeRootType: syncRootType,
-        scopeRootId: vars.entityId,
-        version: null,
-        updatedAt: nowIso,
-      }),
-    ]);
-  }
   return { mutationId: record.mutationId };
 }
 
@@ -178,18 +186,20 @@ async function runDetachTag(
     if (found) matchedId = found.entityId as EntityTagId;
   }
   const targetIdForOp = matchedId ?? createClientDeterministicId(ID_PREFIXES.entityTag);
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_tag",
-    action: "detach",
-    entityId: targetIdForOp,
-    targetType: vars.entityType,
-    targetId: vars.entityId,
-    tagKey: normalized,
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "relation.mutate",
+      relation: "entity_tag",
+      action: "detach",
+      entityId: targetIdForOp,
+      targetType: vars.entityType,
+      targetId: vars.entityId,
+      tagKey: normalized,
+    },
+    ...(replicaStore && matchedId
+      ? { projection: { deletes: [{ entityType: "entity_tag", entityId: matchedId }] } }
+      : {}),
   });
-  if (replicaStore && matchedId) {
-    await replicaStore.deleteEntity("entity_tag", matchedId);
-  }
   return { mutationId: record.mutationId };
 }
 
@@ -231,25 +241,58 @@ async function runBindAttachment(
     createdAt: nowIso,
     deletedAt: null,
   };
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "object_blob",
-    action: "bind",
-    entityId: bindingId,
-    blobId: vars.attachmentId,
-    targetType: vars.input.entityType,
-    targetId: vars.input.entityId,
-    role,
+  const scopeRootType =
+    syncRootType === "document" ||
+    syncRootType === "task" ||
+    syncRootType === "project" ||
+    (syncRootType !== null && isCustomEntityType(syncRootType))
+      ? syncRootType
+      : null;
+  const hasMeta =
+    replicaStore && vars.attachment
+      ? Boolean(await replicaStore.getEntity("attachment_meta", vars.attachment.id))
+      : true;
+  const projectionPuts = replicaStore
+    ? [
+        buildReplicaEntityRecord("object_blob", bindingId, blobRecord, {
+          spaceId,
+          scopeRootType,
+          scopeRootId: scopeRootType ? blobRecord.objectId : null,
+          version: null,
+          updatedAt: nowIso,
+        }),
+        ...(!hasMeta && vars.attachment
+          ? [
+              buildReplicaEntityRecord("attachment_meta", vars.attachment.id, vars.attachment, {
+                spaceId,
+                scopeRootType: null,
+                scopeRootId: null,
+                version: 1,
+                updatedAt: nowIso,
+              }),
+            ]
+          : []),
+      ]
+    : [];
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "relation.mutate",
+      relation: "object_blob",
+      action: "bind",
+      entityId: bindingId,
+      blobId: vars.attachmentId,
+      targetType: vars.input.entityType,
+      targetId: vars.input.entityId,
+      role,
+    },
+    ...(projectionPuts.length > 0 ? { projection: { puts: projectionPuts } } : {}),
   });
   if (replicaStore) {
-    await applyOptimisticAttachmentBindToReplicaAndCaches({
-      queryClient: deps.queryClient,
+    await syncNonDocCachesFromReplica(
+      deps.queryClient,
       replicaStore,
-      binding: blobRecord,
-      spaceId,
-      nowIso,
-      attachment: vars.attachment,
-    });
+      new Set(["object_blob", "attachment_meta"]),
+    );
   }
   return { mutationId: record.mutationId };
 }
@@ -286,26 +329,38 @@ async function runUnbindAttachment(
     );
     if (matched) resolvedMatchedId = matched.entityId as EntityAttachmentId;
   }
-  const resolvedBindingId =
-    resolvedMatchedId ?? createClientDeterministicId(ID_PREFIXES.entityAttachment);
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "object_blob",
-    action: "unbind",
-    entityId: resolvedBindingId,
-    blobId: vars.attachmentId,
-    targetType: vars.input.entityType,
-    targetId: vars.input.entityId,
-  });
-  if (replicaStore) {
-    await removeOptimisticAttachmentBindFromReplicaAndCaches({
-      queryClient: deps.queryClient,
-      replicaStore,
+  if (replicaStore && !resolvedMatchedId) {
+    const existingBindings = await readReplicaObjectBlobs(replicaStore, {
       blobId: vars.attachmentId,
       objectType: vars.input.entityType,
       objectId: vars.input.entityId,
-      explicitId: resolvedMatchedId,
     });
+    if (existingBindings[0]) {
+      resolvedMatchedId = existingBindings[0].id;
+    }
+  }
+  const resolvedBindingId =
+    resolvedMatchedId ?? createClientDeterministicId(ID_PREFIXES.entityAttachment);
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "relation.mutate",
+      relation: "object_blob",
+      action: "unbind",
+      entityId: resolvedBindingId,
+      blobId: vars.attachmentId,
+      targetType: vars.input.entityType,
+      targetId: vars.input.entityId,
+    },
+    ...(replicaStore && resolvedMatchedId
+      ? { projection: { deletes: [{ entityType: "object_blob", entityId: resolvedMatchedId }] } }
+      : {}),
+  });
+  if (replicaStore) {
+    await syncNonDocCachesFromReplica(
+      deps.queryClient,
+      replicaStore,
+      new Set(["object_blob", "attachment_meta"]),
+    );
   }
   return { mutationId: record.mutationId };
 }
@@ -340,27 +395,33 @@ async function runUpsertPropertySchema(
     schemaVersion: 1,
     updatedAt: nowIso,
   };
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_property_schema",
-    action: "upsert",
-    entityId: schemaId,
-    entityType: schema.entityType,
-    scopeType: schema.scopeType,
-    scopeId: schema.scopeId,
-    fields: vars.input.fields,
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "relation.mutate",
+      relation: "entity_property_schema",
+      action: "upsert",
+      entityId: schemaId,
+      entityType: schema.entityType,
+      scopeType: schema.scopeType,
+      scopeId: schema.scopeId,
+      fields: vars.input.fields,
+    },
+    ...(replicaStore
+      ? {
+          projection: {
+            puts: [
+              buildReplicaEntityRecord("entity_property_schema", schemaId, schema, {
+                spaceId: schema.spaceId,
+                scopeRootType: toReplicaSyncEntityType(schema.scopeType),
+                scopeRootId: schema.scopeId ?? workspaceId,
+                version: schema.schemaVersion,
+                updatedAt: nowIso,
+              }),
+            ],
+          },
+        }
+      : {}),
   });
-  if (replicaStore) {
-    await replicaStore.applyEntriesMonotonic([
-      buildReplicaEntityRecord("entity_property_schema", schemaId, schema, {
-        spaceId: schema.spaceId,
-        scopeRootType: toReplicaSyncEntityType(schema.scopeType),
-        scopeRootId: schema.scopeId ?? workspaceId,
-        version: schema.schemaVersion,
-        updatedAt: nowIso,
-      }),
-    ]);
-  }
   return { schema, mutationId: record.mutationId };
 }
 
@@ -373,13 +434,22 @@ async function runDeletePropertySchema(
     await Promise.all(inkadeInvalidations.propertySchemaChanged(deps.queryClient));
     return { mutationId: null };
   }
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_property_schema",
-    action: "delete",
-    entityId: schemaId,
+  const replicaStore = deps.syncCtx.replicaStore;
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "relation.mutate",
+      relation: "entity_property_schema",
+      action: "delete",
+      entityId: schemaId,
+    },
+    ...(replicaStore
+      ? {
+          projection: {
+            deletes: [{ entityType: "entity_property_schema", entityId: schemaId }],
+          },
+        }
+      : {}),
   });
-  await deps.syncCtx.replicaStore?.deleteEntity("entity_property_schema", schemaId);
   return { mutationId: record.mutationId };
 }
 

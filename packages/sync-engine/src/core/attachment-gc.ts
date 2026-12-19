@@ -158,6 +158,42 @@ export class AttachmentSyncManager {
     return { uploadedIds, deferredIds, orphanedIds };
   }
 
+  private async tryDeleteExpiredBlob(
+    attachmentId: AttachmentId,
+    onAttachmentEvicted: RunOrphanBlobGcOptions["onAttachmentEvicted"],
+  ): Promise<boolean> {
+    try {
+      await this.deps.outboxStore.deletePendingBlob(attachmentId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await this.deps.outboxStore
+        .appendDiagnostic({
+          id: `gc_del_err_${attachmentId}_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          level: "warn",
+          phase: "gc",
+          message: `Failed to delete expired blob ${attachmentId}: ${message}`,
+        })
+        .catch(() => undefined);
+      return false;
+    }
+    try {
+      await onAttachmentEvicted?.(attachmentId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await this.deps.outboxStore
+        .appendDiagnostic({
+          id: `gc_evict_cb_err_${attachmentId}_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          level: "warn",
+          phase: "gc",
+          message: `Failed to notify eviction callback for blob ${attachmentId}: ${message}`,
+        })
+        .catch(() => undefined);
+    }
+    return true;
+  }
+
   async runOrphanBlobGc(options: RunOrphanBlobGcOptions): Promise<OrphanBlobGcResult> {
     const graceMs = options.graceMs ?? DEFAULT_ORPHAN_BLOB_GRACE_MS;
     const nowIso = new Date(options.nowMs).toISOString();
@@ -180,9 +216,9 @@ export class AttachmentSyncManager {
         const createdExpired = Number.isFinite(createdAtMs) && options.nowMs - createdAtMs >= graceMs;
         const orphanExpired = Number.isFinite(orphanAtMs) && options.nowMs - orphanAtMs >= graceMs;
         if (createdExpired || orphanExpired) {
-          await this.deps.outboxStore.deletePendingBlob(summary.attachmentId);
-          await onAttachmentEvicted?.(summary.attachmentId);
-          deletedCount += 1;
+          if (await this.tryDeleteExpiredBlob(summary.attachmentId, onAttachmentEvicted)) {
+            deletedCount += 1;
+          }
         }
         continue;
       }
@@ -231,9 +267,9 @@ export class AttachmentSyncManager {
 
       const orphanedAtMs = Date.parse(summary.orphanedAt);
       if (Number.isFinite(orphanedAtMs) && options.nowMs - orphanedAtMs >= graceMs) {
-        await this.deps.outboxStore.deletePendingBlob(summary.attachmentId);
-        await onAttachmentEvicted?.(summary.attachmentId);
-        deletedCount += 1;
+        if (await this.tryDeleteExpiredBlob(summary.attachmentId, onAttachmentEvicted)) {
+          deletedCount += 1;
+        }
       }
     }
 

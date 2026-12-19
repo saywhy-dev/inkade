@@ -495,10 +495,10 @@ describe("Wave 1 SDK correctness regressions", () => {
     ).toBe(1);
   });
 
-  test("M-P1-07 / MA4-04: enqueueMutation failure leaves zero optimistic entries in replica or cache", async () => {
+  test("M-P1-07 / MA4-04: enqueueMutationWithProjection failure leaves zero optimistic entries in replica or cache", async () => {
     const replica = new MemoryReplicaStore("sdk_enqueue_fail");
     const { engine, outboxStore } = createOfflineEngine("sdk_enqueue_fail", replica);
-    engine.enqueueMutation = () =>
+    engine.enqueueMutationWithProjection = () =>
       Promise.reject(new Error("SESSION_EXPIRED"));
 
     const qc = makeQueryClient();

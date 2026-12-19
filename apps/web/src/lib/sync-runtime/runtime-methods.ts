@@ -400,6 +400,7 @@ export function createWebSyncEngine(args: {
   readonly options: CreateWebSyncRuntimeOptions;
   readonly replicaStore: LocalReplicaStore;
   readonly outboxStore: LocalOutboxStore;
+  readonly runAtomicWriteTx?: SyncEngineOptions["runAtomicWriteTx"];
   readonly leaderElector: LeaderElector;
   readonly searchIndex: SyncSearchIndex;
   readonly state: RuntimeMutableState;
@@ -414,6 +415,7 @@ export function createWebSyncEngine(args: {
     options,
     replicaStore,
     outboxStore,
+    runAtomicWriteTx,
     leaderElector,
     searchIndex,
     state,
@@ -426,6 +428,7 @@ export function createWebSyncEngine(args: {
     namespace,
     replicaStore,
     outboxStore,
+    ...(runAtomicWriteTx !== undefined ? { runAtomicWriteTx } : {}),
     transport: createSdkSyncTransport(options.client),
     leaderElector,
     searchIndex,
@@ -499,42 +502,90 @@ export function createRuntimePurgeHandle(args: {
 }): ActiveWebSyncRuntimeHandle {
   let frozenForSessionExit = false;
   let resumeEngineAfterGuard = false;
-  const teardownSurface = async (
+  let listenersDetached = false;
+  let engineStopSucceeded = false;
+  let discardDraftsOnStop = false;
+  let replicaCleared = false;
+  let outboxCleared = false;
+  let searchCleared = false;
+  let physicallyDestroyed = false;
+  let storesClosed = false;
+  let searchDisposed = false;
+  let swCachePurged = false;
+  const stopTabRpc = async (
     recordStepError: (label: string, error: unknown) => void,
-    catchEngineStop: boolean,
   ): Promise<void> => {
-    if (args.state.disposed) return;
-    args.state.disposed = true;
-    args.unregisterDiagnostics();
-    args.removeListeners();
-    args.unsubscribeEngine();
     if (args.tabRpcHost) {
-      await args.tabRpcHost.stop().catch((err: unknown) => recordStepError("tabRpcHost.stop", err));
+      await args.tabRpcHost
+        .stop()
+        .catch((err: unknown) => recordStepError("tabRpcHost.stop", err));
     }
     if (args.tabRpcClient) {
       await args.tabRpcClient
         .close()
         .catch((err: unknown) => recordStepError("tabRpcClient.close", err));
     }
-    if (args.state.started) {
-      if (catchEngineStop) {
-        await args.engine.stop().catch(async (err: unknown) => {
-          recordStepError("engine.stop", err);
-          await args.leaderElector
-            .release()
-            .catch((relErr: unknown) => recordStepError("leaderElector.release", relErr));
-        });
+  };
+  const stopEngineOrReleaseLeader = async (
+    recordStepError: (label: string, error: unknown) => void,
+    discardDraftsOnFailure: boolean,
+  ): Promise<boolean> => {
+    if (engineStopSucceeded) return true;
+    try {
+      if (args.state.started) {
+        await args.engine.stop(
+          discardDraftsOnStop
+            ? { discardLocalDrafts: true, skipStateRefresh: storesClosed }
+            : undefined,
+        );
       } else {
-        await args.engine.stop();
+        await args.leaderElector.release();
       }
-    } else if (catchEngineStop) {
-      await args.leaderElector
-        .release()
-        .catch((relErr: unknown) => recordStepError("leaderElector.release", relErr));
-    } else {
-      await args.leaderElector.release();
+      engineStopSucceeded = true;
+      return true;
+    } catch (err: unknown) {
+      if (args.state.started) {
+        recordStepError("engine.stop", err);
+        if (discardDraftsOnFailure) {
+          // Once irreversible purge has started and normal draft flushing failed (e.g. follower
+          // lost its leader/RPC channel), drop buffered drafts so a retry does not loop forever
+          // against a closed BrowserTabRpcClient.
+          discardDraftsOnStop = true;
+          if (typeof args.engine.discardLocalDrafts === "function") {
+            args.engine.discardLocalDrafts();
+          }
+        }
+        await args.leaderElector
+          .release()
+          .catch((relErr: unknown) => recordStepError("leaderElector.release", relErr));
+      } else {
+        recordStepError("leaderElector.release", err);
+      }
+      return false;
     }
-    args.clearListeners();
+  };
+  const teardownSurface = async (
+    recordStepError: (label: string, error: unknown) => void,
+    discardDraftsOnFailure: boolean,
+  ): Promise<void> => {
+    if (args.state.disposed) return;
+    if (!listenersDetached) {
+      listenersDetached = true;
+      args.unregisterDiagnostics();
+      args.removeListeners();
+      args.unsubscribeEngine();
+    }
+    let stoppedCleanly = false;
+    try {
+      // Stop the engine BEFORE tearing down Tab RPC so Follower pendingLocalDrafts flush cleanly.
+      stoppedCleanly = await stopEngineOrReleaseLeader(recordStepError, discardDraftsOnFailure);
+    } finally {
+      await stopTabRpc(recordStepError);
+    }
+    if (stoppedCleanly) {
+      args.state.disposed = true;
+      args.clearListeners();
+    }
   };
   return {
     namespace: args.namespace,
@@ -572,7 +623,7 @@ export function createRuntimePurgeHandle(args: {
       const recordStepError = (label: string, error: unknown): void => {
         cleanupErrors.push(`${label}: ${formatSyncLifecycleError(error)}`);
       };
-      await teardownSurface(recordStepError, true);
+      await teardownSurface(recordStepError, false);
       await args.closeStores().catch((err: unknown) => recordStepError("closeStores", err));
       args.disposeSearch();
       if (cleanupErrors.length > 0) {
@@ -583,34 +634,85 @@ export function createRuntimePurgeHandle(args: {
     },
     purgeAndDispose: async (): Promise<void> => {
       const cleanupErrors: string[] = [];
+      const logicalClearErrors: string[] = [];
       const recordStepError = (label: string, error: unknown): void => {
         cleanupErrors.push(`${label}: ${formatSyncLifecycleError(error)}`);
       };
-      await teardownSurface(recordStepError, false);
-      await Promise.all([
-        args.replicaStore.clearAll().catch((err: unknown) => recordStepError("replica.clearAll", err)),
-        args.outboxStore.clearAll().catch((err: unknown) => recordStepError("outbox.clearAll", err)),
-        args.searchIndex.clear().catch((err: unknown) => recordStepError("searchIndex.clear", err)),
-      ]);
-      if (!args.embed && args.sqliteHandle) {
+      const recordLogicalClearError = (label: string, error: unknown): void => {
+        logicalClearErrors.push(`${label}: ${formatSyncLifecycleError(error)}`);
+      };
+      await teardownSurface(recordStepError, true);
+      if (!storesClosed && !physicallyDestroyed) {
+        await Promise.all([
+          replicaCleared
+            ? Promise.resolve()
+            : args.replicaStore
+                .clearAll()
+                .then(() => {
+                  replicaCleared = true;
+                })
+                .catch((err: unknown) => recordLogicalClearError("replica.clearAll", err)),
+          outboxCleared
+            ? Promise.resolve()
+            : args.outboxStore
+                .clearAll()
+                .then(() => {
+                  outboxCleared = true;
+                })
+                .catch((err: unknown) => recordLogicalClearError("outbox.clearAll", err)),
+          searchCleared
+            ? Promise.resolve()
+            : args.searchIndex
+                .clear()
+                .then(() => {
+                  searchCleared = true;
+                })
+                .catch((err: unknown) => recordLogicalClearError("searchIndex.clear", err)),
+        ]);
+      }
+      if (!args.embed && args.sqliteHandle && !physicallyDestroyed) {
         // Destroy via the live Worker BEFORE closeStores() terminates it so OPFSCoopSyncVFS closes
         // SyncAccessHandles and removes files in-worker without racing worker.terminate().
         await args.sqliteHandle
           .destroyPhysically(args.writerGeneration)
+          .then(() => {
+            physicallyDestroyed = true;
+          })
           .catch((err: unknown) => recordStepError("sqlite.destroyPhysically", err));
       }
-      await args.closeStores().catch((err: unknown) => recordStepError("closeStores", err));
-      args.disposeSearch();
+      if (!storesClosed) {
+        await args
+          .closeStores()
+          .then(() => {
+            storesClosed = true;
+          })
+          .catch((err: unknown) => recordStepError("closeStores", err));
+      }
+      if (!searchDisposed) {
+        searchDisposed = true;
+        args.disposeSearch();
+      }
       if (!args.embed) {
-        if (!args.sqliteHandle) {
+        if (!args.sqliteHandle && !physicallyDestroyed) {
           await deleteNamespaceStoragePhysicallyWeb({
             namespace: args.namespace,
             sessionGeneration: args.writerGeneration,
-          }).catch((err: unknown) => recordStepError("destroyBrowserNamespaceStorage", err));
+          })
+            .then(() => {
+              physicallyDestroyed = true;
+            })
+            .catch((err: unknown) => recordStepError("destroyBrowserNamespaceStorage", err));
         }
-        await purgeSwAttachmentCache(args.namespace).catch((err: unknown) =>
-          recordStepError("purgeSwAttachmentCache", err),
-        );
+        if (!swCachePurged) {
+          await purgeSwAttachmentCache(args.namespace)
+            .then(() => {
+              swCachePurged = true;
+            })
+            .catch((err: unknown) => recordStepError("purgeSwAttachmentCache", err));
+        }
+      }
+      if (!physicallyDestroyed && logicalClearErrors.length > 0) {
+        cleanupErrors.push(...logicalClearErrors);
       }
       if (cleanupErrors.length > 0) {
         throw new Error(cleanupErrors.join("; "));

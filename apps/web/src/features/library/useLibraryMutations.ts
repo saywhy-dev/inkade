@@ -12,17 +12,13 @@ import type {
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
-  useInkadeClient,
   useInkadeMutation,
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import {
-  isDocumentVersionConflict,
-  recoverFromDocumentVersionConflict,
-} from "../shell/document-version-guard.ts";
+import { isDocumentVersionConflict } from "../shell/document-version-guard.ts";
 import { enqueueLibraryDocumentWrite } from "./hooks/library-doc-write-queue.ts";
 import {
   applyTagChanges,
@@ -32,7 +28,7 @@ import {
   writeCachedLibrarySnapshot,
 } from "./hooks/library-inline-snapshots.ts";
 import { writeLibraryPropertiesInline } from "./hooks/library-inline-writes.ts";
-import { buildTagsDiffPatch, runOnlineWithLocalFirstFallback } from "../shared/mutation-helpers.ts";
+import { useLocalFirstSavedViewMutations } from "../shared/local-first-saved-view.ts";
 import { useLibraryBulkMutations } from "./hooks/useLibraryBulkMutations.ts";
 
 export interface UseLibraryMutationsOptions {
@@ -64,30 +60,33 @@ function useSaveViewLayoutMutation(options: UseLibraryMutationsOptions) {
     currentColumnWidths,
     currentSortRules,
   } = options;
+  const savedViewMutations = useLocalFirstSavedViewMutations();
 
   return useInkadeMutation<SavedView | null, void>(
     {
-      mutationFn: async (client) => {
+      mutationFn: async () => {
         if (!activeSavedView) return null;
-        return client.savedViews.update(activeSavedView.id, {
-          filter: currentViewFilterSnapshot,
-          ...(currentDisplayMode !== undefined ? { displayMode: currentDisplayMode } : {}),
-          ...(currentGroupByField !== undefined ? { groupByField: currentGroupByField } : {}),
-          ...(currentVisibleColumns !== undefined
-            ? { visibleColumns: currentVisibleColumns ? [...currentVisibleColumns] : null }
-            : {}),
-          ...(currentColumnWidths !== undefined
-            ? { columnWidths: currentColumnWidths ? { ...currentColumnWidths } : null }
-            : {}),
-          ...(currentSortRules !== undefined
-            ? { sortRules: currentSortRules ? [...currentSortRules] : null }
-            : {}),
+        return savedViewMutations.update.mutateAsync({
+          view: activeSavedView,
+          patch: {
+            filter: currentViewFilterSnapshot,
+            ...(currentDisplayMode !== undefined ? { displayMode: currentDisplayMode } : {}),
+            ...(currentGroupByField !== undefined ? { groupByField: currentGroupByField } : {}),
+            ...(currentVisibleColumns !== undefined
+              ? { visibleColumns: currentVisibleColumns ? [...currentVisibleColumns] : null }
+              : {}),
+            ...(currentColumnWidths !== undefined
+              ? { columnWidths: currentColumnWidths ? { ...currentColumnWidths } : null }
+              : {}),
+            ...(currentSortRules !== undefined
+              ? { sortRules: currentSortRules ? [...currentSortRules] : null }
+              : {}),
+          },
         });
       },
-      onSuccessInvalidate: ({ data, queryClient }) =>
-        data ? inkadeInvalidations.savedViewChanged(queryClient) : [],
     },
     {
+      networkMode: "always",
       onSuccess: (updated) => {
         if (updated) inkadeNotifier.success(t("library.viewLayoutSaved"), updated.name);
       },
@@ -122,24 +121,26 @@ function useLibraryQuickCoreMutations(
     }
   >(
     {
-      mutationFn: (client, { docId, changes }) =>
+      mutationFn: (_client, { docId, changes }) =>
         writeLibraryPropertiesInline({
-          client,
           docId,
           changes,
           queryClient,
-          engine: syncCtx?.engine,
           localPatchMeta: (input) => localPatchMeta.mutateAsync(input),
           fallback: inlineFallback(docId),
         }),
       onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
+        syncCtx?.engine
+          ? []
+          : inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
     },
     {
       networkMode: "always",
       onSuccess: () => inkadeNotifier.success(t("library.quickEditCellSaved")),
       onError: (err, variables) => {
-        void inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId });
+        if (!syncCtx?.engine) {
+          void inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId });
+        }
         inkadeNotifier.error(t("library.quickEditCellFailed"), err);
       },
     },
@@ -150,14 +151,10 @@ function useLibraryQuickCoreMutations(
     { readonly docId: DocumentId; readonly pinned: boolean }
   >(
     {
-      mutationFn: (client, { docId, pinned }) =>
+      mutationFn: (_client, { docId, pinned }) =>
         enqueueLibraryDocumentWrite(docId, async ({ isLatestQueuedWrite }) => {
-          const updated = await runOnlineWithLocalFirstFallback<DocumentRecord | null>({
-            engine: syncCtx?.engine,
-            runOnline: () => client.documents.update(docId, { pinned }),
-            runLocalFirst: async () =>
-              (await localPatchMeta.mutateAsync({ documentId: docId, pinned })).document,
-          });
+          const updated = (await localPatchMeta.mutateAsync({ documentId: docId, pinned }))
+            .document;
           if (updated) {
             writeCachedLibraryDocumentUpdate(queryClient, updated, {
               versionOnly: !isLatestQueuedWrite(),
@@ -166,7 +163,9 @@ function useLibraryQuickCoreMutations(
           return updated;
         }),
       onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
+        syncCtx?.engine
+          ? []
+          : inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
     },
     {
       networkMode: "always",
@@ -180,15 +179,11 @@ function useLibraryQuickCoreMutations(
     { readonly docId: DocumentId; readonly spaceId: SpaceId }
   >(
     {
-      mutationFn: (client, { docId, spaceId: targetSpaceId }) =>
+      mutationFn: (_client, { docId, spaceId: targetSpaceId }) =>
         enqueueLibraryDocumentWrite(docId, async ({ isLatestQueuedWrite }) => {
-          const updated = await runOnlineWithLocalFirstFallback<DocumentRecord | null>({
-            engine: syncCtx?.engine,
-            runOnline: () => client.documents.update(docId, { spaceId: targetSpaceId }),
-            runLocalFirst: async () =>
-              (await localPatchMeta.mutateAsync({ documentId: docId, spaceId: targetSpaceId }))
-                .document,
-          });
+          const updated = (
+            await localPatchMeta.mutateAsync({ documentId: docId, spaceId: targetSpaceId })
+          ).document;
           if (updated) {
             writeCachedLibraryDocumentUpdate(queryClient, updated, {
               versionOnly: !isLatestQueuedWrite(),
@@ -197,7 +192,9 @@ function useLibraryQuickCoreMutations(
           return updated;
         }),
       onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
+        syncCtx?.engine
+          ? []
+          : inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
     },
     {
       networkMode: "always",
@@ -216,17 +213,12 @@ function useLibraryQuickTagAndPriorityMutations(
 ) {
   const syncCtx = useOptionalSyncEngine();
   const localPatchMeta = useLocalFirstPatchDocumentMeta();
-  const sdkClient = useInkadeClient();
   const queryClient = useQueryClient();
 
-  const recoverLibraryConflict = async (docId: DocumentId, err: unknown): Promise<boolean> => {
+  const reportLibraryConflict = (err: unknown): boolean => {
     if (!isDocumentVersionConflict(err)) return false;
-    await recoverFromDocumentVersionConflict({
-      queryClient,
-      documentId: docId,
-      t,
-      fetchLatest: () => sdkClient.documents.get(docId),
-    });
+    // local-first-document-meta already converged cache to authoritative server doc on 409.
+    inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
     return true;
   };
 
@@ -240,7 +232,7 @@ function useLibraryQuickTagAndPriorityMutations(
     }
   >(
     {
-      mutationFn: (client, { docId, addTags, removeTags }) => {
+      mutationFn: (_client, { docId, addTags, removeTags }) => {
         const tagChange = { addTags, removeTags };
         const fallbackDoc = allDocs.find((d) => d.id === docId);
         const base = readFreshestLibrarySnapshot(queryClient, docId, {
@@ -253,31 +245,19 @@ function useLibraryQuickTagAndPriorityMutations(
           tags: applyTagChanges(base.tags, tagChange),
         });
         return enqueueLibraryDocumentWrite(docId, async ({ isLatestQueuedWrite }) => {
-          const fresh = readFreshestLibrarySnapshot(queryClient, docId, base);
-          const tags = applyTagChanges(fresh.tags, tagChange);
           const expectedVersion = readFreshestLibraryVersion(
             queryClient,
             docId,
             fallbackDoc?.version,
           );
-          const updated = await runOnlineWithLocalFirstFallback<DocumentRecord | null>({
-            engine: syncCtx?.engine,
-            runOnline: () =>
-              client.documents.update(docId, {
-                tags,
-                ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-              }),
-            runLocalFirst: async () => {
-              const diff = buildTagsDiffPatch(fresh.tags, tags);
-              return (
-                await localPatchMeta.mutateAsync({
-                  documentId: docId,
-                  ...diff,
-                  ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-                })
-              ).document;
-            },
-          });
+          const updated = (
+            await localPatchMeta.mutateAsync({
+              documentId: docId,
+              ...(addTags !== undefined ? { addTags } : {}),
+              ...(removeTags !== undefined ? { removeTags } : {}),
+              ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+            })
+          ).document;
           if (updated) {
             writeCachedLibraryDocumentUpdate(queryClient, updated, {
               versionOnly: !isLatestQueuedWrite(),
@@ -287,14 +267,18 @@ function useLibraryQuickTagAndPriorityMutations(
         });
       },
       onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
+        syncCtx?.engine
+          ? []
+          : inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
     },
     {
       networkMode: "always",
       onSuccess: () => inkadeNotifier.success(t("library.tagsUpdatedToast")),
-      onError: async (err, variables) => {
-        void inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId });
-        if (await recoverLibraryConflict(variables.docId, err)) return;
+      onError: (err, variables) => {
+        if (!syncCtx?.engine) {
+          void inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId });
+        }
+        if (reportLibraryConflict(err)) return;
         inkadeNotifier.error(t("library.tagsUpdateFailed"), err);
       },
     },
@@ -305,18 +289,18 @@ function useLibraryQuickTagAndPriorityMutations(
     { readonly doc: DocumentSummary; readonly priority: TaskPriority }
   >(
     {
-      mutationFn: (client, { doc, priority }) =>
+      mutationFn: (_client, { doc, priority }) =>
         writeLibraryPropertiesInline({
-          client,
           docId: doc.id,
           changes: { priority: priority === "none" ? null : priority },
           queryClient,
-          engine: syncCtx?.engine,
           localPatchMeta: (input) => localPatchMeta.mutateAsync(input),
           fallback: { properties: doc.properties ?? {}, tags: doc.tags, version: doc.version },
         }),
       onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.doc.id }),
+        syncCtx?.engine
+          ? []
+          : inkadeInvalidations.documentChanged(queryClient, { documentId: variables.doc.id }),
     },
     {
       networkMode: "always",
@@ -324,8 +308,8 @@ function useLibraryQuickTagAndPriorityMutations(
         onClearPriorityEditor();
         inkadeNotifier.success(t("library.priorityUpdatedToast"));
       },
-      onError: async (err, variables) => {
-        if (await recoverLibraryConflict(variables.doc.id, err)) return;
+      onError: (err) => {
+        if (reportLibraryConflict(err)) return;
         inkadeNotifier.error(t("library.priorityUpdateFailed"), err);
       },
     },

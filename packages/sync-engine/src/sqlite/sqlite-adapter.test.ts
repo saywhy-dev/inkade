@@ -231,9 +231,7 @@ describe("Dual-Zone SQLite Schema & Self-Heal Isolation", () => {
       undefined,
       { lastSeq: 10, syncEpoch: "evt_epoch_1", bootstrapComplete: true, bootstrapPhase: "ready" },
     );
-    await replica.saveSearchIndexChunks("gen_1", 10, ["chunk_a", "chunk_b"]);
-
-    expect((await search.search("离线同步")).length).toBe(1);
+    expect((await search.searchEnriched("离线同步")).length).toBe(1);
     expect((await replica.listAllEntities()).length).toBe(1);
 
     // Self-heal reset ONLY Replica Zone
@@ -241,8 +239,7 @@ describe("Dual-Zone SQLite Schema & Self-Heal Isolation", () => {
 
     expect(await replica.getMeta()).toBeNull();
     expect(await replica.listAllEntities()).toEqual([]);
-    expect(await replica.loadSearchIndexChunks()).toBeNull();
-    expect(await search.search("离线同步")).toEqual([]);
+    expect(await search.searchEnriched("离线同步")).toEqual([]);
 
     // Outbox Zone must remain 100% intact (including dead-letter groupId & derivedFromMutationId)
     expect(await outbox.getMutation("mut_1")).toEqual(mutation);
@@ -409,17 +406,17 @@ describe("SqliteReplicaStore monotonicity, cascades, and checksum parity", () =>
       }),
     ]);
 
-    expect((await search.search("alpha_token")).length).toBe(1);
+    expect((await search.searchEnriched("alpha_token")).length).toBe(1);
     const docDeleted = await replica.deleteByRoot("document", "doc_a1");
     expect(docDeleted).toBe(2); // doc_a1 + nod_a1
     expect(await replica.getEntity("outline_node", "nod_a1")).toBeNull();
-    expect(await search.search("alpha_token")).toEqual([]);
-    expect((await search.search("second_doc_marker")).length).toBe(1);
+    expect(await search.searchEnriched("alpha_token")).toEqual([]);
+    expect((await search.searchEnriched("second_doc_marker")).length).toBe(1);
 
     const spaceDeleted = await replica.deleteByRoot("space", "spc_a");
     expect(spaceDeleted).toBe(2); // spc_a + doc_a2
-    expect(await search.search("second_doc_marker")).toEqual([]);
-    expect((await search.search("beta_token")).length).toBe(1);
+    expect(await search.searchEnriched("second_doc_marker")).toEqual([]);
+    expect((await search.searchEnriched("beta_token")).length).toBe(1);
 
     db.close();
   });
@@ -621,17 +618,17 @@ describe("SqliteFtsSearchIndex native FTS5 hybrid search", () => {
       }),
     ]);
 
-    expect((await search.search("离线同步")).map((h) => h.id)).toEqual([asDocumentId("doc_fts_1")]);
-    expect((await search.search("同步")).map((h) => h.id)).toEqual([asDocumentId("doc_fts_1")]);
-    expect((await search.search("useDocumentDraft")).map((h) => h.id)).toEqual([
+    expect((await search.searchEnriched("离线同步")).map((h) => h.id)).toEqual([asDocumentId("doc_fts_1")]);
+    expect((await search.searchEnriched("同步")).map((h) => h.id)).toEqual([asDocumentId("doc_fts_1")]);
+    expect((await search.searchEnriched("useDocumentDraft")).map((h) => h.id)).toEqual([
       asDocumentId("doc_fts_1"),
     ]);
-    expect((await search.search("sqlite_fts")).map((h) => h.id)).toEqual([
+    expect((await search.searchEnriched("sqlite_fts")).map((h) => h.id)).toEqual([
       asDocumentId("doc_fts_1"),
     ]);
 
     // "Draft" hits both doc_fts_1 (via camelCase split + title boost) and doc_fts_2 (body)
-    const draftHits = await search.search("Draft");
+    const draftHits = await search.searchEnriched("Draft");
     expect(draftHits.map((h) => h.id)).toEqual([
       asDocumentId("doc_fts_1"),
       asDocumentId("doc_fts_2"),
@@ -639,28 +636,20 @@ describe("SqliteFtsSearchIndex native FTS5 hybrid search", () => {
 
     // Space filtering
     expect(
-      (await search.search("Draft", { spaceIds: [asSpaceId("spc_2")] })).map((h) => h.id),
+      (await search.searchEnriched("Draft", { spaceIds: [asSpaceId("spc_2")] })).map((h) => h.id),
     ).toEqual([asDocumentId("doc_fts_2")]);
 
     // Adversarial FTS5 operator & punctuation queries must never throw syntax errors
-    expect(await search.search('C++ "foo-bar" OR (NOT baz*) AND title:hack NEAR/5 test')).toEqual([]);
-    expect(await search.search('*** "" () --- ...')).toEqual([]);
-    expect(await search.search("   ")).toEqual([]);
-
-    // Snapshot export/import roundtrip
-    const chunks = await search.exportChunks(512);
-    await search.clear();
-    expect((await search.getStats()).docCount).toBe(0);
-    await search.importChunks(chunks);
-    expect((await search.getStats()).docCount).toBe(2);
-    expect((await search.search("离线同步")).map((h) => h.id)).toEqual([asDocumentId("doc_fts_1")]);
+    expect(await search.searchEnriched('C++ "foo-bar" OR (NOT baz*) AND title:hack NEAR/5 test')).toEqual([]);
+    expect(await search.searchEnriched('*** "" () --- ...')).toEqual([]);
+    expect(await search.searchEnriched("   ")).toEqual([]);
 
     // AbortSignal rejection
     const controller = new AbortController();
     controller.abort();
     let abortErr: unknown = null;
     try {
-      await search.search("同步", { signal: controller.signal });
+      await search.searchEnriched("同步", { signal: controller.signal });
     } catch (err) {
       abortErr = err;
     }
@@ -697,6 +686,7 @@ describe("SqliteFtsSearchIndex native FTS5 hybrid search", () => {
 
     try {
       await initializeSqliteSyncSchema(spyExecutor);
+      const replica = new SqliteReplicaStore(spyExecutor);
       const search = new SqliteFtsSearchIndex(spyExecutor);
       const doc1 = {
         id: asDocumentId("doc_rowid_1"),
@@ -714,6 +704,10 @@ describe("SqliteFtsSearchIndex native FTS5 hybrid search", () => {
         contentText: "Keep keyword retained_marker_two",
         updatedAt: "2026-12-10T00:01:00.000Z",
       };
+      await replica.applyEntriesMonotonic([
+        makeDocEntity({ ...doc1, syncSeq: 1, version: 1 }),
+        makeDocEntity({ ...doc2, syncSeq: 2, version: 1 }),
+      ]);
       await search.upsertDocuments([doc1, doc2]);
 
       const mapCount1 = await spyExecutor.get<{ readonly cnt: number }>(
@@ -729,8 +723,8 @@ describe("SqliteFtsSearchIndex native FTS5 hybrid search", () => {
           updatedAt: "2026-12-10T00:02:00.000Z",
         },
       ]);
-      expect(await search.search("obsolete_marker_one")).toEqual([]);
-      expect((await search.search("fresh_marker_three")).map((h) => h.id)).toEqual([doc1.id]);
+      expect(await search.searchEnriched("obsolete_marker_one")).toEqual([]);
+      expect((await search.searchEnriched("fresh_marker_three")).map((h) => h.id)).toEqual([doc1.id]);
 
       // Delete doc1 -> FTS and rowid map drop identically
       await search.removeDocuments([doc1.id]);
@@ -801,12 +795,19 @@ describe("SqliteFtsSearchIndex native FTS5 hybrid search", () => {
       }
 
       // Legacy FTS row backfilled into rowid map -> clean deletion works without doc_id scan
+      await executor.run(
+        `INSERT INTO local_replica_entities (
+           entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+           sync_seq, version, updated_at, data_json
+         ) VALUES ('document:doc_legacy', 'document', 'doc_legacy', 'spc_1', 'document', 'doc_legacy', 1, 1, '2026-12-01T00:00:00.000Z', ?)`,
+        [JSON.stringify({ id: "doc_legacy", spaceId: "spc_1", title: "legacy_title", contentText: "legacy_body", tags: [] })],
+      );
       const search = new SqliteFtsSearchIndex(executor);
-      expect((await search.search("legacy_title")).map((h) => h.id)).toEqual([
+      expect((await search.searchEnriched("legacy_title")).map((h) => h.id)).toEqual([
         asDocumentId("doc_legacy"),
       ]);
       await search.removeDocuments([asDocumentId("doc_legacy")]);
-      expect(await search.search("legacy_title")).toEqual([]);
+      expect(await search.searchEnriched("legacy_title")).toEqual([]);
 
       // Drift paths 1-4 on SqliteReplicaStore
       const replica = new SqliteReplicaStore(executor, "ns_drift");

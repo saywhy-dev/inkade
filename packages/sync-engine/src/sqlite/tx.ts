@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core";
 import type {
   SqliteBatchResult,
   SqliteBatchStatement,
@@ -5,21 +6,41 @@ import type {
 } from "../types/index.ts";
 
 const executorMutexTails = new WeakMap<SqliteExecutor, Promise<void>>();
+const activeTxHandles = new WeakSet<SqliteExecutor>();
+
+function createTxScopedExecutorHandle(base: SqliteExecutor): SqliteExecutor {
+  const txHandle: SqliteExecutor = {
+    exec: (sql) => base.exec(sql),
+    run: (sql, params) => base.run(sql, params),
+    get: <R = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
+      base.get<R>(sql, params),
+    all: <R = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
+      base.all<R>(sql, params),
+    ...(typeof base.batch === "function"
+      ? { batch: (stmts) => base.batch!(stmts) }
+      : {}),
+  };
+  activeTxHandles.add(txHandle);
+  return txHandle;
+}
 
 /**
  * Runs `fn` inside a serialized SQLite write transaction on `executor`.
  * Uses `executor.transaction` when provided, otherwise falls back to
  * `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`.
  *
- * Every call on the same executor queues strictly FIFO behind the previous one and receives the
- * exclusive `tx` handle. A call is never merged into a concurrently running transaction: guessing
- * nesting from shared state silently adopted an unrelated caller's transaction, so a rollback in
- * one owner discarded writes another owner had already reported as committed.
+ * Every call on the same bare executor queues strictly FIFO behind the previous one and receives
+ * a dedicated `tx` handle. Passing any active `tx` handle (from either `executor.transaction` or
+ * the fallback path) into a nested `runInSqliteTransaction(tx, ...)` reuses the owner's transaction
+ * without deadlocking or issuing a second `BEGIN IMMEDIATE`.
  */
 export async function runInSqliteTransaction<T>(
   executor: SqliteExecutor,
   fn: (tx: SqliteExecutor) => Promise<T> | T,
 ): Promise<T> {
+  if (activeTxHandles.has(executor)) {
+    return await fn(executor);
+  }
   const prevTail = executorMutexTails.get(executor) ?? Promise.resolve();
   let releaseNext!: () => void;
   const nextTail = new Promise<void>((resolve) => {
@@ -30,12 +51,21 @@ export async function runInSqliteTransaction<T>(
   await prevTail;
   try {
     if (typeof executor.transaction === "function") {
-      return await executor.transaction((tx) => fn(tx));
+      return await executor.transaction(async (tx) => {
+        const txHandle = tx === executor ? createTxScopedExecutorHandle(tx) : tx;
+        activeTxHandles.add(txHandle);
+        try {
+          return await fn(txHandle);
+        } finally {
+          activeTxHandles.delete(txHandle);
+        }
+      });
     }
 
+    const txHandle = createTxScopedExecutorHandle(executor);
     await executor.exec("BEGIN IMMEDIATE");
     try {
-      const result = await fn(executor);
+      const result = await fn(txHandle);
       await executor.exec("COMMIT");
       return result;
     } catch (err) {
@@ -43,9 +73,11 @@ export async function runInSqliteTransaction<T>(
         await executor.exec("ROLLBACK");
       } catch (rollbackErr) {
         /* Preserve the primary transaction failure if rollback also errors after connection loss */
-        void rollbackErr;
+        ignoreExpectedError(rollbackErr, "cleanup_best_effort");
       }
       throw err;
+    } finally {
+      activeTxHandles.delete(txHandle);
     }
   } finally {
     releaseNext();
@@ -122,52 +154,4 @@ export function createSqliteAbortError(message = "Search operation aborted"): Er
   const err = new Error(message);
   err.name = "AbortError";
   return err;
-}
-
-export function splitSqliteUtf8SafeChunks(input: string, maxChunkBytes: number): string[] {
-  const safeMaxBytes = Math.floor(maxChunkBytes);
-  if (!Number.isFinite(safeMaxBytes) || safeMaxBytes < 4) {
-    throw new RangeError(`maxChunkBytes must be at least 4, got ${maxChunkBytes}`);
-  }
-  if (input.length === 0) return [""];
-  if (input.length * 3 <= safeMaxBytes) return [input];
-
-  const chunks: string[] = [];
-  let start = 0;
-  let bytes = 0;
-  let i = 0;
-
-  while (i < input.length) {
-    const code = input.charCodeAt(i);
-    let unitLen = 1;
-    let charBytes: number;
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < input.length) {
-      const next = input.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        unitLen = 2;
-        charBytes = 4;
-      } else {
-        charBytes = 3;
-      }
-    } else if (code <= 0x7f) {
-      charBytes = 1;
-    } else if (code <= 0x7ff) {
-      charBytes = 2;
-    } else {
-      charBytes = 3;
-    }
-
-    if (bytes + charBytes > safeMaxBytes && i > start) {
-      chunks.push(input.slice(start, i));
-      start = i;
-      bytes = 0;
-    }
-    bytes += charBytes;
-    i += unitLen;
-  }
-
-  if (start < input.length) {
-    chunks.push(input.slice(start));
-  }
-  return chunks;
 }

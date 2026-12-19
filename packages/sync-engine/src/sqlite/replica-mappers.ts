@@ -44,14 +44,6 @@ export interface ReplicaChecksumRow {
   readonly sync_seq: number;
 }
 
-export interface SearchChunkRow {
-  readonly generation: string;
-  readonly seq: number;
-  readonly chunk_index: number;
-  readonly total_chunks: number;
-  readonly data: string;
-}
-
 export const DEFAULT_REPLICA_META: ReplicaSyncMeta = {
   key: "primary",
   syncEpoch: null,
@@ -340,39 +332,4 @@ export function aggregateSqliteChecksumBuckets(
     const cmp = a.entityType.localeCompare(b.entityType);
     return cmp !== 0 ? cmp : a.bucket - b.bucket;
   });
-}
-
-export function assembleLoadedSearchChunks(
-  rows: readonly SearchChunkRow[],
-): {
-  readonly generation: string;
-  readonly seq: number;
-  readonly chunks: readonly string[];
-} | null {
-  const first = rows[0];
-  if (!first) return null;
-  const expectedTotal = Number(first.total_chunks);
-  if (expectedTotal <= 0 || rows.length !== expectedTotal) {
-    return null;
-  }
-
-  const chunks: string[] = [];
-  for (let i = 0; i < rows.length; i += 1) {
-    const row = rows[i];
-    if (
-      !row ||
-      Number(row.chunk_index) !== i ||
-      row.generation !== first.generation ||
-      Number(row.seq) !== Number(first.seq)
-    ) {
-      return null;
-    }
-    chunks.push(row.data);
-  }
-
-  return {
-    generation: first.generation,
-    seq: Number(first.seq),
-    chunks,
-  };
 }

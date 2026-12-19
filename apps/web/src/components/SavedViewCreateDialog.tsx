@@ -8,8 +8,8 @@ import {
   type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations } from "@inkade/sdk";
 import { useInkadeMutation } from "@inkade/sdk/react";
+import { useLocalFirstSavedViewMutations } from "../features/shared/local-first-saved-view.ts";
 import {
   Button,
   Dialog,
@@ -411,9 +411,10 @@ export function SavedViewCreateDialog({
   const svColor = useWatch({ control: form.control, name: "color" });
   const svDisplayMode = useWatch({ control: form.control, name: "displayMode" });
 
+  const savedViewMutations = useLocalFirstSavedViewMutations();
   const createSavedViewMutation = useInkadeMutation(
     {
-      mutationFn: (client, values: SavedViewFormValues) => {
+      mutationFn: (_client, values: SavedViewFormValues) => {
         const cleanTag = stripTagPrefix(values.tag);
         const cleanGroupBy = values.groupByField.trim();
         const draftRules = reconcileSavedViewScalarRules({
@@ -434,7 +435,7 @@ export function SavedViewCreateDialog({
           },
         });
         const draftQuery = initialDraft?.searchText?.trim() ?? "";
-        return client.savedViews.create({
+        return savedViewMutations.create.mutateAsync({
           name: values.name.trim(),
           icon: "Bookmark",
           color: values.color,
@@ -466,9 +467,9 @@ export function SavedViewCreateDialog({
           sortOrder: existingCount * 10,
         });
       },
-      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.savedViewChanged(queryClient),
     },
     {
+      networkMode: "always",
       onSuccess: (created) => {
         inkadeNotifier.success(t("nav.savedViewCreated"), created.name);
         onOpenChange(false);

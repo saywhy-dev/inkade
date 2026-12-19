@@ -590,11 +590,6 @@ describe("useInstantHybridSearch", () => {
       computeLocalBucketChecksums() {
         return Promise.resolve([]);
       },
-      async saveSearchIndexChunks() {},
-      loadSearchIndexChunks() {
-        return Promise.resolve(null);
-      },
-      async clearSearchIndexChunks() {},
       async clearAll() {},
       async selfHealReset() {},
       async close() {},

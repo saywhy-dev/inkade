@@ -153,6 +153,7 @@ export type WorkerRequestMessage =
   | { readonly id: number; readonly kind: "tx_begin" }
   | { readonly id: number; readonly kind: "tx_commit"; readonly txId: string }
   | { readonly id: number; readonly kind: "tx_rollback"; readonly txId: string }
+  | { readonly id: number; readonly kind: "tx_abort_active"; readonly reason?: string | undefined }
   | { readonly id: number; readonly kind: "incremental_vacuum"; readonly pages?: number | undefined }
   | { readonly id: number; readonly kind: "integrity_check" }
   | { readonly id: number; readonly kind: "inspect_diagnostics" }

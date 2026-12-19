@@ -1270,10 +1270,10 @@ describe("Task 1.3 @journeyapps/wa-sqlite@2.0.11 WASM budget & SQLite FTS5 integ
       ]);
 
       const fts = new SqliteFtsSearchIndex(wasmExecutor);
-      const cnHits = await fts.search("增量同步", { spaceIds: [spaceId] });
+      const cnHits = await fts.searchEnriched("增量同步", { spaceIds: [spaceId] });
       expect(cnHits.map((h) => h.id)).toEqual([docCn]);
 
-      const enHits = await fts.search("OPFSCoopSyncVFS", { spaceIds: [spaceId] });
+      const enHits = await fts.searchEnriched("OPFSCoopSyncVFS", { spaceIds: [spaceId] });
       expect(enHits.map((h) => h.id)).toEqual([docEn]);
 
       const astIds = await replica.queryEntityIdsByAst(
@@ -4329,7 +4329,7 @@ describe("Task 2.1 Web Worker double-layer batch, rollback, 100-doc RPC budget &
         },
       ]);
       expect(await search.searchEnriched("batchMarker_42")).toEqual([]);
-      expect((await search.search("replacedTokenAlpha")).map((h) => h.id)).toEqual([
+      expect((await search.searchEnriched("replacedTokenAlpha")).map((h) => h.id)).toEqual([
         asDocumentId("doc_wasm_042"),
       ]);
       const rowidCountAfter = await executor.get<{ readonly cnt: number }>(

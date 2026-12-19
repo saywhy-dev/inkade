@@ -2,7 +2,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   asEntityAttachmentId,
   asSpaceId,
-  isCustomEntityType,
   isPlainRecord,
   SYSTEM_SPACE_ID,
   type AttachmentId,
@@ -23,12 +22,10 @@ import type { ListTasksParams } from "../../client.ts";
 import { invalidateQueryKeyPreservingActiveFetchMore } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import {
-  buildReplicaEntityRecord,
   readReplicaAttachments,
   readReplicaEntityComments,
   readReplicaEntityLinks,
   readReplicaObjectBlobs,
-  toReplicaSyncEntityType,
   type ReadReplicaEntityCommentsFilter,
   type ReadReplicaEntityLinksParams,
 } from "./replica-readers.ts";
@@ -480,78 +477,6 @@ async function syncAttachmentCachesFromReplica(
     const items = await readReplicaAttachments(replicaStore, filter, fallbackById);
     queryClient.setQueryData(key, items, setOpts);
   }
-}
-
-/** Writes an optimistic `object_blob` (and optional `attachment_meta`) and syncs caches. */
-export async function applyOptimisticAttachmentBindToReplicaAndCaches(params: {
-  readonly queryClient: QueryClient;
-  readonly replicaStore: LocalReplicaStore;
-  readonly binding: ObjectBlobRecord;
-  readonly spaceId: SpaceId;
-  readonly nowIso: string;
-  readonly attachment?: AttachmentRecord | undefined;
-}): Promise<void> {
-  const { queryClient, replicaStore, binding, spaceId, nowIso, attachment } = params;
-  const syncRootType = toReplicaSyncEntityType(binding.objectType);
-  const scopeRootType =
-    syncRootType === "document" ||
-    syncRootType === "task" ||
-    syncRootType === "project" ||
-    (syncRootType !== null && isCustomEntityType(syncRootType))
-      ? syncRootType
-      : null;
-  const hasMeta = attachment ? Boolean(await replicaStore.getEntity("attachment_meta", attachment.id)) : true;
-  await replicaStore.applyEntriesMonotonic([
-    buildReplicaEntityRecord("object_blob", binding.id, binding, {
-      spaceId,
-      scopeRootType,
-      scopeRootId: scopeRootType ? binding.objectId : null,
-      version: null,
-      updatedAt: nowIso,
-    }),
-    ...(!hasMeta && attachment
-      ? [
-          buildReplicaEntityRecord("attachment_meta", attachment.id, attachment, {
-            spaceId,
-            scopeRootType: null,
-            scopeRootId: null,
-            version: 1,
-            updatedAt: nowIso,
-          }),
-        ]
-      : []),
-  ]);
-  await syncAttachmentCachesFromReplica(
-    queryClient,
-    replicaStore,
-    attachment ? [attachment] : undefined,
-  );
-}
-
-/** Removes matching `object_blob` from `replicaStore` and refreshes attachment caches. */
-export async function removeOptimisticAttachmentBindFromReplicaAndCaches(params: {
-  readonly queryClient: QueryClient;
-  readonly replicaStore: LocalReplicaStore;
-  readonly blobId: AttachmentId;
-  readonly objectType: OpenEntityType;
-  readonly objectId: string;
-  readonly explicitId?: ObjectBlobRecord["id"] | undefined;
-}): Promise<ObjectBlobRecord["id"] | undefined> {
-  const { queryClient, replicaStore, blobId, objectType, objectId, explicitId } = params;
-  let bindingId = explicitId;
-  if (!bindingId) {
-    const existing = await readReplicaObjectBlobs(replicaStore, {
-      blobId,
-      objectType,
-      objectId,
-    });
-    bindingId = existing[0]?.id;
-  }
-  if (bindingId) {
-    await replicaStore.deleteEntity("object_blob", bindingId);
-  }
-  await syncAttachmentCachesFromReplica(queryClient, replicaStore);
-  return bindingId;
 }
 
 /** Syncs all replica-projected non-document caches needed during offline hydration or online deltas. */

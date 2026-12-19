@@ -1,7 +1,8 @@
-import type { ObjectQueryAST, ObjectQueryScopeFilter } from "@inkade/core";
+import type { EntityRef, ObjectQueryAST, ObjectQueryScopeFilter } from "@inkade/core";
 import { pruneRpcDedupSql, runWithRpcDedup, SqliteRpcError, type RpcDedupErrorCode } from "../sqlite/outbox-dedup.ts";
 import { createSqliteAbortError } from "../sqlite/tx.ts";
 import type { SqliteReplicaStore } from "../sqlite/replica-store.ts";
+import type { SyncReplicaDeltaEvent } from "../core/engine-types.ts";
 import type { ObjectQueryIdPage, SqliteExecutor, StoredSyncEntity } from "../types/index.ts";
 import type {
   BroadcastChannelLike,
@@ -86,6 +87,11 @@ export interface BrowserTabRpcHostOptions {
     tx: SqliteExecutor,
     request: TabMutationRpcRequest,
   ) => unknown;
+  readonly onMutationCommitted?: ((info: {
+    readonly request: TabMutationRpcRequest;
+    readonly result: unknown;
+    readonly replayed: boolean;
+  }) => void) | undefined;
   readonly onSuspendHandles?: (() => Promise<void> | void) | undefined;
   readonly onResumeHandles?: (() => Promise<void> | void) | undefined;
   readonly onError?: ((err: unknown) => void) | undefined;
@@ -153,17 +159,47 @@ class TabRpcSelfPromotedError extends Error {
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isValidSessionGeneration(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isEntityKeyString(value: unknown): value is string {
+  if (typeof value !== "string" || value.length < 3) return false;
+  const colonIdx = value.indexOf(":");
+  return colonIdx > 0 && colonIdx < value.length - 1;
+}
+
 function isTabRpcRequest(
   value: unknown,
 ): value is TabMutationRpcRequest | TabQueryIdsRpcRequest | TabHydrateEntitiesRpcRequest {
-  if (typeof value !== "object" || value === null || !("kind" in value)) {
+  if (!isPlainObject(value)) {
     return false;
   }
-  return (
-    value.kind === "rpc_mutation_request" ||
-    value.kind === "rpc_query_ids_request" ||
-    value.kind === "rpc_hydrate_entities_request"
-  );
+  if (!isNonEmptyString(value.requestId) || !isValidSessionGeneration(value.sessionGeneration)) {
+    return false;
+  }
+  switch (value.kind) {
+    case "rpc_mutation_request":
+      return (
+        isNonEmptyString(value.op) &&
+        typeof value.sentAtMs === "number" &&
+        Number.isFinite(value.sentAtMs)
+      );
+    case "rpc_query_ids_request":
+      return isPlainObject(value.ast) && isPlainObject(value.scopeFilter);
+    case "rpc_hydrate_entities_request":
+      return Array.isArray(value.entityKeys) && value.entityKeys.every(isEntityKeyString);
+    default:
+      return false;
+  }
 }
 
 function isTabRpcResponseOrSignal(
@@ -180,6 +216,48 @@ function isTabRpcResponseOrSignal(
     value.kind === "rpc_host_suspended" ||
     value.kind === "rpc_host_resumed"
   );
+}
+
+function isEntityRefArray(value: unknown): value is readonly EntityRef[] {
+  if (!Array.isArray(value)) return false;
+  return value.every(
+    (item) =>
+      typeof item === "object" &&
+      item !== null &&
+      typeof (item as { readonly entityType?: unknown }).entityType === "string" &&
+      typeof (item as { readonly entityId?: unknown }).entityId === "string",
+  );
+}
+
+/**
+ * Extracts a post-commit `SyncReplicaDeltaEvent` from a Leader-executed projection RPC result so
+ * Leader subscribers stay in sync with Follower-initiated atomic writes.
+ */
+export function extractTabRpcReplicaDelta(
+  op: string,
+  result: unknown,
+): SyncReplicaDeltaEvent | null {
+  if (op !== "sync.enqueue_with_projection" && op !== "sync.enqueue_group_with_projection") {
+    return null;
+  }
+  if (typeof result !== "object" || result === null) {
+    return null;
+  }
+  const rec = result as {
+    readonly appliedEntities?: unknown;
+    readonly deletedEntities?: unknown;
+  };
+  const upserts = isEntityRefArray(rec.appliedEntities) ? rec.appliedEntities : [];
+  const deletes = isEntityRefArray(rec.deletedEntities) ? rec.deletedEntities : [];
+  if (upserts.length === 0 && deletes.length === 0) {
+    return null;
+  }
+  return {
+    upserts,
+    deletes,
+    reset: false,
+    source: "apply",
+  };
 }
 
 /**
@@ -200,6 +278,7 @@ export class BrowserTabRpcHost {
   private readonly channelFactory: (name: string) => BroadcastChannelLike;
   private readonly lifecycleTarget: LifecycleTargetLike | null;
   private readonly handleMutation: BrowserTabRpcHostOptions["handleMutation"];
+  private readonly onMutationCommitted: BrowserTabRpcHostOptions["onMutationCommitted"];
   private readonly onSuspendHandles: (() => Promise<void> | void) | undefined;
   private readonly onResumeHandles: (() => Promise<void> | void) | undefined;
   private readonly onError: ((err: unknown) => void) | undefined;
@@ -225,6 +304,7 @@ export class BrowserTabRpcHost {
         ? resolveDefaultTabLifecycleTarget()
         : options.lifecycleTarget;
     this.handleMutation = options.handleMutation;
+    this.onMutationCommitted = options.onMutationCommitted;
     this.onSuspendHandles = options.onSuspendHandles;
     this.onResumeHandles = options.onResumeHandles;
     this.onError = options.onError;
@@ -367,12 +447,17 @@ export class BrowserTabRpcHost {
     if (!this.isLeaderFn() || this.suspended || !isTabRpcRequest(raw)) {
       return;
     }
-    if (raw.sessionGeneration < this.activeGeneration) {
+    if (
+      !(
+        Number.isSafeInteger(raw.sessionGeneration) &&
+        raw.sessionGeneration >= this.activeGeneration
+      )
+    ) {
       this.replyError(
         raw.requestId,
         new SqliteRpcError(
           "RPC_STALE_GENERATION",
-          `Rejected stale tab RPC generation ${raw.sessionGeneration} (< active ${this.activeGeneration})`,
+          `Rejected stale tab RPC generation ${String(raw.sessionGeneration)} (< active ${this.activeGeneration})`,
         ),
       );
       return;
@@ -389,6 +474,17 @@ export class BrowserTabRpcHost {
           nowMs: this.now(),
           execute: (tx) => this.handleMutation(tx, raw),
         });
+        if (!outcome.replayed && this.onMutationCommitted) {
+          try {
+            this.onMutationCommitted({
+              request: raw,
+              result: outcome.result,
+              replayed: outcome.replayed,
+            });
+          } catch (err) {
+            this.onError?.(err);
+          }
+        }
         this.postReply({
           kind: "rpc_mutation_response",
           requestId: raw.requestId,

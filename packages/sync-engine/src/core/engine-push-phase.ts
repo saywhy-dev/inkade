@@ -1,6 +1,7 @@
 import {
   ENTITY_TYPE_MANIFEST_HASH,
   isKnownSyncEntityType,
+  SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MIN_PROTOCOL_VERSION,
   type SyncPushResponse,
@@ -403,7 +404,7 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
       const envelopes = await prepareWireEnvelopes(ctx, frozenBatch, uploadedBlobShas);
       const pushReq = {
         clientId: ctx.clientId,
-        protocolVersion: SYNC_MIN_PROTOCOL_VERSION,
+        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
         mutations: envelopes,
       };
       preparedPayloadBytes = measureJsonUtf8Bytes(pushReq);

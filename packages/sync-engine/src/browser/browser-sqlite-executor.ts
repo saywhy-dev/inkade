@@ -26,6 +26,7 @@ export interface BrowserSqliteExecutorOptions {
 }
 
 const DEFAULT_WORKER_REQUEST_TIMEOUT_MS = 30_000;
+const MAX_TIMED_OUT_TX_BEGIN_IDS = 128;
 
 function isWorkerResponseMessage(value: unknown): value is WorkerResponseMessage {
   return (
@@ -68,6 +69,7 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
   private nextRequestId = 0;
   private disposed = false;
   private queueTail: Promise<void> = Promise.resolve();
+  private readonly timedOutTxBeginIds = new Set<number>();
   private readonly pending = new Map<
     number,
     {
@@ -90,6 +92,16 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
       }
       const entry = this.pending.get(msg.id);
       if (!entry) {
+        if (
+          this.timedOutTxBeginIds.delete(msg.id) &&
+          msg.ok &&
+          typeof msg.result === "object" &&
+          msg.result !== null &&
+          "txId" in msg.result &&
+          typeof msg.result.txId === "string"
+        ) {
+          this.sendAbortRollbackBestEffort(msg.result.txId);
+        }
         return;
       }
       this.pending.delete(msg.id);
@@ -116,6 +128,32 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
     return next;
   }
 
+  private sendAbortActiveTxBestEffort(reason: string): void {
+    if (this.disposed) return;
+    try {
+      this.port.postMessage({
+        id: ++this.nextRequestId,
+        kind: "tx_abort_active",
+        reason,
+      });
+    } catch (err) {
+      console.warn("[sync-engine] Failed sending timeout tx_abort_active:", err);
+    }
+  }
+
+  private sendAbortRollbackBestEffort(txId: string): void {
+    if (this.disposed) return;
+    try {
+      this.port.postMessage({
+        id: ++this.nextRequestId,
+        kind: "tx_rollback",
+        txId,
+      });
+    } catch (err) {
+      console.warn("[sync-engine] Failed sending timeout tx_rollback:", err);
+    }
+  }
+
   private sendRequest<T>(buildMessage: (id: number) => WorkerRequestMessage): Promise<T> {
     if (this.disposed) {
       return Promise.reject(createSqliteAbortError("BrowserSqliteExecutor has been disposed"));
@@ -126,7 +164,20 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`SQLite Worker RPC "${message.kind}" timed out after ${this.requestTimeoutMs}ms`));
+        const timeoutMessage = `SQLite Worker RPC "${message.kind}" timed out after ${this.requestTimeoutMs}ms`;
+        if (message.kind === "tx_begin") {
+          this.timedOutTxBeginIds.add(id);
+          if (this.timedOutTxBeginIds.size > MAX_TIMED_OUT_TX_BEGIN_IDS) {
+            const oldest = this.timedOutTxBeginIds.values().next().value;
+            if (oldest !== undefined) this.timedOutTxBeginIds.delete(oldest);
+          }
+          // Post tx_abort_active strictly FIFO before rejecting & releasing queueTail so
+          // subsequent batch()/transaction() calls execute only after activeTx is aborted.
+          this.sendAbortActiveTxBestEffort(timeoutMessage);
+        } else if ("txId" in message && message.txId !== undefined) {
+          this.sendAbortActiveTxBestEffort(timeoutMessage);
+        }
+        reject(new Error(timeoutMessage));
       }, this.requestTimeoutMs);
 
       this.pending.set(id, {
@@ -345,6 +396,7 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
 
   dispose(): void {
     this.disposed = true;
+    this.timedOutTxBeginIds.clear();
     for (const [id, entry] of this.pending.entries()) {
       clearTimeout(entry.timer);
       entry.reject(createSqliteAbortError("BrowserSqliteExecutor disposed while request was pending"));

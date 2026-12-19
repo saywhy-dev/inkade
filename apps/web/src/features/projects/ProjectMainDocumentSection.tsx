@@ -1,7 +1,10 @@
 import type { DocumentId, DocumentRecord, ProjectRecord } from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeClient, useInkadeDocument } from "@inkade/sdk/react";
+import {
+  useInkadeDocument,
+  useLocalFirstSaveDocumentContent,
+} from "@inkade/sdk/react";
 import { Button, Skeleton, cn, useSaveFlushHandler } from "@inkade/ui";
 import { ArrowUpRightIcon, FileTextIcon, PanelRightOpenIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -31,7 +34,7 @@ export function ProjectMainDocumentSection({
 }: ProjectMainDocumentSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
-  const client = useInkadeClient();
+  const localSaveContent = useLocalFirstSaveDocumentContent();
   const docQuery = useInkadeDocument(project.descriptionDocId ?? undefined);
   const doc = docQuery.data;
   const [draft, setDraft] = useState("");
@@ -89,19 +92,24 @@ export function ProjectMainDocumentSection({
     setSaving(true);
     let saveCompleted = false;
     try {
-      const updated = await client.documents.update(currentDoc.id, {
+      const res = await localSaveContent.mutateAsync({
+        documentId: currentDoc.id,
         contentMarkdown: contentToSave,
-        expectedVersion: currentDoc.version,
+        baseVersion: currentDoc.version,
+        immediate: true,
       });
+      const updated = res.document;
       savedContentRef.current = contentToSave;
       dirtyRef.current = draftRef.current !== contentToSave;
       if (updated && typeof updated === "object" && "version" in updated) {
         docRef.current = updated;
         syncedDocIdRef.current = updated.id;
       }
-      const refetched = await docQuery.refetch();
-      if (refetched.data && refetched.data.id === currentDoc.id) {
-        docRef.current = refetched.data;
+      if (res.mutationId === null) {
+        const refetched = await docQuery.refetch();
+        if (refetched.data && refetched.data.id === currentDoc.id) {
+          docRef.current = refetched.data;
+        }
       }
       saveCompleted = true;
       inkadeNotifier.success(t("document.saved"));
@@ -117,7 +125,7 @@ export function ProjectMainDocumentSection({
       pendingSaveRef.current = false;
       if (shouldResend) void saveDraftRef.current();
     }
-  }, [client, docQuery, readonly, t]);
+  }, [docQuery, localSaveContent, readonly, t]);
 
   useLayoutEffect(() => {
     saveDraftRef.current = saveDraft;

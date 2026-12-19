@@ -1,14 +1,21 @@
 import {
   asOutlineNodeId,
+  createNormalizedTextIndex,
   evaluateScopeAccess,
-  InkadeError,
   isValidOrderKey,
+  markdownToPlainText,
+  matchHighlightAnchorContextualWithIndex,
+  type CommentAnchorStatus,
   type DocumentId,
   type DocumentRecord,
+  type EntityCommentId,
+  type EntityCommentRecord,
   type EntityRef,
   type OutlineNode,
   type OutlineNodeId,
   type Space,
+  type SyncMutationOp,
+  type WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
@@ -22,6 +29,156 @@ export async function loadDocumentNodeMap(
 ): Promise<Map<string, OutlineNode>> {
   const nodes = await kernel.proseTree.listOutlineNodes(documentId, { includeDeleted: true });
   return new Map(nodes.map((node) => [node.id, node]));
+}
+
+function buildOutlineNodeSearchableText(node: OutlineNode): string {
+  const body =
+    typeof node.contentText === "string" && node.contentText.length > 0
+      ? node.contentText
+      : markdownToPlainText(node.contentMarkdown);
+  const note =
+    typeof node.noteText === "string" && node.noteText.length > 0
+      ? node.noteText
+      : node.noteMarkdown
+        ? markdownToPlainText(node.noteMarkdown)
+        : "";
+  return note ? `${body}\n${note}` : body;
+}
+
+function resolveOutlineCommentAnchorStatus(
+  comment: EntityCommentRecord,
+  nodeMap: ReadonlyMap<string, OutlineNode>,
+  getNodeTextIndex: (node: OutlineNode) => ReturnType<typeof createNormalizedTextIndex>,
+  getCombinedTextIndex: () => ReturnType<typeof createNormalizedTextIndex>,
+): CommentAnchorStatus | null {
+  const anchor = comment.anchor;
+  if (!anchor) return null;
+  const scopedNodeId =
+    comment.targetType === "outline_node"
+      ? comment.targetId
+      : typeof anchor.nodeId === "string" && anchor.nodeId.length > 0
+        ? anchor.nodeId
+        : null;
+
+  if (scopedNodeId !== null) {
+    const node = nodeMap.get(scopedNodeId);
+    if (!node || node.deletedAt !== null) {
+      return "orphaned";
+    }
+    if (comment.anchorKind === "text_quote" && anchor.quote) {
+      const matched = matchHighlightAnchorContextualWithIndex(getNodeTextIndex(node), {
+        quote: anchor.quote,
+        prefixContext: anchor.prefixContext ?? "",
+        suffixContext: anchor.suffixContext ?? "",
+      });
+      return matched !== null ? "anchored" : "orphaned";
+    }
+    return "anchored";
+  }
+
+  if (comment.anchorKind === "text_quote" && anchor.quote) {
+    const matched = matchHighlightAnchorContextualWithIndex(getCombinedTextIndex(), {
+      quote: anchor.quote,
+      prefixContext: anchor.prefixContext ?? "",
+      suffixContext: anchor.suffixContext ?? "",
+    });
+    return matched !== null ? "anchored" : "orphaned";
+  }
+  return null;
+}
+
+/**
+ * Re-validates open document- and node-level comment anchors after an `outline.batch` mutation,
+ * marking comments referencing deleted nodes or unmatched quotes as `orphaned` (and restoring
+ * `anchored` when text matches again or a node is resurrected).
+ */
+export async function reconcileOutlineCommentAnchors(
+  kernel: Pick<InkadeDbKernel, "object">,
+  workspaceId: WorkspaceId,
+  documentId: DocumentId,
+  operations: Extract<SyncMutationOp, { op: "outline.batch" }>["operations"],
+  nodeMap: ReadonlyMap<string, OutlineNode>,
+): Promise<EntityCommentId[]> {
+  const touchedNodeIds = new Set<string>();
+  for (const subOp of operations) {
+    if (subOp.op === "update" || subOp.op === "delete" || subOp.op === "move") {
+      touchedNodeIds.add(subOp.nodeId);
+    }
+  }
+  for (const node of nodeMap.values()) {
+    if (node.deletedAt !== null) {
+      touchedNodeIds.add(node.id);
+    }
+  }
+
+  const docComments = await kernel.object.listCommentsByTarget(workspaceId, {
+    entityType: "document",
+    entityId: documentId,
+  });
+  const candidatesById = new Map<EntityCommentId, EntityCommentRecord>();
+  for (const c of docComments) {
+    if (c.deletedAt === null && c.status === "open" && c.anchor) {
+      candidatesById.set(c.id, c);
+    }
+  }
+  for (const nodeId of touchedNodeIds) {
+    const nodeComments = await kernel.object.listCommentsByTarget(workspaceId, {
+      entityType: "outline_node",
+      entityId: nodeId,
+    });
+    for (const c of nodeComments) {
+      if (c.deletedAt === null && c.status === "open" && c.anchor) {
+        candidatesById.set(c.id, c);
+      }
+    }
+  }
+  if (candidatesById.size === 0) {
+    return [];
+  }
+
+  const nodeIndexCache = new Map<string, ReturnType<typeof createNormalizedTextIndex>>();
+  const getNodeTextIndex = (node: OutlineNode): ReturnType<typeof createNormalizedTextIndex> => {
+    const cached = nodeIndexCache.get(node.id);
+    if (cached) return cached;
+    const built = createNormalizedTextIndex(buildOutlineNodeSearchableText(node));
+    nodeIndexCache.set(node.id, built);
+    return built;
+  };
+  let combinedIndex: ReturnType<typeof createNormalizedTextIndex> | null = null;
+  const getCombinedTextIndex = (): ReturnType<typeof createNormalizedTextIndex> => {
+    if (combinedIndex) return combinedIndex;
+    const aliveText = [...nodeMap.values()]
+      .filter((node) => node.deletedAt === null)
+      .sort((a, b) => a.orderKey.localeCompare(b.orderKey) || a.id.localeCompare(b.id))
+      .map(buildOutlineNodeSearchableText)
+      .filter((text) => text.length > 0)
+      .join("\n");
+    combinedIndex = createNormalizedTextIndex(aliveText);
+    return combinedIndex;
+  };
+
+  const orphanedCommentIds: EntityCommentId[] = [];
+  for (const comment of candidatesById.values()) {
+    const anchor = comment.anchor;
+    if (!anchor) continue;
+    const nextAnchorStatus = resolveOutlineCommentAnchorStatus(
+      comment,
+      nodeMap,
+      getNodeTextIndex,
+      getCombinedTextIndex,
+    );
+    if (nextAnchorStatus === null) continue;
+    if (anchor.anchorStatus !== nextAnchorStatus) {
+      await kernel.object.updateComment(workspaceId, comment.id, {
+        anchor: { ...anchor, anchorStatus: nextAnchorStatus },
+        expectedVersion: comment.version,
+      });
+    }
+    if (nextAnchorStatus === "orphaned") {
+      orphanedCommentIds.push(comment.id);
+    }
+  }
+  return orphanedCommentIds;
 }
 
 export async function recordOutlineDocumentSyncChange(
@@ -161,12 +318,13 @@ export async function resolveAuthorizedMirrorTarget(
     return targetNodeId;
   }
   const brandedTargetId = asOutlineNodeId(targetNodeId);
+  const unavailableWarning = `Skipped unavailable mirror target ${targetNodeId} on ${contextId}`;
   const match = await deps.kernel.proseTree.findOutlineNodeByIdInWorkspace(
     principal.workspaceId,
     brandedTargetId,
   );
   if (!match || match.node.deletedAt !== null) {
-    warnings.push(`Skipped missing or deleted mirror target ${targetNodeId} on ${contextId}`);
+    warnings.push(unavailableWarning);
     return undefined;
   }
   const targetDoc = await deps.kernel.proseTree.getDocumentById(
@@ -174,7 +332,7 @@ export async function resolveAuthorizedMirrorTarget(
     match.documentId,
   );
   if (!targetDoc || targetDoc.trashedAt !== null) {
-    warnings.push(`Skipped mirror target in deleted document ${match.documentId} on ${contextId}`);
+    warnings.push(unavailableWarning);
     return undefined;
   }
   const access = evaluateScopeAccess(
@@ -184,7 +342,8 @@ export async function resolveAuthorizedMirrorTarget(
     spaces,
   );
   if (!access.allowed) {
-    throw new InkadeError("FORBIDDEN", `Insufficient scope to read mirror target node ${targetNodeId}`);
+    warnings.push(unavailableWarning);
+    return undefined;
   }
   return brandedTargetId;
 }
@@ -194,7 +353,6 @@ export async function syncPermittedMirrorSiblings(
   principal: Principal,
   spaces: readonly Space[],
   sourceNode: OutlineNode,
-  warnings: string[],
 ): Promise<void> {
   const rootSourceId = sourceNode.mirrorOfNodeId ?? sourceNode.id;
   const clusterMatches = await deps.kernel.proseTree.listMirrorNodesOf(
@@ -228,9 +386,6 @@ export async function syncPermittedMirrorSiblings(
       spaces,
     );
     if (!access.allowed) {
-      warnings.push(
-        `Skipped mirror propagation to unauthorized document ${targetDoc.id} (node ${target.node.id})`,
-      );
       continue;
     }
     await deps.kernel.proseTree.updateOutlineNode(

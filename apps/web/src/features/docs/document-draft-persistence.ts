@@ -13,6 +13,7 @@ import { inkadeQueryKeys, isLikelyNetworkError, isRetryableOfflineStatus, type I
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import {
   buildCreateDocumentInputFromDraft,
   clearStoredNewDocDraft,
@@ -202,7 +203,7 @@ export async function createOrQueueMaterializedDraft(options: {
     inkadeNotifier.success(t("document.starterOfflineCreateQueued"));
     return null;
   };
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return enqueueOffline();
+  if (isSyncOfflineNow(null)) return enqueueOffline();
   try {
     markNewDocDraftCreateStarted(workspaceScope, activeDraftKey);
     const created = await client.documents.create(createInput, {

@@ -341,6 +341,7 @@ export class SyncRuntimeCoordinator {
   }
 
   private createObservedReplicaStore(raw: LocalReplicaStore): LocalReplicaStore {
+    const clearSearchIndex = raw.clearSearchIndex?.bind(raw);
     const wrapper: LocalReplicaStore = {
       get namespace() {
         return raw.namespace;
@@ -426,10 +427,11 @@ export class SyncRuntimeCoordinator {
         }),
       computeLocalBucketChecksums: (entityTypes?: readonly OpenEntityType[]) =>
         raw.computeLocalBucketChecksums(entityTypes),
-      saveSearchIndexChunks: (generation: string, seq: number, chunks: readonly string[]) =>
-        this.runFenced(() => raw.saveSearchIndexChunks(generation, seq, chunks)),
-      loadSearchIndexChunks: () => raw.loadSearchIndexChunks(),
-      clearSearchIndexChunks: () => this.runFenced(() => raw.clearSearchIndexChunks()),
+      ...(clearSearchIndex
+        ? {
+            clearSearchIndex: () => this.runFenced(() => clearSearchIndex()),
+          }
+        : {}),
       // clearAll stays unfenced so session revocation / disposal cleanup can wipe replica storage
       // even after marking the writer generation disposed; reset ALWAYS penetrates guards.
       clearAll: async () => {

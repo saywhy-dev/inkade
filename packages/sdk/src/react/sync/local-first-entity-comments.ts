@@ -426,30 +426,38 @@ async function runCreateComment(
     mentionBindingId: _ignoredMentionBindingId,
     ...syncInput
   } = vars.input;
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_comment",
-    action: "create",
-    entityId: commentId,
-    targetType: optimistic.targetType,
-    targetId: optimistic.targetId,
-    spaceId,
-    input: {
-      ...syncInput,
-      ...(resolvedBindingId !== undefined ? { bindingId: resolvedBindingId } : {}),
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: commentId,
+      targetType: optimistic.targetType,
+      targetId: optimistic.targetId,
+      spaceId,
+      input: {
+        ...syncInput,
+        ...(resolvedBindingId !== undefined ? { bindingId: resolvedBindingId } : {}),
+      },
     },
+    ...(replicaStore
+      ? {
+          projection: {
+            puts: [
+              buildReplicaEntityRecord("entity_comment", commentId, optimistic, {
+                spaceId,
+                scopeRootType: toReplicaSyncEntityType(optimistic.targetType),
+                scopeRootId: optimistic.targetId,
+                version: 1,
+                updatedAt: nowIso,
+              }),
+            ],
+          },
+        }
+      : {}),
   });
 
   if (replicaStore) {
-    await replicaStore.applyEntriesMonotonic([
-      buildReplicaEntityRecord("entity_comment", commentId, optimistic, {
-        spaceId,
-        scopeRootType: toReplicaSyncEntityType(optimistic.targetType),
-        scopeRootId: optimistic.targetId,
-        version: 1,
-        updatedAt: nowIso,
-      }),
-    ]);
     await syncTargetCommentCache(
       deps.queryClient,
       replicaStore,
@@ -509,26 +517,34 @@ async function runUpdateComment(
     : null;
 
   const baseVersion = vars.baseVersion ?? existing?.version;
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_comment",
-    action: "update",
-    entityId: vars.commentId,
-    ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
-    patch: vars.patch,
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "update",
+      entityId: vars.commentId,
+      ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
+      patch: vars.patch,
+    },
+    ...(updated && replicaStore
+      ? {
+          projection: {
+            puts: [
+              buildReplicaEntityRecord("entity_comment", vars.commentId, updated, {
+                existing: existingEntity,
+                spaceId: updated.spaceId,
+                scopeRootType: toReplicaSyncEntityType(updated.targetType),
+                scopeRootId: updated.targetId,
+                version: updated.version,
+                updatedAt: nowIso,
+              }),
+            ],
+          },
+        }
+      : {}),
   });
 
   if (updated && replicaStore) {
-    await replicaStore.applyEntriesMonotonic([
-      buildReplicaEntityRecord("entity_comment", vars.commentId, updated, {
-        existing: existingEntity,
-        spaceId: updated.spaceId,
-        scopeRootType: toReplicaSyncEntityType(updated.targetType),
-        scopeRootId: updated.targetId,
-        version: updated.version,
-        updatedAt: nowIso,
-      }),
-    ]);
     await syncTargetCommentCache(deps.queryClient, replicaStore, updated.targetType, updated.targetId);
   }
   if (updated) deps.queryClient.setQueryData(inkadeQueryKeys.entityComment(vars.commentId), updated);
@@ -554,14 +570,22 @@ async function runRemoveComment(
   const existing = replicaStore
     ? await replicaStore.getEntity<EntityCommentRecord>("entity_comment", vars.commentId)
     : null;
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_comment",
-    action: "delete",
-    entityId: vars.commentId,
+  const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
+    op: {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "delete",
+      entityId: vars.commentId,
+    },
+    ...(replicaStore
+      ? {
+          projection: {
+            deletes: [{ entityType: "entity_comment", entityId: vars.commentId }],
+          },
+        }
+      : {}),
   });
   if (replicaStore) {
-    await replicaStore.deleteEntity("entity_comment", vars.commentId);
     const tType = vars.targetType ?? (isPlainRecord(existing?.data) ? existing.data.targetType : undefined);
     const tId = vars.targetId ?? (isPlainRecord(existing?.data) ? existing.data.targetId : undefined);
     if (tType && tId) {

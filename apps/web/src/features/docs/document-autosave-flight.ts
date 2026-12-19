@@ -8,6 +8,7 @@ import type {
   DocumentConflictState,
   useDocumentDetailMutations,
 } from "./useDocumentDetailMutations.ts";
+import { isQueuedDocumentSaveResult } from "./useDocumentSaveAndOutlineMutations.ts";
 
 export interface AutosaveFlightState {
   inFlight: boolean;
@@ -68,9 +69,11 @@ export async function runSingleFlightSaveLoop(args: {
             : {}),
         silent: currentSilent,
       });
-      flight.state.latestAckVersion = Math.max(flight.state.latestAckVersion, updated.version);
-      lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(updated.contentMarkdown, updated.title);
-      lastCleanServerMarkdownRef.current = updated.contentMarkdown;
+      if (!isQueuedDocumentSaveResult(updated)) {
+        flight.state.latestAckVersion = Math.max(flight.state.latestAckVersion, updated.version);
+        lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(updated.contentMarkdown, updated.title);
+        lastCleanServerMarkdownRef.current = updated.contentMarkdown;
+      }
       if (flight.disposed || payload.targetDocId !== flight.docId) return false;
       if (flight.state.pendingMarkdown !== null && flight.state.pendingMarkdown !== currentMarkdown) {
         currentMarkdown = flight.state.pendingMarkdown;
@@ -106,7 +109,7 @@ export async function runSingleFlightSaveLoop(args: {
         currentDoc.version > flight.state.latestAckVersion
       ) {
         const serverContentChanged =
-          lastCleanServerMarkdownRef.current !== null &&
+          lastCleanServerMarkdownRef.current === null ||
           currentDoc.contentMarkdown !== lastCleanServerMarkdownRef.current;
         if (!serverContentChanged) {
           flight.state.latestAckVersion = currentDoc.version;

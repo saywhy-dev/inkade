@@ -1011,12 +1011,15 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(byId.get(deletedResurrectId)?.contentMarkdown).toBe("Resurrected content edit");
     expect(byId.get(recurringId)?.checked).toBe(true);
 
-    // Unauthorized cross-document mirrorOfNodeId is skipped + warned instead of failing batch
+    // Unauthorized existing mirrorOfNodeId must be indistinguishable from a missing node ID
+    // (no FORBIDDEN existence oracle; both apply without mirrorOfNodeId and emit the same warning shape).
     const limitedToken = makeScopedPrincipal({
       permission: "write",
       spaceIds: [DEFAULT_SPACE_IDS.research],
     });
+    const missingMirrorTargetId = createClientDeterministicId(ID_PREFIXES.outlineNode);
     const mirrorAttemptNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const missingAttemptNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
     const mirrorRes = await service.push(
       limitedToken,
       makePushRequest("cli_scoped_mirror", [
@@ -1035,10 +1038,47 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
         }),
       ]),
     );
-    expect(mirrorRes.results[0]?.status).toBe("rejected");
-    expect(mirrorRes.results[0]?.errorCode).toBe("FORBIDDEN");
+    const missingMirrorRes = await service.push(
+      limitedToken,
+      makePushRequest("cli_scoped_mirror_missing", [
+        makeEnvelope("cli_scoped_mirror_missing", `doc:${outlineId}`, {
+          op: "outline.batch",
+          entityId: outlineId,
+          operations: [
+            {
+              op: "create",
+              id: missingAttemptNodeId,
+              parentNodeId: null,
+              contentMarkdown: "Node without missing mirror",
+              mirrorOfNodeId: missingMirrorTargetId,
+            },
+          ],
+        }),
+      ]),
+    );
+    const unauthorizedResult = mirrorRes.results[0]!;
+    const missingResult = missingMirrorRes.results[0]!;
+    expect(unauthorizedResult.status).toBe("applied");
+    expect(missingResult.status).toBe("applied");
+    expect(unauthorizedResult.errorCode).toBeUndefined();
+    expect(missingResult.errorCode).toBeUndefined();
+    expect(unauthorizedResult.errorMessage).toBeUndefined();
+    expect(missingResult.errorMessage).toBeUndefined();
+    const normalizeMirrorWarnings = (
+      warnings: readonly string[] | undefined,
+      targetId: string,
+      nodeId: string,
+    ) => (warnings ?? []).map((w) => w.replaceAll(targetId, "<target>").replaceAll(nodeId, "<node>"));
+    expect(
+      normalizeMirrorWarnings(unauthorizedResult.warnings, secretNode.id, mirrorAttemptNodeId),
+    ).toEqual(
+      normalizeMirrorWarnings(missingResult.warnings, missingMirrorTargetId, missingAttemptNodeId),
+    );
+    expect(unauthorizedResult.warnings?.length).toBeGreaterThanOrEqual(1);
     const mirrorCreated = await instance.kernel.proseTree.getOutlineNodeById(outlineId, mirrorAttemptNodeId);
-    expect(mirrorCreated).toBeNull();
+    const missingCreated = await instance.kernel.proseTree.getOutlineNodeById(outlineId, missingAttemptNodeId);
+    expect(mirrorCreated?.mirrorOfNodeId).toBeNull();
+    expect(missingCreated?.mirrorOfNodeId).toBeNull();
 
     // daily.append auto-creates Daily and appends idempotently by op.nodeId
     const dailyAppendDate = "2026-12-08";
@@ -1064,6 +1104,78 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(targetDailyId).toBeDefined();
     const dailyNodes = await instance.kernel.proseTree.listOutlineNodes(targetDailyId);
     expect(dailyNodes.filter((n) => n.id === dailyAppendNodeId)).toHaveLength(1);
+  });
+
+  test("syncPermittedMirrorSiblings skips unauthorized mirror targets without leaking document or node IDs", async () => {
+    const { instance, service } = await setupSyncPushHarness();
+    const owner = makeOwnerPrincipal();
+    const limitedToken = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+    });
+
+    const forbiddenDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "outline",
+      title: "Forbidden Mirror Host",
+      contentMarkdown: "",
+    });
+    const forbiddenNode = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: forbiddenDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Original secret mirror",
+    });
+
+    const allowedDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Allowed Mirror Host",
+      contentMarkdown: "",
+    });
+    const allowedMirrorNode = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: allowedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Editable mirror copy",
+      mirrorOfNodeId: forbiddenNode.id,
+    });
+
+    const res = await service.push(
+      limitedToken,
+      makePushRequest("cli_mirror_redact", [
+        makeEnvelope("cli_mirror_redact", `doc:${allowedDoc.id}`, {
+          op: "outline.batch",
+          entityId: allowedDoc.id,
+          operations: [
+            {
+              op: "update",
+              nodeId: allowedMirrorNode.id,
+              contentMarkdown: "Updated allowed copy",
+            },
+          ],
+        }),
+      ]),
+    );
+
+    const item = res.results[0]!;
+    expect(item.status).toBe("applied");
+    const warnings = item.warnings ?? [];
+    expect(warnings).toEqual([]);
+    for (const warning of warnings) {
+      expect(warning).not.toContain(forbiddenDoc.id);
+      expect(warning).not.toContain(forbiddenNode.id);
+      expect(warning.toLowerCase()).not.toContain("unauthorized");
+    }
+
+    const reloadedForbidden = await instance.kernel.proseTree.getOutlineNodeById(
+      forbiddenDoc.id,
+      forbiddenNode.id,
+    );
+    expect(reloadedForbidden?.contentMarkdown).toBe("Original secret mirror");
+    const reloadedAllowed = await instance.kernel.proseTree.getOutlineNodeById(
+      allowedDoc.id,
+      allowedMirrorNode.id,
+    );
+    expect(reloadedAllowed?.contentMarkdown).toBe("Updated allowed copy");
   });
 
   test("handles remaining Class A entities (comments, spaces, entity property schemas, templates, views, preferences isolation, single-tx PDF companion node)", async () => {

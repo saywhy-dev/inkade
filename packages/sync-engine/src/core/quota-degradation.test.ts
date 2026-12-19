@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { asDocumentId, asSpaceId } from "@inkade/core";
 import {
   initializeSqliteSyncSchema,
+  SqliteFtsSearchIndex,
   SqliteOutboxStore,
   SqliteReplicaStore,
   type SqliteExecutor,
@@ -161,7 +162,6 @@ describe("quota degradation level 2 evicts cold documents (S02-P2-3)", () => {
         updatedAt: "2026-01-01T00:00:00.000Z",
       });
 
-      await replica.saveSearchIndexChunks("gen_q", 1, ["c1", "c2"]);
       const pinnedId = asDocumentId("doc_sql_pinned");
       await replica.applyEntriesMonotonic([
         {
@@ -174,7 +174,7 @@ describe("quota degradation level 2 evicts cold documents (S02-P2-3)", () => {
           syncSeq: 1,
           version: 1,
           updatedAt: "2026-01-01T00:00:00.000Z",
-          data: { id: pinnedId, pinned: true },
+          data: { id: pinnedId, pinned: true, title: "Pinned Quota Doc", contentText: "pinned live fts" },
         },
       ]);
 
@@ -208,22 +208,36 @@ describe("quota degradation level 2 evicts cold documents (S02-P2-3)", () => {
         ]);
       }
 
-      // Level 1: clears search chunks & invokes clearAttachmentCache
+      // Level 1: clears live local_replica_fts + rowid map even when clearAttachmentCache returns false
+      const ftsBeforeL1 = await executor.get<{ readonly cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM local_replica_fts",
+      );
+      const mapBeforeL1 = await executor.get<{ readonly cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM local_replica_fts_rowid_map",
+      );
+      expect(ftsBeforeL1?.cnt).toBeGreaterThan(0);
+      expect(mapBeforeL1?.cnt).toBeGreaterThan(0);
+
       let cacheCleared = false;
       expect(
         await runQuotaDegradationChain({
           replicaStore: replica,
           clearAttachmentCache: () => {
             cacheCleared = true;
-            return Promise.resolve(true);
+            return Promise.resolve(false);
           },
           maxWarmDocs: 2,
         }),
       ).toBe(1);
       expect(cacheCleared).toBe(true);
-      expect(await replica.loadSearchIndexChunks()).toBeNull();
+      expect(
+        (await executor.get<{ readonly cnt: number }>("SELECT COUNT(*) AS cnt FROM local_replica_fts"))?.cnt,
+      ).toBe(0);
+      expect(
+        (await executor.get<{ readonly cnt: number }>("SELECT COUNT(*) AS cnt FROM local_replica_fts_rowid_map"))?.cnt,
+      ).toBe(0);
 
-      // Level 1 with number=0 cache result & no chunks falls through to level 2 when probe passes
+      // Level 1 with number=0 cache result & empty FTS falls through to level 2 when probe passes
       expect(
         await runQuotaDegradationChain({
           replicaStore: replica,
@@ -291,5 +305,89 @@ describe("quota degradation level 2 evicts cold documents (S02-P2-3)", () => {
     expect(
       isReplicaCorruptionError({ name: "AbortError", inner: { name: "QuotaExceededError" } }),
     ).toBe(false);
+  });
+
+  test("initializeSqliteSyncSchema drops zombie local_replica_search_chunks and L1 applyWithQuotaDegradation clears live FTS", async () => {
+    const db = new Database(":memory:");
+    const executor = createBunSqliteExecutor(db);
+    try {
+      db.exec(`
+        CREATE TABLE local_replica_search_chunks (
+          chunk_id TEXT PRIMARY KEY,
+          generation TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          chunk_index INTEGER NOT NULL,
+          total_chunks INTEGER NOT NULL,
+          data TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+      await initializeSqliteSyncSchema(executor);
+      const zombieTable = await executor.get<{ readonly name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'local_replica_search_chunks'",
+      );
+      expect(zombieTable).toBeNull();
+
+      const replica = new SqliteReplicaStore(executor, "ns_quota_live_fts");
+      const search = new SqliteFtsSearchIndex(executor);
+      const seedDoc = {
+        key: "document:doc_fts_l1",
+        entityType: "document" as const,
+        entityId: asDocumentId("doc_fts_l1"),
+        spaceId: asSpaceId("spc_quota"),
+        scopeRootType: "document" as const,
+        scopeRootId: asDocumentId("doc_fts_l1"),
+        syncSeq: 1,
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: { id: "doc_fts_l1", title: "Live FTS L1", contentText: "evictable_fts_token" },
+      };
+
+      // Path A: searchIndex omitted -> replicaStore.clearSearchIndex() clears live local_replica_fts
+      await replica.applyEntriesMonotonic([seedDoc]);
+      expect((await search.getStats()).docCount).toBe(1);
+      let attemptsA = 0;
+      const ctxNoSearchIndex = {
+        replicaStore: replica,
+        searchIndex: undefined,
+        state: { quotaDegradedLevel: 0, phase: "syncing", lastError: null },
+        recordDiagnostic: () => Promise.resolve(),
+      } as unknown as EngineRuntimeContext;
+      await applyWithQuotaDegradation(ctxNoSearchIndex, () => {
+        attemptsA += 1;
+        if (attemptsA === 1) throw quotaError();
+        return Promise.resolve();
+      });
+      expect(attemptsA).toBe(2);
+      expect(ctxNoSearchIndex.state.quotaDegradedLevel).toBe(1);
+      expect((await search.getStats()).docCount).toBe(0);
+      expect(
+        (await executor.get<{ readonly cnt: number }>("SELECT COUNT(*) AS cnt FROM local_replica_fts_rowid_map"))?.cnt,
+      ).toBe(0);
+
+      // Path B: searchIndex provided -> searchIndex.clear() clears live local_replica_fts
+      await replica.applyEntriesMonotonic([{ ...seedDoc, syncSeq: 2, version: 2 }]);
+      expect((await search.getStats()).docCount).toBe(1);
+      let attemptsB = 0;
+      const ctxWithSearchIndex = {
+        replicaStore: replica,
+        searchIndex: search,
+        state: { quotaDegradedLevel: 0, phase: "syncing", lastError: null },
+        recordDiagnostic: () => Promise.resolve(),
+      } as unknown as EngineRuntimeContext;
+      await applyWithQuotaDegradation(ctxWithSearchIndex, () => {
+        attemptsB += 1;
+        if (attemptsB === 1) throw quotaError();
+        return Promise.resolve();
+      });
+      expect(attemptsB).toBe(2);
+      expect(ctxWithSearchIndex.state.quotaDegradedLevel).toBe(1);
+      expect((await search.getStats()).docCount).toBe(0);
+      expect(
+        (await executor.get<{ readonly cnt: number }>("SELECT COUNT(*) AS cnt FROM local_replica_fts_rowid_map"))?.cnt,
+      ).toBe(0);
+    } finally {
+      db.close();
+    }
   });
 });

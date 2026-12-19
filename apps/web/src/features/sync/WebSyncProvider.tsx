@@ -21,7 +21,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createInkadeAttachmentResolver } from "../../lib/attachment-resolver.ts";
-import { isAuthOfflineFallbackActive, subscribeAuthOfflineFallback } from "../../lib/auth-reachability.ts";
 import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
 import { resolveCurrentEmbedConfig } from "../../lib/embed-config.ts";
 import { buildEscapeZipBytes, triggerBrowserDownload } from "../../lib/escape-export.ts";
@@ -122,7 +121,7 @@ function useWebSyncRuntimeLifecycle(
       deferGlobalRegistrationUntilStart: true,
       initialOnline:
         (typeof navigator === "undefined" || navigator.onLine !== false) &&
-        !isAuthOfflineFallbackActive(),
+        !sessionConnectivityStore.getState().authOfflineFallback,
       ...(workspaceId !== undefined ? { workspaceId } : {}),
       ...(principalId !== undefined ? { principalId } : {}),
       ...(serverInstanceId !== null ? { serverInstanceId } : {}),
@@ -231,16 +230,37 @@ function useWebSyncRuntimeLifecycle(
         console.warn("[WebSyncProvider] Sync runtime startup degraded to online direct mode:", error);
       });
     const syncEffectiveOnline = (): void => {
-      const browserOnline = typeof navigator === "undefined" || navigator.onLine !== false;
-      runtime.engine.setOnline(!isAuthOfflineFallbackActive() && browserOnline);
+      const { navigatorOnline, authOfflineFallback } = sessionConnectivityStore.getState();
+      const effectiveNavigatorOnline = embed
+        ? typeof navigator === "undefined" || navigator.onLine !== false
+        : navigatorOnline;
+      runtime.engine.setOnline(effectiveNavigatorOnline && !authOfflineFallback);
     };
-    const unsubscribeAuthOffline = subscribeAuthOfflineFallback(syncEffectiveOnline);
+    if (!embed) {
+      sessionConnectivityStore.setNavigatorOnline(
+        typeof navigator === "undefined" || navigator.onLine !== false,
+      );
+    }
+    let lastNavigatorOnline = sessionConnectivityStore.getState().navigatorOnline;
+    let lastAuthOfflineFallback = sessionConnectivityStore.getState().authOfflineFallback;
+    const unsubscribeConnectivity = sessionConnectivityStore.subscribe(() => {
+      const { navigatorOnline, authOfflineFallback } = sessionConnectivityStore.getState();
+      if (
+        navigatorOnline === lastNavigatorOnline &&
+        authOfflineFallback === lastAuthOfflineFallback
+      ) {
+        return;
+      }
+      lastNavigatorOnline = navigatorOnline;
+      lastAuthOfflineFallback = authOfflineFallback;
+      syncEffectiveOnline();
+    });
     syncEffectiveOnline();
     return () => {
-      unsubscribeAuthOffline();
+      unsubscribeConnectivity();
       scheduleRuntimeDispose(runtime);
     };
-  }, [deferSyncStart, queryClient, runtime]);
+  }, [deferSyncStart, embed, queryClient, runtime]);
 
   return runtime;
 }
@@ -316,6 +336,7 @@ function SyncPermissionRevocationWatcher({ queryClient }: { readonly queryClient
 }
 
 interface ConnectivitySyncState {
+  engineOnline: boolean | null;
   authAction: WebSyncRuntimeSnapshot["authAction"];
   quota: 0 | 1 | 2 | 3;
   degraded: { kind: "opfs_locked" | "storage_init_failed"; message: string } | null;
@@ -349,6 +370,19 @@ function syncConnectivitySignals(
   safariItpDismissed: boolean,
   embed: boolean,
 ): void {
+  if (prev.engineOnline === null) {
+    prev.engineOnline = snapshot.syncState.online;
+  } else if (prev.engineOnline !== snapshot.syncState.online) {
+    prev.engineOnline = snapshot.syncState.online;
+    if (
+      !embed &&
+      !snapshot.degradedState.degraded &&
+      !sessionConnectivityStore.getState().authOfflineFallback
+    ) {
+      sessionConnectivityStore.setNavigatorOnline(snapshot.syncState.online);
+    }
+  }
+
   if (snapshot.authAction !== null) {
     sessionConnectivityStore.setSyncAuthAction({
       kind: snapshot.authAction.kind,
@@ -423,6 +457,7 @@ function useConnectivityStoreSync(
   embed: boolean,
 ): void {
   const prevRef = useRef<ConnectivitySyncState>({
+    engineOnline: null,
     authAction: null,
     quota: 0,
     degraded: null,

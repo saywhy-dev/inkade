@@ -208,87 +208,95 @@ async function bindQuickCaptureWithSyncEngine(
   const nowIso = new Date().toISOString();
   const workspaceId = resolveQuickCaptureWorkspaceId(queryClient);
   const spaceId = explicitSpaceId ?? asSpaceId("spc_inbox");
+  const scopeRootType = resolveObjectBlobScopeRootType(target.entityType);
   const optimisticObjectBlobs: ObjectBlobRecord[] = [];
   const optimisticAttachments: AttachmentRecord[] = [];
   for (const att of attachments) {
     const entityAttachmentId = createClientDeterministicId(ID_PREFIXES.entityAttachment);
+    const blobRecord: ObjectBlobRecord = {
+      id: entityAttachmentId,
+      workspaceId,
+      spaceId,
+      objectType: target.entityType,
+      objectId: asObjectId(target.entityId),
+      blobId: att.attachmentId,
+      role: "inline",
+      source: "explicit",
+      sourceRefId: "",
+      createdAt: nowIso,
+      deletedAt: null,
+    };
+    const attMeta: AttachmentRecord = {
+      id: att.attachmentId,
+      workspaceId,
+      mimeType: att.mimeType,
+      byteSize: att.byteSize,
+      sha256: "",
+      storageKey: `${workspaceId}/${att.attachmentId}`,
+      filename: att.filename,
+      createdAt: nowIso,
+    };
     try {
-      await syncEngine.enqueueMutation({
-        op: "relation.mutate",
-        relation: "object_blob",
-        action: "bind",
-        entityId: entityAttachmentId,
-        blobId: att.attachmentId,
-        targetType: target.entityType,
-        targetId: target.entityId,
-        role: "inline",
-        source: "explicit",
-        sourceRefId: "",
+      const hasMeta = replicaStore
+        ? Boolean(await replicaStore.getEntity("attachment_meta", att.attachmentId))
+        : true;
+      await syncEngine.enqueueMutationWithProjection({
+        op: {
+          op: "relation.mutate",
+          relation: "object_blob",
+          action: "bind",
+          entityId: entityAttachmentId,
+          blobId: att.attachmentId,
+          targetType: target.entityType,
+          targetId: target.entityId,
+          role: "inline",
+          source: "explicit",
+          sourceRefId: "",
+        },
+        ...(replicaStore
+          ? {
+              projection: {
+                puts: [
+                  {
+                    key: `object_blob:${blobRecord.id}`,
+                    entityType: "object_blob" as const,
+                    entityId: blobRecord.id,
+                    spaceId: blobRecord.spaceId,
+                    scopeRootType,
+                    scopeRootId: scopeRootType ? blobRecord.objectId : null,
+                    syncSeq: 0,
+                    version: null,
+                    updatedAt: nowIso,
+                    data: blobRecord,
+                  },
+                  ...(!hasMeta
+                    ? [
+                        {
+                          key: `attachment_meta:${attMeta.id}`,
+                          entityType: "attachment_meta" as const,
+                          entityId: attMeta.id,
+                          spaceId,
+                          scopeRootType: null,
+                          scopeRootId: null,
+                          syncSeq: 0,
+                          version: 1,
+                          updatedAt: nowIso,
+                          data: attMeta,
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            }
+          : {}),
       });
-      optimisticObjectBlobs.push({
-        id: entityAttachmentId,
-        workspaceId,
-        spaceId,
-        objectType: target.entityType,
-        objectId: asObjectId(target.entityId),
-        blobId: att.attachmentId,
-        role: "inline",
-        source: "explicit",
-        sourceRefId: "",
-        createdAt: nowIso,
-        deletedAt: null,
-      });
+      optimisticObjectBlobs.push(blobRecord);
       boundLocalIds.push(att.localId);
-      optimisticAttachments.push({
-        id: att.attachmentId,
-        workspaceId,
-        mimeType: att.mimeType,
-        byteSize: att.byteSize,
-        sha256: "",
-        storageKey: `${workspaceId}/${att.attachmentId}`,
-        filename: att.filename,
-        createdAt: nowIso,
-      });
+      optimisticAttachments.push(attMeta);
     } catch (err) {
       failures.push(classifyAttachmentBindFailure(att.localId, att.attachmentId, err));
       console.warn("[quick-capture] local-first attachment bind enqueue failed", err);
     }
-  }
-  if (replicaStore && optimisticObjectBlobs.length > 0) {
-    const scopeRootType = resolveObjectBlobScopeRootType(target.entityType);
-    const entries = optimisticObjectBlobs.map((b) => ({
-      key: `object_blob:${b.id}`,
-      entityType: "object_blob" as const,
-      entityId: b.id,
-      spaceId: b.spaceId,
-      scopeRootType,
-      scopeRootId: scopeRootType ? b.objectId : null,
-      syncSeq: 0,
-      version: null,
-      updatedAt: nowIso,
-      data: b,
-    }));
-    const metaEntries = await Promise.all(
-      optimisticAttachments.map(async (att) => {
-        if (await replicaStore.getEntity("attachment_meta", att.id)) return null;
-        return {
-          key: `attachment_meta:${att.id}`,
-          entityType: "attachment_meta" as const,
-          entityId: att.id,
-          spaceId,
-          scopeRootType: null,
-          scopeRootId: null,
-          syncSeq: 0,
-          version: 1,
-          updatedAt: nowIso,
-          data: att,
-        };
-      }),
-    );
-    await replicaStore.applyEntriesMonotonic([
-      ...entries,
-      ...metaEntries.filter((item): item is NonNullable<typeof item> => item !== null),
-    ]);
   }
   if (queryClient && optimisticObjectBlobs.length > 0) {
     writeOptimisticAttachmentCaches(
