@@ -81,38 +81,39 @@ export function evaluateCodeSmellAllowlist(
     }
     seenKeys.add(key);
 
+    const before = violations.length;
     if (entry.reason.trim().length < 8) {
       violations.push(`[allowlist] entry ${key} must include a meaningful reason (>= 8 chars).`);
     }
     if (entry.owner.trim().length === 0) {
       violations.push(`[allowlist] entry ${key} is missing an owner.`);
     }
-    if (!ISO_DATE_RE.test(entry.expiresOn)) {
+    const date = new Date(entry.expiresOn);
+    if (!ISO_DATE_RE.test(entry.expiresOn) || !Number.isFinite(date.getTime()) ||
+        !date.toISOString().startsWith(entry.expiresOn + "T")) {
       violations.push(`[allowlist] entry ${key} has invalid expiresOn "${entry.expiresOn}" (expected YYYY-MM-DD).`);
     } else if (entry.expiresOn < todayIso) {
       violations.push(`[allowlist] entry ${key} expired on ${entry.expiresOn} (today ${todayIso}).`);
     }
-    validEntriesByFp.set(entry.nodeFingerprint, entry);
+    if (violations.length === before) validEntriesByFp.set(entry.nodeFingerprint, entry);
     countByRule.set(entry.rule, (countByRule.get(entry.rule) ?? 0) + 1);
   }
 
   const matchedFingerprints = new Set<string>();
-  let hitsCount = 0;
+  const matches = new Map<string, number>();
   for (const finding of findings) {
     const entry = validEntriesByFp.get(finding.nodeFingerprint);
     if (entry && entry.rule === finding.rule && entry.file === finding.file) {
-      matchedFingerprints.add(finding.nodeFingerprint);
-      hitsCount += 1;
+      matches.set(entry.nodeFingerprint, (matches.get(entry.nodeFingerprint) ?? 0) + 1);
     }
   }
-
-  for (const entry of validEntriesByFp.values()) {
-    if (!matchedFingerprints.has(entry.nodeFingerprint)) {
-      violations.push(
-        `[allowlist] stale entry ${entry.rule}:${entry.file}:${entry.nodeFingerprint} matched 0 findings — remove it.`,
-      );
-    }
+  for (const [fp, entry] of validEntriesByFp) {
+    const count = matches.get(fp);
+    if (count === 1) matchedFingerprints.add(fp);
+    else if (count) violations.push(`[allowlist] ambiguous fingerprint ${fp} matched ${count} findings.`);
+    else violations.push(`[allowlist] stale entry ${entry.rule}:${entry.file}:${fp} matched 0 findings — remove it.`);
   }
+  const hitsCount = matchedFingerprints.size;
 
   if (budgets?.maxEntries !== undefined && entries.length > budgets.maxEntries) {
     violations.push(`[allowlist] entry count ${entries.length} exceeds budget ${budgets.maxEntries}.`);

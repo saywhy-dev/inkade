@@ -151,13 +151,13 @@ export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   // Stage 1.1 removed 1 comment in check-artifacts.ts, leaving 324 live AST comment matches.
   // Pinned with zero slack: any single new free-text fallback marker comment fails closed.
   intentionalFallbackCatches: 324,
-  // Wave 0b locked baselines (anchored at tag `code-smell-w0-budgets` in check-ratchet-lock.ts).
+  // Live ceilings can tighten below the independent prep budgets (check-ratchet-lock.ts).
   jsonParseAs: 43,
   nestedTernaries: 458,
   domainFallbackHits: 987,
   displayFallbackHits: 661,
   residualFallbackHits: 777,
-  loggedOnlyCatches: 96,
+  loggedOnlyCatches: 95,
   eslintDisableDirectives: 19,
   allowlistEntries: 0,
   allowlistHits: 0,
@@ -286,9 +286,9 @@ export function buildHealthReport(
   }
 
   const smellReport = scanCodeSmellRepo(repoRoot);
-  const toFindings = (hits: readonly { readonly file: string; readonly line: number; readonly detail: string }[]): Finding[] =>
+  const toFindings = (hits: typeof smellReport.jsonParseAs): Finding[] =>
     hits
-      .map((h) => ({ file: h.file, name: h.detail, lines: h.line }))
+      .map((h) => ({ file: h.file, name: h.detail, lines: h.line, nodeFingerprint: h.nodeFingerprint }))
       .sort((a, b) => a.file.localeCompare(b.file) || a.lines - b.lines);
 
   return {

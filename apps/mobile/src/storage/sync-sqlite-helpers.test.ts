@@ -224,7 +224,7 @@ describe("@inkade/mobile sync-sqlite-helpers dead-letter formatter", () => {
   });
 
   test("queryMobileOfflineSearch handles empty misses, outline kind, contentText excerpt truncation, and fallback kinds", async () => {
-    const db = new Database(":memory:");
+    using db = new Database(":memory:");
     const target: ExpoSqliteStatementTarget = {
       execAsync: (sql) => {
         db.exec(sql);
@@ -258,7 +258,8 @@ describe("@inkade/mobile sync-sqlite-helpers dead-letter formatter", () => {
 
     expect(await queryMobileOfflineSearch(stores, "noSuchTermXYZ")).toEqual([]);
 
-    const longBody = `HelperMatchToken ${"x".repeat(260)}`;
+    const longBody = "ExcerptOnlyToken " + "x".repeat(260);
+    const nodeId = asOutlineNodeId("nod_helper_outline");
     const outlineId = asDocumentId("doc_helper_outline");
     const fallbackId = asDocumentId("doc_helper_fallback");
     const nowIso = "2026-12-09T12:00:00.000Z";
@@ -307,6 +308,28 @@ describe("@inkade/mobile sync-sqlite-helpers dead-letter formatter", () => {
       },
     ]);
 
+    // Outline FTS reads live nodes, while the enriched excerpt comes from the parent.
+    expect(await queryMobileOfflineSearch(stores, "ExcerptOnlyToken")).toEqual([]);
+    await stores.replicaStore.applyEntriesMonotonic([
+      {
+        key: `outline_node:${nodeId}`,
+        entityType: "outline_node",
+        entityId: nodeId,
+        spaceId: asSpaceId("spc_research"),
+        scopeRootType: "document",
+        scopeRootId: outlineId,
+        syncSeq: 3,
+        version: 1,
+        updatedAt: nowIso,
+        data: {
+          id: nodeId,
+          documentId: outlineId,
+          orderKey: "a0",
+          contentText: "HelperMatchToken on a live node",
+          deletedAt: null,
+        },
+      },
+    ]);
     let getEntityCalls = 0;
     let enrichedSearchCalls = 0;
     const origGetEntity = stores.replicaStore.getEntity.bind(stores.replicaStore);
@@ -323,7 +346,7 @@ describe("@inkade/mobile sync-sqlite-helpers dead-letter formatter", () => {
     const hits = await queryMobileOfflineSearch(stores, "HelperMatchToken");
     const outlineHit = hits.find((h) => h.id === outlineId);
     expect(outlineHit?.kind).toBe("outline");
-    expect(outlineHit?.excerpt.length).toBe(240);
+    expect(outlineHit?.excerpt).toBe(longBody.slice(0, 240));
     expect(outlineHit?.tags).toEqual(["alpha"]);
 
     const fallbackHit = hits.find((h) => h.id === fallbackId);

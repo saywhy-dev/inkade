@@ -940,7 +940,7 @@ export async function runMutationAudit(
   return { summaries, passed: allPassed };
 }
 
-export function parseMutationCli(argv: readonly string[]): {
+export function parseMutationCli(argv: readonly string[]): { readonly error: string } | {
   readonly mutateFiles: string[];
   readonly thresholdOverride?: number | undefined;
   readonly auditTargetCoverage: boolean;
@@ -954,10 +954,14 @@ export function parseMutationCli(argv: readonly string[]): {
   let json = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
-    if (arg === "--mutate" && argv[i + 1]) {
-      mutateFiles.push(...argv[++i]!.split(",").map((s) => s.trim()).filter(Boolean));
-    } else if (arg.startsWith("--mutate=")) {
-      mutateFiles.push(...arg.slice(9).split(",").map((s) => s.trim()).filter(Boolean));
+    if (arg === "--mutate" || arg.startsWith("--mutate=")) {
+      const list = arg === "--mutate" ? argv[++i] : arg.slice(9);
+      const files = list?.split(",").map((s) => normalizeMutationRelPath(s.trim())).filter(Boolean);
+      if (!files?.length || files.some((file) =>
+        /^(?:-|[a-zA-Z]:|\/)|(?:^|\/)\.{1,2}(?:\/|$)|\/\//.test(file))) {
+        return { error: "--mutate requires a comma-separated list of repository-relative paths." };
+      }
+      mutateFiles.push(...files);
     } else if (arg === "--threshold" && argv[i + 1]) {
       thresholdOverride = Number(argv[++i]);
     } else if (arg.startsWith("--threshold=")) {
@@ -969,6 +973,10 @@ export function parseMutationCli(argv: readonly string[]): {
     } else if (arg === "--json") {
       json = true;
     }
+  }
+  if ((auditTargetCoverage && !mutateFiles.length) ||
+      (auditAllProtected && (auditTargetCoverage || mutateFiles.length > 0))) {
+    return { error: "Use --audit-target-coverage --mutate <paths> or --audit-all-protected alone." };
   }
   return { mutateFiles, thresholdOverride, auditTargetCoverage, auditAllProtected, json };
 }

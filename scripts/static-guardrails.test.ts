@@ -873,7 +873,7 @@ export function ack(err: unknown): void {
     expect(HEALTH_RATCHET_CEILINGS.domainFallbackHits).toBe(987);
     expect(HEALTH_RATCHET_CEILINGS.displayFallbackHits).toBe(661);
     expect(HEALTH_RATCHET_CEILINGS.residualFallbackHits).toBe(777);
-    expect(HEALTH_RATCHET_CEILINGS.loggedOnlyCatches).toBe(96);
+    expect(HEALTH_RATCHET_CEILINGS.loggedOnlyCatches).toBe(95);
     expect(HEALTH_RATCHET_CEILINGS.eslintDisableDirectives).toBe(19);
     expect(HEALTH_RATCHET_CEILINGS.allowlistEntries).toBe(0);
     expect(HEALTH_RATCHET_CEILINGS.allowlistHits).toBe(0);
@@ -2780,6 +2780,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     writeRepoFile(repoRoot, "scripts/check-coverage-ratchet.ts", coverage);
     writeRepoFile(repoRoot, "scripts/run-mutation-tests.ts", mutation);
     writeRepoFile(repoRoot, "scripts/check-mcp-ssot.ts", mcp);
+    writeRepoFile(repoRoot, "scripts/check-ratchet-lock.ts", "export const NEW_KEY_BUDGETS = { future: 1 };");
     git(["add", "."]);
     git(["commit", "-m", "base"]);
     const baseSha = spawnSync("git", ["rev-parse", "HEAD"], {
@@ -2808,7 +2809,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
       self.violations.some((v) => v.includes("refusing a self-referential ratchet baseline")),
     ).toBe(true);
 
-    const historical = auditRatchetLock(repoRoot, "base-ref", { requireDistinctBase: true });
+    const historical = auditRatchetLock(repoRoot, "base-ref", { requireDistinctBase: true, newKeyBudgetRef: baseSha });
     expect(historical.passed).toBe(true);
 
     const ciResolved = resolveCiRatchetBaseRefFromEnv(
@@ -2817,7 +2818,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     );
     expect(ciResolved.ok).toBe(true);
     if (ciResolved.ok) {
-      expect(auditRatchetLock(repoRoot, ciResolved.baseSha, { requireDistinctBase: true }).passed).toBe(true);
+      expect(auditRatchetLock(repoRoot, ciResolved.baseSha, { requireDistinctBase: true, newKeyBudgetRef: baseSha }).passed).toBe(true);
     }
   });
 
@@ -2846,6 +2847,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
       'export const DEFAULT_MUTATION_TARGETS = [\n  { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85 },\n] as const;\n',
     );
     writeRepoFile(repoRoot, "scripts/check-mcp-ssot.ts", "export const MAX_MCP_TOOL_COUNT = 42;\n");
+    writeRepoFile(repoRoot, "scripts/check-ratchet-lock.ts", "export const NEW_KEY_BUDGETS = { future: 1 };");
     git(["add", "."]);
     git(["commit", "-m", "base"]);
     writeRepoFile(
@@ -2869,7 +2871,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     if (resolved.ok) {
       expect(resolved.strategy).toBe("push-before");
       expect(
-        auditRatchetLock(repoRoot, resolved.baseSha, { requireDistinctBase: true }).passed,
+        auditRatchetLock(repoRoot, resolved.baseSha, { requireDistinctBase: true, newKeyBudgetRef: resolved.baseSha }).passed,
       ).toBe(true);
     }
   });

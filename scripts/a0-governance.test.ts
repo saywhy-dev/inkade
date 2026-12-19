@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { auditHealthRatchet, buildHealthReport, HEALTH_RATCHET_CEILINGS } from "./check-code-health.ts";
 import { auditRatchetLock, NEW_KEY_BUDGETS } from "./check-ratchet-lock.ts";
@@ -105,6 +106,17 @@ describe("A0 governance guards", () => {
     expect(sizeReport.violations.some((v) => v.includes("exceeds hard guardrail"))).toBe(true);
 
     writeFile(dist, "assets/sync-sqlite.worker-deadbeef.js", "self.onmessage = () => {};\n");
+    expect(auditWebBundleBudget(dist).ok).toBe(false); // missing the other worker
+    writeFile(dist, "assets/wa-sqlite-worker-abc.js", 'import "./shared.mjs";');
+    expect(auditWebBundleBudget(dist).ok).toBe(false); // dangling dependency
+    writeFile(dist, "assets/shared.mjs", 'export * from "./wa-sqlite-worker-abc.js"; import("./lazy.js");');
+    writeFile(dist, "assets/lazy.js", 'export const err = "ZodError";');
+    expect(auditWebBundleBudget(dist).violations.join()).toContain("lazy.js");
+    writeFile(dist, "assets/lazy.js", "x".repeat(256 * 1024));
+    expect(auditWebBundleBudget(dist).violations.join()).toContain("closure");
+    writeFile(dist, "assets/lazy.js", "import(name);");
+    expect(auditWebBundleBudget(dist).ok).toBe(false);
+    writeFile(dist, "assets/lazy.js", "export const ok = true;");
     expect(auditWebBundleBudget(dist).ok).toBe(true);
   });
 
@@ -212,6 +224,49 @@ describe("A0 governance guards", () => {
     expect(overBudget.violations.some((v) => v.includes("exceeds budget 0"))).toBe(true);
   });
 
+  test("directives, logger arguments and exception identities follow syntax, not text matches", () => {
+    const file = "packages/core/src/sample.ts";
+    const measure = (s: string) => measureCodeSmellFile(file, s);
+    expect(measure("// docs on eslint-disable\nconst x = 42;").eslintDisableDirectives).toBe(0);
+    expect(measure("/* eslint-disable rule -- eslint-disable is necessary */").eslintDisableDirectives).toBe(1);
+    expect(measure("try { work(); } catch (e) { logger.error(recover(e)); }").loggedOnlyCatches).toHaveLength(0);
+    expect(measure("try { work(); } catch (e) { console.log(count++); }").loggedOnlyCatches).toHaveLength(0);
+    const source = 'const a = raw ?? ""; const b = raw ?? "";';
+    const hits = measure(source).fallbackHits;
+    expect(hits[0]?.nodeFingerprint).not.toBe(hits[1]?.nodeFingerprint);
+    expect(measure("\n// comment\n" + source).fallbackHits[0]?.nodeFingerprint).toBe(hits[0]?.nodeFingerprint);
+    const fp = hits[0]?.nodeFingerprint;
+    if (!fp) throw new Error("expected fallback");
+    const entry = { rule: "domainFallbackHits", file, nodeFingerprint: fp, owner: "dev", reason: "test fixture", expiresOn: "2030-04-09" } as const;
+    const finding = { ...entry, line: 1 };
+    const ambiguous = evaluateCodeSmellAllowlist([entry], [finding, finding], "2030-01-01");
+    expect(ambiguous.violations.join()).toContain("ambiguous");
+    expect(ambiguous.hitsCount).toBe(0);
+    const invalid = evaluateCodeSmellAllowlist([{ ...entry, expiresOn: "2030-02-30" }], [finding], "2030-01-01");
+    expect(invalid.violations.join()).toContain("invalid expiresOn");
+    expect(invalid.hitsCount).toBe(0);
+  });
+
+  test("coverage CLI distinguishes absent input from out-of-scope files", () => {
+    const cli = (...args: string[]) => spawnSync(process.execPath,
+      ["scripts/run-mutation-tests.ts", "--audit-target-coverage", ...args],
+      { cwd: REPO_ROOT, encoding: "utf8", timeout: 5000 });
+    expect(cli().status).toBe(2);
+    expect(cli("--mutate", ",,").status).toBe(2);
+    expect(cli("--mutate=").status).toBe(2);
+    expect(cli("--mutate", "--json").status).toBe(2);
+    expect(cli("--mutate", "../packages/core/src/scope.ts").status).toBe(2);
+    expect(cli("--audit-all-protected").status).toBe(2);
+    expect(cli("--mutate", "packages/core/src/worker-safe.ts").stdout).toContain("N/A");
+    const out = cli("--mutate", "packages/core/src/worker-safe.ts", "--json");
+    expect(out.status).toBe(0);
+    expect(JSON.parse(out.stdout)).toMatchObject({ status: "not-applicable", checked: [], passed: null });
+    const covered = cli("--mutate", "./packages/core/src/scope.ts,", "--json");
+    expect(covered.status).toBe(0);
+    expect(JSON.parse(covered.stdout)).toMatchObject({ status: "covered", checked: ["packages/core/src/scope.ts"] });
+    expect(cli("--mutate", "packages/core/src/sync/not-registered.ts").status).toBe(1);
+  }, 15_000);
+
   test("Wave 0b: adding an eslint-disable directive trips auditHealthRatchet", () => {
     const repo = createTempDir("inkade-a0-eslint-");
     writeFile(
@@ -225,6 +280,66 @@ describe("A0 governance guards", () => {
     expect(audit.passed).toBe(false);
     expect(audit.ratchetDiagnostics.some((d) => d.includes("eslintDisableDirectives=1"))).toBe(true);
   });
+
+  test("history checks both parents, excluding unrelated target commits, and rejects unknown keys", () => {
+    const { root, git } = initTempGitRepo();
+    const health = "scripts/check-code-health.ts";
+    const lock = "scripts/check-ratchet-lock.ts";
+    const intro = "export const HEALTH_RATCHET_CEILINGS = { giantLogicFiles: 0, jsonParseAs: 43 };";
+    const budgets = "export const NEW_KEY_BUDGETS = { jsonParseAs: 43 };";
+    const commit = (name: string) => { git(["add", "."]); git(["commit", "-m", name]); };
+    seedRatchetRepoBase(root, "export const HEALTH_RATCHET_CEILINGS = { giantLogicFiles: 0 };", "export {};");
+    commit("base");
+    git(["branch", "feature"]);
+    writeFile(root, "README.md", "unrelated");
+    commit("advance base");
+    git(["branch", "target"]);
+    git(["switch", "feature"]);
+    writeFile(root, lock, budgets);
+    commit("budget anchor");
+    const anchor = git(["rev-parse", "HEAD"]);
+    const check = (ref = anchor) => auditRatchetLock(root, "target", { newKeyBudgetRef: ref });
+    writeFile(root, health, intro);
+    commit("introduce");
+    expect(check().passed).toBe(true);
+    expect(check("target").passed).toBe(false);
+    expect(check("missing").passed).toBe(false);
+    writeFile(root, lock, budgets.replace("43", "999999"));
+    writeFile(root, health, intro.replace("43", "999999"));
+    commit("spike");
+    expect(auditRatchetLock(root, "target").passed).toBe(false);
+    writeFile(root, health, intro);
+    writeFile(root, lock, budgets);
+    commit("restore");
+    git(["switch", "main"]);
+    git(["merge", "--no-ff", "-m", "synthetic merge", "feature"]);
+    expect(check().violations.join()).toContain("history:");
+    git(["switch", "-c", "good", anchor]);
+    writeFile(root, health, intro);
+    commit("clean change");
+    git(["switch", "target"]);
+    git(["merge", "--no-ff", "-m", "clean merge", "good"]);
+    expect(check().violations).toEqual([]);
+    const shallow = createTempDir("inkade-shallow-");
+    git(["clone", "--no-tags", "--depth=3", pathToFileURL(root).href, shallow]);
+    const partial = auditRatchetLock(shallow, "HEAD", { newKeyBudgetRef: anchor });
+    expect(partial.violations.join()).toContain("complete git history");
+    writeFile(root, health, intro.replace("43", "43, extra: 999999"));
+    expect(check().violations.join()).toContain("extra");
+    writeFile(root, lock, budgets.replace("43", "43, extra: 999999"));
+    expect(check().violations.join()).toContain("extra");
+    writeFile(root, lock, budgets);
+    writeFile(root, health, "export const HEALTH_RATCHET_CEILINGS = factory();");
+    commit("dynamic");
+    git(["rm", lock]);
+    commit("missing");
+    writeFile(root, health, intro);
+    writeFile(root, lock, budgets);
+    commit("put back");
+    const badHistory = check().violations.join();
+    expect(badHistory).toContain("HEALTH_RATCHET_CEILINGS");
+    expect(badHistory).toContain("NEW_KEY_BUDGETS");
+  }, 15_000);
 
   test("Wave 0-prep: NEW_KEY_BUDGETS tag lock rejects inflated intro, ceiling-only, budget-only, both, and intermediate spike", () => {
     expect(HEALTH_RATCHET_CEILINGS.jsonParseAs).toBeLessThanOrEqual(NEW_KEY_BUDGETS.jsonParseAs);
@@ -286,7 +401,7 @@ describe("A0 governance guards", () => {
     expect(bothRaised.passed).toBe(false);
     expect(bothRaised.violations.length).toBeGreaterThanOrEqual(2);
 
-    // 5) Intermediate commit inflates then later commit lowers -> caught by first-parent walk.
+    // 5) Intermediate commit inflates then later commit lowers -> caught by the history walk.
     git(["add", "."]);
     git(["commit", "-m", "inflated-intermediate"]);
     writeFile(

@@ -18,6 +18,7 @@ export interface Finding {
   readonly file: string;
   readonly name?: string;
   readonly lines: number;
+  readonly nodeFingerprint?: string;
 }
 
 export interface HealthMeasureThresholds {

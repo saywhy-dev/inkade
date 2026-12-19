@@ -887,25 +887,30 @@ export async function runMutationAudit(
 
 if (import.meta.main) {
   const parsed = parseMutationCli(process.argv.slice(2));
+  if ("error" in parsed) {
+    console.error(parsed.error);
+    process.exit(2);
+  }
   if (parsed.auditTargetCoverage || parsed.auditAllProtected) {
+    const inputs = {
+      targets: DEFAULT_MUTATION_TARGETS,
+      repoRoot: REPO_ROOT,
+      isProtected: isProtectedMutationSource,
+      collectMutantCount: (file: string, source: string) => collectAstMutants(file, source, 1).length,
+    };
     const coverage = parsed.auditAllProtected
-      ? auditAllProtectedMutationCoverage({
-          targets: DEFAULT_MUTATION_TARGETS,
-          repoRoot: REPO_ROOT,
-          isProtected: isProtectedMutationSource,
-          collectMutantCount: (relFile, sourceText) =>
-            collectAstMutants(relFile, sourceText, 1).length,
-        })
-      : auditMutationTargetCoverage({
-          mutateFiles: parsed.mutateFiles,
-          targets: DEFAULT_MUTATION_TARGETS,
-          repoRoot: REPO_ROOT,
-          isProtected: isProtectedMutationSource,
-          collectMutantCount: (relFile, sourceText) =>
-            collectAstMutants(relFile, sourceText, 1).length,
-        });
+      ? auditAllProtectedMutationCoverage(inputs)
+      : auditMutationTargetCoverage({ ...inputs, mutateFiles: parsed.mutateFiles });
+    if (parsed.auditAllProtected && coverage.checked.length === 0) {
+      console.error("[mutation:coverage] FAIL: repository scan matched no protected sources.");
+      process.exit(1);
+    }
     if (parsed.json) {
-      console.log(JSON.stringify(coverage, null, 2));
+      const status = coverage.passed ? "covered" : "failed";
+      const result = coverage.checked.length > 0
+        ? { ...coverage, status }
+        : { ...coverage, status: "not-applicable", passed: null };
+      console.log(JSON.stringify(result, null, 2));
     } else {
       console.log(
         formatMutationCoverageReport(coverage, parsed.auditAllProtected ? "all" : "changed"),

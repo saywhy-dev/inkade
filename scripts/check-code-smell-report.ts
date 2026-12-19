@@ -27,12 +27,14 @@ function main(): void {
       allowlistHits: report.allowlistHits,
     },
     eslintDisableDirectivesAll: report.eslintDisableDirectivesAll,
+    eslintDisableByPackage: report.eslintDisableByPackage,
     jsonParseAsUnknown: report.jsonParseAsUnknown,
     allowlistViolations: report.allowlistViolations,
     reportOnly: report.reportOnly,
   };
   if (json) {
     console.log(JSON.stringify(summary, null, 2));
+    if (summary.allowlistViolations.length > 0) process.exitCode = 1;
     return;
   }
   console.log("Inkade code-smell baseline report");
@@ -42,6 +44,9 @@ function main(): void {
     console.log(`  ${key}: ${value}`);
   }
   console.log(`  eslintDisableDirectivesAll (incl. tests/e2e): ${summary.eslintDisableDirectivesAll}`);
+  for (const [name, counts] of Object.entries(summary.eslintDisableByPackage)) {
+    console.log(`    ${name}: ${counts.production} production / ${counts.all} total`);
+  }
   console.log(`  jsonParseAsUnknown: ${summary.jsonParseAsUnknown}`);
   console.log("");
   console.log("report-only breakdown:");

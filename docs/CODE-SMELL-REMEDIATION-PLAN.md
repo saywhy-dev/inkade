@@ -1,6 +1,6 @@
-# Inkade 防御式代码与类型建模坏味道：单分支多阶段清零方案
+# Inkade 防御式代码与类型建模坏味道：Wave 0–6 历史方案与任务附录
 
-> 状态：调研完成后的施工方案（待批准开工）。基线：`main@4d29013e`（与 `dev@4d29013e` 同 SHA；原审计快照为 `4024a306`，期间其他线程已先后提交 `bf3d4075` 与 `4d29013e`）。开工前以当时最新 `main` 为准并重测基线。
+> **不再独立执行。** 正式排期、依赖与停点见 [架构调整总计划 v1.1](./ARCH-PLAN.md)。保留以下原方案以追溯任务和风险；单分支、旧路由、旧首父遍历、允许增加例外、先升版再补解析等描述不是现行指令。原始审计快照为 `4024a306`，治理起点为 `4d29013e`。
 > 关联文档：[`docs/CODE-SMELL-INVENTORY.md`](./CODE-SMELL-INVENTORY.md)（问题清单）、[`docs/DEVELOPMENT-STANDARDS.md`](./DEVELOPMENT-STANDARDS.md)、[`docs/CODE-HYGIENE-LIVING-SPEC.md`](./CODE-HYGIENE-LIVING-SPEC.md)。
 > 调研方式：5 路只读并行审计（边界解析、类型建模、机械 codemod、工具链与门禁、UI/React 与测试卫生）+ TypeScript Compiler API 实测。数字为生产 `.ts/.tsx` 扫描快照，含 `test-utils`（仅排除了 `*.test.*`/`*.spec.*`/`dist`/`e2e`/`fixtures`/`.d.ts`）；Wave 0 落地棘轮时以 `scripts/check-code-health.ts` 实际口径为准，并在最新 `main`（当前 `4d29013e`）上重新实测基线。
 
@@ -25,7 +25,7 @@
 - **`Record<string, unknown>` / `Partial<T>`**：第三方库边界、通用 JSON、Props 等可能合法；要清零的是领域实体的宽泛类型。
 - **`as unknown as`**：部分环境 shim、Zod brand、第三方适配合法；目标是收敛为有名字的类型化 adapter，而不是消灭所有断言。
 
-因此，本方案的最终验收表（见第 6 节）对每项都写明“目标值 + 允许保留的形态 + 守卫方式”。
+因此，本方案的最终验收表（见第 5 节）对每项都写明“目标值 + 允许保留的形态 + 守卫方式”。
 
 ## 1. 调研基线（Wave 0 冻结）
 
@@ -89,12 +89,14 @@
 | `intentionalFallbackCatches` | 324 | 324 | 0 |
 | `asNeverEscapes` | 3 | 3 | 0 |
 
-**任何 codemod 引入新的 `!`、`as unknown as`、silent catch、CJK 文案或高复杂度函数都会立即失败。** 这是分波执行时最重要的护栏。
+全仓计数超过 ceiling 才会失败；有余量或同片等量替换时还需审查新增位置，不能把总量达标当作零新增。
 
 > **A0 Wave 0b 实测基线（`4d29013e` + tag `code-smell-w0-budgets`，`scripts/check-code-smell-report.ts` 2,860 生产/脚本文件）**：
 > `jsonParseAs=43`（另有 `jsonParseAsUnknown=24`）、`nestedTernaries=458`（测试另 `335`）、`domainFallbackHits=987`、`displayFallbackHits=661`、`residualFallbackHits=777`、`loggedOnlyCatches=96`、`eslintDisableDirectives=19`（含测试/e2e 共 `41`）、`allowlistEntries=0`、`allowlistHits=0`；report-only：`asUnknownAsEscapes=55`、`nonNullAssertions=190`（合计 245，与 `typeAssertionEscapes` 精确对齐）、`nullishEmptyString=1284`、`nullishEmptyArray=911`、`nullishEmptyObject=160`、`orEmptyStringFallbacks=70`、`recordStringUnknown=884`、`partialTypes=293`、`voidExpressions=1445`、`voidAsyncIife=55`、`switchesTotal=220`（无 default `130`）、`emptyCatches=194`、`dotCatchEmpty=79`。受保护变异靶标覆盖（`--audit-all-protected`）：`checked=220, covered=132, zeroMutantBarrels=6, unprotected=82`。
 
-## 2. 分支、worktree 与提交策略
+> **A0.1 口径订正**：上方是历史快照。按实际 TS/TSX 语法解析并剔除说明文字，重测 ESLint 指令共 42（非测试 19），unused 由 lint 单独判定；含恢复调用等非日志工作不计纯日志，`loggedOnlyCatches` 收紧为 95，原冻结表不改。例外预算固定为 0；旧文的拟议豁免不生效。新键、合并图及候选验收见[总计划 §7](./ARCH-PLAN.md#7-a01-治理合同)。
+
+## 2. 原分支、worktree 与提交策略（排期已替代）
 
 ### 2.1 分支与 worktree
 
@@ -178,11 +180,11 @@
 4. **Wave 0b（P0/P2 修复）：只接入最小指标**。不一次冻结 10 个全局指标：
    - 接入 health：`jsonParseAs`（生产 51 + scripts 16，含 fixtures；见 Wave 4g）、`nestedTernaries`（生产+scripts；测试由 ESLint 主守卫）；保留现有 `typeAssertionEscapes`（245）/`intentionalFallbackCatches`（324）/`silentCatches`（163）；**不新增 `switchesWithoutDefault`**；不拆 `typeAssertionEscapes` 独立 ceiling（`asUnknownAsEscapes`/`nonNullAssertions` 仅报告拆分，不设独立 ceiling）。
    - 在 Wave 0b 由 `scripts/check-code-smell-report.ts` 输出基线，**并把 `domainFallbackHits`/`displayFallbackHits`/`residualFallbackHits` 以 live 基线（只降不升，不设 0）接入 health + 新 key 预算锁定**；`nullishEmpty*`/`orEmptyStringFallbacks`/`recordStringUnknown`/`partialTypes`/`voidExpressions` 仍先 report-only（不进 ceiling）到 Wave 4 再引入最终 ceiling。**Wave 4a 清理完成后**才把 `domainFallbackHits`（allowlist 外命中）收紧到 0；display/residual 始终只降不升（residual 增长直接失败，迫使新代码显式归类）。`ignoredExpectedErrors` 在 Wave 4b 分类完成后引入预算。
-   - **新 key 锁定机制（P1 修复，锚定到独立 prep commit + 冻结预算）**：在 `scripts/check-ratchet-lock.ts` 内硬编码冻结的 `NEW_KEY_BUDGETS` **之前，先做独立 Wave 0-prep 提交**：该提交只加入最终绝对预算表（逐 key 数字，由 Spec Review 审定并在本计划/PR 记录），打 tag `code-smell-w0-budgets`；check-ratchet-lock 增加 `--new-key-budget-ref`（CI/本地固定传该 tag，branch 内不得修改该常量）；对 base 缺失的新 key 要求 current ≤ 该标签预算，且历史遍历 `git rev-list --first-parent <budget-ref>..HEAD` 逐 commit 检查新 key 不得高于预算、预算常量不得偏离 tag（负向测试覆盖首 commit budget=999999+ceiling=999999 必须失败、只抬 ceiling/只抬预算/同抬、以及 Wave 0b 自身必须通过）；预算表与 key 不同 commit 引入，不新增 FILES surface。新增 key 时同步更新 `HealthRatchetCeilings` 接口、`ALL_CEILING_KEYS`、`parseHealthRatchetCeilingsFromSource` 显式 `getMetric` 列表、`ZERO_CEILINGS`、合成 fixture、pinned ceilings/live<=ceiling；Wave 4b 的 `ignoredExpectedErrors_*` 仅以 ≤ tag 预算引入。
+   - **新键锁定（已由 A0.1 订正）**：以独立 prep 完整 SHA 锁定原预算，CI 与本地核验锚点、合并两侧相关历史和候选工作树，不依赖可选标签。未来新增的分项指标必须先发布独立批准的新版预算，不得随首次引入自行定额。正反例见 [a0-governance.test.ts](../scripts/a0-governance.test.ts)。
    - 采集器放 `scripts/lib/code-smell-metrics.ts`（同步 `knip.json`/`tsconfig.scripts.json`）；更新 `HealthReport`/`measure`/`buildHealthReport`/`CEILING_METRICS`/`parseHealthRatchetCeilingsFromSource`/`printSummary`/`ZERO_CEILINGS`/pinned ceilings/合成 fixture/live<=ceiling 断言。
    - **scripts/fixtures 口径**：health 当前包含 `scripts/**`（含 `scripts/fixtures/**` 的 9 个文件，且扫描 `.mjs/.js`）；已知存量：scripts 22 个 `typeAssertionEscapes`（8 `as unknown as` + 14 `!`）、16 个 `JSON.parse as`、3 个 `intentional-fallback:` 注释（在 `check-artifacts.ts`/`check-mcp-ssot.ts`）。Wave 4g 专门处理 scripts+fixtures；**显式列出 self-scan 排除路径**（`scripts/lib/code-smell-*.ts`、`scripts/check-code-smell-report.ts`、`scripts/check-code-health.ts` 自身新采集器代码、`scripts/fixtures/**` 除外口径需与 health 一致）并加断言，避免自计数。
    - **allowlist 机制（P1 修复，防游戏且可度量）**：`scripts/lib/code-smell-allowlist.ts` 使用 typed schema：`rule`、`file`、`nodeFingerprint`（**确定性算法：`rule + 相对路径 + 归一化 AST 路径（节点类型/属性链）+ 节点文本 SHA-256 前 16 位`；Finding 增加同字段；匹配按 fingerprint，行号漂移不失效**，仅用于少量域/第三方/scripts 例外）、`reason`、`owner`、`expiresOn`（必填，过期 fail-closed）、`maxEntries/maxHits` 预算（按规则/包分项，per-rule/per-package 预算以扁平数字 key 或报告分项上限落地）。**展示层 2k+ 存量与未分类存量不走逐节点 allowlist**：在 `scripts/lib/code-smell-path-classification.ts` 固化 `DOMAIN_PATH_GLOBS`/`DISPLAY_PATH_GLOBS` 完整表（单一事实源，本文不以“等”作为验收依据），每个文件必须被归类为 `domain` / `display` / `residual` 三类之一（默认 residual，不允许无归类黑洞）；产出 `domainFallbackHits` / `displayFallbackHits` / `residualFallbackHits` 三个独立指标（同一分类也用于 Record/Partial 等指标）。allowlist 条目数/命中数作为扁平数字 key 写入 `HEALTH_RATCHET_CEILINGS`（`allowlistEntries`/`allowlistHits`）并纳入冻结预算锁定；stale/expired/oversized allowlist 负向测试。ESLint 规则（no-nested-ternary 等）不读取 allowlist，保持零容忍；只对 health 指标中的合法域外/第三方/scripts 例外使用 allowlist。
-5. `eslint.config.mjs` 主工作区与 scripts 配置加入 `eqeqeq`（`null: "ignore"`），开启 `linterOptions.reportUnusedDisableDirectives`；新增 `eslintDisableDirectives` 计数（**Wave 0b 实测基线：当前全仓 42 条/33 文件，其中非测试 19 条/scripts+packages+apps；`reportUnusedDisableDirectives` 的 unused 数量单独报告**；ceiling=实测 live 基线只降不升，不是 0），并加 `scripts/lib` 统计脚本（采集全部 eslint-disable 指令数 + unused 子指标 + 按包分布），接入 HealthReport/CEILING_METRICS/冻结预算/§5 矩阵/Wave 6；加“新增一条 eslint-disable 必须红”的负向测试。
+5. ESLint 工作区与 scripts 配置启用 `eqeqeq`（忽略 null）及 `reportUnusedDisableDirectives: error`。按包报告指令数，非测试总量受 health 和冻结预算约束，unused 由 ESLint 判定；口径见 §1.4。
 6. **Wave 0c：mutation 靶标覆盖 dry-run**（P1）：`scripts/lib/mutation-runner.ts` 当前没有 dry-run 模式；新增 `--audit-target-coverage`/独立 `scripts/lib/mutation-target-coverage.ts`，对 raw changed protected files 检查 `DEFAULT_MUTATION_TARGETS` 覆盖/纯 barrel 豁免，本地 fast/milestone 与 CI-equivalent 一致。同时枚举 Wave 2/3/4 将触碰的受保护文件（仓库现有约 88 个受保护源无靶标），在对应切片前置补靶标（≥85% kill rate）或经用户/架构批准调整 CI 过滤规则并同步文档/测试；不能只靠交集规避。
 7. **Wave 0d：先修 `worker-safe` 的 zod 泄漏（P1）**：`packages/core/src/worker-safe.ts:8` 改为 `export * from "./ids-pure.ts"`（仓库已有 Zod-free 的 `ids-pure.ts`，现有 5 个消费者只用 `asWorkspaceId`/`ignoreExpectedError`/`CJK_CHAR_REGEX`）；验证 `sync-engine/src/browser/{worker-protocol,wa-sqlite-backend,namespace-registry}.ts`、`sync-engine/src/sqlite/{tx,fts-tokenizer}.ts` 导入与测试；保持 `worker-safe` 作为唯一纯入口，`expected-error-audit.ts` 白名单无需改。随后 `assertNever`/新 codec 可直接从真正 Zod-free 的 worker-safe 导出（或按需另建零依赖子入口）；在 `apps/web` Vite worker / `wa-sqlite-worker` 构建实际产物加 zod marker/体积断言（不只 Clipper verify-bundles）。
 
@@ -428,7 +430,7 @@ W3-2a0 用 `rg` 全量枚举并做 wire/local 分类 + parity 测试（禁止本
 | 非空断言 `!` | 176（health 190） | 0（health 口径；测试文件不在 health 范围） | `typeAssertionEscapes` 合并 ceiling（`nonNullAssertions` 仅报告拆分） |
 | `?? ""` / `?? []` / `?? {}` / `\|\| ""` | 2,234 总计（1,228/800/151/69） | `domainFallbackHits`（DOMAIN_PATH_GLOBS，Wave 4a 后）按 allowlist 外命中 0；`displayFallbackHits`/`residualFallbackHits` 基线只降；所有文件必须归入 domain/display/residual 三类 | Wave 0b 三类基线（report-only）+ Wave 4a 后 health 域/展示/残差指标 + allowlist 预算锁 |
 | `loggedOnlyCatches` | Wave 0b 实测基线（AST 规则见 Wave 4b） | 只降不升（禁止用 console/logger 绕过 silent catch） | health/report + CEILING_METRICS + 冻结预算 |
-| `eslintDisableDirectives` | 42 全仓 / 19 非测试（Wave 0b 实测） | 基线只降不升（unused 单独报；不是 0） | health/report + `reportUnusedDisableDirectives` + 冻结预算 |
+| `eslintDisableDirectives` | 42 全仓 / 19 非测试（A0.1 口径） | 基线只降不升（unused 单独报；不是 0） | health/report + `reportUnusedDisableDirectives` + 冻结预算 |
 | allowlist 条目/命中 | Wave 0 测 | `allowlistEntries`/`allowlistHits` 只降；per-rule 预算 | HEALTH_RATCHET_CEILINGS + 冻结 NEW_KEY_BUDGETS + 过期 fail-closed |
 | `\|\| ""` | 69 | 0（类型安全替换） | health `orEmptyStringFallbacks=0` + `eqeqeq` |
 | `==` / `!=` | 86 | 0（允许 `== null`） | ESLint `eqeqeq` |

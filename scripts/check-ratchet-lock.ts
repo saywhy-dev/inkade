@@ -13,7 +13,6 @@ import {
   lockMutation,
   lockMutationRunnerCaps,
   readConst,
-  readNumericBudgetMap,
   resolveCommitSha,
 } from "./lib/ratchet-lock-helpers.ts";
 
@@ -27,7 +26,8 @@ const FILES = {
 type Surface = keyof typeof FILES;
 const MUTATION_RUNNER_FILE = "scripts/lib/mutation-runner.ts";
 const RATCHET_LOCK_FILE = "scripts/check-ratchet-lock.ts";
-const DEFAULT_NEW_KEY_BUDGET_TAG = "code-smell-w0-budgets";
+// Pin the prep object, not a movable tag. Full-history checkouts need no locally published tag.
+const BUDGET_ANCHOR_SHA = "8202060e9cca1bf1cdc10354b807c905b5943a89";
 
 /**
  * Frozen absolute budgets for new Wave 0b `HEALTH_RATCHET_CEILINGS` keys (zero slack on
@@ -53,7 +53,6 @@ export type RatchetLockSnapshot = Partial<Record<Surface, string>> & {
 export interface RatchetLockOptions {
   readonly repoRoot?: string | undefined;
   readonly fileExists?: ((relPath: string) => boolean) | undefined;
-  readonly newKeyBudgets?: Readonly<Record<string, number>> | undefined;
 }
 
 export interface RatchetLockResult {
@@ -307,17 +306,6 @@ export function auditRatchetLockSnapshots(
           violations.push(`[${label}] HEALTH_RATCHET_CEILINGS.${key} increased (${value} -> ${String(c.health[key])}).`);
         }
       }
-      if (options?.newKeyBudgets) {
-        for (const [key, budget] of Object.entries(options.newKeyBudgets)) {
-          if (key in baseHealth || !(key in c.health)) continue;
-          const val = c.health[key];
-          if (!isFiniteNum(val) || val > budget) {
-            violations.push(
-              `[${label}] new HEALTH_RATCHET_CEILINGS.${key} (${String(val)}) exceeds frozen NEW_KEY_BUDGETS.${key} (${budget}).`,
-            );
-          }
-        }
-      }
       lockHealthMonotonicCaps(FILES.health[0], HEALTH_MONOTONIC_UPPER_CAPS, base.health, current.health, label, violations);
     }
   }
@@ -425,46 +413,28 @@ export function auditRatchetLock(
   if (existsSync(runnerAbs)) current.mutationRunner = readFileSync(runnerAbs, "utf8");
   const lockAbs = resolve(repoRoot, RATCHET_LOCK_FILE);
   const currentLockSrc = existsSync(lockAbs) ? readFileSync(lockAbs, "utf8") : undefined;
-  const activeBudgets =
-    currentLockSrc !== undefined ? readNumericBudgetMap(currentLockSrc, "NEW_KEY_BUDGETS") : undefined;
-
   const violations: string[] = [];
-  const result = auditRatchetLockSnapshots(base, current, baseRef, {
-    repoRoot,
-    newKeyBudgets: activeBudgets,
-  });
+  const result = auditRatchetLockSnapshots(base, current, baseRef, { repoRoot });
   violations.push(...result.violations);
   let checkedFiles = result.checkedFiles;
 
   if (baseRef !== "HEAD") {
     const head = readSnapshotFromRef(repoRoot, "HEAD");
     if (head.health !== undefined) {
-      const headResult = auditRatchetLockSnapshots(head, current, "HEAD", {
-        repoRoot,
-        newKeyBudgets: activeBudgets,
-      });
+      const headResult = auditRatchetLockSnapshots(head, current, "HEAD", { repoRoot });
       violations.push(...headResult.violations);
       checkedFiles = Math.max(checkedFiles, headResult.checkedFiles);
     }
   }
 
-  const effectiveBudgetRef =
-    options?.newKeyBudgetRef ??
-    (resolveCommitSha(repoRoot, `refs/tags/${DEFAULT_NEW_KEY_BUDGET_TAG}`) !== null
-      ? DEFAULT_NEW_KEY_BUDGET_TAG
-      : undefined);
-  if (effectiveBudgetRef) {
-    violations.push(
-      ...auditNewKeyBudgetHistory({
-        repoRoot,
-        budgetRef: effectiveBudgetRef,
-        ratchetLockFile: RATCHET_LOCK_FILE,
-        healthFile: FILES.health[0],
-        currentRatchetLockSrc: currentLockSrc,
-        currentHealthSrc: current.health,
-      }),
-    );
-  }
+  violations.push(...auditNewKeyBudgetHistory({
+    repoRoot,
+    budgetRef: options?.newKeyBudgetRef ?? BUDGET_ANCHOR_SHA,
+    ratchetLockFile: RATCHET_LOCK_FILE,
+    healthFile: FILES.health[0],
+    currentRatchetLockSrc: currentLockSrc,
+    currentHealthSrc: current.health,
+  }));
 
   return { passed: violations.length === 0, checkedFiles, violations, baseRef };
 }
@@ -597,6 +567,10 @@ function main(): void {
     process.exit(1);
   }
   const options = parsed.options;
+  if (options.newKeyBudgetRef && resolveCommitSha(REPO_ROOT, options.newKeyBudgetRef) !== BUDGET_ANCHOR_SHA) {
+    console.error(`[check:ratchet-lock] Budget ref must resolve to pinned prep commit ${BUDGET_ANCHOR_SHA}.`);
+    process.exit(1);
+  }
   let result: RatchetLockResult & { readonly baseRef: string };
   if (options.ciAuto) {
     const resolution = resolveCiRatchetBaseRefFromEnv(process.env, REPO_ROOT);
@@ -606,12 +580,10 @@ function main(): void {
     }
     result = auditRatchetLock(REPO_ROOT, resolution.baseSha, {
       requireDistinctBase: true,
-      newKeyBudgetRef: options.newKeyBudgetRef,
     });
   } else {
     result = auditRatchetLock(REPO_ROOT, options.baseRef, {
       requireDistinctBase: options.requireDistinctBase,
-      newKeyBudgetRef: options.newKeyBudgetRef,
     });
   }
   if (options.json) console.log(JSON.stringify(result, null, 2));

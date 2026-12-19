@@ -38,7 +38,9 @@ export const FORBIDDEN_WORKER_JS_CONTENT_PATTERNS: readonly RegExp[] = [
   /\bzod\/v[34]\b/,
   /_zod\b/,
 ];
-export const SYNC_WORKER_CHUNK_RE = /^(?:sync-sqlite\.worker|wa-sqlite-worker|worker-prewarm)-.*\.js$/;
+export const REQUIRED_SYNC_WORKERS = ["sync-sqlite.worker", "wa-sqlite-worker"] as const;
+// Per entry, deduplicated JS including both lazy VFS paths. WASM is not JavaScript.
+export const MAX_SYNC_WORKER_CLOSURE_BYTES = 256 * 1024;
 export const MAX_SYNC_WORKER_RAW_BYTES = 128 * 1024;
 
 export const ADVISORY_INITIAL_CHUNKS = [

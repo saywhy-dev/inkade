@@ -1,5 +1,7 @@
 # Inkade 防御式代码与类型建模坏味道清单
 
+> 历史调查，非施工顺序。任务归属与验收以[架构调整总计划 v1.1](./ARCH-PLAN.md)为准。
+
 > 审计快照：2026-12-19，基于工作树 `4024a306`。范围：`packages/*` 与 `apps/*` 下 2,810 个生产 `.ts/.tsx` 文件（排除 `*.test.*`、`*.spec.*`、`**/dist/**`、`e2e/`、`scripts/fixtures/`、`.d.ts`）。数字是扫描线索而非逐条定罪，代码变化后会漂移；治理后以守卫脚本为准。
 >
 > 复核修订（2026-12-19）：并行 TypeScript AST 复核后的权威基线见 [CODE-SMELL-REMEDIATION-PLAN.md](./CODE-SMELL-REMEDIATION-PLAN.md) 第 1 节；本文部分初扫数字存在口径差异（如嵌套三元 411、`JSON.parse(...) as` 51、`void` 表达式 1,417、`==` 86、`ArticleEditorHandle` 13 个可选方法 + 65 个可选 Props）。

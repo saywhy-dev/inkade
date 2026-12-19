@@ -141,6 +141,7 @@ export function formatMutationCoverageReport(
   mode: "changed" | "all",
 ): string {
   const heading = mode === "all" ? "all protected sources" : "changed protected sources";
+  if (report.checked.length === 0) return `[mutation:coverage] N/A: no ${heading} (checked=0).`;
   const lines = [
     `[mutation:coverage] ${heading}: checked=${report.checked.length}, covered=${report.covered.length}, retired=${report.retired.length}, zeroMutantBarrels=${report.zeroMutantBarrels.length}, unprotected=${report.unprotected.length}`,
   ];
@@ -148,7 +149,7 @@ export function formatMutationCoverageReport(
     lines.push(`[mutation:coverage] FAIL: ${report.unprotected.length} unprotected file(s):`);
     for (const file of report.unprotected) lines.push(`  - ${file}`);
   } else {
-    lines.push("[mutation:coverage] PASS: 0 unprotected protected source file(s).");
+    lines.push("[mutation:coverage] PASS: target mapping only; configuration and kill rates not tested.");
   }
   return lines.join("\n");
 }

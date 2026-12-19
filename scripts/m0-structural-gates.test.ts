@@ -107,16 +107,18 @@ describe("check-ratchet-lock", () => {
     writeRepoFile(repo, "scripts/check-coverage-ratchet.ts", base.coverage!);
     writeRepoFile(repo, "scripts/run-mutation-tests.ts", base.mutation!);
     writeRepoFile(repo, "scripts/check-mcp-ssot.ts", base.mcp!);
+    writeRepoFile(repo, "scripts/check-ratchet-lock.ts", "export const NEW_KEY_BUDGETS = { future: 1 };");
     gitIn(repo, ["add", "."]);
     gitIn(repo, ["commit", "-m", "base"]);
     gitIn(repo, ["branch", "base-ref"]);
     writeRepoFile(repo, "scripts/check-code-health.ts", "export const HEALTH_RATCHET_CEILINGS = { giantLogicFiles: 0, silentCatches: 150 } as const;\n");
     gitIn(repo, ["add", "."]);
     gitIn(repo, ["commit", "-m", "tighten"]);
-    expect(auditRatchetLock(repo, "base-ref").passed).toBe(true);
+    const options = { newKeyBudgetRef: "base-ref" };
+    expect(auditRatchetLock(repo, "base-ref", options).passed).toBe(true);
 
     writeRepoFile(repo, "scripts/check-code-health.ts", "export const HEALTH_RATCHET_CEILINGS = { giantLogicFiles: 0, silentCatches: 180 } as const;\n");
-    const caught = auditRatchetLock(repo, "base-ref");
+    const caught = auditRatchetLock(repo, "base-ref", options);
     expect(caught.passed).toBe(false);
     expect(caught.baseRef).toBe("base-ref");
     expect(caught.violations.some((v) => v.includes("[base-ref]"))).toBe(false);

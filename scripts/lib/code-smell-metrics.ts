@@ -23,7 +23,7 @@ const CODE_SMELL_SELF_SCAN_EXCLUDED_RE =
 const SCAN_ROOTS = ["packages", "apps", "scripts"] as const;
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mjs", ".js"] as const;
 const CONSOLE_LOG_METHODS: ReadonlySet<string> = new Set(["log", "warn", "error", "info", "debug"]);
-const ESLINT_DISABLE_RE = /\beslint-disable(?:-next-line|-line)?\b/g;
+const ESLINT_DISABLE_RE = /^\s*eslint-disable(?:-next-line|-line)?(?:\s|$)/;
 
 export interface CodeSmellHit {
   readonly file: string;
@@ -67,6 +67,7 @@ export interface CodeSmellRepoReport {
   readonly loggedOnlyCatches: readonly CodeSmellHit[];
   readonly eslintDisableDirectives: number;
   readonly eslintDisableDirectivesAll: number;
+  readonly eslintDisableByPackage: Readonly<Record<string, { production: number; all: number }>>;
   readonly allowlistEntries: number;
   readonly allowlistHits: number;
   readonly allowlistViolations: readonly string[];
@@ -201,6 +202,16 @@ function isLoggingCall(call: ts.CallExpression): boolean {
   return false;
 }
 
+function hasNonLoggingWork(node: ts.Node): boolean {
+  if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isAwaitExpression(node) ||
+      ts.isTaggedTemplateExpression(node) || ts.isDeleteExpression(node) || ts.isPostfixUnaryExpression(node)) return true;
+  if (ts.isPrefixUnaryExpression(node) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)) return true;
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) return true;
+  return ts.forEachChild(node, (child) => hasNonLoggingWork(child) || undefined) === true;
+}
+
 /**
  * Matches catches containing >=1 statement where every statement is purely a logger/console call
  * (no rethrow, no return, no state mutation, no non-logging helper call).
@@ -210,7 +221,8 @@ function isLoggedOnlyCatchClause(node: ts.CatchClause): boolean {
   return node.block.statements.every((stmt) => {
     if (!ts.isExpressionStatement(stmt)) return false;
     const expr = unwrapExpr(stmt.expression);
-    return ts.isCallExpression(expr) && isLoggingCall(expr);
+    return ts.isCallExpression(expr) && isLoggingCall(expr) &&
+      !hasNonLoggingWork(expr.expression) && !expr.arguments.some(hasNonLoggingWork);
   });
 }
 
@@ -236,17 +248,18 @@ function isVoidAsyncIife(node: ts.VoidExpression): boolean {
 function buildAstPath(node: ts.Node): string {
   const parts: string[] = [];
   let curr: ts.Node | undefined = node;
-  let depth = 0;
-  while (curr && depth < 6) {
-    parts.push(ts.SyntaxKind[curr.kind] ?? "Node");
+  while (curr && !ts.isSourceFile(curr)) {
+    const name = ts.isVariableDeclaration(curr) || ts.isPropertyAssignment(curr) ||
+      ts.isPropertyDeclaration(curr) || ts.isFunctionDeclaration(curr) || ts.isMethodDeclaration(curr) ||
+      ts.isClassDeclaration(curr) || ts.isFunctionExpression(curr) ? curr.name : undefined;
+    const kind = ts.SyntaxKind[curr.kind];
+    parts.push(name ? `${kind}:${name.getText()}` : kind);
     curr = curr.parent;
-    depth += 1;
   }
   return parts.reverse().join(">");
 }
 
-function countEslintDisableDirectivesInText(text: string): number {
-  const sf = ts.createSourceFile("scan.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function countEslintDisableDirectivesInText(text: string, sf: ts.SourceFile): number {
   const seen = new Set<string>();
   let count = 0;
   const scanRanges = (ranges: readonly ts.CommentRange[] | undefined): void => {
@@ -255,9 +268,10 @@ function countEslintDisableDirectivesInText(text: string): number {
       const key = `${range.pos}:${range.end}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const comment = text.slice(range.pos, range.end);
-      ESLINT_DISABLE_RE.lastIndex = 0;
-      while (ESLINT_DISABLE_RE.exec(comment) !== null) count += 1;
+      const block = range.kind === ts.SyntaxKind.MultiLineCommentTrivia;
+      const comment = text.slice(range.pos + 2, block ? range.end - 2 : range.end);
+      if (!block && !/^\s*eslint-disable-(?:line|next-line)(?:\s|$)/.test(comment)) continue;
+      if (ESLINT_DISABLE_RE.test(comment)) count += 1;
     }
   };
   const visit = (node: ts.Node): void => {
@@ -401,7 +415,7 @@ export function measureCodeSmellFile(relPath: string, text: string): CodeSmellFi
   visit(sf);
 
   const eslintDisableDirectives = text.includes("eslint-disable")
-    ? countEslintDisableDirectivesInText(text)
+    ? countEslintDisableDirectivesInText(text, sf)
     : 0;
 
   return {
@@ -466,6 +480,7 @@ export function scanCodeSmellRepo(
   let jsonParseAsUnknown = 0;
   let eslintDisableDirectives = 0;
   let eslintDisableDirectivesAll = 0;
+  const byPackage = new Map<string, { production: number; all: number }>();
   let asUnknownAsEscapes = 0;
   let nonNullAssertions = 0;
   let nullishEmptyString = 0;
@@ -488,18 +503,21 @@ export function scanCodeSmellRepo(
     if (isCodeSmellSelfExcluded(rel)) continue;
     const text = readFileSync(abs, "utf8");
     const isProd = prodSet.has(abs);
+    if (!isProd && !text.includes("?") && !text.includes("eslint-disable")) continue;
+    const m = measureCodeSmellFile(rel, text);
+    if (m.eslintDisableDirectives > 0) {
+      const pkg = rel.split("/").slice(0, /^(apps|packages)\//.test(rel) ? 2 : 1).join("/");
+      const counts = byPackage.get(pkg) ?? { production: 0, all: 0 };
+      counts.all += m.eslintDisableDirectives;
+      if (isProd) counts.production += m.eslintDisableDirectives;
+      byPackage.set(pkg, counts);
+      eslintDisableDirectivesAll += m.eslintDisableDirectives;
+    }
     if (!isProd) {
-      if (text.includes("eslint-disable")) {
-        eslintDisableDirectivesAll += countEslintDisableDirectivesInText(text);
-      }
-      if (text.includes("?")) {
-        const m = measureCodeSmellFile(rel, text);
-        testNestedTernaries += m.nestedTernaries.length;
-      }
+      testNestedTernaries += m.nestedTernaries.length;
       continue;
     }
     scannedFiles += 1;
-    const m = measureCodeSmellFile(rel, text);
     rawJsonParseAs.push(...m.jsonParseAs);
     jsonParseAsUnknown += m.jsonParseAsUnknown;
     nestedTernaries.push(...m.nestedTernaries);
@@ -510,7 +528,6 @@ export function scanCodeSmellRepo(
     }
     rawLoggedOnlyCatches.push(...m.loggedOnlyCatches);
     eslintDisableDirectives += m.eslintDisableDirectives;
-    eslintDisableDirectivesAll += m.eslintDisableDirectives;
     asUnknownAsEscapes += m.asUnknownAsEscapes;
     nonNullAssertions += m.nonNullAssertions;
     nullishEmptyString += m.nullishEmptyString;
@@ -547,7 +564,7 @@ export function scanCodeSmellRepo(
       nodeFingerprint: h.nodeFingerprint,
     })),
   ];
-  const todayIso = options?.todayIso ?? new Date().toISOString().slice(0, 10);
+  const todayIso = options?.todayIso ?? new Intl.DateTimeFormat("sv-SE", { timeZone: "UTC" }).format(new Date());
   const allowlistResult = evaluateCodeSmellAllowlist(
     options?.allowlist ?? CODE_SMELL_ALLOWLIST,
     allowlistFindings,
@@ -570,6 +587,7 @@ export function scanCodeSmellRepo(
     loggedOnlyCatches: rawLoggedOnlyCatches.filter((h) => !matched.has(h.nodeFingerprint)),
     eslintDisableDirectives,
     eslintDisableDirectivesAll,
+    eslintDisableByPackage: Object.fromEntries(byPackage),
     allowlistEntries: allowlistResult.entriesCount,
     allowlistHits: allowlistResult.hitsCount,
     allowlistViolations: allowlistResult.violations,

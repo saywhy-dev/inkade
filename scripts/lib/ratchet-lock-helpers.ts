@@ -75,7 +75,7 @@ function evalAst(
   for (const prop of e.properties) {
     if (!ts.isPropertyAssignment(prop)) return undefined;
     const key = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : null;
-    if (!key) return undefined;
+    if (!key || key === "__proto__" || Object.hasOwn(out, key)) return undefined;
     out[key] = evalAst(prop.initializer, consts, seen);
   }
   return out;
@@ -102,7 +102,7 @@ function readStringSet(source: string, name: string): readonly string[] | undefi
   return value.every((item): item is string => typeof item === "string") ? value : undefined;
 }
 
-export function readNumericBudgetMap(
+function readNumericBudgetMap(
   source: string,
   constName: string,
 ): Record<string, number> | undefined {
@@ -569,120 +569,82 @@ function readFileAtRef(repoRoot: string, ref: string, relPath: string): string |
   return proc.status === 0 ? proc.stdout : null;
 }
 
-function compareBudgetMapAgainstFrozen(
-  frozen: Readonly<Record<string, number>>,
-  candidate: Record<string, number> | undefined,
-  label: string,
-  violations: string[],
-): void {
-  if (!candidate) {
-    violations.push(`[${label}] NEW_KEY_BUDGETS was removed or made unparseable.`);
-    return;
-  }
-  for (const [key, frozenCap] of Object.entries(frozen)) {
-    const val = candidate[key];
-    if (!isFiniteNum(val)) {
-      violations.push(`[${label}] NEW_KEY_BUDGETS.${key} was removed or made non-numeric.`);
-    } else if (val > frozenCap) {
-      violations.push(
-        `[${label}] NEW_KEY_BUDGETS.${key} increased from frozen budget ${frozenCap} to ${val}.`,
-      );
-    }
-  }
-}
-
-function compareCeilingsAgainstFrozen(
-  frozen: Readonly<Record<string, number>>,
-  ceilings: unknown,
-  label: string,
-  violations: string[],
-): void {
-  if (!isRecord(ceilings)) return;
-  for (const [key, frozenCap] of Object.entries(frozen)) {
-    if (!(key in ceilings)) continue;
-    const val = ceilings[key];
-    if (!isFiniteNum(val) || val > frozenCap) {
-      violations.push(
-        `[${label}] HEALTH_RATCHET_CEILINGS.${key} (${String(val)}) exceeds frozen NEW_KEY_BUDGETS.${key} (${frozenCap}).`,
-      );
-    }
-  }
-}
-
-export function auditNewKeyBudgetHistory(params: {
+interface BudgetHistoryOptions {
   readonly repoRoot: string;
   readonly budgetRef: string;
   readonly ratchetLockFile: string;
   readonly healthFile: string;
   readonly currentRatchetLockSrc: string | undefined;
   readonly currentHealthSrc: string | undefined;
-}): readonly string[] {
+}
+
+/** Only the independent prep commit can authorize a new metric. Never trust the candidate's map. */
+function validateBudgetSnapshot(
+  frozen: Record<string, number>,
+  originalHealth: Record<string, number>,
+  lockSource: string | null | undefined,
+  healthSource: string | null | undefined,
+  label: string,
+): string[] {
   const violations: string[] = [];
-  const budgetSha = resolveCommitSha(params.repoRoot, params.budgetRef);
-  if (!budgetSha) {
-    return [`NEW_KEY_BUDGETS ref "${params.budgetRef}" could not be resolved to a commit.`];
-  }
-  const frozenSrc = readFileAtRef(params.repoRoot, budgetSha, params.ratchetLockFile);
-  if (!frozenSrc) {
-    return [`NEW_KEY_BUDGETS ref "${params.budgetRef}" is missing ${params.ratchetLockFile}.`];
-  }
-  const frozen = readNumericBudgetMap(frozenSrc, "NEW_KEY_BUDGETS");
-  if (!frozen) {
-    return [
-      `NEW_KEY_BUDGETS in "${params.budgetRef}:${params.ratchetLockFile}" could not be statically parsed.`,
-    ];
-  }
-  const label = `budget:${params.budgetRef}`;
-  if (params.currentRatchetLockSrc !== undefined) {
-    compareBudgetMapAgainstFrozen(
-      frozen,
-      readNumericBudgetMap(params.currentRatchetLockSrc, "NEW_KEY_BUDGETS"),
-      label,
-      violations,
-    );
-  }
-  if (params.currentHealthSrc !== undefined) {
-    compareCeilingsAgainstFrozen(
-      frozen,
-      readConst(params.currentHealthSrc, "HEALTH_RATCHET_CEILINGS"),
-      label,
-      violations,
-    );
-  }
-  const revList = spawnSync("git", ["rev-list", "--first-parent", `${budgetSha}..HEAD`], {
-    cwd: params.repoRoot,
-    encoding: "utf8",
-  });
-  if (revList.status !== 0) {
-    violations.push(
-      `[${label}] failed to walk first-parent history ${params.budgetRef}..HEAD: ${revList.stderr.trim()}`,
-    );
-    return violations;
-  }
-  const commits = revList.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  for (const sha of commits) {
-    const shortSha = sha.slice(0, 8);
-    const lockAtCommit = readFileAtRef(params.repoRoot, sha, params.ratchetLockFile);
-    if (lockAtCommit !== null) {
-      compareBudgetMapAgainstFrozen(
-        frozen,
-        readNumericBudgetMap(lockAtCommit, "NEW_KEY_BUDGETS"),
-        `history:${shortSha}`,
-        violations,
-      );
+  const budgets = lockSource && readNumericBudgetMap(lockSource, "NEW_KEY_BUDGETS");
+  const ceilings = healthSource && readNumericBudgetMap(healthSource, "HEALTH_RATCHET_CEILINGS");
+  if (!budgets) {
+    violations.push(`[${label}] NEW_KEY_BUDGETS missing or unparseable.`);
+  } else {
+    for (const key of new Set([...Object.keys(frozen), ...Object.keys(budgets)])) {
+      if (budgets[key] === frozen[key]) continue;
+      const change = Number(budgets[key]) > Number(frozen[key]) ? "increased" : "changed";
+      violations.push(`[${label}] NEW_KEY_BUDGETS.${key} ${change}; frozen table must match exactly.`);
     }
-    const healthAtCommit = readFileAtRef(params.repoRoot, sha, params.healthFile);
-    if (healthAtCommit !== null) {
-      compareCeilingsAgainstFrozen(
-        frozen,
-        readConst(healthAtCommit, "HEALTH_RATCHET_CEILINGS"),
-        `history:${shortSha}`,
-        violations,
-      );
+  }
+  if (!ceilings) {
+    violations.push(`[${label}] HEALTH_RATCHET_CEILINGS missing or unparseable.`);
+  } else {
+    for (const [key, value] of Object.entries(ceilings)) {
+      if (Object.hasOwn(originalHealth, key)) continue;
+      if (!Object.hasOwn(frozen, key)) {
+        violations.push(`[${label}] HEALTH_RATCHET_CEILINGS.${key} has no frozen budget.`);
+      } else if (value > Number(frozen[key])) {
+        violations.push(`[${label}] HEALTH_RATCHET_CEILINGS.${key} (${value}) exceeds frozen NEW_KEY_BUDGETS.${key} (${frozen[key]}).`);
+      }
     }
+  }
+  return violations;
+}
+
+export function auditNewKeyBudgetHistory(params: BudgetHistoryOptions): readonly string[] {
+  const { repoRoot, budgetRef, ratchetLockFile, healthFile } = params;
+  const anchor = resolveCommitSha(repoRoot, budgetRef);
+  if (!anchor) return [`NEW_KEY_BUDGETS ref "${budgetRef}" could not be resolved to a commit.`];
+  const depth = spawnSync("git", ["rev-parse", "--is-shallow-repository"], { cwd: repoRoot, encoding: "utf8" });
+  if (depth.status !== 0 || depth.stdout.trim() !== "false") return ["Budget audit requires complete git history."];
+  const ancestry = spawnSync("git", ["merge-base", "--is-ancestor", anchor, "HEAD"], { cwd: repoRoot });
+  if (ancestry.status !== 0) return [`Budget anchor ${anchor} is not an ancestor of HEAD.`];
+  const lock = readFileAtRef(repoRoot, anchor, ratchetLockFile);
+  const health = readFileAtRef(repoRoot, anchor, healthFile);
+  const frozen = lock && readNumericBudgetMap(lock, "NEW_KEY_BUDGETS");
+  const originalHealth = health && readNumericBudgetMap(health, "HEALTH_RATCHET_CEILINGS");
+  if (!frozen || !originalHealth || !Object.hasOwn(originalHealth, "giantLogicFiles")) {
+    return [`Invalid NEW_KEY_BUDGETS or HEALTH_RATCHET_CEILINGS at ${anchor}.`];
+  }
+  if (Object.keys(frozen).some((key) => Object.hasOwn(originalHealth, key))) {
+    return ["Budget anchor must precede introduction of its health keys."];
+  }
+  const violations = validateBudgetSnapshot(
+    frozen, originalHealth, params.currentRatchetLockSrc, params.currentHealthSrc, `budget:${budgetRef}`,
+  );
+  // Include both sides of PR merges, but only descendants of the prep commit. Path limiting
+  // keeps unrelated commits from causing two git show processes and two AST parses each.
+  const history = spawnSync("git", [
+    "rev-list", "--full-history", "--ancestry-path", `${anchor}..HEAD`, "--", ratchetLockFile, healthFile,
+  ], { cwd: repoRoot, encoding: "utf8" });
+  if (history.status !== 0) return [...violations, `Budget history unavailable: ${history.stderr.trim()}`];
+  for (const sha of history.stdout.trim().split(/\s+/).filter(Boolean)) {
+    violations.push(...validateBudgetSnapshot(
+      frozen, originalHealth, readFileAtRef(repoRoot, sha, ratchetLockFile),
+      readFileAtRef(repoRoot, sha, healthFile), `history:${sha.slice(0, 8)}`,
+    ));
   }
   return violations;
 }
