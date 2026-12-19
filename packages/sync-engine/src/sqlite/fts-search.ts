@@ -186,7 +186,7 @@ export function buildSqliteFtsUpsertStatements(
   return stmts;
 }
 
-async function fetchSqliteFtsRowids(
+export async function fetchSqliteFtsRowids(
   executor: SqliteExecutor,
   docIds: readonly string[],
 ): Promise<readonly FtsRowidMapRow[]> {
