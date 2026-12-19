@@ -397,13 +397,16 @@ describe("hardened EditorBridgeContract trust boundary", () => {
     );
 
     try {
-      // Negative: wrong old token cannot rotate session token
+      // Negative: wrong old token via receive hook stays 100% silent
       expect(
         shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(
           { kind: "rotate_session_token", sessionToken: nextToken, requestId: "rot_bad" },
           "wrong_old_token_000000",
         ),
       ).toBe(false);
+      expect(posted).toEqual([]);
+
+      // Negative: wrong old token via trusted-origin MessageEvent emits only payload-free bridge_auth_mismatch
       dispatchFakeBridgeMessage(
         shell,
         { kind: "rotate_session_token", sessionToken: nextToken, requestId: "rot_bad_2" },
@@ -411,7 +414,12 @@ describe("hardened EditorBridgeContract trust boundary", () => {
         shell,
         "wrong_old_token_000000",
       );
-      expect(posted).toEqual([]);
+      expect(posted).toHaveLength(1);
+      expect(JSON.parse(posted[0] ?? "{}")).toEqual({
+        kind: "bridge_auth_mismatch",
+        protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+        reason: "token_mismatch",
+      });
 
       // Existing valid token still works
       expect(shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, initialToken)).toBe(true);
@@ -424,8 +432,8 @@ describe("hardened EditorBridgeContract trust boundary", () => {
           initialToken,
         ),
       ).toBe(true);
-      expect(posted).toHaveLength(1);
-      expect(JSON.parse(posted[0] ?? "{}")).toMatchObject({
+      expect(posted).toHaveLength(2);
+      expect(JSON.parse(posted[1] ?? "{}")).toMatchObject({
         kind: "session_token_rotated",
         requestId: "rot_1",
         ok: true,
@@ -452,6 +460,93 @@ describe("hardened EditorBridgeContract trust boundary", () => {
       expect(shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, finalToken)).toBe(true);
     } finally {
       cleanup();
+    }
+  });
+
+  test("emits payload-free bridge_auth_mismatch once per mount on trusted-origin mismatch while untrusted origins and receive hook remain 100% silent", () => {
+    const token = "trusted_mount_token_123456";
+    const origin = "https://appassets.androidplatform.net";
+    const posted: string[] = [];
+    const win = createFakeBridgeWindow({
+      origin,
+      protocol: "https:",
+      hostname: "appassets.androidplatform.net",
+      search: tokenSearch(token),
+      nativeHost: true,
+    });
+    Object.defineProperty(win, "ReactNativeWebView", {
+      configurable: true,
+      value: { postMessage: (data: string) => posted.push(data) },
+    });
+
+    const received: MobileHostToCanvasMessage[] = [];
+    const cleanup = registerMobileCanvasBridge((msg) => received.push(msg), {
+      win,
+      doc: null,
+    });
+
+    try {
+      // Negative: untrusted origin, forged opaque origin, wrong source -> zero postMessage
+      dispatchFakeBridgeMessage(win, VALID_MESSAGE, "https://evil.example", win, "wrong_token_0000");
+      dispatchFakeBridgeMessage(win, VALID_MESSAGE, "https://evil.example", win, token);
+      dispatchFakeBridgeMessage(win, VALID_MESSAGE, origin, {}, "wrong_token_0000");
+      // Negative: __INKADE_MOBILE_CANVAS_RECEIVE__ with wrong/missing token -> zero postMessage
+      expect(win.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, "wrong_token_0000")).toBe(false);
+      expect(win.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE)).toBe(false);
+      expect(win.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, "")).toBe(false);
+      // Negative: unrelated same-origin MessageEvent -> zero postMessage
+      dispatchFakeBridgeMessage(win, { source: "react-devtools-bridge" }, origin, win);
+      expect(posted).toEqual([]);
+      expect(received).toEqual([]);
+
+      // Positive: trusted-origin mismatch emits payload-free bridge_auth_mismatch exactly once per mount
+      dispatchFakeBridgeMessage(win, VALID_MESSAGE, origin, win, "wrong_token_0000");
+      dispatchFakeBridgeMessage(win, VALID_MESSAGE, origin, win, "wrong_token_1111");
+      dispatchFakeBridgeMessage(win, VALID_MESSAGE, origin, win);
+      expect(received).toEqual([]);
+      expect(posted).toHaveLength(1);
+      const parsedMismatch = JSON.parse(posted[0] ?? "{}") as Record<string, unknown>;
+      expect(parsedMismatch).toEqual({
+        kind: "bridge_auth_mismatch",
+        protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+        reason: "token_mismatch",
+      });
+      expect(Object.keys(parsedMismatch).sort()).toEqual(["kind", "protocolVersion", "reason"]);
+    } finally {
+      cleanup();
+    }
+
+    // Separate mount with missing session token: receive hook stays silent, trusted-origin bridge message emits missing_session_token once
+    const noTokenPosted: string[] = [];
+    const noTokenWin = createFakeBridgeWindow({
+      origin: "inkade-app://localhost",
+      protocol: "inkade-app:",
+      hostname: "localhost",
+      nativeHost: true,
+    });
+    Object.defineProperty(noTokenWin, "ReactNativeWebView", {
+      configurable: true,
+      value: { postMessage: (data: string) => noTokenPosted.push(data) },
+    });
+    const cleanupNoToken = registerMobileCanvasBridge(() => undefined, {
+      win: noTokenWin,
+      doc: null,
+    });
+    try {
+      expect(noTokenWin.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE)).toBe(false);
+      expect(noTokenWin.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, "any_token_123456")).toBe(false);
+      expect(noTokenPosted).toEqual([]);
+
+      dispatchFakeBridgeMessage(noTokenWin, VALID_MESSAGE, "null", noTokenWin, "any_token_123456");
+      dispatchFakeBridgeMessage(noTokenWin, VALID_MESSAGE, "null", noTokenWin);
+      expect(noTokenPosted).toHaveLength(1);
+      expect(JSON.parse(noTokenPosted[0] ?? "{}")).toEqual({
+        kind: "bridge_auth_mismatch",
+        protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+        reason: "missing_session_token",
+      });
+    } finally {
+      cleanupNoToken();
     }
   });
 });

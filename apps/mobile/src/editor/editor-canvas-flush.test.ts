@@ -33,7 +33,12 @@ function createFakeTimers(): FakeTimers {
   };
 }
 
-function createLedger(options: { readonly maxPending?: number } = {}) {
+function createLedger(
+  options: {
+    readonly maxPending?: number;
+    readonly onTimeout?: (info: { readonly requestId: string; readonly reason?: string | undefined }) => void;
+  } = {},
+) {
   const timers = createFakeTimers();
   const sent: CanvasFlushMessage[] = [];
   const ledger = createCanvasFlushLedger({
@@ -41,6 +46,7 @@ function createLedger(options: { readonly maxPending?: number } = {}) {
     schedule: timers.schedule,
     cancel: timers.cancel,
     ...(options.maxPending !== undefined ? { maxPending: options.maxPending } : {}),
+    ...(options.onTimeout ? { onTimeout: options.onTimeout } : {}),
   });
   return { ledger, timers, sent };
 }
@@ -118,5 +124,41 @@ describe("canvas flush ledger (S12-P2-5)", () => {
 
     expect(await acked).toBe(true);
     expect(ledger.pendingCount()).toBe(0);
+  });
+
+  test("fires onTimeout strictly on timer expiry and never on settleAll, acknowledge, or overflow eviction", async () => {
+    const timeouts: Array<{ readonly requestId: string; readonly reason?: string | undefined }> = [];
+    const { ledger, timers } = createLedger({
+      maxPending: 2,
+      onTimeout: (info) => timeouts.push(info),
+    });
+
+    // Overflow eviction resolves false without calling onTimeout
+    const evicted = ledger.request("appstate_background");
+    const acked = ledger.request("done_edit");
+    const settled = ledger.request("navigate_back");
+    expect(await evicted).toBe(false);
+    expect(timeouts).toEqual([]);
+
+    // Explicit ack cancels timer without calling onTimeout
+    ledger.acknowledge("done_edit_2");
+    expect(await acked).toBe(true);
+    expect(timeouts).toEqual([]);
+
+    // Teardown settleAll(false) cancels timer without calling onTimeout
+    ledger.settleAll(false);
+    expect(await settled).toBe(false);
+    expect(timeouts).toEqual([]);
+
+    // Real timer expiry fires onTimeout once with requestId and reason
+    const timedOutWithReason = ledger.request("dirty_probe");
+    const timedOutWithoutReason = ledger.request();
+    timers.runAll();
+    expect(await timedOutWithReason).toBe(false);
+    expect(await timedOutWithoutReason).toBe(false);
+    expect(timeouts).toEqual([
+      { requestId: "dirty_probe_4", reason: "dirty_probe" },
+      { requestId: "flush_5" },
+    ]);
   });
 });

@@ -26,6 +26,13 @@ export interface MobileCanvasHostEventHandlers {
         readonly expectedVersion: number;
       }) => void)
     | undefined;
+  readonly onDraftSnapshot?:
+    | ((payload: {
+        readonly documentId: string;
+        readonly markdown: string;
+        readonly expectedVersion: number;
+      }) => void)
+    | undefined;
   readonly onSelectionState?: ((state: MobileCanvasSelectionState) => void) | undefined;
   readonly onTriggerOpen?: ((trigger: MobileCanvasTrigger) => void) | undefined;
   readonly onTriggerClose?: (() => void) | undefined;
@@ -119,6 +126,9 @@ export interface MobileCanvasHostEventHandlers {
     | undefined;
   readonly onSessionTokenRotated?:
     | ((ack: Extract<MobileCanvasToHostMessage, { kind: "session_token_rotated" }>) => void)
+    | undefined;
+  readonly onBridgeAuthMismatch?:
+    | ((event: Extract<MobileCanvasToHostMessage, { kind: "bridge_auth_mismatch" }>) => void)
     | undefined;
   readonly onBeforeDocumentSwitch?:
     | ((fromDocId: string, toDocId: string) => Promise<void> | void)
@@ -273,6 +283,45 @@ function forwardDispatchSelection(
   });
 }
 
+function dispatchControlOrDraftMessage(
+  message: MobileCanvasToHostMessage,
+  handlers: MobileCanvasHostEventHandlers,
+): boolean {
+  switch (message.kind) {
+    case "ready":
+      handlers.onReady?.(message.documentId);
+      return true;
+    case "flush_ack":
+      handlers.onFlushAck?.(message);
+      return true;
+    case "session_token_rotated":
+      handlers.onSessionTokenRotated?.(message);
+      return true;
+    case "bridge_auth_mismatch":
+      handlers.onBridgeAuthMismatch?.(message);
+      return true;
+    case "runtime_error":
+      handlers.onRuntimeError?.(message);
+      return true;
+    case "save_markdown":
+      handlers.onSaveMarkdown?.({
+        documentId: message.documentId,
+        markdown: message.markdown,
+        expectedVersion: message.expectedVersion,
+      });
+      return true;
+    case "draft_snapshot":
+      handlers.onDraftSnapshot?.({
+        documentId: message.documentId,
+        markdown: message.markdown,
+        expectedVersion: message.expectedVersion,
+      });
+      return true;
+    default:
+      return false;
+  }
+}
+
 /**
  * Parses and routes an incoming WebView canvas event through `@inkade/core`'s Bridge v2 validator.
  */
@@ -282,27 +331,9 @@ export function dispatchMobileCanvasToHostMessage(
 ): MobileCanvasToHostMessage | null {
   const message = parseMobileCanvasMessage(raw);
   if (!message) return null;
+  if (dispatchControlOrDraftMessage(message, handlers)) return message;
 
   switch (message.kind) {
-    case "ready":
-      handlers.onReady?.(message.documentId);
-      break;
-    case "flush_ack":
-      handlers.onFlushAck?.(message);
-      break;
-    case "session_token_rotated":
-      handlers.onSessionTokenRotated?.(message);
-      break;
-    case "runtime_error":
-      handlers.onRuntimeError?.(message);
-      break;
-    case "save_markdown":
-      handlers.onSaveMarkdown?.({
-        documentId: message.documentId,
-        markdown: message.markdown,
-        expectedVersion: message.expectedVersion,
-      });
-      break;
     case "selection_state":
       handlers.onSelectionState?.(message.state);
       break;

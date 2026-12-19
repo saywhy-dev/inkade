@@ -497,6 +497,7 @@ export const mobileZhCN = {
     errorBoundaryTitle: "编辑器画布发生异常",
     errorBoundaryDesc: "编辑器画布已停止响应。你的本地草稿已保留，可重新加载编辑器。",
     reloadEditor: "重新加载编辑器",
+    recoveryUnsavedBanner: "编辑连接中断，最新内容已暂存本地但可能尚未保存，请重试加载或先复制备份。",
   },
   connect: {
     title: "连接到你的 Inkade 服务",
