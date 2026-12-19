@@ -20,7 +20,7 @@ const READ_ONLY_MCP_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 export function isReadOnlyAuditPollingEntry(entry: AuditLogRecord): boolean {
-  if (entry.decision === "denied" || entry.reversible) return false;
+  if (entry.decision !== "allowed" || entry.reversible) return false;
   const action = entry.action.trim();
   if (READ_ONLY_REST_PREFIXES.some((prefix) => action.startsWith(prefix))) {
     return true;

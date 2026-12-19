@@ -1264,6 +1264,43 @@ describe("CommandPipeline (h) transport-vs-kernel audit and poke fidelity", () =
     expect(countDocuments(f.kernel, f.workspaceId)).toBe(1);
   });
 
+  test("non-denial failures in prepare and commit are recorded with decision failed", async () => {
+    const f = await fixture();
+    const pipeline = auditedPipeline(f);
+    const prepareFailing = defineCommand<CreateDocumentCommandInput, undefined, DocumentRecord>({
+      kind: "test.prepare_failed",
+      auditTarget: ({ input }) => ({ spaceId: input.spaceId }),
+      prepare: () => {
+        throw new InkadeError("VALIDATION_ERROR", "invalid draft payload");
+      },
+      commit: () => {
+        throw new Error("commit must never run");
+      },
+    });
+    const commitFailing = defineCommand<CreateDocumentCommandInput, undefined, DocumentRecord>({
+      kind: "test.commit_failed",
+      auditTarget: ({ input }) => ({ spaceId: input.spaceId }),
+      commit: () => {
+        throw new InkadeError("CONFLICT", "storage write conflict");
+      },
+    });
+
+    await rejectionOf(
+      pipeline.run(prepareFailing, f.principal, documentInput(DEFAULT_SPACE_IDS.research), restCtx()),
+    );
+    await rejectionOf(
+      pipeline.run(commitFailing, f.principal, documentInput(DEFAULT_SPACE_IDS.research), restCtx()),
+    );
+
+    const [prepareRow] = await auditLogsFor(f, "test.prepare_failed");
+    const [commitRow] = await auditLogsFor(f, "test.commit_failed");
+    expect(prepareRow?.decision).toBe("failed");
+    expect(prepareRow?.irreversibleReason).toBe("Operation failed");
+    expect(commitRow?.decision).toBe("failed");
+    expect(commitRow?.irreversibleReason).toBe("Operation failed");
+    expect(countDocuments(f.kernel, f.workspaceId)).toBe(0);
+  });
+
   test("a FORBIDDEN thrown by prepare is recorded as denied exactly once", async () => {
     const f = await fixture();
     const pipeline = auditedPipeline(f);
@@ -1390,5 +1427,130 @@ describe("CommandPipeline (h) transport-vs-kernel audit and poke fidelity", () =
     const [row] = await auditLogsFor(f, "test.sink_reference");
     expect(row?.resource).toBe("sink-ref-resource");
     expect(row?.summary).toBe("sink-ref-summary");
+  });
+
+  test("runGroup persists exactly one failed/denied audit row after outer tx rollback", async () => {
+    for (const scenario of [
+      {
+        name: "VALIDATION_ERROR",
+        error: () => new InkadeError("VALIDATION_ERROR", "invalid group member payload"),
+        expectedDecision: "failed",
+      },
+      {
+        name: "FORBIDDEN",
+        error: () => new InkadeError("FORBIDDEN", "forbidden group member commit"),
+        expectedDecision: "denied",
+      },
+    ] as const) {
+      const f = await fixture();
+      const pipeline = auditedPipeline(f);
+      const sink: AuditSink = {};
+      const execCtx = createExecutionContext({
+        transport: "rest",
+        commandTransport: "rest",
+        auditSink: sink,
+      });
+
+      const okMember = defineCommand<CreateDocumentCommandInput, undefined, DocumentRecord>({
+        kind: "test.group_commit_ok",
+        mutatesSync: true,
+        commit: async ({ kernel, principal, input }) =>
+          kernel.proseTree.createDocument(
+            principal.workspaceId,
+            {
+              spaceId: input.spaceId,
+              kind: "article",
+              title: input.title ?? "ok",
+              contentMarkdown: "ok",
+            },
+            { actorType: principal.actorType, actorId: principal.actorId },
+          ),
+      });
+      const failingMember = defineCommand<CreateDocumentCommandInput, undefined, DocumentRecord>({
+        kind: `test.group_commit_${scenario.name.toLowerCase()}`,
+        mutatesSync: true,
+        commit: () => {
+          throw scenario.error();
+        },
+      });
+
+      await rejectionOf(
+        pipeline.runGroup(
+          [
+            pipeline.groupEntry(okMember, documentInput(DEFAULT_SPACE_IDS.research, { title: "rolled-back" })),
+            pipeline.groupEntry(failingMember, documentInput(DEFAULT_SPACE_IDS.research, { title: "boom" })),
+          ],
+          f.principal,
+          execCtx,
+        ),
+      );
+
+      expect(countDocuments(f.kernel, f.workspaceId)).toBe(0);
+      expect(await auditLogsFor(f, "test.group_commit_ok")).toHaveLength(0);
+      const rows = await auditLogsFor(f, `test.group_commit_${scenario.name.toLowerCase()}`);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.decision).toBe(scenario.expectedDecision);
+      expect(sink.recorded).toBe(true);
+    }
+  });
+
+  test("runBulkChunked persists exactly one failed/denied audit row after chunk tx rollback", async () => {
+    for (const scenario of [
+      {
+        name: "FORBIDDEN",
+        error: () => new InkadeError("FORBIDDEN", "forbidden bulk member commit"),
+        expectedDecision: "denied",
+      },
+      {
+        name: "GENERIC",
+        error: () => new Error("unexpected bulk commit boom"),
+        expectedDecision: "failed",
+      },
+    ] as const) {
+      const f = await fixture();
+      const pipeline = auditedPipeline(f);
+      const sink: AuditSink = {};
+      const execCtx = createExecutionContext({
+        transport: "rest",
+        commandTransport: "rest",
+        auditSink: sink,
+      });
+
+      const bulkCmd = defineCommand<CreateDocumentCommandInput, undefined, DocumentRecord>({
+        kind: `test.bulk_commit_${scenario.name.toLowerCase()}`,
+        mutatesSync: true,
+        commit: async ({ kernel, principal, input }) => {
+          if (input.title === "fail-me") throw scenario.error();
+          return kernel.proseTree.createDocument(
+            principal.workspaceId,
+            {
+              spaceId: input.spaceId,
+              kind: "article",
+              title: input.title ?? "ok",
+              contentMarkdown: "ok",
+            },
+            { actorType: principal.actorType, actorId: principal.actorId },
+          );
+        },
+      });
+
+      await rejectionOf(
+        pipeline.runBulkChunked(
+          bulkCmd,
+          f.principal,
+          ["first-ok", "fail-me"].map((title) =>
+            documentInput(DEFAULT_SPACE_IDS.research, { title }),
+          ),
+          execCtx,
+          { chunkSize: 2 },
+        ),
+      );
+
+      expect(countDocuments(f.kernel, f.workspaceId)).toBe(0);
+      const rows = await auditLogsFor(f, `test.bulk_commit_${scenario.name.toLowerCase()}`);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.decision).toBe(scenario.expectedDecision);
+      expect(sink.recorded).toBe(true);
+    }
   });
 });

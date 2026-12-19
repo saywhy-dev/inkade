@@ -596,6 +596,52 @@ describe("photo and file media adapters call exact @inkade/sdk resources", () =>
     expect(bindRequest?.body).toContain('"role":"inline"');
   });
 
+  test("pending photo attachments enqueue atomically via syncEngine.enqueueMutationWithProjection even offline", async () => {
+    const toasts = createToastSpy();
+    const { client, requests } = createClientWithRoutes();
+    const enqueued: Array<{ readonly op: unknown; readonly projection?: unknown }> = [];
+    const fakeEngine: NonNullable<Parameters<typeof bindCaptureAttachments>[0]["syncEngine"]> = {
+      enqueueMutationWithProjection: (input) => {
+        enqueued.push(input);
+        return Promise.resolve({ record: { mutationId: "mut_att_1" }, appliedEntities: [], deletedEntities: [] });
+      },
+    };
+    const fakeReplica = {} as Parameters<typeof bindCaptureAttachments>[0]["replicaStore"];
+
+    const bound = await bindCaptureAttachments({
+      client,
+      isOnline: false,
+      target: { entityType: "document", entityId: "doc_capture_offline_1" },
+      attachments: [
+        {
+          attachmentId: asAttachmentId("att_capture_offline_1"),
+          filename: "offline.jpg",
+          mimeType: "image/jpeg",
+          downloadUrl: "/api/v1/attachments/att_capture_offline_1/download",
+        },
+      ],
+      showToast: toasts.showToast,
+      t: inkadeT,
+      syncEngine: fakeEngine,
+      replicaStore: fakeReplica,
+      spaceId: asSpaceId("spc_inbox"),
+    });
+
+    expect(bound).toEqual({ boundCount: 1, failureCount: 0 });
+    expect(requests).toHaveLength(0);
+    expect(enqueued).toHaveLength(1);
+    expect(enqueued[0]?.op).toMatchObject({
+      op: "relation.mutate",
+      relation: "object_blob",
+      action: "bind",
+      blobId: "att_capture_offline_1",
+      targetType: "document",
+      targetId: "doc_capture_offline_1",
+      role: "inline",
+    });
+    expect(enqueued[0]?.projection).toBeDefined();
+  });
+
   test("file import streams file URI multipart to /api/v1/import/commit", async () => {
     const toasts = createToastSpy();
     const { client, requests } = createClientWithRoutes();
@@ -868,6 +914,95 @@ describe("voice media adapter calls client.ingestAudio.transcribe", () => {
       message: inkadeT("mobile.capture.voiceFailed"),
       tone: "error",
     });
+  });
+
+  test("forwards AbortSignal to client.ingestAudio.transcribe and default Expo UploadTask", async () => {
+    const toasts = createToastSpy();
+    let capturedSdkSignal: AbortSignal | undefined;
+    const sdkAbortController = new AbortController();
+    const sdkClient = new InkadeClient({
+      baseUrl: "https://mock.inkade.test",
+      token: "tok_media_test",
+      fetch: ((_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal ?? undefined;
+          capturedSdkSignal = signal;
+          signal?.addEventListener(
+            "abort",
+            () => {
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            },
+            { once: true },
+          );
+        })) satisfies FetchLike,
+    });
+
+    const sdkPromise = transcribeVoiceCapture({
+      asset: {
+        ...VOICE_ASSET,
+        data: new Uint8Array([1, 2, 3, 4]),
+      },
+      client: sdkClient,
+      isOnline: true,
+      target: "clip",
+      spaceId: undefined,
+      title: undefined,
+      tags: [],
+      showToast: toasts.showToast,
+      t: inkadeT,
+      signal: sdkAbortController.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(capturedSdkSignal).toBeDefined();
+    expect(capturedSdkSignal?.aborted).toBe(false);
+    sdkAbortController.abort();
+    const sdkRes = await sdkPromise;
+    expect(sdkRes.ok).toBe(false);
+    expect(capturedSdkSignal?.aborted).toBe(true);
+
+    // Default URI upload path (expo-file-system UploadTask) must also cancel the underlying fetch.
+    const prevFetch = globalThis.fetch;
+    let capturedNativeSignal: AbortSignal | undefined;
+    const nativeAbortController = new AbortController();
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal ?? undefined;
+        capturedNativeSignal = signal;
+        signal?.addEventListener(
+          "abort",
+          () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          },
+          { once: true },
+        );
+      })) as unknown as typeof globalThis.fetch;
+    try {
+      const nativePromise = transcribeVoiceCapture({
+        asset: VOICE_ASSET,
+        client: sdkClient,
+        isOnline: true,
+        target: "clip",
+        spaceId: undefined,
+        title: undefined,
+        tags: [],
+        showToast: toasts.showToast,
+        t: inkadeT,
+        signal: nativeAbortController.signal,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(capturedNativeSignal).toBeDefined();
+      expect(capturedNativeSignal?.aborted).toBe(false);
+      nativeAbortController.abort();
+      const nativeRes = await nativePromise;
+      expect(nativeRes.ok).toBe(false);
+      expect(capturedNativeSignal?.aborted).toBe(true);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 });
 

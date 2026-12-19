@@ -62,6 +62,7 @@ function createAdminRouteCommands(services: InkadeServices) {
     >({
       kind: "token.create",
       auditAction: "create_api_token",
+      mutatesSync: false,
       write: (principal, input, execCtx) => token.createToken(principal, input, execCtx),
     }),
 
@@ -73,6 +74,7 @@ function createAdminRouteCommands(services: InkadeServices) {
     >({
       kind: "token.update",
       auditAction: "update_api_token",
+      mutatesSync: false,
       write: async (principal, input, execCtx) => {
         const { tokenId, ...patch } = input;
         return { token: await token.updateToken(principal, tokenId, patch, execCtx) };
@@ -85,6 +87,7 @@ function createAdminRouteCommands(services: InkadeServices) {
     >({
       kind: "token.revoke",
       auditAction: "revoke_api_token",
+      mutatesSync: false,
       write: async (principal, input, execCtx) => ({
         token: await token.revokeToken(principal, input.tokenId, execCtx),
       }),
@@ -96,6 +99,7 @@ function createAdminRouteCommands(services: InkadeServices) {
     >({
       kind: "scope_rule.create",
       auditAction: "create_scope_rule",
+      mutatesSync: false,
       write: async (principal, input) => ({ rule: await scopeRule.createRule(principal, input) }),
     }),
 
@@ -107,6 +111,7 @@ function createAdminRouteCommands(services: InkadeServices) {
     >({
       kind: "scope_rule.update",
       auditAction: "update_scope_rule",
+      mutatesSync: false,
       write: async (principal, input) => {
         const { ruleId, ...patch } = input;
         return { rule: await scopeRule.updateRule(principal, ruleId, patch) };
@@ -119,6 +124,7 @@ function createAdminRouteCommands(services: InkadeServices) {
     >({
       kind: "scope_rule.delete",
       auditAction: "delete_scope_rule",
+      mutatesSync: false,
       write: async (principal, input) => {
         await scopeRule.deleteRule(principal, input.ruleId);
         return { deleted: true, id: input.ruleId };

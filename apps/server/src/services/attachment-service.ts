@@ -4,6 +4,7 @@ import {
   bindEntityAttachmentInputSchema,
   createId,
   ID_PREFIXES,
+  ignoreExpectedError,
   InkadeError,
   isClientDeterministicId,
   isCustomEntityType,
@@ -63,6 +64,11 @@ import {
   canReadEntityAttachmentBinding,
   purgeDocumentAttachmentFts,
 } from "./attachment-binding-auth.ts";
+import {
+  enqueueBindingChangedEvent,
+  recordUploadAuditInTx,
+  type UploadBindTargetAuth,
+} from "./attachment-service-helpers.ts";
 export {
   assertCanBindExistingAttachment,
   purgeDocumentAttachmentFts,
@@ -211,15 +217,28 @@ export class AttachmentService {
     return { spaceId: loaded.spaceId, tags: loaded.tags, allSpaces };
   }
 
-  private async assertUploadAuthorized(principal: Principal, bindTarget?: BindEntityAttachmentInput): Promise<void> {
+  private async assertUploadAuthorized(
+    principal: Principal,
+    bindTarget?: BindEntityAttachmentInput,
+  ): Promise<UploadBindTargetAuth | undefined> {
     assertNonEmptyWritePrincipal(principal, "upload attachment");
     if (bindTarget) {
       const parsed = bindEntityAttachmentInputSchema.parse(bindTarget);
-      const { spaceId, allSpaces } = await this.authorizeEntity(principal, parsed.entityType, parsed.entityId, "write");
-      assertScope(principal.scope, "write", { entityType: "attachment_meta", spaceId }, allSpaces);
-      return;
+      const { spaceId, tags, allSpaces } = await this.authorizeEntity(
+        principal,
+        parsed.entityType,
+        parsed.entityId,
+        "write",
+      );
+      assertScope(
+        principal.scope,
+        "write",
+        { entityType: "attachment_meta", spaceId, tags },
+        allSpaces,
+      );
+      return { parsedTarget: parsed, spaceId, tags, allSpaces };
     }
-    if (isUnrestrictedAdmin(principal)) return;
+    if (isUnrestrictedAdmin(principal)) return undefined;
     const allSpaces = await getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId);
     const hasAnyWriteSpace = allSpaces.some((space) =>
       hasScopeAccess(principal.scope, "write", { entityType: "attachment_meta", spaceId: space.id }, allSpaces),
@@ -227,6 +246,7 @@ export class AttachmentService {
     if (!hasAnyWriteSpace) {
       throw new InkadeError("FORBIDDEN", "Caller lacks write permission for attachment uploads");
     }
+    return undefined;
   }
 
   async createUploadSpec(
@@ -290,8 +310,11 @@ export class AttachmentService {
   private async validateUploadInputAndSha(
     principal: Principal,
     input: UploadAttachmentServiceInput,
-  ): Promise<string> {
-    await this.assertUploadAuthorized(principal, input.bindTarget);
+  ): Promise<{
+    readonly computedSha: string;
+    readonly bindTargetAuth: UploadBindTargetAuth | undefined;
+  }> {
+    const bindTargetAuth = await this.assertUploadAuthorized(principal, input.bindTarget);
     if (input.bytes.byteLength === 0) {
       throw new InkadeError("VALIDATION_ERROR", "Attachment payload cannot be empty");
     }
@@ -311,7 +334,7 @@ export class AttachmentService {
     if (input.sha256 && input.sha256.toLowerCase() !== computedSha) {
       throw new InkadeError("VALIDATION_ERROR", "Attachment sha256 checksum mismatch");
     }
-    return computedSha;
+    return { computedSha, bindTargetAuth };
   }
 
   async uploadAttachment(
@@ -319,7 +342,7 @@ export class AttachmentService {
     input: UploadAttachmentServiceInput,
     ctx?: ExecutionContext,
   ): Promise<UploadAttachmentResult> {
-    const computedSha = await this.validateUploadInputAndSha(principal, input);
+    const { computedSha, bindTargetAuth } = await this.validateUploadInputAndSha(principal, input);
     const retryResult = await this.tryIdempotentAttachmentRetry(principal, input, computedSha, ctx);
     if (retryResult) return retryResult;
 
@@ -331,53 +354,93 @@ export class AttachmentService {
     const blobPath = this.resolveSafeBlobPath(storageKey);
 
     let attachment!: AttachmentRecord;
+    let binding: EntityAttachmentRecord | undefined;
     let createdStorageFile = false;
     await withWorkspaceBlobLock(principal.workspaceId, async () => {
       const createdFile = await this.writeContentAddressedBlob(storageKey, input.bytes);
       createdStorageFile = createdFile;
       try {
-        attachment = await this.deps.kernel.tx.runInTx(() =>
-          this.deps.kernel.blob.createAttachment(principal.workspaceId, {
-            id: attachmentId,
-            filename: safeFilename,
-            mimeType,
-            byteSize: input.bytes.byteLength,
-            sha256: computedSha,
-            storageKey,
-            uploadedByActorKey: resolvePrincipalActorKey(principal),
-            draftLeaseExpiresAt: this.draftLeaseExpiryIso(),
-          }),
-        );
+        const committed = await this.deps.kernel.tx.runInTx(async () => {
+          const createdAttachment = await this.deps.kernel.blob.createAttachment(
+            principal.workspaceId,
+            {
+              id: attachmentId,
+              filename: safeFilename,
+              mimeType,
+              byteSize: input.bytes.byteLength,
+              sha256: computedSha,
+              storageKey,
+              uploadedByActorKey: resolvePrincipalActorKey(principal),
+              draftLeaseExpiresAt: this.draftLeaseExpiryIso(),
+            },
+          );
+          const createdBinding = bindTargetAuth
+            ? await this.deps.kernel.blob.bindEntityAttachment(principal.workspaceId, {
+                spaceId: bindTargetAuth.spaceId,
+                attachmentId: createdAttachment.id,
+                entityType: bindTargetAuth.parsedTarget.entityType,
+                entityId: bindTargetAuth.parsedTarget.entityId,
+                role: bindTargetAuth.parsedTarget.role,
+              })
+            : undefined;
+          const auditedInTx = await recordUploadAuditInTx(
+            this.deps.auditService,
+            principal,
+            createdAttachment,
+            createdBinding?.spaceId ?? null,
+            ctx,
+          );
+          return { attachment: createdAttachment, binding: createdBinding, auditedInTx };
+        });
+        if (committed.auditedInTx && ctx?.auditSink) {
+          ctx.auditSink.recorded = true;
+        }
+        attachment = committed.attachment;
+        binding = committed.binding;
       } catch (err) {
         // Only remove a file this upload created; an EEXIST reuse belongs to another live row.
-        if (createdFile) await rm(blobPath, { force: true }).catch(() => undefined);
+        if (createdFile) {
+          await rm(blobPath, { force: true }).catch((unlinkErr: unknown) => {
+            if (this.deps.logger) {
+              this.deps.logger.warn(
+                { err: unlinkErr, storageKey, blobPath },
+                "Failed to remove rolled-back attachment blob file",
+              );
+            } else {
+              ignoreExpectedError(unlinkErr, "optimistic_secondary");
+            }
+          });
+        }
         throw err;
       }
     });
 
-    const binding = input.bindTarget
-      ? await this.bindToEntity(principal, attachment.id, input.bindTarget, ctx)
-      : undefined;
+    if (binding && bindTargetAuth) {
+      const decodedExtracted = decodeExtractedTextPayload(attachment.extractedText)?.trim();
+      if (decodedExtracted) {
+        await indexBoundObjects(this.deps.kernel, {
+          workspaceId: principal.workspaceId,
+          blobId: attachment.id,
+          indexText: decodedExtracted,
+        });
+      }
+      enqueueBindingChangedEvent(
+        this.deps.sseHub,
+        principal,
+        bindTargetAuth.spaceId,
+        {
+          entityType: bindTargetAuth.parsedTarget.entityType,
+          entityId: bindTargetAuth.parsedTarget.entityId,
+        },
+        ctx,
+      );
+    }
 
     if (input.extractedText?.trim()) {
       attachment = await this.setAttachmentExtractedText(principal, attachment.id, input.extractedText);
     } else {
       await this.scheduleAsyncImageOcrIfConfigured(principal, attachment, ctx);
     }
-
-    await this.deps.auditService?.captureOrRecord(
-      principal,
-      {
-        fallbackAction: "attachment.upload",
-        fallbackResource: `attachment:${attachment.id}`,
-        action: "attachment.upload",
-        resource: `attachment:${attachment.id}`,
-        spaceId: binding?.spaceId ?? null,
-        summary: `Upload attachment ${attachment.filename}`,
-        reversible: true,
-      },
-      ctx,
-    );
 
     return {
       attachment: this.normalizeAttachmentRecord(attachment),
@@ -558,30 +621,7 @@ export class AttachmentService {
       });
     }
 
-    if (!ctx?.suppressSse) {
-      const publish = (): void => {
-        this.deps.sseHub?.publish({
-          type: "entity.changed",
-          workspaceId: principal.workspaceId,
-          spaceId,
-          entityType: target.entityType,
-          entityId: target.entityId,
-          actorType: principal.actorType,
-          payload: {
-            entity: target.entityType,
-            action: "updated",
-            entityId: target.entityId,
-            target,
-          },
-        });
-      };
-      const postCommit = ctx?.postCommit;
-      if (postCommit !== undefined) {
-        postCommit.enqueueSse(publish);
-      } else {
-        publish();
-      }
-    }
+    enqueueBindingChangedEvent(this.deps.sseHub, principal, spaceId, target, ctx);
     return binding;
   }
 

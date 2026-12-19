@@ -27,7 +27,9 @@ export interface RestWriteCommandSpec<Input, Output> {
    * `true` only when the write appends `sync_changelog` rows, so replicas get one coalesced
    * `sync.poke` with reason `rest_write`. Config-only writes leave it off.
    */
-  readonly mutatesSync?: boolean | ((input: Input) => boolean) | undefined;
+  readonly mutatesSync:
+    | boolean
+    | ((input: Input, prepared: undefined, output: Output) => boolean);
   /** Defaults to `true`; read-like POSTs (search, validate, long polls) opt out. */
   readonly mutating?: boolean | ((input: Input) => boolean) | undefined;
   /** Overrides the transport-derived poke reason (`system_write`, `rollback`, …). */
@@ -62,7 +64,7 @@ export function restWriteCommand<Input, Output>(
     kind: spec.kind,
     ...(spec.auditAction !== undefined ? { auditAction: spec.auditAction } : {}),
     mutating: spec.mutating ?? true,
-    mutatesSync: spec.mutatesSync ?? false,
+    mutatesSync: spec.mutatesSync,
     ...(spec.pokeReason !== undefined ? { pokeReason: spec.pokeReason } : {}),
     ...(auditTarget !== undefined
       ? { auditTarget: ({ input }: { readonly input: Input }) => auditTarget(input) }

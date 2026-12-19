@@ -11,6 +11,7 @@ import {
   disposeAppMirrorSchedulerRuntime,
   writePersistedMirrorState,
 } from "../../features/desktop/index.ts";
+import { clearPickedMirrorHandles } from "../../features/desktop/mirror-desktop-runner.ts";
 import { resetInkadeClient } from "../../lib/api.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
@@ -18,6 +19,7 @@ import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-w
 import { SyncAndMirrorSettings } from "../../pages/settings/SyncAndMirrorSettings.tsx";
 
 const MIRROR_ROOT = "/virtual-mirror";
+const MIRROR_PICKER_HANDLE = "mph_scheduler_handle";
 const FIVE_MINUTES_MS = 5 * 60_000;
 
 function jsonResponse(data: unknown): Response {
@@ -39,16 +41,26 @@ function wrapInMemoryRouter(element: React.ReactElement): React.ReactElement {
 interface FakeTauriHost {
   readonly writes: string[];
   readonly files: Map<string, string>;
+  readonly authorizedHandles: string[];
 }
 
 function installFakeTauriHost(): FakeTauriHost {
   const writes: string[] = [];
   const files = new Map<string, string>();
+  const authorizedHandles: string[] = [];
   const invoke = (command: string, args?: Record<string, unknown>): Promise<unknown> => {
     const path = typeof args?.["path"] === "string" ? args["path"] : "";
     switch (command) {
-      case "mirror_authorize_root":
+      case "pick_directory":
+        return Promise.resolve({ path: MIRROR_ROOT, handle: MIRROR_PICKER_HANDLE });
+      case "mirror_authorize_root": {
+        const handle = typeof args?.["handle"] === "string" ? args["handle"] : "";
+        if (handle !== MIRROR_PICKER_HANDLE) {
+          return Promise.reject(new Error("EACCES: mirror root requires a valid picker handle"));
+        }
+        authorizedHandles.push(handle);
         return Promise.resolve(MIRROR_ROOT);
+      }
       case "mirror_mkdir":
         return Promise.resolve(undefined);
       case "mirror_read_file":
@@ -77,12 +89,12 @@ function installFakeTauriHost(): FakeTauriHost {
         return Promise.resolve(undefined);
     }
   };
-  Object.defineProperty(globalThis, "__TAURI__", {
+  Object.defineProperty(globalThis, "__TAURI_INTERNALS__", {
     configurable: true,
     writable: true,
-    value: { core: { invoke } },
+    value: { invoke },
   });
-  return { writes, files };
+  return { writes, files, authorizedHandles };
 }
 
 interface FakeClock {
@@ -136,12 +148,13 @@ function installFakeIntervals(): FakeClock {
 describe("app-level desktop mirror survives the settings panel lifecycle", () => {
   let harness: WebDomHarness | null = null;
   let mounted: RenderedAppHandle | null = null;
-  const originalTauri = Object.getOwnPropertyDescriptor(globalThis, "__TAURI__");
+  const originalInternals = Object.getOwnPropertyDescriptor(globalThis, "__TAURI_INTERNALS__");
 
-  beforeEach(() => {
+  beforeEach(async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
     Object.defineProperty(window, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    await clearPickedMirrorHandles();
     resetInkadeClient();
     localStorage.clear();
   });
@@ -152,8 +165,9 @@ describe("app-level desktop mirror survives the settings panel lifecycle", () =>
       mounted = null;
     }
     disposeAppMirrorSchedulerRuntime();
-    if (originalTauri) Object.defineProperty(globalThis, "__TAURI__", originalTauri);
-    else delete (globalThis as Record<string, unknown>).__TAURI__;
+    await clearPickedMirrorHandles();
+    if (originalInternals) Object.defineProperty(globalThis, "__TAURI_INTERNALS__", originalInternals);
+    else delete (globalThis as Record<string, unknown>).__TAURI_INTERNALS__;
     resetInkadeClient();
     harness?.cleanup();
     harness = null;
@@ -235,12 +249,23 @@ describe("app-level desktop mirror survives the settings panel lifecycle", () =>
       expect(mounted.container.querySelector('[data-testid="mirror-desktop-scheduler-note"]')).not.toBeNull();
       expect(host.writes).toHaveLength(0);
 
+      // Select the directory through the native picker so this session receives a valid handle.
+      const chooseDirBtn = mounted.container.querySelector<HTMLButtonElement>(
+        '[data-testid="mirror-choose-dir-btn"]',
+      );
+      expect(chooseDirBtn).not.toBeNull();
+      act(() => {
+        chooseDirBtn?.click();
+      });
+      await act(async () => { await Promise.resolve(); });
+
       // The settings surface is gone: the app-level timer must remain armed.
       await mounted.unmount();
       mounted = null;
       expect(host.writes).toHaveLength(0);
 
       await clock.advance(FIVE_MINUTES_MS);
+      expect(host.authorizedHandles).toContain(MIRROR_PICKER_HANDLE);
       expect(host.writes.length).toBeGreaterThan(0);
       expect(host.writes.some((path) => path.startsWith(`${MIRROR_ROOT}/`))).toBe(true);
       expect(host.files.get(`${MIRROR_ROOT}/_inkade-mirror-manifest.json`)).toContain("doc_desktop_1");

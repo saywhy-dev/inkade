@@ -47,6 +47,7 @@ function createBriefingRouteCommands(services: InkadeServices) {
     >({
       kind: "briefing.job.create",
       auditAction: "create_briefing_job",
+      mutatesSync: false,
       write: async (principal, input, execCtx) => ({
         job: await briefing.createJob(principal, input, execCtx),
       }),
@@ -60,6 +61,7 @@ function createBriefingRouteCommands(services: InkadeServices) {
     >({
       kind: "briefing.job.update",
       auditAction: "update_briefing_job",
+      mutatesSync: false,
       write: async (principal, input, execCtx) => {
         const { jobId, ...patch } = input;
         return { job: await briefing.updateJob(principal, jobId, patch, execCtx) };
@@ -72,6 +74,7 @@ function createBriefingRouteCommands(services: InkadeServices) {
     >({
       kind: "briefing.job.delete",
       auditAction: "delete_briefing_job",
+      mutatesSync: false,
       write: async (principal, input, execCtx) => {
         await briefing.deleteJob(principal, input.jobId, execCtx);
         return { deleted: true, id: input.jobId };
@@ -84,6 +87,7 @@ function createBriefingRouteCommands(services: InkadeServices) {
     >({
       kind: "briefing.run.dismiss",
       auditAction: "dismiss_briefing_run",
+      mutatesSync: false,
       write: async (principal, input, execCtx) => ({
         run: await briefing.dismissRun(principal, input.runId, execCtx),
       }),

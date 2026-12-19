@@ -12,6 +12,21 @@ import {
   retryMobileDeadLetterMutation,
 } from "./client.ts";
 
+function formatDeadLetterError(
+  error: unknown,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { readonly code?: unknown }).code === "PROTOCOL_MISMATCH_BLOCKED"
+  ) {
+    return t("mobile.offline.protocolBlockedNotice");
+  }
+  return formatErrorMessage(error, t);
+}
+
 export function useDeadLetterController(
   pendingMutationCount: number,
   deadLetterMutationCount: number,
@@ -41,10 +56,14 @@ export function useDeadLetterController(
   }, []);
 
   const load = useCallback(async () => {
-    const next = await getActiveMobileSyncStores()
-      .then((stores) => stores.outboxStore.listDeadLetters())
-      .catch(() => []);
-    setItems(next);
+    try {
+      const stores = await getActiveMobileSyncStores();
+      const next = await stores.outboxStore.listDeadLetters();
+      setItems(next);
+    } catch (error) {
+      console.warn("[mobile-dead-letter] failed loading dead-letter queue", error);
+      setItems([]);
+    }
   }, []);
 
   useEffect(() => {
@@ -58,7 +77,7 @@ export function useDeadLetterController(
       await load();
       if (ok) showToast({ message: t("mobile.offline.retriedToast"), tone: "success" });
     } catch (error) {
-      showToast({ message: formatErrorMessage(error, t), tone: "error" });
+      showToast({ message: formatDeadLetterError(error, t), tone: "error" });
     } finally {
       clearBusy(id);
     }
@@ -81,7 +100,7 @@ export function useDeadLetterController(
       await load();
       if (removed) showToast({ message: t("mobile.offline.discardedToast"), tone: "success" });
     } catch (error) {
-      showToast({ message: formatErrorMessage(error, t), tone: "error" });
+      showToast({ message: formatDeadLetterError(error, t), tone: "error" });
     } finally {
       clearBusy(id);
     }

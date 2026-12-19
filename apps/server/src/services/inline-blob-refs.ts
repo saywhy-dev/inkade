@@ -1,4 +1,5 @@
 import {
+  ignoreExpectedError,
   InkadeError,
   type AttachmentId,
   type ObjectBlobRole,
@@ -63,7 +64,7 @@ export async function prepareInlineBlobRefs(
       authorized.push(attachmentId);
     } catch (err) {
       // Unknown or out-of-scope: strip from the whitelist without an existence oracle.
-      void err;
+      ignoreExpectedError(err, "not_found");
     }
   }
   return { authorizedBlobIds: authorized, hasBlobMarker };

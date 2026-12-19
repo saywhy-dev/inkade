@@ -42,7 +42,10 @@ export async function claimDueRemindersOp(
   deps: TaskServiceDeps,
   principal: Principal,
   input: ClaimDueRemindersInput = {},
-): Promise<{ readonly reminders: readonly ClaimedDueReminderDto[] }> {
+): Promise<{
+  readonly reminders: readonly ClaimedDueReminderDto[];
+  readonly mutatedSync: boolean;
+}> {
   if (principal.kind !== "user") {
     throw new InkadeError("FORBIDDEN", "Only human users can claim task reminders");
   }
@@ -50,10 +53,11 @@ export async function claimDueRemindersOp(
   const catchupSinceIso =
     input.catchupSinceIso ??
     new Date(Date.parse(asOfIso) - TASK_REMINDER_CATCHUP_WINDOW_MS).toISOString();
-  const claimed = await deps.kernel.withTx(() =>
+  const { claimed, expiredCount } = await deps.kernel.withTx(() =>
     deps.kernel.work.claimDuePendingReminders(principal.workspaceId, asOfIso, catchupSinceIso),
   );
-  if (claimed.length === 0) return { reminders: [] };
+  const mutatedSync = claimed.length > 0 || expiredCount > 0;
+  if (claimed.length === 0) return { reminders: [], mutatedSync };
 
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
   const reminders: ClaimedDueReminderDto[] = [];
@@ -79,7 +83,7 @@ export async function claimDueRemindersOp(
       firedAt: reminder.firedAt,
     });
   }
-  return { reminders };
+  return { reminders, mutatedSync };
 }
 
 export async function listRemindersOp(

@@ -7,6 +7,7 @@ import {
   formatInkadeDeepLink,
   openDeepLinkInMainWindow,
   parseInkadeDeepLink,
+  pickDesktopDirectory,
   registerGlobalQuickCaptureShortcut,
   resolveTrayAttentionBadge,
   syncTrayWaitingInputCount,
@@ -338,7 +339,31 @@ describe("@inkade/desktop bridge", () => {
     });
   });
 
-  test("detectTauriRuntime resolves __TAURI__.core (+event.listen) and falls back to __TAURI_INTERNALS__", async () => {
+  test("tauri.conf.json disables withGlobalTauri and pickDesktopDirectory requires { path, handle }", async () => {
+    const parsed = (await Bun.file(
+      new URL("../src-tauri/tauri.conf.json", import.meta.url),
+    ).json()) as { app?: { withGlobalTauri?: boolean } };
+    expect(parsed.app?.withGlobalTauri).toBe(false);
+
+    const { runtime } = createRecordingRuntime({
+      pick_directory: { path: "/Users/test/Mirror", handle: "mph_abc123" },
+    });
+    expect(await pickDesktopDirectory({ title: "Mirror" }, runtime)).toEqual({
+      path: "/Users/test/Mirror",
+      handle: "mph_abc123",
+    });
+
+    const { runtime: badRuntime } = createRecordingRuntime({
+      pick_directory: "/Users/test/Mirror",
+    });
+    const rejection = await pickDesktopDirectory({ title: "Mirror" }, badRuntime).catch(
+      (error: unknown) => error,
+    );
+    expect(rejection).toBeInstanceOf(Error);
+    expect((rejection as Error).message).toMatch(/expected \{ path, handle \}/);
+  });
+
+  test("detectTauriRuntime works with __TAURI_INTERNALS__ (withGlobalTauri: false) and preserves __TAURI__.core compatibility", async () => {
     const g = globalThis as Record<string, unknown>;
     const prevTauri = Object.getOwnPropertyDescriptor(globalThis, "__TAURI__");
     const prevInternals = Object.getOwnPropertyDescriptor(globalThis, "__TAURI_INTERNALS__");

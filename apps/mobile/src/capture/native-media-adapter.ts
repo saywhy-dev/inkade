@@ -6,7 +6,7 @@ import type * as ExpoImagePickerTypes from "expo-image-picker";
 
 export const MAX_CAPTURE_MEDIA_BYTES = 10 * 1024 * 1024;
 export const MAX_CAPTURE_IMAGE_DIMENSION = 2048;
-const VOICE_RECORDINGS_SUBDIR = "inkade-voice-recordings";
+export const VOICE_RECORDINGS_SUBDIR = "inkade-voice-recordings";
 
 export class CaptureMediaTooLargeError extends Error {
   readonly code = "ERR_MEDIA_TOO_LARGE";

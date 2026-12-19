@@ -74,23 +74,104 @@ function hasEmptyAllowSlice(filter?: EntityScopePushdownFilter): boolean {
   );
 }
 
-function buildDrizzleEntityTypeCondition(
-  col: AnySQLiteColumn,
+type TrashedPredicate = "trashed" | "active" | "any";
+
+interface PartitionedEntityTypePatterns {
+  readonly allowAll: boolean;
+  readonly exact: readonly string[];
+  readonly allowCustomWildcard: boolean;
+}
+
+interface ResolvedEntityScope {
+  readonly typePatterns: PartitionedEntityTypePatterns;
+  readonly trashedPredicate: TrashedPredicate;
+  readonly tagGroups: readonly (readonly string[])[];
+}
+
+function partitionEntityTypePatterns(
   patterns: readonly EntityTypePattern[],
-): SQL | null {
-  if (patterns.includes("*")) return null;
+): PartitionedEntityTypePatterns {
+  if (patterns.includes("*")) {
+    return { allowAll: true, exact: [], allowCustomWildcard: false };
+  }
   const exact: string[] = [];
   let allowCustomWildcard = false;
   for (const pat of patterns) {
     if (pat === "custom:*") allowCustomWildcard = true;
     else exact.push(pat);
   }
+  return { allowAll: false, exact, allowCustomWildcard };
+}
+
+function resolveTrashedPredicate(filter?: EntityScopePushdownFilter): TrashedPredicate {
+  if (filter?.trashedOnly) return "trashed";
+  if (!filter?.includeTrashed) return "active";
+  return "any";
+}
+
+function collectTagFilterGroups(
+  filter?: EntityScopePushdownFilter,
+): readonly (readonly string[])[] {
+  const groups: Array<readonly string[]> = [];
+  if (filter?.tag) groups.push([filter.tag]);
+  if (filter?.tags) groups.push(filter.tags);
+  if (filter?.tagAllowlist) groups.push(filter.tagAllowlist);
+  return groups;
+}
+
+function resolveEntityScope(
+  entityTypes: readonly EntityTypePattern[],
+  filter: EntityScopePushdownFilter | undefined,
+  fixedType: OpenEntityType | undefined,
+  allowedVisibilities: readonly DocumentVisibility[] | undefined,
+): ResolvedEntityScope | null {
+  const effectiveTypes = resolveEffectiveEntityTypes(entityTypes, filter?.allowedEntityTypes);
+  if (!effectiveTypes || hasEmptyAllowSlice(filter)) return null;
+  if (allowedVisibilities !== undefined && allowedVisibilities.length === 0) return null;
+  if (
+    fixedType !== undefined &&
+    !effectiveTypes.some((pattern) => matchesEntityTypePattern(fixedType, pattern))
+  ) {
+    return null;
+  }
+  return {
+    typePatterns: partitionEntityTypePatterns(effectiveTypes),
+    trashedPredicate: resolveTrashedPredicate(filter),
+    tagGroups: collectTagFilterGroups(filter),
+  };
+}
+
+function buildDrizzleEntityTypeCondition(
+  col: AnySQLiteColumn,
+  typePatterns: PartitionedEntityTypePatterns,
+): SQL | null {
+  if (typePatterns.allowAll) return null;
   const parts: SQL[] = [];
-  if (exact.length > 0) parts.push(inArray(col, exact));
-  if (allowCustomWildcard) parts.push(sql`(${col} >= 'custom:' AND ${col} < 'custom;')`);
+  if (typePatterns.exact.length > 0) parts.push(inArray(col, [...typePatterns.exact]));
+  if (typePatterns.allowCustomWildcard) {
+    parts.push(sql`(${col} >= 'custom:' AND ${col} < 'custom;')`);
+  }
   if (parts.length === 0) return SQL_DENY_ALL;
   if (parts.length === 1 && parts[0]) return parts[0];
   return or(...parts) ?? SQL_DENY_ALL;
+}
+
+function buildRawSqlEntityTypeClause(
+  col: string,
+  typePatterns: PartitionedEntityTypePatterns,
+  params: Array<string | number>,
+): string | null | false {
+  if (typePatterns.allowAll) return null;
+  const typeParts: string[] = [];
+  if (typePatterns.exact.length > 0) {
+    typeParts.push(`${col} IN (${typePatterns.exact.map(() => "?").join(", ")})`);
+    params.push(...typePatterns.exact);
+  }
+  if (typePatterns.allowCustomWildcard) {
+    typeParts.push(`(${col} >= 'custom:' AND ${col} < 'custom;')`);
+  }
+  if (typeParts.length === 0) return false;
+  return `(${typeParts.join(" OR ")})`;
 }
 
 function appendDrizzleTagFilter(
@@ -128,22 +209,17 @@ export function buildEntityScopeConditions(
   filter?: EntityScopePushdownFilter,
   options?: DrizzleEntityScopeOptions,
 ): SQL[] | null {
-  const effectiveTypes = resolveEffectiveEntityTypes(entityTypes, filter?.allowedEntityTypes);
-  if (!effectiveTypes || hasEmptyAllowSlice(filter)) return null;
-  if (options?.allowedVisibilities !== undefined && options.allowedVisibilities.length === 0) {
-    return null;
-  }
-
   const fixedType: OpenEntityType | undefined =
     options?.fixedEntityType ??
     (!options?.entityTypeCol && !options?.workspaceCol ? "document" : undefined);
 
-  if (
-    fixedType !== undefined &&
-    !effectiveTypes.some((pattern) => matchesEntityTypePattern(fixedType, pattern))
-  ) {
-    return null;
-  }
+  const resolved = resolveEntityScope(
+    entityTypes,
+    filter,
+    fixedType,
+    options?.allowedVisibilities,
+  );
+  if (!resolved) return null;
 
   const workspaceCol = options?.workspaceCol ?? documents.workspaceId;
   const spaceIdCol = options?.spaceIdCol ?? documents.spaceId;
@@ -164,12 +240,12 @@ export function buildEntityScopeConditions(
     conditions.push(...options.extraConditions);
   }
   if (options?.entityTypeCol) {
-    const typeCond = buildDrizzleEntityTypeCondition(options.entityTypeCol, effectiveTypes);
+    const typeCond = buildDrizzleEntityTypeCondition(options.entityTypeCol, resolved.typePatterns);
     if (typeCond) conditions.push(typeCond);
   }
   if (trashedAtCol) {
-    if (filter?.trashedOnly) conditions.push(isNotNull(trashedAtCol));
-    else if (!filter?.includeTrashed) conditions.push(isNull(trashedAtCol));
+    if (resolved.trashedPredicate === "trashed") conditions.push(isNotNull(trashedAtCol));
+    else if (resolved.trashedPredicate === "active") conditions.push(isNull(trashedAtCol));
   }
   if (visibilityCol) {
     const visCond = buildVisibilityClause(visibilityCol, {
@@ -205,20 +281,8 @@ export function buildEntityScopeConditions(
   const tagEntityTypeSql: SQL = options?.entityTypeCol
     ? sql`${options.entityTypeCol}`
     : sql`${fixedType ?? "document"}`;
-  if (filter?.tag) {
-    appendDrizzleTagFilter(conditions, workspaceCol, tagEntityTypeSql, entityIdCol, [filter.tag]);
-  }
-  if (filter?.tags) {
-    appendDrizzleTagFilter(conditions, workspaceCol, tagEntityTypeSql, entityIdCol, filter.tags);
-  }
-  if (filter?.tagAllowlist) {
-    appendDrizzleTagFilter(
-      conditions,
-      workspaceCol,
-      tagEntityTypeSql,
-      entityIdCol,
-      filter.tagAllowlist,
-    );
+  for (const tagGroup of resolved.tagGroups) {
+    appendDrizzleTagFilter(conditions, workspaceCol, tagEntityTypeSql, entityIdCol, tagGroup);
   }
 
   return conditions;
@@ -226,12 +290,15 @@ export function buildEntityScopeConditions(
 
 export interface SqlEntityScopeColumns {
   readonly workspaceIdExpr: string;
+  readonly workspaceId?: string | undefined;
   readonly entityIdExpr: string;
   readonly spaceIdCol: string;
   readonly entityTypeCol?: string | undefined;
   readonly fixedEntityType?: OpenEntityType | undefined;
   readonly entitySubtypeCol?: string | undefined;
+  readonly trashedAtCol?: string | undefined;
   readonly visibilityCol?: string | undefined;
+  readonly allowedVisibilities?: readonly DocumentVisibility[] | undefined;
   readonly trustTierCol?: string | undefined;
 }
 
@@ -263,36 +330,45 @@ export function buildSqlEntityScopePushdown(
   filter: EntityScopePushdownFilter | undefined,
   columns: SqlEntityScopeColumns,
 ): boolean {
-  const effectiveTypes = resolveEffectiveEntityTypes(entityTypes, filter?.allowedEntityTypes);
-  if (!effectiveTypes || hasEmptyAllowSlice(filter)) return false;
+  const resolved = resolveEntityScope(
+    entityTypes,
+    filter,
+    columns.fixedEntityType,
+    columns.allowedVisibilities,
+  );
+  if (!resolved) return false;
+
+  if (columns.workspaceId !== undefined) {
+    whereClauses.push(`${columns.workspaceIdExpr} = ?`);
+    params.push(columns.workspaceId);
+  }
+
+  if (columns.entityTypeCol) {
+    const typeClause = buildRawSqlEntityTypeClause(
+      columns.entityTypeCol,
+      resolved.typePatterns,
+      params,
+    );
+    if (typeClause === false) return false;
+    if (typeClause !== null) whereClauses.push(typeClause);
+  }
+
+  if (columns.trashedAtCol) {
+    if (resolved.trashedPredicate === "trashed") {
+      whereClauses.push(`${columns.trashedAtCol} IS NOT NULL`);
+    } else if (resolved.trashedPredicate === "active") {
+      whereClauses.push(`${columns.trashedAtCol} IS NULL`);
+    }
+  }
 
   if (
-    columns.fixedEntityType &&
-    !effectiveTypes.some((pat) => matchesEntityTypePattern(columns.fixedEntityType!, pat))
+    columns.visibilityCol &&
+    !buildSqlVisibilityPushdown(whereClauses, params, columns.visibilityCol, {
+      visibility: filter?.visibility,
+      includeSystem: filter?.includeSystem,
+      allowedVisibilities: columns.allowedVisibilities,
+    })
   ) {
-    return false;
-  }
-
-  if (columns.entityTypeCol && !effectiveTypes.includes("*")) {
-    const exact: string[] = [];
-    let allowCustomWildcard = false;
-    for (const pat of effectiveTypes) {
-      if (pat === "custom:*") allowCustomWildcard = true;
-      else exact.push(pat);
-    }
-    const typeParts: string[] = [];
-    if (exact.length > 0) {
-      typeParts.push(`${columns.entityTypeCol} IN (${exact.map(() => "?").join(", ")})`);
-      params.push(...exact);
-    }
-    if (allowCustomWildcard) {
-      typeParts.push(`(${columns.entityTypeCol} >= 'custom:' AND ${columns.entityTypeCol} < 'custom;')`);
-    }
-    if (typeParts.length === 0) return false;
-    whereClauses.push(`(${typeParts.join(" OR ")})`);
-  }
-
-  if (columns.visibilityCol && !buildSqlVisibilityPushdown(whereClauses, params, columns.visibilityCol, filter)) {
     return false;
   }
   if (filter?.spaceId) {
@@ -326,14 +402,8 @@ export function buildSqlEntityScopePushdown(
   }
 
   const entityTypeExpr = columns.entityTypeCol ?? (columns.fixedEntityType ? "?" : "'document'");
-  if (filter?.tag) {
-    appendRawSqlTagFilter(whereClauses, params, columns, entityTypeExpr, [filter.tag]);
-  }
-  if (filter?.tags) {
-    appendRawSqlTagFilter(whereClauses, params, columns, entityTypeExpr, filter.tags);
-  }
-  if (filter?.tagAllowlist) {
-    appendRawSqlTagFilter(whereClauses, params, columns, entityTypeExpr, filter.tagAllowlist);
+  for (const tagGroup of resolved.tagGroups) {
+    appendRawSqlTagFilter(whereClauses, params, columns, entityTypeExpr, tagGroup);
   }
   return true;
 }

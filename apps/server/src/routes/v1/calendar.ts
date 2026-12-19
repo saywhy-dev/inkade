@@ -118,6 +118,7 @@ export function registerCalendarRoutes(
   >({
     kind: "calendar.subscription.delete",
     auditAction: "delete_calendar_subscription",
+    mutatesSync: true,
     write: async (principal, input, execCtx) => {
       await services.calendar.deleteSubscription(principal, input.subscriptionId, execCtx);
       return { deleted: true, subscriptionId: input.subscriptionId };
@@ -130,6 +131,7 @@ export function registerCalendarRoutes(
   >({
     kind: "calendar.create_feed_token",
     auditAction: "create_calendar_feed_token",
+    mutatesSync: false,
     write: (principal) => services.calendar.createFeedToken(principal),
   });
 

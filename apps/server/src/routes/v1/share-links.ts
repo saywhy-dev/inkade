@@ -30,6 +30,7 @@ export function registerShareLinkRoutes(
   >({
     kind: "share_link.create",
     auditAction: "create_share_link",
+    mutatesSync: false,
     write: async (principal, input, execCtx) => ({
       shareLink: await services.share.createShareLink(principal, input, execCtx),
     }),
@@ -41,6 +42,7 @@ export function registerShareLinkRoutes(
   >({
     kind: "share_link.revoke",
     auditAction: "revoke_share_link",
+    mutatesSync: false,
     write: async (principal, input, execCtx) => ({
       shareLink: await services.share.revokeShareLink(principal, input.shareLinkId, execCtx),
     }),

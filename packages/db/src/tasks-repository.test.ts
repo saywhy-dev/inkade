@@ -1473,8 +1473,10 @@ describe("TaskReminderRepo, FocusSessionRepo & TaskAssignmentRepo", () => {
         env.reminderRepo.claimDuePendingReminders(env.wsId, "2026-04-15T12:00:00.000Z"),
       ]);
 
-      expect(first.map((reminder) => reminder.id)).toEqual([due.id]);
-      expect(second).toEqual([]);
+      expect(first.claimed.map((reminder) => reminder.id)).toEqual([due.id]);
+      expect(first.expiredCount).toBe(1);
+      expect(second.claimed).toEqual([]);
+      expect(second.expiredCount).toBe(0);
 
       const all = await env.reminderRepo.listRemindersByTask(env.wsId, task.id);
       expect(all.find((reminder) => reminder.id === stale.id)?.firedAt).toBe(

@@ -2,17 +2,30 @@ import { describe, expect, test } from "bun:test";
 import {
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
+  type InkadeEvent,
   type InkadeMcpToolName,
 } from "@inkade/core";
+import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createExecutionContext, type AuditSink, type ExecutionContext } from "../application/execution-context.ts";
 import { createPostCommitQueue } from "../application/post-commit.ts";
 import { fixtureRegistry } from "../test/command-pipeline-fixture.ts";
-import { createMcpToolCommand, resolveMcpToolWritePlan } from "./handlers/tool-command.ts";
+import {
+  createTestApp,
+  makeOwnerPrincipal,
+  registerAutoCleanup,
+} from "../test/harness.ts";
+import { createAdeWakeHandlers } from "./handlers/ade-wake.ts";
+import {
+  createMcpToolCommand,
+  resolveMcpToolWritePlan,
+  withMcpSyncMutationFlag,
+} from "./handlers/tool-command.ts";
+
+registerAutoCleanup();
 
 /** Writes whose bookkeeping never appends sync-tracked rows, so no `sync.poke` is emitted. */
 const NON_SYNC_WRITING_TOOLS: readonly InkadeMcpToolName[] = [
   "poll_wake_events",
-  "get_thread_binding",
 ];
 
 /** Handlers that await network I/O (SSRF fetch, long poll) and must stay out of `kernel.withTx`. */
@@ -88,7 +101,7 @@ describe("MCP write-plan classification", () => {
     });
     expect(
       resolveMcpToolWritePlan("get_thread_binding", { consumeSteering: true }, false),
-    ).toMatchObject({ throughPipeline: true, mutating: true, mutatesSync: false });
+    ).toMatchObject({ throughPipeline: true, mutating: true, mutatesSync: true });
 
     expect(
       resolveMcpToolWritePlan("poll_wake_events", { markDelivered: false }, false),
@@ -202,5 +215,97 @@ describe("MCP lock-free prepare hands the pipeline context to the handler", () =
     expect(handlerCtxs).toHaveLength(1);
     expect(handlerCtxs[0]?.postCommit).toBeDefined();
     expect(handlerCtxs[0]?.commandTransport).toBe("mcp");
+  });
+
+  test("withMcpSyncMutationFlag suppresses sync.poke when a dynamic write made zero changelog rows", async () => {
+    const f = await fixtures.next();
+    const execCtx = createExecutionContext({ transport: "mcp" });
+    const command = createMcpToolCommand<{ readonly bindingId: string; readonly consumeSteering: boolean }>({
+      toolName: "get_thread_binding",
+      plan: resolveMcpToolWritePlan("get_thread_binding", { consumeSteering: true }, false),
+      auditTarget: { spaceId: null, documentId: null, artifactId: null },
+      invoke: () => Promise.resolve(withMcpSyncMutationFlag({ binding: { id: "tb_empty" } }, false)),
+      runAudited: async (execute) => await execute(execCtx),
+    });
+
+    const result = await f.pipeline.run(
+      command,
+      f.principal,
+      { bindingId: "tb_empty", consumeSteering: true },
+      execCtx,
+    );
+
+    expect(result).toEqual({ binding: { id: "tb_empty" } });
+    expect(Object.keys(result)).toEqual(["binding"]);
+    expect(f.published.filter((e) => e.type === "sync.poke")).toHaveLength(0);
+  });
+
+  test("MCP get_thread_binding suppresses sync.poke on empty consumeSteering and emits entity.changed outside tx", async () => {
+    const harness = await createTestApp({ prefix: "inkade-mcp-binding-poke-", inMemory: true });
+    const { kernel, services, sseHub } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const doc = await services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "MCP steering poke doc",
+      contentMarkdown: "body",
+    });
+    const binding = await services.threadBinding.upsertBinding(owner, {
+      target: { entityType: "document", entityId: doc.id },
+      adeKind: "codex",
+      externalThreadId: "thr_mcp_poke_1",
+      title: "MCP poke test thread",
+      status: "running",
+      unreadResult: false,
+    });
+
+    const handlers = createAdeWakeHandlers({ services, kernel, activeToolsets: [] });
+    const events: Array<{ readonly event: InkadeEvent; readonly inTx: boolean }> = [];
+    sseHub.onPublish((event) => {
+      events.push({ event, inTx: kernel.tx.isInTransaction() });
+    });
+
+    const flushPokes = async (): Promise<void> => {
+      for (let i = 0; i < 20; i += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+
+    const runMcpGet = async (consumeSteering: boolean) => {
+      const execCtx = createExecutionContext({ transport: "mcp", commandTransport: "mcp" });
+      const args = { bindingId: binding.id, consumeSteering };
+      const command = createMcpToolCommand<typeof args>({
+        toolName: "get_thread_binding",
+        plan: resolveMcpToolWritePlan("get_thread_binding", args, false),
+        auditTarget: { spaceId: doc.spaceId, documentId: doc.id, artifactId: null },
+        invoke: (input, ctx) => handlers.get_thread_binding(owner, input, ctx),
+        runAudited: async (execute) => await execute(execCtx),
+      });
+      return services.commandPipeline.run(command, owner, args, execCtx);
+    };
+
+    // Empty consumeSteering=true -> 0 sync.poke, 0 entity.changed, no internal keys leaked
+    const emptyResult = await runMcpGet(true);
+    expect(Object.keys(emptyResult)).toEqual(["binding"]);
+    await flushPokes();
+    expect(events.filter((e) => e.event.type === "sync.poke")).toHaveLength(0);
+    expect(events.filter((e) => e.event.type === "entity.changed")).toHaveLength(0);
+
+    // Steering queued -> consumeSteering=true emits 1 sync.poke and entity.changed strictly outside tx
+    await services.threadBinding.steerBinding(owner, binding.id, {
+      text: "Check post-commit SSE",
+      mode: "queued",
+    });
+    events.length = 0;
+
+    const consumedResult = await runMcpGet(true);
+    expect(Object.keys(consumedResult)).toEqual(["binding"]);
+    await flushPokes();
+    const pokes = events.filter((e) => e.event.type === "sync.poke");
+    const entityChanged = events.filter((e) => e.event.type === "entity.changed");
+    expect(pokes).toHaveLength(1);
+    expect(entityChanged).toHaveLength(1);
+    expect(entityChanged[0]?.inTx).toBe(false);
+    expect(pokes[0]?.inTx).toBe(false);
   });
 });

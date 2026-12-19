@@ -23,6 +23,7 @@ export function registerPreferencesRoutes(
   >({
     kind: "preferences.update",
     auditAction: "update_preferences",
+    mutatesSync: true,
     write: (principal, input, execCtx) =>
       services.preferences.updatePreferences(principal, input, execCtx),
   });

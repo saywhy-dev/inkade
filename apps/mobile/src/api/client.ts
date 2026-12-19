@@ -1,6 +1,6 @@
 import { t as inkadeT } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
-import { SingleTabLeaderElector, SyncEngine } from "@inkade/sync-engine";
+import type { SyncEngine } from "@inkade/sync-engine";
 import { router } from "expo-router";
 import * as Network from "expo-network";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
@@ -13,7 +13,6 @@ import {
 } from "../storage/draft-safety-store.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
-  createActiveMobileSyncTransport,
   createConfiguredInkadeClient,
   ensureActiveMobileSyncSession,
   executeSignOutMobileSession,
@@ -94,30 +93,35 @@ export async function refreshPendingMutationCount(
   return pendingCount;
 }
 
+export class DeadLetterEngineUnavailableError extends Error {
+  readonly code = "DEAD_LETTER_ENGINE_UNAVAILABLE" as const;
+  constructor(message: string) {
+    super(message);
+    this.name = "DeadLetterEngineUnavailableError";
+  }
+}
+
 async function resolveDeadLetterEngine(
   stores: MobileSharedSyncStores,
-  useSharedSession: boolean,
+  isDefaultStoresProvider: boolean,
 ): Promise<SyncEngine> {
-  if (useSharedSession) {
-    const existing = getActiveMobileSyncSession();
-    if (existing && existing.namespace === stores.namespace) {
-      return existing.engine;
-    }
+  const existing = getActiveMobileSyncSession();
+  if (
+    existing &&
+    existing.namespace === stores.namespace &&
+    (isDefaultStoresProvider || existing.stores === stores)
+  ) {
+    return existing.engine;
+  }
+  if (isDefaultStoresProvider) {
     const ensured = await ensureActiveMobileSyncSession();
     if (ensured && ensured.namespace === stores.namespace) {
       return ensured.engine;
     }
   }
-  return new SyncEngine({
-    namespace: stores.namespace,
-    replicaStore: stores.replicaStore,
-    outboxStore: stores.outboxStore,
-    searchIndex: stores.searchIndex,
-    transport: createActiveMobileSyncTransport(),
-    leaderElector: new SingleTabLeaderElector(),
-    initialOnline: useAppStore.getState().isOnline,
-    fallbackPullIntervalMs: 0,
-  });
+  throw new DeadLetterEngineUnavailableError(
+    `No active coordinator-managed SyncEngine available for namespace "${stores.namespace}"`,
+  );
 }
 
 export async function retryMobileDeadLetterMutation(

@@ -42,6 +42,7 @@ interface WorkspaceReplayBuffer {
 interface OpenReplayWindow {
   readonly workspaceId: WorkspaceId;
   readonly events: InkadeEvent[];
+  gapFromSeq: number | null;
   /** Compatibility windows (`getEventsSince`) may be dropped under pressure; route windows may not. */
   readonly evictable: boolean;
 }
@@ -172,6 +173,7 @@ export class SseHub {
     const window: OpenReplayWindow = {
       workspaceId,
       events: buffer.events.filter((evt) => evt.seq > lastSeq),
+      gapFromSeq: lastSeq < buffer.evictedThroughSeq ? lastSeq + 1 : null,
       evictable,
     };
     this.replayWindows.add(window);
@@ -185,10 +187,11 @@ export class SseHub {
         }
       }
     }
-    const gapFromSeq = lastSeq < buffer.evictedThroughSeq ? lastSeq + 1 : null;
     return {
       events: window.events,
-      gapFromSeq,
+      get gapFromSeq(): number | null {
+        return window.gapFromSeq;
+      },
       close: () => {
         this.replayWindows.delete(window);
       },
@@ -254,8 +257,14 @@ export class SseHub {
       for (const window of this.replayWindows) {
         if (window.workspaceId !== input.workspaceId) continue;
         window.events.push(envelope);
-        if (window.events.length > this.maxBufferSize) {
-          window.events.shift();
+        while (window.events.length > this.maxBufferSize) {
+          const dropped = window.events.shift();
+          if (
+            dropped !== undefined &&
+            (window.gapFromSeq === null || dropped.seq < window.gapFromSeq)
+          ) {
+            window.gapFromSeq = dropped.seq;
+          }
         }
       }
     }

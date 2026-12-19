@@ -16,15 +16,29 @@ const MCP_READ_ONLY_ACTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   manage_object: new Set(["list", "get"]),
 };
 
+const mcpSyncMutatedByResult = new WeakMap<object, boolean>();
+
 /**
- * Mutating tools that commit without a workspace-wide `sync.poke`. Wake delivery and steering
- * consumption only advance per-binding control-plane bookkeeping, and poking on every wake poll
- * would flood every replica for state that the owning session hydrates on its next pull. The
- * pre-pipeline contract already skipped these two tools; the cutover preserves it exactly.
+ * Records whether a dynamic-write MCP handler actually appended `sync_changelog` rows without
+ * adding internal metadata to the wire response body.
+ */
+export function withMcpSyncMutationFlag<T extends Record<string, unknown>>(
+  result: T,
+  mutatedSync: boolean,
+): T {
+  mcpSyncMutatedByResult.set(result, mutatedSync);
+  return result;
+}
+
+/**
+ * Mutating tools that commit without a workspace-wide `sync.poke`. Wake delivery only advances
+ * per-binding control-plane bookkeeping, and poking on every wake poll would flood every replica
+ * for state that the owning session hydrates on its next pull. `get_thread_binding` with
+ * `consumeSteering: true` writes `thread_binding` `sync_changelog` rows only when undelivered
+ * steering exists, so the handler reports the actual outcome via `withMcpSyncMutationFlag`.
  */
 const NON_SYNC_WRITING_TOOLS: ReadonlySet<InkadeMcpToolName> = new Set([
   "poll_wake_events",
-  "get_thread_binding",
 ]);
 
 /**
@@ -116,7 +130,8 @@ export function createMcpToolCommand<Input>(
   return {
     kind: `mcp.${spec.toolName}`,
     mutating: plan.mutating,
-    mutatesSync: plan.mutatesSync,
+    mutatesSync: (_input, _prepared, output) =>
+      plan.mutatesSync && (mcpSyncMutatedByResult.get(output) ?? true),
     // Target ids only: returning `resource`/`summary` here would fork the audit sink object and
     // hide the handler's own audit stamping from the recorded outcome.
     auditTarget: () => ({

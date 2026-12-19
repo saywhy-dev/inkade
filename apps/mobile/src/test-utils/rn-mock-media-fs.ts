@@ -73,6 +73,14 @@ export function installExpoMediaAndFsMocks(): void {
       create(): void {
         /* mock sandbox directory */
       }
+      delete(): void {
+        const prefix = this.uri.endsWith("/") ? this.uri : `${this.uri}/`;
+        for (const key of [...mockVirtualFiles.keys()]) {
+          if (key === this.uri || key.startsWith(prefix)) {
+            mockVirtualFiles.delete(key);
+          }
+        }
+      }
     }
     class MockFile {
       readonly uri: string;
@@ -125,9 +133,82 @@ export function installExpoMediaAndFsMocks(): void {
         return { status: resp.status, headers, body: await resp.text() };
       }
     }
+    class MockUploadTask {
+      private state: "idle" | "active" | "completed" | "cancelled" | "error" = "idle";
+      private readonly controller = new AbortController();
+      private readonly onExternalAbort: () => void;
+      constructor(
+        private readonly file: MockFile,
+        private readonly url: string,
+        private readonly options?: {
+          readonly httpMethod?: string | undefined;
+          readonly mimeType?: string | undefined;
+          readonly headers?: Record<string, string> | undefined;
+          readonly parameters?: Record<string, string> | undefined;
+          readonly signal?: AbortSignal | undefined;
+        },
+      ) {
+        this.onExternalAbort = () => this.cancel();
+      }
+      async uploadAsync(): Promise<{
+        readonly status: number;
+        readonly headers: Record<string, string>;
+        readonly body: string;
+      }> {
+        if (this.options?.signal?.aborted) {
+          this.state = "cancelled";
+          const err = new Error("The operation was aborted.");
+          err.name = "AbortError";
+          throw err;
+        }
+        this.state = "active";
+        this.options?.signal?.addEventListener("abort", this.onExternalAbort, { once: true });
+        try {
+          const payload = mockVirtualFiles.get(this.file.uri) ?? new Uint8Array(0);
+          const body = JSON.stringify({
+            ...(this.options?.parameters ?? {}),
+            uri: this.file.uri,
+            mimeType: this.options?.mimeType ?? "application/octet-stream",
+            byteSize: payload.byteLength,
+          });
+          const resp = await globalThis.fetch(this.url, {
+            method: this.options?.httpMethod ?? "POST",
+            headers: {
+              "content-type": "application/json",
+              ...(this.options?.headers ?? {}),
+            },
+            body,
+            signal: this.controller.signal,
+          });
+          const headers: Record<string, string> = {};
+          resp.headers.forEach((v, k) => {
+            headers[k.toLowerCase()] = v;
+          });
+          this.state = "completed";
+          return { status: resp.status, headers, body: await resp.text() };
+        } catch (err) {
+          this.state =
+            this.options?.signal?.aborted || this.controller.signal.aborted ? "cancelled" : "error";
+          throw err;
+        } finally {
+          this.options?.signal?.removeEventListener("abort", this.onExternalAbort);
+        }
+      }
+      cancel(): void {
+        if (this.state === "completed" || this.state === "cancelled" || this.state === "error") {
+          return;
+        }
+        this.state = "cancelled";
+        this.controller.abort();
+      }
+      release(): void {
+        this.options?.signal?.removeEventListener("abort", this.onExternalAbort);
+      }
+    }
     return {
       File: MockFile,
       Directory: MockDirectory,
+      UploadTask: MockUploadTask,
       Paths: {
         cache: new MockDirectory("file:///mock-sandbox/cache"),
         document: new MockDirectory("file:///mock-sandbox/document"),

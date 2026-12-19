@@ -22,6 +22,7 @@ export const MOBILE_KV_KEYS = {
   motionProfile: "inkade:mobile:motion-profile",
   themePrefsSyncMeta: "inkade:mobile:surface:sync-meta",
   pendingDeepLink: "inkade:mobile:pending-deep-link",
+  pendingVoiceQueue: "inkade:mobile:pending-voice-queue",
   recentSearches: "inkade:mobile:recent-searches",
 } as const;
 

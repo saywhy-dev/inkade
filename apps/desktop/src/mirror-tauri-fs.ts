@@ -5,11 +5,12 @@ export interface TauriMirrorInvoker {
 }
 
 /**
- * Real desktop directory filesystem backed by the Tauri host. `authorizeRoot` must be called
- * before any other operation; the host pins every later path to that canonicalized root.
+ * Real desktop directory filesystem backed by the Tauri host. `authorizeRoot` accepts only a
+ * session-scoped handle returned by the native `pick_directory` command; the host pins every
+ * later path to that canonicalized root and rejects symlinks.
  */
 export interface DesktopMirrorFileSystem extends MirrorFileSystem {
-  authorizeRoot(root: string): Promise<string>;
+  authorizeRoot(handle: string): Promise<string>;
 }
 
 function requireString(value: unknown, field: string): string {
@@ -36,6 +37,14 @@ function normalizeAbsoluteMirrorPath(path: string): string | null {
   return `/${segments.join("/")}`;
 }
 
+/** Clears all session-authorized mirror roots and picker handles on the Tauri host (safe no-op without runtime). */
+export async function clearTauriMirrorAuthorizedState(
+  runtime: TauriMirrorInvoker | null,
+): Promise<void> {
+  if (!runtime) return;
+  await runtime.invoke("mirror_clear_authorized_state");
+}
+
 export function createTauriMirrorFileSystem(runtime: TauriMirrorInvoker): DesktopMirrorFileSystem {
   const authorizedRoots = new Set<string>();
 
@@ -56,11 +65,11 @@ export function createTauriMirrorFileSystem(runtime: TauriMirrorInvoker): Deskto
   };
 
   return {
-    async authorizeRoot(root) {
-      const trimmed = root.trim();
-      if (!trimmed) throw new Error("Mirror target directory must be non-empty.");
+    async authorizeRoot(handle) {
+      const trimmed = handle.trim();
+      if (!trimmed) throw new Error("Mirror directory picker handle must be non-empty.");
       const canonical = requireString(
-        await runtime.invoke("mirror_authorize_root", { path: trimmed }),
+        await runtime.invoke("mirror_authorize_root", { handle: trimmed }),
         "root",
       );
       authorizedRoots.add(canonical);

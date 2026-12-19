@@ -342,6 +342,64 @@ describe("sqlite scope pushdown, storage stats & attachment contracts", () => {
       });
       expect(await bundle.searchFts.searchFts(WS_ID, "zebracrossingwire", { tagAllowlist: [] })).toEqual([]);
       expect((await bundle.searchFts.searchFts(WS_ID, "zebracrossingwire", { tagAllowlist: ["alpha"] })).length).toBe(1);
+
+      // 4) Optional workspaceId, trashedAtCol, and allowedVisibilities on raw-SQL helper
+      seedDoc(bundle, { id: "d_trashed", spaceId: SPC_RES, kind: "article", trashedAt: TS });
+      const cOpt: string[] = [];
+      const pOpt: Array<string | number> = [];
+      const okOpt = buildSqlEntityScopePushdown(
+        cOpt,
+        pOpt,
+        ["document"],
+        { trashedOnly: true },
+        {
+          workspaceIdExpr: "d.workspace_id",
+          workspaceId: WS_ID,
+          entityIdExpr: "d.id",
+          spaceIdCol: "d.space_id",
+          fixedEntityType: "document",
+          trashedAtCol: "d.trashed_at",
+          visibilityCol: "d.visibility",
+          allowedVisibilities: ["user"],
+        },
+      );
+      expect(okOpt).toBe(true);
+      const trashedHits = bundle.sqlite
+        .query<{ id: string }, Array<string | number>>(
+          `SELECT d.id FROM documents d WHERE ${cOpt.join(" AND ")}`,
+        )
+        .all(...pOpt);
+      expect(trashedHits.map((h) => h.id)).toEqual(["d_trashed"]);
+
+      expect(
+        buildSqlEntityScopePushdown(
+          [],
+          [],
+          ["document"],
+          { visibility: "system_hidden" },
+          {
+            workspaceIdExpr: "d.workspace_id",
+            entityIdExpr: "d.id",
+            spaceIdCol: "d.space_id",
+            visibilityCol: "d.visibility",
+            allowedVisibilities: ["user"],
+          },
+        ),
+      ).toBe(false);
+      expect(
+        buildSqlEntityScopePushdown(
+          [],
+          [],
+          ["document"],
+          {},
+          {
+            workspaceIdExpr: "d.workspace_id",
+            entityIdExpr: "d.id",
+            spaceIdCol: "d.space_id",
+            allowedVisibilities: [],
+          },
+        ),
+      ).toBe(false);
     } finally {
       bundle.sqlite.close();
     }

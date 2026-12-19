@@ -149,6 +149,7 @@ describe("SqliteEntityCommentRepo, SqliteRevisionRepo & SqliteAuditRepo V2 integ
       const log1 = await b.audit.createAuditLog(WS_ID, { principalKind: "token", tokenId, tokenName: "Builder", transport: "mcp", action: "document.update", resource: `document:${outlineDocId}`, spaceId: SPC_RES, documentId: outlineDocId, entityType: "document", entityId: outlineDocId, entityVersionBefore: 1, entityVersionAfter: 2, decision: "allowed", summary: "Step 1", reversible: true, batchId });
       const log2 = await b.audit.createAuditLog(WS_ID, { principalKind: "token", tokenId, tokenName: "Builder", transport: "mcp", action: "outline.update", resource: `document:${outlineDocId}`, spaceId: SPC_RES, documentId: outlineDocId, decision: "allowed", summary: "Step 2", reversible: true, batchId });
       const logDenied = await b.audit.createAuditLog(WS_ID, { principalKind: "token", tokenId, tokenName: "Builder", transport: "rest", action: "document.hard_delete", resource: `document:${outlineDocId}`, decision: "denied", reason: "denyHardDelete" });
+      const logFailed = await b.audit.createAuditLog(WS_ID, { principalKind: "token", tokenId, tokenName: "Builder", transport: "rest", action: "document.update", resource: `document:${outlineDocId}`, decision: "failed", reason: "conflict" });
 
       const batch = await b.audit.getMutationBatchById(WS_ID, batchId);
       expect(batch?.status).toBe("active");
@@ -160,10 +161,11 @@ describe("SqliteEntityCommentRepo, SqliteRevisionRepo & SqliteAuditRepo V2 integ
 
       expect((await b.audit.listAuditLogsByBatch(WS_ID, batchId)).map((l) => l.id)).toEqual([log1.id, log2.id]);
       expect((await b.audit.listAuditLogs(WS_ID, { decision: "denied", transport: "rest" })).map((l) => l.id)).toEqual([logDenied.id]);
+      expect((await b.audit.listAuditLogs(WS_ID, { decision: "failed", transport: "rest" })).map((l) => l.id)).toEqual([logFailed.id]);
 
       const pageA = await b.audit.listAuditLogs(WS_ID, { limit: 2, offset: 0 });
-      const pageB = await b.audit.listAuditLogs(WS_ID, { limit: 2, offset: 2 });
-      expect(new Set([...pageA, ...pageB].map((l) => l.id)).size).toBe(4);
+      const pageB = await b.audit.listAuditLogs(WS_ID, { limit: 3, offset: 2 });
+      expect(new Set([...pageA, ...pageB].map((l) => l.id)).size).toBe(5);
 
       await b.audit.markAuditLogsReversed(WS_ID, [log1.id, log2.id], rollbackLog.id);
       await b.audit.markMutationBatchReversed(WS_ID, batchId, rollbackLog.id, "rolled_back");

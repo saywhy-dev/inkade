@@ -6,6 +6,7 @@ import {
 } from "../projections-docs.ts";
 import { projectThreadBindingForMcp } from "../projections-entities.ts";
 import { resolveSpaceRefForMcp } from "../resolvers.ts";
+import { withMcpSyncMutationFlag } from "./tool-command.ts";
 import type { McpToolExecutionDeps, McpToolHandlerMap } from "./types.ts";
 
 export function createAdeWakeHandlers(
@@ -37,13 +38,17 @@ export function createAdeWakeHandlers(
       };
     },
 
-    get_thread_binding: async (principal, args) => {
-      const binding = await services.threadBinding.getBinding(principal, args.bindingId, {
-        consumeSteering: args.consumeSteering,
-      });
-      return {
-        binding: projectThreadBindingForMcp(binding, "detailed"),
-      };
+    get_thread_binding: async (principal, args, ctx) => {
+      const { binding, mutatedSync } = await services.threadBinding.getBinding(
+        principal,
+        args.bindingId,
+        { consumeSteering: args.consumeSteering },
+        ctx,
+      );
+      return withMcpSyncMutationFlag(
+        { binding: projectThreadBindingForMcp(binding, "detailed") },
+        mutatedSync,
+      );
     },
 
     manage_thread_binding: async (principal, args, ctx) => {

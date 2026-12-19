@@ -1,5 +1,10 @@
 import type * as ExpoFileSystemTypes from "expo-file-system";
 import {
+  asObjectId,
+  asSpaceId,
+  asWorkspaceId,
+  createClientDeterministicId,
+  ID_PREFIXES,
   isCaptureSource,
   isPlainRecord,
   isValidCaptureClient,
@@ -9,10 +14,14 @@ import {
   type CaptureSource,
   type ImportCommitResult,
   type ImportFormat,
+  type ObjectBlobRecord,
   type SpaceId,
+  type SyncMutationOp,
+  type WorkspaceId,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, type InkadeClient, type UploadAttachmentResponse } from "@inkade/sdk";
+import type { AtomicReplicaProjection, LocalReplicaStore } from "@inkade/sync-engine";
 import type { CaptureMorphMode } from "../lib/capture-intent.ts";
 import { resolveMobileCaptureClient } from "./capture-source-meta.ts";
 import { useAppStore } from "../store/app-store.ts";
@@ -78,6 +87,7 @@ export interface MultipartUriUploadRequest {
   readonly mimeType: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly parameters: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal | undefined;
 }
 
 export type MultipartUriUploader = (
@@ -151,15 +161,48 @@ async function performExpoFileUriUpload(
 ): Promise<{ readonly status: number; readonly body: string }> {
   const fs: typeof ExpoFileSystemTypes = await import("expo-file-system");
   const file = new fs.File(request.uri);
-  const result = await file.upload(request.url, {
+  const task = new fs.UploadTask(file, request.url, {
     httpMethod: "POST",
     uploadType: fs.UploadType.MULTIPART,
     fieldName: "file",
     mimeType: request.mimeType,
     headers: { ...request.headers },
     parameters: { ...request.parameters },
+    ...(request.signal ? { signal: request.signal } : {}),
   });
-  return { status: result.status, body: result.body };
+  try {
+    const result = await task.uploadAsync();
+    return { status: result.status, body: result.body };
+  } finally {
+    task.release();
+  }
+}
+
+function raceWithAbortSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    const err = new Error("Voice upload aborted");
+    err.name = "AbortError";
+    return Promise.reject(err);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      const err = new Error("Voice upload aborted");
+      err.name = "AbortError";
+      reject(err);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
 }
 
 async function uploadAssetViaUriOrSdk<T>(params: {
@@ -168,24 +211,29 @@ async function uploadAssetViaUriOrSdk<T>(params: {
   readonly path: string;
   readonly parameters: Readonly<Record<string, string | undefined>>;
   readonly uploadFileUri?: MultipartUriUploader | undefined;
+  readonly signal?: AbortSignal | undefined;
   readonly sdkInMemoryFallback: () => Promise<T>;
 }): Promise<T> {
   if (params.asset.byteSize > MAX_CAPTURE_MEDIA_BYTES) {
     throw new CaptureMediaTooLargeError(params.asset.byteSize);
   }
   if (params.asset.data !== undefined) {
-    return params.sdkInMemoryFallback();
+    return raceWithAbortSignal(params.sdkInMemoryFallback(), params.signal);
   }
   const conn = params.client.getConnectionConfig();
   const uploader = params.uploadFileUri ?? performExpoFileUriUpload;
-  const res = await uploader({
-    uri: params.asset.uri,
-    url: `${conn.baseUrl}${params.path}`,
-    filename: params.asset.filename,
-    mimeType: params.asset.mimeType,
-    headers: buildAuthAndWorkspaceHeaders(params.client),
-    parameters: compactStringParams(params.parameters),
-  });
+  const res = await raceWithAbortSignal(
+    uploader({
+      uri: params.asset.uri,
+      url: `${conn.baseUrl}${params.path}`,
+      filename: params.asset.filename,
+      mimeType: params.asset.mimeType,
+      headers: buildAuthAndWorkspaceHeaders(params.client),
+      parameters: compactStringParams(params.parameters),
+      ...(params.signal ? { signal: params.signal } : {}),
+    }),
+    params.signal,
+  );
   if (res.status < 200 || res.status >= 300) {
     throw parseMultipartErrorResponse(res.status, res.body);
   }
@@ -425,6 +473,41 @@ export async function startVoiceRecording(ctx: {
   }
 }
 
+type VoiceAssetCleanupChecker = (asset: NativeMediaAsset) => boolean;
+
+let registeredVoiceCleanupChecker: VoiceAssetCleanupChecker | null = null;
+
+/**
+ * Registers the offline-queue reference-count checker so direct `transcribeVoiceCapture` callers
+ * never delete a local recording still shared by another queued slot (avoids circular imports).
+ */
+export function registerVoiceAssetCleanupChecker(
+  checker: VoiceAssetCleanupChecker | null,
+): void {
+  registeredVoiceCleanupChecker = checker;
+}
+
+async function runVoiceAssetCleanupSafely(
+  ctx: {
+    readonly asset: NativeMediaAsset;
+    readonly cleanupAsset?: ((asset: NativeMediaAsset) => Promise<boolean | void> | boolean | void) | undefined;
+  },
+  label: string,
+): Promise<void> {
+  if (ctx.cleanupAsset) {
+    await Promise.resolve(ctx.cleanupAsset(ctx.asset)).catch((cleanupErr) => {
+      console.warn(`[capture-media] ${label}`, cleanupErr);
+    });
+    return;
+  }
+  if (registeredVoiceCleanupChecker && !registeredVoiceCleanupChecker(ctx.asset)) {
+    return;
+  }
+  await Promise.resolve(ctx.asset.cleanup?.()).catch((cleanupErr) => {
+    console.warn(`[capture-media] ${label}`, cleanupErr);
+  });
+}
+
 export async function transcribeVoiceCapture(ctx: {
   readonly asset: NativeMediaAsset;
   readonly client: InkadeClient | null;
@@ -441,7 +524,10 @@ export async function transcribeVoiceCapture(ctx: {
   readonly showToast: ShowToastFn;
   readonly t: TranslateFn;
   readonly uploadFileUri?: MultipartUriUploader | undefined;
+  readonly cleanupAsset?: ((asset: NativeMediaAsset) => Promise<boolean | void> | boolean | void) | undefined;
   readonly onRetry?: (() => void) | undefined;
+  readonly signal?: AbortSignal | undefined;
+  readonly isStale?: (() => boolean) | undefined;
 }): Promise<VoiceCaptureResult> {
   const mergeOpts = resolveVoiceTranscribePayloadOptions({
     mode: ctx.mode,
@@ -475,6 +561,12 @@ export async function transcribeVoiceCapture(ctx: {
     };
   }
 
+  if (ctx.signal?.aborted || ctx.isStale?.()) {
+    return {
+      ok: false,
+      ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
+    };
+  }
   const resolvedTarget = resolveVoiceTranscribeTarget(
     ctx.target,
     ctx.captureMorphMode,
@@ -497,35 +589,47 @@ export async function transcribeVoiceCapture(ctx: {
         captureClient,
       },
       uploadFileUri: ctx.uploadFileUri,
+      signal: ctx.signal,
       sdkInMemoryFallback: () =>
-        client.ingestAudio.transcribe({
-          file: mediaBytesToBlob(ctx.asset),
-          filename: ctx.asset.filename,
-          target: resolvedTarget,
-          captureSource,
-          captureClient,
-          ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
-          ...(mergeOpts.userNotesMarkdown !== undefined
-            ? { userNotesMarkdown: mergeOpts.userNotesMarkdown }
-            : {}),
-          ...(ctx.spaceId ? { spaceId: ctx.spaceId } : {}),
-          ...(ctx.title ? { title: ctx.title } : {}),
-          ...(ctx.tags.length > 0 ? { tags: [...ctx.tags] } : {}),
-        }),
+        client.ingestAudio.transcribe(
+          {
+            file: mediaBytesToBlob(ctx.asset),
+            filename: ctx.asset.filename,
+            target: resolvedTarget,
+            captureSource,
+            captureClient,
+            ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
+            ...(mergeOpts.userNotesMarkdown !== undefined
+              ? { userNotesMarkdown: mergeOpts.userNotesMarkdown }
+              : {}),
+            ...(ctx.spaceId ? { spaceId: ctx.spaceId } : {}),
+            ...(ctx.title ? { title: ctx.title } : {}),
+            ...(ctx.tags.length > 0 ? { tags: [...ctx.tags] } : {}),
+          },
+          ctx.signal ? { signal: ctx.signal } : undefined,
+        ),
     });
-    await Promise.resolve(ctx.asset.cleanup?.()).catch((cleanupErr) => {
-      console.warn("[capture-media] voice cleanup failed after upload", cleanupErr);
-    });
+    if (ctx.signal?.aborted || ctx.isStale?.()) {
+      return {
+        ok: false,
+        ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
+      };
+    }
+    await runVoiceAssetCleanupSafely(ctx, "voice cleanup failed after upload");
     return {
       ok: true,
       result,
       ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
     };
   } catch (error) {
+    if (ctx.signal?.aborted || ctx.isStale?.()) {
+      return {
+        ok: false,
+        ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
+      };
+    }
     if (error instanceof CaptureMediaTooLargeError) {
-      await Promise.resolve(ctx.asset.cleanup?.()).catch((cleanupErr) => {
-        console.warn("[capture-media] oversized voice cleanup failed", cleanupErr);
-      });
+      await runVoiceAssetCleanupSafely(ctx, "oversized voice cleanup failed");
       ctx.showToast({ message: ctx.t("mobile.capture.voiceTooLarge"), tone: "error" });
       return { ok: false };
     }
@@ -555,8 +659,91 @@ export async function bindCaptureAttachments(ctx: {
   readonly attachments: readonly CaptureUploadedAttachment[];
   readonly showToast: ShowToastFn;
   readonly t: TranslateFn;
+  readonly syncEngine?: {
+    enqueueMutationWithProjection(input: {
+      readonly op: SyncMutationOp;
+      readonly projection?: AtomicReplicaProjection | undefined;
+    }): Promise<unknown>;
+  } | null | undefined;
+  readonly replicaStore?: LocalReplicaStore | null | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly workspaceId?: WorkspaceId | undefined;
 }): Promise<BindCaptureAttachmentsResult> {
-  if (!ctx.client || !ctx.isOnline || ctx.attachments.length === 0) {
+  if (ctx.attachments.length === 0) {
+    return { boundCount: 0, failureCount: 0 };
+  }
+  if (ctx.syncEngine) {
+    const nowIso = new Date().toISOString();
+    const spaceId = ctx.spaceId ?? asSpaceId("spc_inbox");
+    const workspaceId = ctx.workspaceId ?? asWorkspaceId("ws_default");
+    const scopeRootType =
+      ctx.target.entityType === "document" || ctx.target.entityType === "task"
+        ? ctx.target.entityType
+        : null;
+    let boundCount = 0;
+    let failureCount = 0;
+    for (const attachment of ctx.attachments) {
+      const bindingId = createClientDeterministicId(ID_PREFIXES.entityAttachment);
+      const blobRecord: ObjectBlobRecord = {
+        id: bindingId,
+        workspaceId,
+        spaceId,
+        objectType: ctx.target.entityType,
+        objectId: asObjectId(ctx.target.entityId),
+        blobId: attachment.attachmentId,
+        role: "inline",
+        source: "explicit",
+        sourceRefId: "",
+        createdAt: nowIso,
+        deletedAt: null,
+      };
+      try {
+        await ctx.syncEngine.enqueueMutationWithProjection({
+          op: {
+            op: "relation.mutate",
+            relation: "object_blob",
+            action: "bind",
+            entityId: bindingId,
+            blobId: attachment.attachmentId,
+            targetType: ctx.target.entityType,
+            targetId: ctx.target.entityId,
+            role: "inline",
+            source: "explicit",
+            sourceRefId: "",
+          },
+          ...(ctx.replicaStore
+            ? {
+                projection: {
+                  puts: [
+                    {
+                      key: `object_blob:${bindingId}`,
+                      entityType: "object_blob" as const,
+                      entityId: bindingId,
+                      spaceId,
+                      scopeRootType,
+                      scopeRootId: scopeRootType ? blobRecord.objectId : null,
+                      syncSeq: 0,
+                      version: null,
+                      updatedAt: nowIso,
+                      data: blobRecord,
+                    },
+                  ],
+                },
+              }
+            : {}),
+        });
+        boundCount += 1;
+      } catch (err) {
+        failureCount += 1;
+        console.warn("[mobile-capture] failed to enqueue attachment binding", err);
+      }
+    }
+    if (failureCount > 0) {
+      ctx.showToast({ message: ctx.t("mobile.capture.mediaFileFailed"), tone: "error" });
+    }
+    return { boundCount, failureCount };
+  }
+  if (!ctx.client || !ctx.isOnline) {
     return { boundCount: 0, failureCount: 0 };
   }
   const results = await Promise.allSettled(

@@ -757,7 +757,7 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
       status: "running",
     });
     await adminSdk.threadBindings.steer(binding.id, {
-      text: "Consume me without poking",
+      text: "Consume me and poke once",
       mode: "queued",
     });
 
@@ -772,16 +772,30 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
         name: "manage_task",
         arguments: { action: "get", taskId: seedTask.id },
       });
-      // Control-plane writes commit without a workspace-wide poke: no sync-tracked rows change.
+      // Control-plane wake polls commit without a workspace-wide poke: no sync-tracked rows change.
       const polled = await mcp.callTool({ name: "poll_wake_events", arguments: {} });
       expect(polled.isError).toBeFalsy();
+      await Bun.sleep(60);
+      expect(pokes()).toHaveLength(0);
+
+      // Consuming undelivered steering appends thread_binding sync_changelog rows and pokes once.
       const steered = await mcp.callTool({
         name: "get_thread_binding",
         arguments: { bindingId: binding.id, consumeSteering: true },
       });
       expect(steered.isError).toBeFalsy();
+      await ownerSse.waitForPokeCount(1);
+      expect(pokes()).toHaveLength(1);
+      expect(syncPokeReasons(ownerSse.events)).toEqual(["mcp_write"]);
+
+      // Re-reading with consumeSteering=true when nothing is undelivered emits no extra poke.
+      const emptySteered = await mcp.callTool({
+        name: "get_thread_binding",
+        arguments: { bindingId: binding.id, consumeSteering: true },
+      });
+      expect(emptySteered.isError).toBeFalsy();
       await Bun.sleep(60);
-      expect(pokes()).toHaveLength(0);
+      expect(pokes()).toHaveLength(1);
 
       // A rejected write rolls back the pipeline's queue: a denied cross-space write cannot poke.
       const denied = await mcp.callTool({
@@ -795,7 +809,7 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
       expect(denied.isError).toBe(true);
       expect(readToolText(denied)).toContain("FORBIDDEN");
       await Bun.sleep(60);
-      expect(pokes()).toHaveLength(0);
+      expect(pokes()).toHaveLength(1);
 
       // Committed entity writes poke exactly once, attributed to the MCP ingress.
       await mcp.callTool({
@@ -806,9 +820,9 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
           contentMarkdown: "# Trigger poke",
         },
       });
-      await ownerSse.waitForPokeCount(1);
-      expect(pokes()).toHaveLength(1);
-      expect(syncPokeReasons(ownerSse.events)).toEqual(["mcp_write"]);
+      await ownerSse.waitForPokeCount(2);
+      expect(pokes()).toHaveLength(2);
+      expect(syncPokeReasons(ownerSse.events)).toEqual(["mcp_write", "mcp_write"]);
 
       await mcp.callTool({
         name: "manage_task",
@@ -818,9 +832,9 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
           title: "MCP Poke Task",
         },
       });
-      await ownerSse.waitForPokeCount(2);
-      expect(pokes()).toHaveLength(2);
-      expect(syncPokeReasons(ownerSse.events)).toEqual(["mcp_write", "mcp_write"]);
+      await ownerSse.waitForPokeCount(3);
+      expect(pokes()).toHaveLength(3);
+      expect(syncPokeReasons(ownerSse.events)).toEqual(["mcp_write", "mcp_write", "mcp_write"]);
       expect(hiddenSse.events.filter((e) => e.event === "sync.poke")).toHaveLength(0);
     } finally {
       await mcp.close();

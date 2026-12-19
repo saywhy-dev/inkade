@@ -101,20 +101,28 @@ export function isAccessDeniedError(error: unknown): boolean {
 
 export type PrincipalAuditEventInput = Parameters<AuditService["recordPrincipalEvent"]>[1];
 
+export interface DeferredFailureAudit {
+  readonly event: PrincipalAuditEventInput;
+  readonly ctx: ExecutionContext;
+  readonly sink: AuditSink;
+}
+
 export async function recordAuditOutcomeSafe(
   auditService: AuditService,
   principal: Principal,
   event: PrincipalAuditEventInput,
   ctx: ExecutionContext,
   logger?: ServerLogger,
-): Promise<void> {
+): Promise<boolean> {
   try {
     await auditService.recordPrincipalEvent(principal, event, ctx);
+    return true;
   } catch (err) {
     logger?.warn(
       { err, action: event.action, transport: event.transport, decision: event.decision },
       "Failed to persist audit event",
     );
+    return false;
   }
 }
 
@@ -150,6 +158,11 @@ export interface RunAuditedUseCaseOptions {
   readonly targetIds: AuditTargetIds;
   readonly execCtx?: ExecutionContext | undefined;
   readonly logger?: ServerLogger | undefined;
+  /**
+   * When running inside a caller-owned transaction that is about to roll back, captures failure
+   * metadata instead of writing into the doomed transaction so the caller can persist it outside.
+   */
+  readonly deferFailureAudit?: ((entry: DeferredFailureAudit) => void) | undefined;
 }
 
 export async function runAuditedUseCase<T>(
@@ -201,28 +214,33 @@ export async function runAuditedUseCase<T>(
   } catch (error) {
     const denied = isAccessDeniedError(error);
     if (!suppressed && (denied || options.mutating) && !sink.recorded) {
-      sink.recorded = true;
-      await recordAuditOutcomeSafe(
-        options.auditService,
-        options.principal,
-        {
-          ...buildSinkAuditFields({
-            transport: effectiveCtx.transport,
-            action: options.action,
-            defaultResource,
-            targetIds: options.targetIds,
-            sink,
-            batchMeta,
-          }),
-          decision: denied ? "denied" : "allowed",
-          reason: error instanceof Error ? error.message : String(error),
-          summary: `${options.action} failed`,
-          reversible: false,
-          irreversibleReason: denied ? "Access denied" : "Operation failed",
-        },
-        effectiveCtx,
-        options.logger,
-      );
+      const failureEvent: PrincipalAuditEventInput = {
+        ...buildSinkAuditFields({
+          transport: effectiveCtx.transport,
+          action: options.action,
+          defaultResource,
+          targetIds: options.targetIds,
+          sink,
+          batchMeta,
+        }),
+        decision: denied ? "denied" : "failed",
+        reason: error instanceof Error ? error.message : String(error),
+        summary: `${options.action} failed`,
+        reversible: false,
+        irreversibleReason: denied ? "Access denied" : "Operation failed",
+      };
+      if (options.deferFailureAudit) {
+        options.deferFailureAudit({ event: failureEvent, ctx: effectiveCtx, sink });
+      } else {
+        sink.recorded = true;
+        await recordAuditOutcomeSafe(
+          options.auditService,
+          options.principal,
+          failureEvent,
+          effectiveCtx,
+          options.logger,
+        );
+      }
     }
     throw error;
   }

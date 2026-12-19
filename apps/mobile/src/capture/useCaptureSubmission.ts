@@ -1,13 +1,13 @@
 import {
-  asSpaceId,
   parseTagListInput,
   type DocumentId,
   type IngestClipUrlInput,
   type SpaceId,
   type TaskId,
+  type WorkspaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeMutation,
   useInkadeSpaces,
@@ -15,9 +15,9 @@ import {
   useLocalFirstDailyAppend,
   useLocalFirstOutlineBatch,
   useLocalFirstTaskMutations,
+  useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useInkadeClient } from "../api/client.ts";
@@ -27,7 +27,6 @@ import {
 } from "../features/capture/capture-templates.ts";
 import {
   isCaptureClipUrlMode,
-  parseCaptureIncomingParams,
   resolveCaptureDocumentKind,
   type CaptureIncomingParams,
   type CaptureMorphMode,
@@ -51,9 +50,12 @@ import {
 } from "./capture-media-executors.ts";
 import {
   claimOfflineVoiceCaptureFlight,
+  cleanupQueuedVoiceAssetIfUnreferenced,
+  createVoiceUploadAbortController,
   discardQueuedVoiceCapture,
   enqueueQueuedVoiceCapture,
   getQueuedVoiceCaptureForCurrentSession,
+  getVoicePurgeEpoch,
   invalidateCachesAfterVoiceIngest,
   registerActiveCaptureComposer,
   releaseOfflineVoiceCaptureFlight,
@@ -82,14 +84,9 @@ import {
   type NativeVoiceRecording,
 } from "./native-media-adapter.ts";
 
-export interface CaptureFormState {
-  readonly mode: CaptureMorphMode;
-  readonly target: CaptureTarget;
-  readonly content: string;
-  readonly url: string;
-  readonly title: string;
-  readonly tagsRaw: string;
-}
+import { useCaptureFormState, type CaptureFormState } from "./useCaptureFormState.ts";
+
+export type { CaptureFormState };
 
 export interface UseCaptureSubmissionOptions {
   readonly mediaAdapter?: Partial<CaptureMediaAdapter> | undefined;
@@ -100,66 +97,6 @@ interface CaptureSubmitOutcome {
   readonly documentId?: DocumentId | undefined;
   readonly bindDocumentId?: DocumentId | undefined;
   readonly taskId?: TaskId | undefined;
-}
-
-function useCaptureFormState(params: CaptureIncomingParams) {
-  const paramsKey = `${params.target ?? ""}\0${params.url ?? ""}\0${params.text ?? ""}\0${params.title ?? ""}\0${params.spaceId ?? ""}`;
-  const parsedIncoming = useMemo(
-    () => parseCaptureIncomingParams(params),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [paramsKey],
-  );
-
-  const [form, setForm] = useState<CaptureFormState>(() => ({
-    mode: "note",
-    target: parsedIncoming.target,
-    content: parsedIncoming.content,
-    url: parsedIncoming.url,
-    title: parsedIncoming.title,
-    tagsRaw: "",
-  }));
-  const [clipboardUrl, setClipboardUrl] = useState<string | null>(parsedIncoming.detectedUrl);
-  const [selectedSpaceId, setSelectedSpaceId] = useState<SpaceId | undefined>(() =>
-    parsedIncoming.spaceId ? asSpaceId(parsedIncoming.spaceId) : undefined,
-  );
-  const lastParamsKeyRef = useRef(paramsKey);
-
-  useEffect(() => {
-    if (lastParamsKeyRef.current === paramsKey) return;
-    lastParamsKeyRef.current = paramsKey;
-    setForm((prev) => ({
-      ...prev,
-      mode: "note",
-      target: parsedIncoming.target,
-      content: parsedIncoming.content,
-      url: parsedIncoming.url,
-      title: parsedIncoming.title,
-    }));
-    if (parsedIncoming.detectedUrl) setClipboardUrl(parsedIncoming.detectedUrl);
-    if (parsedIncoming.spaceId) setSelectedSpaceId(asSpaceId(parsedIncoming.spaceId));
-  }, [paramsKey, parsedIncoming]);
-
-  useEffect(() => {
-    if (parsedIncoming.detectedUrl) return;
-    let active = true;
-    void Clipboard.getStringAsync()
-      .then((raw) => {
-        if (!active) return;
-        const clean = raw.trim();
-        if (isStrictHttpUrl(clean)) setClipboardUrl(clean);
-      })
-      .catch(() => {
-        /* clipboard access is optional on capture startup */
-      });
-    return () => {
-      active = false;
-    };
-  }, [parsedIncoming.detectedUrl]);
-
-  return useMemo(
-    () => ({ parsedIncoming, form, setForm, clipboardUrl, selectedSpaceId, setSelectedSpaceId }),
-    [clipboardUrl, form, parsedIncoming, selectedSpaceId],
-  );
 }
 
 function useCaptureMutations() {
@@ -325,6 +262,7 @@ export function useCaptureSubmission(
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
   const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
@@ -548,6 +486,8 @@ export function useCaptureSubmission(
       }
       mediaBusyRef.current = "voice";
       if (isMountedRef.current) setMediaBusyAction("voice");
+      const startPurgeEpoch = getVoicePurgeEpoch();
+      const uploadAbort = createVoiceUploadAbortController();
       try {
         const latest = latestVoiceContextRef.current;
         const rawNotes = latest.userNotesMarkdown ?? existingQueued?.snapshot.userNotesMarkdown;
@@ -581,13 +521,23 @@ export function useCaptureSubmission(
           captureClient: activeSnapshot.captureClient,
           showToast,
           t,
+          cleanupAsset: (targetAsset) =>
+            cleanupQueuedVoiceAssetIfUnreferenced(targetAsset, {
+              ...(existingQueued ? { excludeId: existingQueued.id } : {}),
+            }),
           onRetry: () => {
             void runVoiceTranscription(asset, existingQueued);
           },
+          signal: uploadAbort.controller.signal,
+          isStale: () => getVoicePurgeEpoch() !== startPurgeEpoch,
         });
+        if (getVoicePurgeEpoch() !== startPurgeEpoch) {
+          return { ok: false, queuedOffline: false };
+        }
         if (result.ok && result.result) {
           if (existingQueued) {
             await discardQueuedVoiceCapture(existingQueued.id, { deleteFile: false });
+            if (getVoicePurgeEpoch() !== startPurgeEpoch) return { ok: false, queuedOffline: false };
             if (isMountedRef.current) setQueuedVoice(null);
           }
           const resolvedTarget = resolveVoiceTranscribeTarget(
@@ -600,12 +550,17 @@ export function useCaptureSubmission(
             resolvedTarget,
             result: result.result,
           });
-          if (!isMountedRef.current) return { ok: true, queuedOffline: false };
+          if (getVoicePurgeEpoch() !== startPurgeEpoch || !isMountedRef.current) {
+            return { ok: getVoicePurgeEpoch() === startPurgeEpoch, queuedOffline: false };
+          }
           useAppStore.getState().bumpWebRefresh();
 
           const docId = result.result.document?.id;
           let boundPendingAll = false;
           if (docId && resolvedTarget === "clip" && pendingAttachmentsRef.current.length > 0 && latest.client) {
+            const workspaceId = queryClient.getQueryData<{ readonly workspaceId?: WorkspaceId }>(
+              inkadeQueryKeys.whoami(),
+            )?.workspaceId;
             const bindOutcome = await bindCaptureAttachments({
               client: latest.client,
               isOnline: true,
@@ -613,7 +568,12 @@ export function useCaptureSubmission(
               attachments: pendingAttachmentsRef.current,
               showToast,
               t,
+              syncEngine: syncCtx?.engine,
+              replicaStore: syncCtx?.replicaStore,
+              spaceId: activeSnapshot.spaceId ?? defaultSpaceId,
+              workspaceId,
             });
+            if (getVoicePurgeEpoch() !== startPurgeEpoch) return { ok: false, queuedOffline: false };
             if (bindOutcome.failureCount === 0 && isMountedRef.current) {
               setPendingAttachments([]);
               boundPendingAll = true;
@@ -651,6 +611,7 @@ export function useCaptureSubmission(
 
         if (!result.ok && !result.persistedAsset && existingQueued) {
           await discardQueuedVoiceCapture(existingQueued.id, { deleteFile: false });
+          if (getVoicePurgeEpoch() !== startPurgeEpoch) return { ok: false, queuedOffline: false };
           if (isMountedRef.current) setQueuedVoice(null);
           return { ok: false, queuedOffline: false };
         }
@@ -660,6 +621,7 @@ export function useCaptureSubmission(
             await discardQueuedVoiceCapture(queuedVoice.id, {
               deleteFile: queuedVoice.asset.uri !== result.persistedAsset.uri,
             });
+            if (getVoicePurgeEpoch() !== startPurgeEpoch) return { ok: false, queuedOffline: false };
           }
           const saved = existingQueued
             ? updateQueuedVoiceCaptureSnapshot(existingQueued.id, activeSnapshot)
@@ -669,11 +631,12 @@ export function useCaptureSubmission(
         }
         return { ok: false, queuedOffline: false };
       } finally {
+        uploadAbort.release();
         mediaBusyRef.current = null;
         if (isMountedRef.current) setMediaBusyAction(null);
       }
     },
-    [queryClient, queuedVoice, showToast, t],
+    [defaultSpaceId, queryClient, queuedVoice, showToast, syncCtx?.engine, syncCtx?.replicaStore, t],
   );
 
   useEffect(() => {
@@ -875,6 +838,9 @@ export function useCaptureSubmission(
           bindTarget = { entityType: "task", entityId: outcome.taskId };
         }
         if (bindTarget) {
+          const workspaceId = queryClient.getQueryData<{ readonly workspaceId?: WorkspaceId }>(
+            inkadeQueryKeys.whoami(),
+          )?.workspaceId;
           await bindCaptureAttachments({
             client,
             isOnline,
@@ -882,6 +848,10 @@ export function useCaptureSubmission(
             attachments: pendingAttachments,
             showToast,
             t,
+            syncEngine: syncCtx?.engine,
+            replicaStore: syncCtx?.replicaStore,
+            spaceId: defaultSpaceId,
+            workspaceId,
           });
           if (isMountedRef.current) setPendingAttachments([]);
         }
@@ -910,11 +880,14 @@ export function useCaptureSubmission(
     isShareCapture,
     mutations,
     pendingAttachments,
+    queryClient,
     queuedVoice,
     runVoiceTranscription,
     showToast,
     stopActiveVoiceRecording,
     submitting,
+    syncCtx?.engine,
+    syncCtx?.replicaStore,
     t,
   ]);
 

@@ -227,7 +227,7 @@ export class ThreadBindingService {
     bindingId: ThreadBindingId,
     options?: { readonly consumeSteering?: boolean | undefined },
     ctx?: ExecutionContext,
-  ): Promise<AdeThreadBinding> {
+  ): Promise<{ readonly binding: AdeThreadBinding; readonly mutatedSync: boolean }> {
     const consumeSteering = options?.consumeSteering === true;
     const { binding, loaded } = await requireAuthorizedBindingOp(
       this.kernel,
@@ -244,9 +244,9 @@ export class ThreadBindingService {
         lastSyncedAt: now,
       });
       emitBindingSseOp(this.sseHub, principal, loaded, "updated", updated.id, undefined, ctx);
-      return { ...updated, targetTitle: loaded.title };
+      return { binding: { ...updated, targetTitle: loaded.title }, mutatedSync: true };
     }
-    return binding;
+    return { binding, mutatedSync: false };
   }
 
   async upsertBinding(

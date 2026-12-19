@@ -15,7 +15,11 @@ import {
   type MarkdownMirrorConfigState,
   type PersistedMarkdownMirrorState,
 } from "./mirror-config.ts";
-import { runDesktopMarkdownMirror } from "./mirror-desktop-runner.ts";
+import {
+  clearPickedMirrorHandles,
+  getPickedMirrorHandle,
+  runDesktopMarkdownMirror,
+} from "./mirror-desktop-runner.ts";
 import { toMirrorSpaces } from "./mirror-documents.ts";
 
 export type MirrorSchedulerSupport = "desktop" | "web";
@@ -308,6 +312,7 @@ registerScopedClientState("desktop-mirror-config", {
   scope: "identity",
   storageKey: MIRROR_CONFIG_STORAGE_KEY,
   reset: () => {
+    void clearPickedMirrorHandles();
     resetSharedRuntimeToDefaults?.();
   },
 });
@@ -351,7 +356,13 @@ export function useAppMirrorSchedulerRuntime(): MirrorSchedulerRuntime {
       readConfig: readPersistedMirrorState,
       writeConfig: writePersistedMirrorState,
       runMirror: ({ targetDir }) =>
-        runDesktopMarkdownMirror({ client, spaces, replicaStore, targetDir }),
+        runDesktopMarkdownMirror({
+          client,
+          spaces,
+          replicaStore,
+          targetDir,
+          pickerHandle: getPickedMirrorHandle(targetDir) ?? undefined,
+        }),
       canRun: () => !shouldDeferTauriSyncStart(client),
     }),
     [client, replicaStore, spaces, support],

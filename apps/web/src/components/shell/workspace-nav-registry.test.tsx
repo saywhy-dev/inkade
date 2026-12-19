@@ -369,13 +369,13 @@ describe("workspace navigation & command registry integration", () => {
     }
   });
 
-  it("auto-detects Tauri runtime via __TAURI__ for $mod+w when isTauriDesktop prop is omitted", async () => {
+  it("auto-detects Tauri runtime via __TAURI_INTERNALS__ for $mod+w when isTauriDesktop prop is omitted", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    const origTauriDesc = Object.getOwnPropertyDescriptor(globalThis, "__TAURI__");
-    Object.defineProperty(globalThis, "__TAURI__", {
+    const origInternalsDesc = Object.getOwnPropertyDescriptor(globalThis, "__TAURI_INTERNALS__");
+    Object.defineProperty(globalThis, "__TAURI_INTERNALS__", {
       configurable: true,
       writable: true,
-      value: { core: { invoke: () => Promise.resolve(null) } },
+      value: { invoke: () => Promise.resolve(null) },
     });
     useWorkspaceTabsStore.setState({
       tabs: [
@@ -420,10 +420,10 @@ describe("workspace navigation & command registry integration", () => {
       expect(closeEv.defaultPrevented).toBe(true);
       expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);
     } finally {
-      if (origTauriDesc) {
-        Object.defineProperty(globalThis, "__TAURI__", origTauriDesc);
+      if (origInternalsDesc) {
+        Object.defineProperty(globalThis, "__TAURI_INTERNALS__", origInternalsDesc);
       } else {
-        delete (globalThis as Record<string, unknown>).__TAURI__;
+        delete (globalThis as Record<string, unknown>).__TAURI_INTERNALS__;
       }
       useWorkspaceTabsStore.getState().resetAll();
       await handle.unmount();

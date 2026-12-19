@@ -39,8 +39,8 @@ import {
 import { restWriteCommand } from "./write-command.ts";
 
 /**
- * Task sub-resource writes. Mutations addressed through `/tasks/:id/*` keep the historical
- * "task write" sync signal; standalone reminder/focus-session endpoints never poked peers.
+ * Task sub-resource writes. Mutations that append `sync_changelog` rows (reminders, focus
+ * sessions, assignments, and `claimDue` when reminders are claimed or expired) emit a `sync.poke`.
  */
 function createTaskTrackingRouteCommands(services: InkadeServices) {
   const { task } = services;
@@ -52,6 +52,7 @@ function createTaskTrackingRouteCommands(services: InkadeServices) {
     >({
       kind: "task_reminders.claim_due",
       auditAction: "claim_due_reminders",
+      mutatesSync: (_input, _prepared, output) => output.mutatedSync,
       write: (principal, input) => task.claimDueReminders(principal, input),
     }),
 
@@ -103,6 +104,7 @@ function createTaskTrackingRouteCommands(services: InkadeServices) {
     >({
       kind: "focus_session.complete",
       auditAction: "complete_focus_session",
+      mutatesSync: true,
       write: async (principal, input) => {
         const { sessionId, ...completion } = input;
         return { session: await task.completeFocusSession(principal, sessionId, completion) };
@@ -158,7 +160,7 @@ function registerTaskReminderAndFocusRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return contractJson(c, TASK_REMINDERS_CLAIM_DUE_ENDPOINT, result);
+      return contractJson(c, TASK_REMINDERS_CLAIM_DUE_ENDPOINT, { reminders: result.reminders });
     },
   );
 

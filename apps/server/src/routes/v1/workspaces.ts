@@ -68,6 +68,7 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
     >({
       kind: "workspace.create",
       auditAction: "create_workspace",
+      mutatesSync: true,
       write: async (principal, input) => ({
         workspace: await workspaceSaas.createWorkspace(principal, input),
       }),
@@ -81,6 +82,7 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
     >({
       kind: "workspace.update",
       auditAction: "update_workspace",
+      mutatesSync: true,
       write: async (principal, input) => {
         const { workspaceId, ...patch } = input;
         return { workspace: await workspaceSaas.updateWorkspace(principal, workspaceId, patch) };
@@ -96,6 +98,7 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
     >({
       kind: "workspace.delete",
       auditAction: "delete_workspace",
+      mutatesSync: false,
       write: async (principal, input, execCtx) => {
         await workspaceSaas.deleteWorkspace(principal, input.workspaceId, execCtx);
         return { deleted: true, workspaceId: input.workspaceId };
@@ -114,6 +117,7 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
     >({
       kind: "workspace.member.update",
       auditAction: "update_workspace_member",
+      mutatesSync: false,
       write: async (principal, input) => ({
         member: await workspaceSaas.updateMemberRole(
           principal,
@@ -136,6 +140,7 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
     >({
       kind: "workspace.member.remove",
       auditAction: "remove_workspace_member",
+      mutatesSync: false,
       write: async (principal, input, execCtx) => {
         await workspaceSaas.removeMember(principal, input.workspaceId, input.userId, execCtx);
         return { removed: true, userId: input.userId };
@@ -150,6 +155,7 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
     >({
       kind: "workspace.invitation.create",
       auditAction: "create_workspace_invitation",
+      mutatesSync: false,
       write: (principal, input) => {
         const { workspaceId, ...rest } = input;
         return workspaceSaas.createInvitation(principal, workspaceId, rest);
@@ -172,6 +178,7 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
     >({
       kind: "workspace.invitation.revoke",
       auditAction: "revoke_workspace_invitation",
+      mutatesSync: false,
       write: async (principal, input) => {
         await workspaceSaas.revokeInvitation(principal, input.workspaceId, input.invitationId);
         return { revoked: true, invitationId: input.invitationId };

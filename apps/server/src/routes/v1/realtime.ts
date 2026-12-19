@@ -48,6 +48,7 @@ export function registerRealtimeRoutes(
     kind: "viewer_context.update",
     auditAction: "update_viewer_context",
     mutating: false,
+    mutatesSync: false,
     write: (principal, input) =>
       deps.services.viewerContext.updateContext(principal, input),
   });

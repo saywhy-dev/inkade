@@ -23,7 +23,8 @@ export type IrreversibleReasonI18nKey =
   | "settings.ledgerReasonApprovalDispatched"
   | "settings.ledgerReasonSteeringQueued"
   | "settings.ledgerReasonAccessDenied"
-  | "settings.ledgerReasonToolFailed";
+  | "settings.ledgerReasonToolFailed"
+  | "settings.ledgerReasonOperationFailed";
 
 const IRREVERSIBLE_REASON_KEY_MAP: Readonly<Record<string, IrreversibleReasonI18nKey>> = {
   "initial document creation has no prior revision": "settings.ledgerReasonInitialCreation",
@@ -40,6 +41,7 @@ const IRREVERSIBLE_REASON_KEY_MAP: Readonly<Record<string, IrreversibleReasonI18
   "steering note queued for external thread": "settings.ledgerReasonSteeringQueued",
   "access denied": "settings.ledgerReasonAccessDenied",
   "tool invocation failed": "settings.ledgerReasonToolFailed",
+  "operation failed": "settings.ledgerReasonOperationFailed",
 };
 
 function resolveIrreversibleReasonKey(
@@ -67,6 +69,7 @@ function resolveLedgerDotClass(options: {
   if (options.cascadeStatus === "downstream_review") return "bg-warning";
   if (options.canRollback) return "bg-emerald-500";
   if (options.decision === "denied") return "bg-destructive";
+  if (options.decision === "failed") return "bg-warning";
   return "bg-muted-foreground/50";
 }
 
@@ -208,7 +211,9 @@ export function AgentLedgerRow({
     : entry.irreversibleReason ??
       (entry.decision === "denied"
         ? t("settings.decisionDenied")
-        : t("settings.ledgerIrreversibleFallback"));
+        : entry.decision === "failed"
+          ? t("settings.decisionFailed")
+          : t("settings.ledgerIrreversibleFallback"));
   const diffPreview = entry.diffPreview;
   const hasDiffPreview = Boolean(diffPreview && (diffPreview.oldSnippet || diffPreview.newSnippet));
 

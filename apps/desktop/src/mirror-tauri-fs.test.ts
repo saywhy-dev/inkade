@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { createTauriMirrorFileSystem, type TauriMirrorInvoker } from "./mirror-tauri-fs.ts";
+import {
+  clearTauriMirrorAuthorizedState,
+  createTauriMirrorFileSystem,
+  type TauriMirrorInvoker,
+} from "./mirror-tauri-fs.ts";
 
 interface RecordedCall {
   readonly command: string;
@@ -34,7 +38,10 @@ async function captureError(run: () => Promise<unknown>): Promise<Error> {
 
 describe("Tauri desktop mirror filesystem", () => {
   test("requires an authorized root before touching any path", async () => {
-    const { runtime, calls } = createFakeInvoker({ mirror_authorize_root: () => "/Users/me/mirror" });
+    const { runtime, calls } = createFakeInvoker({
+      mirror_authorize_root: (args) =>
+        args?.["handle"] === "mph_valid_1" ? "/Users/me/mirror" : "",
+    });
     const fs = createTauriMirrorFileSystem(runtime);
 
     const unauthorized = await captureError(() =>
@@ -43,11 +50,11 @@ describe("Tauri desktop mirror filesystem", () => {
     expect(unauthorized.message).toContain("not been authorized");
     expect(calls).toEqual([]);
 
-    const root = await fs.authorizeRoot("/Users/me/mirror");
+    const root = await fs.authorizeRoot("mph_valid_1");
     expect(root).toBe("/Users/me/mirror");
     expect(calls[0]).toEqual({
       command: "mirror_authorize_root",
-      args: { path: "/Users/me/mirror" },
+      args: { handle: "mph_valid_1" },
     });
   });
 
@@ -62,7 +69,7 @@ describe("Tauri desktop mirror filesystem", () => {
       },
     });
     const fs = createTauriMirrorFileSystem(runtime);
-    await fs.authorizeRoot("/Users/me/mirror");
+    await fs.authorizeRoot("mph_valid_2");
 
     const traversal = await captureError(() =>
       fs.writeFile("/Users/me/mirror/../outside.md", "escape"),
@@ -81,10 +88,19 @@ describe("Tauri desktop mirror filesystem", () => {
     ]);
   });
 
-  test("rejects an empty root", async () => {
+  test("rejects an empty picker handle", async () => {
     const { runtime } = createFakeInvoker();
     const fs = createTauriMirrorFileSystem(runtime);
     const error = await captureError(() => fs.authorizeRoot("   "));
     expect(error.message).toContain("must be non-empty");
+  });
+
+  test("clearTauriMirrorAuthorizedState invokes mirror_clear_authorized_state and no-ops without runtime", async () => {
+    await clearTauriMirrorAuthorizedState(null);
+    const { runtime, calls } = createFakeInvoker();
+    await clearTauriMirrorAuthorizedState(runtime);
+    expect(calls).toEqual([
+      { command: "mirror_clear_authorized_state", args: undefined },
+    ]);
   });
 });

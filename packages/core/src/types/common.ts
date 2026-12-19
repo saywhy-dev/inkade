@@ -116,7 +116,7 @@ export const AUDIT_TRANSPORTS = ["rest", "mcp", "system"] as const;
 export type AuditTransport = (typeof AUDIT_TRANSPORTS)[number];
 export const auditTransportSchema = z.enum(AUDIT_TRANSPORTS);
 
-export const AUDIT_DECISIONS = ["allowed", "denied"] as const;
+export const AUDIT_DECISIONS = ["allowed", "denied", "failed"] as const;
 export type AuditDecision = (typeof AUDIT_DECISIONS)[number];
 export const auditDecisionSchema = z.enum(AUDIT_DECISIONS);
 

@@ -39,7 +39,16 @@ export function AuditLogsTable({
         {logs.map((entry) => (
           <TableRow key={entry.id}>
             <TableCell>
-              <Badge size="sm" variant={entry.decision === "allowed" ? "success" : "error"}>
+              <Badge
+                size="sm"
+                variant={
+                  entry.decision === "allowed"
+                    ? "success"
+                    : entry.decision === "denied"
+                      ? "error"
+                      : "warning"
+                }
+              >
                 {decisionLabels[entry.decision]}
               </Badge>
             </TableCell>

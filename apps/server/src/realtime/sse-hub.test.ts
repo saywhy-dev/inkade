@@ -185,6 +185,23 @@ describe("SseHub replay windows & per-workspace ring buffers", () => {
     }
   });
 
+  test("open replay window atomically updates gapFromSeq when 505 events overflow the active window", () => {
+    const hub = new SseHub({ spaces: EMPTY_SPACES, maxBufferSize: 500 });
+    const window = hub.openReplayWindow(0, WS_A);
+    try {
+      expect(window.gapFromSeq).toBeNull();
+      for (let i = 1; i <= 505; i += 1) {
+        hub.publish(poke(WS_A, i));
+      }
+      expect(window.events).toHaveLength(500);
+      expect(window.events[0]?.seq).toBe(6);
+      expect(window.events[499]?.seq).toBe(505);
+      expect(window.gapFromSeq).toBe(1);
+    } finally {
+      window.close();
+    }
+  });
+
   test("closing a replay window stops it from absorbing further publishes", () => {
     const hub = new SseHub({ spaces: EMPTY_SPACES });
     hub.publish(poke(WS_A, 1));

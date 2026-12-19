@@ -290,15 +290,21 @@ export function createWebhooksResource(transport: InkadeHttpTransport): Webhooks
   };
 }
 
+export interface AudioTranscribeRequestOptions {
+  readonly signal?: AbortSignal | undefined;
+}
+
 export interface IngestAudioResource {
   transcribe(
     input: AudioTranscribeMultipartInput | AudioTranscribeJsonInput,
+    options?: AudioTranscribeRequestOptions,
   ): Promise<AudioTranscribeResult>;
 }
 
 export function createIngestAudioResource(transport: InkadeHttpTransport): IngestAudioResource {
   return {
-    transcribe(input) {
+    transcribe(input, options) {
+      const signalInit = options?.signal ? { signal: options.signal } : undefined;
       if ("file" in input) {
         const fd = buildMultipartBody(
           {
@@ -329,9 +335,10 @@ export function createIngestAudioResource(transport: InkadeHttpTransport): Inges
         return transport.requestJson<AudioTranscribeResult>(POST_INGEST_AUDIO_ENDPOINT.path, {
           method: "POST",
           body: fd,
+          ...signalInit,
         });
       }
-      return transport.requestContract(POST_INGEST_AUDIO_ENDPOINT, { body: input });
+      return transport.requestContract(POST_INGEST_AUDIO_ENDPOINT, { body: input }, signalInit);
     },
   };
 }

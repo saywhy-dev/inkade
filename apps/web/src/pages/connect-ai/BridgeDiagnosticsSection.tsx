@@ -83,7 +83,16 @@ function BridgeTelemetryRows({
             {recentCalls.map((call) => (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs" key={call.id}>
                 <div className="flex min-w-0 items-center gap-2">
-                  <Badge size="sm" variant={call.decision === "allowed" ? "success" : "destructive"}>
+                  <Badge
+                    size="sm"
+                    variant={
+                      call.decision === "allowed"
+                        ? "success"
+                        : call.decision === "denied"
+                          ? "destructive"
+                          : "warning"
+                    }
+                  >
                     {call.decision}
                   </Badge>
                   <span className="font-mono font-medium text-foreground">{call.action}</span>

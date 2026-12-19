@@ -84,6 +84,7 @@ export function registerAccountRoutes(
   >({
     kind: "token.self_revoke",
     auditAction: "revoke_self_token",
+    mutatesSync: false,
     write: async (principal, _input, execCtx) => {
       const token = await services.token.revokeSelfToken(principal, execCtx);
       return { revoked: true, tokenId: token.id };
@@ -96,6 +97,7 @@ export function registerAccountRoutes(
   >({
     kind: "account.session.revoke",
     auditAction: "revoke_account_session",
+    mutatesSync: false,
     write: async (principal, input) => {
       await services.workspaceSaas.revokeAccountSession(principal, input.sessionId);
       return { revoked: true, sessionId: input.sessionId };

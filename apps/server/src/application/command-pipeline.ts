@@ -11,6 +11,7 @@ import {
   resolveDefaultAuditResource,
   runAuditedUseCase,
   type AuditTargetIds,
+  type DeferredFailureAudit,
 } from "./audit-runner.ts";
 import {
   resolvePokeReason,
@@ -22,6 +23,7 @@ import {
 } from "./command-contract.ts";
 import {
   toCommandTransport,
+  type AuditSink,
   type ExecutionContext,
 } from "./execution-context.ts";
 import {
@@ -218,6 +220,7 @@ function parseStoredResponse(raw: string | null): unknown {
 class CommandPipelineImpl implements CommandPipeline {
   private lastIdempotencyPurgeAt = 0;
   private readonly pendingFlushes = new Set<Promise<void>>();
+  private readonly deferredAuditCollectors = new WeakMap<AuditSink, DeferredFailureAudit[]>();
 
   constructor(private readonly deps: CommandPipelineDeps) {}
 
@@ -368,7 +371,7 @@ class CommandPipelineImpl implements CommandPipeline {
           sink,
           batchMeta: auditService.ensureActiveBatchContext(principal, entryCtx),
         }),
-        decision: denied ? "denied" : "allowed",
+        decision: denied ? "denied" : "failed",
         reason: error instanceof Error ? error.message : String(error),
         summary: `${action} failed`,
         reversible: false,
@@ -388,6 +391,28 @@ class CommandPipelineImpl implements CommandPipeline {
     if (entryCtx.auditSink?.recorded !== true) return;
     const outerSink = outerCtx.auditSink;
     if (outerSink !== undefined && outerSink !== entryCtx.auditSink) outerSink.recorded = true;
+  }
+
+  private async flushDeferredFailureAudits(
+    principal: Principal,
+    deferred: readonly DeferredFailureAudit[],
+    outerCtx: ExecutionContext,
+  ): Promise<void> {
+    const auditService = this.deps.auditService;
+    if (auditService === undefined || deferred.length === 0) return;
+    for (const item of deferred) {
+      const persisted = await recordAuditOutcomeSafe(
+        auditService,
+        principal,
+        item.event,
+        item.ctx,
+        this.deps.logger,
+      );
+      if (persisted) {
+        item.sink.recorded = true;
+        this.propagateRecorded(item.ctx, outerCtx);
+      }
+    }
   }
 
   private resolveAudit<Input, Prepared, Output>(
@@ -467,6 +492,10 @@ class CommandPipelineImpl implements CommandPipeline {
     };
 
     const auditService = this.deps.auditService;
+    const collector =
+      !mode.openTx && this.kernel.tx.isInTransaction() && audit.execCtx.auditSink !== undefined
+        ? this.deferredAuditCollectors.get(audit.execCtx.auditSink)
+        : undefined;
     const outcome = await this.kernel.withCommandLabel(command.kind, () =>
       auditService === undefined
         ? execute(audit.execCtx)
@@ -480,6 +509,13 @@ class CommandPipelineImpl implements CommandPipeline {
               targetIds: audit.targetIds,
               execCtx: audit.execCtx,
               logger: this.deps.logger,
+              ...(collector !== undefined
+                ? {
+                    deferFailureAudit: (entry: DeferredFailureAudit) => {
+                      collector.push(entry);
+                    },
+                  }
+                : {}),
             },
             execute,
           ),
@@ -741,21 +777,38 @@ class CommandPipelineImpl implements CommandPipeline {
           throw error;
         }
       }
-      const outputs = await this.kernel.withTx(async () => {
-        const collected: Output[] = [];
-        for (const entry of entries) {
-          try {
+      const deferredFailures: DeferredFailureAudit[] = [];
+      for (const entry of entries) {
+        if (entry.itemCtx.auditSink) {
+          this.deferredAuditCollectors.set(entry.itemCtx.auditSink, deferredFailures);
+        }
+      }
+      let outputs: Output[];
+      try {
+        outputs = await this.kernel.withTx(async () => {
+          const collected: Output[] = [];
+          for (const entry of entries) {
             collected.push(
               isPreparedGroupMember(entry.member)
                 ? await entry.member.commit(principal, entry.itemCtx, entry.prepared, options)
                 : await entry.member.run(principal, entry.itemCtx, options),
             );
-          } finally {
-            this.propagateRecorded(entry.itemCtx, execCtx);
+          }
+          return collected;
+        });
+      } catch (error) {
+        await this.flushDeferredFailureAudits(principal, deferredFailures, execCtx);
+        throw error;
+      } finally {
+        for (const entry of entries) {
+          if (entry.itemCtx.auditSink) {
+            this.deferredAuditCollectors.delete(entry.itemCtx.auditSink);
           }
         }
-        return collected;
-      });
+      }
+      for (const entry of entries) {
+        this.propagateRecorded(entry.itemCtx, execCtx);
+      }
       await this.settleBoundary(boundary);
       return outputs;
     } catch (error) {
@@ -812,11 +865,18 @@ class CommandPipelineImpl implements CommandPipeline {
         const preparedChunk = settled.flatMap((entry) =>
           entry.status === "fulfilled" ? [entry.value] : [],
         );
-        const chunkOutputs = await this.kernel.withCommandLabel(command.kind, () =>
-          this.kernel.withTx(async () => {
-            const collected: Output[] = [];
-            for (const entry of preparedChunk) {
-              try {
+        const deferredFailures: DeferredFailureAudit[] = [];
+        for (const entry of preparedChunk) {
+          if (entry.itemCtx.auditSink) {
+            this.deferredAuditCollectors.set(entry.itemCtx.auditSink, deferredFailures);
+          }
+        }
+        let chunkOutputs: Output[];
+        try {
+          chunkOutputs = await this.kernel.withCommandLabel(command.kind, () =>
+            this.kernel.withTx(async () => {
+              const collected: Output[] = [];
+              for (const entry of preparedChunk) {
                 collected.push(
                   await this.commitEntry(
                     command,
@@ -833,13 +893,23 @@ class CommandPipelineImpl implements CommandPipeline {
                     bulkOptions,
                   ),
                 );
-              } finally {
-                this.propagateRecorded(entry.itemCtx, execCtx);
               }
+              return collected;
+            }),
+          );
+        } catch (error) {
+          await this.flushDeferredFailureAudits(principal, deferredFailures, execCtx);
+          throw error;
+        } finally {
+          for (const entry of preparedChunk) {
+            if (entry.itemCtx.auditSink) {
+              this.deferredAuditCollectors.delete(entry.itemCtx.auditSink);
             }
-            return collected;
-          }),
-        );
+          }
+        }
+        for (const entry of preparedChunk) {
+          this.propagateRecorded(entry.itemCtx, execCtx);
+        }
         // Only committed chunks contribute effects: a failing chunk is never merged.
         await this.settleBoundary(chunkBoundary);
         outputs.push(...chunkOutputs);

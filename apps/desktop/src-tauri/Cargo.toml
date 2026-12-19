@@ -25,5 +25,8 @@ tauri-plugin-notification = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-single-instance = "2"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading"] }

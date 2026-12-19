@@ -61,8 +61,9 @@ import {
 import { restWriteCommand } from "./write-command.ts";
 
 /**
- * Thread bindings, wake delivery and bridge heartbeats. None of these rows append
- * `sync_changelog` entries, so the pipeline records the audited decision without a `sync.poke`.
+ * Thread binding mutations append `sync_changelog` rows via `emitBindingSync`, so they declare
+ * `mutatesSync: true` (`get` does so when `consumeSteering === true`); bridge heartbeats, wake
+ * polling, and wake acks stay `false`.
  */
 function createThreadRouteCommands(services: InkadeServices) {
   const { threadBinding, wake } = services;
@@ -73,20 +74,20 @@ function createThreadRouteCommands(services: InkadeServices) {
         readonly bindingId: Parameters<InkadeServices["threadBinding"]["getBinding"]>[1];
         readonly consumeSteering?: boolean | undefined;
       },
-      { readonly binding: AdeThreadBinding }
+      Awaited<ReturnType<InkadeServices["threadBinding"]["getBinding"]>>
     >({
       kind: "thread.binding.get",
       auditAction: "get_thread_binding",
       // Reading a binding is a pure read; only steering consumption writes.
       mutating: (input) => input.consumeSteering === true,
-      write: async (principal, input, execCtx) => ({
-        binding: await threadBinding.getBinding(
+      mutatesSync: (_input, _prepared, output) => output.mutatedSync,
+      write: (principal, input, execCtx) =>
+        threadBinding.getBinding(
           principal,
           input.bindingId,
           { consumeSteering: input.consumeSteering },
           execCtx,
         ),
-      }),
     }),
 
     bind: restWriteCommand<
@@ -95,6 +96,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.bind",
       auditAction: "bind_thread",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         binding: await threadBinding.upsertBinding(principal, input, execCtx),
       }),
@@ -106,6 +108,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.update",
       auditAction: "update_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         const { bindingId, ...patch } = input;
         const safePatch = patchThreadBindingInputSchema.parse(patch);
@@ -119,6 +122,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.retry",
       auditAction: "retry_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         binding: await threadBinding.retryBinding(principal, input.bindingId, execCtx),
       }),
@@ -130,6 +134,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.undo_approval",
       auditAction: "undo_thread_approval",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         binding: await threadBinding.undoApproval(principal, input.bindingId, execCtx),
       }),
@@ -141,6 +146,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.complete",
       auditAction: "complete_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         binding: await threadBinding.completeBinding(principal, input.bindingId, execCtx),
       }),
@@ -152,6 +158,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.archive",
       auditAction: "archive_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         binding: await threadBinding.archiveBinding(principal, input.bindingId, execCtx),
       }),
@@ -163,6 +170,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.delete",
       auditAction: "delete_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         await threadBinding.deleteBinding(principal, input.bindingId, execCtx);
         return { deleted: true, id: input.bindingId };
@@ -175,6 +183,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.request_decision",
       auditAction: "request_human_decision",
+      mutatesSync: true,
       write: (principal, input, execCtx) =>
         threadBinding.requestHumanDecision(principal, input, execCtx),
     }),
@@ -187,6 +196,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.claim",
       auditAction: "claim_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         const { bindingId, ...claimInput } = input;
         return {
@@ -203,6 +213,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.approve",
       auditAction: "approve_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         const { bindingId, ...approval } = input;
         return { binding: await threadBinding.approveBinding(principal, bindingId, approval, execCtx) };
@@ -217,6 +228,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.steer",
       auditAction: "steer_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         const { bindingId, ...steering } = input;
         return { binding: await threadBinding.steerBinding(principal, bindingId, steering, execCtx) };
@@ -231,6 +243,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.append_activity",
       auditAction: "append_thread_activity",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         binding: await threadBinding.appendActivity(
           principal,
@@ -249,6 +262,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.release",
       auditAction: "release_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         binding: await threadBinding.releaseBinding(
           principal,
@@ -267,6 +281,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "thread.binding.cancel",
       auditAction: "cancel_thread_binding",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         binding: await threadBinding.requestCancel(
           principal,
@@ -283,6 +298,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "wake.heartbeat",
       auditAction: "heartbeat_bridge_session",
+      mutatesSync: false,
       write: (principal, input, execCtx) => wake.heartbeatBridgeSession(principal, input, execCtx),
     }),
 
@@ -296,6 +312,7 @@ function createThreadRouteCommands(services: InkadeServices) {
       auditAction: "poll_wake_events",
       // Delivery marking is the mutation; `markDelivered: false` is a pure peek.
       mutating: (request) => request.input.markDelivered !== false,
+      mutatesSync: false,
       write: async (principal, request, execCtx) => ({
         wakes: await drainWakeEvents(services, principal, request.input, execCtx),
       }),
@@ -310,6 +327,7 @@ function createThreadRouteCommands(services: InkadeServices) {
     >({
       kind: "wake.ack",
       auditAction: "ack_wake_event",
+      mutatesSync: false,
       write: async (principal, input, execCtx) => ({
         wake: await wake.ackWakeEvent(principal, input.wakeId, input.input, execCtx),
       }),
@@ -367,7 +385,7 @@ export function registerThreadRoutes(
           },
           c.get("execCtx"),
         );
-        return contractJson(c, THREAD_BINDINGS_GET_ENDPOINT, result);
+        return contractJson(c, THREAD_BINDINGS_GET_ENDPOINT, { binding: result.binding });
       } catch (err) {
         rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
       }

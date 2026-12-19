@@ -44,6 +44,7 @@ function createContextPackRouteCommands(services: InkadeServices) {
     >({
       kind: "context_pack.create",
       auditAction: "create_context_pack",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         pack: await contextPack.createPack(principal, input, execCtx),
       }),
@@ -57,6 +58,7 @@ function createContextPackRouteCommands(services: InkadeServices) {
     >({
       kind: "context_pack.update",
       auditAction: "update_context_pack",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         const { packId, ...patch } = input;
         return { pack: await contextPack.updatePack(principal, packId, patch, execCtx) };
@@ -69,6 +71,7 @@ function createContextPackRouteCommands(services: InkadeServices) {
     >({
       kind: "context_pack.delete",
       auditAction: "delete_context_pack",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         await contextPack.deletePack(principal, input.packId, execCtx);
         return { deleted: true, id: input.packId };

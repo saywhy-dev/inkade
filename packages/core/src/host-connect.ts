@@ -1,3 +1,4 @@
+import type { AuditDecision } from "./types/index.ts";
 import { normalizeBaseUrl } from "./url.ts";
 
 export const CONNECT_HOST_KINDS = [
@@ -131,7 +132,7 @@ export interface ConnectPingStatus {
     readonly id: string;
     readonly action: string;
     readonly resource: string;
-    readonly decision: "allowed" | "denied";
+    readonly decision: AuditDecision;
     readonly tokenName: string | null;
     readonly createdAt: string;
   }[];

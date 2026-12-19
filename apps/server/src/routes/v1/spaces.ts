@@ -57,7 +57,7 @@ import { restWriteCommand } from "./write-command.ts";
 /**
  * Mutating space / template / saved-view / public-site routes, each bound to the pipeline.
  * Spaces, templates, and saved views all append `sync_changelog` rows via `recordSyncChangeSync`,
- * so they request `sync.poke`; public sites are online-only and omit `mutatesSync`.
+ * so they request `sync.poke`; public sites are online-only and declare `mutatesSync: false`.
  */
 function createSpaceRouteCommands(services: InkadeServices) {
   const { space, template, savedView, publicSite } = services;
@@ -221,6 +221,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
     >({
       kind: "public_site.create",
       auditAction: "create_public_site",
+      mutatesSync: false,
       write: async (principal, input) => ({
         site: await publicSite.createPublicSite(principal, input),
       }),
@@ -234,6 +235,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
     >({
       kind: "public_site.update",
       auditAction: "update_public_site",
+      mutatesSync: false,
       write: async (principal, input) => {
         const { siteId, ...patch } = input;
         return { site: await publicSite.updatePublicSite(principal, siteId, patch) };
@@ -246,6 +248,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
     >({
       kind: "public_site.delete",
       auditAction: "delete_public_site",
+      mutatesSync: false,
       write: async (principal, input) => {
         await publicSite.deletePublicSite(principal, input.siteId);
         return { deleted: true, id: input.siteId };

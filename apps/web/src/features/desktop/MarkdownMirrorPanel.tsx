@@ -10,7 +10,6 @@ import {
   CardHeader,
   CardPanel,
   CardTitle,
-  Input,
   Select,
   SelectItem,
   SelectPopup,
@@ -22,6 +21,7 @@ import {
 import { FileTextIcon, FolderIcon, FolderTreeIcon, RefreshIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { registerPickedMirrorHandle } from "./mirror-desktop-runner.ts";
 import {
   MirrorEscapeHatch,
   MirrorHonestyNotice,
@@ -127,23 +127,32 @@ function MirrorTargetDirRow(props: {
         ...(config.targetDir.trim().startsWith("/") ? { defaultPath: config.targetDir.trim() } : {}),
       });
       if (!picked) return;
-      props.onConfigChange?.({ ...config, targetDir: picked });
+      registerPickedMirrorHandle(picked.path, picked.handle);
+      props.onConfigChange?.({ ...config, targetDir: picked.path });
     } catch (error) {
       inkadeNotifier.error(t("desktop.mirrorPickDirFailed"), error);
     }
   };
 
+  const trimmedTargetDir = config.targetDir.trim();
+
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <FolderIcon className="size-4 text-muted-foreground" />
-        <div className="min-w-64 flex-1">
-          <Input
-            aria-label={t("desktop.mirrorTargetDirLabel")}
-            onChange={(event) => props.onConfigChange?.({ ...config, targetDir: event.target.value })}
-            placeholder={t("desktop.mirrorTargetDirPlaceholder")}
-            value={config.targetDir}
-          />
+        <div
+          aria-label={t("desktop.mirrorTargetDirLabel")}
+          className="flex h-8 min-w-64 flex-1 items-center rounded-md border border-border bg-muted/40 px-2.5 text-xs text-foreground"
+          data-testid="mirror-target-dir-display"
+          title={trimmedTargetDir || undefined}
+        >
+          <span
+            className={
+              trimmedTargetDir ? "truncate font-mono" : "truncate text-muted-foreground"
+            }
+          >
+            {trimmedTargetDir || t("desktop.mirrorTargetDirPlaceholder")}
+          </span>
         </div>
         {canPickDirectory ? (
           <Button data-testid="mirror-choose-dir-btn" onClick={() => void handlePickDirectory()} size="sm" variant="outline">

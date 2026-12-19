@@ -227,6 +227,7 @@ export function registerAttachmentRoutes(
   >({
     kind: "attachment.cleanup_orphans",
     auditAction: "cleanup_orphan_attachments",
+    mutatesSync: true,
     write: (principal, input, execCtx) =>
       services.attachment.cleanupOrphans(principal, input.attachmentIds, execCtx),
   });
@@ -240,6 +241,7 @@ export function registerAttachmentRoutes(
   >({
     kind: "attachment.bind",
     auditAction: "bind_attachment",
+    mutatesSync: true,
     write: async (principal, input, execCtx) => ({
       binding: await services.attachment.bindToEntity(
         principal,
@@ -259,6 +261,7 @@ export function registerAttachmentRoutes(
   >({
     kind: "attachment.unbind",
     auditAction: "unbind_attachment",
+    mutatesSync: true,
     write: async (principal, input, execCtx) => {
       await services.attachment.unbindFromEntity(
         principal,
@@ -279,6 +282,7 @@ export function registerAttachmentRoutes(
   >({
     kind: "attachment.extract_text",
     auditAction: "extract_attachment_text",
+    mutatesSync: true,
     write: async (principal, input) => ({
       attachment: await services.attachment.setAttachmentExtractedText(
         principal,

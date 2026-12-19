@@ -306,7 +306,11 @@ function useAuditLogsController() {
   );
   const ledgerSummaryText = useMemo(() => formatAuditLedgerSummary(visibleLogs), [visibleLogs]);
   const decisionLabels: Readonly<Record<AuditDecision, string>> = useMemo(
-    () => ({ allowed: t("settings.decisionAllowed"), denied: t("settings.decisionDenied") }),
+    () => ({
+      allowed: t("settings.decisionAllowed"),
+      denied: t("settings.decisionDenied"),
+      failed: t("settings.decisionFailed"),
+    }),
     [t],
   );
 

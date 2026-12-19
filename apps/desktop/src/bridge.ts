@@ -57,6 +57,7 @@ import {
   type RenderedMirrorFile,
 } from "./markdown-mirror.ts";
 import {
+  clearTauriMirrorAuthorizedState,
   createTauriMirrorFileSystem,
   type DesktopMirrorFileSystem,
   type TauriMirrorInvoker,
@@ -76,6 +77,7 @@ export {
   createNodeMirrorFileSystem,
   runMarkdownEscapeMirror,
   createScheduledMarkdownMirror,
+  clearTauriMirrorAuthorizedState,
   createTauriMirrorFileSystem,
   renderMirrorDocuments,
   joinMirrorPath,
@@ -307,8 +309,14 @@ export interface DesktopDirectoryPickInput {
   readonly defaultPath?: string | undefined;
 }
 
+export interface PickedDesktopDirectory {
+  readonly path: string;
+  readonly handle: string;
+}
+
 /**
- * Opens the host's native folder picker and resolves the chosen absolute path.
+ * Opens the host's native folder picker and resolves the chosen canonical directory together
+ * with the session-scoped handle required by `mirror_authorize_root`.
  *
  * Resolves `null` when no Tauri bridge is present (plain browser, tests) or when the user
  * cancels — never a guessed path. Only desktop builds that ship the `pick_directory` command
@@ -317,17 +325,28 @@ export interface DesktopDirectoryPickInput {
 export async function pickDesktopDirectory(
   input: DesktopDirectoryPickInput = {},
   runtime: TauriRuntimeBridge | null = detectTauriRuntime(),
-): Promise<string | null> {
+): Promise<PickedDesktopDirectory | null> {
   if (!runtime) return null;
-  const picked = await runtime.invoke<string | null>("pick_directory", {
+  const picked = await runtime.invoke<unknown>("pick_directory", {
     title: input.title ?? null,
     defaultPath: input.defaultPath ?? null,
   });
   if (picked === null || picked === undefined) return null;
-  if (typeof picked !== "string" || picked.trim().length === 0) {
-    throw new Error('Invalid desktop IPC field "picked": expected a non-empty absolute path.');
+  if (typeof picked !== "object") {
+    throw new Error('Invalid desktop IPC field "picked": expected { path, handle }.');
   }
-  return picked;
+  const record = picked as Record<string, unknown>;
+  const path = record["path"];
+  const handle = record["handle"];
+  if (
+    typeof path !== "string" ||
+    path.trim().length === 0 ||
+    typeof handle !== "string" ||
+    handle.trim().length === 0
+  ) {
+    throw new Error('Invalid desktop IPC field "picked": expected non-empty path and handle.');
+  }
+  return { path, handle };
 }
 
 /** True when this renderer runs inside the desktop shell that owns the native picker. */

@@ -78,7 +78,10 @@ export class TaskReminderOps {
     workspaceId: WorkspaceId,
     asOfIso: string,
     catchupSinceIso?: string,
-  ): Promise<readonly ClaimedDueReminderRecord[]> {
+  ): Promise<{
+    readonly claimed: readonly ClaimedDueReminderRecord[];
+    readonly expiredCount: number;
+  }> {
     const asOfMs = Date.parse(asOfIso);
     if (!Number.isFinite(asOfMs)) throw new Error(`Invalid asOfIso: ${asOfIso}`);
     const sinceIso =
@@ -137,16 +140,19 @@ export class TaskReminderOps {
         );
       }
 
-      return claimed.map((row) => ({
-        id: asTaskReminderId(row.id),
-        workspaceId: asWorkspaceId(row.workspace_id),
-        taskId: asTaskId(row.task_id),
-        fireAt: row.fire_at,
-        firedAt: row.fired_at,
-        channel: row.channel,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      }));
+      return {
+        claimed: claimed.map((row) => ({
+          id: asTaskReminderId(row.id),
+          workspaceId: asWorkspaceId(row.workspace_id),
+          taskId: asTaskId(row.task_id),
+          fireAt: row.fire_at,
+          firedAt: row.fired_at,
+          channel: row.channel,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        })),
+        expiredCount: expired.length,
+      };
     });
   }
 

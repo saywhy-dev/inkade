@@ -52,16 +52,16 @@ const DEFAULT_EMBED_CONFIG: EmbedConfig = {
 
 describe("useAppShellLifecycle navigation guard, online offline-queue flush & Tauri deep-link guard", () => {
   let harness: WebDomHarness | null = null;
-  const origTauriDesc = Object.getOwnPropertyDescriptor(globalThis, "__TAURI__");
+  const origInternalsDesc = Object.getOwnPropertyDescriptor(globalThis, "__TAURI_INTERNALS__");
   const origScrollToDesc = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
 
   afterEach(() => {
     clearUnsavedNavigationBlocker();
     sessionConnectivityStore.resetForTests();
-    if (origTauriDesc) {
-      Object.defineProperty(globalThis, "__TAURI__", origTauriDesc);
+    if (origInternalsDesc) {
+      Object.defineProperty(globalThis, "__TAURI_INTERNALS__", origInternalsDesc);
     } else {
-      delete (globalThis as Record<string, unknown>).__TAURI__;
+      delete (globalThis as Record<string, unknown>).__TAURI_INTERNALS__;
     }
     if (origScrollToDesc) {
       Object.defineProperty(globalThis, "scrollTo", origScrollToDesc);
@@ -115,22 +115,33 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
     });
     window.scrollTo = () => {};
 
-    // 1. Register a fake Tauri v2 event listener bridge before mount
-    const tauriListeners = new Map<string, (ev: { readonly payload: unknown }) => void>();
-    Object.defineProperty(globalThis, "__TAURI__", {
+    // 1. Register a fake Tauri v2 internals bridge (`withGlobalTauri: false`) before mount
+    const tauriCallbacks = new Map<number, (eventData: unknown) => void>();
+    const tauriHandlerIdByEvent = new Map<string, number>();
+    let nextCallbackId = 100;
+    let nextEventId = 1;
+    Object.defineProperty(globalThis, "__TAURI_INTERNALS__", {
       configurable: true,
       writable: true,
       value: {
-        core: {
-          invoke: () => Promise.resolve(null),
+        invoke: (cmd: string, args?: Record<string, unknown>) => {
+          if (cmd === "plugin:event|listen") {
+            const event = typeof args?.["event"] === "string" ? args["event"] : "";
+            const handler = typeof args?.["handler"] === "number" ? args["handler"] : -1;
+            tauriHandlerIdByEvent.set(event, handler);
+            return Promise.resolve((nextEventId += 1));
+          }
+          if (cmd === "take_pending_deep_links") return Promise.resolve([]);
+          return Promise.resolve(null);
         },
-        event: {
-          listen: (eventName: string, cb: (ev: { readonly payload: unknown }) => void) => {
-            tauriListeners.set(eventName, cb);
-            return Promise.resolve(() => {
-              tauriListeners.delete(eventName);
-            });
-          },
+        transformCallback: (cb: (eventData: unknown) => void) => {
+          const id = nextCallbackId;
+          nextCallbackId += 1;
+          tauriCallbacks.set(id, cb);
+          return id;
+        },
+        unregisterCallback: (id: number) => {
+          tauriCallbacks.delete(id);
         },
       },
     });
@@ -200,16 +211,35 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
       lifecycleApi = api;
     });
     const queryClient = createTestQueryClient();
-    const handle = await renderWithApp(<RouterProvider router={router} />, {
-      container: harness.container,
-      client,
-      queryClient,
-    });
+    const drainedTitles: string[] = [];
+    const mockDrainEngine = {
+      enqueueMutationWithProjection: (input: {
+        readonly op: { readonly op: string; readonly payload?: { readonly title?: string } };
+      }) => {
+        if (input.op.op === "object.upsert" && input.op.payload?.title) {
+          drainedTitles.push(input.op.payload.title);
+        }
+        return Promise.resolve({ record: { mutationId: "mut_shell_1" }, appliedEntities: [], deletedEntities: [] });
+      },
+      getState: () => ({ online: true }),
+      subscribe: () => () => undefined,
+    } as unknown as SyncEngine;
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={mockDrainEngine} outboxStore={null} replicaStore={null}>
+        <RouterProvider router={router} />
+      </SyncEngineProvider>,
+      {
+        container: harness.container,
+        client,
+        queryClient,
+      },
+    );
 
     try {
-      await waitForCondition(() => Boolean(lifecycleApi) && tauriListeners.has("inkade://navigate"), {
-        label: "shell lifecycle and Tauri listeners mounted",
-      });
+      await waitForCondition(
+        () => Boolean(lifecycleApi) && tauriHandlerIdByEvent.has("inkade://navigate"),
+        { label: "shell lifecycle and Tauri listeners mounted" },
+      );
 
       // 0. SSE realtime stream must inherit client.getConnectionConfig().baseUrl (not hardcoded relative base path)
       await waitForCondition(() => seenEventUrls.length > 0, {
@@ -252,31 +282,27 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
       // Clear blocker for Tauri navigation tests
       clearUnsavedNavigationBlocker();
 
-      // B. `online` event flushes queued offline draft
+      // B. Crash snapshot drains directly into SyncEngine outbox without HTTP documents.create replay
+      await waitForCondition(() => drainedTitles.length === 1, {
+        label: "crash snapshot drained into SyncEngine outbox",
+      });
+      expect(drainedTitles).toEqual(["Queued While Offline"]);
       expect(createdTitles).toEqual([]);
-      Object.defineProperty(window.navigator, "onLine", {
-        configurable: true,
-        value: true,
-      });
-      act(() => {
-        window.dispatchEvent(new window.Event("online"));
-      });
-      await waitForCondition(() => createdTitles.length === 1, {
-        label: "online event replayed offline queue",
-      });
-      expect(createdTitles).toEqual(["Queued While Offline"]);
 
       // C. Tauri `inkade://navigate` rejects protocol-relative `//evil.com` and allows `/daily`
-      const navListener = tauriListeners.get("inkade://navigate")!;
+      const navHandlerId = tauriHandlerIdByEvent.get("inkade://navigate")!;
+      const emitNav = (payload: unknown) => {
+        tauriCallbacks.get(navHandlerId)?.({ event: "inkade://navigate", id: 1, payload });
+      };
       await act(async () => {
-        navListener({ payload: "//evil.com" });
-        navListener({ payload: "https://evil.com/phish" });
+        emitNav("//evil.com");
+        emitNav("https://evil.com/phish");
         await Promise.resolve();
       });
       expect(router.state.location.pathname).toBe("/docs");
 
       await act(async () => {
-        navListener({ payload: "/daily" });
+        emitNav("/daily");
         await Promise.resolve();
       });
       await waitForCondition(() => router.state.location.pathname === "/daily", {

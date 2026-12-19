@@ -231,7 +231,7 @@ export class TaskService {
   claimDueReminders(
     principal: Principal,
     input?: ClaimDueRemindersInput,
-  ): Promise<{ readonly reminders: readonly ClaimedDueReminderDto[] }> {
+  ): Promise<{ readonly reminders: readonly ClaimedDueReminderDto[]; readonly mutatedSync: boolean }> {
     return claimDueRemindersOp(this.deps, principal, input);
   }
 

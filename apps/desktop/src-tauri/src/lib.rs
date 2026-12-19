@@ -377,6 +377,7 @@ pub fn run() {
             send_desktop_notification,
             register_quick_capture_shortcut,
             mirror_fs::mirror_authorize_root,
+            mirror_fs::mirror_clear_authorized_state,
             mirror_fs::mirror_mkdir,
             mirror_fs::mirror_read_file,
             mirror_fs::mirror_write_file,

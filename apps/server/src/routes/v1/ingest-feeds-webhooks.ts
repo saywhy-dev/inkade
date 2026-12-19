@@ -120,6 +120,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
   >({
     kind: "rss_feed.update",
     auditAction: "update_rss_feed",
+    mutatesSync: false,
     write: async (principal, input, execCtx) => {
       const { feedId, ...patch } = input;
       return { feed: await services.ingest.updateFeed(principal, feedId, patch, execCtx) };
@@ -132,6 +133,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
   >({
     kind: "rss_feed.delete",
     auditAction: "delete_rss_feed",
+    mutatesSync: false,
     write: async (principal, input, execCtx) => {
       await services.ingest.deleteFeed(principal, input.feedId, execCtx);
       return { deleted: true, id: input.feedId };
@@ -144,6 +146,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
   >({
     kind: "ingest_webhook.create",
     auditAction: "create_ingest_webhook",
+    mutatesSync: false,
     write: (principal, input, execCtx) =>
       services.ingest.createWebhook(principal, input, execCtx),
   });
@@ -156,6 +159,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
   >({
     kind: "ingest_webhook.update",
     auditAction: "update_ingest_webhook",
+    mutatesSync: false,
     write: async (principal, input, execCtx) => {
       const { webhookId, ...patch } = input;
       return { webhook: await services.ingest.updateWebhook(principal, webhookId, patch, execCtx) };
@@ -168,6 +172,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
   >({
     kind: "ingest_webhook.delete",
     auditAction: "delete_ingest_webhook",
+    mutatesSync: false,
     write: async (principal, input, execCtx) => {
       await services.ingest.deleteWebhook(principal, input.webhookId, execCtx);
       return { deleted: true, id: input.webhookId };

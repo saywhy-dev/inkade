@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { ensureRnModuleMocks, setExpoMediaMocksForTesting } from "../test-utils/rn-module-mocks.ts";
 import {
   MOBILE_KV_KEYS,
   MOBILE_KV_PREFIXES,
@@ -13,6 +14,9 @@ import { registerMobileThemeResetListener } from "../theme/theme-prefs.ts";
 import { purgeMobileUserKvData } from "./session-purge.ts";
 
 const RECENT_SEARCHES_KEY = "inkade:mobile:recent-searches";
+const PENDING_VOICE_QUEUE_KEY = "inkade:mobile:pending-voice-queue";
+
+let fsMod: typeof import("expo-file-system");
 
 function resetSessionPurgeTestKv(): void {
   purgeMobileUserKvData();
@@ -22,8 +26,19 @@ function resetSessionPurgeTestKv(): void {
 }
 
 describe("@inkade/mobile session purge", () => {
-  beforeEach(resetSessionPurgeTestKv);
-  afterEach(resetSessionPurgeTestKv);
+  beforeAll(async () => {
+    await ensureRnModuleMocks();
+    fsMod = await import("expo-file-system");
+  });
+
+  beforeEach(() => {
+    setExpoMediaMocksForTesting({ voiceSupported: true });
+    resetSessionPurgeTestKv();
+  });
+  afterEach(() => {
+    resetSessionPurgeTestKv();
+    setExpoMediaMocksForTesting(null);
+  });
 
   test("registers the recent searches KV key and wipes it on session purge", () => {
     expect(MOBILE_KV_KEYS.recentSearches).toBe(RECENT_SEARCHES_KEY);
@@ -89,5 +104,113 @@ describe("@inkade/mobile session purge", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  test("registers pendingVoiceQueue in MOBILE_KV_KEYS and purges queue metadata plus all persistedUri audio files", async () => {
+    expect((MOBILE_KV_KEYS as Record<string, string>).pendingVoiceQueue).toBe(
+      PENDING_VOICE_QUEUE_KEY,
+    );
+
+    const uri1 = "file:///mock-sandbox/document/inkade-voice-recordings/session-purge-1.m4a";
+    const uri2 = "file:///mock-sandbox/document/inkade-voice-recordings/session-purge-2.m4a";
+    await new fsMod.File("file:///mock-sandbox/seed.m4a").copy(new fsMod.File(uri1));
+    await new fsMod.File("file:///mock-sandbox/seed.m4a").copy(new fsMod.File(uri2));
+    expect(new fsMod.File(uri1).exists).toBe(true);
+    expect(new fsMod.File(uri2).exists).toBe(true);
+
+    writeKvString(
+      PENDING_VOICE_QUEUE_KEY,
+      JSON.stringify([
+        {
+          id: "vq_purge_1",
+          baseUrl: "https://mock.inkade.test",
+          workspaceId: "ws_1",
+          principalKey: "user:usr_1",
+          asset: {
+            filename: "session-purge-1.m4a",
+            mimeType: "audio/mp4",
+            uri: uri1,
+            persistedUri: uri1,
+            byteSize: 64,
+          },
+          snapshot: {
+            target: "inbox",
+            captureMorphMode: "note",
+            tags: [],
+          },
+          createdAt: Date.now(),
+        },
+        {
+          id: "vq_purge_2",
+          baseUrl: "https://mock.inkade.test",
+          workspaceId: "ws_1",
+          principalKey: "user:usr_1",
+          asset: {
+            filename: "session-purge-2.m4a",
+            mimeType: "audio/mp4",
+            uri: uri2,
+            persistedUri: uri2,
+            byteSize: 64,
+          },
+          snapshot: {
+            target: "daily",
+            captureMorphMode: "note",
+            tags: [],
+          },
+          createdAt: Date.now() + 1,
+        },
+      ]),
+    );
+    writeKvString(MOBILE_KV_KEYS.locale, "zh-CN");
+
+    purgeMobileUserKvData();
+
+    expect(readKvString(PENDING_VOICE_QUEUE_KEY)).toBeNull();
+    expect(new fsMod.File(uri1).exists).toBe(false);
+    expect(new fsMod.File(uri2).exists).toBe(false);
+    expect(readKvString(MOBILE_KV_KEYS.locale)).toBe("zh-CN");
+  });
+
+  test("purge wipes inkade-voice-recordings directories even when KV is corrupted and deletes asset.uri-only files", async () => {
+    const docVoiceUri = "file:///mock-sandbox/document/inkade-voice-recordings/corrupt-doc.m4a";
+    const cacheVoiceUri = "file:///mock-sandbox/cache/inkade-voice-recordings/corrupt-cache.m4a";
+    await new fsMod.File("file:///mock-sandbox/seed.m4a").copy(new fsMod.File(docVoiceUri));
+    await new fsMod.File("file:///mock-sandbox/seed.m4a").copy(new fsMod.File(cacheVoiceUri));
+
+    writeKvString(PENDING_VOICE_QUEUE_KEY, "{not-valid-json");
+    purgeMobileUserKvData();
+
+    expect(readKvString(PENDING_VOICE_QUEUE_KEY)).toBeNull();
+    expect(new fsMod.File(docVoiceUri).exists).toBe(false);
+    expect(new fsMod.File(cacheVoiceUri).exists).toBe(false);
+
+    const uriOnly = "file:///mock-sandbox/cache/outside-voice-only.m4a";
+    await new fsMod.File("file:///mock-sandbox/seed.m4a").copy(new fsMod.File(uriOnly));
+    writeKvString(
+      PENDING_VOICE_QUEUE_KEY,
+      JSON.stringify([
+        {
+          id: "vq_uri_only",
+          baseUrl: "https://mock.inkade.test",
+          workspaceId: "ws_1",
+          principalKey: "user:usr_1",
+          asset: {
+            filename: "outside-voice-only.m4a",
+            mimeType: "audio/mp4",
+            uri: uriOnly,
+            byteSize: 64,
+          },
+          snapshot: {
+            target: "inbox",
+            captureMorphMode: "note",
+            tags: [],
+          },
+          createdAt: Date.now(),
+        },
+      ]),
+    );
+
+    purgeMobileUserKvData();
+    expect(new fsMod.File(uriOnly).exists).toBe(false);
   });
 });
