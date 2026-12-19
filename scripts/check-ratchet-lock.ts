@@ -3,17 +3,19 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import * as ts from "typescript";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
 import {
-  indexCoverageBuckets,
-  normalizeCoveragePrefixKey,
-  normalizeMutationFileKey,
-  validateNoRetiredCoreTargetCollisions,
-  validateRetiredCoverageRequiredFiles,
-  type ActiveCoverageReplacement,
-  type RetiredCoreClaim,
-} from "./lib/ratchet-retirement.ts";
+  auditNewKeyBudgetHistory,
+  isFiniteNum,
+  isRecord,
+  lockCoverage,
+  lockHealthMonotonicCaps,
+  lockMutation,
+  lockMutationRunnerCaps,
+  readConst,
+  readNumericBudgetMap,
+  resolveCommitSha,
+} from "./lib/ratchet-lock-helpers.ts";
 
 const FILES = {
   health: ["scripts/check-code-health.ts", "HEALTH_RATCHET_CEILINGS"],
@@ -24,6 +26,26 @@ const FILES = {
 
 type Surface = keyof typeof FILES;
 const MUTATION_RUNNER_FILE = "scripts/lib/mutation-runner.ts";
+const RATCHET_LOCK_FILE = "scripts/check-ratchet-lock.ts";
+const DEFAULT_NEW_KEY_BUDGET_TAG = "code-smell-w0-budgets";
+
+/**
+ * Frozen absolute budgets for new Wave 0b `HEALTH_RATCHET_CEILINGS` keys (zero slack on
+ * live baselines measured at `4d29013e` via `scripts/check-code-smell-report.ts`).
+ * Anchored by the `code-smell-w0-budgets` git tag before any of these keys enter `HEALTH_RATCHET_CEILINGS`.
+ */
+export const NEW_KEY_BUDGETS = {
+  jsonParseAs: 43,
+  nestedTernaries: 458,
+  domainFallbackHits: 987,
+  displayFallbackHits: 661,
+  residualFallbackHits: 777,
+  loggedOnlyCatches: 96,
+  eslintDisableDirectives: 19,
+  allowlistEntries: 0,
+  allowlistHits: 0,
+} as const;
+
 export type RatchetLockSnapshot = Partial<Record<Surface, string>> & {
   readonly mutationRunner?: string | undefined;
 };
@@ -31,6 +53,7 @@ export type RatchetLockSnapshot = Partial<Record<Surface, string>> & {
 export interface RatchetLockOptions {
   readonly repoRoot?: string | undefined;
   readonly fileExists?: ((relPath: string) => boolean) | undefined;
+  readonly newKeyBudgets?: Readonly<Record<string, number>> | undefined;
 }
 
 export interface RatchetLockResult {
@@ -46,17 +69,7 @@ const HEALTH_MONOTONIC_UPPER_CAPS = [
   "HARD_CAP_CC",
 ] as const;
 const SURFACES = Object.keys(FILES) as readonly Surface[];
-const COVERAGE_METRICS = ["minLinePct", "minTrueSourceLinePct", "minInstrumentedFilePct"] as const;
 const ZERO_GIT_SHA_RE = /^0+$/;
-
-function isLegacyUnmappedRetiredMutationTarget(file: unknown): boolean {
-  if (typeof file !== "string") return false;
-  const normalized = String(normalizeMutationFileKey(file));
-  return (
-    normalized === "packages/sdk/src/offline-queue.ts" ||
-    normalized.startsWith("packages/sync-engine/src/idb/")
-  );
-}
 
 export interface CiRatchetGitRuntime {
   /** Resolves a git ref to a full commit SHA, or `null` when it is missing/unresolvable. */
@@ -85,423 +98,6 @@ export type CiRatchetBaseResolution =
       readonly strategy: "push-before" | "merge-base" | "explicit";
     }
   | { readonly ok: false; readonly error: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isFiniteNum(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-function unwrap(node: ts.Expression): ts.Expression {
-  let curr = node;
-  while (ts.isAsExpression(curr) || ts.isSatisfiesExpression(curr) || ts.isParenthesizedExpression(curr)) {
-    curr = curr.expression;
-  }
-  return curr;
-}
-
-function evalAst(
-  node: ts.Expression,
-  consts: ReadonlyMap<string, ts.Expression>,
-  seen = new Set<string>(),
-): unknown {
-  const e = unwrap(node);
-  if (ts.isIdentifier(e)) {
-    const target = consts.get(e.text);
-    return target && !seen.has(e.text) ? evalAst(target, consts, new Set([...seen, e.text])) : undefined;
-  }
-  if (ts.isNumericLiteral(e)) return Number(e.text);
-  if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text;
-  if (e.kind === ts.SyntaxKind.TrueKeyword || e.kind === ts.SyntaxKind.FalseKeyword) {
-    return e.kind === ts.SyntaxKind.TrueKeyword;
-  }
-  if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.MinusToken) {
-    const inner = evalAst(e.operand, consts, seen);
-    return isFiniteNum(inner) ? -inner : undefined;
-  }
-  if (ts.isArrayLiteralExpression(e)) {
-    const items = e.elements.map((el) => evalAst(el, consts, seen));
-    return items.includes(undefined) ? undefined : items;
-  }
-  if (
-    ts.isNewExpression(e) &&
-    ts.isIdentifier(e.expression) &&
-    e.expression.text === "Set"
-  ) {
-    const args = e.arguments ?? [];
-    if (args.length === 0) return [];
-    if (args.length === 1 && args[0]) {
-      const items = evalAst(args[0], consts, seen);
-      return Array.isArray(items) ? items : undefined;
-    }
-    return undefined;
-  }
-  if (!ts.isObjectLiteralExpression(e)) return undefined;
-  const out: Record<string, unknown> = {};
-  for (const prop of e.properties) {
-    if (!ts.isPropertyAssignment(prop)) return undefined;
-    const key = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : null;
-    if (!key) return undefined;
-    out[key] = evalAst(prop.initializer, consts, seen);
-  }
-  return out;
-}
-
-function readConst(source: string, name: string): unknown {
-  const sf = ts.createSourceFile("ratchet-lock.ts", source, ts.ScriptTarget.Latest, true);
-  const consts = new Map<string, ts.Expression>();
-  for (const stmt of sf.statements) {
-    if (!ts.isVariableStatement(stmt)) continue;
-    for (const decl of stmt.declarationList.declarations) {
-      if (ts.isIdentifier(decl.name) && decl.initializer) consts.set(decl.name.text, decl.initializer);
-    }
-  }
-  const expr = consts.get(name);
-  return expr ? evalAst(expr, consts) : undefined;
-}
-
-function validateCoverageMetrics(
-  entry: Record<string, unknown>,
-  label: string,
-  violations: string[],
-): void {
-  for (const metric of COVERAGE_METRICS) {
-    if (!isFiniteNum(entry[metric])) {
-      violations.push(
-        `[${label}] coverage "${String(entry.prefix)}" has missing or non-finite ${metric}.`,
-      );
-    }
-  }
-}
-
-function lockCoverage(
-  baseSrc: string | undefined,
-  curSrc: string | undefined,
-  base: unknown,
-  cur: unknown,
-  label: string,
-  violations: string[],
-  fileExists?: (relPath: string) => boolean,
-): boolean {
-  if (curSrc === undefined) return false;
-  if (!Array.isArray(cur)) {
-    violations.push(`[${label}] ${FILES.coverage[0]}: ${FILES.coverage[1]} could not be statically parsed as an array.`);
-    return false;
-  }
-  if (baseSrc !== undefined && !Array.isArray(base)) {
-    violations.push(`[${label}] base ${FILES.coverage[0]}: ${FILES.coverage[1]} could not be parsed as an array.`);
-    return false;
-  }
-  const current = indexCoverageBuckets(cur, label, FILES.coverage[0], FILES.coverage[1], violations);
-  const baseMap = Array.isArray(base)
-    ? new Map(base.filter(isRecord).map((b) => [normalizeCoveragePrefixKey(b.prefix), b]))
-    : null;
-  for (const next of current.values()) {
-    validateCoverageMetrics(next, label, violations);
-    if (next.retired !== true) continue;
-    const replacements = next.replacedBy;
-    if (!Array.isArray(replacements) || replacements.length === 0) {
-      violations.push(`[${label}] retired coverage "${String(next.prefix)}" must declare non-empty replacedBy.`);
-      continue;
-    }
-    const activeReplacements: ActiveCoverageReplacement[] = [];
-    for (const replacementPrefix of replacements) {
-      if (typeof replacementPrefix !== "string" || replacementPrefix.trim().length === 0) {
-        violations.push(`[${label}] retired coverage "${String(next.prefix)}" has invalid replacedBy entry.`);
-        continue;
-      }
-      const normalizedReplacement = normalizeCoveragePrefixKey(replacementPrefix);
-      const replacement = current.get(normalizedReplacement);
-      if (!replacement) {
-        violations.push(`[${label}] retired coverage "${String(next.prefix)}" replacedBy "${replacementPrefix}" is not configured.`);
-        continue;
-      }
-      if (replacement.retired === true) {
-        violations.push(`[${label}] retired coverage "${String(next.prefix)}" replacedBy "${replacementPrefix}" is retired.`);
-        continue;
-      }
-      activeReplacements.push({ prefix: String(normalizedReplacement), entry: replacement });
-      for (const metric of COVERAGE_METRICS) {
-        if (isFiniteNum(next[metric]) && (!isFiniteNum(replacement[metric]) || replacement[metric] < next[metric])) {
-          violations.push(`[${label}] retired coverage "${String(next.prefix)}" replacedBy "${replacementPrefix}".${metric} is weaker (${String(replacement[metric])}% < ${String(next[metric])}%).`);
-        }
-      }
-      const retiredRequired = next.requireInstrumentedFiles;
-      if (Array.isArray(retiredRequired) && retiredRequired.length > 0) {
-        const replacementRequired = replacement.requireInstrumentedFiles;
-        if (!Array.isArray(replacementRequired) || replacementRequired.length === 0) {
-          violations.push(`[${label}] retired coverage "${String(next.prefix)}" replacedBy "${replacementPrefix}" must declare non-empty requireInstrumentedFiles.`);
-        }
-      }
-    }
-    const nextPrefixKey = normalizeCoveragePrefixKey(next.prefix);
-    validateRetiredCoverageRequiredFiles({ prefix: nextPrefixKey, baseEntry: baseMap?.get(nextPrefixKey), nextEntry: next, activeReplacements, fileExists, label, violations });
-  }
-  if (!Array.isArray(base)) return true;
-  for (const b of base.filter(isRecord)) {
-    validateCoverageMetrics(b, label, violations);
-    const next = current.get(normalizeCoveragePrefixKey(b.prefix));
-    if (!next) {
-      violations.push(`[${label}] coverage bucket "${String(b.prefix)}" was removed.`);
-      continue;
-    }
-    for (const metric of ["minLinePct", "minTrueSourceLinePct", "minInstrumentedFilePct"] as const) {
-      if (isFiniteNum(b[metric]) && (!isFiniteNum(next[metric]) || next[metric] < b[metric])) {
-        violations.push(`[${label}] coverage "${String(b.prefix)}".${metric} lowered.`);
-      }
-    }
-    if (Array.isArray(b.requireInstrumentedFiles)) {
-      const required = new Set(Array.isArray(next.requireInstrumentedFiles) ? next.requireInstrumentedFiles : []);
-      for (const file of b.requireInstrumentedFiles) {
-        if (!required.has(file)) {
-          violations.push(`[${label}] coverage requireInstrumentedFiles removed "${String(file)}".`);
-        }
-      }
-    }
-  }
-  return true;
-}
-
-function validateRetiredMutationTarget(
-  next: Record<string, unknown>,
-  current: ReadonlyMap<unknown, Record<string, unknown>>,
-  baseEntry: Record<string, unknown> | undefined,
-  label: string,
-  violations: string[],
-): RetiredCoreClaim | null {
-  const grandfatheredLegacy =
-    baseEntry !== undefined &&
-    baseEntry.replacedBy === undefined &&
-    next.replacedBy === undefined &&
-    (baseEntry.retired === true || isLegacyUnmappedRetiredMutationTarget(next.file));
-  if (grandfatheredLegacy) return null;
-  const replacements = next.replacedBy;
-  if (!Array.isArray(replacements) || replacements.length === 0) {
-    violations.push(`[${label}] retired mutation target "${String(next.file)}" must declare non-empty replacedBy.`);
-    return null;
-  }
-  const wasCore = next.tier === "core" || (baseEntry !== undefined && baseEntry.tier === "core");
-  const coreReplacementFiles = new Set<string>();
-  let requiredFloor = isFiniteNum(next.minKillRatePct) ? next.minKillRatePct : null;
-  if (baseEntry !== undefined && baseEntry.retired !== true && isFiniteNum(baseEntry.minKillRatePct) && (requiredFloor === null || baseEntry.minKillRatePct > requiredFloor)) {
-    requiredFloor = baseEntry.minKillRatePct;
-  }
-  for (const replacementFile of replacements) {
-    if (typeof replacementFile !== "string" || replacementFile.trim().length === 0) {
-      violations.push(`[${label}] retired mutation target "${String(next.file)}" has invalid replacedBy entry.`);
-      continue;
-    }
-    const normalizedReplacement = normalizeMutationFileKey(replacementFile);
-    const replacement = current.get(normalizedReplacement);
-    if (!replacement) {
-      violations.push(`[${label}] retired mutation target "${String(next.file)}" replacedBy "${replacementFile}" is not configured.`);
-      continue;
-    }
-    if (replacement.retired === true) {
-      violations.push(`[${label}] retired mutation target "${String(next.file)}" replacedBy "${replacementFile}" is retired.`);
-      continue;
-    }
-    if (replacement.tier === "core" && typeof normalizedReplacement === "string") {
-      coreReplacementFiles.add(normalizedReplacement);
-    }
-    if (requiredFloor !== null && (!isFiniteNum(replacement.minKillRatePct) || replacement.minKillRatePct < requiredFloor)) {
-      violations.push(`[${label}] retired mutation target "${String(next.file)}" replacedBy "${replacementFile}".minKillRatePct is weaker (${String(replacement.minKillRatePct)}% < ${String(requiredFloor)}%).`);
-    }
-  }
-  if (wasCore && coreReplacementFiles.size === 0) {
-    violations.push(`[${label}] retired core mutation target "${String(next.file)}" must declare at least one active replacedBy target with tier="core".`);
-    return null;
-  }
-  return wasCore ? { retiredFile: String(normalizeMutationFileKey(next.file)), coreReplacementFiles: [...coreReplacementFiles] } : null;
-}
-
-function readStringSet(source: string, name: string): readonly string[] | undefined {
-  const value = readConst(source, name);
-  if (!Array.isArray(value)) return undefined;
-  return value.every((item): item is string => typeof item === "string") ? value : undefined;
-}
-
-function lockHealthMonotonicCaps(
-  baseSrc: string | undefined,
-  curSrc: string,
-  label: string,
-  violations: string[],
-): void {
-  for (const capName of HEALTH_MONOTONIC_UPPER_CAPS) {
-    const curVal = readConst(curSrc, capName);
-    const baseVal = baseSrc === undefined ? undefined : readConst(baseSrc, capName);
-    if (baseVal !== undefined) {
-      if (!isFiniteNum(baseVal)) {
-        violations.push(`[${label}] base ${FILES.health[0]}: ${capName} could not be parsed as a finite number.`);
-      } else if (!isFiniteNum(curVal) || curVal > baseVal) {
-        violations.push(`[${label}] ${capName} increased or removed (${baseVal} -> ${String(curVal)}).`);
-      }
-    } else if (curVal !== undefined && !isFiniteNum(curVal)) {
-      violations.push(`[${label}] ${capName} must be a finite number.`);
-    }
-  }
-
-  const baseFreeze = baseSrc === undefined ? undefined : readStringSet(baseSrc, "LEGACY_HIGH_COMPLEXITY_FREEZE_LIST");
-  const curFreeze = readStringSet(curSrc, "LEGACY_HIGH_COMPLEXITY_FREEZE_LIST");
-  const baseDeclExists = baseSrc !== undefined && baseSrc.includes("LEGACY_HIGH_COMPLEXITY_FREEZE_LIST");
-  if (baseDeclExists && baseFreeze !== undefined) {
-    if (curFreeze === undefined) {
-      violations.push(`[${label}] LEGACY_HIGH_COMPLEXITY_FREEZE_LIST was removed or made unparseable.`);
-    } else {
-      const baseSet = new Set(baseFreeze);
-      for (const entry of curFreeze) {
-        if (!baseSet.has(entry)) {
-          violations.push(`[${label}] LEGACY_HIGH_COMPLEXITY_FREEZE_LIST added new entry "${entry}".`);
-        }
-      }
-    }
-  } else if (curSrc.includes("export const LEGACY_HIGH_COMPLEXITY_FREEZE_LIST") && curFreeze === undefined) {
-    violations.push(`[${label}] LEGACY_HIGH_COMPLEXITY_FREEZE_LIST could not be statically parsed as a string Set.`);
-  }
-}
-
-function lockMutationRunnerCaps(
-  baseSrc: string | undefined,
-  curSrc: string | undefined,
-  label: string,
-  violations: string[],
-): boolean {
-  if (baseSrc !== undefined && curSrc === undefined) {
-    violations.push(`[${label}] ${MUTATION_RUNNER_FILE} was deleted.`);
-    return false;
-  }
-  if (curSrc === undefined) return false;
-
-  const baseCoreMin = baseSrc === undefined ? undefined : readConst(baseSrc, "NEW_CORE_MIN_KILL_RATE_PCT");
-  const curCoreMin = readConst(curSrc, "NEW_CORE_MIN_KILL_RATE_PCT");
-  if (baseCoreMin !== undefined) {
-    if (!isFiniteNum(baseCoreMin)) {
-      violations.push(`[${label}] base ${MUTATION_RUNNER_FILE}: NEW_CORE_MIN_KILL_RATE_PCT could not be parsed as a finite number.`);
-    } else if (!isFiniteNum(curCoreMin) || curCoreMin < baseCoreMin) {
-      violations.push(`[${label}] NEW_CORE_MIN_KILL_RATE_PCT lowered or removed (${baseCoreMin} -> ${String(curCoreMin)}).`);
-    }
-  } else if (curCoreMin !== undefined && !isFiniteNum(curCoreMin)) {
-    violations.push(`[${label}] NEW_CORE_MIN_KILL_RATE_PCT must be a finite number.`);
-  }
-
-  const baseFloors = baseSrc === undefined ? undefined : readConst(baseSrc, "LEGACY_LOWER_CORE_FLOORS");
-  const curFloors = readConst(curSrc, "LEGACY_LOWER_CORE_FLOORS");
-  if (baseFloors !== undefined) {
-    if (!isRecord(baseFloors)) {
-      violations.push(`[${label}] base ${MUTATION_RUNNER_FILE}: LEGACY_LOWER_CORE_FLOORS could not be parsed as an object.`);
-    } else if (!isRecord(curFloors)) {
-      violations.push(`[${label}] LEGACY_LOWER_CORE_FLOORS was removed or made unparseable.`);
-    } else {
-      for (const [file, floor] of Object.entries(curFloors)) {
-        if (!isFiniteNum(floor)) {
-          violations.push(`[${label}] LEGACY_LOWER_CORE_FLOORS["${file}"] must be a finite number.`);
-          continue;
-        }
-        if (!(file in baseFloors)) {
-          violations.push(`[${label}] LEGACY_LOWER_CORE_FLOORS added new entry "${file}" (${floor}%).`);
-        } else if (isFiniteNum(baseFloors[file]) && floor < baseFloors[file]) {
-          violations.push(`[${label}] LEGACY_LOWER_CORE_FLOORS["${file}"] lowered (${baseFloors[file]} -> ${floor}).`);
-        }
-      }
-      for (const [file, baseFloor] of Object.entries(baseFloors)) {
-        if (isFiniteNum(baseFloor) && file in curFloors && !isFiniteNum(curFloors[file])) {
-          violations.push(`[${label}] LEGACY_LOWER_CORE_FLOORS["${file}"] became non-numeric.`);
-        }
-      }
-    }
-  } else if (curSrc.includes("export const LEGACY_LOWER_CORE_FLOORS") && !isRecord(curFloors)) {
-    violations.push(`[${label}] LEGACY_LOWER_CORE_FLOORS could not be statically parsed as an object.`);
-  }
-  return true;
-}
-
-function lockMutation(
-  baseSrc: string | undefined,
-  curSrc: string | undefined,
-  base: unknown,
-  cur: unknown,
-  label: string,
-  violations: string[],
-): boolean {
-  if (curSrc === undefined) return false;
-  if (!Array.isArray(cur)) {
-    violations.push(`[${label}] ${FILES.mutation[0]}: ${FILES.mutation[1]} could not be statically parsed as an array.`);
-    return false;
-  }
-  if (baseSrc !== undefined && !Array.isArray(base)) {
-    violations.push(`[${label}] base ${FILES.mutation[0]}: ${FILES.mutation[1]} could not be parsed as an array.`);
-    return false;
-  }
-  const curRecords = cur.filter(isRecord);
-  const current = new Map<unknown, Record<string, unknown>>();
-  for (const entry of curRecords) {
-    const fileKey = normalizeMutationFileKey(entry.file);
-    if (typeof fileKey === "string" && current.has(fileKey)) {
-      violations.push(
-        `[${label}] mutation target "${fileKey}" is duplicated in ${FILES.mutation[1]}.`,
-      );
-      continue;
-    }
-    current.set(fileKey, entry);
-  }
-  const baseMap =
-    baseSrc !== undefined && Array.isArray(base)
-      ? new Map(base.filter(isRecord).map((t) => [normalizeMutationFileKey(t.file), t]))
-      : null;
-  const retiredCoreClaims: RetiredCoreClaim[] = [];
-  for (const next of current.values()) {
-    if (next.retired === true) {
-      const claim = validateRetiredMutationTarget(next, current, baseMap?.get(normalizeMutationFileKey(next.file)), label, violations);
-      if (claim) retiredCoreClaims.push(claim);
-    }
-  }
-  validateNoRetiredCoreTargetCollisions(retiredCoreClaims, label, violations);
-  if (!Array.isArray(base)) return true;
-  for (const t of base.filter(isRecord)) {
-    const next = current.get(normalizeMutationFileKey(t.file));
-    if (!next) {
-      violations.push(`[${label}] mutation target "${String(t.file)}" was removed.`);
-      continue;
-    }
-    if (
-      isFiniteNum(t.minKillRatePct) &&
-      (!isFiniteNum(next.minKillRatePct) || next.minKillRatePct < t.minKillRatePct)
-    ) {
-      violations.push(`[${label}] mutation target "${String(t.file)}".minKillRatePct lowered.`);
-    }
-    if (next.tier !== undefined && next.tier !== "core" && next.tier !== "advisory") {
-      violations.push(
-        `[${label}] mutation target "${String(t.file)}".tier is invalid (${JSON.stringify(next.tier)}).`,
-      );
-    }
-    if (t.tier === "core" && next.retired !== true && next.tier !== "core") {
-      let nextTierLabel: string;
-      if (next.tier === undefined) {
-        nextTierLabel = "unset";
-      } else if (typeof next.tier === "string") {
-        nextTierLabel = next.tier;
-      } else {
-        nextTierLabel = JSON.stringify(next.tier);
-      }
-      violations.push(
-        `[${label}] mutation target "${String(t.file)}".tier downgraded from "core" to "${nextTierLabel}".`,
-      );
-    }
-  }
-  return true;
-}
-
-function resolveCommitSha(repoRoot: string, ref: string): string | null {
-  const proc = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
-  if (proc.status !== 0) return null;
-  const sha = proc.stdout.trim();
-  return /^[0-9a-f]{40,64}$/i.test(sha) ? sha : null;
-}
 
 /**
  * Pure, runtime-injected CI baseline resolver. Exercises PR merge-base, multi-commit push
@@ -557,12 +153,6 @@ export function resolveCiRatchetBaseRef(
     }
     return merge;
   };
-  /**
-   * Release tags and initial `main` pushes have no prior remote base commit distinct from HEAD
-   * (a tag push carries an all-zero `before`, and the freshly pushed `origin/main` points at HEAD).
-   * Fall back to the checked-out commit's parent so the gate compares against a real historical
-   * snapshot instead of failing closed on a self-referential baseline. Deepens shallow clones.
-   */
   const resolveParentBaseline = (): string | null => {
     const direct = runtime.resolveCommit("HEAD^") ?? runtime.resolveCommit("HEAD~1");
     if (direct) return direct;
@@ -612,8 +202,6 @@ export function resolveCiRatchetBaseRef(
     const isTagRef = refName.startsWith("refs/tags/");
     const isMainRef = refName === "refs/heads/main";
     if (isTagRef) {
-      // Tag pushes carry no `before` commit. The parent commit is the previous release history;
-      // never compare the tag commit against itself via a freshly-updated origin/main.
       const parent = resolveParentBaseline();
       if (parent) return finish(parent, "push-before", "HEAD^");
       const remoteMain = "origin/main";
@@ -643,13 +231,7 @@ export function resolveCiRatchetBaseRef(
     if (merge && (merge !== headSha || !isMainRef)) {
       return finish(merge, "merge-base", merge);
     }
-    if (isMainRef && !merge) {
-      const parent = resolveParentBaseline();
-      if (parent) return finish(parent, "push-before", "HEAD^");
-    }
-    if (isMainRef && merge === headSha) {
-      // Initial `main` push: origin/main resolves to the freshly pushed HEAD, so use the parent
-      // commit as a truthful historical baseline.
+    if (isMainRef && (!merge || merge === headSha)) {
       const parent = resolveParentBaseline();
       if (parent) return finish(parent, "push-before", "HEAD^");
     }
@@ -719,18 +301,36 @@ export function auditRatchetLockSnapshots(
       if (!isFiniteNum(c.health.giantLogicFiles) || c.health.giantLogicFiles > 0) {
         violations.push(`[${label}] HEALTH_RATCHET_CEILINGS.giantLogicFiles must stay at 0.`);
       }
-      for (const [key, value] of Object.entries(isRecord(b.health) ? b.health : {})) {
+      const baseHealth = isRecord(b.health) ? b.health : {};
+      for (const [key, value] of Object.entries(baseHealth)) {
         if (!RETIRED_HEALTH_KEYS.has(key) && isFiniteNum(value) && (!isFiniteNum(c.health[key]) || c.health[key] > value)) {
           violations.push(`[${label}] HEALTH_RATCHET_CEILINGS.${key} increased (${value} -> ${String(c.health[key])}).`);
         }
       }
-      lockHealthMonotonicCaps(base.health, current.health, label, violations);
+      if (options?.newKeyBudgets) {
+        for (const [key, budget] of Object.entries(options.newKeyBudgets)) {
+          if (key in baseHealth || !(key in c.health)) continue;
+          const val = c.health[key];
+          if (!isFiniteNum(val) || val > budget) {
+            violations.push(
+              `[${label}] new HEALTH_RATCHET_CEILINGS.${key} (${String(val)}) exceeds frozen NEW_KEY_BUDGETS.${key} (${budget}).`,
+            );
+          }
+        }
+      }
+      lockHealthMonotonicCaps(FILES.health[0], HEALTH_MONOTONIC_UPPER_CAPS, base.health, current.health, label, violations);
     }
   }
 
-  if (lockCoverage(base.coverage, current.coverage, b.coverage, c.coverage, label, violations, fileExists)) checkedFiles += 1;
-  if (lockMutation(base.mutation, current.mutation, b.mutation, c.mutation, label, violations)) checkedFiles += 1;
-  if (lockMutationRunnerCaps(base.mutationRunner, current.mutationRunner, label, violations)) checkedFiles += 1;
+  if (lockCoverage(FILES.coverage, base.coverage, current.coverage, b.coverage, c.coverage, label, violations, fileExists)) {
+    checkedFiles += 1;
+  }
+  if (lockMutation(FILES.mutation, base.mutation, current.mutation, b.mutation, c.mutation, label, violations)) {
+    checkedFiles += 1;
+  }
+  if (lockMutationRunnerCaps(MUTATION_RUNNER_FILE, base.mutationRunner, current.mutationRunner, label, violations)) {
+    checkedFiles += 1;
+  }
 
   if (current.mcp !== undefined) {
     if (!isFiniteNum(c.mcp)) {
@@ -742,11 +342,7 @@ export function auditRatchetLockSnapshots(
       }
     }
   }
-  return {
-    passed: violations.length === 0,
-    checkedFiles,
-    violations,
-  };
+  return { passed: violations.length === 0, checkedFiles, violations };
 }
 
 function readSnapshotFromRef(repoRoot: string, ref: string): RatchetLockSnapshot {
@@ -769,7 +365,10 @@ function readSnapshotFromRef(repoRoot: string, ref: string): RatchetLockSnapshot
 export function auditRatchetLock(
   repoRoot: string = REPO_ROOT,
   baseRef = "HEAD",
-  options?: { readonly requireDistinctBase?: boolean | undefined },
+  options?: {
+    readonly requireDistinctBase?: boolean | undefined;
+    readonly newKeyBudgetRef?: string | undefined;
+  },
 ): RatchetLockResult & { readonly baseRef: string } {
   let snapshotRef = baseRef;
   if (options?.requireDistinctBase === true) {
@@ -824,24 +423,55 @@ export function auditRatchetLock(
   }
   const runnerAbs = resolve(repoRoot, MUTATION_RUNNER_FILE);
   if (existsSync(runnerAbs)) current.mutationRunner = readFileSync(runnerAbs, "utf8");
-  const result = auditRatchetLockSnapshots(base, current, baseRef, { repoRoot });
+  const lockAbs = resolve(repoRoot, RATCHET_LOCK_FILE);
+  const currentLockSrc = existsSync(lockAbs) ? readFileSync(lockAbs, "utf8") : undefined;
+  const activeBudgets =
+    currentLockSrc !== undefined ? readNumericBudgetMap(currentLockSrc, "NEW_KEY_BUDGETS") : undefined;
+
+  const violations: string[] = [];
+  const result = auditRatchetLockSnapshots(base, current, baseRef, {
+    repoRoot,
+    newKeyBudgets: activeBudgets,
+  });
+  violations.push(...result.violations);
+  let checkedFiles = result.checkedFiles;
+
   if (baseRef !== "HEAD") {
     const head = readSnapshotFromRef(repoRoot, "HEAD");
     if (head.health !== undefined) {
-      const headResult = auditRatchetLockSnapshots(head, current, "HEAD", { repoRoot });
-      return {
-        passed: result.passed && headResult.passed,
-        checkedFiles: Math.max(result.checkedFiles, headResult.checkedFiles),
-        violations: [...result.violations, ...headResult.violations],
-        baseRef,
-      };
+      const headResult = auditRatchetLockSnapshots(head, current, "HEAD", {
+        repoRoot,
+        newKeyBudgets: activeBudgets,
+      });
+      violations.push(...headResult.violations);
+      checkedFiles = Math.max(checkedFiles, headResult.checkedFiles);
     }
   }
-  return { ...result, baseRef };
+
+  const effectiveBudgetRef =
+    options?.newKeyBudgetRef ??
+    (resolveCommitSha(repoRoot, `refs/tags/${DEFAULT_NEW_KEY_BUDGET_TAG}`) !== null
+      ? DEFAULT_NEW_KEY_BUDGET_TAG
+      : undefined);
+  if (effectiveBudgetRef) {
+    violations.push(
+      ...auditNewKeyBudgetHistory({
+        repoRoot,
+        budgetRef: effectiveBudgetRef,
+        ratchetLockFile: RATCHET_LOCK_FILE,
+        healthFile: FILES.health[0],
+        currentRatchetLockSrc: currentLockSrc,
+        currentHealthSrc: current.health,
+      }),
+    );
+  }
+
+  return { passed: violations.length === 0, checkedFiles, violations, baseRef };
 }
 
 export interface RatchetLockCliOptions {
   readonly baseRef: string;
+  readonly newKeyBudgetRef?: string | undefined;
   readonly requireDistinctBase: boolean;
   readonly ciAuto: boolean;
   readonly json: boolean;
@@ -853,6 +483,7 @@ export type RatchetLockCliParseResult =
 
 export function parseRatchetLockCli(argv: readonly string[]): RatchetLockCliParseResult {
   let baseRef = "HEAD";
+  let newKeyBudgetRef: string | undefined;
   let requireDistinctBase = false;
   let ciAuto = false;
   let json = false;
@@ -871,6 +502,19 @@ export function parseRatchetLockCli(argv: readonly string[]): RatchetLockCliPars
         return { ok: false, error: "--base-ref requires a non-empty commit ref." };
       }
       baseRef = value;
+    } else if (arg === "--new-key-budget-ref") {
+      const value = argv[index + 1];
+      if (value === undefined || value.trim().length === 0 || value.startsWith("-")) {
+        return { ok: false, error: "--new-key-budget-ref requires a non-empty commit ref." };
+      }
+      newKeyBudgetRef = value;
+      index += 1;
+    } else if (arg.startsWith("--new-key-budget-ref=")) {
+      const value = arg.slice("--new-key-budget-ref=".length);
+      if (value.trim().length === 0) {
+        return { ok: false, error: "--new-key-budget-ref requires a non-empty commit ref." };
+      }
+      newKeyBudgetRef = value;
     } else if (arg === "--require-distinct-base") {
       requireDistinctBase = true;
     } else if (arg === "--ci-auto") {
@@ -879,7 +523,10 @@ export function parseRatchetLockCli(argv: readonly string[]): RatchetLockCliPars
       json = true;
     }
   }
-  return { ok: true, options: { baseRef, requireDistinctBase, ciAuto, json } };
+  return {
+    ok: true,
+    options: { baseRef, newKeyBudgetRef, requireDistinctBase, ciAuto, json },
+  };
 }
 
 function createGitRatchetRuntime(repoRoot: string): CiRatchetGitRuntime {
@@ -916,9 +563,7 @@ function createGitRatchetRuntime(repoRoot: string): CiRatchetGitRuntime {
         }
         return runGit(["fetch", "--no-tags", "origin", branch]).status === 0;
       }
-      if (
-        runGit(["fetch", "--no-tags", "--depth=1", "origin", refspec]).status === 0
-      ) {
+      if (runGit(["fetch", "--no-tags", "--depth=1", "origin", refspec]).status === 0) {
         return true;
       }
       return runGit(["fetch", "--no-tags", "origin", refspec]).status === 0;
@@ -959,10 +604,14 @@ function main(): void {
       console.error(`[check:ratchet-lock] CI baseline resolution failed: ${resolution.error}`);
       process.exit(1);
     }
-    result = auditRatchetLock(REPO_ROOT, resolution.baseSha, { requireDistinctBase: true });
+    result = auditRatchetLock(REPO_ROOT, resolution.baseSha, {
+      requireDistinctBase: true,
+      newKeyBudgetRef: options.newKeyBudgetRef,
+    });
   } else {
     result = auditRatchetLock(REPO_ROOT, options.baseRef, {
       requireDistinctBase: options.requireDistinctBase,
+      newKeyBudgetRef: options.newKeyBudgetRef,
     });
   }
   if (options.json) console.log(JSON.stringify(result, null, 2));
