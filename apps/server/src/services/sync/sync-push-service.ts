@@ -3,14 +3,21 @@ import {
   asProjectId,
   asTaskId,
   asWorkspaceId,
+  assertValidSyncGroupId,
   ENTITY_TYPE_MANIFEST_HASH,
+  evaluateSyncPushRequestBudget,
   ignoreExpectedError,
   InkadeError,
   isCustomEntityType,
+  isPlainRecord,
+  measureSyncPushRequestUtf8Bytes,
+  partitionSyncMutationUnits,
   resolveSyncOpMetadata,
+  SYNC_MAX_GROUP_PREPARED_STAGED_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
-  SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MIN_PROTOCOL_VERSION,
+  syncPushRequestSchema,
+  utf8ByteLength,
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPushMutationResult,
@@ -42,7 +49,6 @@ import {
   buildClientAliasKey,
   buildScopedIdempotencyClientKey,
   extractOpEntityId,
-  partitionMutationsIntoUnits,
 } from "./sync-push-aliases.ts";
 import {
   createSyncMutationCommand,
@@ -72,7 +78,6 @@ type WorkspaceSyncState = Awaited<
 
 const APPLIED_MUTATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const APPLIED_MUTATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
-const MAX_GROUP_PREPARED_STAGED_BYTES = 32 * 1024 * 1024;
 
 /** Collects every explicit `spaceId` carried by a mutation (including nested inputs/patches). */
 function collectSpaceIdsFromValue(value: unknown, out: Set<string>): void {
@@ -133,7 +138,53 @@ export class SyncPushService {
     await this.deps.kernel.syncAudit.pruneAppliedMutationsOlderThan(asWorkspaceId(workspaceId), cutoffIso);
   }
 
-  async push(principal: Principal, req: SyncPushRequest): Promise<SyncPushResponse> {
+  async push(
+    principal: Principal,
+    req: SyncPushRequest,
+  ): Promise<SyncPushResponse> {
+    const wireBytes = measureSyncPushRequestUtf8Bytes(req);
+    return this.executeValidatedPush(principal, req, wireBytes);
+  }
+
+  /**
+   * Validates and executes a raw parsed JSON sync push payload, measuring compact UTF-8 JSON bytes
+   * strictly on the raw value (before Zod defaults/trimming/stripping) so neither HTTP callers nor
+   * internal callers can forge or under-report `wireBytes`.
+   */
+  async pushRaw(
+    principal: Principal,
+    rawBody: unknown,
+  ): Promise<SyncPushResponse> {
+    if (!isPlainRecord(rawBody)) {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+      });
+    }
+    const parsed = syncPushRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+          code: issue.code,
+        })),
+      });
+    }
+    const serialized = JSON.stringify(rawBody);
+    if (typeof serialized !== "string") {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+      });
+    }
+    return this.executeValidatedPush(principal, parsed.data, utf8ByteLength(serialized));
+  }
+
+  private async executeValidatedPush(
+    principal: Principal,
+    req: SyncPushRequest,
+    wireBytes: number,
+  ): Promise<SyncPushResponse> {
     const protocolVersion = req.protocolVersion ?? SYNC_MAX_PROTOCOL_VERSION;
     if (
       protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
@@ -141,18 +192,32 @@ export class SyncPushService {
     ) {
       throw createSyncProtocolVersionMismatchError(protocolVersion);
     }
-    if (req.mutations.length > SYNC_MAX_PUSH_BATCH_SIZE) {
+    const budget = evaluateSyncPushRequestBudget({
+      mutationCount: req.mutations.length,
+      wireBytes,
+    });
+    if (!budget.ok) {
       throw new InkadeError(
         "VALIDATION_ERROR",
-        `Sync push batch exceeds max size ${SYNC_MAX_PUSH_BATCH_SIZE}`,
+        budget.reason === "too_many_items"
+          ? `Sync push batch exceeds max size ${budget.maxItems}`
+          : `Sync push request (${budget.wireBytes} bytes) exceeds maximum ${budget.maxBytes} bytes`,
+        {
+          reason: budget.reason,
+          mutationCount: budget.mutationCount,
+          maxItems: budget.maxItems,
+          wireBytes: budget.wireBytes,
+          maxBytes: budget.maxBytes,
+        },
       );
     }
 
+    for (const mutation of req.mutations) assertValidSyncGroupId(mutation.groupId);
     const workspaceId = principal.workspaceId;
     await this.maybePruneExpiredAppliedMutations(workspaceId);
     const idempotencyClientKey = buildScopedIdempotencyClientKey(principal, req.clientId);
     const aliasKey = buildClientAliasKey(principal, req.clientId);
-    const units = partitionMutationsIntoUnits(req.mutations);
+    const units = partitionSyncMutationUnits(req.mutations);
     const results: SyncPushMutationResult[] = new Array<SyncPushMutationResult>(req.mutations.length);
     // One queue for the whole push batch: every mutated command enqueues a `sync_push` poke here,
     // so a batch of singles + atomic groups still flushes exactly one coalesced `sync.poke`.
@@ -194,7 +259,6 @@ export class SyncPushService {
       for (const unit of units) {
         if (unit.kind === "single") {
           const slot = unit.slots[0];
-          if (!slot) continue;
           const outcome = await this.processSingleMutation(
             principal,
             idempotencyClientKey,
@@ -205,15 +269,11 @@ export class SyncPushService {
           );
           results[slot.index] = outcome.result;
         } else {
-          const groupId = unit.groupId;
-          if (!groupId) {
-            throw new InkadeError("INTERNAL_ERROR", "Atomic sync push group is missing groupId");
-          }
           const groupResults = await this.processAtomicGroup(
             principal,
             idempotencyClientKey,
             aliasKey,
-            groupId,
+            unit.groupId,
             unit.slots.map((s) => s.envelope),
             batchExecCtx,
             batchQueue,
@@ -427,7 +487,7 @@ export class SyncPushService {
     const groupExecCtx: ExecutionContext = { ...batchExecCtx, postCommit: groupQueue };
     const preparedBytesBudget: PreparedBytesBudget = {
       totalBytes: 0,
-      maxBytes: this.deps.maxGroupPreparedBytes ?? MAX_GROUP_PREPARED_STAGED_BYTES,
+      maxBytes: this.deps.maxGroupPreparedBytes ?? SYNC_MAX_GROUP_PREPARED_STAGED_BYTES,
     };
     const groupContext = createSyncGroupPrepareContext();
     // Single backward O(N) scan recording the latest `prose.patch` index per documentId, so

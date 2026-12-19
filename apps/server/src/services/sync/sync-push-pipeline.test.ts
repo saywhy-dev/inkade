@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
+  asTaskId,
+  classifyPushBatchAcks,
   createClientDeterministicId,
+  DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
   ID_PREFIXES,
   sha256Hex,
   type DocumentId,
@@ -29,8 +32,10 @@ import {
   registerAutoCleanup,
 } from "../../test/harness.ts";
 import type { Principal } from "../../types.ts";
-import { buildScopedIdempotencyClientKey } from "./sync-push-aliases.ts";
+import { buildScopedIdempotencyClientKey, mapMutationErrorToRejectedResult } from "./sync-push-aliases.ts";
 import { SyncPushService } from "./sync-push-service.ts";
+import { createSyncGroupPrepareContext } from "./sync-push-inline-refs.ts";
+import { recordPendingDocumentUpsertState } from "./sync-push-staged-auth.ts";
 import type { SyncBlobReader } from "./types.ts";
 
 registerAutoCleanup();
@@ -1132,44 +1137,42 @@ describe("SyncPushService staged-body preparation (D0)", () => {
 
     const clientId = "cli_staged_alias_group";
     const localId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
-    const res = await service.push(
-      owner,
-      request(clientId, [
-        envelope(
-          clientId,
-          `daily:${dailyDate}`,
-          {
-            op: "object.upsert",
-            entityType: "document",
-            entityId: localId,
-            payload: {
-              spaceId: DEFAULT_SPACE_IDS.daily,
-              kind: "article",
-              title: `Daily · ${dailyDate}`,
-              dailyDate,
-              contentBlobSha256: ignoredHash,
-              tags: [],
-              pinned: false,
-            },
+    const frozen = request(clientId, [
+      envelope(
+        clientId,
+        `daily:${dailyDate}`,
+        {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: localId,
+          payload: {
+            spaceId: DEFAULT_SPACE_IDS.daily,
+            kind: "article",
+            title: `Daily · ${dailyDate}`,
+            dailyDate,
+            contentBlobSha256: ignoredHash,
+            tags: [],
+            pinned: false,
           },
-          { groupId: "grp_staged_alias" },
-        ),
-        envelope(
-          clientId,
-          `daily:${dailyDate}`,
-          {
-            op: "prose.patch",
-            documentId: localId,
-            baseVersion: 1,
-            baseContentSha256: sha256Hex(initial),
-            contentSha256: changedHash,
-            contentBlobSha256: changedHash,
-            referencedAttachmentIds: [],
-          },
-          { groupId: "grp_staged_alias" },
-        ),
-      ]),
-    );
+        },
+        { groupId: "grp_staged_alias" },
+      ),
+      envelope(
+        clientId,
+        `daily:${dailyDate}`,
+        {
+          op: "prose.patch",
+          documentId: localId,
+          baseVersion: 1,
+          baseContentSha256: sha256Hex(initial),
+          contentSha256: changedHash,
+          contentBlobSha256: changedHash,
+          referencedAttachmentIds: [],
+        },
+        { groupId: "grp_staged_alias" },
+      ),
+    ]);
+    const res = await service.push(owner, frozen);
 
     expect(res.results[0]?.status).toBe("redirected");
     expect(res.results[0]?.canonicalEntityId).toBe(canonicalId);
@@ -1181,8 +1184,164 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     assertAllReadsLockFree(reads, 2);
     expect(bodies.size).toBe(2);
     expect(releases).toEqual([{ hash: changedHash, inTransaction: false }]);
+    // The server rewrites the patch before materializing its ACK. No local alias exists yet.
+    expect(res.results[1]?.entityId).toBe(canonicalId);
+    const classified = classifyPushBatchAcks(frozen.mutations, res.results.toReversed());
+    expect(classified.mismatchedTargetMutationIds).toEqual([]);
+    expect(classified.settled.map(({ result }) => result.status)).toEqual(["redirected", "applied"]);
+    const replay = await service.push(owner, frozen);
+    expect(replay.results.every((item) => item.idempotentReplay)).toBe(true);
+    expect(classifyPushBatchAcks(frozen.mutations, replay.results).settled).toHaveLength(2);
+    assertAllReadsLockFree(reads, 2);
     // One reindex for the inline seed push, one for the group's staged update of the canonical doc.
     expect(reindexed).toEqual([canonicalId, canonicalId]);
+  });
+
+  test("rejection ACKs retain the operation identity and distinguish key ownership from internal faults", () => {
+    const op = { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_failure"), patch: { title: "edit" } } as const;
+    const rejected = (error: unknown) => mapMutationErrorToRejectedResult("m_failed", op, error);
+    const identity = { mutationId: "m_failed", status: "rejected", entityType: "task", entityId: op.entityId };
+    for (const error of [
+      Object.assign(new Error("constraint"), { code: "SQLITE_CONSTRAINT_PRIMARYKEY" }),
+      new Error("UNIQUE constraint failed: tasks.id"),
+      new Error("PRIMARY KEY constraint failed"),
+    ]) {
+      const ack = rejected(error);
+      expect(ack).toMatchObject({ ...identity, errorCode: "FORBIDDEN" });
+      expect(ack.errorMessage).not.toContain(error.message);
+    }
+    for (const error of [new Error("UNIQUE constraint failed: tasks.slug"), new Error("failed to load tasks.id"), "untyped failure"]) {
+      expect(rejected(error)).toMatchObject({ ...identity, errorCode: "INTERNAL_ERROR" });
+    }
+    expect(rejected(Object.assign(new Error("invalid fields"), { name: "ZodError" }))).toMatchObject({
+      ...identity, errorCode: "VALIDATION_ERROR", errorMessage: "invalid fields",
+    });
+  });
+
+  test("wire and direct push reject groupId whitespace collisions without a single write", async () => {
+    const { instance, service, kernel } = await setupStagedPush();
+    const owner = makeOwnerPrincipal();
+    const clientId = "cli_group_collision";
+    const ids = [asTaskId(createClientDeterministicId(ID_PREFIXES.task)), asTaskId(createClientDeterministicId(ID_PREFIXES.task))];
+    const body = request(clientId, ids.map((id, i) => envelope(clientId, "tsk:" + id, {
+      op: "object.upsert", entityType: "task", entityId: id,
+      payload: { spaceId: DEFAULT_SPACE_IDS.inbox, title: "independent task" },
+    }, { groupId: i === 0 ? "group" : " group" })));
+    const resp = await instance.fetch(new Request("http://localhost/api/v1/sync/push", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }));
+    expect(resp.status).toBe(400);
+    const directError = await service.push(owner, body).then(() => null, (error: unknown) => error);
+    expect(directError).toMatchObject({ code: "VALIDATION_ERROR" });
+    for (const id of ids) expect(await kernel.work.getTaskById(owner.workspaceId, id)).toBeNull();
+  });
+
+  test("a push one byte over the multi-envelope cap cannot commit either standalone document", async () => {
+    const { service, kernel, pokes, reindexed } = await setupStagedPush();
+    const owner = makeOwnerPrincipal();
+    const clientId = "cli_budget_汉字";
+    const ids = [0, 1].map(() => asDocumentId(createClientDeterministicId(ID_PREFIXES.document)));
+    const empty = ids.map((entityId) => envelope(clientId, "doc:" + entityId, {
+      op: "object.upsert", entityType: "document", entityId,
+      payload: {
+        kind: "article", spaceId: DEFAULT_SPACE_IDS.research, title: 'A "quote" 🎈',
+        contentMarkdown: "", tags: [], pinned: false,
+      },
+    }));
+    const size = (req: SyncPushRequest) => new TextEncoder().encode(JSON.stringify(req)).byteLength;
+    const budget = 512 * 1024;
+    const available = budget - size(request(clientId, empty));
+    const build = (extra: number): SyncPushRequest => request(clientId, empty.map((row, i): SyncMutationEnvelope => {
+      const firstLength = Math.floor(available / 2);
+      const contentMarkdown = "a".repeat(i === 0 ? firstLength : available - firstLength + extra);
+      return {
+        ...row,
+        op: {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: ids[i]!,
+          payload: {
+            kind: "article",
+            spaceId: DEFAULT_SPACE_IDS.research,
+            title: 'A "quote" 🎈',
+            contentMarkdown,
+            tags: [],
+            pinned: false,
+          },
+        },
+      };
+    }));
+    const tooBig = build(1);
+    expect(size(tooBig)).toBe(budget + 1);
+    const error = await service.push(owner, tooBig).then(() => null, (err: unknown) => err);
+    expect(error).toMatchObject({ code: "VALIDATION_ERROR" });
+    for (const id of ids) expect(await kernel.proseTree.getDocumentById(owner.workspaceId, id)).toBeNull();
+    expect(pokes).toEqual([]);
+    expect(reindexed).toEqual([]);
+    const exact = build(0);
+    expect(size(exact)).toBe(budget);
+    const res = await service.push(owner, exact);
+    expect(res.results.map((item) => item.status)).toEqual(["applied", "applied"]);
+    expect(reindexed).toEqual(ids);
+  });
+
+  test("daily redirect measures the assembled article before commit and preserves the staged input on overflow", async () => {
+    const dailyDate = "2099-12-21";
+    const initial = "# Already saved";
+    const incoming = "x".repeat(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH - initial.length - 1);
+    expect(initial.length + 2 + incoming.length).toBe(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH + 1);
+    const digest = sha256Hex(incoming);
+    const { service, kernel, reads, reindexed, pokes, releases } = await setupStagedPush({
+      bodies: new Map([[digest, incoming]]),
+    });
+    const owner = makeOwnerPrincipal();
+    const canonical = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const local = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const write = (clientId: string, entityId: DocumentId, body: { contentMarkdown: string } | { contentBlobSha256: string }) =>
+      service.push(owner, request(clientId, [envelope(clientId, "daily:" + dailyDate, {
+        op: "object.upsert", entityType: "document", entityId,
+        payload: {
+          kind: "article", spaceId: DEFAULT_SPACE_IDS.daily, dailyDate, title: "Daily budget",
+          tags: [], pinned: false, ...body,
+        },
+      })]));
+    const seed = await write("cli_seed_daily", canonical, { contentMarkdown: initial });
+    expect(seed.results[0]?.status).toBe("applied");
+    const before = await kernel.proseTree.getDocumentById(owner.workspaceId, canonical);
+    expect(before?.contentMarkdown).toBe(initial);
+    const revision = await kernel.proseTree.getLatestRevision(canonical);
+    const redirect = await write("cli_other_daily", local, { contentBlobSha256: digest });
+    assertAllReadsLockFree(reads, 1);
+    expect(redirect.results[0]).toMatchObject({ status: "rejected", errorCode: "VALIDATION_ERROR" });
+    expect(await kernel.proseTree.getDocumentById(owner.workspaceId, canonical)).toEqual(before);
+    expect(await kernel.proseTree.getLatestRevision(canonical)).toEqual(revision);
+    expect(await kernel.proseTree.getDocumentById(owner.workspaceId, local)).toBeNull();
+    expect(reindexed).toEqual([canonical]);
+    expect(pokes).toHaveLength(1);
+    expect(releases).toEqual([]);
+  });
+
+  test("invalid staged Markdown still spends its full group preparation budget before another read", async () => {
+    const body = "x".repeat(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH + 1);
+    const digest = sha256Hex(body);
+    const { service, reads, releases, pokes } = await setupStagedPush({
+      bodies: new Map([[digest, body]]), maxGroupPreparedBytes: body.length,
+    });
+    const clientId = "cli_invalid_budget";
+    const rows = Array.from({ length: 3 }, () => {
+      const entityId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+      return envelope(clientId, "doc:" + entityId, {
+        op: "object.upsert", entityType: "document", entityId,
+        payload: { kind: "article", title: "Budget", spaceId: DEFAULT_SPACE_IDS.research,
+          tags: [], pinned: false, contentBlobSha256: digest },
+      }, { groupId: "grp_over_domain" });
+    });
+    const res = await service.push(makeOwnerPrincipal(), request(clientId, rows));
+    expect(res.results.map((result) => result.status)).toEqual(["rejected", "rejected", "rejected"]);
+    expect(res.results[0]?.errorCode).toBe("VALIDATION_ERROR");
+    assertAllReadsLockFree(reads, 1);
+    expect(releases).toEqual([]);
+    expect(pokes).toEqual([]);
   });
 
   test("rejects an over-budget atomic group without lock-internal reads or persisted rows", async () => {
@@ -1328,5 +1487,495 @@ describe("SyncPushService staged-body preparation (D0)", () => {
       body,
     );
     assertAllReadsLockFree(reads, 1);
+  });
+
+  test("HTTP push measures compact raw JSON before Zod defaults or trim and preserves protocol mismatch precedence", async () => {
+    const { instance, kernel } = await setupStagedPush();
+    const budget = 512 * 1024;
+    const ids = [0, 1].map(() => asDocumentId(createClientDeterministicId(ID_PREFIXES.document)));
+    const makeRaw = (clientId: string, omitDefaults: boolean, extra: number) => {
+      const base = {
+        clientId,
+        protocolVersion: 3,
+        mutations: ids.map((entityId, i) => ({
+          mutationId: `mut_http_${omitDefaults ? "omit" : "trim"}_${i}_${extra}`,
+          clientId,
+          clientSeq: i + 1,
+          partitionKey: `doc:${entityId}`,
+          createdAt: "2026-12-20T00:00:00.000Z",
+          op: {
+            op: "object.upsert",
+            entityType: "document",
+            entityId,
+            payload: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              ...(omitDefaults ? {} : { title: "", tags: [], pinned: false }),
+              contentMarkdown: "",
+            },
+          },
+        })),
+      };
+      const available = budget - new TextEncoder().encode(JSON.stringify(base)).byteLength;
+      const firstLen = Math.floor(available / 2);
+      return {
+        ...base,
+        mutations: base.mutations.map((m, i) => ({
+          ...m,
+          op: {
+            ...m.op,
+            payload: {
+              ...m.op.payload,
+              contentMarkdown: "a".repeat(i === 0 ? firstLen : available - firstLen + extra),
+            },
+          },
+        })),
+      };
+    };
+
+    // Omitting Zod defaults: compact raw JSON == 512 KiB (Zod-defaulted would be > 512 KiB) MUST succeed!
+    const omitExact = makeRaw("cli_raw_exact", true, 0);
+    expect(new TextEncoder().encode(JSON.stringify(omitExact)).byteLength).toBe(budget);
+    const prettyBody = JSON.stringify(omitExact, null, 2);
+    const okRes = await instance.fetch(
+      new Request("http://localhost/api/v1/sync/push", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: prettyBody,
+      }),
+    );
+    expect(okRes.status).toBe(200);
+    const okJson = (await okRes.json()) as { results: Array<{ status: string }> };
+    expect(okJson.results.map((r) => r.status)).toEqual(["applied", "applied"]);
+
+    // Whitespace inside clientId: compact raw JSON == 512 KiB + 1 (trimmed would be < 512 KiB) MUST reject 400!
+    const trimOverflow = makeRaw("  cli_raw_trim  ", false, 1);
+    expect(new TextEncoder().encode(JSON.stringify(trimOverflow)).byteLength).toBe(budget + 1);
+    const badRes = await instance.fetch(
+      new Request("http://localhost/api/v1/sync/push", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(trimOverflow),
+      }),
+    );
+    expect(badRes.status).toBe(400);
+    const badJson = (await badRes.json()) as { error: { code: string } };
+    expect(badJson.error.code).toBe("VALIDATION_ERROR");
+
+    // Protocol mismatch still wins before wire byte rejection.
+    const mismatchPayload = { ...omitExact, protocolVersion: 2 };
+    const mismatchRes = await instance.fetch(
+      new Request("http://localhost/api/v1/sync/push", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...mismatchPayload,
+          mutations: mismatchPayload.mutations.map((m, i) =>
+            i === 0 ? { ...m, op: { ...m.op, payload: { ...m.op.payload, contentMarkdown: "a".repeat(300_000) } } } : m,
+          ),
+        }),
+      }),
+    );
+    expect(mismatchRes.status).toBe(400);
+    const mismatchJson = (await mismatchRes.json()) as { error: { code: string } };
+    expect(mismatchJson.error.code).toBe("PROTOCOL_VERSION_MISMATCH");
+
+    // Legacy pre-existing over-limit document remains readable, restorable, and metadata-patchable.
+    const owner = makeOwnerPrincipal();
+    const legacyId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    await kernel.proseTree.createDocument(
+      owner.workspaceId,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Legacy huge",
+        contentMarkdown: "L".repeat(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH + 16),
+      },
+      { id: legacyId, actorType: "human", actorId: owner.actorId },
+    );
+    const readRes = await instance.fetch(new Request(`http://localhost/api/v1/documents/${legacyId}`));
+    expect(readRes.status).toBe(200);
+    const trashRes = await instance.fetch(new Request(`http://localhost/api/v1/documents/${legacyId}/trash`, { method: "POST" }));
+    expect(trashRes.status).toBe(200);
+    const restoreRes = await instance.fetch(new Request(`http://localhost/api/v1/documents/${legacyId}/restore`, { method: "POST" }));
+    expect(restoreRes.status).toBe(200);
+    const metaPushRes = await instance.fetch(
+      new Request("http://localhost/api/v1/sync/push", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(
+          request("cli_legacy_meta", [
+            envelope("cli_legacy_meta", `doc:${legacyId}`, {
+              op: "object.patch",
+              entityType: "document",
+              entityId: legacyId,
+              patch: { title: "Legacy renamed" },
+            }),
+          ]),
+        ),
+      }),
+    );
+    expect(metaPushRes.status).toBe(200);
+    expect((await kernel.proseTree.getDocumentById(owner.workspaceId, legacyId))?.title).toBe("Legacy renamed");
+  });
+
+  test("three-way auto-merge overflow rejects and rolls back the atomic group while preserving staged input and server doc", async () => {
+    const ancestorLines = ["H1", "body-start", "mid", "body-end"];
+    const baseText = ancestorLines.join("\n\n");
+    const serverAdds = "S".repeat(1_200_000);
+    const localAdds = "L".repeat(1_200_000);
+    const serverText = `${serverAdds}\n\n${baseText}`;
+    const localText = `${baseText}\n\n${localAdds}`;
+    const localHash = sha256Hex(localText);
+
+    const { service, kernel, releases, reindexed } = await setupStagedPush({
+      bodies: new Map([[localHash, localText]]),
+    });
+    const owner = makeOwnerPrincipal();
+    const docId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const companionTaskId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+
+    await kernel.proseTree.createDocument(
+      owner.workspaceId,
+      { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Merge base", contentMarkdown: baseText },
+      { id: docId, actorType: "human", actorId: owner.actorId },
+    );
+    const serverUpdated = await kernel.proseTree.updateDocument(
+      owner.workspaceId,
+      docId,
+      { contentMarkdown: serverText, expectedVersion: 1, changeSummary: "server_edit" },
+      { actorType: "human", actorId: owner.actorId },
+    );
+    const revBefore = await kernel.proseTree.getLatestRevision(docId);
+
+    const res = await service.push(
+      owner,
+      request("cli_merge_overflow", [
+        envelope(
+          "cli_merge_overflow",
+          `doc:${companionTaskId}`,
+          {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: companionTaskId,
+            payload: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              title: "Companion must roll back",
+              contentMarkdown: "should not exist",
+              tags: [],
+              pinned: false,
+            },
+          },
+          { groupId: "grp_merge_over" },
+        ),
+        envelope(
+          "cli_merge_overflow",
+          `doc:${docId}`,
+          {
+            op: "prose.patch",
+            documentId: docId,
+            baseVersion: 1,
+            baseContentSha256: sha256Hex(baseText),
+            contentSha256: localHash,
+            contentBlobSha256: localHash,
+            referencedAttachmentIds: [],
+          },
+          { groupId: "grp_merge_over" },
+        ),
+      ]),
+    );
+
+    expect(res.results[1]).toMatchObject({ status: "rejected", errorCode: "VALIDATION_ERROR" });
+    expect(res.results[0]).toMatchObject({ status: "rejected" });
+    expect((await kernel.proseTree.getDocumentById(owner.workspaceId, docId))?.contentMarkdown).toBe(
+      serverUpdated.contentMarkdown,
+    );
+    expect(await kernel.proseTree.getLatestRevision(docId)).toEqual(revBefore);
+    expect(await kernel.proseTree.getDocumentById(owner.workspaceId, companionTaskId)).toBeNull();
+    expect(releases).toEqual([]);
+    expect(reindexed).toEqual([]);
+  });
+
+  test("staged overflow checks authorization before reading and skips inline ref scanning on authorized overflow", async () => {
+    const overBody = `${"x".repeat(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH)} att_01ARZ3NDEKTSV4RRFFQ69G5FA1`;
+    const overHash = sha256Hex(overBody);
+    const { service, kernel, reads, releases } = await setupStagedPush({
+      bodies: new Map([[overHash, overBody]]),
+    });
+    const restricted = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+    });
+    const hiddenDocId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const hiddenRes = await service.push(
+      restricted,
+      request("cli_auth_over", [
+        envelope("cli_auth_over", `doc:${hiddenDocId}`, {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: hiddenDocId,
+          payload: {
+            spaceId: DEFAULT_SPACE_IDS.inbox,
+            kind: "article",
+            title: "Hidden",
+            contentBlobSha256: overHash,
+            tags: [],
+            pinned: false,
+          },
+        }),
+      ]),
+    );
+    expect(hiddenRes.results[0]).toMatchObject({ status: "rejected", errorCode: "NOT_FOUND" });
+    expect(reads).toEqual([]);
+
+    const origGetAttachment = kernel.blob.getAttachmentById.bind(kernel.blob);
+    let blobRefLookups = 0;
+    kernel.blob.getAttachmentById = (wsId, attachmentId, options) => {
+      blobRefLookups += 1;
+      return origGetAttachment(wsId, attachmentId, options);
+    };
+    try {
+      const visibleDocId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+      const visRes = await service.push(
+        restricted,
+        request("cli_auth_over", [
+          envelope("cli_auth_over", `doc:${visibleDocId}`, {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: visibleDocId,
+            payload: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              title: "Visible overflow",
+              contentBlobSha256: overHash,
+              tags: [],
+              pinned: false,
+            },
+          }),
+        ]),
+      );
+      expect(visRes.results[0]).toMatchObject({ status: "rejected", errorCode: "VALIDATION_ERROR" });
+      expect(blobRefLookups).toBe(0);
+      expect(releases).toEqual([]);
+      expect(await kernel.proseTree.getDocumentById(restricted.workspaceId, visibleDocId)).toBeNull();
+    } finally {
+      kernel.blob.getAttachmentById = origGetAttachment;
+    }
+  });
+
+  test("daily redirect enforces inline tag scope even when incoming text is already included, updates group target tags, and rejects patch to missing space", async () => {
+    const { service, kernel } = await setupStagedPush({ bodies: new Map() });
+    const owner = makeOwnerPrincipal();
+    const dailyDate = "2026-12-22";
+    const canonicalDaily = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    await service.push(
+      owner,
+      request("cli_tag_seed", [
+        envelope("cli_tag_seed", `daily:${dailyDate}`, {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: canonicalDaily,
+          payload: {
+            spaceId: DEFAULT_SPACE_IDS.daily,
+            kind: "article",
+            dailyDate,
+            title: dailyDate,
+            tags: ["allowed"],
+            pinned: false,
+            contentMarkdown: "existing #secret note",
+          },
+        }),
+        envelope("cli_tag_seed", `doc:${canonicalDaily}`, {
+          op: "object.patch",
+          entityType: "document",
+          entityId: canonicalDaily,
+          patch: { removeTags: ["secret"] },
+        }),
+      ]),
+    );
+
+    const restricted = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.daily],
+      tagAllowlist: ["allowed"],
+    });
+    const localDaily = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const origGetDoc = kernel.proseTree.getDocumentById.bind(kernel.proseTree);
+    // Simulate a document whose stored tags omit an inline `#secret` marker already present in body text.
+    kernel.proseTree.getDocumentById = async (wsId, id) => {
+      const doc = await origGetDoc(wsId, id);
+      return doc && id === canonicalDaily ? { ...doc, tags: ["allowed"] } : doc;
+    };
+    let includesBypass;
+    try {
+      includesBypass = await service.push(
+        restricted,
+        request("cli_tag_attack", [
+          envelope("cli_tag_attack", `daily:${dailyDate}`, {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: localDaily,
+            payload: {
+              spaceId: DEFAULT_SPACE_IDS.daily,
+              kind: "article",
+              dailyDate,
+              title: dailyDate,
+              tags: ["allowed"],
+              pinned: false,
+              contentMarkdown: "#secret",
+            },
+          }),
+        ]),
+      );
+    } finally {
+      kernel.proseTree.getDocumentById = origGetDoc;
+    }
+    expect(includesBypass.results[0]).toMatchObject({ status: "rejected", errorCode: "FORBIDDEN" });
+
+    // Atomic group: patch moving doc to an existing space outside restricted token's scope marks target uncertain.
+    const moveRestricted = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.daily],
+    });
+    const localDailyOk = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const grpOk = await service.push(
+      moveRestricted,
+      request("cli_grp_daily_tag", [
+        envelope(
+          "cli_grp_daily_tag",
+          `daily:${dailyDate}`,
+          {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: localDailyOk,
+            payload: {
+              spaceId: DEFAULT_SPACE_IDS.daily,
+              kind: "article",
+              dailyDate,
+              title: dailyDate,
+              tags: ["extra"],
+              pinned: false,
+              contentMarkdown: "redirected",
+            },
+          },
+          { groupId: "grp_daily_tag" },
+        ),
+        envelope(
+          "cli_grp_daily_tag",
+          `doc:${canonicalDaily}`,
+          {
+            op: "object.patch",
+            entityType: "document",
+            entityId: canonicalDaily,
+            patch: { spaceId: DEFAULT_SPACE_IDS.inbox },
+          },
+          { groupId: "grp_daily_tag" },
+        ),
+      ]),
+    );
+    expect(grpOk.results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(grpOk.results[1]?.errorCode).toBe("NOT_FOUND");
+    const unchanged = await kernel.proseTree.getDocumentById(owner.workspaceId, canonicalDaily);
+    expect(unchanged?.tags).toEqual(["allowed", "secret"]);
+
+    // Verify recordPendingDocumentUpsertState updates canonical doc tags on redirect.
+    const groupCtx = createSyncGroupPrepareContext();
+    await recordPendingDocumentUpsertState(
+      kernel,
+      owner,
+      {
+        op: "object.upsert",
+        entityType: "document",
+        entityId: localDailyOk,
+        payload: {
+          spaceId: DEFAULT_SPACE_IDS.daily,
+          kind: "article",
+          dailyDate,
+          title: dailyDate,
+          tags: ["extra"],
+          pinned: false,
+          contentMarkdown: "redirected",
+        },
+      },
+      {
+        kind: "authorized",
+        targetDocId: canonicalDaily,
+        redirectTo: { clientEntityId: localDailyOk, canonicalEntityId: canonicalDaily, dailyDate },
+        nextTags: ["allowed", "secret", "extra"],
+      },
+      { kind: "none" },
+      groupCtx,
+    );
+    const pendingTarget = groupCtx.pendingDocumentTargets.get(canonicalDaily);
+    expect(pendingTarget).toMatchObject({ kind: "present", tags: ["allowed", "secret", "extra"] });
+  });
+
+  test("pushRaw rejects forged extra numeric field pushing raw compact JSON past 512 KiB and push rejects direct oversize requests", async () => {
+    const { service, kernel } = await setupStagedPush({ bodies: new Map() });
+    const owner = makeOwnerPrincipal();
+    const taskA = asTaskId(createClientDeterministicId(ID_PREFIXES.task));
+    const taskB = asTaskId(createClientDeterministicId(ID_PREFIXES.task));
+    const baseRaw = {
+      clientId: "cli_forged_wire",
+      mutations: [
+        envelope("cli_forged_wire", `tsk:${taskA}`, {
+          op: "object.upsert",
+          entityType: "task",
+          entityId: taskA,
+          payload: { spaceId: DEFAULT_SPACE_IDS.inbox, title: "A" },
+        }),
+        envelope("cli_forged_wire", `tsk:${taskB}`, {
+          op: "object.upsert",
+          entityType: "task",
+          entityId: taskB,
+          payload: { spaceId: DEFAULT_SPACE_IDS.inbox, title: "B" },
+        }),
+      ],
+    };
+    const forgedRaw = {
+      ...baseRaw,
+      extraPadding: "9".repeat(520 * 1024),
+    };
+    let rawErr: unknown = null;
+    try {
+      await service.pushRaw(owner, forgedRaw);
+    } catch (err) {
+      rawErr = err;
+    }
+    expect(rawErr).toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(await kernel.work.getTaskById(owner.workspaceId, taskA)).toBeNull();
+    expect(await kernel.work.getTaskById(owner.workspaceId, taskB)).toBeNull();
+
+    // Direct push ignores any forged extra 3rd argument and measures the request itself.
+    const bigDirect = request("cli_direct_over", [
+      envelope("cli_direct_over", `tsk:${taskA}`, {
+        op: "object.upsert",
+        entityType: "task",
+        entityId: taskA,
+        payload: { spaceId: DEFAULT_SPACE_IDS.inbox, title: "x".repeat(300 * 1024) },
+      }),
+      envelope("cli_direct_over", `tsk:${taskB}`, {
+        op: "object.upsert",
+        entityType: "task",
+        entityId: taskB,
+        payload: { spaceId: DEFAULT_SPACE_IDS.inbox, title: "y".repeat(300 * 1024) },
+      }),
+    ]);
+    let directErr: unknown = null;
+    try {
+      await (service.push as (p: Principal, r: SyncPushRequest, extra?: unknown) => Promise<unknown>)(
+        owner,
+        bigDirect,
+        { wireBytes: 0 },
+      );
+    } catch (err) {
+      directErr = err;
+    }
+    expect(directErr).toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(await kernel.work.getTaskById(owner.workspaceId, taskA)).toBeNull();
+    expect(await service.pushRaw(owner, "not-an-object").then(() => null, (e: unknown) => e)).toMatchObject({
+      code: "VALIDATION_ERROR",
+    });
   });
 });

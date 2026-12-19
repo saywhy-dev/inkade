@@ -1,5 +1,6 @@
 import {
   asOutlineNodeId,
+  assertDocumentContentMarkdownBudget,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
@@ -118,6 +119,21 @@ async function applyDailyRedirectContent(params: {
     { trustTier: canonicalDoc.trustTier },
   );
 
+  let nextArticleContent: string | undefined;
+  if (canonicalDoc.kind !== "outline") {
+    if (canonicalDoc.contentMarkdown.includes(incomingContent)) {
+      return { outlineNodeCreated: false };
+    }
+    nextArticleContent =
+      canonicalDoc.contentMarkdown.trim().length > 0
+        ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
+        : incomingContent;
+    assertDocumentContentMarkdownBudget(
+      nextArticleContent,
+      "Daily redirect document contentMarkdown",
+    );
+  }
+
   if (canonicalDoc.kind === "outline") {
     const redirectNodeId = asOutlineNodeId(
       `${ID_PREFIXES.outlineNode}_${sha256Hex(`daily-redirect:${opEntityId}`).slice(0, 26)}`,
@@ -141,13 +157,6 @@ async function applyDailyRedirectContent(params: {
     return { outlineNodeCreated: true };
   }
 
-  if (canonicalDoc.contentMarkdown.includes(incomingContent)) {
-    return { outlineNodeCreated: false };
-  }
-  const nextArticleContent =
-    canonicalDoc.contentMarkdown.trim().length > 0
-      ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
-      : incomingContent;
   return { nextArticleContent, outlineNodeCreated: false };
 }
 

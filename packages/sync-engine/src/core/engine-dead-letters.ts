@@ -1,16 +1,33 @@
 import {
   isPlainRecord,
+  resolveSyncOpMetadata,
   sha256Hex,
+  type OpenEntityType,
   type SyncMutationOp,
 } from "@inkade/core";
 import type { DeadLetterRecord, OutboxMutationRecord } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import { projectDocumentMarkdownToReplicaAndSearch } from "./conflict-resolution-helpers.ts";
+import { getSyncOpEntityId, SyncEngineOperationError } from "./engine-helpers.ts";
 import type { DiscardDeadLetterOptions, EngineRuntimeContext } from "./engine-types.ts";
 import {
   pruneDiscardedDailyAppendOptimistic,
   pruneDiscardedNonDailyOptimistic,
 } from "./rebase-replica.ts";
+
+export interface DiscardedMutationIdentity {
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly mutationId: string;
+}
+
+function toDiscardedIdentity(mutationId: string, op: SyncMutationOp): DiscardedMutationIdentity {
+  return {
+    entityType: resolveSyncOpMetadata(op).entityType,
+    entityId: getSyncOpEntityId(op),
+    mutationId,
+  };
+}
 
 async function pruneDiscardedOptimisticEntity(
   ctx: EngineRuntimeContext,
@@ -170,6 +187,12 @@ export async function retryDeadLetter(
     if (!target) {
       throw new Error(`Dead letter ${mutationId} not found`);
     }
+    if (target.errorCode === "PAYLOAD_TOO_LARGE") {
+      throw new SyncEngineOperationError(
+        "PAYLOAD_TOO_LARGE",
+        `Dead letter ${mutationId} exceeds sync protocol payload limits and cannot be retried verbatim`,
+      );
+    }
     const remainingDeadList = deadLetters.filter((d) => d.mutationId !== mutationId);
     const nowIso = ctx.nowIso();
 
@@ -223,7 +246,7 @@ export async function discardDeadLetter(
   ctx: EngineRuntimeContext,
   mutationId: string,
   options?: DiscardDeadLetterOptions,
-): Promise<void> {
+): Promise<readonly DiscardedMutationIdentity[]> {
   const dependentAction = options?.dependentAction ?? "drop";
   const discardedOutcome = await ctx.serializeOutboxOp(async () => {
     const deadLetters = await ctx.outboxStore.listDeadLetters();
@@ -234,6 +257,9 @@ export async function discardDeadLetter(
     const remainingDeadList = deadLetters.filter((d) => d.mutationId !== mutationId);
     const nowIso = ctx.nowIso();
     const discardedOps: SyncMutationOp[] = [target.op];
+    const discardedIdentities: DiscardedMutationIdentity[] = [
+      toDiscardedIdentity(target.mutationId, target.op),
+    ];
 
     await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       await tx.deleteDeadLetter(mutationId);
@@ -251,6 +277,7 @@ export async function discardDeadLetter(
             await tx.deleteMutation(m.mutationId);
             deletedIds.add(m.mutationId);
             discardedOps.push(m.op);
+            discardedIdentities.push(toDiscardedIdentity(m.mutationId, m.op));
           }
         }
         await stripDeletedMutationRefsInTx(tx, all, deletedIds, nowIso);
@@ -281,13 +308,16 @@ export async function discardDeadLetter(
         }
       }
     });
-    return { target, discardedOps };
+    return { target, discardedOps, discardedIdentities };
   });
 
+  let discardedIdentities: readonly DiscardedMutationIdentity[] = [];
   if (discardedOutcome) {
     await scheduleChecksumRepairForDiscardedMutations(ctx, discardedOutcome.discardedOps);
+    discardedIdentities = discardedOutcome.discardedIdentities;
   }
   await ctx.refreshState();
+  return discardedIdentities;
 }
 
 export async function listBlockedMutations(
@@ -397,7 +427,7 @@ export async function retryBlockedMutation(
 export async function discardBlockedMutation(
   ctx: EngineRuntimeContext,
   mutationId: string,
-): Promise<void> {
+): Promise<readonly DiscardedMutationIdentity[]> {
   const discarded = await ctx.serializeOutboxOp(async () => {
     const deadLetters = await ctx.outboxStore.listDeadLetters();
     const nowIso = ctx.nowIso();
@@ -423,18 +453,23 @@ export async function discardBlockedMutation(
 
       const deletedIds = new Set<string>([mutationId]);
       const discardedOps: SyncMutationOp[] = [target.op];
+      const discardedIdentities: DiscardedMutationIdentity[] = [
+        toDiscardedIdentity(target.mutationId, target.op),
+      ];
       for (const m of survivors) {
         if (!affectedIds.has(m.mutationId) || m.status !== "blocked_by_dependency") continue;
         if (!stillBlocked.has(m.mutationId)) {
           await tx.deleteMutation(m.mutationId);
           deletedIds.add(m.mutationId);
           discardedOps.push(m.op);
+          discardedIdentities.push(toDiscardedIdentity(m.mutationId, m.op));
         }
       }
       await stripDeletedMutationRefsInTx(tx, survivors, deletedIds, nowIso);
-      return { target, discardedOps };
+      return { target, discardedOps, discardedIdentities };
     });
   });
+  let discardedIdentities: readonly DiscardedMutationIdentity[] = [];
   if (discarded) {
     await scheduleChecksumRepairForDiscardedMutations(ctx, discarded.discardedOps);
     await ctx.recordDiagnostic(
@@ -448,8 +483,10 @@ export async function discardBlockedMutation(
             : discarded.target.op.entityId,
       },
     );
+    discardedIdentities = discarded.discardedIdentities;
   }
   await ctx.refreshState();
+  return discardedIdentities;
 }
 
 export async function rollbackMergeReview(

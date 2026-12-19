@@ -60,6 +60,15 @@ describe("release behavior evidence", () => {
     expect(report.evidenceSha256).toMatch(/^[0-9a-f]{64}$/);
     if (!Array.isArray(report.cases)) throw new Error("Missing release cases");
     const cases = report.cases.map(record);
+    const content = cases.find((item) => item.id === "#11");
+    expect(content?.evidence).toMatchObject({
+      control: true,
+      checks: {
+        inlineAtLimit: true, stagedAtLimit: true, multibyteReadBack: true,
+        inlineRejected: true, inlineAbsent: true, stagedRejected: true, stagedAbsent: true,
+      },
+    });
+    expect(content?.status).toBe(report.stable ? "PASS" : "BLOCKED");
     const lifecycle = cases.find((item) => item.id === "R5");
     const evidenceR5 = record(lifecycle?.evidence);
     expect(typeof record(evidenceR5.checks).completeIsolated).toBe("boolean");

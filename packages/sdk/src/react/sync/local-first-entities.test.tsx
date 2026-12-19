@@ -3626,6 +3626,230 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     ).toBe(true);
   });
 
+  test("ordinary 120-task scheduling keeps independent IDs instead of manufacturing an atomic group", async () => {
+    const namespace = "sdk_independent_schedule";
+    const replicaStore = new MemoryReplicaStore(namespace);
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    const { engine, outboxStore } = createOfflineEngineWithOutbox(namespace, replicaStore);
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:9996",
+      fetch: () => Promise.reject(new Error("offline schedule must not call REST")),
+    });
+    const qc = makeQueryClient();
+    const tasks = Array.from({ length: 120 }, (_, i) => makeTestTask({
+      id: asTaskId("tsk_plan_" + i), version: 1, scheduledDate: null,
+    }));
+    for (const task of tasks) qc.setQueryData(inkadeQueryKeys.task(task.id), task);
+    function Probe({ ready }: { readonly ready: (hook: ReturnType<typeof useLocalFirstTaskMutations>) => void }) {
+      ready(useLocalFirstTaskMutations());
+      return null;
+    }
+    const hook = await mountHook<ReturnType<typeof useLocalFirstTaskMutations>>((onReady) => (
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={client}>
+          <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+            <Probe ready={onReady} />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>
+    ));
+    const taskIds = tasks.map(({ id }) => id);
+    const scheduledDate = "2026-12-25";
+    await act(async () => {
+      const result = await hook.batchUpdate.mutateAsync({ input: { taskIds, scheduledDate } });
+      const rows = await outboxStore.listMutations();
+      expect(new Set(result.mutationIds).size).toBe(120);
+      expect(rows.map((row) => row.mutationId)).toEqual([...result.mutationIds]);
+      expect(rows.map(({ op }) => {
+        if (op.op !== "object.patch" || op.entityType !== "task") throw new Error("Expected task patch");
+        return [op.entityId, op.patch.scheduledDate];
+      })).toEqual(taskIds.map((id) => [id, scheduledDate]));
+      expect(result.updated.map((task) => [task.id, task.scheduledDate])).toEqual(taskIds.map((id) => [id, scheduledDate]));
+      expect(rows.filter((row) => row.groupId).length).toBe(0);
+      expect(result.settlements).toHaveLength(120);
+      expect(result.settlements.every((s) => s.status === "saved_locally")).toBe(true);
+    });
+  });
+
+  test("120-task scheduling settles independently with partial failure isolation, follow-up edits, explicit atomic group, and empty groupId rejection", async () => {
+    const replicaStore = new MemoryReplicaStore("sdk_120_real_sync");
+    const outboxStore = new MemoryOutboxStore("sdk_120_real_sync");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    const failedTaskId = asTaskId("tsk_real_120_7");
+    const sentBatches: number[] = [];
+    const transport: SyncTransport = {
+      pull: () =>
+        Promise.resolve({
+          protocolVersion: 3,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          workspaceSchemaVersion: 1,
+          serverInstanceId: "srv_test_1",
+          syncEpoch: "epoch_1",
+          serverCurrentSeq: 20,
+          scopeHash: "scope_1",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 20,
+        }),
+      push: (req) => {
+        sentBatches.push(req.mutations.length);
+        return Promise.resolve({
+          protocolVersion: 3,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          syncEpoch: "epoch_1",
+          serverCurrentSeq: 20,
+          results: req.mutations.map((m) =>
+            m.op.op === "object.patch" && m.op.entityType === "task" && m.op.entityId === failedTaskId
+              ? { mutationId: m.mutationId, status: "rejected" as const, errorCode: "FORBIDDEN", errorMessage: "denied" }
+              : { mutationId: m.mutationId, status: "applied" as const, newVersion: 2 },
+          ),
+        });
+      },
+      checksums: () =>
+        Promise.resolve({ syncEpoch: "epoch_1", serverCurrentSeq: 20, stale: false, buckets: [] }),
+      uploadBlobChunk: () => Promise.reject(new Error("unused")),
+      getOversizeEntity: () => Promise.reject(new Error("unused")),
+      uploadAttachment: () => Promise.reject(new Error("unused")),
+    };
+    const engine = new SyncEngine({
+      namespace: "sdk_120_real_sync",
+      replicaStore,
+      outboxStore,
+      initialOnline: false,
+      localDebounceMs: 0,
+      checksumCooldownMs: 10_000_000,
+      transport,
+    });
+    await engine.start();
+    const origGroup = engine.enqueueMutationGroupWithProjection.bind(engine);
+    let groupCalls = 0;
+    engine.enqueueMutationGroupWithProjection = (input) => {
+      groupCalls += 1;
+      return origGroup(input);
+    };
+    const qc = makeQueryClient();
+    const tasks = Array.from({ length: 120 }, (_, i) =>
+      makeTestTask({ id: asTaskId(`tsk_real_120_${i}`), version: 1, scheduledDate: null }),
+    );
+    for (const task of tasks) qc.setQueryData(inkadeQueryKeys.task(task.id), task);
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:9996",
+      fetch: () => Promise.reject(new Error("offline schedule must not call REST")),
+    });
+    function Probe({ ready }: { readonly ready: (hook: ReturnType<typeof useLocalFirstTaskMutations>) => void }) {
+      ready(useLocalFirstTaskMutations());
+      return null;
+    }
+    const hook = await mountHook<ReturnType<typeof useLocalFirstTaskMutations>>((onReady) => (
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={client}>
+          <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+            <Probe ready={onReady} />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>
+    ));
+    try {
+      let mutIds: readonly string[] = [];
+      await act(async () => {
+        const res = await hook.batchUpdate.mutateAsync({
+          input: { taskIds: tasks.map((t) => t.id), scheduledDate: "2026-12-26" },
+        });
+        mutIds = res.mutationIds;
+        expect(groupCalls).toBe(1);
+        expect(res.settlements.every((s) => s.status === "saved_locally")).toBe(true);
+      });
+
+      engine.setOnline(true);
+      await engine.syncNow();
+      expect(sentBatches).toEqual([100, 20]);
+      const deadLetters = await outboxStore.listDeadLetters();
+      expect(deadLetters).toHaveLength(1);
+      expect(deadLetters[0]?.op.op === "object.patch" && deadLetters[0].op.entityId === failedTaskId).toBe(true);
+      expect(
+        await engine.getMutationSettlement({
+          entityType: "task",
+          entityId: failedTaskId,
+          mutationId: mutIds[7]!,
+        }),
+      ).toMatchObject({ status: "rejected", errorCode: "FORBIDDEN" });
+      expect(
+        await engine.getMutationSettlement({
+          entityType: "task",
+          entityId: tasks[0]!.id,
+          mutationId: mutIds[0]!,
+        }),
+      ).toMatchObject({ status: "applied", outcome: "applied", serverVersion: 2 });
+
+      // Follow-up edit on succeeded task syncs cleanly.
+      await act(async () => {
+        const followUp = await hook.update.mutateAsync({
+          taskId: tasks[0]!.id,
+          patch: { title: "edited after batch" },
+        });
+        expect(followUp.mutationId).not.toBeNull();
+      });
+      await engine.syncNow();
+      expect(await outboxStore.listMutations()).toEqual([]);
+
+      // Explicit groupId keeps atomic grouping intact; empty groupId throws.
+      await act(async () => {
+        const atomic = await hook.batchUpdate.mutateAsync({
+          input: { taskIds: [tasks[1]!.id, tasks[2]!.id], scheduledDate: "2026-12-27" },
+          groupId: "grp_explicit_tasks",
+        });
+        const rows = await outboxStore.listMutations();
+        expect(rows.every((r) => r.groupId === "grp_explicit_tasks")).toBe(true);
+        expect(atomic.mutationIds).toHaveLength(2);
+      });
+      for (const badGroupId of ["", " grp_pad", "grp_pad ", "g".repeat(129)]) {
+        const badGroupErr = await hook.batchUpdate
+          .mutateAsync({
+            input: { taskIds: [tasks[3]!.id], scheduledDate: "2026-12-28" },
+            groupId: badGroupId,
+          })
+          .then(() => null, (err: unknown) => err);
+        expect(badGroupErr).toBeInstanceOf(Error);
+      }
+
+      // Empty batchUpdate skips enqueue and replica scans cleanly.
+      const prevGroupCalls = groupCalls;
+      let replicaListCalls = 0;
+      const origList = replicaStore.listEntities.bind(replicaStore);
+      replicaStore.listEntities = (type, filter) => {
+        replicaListCalls += 1;
+        return origList(type, filter);
+      };
+      try {
+        const emptyRes = await hook.batchUpdate.mutateAsync({
+          input: { taskIds: [], scheduledDate: "2026-12-28" },
+        });
+        expect(emptyRes.mutationIds).toEqual([]);
+        expect(groupCalls).toBe(prevGroupCalls);
+        expect(replicaListCalls).toBe(0);
+      } finally {
+        replicaStore.listEntities = origList;
+      }
+      // Missing task ID with no optimistic entries must not overwrite a cached task list.
+      const cachedListKey = inkadeQueryKeys.tasks({ includeCompleted: true });
+      const sentinel = [tasks[0]!];
+      qc.setQueryData(cachedListKey, sentinel);
+      try {
+        const missingRes = await hook.batchUpdate.mutateAsync({
+          input: { taskIds: [asTaskId("tsk_nonexistent_opt")], scheduledDate: "2026-12-28" },
+        });
+        expect(missingRes.updated).toEqual([]);
+        expect(qc.getQueryData(cachedListKey)).toBe(sentinel);
+      } finally {
+        qc.removeQueries({ queryKey: cachedListKey, exact: true });
+        engine.enqueueMutationGroupWithProjection = origGroup;
+      }
+    } finally {
+      await engine.stop();
+    }
+  });
+
   test("recurring task completion & batchUpdate run syncNow() non-blockingly and Sync enqueue failures roll back caches", async () => {
     const replicaStore = new MemoryReplicaStore("sdk_recur_nonblock");
     await replicaStore.putMeta(makeBootstrappedMeta());

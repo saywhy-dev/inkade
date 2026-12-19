@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import {
   InkadeError,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_BLOB_MAX_CHUNKS,
   syncBlobChunkParamsSchema,
   syncChecksumsRequestSchema,
   syncOversizeEntityParamsSchema,
@@ -23,11 +24,16 @@ import {
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   contractJson,
+  parseContractJsonValue,
   v1Subpath,
   validateContractJson,
   validateContractParam,
 } from "../contract-route.ts";
-import { readRequestBytesWithLimit } from "../http-body-limit.ts";
+import {
+  DEFAULT_JSON_BODY_MAX_BYTES,
+  readRequestBytesWithLimit,
+} from "../http-body-limit.ts";
+import { parseJsonBodyOrThrow } from "../http-io.ts";
 
 export function registerSyncRoutes(
   router: Hono<InkadeAppEnv>,
@@ -35,9 +41,12 @@ export function registerSyncRoutes(
 ): void {
   router.post(
     v1Subpath(POST_SYNC_PUSH_ENDPOINT),
-    validateContractJson(POST_SYNC_PUSH_ENDPOINT, syncPushRequestSchema),
     async (c) => {
-      const result = await services.syncPush.push(c.get("principal"), c.req.valid("json"));
+      // Stream under the 3 MiB HTTP cap and let `pushRaw` measure compact JSON on the raw parsed
+      // value so Zod defaults/trimming/stripping cannot misclassify boundary or extra-field bodies.
+      const rawBody = await parseJsonBodyOrThrow<unknown>(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
+      parseContractJsonValue(POST_SYNC_PUSH_ENDPOINT, syncPushRequestSchema, rawBody);
+      const result = await services.syncPush.pushRaw(c.get("principal"), rawBody);
       return contractJson(c, POST_SYNC_PUSH_ENDPOINT, result);
     },
   );
@@ -75,7 +84,7 @@ export function registerSyncRoutes(
       const rawTotal =
         c.req.query("totalChunks") ?? c.req.header("x-inkade-total-chunks") ?? "1";
       const totalChunks = Number.parseInt(rawTotal, 10);
-      if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 4096) {
+      if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > SYNC_BLOB_MAX_CHUNKS) {
         throw new InkadeError("VALIDATION_ERROR", "Invalid totalChunks parameter");
       }
 

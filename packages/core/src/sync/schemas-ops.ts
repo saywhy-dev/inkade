@@ -106,6 +106,7 @@ import {
   updateWorkflowStateInputSchema,
 } from "../types/workflow.ts";
 import { isPlainRecord } from "../utils/object.ts";
+import { OUTLINE_BATCH_MAX_OPS } from "./budgets.ts";
 import { addProtectedServerFieldIssues } from "./protected-fields.ts";
 
 export const syncEntityTypeSchema = z
@@ -772,7 +773,7 @@ const outlineBatchOpSchema = z
     entityId: documentIdSchema,
     dailyDate: dailyDateSchema.optional(),
     baseVersion: z.number().int().min(0).optional(),
-    operations: z.array(syncOutlineBatchOperationSchema).min(1).max(500),
+    operations: z.array(syncOutlineBatchOperationSchema).min(1).max(OUTLINE_BATCH_MAX_OPS),
   })
   .strict();
 

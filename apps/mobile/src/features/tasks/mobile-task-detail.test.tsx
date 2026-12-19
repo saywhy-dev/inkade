@@ -18,6 +18,7 @@ import {
 } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { hydrateQueryClientFromReplica } from "@inkade/sdk/react";
 import React, { act } from "react";
 import { computeNextWeekIsoDate } from "./task-helpers.ts";
 import { ensureRnModuleMocks, setMockRouteParams } from "../../test-utils/rn-module-mocks.ts";
@@ -641,8 +642,23 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     expect(createdSubtask.parentTaskId).toBe(parentTask.id);
     expect(createdSubtask.title).toBe("Verify edge case");
 
-    // Wait until both the newly created subtask and the existing subtask (with an enabled
-    // checkbox) are committed in the same rendered UI after cache refresh settles.
+    // Replay a coalesced parent + child delta after the server has returned both rows.
+    const childrenKey = inkadeQueryKeys.taskSubtasks(parentTask.id);
+    const childIds = () => screen.queryClient.getQueryData<readonly TaskRecord[]>(childrenKey)?.map((t) => t.id);
+    await screen.waitFor(() => {
+      const ids = childIds();
+      return ids?.includes(existingSubtask.id) && ids.includes(createdSubtask.id);
+    });
+    await act(async () => {
+      await hydrateQueryClientFromReplica(screen.queryClient, screen.replicaStore, {
+        online: true,
+        hasPendingOutbox: true,
+        delta: { upserts: [parentTask, createdSubtask].map((task) => ({ entityType: "task", entityId: task.id })) },
+      });
+    });
+    expect(childIds()).toContain(existingSubtask.id);
+    expect(childIds()).toContain(createdSubtask.id);
+
     const existingSubCheck = await screen.waitFor(() => {
       const newRow = screen.queryByTestId(`task-detail-subtask-row-${createdSubtask.id}`);
       const prevRow = screen.queryByTestId(`task-detail-subtask-row-${existingSubtask.id}`);

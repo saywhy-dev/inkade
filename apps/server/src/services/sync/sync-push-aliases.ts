@@ -3,7 +3,6 @@ import {
   isInkadeError,
   resolveSyncOpMetadata,
   type InkadeErrorCode,
-  type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPushErrorCode,
   type SyncPushMutationResult,
@@ -24,12 +23,6 @@ export class GroupRollbackSignal extends Error {
   }
 }
 
-export interface PushExecutionUnit {
-  readonly kind: "single" | "group";
-  readonly groupId?: string | undefined;
-  readonly slots: readonly { readonly index: number; readonly envelope: SyncMutationEnvelope }[];
-}
-
 export function buildScopedIdempotencyClientKey(principal: Principal, clientId: string): string {
   const actorKey = resolvePrincipalActorKey(principal);
   const scopeHash = computeScopeHash(principal.scope);
@@ -42,33 +35,6 @@ export function buildClientAliasKey(principal: Principal, clientId: string): Syn
     deviceClientId: clientId,
     scopeHash: computeScopeHash(principal.scope),
   };
-}
-
-export function partitionMutationsIntoUnits(
-  mutations: readonly SyncMutationEnvelope[],
-): PushExecutionUnit[] {
-  const units: PushExecutionUnit[] = [];
-  const groupUnitById = new Map<
-    string,
-    { index: number; envelope: SyncMutationEnvelope }[]
-  >();
-
-  for (let index = 0; index < mutations.length; index += 1) {
-    const envelope = mutations[index]!;
-    const groupId = envelope.groupId?.trim();
-    if (!groupId) {
-      units.push({ kind: "single", slots: [{ index, envelope }] });
-      continue;
-    }
-    let bucket = groupUnitById.get(groupId);
-    if (!bucket) {
-      bucket = [];
-      groupUnitById.set(groupId, bucket);
-      units.push({ kind: "group", groupId, slots: bucket });
-    }
-    bucket.push({ index, envelope });
-  }
-  return units;
 }
 
 export function extractOpEntityId(op: SyncMutationOp): string {

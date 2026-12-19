@@ -1,8 +1,10 @@
 import {
   asDocumentId,
+  encodeUtf8,
+  isPlainRecord,
+  projectSyncOpForWire,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
-  SYNC_OVERSIZE_ENTITY_BYTES,
   type SyncMutationEnvelope,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
@@ -14,8 +16,7 @@ import {
   isTokenRevokedError,
 } from "./engine-helpers.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
-import { toSyncMutationEnvelope, utf8ByteLength } from "./partitioner.ts";
-import { utf8Encode } from "./utf8.ts";
+import { toSyncMutationEnvelope } from "./partitioner.ts";
 
 async function uploadContentChunks(
   ctx: EngineRuntimeContext,
@@ -33,81 +34,165 @@ async function uploadContentChunks(
   }
 }
 
+/**
+ * Projects a frozen push batch onto wire envelopes using core's single pure wire projection.
+ * Staged-body deduplication is strictly scoped to this single POST so subsequent POSTs always
+ * re-upload after a prior commit released or lost its staged generation.
+ */
 export async function prepareWireEnvelopes(
   ctx: EngineRuntimeContext,
   batch: readonly OutboxMutationRecord[],
-  uploadedBlobShas?: Set<string>,
 ): Promise<SyncMutationEnvelope[]> {
+  const uploadedInThisPost = new Set<string>();
+  const encodedByMarkdown = new Map<string, { readonly sha256: string; readonly bytes: Uint8Array }>();
   const envelopes: SyncMutationEnvelope[] = [];
   for (const record of batch) {
-    const op = record.op;
-    if (op.op === "prose.patch" && op.contentMarkdown !== undefined) {
-      const rawBytes = utf8Encode(op.contentMarkdown);
-      if (rawBytes.byteLength > SYNC_OVERSIZE_ENTITY_BYTES) {
-        const sha256 = op.contentSha256 ?? sha256Hex(rawBytes);
-        if (!uploadedBlobShas?.has(sha256)) {
-          await uploadContentChunks(ctx, sha256, rawBytes);
-          uploadedBlobShas?.add(sha256);
-        }
-        envelopes.push({
-          ...toSyncMutationEnvelope(record),
-          op: {
-            op: "prose.patch",
-            documentId: op.documentId,
-            baseVersion: op.baseVersion,
-            baseContentSha256: op.baseContentSha256,
-            contentBlobSha256: sha256,
-            contentSha256: sha256,
-            referencedAttachmentIds: op.referencedAttachmentIds,
-          },
-        });
-        continue;
+    const resolved: { entry: { readonly sha256: string; readonly bytes: Uint8Array } | null } = {
+      entry: null,
+    };
+    const projected = projectSyncOpForWire(record.op, (markdown) => {
+      let cached = encodedByMarkdown.get(markdown);
+      if (!cached) {
+        const bytes = encodeUtf8(markdown);
+        cached = { sha256: sha256Hex(bytes), bytes };
+        encodedByMarkdown.set(markdown, cached);
       }
-    } else if (
-      op.op === "object.upsert" &&
-      op.entityType === "document" &&
-      op.payload.contentMarkdown !== undefined &&
-      utf8ByteLength(op.payload.contentMarkdown) > SYNC_OVERSIZE_ENTITY_BYTES
-    ) {
-      const rawBytes = utf8Encode(op.payload.contentMarkdown);
-      const sha256 = sha256Hex(rawBytes);
-      if (!uploadedBlobShas?.has(sha256)) {
-        await uploadContentChunks(ctx, sha256, rawBytes);
-        uploadedBlobShas?.add(sha256);
+      resolved.entry = cached;
+      return cached.sha256;
+    });
+    if (projected.stagedMarkdown !== null && resolved.entry !== null) {
+      const { sha256, bytes } = resolved.entry;
+      if (!uploadedInThisPost.has(sha256)) {
+        await uploadContentChunks(ctx, sha256, bytes);
+        uploadedInThisPost.add(sha256);
       }
-      const { contentMarkdown: _omitted, ...restPayload } = op.payload;
-      envelopes.push({
-        ...toSyncMutationEnvelope(record),
-        op: {
-          ...op,
-          payload: {
-            ...restPayload,
-            contentBlobSha256: sha256,
-          },
-        },
-      });
-      continue;
     }
-    envelopes.push(toSyncMutationEnvelope(record));
+    envelopes.push(toSyncMutationEnvelope({ ...record, op: projected.op }));
   }
   return envelopes;
+}
+
+function deepEqualValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!deepEqualValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (!isPlainRecord(a) || !isPlainRecord(b)) return false;
+  const protoA: unknown = Object.getPrototypeOf(a);
+  const protoB: unknown = Object.getPrototypeOf(b);
+  if (protoA !== protoB || (protoA !== Object.prototype && protoA !== null)) return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (!deepEqualValue(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+function sameDependsOn(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameOptionalId(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  if (a === b) return true;
+  return (a === null || a === undefined) && (b === null || b === undefined);
+}
+
+/**
+ * Verifies a live outbox row still matches a previously selected or frozen mutation across
+ * status, full envelope metadata, `dependsOn`, and deep operation payload (immune to same-ms edits).
+ */
+export function matchesFrozenMutationRecord(
+  current: OutboxMutationRecord,
+  expected: OutboxMutationRecord,
+): boolean {
+  return (
+    current.status === expected.status &&
+    current.clientId === expected.clientId &&
+    current.clientSeq === expected.clientSeq &&
+    current.partitionKey === expected.partitionKey &&
+    sameOptionalId(current.groupId, expected.groupId) &&
+    sameOptionalId(current.derivedFromMutationId, expected.derivedFromMutationId) &&
+    current.createdAt === expected.createdAt &&
+    current.updatedAt === expected.updatedAt &&
+    sameDependsOn(current.dependsOn, expected.dependsOn) &&
+    deepEqualValue(current.op, expected.op)
+  );
+}
+
+function isSelectionStillValid(
+  batch: readonly OutboxMutationRecord[],
+  all: readonly OutboxMutationRecord[],
+  byId: ReadonlyMap<string, OutboxMutationRecord>,
+  nowMs: number,
+): boolean {
+  const targetIds = new Set(batch.map((m) => m.mutationId));
+  const batchGroups = new Set<string>();
+  const batchPartitionsMinSeq = new Map<string, number>();
+
+  for (const orig of batch) {
+    const current = byId.get(orig.mutationId);
+    if (!current) return false;
+    if (
+      current.status !== "pending" ||
+      current.nextRetryAt > nowMs ||
+      !matchesFrozenMutationRecord(current, orig)
+    ) {
+      return false;
+    }
+    if (current.groupId) {
+      batchGroups.add(current.groupId);
+    }
+    const prevMin = batchPartitionsMinSeq.get(current.partitionKey);
+    if (prevMin === undefined || current.clientSeq < prevMin) {
+      batchPartitionsMinSeq.set(current.partitionKey, current.clientSeq);
+    }
+  }
+
+  for (const row of all) {
+    if (targetIds.has(row.mutationId)) continue;
+    if (row.groupId && batchGroups.has(row.groupId)) return false;
+    const minSeq = batchPartitionsMinSeq.get(row.partitionKey);
+    if (minSeq !== undefined && row.clientSeq < minSeq) return false;
+  }
+  return true;
 }
 
 export async function markBatchInFlight(
   ctx: EngineRuntimeContext,
   batch: readonly OutboxMutationRecord[],
 ): Promise<OutboxMutationRecord[]> {
+  if (batch.length === 0) return [];
   const frozen: OutboxMutationRecord[] = [];
-  const nowIso = ctx.nowIso();
-  const targetIds = new Set(batch.map((m) => m.mutationId));
+  const nowMs = ctx.now();
+  const nowIso = new Date(nowMs).toISOString();
 
   await ctx.serializeOutboxOp(async () => {
     await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const byId = new Map(all.map((m) => [m.mutationId, m]));
+      if (!isSelectionStillValid(batch, all, byId, nowMs)) {
+        return;
+      }
       for (const orig of batch) {
-        if (!targetIds.has(orig.mutationId)) continue;
-        const m = byId.get(orig.mutationId) ?? orig;
+        const m = byId.get(orig.mutationId);
+        if (!m) return;
         let sentContentSnapshot = m.sentContentSnapshot ?? null;
         if (m.op.op === "prose.patch") {
           sentContentSnapshot = m.op.contentMarkdown ?? m.sentContentSnapshot ?? "";
@@ -126,7 +211,9 @@ export async function markBatchInFlight(
     });
   });
 
-  await ctx.refreshState();
+  if (frozen.length > 0) {
+    await ctx.refreshState();
+  }
   return frozen;
 }
 

@@ -1098,8 +1098,9 @@ describe("apps/mobile thin-shell core logic", () => {
                   {
                     mutationId: "m_sql_tail",
                     status: "applied",
-                    entityType: "outline_node",
+                    entityType: "document",
                     entityId: "nod_tail",
+                    canonicalEntityId: "doc_sql_daily",
                     newVersion: 1,
                     syncSeq: 2,
                   },
@@ -1194,6 +1195,11 @@ describe("apps/mobile thin-shell core logic", () => {
     phase = "403_first";
     httpTransport.resetFetchStatus("idle");
     await engine.resumeAfterRelogin();
+    const clip = { entityType: "document", entityId: "doc_sql_dead", mutationId: "m_sql_dead" } as const;
+    expect(await engine.getMutationSettlement(clip)).toMatchObject({ status: "rejected", errorCode: "FORBIDDEN" });
+    expect(await engine.getMutationSettlement({
+      entityType: "document", entityId: "daily:2026-12-01", mutationId: "m_sql_tail",
+    })).toMatchObject({ status: "applied", canonicalEntityId: "doc_sql_daily", serverVersion: 1 });
     expect(await stores.outboxStore.listMutations()).toHaveLength(0);
     const deadLetters = await stores.outboxStore.listDeadLetters();
     expect(deadLetters).toHaveLength(1);
@@ -1202,6 +1208,7 @@ describe("apps/mobile thin-shell core logic", () => {
     phase = "200";
     await engine.retryDeadLetter("m_sql_dead");
     await engine.syncNow();
+    expect(await engine.getMutationSettlement(clip)).toMatchObject({ status: "applied", serverVersion: 1 });
     expect(await stores.outboxStore.listMutations()).toHaveLength(0);
     expect(await stores.outboxStore.listDeadLetters()).toHaveLength(0);
 
@@ -1224,6 +1231,9 @@ describe("apps/mobile thin-shell core logic", () => {
       retryable: false,
     });
     await engine.discardDeadLetter("m_sql_discard");
+    expect(await engine.getMutationSettlement({
+      entityType: "document", entityId: "daily:2026-12-01", mutationId: "m_sql_discard",
+    })).toMatchObject({ status: "discarded", reason: "explicit_discard" });
     expect(await stores.outboxStore.listDeadLetters()).toHaveLength(0);
     await engine.stop();
   });

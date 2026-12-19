@@ -1,4 +1,5 @@
 import {
+  assertDocumentContentMarkdownBudget,
   createNormalizedTextIndex,
   InkadeError,
   matchHighlightAnchorContextualWithIndex,
@@ -283,6 +284,10 @@ export async function handleDocumentUpdateContent(
     };
   }
 
+  assertDocumentContentMarkdownBudget(
+    mergeRes.mergedMarkdown,
+    "Merged document contentMarkdown",
+  );
   const preMergeServerRevision = await deps.kernel.proseTree.getLatestRevision(serverDoc.id);
   assertNewInlineTagsAllowed(
     principal,

@@ -198,6 +198,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     tests: [
       "packages/sync-engine/src/core/partitioner-depgraph.test.ts",
       "packages/sync-engine/src/core/wave0-sync.test.ts",
+      "packages/sync-engine/src/core/settlement-budgets.test.ts",
     ],
     minKillRatePct: 85, tier: "core",
     sampleLimit: 60,
@@ -207,6 +208,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     tests: [
       "packages/sync-engine/src/core/partitioner-depgraph.test.ts",
       "packages/sync-engine/src/core/wave0-sync.test.ts",
+      "packages/sync-engine/src/core/settlement-budgets.test.ts",
     ],
     minKillRatePct: 85, tier: "core",
     sampleLimit: 60,
@@ -801,8 +803,8 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/sync-engine/src/core/engine-lifecycle.ts", tests: ["packages/sync-engine/src/core/engine-lifecycle-unit.test.ts", ...V33_SE_ENGINE_TESTS], minKillRatePct: 80, tier: "core", sampleLimit: 40 },
   { file: "packages/sync-engine/src/core/engine-pull-apply.ts", tests: V33_SE_ENGINE_TESTS, minKillRatePct: 37, tier: "core", sampleLimit: 8 },
   { file: "packages/sync-engine/src/core/engine-pull-phase.ts", tests: V33_SE_ENGINE_TESTS, minKillRatePct: 62, tier: "core", sampleLimit: 8 },
-  { file: "packages/sync-engine/src/core/engine-push-phase.ts", tests: ["packages/sync-engine/src/core/engine.test.ts", "packages/sync-engine/src/core/engine-v3-semantics.test.ts", "packages/sync-engine/src/core/engine-protocol-invariants.test.ts"], minKillRatePct: 55, tier: "core" },
-  { file: "packages/sync-engine/src/core/engine-push-wire.ts", tests: ["packages/sync-engine/src/core/engine-unit.test.ts", ...V33_SE_ENGINE_TESTS, "packages/sync-engine/src/core/attachment-eviction.test.ts"], minKillRatePct: 80, tier: "core" },
+  { file: "packages/sync-engine/src/core/engine-push-phase.ts", tests: ["packages/sync-engine/src/core/engine.test.ts", "packages/sync-engine/src/core/engine-v3-semantics.test.ts", "packages/sync-engine/src/core/engine-protocol-invariants.test.ts", "packages/sync-engine/src/core/settlement-budgets.test.ts"], minKillRatePct: 55, tier: "core" },
+  { file: "packages/sync-engine/src/core/engine-push-wire.ts", tests: ["packages/sync-engine/src/core/engine-unit.test.ts", ...V33_SE_ENGINE_TESTS, "packages/sync-engine/src/core/attachment-eviction.test.ts", "packages/sync-engine/src/core/settlement-budgets.test.ts"], minKillRatePct: 80, tier: "core" },
   { file: "packages/sync-engine/src/core/engine.ts", tests: ["packages/sync-engine/src/core/engine-unit.test.ts"], minKillRatePct: 80, tier: "core" },
   { file: "packages/sync-engine/src/core/memory-outbox-store.ts", tests: ["packages/sync-engine/src/core/engine.test.ts", "packages/sync-engine/src/core/engine-v3-semantics.test.ts", "packages/sync-engine/src/core/outbox-summaries-retention.test.ts"], minKillRatePct: 49, tier: "core", sampleLimit: 8 },
   { file: "packages/sync-engine/src/core/memory-replica-store.ts", tests: ["packages/sync-engine/src/core/engine.test.ts", "packages/sync-engine/src/core/engine-v3-semantics.test.ts", "packages/sync-engine/src/core/replica-consistency.test.ts"], minKillRatePct: 74, tier: "core", sampleLimit: 8 },
@@ -900,6 +902,9 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/sdk/src/react/queries/workspace.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
   { file: "packages/sdk/src/react/mutations/mutation-helpers.ts", tests: ["packages/sdk/src/react/mutations/mutation-helpers.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 50, tier: "advisory", sampleLimit: 20 },
   { file: "apps/server/src/routes/v1/spaces.ts", tests: ["apps/server/src/template-input-validation.test.ts", "apps/server/src/permission-matrix.test.ts"], minKillRatePct: 20, tier: "core", zeroMutantContract: "delegation", sampleLimit: 8 },
+  { file: "packages/core/src/sync/budgets.ts", tests: ["packages/core/src/sync/budgets.test.ts", "packages/sync-engine/src/core/partitioner-depgraph.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/core/src/sync/settlement.ts", tests: ["packages/core/src/sync/budgets.test.ts", "packages/sync-engine/src/core/settlement-budgets.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/core/src/sync/utf8.ts", tests: ["packages/core/src/sync/utf8.test.ts", "packages/core/src/sync/budgets.test.ts"], minKillRatePct: 85, tier: "core" },
 ];
 
 /**

@@ -1,8 +1,10 @@
 import {
+  asDocumentId,
+  formatDocumentMarkdownBudgetError,
   InkadeError,
   resolveSyncOpMetadata,
   sha256Hex,
-  asDocumentId,
+  validateDocumentContentMarkdownBudget,
   type DocumentId,
   type SyncMutationEnvelope,
   type SyncMutationOp,
@@ -248,6 +250,39 @@ function extractStagedDocumentOp(
   return null;
 }
 
+async function resolveInlineBodyOverflow(
+  runtime: SyncPushCommandRuntime,
+  principal: Principal,
+  input: SyncMutationCommandInput,
+  stagedOp: StagedDocumentOp,
+  inlineCheck: Exclude<ReturnType<typeof validateDocumentContentMarkdownBudget>, { readonly ok: true }>,
+): Promise<PreparedStagedBody> {
+  const preflight = await preflightStagedDocumentOp(
+    runtime.deps.kernel,
+    principal,
+    stagedOp,
+    input.groupContext,
+  );
+  if (preflight.kind === "ignored") return { kind: "ignored" };
+  const resultBody: PreparedStagedBody =
+    preflight.kind === "denied"
+      ? { kind: "denied", errorCode: preflight.errorCode, message: preflight.message }
+      : { kind: "body_too_large", message: formatDocumentMarkdownBudgetError(inlineCheck) };
+  if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+    await recordPendingDocumentUpsertState(
+      runtime.deps.kernel,
+      principal,
+      stagedOp,
+      preflight,
+      resultBody,
+      input.groupContext,
+    );
+  } else if (stagedOp.op === "prose.patch" && input.groupContext !== undefined) {
+    input.groupContext.pendingDocumentTargets.set(stagedOp.documentId, { kind: "uncertain" });
+  }
+  return resultBody;
+}
+
 async function resolvePreparedStagedBody(
   runtime: SyncPushCommandRuntime,
   principal: Principal,
@@ -259,6 +294,17 @@ async function resolvePreparedStagedBody(
   const stagedOp = extracted.op;
   const rawSha256 = extracted.rawSha256;
   if (!rawSha256) {
+    const inlineMarkdown =
+      stagedOp.op === "object.upsert"
+        ? stagedOp.payload.contentMarkdown
+        : stagedOp.contentMarkdown;
+    const inlineCheck =
+      inlineMarkdown !== undefined
+        ? validateDocumentContentMarkdownBudget(inlineMarkdown)
+        : null;
+    if (inlineCheck !== null && !inlineCheck.ok) {
+      return resolveInlineBodyOverflow(runtime, principal, input, stagedOp, inlineCheck);
+    }
     if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
       const preflight = await preflightStagedDocumentOp(
         runtime.deps.kernel,
@@ -329,20 +375,33 @@ async function resolvePreparedStagedBody(
       resultBody = { kind: "missing", sha256 };
     } else {
       const byteLength = Buffer.byteLength(readResult.markdown, "utf8");
-      if (budget !== undefined && budget.totalBytes + byteLength > budget.maxBytes) {
+      const exceedsBudget =
+        budget !== undefined && budget.totalBytes + byteLength > budget.maxBytes;
+      // Every actual staged read spends group preparation budget — including corrupt, over-domain,
+      // and first-overflowing reads — so subsequent group members stop performing staged I/O.
+      if (budget !== undefined) budget.totalBytes += byteLength;
+      if (exceedsBudget) {
         resultBody = { kind: "budget_exceeded", sha256, maxBytes: budget.maxBytes };
       } else if (sha256Hex(readResult.markdown) !== sha256) {
         resultBody = { kind: "hash_mismatch", sha256 };
       } else {
-        if (budget !== undefined) budget.totalBytes += byteLength;
-        resultBody = {
-          kind: "resolved",
-          sha256,
-          markdown: readResult.markdown,
-          byteLength,
-          receipt: readResult.receipt,
-          consumed: false,
-        };
+        const bodyBudget = validateDocumentContentMarkdownBudget(readResult.markdown);
+        if (!bodyBudget.ok) {
+          resultBody = {
+            kind: "body_too_large",
+            sha256,
+            message: formatDocumentMarkdownBudgetError(bodyBudget),
+          };
+        } else {
+          resultBody = {
+            kind: "resolved",
+            sha256,
+            markdown: readResult.markdown,
+            byteLength,
+            receipt: readResult.receipt,
+            consumed: false,
+          };
+        }
       }
     }
   }
@@ -403,7 +462,7 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         input.groupContext?.pendingAliases,
       );
       const stagedBody = await resolvePreparedStagedBody(runtime, principal, input, rewrittenOp);
-      if (stagedBody.kind === "denied") {
+      if (stagedBody.kind === "denied" || stagedBody.kind === "body_too_large") {
         return { stagedBody, inlineRefs: new Map(), preparedOp: rewrittenOp };
       }
       if (input.groupContext !== undefined) {

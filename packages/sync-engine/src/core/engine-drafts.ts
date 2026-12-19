@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  assertValidSyncGroupId,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
@@ -109,6 +110,11 @@ export async function enqueueMutationGroupWithProjectionForContext(
   ctx: EngineRuntimeContext,
   input: EnqueueMutationGroupWithProjectionInput,
 ): Promise<EnqueueGroupWithProjectionResult> {
+  const atomicity = input.atomicity ?? "atomic";
+  if (atomicity === "independent" && input.groupId !== undefined) {
+    throw new Error("Independent mutation batch cannot specify a groupId");
+  }
+  assertValidSyncGroupId(input.groupId, "Atomic mutation groupId");
   const hasProj = hasAtomicReplicaProjection(input.projection);
   if (input.ops.length === 0 && !hasProj) {
     return { records: [], appliedEntities: [], deletedEntities: [] };
@@ -119,6 +125,7 @@ export async function enqueueMutationGroupWithProjectionForContext(
     return ctx.tabRpcForwarder.enqueueMutationGroupWithProjection({
       clientId: ctx.clientId,
       ops: input.ops,
+      atomicity,
       projection: input.projection,
       groupId: input.groupId,
       nowIso,
@@ -133,6 +140,7 @@ export async function enqueueMutationGroupWithProjectionForContext(
           ? await enqueueGroupWithCompaction(tx.outbox, {
               clientId: ctx.clientId,
               ops: input.ops,
+              atomicity,
               groupId: input.groupId,
               nowIso,
               nowMs,
@@ -159,6 +167,7 @@ export async function enqueueMutationGroupWithProjectionForContext(
       ? await enqueueGroupWithCompaction(ctx.outboxStore, {
           clientId: ctx.clientId,
           ops: input.ops,
+          atomicity,
           groupId: input.groupId,
           nowIso,
           nowMs,

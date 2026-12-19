@@ -26,11 +26,10 @@ describe("utf8 lazy fallback helpers (Hermes compatibility)", () => {
       writable: true,
     });
 
-    type Utf8Mod = typeof import("./utf8.ts");
     type PartitionerMod = typeof import("./partitioner.ts");
     type SqliteTxMod = typeof import("../sqlite/tx.ts");
 
-    const utf8Mod = (await import(`./utf8.ts?no-encoder=${Date.now()}`)) as Utf8Mod;
+    const coreMod = await import("@inkade/core");
     const partitionerMod = (await import(
       `./partitioner.ts?no-encoder=${Date.now()}`
     )) as PartitionerMod;
@@ -42,10 +41,9 @@ describe("utf8 lazy fallback helpers (Hermes compatibility)", () => {
     expect(typeof sqliteTxMod.runInSqliteTransaction).toBe("function");
 
     for (const sample of samples) {
-      const actualBytes = utf8Mod.utf8Encode(sample);
+      const actualBytes = coreMod.encodeUtf8(sample);
       const expectedBytes = nativeEncoder.encode(sample);
       expect(Array.from(actualBytes)).toEqual(Array.from(expectedBytes));
-      expect(utf8Mod.utf8Length(sample)).toBe(expectedBytes.byteLength);
       expect(partitionerMod.utf8ByteLength(sample)).toBe(expectedBytes.byteLength);
     }
   });

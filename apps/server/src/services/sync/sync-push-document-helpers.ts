@@ -1,4 +1,5 @@
 import {
+  assertDocumentContentMarkdownBudget,
   extractReferencedBlobIds,
   InkadeError,
   isClientDeterministicId,
@@ -122,7 +123,8 @@ export type PreparedStagedBody =
     }
   | { readonly kind: "missing"; readonly sha256: string }
   | { readonly kind: "hash_mismatch"; readonly sha256: string }
-  | { readonly kind: "budget_exceeded"; readonly sha256: string; readonly maxBytes: number };
+  | { readonly kind: "budget_exceeded"; readonly sha256: string; readonly maxBytes: number }
+  | { readonly kind: "body_too_large"; readonly sha256?: string | undefined; readonly message: string };
 
 export const NO_PREPARED_STAGED_BODY: PreparedStagedBody = { kind: "none" };
 
@@ -132,9 +134,17 @@ function unwrapPreparedOrInlineMarkdown(
   inlineMarkdown: string | undefined,
   markConsumed: boolean,
 ): string {
-  if (!blobSha256) return inlineMarkdown ?? "";
+  if (preparedBody.kind === "body_too_large") {
+    throw new InkadeError("VALIDATION_ERROR", preparedBody.message);
+  }
+  if (!blobSha256) {
+    const markdown = inlineMarkdown ?? "";
+    assertDocumentContentMarkdownBudget(markdown, "Document contentMarkdown");
+    return markdown;
+  }
   switch (preparedBody.kind) {
     case "resolved":
+      assertDocumentContentMarkdownBudget(preparedBody.markdown, "Document contentMarkdown");
       if (markConsumed) {
         preparedBody.consumed = true;
       }

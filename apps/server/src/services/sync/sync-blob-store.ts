@@ -7,6 +7,10 @@ import {
   isPlainRecord,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL,
+  SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL,
+  SYNC_BLOB_MAX_CHUNKS,
+  SYNC_BLOB_MAX_TOTAL_BYTES,
   type SyncBlobChunkUploadResult,
 } from "@inkade/core";
 import {
@@ -29,11 +33,7 @@ import type {
   SyncBlobStager,
 } from "./types.ts";
 
-const SYNC_BLOB_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
-const SYNC_BLOB_MAX_CHUNKS = 4096;
 const DEFAULT_SYNC_BLOB_TTL_MS = 24 * 60 * 60 * 1000;
-const DEFAULT_SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL = 64;
-const DEFAULT_SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL = 128 * 1024 * 1024;
 const LEGACY_STAGING_DIRNAME = "sync-blobs";
 const NEW_STAGING_DIRNAME = "sync-staging";
 
@@ -314,9 +314,9 @@ export class SyncBlobStore implements SyncBlobStager {
     this.stagingRoot = resolve(dataDir, NEW_STAGING_DIRNAME);
     this.legacyRoot = resolve(dataDir, LEGACY_STAGING_DIRNAME);
     this.maxBlobsPerPrincipal =
-      options?.maxBlobsPerPrincipal ?? DEFAULT_SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL;
+      options?.maxBlobsPerPrincipal ?? SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL;
     this.maxBytesPerPrincipal =
-      options?.maxBytesPerPrincipal ?? DEFAULT_SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL;
+      options?.maxBytesPerPrincipal ?? SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL;
   }
 
   private async runWithActorLock<T>(usageKey: string, fn: () => Promise<T>): Promise<T> {

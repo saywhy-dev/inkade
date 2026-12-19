@@ -254,6 +254,8 @@ export type RunAtomicWriteTxFn = <T>(
   fn: (tx: AtomicSyncWriteTxContext) => Promise<T>,
 ) => Promise<T>;
 
+export type MutationBatchAtomicity = "atomic" | "independent";
+
 export interface EnqueueWithProjectionResult {
   readonly record: OutboxMutationRecord;
   readonly appliedEntities: readonly EntityRef[];

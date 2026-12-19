@@ -1,4 +1,12 @@
-import type { DocumentId, SyncMutationOp } from "@inkade/core";
+import {
+  resolveLocalFirstMutationSettlement,
+  resolveSyncOpMetadata,
+  type AppliedMutationObservation,
+  type DocumentId,
+  type LocalFirstMutationSettlement,
+  type OpenEntityType,
+  type SyncMutationOp,
+} from "@inkade/core";
 import type {
   AutoMergeReviewRecord,
   EnqueueGroupWithProjectionResult,
@@ -24,6 +32,7 @@ import {
   retryBlockedMutation as runRetryBlockedMutation,
   retryDeadLetter as runRetryDeadLetter,
   rollbackMergeReview as runRollbackMergeReview,
+  type DiscardedMutationIdentity,
 } from "./engine-dead-letters.ts";
 import {
   bufferLocalDraftContent,
@@ -36,6 +45,7 @@ import {
 import {
   buildEngineStateSnapshot,
   extractErrorMessage,
+  getSyncOpEntityId,
   SyncEngineOperationError,
 } from "./engine-helpers.ts";
 import {
@@ -78,6 +88,14 @@ import {
  * `A->B->C` continuous rebase, Mode B delta + Mode C root CVR, bucket checksum drift repair,
  * 24h orphan attachment GC, and strict 401 layering.
  */
+function makeSettlementKey(
+  entityType: OpenEntityType,
+  entityId: string,
+  mutationId: string,
+): string {
+  return `${entityType}\0${entityId}\0${mutationId}`;
+}
+
 export class SyncEngine {
   readonly namespace: string;
   private readonly ctx: EngineRuntimeContext;
@@ -85,8 +103,14 @@ export class SyncEngine {
   private readonly listeners = new Set<(state: SyncEngineState) => void>();
   private readonly replicaDeltaListeners = new Set<(delta: SyncReplicaDeltaEvent) => void>();
   private readonly pendingLocalDrafts = new Map<DocumentId, PendingDraftEntry>();
-  private readonly settledMutationVersions = new Map<string, number>();
-  private readonly discardedMutationIds = new Set<string>();
+  private readonly appliedObservations = new Map<string, AppliedMutationObservation>();
+  private readonly discardedMutations = new Map<
+    string,
+    DiscardedMutationIdentity & {
+      readonly namespace: string;
+      readonly reason: "accepted_server" | "explicit_discard";
+    }
+  >();
   private activeSyncPromise: Promise<void> | null = null;
   private activeStartPromise: Promise<void> | null = null;
   private syncRequestedAgain = false;
@@ -107,40 +131,130 @@ export class SyncEngine {
         this.timers.clearDraftTimer();
       },
       onReplicaDelta: (delta) => this.notifyReplicaDeltaListeners(delta),
-      onAppliedMutationVersion: (mutationId, version) => {
-        if (this.settledMutationVersions.size >= 512) {
-          const oldest = this.settledMutationVersions.keys().next().value;
-          if (oldest !== undefined) this.settledMutationVersions.delete(oldest);
+      onAppliedMutationObservation: (observation) => {
+        if (observation.namespace !== this.namespace) return;
+        const key = makeSettlementKey(
+          observation.entityType,
+          observation.entityId,
+          observation.mutationId,
+        );
+        if (this.appliedObservations.size >= 512 && !this.appliedObservations.has(key)) {
+          const oldest = this.appliedObservations.keys().next().value;
+          if (oldest !== undefined) this.appliedObservations.delete(oldest);
         }
-        this.settledMutationVersions.set(mutationId, version);
+        this.appliedObservations.set(key, observation);
       },
     });
   }
 
   /**
    * Returns the authoritative server version produced when `mutationId` settled as `applied`
-   * in this engine instance, enabling `followUpMutationId` optimistic locks to detect any
-   * subsequent external edits without silently adopting a later pulled replica version.
+   * or `merged` in this engine instance, enabling `followUpMutationId` optimistic locks to detect
+   * any subsequent external edits without silently adopting a later pulled replica version.
    */
   getSettledMutationVersion(mutationId: string): number | undefined {
-    return this.settledMutationVersions.get(mutationId);
+    for (const obs of this.appliedObservations.values()) {
+      if (obs.mutationId !== mutationId) continue;
+      if (obs.outcome === "applied" || obs.outcome === "merged") {
+        return obs.serverVersion;
+      }
+    }
+    return undefined;
   }
 
   /**
-   * Returns whether `mutationId` was discarded via AcceptServer after a conflict. A lingering
-   * follow-up (e.g. Undo) must keep its original optimistic lock instead of adopting the
-   * authoritative version that overwrote the failed mutation.
+   * Returns whether `mutationId` was explicitly discarded (e.g. via AcceptServer after a conflict
+   * or dead-letter discard). A lingering follow-up must keep its original optimistic lock instead
+   * of adopting the authoritative version that overwrote the failed mutation.
    */
   wasMutationDiscarded(mutationId: string): boolean {
-    return this.discardedMutationIds.has(mutationId);
+    for (const entry of this.discardedMutations.values()) {
+      if (entry.mutationId === mutationId) return true;
+    }
+    return false;
   }
 
-  private recordDiscardedMutationId(mutationId: string): void {
-    if (this.discardedMutationIds.size >= 512) {
-      const oldest = this.discardedMutationIds.values().next().value;
-      if (oldest !== undefined) this.discardedMutationIds.delete(oldest);
+  /**
+   * Projects the current identity-scoped `LocalFirstMutationSettlement` directly from existing
+   * outbox, dead-letter, discard, and in-memory applied-ACK facts without a second ledger.
+   * Returns `status: "unknown"` whenever no direct observation exists.
+   */
+  async getMutationSettlement(input: {
+    readonly entityType: OpenEntityType;
+    readonly entityId: string;
+    readonly mutationId: string;
+  }): Promise<LocalFirstMutationSettlement> {
+    const identity = {
+      namespace: this.namespace,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      mutationId: input.mutationId,
+    };
+    const [rawOutboxEntry, deadLetters] = await Promise.all([
+      this.ctx.outboxStore.getMutation(input.mutationId),
+      this.ctx.outboxStore.listDeadLetters(),
+    ]);
+    const outboxEntry =
+      rawOutboxEntry &&
+      resolveSyncOpMetadata(rawOutboxEntry.op).entityType === input.entityType &&
+      getSyncOpEntityId(rawOutboxEntry.op) === input.entityId
+        ? rawOutboxEntry
+        : null;
+    const deadLetterEntry =
+      deadLetters.find(
+        (d) =>
+          d.mutationId === input.mutationId &&
+          resolveSyncOpMetadata(d.op).entityType === input.entityType &&
+          getSyncOpEntityId(d.op) === input.entityId,
+      ) ?? null;
+    const key = makeSettlementKey(input.entityType, input.entityId, input.mutationId);
+    const discarded = this.discardedMutations.get(key);
+    return resolveLocalFirstMutationSettlement({
+      identity,
+      protocolMismatchBlocked: this.ctx.state.protocolMismatchBlocked,
+      outboxEntry: outboxEntry
+        ? {
+            status: outboxEntry.status,
+            lastErrorCode: outboxEntry.lastErrorCode,
+            lastErrorMessage: outboxEntry.lastErrorMessage,
+            conflict: outboxEntry.conflictDetail
+              ? {
+                  reason: outboxEntry.conflictDetail.reason,
+                  baseVersion: outboxEntry.conflictDetail.baseVersion,
+                  serverVersion: outboxEntry.conflictDetail.serverVersion,
+                }
+              : null,
+          }
+        : null,
+      deadLetterEntry: deadLetterEntry
+        ? {
+            errorCode: deadLetterEntry.errorCode,
+            errorMessage: deadLetterEntry.errorMessage,
+            retryable: deadLetterEntry.retryable,
+          }
+        : null,
+      appliedObservation: this.appliedObservations.get(key) ?? null,
+      discardedReason: discarded && discarded.namespace === this.namespace ? discarded.reason : null,
+    });
+  }
+
+  private recordDiscardedMutations(
+    identities: readonly DiscardedMutationIdentity[],
+    reason: "accepted_server" | "explicit_discard",
+  ): void {
+    for (const identity of identities) {
+      const key = makeSettlementKey(identity.entityType, identity.entityId, identity.mutationId);
+      if (this.appliedObservations.has(key)) continue;
+      if (this.discardedMutations.size >= 512 && !this.discardedMutations.has(key)) {
+        const oldest = this.discardedMutations.keys().next().value;
+        if (oldest !== undefined) this.discardedMutations.delete(oldest);
+      }
+      this.discardedMutations.set(key, {
+        ...identity,
+        namespace: this.namespace,
+        reason,
+      });
     }
-    this.discardedMutationIds.add(mutationId);
   }
 
   /**
@@ -540,8 +654,8 @@ export class SyncEngine {
 
   resolveConflictAcceptServer(mutationId: string): Promise<void> {
     this.assertNotProtocolMismatchBlocked("resolveConflictAcceptServer");
-    return runResolveConflictAcceptServer(this.ctx, mutationId).then(() => {
-      this.recordDiscardedMutationId(mutationId);
+    return runResolveConflictAcceptServer(this.ctx, mutationId).then((deleted) => {
+      this.recordDiscardedMutations(deleted, "accepted_server");
     });
   }
 
@@ -565,7 +679,9 @@ export class SyncEngine {
 
   discardDeadLetter(mutationId: string, options?: DiscardDeadLetterOptions): Promise<void> {
     this.assertNotProtocolMismatchBlocked("discardDeadLetter");
-    return runDiscardDeadLetter(this.ctx, mutationId, options);
+    return runDiscardDeadLetter(this.ctx, mutationId, options).then((deleted) => {
+      this.recordDiscardedMutations(deleted, "explicit_discard");
+    });
   }
 
   listBlockedMutations(): Promise<OutboxMutationRecord[]> {
@@ -579,7 +695,9 @@ export class SyncEngine {
 
   discardBlockedMutation(mutationId: string): Promise<void> {
     this.assertNotProtocolMismatchBlocked("discardBlockedMutation");
-    return runDiscardBlockedMutation(this.ctx, mutationId);
+    return runDiscardBlockedMutation(this.ctx, mutationId).then((deleted) => {
+      this.recordDiscardedMutations(deleted, "explicit_discard");
+    });
   }
 
   listMergeReviews(): Promise<AutoMergeReviewRecord[]> {

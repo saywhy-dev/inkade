@@ -342,6 +342,7 @@ export async function recordPendingDocumentUpsertState(
     stagedBody.kind === "missing" ||
     stagedBody.kind === "hash_mismatch" ||
     stagedBody.kind === "budget_exceeded" ||
+    stagedBody.kind === "body_too_large" ||
     stagedBody.kind === "denied";
   if (preflight.redirectTo) {
     if (bodyFailed) {

@@ -1,11 +1,11 @@
-import type {
-  AttachmentId,
-  DocumentId,
-  EntityCommentId,
-  OpenEntityType,
-  SyncMutationOp,
+import {
+  encodeUtf8,
+  type AttachmentId,
+  type DocumentId,
+  type EntityCommentId,
+  type OpenEntityType,
+  type SyncMutationOp,
 } from "@inkade/core";
-import { utf8Encode } from "../core/utf8.ts";
 import type {
   AutoMergeReviewRecord,
   DeadLetterRecord,
@@ -122,7 +122,7 @@ function normalizeBlobBytes(raw: unknown): Uint8Array {
     return new Uint8Array(raw.map((v) => Number(v) & 0xff));
   }
   if (typeof raw === "string") {
-    return utf8Encode(raw);
+    return encodeUtf8(raw);
   }
   return new Uint8Array(0);
 }

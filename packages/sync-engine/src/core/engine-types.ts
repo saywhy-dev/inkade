@@ -1,4 +1,5 @@
 import type {
+  AppliedMutationObservation,
   AttachmentId,
   DocumentId,
   DocumentKind,
@@ -15,6 +16,7 @@ import type {
   LeaderElector,
   LocalOutboxStore,
   LocalReplicaStore,
+  MutationBatchAtomicity,
   OutboxMutationRecord,
   ReplicaSyncMeta,
   RunAtomicWriteTxFn,
@@ -135,6 +137,7 @@ export interface SyncTabRpcForwarder {
   enqueueMutationGroupWithProjection(input: {
     readonly clientId: string;
     readonly ops: readonly SyncMutationOp[];
+    readonly atomicity: MutationBatchAtomicity;
     readonly projection?: AtomicReplicaProjection | undefined;
     readonly groupId?: string | undefined;
     readonly nowIso: string;
@@ -152,6 +155,7 @@ export interface EnqueueMutationWithProjectionInput {
 
 export interface EnqueueMutationGroupWithProjectionInput {
   readonly ops: readonly SyncMutationOp[];
+  readonly atomicity?: MutationBatchAtomicity | undefined;
   readonly projection?: AtomicReplicaProjection | undefined;
   readonly groupId?: string | undefined;
   readonly requestId?: string | undefined;
@@ -203,6 +207,7 @@ export type SyncEngineOperationErrorCode =
   | "PENDING_MUTATIONS"
   | "REPLICA_STALE"
   | "RATE_LIMITED"
+  | "PAYLOAD_TOO_LARGE"
   | "PROTOCOL_MISMATCH_BLOCKED";
 
 export interface PendingDraftEntry {
@@ -298,7 +303,7 @@ export interface EngineRuntimeContext {
     detail?: Readonly<Record<string, unknown>>,
   ): Promise<void>;
   refreshState(): Promise<void>;
-  onAppliedMutationVersion?: ((mutationId: string, version: number) => void) | undefined;
+  onAppliedMutationObservation?: ((observation: AppliedMutationObservation) => void) | undefined;
   emitLocalProjection(event: SyncLocalProjectionEvent): Promise<void>;
   clearTimers(): void;
   stopFallbackPullTimer(): void;

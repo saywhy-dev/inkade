@@ -123,6 +123,13 @@ const SERVER_PROBES = new Map([
       "confirmedPurge",
     ],
   }],
+  ["server-sync-v3-2", {
+    fixture: "Owner writes ASCII and multibyte Markdown at the domain limit and attempts one unit over it",
+    required: [
+      "inlineAtLimit", "stagedAtLimit", "multibyteReadBack", "inlineRejected", "inlineAbsent",
+      "stagedRejected", "stagedAbsent",
+    ],
+  }],
   ["server-sync-v3-3", {
     fixture: "Two identities, one workspace, isolated staging, identical document bytes",
     required: ["metadataIsolated", "otherCannotConsume", "ownerReadBack", "sameBytesIndependent"],

@@ -3,9 +3,11 @@ import {
   asDocumentId,
   asObjectId,
   asSpaceId,
+  measureSyncPushRequestUtf8Bytes,
   type CustomEntityType,
 } from "@inkade/core";
 import {
+  blockEngineForProtocolVersionMismatch,
   buildEngineStateSnapshot,
   buildSearchDocInputFromRecord,
   callWithEngineTimeout,
@@ -20,14 +22,15 @@ import {
   isCustomObjectPatchOp,
   isCustomObjectUpsertOp,
   isPayloadTooLargeError,
+  isProtocolVersionMismatchError,
   isQuotaExceededError,
   isSessionExpiredError,
   isTimeoutOrAbortError,
   isTokenRevokedError,
   isValidationBadRequestError,
-  measureJsonUtf8Bytes,
   resolveInitialOnline,
   UnknownSyncEntityTypeError,
+  validateWorkspaceSchemaVersion,
 } from "./engine-helpers.ts";
 import { createEngineContext } from "./engine-lifecycle.ts";
 import { EngineTimerController } from "./engine-timers.ts";
@@ -98,7 +101,9 @@ describe("engine-helpers pure unit boundaries", () => {
       }),
     ).toBe("doc_id_p");
 
-    expect(measureJsonUtf8Bytes("中")).toBe(5);
+    expect(measureSyncPushRequestUtf8Bytes({ clientId: "中", mutations: [] })).toBe(
+      new TextEncoder().encode(JSON.stringify({ clientId: "中", mutations: [] })).byteLength,
+    );
     expect(extractErrorStatus(null)).toBeNull();
     expect(extractErrorStatus("str")).toBeNull();
     expect(extractErrorStatus({ status: Number.NaN, httpStatus: 429 })).toBe(429);
@@ -217,6 +222,8 @@ describe("engine-helpers pure unit boundaries", () => {
     );
 
     const origAnyDesc = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+    const origTimeoutDesc = Object.getOwnPropertyDescriptor(AbortSignal, "timeout");
+    const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
     Object.defineProperty(AbortSignal, "any", { value: undefined, configurable: true });
     try {
       const ok = await callWithEngineTimeout(
@@ -235,10 +242,65 @@ describe("engine-helpers pure unit boundaries", () => {
         ),
         /timed out/i,
       );
+      Object.defineProperty(AbortSignal, "timeout", { value: undefined, configurable: true });
+      expect(
+        await callWithEngineTimeout(
+          new AbortController().signal,
+          new AbortController().signal,
+          100,
+          () => Promise.resolve(7),
+        ),
+      ).toBe(7);
     } finally {
-      if (origAnyDesc) {
-        Object.defineProperty(AbortSignal, "any", origAnyDesc);
-      }
+      if (origAnyDesc) Object.defineProperty(AbortSignal, "any", origAnyDesc);
+      if (origTimeoutDesc) Object.defineProperty(AbortSignal, "timeout", origTimeoutDesc);
+    }
+
+    // Protocol mismatch, workspaceSchemaVersion, search defaults, and navigator fallback branches.
+    expect(isProtocolVersionMismatchError({ code: "PROTOCOL_VERSION_MISMATCH" })).toBe(true);
+    expect(isProtocolVersionMismatchError({ status: 426 })).toBe(true);
+    expect(isProtocolVersionMismatchError({ details: { error: { code: "PROTOCOL_VERSION_MISMATCH" } } })).toBe(true);
+    expect(isProtocolVersionMismatchError({ details: { code: "PROTOCOL_VERSION_MISMATCH" } })).toBe(true);
+    expect(isProtocolVersionMismatchError({ details: { code: "OTHER" } })).toBe(false);
+    expect(isProtocolVersionMismatchError({ details: null })).toBe(false);
+    expect(isProtocolVersionMismatchError(null)).toBe(false);
+
+    expect(validateWorkspaceSchemaVersion(undefined, 2)).toBeNull();
+    expect(validateWorkspaceSchemaVersion("bad", 2)).toContain("bad");
+    expect(validateWorkspaceSchemaVersion(1.5, 2)).toContain("1.5");
+    expect(validateWorkspaceSchemaVersion(-1, 2)).toContain("-1");
+    expect(validateWorkspaceSchemaVersion(1, 2)).toContain("regressed");
+    expect(validateWorkspaceSchemaVersion(2, 2)).toBeNull();
+
+    await blockEngineForProtocolVersionMismatch(ctx, "push", { details: { protocolVersion: 2 } });
+    expect(ctx.state.protocolMismatchReport?.namespaces[0]?.detectedProtocolVersion).toBe(2);
+    await blockEngineForProtocolVersionMismatch(ctx, "push", { details: { protocolVersion: 0 } });
+    expect(ctx.state.protocolMismatchReport?.namespaces[0]?.detectedProtocolVersion).toBeNull();
+    await blockEngineForProtocolVersionMismatch(ctx, "push", { details: { protocolVersion: 1.5 } });
+    expect(ctx.state.protocolMismatchReport?.namespaces[0]?.detectedProtocolVersion).toBeNull();
+    await blockEngineForProtocolVersionMismatch(ctx, "push", "plain string");
+    expect(ctx.state.protocolMismatchReport?.namespaces[0]?.detectedProtocolVersion).toBeNull();
+
+    const fullDoc = buildSearchDocInputFromRecord({
+      id: "d2",
+      spaceId: "s2",
+      title: "Titled",
+      updatedAt: "2026-12-20T00:00:00.000Z",
+      contentText: "Body",
+    });
+    expect(fullDoc?.title).toBe("Titled");
+    expect(fullDoc?.updatedAt).toBe("2026-12-20T00:00:00.000Z");
+    const defaultDoc = buildSearchDocInputFromRecord({ id: "d3", spaceId: "s3" });
+    expect(defaultDoc?.title).toBe("");
+    expect(defaultDoc?.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+
+    try {
+      Object.defineProperty(globalThis, "navigator", { value: { onLine: false }, configurable: true });
+      expect(resolveInitialOnline(undefined)).toBe(false);
+      Object.defineProperty(globalThis, "navigator", { value: undefined, configurable: true });
+      expect(resolveInitialOnline(undefined)).toBe(true);
+    } finally {
+      if (origNavDesc) Object.defineProperty(globalThis, "navigator", origNavDesc);
     }
   });
 });

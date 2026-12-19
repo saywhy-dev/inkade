@@ -1,6 +1,7 @@
 import {
   markdownToPlainText,
   outlineBaselineFromNode,
+  resolveSyncOpMetadata,
   sha256Hex,
   type OutlineBatchConflict,
   type OutlineNode,
@@ -20,7 +21,8 @@ import {
   isConflictDuplicateProjected,
   projectConflictDuplicateRecord,
 } from "./conflict-duplicate-projection.ts";
-import { createResolutionMutationId } from "./engine-helpers.ts";
+import { createResolutionMutationId, getSyncOpEntityId } from "./engine-helpers.ts";
+import type { DiscardedMutationIdentity } from "./engine-dead-letters.ts";
 import type {
   EngineRuntimeContext,
   ResolveConflictDuplicateInput,
@@ -187,7 +189,7 @@ export async function resolveConflictKeepLocal(
 export async function resolveConflictAcceptServer(
   ctx: EngineRuntimeContext,
   mutationId: string,
-): Promise<void> {
+): Promise<readonly DiscardedMutationIdentity[]> {
   const appliedDoc = await ctx.serializeOutboxOp(async () => {
     const nowIso = ctx.nowIso();
     const res = await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
@@ -210,6 +212,11 @@ export async function resolveConflictAcceptServer(
         await tx.deleteMutation(followup.mutationId);
       }
       const removedSeeds = followup ? [target, followup] : [target];
+      const discardedIdentities: DiscardedMutationIdentity[] = removedSeeds.map((seed) => ({
+        entityType: resolveSyncOpMetadata(seed.op).entityType,
+        entityId: getSyncOpEntityId(seed.op),
+        mutationId: seed.mutationId,
+      }));
       const removedIds = new Set(removedSeeds.map((s) => s.mutationId));
       const remainingAll = all.filter((m) => !removedIds.has(m.mutationId));
       const blockedIds = await blockTransitiveDependentsInTx(tx, remainingAll, {
@@ -238,6 +245,7 @@ export async function resolveConflictAcceptServer(
         detail: detailSnapshot,
         entityType: targetEntityType,
         blockedIds,
+        discardedIdentities,
         preservedContentMarkdown,
         hasPendingAfterAccept,
       };
@@ -246,6 +254,7 @@ export async function resolveConflictAcceptServer(
       detail: res.detail,
       entityType: res.entityType,
       blockedIds: res.blockedIds,
+      discardedIdentities: res.discardedIdentities,
       preservedContentMarkdown: res.preservedContentMarkdown,
       hasPendingAfterAccept: res.hasPendingAfterAccept,
       nowIso,
@@ -318,6 +327,7 @@ export async function resolveConflictAcceptServer(
   if (appliedDoc.hasPendingAfterAccept) {
     ctx.schedulePushOrPoke();
   }
+  return appliedDoc.discardedIdentities;
 }
 
 export async function resolveConflictManualMerge(

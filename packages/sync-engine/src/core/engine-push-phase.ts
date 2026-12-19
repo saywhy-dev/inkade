@@ -1,10 +1,16 @@
 import {
+  classifyPushBatchAcks,
   ENTITY_TYPE_MANIFEST_HASH,
+  evaluateSyncPushRequestBudget,
   isKnownSyncEntityType,
+  isPermanentSyncRejectionCode,
+  measureSyncPushRequestUtf8Bytes,
+  resolveSyncOpMetadata,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MIN_PROTOCOL_VERSION,
   type DocumentId,
+  type LocalFirstAppliedOutcome,
   type SyncPushResponse,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
@@ -20,20 +26,81 @@ import {
   isSessionExpiredError,
   isTokenRevokedError,
   isValidationBadRequestError,
-  measureJsonUtf8Bytes,
   SINGLE_MUTATION_413_DLQ_MIN_BYTES,
   UnknownSyncEntityTypeError,
   validateWorkspaceSchemaVersion,
 } from "./engine-helpers.ts";
 import {
   markBatchInFlight,
+  matchesFrozenMutationRecord,
   prepareWireEnvelopes,
   reassignRedirectedBlobs,
   revertInFlightBatch,
 } from "./engine-push-wire.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
-import { findOversizedAtomicGroup, packPushBatch } from "./partitioner.ts";
-import { settlePushBatch, settlePushResult, type SettlePushBatchEntry } from "./rebase.ts";
+import {
+  evaluatePushBatchFeasibility,
+  findOversizedPushUnit,
+  packPushBatch,
+} from "./partitioner.ts";
+import {
+  reconcileRejectedReplica,
+  settlePushBatch,
+  type SettlePushBatchEntry,
+} from "./rebase.ts";
+import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
+
+function selectMatchingFrozenRoots(
+  frozenBatch: readonly OutboxMutationRecord[],
+  all: readonly OutboxMutationRecord[],
+): OutboxMutationRecord[] {
+  const byId = new Map(all.map((m) => [m.mutationId, m]));
+  const frozenByGroup = new Map<string, OutboxMutationRecord[]>();
+  const liveCountByGroup = new Map<string, number>();
+
+  for (const row of all) {
+    if (row.groupId) {
+      const prevCount = liveCountByGroup.get(row.groupId);
+      if (prevCount === undefined) liveCountByGroup.set(row.groupId, 1);
+      else liveCountByGroup.set(row.groupId, prevCount + 1);
+    }
+  }
+  for (const item of frozenBatch) {
+    if (!item.groupId) continue;
+    const list = frozenByGroup.get(item.groupId);
+    if (list) list.push(item);
+    else frozenByGroup.set(item.groupId, [item]);
+  }
+
+  const invalidGroups = new Set<string>();
+  for (const [groupId, members] of frozenByGroup) {
+    if (liveCountByGroup.get(groupId) !== members.length) {
+      invalidGroups.add(groupId);
+      continue;
+    }
+    if (
+      members.some((item) => {
+        const live = byId.get(item.mutationId);
+        return !live || !matchesFrozenMutationRecord(live, item);
+      })
+    ) {
+      invalidGroups.add(groupId);
+    }
+  }
+
+  const roots: OutboxMutationRecord[] = [];
+  const seenGroups = new Set<string>();
+  for (const item of frozenBatch) {
+    if (item.groupId) {
+      if (invalidGroups.has(item.groupId) || seenGroups.has(item.groupId)) continue;
+      seenGroups.add(item.groupId);
+    }
+    const live = byId.get(item.mutationId);
+    if (!live || !matchesFrozenMutationRecord(live, item)) continue;
+    roots.push(live);
+  }
+  return roots;
+}
 
 async function deadLetterBatchAsRejected(
   ctx: EngineRuntimeContext,
@@ -41,43 +108,71 @@ async function deadLetterBatchAsRejected(
   errorCode: string,
   errorMessage: string,
   diagnosticMessage: string,
-): Promise<void> {
+): Promise<number> {
+  if (frozenBatch.length === 0) return 0;
   const nowIso = ctx.nowIso();
-  const blockedInBatch = new Set<string>();
-  for (const mutation of frozenBatch) {
-    if (blockedInBatch.has(mutation.mutationId)) {
-      await ctx.serializeOutboxOp(() =>
-        ctx.outboxStore.updateMutation(mutation.mutationId, (prev) => ({
-          ...prev,
-          status: "blocked_by_dependency",
-          lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
-          lastErrorMessage: "Blocked by dead-lettered upstream dependency",
-          updatedAt: nowIso,
-        })),
-      );
-      continue;
-    }
-    const outcome = await ctx.serializeOutboxOp(() =>
-      settlePushResult({
-        replicaStore: ctx.replicaStore,
-        outboxStore: ctx.outboxStore,
-        mutation,
-        result: {
-          mutationId: mutation.mutationId,
-          status: "rejected",
+  const retryable = !isPermanentSyncRejectionCode(errorCode);
+  const deadLetteredRoots = await ctx.serializeOutboxOp(() =>
+    ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+      const all = await tx.getAllMutations();
+      const roots = selectMatchingFrozenRoots(frozenBatch, all);
+      if (roots.length === 0) return [];
+      for (const root of roots) {
+        await tx.deleteMutation(root.mutationId);
+        await tx.putDeadLetter({
+          mutationId: root.mutationId,
+          clientId: root.clientId,
+          clientSeq: root.clientSeq,
+          partitionKey: root.partitionKey,
+          ...(root.groupId !== undefined ? { groupId: root.groupId } : {}),
+          dependsOn: root.dependsOn,
+          ...(root.derivedFromMutationId !== undefined
+            ? { derivedFromMutationId: root.derivedFromMutationId }
+            : {}),
+          op: root.op,
           errorCode,
           errorMessage,
-        },
+          failedAt: nowIso,
+          retryable,
+        });
+      }
+      const rootIds = new Set(roots.map((r) => r.mutationId));
+      const remaining = all.filter((m) => !rootIds.has(m.mutationId));
+      await blockTransitiveDependentsInTx(tx, remaining, {
+        seeds: roots,
         nowIso,
-      }),
-    );
-    for (const blockedId of outcome.blockedMutationIds ?? []) {
-      blockedInBatch.add(blockedId);
+        errorCode: "DEPENDENCY_DEAD_LETTERED",
+        errorMessage: "Blocked by dead-lettered upstream dependency",
+        includeInFlight: true,
+      });
+      return roots;
+    }),
+  );
+  if (deadLetteredRoots.length === 0) {
+    return 0;
+  }
+
+  const searchDeleteDocIds: DocumentId[] = [];
+  for (const root of deadLetteredRoots) {
+    const rollback = await reconcileRejectedReplica({
+      replicaStore: ctx.replicaStore,
+      op: root.op,
+      result: { mutationId: root.mutationId, status: "rejected", errorCode, errorMessage },
+      nowIso,
+    });
+    if (rollback.searchDeleteDocId) searchDeleteDocIds.push(rollback.searchDeleteDocId);
+    if (rollback.searchDeleteDocIds?.length) {
+      searchDeleteDocIds.push(...rollback.searchDeleteDocIds);
     }
   }
+  if (ctx.searchIndex && searchDeleteDocIds.length > 0) {
+    await ctx.searchIndex.removeDocuments([...new Set(searchDeleteDocIds)]);
+  }
+
   ctx.state.lastError = errorMessage;
   await ctx.recordDiagnostic("error", "push", diagnosticMessage);
   await ctx.refreshState();
+  return deadLetteredRoots.length;
 }
 
 async function handlePushTransportError(
@@ -184,172 +279,249 @@ async function resetAndRebootstrapFromPush(
   await ctx.refreshState();
 }
 
+async function applySettledMutationSideEffects(
+  ctx: EngineRuntimeContext,
+  item: Awaited<ReturnType<typeof settlePushBatch>>[number],
+  searchDeleteDocIds: DocumentId[],
+  searchUpsertDocs: NonNullable<ReturnType<typeof buildSearchDocInputFromRecord>>[],
+): Promise<void> {
+  const { mutation, result: res, outcome, cascadeBlockedWithoutSettle } = item;
+  if (cascadeBlockedWithoutSettle) return;
+
+  if (outcome.redirectAlias?.entityType === "document") {
+    await reassignRedirectedBlobs(ctx, outcome.redirectAlias.oldId, outcome.redirectAlias.canonicalId);
+  }
+  if (ctx.searchIndex) {
+    if (outcome.searchDeleteDocId) searchDeleteDocIds.push(outcome.searchDeleteDocId);
+    if (outcome.searchDeleteDocIds?.length) searchDeleteDocIds.push(...outcome.searchDeleteDocIds);
+    const searchInput = outcome.searchUpsertDoc
+      ? buildSearchDocInputFromRecord(outcome.searchUpsertDoc)
+      : null;
+    if (searchInput) searchUpsertDocs.push(searchInput);
+  }
+
+  if (outcome.status === "applied" || outcome.status === "merged" || outcome.status === "redirected") {
+    const appliedOutcome: LocalFirstAppliedOutcome = outcome.status;
+    ctx.onAppliedMutationObservation?.({
+      namespace: ctx.namespace,
+      entityType: resolveSyncOpMetadata(mutation.op).entityType,
+      entityId: getSyncOpEntityId(mutation.op),
+      mutationId: mutation.mutationId,
+      outcome: appliedOutcome,
+      ...(typeof res.newVersion === "number" ? { serverVersion: res.newVersion } : {}),
+      ...(res.canonicalEntityId !== undefined ? { canonicalEntityId: res.canonicalEntityId } : {}),
+    });
+  }
+
+  if (outcome.status === "conflict") {
+    await ctx.recordDiagnostic("warn", "push", `Conflict detected on ${mutation.op.op} (${getSyncOpEntityId(mutation.op)})`);
+  } else if (outcome.status === "rejected") {
+    await ctx.recordDiagnostic(
+      "error",
+      "push",
+      `Mutation ${mutation.mutationId} rejected -> dead letter (${res.errorCode ?? "UNKNOWN"})`,
+      { errorCode: res.errorCode, blockedMutationIds: outcome.blockedMutationIds ?? [] },
+    );
+  } else if (outcome.status === "merged") {
+    await ctx.recordDiagnostic("info", "rebase", `Auto-merged ${getSyncOpEntityId(mutation.op)} to v${res.newVersion ?? "?"}`);
+  }
+
+  if (outcome.editorRebase && ctx.editorRebaseBridge) {
+    try {
+      await ctx.editorRebaseBridge.applyNonDestructiveRebase(outcome.editorRebase);
+    } catch (bridgeErr) {
+      await ctx.recordDiagnostic(
+        "warn",
+        "rebase",
+        `Active editor rebase bridge rejected/failed: ${extractErrorMessage(bridgeErr)}`,
+      );
+    }
+  }
+}
+
 async function settlePushBatchResults(
   ctx: EngineRuntimeContext,
   frozenBatch: readonly OutboxMutationRecord[],
   pushRes: SyncPushResponse,
 ): Promise<"ok" | "rebootstrapped"> {
-  const resultById = new Map(pushRes.results.map((r) => [r.mutationId, r]));
-  const unsettled: OutboxMutationRecord[] = [];
-  const entries: SettlePushBatchEntry[] = [];
+  const aliases = await ctx.outboxStore.listAliases();
+  const knownAliases = new Map<string, string>();
+  for (const alias of aliases) {
+    knownAliases.set(`${alias.entityType}:${alias.clientEntityId}`, alias.canonicalEntityId);
+  }
+  const classified = classifyPushBatchAcks(frozenBatch, pushRes.results, knownAliases);
+  const entries: SettlePushBatchEntry[] = classified.settled.map(({ mutation, result }) => ({
+    mutation,
+    result,
+    deferredGroupAborted: result.status === "rejected" && result.errorCode === "GROUP_ABORTED",
+  }));
   const nowIso = ctx.nowIso();
 
-  for (const mutation of frozenBatch) {
-    const res = resultById.get(mutation.mutationId);
-    if (!res) {
-      unsettled.push(mutation);
-      continue;
-    }
-    const deferredGroupAborted =
-      res.status === "rejected" && res.errorCode === "GROUP_ABORTED";
-    entries.push({ mutation, result: res, deferredGroupAborted });
-  }
-
-  let settledItems;
-  try {
-    settledItems = await ctx.serializeOutboxOp(() =>
-      settlePushBatch({
-        replicaStore: ctx.replicaStore,
-        outboxStore: ctx.outboxStore,
-        entries,
-        nowIso,
-      }),
-    );
-  } catch (err) {
-    if (err instanceof UnknownSyncEntityTypeError) {
-      await resetAndRebootstrapFromPush(
-        ctx,
-        frozenBatch,
-        `Push settlement encountered unknown entity type "${err.entityType}"; resetting replica`,
+  let settledItems: Awaited<ReturnType<typeof settlePushBatch>> = [];
+  if (entries.length > 0) {
+    try {
+      settledItems = await ctx.serializeOutboxOp(() =>
+        settlePushBatch({ replicaStore: ctx.replicaStore, outboxStore: ctx.outboxStore, entries, nowIso }),
       );
-      return "rebootstrapped";
+    } catch (err) {
+      if (err instanceof UnknownSyncEntityTypeError) {
+        await resetAndRebootstrapFromPush(
+          ctx,
+          frozenBatch,
+          `Push settlement encountered unknown entity type "${err.entityType}"; resetting replica`,
+        );
+        return "rebootstrapped";
+      }
+      throw err;
     }
-    throw err;
   }
 
   const searchDeleteDocIds: DocumentId[] = [];
   const searchUpsertDocs: NonNullable<ReturnType<typeof buildSearchDocInputFromRecord>>[] = [];
-
-  for (const { mutation, result: res, outcome, cascadeBlockedWithoutSettle } of settledItems) {
-    if (cascadeBlockedWithoutSettle) continue;
-
-    if (outcome.redirectAlias && outcome.redirectAlias.entityType === "document") {
-      await reassignRedirectedBlobs(
-        ctx,
-        outcome.redirectAlias.oldId,
-        outcome.redirectAlias.canonicalId,
-      );
-    }
-
-    if (ctx.searchIndex) {
-      if (outcome.searchDeleteDocId) {
-        searchDeleteDocIds.push(outcome.searchDeleteDocId);
-      }
-      if (outcome.searchDeleteDocIds?.length) {
-        searchDeleteDocIds.push(...outcome.searchDeleteDocIds);
-      }
-      if (outcome.searchUpsertDoc) {
-        const searchInput = buildSearchDocInputFromRecord(outcome.searchUpsertDoc);
-        if (searchInput) {
-          searchUpsertDocs.push(searchInput);
-        }
-      }
-    }
-
-    if (
-      (outcome.status === "applied" || outcome.status === "merged") &&
-      typeof res.newVersion === "number"
-    ) {
-      ctx.onAppliedMutationVersion?.(mutation.mutationId, res.newVersion);
-    }
-
-    if (outcome.status === "conflict") {
-      await ctx.recordDiagnostic(
-        "warn",
-        "push",
-        `Conflict detected on ${mutation.op.op} (${getSyncOpEntityId(mutation.op)})`,
-      );
-    } else if (outcome.status === "rejected") {
-      await ctx.recordDiagnostic(
-        "error",
-        "push",
-        `Mutation ${mutation.mutationId} rejected -> dead letter (${res.errorCode ?? "UNKNOWN"})`,
-        {
-          errorCode: res.errorCode,
-          blockedMutationIds: outcome.blockedMutationIds ?? [],
-        },
-      );
-    } else if (outcome.status === "merged") {
-      await ctx.recordDiagnostic(
-        "info",
-        "rebase",
-        `Auto-merged ${getSyncOpEntityId(mutation.op)} to v${res.newVersion ?? "?"}`,
-      );
-    }
-
-    if (outcome.editorRebase && ctx.editorRebaseBridge) {
-      try {
-        await ctx.editorRebaseBridge.applyNonDestructiveRebase(outcome.editorRebase);
-      } catch (bridgeErr) {
-        await ctx.recordDiagnostic(
-          "warn",
-          "rebase",
-          `Active editor rebase bridge rejected/failed: ${extractErrorMessage(bridgeErr)}`,
-        );
-      }
-    }
+  for (const item of settledItems) {
+    await applySettledMutationSideEffects(ctx, item, searchDeleteDocIds, searchUpsertDocs);
   }
-
   if (ctx.searchIndex) {
-    if (searchDeleteDocIds.length > 0) {
-      await ctx.searchIndex.removeDocuments([...new Set(searchDeleteDocIds)]);
-    }
-    if (searchUpsertDocs.length > 0) {
-      await ctx.searchIndex.upsertDocuments(searchUpsertDocs);
-    }
+    if (searchDeleteDocIds.length > 0) await ctx.searchIndex.removeDocuments([...new Set(searchDeleteDocIds)]);
+    if (searchUpsertDocs.length > 0) await ctx.searchIndex.upsertDocuments(searchUpsertDocs);
   }
-
-  if (unsettled.length > 0) {
-    await revertInFlightBatch(ctx, unsettled, { incrementRetry: true });
+  if (classified.deferred.length > 0) {
+    await revertInFlightBatch(
+      ctx,
+      classified.deferred,
+      { incrementRetry: true },
+    );
+  }
+  if (
+    classified.missingMutationIds.length > 0 ||
+    classified.duplicateMutationIds.length > 0 ||
+    classified.unknownMutationIds.length > 0 ||
+    classified.mismatchedTargetMutationIds.length > 0
+  ) {
+    await ctx.recordDiagnostic(
+      "warn",
+      "push",
+      "Push response contained missing, duplicate, unknown, or mismatched-target ACK entries; ambiguous units retained for retry",
+      {
+        missingMutationIds: classified.missingMutationIds,
+        duplicateMutationIds: classified.duplicateMutationIds,
+        unknownMutationIds: classified.unknownMutationIds,
+        mismatchedTargetMutationIds: classified.mismatchedTargetMutationIds,
+      },
+    );
   }
   return "ok";
 }
 
+const MAX_NO_PROGRESS_PUSH_RETRIES = 8;
+
+async function recordNoProgressAndShouldStop(
+  ctx: EngineRuntimeContext,
+  retries: number,
+  reason: string,
+): Promise<{ readonly nextRetries: number; readonly stop: boolean }> {
+  const nextRetries = retries + 1;
+  if (nextRetries >= MAX_NO_PROGRESS_PUSH_RETRIES) {
+    await ctx.recordDiagnostic("warn", "push", `${reason} (${nextRetries}x); deferring push cycle`);
+    return { nextRetries, stop: true };
+  }
+  return { nextRetries, stop: false };
+}
+
 export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
-  const uploadedBlobShas = new Set<string>();
+  let noProgressRetries = 0;
   while (ctx.canHitNetwork() && !ctx.state.stopController.signal.aborted) {
     const allMutations = await ctx.outboxStore.listMutations();
-    const batch = packPushBatch(allMutations, {
+    const packOptions = {
       now: ctx.now(),
       maxItems: ctx.state.currentPushBatchSize,
-    });
+      clientId: ctx.clientId,
+      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+    };
+    const batch = packPushBatch(allMutations, packOptions);
     if (batch.length === 0) {
-      const oversizedGroup = findOversizedAtomicGroup(allMutations, ctx.now());
-      if (oversizedGroup) {
-        await deadLetterBatchAsRejected(
+      const oversizedUnit = findOversizedPushUnit(allMutations, packOptions.now, {
+        clientId: ctx.clientId,
+        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      });
+      if (oversizedUnit) {
+        const removed = await deadLetterBatchAsRejected(
           ctx,
-          oversizedGroup,
+          oversizedUnit.records,
           "PAYLOAD_TOO_LARGE",
-          "Atomic mutation group exceeds maximum single-batch sync protocol limit",
-          `Atomic group ${oversizedGroup[0]?.groupId ?? "unknown"} (${oversizedGroup.length} ops) exceeds hard protocol limits; moved to dead-letter queue`,
+          oversizedUnit.message,
+          `Push unit ${oversizedUnit.records[0]?.groupId ?? oversizedUnit.records[0]?.mutationId ?? "unknown"} (${oversizedUnit.records.length} ops) exceeds hard protocol limits (${oversizedUnit.reason}); moved to dead-letter queue`,
         );
+        if (removed > 0) {
+          noProgressRetries = 0;
+          continue;
+        }
+        const guard = await recordNoProgressAndShouldStop(
+          ctx,
+          noProgressRetries,
+          "Oversized push unit changed before dead-lettering",
+        );
+        noProgressRetries = guard.nextRetries;
+        if (guard.stop) break;
         continue;
       }
       break;
     }
 
     const frozenBatch = await markBatchInFlight(ctx, batch);
+    if (frozenBatch.length === 0) {
+      const guard = await recordNoProgressAndShouldStop(
+        ctx,
+        noProgressRetries,
+        "Outbox selection changed before freeze",
+      );
+      noProgressRetries = guard.nextRetries;
+      if (guard.stop) break;
+      continue;
+    }
+
+    const frozenFeasibility = evaluatePushBatchFeasibility(frozenBatch, {
+      clientId: ctx.clientId,
+      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+    });
+    if (!frozenFeasibility.ok) {
+      await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
+      const guard = await recordNoProgressAndShouldStop(
+        ctx,
+        noProgressRetries,
+        `Frozen push batch violated protocol feasibility (${frozenFeasibility.reason})`,
+      );
+      noProgressRetries = guard.nextRetries;
+      if (guard.stop) break;
+      continue;
+    }
+
     const cycleOnlineSignal = ctx.state.onlineController.signal;
     let pushRes: SyncPushResponse;
     let preparedPayloadBytes = 0;
     try {
-      const envelopes = await prepareWireEnvelopes(ctx, frozenBatch, uploadedBlobShas);
+      const envelopes = await prepareWireEnvelopes(ctx, frozenBatch);
       const pushReq = {
         clientId: ctx.clientId,
         protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
         mutations: envelopes,
       };
-      preparedPayloadBytes = measureJsonUtf8Bytes(pushReq);
+      preparedPayloadBytes = measureSyncPushRequestUtf8Bytes(pushReq);
+      const finalWireBudget = evaluateSyncPushRequestBudget({
+        mutationCount: pushReq.mutations.length,
+        wireBytes: preparedPayloadBytes,
+      });
+      if (!finalWireBudget.ok) {
+        await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
+        const guard = await recordNoProgressAndShouldStop(
+          ctx,
+          noProgressRetries,
+          `Prepared push request violated wire budget (${finalWireBudget.reason})`,
+        );
+        noProgressRetries = guard.nextRetries;
+        if (guard.stop) break;
+        continue;
+      }
       pushRes = await ctx.callWithTimeout((signal) =>
         ctx.transport.push(pushReq, { signal }),
       );
@@ -362,10 +534,12 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
         preparedPayloadBytes,
       );
       if (disposition === "continue_loop") {
+        noProgressRetries = 0;
         continue;
       }
       throw err;
     }
+    noProgressRetries = 0;
 
     const metaBeforeSettle = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
     const schemaIssue = validateWorkspaceSchemaVersion(

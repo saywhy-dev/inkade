@@ -25,11 +25,10 @@ import type { OutboxMutationRecord } from "../types/index.ts";
 import { deriveMutationDependencies } from "./dependency-graph.ts";
 import {
   derivePartitionKey,
-  findOversizedAtomicGroup,
+  findOversizedPushUnit,
   getOpTier,
   packPushBatch,
   toSyncMutationEnvelope,
-  utf8ByteLength,
 } from "./partitioner.ts";
 
 const SPC_A = asSpaceId("spc_mut_a");
@@ -170,12 +169,19 @@ describe("partitioner.ts boundary & branch coverage", () => {
     const oversizedSingle = packPushBatch([t1, t2], { now: 100, maxBytes: 10 });
     expect(oversizedSingle.map((r) => r.mutationId)).toEqual(["m2"]);
 
-    // Exact byte boundary between 1st and 2nd non-group item
-    const b1 = utf8ByteLength(JSON.stringify(toSyncMutationEnvelope(t2))) + 1;
-    const b2 = utf8ByteLength(JSON.stringify(toSyncMutationEnvelope(t1))) + 1;
-    const exactFit = packPushBatch([t1, t2], { now: 100, maxBytes: 128 + b1 + b2 });
+    // Exact byte boundary between 1st and 2nd non-group item using direct JSON.stringify oracle
+    const wireSizeOf = (rows: readonly OutboxMutationRecord[]) =>
+      new TextEncoder().encode(
+        JSON.stringify({
+          clientId: rows[0]?.clientId ?? "cli_mut",
+          protocolVersion: 3,
+          mutations: rows.map(toSyncMutationEnvelope),
+        }),
+      ).byteLength;
+    const exactTwoBytes = wireSizeOf([t2, t1]);
+    const exactFit = packPushBatch([t1, t2], { now: 100, maxBytes: exactTwoBytes });
     expect(exactFit.map((r) => r.mutationId)).toEqual(["m2", "m1"]);
-    const oneByteShort = packPushBatch([t1, t2], { now: 100, maxBytes: 128 + b1 + b2 - 1 });
+    const oneByteShort = packPushBatch([t1, t2], { now: 100, maxBytes: exactTwoBytes - 1 });
     expect(oneByteShort.map((r) => r.mutationId)).toEqual(["m2"]);
 
     // Pending known dep blocks child until parent included in round 1
@@ -283,11 +289,13 @@ describe("partitioner.ts boundary & branch coverage", () => {
       makeRec("gm1", 2, opG1, { groupId: "grp_fit" }),
       makeRec("gm2", 3, opG2, { groupId: "grp_fit", dependsOn: ["gm1"] }),
     ];
-    const headBytes = utf8ByteLength(JSON.stringify(toSyncMutationEnvelope(tier1Head))) + 1;
-    const grpBytes = twoItemGrp.reduce(
-      (sum, r) => sum + utf8ByteLength(JSON.stringify(toSyncMutationEnvelope(r))) + 1,
-      0,
-    );
+    const exactAllThreeBytes = new TextEncoder().encode(
+      JSON.stringify({
+        clientId: tier1Head.clientId,
+        protocolVersion: 3,
+        mutations: [tier1Head, ...twoItemGrp].map(toSyncMutationEnvelope),
+      }),
+    ).byteLength;
 
     // remainingSlots === 2 matches group size 2 cleanly
     expect(packPushBatch([tier1Head, ...twoItemGrp], { now: 100, maxItems: 3 }).map((r) => r.mutationId)).toEqual([
@@ -306,15 +314,57 @@ describe("partitioner.ts boundary & branch coverage", () => {
     ]);
     // Exact byte boundary with batchIsEmpty = false
     expect(
-      packPushBatch([tier1Head, ...twoItemGrp], { now: 100, maxBytes: 128 + headBytes + grpBytes }).map(
+      packPushBatch([tier1Head, ...twoItemGrp], { now: 100, maxBytes: exactAllThreeBytes }).map(
         (r) => r.mutationId,
       ),
     ).toEqual(["head1", "gm1", "gm2"]);
     expect(
-      packPushBatch([tier1Head, ...twoItemGrp], { now: 100, maxBytes: 128 + headBytes + grpBytes - 1 }).map(
+      packPushBatch([tier1Head, ...twoItemGrp], { now: 100, maxBytes: exactAllThreeBytes - 1 }).map(
         (r) => r.mutationId,
       ),
     ).toEqual(["head1"]);
+  });
+
+  test("wire budget measures actual escaped UTF-8 envelope and not a fixed header allowance", () => {
+    for (const clientId of ["c", "账".repeat(112)]) {
+      const rows = ["a", "b"].map((id, index) => makeRec(
+        id, index + 1,
+        { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_" + id), patch: { title: '病历\n"🎈' } },
+        { dependsOn: ["mut_archived"], derivedFromMutationId: "mut_origin" },
+      )).map((row) => ({ ...row, clientId }));
+      const exact = new TextEncoder().encode(JSON.stringify({
+        clientId, protocolVersion: 3, mutations: rows.map(toSyncMutationEnvelope),
+      })).byteLength;
+      expect(packPushBatch(rows, { now: 0, maxBytes: exact })).toEqual(rows);
+      expect(packPushBatch(rows, { now: 0, maxBytes: exact - 1 })).toEqual(rows.slice(0, 1));
+    }
+
+    // Sender clientId override MUST supersede stored legacy outbox clientId when budgeting wire bytes.
+    const storedRows = ["x", "y"].map((id, index) => makeRec(
+      id, index + 1,
+      { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_ovr_" + id), patch: { title: "ok" } },
+    )).map((row) => ({ ...row, clientId: "s" }));
+    const senderClientId = `cli_${"汉".repeat(30)}\n"🎈`;
+    const senderExact = new TextEncoder().encode(JSON.stringify({
+      clientId: senderClientId, protocolVersion: 3, mutations: storedRows.map(toSyncMutationEnvelope),
+    })).byteLength;
+    expect(packPushBatch(storedRows, { now: 0, maxBytes: senderExact, clientId: senderClientId })).toEqual(storedRows);
+    expect(packPushBatch(storedRows, { now: 0, maxBytes: senderExact - 1, clientId: senderClientId })).toEqual(storedRows.slice(0, 1));
+  });
+
+  test("staged atomic edits are sized by their effective wire references without replacing outbox content", () => {
+    const contentMarkdown = "稿".repeat(160_000);
+    const rows = [DOC_A, DOC_B].map((documentId, i) => makeRec(
+      "staged_" + i, i + 1,
+      {
+        op: "prose.patch", documentId, baseVersion: 1, baseContentSha256: "0".repeat(64),
+        contentMarkdown, referencedAttachmentIds: [],
+      },
+      { groupId: "grp_two_drafts" },
+    ));
+    expect(packPushBatch(rows, { now: 0, maxItems: 1 })).toEqual(rows);
+    expect(findOversizedPushUnit(rows, 0)).toBeNull();
+    for (const row of rows) expect(row.op).toMatchObject({ contentMarkdown });
   });
 
   test("P1-2: refuses over-limit atomic groups without splitting and detects oversized groups cleanly", () => {
@@ -328,7 +378,7 @@ describe("partitioner.ts boundary & branch coverage", () => {
       ),
     );
     expect(packPushBatch(exactCapGroup, { now: 0, maxItems: 1 })).toHaveLength(SYNC_MAX_PUSH_BATCH_SIZE);
-    expect(findOversizedAtomicGroup(exactCapGroup, 0)).toBeNull();
+    expect(findOversizedPushUnit(exactCapGroup, 0)).toBeNull();
 
     const overCapGroup = [
       ...exactCapGroup,
@@ -340,7 +390,7 @@ describe("partitioner.ts boundary & branch coverage", () => {
       ),
     ];
     expect(packPushBatch(overCapGroup, { now: 0, maxItems: 1 })).toEqual([]);
-    expect(findOversizedAtomicGroup(overCapGroup, 0)).toHaveLength(SYNC_MAX_PUSH_BATCH_SIZE + 1);
+    expect(findOversizedPushUnit(overCapGroup, 0)?.records).toHaveLength(SYNC_MAX_PUSH_BATCH_SIZE + 1);
 
     // 2. Multi-member group exceeding SYNC_MAX_BATCH_BYTES (512 KB) is refused & flagged oversized (never split!)
     const halfMax = Math.floor(SYNC_MAX_BATCH_BYTES / 2) + 512;
@@ -373,14 +423,14 @@ describe("partitioner.ts boundary & branch coverage", () => {
       { groupId: "grp_huge" },
     );
     expect(packPushBatch([hugeA, hugeB], { now: 0 })).toEqual([]);
-    expect(findOversizedAtomicGroup([hugeA, hugeB], 0)?.map((m) => m.mutationId)).toEqual(["hb_a", "hb_b"]);
+    expect(findOversizedPushUnit([hugeA, hugeB], 0)?.records.map((m) => m.mutationId)).toEqual(["hb_a", "hb_b"]);
 
-    // Blocked oversized group is ignored by findOversizedAtomicGroup until unblocked
-    expect(findOversizedAtomicGroup([{ ...hugeA, status: "blocked_by_dependency" }, hugeB], 0)).toBeNull();
+    // Blocked oversized group is ignored by findOversizedPushUnit until unblocked
+    expect(findOversizedPushUnit([{ ...hugeA, status: "blocked_by_dependency" }, hugeB], 0)).toBeNull();
 
     // Single oversized member group is NOT split or flagged as multi-member group overflow (413 handler handles it)
     expect(packPushBatch([hugeA], { now: 0 })).toHaveLength(1);
-    expect(findOversizedAtomicGroup([hugeA], 0)).toBeNull();
+    expect(findOversizedPushUnit([hugeA], 0)).toBeNull();
 
     // Atomic group mutating DOC_A prevents packing a subsequent optimistic-locked doc patch in the same batch
     const docGroup = [

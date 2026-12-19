@@ -210,9 +210,13 @@ export const outlineBatchOperationSchema = z.discriminatedUnion("op", [
 export type OutlineBatchOperation = z.input<typeof outlineBatchOperationSchema>;
 export type ParsedOutlineBatchOperation = z.infer<typeof outlineBatchOperationSchema>;
 
+import { OUTLINE_BATCH_MAX_OPS } from "../sync/budgets.ts";
+
+export { OUTLINE_BATCH_MAX_OPS };
+
 export const batchOutlineNodesInputSchema = z.object({
   documentId: documentIdSchema.optional(),
-  operations: z.array(outlineBatchOperationSchema).min(1).max(500),
+  operations: z.array(outlineBatchOperationSchema).min(1).max(OUTLINE_BATCH_MAX_OPS),
 });
 export type BatchOutlineNodesRequestInput = z.input<typeof batchOutlineNodesInputSchema>;
 export type BatchOutlineNodesInput = z.infer<typeof batchOutlineNodesInputSchema>;

@@ -1,4 +1,5 @@
 import {
+  isPermanentSyncRejectionCode,
   isPlainRecord,
   sha256Hex,
   type OpenEntityType,
@@ -8,25 +9,6 @@ import {
 import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
 import { inferSyncEntityTypeFromOp, rewriteOpWithAliases } from "./alias-rewriter.ts";
 import { derivePartitionKey } from "./partitioner.ts";
-
-/**
- * Server rejection codes that will never succeed on retry (bad payload, gone entity,
- * missing permission, dead session). Everything else is treated as transient.
- * Kept aligned with `ERROR_HTTP_STATUS` in `@inkade/core`.
- */
-const PERMANENT_REJECTION_ERROR_CODES: ReadonlySet<string> = new Set([
-  "UNAUTHORIZED",
-  "SESSION_EXPIRED",
-  "TOKEN_REVOKED",
-  "FORBIDDEN",
-  "NOT_FOUND",
-  "VALIDATION_ERROR",
-  "CONFLICT",
-  "VERSION_CONFLICT",
-  "INVALID_PARENT_CYCLE",
-  "SECTION_NOT_FOUND",
-  "HARD_DELETE_BLOCKED",
-]);
 
 export interface RedirectAliasOutcome {
   readonly entityType: OpenEntityType;
@@ -438,7 +420,7 @@ export async function settleRejectedInTx(
   if (await tryRebaseStaleLwwPatchInTx(tx, mutation, errorCode, nowIso)) {
     return { blockedMutationIds: [], rebased: true };
   }
-  const retryable = !PERMANENT_REJECTION_ERROR_CODES.has(errorCode);
+  const retryable = !isPermanentSyncRejectionCode(errorCode);
 
   await tx.deleteMutation(mutation.mutationId);
   await tx.putDeadLetter({

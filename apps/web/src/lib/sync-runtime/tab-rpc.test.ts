@@ -162,6 +162,7 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
         senderTabId: "tab_bad",
         payload: {
           clientId: "cli_1",
+          atomicity: "atomic",
           ops: [
             {
               op: "object.patch",
@@ -213,6 +214,7 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
         senderTabId: "tab_bad",
         payload: {
           clientId: "cli_1",
+          atomicity: "atomic",
           ops: [
             {
               op: "object.patch",
@@ -230,6 +232,113 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
       }),
     );
     expect(badMetaTypeErr.message).toMatch(/metaUpdate/i);
+
+    const missingAtomicityErr = await captureRejection(() =>
+      executeDefaultWebTabRpcMutationInTx(exec, {
+        kind: "rpc_mutation_request",
+        requestId: "req_missing_atomicity",
+        sessionGeneration: 1,
+        op: "sync.enqueue_group_with_projection",
+        sentAtMs: Date.now(),
+        senderTabId: "tab_bad",
+        payload: {
+          clientId: "cli_1",
+          ops: [
+            {
+              op: "object.patch",
+              entityType: "document",
+              entityId: asDocumentId("doc_missing_atom"),
+              patch: { title: "ok" },
+            },
+          ],
+          nowIso: new Date().toISOString(),
+          nowMs: Date.now(),
+        },
+      }),
+    );
+    expect(missingAtomicityErr.message).toMatch(/atomicity/i);
+
+    const independentWithGroupErr = await captureRejection(() =>
+      executeDefaultWebTabRpcMutationInTx(exec, {
+        kind: "rpc_mutation_request",
+        requestId: "req_indep_with_grp",
+        sessionGeneration: 1,
+        op: "sync.enqueue_group_with_projection",
+        sentAtMs: Date.now(),
+        senderTabId: "tab_bad",
+        payload: {
+          clientId: "cli_1",
+          atomicity: "independent",
+          groupId: "grp_illegal",
+          ops: [
+            {
+              op: "object.patch",
+              entityType: "document",
+              entityId: asDocumentId("doc_indep_grp"),
+              patch: { title: "ok" },
+            },
+          ],
+          nowIso: new Date().toISOString(),
+          nowMs: Date.now(),
+        },
+      }),
+    );
+    expect(independentWithGroupErr.message).toMatch(/independent batch cannot specify groupId/i);
+
+    const emptyGroupErr = await captureRejection(() =>
+      executeDefaultWebTabRpcMutationInTx(exec, {
+        kind: "rpc_mutation_request",
+        requestId: "req_empty_grp",
+        sessionGeneration: 1,
+        op: "sync.enqueue_mutation",
+        sentAtMs: Date.now(),
+        senderTabId: "tab_bad",
+        payload: {
+          clientId: "cli_1",
+          groupId: "   ",
+          op: {
+            op: "object.patch",
+            entityType: "document",
+            entityId: asDocumentId("doc_empty_grp"),
+            patch: { title: "ok" },
+          },
+          nowIso: new Date().toISOString(),
+          nowMs: Date.now(),
+        },
+      }),
+    );
+    expect(emptyGroupErr.message).toMatch(/groupId/i);
+
+    const independentBatch = (await executeDefaultWebTabRpcMutationInTx(exec, {
+      kind: "rpc_mutation_request",
+      requestId: "req_valid_indep",
+      sessionGeneration: 1,
+      op: "sync.enqueue_group_with_projection",
+      sentAtMs: Date.now(),
+      senderTabId: "tab_ok",
+      payload: {
+        clientId: "cli_1",
+        atomicity: "independent",
+        ops: [
+          {
+            op: "object.patch",
+            entityType: "document",
+            entityId: asDocumentId("doc_indep_1"),
+            patch: { title: "1" },
+          },
+          {
+            op: "object.patch",
+            entityType: "document",
+            entityId: asDocumentId("doc_indep_2"),
+            patch: { title: "2" },
+          },
+        ],
+        nowIso: new Date().toISOString(),
+        nowMs: Date.now(),
+      },
+    })) as { readonly records: readonly { readonly groupId?: string | null }[] };
+    expect(independentBatch.records).toHaveLength(2);
+    expect(independentBatch.records.filter((r) => r.groupId)).toHaveLength(0);
 
     const badOutboxRecords: unknown[] = [
       {
@@ -484,5 +593,65 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
     expect(genErr.message).toMatch(/Rejected stale RPC generation 1 \(< active 2\)/);
     expect(assertCalls).toBe(2);
     expect(sqlWriteOrReadCalls).toBe(0);
+  });
+
+  it("rejects empty, whitespace-padded, >128-char, and non-string groupId identically across RPC decode and forwarder", async () => {
+    const db = new Database(":memory:");
+    cleanups.push(() => db.close());
+    const exec = {
+      exec: (sql: string) => void db.exec(sql),
+      run: (sql: string, params?: readonly unknown[]) => {
+        const res = db.query(sql).run(...((params ?? []) as never[]));
+        return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
+      },
+      get: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
+        (db.query<T, never[]>(sql).get(...((params ?? []) as never[])) ?? null) as T | null,
+      all: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
+        db.query<T, never[]>(sql).all(...((params ?? []) as never[])),
+    };
+    await new SqliteOutboxStore(exec).listMutations();
+
+    const badGroupIds: unknown[] = ["", " grp_pad", "grp_pad ", "g".repeat(129), 42, null];
+    for (const [idx, badGroupId] of badGroupIds.entries()) {
+      const err = await captureRejection(() =>
+        executeDefaultWebTabRpcMutationInTx(exec, {
+          kind: "rpc_mutation_request",
+          requestId: `req_bad_grp_${idx}`,
+          sessionGeneration: 1,
+          op: "sync.enqueue_mutation_group",
+          sentAtMs: Date.now(),
+          senderTabId: "tab_bad_grp",
+          payload: {
+            clientId: "cli_1",
+            atomicity: "atomic",
+            groupId: badGroupId,
+            ops: [],
+            nowIso: new Date().toISOString(),
+            nowMs: Date.now(),
+          },
+        }),
+      );
+      expect(err.message).toMatch(/groupId must be a non-empty trimmed string/i);
+    }
+
+    const independentWithGroupErr = await captureRejection(() =>
+      executeDefaultWebTabRpcMutationInTx(exec, {
+        kind: "rpc_mutation_request",
+        requestId: "req_ind_grp",
+        sessionGeneration: 1,
+        op: "sync.enqueue_mutation_group",
+        sentAtMs: Date.now(),
+        senderTabId: "tab_bad_grp",
+        payload: {
+          clientId: "cli_1",
+          atomicity: "independent",
+          groupId: "grp_illegal",
+          ops: [],
+          nowIso: new Date().toISOString(),
+          nowMs: Date.now(),
+        },
+      }),
+    );
+    expect(independentWithGroupErr.message).toMatch(/independent batch cannot specify groupId/i);
   });
 });

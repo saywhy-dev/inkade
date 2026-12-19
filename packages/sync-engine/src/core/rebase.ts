@@ -29,7 +29,7 @@ import {
   pruneDiscardedNonDailyOptimistic,
 } from "./rebase-replica.ts";
 
-async function reconcileRejectedReplica(input: {
+export async function reconcileRejectedReplica(input: {
   readonly replicaStore: LocalReplicaStore;
   readonly op: SyncMutationOp;
   readonly result: SyncPushMutationResult;

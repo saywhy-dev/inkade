@@ -1,9 +1,15 @@
 import {
+  assertValidSyncGroupId,
   isPlainRecord,
   syncMutationOpSchema,
   type SyncMutationOp,
 } from "@inkade/core";
-import type { LocalOutboxStore, OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
+import type {
+  LocalOutboxStore,
+  MutationBatchAtomicity,
+  OutboxMutationRecord,
+  OutboxTxContext,
+} from "../types/index.ts";
 import { buildAliasMap, rewriteOpWithAliases } from "./alias-rewriter.ts";
 import {
   buildPendingOutboxRecord,
@@ -20,7 +26,8 @@ import {
   type ProsePatchOpVariant,
 } from "./compactor-merge.ts";
 import { deriveMutationDependencies } from "./dependency-graph.ts";
-import { derivePartitionKey } from "./partitioner.ts";
+import { SyncEngineOperationError } from "./engine-helpers.ts";
+import { derivePartitionKey, evaluatePushUnitFeasibility } from "./partitioner.ts";
 
 export interface EnqueueWithCompactionInput {
   readonly clientId: string;
@@ -36,6 +43,17 @@ export interface EnqueueGroupWithCompactionInput {
   readonly nowIso: string;
   readonly nowMs: number;
   readonly groupId?: string | undefined;
+  readonly atomicity?: MutationBatchAtomicity | undefined;
+}
+
+function assertFeasiblePushUnit(
+  records: readonly OutboxMutationRecord[],
+  clientId: string,
+): void {
+  const feasibility = evaluatePushUnitFeasibility(records, { clientId });
+  if (!feasibility.ok) {
+    throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", feasibility.message);
+  }
 }
 
 function hasBothProseBodies(payload: {
@@ -351,6 +369,7 @@ export async function enqueueWithCompaction(
   outbox: CompactionOutboxTarget,
   input: EnqueueWithCompactionInput,
 ): Promise<OutboxMutationRecord> {
+  assertValidSyncGroupId(input.groupId, "Atomic mutation groupId");
   assertValidSyncV3MutationOp(input.op);
   const [aliases, allocatedSeq] = await Promise.all([
     outbox.listAliases(),
@@ -375,7 +394,10 @@ export async function enqueueWithCompaction(
             allocatedSeq,
             partitionKey,
           ));
-        if (compacted) return compacted;
+        if (compacted) {
+          assertFeasiblePushUnit([compacted], input.clientId);
+          return compacted;
+        }
       } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "document") {
         const compacted =
           (await tryCoalescePendingPatchMeta(
@@ -395,7 +417,10 @@ export async function enqueueWithCompaction(
             nowIso: input.nowIso,
             deriveDeps: (nextOp, opts) => deriveMutationDependencies(nextOp, existing, opts),
           }));
-        if (compacted) return compacted;
+        if (compacted) {
+          assertFeasiblePushUnit([compacted], input.clientId);
+          return compacted;
+        }
       } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "user_preferences") {
         const compacted = await tryCoalescePendingPreferencesPatch(
           tx,
@@ -403,7 +428,10 @@ export async function enqueueWithCompaction(
           rewrittenOp,
           input.nowIso,
         );
-        if (compacted) return compacted;
+        if (compacted) {
+          assertFeasiblePushUnit([compacted], input.clientId);
+          return compacted;
+        }
       } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "task") {
         const compacted = await tryCompactOrChainTaskUpdate({
           tx,
@@ -415,7 +443,10 @@ export async function enqueueWithCompaction(
           nowIso: input.nowIso,
           deriveDeps: (nextOp, opts) => deriveMutationDependencies(nextOp, existing, opts),
         });
-        if (compacted) return compacted;
+        if (compacted) {
+          assertFeasiblePushUnit([compacted], input.clientId);
+          return compacted;
+        }
       }
     }
 
@@ -428,24 +459,43 @@ export async function enqueueWithCompaction(
       nowIso: input.nowIso,
       groupId: input.groupId,
     });
+    if (input.groupId !== undefined) {
+      const groupMembers = existing.filter((m) => m.groupId === input.groupId);
+      if (groupMembers.some((m) => m.status === "in_flight")) {
+        throw new Error(
+          `Cannot append to atomic mutation group "${input.groupId}" while it has in-flight mutations`,
+        );
+      }
+      assertFeasiblePushUnit([...groupMembers, record], input.clientId);
+    } else {
+      assertFeasiblePushUnit([record], input.clientId);
+    }
     await tx.putMutation(record);
     return record;
   });
 }
 
 /**
- * Atomically enqueues a coordinated group of mutations sharing one `groupId` in a single outbox transaction.
- * Rejects the entire group atomically (zero partial rows persisted) if any member fails validation.
+ * Atomically enqueues a batch of mutations in a single outbox transaction.
+ * When `atomicity` is `"atomic"` (default), all ops share one `groupId` and are validated as a
+ * single un-splittable push unit (including any pre-existing members sharing `groupId`).
+ * When `atomicity` is `"independent"`, each op is queued without a `groupId` and validated solo.
+ * Rejects the entire batch atomically (zero partial rows persisted) on validation or budget overflow.
  */
 export async function enqueueGroupWithCompaction(
   outbox: CompactionOutboxTarget,
   input: EnqueueGroupWithCompactionInput,
 ): Promise<OutboxMutationRecord[]> {
+  const atomicity: MutationBatchAtomicity = input.atomicity ?? "atomic";
+  if (atomicity === "independent" && input.groupId !== undefined) {
+    throw new Error("Independent mutation batch cannot specify a groupId");
+  }
+  assertValidSyncGroupId(input.groupId, "Atomic mutation groupId");
   if (input.ops.length === 0) return [];
   for (const op of input.ops) {
     assertValidSyncV3MutationOp(op);
   }
-  const groupId = input.groupId ?? createDeterministicGroupId();
+  const groupId = atomicity === "atomic" ? (input.groupId ?? createDeterministicGroupId()) : undefined;
   const aliases = buildAliasMap(await outbox.listAliases());
   const allocatedSeqs: number[] = [];
   for (let i = 0; i < input.ops.length; i += 1) {
@@ -472,9 +522,26 @@ export async function enqueueGroupWithCompaction(
         nowIso: input.nowIso,
         groupId,
       });
-      await tx.putMutation(record);
       working.push(record);
       created.push(record);
+    }
+
+    if (atomicity === "atomic" && groupId !== undefined) {
+      const existingGroupMembers = existing.filter((m) => m.groupId === groupId);
+      if (existingGroupMembers.some((m) => m.status === "in_flight")) {
+        throw new Error(
+          `Cannot append to atomic mutation group "${groupId}" while it has in-flight mutations`,
+        );
+      }
+      assertFeasiblePushUnit([...existingGroupMembers, ...created], input.clientId);
+    } else {
+      for (const record of created) {
+        assertFeasiblePushUnit([record], input.clientId);
+      }
+    }
+
+    for (const record of created) {
+      await tx.putMutation(record);
     }
     return created;
   });

@@ -87,14 +87,6 @@ export function createResolutionMutationId(): string {
   return `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
 }
 
-export function measureJsonUtf8Bytes(value: unknown): number {
-  const serialized = JSON.stringify(value);
-  if (typeof TextEncoder === "function") {
-    return new TextEncoder().encode(serialized).byteLength;
-  }
-  return serialized.length;
-}
-
 export function extractErrorStatus(err: unknown): number | null {
   if (!err || typeof err !== "object") return null;
   const rec = err as { readonly status?: unknown; readonly httpStatus?: unknown };
