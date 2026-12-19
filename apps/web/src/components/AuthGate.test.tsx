@@ -1657,24 +1657,87 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       expect(spawned).toHaveLength(0);
       await offlineMount.unmount();
 
-      // 2. Embed ticket exchange must NOT prewarm until exchange settles.
+      // 2a. `?embed=1` without `embedTicket` must NEVER spawn/prewarm a worker (even while fetching and after auth).
       setOnline(true);
       disposePrewarmedSyncSqliteWorker();
       const prevUrl = harness.window.location.href;
-      harness.window.history.replaceState(null, "", "http://localhost/?embed=1&embedTicket=tkt_gate_1");
-      globalThis.fetch = Object.assign(() => new Promise<Response>(() => {}), {
-        preconnect: origFetch.preconnect,
+      harness.window.history.replaceState(null, "", "http://localhost/?embed=1");
+      let resolveEmbedBoot!: (res: SessionBootResponse) => void;
+      const embedNoTicketClient = createTestInkadeClient();
+      embedNoTicketClient.bootstrap.sessionBoot = () =>
+        new Promise<SessionBootResponse>((resolve) => {
+          resolveEmbedBoot = resolve;
+        });
+      const embedNoTicketMount = await renderWithApp(
+        <AuthGate>
+          <div data-testid="embed-no-ticket-ready">Embed Ready</div>
+        </AuthGate>,
+        { container: harness.container, client: embedNoTicketClient, queryClient: createTestQueryClient() },
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(spawned).toHaveLength(0);
+      const embedNoTicketWhoami = makeValidCachedWhoami({ userId: "usr_embed_plain" });
+      setSessionHintForWhoami(embedNoTicketWhoami);
+      await act(async () => {
+        resolveEmbedBoot(makeSessionBootOk(embedNoTicketWhoami));
+        await Promise.resolve();
       });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="embed-no-ticket-ready"]') !== null,
+        { label: "embed without ticket rendered" },
+      );
+      expect(spawned).toHaveLength(0);
+      await embedNoTicketMount.unmount();
+
+      // 2b. `?embed=1&embedTicket=...` must NOT spawn/prewarm during exchange OR after ticket exchange settles.
+      disposePrewarmedSyncSqliteWorker();
+      harness.window.history.replaceState(null, "", "http://localhost/?embed=1&embedTicket=tkt_gate_1");
+      let resolveTicketExchange!: (res: Response) => void;
+      globalThis.fetch = Object.assign(
+        (input: RequestInfo | URL) => {
+          const url =
+            typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+          if (url.includes("/embed-ticket/exchange")) {
+            return new Promise<Response>((resolve) => {
+              resolveTicketExchange = resolve;
+            });
+          }
+          return new Promise<Response>(() => {});
+        },
+        { preconnect: origFetch.preconnect },
+      );
       resetInkadeClient();
+      const ticketWhoami = makeValidCachedWhoami({ userId: "usr_embed_ticket" });
+      setSessionHintForWhoami(ticketWhoami);
+      const ticketClient = createTestInkadeClient();
+      ticketClient.bootstrap.sessionBoot = () => Promise.resolve(makeSessionBootOk(ticketWhoami));
       const ticketMount = await renderWithApp(
         <AuthGate>
-          <div>App</div>
+          <div data-testid="embed-ticket-ready">Embed Ticket Ready</div>
         </AuthGate>,
-        { container: harness.container, client: createTestInkadeClient(), queryClient: createTestQueryClient() },
+        { container: harness.container, client: ticketClient, queryClient: createTestQueryClient() },
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(spawned).toHaveLength(0);
+      await act(async () => {
+        resolveTicketExchange(
+          new Response(
+            JSON.stringify({ accessToken: "ink_emb_ok", embedSessionId: "esid_ok" }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="embed-ticket-ready"]') !== null,
+        { label: "embed after ticket exchange rendered" },
       );
       await new Promise((r) => setTimeout(r, 20));
       expect(spawned).toHaveLength(0);
       await ticketMount.unmount();
+      harness.window.sessionStorage.removeItem("inkade:embed:config:v1");
+      globalThis.fetch = origFetch;
+      resetInkadeClient();
       harness.window.history.replaceState(null, "", prevUrl);
 
       // 3. Authenticated online cold boot spawns once during fetch and keeps handle for WebSyncProvider.

@@ -38,11 +38,15 @@ import {
   type CanvasFlushTimeoutInfo,
 } from "./editor-canvas-flush.ts";
 import {
+  clearOutgoingRecoverySnapshotIfMatches,
   consumeRecoveryRebuildSlot,
   DIRTY_LIVENESS_PROBE_DELAY_MS,
   DIRTY_LIVENESS_PROBE_REASON,
-  persistRecoveryDraftSnapshot,
+  persistAllRecoveryDraftSnapshots,
   resolveRecoveryTimeoutAction,
+  updateOutgoingRecoveryDraft,
+  upsertOutgoingRecoverySnapshot,
+  type OutgoingRecoverySnapshot,
 } from "./editor-canvas-recovery.ts";
 import { resolveMobileExternalLaunchUrl } from "./editor-external-link-policy.ts";
 import {
@@ -140,12 +144,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const lastCanvasMarkdownRef = useRef(document.contentMarkdown);
     const lastDraftDocIdRef = useRef<string>(document.id);
     const lastDraftVersionRef = useRef(document.version);
-    const outgoingDirtySnapshotRef = useRef<{
-      document: DocumentRecord;
-      markdown: string;
-      version: number;
-      isDirty: boolean;
-    } | null>(null);
+    const outgoingDirtySnapshotsRef = useRef<Map<string, OutgoingRecoverySnapshot>>(new Map());
     const lastUpdateSigRef = useRef("");
     const isDirtyRef = useRef(isDirty);
     const dirtyTrackingDocIdRef = useRef(document.id);
@@ -197,10 +196,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         readonly markdown: string;
         readonly expectedVersion: number;
       }): void => {
-        if (outgoingDirtySnapshotRef.current?.document.id === payload.documentId) {
-          outgoingDirtySnapshotRef.current.markdown = payload.markdown;
-          outgoingDirtySnapshotRef.current.version = payload.expectedVersion;
-        }
+        updateOutgoingRecoveryDraft(outgoingDirtySnapshotsRef.current, payload);
         if (
           payload.documentId === latestPropsRef.current.document.id ||
           payload.documentId === lastDraftDocIdRef.current
@@ -213,18 +209,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       [],
     );
 
-    const persistLatestRecoveryDraft = useCallback((reason?: string): void => {
-      const isSwitchReason = reason === "doc_switch" || reason === "session_fence_doc_switch";
-      const outgoing = isSwitchReason ? outgoingDirtySnapshotRef.current : null;
-      if (outgoing) {
-        persistRecoveryDraftSnapshot({
-          document: outgoing.document,
-          latestMarkdown: outgoing.markdown,
-          baseVersion: outgoing.version,
-          isDirty: outgoing.isDirty,
-        });
-        return;
-      }
+    const persistLatestRecoveryDraft = useCallback((): void => {
       const activeDoc = latestPropsRef.current.document;
       const latestMarkdown =
         lastDraftDocIdRef.current === activeDoc.id
@@ -234,7 +219,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         lastDraftDocIdRef.current === activeDoc.id
           ? lastDraftVersionRef.current
           : activeDoc.version;
-      persistRecoveryDraftSnapshot({
+      persistAllRecoveryDraftSnapshots(outgoingDirtySnapshotsRef.current, {
         document: activeDoc,
         latestMarkdown,
         baseVersion,
@@ -249,19 +234,16 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       }
     }, []);
 
-    const triggerBoundedRecovery = useCallback(
-      (reason: string): void => {
-        persistLatestRecoveryDraft(reason);
-        const slot = consumeRecoveryRebuildSlot(recoveryAttemptsRef.current);
-        recoveryAttemptsRef.current = slot.nextAttempts;
-        if (slot.allowed) {
-          retryCanvasLoadRef.current();
-          return;
-        }
-        setRecoveryExhausted(true);
-      },
-      [persistLatestRecoveryDraft],
-    );
+    const triggerBoundedRecovery = useCallback((): void => {
+      persistLatestRecoveryDraft();
+      const slot = consumeRecoveryRebuildSlot(recoveryAttemptsRef.current);
+      recoveryAttemptsRef.current = slot.nextAttempts;
+      if (slot.allowed) {
+        retryCanvasLoadRef.current();
+        return;
+      }
+      setRecoveryExhausted(true);
+    }, [persistLatestRecoveryDraft]);
 
     const handleFlushTimeout = useCallback(
       (info: CanvasFlushTimeoutInfo): void => {
@@ -272,10 +254,10 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           canvasReady: canvasReadyRef.current,
         });
         if (action === "persist_and_recover") {
-          triggerBoundedRecovery(info.reason ?? "flush_timeout");
+          triggerBoundedRecovery();
           return;
         }
-        persistLatestRecoveryDraft(info.reason);
+        persistLatestRecoveryDraft();
       },
       [persistLatestRecoveryDraft, triggerBoundedRecovery],
     );
@@ -284,7 +266,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       if (dirtyTrackingDocIdRef.current !== document.id && isDirtyRef.current) {
         pendingSwitchFlushDocIdRef.current = dirtyTrackingDocIdRef.current;
         const prevDoc = latestPropsRef.current.document;
-        outgoingDirtySnapshotRef.current = {
+        upsertOutgoingRecoverySnapshot(outgoingDirtySnapshotsRef.current, {
           document: prevDoc,
           markdown:
             lastDraftDocIdRef.current === prevDoc.id
@@ -295,7 +277,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
               ? lastDraftVersionRef.current
               : prevDoc.version,
           isDirty: isDirtyRef.current,
-        };
+        });
       }
       dirtyTrackingDocIdRef.current = document.id;
       isDirtyRef.current = isDirty;
@@ -394,7 +376,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       clearPendingRotation();
       clearDirtyProbeTimer();
       dirtyProbeFiredForCycleRef.current = false;
-      outgoingDirtySnapshotRef.current = null;
+      outgoingDirtySnapshotsRef.current.clear();
       watchdogRef.current?.clear();
       canvasReadyRef.current = false;
       initializedDocIdRef.current = null;
@@ -535,11 +517,20 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           comments,
           outlineNodes,
         });
+        const outgoingSnapshot = outgoingDirtySnapshotsRef.current.get(outgoingDocId);
         void (async () => {
+          let flushOk = true;
           if (dirtyAtSwitch) {
-            await flushLedger.request("session_fence_doc_switch");
+            flushOk = await flushLedger.request("session_fence_doc_switch");
           }
           await handlersRef.current.onBeforeDocumentSwitch?.(outgoingDocId, document.id);
+          if (flushOk && dirtyAtSwitch && outgoingSnapshot) {
+            clearOutgoingRecoverySnapshotIfMatches(
+              outgoingDirtySnapshotsRef.current,
+              outgoingDocId,
+              outgoingSnapshot,
+            );
+          }
           if (
             unmountedRef.current ||
             switchGenerationRef.current !== gen ||
@@ -548,7 +539,6 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           ) {
             return;
           }
-          outgoingDirtySnapshotRef.current = null;
           const nextToken = createMobileBridgeSessionToken();
           rotationSeqRef.current += 1;
           const requestId = `rot_${rotationSeqRef.current}`;
@@ -638,7 +628,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             onBridgeAuthMismatch: (mismatch) => {
               handlersRef.current.onBridgeAuthMismatch?.(mismatch);
               if (!unmountedRef.current && AppState.currentState === "active") {
-                triggerBoundedRecovery("bridge_auth_mismatch");
+                triggerBoundedRecovery();
               }
             },
             onSessionTokenRotated: (ack) => {

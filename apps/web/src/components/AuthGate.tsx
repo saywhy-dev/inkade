@@ -213,12 +213,14 @@ function useAuthGateState(
 
 function useSyncSqliteWorkerPrewarm(params: {
   readonly desktopReady: boolean;
+  readonly embed: boolean;
   readonly exchangingTicket: boolean;
   readonly isNavigatorOffline: boolean;
   readonly fetchStatus: "fetching" | "paused" | "idle";
   readonly shouldDispose: boolean;
 }): void {
-  const { desktopReady, exchangingTicket, isNavigatorOffline, fetchStatus, shouldDispose } = params;
+  const { desktopReady, embed, exchangingTicket, isNavigatorOffline, fetchStatus, shouldDispose } =
+    params;
   const prewarmRequestedRef = useRef(false);
   const prewarmEpochRef = useRef(0);
   const prewarmModuleRef = useRef<typeof import("../lib/sync-runtime/worker-prewarm.ts") | null>(
@@ -226,7 +228,7 @@ function useSyncSqliteWorkerPrewarm(params: {
   );
 
   useEffect(() => {
-    if (shouldDispose) {
+    if (embed || shouldDispose) {
       prewarmEpochRef.current += 1;
       prewarmRequestedRef.current = false;
       prewarmModuleRef.current?.disposePrewarmedSyncSqliteWorker();
@@ -256,7 +258,7 @@ function useSyncSqliteWorkerPrewarm(params: {
           prewarmRequestedRef.current = false;
         }
       });
-  }, [desktopReady, exchangingTicket, fetchStatus, isNavigatorOffline, shouldDispose]);
+  }, [desktopReady, embed, exchangingTicket, fetchStatus, isNavigatorOffline, shouldDispose]);
 
   useEffect(() => {
     return () => {
@@ -303,10 +305,12 @@ export function AuthGate({
   const prewarmBootData = sessionBootQuery.data;
   useSyncSqliteWorkerPrewarm({
     desktopReady: desktopGate.kind === "ready",
+    embed: embedConfig.embed,
     exchangingTicket,
     isNavigatorOffline,
     fetchStatus: sessionBootQuery.fetchStatus,
     shouldDispose:
+      embedConfig.embed ||
       desktopGate.kind === "needs_onboarding" ||
       sessionBootQuery.isError ||
       derivedBootAuthError !== undefined ||

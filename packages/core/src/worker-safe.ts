@@ -7,4 +7,5 @@
  * pure, zero-IO primitives needed by worker bundles.
  */
 export * from "./ids.ts";
+export { ignoreExpectedError } from "./errors.ts";
 export { CJK_CHAR_REGEX } from "./text.ts";

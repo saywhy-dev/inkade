@@ -74,7 +74,7 @@ export function createOutlineApplyState(
  * Identifies document payloads whose FTS body must be aggregated from live child `outline_node`s
  * rather than indexed from the document row's own empty text columns.
  */
-export function isOutlineDocumentData(data: unknown): boolean {
+function isOutlineDocumentData(data: unknown): boolean {
   return isPlainRecord(data) && data.kind === "outline";
 }
 
@@ -316,7 +316,7 @@ export function collectOutlineNodeBodyRows(
  * Builds parameterized FTS upsert/delete statements for outline documents from in-memory
  * post-merge state (shared by both single-batch `writeStmts` and `syncOutlineDocumentFtsInTx`).
  */
-export function buildOutlineFtsStatementsFromState(
+function buildOutlineFtsStatementsFromState(
   docIds: ReadonlySet<string>,
   parentDocsById: ReadonlyMap<string, LiveOutlineParentDoc>,
   nodesByDocId: ReadonlyMap<string, ReadonlyMap<string, Record<string, unknown>>>,

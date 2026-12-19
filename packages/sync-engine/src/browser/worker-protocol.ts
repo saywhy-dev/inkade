@@ -1,4 +1,4 @@
-import { ignoreExpectedError } from "@inkade/core";
+import { ignoreExpectedError } from "@inkade/core/worker-safe";
 import { isSqlitePlainRecord, parseJsonUnknown } from "../sqlite/tx.ts";
 import type {
   SqliteBatchStatement,

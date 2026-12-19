@@ -622,4 +622,245 @@ describe("EditorCanvasWebView bounded auth-mismatch and flush-timeout recovery",
       }),
     ).toBe(false);
   });
+
+  test("rapid docA(dirty) -> docB(clean) -> docC(clean) switch keeps docA draft across flush timeout", async () => {
+    const origSetTimeout = globalThis.setTimeout;
+    const origClearTimeout = globalThis.clearTimeout;
+    let fakeTimerId = 960_000;
+    const flushTimers = new Map<number, () => void>();
+    Reflect.set(
+      globalThis,
+      "setTimeout",
+      ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+        if (ms === CANVAS_FLUSH_ACK_TIMEOUT_MS && typeof fn === "function") {
+          const id = fakeTimerId++;
+          flushTimers.set(id, () => fn(...args));
+          return id;
+        }
+        return origSetTimeout(fn, ms, ...args);
+      }) as typeof setTimeout,
+    );
+    Reflect.set(
+      globalThis,
+      "clearTimeout",
+      ((id?: ReturnType<typeof setTimeout>) => {
+        if (typeof id === "number" && flushTimers.delete(id)) return;
+        origClearTimeout(id);
+      }) as typeof clearTimeout,
+    );
+
+    try {
+      const kv = createMemoryKv();
+      const controller = createMobileDraftSafetyController({
+        storage: (await import("../storage/draft-safety-store.ts")).createMobileCrashDraftStorageAdapter(kv),
+        debounceMs: 5000,
+      });
+      setMobileDraftSafetyControllerForTesting(controller);
+
+      const docA = makeDoc("doc_rapid_a", "Doc A", "# Base A", 3);
+      const docB = makeDoc("doc_rapid_b", "Doc B", "# Base B", 1);
+      const docC = makeDoc("doc_rapid_c", "Doc C", "# Base C", 1);
+      let switchDoc: ((next: DocumentRecord, nextDirty: boolean) => void) | null = null;
+
+      function RapidSwitchHarness(): React.ReactElement {
+        const [doc, setDoc] = React.useState(docA);
+        const [dirty, setDirty] = React.useState(true);
+        switchDoc = (next, nextDirty) => {
+          setDoc(next);
+          setDirty(nextDirty);
+        };
+        return React.createElement(EditorCanvasWebView, {
+          testID: "rapid-canvas",
+          document: doc,
+          mode: "edit",
+          isDirty: dirty,
+        });
+      }
+
+      activeScreen = await renderMobileScreen(
+        React.createElement(
+          EditorCanvasSessionFenceProvider,
+          null,
+          React.createElement(RapidSwitchHarness),
+        ),
+        { isOnline: true },
+      );
+      const screen = activeScreen;
+      const firstWebView = await screen.waitFor(() => screen.queryByTestId("rn-webview"));
+      const onMessage = readMockWebViewOnMessage(firstWebView);
+      act(() => {
+        onMessage?.({
+          nativeEvent: {
+            data: JSON.stringify({
+              kind: "ready",
+              documentId: docA.id,
+              protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+            }),
+          },
+        });
+        onMessage?.({
+          nativeEvent: {
+            data: JSON.stringify({
+              kind: "draft_snapshot",
+              documentId: docA.id,
+              markdown: "# Rapid A unsaved",
+              expectedVersion: 3,
+            }),
+          },
+        });
+      });
+
+      act(() => {
+        switchDoc?.(docB, false);
+      });
+      await screen.waitFor(() => (flushTimers.size >= 1 ? true : null));
+
+      // Clean switch B -> C while docA flush is still pending must NOT wipe docA's pending snapshot.
+      act(() => {
+        switchDoc?.(docC, false);
+      });
+      await new Promise((resolve) => origSetTimeout(resolve, 15));
+
+      const nextTimer = flushTimers.entries().next().value;
+      expect(nextTimer).toBeDefined();
+      if (nextTimer) {
+        flushTimers.delete(nextTimer[0]);
+        act(() => {
+          nextTimer[1]();
+        });
+      }
+
+      await screen.waitFor(() => (kv.map.has(`inkade.mobile.crashDraft:${docA.id}`) ? true : null));
+      expect(kv.map.has(`inkade.mobile.crashDraft:${docB.id}`)).toBe(false);
+      expect(kv.map.has(`inkade.mobile.crashDraft:${docC.id}`)).toBe(false);
+      const savedA = JSON.parse(kv.map.get(`inkade.mobile.crashDraft:${docA.id}`) ?? "{}") as {
+        markdown?: string;
+      };
+      expect(savedA.markdown).toBe("# Rapid A unsaved");
+    } finally {
+      Reflect.set(globalThis, "setTimeout", origSetTimeout);
+      Reflect.set(globalThis, "clearTimeout", origClearTimeout);
+    }
+  });
+
+  test("bridge_auth_mismatch during a switch window persists pending outgoing docA draft", async () => {
+    const origSetTimeout = globalThis.setTimeout;
+    const origClearTimeout = globalThis.clearTimeout;
+    let fakeTimerId = 970_000;
+    const flushTimers = new Map<number, () => void>();
+    Reflect.set(
+      globalThis,
+      "setTimeout",
+      ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+        if (ms === CANVAS_FLUSH_ACK_TIMEOUT_MS && typeof fn === "function") {
+          const id = fakeTimerId++;
+          flushTimers.set(id, () => fn(...args));
+          return id;
+        }
+        return origSetTimeout(fn, ms, ...args);
+      }) as typeof setTimeout,
+    );
+    Reflect.set(
+      globalThis,
+      "clearTimeout",
+      ((id?: ReturnType<typeof setTimeout>) => {
+        if (typeof id === "number" && flushTimers.delete(id)) return;
+        origClearTimeout(id);
+      }) as typeof clearTimeout,
+    );
+
+    try {
+      const kv = createMemoryKv();
+      const controller = createMobileDraftSafetyController({
+        storage: (await import("../storage/draft-safety-store.ts")).createMobileCrashDraftStorageAdapter(kv),
+        debounceMs: 5000,
+      });
+      setMobileDraftSafetyControllerForTesting(controller);
+
+      const docA = makeDoc("doc_mismatch_a", "Doc A", "# Base A", 5);
+      const docB = makeDoc("doc_mismatch_b", "Doc B", "# Base B", 1);
+      let switchToB: (() => void) | null = null;
+
+      function MismatchSwitchHarness(): React.ReactElement {
+        const [doc, setDoc] = React.useState(docA);
+        const [dirty, setDirty] = React.useState(true);
+        switchToB = () => {
+          setDoc(docB);
+          setDirty(false);
+        };
+        return React.createElement(EditorCanvasWebView, {
+          testID: "mismatch-switch-canvas",
+          document: doc,
+          mode: "edit",
+          isDirty: dirty,
+        });
+      }
+
+      activeScreen = await renderMobileScreen(
+        React.createElement(
+          EditorCanvasSessionFenceProvider,
+          null,
+          React.createElement(MismatchSwitchHarness),
+        ),
+        { isOnline: true },
+      );
+      const screen = activeScreen;
+      const firstWebView = await screen.waitFor(() => screen.queryByTestId("rn-webview"));
+      const firstUri = firstWebView.getAttribute("data-uri") ?? "";
+      const onMessage = readMockWebViewOnMessage(firstWebView);
+      act(() => {
+        onMessage?.({
+          nativeEvent: {
+            data: JSON.stringify({
+              kind: "ready",
+              documentId: docA.id,
+              protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+            }),
+          },
+        });
+        onMessage?.({
+          nativeEvent: {
+            data: JSON.stringify({
+              kind: "draft_snapshot",
+              documentId: docA.id,
+              markdown: "# Outgoing A before mismatch",
+              expectedVersion: 5,
+            }),
+          },
+        });
+      });
+
+      act(() => {
+        switchToB?.();
+      });
+      await screen.waitFor(() => (flushTimers.size >= 1 ? true : null));
+
+      // Mismatch arrives while docA's switch flush has neither acked nor timed out yet.
+      act(() => {
+        onMessage?.({
+          nativeEvent: {
+            data: JSON.stringify({
+              kind: "bridge_auth_mismatch",
+              protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+              reason: "token_mismatch",
+            }),
+          },
+        });
+      });
+
+      await screen.waitFor(() => (kv.map.has(`inkade.mobile.crashDraft:${docA.id}`) ? true : null));
+      expect(kv.map.has(`inkade.mobile.crashDraft:${docB.id}`)).toBe(false);
+      const savedA = JSON.parse(kv.map.get(`inkade.mobile.crashDraft:${docA.id}`) ?? "{}") as {
+        markdown?: string;
+      };
+      expect(savedA.markdown).toBe("# Outgoing A before mismatch");
+      await screen.waitFor(() => {
+        const wv = screen.queryByTestId("rn-webview");
+        return wv && wv.getAttribute("data-uri") !== firstUri ? wv : null;
+      });
+    } finally {
+      Reflect.set(globalThis, "setTimeout", origSetTimeout);
+      Reflect.set(globalThis, "clearTimeout", origClearTimeout);
+    }
+  });
 });

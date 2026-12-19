@@ -17,14 +17,14 @@ export const DIRTY_LIVENESS_PROBE_REASON = "dirty_probe" as const;
 export const DIRTY_LIVENESS_PROBE_DELAY_MS = 2000;
 
 /** Strict upper bound on automatic WebView session rebuilds per mounted editor instance. */
-export const MAX_RECOVERY_REBUILDS_PER_MOUNT = 1;
+const MAX_RECOVERY_REBUILDS_PER_MOUNT = 1;
 
 /**
  * Flush reasons where a mounted foreground WebView is expected to stay alive and ack;
  * exit/background/teardown reasons (`navigate_back`, `appstate_background`,
  * `crash_draft_background`, `unmount`) are strictly excluded so they only persist drafts.
  */
-export const FOREGROUND_RECOVERY_ELIGIBLE_REASONS: ReadonlySet<string> = new Set([
+const FOREGROUND_RECOVERY_ELIGIBLE_REASONS: ReadonlySet<string> = new Set([
   "done_edit",
   "doc_switch",
   "session_fence_doc_switch",
@@ -62,7 +62,7 @@ export function consumeRecoveryRebuildSlot(attempts: number): {
   return { allowed: false, nextAttempts: attempts };
 }
 
-export function resolveMobileDraftOwnerKey(): string | undefined {
+function resolveMobileDraftOwnerKey(): string | undefined {
   const conn = useAppStore.getState().connection;
   if (conn.status !== "connected") return undefined;
   const endpoint = normalizeBaseUrl(conn.baseUrl);
@@ -121,4 +121,88 @@ export function persistRecoveryDraftSnapshot(input: RecoveryDraftSnapshot): bool
     ignoreExpectedError(err, "storage_unavailable");
   });
   return true;
+}
+
+export interface OutgoingRecoverySnapshot {
+  document: DocumentRecord;
+  markdown: string;
+  version: number;
+  isDirty: boolean;
+}
+
+export function upsertOutgoingRecoverySnapshot(
+  map: Map<string, OutgoingRecoverySnapshot>,
+  snapshot: OutgoingRecoverySnapshot,
+): OutgoingRecoverySnapshot {
+  map.set(snapshot.document.id, snapshot);
+  return snapshot;
+}
+
+export function updateOutgoingRecoveryDraft(
+  map: Map<string, OutgoingRecoverySnapshot>,
+  payload: {
+    readonly documentId: string;
+    readonly markdown: string;
+    readonly expectedVersion: number;
+  },
+): void {
+  const existing = map.get(payload.documentId);
+  if (!existing) return;
+  existing.markdown = payload.markdown;
+  existing.version = payload.expectedVersion;
+}
+
+export function clearOutgoingRecoverySnapshotIfMatches(
+  map: Map<string, OutgoingRecoverySnapshot>,
+  docId: string,
+  expected: OutgoingRecoverySnapshot,
+): void {
+  if (map.get(docId) === expected) {
+    map.delete(docId);
+  }
+}
+
+/**
+ * Persists every pending outgoing dirty snapshot plus the active document snapshot if dirty.
+ * Removes a pending entry from `map` only after `persistRecoveryDraftSnapshot` stages it.
+ */
+export function persistAllRecoveryDraftSnapshots(
+  map: Map<string, OutgoingRecoverySnapshot>,
+  active: RecoveryDraftSnapshot,
+): void {
+  let handledActive = false;
+  for (const [docId, entry] of [...map.entries()]) {
+    if (docId === active.document.id) {
+      handledActive = true;
+      const useActive =
+        active.isDirty ||
+        active.latestMarkdown !== active.document.contentMarkdown ||
+        !entry.isDirty;
+      const candidate: RecoveryDraftSnapshot = useActive
+        ? { ...active, isDirty: active.isDirty || entry.isDirty }
+        : {
+            document: entry.document,
+            latestMarkdown: entry.markdown,
+            baseVersion: entry.version,
+            isDirty: entry.isDirty,
+          };
+      if (persistRecoveryDraftSnapshot(candidate)) {
+        map.delete(docId);
+      }
+      continue;
+    }
+    if (
+      persistRecoveryDraftSnapshot({
+        document: entry.document,
+        latestMarkdown: entry.markdown,
+        baseVersion: entry.version,
+        isDirty: entry.isDirty,
+      })
+    ) {
+      map.delete(docId);
+    }
+  }
+  if (!handledActive) {
+    persistRecoveryDraftSnapshot(active);
+  }
 }
