@@ -101,7 +101,14 @@ export function assertSyncDocumentNotTrashed(doc: Pick<DocumentRecord, "id" | "t
 export type PreparedStagedBody =
   | { readonly kind: "none" }
   | { readonly kind: "preflight_replayed" }
-  | { readonly kind: "resolved"; readonly sha256: string; readonly markdown: string; readonly byteLength: number }
+  | {
+      readonly kind: "resolved";
+      readonly sha256: string;
+      readonly markdown: string;
+      readonly byteLength: number;
+      /** Per-command receipt. Preparing inline references alone does not consume the upload. */
+      consumed: boolean;
+    }
   | { readonly kind: "missing"; readonly sha256: string }
   | { readonly kind: "hash_mismatch"; readonly sha256: string }
   | { readonly kind: "budget_exceeded"; readonly sha256: string; readonly maxBytes: number };
@@ -121,6 +128,7 @@ export function consumePreparedOrInlineMarkdown(
   if (!blobSha256) return inlineMarkdown ?? "";
   switch (preparedBody.kind) {
     case "resolved":
+      preparedBody.consumed = true;
       return preparedBody.markdown;
     case "preflight_replayed":
     case "none":

@@ -340,6 +340,26 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     });
   });
 
+  test("chunk count endpoints are inclusive and malformed counts fail before reading bytes", async () => {
+    const { instance } = startInProcessApp();
+    await instance.ready;
+    const put = (text: string, count: string) => instance.app.request(
+      `http://inkade.test/api/v1/sync/blobs/${sha256Hex(text)}/chunks/0?totalChunks=${count}`,
+      { method: "POST", body: text, headers: { "content-type": "application/octet-stream" } },
+    );
+    expect((await put("one", "1")).status).toBe(201);
+    const upper = await put("first", "4096");
+    expect(upper.status).toBe(200);
+    expect(await upper.json()).toMatchObject({ complete: false, totalChunks: 4096, receivedChunks: 1 });
+    for (const count of ["0", "4097", "invalid"]) {
+      const rejection = await put("x".repeat(SYNC_BLOB_CHUNK_MAX_BYTES + 1), count);
+      expect(rejection.status).toBe(400);
+      expect(await rejection.json()).toMatchObject({
+        error: { code: "VALIDATION_ERROR", message: "Invalid totalChunks parameter" },
+      });
+    }
+  });
+
   test("oversized sync blob Content-Length is rejected with Connection: close", async () => {
     const { instance } = startInProcessApp();
     await instance.ready;

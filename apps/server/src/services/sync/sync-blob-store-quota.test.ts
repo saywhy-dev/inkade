@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { rejects } from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,6 +87,68 @@ describe("sync blob staging quota tracking (S07-P2-10)", () => {
       // The lazy rescan sees an empty staging area, so a new blob fits again.
       const reused = await stageBlob(store, "third-blob");
       expect(reused.complete).toBe(true);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("restart recovers a partial upload's quota and permits only its remaining bytes", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "inkade-blob-restart-"));
+    const limits = { maxBytesPerPrincipal: 5 };
+    const digest = sha256Hex("abcde");
+    const actor = { principalKey: PRINCIPAL };
+    const bytes = new TextEncoder();
+    try {
+      const initial = new SyncBlobStore(dataDir, limits);
+      for (const index of [-1, 0.5, 2]) {
+        await expectInkadeError(initial.putChunk(WS, digest, index, 2, bytes.encode("x"), actor), {
+          code: "VALIDATION_ERROR", status: 400,
+        });
+      }
+      const first = await initial.putChunk(WS, digest, 0, 2, bytes.encode("abc"), actor);
+      expect(first).toMatchObject({ complete: false, receivedChunks: 1, byteSize: 3 });
+      const resumed = new SyncBlobStore(dataDir, limits);
+      await expectInkadeError(stageBlob(resumed, "xyz"), { code: "RATE_LIMITED", status: 429 });
+      const last = await resumed.putChunk(WS, digest, 1, 2, bytes.encode("de"), actor);
+      expect(last).toMatchObject({ complete: true, receivedChunks: 2, byteSize: 5 });
+      expect(await resumed.readAssembledUtf8(WS, digest)).toBe("abcde");
+      await expectInkadeError(stageBlob(resumed, "x"), { code: "RATE_LIMITED", status: 429 });
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("concurrent uploads cannot both spend the last slot; an expired winner frees only its slot", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "inkade-blob-race-"));
+    const store = new SyncBlobStore(dataDir, { maxBlobsPerPrincipal: 1 });
+    try {
+      const [alpha, beta] = await Promise.allSettled([stageBlob(store, "alpha"), stageBlob(store, "beta")]);
+      const alphaWon = alpha.status === "fulfilled";
+      expect(alphaWon ? beta : alpha).toMatchObject({ status: "rejected", reason: { code: "RATE_LIMITED" } });
+      const winner = alphaWon ? "alpha" : "beta";
+      const digest = sha256Hex(winner);
+      expect(await store.readAssembledUtf8(WS, digest)).toBe(winner);
+      const other = await store.putChunk(WS, sha256Hex("other"), 0, 1, new TextEncoder().encode("other"), {
+        principalKey: "token:other",
+      });
+      ageBlobDirectory(dataDir, digest);
+      expect(await store.pruneExpiredBlobs(60_000)).toBe(1);
+      expect(await store.readAssembledUtf8(WS, digest)).toBeNull();
+      expect(await store.readAssembledUtf8(WS, other.sha256)).toBe("other");
+      expect((await stageBlob(store, alphaWon ? "beta" : "alpha")).complete).toBe(true);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("unreadable metadata is not treated as absent staging", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "inkade-blob-bad-meta-"));
+    try {
+      const digest = sha256Hex("broken");
+      mkdirSync(stagingMetaPath(dataDir, digest), { recursive: true });
+      const store = new SyncBlobStore(dataDir);
+      await rejects(stageBlob(store, "broken"), { code: "EISDIR" });
+      expect(readdirSync(join(dataDir, "sync-blobs", WS, digest))).toEqual(["meta.json"]);
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

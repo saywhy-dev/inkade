@@ -543,7 +543,20 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "apps/server/src/services/sync/sync-push-document-merge.ts", tests: ["apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts"], minKillRatePct: 74, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/sync/sync-push-document-helpers.ts", tests: ["apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts"], minKillRatePct: 49, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/sync/sync-push-outline.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts", "apps/server/src/services/sync/wave0-sync.test.ts"], minKillRatePct: 12, tier: "core", sampleLimit: 8 },
-  { file: "apps/server/src/services/sync/sync-push-service.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts", "apps/server/src/services/sync/wave0-sync.test.ts"], minKillRatePct: 37, tier: "core", sampleLimit: 8 },
+  {
+    file: "apps/server/src/routes/v1/sync.ts",
+    tests: ["apps/server/src/routes/v1/sync.test.ts"],
+    minKillRatePct: 85, tier: "core",
+  },
+  {
+    file: "apps/server/src/services/sync/sync-blob-store.ts",
+    tests: [
+      "apps/server/src/services/sync/sync-infra.test.ts",
+      "apps/server/src/services/sync/sync-blob-store-quota.test.ts",
+    ],
+    minKillRatePct: 85, tier: "core", sampleLimit: 8,
+  },
+  { file: "apps/server/src/services/sync/sync-push-service.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts", "apps/server/src/services/sync/wave0-sync.test.ts", "apps/server/src/services/sync/sync-push-post-commit.test.ts"], minKillRatePct: 37, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/task/batch-reschedule.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/tasks-sync-engine.test.ts", "apps/server/src/tasks-recurrence.test.ts", "apps/server/src/tasks-calendar-workflows.test.ts", "apps/server/src/services/audit-rollback/entity-rollback-and-batch.test.ts"], minKillRatePct: 62, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/task/delegation.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/tasks-sync-engine.test.ts", "apps/server/src/tasks-recurrence.test.ts", "apps/server/src/tasks-calendar-workflows.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/task/mutations.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/tasks-sync-engine.test.ts", "apps/server/src/tasks-recurrence.test.ts", "apps/server/src/tasks-calendar-workflows.test.ts"], minKillRatePct: 24, tier: "advisory", sampleLimit: 8 },

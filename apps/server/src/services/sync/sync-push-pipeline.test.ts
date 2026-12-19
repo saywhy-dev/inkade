@@ -710,6 +710,7 @@ async function setupStagedPush(options: StagedPushOptions = {}) {
   });
   const { kernel, services, sseHub } = harness.instance;
   const bodies = new Map(options.bodies ?? []);
+  const releases: Array<{ readonly hash: string; readonly inTransaction: boolean }> = [];
   const reads: Array<{ readonly hash: string; readonly inTransaction: boolean }> = [];
   const reindexed: DocumentId[] = [];
   const pokes: InkadeEvent<"sync.poke">[] = [];
@@ -728,6 +729,10 @@ async function setupStagedPush(options: StagedPushOptions = {}) {
         await options.readerHook?.(hash, reads.length);
         return bodies.get(hash) ?? null;
       },
+      releaseAssembledBlob: (_workspaceId, hash) => {
+        releases.push({ hash, inTransaction: kernel.tx.isInTransaction() });
+        return Promise.resolve(true);
+      },
     },
     ...(options.maxGroupPreparedBytes !== undefined
       ? { maxGroupPreparedBytes: options.maxGroupPreparedBytes }
@@ -736,7 +741,7 @@ async function setupStagedPush(options: StagedPushOptions = {}) {
       reindexed.push(documentId);
     },
   });
-  return { instance: harness.instance, kernel, services, service, reads, bodies, reindexed, pokes };
+  return { instance: harness.instance, kernel, services, service, reads, bodies, reindexed, pokes, releases };
 }
 
 function assertAllReadsLockFree(
@@ -814,13 +819,42 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     }
   });
 
+  test("a successful existing-id upsert ignores its staged body; an unchanged patch consumes it", async () => {
+    const body = "# same bytes";
+    const digest = sha256Hex(body);
+    const { service, releases, services } = await setupStagedPush({ bodies: new Map([[digest, body]]) });
+    const owner = makeOwnerPrincipal();
+    const clientId = "cli_body_receipts";
+    const doc = await services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Saved", contentMarkdown: body,
+    });
+    const partition = `doc:${doc.id}`;
+    const ignored = await service.push(owner, request(clientId, [envelope(clientId, partition, {
+      op: "object.upsert", entityType: "document", entityId: doc.id,
+      payload: { spaceId: doc.spaceId, kind: "article", title: "Ignored", contentBlobSha256: digest, tags: [], pinned: false },
+    })]));
+    expect(ignored.results[0]?.status).toBe("applied");
+    expect(releases).toEqual([]);
+    const patch = () => envelope(clientId, partition, {
+      op: "prose.patch", documentId: doc.id, baseVersion: doc.version, baseContentSha256: digest,
+      contentSha256: digest, contentBlobSha256: digest, referencedAttachmentIds: [],
+    }, { groupId: "grp_receipts" });
+    const group = request(clientId, [patch(), patch()]);
+    const applied = await service.push(owner, group);
+    expect(applied.results.map((r) => r.status)).toEqual(["applied", "applied"]);
+    expect(releases).toEqual([{ hash: digest, inTransaction: false }]);
+    const replayed = await service.push(owner, group);
+    expect(replayed.results.map((r) => r.idempotentReplay)).toEqual([true, true]);
+    expect(releases).toHaveLength(1);
+  });
+
   test("rolls back an atomic group whose second member has a missing or corrupt staged body", async () => {
     const validBody = "# staged create\n\nvalid body";
     const validHash = sha256Hex(validBody);
     const corruptBody = "# corrupt update";
     const corruptHash = sha256Hex(corruptBody);
     const missingHash = sha256Hex("# never staged update");
-    const { kernel, service, reads, reindexed, pokes } = await setupStagedPush({
+    const { kernel, service, reads, reindexed, pokes, releases } = await setupStagedPush({
       bodies: new Map([
         [validHash, validBody],
         [corruptHash, "# bytes that do not match the hash"],
@@ -919,6 +953,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     expect(await kernel.proseTree.getDocumentById(owner.workspaceId, missingDocId)).toBeNull();
     expect(await kernel.proseTree.getDocumentById(owner.workspaceId, corruptDocId)).toBeNull();
     assertAllReadsLockFree(reads, 4);
+    expect(releases).toEqual([]);
     expect(pokes).toHaveLength(0);
     expect(reindexed).toEqual([]);
   });
@@ -975,7 +1010,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     const secondRead = new Promise<void>((resolve) => {
       markSecondRead = resolve;
     });
-    const { kernel, service, reads, reindexed, pokes } = await setupStagedPush({
+    const { kernel, service, reads, reindexed, pokes, releases } = await setupStagedPush({
       bodies: new Map([[bodyHash, body]]),
       readerHook: async (_hash, readIndex) => {
         if (readIndex === 2) markSecondRead();
@@ -1032,6 +1067,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
       true,
     ]);
     assertAllReadsLockFree(reads, 2);
+    expect(releases).toEqual([{ hash: bodyHash, inTransaction: false }]);
     const saved = await kernel.proseTree.getDocumentById(owner.workspaceId, docId);
     expect(saved?.contentMarkdown).toBe(body);
     const changelog = await kernel.syncAudit.listChangelogSince(owner.workspaceId, 0, {

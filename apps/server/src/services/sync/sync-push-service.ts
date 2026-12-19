@@ -167,11 +167,14 @@ export class SyncPushService {
     });
 
     const affectedSpaceIds = new Set<string>();
+    const consumedBlobs = new Set<string>();
     let mutatedAny = false;
-    const onMutated = async (
+    const onCommitted = async (
       envelope: SyncMutationEnvelope,
-      result: SyncPushMutationResult,
+      { consumedBlobSha256, mutated, result }: SyncPushMutationOutcome,
     ): Promise<void> => {
+      if (consumedBlobSha256) consumedBlobs.add(consumedBlobSha256);
+      if (!mutated) return;
       mutatedAny = true;
       collectSpaceIdsFromValue(envelope.op, affectedSpaceIds);
       await this.collectResolvedSpaceIds(
@@ -194,7 +197,7 @@ export class SyncPushService {
             aliasKey,
             slot.envelope,
             batchExecCtx,
-            onMutated,
+            onCommitted,
           );
           results[slot.index] = outcome.result;
         } else {
@@ -210,7 +213,7 @@ export class SyncPushService {
             unit.slots.map((s) => s.envelope),
             batchExecCtx,
             batchQueue,
-            onMutated,
+            onCommitted,
           );
           unit.slots.forEach((slot, localIdx) => {
             const groupResult = groupResults[localIdx];
@@ -271,7 +274,7 @@ export class SyncPushService {
     }
 
     try {
-      await this.releaseConsumedAssembledBlobs(workspaceId, req.mutations, results);
+      await this.releaseConsumedAssembledBlobs(workspaceId, consumedBlobs);
     } catch (error) {
       this.deps.logger?.warn(
         { err: error, workspaceId },
@@ -301,35 +304,13 @@ export class SyncPushService {
     };
   }
 
-  /**
-   * Releases staged >400KB bodies once their mutations committed (applied/merged/redirected).
-   * Rejected mutations keep their staging directory so a corrected retry can reuse the upload,
-   * while committed pushes immediately free both the disk bytes and the per-principal quota slot.
-   */
+  /** Only receipts returned after run/runGroup commit can authorize cleanup. */
   private async releaseConsumedAssembledBlobs(
     workspaceId: string,
-    mutations: readonly SyncMutationEnvelope[],
-    results: readonly SyncPushMutationResult[],
+    consumed: ReadonlySet<string>,
   ): Promise<void> {
     const blobReader = this.deps.blobReader;
     if (!blobReader?.releaseAssembledBlob) return;
-    const consumed = new Set<string>();
-    for (let index = 0; index < mutations.length; index += 1) {
-      const result = results[index];
-      if (!result) continue;
-      if (result.status !== "applied" && result.status !== "merged" && result.status !== "redirected") {
-        continue;
-      }
-      const op = mutations[index]?.op;
-      if (!op) continue;
-      const sha256 =
-        op.op === "object.upsert" && op.entityType === "document"
-          ? op.payload.contentBlobSha256
-          : op.op === "prose.patch"
-            ? op.contentBlobSha256
-            : undefined;
-      if (sha256) consumed.add(sha256);
-    }
     for (const sha256 of consumed) {
       try {
         await blobReader.releaseAssembledBlob(workspaceId, sha256);
@@ -353,7 +334,7 @@ export class SyncPushService {
     aliasKey: SyncClientIdAliasKey,
     envelope: SyncMutationEnvelope,
     execCtx: ExecutionContext,
-    onMutated: (envelope: SyncMutationEnvelope, result: SyncPushMutationResult) => Promise<void>,
+    onCommitted: (envelope: SyncMutationEnvelope, outcome: SyncPushMutationOutcome) => Promise<void>,
   ): Promise<SyncPushMutationOutcome> {
     const outcome = await this.commandPipeline.run(
       this.mutationCommand,
@@ -361,7 +342,7 @@ export class SyncPushService {
       { envelope, idempotencyClientKey, aliasKey },
       execCtx,
     );
-    if (outcome.mutated) await onMutated(envelope, outcome.result);
+    await onCommitted(envelope, outcome);
     return outcome;
   }
 
@@ -427,7 +408,7 @@ export class SyncPushService {
     envelopes: readonly SyncMutationEnvelope[],
     batchExecCtx: ExecutionContext,
     batchQueue: PostCommitQueue,
-    onMutated: (envelope: SyncMutationEnvelope, result: SyncPushMutationResult) => Promise<void>,
+    onCommitted: (envelope: SyncMutationEnvelope, outcome: SyncPushMutationOutcome) => Promise<void>,
   ): Promise<readonly SyncPushMutationResult[]> {
     const workspaceId = principal.workspaceId;
     const cachedAll = await Promise.all(
@@ -479,8 +460,8 @@ export class SyncPushService {
       batchQueue.mergeFrom(groupQueue);
       for (let idx = 0; idx < outcomes.length; idx += 1) {
         const outcome = outcomes[idx];
-        if (!outcome?.mutated) continue;
-        await onMutated(envelopes[idx]!, outcome.result);
+        const envelope = envelopes[idx];
+        if (outcome && envelope) await onCommitted(envelope, outcome);
       }
       return outcomes.map((outcome) => outcome.result);
     } catch (err) {

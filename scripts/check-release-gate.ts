@@ -115,6 +115,13 @@ const SERVER_PROBES = new Map([
     fixture: "Two identities, one workspace, isolated staging, identical document bytes",
     required: ["metadataIsolated", "otherCannotConsume", "ownerReadBack", "sameBytesIndependent"],
   }],
+  ["R5", {
+    fixture: "Two writers, digest mismatch, restaging after commit, replay and an ignored upsert",
+    required: [
+      "releasedAfterCommit", "replayPreservesUpload", "ignoredUpsertPreservesUpload", "completeIsolated", "ownerRetained",
+      "quotaIsolated", "concurrentUploadsIsolated", "expiryIsolated", "authorizedBeforeRead", "releaseGenerationBound",
+    ],
+  }],
   ["server-api-scope-3", {
     fixture: "Binary round trip and malformed Base64 in attachment, PDF and import paths",
     required: ["attachmentRejected", "attachmentUnchanged", "pdfRejected", "importRejected"],

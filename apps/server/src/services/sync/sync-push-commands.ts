@@ -40,10 +40,11 @@ import {
 } from "./sync-push-inline-refs.ts";
 import type { PreparedInlineBlobRefs } from "../inline-blob-refs.ts";
 
-/** One Sync V2 Push mutation reduced to its wire result plus whether it wrote anything. */
+/** Post-commit effects stay local to this execution, never in the wire result or replay ledger. */
 export interface SyncPushMutationOutcome {
   readonly result: SyncPushMutationResult;
   readonly mutated: boolean;
+  readonly consumedBlobSha256?: string;
 }
 
 /** Position of a mutation inside an atomic `groupId` batch. */
@@ -262,7 +263,7 @@ async function resolvePreparedStagedBody(
     return { kind: "hash_mismatch", sha256 };
   }
   if (budget !== undefined) budget.totalBytes += byteLength;
-  return { kind: "resolved", sha256, markdown: assembled, byteLength };
+  return { kind: "resolved", sha256, markdown: assembled, byteLength, consumed: false };
 }
 
 export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
@@ -378,6 +379,11 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         if (documentId !== null) {
           execCtx.postCommit?.enqueueDocumentIndex(principal.workspaceId, documentId);
         }
+      }
+      const body = prepared.stagedBody;
+      if (body.kind === "resolved" && body.consumed &&
+          (result.status === "applied" || result.status === "merged" || result.status === "redirected")) {
+        return { result, mutated: handled.mutated, consumedBlobSha256: body.sha256 };
       }
       return { result, mutated: handled.mutated };
     },

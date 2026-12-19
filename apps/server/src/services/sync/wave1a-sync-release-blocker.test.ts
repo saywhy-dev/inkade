@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import {
   createClientDeterministicId,
   ID_PREFIXES,
@@ -94,7 +92,7 @@ describe("Wave 1A sync blob lifecycle, protocol mismatch and empty tagAllowlist"
       ],
     });
     expect(first.results[0]?.status).toBe("applied");
-    expect(existsSync(join(harness.dataDir, "sync-blobs", owner.workspaceId, firstSha))).toBe(false);
+    expect(await store.readAssembledUtf8(owner.workspaceId, firstSha)).toBeNull();
 
     // With maxBlobsPerPrincipal=1, a second staging upload only succeeds if the first was released.
     const secondContent = `# Large 2\n${"b".repeat(420 * 1024)}`;
@@ -120,6 +118,34 @@ describe("Wave 1A sync blob lifecycle, protocol mismatch and empty tagAllowlist"
       secondDocId,
     );
     expect(stored?.contentMarkdown).toBe(secondContent);
+  });
+
+  test("an exact replay cannot consume a fresh upload of the same bytes", async () => {
+    const { instance } = await createTestApp({ prefix: "inkade-sync-restage-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const { syncBlobStore, syncPush } = instance.services;
+    const text = "# New upload after commit";
+    const upload = () => stageLargeBlob(syncBlobStore, owner.workspaceId, resolvePrincipalActorKey(owner), text);
+    const digest = await upload();
+    const clientId = "cli_restage";
+    const makeRequest = (seq: number) => {
+      const id = createClientDeterministicId(ID_PREFIXES.document) as DocumentId;
+      return {
+        clientId, protocolVersion: 3 as const,
+        mutations: [{
+          mutationId: `mut_restage_${seq}`, clientId, clientSeq: seq, partitionKey: `doc:${id}`,
+          createdAt: new Date().toISOString(), op: docUpsertOp(id, digest),
+        }],
+      };
+    };
+    const first = makeRequest(1);
+    expect((await syncPush.push(owner, first)).results[0]?.status).toBe("applied");
+    expect(await syncBlobStore.readAssembledUtf8(owner.workspaceId, digest)).toBeNull();
+    expect(await upload()).toBe(digest);
+    expect((await syncPush.push(owner, first)).results[0]?.idempotentReplay).toBe(true);
+    expect(await syncBlobStore.readAssembledUtf8(owner.workspaceId, digest)).toBe(text);
+    expect((await syncPush.push(owner, makeRequest(2))).results[0]?.status).toBe("applied");
+    expect(await syncBlobStore.readAssembledUtf8(owner.workspaceId, digest)).toBeNull();
   });
 
   test("incompatible protocolVersion returns explicit PROTOCOL_VERSION_MISMATCH on HTTP push and pull", async () => {

@@ -6,15 +6,20 @@ import {
   ID_PREFIXES,
   sha256Hex,
   SYNC_MAX_PROTOCOL_VERSION,
+  type SyncPushRequest,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, isInkadeApiError, type InkadeClient } from "@inkade/sdk";
 import { createInkadeApp } from "./app.ts";
 
-async function pushDocument(client: InkadeClient, sha256: string, id: string) {
+async function pushDocument(
+  client: InkadeClient,
+  sha256: string,
+  id: string,
+  documentId = createClientDeterministicId(ID_PREFIXES.document),
+) {
   const clientId = `cli_release_${id}`;
-  const documentId = createClientDeterministicId(ID_PREFIXES.document);
-  const response = await client.sync.push({
+  const request: SyncPushRequest = {
     protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
     clientId,
     mutations: [{
@@ -37,15 +42,16 @@ async function pushDocument(client: InkadeClient, sha256: string, id: string) {
         },
       },
     }],
-  });
+  };
+  const response = await client.sync.push(request);
   const result = response.results[0];
   if (response.results.length !== 1 || result?.mutationId !== `mut_release_${id}`) {
     throw new Error("Unexpected sync result");
   }
-  return { documentId, result };
+  return { documentId, result, request };
 }
 
-async function verifyStaging(owner: InkadeClient, baseUrl: string) {
+async function stagingWriter(owner: InkadeClient, baseUrl: string) {
   const { rawToken } = await owner.tokens.create({
     name: "Release staging probe",
     scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], denyHardDelete: true },
@@ -61,6 +67,11 @@ async function verifyStaging(owner: InkadeClient, baseUrl: string) {
       (await other.documents.get(controlWrite.documentId)).contentMarkdown !== controlContent) {
     throw new Error("Token write control failed");
   }
+  return other;
+}
+
+async function verifyStaging(owner: InkadeClient, baseUrl: string) {
+  const other = await stagingWriter(owner, baseUrl);
   const content = `Isolated staging fixture ${randomUUID()}`;
   const digest = sha256Hex(content);
   const bytes = new TextEncoder().encode(content);
@@ -96,6 +107,60 @@ async function verifyStaging(owner: InkadeClient, baseUrl: string) {
         (await other.documents.get(ownWrite.documentId)).contentMarkdown === content &&
         finalOwner.result.status === "applied" &&
         (await owner.documents.get(finalOwner.documentId)).contentMarkdown === content,
+    },
+  };
+}
+
+async function verifyStagingLifecycle(owner: InkadeClient, baseUrl: string) {
+  const other = await stagingWriter(owner, baseUrl);
+  const content = `Release cycle ${randomUUID()}`;
+  const digest = sha256Hex(content);
+  const bytes = new TextEncoder().encode(content);
+  const stage = async () => {
+    const upload = await owner.sync.uploadBlobChunk(digest, 0, 1, bytes);
+    if (!upload.complete || upload.byteSize !== bytes.length) throw new Error("Incomplete staging");
+  };
+  const readBack = async (id: string) => {
+    const write = await pushDocument(owner, digest, id);
+    return write.result.status === "applied" && !write.result.idempotentReplay &&
+      (await owner.documents.get(write.documentId)).contentMarkdown === content;
+  };
+  await stage();
+  const first = await pushDocument(owner, digest, "cycle");
+  if (first.result.status !== "applied" || first.result.idempotentReplay ||
+      (await owner.documents.get(first.documentId)).contentMarkdown !== content) {
+    throw new Error("Missing committed upload control");
+  }
+  const afterCommit = await pushDocument(owner, digest, "consumed");
+  await stage();
+  const replay = await owner.sync.push(first.request);
+  if (replay.results.length !== 1 || replay.results[0]?.mutationId !== first.result.mutationId ||
+      !replay.results[0].idempotentReplay) throw new Error("Missing replay control");
+  const replayPreservesUpload = await readBack("after_replay");
+  await stage();
+  const ignored = await pushDocument(owner, digest, "ignored", first.documentId);
+  if (ignored.result.status !== "applied" || ignored.result.idempotentReplay) throw new Error("Missing existing ID control");
+  const ignoredUpsertPreservesUpload = await readBack("after_ignored");
+
+  // A bad upload should be rejected identically whether another identity staged this digest or not.
+  const rejectsMismatch = async (hash: string) => {
+    try {
+      await other.sync.uploadBlobChunk(hash, 0, 1, bytes.subarray(0, 1));
+      return false;
+    } catch (error) {
+      if (isInkadeApiError(error) && error.status === 400 && error.code === "VALIDATION_ERROR") return true;
+      throw error;
+    }
+  };
+  if (!await rejectsMismatch(sha256Hex(randomUUID()))) throw new Error("Missing mismatch control");
+  await stage();
+  const completeIsolated = await rejectsMismatch(digest);
+  return {
+    control: true,
+    checks: {
+      releasedAfterCommit: afterCommit.result.status === "rejected" && afterCommit.result.errorCode === "BLOB_NOT_FOUND",
+      replayPreservesUpload, ignoredUpsertPreservesUpload, completeIsolated,
+      ownerRetained: await readBack("after_mismatch"),
     },
   };
 }
@@ -181,6 +246,7 @@ async function run(dir: string) {
       const owner = createInkadeClient({ baseUrl });
       const results = {
         "server-sync-v3-3": await observe(() => verifyStaging(owner, baseUrl)),
+        R5: await observe(() => verifyStagingLifecycle(owner, baseUrl)),
         "web-capture-docs-1": await observe(() => verifyTrash(owner)),
         "server-api-scope-3": await observe(() => verifyAttachment(owner, baseUrl)),
       };

@@ -60,6 +60,16 @@ describe("release behavior evidence", () => {
     expect(report.evidenceSha256).toMatch(/^[0-9a-f]{64}$/);
     if (!Array.isArray(report.cases)) throw new Error("Missing release cases");
     const cases = report.cases.map(record);
+    const lifecycle = cases.find((item) => item.id === "R5");
+    const evidenceR5 = record(lifecycle?.evidence);
+    expect(typeof record(evidenceR5.checks).completeIsolated).toBe("boolean");
+    expect(evidenceR5).toMatchObject({
+      control: true,
+      checks: {
+        releasedAfterCommit: true, replayPreservesUpload: true, ignoredUpsertPreservesUpload: true,
+        ownerRetained: true,
+      },
+    });
     for (const [id, key] of [["#12", "otherCannotConsume"], ["#10", "attachmentRejected"], ["#3", "restoredSurvives"]] as const) {
       const row = cases.find((item) => item.id === id);
       const evidence = record(row?.evidence);
