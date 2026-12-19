@@ -4,6 +4,7 @@ import {
   isCustomEntityType,
   isKnownSyncEntityType,
   isPlainRecord,
+  markdownToPlainText,
   resolveSyncOpMetadata,
   type DocumentId,
   type OpenEntityType,
@@ -14,6 +15,101 @@ import {
 import type { EntityDeleteRef, LocalReplicaStore, StoredSyncEntity } from "../types/index.ts";
 import { inferSyncEntityTypeFromOp } from "./alias-rewriter.ts";
 import { UnknownSyncEntityTypeError } from "./engine-helpers.ts";
+
+export const MAX_OUTLINE_FTS_BYTES = 64 * 1024;
+
+function truncateUtf8ToMaxBytes(input: string, maxBytes: number): string {
+  if (maxBytes <= 0 || input.length === 0) return "";
+  if (input.length * 3 <= maxBytes) return input;
+  let bytes = 0;
+  let i = 0;
+  while (i < input.length) {
+    const code = input.charCodeAt(i);
+    let unitLen = 1;
+    let charBytes: number;
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < input.length) {
+      const next = input.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        unitLen = 2;
+        charBytes = 4;
+      } else {
+        charBytes = 3;
+      }
+    } else if (code <= 0x7f) {
+      charBytes = 1;
+    } else if (code <= 0x7ff) {
+      charBytes = 2;
+    } else {
+      charBytes = 3;
+    }
+    if (bytes + charBytes > maxBytes) {
+      return input.slice(0, i);
+    }
+    bytes += charBytes;
+    i += unitLen;
+  }
+  return input;
+}
+
+function extractOutlineNodePlainText(data: Record<string, unknown>): string {
+  const content =
+    typeof data.contentText === "string" && data.contentText.length > 0
+      ? data.contentText
+      : typeof data.contentMarkdown === "string"
+        ? markdownToPlainText(data.contentMarkdown)
+        : "";
+  const note =
+    typeof data.noteText === "string" && data.noteText.length > 0
+      ? data.noteText
+      : typeof data.noteMarkdown === "string"
+        ? markdownToPlainText(data.noteMarkdown)
+        : "";
+  return note ? `${content}\n${note}` : content;
+}
+
+export function isDocumentHiddenFromSearch(data: Record<string, unknown>): boolean {
+  return (
+    data.visibility === "system_hidden" ||
+    (typeof data.trashedAt === "string" && data.trashedAt.length > 0)
+  );
+}
+
+export function resolveOutlineNodeDocumentId(
+  scopeRootType: string | null | undefined,
+  scopeRootId: string | null | undefined,
+  dataRec: Record<string, unknown> | null,
+): string | null {
+  if (scopeRootType === "document" && typeof scopeRootId === "string" && scopeRootId.length > 0) {
+    return scopeRootId;
+  }
+  if (dataRec && typeof dataRec.documentId === "string" && dataRec.documentId.length > 0) {
+    return dataRec.documentId;
+  }
+  return null;
+}
+
+export function aggregateOutlineNodesPlainText(
+  nodesById: ReadonlyMap<string, Record<string, unknown>>,
+): string {
+  const aliveNodes = [...nodesById.entries()]
+    .filter(([, data]) => !(typeof data.deletedAt === "string" && data.deletedAt.length > 0))
+    .sort(([idA, a], [idB, b]) => {
+      const keyA = typeof a.orderKey === "string" ? a.orderKey : "";
+      const keyB = typeof b.orderKey === "string" ? b.orderKey : "";
+      return keyA.localeCompare(keyB) || idA.localeCompare(idB);
+    });
+
+  const parts: string[] = [];
+  let approxBytes = 0;
+  for (const [, data] of aliveNodes) {
+    const text = extractOutlineNodePlainText(data).trim();
+    if (!text) continue;
+    if (approxBytes >= MAX_OUTLINE_FTS_BYTES) break;
+    parts.push(text);
+    approxBytes += text.length + 1;
+  }
+  return truncateUtf8ToMaxBytes(parts.join("\n"), MAX_OUTLINE_FTS_BYTES);
+}
 
 export function isDeleteSyncMutationOp(op: SyncMutationOp): boolean {
   if (op.op === "object.lifecycle") {
@@ -392,8 +488,31 @@ async function buildAndApplyReplicaPut(
       nowIso,
     );
   }
+  let searchUpsertDoc: Record<string, unknown> | undefined;
+  if (applyRes.appliedCount > 0 && entityType === "document") {
+    if (data.kind === "outline") {
+      if (!isDocumentHiddenFromSearch(data)) {
+        const nodes = await replicaStore.listEntities("outline_node", {
+          scopeRootType: "document",
+          scopeRootId: entityId,
+        });
+        const nodesById = new Map<string, Record<string, unknown>>();
+        for (const node of nodes) {
+          if (isPlainRecord(node.data)) {
+            nodesById.set(node.entityId, node.data);
+          }
+        }
+        searchUpsertDoc = {
+          ...data,
+          contentText: aggregateOutlineNodesPlainText(nodesById),
+        };
+      }
+    } else {
+      searchUpsertDoc = data;
+    }
+  }
   return {
-    ...(applyRes.appliedCount > 0 && entityType === "document" ? { searchUpsertDoc: data } : {}),
+    ...(searchUpsertDoc ? { searchUpsertDoc } : {}),
     ...(evictedDailyPlaceholders.length > 0
       ? { searchDeleteDocIds: evictedDailyPlaceholders }
       : {}),

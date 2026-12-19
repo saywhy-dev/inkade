@@ -4,7 +4,6 @@ import {
   asSpaceId,
   isKnownSyncEntityType,
   isPlainRecord,
-  markdownToPlainText,
   sha256Hex,
   type DocumentId,
   type SyncPullEntityRecord,
@@ -23,10 +22,18 @@ import {
   isTokenRevokedError,
   UnknownSyncEntityTypeError,
 } from "./engine-helpers.ts";
-import { resolveScopeRootForRecord } from "./rebase-replica.ts";
+import {
+  aggregateOutlineNodesPlainText,
+  isDocumentHiddenFromSearch,
+  MAX_OUTLINE_FTS_BYTES,
+  resolveOutlineNodeDocumentId,
+  resolveScopeRootForRecord,
+} from "./rebase-replica.ts";
 import { isReplicaEntrySupersededByPullWatermark } from "./replica-consistency.ts";
 import type { EngineHydratedPullBatch, EngineRuntimeContext } from "./engine-types.ts";
 import { evictColdReplicaDocuments } from "./quota-eviction.ts";
+
+export { MAX_OUTLINE_FTS_BYTES };
 
 export interface HydratePullEntriesOptions {
   /**
@@ -34,71 +41,6 @@ export interface HydratePullEntriesOptions {
    * Entries at or below it are stale replays of already superseded changes.
    */
   readonly appliedSeqFloor?: number | null | undefined;
-}
-
-export const MAX_OUTLINE_FTS_BYTES = 64 * 1024;
-
-function truncateUtf8ToMaxBytes(input: string, maxBytes: number): string {
-  if (maxBytes <= 0 || input.length === 0) return "";
-  if (input.length * 3 <= maxBytes) return input;
-  let bytes = 0;
-  let i = 0;
-  while (i < input.length) {
-    const code = input.charCodeAt(i);
-    let unitLen = 1;
-    let charBytes: number;
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < input.length) {
-      const next = input.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        unitLen = 2;
-        charBytes = 4;
-      } else {
-        charBytes = 3;
-      }
-    } else if (code <= 0x7f) {
-      charBytes = 1;
-    } else if (code <= 0x7ff) {
-      charBytes = 2;
-    } else {
-      charBytes = 3;
-    }
-    if (bytes + charBytes > maxBytes) {
-      return input.slice(0, i);
-    }
-    bytes += charBytes;
-    i += unitLen;
-  }
-  return input;
-}
-
-function extractOutlineNodePlainText(data: Record<string, unknown>): string {
-  const content =
-    typeof data.contentText === "string" && data.contentText.length > 0
-      ? data.contentText
-      : typeof data.contentMarkdown === "string"
-        ? markdownToPlainText(data.contentMarkdown)
-        : "";
-  const note =
-    typeof data.noteText === "string" && data.noteText.length > 0
-      ? data.noteText
-      : typeof data.noteMarkdown === "string"
-        ? markdownToPlainText(data.noteMarkdown)
-        : "";
-  return note ? `${content}\n${note}` : content;
-}
-
-function resolveOutlineNodeDocumentId(
-  scopeRootType: string | null | undefined,
-  scopeRootId: string | null | undefined,
-  dataRec: Record<string, unknown> | null,
-): string | null {
-  if (scopeRootType === "document" && typeof scopeRootId === "string" && scopeRootId.length > 0) {
-    return scopeRootId;
-  }
-  if (dataRec && typeof dataRec.documentId === "string" && dataRec.documentId.length > 0) {
-    return dataRec.documentId;
-  }
-  return null;
 }
 
 async function collectDeletePullEntry(
@@ -254,10 +196,11 @@ async function hydratePutPullEntry(
     }
     if (dataRec.kind === "outline") {
       collectors.affectedOutlineDocIds.add(entry.entityId);
-    }
-    const docInput = buildSearchDocInputFromRecord(dataRec);
-    if (docInput) {
-      collectors.searchUpserts.push(docInput);
+    } else {
+      const docInput = buildSearchDocInputFromRecord(dataRec);
+      if (docInput) {
+        collectors.searchUpserts.push(docInput);
+      }
     }
   } else if (entry.entityType === "outline_node") {
     const docId = resolveOutlineNodeDocumentId(scopeRootType, scopeRootId, dataRec);
@@ -265,6 +208,36 @@ async function hydratePutPullEntry(
       collectors.affectedOutlineDocIds.add(docId);
     }
   }
+}
+
+async function loadMissingOutlineParents(
+  ctx: EngineRuntimeContext,
+  missingDocIds: readonly string[],
+): Promise<Map<string, StoredSyncEntity>> {
+  const loadedById = new Map<string, StoredSyncEntity>();
+  if (missingDocIds.length === 1 && missingDocIds[0]) {
+    const found = await ctx.replicaStore.getEntity("document", missingDocIds[0]);
+    if (found) loadedById.set(found.entityId, found);
+    return loadedById;
+  }
+  if (missingDocIds.length > 1) {
+    if (typeof ctx.replicaStore.getEntitiesByKeys === "function") {
+      const loaded = await ctx.replicaStore.getEntitiesByKeys(
+        missingDocIds.map((docId) => `document:${docId}`),
+      );
+      for (const entity of loaded) {
+        loadedById.set(entity.entityId, entity);
+      }
+    } else {
+      const loaded = await Promise.all(
+        missingDocIds.map((docId) => ctx.replicaStore.getEntity("document", docId)),
+      );
+      for (const entity of loaded) {
+        if (entity) loadedById.set(entity.entityId, entity);
+      }
+    }
+  }
+  return loadedById;
 }
 
 async function aggregateOutlineFtsUpserts(
@@ -288,26 +261,62 @@ async function aggregateOutlineFtsUpserts(
     }
   }
 
+  const missingDocIds = [...collectors.affectedOutlineDocIds].filter(
+    (docId) => !collectors.deletedDocIds.has(docId) && !docPutById.has(docId),
+  );
+  const loadedDocById = await loadMissingOutlineParents(ctx, missingDocIds);
+
+  const searchDeleteSet = new Set<DocumentId>(collectors.searchDeletes);
+  const hiddenDocIds = new Set<string>();
+  const liveOutlineDocs: Array<{ readonly docId: string; readonly docData: Record<string, unknown> }> = [];
+  for (const docId of collectors.affectedOutlineDocIds) {
+    if (collectors.deletedDocIds.has(docId)) continue;
+    const docEntity = docPutById.get(docId) ?? loadedDocById.get(docId);
+    if (!docEntity || !isPlainRecord(docEntity.data)) continue;
+    const docData = docEntity.data;
+    if (docData.kind !== "outline") continue;
+    if (isDocumentHiddenFromSearch(docData)) {
+      hiddenDocIds.add(docId);
+      const typedId = asDocumentId(docId);
+      if (!searchDeleteSet.has(typedId)) {
+        searchDeleteSet.add(typedId);
+        collectors.searchDeletes.push(typedId);
+      }
+      continue;
+    }
+    liveOutlineDocs.push({ docId, docData });
+  }
+
+  if (hiddenDocIds.size > 0) {
+    for (let i = collectors.searchUpserts.length - 1; i >= 0; i -= 1) {
+      const item = collectors.searchUpserts[i];
+      if (item && hiddenDocIds.has(item.id)) {
+        collectors.searchUpserts.splice(i, 1);
+      }
+    }
+  }
+
+  if (liveOutlineDocs.length === 0) return;
+
+  const existingNodesLists = await Promise.all(
+    liveOutlineDocs.map(({ docId }) =>
+      ctx.replicaStore.listEntities("outline_node", {
+        scopeRootType: "document",
+        scopeRootId: docId,
+      }),
+    ),
+  );
+
   const upsertIndexById = new Map<string, number>();
   for (let i = 0; i < collectors.searchUpserts.length; i += 1) {
     const item = collectors.searchUpserts[i];
     if (item) upsertIndexById.set(item.id, i);
   }
 
-  for (const docId of collectors.affectedOutlineDocIds) {
-    if (collectors.deletedDocIds.has(docId)) continue;
-    const docEntity =
-      docPutById.get(docId) ?? (await ctx.replicaStore.getEntity("document", docId));
-    if (!docEntity || !isPlainRecord(docEntity.data)) continue;
-    const docData = docEntity.data;
-    if (docData.kind !== "outline") continue;
-    if (docData.visibility === "system_hidden") continue;
-    if (typeof docData.trashedAt === "string" && docData.trashedAt.length > 0) continue;
-
-    const existingNodes = await ctx.replicaStore.listEntities("outline_node", {
-      scopeRootType: "document",
-      scopeRootId: docId,
-    });
+  for (let i = 0; i < liveOutlineDocs.length; i += 1) {
+    const liveDoc = liveOutlineDocs[i];
+    const existingNodes = existingNodesLists[i] ?? [];
+    if (!liveDoc) continue;
     const mergedById = new Map<string, Record<string, unknown>>();
     for (const node of existingNodes) {
       if (collectors.deletedOutlineNodeIds.has(node.entityId)) continue;
@@ -315,32 +324,15 @@ async function aggregateOutlineFtsUpserts(
         mergedById.set(node.entityId, node.data);
       }
     }
-    for (const put of nodePutsByDocId.get(docId) ?? []) {
+    for (const put of nodePutsByDocId.get(liveDoc.docId) ?? []) {
       if (isPlainRecord(put.data)) {
         mergedById.set(put.entityId, put.data);
       }
     }
 
-    const aliveNodes = [...mergedById.entries()]
-      .filter(([, data]) => !(typeof data.deletedAt === "string" && data.deletedAt.length > 0))
-      .sort(([idA, a], [idB, b]) => {
-        const keyA = typeof a.orderKey === "string" ? a.orderKey : "";
-        const keyB = typeof b.orderKey === "string" ? b.orderKey : "";
-        return keyA.localeCompare(keyB) || idA.localeCompare(idB);
-      });
-
-    const parts: string[] = [];
-    let approxBytes = 0;
-    for (const [, data] of aliveNodes) {
-      const text = extractOutlineNodePlainText(data).trim();
-      if (!text) continue;
-      if (approxBytes >= MAX_OUTLINE_FTS_BYTES) break;
-      parts.push(text);
-      approxBytes += text.length + 1;
-    }
-    const aggregatedText = truncateUtf8ToMaxBytes(parts.join("\n"), MAX_OUTLINE_FTS_BYTES);
+    const aggregatedText = aggregateOutlineNodesPlainText(mergedById);
     const searchDoc = buildSearchDocInputFromRecord({
-      ...docData,
+      ...liveDoc.docData,
       contentText: aggregatedText,
     });
     if (!searchDoc) continue;
@@ -438,6 +430,14 @@ export async function hydratePullEntries(
   }
 
   await aggregateOutlineFtsUpserts(ctx, collectors);
+  if (collectors.deletedDocIds.size > 0 && collectors.searchUpserts.length > 0) {
+    for (let i = collectors.searchUpserts.length - 1; i >= 0; i -= 1) {
+      const item = collectors.searchUpserts[i];
+      if (item && collectors.deletedDocIds.has(item.id)) {
+        collectors.searchUpserts.splice(i, 1);
+      }
+    }
+  }
 
   return {
     puts: collectors.puts,

@@ -29,6 +29,20 @@ import {
   resolveAppliedReplicaSyncSeq,
   shouldApplyIncomingReplicaEntity,
 } from "../core/replica-consistency.ts";
+import {
+  appendInlineOutlineFtsStatements,
+  buildOutlinePreloadStatements,
+  collectOutlineNodeBodyRows,
+  collectOutlineParentDocIdsFromKeysInTx,
+  collectOutlinePreloadIds,
+  createOutlineApplyState,
+  finalizePostBatchOutlineFtsInTx,
+  parseOutlineParentDocRow,
+  recordAppliedDocumentForFts,
+  recordAppliedOutlineNodeForFts,
+  syncOutlineDocumentFtsInTx,
+  type LiveOutlineParentDoc,
+} from "./outline-fts-sync.ts";
 import { buildSqliteFtsQueryPlan } from "./fts-tokenizer.ts";
 import {
   resolveCascadeDeleteKeysInTx,
@@ -118,11 +132,15 @@ const REPLICA_BATCH_READ_CHUNK_SIZE = 500;
 interface ExistingVersionSnapshot {
   readonly version: number | null;
   readonly syncSeq: number;
+  readonly scopeRootType: OpenEntityType | null;
+  readonly scopeRootId: string | null;
 }
 
 interface PreloadedApplyContext {
   readonly existingByKey: Map<string, ExistingVersionSnapshot>;
   readonly ftsRowidByDocId: Map<string, number | bigint>;
+  readonly outlineParentDocsById: Map<string, LiveOutlineParentDoc>;
+  readonly outlineNodesByDocId: Map<string, Map<string, Record<string, unknown>>>;
   catalog: ReplicaSchemaCatalog | null;
   readonly baseMeta: ReplicaSyncMeta;
 }
@@ -139,20 +157,19 @@ async function preloadApplyContextInTx(
 ): Promise<PreloadedApplyContext> {
   const existingByKey = new Map<string, ExistingVersionSnapshot>();
   const ftsRowidByDocId = new Map<string, number | bigint>();
+  const outlineParentDocsById = new Map<string, LiveOutlineParentDoc>();
+  const outlineNodesByDocId = new Map<string, Map<string, Record<string, unknown>>>();
 
   const uniqueKeys = new Set<string>();
-  const uniqueDocIds = new Set<string>();
   let needsCatalogPreload = false;
-
   for (const entry of entries) {
     uniqueKeys.add(makeReplicaEntityKey(entry.entityType, entry.entityId));
-    if (entry.entityType === "document") {
-      uniqueDocIds.add(entry.entityId);
-    }
     if (hasReplicaEntityProperties(entry)) {
       needsCatalogPreload = true;
     }
   }
+  const { uniqueDocIds, missingOutlineParentIds, candidateOutlineDocIds } =
+    collectOutlinePreloadIds(entries);
 
   const keyList = [...uniqueKeys];
   const readStmts: SqliteBatchStatement[] = [];
@@ -161,7 +178,7 @@ async function preloadApplyContextInTx(
     const placeholders = chunk.map(() => "?").join(", ");
     readStmts.push({
       kind: "all",
-      sql: `SELECT entity_key, sync_seq, version FROM local_replica_entities WHERE entity_key IN (${placeholders})`,
+      sql: `SELECT entity_key, sync_seq, version, scope_root_type, scope_root_id FROM local_replica_entities WHERE entity_key IN (${placeholders})`,
       params: chunk,
     });
   }
@@ -187,8 +204,24 @@ async function preloadApplyContextInTx(
     });
   }
 
+  const outlineStartIdx = readStmts.length;
+  const outlinePreload = buildOutlinePreloadStatements(
+    missingOutlineParentIds,
+    candidateOutlineDocIds,
+  );
+  readStmts.push(...outlinePreload.statements);
+  const outlineParentEndIdx = outlineStartIdx + outlinePreload.parentEndOffset;
+  const outlineNodesEndIdx = outlineStartIdx + outlinePreload.statements.length;
+
   if (readStmts.length === 0) {
-    return { existingByKey, ftsRowidByDocId, catalog: null, baseMeta: DEFAULT_REPLICA_META };
+    return {
+      existingByKey,
+      ftsRowidByDocId,
+      outlineParentDocsById,
+      outlineNodesByDocId,
+      catalog: null,
+      baseMeta: DEFAULT_REPLICA_META,
+    };
   }
 
   const results = await runSqliteBatchInTx(tx, readStmts);
@@ -201,6 +234,11 @@ async function preloadApplyContextInTx(
       existingByKey.set(entityKey, {
         version: typeof version === "number" ? version : null,
         syncSeq: Number(row["sync_seq"]),
+        scopeRootType:
+          typeof row["scope_root_type"] === "string"
+            ? (row["scope_root_type"] as OpenEntityType)
+            : null,
+        scopeRootId: typeof row["scope_root_id"] === "string" ? row["scope_root_id"] : null,
       });
     }
   }
@@ -226,7 +264,25 @@ async function preloadApplyContextInTx(
     (metaIdx >= 0 ? parseReplicaSyncMetaJson(results[metaIdx]?.row?.["meta_json"]) : null) ??
     DEFAULT_REPLICA_META;
 
-  return { existingByKey, ftsRowidByDocId, catalog, baseMeta };
+  for (let i = outlineStartIdx; i < outlineParentEndIdx; i += 1) {
+    for (const row of results[i]?.rows ?? []) {
+      const parsed = parseOutlineParentDocRow(row);
+      if (parsed) outlineParentDocsById.set(parsed.docId, parsed);
+    }
+  }
+
+  for (let i = outlineParentEndIdx; i < outlineNodesEndIdx; i += 1) {
+    collectOutlineNodeBodyRows(results[i]?.rows ?? [], outlineNodesByDocId);
+  }
+
+  return {
+    existingByKey,
+    ftsRowidByDocId,
+    outlineParentDocsById,
+    outlineNodesByDocId,
+    catalog,
+    baseMeta,
+  };
 }
 
 function appendPendingDocumentFtsStatements(
@@ -358,18 +414,31 @@ async function deleteReplicaEntityInTx(
   tx: SqliteExecutor,
   entityType: OpenEntityType,
   entityId: string,
+  pendingOutlineDocIds?: Set<string>,
 ): Promise<EntityRef[]> {
   const rootDel: EntityDeleteRef = { entityType, entityId };
   const resolved = await resolveCascadeDeleteKeysInTx(tx, rootDel);
+  const localOutlineDocIds = pendingOutlineDocIds ?? new Set<string>();
+  if (entityType !== "document" && entityType !== "space") {
+    await collectOutlineParentDocIdsFromKeysInTx(
+      tx,
+      [...resolved.keysToDelete],
+      localOutlineDocIds,
+    );
+  }
   const deletedRefs = await deleteReplicaKeysInTx(tx, rootDel, resolved);
   const deletedDocIds: string[] = [];
   for (const ref of deletedRefs) {
     if (ref.entityType === "document") {
       deletedDocIds.push(ref.entityId);
+      localOutlineDocIds.delete(ref.entityId);
     }
   }
   if (deletedDocIds.length > 0) {
     await deleteSqliteFtsDocumentRows(tx, deletedDocIds);
+  }
+  if (!pendingOutlineDocIds && localOutlineDocIds.size > 0) {
+    await syncOutlineDocumentFtsInTx(tx, localOutlineDocIds);
   }
   return deletedRefs;
 }
@@ -416,6 +485,10 @@ async function applyEntriesMonotonicInTx(
   const appliedByKey = new Map<string, EntityRef>();
   const deletedByKey = new Map<string, EntityRef>();
   const pendingDocFts = new Map<string, SyncSearchDocInput | null>();
+  const outlineState = createOutlineApplyState(
+    preload.outlineParentDocsById,
+    preload.outlineNodesByDocId,
+  );
   const writeStmts: SqliteBatchStatement[] = [];
 
   for (const entry of entries) {
@@ -424,6 +497,7 @@ async function applyEntriesMonotonicInTx(
 
     if (!shouldApplyIncomingReplicaEntity(existingSnapshot, entry)) {
       skippedStaleCount += 1;
+      if (entry.entityType === "document") outlineState.skippedDocIds.add(entry.entityId);
       continue;
     }
 
@@ -470,12 +544,21 @@ async function applyEntriesMonotonicInTx(
     }
 
     if (normalizedEntry.entityType === "document") {
-      pendingDocFts.set(normalizedEntry.entityId, extractDocumentFtsPayload(normalizedEntry));
+      recordAppliedDocumentForFts(
+        normalizedEntry,
+        pendingDocFts,
+        outlineState,
+        extractDocumentFtsPayload,
+      );
+    } else if (normalizedEntry.entityType === "outline_node") {
+      recordAppliedOutlineNodeForFts(normalizedEntry, existingSnapshot, outlineState);
     }
 
     preload.existingByKey.set(entityKey, {
       version: normalizedEntry.version,
       syncSeq: appliedSeq,
+      scopeRootType: normalizedEntry.scopeRootType,
+      scopeRootId: normalizedEntry.scopeRootId,
     });
     appliedByKey.set(entityKey, {
       entityType: normalizedEntry.entityType,
@@ -491,10 +574,12 @@ async function applyEntriesMonotonicInTx(
   const metaStmt = metaUpdate ? buildMetaUpsertStatement(preload.baseMeta, metaUpdate) : null;
 
   if (!hasDeletes && !hasDrift) {
-    if (metaStmt) {
-      writeStmts.push(metaStmt);
-    }
+    appendInlineOutlineFtsStatements(writeStmts, outlineState, preload.ftsRowidByDocId);
+    if (metaStmt) writeStmts.push(metaStmt);
     await runSqliteBatchInTx(tx, writeStmts);
+    if (outlineState.postBatchDocIds.size > 0) {
+      await syncOutlineDocumentFtsInTx(tx, outlineState.postBatchDocIds);
+    }
     return {
       appliedCount,
       skippedStaleCount,
@@ -520,7 +605,12 @@ async function applyEntriesMonotonicInTx(
         touchedSpaceIds.add(del.entityId);
         reindexedKeys.clear();
       }
-      const deletedRefs = await deleteReplicaEntityInTx(tx, del.entityType, del.entityId);
+      const deletedRefs = await deleteReplicaEntityInTx(
+        tx,
+        del.entityType,
+        del.entityId,
+        outlineState.affectedDocIds,
+      );
       for (const ref of deletedRefs) {
         const delKey = makeReplicaEntityKey(ref.entityType, ref.entityId);
         deletedByKey.set(delKey, ref);
@@ -528,6 +618,8 @@ async function applyEntriesMonotonicInTx(
       }
     }
   }
+
+  await finalizePostBatchOutlineFtsInTx(tx, outlineState, deletedByKey);
 
   await reconcileSchemaAndSpaceDriftInTx(
     tx,
