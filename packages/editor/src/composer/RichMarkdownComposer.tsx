@@ -61,6 +61,7 @@ export interface RichMarkdownComposerProps {
   readonly preserveTemplateMustaches?: boolean | undefined;
   readonly showFooterHint?: boolean | undefined;
   readonly minRows?: number | undefined;
+  readonly minHeightClassName?: string | undefined;
   readonly maxHeightClassName?: string | undefined;
   readonly ariaLabel?: string | undefined;
   readonly testId?: string | undefined;
@@ -72,6 +73,93 @@ export interface RichMarkdownComposerProps {
 
 const EMPTY_WORKSPACE_DOCS: readonly EditorWorkspaceDocSummary[] = [];
 const EMPTY_SPACES: readonly Pick<Space, "id" | "name" | "color" | "icon">[] = [];
+
+type ComposerRowKey = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+type ComposerVariantKey = "bordered" | "borderless";
+
+const STANDARD_MIN_HEIGHT_BY_ROWS: Readonly<
+  Record<ComposerVariantKey, Readonly<Record<ComposerRowKey, string>>>
+> = {
+  borderless: {
+    1: "min-h-7",
+    2: "min-h-12",
+    3: "min-h-17",
+    4: "min-h-23",
+    5: "min-h-29",
+    6: "min-h-35",
+    7: "min-h-41",
+    8: "min-h-46",
+    9: "min-h-52",
+    10: "min-h-58",
+    11: "min-h-64",
+    12: "min-h-70",
+  },
+  bordered: {
+    1: "min-h-11",
+    2: "min-h-16",
+    3: "min-h-22",
+    4: "min-h-28",
+    5: "min-h-34",
+    6: "min-h-40",
+    7: "min-h-45",
+    8: "min-h-51",
+    9: "min-h-57",
+    10: "min-h-63",
+    11: "min-h-68",
+    12: "min-h-74",
+  },
+};
+
+const COMPACT_MIN_HEIGHT_BY_ROWS: Readonly<
+  Record<ComposerVariantKey, Readonly<Record<ComposerRowKey, string>>>
+> = {
+  borderless: {
+    1: "min-h-6",
+    2: "min-h-11",
+    3: "min-h-17",
+    4: "min-h-22",
+    5: "min-h-28",
+    6: "min-h-34",
+    7: "min-h-39",
+    8: "min-h-45",
+    9: "min-h-50",
+    10: "min-h-56",
+    11: "min-h-62",
+    12: "min-h-67",
+  },
+  bordered: {
+    1: "min-h-10",
+    2: "min-h-15",
+    3: "min-h-20",
+    4: "min-h-26",
+    5: "min-h-32",
+    6: "min-h-37",
+    7: "min-h-43",
+    8: "min-h-48",
+    9: "min-h-54",
+    10: "min-h-60",
+    11: "min-h-65",
+    12: "min-h-71",
+  },
+};
+
+function resolveComposerMinHeightClass(params: {
+  readonly isInline: boolean;
+  readonly isCompact: boolean;
+  readonly variant: ComposerVariantKey;
+  readonly minRows?: number | undefined;
+}): string {
+  const { isInline, isCompact, variant, minRows } = params;
+  if (minRows && minRows > 0) {
+    const clamped = Math.min(12, Math.max(1, Math.round(minRows))) as ComposerRowKey;
+    return isCompact
+      ? COMPACT_MIN_HEIGHT_BY_ROWS[variant][clamped]
+      : STANDARD_MIN_HEIGHT_BY_ROWS[variant][clamped];
+  }
+  if (isInline) return variant === "bordered" ? "min-h-11" : "min-h-7";
+  if (isCompact) return variant === "bordered" ? "min-h-17" : "min-h-14";
+  return variant === "bordered" ? "min-h-22" : "min-h-18";
+}
 
 /**
  * Shared modular TipTap Markdown composer (`@inkade/editor/composer`) replacing bare `<Textarea>`
@@ -92,6 +180,7 @@ export const RichMarkdownComposer = forwardRef<
     onOpenDocument,
     showFooterHint = false,
     minRows,
+    minHeightClassName,
     maxHeightClassName,
     testId,
     variant = "bordered",
@@ -102,16 +191,9 @@ export const RichMarkdownComposer = forwardRef<
   const { t } = useInkadeTranslation();
   const isInline = preset === "inline";
   const isCompact = preset === "compact";
-  const resolvedMinHeight =
-    minRows && minRows > 0
-      ? isCompact
-        ? `calc(${minRows} * 1.4rem + 1.15rem)`
-        : `${Math.max(isInline ? 2.5 : 4.25, minRows * 1.45 + 1.125)}rem`
-      : isInline
-        ? "2.625rem"
-        : isCompact
-          ? "4.25rem"
-          : "5.5rem";
+  const resolvedMinHeightClass =
+    minHeightClassName ??
+    resolveComposerMinHeightClass({ isInline, isCompact, variant, minRows });
 
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const resolvedTheme = useResolvedTheme();
@@ -191,6 +273,7 @@ export const RichMarkdownComposer = forwardRef<
             variant === "bordered"
               ? cn(isCompact ? "px-2.5 py-1.5" : "px-3 py-2")
               : "border-0 bg-transparent p-0",
+            resolvedMinHeightClass,
             readOnly && "cursor-default opacity-85",
             maxHeightClassName && cn(hasContent ? "overflow-y-auto" : "overflow-y-hidden", maxHeightClassName),
             surfaceClassName,
@@ -204,7 +287,6 @@ export const RichMarkdownComposer = forwardRef<
               editor.commands.focus();
             }
           }}
-          style={{ minHeight: resolvedMinHeight }}
         >
           <EditorContent editor={editor} />
         </div>

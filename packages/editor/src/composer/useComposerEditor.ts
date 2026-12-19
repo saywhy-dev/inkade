@@ -6,7 +6,7 @@ import { cn, inkadeNotifier } from "@inkade/ui";
 import Image from "@tiptap/extension-image";
 import { type Editor, type Extensions, useEditor } from "@tiptap/react";
 import type React from "react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { createInkadeBaseExtensions } from "../core/extensions/create-base-extensions.ts";
 import { normalizeExternalUrl } from "../core/url-utils.ts";
 import {
@@ -32,16 +32,24 @@ export interface UseComposerEditorOptions {
   readonly composerRef: React.ForwardedRef<RichMarkdownComposerHandle>;
 }
 
+function buildComposerEditorClassName(isInline: boolean, editorClassName?: string): string {
+  return cn(
+    "inkade-composer-prose w-full outline-none focus:outline-none",
+    "[&_a]:text-primary [&_a]:underline [&_code]:rounded [&_code]:bg-muted/80 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.88em] [&_mark]:rounded-sm [&_mark]:bg-amber-500/20 [&_mark]:px-0.5",
+    !isInline &&
+      "[&_blockquote]:my-1.5 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:my-1 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:my-1 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:my-1 [&_h3]:text-sm [&_h3]:font-medium",
+    editorClassName,
+  );
+}
+
 interface BuildEditorConfigParams {
   readonly id?: string | undefined;
   readonly value: string;
   readonly readOnly: boolean;
   readonly autoFocus: boolean;
   readonly isInline: boolean;
-  readonly ariaLabel?: string | undefined;
-  readonly placeholder?: string | undefined;
-  readonly editorClassName?: string | undefined;
-  readonly composerAriaLabel: string;
+  readonly composerAriaLabelAttr: string;
+  readonly composerEditorClassName: string;
   readonly extensions: Extensions;
   readonly editorRef: React.RefObject<Editor | null>;
   readonly lastEmittedRef: React.MutableRefObject<string>;
@@ -53,8 +61,8 @@ interface BuildEditorConfigParams {
 
 function buildComposerEditorConfig(params: BuildEditorConfigParams) {
   const {
-    id, value, readOnly, autoFocus, isInline, ariaLabel, placeholder,
-    editorClassName, composerAriaLabel, extensions, editorRef, lastEmittedRef,
+    id, value, readOnly, autoFocus, isInline, composerAriaLabelAttr,
+    composerEditorClassName, extensions, editorRef, lastEmittedRef,
     callbacksRef, triggersRef, setLinkEditOpen, setLinkError,
   } = params;
   const autofocus: "end" | false =
@@ -69,14 +77,8 @@ function buildComposerEditorConfig(params: BuildEditorConfigParams) {
     editorProps: {
       attributes: {
         ...(id ? { id } : {}),
-        class: cn(
-          "inkade-composer-prose w-full outline-none focus:outline-none",
-          "[&_a]:text-primary [&_a]:underline [&_code]:rounded [&_code]:bg-muted/80 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.88em] [&_mark]:rounded-sm [&_mark]:bg-amber-500/20 [&_mark]:px-0.5",
-          !isInline &&
-            "[&_blockquote]:my-1.5 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:my-1 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:my-1 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:my-1 [&_h3]:text-sm [&_h3]:font-medium",
-          editorClassName,
-        ),
-        "aria-label": ariaLabel || placeholder || composerAriaLabel,
+        class: composerEditorClassName,
+        "aria-label": composerAriaLabelAttr,
       },
       handleKeyDown: (_view: unknown, event: KeyboardEvent) => {
         if (event.isComposing || event.keyCode === 229) return false;
@@ -247,14 +249,46 @@ export function useComposerEditor({ props, composerRef }: UseComposerEditorOptio
     [callbacksRef, insertUploadedFiles, isInline, placeholderRef, setBareUrlPrompt],
   );
 
+  const composerEditorClassName = useMemo(
+    () => buildComposerEditorClassName(isInline, editorClassName),
+    [editorClassName, isInline],
+  );
+  const composerAriaLabelAttr = ariaLabel || placeholder || t("editor.composerAria");
+
   const editor = useEditor(
     buildComposerEditorConfig({
-      id, value, readOnly, autoFocus, isInline, ariaLabel, placeholder, editorClassName,
-      composerAriaLabel: t("editor.composerAria"), extensions, editorRef, lastEmittedRef,
-      callbacksRef, triggersRef, setLinkEditOpen, setLinkError,
+      id, value, readOnly, autoFocus, isInline, composerAriaLabelAttr, composerEditorClassName,
+      extensions, editorRef, lastEmittedRef, callbacksRef, triggersRef, setLinkEditOpen, setLinkError,
     }),
     [extensions, isInline],
   );
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const prevProps = editor.options.editorProps;
+    const prevAttrs =
+      typeof prevProps.attributes === "function" ? undefined : prevProps.attributes;
+    if (
+      prevAttrs?.class === composerEditorClassName &&
+      prevAttrs?.id === id &&
+      prevAttrs?.["aria-label"] === composerAriaLabelAttr
+    ) {
+      return;
+    }
+    const nextAttrs: Record<string, string> = {
+      ...(prevAttrs as Record<string, string> | undefined),
+      class: composerEditorClassName,
+      "aria-label": composerAriaLabelAttr,
+    };
+    if (id) nextAttrs.id = id;
+    else delete nextAttrs.id;
+    editor.setOptions({
+      editorProps: {
+        ...prevProps,
+        attributes: nextAttrs,
+      },
+    });
+  }, [composerAriaLabelAttr, composerEditorClassName, editor, id]);
 
   useComposerInstanceSync({
     editor, composerRef, triggers, value, readOnly, preserveTemplateMustaches,

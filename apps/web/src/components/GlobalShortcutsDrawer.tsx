@@ -210,7 +210,7 @@ export function GlobalShortcutsDrawer({
           <DrawerTitle>{t("nav.shortcutsTitle")}</DrawerTitle>
           <DrawerDescription>{t("nav.shortcutsDesc")}</DrawerDescription>
         </DrawerHeader>
-        <DrawerPanel className="flex flex-col gap-3 pt-2">
+        <DrawerPanel className="flex flex-col gap-3">
           <div className="shrink-0 space-y-1.5">
             <Input
               autoFocus

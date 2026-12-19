@@ -109,7 +109,7 @@ export function MobileViewSwitcherDrawer({
         showBar
         showCloseButton
       >
-        <DrawerHeader className="pb-2">
+        <DrawerHeader>
           <DrawerTitle className="text-base">
             {t("nav.mobileWorkspaceSwitcherTitle")}
           </DrawerTitle>
@@ -118,7 +118,7 @@ export function MobileViewSwitcherDrawer({
           </DrawerDescription>
         </DrawerHeader>
         <DrawerPanel
-          className="flex max-h-[75dvh] flex-col gap-3 pt-1 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+          className="flex max-h-[75dvh] flex-col gap-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
         >
           <div className="grid grid-cols-2 gap-2">
             {MOBILE_SWITCHER_SPECS.map((spec) => {

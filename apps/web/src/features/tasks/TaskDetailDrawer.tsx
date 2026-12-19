@@ -200,7 +200,6 @@ function TaskDetailTitleField({
           placeholder={t("tasks.detailTitlePlaceholder")}
           preset="inline"
           spaces={spaces}
-          surfaceClassName="min-h-7"
           testId="task-detail-title-composer"
           value={titleDraft}
           variant="borderless"
@@ -268,7 +267,7 @@ function TaskDetailDrawerBody({
   }, [morePropertiesOpen]);
 
   return (
-    <DrawerPanel className="flex min-w-0 flex-col gap-4 pt-4">
+    <DrawerPanel className="flex min-w-0 flex-col gap-4">
       {blockedTaskId !== null && blockedTaskId === task.id ? (
         <InlineCallout
           actions={
@@ -444,7 +443,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
     return (
       <Drawer onOpenChange={handleDrawerOpenChange} open={effectiveOpen} side="right">
         <DrawerPopup className="min-w-0 max-sm:w-full max-sm:max-w-full sm:max-w-[540px]" showCloseButton side="right">
-          <DrawerPanel className="flex min-w-0 flex-col gap-4 pt-8">
+          <DrawerPanel className="flex min-w-0 flex-col gap-4">
             {loading ? (
               <div aria-busy="true" className="flex flex-col gap-5" data-testid="task-detail-loading">
                 <div className="flex flex-col gap-2.5">

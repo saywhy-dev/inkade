@@ -201,6 +201,117 @@ describe("@inkade/editor/composer", () => {
       </InkadeI18nProvider>,
     );
     expect(borderlessHtml).toContain('data-composer-variant="borderless"');
+    expect(borderlessHtml).toContain("min-h-7");
+    expect(borderlessHtml).not.toMatch(/data-slot="inkade-rich-composer-surface"[^>]*style=/);
+  });
+
+  it("uses pure static Tailwind min-height classes with zero inline style and syncs editorClassName at runtime", async () => {
+    for (const preset of ["inline", "compact", "composer"] as const) {
+      for (const variant of ["bordered", "borderless"] as const) {
+        for (const minRows of [1, 2, 4, 6, 12] as const) {
+          const html = renderToStaticMarkup(
+            <InkadeI18nProvider locale="en-US">
+              <RichMarkdownComposer
+                minRows={minRows}
+                onChange={() => {}}
+                preset={preset}
+                value=""
+                variant={variant}
+              />
+            </InkadeI18nProvider>,
+          );
+          const surfaceTag = html.match(/<div[^>]*data-slot="inkade-rich-composer-surface"[^>]*>/)?.[0] ?? "";
+          expect(surfaceTag).not.toBe("");
+          expect(surfaceTag).not.toContain("style=");
+          expect(surfaceTag).toMatch(/\bmin-h-\d+\b/);
+        }
+      }
+    }
+
+    const borderlessOne = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <RichMarkdownComposer
+          minRows={1}
+          onChange={() => {}}
+          preset="inline"
+          value=""
+          variant="borderless"
+        />
+      </InkadeI18nProvider>,
+    );
+    const borderedOne = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <RichMarkdownComposer
+          minRows={1}
+          onChange={() => {}}
+          preset="inline"
+          value=""
+          variant="bordered"
+        />
+      </InkadeI18nProvider>,
+    );
+    const borderlessSurface =
+      borderlessOne.match(/<div[^>]*data-slot="inkade-rich-composer-surface"[^>]*>/)?.[0] ?? "";
+    const borderedSurface =
+      borderedOne.match(/<div[^>]*data-slot="inkade-rich-composer-surface"[^>]*>/)?.[0] ?? "";
+    expect(borderlessSurface).toContain("min-h-7");
+    expect(borderedSurface).toContain("min-h-11");
+    expect(borderlessSurface).not.toContain("style=");
+    expect(borderedSurface).not.toContain("style=");
+
+    const overrideHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <RichMarkdownComposer
+          minHeightClassName="min-h-[320px]"
+          minRows={12}
+          onChange={() => {}}
+          preset="composer"
+          value=""
+          variant="borderless"
+        />
+      </InkadeI18nProvider>,
+    );
+    const overrideSurface =
+      overrideHtml.match(/<div[^>]*data-slot="inkade-rich-composer-surface"[^>]*>/)?.[0] ?? "";
+    expect(overrideSurface).toContain("min-h-[320px]");
+    expect(overrideSurface).not.toContain("min-h-70");
+
+    const container = domEnv!.container;
+    const root = createRoot(container);
+    mountedRoot = root;
+
+    const renderWithEditorClass = async (editorClassName: string) => {
+      await act(async () => {
+        root.render(
+          <InkadeI18nProvider locale="en-US">
+            <RichMarkdownComposer
+              editorClassName={editorClassName}
+              minRows={1}
+              onChange={() => {}}
+              preset="inline"
+              value="Live sync"
+              variant="borderless"
+            />
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
+    };
+
+    await renderWithEditorClass("composer-class-alpha");
+    const pm = await waitForCondition(
+      () => container.querySelector<HTMLElement>(".ProseMirror"),
+      { label: "ProseMirror mount for editorClassName sync" },
+    );
+    expect(pm.classList.contains("composer-class-alpha")).toBe(true);
+
+    await renderWithEditorClass("composer-class-beta");
+    await waitForCondition(
+      () => (pm.classList.contains("composer-class-beta") ? true : null),
+      { label: "runtime editorClassName update" },
+    );
+    expect(pm.classList.contains("composer-class-alpha")).toBe(false);
+    expect(pm.classList.contains("composer-class-beta")).toBe(true);
   });
 
   it("handles inline Enter submit vs Shift+Enter newline, block Cmd+Enter submit, Escape cancel, and IME isComposing guard", async () => {

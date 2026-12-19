@@ -67,7 +67,7 @@ export function DialogFooter({
       className={cn(
         variant === "bare"
           ? "border-t-0 bg-transparent pt-0"
-          : "border-t border-[var(--inkade-divider)] pt-3",
+          : "border-t border-[var(--inkade-divider)] py-3",
         className,
       )}
       data-variant={variant}
@@ -124,6 +124,7 @@ export function DialogPopup({
         aria-modal={modal || undefined}
         data-control-family="popup"
         data-control-ui="dialog"
+        data-has-close-button={showCloseButton ? "true" : undefined}
         data-inkade-no-backdrop={hideBackdrop ? "true" : undefined}
         data-popup-kind="dialog"
         data-popup-part="surface"
@@ -150,14 +151,21 @@ export function DialogPopup({
   );
 }
 
-export type DialogPanelProps = React.ComponentProps<"div">;
+export type DialogPanelProps = React.ComponentProps<"div"> & {
+  padding?: "default" | "compact" | "none" | undefined;
+};
 
 /** Inkade calls this `DialogPanel`; Control UI calls it `DialogBody`. */
-export function DialogPanel({ className, ...props }: DialogPanelProps): React.ReactElement {
+export function DialogPanel({
+  className,
+  padding = "default",
+  ...props
+}: DialogPanelProps): React.ReactElement {
   return (
     <CuDialogBody
       {...(props as React.ComponentProps<typeof CuDialogBody>)}
       className={cn("min-h-0 flex-1", className)}
+      data-padding={padding}
     />
   );
 }

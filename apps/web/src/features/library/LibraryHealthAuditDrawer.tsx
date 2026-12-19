@@ -232,7 +232,7 @@ export function LibraryHealthAuditDrawer({
         data-testid="library-health-audit-drawer"
         variant="straight"
       >
-        <DrawerHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <DrawerHeader bordered className="flex-row items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <ShieldCheckIcon className="size-4 shrink-0 text-primary" />
             <div className="min-w-0">

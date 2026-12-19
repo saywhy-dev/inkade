@@ -281,8 +281,8 @@ export function SpaceOverviewDrawer({
         side="right"
         variant="straight"
       >
-        <DrawerHeader className="border-b border-border/60 px-4 py-3">
-          <div className="flex items-center gap-2 pr-8">
+        <DrawerHeader bordered>
+          <div className="flex items-center gap-2">
             <SpaceIcon color={space?.color} icon={space?.icon} size="sm" withChip />
             <DrawerTitle className="truncate text-sm font-semibold">
               {space?.name ?? t("spaceHub.overviewTitle")}
@@ -293,7 +293,7 @@ export function SpaceOverviewDrawer({
           </DrawerDescription>
         </DrawerHeader>
 
-        <DrawerPanel className="flex flex-col gap-5 p-4">
+        <DrawerPanel className="flex flex-col gap-5">
           <div className="flex flex-col gap-2.5">
             <div className="grid grid-cols-3 gap-2">
               <SpaceStatTile

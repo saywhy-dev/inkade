@@ -103,7 +103,25 @@ export function DrawerTrigger({
 }
 
 export const DrawerClose = CuDrawerClose;
-export const DrawerHeader = CuDrawerHeader;
+
+export type DrawerHeaderProps = React.ComponentProps<typeof CuDrawerHeader> & {
+  bordered?: boolean | undefined;
+};
+
+export function DrawerHeader({
+  className,
+  bordered = false,
+  ...props
+}: DrawerHeaderProps): React.ReactElement {
+  return (
+    <CuDrawerHeader
+      {...props}
+      className={cn(bordered && "border-b border-[var(--inkade-divider)] py-3", className)}
+      data-bordered={bordered ? "true" : undefined}
+    />
+  );
+}
+
 export const DrawerFooter = CuDrawerFooter;
 export const DrawerTitle = CuDrawerTitle;
 export const DrawerDescription = CuDrawerDescription;
@@ -178,6 +196,7 @@ export function DrawerPopup({
           aria-modal={drawerCtx.modal || undefined}
           data-control-family="popup"
           data-control-ui="drawer"
+          data-has-close-button={showCloseButton ? "true" : undefined}
           data-inkade-hide-handle={showBar ? undefined : "true"}
           data-popup-kind="drawer"
           data-popup-part="surface"
@@ -230,6 +249,7 @@ export function DrawerPopup({
 
 export type DrawerPanelProps = React.ComponentProps<"div"> & {
   scroll?: DrawerPanelScroll | undefined;
+  padding?: "default" | "compact" | "none" | undefined;
 };
 
 const DRAWER_SCROLL_CLASS: Readonly<Record<DrawerPanelScroll, string>> = {
@@ -242,13 +262,17 @@ const DRAWER_SCROLL_CLASS: Readonly<Record<DrawerPanelScroll, string>> = {
 export function DrawerPanel({
   className,
   scroll = "body",
+  padding = "default",
   ...props
 }: DrawerPanelProps): React.ReactElement {
+  const cuPadding = padding === "compact" ? "none" : padding;
   return (
     <CuDrawerBody
       {...(props as React.ComponentProps<typeof CuDrawerBody>)}
       className={cn("min-h-0 flex-1", DRAWER_SCROLL_CLASS[scroll], className)}
+      data-padding={padding}
       data-scroll={scroll}
+      padding={cuPadding}
     />
   );
 }

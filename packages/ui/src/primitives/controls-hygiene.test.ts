@@ -1,8 +1,20 @@
 import { describe, expect, it } from "bun:test";
-import React from "react";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Card } from "../control-ui/adapters/inkade-card.tsx";
-import { DialogFooter } from "../control-ui/adapters/inkade-dialog.tsx";
+import {
+  Dialog,
+  DialogFooter,
+  DialogPopup,
+} from "../control-ui/adapters/inkade-dialog.tsx";
+import {
+  Drawer,
+  DrawerHeader,
+  DrawerPanel,
+  DrawerPopup,
+} from "../control-ui/adapters/inkade-drawer.tsx";
 import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 import {
   Select,
@@ -274,6 +286,20 @@ describe("controls semantic & ARIA contracts", () => {
       React.createElement(DialogPanel, null, "Body"),
     );
     expect(dialogPanelHtml).toContain('data-slot="body"');
+    expect(dialogPanelHtml).toContain('data-padding="default"');
+    expect(dialogPanelHtml).not.toMatch(/\spadding="/);
+
+    const dialogPanelCompactHtml = renderToStaticMarkup(
+      React.createElement(DialogPanel, { padding: "compact" }, "Compact"),
+    );
+    expect(dialogPanelCompactHtml).toContain('data-padding="compact"');
+    expect(dialogPanelCompactHtml).not.toMatch(/\spadding="/);
+
+    const dialogPanelNoneHtml = renderToStaticMarkup(
+      React.createElement(DialogPanel, { padding: "none" }, "Flush"),
+    );
+    expect(dialogPanelNoneHtml).toContain('data-padding="none"');
+    expect(dialogPanelNoneHtml).not.toMatch(/\spadding="/);
 
     const popoverTriggerHtml = renderToStaticMarkup(
       React.createElement(Popover, null, React.createElement(PopoverTrigger, null, "Open")),
@@ -361,6 +387,7 @@ describe("controls semantic & ARIA contracts", () => {
       React.createElement(DialogFooter, null, "Actions"),
     );
     expect(footerDefaultHtml).toContain('data-variant="default"');
+    expect(footerDefaultHtml).toContain("border-t border-[var(--inkade-divider)] py-3");
 
     const embeddedCardHtml = renderToStaticMarkup(
       React.createElement(Card, { surface: "embedded" }, "Nested"),
@@ -459,5 +486,147 @@ describe("controls semantic & ARIA contracts", () => {
     expect(decorativeHtml.startsWith("<span ")).toBe(true);
     expect(decorativeHtml).toContain('aria-hidden="true"');
     expect(decorativeHtml).not.toContain("<button");
+  });
+
+  it("wires Drawer/Dialog data-padding, DrawerHeader data-bordered, and popup data-has-close-button without leaking DOM padding", async () => {
+    const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
+      url: "http://localhost/",
+    });
+    if (!("getAnimations" in dom.window.Element.prototype)) {
+      Object.defineProperty(dom.window.Element.prototype, "getAnimations", {
+        value: () => [],
+        configurable: true,
+      });
+    }
+    const pendingRafTimers = new Set<number>();
+    const globals: Record<string, unknown> = {
+      window: dom.window,
+      document: dom.window.document,
+      navigator: dom.window.navigator,
+      Node: dom.window.Node,
+      Element: dom.window.Element,
+      HTMLElement: dom.window.HTMLElement,
+      SVGElement: dom.window.SVGElement,
+      MutationObserver: dom.window.MutationObserver,
+      MouseEvent: dom.window.MouseEvent,
+      KeyboardEvent: dom.window.KeyboardEvent,
+      Event: dom.window.Event,
+      getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+      requestAnimationFrame: (cb: FrameRequestCallback) => {
+        const id = dom.window.setTimeout(() => {
+          pendingRafTimers.delete(id);
+          cb(Date.now());
+        }, 0);
+        pendingRafTimers.add(id);
+        return id;
+      },
+      cancelAnimationFrame: (id: number) => {
+        pendingRafTimers.delete(id);
+        dom.window.clearTimeout(id);
+      },
+      ResizeObserver: class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+      IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    const previousGlobals: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(globals)) {
+      previousGlobals[key] = (globalThis as Record<string, unknown>)[key];
+      (globalThis as Record<string, unknown>)[key] = value;
+    }
+
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            React.Fragment,
+            null,
+            React.createElement(
+              Drawer,
+              { open: true, side: "right" },
+              React.createElement(
+                DrawerPopup,
+                { showCloseButton: true, id: "drawer-with-close" },
+                React.createElement(DrawerHeader, { bordered: true, id: "drawer-header-bordered" }, "Title"),
+                React.createElement(DrawerPanel, { padding: "compact", id: "drawer-panel-compact" }, "Body"),
+              ),
+            ),
+            React.createElement(
+              Drawer,
+              { open: true, side: "right" },
+              React.createElement(
+                DrawerPopup,
+                { showCloseButton: false, id: "drawer-no-close" },
+                React.createElement(DrawerHeader, { id: "drawer-header-plain" }, "Title"),
+                React.createElement(DrawerPanel, { padding: "none", id: "drawer-panel-none" }, "Body"),
+              ),
+            ),
+            React.createElement(
+              Dialog,
+              { open: true },
+              React.createElement(
+                DialogPopup,
+                { showCloseButton: true, id: "dialog-with-close" },
+                React.createElement(DialogPanel, { padding: "compact", id: "dialog-panel-compact" }, "Body"),
+              ),
+            ),
+            React.createElement(
+              Dialog,
+              { open: true },
+              React.createElement(
+                DialogPopup,
+                { showCloseButton: false, id: "dialog-no-close" },
+                React.createElement(DialogPanel, { padding: "none", id: "dialog-panel-none" }, "Body"),
+              ),
+            ),
+          ),
+        );
+        await Promise.resolve();
+      });
+
+      const doc = dom.window.document;
+      const drawerWithClose = doc.getElementById("drawer-with-close");
+      const drawerNoClose = doc.getElementById("drawer-no-close");
+      const headerBordered = doc.getElementById("drawer-header-bordered");
+      const headerPlain = doc.getElementById("drawer-header-plain");
+      const drawerCompact = doc.getElementById("drawer-panel-compact");
+      const drawerNone = doc.getElementById("drawer-panel-none");
+      const dialogWithClose = doc.getElementById("dialog-with-close");
+      const dialogNoClose = doc.getElementById("dialog-no-close");
+      const dialogCompact = doc.getElementById("dialog-panel-compact");
+      const dialogNone = doc.getElementById("dialog-panel-none");
+
+      expect(drawerWithClose?.getAttribute("data-has-close-button")).toBe("true");
+      expect(drawerNoClose?.getAttribute("data-has-close-button")).toBeNull();
+      expect(headerBordered?.getAttribute("data-bordered")).toBe("true");
+      expect(headerPlain?.getAttribute("data-bordered")).toBeNull();
+      expect(drawerCompact?.getAttribute("data-padding")).toBe("compact");
+      expect(drawerCompact?.getAttribute("padding")).toBeNull();
+      expect(drawerNone?.getAttribute("data-padding")).toBe("none");
+      expect(drawerNone?.getAttribute("padding")).toBeNull();
+      expect(dialogWithClose?.getAttribute("data-has-close-button")).toBe("true");
+      expect(dialogNoClose?.getAttribute("data-has-close-button")).toBeNull();
+      expect(dialogCompact?.getAttribute("data-padding")).toBe("compact");
+      expect(dialogCompact?.getAttribute("padding")).toBeNull();
+      expect(dialogNone?.getAttribute("data-padding")).toBe("none");
+      expect(dialogNone?.getAttribute("padding")).toBeNull();
+    } finally {
+      for (const id of pendingRafTimers) {
+        dom.window.clearTimeout(id);
+      }
+      pendingRafTimers.clear();
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+      dom.window.close();
+      for (const [key, value] of Object.entries(previousGlobals)) {
+        (globalThis as Record<string, unknown>)[key] = value;
+      }
+    }
   });
 });

@@ -67,7 +67,7 @@ export function ConflictResolutionHeader({
 
   return (
     <DialogHeader className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <AlertTriangleIcon className="size-4 shrink-0 text-warning-text" />
           <DialogTitle className="truncate">{t("sync.conflictDrawerTitle")}</DialogTitle>

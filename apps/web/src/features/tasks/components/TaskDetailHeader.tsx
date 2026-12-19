@@ -182,9 +182,9 @@ export function TaskDetailHeader({
   const wfStyle = getWorkflowStateCategoryStyle(workflowState?.category);
 
   return (
-    <DrawerHeader className="border-b border-[var(--inkade-divider)] pb-3">
+    <DrawerHeader bordered>
       {task.parentTaskId ? (
-        <div className="mb-1.5 flex min-w-0 items-center pr-7">
+        <div className="mb-1.5 flex min-w-0 items-center">
           <button
             aria-label={t("tasks.parentTaskBreadcrumbAria")}
             className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent"
@@ -202,7 +202,7 @@ export function TaskDetailHeader({
           </button>
         </div>
       ) : null}
-      <div className="flex min-w-0 items-center justify-between gap-2 pr-7">
+      <div className="flex min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {onBack ? (
             <Button

@@ -154,6 +154,7 @@ function QuickCaptureBodyField({ showTitle }: { readonly showTitle: boolean }): 
                   draft.isDraggingFiles && "border-primary",
                   draft.expanded && "min-h-0 flex-1",
                 )}
+                minHeightClassName={draft.expanded ? "min-h-[320px]" : undefined}
                 minRows={draft.expanded ? 12 : draft.mode === "daily" ? 3 : 4}
                 onChange={(md) => field.onChange(md)}
                 onFetchUrlTitle={actions.handleComposerFetchUrlTitle}
@@ -166,7 +167,7 @@ function QuickCaptureBodyField({ showTitle }: { readonly showTitle: boolean }): 
                 spaces={draft.activeSpaces}
                 surfaceClassName={cn(
                   "transition-[min-height] duration-[var(--duration-slow)] ease-[var(--ease-emphasized)] motion-reduce:transition-none",
-                  draft.expanded && "min-h-[320px] flex-1",
+                  draft.expanded && "flex-1",
                 )}
                 templates={draft.composerTemplates}
                 testId="quick-capture-composer"
