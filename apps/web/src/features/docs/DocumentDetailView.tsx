@@ -276,7 +276,10 @@ function DocumentDetailBodyContent({
       state.allDocsQuery.data === undefined &&
       !state.allDocsQuery.isError,
   );
-  const needsReplicaPrime = waitingComments || waitingViewDocs;
+  const waitingSpaceSchema = Boolean(
+    state.documentId && !stage.pdfAsset && state.spaceSchemaLoading,
+  );
+  const needsReplicaPrime = waitingComments || waitingViewDocs || waitingSpaceSchema;
 
   useEffect(() => {
     if (!needsReplicaPrime || primedExpiredDocId === doc.id) return;

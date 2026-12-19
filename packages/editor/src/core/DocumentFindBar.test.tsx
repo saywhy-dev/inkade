@@ -353,8 +353,9 @@ describe("DocumentFindBar hit targets", () => {
     );
     expect(actionButtons.length).toBe(4);
     for (const tag of actionButtons) {
-      expect(tag).toContain("size-8 sm:size-7");
-      expect(tag).not.toContain("size-7 sm:size-6");
+      expect(tag).toContain('data-inkade-size="icon-sm"');
+      expect(tag).toContain('data-icon-only="true"');
+      expect(tag).not.toContain('data-inkade-size="icon-xs"');
     }
   });
 });

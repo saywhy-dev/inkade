@@ -447,7 +447,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
             {loading ? (
               <div aria-busy="true" className="flex flex-col gap-5" data-testid="task-detail-loading">
                 <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 pr-[var(--_popup-header-close-clearance,2.75rem)]">
                     <div className="flex items-center gap-2">
                       <Skeleton className="h-5 w-16 rounded-md" />
                       <Skeleton className="h-5 w-20 rounded-full" />
