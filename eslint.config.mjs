@@ -55,9 +55,13 @@ export default [
   },
   {
     files: ["**/*.{ts,tsx,mts,cts,js,mjs,cjs}"],
+    linterOptions: {
+      reportUnusedDisableDirectives: "error",
+    },
     rules: {
       "no-eval": "error",
       "no-implied-eval": "error",
+      eqeqeq: ["error", "always", { null: "ignore" }],
     },
   },
   ...tseslint.configs.recommendedTypeChecked.map((cfg) => ({
