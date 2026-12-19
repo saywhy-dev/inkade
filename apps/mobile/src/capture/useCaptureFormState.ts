@@ -18,7 +18,12 @@ export interface CaptureFormState {
   readonly tagsRaw: string;
 }
 
-export function useCaptureFormState(params: CaptureIncomingParams) {
+export interface CaptureInput {
+  readonly form: CaptureFormState;
+  readonly selectedSpaceId: SpaceId | undefined;
+}
+
+export function useCaptureFormState(params: CaptureIncomingParams, initial: CaptureInput | null) {
   const paramsKey = `${params.target ?? ""}\0${params.url ?? ""}\0${params.text ?? ""}\0${params.title ?? ""}\0${params.spaceId ?? ""}`;
   const parsedIncoming = useMemo(
     () => parseCaptureIncomingParams(params),
@@ -26,17 +31,17 @@ export function useCaptureFormState(params: CaptureIncomingParams) {
     [paramsKey],
   );
 
-  const [form, setForm] = useState<CaptureFormState>(() => ({
+  const [form, setForm] = useState<CaptureFormState>(() => initial?.form ?? {
     mode: "note",
     target: parsedIncoming.target,
     content: parsedIncoming.content,
     url: parsedIncoming.url,
     title: parsedIncoming.title,
     tagsRaw: "",
-  }));
+  });
   const [clipboardUrl, setClipboardUrl] = useState<string | null>(parsedIncoming.detectedUrl);
   const [selectedSpaceId, setSelectedSpaceId] = useState<SpaceId | undefined>(() =>
-    parsedIncoming.spaceId ? asSpaceId(parsedIncoming.spaceId) : undefined,
+    initial?.selectedSpaceId ?? (parsedIncoming.spaceId ? asSpaceId(parsedIncoming.spaceId) : undefined),
   );
   const lastParamsKeyRef = useRef(paramsKey);
 

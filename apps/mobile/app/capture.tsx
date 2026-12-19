@@ -1,6 +1,5 @@
 import { useRouter, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useMemo } from "react";
-import { navigateBackOrFallback } from "../src/navigation/mobile-navigation.ts";
+import React, { useEffect, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCaptureSubmission } from "../src/capture/useCaptureSubmission.ts";
@@ -15,6 +14,7 @@ import { KeyboardStickyAdapter } from "../src/features/capture/KeyboardStickyAda
 import { resolveCaptureScrollPaddingBottom } from "../src/features/capture/capture-helpers.ts";
 import { useCaptureEditorState } from "../src/features/capture/useCaptureEditorState.ts";
 import { isCaptureClipUrlMode } from "../src/lib/capture-intent.ts";
+import { useCaptureScopeKey } from "../src/shell/activity-recovery.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../src/theme/tokens.ts";
@@ -70,9 +70,12 @@ function CaptureBottomOverlay({
   );
 }
 
-export default function CaptureModalScreen({
-  mediaAdapter,
-}: CaptureModalScreenProps = {}): React.ReactElement {
+export default function CaptureModalScreen(props: CaptureModalScreenProps = {}): React.ReactElement {
+  const scope = useCaptureScopeKey();
+  return <CaptureComposer key={scope} {...props} />;
+}
+
+function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.ReactElement {
   const router = useRouter();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
@@ -93,10 +96,6 @@ export default function CaptureModalScreen({
       router.replace("/connect");
     }
   }, [router, connection.status]);
-
-  const dismissCapture = useCallback((): void => {
-    navigateBackOrFallback(router, "/(tabs)/daily");
-  }, [router]);
 
   const submission = useCaptureSubmission(
     {
@@ -148,7 +147,7 @@ export default function CaptureModalScreen({
         target={submission.form.target}
         canSave={canSave}
         submitting={submission.submitting}
-        onDismiss={dismissCapture}
+        onDismiss={submission.dismissCapture}
         onSelectMode={editor.handleSelectCaptureMorph}
         onSubmit={() => void submission.handleSubmit()}
       />

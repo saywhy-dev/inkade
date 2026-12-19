@@ -1,5 +1,6 @@
-import { useIsFocused, useRouter, type Href } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useIsFocused, useRouter } from "expo-router";
+import { useContext, useEffect, useRef } from "react";
+import { ActivitySurfaceContext } from "./activity-recovery.ts";
 import { consumePendingDeepLink } from "./pending-deep-link.ts";
 
 /**
@@ -8,20 +9,21 @@ import { consumePendingDeepLink } from "./pending-deep-link.ts";
  */
 export function useConnectedDeepLinkRedirect(options: {
   readonly isReady: boolean;
-  readonly fallbackTarget?: Href | undefined;
+  readonly fromIndex?: boolean;
 }): void {
   const router = useRouter();
   const focused = useIsFocused();
   const didRedirectRef = useRef(false);
-  const fallback = options.fallbackTarget ?? "/(tabs)/daily";
+  const surface = useContext(ActivitySurfaceContext);
 
   useEffect(() => {
     if (!options.isReady) {
       didRedirectRef.current = false;
       return;
     }
-    if (!focused || didRedirectRef.current) return;
+    if (!focused || didRedirectRef.current || (surface && !surface.active)) return;
     didRedirectRef.current = true;
-    router.replace(consumePendingDeepLink() ?? fallback);
-  }, [fallback, focused, options.isReady, router]);
+    const link = consumePendingDeepLink();
+    router.replace(surface && options.fromIndex ? surface.resolveIndex(link) : link ?? "/(tabs)/daily");
+  }, [surface, focused, options.isReady, options.fromIndex, router]);
 }

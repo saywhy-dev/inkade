@@ -13,7 +13,7 @@ interface MobileBackRouterLike {
   replace(href: Href): void;
 }
 
-const MOBILE_TAB_ROUTES: Readonly<Record<MobileTabKey, `/(tabs)/${MobileTabKey}`>> = {
+export const MOBILE_TAB_ROUTES: Readonly<Record<MobileTabKey, `/(tabs)/${MobileTabKey}`>> = {
   daily: "/(tabs)/daily",
   tasks: "/(tabs)/tasks",
   inbox: "/(tabs)/inbox",

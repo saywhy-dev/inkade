@@ -32,6 +32,7 @@ import {
   readStoredLocale,
   withBootstrapTimeout,
 } from "../src/shell/app-bootstrap-helpers.ts";
+import { ActivitySurfaceContext, useActivitySurface } from "../src/shell/activity-recovery.ts";
 import { runMobileAppBootstrap } from "../src/shell/bootstrap-logic.ts";
 import { loadCredentials } from "../src/storage/credentials.ts";
 import {
@@ -46,9 +47,10 @@ void SplashScreen.preventAutoHideAsync().catch(() => { /* splash screen may alre
 
 const BOOTSTRAP_SESSION_TIMEOUT_MS = 4_000;
 
-function AppRuntimeBootstrap(): React.ReactElement {
+function AppRuntimeBootstrap(): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const { surface, ready, setReady } = useActivitySurface();
   const fallbackErrorRef = useRef(t("common.unknownError"));
   useLayoutEffect(() => {
     fallbackErrorRef.current = t("common.unknownError");
@@ -80,7 +82,7 @@ function AppRuntimeBootstrap(): React.ReactElement {
     const bootstrap = async () => {
       try {
         await reconcileMobileSessionFenceOnStartup();
-        await runMobileAppBootstrap({
+        const outcome = await runMobileAppBootstrap({
           loadCredentials,
           loadCachedWhoami: (creds) =>
             loadCachedWhoami({ baseUrl: creds.baseUrl, authMode: creds.authMode }),
@@ -131,10 +133,14 @@ function AppRuntimeBootstrap(): React.ReactElement {
             });
           },
           fallbackErrorMessage: fallbackErrorRef.current,
-          isActive: () => active,
+          isActive: () => active && (!surface || surface.active),
         });
+        if (active && surface?.active) await surface.initialize(outcome.kind === "connected");
       } finally {
-        void SplashScreen.hideAsync().catch(() => { /* splash screen may already be dismissed */ });
+        if (active && (!surface || surface.active)) {
+          setReady(true);
+          void SplashScreen.hideAsync().catch(() => { /* splash screen may already be dismissed */ });
+        }
       }
     };
 
@@ -142,10 +148,11 @@ function AppRuntimeBootstrap(): React.ReactElement {
     return () => {
       active = false;
     };
-  }, []);
+  }, [setReady, surface]);
 
+  if (!ready) return null;
   return (
-    <>
+    <ActivitySurfaceContext.Provider value={surface}>
       <Stack
         screenOptions={{
           headerShown: false,
@@ -173,7 +180,7 @@ function AppRuntimeBootstrap(): React.ReactElement {
         <Stack.Screen name="connect" options={{ headerShown: false }} />
       </Stack>
       <ToastHost />
-    </>
+    </ActivitySurfaceContext.Provider>
   );
 }
 

@@ -18,8 +18,8 @@ import {
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCanGoBack, useIsFocused, useRouter } from "expo-router";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useInkadeClient } from "../api/client.ts";
 import {
   applyCaptureTemplate,
@@ -32,6 +32,7 @@ import {
   type CaptureMorphMode,
   type CaptureTarget,
 } from "../lib/capture-intent.ts";
+import { ActivitySurfaceContext } from "../shell/activity-recovery.ts";
 import { buildMobileDocumentRoutePath } from "../shell/deep-link-mapper.ts";
 import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
@@ -63,7 +64,6 @@ import {
   type QueuedVoiceCaptureRecord,
   type QueuedVoiceCaptureSnapshot,
 } from "./offline-voice-queue.ts";
-import { navigateBackOrFallback } from "../navigation/mobile-navigation.ts";
 import {
   executeClipCapture,
   executeDailyCapture,
@@ -270,7 +270,6 @@ export function useCaptureSubmission(
   const showToast = useAppStore((s) => s.showToast);
 
   const mediaAdapter = resolveCaptureMediaAdapter(options.mediaAdapter);
-  const formState = useCaptureFormState(params);
   const isShareCapture = useMemo(
     () =>
       isExternalShareCaptureParams({
@@ -288,6 +287,18 @@ export function useCaptureSubmission(
   const [queuedVoice, setQueuedVoice] = useState<QueuedVoiceCaptureRecord | null>(
     () => getQueuedVoiceCaptureForCurrentSession()?.record ?? null,
   );
+  const surface = useContext(ActivitySurfaceContext);
+  const focused = useIsFocused();
+  // The imperative canGoBack() reads Expo's global ref, which may already be detached.
+  const canGoBack = useCanGoBack();
+  const dismissCapture = useCallback(() => {
+    const fallback = surface?.returnRoute ?? "/(tabs)/daily";
+    surface?.clear();
+    if (canGoBack) router.back();
+    else router.replace(fallback);
+  }, [canGoBack, router, surface]);
+  const localInput = !isShareCapture && !queuedVoice && !params.spaceId && !params.target;
+  const formState = useCaptureFormState(params, localInput ? surface?.initialInput ?? null : null);
   const autoAttemptedQueueIdsRef = useRef<Set<string>>(new Set());
   const isMountedRef = useRef(true);
   const [pendingAttachments, setPendingAttachments] = useState<readonly CaptureUploadedAttachment[]>([]);
@@ -323,6 +334,13 @@ export function useCaptureSubmission(
     () => resolveDefaultCaptureSpaceId(formState.selectedSpaceId, visibleSpaces),
     [formState.selectedSpaceId, visibleSpaces],
   );
+
+  useLayoutEffect(() => {
+    if (!surface || !focused) return;
+    const idle = localInput && !submitting && !voiceSession && !mediaBusyAction && pendingAttachments.length === 0;
+    surface.remember(idle ? { form: formState.form, selectedSpaceId: defaultSpaceId } : null);
+  }, [surface, focused, localInput, submitting, voiceSession, mediaBusyAction, pendingAttachments.length,
+    formState.form, defaultSpaceId]);
 
   const latestVoiceContextRef = useRef({
     client,
@@ -604,7 +622,7 @@ export function useCaptureSubmission(
             ) {
               router.replace(buildMobileDocumentRoutePath(docId, { mode: "edit" }));
             } else {
-              navigateBackOrFallback(router);
+              dismissCapture();
             }
           }
           return { ok: true, queuedOffline: false };
@@ -637,7 +655,7 @@ export function useCaptureSubmission(
         if (isMountedRef.current) setMediaBusyAction(null);
       }
     },
-    [router, defaultSpaceId, queryClient, queuedVoice, showToast, syncCtx?.engine, syncCtx?.replicaStore, t],
+    [router, dismissCapture, defaultSpaceId, queryClient, queuedVoice, showToast, syncCtx?.engine, syncCtx?.replicaStore, t],
   );
 
   useEffect(() => {
@@ -757,7 +775,7 @@ export function useCaptureSubmission(
         if (stoppedAsset && isMountedRef.current) {
           const outcome = await runVoiceTranscription(stoppedAsset);
           if (outcome.queuedOffline && isMountedRef.current) {
-            navigateBackOrFallback(router);
+            dismissCapture();
           }
         }
       } finally {
@@ -792,7 +810,7 @@ export function useCaptureSubmission(
               : t("mobile.capture.voiceOfflineQueued"),
           tone: "warning",
         });
-        navigateBackOrFallback(router);
+        dismissCapture();
         return;
       }
       const entry = getQueuedVoiceCaptureForCurrentSession();
@@ -860,10 +878,11 @@ export function useCaptureSubmission(
 
       if (!isMountedRef.current) return;
       if (outcome.documentId) {
+        surface?.clear();
         router.replace(buildMobileDocumentRoutePath(outcome.documentId, { mode: "edit" }));
         return;
       }
-      if (outcome.done) navigateBackOrFallback(router);
+      if (outcome.done) dismissCapture();
     } catch (error) {
       if (isMountedRef.current) {
         showToast({ message: formatErrorMessage(error, t), tone: "error" });
@@ -873,6 +892,8 @@ export function useCaptureSubmission(
     }
   }, [
     router,
+    dismissCapture,
+    surface,
     client,
     connection.status,
     defaultSpaceId,
@@ -907,6 +928,7 @@ export function useCaptureSubmission(
       hasIncomingUrl: Boolean(formState.parsedIncoming.url),
       hasIncomingText: Boolean(formState.parsedIncoming.content),
       handleSubmit,
+      dismissCapture,
       handleSelectTemplate,
       handlePickPhoto,
       handlePickFile,
@@ -918,6 +940,7 @@ export function useCaptureSubmission(
     }),
     [
       applyClipboardUrl,
+      dismissCapture,
       defaultSpaceId,
       formState.clipboardUrl,
       formState.form,

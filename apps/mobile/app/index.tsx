@@ -12,6 +12,7 @@ export default function IndexGateScreen(): React.ReactElement {
   const status = useAppStore((s) => s.connection.status);
   const sessionExpired = useAppStore((s) => s.sessionExpired);
   useConnectedDeepLinkRedirect({
+    fromIndex: true,
     isReady: status === "connected" && !sessionExpired,
   });
 

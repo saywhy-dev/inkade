@@ -88,6 +88,7 @@ export interface ExpoSqliteMockHooks {
 }
 
 export interface OfflineShellNativeMockHooks {
+  readonly getActivityLineage?: () => Promise<string | null>;
   readonly onConfigure?: ((config: InkadeOfflineShellNativeConfig) => Promise<void> | void) | undefined;
   readonly onReleaseSqliteDbPath?: (() => Promise<void> | void) | undefined;
   readonly onClearWebViewStorage?: (() => Promise<void> | void) | undefined;
@@ -103,6 +104,11 @@ export interface OfflineShellMockState {
 }
 
 const routerCalls: RouterCall[] = [];
+let stackScreen: React.ReactElement | null = null;
+
+export function setMockStackScreen(screen: React.ReactElement | null): void {
+  stackScreen = screen;
+}
 const hapticEvents: string[] = [];
 const appStateListeners = new Set<(state: string) => void>();
 let currentAppState = "active";
@@ -266,6 +272,7 @@ export function emitMockAppStateChange(nextState: "active" | "background" | "ina
 
 export function resetRnMocks(): void {
   routerCalls.length = 0;
+  stackScreen = null;
   canGoBackFlag = true;
   backHandlerListeners.clear();
   mockPreventRemoveRegistry.clear();
@@ -431,6 +438,7 @@ export function installExpoSqliteMock(hooks?: ExpoSqliteMockHooks): void {
 
 function buildMockOfflineShellModule(hooks?: OfflineShellNativeMockHooks): InkadeOfflineShellNativeModule {
   return {
+    ...(hooks?.getActivityLineage ? { getActivityLineage: hooks.getActivityLineage } : {}),
     hasBundledWebDist: () => Promise.resolve(true),
     configure: async (config) => {
       offlineShellMockState.configuredConfigs.push(config);
@@ -687,6 +695,7 @@ function installExpoCoreMocks(): void {
       get() { throw new Error("The global Expo router is detached"); },
     }),
     useRouter: () => mockRouter,
+    useCanGoBack: () => canGoBackFlag,
     useNavigation: () => mockNavigation,
     usePreventRemove: (
       preventRemove: boolean,
@@ -730,7 +739,7 @@ function installExpoCoreMocks(): void {
       React.createElement("div", { "data-testid": "expo-router-redirect", "data-href": href }),
     Stack: Object.assign(
       ({ children }: { readonly children?: React.ReactNode }) =>
-        React.createElement("div", { "data-testid": "expo-router-stack" }, children),
+        React.createElement("div", { "data-testid": "expo-router-stack" }, stackScreen ?? children),
       {
         Screen: ({ name }: { readonly name?: string }) =>
           React.createElement("div", {

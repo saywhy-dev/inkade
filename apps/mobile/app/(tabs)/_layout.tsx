@@ -23,17 +23,9 @@ import {
   shouldShowTabsFloatingFab,
   subscribeActiveLibraryView,
 } from "../../src/shell/tab-fab-visibility.ts";
+import { MOBILE_TAB_ROUTES } from "../../src/navigation/mobile-navigation.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
-
-const TAB_ROUTES: Readonly<
-  Record<MobileTabKey, "/(tabs)/daily" | "/(tabs)/tasks" | "/(tabs)/inbox" | "/(tabs)/library">
-> = {
-  daily: "/(tabs)/daily",
-  tasks: "/(tabs)/tasks",
-  inbox: "/(tabs)/inbox",
-  library: "/(tabs)/library",
-};
 
 function ConnectedMobileTabsLayout(): React.ReactElement {
   const router = useRouter();
@@ -74,7 +66,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
   const handleSelectTab = useCallback(
     (tab: MobileTabKey) => {
       if (tab === activeTab) return;
-      router.navigate(TAB_ROUTES[tab]);
+      router.navigate(MOBILE_TAB_ROUTES[tab]);
     },
     [router, activeTab],
   );

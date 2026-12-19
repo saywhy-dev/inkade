@@ -45,6 +45,7 @@ export interface InkadeOfflineShellNativeConfig {
 
 export interface InkadeOfflineShellNativeModule {
   getRandomBytesBase64?(size: number): string;
+  getActivityLineage?(): Promise<string | null>;
   hasBundledWebDist(): Promise<boolean>;
   configure(config: InkadeOfflineShellNativeConfig): Promise<void>;
   releaseSqliteDbPath?(): Promise<void>;
@@ -224,6 +225,11 @@ export function isOfflineShellPathAllowed(pathname: string): boolean {
 
 export async function isInkadeOfflineShellAvailable(): Promise<boolean> {
   return (await resolveNativeModule()) !== null;
+}
+
+export async function getAndroidActivityLineage(): Promise<string | null> {
+  const host = await resolveNativeModule();
+  return host?.getActivityLineage?.() ?? null;
 }
 
 export async function hasBundledWebDist(): Promise<boolean> {
