@@ -1,6 +1,8 @@
 import {
   asTaskId,
+  type AdeThreadBinding,
   type CommentColor,
+  type DocumentId,
   type DocumentRecord,
   type EntityCommentId,
   type SelectionAnchor,
@@ -20,6 +22,22 @@ import { EMPTY_BINDINGS, EMPTY_COMMENTS } from "./types.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 
 export type { LinkedCommentTaskSummary };
+
+/** Defensively excludes placeholder and cross-document bindings even if cache state races. */
+export function filterBindingsForDocument(
+  bindingsQuery: {
+    readonly data?: readonly AdeThreadBinding[] | undefined;
+    readonly isPlaceholderData?: boolean | undefined;
+  },
+  documentId: DocumentId,
+): readonly AdeThreadBinding[] {
+  if (bindingsQuery.isPlaceholderData) return EMPTY_BINDINGS;
+  const items = bindingsQuery.data;
+  if (!items || items.length === 0) return EMPTY_BINDINGS;
+  return items.filter(
+    (b) => b.target.entityType === "document" && b.target.entityId === documentId,
+  );
+}
 
 export function buildSharedCommentContext(
   state: DocumentDetailState,
@@ -76,7 +94,7 @@ export function buildSharedCommentContext(
   return {
     askForAnchor,
     commentActions,
-    sharedBindings: review.bindingsQuery.data ?? EMPTY_BINDINGS,
+    sharedBindings: filterBindingsForDocument(review.bindingsQuery, doc.id),
     sharedComments: review.activeComments ?? EMPTY_COMMENTS,
     repliesByCommentId: review.repliesByCommentId,
     replyingCommentId: review.addReplyMutation.isPending

@@ -23,6 +23,10 @@ import {
 import type React from "react";
 import Markdown from "react-markdown";
 import {
+  ARTIFACT_BLOCK_OUTER_MARGIN_CLASS,
+  resolveArtifactPlaceholderStyle,
+} from "../block-geometry.ts";
+import {
   ARTIFACT_FALLBACK_REMARK_PLUGINS,
   artifactFallbackUrlTransform,
 } from "./artifact-sandbox-utils.ts";
@@ -259,9 +263,13 @@ function ArtifactBlockBody({
   const { t } = useInkadeTranslation();
   if (frame.loading) {
     return (
-      <div className="flex flex-col gap-2.5 p-4">
+      <div
+        className="flex flex-col gap-2.5 p-4"
+        data-testid="inkade-artifact-loading-shell"
+        style={resolveArtifactPlaceholderStyle(frame.heightPx)}
+      >
         <div className="text-xs text-muted-foreground">{t("inkadeArtifact.loadingSandbox")}</div>
-        <Skeleton className="h-44 w-full rounded-lg" />
+        <Skeleton className="min-h-0 w-full flex-1 rounded-lg" />
       </div>
     );
   }
@@ -355,7 +363,7 @@ export function InkadeArtifactBlock({
     frame.remoteSandboxUnreachable || (frame.handshakeTimedOut && !frame.handshakeReady);
 
   return (
-    <div className={cn("not-typeset my-4 overflow-hidden rounded-[var(--radius-card)] border border-border bg-card text-card-foreground shadow-xs transition-[border-color] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]", className)} data-inkade-artifact-block={frame.parsedArtifactId}>
+    <div className={cn("not-typeset overflow-hidden rounded-[var(--radius-card)] border border-border bg-card text-card-foreground shadow-xs transition-[border-color] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]", ARTIFACT_BLOCK_OUTER_MARGIN_CLASS, className)} data-inkade-artifact-block={frame.parsedArtifactId}>
       <div data-inkade-artifact-live="1">
         <ArtifactHeaderBar displayTitle={displayTitle} hasIssueTicket={Boolean(onIssueTicket)} hasUpdateHeight={Boolean(onUpdateHeight)} headerExtra={headerExtra} heightPx={frame.heightPx} isDegraded={isSandboxDegraded} loading={frame.loading} onApplyHeightPreset={frame.applyHeightPreset} onOpenFullscreen={() => frame.setFullscreenOpen(true)} onOpenSources={() => frame.setSourcesOpen(true)} onRefresh={frame.triggerRefresh} onToggleFallback={() => frame.setShowFallback((prev) => !prev)} readOnly={readOnly} showFallback={frame.showFallback} sourcesCount={effectiveSources.length} ticket={frame.ticket} />
         {frame.ticket?.sameSite && !isSandboxDegraded && !frame.showFallback ? (

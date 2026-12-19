@@ -55,6 +55,7 @@ import { buildDocumentHeaderProps, buildDocumentReviewProps } from "./document-d
 import { DocumentDetailStage } from "./DocumentDetailStage.tsx";
 import {
   buildDocumentRailMarginaliaProps,
+  filterBindingsForDocument,
   useLinkedTasksByCommentId,
   type LinkedCommentTaskSummary,
 } from "./document-marginalia-bridge.ts";
@@ -73,6 +74,9 @@ import { NewDocStarterStrip } from "./NewDocStarterStrip.tsx";
 import { OutlineTickScrubber } from "./OutlineTickScrubber.tsx";
 import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_COMMENTS } from "./types.ts";
 import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
+import { hasInkadeViewFence } from "./useDocumentSecondaryQueries.ts";
+
+const REPLICA_PRIME_TIMEOUT_MS = 150;
 
 export type { DocumentDetailViewProps };
 
@@ -227,6 +231,7 @@ function DocumentDetailBodyContent({
   onDismissMergeReview, onRollbackMergeReview,
   onQueryInkadeView, onIssueArtifactTicket, onSubmitArtifactComment, onOpenSecuritySettings,
   relatedScopeDocumentIds,
+  workspaceDocsPropDefined,
   historyReviewOpen,
   historyReviewRequest,
   onClearHistoryReviewRequest,
@@ -238,6 +243,7 @@ function DocumentDetailBodyContent({
   readonly headerBarProps: DocumentHeaderBarProps;
   readonly supportsDirectMarkdown: boolean;
   readonly relatedScopeDocumentIds?: ReadonlySet<DocumentId> | undefined;
+  readonly workspaceDocsPropDefined: boolean;
   readonly mergeReviews: ReturnType<typeof useSyncMergeReviews>["mergeReviews"];
   readonly onDismissMergeReview: (reviewId: string) => Promise<void>;
   readonly onRollbackMergeReview: (reviewId: string) => Promise<void>;
@@ -253,6 +259,32 @@ function DocumentDetailBodyContent({
   const [readerAnchorPositions, setReaderAnchorPositions] = useState<readonly MarginaliaAnchorPosition[]>([]);
   const [hoveredCommentId, setHoveredCommentId] = useState<EntityCommentId | null>(null);
   const [marginRailActive, setMarginRailActive] = useState(false);
+  const [primedExpiredDocId, setPrimedExpiredDocId] = useState<DocumentId | null>(null);
+
+  const hasViewFence = useMemo(() => hasInkadeViewFence(doc.contentMarkdown), [doc.contentMarkdown]);
+  const waitingComments = Boolean(
+    supportsDirectMarkdown &&
+      !stage.pdfAsset &&
+      state.documentId &&
+      !state.pendingCreate &&
+      review.commentsQuery.data === undefined &&
+      !review.commentsQuery.isError,
+  );
+  const waitingViewDocs = Boolean(
+    hasViewFence &&
+      !workspaceDocsPropDefined &&
+      state.allDocsQuery.data === undefined &&
+      !state.allDocsQuery.isError,
+  );
+  const needsReplicaPrime = waitingComments || waitingViewDocs;
+
+  useEffect(() => {
+    if (!needsReplicaPrime || primedExpiredDocId === doc.id) return;
+    const timer = window.setTimeout(() => {
+      setPrimedExpiredDocId(doc.id);
+    }, REPLICA_PRIME_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [doc.id, needsReplicaPrime, primedExpiredDocId]);
 
   const shouldSubmitReplyOnKeyDown = useCallback(
     (event: React.KeyboardEvent) => shouldSubmitWithSendKey(event, sendMessageKey),
@@ -260,11 +292,23 @@ function DocumentDetailBodyContent({
   );
   const linkedTasksByCommentId = useLinkedTasksByCommentId(doc, Boolean(state.documentId && !stage.pdfAsset), t("common.untitled"));
   const sharedComments = review.activeComments ?? EMPTY_COMMENTS;
-  const sharedBindings = review.bindingsQuery.data ?? EMPTY_BINDINGS;
+  const sharedBindings = useMemo(
+    () => filterBindingsForDocument(review.bindingsQuery, doc.id),
+    [doc.id, review.bindingsQuery],
+  );
   const { anchoredComments } = useMemo(() => partitionMarginaliaComments(sharedComments), [sharedComments]);
   const canShowMarginRail =
     supportsDirectMarkdown && !stage.pdfAsset && !state.anyRightRailOpen && !state.isSplitOpen && stage.typographyPrefs.measure !== "full" &&
     (anchoredComments.length > 0 || sharedBindings.some((b) => Boolean(readBindingQuote(b))));
+
+  if (!historyReviewOpen && needsReplicaPrime && primedExpiredDocId !== doc.id) {
+    return (
+      <DocumentDetailSkeleton
+        compact={state.embeddedInList}
+        isSplitOpen={state.isSplitOpen}
+      />
+    );
+  }
 
   const effectiveMarginRailActive = canShowMarginRail && marginRailActive;
   const anchorPositions = stage.editing ? stage.editorAnchorPositions : readerAnchorPositions;
@@ -665,10 +709,11 @@ function DocumentDetailViewWithState({
   ]);
 
   const wrapWorkspace = (content: React.ReactElement, header?: React.ReactElement): React.ReactElement => {
+    const scopedBindings = doc ? filterBindingsForDocument(review.bindingsQuery, doc.id) : EMPTY_BINDINGS;
     const layout = state.embeddedInList ? content : (
       <WorkspaceLayout
         header={header} paneManaged
-        {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} comments={review.activeComments ?? EMPTY_COMMENTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToComment={stage.scrollToComment} onScrollToHeading={stage.scrollToHeading} store={stage.activeHeadingStore} toc={stage.toc} />, inspectorDocument: doc, inspectorContainerRef: stage.primaryScrollRef } } : {})}
+        {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={scopedBindings} comments={review.activeComments ?? EMPTY_COMMENTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToComment={stage.scrollToComment} onScrollToHeading={stage.scrollToHeading} store={stage.activeHeadingStore} toc={stage.toc} />, inspectorDocument: doc, inspectorContainerRef: stage.primaryScrollRef } } : {})}
       >{content}</WorkspaceLayout>
     );
     return <DocumentAnnotationUiProvider value={providerValue}>{layout}</DocumentAnnotationUiProvider>;
@@ -739,7 +784,7 @@ function DocumentDetailViewWithState({
       onDismissMergeReview={handleDismissMergeReview}
       onIssueArtifactTicket={handleIssueArtifactTicket} onOpenSecuritySettings={handleOpenSecuritySettings}
       onQueryInkadeView={handleQueryInkadeView} onRollbackMergeReview={handleRollbackMergeReview}
-      onSubmitArtifactComment={handleSubmitArtifactComment} relatedScopeDocumentIds={props.relatedScopeDocumentIds} state={state} supportsDirectMarkdown={supportsDirectMarkdown}
+      onSubmitArtifactComment={handleSubmitArtifactComment} relatedScopeDocumentIds={props.relatedScopeDocumentIds} state={state} supportsDirectMarkdown={supportsDirectMarkdown} workspaceDocsPropDefined={props.workspaceDocs !== undefined}
     />,
     <DocumentHeaderBar {...headerBarProps} />,
   );

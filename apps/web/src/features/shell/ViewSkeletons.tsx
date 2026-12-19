@@ -1,6 +1,6 @@
+import type { ReaderMeasurePref } from "@inkade/core";
 import { Card, cn, Skeleton } from "@inkade/ui";
 import type React from "react";
-import { resolveReaderMeasureClass } from "./geometry.ts";
 import { useReaderMeasure } from "./preferences-store.ts";
 import {
   LibraryBoardSkeleton,
@@ -114,11 +114,9 @@ function CompactDocumentDetailSkeleton(): React.ReactElement {
 }
 
 function FullDocumentDetailSkeleton({
-  isSplitOpen,
-  measureClass,
+  measure,
 }: {
-  readonly isSplitOpen: boolean;
-  readonly measureClass: string;
+  readonly measure: ReaderMeasurePref;
 }): React.ReactElement {
   return (
     <div
@@ -127,25 +125,34 @@ function FullDocumentDetailSkeleton({
       data-slot="document-detail-skeleton"
     >
       <div className="min-w-0 flex-1 overflow-hidden">
-        <div className={cn("mx-auto flex w-full flex-col gap-4 px-4 py-5 lg:px-8", measureClass)}>
-          <div className="flex flex-col gap-2 pb-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <Skeleton className="h-5 w-20 rounded-md" />
-              <Skeleton className="h-5 w-14 rounded-full" />
-              <Skeleton className="hidden h-3.5 w-28 sm:block" />
-            </div>
-            <div className="flex flex-col gap-2 pt-1">
-              <Skeleton className="h-9 w-2/5 max-w-md min-w-52 rounded-md" />
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Skeleton className="h-5 w-14 rounded-full" />
-                <Skeleton className="h-5 w-20 rounded-full" />
-                <Skeleton className="h-5 w-16 rounded-full" />
+        <div
+          className="min-h-full w-full min-w-0 max-w-full"
+          data-doc-measure={measure}
+          data-has-margin-rail="false"
+          data-slot="document-canvas"
+        >
+          <div
+            className="inkade-doc-canvas-grid pt-6 pb-8 sm:pt-10"
+            data-doc-measure={measure}
+            data-has-margin-rail="false"
+          >
+            <div className="inkade-doc-canvas-main mb-3 flex min-w-0 flex-col gap-3">
+              <div className="flex flex-col gap-1.5 border-b border-[var(--inkade-divider)] pb-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Skeleton className="h-5 w-20 rounded-md" />
+                  <Skeleton className="h-5 w-14 rounded-full" />
+                  <Skeleton className="hidden h-3.5 w-28 sm:block" />
+                </div>
+                <Skeleton className="h-9 w-2/5 max-w-md min-w-52 rounded-md" />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Skeleton className="h-5 w-14 rounded-full" />
+                  <Skeleton className="h-5 w-20 rounded-full" />
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="relative flex items-start gap-4 pt-2">
-            <div className="min-w-0 flex-1">
+            <div className="inkade-doc-canvas-main flex min-w-0 flex-col gap-3">
               <div className="flex w-full flex-col gap-3.5">
                 <div className="flex flex-col gap-2.5">
                   <Skeleton className="h-4 w-full" />
@@ -175,25 +182,6 @@ function FullDocumentDetailSkeleton({
                 </div>
               </div>
             </div>
-
-            <div
-              aria-hidden="true"
-              className={cn(
-                "hidden shrink-0 flex-col items-end gap-2 px-1.5 py-2",
-                isSplitOpen ? "2xl:flex" : "xl:flex",
-              )}
-            >
-              <Skeleton className="h-[2px] w-5 rounded-full" />
-              <Skeleton className="h-[2px] w-3.5 rounded-full" />
-              <Skeleton className="h-[2px] w-2 rounded-full" />
-              <Skeleton className="h-[2px] w-3.5 rounded-full" />
-              <Skeleton className="h-[2px] w-2 rounded-full" />
-            </div>
-          </div>
-
-          <div className="mt-6 flex items-center justify-between gap-3 border-t border-border/50 pt-3">
-            <Skeleton className="h-3 w-44" />
-            <Skeleton className="h-4 w-9 rounded-md" />
           </div>
         </div>
       </div>
@@ -205,17 +193,11 @@ function FullDocumentDetailSkeleton({
  * Pixel-aligned loading placeholder for DocumentDetailView (primary and split panes).
  */
 export function DocumentDetailSkeleton({
-  isSplitOpen = false,
   compact = false,
 }: DocumentDetailSkeletonProps): React.ReactElement {
   const { readerMeasure } = useReaderMeasure();
   if (compact) return <CompactDocumentDetailSkeleton />;
-  return (
-    <FullDocumentDetailSkeleton
-      isSplitOpen={isSplitOpen}
-      measureClass={resolveReaderMeasureClass(readerMeasure)}
-    />
-  );
+  return <FullDocumentDetailSkeleton measure={readerMeasure} />;
 }
 
 export interface OutlineTreeSkeletonProps {

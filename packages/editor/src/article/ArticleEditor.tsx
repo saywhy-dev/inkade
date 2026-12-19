@@ -109,7 +109,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
           />
         )}
 
-        <div className={cn("min-w-0 max-w-full", borderless ? "px-0 pt-0 pb-8" : "p-4 sm:p-6")}>
+        <div className={cn("min-w-0 max-w-full", borderless ? "p-0" : "p-4 sm:p-6")}>
           <DocumentFindBar
             canReplace={!readOnly}
             editor={ctrl.mode === "rich" ? ctrl.editor : null}
@@ -161,7 +161,11 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                 )}
 
                 <div
-                  className={cn("inkade-prose-host w-full min-w-0 max-w-full", ctrl.measureMaxWidthClass)}
+                  className={cn(
+                    "inkade-prose-host w-full min-w-0 max-w-full",
+                    borderless && "[&_.ProseMirror]:min-h-[12rem]",
+                    ctrl.measureMaxWidthClass,
+                  )}
                   data-font={readerFont}
                   data-measure={readerMeasure}
                   data-paper={paperMode === "sepia" ? "sepia" : undefined}

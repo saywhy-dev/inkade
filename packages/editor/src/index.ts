@@ -28,7 +28,6 @@ export {
   deriveExtractedDocTitle,
   detectAgentMentionTrigger,
   DiffViewer,
-  DOCUMENT_CANVAS_RAIL_MIN_WIDTH,
   DocumentCanvasFrame,
   DocumentFindBar,
   EditorPortal,

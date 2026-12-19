@@ -5,10 +5,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReaderTypographyPrefs } from "./TypographyPopover.tsx";
 
 /**
- * Container width (72rem = 1152px) required for the 3-track canvas grid to
- * allocate column 3 for marginalia without narrowing the reading column.
+ * Container width thresholds matching the measure-qualified `@container doc-canvas`
+ * rules in `packages/ui/src/theme/prose.css` so column 3 opens only when column 2
+ * keeps its full reading measure without compression.
  */
-export const DOCUMENT_CANVAS_RAIL_MIN_WIDTH = 1152;
+const DOCUMENT_CANVAS_RAIL_MIN_WIDTH_BY_MEASURE: Readonly<Record<ReaderMeasurePref, number>> = {
+  "65ch": 1056,
+  "72ch": 1152,
+  "88ch": 1320,
+  full: Number.POSITIVE_INFINITY,
+};
 
 /**
  * Shared responsive viewport hook for distinguishing desktop (>= 768px) from mobile
@@ -42,7 +48,7 @@ export interface DocumentCanvasFrameProps {
   readonly header?: React.ReactNode | undefined;
   /** Main prose/outline body (+ backlinks) rendered in column 2. */
   readonly children: React.ReactNode;
-  /** Optional outer marginalia rail rendered exclusively in column 3 at >= 1152px container width. */
+  /** Optional outer marginalia rail rendered exclusively in column 3 when the measure-qualified width fits. */
   readonly marginRail?: React.ReactNode | undefined;
   /** Reports whether the 3-track outer margin rail is currently active. */
   readonly onMarginRailFitChange?: ((fits: boolean) => void) | undefined;
@@ -91,14 +97,15 @@ export function DocumentCanvasFrame({
     return () => observer.disconnect();
   }, []);
 
-  const fitsRailWidth =
-    measuredWidth === null || measuredWidth === 0 || measuredWidth >= DOCUMENT_CANVAS_RAIL_MIN_WIDTH;
   const effectiveMeasure: ReaderMeasurePref = fullBleed ? "full" : measure;
+  const minRailWidth = DOCUMENT_CANVAS_RAIL_MIN_WIDTH_BY_MEASURE[effectiveMeasure];
+  const fitsRailWidth =
+    measuredWidth === null ? true : measuredWidth > 0 && measuredWidth >= minRailWidth;
   const effectiveHasMarginRail = Boolean(
     hasMarginRail && marginRail && !fullBleed && effectiveMeasure !== "full" && fitsRailWidth,
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onMarginRailFitChange?.(effectiveHasMarginRail);
   }, [effectiveHasMarginRail, onMarginRailFitChange]);
 

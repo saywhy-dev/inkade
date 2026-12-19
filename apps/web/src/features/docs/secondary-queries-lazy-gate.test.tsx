@@ -117,6 +117,15 @@ function makeSecondaryProbeClient(doc: DocumentRecord): {
   client.propertySchemas.list = () => Promise.resolve([]);
   client.pdf.getByDocument = () => Promise.resolve({ asset: null });
   client.auditLogs.list = () => Promise.resolve([]);
+  client.views.query = () =>
+    Promise.resolve({
+      documents: [],
+      totalCount: 0,
+      limit: 24,
+      offset: 0,
+      schemaFields: [],
+      numericAggregates: [],
+    });
 
   return { client, log };
 }
@@ -215,6 +224,24 @@ describe("Web secondary document queries lazy gating (Task 3.2)", () => {
       () => (log.documentsList > 0 ? true : null),
       { label: "wikilink content enables workspace docs query" },
     );
+
+    // Backtick and tilde inkade-view fences both enable workspace docs resolution immediately.
+    for (const fence of ["```inkade-view", "~~~  inkade-view"] as const) {
+      const prevCount = log.documentsList;
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
+      const closeFence = fence.startsWith("~~~") ? "~~~" : "```";
+      const viewDoc = makeTestDoc({
+        id: asDocumentId(`doc_lazy_view_${prevCount}`),
+        title: `View Doc ${prevCount}`,
+        contentMarkdown: `# View Doc\n\n${fence}\nmode: table\n${closeFence}`,
+      });
+      queryClient.setQueryData(inkadeQueryKeys.document(viewDoc.id), viewDoc);
+      await rendered.rerender(<DocumentDetailView documentId={viewDoc.id} />);
+      await waitForCondition(
+        () => (log.documentsList > prevCount ? true : null),
+        { label: `${fence} enables workspace docs query` },
+      );
+    }
   });
 
   it("enables revisions immediately when initialReviewDiff is active, templates on blank draft starter strip, and bridge sessions / share links when Inspector surfaces open", async () => {

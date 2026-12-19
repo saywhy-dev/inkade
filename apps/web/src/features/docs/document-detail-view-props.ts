@@ -25,7 +25,7 @@ export function buildDocumentHeaderProps(
   return {
     part,
     doc,
-    space: { current: state.spaceObj ?? null, name: state.spaceName, activeSpaces: state.activeSpaces, schemaFields: state.spaceSchemaFields, workspaceDocs: state.workspaceDocs },
+    space: { current: state.spaceObj ?? null, name: state.spaceName, activeSpaces: state.activeSpaces, schemaFields: state.spaceSchemaFields, schemaLoading: state.spaceSchemaLoading, workspaceDocs: state.workspaceDocs },
     attachments: { items: state.attachments, baseUrl: state.attachmentsBaseUrl },
     draft: {
       sessionKey: stage.editorSessionKey, isUnmaterialized: Boolean(draft.isDraftRoute && !draft.isMaterializedDraft), titleRef: stage.titleRef,

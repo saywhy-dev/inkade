@@ -45,7 +45,9 @@ export function useInkadeViewQuery({
   const [serverResponse, setServerResponse] = useState<ViewQueryResponse | null>(
     embeddedSnapshot ?? null,
   );
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() =>
+    Boolean(!embeddedSnapshot && parsed.ok && onQueryInkadeView),
+  );
   const [queryError, setQueryError] = useState<string | null>(null);
   const [queryErrorDetail, setQueryErrorDetail] = useState<string | null>(null);
 
@@ -75,12 +77,16 @@ export function useInkadeViewQuery({
   useEffect(() => {
     if (embeddedSnapshot) {
       setServerResponse(embeddedSnapshot);
+      setLoading(false);
       setQueryError(null);
       setQueryErrorDetail(null);
       return;
     }
     const queryFn = onQueryRef.current;
-    if (!parsed.ok || !queryFn) return;
+    if (!parsed.ok || !queryFn) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setQueryError(null);

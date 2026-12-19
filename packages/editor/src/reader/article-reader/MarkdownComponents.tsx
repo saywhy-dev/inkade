@@ -662,10 +662,15 @@ function MarkdownDiv({
   );
 }
 
+function MarkdownImg(props: React.ComponentPropsWithoutRef<"img">): React.ReactElement {
+  return <img decoding="async" loading="lazy" {...props} />;
+}
+
 const MARKDOWN_COMPONENTS = {
   pre: MarkdownPre,
   blockquote: MarkdownBlockquote,
   code: MarkdownCode,
+  img: MarkdownImg,
   input: MarkdownInput,
   li: MarkdownListItem,
   table: MarkdownTable,

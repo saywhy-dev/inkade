@@ -32,6 +32,7 @@ import {
   TagPill,
 } from "@inkade/ui";
 import { buildAttachmentDownloadUrl } from "../../core/app-base-path.ts";
+import { READER_FAVICON_SIZE_PX } from "../../core/block-geometry.ts";
 import { TypographySettingsPanel } from "../../core/TypographyPopover.tsx";
 import { getDocumentKindLabels } from "./reader-utils.ts";
 
@@ -118,10 +119,12 @@ function ReaderSourceFavicon({
         aria-hidden="true"
         className="size-4 shrink-0 rounded-sm bg-muted/40 object-contain"
         data-slot="reader-source-favicon"
+        height={READER_FAVICON_SIZE_PX}
         loading="lazy"
         onError={() => setFailed(true)}
         referrerPolicy="no-referrer"
         src={faviconUrl}
+        width={READER_FAVICON_SIZE_PX}
       />
     );
   }

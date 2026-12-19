@@ -20,6 +20,7 @@ import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
 import {
   buildMarginaliaSharedUiProps,
   buildSharedCommentContext,
+  filterBindingsForDocument,
   type LinkedCommentTaskSummary,
 } from "./document-marginalia-bridge.ts";
 import { useOptionalDocumentAnnotationUi } from "../shared/document-annotation-ui-context.tsx";
@@ -296,7 +297,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
     return (
       <DocumentOutlineStage
         activePdfAnnotationId={stage.activePdfAnnotationId} activePdfPage={stage.activePdfPage}
-        bindings={review.bindingsQuery.data ?? []} distillingPdfPage={stage.distillingPdfPage} doc={doc}
+        bindings={filterBindingsForDocument(review.bindingsQuery, doc.id)} distillingPdfPage={stage.distillingPdfPage} doc={doc}
         editorSessionKey={stage.editorSessionKey} fetchPdfBytes={stage.fetchPdfBytes} findOpen={stage.findOpen}
         highlightedNodeId={stage.highlightedNodeId} isPending={Boolean(state.documentId && stage.primaryOutlineNodesQuery.isPending)}
         isReadOnly={state.isReadOnly} nodes={state.documentId ? (stage.primaryOutlineNodesQuery.data ?? []) : []}
