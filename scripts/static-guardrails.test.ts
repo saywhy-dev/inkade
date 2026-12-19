@@ -3184,9 +3184,9 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
   });
 
   test("mutation tiers and zeroMutantContract enforce >=85% new core floors, allow declared 0-mutant contracts, and reject uncontracted 0-mutant targets", async () => {
-    expect(DEFAULT_MUTATION_TARGETS).toHaveLength(392);
+    expect(DEFAULT_MUTATION_TARGETS).toHaveLength(393);
     const active = DEFAULT_MUTATION_TARGETS.filter((t) => !t.retired);
-    expect(active).toHaveLength(382);
+    expect(active).toHaveLength(383);
     for (const target of active) {
       expect(target.tier === "core" || target.tier === "advisory").toBe(true);
       if (isProtectedMutationSource(target.file)) expect(target.tier).toBe("core");
