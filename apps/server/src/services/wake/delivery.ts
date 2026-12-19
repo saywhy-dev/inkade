@@ -55,14 +55,24 @@ function runReadStep<T>(tx: WakeServiceKernel["tx"], fn: () => Promise<T>): Prom
   return fn();
 }
 
-export async function pollWakeEventsOp(
+type WakePageOptions = NonNullable<Parameters<WakeServiceKernel["object"]["listPendingWakeEvents"]>[1]>;
+
+type WakeScopeResolution =
+  | { readonly foreign: true }
+  | {
+      readonly foreign: false;
+      readonly allSpaces: readonly Space[];
+      readonly pageOptions: WakePageOptions;
+    };
+
+async function validateAndLoadWakeScope(
   kernel: WakeServiceKernel,
   spaceCache: BoundedLruCache<WorkspaceId, readonly Space[]>,
   principal: Principal,
-  input: PollWakeEventsInput = {},
+  input: PollWakeEventsInput,
   bridgeContext?: BridgeRequestContext,
-): Promise<readonly WakeEnvelope[]> {
-  let allSpaces = await resolveCachedWorkspaceSpaces(
+): Promise<WakeScopeResolution> {
+  const allSpaces = await resolveCachedWorkspaceSpaces(
     kernel,
     spaceCache,
     principal.workspaceId,
@@ -97,78 +107,85 @@ export async function pollWakeEventsOp(
 
   const resolvedExternalThreadId = input.externalThreadId ?? bridgeContext?.sessionId;
   if (await isForeignSessionOp(kernel, principal, resolvedExternalThreadId)) {
-    return [];
+    return { foreign: true };
   }
 
   const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-  const pageOptions = {
-    adeKind: input.adeKind ?? bridgeContext?.host,
-    externalThreadId: resolvedExternalThreadId,
-    workspacePath: input.workspacePath ?? bridgeContext?.workspacePath,
-    bindingId: input.bindingId,
-    targetType: input.targetType,
-    targetId: input.targetId,
-    excludeTrashedEntities: true,
-    ...(allowedSpaces === "*" ? {} : { allowedSpaceIds: [...allowedSpaces] }),
-    limit: input.limit ?? 50,
+  return {
+    foreign: false,
+    allSpaces,
+    pageOptions: {
+      adeKind: input.adeKind ?? bridgeContext?.host,
+      externalThreadId: resolvedExternalThreadId,
+      workspacePath: input.workspacePath ?? bridgeContext?.workspacePath,
+      bindingId: input.bindingId,
+      targetType: input.targetType,
+      targetId: input.targetId,
+      excludeTrashedEntities: true,
+      ...(allowedSpaces === "*" ? {} : { allowedSpaceIds: [...allowedSpaces] }),
+      limit: input.limit ?? 50,
+    },
   };
+}
 
-  const staleBeforeIso = new Date(Date.now() - WAKE_PENDING_MAX_AGE_MS).toISOString();
-  const loadCandidateBatch = () =>
-    runReadStep(kernel.tx, async () => {
-      const pages = await Promise.all(
-        principal.kind === "token"
-          ? [
-              kernel.object.listPendingWakeEvents(principal.workspaceId, {
-                ...pageOptions,
-                targetTokenId: principal.tokenId,
-              }),
-              kernel.object.listPendingWakeEvents(principal.workspaceId, {
-                ...pageOptions,
-                targetTokenId: null,
-              }),
-            ]
-          : [kernel.object.listPendingWakeEvents(principal.workspaceId, pageOptions)],
-      );
+function loadWakeCandidateBatch(
+  kernel: WakeServiceKernel,
+  principal: Principal,
+  pageOptions: WakePageOptions,
+  staleBeforeIso: string,
+) {
+  return runReadStep(kernel.tx, async () => {
+    const pages = await Promise.all(
+      principal.kind === "token"
+        ? [
+            kernel.object.listPendingWakeEvents(principal.workspaceId, {
+              ...pageOptions,
+              targetTokenId: principal.tokenId,
+            }),
+            kernel.object.listPendingWakeEvents(principal.workspaceId, {
+              ...pageOptions,
+              targetTokenId: null,
+            }),
+          ]
+        : [kernel.object.listPendingWakeEvents(principal.workspaceId, pageOptions)],
+    );
 
-      const sortedCandidates = pages
-        .flat()
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .slice(0, pageOptions.limit);
-      const freshCandidates = sortedCandidates.filter((w) => w.createdAt >= staleBeforeIso);
-      const sawStale = freshCandidates.length < sortedCandidates.length;
-      const wasPageFull = sortedCandidates.length >= pageOptions.limit;
+    const limit = pageOptions.limit ?? 50;
+    const sortedCandidates = pages
+      .flat()
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, limit);
+    const freshCandidates = sortedCandidates.filter((w) => w.createdAt >= staleBeforeIso);
+    const sawStale = freshCandidates.length < sortedCandidates.length;
+    const wasPageFull = sortedCandidates.length >= limit;
 
-      if (freshCandidates.length === 0) {
-        return {
-          candidates: freshCandidates,
-          targetCache: new Map<string, LoadedEntityTarget>(),
-          sawStale,
-          wasPageFull,
-        };
-      }
-
-      const loadedMap = await batchLoadEntityTargets(
-        kernel,
-        principal.workspaceId,
-        freshCandidates.map((w) => w.target),
-      );
-      return { candidates: freshCandidates, targetCache: loadedMap, sawStale, wasPageFull };
-    });
-
-  const initialBatch = await loadCandidateBatch();
-  let { candidates, targetCache } = initialBatch;
-  if (initialBatch.sawStale) {
-    await kernel.object.expireStalePendingWakeEvents(principal.workspaceId, staleBeforeIso);
-    if (candidates.length === 0 && initialBatch.wasPageFull) {
-      ({ candidates, targetCache } = await loadCandidateBatch());
+    if (freshCandidates.length === 0) {
+      return {
+        candidates: freshCandidates,
+        targetCache: new Map<string, LoadedEntityTarget>(),
+        sawStale,
+        wasPageFull,
+      };
     }
-  }
 
-  if (candidates.length === 0) {
-    return [];
-  }
+    const loadedMap = await batchLoadEntityTargets(
+      kernel,
+      principal.workspaceId,
+      freshCandidates.map((w) => w.target),
+    );
+    return { candidates: freshCandidates, targetCache: loadedMap, sawStale, wasPageFull };
+  });
+}
 
+async function filterAuthorizedWakeIds(
+  kernel: WakeServiceKernel,
+  spaceCache: BoundedLruCache<WorkspaceId, readonly Space[]>,
+  principal: Principal,
+  initialSpaces: readonly Space[],
+  candidates: readonly WakeEnvelope[],
+  targetCache: Map<string, LoadedEntityTarget>,
+): Promise<readonly WakeEventId[]> {
+  let allSpaces = initialSpaces;
   // Refresh the cached space hierarchy if a newly created space appears inside a candidate target.
   const knownSpaceIds = new Set(allSpaces.map((s) => s.id));
   const hasUnknownSpace = [...targetCache.values()].some((t) => !knownSpaceIds.has(t.spaceId));
@@ -188,7 +205,117 @@ export async function pollWakeEventsOp(
       authorizedIds.push(wake.id);
     }
   }
+  return authorizedIds;
+}
 
+type WakeCandidateAvailability = "foreign" | "ready" | "empty";
+
+async function findWakeCandidateAvailabilityOp(
+  kernel: WakeServiceKernel,
+  spaceCache: BoundedLruCache<WorkspaceId, readonly Space[]>,
+  principal: Principal,
+  input: PollWakeEventsInput,
+  bridgeContext?: BridgeRequestContext,
+): Promise<WakeCandidateAvailability> {
+  const scope = await validateAndLoadWakeScope(kernel, spaceCache, principal, input, bridgeContext);
+  if (scope.foreign) {
+    return "foreign";
+  }
+
+  const staleBeforeIso = new Date(Date.now() - WAKE_PENDING_MAX_AGE_MS).toISOString();
+  const batch = await loadWakeCandidateBatch(kernel, principal, scope.pageOptions, staleBeforeIso);
+  if (batch.candidates.length === 0) {
+    // Hand a stale-only full page off to the transactional commit so it can expire and inspect past it.
+    return batch.sawStale && batch.wasPageFull ? "ready" : "empty";
+  }
+
+  const authorizedIds = await filterAuthorizedWakeIds(
+    kernel,
+    spaceCache,
+    principal,
+    scope.allSpaces,
+    batch.candidates,
+    batch.targetCache,
+  );
+  return authorizedIds.length > 0 ? "ready" : "empty";
+}
+
+function waitForWorkspaceWakeSignal(
+  workspaceWaiters: Map<string, Set<() => void>>,
+  workspaceId: WorkspaceId,
+  remainingMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const existingWaiterSet = workspaceWaiters.get(workspaceId);
+    const waiterSet = existingWaiterSet ?? new Set<() => void>();
+    if (!existingWaiterSet) {
+      workspaceWaiters.set(workspaceId, waiterSet);
+    }
+
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      waiterSet.delete(cleanup);
+      if (waiterSet.size === 0) {
+        workspaceWaiters.delete(workspaceId);
+      }
+      signal?.removeEventListener("abort", cleanup);
+      resolve();
+    };
+
+    const timer = setTimeout(cleanup, remainingMs);
+    waiterSet.add(cleanup);
+    signal?.addEventListener("abort", cleanup, { once: true });
+  });
+}
+
+export async function pollWakeEventsOp(
+  kernel: WakeServiceKernel,
+  spaceCache: BoundedLruCache<WorkspaceId, readonly Space[]>,
+  principal: Principal,
+  input: PollWakeEventsInput = {},
+  bridgeContext?: BridgeRequestContext,
+): Promise<readonly WakeEnvelope[]> {
+  const scope = await validateAndLoadWakeScope(kernel, spaceCache, principal, input, bridgeContext);
+  if (scope.foreign) {
+    return [];
+  }
+
+  const staleBeforeIso = new Date(Date.now() - WAKE_PENDING_MAX_AGE_MS).toISOString();
+  const initialBatch = await loadWakeCandidateBatch(
+    kernel,
+    principal,
+    scope.pageOptions,
+    staleBeforeIso,
+  );
+  let { candidates, targetCache } = initialBatch;
+  if (initialBatch.sawStale) {
+    await kernel.object.expireStalePendingWakeEvents(principal.workspaceId, staleBeforeIso);
+    if (candidates.length === 0 && initialBatch.wasPageFull) {
+      ({ candidates, targetCache } = await loadWakeCandidateBatch(
+        kernel,
+        principal,
+        scope.pageOptions,
+        staleBeforeIso,
+      ));
+    }
+  }
+
+  if (candidates.length === 0) {
+    return [];
+  }
+
+  const authorizedIds = await filterAuthorizedWakeIds(
+    kernel,
+    spaceCache,
+    principal,
+    scope.allSpaces,
+    candidates,
+    targetCache,
+  );
   if (authorizedIds.length === 0) {
     return [];
   }
@@ -196,6 +323,80 @@ export async function pollWakeEventsOp(
   return kernel.object.claimPendingWakeEvents(principal.workspaceId, authorizedIds, {
     markDelivered: input.markDelivered,
   });
+}
+
+/**
+ * Pure read-only long poll used in lock-free `prepare` phases: checks authorized non-stale
+ * candidates in memory and awaits `workspaceWaiters` with zero DB writes (never expires stale
+ * rows and never claims pending wakes).
+ */
+export async function waitForWakeCandidatesOp(params: {
+  readonly kernel: WakeServiceKernel;
+  readonly spaceCache: BoundedLruCache<WorkspaceId, readonly Space[]>;
+  readonly workspaceWaiters: Map<string, Set<() => void>>;
+  readonly principal: Principal;
+  readonly input?: PollWakeEventsInput | undefined;
+  readonly signal?: AbortSignal | undefined;
+  readonly bridgeContext?: BridgeRequestContext | undefined;
+  readonly isDisposed?: (() => boolean) | undefined;
+}): Promise<boolean> {
+  const {
+    kernel,
+    spaceCache,
+    workspaceWaiters,
+    principal,
+    input = {},
+    signal,
+    bridgeContext,
+    isDisposed,
+  } = params;
+  if (signal?.aborted || isDisposed?.()) {
+    return false;
+  }
+  const initial = await findWakeCandidateAvailabilityOp(
+    kernel,
+    spaceCache,
+    principal,
+    input,
+    bridgeContext,
+  );
+  if (initial !== "empty") {
+    return initial === "ready";
+  }
+
+  const timeoutMs = Math.min(
+    Math.max(input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS, 0),
+    MAX_WAIT_TIMEOUT_MS,
+  );
+  if (timeoutMs <= 0 || signal?.aborted || isDisposed?.()) {
+    return false;
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  while (!signal?.aborted && !isDisposed?.()) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      break;
+    }
+
+    await waitForWorkspaceWakeSignal(workspaceWaiters, principal.workspaceId, remaining, signal);
+    if (signal?.aborted || isDisposed?.()) {
+      return false;
+    }
+
+    const next = await findWakeCandidateAvailabilityOp(
+      kernel,
+      spaceCache,
+      principal,
+      input,
+      bridgeContext,
+    );
+    if (next !== "empty") {
+      return next === "ready";
+    }
+  }
+
+  return false;
 }
 
 export async function waitWakeEventsOp(params: {
@@ -241,31 +442,7 @@ export async function waitWakeEventsOp(params: {
       break;
     }
 
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const existingWaiterSet = workspaceWaiters.get(principal.workspaceId);
-      const waiterSet = existingWaiterSet ?? new Set<() => void>();
-      if (!existingWaiterSet) {
-        workspaceWaiters.set(principal.workspaceId, waiterSet);
-      }
-
-      const cleanup = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        waiterSet.delete(cleanup);
-        if (waiterSet.size === 0) {
-          workspaceWaiters.delete(principal.workspaceId);
-        }
-        signal?.removeEventListener("abort", cleanup);
-        resolve();
-      };
-
-      const timer = setTimeout(cleanup, remaining);
-      waiterSet.add(cleanup);
-      signal?.addEventListener("abort", cleanup, { once: true });
-    });
-
+    await waitForWorkspaceWakeSignal(workspaceWaiters, principal.workspaceId, remaining, signal);
     if (signal?.aborted || isDisposed?.()) {
       return [];
     }

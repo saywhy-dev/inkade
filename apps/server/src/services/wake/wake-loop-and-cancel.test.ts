@@ -673,4 +673,64 @@ describe("PostCommit deferral for task / comment / wake / thread-binding / sweep
     expect(released?.status).toBe("canceled");
     expect((await kernel.work.getTaskById(DEFAULT_WORKSPACE_ID, task.id))?.delegatedBindingId).toBeNull();
   });
+
+  test("waitForWakeCandidates performs zero DB writes across stale rows, waits, and aborts while waitWakeEvents stays intact", async () => {
+    const { kernel, owner, wakeService } = await setupFixture();
+    const task = await kernel.work.createTask(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "Wait candidate read-only test",
+    });
+    const staleWake = await wakeService.enqueueWake(owner, {
+      target: { entityType: "task", entityId: task.id },
+      reason: "task_delegated",
+      summary: "stale",
+      messageText: "stale",
+    });
+    expect(staleWake).not.toBeNull();
+    const bundle = bundles[bundles.length - 1]!;
+    bundle.sqlite
+      .query("UPDATE thread_wake_events SET created_at = ? WHERE id = ?")
+      .run(new Date(Date.now() - 8 * 24 * 60 * 60 * 1_000).toISOString(), staleWake!.id);
+
+    const expireSpy = spyOn(kernel.object, "expireStalePendingWakeEvents");
+    const claimSpy = spyOn(kernel.object, "claimPendingWakeEvents");
+    try {
+      // Timeout with only stale row present -> false, zero DB writes
+      expect(await wakeService.waitForWakeCandidates(owner, { timeoutMs: 40 })).toBe(false);
+      expect(expireSpy).toHaveBeenCalledTimes(0);
+      expect(claimSpy).toHaveBeenCalledTimes(0);
+
+      // Abort exits promptly with false and zero DB writes
+      const ac = new AbortController();
+      const abortWait = wakeService.waitForWakeCandidates(owner, { timeoutMs: 5_000 }, ac.signal);
+      setTimeout(() => ac.abort(), 20);
+      expect(await abortWait).toBe(false);
+      expect(expireSpy).toHaveBeenCalledTimes(0);
+      expect(claimSpy).toHaveBeenCalledTimes(0);
+
+      // Enqueue while waiting -> resolves true with zero DB writes (wake remains pending)
+      const waitPromise = wakeService.waitForWakeCandidates(owner, { timeoutMs: 500 });
+      setTimeout(() => {
+        void wakeService.enqueueWake(owner, {
+          target: { entityType: "task", entityId: task.id },
+          reason: "task_delegated",
+          summary: "fresh wake",
+          messageText: "fresh",
+        });
+      }, 20);
+      expect(await waitPromise).toBe(true);
+      expect(expireSpy).toHaveBeenCalledTimes(0);
+      expect(claimSpy).toHaveBeenCalledTimes(0);
+
+      // REST waitWakeEvents signature & claim behavior stay completely intact
+      const claimed = await wakeService.waitWakeEvents(owner, { timeoutMs: 200, markDelivered: true });
+      expect(claimed).toHaveLength(1);
+      expect(claimed[0]?.summary).toBe("fresh wake");
+      expect(expireSpy).toHaveBeenCalledTimes(1);
+      expect(claimSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      expireSpy.mockRestore();
+      claimSpy.mockRestore();
+    }
+  });
 });

@@ -28,7 +28,12 @@ import {
   claimUnownedForDocumentWriteOp,
   claimUnownedForTargetOp,
 } from "./wake/claim.ts";
-import { ackWakeEventOp, pollWakeEventsOp, waitWakeEventsOp } from "./wake/delivery.ts";
+import {
+  ackWakeEventOp,
+  pollWakeEventsOp,
+  waitForWakeCandidatesOp,
+  waitWakeEventsOp,
+} from "./wake/delivery.ts";
 import {
   assertWakeRateLimitAvailableOp,
   enqueueWakeOp,
@@ -211,6 +216,25 @@ export class WakeService {
   ): Promise<readonly WakeEnvelope[]> {
     this.trackWorkspace(principal.workspaceId);
     return pollWakeEventsOp(this.kernel, this.spaceCache, principal, input, bridgeContext);
+  }
+
+  waitForWakeCandidates(
+    principal: Principal,
+    input: PollWakeEventsInput = {},
+    signal?: AbortSignal,
+    bridgeContext?: BridgeRequestContext,
+  ): Promise<boolean> {
+    this.trackWorkspace(principal.workspaceId);
+    return waitForWakeCandidatesOp({
+      kernel: this.kernel,
+      spaceCache: this.spaceCache,
+      workspaceWaiters: this.workspaceWaiters,
+      principal,
+      input,
+      signal,
+      bridgeContext,
+      isDisposed: () => this.disposed,
+    });
   }
 
   waitWakeEvents(

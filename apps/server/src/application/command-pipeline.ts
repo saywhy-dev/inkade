@@ -5,7 +5,8 @@ import type { SseHub } from "../realtime/sse-hub.ts";
 import type { AuditService } from "../services/audit-service.ts";
 import type { Principal } from "../types.ts";
 import {
-  buildSinkAuditFields,
+  buildAllowedPrincipalAuditEvent,
+  buildFailurePrincipalAuditEvent,
   isAccessDeniedError,
   recordAuditOutcomeSafe,
   resolveDefaultAuditResource,
@@ -221,6 +222,7 @@ class CommandPipelineImpl implements CommandPipeline {
   private lastIdempotencyPurgeAt = 0;
   private readonly pendingFlushes = new Set<Promise<void>>();
   private readonly deferredAuditCollectors = new WeakMap<AuditSink, DeferredFailureAudit[]>();
+  private readonly inTxAuditFailures = new WeakSet<AuditSink>();
 
   constructor(private readonly deps: CommandPipelineDeps) {}
 
@@ -362,21 +364,16 @@ class CommandPipelineImpl implements CommandPipeline {
     await recordAuditOutcomeSafe(
       auditService,
       principal,
-      {
-        ...buildSinkAuditFields({
-          transport: entryCtx.transport,
-          action,
-          defaultResource: resolveDefaultAuditResource(action, targetIds),
-          targetIds,
-          sink,
-          batchMeta: auditService.ensureActiveBatchContext(principal, entryCtx),
-        }),
-        decision: denied ? "denied" : "failed",
-        reason: error instanceof Error ? error.message : String(error),
-        summary: `${action} failed`,
-        reversible: false,
-        irreversibleReason: denied ? "Access denied" : "Operation failed",
-      },
+      buildFailurePrincipalAuditEvent({
+        transport: entryCtx.transport,
+        action,
+        defaultResource: resolveDefaultAuditResource(action, targetIds),
+        targetIds,
+        sink,
+        batchMeta: auditService.ensureActiveBatchContext(principal, entryCtx),
+        denied,
+        error,
+      }),
       entryCtx,
       this.deps.logger,
     );
@@ -460,6 +457,60 @@ class CommandPipelineImpl implements CommandPipeline {
     return await this.runWithIdempotency(spec, command, commitCtx);
   }
 
+  private async handleGroupTxFailure(
+    principal: Principal,
+    entries: readonly { readonly itemCtx: ExecutionContext }[],
+    deferred: readonly DeferredFailureAudit[],
+    outerCtx: ExecutionContext,
+  ): Promise<void> {
+    await this.flushDeferredFailureAudits(principal, deferred, outerCtx);
+    for (const entry of entries) {
+      const sink = entry.itemCtx.auditSink;
+      if (sink !== undefined && this.inTxAuditFailures.has(sink)) {
+        this.inTxAuditFailures.delete(sink);
+        this.propagateRecorded(entry.itemCtx, outerCtx);
+      }
+    }
+  }
+
+  private async persistCommitAudit(
+    principal: Principal,
+    action: string,
+    targetIds: AuditTargetIds,
+    mutating: boolean,
+    effectiveCtx: ExecutionContext,
+    replayed: boolean,
+    inTx: boolean,
+  ): Promise<void> {
+    const auditService = this.deps.auditService;
+    const sink = effectiveCtx.auditSink;
+    if (!auditService || !sink || effectiveCtx.suppressAudit === true || !mutating || sink.recorded) return;
+    if (replayed) {
+      // Idempotent replays never insert duplicate rows or trigger middleware fallbacks.
+      sink.recorded = true;
+      return;
+    }
+    const allowedEvent = buildAllowedPrincipalAuditEvent({
+      transport: effectiveCtx.transport,
+      action,
+      defaultResource: resolveDefaultAuditResource(action, targetIds),
+      targetIds,
+      sink,
+      batchMeta: auditService.ensureActiveBatchContext(principal, effectiveCtx),
+    });
+    sink.recorded = true;
+    if (inTx) {
+      try {
+        await auditService.recordPrincipalEvent(principal, allowedEvent, effectiveCtx);
+      } catch (err) {
+        this.inTxAuditFailures.add(sink);
+        throw err;
+      }
+      return;
+    }
+    await recordAuditOutcomeSafe(auditService, principal, allowedEvent, effectiveCtx, this.deps.logger);
+  }
+
   private async commitEntry<Input, Prepared, Output>(
     command: DomainCommand<Input, Prepared, Output>,
     principal: Principal,
@@ -485,10 +536,23 @@ class CommandPipelineImpl implements CommandPipeline {
         ...commitCtx,
         execCtx: effectiveCtx,
       };
-      const run = (): Promise<CommitOutcome<Output>> =>
-        this.commitBody(command, effectiveCommitCtx);
       const openTx = mode.openTx && command.openTx !== false;
-      return openTx ? await this.kernel.withTx(run) : await run();
+      const runInPhase = async (inTx: boolean): Promise<CommitOutcome<Output>> => {
+        const result = await this.commitBody(command, effectiveCommitCtx);
+        await this.persistCommitAudit(
+          principal,
+          audit.action,
+          audit.targetIds,
+          mutating,
+          effectiveCtx,
+          result.replayed,
+          inTx,
+        );
+        return result;
+      };
+      return openTx
+        ? await this.kernel.withTx(() => runInPhase(true))
+        : await runInPhase(this.kernel.tx.isInTransaction());
     };
 
     const auditService = this.deps.auditService;
@@ -797,7 +861,7 @@ class CommandPipelineImpl implements CommandPipeline {
           return collected;
         });
       } catch (error) {
-        await this.flushDeferredFailureAudits(principal, deferredFailures, execCtx);
+        await this.handleGroupTxFailure(principal, entries, deferredFailures, execCtx);
         throw error;
       } finally {
         for (const entry of entries) {
@@ -898,7 +962,7 @@ class CommandPipelineImpl implements CommandPipeline {
             }),
           );
         } catch (error) {
-          await this.flushDeferredFailureAudits(principal, deferredFailures, execCtx);
+          await this.handleGroupTxFailure(principal, preparedChunk, deferredFailures, execCtx);
           throw error;
         } finally {
           for (const entry of preparedChunk) {

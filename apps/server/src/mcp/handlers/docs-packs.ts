@@ -1,4 +1,11 @@
-import { extractPendingBlocks, InkadeError } from "@inkade/core";
+import {
+  extractPendingBlocks,
+  InkadeError,
+  type InkadeToolArgsMap,
+  type InkadeToolOutputMap,
+} from "@inkade/core";
+import type { ExecutionContext } from "../../application/execution-context.ts";
+import type { Principal } from "../../types.ts";
 import {
   annotateHitsWithTrust,
   buildUntrustedDataNotice,
@@ -42,6 +49,67 @@ export type DocsPacksToolNames =
   | "get_context_pack"
   | "list_templates"
   | "create_from_template";
+
+type ClipIngestInput = Parameters<
+  McpToolExecutionDeps["services"]["clipper"]["prepareClipIngest"]
+>[1];
+type PreparedClipPayload = Awaited<
+  ReturnType<McpToolExecutionDeps["services"]["clipper"]["prepareClipIngest"]>
+>;
+
+export interface PreparedMcpClipUrl {
+  readonly input: ClipIngestInput;
+  readonly prepared: PreparedClipPayload;
+}
+
+/**
+ * Lock-free `prepareClipIngest` + transactional `commitClipIngest` split for MCP `clip_url`.
+ * `CommandPipeline` runs `prepare` outside SQLite's write lock and `commit` inside `kernel.withTx`
+ * alongside the principal audit row.
+ */
+export function createClipUrlSplitHandler(deps: McpToolExecutionDeps): {
+  readonly prepare: (
+    principal: Principal,
+    args: InkadeToolArgsMap["clip_url"],
+    ctx: ExecutionContext,
+  ) => Promise<PreparedMcpClipUrl>;
+  readonly commit: (
+    principal: Principal,
+    args: InkadeToolArgsMap["clip_url"],
+    prepared: PreparedMcpClipUrl,
+    ctx: ExecutionContext,
+  ) => Promise<InkadeToolOutputMap["clip_url"]>;
+} {
+  const { services } = deps;
+  return {
+    prepare: async (principal, args, ctx) => {
+      const resolvedSpaceId = args.spaceId
+        ? await resolveSpaceRefForMcp(services, principal, args.spaceId)
+        : undefined;
+      if (resolvedSpaceId && ctx.auditSink) {
+        ctx.auditSink.spaceId = resolvedSpaceId;
+      }
+      const input: ClipIngestInput = {
+        url: args.url,
+        spaceId: resolvedSpaceId,
+        tags: [...args.tags],
+        title: args.title,
+        mirrorImages: args.mirrorImages,
+        saveHtmlSnapshot: args.saveHtmlSnapshot,
+      };
+      const prepared = await services.clipper.prepareClipIngest(principal, input);
+      return { input, prepared };
+    },
+    commit: async (principal, _args, { input, prepared }, ctx) => {
+      const result = await services.clipper.commitClipIngest(principal, input, prepared, ctx);
+      stampAuditSinkDocument(ctx, result.document);
+      return {
+        document: projectDocumentReceiptForMcp(result.document),
+        mirroredImages: result.mirroredImages,
+      };
+    },
+  };
+}
 
 export function createDocsPacksHandlers(
   deps: McpToolExecutionDeps,
