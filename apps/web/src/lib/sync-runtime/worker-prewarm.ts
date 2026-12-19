@@ -24,7 +24,7 @@ function terminateHandleSafely(handle: PrewarmedSyncSqliteWorkerHandle): void {
 }
 
 function createDefaultSyncSqliteWorkerHandle(): PrewarmedSyncSqliteWorkerHandle {
-  const worker = new window.Worker(new URL("../sync-sqlite.worker.ts", import.meta.url), {
+  const worker = new Worker(new URL("../sync-sqlite.worker.ts", import.meta.url), {
     type: "module",
     name: "inkade-sqlite-prewarm",
   });

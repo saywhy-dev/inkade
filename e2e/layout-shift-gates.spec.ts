@@ -227,12 +227,14 @@ test.describe("Zero-CLS Document Canvas & Async Block Stability (Wave 3)", () =>
       });
     }, docB.id);
 
-    const docBLink = page.locator(`[data-wikilink="CLS Unbound Doc B ${suffix}"]`).first();
+    const docBLink = page
+      .locator(`[data-wikilink="CLS Unbound Doc B ${suffix}"], [data-target="CLS Unbound Doc B ${suffix}"]`)
+      .first();
     await expect(docBLink).toBeVisible();
     await docBLink.click();
     const canvasB = page.locator('[data-slot="document-canvas"]').first();
     await expect(canvasB).toBeVisible();
-    await expect(page.getByText(`CLS Unbound Doc B ${suffix}`).first()).toBeVisible();
+    await expect(page.getByTestId("document-hero").getByText(`CLS Unbound Doc B ${suffix}`).first()).toBeVisible();
     await expect(canvasB).toHaveAttribute("data-has-margin-rail", "false");
     await waitForTwoFrames(page);
 
@@ -249,7 +251,9 @@ test.describe("Zero-CLS Document Canvas & Async Block Stability (Wave 3)", () =>
 
     // 3. Cached client-side re-entry to Doc A
     await resetClsEntries(page);
-    const docALink = page.locator(`[data-wikilink="CLS Bound Doc A ${suffix}"]`).first();
+    const docALink = page
+      .locator(`[data-wikilink="CLS Bound Doc A ${suffix}"], [data-target="CLS Bound Doc A ${suffix}"]`)
+      .first();
     await expect(docALink).toBeVisible();
     await docALink.click();
     await expect(canvasA).toBeVisible();

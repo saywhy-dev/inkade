@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import {
@@ -342,6 +342,20 @@ export function auditWebBundleBudget(
   checkThresholdMetric("sw.js precache entry count", "", swPrecacheEntries.length, budget.maxSwPrecacheEntries, budget.advisorySwPrecacheEntries, warnings, violations);
   checkThresholdMetric("sw.js precache raw size", "B", totalSwPrecacheRawBytes, budget.maxSwPrecacheRawBytes, budget.advisorySwPrecacheRawBytes, warnings, violations);
   checkThresholdMetric("sw.js precache gzip size", "B", totalSwPrecacheGzipBytes, budget.maxSwPrecacheGzipBytes, budget.advisorySwPrecacheGzipBytes, warnings, violations);
+
+  // Guard against uncompiled TypeScript workers inlined as `data:video/mp2t` (blocked by CSP worker-src).
+  const assetsDir = join(resolvedDist, "assets");
+  if (existsSync(assetsDir)) {
+    for (const file of readdirSync(assetsDir)) {
+      if (!file.endsWith(".js") && !file.endsWith(".mjs")) continue;
+      const content = readFileSync(join(assetsDir, file), "utf8");
+      if (content.includes("data:video/mp2t;base64,")) {
+        violations.push(
+          `Raw TypeScript asset inlined as data:video/mp2t in assets/${file} (use static \`new Worker(new URL(...))\` so Vite emits a CSP-safe chunk).`,
+        );
+      }
+    }
+  }
 
   return {
     ok: violations.length === 0,

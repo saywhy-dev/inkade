@@ -489,7 +489,9 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
 
       // 2. Hero Metadata Persistence + Orthogonal 4-Tab Inspector Gate
       const tagPatch = page.waitForResponse(
-        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
+        (res) =>
+          (res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST"),
       );
       await metaStrip.getByTestId("doc-meta-add-tag-btn").click();
       const tagInput = page.getByTestId("doc-meta-tag-input");
@@ -500,7 +502,9 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await expect(metaStrip.getByTestId("doc-meta-tags").getByText("v82persisted")).toBeVisible();
 
       const propPatch = page.waitForResponse(
-        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
+        (res) =>
+          (res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST"),
       );
       await metaStrip.getByTestId("doc-meta-props-toggle").click();
       const propsAddForm = hero.getByTestId("doc-props-add-form");
