@@ -290,6 +290,15 @@ export async function renderMobileScreen(
       return origEnqueueMutationWithProjection(input);
     };
 
+    const enqueueGroup = engine.enqueueMutationGroupWithProjection.bind(engine);
+    engine.enqueueMutationGroupWithProjection = async (input) => {
+      const result = await enqueueGroup(input);
+      if (input.atomicity === "outline_sequence") {
+        for (const record of result.records) applySyncOpToSeedState(seedState, record.op);
+      }
+      return result;
+    };
+
     const root = createRoot(domSession.container);
     act(() => {
       root.render(

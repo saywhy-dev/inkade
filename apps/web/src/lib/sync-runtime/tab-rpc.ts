@@ -324,6 +324,7 @@ function parseMutationBatchAtomicity(
   groupId: string | undefined,
   label: string,
 ): MutationBatchAtomicity {
+  if (value === "outline_sequence" && groupId === undefined) return value;
   if (value !== "atomic" && value !== "independent") {
     throw new Error(`Invalid ${label} RPC payload: missing or invalid atomicity`);
   }
@@ -372,6 +373,9 @@ function parseGroupEnqueuePayload(payload: unknown): ParsedEnqueueGroupPayload {
     groupId,
     "sync.enqueue_mutation_group",
   );
+  if (atomicity === "outline_sequence" && payload.ops.length === 0) {
+    throw new Error("Invalid outline sequence: missing operations");
+  }
   return {
     clientId: payload.clientId,
     ops: payload.ops.map((item) => parseSyncMutationOp(item)),

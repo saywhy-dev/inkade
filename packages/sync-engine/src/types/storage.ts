@@ -254,7 +254,7 @@ export type RunAtomicWriteTxFn = <T>(
   fn: (tx: AtomicSyncWriteTxContext) => Promise<T>,
 ) => Promise<T>;
 
-export type MutationBatchAtomicity = "atomic" | "independent";
+export type MutationBatchAtomicity = "atomic" | "independent" | "outline_sequence";
 
 export interface EnqueueWithProjectionResult {
   readonly record: OutboxMutationRecord;
@@ -380,6 +380,8 @@ export interface SqliteIntegrityCheckResult {
 }
 
 export interface OutboxTxContext {
+  /** Allocate each final envelope inside the current write transaction, never via a nested BEGIN. */
+  nextClientSeq(): Promise<number>;
   getAllMutations(): Promise<OutboxMutationRecord[]>;
   putMutation(record: OutboxMutationRecord): Promise<void>;
   deleteMutation(mutationId: string): Promise<void>;

@@ -1579,6 +1579,59 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     const replicaDaily = await readReplicaDailyOutline(replicaStore, "2026-12-07");
     expect(replicaDaily?.nodes).toHaveLength(4);
 
+    // A single paste spans two wire mutations but projects one coherent tree.
+    await act(async () => {
+      const result = await api.outlineBatch.mutateAsync({
+        documentId: dailyDocId,
+        operations: [
+          { op: "create", tempId: "paste_root", contentMarkdown: "first" },
+          ...Array.from({ length: 498 }, (_, i) => ({
+            op: "create" as const, tempId: "row_" + i, parentNodeId: "paste_root", contentMarkdown: String(i),
+          })),
+          { op: "update", nodeId: asOutlineNodeId("paste_root"), contentMarkdown: "second" },
+          { op: "update", nodeId: asOutlineNodeId("paste_root"), contentMarkdown: "third" },
+          { op: "create", parentNodeId: "paste_root", afterNodeId: "row_497", contentMarkdown: "tail" },
+        ],
+      });
+      const root = expectDefined(result.tempIdMap.paste_root, "paste_root");
+      expect(result.mutationIds).toHaveLength(2);
+      const rows = await Promise.all(result.mutationIds.map((id) => outboxStore.getMutation(id)));
+      const first = rows[0]?.op;
+      const rest = rows[1]?.op;
+      if (first?.op !== "outline.batch" || rest?.op !== "outline.batch") throw new Error("Missing paste pages");
+      expect(first.operations).toHaveLength(500);
+      expect(rest.operations).toHaveLength(2);
+      expect(rows[1]?.dependsOn).toContain(rows[0]?.mutationId);
+      expect(rest.operations[0]).toMatchObject({ nodeId: root, baseFields: { contentMarkdown: "second" } });
+      expect(rest.operations[1]).toMatchObject({ parentNodeId: root, afterNodeId: result.tempIdMap.row_497 });
+      expect(result.nodes.find((n) => n.id === root)?.contentMarkdown).toBe("third");
+      expect((await replicaStore.getEntity("outline_node", root))?.data).toMatchObject({ contentMarkdown: "third" });
+    });
+
+    await act(async () => {
+      const nodeId = asOutlineNodeId("nod_paste_boundary");
+      const prior = await outboxStore.listMutations();
+      const initial = queryClient.getQueryData(inkadeQueryKeys.outlineNodes(dailyDocId));
+      const prefix = [
+        { op: "create" as const, id: nodeId, contentMarkdown: "before" },
+        ...Array.from({ length: 499 }, () => ({ op: "update" as const, nodeId, checked: true })),
+      ];
+      const invalid = await api.outlineBatch.mutateAsync({
+        documentId: dailyDocId,
+        operations: [...prefix, { op: "update", nodeId, noteMarkdown: "界".repeat(1_100_000) }],
+      }).then(() => null, (err: unknown) => err);
+      expect(invalid).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
+      expect(await outboxStore.listMutations()).toEqual(prior);
+      expect(await replicaStore.getEntity("outline_node", nodeId)).toBeNull();
+      expect(queryClient.getQueryData(inkadeQueryKeys.outlineNodes(dailyDocId))).toBe(initial);
+      const valid = await api.outlineBatch.mutateAsync({
+        documentId: dailyDocId,
+        operations: [...prefix, { op: "update", nodeId, contentMarkdown: "after" }],
+      });
+      expect(valid.mutationIds).toHaveLength(2);
+      expect(valid.nodes.find((n) => n.id === nodeId)).toMatchObject({ contentMarkdown: "after", checked: true });
+    });
+
     // 9. Trash and restore document + verify filter parity (trashed: false vs trashed: true & pinned)
     await act(async () => {
       await api.trashRestore.mutateAsync({ documentId: articleDocId, action: "trash" });

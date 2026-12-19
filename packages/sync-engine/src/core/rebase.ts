@@ -271,6 +271,7 @@ function createCachedOutboxTx(tx: OutboxTxContext, initialAll: readonly OutboxMu
   };
 
   const proxy: OutboxTxContext = {
+    nextClientSeq: () => tx.nextClientSeq(),
     getAllMutations: () => Promise.resolve(getAll()),
     putMutation: async (record) => {
       pendingDeletes.delete(record.mutationId);

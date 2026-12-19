@@ -1212,6 +1212,18 @@ describe("engine-drafts boundaries", () => {
       },
     });
     expect(withProj.appliedEntities).toHaveLength(1);
+    const beforeInvalid = atomicTxCalls;
+    for (const invalid of [
+      { ops: [] },
+      { ops: [{ op: "outline.batch" as const, entityId: docProjId, operations: [] }], groupId: "atomic" },
+    ]) {
+      const err = await engine.enqueueMutationGroupWithProjection({
+        ...invalid, atomicity: "outline_sequence", projection: { deletes: [{ entityType: "document", entityId: docProjId }] },
+      }).then(() => null, (reason: unknown) => reason);
+      expect(err).toBeInstanceOf(Error);
+      expect(atomicTxCalls).toBe(beforeInvalid);
+      expect(await replica.getEntity("document", docProjId)).not.toBeNull();
+    }
     const emptyGrp = await engine.enqueueMutationGroupWithProjection({ ops: [] });
     expect(emptyGrp.records).toEqual([]);
     const grpProjOnly = await engine.enqueueMutationGroupWithProjection({

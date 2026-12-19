@@ -1,7 +1,11 @@
 import {
   assertValidSyncGroupId,
   isPlainRecord,
+  SYNC_JSON_BODY_MAX_BYTES,
+  syncMutationEnvelopeSchema,
   syncMutationOpSchema,
+  utf8ByteLength,
+  type OutlineBatchOp,
   type SyncMutationOp,
 } from "@inkade/core";
 import type {
@@ -27,7 +31,7 @@ import {
 } from "./compactor-merge.ts";
 import { deriveMutationDependencies } from "./dependency-graph.ts";
 import { SyncEngineOperationError } from "./engine-helpers.ts";
-import { derivePartitionKey, evaluatePushUnitFeasibility } from "./partitioner.ts";
+import { derivePartitionKey, evaluatePushUnitFeasibility, toSyncMutationEnvelope } from "./partitioner.ts";
 
 export interface EnqueueWithCompactionInput {
   readonly clientId: string;
@@ -475,11 +479,92 @@ export async function enqueueWithCompaction(
   });
 }
 
+/** Only a lower bound: do not serialize a whole huge paste when finding the first prefix. */
+function outlinePrefixEnd(page: OutlineBatchOp, start: number): number {
+  let bytes = 0;
+  let end = start;
+  for (; end < page.operations.length; end += 1) {
+    bytes += utf8ByteLength(JSON.stringify(page.operations[end]));
+    if (bytes > SYNC_JSON_BODY_MAX_BYTES) break;
+  }
+  return end;
+}
+
+function fitOutlinePrefix(
+  page: OutlineBatchOp,
+  start: number,
+  envelope: OutboxMutationRecord,
+  existing: readonly OutboxMutationRecord[],
+): OutboxMutationRecord & { readonly op: OutlineBatchOp } {
+  // Most pages fit on the first try. Only bisect when the actual envelope (including
+  // escaped aliases and dependencies) or dependency count rules out that prefix.
+  let high = outlinePrefixEnd(page, start);
+  let low = start + 1;
+  let end = high;
+  let best: (OutboxMutationRecord & { readonly op: OutlineBatchOp }) | undefined;
+  while (low <= high) {
+    const op = { ...page, operations: page.operations.slice(start, end) };
+    const dependsOn = mergeDependsOn(envelope.dependsOn, deriveMutationDependencies(op, existing));
+    const candidate = { ...envelope, op, dependsOn };
+    if (evaluatePushUnitFeasibility([candidate]).ok &&
+        syncMutationEnvelopeSchema.safeParse(toSyncMutationEnvelope(candidate)).success) {
+      best = candidate;
+      low = end + 1;
+    } else {
+      high = end - 1;
+    }
+    end = Math.floor((low + high) / 2);
+  }
+  if (!best) throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", "Outline operation cannot fit a single sync envelope");
+  return best;
+}
+
+async function planOutlineSequence(
+  tx: OutboxTxContext,
+  input: EnqueueGroupWithCompactionInput,
+  existing: readonly OutboxMutationRecord[],
+  aliases: ReadonlyMap<string, string>,
+): Promise<OutboxMutationRecord[]> {
+  const records: OutboxMutationRecord[] = [];
+  const previousWrites = new Set<string>();
+  let first: OutlineBatchOp | undefined;
+  for (const raw of input.ops) {
+    const page = rewriteOpWithAliases(raw, aliases);
+    if (page.op !== "outline.batch" || (first && (page.entityId !== first.entityId || page.dailyDate !== first.dailyDate))) {
+      throw new Error("An outline sequence must target one document");
+    }
+    if (!first) first = page;
+    for (let start = 0; start < page.operations.length;) {
+      const predecessor = records.at(-1);
+      const envelope = buildPendingOutboxRecord({
+        clientId: input.clientId,
+        clientSeq: await tx.nextClientSeq(),
+        partitionKey: derivePartitionKey(page),
+        dependsOn: predecessor ? [predecessor.mutationId] : [],
+        nowIso: input.nowIso,
+        op: page,
+      });
+      // The predecessor transitively covers all earlier pages, including node creates.
+      const record = fitOutlinePrefix(page, start, envelope, existing);
+      if (record.op.operations.some((item) => item.op === "delete" && previousWrites.has(item.nodeId))) {
+        throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", "Cannot split an outline delete from its prior edit");
+      }
+      for (const item of record.op.operations) {
+        const id = item.op === "create" ? item.id : item.nodeId;
+        if (id) previousWrites.add(id);
+      }
+      records.push(record);
+      start += record.op.operations.length;
+    }
+  }
+  return records;
+}
+
 /**
  * Atomically enqueues a batch of mutations in a single outbox transaction.
  * When `atomicity` is `"atomic"` (default), all ops share one `groupId` and are validated as a
  * single un-splittable push unit (including any pre-existing members sharing `groupId`).
- * When `atomicity` is `"independent"`, each op is queued without a `groupId` and validated solo.
+ * Independent operations settle separately; outline sequences additionally chain their pages.
  * Rejects the entire batch atomically (zero partial rows persisted) on validation or budget overflow.
  */
 export async function enqueueGroupWithCompaction(
@@ -487,6 +572,9 @@ export async function enqueueGroupWithCompaction(
   input: EnqueueGroupWithCompactionInput,
 ): Promise<OutboxMutationRecord[]> {
   const atomicity: MutationBatchAtomicity = input.atomicity ?? "atomic";
+  if (atomicity === "outline_sequence" && (input.groupId !== undefined || !input.ops.length)) {
+    throw new Error("An outline sequence needs operations and cannot specify a groupId");
+  }
   if (atomicity === "independent" && input.groupId !== undefined) {
     throw new Error("Independent mutation batch cannot specify a groupId");
   }
@@ -497,25 +585,22 @@ export async function enqueueGroupWithCompaction(
   }
   const groupId = atomicity === "atomic" ? (input.groupId ?? createDeterministicGroupId()) : undefined;
   const aliases = buildAliasMap(await outbox.listAliases());
-  const allocatedSeqs: number[] = [];
-  for (let i = 0; i < input.ops.length; i += 1) {
-    allocatedSeqs.push(await outbox.nextClientSeq());
-  }
-
   return outbox.runAtomicOutboxTx(async (tx) => {
     const existing = (await tx.getAllMutations()).sort((a, b) => a.clientSeq - b.clientSeq);
+    if (atomicity === "outline_sequence") {
+      const pages = await planOutlineSequence(tx, input, existing, aliases);
+      for (const page of pages) await tx.putMutation(page);
+      return pages;
+    }
     const working = [...existing];
     const created: OutboxMutationRecord[] = [];
 
-    for (let i = 0; i < input.ops.length; i += 1) {
-      const rawOp = input.ops[i];
-      const seq = allocatedSeqs[i];
-      if (!rawOp || seq === undefined) continue;
+    for (const rawOp of input.ops) {
       const rewrittenOp = rewriteOpWithAliases(rawOp, aliases);
       const partitionKey = derivePartitionKey(rewrittenOp);
       const record = buildPendingOutboxRecord({
         clientId: input.clientId,
-        clientSeq: seq,
+        clientSeq: await tx.nextClientSeq(),
         partitionKey,
         dependsOn: deriveMutationDependencies(rewrittenOp, working),
         op: rewrittenOp,

@@ -111,6 +111,9 @@ export async function enqueueMutationGroupWithProjectionForContext(
   input: EnqueueMutationGroupWithProjectionInput,
 ): Promise<EnqueueGroupWithProjectionResult> {
   const atomicity = input.atomicity ?? "atomic";
+  if (atomicity === "outline_sequence" && (input.ops.length === 0 || input.groupId !== undefined)) {
+    throw new Error("An outline sequence needs operations and cannot specify a groupId");
+  }
   if (atomicity === "independent" && input.groupId !== undefined) {
     throw new Error("Independent mutation batch cannot specify a groupId");
   }

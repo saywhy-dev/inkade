@@ -445,7 +445,10 @@ function isDocumentVersionMutatingOp(op: SyncMutationOp): boolean {
 }
 
 function isOptimisticLockedDocOp(op: SyncMutationOp): boolean {
+  // Success of an earlier outline page in this partition must be observed before
+  // a continuation is sent. Different units of one POST can fail independently.
   return (
+    op.op === "outline.batch" ||
     op.op === "prose.patch" ||
     (op.op === "object.patch" &&
       op.entityType === "document" &&

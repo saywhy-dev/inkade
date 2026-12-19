@@ -66,6 +66,7 @@ export interface SqliteOutboxStoreOptions {
 
 function createSqliteOutboxTxContext(executorTx: SqliteExecutor): OutboxTxContext {
   return {
+    nextClientSeq: () => nextClientSeqSql(executorTx),
     getAllMutations: async () => {
       const rows = await executorTx.all<OutboxMutationRow>(
         `SELECT ${SELECT_OUTBOX_MUTATION_COLUMNS}

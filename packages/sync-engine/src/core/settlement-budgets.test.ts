@@ -22,7 +22,7 @@ import { markBatchInFlight, matchesFrozenMutationRecord } from "./engine-push-wi
 import { EngineTimerController } from "./engine-timers.ts";
 import { MemoryOutboxStore } from "./memory-outbox-store.ts";
 import { MemoryReplicaStore } from "./memory-replica-store.ts";
-import { derivePartitionKey, evaluatePushUnitFeasibility, findOversizedPushUnit, packPushBatch } from "./partitioner.ts";
+import { derivePartitionKey, evaluatePushBatchFeasibility, evaluatePushUnitFeasibility, findOversizedPushUnit, packPushBatch } from "./partitioner.ts";
 
 const SPC = asSpaceId("spc_settle");
 const DOC_A = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
@@ -315,6 +315,61 @@ describe("A2a sync settlement & budget invariants", () => {
         .then(() => null, (err: unknown) => err);
       expect(schema501Err).toBeInstanceOf(Error);
       expect((await outbox.listMutations()).length).toBe(100);
+    } finally {
+      await engine.stop();
+    }
+  });
+
+  test("an outline sequence waits for ACK and retains its blocked suffix while inbox syncs", async () => {
+    const outbox = new MemoryOutboxStore("outline_sequence");
+    const replica = new MemoryReplicaStore("outline_sequence");
+    await replica.putMeta(makeReadyMeta());
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      namespace: "outline_sequence", outboxStore: outbox, replicaStore: replica, initialOnline: false,
+      transport: makeTransport({
+        push: (req) => {
+          pushed.push(...req.mutations.map((m) => m.mutationId));
+          return Promise.resolve({
+            protocolVersion: 3, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: "ep_settle", serverCurrentSeq: 3,
+            results: req.mutations.map((m) => m.op.op === "outline.batch"
+              ? { mutationId: m.mutationId, status: "rejected" as const, errorCode: "VALIDATION_ERROR", errorMessage: "bad edit" }
+              : { mutationId: m.mutationId, status: "applied" as const, newVersion: 2 }),
+          });
+        },
+      }),
+    });
+    await engine.start();
+    try {
+      const { records } = await engine.enqueueMutationGroupWithProjection({
+        atomicity: "outline_sequence",
+        ops: [1, 2, 3].map((n) => ({
+          op: "outline.batch", entityId: DOC_A,
+          operations: [{ op: "update", nodeId: asOutlineNodeId("nod_same"), contentMarkdown: String(n) }],
+        })),
+      });
+      const [first, second, third] = records;
+      if (!first || !second || !third) throw new Error("Missing outline records");
+      expect(second.dependsOn).toEqual([first.mutationId]);
+      expect(third.dependsOn).toEqual([second.mutationId]);
+      expect(packPushBatch(records, { now: 10 })).toEqual([first]);
+      const creation = makeRecord("doc_create", 1, {
+        op: "object.upsert", entityType: "document", entityId: DOC_A,
+        payload: { spaceId: SPC, kind: "outline", title: "New", contentMarkdown: "" },
+      });
+      const page = { ...first, clientSeq: 2, dependsOn: [creation.mutationId] };
+      expect(packPushBatch([creation, page], { now: 10 })).toEqual([creation, page]);
+      const free = await engine.enqueueMutation({
+        op: "object.patch", entityType: "task", entityId: asTaskId("tsk_inbox"), patch: { title: "inbox" },
+      });
+      engine.setOnline(true);
+      await engine.syncNow();
+      expect(pushed.sort()).toEqual([free.mutationId, first.mutationId].sort());
+      expect((await outbox.listDeadLetters()).map((item) => item.mutationId)).toEqual([first.mutationId]);
+      for (const item of [second, third]) {
+        expect(await outbox.getMutation(item.mutationId)).toMatchObject({ status: "blocked_by_dependency", op: item.op });
+      }
     } finally {
       await engine.stop();
     }
@@ -777,6 +832,11 @@ describe("A2a sync settlement & budget invariants", () => {
       op: "object.upsert", entityType: "document", entityId: asDocumentId(`doc_gb_${i}`),
       payload: { spaceId: SPC, kind: "article", title: "B", contentMarkdown: bodyB },
     }, { groupId: "grp_legal_b" }));
+    // The same two sets become unsendable as one semantic unit, even with only two distinct blobs.
+    const oneGroup = [...grpA, ...grpB].map((row) => ({ ...row, groupId: "one_atomic_group" }));
+    expect(evaluatePushBatchFeasibility(oneGroup)).toMatchObject({ ok: false, reason: "group_expanded_bytes_exceeded" });
+    expect(packPushBatch(oneGroup, { now: 5_000 })).toEqual([]);
+    expect(evaluatePushBatchFeasibility([...grpA, ...grpB]).ok).toBe(true);
     for (const row of [...grpA, ...grpB]) await twoOutbox.enqueue(row);
     const sentTwo: string[] = [];
     const baseControl = makeTransport();

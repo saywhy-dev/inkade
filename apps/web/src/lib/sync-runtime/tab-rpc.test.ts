@@ -340,6 +340,23 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
     expect(independentBatch.records).toHaveLength(2);
     expect(independentBatch.records.filter((r) => r.groupId)).toHaveLength(0);
 
+    const outlineDoc = asDocumentId("doc_ordered");
+    await executeDefaultWebTabRpcMutationInTx(exec, {
+      kind: "rpc_mutation_request", requestId: "req_outline", sessionGeneration: 1,
+      op: "sync.enqueue_group_with_projection", sentAtMs: Date.now(), senderTabId: "tab_ok",
+      payload: {
+        clientId: "cli_1", atomicity: "outline_sequence", nowIso: new Date().toISOString(), nowMs: Date.now(),
+        ops: ["nod_first", "nod_second"].map((id) => ({
+          op: "outline.batch", entityId: outlineDoc, operations: [{ op: "create", id, contentMarkdown: id }],
+        })),
+      },
+    });
+    const outline = (await new SqliteOutboxStore(exec).listMutations()).filter((m) => m.op.op === "outline.batch");
+    expect(outline).toHaveLength(2);
+    if (!outline[0]) throw new Error("Missing first RPC page");
+    expect(outline[1]?.dependsOn).toEqual([outline[0].mutationId]);
+    expect(outline[1]?.groupId).toBeUndefined();
+
     const badOutboxRecords: unknown[] = [
       {
         mutationId: "mut_bad_op",
