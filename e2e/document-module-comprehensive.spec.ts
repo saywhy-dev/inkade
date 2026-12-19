@@ -589,10 +589,13 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await page.goto(`/docs/${targetId}`);
 
     // Switch to Reader mode -> verify ==highlight== & both same-paragraph highlights render
-    // (Linear-aligned header keeps only Share / Diff / `⋯`: the reading lock lives in `⋯`)
+    // (reading lock moved from the `⋯` menu into Cmd+K command palette)
     const enterReadingMode = async (): Promise<void> => {
-      await page.getByRole("button", { name: "更多文档操作" }).click();
-      await page.getByRole("menuitem", { name: "阅读批注" }).click();
+      await expect(page.getByRole("button", { name: "更多文档操作" })).toBeVisible();
+      await page.keyboard.press(`${MOD_KEY}+k`);
+      const cmdInput = page.getByPlaceholder("搜索文档、大纲节点，或运行快捷命令…");
+      await cmdInput.fill("阅读批注");
+      await page.getByRole("option", { name: /阅读批注/ }).first().click();
     };
     await enterReadingMode();
     const prose = page.locator(".inkade-prose");

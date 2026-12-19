@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 export interface UseEditorMarginaliaAnchorsOptions {
   readonly editing: boolean;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
+  readonly editorHostEl?: HTMLDivElement | null | undefined;
   readonly activeComments: readonly EntityCommentRecord[];
   readonly docId?: DocumentId | undefined;
   readonly draftMarkdown: string;
@@ -35,6 +36,7 @@ function measureCommentAnchors(container: HTMLDivElement): MarginaliaAnchorPosit
 export function useEditorMarginaliaAnchors({
   editing,
   editorHostRef,
+  editorHostEl,
   activeComments,
   docId,
   draftMarkdown,
@@ -48,12 +50,12 @@ export function useEditorMarginaliaAnchors({
       setEditorAnchorPositions([]);
       return;
     }
-    const host = editorHostRef.current;
+    const host = editorHostEl ?? editorHostRef.current;
     if (!host) return;
 
     let rafId = 0;
     const measure = (): void => {
-      const container = editorHostRef.current;
+      const container = editorHostEl ?? editorHostRef.current;
       if (!container) return;
       const next = measureCommentAnchors(container);
       setEditorAnchorPositions((prev) => {
@@ -88,7 +90,7 @@ export function useEditorMarginaliaAnchors({
       ro?.disconnect();
       mo?.disconnect();
     };
-  }, [activeComments, docId, draftMarkdown, editing, editorHostRef, readerFont, readerMeasure]);
+  }, [activeComments, docId, draftMarkdown, editing, editorHostEl, editorHostRef, readerFont, readerMeasure]);
 
   return editorAnchorPositions;
 }

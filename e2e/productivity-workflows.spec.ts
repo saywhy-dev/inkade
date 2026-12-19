@@ -96,8 +96,8 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     const shortcutsSearch = shortcutsDrawer.getByPlaceholder("搜索快捷键或功能…");
     await expect(shortcutsSearch).toBeFocused();
     await expect(shortcutsDrawer.getByText("打开全局命令与检索面板")).toBeVisible();
-    await page.keyboard.type("Snooze");
-    await expect(shortcutsSearch).toHaveValue("Snooze");
+    await page.keyboard.type("暂缓");
+    await expect(shortcutsSearch).toHaveValue("暂缓");
     await expect(shortcutsDrawer.getByText("暂缓当前条目")).toBeVisible();
     await expect(shortcutsDrawer.getByText("打开全局命令与检索面板")).toHaveCount(0);
     await page.keyboard.press("Escape");

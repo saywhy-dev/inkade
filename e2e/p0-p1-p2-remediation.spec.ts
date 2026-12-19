@@ -3,6 +3,7 @@ import {
   apiJson,
   expect,
   getTodayLocalDate,
+  MOD_KEY,
   shiftDateString,
   test,
   uniqueSuffix,
@@ -149,7 +150,10 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
 
     // Immediately click root breadcrumb before 350ms debounce completes
     const batchFlushPromise = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST",
+      (res) =>
+        ((res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.status() === 200,
     );
     await breadcrumbNav.getByRole("button").first().click();
     const batchFlushRes = await batchFlushPromise;
@@ -232,7 +236,10 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     await expect(outliner).toContainText(textExtAboveB);
 
     const menuBatchPromise = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST",
+      (res) =>
+        ((res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.status() === 200,
     );
     await nodeMenu.getByRole("menuitem", { name: /切换待办/ }).click();
     expect((await menuBatchPromise).status()).toBe(200);
@@ -268,7 +275,10 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     await expect(outliner).toBeFocused();
 
     const pasteBatchPromise = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST",
+      (res) =>
+        ((res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.status() === 200,
     );
     await outliner.evaluate((el, md) => {
       const dt = new DataTransfer();
@@ -395,9 +405,11 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     expect((await initialSavePromise).status()).toBe(200);
     await expect(page.getByTestId("document-autosave-status")).toContainText(/已保存|已自动保存/);
 
-    // 2a. Switch to Reader mode -> verify .inkade-prose renders interactive <details>, code mask, columns & hr
-    await page.getByRole("button", { name: "更多文档操作" }).click();
-    await page.getByRole("menuitem", { name: "阅读批注" }).click();
+    // 2a. Switch to Reader mode via Cmd+K -> verify .inkade-prose renders interactive <details>, code mask, columns & hr
+    await page.keyboard.press(`${MOD_KEY}+k`);
+    const cmdInput = page.getByPlaceholder("搜索文档、大纲节点，或运行快捷命令…");
+    await cmdInput.fill("阅读批注");
+    await page.getByRole("option", { name: /阅读批注/ }).first().click();
     const prose = page.locator(".inkade-prose");
     await expect(prose).toBeVisible();
     await expect(prose.locator("hr").first()).toBeVisible();

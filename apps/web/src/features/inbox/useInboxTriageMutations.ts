@@ -5,6 +5,10 @@ import { useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import type React from "react";
 import { createElement, useCallback } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import {
+  getFollowUpMetaMutationId,
+  recordFollowUpMetaMutation,
+} from "../shared/mutation-helpers.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import { getBindingDocumentId, getConflictDocumentId } from "./inbox-binding-helpers.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
@@ -209,6 +213,7 @@ function useInboxMoveAndArchiveMutations(ctx: InboxTriageMutationsOptions, helpe
 function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
   const { t } = useInkadeTranslation();
   const syncCtx = useOptionalSyncEngine();
+  const queryClient = useQueryClient();
   const patchDocMeta = useLocalFirstPatchDocumentMeta();
 
   const snoozeItemBase = useInkadeMutation<
@@ -228,11 +233,18 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
         let nextExpectedVersion: number | undefined;
         let followUpMutationId: string | null = null;
         if (isDocBackedInboxItem(v.item)) {
+          const prevFollowUpId = getFollowUpMetaMutationId(
+            queryClient,
+            v.item.doc.id,
+            v.item.doc.version,
+          );
           const res = await patchDocMeta.mutateAsync({
             documentId: v.item.doc.id,
             triagePatch: { snoozedUntil: v.untilIso },
             expectedVersion: v.item.doc.version,
+            ...(prevFollowUpId ? { followUpMutationId: prevFollowUpId } : {}),
           });
+          recordFollowUpMetaMutation(queryClient, v.item.doc.id, v.item.doc.version, res);
           nextExpectedVersion = res.document?.version ?? v.item.doc.version;
           followUpMutationId = res.mutationId;
         } else {
@@ -256,12 +268,18 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
           toastTitle,
           async () => {
             if (isDocBackedInboxItem(item)) {
-              await patchDocMeta.mutateAsync({
+              const undoRes = await patchDocMeta.mutateAsync({
                 documentId: item.doc.id,
                 triagePatch: { snoozedUntil: prevSnoozedUntil },
                 expectedVersion: nextExpectedVersion ?? item.doc.version,
                 followUpMutationId,
               });
+              recordFollowUpMetaMutation(
+                queryClient,
+                item.doc.id,
+                nextExpectedVersion ?? item.doc.version,
+                undoRes,
+              );
               if (!syncCtx?.engine) helpers.invalidateAllTriageQueries(item.doc.id);
             } else {
               setBindingInboxSnooze(item.id, prevSnoozedUntil);
@@ -296,11 +314,18 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
       mutationFn: async (client, item) => {
         const nextUnread = !item.unread;
         if (isDocBackedInboxItem(item)) {
-          await patchDocMeta.mutateAsync({
+          const prevFollowUpId = getFollowUpMetaMutationId(
+            queryClient,
+            item.doc.id,
+            item.doc.version,
+          );
+          const res = await patchDocMeta.mutateAsync({
             documentId: item.doc.id,
             triagePatch: { markedUnread: nextUnread },
             expectedVersion: item.doc.version,
+            ...(prevFollowUpId ? { followUpMutationId: prevFollowUpId } : {}),
           });
+          recordFollowUpMetaMutation(queryClient, item.doc.id, item.doc.version, res);
           return { nextUnread, docId: item.doc.id, syncedBinding: false };
         }
         if (item.kind === "briefing_failed") {

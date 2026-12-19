@@ -274,6 +274,15 @@ function DocumentDetailBodyContent({
   const [hoveredCommentId, setHoveredCommentId] = useState<EntityCommentId | null>(null);
   const [marginRailActive, setMarginRailActive] = useState(false);
   const [primedExpiredDocId, setPrimedExpiredDocId] = useState<DocumentId | null>(null);
+  const [promotedDraftSessionKey, setPromotedDraftSessionKey] = useState<string | null>(() =>
+    state.draft.isDraftRoute ? state.stage.editorSessionKey : null,
+  );
+  useLayoutEffect(() => {
+    if (state.draft.isDraftRoute) {
+      setPromotedDraftSessionKey(state.stage.editorSessionKey);
+    }
+  }, [state.draft.isDraftRoute, state.stage.editorSessionKey]);
+  const isPromotedLiveDraft = promotedDraftSessionKey === state.stage.editorSessionKey;
 
   const hasViewFence = useMemo(() => hasInkadeViewFence(doc.contentMarkdown), [doc.contentMarkdown]);
   const waitingComments = Boolean(
@@ -293,7 +302,8 @@ function DocumentDetailBodyContent({
   const waitingSpaceSchema = Boolean(
     state.documentId && !stage.pdfAsset && state.spaceSchemaLoading,
   );
-  const needsReplicaPrime = waitingComments || waitingViewDocs || waitingSpaceSchema;
+  const needsReplicaPrime =
+    !isPromotedLiveDraft && (waitingComments || waitingViewDocs || waitingSpaceSchema);
 
   useEffect(() => {
     if (!needsReplicaPrime || primedExpiredDocId === doc.id) return;

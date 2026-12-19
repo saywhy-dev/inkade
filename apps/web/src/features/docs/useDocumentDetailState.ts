@@ -4,7 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient, useInkadeWhoami, type DocumentMutationAckTracker, type DocumentSyncStatusSnapshot } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES, useSaveFlushHandler } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
@@ -37,11 +37,12 @@ function useDocumentDetailRefs() {
   const outlineEditorRef = useRef<ProseMirrorOutlineEditorHandle>(null);
   const titleRef = useRef<InlineDocumentTitleHandle>(null);
   const editorHostRef = useRef<HTMLDivElement>(null);
+  const [editorHostEl, setEditorHostEl] = useState<HTMLDivElement | null>(null);
   const tocJumpLockUntilRef = useRef<number>(0);
   const activeHeadingStore = useMemo(() => createActiveHeadingStore(), []);
   return {
     primaryScrollRef, primaryContentRef, editorRef, outlineEditorRef,
-    titleRef, editorHostRef, tocJumpLockUntilRef, activeHeadingStore,
+    titleRef, editorHostRef, editorHostEl, setEditorHostEl, tocJumpLockUntilRef, activeHeadingStore,
   };
 }
 
@@ -157,7 +158,7 @@ function useDocumentDetailWorkflowHooks({
     conflict: ui.conflict, syncConflict, setConflict: ui.setConflict, setViewModeOverride: ui.setViewModeOverride,
     setEditorMode: ui.setEditorMode, setFindOpen: ui.setFindOpen, setSelectedReaderQuote: ui.setSelectedReaderQuote,
     setShowAgentDiff: ui.setShowAgentDiff, primaryScrollRef: refs.primaryScrollRef, editorRef: refs.editorRef,
-    editorHostRef: refs.editorHostRef, activeComments: secondary.activeComments, readerFont: typographyPrefs.fontFamily,
+    editorHostRef: refs.editorHostRef, editorHostEl: refs.editorHostEl, activeComments: secondary.activeComments, readerFont: typographyPrefs.fontFamily,
     readerMeasure: typographyPrefs.measure, tocJumpLockUntilRef: refs.tocJumpLockUntilRef,
     activeHeadingStore: refs.activeHeadingStore, saveMutation: mutations.saveMutation, onSaveAckRef: onSaveSuccessRef,
   });
@@ -360,7 +361,7 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
       setSelectedReaderQuote: ui.setSelectedReaderQuote, effectiveTheme, typographyPrefs, handleTypographyChange,
       readerMeasure: typographyPrefs.measure, toc: wf.tocAndScroll.toc, readingStats: wf.tocAndScroll.readingStats,
       revisionCount: secondary.revisionCount, primaryScrollRef: refs.primaryScrollRef, primaryContentRef: refs.primaryContentRef,
-      editorRef: refs.editorRef, outlineEditorRef: refs.outlineEditorRef, titleRef: refs.titleRef, editorHostRef: refs.editorHostRef,
+      editorRef: refs.editorRef, outlineEditorRef: refs.outlineEditorRef, titleRef: refs.titleRef, editorHostRef: refs.editorHostRef, setEditorHostEl: refs.setEditorHostEl,
       activeHeadingStore: refs.activeHeadingStore, handleImmediateSave: wf.draftAndAutosave.handleImmediateSave,
       editorAnchorPositions: wf.draftAndAutosave.editorAnchorPositions, scrollToHeading: wf.tocAndScroll.scrollToHeading,
       scrollToComment: wf.tocAndScroll.scrollToComment, primaryOutlineNodesQuery: secondary.primaryOutlineNodesQuery,

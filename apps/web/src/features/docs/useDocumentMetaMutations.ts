@@ -17,6 +17,8 @@ import {
 import {
   buildPropertiesPatch,
   buildTagsDiffPatch,
+  getFollowUpMetaMutationId,
+  recordFollowUpMetaMutation,
 } from "../shared/mutation-helpers.ts";
 import { computeExpiryIso, type ShareExpiryPreset } from "./inspector/helpers.ts";
 
@@ -164,13 +166,15 @@ function useDocumentIdentityMutation({
           targetDocId = materialized.id;
         }
         const version = readCachedDocumentVersion(queryClient, targetDocId);
-        return (
-          await localPatchMeta.mutateAsync({
-            documentId: targetDocId,
-            ...patch,
-            ...(version !== undefined ? { expectedVersion: version } : {}),
-          })
-        ).document;
+        const followUpMutationId = getFollowUpMetaMutationId(queryClient, targetDocId, version);
+        const res = await localPatchMeta.mutateAsync({
+          documentId: targetDocId,
+          ...patch,
+          ...(version !== undefined ? { expectedVersion: version } : {}),
+          ...(followUpMutationId ? { followUpMutationId } : {}),
+        });
+        recordFollowUpMetaMutation(queryClient, targetDocId, version, res);
+        return res.document;
       },
       onSuccessInvalidate: ({ data, queryClient: qc }) =>
         syncCtx?.engine ? [] : invalidateDocMetaCaches(qc, data),
@@ -210,13 +214,15 @@ function useDocumentPropsMutation({
         const version = expectedVersion();
         const existing = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(documentId));
         const propertiesPatch = buildPropertiesPatch(existing?.properties, properties);
-        return (
-          await localPatchMeta.mutateAsync({
-            documentId,
-            propertiesPatch,
-            ...(version !== undefined ? { expectedVersion: version } : {}),
-          })
-        ).document;
+        const followUpMutationId = getFollowUpMetaMutationId(queryClient, documentId, version);
+        const res = await localPatchMeta.mutateAsync({
+          documentId,
+          propertiesPatch,
+          ...(version !== undefined ? { expectedVersion: version } : {}),
+          ...(followUpMutationId ? { followUpMutationId } : {}),
+        });
+        recordFollowUpMetaMutation(queryClient, documentId, version, res);
+        return res.document;
       },
       onSuccessInvalidate: ({ data, queryClient: qc }) =>
         syncCtx?.engine ? [] : invalidateDocMetaCaches(qc, data),
@@ -271,13 +277,15 @@ export function useDocumentMetaMutations({
         const version = expectedVersion();
         const existing = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(documentId));
         const diff = buildTagsDiffPatch(existing?.tags ?? [], tags);
-        return (
-          await localPatchMeta.mutateAsync({
-            documentId,
-            ...diff,
-            ...(version !== undefined ? { expectedVersion: version } : {}),
-          })
-        ).document;
+        const followUpMutationId = getFollowUpMetaMutationId(queryClient, documentId, version);
+        const res = await localPatchMeta.mutateAsync({
+          documentId,
+          ...diff,
+          ...(version !== undefined ? { expectedVersion: version } : {}),
+          ...(followUpMutationId ? { followUpMutationId } : {}),
+        });
+        recordFollowUpMetaMutation(queryClient, documentId, version, res);
+        return res.document;
       },
       onSuccessInvalidate: ({ data, queryClient: qc }) =>
         syncCtx?.engine ? [] : invalidateDocMetaCaches(qc, data),

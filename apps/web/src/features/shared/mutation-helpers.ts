@@ -1,6 +1,56 @@
-import { normalizeTagKey } from "@inkade/core";
+import { normalizeTagKey, type DocumentId, type DocumentRecord } from "@inkade/core";
 import type { SyncEngine } from "@inkade/sync-engine";
+import type { QueryClient } from "@tanstack/react-query";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
+
+interface LastMetaMutation {
+  readonly mutationId: string;
+  readonly baseVersion: number | undefined;
+}
+
+const lastMetaMutationByClient = new WeakMap<QueryClient, Map<DocumentId, LastMetaMutation>>();
+
+/**
+ * Returns the previous local-first metadata `mutationId` when the cache has not yet advanced
+ * past that write's `baseVersion`, so rapid sequential meta patches chain `expectedVersion`
+ * instead of triggering a self-inflicted `metadata_version_conflict`.
+ */
+export function getFollowUpMetaMutationId(
+  queryClient: QueryClient,
+  docId: DocumentId,
+  expectedVersion: number | undefined,
+): string | undefined {
+  const prev = lastMetaMutationByClient.get(queryClient)?.get(docId);
+  if (!prev) return undefined;
+  if (
+    expectedVersion !== undefined &&
+    prev.baseVersion !== undefined &&
+    expectedVersion > prev.baseVersion
+  ) {
+    return undefined;
+  }
+  return prev.mutationId;
+}
+
+export function recordFollowUpMetaMutation(
+  queryClient: QueryClient,
+  docId: DocumentId,
+  baseVersion: number | undefined,
+  result: { readonly document: DocumentRecord | null; readonly mutationId?: string | null | undefined },
+): void {
+  if (result.mutationId) {
+    let map = lastMetaMutationByClient.get(queryClient);
+    if (!map) {
+      map = new Map<DocumentId, LastMetaMutation>();
+      lastMetaMutationByClient.set(queryClient, map);
+    }
+    map.set(docId, { mutationId: result.mutationId, baseVersion });
+    return;
+  }
+  if (result.document) {
+    lastMetaMutationByClient.get(queryClient)?.delete(docId);
+  }
+}
 
 export function isSyncOfflineNow(engine: SyncEngine | null | undefined): boolean {
   return (

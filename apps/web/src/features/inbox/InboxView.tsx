@@ -392,26 +392,34 @@ function InboxViewInner(props: InboxViewProps = {}): React.ReactElement {
     () => filteredDocItems.filter((item) => !item.unread).map((item) => item.doc),
     [filteredDocItems],
   );
-  const scopeSnapshotKey = useMemo(
-    () =>
-      JSON.stringify({
-        tab: triage.activeTab,
-        q: triage.filterText,
-        unreadOnly: triage.unreadOnly,
-        rules: triage.filterRules,
-        hasMoreFeed,
-        ids: filteredDocs.map((doc) => doc.id),
-      }),
-    [filteredDocs, hasMoreFeed, triage.activeTab, triage.filterRules, triage.filterText, triage.unreadOnly],
+  const filterSnapshotBase = useMemo(
+    () => ({
+      tab: triage.activeTab,
+      q: triage.filterText,
+      unreadOnly: triage.unreadOnly,
+      rules: triage.filterRules,
+      hasMoreFeed,
+    }),
+    [hasMoreFeed, triage.activeTab, triage.filterRules, triage.filterText, triage.unreadOnly],
+  );
+  const allScopeSnapshotKey = useMemo(
+    () => JSON.stringify({ ...filterSnapshotBase, ids: filteredDocs.map((doc) => doc.id).sort() }),
+    [filterSnapshotBase, filteredDocs],
+  );
+  const readScopeSnapshotKey = useMemo(
+    () => JSON.stringify({ ...filterSnapshotBase, ids: readFilteredDocs.map((doc) => doc.id).sort() }),
+    [filterSnapshotBase, readFilteredDocs],
   );
 
   const isBatchMutating =
     batchConfirming ||
     triage.clearReadMutation.isPending ||
     triage.bulkArchiveClipsMutation.isPending;
-  // Invalidate any open batch preview immediately if filters or loaded items change while idle.
+  const activeSnapshotKey =
+    batchPreview?.mode === "clear_read" ? readScopeSnapshotKey : allScopeSnapshotKey;
+  // Invalidate any open batch preview immediately if filters or its target set change while idle.
   const previewIsStale =
-    !isBatchMutating && batchPreview !== null && batchPreview.snapshotKey !== scopeSnapshotKey;
+    !isBatchMutating && batchPreview !== null && batchPreview.snapshotKey !== activeSnapshotKey;
   useEffect(() => {
     if (!previewIsStale) return;
     setBatchPreview(null);
@@ -422,10 +430,11 @@ function InboxViewInner(props: InboxViewProps = {}): React.ReactElement {
   const openBatchPreview = useCallback(
     (mode: InboxBatchPreviewMode) => {
       const docs = mode === "clear_read" ? readFilteredDocs : filteredDocs;
+      const snapshotKey = mode === "clear_read" ? readScopeSnapshotKey : allScopeSnapshotKey;
       setBatchConfirming(false);
-      setBatchPreview({ mode, snapshotKey: scopeSnapshotKey, docs });
+      setBatchPreview({ mode, snapshotKey, docs });
     },
-    [filteredDocs, readFilteredDocs, scopeSnapshotKey],
+    [allScopeSnapshotKey, filteredDocs, readFilteredDocs, readScopeSnapshotKey],
   );
   useEffect(() => {
     clearReadPreviewRef.current = () => openBatchPreview("clear_read");

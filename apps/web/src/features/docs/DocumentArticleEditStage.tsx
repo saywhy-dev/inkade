@@ -43,6 +43,7 @@ export interface DocumentArticleEditSessionProps {
   readonly editorSessionKey?: string | undefined;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
+  readonly onEditorHostChange?: ((el: HTMLDivElement | null) => void) | undefined;
   readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
   readonly findOpen: boolean;
   readonly hasConflict: boolean;
@@ -296,8 +297,17 @@ export function DocumentArticleEditStage({
     [actions, anchoredComments, inlineMarginaliaEnabled],
   );
 
+  const { editorHostRef, onEditorHostChange } = session;
+  const handleEditorHostRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      (editorHostRef as { current: HTMLDivElement | null }).current = el;
+      onEditorHostChange?.(el);
+    },
+    [editorHostRef, onEditorHostChange],
+  );
+
   return (
-    <div className="relative min-w-0 max-w-full" onClick={handleHostClick} ref={session.editorHostRef}>
+    <div className="relative min-w-0 max-w-full" onClick={handleHostClick} ref={handleEditorHostRef}>
       <EditArticleEditorSurface
         actions={actions}
         marginalia={marginalia}

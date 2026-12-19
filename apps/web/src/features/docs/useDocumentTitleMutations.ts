@@ -13,6 +13,10 @@ import {
   isDocumentVersionConflict,
   readCachedDocumentVersion,
 } from "../shell/document-version-guard.ts";
+import {
+  getFollowUpMetaMutationId,
+  recordFollowUpMetaMutation,
+} from "../shared/mutation-helpers.ts";
 import type { UseDocumentSaveAndOutlineMutationsOptions } from "./useDocumentSaveAndOutlineMutations.ts";
 
 interface UpdateTitleVariables {
@@ -41,14 +45,16 @@ export function useDocumentTitleMutations(
         const expectedVersion =
           readCachedDocumentVersion(queryClient, targetId) ??
           (doc && doc.id === targetId ? doc.version : undefined);
-        return (
-          await localPatchMeta.mutateAsync({
-            documentId: targetId,
-            title: payload.title,
-            syncBacklinks: payload.syncBacklinks,
-            ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-          })
-        ).document;
+        const followUpMutationId = getFollowUpMetaMutationId(queryClient, targetId, expectedVersion);
+        const res = await localPatchMeta.mutateAsync({
+          documentId: targetId,
+          title: payload.title,
+          syncBacklinks: payload.syncBacklinks,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+          ...(followUpMutationId ? { followUpMutationId } : {}),
+        });
+        recordFollowUpMetaMutation(queryClient, targetId, expectedVersion, res);
+        return res.document;
       },
       onSuccessInvalidate: ({ data: updated, variables: vars, queryClient: qc }) => {
         const targetId = vars.targetDocId ?? documentId;
@@ -89,13 +95,16 @@ export function useDocumentTitleMutations(
           readCachedDocumentVersion(queryClient, targetId) ??
           (doc && doc.id === targetId ? doc.version : undefined);
         if (syncCtx?.engine) {
+          const followUpMutationId = getFollowUpMetaMutationId(queryClient, targetId, expectedVersion);
           void localPatchMeta
             .mutateAsync({
               documentId: targetId,
               title: payload.title,
               syncBacklinks: payload.syncBacklinks,
               ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+              ...(followUpMutationId ? { followUpMutationId } : {}),
             })
+            .then((res) => recordFollowUpMetaMutation(queryClient, targetId, expectedVersion, res))
             .catch(() => undefined);
           return;
         }

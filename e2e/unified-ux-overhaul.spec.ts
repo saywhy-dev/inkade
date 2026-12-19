@@ -220,25 +220,35 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     // Save the current Today view through the real chips-bar dialog (no API shortcuts), then prove
     // header switching, cross-reload persistence, Library isolation, and inline UI deletion.
     const createViewResponse = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/saved-views") && res.request().method() === "POST",
+      (res) =>
+        ((res.url().includes("/api/v1/saved-views") && res.request().method() === "POST") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.ok(),
     );
     await activeChips.getByRole("button", { name: "保存为视图" }).click();
     const saveDialog = page.getByRole("dialog");
     await expect(saveDialog.getByLabel("视图名称")).toBeVisible();
     await saveDialog.getByLabel("视图名称").fill(viewName);
     await saveDialog.getByRole("button", { name: "保存", exact: true }).click();
-    const createdViewResponse = await createViewResponse;
-    expect(createdViewResponse.status()).toBe(201);
-    const createdView = (await createdViewResponse.json()) as {
-      readonly savedView: {
-        readonly id: string;
-        readonly name: string;
-        readonly filter: { readonly target?: string };
-      };
-    };
-    expect(createdView.savedView.name).toBe(viewName);
-    expect(createdView.savedView.filter.target).toBe("tasks");
-    seeder.trackSavedView(createdView.savedView.id);
+    await createViewResponse;
+    let createdViewId = "";
+    await expect
+      .poll(async () => {
+        const res = await apiJson<{
+          readonly savedViews: ReadonlyArray<{
+            readonly id: string;
+            readonly name: string;
+            readonly filter: { readonly target?: string };
+          }>;
+        }>(request, "GET", "/api/v1/saved-views");
+        if (res.status !== 200) return false;
+        const found = res.body.savedViews.find((view) => view.name === viewName);
+        if (!found || found.filter.target !== "tasks") return false;
+        createdViewId = found.id;
+        return true;
+      })
+      .toBe(true);
+    seeder.trackSavedView(createdViewId);
 
     const savedViewsTrigger = page.getByTestId("tasks-saved-views-trigger");
     await expect(savedViewsTrigger).toBeVisible();
@@ -282,20 +292,29 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await page.goto("/tasks");
     await page.getByTestId("tasks-saved-views-trigger").click();
     const deleteViewResponse = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/saved-views/") && res.request().method() === "DELETE",
+      (res) =>
+        ((res.url().includes("/api/v1/saved-views/") && res.request().method() === "DELETE") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.ok(),
     );
     await page.getByRole("button", { name: `删除视图 ${viewName}` }).click();
     const deleteConfirm = page.getByTestId("tasks-saved-view-delete-confirm");
     await expect(deleteConfirm).toBeVisible();
     await deleteConfirm.getByRole("button", { name: "删除", exact: true }).click();
-    expect((await deleteViewResponse).status()).toBe(200);
+    await deleteViewResponse;
     await expect(page.getByTestId("tasks-saved-view-item").filter({ hasText: viewName })).toHaveCount(0);
 
-    const afterDeleteRes = await apiJson<{
-      readonly savedViews: ReadonlyArray<{ readonly id: string }>;
-    }>(request, "GET", "/api/v1/saved-views");
-    expect(afterDeleteRes.status).toBe(200);
-    expect(afterDeleteRes.body.savedViews.some((view) => view.id === createdView.savedView.id)).toBe(false);
+    await expect
+      .poll(async () => {
+        const afterDeleteRes = await apiJson<{
+          readonly savedViews: ReadonlyArray<{ readonly id: string }>;
+        }>(request, "GET", "/api/v1/saved-views");
+        return (
+          afterDeleteRes.status === 200 &&
+          !afterDeleteRes.body.savedViews.some((view) => view.id === createdViewId)
+        );
+      })
+      .toBe(true);
   });
 
   test("4. Command Palette / slash mode, quick filters, and Settings item search jump & highlight", async ({

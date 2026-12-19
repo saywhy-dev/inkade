@@ -8,13 +8,18 @@ import {
   writeCachedLibraryDocumentUpdate,
   writeCachedLibrarySnapshot,
 } from "./library-inline-snapshots.ts";
-import { buildPropertiesPatch } from "../../shared/mutation-helpers.ts";
+import {
+  buildPropertiesPatch,
+  getFollowUpMetaMutationId,
+  recordFollowUpMetaMutation,
+} from "../../shared/mutation-helpers.ts";
 
 export type LocalFirstPropertiesPatch = (input: {
   readonly documentId: DocumentId;
   readonly propertiesPatch: Record<string, unknown>;
   readonly expectedVersion?: number | undefined;
-}) => Promise<{ readonly document: DocumentRecord | null }>;
+  readonly followUpMutationId?: string | null | undefined;
+}) => Promise<{ readonly document: DocumentRecord | null; readonly mutationId?: string | null | undefined }>;
 
 type InlineWriteBaseline = Pick<DocumentSummary, "properties" | "tags"> & {
   readonly version?: number | undefined;
@@ -53,13 +58,15 @@ export function writeLibraryPropertiesInline({
     const merged = applyPropertyChanges(fresh.properties, changes);
     const properties = Object.keys(merged).length > 0 ? merged : null;
     const propertiesPatch = buildPropertiesPatch(fresh.properties, properties);
-    const updated = (
-      await localPatchMeta({
-        documentId: docId,
-        propertiesPatch,
-        ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-      })
-    ).document;
+    const followUpMutationId = getFollowUpMetaMutationId(queryClient, docId, expectedVersion);
+    const result = await localPatchMeta({
+      documentId: docId,
+      propertiesPatch,
+      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+      ...(followUpMutationId ? { followUpMutationId } : {}),
+    });
+    recordFollowUpMetaMutation(queryClient, docId, expectedVersion, result);
+    const updated = result.document;
     if (updated) {
       writeCachedLibraryDocumentUpdate(queryClient, updated, {
         versionOnly: !isLatestQueuedWrite(),

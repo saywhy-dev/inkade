@@ -243,6 +243,7 @@ function DocumentArticleEditBridge(
         autosaveStatus: draft.autosaveStatus,
         doc,
         editorHostRef: stage.editorHostRef,
+        onEditorHostChange: stage.setEditorHostEl,
         editorMode: stage.editorMode,
         editorRef: stage.editorRef,
         editorSessionKey: stage.editorSessionKey,

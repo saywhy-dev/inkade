@@ -536,7 +536,9 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const saveSchemaResp = page.waitForResponse(
       (res) =>
-        res.url().includes("/api/v1/property-schemas") && res.request().method() === "PUT",
+        ((res.url().includes("/api/v1/property-schemas") && res.request().method() === "PUT") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.ok(),
     );
     await schemaDialog.getByRole("button", { name: "保存 Schema" }).click();
     await saveSchemaResp;
@@ -566,8 +568,10 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const selectPatch = page.waitForResponse(
       (res) =>
-        res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
-        res.request().method() === "PATCH",
+        ((res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
+          res.request().method() === "PATCH") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.ok(),
     );
     await docARow.locator("td").nth(stageColIdx).getByRole("button").click();
     await page.getByRole("menuitemradio", { name: "完成" }).click();
@@ -575,8 +579,10 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const numPatch = page.waitForResponse(
       (res) =>
-        res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
-        res.request().method() === "PATCH",
+        ((res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
+          res.request().method() === "PATCH") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.ok(),
     );
     await docARow.locator("td").nth(budgetColIdx).getByRole("button").click();
     await docARow.locator('input[type="number"]').fill("4200");
@@ -585,8 +591,10 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const boolPatch = page.waitForResponse(
       (res) =>
-        res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
-        res.request().method() === "PATCH",
+        ((res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
+          res.request().method() === "PATCH") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.ok(),
     );
     await docARow.locator("td").nth(approvedColIdx).getByRole("switch").click();
     await boolPatch;
@@ -608,8 +616,9 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const boardMovePatch = page.waitForResponse(
       (res) =>
-        res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
-        res.request().method() === "PATCH" &&
+        ((res.url().includes(`/api/v1/documents/${docA.body.document.id}`) &&
+          res.request().method() === "PATCH") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
         res.ok(),
     );
     await boardCard.dragTo(draftCol);
@@ -724,9 +733,10 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     expect(copiedExport).toContain(`OramaRagArchitecture-${suffix}`);
     await page.keyboard.press("Escape");
 
-    // The document header menu exposes the same one-click export for the open document.
+    // The document header menu exposes the same one-click export under the AI submenu.
     await page.goto(`/docs/${researchDoc.id}`);
     await page.getByTestId("document-header-more-menu").click();
+    await page.getByRole("menuitem", { name: "交给 AI" }).hover();
     await expect(page.getByTestId("document-export-context-pack-item")).toBeVisible();
     await page.keyboard.press("Escape");
 
@@ -948,7 +958,10 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     const mirrorParagraph = mirroredNode.locator("p").first();
     await mirrorParagraph.click();
     const mirrorSyncBatch = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/outline-nodes/batch") && res.status() === 200,
+      (res) =>
+        ((res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST") ||
+          (res.url().includes("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.status() === 200,
     );
     await page.keyboard.type(" SyncedBack");
     await page.keyboard.press("Escape");

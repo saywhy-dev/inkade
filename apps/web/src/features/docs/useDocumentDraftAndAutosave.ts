@@ -119,6 +119,7 @@ export interface UseDocumentDraftAndAutosaveOptions {
   readonly primaryScrollRef: React.RefObject<HTMLDivElement | null>;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
+  readonly editorHostEl?: HTMLDivElement | null | undefined;
   readonly activeComments: readonly EntityCommentRecord[];
   readonly readerFont: ReaderTypographyPrefs["fontFamily"];
   readonly readerMeasure: ReaderTypographyPrefs["measure"];
@@ -153,6 +154,7 @@ export function useDocumentDraftAndAutosave({
   primaryScrollRef,
   editorRef,
   editorHostRef,
+  editorHostEl,
   activeComments,
   readerFont,
   readerMeasure,
@@ -165,6 +167,7 @@ export function useDocumentDraftAndAutosave({
   const editorAnchorPositions = useEditorMarginaliaAnchors({
     editing,
     editorHostRef,
+    editorHostEl,
     activeComments,
     docId: doc?.id,
     draftMarkdown,

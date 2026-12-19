@@ -292,8 +292,12 @@ export function useQuickCaptureIngest({
   }, [clearAttachments]);
 
   useEffect(() => {
-    if (!open) setPendingCaptureSwitch(null);
-  }, [open]);
+    if (!open) {
+      setPendingCaptureSwitch(null);
+      lastNoteDestinationRef.current =
+        catalogs.routePreset.intent === "note" ? catalogs.routePreset.destination : "space";
+    }
+  }, [catalogs.routePreset.destination, catalogs.routePreset.intent, open]);
 
   const flushPendingTags = useCallback(() => {
     tagsInputRef.current?.flushPending();

@@ -1,5 +1,10 @@
 import type { ObjectReplicaController } from "@inkade/sdk";
-import { SYNC_SCHEMA_VERSION } from "@inkade/core";
+import {
+  createClientDeterministicId,
+  ID_PREFIXES,
+  ignoreExpectedError,
+  SYNC_SCHEMA_VERSION,
+} from "@inkade/core";
 import {
   createSdkSyncTransport,
   SyncEngine,
@@ -52,10 +57,35 @@ import type {
   WebSyncRuntimeDiagnostics,
   WebSyncRuntimeSnapshot,
 } from "./types.ts";
+import { readStorageRaw, writeStorageString } from "../storage.ts";
 import {
   deleteNamespaceStoragePhysicallyWeb,
   formatSyncLifecycleError,
 } from "./web-session-fence.ts";
+
+const SYNC_CLIENT_ID_KEY_PREFIX = "inkade:sync:client-id:v1:";
+
+/**
+ * Persists a stable per-namespace device `clientId` across reloads so an already-applied
+ * mutation replayed right after a mid-ack refresh hits the server idempotency record
+ * instead of colliding under a newly generated `clientId`.
+ */
+function resolvePersistedWebClientId(namespace: string): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  let storage: Storage;
+  try {
+    storage = window.localStorage;
+  } catch (err) {
+    ignoreExpectedError(err, "storage_unavailable");
+    return undefined;
+  }
+  const key = `${SYNC_CLIENT_ID_KEY_PREFIX}${namespace}`;
+  const existing = readStorageRaw(storage, key)?.trim();
+  if (existing) return existing;
+  const generated = `cli_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
+  writeStorageString(storage, key, generated);
+  return generated;
+}
 
 export const HEALTHY_DEGRADED_STATE: WebSyncDegradedState = {
   degraded: false,
@@ -424,7 +454,9 @@ export function createWebSyncEngine(args: {
     onLeaderChange,
     onLocalProjection,
   } = args;
+  const clientId = options.embed ? undefined : resolvePersistedWebClientId(namespace);
   return new SyncEngine({
+    ...(clientId ? { clientId } : {}),
     namespace,
     replicaStore,
     outboxStore,

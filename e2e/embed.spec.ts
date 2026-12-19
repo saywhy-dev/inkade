@@ -427,8 +427,9 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
           )
           .toEqual({ dark: true, hostAttr: "acme-ide" });
 
-        // Trigger spawn_thread via the document `⋯` menu inside iframe -> routed to host postMessage instead of modal
+        // Trigger spawn_thread via the document `⋯` -> `交给 AI` submenu inside iframe -> routed to host postMessage instead of modal
         await frame.getByRole("button", { name: "更多文档操作" }).click();
+        await frame.getByRole("menuitem", { name: "交给 AI" }).hover();
         await frame.getByRole("menuitem", { name: "发送给外部 AI" }).click();
         await expect
           .poll(async () =>

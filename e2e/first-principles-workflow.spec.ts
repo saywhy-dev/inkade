@@ -692,7 +692,7 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     await page.getByTestId("sync-status-pill").click();
     const banner = page.getByTestId("global-status-banner");
     const syncNowBtn = page.getByRole("button", { name: /立即同步|Sync now/i });
-    await expect(banner.or(syncNowBtn)).toBeVisible({ timeout: 15_000 });
+    await expect(banner.or(syncNowBtn).first()).toBeVisible({ timeout: 15_000 });
     await page.evaluate(() => {
       if (document.querySelector('[data-testid="global-status-banner"]')) return;
       const buttons = Array.from(document.querySelectorAll("button"));

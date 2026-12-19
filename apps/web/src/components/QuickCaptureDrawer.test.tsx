@@ -222,19 +222,27 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     try {
       await selectDestinationOption(harness!.document, dialog, "inbox");
       expect(dialog.querySelector('[data-testid="quick-capture-destination-picker"]')?.textContent).toContain("Inbox");
-      // Inbox destination keeps the URL field progressive behind Add URL inside More properties.
+      // Inbox destination keeps Tags on the outer chip bar and URL progressive inside More properties.
       expect(dialog.querySelector('input[placeholder="https://..."]')).toBeNull();
-
-      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
-      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags inside task More properties" });
-      click(findButton(dialog, "Add tags"));
+      const moreRow = dialog.querySelector('[data-testid="quick-capture-more-props-row"]');
+      const addTagsBtn = findButton(dialog, "Add tags");
+      expect(addTagsBtn).toBeDefined();
+      expect(moreRow?.contains(addTagsBtn!) ?? false).toBe(false);
+      click(addTagsBtn);
       expect(dialog.querySelector('input[placeholder*="idea"]')).not.toBeNull();
 
       click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
-      await waitForCondition(() => (findButton(dialog, "Add URL") ? true : null), { label: "Add URL inside More properties" });
-      click(findButton(dialog, "Add URL"));
+      const addUrlBtn = await waitForCondition(
+        () => {
+          const row = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-more-props-row"]');
+          const btn = row ? findButton(row, "Add URL") : undefined;
+          return btn ?? null;
+        },
+        { label: "Add URL inside More properties" },
+      );
+      click(addUrlBtn);
       expect(dialog.querySelector('input[placeholder="https://..."]')).not.toBeNull();
-      click(findButton(dialog, "Add URL"));
+      click(addUrlBtn);
       await waitForCondition(
         () => (dialog.querySelector('input[placeholder="https://..."]') === null ? true : null),
         { label: "url input collapses when toggled off" },

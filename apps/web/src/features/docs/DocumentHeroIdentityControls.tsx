@@ -70,10 +70,10 @@ function DocumentIconPickerControl({
               hasIcon
                 ? "text-foreground"
                 : inlineSiblingEmpty
-                  ? "hidden text-muted-foreground hover:text-foreground group-hover/hero:inline-flex group-focus-within/hero:inline-flex"
+                  ? "pointer-events-none absolute bottom-full left-0 z-10 mb-0.5 text-muted-foreground hover:text-foreground group-hover/hero:pointer-events-auto group-hover/hero:opacity-100 group-focus-within/hero:pointer-events-auto group-focus-within/hero:opacity-100"
                   : "text-muted-foreground hover:text-foreground group-hover/hero:opacity-100 group-focus-within/hero:opacity-100",
-              !hasIcon && !inlineSiblingEmpty && !open && "opacity-0",
-              !hasIcon && inlineSiblingEmpty && open && "inline-flex",
+              !hasIcon && !open && "opacity-0",
+              !hasIcon && inlineSiblingEmpty && open && "pointer-events-auto",
               open && "opacity-100",
             )}
             data-testid="doc-hero-icon-trigger"
@@ -164,10 +164,10 @@ function DocumentStatusPickerControl({
               "h-6 gap-1 px-1.5 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-quick)] hover:text-foreground",
               !statusMeta &&
                 (inlineSiblingEmpty
-                  ? "hidden group-hover/hero:inline-flex group-focus-within/hero:inline-flex"
+                  ? "pointer-events-none absolute bottom-full left-0 z-10 mb-0.5 group-hover/hero:pointer-events-auto group-hover/hero:opacity-100 group-focus-within/hero:pointer-events-auto group-focus-within/hero:opacity-100"
                   : "group-hover/hero:opacity-100 group-focus-within/hero:opacity-100"),
-              !statusMeta && !inlineSiblingEmpty && !open && "opacity-0",
-              !statusMeta && inlineSiblingEmpty && open && "inline-flex",
+              !statusMeta && !open && "opacity-0",
+              !statusMeta && inlineSiblingEmpty && open && "pointer-events-auto",
               open && "opacity-100",
             )}
             data-testid="doc-hero-status-trigger"

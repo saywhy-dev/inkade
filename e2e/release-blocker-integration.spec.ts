@@ -128,6 +128,9 @@ async function openQuickCaptureDraft(page: Page, title: string, body: string): P
   await page.keyboard.press("c");
   const dialog = page.getByTestId("quick-capture-dialog");
   await expect(dialog).toBeVisible({ timeout: 10_000 });
+  // /library defaults to note+inbox (title field hidden); switch destination to space first.
+  await dialog.getByTestId("quick-capture-destination-picker").click();
+  await page.getByTestId("quick-capture-dest-space").click();
   await dialog.getByTestId("quick-capture-title-input").fill(title);
   const bodyEditor = dialog.locator('[data-testid="quick-capture-composer"] .ProseMirror');
   await bodyEditor.click();

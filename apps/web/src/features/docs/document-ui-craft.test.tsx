@@ -235,7 +235,14 @@ describe("document UI craft wave 2.2 behaviors", () => {
       </InkadeI18nProvider>,
     );
     expect(filledHeroHtml).not.toContain('data-empty="true"');
-    expect(filledHeroHtml).not.toContain("absolute bottom-full");
+    expect(filledHeroHtml).not.toContain("group-hover/hero:inline-flex");
+    const filledWrapperMatch = filledHeroHtml.match(/<div[^>]*data-testid="doc-hero-identity-controls"[^>]*>/);
+    expect(filledWrapperMatch?.[0] ?? "").not.toContain("absolute bottom-full");
+    const filledIconBtnMatch = filledHeroHtml.match(/<button[^>]*data-testid="doc-hero-icon-trigger"[^>]*>/);
+    expect(filledIconBtnMatch?.[0] ?? "").not.toContain("absolute");
+    const filledStatusBtnMatch = filledHeroHtml.match(/<button[^>]*data-testid="doc-hero-status-trigger"[^>]*>/);
+    expect(filledStatusBtnMatch?.[0] ?? "").toContain("absolute bottom-full left-0");
+    expect(filledStatusBtnMatch?.[0] ?? "").not.toContain(" hidden ");
 
     let nextTags: readonly string[] = ["design"];
     const app = await renderWithApp(

@@ -198,4 +198,60 @@ describe("writeLibraryPropertiesInline", () => {
     expect(failure).toBeInstanceOf(InkadeApiError);
     expect(calls).toBe(1);
   });
+
+  it("threads followUpMutationId across rapid SyncEngine writes when returned version has not bumped yet, and drops it once cache advances", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    queryClient.setQueryData(inkadeQueryKeys.document(DOC_ID), makeDoc(1, {}));
+    const received: Array<{
+      readonly expectedVersion?: number | undefined;
+      readonly followUpMutationId?: string | null | undefined;
+    }> = [];
+    const mutIds = ["mut_1", "mut_2", "mut_3"];
+    let idx = 0;
+    const localPatchMeta = (input: {
+      readonly documentId: typeof DOC_ID;
+      readonly propertiesPatch: Record<string, unknown>;
+      readonly expectedVersion?: number | undefined;
+      readonly followUpMutationId?: string | null | undefined;
+    }) => {
+      received.push({
+        expectedVersion: input.expectedVersion,
+        followUpMutationId: input.followUpMutationId,
+      });
+      const mutationId = mutIds[idx] ?? null;
+      idx += 1;
+      // SyncEngine returns optimistic doc still at base version 1 alongside the mutationId.
+      return Promise.resolve({ document: makeDoc(1, input.propertiesPatch), mutationId });
+    };
+
+    await writeLibraryPropertiesInline({
+      docId: DOC_ID,
+      changes: { stage: "done" },
+      queryClient,
+      localPatchMeta,
+      fallback: { properties: {}, tags: [], version: 1 },
+    });
+    await writeLibraryPropertiesInline({
+      docId: DOC_ID,
+      changes: { budget: 4200 },
+      queryClient,
+      localPatchMeta,
+      fallback: { properties: {}, tags: [], version: 1 },
+    });
+    // Simulate a subsequent pull advancing the cache version past baseVersion 1.
+    queryClient.setQueryData(inkadeQueryKeys.document(DOC_ID), makeDoc(4, { stage: "done", budget: 4200 }));
+    await writeLibraryPropertiesInline({
+      docId: DOC_ID,
+      changes: { approved: true },
+      queryClient,
+      localPatchMeta,
+      fallback: { properties: {}, tags: [], version: 1 },
+    });
+
+    expect(received).toEqual([
+      { expectedVersion: 1, followUpMutationId: undefined },
+      { expectedVersion: 1, followUpMutationId: "mut_1" },
+      { expectedVersion: 4, followUpMutationId: undefined },
+    ]);
+  });
 });
