@@ -74,7 +74,7 @@
 | 类型断言 / 双重断言（type assertion / double assertion） | 不信任类型又强行 `as`，和 `typeof` 防御是一体两面 | `as unknown as` 47 处；`JSON.parse(...) as` 51 处 |
 | 宽泛容器类型（type erasure） | `Record<string, unknown>`、`unknown`、`Partial<T>` 擦掉类型，消费端再收窄 | 825 / 2,710 / 286 处 |
 | 原始类型偏执（primitive obsession） | ID、日期、金额、状态用裸 `string`/`number` 表达 | 有 branded ID，但日期/状态/协议值仍大量裸 string |
-| 非穷尽判别（non-exhaustive switch） | 新增枚举值静默漏处理，缺统一 `assertNever` | `switch` 221 处；有 `const _exhaustive: never`，无统一 helper（`assertNever` 0 处） |
+| 非穷尽判别（non-exhaustive switch） | 新增枚举值静默漏处理，缺统一 `assertNever` | `switch` 220 处（无 default 130）；有 `const _exhaustive: never`，无统一 helper（`assertNever` 0 处） |
 | 重复 shape / 重复校验（duplicated schema） | 同一实体多份 interface / guard / schema，违反 SSOT | 17 个 `isStoredXxx` 同构函数；42 个 `typeof` ≥ 3 次的类型谓词 |
 | 上帝接口 / 可选方法泛滥（god interface） | 接口几十个可选方法，调用方要判存在 | `ArticleEditorHandle` 13 个可选方法（另有 65 个 Props 可选属性） |
 | 布尔参数陷阱 / 长参数列表 / 数据泥团 | 用位置和 boolean 表达语义，调用方读不懂 | 概念相邻，未单独计数 |
@@ -86,7 +86,7 @@
 | 坏味道 | 本质 | 仓库线索 |
 | --- | --- | --- |
 | 静默 fallback（fallback masking） | `?? ""`、`?? []`、`\|\| ""` 把缺失/错误变成空值 | `?? ""` 1,228；`?? []` 800；`?? {}` 151；`\|\| ""` 69 |
-| 错误吞噬（silent catch / swallowed error） | `catch` 后返回 null/空，掩盖真实错误 | 空 `catch` 3 处；`intentionalFallbackCatches` 棘轮上限 324 |
+| 错误吞噬（silent catch / swallowed error） | `catch` 后返回 null/空，掩盖真实错误 | 空 `catch` 194 处（含注释，`.catch(()=>{})` 79）；`silentCatches` 163/165；`loggedOnlyCatches` 96；`intentionalFallbackCatches` 324/324 |
 | 非空断言 `!`（non-null assertion） | 该处理时强行断言，和过度判空相反的另一极端 | 176 处 |
 | 宽松相等 / 隐式转换 | `==`、`+` 拼接等隐式转换 | `==` 86 处（全部为 `== null` / `!= null`） |
 | 异常做控制流 / 过宽 try-catch | 用 `throw`/`catch` 表达正常分支 | 未单独计数 |
@@ -132,7 +132,7 @@
 
 | 坏味道 | 本质 | 仓库线索 |
 | --- | --- | --- |
-| PATCH 全可选三态 | 无法区分未提供 / 置空 / 不变 | `UpdateTaskBodyInput` 147 个可选字段，含 `\| null \| undefined` |
+| PATCH 全可选三态 | 无法区分未提供 / 置空 / 不变 | `UpdateTaskBodyInput` 27 字段（14 个三态，与 `updateTaskInputSchema` 重复；`work-collab.ts` 全文件合计 147 个可选字段） |
 | `{ ok, data?, error? }` 响应不判别 | 非法组合可表示 | 未单独计数 |
 | 错误码 / HTTP 映射散落 | 同一错误多处映射 | 未单独计数 |
 | JSON 字段无 Schema | `properties: Record<string, unknown>` 这类万能字段 | `Record<string, unknown>` 825 处（含 payload/props） |

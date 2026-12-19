@@ -91,6 +91,9 @@
 
 **任何 codemod 引入新的 `!`、`as unknown as`、silent catch、CJK 文案或高复杂度函数都会立即失败。** 这是分波执行时最重要的护栏。
 
+> **A0 Wave 0b 实测基线（`4d29013e` + tag `code-smell-w0-budgets`，`scripts/check-code-smell-report.ts` 2,860 生产/脚本文件）**：
+> `jsonParseAs=43`（另有 `jsonParseAsUnknown=24`）、`nestedTernaries=458`（测试另 `335`）、`domainFallbackHits=987`、`displayFallbackHits=661`、`residualFallbackHits=777`、`loggedOnlyCatches=96`、`eslintDisableDirectives=19`（含测试/e2e 共 `41`）、`allowlistEntries=0`、`allowlistHits=0`；report-only：`asUnknownAsEscapes=55`、`nonNullAssertions=190`（合计 245，与 `typeAssertionEscapes` 精确对齐）、`nullishEmptyString=1284`、`nullishEmptyArray=911`、`nullishEmptyObject=160`、`orEmptyStringFallbacks=70`、`recordStringUnknown=884`、`partialTypes=293`、`voidExpressions=1445`、`voidAsyncIife=55`、`switchesTotal=220`（无 default `130`）、`emptyCatches=194`、`dotCatchEmpty=79`。受保护变异靶标覆盖（`--audit-all-protected`）：`checked=220, covered=132, zeroMutantBarrels=6, unprotected=82`。
+
 ## 2. 分支、worktree 与提交策略
 
 ### 2.1 分支与 worktree
