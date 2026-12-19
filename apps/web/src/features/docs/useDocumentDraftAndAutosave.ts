@@ -244,7 +244,7 @@ export function useDocumentDraftAndAutosave({
   });
 
   useDocumentEmergencyDraftLifecycle({
-    documentId, doc, isReadOnly, isDirty, hasConflict, conflictServerDoc, canonicalEditorBody,
+    documentId, doc, isReadOnly, isDirty, hasConflict, conflictServerDoc, canonicalEditorBody, draftMarkdown,
     latestDraftRef, lastCleanServerBodyRef, editorRef, setDraftMarkdown,
     setIsDirty, setConflict, setAutosaveStatus, saveMutation, cancelDebouncedAutosave,
   });
