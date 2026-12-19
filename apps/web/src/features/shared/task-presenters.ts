@@ -18,24 +18,23 @@ export const TASK_PRIORITY_STYLES: Readonly<Record<TaskPriority, TaskPrioritySty
     iconClass: "text-red-500 dark:text-red-400",
     dotClass: "bg-red-500",
     pillClass:
-      "bg-red-500/10 text-red-700 dark:bg-red-500/15 dark:text-red-400",
+      "border-red-500/25 bg-red-500/10 text-red-700 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-400",
   },
   p2: {
     iconClass: "text-amber-600 dark:text-warning",
     dotClass: "bg-warning",
-    pillClass:
-      "bg-warning/10 text-warning-text dark:bg-warning/15 dark:text-warning",
+    pillClass: "border-warning-border bg-warning-subtle text-warning-text",
   },
   p3: {
     iconClass: "text-sky-600 dark:text-sky-400",
     dotClass: "bg-blue-500",
     pillClass:
-      "bg-sky-500/10 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400",
+      "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-400",
   },
   p4: {
     iconClass: "text-muted-foreground",
     dotClass: "bg-slate-400 dark:bg-slate-500",
-    pillClass: "bg-muted/70 text-muted-foreground",
+    pillClass: "border-border/70 bg-muted/70 text-muted-foreground",
   },
   none: {
     iconClass: "",
@@ -136,32 +135,37 @@ const WORKFLOW_STATE_CATEGORY_STYLES: Readonly<
 > = {
   triage: {
     dotClass: "bg-amber-500",
-    pillClass: "bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
+    pillClass:
+      "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-400",
     textClass: "text-amber-600 dark:text-amber-400",
   },
   backlog: {
     dotClass: "bg-slate-400 dark:bg-slate-500",
-    pillClass: "bg-muted/70 text-muted-foreground",
+    pillClass: "border-border/70 bg-muted/70 text-muted-foreground",
     textClass: "text-muted-foreground",
   },
   unstarted: {
     dotClass: "bg-sky-500",
-    pillClass: "bg-sky-500/10 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400",
+    pillClass:
+      "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-400",
     textClass: "text-sky-600 dark:text-sky-400",
   },
   started: {
     dotClass: "bg-indigo-500",
-    pillClass: "bg-indigo-500/10 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-400",
+    pillClass:
+      "border-indigo-500/25 bg-indigo-500/10 text-indigo-700 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-400",
     textClass: "text-indigo-600 dark:text-indigo-400",
   },
   completed: {
     dotClass: "bg-emerald-500",
-    pillClass: "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400",
+    pillClass:
+      "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-400",
     textClass: "text-emerald-600 dark:text-emerald-400",
   },
   canceled: {
     dotClass: "bg-rose-400",
-    pillClass: "bg-rose-500/10 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400",
+    pillClass:
+      "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/30 dark:bg-rose-500/15 dark:text-rose-400",
     textClass: "text-rose-600 dark:text-rose-400",
   },
 };

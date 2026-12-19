@@ -279,7 +279,13 @@ export {
 } from "./primitives/index.ts";
 export { splitStreamTail, StreamText, type StreamTextProps } from "./primitives/stream-text.tsx";
 export { Switch, type SwitchProps } from "./primitives/index.ts";
-export { computeVisibleTagCount, TagList, type TagListProps } from "./primitives/tag-list.tsx";
+export {
+  computeVisibleTagCount,
+  TAG_OVERFLOW_PILL_BASE_CLASS,
+  TAG_OVERFLOW_PILL_SIZE_CLASS,
+  TagList,
+  type TagListProps,
+} from "./primitives/tag-list.tsx";
 export {
   AdePlatformBadge,
   DocumentKindIcon,

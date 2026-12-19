@@ -123,7 +123,7 @@ function TaskComposerSchedulePill({
 
 function LockedTimePill({ label }: { readonly label: string }): React.ReactElement {
   return (
-    <Badge className="h-5 w-fit font-mono tabular-nums" size="sm" variant="info">
+    <Badge className="w-fit font-mono tabular-nums" size="default" variant="info">
       {label}
     </Badge>
   );

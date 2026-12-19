@@ -30,7 +30,7 @@ export function DocumentHeroAttachmentsPill({
     <Button
       aria-expanded={open}
       aria-label={`${t("document.attachmentsPillAria")} ${count}`}
-      className="h-6 rounded-full px-2 text-[11px] text-foreground/85"
+      className="h-6 rounded-[var(--nest-radius,var(--pill-radius))] px-2 text-xs text-foreground/85"
       data-testid="doc-hero-attachments-pill"
       onClick={onToggle}
       size="xs"

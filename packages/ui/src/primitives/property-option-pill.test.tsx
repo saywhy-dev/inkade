@@ -39,6 +39,11 @@ describe("property-option-pill", () => {
         label: "Option",
       }),
     );
+    expect(html).toContain('data-slot="property-option-pill"');
+    expect(html).toContain("h-[var(--inkade-pill-h-compact)]");
+    expect(html).toContain("text-[length:var(--inkade-pill-text)]");
+    expect(html).toContain("rounded-[var(--nest-radius,var(--pill-radius))]");
+    expect(html).not.toContain("py-0.5");
     expect(html).toContain("border-slate-500/25");
     expect(html).toContain("Option");
   });

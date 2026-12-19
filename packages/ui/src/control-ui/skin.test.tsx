@@ -993,4 +993,122 @@ describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
     expect(baseCss).toContain('[data-variant="inverse"][data-control-family="toolbar"] *');
     expect(baseCss).toContain("--cui-button-border-width: 0px;");
   });
+
+  it("enforces L1 pill scale, semantic boundary tokens, same-layer --pill-radius across all 7 skins, and scoped Button/Input heights", () => {
+    const readUi = (rel: string): string => readFileSync(resolve(controlUiDir, "..", rel), "utf8");
+    const extractComponentsLayer = (css: string): string => {
+      const blocks: string[] = [];
+      let cursor = 0;
+      while (cursor < css.length) {
+        const start = css.indexOf("@layer components", cursor);
+        if (start === -1) break;
+        const braceStart = css.indexOf("{", start);
+        if (braceStart === -1) break;
+        let depth = 1;
+        let pos = braceStart + 1;
+        while (pos < css.length && depth > 0) {
+          if (css[pos] === "{") depth += 1;
+          else if (css[pos] === "}") depth -= 1;
+          pos += 1;
+        }
+        blocks.push(css.slice(braceStart + 1, pos - 1));
+        cursor = pos;
+      }
+      return blocks.join("\n");
+    };
+
+    const tokensCss = readFileSync(resolve(controlUiDir, "..", "theme/tokens.css"), "utf8");
+    for (const decl of [
+      "--inkade-pill-h-compact: 1.125rem;",
+      "--inkade-pill-h: 1.25rem;",
+      "--inkade-pill-h-chip: 1.5rem;",
+      "--inkade-pill-text: 0.6875rem;",
+      "--inkade-pill-text-chip: 0.75rem;",
+      "--inkade-scroll-gutter: calc(var(--cui-scroll-area-scrollbar-size) + 2px);",
+    ]) {
+      expect(tokensCss).toContain(decl);
+    }
+
+    const semanticTokens = [
+      "--info-border",
+      "--info-subtle",
+      "--success-border",
+      "--success-subtle",
+      "--warning-border",
+      "--warning-subtle",
+      "--destructive-border",
+      "--destructive-subtle",
+    ];
+    for (const [rel, darkMarker] of [
+      ["theme/tokens-base.css", "\n.dark {"],
+      ["control-ui/control-ui.css", '\n.dark [data-skin="inkade"]'],
+    ] as const) {
+      const css = readUi(rel);
+      const darkIdx = css.indexOf(darkMarker);
+      expect(darkIdx).toBeGreaterThan(0);
+      const lightPart = css.slice(0, darkIdx);
+      const darkPart = css.slice(darkIdx);
+      for (const token of semanticTokens) {
+        expect(lightPart, `${rel} light missing ${token}`).toContain(`${token}:`);
+        expect(darkPart, `${rel} dark missing ${token}`).toContain(`${token}:`);
+      }
+    }
+
+    const controlUiCss = readUi("control-ui/control-ui.css");
+    expect(controlUiCss).not.toContain("--pill-radius:");
+
+    const baseCss = readUi("control-ui/control-ui-base.css");
+    const baseLayer = extractComponentsLayer(baseCss);
+    expect(baseLayer).toContain(":where(:root, [data-skin])");
+    expect(baseLayer).toContain("--pill-radius: var(--radius-control);");
+    expect(baseLayer).toContain(
+      ':where([data-control-family="badge"][data-slot="root"][data-variant="default"])',
+    );
+    expect(baseLayer).toContain("--cui-badge-border-color: var(--_badge-color-border);");
+    expect(baseLayer).not.toContain("--cui-badge-background:");
+    for (const size of ["sm", "default", "lg"]) {
+      expect(baseLayer).toContain(
+        `:where([data-control-family="badge"][data-slot="root"][data-inkade-size="${size}"])`,
+      );
+    }
+    expect(baseLayer).not.toMatch(
+      /\[data-skin="inkade"\][^{]*\[data-control-family="badge"\]/,
+    );
+    expect(baseLayer).toContain('[data-skin="inkade"] :where([data-control-family="button"]');
+    expect(baseLayer).toContain('[data-skin="inkade"] :where([data-control-family="field"]');
+
+    const expectedSkins: ReadonlyArray<readonly [string, string]> = [
+      ["vendor/skins/cuicui/skin.css", "9999px"],
+      ["vendor/skins/linear/linear-surfaces.css", "9999px"],
+      ["vendor/skins/mastra/skin.css", "calc(var(--radius) * 1.75)"],
+      ["vendor/skins/sketch/skin.css", "4px"],
+      ["vendor/skins/xp/skin.css", "2px"],
+      ["vendor/skins/windows-98/skin.css", "0px"],
+      ["vendor/skins/rig/skin.css", "0px"],
+    ];
+    for (const [rel, expectedVal] of expectedSkins) {
+      const layer = extractComponentsLayer(readUi(rel));
+      const decls = [...layer.matchAll(/--pill-radius:\s*([^;]+);/g)].map((m) => m[1]?.trim());
+      expect(decls, `${rel} should declare one layered --pill-radius`).toEqual([expectedVal]);
+    }
+
+    for (const [skin, rel] of [
+      ["xp", "vendor/skins/xp/skin.css"],
+      ["windows-98", "vendor/skins/windows-98/skin.css"],
+    ] as const) {
+      const layer = extractComponentsLayer(readUi(rel));
+      expect(layer).toContain(
+        `[data-skin="${skin}"] :where([data-control-family="badge"][data-slot="root"][data-inkade-size="sm"])`,
+      );
+      expect(layer).toContain("--cui-badge-height: 1rem;");
+    }
+
+    const adeChipSrc = readFileSync(
+      resolve(repoRoot, "packages/editor/src/core/AdeThreadChip.tsx"),
+      "utf8",
+    );
+    expect(adeChipSrc).toContain('data-slot="ade-thread-chip"');
+    expect(adeChipSrc).toContain("rounded-[var(--nest-radius,var(--pill-radius))]");
+    expect(adeChipSrc).not.toContain("py-0.5 text-xs");
+  });
 });

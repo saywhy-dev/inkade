@@ -1065,4 +1065,81 @@ test.describe("Control UI real-browser acceptance", () => {
     await selectSkin(page, "inkade");
     await expect(boundary).toHaveAttribute("data-icon-pack", "solar-linear");
   });
+
+  test("multi-skin computed --pill-radius and Badge heights stay aligned (inkade 18/20/24, xp/windows-98 sm 16)", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoAndWaitReady(
+      page,
+      "/settings/appearance",
+      page.getByTestId("ui-skin-select-trigger"),
+    );
+
+    const expectations: ReadonlyArray<
+      readonly [typeof SKINS[number], number, readonly [number, number, number]]
+    > = [
+      ["inkade", 10, [18, 20, 24]],
+      ["cuicui", 9999, [18, 20, 24]],
+      ["linear", 9999, [18, 20, 24]],
+      ["mastra", 7, [18, 20, 24]],
+      ["sketch", 4, [18, 20, 24]],
+      ["xp", 2, [16, 20, 24]],
+      ["windows-98", 0, [16, 20, 24]],
+      ["rig", 0, [18, 20, 24]],
+    ];
+
+    for (const [skin, expectedPillRadius, [smH, defaultH, lgH]] of expectations) {
+      await selectSkin(page, skin);
+      const measured = await page.evaluate(() => {
+        const boundary = document.querySelector<HTMLElement>("[data-skin]");
+        if (!boundary) return null;
+        const probe = document.createElement("div");
+        probe.style.position = "fixed";
+        probe.style.opacity = "0";
+        probe.style.pointerEvents = "none";
+        const mkBadge = (size: string, cuSize: string) => {
+          const el = document.createElement("span");
+          el.style.display = "inline-flex";
+          el.style.boxSizing = "border-box";
+          el.setAttribute("data-control-family", "badge");
+          el.setAttribute("data-slot", "root");
+          el.setAttribute("data-variant", "default");
+          el.setAttribute("data-color", "blue");
+          el.setAttribute("data-size", cuSize);
+          el.setAttribute("data-inkade-size", size);
+          el.textContent = "Tag";
+          return el;
+        };
+        const sm = mkBadge("sm", "sm");
+        const def = mkBadge("default", "md");
+        const lg = mkBadge("lg", "md");
+        const pillProbe = document.createElement("span");
+        pillProbe.style.borderRadius = "var(--pill-radius)";
+        probe.append(sm, def, lg, pillProbe);
+        boundary.appendChild(probe);
+        const result = {
+          pillRadius: Number.parseFloat(getComputedStyle(pillProbe).borderTopLeftRadius),
+          smH: Math.round(sm.getBoundingClientRect().height),
+          defaultH: Math.round(def.getBoundingClientRect().height),
+          lgH: Math.round(lg.getBoundingClientRect().height),
+          smBorderColor: getComputedStyle(sm).borderTopColor,
+        };
+        probe.remove();
+        return result;
+      });
+      expect(measured, `${skin} probe failed`).not.toBeNull();
+      expect(measured!.pillRadius, `${skin} --pill-radius`).toBeCloseTo(expectedPillRadius, 1);
+      expect([measured!.smH, measured!.defaultH, measured!.lgH], `${skin} badge heights`).toEqual([
+        smH,
+        defaultH,
+        lgH,
+      ]);
+      expect(measured!.smBorderColor, `${skin} badge rim must not be transparent`).not.toBe(
+        "rgba(0, 0, 0, 0)",
+      );
+    }
+    await selectSkin(page, "inkade");
+  });
 });

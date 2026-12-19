@@ -15,27 +15,43 @@ export type InputSize = "xs" | "sm" | "default" | "lg";
 
 type CuInputSize = "xs" | "sm" | "md" | "lg";
 
-/** Inkade's pre-Control-UI density ramp, kept so 68 call sites do not resize. */
+/**
+ * Normal CuInput/InputGroup use horizontal `padding` + `data-inkade-size` so scoped CSS in
+ * control-ui-base.css drives Inkade heights without overriding non-default skins' `--cui-field-height`.
+ * `box` and `text` stay exclusively on the `nativeInput` branch (e.g. Autocomplete).
+ */
 const SIZE_MAP: Readonly<
-  Record<InputSize, { readonly size: CuInputSize; readonly box: string; readonly text: string }>
+  Record<
+    InputSize,
+    {
+      readonly size: CuInputSize;
+      readonly padding: string;
+      readonly box: string;
+      readonly text: string;
+    }
+  >
 > = {
   xs: {
     size: "xs",
+    padding: "px-[calc(--spacing(2)-1px)]",
     box: "h-7 px-[calc(--spacing(2)-1px)] sm:h-6",
     text: "text-xs",
   },
   sm: {
     size: "sm",
+    padding: "px-[calc(--spacing(2.5)-1px)]",
     box: "h-8 px-[calc(--spacing(2.5)-1px)] sm:h-7",
     text: "text-sm",
   },
   default: {
     size: "md",
+    padding: "px-[calc(--spacing(3)-1px)]",
     box: "h-9 px-[calc(--spacing(3)-1px)] sm:h-8",
     text: "text-base sm:text-sm",
   },
   lg: {
     size: "lg",
+    padding: "px-[calc(--spacing(3.5)-1px)]",
     box: "h-10 px-[calc(--spacing(3.5)-1px)] sm:h-9",
     text: "text-base sm:text-sm",
   },
@@ -59,7 +75,8 @@ export function Input({
   ...props
 }: InputProps): React.ReactElement {
   const isNumericSize = typeof size === "number";
-  const sizing = SIZE_MAP[isNumericSize ? "default" : size];
+  const inkadeSize: InputSize = isNumericSize ? "default" : size;
+  const sizing = SIZE_MAP[inkadeSize];
   const nativeSize = isNumericSize ? { size } : undefined;
   const hasAddon = Boolean(startAddon || endAddon);
 
@@ -69,8 +86,9 @@ export function Input({
         className={
           unstyled
             ? className
-            : cn(sizing.box, sizing.text, startAddon && "ps-0", endAddon && "pe-0", className)
+            : cn(sizing.padding, startAddon && "ps-0", endAddon && "pe-0", className)
         }
+        data-inkade-size={inkadeSize}
         size={sizing.size}
       >
         {startAddon ? (
@@ -106,7 +124,8 @@ export function Input({
 
   return (
     <CuInput
-      className={cn(sizing.box, sizing.text, className)}
+      className={cn(sizing.padding, className)}
+      data-inkade-size={inkadeSize}
       size={sizing.size}
       {...props}
     />

@@ -2,6 +2,10 @@
 @import "./excalifont.css";
 
 @layer components {
+  [data-skin="sketch"] {
+    --pill-radius: 4px;
+  }
+
   [data-skin="sketch"] [data-control-family][data-slot],
   [data-skin="sketch"] [data-control-family][data-control="true"] {
     --sketch-outline-image: none;
@@ -116,7 +120,7 @@
   }
 
   [data-skin="sketch"] [data-control-family="badge"][data-slot="root"] {
-    --cui-badge-radius: var(--nest-radius, 4px);
+    --cui-badge-radius: var(--nest-radius, var(--pill-radius));
     --cui-badge-font-weight: 400;
   }
 

@@ -49,7 +49,7 @@ const VARIANT_MAP: Readonly<Record<ButtonVariant, VariantMapping>> = {
 const SVG_CLASSES =
   "[&_svg:not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:-mx-0.5 [&_svg]:shrink-0";
 
-/** Inkade's pre-Control-UI density ramp, kept so 143 call sites do not resize. */
+/** Heights live in control-ui-base.css scoped to [data-skin="inkade"] / skinless roots so other skins keep native densities. */
 const SIZE_MAP: Readonly<
   Record<ButtonSize, { readonly size: CuButtonSize; readonly iconOnly: boolean; readonly className: string }>
 > = {
@@ -57,30 +57,26 @@ const SIZE_MAP: Readonly<
     size: "xs",
     iconOnly: false,
     className:
-      "h-7 gap-1 px-[calc(--spacing(2)-1px)] text-sm sm:h-6 sm:text-xs [&_[data-control-ui=kbd]]:h-4 [&_[data-control-ui=kbd]]:min-w-4 [&_[data-control-ui=kbd]]:px-1 [&_[data-control-ui=kbd]]:text-[11px]",
+      "gap-1 px-[calc(--spacing(2)-1px)] text-sm sm:text-xs [&_[data-control-ui=kbd]]:h-4 [&_[data-control-ui=kbd]]:min-w-4 [&_[data-control-ui=kbd]]:px-1 [&_[data-control-ui=kbd]]:text-[11px]",
   },
-  sm: { size: "sm", iconOnly: false, className: "h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] sm:h-7" },
-  default: { size: "md", iconOnly: false, className: "h-9 gap-2 px-[calc(--spacing(3)-1px)] sm:h-8" },
-  lg: { size: "lg", iconOnly: false, className: "h-10 gap-2 px-[calc(--spacing(3.5)-1px)] sm:h-9" },
+  sm: { size: "sm", iconOnly: false, className: "gap-1.5 px-[calc(--spacing(2.5)-1px)]" },
+  default: { size: "md", iconOnly: false, className: "gap-2 px-[calc(--spacing(3)-1px)]" },
+  lg: { size: "lg", iconOnly: false, className: "gap-2 px-[calc(--spacing(3.5)-1px)]" },
   xl: {
     size: "lg",
     iconOnly: false,
     className:
-      "h-11 gap-2 px-[calc(--spacing(4)-1px)] text-lg sm:h-10 sm:text-base [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
+      "gap-2 px-[calc(--spacing(4)-1px)] text-lg sm:text-base [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
   },
-  icon: { size: "md", iconOnly: true, className: "size-9 sm:size-8" },
-  "icon-xs": {
-    size: "xs",
-    iconOnly: true,
-    className: "size-7 sm:size-6",
-  },
-  "icon-sm": { size: "sm", iconOnly: true, className: "size-8 sm:size-7" },
-  "icon-lg": { size: "lg", iconOnly: true, className: "size-10 sm:size-9" },
+  icon: { size: "md", iconOnly: true, className: "" },
+  "icon-xs": { size: "xs", iconOnly: true, className: "" },
+  "icon-sm": { size: "sm", iconOnly: true, className: "" },
+  "icon-lg": { size: "lg", iconOnly: true, className: "" },
   "icon-xl": {
     size: "lg",
     iconOnly: true,
     className:
-      "size-11 sm:size-10 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
+      "[&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
   },
 };
 
@@ -127,6 +123,7 @@ export function Button({
         appearance.className,
         className,
       )}
+      data-inkade-size={size ?? "default"}
       data-inkade-variant={variant ?? "default"}
       data-loading={loading ? "" : undefined}
       disabled={loading || disabled}
@@ -180,6 +177,7 @@ export function ButtonLabel({
     <CuButtonLabel
       {...props}
       className={cn("cursor-pointer", SVG_CLASSES, appearance.className, className)}
+      data-inkade-size={size ?? "default"}
       data-inkade-variant={variant ?? "default"}
       iconOnly={appearance.iconOnly}
       size={appearance.size}

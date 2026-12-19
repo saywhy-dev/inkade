@@ -26,6 +26,10 @@
 }
 
 @layer components {
+  [data-skin="windows-98"] {
+    --pill-radius: 0px;
+  }
+
   [data-skin="windows-98"]
     :where(
       [data-control-family="popup"][data-popup-part="surface"],
@@ -216,8 +220,11 @@
     --cui-kbd-foreground: oklch(from var(--win98-white) l c h / 0.85);
   }
   [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"]) {
-    --cui-badge-radius: 0px;
+    --cui-badge-radius: var(--pill-radius);
     --cui-badge-border-width: 1px;
+  }
+  [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-inkade-size="sm"]) {
+    --cui-badge-height: 1rem;
   }
   [data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="neutral"][data-variant="default"]) {
     --cui-badge-background: var(--win98-light);

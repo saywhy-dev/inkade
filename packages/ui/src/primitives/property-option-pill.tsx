@@ -52,10 +52,11 @@ export function PropertyOptionPill({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] leading-tight font-medium whitespace-nowrap",
+        "inline-flex h-[var(--inkade-pill-h-compact)] items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] border px-1.5 text-[length:var(--inkade-pill-text)] leading-none font-medium whitespace-nowrap",
         style.badgeClass,
         className,
       )}
+      data-slot="property-option-pill"
     >
       <StatusDot className={style.dotClass} size="xs" />
       <span className="truncate">{label}</span>

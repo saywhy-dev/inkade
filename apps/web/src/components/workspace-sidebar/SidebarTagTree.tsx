@@ -169,7 +169,7 @@ function SidebarTagsGroup({
                 <button
                   aria-pressed={isActive}
                   className={cn(
-                    "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors duration-[var(--duration-micro)]",
+                    "inline-flex h-5 max-w-full cursor-pointer items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] border px-2 text-[11px] leading-none transition-colors duration-[var(--duration-micro)]",
                     isActive
                       ? "border-primary/40 bg-sidebar-accent text-foreground"
                       : "border-border/60 bg-background/40 text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",

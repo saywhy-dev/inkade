@@ -130,7 +130,7 @@ function WorkflowStatePill({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded px-1.5 py-[2px] text-[11px] leading-[1.2] font-medium",
+        "inline-flex h-[var(--inkade-pill-h-compact)] items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] border px-1.5 text-[length:var(--inkade-pill-text)] leading-none font-medium",
         wfStyle.pillClass,
         rail && "xl:w-[5.75rem] xl:shrink-0 xl:justify-center",
       )}
@@ -291,7 +291,7 @@ function SubtasksBadge({
     <button
       aria-expanded={subtasksExpanded}
       aria-label={t("tasks.expandSubtasksAria")}
-      className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[11px] leading-[1.2] font-medium text-foreground/80 tabular-nums transition-colors hover:bg-muted/60 hover:text-foreground"
+      className="inline-flex h-[var(--inkade-pill-h-compact)] cursor-pointer items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] px-1 text-[length:var(--inkade-pill-text)] leading-none font-medium text-foreground/80 tabular-nums transition-colors hover:bg-muted/60 hover:text-foreground"
       onClick={(e) => {
         e.stopPropagation();
         onToggleSubtasks();
@@ -327,7 +327,7 @@ function TaskContextBadgesGroup({
     <>
       {!singleLine && showDetails && project && (
         <button
-          className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[11px] text-foreground/80 transition-colors hover:bg-muted/50 hover:text-foreground"
+          className="inline-flex h-[var(--inkade-pill-h-compact)] cursor-pointer items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] px-1 text-[length:var(--inkade-pill-text)] leading-none text-foreground/80 transition-colors hover:bg-muted/50 hover:text-foreground"
           onClick={(e) => {
             e.stopPropagation();
             onJumpToContext?.(task);
@@ -348,7 +348,7 @@ function TaskContextBadgesGroup({
       )}
 
       {assignee && (
-        <span className="inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-[2px] text-[11px] leading-[1.2] text-foreground/85" data-testid={`task-card-assignee-${task.id}`}>
+        <span className="inline-flex h-[var(--inkade-pill-h-compact)] items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] border border-border/55 bg-muted/60 px-1.5 text-[length:var(--inkade-pill-text)] leading-none text-foreground/85" data-testid={`task-card-assignee-${task.id}`}>
           <UserIcon className="size-2.5 shrink-0" />
           <span className="max-w-20 truncate">{assignee.name}</span>
         </span>

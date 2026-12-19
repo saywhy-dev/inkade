@@ -129,7 +129,7 @@ export function TagPill({
   const clickable = Boolean(onClick && !disabled);
 
   const classes = cn(
-    "inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border font-medium tracking-[0.01em] transition-[transform,background-color,color,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)]",
+    "inline-flex max-w-full shrink-0 items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] border font-medium tracking-[0.01em] transition-[transform,background-color,color,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)]",
     onRemove
       ? size === "sm"
         ? "h-5 pl-2 pr-1 text-[11px]"
@@ -139,7 +139,7 @@ export function TagPill({
         : "h-6 px-2.5 text-xs",
     tone === "tinted"
       ? cn(
-          "inkade-tinted-tag border-transparent",
+          token.chipBorder,
           token.chipBg,
           token.chipText,
           clickable && "cursor-pointer active:scale-[0.96]",
@@ -158,7 +158,7 @@ export function TagPill({
                 clickable && "hover:bg-foreground/12",
               )
             : cn(
-                "border-transparent bg-muted/65 text-muted-foreground",
+                "border-border/55 bg-muted/65 text-muted-foreground",
                 clickable && "hover:bg-muted hover:text-foreground",
               ),
         ),
@@ -204,7 +204,7 @@ export function TagPill({
         {onClick ? (
           <button
             aria-pressed={active}
-            className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-full focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:cursor-default"
+            className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:cursor-default"
             disabled={disabled}
             onClick={onClick}
             type="button"

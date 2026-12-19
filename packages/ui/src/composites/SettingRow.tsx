@@ -254,11 +254,11 @@ export function DangerZone({
   return (
     <section
       className={cn(
-        "overflow-hidden rounded-[var(--radius-panel)] border border-destructive/25 bg-destructive/[0.025] dark:border-destructive/30 dark:bg-destructive/[0.05]",
+        "overflow-hidden rounded-[var(--radius-panel)] border border-destructive-border bg-destructive/[0.025] dark:bg-destructive/[0.05]",
         className,
       )}
     >
-      <div className="flex items-start gap-2.5 border-b border-destructive/20 bg-destructive/[0.04] px-4 py-3 sm:px-5">
+      <div className="flex items-start gap-2.5 border-b border-destructive-border bg-destructive/[0.04] px-4 py-3 sm:px-5">
         <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-[color-mix(in_oklab,var(--destructive-text)_80%,var(--foreground))]" />
         <div className="min-w-0 space-y-0.5">
           {/* Tinted header backgrounds (`bg-destructive/[0.025]` + `bg-destructive/[0.04]`) push

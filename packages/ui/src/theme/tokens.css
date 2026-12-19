@@ -23,6 +23,12 @@
   --inkade-measure-default: 48rem;
   --inkade-measure-wide: 60rem;
   --inkade-board-lane-min: 18rem;
+  /* L1 micro-pill scale: compact (18px), default (20px), chip (24px). */
+  --inkade-pill-h-compact: 1.125rem;
+  --inkade-pill-h: 1.25rem;
+  --inkade-pill-h-chip: 1.5rem;
+  --inkade-pill-text: 0.6875rem;
+  --inkade-pill-text-chip: 0.75rem;
   /* L1 micro-typography density ladder: reading (16px / 1.75) vs scheduling (14px / 12px / 11px). */
   --inkade-text-reading-size: 1rem;
   --inkade-text-reading-leading: 1.75;
@@ -83,6 +89,7 @@
 :where([data-skin]) {
   --inkade-divider: color-mix(in oklab, var(--border) 60%, transparent);
   --inkade-divider-strong: var(--border);
+  --inkade-scroll-gutter: calc(var(--cui-scroll-area-scrollbar-size) + 2px);
 }
 
 :root {

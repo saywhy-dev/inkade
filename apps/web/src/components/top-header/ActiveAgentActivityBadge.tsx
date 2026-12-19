@@ -60,7 +60,7 @@ export function ActiveAgentActivityBadge({
   return (
     <button
       aria-label={ariaLabel}
-      className="hidden cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:inline-flex"
+      className="hidden h-7 cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:inline-flex"
       data-slot="topbar-agent-activity"
       onClick={handleClick}
       title={title}

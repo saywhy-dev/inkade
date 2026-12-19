@@ -37,11 +37,11 @@ const VARIANT_MAP: Readonly<Record<BadgeVariant, ColorMapping>> = {
   ghost: { variant: "ghost", color: "neutral" },
 };
 
-/** Inkade's pre-Control-UI density ramp, kept so 96 call sites do not resize. */
-const SIZE_MAP: Readonly<Record<BadgeSize, { readonly size: CuBadgeSize; readonly className: string }>> = {
-  default: { size: "md", className: "h-5 min-w-5 px-1.5 text-[11px]" },
-  sm: { size: "sm", className: "h-4.5 min-w-4.5 px-1.5 text-[11px]" },
-  lg: { size: "md", className: "h-5.5 min-w-5.5 px-2 text-xs" },
+/** Maps Inkade badge sizes onto Control UI sizes; heights and font sizes live in control-ui-base.css via data-inkade-size. */
+const SIZE_MAP: Readonly<Record<BadgeSize, CuBadgeSize>> = {
+  default: "md",
+  sm: "sm",
+  lg: "md",
 };
 
 export type BadgeProps = Omit<CuBadgeProps, "variant" | "size" | "color"> & {
@@ -57,15 +57,16 @@ export function Badge({
   color,
   ...props
 }: BadgeProps): React.ReactElement {
+  const resolvedSize = size ?? "default";
   const mapping = VARIANT_MAP[variant ?? "default"];
-  const sizing = SIZE_MAP[size ?? "default"];
 
   return (
     <CuBadge
       {...props}
-      className={cn("gap-1", sizing.className, className)}
+      className={cn("gap-1", className)}
       color={color ?? mapping.color}
-      size={sizing.size}
+      data-inkade-size={resolvedSize}
+      size={SIZE_MAP[resolvedSize]}
       variant={mapping.variant}
     />
   );

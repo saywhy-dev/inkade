@@ -195,7 +195,7 @@ export function HoldConfirmButton({
     <button
       aria-label={resolvedAriaLabel}
       className={cn(
-        "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 overflow-hidden border border-destructive/35 bg-background font-medium text-destructive-text shadow-[var(--shadow-control)] outline-none transition-[border-color,background-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-destructive/55 hover:bg-destructive/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive/60 disabled:pointer-events-none disabled:opacity-55 dark:bg-card dark:hover:bg-destructive/10",
+        "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 overflow-hidden border border-destructive-border bg-background font-medium text-destructive-text shadow-[var(--shadow-control)] outline-none transition-[border-color,background-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-destructive/55 hover:bg-destructive/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive/60 disabled:pointer-events-none disabled:opacity-55 dark:bg-card dark:hover:bg-destructive/10",
         almostReady && "animate-[inkade-hold-shake_120ms_ease-in-out_infinite]",
         SIZE_CLASSES[size],
         className,

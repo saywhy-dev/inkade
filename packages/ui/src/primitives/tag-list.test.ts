@@ -82,7 +82,8 @@ describe("tag-list", () => {
     expect(overflowMatch).toBeTruthy();
     const overflowClasses = overflowMatch?.[1]?.split(/\s+/) ?? [];
     expect(overflowClasses).toContain("shrink-0");
-    expect(overflowClasses).toContain("rounded-full");
+    expect(overflowClasses).toContain("rounded-[var(--nest-radius,var(--pill-radius))]");
+    expect(overflowClasses).toContain("border-border/55");
     expect(overflowClasses).toContain("h-5");
     expect(overflowClasses).toContain("px-1.5");
     expect(overflowClasses).toContain("text-[11px]");
@@ -104,6 +105,6 @@ describe("tag-list", () => {
     expect(mediumOverflowClasses).toContain("h-6");
     expect(mediumOverflowClasses).toContain("px-2");
     expect(mediumOverflowClasses).toContain("text-xs");
-    expect(mediumOverflowClasses).toContain("rounded-full");
+    expect(mediumOverflowClasses).toContain("rounded-[var(--nest-radius,var(--pill-radius))]");
   });
 });

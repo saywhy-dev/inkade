@@ -96,7 +96,7 @@ function LinkedTaskRow({
         {task.priority !== "none" || scheduleLabel ? (
           <div className="mt-1 flex flex-wrap items-center gap-1">
             {task.priority !== "none" ? (
-              <Badge className={getTaskPriorityStyle(task.priority).pillClass} size="sm" variant="secondary">
+              <Badge className={getTaskPriorityStyle(task.priority).pillClass} size="sm" variant="outline">
                 {t(getTaskPriorityLabelKey(task.priority, true))}
               </Badge>
             ) : null}
@@ -303,7 +303,7 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger render={<Button aria-label={`${t("document.linkedTasksTitle")} ${doneCount}/${totalCount}`} className="h-6 rounded-full px-2 text-[11px] text-foreground/85" data-testid="doc-meta-tasks-pill" size="xs" title={t("document.linkedTasksTitle")} type="button" variant="secondary" />}>
+      <PopoverTrigger render={<Button aria-label={`${t("document.linkedTasksTitle")} ${doneCount}/${totalCount}`} className="h-6 rounded-[var(--nest-radius,var(--pill-radius))] px-2 text-xs text-foreground/85" data-testid="doc-meta-tasks-pill" size="xs" title={t("document.linkedTasksTitle")} type="button" variant="secondary" />}>
         <CheckSquareIcon className={cn("size-3", totalCount > 0 && doneCount === totalCount ? "text-success" : "text-muted-foreground")} />
         <span className="tabular-nums">{doneCount}/{totalCount}</span>
       </PopoverTrigger>

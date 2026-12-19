@@ -1,7 +1,12 @@
 import type { WorkspaceTagEntry } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
-import { TagPill } from "@inkade/ui";
+import {
+  cn,
+  TAG_OVERFLOW_PILL_BASE_CLASS,
+  TAG_OVERFLOW_PILL_SIZE_CLASS,
+  TagPill,
+} from "@inkade/ui";
 import type React from "react";
 import { useCallback, useState } from "react";
 import {
@@ -43,6 +48,7 @@ export function InlineTagPillEditor({
   const handleLoadedTags = useCallback((next: readonly WorkspaceTagEntry[]) => setWorkspaceTags(next), []);
 
   const isStrip = variant === "strip";
+  const pillSize = isStrip ? "md" : "sm";
   const canEdit = !isReadOnly && Boolean(onUpdateTags);
   const STRIP_COLLAPSED_TAG_LIMIT = 5;
   const hiddenStripTagCount =
@@ -77,14 +83,19 @@ export function InlineTagPillEditor({
                 : undefined
             }
             removeLabel={canEdit ? t("document.removeTagAria", { tag }) : undefined}
-            size="sm"
+            size={pillSize}
             tag={tag}
           />
         );
       })}
       {hiddenStripTagCount > 0 ? (
         <button
-          className="inline-flex h-5 shrink-0 cursor-pointer items-center rounded-full bg-muted/65 px-1.5 text-[11px] font-medium tracking-[0.01em] tabular-nums text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className={cn(
+            TAG_OVERFLOW_PILL_BASE_CLASS,
+            TAG_OVERFLOW_PILL_SIZE_CLASS[pillSize],
+            "cursor-pointer transition-colors hover:bg-muted hover:text-foreground",
+          )}
+          data-slot="tag-list-overflow"
           onClick={() => setStripExpanded(true)}
           type="button"
         >

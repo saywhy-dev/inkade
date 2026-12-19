@@ -183,8 +183,12 @@
     --cui-kbd-border-color: oklch(from var(--primary-foreground) l c h / 0.3);
   }
 
+  [data-skin="linear"] {
+    --pill-radius: 9999px;
+  }
+
   [data-skin="linear"] :where([data-slot="root"][data-control-family="badge"]) {
-    --cui-badge-radius: var(--nest-radius, 9999px);
+    --cui-badge-radius: var(--nest-radius, var(--pill-radius));
     --cui-badge-font-weight: 450;
     --cui-badge-border-width: var(--control-rim-width);
   }

@@ -101,6 +101,10 @@
 }
 
 @layer components {
+  [data-skin="xp"] {
+    --pill-radius: 2px;
+  }
+
   [data-skin="xp"]
     :where(
       [data-control-family="popup"][data-popup-part="surface"],
@@ -269,8 +273,11 @@
     --cui-kbd-shadow: inset 1px 1px var(--xp-light), inset -1px -1px var(--xp-shadow);
   }
   [data-skin="xp"] :where([data-control-family="badge"][data-slot="root"]) {
-    --cui-badge-radius: var(--nest-radius, 2px);
+    --cui-badge-radius: var(--nest-radius, var(--pill-radius));
     --cui-badge-border-width: 1px;
+  }
+  [data-skin="xp"] :where([data-control-family="badge"][data-slot="root"][data-inkade-size="sm"]) {
+    --cui-badge-height: 1rem;
   }
   [data-skin="xp"] :where([data-control-family="badge"][data-slot="root"][data-color="neutral"][data-variant="default"]) {
     --cui-badge-background: var(--secondary);

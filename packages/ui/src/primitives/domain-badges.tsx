@@ -171,9 +171,11 @@ export function AdePlatformBadge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-sm font-medium whitespace-nowrap",
-        size === "sm" ? "h-4.5 px-1.5 text-[11px]" : "h-5 px-2 text-[11px]",
-        style.pillClass,
+        "inline-flex shrink-0 items-center gap-1.5 rounded-[var(--nest-radius,var(--pill-radius))] border font-medium leading-none whitespace-nowrap",
+        size === "sm"
+          ? "h-[var(--inkade-pill-h-compact)] px-1.5 text-[length:var(--inkade-pill-text)]"
+          : "h-[var(--inkade-pill-h)] px-2 text-[length:var(--inkade-pill-text)]",
+        style.badgeClass,
         className,
       )}
       data-ade-kind={kind}

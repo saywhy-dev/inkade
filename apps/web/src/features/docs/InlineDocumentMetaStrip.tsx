@@ -49,7 +49,7 @@ function InlineMetaSpaceSelect({
   return (
     <SpacePicker
       ariaLabel={t("document.metaChangeSpaceAria")}
-      className="h-6 w-auto max-w-[160px] shrink-0 gap-1 border-transparent bg-muted/45 px-2 text-xs font-medium text-foreground/85 shadow-none hover:border-border/60 hover:bg-muted/75 sm:h-6"
+      className="h-6 w-auto max-w-[160px] shrink-0 gap-1 rounded-[var(--nest-radius,var(--pill-radius))] border-transparent bg-muted/45 px-2 text-xs font-medium text-foreground/85 shadow-none hover:border-border/60 hover:bg-muted/75 sm:h-6"
       onChange={(nextSpaceId) => {
         if (nextSpaceId !== spaceId) onChangeSpace(nextSpaceId);
       }}
@@ -77,7 +77,7 @@ function MetaPropsToggleButton({
   return (
     <Button
       className={cn(
-        "h-6 shrink-0 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground",
+        "h-6 shrink-0 gap-1 rounded-[var(--nest-radius,var(--pill-radius))] px-2 text-xs text-muted-foreground hover:text-foreground",
         propsComposerOpen && "bg-accent text-accent-foreground",
       )}
       data-testid="doc-meta-props-toggle"
