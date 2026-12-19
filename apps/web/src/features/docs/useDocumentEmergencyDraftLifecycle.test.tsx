@@ -2,6 +2,7 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
+import { useInkadeTranslation } from "@inkade/i18n";
 import { act, createElement, StrictMode, useRef, useState } from "react";
 import {
   installWebDomHarness,
@@ -23,7 +24,10 @@ import {
   readConflictedEmergencyDraftMarker,
   writeConflictedEmergencyDraftMarker,
 } from "./emergency-draft-markers.ts";
-import type { DocumentConflictState } from "./useDocumentSaveAndOutlineMutations.ts";
+import {
+  type DocumentConflictState,
+  useDocumentSaveAndOutlineMutations,
+} from "./useDocumentSaveAndOutlineMutations.ts";
 import {
   readRestorableConflictEmergencyDraft,
   useDocumentEmergencyDraftLifecycle,
@@ -103,6 +107,7 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
         canonicalEditorBody: remount ? REMOTE_BODY : BASE_BODY,
         documentId: asDocumentId("doc_conflicted"),
         doc: remount ? remoteDoc : localDoc,
+        draftMarkdown,
         editorRef,
         hasConflict: !remount,
         isDirty: !remount,
@@ -224,6 +229,7 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
         canonicalEditorBody: REMOTE_BODY,
         documentId,
         doc: remoteDoc,
+        draftMarkdown,
         editorRef,
         hasConflict,
         isDirty,
@@ -344,6 +350,7 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
         canonicalEditorBody: "initial remote body",
         documentId: docId,
         doc: baseDoc,
+        draftMarkdown,
         editorRef,
         hasConflict: false,
         isDirty,
@@ -474,6 +481,7 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
         conflictServerDoc: null,
         doc: baseDoc,
         documentId: docId,
+        draftMarkdown,
         editorRef,
         hasConflict: false,
         isDirty,
@@ -578,6 +586,7 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
         canonicalEditorBody: BASE_BODY,
         doc: baseDoc,
         documentId: docId,
+        draftMarkdown,
         editorRef,
         hasConflict: false,
         isDirty: false,
@@ -620,5 +629,520 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
     } finally {
       clearStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId);
     }
+  });
+});
+
+function makeArticleEditorHandle(
+  getMarkdown: () => string,
+  hasPendingChanges: () => boolean,
+): ArticleEditorHandle {
+  return {
+    focusStart: () => undefined,
+    focusEnd: () => undefined,
+    flushMarkdown: getMarkdown,
+    hasPendingChanges,
+    getMode: () => "rich",
+    setMode: () => undefined,
+    toggleToolbar: () => undefined,
+  };
+}
+
+describe("useDocumentEmergencyDraftLifecycle 400ms persistence, isolation, and departing flush", () => {
+  let harness: WebDomHarness | null = null;
+  let handle: RenderedAppHandle | null = null;
+  const cleanedDocIds: ReturnType<typeof asDocumentId>[] = [];
+
+  afterEach(async () => {
+    await handle?.unmount();
+    handle = null;
+    for (const id of cleanedDocIds.splice(0)) {
+      clearStoredEmergencyArticleDraft(WORKSPACE_SCOPE, id);
+      window.localStorage.removeItem(`inkade:doc-emergency-conflict:v1:${WORKSPACE_SCOPE}:${id}`);
+    }
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("never deletes a pre-existing crash draft on clean mount", async () => {
+    const docId = asDocumentId("doc_clean_mount_keep");
+    cleanedDocIds.push(docId);
+    harness = installWebDomHarness({ url: WORKSPACE_SCOPE, locale: "en-US" });
+    Object.defineProperty(harness.window.navigator, "onLine", { value: false, configurable: true });
+    Object.defineProperty(globalThis.navigator, "onLine", { value: false, configurable: true });
+    const baseDoc = makeTestDoc({
+      id: docId,
+      version: 1,
+      contentMarkdown: BASE_BODY,
+      contentText: BASE_BODY,
+    });
+    writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+      documentId: docId,
+      baseVersion: 1,
+      cleanMarkdown: BASE_BODY,
+      contentMarkdown: "prior crash draft",
+      updatedAt: "2026-12-19T01:00:00.000Z",
+      sessionId: "prior-session",
+      mountEpoch: 1,
+    });
+    const client = createTestInkadeClient();
+
+    function CleanMountHarness() {
+      const { t } = useInkadeTranslation();
+      const [draftMarkdown, setDraftMarkdown] = useState(BASE_BODY);
+      const [isDirty, setIsDirty] = useState(false);
+      const [, setConflict] = useState<DocumentConflictState | null>(null);
+      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const latestDraftRef = useRef(BASE_BODY);
+      const lastCleanServerBodyRef = useRef<string | null>(BASE_BODY);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => latestDraftRef.current, () => false),
+      );
+      const { saveMutation } = useDocumentSaveAndOutlineMutations({
+        t,
+        documentId: docId,
+        doc: baseDoc,
+        splitDocId: null,
+        latestDraftRef,
+        setConflict,
+        setIsDirty,
+        setAutosaveStatus,
+      });
+
+      useDocumentEmergencyDraftLifecycle({
+        cancelDebouncedAutosave: () => undefined,
+        canonicalEditorBody: BASE_BODY,
+        doc: baseDoc,
+        documentId: docId,
+        draftMarkdown,
+        editorRef,
+        hasConflict: false,
+        isDirty,
+        isReadOnly: false,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        saveMutation,
+        setAutosaveStatus,
+        setConflict,
+        setDraftMarkdown,
+        setIsDirty,
+      });
+      return createElement("div", { "data-testid": "clean-mount-draft" }, draftMarkdown);
+    }
+
+    try {
+      handle = await renderWithApp(createElement(CleanMountHarness), {
+        client,
+        container: harness.container,
+        queryClient: createTestQueryClient(),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId)?.contentMarkdown).toBe(
+        "prior crash draft",
+      );
+    } finally {
+      Object.defineProperty(harness.window.navigator, "onLine", { value: true, configurable: true });
+      Object.defineProperty(globalThis.navigator, "onLine", { value: true, configurable: true });
+    }
+  });
+
+  it("debounces dirty draftMarkdown at 400ms with session metadata and ignores live doc-ref refreshes", async () => {
+    const docId = asDocumentId("doc_live_refresh_guard");
+    cleanedDocIds.push(docId);
+    harness = installWebDomHarness({ url: WORKSPACE_SCOPE, locale: "en-US" });
+    let patchCalls = 0;
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (init?.method === "PATCH" || url.endsWith(`/api/v1/documents/${docId}`)) {
+        patchCalls += 1;
+      }
+      return Promise.resolve(new Response(JSON.stringify({ document: {} }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }));
+    });
+    const docV1 = makeTestDoc({
+      id: docId,
+      version: 1,
+      contentMarkdown: BASE_BODY,
+      contentText: BASE_BODY,
+    });
+    const docV2 = makeTestDoc({
+      id: docId,
+      version: 2,
+      title: "Metadata refreshed",
+      contentMarkdown: BASE_BODY,
+      contentText: BASE_BODY,
+    });
+
+    function LiveTypingHarness({ docVersion }: { readonly docVersion: typeof docV1 }) {
+      const { t } = useInkadeTranslation();
+      const [draftMarkdown, setDraftMarkdown] = useState("typed live edit");
+      const [isDirty, setIsDirty] = useState(true);
+      const [, setConflict] = useState<DocumentConflictState | null>(null);
+      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const latestDraftRef = useRef("typed live edit");
+      const lastCleanServerBodyRef = useRef<string | null>(BASE_BODY);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => latestDraftRef.current, () => true),
+      );
+      const { saveMutation } = useDocumentSaveAndOutlineMutations({
+        t,
+        documentId: docId,
+        doc: docVersion,
+        splitDocId: null,
+        latestDraftRef,
+        setConflict,
+        setIsDirty,
+        setAutosaveStatus,
+      });
+
+      useDocumentEmergencyDraftLifecycle({
+        cancelDebouncedAutosave: () => undefined,
+        canonicalEditorBody: BASE_BODY,
+        doc: docVersion,
+        documentId: docId,
+        draftMarkdown,
+        editorRef,
+        hasConflict: false,
+        isDirty,
+        isReadOnly: false,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        saveMutation,
+        setAutosaveStatus,
+        setConflict,
+        setDraftMarkdown,
+        setIsDirty,
+      });
+      return createElement("div", { "data-testid": "live-draft" }, draftMarkdown);
+    }
+
+    handle = await renderWithApp(createElement(LiveTypingHarness, { docVersion: docV1 }), {
+      client,
+      container: harness.container,
+      queryClient: createTestQueryClient(),
+    });
+
+    expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId)).toBeNull();
+    await waitForCondition(
+      () => readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId)?.contentMarkdown === "typed live edit",
+      { label: "400ms debounced emergency draft persisted", timeoutMs: 2_000 },
+    );
+    const persisted = readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId);
+    expect(persisted?.sessionId).toBeTruthy();
+    expect(typeof persisted?.mountEpoch).toBe("number");
+
+    await handle.rerender(createElement(LiveTypingHarness, { docVersion: docV2 }));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(patchCalls).toBe(0);
+    expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId)?.contentMarkdown).toBe(
+      "typed live edit",
+    );
+  });
+
+  it("throttles repeated edits on payloads larger than 200KB while persisting the trailing draft", async () => {
+    const docId = asDocumentId("doc_large_throttle");
+    cleanedDocIds.push(docId);
+    harness = installWebDomHarness({ url: WORKSPACE_SCOPE, locale: "en-US" });
+    const client = createTestInkadeClient();
+    const largeBase = "a".repeat(210_000);
+    const doc = makeTestDoc({
+      id: docId,
+      version: 1,
+      contentMarkdown: largeBase,
+      contentText: largeBase,
+    });
+    const writes: string[] = [];
+    const storageProto = harness.window.Storage.prototype;
+    const origSetItem = Object.getOwnPropertyDescriptor(storageProto, "setItem");
+    const wrappedSetItem = function wrappedSetItem(this: Storage, key: string, value: string): void {
+      if (key.includes(docId)) writes.push(value);
+      if (origSetItem) Object.defineProperty(storageProto, "setItem", origSetItem);
+      try {
+        this.setItem(key, value);
+      } finally {
+        storageProto.setItem = wrappedSetItem;
+      }
+    };
+    storageProto.setItem = wrappedSetItem;
+
+    function LargeHarness({ body }: { readonly body: string }) {
+      const { t } = useInkadeTranslation();
+      const [draftMarkdown, setDraftMarkdown] = useState(body);
+      const [prevBody, setPrevBody] = useState(body);
+      const [isDirty, setIsDirty] = useState(true);
+      const [, setConflict] = useState<DocumentConflictState | null>(null);
+      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const latestDraftRef = useRef(body);
+      const lastCleanServerBodyRef = useRef<string | null>(largeBase);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => latestDraftRef.current, () => true),
+      );
+      if (prevBody !== body) {
+        setPrevBody(body);
+        setDraftMarkdown(body);
+      }
+      const { saveMutation } = useDocumentSaveAndOutlineMutations({
+        t,
+        documentId: docId,
+        doc,
+        splitDocId: null,
+        latestDraftRef,
+        setConflict,
+        setIsDirty,
+        setAutosaveStatus,
+      });
+
+      useDocumentEmergencyDraftLifecycle({
+        cancelDebouncedAutosave: () => undefined,
+        canonicalEditorBody: largeBase,
+        doc,
+        documentId: docId,
+        draftMarkdown,
+        editorRef,
+        hasConflict: false,
+        isDirty,
+        isReadOnly: false,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        saveMutation,
+        setAutosaveStatus,
+        setConflict,
+        setDraftMarkdown,
+        setIsDirty,
+      });
+      return createElement("div", { "data-testid": "large-draft" }, String(draftMarkdown.length));
+    }
+
+    try {
+      const edit1 = `${largeBase}-1`;
+      const edit2 = `${largeBase}-2`;
+      const edit3 = `${largeBase}-3`;
+      handle = await renderWithApp(createElement(LargeHarness, { body: edit1 }), {
+        client,
+        container: harness.container,
+        queryClient: createTestQueryClient(),
+      });
+      await waitForCondition(() => writes.length === 1, {
+        label: "initial >200KB debounced write",
+        timeoutMs: 2_000,
+      });
+
+      await handle.rerender(createElement(LargeHarness, { body: edit2 }));
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      await handle.rerender(createElement(LargeHarness, { body: edit3 }));
+      await new Promise((resolve) => setTimeout(resolve, 450));
+
+      expect(writes.length).toBe(1);
+      await waitForCondition(
+        () => readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId)?.contentMarkdown.endsWith("-3") === true,
+        { label: "throttled trailing >200KB edit flushed", timeoutMs: 3_000 },
+      );
+      expect(writes.length).toBe(2);
+    } finally {
+      if (origSetItem) Object.defineProperty(storageProto, "setItem", origSetItem);
+    }
+  });
+
+  it("recovers a legacy draft lacking sessionId strictly once across StrictMode double-mount", async () => {
+    const docId = asDocumentId("doc_legacy_strict_replay");
+    cleanedDocIds.push(docId);
+    harness = installWebDomHarness({ url: WORKSPACE_SCOPE, locale: "en-US" });
+    const legacyKey = `inkade:doc-emergency-draft:v1:${WORKSPACE_SCOPE}:${docId}`;
+    window.localStorage.setItem(
+      legacyKey,
+      JSON.stringify({
+        documentId: docId,
+        baseVersion: 1,
+        cleanMarkdown: BASE_BODY,
+        contentMarkdown: "legacy crash edit",
+        updatedAt: "2026-12-19T00:00:00.000Z",
+      }),
+    );
+
+    const baseDoc = makeTestDoc({
+      id: docId,
+      version: 1,
+      contentMarkdown: BASE_BODY,
+      contentText: BASE_BODY,
+    });
+    let patchCalls = 0;
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (init?.method === "PATCH" && url.includes(`/api/v1/documents/${docId}`)) {
+        patchCalls += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              document: {
+                ...baseDoc,
+                version: 2,
+                contentMarkdown: "legacy crash edit",
+                contentText: "legacy crash edit",
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ document: baseDoc }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+
+    function LegacyReplayHarness() {
+      const { t } = useInkadeTranslation();
+      const [draftMarkdown, setDraftMarkdown] = useState(BASE_BODY);
+      const [isDirty, setIsDirty] = useState(false);
+      const [, setConflict] = useState<DocumentConflictState | null>(null);
+      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const latestDraftRef = useRef(BASE_BODY);
+      const lastCleanServerBodyRef = useRef<string | null>(BASE_BODY);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => latestDraftRef.current, () => false),
+      );
+      const { saveMutation } = useDocumentSaveAndOutlineMutations({
+        t,
+        documentId: docId,
+        doc: baseDoc,
+        splitDocId: null,
+        latestDraftRef,
+        setConflict,
+        setIsDirty,
+        setAutosaveStatus,
+      });
+
+      useDocumentEmergencyDraftLifecycle({
+        cancelDebouncedAutosave: () => undefined,
+        canonicalEditorBody: BASE_BODY,
+        doc: baseDoc,
+        documentId: docId,
+        draftMarkdown,
+        editorRef,
+        hasConflict: false,
+        isDirty,
+        isReadOnly: false,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        saveMutation,
+        setAutosaveStatus,
+        setConflict,
+        setDraftMarkdown,
+        setIsDirty,
+      });
+      return createElement("div", { "data-testid": "legacy-replay" }, draftMarkdown);
+    }
+
+    handle = await renderWithApp(createElement(StrictMode, null, createElement(LegacyReplayHarness)), {
+      client,
+      container: harness.container,
+      queryClient: createTestQueryClient(),
+    });
+
+    await waitForCondition(
+      () => patchCalls === 1 && readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId) === null,
+      { label: "legacy draft replayed once and cleared under StrictMode", timeoutMs: 2_000 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(patchCalls).toBe(1);
+  });
+
+  it("writes departing snapshot synchronously on same-instance document switch and unmount", async () => {
+    const docAId = asDocumentId("doc_depart_a");
+    const docBId = asDocumentId("doc_depart_b");
+    cleanedDocIds.push(docAId, docBId);
+    harness = installWebDomHarness({ url: WORKSPACE_SCOPE, locale: "en-US" });
+    const client = createTestInkadeClient();
+    const docA = makeTestDoc({
+      id: docAId,
+      version: 1,
+      contentMarkdown: "clean A",
+      contentText: "clean A",
+    });
+    const docB = makeTestDoc({
+      id: docBId,
+      version: 1,
+      contentMarkdown: "clean B",
+      contentText: "clean B",
+    });
+    let liveEditorMarkdown = "dirty A";
+
+    function SwitchHarness({
+      doc,
+      draftBody,
+      dirty,
+    }: {
+      readonly doc: typeof docA;
+      readonly draftBody: string;
+      readonly dirty: boolean;
+    }) {
+      const { t } = useInkadeTranslation();
+      const [, setDraftMarkdown] = useState(draftBody);
+      const [, setIsDirty] = useState(dirty);
+      const [, setConflict] = useState<DocumentConflictState | null>(null);
+      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const latestDraftRef = useRef(draftBody);
+      const lastCleanServerBodyRef = useRef<string | null>(doc.contentMarkdown);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => liveEditorMarkdown, () => liveEditorMarkdown !== doc.contentMarkdown),
+      );
+      const { saveMutation } = useDocumentSaveAndOutlineMutations({
+        t,
+        documentId: doc.id,
+        doc,
+        splitDocId: null,
+        latestDraftRef,
+        setConflict,
+        setIsDirty,
+        setAutosaveStatus,
+      });
+
+      useDocumentEmergencyDraftLifecycle({
+        cancelDebouncedAutosave: () => undefined,
+        canonicalEditorBody: doc.contentMarkdown,
+        doc,
+        documentId: doc.id,
+        draftMarkdown: draftBody,
+        editorRef,
+        hasConflict: false,
+        isDirty: dirty,
+        isReadOnly: false,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        saveMutation,
+        setAutosaveStatus,
+        setConflict,
+        setDraftMarkdown,
+        setIsDirty,
+      });
+      return createElement("div", { "data-testid": "switch-harness" }, doc.id);
+    }
+
+    handle = await renderWithApp(
+      createElement(SwitchHarness, { doc: docA, draftBody: "dirty A", dirty: true }),
+      { client, container: harness.container, queryClient: createTestQueryClient() },
+    );
+
+    // Swap live editor markdown to docB on the exact switch tick; docA must still save "dirty A".
+    liveEditorMarkdown = "clean B";
+    await handle.rerender(
+      createElement(SwitchHarness, { doc: docB, draftBody: "clean B", dirty: false }),
+    );
+    const savedA = readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docAId);
+    expect(savedA?.contentMarkdown).toBe("dirty A");
+    expect(savedA?.sessionId).toBeTruthy();
+    expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docBId)).toBeNull();
+
+    // Unmount with an unserialized keystroke only visible via editorRef.flushMarkdown().
+    liveEditorMarkdown = "unserialized B edit";
+    await handle.unmount();
+    handle = null;
+    expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docBId)?.contentMarkdown).toBe(
+      "unserialized B edit",
+    );
   });
 });

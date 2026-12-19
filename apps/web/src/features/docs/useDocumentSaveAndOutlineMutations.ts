@@ -21,7 +21,11 @@ import { useRef } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { clearStoredEmergencyArticleDraft } from "../shell/unload-draft-persistence.ts";
+import {
+  clearStoredEmergencyArticleDraftIfUnchanged,
+  readStoredEmergencyArticleDraft,
+  type StoredEmergencyArticleDraft,
+} from "../shell/unload-draft-persistence.ts";
 import { clearConflictedEmergencyDraftMarker } from "./emergency-draft-markers.ts";
 import { saveDocumentContentWithConflictHeal } from "./document-mutation-helpers.ts";
 import type { DocumentDraftMetaPatch } from "./useDocumentMetaMutations.ts";
@@ -35,6 +39,37 @@ export interface DocumentConflictState {
 interface SaveAttemptMeta {
   readonly sequence: number;
   readonly queuedMutationId: string | null;
+  readonly capturedEmergencyDraft: StoredEmergencyArticleDraft | null;
+}
+
+function clearEmergencyDraftAfterServerSave(args: {
+  readonly workspaceScope: string;
+  readonly targetDocId: DocumentId;
+  readonly savedMarkdown: string;
+  readonly capturedSnapshot: StoredEmergencyArticleDraft | null;
+  readonly stillSameDraft: boolean;
+}): void {
+  const { workspaceScope, targetDocId, savedMarkdown, capturedSnapshot, stillSameDraft } = args;
+  let cleared = false;
+  if (capturedSnapshot) {
+    cleared = clearStoredEmergencyArticleDraftIfUnchanged(
+      workspaceScope,
+      targetDocId,
+      capturedSnapshot,
+    );
+  } else if (stillSameDraft) {
+    const currentSnapshot = readStoredEmergencyArticleDraft(workspaceScope, targetDocId);
+    if (currentSnapshot && currentSnapshot.contentMarkdown === savedMarkdown) {
+      cleared = clearStoredEmergencyArticleDraftIfUnchanged(
+        workspaceScope,
+        targetDocId,
+        currentSnapshot,
+      );
+    }
+  }
+  if (cleared) {
+    clearConflictedEmergencyDraftMarker(workspaceScope, targetDocId);
+  }
 }
 
 const queuedSaveResults = new WeakSet<object>();
@@ -108,7 +143,15 @@ function useDocumentSaveContentMutation(
     {
       mutationFn: async (apiClient, payload) => {
         const sequence = mutationAck.beginAttempt(payload.targetDocId);
-        saveAttemptMetaRef.current.set(payload, { sequence, queuedMutationId: null });
+        const capturedEmergencyDraft = readStoredEmergencyArticleDraft(
+          workspaceScope,
+          payload.targetDocId,
+        );
+        saveAttemptMetaRef.current.set(payload, {
+          sequence,
+          queuedMutationId: null,
+          capturedEmergencyDraft,
+        });
         const preSaveDoc =
           queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(payload.targetDocId)) ??
           (doc && doc.id === payload.targetDocId ? doc : null);
@@ -138,7 +181,11 @@ function useDocumentSaveContentMutation(
             return res.document ?? preSaveDoc;
           },
         });
-        saveAttemptMetaRef.current.set(payload, { sequence, queuedMutationId });
+        saveAttemptMetaRef.current.set(payload, {
+          sequence,
+          queuedMutationId,
+          capturedEmergencyDraft,
+        });
         return updated;
       },
       onSuccessInvalidate: ({ data: updated, variables: vars, queryClient: qc }) => {
@@ -184,15 +231,25 @@ function useDocumentSaveContentMutation(
             setAutosaveStatus("unsaved");
             return;
           }
-          clearStoredEmergencyArticleDraft(workspaceScope, vars.targetDocId);
-          clearConflictedEmergencyDraftMarker(workspaceScope, vars.targetDocId);
+          clearEmergencyDraftAfterServerSave({
+            workspaceScope,
+            targetDocId: vars.targetDocId,
+            savedMarkdown: vars.markdown,
+            capturedSnapshot: meta?.capturedEmergencyDraft ?? null,
+            stillSameDraft,
+          });
           onSaveSuccess?.(updated);
           setConflict(null);
           setIsDirty(false);
           setAutosaveStatus("saved");
         } else if (canCommit) {
-          clearStoredEmergencyArticleDraft(workspaceScope, vars.targetDocId);
-          clearConflictedEmergencyDraftMarker(workspaceScope, vars.targetDocId);
+          clearEmergencyDraftAfterServerSave({
+            workspaceScope,
+            targetDocId: vars.targetDocId,
+            savedMarkdown: vars.markdown,
+            capturedSnapshot: meta?.capturedEmergencyDraft ?? null,
+            stillSameDraft: false,
+          });
         }
         if (!vars.silent && canCommit) {
           inkadeNotifier.success(t("document.saved"), t("common.version", { version: updated.version }));

@@ -57,6 +57,25 @@ export interface StoredEmergencyArticleDraft {
   readonly updatedAt: string;
   readonly ownerKey?: string | undefined;
   readonly snapshotId?: string | undefined;
+  readonly sessionId?: string | undefined;
+  readonly mountEpoch?: number | undefined;
+}
+
+function normalizeOptionalSessionId(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function normalizeOptionalMountEpoch(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.trunc(value)
+    : undefined;
+}
+
+export function isPriorSessionEmergencyDraft(
+  draft: Pick<StoredEmergencyArticleDraft, "sessionId">,
+  activeSessionId: string,
+): boolean {
+  return draft.sessionId === undefined || draft.sessionId !== activeSessionId;
 }
 
 function emergencyArticleDraftKey(workspaceScope: string, documentId: DocumentId): string {
@@ -85,6 +104,8 @@ export function readStoredEmergencyArticleDraft(
   if (!doesDraftOwnerMatch(parsed.ownerKey, resolveCurrentDraftOwnerKey(workspaceScope))) {
     return null;
   }
+  const sessionId = normalizeOptionalSessionId(parsed.sessionId);
+  const mountEpoch = normalizeOptionalMountEpoch(parsed.mountEpoch);
   return {
     documentId,
     baseVersion: parsed.baseVersion,
@@ -97,6 +118,8 @@ export function readStoredEmergencyArticleDraft(
     ...(typeof parsed.snapshotId === "string" && parsed.snapshotId.length > 0
       ? { snapshotId: parsed.snapshotId }
       : {}),
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    ...(mountEpoch !== undefined ? { mountEpoch } : {}),
   };
 }
 
@@ -110,10 +133,15 @@ export function writeStoredEmergencyArticleDraft(
     typeof draft.snapshotId === "string" && draft.snapshotId.length > 0
       ? draft.snapshotId
       : `${Date.now()}-${++nextEmergencyArticleSnapshotSeq}`;
+  const { sessionId: rawSessionId, mountEpoch: rawMountEpoch, ...baseDraft } = draft;
+  const sessionId = normalizeOptionalSessionId(rawSessionId);
+  const mountEpoch = normalizeOptionalMountEpoch(rawMountEpoch);
   return writeLocalStorageJson(emergencyArticleDraftKey(workspaceScope, draft.documentId), {
-    ...draft,
+    ...baseDraft,
     snapshotId,
     ...(ownerKey ? { ownerKey } : {}),
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    ...(mountEpoch !== undefined ? { mountEpoch } : {}),
   });
 }
 
