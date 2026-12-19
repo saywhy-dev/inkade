@@ -39,7 +39,7 @@ function isTypeOnlyImport(stmt: ts.ImportDeclaration): boolean {
   if (c.isTypeOnly) return true;
   return (
     !c.name &&
-    Boolean(c.namedBindings) &&
+    c.namedBindings !== undefined &&
     ts.isNamedImports(c.namedBindings) &&
     c.namedBindings.elements.length > 0 &&
     c.namedBindings.elements.every((el) => el.isTypeOnly)
