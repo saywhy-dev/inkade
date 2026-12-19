@@ -91,6 +91,15 @@ const ZERO_CEILINGS: HealthRatchetCeilings = {
   highComplexityFunctions: 0,
   maxCyclomaticComplexity: 2,
   intentionalFallbackCatches: 0,
+  jsonParseAs: 0,
+  nestedTernaries: 0,
+  domainFallbackHits: 0,
+  displayFallbackHits: 0,
+  residualFallbackHits: 0,
+  loggedOnlyCatches: 0,
+  eslintDisableDirectives: 0,
+  allowlistEntries: 0,
+  allowlistHits: 0,
 };
 
 async function lintArchRule(
@@ -859,6 +868,15 @@ export function ack(err: unknown): void {
     expect(HEALTH_RATCHET_CEILINGS.typeAssertionEscapes).toBe(246);
     expect(HEALTH_RATCHET_CEILINGS.highComplexityFunctions).toBe(21);
     expect(HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity).toBe(49);
+    expect(HEALTH_RATCHET_CEILINGS.jsonParseAs).toBe(43);
+    expect(HEALTH_RATCHET_CEILINGS.nestedTernaries).toBe(458);
+    expect(HEALTH_RATCHET_CEILINGS.domainFallbackHits).toBe(987);
+    expect(HEALTH_RATCHET_CEILINGS.displayFallbackHits).toBe(661);
+    expect(HEALTH_RATCHET_CEILINGS.residualFallbackHits).toBe(777);
+    expect(HEALTH_RATCHET_CEILINGS.loggedOnlyCatches).toBe(96);
+    expect(HEALTH_RATCHET_CEILINGS.eslintDisableDirectives).toBe(19);
+    expect(HEALTH_RATCHET_CEILINGS.allowlistEntries).toBe(0);
+    expect(HEALTH_RATCHET_CEILINGS.allowlistHits).toBe(0);
     for (const metric of [
       "giantLogicFiles",
       "silentCatches",
@@ -866,6 +884,12 @@ export function ack(err: unknown): void {
       "typeAssertionEscapes",
       "highComplexityFunctions",
       "intentionalFallbackCatches",
+      "jsonParseAs",
+      "nestedTernaries",
+      "domainFallbackHits",
+      "displayFallbackHits",
+      "residualFallbackHits",
+      "loggedOnlyCatches",
     ] as const) {
       // One-way ratchet: paying down debt must never turn green builds red, while any new
       // violation above the locked ceiling still fails immediately.
@@ -874,6 +898,11 @@ export function ack(err: unknown): void {
     expect(live.maxCyclomaticComplexity).toBeLessThanOrEqual(
       HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity,
     );
+    expect(live.eslintDisableDirectives).toBeLessThanOrEqual(
+      HEALTH_RATCHET_CEILINGS.eslintDisableDirectives,
+    );
+    expect(live.allowlistEntries).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS.allowlistEntries);
+    expect(live.allowlistHits).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS.allowlistHits);
     expect(live.hardCapLogicFiles).toEqual([]);
     expect(live.hardCapComplexityFunctions).toEqual([]);
     expect(live.asNeverEscapes.length).toBeLessThanOrEqual(MAX_AS_NEVER_ESCAPES);
@@ -1791,6 +1820,15 @@ describe("code-health ceiling regression (M0-03)", () => {
         highComplexityFunctions: 7,
         maxCyclomaticComplexity: 35,
         intentionalFallbackCatches: 10,
+        jsonParseAs: 4,
+        nestedTernaries: 8,
+        domainFallbackHits: 5,
+        displayFallbackHits: 3,
+        residualFallbackHits: 2,
+        loggedOnlyCatches: 1,
+        eslintDisableDirectives: 2,
+        allowlistEntries: 0,
+        allowlistHits: 0,
       } as const;
     `;
     const base = parseHealthRatchetCeilingsFromSource(syntheticSource);

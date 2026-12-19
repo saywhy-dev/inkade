@@ -31,6 +31,7 @@ import {
   reportHealthFailures,
   type Finding,
 } from "./lib/code-health-report.ts";
+import { scanCodeSmellRepo } from "./lib/code-smell-metrics.ts";
 
 export { EXPECTED_ERROR_REASON_CODES, cyclomaticComplexity };
 export type { Finding };
@@ -120,6 +121,15 @@ export interface HealthRatchetCeilings {
   readonly highComplexityFunctions: number;
   readonly maxCyclomaticComplexity: number;
   readonly intentionalFallbackCatches: number;
+  readonly jsonParseAs: number;
+  readonly nestedTernaries: number;
+  readonly domainFallbackHits: number;
+  readonly displayFallbackHits: number;
+  readonly residualFallbackHits: number;
+  readonly loggedOnlyCatches: number;
+  readonly eslintDisableDirectives: number;
+  readonly allowlistEntries: number;
+  readonly allowlistHits: number;
 }
 
 export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
@@ -141,6 +151,16 @@ export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   // Stage 1.1 removed 1 comment in check-artifacts.ts, leaving 324 live AST comment matches.
   // Pinned with zero slack: any single new free-text fallback marker comment fails closed.
   intentionalFallbackCatches: 324,
+  // Wave 0b locked baselines (anchored at tag `code-smell-w0-budgets` in check-ratchet-lock.ts).
+  jsonParseAs: 43,
+  nestedTernaries: 458,
+  domainFallbackHits: 987,
+  displayFallbackHits: 661,
+  residualFallbackHits: 777,
+  loggedOnlyCatches: 96,
+  eslintDisableDirectives: 19,
+  allowlistEntries: 0,
+  allowlistHits: 0,
 } as const;
 
 export interface HealthReport {
@@ -162,6 +182,16 @@ export interface HealthReport {
   readonly highComplexityFunctions: readonly Finding[];
   /** Functions above `HARD_CAP_CC`; `lines` carries the score. */
   readonly hardCapComplexityFunctions: readonly Finding[];
+  readonly jsonParseAs: readonly Finding[];
+  readonly nestedTernaries: readonly Finding[];
+  readonly domainFallbackHits: readonly Finding[];
+  readonly displayFallbackHits: readonly Finding[];
+  readonly residualFallbackHits: readonly Finding[];
+  readonly loggedOnlyCatches: readonly Finding[];
+  readonly eslintDisableDirectives: number;
+  readonly allowlistEntries: number;
+  readonly allowlistHits: number;
+  readonly allowlistViolations: readonly string[];
 }
 
 export interface StrictFrontendAuditResult {
@@ -255,6 +285,12 @@ export function buildHealthReport(
     }
   }
 
+  const smellReport = scanCodeSmellRepo(repoRoot);
+  const toFindings = (hits: readonly { readonly file: string; readonly line: number; readonly detail: string }[]): Finding[] =>
+    hits
+      .map((h) => ({ file: h.file, name: h.detail, lines: h.line }))
+      .sort((a, b) => a.file.localeCompare(b.file) || a.lines - b.lines);
+
   return {
     sourceFiles: files.length,
     sourceLines,
@@ -277,6 +313,16 @@ export function buildHealthReport(
     maxCyclomaticComplexity,
     highComplexityFunctions: highComplexityFunctions.sort((a, b) => b.lines - a.lines),
     hardCapComplexityFunctions: hardCapComplexityFunctions.sort((a, b) => b.lines - a.lines),
+    jsonParseAs: toFindings(smellReport.jsonParseAs),
+    nestedTernaries: toFindings(smellReport.nestedTernaries),
+    domainFallbackHits: toFindings(smellReport.domainFallbackHits),
+    displayFallbackHits: toFindings(smellReport.displayFallbackHits),
+    residualFallbackHits: toFindings(smellReport.residualFallbackHits),
+    loggedOnlyCatches: toFindings(smellReport.loggedOnlyCatches),
+    eslintDisableDirectives: smellReport.eslintDisableDirectives,
+    allowlistEntries: smellReport.allowlistEntries,
+    allowlistHits: smellReport.allowlistHits,
+    allowlistViolations: smellReport.allowlistViolations,
   };
 }
 
@@ -345,6 +391,14 @@ function printSummary(report: HealthReport): void {
   for (const finding of report.highComplexityFunctions.slice(0, 10)) {
     console.log(`  complexity ${finding.lines}  ${finding.file} :: ${finding.name}`);
   }
+  console.log(ratchetLine("JSON.parse(...) as T", report.jsonParseAs.length, HEALTH_RATCHET_CEILINGS.jsonParseAs));
+  console.log(ratchetLine("nested ternaries (prod+scripts)", report.nestedTernaries.length, HEALTH_RATCHET_CEILINGS.nestedTernaries));
+  console.log(ratchetLine("fallback hits (domain)", report.domainFallbackHits.length, HEALTH_RATCHET_CEILINGS.domainFallbackHits));
+  console.log(ratchetLine("fallback hits (display)", report.displayFallbackHits.length, HEALTH_RATCHET_CEILINGS.displayFallbackHits));
+  console.log(ratchetLine("fallback hits (residual)", report.residualFallbackHits.length, HEALTH_RATCHET_CEILINGS.residualFallbackHits));
+  console.log(ratchetLine("logged-only catches", report.loggedOnlyCatches.length, HEALTH_RATCHET_CEILINGS.loggedOnlyCatches));
+  console.log(ratchetLine("eslint-disable directives (non-test)", report.eslintDisableDirectives, HEALTH_RATCHET_CEILINGS.eslintDisableDirectives));
+  console.log(ratchetLine("code-smell allowlist entries/hits", report.allowlistEntries, HEALTH_RATCHET_CEILINGS.allowlistEntries) + ` [hits ${report.allowlistHits}/${HEALTH_RATCHET_CEILINGS.allowlistHits}]`);
 }
 
 export function auditStrictFrontendHealth(report: HealthReport): StrictFrontendAuditResult {
@@ -374,9 +428,22 @@ export const CEILING_METRICS = [
   "typeAssertionEscapes",
   "highComplexityFunctions",
   "intentionalFallbackCatches",
+  "jsonParseAs",
+  "nestedTernaries",
+  "domainFallbackHits",
+  "displayFallbackHits",
+  "residualFallbackHits",
+  "loggedOnlyCatches",
 ] as const;
 
-const ALL_CEILING_KEYS = [...CEILING_METRICS, "maxCyclomaticComplexity"] as const;
+const SCALAR_CEILING_KEYS = [
+  "maxCyclomaticComplexity",
+  "eslintDisableDirectives",
+  "allowlistEntries",
+  "allowlistHits",
+] as const;
+
+const ALL_CEILING_KEYS = [...CEILING_METRICS, ...SCALAR_CEILING_KEYS] as const;
 
 export function parseHealthRatchetCeilingsFromSource(sourceText: string): HealthRatchetCeilings {
   const parsed = readHealthRatchetCeilingsObject(sourceText);
@@ -395,6 +462,15 @@ export function parseHealthRatchetCeilingsFromSource(sourceText: string): Health
     highComplexityFunctions: getMetric("highComplexityFunctions"),
     maxCyclomaticComplexity: getMetric("maxCyclomaticComplexity"),
     intentionalFallbackCatches: getMetric("intentionalFallbackCatches"),
+    jsonParseAs: getMetric("jsonParseAs"),
+    nestedTernaries: getMetric("nestedTernaries"),
+    domainFallbackHits: getMetric("domainFallbackHits"),
+    displayFallbackHits: getMetric("displayFallbackHits"),
+    residualFallbackHits: getMetric("residualFallbackHits"),
+    loggedOnlyCatches: getMetric("loggedOnlyCatches"),
+    eslintDisableDirectives: getMetric("eslintDisableDirectives"),
+    allowlistEntries: getMetric("allowlistEntries"),
+    allowlistHits: getMetric("allowlistHits"),
   };
 }
 
@@ -458,6 +534,9 @@ export function auditHealthRatchet(
       `staleExemptFiles=${report.staleExemptFiles.length} (${report.staleExemptFiles.join(", ")})`,
     );
   }
+  for (const violation of report.allowlistViolations) {
+    zeroToleranceDiagnostics.push(violation);
+  }
   for (const f of report.hardCapLogicFiles) {
     zeroToleranceDiagnostics.push(
       `[hard-cap-logic-file >${HARD_CAP_LOGIC_FILE_LINES}L] ${f.file} (${f.lines}L) exceeds absolute hard cap ${HARD_CAP_LOGIC_FILE_LINES}L.`,
@@ -499,10 +578,14 @@ export function auditHealthRatchet(
       );
     }
   }
-  if (report.maxCyclomaticComplexity > ceilings.maxCyclomaticComplexity) {
-    ratchetDiagnostics.push(
-      `maxCyclomaticComplexity=${report.maxCyclomaticComplexity} exceeds ceiling ${ceilings.maxCyclomaticComplexity}`,
-    );
+  for (const scalarKey of SCALAR_CEILING_KEYS) {
+    const ceiling = ceilings[scalarKey];
+    const value = report[scalarKey];
+    if (!Number.isInteger(ceiling) || ceiling < 0) {
+      ratchetDiagnostics.push(`invalid ratchet ceiling ${scalarKey}=${String(ceiling)}`);
+    } else if (value > ceiling) {
+      ratchetDiagnostics.push(`${scalarKey}=${value} exceeds ceiling ${ceiling} (+${value - ceiling})`);
+    }
   }
   if (report.asNeverEscapes.length > MAX_AS_NEVER_ESCAPES) {
     ratchetDiagnostics.push(
