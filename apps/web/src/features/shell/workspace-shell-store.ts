@@ -205,6 +205,8 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   realtimeState: "connecting",
   reconnectAttempt: 0,
   activeAgentTools: [],
+  recentAgentToolFailures: [],
+  dismissedAgentToolFailureIds: [],
 
   mobileNavOpen: false,
   peekOpen: false,
@@ -286,11 +288,42 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
       };
     }),
 
-  setRealtimeSnapshot: ({ state: realtimeState, reconnectAttempt, activeTools }) =>
-    set({
-      realtimeState,
-      reconnectAttempt,
-      activeAgentTools: activeTools,
+  setRealtimeSnapshot: ({
+    state: realtimeState,
+    reconnectAttempt,
+    activeTools,
+    recentToolFailures,
+  }) =>
+    set((state) => {
+      const incomingIds = new Set(recentToolFailures.map((item) => item.invocationId));
+      const prunedDismissed = state.dismissedAgentToolFailureIds.filter((id) =>
+        incomingIds.has(id),
+      );
+      const dismissedSet = new Set(prunedDismissed);
+      return {
+        realtimeState,
+        reconnectAttempt,
+        activeAgentTools: activeTools,
+        dismissedAgentToolFailureIds: prunedDismissed,
+        recentAgentToolFailures: recentToolFailures.filter(
+          (item) => !dismissedSet.has(item.invocationId),
+        ),
+      };
+    }),
+
+  dismissAgentToolFailures: () =>
+    set((state) => {
+      if (state.recentAgentToolFailures.length === 0) return state;
+      const mergedDismissed = Array.from(
+        new Set([
+          ...state.dismissedAgentToolFailureIds,
+          ...state.recentAgentToolFailures.map((item) => item.invocationId),
+        ]),
+      );
+      return {
+        dismissedAgentToolFailureIds: mergedDismissed,
+        recentAgentToolFailures: [],
+      };
     }),
 
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),

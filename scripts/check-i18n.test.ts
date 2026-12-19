@@ -124,6 +124,121 @@ describe("check-i18n copy-style rules", () => {
     expect(styleViolations).toHaveLength(1);
     expect(styleViolations[0]).toContain("machine-plural");
   });
+
+  it("rejects forbidden internal identifiers and Outbox in zh-CN values only", () => {
+    const violations = violationsOf(
+      {
+        scope: {
+          denyHardDelete: "禁止物理删除",
+        },
+        sync: {
+          badDeny: "已拦截（denyHardDelete）",
+          badTable: "清空 local_replica_* 表",
+          badOutbox: "保留 Outbox 队列",
+          badTier: "服务端抓取（Tier 1/2）",
+        },
+      },
+      {
+        scope: {
+          denyHardDelete: "Deny hard delete",
+        },
+        sync: {
+          badDeny: "Blocked (denyHardDelete)",
+          badTable: "Clear local_replica_* tables",
+          badOutbox: "Preserve Outbox queue",
+          badTier: "Server fetch (Tier 1/2)",
+        },
+      },
+    );
+    expect(violations.some((v) => v.includes("scope.denyHardDelete"))).toBe(false);
+    expect(violations.some((v) => v.includes("zh-jargon-denyHardDelete") && v.includes("sync.badDeny"))).toBe(true);
+    expect(violations.some((v) => v.includes("zh-jargon-local_replica_") && v.includes("sync.badTable"))).toBe(true);
+    expect(violations.some((v) => v.includes("zh-jargon-outbox") && v.includes("sync.badOutbox"))).toBe(true);
+    expect(violations.some((v) => v.includes("zh-jargon-tier-1-2") && v.includes("sync.badTier"))).toBe(true);
+  });
+
+  it("rejects redundant half-width and full-width English parentheticals outside allowlists", () => {
+    const violations = violationsOf(
+      {
+        library: {
+          board: "看板 (Board)",
+        },
+        clipper: {
+          dnr: "防盗链图片镜像守护（MV3 DNR）",
+        },
+        nav: {
+          snooze: "暂缓当前条目（Snooze）",
+        },
+        ok: {
+          latex: "编辑公式 (LaTeX)",
+          pdf: "导出文档 (.pdf)",
+          byok: "AI 预处理（BYOK）",
+          shortcut: "退出演示模式 (Esc)",
+          hotkey: "新建待办 (N)",
+          note: "添加备注 (Shift+Enter)",
+          measure: "专注窄栏 (672px)",
+          owner: "需要管理员（Owner）",
+          pwa: "安装到主屏幕（PWA）",
+          mixed: "自定义 (OpenAI 兼容)",
+        },
+        connect: {
+          packBudget: "Token 预算 (BPE cl100k)",
+        },
+        settings: {
+          securityModeIsolatedLabel: "双源强隔离（Dual-Origin Isolated）",
+          openSourceSolarDesc: "来自 480 Design（MIT）",
+        },
+        templateEditor: {
+          categoryDynamic: "动态提取（Meta / Schema / CSS）",
+        },
+        sync: {
+          conflictTechnicalDoc: "变更 ID（mutationId）",
+        },
+        daily: {
+          technicalDetails: "技术详情（RPC）",
+        },
+        editor: {
+          technicalDetails: "技术详情（AST）",
+        },
+      },
+      {
+        library: { board: "Board" },
+        clipper: { dnr: "DNR" },
+        nav: { snooze: "Snooze" },
+        ok: {
+          latex: "LaTeX",
+          pdf: "PDF",
+          byok: "BYOK",
+          shortcut: "Esc",
+          hotkey: "N",
+          note: "Shift+Enter",
+          measure: "672px",
+          owner: "Owner",
+          pwa: "PWA",
+          mixed: "Custom",
+        },
+        connect: { packBudget: "Budget" },
+        settings: {
+          securityModeIsolatedLabel: "Isolated",
+          openSourceSolarDesc: "Solar",
+        },
+        templateEditor: { categoryDynamic: "Dynamic" },
+        sync: { conflictTechnicalDoc: "Mutation ID" },
+        daily: { technicalDetails: "Technical details" },
+        editor: { technicalDetails: "Technical details" },
+      },
+    );
+    expect(violations.some((v) => v.includes("library.board") && v.includes("zh-redundant-english-parenthetical"))).toBe(true);
+    expect(violations.some((v) => v.includes("clipper.dnr") && v.includes("zh-redundant-english-parenthetical"))).toBe(true);
+    expect(violations.some((v) => v.includes("nav.snooze") && v.includes("zh-redundant-english-parenthetical"))).toBe(true);
+    expect(violations.some((v) => v.includes("ok."))).toBe(false);
+    expect(violations.some((v) => v.includes("connect."))).toBe(false);
+    expect(violations.some((v) => v.includes("settings."))).toBe(false);
+    expect(violations.some((v) => v.includes("templateEditor.categoryDynamic"))).toBe(false);
+    expect(violations.some((v) => v.includes("sync.conflictTechnicalDoc"))).toBe(false);
+    expect(violations.some((v) => v.includes("daily.technicalDetails"))).toBe(false);
+    expect(violations.some((v) => v.includes("editor.technicalDetails"))).toBe(false);
+  });
 });
 
 describe("check-i18n reference index over source files", () => {

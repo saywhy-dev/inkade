@@ -83,7 +83,153 @@ export const LOCALE_STYLE_RULES: readonly LocaleStyleRule[] = [
   },
 ];
 
-/** Every locale string that breaks a {@link LOCALE_STYLE_RULES} entry. */
+/**
+ * Key-namespace prefixes whose zh-CN string values intentionally expose developer / protocol /
+ * license terms (Connect-AI setup, security isolation modes, open-source attributions, and
+ * dedicated technical-details sections). `Outbox` is intentionally NOT allowlisted here.
+ */
+const ZH_CN_JARGON_ALLOWLIST_PREFIXES: readonly string[] = [
+  "connect.",
+  "settings.securityMode",
+  "settings.openSource",
+  "templateEditor.categoryDynamic",
+  "sync.conflictTechnical",
+  "daily.technicalDetails",
+  "editor.technicalDetails",
+];
+
+const FORBIDDEN_ZH_CN_JARGON_RULES: ReadonlyArray<{
+  readonly id: string;
+  readonly pattern: RegExp;
+  readonly message: string;
+}> = [
+  { id: "denyHardDelete", pattern: /denyHardDelete/i, message: "use plain Chinese (e.g. 禁止物理删除)" },
+  { id: "local_replica_", pattern: /local_replica_/i, message: "do not expose internal SQLite table names" },
+  { id: "local_rpc_dedup", pattern: /local_rpc_dedup/i, message: "do not expose internal RPC dedup table names" },
+  { id: "serverInstanceId", pattern: /serverInstanceId/, message: "use 服务实例 instead of serverInstanceId" },
+  { id: "tier-1-2", pattern: /Tier\s*\d+\s*\/\s*\d+/i, message: "do not expose internal extraction tiers" },
+  { id: "mv3-dnr", pattern: /\bMV3\b|\bDNR\b/, message: "do not expose MV3/DNR implementation jargon" },
+  { id: "navigator-storage-persist", pattern: /navigator\.storage\.persist/, message: "do not expose browser Web API names" },
+  { id: "outbox", pattern: /\bOutbox\b/i, message: "use 待同步队列 or 待上传更改 instead of Outbox" },
+  { id: "storage-local", pattern: /storage\.local/, message: "use 本机浏览器 instead of storage.local" },
+  { id: "sandbox-env", pattern: /INKADE_SANDBOX_/, message: "do not expose internal sandbox env vars" },
+  { id: "allow-same-origin", pattern: /allow-same-origin/, message: "do not expose iframe sandbox flags" },
+  { id: "misdirected-request", pattern: /Misdirected Request/, message: "use plain Chinese for HTTP 421" },
+  { id: "sec-fetch-site", pattern: /Sec-Fetch-Site/, message: "do not expose HTTP defense header names" },
+  { id: "corp-coop", pattern: /CORP\/COOP/, message: "do not expose HTTP defense header names" },
+  { id: "rebase", pattern: /\bRebase\b/, message: "use 变更合并 instead of Rebase" },
+  { id: "mode-c", pattern: /\bMode C\b/, message: "do not expose internal migration mode labels" },
+  { id: "dry-run", pattern: /\bDry-Run\b/i, message: "use 预览 instead of Dry-Run" },
+  { id: "context-pack", pattern: /\bContextPack\b/, message: "use plain Chinese instead of ContextPack" },
+  { id: "live-match-tester", pattern: /Live Match Tester/i, message: "drop redundant English suffix" },
+  { id: "control-ui-skin", pattern: /Control UI Skin/i, message: "drop redundant English suffix" },
+  { id: "icon-pack", pattern: /Icon Pack/i, message: "drop redundant English suffix" },
+  { id: "warm-paper", pattern: /Warm Paper/i, message: "drop redundant English suffix" },
+  { id: "dimmed-theme", pattern: /Dimmed (?:Light|Dark)/i, message: "drop redundant English suffix" },
+  { id: "live-view", pattern: /\bLive View\b/i, message: "drop redundant English suffix" },
+  { id: "vfs", pattern: /\bVFS\b/, message: "use 存储模式 instead of VFS" },
+  { id: "ssrf", pattern: /\bSSRF\b/, message: "use 内网地址 / 公网地址 instead of SSRF" },
+  { id: "bpe", pattern: /\bBPE\b/, message: "do not expose tokenizer jargon outside connect.*" },
+  { id: "replica", pattern: /\bReplica\b/, message: "use 本地只读副本 instead of Replica" },
+];
+
+const UNIVERSAL_ENGLISH_PARENTHETICAL_TERMS = new Set([
+  "markdown",
+  "html",
+  "pdf",
+  "docx",
+  "csv",
+  "zip",
+  "json",
+  "latex",
+  "url",
+  "uri",
+  "ai",
+  "api",
+  "pwa",
+  "byok",
+  "whisper",
+  "mcp",
+  "owner",
+  "agent",
+  "rss",
+  "ics",
+  "yaml",
+  "sql",
+  "sqlite",
+  "fts5",
+  "esc",
+  "n",
+  "f",
+  "shift+enter",
+  "enter",
+  "cmd+enter",
+  "mod+enter",
+  "v",
+]);
+
+const ALLOWED_EXTENSION_PARENTHETICAL_RE =
+  /^\.(?:md|markdown|docx|pdf|zip|csv|html|json|txt)$/i;
+const ALLOWED_MEDIA_LIST_PARENTHETICAL_RE =
+  /^(?:mp3|wav|m4a|webm|ogg|flac)(?:\s*\/\s*(?:mp3|wav|m4a|webm|ogg|flac))+$/i;
+const ENGLISH_ONLY_PARENTHETICAL_RE = /^[A-Za-z.][A-Za-z0-9\s\-_\/.&+:*]*$/;
+const ANY_PARENTHETICAL_RE = /[（(]([^()（）]+)[）)]/g;
+
+function isAllowedZhCnJargonKey(key: string): boolean {
+  return ZH_CN_JARGON_ALLOWLIST_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+function isAllowedEnglishToken(token: string): boolean {
+  const normalized = token.trim().toLowerCase();
+  if (!normalized) return false;
+  if (UNIVERSAL_ENGLISH_PARENTHETICAL_TERMS.has(normalized)) return true;
+  if (ALLOWED_EXTENSION_PARENTHETICAL_RE.test(normalized)) return true;
+  return false;
+}
+
+function isAllowedEnglishParenthetical(inner: string): boolean {
+  const normalized = inner.trim().toLowerCase();
+  if (isAllowedEnglishToken(normalized)) return true;
+  if (ALLOWED_MEDIA_LIST_PARENTHETICAL_RE.test(normalized)) return true;
+  if (normalized.includes("/")) {
+    const parts = normalized.split("/").map((part) => part.trim());
+    if (parts.length > 1 && parts.every((part) => isAllowedEnglishToken(part))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Value-only guard for plain-language zh-CN copy: inspects string values (never object keys)
+ * outside explicit technical namespaces and universal-term allowlists.
+ */
+function checkZhCnJargonHygiene(key: string, value: string): string[] {
+  if (isAllowedZhCnJargonKey(key)) return [];
+  const stripped = value.replace(/\{\{[^}]+\}\}/g, "");
+  const violations: string[] = [];
+
+  for (const rule of FORBIDDEN_ZH_CN_JARGON_RULES) {
+    if (rule.pattern.test(stripped)) {
+      violations.push(
+        `[zh-CN] zh-jargon-${rule.id} on "${key}": ${rule.message} — got ${JSON.stringify(value)}`,
+      );
+    }
+  }
+
+  for (const match of stripped.matchAll(ANY_PARENTHETICAL_RE)) {
+    const inner = match[1]?.trim() ?? "";
+    if (!inner || !ENGLISH_ONLY_PARENTHETICAL_RE.test(inner)) continue;
+    if (isAllowedEnglishParenthetical(inner)) continue;
+    violations.push(
+      `[zh-CN] zh-redundant-english-parenthetical on "${key}": remove redundant English suffix "${match[0]}" — got ${JSON.stringify(value)}`,
+    );
+  }
+
+  return violations;
+}
+
+/** Every locale string that breaks a {@link LOCALE_STYLE_RULES} entry or zh-CN jargon guard. */
 export function findStyleViolations(
   zhCatalog: Record<string, unknown>,
   enCatalog: Record<string, unknown>,
@@ -102,6 +248,9 @@ export function findStyleViolations(
         );
       }
     }
+  }
+  for (const [key, value] of catalogs["zh-CN"].entries()) {
+    violations.push(...checkZhCnJargonHygiene(key, value));
   }
   return violations.sort();
 }

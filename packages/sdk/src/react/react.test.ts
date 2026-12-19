@@ -33,11 +33,14 @@ import {
 } from "./queries/index.ts";
 import {
   applyInkadeEventToQueryCache,
+  pruneExpiredAgentToolFailures,
   pruneStaleAgentTools,
   reduceActiveAgentTools,
+  reduceRecentAgentToolFailures,
   startInkadeRealtimeSyncSubscription,
   type ActiveAgentToolCall,
   type RealtimeConnectionState,
+  type RecentAgentToolFailure,
 } from "./realtime.ts";
 import type { CustomEntityType } from "@inkade/core";
 
@@ -310,6 +313,78 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
       1_200,
     );
     expect(finished).toHaveLength(0);
+
+    // Recent tool failures track only status "error" | "denied", deduplicate, cap at 5, and expire by TTL.
+    const okIgnored = reduceRecentAgentToolFailures(
+      [],
+      {
+        ...makeTestEventBase(),
+        type: "agent.tool.finished",
+        payload: {
+          invocationId: "inv_ok",
+          transport: "mcp",
+          toolName: "search_documents",
+          tokenId: asApiTokenId("tok_1"),
+          tokenName: "Cursor Agent",
+          mutating: false,
+          status: "ok",
+        },
+      },
+      1_000,
+    );
+    expect(okIgnored).toHaveLength(0);
+
+    const errored = reduceRecentAgentToolFailures(
+      [],
+      {
+        ...makeTestEventBase({ documentId: asDocumentId("doc_9") }),
+        type: "agent.tool.finished",
+        payload: {
+          invocationId: "inv_err",
+          transport: "mcp",
+          toolName: "update_document",
+          tokenId: asApiTokenId("tok_1"),
+          tokenName: "Cursor Agent",
+          mutating: true,
+          status: "error",
+        },
+      },
+      1_000,
+    );
+    expect(errored).toHaveLength(1);
+    expect(errored[0]).toMatchObject({
+      invocationId: "inv_err",
+      toolName: "update_document",
+      tokenName: "Cursor Agent",
+      status: "error",
+      finishedAtMs: 1_000,
+    });
+
+    let failures: readonly RecentAgentToolFailure[] = errored;
+    for (let i = 0; i < 6; i += 1) {
+      failures = reduceRecentAgentToolFailures(
+        failures,
+        {
+          ...makeTestEventBase(),
+          type: "agent.tool.finished",
+          payload: {
+            invocationId: `inv_denied_${i}`,
+            transport: "mcp",
+            toolName: `tool_${i}`,
+            tokenId: asApiTokenId("tok_1"),
+            tokenName: null,
+            mutating: true,
+            status: "denied",
+          },
+        },
+        2_000 + i * 100,
+      );
+    }
+    expect(failures).toHaveLength(5);
+    expect(failures[0]?.invocationId).toBe("inv_denied_5");
+    expect(failures[0]?.status).toBe("denied");
+    expect(pruneExpiredAgentToolFailures(failures, 12_000, 14_000)).toHaveLength(5);
+    expect(pruneExpiredAgentToolFailures(failures, 12_000, 15_000)).toHaveLength(0);
   });
 
   test("inkadeQueries builds stable queryOptions factories aligned with inkadeQueryKeys", () => {

@@ -515,7 +515,7 @@ export const mobileZhCN = {
     connectingButton: "正在验证连接…",
     invalidUrl: "请输入有效的 http:// 或 https:// 服务地址",
     missingToken: "Scoped Token 模式下请填写 API Token",
-    connectionSuccess: "已连接（{{principal}} · {{spaces}} 个可见 Space）",
+    connectionSuccess: "已连接（{{principal}} · {{spaces}} 个可见空间）",
     connectionFailed: "连接失败：{{error}}",
     toggleTokenVisibilityAria: "切换 API Token 显示或隐藏",
     networkUnreachableHint: "无法访问该服务器地址，请检查网络、端口或服务运行状态",
@@ -631,7 +631,7 @@ export const mobileZhCN = {
     switchServerBtn: "切换服务器 / 重新配置",
     signOutRemoteRevoked: "已退出，并已确认远端会话或设备令牌撤销成功。",
     signOutLocalOwnerRevokeToast:
-      "已从本机断开并清除本地凭据，但服务端令牌仍有效，需由工作区管理员（Owner）撤销或稍后处理。",
+      "已从本机断开并清除本地凭据，但服务端令牌仍有效，需由工作区所有者撤销或稍后处理。",
     signOutLocalOfflineToast:
       "已从本机断开并清除本地凭据；网络异常或超时，远端会话状态未确认，请稍后处理。",
     signOutLocalFailedToast:
@@ -714,7 +714,7 @@ export const mobileZhCN = {
     syncDeadLetterSection: "死信队列",
     syncDeadLetterEmpty: "当前没有失败的死信记录",
     protocolRecoverySection: "协议恢复",
-    protocolRecoveryDesc: "版本失配时重试或重建本地副本（Outbox 安全保留）",
+    protocolRecoveryDesc: "版本失配时重试或重建本地副本，待同步队列安全保留",
     protocolCompatible: "协议版本兼容",
     localCacheSection: "本地缓存",
     clearLocalCacheDesc: "清空本地缓存与搜索索引，不影响服务端数据",

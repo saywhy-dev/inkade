@@ -220,6 +220,7 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
       state: realtime.state,
       reconnectAttempt: realtime.reconnectAttempt,
       activeTools: realtime.activeTools,
+      recentToolFailures: realtime.recentToolFailures,
     });
     if (!sseRestarting) {
       sessionConnectivityStore.setRealtimeState(
@@ -227,7 +228,14 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
         realtime.reconnectAttempt,
       );
     }
-  }, [realtime.activeTools, realtime.reconnectAttempt, realtime.state, setRealtimeSnapshot, sseRestarting]);
+  }, [
+    realtime.activeTools,
+    realtime.recentToolFailures,
+    realtime.reconnectAttempt,
+    realtime.state,
+    setRealtimeSnapshot,
+    sseRestarting,
+  ]);
 
   useEffect(
     () => () => {

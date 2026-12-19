@@ -819,7 +819,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     const previewResp = page.waitForResponse(
       (res) => res.url().includes("/api/v1/import/preview") && res.status() === 200,
     );
-    await page.getByRole("button", { name: "生成导入预览 (Dry-Run)" }).click();
+    await page.getByRole("button", { name: "生成导入预览" }).click();
     await previewResp;
     await expect(page.getByText("导入清单预览")).toBeVisible();
     await expect(page.getByText(`ImportedSource-${suffix}`).first()).toBeVisible();

@@ -41,7 +41,7 @@ export interface SavedViewDialogDraft {
   readonly visibleColumns?: readonly string[] | null | undefined;
   readonly columnWidths?: Readonly<Record<string, number>> | null | undefined;
 }
-import type { ActiveAgentToolCall } from "@inkade/sdk/react";
+import type { ActiveAgentToolCall, RecentAgentToolFailure } from "@inkade/sdk/react";
 import type { SettingsSectionId } from "../../pages/settings/types.ts";
 import type {
   InspectorFocusSubTarget,
@@ -142,6 +142,8 @@ export interface WorkspaceShellState {
   readonly realtimeState: string;
   readonly reconnectAttempt: number;
   readonly activeAgentTools: readonly ActiveAgentToolCall[];
+  readonly recentAgentToolFailures: readonly RecentAgentToolFailure[];
+  readonly dismissedAgentToolFailureIds: readonly string[];
 
   readonly mobileNavOpen: boolean;
   readonly peekOpen: boolean;
@@ -205,7 +207,9 @@ export interface WorkspaceShellState {
     readonly state: string;
     readonly reconnectAttempt: number;
     readonly activeTools: readonly ActiveAgentToolCall[];
+    readonly recentToolFailures: readonly RecentAgentToolFailure[];
   }) => void;
+  readonly dismissAgentToolFailures: () => void;
   readonly setMobileNavOpen: (open: boolean) => void;
   readonly setPeekOpen: (open: boolean) => void;
   readonly setCommandOpen: (open: boolean | ((prev: boolean) => boolean)) => void;

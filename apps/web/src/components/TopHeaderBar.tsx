@@ -1,6 +1,10 @@
 import { type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { type ActiveAgentToolCall, useInkadeSpaces } from "@inkade/sdk/react";
+import {
+  type ActiveAgentToolCall,
+  type RecentAgentToolFailure,
+  useInkadeSpaces,
+} from "@inkade/sdk/react";
 import {
   Button,
   cn,
@@ -57,6 +61,8 @@ export interface TopHeaderBarProps {
   readonly realtimeState: string;
   readonly reconnectAttempt: number;
   readonly activeAgentTools?: readonly ActiveAgentToolCall[] | undefined;
+  readonly recentToolFailures?: readonly RecentAgentToolFailure[] | undefined;
+  readonly onDismissToolFailures?: (() => void) | undefined;
   readonly hideSidebarTrigger?: boolean | undefined;
   readonly hideQuickCapture?: boolean | undefined;
   readonly hideInspector?: boolean | undefined;
@@ -124,10 +130,12 @@ function TopHeaderTrailingActions({
   activeRightRail,
   inspectorOpen,
   activeAgentTools,
+  recentToolFailures,
   activeRunCount,
   headerTooltipHandle,
   onToggleRightRail,
   onOpenSyncSettings,
+  onDismissToolFailures,
   onToggleInspector,
   onBackToWorkspace,
 }: {
@@ -137,10 +145,12 @@ function TopHeaderTrailingActions({
   readonly activeRightRail?: WorkspaceRightRailKind | null | undefined;
   readonly inspectorOpen: boolean;
   readonly activeAgentTools: readonly ActiveAgentToolCall[];
+  readonly recentToolFailures: readonly RecentAgentToolFailure[];
   readonly activeRunCount: number;
   readonly headerTooltipHandle: HeaderTooltipHandle;
   readonly onToggleRightRail?: ((kind: WorkspaceRightRailKind) => void) | undefined;
   readonly onOpenSyncSettings?: (() => void) | undefined;
+  readonly onDismissToolFailures?: (() => void) | undefined;
   readonly onToggleInspector: () => void;
   readonly onBackToWorkspace: () => void;
 }): React.ReactElement {
@@ -149,7 +159,12 @@ function TopHeaderTrailingActions({
     return (
       <div className="flex shrink-0 items-center gap-1 [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:2px]">
         <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
-        <ActiveAgentActivityBadge activeAgentTools={activeAgentTools} activeRunCount={activeRunCount} />
+        <ActiveAgentActivityBadge
+          activeAgentTools={activeAgentTools}
+          activeRunCount={activeRunCount}
+          onDismissFailures={onDismissToolFailures}
+          recentToolFailures={recentToolFailures}
+        />
         <Button
           className="max-w-[8.5rem] shrink-0 transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985] sm:max-w-none"
           data-touch-expand="true"
@@ -181,7 +196,12 @@ function TopHeaderTrailingActions({
         />
       ) : null}
       <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
-      <ActiveAgentActivityBadge activeAgentTools={activeAgentTools} activeRunCount={activeRunCount} />
+      <ActiveAgentActivityBadge
+        activeAgentTools={activeAgentTools}
+        activeRunCount={activeRunCount}
+        onDismissFailures={onDismissToolFailures}
+        recentToolFailures={recentToolFailures}
+      />
       {!hideInspector ? (
         <TooltipTrigger
           handle={headerTooltipHandle}
@@ -272,10 +292,10 @@ function TopHeaderHistoryButtons({
 export function TopHeaderBar({
   pathname, searchStr, isSettingsRoute, sidebarCollapsed, inspectorOpen, activeRightRail,
   hasDocToc = false, hasViewHeader = false, viewHeader, scrolled = false, scrollProgress,
-  inspectorDoc, realtimeState, reconnectAttempt, activeAgentTools = [], hideSidebarTrigger = false,
+  inspectorDoc, realtimeState, reconnectAttempt, activeAgentTools = [], recentToolFailures = [], hideSidebarTrigger = false,
   hideInspector = false, onOpenMobileNav, onExpandSidebar,
   onOpenCommandPalette, onToggleInspector, onToggleRightRail,
-  onBackToWorkspace, onOpenSyncSettings,
+  onBackToWorkspace, onOpenSyncSettings, onDismissToolFailures,
 }: TopHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const router = useRouter({ warn: false }) as AppHistoryRouter | undefined;
@@ -377,8 +397,10 @@ export function TopHeaderBar({
           hasDocToc={hasDocToc}
           headerTooltipHandle={headerTooltipHandle} hideInspector={hideInspector} inspectorOpen={inspectorOpen}
           isSettingsRoute={isSettingsRoute} onBackToWorkspace={onBackToWorkspace}
+          onDismissToolFailures={onDismissToolFailures}
           onOpenSyncSettings={onOpenSyncSettings}
           onToggleInspector={onToggleInspector} onToggleRightRail={onToggleRightRail}
+          recentToolFailures={recentToolFailures}
         />
         <Tooltip handle={headerTooltipHandle}>
           {({ payload }) => <TooltipContent side="bottom"><span>{typeof payload === "string" ? payload : ""}</span></TooltipContent>}

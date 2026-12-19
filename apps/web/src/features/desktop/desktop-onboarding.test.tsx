@@ -247,6 +247,19 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     expect(container.querySelector('[data-testid="desktop-sidecar-status-badge"]')?.textContent).toContain(
       "4319",
     );
+    expect(container.querySelector('[data-testid="desktop-active-port"]')?.textContent).toContain(
+      "4319",
+    );
+
+    // Collapsing advanced storage hides the raw port from the status badge and panel.
+    await clickButton(advancedToggle!);
+    await flushUi();
+    expect(advancedToggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector('[data-testid="desktop-active-port"]')).toBeNull();
+    const collapsedBadgeText =
+      container.querySelector('[data-testid="desktop-sidecar-status-badge"]')?.textContent ?? "";
+    expect(collapsedBadgeText).toContain("Local service running");
+    expect(collapsedBadgeText).not.toContain("4319");
 
     // Switch to Self-Hosted Server tab and connect
     const remoteTabBtn = container.querySelector<HTMLElement>(

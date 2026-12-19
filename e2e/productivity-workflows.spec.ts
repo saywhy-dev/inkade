@@ -98,7 +98,7 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await expect(shortcutsDrawer.getByText("打开全局命令与检索面板")).toBeVisible();
     await page.keyboard.type("Snooze");
     await expect(shortcutsSearch).toHaveValue("Snooze");
-    await expect(shortcutsDrawer.getByText("暂缓当前条目（Snooze）")).toBeVisible();
+    await expect(shortcutsDrawer.getByText("暂缓当前条目")).toBeVisible();
     await expect(shortcutsDrawer.getByText("打开全局命令与检索面板")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(shortcutsDrawer).toHaveCount(0);

@@ -85,7 +85,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(page.locator("html")).toHaveAttribute("data-accent", "mono");
 
     // Warm Paper / Sepia toggle
-    const paperSwitch = page.getByRole("switch", { name: /Warm Paper \/ Sepia/ });
+    const paperSwitch = page.getByRole("switch", { name: /阅读底色/ });
     await paperSwitch.click();
     await expect(page.locator("html")).toHaveAttribute("data-paper", "sepia");
     await expect(page.locator('[data-paper="sepia"]').first()).toBeVisible();
@@ -153,7 +153,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(page.locator("code", { hasText: rulePattern }).first()).toBeVisible();
 
     await page.getByRole("button", { name: "路径匹配测试器" }).click();
-    const liveInput = page.getByLabel("实时匹配测试器（Live Match Tester）");
+    const liveInput = page.getByLabel("实时匹配测试器");
     await expect(liveInput).toBeVisible();
     await liveInput.fill(rulePattern);
     await expect(page.getByText("命中 1 条规则")).toBeVisible();

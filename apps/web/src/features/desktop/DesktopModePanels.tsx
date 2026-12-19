@@ -59,6 +59,11 @@ function LocalAdvancedStoragePanel({
           })}
         </InlineCallout>
       ) : null}
+      {status.running && status.port !== null ? (
+        <p className="font-mono text-[11px] text-muted-foreground" data-testid="desktop-active-port">
+          {t("desktop.localEngineRunning", { port: status.port })}
+        </p>
+      ) : null}
       {status.dataDir ? (
         <p className="truncate font-mono text-[11px] text-muted-foreground" data-testid="desktop-active-data-dir">
           {status.dataDir}

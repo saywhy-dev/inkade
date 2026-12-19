@@ -145,13 +145,25 @@ function useDesktopModeController(props: DesktopModeOnboardingProps) {
   return { state, setState, handleCheckDataDir, handleStartLocal, handleStopLocal, handleConnectRemote };
 }
 
-function DesktopModeStatusBadge({ status }: { readonly status: LocalSidecarStatus }): React.ReactElement {
+function DesktopModeStatusBadge({
+  status,
+  advancedOpen,
+}: {
+  readonly status: LocalSidecarStatus;
+  readonly advancedOpen: boolean;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
+  let label: string;
+  if (!status.running) {
+    label = t("desktop.localEngineStopped");
+  } else if (advancedOpen && status.port !== null) {
+    label = t("desktop.localEngineRunning", { port: status.port });
+  } else {
+    label = t("desktop.localEngineRunningCompact");
+  }
   return (
     <Badge data-testid="desktop-sidecar-status-badge" variant={status.running ? "success" : "secondary"}>
-      {status.running
-        ? t("desktop.localEngineRunning", { port: status.port ?? 0 })
-        : t("desktop.localEngineStopped")}
+      {label}
     </Badge>
   );
 }
@@ -219,7 +231,7 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps): React.
             <MonitorIcon className="size-4 text-muted-foreground" />
             <span className="text-sm font-medium text-foreground">{t("desktop.onboardingTitle")}</span>
           </div>
-          <DesktopModeStatusBadge status={state.status} />
+          <DesktopModeStatusBadge advancedOpen={advancedOpen} status={state.status} />
         </div>
         {body}
       </div>
@@ -234,7 +246,7 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps): React.
             <MonitorIcon className="size-4 text-muted-foreground" />
             <CardTitle>{t("desktop.onboardingTitle")}</CardTitle>
           </div>
-          <DesktopModeStatusBadge status={state.status} />
+          <DesktopModeStatusBadge advancedOpen={advancedOpen} status={state.status} />
         </div>
         <CardDescription>{t("desktop.onboardingSubtitle")}</CardDescription>
       </CardHeader>

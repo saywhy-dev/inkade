@@ -1566,10 +1566,10 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
             readPopoverRoleText(page),
             readPopoverRoleText(page2),
           ]);
-          const p1Leader = t1.includes("主标签页 (Leader)");
-          const p2Leader = t2.includes("主标签页 (Leader)");
-          const p1Follower = t1.includes("从标签页 (Follower)");
-          const p2Follower = t2.includes("从标签页 (Follower)");
+          const p1Leader = t1.includes("主标签页");
+          const p2Leader = t2.includes("主标签页");
+          const p1Follower = t1.includes("从标签页");
+          const p2Follower = t2.includes("从标签页");
           if (p1Leader && p2Follower) {
             leaderPage = page;
             followerPage = page2;
@@ -1590,7 +1590,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       await expect
         .poll(async () => {
           const txt = await readPopoverRoleText(followerPage);
-          return txt.includes("主标签页 (Leader)");
+          return txt.includes("主标签页");
         })
         .toBe(true);
 

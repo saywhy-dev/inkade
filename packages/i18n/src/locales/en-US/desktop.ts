@@ -22,6 +22,7 @@ export const enUSDesktop: DeepStringRecord<typeof zhCNDesktop> = {
     dataDirPlaceholder: "Leave empty to use the default folder (e.g. ~/.inkade/data)",
     checkDirAction: "Check cloud-drive risk",
     localEngineRunning: "Local service running (port {{port}})",
+    localEngineRunningCompact: "Local service running",
     localEngineStopped: "Local service not running",
     localStartAction: "Start using it locally",
     localStopAction: "Stop local service",

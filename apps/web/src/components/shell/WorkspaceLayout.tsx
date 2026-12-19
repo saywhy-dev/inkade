@@ -222,6 +222,8 @@ function ConnectedWorkspaceLayout({ header, rightRail, paneManaged: paneManagedP
   const realtimeState = useWorkspaceShellStore((s) => s.realtimeState);
   const reconnectAttempt = useWorkspaceShellStore((s) => s.reconnectAttempt);
   const activeAgentTools = useWorkspaceShellStore((s) => s.activeAgentTools);
+  const recentAgentToolFailures = useWorkspaceShellStore((s) => s.recentAgentToolFailures);
+  const dismissAgentToolFailures = useWorkspaceShellStore((s) => s.dismissAgentToolFailures);
   const setCommandOpen = useWorkspaceShellStore((s) => s.setCommandOpen);
   const setMobileNavOpen = useWorkspaceShellStore((s) => s.setMobileNavOpen);
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
@@ -265,6 +267,7 @@ function ConnectedWorkspaceLayout({ header, rightRail, paneManaged: paneManagedP
                 navigateBackOrFallback(router, fallback);
               }
             }}
+            onDismissToolFailures={dismissAgentToolFailures}
             onExpandSidebar={() => setSidebarCollapsed(false)} onOpenCommandPalette={() => setCommandOpen(true)}
             onOpenMobileNav={() => setMobileNavOpen(true)} onOpenQuickCapture={() => openQuickCapture()}
             onOpenSyncSettings={() => {
@@ -274,7 +277,8 @@ function ConnectedWorkspaceLayout({ header, rightRail, paneManaged: paneManagedP
               void router.navigate({ to: "/settings", search: { section: "sync" } });
             }}
             onToggleInspector={rail.handleToggleInspector} onToggleRightRail={rail.handleToggleRightRail}
-            pathname={pathname} realtimeState={realtimeState} reconnectAttempt={reconnectAttempt}
+            pathname={pathname} realtimeState={realtimeState} recentToolFailures={recentAgentToolFailures}
+            reconnectAttempt={reconnectAttempt}
             scrolled={mainScrolled} searchStr={searchStr} sidebarCollapsed={sidebarCollapsed}
             viewHeader={showDesktopEmbeddedHeader ? <ViewHeaderVariantProvider value="embedded">{header}</ViewHeaderVariantProvider> : undefined}
           />

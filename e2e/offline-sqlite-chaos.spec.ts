@@ -228,14 +228,14 @@ test.describe("V3.4b · Real Chromium Web SQLite, OPFS/IDB VFS, Multi-Tab RPC & 
     await page.goto(`/docs/${seedDoc.id}?mode=edit`, { waitUntil: "domcontentloaded" });
     await waitForSwControl(page);
     await waitForReplicaReady(page);
-    expect(await readPopoverRoleText(page)).toContain("主标签页 (Leader)");
+    expect(await readPopoverRoleText(page)).toContain("主标签页");
 
     // Tab 2 joins as Follower
     const followerPage = await context.newPage();
     await resetClientAppearanceAndLocale(followerPage);
     await followerPage.goto(`/docs/${seedDoc.id}?mode=edit`, { waitUntil: "domcontentloaded" });
     await waitForReplicaReady(followerPage);
-    expect(await readPopoverRoleText(followerPage)).toContain("从标签页 (Follower)");
+    expect(await readPopoverRoleText(followerPage)).toContain("从标签页");
 
     // Go offline in the shared BrowserContext
     await context.setOffline(true);
@@ -302,7 +302,7 @@ test.describe("V3.4b · Real Chromium Web SQLite, OPFS/IDB VFS, Multi-Tab RPC & 
     await expect
       .poll(async () => {
         const txt = await readPopoverRoleText(followerPage);
-        return txt.includes("主标签页 (Leader)");
+        return txt.includes("主标签页");
       })
       .toBe(true);
 

@@ -119,7 +119,7 @@ export const zhCNAgent = {
     threadsOpenProject: "打开项目",
     threadsRetrySuccess: "已重新排队执行",
     hardDeleteBlockedPolicy: "受 Token 安全策略保护，禁止物理删除",
-    hardDeleteBlockedError: "物理删除被服务端 Scope 策略拦截（denyHardDelete）",
+    hardDeleteBlockedError: "物理删除被服务端安全策略拦截",
     reviewSummaryCardTitle: "跨文档未读变更",
     reviewSummaryCardDesc: "有 {{count}} 篇文档等待你审阅 Agent 的修订内容",
     reviewSummaryCardCta: "进入审阅",

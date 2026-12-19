@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import type { ActiveAgentToolCall } from "@inkade/sdk/react";
+import type { ActiveAgentToolCall, RecentAgentToolFailure } from "@inkade/sdk/react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -22,6 +22,22 @@ const TOOL: ActiveAgentToolCall = {
   toolName: "search_documents",
   tokenName: "Inkade CLI",
   startedAtMs: 1_765_000_000_000,
+};
+
+const ERROR_FAILURE: RecentAgentToolFailure = {
+  invocationId: "inv_err_1",
+  toolName: "update_document",
+  tokenName: "Cursor Agent",
+  status: "error",
+  finishedAtMs: 1_765_000_001_000,
+};
+
+const DENIED_FAILURE: RecentAgentToolFailure = {
+  invocationId: "inv_denied_1",
+  toolName: "delete_document",
+  tokenName: null,
+  status: "denied",
+  finishedAtMs: 1_765_000_002_000,
 };
 
 describe("ActiveAgentActivityBadge", () => {
@@ -58,6 +74,9 @@ describe("ActiveAgentActivityBadge", () => {
       expect(badge?.getAttribute("title")).toContain("Inkade CLI");
       expect(badge?.getAttribute("title")).toContain("search_documents");
       expect(badge?.textContent).toContain("3");
+      expect(badge?.className).toContain("inline-flex");
+      expect(badge?.className).toContain("h-7");
+      expect(badge?.className.split(/\s+/)).not.toContain("hidden");
     } finally {
       await handle.unmount();
     }
@@ -114,6 +133,67 @@ describe("ActiveAgentActivityBadge", () => {
           router.state.location.search.tab === "exceptions",
         { label: "navigated to /inbox?tab=exceptions" },
       );
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("surfaces dismissible recent tool failures on desktop and mobile even when activeRunCount is 0", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let dismissed = 0;
+    const handle = await renderWithApp(
+      <ActiveAgentActivityBadge
+        activeAgentTools={[]}
+        activeRunCount={0}
+        onDismissFailures={() => {
+          dismissed += 1;
+        }}
+        recentToolFailures={[ERROR_FAILURE, DENIED_FAILURE]}
+      />,
+      { container: harness.container },
+    );
+    try {
+      const containerBadge = harness.container.querySelector<HTMLElement>(
+        '[data-slot="topbar-agent-activity"][data-state="error"]',
+      );
+      expect(containerBadge).not.toBeNull();
+      expect(containerBadge?.className).toContain("inline-flex");
+      expect(containerBadge?.className).toContain("h-7");
+      expect(containerBadge?.className.split(/\s+/)).not.toContain("hidden");
+      const openBtn = containerBadge?.querySelector<HTMLButtonElement>("button:first-of-type");
+      expect(openBtn?.getAttribute("title")).toContain("Cursor Agent");
+      expect(openBtn?.getAttribute("title")).toContain("update_document");
+      expect(openBtn?.textContent).toContain("2");
+
+      const dismissBtn = containerBadge?.querySelector<HTMLButtonElement>(
+        '[data-slot="topbar-agent-failure-dismiss"]',
+      );
+      expect(dismissBtn).not.toBeNull();
+      act(() => {
+        dismissBtn?.click();
+      });
+      expect(dismissed).toBe(1);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("formats denied tool failure tooltip cleanly when tokenName is null", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const handle = await renderWithApp(
+      <ActiveAgentActivityBadge
+        activeAgentTools={[]}
+        activeRunCount={0}
+        recentToolFailures={[DENIED_FAILURE]}
+      />,
+      { container: harness.container },
+    );
+    try {
+      const openBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-slot="topbar-agent-activity"][data-state="error"] button:first-of-type',
+      );
+      expect(openBtn?.getAttribute("title")).toBe("delete_document denied");
+      expect(openBtn?.textContent).toContain("1");
     } finally {
       await handle.unmount();
     }

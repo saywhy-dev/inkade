@@ -16,18 +16,25 @@ import { useOptionalInkadeSdkContext } from "./provider.tsx";
 import { asSyncGapSignal, type SyncGapSignal } from "./realtime-sync-gap.ts";
 import {
   DEFAULT_ACTIVE_TOOL_STALE_MS,
+  DEFAULT_TOOL_FAILURE_TTL_MS,
+  pruneExpiredAgentToolFailures,
   pruneStaleAgentTools,
   reduceActiveAgentTools,
+  reduceRecentAgentToolFailures,
   type ActiveAgentToolCall,
+  type RecentAgentToolFailure,
 } from "./realtime-tools.ts";
 import { isSyncV3CoveredEntityKind } from "./replica/synced-entity-registry.ts";
 import { useOptionalSyncEngine } from "./sync-provider.tsx";
 
 export { asSyncGapSignal, type SyncGapSignal } from "./realtime-sync-gap.ts";
 export {
+  pruneExpiredAgentToolFailures,
   pruneStaleAgentTools,
   reduceActiveAgentTools,
+  reduceRecentAgentToolFailures,
   type ActiveAgentToolCall,
+  type RecentAgentToolFailure,
 } from "./realtime-tools.ts";
 
 export type RealtimeConnectionState =
@@ -42,6 +49,7 @@ export interface InkadeRealtimeState {
   readonly reconnectAttempt: number;
   readonly lastEventSeq: number | null;
   readonly activeTools: readonly ActiveAgentToolCall[];
+  readonly recentToolFailures: readonly RecentAgentToolFailure[];
 }
 
 export interface UseInkadeRealtimeSyncOptions {
@@ -52,6 +60,7 @@ export interface UseInkadeRealtimeSyncOptions {
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch?: FetchLike | undefined;
   readonly activeToolStaleMs?: number | undefined;
+  readonly toolFailureTtlMs?: number | undefined;
   readonly onEvent?: ((event: InkadeEvent) => void) | undefined;
 }
 
@@ -163,6 +172,9 @@ export interface StartInkadeRealtimeSyncOptions {
   readonly setReconnectAttempt: React.Dispatch<React.SetStateAction<number>>;
   readonly setLastEventSeq: React.Dispatch<React.SetStateAction<number | null>>;
   readonly setActiveTools: React.Dispatch<React.SetStateAction<readonly ActiveAgentToolCall[]>>;
+  readonly setRecentToolFailures?:
+    | React.Dispatch<React.SetStateAction<readonly RecentAgentToolFailure[]>>
+    | undefined;
   readonly onEvent?: ((event: InkadeEvent) => void) | undefined;
   readonly onSyncPoke?: ((event: InkadeEvent<"sync.poke">) => void) | undefined;
   readonly onSyncGap?: ((gap: SyncGapSignal) => void) | undefined;
@@ -189,6 +201,7 @@ export function startInkadeRealtimeSyncSubscription({
   setReconnectAttempt,
   setLastEventSeq,
   setActiveTools,
+  setRecentToolFailures,
   onEvent,
   onSyncPoke,
   onSyncGap,
@@ -225,11 +238,15 @@ export function startInkadeRealtimeSyncSubscription({
         setState("fatal");
         setReconnectAttempt(0);
         setActiveTools([]);
+        setRecentToolFailures?.([]);
       },
       onEvent: (event: InkadeEvent) => {
         onEvent?.(event);
         if (event.type === "agent.tool.started" || event.type === "agent.tool.finished") {
           setActiveTools((prev) => reduceActiveAgentTools(prev, event));
+          if (event.type === "agent.tool.finished") {
+            setRecentToolFailures?.((prev) => reduceRecentAgentToolFailures(prev, event));
+          }
           return;
         }
         const gap = asSyncGapSignal(event);
@@ -283,11 +300,13 @@ export function useInkadeRealtimeSync(
   const credentials = options.credentials ?? defaults?.credentials ?? conn?.credentials;
   const fetchImpl = options.fetch ?? defaults?.fetch ?? conn?.fetch;
   const staleAfterMs = options.activeToolStaleMs ?? DEFAULT_ACTIVE_TOOL_STALE_MS;
+  const failureTtlMs = options.toolFailureTtlMs ?? DEFAULT_TOOL_FAILURE_TTL_MS;
 
   const [state, setState] = useState<RealtimeConnectionState>(enabled ? "connecting" : "idle");
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [lastEventSeq, setLastEventSeq] = useState<number | null>(null);
   const [activeTools, setActiveTools] = useState<readonly ActiveAgentToolCall[]>([]);
+  const [recentToolFailures, setRecentToolFailures] = useState<readonly RecentAgentToolFailure[]>([]);
   const onEventRef = useRef(options.onEvent);
   const syncEngineRef = useRef(syncContext?.engine ?? null);
   const realtimeFreshnessRef = useRef(syncContext?.realtimeFreshness);
@@ -326,10 +345,19 @@ export function useInkadeRealtimeSync(
   }, [activeTools.length, staleAfterMs]);
 
   useEffect(() => {
+    if (recentToolFailures.length === 0) return;
+    const timer = setInterval(() => {
+      setRecentToolFailures((prev) => pruneExpiredAgentToolFailures(prev, failureTtlMs));
+    }, 2_000);
+    return () => clearInterval(timer);
+  }, [recentToolFailures.length, failureTtlMs]);
+
+  useEffect(() => {
     if (!enabled) {
       setState("idle");
       setReconnectAttempt(0);
       setActiveTools([]);
+      setRecentToolFailures([]);
       return;
     }
 
@@ -369,6 +397,7 @@ export function useInkadeRealtimeSync(
       setReconnectAttempt,
       setLastEventSeq,
       setActiveTools,
+      setRecentToolFailures,
       onEvent: (event) => {
         lastEventSeqRef.current = event.seq;
         onEventRef.current?.(event);
@@ -409,5 +438,5 @@ export function useInkadeRealtimeSync(
     workspaceId,
   ]);
 
-  return { state, reconnectAttempt, lastEventSeq, activeTools };
+  return { state, reconnectAttempt, lastEventSeq, activeTools, recentToolFailures };
 }

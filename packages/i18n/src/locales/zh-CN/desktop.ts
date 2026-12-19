@@ -13,6 +13,7 @@ export const zhCNDesktop = {
     dataDirPlaceholder: "留空则使用默认目录（例如 ~/.inkade/data）",
     checkDirAction: "检查云盘同步风险",
     localEngineRunning: "本地服务运行中（端口 {{port}}）",
+    localEngineRunningCompact: "本地服务运行中",
     localEngineStopped: "本地服务未运行",
     localStartAction: "一键开始本地使用",
     localStopAction: "停止本地服务",
@@ -25,7 +26,7 @@ export const zhCNDesktop = {
     statusErrorPrefix: "操作失败：{{message}}",
     sidecarStoppedUnexpectedly: "本地服务在启动过程中意外停止。",
 
-    migrationTitle: "Mode C 本地到远程迁移向导",
+    migrationTitle: "本地到远程迁移向导",
     migrationSubtitle: "将桌面端本地单机知识库无损迁移或合并到自部署 Inkade 服务器。",
     migrationModeLabel: "迁移策略",
     modeBlankRemote: "迁移到空白远程工作区",
