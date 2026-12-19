@@ -153,4 +153,32 @@ describe("check-web-bundle-budget", () => {
     expect(report.violations.some((v) => v.includes("Initial JS raw size"))).toBe(true);
     expect(report.violations.some((v) => v.includes("vendor-shiki-cpp"))).toBe(true);
   });
+
+  test("auditWebBundleBudget rejects forbidden wa-sqlite / VFS runtime markers in initial JS chunks", () => {
+    const markers = [
+      "SQLiteESMFactory",
+      "OPFSCoopSyncVFS",
+      "IDBBatchAtomicVFS",
+      "@journeyapps/wa-sqlite",
+    ];
+    for (const marker of markers) {
+      const dist = createTempDist({
+        "index.html": `<!doctype html><html><head>
+          <script type="module" src="./assets/index-abc.js"></script>
+          <link rel="modulepreload" href="./assets/chunk-preload.js">
+        </head></html>`,
+        "assets/index-abc.js": "console.log('clean entry');",
+        "assets/chunk-preload.js": `export const leaked = "${marker}";`,
+        "sw.js": `precacheAndRoute([{url:"index.html",revision:"1"},{url:"assets/index-abc.js",revision:null}],{});`,
+      });
+
+      const report = auditWebBundleBudget(dist, SMALL_BUDGET);
+      expect(report.ok).toBe(false);
+      expect(
+        report.violations.some(
+          (v) => v.includes("chunk-preload.js") && v.includes(marker),
+        ),
+      ).toBe(true);
+    }
+  });
 });

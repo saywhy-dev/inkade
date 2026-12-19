@@ -49,7 +49,15 @@ function withWorkerWasmLocateOptions(rawMessage: unknown): unknown {
   const msg = rawMessage as {
     readonly kind?: unknown;
     readonly options?: BrowserSqliteOpenOptions | undefined;
+    readonly syncWasmUrl?: string | undefined;
   };
+  if (msg.kind === "prewarm") {
+    const resolvedSyncWasmUrl =
+      typeof msg.syncWasmUrl === "string"
+        ? msg.syncWasmUrl
+        : resolveWorkerWasmAssetUrl(syncWasmAssetUrl);
+    return { ...msg, syncWasmUrl: resolvedSyncWasmUrl };
+  }
   if (msg.kind === "open" && msg.options) {
     return { ...msg, options: enrichWorkerOpenOptions(msg.options) };
   }

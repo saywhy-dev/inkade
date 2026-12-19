@@ -31,6 +31,10 @@ import {
 import { applySafePwaUpdate, getPwaUpdateSnapshot, subscribePwaUpdate, type PwaUpdateSnapshot } from "../../lib/pwa-update.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import { createWebSyncRuntime, type WebSyncRuntime, type WebSyncRuntimeSnapshot } from "../../lib/sync-runtime.ts";
+import {
+  consumePrewarmedSyncSqliteWorker,
+  type PrewarmedSyncSqliteWorkerHandle,
+} from "../../lib/sync-runtime/worker-prewarm.ts";
 import { resolveCurrentWebSessionIdentity } from "../../lib/sync-runtime/web-session-fence.ts";
 import {
   ensureWebSessionController,
@@ -65,6 +69,7 @@ export interface WebSyncProviderProps {
   readonly client: InkadeClient;
   readonly queryClient: QueryClient;
   readonly syncProtocolMismatchFlag?: boolean | undefined;
+  readonly prewarmedWorker?: PrewarmedSyncSqliteWorkerHandle | null | undefined;
   readonly children: React.ReactNode;
 }
 
@@ -117,6 +122,7 @@ function useWebSyncRuntimeLifecycle(
   embed: boolean,
   rebaseRegistry: ActiveEditorRebaseRegistry,
   syncProtocolMismatchFlag: boolean,
+  prewarmedWorker: PrewarmedSyncSqliteWorkerHandle | null | undefined,
 ): WebSyncRuntime {
   // Subscribe reactively to the verified `whoami` query populated by AuthGate without
   // issuing any extra network request when mounted standalone in unit tests.
@@ -129,10 +135,20 @@ function useWebSyncRuntimeLifecycle(
 
   const runtime = useMemo(() => {
     const boundGeneration = ensureWebSessionController().getGeneration();
+    let handedOffPropWorker = prewarmedWorker ?? null;
+    const consumePrewarmedWorker = (): PrewarmedSyncSqliteWorkerHandle | null => {
+      if (handedOffPropWorker) {
+        const handle = handedOffPropWorker;
+        handedOffPropWorker = null;
+        return handle;
+      }
+      return consumePrewarmedSyncSqliteWorker();
+    };
     return createWebSyncRuntime({
       client,
       embed,
       deferGlobalRegistrationUntilStart: true,
+      consumePrewarmedWorker,
       initialOnline:
         (typeof navigator === "undefined" || navigator.onLine !== false) &&
         !sessionConnectivityStore.getState().authOfflineFallback,
@@ -178,7 +194,7 @@ function useWebSyncRuntimeLifecycle(
         }
       },
     });
-  }, [client, embed, principalId, queryClient, rebaseRegistry.bridge, serverInstanceId, workspaceId]);
+  }, [client, embed, prewarmedWorker, principalId, queryClient, rebaseRegistry.bridge, serverInstanceId, workspaceId]);
 
   useEffect(() => {
     whoamiRef.current = whoami;
@@ -604,6 +620,7 @@ export function WebSyncProvider({
   client,
   queryClient,
   syncProtocolMismatchFlag = true,
+  prewarmedWorker,
   children,
 }: WebSyncProviderProps): React.ReactElement {
   const embedConfig = useMemo(() => resolveCurrentEmbedConfig(), []);
@@ -617,6 +634,7 @@ export function WebSyncProvider({
     embedConfig.embed,
     rebaseRegistry,
     syncProtocolMismatchFlag,
+    prewarmedWorker,
   );
 
   const isLocalStorageDegraded = useSyncExternalStore(

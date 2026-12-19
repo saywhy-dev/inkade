@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core";
 import * as SQLite from "@journeyapps/wa-sqlite";
 import {
   applySqlitePragmas,
@@ -26,7 +27,11 @@ import {
   type OpfsDirectoryHandleLike,
 } from "./opfs-blob-storage.ts";
 import {
+  instantiateSyncWaSqliteModule,
+  prewarmSyncWaSqliteWasm,
+  resolveWasmLocateFile,
   summarizeOutboxDiagnosticRow,
+  takePrewarmedSyncWasm,
   type BrowserSqliteDiagnosticsSnapshot,
   type BrowserSqliteDriverInfo,
   type BrowserSqliteOpenOptions,
@@ -35,7 +40,10 @@ import {
   type DestroyNamespaceResult,
   type OutboxDiagnosticRow,
   type SqlitePageStats,
+  type SyncWasmPrewarmCache,
 } from "./worker-protocol.ts";
+
+export { prewarmSyncWaSqliteWasm, resolveWasmLocateFile };
 
 export interface OpfsSyncProbeResult {
   readonly ok: boolean;
@@ -82,6 +90,8 @@ export interface WaSqliteBackendDependencies {
   readonly openAsyncIdbBackend?:
     | ((options: BrowserSqliteOpenOptions, fallbackReason: string) => Promise<BrowserSqliteBackend>)
     | undefined;
+  readonly compileSyncWasm?: ((syncWasmUrl: string) => Promise<WebAssembly.Module>) | undefined;
+  readonly syncWasmCache?: SyncWasmPrewarmCache | undefined;
 }
 
 export function getNamespaceSqliteFilename(namespace: string): string {
@@ -615,15 +625,6 @@ export async function finalizeBrowserSqliteBackend(
   };
 }
 
-export function resolveWasmLocateFile(
-  explicitLocate: ((file: string) => string) | undefined,
-  wasmUrl: string | undefined,
-): ((file: string) => string) | undefined {
-  if (explicitLocate) return explicitLocate;
-  if (!wasmUrl) return undefined;
-  return (file: string) => (file.endsWith(".wasm") ? wasmUrl : file);
-}
-
 function assertWasmModuleObject(wasmModule: unknown, label: "sync" | "async"): object {
   if (typeof wasmModule !== "object" || wasmModule === null) {
     throw new Error(`wa-sqlite ${label} module failed to initialize`);
@@ -634,15 +635,26 @@ function assertWasmModuleObject(wasmModule: unknown, label: "sync" | "async"): o
 async function openNativeSyncOpfsBackend(
   options: BrowserSqliteOpenOptions,
   getOpfsRoot?: () => Promise<OpfsDirectoryHandleLike>,
+  syncWasmCache?: SyncWasmPrewarmCache,
 ): Promise<BrowserSqliteBackend> {
-  const [{ default: SQLiteESMFactorySync }, { OPFSCoopSyncVFS }] = await Promise.all([
+  const locateFile = resolveWasmLocateFile(options.locateSyncWasm, options.syncWasmUrl);
+  const prewarmedPromise = takePrewarmedSyncWasm(syncWasmCache, locateFile?.("wa-sqlite.wasm") ?? null);
+  const [{ default: SQLiteESMFactorySync }, { OPFSCoopSyncVFS }, prewarmedModule] = await Promise.all([
     import("@journeyapps/wa-sqlite/dist/wa-sqlite.mjs"),
     import("@journeyapps/wa-sqlite/src/examples/OPFSCoopSyncVFS.js"),
+    prewarmedPromise
+      ? prewarmedPromise.catch((err) => {
+          ignoreExpectedError(err, "optimistic_secondary");
+          return null;
+        })
+      : Promise.resolve(null),
   ]);
-
-  const locateFile = resolveWasmLocateFile(options.locateSyncWasm, options.syncWasmUrl);
-  const moduleConfig = locateFile ? { locateFile } : undefined;
-  const wasmModule = assertWasmModuleObject(await SQLiteESMFactorySync(moduleConfig), "sync");
+  const wasmModule = await instantiateSyncWaSqliteModule(
+    SQLiteESMFactorySync,
+    locateFile,
+    prewarmedModule,
+    assertWasmModuleObject,
+  );
   const sqlite3 = SQLite.Factory(wasmModule);
   patchWaSqliteEmptyBlobBind(sqlite3, wasmModule);
   const safeNs = validateExternalBlobSegment("namespace", options.namespace);
@@ -796,7 +808,7 @@ export async function openBrowserSqliteBackend(
     try {
       return deps?.openSyncOpfsBackend
         ? await deps.openSyncOpfsBackend(normalizedOptions)
-        : await openNativeSyncOpfsBackend(normalizedOptions, deps?.getOpfsRoot);
+        : await openNativeSyncOpfsBackend(normalizedOptions, deps?.getOpfsRoot, deps?.syncWasmCache);
     } catch (err) {
       // Cross-tab split-brain guard: if another tab holds the OPFS database lock, falling back
       // to IDB would silently create a second empty database for the same namespace. Fail loudly

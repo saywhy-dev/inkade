@@ -25,6 +25,13 @@ export const FORBIDDEN_INITIAL_CSS_CHUNKS = [
   "vendor-graph",
 ] as const;
 
+export const FORBIDDEN_INITIAL_JS_CONTENT_PATTERNS: readonly RegExp[] = [
+  /SQLiteESMFactory/,
+  /OPFSCoopSyncVFS/,
+  /IDBBatchAtomicVFS/,
+  /@journeyapps\/wa-sqlite/,
+];
+
 export const ADVISORY_INITIAL_CHUNKS = [
   "vendor-tiptap",
   "vendor-calendar",

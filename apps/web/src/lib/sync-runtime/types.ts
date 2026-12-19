@@ -31,6 +31,7 @@ import type {
   WebLockManagerLike,
   WorkerRpcPortLike,
 } from "@inkade/sync-engine/browser";
+import type { PrewarmedSyncSqliteWorkerHandle } from "./worker-prewarm.ts";
 
 export interface DomainMigrationCandidate {
   readonly previousNamespace: string;
@@ -106,6 +107,7 @@ export interface CreateWebSyncRuntimeOptions {
   readonly fallbackPullIntervalMs?: number | undefined;
   readonly sqliteExecutor?: SqliteExecutor | undefined;
   readonly workerPortFactory?: (() => WorkerRpcPortLike) | undefined;
+  readonly consumePrewarmedWorker?: (() => PrewarmedSyncSqliteWorkerHandle | null) | undefined;
   readonly sqliteOpenOptions?: Partial<BrowserSqliteOpenOptions> | undefined;
   readonly externalBlobStorage?: ExternalBlobStorage | undefined;
   readonly tabRpcChannelFactory?: ((name: string) => BroadcastChannelLike) | undefined;

@@ -12,16 +12,18 @@ import {
   destroyBrowserNamespaceStorage,
   formatSqliteWorkerErrorText,
   openBrowserSqliteBackend,
+  prewarmSyncWaSqliteWasm,
   type BrowserSqliteBackend,
   type WaSqliteBackendDependencies,
 } from "./wa-sqlite-backend.ts";
-import type {
-  BrowserSqliteOpenOptions,
-  DestroyNamespaceResult,
-  SerializedRpcError,
-  WorkerRequestMessage,
-  WorkerResponseMessage,
-  WorkerRpcPortLike,
+import {
+  createSyncWasmPrewarmCache,
+  type BrowserSqliteOpenOptions,
+  type DestroyNamespaceResult,
+  type SerializedRpcError,
+  type WorkerRequestMessage,
+  type WorkerResponseMessage,
+  type WorkerRpcPortLike,
 } from "./worker-protocol.ts";
 
 function serializeWorkerError(err: unknown): SerializedRpcError {
@@ -266,6 +268,15 @@ function createHostRequestDispatcher(
 
   return async (msg: WorkerRequestMessage): Promise<unknown> => {
     switch (msg.kind) {
+      case "prewarm": {
+        if (state.destroyed) {
+          throw new Error("Worker SQLite namespace has been destroyed");
+        }
+        return prewarmSyncWaSqliteWasm(
+          { syncWasmUrl: msg.syncWasmUrl, locateSyncWasm: msg.locateSyncWasm },
+          deps,
+        );
+      }
       case "open": {
         const nextGen = msg.options.sessionGeneration ?? 1;
         if (nextGen < state.activeGeneration) {
@@ -414,7 +425,12 @@ export function attachWaSqliteWorkerHost(
     activeTx: null,
   };
 
-  const dispatch = createHostRequestDispatcher(state, deps);
+  const syncWasmCache = deps?.syncWasmCache ?? createSyncWasmPrewarmCache();
+  const effectiveDeps: WaSqliteBackendDependencies = {
+    ...deps,
+    syncWasmCache,
+  };
+  const dispatch = createHostRequestDispatcher(state, effectiveDeps);
 
   port.onmessage = (event) => {
     const raw = event.data;
@@ -450,6 +466,8 @@ export function attachWaSqliteWorkerHost(
     port.onmessage = null;
     state.destroyed = true;
     state.txEpoch += 1;
+    syncWasmCache.syncWasmUrl = null;
+    syncWasmCache.modulePromise = null;
     const detachAsync = async (): Promise<void> => {
       await abortAndAwaitActiveTx(state, "Worker host detached");
       await Promise.allSettled(Array.from(state.inFlightOps));
