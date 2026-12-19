@@ -22,11 +22,17 @@ import {
   Button,
   cn,
   InlineCallout,
+  ScrollArea,
   SegmentedControl,
   SegmentedControlItem,
+  Skeleton,
 } from "@inkade/ui";
 import type React from "react";
 import { useMemo, useState } from "react";
+import {
+  INKADE_VIEW_STAGE_MAX_HEIGHT_CLASS,
+  resolveInkadeViewSkeletonGeometry,
+} from "../block-geometry.ts";
 import type { EditorWorkspaceDocSummary } from "../editor-surface-context.tsx";
 import { TechnicalErrorDetails } from "../UserFacingErrorNotice.tsx";
 import { InkadeViewBoard } from "./InkadeViewBoard.tsx";
@@ -57,6 +63,39 @@ export interface InkadeViewBlockProps {
 
 const EMPTY_WORKSPACE_DOCS: readonly EditorWorkspaceDocSummary[] = [];
 const EMPTY_SPACES: readonly Pick<Space, "id" | "name" | "color" | "icon">[] = [];
+
+function InkadeViewLoadingSkeleton({
+  limit,
+  label,
+}: {
+  readonly limit?: number | undefined;
+  readonly label: string;
+}): React.ReactElement {
+  const { heightClass, rowCount } = resolveInkadeViewSkeletonGeometry(limit);
+  return (
+    <div
+      aria-busy="true"
+      aria-label={label}
+      className={cn("flex flex-col overflow-hidden", heightClass)}
+      data-testid="inkade-view-loading-skeleton"
+    >
+      <div className="flex shrink-0 items-center gap-3 border-b border-border/70 bg-muted/25 px-3 py-2.5">
+        <Skeleton className="h-3.5 w-32 rounded-sm" />
+        <Skeleton className="h-3.5 w-20 rounded-sm" />
+        <Skeleton className="h-3.5 w-24 rounded-sm" />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col divide-y divide-border/50 px-3">
+        {Array.from({ length: rowCount }, (_, idx) => (
+          <div className="flex flex-1 items-center gap-3 py-2" key={idx}>
+            <Skeleton className="h-3.5 w-2/5 max-w-[14rem] rounded-sm" />
+            <Skeleton className="h-4 w-16 rounded-full" />
+            <Skeleton className="ml-auto h-3.5 w-20 rounded-sm" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function InkadeViewBlock({
   rawYaml,
@@ -148,13 +187,6 @@ export function InkadeViewBlock({
   };
 
   const renderStageBody = (): React.ReactNode => {
-    if (loading) {
-      return (
-        <div className="px-4 py-6 text-center text-xs text-muted-foreground">
-          {t("inkadeView.loading")}
-        </div>
-      );
-    }
     if (queryError) {
       return (
         <div className="p-3">
@@ -166,14 +198,22 @@ export function InkadeViewBlock({
       );
     }
     if (effectiveResponse.documents.length === 0) {
+      if (loading) {
+        return (
+          <InkadeViewLoadingSkeleton
+            label={t("inkadeView.loading")}
+            limit={parsed.spec.limit}
+          />
+        );
+      }
       return (
         <div className="px-4 py-6 text-center text-xs text-muted-foreground">
           {t("inkadeView.empty")}
         </div>
       );
     }
-    if (displayMode === "table") {
-      return (
+    const content =
+      displayMode === "table" ? (
         <InkadeViewTable
           columnKeys={columnKeys}
           documents={effectiveResponse.documents}
@@ -183,19 +223,25 @@ export function InkadeViewBlock({
           schemaByKey={schemaByKey}
           sorting={sorting}
         />
-      );
-    }
-    if (displayMode === "cards") {
-      return (
+      ) : displayMode === "cards" ? (
         <InkadeViewCards
           cardFields={cardFields}
           documents={effectiveResponse.documents}
           onOpenDocItem={handleOpenDocItem}
           spaceById={spaceById}
         />
+      ) : (
+        <InkadeViewBoard groups={boardGroups} onOpenDocItem={handleOpenDocItem} />
       );
-    }
-    return <InkadeViewBoard groups={boardGroups} onOpenDocItem={handleOpenDocItem} />;
+    return (
+      <ScrollArea
+        className={INKADE_VIEW_STAGE_MAX_HEIGHT_CLASS}
+        scrollbarGutter="auto"
+        viewportClassName={INKADE_VIEW_STAGE_MAX_HEIGHT_CLASS}
+      >
+        {content}
+      </ScrollArea>
+    );
   };
 
   return (
@@ -205,15 +251,26 @@ export function InkadeViewBlock({
         className,
       )}
       data-testid="inkade-view-block"
+      data-view-loading={loading ? "true" : "false"}
       data-view-mode={displayMode}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/35 px-3 py-2">
+      <div
+        aria-busy={loading ? "true" : undefined}
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/35 px-3 py-2"
+      >
         <div className="flex min-w-0 items-center gap-2">
           <DatabaseIcon className="size-3.5 shrink-0 text-primary" />
           <span className="text-xs font-semibold text-foreground">{t("editor.inkadeViewTitle")}</span>
           <Badge size="sm" variant="secondary">
             {t("inkadeView.totalMatched", { count: effectiveResponse.totalCount })}
           </Badge>
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-1.5 shrink-0 rounded-full bg-primary/70 transition-opacity duration-[var(--duration-quick)]",
+              loading ? "opacity-100" : "opacity-0",
+            )}
+          />
           {embeddedSnapshot && (
             <span className="hidden text-[11px] text-muted-foreground sm:inline">
               {t("inkadeView.privateHiddenHint")}

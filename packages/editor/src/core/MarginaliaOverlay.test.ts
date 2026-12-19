@@ -21,8 +21,10 @@ import {
   resolveMarginaliaCollisions,
 } from "./index.ts";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
-import React from "react";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installEditorDomEnv } from "../test-utils/dom-env.ts";
 
 describe("MarginaliaOverlay anchor & layout helpers", () => {
   it("matches exact quotes and disambiguates duplicate quotes via prefix/suffix context", () => {
@@ -350,6 +352,52 @@ describe("EntityComment marginalia helpers", () => {
     expect(html).toContain("inkade-doc-canvas-grid");
     expect(html).toContain("inkade-doc-canvas-main");
     expect(html).toContain("inkade-doc-canvas-rail");
+  });
+
+  it("enforces measure-qualified rail thresholds and treats measuredWidth=0 as hidden while keeping SSR null eligible", () => {
+    const env = { width: 0 };
+    const domEnv = installEditorDomEnv({ locale: "en-US" });
+    Object.defineProperty(domEnv.window.HTMLElement.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value() {
+        return { left: 0, top: 0, right: env.width, bottom: 600, width: env.width, height: 600, x: 0, y: 0, toJSON() {} };
+      },
+    });
+    const root = createRoot(domEnv.container);
+    const seenFits: boolean[] = [];
+
+    const renderFrame = (measure: "65ch" | "72ch" | "88ch" | "full", width: number) => {
+      env.width = width;
+      act(() => {
+        root.render(
+          React.createElement(DocumentCanvasFrame, {
+            key: `${measure}:${width}`,
+            measure,
+            hasMarginRail: true,
+            onMarginRailFitChange: (fits: boolean) => seenFits.push(fits),
+            marginRail: React.createElement("div", null, "Rail"),
+            children: React.createElement("div", null, "Prose"),
+          }),
+        );
+      });
+      return domEnv.container.querySelector('[data-slot="document-canvas"]')?.getAttribute("data-has-margin-rail");
+    };
+
+    try {
+      expect(renderFrame("72ch", 0)).toBe("false");
+      expect(domEnv.container.querySelector('[data-testid="document-canvas-margin-rail"]')).toBeNull();
+      expect(renderFrame("65ch", 1055)).toBe("false");
+      expect(renderFrame("65ch", 1056)).toBe("true");
+      expect(renderFrame("72ch", 1151)).toBe("false");
+      expect(renderFrame("72ch", 1152)).toBe("true");
+      expect(renderFrame("88ch", 1319)).toBe("false");
+      expect(renderFrame("88ch", 1320)).toBe("true");
+      expect(renderFrame("full", 1600)).toBe("false");
+      expect(seenFits[seenFits.length - 1]).toBe(false);
+    } finally {
+      act(() => root.unmount());
+      domEnv.cleanup();
+    }
   });
 
   it("renders convert-to-task actions and live linked task checkboxes on comment cards", () => {

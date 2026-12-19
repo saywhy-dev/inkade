@@ -37,7 +37,6 @@ export {
   type UseAgentMentionComposerOptions,
 } from "./useAgentMentionComposer.ts";
 export {
-  DOCUMENT_CANVAS_RAIL_MIN_WIDTH,
   DocumentCanvasFrame,
   useIsMdUp,
   type DocumentCanvasFrameProps,

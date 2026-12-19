@@ -73,7 +73,7 @@ export function useInkadeThreadBindings(
   const client = useInkadeClient();
   return useQuery({
     ...collaborationQueryOptions.threadBindings(client, params),
-    placeholderData: keepPreviousData,
+    ...(params.targetId ? {} : { placeholderData: keepPreviousData }),
     ...applyBaseOptions(options),
   });
 }

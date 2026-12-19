@@ -6,6 +6,11 @@ import { AlertCircleIcon, CheckSquareIcon, HostBrandIcon, SparklesIcon } from "@
 import { InlineCallout } from "@inkade/ui/composites";
 import { Badge, cn } from "@inkade/ui/primitives";
 import type React from "react";
+import {
+  TASK_BLOCK_CARD_MIN_HEIGHT_CLASS,
+  TASK_BLOCK_COMPACT_MIN_HEIGHT_CLASS,
+  TASK_BLOCK_OUTER_MARGIN_CLASS,
+} from "../core/block-geometry.ts";
 import type { TaskEmbedSummary } from "../core/task-embed-types.ts";
 
 export function TaskInvalidIdNotice({
@@ -21,7 +26,7 @@ export function TaskInvalidIdNotice({
   return (
     <InlineCallout
       actions={headerExtra}
-      className={cn("not-typeset my-2 justify-between rounded-[var(--radius-card)] px-3 py-2", className)}
+      className={cn("not-typeset justify-between rounded-[var(--radius-card)] px-3 py-2", TASK_BLOCK_OUTER_MARGIN_CLASS, TASK_BLOCK_COMPACT_MIN_HEIGHT_CLASS, className)}
       icon={<AlertCircleIcon />}
       role="alert"
       testId="inkade-task-invalid"
@@ -45,10 +50,13 @@ export function TaskMissingFallbackCard({
   readonly className?: string | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const isCompact = display === "compact" || display === "inline";
   return (
     <div
       className={cn(
-        "not-typeset my-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-border/80 bg-muted/35 px-3 py-2 text-xs text-muted-foreground",
+        "not-typeset flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-border/80 bg-muted/35 px-3 py-2 text-xs text-muted-foreground",
+        TASK_BLOCK_OUTER_MARGIN_CLASS,
+        isCompact ? TASK_BLOCK_COMPACT_MIN_HEIGHT_CLASS : TASK_BLOCK_CARD_MIN_HEIGHT_CLASS,
         className,
       )}
       data-task-display={display}

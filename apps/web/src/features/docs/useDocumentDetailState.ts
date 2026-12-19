@@ -322,8 +322,8 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
   return {
     t, client, navigation, environment, queryClient, documentId: draftStore.effectiveDocumentId,
     doc: secondary.doc, docQuery: secondary.docQuery, spaces: secondary.spaces, activeSpaces: secondary.activeSpaces,
-    secondaryDocs: secondary.secondaryDocs, workspaceDocs: secondary.workspaceDocs, spaceObj: secondary.spaceObj,
-    spaceName: secondary.spaceName, spaceSchemaFields: secondary.spaceSchemaFields, isReadOnly, hideHeaderActions,
+    secondaryDocs: secondary.secondaryDocs, workspaceDocs: secondary.workspaceDocs, allDocsQuery: secondary.allDocsQuery, spaceObj: secondary.spaceObj,
+    spaceName: secondary.spaceName, spaceSchemaFields: secondary.spaceSchemaFields, spaceSchemaLoading: secondary.spaceSchemaLoading, pendingCreate: secondary.pendingCreate, isReadOnly, hideHeaderActions,
     attachments: secondary.attachments,
     attachmentsBaseUrl: environment.documentBaseUrl ?? client.getConnectionConfig().baseUrl ?? "",
     embeddedInList: Boolean(embeddedInList), listPaneHidden: Boolean(listPaneHidden), suppressEmbeddedDailyHeader,

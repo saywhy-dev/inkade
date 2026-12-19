@@ -522,4 +522,48 @@ describe("ArticleReader scroll hijack regression guard", () => {
       ),
     ).not.toBeNull();
   });
+
+  it("diff-updates highlight marks without unwrapping on typography preference changes and updates color in place", async () => {
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+    const mountNode = domEnv.container;
+    root = createRoot(mountNode);
+
+    const renderWith = (measure: "65ch" | "72ch" | "88ch", color: "amber" | "emerald") =>
+      root?.render(
+        <InkadeI18nProvider locale="en-US">
+          <ArticleReader
+            comments={COMMENTS.map((c) => ({ ...c, color }))}
+            document={DOC}
+            readerMeasure={measure}
+            showMarginaliaRail={false}
+            showToc={false}
+          />
+        </InkadeI18nProvider>,
+      );
+
+    await act(async () => {
+      renderWith("72ch", "amber");
+      await Promise.resolve();
+    });
+    const firstMark = document.querySelector<HTMLElement>('mark[data-comment-id="cmt_1"]');
+    expect(firstMark).not.toBeNull();
+    expect(firstMark?.getAttribute("data-color")).toBe("amber");
+
+    // Changing typography measure must reuse the exact same mark DOM node (no unwrap/reinsert)
+    await act(async () => {
+      renderWith("88ch", "amber");
+      await Promise.resolve();
+    });
+    const afterMeasureMark = document.querySelector<HTMLElement>('mark[data-comment-id="cmt_1"]');
+    expect(afterMeasureMark).toBe(firstMark);
+
+    // Changing comment color must mutate data-color in place on the same DOM node
+    await act(async () => {
+      renderWith("88ch", "emerald");
+      await Promise.resolve();
+    });
+    const afterColorMark = document.querySelector<HTMLElement>('mark[data-comment-id="cmt_1"]');
+    expect(afterColorMark).toBe(firstMark);
+    expect(afterColorMark?.getAttribute("data-color")).toBe("emerald");
+  });
 });

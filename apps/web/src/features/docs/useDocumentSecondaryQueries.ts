@@ -171,6 +171,13 @@ function resolveEditingMode(
   return viewModeOverride !== null ? viewModeOverride === "edit" : kindCaps.supportsYjs;
 }
 
+const INKADE_VIEW_FENCE_RE = /^\s{0,3}(?:`{3,}|~{3,})[ \t]*inkade-view\b/m;
+
+/** True when Markdown contains a fenced `inkade-view` block (backtick or tilde fence). */
+export function hasInkadeViewFence(markdown: string): boolean {
+  return INKADE_VIEW_FENCE_RE.test(markdown);
+}
+
 function shouldEnableWorkspaceDocsList(params: {
   readonly hasWorkspaceDocsProp: boolean;
   readonly docsListEnabled: boolean;
@@ -184,6 +191,7 @@ function shouldEnableWorkspaceDocsList(params: {
   if (!doc) return false;
   if (doc.kind === "outline" && !params.isReadOnly) return true;
   if (doc.contentMarkdown.includes("[[")) return true;
+  if (hasInkadeViewFence(doc.contentMarkdown)) return true;
   const props = doc.properties;
   if (!props) return false;
   return params.spaceSchemaFields.some(
@@ -219,6 +227,9 @@ export function useDocumentSecondaryQueries({
   const spaceSchemaFields = useMemo(
     () => resolveSpaceSchemaFields(doc?.spaceId, spaceSchemaQuery.data),
     [doc?.spaceId, spaceSchemaQuery.data],
+  );
+  const spaceSchemaLoading = Boolean(
+    doc?.spaceId && spaceSchemaQuery.isPending && spaceSchemaQuery.data === undefined,
   );
   const editing = resolveEditingMode(doc, isReadOnly, viewModeOverride);
   const resolvedDocsListEnabled = shouldEnableWorkspaceDocsList({
@@ -277,7 +288,7 @@ export function useDocumentSecondaryQueries({
     buildCanonicalPublicShareUrl(environment.documentBaseUrl ?? client.getConnectionConfig().baseUrl ?? "", token);
 
   return {
-    spaces, workspaceDocs, docQuery, doc, editing, spaceSchemaFields, bindingsQuery, commentsQuery,
+    spaces, workspaceDocs, docQuery, doc, editing, spaceSchemaFields, spaceSchemaLoading, allDocsQuery, bindingsQuery, commentsQuery,
     activeComments, repliesByCommentId, onlineBridgeSessions: bridgeSessionsQuery.data ?? [],
     attachmentsQuery, attachments: attachmentsQuery.data ?? [],
     allTemplatesQuery, templatesQuery, ...outlineAndRevisions, spaceObj, pendingCreate,

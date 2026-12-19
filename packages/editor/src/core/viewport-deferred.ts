@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { useEffect, useState } from "react";
+import { VIEWPORT_DEFERRED_DEFAULT_ROOT_MARGIN } from "./block-geometry.ts";
 
 export interface ViewportDeferredOptions {
   /** How far outside the viewport a block counts as "near". Default: 600px on vertical axes. */
@@ -22,7 +23,7 @@ export function useViewportDeferred<T extends HTMLElement>(
   ref: React.RefObject<T | null>,
   options: ViewportDeferredOptions = {},
 ): boolean {
-  const { rootMargin = "600px 0px", eager = false } = options;
+  const { rootMargin = VIEWPORT_DEFERRED_DEFAULT_ROOT_MARGIN, eager = false } = options;
   const [active, setActive] = useState(() => eager || typeof IntersectionObserver === "undefined");
 
   useEffect(() => {

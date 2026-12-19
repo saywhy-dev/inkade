@@ -6,7 +6,7 @@ import {
   type PropertyFieldDefinition,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, GridDisclosure, Input, StatusDot, cn } from "@inkade/ui";
+import { Button, GridDisclosure, Input, Skeleton, StatusDot, cn } from "@inkade/ui";
 import { ChevronDownIcon, ChevronRightIcon, CloseIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useRef, useState } from "react";
@@ -18,6 +18,7 @@ import { getMissingRequiredSchemaFields, isSchemaFieldValueMissing } from "./ins
 export interface DocumentPropertiesGridProps {
   readonly doc: DocumentRecord;
   readonly schemaFields: readonly PropertyFieldDefinition[];
+  readonly schemaLoading?: boolean | undefined;
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly isReadOnly: boolean;
   readonly addComposerOpen: boolean;
@@ -338,6 +339,7 @@ function DocumentPropertyAddForm({
 export function DocumentPropertiesGrid({
   doc,
   schemaFields,
+  schemaLoading = false,
   workspaceDocs,
   isReadOnly,
   addComposerOpen,
@@ -358,7 +360,23 @@ export function DocumentPropertiesGrid({
     [doc.kind, doc.properties, schemaPropKeys],
   );
 
-  if (allRows.length === 0 && !addComposerOpen) return null;
+  if (allRows.length === 0 && !addComposerOpen) {
+    if (!schemaLoading) return null;
+    return (
+      <div
+        aria-busy="true"
+        aria-label={t("document.metaSchemaToggle")}
+        className="flex flex-col gap-0.5 pt-1"
+        data-schema-loading="true"
+        data-testid="doc-hero-properties-loading"
+      >
+        <div className="grid grid-cols-[minmax(6rem,8.5rem)_minmax(0,1fr)] items-center gap-x-3 py-0.5 text-xs">
+          <Skeleton className="h-4 w-16 rounded-sm" />
+          <Skeleton className="h-5 w-28 rounded-md" />
+        </div>
+      </div>
+    );
+  }
 
   const updateSingleProperty = (key: string, nextValue: unknown): void => {
     const next: Record<string, unknown> = { ...(doc.properties ?? {}) };
@@ -372,8 +390,10 @@ export function DocumentPropertiesGrid({
 
   return (
     <div
+      aria-busy={schemaLoading ? "true" : undefined}
       aria-label={missingRequiredCount > 0 ? t("inspector.requiredMissingBanner", { count: missingRequiredCount }) : t("document.metaSchemaToggle")}
       className="flex flex-col gap-0.5 pt-1"
+      data-schema-loading={schemaLoading ? "true" : undefined}
       data-testid="doc-hero-properties-grid"
     >
       {directRows.map((row) => (

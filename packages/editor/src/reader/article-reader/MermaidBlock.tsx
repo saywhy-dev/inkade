@@ -1,9 +1,14 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button } from "@inkade/ui";
+import { Badge, Button, cn } from "@inkade/ui";
 import { DownloadIcon, MaximizeIcon } from "@inkade/ui/icons";
 import React, { useRef, useState } from "react";
+import {
+  MERMAID_BLOCK_MIN_HEIGHT_CLASS,
+  MERMAID_BLOCK_OUTER_MARGIN_CLASS,
+  MERMAID_DEFERRED_ROOT_MARGIN,
+} from "../../core/block-geometry.ts";
 import {
   exportMermaidSvg,
   MermaidZoomDialog,
@@ -26,7 +31,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
   const svgContainerRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   // Diagrams are expensive (layout + sanitize). Defer every diagram outside the first viewport.
-  const nearViewport = useViewportDeferred(hostRef, { rootMargin: "500px 0px" });
+  const nearViewport = useViewportDeferred(hostRef, { rootMargin: MERMAID_DEFERRED_ROOT_MARGIN });
   const { safeSvg, error } = useMermaidDiagramSvg({
     chart,
     theme,
@@ -38,12 +43,12 @@ export const MermaidBlock = React.memo(function MermaidBlock({
   if (error || !safeSvg) {
     return (
       <div className="relative" data-mermaid-deferred={nearViewport ? undefined : "true"} ref={hostRef}>
-      <div className="my-4 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground">
+      <div className={cn("overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground", MERMAID_BLOCK_OUTER_MARGIN_CLASS)}>
         <div className="flex items-center justify-between border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-foreground/80">
           <span className="font-mono font-medium text-foreground/80">{t("reader.mermaidLabel")}</span>
           {error && <span className="text-destructive-text">{error}</span>}
         </div>
-        <pre className="m-0 border-0 bg-transparent p-3.5 text-xs">{chart}</pre>
+        <pre className={cn("m-0 border-0 bg-transparent p-3.5 text-xs", !error && MERMAID_BLOCK_MIN_HEIGHT_CLASS)}>{chart}</pre>
       </div>
       </div>
     );
@@ -52,7 +57,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
   return (
     <div className="relative" data-mermaid-deferred={nearViewport ? undefined : "true"} ref={hostRef}>
       <div
-        className="group relative my-5 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-card"
+        className={cn("group relative overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-card", MERMAID_BLOCK_OUTER_MARGIN_CLASS)}
         data-mermaid-card="reader"
       >
         <div

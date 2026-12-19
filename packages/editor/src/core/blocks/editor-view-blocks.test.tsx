@@ -132,6 +132,99 @@ describe("Phase 42 UI: InkadeView extension, InkadeViewBlock & TableFloatingTool
     expect(badHtml).toContain("inkade-view-invalid");
   });
 
+  it("renders fixed-height skeleton synchronously before async query resolves and keeps local rows visible inside bounded ScrollArea", async () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    let resolveQuery!: (res: ViewQueryResponse) => void;
+    const pendingQuery = () =>
+      new Promise<ViewQueryResponse>((resolve) => {
+        resolveQuery = resolve;
+      });
+    const localDoc = {
+      id: asDocumentId("doc_local_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: asSpaceId("spc_research"),
+      kind: "article" as const,
+      title: "Replica Primed Row",
+      slug: "replica-primed-row",
+      dailyDate: null,
+      excerpt: "Available locally",
+      tags: [],
+      properties: {},
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human" as const,
+      trashedAt: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    };
+
+    const ssrDefaultSkeleton = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <InkadeViewBlock onQueryInkadeView={() => new Promise(() => {})} rawYaml="mode: table" />
+      </InkadeI18nProvider>,
+    );
+    expect(ssrDefaultSkeleton).toContain('data-testid="inkade-view-loading-skeleton"');
+    expect(ssrDefaultSkeleton).toContain("h-[24rem]");
+    expect(ssrDefaultSkeleton).not.toContain("No matching documents");
+
+    const ssrShortSkeleton = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <InkadeViewBlock onQueryInkadeView={() => new Promise(() => {})} rawYaml={"mode: table\nlimit: 5"} />
+      </InkadeI18nProvider>,
+    );
+    expect(ssrShortSkeleton).toContain('data-testid="inkade-view-loading-skeleton"');
+    expect(ssrShortSkeleton).toContain("h-[12rem]");
+
+    const root = createRoot(env.container);
+    try {
+      await act(async () => {
+        root.render(
+          <InkadeI18nProvider locale="en-US">
+            <InkadeViewBlock
+              onQueryInkadeView={pendingQuery}
+              rawYaml={"mode: table\nspaceId: spc_research"}
+              workspaceDocs={[localDoc]}
+            />
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
+
+      const block = env.container.querySelector('[data-testid="inkade-view-block"]');
+      expect(block?.getAttribute("data-view-loading")).toBe("true");
+      expect(block?.querySelector('[aria-busy="true"]')).not.toBeNull();
+      expect(env.container.querySelector('[data-testid="inkade-view-loading-skeleton"]')).toBeNull();
+      expect(env.container.textContent).toContain("Replica Primed Row");
+
+      await act(async () => {
+        resolveQuery({
+          documents: [{ ...localDoc, publicShareToken: null }],
+          totalCount: 1,
+          limit: 24,
+          offset: 0,
+          schemaFields: [],
+          numericAggregates: [],
+        });
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () =>
+          env.container
+            .querySelector('[data-testid="inkade-view-block"]')
+            ?.getAttribute("data-view-loading") === "false",
+        { label: "InkadeViewBlock finished loading" },
+      );
+      expect(env.container.textContent).toContain("Replica Primed Row");
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      env.cleanup();
+      initInkadeI18n("en-US");
+    }
+  });
+
   it("mounts InkadeViewBlock in table mode without triggering TanStack Table v8 microtask commit storms", async () => {
     const env = installEditorDomEnv({ locale: "en-US" });
     const response: ViewQueryResponse = {

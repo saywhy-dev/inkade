@@ -10,6 +10,11 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { ChevronRightIcon, ClockIcon, FlagIcon } from "@inkade/ui/icons";
 import { Badge, cn, TaskCheckbox, type BadgeVariant } from "@inkade/ui/primitives";
 import type React from "react";
+import {
+  TASK_BLOCK_CARD_MIN_HEIGHT_CLASS,
+  TASK_BLOCK_COMPACT_MIN_HEIGHT_CLASS,
+  TASK_BLOCK_OUTER_MARGIN_CLASS,
+} from "../core/block-geometry.ts";
 import type { TaskEmbedSummary } from "../core/task-embed-types.ts";
 import {
   TaskDelegateCapsule,
@@ -152,8 +157,11 @@ export function InkadeTaskBlock({
   return (
     <div
       className={cn(
-        "not-typeset group/taskembed my-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-border bg-card text-card-foreground shadow-xs transition-[border-color,background-color] duration-[var(--duration-quick)] hover:border-primary/40",
-        isCompact ? "px-2.5 py-1.5 text-xs" : "px-3.5 py-2.5 text-sm",
+        "not-typeset group/taskembed flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-border bg-card text-card-foreground shadow-xs transition-[border-color,background-color] duration-[var(--duration-quick)] hover:border-primary/40",
+        TASK_BLOCK_OUTER_MARGIN_CLASS,
+        isCompact
+          ? cn(TASK_BLOCK_COMPACT_MIN_HEIGHT_CLASS, "px-2.5 py-1.5 text-xs")
+          : cn(TASK_BLOCK_CARD_MIN_HEIGHT_CLASS, "px-3.5 py-2.5 text-sm"),
         className,
       )}
       data-task-completed={String(isCompleted)}

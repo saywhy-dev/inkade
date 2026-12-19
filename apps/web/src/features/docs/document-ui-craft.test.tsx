@@ -13,7 +13,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { act, createRef } from "react";
+import { act, createRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   installWebDomHarness,
@@ -30,6 +30,7 @@ import { DocumentInspectorPanel } from "./DocumentInspectorPanel.tsx";
 import { DocumentPropertiesGrid } from "./DocumentPropertiesGrid.tsx";
 import { InlineTagPillEditor } from "./InlineTagPillEditor.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { OutlineTickScrubber } from "./OutlineTickScrubber.tsx";
 import { PdfPageCanvas } from "./PdfPageCanvas.tsx";
 import { useDocumentPdfStudy } from "./useDocumentPdfStudy.ts";
@@ -1048,6 +1049,161 @@ describe("PDF and history wave 3B craft behaviors", () => {
         { label: "compact doc skeleton rendered" },
       );
       expect(skel.className).toContain("px-4");
+    } finally {
+      globalThis.scrollTo = origScrollTo;
+      await app.unmount();
+    }
+  });
+
+  it("renders pure-UI canvas-matched DocumentDetailSkeleton without stale right ticks or retired bottom bar", () => {
+    const html = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <DocumentDetailSkeleton isSplitOpen={false} />
+      </InkadeI18nProvider>,
+    );
+    expect(html).toContain('data-slot="document-canvas"');
+    expect(html).toContain('data-doc-measure="72ch"');
+    expect(html).toContain('data-has-margin-rail="false"');
+    expect(html).toContain("inkade-doc-canvas-grid");
+    expect(html).toContain("inkade-doc-canvas-main");
+    expect(html).not.toContain("h-[2px] w-5");
+    expect(html).not.toContain("border-t border-border/50 pt-3");
+  });
+
+  it("distinguishes pending schemaLoading state from genuinely empty schema in DocumentPropertiesGrid", () => {
+    const emptyDoc = makeTestDoc({ properties: null });
+    const loadingHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <DocumentPropertiesGrid
+          addComposerOpen={false}
+          doc={emptyDoc}
+          isReadOnly={false}
+          onAddComposerOpenChange={() => {}}
+          onUpdateProps={() => {}}
+          schemaFields={[]}
+          schemaLoading
+          workspaceDocs={[]}
+        />
+      </InkadeI18nProvider>,
+    );
+    expect(loadingHtml).toContain('data-testid="doc-hero-properties-loading"');
+    expect(loadingHtml).toContain('data-schema-loading="true"');
+
+    const settledEmptyHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <DocumentPropertiesGrid
+          addComposerOpen={false}
+          doc={emptyDoc}
+          isReadOnly={false}
+          onAddComposerOpenChange={() => {}}
+          onUpdateProps={() => {}}
+          schemaFields={[]}
+          schemaLoading={false}
+          workspaceDocs={[]}
+        />
+      </InkadeI18nProvider>,
+    );
+    expect(settledEmptyHtml).toBe("");
+  });
+
+  it("isolates cross-document bindings when switching Doc A (bound) to Doc B (unbound) and never blocks on pending bindingsQuery", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dom = harness;
+    const origScrollTo = globalThis.scrollTo;
+    globalThis.scrollTo = () => {};
+    dom.window.HTMLElement.prototype.scrollTo = () => {};
+    Object.defineProperty(dom.window.HTMLElement.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value() {
+        return { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900, x: 0, y: 0, toJSON() {} };
+      },
+    });
+
+    const docA = makeTestDoc({
+      id: asDocumentId("doc_bound_a"),
+      title: "Bound Doc A",
+      contentMarkdown: "# Bound Doc A\n\nQuoted sentence for binding anchor.",
+    });
+    const docB = makeTestDoc({
+      id: asDocumentId("doc_unbound_b"),
+      title: "Unbound Doc B",
+      contentMarkdown: "# Unbound Doc B\n\nPlain body with no comments or bindings.",
+    });
+    const bindingA = {
+      id: "thr_bound_doc_a",
+      workspaceId: docA.workspaceId,
+      target: { entityType: "document", entityId: docA.id },
+      adeKind: "codex",
+      externalSessionId: "ext_bound_a",
+      title: "Review Doc A",
+      status: "running",
+      workspacePath: null,
+      deepLinkUrl: null,
+      anchor: { quote: "Quoted sentence for binding anchor." },
+      lastSummary: null,
+      lastEventAt: WEB_TEST_ISO,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+
+    const queryClient = createTestQueryClient();
+    seedDetailBaseQueries(queryClient);
+    queryClient.setQueryData(inkadeQueryKeys.document(docA.id), docA);
+    queryClient.setQueryData(inkadeQueryKeys.document(docB.id), docB);
+    queryClient.setQueryData(
+      inkadeQueryKeys.entityComments({ targetType: "document", targetId: docA.id, limit: 200 }),
+      [],
+    );
+    queryClient.setQueryData(
+      inkadeQueryKeys.entityComments({ targetType: "document", targetId: docB.id, limit: 200 }),
+      [],
+    );
+    queryClient.setQueryData(
+      inkadeQueryKeys.threadBindings({ targetType: "document", targetId: docA.id }),
+      [bindingA],
+    );
+    // Simulate stale/leaked binding A appearing in Doc B's query cache path
+    const client = createTestInkadeClient();
+    client.attachments.list = () => Promise.resolve([]);
+    client.threadBindings.list = (params) => {
+      if (params?.targetId === docA.id) return Promise.resolve([bindingA as never]);
+      return new Promise(() => {});
+    };
+
+    let switchDoc!: (nextId: ReturnType<typeof asDocumentId>) => void;
+    function SwitchableDocHost() {
+      const [activeId, setActiveId] = useState(docA.id);
+      switchDoc = setActiveId;
+      return <DocumentDetailView documentId={activeId} embeddedInList />;
+    }
+    const router = makeDocRouter(<SwitchableDocHost />, `/docs/${docA.id}`);
+    const app = await renderWithApp(<RouterProvider router={router} />, {
+      container: dom.container,
+      client,
+      queryClient,
+    });
+    try {
+      await waitForCondition(
+        () => dom.container.querySelector('[data-slot="document-canvas"]')?.getAttribute("data-has-margin-rail") === "true",
+        { label: "Doc A renders margin rail from quoted binding" },
+      );
+
+      // Even with Doc B's bindingsQuery permanently pending (and stale binding A injected into Doc B's cache key), Doc B renders immediately with rail false
+      queryClient.setQueryData(
+        inkadeQueryKeys.threadBindings({ targetType: "document", targetId: docB.id }),
+        [bindingA],
+      );
+      act(() => {
+        switchDoc(docB.id);
+      });
+      const canvasB = await waitForCondition(
+        () => {
+          const el = dom.container.querySelector('[data-slot="document-canvas"]');
+          return dom.container.textContent?.includes("Unbound Doc B") && el ? el : null;
+        },
+        { label: "Doc B rendered without blocking on bindingsQuery" },
+      );
+      expect(canvasB.getAttribute("data-has-margin-rail")).toBe("false");
     } finally {
       globalThis.scrollTo = origScrollTo;
       await app.unmount();

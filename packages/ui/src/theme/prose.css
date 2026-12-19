@@ -429,7 +429,7 @@
 
 .inkade-prose mark,
 .inkade-highlight {
-  padding: 0.0625rem 0.25rem;
+  padding: 0.0625rem 0;
   border-radius: 0.25rem;
   background: color-mix(in srgb, var(--warning) 24%, transparent);
   color: var(--foreground);
@@ -543,7 +543,7 @@
 
 /* Persistent Highlights & Marginalia */
 .inkade-prose mark[data-inkade-mark] {
-  padding: 0.0625rem 0.1875rem;
+  padding: 0.0625rem 0;
   border-radius: 0.25rem;
   color: inherit;
   cursor: pointer;
@@ -756,7 +756,7 @@
   }
 }
 
-/* 3-Track Document Canvas Grid & Wide-Block Breakout */
+/* 3-Track Document Canvas Grid (Measure-Qualified) */
 .inkade-doc-canvas-grid {
   width: 100%;
   min-width: 0;
@@ -801,52 +801,47 @@
   min-width: 0;
 }
 
-@container doc-canvas (min-width: 64rem) {
-  [data-slot="document-canvas"]:not([data-has-margin-rail="true"])
-    :is(
-      .inkade-prose:is([data-measure="65ch"], [data-measure="72ch"]),
-      .inkade-prose-host:is([data-measure="65ch"], [data-measure="72ch"]) .inkade-prose
-    )
-    > :is(
-      .tableWrapper,
-      .inkade-table-wrap,
-      .inkade-table-wrapper,
-      pre,
-      .inkade-mermaid-block,
-      [data-mermaid-card],
-      [data-mermaid-deferred],
-      .inkade-block-code,
-      [data-slot="code-block-card"],
-      [data-inkade-view-block],
-      [data-testid="inkade-view-block"],
-      [data-type="inkade-view"]
-    ),
-  [data-slot="document-canvas"]:not([data-has-margin-rail="true"])
-    :is(
-      .inkade-prose:is([data-measure="65ch"], [data-measure="72ch"]),
-      .inkade-prose-host:is([data-measure="65ch"], [data-measure="72ch"]) .inkade-prose
-    )
-    > .react-renderer
-    > :is(
-      .inkade-block-code,
-      [data-slot="code-block-card"],
-      [data-mermaid-card],
-      [data-type="inkade-view"]
-    ) {
-    --prose-breakout-width: min(
-      calc(100cqi - 5rem),
-      calc(var(--prose-max-width, 48rem) + 10rem)
-    );
-    width: var(--prose-breakout-width);
-    max-width: calc(100cqi - 3rem);
-    margin-inline: calc((100% - var(--prose-breakout-width)) / 2);
+@container doc-canvas (min-width: 66rem) {
+  :is(
+    [data-slot="document-canvas"][data-has-margin-rail="true"][data-doc-measure="65ch"] .inkade-doc-canvas-grid:not([data-has-margin-rail="false"]),
+    .inkade-doc-canvas-grid[data-has-margin-rail="true"][data-doc-measure="65ch"]
+  ) {
+    display: grid;
+    grid-template-columns:
+      minmax(1.5rem, 1fr)
+      minmax(0, var(--doc-measure, var(--inkade-measure-narrow, 42rem)))
+      minmax(17.5rem, 1fr);
+    column-gap: 1.75rem;
+    align-items: start;
+    padding-inline: 0.75rem;
+  }
+
+  :is(
+    [data-slot="document-canvas"][data-has-margin-rail="true"][data-doc-measure="65ch"] .inkade-doc-canvas-grid:not([data-has-margin-rail="false"]),
+    .inkade-doc-canvas-grid[data-has-margin-rail="true"][data-doc-measure="65ch"]
+  ) > .inkade-doc-canvas-main {
+    grid-column: 2;
+    width: 100%;
+    max-width: none;
+    margin-inline: 0;
+  }
+
+  :is(
+    [data-slot="document-canvas"][data-has-margin-rail="true"][data-doc-measure="65ch"] .inkade-doc-canvas-grid:not([data-has-margin-rail="false"]),
+    .inkade-doc-canvas-grid[data-has-margin-rail="true"][data-doc-measure="65ch"]
+  ) > .inkade-doc-canvas-rail {
+    display: block;
+    grid-column: 3;
+    width: 100%;
+    max-width: 18.5rem;
+    justify-self: start;
   }
 }
 
 @container doc-canvas (min-width: 72rem) {
   :is(
-    [data-slot="document-canvas"][data-has-margin-rail="true"]:not([data-doc-measure="full"]) .inkade-doc-canvas-grid:not([data-has-margin-rail="false"], [data-doc-measure="full"]),
-    .inkade-doc-canvas-grid[data-has-margin-rail="true"]:not([data-doc-measure="full"])
+    [data-slot="document-canvas"][data-has-margin-rail="true"][data-doc-measure="72ch"] .inkade-doc-canvas-grid:not([data-has-margin-rail="false"]),
+    .inkade-doc-canvas-grid[data-has-margin-rail="true"][data-doc-measure="72ch"]
   ) {
     display: grid;
     grid-template-columns:
@@ -859,8 +854,8 @@
   }
 
   :is(
-    [data-slot="document-canvas"][data-has-margin-rail="true"]:not([data-doc-measure="full"]) .inkade-doc-canvas-grid:not([data-has-margin-rail="false"], [data-doc-measure="full"]),
-    .inkade-doc-canvas-grid[data-has-margin-rail="true"]:not([data-doc-measure="full"])
+    [data-slot="document-canvas"][data-has-margin-rail="true"][data-doc-measure="72ch"] .inkade-doc-canvas-grid:not([data-has-margin-rail="false"]),
+    .inkade-doc-canvas-grid[data-has-margin-rail="true"][data-doc-measure="72ch"]
   ) > .inkade-doc-canvas-main {
     grid-column: 2;
     width: 100%;
@@ -869,8 +864,45 @@
   }
 
   :is(
-    [data-slot="document-canvas"][data-has-margin-rail="true"]:not([data-doc-measure="full"]) .inkade-doc-canvas-grid:not([data-has-margin-rail="false"], [data-doc-measure="full"]),
-    .inkade-doc-canvas-grid[data-has-margin-rail="true"]:not([data-doc-measure="full"])
+    [data-slot="document-canvas"][data-has-margin-rail="true"][data-doc-measure="72ch"] .inkade-doc-canvas-grid:not([data-has-margin-rail="false"]),
+    .inkade-doc-canvas-grid[data-has-margin-rail="true"][data-doc-measure="72ch"]
+  ) > .inkade-doc-canvas-rail {
+    display: block;
+    grid-column: 3;
+    width: 100%;
+    max-width: 18.5rem;
+    justify-self: start;
+  }
+}
+
+@container doc-canvas (min-width: 82.5rem) {
+  :is(
+    [data-slot="document-canvas"][data-has-margin-rail="true"][data-doc-measure="88ch"] .inkade-doc-canvas-grid:not([data-has-margin-rail="false"]),
+    .inkade-doc-canvas-grid[data-has-margin-rail="true"][data-doc-measure="88ch"]
+  ) {
+    display: grid;
+    grid-template-columns:
+      minmax(0, 1fr)
+      minmax(0, var(--doc-measure, var(--inkade-measure-wide, 60rem)))
+      minmax(17.5rem, 1fr);
+    column-gap: 1.75rem;
+    align-items: start;
+    padding-inline: 0.75rem;
+  }
+
+  :is(
+    [data-slot="document-canvas"][data-has-margin-rail="true"][data-doc-measure="88ch"] .inkade-doc-canvas-grid:not([data-has-margin-rail="false"]),
+    .inkade-doc-canvas-grid[data-has-margin-rail="true"][data-doc-measure="88ch"]
+  ) > .inkade-doc-canvas-main {
+    grid-column: 2;
+    width: 100%;
+    max-width: none;
+    margin-inline: 0;
+  }
+
+  :is(
+    [data-slot="document-canvas"][data-has-margin-rail="true"][data-doc-measure="88ch"] .inkade-doc-canvas-grid:not([data-has-margin-rail="false"]),
+    .inkade-doc-canvas-grid[data-has-margin-rail="true"][data-doc-measure="88ch"]
   ) > .inkade-doc-canvas-rail {
     display: block;
     grid-column: 3;

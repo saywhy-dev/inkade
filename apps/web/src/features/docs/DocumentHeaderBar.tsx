@@ -36,6 +36,7 @@ export interface DocumentHeaderBarProps {
     readonly name: string;
     readonly activeSpaces: readonly Space[];
     readonly schemaFields: readonly PropertyFieldDefinition[];
+    readonly schemaLoading?: boolean | undefined;
     readonly workspaceDocs: readonly DocumentSummary[];
   };
   readonly attachments?: {
@@ -232,6 +233,7 @@ export function DocumentHeaderBar({
         onOpenDocument={navActions.onNavigateDocument}
         onUpdateProps={docActions.onUpdateProps}
         schemaFields={space.schemaFields}
+        schemaLoading={space.schemaLoading}
         workspaceDocs={space.workspaceDocs}
       />
     </header>

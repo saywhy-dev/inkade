@@ -23,6 +23,7 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import { useState } from "react";
+import { IMAGE_PLACEHOLDER_MIN_HEIGHT_CLASS } from "../../core/block-geometry.ts";
 import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 import type { ImageAlignPreset, ImageWidthPreset } from "../types.ts";
 
@@ -94,7 +95,7 @@ export function ImageNodeView({
             data-slot="editor-image-frame"
           >
             {imgError || !src.trim() ? (
-              <div className="flex min-h-32 flex-col items-center justify-center gap-1.5 px-4 py-6 text-center text-xs text-muted-foreground">
+              <div className={cn("flex flex-col items-center justify-center gap-1.5 px-4 py-6 text-center text-xs text-muted-foreground", IMAGE_PLACEHOLDER_MIN_HEIGHT_CLASS)}>
                 <ImageOffIcon className="size-5 text-muted-foreground/70" />
                 <span>{t("editor.imageLoadError")}</span>
                 {src && (
