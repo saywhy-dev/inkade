@@ -1,4 +1,4 @@
-import { asDocumentId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId } from "@inkade/core/clipper-lite";
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { executeUnifiedClip } from "../../core/unified-clip.ts";

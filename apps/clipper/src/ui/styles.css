@@ -1,18 +1,22 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "@inkade/ui/styles.css";
 @import "@inkade/ui/control-ui.css";
 @import "@inkade/ui/control-ui/all-skins.css";
 
-@source "../../../../packages/ui/src/primitives/*.tsx";
-@source "../../../../packages/ui/src/control-ui/**/*.{ts,tsx}";
-@source "../../../../packages/ui/src/composites/**/*.{ts,tsx}";
+/* Explicit minimal @source closure for popup, sidepanel, and options (skins stay static via all-skins.css). */
+@source "../../../../packages/ui/src/primitives/{copy-button,domain-badges,form,glide-highlight,grid-disclosure,hold-confirm-button,segmented-control,space-icon,status-dot,tag-pill,thinking-indicator}.tsx";
+@source "../../../../packages/ui/src/control-ui/adapters/inkade-{badge,button,card,command,dialog,empty,input,menu,popover,scroll-area,select,tabs,textarea,toast}.tsx";
+@source "../../../../packages/ui/src/control-ui/{popup-surface.ts,skin.tsx}";
+@source "../../../../packages/ui/src/composites/{ConfirmActionDialog,EditorPopoverSurface,EmptyState,InlineCallout,KbdChordGroup,SelectPopoverList,SettingRow,StepperNumberInput,TagChipsInput,optional-select}.tsx";
 @source "../../../../packages/ui/src/appearance/**/*.{ts,tsx}";
-@source "../../../../packages/ui/src/lib/*.ts";
-@source "../../../../packages/editor/src/core/**/*.{ts,tsx}";
+@source "../../../../packages/editor/src/core/{EditorPortal,FloatingTriggerMenu,SelectionActionBar,UserFacingErrorNotice,marginalia-slots}.tsx";
+@source "../../../../packages/editor/src/core/marginalia-colors.ts";
+@source "../../../../packages/editor/src/core/extensions/{highlight,task-item,wikilink}.ts";
 @source "../../../../packages/editor/src/render/**/*.{ts,tsx}";
 @source "../../../../packages/editor/src/composer/**/*.{ts,tsx}";
 @source "../../../../packages/editor/src/template/**/*.{ts,tsx}";
 @source "./**/*.{ts,tsx}";
+@source not "./**/*.test.{ts,tsx}";
 
 @layer base {
   :root {

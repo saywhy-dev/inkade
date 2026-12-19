@@ -1,5 +1,4 @@
-import { RichMarkdownComposer } from "@inkade/editor/composer";
-import { InkadeRichText } from "@inkade/editor/render";
+import { LazyInkadeRichText, LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
 import type { CommentColor, EntityCommentId, EntityCommentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, CopyButton, Separator } from "@inkade/ui/primitives";
@@ -117,7 +116,7 @@ export function SidePanelHighlightsCard({
                 </div>
               </div>
               {editingHighlightId === hl.id ? (
-                <RichMarkdownComposer
+                <LazyRichMarkdownComposer
                   ariaLabel={t("clipper.highlightNoteLabel")}
                   autoFocus
                   maxHeightClassName="max-h-32"
@@ -144,7 +143,7 @@ export function SidePanelHighlightsCard({
                   variant="outline"
                 >
                   {(noteDrafts[hl.id] ?? "").trim() ? (
-                    <InkadeRichText compact markdown={noteDrafts[hl.id] ?? ""} />
+                    <LazyInkadeRichText compact markdown={noteDrafts[hl.id] ?? ""} />
                   ) : (
                     <span className="text-muted-foreground">
                       {t("clipper.sidePanelHighlightNotePlaceholder")}

@@ -1,4 +1,5 @@
-import { formatMarkdownBlockquote } from "@inkade/clipper-core/extractor";
+import { formatMarkdownBlockquote } from "@inkade/clipper-core/utils";
+import { asEntityCommentId, ID_PREFIXES, isPrefixedId } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 import type { ClipperOfflineQueueItem } from "../shared/storage/types.ts";
 import { syncClipPage } from "./clip-sync.ts";
@@ -116,7 +117,9 @@ export const OFFLINE_ACTION_REGISTRY: {
         ...(syncMeta
           ? {
               documentId: syncMeta.documentId,
-              commentId: syncMeta.entityId as never,
+              ...(isPrefixedId(ID_PREFIXES.entityComment, syncMeta.entityId)
+                ? { commentId: asEntityCommentId(syncMeta.entityId) }
+                : {}),
               mutationId: syncMeta.mutationId,
               clientId: syncMeta.clientId,
               clientSeq: syncMeta.clientSeq,

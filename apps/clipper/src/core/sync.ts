@@ -2,7 +2,7 @@ import {
   formatMarkdownBlockquote,
   inferClipImageFilename,
   type ExtractedArticle,
-} from "@inkade/clipper-core/extractor";
+} from "@inkade/clipper-core/utils";
 import {
   sha256Hex,
   type AdeKind,

@@ -1,4 +1,4 @@
-import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import type { ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {

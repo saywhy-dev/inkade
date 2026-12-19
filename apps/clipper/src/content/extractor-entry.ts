@@ -18,7 +18,8 @@ declare global {
 function createBackgroundProxyFetch(): ClipperFetchLike {
   const ext = getWebExt();
   if (!ext?.runtime?.sendMessage) {
-    return (input, init) => globalThis.fetch(input, init);
+    // Fail closed: never bypass background SSRF/redirect/size guards via direct page fetch.
+    return () => Promise.resolve(new Response("", { status: 503, statusText: "PROXY_UNAVAILABLE" }));
   }
 
   return async (input, init) => {
@@ -49,10 +50,11 @@ function createBackgroundProxyFetch(): ClipperFetchLike {
           headers: result.contentType ? { "content-type": result.contentType } : {},
         });
       }
+      return new Response("", { status: 502, statusText: "PROXY_INVALID_RESPONSE" });
     } catch {
-      // Fallback to direct page fetch
+      // Fail closed on transport failure instead of issuing an unguarded page fetch.
+      return new Response("", { status: 502, statusText: "PROXY_ERROR" });
     }
-    return globalThis.fetch(input, init);
   };
 }
 

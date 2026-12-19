@@ -1,5 +1,5 @@
-import { RichMarkdownComposer } from "@inkade/editor/composer";
 import type { EditorWorkspaceDocSummary } from "@inkade/editor/core";
+import { LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
 import { asDocumentId, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -174,7 +174,7 @@ export function SidePanelAdeTab({
           <FieldLabel className="text-[11.5px] text-muted-foreground" htmlFor="sp-ade-prompt">
             {t("clipper.sidePanelAdePromptLabel")}
           </FieldLabel>
-          <RichMarkdownComposer
+          <LazyRichMarkdownComposer
             ariaLabel={t("clipper.sidePanelAdePromptLabel")}
             id="sp-ade-prompt"
             maxHeightClassName="max-h-40"

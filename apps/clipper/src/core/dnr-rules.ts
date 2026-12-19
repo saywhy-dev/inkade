@@ -3,6 +3,7 @@ import {
   INKADE_DNR_RULE_BASE_ID,
 } from "../shared/extension-manifest-meta.ts";
 import { getWebExt, type WebExtDnrRule } from "../shared/webext.ts";
+import { isSafeProxyFetchTarget } from "./proxy-fetch-guard.ts";
 
 /**
  * Dedicated MV3 *session* rule id range. Session rules live in their own namespace (separate from
@@ -99,6 +100,7 @@ export function buildSessionImageRefererRules(
   baseRuleId: number,
   options?: SessionImageRefererRuleOptions,
 ): WebExtDnrRule[] {
+  if (!isSafeProxyFetchTarget(sourcePageUrl)) return [];
   let referer: string;
   try {
     const parsedSource = new URL(sourcePageUrl);
@@ -111,6 +113,7 @@ export function buildSessionImageRefererRules(
 
   const domains = new Set<string>();
   for (const raw of imageUrls) {
+    if (!isSafeProxyFetchTarget(raw)) continue;
     if (!URL.canParse(raw)) continue;
     const parsedImg = new URL(raw);
     if (parsedImg.protocol !== "http:" && parsedImg.protocol !== "https:") continue;
@@ -164,13 +167,15 @@ export async function withTemporaryImageRefererRules<T>(
   run: () => Promise<T>,
   options?: SessionImageRefererRuleOptions,
 ): Promise<T> {
-  if (!sourcePageUrl) return run();
+  if (!sourcePageUrl || !isSafeProxyFetchTarget(sourcePageUrl)) return run();
+  const safeImageUrls = imageUrls.filter((url) => isSafeProxyFetchTarget(url));
+  if (safeImageUrls.length === 0) return run();
   const ext = getWebExt();
   const dnr = ext?.declarativeNetRequest;
   if (!dnr?.updateSessionRules) return run();
 
   const occupied = await readOccupiedSessionRuleIds();
-  const previewRules = buildSessionImageRefererRules(sourcePageUrl, imageUrls, 0, options);
+  const previewRules = buildSessionImageRefererRules(sourcePageUrl, safeImageUrls, 0, options);
   if (previewRules.length === 0) return run();
   const ruleIds = allocateSessionDnrRuleIds({
     count: previewRules.length,
@@ -178,7 +183,7 @@ export async function withTemporaryImageRefererRules<T>(
   });
   const firstRuleId = ruleIds[0];
   if (firstRuleId === undefined) return run();
-  const rules = buildSessionImageRefererRules(sourcePageUrl, imageUrls, firstRuleId, options);
+  const rules = buildSessionImageRefererRules(sourcePageUrl, safeImageUrls, firstRuleId, options);
   const allocatedIds = rules.map((rule) => rule.id);
 
   let installed = false;

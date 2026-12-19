@@ -11,9 +11,9 @@ import {
 } from "@inkade/ui/icons";
 import type { InkadeIconPackPreference } from "@inkade/ui/icons";
 import type { InkadeSkinId } from "@inkade/ui/primitives";
-import { Badge, Button, cn, GlideHighlight, ScrollArea } from "@inkade/ui/primitives";
+import { Badge, Button, cn, GlideHighlight, ScrollArea, Skeleton } from "@inkade/ui/primitives";
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ClipperPageFrame, mountClipperPage } from "./shared/clipper-page-bootstrap.tsx";
 import { createClipperSdkClient } from "../core/connection.ts";
 import { normalizeServerUrl } from "../shared/storage/settings.ts";
@@ -25,7 +25,12 @@ import { OptionsConnectionSection } from "./options/OptionsConnectionSection.tsx
 import { OptionsSitesSection } from "./options/OptionsSitesSection.tsx";
 import { OptionsSystemSection } from "./options/OptionsSystemSection.tsx";
 import { useOptionsController } from "./options/useOptionsController.ts";
-import { TemplateManager } from "./templates/TemplateManager.tsx";
+
+const LazyTemplateManager = lazy(() =>
+  import("./templates/TemplateManager.tsx").then((mod) => ({
+    default: mod.TemplateManager,
+  })),
+);
 
 const VALID_SECTIONS = [
   "connection",
@@ -367,12 +372,14 @@ function OptionsView() {
               ) : null}
 
               {activeSection === "templates" ? (
-                <TemplateManager
-                  client={templateClient}
-                  initialTemplateId={requestedTemplateId}
-                  onConsumeInitialTemplateId={() => setRequestedTemplateId(null)}
-                  spaces={controller.spaces}
-                />
+                <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
+                  <LazyTemplateManager
+                    client={templateClient}
+                    initialTemplateId={requestedTemplateId}
+                    onConsumeInitialTemplateId={() => setRequestedTemplateId(null)}
+                    spaces={controller.spaces}
+                  />
+                </Suspense>
               ) : null}
 
               {activeSection === "system" ? (

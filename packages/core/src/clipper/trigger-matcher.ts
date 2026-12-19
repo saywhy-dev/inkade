@@ -1,0 +1,45 @@
+import { matchGlob } from "../glob.ts";
+import { compileSafeRegex } from "../url-regex-pure.ts";
+
+/**
+ * Zod-free Clipper trigger matcher shared between full `@inkade/core` schemas and
+ * lightweight `@inkade/core/clipper-lite` hosts (Clipper content scripts).
+ */
+export const MAX_CLIPPER_TRIGGER_URL_CHARS = 2048;
+
+export const CLIPPER_TRIGGER_TYPES = ["url-prefix", "glob", "regex", "schema-type"] as const;
+export type ClipperTriggerType = (typeof CLIPPER_TRIGGER_TYPES)[number];
+
+export interface ClipperTriggerInput {
+  readonly type: ClipperTriggerType;
+  readonly pattern: string;
+}
+
+/**
+ * Matches a single ClipperTemplate trigger against a page URL and extracted Schema.org JSON-LD.
+ */
+export function matchClipperTrigger(
+  trigger: ClipperTriggerInput,
+  context: { readonly url: string; readonly schemaTypes?: readonly string[] | undefined },
+): boolean {
+  const pattern = trigger.pattern.trim();
+  if (!pattern) return false;
+
+  if (trigger.type === "url-prefix") {
+    return context.url.toLowerCase().startsWith(pattern.toLowerCase());
+  }
+  if (trigger.type === "glob") {
+    return matchGlob(pattern, context.url);
+  }
+  if (trigger.type === "regex") {
+    if (context.url.length > MAX_CLIPPER_TRIGGER_URL_CHARS) return false;
+    const re = compileSafeRegex(pattern, "i");
+    if (!re) return false;
+    return re.test(context.url);
+  }
+  if (trigger.type === "schema-type") {
+    const targetLower = pattern.toLowerCase();
+    return (context.schemaTypes ?? []).some((t) => t.toLowerCase() === targetLower);
+  }
+  return false;
+}

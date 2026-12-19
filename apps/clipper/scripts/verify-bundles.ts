@@ -6,6 +6,7 @@ import {
   buildBundleGraph,
   normalizeBundleRel,
   parseStaticImportSpecifiers,
+  parseStaticOnlyImportSpecifiers,
   reachableClosure,
 } from "./bundle-graph.ts";
 import {
@@ -61,6 +62,15 @@ const FORBIDDEN_EXTENSION_PAGE_MARKERS = [
   "getPanelGroupElement",
   "diffArrays",
 ] as const;
+const FORBIDDEN_UI_STATIC_PATH_MARKERS = [
+  "prosemirror",
+  "tiptap",
+  "parseAndRenderSync",
+  "findMainContent",
+  "standardizeContent",
+  "katex-display",
+] as const;
+const UI_CRITICAL_PATH_ENTRIES = ["popup.js", "sidepanel.js", "options.js"] as const;
 const CLASSIC_CONTENT_SCRIPTS = [
   "content-loader.js",
   "content-extractor.js",
@@ -422,6 +432,20 @@ function verifyModuleClosuresAndSafety(
   for (const module of modules) {
     assertNoForbiddenMarker(targetName, module.rel, module.code, selectModuleMarkers(module.rel));
     assertChromeSafeUtf8Script(targetName, module.rel, join(targetDir, module.rel));
+  }
+
+  // Guard eager static UI critical paths against TipTap, LiquidJS, and defuddle regressions.
+  const staticGraph = buildBundleGraph(modules, parseStaticOnlyImportSpecifiers);
+  for (const uiEntry of UI_CRITICAL_PATH_ENTRIES) {
+    if (!staticGraph.has(uiEntry)) continue;
+    const staticClosure = reachableClosure(staticGraph, uiEntry);
+    const staticViolations = findMarkerViolations(
+      `${targetName}[static:${uiEntry}]`,
+      staticClosure,
+      codeByRel,
+      FORBIDDEN_UI_STATIC_PATH_MARKERS,
+    );
+    assertCondition(staticViolations.length === 0, staticViolations.join("; "));
   }
   return { moduleBytes, graph, extensionClosure };
 }

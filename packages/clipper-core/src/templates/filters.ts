@@ -230,12 +230,19 @@ export function normalizeFilterSegmentForLiquid(segment: string): string {
   return `${name}: ${normalizedArgs}`;
 }
 
-const sharedFilterLiquidEngine = new Liquid(
-  createLiquidSandboxOptions({
-    outputEscape: stringifyTemplateValue,
-  }),
-);
-registerInkadeLiquidFilters(sharedFilterLiquidEngine);
+let sharedFilterLiquidEngine: Liquid | null = null;
+
+function getSharedFilterLiquidEngine(): Liquid {
+  if (!sharedFilterLiquidEngine) {
+    sharedFilterLiquidEngine = new Liquid(
+      createLiquidSandboxOptions({
+        outputEscape: stringifyTemplateValue,
+      }),
+    );
+    registerInkadeLiquidFilters(sharedFilterLiquidEngine);
+  }
+  return sharedFilterLiquidEngine;
+}
 
 /**
  * Evaluates a list of Inkade Liquid filter expressions against `initialValue` via LiquidJS.
@@ -247,7 +254,7 @@ export function applyFilterPipeline(initialValue: unknown, filterExprs: readonly
   if (normalized.length === 0) {
     return stringifyTemplateValue(initialValue);
   }
-  const rendered: unknown = sharedFilterLiquidEngine.parseAndRenderSync(
+  const rendered: unknown = getSharedFilterLiquidEngine().parseAndRenderSync(
     `{{ __input | ${normalized.join(" | ")} }}`,
     { __input: initialValue },
   );

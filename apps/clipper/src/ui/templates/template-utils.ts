@@ -1,4 +1,4 @@
-import { safeDomain, type ExtractedArticle } from "@inkade/clipper-core/extractor";
+import { safeDomain, type ExtractedArticle } from "@inkade/clipper-core/utils";
 import { validateLiquidTemplateSyntax } from "@inkade/clipper-core/templates";
 import {
   clipperTemplateSchema,

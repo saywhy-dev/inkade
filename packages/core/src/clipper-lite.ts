@@ -78,3 +78,4 @@ export type {
   ClipperTemplateBehavior,
   ClipperTemplateTrigger,
 } from "./clipper/templates.ts";
+export { matchClipperTrigger } from "./clipper/trigger-matcher.ts";

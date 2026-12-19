@@ -1,5 +1,6 @@
-import type { ExtractedHighlightAnchor, PageExtractionBundle } from "@inkade/clipper-core/extractor";
-import { BUILTIN_CLIPPER_TEMPLATES, matchTemplateForPage } from "@inkade/clipper-core/templates";
+import { matchTemplateForPage } from "@inkade/clipper-core/templates/matcher";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
+import type { ExtractedHighlightAnchor, PageExtractionBundle } from "@inkade/clipper-core/utils";
 import { useInkadeLocale } from "@inkade/i18n";
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import {

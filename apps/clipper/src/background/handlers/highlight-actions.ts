@@ -1,4 +1,4 @@
-import type { EntityCommentRecord } from "@inkade/core";
+import type { EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { syncHighlightToInkade, syncSelectionClipToInkade } from "../../core/sync.ts";

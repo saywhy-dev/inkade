@@ -1,4 +1,4 @@
-import { RichMarkdownComposer } from "@inkade/editor/composer";
+import { LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
 import type { CommentColor, DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { TagChipsInput, type TagChipsInputHandle } from "@inkade/ui/composites";
@@ -285,7 +285,7 @@ export function SidePanelCaptureTab({
               variant="compact"
             />
           </div>
-          <RichMarkdownComposer
+          <LazyRichMarkdownComposer
             ariaLabel={t("clipper.highlightNoteLabel")}
             maxHeightClassName="max-h-28"
             minRows={2}

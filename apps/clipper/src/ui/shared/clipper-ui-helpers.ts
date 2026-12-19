@@ -1,4 +1,4 @@
-import { formatMarkdownBlockquote } from "@inkade/clipper-core/extractor";
+import { formatMarkdownBlockquote } from "@inkade/clipper-core/utils";
 import {
   formatHostDisplayName,
   isNeutralHostKind,

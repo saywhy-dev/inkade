@@ -1,6 +1,6 @@
-import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
+import type { ClipperTemplate } from "@inkade/core/clipper-lite";
 
-const RAW_PRESETS: ReadonlyArray<Record<string, unknown>> = [
+export const BUILTIN_CLIPPER_TEMPLATES: readonly ClipperTemplate[] = [
   {
     id: "tpl_default_article",
     name: "通用网页文章",
@@ -150,7 +150,3 @@ const RAW_PRESETS: ReadonlyArray<Record<string, unknown>> = [
     saveHtmlSnapshot: true,
   },
 ];
-
-export const BUILTIN_CLIPPER_TEMPLATES: readonly ClipperTemplate[] = RAW_PRESETS.map((raw) =>
-  clipperTemplateSchema.parse(raw),
-);

@@ -1,11 +1,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import {
-  BUILTIN_CLIPPER_TEMPLATES,
-  matchTemplateForPage,
-  parseArticleSnapshotDocument,
-  renderClipTemplate,
-} from "@inkade/clipper-core/templates";
+import { renderClipTemplate } from "@inkade/clipper-core/templates";
+import { matchTemplateForPage } from "@inkade/clipper-core/templates/matcher";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
+import { parseArticleSnapshotDocument, type ExtractedArticle } from "@inkade/clipper-core/utils";
 import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";

@@ -1,4 +1,4 @@
-import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
+import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/utils";
 import {
   DEFAULT_HOST_KIND,
   type AdeKind,

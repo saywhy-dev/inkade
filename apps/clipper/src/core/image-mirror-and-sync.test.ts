@@ -545,4 +545,168 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
       globalObj.chrome = prevChrome;
     }
   });
+
+  test("prepareClipImages blocks SSRF targets, private 302 redirects, redirect loops, oversized Content-Length, and oversized streaming bodies", async () => {
+    const { prepareClipImages } = await import("./image-mirror.ts");
+
+    // 1. Direct SSRF targets: zero fetch calls, zero mirrored images
+    const ssrfUrls = [
+      "http://169.254.169.254/meta.png",
+      "http://127.0.0.1:9999/secret.png",
+      "http://[::ffff:0:127.0.0.1]/v6.png",
+      "ftp://example.com/non-http.png",
+    ];
+    const directCalls: string[] = [];
+    const directRes = await prepareClipImages({
+      originalMarkdown: ssrfUrls.map((u) => `![](${u})`).join("\n"),
+      imageUrls: ssrfUrls,
+      fetchFn: (input: RequestInfo | URL) => {
+        directCalls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        return Promise.resolve(new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/png" } }));
+      },
+    });
+    expect(directRes.preparedImages).toHaveLength(0);
+    expect(directRes.failedImages).toBe(ssrfUrls.length);
+    expect(directCalls).toEqual([]);
+
+    // 2. 302 redirect to loopback: manual redirect enforced, fetch called only for initial public host
+    const redirectCalls: Array<{ url: string; redirect?: RequestRedirect | undefined; hasSignal: boolean }> = [];
+    const redirectRes = await prepareClipImages({
+      originalMarkdown: "![](https://cdn.example.com/redir.png)",
+      imageUrls: ["https://cdn.example.com/redir.png"],
+      fetchFn: (input: RequestInfo | URL, init?: RequestInit) => {
+        redirectCalls.push({
+          url: typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+          redirect: init?.redirect,
+          hasSignal: init?.signal instanceof AbortSignal,
+        });
+        return Promise.resolve(new Response(null, { status: 302, headers: { location: "http://127.0.0.1/x.png" } }));
+      },
+    });
+    expect(redirectRes.preparedImages).toHaveLength(0);
+    expect(redirectRes.failedImages).toBe(1);
+    expect(redirectCalls).toEqual([{ url: "https://cdn.example.com/redir.png", redirect: "manual", hasSignal: true }]);
+
+    // 3. Redirect chain exceeding MAX_IMAGE_REDIRECTS (5) stops at 6 total fetches
+    let hopCount = 0;
+    const loopRes = await prepareClipImages({
+      originalMarkdown: "![](https://cdn.example.com/hop-0.png)",
+      imageUrls: ["https://cdn.example.com/hop-0.png"],
+      fetchFn: () => {
+        hopCount += 1;
+        return Promise.resolve(new Response(null, { status: 302, headers: { location: `https://cdn.example.com/hop-${hopCount}.png` } }));
+      },
+    });
+    expect(loopRes.preparedImages).toHaveLength(0);
+    expect(loopRes.failedImages).toBe(1);
+    expect(hopCount).toBe(6);
+
+    // 4. Oversized Content-Length rejects before reading any stream bytes
+    let headerPulls = 0;
+    let headerCancelled = false;
+    const headerStream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          headerPulls += 1;
+          controller.enqueue(new Uint8Array(1024));
+        },
+        cancel() {
+          headerCancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const headerRes = await prepareClipImages({
+      originalMarkdown: "![](https://cdn.example.com/huge-header.png)",
+      imageUrls: ["https://cdn.example.com/huge-header.png"],
+      fetchFn: () =>
+        Promise.resolve(
+          new Response(headerStream, {
+            status: 200,
+            headers: {
+              "content-type": "image/png",
+              "content-length": String(MAX_SINGLE_IMAGE_BYTES + 1),
+            },
+          }),
+        ),
+    });
+    expect(headerRes.preparedImages).toHaveLength(0);
+    expect(headerRes.failedImages).toBe(1);
+    expect(headerPulls).toBe(0);
+    expect(headerCancelled).toBe(true);
+
+    // 5. Streaming body without Content-Length cancels immediately past MAX_SINGLE_IMAGE_BYTES
+    const chunkSize = 1024 * 1024;
+    let chunksPulled = 0;
+    let streamCancelled = false;
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksPulled += 1;
+        if (chunksPulled > 100) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(chunkSize));
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+    const streamRes = await prepareClipImages({
+      originalMarkdown: "![](https://cdn.example.com/huge-stream.png)",
+      imageUrls: ["https://cdn.example.com/huge-stream.png"],
+      fetchFn: () =>
+        Promise.resolve(
+          new Response(oversizedStream, {
+            status: 200,
+            headers: { "content-type": "image/png" },
+          }),
+        ),
+    });
+    expect(streamRes.preparedImages).toHaveLength(0);
+    expect(streamRes.failedImages).toBe(1);
+    expect(streamCancelled).toBe(true);
+    expect(chunksPulled).toBeLessThanOrEqual(17);
+
+    // 6. Stalled streaming body cancels cleanly on fetch timeout without calling body.cancel() on a locked stream
+    let stalledCancelled = false;
+    let seenSignal: AbortSignal | undefined;
+    const stalledStream = new ReadableStream<Uint8Array>({
+      pull() {
+        return new Promise<void>(() => {
+          /* intentionally never resolves */
+        });
+      },
+      cancel() {
+        stalledCancelled = true;
+      },
+    });
+    const origSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) =>
+      origSetTimeout(handler, ms === 15_000 ? 20 : ms, ...(args as []))) as typeof setTimeout;
+    const startedAt = Date.now();
+    try {
+      const timeoutRes = await prepareClipImages({
+        originalMarkdown: "![](https://cdn.example.com/stalled.png)",
+        imageUrls: ["https://cdn.example.com/stalled.png"],
+        fetchFn: (_input: RequestInfo | URL, init?: RequestInit) => {
+          seenSignal = init?.signal ?? undefined;
+          return Promise.resolve(
+            new Response(stalledStream, {
+              status: 200,
+              headers: { "content-type": "image/png" },
+            }),
+          );
+        },
+      });
+      expect(timeoutRes.preparedImages).toHaveLength(0);
+      expect(timeoutRes.failedImages).toBe(1);
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+    }
+    expect(seenSignal?.aborted).toBe(true);
+    expect(stalledCancelled).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+    expect(stalledStream.locked).toBe(false);
+  });
 });

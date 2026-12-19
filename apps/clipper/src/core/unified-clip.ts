@@ -1,11 +1,11 @@
-import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
+import { renderClipTemplate, type RenderedClipPlan } from "@inkade/clipper-core/templates";
+import { matchTemplateForPage } from "@inkade/clipper-core/templates/matcher";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import {
-  BUILTIN_CLIPPER_TEMPLATES,
-  matchTemplateForPage,
   parseArticleSnapshotDocument,
-  renderClipTemplate,
-  type RenderedClipPlan,
-} from "@inkade/clipper-core/templates";
+  type ExtractedArticle,
+  type ExtractedHighlightAnchor,
+} from "@inkade/clipper-core/utils";
 import {
   sha256Hex,
   type AttachmentId,

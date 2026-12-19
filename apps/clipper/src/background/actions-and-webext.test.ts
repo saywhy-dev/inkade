@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
-import { asSpaceId } from "@inkade/core";
+import { asSpaceId } from "@inkade/core/clipper-lite";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 

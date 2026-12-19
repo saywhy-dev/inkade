@@ -1,4 +1,4 @@
-import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
+import type { ExtractedArticle } from "@inkade/clipper-core/utils";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
 import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
@@ -26,7 +26,7 @@ interface PopupActionDeps {
     article: ExtractedArticle,
     baseTags: readonly string[],
     commentList?: ClipLookupResult["comments"],
-  ) => void;
+  ) => Promise<void> | void;
   readonly extractFromTab: (
     tab: WebExtTab,
     catalog: readonly ClipperTemplate[],
@@ -114,7 +114,7 @@ function useSelectTemplateAction(deps: PopupActionDeps): (templateId: string) =>
       patch({ selectedTemplateId: templateId });
       const tpl = state.templates.find((item) => item.id === templateId);
       if (tpl && state.extraction.status === "ready") {
-        deps.applyTemplatePreview(
+        void deps.applyTemplatePreview(
           tpl,
           state.extraction.article,
           defaultTags,

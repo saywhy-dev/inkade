@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
-import { asSpaceId } from "@inkade/core";
+import { asSpaceId } from "@inkade/core/clipper-lite";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import {
@@ -461,13 +461,29 @@ describe("@inkade/clipper background message handlers", () => {
       "http://172.31.255.254/",
       "http://192.0.0.1/",
       "http://192.0.2.1/",
+      "http://192.88.99.1/",
       "http://192.168.1.1/",
       "http://198.18.0.1/",
       "http://198.19.255.254/",
+      "http://198.51.100.1/",
+      "http://203.0.113.1/",
       "http://224.0.0.1/",
       "http://240.0.0.1/",
       "http://localhost./",
+      "http://localhost../",
+      "http://metadata/",
+      "http://metadata./",
+      "http://instance-data/",
+      "http://instance-data:80/",
+      "http://127.0.0.1../",
       "http://sub.localhost./",
+      "http://traefik.me/",
+      "http://foo.traefik.me/",
+      "http://foo.traefik.me../",
+      "http://vcap.me/",
+      "http://bar.vcap.me/",
+      "http://localho.st/",
+      "http://baz.localho.st/",
       "http://nas.local/",
       "http://db.internal/",
       "http://router.home.arpa/",
@@ -475,6 +491,14 @@ describe("@inkade/clipper background message handlers", () => {
       "http://[::1]/",
       "http://[0:0:0:0:0:0:0:1]/",
       "http://[0:0:0:0:0:ffff:127.0.0.1]/",
+      "http://[::ffff:0:127.0.0.1]/",
+      "http://[::ffff:0:169.254.169.254]/latest/meta-data/",
+      "http://[0:0:0:0:ffff:0:7f00:1]/",
+      "http://[2001:db8::1]/",
+      "http://[2002:0101:0101::1]/",
+      "http://[3fff::1]/",
+      "http://[5f00::1]/",
+      "http://[fec0::1]/",
       "http://[64:ff9b::127.0.0.1]/",
       "http://[64:ff9b:1::1]/",
       "http://[100::1]/",
@@ -493,6 +517,9 @@ describe("@inkade/clipper background message handlers", () => {
 
     expect(isSafeProxyFetchTarget("https://example.com/article")).toBe(true);
     expect(isSafeProxyFetchTarget("https://1.1.1.1/")).toBe(true);
+    expect(isSafeProxyFetchTarget("https://192.88.98.1/")).toBe(true);
+    expect(isSafeProxyFetchTarget("https://198.51.101.1/")).toBe(true);
+    expect(isSafeProxyFetchTarget("https://203.0.114.1/")).toBe(true);
     expect(isSafeProxyFetchTarget("https://[2606:4700:4700::1111]/")).toBe(true);
   });
 

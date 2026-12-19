@@ -145,4 +145,61 @@ describe("@inkade/clipper session DNR referer rules", () => {
     await first;
     expect(dnr.installed.size).toBe(0);
   });
+
+  test("withTemporaryImageRefererRules filters unsafe sourcePageUrl and private image URLs directly", async () => {
+    const dnr = installFakeDnr();
+    restore = () => dnr.restore();
+
+    // Unsafe sourcePageUrl must never register any Referer rule even for public image URLs.
+    for (const unsafeSource of [
+      "http://127.0.0.1:4237/private",
+      "http://169.254.169.254/latest/meta-data",
+      "http://10.0.0.5/internal",
+      "http://127-0-0-1.nip.io/admin",
+      "https://user:pass@public.example/page",
+    ]) {
+      const value = await withTemporaryImageRefererRules(
+        unsafeSource,
+        ["https://cdn.example.com/public.png"],
+        () => {
+          expect(dnr.installed.size).toBe(0);
+          return Promise.resolve("ok");
+        },
+      );
+      expect(value).toBe("ok");
+      expect(buildSessionImageRefererRules(unsafeSource, ["https://cdn.example.com/public.png"], 42_500)).toEqual([]);
+    }
+
+    // Only unsafe image URLs must register zero rules.
+    await withTemporaryImageRefererRules(
+      "https://public.example/post",
+      [
+        "http://127.0.0.1:8080/a.png",
+        "http://192.168.1.10/b.png",
+        "http://[::1]/c.png",
+        "http://internal.local/d.png",
+      ],
+      () => {
+        expect(dnr.installed.size).toBe(0);
+        return Promise.resolve();
+      },
+    );
+
+    // Mixed batch must install a rule exclusively for the safe public image host.
+    let seenDomains: readonly (readonly string[] | undefined)[] = [];
+    await withTemporaryImageRefererRules(
+      "https://public.example/post",
+      [
+        "http://127.0.0.1:8080/secret.png",
+        "http://169.254.169.254/meta.png",
+        "https://safe-cdn.example/pic.png",
+      ],
+      () => {
+        seenDomains = [...dnr.installed.values()].map((rule) => rule.condition.requestDomains);
+        return Promise.resolve();
+      },
+    );
+    expect(seenDomains).toEqual([["safe-cdn.example"]]);
+    expect(dnr.installed.size).toBe(0);
+  });
 });

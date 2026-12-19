@@ -1,4 +1,4 @@
-import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import { asDocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef } from "react";
@@ -6,7 +6,7 @@ import { createClipperSdkClient } from "../../core/connection.ts";
 import { withOfflineFallback } from "../../core/offline-fallback.ts";
 import { enqueueOfflineActionViaBackground } from "../../core/offline-queue.ts";
 import { dispatchClipToAde } from "../../core/sync.ts";
-import { executeUnifiedClip } from "../../core/unified-clip.ts";
+import type { ExecuteUnifiedClipResult } from "../../core/unified-clip.ts";
 import {
   buildClipPayload,
   submitClipWithFeedback,
@@ -142,7 +142,7 @@ export function useSidePanelAdeActions(options: {
           readonly error?: string;
           readonly snapshot?: unknown;
         },
-        Awaited<ReturnType<typeof executeUnifiedClip>>
+        ExecuteUnifiedClipResult
       >({
         message: { type: CLIPPER_MESSAGES.bgClipPage, ...clipPayload },
         fallbackError: t("common.unknownError"),
@@ -172,7 +172,10 @@ export function useSidePanelAdeActions(options: {
           }
         },
         runDirect: async () => {
-          const storedTemplates = await loadStoredClipperTemplates();
+          const [{ executeUnifiedClip }, storedTemplates] = await Promise.all([
+            import("../../core/unified-clip.ts"),
+            loadStoredClipperTemplates(),
+          ]);
           const templates =
             storedTemplates && storedTemplates.length > 0
               ? storedTemplates

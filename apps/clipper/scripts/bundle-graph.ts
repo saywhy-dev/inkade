@@ -25,6 +25,28 @@ export function parseStaticImportSpecifiers(code: string): string[] {
   return [...found].sort();
 }
 
+/**
+ * Extracts only eagerly evaluated static relative `.js` imports (omitting lazy `import()`),
+ * used to guard extension UI critical paths against TipTap/LiquidJS/defuddle regressions.
+ */
+export function parseStaticOnlyImportSpecifiers(code: string): string[] {
+  const found = new Set<string>();
+  const patterns = [
+    /from\s*["']([^"']+)["']/g,
+    /import\s*["']([^"']+)["']/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of code.matchAll(pattern)) {
+      const specifier = match[1];
+      if (!specifier) continue;
+      if (!specifier.startsWith("./") && !specifier.startsWith("../")) continue;
+      if (!specifier.endsWith(".js")) continue;
+      found.add(specifier);
+    }
+  }
+  return [...found].sort();
+}
+
 export function normalizeBundleRel(rel: string): string {
   const parts: string[] = [];
   for (const segment of rel.split("/")) {
@@ -41,12 +63,13 @@ export function normalizeBundleRel(rel: string): string {
 /** Builds the module graph of a built target directory, keyed by target-relative path. */
 export function buildBundleGraph(
   modules: readonly { readonly rel: string; readonly code: string }[],
+  parseSpecifiers: (code: string) => string[] = parseStaticImportSpecifiers,
 ): Map<string, readonly string[]> {
   const known = new Set(modules.map((module) => module.rel));
   const graph = new Map<string, readonly string[]>();
   for (const module of modules) {
     const edges: string[] = [];
-    for (const specifier of parseStaticImportSpecifiers(module.code)) {
+    for (const specifier of parseSpecifiers(module.code)) {
       const resolvedRel = normalizeBundleRel(join(module.rel, "..", specifier));
       edges.push(known.has(resolvedRel) ? resolvedRel : `${resolvedRel}#missing`);
     }

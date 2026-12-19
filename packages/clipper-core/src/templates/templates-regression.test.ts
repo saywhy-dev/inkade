@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { clipperTemplateSchema } from "@inkade/core";
 import { parseHTML } from "linkedom";
 import { doubanAdapter } from "../adapters/douban.ts";
 import { htmlToInkadeMarkdown, nodeToInkadeMarkdown } from "../markdown.ts";
@@ -9,6 +10,13 @@ import { BUILTIN_CLIPPER_TEMPLATES } from "./presets.ts";
 import { renderClipTemplate } from "./engine.ts";
 
 describe("@inkade/clipper-core OSS-aligned trigger & extraction regressions", () => {
+  test("BUILTIN_CLIPPER_TEMPLATES conform to clipperTemplateSchema without runtime zod parsing", () => {
+    expect(BUILTIN_CLIPPER_TEMPLATES.length).toBeGreaterThanOrEqual(6);
+    for (const preset of BUILTIN_CLIPPER_TEMPLATES) {
+      expect(clipperTemplateSchema.parse(preset)).toEqual(preset);
+    }
+  });
+
   test("GitHub repo trigger matches repo URLs (including trailing slash/query) and rejects reserved paths", () => {
     const shouldMatch = [
       "https://github.com/kepano/defuddle",

@@ -133,7 +133,7 @@ describe("@inkade/clipper content/extractor-entry", () => {
     expect(registeredListener).not.toBeNull();
   });
 
-  test("createBackgroundProxyFetch uses proxy 200 payload directly and falls back to page fetch on runtime transport error", async () => {
+  test("createBackgroundProxyFetch uses proxy 200 payload directly and fails closed with 0 page fetches on sendMessage rejection or malformed response", async () => {
     mountDom(YOUTUBE_PAGE_HTML, "https://www.youtube.com/watch?v=proxy1");
 
     let pageFetchCalls = 0;
@@ -149,11 +149,14 @@ describe("@inkade/clipper content/extractor-entry", () => {
       );
     }) as unknown as typeof globalThis.fetch;
 
-    let failProxy = false;
+    let mode: "ok" | "reject" | "malformed" = "ok";
     webExt = installWebExtMock({
       runtimeSendMessage: () => {
-        if (failProxy) {
+        if (mode === "reject") {
           return Promise.reject(new Error("Service worker disconnected"));
+        }
+        if (mode === "malformed") {
+          return Promise.resolve({ ok: false });
         }
         return Promise.resolve({
           ok: true,
@@ -172,10 +175,46 @@ describe("@inkade/clipper content/extractor-entry", () => {
     expect(proxiedBundle.article.markdown).toContain("Proxied caption line");
     expect(pageFetchCalls).toBe(0);
 
-    failProxy = true;
-    const fallbackBundle = await mod.captureCurrentPageBundleAsync();
-    expect(fallbackBundle.article.markdown).toContain("Fallback page transcript");
-    expect(pageFetchCalls).toBe(1);
+    mode = "reject";
+    const rejectedBundle = await mod.captureCurrentPageBundleAsync();
+    expect(rejectedBundle.article.markdown).not.toContain("Fallback page transcript");
+    expect(pageFetchCalls).toBe(0);
+
+    mode = "malformed";
+    const malformedBundle = await mod.captureCurrentPageBundleAsync();
+    expect(malformedBundle.article.markdown).not.toContain("Fallback page transcript");
+    expect(pageFetchCalls).toBe(0);
+  });
+
+  test("createBackgroundProxyFetch fails closed with 0 page fetches when runtime.sendMessage is unavailable", async () => {
+    mountDom(YOUTUBE_PAGE_HTML, "https://www.youtube.com/watch?v=proxy1");
+
+    let pageFetchCalls = 0;
+    globalThis.fetch = (() => {
+      pageFetchCalls += 1;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            events: [{ tStartMs: 65000, segs: [{ utf8: "No-bridge page transcript" }] }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    }) as unknown as typeof globalThis.fetch;
+
+    webExt = installWebExtMock();
+    const runtime = webExt.chromeMock["runtime"] as {
+      sendMessage?: unknown;
+    };
+    delete runtime.sendMessage;
+
+    const mod = (await import(
+      `./extractor-entry.ts?no-send-message=${Date.now()}`
+    )) as typeof import("./extractor-entry.ts");
+    const bundle = await mod.captureCurrentPageBundleAsync();
+    expect(bundle.article.title).toBe("Proxy Guard Video");
+    expect(bundle.article.markdown).not.toContain("No-bridge page transcript");
+    expect(pageFetchCalls).toBe(0);
   });
 
   test("INKADE_EXTRACT_BUNDLE message listener degrades cleanly to null on extraction error and handles selection extraction", async () => {

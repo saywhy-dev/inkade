@@ -1,10 +1,10 @@
-import type { ExtractedArticle, PageExtractionBundle } from "@inkade/clipper-core/extractor";
+import { matchTemplateForPage } from "@inkade/clipper-core/templates/matcher";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import {
-  BUILTIN_CLIPPER_TEMPLATES,
-  matchTemplateForPage,
   parseArticleSnapshotDocument,
-  renderClipTemplate,
-} from "@inkade/clipper-core/templates";
+  type ExtractedArticle,
+  type PageExtractionBundle,
+} from "@inkade/clipper-core/utils";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
 import { useInkadeLocale } from "@inkade/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -65,12 +65,13 @@ export function usePopupBootAndDraft() {
   });
 
   const applyTemplatePreview = useCallback(
-    (
+    async (
       tpl: ClipperTemplate,
       article: ExtractedArticle,
       baseTags: readonly string[],
       commentList?: ClipLookupResult["comments"],
     ) => {
+      const { renderClipTemplate } = await import("@inkade/clipper-core/templates");
       const plan = renderClipTemplate(tpl, {
         article,
         doc: parseArticleSnapshotDocument(article.htmlSnapshot),
@@ -162,7 +163,7 @@ export function usePopupBootAndDraft() {
             selectedTemplateId: matched.template.id,
             ...(matched.autoMatched ? { autoMatchedTemplateId: matched.template.id } : {}),
           });
-          applyTemplatePreview(matched.template, bundle.article, baseTags);
+          await applyTemplatePreview(matched.template, bundle.article, baseTags);
         } else {
           patch({ title: bundle.article.title, tagsList: [...baseTags] });
         }

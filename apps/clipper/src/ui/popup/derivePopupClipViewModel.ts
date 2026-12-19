@@ -1,4 +1,4 @@
-import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
+import type { ExtractedArticle } from "@inkade/clipper-core/utils";
 import type { ClipperTemplate } from "@inkade/core";
 import { findCatalogOption, CLIP_MODES } from "../../shared/clipper-catalog.ts";
 import type { ClipExtractionMode } from "../../shared/storage/types.ts";

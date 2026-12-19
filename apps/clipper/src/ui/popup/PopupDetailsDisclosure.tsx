@@ -3,7 +3,7 @@ import { ChevronDownIcon } from "@inkade/ui/icons";
 import { Button, cn, GridDisclosure } from "@inkade/ui/primitives";
 import React, { type RefObject } from "react";
 import type { TagChipsInputHandle } from "@inkade/ui/composites";
-import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
+import type { ExtractedArticle } from "@inkade/clipper-core/utils";
 import { isAiInterpreterReady } from "../../core/interpreter.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";

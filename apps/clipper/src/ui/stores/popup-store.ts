@@ -1,5 +1,5 @@
-import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
-import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
+import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/utils";
 import type { ClipLookupResult, ClipperTemplate, CommentColor, Space, SpaceId } from "@inkade/core";
 import type { TagSuggestionItem } from "@inkade/ui/composites";
 import { create } from "zustand";

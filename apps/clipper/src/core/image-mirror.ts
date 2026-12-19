@@ -1,9 +1,11 @@
-import { inferClipImageFilename } from "@inkade/clipper-core";
-import { sha256Hex, type AttachmentId, type DocumentId } from "@inkade/core";
+import { inferClipImageFilename } from "@inkade/clipper-core/utils";
+import { ignoreExpectedError, sha256Hex, type AttachmentId, type DocumentId } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import { isInkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import { extractClipperReferencedAttachmentIds } from "./sync-helpers.ts";
 import { withTemporaryImageRefererRules } from "./dnr-rules.ts";
+import { isSafeProxyFetchTarget } from "./proxy-fetch-guard.ts";
+import { readResponseBytesCapped } from "./response-body-cap.ts";
 import {
   buildDeterministicAttachmentDownloadUrl,
   createClipperAttachmentId,
@@ -15,6 +17,89 @@ const MAX_MIRRORED_IMAGES = 30;
 export const MAX_SINGLE_IMAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_TOTAL_MIRROR_BYTES = 60 * 1024 * 1024;
 const IMAGE_MIRROR_CONCURRENCY = 4;
+const MAX_IMAGE_REDIRECTS = 5;
+const IMAGE_FETCH_TIMEOUT_MS = 15_000;
+
+async function cancelResponseBody(res: Response): Promise<void> {
+  if (!res.body) return;
+  try {
+    await res.body.cancel();
+  } catch (err) {
+    ignoreExpectedError(err, "stream_closed");
+  }
+}
+
+function exceedsContentLengthCap(res: Response, maxBytes: number): boolean {
+  const raw = res.headers.get("content-length")?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return false;
+  const parsed = Number(raw);
+  return !Number.isSafeInteger(parsed) || parsed <= 0 || parsed > maxBytes;
+}
+
+async function fetchSafeImageBytes(
+  imgUrl: string,
+  fetchImpl: FetchLike | typeof fetch,
+  maxBytes: number,
+): Promise<{ readonly bytes: Uint8Array; readonly mimeType: string } | null> {
+  let currentUrl = imgUrl;
+  for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop += 1) {
+    if (!isSafeProxyFetchTarget(currentUrl)) return null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
+    try {
+      const res = await fetchImpl(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+
+      if (res.type === "opaqueredirect") {
+        await cancelResponseBody(res);
+        return null;
+      }
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location")?.trim();
+        await cancelResponseBody(res);
+        if (!location || hop >= MAX_IMAGE_REDIRECTS) return null;
+        try {
+          currentUrl = new URL(location, currentUrl).toString();
+        } catch (err) {
+          ignoreExpectedError(err, "parse_invalid");
+          return null;
+        }
+        continue;
+      }
+      if (!res.ok) {
+        await cancelResponseBody(res);
+        return null;
+      }
+      const rawMime =
+        res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ||
+        "application/octet-stream";
+      if (!rawMime.startsWith("image/") || exceedsContentLengthCap(res, maxBytes)) {
+        await cancelResponseBody(res);
+        return null;
+      }
+
+      const rawBytes = await readResponseBytesCapped(res.body, maxBytes, controller.signal);
+      if (!rawBytes || rawBytes.byteLength === 0 || controller.signal.aborted) {
+        return null;
+      }
+      return { bytes: rawBytes, mimeType: rawMime };
+    } catch (err) {
+      if (controller.signal.aborted) {
+        ignoreExpectedError(err, "abort_cancelled");
+      } else {
+        ignoreExpectedError(err, "network_offline");
+      }
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
 
 export interface PreparedClipImage {
   readonly originalUrl: string;
@@ -138,22 +223,12 @@ export async function prepareClipImages(
       if (idx >= uniqueUrls.length) return;
       const imgUrl = uniqueUrls[idx]!;
       try {
-        const res = await fetchImpl(imgUrl, { method: "GET" });
-        if (!res.ok) {
+        const fetched = await fetchSafeImageBytes(imgUrl, fetchImpl, MAX_SINGLE_IMAGE_BYTES);
+        if (!fetched) {
           failedImages++;
           continue;
         }
-        const rawMime =
-          res.headers.get("content-type")?.split(";")[0]?.trim() || "application/octet-stream";
-        if (!rawMime.startsWith("image/")) {
-          failedImages++;
-          continue;
-        }
-        const rawBytes = new Uint8Array(await res.arrayBuffer());
-        if (rawBytes.byteLength === 0 || rawBytes.byteLength > MAX_SINGLE_IMAGE_BYTES) {
-          failedImages++;
-          continue;
-        }
+        const { bytes: rawBytes, mimeType: rawMime } = fetched;
 
         const processed = input.compressWebp
           ? await tryCompressToWebp(rawBytes, rawMime)
@@ -186,7 +261,8 @@ export async function prepareClipImages(
   };
 
   const workerCount = Math.min(IMAGE_MIRROR_CONCURRENCY, uniqueUrls.length);
-  await withTemporaryImageRefererRules(input.sourcePageUrl, uniqueUrls, async () => {
+  const safeUrlsForReferer = uniqueUrls.filter((url) => isSafeProxyFetchTarget(url));
+  await withTemporaryImageRefererRules(input.sourcePageUrl, safeUrlsForReferer, async () => {
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
   });
 

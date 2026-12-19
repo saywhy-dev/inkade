@@ -4,7 +4,10 @@ import { useCallback } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { withOfflineFallback } from "../../core/offline-fallback.ts";
 import { enqueueOfflineActionViaBackground } from "../../core/offline-queue.ts";
-import { executeUnifiedClip, resolveTemplatePlanForArticle } from "../../core/unified-clip.ts";
+import type {
+  ExecuteUnifiedClipResult,
+  UnifiedClipTemplateResolution,
+} from "../../core/unified-clip.ts";
 import {
   buildClipPayload,
   submitClipWithFeedback,
@@ -64,23 +67,25 @@ export function usePopupClipActions(options: {
       // Template rendering runs LiquidJS and throws on a malformed saved template. Resolve it
       // inside the guard so the failure surfaces as an error toast and always releases the
       // submit lock instead of wedging the Clip/Update buttons for the popup's lifetime.
-      let resolved: Awaited<ReturnType<typeof resolveTemplatePlanForArticle>> | {
+      let resolved: UnifiedClipTemplateResolution | {
         readonly plan: null;
         readonly template: null;
       };
       try {
         resolved = updateMetadataOnly
           ? { plan: null, template: null }
-          : await resolveTemplatePlanForArticle({
-              article,
-              templates: state.templates,
-              aiProvider: settings.aiProvider,
-              client: sdkClient,
-              selection: state.selection,
-              selectionMarkdown: state.selectionMarkdown,
-              comments: state.existingLookup?.comments,
-              templateIdOverride: state.selectedTemplateId || undefined,
-            });
+          : await import("../../core/unified-clip.ts").then(({ resolveTemplatePlanForArticle }) =>
+              resolveTemplatePlanForArticle({
+                article,
+                templates: state.templates,
+                aiProvider: settings.aiProvider,
+                client: sdkClient,
+                selection: state.selection,
+                selectionMarkdown: state.selectionMarkdown,
+                comments: state.existingLookup?.comments,
+                templateIdOverride: state.selectedTemplateId || undefined,
+              }),
+            );
       } catch (error) {
         patch({
           status: statusError(
@@ -165,7 +170,7 @@ export function usePopupClipActions(options: {
             readonly error?: string;
             readonly snapshot?: unknown;
           },
-          Awaited<ReturnType<typeof executeUnifiedClip>>
+          ExecuteUnifiedClipResult
         >({
           message: { type: CLIPPER_MESSAGES.bgClipPage, ...clipPayload },
           fallbackError: t("common.unknownError"),
@@ -192,7 +197,10 @@ export function usePopupClipActions(options: {
               finishClip(res.document, res.mirroredImages ?? 0, res.message);
             }
           },
-          runDirect: () => executeUnifiedClip(createClipperSdkClient(settings), clipPayload),
+          runDirect: async () => {
+            const { executeUnifiedClip } = await import("../../core/unified-clip.ts");
+            return executeUnifiedClip(createClipperSdkClient(settings), clipPayload);
+          },
           onDirectSuccess: (result) => finishClip(result.document, result.mirroredImages),
           onError: (error) => {
             patch({

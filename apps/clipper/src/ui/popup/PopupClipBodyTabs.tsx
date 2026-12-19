@@ -1,7 +1,5 @@
-import { parseArticleSnapshotDocument, renderClipTemplate } from "@inkade/clipper-core/templates";
-import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import { RichMarkdownComposer } from "@inkade/editor/composer";
-import { InkadeRichText } from "@inkade/editor/render";
+import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
+import { parseArticleSnapshotDocument, type ExtractedArticle } from "@inkade/clipper-core/utils";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -11,8 +9,9 @@ import {
   TabsPanel,
   TabsTab,
 } from "@inkade/ui/primitives";
-import React, { useMemo } from "react";
+import React, { useEffect, useState } from "react";
 import { commentsToTemplateHighlights } from "../../shared/comment-helpers.ts";
+import { LazyInkadeRichText, LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
 import { usePopupStore } from "../stores/popup-store.ts";
 import type { PopupClipViewModel } from "./derivePopupClipViewModel.ts";
 
@@ -44,19 +43,38 @@ export function PopupClipBodyTabs({
     patch,
   } = usePopupStore();
 
-  const liveTemplatePlan = useMemo(() => {
-    if (!vm.selectedTemplate) return null;
-    try {
-      return renderClipTemplate(vm.selectedTemplate, {
-        article: extracted,
-        doc: parseArticleSnapshotDocument(extracted.htmlSnapshot),
-        highlights: commentsToTemplateHighlights(existingLookup?.comments),
-        selection: selection ?? undefined,
-        selectionMarkdown,
-      });
-    } catch {
-      return null;
+  const [liveTemplatePlan, setLiveTemplatePlan] = useState<RenderedClipPlan | null>(null);
+
+  useEffect(() => {
+    const template = vm.selectedTemplate;
+    if (!template) {
+      setLiveTemplatePlan(null);
+      return;
     }
+    let cancelled = false;
+    void import("@inkade/clipper-core/templates")
+      .then(({ renderClipTemplate }) => {
+        if (cancelled) return;
+        try {
+          setLiveTemplatePlan(
+            renderClipTemplate(template, {
+              article: extracted,
+              doc: parseArticleSnapshotDocument(extracted.htmlSnapshot),
+              highlights: commentsToTemplateHighlights(existingLookup?.comments),
+              selection: selection ?? undefined,
+              selectionMarkdown,
+            }),
+          );
+        } catch {
+          setLiveTemplatePlan(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveTemplatePlan(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [existingLookup?.comments, extracted, selection, selectionMarkdown, vm.selectedTemplate]);
 
   const renderedPreviewMarkdown = liveTemplatePlan?.contentMarkdown ?? extracted.markdown;
@@ -90,7 +108,7 @@ export function PopupClipBodyTabs({
         </TabsList>
 
         <TabsPanel value="note">
-          <RichMarkdownComposer
+          <LazyRichMarkdownComposer
             ariaLabel={t("clipper.popupNoteTab")}
             maxHeightClassName="max-h-32"
             minRows={2}
@@ -135,13 +153,13 @@ export function PopupClipBodyTabs({
               </div>
             ) : null}
             <ScrollArea className="h-auto w-full" lockAxis="x" maxHeight="10rem" overscrollContain>
-              <InkadeRichText compact markdown={renderedPreviewMarkdown.slice(0, 8000)} />
+              <LazyInkadeRichText compact markdown={renderedPreviewMarkdown.slice(0, 8000)} />
             </ScrollArea>
           </div>
         </TabsPanel>
 
         <TabsPanel value="edit">
-          <RichMarkdownComposer
+          <LazyRichMarkdownComposer
             ariaLabel={t("clipper.popupBodyEditTab")}
             maxHeightClassName="max-h-44"
             minRows={4}

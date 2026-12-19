@@ -5,6 +5,8 @@ import {
 } from "@inkade/core/clipper-lite";
 import { Liquid, type Context, type Emitter, type TagToken } from "liquidjs";
 import { formatMarkdownBlockquote } from "../dom-utils.ts";
+import { parseArticleSnapshotDocument } from "../utils.ts";
+export { parseArticleSnapshotDocument };
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "../extractor.ts";
 import { registerInkadeLiquidFilters, stringifyTemplateValue } from "./filters.ts";
 import { createLiquidSandboxOptions } from "./liquid-sandbox.ts";
@@ -148,7 +150,14 @@ export function createInkadeLiquidEngine(): Liquid {
   return engine;
 }
 
-const sharedLiquidEngine = createInkadeLiquidEngine();
+let sharedLiquidEngine: Liquid | null = null;
+
+function getSharedLiquidEngine(): Liquid {
+  if (!sharedLiquidEngine) {
+    sharedLiquidEngine = createInkadeLiquidEngine();
+  }
+  return sharedLiquidEngine;
+}
 
 /**
  * Parses a template after Inkade shorthand rewriting and reports the Liquid syntax error, so a
@@ -158,7 +167,7 @@ const sharedLiquidEngine = createInkadeLiquidEngine();
 export function validateLiquidTemplateSyntax(template: string): string | null {
   if (!template.trim()) return null;
   try {
-    sharedLiquidEngine.parse(prepareLiquidTemplate(template).source);
+    getSharedLiquidEngine().parse(prepareLiquidTemplate(template).source);
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -175,26 +184,11 @@ export function renderTemplateVariables(
   vars: Readonly<Record<string, unknown>>,
 ): string {
   const { source, dynamicScope } = prepareLiquidTemplate(content);
-  const rendered: unknown = sharedLiquidEngine.parseAndRenderSync(source, {
+  const rendered: unknown = getSharedLiquidEngine().parseAndRenderSync(source, {
     ...sanitizeTemplateVariableMap(vars),
     ...dynamicScope,
   });
   return sanitizeLeadingFrontmatter(stringifyTemplateValue(rendered));
-}
-
-/**
- * Parses an article's HTML snapshot into a detached Document when `DOMParser` is available
- * (browser / extension UI contexts) so `{{selector:...}}`, `{{selectorHtml:...}}`, and
- * `{{meta:...}}` work identically in Popup, SidePanel, Options, and background renders.
- */
-export function parseArticleSnapshotDocument(htmlSnapshot?: string): Document | null {
-  if (!htmlSnapshot?.trim() || typeof DOMParser === "undefined") return null;
-  try {
-    return new DOMParser().parseFromString(htmlSnapshot, "text/html");
-  } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
-    return null;
-  }
 }
 
 function renderPreparedBlock(
@@ -209,7 +203,7 @@ function renderPreparedBlock(
     htmlSnapshot: ctx.article.htmlSnapshot,
     schemaOrgData: ctx.article.meta.schemaOrgData,
   });
-  const rendered: unknown = sharedLiquidEngine.parseAndRenderSync(
+  const rendered: unknown = getSharedLiquidEngine().parseAndRenderSync(
     source,
     { ...vars, ...dynamicScope },
     {

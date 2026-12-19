@@ -1,4 +1,4 @@
-import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
 import { resolveSiteBrandsFromTriggers, type SiteBrandId } from "@inkade/ui/icons";
 import { SITE_EXTRACTOR_CATALOG } from "../shared/site-extractor-catalog.ts";

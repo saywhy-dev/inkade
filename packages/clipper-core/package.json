@@ -12,7 +12,10 @@
     "./extractor": "./src/extractor.ts",
     "./markdown": "./src/markdown.ts",
     "./shadow-dom": "./src/shadow-dom.ts",
-    "./templates": "./src/templates/index.ts"
+    "./templates": "./src/templates/index.ts",
+    "./templates/matcher": "./src/templates/matcher.ts",
+    "./templates/presets": "./src/templates/presets.ts",
+    "./utils": "./src/utils.ts"
   },
   "dependencies": {
     "@inkade/core": "workspace:*",

@@ -2,9 +2,9 @@ import {
   safeDomain,
   type ExtractedArticle,
   type PageExtractionBundle,
-} from "@inkade/clipper-core/extractor";
-import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
-import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
+} from "@inkade/clipper-core/utils";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
+import type { ClipLookupResult, ClipperTemplate } from "@inkade/core/clipper-lite";
 import { initInkadeI18n, t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../core/connection.ts";
 import { withOfflineFallback } from "../core/offline-fallback.ts";

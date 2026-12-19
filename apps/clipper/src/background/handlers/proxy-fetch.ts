@@ -10,9 +10,13 @@ const PROXY_FETCH_TIMEOUT_MS = 10_000;
 const PROXY_FETCH_MAX_BYTES = 2 * 1024 * 1024;
 const PROXY_FETCH_METHODS = new Set(["GET", "HEAD"]);
 
-/** Streams the body with a hard byte cap. Returns null when oversized. */
-async function readResponseBodyCapped(res: Response, maxBytes: number): Promise<string | null> {
-  const bytes = await readResponseBytesCapped(res.body, maxBytes);
+/** Streams the body with a hard byte cap and abort signal. Returns null when oversized or aborted. */
+async function readResponseBodyCapped(
+  res: Response,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const bytes = await readResponseBytesCapped(res.body, maxBytes, signal);
   return bytes === null ? null : new TextDecoder().decode(bytes);
 }
 
@@ -56,8 +60,18 @@ export function handleProxyFetchMessage(
         sendBlocked("REDIRECT_BLOCKED");
         return;
       }
-      const bodyText = await readResponseBodyCapped(res, PROXY_FETCH_MAX_BYTES);
+      const bodyText = await readResponseBodyCapped(res, PROXY_FETCH_MAX_BYTES, controller.signal);
       if (bodyText === null) {
+        if (controller.signal.aborted) {
+          sendResponse({
+            ok: false,
+            status: 0,
+            statusText: "FETCH_TIMEOUT",
+            contentType: "",
+            bodyText: "",
+          });
+          return;
+        }
         sendBlocked("RESPONSE_TOO_LARGE", 413);
         return;
       }

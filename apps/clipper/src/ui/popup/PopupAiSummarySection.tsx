@@ -1,4 +1,4 @@
-import { RichMarkdownComposer } from "@inkade/editor/composer";
+import { LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CloseIcon } from "@inkade/ui/icons";
 import { Button } from "@inkade/ui/primitives";
@@ -31,7 +31,7 @@ export function PopupAiSummarySection(): React.ReactElement | null {
           <CloseIcon className="size-3" />
         </Button>
       </div>
-      <RichMarkdownComposer
+      <LazyRichMarkdownComposer
         ariaLabel={t("clipper.aiSummaryPreviewLabel")}
         maxHeightClassName="max-h-28"
         minRows={2}

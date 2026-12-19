@@ -1,4 +1,4 @@
-import { RichMarkdownComposer } from "@inkade/editor/composer";
+import { LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Card, Field, FieldLabel, Kbd, Separator } from "@inkade/ui/primitives";
 import { HighlighterIcon } from "@inkade/ui/icons";
@@ -58,7 +58,7 @@ export function PopupHighlightForm({
         <FieldLabel className="text-[11.5px] text-muted-foreground" htmlFor="highlight-note">
           {t("clipper.highlightNoteLabel")}
         </FieldLabel>
-        <RichMarkdownComposer
+        <LazyRichMarkdownComposer
           ariaLabel={t("clipper.highlightNoteLabel")}
           autoFocus
           id="highlight-note"

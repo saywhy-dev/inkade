@@ -1,4 +1,4 @@
-import { matchTemplateForPage } from "@inkade/clipper-core";
+import { matchTemplateForPage } from "@inkade/clipper-core/templates/matcher";
 import type { ClipperTemplate } from "@inkade/core";
 import { resolveSiteBrandByHostname, type SiteBrandId } from "@inkade/ui/icons";
 import { ANTI_HOTLINK_CDN_SPECS, type AntiHotlinkCdnSpec } from "../../shared/extension-manifest-meta.ts";

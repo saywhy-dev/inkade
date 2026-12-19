@@ -1,4 +1,4 @@
-import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import {
   CLIPPER_TEMPLATE_MARKER,
   parseClipperTemplateFromDocumentTemplate,

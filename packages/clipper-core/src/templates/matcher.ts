@@ -2,7 +2,7 @@ import {
   matchClipperTrigger,
   type ClipperTemplate,
   type ClipperTemplateTrigger,
-} from "@inkade/core";
+} from "@inkade/core/clipper-lite";
 
 const TRIGGER_SPECIFICITY_WEIGHT: Readonly<Record<ClipperTemplateTrigger["type"], number>> = {
   regex: 40,

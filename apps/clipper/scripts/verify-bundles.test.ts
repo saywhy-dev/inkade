@@ -154,6 +154,22 @@ describe("clipper verify-bundles closure gates", () => {
     );
   });
 
+  it("allows TipTap/LiquidJS behind dynamic import() but rejects them on the popup static path", () => {
+    const lazyDir = fixture({
+      "popup.js": 'const open=()=>import("./chunk-lazy-editor.js");\n' + NOOP,
+      "chunk-lazy-editor.js": 'const x="prosemirror parseAndRenderSync";(()=>{})();',
+    });
+    expect(() => verifyTargetBundle("chrome", lazyDir)).not.toThrow();
+
+    const eagerDir = fixture({
+      "popup.js": 'import "./chunk-eager-editor.js";\n' + NOOP,
+      "chunk-eager-editor.js": 'const x="parseAndRenderSync";(()=>{})();',
+    });
+    expect(() => verifyTargetBundle("chrome", eagerDir)).toThrow(
+      /chrome\[static:popup\.js\]\/chunk-eager-editor\.js contains forbidden heavy dependency marker "parseAndRenderSync"/,
+    );
+  });
+
   it("attributes per-chunk byte sizes, share percentages, and per-entry closure totals", () => {
     const dir = fixture({
       "chunk-shared.js": "x".repeat(4096),

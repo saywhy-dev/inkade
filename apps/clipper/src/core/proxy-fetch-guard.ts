@@ -4,7 +4,7 @@ function isBlockedIpv4(host: string): boolean {
   const parts = host.split(".").map((part) => Number(part));
   if (parts.length !== 4) return false;
   if (parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  const [a, b] = parts as [number, number, number, number];
+  const [a, b, c] = parts as [number, number, number, number];
   return (
     a === 0 || // 0.0.0.0/8
     a === 10 || // private
@@ -13,8 +13,11 @@ function isBlockedIpv4(host: string): boolean {
     (a === 169 && b === 254) || // link-local + cloud metadata
     (a === 172 && b >= 16 && b <= 31) || // private
     (a === 192 && b === 0) || // IETF protocol assignments
+    (a === 192 && b === 88 && c === 99) || // 6to4 relay
     (a === 192 && b === 168) || // private
     (a === 198 && (b === 18 || b === 19)) || // benchmarking
+    (a === 198 && b === 51 && c === 100) || // TEST-NET-2
+    (a === 203 && b === 0 && c === 113) || // TEST-NET-3
     a >= 224 // multicast + reserved
   );
 }
@@ -62,6 +65,37 @@ function parseIpv6Hextets(bare: string): number[] | null {
   return full && full.length === 8 ? full : null;
 }
 
+function isSpecialPrefixIpv6(h: readonly [number, number, number, number, number, number]): boolean {
+  const [h0, h1, h2, h3, h4, h5] = h;
+  const allZero0to3 = h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0;
+  // Unspecified ::/128, loopback ::1/128, IPv4-compatible ::/96, IPv4-mapped ::ffff:0:0/96
+  if (allZero0to3 && h4 === 0 && (h5 === 0 || h5 === 0xffff)) return true;
+  // IPv4-translated ::ffff:0:0:0/96 (RFC 2765 / RFC 6145)
+  if (allZero0to3 && h4 === 0xffff && h5 === 0) return true;
+  // NAT64 well-known 64:ff9b::/96 & local-use 64:ff9b:1::/48
+  if (h0 === 0x0064 && h1 === 0xff9b && ((h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) || h2 === 1)) {
+    return true;
+  }
+  // Discard-only 100::/64
+  return h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0;
+}
+
+function isReservedOrScopedIpv6(h: readonly [number, number, number]): boolean {
+  const [h0, h1, h2] = h;
+  // IETF protocol assignments 2001::/23 (Teredo, benchmarking, AMT, AS112-v6, ORCHID,
+  // ORCHIDv2, Drone Remote ID) & documentation 2001:db8::/32 (RFC 3849)
+  if (h0 === 0x2001 && (h1 <= 0x01ff || h1 === 0x0db8)) return true;
+  // 6to4 2002::/16 (matches server ipaddr.js where range() === "6to4" !== "unicast")
+  if (h0 === 0x2002) return true;
+  // AS112-v6 direct delegation 2620:4f:8000::/48
+  if (h0 === 0x2620 && h1 === 0x004f && h2 === 0x8000) return true;
+  // Documentation 3fff::/20 (RFC 9637) & Segment Routing SRv6 SIDs 5f00::/16 (RFC 9602)
+  if ((h0 === 0x3fff && (h1 & 0xf000) === 0) || h0 === 0x5f00) return true;
+  // ULA fc00::/7, link-local fe80::/10, deprecated site-local fec0::/10, multicast ff00::/8
+  const prefix10 = h0 & 0xffc0;
+  return (h0 & 0xfe00) === 0xfc00 || prefix10 === 0xfe80 || prefix10 === 0xfec0 || (h0 & 0xff00) === 0xff00;
+}
+
 function isBlockedIpv6(host: string): boolean {
   const bare = host.replace(/^\[|\]$/g, "").toLowerCase();
   if (!bare || bare.includes("%")) return true;
@@ -69,28 +103,7 @@ function isBlockedIpv6(host: string): boolean {
   // Fail closed on malformed/unparseable IPv6 literals.
   if (!h) return true;
   const [h0, h1, h2, h3, h4, h5] = h as [number, number, number, number, number, number];
-
-  // Unspecified ::/128, loopback ::1/128, IPv4-compatible ::/96, IPv4-mapped ::ffff:0:0/96
-  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && (h5 === 0 || h5 === 0xffff)) {
-    return true;
-  }
-  // NAT64 well-known 64:ff9b::/96 & local-use 64:ff9b:1::/48
-  if (h0 === 0x0064 && h1 === 0xff9b && ((h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) || h2 === 1)) {
-    return true;
-  }
-  // Discard-only 100::/64
-  if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
-  // Teredo 2001::/32 & benchmarking 2001:2::/48
-  if (h0 === 0x2001 && (h1 === 0 || (h1 === 2 && h2 === 0))) return true;
-  // 6to4 2002::/16 embedding a private/loopback IPv4
-  if (h0 === 0x2002) {
-    const embeddedV4 = `${(h1 >> 8) & 0xff}.${h1 & 0xff}.${(h2 >> 8) & 0xff}.${h2 & 0xff}`;
-    if (isBlockedIpv4(embeddedV4)) return true;
-  }
-  if ((h0 & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
-  if ((h0 & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
-  if ((h0 & 0xff00) === 0xff00) return true; // multicast ff00::/8
-  return false;
+  return isSpecialPrefixIpv6([h0, h1, h2, h3, h4, h5]) || isReservedOrScopedIpv6([h0, h1, h2]);
 }
 
 /**
@@ -104,6 +117,9 @@ const WILDCARD_DNS_SUFFIXES = [
   "lvh.me",
   "localtest.me",
   "xip.io",
+  "traefik.me",
+  "vcap.me",
+  "localho.st",
   "localdomain",
 ] as const;
 
@@ -125,9 +141,16 @@ export function isSafeProxyFetchTarget(raw: string): boolean {
     return false;
   }
   if (parsed.username || parsed.password) return false;
-  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   if (!host) return false;
-  if (host === "localhost" || host.endsWith(".localhost")) return false;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "metadata" ||
+    host === "instance-data"
+  ) {
+    return false;
+  }
   if (isWildcardDnsHost(host)) return false;
   if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".home.arpa")) {
     return false;

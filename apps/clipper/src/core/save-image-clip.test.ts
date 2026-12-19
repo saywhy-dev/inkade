@@ -88,6 +88,36 @@ describe("@inkade/clipper right-click image clipping safety rails", () => {
     expect(produced).toBeLessThanOrEqual(24);
   });
 
+  test("abort signal cancels a stalled ReadableStream promptly via the locked reader without hanging", async () => {
+    let bodyCancelled = false;
+    let pullStarted = false;
+    const stalledStream = new ReadableStream<Uint8Array>({
+      pull() {
+        pullStarted = true;
+        return new Promise<void>(() => {
+          /* intentionally never resolves */
+        });
+      },
+      cancel() {
+        bodyCancelled = true;
+      },
+    });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20);
+    const startedAt = Date.now();
+    try {
+      const bytes = await readResponseBytesCapped(stalledStream, 1024, controller.signal);
+      expect(bytes).toBeNull();
+    } finally {
+      clearTimeout(timer);
+    }
+    expect(pullStarted).toBe(true);
+    expect(bodyCancelled).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+    expect(stalledStream.locked).toBe(false);
+  });
+
   test("S11-F07: inline data images respect the cap and refuse active SVG content", () => {
     const tiny = Buffer.from([1, 2, 3, 4]).toString("base64");
     expect(decodeInlineDataImage(`data:image/png;base64,${tiny}`, 1024)).toEqual({

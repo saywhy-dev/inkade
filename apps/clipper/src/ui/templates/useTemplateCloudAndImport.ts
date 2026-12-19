@@ -1,4 +1,4 @@
-import type { ExtractedArticle, PageExtractionBundle } from "@inkade/clipper-core/extractor";
+import type { ExtractedArticle, PageExtractionBundle } from "@inkade/clipper-core/utils";
 import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
