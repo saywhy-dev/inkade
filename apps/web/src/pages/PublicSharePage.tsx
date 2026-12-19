@@ -7,7 +7,7 @@ import { isInkadeApiError } from "@inkade/sdk";
 import { useInkadePublicShare } from "@inkade/sdk/react";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
 import { formatTimestamp } from "../features/shell/dates.ts";
 import {
@@ -45,15 +45,19 @@ export function usePublicShareScrollTracker(
   toc: ReturnType<typeof extractToc>,
 ) {
   const [scrollProgress, setScrollProgress] = useState(0);
+  const lastRoundedProgressRef = useRef(0);
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
 
   const updateScrollProgress = useCallback((): void => {
     if (typeof window === "undefined") return;
     const max = document.documentElement.scrollHeight - window.innerHeight;
     const next = max <= 0 ? 0 : Math.min(100, Math.max(0, (window.scrollY / max) * 100));
-    // The header only renders whole percents: bailing on an unchanged rounded value keeps every
-    // scroll tick from re-rendering (and re-parsing) the article body.
-    setScrollProgress((prev) => (Math.round(prev) === Math.round(next) ? prev : next));
+    const rounded = Math.round(next);
+    // The header only renders whole percents: short-circuit before setState so scroll ticks inside
+    // one integer percent never trigger React bailout passes or re-render the article body.
+    if (lastRoundedProgressRef.current === rounded) return;
+    lastRoundedProgressRef.current = rounded;
+    setScrollProgress(next);
   }, []);
 
   useEffect(() => {

@@ -15,6 +15,7 @@ import {
   SegmentedControlItem,
   Switch,
 } from "@inkade/ui";
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import { useOverflowFadeX } from "../../lib/use-overflow-fade-x.ts";
 import {
   ArrowUpRightIcon,
@@ -261,6 +262,7 @@ function ComposerSubmitLabel({ mode }: { readonly mode: QuickCaptureMode }): Rea
 /** Primary create action plus create & open / dispatch / expand verbs + brief created confirmation. */
 export function ComposerSplitButton(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const formatShortcut = useShortcutDisplayFormatter();
   const draft = useQuickCaptureDraft();
   const attachments = useQuickCaptureAttachments();
   const actions = useQuickCaptureActions();
@@ -302,7 +304,7 @@ export function ComposerSplitButton(): React.ReactElement {
         <MenuPopup align="end" side="top">
           <MenuItem onClick={() => void actions.handleCreateIntent("create")}>
             <ComposerSubmitLabel mode={draft.mode} />
-            <MenuShortcut><Kbd>⌘⏎</Kbd></MenuShortcut>
+            <MenuShortcut><Kbd>{formatShortcut("Mod+Enter")}</Kbd></MenuShortcut>
           </MenuItem>
           <MenuSeparator />
           <MenuItem onClick={() => void actions.handleCreateIntent("open")}>

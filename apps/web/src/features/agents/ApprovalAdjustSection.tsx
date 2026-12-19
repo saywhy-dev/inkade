@@ -4,6 +4,7 @@ import type { AgentApprovalDecision, AgentPendingApproval } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, GridDisclosure, InlineCallout, Input, Kbd } from "@inkade/ui";
 import type React from "react";
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface ApprovalAdjustSectionProps {
@@ -159,6 +160,7 @@ export function ApprovalAdjustSection({
   onCommitDecision,
 }: ApprovalAdjustSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const formatShortcut = useShortcutDisplayFormatter();
 
   return (
     <>
@@ -216,7 +218,7 @@ export function ApprovalAdjustSection({
             variant="default"
           >
             <span>{t("agentControl.approveAction")}</span>
-            <Kbd>⌘⏎</Kbd>
+            <Kbd>{formatShortcut("Mod+Enter")}</Kbd>
           </Button>
           <Button
             disabled={pending || expired}
@@ -237,7 +239,7 @@ export function ApprovalAdjustSection({
           variant="ghost"
         >
           <span>{t("agentControl.denyAction")}</span>
-          <Kbd>Esc</Kbd>
+          <Kbd>{formatShortcut("Escape")}</Kbd>
         </Button>
       </div>
     </>

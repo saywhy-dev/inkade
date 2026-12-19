@@ -42,6 +42,13 @@ export function createTestQueryClient(): QueryClient {
   });
 }
 
+const EMPTY_CUSTOM_HOTKEYS: Readonly<Record<string, import("@tanstack/react-hotkeys").Hotkey | null>> = {};
+const PLATFORM_DEFAULT_OPTIONS: Readonly<Record<HotkeyPlatform, { readonly platform: HotkeyPlatform }>> = {
+  mac: { platform: "mac" },
+  windows: { platform: "windows" },
+  linux: { platform: "linux" },
+};
+
 function wrapWithScopes(node: React.ReactElement, scopes?: readonly string[]): React.ReactElement {
   if (!scopes || scopes.length === 0) return node;
   return scopes.reduceRight<React.ReactElement>(
@@ -70,8 +77,8 @@ export async function renderWithApp(
           <ToastProvider>
             <HotkeysProvider
               appHotkeys={APP_HOTKEYS}
-              customHotkeys={options.customHotkeys ?? {}}
-              defaultOptions={{ platform: options.hotkeyPlatform ?? "mac" }}
+              customHotkeys={options.customHotkeys ?? EMPTY_CUSTOM_HOTKEYS}
+              defaultOptions={PLATFORM_DEFAULT_OPTIONS[options.hotkeyPlatform ?? "mac"]}
             >
               {wrapWithScopes(node, options.hotkeyScopes)}
             </HotkeysProvider>

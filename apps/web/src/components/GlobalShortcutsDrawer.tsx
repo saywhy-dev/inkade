@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Badge,
+  Button,
   Drawer,
   DrawerDescription,
   DrawerHeader,
@@ -13,20 +13,25 @@ import { SearchIcon } from "@inkade/ui/icons";
 import {
   resolvePlatformHotkey,
   useAppHotkeyList,
+  useCustomHotkeys,
   useDefaultHotkeysOptions,
+  type AppHotkey,
   type AppHotkeyStatus,
   type Hotkey,
 } from "@tanstack/react-hotkeys";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   EDITOR_AND_NATIVE_SHORTCUT_HINTS,
   formatAppHotkeyChord,
   formatShortcutHintDisplay,
+  isAppHotkeyId,
+  type AppHotkeyId,
   type ShortcutSettingsCategory,
   type ShortcutSurfaceGroup,
 } from "../features/shell/app-hotkeys.ts";
 import { HotkeyChordDisplay } from "../lib/hotkey-display.tsx";
+import { ShortcutBindingRow } from "./shell/ShortcutBindingRow.tsx";
 
 export interface GlobalShortcutsDrawerProps {
   readonly open: boolean;
@@ -70,14 +75,6 @@ const DRAWER_GROUP_TITLE_KEYS: Readonly<Record<DrawerShortcutGroupId, GroupTitle
   library: "nav.shortcutsGroupLibrary",
 };
 
-const STATUS_LABEL_KEYS: Readonly<Record<AppHotkeyStatus, "nav.shortcutStatusActive" | "nav.shortcutStatusSuspended" | "nav.shortcutStatusDisabled" | "nav.shortcutStatusInactive" | "nav.shortcutStatusUnbound">> = {
-  active: "nav.shortcutStatusActive",
-  suspended: "nav.shortcutStatusSuspended",
-  disabled: "nav.shortcutStatusDisabled",
-  inactive: "nav.shortcutStatusInactive",
-  unbound: "nav.shortcutStatusUnbound",
-};
-
 interface DrawerShortcutItem {
   readonly id: string;
   readonly label: string;
@@ -85,6 +82,8 @@ interface DrawerShortcutItem {
   readonly hotkey?: Hotkey | null | undefined;
   readonly literal?: string | undefined;
   readonly status?: AppHotkeyStatus | undefined;
+  readonly appHotkeyId?: AppHotkeyId | undefined;
+  readonly appHotkey?: AppHotkey | undefined;
 }
 
 function resolveDrawerGroup(
@@ -112,7 +111,7 @@ function buildShortcutGroups(
 
   for (const { appHotkey, status } of registeredItems) {
     const meta = appHotkey.meta;
-    if (!meta?.labelKey || !meta.surfaceGroup) continue;
+    if (!meta?.labelKey || !meta.surfaceGroup || !isAppHotkeyId(appHotkey.id)) continue;
     const groupId = resolveDrawerGroup(meta.surfaceGroup, meta.settingsCategory);
     const label = t(meta.settingsLabelKey ?? meta.labelKey);
     const resolvedHotkey = resolvePlatformHotkey(appHotkey.hotkey, platform);
@@ -126,6 +125,8 @@ function buildShortcutGroups(
       searchText: searchChord,
       hotkey: resolvedHotkey,
       status,
+      appHotkeyId: appHotkey.id,
+      appHotkey,
     });
   }
 
@@ -156,7 +157,7 @@ function buildShortcutGroups(
 }
 
 /**
- * Right-docked searchable keyboard shortcuts drawer (`?` / `⌘/`), consolidating all registered
+ * Right-docked searchable keyboard shortcuts drawer (`?` / `⌘/`), consolidating all editable
  * `APP_HOTKEYS` plus read-only editor/outliner/review hints in a single surface.
  */
 export function GlobalShortcutsDrawer({
@@ -165,7 +166,9 @@ export function GlobalShortcutsDrawer({
 }: GlobalShortcutsDrawerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const registeredItems = useAppHotkeyList();
+  const { customHotkeys, resetCustomHotkeys } = useCustomHotkeys();
   const { platform } = useDefaultHotkeysOptions();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState("");
 
   const groups = useMemo(
@@ -189,14 +192,20 @@ export function GlobalShortcutsDrawer({
       .filter((group) => group.items.length > 0);
   }, [groups, normalizedQuery]);
 
+  const handleBeforeRecordStart = useCallback((): void => {
+    searchInputRef.current?.blur();
+  }, []);
+
   const handleOpenChange = (nextOpen: boolean): void => {
     if (!nextOpen) setQuery("");
     onOpenChange(nextOpen);
   };
 
+  const hasCustomHotkeys = Object.keys(customHotkeys).length > 0;
+
   return (
     <Drawer onOpenChange={handleOpenChange} open={open} side="right">
-      <DrawerPopup className="sm:max-w-[380px]" data-testid="global-shortcuts-drawer" showCloseButton side="right">
+      <DrawerPopup className="sm:max-w-[420px]" data-testid="global-shortcuts-drawer" showCloseButton side="right">
         <DrawerHeader>
           <DrawerTitle>{t("nav.shortcutsTitle")}</DrawerTitle>
           <DrawerDescription>{t("nav.shortcutsDesc")}</DrawerDescription>
@@ -207,14 +216,28 @@ export function GlobalShortcutsDrawer({
               autoFocus
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("nav.shortcutsSearchPlaceholder")}
+              ref={searchInputRef}
               size="sm"
               startAddon={<SearchIcon />}
               type="text"
               value={query}
             />
-            <p className="px-0.5 text-[11px] text-muted-foreground">
-              {t("nav.shortcutScopeHint")}
-            </p>
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <p className="text-[11px] text-muted-foreground">
+                {t("nav.shortcutScopeHint")}
+              </p>
+              {hasCustomHotkeys ? (
+                <Button
+                  data-testid="shortcuts-reset-all"
+                  onClick={resetCustomHotkeys}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("nav.shortcutResetAll")}
+                </Button>
+              ) : null}
+            </div>
           </div>
           {filteredGroups.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted-foreground">
@@ -228,24 +251,25 @@ export function GlobalShortcutsDrawer({
                     {group.title}
                   </h3>
                   <div className="flex flex-col">
-                    {group.items.map((item) => {
-                      const showMutedStatus =
-                        item.status !== undefined &&
-                        (item.status === "suspended" || item.status === "disabled" || item.status === "unbound");
-                      return (
+                    {group.items.map((item) =>
+                      item.appHotkeyId && item.appHotkey && item.status ? (
+                        <ShortcutBindingRow
+                          appHotkey={item.appHotkey}
+                          drawerOpen={open}
+                          id={item.appHotkeyId}
+                          key={item.id}
+                          label={item.label}
+                          onBeforeRecordStart={handleBeforeRecordStart}
+                          status={item.status}
+                        />
+                      ) : (
                         <div
                           className="flex h-7 items-center justify-between gap-2 rounded-md px-2 text-xs transition-colors hover:bg-muted/50"
-                          data-hotkey-status={item.status}
                           key={item.id}
                         >
                           <span className="min-w-0 flex-1 truncate text-foreground/90">
                             {item.label}
                           </span>
-                          {showMutedStatus && item.status ? (
-                            <Badge className="shrink-0 text-[10px]" size="sm" variant="secondary">
-                              {t(STATUS_LABEL_KEYS[item.status])}
-                            </Badge>
-                          ) : null}
                           <HotkeyChordDisplay
                             className="shrink-0 gap-0.5"
                             hotkey={item.hotkey}
@@ -253,8 +277,8 @@ export function GlobalShortcutsDrawer({
                             size="sm"
                           />
                         </div>
-                      );
-                    })}
+                      ),
+                    )}
                   </div>
                 </section>
               ))}

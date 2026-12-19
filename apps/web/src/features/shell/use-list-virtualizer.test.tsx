@@ -16,11 +16,13 @@ import { createInkadeClient, inkadeQueryKeys } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { ToastProvider } from "@inkade/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installWebDomHarness } from "../../test-utils/dom-harness.ts";
 import { makeTestTask, makeTestWorkflowState } from "../../test-utils/factories.ts";
+import { APP_HOTKEYS } from "./app-hotkeys.ts";
 import { DocumentListView } from "../library/DocumentListView.tsx";
 import { InboxView } from "../inbox/InboxView.tsx";
 import { TasksView } from "../tasks/TasksView.tsx";
@@ -79,9 +81,11 @@ function renderWithSeededQueryClient(
       <InkadeI18nProvider locale="en-US">
         <QueryClientProvider client={queryClient}>
           <ToastProvider>
-            <InkadeSdkProvider client={client}>
-              {node}
-            </InkadeSdkProvider>
+            <HotkeysProvider appHotkeys={APP_HOTKEYS} defaultOptions={{ platform: "mac" }}>
+              <InkadeSdkProvider client={client}>
+                {node}
+              </InkadeSdkProvider>
+            </HotkeysProvider>
           </ToastProvider>
         </QueryClientProvider>
       </InkadeI18nProvider>,

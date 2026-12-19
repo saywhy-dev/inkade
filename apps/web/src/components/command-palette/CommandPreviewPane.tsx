@@ -1,3 +1,4 @@
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import type { DocumentId, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { DocumentHoverPreviewCard } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -142,6 +143,7 @@ export function CommandPreviewPane({
   onSelectEntry,
 }: CommandPreviewPaneProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const formatShortcut = useShortcutDisplayFormatter();
   const isDocumentLike =
     activeEntry?.entryType === "document" ||
     (activeEntry?.entryType === "hit" && activeEntry.hit.documentId !== null);
@@ -159,11 +161,11 @@ export function CommandPreviewPane({
       {isDocumentLike && (
         <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1">
-            <Kbd>⇧⏎</Kbd>
+            <Kbd>{formatShortcut("Shift+Enter")}</Kbd>
             <span>{t("command.splitHint")}</span>
           </span>
           <span className="inline-flex items-center gap-1">
-            <Kbd>⌘⏎</Kbd>
+            <Kbd>{formatShortcut("Mod+Enter")}</Kbd>
             <span>{t("command.previewAdeHint")}</span>
           </span>
         </div>

@@ -1,3 +1,4 @@
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, CommandInput, FilterChip, InlineCallout, Kbd, resolveUserFacingError, SpaceIcon } from "@inkade/ui";
@@ -105,6 +106,7 @@ function CommandSearchModeToggle({
   onSearchModeChange,
 }: Pick<CommandSearchHeaderProps, "isCommandMode" | "searchMode" | "onSearchModeChange">): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const formatShortcut = useShortcutDisplayFormatter();
   const isSemanticMode = searchMode === "hybrid" || searchMode === "semantic";
   return (
     <div className="flex shrink-0 items-center gap-1.5">
@@ -127,7 +129,7 @@ function CommandSearchModeToggle({
               <span className="sr-only"> — {t("command.toggleSearchModeAria")}</span>
               {onSearchModeChange ? (
                 <Kbd aria-hidden="true" className="hidden h-4 min-w-0 px-1 text-[11px] text-foreground sm:inline-flex">
-                  ⌘⇧K
+                  {formatShortcut("Mod+Shift+K")}
                 </Kbd>
               ) : null}
             </>

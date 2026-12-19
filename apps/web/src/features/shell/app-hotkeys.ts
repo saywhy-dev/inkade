@@ -1,6 +1,7 @@
 import type { InkadeTranslationSchema } from "@inkade/i18n";
 import {
   defineAppHotkeys,
+  detectPlatform,
   formatForDisplay,
   resolvePlatformHotkey,
   type AppHotkeyBinding,
@@ -435,9 +436,10 @@ export function formatShortcutHintDisplay(
   platform: HotkeyPlatform | undefined,
 ): string {
   if (hotkey === "[ / ]" || hotkey === "[[") return hotkey;
+  const effectivePlatform = platform ?? detectPlatform();
   return formatForDisplay(hotkey, {
-    ...(platform ? { platform } : {}),
-    separatorToken: platform === "mac" ? "" : "+",
+    platform: effectivePlatform,
+    separatorToken: effectivePlatform === "mac" ? "" : "+",
   });
 }
 
@@ -448,14 +450,14 @@ export function formatAppHotkeyChord(
     readonly customHotkeys?: Readonly<Record<string, AppHotkeyBinding | undefined>> | undefined;
   },
 ): string {
-  const effectivePlatform = options?.platform;
+  const effectivePlatform = options?.platform ?? detectPlatform();
   if (isAppHotkeyId(id)) {
     const override = options?.customHotkeys?.[id];
     const rawBinding = override !== undefined ? override : APP_HOTKEYS[id].hotkey;
     const binding = resolvePlatformHotkey(rawBinding, effectivePlatform);
     if (!binding) return "";
     return formatForDisplay(binding, {
-      ...(effectivePlatform ? { platform: effectivePlatform } : {}),
+      platform: effectivePlatform,
       separatorToken: effectivePlatform === "mac" ? "" : "+",
     });
   }

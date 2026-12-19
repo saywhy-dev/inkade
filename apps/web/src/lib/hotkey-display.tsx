@@ -1,5 +1,6 @@
 import { KbdChordGroup } from "@inkade/ui";
 import {
+  detectPlatform,
   resolvePlatformHotkey,
   useDefaultHotkeysOptions,
   useFormatForDisplay,
@@ -21,7 +22,8 @@ export function HotkeyChordDisplay({
   readonly className?: string | undefined;
 }): React.ReactElement | null {
   const formatForDisplay = useFormatForDisplay();
-  const { platform } = useDefaultHotkeysOptions();
+  const { platform: providerPlatform } = useDefaultHotkeysOptions();
+  const platform = providerPlatform ?? detectPlatform();
   const isMac = platform === "mac";
 
   if (literal) {
@@ -50,7 +52,8 @@ export function HotkeyChordDisplay({
 
 export function useShortcutDisplayFormatter(): (hotkey: AppHotkeyBinding | undefined) => string {
   const formatForDisplay = useFormatForDisplay();
-  const { platform } = useDefaultHotkeysOptions();
+  const { platform: providerPlatform } = useDefaultHotkeysOptions();
+  const platform = providerPlatform ?? detectPlatform();
   return (hotkey) => {
     const resolved = hotkey ? resolvePlatformHotkey(hotkey, platform) : null;
     if (!resolved) return "";

@@ -73,30 +73,32 @@ describe("usePublicShareScrollTracker", () => {
       return null;
     }
     const rendered = await renderWithApp(<Probe />);
-    const baseline = renders;
+    try {
+      const baseline = renders;
 
-    setScrollY(511);
-    await act(async () => {
-      globalThis.window.dispatchEvent(new Event("scroll"));
-      await Promise.resolve();
-    });
-    setScrollY(512);
-    await act(async () => {
-      globalThis.window.dispatchEvent(new Event("scroll"));
-      await Promise.resolve();
-    });
+      setScrollY(511);
+      await act(async () => {
+        globalThis.window.dispatchEvent(new Event("scroll"));
+        await Promise.resolve();
+      });
+      setScrollY(512);
+      await act(async () => {
+        globalThis.window.dispatchEvent(new Event("scroll"));
+        await Promise.resolve();
+      });
 
-    // Still 51% — the state identity is unchanged, so React never re-renders the page.
-    expect(renders).toBe(baseline);
+      // Still 51% — the state identity is unchanged, so React never re-renders the page.
+      expect(renders).toBe(baseline);
 
-    setScrollY(600);
-    await act(async () => {
-      globalThis.window.dispatchEvent(new Event("scroll"));
-      await Promise.resolve();
-    });
-    expect(renders).toBeGreaterThan(baseline);
-
-    await rendered.unmount();
+      setScrollY(600);
+      await act(async () => {
+        globalThis.window.dispatchEvent(new Event("scroll"));
+        await Promise.resolve();
+      });
+      expect(renders).toBeGreaterThan(baseline);
+    } finally {
+      await rendered.unmount();
+    }
   });
 
   test("renders article and outline shared pages inside DocumentCanvasFrame without max-w-5xl cap", async () => {

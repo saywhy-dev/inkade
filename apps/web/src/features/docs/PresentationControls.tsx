@@ -26,7 +26,13 @@ import {
   PresentationIcon,
 } from "@inkade/ui/icons";
 import React, { useEffect } from "react";
-import { hasActivePopupMenuInDom, isImeEvent } from "../../lib/shortcuts.ts";
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
+import {
+  hasActivePopupMenuInDom,
+  isHotkeyRecorderActive,
+  isImeEvent,
+  isSuppressedBySequencePrefix,
+} from "../../lib/shortcuts.ts";
 
 export function formatPresentationSlideLabel(rawTitle: string, idx: number): string {
   const trimmedTitle = rawTitle.trim();
@@ -50,6 +56,39 @@ function renderSpeakerNotesEmptyHint(rawHint: string): React.ReactNode {
       </code>
       {rawHint.slice(idx + token.length)}
     </>
+  );
+}
+
+function shouldIgnorePresentationKey(
+  event: KeyboardEvent,
+  stageRoot: HTMLDivElement | null,
+): boolean {
+  if (
+    event.defaultPrevented ||
+    isImeEvent(event) ||
+    isHotkeyRecorderActive() ||
+    isSuppressedBySequencePrefix(event) ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    hasActivePopupMenuInDom()
+  ) {
+    return true;
+  }
+  const rawTarget = event.target;
+  const target =
+    rawTarget &&
+    typeof rawTarget === "object" &&
+    "nodeType" in rawTarget &&
+    typeof (rawTarget as { readonly nodeType?: unknown }).nodeType === "number"
+      ? (rawTarget as HTMLElement)
+      : null;
+  if (!target || !stageRoot?.contains(target)) return false;
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.isContentEditable
   );
 }
 
@@ -79,17 +118,7 @@ export function usePresentationKeyboardNavigation({
   useEffect(() => {
     if (!active || typeof window === "undefined") return;
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || isImeEvent(event) || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (hasActivePopupMenuInDom()) return;
-      const rawTarget = event.target;
-      const target =
-        rawTarget && typeof rawTarget === "object" && "nodeType" in rawTarget && typeof (rawTarget as { readonly nodeType?: unknown }).nodeType === "number"
-          ? (rawTarget as HTMLElement)
-          : null;
-      const isTargetInsideStage = Boolean(target && stageRootRef.current?.contains(target));
-      if (isTargetInsideStage && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
-        return;
-      }
+      if (shouldIgnorePresentationKey(event, stageRootRef.current)) return;
 
       if (event.key === "ArrowRight" || event.key === "PageDown") { event.preventDefault(); goNext(); return; }
       if (event.key === "ArrowLeft" || event.key === "PageUp") { event.preventDefault(); goPrev(); return; }
@@ -229,6 +258,7 @@ export function PresentationFooterControls({
   readonly onSelectSlide: (index: number) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const formatShortcut = useShortcutDisplayFormatter();
   const slideItems = slides.map((slide, idx) => ({
     value: String(idx),
     label: formatPresentationSlideLabel(slide.title, idx),
@@ -299,10 +329,10 @@ export function PresentationFooterControls({
         </div>
 
         <div className="hidden items-center gap-3 text-[11px] text-muted-foreground lg:flex">
-          <span className="inline-flex items-center gap-1"><Kbd>←</Kbd><Kbd>→</Kbd><Kbd>{t("presentation.keySpace")}</Kbd><span>{t("presentation.shortcutsHintPrevNext")}</span></span>
-          <span className="inline-flex items-center gap-1"><Kbd>N</Kbd><span>{t("presentation.shortcutsHintNotes")}</span></span>
-          <span className="inline-flex items-center gap-1"><Kbd>F</Kbd><span>{t("presentation.shortcutsHintFullscreen")}</span></span>
-          <span className="inline-flex items-center gap-1"><Kbd>Esc</Kbd><span>{t("presentation.shortcutsHintExit")}</span></span>
+          <span className="inline-flex items-center gap-1"><Kbd>{formatShortcut("ArrowLeft")}</Kbd><Kbd>{formatShortcut("ArrowRight")}</Kbd><Kbd>{t("presentation.keySpace")}</Kbd><span>{t("presentation.shortcutsHintPrevNext")}</span></span>
+          <span className="inline-flex items-center gap-1"><Kbd>{formatShortcut("N")}</Kbd><span>{t("presentation.shortcutsHintNotes")}</span></span>
+          <span className="inline-flex items-center gap-1"><Kbd>{formatShortcut("F")}</Kbd><span>{t("presentation.shortcutsHintFullscreen")}</span></span>
+          <span className="inline-flex items-center gap-1"><Kbd>{formatShortcut("Escape")}</Kbd><span>{t("presentation.shortcutsHintExit")}</span></span>
         </div>
       </div>
     </footer>

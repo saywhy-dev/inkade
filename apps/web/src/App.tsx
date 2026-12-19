@@ -4,7 +4,7 @@ import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { createInkadeSkin, InkadeSkinBoundary, ToastProvider } from "@inkade/ui";
 import { IconPackProvider } from "@inkade/ui/icons/packs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HotkeysProvider } from "@tanstack/react-hotkeys";
+import { detectPlatform, HotkeysProvider } from "@tanstack/react-hotkeys";
 import { RouterProvider } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -24,6 +24,8 @@ import { router } from "./router.tsx";
 import { createWebRouterContext } from "./router/router-context.ts";
 
 initInkadeI18n();
+
+const DEFAULT_HOTKEYS_OPTIONS = { platform: detectPlatform() } as const;
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -80,6 +82,7 @@ export function App(): React.ReactElement {
                   <HotkeysProvider
                     appHotkeys={APP_HOTKEYS}
                     customHotkeys={customHotkeys}
+                    defaultOptions={DEFAULT_HOTKEYS_OPTIONS}
                     onCustomHotkeysChange={setCustomHotkeys}
                   >
                     <RouterProvider context={routerContext} router={router} />

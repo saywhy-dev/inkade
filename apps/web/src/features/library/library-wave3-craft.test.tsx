@@ -797,7 +797,10 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
       );
     }
 
-    rendered = await renderWithApp(<SelectionAndFlexProbe />, { container: harness.container });
+    rendered = await renderWithApp(<SelectionAndFlexProbe />, {
+      container: harness.container,
+      hotkeyScopes: ["shell", "workspace", "view:library"],
+    });
     const rows = Array.from(harness.container.querySelectorAll<HTMLTableRowElement>("tbody tr[data-doc-id]"));
     expect(rows.map((r) => r.getAttribute("data-doc-id"))).toEqual([
       "doc_vis_c",
@@ -808,7 +811,7 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
     // Keyboard navigation follows the table's visual order (c -> a -> b), not filteredDocs.
     const fireKey = async (key: string): Promise<void> => {
       await act(async () => {
-        window.dispatchEvent(
+        document.body.dispatchEvent(
           new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
         );
         await Promise.resolve();

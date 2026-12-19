@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Kbd, InlineCallout, Menu, MenuItem, MenuPopup, MenuTrigger, SpaceIcon } from "@inkade/ui";
 import { AlertTriangleIcon, FolderMoveIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 
 export function InboxMoveToSpaceMenu({
   doc,
@@ -18,6 +19,7 @@ export function InboxMoveToSpaceMenu({
   readonly onMoveToSpace: (doc: DocumentSummary, spaceId: SpaceId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const formatShortcut = useShortcutDisplayFormatter();
   return (
     <Menu onOpenChange={onMoveMenuOpenChange} open={moveMenuOpen}>
       <MenuTrigger
@@ -32,7 +34,7 @@ export function InboxMoveToSpaceMenu({
       >
         <FolderMoveIcon />
         <span className="hidden 2xl:inline">{t("inbox.moveToSpace")}</span>
-        <Kbd className="hidden 2xl:inline-flex">M</Kbd>
+        <Kbd className="hidden 2xl:inline-flex">{formatShortcut("M")}</Kbd>
       </MenuTrigger>
       <MenuPopup align="start">
         {targetSpaces.map((s, idx) => (

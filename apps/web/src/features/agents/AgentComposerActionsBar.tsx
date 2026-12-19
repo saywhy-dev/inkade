@@ -13,6 +13,7 @@ import {
 import { AtSignIcon, SendIcon, SlashIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
+import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type { ComposerDocumentOption, ComposerTemplateOption } from "./AgentComposerPanel.tsx";
 
@@ -142,6 +143,7 @@ export function AgentComposerActionsBar({
   onSubmit,
 }: AgentComposerActionsBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const formatShortcut = useShortcutDisplayFormatter();
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false);
 
@@ -188,7 +190,7 @@ export function AgentComposerActionsBar({
       >
         <SendIcon className="size-3.5" />
         <span>{t("agentControl.dispatchThreadCta")}</span>
-        <Kbd>⌘⏎</Kbd>
+        <Kbd>{formatShortcut("Mod+Enter")}</Kbd>
       </Button>
     </div>
   );
