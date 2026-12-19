@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core";
 import { isSqlitePlainRecord, parseJsonUnknown } from "../sqlite/tx.ts";
 import type {
   SqliteBatchStatement,
@@ -121,6 +122,12 @@ export interface WorkerRpcPortLike {
 }
 
 export type WorkerRequestMessage =
+  | {
+      readonly id: number;
+      readonly kind: "prewarm";
+      readonly syncWasmUrl?: string | undefined;
+      readonly locateSyncWasm?: ((file: string) => string) | undefined;
+    }
   | { readonly id: number; readonly kind: "open"; readonly options: BrowserSqliteOpenOptions }
   | { readonly id: number; readonly kind: "exec"; readonly sql: string; readonly txId?: string | undefined }
   | {
@@ -175,6 +182,140 @@ export interface SerializedRpcError {
 export type WorkerResponseMessage =
   | { readonly id: number; readonly ok: true; readonly result: unknown }
   | { readonly id: number; readonly ok: false; readonly error: SerializedRpcError };
+
+export interface WorkerPrewarmResult {
+  readonly prewarmed: boolean;
+  readonly wasmKind: "sync";
+}
+
+export interface SyncWasmPrewarmCache {
+  syncWasmUrl: string | null;
+  modulePromise: Promise<WebAssembly.Module> | null;
+}
+
+export function createSyncWasmPrewarmCache(): SyncWasmPrewarmCache {
+  return { syncWasmUrl: null, modulePromise: null };
+}
+
+export function resolveWasmLocateFile(
+  explicitLocate: ((file: string) => string) | undefined,
+  wasmUrl: string | undefined,
+): ((file: string) => string) | undefined {
+  if (explicitLocate) return explicitLocate;
+  if (!wasmUrl) return undefined;
+  return (file: string) => (file.endsWith(".wasm") ? wasmUrl : file);
+}
+
+const defaultSyncWasmPrewarmCache = createSyncWasmPrewarmCache();
+
+async function compileSyncWasmModule(
+  syncWasmUrl: string,
+  compileSyncWasm?: (url: string) => Promise<WebAssembly.Module>,
+): Promise<WebAssembly.Module> {
+  if (compileSyncWasm) return compileSyncWasm(syncWasmUrl);
+  const response = await fetch(syncWasmUrl, { credentials: "same-origin" });
+  if (!response.ok) {
+    throw new Error(`Failed fetching sync wa-sqlite.wasm (${response.status} ${response.statusText})`);
+  }
+  const canStream =
+    typeof WebAssembly.compileStreaming === "function" &&
+    (response.headers.get("content-type")?.includes("application/wasm") ?? false);
+  if (canStream) {
+    try {
+      return await WebAssembly.compileStreaming(response.clone());
+    } catch (streamingErr) {
+      ignoreExpectedError(streamingErr, "unsupported_platform");
+    }
+  }
+  return WebAssembly.compile(await response.arrayBuffer());
+}
+
+/**
+ * Compiles and caches sync `wa-sqlite.wasm` without probing or opening OPFS/IDB.
+ * Never prewarms `wa-sqlite-async.wasm`; evicts the cache immediately on failure.
+ */
+export async function prewarmSyncWaSqliteWasm(
+  options?: Pick<BrowserSqliteOpenOptions, "syncWasmUrl" | "locateSyncWasm">,
+  deps?: {
+    readonly compileSyncWasm?: ((syncWasmUrl: string) => Promise<WebAssembly.Module>) | undefined;
+    readonly syncWasmCache?: SyncWasmPrewarmCache | undefined;
+  },
+): Promise<WorkerPrewarmResult> {
+  const resolvedUrl =
+    resolveWasmLocateFile(options?.locateSyncWasm, options?.syncWasmUrl)?.("wa-sqlite.wasm") ?? null;
+  if (!resolvedUrl && !deps?.compileSyncWasm) return { prewarmed: false, wasmKind: "sync" };
+  const cacheKey = resolvedUrl ?? "wa-sqlite.wasm";
+  const cache = deps?.syncWasmCache ?? defaultSyncWasmPrewarmCache;
+  if (cache.modulePromise !== null && cache.syncWasmUrl === cacheKey) {
+    await cache.modulePromise;
+    return { prewarmed: true, wasmKind: "sync" };
+  }
+  const pending = compileSyncWasmModule(cacheKey, deps?.compileSyncWasm);
+  cache.syncWasmUrl = cacheKey;
+  cache.modulePromise = pending;
+  try {
+    await pending;
+    return { prewarmed: true, wasmKind: "sync" };
+  } catch (err) {
+    if (cache.modulePromise === pending) {
+      cache.syncWasmUrl = null;
+      cache.modulePromise = null;
+    }
+    throw err;
+  }
+}
+
+export function takePrewarmedSyncWasm(
+  cache: SyncWasmPrewarmCache | undefined,
+  requestedUrl: string | null,
+): Promise<WebAssembly.Module> | null {
+  const activeCache = cache ?? defaultSyncWasmPrewarmCache;
+  const pending = activeCache.modulePromise;
+  const cachedUrl = activeCache.syncWasmUrl;
+  if (!pending) return null;
+  activeCache.syncWasmUrl = null;
+  activeCache.modulePromise = null;
+  if (requestedUrl !== null && cachedUrl !== null && cachedUrl !== requestedUrl) return null;
+  return pending;
+}
+
+export async function instantiateSyncWaSqliteModule(
+  factory: (config?: Record<string, unknown>) => Promise<unknown>,
+  locateFile: ((file: string) => string) | undefined,
+  prewarmedModule: WebAssembly.Module | null,
+  assertModule: (mod: unknown, label: "sync" | "async") => object,
+): Promise<object> {
+  const baseConfig = locateFile ? { locateFile } : undefined;
+  if (!prewarmedModule) return assertModule(await factory(baseConfig), "sync");
+  let settled = false;
+  let rejectInstantiate!: (err: unknown) => void;
+  const instantiateFailed = new Promise<never>((_resolve, reject) => {
+    rejectInstantiate = reject;
+  });
+  const moduleConfig = {
+    ...(baseConfig ?? {}),
+    instantiateWasm(
+      imports: WebAssembly.Imports,
+      successCallback: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void,
+    ) {
+      void WebAssembly.instantiate(prewarmedModule, imports).then(
+        (instance) => successCallback(instance, prewarmedModule),
+        (err) => {
+          if (!settled) rejectInstantiate(err);
+        },
+      );
+      return {};
+    },
+  };
+  try {
+    return assertModule(await Promise.race([factory(moduleConfig), instantiateFailed]), "sync");
+  } catch (err) {
+    ignoreExpectedError(err, "optimistic_secondary");
+    return assertModule(await factory(baseConfig), "sync");
+  } finally {
+    settled = true;
+  }
+}
 
 export type WorkerSqlStatementResult = SqliteStatementResult;
 export type WorkerIntegrityResult = SqliteIntegrityCheckResult;

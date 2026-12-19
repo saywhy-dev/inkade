@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
@@ -12,7 +13,7 @@ import {
 } from "@inkade/ui";
 import { skipToken, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import type React from "react";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useEmbedConfig } from "../lib/embed-config.ts";
 import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
 import { formatSyncLifecycleError } from "../lib/sync-runtime/web-session-fence.ts";
@@ -206,7 +207,64 @@ function useAuthGateState(
     resolvedWhoamiData,
     effectiveOfflineSnapshot,
     reverifyOnlineSession,
+    isNavigatorOffline,
   };
+}
+
+function useSyncSqliteWorkerPrewarm(params: {
+  readonly desktopReady: boolean;
+  readonly exchangingTicket: boolean;
+  readonly isNavigatorOffline: boolean;
+  readonly fetchStatus: "fetching" | "paused" | "idle";
+  readonly shouldDispose: boolean;
+}): void {
+  const { desktopReady, exchangingTicket, isNavigatorOffline, fetchStatus, shouldDispose } = params;
+  const prewarmRequestedRef = useRef(false);
+  const prewarmEpochRef = useRef(0);
+  const prewarmModuleRef = useRef<typeof import("../lib/sync-runtime/worker-prewarm.ts") | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (shouldDispose) {
+      prewarmEpochRef.current += 1;
+      prewarmRequestedRef.current = false;
+      prewarmModuleRef.current?.disposePrewarmedSyncSqliteWorker();
+      return;
+    }
+    const shouldPrewarm =
+      desktopReady && !exchangingTicket && !isNavigatorOffline && fetchStatus === "fetching";
+    if (!shouldPrewarm || prewarmRequestedRef.current) {
+      return;
+    }
+    prewarmRequestedRef.current = true;
+    const epoch = ++prewarmEpochRef.current;
+    void import("../lib/sync-runtime/worker-prewarm.ts")
+      .then((mod) => {
+        prewarmModuleRef.current = mod;
+        if (prewarmEpochRef.current !== epoch) {
+          if (!prewarmRequestedRef.current) {
+            mod.disposePrewarmedSyncSqliteWorker();
+          }
+          return;
+        }
+        mod.prewarmSyncSqliteWorker();
+      })
+      .catch((err: unknown) => {
+        ignoreExpectedError(err, "network_offline");
+        if (prewarmEpochRef.current === epoch) {
+          prewarmRequestedRef.current = false;
+        }
+      });
+  }, [desktopReady, exchangingTicket, fetchStatus, isNavigatorOffline, shouldDispose]);
+
+  useEffect(() => {
+    return () => {
+      prewarmEpochRef.current += 1;
+      prewarmRequestedRef.current = false;
+      prewarmModuleRef.current?.disposePrewarmedSyncSqliteWorker();
+    };
+  }, []);
 }
 
 export function AuthGate({
@@ -235,12 +293,26 @@ export function AuthGate({
     resolvedWhoamiData,
     effectiveOfflineSnapshot,
     reverifyOnlineSession,
+    isNavigatorOffline,
   } = useAuthGateState(
     isTauriDesktop,
     desktopGate.kind === "ready",
     embedConfig.embed,
     exchangingTicket,
   );
+  const prewarmBootData = sessionBootQuery.data;
+  useSyncSqliteWorkerPrewarm({
+    desktopReady: desktopGate.kind === "ready",
+    exchangingTicket,
+    isNavigatorOffline,
+    fetchStatus: sessionBootQuery.fetchStatus,
+    shouldDispose:
+      desktopGate.kind === "needs_onboarding" ||
+      sessionBootQuery.isError ||
+      derivedBootAuthError !== undefined ||
+      (prewarmBootData !== undefined &&
+        (!prewarmBootData.authenticated || !prewarmBootData.bootstrap.initialized)),
+  });
 
   if (desktopGate.kind === "checking") return <AuthLoadingSkeleton />;
   if (desktopGate.kind === "needs_onboarding") {

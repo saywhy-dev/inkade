@@ -221,9 +221,15 @@ export function createWebSqliteBackendHandle(args: {
         if (options.workerPortFactory) {
           port = options.workerPortFactory();
         } else {
-          const spawned = spawnSyncSqliteWorkerPort(namespace);
-          port = spawned.port;
-          terminateWorker = spawned.terminate;
+          const warm = options.consumePrewarmedWorker?.() ?? null;
+          if (warm) {
+            port = warm.port;
+            terminateWorker = warm.terminate;
+          } else {
+            const spawned = spawnSyncSqliteWorkerPort(namespace);
+            port = spawned.port;
+            terminateWorker = spawned.terminate;
+          }
         }
         workerExecutor = new BrowserSqliteExecutor({
           port,

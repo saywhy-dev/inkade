@@ -57,6 +57,10 @@ import {
   SESSION_HINT_COOKIE_NAME,
   writeCachedSessionSnapshot,
 } from "../lib/session-snapshot.ts";
+import {
+  consumePrewarmedSyncSqliteWorker,
+  disposePrewarmedSyncSqliteWorker,
+} from "../lib/sync-runtime/worker-prewarm.ts";
 import { AuthGate } from "./AuthGate.tsx";
 import { useOptionalAuthRetryOnline } from "./auth/AuthGateSupport.tsx";
 import {
@@ -1598,6 +1602,158 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       expect(harness.container.querySelector('[data-testid="auth-skeleton-sidebar"]')).toBeNull();
     } finally {
       await siteApp.unmount();
+    }
+  });
+
+  it("prewarms sync SQLite worker strictly when online, desktop ready, not exchanging tickets, and fetching sessionBoot; disposes on auth failure, revocation, and onboarding", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const spawned: Array<{ readonly posted: unknown[]; terminateCount: number }> = [];
+    const origWorkerDesc = Object.getOwnPropertyDescriptor(harness.window, "Worker");
+    const origGlobalWorkerDesc = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+    const origOnLineDesc = Object.getOwnPropertyDescriptor(harness.window.navigator, "onLine");
+    const origGlobalOnLineDesc = Object.getOwnPropertyDescriptor(globalThis.navigator, "onLine");
+    class MockWorker {
+      onmessage: ((event: { readonly data: unknown }) => void) | null = null;
+      private readonly record: { readonly posted: unknown[]; terminateCount: number };
+      constructor() {
+        this.record = { posted: [], terminateCount: 0 };
+        spawned.push(this.record);
+      }
+      postMessage(msg: unknown) {
+        this.record.posted.push(msg);
+      }
+      terminate() {
+        this.record.terminateCount += 1;
+      }
+    }
+    Object.defineProperty(harness.window, "Worker", { configurable: true, writable: true, value: MockWorker });
+    Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: MockWorker });
+
+    const setOnline = (online: boolean) => {
+      Object.defineProperty(harness!.window.navigator, "onLine", {
+        configurable: true,
+        get: () => online,
+      });
+      if (globalThis.navigator !== harness!.window.navigator) {
+        Object.defineProperty(globalThis.navigator, "onLine", {
+          configurable: true,
+          get: () => online,
+        });
+      }
+    };
+
+    try {
+      // 1. Offline cold start must NOT spawn/prewarm a worker.
+      setOnline(false);
+      const offlineClient = createTestInkadeClient();
+      offlineClient.bootstrap.sessionBoot = () => new Promise(() => {});
+      const offlineMount = await renderWithApp(
+        <AuthGate>
+          <div>App</div>
+        </AuthGate>,
+        { container: harness.container, client: offlineClient, queryClient: createTestQueryClient() },
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(spawned).toHaveLength(0);
+      await offlineMount.unmount();
+
+      // 2. Embed ticket exchange must NOT prewarm until exchange settles.
+      setOnline(true);
+      disposePrewarmedSyncSqliteWorker();
+      const prevUrl = harness.window.location.href;
+      harness.window.history.replaceState(null, "", "http://localhost/?embed=1&embedTicket=tkt_gate_1");
+      globalThis.fetch = Object.assign(() => new Promise<Response>(() => {}), {
+        preconnect: origFetch.preconnect,
+      });
+      resetInkadeClient();
+      const ticketMount = await renderWithApp(
+        <AuthGate>
+          <div>App</div>
+        </AuthGate>,
+        { container: harness.container, client: createTestInkadeClient(), queryClient: createTestQueryClient() },
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(spawned).toHaveLength(0);
+      await ticketMount.unmount();
+      harness.window.history.replaceState(null, "", prevUrl);
+
+      // 3. Authenticated online cold boot spawns once during fetch and keeps handle for WebSyncProvider.
+      disposePrewarmedSyncSqliteWorker();
+      let resolveBoot!: (res: SessionBootResponse) => void;
+      const authClient = createTestInkadeClient();
+      authClient.bootstrap.sessionBoot = () =>
+        new Promise<SessionBootResponse>((resolve) => {
+          resolveBoot = resolve;
+        });
+      const authMount = await renderWithApp(
+        <AuthGate>
+          <div data-testid="app-ready">Ready</div>
+        </AuthGate>,
+        { container: harness.container, client: authClient, queryClient: createTestQueryClient() },
+      );
+      await waitForCondition(() => spawned.length === 1 && spawned[0]!.posted.length === 1, {
+        label: "prewarm worker spawned while sessionBoot is fetching",
+      });
+      expect(spawned[0]!.posted).toEqual([{ id: 0, kind: "prewarm" }]);
+      expect(spawned[0]!.terminateCount).toBe(0);
+
+      const whoami = makeValidCachedWhoami({ userId: "usr_prewarm_ok" });
+      setSessionHintForWhoami(whoami);
+      await act(async () => {
+        resolveBoot(makeSessionBootOk(whoami));
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-ready"]') !== null,
+        { label: "authenticated workspace rendered" },
+      );
+      expect(spawned[0]!.terminateCount).toBe(0);
+      expect(consumePrewarmedSyncSqliteWorker()).not.toBeNull();
+      await authMount.unmount();
+
+      // 4. Auth failure (unauthenticated), revocation (token_revoked), and onboarding (!initialized) terminate immediately.
+      const terminateCases: readonly SessionBootResponse[] = [
+        makeSessionBootUnauth("unauthenticated"),
+        makeSessionBootUnauth("token_revoked"),
+        makeSessionBootUnauth("unauthenticated", { initialized: false, hasUsers: false }),
+      ];
+      for (const bootResult of terminateCases) {
+        disposePrewarmedSyncSqliteWorker();
+        const beforeCount = spawned.length;
+        let resolveCase!: (res: SessionBootResponse) => void;
+        const caseClient = createTestInkadeClient();
+        caseClient.bootstrap.sessionBoot = () =>
+          new Promise<SessionBootResponse>((resolve) => {
+            resolveCase = resolve;
+          });
+        const caseMount = await renderWithApp(
+          <AuthGate>
+            <div>Never</div>
+          </AuthGate>,
+          { container: harness.container, client: caseClient, queryClient: createTestQueryClient() },
+        );
+        await waitForCondition(() => spawned.length === beforeCount + 1, {
+          label: `prewarm spawned for ${bootResult.authStatus}`,
+        });
+        await act(async () => {
+          resolveCase(bootResult);
+          await Promise.resolve();
+        });
+        await waitForCondition(() => spawned[beforeCount]!.terminateCount >= 1, {
+          label: `prewarm terminated for ${bootResult.authStatus}`,
+        });
+        await caseMount.unmount();
+      }
+    } finally {
+      disposePrewarmedSyncSqliteWorker();
+      if (origWorkerDesc) Object.defineProperty(harness.window, "Worker", origWorkerDesc);
+      else Reflect.deleteProperty(harness.window, "Worker");
+      if (origGlobalWorkerDesc) Object.defineProperty(globalThis, "Worker", origGlobalWorkerDesc);
+      else Reflect.deleteProperty(globalThis, "Worker");
+      if (origOnLineDesc) Object.defineProperty(harness.window.navigator, "onLine", origOnLineDesc);
+      else Reflect.deleteProperty(harness.window.navigator, "onLine");
+      if (origGlobalOnLineDesc) Object.defineProperty(globalThis.navigator, "onLine", origGlobalOnLineDesc);
+      else Reflect.deleteProperty(globalThis.navigator, "onLine");
     }
   });
 });

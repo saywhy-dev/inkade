@@ -8,6 +8,7 @@ import {
   DEFAULT_BUNDLE_BUDGET,
   FORBIDDEN_INITIAL_CHUNKS,
   FORBIDDEN_INITIAL_CSS_CHUNKS,
+  FORBIDDEN_INITIAL_JS_CONTENT_PATTERNS,
   FORBIDDEN_PRECACHE_PATTERNS,
   type InitialAssetRefs,
   type MeasuredAssetEntry,
@@ -20,6 +21,7 @@ export {
   type BundleBudgetConfig,
   DEFAULT_BUNDLE_BUDGET,
   FORBIDDEN_INITIAL_CHUNKS,
+  FORBIDDEN_INITIAL_JS_CONTENT_PATTERNS,
   FORBIDDEN_PRECACHE_PATTERNS,
   type InitialAssetRefs,
   type MeasuredAssetEntry,
@@ -261,6 +263,15 @@ export function auditWebBundleBudget(
     for (const advisory of ADVISORY_INITIAL_CHUNKS) {
       if (rel.includes(advisory)) {
         warnings.push(`Interactive feature chunk eagerly loaded in initial closure (${rel} matches ${advisory}); verify this is intentional.`);
+      }
+    }
+    const chunkSource = readFileSync(join(resolvedDist, rel), "utf8");
+    for (const pattern of FORBIDDEN_INITIAL_JS_CONTENT_PATTERNS) {
+      const match = pattern.exec(chunkSource);
+      if (match) {
+        violations.push(
+          `Forbidden WASM/VFS runtime marker leaked into initial JS chunk (${rel} matched ${pattern.source}: "${match[0]}").`,
+        );
       }
     }
   }
