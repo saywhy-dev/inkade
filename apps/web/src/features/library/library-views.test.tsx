@@ -553,7 +553,7 @@ describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive
       ).toHaveLength(1);
       const outerScrollRoot = scrollRoots[0];
       expect(outerScrollRoot?.getAttribute("data-lock-axis")).toBe("x");
-      expect(outerScrollRoot?.getAttribute("data-scrollbar-gutter")).toBe("stable");
+      expect(outerScrollRoot?.getAttribute("data-scrollbar-gutter")).toBe("auto");
       const contentContainer = fullWidthWrapper.querySelector<HTMLElement>(
         '[data-slot="library-list-content-container"]',
       );

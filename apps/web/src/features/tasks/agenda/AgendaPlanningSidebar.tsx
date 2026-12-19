@@ -169,13 +169,13 @@ export function AgendaPlanningSidebar({
       </PaneHeader>
       {dragActive ? (
         <p
-          className="shrink-0 border-b border-primary/30 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary"
+          className="shrink-0 border-b border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary"
           data-agenda-unschedule-hint=""
         >
           {t("tasks.agendaUnscheduleDropHint")}
         </p>
       ) : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <AgendaMiniMonth
           activeDate={activeDate}
           busyDates={busyDates}

@@ -414,7 +414,9 @@ describe("Wave 2A container surface, geometry, menu alignment, and CSS token upg
     expect(html).toContain('data-inkade-surface="standalone"');
     expect(html).toContain('data-inkade-surface="embedded"');
     expect(html).toContain("border-0");
-    expect(html).toContain("[scrollbar-gutter:stable]");
+    expect(html).not.toContain("[scrollbar-gutter:stable]");
+    expect(html).toContain('data-slot="board-lane-body"');
+    expect(html).toContain('data-scrollbar-gutter="auto"');
     expect(html).toContain("--cui-card-padding-block");
     expect(html).toContain("[&amp;&gt;*]:shrink-0");
     expect(html).toContain("Card 25");

@@ -1,4 +1,7 @@
 @layer components {
+  [data-skin="xp"] {
+    --cui-scroll-area-scrollbar-size: 17px;
+  }
   [data-skin="xp"]
     :where(
       [data-control-family="scroll-area"][data-slot="root"],
@@ -12,6 +15,25 @@
     --cui-scroll-area-corner-background: var(--secondary);
     --cui-scroll-area-scrollbar-size: 17px;
     --cui-scroll-area-button-foreground: var(--xp-glyph);
+  }
+  [data-skin="xp"]
+    :where(
+      [data-control-family="scroll-area"][data-slot="root"]:not([data-scrollbar-gutter="stable"]):has(
+        > [data-slot="scrollbar"][data-orientation="vertical"][data-has-overflow-y]
+      )
+    ) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  [data-skin="xp"]
+    :where(
+      [data-control-family="scroll-area"][data-slot="root"]:not([data-scrollbar-gutter="stable"]):has(
+        > [data-slot="scrollbar"][data-orientation="vertical"][data-has-overflow-y]
+      )
+    )::before {
+    content: "";
+    grid-area: 1 / 2;
+    inline-size: var(--cui-scroll-area-scrollbar-size);
+    pointer-events: none;
   }
   [data-skin="xp"] :where([data-control-family="scroll-area"][data-slot="scrollbar"][data-orientation="vertical"]) {
     --cui-scroll-area-button-background-image: var(--xp-scroll);

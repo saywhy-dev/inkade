@@ -56,9 +56,10 @@
 }
 
 @layer components {
-  /* Same-layer L2 default pill radius so every custom skin overrides cleanly inside @layer components. */
+  /* Same-layer L2 defaults so every custom skin overrides cleanly inside @layer components. */
   :where(:root, [data-skin]) {
     --pill-radius: var(--radius-control);
+    --cui-scroll-area-scrollbar-size: 0.375rem;
   }
 
   /* Activate all 8 --badge-*-border tokens + primary --primary on default filled badges without touching background. */

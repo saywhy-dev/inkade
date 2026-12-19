@@ -315,15 +315,18 @@ export function LibraryStudioContentPane({
         <ScrollArea
           className="min-h-0 flex-1"
           lockAxis={viewMode === "table" ? undefined : "x"}
-          scrollbarGutter={viewMode === "table" ? "auto" : undefined}
+          scrollbarGutter="auto"
           scrollFade
           viewportClassName={viewMode === "table" ? "inkade-scroll-fade-x overflow-x-auto scroll-px-3" : undefined}
           viewportRef={studioScrollRef}
         >
           <div
             className={cn(
-              "w-full px-4 py-3 pb-6 sm:px-6 sm:py-4 md:pb-4",
-              selectedDocs.length > 0 && "pb-20 md:pb-20",
+              "w-full px-4 sm:px-6",
+              viewMode === "table"
+                ? "pt-3 pb-[calc(1rem+var(--inkade-scroll-gutter))] sm:pt-4 sm:pb-[calc(1rem+var(--inkade-scroll-gutter))]"
+                : "py-3 pb-6 sm:py-4 md:pb-4",
+              selectedDocs.length > 0 && "pb-20 sm:pb-20 md:pb-20",
               resolveWidthContainerClass(
                 viewMode === "grid"
                   ? { kind: "single-column", canvasWidth }

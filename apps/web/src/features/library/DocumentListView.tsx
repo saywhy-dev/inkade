@@ -188,7 +188,6 @@ function LibraryMainSurface({
           })}
           listScrollRef={listScrollRef}
           scrollToDocIdRef={scrollToDocIdRef}
-          scrollbarGutter="stable"
           state={state}
         />
       </div>

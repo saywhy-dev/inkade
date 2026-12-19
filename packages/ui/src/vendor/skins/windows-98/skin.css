@@ -28,6 +28,7 @@
 @layer components {
   [data-skin="windows-98"] {
     --pill-radius: 0px;
+    --cui-scroll-area-scrollbar-size: 16px;
   }
 
   [data-skin="windows-98"]
@@ -344,6 +345,25 @@
     --cui-scroll-area-thumb-background: var(--win98-face);
     --cui-scroll-area-corner-background: var(--secondary);
     --cui-scroll-area-scrollbar-size: 16px;
+  }
+  [data-skin="windows-98"]
+    :where(
+      [data-control-family="scroll-area"][data-slot="root"]:not([data-scrollbar-gutter="stable"]):has(
+        > [data-slot="scrollbar"][data-orientation="vertical"][data-has-overflow-y]
+      )
+    ) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  [data-skin="windows-98"]
+    :where(
+      [data-control-family="scroll-area"][data-slot="root"]:not([data-scrollbar-gutter="stable"]):has(
+        > [data-slot="scrollbar"][data-orientation="vertical"][data-has-overflow-y]
+      )
+    )::before {
+    content: "";
+    grid-area: 1 / 2;
+    inline-size: var(--cui-scroll-area-scrollbar-size);
+    pointer-events: none;
   }
   [data-skin="windows-98"] :where([data-control-family="scroll-area"][data-slot="scrollbar"]) {
     background: var(--secondary);

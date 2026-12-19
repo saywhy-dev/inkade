@@ -4,7 +4,7 @@ import {
   type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Card, Checkbox, cn, SegmentedControl, SegmentedControlItem, StatusDot } from "@inkade/ui";
+import { Badge, Card, Checkbox, cn, ScrollArea, SegmentedControl, SegmentedControlItem, StatusDot } from "@inkade/ui";
 import { InboxIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -53,7 +53,7 @@ function AgendaCapacityMeter({
     [plannedMin, workHoursEnd, workHoursStart],
   );
   return (
-    <div className="flex shrink-0 flex-col gap-1 px-2 pt-2" data-testid="agenda-capacity-meter">
+    <div className="flex shrink-0 flex-col gap-1 px-2.5 pt-2" data-testid="agenda-capacity-meter">
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <span className="truncate">{t("tasks.agendaCapacityLabelTitle")}</span>
         <span className="shrink-0 tabular-nums text-foreground">
@@ -235,7 +235,7 @@ export function AgendaBacklogSection({
         workHoursEnd={workHoursEnd}
         workHoursStart={workHoursStart}
       />
-      <div className="shrink-0 px-2 pt-2">
+      <div className="shrink-0 px-2.5 pt-2">
         <SegmentedControl className="w-full" size="sm">
           {BUCKETS.map((item) => (
             <SegmentedControlItem
@@ -250,9 +250,12 @@ export function AgendaBacklogSection({
           ))}
         </SegmentedControl>
       </div>
-      <div
-        className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pt-2 pb-1 [scrollbar-gutter:stable]"
+      <ScrollArea
+        className="min-h-[120px] flex-1"
+        contentClassName="flex flex-col gap-1.5 px-2.5 pt-2 pb-1 [&>*]:shrink-0"
         data-testid="agenda-backlog-list"
+        lockAxis="x"
+        scrollbarGutter="auto"
       >
         {visibleTasks.length === 0 ? (
           <p className="py-6 text-center text-[11px] text-muted-foreground">
@@ -272,9 +275,9 @@ export function AgendaBacklogSection({
             />
           ))
         )}
-      </div>
+      </ScrollArea>
       {!readonly && onQuickAdd ? (
-        <div className="shrink-0 border-t border-[var(--inkade-divider)] p-2">
+        <div className="shrink-0 border-t border-[var(--inkade-divider)] px-2.5 py-2">
           <TaskComposer
             contextDefaults={{ scheduledDate: null, scheduledSlot: null }}
             onSubmit={(payload) =>
@@ -293,7 +296,7 @@ export function AgendaBacklogSection({
           />
         </div>
       ) : null}
-      <div className="flex shrink-0 items-center gap-1 border-t border-[var(--inkade-divider)] px-2 py-1 text-[11px] text-muted-foreground">
+      <div className="flex shrink-0 items-center gap-1 border-t border-[var(--inkade-divider)] px-2.5 py-1 text-[11px] text-muted-foreground">
         <InboxIcon className="size-3" />
         {t("tasks.agendaDropHint")}
       </div>

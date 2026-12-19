@@ -51,9 +51,18 @@ async function assertOverlayContrast(loc: Locator, skin: string, fixedLight: boo
 
 async function assertLaneMetrics(body: Locator, sel: string, minH: number) {
   const m = await body.evaluate((el, s) => {
-    const cards = Array.from(el.querySelectorAll<HTMLElement>(s));
-    el.scrollTop = 240;
-    return { minH: Math.min(...cards.map((c) => c.getBoundingClientRect().height)), badShrink: cards.filter((c) => getComputedStyle(c).flexShrink !== "0").length, scrollH: el.scrollHeight, clientH: el.clientHeight, scrollTop: el.scrollTop };
+    const viewport = el.matches("[data-scroll-area-viewport]")
+      ? el
+      : (el.querySelector<HTMLElement>("[data-scroll-area-viewport]") ?? el);
+    const cards = Array.from(viewport.querySelectorAll<HTMLElement>(s));
+    viewport.scrollTop = 240;
+    return {
+      minH: Math.min(...cards.map((c) => c.getBoundingClientRect().height)),
+      badShrink: cards.filter((c) => getComputedStyle(c).flexShrink !== "0").length,
+      scrollH: viewport.scrollHeight,
+      clientH: viewport.clientHeight,
+      scrollTop: viewport.scrollTop,
+    };
   }, sel);
   expect(m.minH).toBeGreaterThanOrEqual(minH);
   expect(m.badShrink).toBe(0);
@@ -140,12 +149,12 @@ test.describe("Web Fullstack Craft & Wiring Invariants (W4)", () => {
 
     await go(page, "/tasks");
     await page.getByRole("button", { name: "看板", exact: true }).click();
-    const todayLane = page.getByTestId("tasks-board-view").locator('[data-board-column="schedule:today"] [data-slot="board-lane-body"]');
+    const todayLane = page.getByTestId("tasks-board-view").locator('[data-board-column="schedule:today"] [data-slot="board-lane-body"] [data-scroll-area-viewport]');
     await expect.poll(() => todayLane.locator('[data-slot="task-item-card"]').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(25);
     await assertLaneMetrics(todayLane, '[data-slot="task-item-card"]', 36);
 
     await go(page, "/library?view=board");
-    const libLane = page.locator(`[data-testid="board-column-${spaceId}"] [data-slot="board-lane-body"]`);
+    const libLane = page.locator(`[data-testid="board-column-${spaceId}"] [data-slot="board-lane-body"] [data-scroll-area-viewport]`);
     await expect.poll(() => libLane.locator('[data-testid^="board-card-"]').count(), { timeout: 15_000 }).toBe(25);
     await assertLaneMetrics(libLane, '[data-testid^="board-card-"]', 40);
   });

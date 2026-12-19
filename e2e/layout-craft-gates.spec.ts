@@ -6,7 +6,7 @@ import {
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
-import { expectZeroHorizontalOverflow, waitForTwoFrames } from "./helpers/ui.ts";
+import { expectZeroHorizontalOverflow, selectSkin, waitForTwoFrames } from "./helpers/ui.ts";
 
 test.describe("V8 UX Craft Architecture & Layout Gates", () => {
   test("single <=48px topbar, 228px sidebar, mutual-exclusive right rail, quiet tasks, zero overflow & embed fallback", async ({
@@ -1633,6 +1633,173 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       );
       await apiJson(request, "DELETE", `/api/v1/documents/${targetDocId}?hard=true`).catch(
         () => undefined,
+      );
+    }
+  });
+
+  test("Wave 2 scroll container gates: cross-skin --inkade-scroll-gutter/scrollbar widths, 600px Agenda rail alignment, and populated BoardLane right edges", async ({
+    page,
+    request,
+    seeder,
+  }) => {
+    test.setTimeout(90_000);
+    const suffix = uniqueSuffix("w2scroll");
+    const today = getTodayLocalDate();
+    const createdTaskIds: string[] = [];
+
+    try {
+      const backlogCreated = await Promise.all(
+        Array.from({ length: 20 }, (_, i) =>
+          apiJson<{ task: { id: string } }>(request, "POST", "/api/v1/tasks", {
+            data: {
+              spaceId: "spc_daily",
+              title: `W2Backlog-${i}-${suffix}`,
+              parseQuickSyntax: false,
+            },
+          }),
+        ),
+      );
+      for (const res of backlogCreated) {
+        expect(res.status).toBe(201);
+        createdTaskIds.push(res.body.task.id);
+        seeder.trackTask(res.body.task.id);
+      }
+
+      const todayCreated = await Promise.all(
+        Array.from({ length: 20 }, (_, i) =>
+          apiJson<{ task: { id: string } }>(request, "POST", "/api/v1/tasks", {
+            data: {
+              spaceId: "spc_daily",
+              title: `W2Today-${i}-${suffix}`,
+              scheduledDate: today,
+              parseQuickSyntax: false,
+            },
+          }),
+        ),
+      );
+      for (const res of todayCreated) {
+        expect(res.status).toBe(201);
+        createdTaskIds.push(res.body.task.id);
+        seeder.trackTask(res.body.task.id);
+      }
+
+      const skinExpectations = [
+        { skin: "inkade", expectedGutterPx: 8, expectedScrollbarPx: 6, isRetro: false },
+        { skin: "windows-98", expectedGutterPx: 18, expectedScrollbarPx: 16, isRetro: true },
+        { skin: "xp", expectedGutterPx: 19, expectedScrollbarPx: 17, isRetro: true },
+      ] as const;
+
+      for (const { skin, expectedGutterPx, expectedScrollbarPx, isRetro } of skinExpectations) {
+        await page.setViewportSize({ width: 1280, height: 600 });
+        await page.goto("/settings/appearance");
+        await selectSkin(page, skin);
+
+        await page.goto("/tasks?view=agenda");
+        const rail = page.getByTestId("agenda-anytime-rail");
+        await expect(rail).toBeVisible();
+        await waitForTwoFrames(page);
+
+        const metrics = await page.evaluate(() => {
+          const skinEl = document.querySelector<HTMLElement>("[data-skin]");
+          const railEl = document.querySelector<HTMLElement>('[data-testid="agenda-anytime-rail"]');
+          const backlogRoot = document.querySelector<HTMLElement>('[data-testid="agenda-backlog-list"]');
+          const backlogVp = backlogRoot?.querySelector<HTMLElement>("[data-scroll-area-viewport]");
+          const scrollbar = backlogRoot?.querySelector<HTMLElement>(
+            '[data-slot="scrollbar"][data-orientation="vertical"]',
+          );
+          const miniMonth = railEl?.querySelector<HTMLElement>('[data-testid="agenda-mini-month"]');
+          const meterTrack = railEl
+            ?.querySelector<HTMLElement>('[data-testid="agenda-capacity-meter"] [data-agenda-capacity-bar]')
+            ?.parentElement;
+          const seg = railEl?.querySelector<HTMLElement>('[data-slot="segmented-control"]');
+          const firstRow = backlogVp?.querySelector<HTMLElement>("[data-fc-task-id]");
+          const scrollerCount = railEl
+            ? Array.from(railEl.querySelectorAll<HTMLElement>("*")).filter((node) => {
+                const cs = getComputedStyle(node);
+                return (
+                  (cs.overflowY === "auto" || cs.overflowY === "scroll") &&
+                  node.scrollHeight > node.clientHeight + 1
+                );
+              }).length
+            : 0;
+          const probe = document.createElement("div");
+          probe.style.width = "var(--inkade-scroll-gutter)";
+          probe.style.position = "absolute";
+          probe.style.visibility = "hidden";
+          (skinEl ?? document.body).appendChild(probe);
+          const gutterPx = probe.getBoundingClientRect().width;
+          probe.remove();
+
+          return {
+            gutterPx,
+            scrollbarWidth: scrollbar ? scrollbar.getBoundingClientRect().width : null,
+            scrollbarLeft: scrollbar ? scrollbar.getBoundingClientRect().left : null,
+            miniMonthHeight: miniMonth ? miniMonth.getBoundingClientRect().height : 0,
+            scrollerCount,
+            viewportOverflows: backlogVp ? backlogVp.scrollHeight > backlogVp.clientHeight : false,
+            meterRight: meterTrack ? meterTrack.getBoundingClientRect().right : 0,
+            segRight: seg ? seg.getBoundingClientRect().right : 0,
+            rowRight: firstRow ? firstRow.getBoundingClientRect().right : 0,
+            gutterAttr: backlogRoot?.getAttribute("data-scrollbar-gutter") ?? null,
+          };
+        });
+
+        expect(metrics.gutterAttr, `${skin} backlog scrollbarGutter`).toBe("auto");
+        expect(Math.abs(metrics.gutterPx - expectedGutterPx), `${skin} --inkade-scroll-gutter`).toBeLessThanOrEqual(0.5);
+        expect(metrics.viewportOverflows, `${skin} 600px backlog must overflow`).toBe(true);
+        expect(metrics.scrollbarWidth, `${skin} vertical scrollbar width`).not.toBeNull();
+        expect(Math.abs((metrics.scrollbarWidth ?? 0) - expectedScrollbarPx), `${skin} scrollbar width`).toBeLessThanOrEqual(0.5);
+        expect(metrics.miniMonthHeight, `${skin} AgendaMiniMonth uncollapsed on 600px`).toBeGreaterThanOrEqual(160);
+        expect(metrics.scrollerCount, `${skin} single vertical scroller in Agenda rail`).toBe(1);
+
+        if (isRetro && metrics.scrollbarLeft !== null) {
+          expect(metrics.rowRight, `${skin} retro spacer prevents row/scrollbar overlap`).toBeLessThanOrEqual(
+            metrics.scrollbarLeft + 1,
+          );
+        } else {
+          // Under overlay modern skin, Agenda content aligns tightly to the shared 10px rail inset.
+          expect(Math.abs(metrics.meterRight - metrics.segRight), `${skin} meter vs seg right edge`).toBeLessThanOrEqual(1);
+          expect(Math.abs(metrics.rowRight - metrics.segRight), `${skin} row vs seg right edge`).toBeLessThanOrEqual(1);
+        }
+      }
+
+      // Restore inkade and verify populated BoardLane header/card/footer right-edge alignment (<= 1px)
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/settings/appearance");
+      await selectSkin(page, "inkade");
+
+      await page.goto("/tasks");
+      await page.getByTestId("tasks-header").getByRole("button", { name: "看板", exact: true }).click();
+      const todayLane = page
+        .getByTestId("tasks-board-view")
+        .locator('[data-board-column="schedule:today"]')
+        .first();
+      await expect(todayLane).toBeVisible();
+      await expect
+        .poll(() => todayLane.locator('[data-slot="task-item-card"]').count(), { timeout: 15_000 })
+        .toBeGreaterThanOrEqual(20);
+      await waitForTwoFrames(page);
+
+      const laneAlign = await todayLane.evaluate((lane) => {
+        const headerCount = lane.querySelector<HTMLElement>('[data-slot="board-lane-count"]');
+        const firstCard = lane.querySelector<HTMLElement>('[data-slot="task-item-card"]');
+        const footerBtn = lane.querySelector<HTMLElement>('[data-slot="board-lane-footer"] button');
+        return {
+          headerRight: headerCount ? headerCount.getBoundingClientRect().right : null,
+          cardRight: firstCard ? firstCard.getBoundingClientRect().right : null,
+          footerRight: footerBtn ? footerBtn.getBoundingClientRect().right : null,
+        };
+      });
+      expect(laneAlign.headerRight).not.toBeNull();
+      expect(laneAlign.cardRight).not.toBeNull();
+      expect(laneAlign.footerRight).not.toBeNull();
+      expect(Math.abs((laneAlign.headerRight ?? 0) - (laneAlign.cardRight ?? 0))).toBeLessThanOrEqual(1);
+      expect(Math.abs((laneAlign.footerRight ?? 0) - (laneAlign.cardRight ?? 0))).toBeLessThanOrEqual(1);
+    } finally {
+      await page.goto("/settings/appearance").catch(() => undefined);
+      await selectSkin(page, "inkade").catch(() => undefined);
+      await Promise.all(
+        createdTaskIds.map((id) => apiJson(request, "DELETE", `/api/v1/tasks/${id}?hard=true`).catch(() => undefined)),
       );
     }
   });

@@ -139,7 +139,7 @@ export function AgendaMiniMonth({
   };
 
   return (
-    <section className="flex flex-col gap-1 px-2 py-2" data-testid="agenda-mini-month">
+    <section className="flex shrink-0 flex-col gap-1 px-2.5 py-2" data-testid="agenda-mini-month">
       <div className="flex items-center justify-between gap-1">
         <span className="truncate text-[11px] font-semibold text-foreground">{monthLabel}</span>
         <div className="flex shrink-0 items-center">

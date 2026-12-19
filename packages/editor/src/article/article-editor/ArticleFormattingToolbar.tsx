@@ -11,6 +11,7 @@ import {
   Popover,
   PopoverPopup,
   PopoverTrigger,
+  ScrollArea,
   Separator,
   Toolbar,
 } from "@inkade/ui";
@@ -205,7 +206,12 @@ export function ArticleFormattingToolbar({
             size="sm"
             value={wikilinkFilter}
           />
-          <div className="max-h-48 overflow-y-auto [scrollbar-gutter:stable]">
+          <ScrollArea
+            className="max-h-48"
+            lockAxis="x"
+            scrollbarGutter="auto"
+            viewportClassName="max-h-48"
+          >
             {filteredDocs.length === 0 ? (
               <span className="block px-2 py-2 text-xs text-muted-foreground">
                 {t("editor.noMatchingDocs")}
@@ -232,7 +238,7 @@ export function ArticleFormattingToolbar({
                 ))}
               </GlideHighlight>
             )}
-          </div>
+          </ScrollArea>
         </PopoverPopup>
       </Popover>
 

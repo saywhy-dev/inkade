@@ -180,13 +180,16 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     initInkadeI18n("en-US");
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     if (activeRoot) {
-      act(() => {
+      await act(async () => {
+        await Promise.resolve();
         activeRoot!.unmount();
+        await Promise.resolve();
       });
       activeRoot = null;
     }
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     rafCallbacks.clear();
     activeDom?.window.close();
     activeDom = null;

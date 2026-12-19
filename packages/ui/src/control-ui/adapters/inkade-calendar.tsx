@@ -397,7 +397,13 @@ export function TimePicker({
             ) : null}
           </div>
 
-          <ScrollArea className="max-h-48" lockAxis="x" overscrollContain viewportClassName="pr-1">
+          <ScrollArea
+            className="max-h-48"
+            lockAxis="x"
+            overscrollContain
+            scrollbarGutter="auto"
+            viewportClassName="max-h-48 pr-2"
+          >
             <div className="grid grid-cols-3 gap-1">
               {slots.map((slot) => {
                 const isSelected = slot === value;

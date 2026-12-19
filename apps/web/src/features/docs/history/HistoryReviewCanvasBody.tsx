@@ -2,7 +2,7 @@ import type { DocumentRevision, RevisionDiffResult } from "@inkade/core";
 import { DiffViewer, InlineTrackChangesViewer } from "@inkade/editor/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, InlineCallout, ScrollArea, Skeleton } from "@inkade/ui";
+import { Badge, Button, InlineCallout, Skeleton } from "@inkade/ui";
 import { RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 
@@ -38,7 +38,7 @@ function RevisionSnapshotView({
   const { t } = useInkadeTranslation();
   return (
     <div
-      className="flex h-full w-full min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-xl border bg-card text-card-foreground"
+      className="flex w-full flex-col gap-2 rounded-xl border bg-card text-card-foreground"
       data-slot="revision-snapshot"
       data-snapshot-version={version}
     >
@@ -56,11 +56,9 @@ function RevisionSnapshotView({
       <p className="px-3 pt-2 text-[11px] text-muted-foreground">
         {t("diff.firstVersionSnapshotDesc")}
       </p>
-      <ScrollArea className="min-h-0 flex-1" contentClassName="px-4 pb-4" lockAxis="x" scrollbarGutter="auto">
-        <div className="inkade-prose max-w-none">
-          <InkadeRichText markdown={markdown} />
-        </div>
-      </ScrollArea>
+      <div className="inkade-prose max-w-none px-4 pb-4">
+        <InkadeRichText markdown={markdown} />
+      </div>
     </div>
   );
 }
