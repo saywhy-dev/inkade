@@ -96,7 +96,7 @@ export function DeadlinePropertyPill({
         )}
         <span className="font-mono tabular-nums">{label}</span>
       </PopoverTrigger>
-      <PopoverPopup align="start" className="w-auto" sideOffset={6} viewportClassName="p-3">
+      <PopoverPopup align="start" className="w-auto p-3" density="flush" sideOffset={6}>
         <div className="flex flex-col gap-2.5" data-slot="inkade-date-picker-popup">
           <Calendar
             className="p-0"

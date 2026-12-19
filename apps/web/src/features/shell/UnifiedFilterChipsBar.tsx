@@ -135,7 +135,7 @@ export function UnifiedFilterChipsBarView({
             >
               <PlusIcon className="size-3.5" />
             </PopoverTrigger>
-            <PopoverPopup align="start" className="w-64" sideOffset={4} viewportClassName="p-1.5">
+            <PopoverPopup align="start" className="w-64 p-1.5" density="flush" sideOffset={4}>
               {addOpen ? renderAddPopoverContent(() => setAddOpen(false)) : null}
             </PopoverPopup>
           </Popover>

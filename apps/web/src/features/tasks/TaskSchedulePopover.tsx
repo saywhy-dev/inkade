@@ -324,9 +324,9 @@ export function TaskSchedulePopover({
       <PopoverTrigger render={trigger ?? defaultTrigger} />
       <PopoverPopup
         align={align}
-        className="w-80"
+        className="flex w-80 flex-col gap-2.5 p-3"
+        density="flush"
         onClick={(e) => e.stopPropagation()}
-        viewportClassName="gap-2.5 p-3"
       >
         {open ? (
           <>

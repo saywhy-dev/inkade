@@ -217,7 +217,7 @@ export function SidebarCustomizePopover(
       >
         <SlidersHorizontalIcon />
       </PopoverTrigger>
-      <PopoverPopup align="start" className="w-76" side="top" viewportClassName="p-3">
+      <PopoverPopup align="start" className="w-76 p-3" density="flush" side="top">
         <SidebarCustomizePanel {...props} />
       </PopoverPopup>
     </Popover>

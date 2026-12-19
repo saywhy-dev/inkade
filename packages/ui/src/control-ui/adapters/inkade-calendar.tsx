@@ -217,7 +217,7 @@ export function DatePicker({
         value={value}
       />
 
-      <PopoverPopup align={align} className="w-auto" sideOffset={6} viewportClassName="p-3">
+      <PopoverPopup align={align} className="w-auto p-3" density="flush" sideOffset={6}>
         <div className="flex flex-col gap-2.5" data-slot="inkade-date-picker-popup">
           <Calendar
             className="p-0"
@@ -361,7 +361,7 @@ export function TimePicker({
         value={value}
       />
 
-      <PopoverPopup align={align} className="w-60" sideOffset={6} viewportClassName="p-2.5">
+      <PopoverPopup align={align} className="w-60 p-2.5" density="flush" sideOffset={6}>
         <div className="flex flex-col gap-2" data-slot="inkade-time-picker-popup">
           <div className="flex items-center gap-1.5">
             <Input

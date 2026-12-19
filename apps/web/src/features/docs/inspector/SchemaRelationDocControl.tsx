@@ -59,7 +59,7 @@ export function SchemaRelationDocControl({
             </Button>
           }
         />
-        <PopoverPopup align="end" className="w-64" viewportClassName="p-2">
+        <PopoverPopup align="end" className="w-64" density="compact">
           <div className="flex flex-col gap-1.5">
             <Input
               onChange={(e) => setRelationQuery(e.target.value)}

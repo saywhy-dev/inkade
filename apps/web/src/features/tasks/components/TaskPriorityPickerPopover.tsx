@@ -109,10 +109,10 @@ export function TaskPriorityPickerPopover({
       </PopoverAnchor>
       <PopoverPopup
         align="start"
-        className="w-56"
+        className="w-56 p-1.5"
+        density="flush"
         onClick={(e) => e.stopPropagation()}
         sideOffset={6}
-        viewportClassName="p-1.5"
       >
         <SelectPopoverList
           activeIndex={highlightedIndex}

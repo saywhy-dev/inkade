@@ -67,7 +67,7 @@ export function CalloutNodeView({
               <span className="sr-only">{t("editor.calloutSwitchKindAria")}</span>
               <ChevronDownIcon className="size-3 opacity-0 transition-opacity group-hover/callout-kind:opacity-75 group-focus-visible/callout-kind:opacity-75 pointer-coarse:opacity-75 [@media(hover:none)]:opacity-75" />
             </PopoverTrigger>
-            <PopoverPopup align="start" className="w-44" viewportClassName="p-1">
+            <PopoverPopup align="start" className="w-44 p-1" density="flush">
               <SelectPopoverList
                 onSelect={(opt) => {
                   updateAttributes({ kind: opt.value });

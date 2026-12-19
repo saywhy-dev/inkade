@@ -157,9 +157,9 @@ export function InboxHandoffMenu({
       </PopoverTrigger>
       <PopoverPopup
         align="end"
-        className="w-80"
+        className="w-80 space-y-3 p-3"
         data-testid="inbox-handoff-popover"
-        viewportClassName="space-y-3 p-3"
+        density="flush"
       >
         <div className="space-y-2">
           <p className="text-[11px] font-medium text-muted-foreground">

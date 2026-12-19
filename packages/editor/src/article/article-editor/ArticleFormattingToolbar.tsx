@@ -198,7 +198,7 @@ export function ArticleFormattingToolbar({
           <Link2Icon />
           {t("editor.insertWikilink")}
         </PopoverTrigger>
-        <PopoverPopup align="start" className="w-72" viewportClassName="gap-2 p-2.5">
+        <PopoverPopup align="start" className="flex w-72 flex-col gap-2 p-2.5" density="flush">
           <Input
             autoFocus
             onChange={(e) => onWikilinkFilterChange(e.target.value)}

@@ -62,7 +62,7 @@ function ComposerTemplatesPopover({
           </Button>
         }
       />
-      <PopoverPopup align="start" className="w-64" viewportClassName="p-1.5">
+      <PopoverPopup align="start" className="w-64 p-1.5" density="flush">
         <SelectPopoverList
           onSelect={(opt) => {
             const tpl = templates.find((item) => item.id === opt.value);
@@ -105,7 +105,7 @@ function ComposerMentionsPopover({
           </Button>
         }
       />
-      <PopoverPopup align="start" className="w-72" viewportClassName="p-1.5">
+      <PopoverPopup align="start" className="w-72 p-1.5" density="flush">
         <SelectPopoverList
           emptyLabel={t("agentControl.noMatchingDocs")}
           maxHeightClassName="max-h-56"

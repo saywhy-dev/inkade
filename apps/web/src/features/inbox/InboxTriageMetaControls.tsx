@@ -63,7 +63,7 @@ function InboxSnoozePopover({
         <ClockIcon />
         <span>{t("inbox.snoozeAction")}</span>
       </PopoverTrigger>
-      <PopoverPopup align="start" className="w-64" viewportClassName="p-2.5">
+      <PopoverPopup align="start" className="flex w-64 flex-col p-2.5" density="flush">
         <p className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
           {t("inbox.snoozePresetsLabel")}
         </p>

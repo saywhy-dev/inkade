@@ -66,7 +66,7 @@ export function PriorityPropertyPill({
             : t(getTaskPriorityLabelKey(priorityDraft, true))}
         </span>
       </PopoverTrigger>
-      <PopoverPopup align="start" className="w-40" viewportClassName="gap-0.5 p-1.5">
+      <PopoverPopup align="start" className="flex w-40 flex-col gap-0.5 p-1.5" density="flush">
         <TaskPriorityButtonsList
           disabled={readonly}
           layout="list"
@@ -117,7 +117,7 @@ export function RecurrencePropertyPill({
         <RepeatIcon className="size-3.5 text-muted-foreground" />
         <span className="max-w-28 truncate">{recurrenceSummary || t("tasks.recurrenceLabel")}</span>
       </PopoverTrigger>
-      <PopoverPopup align="start" className="w-64" viewportClassName="gap-2 p-2.5">
+      <PopoverPopup align="start" className="flex w-64 flex-col gap-2 p-2.5" density="flush">
         <TaskRecurrenceSelector
           allowCustom
           disabled={readonly}

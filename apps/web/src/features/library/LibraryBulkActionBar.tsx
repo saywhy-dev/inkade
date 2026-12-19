@@ -90,7 +90,7 @@ function BulkAddTagPopover({
         <TagIcon className="size-3.5" />
         <span>{t("library.bulkAddTag")}</span>
       </PopoverTrigger>
-      <PopoverPopup align="center" className="w-60" side="top" viewportClassName="p-2.5">
+      <PopoverPopup align="center" className="w-60 p-2.5" density="flush" side="top">
         <div className="flex flex-col gap-2">
           <TagChipsInput
             onChange={onBulkTagDraftChange}

@@ -350,7 +350,7 @@ export function UnifiedFilterTrigger({
         <span className={compact ? "hidden sm:inline" : undefined}>{t("common.filterTriggerLabel")}</span>
         {activeCount > 0 ? <span className="font-mono text-[11px] tabular-nums">{activeCount}</span> : null}
       </PopoverTrigger>
-      <PopoverPopup align="end" className="w-64" sideOffset={4} viewportClassName="p-1.5">
+      <PopoverPopup align="end" className="w-64 p-1.5" density="flush" sideOffset={4}>
         {open ? (
           <FilterBuilderPopoverContent
             dimensions={dimensions}

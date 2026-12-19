@@ -97,7 +97,7 @@ export function DailyDateNavPopover({
           <DailyHeaderDateTitle activeDate={activeDate} locale={locale} />
           <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
         </PopoverTrigger>
-        <PopoverPopup align="start" className="w-[320px]" viewportClassName="gap-3 p-3.5">
+        <PopoverPopup align="start" className="flex w-[320px] flex-col gap-3 p-3.5" density="flush">
           <DailyInlineWeekStrip
             activeDate={activeDate}
             onSelectDate={(selectedDate) => {

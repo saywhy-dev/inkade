@@ -109,7 +109,7 @@ function OnboardingSidebarCompact({
               <ChevronRightIcon className="size-3" />
             </span>
           </PopoverTrigger>
-          <PopoverPopup align="start" className="w-80" side="right" viewportClassName="p-3">
+          <PopoverPopup align="start" className="w-80 p-3" density="flush" side="right">
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
