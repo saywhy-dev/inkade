@@ -92,10 +92,11 @@ A0.2 的 [release:gate](../scripts/check-release-gate.ts) 直接读取 §2–3 �
 | A4c–d | A4a/b 后分入口收敛 strict schema、Base64 和写入不变量，再做导出/导入规模闭环。Import ZIP 五类 manifest 保留逐项诊断，不把部分导入说成完整恢复 |
 | A5 / A6 | A4b 后依次落地搜索有界、单次解析与有界 Worker；两者修改同一索引路径时串行。若引入异步可见性，C1 的正确性部分先随 A6 交付 |
 | B1 → B2 | 统一授权 loader、错误类别和投影，之后统一 REST/MCP/Sync/Import/jobs 阶段；MCP 先 parse 再提取审计/SSE 目标，JSON-RPC 保持标准码；删除重复校验前覆盖内部调用方 |
+| B2.5 | B2 之后、B9 之前，独立交付“类型收窄 + 子集收敛 + 领域字面量清零”。B2.5a 将声明为 `string` / `number` 的领域字段收窄为从 core 派生的类型；B2.5b 将 core 外重复定义的领域值子集（如 `["outline", "article"].includes(...)`）收敛为 core 唯一的常量子集或判定函数；B2.5c 将生产代码中对 core 领域枚举值的比较、`switch` 的 `case` 和 `includes` 数组全部改为引用 core 派生的常量对象，不再裸写字面量。三片按包分批，每片不超过 40–60 个生产文件。用户明确接受代码变长，以换取可读性与可追溯性。详见 §5 |
 | B3 | **已前移 A4a**，此编号只做隔离全链路验收，不再实现第二套入口 |
 | B4 / B5 | B1 后收敛规范化、数据库精确查找、scopeHash 与历史碰撞处理；内核守护树和 revision 不变量，DB 查询参数去重。编辑器往返独立交付 |
 | B6 / B7 / B8 | A1 后推广 deadline；A5/B1 后交付搜索分页、统一查询、列表 DTO、计数及 SDK；A2/A3 后推广用户文案和诊断。B8 只收口展示和审计遗漏，不承接未修的 P1 |
-| B9a–e | B1/B2、A2/A3、B7 契约稳定后，先本地 codec 和版本分离，再冻结 wire，最后迁移与切换；详见 §5。发布前连同当前版本调用方一起验收 |
+| B9a–e | B1/B2、B2.5、A2/A3、B7 契约稳定后，先本地 codec 和版本分离，再冻结 wire，最后迁移与切换；详见 §5。发布前连同当前版本调用方一起验收 |
 | C0 → C1/C2 | 先补测，按热点做内存、索引调度和端侧优化。A 已交付的可靠队列不另建一套 |
 | C3 | 先查 core 子入口依赖、SDK 根导入与构建图，按收益决定物理包；承接其余本地边界和 SDK 去 Zod，不再承担 B9 的迁移前置 |
 | D1 → D2 | 按 §8 分领域偿还，先语义后机械；最终收紧棘轮、整合 release:gate 和 CI，更新架构四视图、开发与卫生规范、AGENTS 指针、Desktop 离线 ADR；门户只保留一份执行状态 |
@@ -129,6 +130,16 @@ B9 只有一次对外协议切换，但有五个可复核边界：
 5. **B9e** 在单一候选中切换并验收，严格读取、清除临时迁移路径，不留双写桥；失败时停止放行并保留恢复证据。首次对外发布前明确今后协议升级、离线设备、备份与恢复政策，不把未发布期零兼容自动延续给外部用户。
 
 **I10 行为门禁。** 见 §1–3、§6。修复前先证明测试能拦住旧行为，修复后断言持久结果、失败语义和无旁路。避免用源文件字符串或回调触发代替用户结果。
+
+### B2.5 设计决定
+
+- **单一来源。** 每个领域值集合只在 core 定义一次。用同一个 helper（如 `defineLiteralSet([...] as const)`）派生值数组、按名访问的常量对象、TS 字面量联合类型、类型守卫和 `z.enum`，禁止为同一集合手写多份常量对象或守卫。DB 的 `text(col, { enum })` 继续引用 core，值定义方向保持 core → db。
+- **清零范围。** 只查 core 领域枚举集合中的值，包括文档类型、实体类型、Sync 操作名、状态、信任层级和关系类型等。不查 `typeof x === "string"` 等 JS 运行时类型判断、core 定义集合本身的字面量、i18n key、CSS 类名、HTTP 方法、外部协议或第三方 API 的开放字符串。暂不强制测试代码，触及的测试可同步迁移。
+- **wire 不变。** 只改引用方式，不改任何字符串的实际值。Sync 协议、数据库数据与 `release:gate` 行为保持不变；B9 以后协议值变更只需在 core 改一处。
+- **穷尽检查。** core 提供唯一的 `assertNever`。封闭联合的 `switch` 启用 typescript-eslint 的 `switch-exhaustiveness-check`；外部开放字符串沿用 B2 约定，不添加会抛错的 `default`。
+- **守护。** 新增 ESLint 规则 `inkade-arch/no-domain-literal`。在上述范围内，core 定义文件之外的比较、`case` 或 `includes` 数组中出现与 core 领域集合相同的字符串字面量即报错，直接提示应引用的常量名。生产代码命中数纳入只降不升的棘轮，B2.5c 结束时为 0。
+- **实施。** 用 TypeScript 类型检查器扫描并编写 codemod，不做文本替换。左侧已是窄类型的比较只需机械替换常量引用；左侧仍为 `string` 的先由 B2.5a 人工判断并收窄。codemod 先在仓外 dry-run，验证幂等，再逐包复核 diff、执行 typecheck。机械部分优先交给 Helium 子线程。禁止改名、包装函数或拆分表达式逃避计数；无法收窄的开放字符串逐项登记原因，不得静默豁免。
+- **验收。** 扫描报告中“左侧为 `string` 的领域比较”为 0，或每处均已登记原因；core 之外重复领域子集为 0；生产代码 `no-domain-literal` 命中为 0；封闭联合的 `switch` 全部通过穷尽检查。typecheck、全仓 lint 和 test 均通过，`release:gate` 各项状态与切片前一致、无退化。
 
 ## 6. 性能合同与证据强度
 
@@ -171,7 +182,7 @@ C0 补测长文键入、大纲折叠、副本水合、长会话留存、列表�
 | W3-2a0 / a0b / a1a / a1b | B9b–e 本地版本、测试常量、类型和 wire 同一候选切换；W3-2a2 的 nextCursor 归 B7，其余归 D1 |
 | W3-2b1 / b2 / b3 / c1–c3 | B9：ADE 绑定、评论/产物、wake、事件、outbox、push/pull 判别及三组存储迁移；Outbox 与 A2 同源 |
 | W3-3a–d / 3e / W3-4 | D1 分域从 schema 派生 PATCH；B2 MCP action 判别联合保持顶层扁平；B5 DB options、ObjectsListQuery、SyncChangeRecordInput |
-| W3-5a / 5b / 6 | B9 收敛 Sync 操作判别；W3-6 低收益包装不做 |
+| W3-5a / 5b / 6 | 原始类型偏执、字面量散落、重复子集改由 B2.5 承接；B9 收敛 Sync 操作判别；W3-6 低收益包装不做 |
 | 4a–d / 4f–g | D1 分领域处理 fallback、catch、断言、Record/Partial、脚本与夹具；错误映射以 B1 为准，规则按原因预算前置评审，不加静默例外 |
 | 4e | A1 Mobile flush、A2 引擎诊断、A3 pending-create、D1 Clipper interval；逐项证明拒绝、取消和重试语义 |
 | 5 | D1 只做已定位的时间注入、互斥状态、派生 effect 和弱断言试点；重叠文件由状态机接管，不重复改写 |
@@ -179,7 +190,7 @@ C0 补测长文键入、大纲折叠、副本水合、长会话留存、列表�
 
 D1 按风险和触碰频率排队。危险断言、静默丢写、重复契约与失效权限判断必须消除；展示默认值和合法 PATCH 语义保留。既定零目标和硬棘轮不能通过换名字、无意义包装、放宽阈值或删旧增新抵消。若机械改写不等价，停片登记，不宣告清零。每片列明删除的旧职责、新增接口、正反例和剩余项。
 
-**明确延后**：全域 effect/boolean、SDK 全量注入时间、wake/ask 遥测、全量 void/no-misused-promises、弱断言/重复 fixture/计时与 mock、Math.random、原始类型和命名、DB nullable/EAV 独立排队。`key={index}` 实例归 D1，多态结果归 B9，紧急草稿安全归 A3。每片启动前重测存量，不能拿审计快照当当前事实。
+**明确延后**：全域 effect/boolean、SDK 全量注入时间、wake/ask 遥测、全量 void/no-misused-promises、弱断言/重复 fixture/计时与 mock、Math.random、命名、DB nullable/EAV 独立排队。`key={index}` 实例归 D1，多态结果归 B9，紧急草稿安全归 A3。每片启动前重测存量，不能拿审计快照当当前事实。
 
 ## 9. 施工和停止纪律
 
