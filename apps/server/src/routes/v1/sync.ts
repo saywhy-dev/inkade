@@ -70,7 +70,8 @@ export function registerSyncRoutes(
       const principal = c.get("principal");
       assertNonEmptyWritePrincipal(principal, "upload sync blob chunks");
 
-      const { sha256, index } = c.req.valid("param");
+      const { sha256: rawSha256, index } = c.req.valid("param");
+      const sha256 = rawSha256.toLowerCase();
       const rawTotal =
         c.req.query("totalChunks") ?? c.req.header("x-inkade-total-chunks") ?? "1";
       const totalChunks = Number.parseInt(rawTotal, 10);
@@ -83,12 +84,14 @@ export function registerSyncRoutes(
       // buffered past the chunk limit before `putChunk` validates it.
       const bytes = await readRequestBytesWithLimit(c.req.raw, SYNC_BLOB_CHUNK_MAX_BYTES);
       const result = await services.syncBlobStore.putChunk(
-        principal.workspaceId,
-        sha256,
+        {
+          workspaceId: principal.workspaceId,
+          actorKey: resolvePrincipalActorKey(principal),
+          sha256,
+        },
         index,
         totalChunks,
         bytes,
-        { principalKey: resolvePrincipalActorKey(principal) },
       );
       return contractJson(
         c,

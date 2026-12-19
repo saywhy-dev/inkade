@@ -147,14 +147,11 @@ export function purgeDocumentWithinTxOp(
     for (let i = 0; i < candidateIds.length; i += ORPHAN_CANDIDATE_CHUNK_SIZE) {
       const chunk = candidateIds.slice(i, i + ORPHAN_CANDIDATE_CHUNK_SIZE);
       const reclaimed = await deps.kernel.blob.reclaimOrphanCandidates(workspaceId, nowIso, chunk);
-      const reclaimedAttachments = reclaimed.reclaimed !== undefined ? reclaimed.reclaimed : reclaimed;
-      for (const attachment of reclaimedAttachments) {
+      for (const attachment of reclaimed.reclaimed) {
         await deps.kernel.searchRag.deleteFtsByEntityKeyPrefix(`att:${attachment.id}:`);
       }
-      if (reclaimed.releasableStorageKeys !== undefined) {
-        for (const storageKey of reclaimed.releasableStorageKeys) {
-          releasableStorageKeys.add(storageKey);
-        }
+      for (const storageKey of reclaimed.releasableStorageKeys) {
+        releasableStorageKeys.add(storageKey);
       }
     }
 

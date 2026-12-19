@@ -7,4 +7,10 @@ export {
   type SyncPullServiceDeps,
 } from "./sync-pull-service.ts";
 export { SyncPushService, type SyncPushServiceDeps } from "./sync-push-service.ts";
-export type { SyncBlobReader, SyncBlobStager } from "./types.ts";
+export type {
+  PreparedSyncBlobRead,
+  SyncBlobGenerationReceipt,
+  SyncBlobKey,
+  SyncBlobReader,
+  SyncBlobStager,
+} from "./types.ts";

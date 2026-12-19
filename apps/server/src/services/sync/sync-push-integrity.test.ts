@@ -16,6 +16,7 @@ registerAutoCleanup();
 
 const noopBlobReader: SyncBlobReader = {
   readAssembledUtf8: () => Promise.resolve(null),
+  releaseAssembledBlob: () => Promise.resolve(false),
 };
 
 async function setupHarness() {

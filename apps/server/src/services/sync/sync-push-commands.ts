@@ -38,13 +38,21 @@ import {
   type PendingClientAlias,
   type SyncGroupPrepareContext,
 } from "./sync-push-inline-refs.ts";
+import {
+  preflightStagedDocumentOp,
+  recordPendingDocumentLifecycleState,
+  recordPendingDocumentPatchState,
+  recordPendingDocumentUpsertState,
+} from "./sync-push-staged-auth.ts";
+import { resolvePrincipalActorKey } from "../scope-guard.ts";
 import type { PreparedInlineBlobRefs } from "../inline-blob-refs.ts";
+import type { SyncBlobGenerationReceipt, SyncBlobKey } from "./types.ts";
 
 /** Post-commit effects stay local to this execution, never in the wire result or replay ledger. */
 export interface SyncPushMutationOutcome {
   readonly result: SyncPushMutationResult;
   readonly mutated: boolean;
-  readonly consumedBlobSha256?: string;
+  readonly consumedBlobReceipt?: SyncBlobGenerationReceipt;
 }
 
 /** Position of a mutation inside an atomic `groupId` batch. */
@@ -224,47 +232,132 @@ function remapPreparedInlineRefs(
   return copied ?? inlineRefs;
 }
 
+type StagedDocumentOp =
+  | Extract<SyncMutationOp, { op: "object.upsert"; entityType: "document" }>
+  | Extract<SyncMutationOp, { op: "prose.patch" }>;
+
+function extractStagedDocumentOp(
+  op: SyncMutationOp,
+): { readonly op: StagedDocumentOp; readonly rawSha256: string | undefined } | null {
+  if (op.op === "object.upsert" && op.entityType === "document") {
+    return { op, rawSha256: op.payload.contentBlobSha256 };
+  }
+  if (op.op === "prose.patch") {
+    return { op, rawSha256: op.contentBlobSha256 };
+  }
+  return null;
+}
+
 async function resolvePreparedStagedBody(
   runtime: SyncPushCommandRuntime,
   principal: Principal,
   input: SyncMutationCommandInput,
   op: SyncMutationOp,
 ): Promise<PreparedStagedBody> {
-  const sha256 =
-    op.op === "object.upsert" && op.entityType === "document"
-      ? op.payload.contentBlobSha256
-      : op.op === "prose.patch"
-        ? op.contentBlobSha256
-        : undefined;
-  if (!sha256) return NO_PREPARED_STAGED_BODY;
+  const extracted = extractStagedDocumentOp(op);
+  if (!extracted) return NO_PREPARED_STAGED_BODY;
+  const stagedOp = extracted.op;
+  const rawSha256 = extracted.rawSha256;
+  if (!rawSha256) {
+    if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+      const preflight = await preflightStagedDocumentOp(
+        runtime.deps.kernel,
+        principal,
+        stagedOp,
+        input.groupContext,
+      );
+      await recordPendingDocumentUpsertState(
+        runtime.deps.kernel,
+        principal,
+        stagedOp,
+        preflight,
+        NO_PREPARED_STAGED_BODY,
+        input.groupContext,
+      );
+    }
+    return NO_PREPARED_STAGED_BODY;
+  }
 
-  const replay =
-    input.replay !== undefined
-      ? input.replay
-      : await runtime.loadReplayResult(
-          principal.workspaceId,
-          input.idempotencyClientKey,
-          input.envelope.mutationId,
-        );
-  if (replay !== null) return { kind: "preflight_replayed" };
+  // Sync V3 accepts case-insensitive hex at ingress; normalize once before key construction and checks.
+  const sha256 = rawSha256.toLowerCase();
+
+  // Authorize target scope/visibility/trash/collision before any staged blob read.
+  const preflight = await preflightStagedDocumentOp(
+    runtime.deps.kernel,
+    principal,
+    stagedOp,
+    input.groupContext,
+  );
+  if (preflight.kind === "denied") {
+    const denied: PreparedStagedBody = {
+      kind: "denied",
+      errorCode: preflight.errorCode,
+      message: preflight.message,
+    };
+    if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+      await recordPendingDocumentUpsertState(
+        runtime.deps.kernel,
+        principal,
+        stagedOp,
+        preflight,
+        denied,
+        input.groupContext,
+      );
+    } else if (stagedOp.op === "prose.patch" && input.groupContext !== undefined) {
+      input.groupContext.pendingDocumentTargets.set(stagedOp.documentId, { kind: "uncertain" });
+    }
+    return denied;
+  }
+  if (preflight.kind === "ignored") {
+    return { kind: "ignored" };
+  }
 
   const budget = input.preparedBytesBudget;
+  let resultBody: PreparedStagedBody;
   if (budget !== undefined && budget.totalBytes >= budget.maxBytes) {
-    return { kind: "budget_exceeded", sha256, maxBytes: budget.maxBytes };
+    resultBody = { kind: "budget_exceeded", sha256, maxBytes: budget.maxBytes };
+  } else {
+    const key: SyncBlobKey = Object.freeze({
+      workspaceId: principal.workspaceId,
+      actorKey: resolvePrincipalActorKey(principal),
+      sha256,
+    });
+    const readResult = runtime.deps.blobReader
+      ? await runtime.deps.blobReader.readAssembledUtf8(key)
+      : null;
+    if (readResult === null) {
+      resultBody = { kind: "missing", sha256 };
+    } else {
+      const byteLength = Buffer.byteLength(readResult.markdown, "utf8");
+      if (budget !== undefined && budget.totalBytes + byteLength > budget.maxBytes) {
+        resultBody = { kind: "budget_exceeded", sha256, maxBytes: budget.maxBytes };
+      } else if (sha256Hex(readResult.markdown) !== sha256) {
+        resultBody = { kind: "hash_mismatch", sha256 };
+      } else {
+        if (budget !== undefined) budget.totalBytes += byteLength;
+        resultBody = {
+          kind: "resolved",
+          sha256,
+          markdown: readResult.markdown,
+          byteLength,
+          receipt: readResult.receipt,
+          consumed: false,
+        };
+      }
+    }
   }
-  const assembled = runtime.deps.blobReader
-    ? await runtime.deps.blobReader.readAssembledUtf8(principal.workspaceId, sha256)
-    : null;
-  if (assembled === null) return { kind: "missing", sha256 };
-  const byteLength = Buffer.byteLength(assembled, "utf8");
-  if (budget !== undefined && budget.totalBytes + byteLength > budget.maxBytes) {
-    return { kind: "budget_exceeded", sha256, maxBytes: budget.maxBytes };
+
+  if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+    await recordPendingDocumentUpsertState(
+      runtime.deps.kernel,
+      principal,
+      stagedOp,
+      preflight,
+      resultBody,
+      input.groupContext,
+    );
   }
-  if (sha256Hex(assembled).toLowerCase() !== sha256.toLowerCase()) {
-    return { kind: "hash_mismatch", sha256 };
-  }
-  if (budget !== undefined) budget.totalBytes += byteLength;
-  return { kind: "resolved", sha256, markdown: assembled, byteLength, consumed: false };
+  return resultBody;
 }
 
 export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
@@ -285,6 +378,23 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
           "Sync Push staged-body preparation must run outside the write lock",
         );
       }
+      // Short-circuit replayed members before projecting any pending aliases, lifecycle, metadata,
+      // inline refs, or staged blob reads in mixed groups; commit still rechecks the ledger.
+      const replay =
+        input.replay !== undefined
+          ? input.replay
+          : await runtime.loadReplayResult(
+              principal.workspaceId,
+              input.idempotencyClientKey,
+              input.envelope.mutationId,
+            );
+      if (replay !== null) {
+        return {
+          stagedBody: { kind: "preflight_replayed" },
+          inlineRefs: new Map(),
+          preparedOp: input.envelope.op,
+        };
+      }
       // Normalize persisted & pending group aliases before preparing staged bodies & inline blob refs.
       const rewrittenOp = await runtime.rewriteWithCurrentAliases(
         principal.workspaceId,
@@ -293,8 +403,28 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         input.groupContext?.pendingAliases,
       );
       const stagedBody = await resolvePreparedStagedBody(runtime, principal, input, rewrittenOp);
-      if (stagedBody.kind === "preflight_replayed") {
+      if (stagedBody.kind === "denied") {
         return { stagedBody, inlineRefs: new Map(), preparedOp: rewrittenOp };
+      }
+      if (input.groupContext !== undefined) {
+        if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "document") {
+          await recordPendingDocumentPatchState(
+            runtime.deps.kernel,
+            principal,
+            rewrittenOp,
+            input.groupContext,
+          );
+        } else if (
+          rewrittenOp.op === "object.lifecycle" &&
+          rewrittenOp.entityType === "document"
+        ) {
+          await recordPendingDocumentLifecycleState(
+            runtime.deps.kernel,
+            principal,
+            rewrittenOp,
+            input.groupContext,
+          );
+        }
       }
       const inlineRefs = await prepareSyncInlineRefs(runtime.deps, principal, rewrittenOp, {
         ...(stagedBody.kind === "resolved" ? { stagedMarkdown: stagedBody.markdown } : {}),
@@ -384,7 +514,7 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
       const body = prepared.stagedBody;
       if (body.kind === "resolved" && body.consumed &&
           (result.status === "applied" || result.status === "merged" || result.status === "redirected")) {
-        return { result, mutated: handled.mutated, consumedBlobSha256: body.sha256 };
+        return { result, mutated: handled.mutated, consumedBlobReceipt: body.receipt };
       }
       return { result, mutated: handled.mutated };
     },

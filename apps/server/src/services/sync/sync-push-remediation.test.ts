@@ -21,8 +21,12 @@ import type { SyncBlobReader } from "./types.ts";
 registerAutoCleanup();
 
 class MemoryBlobReader implements SyncBlobReader {
-  readAssembledUtf8(): Promise<string | null> {
+  readAssembledUtf8(): Promise<null> {
     return Promise.resolve(null);
+  }
+
+  releaseAssembledBlob(): Promise<boolean> {
+    return Promise.resolve(false);
   }
 }
 

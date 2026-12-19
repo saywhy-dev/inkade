@@ -36,8 +36,12 @@ import type { SyncBlobReader } from "./types.ts";
 registerAutoCleanup();
 
 class NoopBlobReader implements SyncBlobReader {
-  readAssembledUtf8(): Promise<string | null> {
+  readAssembledUtf8(): Promise<null> {
     return Promise.resolve(null);
+  }
+
+  releaseAssembledBlob(): Promise<boolean> {
+    return Promise.resolve(false);
   }
 }
 
@@ -186,10 +190,16 @@ describe("SyncPushService → CommandPipeline cutover", () => {
       kernel, sseHub, documentService: services.document, outlineService: services.outline,
       commandPipeline: services.commandPipeline,
       blobReader: {
-        readAssembledUtf8: (_workspaceId, hash) => {
+        readAssembledUtf8: (key) => {
           reads.push(kernel.tx.isInTransaction());
-          return Promise.resolve(bodies.get(hash) ?? null);
+          const markdown = bodies.get(key.sha256);
+          if (markdown === undefined) return Promise.resolve(null);
+          return Promise.resolve({
+            markdown,
+            receipt: { key, generation: "00000000-0000-4000-8000-000000000001" },
+          });
         },
+        releaseAssembledBlob: () => Promise.resolve(true),
       },
     });
     const owner = makeOwnerPrincipal();
@@ -724,13 +734,18 @@ async function setupStagedPush(options: StagedPushOptions = {}) {
     outlineService: services.outline,
     commandPipeline: services.commandPipeline,
     blobReader: {
-      readAssembledUtf8: async (_workspaceId, hash) => {
-        reads.push({ hash, inTransaction: kernel.tx.isInTransaction() });
-        await options.readerHook?.(hash, reads.length);
-        return bodies.get(hash) ?? null;
+      readAssembledUtf8: async (key) => {
+        reads.push({ hash: key.sha256, inTransaction: kernel.tx.isInTransaction() });
+        await options.readerHook?.(key.sha256, reads.length);
+        const markdown = bodies.get(key.sha256);
+        if (markdown === undefined) return null;
+        return {
+          markdown,
+          receipt: { key, generation: "00000000-0000-4000-8000-000000000001" },
+        };
       },
-      releaseAssembledBlob: (_workspaceId, hash) => {
-        releases.push({ hash, inTransaction: kernel.tx.isInTransaction() });
+      releaseAssembledBlob: (receipt) => {
+        releases.push({ hash: receipt.key.sha256, inTransaction: kernel.tx.isInTransaction() });
         return Promise.resolve(true);
       },
     },
@@ -991,7 +1006,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
 
     expect(res.results[0]?.errorCode).toBe("NOT_FOUND");
     expect(res.results[0]?.errorMessage).toContain("Document not found");
-    assertAllReadsLockFree(reads, 1);
+    expect(reads).toHaveLength(0);
     const unchanged = await kernel.proseTree.getDocumentById(owner.workspaceId, hiddenDoc.id);
     expect(unchanged?.version).toBe(hiddenDoc.version);
     expect(unchanged?.contentMarkdown).toBe("# restricted");
@@ -1085,7 +1100,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     const changed = "# Daily changed";
     const changedHash = sha256Hex(changed);
     const ignoredHash = sha256Hex("# redirected create body");
-    const { service, kernel, reads, bodies, reindexed } = await setupStagedPush({
+    const { service, kernel, reads, bodies, reindexed, releases } = await setupStagedPush({
       bodies: new Map([
         [ignoredHash, "# redirected create body"],
         [changedHash, changed],
@@ -1165,6 +1180,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     expect(await kernel.proseTree.getDocumentById(owner.workspaceId, localId)).toBeNull();
     assertAllReadsLockFree(reads, 2);
     expect(bodies.size).toBe(2);
+    expect(releases).toEqual([{ hash: changedHash, inTransaction: false }]);
     // One reindex for the inline seed push, one for the group's staged update of the canonical doc.
     expect(reindexed).toEqual([canonicalId, canonicalId]);
   });

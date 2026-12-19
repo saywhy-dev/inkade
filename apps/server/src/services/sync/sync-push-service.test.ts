@@ -155,7 +155,11 @@ describe("SyncPushService project space resolution & logger fault handling", () 
     const contentHash = sha256Hex(content);
     const releaseError = new Error("staged blob unlink failed");
     const blobReader: SyncBlobReader = {
-      readAssembledUtf8: () => Promise.resolve(content),
+      readAssembledUtf8: (key) =>
+        Promise.resolve({
+          markdown: content,
+          receipt: { key, generation: "00000000-0000-4000-8000-000000000001" },
+        }),
       releaseAssembledBlob: () => Promise.reject(releaseError),
     };
 

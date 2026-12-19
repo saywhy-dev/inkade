@@ -21,7 +21,6 @@ import {
   rejectionOf,
   SENTINEL_CREATE,
   SENTINEL_UPDATE,
-  sleep,
   tokenPrincipal,
   yieldToEventLoop,
   type CreateDocumentCommandInput,
@@ -102,10 +101,24 @@ function perItemAuditCommand(
 }
 
 describe("CommandPipeline (a) lock-free prepare", () => {
-  test("slow prepare does not block a concurrent fast document write", async () => {
+  test("a held prepare does not block a concurrent fast document write", async () => {
     const f = await fixture();
     const timeline: string[] = [];
     let slowSettled = false;
+    let slowError: unknown = null;
+    let hasSlowError = false;
+    let slowDocumentId: string | undefined;
+    let prepareSawTransaction = true;
+    let releaseSlowPrepare = (): void => {};
+    let markPrepareStarted = (): void => {};
+    const prepareStarted = new Promise<void>((resolve) => {
+      markPrepareStarted = resolve;
+    });
+    const slowPrepareGate = new Promise<void>((resolve) => {
+      releaseSlowPrepare = resolve;
+    });
+    let safetyTimer: ReturnType<typeof setTimeout> | undefined;
+    let startTimer: ReturnType<typeof setTimeout> | undefined;
 
     const slowCommand = defineCommand<
       CreateDocumentCommandInput,
@@ -115,8 +128,10 @@ describe("CommandPipeline (a) lock-free prepare", () => {
       kind: "test.slow_create",
       mutatesSync: true,
       prepare: async ({ input }) => {
+        prepareSawTransaction = f.sqlite.inTransaction;
         timeline.push("slow:prepare:start");
-        await sleep(150);
+        markPrepareStarted();
+        await slowPrepareGate;
         timeline.push("slow:prepare:end");
         return { input };
       },
@@ -138,29 +153,58 @@ describe("CommandPipeline (a) lock-free prepare", () => {
 
     const slowRun = f.pipeline
       .run(slowCommand, f.principal, documentInput(DEFAULT_SPACE_IDS.research), restCtx())
+      .then(
+        (docId) => {
+          slowDocumentId = docId;
+        },
+        (error: unknown) => {
+          slowError = error;
+          hasSlowError = true;
+        },
+      )
       .finally(() => {
         slowSettled = true;
       });
 
-    await sleep(10);
-    const fastStart = performance.now();
-    const fastDoc = await f.pipeline.run(
-      f.commands.createDocument,
-      f.principal,
-      documentInput(DEFAULT_SPACE_IDS.research, { title: "fast", contentMarkdown: "fast body" }),
-      restCtx(),
-    );
-    const fastElapsedMs = performance.now() - fastStart;
+    try {
+      safetyTimer = setTimeout(() => {
+        releaseSlowPrepare();
+      }, 5_000);
+      await Promise.race([
+        prepareStarted,
+        new Promise<never>((_resolve, reject) => {
+          startTimer = setTimeout(() => {
+            reject(new Error("slow.prepare did not start within 5000ms"));
+          }, 5_000);
+        }),
+      ]);
+      const fastDoc = await f.pipeline.run(
+        f.commands.createDocument,
+        f.principal,
+        documentInput(DEFAULT_SPACE_IDS.research, { title: "fast", contentMarkdown: "fast body" }),
+        restCtx(),
+      );
+      const slowSettledAtFastDone = slowSettled;
+      const timelineAtFastDone = [...timeline];
 
-    // The fast write takes the SQLite write mutex while the slow command is still preparing.
-    expect(fastElapsedMs).toBeLessThan(40);
-    expect(slowSettled).toBe(false);
-    expect(timeline).toEqual(["slow:prepare:start"]);
+      // The fast write commits while the slow command is still blocked in its lock-free prepare latch.
+      expect(prepareSawTransaction).toBe(false);
+      expect(slowSettledAtFastDone).toBe(false);
+      expect(timelineAtFastDone).toEqual(["slow:prepare:start"]);
 
-    const slowDocumentId = await slowRun;
-    expect(fastDoc.id).not.toBe(slowDocumentId);
-    expect(countDocuments(f.kernel, f.workspaceId)).toBe(2);
-    expect(timeline).toEqual(["slow:prepare:start", "slow:prepare:end", "slow:commit"]);
+      releaseSlowPrepare();
+      await slowRun;
+      if (hasSlowError) throw slowError;
+
+      expect(fastDoc.id).not.toBe(slowDocumentId);
+      expect(countDocuments(f.kernel, f.workspaceId)).toBe(2);
+      expect(timeline).toEqual(["slow:prepare:start", "slow:prepare:end", "slow:commit"]);
+    } finally {
+      if (startTimer !== undefined) clearTimeout(startTimer);
+      if (safetyTimer !== undefined) clearTimeout(safetyTimer);
+      releaseSlowPrepare();
+      await slowRun;
+    }
   });
 });
 

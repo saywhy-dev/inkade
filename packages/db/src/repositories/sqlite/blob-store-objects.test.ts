@@ -103,7 +103,7 @@ describe("V3.2 BlobStore — tombstones, single-SQL GC, bindings and sync safety
       await ctx.kernel.proseTree.trashDocument(WS, doc.id);
       for (let i = 0; i < 3; i += 1) {
         const reclaimed = await ctx.kernel.blob.reclaimOrphanCandidates(WS, NOW, [blobId]);
-        expect(reclaimed).toEqual([]);
+        expect(reclaimed).toEqual({ reclaimed: [], releasableStorageKeys: [], freedBytes: 0 });
       }
       expect(await ctx.kernel.blob.getAttachmentById(WS, blobId)).not.toBeNull();
       await ctx.kernel.proseTree.restoreDocument(WS, doc.id);
@@ -112,7 +112,7 @@ describe("V3.2 BlobStore — tombstones, single-SQL GC, bindings and sync safety
       await ctx.kernel.proseTree.hardDeleteDocument(WS, doc.id);
       proseQueries = 0;
       const reclaimed = await ctx.kernel.blob.reclaimOrphanCandidates(WS, NOW, [blobId]);
-      expect(reclaimed.map((row) => row.id)).toContain(blobId);
+      expect(reclaimed.reclaimed.map((row) => row.id)).toContain(blobId);
       expect(reclaimed.freedBytes).toBe(1024);
       expect((await ctx.kernel.blob.getAttachmentById(WS, blobId, { includeDeleted: true }))?.deletedAt).toBe(NOW);
       expect(proseQueries).toBe(0);
@@ -127,9 +127,12 @@ describe("V3.2 BlobStore — tombstones, single-SQL GC, bindings and sync safety
       const first = await upload(ctx, "att_share_a", { storageKey: "blobs/shared.png" });
       const second = await upload(ctx, "att_share_b", { storageKey: "blobs/shared.png" });
       const partial = await ctx.kernel.blob.reclaimOrphanCandidates(WS, NOW, [first]);
+      expect(Array.isArray(partial)).toBe(false);
+      expect(partial.reclaimed.map((row) => row.id)).toEqual([first]);
       expect(partial.releasableStorageKeys).toEqual([]);
       expect(partial.freedBytes).toBe(0);
       const full = await ctx.kernel.blob.reclaimOrphanCandidates(WS, NOW, [first, second]);
+      expect(full.reclaimed.map((row) => row.id)).toEqual([second]);
       expect(full.releasableStorageKeys).toEqual(["blobs/shared.png"]);
       expect(full.freedBytes).toBe(1024);
     } finally {
@@ -180,7 +183,7 @@ describe("V3.2 BlobStore — tombstones, single-SQL GC, bindings and sync safety
       // A fresh live row with the same physical key must survive any later sweep.
       await upload(ctx, "att_reupload_new", { storageKey: "blobs/re.png" });
       const reclaimed = await ctx.kernel.blob.reclaimOrphanCandidates(WS, NOW, [blobId]);
-      expect(reclaimed.map((row) => row.id)).toContain(blobId);
+      expect(reclaimed.reclaimed.map((row) => row.id)).toContain(blobId);
       expect(reclaimed.releasableStorageKeys).toEqual([]);
       await ctx.kernel.blob.deletePendingBlobUnlink(WS, "blobs/re.png");
       expect(await ctx.kernel.blob.listPendingBlobUnlinks(WS)).toEqual([]);

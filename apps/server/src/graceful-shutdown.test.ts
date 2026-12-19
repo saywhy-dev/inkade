@@ -33,7 +33,8 @@ function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
 }
 
 function plantStaleSyncBlob(dataDir: string, workspaceId: string, sha256: string): string {
-  const blobDir = join(dataDir, "sync-blobs", workspaceId, sha256);
+  const actorDigest = "0".repeat(64);
+  const blobDir = join(dataDir, "sync-staging", workspaceId, actorDigest, sha256);
   mkdirSync(blobDir, { recursive: true });
   writeFileSync(join(blobDir, "meta.json"), "{}");
   const past = new Date(Date.now() - 48 * 60 * 60 * 1000);

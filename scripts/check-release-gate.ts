@@ -422,10 +422,15 @@ function execute(plan: ReturnType<typeof readReleasePlan>, before: ReturnType<ty
     else if (!reason && isWebSelectionRow && webSelection?.status !== "PASS" && webSelection?.reason) {
       reason = webSelection.reason;
     } else if (!reason && status === "BLOCKED") reason = "missing-control-or-incomplete-checks";
+    const reportedSurface =
+      record(evidence) && typeof evidence.surface === "string" ? evidence.surface : undefined;
+    const surface = isWebSelectionRow
+      ? WEB_SELECTION_SURFACE
+      : (reportedSurface ?? "server-http");
     return {
       ...row,
       ...probe,
-      surface: isWebSelectionRow ? WEB_SELECTION_SURFACE : "server-http",
+      surface,
       status,
       reason,
       evidence,

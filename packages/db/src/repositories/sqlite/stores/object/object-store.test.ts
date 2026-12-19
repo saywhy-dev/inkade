@@ -1112,7 +1112,7 @@ describe("V3.2 open-object store mutations", () => {
         "2026-12-14T00:00:00.000Z",
         [coverA, coverB],
       );
-      expect((reclaimed.reclaimed ?? reclaimed).map((item) => item.id).sort()).toEqual([coverA, coverB].sort());
+      expect(reclaimed.reclaimed.map((item) => item.id).sort()).toEqual([coverA, coverB].sort());
     });
   });
 

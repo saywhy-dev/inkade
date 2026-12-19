@@ -37,9 +37,12 @@ async function stageLargeBlob(
   const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
   const chunks = chunkBytes(bytes);
   for (let index = 0; index < chunks.length; index += 1) {
-    await store.putChunk(workspaceId, sha256, index, chunks.length, chunks[index]!, {
-      principalKey,
-    });
+    await store.putChunk(
+      { workspaceId, actorKey: principalKey, sha256 },
+      index,
+      chunks.length,
+      chunks[index]!,
+    );
   }
   return sha256;
 }
@@ -92,7 +95,13 @@ describe("Wave 1A sync blob lifecycle, protocol mismatch and empty tagAllowlist"
       ],
     });
     expect(first.results[0]?.status).toBe("applied");
-    expect(await store.readAssembledUtf8(owner.workspaceId, firstSha)).toBeNull();
+    expect(
+      await store.readAssembledUtf8({
+        workspaceId: owner.workspaceId,
+        actorKey: principalKey,
+        sha256: firstSha,
+      }),
+    ).toBeNull();
 
     // With maxBlobsPerPrincipal=1, a second staging upload only succeeds if the first was released.
     const secondContent = `# Large 2\n${"b".repeat(420 * 1024)}`;
@@ -138,14 +147,16 @@ describe("Wave 1A sync blob lifecycle, protocol mismatch and empty tagAllowlist"
         }],
       };
     };
+    const actorKey = resolvePrincipalActorKey(owner);
+    const key = (sha256: string) => ({ workspaceId: owner.workspaceId, actorKey, sha256 });
     const first = makeRequest(1);
     expect((await syncPush.push(owner, first)).results[0]?.status).toBe("applied");
-    expect(await syncBlobStore.readAssembledUtf8(owner.workspaceId, digest)).toBeNull();
+    expect(await syncBlobStore.readAssembledUtf8(key(digest))).toBeNull();
     expect(await upload()).toBe(digest);
     expect((await syncPush.push(owner, first)).results[0]?.idempotentReplay).toBe(true);
-    expect(await syncBlobStore.readAssembledUtf8(owner.workspaceId, digest)).toBe(text);
+    expect((await syncBlobStore.readAssembledUtf8(key(digest)))?.markdown).toBe(text);
     expect((await syncPush.push(owner, makeRequest(2))).results[0]?.status).toBe("applied");
-    expect(await syncBlobStore.readAssembledUtf8(owner.workspaceId, digest)).toBeNull();
+    expect(await syncBlobStore.readAssembledUtf8(key(digest))).toBeNull();
   });
 
   test("incompatible protocolVersion returns explicit PROTOCOL_VERSION_MISMATCH on HTTP push and pull", async () => {

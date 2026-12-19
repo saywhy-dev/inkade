@@ -538,7 +538,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "apps/server/src/services/project-helpers.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/project-helpers.test.ts", "apps/server/src/services/project-task-stats-service.test.ts"], minKillRatePct: 24, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/share-service.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/security/public-share-attachment.test.ts"], minKillRatePct: 24, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/space-service.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/security/multi-tenant-scope-hardening.test.ts", "apps/server/src/routes/v1/wave0-routes.test.ts"], minKillRatePct: 49, tier: "advisory", sampleLimit: 8 },
-  { file: "apps/server/src/services/sync/sync-push-commands.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts", "apps/server/src/services/sync/wave0-sync.test.ts", "apps/server/src/services/sync/sync-push.test.ts", "apps/server/src/services/sync/sync-push-inline-refs.test.ts", "apps/server/src/services/sync/sync-v3-cutover.test.ts"], minKillRatePct: 49, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/services/sync/sync-push-commands.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts", "apps/server/src/services/sync/wave0-sync.test.ts", "apps/server/src/services/sync/sync-push.test.ts", "apps/server/src/services/sync/sync-push-inline-refs.test.ts", "apps/server/src/services/sync/sync-v3-cutover.test.ts", "apps/server/src/services/sync/sync-staging-isolation.test.ts"], minKillRatePct: 49, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/sync/sync-push-document.ts", tests: ["apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts"], minKillRatePct: 24, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/sync/sync-push-document-merge.ts", tests: ["apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts"], minKillRatePct: 74, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/sync/sync-push-document-helpers.ts", tests: ["apps/server/src/services/document/trash-generation.test.ts", "apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts"], minKillRatePct: 49, tier: "core", sampleLimit: 8 },
@@ -554,6 +554,14 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     minKillRatePct: 85, tier: "core",
   },
   {
+    file: "apps/server/src/services/sync/sync-blob-io.ts",
+    tests: [
+      "apps/server/src/services/sync/sync-blob-store-quota.test.ts",
+      "apps/server/src/services/sync/sync-infra.test.ts",
+    ],
+    minKillRatePct: 85, tier: "core", sampleLimit: 8,
+  },
+  {
     file: "apps/server/src/services/sync/sync-blob-store.ts",
     tests: [
       "apps/server/src/services/sync/sync-infra.test.ts",
@@ -562,6 +570,14 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     minKillRatePct: 85, tier: "core", sampleLimit: 8,
   },
   { file: "apps/server/src/services/sync/sync-push-service.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts", "apps/server/src/services/sync/wave0-sync.test.ts", "apps/server/src/services/sync/sync-push-post-commit.test.ts"], minKillRatePct: 37, tier: "core", sampleLimit: 8 },
+  {
+    file: "apps/server/src/services/sync/sync-push-staged-auth.ts",
+    tests: [
+      "apps/server/src/services/sync/sync-staging-isolation.test.ts",
+      "apps/server/src/services/sync/sync-push-pipeline.test.ts",
+    ],
+    minKillRatePct: 85, tier: "core", sampleLimit: 8,
+  },
   { file: "apps/server/src/services/task/batch-reschedule.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/tasks-sync-engine.test.ts", "apps/server/src/tasks-recurrence.test.ts", "apps/server/src/tasks-calendar-workflows.test.ts", "apps/server/src/services/audit-rollback/entity-rollback-and-batch.test.ts"], minKillRatePct: 62, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/task/delegation.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/tasks-sync-engine.test.ts", "apps/server/src/tasks-recurrence.test.ts", "apps/server/src/tasks-calendar-workflows.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/task/mutations.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/tasks-sync-engine.test.ts", "apps/server/src/tasks-recurrence.test.ts", "apps/server/src/tasks-calendar-workflows.test.ts"], minKillRatePct: 24, tier: "advisory", sampleLimit: 8 },

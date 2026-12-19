@@ -192,13 +192,13 @@ describe("tightened DB mapper contracts", () => {
       const reclaimedWithDerivative = await upload(ctx);
       await ctx.kernel.blob.updateAttachmentExtraction(WS, reclaimedWithDerivative.id, "Reclaimed extraction", "ready");
       const reclaimed = await ctx.kernel.blob.reclaimOrphanCandidates(WS, TS, [reclaimedWithDerivative.id]);
-      expect(reclaimed[0]?.extractionStatus).toBe("ready");
-      expect(reclaimed[0]?.extractedText).toBe("Reclaimed extraction");
+      expect(reclaimed.reclaimed[0]?.extractionStatus).toBe("ready");
+      expect(reclaimed.reclaimed[0]?.extractedText).toBe("Reclaimed extraction");
 
       const reclaimedWithoutDerivative = await upload(ctx);
       const reclaimedNone = await ctx.kernel.blob.reclaimOrphanCandidates(WS, TS, [reclaimedWithoutDerivative.id]);
-      expect(reclaimedNone[0]?.extractionStatus).toBe("none");
-      expect(reclaimedNone[0]?.extractedText).toBeNull();
+      expect(reclaimedNone.reclaimed[0]?.extractionStatus).toBe("none");
+      expect(reclaimedNone.reclaimed[0]?.extractedText).toBeNull();
     } finally {
       ctx.close();
     }

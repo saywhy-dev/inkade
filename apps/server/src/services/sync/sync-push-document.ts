@@ -1,6 +1,5 @@
 import {
   asOutlineNodeId,
-  deduplicateTags,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
@@ -34,49 +33,13 @@ import {
   handleDocumentRestore,
   handleDocumentTrash,
   resolveSyncActorMeta,
+  validatePreparedOrInlineMarkdown,
   type PreparedStagedBody,
 } from "./sync-push-document-helpers.ts";
 import { handleDocumentUpdateContent } from "./sync-push-document-merge.ts";
+import { assertDailyRedirectTagsAllowed } from "./sync-push-staged-auth.ts";
 
 export type { SyncDocumentOp };
-
-function mergeDailyRedirectTags(
-  principal: Principal,
-  canonicalDoc: DocumentRecord,
-  incomingTags: readonly string[] | undefined,
-  spaces: readonly Space[],
-): string[] | undefined {
-  const existingTagSet = new Set(canonicalDoc.tags);
-  const addedTags = deduplicateTags(incomingTags ?? []).filter((tag) => !existingTagSet.has(tag));
-  if (addedTags.length === 0) return undefined;
-
-  for (const tag of addedTags) {
-    assertScope(
-      principal.scope,
-      "write",
-      {
-        entityType: "document",
-        spaceId: canonicalDoc.spaceId,
-        tags: [tag],
-        trustTier: canonicalDoc.trustTier,
-      },
-      spaces,
-    );
-  }
-  const nextTags = deduplicateTags([...canonicalDoc.tags, ...addedTags]);
-  assertScope(
-    principal.scope,
-    "write",
-    {
-      entityType: "document",
-      spaceId: canonicalDoc.spaceId,
-      tags: nextTags,
-      trustTier: canonicalDoc.trustTier,
-    },
-    spaces,
-  );
-  return nextTags;
-}
 
 async function mergeDailyRedirectProperties(
   deps: SyncPushServiceDeps,
@@ -201,23 +164,36 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
   const workspaceId = principal.workspaceId;
   const payload = op.payload;
   const { actorType, actorId } = resolveSyncActorMeta(principal);
-  const incomingContent = consumePreparedOrInlineMarkdown(
-    stagedBody,
-    payload.contentBlobSha256,
-    payload.contentMarkdown,
-  );
   // In an atomic group like [object.upsert(daily, localId), prose.patch(localId)], the sibling
-  // prose.patch supplies the authoritative post-create markdown; appending upsert body here would
-  // bump the canonical doc and cause a self-inflicted conflict against the group's own patch.
+  // prose.patch supplies the authoritative post-create markdown; validate the superseded body
+  // without issuing a consumption receipt or appending it to the canonical doc.
   const bodySupersededBySiblingPatch =
     canonicalDoc.kind !== "outline" &&
     Boolean(
       deps.isDailyRedirectSuperseded?.(op.entityId) ||
         deps.isDailyRedirectSuperseded?.(canonicalDoc.id),
     );
+  const incomingContent = bodySupersededBySiblingPatch
+    ? validatePreparedOrInlineMarkdown(
+        stagedBody,
+        payload.contentBlobSha256,
+        payload.contentMarkdown,
+      )
+    : consumePreparedOrInlineMarkdown(
+        stagedBody,
+        payload.contentBlobSha256,
+        payload.contentMarkdown,
+      );
   const hasIncomingContent = !bodySupersededBySiblingPatch && incomingContent.trim().length > 0;
 
-  const nextTags = mergeDailyRedirectTags(principal, canonicalDoc, payload.tags, spaces);
+  const nextTags = assertDailyRedirectTagsAllowed(
+    principal,
+    canonicalDoc.spaceId,
+    canonicalDoc.tags,
+    payload.tags,
+    canonicalDoc.trustTier,
+    spaces,
+  );
   const nextProperties = await mergeDailyRedirectProperties(
     deps,
     workspaceId,

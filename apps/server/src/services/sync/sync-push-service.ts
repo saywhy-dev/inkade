@@ -60,6 +60,7 @@ import type {
   SyncPushServiceDeps as BaseSyncPushServiceDeps,
 } from "./sync-push-entity-types.ts";
 import { createSyncProtocolVersionMismatchError } from "./protocol-mismatch.ts";
+import type { SyncBlobGenerationReceipt } from "./types.ts";
 
 export interface SyncPushServiceDeps extends BaseSyncPushServiceDeps {
   readonly logger?: ServerLogger | undefined;
@@ -167,13 +168,16 @@ export class SyncPushService {
     });
 
     const affectedSpaceIds = new Set<string>();
-    const consumedBlobs = new Set<string>();
+    const consumedBlobs = new Map<string, SyncBlobGenerationReceipt>();
     let mutatedAny = false;
     const onCommitted = async (
       envelope: SyncMutationEnvelope,
-      { consumedBlobSha256, mutated, result }: SyncPushMutationOutcome,
+      { consumedBlobReceipt, mutated, result }: SyncPushMutationOutcome,
     ): Promise<void> => {
-      if (consumedBlobSha256) consumedBlobs.add(consumedBlobSha256);
+      if (consumedBlobReceipt) {
+        const dedupKey = `${consumedBlobReceipt.key.workspaceId}\0${consumedBlobReceipt.key.actorKey}\0${consumedBlobReceipt.key.sha256}\0${consumedBlobReceipt.generation}`;
+        consumedBlobs.set(dedupKey, consumedBlobReceipt);
+      }
       if (!mutated) return;
       mutatedAny = true;
       collectSpaceIdsFromValue(envelope.op, affectedSpaceIds);
@@ -274,7 +278,7 @@ export class SyncPushService {
     }
 
     try {
-      await this.releaseConsumedAssembledBlobs(workspaceId, consumedBlobs);
+      await this.releaseConsumedAssembledBlobs(consumedBlobs);
     } catch (error) {
       this.deps.logger?.warn(
         { err: error, workspaceId },
@@ -304,21 +308,20 @@ export class SyncPushService {
     };
   }
 
-  /** Only receipts returned after run/runGroup commit can authorize cleanup. */
+  /** Only generation receipts returned after run/runGroup commit can authorize cleanup. */
   private async releaseConsumedAssembledBlobs(
-    workspaceId: string,
-    consumed: ReadonlySet<string>,
+    consumed: ReadonlyMap<string, SyncBlobGenerationReceipt>,
   ): Promise<void> {
     const blobReader = this.deps.blobReader;
-    if (!blobReader?.releaseAssembledBlob) return;
-    for (const sha256 of consumed) {
+    if (!blobReader) return;
+    for (const receipt of consumed.values()) {
       try {
-        await blobReader.releaseAssembledBlob(workspaceId, sha256);
+        await blobReader.releaseAssembledBlob(receipt);
       } catch (err) {
         // Best-effort cleanup: quota also prunes expired entries on the periodic schedule.
         if (this.deps.logger) {
           this.deps.logger.warn(
-            { err, workspaceId, sha256 },
+            { err, workspaceId: receipt.key.workspaceId, sha256: receipt.key.sha256 },
             "Failed to release consumed assembled sync blob",
           );
         } else {

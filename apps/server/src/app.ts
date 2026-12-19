@@ -277,6 +277,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   });
 
   let closed = false;
+  let startupBlocked = false;
   let tornDown = false;
   let draining = false;
   let inFlightRequests = 0;
@@ -302,7 +303,18 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     });
   };
 
-  const ready = seedDefaultWorkspace(kernel, { mode: seedMode }).then(async () => {
+  const ready = (async () => {
+    if (closed) return;
+    // Fail closed before accepting traffic or running any startup maintenance if legacy unscoped
+    // sync staging still holds unresolved files. Deliberately outside the best-effort prune catch.
+    try {
+      await services.syncBlobStore.assertLegacyStagingDrained();
+    } catch (err) {
+      startupBlocked = true;
+      throw err;
+    }
+    if (closed) return;
+    await seedDefaultWorkspace(kernel, { mode: seedMode });
     if (closed) return;
     // Crash self-heal: drain durable unlink intents, prune stale sync staging blobs and schedule
     // re-indexing for documents whose semantic chunks/embeddings were lost before shutdown.
@@ -344,7 +356,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
         (syncBlobPruneTimer as { readonly unref?: () => void }).unref?.();
       }
     }
-  });
+  })();
 
   const embedTickets = new EmbedTicketManager({ now: options.now });
 
@@ -372,12 +384,12 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const effectiveFrameAncestors = frameAncestorsRaw || "'self'";
   const defaultXFrameOptions = resolveDefaultXFrameOptions(effectiveFrameAncestors);
   app.use("*", async (c, next) => {
-    if (draining) {
+    if (draining || startupBlocked) {
       return c.json(
         {
           error: {
             code: "INTERNAL_ERROR",
-            message: "Server is shutting down",
+            message: startupBlocked ? "Server startup blocked" : "Server is shutting down",
           },
         },
         503,
@@ -844,7 +856,9 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
             services.semanticSearch.drainPendingJobs(),
           ]),
         );
-        await waitBounded(services.syncBlobStore.pruneExpiredBlobs());
+        if (!startupBlocked) {
+          await waitBounded(services.syncBlobStore.pruneExpiredBlobs());
+        }
       } finally {
         teardown();
       }

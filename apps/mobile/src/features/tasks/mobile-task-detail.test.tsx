@@ -632,27 +632,55 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
       "Verify edge case",
     );
     await screen.press(screen.getByTestId("task-detail-subtask-add-btn"));
-    await screen.waitFor(() =>
-      screen.seedState.tasks.some(
-        (t) => t.parentTaskId === parentTask.id && t.title === "Verify edge case",
-      )
-        ? true
-        : null,
+    const createdSubtask = await screen.waitFor(
+      () =>
+        screen.seedState.tasks.find(
+          (t) => t.parentTaskId === parentTask.id && t.title === "Verify edge case",
+        ) ?? null,
     );
-    await screen.press(screen.getByTestId(`task-detail-subtask-check-${existingSubtask.id}`));
-    await screen.waitFor(() =>
-      screen.seedState.tasks.find((t) => t.id === existingSubtask.id)?.completedAt !== null
-        ? true
-        : null,
-    );
+    expect(createdSubtask.parentTaskId).toBe(parentTask.id);
+    expect(createdSubtask.title).toBe("Verify edge case");
+
+    // Wait until both the newly created subtask and the existing subtask (with an enabled
+    // checkbox) are committed in the same rendered UI after cache refresh settles.
+    const existingSubCheck = await screen.waitFor(() => {
+      const newRow = screen.queryByTestId(`task-detail-subtask-row-${createdSubtask.id}`);
+      const prevRow = screen.queryByTestId(`task-detail-subtask-row-${existingSubtask.id}`);
+      const prevCheck = screen.queryByTestId(`task-detail-subtask-check-${existingSubtask.id}`);
+      if (
+        !newRow?.textContent?.includes("Verify edge case") ||
+        !prevRow?.textContent?.includes("Existing subtask") ||
+        !prevCheck ||
+        prevCheck.hasAttribute("disabled") ||
+        prevCheck.getAttribute("aria-disabled") === "true"
+      ) {
+        return null;
+      }
+      return prevCheck;
+    });
+    await screen.press(existingSubCheck);
+    const completedSubtask = await screen.waitFor(() => {
+      const current = screen.seedState.tasks.find((t) => t.id === existingSubtask.id);
+      return current && typeof current.completedAt === "string" && current.completedAt.length > 0
+        ? current
+        : null;
+    });
+    expect(completedSubtask.id).toBe(existingSubtask.id);
+    expect(completedSubtask.completedAt).toBeTruthy();
 
     // 5. Comment reply composer
-    await screen.press(screen.getByTestId(`task-detail-comment-reply-btn-${rootCommentId}`));
-    await screen.changeText(
-      screen.getByTestId("task-detail-comment-reply-input") as HTMLInputElement,
-      "Updated spec notes",
+    const replyBtn = await screen.waitFor(() =>
+      screen.queryByTestId(`task-detail-comment-reply-btn-${rootCommentId}`),
     );
-    await screen.press(screen.getByTestId("task-detail-comment-reply-submit"));
+    await screen.press(replyBtn);
+    const replyInput = await screen.waitFor(() =>
+      screen.queryByTestId("task-detail-comment-reply-input"),
+    );
+    await screen.changeText(replyInput as HTMLInputElement, "Updated spec notes");
+    const replySubmit = await screen.waitFor(() =>
+      screen.queryByTestId("task-detail-comment-reply-submit"),
+    );
+    await screen.press(replySubmit);
     await screen.waitFor(() =>
       screen.seedState.entityComments.some(
         (c) => c.parentId === rootCommentId && c.bodyMarkdown === "Updated spec notes",

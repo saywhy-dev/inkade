@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createClientDeterministicId,
   ID_PREFIXES,
+  isInkadeError,
   sha256Hex,
   SYNC_MAX_PROTOCOL_VERSION,
   type SyncPushRequest,
@@ -11,12 +12,14 @@ import {
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, isInkadeApiError, type InkadeClient } from "@inkade/sdk";
 import { createInkadeApp } from "./app.ts";
+import { SyncBlobStore } from "./services/sync/sync-blob-store.ts";
 
 async function pushDocument(
   client: InkadeClient,
   sha256: string,
   id: string,
   documentId = createClientDeterministicId(ID_PREFIXES.document),
+  spaceId = DEFAULT_SPACE_IDS.research,
 ) {
   const clientId = `cli_release_${id}`;
   const request: SyncPushRequest = {
@@ -33,7 +36,7 @@ async function pushDocument(
         entityType: "document",
         entityId: documentId,
         payload: {
-          spaceId: DEFAULT_SPACE_IDS.research,
+          spaceId,
           kind: "article",
           title: `Release fixture ${id}`,
           contentBlobSha256: sha256,
@@ -111,7 +114,211 @@ async function verifyStaging(owner: InkadeClient, baseUrl: string) {
   };
 }
 
-async function verifyStagingLifecycle(owner: InkadeClient, baseUrl: string) {
+type ProbeStore = ReturnType<typeof createInkadeApp>["services"]["syncBlobStore"];
+
+async function verifyConcurrentUploads(left: InkadeClient, right: InkadeClient) {
+  const text = `Concurrent staging ${randomUUID()}`;
+  const digest = sha256Hex(text);
+  const bytes = new TextEncoder().encode(text);
+  const cuts = [3, 11] as const;
+  const writers = [left, right] as const;
+  const starts = await Promise.allSettled(writers.map((client, index) =>
+    client.sync.uploadBlobChunk(digest, 0, 2, bytes.slice(0, cuts[index]))));
+  for (const start of starts) {
+    if (start.status === "rejected") {
+      if (isInkadeApiError(start.reason) && start.reason.code === "FORBIDDEN") return false;
+      throw start.reason;
+    }
+  }
+  if (!starts.every((part, index) => part.status === "fulfilled" && !part.value.complete &&
+    part.value.receivedChunks === 1 && part.value.byteSize === cuts[index])) return false;
+  const ends = await Promise.all(writers.map((client, index) =>
+    client.sync.uploadBlobChunk(digest, 1, 2, bytes.slice(cuts[index]))));
+  if (!ends.every((part) => part.complete && part.byteSize === bytes.byteLength)) return false;
+  const reads = await Promise.all(writers.map(async (client, index) => {
+    const write = await pushDocument(client, digest, `parallel_${index}`);
+    return write.result.status === "applied" && !write.result.idempotentReplay &&
+      (await client.documents.get(write.documentId)).contentMarkdown === text;
+  }));
+  return reads.every(Boolean);
+}
+
+async function verifyReadAuthorization(writer: InkadeClient, store: ProbeStore) {
+  const text = `Scoped staging ${randomUUID()}`;
+  const digest = sha256Hex(text);
+  const upload = await writer.sync.uploadBlobChunk(digest, 0, 1, new TextEncoder().encode(text));
+  if (!upload.complete) throw new Error("Missing scoped staging control");
+  const read = store.readAssembledUtf8.bind(store);
+  let reads = 0;
+  store.readAssembledUtf8 = (...args) => {
+    reads += 1;
+    return read(...args);
+  };
+  try {
+    const denied = await pushDocument(writer, digest, "hidden_space", createClientDeterministicId(ID_PREFIXES.document), DEFAULT_SPACE_IDS.inbox);
+    const deniedReads = reads;
+    const control = await pushDocument(writer, digest, "visible_space");
+    if (reads - deniedReads !== 1 || control.result.status !== "applied" ||
+        (await writer.documents.get(control.documentId)).contentMarkdown !== text) {
+      throw new Error("Missing scoped read instrumentation control");
+    }
+    return denied.result.status === "rejected" && denied.result.errorCode === "NOT_FOUND" && deniedReads === 0;
+  } finally {
+    store.readAssembledUtf8 = read;
+  }
+}
+
+async function verifyRetryDuringRelease(owner: InkadeClient, store: ProbeStore) {
+  const text = `Staging incarnation ${randomUUID()}`;
+  const digest = sha256Hex(text);
+  const bytes = new TextEncoder().encode(text);
+  const stage = () => owner.sync.uploadBlobChunk(digest, 0, 1, bytes);
+  if (!(await stage()).complete) throw new Error("Missing generation control");
+  // Interpose only at the actual post-commit boundary. Both the retry and the
+  // subsequent push use the public API; the original cleanup still runs.
+  const release = store.releaseAssembledBlob.bind(store);
+  const outcomes: boolean[] = [];
+  let retried = false;
+  store.releaseAssembledBlob = async (...args) => {
+    retried = (await stage()).complete;
+    const removed = await release(...args);
+    outcomes.push(removed);
+    return removed;
+  };
+  try {
+    const first = await pushDocument(owner, digest, "before_retry");
+    if (first.result.status !== "applied" || !retried || outcomes.length !== 1 ||
+        (await owner.documents.get(first.documentId)).contentMarkdown !== text) {
+      throw new Error("Missing release interleaving control");
+    }
+  } finally {
+    store.releaseAssembledBlob = release;
+  }
+  const next = await pushDocument(owner, digest, "after_retry");
+  const consumed = await pushDocument(owner, digest, "after_second_commit");
+  return outcomes[0] === false && next.result.status === "applied" && !next.result.idempotentReplay &&
+    (await owner.documents.get(next.documentId)).contentMarkdown === text &&
+    consumed.result.status === "rejected" && consumed.result.errorCode === "BLOB_NOT_FOUND";
+}
+
+async function expectRateLimited(action: Promise<unknown>): Promise<boolean> {
+  return action.then(
+    () => false,
+    (error: unknown) => {
+      if (isInkadeError(error) && error.code === "RATE_LIMITED") return true;
+      throw error;
+    },
+  );
+}
+
+async function verifyQuotaIsolation(dir: string): Promise<boolean> {
+  const quotaDir = join(dir, "isolated-quota-app");
+  mkdirSync(quotaDir, { recursive: false, mode: 0o700 });
+  const limits = { maxBlobsPerPrincipal: 1, maxBytesPerPrincipal: 32 };
+  const store = new SyncBlobStore(quotaDir, limits);
+  const ws = "ws_release_quota";
+  const actorA = "user:usr_quota_a";
+  const actorB = "token:tok_quota_b";
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const keyFor = (actorKey: string, text: string) => ({
+    workspaceId: ws,
+    actorKey,
+    sha256: sha256Hex(text),
+  });
+  const textA1 = `qa1-${randomUUID().slice(0, 8)}`;
+  const textA2 = `qa2-${randomUUID().slice(0, 8)}`;
+  const textA3 = `qa3-${randomUUID().slice(0, 8)}`;
+  const textB1 = `qb1-${randomUUID().slice(0, 8)}`;
+  const textB2 = `qb2-${randomUUID().slice(0, 8)}`;
+  const keyA1 = keyFor(actorA, textA1);
+  const keyA2 = keyFor(actorA, textA2);
+  const keyA3 = keyFor(actorA, textA3);
+  const keyB1 = keyFor(actorB, textB1);
+  const keyB2 = keyFor(actorB, textB2);
+
+  if (!(await store.putChunk(keyA1, 0, 1, encode(textA1))).complete) {
+    throw new Error("Missing quota baseline control for actor A");
+  }
+  const aBlocked = await expectRateLimited(store.putChunk(keyA2, 0, 1, encode(textA2)));
+  const bAllowed = (await store.putChunk(keyB1, 0, 1, encode(textB1))).complete;
+  if (!aBlocked || !bAllowed) return false;
+
+  const readA1 = await store.readAssembledUtf8(keyA1);
+  const readB1 = await store.readAssembledUtf8(keyB1);
+  if (!readA1 || readA1.markdown !== textA1 || !readB1 || readB1.markdown !== textB1) {
+    throw new Error("Missing quota readback control");
+  }
+  // Cross-actor release must return false and preserve both owners' quota and bytes.
+  if (await store.releaseAssembledBlob({ key: keyB1, generation: readA1.receipt.generation })) {
+    return false;
+  }
+  if (await store.releaseAssembledBlob({ key: keyA1, generation: readB1.receipt.generation })) {
+    return false;
+  }
+  if (!(await store.releaseAssembledBlob(readA1.receipt))) return false;
+  if (!(await store.putChunk(keyA2, 0, 1, encode(textA2))).complete) return false;
+  if ((await store.readAssembledUtf8(keyB1))?.markdown !== textB1) return false;
+  if (!(await expectRateLimited(store.putChunk(keyB2, 0, 1, encode(textB2))))) return false;
+
+  // Reopen against disk to verify recovered per-actor quota without cross-actor contamination.
+  const reopened = new SyncBlobStore(quotaDir, limits);
+  const aStillLimited = await expectRateLimited(reopened.putChunk(keyA3, 0, 1, encode(textA3)));
+  const bReadAfterReopen = await reopened.readAssembledUtf8(keyB1);
+  if (!aStillLimited || !bReadAfterReopen || bReadAfterReopen.markdown !== textB1) return false;
+  if (!(await reopened.releaseAssembledBlob(bReadAfterReopen.receipt))) return false;
+  const bRecovered = await reopened.putChunk(keyB2, 0, 1, encode(textB2));
+  return bRecovered.complete && (await reopened.readAssembledUtf8(keyB2))?.markdown === textB2;
+}
+
+async function verifyExpiryIsolation(dir: string): Promise<boolean> {
+  const expiryDir = join(dir, "isolated-expiry-app");
+  mkdirSync(expiryDir, { recursive: false, mode: 0o700 });
+  const store = new SyncBlobStore(expiryDir, { maxBlobsPerPrincipal: 1 });
+  const ws = "ws_release_expiry";
+  const actorA = "user:usr_expiry_a";
+  const actorB = "token:tok_expiry_b";
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const keyFor = (actorKey: string, text: string) => ({
+    workspaceId: ws,
+    actorKey,
+    sha256: sha256Hex(text),
+  });
+  const textA1 = `ea1-${randomUUID().slice(0, 8)}`;
+  const textA2 = `ea2-${randomUUID().slice(0, 8)}`;
+  const textB1 = `eb1-${randomUUID().slice(0, 8)}`;
+  const textB2 = `eb2-${randomUUID().slice(0, 8)}`;
+  const keyA1 = keyFor(actorA, textA1);
+  const keyA2 = keyFor(actorA, textA2);
+  const keyB1 = keyFor(actorB, textB1);
+  const keyB2 = keyFor(actorB, textB2);
+
+  if (
+    !(await store.putChunk(keyA1, 0, 1, encode(textA1))).complete ||
+    !(await store.putChunk(keyB1, 0, 1, encode(textB1))).complete
+  ) {
+    throw new Error("Missing expiry baseline control");
+  }
+  const readA1 = await store.readAssembledUtf8(keyA1);
+  if (!readA1 || readA1.markdown !== textA1) throw new Error("Missing expiry read control");
+
+  const expiredDir = join(expiryDir, "sync-staging", ws, sha256Hex(actorA), keyA1.sha256);
+  const past = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  for (const entry of readdirSync(expiredDir)) {
+    utimesSync(join(expiredDir, entry), past, past);
+  }
+  utimesSync(expiredDir, past, past);
+
+  const pruned = await store.pruneExpiredBlobs(60_000);
+  if (pruned !== 1) return false;
+  if ((await store.readAssembledUtf8(keyA1)) !== null) return false;
+  if ((await store.readAssembledUtf8(keyB1))?.markdown !== textB1) return false;
+  if (!(await expectRateLimited(store.putChunk(keyB2, 0, 1, encode(textB2))))) return false;
+  if (!(await store.putChunk(keyA2, 0, 1, encode(textA2))).complete) return false;
+  if (await store.releaseAssembledBlob(readA1.receipt)) return false;
+  return (await store.readAssembledUtf8(keyA2))?.markdown === textA2;
+}
+
+async function verifyStagingLifecycle(owner: InkadeClient, baseUrl: string, store: ProbeStore, dir: string) {
   const other = await stagingWriter(owner, baseUrl);
   const content = `Release cycle ${randomUUID()}`;
   const digest = sha256Hex(content);
@@ -157,10 +364,16 @@ async function verifyStagingLifecycle(owner: InkadeClient, baseUrl: string) {
   const completeIsolated = await rejectsMismatch(digest);
   return {
     control: true,
+    surface: "http + sync-blob-store-control",
     checks: {
       releasedAfterCommit: afterCommit.result.status === "rejected" && afterCommit.result.errorCode === "BLOB_NOT_FOUND",
       replayPreservesUpload, ignoredUpsertPreservesUpload, completeIsolated,
       ownerRetained: await readBack("after_mismatch"),
+      quotaIsolated: await verifyQuotaIsolation(dir),
+      concurrentUploadsIsolated: await verifyConcurrentUploads(other, await stagingWriter(owner, baseUrl)),
+      expiryIsolated: await verifyExpiryIsolation(dir),
+      authorizedBeforeRead: await verifyReadAuthorization(other, store),
+      releaseGenerationBound: await verifyRetryDuringRelease(owner, store),
     },
   };
 }
@@ -292,7 +505,7 @@ async function run(dir: string) {
       const owner = createInkadeClient({ baseUrl });
       const results = {
         "server-sync-v3-3": await observe(() => verifyStaging(owner, baseUrl)),
-        R5: await observe(() => verifyStagingLifecycle(owner, baseUrl)),
+        R5: await observe(() => verifyStagingLifecycle(owner, baseUrl, instance.services.syncBlobStore, dir)),
         "web-capture-docs-1": await observe(() => verifyTrash(owner)),
         "server-api-scope-3": await observe(() => verifyAttachment(owner, baseUrl)),
       };

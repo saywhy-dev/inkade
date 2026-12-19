@@ -58,12 +58,12 @@ export interface UpsertBlobDerivativeRepoInput {
   readonly errorCode?: BlobExtractionErrorCode | null | undefined;
 }
 
-/** Array-compatible so pre-V3.2 callers can destructure; carries the new structured result too. */
-export type ReclaimOrphanCandidatesResult = AttachmentRecord[] & Partial<{
+/** Structured orphan reclamation result; callers consume explicit fields with no array fallback. */
+export interface ReclaimOrphanCandidatesResult {
   readonly reclaimed: readonly AttachmentRecord[];
   readonly releasableStorageKeys: readonly string[];
   readonly freedBytes: number;
-}>;
+}
 
 export interface CreateAttachmentInput {
   readonly id?: AttachmentId | undefined;
