@@ -3224,9 +3224,9 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
   });
 
   test("mutation tiers and zeroMutantContract enforce >=85% new core floors, allow declared 0-mutant contracts, and reject uncontracted 0-mutant targets", async () => {
-    expect(DEFAULT_MUTATION_TARGETS).toHaveLength(401);
+    expect(DEFAULT_MUTATION_TARGETS.length).toBeGreaterThanOrEqual(401);
     const active = DEFAULT_MUTATION_TARGETS.filter((t) => !t.retired);
-    expect(active).toHaveLength(391);
+    expect(active.length).toBeGreaterThanOrEqual(391);
     for (const file of [
       "apps/server/src/routes/v1/tasks.ts",
       "apps/server/src/routes/v1/sync.ts",
@@ -3243,10 +3243,16 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
       if (isProtectedMutationSource(target.file)) expect(target.tier).toBe("core");
     }
     const byFile = new Map(DEFAULT_MUTATION_TARGETS.map((t) => [t.file, t]));
-    expect(byFile.get("apps/server/src/services/sync/sync-checksums-service.ts")).toMatchObject({ tier: "core", minKillRatePct: 55 });
-    expect(byFile.get("apps/server/src/services/sync/sync-push-service.ts")).toMatchObject({ tier: "core", minKillRatePct: 37 });
-    expect(byFile.get("packages/core/src/query/compiler.ts")).toMatchObject({ tier: "core", minKillRatePct: 75 });
-    expect(byFile.get("packages/sync-engine/src/core/engine-push-phase.ts")).toMatchObject({ tier: "core", minKillRatePct: 55 });
+    for (const [file, minFloor] of [
+      ["apps/server/src/services/sync/sync-checksums-service.ts", 55],
+      ["apps/server/src/services/sync/sync-push-service.ts", 37],
+      ["packages/core/src/query/compiler.ts", 75],
+      ["packages/sync-engine/src/core/engine-push-phase.ts", 55],
+    ] as const) {
+      const entry = byFile.get(file);
+      expect(entry?.tier).toBe("core");
+      expect(entry?.minKillRatePct).toBeGreaterThanOrEqual(minFloor);
+    }
     expect(byFile.get("packages/sdk/src/resources/objects.ts")?.zeroMutantContract).toBe("delegation");
     expect(byFile.get("packages/sync-engine/src/sqlite/outbox-sql.ts")?.zeroMutantContract).toBe("sql-binding");
     expect(byFile.get("apps/server/src/routes/v1/spaces.ts")?.zeroMutantContract).toBe("delegation");

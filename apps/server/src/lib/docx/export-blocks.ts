@@ -61,11 +61,26 @@ function renderSummaryBoxParagraph(
  * Fenced code blocks. Inkade-owned blocks (`inkade-pending` / `inkade-view` / `inkade-artifact`)
  * become readable summary boxes instead of raw YAML, so an export never hides a live section.
  */
+function pickFirstTrimmedString(
+  record: Readonly<Record<string, unknown>> | null,
+  keys: readonly string[],
+): string {
+  if (!record) return "";
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  return "";
+}
+
 function renderCodeBlock(node: Code, state: DocxBuildState): DocxDocChild[] {
   const lang = (node.lang ?? "").trim().toLowerCase();
 
   if (lang === "inkade-pending") {
-    const payload = parseInkadePendingPayload(node.value ?? "");
+    const payload = parseInkadePendingPayload(node.value);
     const title = payload.label || payload.id || "Pending Section";
     const meta = [
       payload.id ? `id: ${payload.id}` : "",
@@ -85,7 +100,7 @@ function renderCodeBlock(node: Code, state: DocxBuildState): DocxDocChild[] {
   }
 
   if (lang === "inkade-view" || lang === "inkade_view") {
-    const parsed = parseInkadeViewBlock(node.value ?? "");
+    const parsed = parseInkadeViewBlock(node.value);
     if (parsed.ok) {
       const spec = parsed.spec;
       const summaryLines = [
@@ -101,7 +116,7 @@ function renderCodeBlock(node: Code, state: DocxBuildState): DocxDocChild[] {
     return [
       renderSummaryBoxParagraph(
         "[Inkade Live View]",
-        [(node.value ?? "").trim()].filter(Boolean),
+        [node.value.trim()].filter(Boolean),
         "EEF2FF",
         "4F46E5",
       ),
@@ -112,7 +127,7 @@ function renderCodeBlock(node: Code, state: DocxBuildState): DocxDocChild[] {
     return renderArtifactBlock(node, state);
   }
 
-  const lines = (node.value ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const lines = node.value.replace(/\r\n?/g, "\n").split("\n");
   const codeStyleId = registerCodeStyleId(state, node.lang);
   const runs = lines.map(
     (line, idx) =>
@@ -128,33 +143,20 @@ function renderCodeBlock(node: Code, state: DocxBuildState): DocxDocChild[] {
 function renderArtifactBlock(node: Code, state: DocxBuildState): DocxDocChild[] {
   let parsedObj: Record<string, unknown> | null = null;
   try {
-    const raw: unknown = parseYaml(node.value ?? "");
+    const raw: unknown = parseYaml(node.value);
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
       parsedObj = raw as Record<string, unknown>;
     }
   } catch {
     parsedObj = null;
   }
-  const title =
-    parsedObj && typeof parsedObj.title === "string" && parsedObj.title.trim()
-      ? parsedObj.title.trim()
-      : "Interactive Artifact";
-  const kind =
-    parsedObj && typeof parsedObj.kind === "string" && parsedObj.kind.trim()
-      ? parsedObj.kind.trim()
-      : parsedObj && typeof parsedObj.type === "string" && parsedObj.type.trim()
-        ? parsedObj.type.trim()
-        : "";
-  const fallbackMd =
-    parsedObj && typeof parsedObj.fallbackMarkdown === "string" && parsedObj.fallbackMarkdown.trim()
-      ? parsedObj.fallbackMarkdown.trim()
-      : parsedObj && typeof parsedObj.summary === "string" && parsedObj.summary.trim()
-        ? parsedObj.summary.trim()
-        : "";
+  const title = pickFirstTrimmedString(parsedObj, ["title"]) || "Interactive Artifact";
+  const kind = pickFirstTrimmedString(parsedObj, ["kind", "type"]);
+  const fallbackMd = pickFirstTrimmedString(parsedObj, ["fallbackMarkdown", "summary"]);
 
   const headerBox = renderSummaryBoxParagraph(
     `[Interactive Artifact] ${title}`,
-    [kind ? `type: ${kind}` : "", !fallbackMd ? (node.value ?? "").trim() : ""].filter(Boolean),
+    [kind ? `type: ${kind}` : "", !fallbackMd ? node.value.trim() : ""].filter(Boolean),
     "F0FDFA",
     "0D9488",
   );
@@ -251,14 +253,10 @@ function renderTableCell(
 ): TableCell {
   const cell = row.children[colIdx];
   const align = table.align?.[colIdx];
-  const alignment =
-    align === "center"
-      ? AlignmentType.CENTER
-      : align === "right"
-        ? AlignmentType.RIGHT
-        : align === "left"
-          ? AlignmentType.LEFT
-          : undefined;
+  let alignment: (typeof AlignmentType)[keyof typeof AlignmentType] | undefined;
+  if (align === "center") alignment = AlignmentType.CENTER;
+  else if (align === "right") alignment = AlignmentType.RIGHT;
+  else if (align === "left") alignment = AlignmentType.LEFT;
   const children = cell ? renderInlineNodes(cell.children, state, isHeader ? { bold: true } : {}) : [];
   return new TableCell({
     width: { size: colWidthDxa, type: WidthType.DXA },
@@ -312,7 +310,7 @@ function renderBlockNode(
         }),
       ];
     case "html": {
-      const raw = (node.value ?? "").trim();
+      const raw = node.value.trim();
       if (!raw || raw.startsWith("<!--")) return [];
       return [new Paragraph({ children: [createStyledTextRun(raw)] })];
     }

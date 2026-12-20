@@ -35,6 +35,10 @@ function isAsNeverAllowlisted(normalizedPath: string): boolean {
   );
 }
 
+function asAstList(value: unknown): readonly AstNodeLike[] {
+  return Array.isArray(value) ? (value as readonly AstNodeLike[]) : [];
+}
+
 function getStaticStringValue(raw: AstNodeLike | null | undefined): string | null {
   const node = unwrapExpr(raw);
   if (!node) return null;
@@ -42,11 +46,14 @@ function getStaticStringValue(raw: AstNodeLike | null | undefined): string | nul
     return node.value;
   }
   if (node.type === "TemplateLiteral") {
-    const exprs = (node.expressions as readonly AstNodeLike[] | undefined) ?? [];
-    const quasis = (node.quasis as readonly AstNodeLike[] | undefined) ?? [];
+    const exprs = asAstList(node.expressions);
+    const quasis = asAstList(node.quasis);
     if (exprs.length === 0 && quasis.length > 0) {
       return quasis
-        .map((q) => ((q.value as { cooked?: string; raw?: string } | undefined)?.cooked ?? ""))
+        .map((q) => {
+          const value = q.value as { cooked?: string; raw?: string } | undefined;
+          return value && typeof value.cooked === "string" ? value.cooked : "";
+        })
         .join("");
     }
   }
@@ -71,7 +78,7 @@ function isReflectGetCall(node: AstNodeLike): { readonly target: AstNodeLike; re
   const obj = unwrapExpr(callee.object as AstNodeLike | undefined);
   if (obj?.type !== "Identifier" || obj.name !== "Reflect") return null;
   if (getStaticMemberName(callee) !== "get") return null;
-  const args = (node.arguments as readonly AstNodeLike[] | undefined) ?? [];
+  const args = asAstList(node.arguments);
   if (args.length < 2 || !args[0]) return null;
   const prop = getStaticStringValue(args[1]);
   if (prop === null) return null;
@@ -163,7 +170,7 @@ function evalConstBoolean(
   }
   if (expr.type === "CallExpression") {
     const callee = unwrapExpr(expr.callee as AstNodeLike | undefined);
-    const args = (expr.arguments as readonly AstNodeLike[] | undefined) ?? [];
+    const args = asAstList(expr.arguments);
     if (callee?.type === "Identifier" && callee.name === "Boolean" && args.length === 1) {
       const arg = unwrapExpr(args[0]);
       if (arg?.type === "Literal") return Boolean(arg.value);
@@ -177,8 +184,7 @@ type ReturnOutcome = "always-true" | "returns-other" | "falls-through";
 
 function evalStmtOutcome(stmt: AstNodeLike, constEnv: Map<string, boolean>): ReturnOutcome {
   if (stmt.type === "VariableDeclaration" && stmt.kind === "const") {
-    const decls = (stmt.declarations as readonly AstNodeLike[] | undefined) ?? [];
-    for (const decl of decls) {
+    for (const decl of asAstList(stmt.declarations)) {
       const id = decl.id as AstNodeLike | undefined;
       if (id?.type === "Identifier" && typeof id.name === "string") {
         const val = evalConstBoolean(decl.init as AstNodeLike | undefined, constEnv);
@@ -189,8 +195,7 @@ function evalStmtOutcome(stmt: AstNodeLike, constEnv: Map<string, boolean>): Ret
     return "falls-through";
   }
   if (stmt.type === "VariableDeclaration") {
-    const decls = (stmt.declarations as readonly AstNodeLike[] | undefined) ?? [];
-    for (const decl of decls) {
+    for (const decl of asAstList(stmt.declarations)) {
       const id = decl.id as AstNodeLike | undefined;
       if (id?.type === "Identifier" && typeof id.name === "string") {
         constEnv.delete(id.name);
@@ -204,7 +209,7 @@ function evalStmtOutcome(stmt: AstNodeLike, constEnv: Map<string, boolean>): Ret
       : "returns-other";
   }
   if (stmt.type === "BlockStatement") {
-    return evalBlockOutcome((stmt.body as readonly AstNodeLike[] | undefined) ?? [], new Map(constEnv));
+    return evalBlockOutcome(asAstList(stmt.body), new Map(constEnv));
   }
   if (stmt.type === "IfStatement") {
     const cond = evalConstBoolean(stmt.test as AstNodeLike | undefined, constEnv);
@@ -246,8 +251,7 @@ function bodyAlwaysReturnsTrue(body: AstNodeLike | null | undefined): boolean {
   if (body.type !== "BlockStatement") {
     return evalConstBoolean(body, new Map()) === true;
   }
-  const stmts = (body.body as readonly AstNodeLike[] | undefined) ?? [];
-  return evalBlockOutcome(stmts, new Map()) === "always-true";
+  return evalBlockOutcome(asAstList(body.body), new Map()) === "always-true";
 }
 
 function unwrapCurriedCallee(expr: AstNodeLike | null | undefined): AstNodeLike | null | undefined {
@@ -311,7 +315,8 @@ function getImportedSourceForVariable(variable: VariableLike): {
       const importedName =
         imported?.type === "Identifier" && typeof imported.name === "string"
           ? imported.name
-          : getStaticStringValue(imported) ?? "";
+          : getStaticStringValue(imported);
+      if (importedName === null) continue;
       return { isTestRunner: true, isNamespace: false, importedName };
     }
   }
@@ -425,8 +430,7 @@ export const testAndTypeRules: Record<string, EslintRuleModule> = {
         prefix: string,
         out: Map<string, BindingKind>,
       ): void => {
-        const properties = (objExpr.properties as readonly AstNodeLike[] | undefined) ?? [];
-        for (const prop of properties) {
+        for (const prop of asAstList(objExpr.properties)) {
           if (prop.type !== "Property") continue;
           const key = getBindingKeyName(prop);
           if (!key) continue;
@@ -508,8 +512,9 @@ export const testAndTypeRules: Record<string, EslintRuleModule> = {
         }
         const effectiveMembers = rootKind === "namespace" ? chain.members.slice(1) : chain.members;
         if (rootKind === "namespace") {
-          if (chain.members.length === 0) return { kind: "namespace" };
-          if (!TEST_ROOTS.has(chain.members[0] ?? "")) return null;
+          const firstMember = chain.members[0];
+          if (firstMember === undefined) return { kind: "namespace" };
+          if (!TEST_ROOTS.has(firstMember)) return null;
         }
         if (
           effectiveMembers.length === 0 ||
@@ -557,8 +562,8 @@ export const testAndTypeRules: Record<string, EslintRuleModule> = {
           if (dotPrefix && !entryKey.startsWith(dotPrefix)) continue;
           const relKey = dotPrefix ? entryKey.slice(dotPrefix.length) : entryKey;
           if (!relKey) continue;
-          const firstSeg = relKey.split(".")[0] ?? "";
-          if (excludedKeys?.has(firstSeg)) continue;
+          const firstSeg = relKey.split(".")[0];
+          if (firstSeg !== undefined && excludedKeys?.has(firstSeg)) continue;
           if (setObjectProp(targetVar, relKey, entryKind)) changed = true;
         }
         return changed;
@@ -570,8 +575,7 @@ export const testAndTypeRules: Record<string, EslintRuleModule> = {
         prefix: string,
       ): boolean => {
         let changed = false;
-        const properties = (objExpr.properties as readonly AstNodeLike[] | undefined) ?? [];
-        for (const prop of properties) {
+        for (const prop of asAstList(objExpr.properties)) {
           if (prop.type !== "Property") continue;
           const key = getBindingKeyName(prop);
           if (!key) continue;
@@ -680,7 +684,7 @@ export const testAndTypeRules: Record<string, EslintRuleModule> = {
           return changed;
         }
         if (pattern.type !== "ObjectPattern") return false;
-        const props = (pattern.properties as readonly AstNodeLike[] | undefined) ?? [];
+        const props = asAstList(pattern.properties);
         const excludedKeys = new Set(
           props.filter((p) => p.type === "Property").map(getBindingKeyName).filter((k): k is string => k !== null),
         );
@@ -817,8 +821,7 @@ export const testAndTypeRules: Record<string, EslintRuleModule> = {
         ImportDeclaration(node: AstNodeLike) {
           const source = (node.source as AstNodeLike | undefined)?.value;
           if (typeof source !== "string" || !TEST_RUNNER_MODULES.has(source)) return;
-          const specifiers = (node.specifiers as readonly AstNodeLike[] | undefined) ?? [];
-          for (const spec of specifiers) {
+          for (const spec of asAstList(node.specifiers)) {
             const local = spec.local as AstNodeLike | undefined;
             if (!local) continue;
             const localVar = lookupVar(local);
@@ -832,8 +835,8 @@ export const testAndTypeRules: Record<string, EslintRuleModule> = {
               const importedName =
                 imported?.type === "Identifier" && typeof imported.name === "string"
                   ? imported.name
-                  : getStaticStringValue(imported) ?? "";
-              if (TEST_ROOTS.has(importedName)) {
+                  : getStaticStringValue(imported);
+              if (importedName !== null && TEST_ROOTS.has(importedName)) {
                 rootVars.add(localVar);
               }
             }

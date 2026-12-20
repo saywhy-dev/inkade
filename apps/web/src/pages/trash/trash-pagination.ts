@@ -29,7 +29,7 @@ export function toTrashDeleteTargetKey(
   id: DocumentId,
   trashGeneration: string | undefined,
 ): string {
-  return `${id}\u0000${trashGeneration === undefined ? "" : trashGeneration}`;
+  return `${id}\u0000${trashGeneration ?? ""}`;
 }
 
 export function toTrashDeleteTarget(doc: DocumentSummary): TrashDeleteTarget | null {

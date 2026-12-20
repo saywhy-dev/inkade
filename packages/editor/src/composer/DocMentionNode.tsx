@@ -92,6 +92,16 @@ function normalizeDocKind(raw: unknown): DocumentKind {
   return "article";
 }
 
+function readStringAttr(
+  attrs: Readonly<Record<string, unknown>> | null | undefined,
+  key: string,
+): string {
+  const value = attrs?.[key];
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+
 function DocMentionHoverPreviewBody({
   matchedDoc,
   matchedSpace,
@@ -181,11 +191,11 @@ function DocMentionNodeView({ node, selected }: ReactNodeViewProps): React.React
   const { t } = useInkadeTranslation();
   const { onOpenDocument, onOpenWikilink, spaces, workspaceDocs } = useEditorSurface();
   const [previewOpen, setPreviewOpen] = useState(false);
-  const id = String(node.attrs?.id ?? "");
+  const id = readStringAttr(node.attrs, "id");
   const kind = normalizeDocKind(node.attrs?.kind);
-  const title = String(node.attrs?.title ?? "");
-  const slug = String(node.attrs?.slug ?? "");
-  const spaceId = String(node.attrs?.spaceId ?? "");
+  const title = readStringAttr(node.attrs, "title");
+  const slug = readStringAttr(node.attrs, "slug");
+  const spaceId = readStringAttr(node.attrs, "spaceId");
 
   const matchedDoc = useMemo(
     () => workspaceDocs.find((d) => d.id === id) ?? { id, kind, title, slug, spaceId: spaceId || undefined },
@@ -287,33 +297,33 @@ export const InkadeDocMentionExtension = Node.create<InkadeDocMentionOptions>({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const title = String(HTMLAttributes.title ?? "");
-    const slug = String(HTMLAttributes.slug ?? "");
+    const title = readStringAttr(HTMLAttributes, "title");
+    const slug = readStringAttr(HTMLAttributes, "slug");
     const label = resolveDocumentDisplayTitle({ title, excerpt: "" }, slug || "Untitled");
     return [
       "span",
       mergeAttributes(HTMLAttributes, {
         "data-type": "inkade-doc-mention",
-        "data-doc-id": String(HTMLAttributes.id ?? ""),
+        "data-doc-id": readStringAttr(HTMLAttributes, "id"),
         "data-doc-kind": normalizeDocKind(HTMLAttributes.kind),
         "data-doc-title": title,
         "data-doc-slug": slug,
-        "data-space-id": String(HTMLAttributes.spaceId ?? ""),
+        "data-space-id": readStringAttr(HTMLAttributes, "spaceId"),
       }),
       `@${label}`,
     ];
   },
 
   renderText({ node }) {
-    const title = String(node.attrs?.title ?? "");
-    const slug = String(node.attrs?.slug ?? "");
+    const title = readStringAttr(node.attrs, "title");
+    const slug = readStringAttr(node.attrs, "slug");
     const label = resolveDocumentDisplayTitle({ title, excerpt: "" }, slug || "Untitled");
     return `@${label}`;
   },
 
   renderMarkdown(node) {
-    const title = String(node.attrs?.title ?? "");
-    const slug = String(node.attrs?.slug ?? "");
+    const title = readStringAttr(node.attrs, "title");
+    const slug = readStringAttr(node.attrs, "slug");
     return formatDocumentWikilinkTarget({ title, slug });
   },
 
@@ -335,13 +345,13 @@ export function extractMentionedDocIds(
 
   editor.state.doc.descendants((node) => {
     if (node.type.name === "inkadeDocMention") {
-      const id = String(node.attrs?.id ?? "").trim();
+      const id = readStringAttr(node.attrs, "id").trim();
       if (id) ids.add(id);
       return;
     }
 
     if (node.type.name === "inkadeWikilink" && workspaceDocs && workspaceDocs.length > 0) {
-      const rawTarget = String(node.attrs?.target ?? "");
+      const rawTarget = readStringAttr(node.attrs, "target");
       const cleanTarget =
         parseWikilinkInner(rawTarget)?.target ??
         rawTarget.split("|")[0]?.split("#")[0]?.trim() ??

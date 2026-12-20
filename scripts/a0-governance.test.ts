@@ -172,6 +172,23 @@ describe("A0 governance guards", () => {
     expect(m.nestedTernaries).toHaveLength(1);
     expect(m.loggedOnlyCatches).toHaveLength(1);
 
+    const dotCatchSample = `
+      void p.catch(() => {});
+      void p.catch(() => undefined);
+      void p.catch(() => null);
+      void p.catch(() => void 0);
+      void p.catch(() => { return; });
+      void p.catch(() => { return undefined; });
+      void p.catch(() => { return null; });
+      void p.catch(() => { return void 0; });
+      void p.catch((err) => ignoreExpectedError(err, "reason"));
+      void p.catch((err) => { logger.warn(err); });
+      void p.catch(() => fallbackValue);
+      void p.catch(() => void sideEffect());
+    `;
+    const dotCatchMetrics = measureCodeSmellFile("packages/core/src/dot-catch.ts", dotCatchSample);
+    expect(dotCatchMetrics.dotCatchEmpty).toBe(8);
+
     const fp = computeCodeSmellNodeFingerprint("jsonParseAs", "a.ts", "p", "JSON.parse(x) as Foo");
     expect(fp).toHaveLength(16);
     const expired = evaluateCodeSmellAllowlist(

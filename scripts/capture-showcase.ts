@@ -72,31 +72,70 @@ interface ShowcaseCaptureCopy {
   readonly relatedLabel: RegExp;
 }
 
-interface RawShowcaseManifest {
-  readonly heroTitle?: string;
-  readonly subSpaces?: ReadonlyArray<{ readonly key: string; readonly name: string }>;
-  readonly heroBindings?: ReadonlyArray<{ readonly adeKind: string; readonly title: string }>;
-  readonly dailySections?: ReadonlyArray<{ readonly heading: string }>;
-  readonly kanbanTasks?: ReadonlyArray<{ readonly title: string }>;
-  readonly documents?: ReadonlyArray<{ readonly key: string; readonly title: string }>;
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readJsonObject(raw: string, label: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isJsonObject(parsed)) {
+    throw new Error(`${label} must be a JSON object`);
+  }
+  return parsed;
+}
+
+function readStringField(
+  record: Readonly<Record<string, unknown>>,
+  key: string,
+): string | undefined {
+  const value = record[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+function findArrayEntryString(
+  value: unknown,
+  predicate: (entry: Readonly<Record<string, unknown>>) => boolean,
+  field: string,
+): string | undefined {
+  if (!Array.isArray(value)) return undefined;
+  for (const item of value) {
+    if (isJsonObject(item) && predicate(item)) {
+      return readStringField(item, field);
+    }
+  }
+  return undefined;
 }
 
 function loadShowcaseCaptureCopy(locale: CaptureLocale): ShowcaseCaptureCopy {
   const manifestPath = locale === "zh-CN"
     ? join(REPO_ROOT, "scripts/fixtures/showcase/zh-CN/showcase-manifest.json")
     : join(REPO_ROOT, "scripts/fixtures/showcase/showcase-manifest.json");
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as RawShowcaseManifest;
-  const claude = manifest.heroBindings?.find((b) => b.adeKind === "claude-code")?.title ?? "Claude Code · Scope Pushdown & CSP Audit";
-  const codex = manifest.heroBindings?.find((b) => b.adeKind === "codex")?.title ?? "Codex · Interactive Sandbox Benchmark";
+  const manifest = readJsonObject(readFileSync(manifestPath, "utf8"), "showcase-manifest.json");
+  const claude =
+    findArrayEntryString(manifest.heroBindings, (b) => b.adeKind === "claude-code", "title") ??
+    "Claude Code · Scope Pushdown & CSP Audit";
+  const codex =
+    findArrayEntryString(manifest.heroBindings, (b) => b.adeKind === "codex", "title") ??
+    "Codex · Interactive Sandbox Benchmark";
+  const firstDaily = Array.isArray(manifest.dailySections) && isJsonObject(manifest.dailySections[0])
+    ? readStringField(manifest.dailySections[0], "heading")
+    : undefined;
+  const thirdTask = Array.isArray(manifest.kanbanTasks) && isJsonObject(manifest.kanbanTasks[2])
+    ? readStringField(manifest.kanbanTasks[2], "title")
+    : undefined;
   return {
     locale,
-    heroTitle: manifest.heroTitle ?? "Dual-Origin Agent Workspace Architecture",
-    architectureSpaceName: manifest.subSpaces?.find((s) => s.key === "rfcs")?.name ?? "Architecture RFCs",
+    heroTitle: readStringField(manifest, "heroTitle") ?? "Dual-Origin Agent Workspace Architecture",
+    architectureSpaceName:
+      findArrayEntryString(manifest.subSpaces, (s) => s.key === "rfcs", "name") ??
+      "Architecture RFCs",
     claudeThreadTitle: claude,
     codexThreadTitle: codex,
-    dailyHeading: manifest.dailySections?.[0]?.heading ?? "**Engineering Focus & Agent Dispatches**",
-    taskTitle: (manifest.kanbanTasks?.[2]?.title ?? "Configure wildcard TLS route").replace(/\s+#\S+$/u, ""),
-    syncDocTitle: manifest.documents?.find((d) => d.key === "syncDoc")?.title ?? "Local-First Offline Sync & OOXML Interop",
+    dailyHeading: firstDaily ?? "**Engineering Focus & Agent Dispatches**",
+    taskTitle: (thirdTask ?? "Configure wildcard TLS route").replace(/\s+#\S+$/u, ""),
+    syncDocTitle:
+      findArrayEntryString(manifest.documents, (d) => d.key === "syncDoc", "title") ??
+      "Local-First Offline Sync & OOXML Interop",
     relatedLabel: locale === "zh-CN" ? /相关/u : /Related/i,
   };
 }
@@ -424,8 +463,14 @@ async function main(): Promise<void> {
     if ((await seedProc.exited) !== 0) {
       throw new Error(`seed-showcase failed: ${seedStderr}`);
     }
-    const seeded = JSON.parse(seedStdout) as { readonly heroDocId: string; readonly docIds?: Readonly<Record<string, string>> };
-    const syncDocId = seeded.docIds?.syncDoc ?? seeded.heroDocId;
+    const seeded = readJsonObject(seedStdout, "seed-showcase output");
+    const heroDocId = readStringField(seeded, "heroDocId");
+    if (!heroDocId) {
+      throw new Error("seed-showcase output is missing heroDocId");
+    }
+    const syncDocId = isJsonObject(seeded.docIds)
+      ? (readStringField(seeded.docIds, "syncDoc") ?? heroDocId)
+      : heroDocId;
 
     const browser = await chromium.launch();
     try {
@@ -434,10 +479,10 @@ async function main(): Promise<void> {
         const t0 = performance.now();
         switch (shot) {
           case "hero-light":
-            await captureHeroVariant(browser, baseUrl, seeded.heroDocId, "light", outPath, copy);
+            await captureHeroVariant(browser, baseUrl, heroDocId, "light", outPath, copy);
             break;
           case "hero-dark":
-            await captureHeroVariant(browser, baseUrl, seeded.heroDocId, "dark", outPath, copy);
+            await captureHeroVariant(browser, baseUrl, heroDocId, "dark", outPath, copy);
             break;
           case "daily":
             await captureDailyShot(browser, baseUrl, outPath, copy);
@@ -458,10 +503,10 @@ async function main(): Promise<void> {
             await captureConnectShot(browser, baseUrl, outPath, copy);
             break;
           case "multi-skin":
-            await captureMultiSkinShowcase({ browser, baseUrl, heroDocId: seeded.heroDocId, outPath, locale });
+            await captureMultiSkinShowcase({ browser, baseUrl, heroDocId, outPath, locale });
             break;
           case "icon-packs":
-            await captureIconPacksShowcase({ browser, baseUrl, articleId: seeded.heroDocId, outPath, locale });
+            await captureIconPacksShowcase({ browser, baseUrl, articleId: heroDocId, outPath, locale });
             break;
         }
         const elapsed = ((performance.now() - t0) / 1000).toFixed(2);

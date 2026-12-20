@@ -62,8 +62,9 @@ function resolveSchemaLookup(schemaData: unknown, rawPath: string): unknown {
   const schemaItems = flattenSchemaItems(schemaData);
   const typedMatch = /^@([^.]+)\.(.+)$/.exec(rawPath);
   if (typedMatch) {
-    const targetType = typedMatch[1]!.toLowerCase();
-    const nestedPath = typedMatch[2]!;
+    const [, rawTargetType, nestedPath] = typedMatch;
+    if (!rawTargetType || !nestedPath) return "";
+    const targetType = rawTargetType.toLowerCase();
     for (const item of schemaItems) {
       if (!item || typeof item !== "object") continue;
       const rawType = (item as Record<string, unknown>)["@type"];
@@ -120,13 +121,17 @@ function querySimpleSelectorFromHtml(
   const tagPattern = (classMatch?.[1] ?? idMatch?.[1] ?? "[a-z][a-z0-9-]*").toLowerCase();
   let pattern: RegExp | null = null;
   if (classMatch) {
-    const cls = classMatch[2]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rawClass = classMatch[2];
+    if (rawClass === undefined) return "";
+    const cls = rawClass.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     pattern = new RegExp(
       `<(${tagPattern})\\b[^>]*\\bclass=["'][^"']*\\b${cls}\\b[^"']*["'][^>]*>([\\s\\S]*?)<\\/\\1>`,
       "gi",
     );
   } else if (idMatch) {
-    const id = idMatch[2]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rawId = idMatch[2];
+    if (rawId === undefined) return "";
+    const id = rawId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     pattern = new RegExp(
       `<(${tagPattern})\\b[^>]*\\bid=["']${id}["'][^>]*>([\\s\\S]*?)<\\/\\1>`,
       "gi",

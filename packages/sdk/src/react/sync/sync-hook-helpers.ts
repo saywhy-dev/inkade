@@ -447,7 +447,8 @@ function applyDocumentFieldsPatch(
   };
   const next = { ...existing, ...fields };
   if (patch.trashedAt !== undefined) {
-    Reflect.deleteProperty(next, "trashGeneration");
+    const { trashGeneration: _trashGeneration, ...withoutTrashGeneration } = next;
+    return withoutTrashGeneration;
   }
   return next;
 }

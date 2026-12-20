@@ -71,21 +71,30 @@ export function useArticleEditorUiState({
   const [activePopover, setActivePopover] = useState<ArticleEditorPopoverKind>(null);
   const [wikilinkFilter, setWikilinkFilter] = useState("");
 
-  const setWikilinkOpen = useCallback(
-    (open: boolean) => setActivePopover((prev) => (open ? "wikilink" : prev === "wikilink" ? null : prev)),
+  const setNamedPopoverOpen = useCallback(
+    (kind: Exclude<ArticleEditorPopoverKind, null>, open: boolean) =>
+      setActivePopover((prev) => {
+        if (open) return kind;
+        return prev === kind ? null : prev;
+      }),
     [],
+  );
+
+  const setWikilinkOpen = useCallback(
+    (open: boolean) => setNamedPopoverOpen("wikilink", open),
+    [setNamedPopoverOpen],
   );
   const setChipPopoverOpen = useCallback(
-    (open: boolean) => setActivePopover((prev) => (open ? "chip" : prev === "chip" ? null : prev)),
-    [],
+    (open: boolean) => setNamedPopoverOpen("chip", open),
+    [setNamedPopoverOpen],
   );
   const setTemplatePickerOpen = useCallback(
-    (open: boolean) => setActivePopover((prev) => (open ? "template" : prev === "template" ? null : prev)),
-    [],
+    (open: boolean) => setNamedPopoverOpen("template", open),
+    [setNamedPopoverOpen],
   );
   const setImageDialogOpen = useCallback(
-    (open: boolean) => setActivePopover((prev) => (open ? "image" : prev === "image" ? null : prev)),
-    [],
+    (open: boolean) => setNamedPopoverOpen("image", open),
+    [setNamedPopoverOpen],
   );
 
   return {

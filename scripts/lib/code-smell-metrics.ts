@@ -226,6 +226,17 @@ function isLoggedOnlyCatchClause(node: ts.CatchClause): boolean {
   });
 }
 
+function isSilentFallbackExpr(expr: ts.Expression): boolean {
+  const inner = unwrapParens(expr);
+  if (ts.isIdentifier(inner) && inner.text === "undefined") return true;
+  if (inner.kind === ts.SyntaxKind.NullKeyword) return true;
+  if (ts.isVoidExpression(inner)) {
+    const operand = unwrapParens(inner.expression);
+    return ts.isNumericLiteral(operand) && operand.text === "0";
+  }
+  return false;
+}
+
 function isEmptyDotCatchCall(node: ts.CallExpression): boolean {
   if (!ts.isPropertyAccessExpression(node.expression)) return false;
   if (node.expression.name.text !== "catch") return false;
@@ -233,8 +244,14 @@ function isEmptyDotCatchCall(node: ts.CallExpression): boolean {
   if (!firstArg) return false;
   const handler = unwrapParens(firstArg);
   if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) return false;
-  if (ts.isBlock(handler.body)) return handler.body.statements.length === 0;
-  return false;
+  if (ts.isBlock(handler.body)) {
+    if (handler.body.statements.length === 0) return true;
+    if (handler.body.statements.length !== 1) return false;
+    const onlyStmt = handler.body.statements[0];
+    if (!onlyStmt || !ts.isReturnStatement(onlyStmt)) return false;
+    return onlyStmt.expression === undefined || isSilentFallbackExpr(onlyStmt.expression);
+  }
+  return isSilentFallbackExpr(handler.body);
 }
 
 function isVoidAsyncIife(node: ts.VoidExpression): boolean {

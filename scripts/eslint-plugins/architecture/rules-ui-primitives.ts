@@ -53,6 +53,16 @@ function isTestOrHarnessPath(normalizedPath: string): boolean {
   return isTestFilePath(normalizedPath) || /(?:^|\/)(?:test-utils|__tests__|__mocks__)\//.test(normalizedPath);
 }
 
+function asAstList(value: unknown): readonly AstNodeLike[] {
+  return Array.isArray(value) ? (value as readonly AstNodeLike[]) : [];
+}
+
+function readQuasiCooked(node: AstNodeLike): string {
+  const value = node.value as { cooked?: string } | undefined;
+  if (value && typeof value.cooked === "string") return value.cooked;
+  return "";
+}
+
 function getMemberPropertyName(callee: AstNodeLike | null | undefined): string {
   if (callee?.type !== "MemberExpression" || callee.computed) return "";
   const prop = callee.property as AstNodeLike | undefined;
@@ -68,15 +78,13 @@ function getCalleeIdentifier(callee: AstNodeLike | null | undefined): string {
 }
 
 function getFirstStaticStringArg(callNode: AstNodeLike): string {
-  const args = (callNode.arguments as readonly AstNodeLike[] | undefined) ?? [];
+  const args = asAstList(callNode.arguments);
   const first = unwrapExpr(args[0]);
   if (!first) return "";
   if (first.type === "Literal" && typeof first.value === "string") return first.value;
   if (first.type === "TemplateLiteral") {
-    const exprs = (first.expressions as unknown[] | undefined) ?? [];
-    if (exprs.length > 0) return "";
-    const quasis = (first.quasis as readonly AstNodeLike[] | undefined) ?? [];
-    return quasis.map((q) => String((q.value as { cooked?: string } | undefined)?.cooked ?? "")).join("");
+    if (asAstList(first.expressions).length > 0) return "";
+    return asAstList(first.quasis).map(readQuasiCooked).join("");
   }
   return "";
 }
@@ -123,9 +131,7 @@ function isPureIconExpr(expr: AstNodeLike | null | undefined): boolean {
     return isIconTagName(getJsxTagName(unwrapped));
   }
   if (unwrapped.type === "JSXFragment") {
-    const children = ((unwrapped.children as readonly AstNodeLike[] | undefined) ?? []).filter(
-      isSignificantJsxChild,
-    );
+    const children = asAstList(unwrapped.children).filter(isSignificantJsxChild);
     return children.length > 0 && children.every(isPureIconChild);
   }
   if (unwrapped.type === "ConditionalExpression") {
@@ -152,9 +158,7 @@ function isPureIconChild(child: AstNodeLike): boolean {
     return isIconTagName(getJsxTagName(child.openingElement as AstNodeLike | undefined));
   }
   if (child.type === "JSXFragment") {
-    const children = ((child.children as readonly AstNodeLike[] | undefined) ?? []).filter(
-      isSignificantJsxChild,
-    );
+    const children = asAstList(child.children).filter(isSignificantJsxChild);
     return children.length > 0 && children.every(isPureIconChild);
   }
   if (child.type === "JSXExpressionContainer") {
@@ -179,7 +183,7 @@ function isRawIconButtonElement(node: AstNodeLike): boolean {
   if (!opening || getJsxTagName(opening) !== "button") return false;
   const roles = getStaticAttrStrings(opening, "role");
   if (roles.includes("radio") || roles.includes("option")) return false;
-  const children = ((node.children as readonly AstNodeLike[] | undefined) ?? []).filter(isSignificantJsxChild);
+  const children = asAstList(node.children).filter(isSignificantJsxChild);
   if (children.length === 0) return false;
   return children.every(isPureIconChild);
 }
@@ -216,9 +220,8 @@ function collectUnguardedClassStrings(expr: AstNodeLike | null | undefined, out:
     out.push(unwrapped.value);
     return;
   }
-  if (unwrapped.type === "TemplateLiteral" && ((unwrapped.expressions as unknown[] | undefined)?.length ?? 0) === 0) {
-    const quasis = (unwrapped.quasis as readonly AstNodeLike[] | undefined) ?? [];
-    out.push(quasis.map((q) => String((q.value as { cooked?: string } | undefined)?.cooked ?? "")).join(""));
+  if (unwrapped.type === "TemplateLiteral" && asAstList(unwrapped.expressions).length === 0) {
+    out.push(asAstList(unwrapped.quasis).map(readQuasiCooked).join(""));
     return;
   }
   if (unwrapped.type === "LogicalExpression") {
@@ -234,13 +237,13 @@ function collectUnguardedClassStrings(expr: AstNodeLike | null | undefined, out:
     return;
   }
   if (unwrapped.type === "CallExpression") {
-    for (const arg of (unwrapped.arguments as readonly AstNodeLike[] | undefined) ?? []) {
+    for (const arg of asAstList(unwrapped.arguments)) {
       collectUnguardedClassStrings(arg, out);
     }
     return;
   }
   if (unwrapped.type === "ObjectExpression") {
-    for (const prop of (unwrapped.properties as readonly AstNodeLike[] | undefined) ?? []) {
+    for (const prop of asAstList(unwrapped.properties)) {
       if (prop.type !== "Property") continue;
       const key = prop.key as AstNodeLike | undefined;
       if (key?.type === "Identifier" && typeof key.name === "string") {
@@ -256,8 +259,7 @@ function collectUnguardedClassStrings(expr: AstNodeLike | null | undefined, out:
 }
 
 function isExplicitDropzoneElement(openingEl: AstNodeLike): boolean {
-  const attrs = (openingEl.attributes as readonly AstNodeLike[] | undefined) ?? [];
-  for (const attr of attrs) {
+  for (const attr of asAstList(openingEl.attributes)) {
     const nameNode = attr.name as AstNodeLike | undefined;
     if (attr.type === "JSXAttribute" && nameNode?.type === "JSXIdentifier" && typeof nameNode.name === "string") {
       if (DROPZONE_ATTR_NAMES.has(nameNode.name)) return true;
@@ -366,8 +368,7 @@ function isEarlyExitConsequent(node: AstNodeLike | null | undefined): boolean {
   if (!node) return false;
   if (node.type === "ReturnStatement" || node.type === "ThrowStatement") return true;
   if (node.type === "BlockStatement") {
-    const body = (node.body as readonly AstNodeLike[] | undefined) ?? [];
-    return body.some(
+    return asAstList(node.body).some(
       (statement) =>
         statement.type === "ReturnStatement" || statement.type === "ThrowStatement",
     );
@@ -377,12 +378,8 @@ function isEarlyExitConsequent(node: AstNodeLike | null | undefined): boolean {
 
 function isStaticTemplateLiteral(node: AstNodeLike): string {
   if (node.type !== "TemplateLiteral") return "";
-  const exprs = (node.expressions as unknown[] | undefined) ?? [];
-  if (exprs.length > 0) return "";
-  const quasis = (node.quasis as readonly AstNodeLike[] | undefined) ?? [];
-  return quasis
-    .map((q) => String((q.value as { cooked?: string } | undefined)?.cooked ?? ""))
-    .join("");
+  if (asAstList(node.expressions).length > 0) return "";
+  return asAstList(node.quasis).map(readQuasiCooked).join("");
 }
 
 function resolveStaticKeyExpr(expr: AstNodeLike | null | undefined, computed: boolean): string {
@@ -427,7 +424,7 @@ function inspectObjectPatternColors(args: {
   const target = unwrapPatternTarget(pattern);
   if (target?.type !== "ObjectPattern") return;
 
-  for (const prop of (target.properties as readonly AstNodeLike[] | undefined) ?? []) {
+  for (const prop of asAstList(target.properties)) {
     if (prop.type !== "Property") continue;
     const keyName = resolveStaticKeyExpr(
       prop.key as AstNodeLike | undefined,
@@ -482,7 +479,7 @@ function recordPatternNonColorShadow(
     return;
   }
   if (target.type !== "ObjectPattern") return;
-  for (const prop of (target.properties as readonly AstNodeLike[] | undefined) ?? []) {
+  for (const prop of asAstList(target.properties)) {
     if (prop.type === "Property") {
       recordPatternNonColorShadow(prop.value as AstNodeLike | undefined, scope);
     }
@@ -529,7 +526,7 @@ export const uiPrimitiveRules: Record<string, EslintRuleModule> = {
       };
       const reportDestructuredMethods = (pattern: AstNodeLike | null | undefined): void => {
         if (pattern?.type !== "ObjectPattern") return;
-        for (const prop of (pattern.properties as readonly AstNodeLike[] | undefined) ?? []) {
+        for (const prop of asAstList(pattern.properties)) {
           if (prop.type !== "Property") continue;
           const keyName = resolveStaticKeyExpr(
             prop.key as AstNodeLike | undefined,
@@ -543,7 +540,7 @@ export const uiPrimitiveRules: Record<string, EslintRuleModule> = {
       return {
         ImportDeclaration(node: AstNodeLike) {
           if (node.importKind === "type") return;
-          for (const spec of (node.specifiers as readonly AstNodeLike[] | undefined) ?? []) {
+          for (const spec of asAstList(node.specifiers)) {
             const imported = spec.imported as AstNodeLike | undefined;
             if (spec.type === "ImportSpecifier" && spec.importKind !== "type" && imported?.name === "toastManager") {
               context.report({ node: spec, messageId: "rawToastManager" });
@@ -660,7 +657,7 @@ export const uiPrimitiveRules: Record<string, EslintRuleModule> = {
         // Or a preceding early-return guard clause in the same block dominates the check.
         const container = statement.parent;
         if (container?.type === "BlockStatement" || container?.type === "Program") {
-          const body = (container.body as readonly AstNodeLike[] | undefined) ?? [];
+          const body = asAstList(container.body);
           const index = body.indexOf(statement);
           for (let i = 0; i < index; i += 1) {
             const previous = body[i];
@@ -800,7 +797,7 @@ export const uiPrimitiveRules: Record<string, EslintRuleModule> = {
         themeScope: Map<string, boolean>,
       ): void => {
         if (pattern.type !== "ObjectPattern") return;
-        for (const prop of (pattern.properties as readonly AstNodeLike[] | undefined) ?? []) {
+        for (const prop of asAstList(pattern.properties)) {
           if (prop.type !== "Property") continue;
           const keyName = resolveStaticKeyExpr(
             prop.key as AstNodeLike | undefined,
@@ -850,7 +847,7 @@ export const uiPrimitiveRules: Record<string, EslintRuleModule> = {
         const nextTheme = new Map<string, boolean>();
         scopeStack.push(next);
         themeAliasStack.push(nextTheme);
-        for (const param of (fnNode.params as readonly AstNodeLike[] | undefined) ?? []) {
+        for (const param of asAstList(fnNode.params)) {
           const paramTarget = unwrapPatternTarget(param);
           if (paramTarget?.type === "Identifier" && typeof paramTarget.name === "string") {
             nextTheme.set(paramTarget.name, false);
@@ -858,7 +855,7 @@ export const uiPrimitiveRules: Record<string, EslintRuleModule> = {
             continue;
           }
           if (paramTarget?.type === "ObjectPattern") {
-            for (const prop of (paramTarget.properties as readonly AstNodeLike[] | undefined) ?? []) {
+            for (const prop of asAstList(paramTarget.properties)) {
               if (prop.type !== "Property") continue;
               const keyName = resolveStaticKeyExpr(
                 prop.key as AstNodeLike | undefined,

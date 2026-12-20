@@ -108,6 +108,7 @@ export async function handleSwAttachmentDownload(
   request: Request,
 ): Promise<Response> {
   const namespace = await readPersistedNamespace();
+  let cacheUnavailable = false;
 
   if (namespace !== null) {
     try {
@@ -115,6 +116,7 @@ export async function handleSwAttachmentDownload(
       const cached = await attCache.match(request.url);
       if (cached) return withSandboxAttachmentHeaders(cached);
     } catch (err) {
+      cacheUnavailable = true;
       console.warn("[sw-helpers] attachment CacheStorage match failed", err);
     }
   }
@@ -134,7 +136,7 @@ export async function handleSwAttachmentDownload(
     return networkResponse;
   }
 
-  if (networkResponse.ok && networkResponse.status === 200 && namespace !== null) {
+  if (!cacheUnavailable && networkResponse.ok && networkResponse.status === 200 && namespace !== null) {
     try {
       const attCache = await swSelf.caches.open(getAttachmentCacheName(namespace));
       await attCache.put(request.url, withSandboxAttachmentHeaders(networkResponse.clone()));

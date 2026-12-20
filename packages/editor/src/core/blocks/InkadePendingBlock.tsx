@@ -47,6 +47,44 @@ function resolveEffectiveStatus(
   return rawStatus;
 }
 
+const PENDING_STATUS_UI = {
+  error: {
+    labelKey: "inkadePending.badgeError",
+    badgeVariant: "error",
+    containerClass: "border-destructive/35 bg-destructive/6",
+  },
+  queued: {
+    labelKey: "inkadePending.badgeQueued",
+    badgeVariant: "secondary",
+    containerClass: "border-border bg-muted/30",
+  },
+  generating: {
+    labelKey: "inkadePending.badgeGenerating",
+    badgeVariant: "info",
+    containerClass: "border-info/30 bg-muted/40",
+  },
+} as const;
+
+function renderPendingStatusIcon(
+  status: InkadePendingStatus,
+  startedAt: string | null,
+): React.ReactElement {
+  if (status === "generating") {
+    return (
+      <ThinkingIndicator
+        shimmer={false}
+        showTimer={Boolean(startedAt)}
+        size="sm"
+        startedAt={startedAt}
+      />
+    );
+  }
+  if (status === "error") {
+    return <AlertCircleIcon className="size-3.5 shrink-0 text-destructive-text" />;
+  }
+  return <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />;
+}
+
 export function InkadePendingBlock({
   pendingId,
   label,
@@ -63,14 +101,8 @@ export function InkadePendingBlock({
   const effectiveStatus = resolveEffectiveStatus(status, binding);
   const effectiveBindingId = binding?.id ?? (bindingId?.trim() || "");
   const displayLabel = label?.trim() || t("inkadePending.defaultLabel");
-
-  const statusLabel =
-    effectiveStatus === "error"
-      ? t("inkadePending.badgeError")
-      : effectiveStatus === "queued"
-        ? t("inkadePending.badgeQueued")
-        : t("inkadePending.badgeGenerating");
-
+  const statusUi = PENDING_STATUS_UI[effectiveStatus];
+  const statusLabel = t(statusUi.labelKey);
   const threadStatusLabel = binding ? getAdeStatusLabel(binding.status, t) : "";
 
   const runningStep = binding?.progressSteps?.find((step) => step.status === "running");
@@ -81,22 +113,40 @@ export function InkadePendingBlock({
       ? (binding.runningSince ?? binding.createdAt)
       : null;
 
-  const badgeVariant =
-    effectiveStatus === "error"
-      ? "error"
-      : effectiveStatus === "queued"
-        ? "secondary"
-        : "info";
+  let bindingNode: React.ReactElement | null = null;
+  if (binding) {
+    const bindingDisplay = `${formatHostDisplayName(binding.adeKind, binding.adeKind)} · ${binding.title}`;
+    bindingNode = onOpenBinding ? (
+      <Button
+        aria-label={t("inkadePending.openBoundThreadAria", { title: binding.title })}
+        className="h-5 max-w-52 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+        onClick={() => onOpenBinding(binding)}
+        size="xs"
+        type="button"
+        variant="ghost"
+      >
+        <SparklesIcon className="size-3 shrink-0" />
+        <span className="truncate">{bindingDisplay}</span>
+      </Button>
+    ) : (
+      <Badge className="max-w-52" size="sm" variant="outline">
+        <SparklesIcon className="size-3 shrink-0" />
+        <span className="truncate">{bindingDisplay}</span>
+      </Badge>
+    );
+  } else if (effectiveBindingId) {
+    bindingNode = (
+      <Badge className="font-mono" size="sm" variant="outline">
+        {effectiveBindingId}
+      </Badge>
+    );
+  }
 
   return (
     <div
       className={cn(
         "not-typeset my-3 rounded-[var(--radius-card)] border border-dashed px-4 py-3 text-card-foreground transition-[border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]",
-        effectiveStatus === "error"
-          ? "border-destructive/35 bg-destructive/6"
-          : effectiveStatus === "generating"
-            ? "border-info/30 bg-muted/40"
-            : "border-border bg-muted/30",
+        statusUi.containerClass,
         className,
       )}
       data-binding-id={effectiveBindingId || undefined}
@@ -106,20 +156,9 @@ export function InkadePendingBlock({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {effectiveStatus === "generating" ? (
-            <ThinkingIndicator
-              shimmer={false}
-              showTimer={Boolean(startedAt)}
-              size="sm"
-              startedAt={startedAt}
-            />
-          ) : effectiveStatus === "error" ? (
-            <AlertCircleIcon className="size-3.5 shrink-0 text-destructive-text" />
-          ) : (
-            <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          )}
+          {renderPendingStatusIcon(effectiveStatus, startedAt)}
 
-          <Badge size="sm" variant={badgeVariant}>
+          <Badge size="sm" variant={statusUi.badgeVariant}>
             {statusLabel}
           </Badge>
 
@@ -132,34 +171,7 @@ export function InkadePendingBlock({
             </span>
           ) : null}
 
-          {binding ? (
-            onOpenBinding ? (
-              <Button
-                aria-label={t("inkadePending.openBoundThreadAria", { title: binding.title })}
-                className="h-5 max-w-52 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-                onClick={() => onOpenBinding(binding)}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                <SparklesIcon className="size-3 shrink-0" />
-                <span className="truncate">
-                  {formatHostDisplayName(binding.adeKind, binding.adeKind)} · {binding.title}
-                </span>
-              </Button>
-            ) : (
-              <Badge className="max-w-52" size="sm" variant="outline">
-                <SparklesIcon className="size-3 shrink-0" />
-                <span className="truncate">
-                  {formatHostDisplayName(binding.adeKind, binding.adeKind)} · {binding.title}
-                </span>
-              </Badge>
-            )
-          ) : effectiveBindingId ? (
-            <Badge className="font-mono" size="sm" variant="outline">
-              {effectiveBindingId}
-            </Badge>
-          ) : null}
+          {bindingNode}
         </div>
 
         {!readOnly && (onConvertToProse || onRemovePlaceholder) ? (

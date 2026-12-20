@@ -61,23 +61,28 @@ function computeSequenceDiff(
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
-    if (oldItems[i] === newItems[j]) {
-      result.push({ kind: "equal", text: oldItems[i] ?? "" });
+    const oldItem = oldItems[i];
+    const newItem = newItems[j];
+    if (oldItem === undefined || newItem === undefined) break;
+    if (oldItem === newItem) {
+      result.push({ kind: "equal", text: oldItem });
       i++;
       j++;
     } else if ((dp[(i + 1) * stride + j] ?? 0) >= (dp[i * stride + (j + 1)] ?? 0)) {
-      result.push({ kind: "delete", text: oldItems[i] ?? "" });
+      result.push({ kind: "delete", text: oldItem });
       i++;
     } else {
-      result.push({ kind: "insert", text: newItems[j] ?? "" });
+      result.push({ kind: "insert", text: newItem });
       j++;
     }
   }
   while (i < n) {
-    result.push({ kind: "delete", text: oldItems[i++] ?? "" });
+    const oldItem = oldItems[i++];
+    if (oldItem !== undefined) result.push({ kind: "delete", text: oldItem });
   }
   while (j < m) {
-    result.push({ kind: "insert", text: newItems[j++] ?? "" });
+    const newItem = newItems[j++];
+    if (newItem !== undefined) result.push({ kind: "insert", text: newItem });
   }
   return result;
 }
@@ -162,10 +167,12 @@ function computeLineDiffWithBlockPreference(
   const stride = m + 1;
 
   for (let i = n - 1; i >= 0; i--) {
-    const a = oldLines[i] ?? "";
+    const a = oldLines[i];
+    if (a === undefined) continue;
     const aEmpty = a.trim().length === 0;
     for (let j = m - 1; j >= 0; j--) {
-      const b = newLines[j] ?? "";
+      const b = newLines[j];
+      if (b === undefined) continue;
       const down = dp[(i + 1) * stride + j] ?? 0;
       const right = dp[i * stride + (j + 1)] ?? 0;
       let best = down >= right ? down : right;
@@ -194,29 +201,34 @@ function computeLineDiffWithBlockPreference(
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
+    const oldLine = oldLines[i];
+    const newLine = newLines[j];
+    if (oldLine === undefined || newLine === undefined) break;
     const c = choice[i * stride + j] ?? 3;
     if (c === 1) {
-      result.push({ kind: "equal", text: oldLines[i] ?? "" });
+      result.push({ kind: "equal", text: oldLine });
       i++;
       j++;
     } else if (c === 2) {
-      result.push({ kind: "delete", text: oldLines[i] ?? "" });
-      result.push({ kind: "insert", text: newLines[j] ?? "" });
+      result.push({ kind: "delete", text: oldLine });
+      result.push({ kind: "insert", text: newLine });
       i++;
       j++;
     } else if (c === 3) {
-      result.push({ kind: "delete", text: oldLines[i] ?? "" });
+      result.push({ kind: "delete", text: oldLine });
       i++;
     } else {
-      result.push({ kind: "insert", text: newLines[j] ?? "" });
+      result.push({ kind: "insert", text: newLine });
       j++;
     }
   }
   while (i < n) {
-    result.push({ kind: "delete", text: oldLines[i++] ?? "" });
+    const oldLine = oldLines[i++];
+    if (oldLine !== undefined) result.push({ kind: "delete", text: oldLine });
   }
   while (j < m) {
-    result.push({ kind: "insert", text: newLines[j++] ?? "" });
+    const newLine = newLines[j++];
+    if (newLine !== undefined) result.push({ kind: "insert", text: newLine });
   }
   return result;
 }
@@ -299,8 +311,9 @@ export function computeLineAwareDiffTokens(oldText: string, newText: string): In
     let dIdx = 0;
     let aIdx = 0;
     while (dIdx < dels.length && aIdx < adds.length) {
-      const delLine = dels[dIdx] ?? "";
-      const addLine = adds[aIdx] ?? "";
+      const delLine = dels[dIdx];
+      const addLine = adds[aIdx];
+      if (delLine === undefined || addLine === undefined) break;
       if (areLinesPairable(delLine, addLine)) {
         emitSeparator(true, true);
         for (const tok of computeWordDiffTokens(delLine, addLine)) {
@@ -314,14 +327,16 @@ export function computeLineAwareDiffTokens(oldText: string, newText: string): In
       }
       let matchedAddIdx = -1;
       for (let k = aIdx + 1; k < adds.length; k++) {
-        if (areLinesPairable(delLine, adds[k] ?? "")) {
+        const candidateAdd = adds[k];
+        if (candidateAdd !== undefined && areLinesPairable(delLine, candidateAdd)) {
           matchedAddIdx = k;
           break;
         }
       }
       if (matchedAddIdx >= 0) {
         while (aIdx < matchedAddIdx) {
-          emitLine("insert", adds[aIdx] ?? "");
+          const pendingAdd = adds[aIdx];
+          if (pendingAdd !== undefined) emitLine("insert", pendingAdd);
           aIdx += 1;
         }
         continue;
@@ -330,11 +345,13 @@ export function computeLineAwareDiffTokens(oldText: string, newText: string): In
       dIdx += 1;
     }
     while (dIdx < dels.length) {
-      emitLine("delete", dels[dIdx] ?? "");
+      const pendingDel = dels[dIdx];
+      if (pendingDel !== undefined) emitLine("delete", pendingDel);
       dIdx += 1;
     }
     while (aIdx < adds.length) {
-      emitLine("insert", adds[aIdx] ?? "");
+      const pendingAdd = adds[aIdx];
+      if (pendingAdd !== undefined) emitLine("insert", pendingAdd);
       aIdx += 1;
     }
   }
@@ -412,8 +429,12 @@ export function buildInlineReviewModel(
       newLineNum++;
     } else {
       if (delBuffer.length === 0 && addBuffer.length === 0) {
-        const lastEq = equalBuffer[equalBuffer.length - 1] ?? "";
-        if (CALLOUT_HEADER_LINE_RE.test(lastEq) && op.text.trimStart().startsWith(">")) {
+        const lastEq = equalBuffer[equalBuffer.length - 1];
+        if (
+          lastEq !== undefined &&
+          CALLOUT_HEADER_LINE_RE.test(lastEq) &&
+          op.text.trimStart().startsWith(">")
+        ) {
           equalBuffer.pop();
           flushEqual();
           hunkOldStart = Math.max(1, oldLineNum - 1);

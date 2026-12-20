@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core/clipper-lite";
 import { resolveAbsoluteHttpUrl, type SiteAdapterExecutionContext } from "../dom-utils.ts";
 import type { SiteAdapter } from "./types.ts";
 import { hostMatches, readMetaContent } from "./types.ts";
@@ -147,8 +148,8 @@ function parseInlineTranscriptSegments(doc: Document): TranscriptSegment[] {
         "text" in s &&
         typeof s.text === "string",
     );
-  } catch {
-    // ignore invalid inline transcript
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return [];
   }
 }
@@ -193,8 +194,8 @@ async function extractBilibiliMetadata(
         if (res.ok) {
           segments = parseBilibiliSubtitleBody(await res.json());
         }
-      } catch {
-        // keep without transcript
+      } catch (err) {
+        ignoreExpectedError(err, "network_offline");
       }
     }
   }
@@ -248,8 +249,8 @@ async function extractYoutubeMetadata(
         if (res.ok) {
           segments = parseYoutubeJson3Events(await res.json());
         }
-      } catch {
-        // ignore subtitle fetch error
+      } catch (err) {
+        ignoreExpectedError(err, "network_offline");
       }
     }
   }
