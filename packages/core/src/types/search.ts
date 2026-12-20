@@ -45,7 +45,7 @@ export const searchQueryInputSchema = z.object({
   kind: documentKindSchema.optional(),
   tag: z.string().min(1).optional(),
   allowedTrustTiers: z.array(contentTrustTierSchema).max(5).optional(),
-  cursor: z.string().trim().min(1).max(500).optional(),
+  cursor: z.string().trim().min(1).max(1024).optional(),
   limit: z.number().int().min(1).max(100).default(25),
 });
 export type SearchQueryInput = z.input<typeof searchQueryInputSchema>;

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   asId,
+  computeBoundCursorScopeHash,
   ID_PREFIXES,
   manageCommentStrictSchema,
   manageEntityLinkStrictSchema,
@@ -362,6 +363,21 @@ describe("manage_entity_link handler", () => {
     );
     expect(unresolved.action).toBe("create");
     expect(unresolved.link?.dstUnresolvedKey).toBe("future/unresolved-target");
+    const unresolvedId = requireId(ID_PREFIXES.link, unresolved.link?.id, "unresolved link id");
+
+    const excludeUnresolved = await handlers.manage_entity_link(
+      principal,
+      { action: "list", srcType: "document", srcId: otherDoc.id, includeUnresolved: false },
+      mcpCtx().ctx,
+    );
+    expect(excludeUnresolved.links?.map((l) => String(l.id))).not.toContain(unresolvedId);
+
+    const includeUnresolved = await handlers.manage_entity_link(
+      principal,
+      { action: "list", srcType: "document", srcId: otherDoc.id, includeUnresolved: true },
+      mcpCtx().ctx,
+    );
+    expect(includeUnresolved.links?.map((l) => String(l.id))).toContain(unresolvedId);
 
     const { ctx: createCtx, sink: createSink } = mcpCtx();
     const created = await handlers.manage_entity_link(
@@ -397,6 +413,18 @@ describe("manage_entity_link handler", () => {
     );
     expect(listed.action).toBe("list");
     expect(listed.links?.map((l) => String(l.id))).toEqual([linkId]);
+
+    const taskSrcOnly = await handlers.manage_entity_link(
+      principal,
+      {
+        action: "list",
+        srcType: "task",
+        includeUnresolved: true,
+        limit: 50,
+      },
+      mcpCtx().ctx,
+    );
+    expect(taskSrcOnly.links?.map((l) => String(l.id))).not.toContain(linkId);
 
     const dstFiltered = await handlers.manage_entity_link(
       principal,
@@ -525,7 +553,10 @@ describe("query_entities handler", () => {
     expect(projectItem).not.toHaveProperty("workspaceId");
     const commentItem = itemsOf("entity_comment").find((item) => item.id === comment.id);
     expect(commentItem?.targetId).toBe(doc.id);
-    expect(commentItem?.bodyMarkdown).toBe("Mixed query comment body");
+    expect(commentItem).not.toHaveProperty("bodyMarkdown");
+    expect(commentItem?.bodyExcerpt).toBe("Mixed query comment body");
+    expect(commentItem?.bodyChars).toBe("Mixed query comment body".length);
+    expect(commentItem?.bodyTruncated).toBe(false);
     expect(commentItem?.uri).toBe(`inkade://entity/entity_comment/${comment.id}`);
     expect(commentItem).not.toHaveProperty("workspaceId");
     const linkItem = itemsOf("entity_link").find((item) => item.id === link.id);
@@ -555,6 +586,15 @@ describe("query_entities handler", () => {
       title: "Filtered query sibling task",
       projectId: project.id,
       tags: ["filtered-query"],
+    });
+    await harness.instance.services.task.createTask(principal, {
+      spaceId: DEFAULT_SPACE_IDS.projects,
+      title: "Unrelated tag holder",
+      tags: ["filtered-query"],
+    });
+    await harness.instance.services.task.createTask(principal, {
+      spaceId: DEFAULT_SPACE_IDS.projects,
+      title: "Filtered query untagged task",
     });
 
     const bySpaceAndTag = await handlers.query_entities(
@@ -635,6 +675,237 @@ describe("query_entities handler", () => {
       mcpCtx().ctx,
     );
     expect(scopedSchema.spaces.map((s) => String(s.id))).toEqual([DEFAULT_SPACE_IDS.research]);
+  });
+
+  test("falls back to safe workspaceId-stripped projection for incomplete project or link records", async () => {
+    const viewQuery = harness.instance.services.viewQuery;
+    const origQueryEntities = viewQuery.queryEntities.bind(viewQuery);
+    viewQuery.queryEntities = () =>
+      Promise.resolve({
+        items: [
+          {
+            entityType: "project",
+            id: "prj_incomplete",
+            spaceId: DEFAULT_SPACE_IDS.research,
+            workspaceId: "ws_secret",
+          },
+          {
+            entityType: "entity_link",
+            id: "lnk_incomplete",
+            srcSpaceId: DEFAULT_SPACE_IDS.research,
+            workspaceId: "ws_secret",
+          },
+        ],
+        hasMore: false,
+        nextCursor: null,
+      });
+    try {
+      const res = await handlers.query_entities(
+        principal,
+        { limit: 10, responseFormat: "concise" },
+        mcpCtx().ctx,
+      );
+      expect(res.items).toHaveLength(2);
+      expect(res.items[0]).not.toHaveProperty("uri");
+      expect(res.items[0]).not.toHaveProperty("workspaceId");
+      expect(res.items[1]).not.toHaveProperty("uri");
+      expect(res.items[1]).not.toHaveProperty("workspaceId");
+    } finally {
+      viewQuery.queryEntities = origQueryEntities;
+    }
+  });
+
+  test("enforces dst_type, dst tagAllowlist, and trust-tier pushdown on entity_link slices and binds allowedTrustTiers into cursor scopeHash", async () => {
+    const space = await harness.instance.services.space.createSpace(principal, {
+      name: "Link Scope Regression",
+      slug: "link-scope-regression",
+    });
+    const customType = "custom:link_dst_secret";
+    await handlers.manage_object_type(
+      principal,
+      { action: "create", typeId: customType, name: "Secret Target", pluralName: "Secret Targets" },
+      mcpCtx().ctx,
+    );
+    const srcAllowed = await harness.instance.services.document.createDocument(principal, {
+      spaceId: space.id,
+      kind: "article",
+      title: "Link Src Allowed",
+      contentMarkdown: "src",
+      tags: ["allow-dest"],
+    });
+    const dstAllowed = await harness.instance.services.document.createDocument(principal, {
+      spaceId: space.id,
+      kind: "article",
+      title: "Link Dst Allowed",
+      contentMarkdown: "dst",
+      tags: ["allow-dest"],
+    });
+    const dstUntagged = await harness.instance.services.document.createDocument(principal, {
+      spaceId: space.id,
+      kind: "article",
+      title: "Link Dst Untagged",
+      contentMarkdown: "dst untagged",
+    });
+    const dstClip = await harness.instance.kernel.proseTree.createDocument(
+      principal.workspaceId,
+      {
+        spaceId: space.id,
+        kind: "clip",
+        title: "Link Dst Clip",
+        contentMarkdown: "untrusted",
+        tags: ["allow-dest"],
+      },
+      { trustTier: "external_clip" },
+    );
+    const dstTask = await harness.instance.services.task.createTask(principal, {
+      spaceId: space.id,
+      title: "Link Dst Task",
+      tags: ["allow-dest"],
+    });
+    const dstCustomRes = await handlers.manage_object(
+      principal,
+      {
+        action: "create",
+        typeId: customType,
+        spaceId: space.id,
+        title: "Link Dst Custom",
+      },
+      mcpCtx().ctx,
+    );
+    const dstCustomId = requireString(dstCustomRes.object?.id, "custom destination object id");
+    await harness.instance.services.tag.attachTag(principal, {
+      entityType: customType,
+      entityId: dstCustomId,
+      tagKey: "allow-dest",
+    });
+
+    const linkToAllowed = await harness.instance.services.entityLink.createLink(principal, {
+      srcType: "document",
+      srcId: srcAllowed.id,
+      dstType: "document",
+      dstId: dstAllowed.id,
+      relationKind: "relates_to",
+    });
+    const linkToUntagged = await harness.instance.services.entityLink.createLink(principal, {
+      srcType: "document",
+      srcId: srcAllowed.id,
+      dstType: "document",
+      dstId: dstUntagged.id,
+      relationKind: "relates_to",
+    });
+    const linkToClip = await harness.instance.services.entityLink.createLink(principal, {
+      srcType: "document",
+      srcId: srcAllowed.id,
+      dstType: "document",
+      dstId: dstClip.id,
+      relationKind: "relates_to",
+    });
+    const linkToTask = await harness.instance.services.entityLink.createLink(principal, {
+      srcType: "document",
+      srcId: srcAllowed.id,
+      dstType: "task",
+      dstId: dstTask.id,
+      relationKind: "relates_to",
+    });
+    const linkToCustom = await harness.instance.services.entityLink.createLink(principal, {
+      srcType: "document",
+      srcId: srcAllowed.id,
+      dstType: customType,
+      dstId: dstCustomId,
+      relationKind: "relates_to",
+    });
+    const linkProject = await harness.instance.services.project.createProject(principal, {
+      spaceId: space.id,
+      name: "Link Scope Project",
+      keyPrefix: "LSR",
+    });
+
+    const makeScopedPrincipal = (scope: Partial<typeof principal.scope>) => ({
+      ...principal,
+      scope: { ...principal.scope, ...scope },
+    });
+
+    // (1) allowedEntityTypes: ["entity_link", "document"] blocks task and custom:* destinations.
+    const byType = await handlers.query_entities(
+      makeScopedPrincipal({ allowedEntityTypes: ["entity_link", "document"] }),
+      { entityTypes: ["entity_link"], spaceId: space.id, limit: 50, responseFormat: "concise" },
+      mcpCtx().ctx,
+    );
+    const byTypeIds = byType.items.map((item) => String(item.id));
+    expect(byTypeIds).toContain(linkToAllowed.id);
+    expect(byTypeIds).not.toContain(linkToTask.id);
+    expect(byTypeIds).not.toContain(linkToCustom.id);
+
+    // (2) tagAllowlist blocks links pointing to non-allowlisted destinations.
+    const byTag = await handlers.query_entities(
+      makeScopedPrincipal({ tagAllowlist: ["allow-dest"] }),
+      { entityTypes: ["entity_link"], spaceId: space.id, limit: 50, responseFormat: "concise" },
+      mcpCtx().ctx,
+    );
+    const byTagIds = byTag.items.map((item) => String(item.id));
+    expect(byTagIds).toContain(linkToAllowed.id);
+    expect(byTagIds).not.toContain(linkToUntagged.id);
+
+    // (3) allowedTrustTiers blocks links pointing to external_clip targets even though entity_link is not trust-scoped.
+    const byTrust = await handlers.query_entities(
+      makeScopedPrincipal({ allowedTrustTiers: ["owner_authored"] }),
+      { entityTypes: ["entity_link"], spaceId: space.id, limit: 50, responseFormat: "concise" },
+      mcpCtx().ctx,
+    );
+    const byTrustIds = byTrust.items.map((item) => String(item.id));
+    expect(byTrustIds).toContain(linkToAllowed.id);
+    expect(byTrustIds).not.toContain(linkToClip.id);
+
+    // (4) Changing allowedTrustTiers invalidates old cursor even when entityTypes starts with entity_link or project.
+    const wideTrust = makeScopedPrincipal({ allowedTrustTiers: ["owner_authored", "external_clip"] });
+    const narrowTrust = makeScopedPrincipal({ allowedTrustTiers: ["owner_authored"] });
+    const linkTaskPage = await handlers.query_entities(
+      wideTrust,
+      { entityTypes: ["entity_link", "task"], spaceId: space.id, limit: 1, responseFormat: "concise" },
+      mcpCtx().ctx,
+    );
+    const linkTaskCursor = requireString(linkTaskPage.nextCursor, "entity_link+task cursor");
+    await expectInkadeError(
+      handlers.query_entities(
+        narrowTrust,
+        {
+          entityTypes: ["entity_link", "task"],
+          spaceId: space.id,
+          limit: 1,
+          cursor: linkTaskCursor,
+          responseFormat: "concise",
+        },
+        mcpCtx().ctx,
+      ),
+      { code: "VALIDATION_ERROR" },
+    );
+
+    const projectDocPage = await handlers.query_entities(
+      wideTrust,
+      { entityTypes: ["project", "document"], spaceId: space.id, limit: 1, responseFormat: "concise" },
+      mcpCtx().ctx,
+    );
+    expect(linkProject.id.length).toBeGreaterThan(0);
+    const projectDocCursor = requireString(projectDocPage.nextCursor, "project+document cursor");
+    await expectInkadeError(
+      handlers.query_entities(
+        narrowTrust,
+        {
+          entityTypes: ["project", "document"],
+          spaceId: space.id,
+          limit: 1,
+          cursor: projectDocCursor,
+          responseFormat: "concise",
+        },
+        mcpCtx().ctx,
+      ),
+      { code: "VALIDATION_ERROR" },
+    );
+    expect(
+      computeBoundCursorScopeHash({ workspaceId: "ws_check", allowedTrustTiers: ["owner_authored"] }),
+    ).not.toBe(
+      computeBoundCursorScopeHash({ workspaceId: "ws_check", allowedTrustTiers: ["external_clip"] }),
+    );
   });
 });
 

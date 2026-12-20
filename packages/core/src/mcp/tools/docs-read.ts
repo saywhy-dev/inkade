@@ -43,13 +43,15 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
         .max(5)
         .optional()
         .describe("Optional ContentTrustTier allowlist."),
-      cursor: z.string().trim().min(1).max(500).optional().describe("Keyset pagination cursor (keyword mode)."),
+      cursor: z.string().trim().min(1).max(1024).optional().describe("Keyset pagination cursor (keyword mode only)."),
       limit: z.number().int().min(1).max(100).default(15).describe("Max hits (1–100; default 15)."),
       responseFormat: mcpResponseFormatSchema,
     },
     outputShape: {
       mode: z.string(),
       hits: z.array(mcpGenericRecordSchema),
+      nextCursor: z.string().nullable(),
+      hasMore: z.boolean(),
       trustTier: z.string(),
       untrustedDataNotice: z.string().optional(),
       provider: z.string().optional(),
@@ -74,14 +76,16 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
       tag: z.string().min(1).optional().describe("Tag filter (no '#')."),
       pinnedOnly: z.boolean().optional().describe("Only pinned docs when true."),
       includeTrashed: z.boolean().optional().describe("Include trashed docs (default false)."),
+      cursor: z.string().trim().min(1).max(1024).optional().describe("Bound keyset cursor from previous page."),
       limit: z.number().int().min(1).max(200).default(50).describe("Page size (1–200; default 50)."),
-      offset: z.number().int().min(0).default(0).describe("Offset (0-based)."),
+      offset: z.number().int().min(0).optional().describe("Deprecated transition field; offset > 0 or mixing with cursor is rejected."),
       responseFormat: mcpResponseFormatSchema,
     },
     outputShape: {
       documents: z.array(mcpGenericRecordSchema),
       total: z.number(),
       hasMore: z.boolean(),
+      nextCursor: z.string().nullable(),
       nextOffset: z.number().nullable(),
     },
   }),
@@ -112,6 +116,9 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     outputShape: {
       document: mcpGenericRecordSchema,
       nodes: z.array(mcpGenericRecordSchema).optional(),
+      totalNodes: z.number().optional(),
+      nodesTruncated: z.boolean().optional(),
+      nodesHint: z.string().optional(),
       trustTier: z.string(),
       untrustedDataNotice: z.string().optional(),
     },
@@ -133,18 +140,22 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
       documentId: mcpDocumentRefSchema,
       fromVersion: z.number().int().positive().optional().describe("Base version for diff."),
       toVersion: z.number().int().positive().optional().describe("Target version for diff."),
+      cursor: z.string().trim().min(1).max(1024).optional().describe("Keyset cursor for revision listing."),
       limit: z
         .number()
         .int()
         .min(1)
         .max(100)
         .default(20)
-        .describe("Max revisions when listing (default 20)."),
+        .describe("Max revisions when listing (1–100; default 20)."),
     },
     outputShape: {
       mode: z.enum(["list", "diff"]),
       documentId: z.string(),
       revisions: z.array(mcpGenericRecordSchema).optional(),
+      total: z.number().optional(),
+      hasMore: z.boolean().optional(),
+      nextCursor: z.string().nullable().optional(),
       diff: mcpGenericRecordSchema.optional(),
     },
   }),

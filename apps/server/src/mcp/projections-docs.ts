@@ -7,6 +7,7 @@ import type {
   DocumentArtifact,
   DocumentArtifactSummary,
   DocumentRevision,
+  DocumentRevisionSummary,
   DocumentTemplate,
   GetViewerContextResult,
   McpResponseFormat,
@@ -57,10 +58,13 @@ export function projectArtifactForMcp(
   });
 }
 
-export function projectDocumentRevisionForMcp(rev: DocumentRevision): Record<string, unknown> {
+export function projectDocumentRevisionForMcp(
+  rev: DocumentRevision | DocumentRevisionSummary,
+): Record<string, unknown> {
   return {
     id: rev.id,
     version: rev.version,
+    ...("contentChars" in rev ? { contentChars: rev.contentChars } : {}),
     changeSummary: rev.changeSummary,
     actorType: rev.actorType,
     actorId: rev.actorId,

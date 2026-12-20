@@ -119,6 +119,7 @@ export {
 export {
   mapMarkdownOutsideCode,
   maskMarkdownCodeBlocksAndSpans,
+  maskMarkdownNonCodeLines,
   sanitizeSerializedMarkdown,
   scanMarkdownCodeStructure,
   stabilizeStreamingMarkdown,

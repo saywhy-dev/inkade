@@ -1,12 +1,24 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import {
+  asActorId,
+  asAuditBatchId,
+  asAuditLogId,
+  asDocumentId,
+  asRevisionId,
+  computeBoundCursorFingerprint,
   createId,
+  decodeBoundCursor,
+  encodeBoundCursor,
   ID_PREFIXES,
+  InkadeError,
   outlineSnapshotSchema,
   parseJsonWithSchema,
   type AuditLogId,
+  type BoundCursorSortEntry,
   type DocumentId,
   type DocumentRevision,
+  type DocumentRevisionSummary,
+  type PaginatedDocumentRevisionsResponse,
   type RevisionId,
 } from "@inkade/core";
 import { documentRevisions } from "../../../../schema/sqlite.ts";
@@ -25,6 +37,41 @@ import {
   recordOutlinePostMutationRevisionSync,
 } from "./revision-helpers.ts";
 
+const REVISION_SORT: readonly BoundCursorSortEntry[] = [{ field: "version", dir: "desc" }];
+
+function buildRevisionFingerprint(documentId: string, scopeHash?: string): string {
+  return computeBoundCursorFingerprint({
+    domain: "revisions",
+    documentId,
+    scopeHash,
+    sort: REVISION_SORT,
+  });
+}
+
+function decodeRevisionCursorVersion(
+  documentId: string,
+  cursor: string,
+  scopeHash?: string,
+): number {
+  const payload = decodeBoundCursor(cursor, {
+    domain: "revisions",
+    fingerprint: buildRevisionFingerprint(documentId, scopeHash),
+    sort: REVISION_SORT,
+    keyLength: 1,
+  });
+  const version = payload.key[0];
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid revision cursor key");
+  }
+  return version;
+}
+
+function assertRevisionPaginationInput(options?: ListRevisionsOptions): void {
+  if (options?.cursor !== undefined && options.offset !== undefined) {
+    throw new InkadeError("VALIDATION_ERROR", "cursor and offset cannot be combined");
+  }
+}
+
 export class RevisionOps {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
@@ -37,17 +84,81 @@ export class RevisionOps {
       MAX_REVISIONS_LIMIT,
     );
     const offset = Math.max(options?.offset ?? 0, 0);
-    return syncToPromise(() =>
-      this.ctx.db
+    return syncToPromise(() => {
+      assertRevisionPaginationInput(options);
+      const conds = [eq(documentRevisions.documentId, documentId)];
+      if (options?.cursor) {
+        const afterVersion = decodeRevisionCursorVersion(documentId, options.cursor, options.scopeHash);
+        conds.push(lt(documentRevisions.version, afterVersion));
+      }
+      const rows = this.ctx.db
         .select()
         .from(documentRevisions)
-        .where(eq(documentRevisions.documentId, documentId))
+        .where(and(...conds))
         .orderBy(desc(documentRevisions.version))
         .limit(limit)
-        .offset(offset)
+        .offset(options?.cursor ? 0 : offset)
         .all()
-        .map(mapDocumentRevisionRow),
+        .map(mapDocumentRevisionRow);
+      return rows;
+    });
+  }
+
+  listRevisionsPage(
+    documentId: DocumentId | string,
+    options?: ListRevisionsOptions,
+  ): Promise<{
+    readonly revisions: readonly DocumentRevision[];
+    readonly total: number;
+    readonly hasMore: boolean;
+    readonly nextCursor: string | null;
+  }> {
+    const limit = Math.min(
+      Math.max(options?.limit ?? DEFAULT_REVISIONS_LIMIT, 1),
+      MAX_REVISIONS_LIMIT,
     );
+    const offset = options?.cursor ? 0 : Math.max(options?.offset ?? 0, 0);
+    return syncToPromise(() => {
+      assertRevisionPaginationInput(options);
+      const fingerprint = buildRevisionFingerprint(documentId, options?.scopeHash);
+      const conds = [eq(documentRevisions.documentId, documentId)];
+      if (options?.cursor) {
+        const afterVersion = decodeRevisionCursorVersion(documentId, options.cursor, options.scopeHash);
+        conds.push(lt(documentRevisions.version, afterVersion));
+      }
+      const totalRow = this.ctx.db
+        .select({ total: sql<number>`COUNT(*)` })
+        .from(documentRevisions)
+        .where(eq(documentRevisions.documentId, documentId))
+        .get();
+      const total = Number(totalRow?.total ?? 0);
+      const rows = this.ctx.db
+        .select()
+        .from(documentRevisions)
+        .where(and(...conds))
+        .orderBy(desc(documentRevisions.version))
+        .limit(limit + 1)
+        .offset(offset)
+        .all();
+      const hasMore = rows.length > limit;
+      const pageRows = hasMore ? rows.slice(0, limit) : rows;
+      const lastRow = pageRows[pageRows.length - 1];
+      const nextCursor =
+        hasMore && lastRow
+          ? encodeBoundCursor({
+              domain: "revisions",
+              fingerprint,
+              sort: REVISION_SORT,
+              key: [lastRow.version],
+            })
+          : null;
+      return {
+        revisions: pageRows.map(mapDocumentRevisionRow),
+        total,
+        hasMore,
+        nextCursor,
+      };
+    });
   }
 
   getRevision(documentId: DocumentId, version: number): Promise<DocumentRevision | null> {
@@ -158,5 +269,75 @@ export class RevisionOps {
       return mapDocumentRevisionRow(saved);
     });
   }
+}
+
+export function listRevisionSummariesPage(
+  ctx: SqliteRepoContext,
+  documentId: DocumentId | string,
+  options?: ListRevisionsOptions,
+): Promise<PaginatedDocumentRevisionsResponse> {
+  const limit = Math.min(
+    Math.max(options?.limit ?? DEFAULT_REVISIONS_LIMIT, 1),
+    MAX_REVISIONS_LIMIT,
+  );
+  return syncToPromise(() => {
+    const fingerprint = buildRevisionFingerprint(documentId, options?.scopeHash);
+    const conds = [eq(documentRevisions.documentId, documentId)];
+    if (options?.cursor) {
+      const afterVersion = decodeRevisionCursorVersion(documentId, options.cursor, options.scopeHash);
+      conds.push(lt(documentRevisions.version, afterVersion));
+    }
+    const totalRow = ctx.db
+      .select({ total: sql<number>`COUNT(*)` })
+      .from(documentRevisions)
+      .where(eq(documentRevisions.documentId, documentId))
+      .get();
+    const total = Number(totalRow?.total ?? 0);
+    const rows = ctx.db
+      .select({
+        id: documentRevisions.id,
+        documentId: documentRevisions.documentId,
+        version: documentRevisions.version,
+        contentChars: sql<number>`length(${documentRevisions.contentMarkdown})`,
+        changeSummary: documentRevisions.changeSummary,
+        actorType: documentRevisions.actorType,
+        actorId: documentRevisions.actorId,
+        createdAt: documentRevisions.createdAt,
+        batchId: documentRevisions.batchId,
+        executionMode: documentRevisions.executionMode,
+        reversedByAuditId: documentRevisions.reversedByAuditId,
+      })
+      .from(documentRevisions)
+      .where(and(...conds))
+      .orderBy(desc(documentRevisions.version))
+      .limit(limit + 1)
+      .all();
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor =
+      hasMore && lastRow
+        ? encodeBoundCursor({
+            domain: "revisions",
+            fingerprint,
+            sort: REVISION_SORT,
+            key: [lastRow.version],
+          })
+        : null;
+    const revisions: DocumentRevisionSummary[] = pageRows.map((row) => ({
+      id: asRevisionId(row.id),
+      documentId: asDocumentId(row.documentId),
+      version: row.version,
+      contentChars: Number(row.contentChars ?? 0),
+      changeSummary: row.changeSummary,
+      actorType: row.actorType,
+      actorId: row.actorId ? asActorId(row.actorId) : null,
+      createdAt: row.createdAt,
+      batchId: row.batchId ? asAuditBatchId(row.batchId) : null,
+      executionMode: row.executionMode,
+      reversedByAuditId: row.reversedByAuditId ? asAuditLogId(row.reversedByAuditId) : null,
+    }));
+    return { revisions, total, hasMore, nextCursor };
+  });
 }
 

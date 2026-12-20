@@ -1,12 +1,16 @@
-import type {
-  CreateMirrorNodeInput,
-  CreateOutlineNodeInput,
-  DocumentId,
-  OutlineNode,
-  OutlineNodeId,
+import {
+  computeBoundCursorScopeHash,
+  type CreateMirrorNodeInput,
+  type CreateOutlineNodeInput,
+  type DocumentId,
+  type OutlineNode,
+  type OutlineNodeId,
 } from "@inkade/core";
 import { assertOutlineNodeLimits } from "@inkade/core/validators";
-import type { WorkspaceOutlineNodeMatch } from "./types.ts";
+import type {
+  PaginatedWorkspaceOutlineNodeMatches,
+  WorkspaceOutlineNodeMatch,
+} from "./types.ts";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
@@ -245,25 +249,40 @@ export async function searchWorkspaceNodesOp(
   query: string,
   limit = 20,
 ): Promise<readonly WorkspaceOutlineNodeMatch[]> {
+  const page = await searchWorkspaceNodesPageOp(deps, principal, query, { limit });
+  return page.matches;
+}
+
+export async function searchWorkspaceNodesPageOp(
+  deps: Pick<OutlineServiceDeps, "kernel">,
+  principal: Principal,
+  query: string,
+  options?: { readonly limit?: number | undefined; readonly cursor?: string | undefined },
+): Promise<PaginatedWorkspaceOutlineNodeMatches> {
   const allSpaces = await getAllWorkspaceSpaces(
     deps.kernel.workspaceAuth,
     principal.workspaceId,
   );
   const pushdown = buildEntityScopePushdown(principal, allSpaces, "outline_node");
-  if (pushdown.isEmpty) {
-    return [];
+  const scopeHash = computeBoundCursorScopeHash({
+    workspaceId: principal.workspaceId,
+    spaceIds: pushdown.filter.spaceIds,
+    allowedEntityTypes: pushdown.filter.allowedEntityTypes,
+    tagAllowlist: pushdown.filter.tagAllowlist,
+    allowedTrustTiers: pushdown.filter.allowedTrustTiers,
+    includeSystem: pushdown.filter.includeSystem,
+  });
+  if (pushdown.isEmpty && options?.cursor === undefined) {
+    return { matches: [], hasMore: false, nextCursor: null };
   }
-  const rawMatches = await deps.kernel.proseTree.searchOutlineNodes(
-    principal.workspaceId,
-    query,
-    {
-      spaceIds: pushdown.filter.spaceIds,
-      allowedEntityTypes: pushdown.filter.allowedEntityTypes,
-      tagAllowlist: pushdown.filter.tagAllowlist,
-      includeSystem: pushdown.filter.includeSystem,
-      allowedTrustTiers: pushdown.filter.allowedTrustTiers,
-      limit,
-    },
-  );
-  return rawMatches;
+  return deps.kernel.proseTree.searchOutlineNodesPage(principal.workspaceId, query, {
+    spaceIds: pushdown.filter.spaceIds,
+    allowedEntityTypes: pushdown.filter.allowedEntityTypes,
+    tagAllowlist: pushdown.filter.tagAllowlist,
+    includeSystem: pushdown.filter.includeSystem,
+    allowedTrustTiers: pushdown.filter.allowedTrustTiers,
+    scopeHash,
+    limit: options?.limit,
+    cursor: options?.cursor,
+  });
 }

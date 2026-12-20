@@ -250,7 +250,12 @@ export function formatMatrixAsGfmMarkdown(matrix: readonly (readonly string[])[]
   if (matrix.length === 0) return "";
   const colCount = Math.max(...matrix.map((r) => r.length));
   if (colCount === 0) return "";
-  const escapeCell = (s: string) => s.replace(/\|/g, "\\|");
+  const escapeCell = (s: string) =>
+    s
+      .replace(/\r\n?/g, "\n")
+      .replace(/\n/g, "<br>")
+      .replace(/\\/g, "\\\\")
+      .replace(/\|/g, "\\|");
   const normalizeRow = (r: readonly string[]) =>
     Array.from({ length: colCount }, (_, idx) => escapeCell(r[idx] ?? ""));
 

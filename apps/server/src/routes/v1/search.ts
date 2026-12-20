@@ -55,7 +55,7 @@ export function registerSearchRoutes(
     validateContractQuery(GET_SEARCH_ENDPOINT, searchRouteQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
-      const hits = await services.search.search(c.get("principal"), {
+      const page = await services.search.searchPage(c.get("principal"), {
         q: query.q,
         spaceId: query.spaceId,
         projectId: query.projectId,
@@ -63,15 +63,20 @@ export function registerSearchRoutes(
         kind: query.kind,
         tag: query.tag,
         allowedTrustTiers: query.allowedTrustTiers,
+        cursor: query.cursor,
         limit: query.limit ?? 25,
       });
       const annotated = await annotateHitsWithTrust(
         kernel.proseTree,
         c.get("principal"),
-        hits,
+        page.hits,
         logger,
       );
-      return contractJson(c, GET_SEARCH_ENDPOINT, { ...annotated });
+      return contractJson(c, GET_SEARCH_ENDPOINT, {
+        ...annotated,
+        nextCursor: page.nextCursor,
+        hasMore: page.hasMore,
+      });
     },
   );
 

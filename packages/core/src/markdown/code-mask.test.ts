@@ -85,4 +85,27 @@ describe("markdown code-mask state machine", () => {
     expect(out).toContain("`((blk\\_inline))`");
     expect(out).toContain("const x = '((blk\\_fence))';");
   });
+
+  it("handles &lt; / &gt; early-exit sanitization for well-formed tables without touching prose entities", () => {
+    const md = [
+      "Prose keeps literal a &lt; b outside tables.",
+      "",
+      "| Left | Right |",
+      "| --- | --- |",
+      "| a &lt; b | c &gt; d |",
+    ].join("\n");
+    const out = sanitizeSerializedMarkdown(md);
+    expect(out).toContain("Prose keeps literal a &lt; b outside tables.");
+    expect(out).toContain("| a < b | c > d |");
+  });
+
+  it("prevents unclosed tag-like &lt;T in one cell from leaking state into the next cell", () => {
+    const md = [
+      "| Col1 | Col2 |",
+      "| --- | --- |",
+      "| x &lt;T | c &gt; d |",
+    ].join("\n");
+    const out = sanitizeSerializedMarkdown(md);
+    expect(out).toContain("| x &lt;T | c > d |");
+  });
 });

@@ -111,6 +111,7 @@ export interface PaginatedDocumentListResponse {
   readonly documents: readonly DocumentSummary[];
   readonly total: number;
   readonly hasMore: boolean;
+  readonly nextCursor?: string | null | undefined;
 }
 
 export interface DocumentBase extends DocumentSummaryBase {
@@ -145,6 +146,17 @@ export interface DocumentRevision {
   readonly batchId?: AuditBatchId | null | undefined;
   readonly executionMode?: ExecutionMode | undefined;
   readonly reversedByAuditId?: AuditLogId | null | undefined;
+}
+
+export interface DocumentRevisionSummary extends Omit<DocumentRevision, "contentMarkdown"> {
+  readonly contentChars: number;
+}
+
+export interface PaginatedDocumentRevisionsResponse {
+  readonly revisions: readonly DocumentRevisionSummary[];
+  readonly total: number;
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
 }
 
 export interface DocumentDisplayTitleInput {

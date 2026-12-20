@@ -1,14 +1,20 @@
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
+  computeBoundCursorFingerprint,
+  decodeBoundCursor,
+  encodeBoundCursor,
+  InkadeError,
+  type BoundCursorSortEntry,
   type DocumentId,
   type OutlineNode,
 } from "@inkade/core";
 import { documents, outlineNodes } from "../../../../schema/sqlite.ts";
 import type {
   ListOutlineNodesOptions,
+  PaginatedWorkspaceOutlineNodeMatches,
   SearchOutlineNodesOptions,
   WorkspaceMirrorNodePair,
   WorkspaceOutlineNodeMatch,
@@ -130,12 +136,59 @@ export function listMirrorNodesOfSync(
   return rows.map(toWorkspaceMatch);
 }
 
+const OUTLINE_SEARCH_SORT: readonly BoundCursorSortEntry[] = [
+  { field: "updated_at", dir: "desc" },
+  { field: "id", dir: "asc" },
+];
+
 export function searchOutlineNodesSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   query: string,
   options?: SearchOutlineNodesOptions,
 ): readonly WorkspaceOutlineNodeMatch[] {
+  return searchOutlineNodesPageSync(ctx, workspaceId, query, options).matches;
+}
+
+export function searchOutlineNodesPageSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  query: string,
+  options?: SearchOutlineNodesOptions,
+): PaginatedWorkspaceOutlineNodeMatches {
+  const cleanQ = query.trim().toLowerCase();
+  const fingerprint = computeBoundCursorFingerprint({
+    domain: "outline_search",
+    q: cleanQ,
+    scopeHash: options?.scopeHash,
+    spaceIds: options?.spaceIds ? [...options.spaceIds].sort() : null,
+    entitySubtypes: options?.entitySubtypes ? [...options.entitySubtypes].sort() : null,
+    allowedEntityTypes: options?.allowedEntityTypes ? [...options.allowedEntityTypes].sort() : null,
+    tagAllowlist: options?.tagAllowlist ? [...options.tagAllowlist].sort() : null,
+    allowedTrustTiers: options?.allowedTrustTiers ? [...options.allowedTrustTiers].sort() : null,
+    includeSystem: options?.includeSystem === true,
+    sort: OUTLINE_SEARCH_SORT,
+  });
+  const cursorPayload = options?.cursor
+    ? decodeBoundCursor(options.cursor, {
+        domain: "outline_search",
+        fingerprint,
+        sort: OUTLINE_SEARCH_SORT,
+        keyLength: 2,
+      })
+    : null;
+
+  let cursorUpdatedAt: string | null = null;
+  let cursorNodeId: string | null = null;
+  if (cursorPayload) {
+    const [updatedAt, id] = cursorPayload.key;
+    if (typeof updatedAt !== "string" || typeof id !== "string") {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid outline search cursor key");
+    }
+    cursorUpdatedAt = updatedAt;
+    cursorNodeId = id;
+  }
+
   const conds = buildEntityScopeConditions(
     workspaceId,
     ["document", "outline_node"],
@@ -158,17 +211,21 @@ export function searchOutlineNodesSync(
       extraConditions: [isNull(outlineNodes.deletedAt)],
     },
   );
-  if (!conds) return [];
+  if (!conds) return { matches: [], hasMore: false, nextCursor: null };
 
-  const limit = Math.min(Math.max(options?.limit ?? 20, 1), 100);
-  const cleanQ = query.trim().toLowerCase();
   if (cleanQ) {
     const pattern = toSqlLikePattern(query.trim());
     conds.push(
       sql`(${outlineNodes.contentText} LIKE ${pattern} ESCAPE '\\' OR ${outlineNodes.contentMarkdown} LIKE ${pattern} ESCAPE '\\' OR ${documents.title} LIKE ${pattern} ESCAPE '\\' OR ${outlineNodes.id} LIKE ${pattern} ESCAPE '\\')`,
     );
   }
+  if (cursorUpdatedAt !== null && cursorNodeId !== null) {
+    conds.push(
+      sql`(${documents.updatedAt} < ${cursorUpdatedAt} OR (${documents.updatedAt} = ${cursorUpdatedAt} AND ${outlineNodes.id} > ${cursorNodeId}))`,
+    );
+  }
 
+  const limit = Math.min(Math.max(options?.limit ?? 20, 1), 100);
   const rows = ctx.db
     .select({
       node: outlineNodes,
@@ -176,28 +233,33 @@ export function searchOutlineNodesSync(
       documentTitle: documents.title,
       spaceId: documents.spaceId,
       documentKind: documents.kind,
+      updatedAt: documents.updatedAt,
     })
     .from(outlineNodes)
     .innerJoin(documents, eq(outlineNodes.documentId, documents.id))
     .where(and(...conds))
-    .limit(limit)
+    .orderBy(desc(documents.updatedAt), asc(outlineNodes.id))
+    .limit(limit + 1)
     .all();
 
-  const matches: WorkspaceOutlineNodeMatch[] = [];
-  for (const row of rows) {
-    if (
-      cleanQ &&
-      !row.node.contentText.toLowerCase().includes(cleanQ) &&
-      !row.node.contentMarkdown.toLowerCase().includes(cleanQ) &&
-      !row.documentTitle.toLowerCase().includes(cleanQ) &&
-      !row.node.id.toLowerCase().includes(cleanQ)
-    ) {
-      continue;
-    }
-    matches.push(toWorkspaceMatch(row));
-    if (matches.length >= limit) break;
-  }
-  return matches;
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const lastRow = pageRows[pageRows.length - 1];
+  const nextCursor =
+    hasMore && lastRow
+      ? encodeBoundCursor({
+          domain: "outline_search",
+          fingerprint,
+          sort: OUTLINE_SEARCH_SORT,
+          key: [lastRow.updatedAt, lastRow.node.id],
+        })
+      : null;
+
+  return {
+    matches: pageRows.map(toWorkspaceMatch),
+    hasMore,
+    nextCursor,
+  };
 }
 
 export function listWorkspaceMirrorNodePairsSync(

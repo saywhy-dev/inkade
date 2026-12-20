@@ -13,6 +13,7 @@ import {
   computeActiveColumnNumericStats,
   computeActiveTableColumnStats,
   extractActiveTableMatrix,
+  formatMatrixAsGfmMarkdown,
   locateActiveTableCell,
   moveActiveTableColumn,
   moveActiveTableRow,
@@ -302,5 +303,23 @@ describe("placeSelectionInTaskItem", () => {
     // Right-clicking third task updates selection so promote targets Third task
     expect(placeSelectionInTaskItem(editor, taskItems[2]!, 0, 0)).toBe(true);
     expect(findActiveChecklistItem(editor)?.title).toBe("Third task");
+  });
+});
+
+describe("formatMatrixAsGfmMarkdown R11 escaping", () => {
+  it("normalizes newlines to <br> and safely escapes pipes and trailing backslashes while preserving < and &", () => {
+    const md = formatMatrixAsGfmMarkdown([
+      ["Expr", "Path"],
+      ["a < b & c\r\nd\ne", "foo\\|bar\\"],
+      ["`x | y`", "a\\\\b"],
+    ]);
+    expect(md).toBe(
+      [
+        "| Expr | Path |",
+        "| --- | --- |",
+        "| a < b & c<br>d<br>e | foo\\\\\\|bar\\\\ |",
+        "| `x \\| y` | a\\\\\\\\b |",
+      ].join("\n"),
+    );
   });
 });

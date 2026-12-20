@@ -457,12 +457,12 @@ function registerDocumentReadRoutes(
     validateContractParam(LIST_DOCUMENT_REVISIONS_ENDPOINT, documentIdParamSchema),
     validateContractQuery(LIST_DOCUMENT_REVISIONS_ENDPOINT, listRevisionsQuerySchema),
     async (c) => {
-      const revisions = await services.document.listRevisions(
+      const result = await services.document.listRevisionsPage(
         c.get("principal"),
         c.req.valid("param").id,
         c.req.valid("query"),
       );
-      return contractJson(c, LIST_DOCUMENT_REVISIONS_ENDPOINT, { revisions });
+      return contractJson(c, LIST_DOCUMENT_REVISIONS_ENDPOINT, result);
     },
   );
 

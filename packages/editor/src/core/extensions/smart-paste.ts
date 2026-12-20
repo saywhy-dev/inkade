@@ -13,8 +13,9 @@ const TASK_LIST_REGEX = /^[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+\S/;
 const UNORDERED_LIST_REGEX = /^[ \t]*[-*+][ \t]+\S/;
 const ORDERED_LIST_REGEX = /^[ \t]*\d+\.[ \t]+\S/;
 const HORIZONTAL_RULE_REGEX = /^[ \t]*(?:---+|\*\*\*+|___+)[ \t]*$/;
-const TABLE_ROW_REGEX = /^\|.+\|[ \t]*$/;
-const TABLE_SEPARATOR_REGEX = /^\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/;
+const TABLE_ROW_REGEX = /^(?! {0,3}>).*\|.*$/;
+const TABLE_SEPARATOR_REGEX =
+  /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$|^[ \t]*\|[ \t]*:?-+:?[ \t]*\|[ \t]*$/;
 const MATH_FENCE_REGEX = /^[ \t]*\$\$[ \t]*$/;
 const CALLOUT_OR_CONTAINER_REGEX = /^[ \t]*(?:>[ \t]*\[![\w-]+\]|:::[ \t]*\w+)/;
 

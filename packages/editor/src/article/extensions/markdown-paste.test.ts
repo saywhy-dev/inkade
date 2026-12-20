@@ -55,6 +55,11 @@ describe("looksLikeBlockMarkdown", () => {
     expect(looksLikeBlockMarkdown("1. First step")).toBe(true);
     expect(looksLikeBlockMarkdown("```ts\nconst x = 1;\n```")).toBe(true);
     expect(looksLikeBlockMarkdown("| A | B |\n| --- | --- |\n| 1 | 2 |")).toBe(true);
+    expect(looksLikeBlockMarkdown("| a | b |\n| - | - |\n| 1 | 2 |")).toBe(true);
+    expect(looksLikeBlockMarkdown("a | b\n--- | ---\n1 | 2")).toBe(true);
+    expect(looksLikeBlockMarkdown("a | b\n:- | -:\n1 | 2")).toBe(true);
+    expect(looksLikeBlockMarkdown("| a |\n| - |\n| 1 |")).toBe(true);
+    expect(looksLikeBlockMarkdown("| A |\n| --- | --- |\n| 1 | 2 |")).toBe(true);
   });
 
   test("ignores plain prose and bare URLs", () => {
@@ -62,6 +67,8 @@ describe("looksLikeBlockMarkdown", () => {
     expect(looksLikeBlockMarkdown("Paragraph one.\n\nParagraph two.")).toBe(false);
     expect(looksLikeBlockMarkdown("https://example.com/docs/123")).toBe(false);
     expect(looksLikeBlockMarkdown("   ")).toBe(false);
+    expect(looksLikeBlockMarkdown("a | b\nnot a separator")).toBe(false);
+    expect(looksLikeBlockMarkdown("foo | bar\n--")).toBe(false);
   });
 });
 
@@ -124,6 +131,34 @@ describe("InkadeMarkdownPasteExtension", () => {
         plain: "# Literal markdown inside code",
       });
       expect(handled).toBe(false);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  test("pastes single-dash and outer-pipe-free GFM tables as real tables", () => {
+    for (const md of [
+      "| a | b |\n| - | - |\n| 1 | 2 |",
+      "a | b\n--- | ---\n1 | 2",
+    ]) {
+      const editor = createTestEditor("");
+      try {
+        expect(dispatchPaste(editor, { plain: md })).toBe(true);
+        expect(editor.getJSON().content?.some((n) => n.type === "table")).toBe(true);
+      } finally {
+        editor.destroy();
+      }
+    }
+  });
+
+  test("pastes ragged tables through the same inkadeRaggedTable guard without data loss", () => {
+    const ragged = "| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 | 5 |";
+    const editor = createTestEditor("");
+    try {
+      expect(dispatchPaste(editor, { plain: ragged })).toBe(true);
+      const parsed = editor.getJSON();
+      expect(parsed.content?.[0]?.type).toBe("inkadeRaggedTable");
+      expect(editor.getMarkdown().trimEnd()).toBe(ragged);
     } finally {
       editor.destroy();
     }

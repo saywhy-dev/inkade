@@ -52,6 +52,7 @@ export interface ListDocumentsOptions {
   readonly unreadOnly?: boolean | undefined;
   readonly captureSource?: CaptureSource | undefined;
   readonly captureOriginGroup?: CaptureOriginGroup | undefined;
+  readonly cursor?: string | undefined;
   readonly limit?: number | null | undefined;
   readonly offset?: number | undefined;
 }
@@ -170,6 +171,12 @@ export interface WorkspaceOutlineNodeMatch {
   readonly documentKind: DocumentKind;
 }
 
+export interface PaginatedWorkspaceOutlineNodeMatches {
+  readonly matches: readonly WorkspaceOutlineNodeMatch[];
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
+}
+
 export interface SearchOutlineNodesOptions {
   readonly spaceIds?: readonly SpaceId[] | undefined;
   readonly entitySubtypes?: readonly DocumentKind[] | undefined;
@@ -177,6 +184,8 @@ export interface SearchOutlineNodesOptions {
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly includeSystem?: boolean | undefined;
   readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
+  readonly scopeHash?: string | undefined;
+  readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 }
 
@@ -218,6 +227,8 @@ export interface RecordOutlinePostMutationRevisionInput {
 }
 
 export interface ListRevisionsOptions {
+  readonly cursor?: string | undefined;
+  readonly scopeHash?: string | undefined;
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
 }

@@ -1,12 +1,21 @@
 import {
+  computeBoundCursorScopeHash,
+  computeSearchFtsFingerprint,
+  decodeBoundCursor,
+  InkadeError,
   intersectEntityTypePatterns,
   type ContentTrustTier,
   type SearchHit,
   type SearchQueryInput,
 } from "@inkade/core";
-import type { InkadeDbKernel } from "@inkade/db";
+import type { InkadeDbKernel, SearchFtsPageResult } from "@inkade/db";
 import type { Principal } from "../types.ts";
 import { assertScope, buildScopeFilter, getAllWorkspaceSpaces } from "./scope-guard.ts";
+
+const SEARCH_FTS_SORT = [
+  { field: "rank", dir: "asc" as const },
+  { field: "entity_key", dir: "asc" as const },
+] as const;
 
 export class SearchService {
   constructor(
@@ -14,6 +23,14 @@ export class SearchService {
   ) {}
 
   async search(principal: Principal, input: SearchQueryInput): Promise<readonly SearchHit[]> {
+    const page = await this.searchPage(principal, input);
+    return page.hits;
+  }
+
+  async searchPage(
+    principal: Principal,
+    input: SearchQueryInput,
+  ): Promise<SearchFtsPageResult> {
     const allSpaces = await getAllWorkspaceSpaces(
       this.kernel,
       principal.workspaceId,
@@ -29,8 +46,50 @@ export class SearchService {
     }
 
     const scopeFilter = buildScopeFilter(principal, allSpaces);
+    const searchSpaceIds = input.spaceId ? [input.spaceId] : scopeFilter.spaceIds;
+    const effectiveTrustTiers = this.intersectTrustTiers(
+      scopeFilter.allowedTrustTiers,
+      input.allowedTrustTiers,
+    );
+    const scopeHash = computeBoundCursorScopeHash({
+      workspaceId: principal.workspaceId,
+      spaceIds: scopeFilter.spaceIds,
+      allowedEntityTypes: scopeFilter.allowedEntityTypes,
+      tagAllowlist: scopeFilter.tagAllowlist,
+      allowedTrustTiers: scopeFilter.allowedTrustTiers,
+    });
+
+    if (input.cursor !== undefined) {
+      const fingerprint = computeSearchFtsFingerprint({
+        query: input.q,
+        scopeHash,
+        spaceId: input.spaceId,
+        projectId: input.projectId,
+        entityType: input.entityType,
+        entitySubtype: input.kind,
+        tag: input.tag,
+        allowedTrustTiers: effectiveTrustTiers,
+      });
+      const payload = decodeBoundCursor(input.cursor, {
+        domain: "search_fts",
+        fingerprint,
+        sort: SEARCH_FTS_SORT,
+        keyLength: 2,
+      });
+      const rank = payload.key[0];
+      const entityKey = payload.key[1];
+      if (
+        typeof rank !== "number" ||
+        !Number.isFinite(rank) ||
+        typeof entityKey !== "string" ||
+        entityKey.length === 0
+      ) {
+        throw new InkadeError("VALIDATION_ERROR", "Invalid search cursor key");
+      }
+    }
+
     if (scopeFilter.isEmpty) {
-      return [];
+      return { hits: [], nextCursor: null, hasMore: false };
     }
 
     if (input.entityType && scopeFilter.allowedEntityTypes) {
@@ -39,24 +98,20 @@ export class SearchService {
         scopeFilter.allowedEntityTypes,
       );
       if (intersection.length === 0) {
-        return [];
+        return { hits: [], nextCursor: null, hasMore: false };
       }
     }
 
-    const searchSpaceIds = input.spaceId ? [input.spaceId] : scopeFilter.spaceIds;
     if (searchSpaceIds && searchSpaceIds.length === 0) {
-      return [];
+      return { hits: [], nextCursor: null, hasMore: false };
     }
 
-    const effectiveTrustTiers = this.intersectTrustTiers(
-      scopeFilter.allowedTrustTiers,
-      input.allowedTrustTiers,
-    );
     if (effectiveTrustTiers !== undefined && effectiveTrustTiers.length === 0) {
-      return [];
+      return { hits: [], nextCursor: null, hasMore: false };
     }
 
-    return this.kernel.searchRag.searchFts(principal.workspaceId, input.q, {
+    return this.kernel.searchRag.searchFtsPaginated(principal.workspaceId, input.q, {
+      spaceId: input.spaceId,
       spaceIds: searchSpaceIds,
       projectId: input.projectId,
       entityType: input.entityType,
@@ -65,6 +120,8 @@ export class SearchService {
       tag: input.tag,
       tagAllowlist: scopeFilter.tagAllowlist,
       ...(effectiveTrustTiers !== undefined ? { allowedTrustTiers: effectiveTrustTiers } : {}),
+      scopeHash,
+      cursor: input.cursor,
       limit: input.limit ?? 25,
     });
   }

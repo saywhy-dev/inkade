@@ -5,6 +5,7 @@ import {
   type ObjectQueryFilterClause,
   type ObjectQueryFilterLeaf,
   type TaskQuerySpec,
+  type TaskScheduledState,
 } from "@inkade/core";
 import { escapeSqlLike, type SqliteRepoContext } from "./helpers/index.ts";
 
@@ -412,6 +413,21 @@ export interface TranslatedTaskAstParts {
   readonly filters: ObjectQueryFilterClause[];
   readonly tags?: readonly string[];
   readonly excludeTags?: readonly string[];
+}
+
+/**
+ * Applies the unified `scheduledState` filter (`unscheduled` = `scheduled_date IS NULL`,
+ * regardless of `due_date`) shared by list rows and authorized totals.
+ */
+export function appendScheduledStateFilter(
+  filters: ObjectQueryFilterClause[],
+  scheduledState: TaskScheduledState | undefined,
+): void {
+  if (scheduledState === "unscheduled") {
+    filters.push({ field: "scheduled_date", op: "eq", value: null });
+  } else if (scheduledState === "scheduled") {
+    filters.push({ field: "scheduled_date", op: "neq", value: null });
+  }
 }
 
 /** Translates TaskQuerySpec canonical rules, completion gate, and keyword search into ObjectQueryAST filters. */

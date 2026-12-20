@@ -2,12 +2,16 @@ import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import {
   asSpaceId,
   asWorkspaceId,
+  computeDocumentListFingerprint,
   computeGuidanceContentHash,
+  computeBoundCursorScopeHash,
   createId,
+  decodeBoundCursor,
   ID_PREFIXES,
   InkadeError,
   resolveCaptureSourceIntersection,
   type ActorType,
+  type BoundCursorSortEntry,
   type DocumentRecord,
   type ExecutionMode,
   type ExtractedWikilink,
@@ -150,11 +154,81 @@ export function buildDocumentListConditions(
   return conditions;
 }
 
+const DOCUMENT_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
+  { field: "pinned", dir: "desc" },
+  { field: "updated_at", dir: "desc" },
+  { field: "id", dir: "asc" },
+];
+const DOCUMENT_TRASH_SORT: readonly BoundCursorSortEntry[] = [
+  { field: "trashed_at", dir: "desc" },
+  { field: "id", dir: "asc" },
+];
+
+export function assertDocumentListPaginationInput(options?: ListDocumentsOptions): void {
+  if (options?.cursor !== undefined && options.offset !== undefined) {
+    throw new InkadeError("VALIDATION_ERROR", "cursor and offset cannot be combined");
+  }
+}
+
 export function buildDocumentListOrder(options?: ListDocumentsOptions): SQL[] {
   if (options?.trashedOnly) {
     return [desc(documents.trashedAt), asc(documents.id)];
   }
   return [desc(documents.pinned), desc(documents.updatedAt), asc(documents.id)];
+}
+
+export function resolveDocumentCursorPredicate(
+  workspaceId: string,
+  options?: ListDocumentsOptions,
+): SQL | null {
+  if (!options?.cursor) return null;
+  const scopeHash = computeBoundCursorScopeHash({
+    workspaceId,
+    spaceIds: options.spaceIds,
+    allowedEntityTypes: options.allowedEntityTypes,
+    tagAllowlist: options.tagAllowlist,
+    allowedTrustTiers: options.allowedTrustTiers,
+    includeSystem: options.includeSystem,
+  });
+  const isTrash = options.trashedOnly === true;
+  const sort = isTrash ? DOCUMENT_TRASH_SORT : DOCUMENT_REGULAR_SORT;
+  const fingerprint = computeDocumentListFingerprint({
+    scopeHash,
+    spaceId: options.spaceId,
+    kind: options.kind,
+    tag: options.tag,
+    tags: options.tags,
+    pinnedOnly: options.pinnedOnly,
+    includeTrashed: options.includeTrashed,
+    trashedOnly: options.trashedOnly,
+    unreadOnly: options.unreadOnly,
+    captureSource: options.captureSource,
+    captureOriginGroup: options.captureOriginGroup,
+    query: options.query,
+    sort,
+  });
+  const payload = decodeBoundCursor(options.cursor, {
+    domain: "documents",
+    fingerprint,
+    sort,
+    keyLength: isTrash ? 2 : 3,
+  });
+  if (isTrash) {
+    const [trashedAt, id] = payload.key;
+    if (typeof trashedAt !== "string" || typeof id !== "string") {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid trash document cursor key");
+    }
+    return sql`(${documents.trashedAt} < ${trashedAt} OR (${documents.trashedAt} = ${trashedAt} AND ${documents.id} > ${id}))`;
+  }
+  const [pinnedVal, updatedAt, id] = payload.key;
+  if (
+    (pinnedVal !== 0 && pinnedVal !== 1) ||
+    typeof updatedAt !== "string" ||
+    typeof id !== "string"
+  ) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
+  }
+  return sql`(${documents.pinned} < ${pinnedVal} OR (${documents.pinned} = ${pinnedVal} AND ${documents.updatedAt} < ${updatedAt}) OR (${documents.pinned} = ${pinnedVal} AND ${documents.updatedAt} = ${updatedAt} AND ${documents.id} > ${id}))`;
 }
 
 export function encodeOptionalJson(

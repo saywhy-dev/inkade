@@ -115,6 +115,7 @@ export interface ListDocumentsQueryInput {
 }
 
 export interface ListRevisionsQueryInput {
+  readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
 }
@@ -229,12 +230,33 @@ export interface WorkspaceOutlineNodeMatchDto {
   readonly documentKind: DocumentKind;
 }
 
+export interface WorkspaceOutlineNodeSearchSummary {
+  readonly nodeId: OutlineNodeId;
+  readonly documentId: DocumentId;
+  readonly documentTitle: string;
+  readonly spaceId: SpaceId;
+  readonly documentKind: DocumentKind;
+  readonly snippet: string;
+  readonly contentChars: number;
+  readonly contentTruncated: boolean;
+  readonly checked: boolean | null;
+  readonly collapsed: boolean;
+  readonly updatedAt: string;
+}
+
+export interface PaginatedOutlineNodeSearchResponse {
+  readonly matches: readonly WorkspaceOutlineNodeSearchSummary[];
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
+}
+
 export interface OutlineBatchRequestOptions {
   readonly keepalive?: boolean | undefined;
 }
 
 interface OutlineNodeSearchQueryInput {
   readonly q?: string | undefined;
+  readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 }
 
@@ -423,6 +445,9 @@ interface DocumentDetailResponseWire {
 
 interface DocumentRevisionsResponseWire {
   readonly revisions: readonly DocumentRevision[];
+  readonly total?: number | undefined;
+  readonly hasMore?: boolean | undefined;
+  readonly nextCursor?: string | null | undefined;
 }
 
 interface DocumentMutationResponseWire {
@@ -463,6 +488,8 @@ interface OutlineRolloverResponseWire {
 
 interface OutlineSearchResponseWire {
   readonly matches: readonly WorkspaceOutlineNodeMatchDto[];
+  readonly hasMore?: boolean | undefined;
+  readonly nextCursor?: string | null | undefined;
 }
 
 interface ObjectTypeListResponseWire {

@@ -50,6 +50,7 @@ import {
 import {
   getRevisionDiffOp,
   listRevisionsOp,
+  listRevisionsPageOp,
   prepareRestoreRevisionOp,
   restoreRevisionOp,
   type PreparedRestoreRevision,
@@ -248,6 +249,19 @@ export class DocumentService {
     options?: ListRevisionsOptions,
   ): Promise<readonly DocumentRevision[]> {
     return listRevisionsOp(this.deps, principal, documentId, options);
+  }
+
+  listRevisionsPage(
+    principal: Principal,
+    documentId: DocumentId,
+    options?: ListRevisionsOptions,
+  ): Promise<{
+    readonly revisions: readonly DocumentRevision[];
+    readonly total: number;
+    readonly hasMore: boolean;
+    readonly nextCursor: string | null;
+  }> {
+    return listRevisionsPageOp(this.deps, principal, documentId, options);
   }
 
   getRevisionDiff(

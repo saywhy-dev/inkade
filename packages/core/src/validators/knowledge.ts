@@ -36,11 +36,7 @@ import {
   httpQueryCsvTagsSchema,
   httpQueryPositiveIntSchema,
 } from "./query-coercion.ts";
-import {
-  captureOriginGroupSchema,
-  captureSourceSchema,
-  controlledSourceMetaRecordSchema,
-} from "./capture-source.ts";
+import { controlledSourceMetaRecordSchema } from "./capture-source.ts";
 import {
   batchTriageDocumentsInputSchema,
   createDocumentInputSchema as baseCreateDocumentInputSchema,
@@ -265,32 +261,15 @@ export const documentRevisionRestoreParamSchema = z.object({
   version: httpQueryPositiveIntSchema,
 });
 
-export const listDocumentsQuerySchema = z.object({
-  spaceId: spaceIdSchema.optional(),
-  kind: z.enum(["outline", "article", "clip"]).optional(),
-  trustTier: contentTrustTierSchema.optional(),
-  tag: z.string().min(1).optional(),
-  pinnedOnly: httpQueryBooleanSchema.optional(),
-  includeTrashed: httpQueryBooleanSchema.optional(),
-  trashedOnly: httpQueryBooleanSchema.optional(),
-  unreadOnly: httpQueryBooleanSchema.optional(),
-  captureSource: captureSourceSchema.optional(),
-  captureOriginGroup: captureOriginGroupSchema.optional(),
-  q: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).max(300).optional()),
-  cursor: z.string().trim().min(1).max(500).optional(),
-  limit: z.coerce.number().int().min(1).max(500).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
-});
-
-export { deleteDocumentQuerySchema } from "../types/route-queries.ts";
+export {
+  deleteDocumentQuerySchema,
+  listDocumentsQuerySchema,
+  listRevisionsQuerySchema,
+  outlineNodeSearchQuerySchema,
+} from "../types/route-queries.ts";
 
 export const exportDocumentQuerySchema = z.object({
   format: z.enum(["markdown", "md", "docx"]).default("markdown"),
-});
-
-export const listRevisionsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
 });
 
 export const revisionDiffQuerySchema = z.object({
@@ -304,11 +283,6 @@ export const documentGraphQuerySchema = z.object({
 
 export const relatedDocumentsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
-});
-
-export const outlineNodeSearchQuerySchema = z.object({
-  q: z.string().default(""),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
 export const clipLookupQuerySchema = z.object({
@@ -364,7 +338,7 @@ export const queryEntitiesBodySchema = z.object({
   propertyFilters: z.record(z.string(), z.unknown()).optional(),
   sortBy: z.string().trim().min(1).max(64).optional(),
   sortDir: z.enum(["asc", "desc"]).optional(),
-  cursor: z.string().trim().min(1).max(500).optional(),
+  cursor: z.string().trim().min(1).max(1024).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 

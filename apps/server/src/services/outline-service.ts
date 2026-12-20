@@ -14,7 +14,10 @@ import type {
 } from "@inkade/core";
 import type { OutlineRevisionRestoreResult } from "./outline/tx-helpers.ts";
 import type { DailyOutlineOptions } from "./outline/daily.ts";
-import type { WorkspaceOutlineNodeMatch } from "./outline/types.ts";
+import type {
+  PaginatedWorkspaceOutlineNodeMatches,
+  WorkspaceOutlineNodeMatch,
+} from "./outline/types.ts";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
@@ -39,6 +42,7 @@ import {
   createNodeOp,
   listNodesOp,
   searchWorkspaceNodesOp,
+  searchWorkspaceNodesPageOp,
 } from "./outline/node-ops.ts";
 import type {
   DailyOutlineResult,
@@ -125,6 +129,14 @@ export class OutlineService {
     limit = 20,
   ): Promise<readonly WorkspaceOutlineNodeMatch[]> {
     return searchWorkspaceNodesOp(this.deps, principal, query, limit);
+  }
+
+  searchWorkspaceNodesPage(
+    principal: Principal,
+    query: string,
+    options?: { readonly limit?: number | undefined; readonly cursor?: string | undefined },
+  ): Promise<PaginatedWorkspaceOutlineNodeMatches> {
+    return searchWorkspaceNodesPageOp(this.deps, principal, query, options);
   }
 
   async updateNode(

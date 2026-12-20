@@ -15,8 +15,8 @@ import {
   annotateHitsWithTrust,
   buildUntrustedDataNotice,
   deriveDocumentTrustTier,
-  summarizeCollectionTrust,
 } from "../../lib/trust.ts";
+import { listRevisionSummariesPageOp } from "../../services/document/revisions.ts";
 import {
   projectDocumentReadForMcp,
   projectDocumentReceiptForMcp,
@@ -230,6 +230,8 @@ export function createClipUrlSplitHandler(deps: McpToolExecutionDeps): {
   };
 }
 
+const MAX_MCP_OUTLINE_NODES = 200;
+
 export function createDocsPacksHandlers(
   deps: McpToolExecutionDeps,
 ): Pick<McpToolHandlerMap, DocsPacksToolNames> {
@@ -250,6 +252,12 @@ export function createDocsPacksHandlers(
 
   return {
     search_documents: async (principal, args, ctx) => {
+      if (args.mode !== "keyword" && args.cursor !== undefined) {
+        throw new InkadeError(
+          "VALIDATION_ERROR",
+          `Pagination cursor is only supported for mode 'keyword' (got '${args.mode}')`,
+        );
+      }
       const resolvedSpaceId = args.spaceId
         ? await resolveSpaceRefForMcp(services, principal, args.spaceId)
         : undefined;
@@ -261,7 +269,7 @@ export function createDocsPacksHandlers(
         args.mode === "keyword"
           ? {
               mode: "keyword" as const,
-              hits: await services.search.search(principal, {
+              ...(await services.search.searchPage(principal, {
                 q: args.q,
                 spaceId: resolvedSpaceId,
                 projectId: args.projectId,
@@ -271,55 +279,62 @@ export function createDocsPacksHandlers(
                 allowedTrustTiers: args.allowedTrustTiers,
                 cursor: args.cursor,
                 limit: args.limit,
-              }),
+              })),
             }
-          : await services.semanticSearch.hybridSearch(
-              principal,
-              {
-                q: args.q,
-                spaceId: resolvedSpaceId,
-                projectId: args.projectId,
-                entityType: args.entityType,
-                kind: args.kind,
-                tag: args.tag,
-                allowedTrustTiers: args.allowedTrustTiers,
-                limit: args.limit,
-                mode: args.mode,
-              },
-              ctx,
-            );
+          : {
+              ...(await services.semanticSearch.hybridSearch(
+                principal,
+                {
+                  q: args.q,
+                  spaceId: resolvedSpaceId,
+                  projectId: args.projectId,
+                  entityType: args.entityType,
+                  kind: args.kind,
+                  tag: args.tag,
+                  allowedTrustTiers: args.allowedTrustTiers,
+                  limit: args.limit,
+                  mode: args.mode,
+                },
+                ctx,
+              )),
+              nextCursor: null,
+              hasMore: false,
+            };
 
       const rawHits = searchResult.hits.map((hit) => ({
         ...hit,
         documentId: hit.documentId ?? null,
       }));
       const annotated = await annotateHitsWithTrust(kernel.proseTree, principal, rawHits);
-      const allowedTiers =
-        args.allowedTrustTiers && args.allowedTrustTiers.length > 0
-          ? new Set(args.allowedTrustTiers)
-          : null;
-      const filteredHits = allowedTiers
-        ? annotated.hits.filter((h) => allowedTiers.has(h.trustTier))
-        : annotated.hits;
-      const summary = allowedTiers ? summarizeCollectionTrust(filteredHits) : annotated;
       return {
         mode: searchResult.mode,
-        hits: filteredHits.map((hit) =>
+        hits: annotated.hits.map((hit) =>
           projectSearchHitForMcp(hit, args.responseFormat, {
             includeScoreInConcise: args.mode !== "keyword",
           }),
         ),
+        nextCursor: searchResult.nextCursor,
+        hasMore: searchResult.hasMore,
         ...("provider" in searchResult
           ? { provider: searchResult.provider, model: searchResult.model }
           : {}),
-        trustTier: summary.trustTier,
-        ...(summary.untrustedDataNotice
-          ? { untrustedDataNotice: summary.untrustedDataNotice }
+        trustTier: annotated.trustTier,
+        ...(annotated.untrustedDataNotice
+          ? { untrustedDataNotice: annotated.untrustedDataNotice }
           : {}),
       };
     },
 
     list_documents: async (principal, args) => {
+      if (args.offset !== undefined && args.offset > 0) {
+        throw new InkadeError(
+          "VALIDATION_ERROR",
+          "offset > 0 is no longer accepted; use keyset cursor pagination instead",
+        );
+      }
+      if (args.cursor !== undefined && args.offset !== undefined) {
+        throw new InkadeError("VALIDATION_ERROR", "cursor and offset cannot be combined");
+      }
       const resolvedSpaceId = args.spaceId
         ? await resolveSpaceRefForMcp(services, principal, args.spaceId)
         : undefined;
@@ -329,17 +344,18 @@ export function createDocsPacksHandlers(
         tag: args.tag,
         pinnedOnly: args.pinnedOnly,
         includeTrashed: args.includeTrashed,
+        cursor: args.cursor,
         limit: args.limit,
-        offset: args.offset,
+        ...(args.offset !== undefined ? { offset: args.offset } : {}),
       });
-      const nextOffset = page.hasMore ? args.offset + page.documents.length : null;
       return {
         documents: page.documents.map((doc) =>
           projectDocumentSummaryForMcp(doc, args.responseFormat),
         ),
         total: page.total,
         hasMore: page.hasMore,
-        nextOffset,
+        nextCursor: page.nextCursor ?? null,
+        nextOffset: null,
       };
     },
 
@@ -347,10 +363,13 @@ export function createDocsPacksHandlers(
       const resolvedDocId = await resolveDocumentRefForMcp(services, principal, args.documentId);
       const document = await services.document.getDocument(principal, resolvedDocId);
       stampAuditSinkDocument(ctx, document);
-      const nodes =
+      const allNodes =
         document.kind === "outline"
           ? await services.outline.listNodes(principal, document.id)
           : undefined;
+      const nodesTruncated = allNodes ? allNodes.length > MAX_MCP_OUTLINE_NODES : undefined;
+      const boundedNodes =
+        allNodes && nodesTruncated ? allNodes.slice(0, MAX_MCP_OUTLINE_NODES) : allNodes;
       const trustTier = deriveDocumentTrustTier(document);
       const untrustedDataNotice = buildUntrustedDataNotice(trustTier, document.sourceMeta);
       return {
@@ -358,8 +377,17 @@ export function createDocsPacksHandlers(
           format: args.responseFormat,
           maxChars: args.maxChars,
         }),
-        ...(nodes
-          ? { nodes: nodes.map((n) => projectOutlineNodeForMcp(n, args.responseFormat)) }
+        ...(boundedNodes
+          ? {
+              nodes: boundedNodes.map((n) => projectOutlineNodeForMcp(n, args.responseFormat)),
+              totalNodes: allNodes?.length ?? boundedNodes.length,
+              nodesTruncated: Boolean(nodesTruncated),
+              ...(nodesTruncated
+                ? {
+                    nodesHint: `Returned first ${MAX_MCP_OUTLINE_NODES} of ${allNodes?.length ?? 0} nodes. Fetch full tree via GET /api/v1/documents/${document.id}/nodes.`,
+                  }
+                : {}),
+            }
           : {}),
         trustTier,
         ...(untrustedDataNotice ? { untrustedDataNotice } : {}),
@@ -447,13 +475,22 @@ export function createDocsPacksHandlers(
           },
         };
       }
-      // The service/repo already bounds this read (newest DEFAULT_REVISIONS_LIMIT rows); the slice
-      // only narrows it to the tool's own `limit` (<= 100) before MCP projection.
-      const revisions = await services.document.listRevisions(principal, resolvedDocId);
+      if (!("sqlite" in kernel) || !kernel.sqlite) {
+        throw new InkadeError("INTERNAL_ERROR", "SQLite handle required for revision summary pagination");
+      }
+      const page = await listRevisionSummariesPageOp(
+        { kernel: { proseTree: kernel.proseTree, getCachedWorkspaceSpaces: kernel.getCachedWorkspaceSpaces, sqlite: kernel.sqlite as import("@inkade/db").InkadeDbKernel["sqlite"] } },
+        principal,
+        resolvedDocId,
+        { limit: args.limit, cursor: args.cursor },
+      );
       return {
         mode: "list",
         documentId: resolvedDocId,
-        revisions: revisions.slice(0, args.limit).map(projectDocumentRevisionForMcp),
+        revisions: page.revisions.map(projectDocumentRevisionForMcp),
+        total: page.total,
+        hasMore: page.hasMore,
+        nextCursor: page.nextCursor,
       };
     },
 

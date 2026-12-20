@@ -266,9 +266,12 @@ export function registerOutlineRoutes(
     v1Subpath(SEARCH_OUTLINE_NODES_ENDPOINT),
     validateContractQuery(SEARCH_OUTLINE_NODES_ENDPOINT, outlineNodeSearchQuerySchema),
     async (c) => {
-      const { q, limit } = c.req.valid("query");
-      const matches = await services.outline.searchWorkspaceNodes(c.get("principal"), q, limit);
-      return contractJson(c, SEARCH_OUTLINE_NODES_ENDPOINT, { matches });
+      const { q, limit, cursor } = c.req.valid("query");
+      const page = await services.outline.searchWorkspaceNodesPage(c.get("principal"), q, {
+        limit,
+        cursor,
+      });
+      return contractJson(c, SEARCH_OUTLINE_NODES_ENDPOINT, page);
     },
   );
 

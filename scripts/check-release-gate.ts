@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
+import { runR11TableFidelityProbe } from "./lib/release-r11-probe.ts";
 import {
   assessMobileReleaseEvidence,
   MOBILE_RELEASE_SCENARIO_PROBES,
@@ -346,6 +347,18 @@ export const SERVER_PROBES = new Map([
       "hiddenSlugConflictNoLeak",
     ],
   }],
+  ["server-api-scope-2", {
+    fixture: "REST GET /api/v1/search 12-item 5/page keyset pagination with stable rank/entity_key ordering and tampered/cross-query/cross-scope cursor rejection",
+    required: ["restSearch12By5AndCursorGuards"],
+  }],
+  ["server-mcp-cli-2", {
+    fixture: "MCP search_documents keyword 12-item 5/page pagination envelope, SQL allowedTrustTiers pushdown, hybrid/semantic cursor rejection, and SDK envelope preservation (B7a server/MCP; awaits B7b SDK)",
+    required: ["mcpSearchKeywordEnvelopeAndGuards", "sdkSearchEnvelopePreserved"],
+  }],
+  ["server-api-scope-4", {
+    fixture: "GET /api/v1/documents and MCP list_documents regular/trash keyset pagination with tampered/cross-mode cursor rejection and caller migration off legacy offset (B7a server/MCP; awaits B7b caller cutover)",
+    required: ["docsRegularAndTrashKeysetAndGuards", "legacyOffsetRemoved"],
+  }],
   ["server-mcp-cli-3", {
     fixture: "Owner, read-only, denyHardDelete, and scoped tokens exercise hard delete across documents, tasks, custom objects, audit rollback, REST, MCP, and Sync V3",
     required: [
@@ -381,6 +394,14 @@ export const SERVER_PROBES = new Map([
       "displayAndAuditParityR8",
     ],
   }],
+  ["R9", {
+    fixture: "5-entity-type 100-item deep K-way pagination (10/10 pages), summary/body separation across revisions/tasks/comments/outline search, bounded get_document outline nodes, and authorized scheduledState=unscheduled count",
+    required: [
+      "queryEntities5Types100DeepPages10Of10",
+      "summariesOmitFullBodyAndBoundedOutline",
+      "tasksScheduledStateAuthorizedTotal300",
+    ],
+  }],
   ["R10", {
     fixture: "SDK/SSE/embed/SSRF/AI-stream/realtime/MCP/Clipper deadlines and abort propagation paired with localized user-facing error separation (B6 slice; awaits B8 user-facing/diagnostics separation)",
     required: [
@@ -391,6 +412,14 @@ export const SERVER_PROBES = new Map([
       "clipperNestedFetchBounded",
       "userFacingErrorLocalizedNoRawLeak",
       "diagnosticsRedactedAndSeparable",
+    ],
+  }],
+  ["R11", {
+    fixture: "Production ArticleEditor/ArticleReader and Mobile editor-host GFM table fidelity (<, &, pipes, <br>, malformed/ragged verbatim 2-save fixed point) paired with verify:mobile-editor SHA-256 parity",
+    required: [
+      "webEditorTableRoundtrip",
+      "mobileEditorHostTableRoundtrip",
+      "mobileEditorBundleParity",
     ],
   }],
 ]);
@@ -528,13 +557,14 @@ function runWebDomProbe(
   const root = mkdtempSync(join(tmpdir(), "inkade-release-web-"));
   const reportPath = join(root, "junit.xml");
   try {
+    const escapedPattern = testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const child = spawnSync(
       process.execPath,
       [
         "test",
         testFile,
         "-t",
-        testName,
+        escapedPattern,
         "--reporter=junit",
         `--reporter-outfile=${reportPath}`,
       ],
@@ -741,6 +771,9 @@ function execute(
     }
   }
   const webSelection = webResults.get(WEB_SELECTION_SCENARIO)?.result ?? null;
+  const r11Outcome = plan.cases.some((row) => row.scenario === "R11")
+    ? runR11TableFidelityProbe((testFile, testName) => runWebDomProbe(testFile, testName))
+    : null;
   const mobileEvidence = loadMobileEvidence(mobileEvidencePath);
   const after = candidate();
   const stable = before.clean && after.clean && before.head === after.head;
@@ -751,13 +784,14 @@ function execute(
       .map(([scenario, entry]) => [scenario, entry.result.rawXml]),
   );
   const combinedEvidenceSha256 =
-    server.rawJson !== null || webResults.size > 0 || mobileEvidence?.rawJson !== undefined
+    server.rawJson !== null || webResults.size > 0 || r11Outcome !== null || mobileEvidence?.rawJson !== undefined
       ? createHash("sha256")
           .update(
             JSON.stringify({
               server: server.rawJson,
               webJunit,
               ...(Object.keys(extraWebJunits).length > 0 ? { extraWebJunits } : {}),
+              ...(r11Outcome !== null ? { r11: r11Outcome.digestPayload } : {}),
               ...(mobileEvidence?.sha256 !== undefined ? { mobileSha256: mobileEvidence.sha256 } : {}),
             }),
           )
@@ -768,6 +802,20 @@ function execute(
     if (mobileCase) return mobileCase;
     const probe = SERVER_PROBES.get(row.scenario);
     if (!probe) return { ...row, status: "BLOCKED", reason: "not-implemented" };
+    if (row.scenario === "R11" && r11Outcome !== null) {
+      const status = assessEvidence(r11Outcome.evidence, probe.required, stable);
+      let reason = r11Outcome.reason;
+      if (!stable) reason = "dirty-or-changed-candidate";
+      else if (!reason && status === "BLOCKED") reason = "missing-control-or-incomplete-checks";
+      return {
+        ...row,
+        ...probe,
+        surface: r11Outcome.evidence.surface,
+        status,
+        reason,
+        evidence: r11Outcome.evidence,
+      };
+    }
     const webEntry = webResults.get(row.scenario);
     const rawServerEvidence = server.results?.[row.scenario];
     const evidence = webEntry

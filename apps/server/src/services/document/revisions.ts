@@ -1,22 +1,38 @@
 import {
+  asActorId,
+  asAuditBatchId,
+  asAuditLogId,
+  asDocumentId,
+  asRevisionId,
   buildCompactDiffPreview,
+  computeBoundCursorFingerprint,
   computeRevisionDiff,
+  computeBoundCursorScopeHash,
+  decodeBoundCursor,
+  encodeBoundCursor,
   InkadeError,
+  type ActorType,
+  type BoundCursorSortEntry,
   type DocumentId,
   type DocumentRecord,
   type DocumentRevision,
+  type DocumentRevisionSummary,
+  type ExecutionMode,
+  type PaginatedDocumentRevisionsResponse,
   type ParsedMarkdownDocument,
   type RevisionDiffResult,
   type RevisionId,
 } from "@inkade/core";
-import type { ListRevisionsOptions } from "@inkade/db";
+import type { InkadeDbKernel, ListRevisionsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
   assertScope,
+  buildScopeFilter,
   getAllWorkspaceSpaces,
   hasScopeAccess,
   isWorkspaceOwnerPrincipal,
+  loadAuthorizedDocument,
   rethrowAsResourceNotFound,
   resolvePrincipalActorKey,
 } from "../scope-guard.ts";
@@ -100,6 +116,21 @@ function resolveRestoreRevisionArgs(
  * fetched individually via `getRevision(version)` / the diff endpoint; pruned versions beyond the
  * active retention window return `404 NOT_FOUND`.
  */
+async function resolveRevisionScopeHash(
+  kernel: Pick<InkadeDbKernel, "getCachedWorkspaceSpaces">,
+  principal: Principal,
+): Promise<string> {
+  const allSpaces = await getAllWorkspaceSpaces(kernel, principal.workspaceId);
+  const scopeFilter = buildScopeFilter(principal, allSpaces);
+  return computeBoundCursorScopeHash({
+    workspaceId: principal.workspaceId,
+    spaceIds: scopeFilter.spaceIds,
+    allowedEntityTypes: scopeFilter.allowedEntityTypes,
+    tagAllowlist: scopeFilter.tagAllowlist,
+    allowedTrustTiers: scopeFilter.allowedTrustTiers,
+  });
+}
+
 export async function listRevisionsOp(
   deps: DocumentServiceDeps,
   principal: Principal,
@@ -107,7 +138,139 @@ export async function listRevisionsOp(
   options?: ListRevisionsOptions,
 ): Promise<readonly DocumentRevision[]> {
   await getDocumentOp(deps, principal, documentId);
-  return deps.kernel.proseTree.listRevisions(documentId, options);
+  const scopeHash = options?.scopeHash ?? (await resolveRevisionScopeHash(deps.kernel, principal));
+  return deps.kernel.proseTree.listRevisions(documentId, { ...options, scopeHash });
+}
+
+export async function listRevisionsPageOp(
+  deps: DocumentServiceDeps,
+  principal: Principal,
+  documentId: DocumentId,
+  options?: ListRevisionsOptions,
+): Promise<{
+  readonly revisions: readonly DocumentRevision[];
+  readonly total: number;
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
+}> {
+  await getDocumentOp(deps, principal, documentId);
+  const scopeHash = options?.scopeHash ?? (await resolveRevisionScopeHash(deps.kernel, principal));
+  return deps.kernel.proseTree.listRevisionsPage(documentId, { ...options, scopeHash });
+}
+
+const REVISION_LIST_SORT: readonly BoundCursorSortEntry[] = [{ field: "version", dir: "desc" }];
+const DEFAULT_REVISION_SUMMARY_LIMIT = 50;
+const MAX_REVISION_SUMMARY_LIMIT = 200;
+
+interface RawRevisionSummaryRow {
+  readonly id: string;
+  readonly document_id: string;
+  readonly version: number;
+  readonly content_chars: number;
+  readonly change_summary: string | null;
+  readonly actor_type: ActorType;
+  readonly actor_id: string | null;
+  readonly created_at: string;
+  readonly batch_id: string | null;
+  readonly execution_mode: ExecutionMode;
+  readonly reversed_by_audit_id: string | null;
+}
+
+/**
+ * Lists document revision summaries without reading full `content_markdown` or outline snapshot
+ * payloads. Uses a bound keyset cursor (`version DESC`) and returns `total` from the same doc.
+ */
+export async function listRevisionSummariesPageOp(
+  deps: { readonly kernel: Pick<InkadeDbKernel, "proseTree" | "getCachedWorkspaceSpaces" | "sqlite"> },
+  principal: Principal,
+  documentId: DocumentId,
+  options?: { readonly limit?: number | undefined; readonly cursor?: string | undefined },
+): Promise<PaginatedDocumentRevisionsResponse> {
+  await loadAuthorizedDocument(deps.kernel, principal, documentId, "read", {
+    allowTrashed: true,
+  });
+  const scopeHash = await resolveRevisionScopeHash(deps.kernel, principal);
+  const fingerprint = computeBoundCursorFingerprint({
+    domain: "revisions",
+    documentId,
+    scopeHash,
+    sort: REVISION_LIST_SORT,
+  });
+
+  const limit = Math.min(
+    Math.max(options?.limit ?? DEFAULT_REVISION_SUMMARY_LIMIT, 1),
+    MAX_REVISION_SUMMARY_LIMIT,
+  );
+  const cursorPayload = options?.cursor
+    ? decodeBoundCursor(options.cursor, {
+        domain: "revisions",
+        fingerprint,
+        sort: REVISION_LIST_SORT,
+        keyLength: 1,
+      })
+    : null;
+  const afterVersion = cursorPayload?.key[0];
+  if (
+    cursorPayload &&
+    (typeof afterVersion !== "number" || !Number.isInteger(afterVersion) || afterVersion < 1)
+  ) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid revision cursor key");
+  }
+
+  const totalRow = deps.kernel.sqlite
+    .query<{ readonly total: number }, [string]>(
+      "SELECT COUNT(*) AS total FROM document_revisions WHERE document_id = ?",
+    )
+    .get(documentId);
+  const total = Number(totalRow?.total ?? 0);
+
+  const whereSql =
+    typeof afterVersion === "number"
+      ? "WHERE document_id = ? AND version < ?"
+      : "WHERE document_id = ?";
+  const params: Array<string | number> =
+    typeof afterVersion === "number" ? [documentId, afterVersion, limit + 1] : [documentId, limit + 1];
+
+  const rows = deps.kernel.sqlite
+    .query<RawRevisionSummaryRow, Array<string | number>>(
+      `SELECT id, document_id, version, length(content_markdown) AS content_chars,
+              change_summary, actor_type, actor_id, created_at,
+              batch_id, execution_mode, reversed_by_audit_id
+       FROM document_revisions
+       ${whereSql}
+       ORDER BY version DESC
+       LIMIT ?`,
+    )
+    .all(...params);
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const lastRow = pageRows[pageRows.length - 1];
+  const nextCursor =
+    hasMore && lastRow
+      ? encodeBoundCursor({
+          domain: "revisions",
+          fingerprint,
+          sort: REVISION_LIST_SORT,
+          key: [lastRow.version],
+        })
+      : null;
+
+  const revisions: DocumentRevisionSummary[] = pageRows.map((row) => ({
+    id: asRevisionId(row.id),
+    documentId: asDocumentId(row.document_id),
+    version: row.version,
+    contentChars: Number(row.content_chars ?? 0),
+    changeSummary: row.change_summary,
+    actorType: row.actor_type,
+    actorId: row.actor_id ? asActorId(row.actor_id) : null,
+    createdAt: row.created_at,
+    batchId: row.batch_id ? asAuditBatchId(row.batch_id) : null,
+    executionMode: row.execution_mode,
+    reversedByAuditId: row.reversed_by_audit_id ? asAuditLogId(row.reversed_by_audit_id) : null,
+  }));
+
+  return { revisions, total, hasMore, nextCursor };
 }
 
 export async function getRevisionDiffOp(

@@ -3,10 +3,12 @@
  * streaming code stabilization, serialized Markdown entity unescaping, and mustache restoration.
  */
 
-import { findRaggedTableLineIndexes } from "./gfm-table.ts";
+import { classifyGfmTableLines, findGfmTablePipePositions } from "./gfm-table.ts";
 import { parseBlockRefId } from "./syntax-wikilink.ts";
 
 const INKADE_BLOCK_REF_INLINE_RE = /\(\(([^()\n]*)\)\)/g;
+const TABLE_BR_VARIANT_RE = /<br\s*\/?>/gi;
+const TABLE_TAG_START_CHAR_RE = /[A-Za-z/!?]/;
 
 export interface MarkdownFenceMatch {
   readonly char: "`" | "~";
@@ -295,20 +297,95 @@ function countIndentColumns(line: string): number {
   return cols;
 }
 
-/**
- * Post-processes TipTap Markdown serialization output so stray `&amp;` HTML entities
- * emitted by the Markdown serializer in headings/paragraphs/links do not leak into
- * stored Markdown or revision diffs, while leaving fenced code blocks (including
- * blockquote-prefixed fences), indented code blocks, display math blocks, and
- * inline code spans untouched.
- *
- * Also restores `((nodeId))` block references whose `_` was escaped by the serializer
- * (`((blk\_abc123))` -> `((blk_abc123))`) so round-tripping never breaks block refs.
- */
-export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
-  const markdown = unescapeSerializedBlockRefs(rawMarkdown);
-  if (!markdown.includes("&amp;")) return markdown;
-  const lines = markdown.split("\n");
+interface TableEntityState {
+  inTagLike: boolean;
+}
+
+function sanitizeTableTextChunk(chunk: string, state: TableEntityState): string {
+  const normalizedBr = chunk.includes("<") ? chunk.replace(TABLE_BR_VARIANT_RE, "<br>") : chunk;
+  if (!normalizedBr.includes("&")) return normalizedBr;
+
+  let out = "";
+  let i = 0;
+  while (i < normalizedBr.length) {
+    if (normalizedBr.startsWith("&amp;", i)) {
+      out += "&";
+      i += 5;
+      continue;
+    }
+    if (normalizedBr.startsWith("&lt;", i)) {
+      const nextChar = normalizedBr.charAt(i + 4);
+      if (TABLE_TAG_START_CHAR_RE.test(nextChar)) {
+        state.inTagLike = true;
+        out += "&lt;";
+      } else {
+        out += "<";
+      }
+      i += 4;
+      continue;
+    }
+    if (normalizedBr.startsWith("&gt;", i)) {
+      if (state.inTagLike) {
+        state.inTagLike = false;
+        out += "&gt;";
+      } else {
+        out += ">";
+      }
+      i += 4;
+      continue;
+    }
+    out += normalizedBr[i];
+    i += 1;
+  }
+  return out;
+}
+
+function sanitizeWellFormedTableCell(cell: string): string {
+  const { protectedRanges } = scanMarkdownCodeStructure(cell, {
+    startsAtLineBoundary: false,
+    singleLineInlineCode: true,
+  });
+  const state: TableEntityState = { inTagLike: false };
+  if (protectedRanges.length === 0) {
+    return sanitizeTableTextChunk(cell, state);
+  }
+  let out = "";
+  let cursor = 0;
+  for (const range of protectedRanges) {
+    if (range.start > cursor) {
+      out += sanitizeTableTextChunk(cell.slice(cursor, range.start), state);
+    }
+    out += cell.slice(range.start, range.end);
+    cursor = range.end;
+  }
+  if (cursor < cell.length) {
+    out += sanitizeTableTextChunk(cell.slice(cursor), state);
+  }
+  return out;
+}
+
+function sanitizeWellFormedTableLine(rawLine: string): string {
+  const hasCr = rawLine.endsWith("\r");
+  const line = hasCr ? rawLine.slice(0, -1) : rawLine;
+  const separators = findGfmTablePipePositions(line);
+  if (separators.length === 0) {
+    return sanitizeWellFormedTableCell(line) + (hasCr ? "\r" : "");
+  }
+  let out = "";
+  let start = 0;
+  for (const pos of separators) {
+    out += sanitizeWellFormedTableCell(line.slice(start, pos));
+    out += "|";
+    start = pos + 1;
+  }
+  out += sanitizeWellFormedTableCell(line.slice(start));
+  return hasCr ? `${out}\r` : out;
+}
+
+function scanNonCodeLineMask(lines: readonly string[]): {
+  readonly nonCodeLines: string[];
+  readonly isCodeLine: boolean[];
+} {
   let inFenceChar: "`" | "~" | null = null;
   let inFenceLen = 0;
   let fenceBqDepth = 0;
@@ -317,9 +394,13 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
   let prevBqDepth = 0;
   let listContentIndent = 0;
   let prevLineKind: "blank" | "paragraph" | "list" | "indentedCode" | "other" = "blank";
-  const raggedTableLines = findRaggedTableLineIndexes(lines);
 
-  const processed = lines.map((rawLine, lineIndex) => {
+  const nonCodeLines: string[] = [];
+  const isCodeLine: boolean[] = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = lines[i];
+    if (rawLine === undefined) continue;
     const lineNoCr = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     const { bqDepth, rest } = splitBlockquotePrefix(lineNoCr);
 
@@ -346,7 +427,9 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
         fenceBqDepth = 0;
         prevLineKind = "other";
       }
-      return rawLine;
+      isCodeLine.push(true);
+      nonCodeLines.push("");
+      continue;
     }
 
     if (inMathBlock) {
@@ -355,12 +438,16 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
         mathBqDepth = 0;
         prevLineKind = "other";
       }
-      return rawLine;
+      isCodeLine.push(true);
+      nonCodeLines.push("");
+      continue;
     }
 
     if (rest.trim().length === 0) {
       prevLineKind = "blank";
-      return rawLine;
+      isCodeLine.push(false);
+      nonCodeLines.push(rawLine);
+      continue;
     }
 
     const indent = countIndentColumns(rest);
@@ -370,7 +457,9 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
 
     if (indent >= listContentIndent + 4 && prevLineKind !== "paragraph") {
       prevLineKind = "indentedCode";
-      return rawLine;
+      isCodeLine.push(true);
+      nonCodeLines.push("");
+      continue;
     }
 
     const opened = matchFenceOpen(rest);
@@ -379,14 +468,18 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
       inFenceLen = opened.length;
       fenceBqDepth = bqDepth;
       prevLineKind = "other";
-      return rawLine;
+      isCodeLine.push(true);
+      nonCodeLines.push("");
+      continue;
     }
 
     if (/^[ \t]*\$\$[ \t]*$/.test(rest)) {
       inMathBlock = true;
       mathBqDepth = bqDepth;
       prevLineKind = "other";
-      return rawLine;
+      isCodeLine.push(true);
+      nonCodeLines.push("");
+      continue;
     }
 
     const listMatch = /^( *)((?:[-*+]|\d{1,9}[.)]) +)/.exec(rest);
@@ -399,13 +492,66 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
       prevLineKind = "paragraph";
     }
 
-    // A ragged GFM table is a verbatim line block (the serializer writes it from its raw source),
-    // so its `&amp;`/`\|` cells must not be rewritten here.
-    if (raggedTableLines.has(lineIndex)) {
-      prevLineKind = "other";
+    isCodeLine.push(false);
+    nonCodeLines.push(rawLine);
+  }
+
+  return { nonCodeLines, isCodeLine };
+}
+
+/**
+ * Replaces fenced code blocks, display math blocks, and CommonMark 4-space indented code blocks
+ * (respecting blockquote depth and list continuation indents) with empty lines for table scanning.
+ */
+export function maskMarkdownNonCodeLines(lines: readonly string[]): string[] {
+  return scanNonCodeLineMask(lines).nonCodeLines;
+}
+
+/**
+ * Post-processes TipTap Markdown serialization output so stray `&amp;` HTML entities
+ * emitted by the Markdown serializer in headings/paragraphs/links do not leak into
+ * stored Markdown or revision diffs, while leaving fenced code blocks (including
+ * blockquote-prefixed fences), indented code blocks, display math blocks, inline
+ * code spans, and ragged GFM tables untouched.
+ *
+ * Inside well-formed rectangular GFM tables (outside code spans), non-tag comparisons
+ * (`a &lt; b`, `c &gt; d`) are restored to literal `<`/`>` while tag-like sequences
+ * (`&lt;T&gt;`, `&lt;script&gt;...&lt;/script&gt;`) stay entity-encoded, and `<br>`
+ * variants normalize to lowercase `<br>`.
+ *
+ * Also restores `((nodeId))` block references whose `_` was escaped by the serializer
+ * (`((blk\_abc123))` -> `((blk_abc123))`) so round-tripping never breaks block refs.
+ */
+export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
+  const markdown = unescapeSerializedBlockRefs(rawMarkdown);
+  const mayHaveTableBr = markdown.includes("<") && /<br\s*\/?>/i.test(markdown);
+  if (
+    !markdown.includes("&amp;") &&
+    !markdown.includes("&lt;") &&
+    !markdown.includes("&gt;") &&
+    !mayHaveTableBr
+  ) {
+    return markdown;
+  }
+
+  const lines = markdown.split("\n");
+  const { nonCodeLines, isCodeLine } = scanNonCodeLineMask(lines);
+  const { ragged: raggedTableLines, wellFormed: wellFormedTableLines } =
+    classifyGfmTableLines(nonCodeLines);
+
+  const processed = lines.map((rawLine, lineIndex) => {
+    if (isCodeLine[lineIndex] || raggedTableLines.has(lineIndex)) {
       return rawLine;
     }
-
+    if (rawLine.trim().length === 0) {
+      return rawLine;
+    }
+    if (wellFormedTableLines.has(lineIndex)) {
+      return sanitizeWellFormedTableLine(rawLine);
+    }
+    if (!rawLine.includes("&amp;")) {
+      return rawLine;
+    }
     return mapMarkdownOutsideCode(
       rawLine,
       (chunk) => chunk.replace(/&amp;/g, "&"),

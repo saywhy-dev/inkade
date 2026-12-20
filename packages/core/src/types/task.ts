@@ -40,6 +40,11 @@ export const TASK_FILTER_DATE_BUCKETS = [
 export const taskFilterDateBucketSchema = z.enum(TASK_FILTER_DATE_BUCKETS);
 export type TaskFilterDateBucket = z.infer<typeof taskFilterDateBucketSchema>;
 
+/** Server-side scheduling filter matching Mobile's `scheduledDate === null` semantics. */
+export const TASK_SCHEDULED_STATES = ["all", "scheduled", "unscheduled"] as const;
+export const taskScheduledStateSchema = z.enum(TASK_SCHEDULED_STATES);
+export type TaskScheduledState = z.infer<typeof taskScheduledStateSchema>;
+
 export const TASK_SCHEDULE_SLOTS = ["morning", "afternoon", "evening"] as const;
 export type TaskScheduleSlot = (typeof TASK_SCHEDULE_SLOTS)[number];
 export const taskScheduleSlotSchema = z.enum(TASK_SCHEDULE_SLOTS);
@@ -318,6 +323,7 @@ export const listTasksQuerySchema = z.object({
   /** Encoded canonical rules (`encodeFilterRulesToParam`) applied before pagination/counting. */
   filterRules: z.string().trim().max(16_384).optional(),
   dateBucket: taskFilterDateBucketSchema.optional(),
+  scheduledState: taskScheduledStateSchema.optional(),
   /** Caller-local calendar date used to evaluate `dateBucket` consistently with the UI. */
   today: dailyDateSchema.optional(),
   cursor: z.string().trim().min(1).max(500).optional(),

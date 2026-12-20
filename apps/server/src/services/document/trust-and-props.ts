@@ -1,9 +1,14 @@
 import {
+  computeDocumentListFingerprint,
   computeGuidanceContentHash,
+  computeBoundCursorScopeHash,
+  decodeBoundCursor,
+  encodeBoundCursor,
   InkadeError,
   intersectEntityTypePatterns,
   validatePropertiesAgainstSchema,
   type ActorType,
+  type BoundCursorSortEntry,
   type ContentTrustTier,
   type DocumentId,
   type DocumentRecord,
@@ -78,11 +83,104 @@ export async function getSchemaValidationHintsOp(
 
 type ListDocumentsServiceOptions = ListDocumentsOptions & { readonly q?: string | undefined };
 
+const DOCUMENT_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
+  { field: "pinned", dir: "desc" },
+  { field: "updated_at", dir: "desc" },
+  { field: "id", dir: "asc" },
+];
+const DOCUMENT_TRASH_SORT: readonly BoundCursorSortEntry[] = [
+  { field: "trashed_at", dir: "desc" },
+  { field: "id", dir: "asc" },
+];
+
+function assertDocumentPaginationOptions(options?: ListDocumentsServiceOptions): void {
+  if (options?.cursor !== undefined && options.offset !== undefined) {
+    throw new InkadeError("VALIDATION_ERROR", "cursor and offset cannot be combined");
+  }
+}
+
+function buildDocumentCursorContext(workspaceId: string, resolved: ListDocumentsOptions): {
+  readonly isTrash: boolean;
+  readonly sort: readonly BoundCursorSortEntry[];
+  readonly fingerprint: string;
+} {
+  const scopeHash = computeBoundCursorScopeHash({
+    workspaceId,
+    spaceIds: resolved.spaceIds,
+    allowedEntityTypes: resolved.allowedEntityTypes,
+    tagAllowlist: resolved.tagAllowlist,
+    allowedTrustTiers: resolved.allowedTrustTiers,
+    includeSystem: resolved.includeSystem,
+  });
+  const isTrash = resolved.trashedOnly === true;
+  const sort = isTrash ? DOCUMENT_TRASH_SORT : DOCUMENT_REGULAR_SORT;
+  const fingerprint = computeDocumentListFingerprint({
+    scopeHash,
+    spaceId: resolved.spaceId,
+    kind: resolved.kind,
+    tag: resolved.tag,
+    tags: resolved.tags,
+    pinnedOnly: resolved.pinnedOnly,
+    includeTrashed: resolved.includeTrashed,
+    trashedOnly: resolved.trashedOnly,
+    unreadOnly: resolved.unreadOnly,
+    captureSource: resolved.captureSource,
+    captureOriginGroup: resolved.captureOriginGroup,
+    query: resolved.query,
+    sort,
+  });
+  return { isTrash, sort, fingerprint };
+}
+
+function validateDocumentCursorOrThrow(
+  workspaceId: string,
+  resolved: ListDocumentsOptions,
+  cursor: string,
+): void {
+  const { isTrash, sort, fingerprint } = buildDocumentCursorContext(workspaceId, resolved);
+  const payload = decodeBoundCursor(cursor, {
+    domain: "documents",
+    fingerprint,
+    sort,
+    keyLength: isTrash ? 2 : 3,
+  });
+  if (isTrash) {
+    const [trashedAt, id] = payload.key;
+    if (typeof trashedAt !== "string" || typeof id !== "string") {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid trash document cursor key");
+    }
+    return;
+  }
+  const [pinnedVal, updatedAt, id] = payload.key;
+  if (
+    (pinnedVal !== 0 && pinnedVal !== 1) ||
+    typeof updatedAt !== "string" ||
+    typeof id !== "string"
+  ) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
+  }
+}
+
+function encodeNextDocumentCursor(
+  workspaceId: string,
+  resolved: ListDocumentsOptions,
+  doc: DocumentSummary,
+): string {
+  const { isTrash, sort, fingerprint } = buildDocumentCursorContext(workspaceId, resolved);
+  return encodeBoundCursor({
+    domain: "documents",
+    fingerprint,
+    sort,
+    key: isTrash ? [doc.trashedAt, doc.id] : [doc.pinned ? 1 : 0, doc.updatedAt, doc.id],
+  });
+}
+
 async function prepareListDocumentOptions(
   deps: Pick<DocumentServiceDeps, "kernel">,
   principal: Principal,
   options?: ListDocumentsServiceOptions,
 ): Promise<ListDocumentsOptions | null> {
+  assertDocumentPaginationOptions(options);
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
 
   if (options?.spaceId) {
@@ -95,17 +193,17 @@ async function prepareListDocumentOptions(
   }
 
   const scopeFilter = buildScopeFilter(principal, allSpaces);
-  if (scopeFilter.isEmpty) {
-    return null;
-  }
+  let isEmpty = scopeFilter.isEmpty;
 
   let spaceIds = scopeFilter.spaceIds;
   if (options?.spaceIds) {
-    if (options.spaceIds.length === 0) return null;
-    if (spaceIds) {
+    if (options.spaceIds.length === 0) {
+      spaceIds = [];
+      isEmpty = true;
+    } else if (spaceIds) {
       const allowedSet = new Set(spaceIds);
       spaceIds = options.spaceIds.filter((id) => allowedSet.has(id));
-      if (spaceIds.length === 0) return null;
+      if (spaceIds.length === 0) isEmpty = true;
     } else {
       spaceIds = [...options.spaceIds];
     }
@@ -116,7 +214,7 @@ async function prepareListDocumentOptions(
     allowedEntityTypes = allowedEntityTypes
       ? intersectEntityTypePatterns(options.allowedEntityTypes, allowedEntityTypes)
       : options.allowedEntityTypes;
-    if (allowedEntityTypes.length === 0) return null;
+    if (allowedEntityTypes.length === 0) isEmpty = true;
   }
 
   let allowedTrustTiers = scopeFilter.allowedTrustTiers;
@@ -125,11 +223,11 @@ async function prepareListDocumentOptions(
     allowedTrustTiers = (allowedTrustTiers ?? [...requestedTrustTiers]).filter((tier) =>
       requestedTrustTiers.has(tier),
     );
-    if (allowedTrustTiers.length === 0) return null;
+    if (allowedTrustTiers.length === 0) isEmpty = true;
   }
 
   const query = options?.query ?? options?.q;
-  return {
+  const resolved: ListDocumentsOptions = {
     ...options,
     ...(query !== undefined ? { query } : {}),
     spaceIds,
@@ -137,8 +235,14 @@ async function prepareListDocumentOptions(
     tagAllowlist: scopeFilter.tagAllowlist,
     ...(allowedTrustTiers !== undefined ? { allowedTrustTiers } : {}),
     limit: options?.limit === null ? null : (options?.limit ?? 100),
-    offset: options?.offset ?? 0,
+    ...(options?.offset !== undefined ? { offset: options.offset } : {}),
+    ...(options?.cursor !== undefined ? { cursor: options.cursor } : {}),
   };
+
+  if (options?.cursor !== undefined && isEmpty) {
+    validateDocumentCursorOrThrow(principal.workspaceId, resolved, options.cursor);
+  }
+  return isEmpty ? null : resolved;
 }
 
 export async function listDocumentsOp(
@@ -158,15 +262,21 @@ export async function listDocumentsPageOp(
 ): Promise<PaginatedDocumentListResponse> {
   const resolved = await prepareListDocumentOptions(deps, principal, options);
   if (!resolved) {
-    return { documents: [], total: 0, hasMore: false };
+    return { documents: [], total: 0, hasMore: false, nextCursor: null };
   }
-  const [documents, total] = await Promise.all([
-    deps.kernel.proseTree.listDocumentSummaries(principal.workspaceId, resolved),
+  const pageLimit = resolved.limit ?? null;
+  const fetchOptions: ListDocumentsOptions =
+    pageLimit === null ? resolved : { ...resolved, limit: pageLimit + 1 };
+  const [fetched, total] = await Promise.all([
+    deps.kernel.proseTree.listDocumentSummaries(principal.workspaceId, fetchOptions),
     deps.kernel.proseTree.countDocumentSummaries(principal.workspaceId, resolved),
   ]);
-  const offset = resolved.offset ?? 0;
-  const hasMore = resolved.limit === null ? false : offset + documents.length < total;
-  return { documents, total, hasMore };
+  const hasMore = pageLimit === null ? false : fetched.length > pageLimit;
+  const documents = hasMore && pageLimit !== null ? fetched.slice(0, pageLimit) : fetched;
+  const lastDoc = documents[documents.length - 1];
+  const nextCursor =
+    hasMore && lastDoc ? encodeNextDocumentCursor(principal.workspaceId, resolved, lastDoc) : null;
+  return { documents, total, hasMore, nextCursor };
 }
 
 export async function getDocumentOp(

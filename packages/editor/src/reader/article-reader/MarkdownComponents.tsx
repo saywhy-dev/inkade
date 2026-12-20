@@ -54,6 +54,10 @@ import type { TaskEmbedSummary } from "../../core/task-embed-types.ts";
 import { InkadeTaskBlock } from "../../task-embed/InkadeTaskBlock.tsx";
 import { useLazyMathPlugins, withLazyMathRemarkPlugins } from "../../core/katex-lazy.ts";
 import {
+  remarkInkadeRaggedTables,
+  remarkInkadeTableBr,
+} from "../../core/markdown-pipeline.ts";
+import {
   createInkadeLightRemarkPlugins,
   createInkadeMarkdownUrlTransform,
   type GfmCalloutKind,
@@ -105,7 +109,11 @@ const CALLOUT_META: Readonly<
   caution: { icon: ShieldWarningIcon, titleClass: "text-destructive-text" },
 };
 
-const BASE_REMARK_PLUGINS = createInkadeLightRemarkPlugins({ includeInkadeSyntax: true });
+const BASE_REMARK_PLUGINS: PluggableList = [
+  ...createInkadeLightRemarkPlugins({ includeInkadeSyntax: true }),
+  remarkInkadeRaggedTables,
+  remarkInkadeTableBr,
+];
 const BASE_REHYPE_PLUGINS: PluggableList = [rehypeSlug];
 const markdownUrlTransform = createInkadeMarkdownUrlTransform();
 

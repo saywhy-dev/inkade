@@ -201,6 +201,36 @@ export function projectTaskForMcp(
   });
 }
 
+export function projectTaskQuerySummaryForMcp(
+  item: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const {
+    workspaceId: _omitWorkspace,
+    descriptionMarkdown: _omitDescMd,
+    descriptionText: _omitDescText,
+    ...rest
+  } = item;
+  return {
+    ...rest,
+    ...(typeof item.id === "string" ? { uri: `inkade://entity/task/${item.id}` } : {}),
+  };
+}
+
+export function projectEntityCommentQuerySummaryForMcp(
+  item: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const {
+    workspaceId: _omitWorkspace,
+    bodyMarkdown: _omitBody,
+    deletedAt: _omitDeleted,
+    ...rest
+  } = item;
+  return {
+    ...rest,
+    ...(typeof item.id === "string" ? { uri: `inkade://entity/entity_comment/${item.id}` } : {}),
+  };
+}
+
 export function projectProjectForMcp(
   project: ProjectRecord,
   format: McpResponseFormat = "concise",

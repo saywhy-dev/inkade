@@ -14,6 +14,7 @@ import { verifyLargeDocWrite13 } from "./release-probes/large-doc-write.ts";
 import { verifyOutlineLiveness } from "./release-probes/outline-liveness.ts";
 import { verifyProjectionParityR3 } from "./release-probes/projection-parity.ts";
 import { verifyQueryContract } from "./release-probes/query-contract.ts";
+import { verifySearchPaginationB7a } from "./release-probes/search-pagination.ts";
 import { verifyFtsAndOutlineParityR7, verifySearchFreeze16 } from "./release-probes/search-fts.ts";
 import { verifyDocOverwrite, verifyTrashLifecycleR4 } from "./release-probes/session-trash.ts";
 import { SERVER_MCP_CLI_1_PROBE_ID, verifySlugRetry } from "./release-probes/slug-retry.ts";
@@ -61,6 +62,17 @@ async function run(dir: string) {
         serverMcpCli4: { control: false, checks: {} },
         r10Transport: { control: false, checks: {} },
       }));
+      const b7Pagination = await verifySearchPaginationB7a(dir).catch(() => ({
+        control: false,
+        checks: {
+          restSearch12By5AndCursorGuards: false,
+          mcpSearchKeywordEnvelopeAndGuards: false,
+          docsRegularAndTrashKeysetAndGuards: false,
+          queryEntities5Types100DeepPages10Of10: false,
+          summariesOmitFullBodyAndBoundedOutline: false,
+          tasksScheduledStateAuthorizedTotal300: false,
+        },
+      }));
       const syncAndInputErrorProjectionR8 =
         b2Sync.protocolErrorProjectionR8.control &&
         Object.values(b2Sync.protocolErrorProjectionR8.checks).length > 0 &&
@@ -103,8 +115,45 @@ async function run(dir: string) {
         "web-work-planning-1": await observe(() => verifyWorkPlanning120(owner)),
         R1: await observe(() => verifyRecoveryR1(owner)),
         [SERVER_MCP_CLI_1_PROBE_ID]: await observe(() => Promise.resolve(b4Slug.serverMcpCli1)),
+        "server-api-scope-2": await observe(() =>
+          Promise.resolve({
+            control: b7Pagination.control,
+            checks: {
+              restSearch12By5AndCursorGuards: b7Pagination.checks.restSearch12By5AndCursorGuards,
+            },
+          }),
+        ),
+        "server-mcp-cli-2": await observe(() =>
+          Promise.resolve({
+            control: b7Pagination.control,
+            checks: {
+              mcpSearchKeywordEnvelopeAndGuards: b7Pagination.checks.mcpSearchKeywordEnvelopeAndGuards,
+            },
+          }),
+        ),
+        "server-api-scope-4": await observe(() =>
+          Promise.resolve({
+            control: b7Pagination.control,
+            checks: {
+              docsRegularAndTrashKeysetAndGuards: b7Pagination.checks.docsRegularAndTrashKeysetAndGuards,
+            },
+          }),
+        ),
         "server-mcp-cli-3": await observe(() => Promise.resolve(b1Projection.serverMcpCli3)),
         [SERVER_MCP_CLI_4_PROBE_ID]: await observe(() => Promise.resolve(b6Transport.serverMcpCli4)),
+        R9: await observe(() =>
+          Promise.resolve({
+            control: b7Pagination.control,
+            checks: {
+              queryEntities5Types100DeepPages10Of10:
+                b7Pagination.checks.queryEntities5Types100DeepPages10Of10,
+              summariesOmitFullBodyAndBoundedOutline:
+                b7Pagination.checks.summariesOmitFullBodyAndBoundedOutline,
+              tasksScheduledStateAuthorizedTotal300:
+                b7Pagination.checks.tasksScheduledStateAuthorizedTotal300,
+            },
+          }),
+        ),
         R8: await observe(() =>
           Promise.resolve({
             control:

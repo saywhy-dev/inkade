@@ -29,7 +29,10 @@ import {
   type SqliteRepoContext,
 } from "./helpers/index.ts";
 import { mapTaskRow } from "./mappers/work-items.ts";
-import { translateTaskSpecToAstPartsSync } from "./task-query-conditions.ts";
+import {
+  appendScheduledStateFilter,
+  translateTaskSpecToAstPartsSync,
+} from "./task-query-conditions.ts";
 
 export interface DecodedTaskCursor {
   readonly orderKey: string;
@@ -206,6 +209,7 @@ function buildCompiledTaskQuery(
   }
   if (options?.scheduledDate) filters.push({ field: "scheduled_date", op: "eq", value: options.scheduledDate });
   if (options?.dueDate) filters.push({ field: "due_date", op: "eq", value: options.dueDate });
+  appendScheduledStateFilter(filters, options?.scheduledState);
 
   if (options?.statusCategory) {
     const statusRows = ctx.sqlite

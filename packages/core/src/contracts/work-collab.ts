@@ -59,6 +59,7 @@ import type {
   TaskRecurrenceRule,
   TaskReminderRecord,
   TaskScheduleSlot,
+  TaskScheduledState,
 } from "../types/task.ts";
 import type {
   AdeThreadBinding,
@@ -121,6 +122,7 @@ export interface ListTasksClientQuery {
   readonly q?: string | undefined;
   readonly filterRules?: string | undefined;
   readonly dateBucket?: TaskFilterDateBucket | undefined;
+  readonly scheduledState?: TaskScheduledState | undefined;
   readonly today?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;

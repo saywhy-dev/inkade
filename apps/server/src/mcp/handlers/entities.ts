@@ -1,13 +1,11 @@
 import {
   InkadeError,
   type DocumentSummary,
-  type EntityCommentRecord,
   type EntityLinkRecord,
   type InkadeToolOutputMap,
   type InkadeToolStrictArgsMap,
   type McpResponseFormat,
   type ProjectRecord,
-  type TaskRecord,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { buildSpacePathIndex } from "../../lib/space-tree-utils.ts";
@@ -15,11 +13,11 @@ import type { InkadeServices } from "../../services/index.ts";
 import type { Principal } from "../../types.ts";
 import { projectDocumentSummaryForMcp, projectSpaceForMcp } from "../projections.ts";
 import {
-  projectEntityCommentForMcp,
+  projectEntityCommentQuerySummaryForMcp,
   projectEntityLinkForMcp,
   projectEntityPropertySchemaForMcp,
   projectProjectForMcp,
-  projectTaskForMcp,
+  projectTaskQuerySummaryForMcp,
   projectWorkflowStateForMcp,
 } from "../projections-entities.ts";
 import { resolveSpaceRefForMcp } from "../resolvers.ts";
@@ -31,22 +29,10 @@ function isQueriedDocumentSummary(
   return item.entityType === "document" && typeof item.id === "string" && typeof item.spaceId === "string" && typeof item.title === "string";
 }
 
-function isQueriedTaskRecord(
-  item: Readonly<Record<string, unknown>>,
-): item is Readonly<Record<string, unknown>> & TaskRecord {
-  return item.entityType === "task" && typeof item.id === "string" && typeof item.spaceId === "string" && typeof item.title === "string";
-}
-
 function isQueriedProjectRecord(
   item: Readonly<Record<string, unknown>>,
 ): item is Readonly<Record<string, unknown>> & ProjectRecord {
   return item.entityType === "project" && typeof item.id === "string" && typeof item.spaceId === "string" && typeof item.name === "string";
-}
-
-function isQueriedEntityCommentRecord(
-  item: Readonly<Record<string, unknown>>,
-): item is Readonly<Record<string, unknown>> & EntityCommentRecord {
-  return item.entityType === "entity_comment" && typeof item.id === "string" && typeof item.spaceId === "string" && typeof item.targetId === "string";
 }
 
 function isQueriedEntityLinkRecord(
@@ -62,14 +48,14 @@ function projectQueriedItemForMcp(
   if (isQueriedDocumentSummary(item)) {
     return { entityType: "document", ...projectDocumentSummaryForMcp(item, format) };
   }
-  if (isQueriedTaskRecord(item)) {
-    return { entityType: "task", ...projectTaskForMcp(item, format) };
+  if (item.entityType === "task") {
+    return { entityType: "task", ...projectTaskQuerySummaryForMcp(item) };
   }
   if (isQueriedProjectRecord(item)) {
     return { entityType: "project", ...projectProjectForMcp(item, format) };
   }
-  if (isQueriedEntityCommentRecord(item)) {
-    return { entityType: "entity_comment", ...projectEntityCommentForMcp(item, format) };
+  if (item.entityType === "entity_comment") {
+    return { entityType: "entity_comment", ...projectEntityCommentQuerySummaryForMcp(item) };
   }
   if (isQueriedEntityLinkRecord(item)) {
     return { entityType: "entity_link", ...projectEntityLinkForMcp(item, format) };

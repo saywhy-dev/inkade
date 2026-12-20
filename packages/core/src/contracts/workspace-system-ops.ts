@@ -283,6 +283,8 @@ interface SearchRouteResponse {
     readonly trustTier: ContentTrustTier;
     readonly untrustedDataNotice?: string | undefined;
   })[];
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
   readonly trustTier: ContentTrustTier;
   readonly untrustedDataNotice?: string | undefined;
 }

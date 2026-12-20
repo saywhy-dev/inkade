@@ -4,6 +4,10 @@ import {
   asProjectId,
   asSpaceId,
   buildFtsMatchQuery,
+  computeBoundCursorScopeHash,
+  computeSearchFtsFingerprint,
+  decodeBoundCursor,
+  encodeBoundCursor,
   extractFtsSearchTerms,
   InkadeError,
   MAX_FTS_QUERY_INPUT_CHARS,
@@ -53,34 +57,65 @@ interface RawSnippetWindowRow {
   readonly window_text: string;
 }
 
-function encodeSearchCursor(rank: number, entityKey: string): string {
-  return Buffer.from(JSON.stringify({ rank, entityKey }), "utf8").toString("base64url");
+const SEARCH_FTS_SORT = [
+  { field: "rank", dir: "asc" as const },
+  { field: "entity_key", dir: "asc" as const },
+] as const;
+
+function resolveSearchFingerprint(
+  workspaceId: WorkspaceId,
+  query: string,
+  options: SearchFtsOptions,
+): string {
+  const scopeHash =
+    options.scopeHash ??
+    computeBoundCursorScopeHash({
+      workspaceId,
+      spaceIds: options.spaceIds,
+      allowedEntityTypes: options.allowedEntityTypes,
+      tagAllowlist: options.tagAllowlist,
+      allowedTrustTiers: options.allowedTrustTiers,
+      includeSystem: options.includeSystem,
+    });
+  return computeSearchFtsFingerprint({
+    query,
+    scopeHash,
+    spaceId: options.spaceId,
+    projectId: options.projectId,
+    entityType: options.entityType,
+    entitySubtype: options.entitySubtype,
+    entitySubtypes: options.entitySubtypes,
+    tag: options.tag,
+    tags: options.tags,
+    allowedTrustTiers: options.allowedTrustTiers,
+  });
 }
 
-function decodeSearchCursor(raw: string): { readonly rank: number; readonly entityKey: string } {
-  try {
-    const parsed: unknown = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      Array.isArray(parsed) ||
-      typeof (parsed as { rank?: unknown }).rank !== "number" ||
-      !Number.isFinite((parsed as { rank: number }).rank) ||
-      typeof (parsed as { entityKey?: unknown }).entityKey !== "string" ||
-      (parsed as { entityKey: string }).entityKey.length === 0
-    ) {
-      throw new InkadeError("VALIDATION_ERROR", "Invalid search cursor");
-    }
-    return {
-      rank: (parsed as { rank: number }).rank,
-      entityKey: (parsed as { entityKey: string }).entityKey,
-    };
-  } catch (err) {
-    if (err instanceof InkadeError) throw err;
-    throw new InkadeError("VALIDATION_ERROR", "Invalid search cursor", {
-      cause: err instanceof Error ? err.message : String(err),
-    });
+function encodeSearchCursor(rank: number, entityKey: string, fingerprint: string): string {
+  return encodeBoundCursor({
+    domain: "search_fts",
+    fingerprint,
+    sort: SEARCH_FTS_SORT,
+    key: [rank, entityKey],
+  });
+}
+
+function decodeSearchCursor(
+  raw: string,
+  fingerprint: string,
+): { readonly rank: number; readonly entityKey: string } {
+  const payload = decodeBoundCursor(raw, {
+    domain: "search_fts",
+    fingerprint,
+    sort: SEARCH_FTS_SORT,
+    keyLength: 2,
+  });
+  const rank = payload.key[0];
+  const entityKey = payload.key[1];
+  if (typeof rank !== "number" || !Number.isFinite(rank) || typeof entityKey !== "string" || entityKey.length === 0) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid search cursor key");
   }
+  return { rank, entityKey };
 }
 
 function highlightBoundedSnippet(windowText: string, terms: readonly string[]): string {
@@ -213,12 +248,14 @@ function buildSearchQuerySpec(ctx: SqliteRepoContext,
     workspaceId: WorkspaceId,
     query: string,
     options: SearchFtsOptions,
+    fingerprint: string,
   ): {
     readonly whereSql: string;
     readonly keysetClause: string;
     readonly params: Array<string | number>;
     readonly limit: number;
   } | null {
+    const cursor = options.cursor ? decodeSearchCursor(options.cursor, fingerprint) : null;
     const ftsQuery = buildFtsMatchQuery(query);
     if (!ftsQuery) return null;
 
@@ -274,7 +311,6 @@ function buildSearchQuerySpec(ctx: SqliteRepoContext,
     );
     if (!scopeOk) return null;
 
-    const cursor = options.cursor ? decodeSearchCursor(options.cursor) : null;
     const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
     const keysetClause = cursor ? "WHERE (rank > ? OR (rank = ? AND entity_key > ?))" : "";
     if (cursor) params.push(cursor.rank, cursor.rank, cursor.entityKey);
@@ -314,8 +350,9 @@ function runPaginatedSearchSync(ctx: SqliteRepoContext,
     query: string,
     options: SearchFtsOptions = {},
   ): SearchFtsPageResult {
-    const spec = buildSearchQuerySpec(ctx, workspaceId, query, options);
-    if (!spec) return { hits: [], nextCursor: null };
+    const fingerprint = resolveSearchFingerprint(workspaceId, query, options);
+    const spec = buildSearchQuerySpec(ctx, workspaceId, query, options, fingerprint);
+    if (!spec) return { hits: [], nextCursor: null, hasMore: false };
 
     const rows = ctx.sqlite
       .query<RawSearchFtsRow, Array<string | number>>(
@@ -347,12 +384,12 @@ function runPaginatedSearchSync(ctx: SqliteRepoContext,
       )
       .all(...spec.params);
 
-    if (rows.length === 0) return { hits: [], nextCursor: null };
+    if (rows.length === 0) return { hits: [], nextCursor: null, hasMore: false };
 
     const hasMore = rows.length > spec.limit;
     const pageRows = hasMore ? rows.slice(0, spec.limit) : rows;
     const lastRow = pageRows[pageRows.length - 1];
-    const nextCursor = hasMore && lastRow ? encodeSearchCursor(lastRow.rank, lastRow.entity_key) : null;
+    const nextCursor = hasMore && lastRow ? encodeSearchCursor(lastRow.rank, lastRow.entity_key, fingerprint) : null;
     const snippetsByRowid = loadBoundedSnippetsForRows(ctx, pageRows, query);
     const tagsMap = loadTagsByEntity(ctx, workspaceId, pageRows);
     const hits = pageRows.map((row) =>
@@ -362,7 +399,7 @@ function runPaginatedSearchSync(ctx: SqliteRepoContext,
         tagsMap.get(`${row.entity_type}:${row.entity_id}`) ?? [],
       ),
     );
-    return { hits, nextCursor };
+    return { hits, nextCursor, hasMore };
 }
 
 export function createSearchFtsOps(ctx: SqliteRepoContext) {

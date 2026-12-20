@@ -41,6 +41,8 @@ export interface SearchFtsOptions {
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
   readonly includeSystem?: boolean | undefined;
+  /** Caller-supplied effective authorization boundary hash (never narrowed by request `spaceId`). */
+  readonly scopeHash?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 }
@@ -48,6 +50,7 @@ export interface SearchFtsOptions {
 export interface SearchFtsPageResult {
   readonly hits: readonly SearchHit[];
   readonly nextCursor: string | null;
+  readonly hasMore: boolean;
 }
 
 export interface UpsertSearchIndexFtsInput {

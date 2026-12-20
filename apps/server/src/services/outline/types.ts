@@ -41,6 +41,10 @@ export type WorkspaceOutlineNodeMatch = Awaited<
   ReturnType<ProseTreeStore["searchOutlineNodes"]>
 >[number];
 
+export type PaginatedWorkspaceOutlineNodeMatches = Awaited<
+  ReturnType<ProseTreeStore["searchOutlineNodesPage"]>
+>;
+
 /**
  * The kernel slice the outline service needs: prose tree + revisions, entity links/tags, the work
  * store for embedded task/project targets, the workspace-auth space tree, and FTS side indexes.

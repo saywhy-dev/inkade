@@ -374,7 +374,6 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
         arguments: {
           spaceId: "research/05-archive/round-51",
           limit: 2,
-          offset: 0,
         },
       });
       expect(page1Res.isError).toBeFalsy();
@@ -382,14 +381,16 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
         documents: Array<{ id: string }>;
         total: number;
         hasMore: boolean;
+        nextCursor: string | null;
         nextOffset: number | null;
       };
       expect(page1.documents).toHaveLength(2);
       expect(page1.total).toBe(3);
       expect(page1.hasMore).toBe(true);
-      expect(page1.nextOffset).toBe(2);
+      expect(typeof page1.nextCursor).toBe("string");
+      expect(page1.nextOffset).toBeNull();
 
-      const page2Res = await mcp.callTool({
+      const rejectedOffsetRes = await mcp.callTool({
         name: "list_documents",
         arguments: {
           spaceId: "research/05-archive/round-51",
@@ -397,15 +398,28 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
           offset: 2,
         },
       });
+      expect(rejectedOffsetRes.isError).toBe(true);
+
+      const page2Res = await mcp.callTool({
+        name: "list_documents",
+        arguments: {
+          spaceId: "research/05-archive/round-51",
+          limit: 2,
+          cursor: page1.nextCursor ?? undefined,
+        },
+      });
+      expect(page2Res.isError).toBeFalsy();
       const page2 = page2Res.structuredContent as {
         documents: Array<{ id: string }>;
         total: number;
         hasMore: boolean;
+        nextCursor: string | null;
         nextOffset: number | null;
       };
       expect(page2.documents).toHaveLength(1);
       expect(page2.total).toBe(3);
       expect(page2.hasMore).toBe(false);
+      expect(page2.nextCursor).toBeNull();
       expect(page2.nextOffset).toBeNull();
 
       // 8. Built-in MCP Prompts discovery & rendering

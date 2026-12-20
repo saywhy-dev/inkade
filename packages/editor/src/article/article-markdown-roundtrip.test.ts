@@ -13,20 +13,28 @@ import { TableKit } from "@tiptap/extension-table";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import { MarkdownManager } from "@tiptap/markdown";
+import { Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ARTICLE_MARKDOWN_EXTENSIONS } from "./extensions/article-markdown-extensions.ts";
+import { createArticleEditorExtensions } from "./extensions/create-extensions.ts";
 import { computeMentionDateCandidates } from "../core/triggers/trigger-date-items.ts";
 import { scoreSlashCommand } from "./markdown-utils.ts";
-import { remarkInkadeHighlights } from "../core/markdown-pipeline.ts";
+import {
+  createInkadeMarkdownHtmlProcessor,
+  remarkInkadeHighlights,
+} from "../core/markdown-pipeline.ts";
 import { formatCommentsSourcedMarkdown } from "../core/marginalia-helpers.ts";
 import {
   INKADE_RAGGED_TABLE_GUARD,
   INKADE_RAGGED_TABLE_MARKED_OPTIONS,
 } from "../core/markdown/ragged-table-tokenizer.ts";
+import { MemoizedMarkdownProse } from "../reader/article-reader/MarkdownComponents.tsx";
+import { InkadeI18nProvider } from "@inkade/i18n";
+import { installEditorDomEnv } from "../test-utils/dom-env.ts";
 
 function createRoundtripManager(): MarkdownManager {
   return new MarkdownManager({
@@ -39,6 +47,17 @@ function createRoundtripManager(): MarkdownManager {
       INKADE_RAGGED_TABLE_GUARD,
       ...ARTICLE_MARKDOWN_EXTENSIONS,
     ],
+  });
+}
+
+function createProductionRoundtripManager(): MarkdownManager {
+  return new MarkdownManager({
+    markedOptions: INKADE_RAGGED_TABLE_MARKED_OPTIONS,
+    extensions: createArticleEditorExtensions({
+      emptyDocPlaceholder: "",
+      focusedLinePlaceholder: "",
+      getBindingById: () => undefined,
+    }),
   });
 }
 
@@ -722,5 +741,322 @@ describe("ArticleEditor Markdown roundtrip extensions", () => {
     expect(out).toContain("    - Deep nested item E&F");
     expect(out).toContain("``x ` &amp; y``");
     expect(out).toContain("while Q&A unescapes.");
+  });
+});
+
+describe("R11 GFM table fidelity & idempotence on production createArticleEditorExtensions()", () => {
+  const runRoundtrip = (manager: MarkdownManager, input: string) => {
+    const p1 = manager.parse(input);
+    const e1 = sanitizeSerializedMarkdown(manager.serialize(p1));
+    const p2 = manager.parse(e1);
+    const e2 = sanitizeSerializedMarkdown(manager.serialize(p2));
+    return { p1, e1, p2, e2 };
+  };
+
+  it("satisfies 2-save fixed point and semantics for <, &, pipes, and <br> in well-formed tables", () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    try {
+      const manager = createProductionRoundtripManager();
+      const matrix = [
+        {
+          name: "lt-compare",
+          input: "| Expr | Out |\n| --- | --- |\n| a < b | c > d |",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"text":"a < b"');
+            expect(p1Json).toContain('"text":"c > d"');
+            expect(e1).toContain("a < b");
+            expect(e1).toContain("c > d");
+            expect(e1).not.toContain("&amp;lt;");
+          },
+        },
+        {
+          name: "lt-generic",
+          input: "| Type | Desc |\n| --- | --- |\n| <T> | generic |",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"text":"<T>"');
+            expect(e1).toContain("&lt;T&gt;");
+            expect(e1).not.toContain("&amp;lt;");
+          },
+        },
+        {
+          name: "lt-script",
+          input: "| XSS | Desc |\n| --- | --- |\n| <script>alert(1)</script> | danger |",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"text":"<script>alert(1)</script>"');
+            expect(e1).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+            expect(e1).not.toContain("<script>");
+            expect(e1).not.toContain("&amp;lt;");
+          },
+        },
+        {
+          name: "lt-img-onerror",
+          input: "| XSS | Desc |\n| --- | --- |\n| <img src=x onerror=alert(1)> | danger |",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"text":"<img src=x onerror=alert(1)>"');
+            expect(e1).toContain("&lt;img src=x onerror=alert(1)&gt;");
+            expect(e1).not.toContain("<img");
+          },
+        },
+        {
+          name: "lt-tight-brackets",
+          input: "| Cond | Val |\n| --- | --- |\n| a<b and c>d | ok |",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"text":"a<b and c>d"');
+            expect(e1).toContain("a&lt;b and c&gt;d");
+          },
+        },
+        {
+          name: "lt-complex",
+          input: "| Cond | Val |\n| --- | --- |\n| a <= b && c >= d | ok |",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"text":"a <= b && c >= d"');
+            expect(e1).toContain("a <= b && c >= d");
+          },
+        },
+        {
+          name: "amp-normalize-and-code-preserve",
+          input: "| Name | Entity | Code |\n| --- | --- | --- |\n| R&D / Q&A | a &amp; b | `x &amp; y` |",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"text":"R&D / Q&A"');
+            expect(p1Json).toContain('"text":"a & b"');
+            expect(p1Json).toContain('"text":"x &amp; y"');
+            expect(e1).toContain("R&D / Q&A");
+            expect(e1).toContain("a & b");
+            expect(e1).toContain("`x &amp; y`");
+          },
+        },
+        {
+          name: "pipe-parity-and-code",
+          input: [
+            "| Escaped | Even | Code | Trailing |",
+            "| --- | --- | --- | --- |",
+            "| a\\|b | c\\\\ | `a || b` | foo\\ |",
+          ].join("\n"),
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"text":"a|b"');
+            expect(p1Json).toContain('"text":"c\\\\"');
+            expect(p1Json).toContain('"text":"a || b"');
+            expect(p1Json).toContain('"text":"foo\\\\"');
+            expect(e1).toContain("a\\|b");
+            expect(e1).toContain("`a \\|\\| b`");
+          },
+        },
+        {
+          name: "br-variants-and-align",
+          input: "| Left | Center |\n| :--- | :---: |\n| 1<br>2<br/>3<BR>4<br />5 | ok |",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"type":"hardBreak"');
+            expect(p1Json).toContain('"align":"left"');
+            expect(p1Json).toContain('"align":"center"');
+            expect(e1).toContain("1<br>2<br>3<br>4<br>5");
+            expect(e1).not.toMatch(/<BR>|<br\s*\/>/);
+          },
+        },
+        {
+          name: "no-outer-pipe-and-single-dash",
+          input: "a | b\n- | -\n1 | 2",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"type":"table"');
+            expect(e1).toContain("a");
+            expect(e1).toContain("2");
+          },
+        },
+        {
+          name: "even-backslash-delimiter",
+          input: "| A | B |\n| --- | --- |\n| a\\\\|b |",
+          assert: (e1: string, p1Json: string) => {
+            expect(p1Json).toContain('"type":"table"');
+            expect(p1Json).toContain('"text":"a\\\\"');
+            expect(p1Json).toContain('"text":"b"');
+            expect(e1).toContain("a\\\\");
+          },
+        },
+      ];
+
+      for (const tc of matrix) {
+        const { p1, e1, p2, e2 } = runRoundtrip(manager, tc.input);
+        expect(p1.content?.map((n) => n.type), tc.name).toEqual(["table"]);
+        expect(p2.content?.map((n) => n.type), tc.name).toEqual(["table"]);
+        tc.assert(e1, JSON.stringify(p1));
+        expect(e2, `${tc.name} must satisfy E(E(S)) === E(S)`).toBe(e1);
+        expect(JSON.stringify(p2), `${tc.name} AST must match after re-parse`).toBe(JSON.stringify(p1));
+      }
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it("preserves every malformed or ragged table byte-for-byte with E(S) === S and E(E(S)) === S", () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    try {
+      const manager = createProductionRoundtripManager();
+      const raggedCases = [
+        "| # | Alpha | Bravo |\n| --- | --- | --- | --- |\n| 1 | a | b |",
+        "| Row | Alpha |\n| --- |\n| 1 | a |",
+        "| A |\n| --- | --- |\n| 1 | 2 |",
+        "| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 |",
+        "| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 | 5 |",
+        "| A | B | C |\n| --- | --- | --- |\n| 1 | 2 |\n| 4 | 5 | 6 |",
+        "| A | B |\n| --- | --- |\n| 1 | 2 |\n| x\\|y |",
+        "| A | B |\n| --- | --- |\n| 1 | 2 |\n| a\\\\\\|b |",
+        "| Q&amp;A | # heading |\n| --- |\n| <script>alert(1)</script> | 1<BR>2 |",
+      ];
+
+      for (const input of raggedCases) {
+        const { p1, e1, e2 } = runRoundtrip(manager, input);
+        expect(p1.content?.map((n) => n.type), input).toEqual(["inkadeRaggedTable"]);
+        expect(JSON.stringify(p1), input).not.toContain('"heading"');
+        expect(e1, `lossless E(S) === S for ${input}`).toBe(input);
+        expect(e2, `idempotent E(E(S)) === S for ${input}`).toBe(input);
+      }
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it("keeps ragged table edits verbatim without double-escaping when still ragged and upgrades when fixed", () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    try {
+      const element = document.createElement("div");
+      document.body.appendChild(element);
+      const initial = "| a\\|b | c &amp; d |\n| --- |\n| 1 | 2 |";
+      const editor = new Editor({
+        element,
+        extensions: createArticleEditorExtensions({
+          emptyDocPlaceholder: "",
+          focusedLinePlaceholder: "",
+          getBindingById: () => undefined,
+        }),
+        content: initial,
+        contentType: "markdown",
+      });
+      try {
+        const editedRagged = "| a\\|b | c &amp; d |\n| --- |\n| Q&amp;A [x] | snake_case |";
+        editor.view.dispatch(
+          editor.state.tr.replaceWith(
+            1,
+            editor.state.doc.child(0).content.size + 1,
+            editor.state.schema.text(editedRagged),
+          ),
+        );
+        const saved1 = sanitizeSerializedMarkdown(editor.getMarkdown());
+        expect(saved1.trimEnd()).toBe(editedRagged);
+        editor.commands.setContent(saved1, { contentType: "markdown", emitUpdate: false });
+        const saved2 = sanitizeSerializedMarkdown(editor.getMarkdown());
+        expect(saved2).toBe(saved1);
+
+        // Fixing the column mismatch allows re-parse to upgrade into a real table node.
+        const fixedTable = "| a | b |\n| --- | --- |\n| 1 | 2 |";
+        editor.view.dispatch(
+          editor.state.tr.replaceWith(
+            1,
+            editor.state.doc.child(0).content.size + 1,
+            editor.state.schema.text(fixedTable),
+          ),
+        );
+        const savedFixed = sanitizeSerializedMarkdown(editor.getMarkdown());
+        editor.commands.setContent(savedFixed, { contentType: "markdown", emitUpdate: false });
+        expect(editor.getJSON().content?.[0]?.type).toBe("table");
+      } finally {
+        editor.destroy();
+      }
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it("renders table <br> cleanly and protects ragged tables with zero XSS in ArticleReader and HTML export", () => {
+    const markdown = [
+      "| Expr | Lines | Bad |",
+      "| --- | --- | --- |",
+      "| a < b & c | line1<BR>line2<br/>line3 | <script>alert(1)</script> |",
+      "",
+      "| # | Alpha |",
+      "| --- | --- | --- |",
+      "| 1 | <script>evil()</script> |",
+      "",
+      "| A | B |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+      "| 3 | 4 | 5 |",
+    ].join("\n");
+
+    const readerHtml = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "en-US",
+        children: React.createElement(MemoizedMarkdownProse, {
+          renderedMarkdown: markdown,
+          theme: "light",
+          docsByKey: new Map(),
+          spaceById: new Map(),
+        }),
+      }),
+    );
+    expect(readerHtml).toContain("<table");
+    expect(readerHtml).toMatch(/line1<br\/>\s*line2<br\/>\s*line3/);
+    expect(readerHtml).not.toContain("<script>");
+    expect(readerHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(readerHtml).toContain('data-type="inkadeRaggedTable"');
+    expect(readerHtml).not.toContain("<h1");
+    expect(readerHtml).toContain("| 3 | 4 | 5 |");
+
+    const exportedHtml = String(createInkadeMarkdownHtmlProcessor().processSync(markdown));
+    expect(exportedHtml).toMatch(/line1<br>\s*line2<br>\s*line3/);
+    expect(exportedHtml).not.toContain("<script>");
+    expect(exportedHtml).toContain('data-type="inkadeRaggedTable"');
+    expect(exportedHtml).not.toContain("<h1");
+    expect(exportedHtml).toContain("| 3 | 4 | 5 |");
+  });
+
+  it("renders 4-space indented pipe tables as code blocks rather than inkadeRaggedTable across Editor, ArticleReader, and HTML export", () => {
+    const indentedMd = "    | A | B |\n    | --- |\n    | 1 | 2 |";
+    const afterBlankMd = `Intro paragraph.\n\n${indentedMd}`;
+    const env = installEditorDomEnv({ locale: "en-US" });
+    try {
+      const element = document.createElement("div");
+      document.body.appendChild(element);
+      const editor = new Editor({
+        element,
+        content: afterBlankMd,
+        contentType: "markdown",
+        extensions: createArticleEditorExtensions({
+          emptyDocPlaceholder: "",
+          focusedLinePlaceholder: "",
+          getBindingById: () => undefined,
+        }),
+      });
+      try {
+        const json = editor.getJSON();
+        const codeNode = json.content?.find((node) => node.type === "codeBlock");
+        expect(codeNode).toBeDefined();
+        expect(json.content?.some((node) => node.type === "inkadeRaggedTable")).toBe(false);
+      } finally {
+        editor.destroy();
+      }
+    } finally {
+      env.cleanup();
+    }
+
+    for (const md of [indentedMd, afterBlankMd]) {
+      const readerHtml = renderToStaticMarkup(
+        React.createElement(InkadeI18nProvider, {
+          locale: "en-US",
+          children: React.createElement(MemoizedMarkdownProse, {
+            renderedMarkdown: md,
+            theme: "light",
+            docsByKey: new Map(),
+            spaceById: new Map(),
+          }),
+        }),
+      );
+      expect(readerHtml).toContain("<pre");
+      expect(readerHtml).toContain("<code");
+      expect(readerHtml).not.toContain('data-type="inkadeRaggedTable"');
+
+      const exportedHtml = String(createInkadeMarkdownHtmlProcessor().processSync(md));
+      expect(exportedHtml).toContain("<pre");
+      expect(exportedHtml).toContain("<code");
+      expect(exportedHtml).not.toContain('data-type="inkadeRaggedTable"');
+    }
   });
 });

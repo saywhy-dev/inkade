@@ -22,9 +22,11 @@ import type {
   UpdateDocumentOptions,
 } from "./types.ts";
 import {
+  assertDocumentListPaginationInput,
   buildDocumentListConditions,
   buildDocumentListOrder,
   DOCUMENT_SUMMARY_COLUMNS,
+  resolveDocumentCursorPredicate,
   unbindGuidanceRefsForDocumentSync,
 } from "./document-helpers.ts";
 import { createDocumentSync, getOrCreateDailyOutlineSync } from "./document-create.ts";
@@ -67,8 +69,11 @@ export class DocumentOps {
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentSummary[]> {
     return syncToPromise(() => {
+      assertDocumentListPaginationInput(options);
+      const keysetPredicate = resolveDocumentCursorPredicate(workspaceId, options);
       const conditions = buildDocumentListConditions(workspaceId, options);
       if (!conditions) return [];
+      if (keysetPredicate) conditions.push(keysetPredicate);
       let query = this.ctx.db
         .select(DOCUMENT_SUMMARY_COLUMNS)
         .from(documents)
@@ -76,7 +81,10 @@ export class DocumentOps {
         .orderBy(...buildDocumentListOrder(options))
         .$dynamic();
       if (options?.limit !== null) {
-        query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
+        query = query.limit(options?.limit ?? 100);
+      }
+      if (!options?.cursor && options?.offset !== undefined && options.offset > 0) {
+        query = query.offset(options.offset);
       }
       return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentSummaryRow);
     });
@@ -100,8 +108,11 @@ export class DocumentOps {
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentRecord[]> {
     return syncToPromise(() => {
+      assertDocumentListPaginationInput(options);
+      const keysetPredicate = resolveDocumentCursorPredicate(workspaceId, options);
       const conditions = buildDocumentListConditions(workspaceId, options);
       if (!conditions) return [];
+      if (keysetPredicate) conditions.push(keysetPredicate);
       let query = this.ctx.db
         .select()
         .from(documents)
@@ -109,7 +120,10 @@ export class DocumentOps {
         .orderBy(...buildDocumentListOrder(options))
         .$dynamic();
       if (options?.limit !== null) {
-        query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
+        query = query.limit(options?.limit ?? 100);
+      }
+      if (!options?.cursor && options?.offset !== undefined && options.offset > 0) {
+        query = query.offset(options.offset);
       }
       return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentRow);
     });

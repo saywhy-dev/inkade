@@ -10,6 +10,7 @@ import type {
   ListOutlineNodesOptions,
   OutlineCreateNodeOptions,
   OutlineNodeMutationOptions,
+  PaginatedWorkspaceOutlineNodeMatches,
   SearchOutlineNodesOptions,
   WorkspaceMirrorNodePair,
   WorkspaceOutlineNodeMatch,
@@ -26,7 +27,8 @@ import {
 } from "./outline-lifecycle.ts";
 import {
   findDocumentIdByNodeIdSync, findOutlineNodeByIdInWorkspaceSync, listMirrorNodesOfSync,
-  listOutlineNodesSync, listWorkspaceMirrorNodePairsSync, searchOutlineNodesSync,
+  listOutlineNodesSync, listWorkspaceMirrorNodePairsSync, searchOutlineNodesPageSync,
+  searchOutlineNodesSync,
 } from "./outline-queries.ts";
 import { ensureOutlineBaselineRevisionSync } from "./revision-helpers.ts";
 import { recordSyncChangeSync } from "../../sync-tracker.ts";
@@ -230,6 +232,10 @@ export class OutlineOps {
 
   searchOutlineNodes(workspaceId: WorkspaceId, query: string, options?: SearchOutlineNodesOptions): Promise<readonly WorkspaceOutlineNodeMatch[]> {
     return syncToPromise(() => searchOutlineNodesSync(this.ctx, workspaceId, query, options));
+  }
+
+  searchOutlineNodesPage(workspaceId: WorkspaceId, query: string, options?: SearchOutlineNodesOptions): Promise<PaginatedWorkspaceOutlineNodeMatches> {
+    return syncToPromise(() => searchOutlineNodesPageSync(this.ctx, workspaceId, query, options));
   }
 
   listWorkspaceMirrorNodePairs(workspaceId: WorkspaceId): Promise<readonly WorkspaceMirrorNodePair[]> {
