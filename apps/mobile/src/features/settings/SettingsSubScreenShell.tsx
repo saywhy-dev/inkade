@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import React, { useCallback, useState } from "react";
 import {
   ScrollView,
@@ -8,13 +7,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MobileHeader, MobileScreen, ScrollEdgeMask } from "../../components/native/index.ts";
-import { navigateBackOrFallback } from "../../navigation/mobile-navigation.ts";
+import { useMobileBackAction } from "../../navigation/mobile-navigation.ts";
 import { useRequireMobileConnection } from "../../shell/useRequireMobileConnection.tsx";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-
-export function navigateSettingsBack(fallbackPath: "/settings" | "/(tabs)/daily" = "/settings"): void {
-  navigateBackOrFallback(router, fallbackPath);
-}
 
 /**
  * Shared Stack sub-route container for Settings detail pages (`MobileScreen surface="grouped"`,
@@ -33,6 +28,7 @@ export function SettingsSubScreenShell({
   readonly fallbackBackPath?: "/settings" | "/(tabs)/daily" | undefined;
   readonly children: React.ReactNode;
 }): React.ReactElement {
+  const handleBack = useMobileBackAction(fallbackBackPath);
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const connectionGate = useRequireMobileConnection();
@@ -53,7 +49,7 @@ export function SettingsSubScreenShell({
         title={title}
         subtitle={subtitle}
         bordered={scrolled}
-        onBack={() => navigateSettingsBack(fallbackBackPath)}
+        onBack={handleBack}
       />
       <ScrollView
         style={styles.scroll}

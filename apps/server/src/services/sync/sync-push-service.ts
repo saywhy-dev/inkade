@@ -3,14 +3,21 @@ import {
   asProjectId,
   asTaskId,
   asWorkspaceId,
+  assertValidSyncGroupId,
   ENTITY_TYPE_MANIFEST_HASH,
+  evaluateSyncPushRequestBudget,
   ignoreExpectedError,
   InkadeError,
   isCustomEntityType,
+  isPlainRecord,
+  measureSyncPushRequestUtf8Bytes,
+  partitionSyncMutationUnits,
   resolveSyncOpMetadata,
+  SYNC_MAX_GROUP_PREPARED_STAGED_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
-  SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MIN_PROTOCOL_VERSION,
+  syncPushRequestSchema,
+  utf8ByteLength,
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPushMutationResult,
@@ -42,7 +49,6 @@ import {
   buildClientAliasKey,
   buildScopedIdempotencyClientKey,
   extractOpEntityId,
-  partitionMutationsIntoUnits,
 } from "./sync-push-aliases.ts";
 import {
   createSyncMutationCommand,
@@ -60,6 +66,7 @@ import type {
   SyncPushServiceDeps as BaseSyncPushServiceDeps,
 } from "./sync-push-entity-types.ts";
 import { createSyncProtocolVersionMismatchError } from "./protocol-mismatch.ts";
+import type { SyncBlobGenerationReceipt } from "./types.ts";
 
 export interface SyncPushServiceDeps extends BaseSyncPushServiceDeps {
   readonly logger?: ServerLogger | undefined;
@@ -71,7 +78,6 @@ type WorkspaceSyncState = Awaited<
 
 const APPLIED_MUTATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const APPLIED_MUTATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
-const MAX_GROUP_PREPARED_STAGED_BYTES = 32 * 1024 * 1024;
 
 /** Collects every explicit `spaceId` carried by a mutation (including nested inputs/patches). */
 function collectSpaceIdsFromValue(value: unknown, out: Set<string>): void {
@@ -132,7 +138,53 @@ export class SyncPushService {
     await this.deps.kernel.syncAudit.pruneAppliedMutationsOlderThan(asWorkspaceId(workspaceId), cutoffIso);
   }
 
-  async push(principal: Principal, req: SyncPushRequest): Promise<SyncPushResponse> {
+  async push(
+    principal: Principal,
+    req: SyncPushRequest,
+  ): Promise<SyncPushResponse> {
+    const wireBytes = measureSyncPushRequestUtf8Bytes(req);
+    return this.executeValidatedPush(principal, req, wireBytes);
+  }
+
+  /**
+   * Validates and executes a raw parsed JSON sync push payload, measuring compact UTF-8 JSON bytes
+   * strictly on the raw value (before Zod defaults/trimming/stripping) so neither HTTP callers nor
+   * internal callers can forge or under-report `wireBytes`.
+   */
+  async pushRaw(
+    principal: Principal,
+    rawBody: unknown,
+  ): Promise<SyncPushResponse> {
+    if (!isPlainRecord(rawBody)) {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+      });
+    }
+    const parsed = syncPushRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+          code: issue.code,
+        })),
+      });
+    }
+    const serialized = JSON.stringify(rawBody);
+    if (typeof serialized !== "string") {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+      });
+    }
+    return this.executeValidatedPush(principal, parsed.data, utf8ByteLength(serialized));
+  }
+
+  private async executeValidatedPush(
+    principal: Principal,
+    req: SyncPushRequest,
+    wireBytes: number,
+  ): Promise<SyncPushResponse> {
     const protocolVersion = req.protocolVersion ?? SYNC_MAX_PROTOCOL_VERSION;
     if (
       protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
@@ -140,18 +192,32 @@ export class SyncPushService {
     ) {
       throw createSyncProtocolVersionMismatchError(protocolVersion);
     }
-    if (req.mutations.length > SYNC_MAX_PUSH_BATCH_SIZE) {
+    const budget = evaluateSyncPushRequestBudget({
+      mutationCount: req.mutations.length,
+      wireBytes,
+    });
+    if (!budget.ok) {
       throw new InkadeError(
         "VALIDATION_ERROR",
-        `Sync push batch exceeds max size ${SYNC_MAX_PUSH_BATCH_SIZE}`,
+        budget.reason === "too_many_items"
+          ? `Sync push batch exceeds max size ${budget.maxItems}`
+          : `Sync push request (${budget.wireBytes} bytes) exceeds maximum ${budget.maxBytes} bytes`,
+        {
+          reason: budget.reason,
+          mutationCount: budget.mutationCount,
+          maxItems: budget.maxItems,
+          wireBytes: budget.wireBytes,
+          maxBytes: budget.maxBytes,
+        },
       );
     }
 
+    for (const mutation of req.mutations) assertValidSyncGroupId(mutation.groupId);
     const workspaceId = principal.workspaceId;
     await this.maybePruneExpiredAppliedMutations(workspaceId);
     const idempotencyClientKey = buildScopedIdempotencyClientKey(principal, req.clientId);
     const aliasKey = buildClientAliasKey(principal, req.clientId);
-    const units = partitionMutationsIntoUnits(req.mutations);
+    const units = partitionSyncMutationUnits(req.mutations);
     const results: SyncPushMutationResult[] = new Array<SyncPushMutationResult>(req.mutations.length);
     // One queue for the whole push batch: every mutated command enqueues a `sync_push` poke here,
     // so a batch of singles + atomic groups still flushes exactly one coalesced `sync.poke`.
@@ -167,11 +233,17 @@ export class SyncPushService {
     });
 
     const affectedSpaceIds = new Set<string>();
+    const consumedBlobs = new Map<string, SyncBlobGenerationReceipt>();
     let mutatedAny = false;
-    const onMutated = async (
+    const onCommitted = async (
       envelope: SyncMutationEnvelope,
-      result: SyncPushMutationResult,
+      { consumedBlobReceipt, mutated, result }: SyncPushMutationOutcome,
     ): Promise<void> => {
+      if (consumedBlobReceipt) {
+        const dedupKey = `${consumedBlobReceipt.key.workspaceId}\0${consumedBlobReceipt.key.actorKey}\0${consumedBlobReceipt.key.sha256}\0${consumedBlobReceipt.generation}`;
+        consumedBlobs.set(dedupKey, consumedBlobReceipt);
+      }
+      if (!mutated) return;
       mutatedAny = true;
       collectSpaceIdsFromValue(envelope.op, affectedSpaceIds);
       await this.collectResolvedSpaceIds(
@@ -187,30 +259,25 @@ export class SyncPushService {
       for (const unit of units) {
         if (unit.kind === "single") {
           const slot = unit.slots[0];
-          if (!slot) continue;
           const outcome = await this.processSingleMutation(
             principal,
             idempotencyClientKey,
             aliasKey,
             slot.envelope,
             batchExecCtx,
-            onMutated,
+            onCommitted,
           );
           results[slot.index] = outcome.result;
         } else {
-          const groupId = unit.groupId;
-          if (!groupId) {
-            throw new InkadeError("INTERNAL_ERROR", "Atomic sync push group is missing groupId");
-          }
           const groupResults = await this.processAtomicGroup(
             principal,
             idempotencyClientKey,
             aliasKey,
-            groupId,
+            unit.groupId,
             unit.slots.map((s) => s.envelope),
             batchExecCtx,
             batchQueue,
-            onMutated,
+            onCommitted,
           );
           unit.slots.forEach((slot, localIdx) => {
             const groupResult = groupResults[localIdx];
@@ -271,7 +338,7 @@ export class SyncPushService {
     }
 
     try {
-      await this.releaseConsumedAssembledBlobs(workspaceId, req.mutations, results);
+      await this.releaseConsumedAssembledBlobs(consumedBlobs);
     } catch (error) {
       this.deps.logger?.warn(
         { err: error, workspaceId },
@@ -301,43 +368,20 @@ export class SyncPushService {
     };
   }
 
-  /**
-   * Releases staged >400KB bodies once their mutations committed (applied/merged/redirected).
-   * Rejected mutations keep their staging directory so a corrected retry can reuse the upload,
-   * while committed pushes immediately free both the disk bytes and the per-principal quota slot.
-   */
+  /** Only generation receipts returned after run/runGroup commit can authorize cleanup. */
   private async releaseConsumedAssembledBlobs(
-    workspaceId: string,
-    mutations: readonly SyncMutationEnvelope[],
-    results: readonly SyncPushMutationResult[],
+    consumed: ReadonlyMap<string, SyncBlobGenerationReceipt>,
   ): Promise<void> {
     const blobReader = this.deps.blobReader;
-    if (!blobReader?.releaseAssembledBlob) return;
-    const consumed = new Set<string>();
-    for (let index = 0; index < mutations.length; index += 1) {
-      const result = results[index];
-      if (!result) continue;
-      if (result.status !== "applied" && result.status !== "merged" && result.status !== "redirected") {
-        continue;
-      }
-      const op = mutations[index]?.op;
-      if (!op) continue;
-      const sha256 =
-        op.op === "object.upsert" && op.entityType === "document"
-          ? op.payload.contentBlobSha256
-          : op.op === "prose.patch"
-            ? op.contentBlobSha256
-            : undefined;
-      if (sha256) consumed.add(sha256);
-    }
-    for (const sha256 of consumed) {
+    if (!blobReader) return;
+    for (const receipt of consumed.values()) {
       try {
-        await blobReader.releaseAssembledBlob(workspaceId, sha256);
+        await blobReader.releaseAssembledBlob(receipt);
       } catch (err) {
         // Best-effort cleanup: quota also prunes expired entries on the periodic schedule.
         if (this.deps.logger) {
           this.deps.logger.warn(
-            { err, workspaceId, sha256 },
+            { err, workspaceId: receipt.key.workspaceId, sha256: receipt.key.sha256 },
             "Failed to release consumed assembled sync blob",
           );
         } else {
@@ -353,7 +397,7 @@ export class SyncPushService {
     aliasKey: SyncClientIdAliasKey,
     envelope: SyncMutationEnvelope,
     execCtx: ExecutionContext,
-    onMutated: (envelope: SyncMutationEnvelope, result: SyncPushMutationResult) => Promise<void>,
+    onCommitted: (envelope: SyncMutationEnvelope, outcome: SyncPushMutationOutcome) => Promise<void>,
   ): Promise<SyncPushMutationOutcome> {
     const outcome = await this.commandPipeline.run(
       this.mutationCommand,
@@ -361,7 +405,7 @@ export class SyncPushService {
       { envelope, idempotencyClientKey, aliasKey },
       execCtx,
     );
-    if (outcome.mutated) await onMutated(envelope, outcome.result);
+    await onCommitted(envelope, outcome);
     return outcome;
   }
 
@@ -427,7 +471,7 @@ export class SyncPushService {
     envelopes: readonly SyncMutationEnvelope[],
     batchExecCtx: ExecutionContext,
     batchQueue: PostCommitQueue,
-    onMutated: (envelope: SyncMutationEnvelope, result: SyncPushMutationResult) => Promise<void>,
+    onCommitted: (envelope: SyncMutationEnvelope, outcome: SyncPushMutationOutcome) => Promise<void>,
   ): Promise<readonly SyncPushMutationResult[]> {
     const workspaceId = principal.workspaceId;
     const cachedAll = await Promise.all(
@@ -443,7 +487,7 @@ export class SyncPushService {
     const groupExecCtx: ExecutionContext = { ...batchExecCtx, postCommit: groupQueue };
     const preparedBytesBudget: PreparedBytesBudget = {
       totalBytes: 0,
-      maxBytes: this.deps.maxGroupPreparedBytes ?? MAX_GROUP_PREPARED_STAGED_BYTES,
+      maxBytes: this.deps.maxGroupPreparedBytes ?? SYNC_MAX_GROUP_PREPARED_STAGED_BYTES,
     };
     const groupContext = createSyncGroupPrepareContext();
     // Single backward O(N) scan recording the latest `prose.patch` index per documentId, so
@@ -479,8 +523,8 @@ export class SyncPushService {
       batchQueue.mergeFrom(groupQueue);
       for (let idx = 0; idx < outcomes.length; idx += 1) {
         const outcome = outcomes[idx];
-        if (!outcome?.mutated) continue;
-        await onMutated(envelopes[idx]!, outcome.result);
+        const envelope = envelopes[idx];
+        if (outcome && envelope) await onCommitted(envelope, outcome);
       }
       return outcomes.map((outcome) => outcome.result);
     } catch (err) {
@@ -496,7 +540,7 @@ export class SyncPushService {
                 status: "rejected" as const,
                 entityType: resolveSyncOpMetadata(env.op).entityType,
                 entityId: extractOpEntityId(env.op),
-                errorCode: err.failedResult.errorCode ?? "CONFLICT",
+                errorCode: "GROUP_ABORTED",
                 errorMessage: `Atomic group "${groupId}" rolled back due to failed mutation ${failedMutationId}`,
               },
         );

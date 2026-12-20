@@ -87,7 +87,7 @@ function ReadHeaderActionCapsule({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   return (
-    <NativeGlassSurface borderRadius={20} interactive style={styles.readActionCapsule}>
+    <NativeGlassSurface borderRadius={23} interactive style={styles.readActionCapsule}>
       <Pressable
         testID="doc-header-find-btn"
         accessibilityRole="button"
@@ -208,7 +208,12 @@ export function DocumentReadHeader({
       testID="doc-read-header"
       style={[
         styles.readHeader,
-        { paddingTop: topPadding, paddingHorizontal: theme.spacing.screenX, backgroundColor: surfaceBg },
+        {
+          paddingTop: topPadding,
+          paddingLeft: Math.max(insets.left, theme.spacing.screenX),
+          paddingRight: Math.max(insets.right, theme.spacing.screenX),
+          backgroundColor: surfaceBg,
+        },
       ]}
     >
       <View style={styles.readHeaderRow}>
@@ -222,6 +227,7 @@ export function DocumentReadHeader({
           }}
           style={({ pressed }) => [
             styles.readBackTouchWrap,
+            insets.left > 0 ? styles.readBackTouchWrapInset : undefined,
             pressed ? { opacity: 0.82, transform: [{ scale: iconPressScale }] } : undefined,
           ]}
         >
@@ -287,9 +293,12 @@ export function DocumentQuickViewCard({
 }: DocumentQuickViewCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const surfaceBg = resolveReaderSurfaceBg(theme);
   const collapsedPreview = summary.replace(/\s+/g, " ").trim();
+  const padLeft = Math.max(insets.left, theme.spacing.screenX);
+  const padRight = Math.max(insets.right, theme.spacing.screenX);
 
   return (
     <View
@@ -310,7 +319,8 @@ export function DocumentQuickViewCard({
         style={({ pressed }) => [
           styles.quickViewHeader,
           {
-            paddingHorizontal: theme.spacing.screenX,
+            paddingLeft: padLeft,
+            paddingRight: padRight,
             backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
           },
         ]}
@@ -343,7 +353,8 @@ export function DocumentQuickViewCard({
           style={[
             styles.quickViewBody,
             {
-              marginHorizontal: theme.spacing.screenX,
+              marginLeft: padLeft,
+              marginRight: padRight,
               backgroundColor: theme.colors.subtleSurface,
               borderColor: theme.colors.surfaceRim,
               borderWidth: StyleSheet.hairlineWidth,
@@ -398,6 +409,7 @@ export function DocumentMetadataStrip({
 }: DocumentMetadataStripProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const surfaceBg = resolveReaderSurfaceBg(theme);
   const summary =
@@ -405,7 +417,11 @@ export function DocumentMetadataStrip({
       ? t(MOBILE_NATIVE_I18N_KEYS.doc.metaStripTagsCount, { count: tagCount })
       : t(resolveMetadataKindLabelKey(kind));
   const cleanTitle = title?.trim();
-  const spaceHitSlop = resolveCompactHitSlop(22, resolveMobileTouchTarget(theme), 8);
+  const minTouch = resolveMobileTouchTarget(theme);
+  const spaceHitSlop = resolveCompactHitSlop(22, minTouch, 8);
+  const metaPillHitSlop = resolveCompactHitSlop(30, minTouch, 6);
+  const padLeft = Math.max(insets.left, theme.spacing.screenX);
+  const padRight = Math.max(insets.right, theme.spacing.screenX);
 
   return (
     <View
@@ -423,13 +439,13 @@ export function DocumentMetadataStrip({
           maxFontSizeMultiplier={1.35}
           style={[
             styles.bodyTitleH1,
-            { paddingHorizontal: theme.spacing.screenX, color: theme.colors.foreground },
+            { paddingLeft: padLeft, paddingRight: padRight, color: theme.colors.foreground },
           ]}
         >
           {cleanTitle}
         </Text>
       ) : null}
-      <View style={[styles.metaRow, { paddingHorizontal: theme.spacing.screenX }]}>
+      <View style={[styles.metaRow, { paddingLeft: padLeft, paddingRight: padRight }]}>
         {space ? (
           <>
             <Pressable
@@ -476,6 +492,7 @@ export function DocumentMetadataStrip({
           testID="doc-meta-pill"
           accessibilityRole="button"
           accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.metaStripA11y)}
+          hitSlop={metaPillHitSlop}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onPress();
@@ -512,6 +529,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
+  readBackTouchWrapInset: {
+    marginLeft: 0,
+  },
   readBackCapsule: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   readSyncSlot: { flex: 1, minWidth: 0, justifyContent: "center" },
   readSyncRow: { flexDirection: "row", alignItems: "center", gap: 5 },
@@ -526,10 +546,10 @@ const styles = StyleSheet.create({
   readSyncDot: { width: 7, height: 7, borderRadius: 3.5 },
   readSyncText: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
   readActionsGroup: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
-  readActionCapsule: { height: 40, flexDirection: "row", alignItems: "center", justifyContent: "center" },
-  readCapsuleIconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  readActionCapsule: { height: 46, flexDirection: "row", alignItems: "center", justifyContent: "center" },
+  readCapsuleIconBtn: { width: 46, height: 46, alignItems: "center", justifyContent: "center" },
   capsuleDivider: { width: StyleSheet.hairlineWidth, height: 16 },
-  readCapsuleEditBtn: { height: 40, paddingHorizontal: 13, alignItems: "center", justifyContent: "center" },
+  readCapsuleEditBtn: { minWidth: 46, height: 46, paddingHorizontal: 13, alignItems: "center", justifyContent: "center" },
   readEditText: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
   quickViewStrip: { borderBottomWidth: StyleSheet.hairlineWidth },
   quickViewHeader: { minHeight: 44, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 7 },
@@ -539,7 +559,7 @@ const styles = StyleSheet.create({
   metaStrip: { borderBottomWidth: StyleSheet.hairlineWidth },
   metaRow: { height: 30, flexDirection: "row", alignItems: "center", gap: 6 },
   metaSpaceChip: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
-  metaPill: { height: 30, flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
+  metaPill: { minWidth: 36, height: 30, flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
   metaSpaceDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
   metaSpaceName: { fontSize: 12.5, lineHeight: 17, fontWeight: "600", flexShrink: 1 },
   metaDivider: { width: StyleSheet.hairlineWidth, height: 11, flexShrink: 0 },

@@ -351,6 +351,47 @@ function scanNodeModulesDir(
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parsePackageManifest(raw: string): PackageManifest {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isPlainObject(parsed)) {
+    throw new Error("package.json must be a JSON object");
+  }
+  const manifest: PackageManifest = {};
+  if (typeof parsed.name === "string") manifest.name = parsed.name;
+  if (typeof parsed.version === "string") manifest.version = parsed.version;
+  if (typeof parsed.license === "string") {
+    manifest.license = parsed.license;
+  } else if (isPlainObject(parsed.license) && typeof parsed.license.type === "string") {
+    manifest.license = { type: parsed.license.type };
+  }
+  if (Array.isArray(parsed.licenses)) {
+    manifest.licenses = parsed.licenses
+      .filter(isPlainObject)
+      .map((entry) => (typeof entry.type === "string" ? { type: entry.type } : {}));
+  }
+  return manifest;
+}
+
+function parseCargoLicenseManifest(raw: string): CargoLicenseManifest {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isPlainObject(parsed)) {
+    throw new Error("cargo-licenses.json must be a JSON object");
+  }
+  if (parsed.packages === undefined) return {};
+  if (!isPlainObject(parsed.packages)) {
+    throw new Error("cargo-licenses.json packages field must be an object");
+  }
+  const packages: Record<string, string | null> = {};
+  for (const [key, value] of Object.entries(parsed.packages)) {
+    if (typeof value === "string" || value === null) packages[key] = value;
+  }
+  return { packages };
+}
+
 function inspectPackageDir(
   pkgDir: string,
   visitedDirs: Set<string>,
@@ -370,7 +411,7 @@ function inspectPackageDir(
   const manifestPath = join(realDir, "package.json");
   if (existsSync(manifestPath)) {
     try {
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as PackageManifest;
+      const manifest = parsePackageManifest(readFileSync(manifestPath, "utf8"));
       if (manifest.name && manifest.version) {
         const pkgId = `${manifest.name}@${manifest.version}`;
         const licenseStr = extractLicenseString(manifest, realDir);
@@ -466,7 +507,7 @@ export function auditCargoLock(
   }
   let manifest: CargoLicenseManifest;
   try {
-    manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as CargoLicenseManifest;
+    manifest = parseCargoLicenseManifest(readFileSync(manifestPath, "utf8"));
   } catch (error) {
     violations.push({
       id: manifestPath,

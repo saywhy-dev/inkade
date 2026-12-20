@@ -1,10 +1,10 @@
 import type { Hono } from "hono";
 import {
   asDocumentId,
-  parseDocumentOnceCached,
   type BatchTriageDocumentsInput,
   type BatchTriageDocumentsResponse,
   type DocumentRecord,
+  type ParsedMarkdownDocument,
   type PropertySchemaValidationResult,
 } from "@inkade/core";
 import {
@@ -57,7 +57,11 @@ import {
 import { defineCommand } from "../../application/command-contract.ts";
 import { buildUntrustedDataNotice, deriveDocumentTrustTier } from "../../lib/trust.ts";
 import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
-import type { PreparedBatchTriageDocuments } from "../../services/document-service.ts";
+import type {
+  PreparedBatchTriageDocuments,
+  PreparedPatchSection,
+  PreparedRestoreRevision,
+} from "../../services/document-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { Principal, InkadeAppEnv } from "../../types.ts";
@@ -87,22 +91,15 @@ interface DocumentCreateRestInput {
 }
 
 /**
- * Bodies at or above this size are parsed in the lock-free `prepare` phase. The parse is pure CPU:
- * running it inside `BEGIN IMMEDIATE` would stall every other writer (and `/health`) for hundreds of
- * milliseconds on a multi-megabyte document.
+ * Parses document Markdown in the lock-free `prepare` phase. Large payloads run inside the
+ * bounded `LargeDocWorkerService` so the HTTP event loop (and `/health`) stays responsive.
  */
-const LARGE_DOCUMENT_YIELD_THRESHOLD = 256 * 1024;
-
-/**
- * Hands the event loop back before and after parsing a large body. The write lock is *not* held
- * here, and the parse result lands in the shared `parseDocumentOnceCached` cache, so the store's own
- * parse inside the transaction becomes a cache hit. Zero `Bun.sleep` may run under the write lock.
- */
-async function prepareLargeDocumentBody(contentMarkdown: string | undefined): Promise<void> {
-  if ((contentMarkdown?.length ?? 0) < LARGE_DOCUMENT_YIELD_THRESHOLD) return;
-  await Bun.sleep(0);
-  parseDocumentOnceCached(contentMarkdown ?? "");
-  await Bun.sleep(0);
+async function prepareDocumentBody(
+  services: InkadeServices,
+  contentMarkdown: string | undefined,
+): Promise<ParsedMarkdownDocument | undefined> {
+  if (contentMarkdown === undefined) return undefined;
+  return services.largeDocWorker.parseDocument(contentMarkdown);
 }
 
 async function summarizeDocumentWrite(
@@ -128,15 +125,16 @@ function createDocumentRouteCommands(services: InkadeServices) {
   const { document, outline } = services;
 
   return {
-    create: defineCommand<DocumentCreateRestInput, undefined, DocumentCreateOutcome>({
+    create: defineCommand<
+      DocumentCreateRestInput,
+      ParsedMarkdownDocument | undefined,
+      DocumentCreateOutcome
+    >({
       kind: "document.create",
       auditAction: "create_document",
       mutatesSync: true,
       auditTarget: ({ input }) => ({ spaceId: input.input.spaceId }),
-      prepare: async ({ input }) => {
-        await prepareLargeDocumentBody(input.input.contentMarkdown);
-        return undefined;
-      },
+      prepare: async ({ input }) => prepareDocumentBody(services, input.input.contentMarkdown),
       idempotency: ({ principal, input }) => {
         if (input.idempotencyKey === undefined || input.idempotencyKey === null) return undefined;
         return {
@@ -162,8 +160,8 @@ function createDocumentRouteCommands(services: InkadeServices) {
           },
         };
       },
-      commit: async ({ principal, input, execCtx }) => {
-        const created = await document.createDocument(principal, input.input, execCtx);
+      commit: async ({ principal, input, prepared, execCtx }) => {
+        const created = await document.createDocument(principal, input.input, execCtx, prepared);
         return { ...(await summarizeDocumentWrite(services, principal, created)), replayed: false };
       },
     }),
@@ -192,19 +190,24 @@ function createDocumentRouteCommands(services: InkadeServices) {
         outline.getOrCreateDailyOutline(principal, input.date, execCtx),
     }),
 
-    patchSection: restWriteCommand<
+    patchSection: defineCommand<
       { readonly documentId: DocumentRecord["id"] } & Parameters<
         InkadeServices["document"]["patchDocumentSection"]
       >[2],
+      PreparedPatchSection | undefined,
       DocumentRecord
     >({
       kind: "document.patch_section",
       auditAction: "patch_document_section",
       mutatesSync: true,
-      auditTarget: (input) => ({ documentId: input.documentId }),
-      write: (principal, input, execCtx) => {
+      auditTarget: ({ input }) => ({ documentId: input.documentId }),
+      prepare: ({ principal, input }) => {
         const { documentId, ...patch } = input;
-        return document.patchDocumentSection(principal, documentId, patch, execCtx);
+        return document.preparePatchDocumentSection(principal, documentId, patch);
+      },
+      commit: ({ principal, input, prepared, execCtx }) => {
+        const { documentId, ...patch } = input;
+        return document.patchDocumentSection(principal, documentId, patch, execCtx, prepared);
       },
     }),
 
@@ -212,20 +215,23 @@ function createDocumentRouteCommands(services: InkadeServices) {
       { readonly documentId: DocumentRecord["id"] } & Parameters<
         InkadeServices["document"]["updateDocument"]
       >[2],
-      undefined,
+      ParsedMarkdownDocument | undefined,
       DocumentCreateResponse
     >({
       kind: "document.update",
       auditAction: "update_document",
       mutatesSync: true,
       auditTarget: ({ input }) => ({ documentId: input.documentId }),
-      prepare: async ({ input }) => {
-        await prepareLargeDocumentBody(input.contentMarkdown);
-        return undefined;
-      },
-      commit: async ({ principal, input, execCtx }) => {
+      prepare: async ({ input }) => prepareDocumentBody(services, input.contentMarkdown),
+      commit: async ({ principal, input, prepared, execCtx }) => {
         const { documentId, ...patch } = input;
-        const updated = await document.updateDocument(principal, documentId, patch, execCtx);
+        const updated = await document.updateDocument(
+          principal,
+          documentId,
+          patch,
+          execCtx,
+          prepared,
+        );
         return summarizeDocumentWrite(services, principal, updated);
       },
     }),
@@ -259,7 +265,7 @@ function createDocumentRouteCommands(services: InkadeServices) {
     }),
 
     hardDelete: restWriteCommand<
-      { readonly documentId: DocumentRecord["id"] },
+      { readonly documentId: DocumentRecord["id"]; readonly expectedTrashGeneration: string },
       { readonly deleted: true; readonly id: DocumentRecord["id"] }
     >({
       kind: "document.hard_delete",
@@ -267,29 +273,37 @@ function createDocumentRouteCommands(services: InkadeServices) {
       mutatesSync: true,
       auditTarget: (input) => ({ documentId: input.documentId }),
       write: async (principal, input, execCtx) => {
-        await document.hardDeleteDocument(principal, input.documentId, execCtx);
+        await document.hardDeleteDocument(
+          principal,
+          input.documentId,
+          input.expectedTrashGeneration,
+          execCtx,
+        );
         return { deleted: true, id: input.documentId };
       },
     }),
 
-    restoreRevision: restWriteCommand<
+    restoreRevision: defineCommand<
       {
         readonly documentId: DocumentRecord["id"];
         readonly version: number;
         readonly expectedVersion?: number | undefined;
       },
+      PreparedRestoreRevision | undefined,
       { readonly document: DocumentRecord }
     >({
       kind: "document.restore_revision",
       auditAction: "restore_document_revision",
       mutatesSync: true,
-      auditTarget: (input) => ({ documentId: input.documentId }),
-      write: async (principal, input, execCtx) => ({
+      auditTarget: ({ input }) => ({ documentId: input.documentId }),
+      prepare: ({ principal, input }) =>
+        document.prepareRestoreRevision(principal, input.documentId, input.version),
+      commit: async ({ principal, input, prepared, execCtx }) => ({
         document: await document.restoreRevision(
           principal,
           input.documentId,
           input.version,
-          { expectedVersion: input.expectedVersion, ctx: execCtx },
+          { expectedVersion: input.expectedVersion, ctx: execCtx, prepared },
         ),
       }),
     }),
@@ -580,15 +594,15 @@ function registerDocumentCrudRoutes(
     validateContractParam(DELETE_DOCUMENT_ENDPOINT, documentIdParamSchema),
     validateContractQuery(DELETE_DOCUMENT_ENDPOINT, deleteDocumentQuerySchema),
     async (c) => {
-      const { hard } = c.req.valid("query");
+      const query = c.req.valid("query");
       const { id } = c.req.valid("param");
       const principal = c.get("principal");
       const execCtx = c.get("execCtx");
-      if (hard) {
+      if (query.hard === true) {
         const result = await commandPipeline.run(
           commands.hardDelete,
           principal,
-          { documentId: id },
+          { documentId: id, expectedTrashGeneration: query.expectedTrashGeneration },
           execCtx,
         );
         return contractJson(c, DELETE_DOCUMENT_ENDPOINT, result);

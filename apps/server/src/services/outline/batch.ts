@@ -12,6 +12,7 @@ import {
   type RevisionId,
   type SyncOutlineBatchOperation,
 } from "@inkade/core";
+import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import type { OutlineRevisionRestoreResult } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -21,7 +22,7 @@ import {
   rolloverUncheckedNodesInTx,
 } from "../outline-tx-workflows.ts";
 import { assertOutlineBatchBaselines } from "./baseline-conflict.ts";
-import { orderOutlineNodesTree } from "./tx-helpers.ts";
+import { collectRolloverOutlineNodes, orderOutlineNodesTree } from "./tx-helpers.ts";
 import {
   getAllWorkspaceSpaces,
   resolveOutlineNodeDocumentId,
@@ -33,9 +34,11 @@ import {
 } from "../inline-blob-refs.ts";
 import { syncMirrorClusterOp } from "./mirrors.ts";
 import {
+  assertMergedOutlineDocumentLimits,
   assertOutlineDocScope,
   assertOutlineInlineTagsAllowed,
   assertReadableEmbeddedEntity,
+  buildNextOutlineNodesForBatch,
   captureOutlineRevisionAuditOp,
   flushPendingOutlineEvents,
   getActiveOutlineDocOrThrow,
@@ -61,11 +64,33 @@ export async function rolloverUncheckedNodesOp(
   assertOutlineDocScope(principal, "write", toDoc, allSpaces);
 
   const sourceNodes = await deps.kernel.proseTree.listOutlineNodes(fromDoc.id);
+  const { orderedSources } = collectRolloverOutlineNodes(sourceNodes);
   for (const node of sourceNodes) {
     if (node.deletedAt !== null || node.checked !== false) continue;
     assertOutlineInlineTagsAllowed(principal, "write", toDoc, allSpaces, [
       node.contentMarkdown,
       node.noteMarkdown,
+    ]);
+  }
+  if (orderedSources.length > 0 && fromDoc.id !== toDoc.id && toDoc.kind === "outline") {
+    for (const node of orderedSources) {
+      assertOutlineNodeLimits({
+        contentMarkdown: node.contentMarkdown,
+        noteMarkdown: node.noteMarkdown,
+      });
+    }
+    const existingTargetNodes = await deps.kernel.proseTree.listOutlineNodes(toDoc.id);
+    assertMergedOutlineDocumentLimits(toDoc, [
+      ...existingTargetNodes
+        .filter((node) => node.deletedAt === null)
+        .map((node) => ({
+          contentMarkdown: node.contentMarkdown,
+          noteMarkdown: node.noteMarkdown,
+        })),
+      ...orderedSources.map((node) => ({
+        contentMarkdown: node.contentMarkdown,
+        noteMarkdown: node.noteMarkdown,
+      })),
     ]);
   }
 
@@ -198,6 +223,10 @@ export async function batchMutateOp(
     const authoritativeById = new Map(authoritativeNodes.map((node) => [node.id, node]));
     for (const op of input.operations) {
       if (op.op === "create") {
+        assertOutlineNodeLimits({
+          contentMarkdown: op.contentMarkdown,
+          noteMarkdown: op.noteMarkdown,
+        });
         assertOutlineInlineTagsAllowed(principal, "append", doc, allSpaces, [
           op.contentMarkdown,
           op.noteMarkdown,
@@ -205,11 +234,21 @@ export async function batchMutateOp(
         continue;
       }
       if (op.op !== "update") continue;
+      assertOutlineNodeLimits({
+        contentMarkdown: op.contentMarkdown,
+        noteMarkdown: op.noteMarkdown,
+      });
       const authoritative = authoritativeById.get(op.nodeId);
       assertOutlineInlineTagsAllowed(principal, "write", doc, allSpaces, [
         op.contentMarkdown ?? authoritative?.contentMarkdown,
         op.noteMarkdown ?? authoritative?.noteMarkdown,
       ]);
+    }
+    if (doc.kind === "outline") {
+      assertMergedOutlineDocumentLimits(
+        doc,
+        buildNextOutlineNodesForBatch(authoritativeNodes, input.operations),
+      );
     }
     const effectiveOperations = input.operations.filter((op) => {
       if (op.op !== "update") return true;
@@ -273,6 +312,9 @@ export async function batchMutateOp(
         executionMode: batchCtx?.executionMode,
       },
     );
+    if (doc.kind === "outline") {
+      assertMergedOutlineDocumentLimits(doc, result.nodes);
+    }
 
     let needsLocalNodesRefresh = false;
     for (const op of input.operations) {

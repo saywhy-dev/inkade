@@ -18,6 +18,7 @@ import {
 } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { hydrateQueryClientFromReplica } from "@inkade/sdk/react";
 import React, { act } from "react";
 import { computeNextWeekIsoDate } from "./task-helpers.ts";
 import { ensureRnModuleMocks, setMockRouteParams } from "../../test-utils/rn-module-mocks.ts";
@@ -632,27 +633,70 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
       "Verify edge case",
     );
     await screen.press(screen.getByTestId("task-detail-subtask-add-btn"));
-    await screen.waitFor(() =>
-      screen.seedState.tasks.some(
-        (t) => t.parentTaskId === parentTask.id && t.title === "Verify edge case",
-      )
-        ? true
-        : null,
+    const createdSubtask = await screen.waitFor(
+      () =>
+        screen.seedState.tasks.find(
+          (t) => t.parentTaskId === parentTask.id && t.title === "Verify edge case",
+        ) ?? null,
     );
-    await screen.press(screen.getByTestId(`task-detail-subtask-check-${existingSubtask.id}`));
-    await screen.waitFor(() =>
-      screen.seedState.tasks.find((t) => t.id === existingSubtask.id)?.completedAt !== null
-        ? true
-        : null,
-    );
+    expect(createdSubtask.parentTaskId).toBe(parentTask.id);
+    expect(createdSubtask.title).toBe("Verify edge case");
+
+    // Replay a coalesced parent + child delta after the server has returned both rows.
+    const childrenKey = inkadeQueryKeys.taskSubtasks(parentTask.id);
+    const childIds = () => screen.queryClient.getQueryData<readonly TaskRecord[]>(childrenKey)?.map((t) => t.id);
+    await screen.waitFor(() => {
+      const ids = childIds();
+      return ids?.includes(existingSubtask.id) && ids.includes(createdSubtask.id);
+    });
+    await act(async () => {
+      await hydrateQueryClientFromReplica(screen.queryClient, screen.replicaStore, {
+        online: true,
+        hasPendingOutbox: true,
+        delta: { upserts: [parentTask, createdSubtask].map((task) => ({ entityType: "task", entityId: task.id })) },
+      });
+    });
+    expect(childIds()).toContain(existingSubtask.id);
+    expect(childIds()).toContain(createdSubtask.id);
+
+    const existingSubCheck = await screen.waitFor(() => {
+      const newRow = screen.queryByTestId(`task-detail-subtask-row-${createdSubtask.id}`);
+      const prevRow = screen.queryByTestId(`task-detail-subtask-row-${existingSubtask.id}`);
+      const prevCheck = screen.queryByTestId(`task-detail-subtask-check-${existingSubtask.id}`);
+      if (
+        !newRow?.textContent?.includes("Verify edge case") ||
+        !prevRow?.textContent?.includes("Existing subtask") ||
+        !prevCheck ||
+        prevCheck.hasAttribute("disabled") ||
+        prevCheck.getAttribute("aria-disabled") === "true"
+      ) {
+        return null;
+      }
+      return prevCheck;
+    });
+    await screen.press(existingSubCheck);
+    const completedSubtask = await screen.waitFor(() => {
+      const current = screen.seedState.tasks.find((t) => t.id === existingSubtask.id);
+      return current && typeof current.completedAt === "string" && current.completedAt.length > 0
+        ? current
+        : null;
+    });
+    expect(completedSubtask.id).toBe(existingSubtask.id);
+    expect(completedSubtask.completedAt).toBeTruthy();
 
     // 5. Comment reply composer
-    await screen.press(screen.getByTestId(`task-detail-comment-reply-btn-${rootCommentId}`));
-    await screen.changeText(
-      screen.getByTestId("task-detail-comment-reply-input") as HTMLInputElement,
-      "Updated spec notes",
+    const replyBtn = await screen.waitFor(() =>
+      screen.queryByTestId(`task-detail-comment-reply-btn-${rootCommentId}`),
     );
-    await screen.press(screen.getByTestId("task-detail-comment-reply-submit"));
+    await screen.press(replyBtn);
+    const replyInput = await screen.waitFor(() =>
+      screen.queryByTestId("task-detail-comment-reply-input"),
+    );
+    await screen.changeText(replyInput as HTMLInputElement, "Updated spec notes");
+    const replySubmit = await screen.waitFor(() =>
+      screen.queryByTestId("task-detail-comment-reply-submit"),
+    );
+    await screen.press(replySubmit);
     await screen.waitFor(() =>
       screen.seedState.entityComments.some(
         (c) => c.parentId === rootCommentId && c.bodyMarkdown === "Updated spec notes",

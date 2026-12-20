@@ -586,6 +586,25 @@ const VALID_40_V2_TO_V3_SAMPLES: ReadonlyArray<{
 ];
 
 describe("Sync V3 semantic coverage, protected fields, CVR, and manifest isolation", () => {
+  test("only document permanent deletion accepts and requires a confirmed trash generation", () => {
+    const base = {
+      op: "object.lifecycle", entityType: "document", entityId: asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+      transition: "hard_delete", expectedVersion: 3,
+    } as const;
+    const transitionParams = { expectedTrashGeneration: "30a8082f-42be-44f2-8ef6-761aa38baac2" };
+    const confirmed = { ...base, transitionParams };
+    expect(syncMutationOpSchema.parse(confirmed)).toEqual(confirmed);
+    expect(syncMutationOpSchema.safeParse(base).success).toBe(false);
+    expect(syncMutationOpSchema.safeParse({ ...base, transitionParams: {} }).success).toBe(false);
+    for (const transition of ["restore", "trash"]) {
+      expect(syncMutationOpSchema.safeParse({ ...base, transition }).success).toBe(true);
+      expect(syncMutationOpSchema.safeParse({ ...confirmed, transition }).success).toBe(false);
+    }
+    const task = { ...base, entityType: "task", entityId: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FAV" };
+    expect(syncMutationOpSchema.safeParse(task).success).toBe(true);
+    expect(syncMutationOpSchema.safeParse({ ...task, transitionParams }).success).toBe(false);
+  });
+
   test("accepts all 40 lossless V2->V3 mapped operations plus object_type, custom:*, and thread_binding", () => {
     expect(VALID_40_V2_TO_V3_SAMPLES).toHaveLength(40);
     for (const sample of VALID_40_V2_TO_V3_SAMPLES) {

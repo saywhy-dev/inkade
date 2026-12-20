@@ -19,6 +19,7 @@ import {
   syncMutationStatusSchema,
   syncPullModeSchema,
 } from "./schemas-ops.ts";
+import { isValidSyncGroupId, SYNC_BLOB_MAX_CHUNKS } from "./budgets.ts";
 import { encodeUtf8 } from "./utf8.ts";
 
 export {
@@ -61,7 +62,7 @@ export const syncMutationEnvelopeSchema = z.object({
   clientId: z.string().trim().min(1).max(128),
   clientSeq: z.number().int().min(1),
   partitionKey: boundedEntityIdSchema,
-  groupId: z.string().trim().min(1).max(128).optional(),
+  groupId: z.string().refine(isValidSyncGroupId).optional(),
   derivedFromMutationId: z.string().trim().min(1).max(128).optional(),
   dependsOn: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
   createdAt: z.string().trim().min(1).max(64),
@@ -307,7 +308,7 @@ export const syncChecksumsResponseSchema = z.object({
 
 export const syncBlobChunkParamsSchema = z.object({
   sha256: sha256HexSchema,
-  index: z.coerce.number().int().min(0).max(4096),
+  index: z.coerce.number().int().min(0).max(SYNC_BLOB_MAX_CHUNKS),
 });
 
 export const syncOversizeEntityParamsSchema = z.object({

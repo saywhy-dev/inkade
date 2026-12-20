@@ -294,11 +294,13 @@ describe("Unified Query Compiler — 30+ Golden Three-Way Parity & Negative Boun
         expectedVersion: doc1.version,
       });
 
-      const doc2 = await services.document.createDocument(owner, {
+      // A complete outline fixture carries the same text in the parent snapshot and its live node.
+      const outlineText = "Covering offline SQLite FTS5 同步性能与边界一致性。";
+      const outlineDoc = await services.document.createDocument(owner, {
         spaceId: spcChild.id,
         kind: "outline",
         title: "Mobile 100% Parity Spec",
-        contentMarkdown: "Covering offline SQLite FTS5 同步性能与边界一致性。",
+        contentMarkdown: outlineText,
         properties: {
           channels: ["design", "security"],
           score: 88.25,
@@ -307,6 +309,12 @@ describe("Unified Query Compiler — 30+ Golden Three-Way Parity & Negative Boun
         },
         tags: ["ops"],
       });
+
+      await services.outline.createNode(owner, {
+        documentId: outlineDoc.id,
+        contentMarkdown: outlineText,
+      });
+      const doc2 = await services.document.getDocument(owner, outlineDoc.id);
 
       const doc3 = await services.document.createDocument(owner, {
         spaceId: spcChild.id,
@@ -572,6 +580,23 @@ describe("Unified Query Compiler — 30+ Golden Three-Way Parity & Negative Boun
           updatedAt: d.updatedAt,
           data: d,
         });
+        if (d.kind !== "outline") continue;
+        const nodes = await kernel.proseTree.listOutlineNodes(d.id);
+        expect(nodes.length).toBeGreaterThan(0);
+        for (const node of nodes) {
+          replicaSeed.push({
+            key: `outline_node:${node.id}`,
+            entityType: "outline_node",
+            entityId: node.id,
+            spaceId: d.spaceId,
+            scopeRootType: "document",
+            scopeRootId: d.id,
+            syncSeq: seq++,
+            version: null,
+            updatedAt: node.updatedAt,
+            data: node,
+          });
+        }
       }
       for (const t of allServerTasks) {
         replicaSeed.push({
@@ -867,7 +892,8 @@ describe("Unified Query Compiler — 30+ Golden Three-Way Parity & Negative Boun
       ];
 
       for (const tc of matrixCases) {
-        await runThreeWayParity(parityCtx, tc.ast, tc.scope ?? {});
+        const page = await runThreeWayParity(parityCtx, tc.ast, tc.scope ?? {});
+        if (tc.ast.q === "同步") expect(page.ids).toContain(doc2.id);
       }
 
       // Confirm exact deterministic tie-break order asserted in case 5

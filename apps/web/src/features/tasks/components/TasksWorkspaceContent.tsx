@@ -194,6 +194,7 @@ function TasksBoardContentSection({
         selectedTaskId={state.selectedTaskId}
         spacesById={state.spaceById}
         subtasksByTaskId={state.subtasksByTaskId}
+        taskSyncIssues={state.taskSyncIssues}
         tasks={state.filteredTasks}
         todayDate={state.todayStr}
         workflowStateById={state.workflowStateById}

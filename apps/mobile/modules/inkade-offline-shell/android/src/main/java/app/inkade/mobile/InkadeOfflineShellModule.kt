@@ -10,7 +10,11 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import okhttp3.Call
@@ -324,6 +328,11 @@ class InkadeOfflineAssetHandler(private val context: Context) {
   }
 }
 
+// Survives configuration changes, not a finished task or process death. No saved state or user data.
+class InkadeActivityLineage : ViewModel() {
+  val id = java.util.UUID.randomUUID().toString()
+}
+
 class InkadeOfflineShellModule : Module() {
   private val sharedHttpClient: OkHttpClient by lazy { OkHttpClient() }
   private val secureRandom: SecureRandom by lazy { SecureRandom() }
@@ -344,6 +353,11 @@ class InkadeOfflineShellModule : Module() {
       secureRandom.nextBytes(bytes)
       Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
+
+    AsyncFunction("getActivityLineage") {
+      val owner = appContext.currentActivity as? ViewModelStoreOwner
+      owner?.let { ViewModelProvider(it)[InkadeActivityLineage::class.java].id }
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("hasBundledWebDist") {
       getOrCreateHandler().hasBundledWebDist()

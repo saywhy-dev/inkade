@@ -23,3 +23,18 @@ export const coercedBooleanSchema = z.preprocess((val) => {
   const parsed = parseBooleanLike(val);
   return parsed !== undefined ? parsed : val;
 }, z.boolean());
+
+function coerceHttpQueryBoolean(value: unknown): unknown {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "true") return true;
+    if (trimmed === "false") return false;
+  }
+  return value;
+}
+
+export const httpQueryBooleanSchema = z.preprocess(
+  coerceHttpQueryBoolean,
+  z.boolean(),
+);

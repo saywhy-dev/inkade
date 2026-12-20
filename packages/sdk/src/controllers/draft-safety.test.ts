@@ -673,4 +673,50 @@ describe("DraftSafetyController (Task 1.2)", () => {
     expect(controller.getSnapshot().lastError).toBeNull();
     controller.dispose();
   });
+
+  test("markClean with expectedRevision preserves a newer concurrent draft while clearing a matching revision", async () => {
+    const clock = new FakeDraftClock();
+    const storage = new MemoryDraftStorage();
+    const controller = new DraftSafetyController({ storage, debounceMs: 50, clock });
+
+    const r1 = controller.markDirty({
+      entityType: "document",
+      entityId: "doc_rev_guard",
+      ownerKey: "owner_a",
+      payload: { markdown: "overwrite target rev 1" },
+      immediate: true,
+    });
+    await flushMicrotasks();
+    expect(storage.loadDraft("document", "doc_rev_guard", "owner_a")?.payload.markdown).toBe(
+      "overwrite target rev 1",
+    );
+
+    // Concurrent edit advances dirtyRevision beyond r1 before r1's ACK calls markClean.
+    controller.markDirty({
+      entityType: "document",
+      entityId: "doc_rev_guard",
+      ownerKey: "owner_a",
+      payload: { markdown: "concurrent new draft rev 2" },
+      immediate: true,
+    });
+    await flushMicrotasks();
+
+    await controller.markClean("document", "doc_rev_guard", "owner_a", {
+      expectedRevision: r1.dirtyRevision,
+    });
+    const afterStaleClean = controller.getEntityState("document", "doc_rev_guard", "owner_a");
+    expect(afterStaleClean.dirtyRevision).toBe(2);
+    expect(afterStaleClean.status).toBe("persisted");
+    expect(storage.loadDraft("document", "doc_rev_guard", "owner_a")?.payload.markdown).toBe(
+      "concurrent new draft rev 2",
+    );
+
+    // Matching revision clears cleanly.
+    await controller.markClean("document", "doc_rev_guard", "owner_a", {
+      expectedRevision: afterStaleClean.dirtyRevision,
+    });
+    expect(controller.getEntityState("document", "doc_rev_guard", "owner_a").status).toBe("clean");
+    expect(storage.loadDraft("document", "doc_rev_guard", "owner_a")).toBeNull();
+    controller.dispose();
+  });
 });

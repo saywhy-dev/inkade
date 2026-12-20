@@ -13,9 +13,11 @@ import {
 } from "../matching.ts";
 import type { ParsedImportDocCandidate } from "../types.ts";
 import {
+  assertImportedCandidateFinalLimits,
   assertPlannedOutlineInlineTags,
   planImportedOutline,
   planImportOverwriteWrite,
+  serializeImportedCreateMarkdown,
 } from "./commands.ts";
 import type { ValidatedStandaloneArchive } from "../standalone-object-zip.ts";
 import type { ImportCommitContext } from "./context.ts";
@@ -120,8 +122,13 @@ export async function assertImportCommitScope(
     ctx.existingDocs,
     ctx.matchScope,
   );
+  const plannedTitles = new Set(ctx.activeTitleSet);
   for (const candidate of ctx.bundle.docs) {
-    const root = resolveImportRootSpace(ctx, candidate.workspaceRootSlug);
+    const effectiveCandidate =
+      ctx.titleOverride && ctx.bundle.docs.length === 1
+        ? { ...candidate, title: ctx.titleOverride }
+        : candidate;
+    const root = resolveImportRootSpace(ctx, effectiveCandidate.workspaceRootSlug);
     assertScope(
       ctx.principal.scope,
       "write",
@@ -131,16 +138,16 @@ export async function assertImportCommitScope(
     const { parent, hasMissingSegments } = resolveExistingFolderSpace(
       ctx,
       root,
-      candidate.folderSegments.join("/"),
+      effectiveCandidate.folderSegments.join("/"),
     );
     if (hasMissingSegments) assertCanCreateChildSpace(ctx, parent);
     const trustTier = deriveDocumentTrustTier(
       {
         entityType: "document",
-        kind: candidate.kind,
-        sourceUrl: candidate.sourceUrl ?? null,
-        sourceMeta: candidate.sourceMeta ?? null,
-        properties: candidate.properties ?? null,
+        kind: effectiveCandidate.kind,
+        sourceUrl: effectiveCandidate.sourceUrl ?? null,
+        sourceMeta: effectiveCandidate.sourceMeta ?? null,
+        properties: effectiveCandidate.properties ?? null,
         lastEditedByType: ctx.principal.actorType,
       },
       { isWorkspaceOwner: isWorkspaceOwnerPrincipal(ctx.principal) },
@@ -151,21 +158,69 @@ export async function assertImportCommitScope(
       {
         entityType: "document",
         spaceId: parent.id,
-        tags: [...candidate.tags],
+        tags: [...effectiveCandidate.tags],
         trustTier,
       },
       ctx.allSpaces,
     );
-    assertImportedOutlineInlineTags(ctx, candidate, parent, trustTier);
+    assertImportedOutlineInlineTags(ctx, effectiveCandidate, parent, trustTier);
+    const outline =
+      effectiveCandidate.kind === "outline"
+        ? planImportedOutline(
+            effectiveCandidate.markdownBody,
+            ctx.principal.actorType === "agent" ? "agent" : "human",
+            ctx.principal.actorId,
+          )
+        : [];
     if (ctx.policy === "overwrite") {
-      await assertOverwriteTargetWritable(
+      const matched = await assertOverwriteTargetWritable(
         ctx,
-        candidate,
+        effectiveCandidate,
         parent,
         hasMissingSegments,
         matchFingerprint,
       );
+      if (!matched) {
+        assertImportedCandidateFinalLimits({
+          title: effectiveCandidate.title,
+          markdown: serializeImportedCreateMarkdown(
+            effectiveCandidate.markdownBody,
+            effectiveCandidate.properties,
+          ),
+          explicitTags: effectiveCandidate.tags,
+          outline,
+        });
+      }
+      continue;
     }
+    const matched = await findExistingMatch(
+      effectiveCandidate,
+      ctx.existingDocs,
+      hasMissingSegments ? NO_EXISTING_TARGET_SPACE : parent.id,
+      matchFingerprint,
+      ctx.matchScope,
+    );
+    if (matched !== null && ctx.policy === "skip") {
+      continue;
+    }
+    let projectedTitle = effectiveCandidate.title;
+    if (ctx.policy === "rename" && (matched !== null || plannedTitles.has(projectedTitle.trim().toLowerCase()))) {
+      let counter = 2;
+      while (plannedTitles.has(`${effectiveCandidate.title} (${counter})`.toLowerCase())) {
+        counter += 1;
+      }
+      projectedTitle = `${effectiveCandidate.title} (${counter})`;
+    }
+    plannedTitles.add(projectedTitle.toLowerCase());
+    assertImportedCandidateFinalLimits({
+      title: projectedTitle,
+      markdown: serializeImportedCreateMarkdown(
+        effectiveCandidate.markdownBody,
+        effectiveCandidate.properties,
+      ),
+      explicitTags: effectiveCandidate.tags,
+      outline,
+    });
   }
 }
 
@@ -180,7 +235,7 @@ async function assertOverwriteTargetWritable(
   parent: Space,
   hasMissingSegments: boolean,
   matchFingerprint: FingerprintMatcher,
-): Promise<void> {
+): Promise<boolean> {
   const matched = await findExistingMatch(
     candidate,
     ctx.existingDocs,
@@ -188,13 +243,13 @@ async function assertOverwriteTargetWritable(
     matchFingerprint,
     ctx.matchScope,
   );
-  if (matched === null) return;
+  if (matched === null) return false;
   const existing = await ctx.deps.kernel.proseTree.getDocumentById(
     ctx.principal.workspaceId,
     matched.id,
   );
   // A target that vanished between the summary snapshot and now fails closed in `prepare`.
-  if (existing === null) return;
+  if (existing === null) return true;
   await planImportOverwriteWrite({
     allSpaces: ctx.allSpaces,
     kernel: ctx.deps.kernel,
@@ -211,6 +266,7 @@ async function assertOverwriteTargetWritable(
           )
         : [],
   });
+  return true;
 }
 
 /** Every outline node row the import would persist must pass the unified inline `#tag` guard. */

@@ -16,7 +16,7 @@ import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { PinIcon } from "@solar-icons/react-native/linear/pin";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
@@ -73,6 +73,7 @@ export function SpaceHubDocsTab({
   readonly onRetry: () => void;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
+  const router = useRouter();
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const { pinnedDocs, regularDocs: visibleDocs } = partitionSpaceHubDocuments(
@@ -183,6 +184,7 @@ export function SpaceHubTasksTab({
   readonly onToggleTask: (task: TaskRecord) => void;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const { open, completed } = partitionSpaceTasks(tasks);
@@ -262,6 +264,7 @@ export function SpaceHubProjectsTab({
   readonly onRetry: () => void;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
 
@@ -387,6 +390,7 @@ export function SpaceHubCollabTab({
   readonly onRetry: () => void;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
 

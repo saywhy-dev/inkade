@@ -11,16 +11,13 @@ export default function IndexGateScreen(): React.ReactElement {
   const { theme } = useMobileTheme();
   const status = useAppStore((s) => s.connection.status);
   const sessionExpired = useAppStore((s) => s.sessionExpired);
-  const resolvedTarget = useConnectedDeepLinkRedirect({
+  useConnectedDeepLinkRedirect({
+    fromIndex: true,
     isReady: status === "connected" && !sessionExpired,
   });
 
   if (status === "connected" && !sessionExpired) {
-    return resolvedTarget ? (
-      <Redirect href={resolvedTarget} />
-    ) : (
-      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]} />
-    );
+    return <View style={[styles.container, { backgroundColor: theme.colors.canvas }]} />;
   }
 
   if (status === "unconfigured" || status === "error" || (status === "connected" && sessionExpired)) {

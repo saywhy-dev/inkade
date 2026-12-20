@@ -12,6 +12,7 @@ import {
   safeDecodeUriComponent,
   SYNC_MAX_PROTOCOL_VERSION,
   TASK_PRIORITIES,
+  trashGenerationSchema,
   type DocumentRecord,
   type DocumentTriageState,
   type EntityCommentListItem,
@@ -123,6 +124,21 @@ function resolveDailyDocument(state: MutableMobileSeedState, date: string): Docu
 }
 
 
+function mockTrashDocument(doc: DocumentRecord): DocumentRecord {
+  return {
+    ...doc,
+    trashedAt: doc.trashedAt ?? SEED_FIXED_ISO,
+    trashGeneration:
+      doc.trashedAt !== null && doc.trashGeneration ? doc.trashGeneration : crypto.randomUUID(),
+  };
+}
+
+function mockRestoreDocument(doc: DocumentRecord): DocumentRecord {
+  const { trashGeneration: _discarded, ...rest } = doc;
+  void _discarded;
+  return { ...rest, trashedAt: null };
+}
+
 function handleDocumentReviewRoutes(
   state: MutableMobileSeedState,
   method: string,
@@ -212,6 +228,66 @@ function parseMockTaskPriority(raw: unknown): TaskPriority | undefined {
   return (TASK_PRIORITIES as readonly string[]).includes(raw) ? (raw as TaskPriority) : undefined;
 }
 
+function handleDocumentDeleteRoute(
+  state: MutableMobileSeedState,
+  doc: DocumentRecord,
+  url: URL,
+): Response {
+  const rawHard = url.searchParams.get("hard");
+  const expectedTrashGeneration = url.searchParams.get("expectedTrashGeneration");
+  if (rawHard !== null && rawHard !== "true" && rawHard !== "false") {
+    return jsonResp({ error: { code: "VALIDATION_ERROR", message: "Invalid hard flag" } }, 400);
+  }
+  if (rawHard === "true") {
+    if (!expectedTrashGeneration || !trashGenerationSchema.safeParse(expectedTrashGeneration).success) {
+      return jsonResp(
+        { error: { code: "VALIDATION_ERROR", message: "expectedTrashGeneration UUID required" } },
+        400,
+      );
+    }
+    const { effectiveSummary } = state.whoami;
+    if (effectiveSummary.denyHardDelete || effectiveSummary.permission !== "admin") {
+      return jsonResp({ error: { code: "FORBIDDEN", message: "Hard delete forbidden" } }, 403);
+    }
+    if (doc.trashedAt === null || doc.trashGeneration !== expectedTrashGeneration) {
+      return jsonResp({ error: { code: "CONFLICT", message: "Trash generation mismatch" } }, 409);
+    }
+    state.documents = state.documents.filter((d) => d.id !== doc.id);
+    return jsonResp({ deleted: true, id: doc.id });
+  }
+  if (expectedTrashGeneration !== null) {
+    return jsonResp(
+      { error: { code: "VALIDATION_ERROR", message: "expectedTrashGeneration only allowed when hard=true" } },
+      400,
+    );
+  }
+  const updated = mockTrashDocument(doc);
+  state.documents = state.documents.map((d) => (d.id === doc.id ? updated : d));
+  return jsonResp({ document: updated });
+}
+
+function handleDocumentListRoute(state: MutableMobileSeedState, url: URL): Response {
+  const trashed =
+    url.searchParams.get("trashedOnly") === "true" || url.searchParams.get("trashed") === "true";
+  const spaceId = url.searchParams.get("spaceId");
+  const kind = url.searchParams.get("kind");
+  const limit = Number(url.searchParams.get("limit") ?? state.documentPageSize);
+  const offset = Number(url.searchParams.get("offset") ?? 0);
+  const filtered = state.documents.filter((doc) => {
+    if (trashed ? doc.trashedAt === null : doc.trashedAt !== null) return false;
+    if (spaceId && doc.spaceId !== spaceId) return false;
+    if (kind && doc.kind !== kind) return false;
+    return true;
+  });
+  const effectiveLimit = Math.min(limit || state.documentPageSize, state.documentPageSize);
+  const slice = filtered.slice(offset, offset + effectiveLimit);
+  return jsonResp({
+    documents: slice,
+    total: filtered.length,
+    hasMore: offset + slice.length < filtered.length,
+  });
+}
+
 function handleDocumentRoutes(
   state: MutableMobileSeedState,
   method: string,
@@ -220,25 +296,7 @@ function handleDocumentRoutes(
   body: Record<string, unknown>,
 ): Response | null {
   if (path === "/api/v1/documents" && method === "GET") {
-    const trashed =
-      url.searchParams.get("trashedOnly") === "true" || url.searchParams.get("trashed") === "true";
-    const spaceId = url.searchParams.get("spaceId");
-    const kind = url.searchParams.get("kind");
-    const limit = Number(url.searchParams.get("limit") ?? state.documentPageSize);
-    const offset = Number(url.searchParams.get("offset") ?? 0);
-    const filtered = state.documents.filter((doc) => {
-      if (trashed ? doc.trashedAt === null : doc.trashedAt !== null) return false;
-      if (spaceId && doc.spaceId !== spaceId) return false;
-      if (kind && doc.kind !== kind) return false;
-      return true;
-    });
-    const effectiveLimit = Math.min(limit || state.documentPageSize, state.documentPageSize);
-    const slice = filtered.slice(offset, offset + effectiveLimit);
-    return jsonResp({
-      documents: slice,
-      total: filtered.length,
-      hasMore: offset + slice.length < filtered.length,
-    });
+    return handleDocumentListRoute(state, url);
   }
   if (path === "/api/v1/documents" && method === "POST") {
     const created = createDocumentFromBody(state, body);
@@ -274,24 +332,18 @@ function handleDocumentRoutes(
     return jsonResp({ nodes });
   }
   if (!doc) return jsonResp({ error: { code: "NOT_FOUND", message: "Not found" } }, 404);
-  if (method === "GET") return jsonResp({ document: doc });
-  if (method === "DELETE") {
-    const hard = url.searchParams.get("hard") === "true";
-    if (hard) {
-      const { effectiveSummary } = state.whoami;
-      if (
-        effectiveSummary.denyHardDelete ||
-        effectiveSummary.permission !== "admin"
-      ) {
-        return jsonResp({ error: { code: "FORBIDDEN", message: "Hard delete forbidden" } }, 403);
-      }
-      state.documents = state.documents.filter((d) => d.id !== doc.id);
-      return jsonResp({ deleted: true, id: doc.id });
-    }
-    const updated: DocumentRecord = { ...doc, trashedAt: SEED_FIXED_ISO, version: doc.version + 1 };
+  if (suffix === "trash" && method === "POST") {
+    const updated = mockTrashDocument(doc);
     state.documents = state.documents.map((d) => (d.id === doc.id ? updated : d));
     return jsonResp({ document: updated });
   }
+  if (suffix === "restore" && method === "POST") {
+    const updated = mockRestoreDocument(doc);
+    state.documents = state.documents.map((d) => (d.id === doc.id ? updated : d));
+    return jsonResp({ document: updated });
+  }
+  if (method === "GET") return jsonResp({ document: doc });
+  if (method === "DELETE") return handleDocumentDeleteRoute(state, doc, url);
   if (method === "PATCH") {
     const nextTriage = mergeMockDocumentTriage(doc.triage, body);
     const updated: DocumentRecord = {
@@ -455,9 +507,13 @@ function applySyncLifecycleToSeedState(
   } else if (entityType === "document") {
     if (isHardDelete) {
       state.documents = state.documents.filter((d) => d.id !== entityId);
-    } else if (isTrash || isRestore) {
+    } else if (isTrash) {
       state.documents = state.documents.map((d) =>
-        d.id === entityId ? { ...d, trashedAt: nextTrashedAt, updatedAt: SEED_FIXED_ISO } : d,
+        d.id === entityId ? { ...mockTrashDocument(d), updatedAt: SEED_FIXED_ISO } : d,
+      );
+    } else if (isRestore) {
+      state.documents = state.documents.map((d) =>
+        d.id === entityId ? { ...mockRestoreDocument(d), updatedAt: SEED_FIXED_ISO } : d,
       );
     }
   }

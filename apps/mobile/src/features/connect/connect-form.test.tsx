@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { enUS } from "@inkade/i18n";
-import React from "react";
+import React, { act } from "react";
+import { setMockScreenFocused } from "../../test-utils/rn-mock-host-env.ts";
 import {
   capturePendingDeepLink,
   clearPendingDeepLink,
@@ -142,6 +143,41 @@ describe("Connect clipboard URL banner and recovery guidance", () => {
     expect(screen.queryByTestId("connect-clipboard-url-banner")).toBeNull();
   });
 
+  test("a successful interactive connection dispatches its deep link exactly once", async () => {
+    const screen = await renderMobileScreen(<ConnectScreen />, { connected: false });
+    activeScreen = screen;
+    await screen.press(screen.getByTestId("connect-auth-mode-local-auto"));
+    const path = "/doc/doc_interactive_42?page=2";
+    expect(capturePendingDeepLink(path)).toBe(true);
+    const button = screen.getByText("Verify & Connect").closest("button");
+    if (!button) throw new Error("Missing connect button");
+    await screen.press(button);
+    await screen.waitFor(() => screen.routerCalls.length > 0);
+    expect(screen.routerCalls).toEqual([{ method: "replace", target: path }]);
+    expect(screen.queryByTestId("expo-router-redirect")).toBeNull();
+    expect(peekPendingDeepLink()).toBeNull();
+  });
+
+  test("a background gate leaves the deep link for the focused screen", async () => {
+    const IndexGateScreen = (await import("../../../app/index.tsx")).default;
+    const screen = await renderMobileScreen(<IndexGateScreen />, { connected: false });
+    activeScreen = screen;
+    act(() => setMockScreenFocused(false));
+    const path = "/doc/doc_visible_only";
+    expect(capturePendingDeepLink(path)).toBe(true);
+    act(() => useAppStore.getState().setConnectionReady({
+      baseUrl: "https://mock.inkade.test",
+      authMode: "token",
+      token: "tok_gate",
+      whoami: createOfflineFallbackWhoami("token"),
+    }));
+    expect(screen.routerCalls).toHaveLength(0);
+    expect(peekPendingDeepLink()).toBe(path);
+    act(() => setMockScreenFocused(true));
+    expect(screen.routerCalls).toEqual([{ method: "replace", target: path }]);
+    expect(peekPendingDeepLink()).toBeNull();
+  });
+
   test("StrictMode double-render does not drop pendingDeepLink on ConnectScreen or IndexGateScreen", async () => {
     const IndexGateScreen = (await import("../../../app/index.tsx")).default;
     let gateScreen: RenderedMobileScreen | null = null;
@@ -154,22 +190,23 @@ describe("Connect clipboard URL banner and recovery guidance", () => {
       );
       activeScreen = screen;
       capturePendingDeepLink("/doc/doc_strict_42?page=3");
-      useAppStore.getState().setConnectionReady({
+      act(() => useAppStore.getState().setConnectionReady({
         baseUrl: "https://mock.inkade.test",
         authMode: "token",
         token: "tok_strict",
         whoami: createOfflineFallbackWhoami("token"),
-      });
+      }));
       await screen.waitFor(() =>
         screen.routerCalls.some(
           (c) => c.method === "replace" && c.target === "/doc/doc_strict_42?page=3",
         ),
       );
-      expect(screen.getByTestId("expo-router-redirect").getAttribute("data-href")).toBe(
-        "/doc/doc_strict_42?page=3",
-      );
+      expect(screen.routerCalls).toEqual([{ method: "replace", target: "/doc/doc_strict_42?page=3" }]);
+      expect(screen.queryByTestId("expo-router-redirect")).toBeNull();
       expect(peekPendingDeepLink()).toBeNull();
 
+      await screen.unmount();
+      activeScreen = null;
       gateScreen = await renderMobileScreen(
         <React.StrictMode>
           <IndexGateScreen />
@@ -177,19 +214,21 @@ describe("Connect clipboard URL banner and recovery guidance", () => {
         { connected: false },
       );
       capturePendingDeepLink("/doc/doc_gate_99");
-      useAppStore.getState().setConnectionConnecting("https://mock.inkade.test", "token");
+      act(() => useAppStore.getState().setConnectionConnecting("https://mock.inkade.test", "token"));
       expect(peekPendingDeepLink()).toBe("/doc/doc_gate_99");
-      useAppStore.getState().setConnectionReady({
+      act(() => useAppStore.getState().setConnectionReady({
         baseUrl: "https://mock.inkade.test",
         authMode: "token",
         token: "tok_gate",
         whoami: createOfflineFallbackWhoami("token"),
-      });
+      }));
       await gateScreen.waitFor(() =>
         gateScreen!.routerCalls.some(
           (c) => c.method === "replace" && c.target === "/doc/doc_gate_99",
         ),
       );
+      expect(gateScreen.routerCalls).toEqual([{ method: "replace", target: "/doc/doc_gate_99" }]);
+      expect(gateScreen.queryByTestId("expo-router-redirect")).toBeNull();
       expect(peekPendingDeepLink()).toBeNull();
     } finally {
       await gateScreen?.unmount();

@@ -2,6 +2,7 @@ import type { EntityRef, ObjectQueryAST, ObjectQueryScopeFilter } from "@inkade/
 import { pruneRpcDedupSql, runWithRpcDedup, SqliteRpcError, type RpcDedupErrorCode } from "../sqlite/outbox-dedup.ts";
 import { createSqliteAbortError } from "../sqlite/tx.ts";
 import type { SqliteReplicaStore } from "../sqlite/replica-store.ts";
+import { SyncEngineOperationError } from "../core/engine-helpers.ts";
 import type { SyncReplicaDeltaEvent } from "../core/engine-types.ts";
 import type { ObjectQueryIdPage, SqliteExecutor, StoredSyncEntity } from "../types/index.ts";
 import type {
@@ -65,7 +66,7 @@ export type TabRpcResponseMessage =
       readonly kind: "rpc_error_response";
       readonly requestId: string;
       readonly ok: false;
-      readonly errorCode: RpcDedupErrorCode | "RPC_HOST_UNAVAILABLE" | "RPC_INTERNAL_ERROR";
+      readonly errorCode: RpcDedupErrorCode | "RPC_HOST_UNAVAILABLE" | "RPC_INTERNAL_ERROR" | "PAYLOAD_TOO_LARGE";
       readonly errorMessage: string;
     };
 
@@ -424,21 +425,14 @@ export class BrowserTabRpcHost {
   }
 
   private replyError(requestId: string, err: unknown): void {
-    if (err instanceof SqliteRpcError) {
-      this.postReply({
-        kind: "rpc_error_response",
-        requestId,
-        ok: false,
-        errorCode: err.code,
-        errorMessage: err.message,
-      });
-      return;
-    }
+    let errorCode: RpcDedupErrorCode | "RPC_INTERNAL_ERROR" | "PAYLOAD_TOO_LARGE" = "RPC_INTERNAL_ERROR";
+    if (err instanceof SqliteRpcError) errorCode = err.code;
+    if (err instanceof SyncEngineOperationError && err.code === "PAYLOAD_TOO_LARGE") errorCode = err.code;
     this.postReply({
       kind: "rpc_error_response",
       requestId,
       ok: false,
-      errorCode: "RPC_INTERNAL_ERROR",
+      errorCode,
       errorMessage: err instanceof Error ? err.message : String(err),
     });
   }
@@ -731,6 +725,9 @@ export class BrowserTabRpcClient {
       try {
         const reply = await this.sendOnce(request);
         if (!reply.ok) {
+          if (reply.errorCode === "PAYLOAD_TOO_LARGE") {
+            throw new SyncEngineOperationError(reply.errorCode, reply.errorMessage);
+          }
           if (
             reply.errorCode === "RPC_REQUEST_EXPIRED" ||
             reply.errorCode === "RPC_STALE_GENERATION"
@@ -749,6 +746,7 @@ export class BrowserTabRpcClient {
       } catch (err) {
         if (
           err instanceof SqliteRpcError ||
+          err instanceof SyncEngineOperationError ||
           err instanceof TabRpcSelfPromotedError ||
           !this.started
         ) {

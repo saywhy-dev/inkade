@@ -1,5 +1,5 @@
 import type { EntityRef } from "@inkade/core";
-import { router } from "expo-router";
+import type { ImperativeRouter } from "expo-router";
 import type { MobileInboxCommentReplyEntry } from "./inbox-helpers.ts";
 import {
   buildMobileDocumentRoutePath,
@@ -12,6 +12,7 @@ import {
  * Navigates directly from Inbox to the target native entity route without intermediary routes.
  */
 export function navigateToInboxTargetEntity(
+  router: Pick<ImperativeRouter, "push">,
   target: EntityRef,
   options?: { readonly reviewDiff?: boolean | undefined },
 ): void {
@@ -39,7 +40,10 @@ export function navigateToInboxTargetEntity(
 /**
  * Navigates from an Inbox comment-reply item directly to the target entity anchored on the comment.
  */
-export function navigateFromInboxCommentReply(entry: MobileInboxCommentReplyEntry): void {
+export function navigateFromInboxCommentReply(
+  router: Pick<ImperativeRouter, "push">,
+  entry: MobileInboxCommentReplyEntry,
+): void {
   const reply = entry.reply;
   if (reply.targetType === "document") {
     router.push(

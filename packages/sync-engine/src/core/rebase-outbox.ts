@@ -1,4 +1,5 @@
 import {
+  isPermanentSyncRejectionCode,
   isPlainRecord,
   sha256Hex,
   type OpenEntityType,
@@ -8,25 +9,6 @@ import {
 import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
 import { inferSyncEntityTypeFromOp, rewriteOpWithAliases } from "./alias-rewriter.ts";
 import { derivePartitionKey } from "./partitioner.ts";
-
-/**
- * Server rejection codes that will never succeed on retry (bad payload, gone entity,
- * missing permission, dead session). Everything else is treated as transient.
- * Kept aligned with `ERROR_HTTP_STATUS` in `@inkade/core`.
- */
-const PERMANENT_REJECTION_ERROR_CODES: ReadonlySet<string> = new Set([
-  "UNAUTHORIZED",
-  "SESSION_EXPIRED",
-  "TOKEN_REVOKED",
-  "FORBIDDEN",
-  "NOT_FOUND",
-  "VALIDATION_ERROR",
-  "CONFLICT",
-  "VERSION_CONFLICT",
-  "INVALID_PARENT_CYCLE",
-  "SECTION_NOT_FOUND",
-  "HARD_DELETE_BLOCKED",
-]);
 
 export interface RedirectAliasOutcome {
   readonly entityType: OpenEntityType;
@@ -97,6 +79,69 @@ export function shouldRebaseDocumentPatchVersion(
   return false;
 }
 
+function shouldRebaseNonDocExpectedVersion(
+  upstream: OutboxMutationRecord,
+  pending: OutboxMutationRecord,
+  isDerivedFromSettled: boolean,
+  newVersion: number,
+): boolean {
+  const op = pending.op;
+  const isNonDocPatch = op.op === "object.patch" && op.entityType !== "document";
+  const isLockedLifecycle = op.op === "object.lifecycle" && op.expectedVersion !== undefined;
+  if (!isNonDocPatch && !isLockedLifecycle) return false;
+  if (isDerivedFromSettled) return true;
+  if (
+    upstream.op.op !== "object.patch" &&
+    upstream.op.op !== "object.upsert" &&
+    upstream.op.op !== "object.lifecycle"
+  ) {
+    return false;
+  }
+  return (
+    upstream.op.entityType === op.entityType &&
+    upstream.op.entityId === op.entityId &&
+    pending.clientSeq > upstream.clientSeq &&
+    op.expectedVersion === newVersion - 1
+  );
+}
+
+function rebasePendingOpOnApplied(
+  mutation: OutboxMutationRecord,
+  pending: OutboxMutationRecord,
+  isDerivedFromSettled: boolean,
+  settledDocId: string | null,
+  newVersion: number,
+  nextBaseSha: string | undefined,
+): SyncMutationOp | null {
+  const op = pending.op;
+  if (isDerivedFromSettled && op.op === "prose.patch") {
+    return {
+      ...op,
+      baseVersion: newVersion,
+      baseContentSha256: nextBaseSha ?? op.baseContentSha256,
+    };
+  }
+  if (shouldRebaseNonDocExpectedVersion(mutation, pending, isDerivedFromSettled, newVersion)) {
+    return { ...op, expectedVersion: newVersion } as SyncMutationOp;
+  }
+  const isFollowUpDocPatch =
+    settledDocId !== null &&
+    op.op === "object.patch" &&
+    op.entityType === "document" &&
+    op.entityId === settledDocId &&
+    op.expectedVersion !== undefined &&
+    (isDerivedFromSettled || pending.clientSeq > mutation.clientSeq);
+  if (
+    isFollowUpDocPatch &&
+    op.op === "object.patch" &&
+    op.expectedVersion !== undefined &&
+    shouldRebaseDocumentPatchVersion(mutation, pending, op.expectedVersion, newVersion)
+  ) {
+    return { ...op, expectedVersion: newVersion };
+  }
+  return null;
+}
+
 export async function settleAppliedInTx(
   tx: OutboxTxContext,
   all: readonly OutboxMutationRecord[],
@@ -118,13 +163,6 @@ export async function settleAppliedInTx(
     let nextOp = m.op;
     let nextDerived = m.derivedFromMutationId;
     const isDerivedFromSettled = m.derivedFromMutationId === mutation.mutationId;
-    const isFollowUpDocPatch =
-      settledDocId !== null &&
-      m.op.op === "object.patch" &&
-      m.op.entityType === "document" &&
-      m.op.entityId === settledDocId &&
-      m.op.expectedVersion !== undefined &&
-      (isDerivedFromSettled || m.clientSeq > mutation.clientSeq);
 
     if (m.status === "pending" && isDerivedFromSettled) {
       nextDerived = null;
@@ -132,29 +170,16 @@ export async function settleAppliedInTx(
     }
 
     if (m.status === "pending" && result.newVersion !== undefined) {
-      if (isDerivedFromSettled && m.op.op === "prose.patch") {
-        nextOp = {
-          ...m.op,
-          baseVersion: result.newVersion,
-          baseContentSha256: nextBaseSha ?? m.op.baseContentSha256,
-        };
-        changed = true;
-      } else if (isDerivedFromSettled && m.op.op === "object.patch" && m.op.entityType !== "document") {
-        nextOp = {
-          ...m.op,
-          expectedVersion: result.newVersion,
-        };
-        changed = true;
-      } else if (
-        isFollowUpDocPatch &&
-        m.op.op === "object.patch" &&
-        m.op.expectedVersion !== undefined &&
-        shouldRebaseDocumentPatchVersion(mutation, m, m.op.expectedVersion, result.newVersion)
-      ) {
-        nextOp = {
-          ...m.op,
-          expectedVersion: result.newVersion,
-        };
+      const rebasedOp = rebasePendingOpOnApplied(
+        mutation,
+        m,
+        isDerivedFromSettled,
+        settledDocId,
+        result.newVersion,
+        nextBaseSha,
+      );
+      if (rebasedOp !== null) {
+        nextOp = rebasedOp;
         changed = true;
       }
     }
@@ -438,7 +463,7 @@ export async function settleRejectedInTx(
   if (await tryRebaseStaleLwwPatchInTx(tx, mutation, errorCode, nowIso)) {
     return { blockedMutationIds: [], rebased: true };
   }
-  const retryable = !PERMANENT_REJECTION_ERROR_CODES.has(errorCode);
+  const retryable = !isPermanentSyncRejectionCode(errorCode);
 
   await tx.deleteMutation(mutation.mutationId);
   await tx.putDeadLetter({

@@ -352,6 +352,7 @@ export interface SyncLifecycleTransitionParams {
   readonly annotationId?: PdfAnnotationId | undefined;
   readonly documentId?: DocumentId | undefined;
   readonly archived?: boolean | undefined;
+  readonly expectedTrashGeneration?: string | undefined;
 }
 
 export type BuiltInObjectLifecycleOp = {

@@ -60,6 +60,13 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
     const dataDir = makeTempDir("inkade-blob-store-");
     const store = new SyncBlobStore(dataDir);
     const workspaceId = "ws_default";
+    const actorKey = "user:usr_sync_infra";
+    const actorDigest = sha256Hex(actorKey);
+    const blobKey = (sha256: string, ws = workspaceId, actor = actorKey) => ({
+      workspaceId: ws,
+      actorKey: actor,
+      sha256,
+    });
 
     // Build a >450KB UTF-8 markdown document with CJK and emojis across chunk boundaries
     const unit = "# 离线同步大文档 🚀\n正文段落包含中文与 Emoji ✨ and ASCII padding 0123456789.\n\n";
@@ -75,32 +82,37 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
     expect(chunks.length).toBe(3);
 
     // Out-of-order upload: chunk 2 first, then chunk 0, then idempotent retry of chunk 0
-    const r2 = await store.putChunk(workspaceId, expectedSha, 2, chunks.length, chunks[2]!);
+    const r2 = await store.putChunk(blobKey(expectedSha), 2, chunks.length, chunks[2]!);
     expect(r2.complete).toBe(false);
     expect(r2.receivedChunks).toBe(1);
-    expect(await store.readAssembledUtf8(workspaceId, expectedSha)).toBeNull();
+    expect(await store.readAssembledUtf8(blobKey(expectedSha))).toBeNull();
 
-    const r0 = await store.putChunk(workspaceId, expectedSha, 0, chunks.length, chunks[0]!);
+    const r0 = await store.putChunk(blobKey(expectedSha), 0, chunks.length, chunks[0]!);
     expect(r0.complete).toBe(false);
     expect(r0.receivedChunks).toBe(2);
 
-    const r0Dup = await store.putChunk(workspaceId, expectedSha, 0, chunks.length, chunks[0]!);
+    const r0Dup = await store.putChunk(blobKey(expectedSha), 0, chunks.length, chunks[0]!);
     expect(r0Dup.complete).toBe(false);
     expect(r0Dup.receivedChunks).toBe(2);
 
     // Final chunk triggers streaming assembly + SHA-256 verification
-    const r1 = await store.putChunk(workspaceId, expectedSha, 1, chunks.length, chunks[1]!);
+    const r1 = await store.putChunk(blobKey(expectedSha), 1, chunks.length, chunks[1]!);
     expect(r1.complete).toBe(true);
     expect(r1.receivedChunks).toBe(3);
     expect(r1.byteSize).toBe(fullBytes.byteLength);
 
-    // Post-completion idempotent retry stays complete
-    const r2Again = await store.putChunk(workspaceId, expectedSha, 2, chunks.length, chunks[2]!);
+    const readBeforeRetry = await store.readAssembledUtf8(blobKey(expectedSha));
+    expect(readBeforeRetry?.markdown).toBe(largeMarkdown);
+
+    // Post-completion idempotent retry stays complete AND renews generation
+    const r2Again = await store.putChunk(blobKey(expectedSha), 2, chunks.length, chunks[2]!);
     expect(r2Again.complete).toBe(true);
     expect(r2Again.byteSize).toBe(fullBytes.byteLength);
 
-    const readBack = await store.readAssembledUtf8(workspaceId, expectedSha);
-    expect(readBack).toBe(largeMarkdown);
+    const readAfterRetry = await store.readAssembledUtf8(blobKey(expectedSha));
+    expect(readAfterRetry?.markdown).toBe(largeMarkdown);
+    expect(readAfterRetry?.receipt.generation).not.toBe(readBeforeRetry?.receipt.generation);
+    expect(await store.releaseAssembledBlob(readBeforeRetry!.receipt)).toBe(false);
 
     // Concurrent out-of-order upload for a second blob
     const concurrentText = "并发分片测试 ".repeat(20_000);
@@ -108,37 +120,45 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
     const concurrentSha = sha256Hex(concurrentBytes);
     const half = Math.floor(concurrentBytes.byteLength / 2);
     const concurrentResults = await Promise.all([
-      store.putChunk(workspaceId, concurrentSha, 1, 2, concurrentBytes.subarray(half)),
-      store.putChunk(workspaceId, concurrentSha, 0, 2, concurrentBytes.subarray(0, half)),
+      store.putChunk(blobKey(concurrentSha), 1, 2, concurrentBytes.subarray(half)),
+      store.putChunk(blobKey(concurrentSha), 0, 2, concurrentBytes.subarray(0, half)),
     ]);
     expect(concurrentResults.some((r) => r.complete)).toBe(true);
-    expect(await store.readAssembledUtf8(workspaceId, concurrentSha)).toBe(concurrentText);
+    expect((await store.readAssembledUtf8(blobKey(concurrentSha)))?.markdown).toBe(concurrentText);
 
     // Tampered chunk fails SHA-256 verification and cleans up directory immediately
     const tamperedExpectedSha = sha256Hex("authentic-content-that-does-not-match");
-    await store.putChunk(workspaceId, tamperedExpectedSha, 0, 2, new TextEncoder().encode("part-a-"));
+    await store.putChunk(blobKey(tamperedExpectedSha), 0, 2, new TextEncoder().encode("part-a-"));
     await expectInkadeError(
-      store.putChunk(workspaceId, tamperedExpectedSha, 1, 2, new TextEncoder().encode("tampered-b")),
+      store.putChunk(blobKey(tamperedExpectedSha), 1, 2, new TextEncoder().encode("tampered-b")),
       { status: 400, code: "VALIDATION_ERROR", messageIncludes: "Assembled blob SHA-256 mismatch" },
     );
-    expect(await store.readAssembledUtf8(workspaceId, tamperedExpectedSha)).toBeNull();
-    expect(existsSync(join(dataDir, "sync-blobs", workspaceId, tamperedExpectedSha))).toBe(false);
+    expect(await store.readAssembledUtf8(blobKey(tamperedExpectedSha))).toBeNull();
+    expect(existsSync(join(dataDir, "sync-staging", workspaceId, actorDigest, tamperedExpectedSha))).toBe(false);
 
-    // Validation & path traversal guards
+    // Validation & path traversal guards (including missing/untyped actor and uppercase digest)
     await expectInkadeError(
-      store.putChunk("../escape", expectedSha, 0, 1, new Uint8Array([1, 2])),
+      store.putChunk(blobKey(expectedSha, "../escape"), 0, 1, new Uint8Array([1, 2])),
       { status: 400, code: "VALIDATION_ERROR" },
     );
     await expectInkadeError(
-      store.putChunk(workspaceId, "../../etc/passwd".padEnd(64, "a"), 0, 1, new Uint8Array([1, 2])),
+      store.putChunk(blobKey("../../etc/passwd".padEnd(64, "a")), 0, 1, new Uint8Array([1, 2])),
       { status: 400, code: "VALIDATION_ERROR" },
     );
     await expectInkadeError(
-      store.putChunk(workspaceId, expectedSha, 0, 1, new Uint8Array(SYNC_BLOB_CHUNK_MAX_BYTES + 1)),
+      store.putChunk(blobKey(expectedSha, workspaceId, "untyped-actor"), 0, 1, new Uint8Array([1, 2])),
       { status: 400, code: "VALIDATION_ERROR" },
     );
     await expectInkadeError(
-      store.putChunk(workspaceId, expectedSha, 2, 2, new Uint8Array([1, 2])),
+      store.putChunk(blobKey(expectedSha.toUpperCase()), 0, 1, new Uint8Array([1, 2])),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
+    await expectInkadeError(
+      store.putChunk(blobKey(expectedSha), 0, 1, new Uint8Array(SYNC_BLOB_CHUNK_MAX_BYTES + 1)),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
+    await expectInkadeError(
+      store.putChunk(blobKey(expectedSha), 2, 2, new Uint8Array([1, 2])),
       { status: 400, code: "VALIDATION_ERROR" },
     );
 
@@ -147,15 +167,15 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
     const maxChunk = new Uint8Array(SYNC_BLOB_CHUNK_MAX_BYTES);
     // 86 * 384KB = 33,816,576 bytes > 32MB (33,554,432 bytes)
     for (let i = 0; i < 85; i += 1) {
-      await store.putChunk(workspaceId, hugeTargetSha, i, 86, maxChunk);
+      await store.putChunk(blobKey(hugeTargetSha), i, 86, maxChunk);
     }
     await expectInkadeError(
-      store.putChunk(workspaceId, hugeTargetSha, 85, 86, maxChunk),
+      store.putChunk(blobKey(hugeTargetSha), 85, 86, maxChunk),
       { status: 400, code: "VALIDATION_ERROR" },
     );
 
     // Expiration pruning (>24h old blob removed, fresh blob preserved)
-    const oldBlobDir = join(dataDir, "sync-blobs", workspaceId, concurrentSha);
+    const oldBlobDir = join(dataDir, "sync-staging", workspaceId, actorDigest, concurrentSha);
     const oldTime = new Date(Date.now() - 25 * 60 * 60 * 1000);
     utimesSync(join(oldBlobDir, "assembled.bin"), oldTime, oldTime);
     utimesSync(join(oldBlobDir, "meta.json"), oldTime, oldTime);
@@ -163,8 +183,8 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
 
     const pruned = await store.pruneExpiredBlobs();
     expect(pruned).toBeGreaterThanOrEqual(1);
-    expect(await store.readAssembledUtf8(workspaceId, concurrentSha)).toBeNull();
-    expect(await store.readAssembledUtf8(workspaceId, expectedSha)).toBe(largeMarkdown);
+    expect(await store.readAssembledUtf8(blobKey(concurrentSha))).toBeNull();
+    expect((await store.readAssembledUtf8(blobKey(expectedSha)))?.markdown).toBe(largeMarkdown);
   });
 
   test("serverInstanceId persists across restarts, falls back on :memory:/unwritable dirs, and is returned by /api/v1/whoami", async () => {

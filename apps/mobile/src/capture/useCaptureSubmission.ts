@@ -18,8 +18,9 @@ import {
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useIsFocused, useNavigation, useRouter } from "expo-router";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BackHandler, Platform } from "react-native";
 import { useInkadeClient } from "../api/client.ts";
 import {
   applyCaptureTemplate,
@@ -32,6 +33,7 @@ import {
   type CaptureMorphMode,
   type CaptureTarget,
 } from "../lib/capture-intent.ts";
+import { ActivitySurfaceContext } from "../shell/activity-recovery.ts";
 import { buildMobileDocumentRoutePath } from "../shell/deep-link-mapper.ts";
 import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
@@ -64,7 +66,6 @@ import {
   type QueuedVoiceCaptureSnapshot,
 } from "./offline-voice-queue.ts";
 import {
-  dismissCaptureScreen,
   executeClipCapture,
   executeDailyCapture,
   executeInboxCapture,
@@ -259,6 +260,8 @@ export function useCaptureSubmission(
   params: CaptureIncomingParams,
   options: UseCaptureSubmissionOptions = {},
 ) {
+  const router = useRouter();
+  const navigation = useNavigation();
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const queryClient = useQueryClient();
@@ -269,7 +272,6 @@ export function useCaptureSubmission(
   const showToast = useAppStore((s) => s.showToast);
 
   const mediaAdapter = resolveCaptureMediaAdapter(options.mediaAdapter);
-  const formState = useCaptureFormState(params);
   const isShareCapture = useMemo(
     () =>
       isExternalShareCaptureParams({
@@ -287,6 +289,29 @@ export function useCaptureSubmission(
   const [queuedVoice, setQueuedVoice] = useState<QueuedVoiceCaptureRecord | null>(
     () => getQueuedVoiceCaptureForCurrentSession()?.record ?? null,
   );
+  const surface = useContext(ActivitySurfaceContext);
+  const focused = useIsFocused();
+  // Query the screen-scoped navigation handle rather than Expo's module-global router ref,
+  // which can detach across Android Activity configuration recreations.
+  const dismissCapture = useCallback(() => {
+    const targetFallback =
+      params.target === "inbox" || params.target === "clip" ? "/(tabs)/inbox" : "/(tabs)/daily";
+    const fallback = surface?.hasCommittedRoute ? surface.returnRoute : targetFallback;
+    surface?.clear();
+    if (navigation.canGoBack()) navigation.goBack();
+    else router.replace(fallback);
+  }, [navigation, params.target, router, surface]);
+
+  useEffect(() => {
+    if (Platform.OS !== "android" || !focused) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      dismissCapture();
+      return true;
+    });
+    return () => sub.remove();
+  }, [dismissCapture, focused]);
+  const localInput = !isShareCapture && !queuedVoice && !params.spaceId && !params.target;
+  const formState = useCaptureFormState(params, localInput ? surface?.initialInput ?? null : null);
   const autoAttemptedQueueIdsRef = useRef<Set<string>>(new Set());
   const isMountedRef = useRef(true);
   const [pendingAttachments, setPendingAttachments] = useState<readonly CaptureUploadedAttachment[]>([]);
@@ -322,6 +347,13 @@ export function useCaptureSubmission(
     () => resolveDefaultCaptureSpaceId(formState.selectedSpaceId, visibleSpaces),
     [formState.selectedSpaceId, visibleSpaces],
   );
+
+  useLayoutEffect(() => {
+    if (!surface || !focused) return;
+    const idle = localInput && !submitting && !voiceSession && !mediaBusyAction && pendingAttachments.length === 0;
+    surface.remember(idle ? { form: formState.form, selectedSpaceId: defaultSpaceId } : null);
+  }, [surface, focused, localInput, submitting, voiceSession, mediaBusyAction, pendingAttachments.length,
+    formState.form, defaultSpaceId]);
 
   const latestVoiceContextRef = useRef({
     client,
@@ -603,7 +635,7 @@ export function useCaptureSubmission(
             ) {
               router.replace(buildMobileDocumentRoutePath(docId, { mode: "edit" }));
             } else {
-              dismissCaptureScreen();
+              dismissCapture();
             }
           }
           return { ok: true, queuedOffline: false };
@@ -636,7 +668,7 @@ export function useCaptureSubmission(
         if (isMountedRef.current) setMediaBusyAction(null);
       }
     },
-    [defaultSpaceId, queryClient, queuedVoice, showToast, syncCtx?.engine, syncCtx?.replicaStore, t],
+    [router, dismissCapture, defaultSpaceId, queryClient, queuedVoice, showToast, syncCtx?.engine, syncCtx?.replicaStore, t],
   );
 
   useEffect(() => {
@@ -756,7 +788,7 @@ export function useCaptureSubmission(
         if (stoppedAsset && isMountedRef.current) {
           const outcome = await runVoiceTranscription(stoppedAsset);
           if (outcome.queuedOffline && isMountedRef.current) {
-            dismissCaptureScreen();
+            dismissCapture();
           }
         }
       } finally {
@@ -791,7 +823,7 @@ export function useCaptureSubmission(
               : t("mobile.capture.voiceOfflineQueued"),
           tone: "warning",
         });
-        dismissCaptureScreen();
+        dismissCapture();
         return;
       }
       const entry = getQueuedVoiceCaptureForCurrentSession();
@@ -859,10 +891,11 @@ export function useCaptureSubmission(
 
       if (!isMountedRef.current) return;
       if (outcome.documentId) {
+        surface?.clear();
         router.replace(buildMobileDocumentRoutePath(outcome.documentId, { mode: "edit" }));
         return;
       }
-      if (outcome.done) dismissCaptureScreen();
+      if (outcome.done) dismissCapture();
     } catch (error) {
       if (isMountedRef.current) {
         showToast({ message: formatErrorMessage(error, t), tone: "error" });
@@ -871,6 +904,9 @@ export function useCaptureSubmission(
       if (isMountedRef.current) setSubmitting(false);
     }
   }, [
+    router,
+    dismissCapture,
+    surface,
     client,
     connection.status,
     defaultSpaceId,
@@ -905,6 +941,7 @@ export function useCaptureSubmission(
       hasIncomingUrl: Boolean(formState.parsedIncoming.url),
       hasIncomingText: Boolean(formState.parsedIncoming.content),
       handleSubmit,
+      dismissCapture,
       handleSelectTemplate,
       handlePickPhoto,
       handlePickFile,
@@ -916,6 +953,7 @@ export function useCaptureSubmission(
     }),
     [
       applyClipboardUrl,
+      dismissCapture,
       defaultSpaceId,
       formState.clipboardUrl,
       formState.form,

@@ -13,7 +13,7 @@ import { DownloadMinimalisticIcon } from "@solar-icons/react-native/linear/downl
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ShieldWarningIcon } from "@solar-icons/react-native/linear/shield-warning";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -23,7 +23,11 @@ import {
 } from "../../api/client.ts";
 import { exportMobileProtocolMismatchEscapeArchive } from "../../api/mobile-session-adapter.ts";
 import { useDeadLetterController } from "../../api/useDeadLetterController.ts";
-import { DeadLetterQueueSection } from "../../components/DeadLetterQueueSection.tsx";
+import { BlockedMutationsSection } from "../../components/BlockedMutationsSection.tsx";
+import {
+  DeadLetterDiscardPreviewSheet,
+  DeadLetterQueueSection,
+} from "../../components/DeadLetterQueueSection.tsx";
 import { HoldConfirmButton } from "../../components/HoldConfirmButton.tsx";
 import {
   ConfirmActionSheet,
@@ -43,11 +47,8 @@ import { SettingsTelemetryList, type SettingsTelemetryItem } from "./SettingsTel
  * Stack sub-screen content for Sync Health telemetry, dead letters,
  * conflict escalation row, protocol mismatch recovery, and local cache purge.
  */
-export function SyncHealthContent({
-  onOpenConflicts = () => router.push("/settings/conflicts"),
-}: {
-  readonly onOpenConflicts?: () => void;
-}): React.ReactElement {
+export function SyncHealthContent(): React.ReactElement {
+  const router = useRouter();
   const { t, i18n } = useInkadeTranslation();
   const locale = i18n.language || "en-US";
   const { theme } = useMobileTheme();
@@ -63,9 +64,13 @@ export function SyncHealthContent({
   const mismatch = useSyncProtocolMismatch();
   const { conflicts } = useSyncConflicts();
   const { deadLetters } = useSyncDeadLetters();
+  const blockedMutationCount = syncState?.blockedCount ?? 0;
+  const engineRefreshKey = `${syncState?.phase ?? "idle"}:${syncState?.conflictCount ?? 0}:${syncState?.pendingCount ?? pendingMutationCount}:${syncState?.lastSyncAt ?? ""}`;
   const deadLetterController = useDeadLetterController(
     pendingMutationCount,
     deadLetterMutationCount,
+    blockedMutationCount,
+    engineRefreshKey,
   );
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [recheckingProtocol, setRecheckingProtocol] = useState(false);
@@ -288,7 +293,7 @@ export function SyncHealthContent({
             }
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
-              onOpenConflicts();
+              router.push("/settings/conflicts");
             }}
           />
         </View>
@@ -303,9 +308,12 @@ export function SyncHealthContent({
         {deadLetterController.items.length > 0 ? (
           <DeadLetterQueueSection
             busyIds={deadLetterController.busyIds}
+            exportedPayload={deadLetterController.exportedPayload}
             items={deadLetterController.items}
+            onClearExportedPayload={deadLetterController.clearExportedPayload}
             onCopyMarkdown={(item) => void deadLetterController.copyMarkdown(item)}
-            onDiscard={(id) => void deadLetterController.discard(id)}
+            onDiscard={(id) => void deadLetterController.requestDiscard(id)}
+            onExportJson={(id) => void deadLetterController.exportPayload(id)}
             onRetry={(id) => void deadLetterController.retry(id)}
           />
         ) : (
@@ -320,6 +328,21 @@ export function SyncHealthContent({
           </MobileCard>
         )}
       </View>
+
+      {deadLetterController.blockedItems.length > 0 ? (
+        <View style={styles.section}>
+          <MobileSectionHeader
+            tone="eyebrow"
+            title={t("sync.settingsBlockedTitle", { count: deadLetterController.blockedItems.length })}
+          />
+          <BlockedMutationsSection
+            busyIds={deadLetterController.busyIds}
+            items={deadLetterController.blockedItems}
+            onDiscard={(id) => void deadLetterController.requestDiscardBlocked(id)}
+            onRetry={(id) => void deadLetterController.retryBlocked(id)}
+          />
+        </View>
+      ) : null}
 
       <View style={styles.section}>
         <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.protocolRecoverySection")} />
@@ -424,6 +447,12 @@ export function SyncHealthContent({
             setConfirmDiscardOpen(false);
           }
         }}
+      />
+      <DeadLetterDiscardPreviewSheet
+        previewState={deadLetterController.discardPreview}
+        onSelectAction={deadLetterController.setDiscardDependentAction}
+        onConfirm={() => void deadLetterController.confirmDiscard()}
+        onClose={deadLetterController.closeDiscardPreview}
       />
     </View>
   );

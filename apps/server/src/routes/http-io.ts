@@ -1,7 +1,12 @@
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import { deduplicateTags, InkadeError, parseTagListInput } from "@inkade/core";
+import {
+  decodeStrictBase64,
+  deduplicateTags,
+  InkadeError,
+  parseTagListInput,
+} from "@inkade/core";
 import type { InkadeAppEnv } from "../types.ts";
 import {
   DEFAULT_JSON_BODY_MAX_BYTES,
@@ -9,16 +14,6 @@ import {
   readRequestTextWithLimit,
   UPLOAD_BODY_MAX_BYTES,
 } from "./http-body-limit.ts";
-
-/**
- * Decodes a raw or `data:<mime>;base64,<payload>` string into a `Uint8Array`.
- */
-export function decodeBase64Payload(raw: string): Uint8Array {
-  const commaIdx = raw.indexOf(",");
-  const cleanB64 = commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw;
-  const buf = Buffer.from(cleanB64.trim(), "base64");
-  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-}
 
 /**
  * Reads a request body as text, converting transport/decoding failures into client errors.
@@ -230,7 +225,7 @@ export async function readMultipartFileOrBase64(
   return {
     kind: "json",
     json,
-    bytes: decodeBase64Payload(rawBase64),
+    bytes: decodeStrictBase64(rawBase64),
   };
 }
 

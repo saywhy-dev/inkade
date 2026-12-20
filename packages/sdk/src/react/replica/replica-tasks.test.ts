@@ -1707,6 +1707,129 @@ describe("V2 replica entity readers", () => {
     }
   });
 
+  test("late online task hydration keeps only newer matching rows without reviving deleted or foreign tasks", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const store = new MemoryReplicaStore("late_task_delta");
+    const id = asTaskId("tsk_reopen");
+    const parentTaskId = asTaskId("tsk_parent");
+    const local = makeTestTask({ id, workspaceId: wsId, spaceId: spcA, parentTaskId, version: 2, title: "replica" });
+    await store.applyEntriesMonotonic([{
+      ...buildReplicaEntityRecord("task", id, local, {
+        spaceId: spcA, ...resolveTaskScopeRoot(local), version: local.version, updatedAt: local.updatedAt,
+      }),
+      syncSeq: 2,
+    }]);
+    const list = inkadeQueryKeys.tasks({ includeCompleted: true });
+    const infinite = inkadeQueryKeys.infiniteTasks({ includeCompleted: true });
+    const malformed = [...inkadeQueryKeys.tasksPrefix(), undefined];
+    qc.setQueryData(malformed, []);
+    const children = inkadeQueryKeys.taskSubtasks(parentTaskId);
+    const detail = inkadeQueryKeys.task(id);
+    const newer = { ...local, version: 3, title: "remote" };
+    const missing = { ...newer, id: asTaskId("tsk_absent") };
+    function seed(task: TaskRecord) {
+      qc.setQueryData(list, [missing, task]);
+      qc.setQueryData(children, [missing, task]);
+      qc.setQueryData(detail, task);
+      qc.setQueryData(infinite, { pages: [{ tasks: [missing, task], total: 2, hasMore: false }], pageParams: [0] });
+    }
+    function expectOnly(task: TaskRecord) {
+      expect(qc.getQueryData(list)).toEqual([task]);
+      expect(qc.getQueryData(children)).toEqual([task]);
+      expect(qc.getQueryData(detail)).toEqual(task);
+      expect(qc.getQueryData(infinite)).toEqual({ pages: [{ tasks: [task], total: 1, hasMore: false }], pageParams: [0] });
+    }
+    const online = { skipUnsettled: true };
+    seed(newer);
+    await syncTaskCachesFromReplica(qc, store, online);
+    expectOnly(newer);
+    expect(qc.getQueryData(malformed)).toEqual([]);
+    for (const other of [
+      { ...newer, version: local.version }, { ...newer, version: 1 }, { ...newer, spaceId: spcB },
+      { ...newer, workspaceId: asWorkspaceId("ws_different") }, missing,
+    ]) {
+      seed(other);
+      await syncTaskCachesFromReplica(qc, store, online);
+      expectOnly(local);
+    }
+    for (const options of [{}, { ...online, removeMissingTasks: true }, { ...online, deletedTaskIds: new Set([id]) }]) {
+      seed(newer);
+      await syncTaskCachesFromReplica(qc, store, options);
+      expectOnly(local);
+    }
+    qc.clear();
+  });
+
+  test("a late task read cannot recreate cleared queries or overwrite a replacement with the same key", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const store = new MemoryReplicaStore("old_session");
+    const parentTaskId = asTaskId("tsk_parent");
+    const id = asTaskId("tsk_shared");
+    const old = makeTestTask({ id, parentTaskId, workspaceId: wsId, spaceId: spcA, title: "old session" });
+    const fresh = { ...old, workspaceId: asWorkspaceId("ws_new"), title: "new session" };
+    await store.applyEntriesMonotonic([{
+      ...buildReplicaEntityRecord("task", id, old, {
+        spaceId: spcA, ...resolveTaskScopeRoot(old), version: old.version, updatedAt: old.updatedAt,
+      }),
+      syncSeq: 1,
+    }]);
+    const list = inkadeQueryKeys.tasks({ includeCompleted: true });
+    const children = inkadeQueryKeys.taskSubtasks(parentTaskId);
+    const detail = inkadeQueryKeys.task(id);
+    const absent = inkadeQueryKeys.task(asTaskId("tsk_new_only"));
+    qc.setQueryData(list, [old]);
+    qc.setQueryData(children, [old]);
+    qc.setQueryData(detail, old);
+    const pending = syncTaskCachesFromReplica(qc, store, { skipUnsettled: true, removeMissingTasks: true });
+    qc.clear();
+    qc.setQueryData(children, [fresh]);
+    qc.setQueryData(detail, fresh);
+    qc.setQueryData(absent, { ...fresh, id: asTaskId("tsk_new_only") });
+    await pending;
+    expect(qc.getQueryData(list)).toBeUndefined();
+    expect(qc.getQueryData(children)).toEqual([fresh]);
+    expect(qc.getQueryData(detail)).toEqual(fresh);
+    expect(qc.getQueryData(absent)).toBeDefined();
+    qc.clear();
+  });
+
+  test("a partial task delta cannot evict an untouched HTTP sibling before bootstrap", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const store = new MemoryReplicaStore("partial_children");
+    const parentTaskId = asTaskId("tsk_parent");
+    const key = inkadeQueryKeys.taskSubtasks(parentTaskId);
+    const sibling = makeTestTask({ id: asTaskId("tsk_sibling"), workspaceId: wsId, spaceId: spcA, parentTaskId });
+    const created = { ...sibling, id: asTaskId("tsk_created"), title: "new" };
+    const moved = { ...sibling, id: asTaskId("tsk_moved") };
+    await store.applyEntriesMonotonic([{
+      ...buildReplicaEntityRecord("task", created.id, created, {
+        spaceId: spcA, ...resolveTaskScopeRoot(created), version: created.version, updatedAt: created.updatedAt,
+      }),
+      syncSeq: 1,
+    }]);
+    const delta = { skipUnsettled: true, targetTaskIds: new Set([created.id, moved.id]) };
+    qc.setQueryData(key, [sibling, moved]);
+    await syncTaskCachesFromReplica(qc, store, delta);
+    expect(qc.getQueryData(key)).toEqual([sibling, created]);
+    await syncTaskCachesFromReplica(qc, store, delta);
+    expect(qc.getQueryData(key)).toEqual([sibling, created]);
+    for (const options of [
+      { ...delta, deletedTaskIds: new Set([sibling.id]) },
+      { ...delta, removeMissingTasks: true },
+      { ...delta, skipUnsettled: false },
+      { skipUnsettled: true },
+    ]) {
+      qc.setQueryData(key, [sibling, created]);
+      await syncTaskCachesFromReplica(qc, store, options);
+      expect(qc.getQueryData(key)).toEqual([created]);
+    }
+    await store.applyEntriesMonotonic([], [], { bootstrapComplete: true });
+    qc.setQueryData(key, [sibling, created]);
+    await syncTaskCachesFromReplica(qc, store, delta);
+    expect(qc.getQueryData(key)).toEqual([created]);
+    qc.clear();
+  });
+
   test("syncTaskCachesFromReplica cascades task updates to mounted calendarEvents overviews and invalidates unsettled entries", async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false, gcTime: Infinity } },

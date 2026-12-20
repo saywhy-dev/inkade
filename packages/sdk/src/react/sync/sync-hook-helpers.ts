@@ -410,14 +410,23 @@ export interface OptimisticDocumentFieldsPatch {
   readonly excerpt?: string | undefined;
 }
 
-function applyDocumentFieldsPatch<T extends DocumentSummary | DocumentRecord>(
-  existing: T,
+function applyDocumentFieldsPatch(
+  existing: DocumentRecord,
   patch: OptimisticDocumentFieldsPatch,
   nowIso: string,
-): T {
+): DocumentRecord;
+function applyDocumentFieldsPatch(
+  existing: DocumentSummary,
+  patch: OptimisticDocumentFieldsPatch,
+  nowIso: string,
+): DocumentSummary;
+function applyDocumentFieldsPatch(
+  existing: DocumentSummary | DocumentRecord,
+  patch: OptimisticDocumentFieldsPatch,
+  nowIso: string,
+): DocumentSummary | DocumentRecord {
   const hasTagDelta = patch.addTags !== undefined || patch.removeTags !== undefined;
-  return {
-    ...existing,
+  const fields = {
     ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
     ...(patch.docStatus !== undefined ? { docStatus: patch.docStatus } : {}),
@@ -436,6 +445,12 @@ function applyDocumentFieldsPatch<T extends DocumentSummary | DocumentRecord>(
       : {}),
     updatedAt: nowIso,
   };
+  const next = { ...existing, ...fields };
+  if (patch.trashedAt !== undefined) {
+    const { trashGeneration: _trashGeneration, ...withoutTrashGeneration } = next;
+    return withoutTrashGeneration;
+  }
+  return next;
 }
 
 function isSimpleDocumentListKey(queryKey: readonly unknown[]): boolean {

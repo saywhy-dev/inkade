@@ -19,10 +19,8 @@ import type {
   LocalFirstOutlineBatchInput,
   LocalFirstOutlineBatchResult,
 } from "@inkade/sdk/react";
-import { router } from "expo-router";
 import { refreshPendingMutationCount } from "../api/client.ts";
 import { resolveCaptureDocumentKind } from "../lib/capture-intent.ts";
-import { navigateBackOrFallback } from "../navigation/mobile-navigation.ts";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
 import { isStrictHttpUrl } from "../lib/url.ts";
 import {
@@ -57,10 +55,6 @@ export interface TaskCaptureResult {
 export interface TaskCaptureFields {
   readonly title: string;
   readonly descriptionMarkdown: string;
-}
-
-export function dismissCaptureScreen(): void {
-  navigateBackOrFallback(router, "/(tabs)/daily");
 }
 
 async function syncPendingBadgeSafe(): Promise<void> {

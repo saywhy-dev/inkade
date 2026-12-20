@@ -96,6 +96,12 @@ async function waitFor<T>(
   throw new Error(`Timed out after ${timeoutMs}ms waiting for: ${label}`);
 }
 
+function readJsonRecord(raw: string, label: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(raw);
+  assert.ok(parsed !== null && typeof parsed === "object" && !Array.isArray(parsed), `${label} must be a JSON object`);
+  return parsed as Record<string, unknown>;
+}
+
 function readToolText(result: unknown): string {
   if (!result || typeof result !== "object" || !("content" in result)) {
     return "";
@@ -250,10 +256,10 @@ async function runJourney2ScopedToken(ctx: E2EDailyContext): Promise<E2EAgentCon
     },
   });
   assert.notEqual(replyTool.isError, true);
-  const replyPayload = JSON.parse(readToolText(replyTool)) as {
-    node: { id: string; parentNodeId: string };
-  };
-  assert.equal(replyPayload.node.parentNodeId, ctx.dispatchNodeId);
+  const replyPayload = readJsonRecord(readToolText(replyTool), "append_outline_node response");
+  const replyNode = replyPayload.node;
+  assert.ok(replyNode !== null && typeof replyNode === "object" && !Array.isArray(replyNode));
+  assert.equal((replyNode as Record<string, unknown>).parentNodeId, ctx.dispatchNodeId);
 
   await waitFor(
     () =>
@@ -297,19 +303,22 @@ async function runJourney3Article(ctx: E2EAgentContext): Promise<E2EReportContex
     },
   });
   assert.notEqual(reportCreateRes.isError, true);
-  const reportCreated = JSON.parse(readToolText(reportCreateRes)) as {
-    document: { id: DocumentId; version: number };
-  };
-  assert.equal(reportCreated.document.version, 1);
-  const reportStored = await ownerSdk.documents.get(reportCreated.document.id);
+  const reportCreated = readJsonRecord(readToolText(reportCreateRes), "upsert_document response");
+  const reportDocRaw = reportCreated.document;
+  assert.ok(reportDocRaw !== null && typeof reportDocRaw === "object" && !Array.isArray(reportDocRaw));
+  const reportDocRecord = reportDocRaw as Record<string, unknown>;
+  assert.equal(reportDocRecord.version, 1);
+  assert.equal(typeof reportDocRecord.id, "string");
+  const reportDocumentId = reportDocRecord.id as DocumentId;
+  const reportStored = await ownerSdk.documents.get(reportDocumentId);
   assert.equal(reportStored.unreadAgentUpdate, true);
 
-  const backlinks = await ownerSdk.documents.listBacklinks(reportCreated.document.id);
+  const backlinks = await ownerSdk.documents.listBacklinks(reportDocumentId);
   assert.ok(
     backlinks.some(
       (link) =>
         (link.srcType === "outline_node" && link.srcId === ctx.researchForwardNodeId) ||
-        (link.srcType === "document" && link.dstId === reportCreated.document.id),
+        (link.srcType === "document" && link.dstId === reportDocumentId),
     ),
     `Expected forward same-space wikilink from outline node (${ctx.researchForwardNodeId}) to resolve in backlinks; got ${JSON.stringify(backlinks)}`,
   );
@@ -317,7 +326,7 @@ async function runJourney3Article(ctx: E2EAgentContext): Promise<E2EReportContex
   const patchRes = await mcpClient.callTool({
     name: "patch_document_section",
     arguments: {
-      documentId: reportCreated.document.id,
+      documentId: reportDocumentId,
       headingPath: "Executive Summary",
       mode: "append",
       markdown: "Latency remained under 15ms across scoped requests.",
@@ -330,23 +339,29 @@ async function runJourney3Article(ctx: E2EAgentContext): Promise<E2EReportContex
   const diffRes = await mcpClient.callTool({
     name: "inspect_document_revisions",
     arguments: {
-      documentId: reportCreated.document.id,
+      documentId: reportDocumentId,
       fromVersion: 1,
       toVersion: 2,
     },
   });
   assert.notEqual(diffRes.isError, true);
-  const diffPayload = JSON.parse(readToolText(diffRes)) as {
-    diff: { diff: { additions: number; unifiedPatch: string } };
-  };
-  assert.ok(diffPayload.diff.diff.additions > 0);
-  assert.ok(diffPayload.diff.diff.unifiedPatch.includes("Latency remained under 15ms"));
+  const diffPayload = readJsonRecord(readToolText(diffRes), "inspect_document_revisions response");
+  const diffOuter = diffPayload.diff;
+  assert.ok(diffOuter !== null && typeof diffOuter === "object" && !Array.isArray(diffOuter));
+  const diffInner = (diffOuter as Record<string, unknown>).diff;
+  assert.ok(diffInner !== null && typeof diffInner === "object" && !Array.isArray(diffInner));
+  const diffStats = diffInner as Record<string, unknown>;
+  assert.ok(typeof diffStats.additions === "number" && diffStats.additions > 0);
+  assert.ok(
+    typeof diffStats.unifiedPatch === "string" &&
+      diffStats.unifiedPatch.includes("Latency remained under 15ms"),
+  );
 
-  const readAck = await ownerSdk.documents.markAgentUpdateRead(reportCreated.document.id);
+  const readAck = await ownerSdk.documents.markAgentUpdateRead(reportDocumentId);
   assert.equal(readAck.unreadAgentUpdate, false);
 
   const anchorBinding = await ownerSdk.threadBindings.upsert({
-    target: { entityType: "document", entityId: reportCreated.document.id },
+    target: { entityType: "document", entityId: reportDocumentId },
     anchor: { quote: "Latency remained under 15ms across scoped requests.", headingSlug: "executive-summary", startOffset: 62, endOffset: 112 },
     adeKind: "bb",
     externalThreadId: "thr_e2e_followup_002",
@@ -356,7 +371,7 @@ async function runJourney3Article(ctx: E2EAgentContext): Promise<E2EReportContex
   assert.equal((anchorBinding.anchor as { quote?: string } | null)?.quote, "Latency remained under 15ms across scoped requests.");
   console.log("[E2E 3/5] MCP article create/patch, backlink resolution, diff & highlight anchor OK");
 
-  return { ...ctx, reportDocumentId: reportCreated.document.id };
+  return { ...ctx, reportDocumentId };
 }
 
 /**
@@ -498,7 +513,10 @@ async function runJourney4IsolationAndHotUpdate(
   let hardDeleteBlocked = false;
   try {
     const writeAgentSdk = createInkadeClient({ baseUrl, token: agentToken });
-    await writeAgentSdk.documents.delete(reportDocumentId, { hard: true });
+    await writeAgentSdk.documents.delete(reportDocumentId, {
+      hard: true,
+      expectedTrashGeneration: crypto.randomUUID(),
+    });
   } catch (err: unknown) {
     if ((err as { code?: string }).code === "HARD_DELETE_BLOCKED") hardDeleteBlocked = true;
   }
@@ -727,7 +745,8 @@ async function runJourney6cImportAndGarden(
   });
   assert.ok(Boolean(importCommit.batchId));
   assert.equal(importCommit.createdDocumentIds.length, 1);
-  const importedDocId = importCommit.createdDocumentIds[0]!;
+  const importedDocId = importCommit.createdDocumentIds[0];
+  assert.ok(importedDocId !== undefined, "Import commit must return created document ID");
   const importedDoc = await ownerSdk.documents.get(importedDocId);
   assert.equal(importedDoc.title, "V6 Imported Vault Spec");
 
@@ -814,22 +833,25 @@ async function runJourney6dBriefings(ctx: E2ECoreContext): Promise<void> {
   const runSuccess = await ownerSdk.briefings.runJobNow(briefingJob.id);
   assert.equal(runSuccess.status, "succeeded");
   assert.ok(runSuccess.citations.length >= 1);
-  assert.ok(Boolean(runSuccess.batchId));
-  assert.ok(Boolean(runSuccess.documentId));
+  assert.ok(runSuccess.batchId, "Briefing run must return batchId");
+  assert.ok(runSuccess.documentId, "Briefing run must return documentId");
+  const runBatchId = runSuccess.batchId;
+  const runDocumentId = runSuccess.documentId;
 
-  const briefingDoc = await ownerSdk.documents.get(runSuccess.documentId!);
-  assert.ok(Boolean(briefingDoc.dailyDate));
-  const dailyWithBriefing = await ownerSdk.documents.getDaily(briefingDoc.dailyDate!);
+  const briefingDoc = await ownerSdk.documents.get(runDocumentId);
+  assert.ok(briefingDoc.dailyDate, "Briefing document must have dailyDate");
+  const briefingDailyDate = briefingDoc.dailyDate;
+  const dailyWithBriefing = await ownerSdk.documents.getDaily(briefingDailyDate);
   assert.ok(
     dailyWithBriefing.nodes.some((n) => n.contentMarkdown.includes("V6 Live Briefing")),
     "Successful briefing run should write heading node into Daily outline",
   );
 
-  const briefingRollback = await ownerSdk.auditLogs.rollbackBatch(runSuccess.batchId!, {
+  const briefingRollback = await ownerSdk.auditLogs.rollbackBatch(runBatchId, {
     force: true,
   });
   assert.ok(briefingRollback.rolledBackCount >= 1);
-  const dailyAfterBriefingRollback = await ownerSdk.documents.getDaily(briefingDoc.dailyDate!);
+  const dailyAfterBriefingRollback = await ownerSdk.documents.getDaily(briefingDailyDate);
   assert.equal(
     dailyAfterBriefingRollback.nodes.some((n) => n.contentMarkdown.includes("V6 Live Briefing")),
     false,

@@ -101,20 +101,28 @@ function buildStandardResponse({ status, headers, bodyBytes }: RawTransportRespo
 }
 
 type ExpoFetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+let cachedExpoFetch: FetchLike | null | undefined;
 let cachedDefaultFetch: FetchLike | undefined;
 
-function resolveDefaultExpoOrGlobalFetch(): FetchLike {
-  if (cachedDefaultFetch) return cachedDefaultFetch;
+export function resolveExpoFetch(): FetchLike | null {
+  if (cachedExpoFetch !== undefined) return cachedExpoFetch;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require("expo/fetch") as { readonly fetch?: ExpoFetchLike };
-    if (typeof mod?.fetch === "function") {
-      cachedDefaultFetch = (input, init) =>
-        mod.fetch!(typeof input === "string" || input instanceof URL ? input : input.url, init);
-      return cachedDefaultFetch;
-    }
-  } catch { /* non-RN runtime falls back to globalThis.fetch */ }
-  cachedDefaultFetch = (input, init) => globalThis.fetch(input, init);
+    cachedExpoFetch =
+      typeof mod?.fetch === "function"
+        ? (input, init) =>
+            mod.fetch!(typeof input === "string" || input instanceof URL ? input : input.url, init)
+        : null;
+  } catch { /* non-RN runtime falls back cleanly */
+    cachedExpoFetch = null;
+  }
+  return cachedExpoFetch;
+}
+
+function resolveDefaultExpoOrGlobalFetch(): FetchLike {
+  if (cachedDefaultFetch) return cachedDefaultFetch;
+  cachedDefaultFetch = resolveExpoFetch() ?? ((input, init) => globalThis.fetch(input, init));
   return cachedDefaultFetch;
 }
 

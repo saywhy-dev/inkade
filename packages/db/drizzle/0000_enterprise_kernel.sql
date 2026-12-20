@@ -255,6 +255,7 @@ CREATE TABLE `documents` (
 	`unread_agent_update` integer DEFAULT false NOT NULL,
 	`last_edited_by_type` text DEFAULT 'human' NOT NULL,
 	`trashed_at` text,
+	`trash_generation` text,
 	`created_at` text NOT NULL,
 	`updated_at` text NOT NULL,
 	FOREIGN KEY (`id`) REFERENCES `objects`(`id`) ON UPDATE no action ON DELETE cascade,

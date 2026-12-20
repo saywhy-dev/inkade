@@ -264,10 +264,10 @@ function createDocumentCrudMethods(
       });
       return res.document;
     },
-    delete: (documentId, options) =>
+    delete: (documentId, options = {}) =>
       transport.requestContract(DELETE_DOCUMENT_ENDPOINT, {
         params: { id: documentId },
-        query: { hard: options?.hard },
+        query: options,
       }),
     async markAgentUpdateRead(documentId) {
       const res = await transport.requestContract(READ_AGENT_UPDATE_DOCUMENT_ENDPOINT, {

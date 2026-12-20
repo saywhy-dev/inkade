@@ -9,6 +9,7 @@ import {
   asTemplateId,
   asWorkflowStateId,
   asWorkspaceId,
+  computeSyncEntityChecksum,
   sha256Hex,
   SYNC_SCHEMA_VERSION,
   type DocumentId,
@@ -1578,6 +1579,59 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     ).toBe(true);
     const replicaDaily = await readReplicaDailyOutline(replicaStore, "2026-12-07");
     expect(replicaDaily?.nodes).toHaveLength(4);
+
+    // A single paste spans two wire mutations but projects one coherent tree.
+    await act(async () => {
+      const result = await api.outlineBatch.mutateAsync({
+        documentId: dailyDocId,
+        operations: [
+          { op: "create", tempId: "paste_root", contentMarkdown: "first" },
+          ...Array.from({ length: 498 }, (_, i) => ({
+            op: "create" as const, tempId: "row_" + i, parentNodeId: "paste_root", contentMarkdown: String(i),
+          })),
+          { op: "update", nodeId: asOutlineNodeId("paste_root"), contentMarkdown: "second" },
+          { op: "update", nodeId: asOutlineNodeId("paste_root"), contentMarkdown: "third" },
+          { op: "create", parentNodeId: "paste_root", afterNodeId: "row_497", contentMarkdown: "tail" },
+        ],
+      });
+      const root = expectDefined(result.tempIdMap.paste_root, "paste_root");
+      expect(result.mutationIds).toHaveLength(2);
+      const rows = await Promise.all(result.mutationIds.map((id) => outboxStore.getMutation(id)));
+      const first = rows[0]?.op;
+      const rest = rows[1]?.op;
+      if (first?.op !== "outline.batch" || rest?.op !== "outline.batch") throw new Error("Missing paste pages");
+      expect(first.operations).toHaveLength(500);
+      expect(rest.operations).toHaveLength(2);
+      expect(rows[1]?.dependsOn).toContain(rows[0]?.mutationId);
+      expect(rest.operations[0]).toMatchObject({ nodeId: root, baseFields: { contentMarkdown: "second" } });
+      expect(rest.operations[1]).toMatchObject({ parentNodeId: root, afterNodeId: result.tempIdMap.row_497 });
+      expect(result.nodes.find((n) => n.id === root)?.contentMarkdown).toBe("third");
+      expect((await replicaStore.getEntity("outline_node", root))?.data).toMatchObject({ contentMarkdown: "third" });
+    });
+
+    await act(async () => {
+      const nodeId = asOutlineNodeId("nod_paste_boundary");
+      const prior = await outboxStore.listMutations();
+      const initial = queryClient.getQueryData(inkadeQueryKeys.outlineNodes(dailyDocId));
+      const prefix = [
+        { op: "create" as const, id: nodeId, contentMarkdown: "before" },
+        ...Array.from({ length: 499 }, () => ({ op: "update" as const, nodeId, checked: true })),
+      ];
+      const invalid = await api.outlineBatch.mutateAsync({
+        documentId: dailyDocId,
+        operations: [...prefix, { op: "update", nodeId, noteMarkdown: "界".repeat(1_100_000) }],
+      }).then(() => null, (err: unknown) => err);
+      expect(invalid).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
+      expect(await outboxStore.listMutations()).toEqual(prior);
+      expect(await replicaStore.getEntity("outline_node", nodeId)).toBeNull();
+      expect(queryClient.getQueryData(inkadeQueryKeys.outlineNodes(dailyDocId))).toBe(initial);
+      const valid = await api.outlineBatch.mutateAsync({
+        documentId: dailyDocId,
+        operations: [...prefix, { op: "update", nodeId, contentMarkdown: "after" }],
+      });
+      expect(valid.mutationIds).toHaveLength(2);
+      expect(valid.nodes.find((n) => n.id === nodeId)).toMatchObject({ contentMarkdown: "after", checked: true });
+    });
 
     // 9. Trash and restore document + verify filter parity (trashed: false vs trashed: true & pinned)
     await act(async () => {
@@ -3162,6 +3216,264 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
       await flushAct(70);
       expect(scheduleHydrationCalls).toBe(0);
     } finally {
+      queryClient.clear();
+      await mount.unmount();
+      await engine.stop();
+    }
+  });
+
+  test("real SyncEngine rollback propagates replaceKeys through SyncEngineProvider without manual delta injection", async () => {
+    const queryClient = createTrackedQueryClient();
+    const replicaStore = new MemoryReplicaStore(`${TEST_NAMESPACE}_rb_provider`);
+    const outboxStore = new MemoryOutboxStore(`${TEST_NAMESPACE}_rb_provider`);
+    const spcInbox = asSpaceId("spc_provider_inbox");
+    const docA = asDocumentId("doc_provider_rb_a");
+    const docGhost = asDocumentId("doc_provider_rb_ghost");
+    const inboxSpace: Space = makeTestSpace({ id: spcInbox, slug: "inbox", name: "Inbox" });
+    const confirmedDoc = makeTestDocument({
+      id: docA,
+      workspaceId: TEST_WORKSPACE_ID,
+      spaceId: spcInbox,
+      title: "Confirmed Server Title",
+      version: 1,
+      updatedAt: FIXED_TEST_ISO,
+    });
+    const ghostDoc = makeTestDocument({
+      id: docGhost,
+      workspaceId: TEST_WORKSPACE_ID,
+      spaceId: spcInbox,
+      title: "Ghost Optimistic Clip",
+      kind: "clip",
+      version: 1,
+      updatedAt: "2026-12-15T10:05:00.000Z",
+    });
+    const badOptDoc: DocumentRecord = {
+      ...confirmedDoc,
+      title: "Rejected Optimistic Title",
+      updatedAt: "2026-12-15T10:05:00.000Z",
+    };
+
+    await replicaStore.applyEntriesMonotonic(
+      [
+        makeStoredEntity("space", spcInbox, inboxSpace, {
+          spaceId: spcInbox,
+          scopeRootType: "space",
+          scopeRootId: spcInbox,
+          syncSeq: 1,
+        }),
+        makeStoredEntity("document", docA, confirmedDoc, {
+          spaceId: spcInbox,
+          scopeRootType: "document",
+          scopeRootId: docA,
+          version: 1,
+          syncSeq: 2,
+        }),
+      ],
+      [],
+      {
+        syncEpoch: "epoch_1",
+        lastSeq: 2,
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+        lastChecksumAt: Date.now(),
+      },
+    );
+
+    const engine = new SyncEngine({
+      namespace: `${TEST_NAMESPACE}_rb_provider`,
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      checksumCooldownMs: 60 * 60 * 1000,
+      localDebounceMs: 0,
+      initialOnline: true,
+      transport: createTestTransport({
+        push: (req) =>
+          Promise.resolve({
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: 3,
+            results: req.mutations.map((m) => ({
+              mutationId: m.mutationId,
+              status: "rejected" as const,
+              errorCode: "FORBIDDEN",
+              errorMessage: "denied",
+              retryable: false,
+            })),
+          }),
+        checksums: () => {
+          const docB = computeSyncEntityChecksum(docA, 2);
+          const spcB = computeSyncEntityChecksum(spcInbox, 1);
+          return Promise.resolve({
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: 3,
+            stale: true,
+            buckets: [
+              { entityType: "space" as const, bucket: spcB.bucket, count: 1, hashHiSum: spcB.hashHi, hashLoSum: spcB.hashLo },
+              { entityType: "document" as const, bucket: docB.bucket, count: 1, hashHiSum: docB.hashHi, hashLoSum: docB.hashLo },
+            ],
+          });
+        },
+        pull: () =>
+          Promise.resolve({
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
+            serverInstanceId: "srv_m3_1",
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: 3,
+            scopeHash: "scope_1",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 3,
+            workspaceSchemaVersion: 1,
+          }),
+      }),
+    });
+    await engine.start();
+
+    const feedKey = inkadeQueryKeys.inboxFeed({ includeRead: false });
+    const seedFeed = {
+      items: [
+        {
+          kind: "triage" as const,
+          id: `triage:${docA}`,
+          documentId: docA,
+          spaceId: spcInbox,
+          documentKind: "article" as const,
+          title: badOptDoc.title,
+          updatedAt: badOptDoc.updatedAt,
+          isRead: false,
+          document: badOptDoc,
+        },
+        {
+          kind: "triage" as const,
+          id: `triage:${docGhost}`,
+          documentId: docGhost,
+          spaceId: spcInbox,
+          documentKind: "clip" as const,
+          title: ghostDoc.title,
+          updatedAt: ghostDoc.updatedAt,
+          isRead: false,
+          document: ghostDoc,
+        },
+      ],
+      nextCursor: null,
+      counts: { total: 2, unread: 2, triage: 2, agent_update: 0, thread_waiting: 0, comment_reply: 0 },
+    };
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:0",
+      fetch: () => Promise.resolve(new Response("{}", { status: 200 })),
+    });
+    const { QueryObserver } = await import("@tanstack/react-query");
+    queryClient.setQueryData(inkadeQueryKeys.document(docA), badOptDoc);
+    queryClient.setQueryData(inkadeQueryKeys.documents({}), [badOptDoc, ghostDoc]);
+    queryClient.setQueryData(feedKey, seedFeed);
+    const activeObservers = [
+      new QueryObserver(queryClient, {
+        queryKey: inkadeQueryKeys.document(docA),
+        queryFn: () => new Promise(() => undefined),
+        staleTime: Infinity,
+      }),
+      new QueryObserver(queryClient, {
+        queryKey: inkadeQueryKeys.documents({}),
+        queryFn: () => new Promise(() => undefined),
+        staleTime: Infinity,
+      }),
+      new QueryObserver(queryClient, {
+        queryKey: feedKey,
+        queryFn: () => new Promise(() => undefined),
+        staleTime: Infinity,
+      }),
+    ];
+    const unsubObservers = activeObservers.map((obs) => obs.subscribe(() => undefined));
+
+    const mount = await mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <InkadeSdkProvider client={client} queryClient={queryClient}>
+          <SyncEngineProvider
+            engine={engine}
+            replicaStore={replicaStore}
+            outboxStore={outboxStore}
+            queryClient={queryClient}
+          >
+            <div />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+
+    try {
+      await act(async () => {
+        await engine.enqueueMutationWithProjection({
+          op: {
+            op: "object.patch",
+            entityType: "document",
+            entityId: docA,
+            expectedVersion: 1,
+            patch: { title: badOptDoc.title },
+          },
+          projection: {
+            puts: [
+              {
+                ...makeStoredEntity("document", docA, badOptDoc, {
+                  spaceId: spcInbox,
+                  scopeRootType: "document",
+                  scopeRootId: docA,
+                  version: 1,
+                  syncSeq: 0,
+                }),
+                updatedAt: badOptDoc.updatedAt,
+              },
+            ],
+          },
+        });
+        await engine.enqueueMutationWithProjection({
+          op: {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: docGhost,
+            payload: { spaceId: spcInbox, kind: "clip", title: ghostDoc.title, contentMarkdown: "" },
+          },
+          projection: {
+            puts: [
+              {
+                ...makeStoredEntity("document", docGhost, ghostDoc, {
+                  spaceId: spcInbox,
+                  scopeRootType: "document",
+                  scopeRootId: docGhost,
+                  version: 1,
+                  syncSeq: 0,
+                }),
+                updatedAt: ghostDoc.updatedAt,
+              },
+            ],
+          },
+        });
+      });
+
+      await act(async () => {
+        await engine.syncNow();
+      });
+
+      await waitForCondition(
+        () =>
+          queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docA))?.title ===
+          "Confirmed Server Title",
+        { label: "equal-version document replaced via real SyncEngineProvider rollback delta" },
+      );
+
+      const docsAfter = queryClient.getQueryData<readonly DocumentRecord[]>(inkadeQueryKeys.documents({}));
+      expect(docsAfter?.map((d) => `${d.id}:${d.title}`)).toEqual([`${docA}:Confirmed Server Title`]);
+      const feedAfter = queryClient.getQueryData<typeof seedFeed>(feedKey);
+      expect(feedAfter?.items.map((it) => `${it.documentId}:${it.title}`)).toEqual([
+        `${docA}:Confirmed Server Title`,
+      ]);
+    } finally {
+      for (const unsub of unsubObservers) unsub();
       queryClient.clear();
       await mount.unmount();
       await engine.stop();

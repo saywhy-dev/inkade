@@ -17,6 +17,7 @@ import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
 import type { AuditService } from "../audit-service.ts";
 import type { OutlineRevisionRestoreResult } from "../outline/tx-helpers.ts";
+import type { LargeDocWorkerService } from "../large-doc-worker.ts";
 import type { OramaIndexService } from "../orama-index-service.ts";
 import type { WakeService } from "../wake-service.ts";
 
@@ -82,6 +83,7 @@ export interface PromoteOutlineSubtreeResult {
 
 export interface DocumentCleanupDeps {
   readonly oramaIndex?: OramaIndexService | undefined;
+  readonly removeIndexedDocument?: ((workspaceId: WorkspaceId, documentId: DocumentId) => Promise<void>) | undefined;
   readonly deleteAttachmentBlobs?: ((keys: readonly string[]) => Promise<void>) | undefined;
 }
 
@@ -94,6 +96,7 @@ export interface DocumentServiceDeps {
   readonly wakeService?: WakeService | undefined;
   readonly cleanupDeps?: DocumentCleanupDeps | undefined;
   readonly createOutlineNode?: CreateOutlineNodeFn | undefined;
+  readonly largeDocWorker?: LargeDocWorkerService | undefined;
 }
 
 /**

@@ -3,7 +3,7 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
-import { Checkbox, cn } from "@inkade/ui";
+import { Checkbox, cn, InlineCallout } from "@inkade/ui";
 import {
   AlertTriangleIcon,
   CalendarIcon,
@@ -186,6 +186,7 @@ function TasksVirtualTaskCard({
       showDetails={state.showCardDetails}
       space={state.spaceById.get(task.spaceId)}
       subtasks={state.subtasksByTaskId.get(task.id)}
+      syncIssue={state.taskSyncIssues.get(task.id)}
       task={task}
       todayDate={state.todayStr}
       workflowState={state.workflowStateById.get(task.statusId)}
@@ -314,6 +315,15 @@ export function TasksVirtualList({
 
   return (
     <div className="w-full pb-6 md:pb-4" data-testid="tasks-virtual-list" ref={wrapperRef}>
+      {state.taskSyncIssues.size > 0 ? (
+        <div className="pb-2" data-testid="tasks-sync-issues-banner">
+          <InlineCallout
+            icon={<AlertTriangleIcon />}
+            title={t("tasks.syncIssuesBannerTitle", { count: state.taskSyncIssues.size })}
+            tone="warning"
+          />
+        </div>
+      ) : null}
       {!state.isReadOnly ? (
         <div className="flex items-center justify-between gap-2 border-b border-border/60 px-1 py-1.5 text-[11px] text-muted-foreground" data-testid="tasks-list-select-all-header">
           <label className="inline-flex cursor-pointer items-center gap-1.5">

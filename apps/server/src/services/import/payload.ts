@@ -1,25 +1,38 @@
 import { basename, extname, posix } from "node:path";
-import { InkadeError, type ImportFormat, type ImportPreviewInput } from "@inkade/core";
+import {
+  decodeStrictBase64,
+  IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
+  IMPORT_ARCHIVE_MAX_COMPRESSION_RATIO,
+  IMPORT_ARCHIVE_MAX_ENTRIES,
+  IMPORT_ARCHIVE_MAX_NESTING_DEPTH,
+  IMPORT_ARCHIVE_MAX_TOTAL_BYTES,
+  IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES,
+  InkadeError,
+  type ImportFormat,
+  type ImportPreviewInput,
+} from "@inkade/core";
 import { safeUnzipEntries } from "../../lib/safe-unzip.ts";
 import type { ZipEntryFile } from "./types.ts";
-
-const MAX_ZIP_ENTRIES = 2000;
-const MAX_ZIP_TOTAL_BYTES = 50 * 1024 * 1024;
-const MAX_ZIP_NESTING_DEPTH = 3;
 
 export interface ExtractZipOptions {
   readonly maxEntries?: number | undefined;
   readonly maxTotalBytes?: number | undefined;
+  readonly maxCompressedBytes?: number | undefined;
   readonly maxNestingDepth?: number | undefined;
+  readonly maxCompressionRatio?: number | undefined;
   readonly expandNestedZips?: boolean | undefined;
 }
 
 interface ZipExtractionBudget {
   remainingEntries: number;
   remainingBytes: number;
+  expandedTotalBytes: number;
+  readonly initialCompressedBytes: number;
   readonly maxEntries: number;
   readonly maxTotalBytes: number;
+  readonly maxCompressedBytes: number;
   readonly maxNestingDepth: number;
+  readonly maxCompressionRatio: number;
 }
 
 function isZipBytes(bytes: Uint8Array, filename?: string): boolean {
@@ -40,17 +53,41 @@ function isIgnoredArchiveEntry(path: string): boolean {
   );
 }
 
-function createZipBudget(options?: ExtractZipOptions): ZipExtractionBudget {
-  const maxEntries = options?.maxEntries ?? MAX_ZIP_ENTRIES;
-  const maxTotalBytes = options?.maxTotalBytes ?? MAX_ZIP_TOTAL_BYTES;
-  const maxNestingDepth = options?.maxNestingDepth ?? MAX_ZIP_NESTING_DEPTH;
+function createZipBudget(
+  options: ExtractZipOptions | undefined,
+  initialCompressedBytes: number,
+): ZipExtractionBudget {
+  const maxEntries = options?.maxEntries ?? IMPORT_ARCHIVE_MAX_ENTRIES;
+  const maxTotalBytes = options?.maxTotalBytes ?? IMPORT_ARCHIVE_MAX_TOTAL_BYTES;
+  const maxCompressedBytes = options?.maxCompressedBytes ?? IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES;
+  const maxNestingDepth = options?.maxNestingDepth ?? IMPORT_ARCHIVE_MAX_NESTING_DEPTH;
+  const maxCompressionRatio = options?.maxCompressionRatio ?? IMPORT_ARCHIVE_MAX_COMPRESSION_RATIO;
   return {
     remainingEntries: maxEntries,
     remainingBytes: maxTotalBytes,
+    expandedTotalBytes: 0,
+    initialCompressedBytes,
     maxEntries,
     maxTotalBytes,
+    maxCompressedBytes,
     maxNestingDepth,
+    maxCompressionRatio,
   };
+}
+
+function recordExpandedBytes(budget: ZipExtractionBudget, byteLength: number): void {
+  budget.remainingBytes -= byteLength;
+  budget.expandedTotalBytes += byteLength;
+  if (
+    budget.initialCompressedBytes > 0 &&
+    budget.expandedTotalBytes > IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES &&
+    budget.expandedTotalBytes > budget.initialCompressedBytes * budget.maxCompressionRatio
+  ) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `ZIP archive expanded past the maximum compression ratio of ${budget.maxCompressionRatio}`,
+    );
+  }
 }
 
 function expandEntriesRecursive(
@@ -88,11 +125,13 @@ function expandEntriesRecursive(
       const nestedEntries = safeUnzipEntries(entry.bytes, {
         maxEntries: budget.remainingEntries,
         maxTotalBytes: budget.remainingBytes,
+        maxCompressedBytes: budget.maxCompressedBytes,
+        maxCompressionRatio: budget.maxCompressionRatio,
         archiveLabel: `Nested ZIP "${fullPath}"`,
       });
       budget.remainingEntries -= nestedEntries.length;
       for (const nested of nestedEntries) {
-        budget.remainingBytes -= nested.bytes.byteLength;
+        recordExpandedBytes(budget, nested.bytes.byteLength);
       }
       const nestedPrefix = fullPath.replace(/\.zip$/i, "");
       out.push(
@@ -118,15 +157,17 @@ export function extractZipEntries(
   bytes: Uint8Array,
   options?: ExtractZipOptions,
 ): ZipEntryFile[] {
-  const budget = createZipBudget(options);
+  const budget = createZipBudget(options, bytes.byteLength);
   const entries = safeUnzipEntries(bytes, {
     maxEntries: budget.remainingEntries,
     maxTotalBytes: budget.remainingBytes,
+    maxCompressedBytes: budget.maxCompressedBytes,
+    maxCompressionRatio: budget.maxCompressionRatio,
     archiveLabel: "ZIP",
   });
   budget.remainingEntries -= entries.length;
   for (const entry of entries) {
-    budget.remainingBytes -= entry.bytes.byteLength;
+    recordExpandedBytes(budget, entry.bytes.byteLength);
   }
 
   return expandEntriesRecursive(
@@ -150,7 +191,8 @@ export function expandNestedZipEntries(
   if (!hasNestedZip) {
     return entries.filter((entry) => !isIgnoredArchiveEntry(entry.path));
   }
-  const budget = createZipBudget(options);
+  const initialBytes = entries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
+  const budget = createZipBudget(options, initialBytes);
   budget.remainingEntries -= entries.length;
   for (const entry of entries) {
     budget.remainingBytes -= entry.bytes.byteLength;
@@ -164,15 +206,13 @@ function decodePayload(input: ImportPreviewInput): {
   readonly filename: string;
 } {
   const filename = input.filename?.trim() || "import";
-  if (input.payloadBase64) {
-    const cleanB64 = input.payloadBase64.includes(",")
-      ? input.payloadBase64.slice(input.payloadBase64.indexOf(",") + 1)
-      : input.payloadBase64;
-    const buf = Buffer.from(cleanB64, "base64");
-    const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (input.payloadBase64 !== undefined) {
+    const bytes = decodeStrictBase64(input.payloadBase64, "Import payloadBase64");
     return {
       bytes,
-      text: isZipBytes(bytes, filename) ? null : buf.toString("utf8"),
+      text: isZipBytes(bytes, filename)
+        ? null
+        : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8"),
       filename,
     };
   }

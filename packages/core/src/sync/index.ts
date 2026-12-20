@@ -1,4 +1,6 @@
 export * from "./utf8.ts";
+export * from "./budgets.ts";
+export * from "./settlement.ts";
 export * from "./hash.ts";
 export * from "./deterministic-ids.ts";
 export * from "./scope-hash.ts";

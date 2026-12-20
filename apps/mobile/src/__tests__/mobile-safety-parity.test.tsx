@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { asDocumentId, asSpaceId } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
-import type { OutboxMutationRecord } from "@inkade/sync-engine";
+import { SyncEngine, type OutboxMutationRecord } from "@inkade/sync-engine";
 import { createMobileSeedState } from "../test-utils/rn-mock-fixtures.ts";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
 import {
@@ -317,5 +317,44 @@ describe("Wave 3D Task 3.1 — ActionSafetyPolicy mobile parity", () => {
           r.search.includes("hard=true"),
       ),
     ).toBe(true);
+  });
+
+  test("library trash rolls back optimistic undo state when re-trash fails", async () => {
+    const proto = SyncEngine.prototype;
+    const origEnqueueDesc = Object.getOwnPropertyDescriptor(proto, "enqueueMutationWithProjection");
+    const origFn = origEnqueueDesc?.value as typeof proto.enqueueMutationWithProjection | undefined;
+    if (!origFn) throw new Error("Missing enqueueMutationWithProjection");
+    Object.defineProperty(proto, "enqueueMutationWithProjection", {
+      configurable: true,
+      writable: true,
+      value(this: SyncEngine, input: Parameters<typeof proto.enqueueMutationWithProjection>[0]) {
+        if (input.op.op === "object.lifecycle" && input.op.transition === "trash") {
+          return Promise.reject(new Error("Permission revoked"));
+        }
+        return origFn.call(this, input);
+      },
+    });
+    try {
+      const screen = await renderMobileScreen(
+        <LibraryTrashList spaceId={null} spaceById={new Map()} />,
+      );
+      activeScreen = screen;
+
+      const restoreBtn = await screen.waitFor(() =>
+        screen.queryByTestId("trash-restore-doc_trashed_1"),
+      );
+      await screen.press(restoreBtn);
+      await screen.waitFor(() => screen.queryByText(enUS.trash.restoredToast));
+      expect(screen.queryByTestId("trash-row-doc_trashed_1")).toBeNull();
+
+      const undoBtn = await screen.waitFor(() => screen.queryByTestId("global-toast-undo-btn"));
+      await screen.press(undoBtn);
+      await screen.waitFor(() => screen.queryByText("Permission revoked"));
+      expect(screen.queryByTestId("trash-row-doc_trashed_1")).toBeNull();
+    } finally {
+      if (origEnqueueDesc) {
+        Object.defineProperty(proto, "enqueueMutationWithProjection", origEnqueueDesc);
+      }
+    }
   });
 });

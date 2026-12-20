@@ -56,7 +56,8 @@ function extractCodeLanguage(el: Element): string {
     if (dataLang?.trim()) {
       return dataLang.trim().toLowerCase();
     }
-    const cls = target.getAttribute("class") ?? "";
+    const cls = target.getAttribute("class");
+    if (!cls) continue;
     const langMatch = /(?:language-|lang-|highlight-source-)([a-zA-Z0-9_+-]+)/.exec(cls);
     if (langMatch?.[1]) {
       return langMatch[1].toLowerCase();
@@ -105,7 +106,7 @@ function serializeHtmlTableToGfm(table: Element): string {
 
 function findLatexAnnotationText(root: Node): string {
   for (const el of findDescendantsByTags(root, new Set(["ANNOTATION"]))) {
-    const encoding = el.getAttribute("encoding")?.toLowerCase() ?? "";
+    const encoding = el.getAttribute("encoding")?.toLowerCase();
     if (!encoding || encoding.includes("tex")) {
       const text = el.textContent?.trim();
       if (text) return text;
@@ -120,9 +121,9 @@ function extractMathTexPayload(node: Node): { readonly tex: string; readonly dis
   const tag = el.nodeName.toUpperCase();
 
   if (tag === "SCRIPT") {
-    const type = el.getAttribute("type")?.toLowerCase() ?? "";
-    if (type.startsWith("math/tex")) {
-      const tex = el.textContent?.trim() ?? "";
+    const type = el.getAttribute("type")?.toLowerCase();
+    if (type?.startsWith("math/tex")) {
+      const tex = el.textContent?.trim();
       return tex ? { tex, display: type.includes("display") } : null;
     }
     return null;
@@ -138,8 +139,8 @@ function extractMathTexPayload(node: Node): { readonly tex: string; readonly dis
     return { tex, display };
   }
 
-  const cls = el.getAttribute("class") ?? "";
-  if (/\bkatex-display\b/.test(cls) || /\bmjx-container\b/.test(cls)) {
+  const cls = el.getAttribute("class");
+  if (cls && (/\bkatex-display\b/.test(cls) || /\bmjx-container\b/.test(cls))) {
     const annotation = findLatexAnnotationText(el);
     if (annotation) {
       return {
@@ -149,12 +150,13 @@ function extractMathTexPayload(node: Node): { readonly tex: string; readonly dis
     }
   }
 
-  if (/\bkatex\b/.test(cls) || tag === "MATH") {
+  if ((cls && /\bkatex\b/.test(cls)) || tag === "MATH") {
     const annotation = findLatexAnnotationText(el);
     if (annotation) {
+      const parentCls = el.parentElement?.getAttribute("class");
       const isDisplay =
         el.getAttribute("display") === "block" ||
-        /\bkatex-display\b/.test(el.parentElement?.getAttribute("class") ?? "");
+        Boolean(parentCls && /\bkatex-display\b/.test(parentCls));
       return { tex: annotation, display: isDisplay };
     }
   }
@@ -207,7 +209,7 @@ function resolveSafeImageSource(img: Element): string | null {
   const src =
     lazyCandidate && (!rawSrc || isSpacerOrDataPlaceholder(rawSrc))
       ? lazyCandidate.trim()
-      : (rawSrc?.trim() || lazyCandidate?.trim() || "");
+      : (rawSrc?.trim() || lazyCandidate?.trim());
   if (!src || isBlankTrackingPixel(src)) return null;
   return sanitizeMarkdownUrl(src, "image");
 }
@@ -350,7 +352,7 @@ export function fallbackTrustedTypesHtmlToMarkdown(html: string): string {
       return cleanLabel ? `[${cleanLabel}](${safeHref})` : safeHref;
     })
     .replace(/<img\b[^>]*>/gi, (tag) => {
-      const rawSrc = /\bsrc=["']([^"']+)["']/i.exec(tag)?.[1] ?? "";
+      const rawSrc = /\bsrc=["']([^"']+)["']/i.exec(tag)?.[1];
       const alt = /\balt=["']([^"']*)["']/i.exec(tag)?.[1] ?? "";
       const src = rawSrc ? sanitizeMarkdownUrl(rawSrc, "image") : null;
       return src ? `![${escapeMarkdownAlt(alt)}](${src})` : "";

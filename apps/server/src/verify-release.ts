@@ -1,0 +1,83 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInkadeClient } from "@inkade/sdk";
+import { createInkadeApp } from "./app.ts";
+import { verifyAttachment } from "./release-probes/attachments.ts";
+import { verifyBackupImport } from "./release-probes/backup-import.ts";
+import { verifyContentLimit } from "./release-probes/content-limit.ts";
+import { observe } from "./release-probes/helpers.ts";
+import { verifyLargeDocWrite13 } from "./release-probes/large-doc-write.ts";
+import { verifyOutlineLiveness } from "./release-probes/outline-liveness.ts";
+import { verifyProjectionParityR3 } from "./release-probes/projection-parity.ts";
+import { verifyFtsAndOutlineParityR7, verifySearchFreeze16 } from "./release-probes/search-fts.ts";
+import { verifyDocOverwrite, verifyTrashLifecycleR4 } from "./release-probes/session-trash.ts";
+import { verifyStaging, verifyStagingLifecycle } from "./release-probes/staging.ts";
+import { verifyTrash } from "./release-probes/trash.ts";
+import { verifyRecoveryR1, verifyWorkPlanning120 } from "./release-probes/work-planning-recovery.ts";
+import { verifyWriteLimits } from "./release-probes/write-limits.ts";
+
+async function run(dir: string) {
+  // A caller-supplied directory must never reopen an existing database or staging area.
+  const dataDir = join(dir, "isolated-app");
+  mkdirSync(dataDir, { recursive: false, mode: 0o700 });
+  const instance = createInkadeApp({
+    dbPath: join(dataDir, "probe.sqlite"), dataDir, localAutoAuth: true,
+    seedMode: "structure_only", authSecret: randomUUID(), basePath: "",
+  });
+  try {
+    await instance.ready;
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req, http) => instance.fetch(req, http) });
+    try {
+      const baseUrl = `http://127.0.0.1:${server.port}`;
+      const owner = createInkadeClient({ baseUrl });
+      const results = {
+        "server-api-scope-1": await observe(() => verifyBackupImport(dir)),
+        "server-sync-v3-2": await observe(() => verifyContentLimit(owner)),
+        "server-sync-v3-3": await observe(() => verifyStaging(owner, baseUrl)),
+        "server-sync-v3-4": await observe(() => verifyLargeDocWrite13(dir)),
+        R5: await observe(() => verifyStagingLifecycle(owner, baseUrl, instance.services.syncBlobStore, dir)),
+        R2: await observe(() => verifyOutlineLiveness(owner)),
+        R3: await observe(() => verifyProjectionParityR3(owner, dir)),
+        "web-capture-docs-1": await observe(() => verifyTrash(owner)),
+        "web-capture-docs-2": await observe(() => verifyDocOverwrite(owner)),
+        "server-api-scope-3": await observe(() => verifyAttachment(owner, baseUrl)),
+        R6: await observe(() => verifyWriteLimits(owner, baseUrl)),
+        R4: await observe(() =>
+          verifyTrashLifecycleR4({
+            owner,
+            baseUrl,
+            kernel: instance.kernel,
+            services: instance.services,
+            dataDir,
+          }),
+        ),
+        "server-api-scope-5": await observe(() => verifySearchFreeze16(dir)),
+        R7: await observe(() => verifyFtsAndOutlineParityR7(instance, owner)),
+        "web-work-planning-1": await observe(() => verifyWorkPlanning120(owner)),
+        R1: await observe(() => verifyRecoveryR1(owner)),
+      };
+      writeFileSync(join(dir, "observations.json"), JSON.stringify(results), { flag: "wx" });
+    } finally {
+      await server.stop(true);
+    }
+  } finally {
+    await instance.shutdown();
+  }
+}
+
+if (import.meta.main) {
+  const timer = setTimeout(() => process.exit(124), 150_000);
+  let code = 0;
+  try {
+    const dir = process.argv[2];
+    if (!dir) throw new Error("Use bun run release:gate to allocate isolated storage");
+    await run(dir);
+  } catch (error) {
+    code = 2;
+    console.error("Release probe setup failed:", error instanceof Error ? error.name : "unknown");
+  } finally {
+    clearTimeout(timer);
+    process.exit(code);
+  }
+}

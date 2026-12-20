@@ -97,7 +97,7 @@ describe("Wave 3A settings diffusion: endAddon circles, close hit target, narrow
       '[data-slot="settings-content-pane"] button[aria-label="Close settings"]',
     );
     expect(desktopClose).not.toBeNull();
-    expect(desktopClose?.className).toContain("sm:size-7");
+    expect(desktopClose?.getAttribute("data-inkade-size")).toBe("icon-sm");
     expect(desktopClose?.getAttribute("data-touch-expand")).toBe("true");
     await rendered.unmount();
     rendered = null;

@@ -37,6 +37,8 @@
     "lint:fast": "bun run scripts/run-lint.ts --fast",
     "lint:changed": "bun run scripts/run-lint.ts --changed",
     "check:static": "bun run scripts/run-static-checks.ts",
+    "bench:release-perf": "bun run scripts/bench-release-perf.ts",
+    "release:gate": "bun run scripts/check-release-gate.ts",
     "check:i18n": "bun run scripts/check-i18n.ts",
     "check:licenses": "bun run scripts/check-licenses.ts",
     "check:privacy-hygiene": "bun run scripts/check-privacy-hygiene.ts",

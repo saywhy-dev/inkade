@@ -78,6 +78,8 @@ export const entityChunkIdSchema = idSchema(ID_PREFIXES.entityChunk);
 export const objectIdSchema = idSchema(ID_PREFIXES.object);
 export const blobDerivativeIdSchema = idSchema(ID_PREFIXES.blobDerivative);
 
+export const trashGenerationSchema = z.string().uuid();
+
 export function singleIdParamSchema<T extends z.ZodType>(idSchema: T) {
   return z.object({ id: idSchema });
 }

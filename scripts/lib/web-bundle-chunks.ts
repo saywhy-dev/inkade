@@ -32,6 +32,17 @@ export const FORBIDDEN_INITIAL_JS_CONTENT_PATTERNS: readonly RegExp[] = [
   /@journeyapps\/wa-sqlite/,
 ];
 
+/** Patterns that must never leak into lightweight sync/SQLite Web Worker bundles (Wave 0d). */
+export const FORBIDDEN_WORKER_JS_CONTENT_PATTERNS: readonly RegExp[] = [
+  /ZodError/,
+  /\bzod\/v[34]\b/,
+  /_zod\b/,
+];
+export const REQUIRED_SYNC_WORKERS = ["sync-sqlite.worker", "wa-sqlite-worker"] as const;
+// Per entry, deduplicated JS including both lazy VFS paths. WASM is not JavaScript.
+export const MAX_SYNC_WORKER_CLOSURE_BYTES = 256 * 1024;
+export const MAX_SYNC_WORKER_RAW_BYTES = 128 * 1024;
+
 export const ADVISORY_INITIAL_CHUNKS = [
   "vendor-tiptap",
   "vendor-calendar",

@@ -241,6 +241,15 @@ function selectModuleMarkers(rel: string): readonly string[] {
   return FORBIDDEN_EXTENSION_PAGE_MARKERS;
 }
 
+function parseJsonRecord(raw: string, label: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(raw);
+  assertCondition(
+    parsed !== null && typeof parsed === "object" && !Array.isArray(parsed),
+    `${label} must be a JSON object`,
+  );
+  return parsed as Record<string, unknown>;
+}
+
 function verifyManifestContract(
   targetName: string,
   targetDir: string,
@@ -248,7 +257,7 @@ function verifyManifestContract(
 ): ManifestShape {
   const manifestPath = join(targetDir, "manifest.json");
   assertCondition(existsSync(manifestPath), `Missing manifest.json in ${targetDir}`);
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as ManifestShape;
+  const manifest = parseJsonRecord(readFileSync(manifestPath, "utf8"), `${targetName}: manifest.json`) as ManifestShape;
 
   assertCondition(manifest.manifest_version === 3, `${targetName}: manifest_version must be 3`);
   assertCondition(Boolean(manifest.name && manifest.version), `${targetName}: missing name/version`);
@@ -503,9 +512,10 @@ function assertServiceWorkerBootsWithoutDom(targetName: string, bgPath: string):
 }
 
 function readClipperPackageVersion(): string {
-  const manifest = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8")) as {
-    version?: unknown;
-  };
+  const manifest = parseJsonRecord(
+    readFileSync(join(rootDir, "package.json"), "utf8"),
+    "apps/clipper/package.json",
+  );
   assertCondition(
     typeof manifest.version === "string" && /^\d+\.\d+\.\d+/.test(manifest.version),
     "apps/clipper/package.json must declare a valid version",

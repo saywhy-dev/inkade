@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { httpQueryBooleanSchema } from "../normalizers.ts";
 import { parseHttpQueryCsvItems } from "../normalizers-pure.ts";
 
-export { parseHttpQueryCsvItems };
+export { httpQueryBooleanSchema, parseHttpQueryCsvItems };
 
 /**
  * Server-only HTTP query coercion schemas.
@@ -9,21 +10,6 @@ export { parseHttpQueryCsvItems };
  * These parsers accept raw wire query values (`"true"`, `"50"`, CSV or repeated `tags` arrays)
  * without leaking coercion into strongly typed client query inputs.
  */
-
-function coerceHttpQueryBoolean(value: unknown): unknown {
-  if (typeof value === "boolean") return value;
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed === "true") return true;
-    if (trimmed === "false") return false;
-  }
-  return value;
-}
-
-export const httpQueryBooleanSchema = z.preprocess(
-  coerceHttpQueryBoolean,
-  z.boolean(),
-);
 
 function coerceHttpQueryPositiveInt(value: unknown): unknown {
   if (typeof value !== "string") return value;

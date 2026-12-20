@@ -681,7 +681,9 @@ function appendTagFtsAndFilterClauses(
       whereClauses.push(`EXISTS (SELECT 1 FROM local_replica_fts WHERE local_replica_fts.doc_id = ${ctx.idCol} AND local_replica_fts MATCH ?)`);
       params.push(ftsExpr);
     } else if (scopeFilter.workspaceId) {
-      whereClauses.push(`EXISTS (SELECT 1 FROM search_fts WHERE search_fts.workspace_id = ? AND search_fts.entity_type = ${ctx.entityTypeExpr} AND search_fts.entity_id = ${ctx.idCol} AND search_fts MATCH ?)`);
+      whereClauses.push(
+        `EXISTS (SELECT 1 FROM search_fts WHERE search_fts.workspace_id = ? AND ((search_fts.entity_type = ${ctx.entityTypeExpr} AND search_fts.entity_id = ${ctx.idCol}) OR (${ctx.entityTypeExpr} = 'document' AND search_fts.entity_type = 'outline_node' AND search_fts.scope_root_id = ${ctx.idCol})) AND search_fts MATCH ?)`,
+      );
       params.push(scopeFilter.workspaceId, ftsExpr);
     }
   }

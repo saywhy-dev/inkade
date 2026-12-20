@@ -1,13 +1,23 @@
-import type {
-  ImportConflictPolicy,
-  ImportPreviewInput,
-  ImportPreviewItem,
-  ImportPreviewResult,
-  Space,
+import {
+  serializeMarkdownWithFrontmatter,
+  type ImportConflictPolicy,
+  type ImportManifestDiagnostic,
+  type ImportPreviewInput,
+  type ImportPreviewItem,
+  type ImportPreviewResult,
+  type Space,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import { getAllWorkspaceSpaces, listAuthorizedSummaries } from "../scope-guard.ts";
 import { parseImportBundle } from "./bundle.ts";
+import { resolveImportCompleteness } from "./diagnostics.ts";
+import { collectPayloadEntries } from "./payload.ts";
+import { inspectStandaloneObjectArchiveForPreview } from "./standalone-object-zip.ts";
+import {
+  assertImportedCandidateFinalLimits,
+  planImportedOutline,
+  serializeImportedCreateMarkdown,
+} from "./commit/commands.ts";
 import { createFingerprintMatcher, findExistingMatch } from "./matching.ts";
 import { resolveTargetSpace } from "./target-space.ts";
 import type { ImportServiceDeps, ParsedImportDocCandidate } from "./types.ts";
@@ -22,7 +32,11 @@ export async function planImportPreview(
   principal: Principal,
   input: ImportPreviewInput,
 ): Promise<ImportPreviewResult> {
-  const bundle = parseImportBundle(input);
+  const rawEntries = collectPayloadEntries(input);
+  const standaloneDiagnostics: ImportManifestDiagnostic[] = [];
+  const standaloneWarnings: string[] = [];
+  inspectStandaloneObjectArchiveForPreview(rawEntries, standaloneDiagnostics, standaloneWarnings);
+  const bundle = parseImportBundle(input, rawEntries);
   const { space: rootSpace } = await resolveTargetSpace(
     deps,
     principal,
@@ -35,6 +49,7 @@ export async function planImportPreview(
     includeTrashed: false,
     includeSystem: false,
     limit: null,
+    maxDocuments: null,
   });
   const matchScope = { principal, allSpaces };
   const matchFingerprint = createFingerprintMatcher(
@@ -68,6 +83,42 @@ export async function planImportPreview(
       matchScope,
     );
     const action = resolvePreviewAction(policy, Boolean(existing), tally);
+    const outline =
+      doc.kind === "outline"
+        ? planImportedOutline(
+            doc.markdownBody,
+            principal.actorType === "agent" ? "agent" : "human",
+            principal.actorId,
+          )
+        : [];
+    if (action === "overwrite" && existing) {
+      const fullExisting = await deps.kernel.proseTree.getDocumentById(
+        principal.workspaceId,
+        existing.id,
+      );
+      if (fullExisting) {
+        const mergedMarkdown =
+          Object.keys(doc.properties).length > 0
+            ? serializeMarkdownWithFrontmatter({
+                bodyMarkdown: doc.markdownBody,
+                frontmatter: doc.properties,
+                existingMarkdown: fullExisting.contentMarkdown,
+              })
+            : doc.markdownBody;
+        assertImportedCandidateFinalLimits({
+          markdown: mergedMarkdown,
+          explicitTags: [...new Set([...fullExisting.tags, ...doc.tags])],
+          outline,
+        });
+      }
+    } else if (action !== "skip") {
+      assertImportedCandidateFinalLimits({
+        title: doc.title,
+        markdown: serializeImportedCreateMarkdown(doc.markdownBody, doc.properties),
+        explicitTags: doc.tags,
+        outline,
+      });
+    }
     tally.wikilinksToRebind += doc.rawWikilinksCount;
     items.push({
       sourcePath: doc.sourcePath,
@@ -83,6 +134,11 @@ export async function planImportPreview(
     });
   }
 
+  const manifestDiagnostics = [
+    ...(bundle.manifestDiagnostics ?? []),
+    ...standaloneDiagnostics,
+  ];
+  const warnings = [...bundle.warnings, ...standaloneWarnings];
   return {
     format: input.format,
     targetSpaceId: rootSpace.id,
@@ -95,7 +151,9 @@ export async function planImportPreview(
     schemaFieldsToAdd: bundle.schemas.reduce((acc, s) => acc + s.fields.length, 0),
     attachmentsToImport: bundle.attachments.length,
     wikilinksToRebind: tally.wikilinksToRebind,
-    warnings: bundle.warnings,
+    warnings,
+    completeness: resolveImportCompleteness(manifestDiagnostics, bundle.attachmentRestore),
+    manifestDiagnostics,
     items,
   };
 }

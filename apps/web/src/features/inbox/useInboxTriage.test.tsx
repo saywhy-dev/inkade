@@ -667,7 +667,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         },
       ]);
 
-      // 2. convertToArticleMutation fails on trash(doc1) -> compensates orphan article via delete(hard:true)
+      // 2. convertToArticleMutation fails on trash(doc1) -> compensates orphan article via reversible trash only (no hard delete)
       const invBeforeConvert = invalidateSpyCount;
       let convertRejected = false;
       await act(async () => {
@@ -678,23 +678,9 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         }
       });
       expect(convertRejected).toBe(true);
-      expect(deleteCalls).toEqual([{ id: "doc_orphan_article", hard: true }]);
-      expect(invalidateSpyCount).toBeGreaterThan(invBeforeConvert);
-
-      // 3. When delete(hard:true) fails (e.g. 403), falls back to trash(article.id)
-      deleteCalls.length = 0;
-      trashCalls.length = 0;
-      client.documents.delete = () => Promise.reject(new Error("403 hard delete forbidden"));
-      convertRejected = false;
-      await act(async () => {
-        try {
-          await latestTriage.convertToArticleMutation.mutateAsync(doc1);
-        } catch {
-          convertRejected = true;
-        }
-      });
-      expect(convertRejected).toBe(true);
+      expect(deleteCalls).toEqual([]);
       expect(trashCalls).toEqual([doc1.id, "doc_orphan_article"]);
+      expect(invalidateSpyCount).toBeGreaterThan(invBeforeConvert);
     } finally {
       await queryClient.cancelQueries();
       await handle.unmount();

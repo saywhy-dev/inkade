@@ -1,5 +1,6 @@
 import {
   apiJson,
+  createPlaceholderTrashGeneration,
   expect,
   getTodayLocalDate,
   test,
@@ -412,7 +413,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const delCheck = await apiJson<{ error?: { code: string } }>(
       request,
       "DELETE",
-      `/api/v1/documents/${docId}?hard=true`,
+      `/api/v1/documents/${docId}?hard=true&expectedTrashGeneration=${createPlaceholderTrashGeneration()}`,
       { token: tokenSecret },
     );
     expect(delCheck.status).toBe(403);

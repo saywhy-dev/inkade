@@ -15,7 +15,11 @@ const tempDirs: string[] = [];
 function createTempDist(files: Record<string, string | Buffer>): string {
   const dir = mkdtempSync(join(tmpdir(), "inkade-bundle-budget-"));
   tempDirs.push(dir);
-  for (const [relPath, content] of Object.entries(files)) {
+  for (const [relPath, content] of Object.entries({
+    "assets/sync-sqlite.worker-fixture.js": "export {};",
+    "assets/wa-sqlite-worker-fixture.js": "export {};",
+    ...files,
+  })) {
     const full = join(dir, relPath);
     mkdirSync(join(full, ".."), { recursive: true });
     writeFileSync(full, content);

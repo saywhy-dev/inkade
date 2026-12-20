@@ -770,7 +770,12 @@ describe("Phase 3 refactor verification suite", () => {
     const hitsBefore = (await searchBefore.json()) as { hits: unknown[] };
     expect(hitsBefore.hits.length).toBeGreaterThanOrEqual(1);
 
-    await ownerSdk.documents.delete(uploaded.document.id, { hard: true });
+    const trashed = await ownerSdk.documents.trash(uploaded.document.id);
+    if (!trashed.trashGeneration) throw new Error("Missing trashGeneration");
+    await ownerSdk.documents.delete(uploaded.document.id, {
+      hard: true,
+      expectedTrashGeneration: trashed.trashGeneration,
+    });
 
     const countAfter = roDb
       .query<{ cnt: number }, [string]>("SELECT COUNT(*) AS cnt FROM search_fts WHERE entity_key LIKE ?")

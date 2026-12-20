@@ -241,6 +241,7 @@ async function reconcileSingleDocumentTarget(params: {
   readonly syncComments?: boolean | undefined;
   readonly removeIfMissing?: boolean | undefined;
   readonly activeOnly?: boolean | undefined;
+  readonly forceReplace?: boolean | undefined;
 }): Promise<void> {
   const {
     queryClient,
@@ -278,9 +279,10 @@ async function reconcileSingleDocumentTarget(params: {
       maxListVersion !== undefined && doc.version < maxListVersion;
     if (
       syncDocDetail &&
-      !listHasNewerServerVersion &&
-      (isOffline || queryClient.getQueryState(docKey)?.status !== "error") &&
-      (!existingCached || doc.version > existingCached.version)
+      (params.forceReplace ||
+        (!listHasNewerServerVersion &&
+          (!existingCached || doc.version > existingCached.version))) &&
+      (isOffline || queryClient.getQueryState(docKey)?.status !== "error")
     ) {
       queryClient.setQueryData(docKey, doc, setDataOpts);
       appliedDocumentIds.add(docId);
@@ -416,6 +418,15 @@ async function reconcileActiveDocumentsAndOutlines(params: {
     }
   }
 
+  const replaceDocumentIds = new Set<string>();
+  for (const key of dirty.replaceKeys) {
+    if (key.startsWith("document:")) {
+      replaceDocumentIds.add(key.slice("document:".length));
+    }
+  }
+  if (dirty.authoritativeReplace) {
+    for (const id of dirty.documentIds) replaceDocumentIds.add(id);
+  }
   const cascadeRemoveDocs = dirty.reset || dirty.deletedSpaceIds.size > 0;
   for (const docId of activeDocAndOutlineIds) {
     await reconcileSingleDocumentTarget({
@@ -434,6 +445,7 @@ async function reconcileActiveDocumentsAndOutlines(params: {
       syncComments: false,
       removeIfMissing: cascadeRemoveDocs || dirty.deletedDocumentIds.has(docId),
       activeOnly: true,
+      forceReplace: dirty.authoritativeReplace || dirty.replaceKeys.has(`document:${docId}`),
     });
   }
 
@@ -459,11 +471,14 @@ async function reconcileActiveDocumentsAndOutlines(params: {
       activeOnly: true,
       deletedDocumentIds: dirty.deletedDocumentIds,
       deletedSpaceIds: dirty.deletedSpaceIds,
+      replaceDocumentIds,
     });
   } else if (targets.tokens.has("inbox-feed")) {
     await syncInboxFeedCachesFromReplica(queryClient, replicaStore, {
       online: !isOffline,
       activeOnly: true,
+      deletedDocumentIds: dirty.deletedDocumentIds,
+      replaceDocumentIds,
     });
   }
 }
@@ -512,14 +527,25 @@ async function reconcileActiveNonDocDomains(params: {
       dirty.typeWideDirty.has("task") || cascadeRemoveTasks
         ? undefined
         : dirty.idsByType.get("task");
+    const replaceTaskIds = new Set<string>();
+    for (const key of dirty.replaceKeys) {
+      if (key.startsWith("task:")) replaceTaskIds.add(key.slice("task:".length));
+    }
+    if (dirty.authoritativeReplace) {
+      const dirtyTaskIds = dirty.idsByType.get("task");
+      if (dirtyTaskIds) {
+        for (const id of dirtyTaskIds) replaceTaskIds.add(id);
+      }
+    }
     await syncTaskCachesFromReplica(queryClient, replicaStore, {
       ...(setDataOpts ?? {}),
-      ...(!isOffline && !cascadeRemoveTasks ? { skipUnsettled: true } : {}),
+      ...(!isOffline && !cascadeRemoveTasks && !dirty.authoritativeReplace ? { skipUnsettled: true } : {}),
       activeOnly: true,
       ...(targetTaskIds ? { targetTaskIds } : {}),
       ...(dirty.deletedIdsByType.has("task")
         ? { deletedTaskIds: dirty.deletedIdsByType.get("task") }
         : {}),
+      ...(replaceTaskIds.size > 0 ? { replaceTaskIds } : {}),
       removeMissingTasks: cascadeRemoveTasks,
     });
   }

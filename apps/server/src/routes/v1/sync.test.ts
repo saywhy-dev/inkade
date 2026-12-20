@@ -340,6 +340,26 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     });
   });
 
+  test("chunk count endpoints are inclusive and malformed counts fail before reading bytes", async () => {
+    const { instance } = startInProcessApp();
+    await instance.ready;
+    const put = (text: string, count: string) => instance.app.request(
+      `http://inkade.test/api/v1/sync/blobs/${sha256Hex(text)}/chunks/0?totalChunks=${count}`,
+      { method: "POST", body: text, headers: { "content-type": "application/octet-stream" } },
+    );
+    expect((await put("one", "1")).status).toBe(201);
+    const upper = await put("first", "4096");
+    expect(upper.status).toBe(200);
+    expect(await upper.json()).toMatchObject({ complete: false, totalChunks: 4096, receivedChunks: 1 });
+    for (const count of ["0", "4097", "invalid"]) {
+      const rejection = await put("x".repeat(SYNC_BLOB_CHUNK_MAX_BYTES + 1), count);
+      expect(rejection.status).toBe(400);
+      expect(await rejection.json()).toMatchObject({
+        error: { code: "VALIDATION_ERROR", message: "Invalid totalChunks parameter" },
+      });
+    }
+  });
+
   test("oversized sync blob Content-Length is rejected with Connection: close", async () => {
     const { instance } = startInProcessApp();
     await instance.ready;
@@ -562,5 +582,70 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     expect(((await badPushRes.json()) as { error?: { code?: string } }).error?.code).toBe(
       "VALIDATION_ERROR",
     );
+  });
+
+  test("POST /api/v1/sync/blobs and /push normalize mixed-case SHA-256 digests end-to-end", async () => {
+    const { instance, client } = startInProcessApp();
+    await instance.ready;
+
+    const body = `# Mixed Case HTTP Upload\n${"m".repeat(128)}`;
+    const lowerSha = sha256Hex(body);
+    const mixedSha = lowerSha.slice(0, 32).toUpperCase() + lowerSha.slice(32);
+    const upperSha = lowerSha.toUpperCase();
+    const bytes = new TextEncoder().encode(body);
+    const split = Math.floor(bytes.byteLength / 2);
+
+    const chunk0Res = await instance.app.request(
+      `http://inkade.test/api/v1/sync/blobs/${mixedSha}/chunks/0?totalChunks=2`,
+      {
+        method: "POST",
+        body: bytes.slice(0, split),
+        headers: { "content-type": "application/octet-stream" },
+      },
+    );
+    expect(chunk0Res.status).toBe(200);
+    expect(await chunk0Res.json()).toMatchObject({ sha256: lowerSha, complete: false });
+
+    const chunk1Res = await instance.app.request(
+      `http://inkade.test/api/v1/sync/blobs/${upperSha}/chunks/1?totalChunks=2`,
+      {
+        method: "POST",
+        body: bytes.slice(split),
+        headers: { "content-type": "application/octet-stream" },
+      },
+    );
+    expect(chunk1Res.status).toBe(201);
+    expect(await chunk1Res.json()).toMatchObject({ sha256: lowerSha, complete: true });
+
+    const docId = createClientDeterministicId(ID_PREFIXES.document);
+    const pushRes = await client.sync.push({
+      clientId: "cli_mixed_http",
+      mutations: [
+        {
+          mutationId: "mut_mixed_http_doc",
+          clientId: "cli_mixed_http",
+          clientSeq: 1,
+          partitionKey: `doc:${docId}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: docId,
+            payload: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              title: "Mixed Case HTTP Doc",
+              contentBlobSha256: mixedSha,
+              tags: [],
+              pinned: false,
+            },
+          },
+        },
+      ],
+    });
+    expect(pushRes.results[0]?.status).toBe("applied");
+
+    const saved = await client.documents.get(docId);
+    expect(saved.contentMarkdown).toBe(body);
   });
 });

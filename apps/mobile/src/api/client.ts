@@ -1,7 +1,13 @@
 import { t as inkadeT } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
-import type { SyncEngine } from "@inkade/sync-engine";
-import { router } from "expo-router";
+import type {
+  BlockedMutationDetail,
+  DeadLetterExportPayload,
+  DiscardBlockedMutationOptions,
+  DiscardDeadLetterOptions,
+  DiscardMutationPreview,
+  SyncEngine,
+} from "@inkade/sync-engine";
 import * as Network from "expo-network";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
@@ -79,18 +85,35 @@ export function useInkadeClient(): InkadeClient | null {
   }, [baseUrl, authMode, token, workspaceId]);
 }
 
+let inFlightDefaultPendingRefresh: Promise<number> | null = null;
+
 export async function refreshPendingMutationCount(
   storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
 ): Promise<number> {
-  const stores = await storesProvider();
-  const [mutations, deadLetters] = await Promise.all([
-    stores.outboxStore.listMutations(),
-    stores.outboxStore.listDeadLetters(),
-  ]);
-  const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(mutations, deadLetters);
-  useAppStore.getState().setPendingMutationCount(pendingCount);
-  useAppStore.getState().setDeadLetterMutationCount(deadLetterCount);
-  return pendingCount;
+  const isDefault = storesProvider === getActiveMobileSyncStores;
+  if (isDefault && inFlightDefaultPendingRefresh) {
+    return inFlightDefaultPendingRefresh;
+  }
+  const run = (async (): Promise<number> => {
+    const stores = await storesProvider();
+    const [mutations, deadLetters] = await Promise.all([
+      stores.outboxStore.listMutations(),
+      stores.outboxStore.listDeadLetters(),
+    ]);
+    const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(mutations, deadLetters);
+    useAppStore.getState().setPendingMutationCount(pendingCount);
+    useAppStore.getState().setDeadLetterMutationCount(deadLetterCount);
+    return pendingCount;
+  })();
+  if (!isDefault) return run;
+  let tracked: Promise<number> | null = null;
+  tracked = run.finally(() => {
+    if (inFlightDefaultPendingRefresh === tracked) {
+      inFlightDefaultPendingRefresh = null;
+    }
+  });
+  inFlightDefaultPendingRefresh = tracked;
+  return tracked;
 }
 
 export class DeadLetterEngineUnavailableError extends Error {
@@ -148,8 +171,26 @@ export async function retryMobileDeadLetterMutation(
   return true;
 }
 
+export async function previewMobileDeadLetterDiscard(
+  mutationId: string,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<DiscardMutationPreview | null> {
+  const stores = await storesProvider();
+  const deadLetters = await stores.outboxStore.listDeadLetters();
+  if (!deadLetters.some((d) => d.mutationId === mutationId)) {
+    return null;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  return engine.previewDiscardDeadLetter(mutationId);
+}
+
 export async function discardMobileDeadLetterMutation(
   mutationId: string,
+  options?: DiscardDeadLetterOptions,
   storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
 ): Promise<boolean> {
   const stores = await storesProvider();
@@ -162,16 +203,100 @@ export async function discardMobileDeadLetterMutation(
     stores,
     storesProvider === getActiveMobileSyncStores,
   );
-  await engine.discardDeadLetter(mutationId);
+  await engine.discardDeadLetter(mutationId, options);
   await refreshPendingMutationCount(() => Promise.resolve(stores));
   return true;
 }
 
-/**
- * Signs out of the current mobile server session: performs bounded server-side revocation, clears
- * stored credentials and all user-scoped KV/SQLite/WebView/query caches, resets store state + toast
- * timers, navigates to `/connect`, and shows a strictly honest remote-state message.
- */
+export async function exportMobileDeadLetterPayload(
+  mutationId: string,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<DeadLetterExportPayload | null> {
+  const stores = await storesProvider();
+  const deadLetters = await stores.outboxStore.listDeadLetters();
+  if (!deadLetters.some((d) => d.mutationId === mutationId)) {
+    return null;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  return engine.exportDeadLetterPayload(mutationId);
+}
+
+export async function listMobileBlockedMutationDetails(
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<BlockedMutationDetail[]> {
+  const stores = await storesProvider();
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  return engine.listBlockedMutationDetails();
+}
+
+export async function previewMobileBlockedDiscard(
+  mutationId: string,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<DiscardMutationPreview | null> {
+  const stores = await storesProvider();
+  const mutations = await stores.outboxStore.listMutations();
+  if (!mutations.some((m) => m.mutationId === mutationId && m.status === "blocked_by_dependency")) {
+    return null;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  return engine.previewDiscardBlockedMutation(mutationId);
+}
+
+export async function discardMobileBlockedMutation(
+  mutationId: string,
+  options?: DiscardBlockedMutationOptions,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<boolean> {
+  const stores = await storesProvider();
+  const mutations = await stores.outboxStore.listMutations();
+  if (!mutations.some((m) => m.mutationId === mutationId && m.status === "blocked_by_dependency")) {
+    return false;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  await engine.discardBlockedMutation(mutationId, options);
+  await refreshPendingMutationCount(() => Promise.resolve(stores));
+  return true;
+}
+
+export async function retryMobileBlockedMutation(
+  mutationId: string,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<boolean> {
+  const stores = await storesProvider();
+  const mutations = await stores.outboxStore.listMutations();
+  if (!mutations.some((m) => m.mutationId === mutationId && m.status === "blocked_by_dependency")) {
+    return false;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  await engine.retryBlockedMutation(mutationId);
+  await refreshPendingMutationCount(() => Promise.resolve(stores));
+
+  const { connection, isOnline } = useAppStore.getState();
+  if (connection.status === "connected" && isOnline) {
+    void flushOfflineQueueNow(false);
+  }
+  return true;
+}
+
 function resolveSignOutToastTone(outcome: SignOutOutcome): "error" | "success" | "warning" {
   if (!outcome.localCleared && outcome.remoteStatus !== "blocked_unsynced") {
     return "error";
@@ -179,8 +304,9 @@ function resolveSignOutToastTone(outcome: SignOutOutcome): "error" | "success" |
   return outcome.remoteStatus === "revoked" ? "success" : "warning";
 }
 
-async function signOutMobileSession(
-  onSignedOut: () => void = () => router.replace("/connect"),
+/** Blocked sign-out keeps local work and offers to flush; only local clearance invokes the caller. */
+export async function requestInteractiveMobileSignOut(
+  onSignedOut: () => void,
   options?: SignOutMobileSessionOptions,
 ): Promise<SignOutOutcome> {
   const outcome = await executeSignOutMobileSession(onSignedOut, options);
@@ -200,18 +326,6 @@ async function signOutMobileSession(
     6_000,
   );
   return outcome;
-}
-
-/**
- * Interactive sign-out shared by Settings and shell flows. When unsynced local work blocks the
- * exit, nothing is cleared; a warning toast offers one-tap queue flush and callers may present a
- * `ConfirmActionSheet` to force-discard and sign out anyway.
- */
-export async function requestInteractiveMobileSignOut(
-  onSignedOut?: () => void,
-  options?: SignOutMobileSessionOptions,
-): Promise<SignOutOutcome> {
-  return signOutMobileSession(onSignedOut, options);
 }
 
 /**
@@ -236,21 +350,26 @@ export function useOfflineSyncController(): void {
   }, [online]);
 
   useEffect(() => {
+    if (!client) return;
     void refreshPendingMutationCount().catch((err) => {
       console.warn("[mobile-offline] failed to refresh pending mutation count", err);
     });
-  }, []);
+  }, [client]);
 
   useEffect(() => {
     if (online && client) {
-      void flushOfflineQueueNow(true);
+      void flushOfflineQueueNow(true).catch((err) => {
+        console.warn("[mobile-offline] failed to flush offline queue", err);
+      });
     }
   }, [online, client]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active" && clientRef.current) {
-        void flushOfflineQueueNow(true);
+        void flushOfflineQueueNow(true).catch((err) => {
+          console.warn("[mobile-offline] failed to flush offline queue on resume", err);
+        });
       } else if (nextState === "background" || nextState === "inactive") {
         void getMobileDraftSafetyController().handlePlatformSuspend(
           nextState === "background" ? "app_background" : "app_inactive",

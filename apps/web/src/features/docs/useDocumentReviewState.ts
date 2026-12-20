@@ -1,6 +1,7 @@
 import type { AuditBatchId, BatchRollbackConflict, EntityCommentId } from "@inkade/core";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
+import { stampDocumentConflictToken } from "./document-session-conflict.ts";
 import type { DocumentConflictState } from "./useDocumentDetailMutations.ts";
 
 export function useDocumentReviewState() {
@@ -16,12 +17,14 @@ export function useDocumentReviewState() {
   const setConflict = useCallback<React.Dispatch<React.SetStateAction<DocumentConflictState | null>>>(
     (next) => {
       if (typeof next !== "function") {
-        conflictRef.current = next;
-        setConflictState(next);
+        const stamped = next ? stampDocumentConflictToken(next, conflictRef.current) : null;
+        conflictRef.current = stamped;
+        setConflictState(stamped);
         return;
       }
       setConflictState((prev) => {
-        const resolved = next(prev);
+        const raw = next(prev);
+        const resolved = raw ? stampDocumentConflictToken(raw, prev) : null;
         conflictRef.current = resolved;
         return resolved;
       });

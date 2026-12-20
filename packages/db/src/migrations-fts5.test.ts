@@ -348,7 +348,12 @@ describe("V2 Single-Baseline Schema, CJK FTS5, & Entity Scope Pushdown", () => {
       expect(resolvedRows).toHaveLength(1);
       expect(resolvedRows[0]?.version).toBe(2);
 
-      // Cleanup helpers clear both search_fts and search_index
+      // Cleanup helpers clear both search_fts and search_index via search_fts_rowid_map (zero unindexed FTS delete scans)
+      const mapBeforeDelete = sqlite
+        .query<{ cnt: number }, []>("SELECT COUNT(*) AS cnt FROM search_fts_rowid_map")
+        .get()?.cnt;
+      expect(mapBeforeDelete).toBe(2);
+
       deleteEntitySearchIndexSync(sqlite, "document", "doc_body");
       deleteSearchIndexByPrefixSync(sqlite, "doc:doc_title");
       expect(sqlite.query<{ cnt: number }, []>("SELECT COUNT(*) AS cnt FROM search_fts").get()?.cnt).toBe(
@@ -357,7 +362,299 @@ describe("V2 Single-Baseline Schema, CJK FTS5, & Entity Scope Pushdown", () => {
       expect(
         sqlite.query<{ cnt: number }, []>("SELECT COUNT(*) AS cnt FROM search_index").get()?.cnt,
       ).toBe(0);
+      expect(
+        sqlite.query<{ cnt: number }, []>("SELECT COUNT(*) AS cnt FROM search_fts_rowid_map").get()?.cnt,
+      ).toBe(0);
 
+      bundle.sqlite.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("R7 deletes search_fts strictly via search_fts_rowid_map rowid and #16 returns bounded tail snippets on 2 MiB docs", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-fts-16-"));
+    try {
+      const bundle = createSqliteDatabase(join(dir, "fts16.db"), { useInlineMigrations: true });
+      const { sqlite, db } = bundle;
+      const { createInkadeDbKernel } = await import("./repositories/sqlite/index.ts");
+      const kernel = createInkadeDbKernel(sqlite, db);
+      const wsId = asWorkspaceId("ws_fts16");
+      const spcId = asSpaceId("spc_fts16");
+      const now = "2026-12-20T00:00:00.000Z";
+
+      sqlite.exec(`
+        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
+          VALUES ('${wsId}', 'ws-fts16', 'FTS16 WS', 'usr_1', '${now}', '${now}');
+        INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
+          VALUES ('${spcId}', '${wsId}', 'spc-fts16', 'Space 16', 0, '${now}', '${now}');
+        INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+          VALUES ('${wsId}', 'document', 'Document', 'Documents', '${now}', '${now}');
+        INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+          VALUES
+            ('doc_every', 'document', '${wsId}', '${spcId}', 'Every Line 2MB', 'user', 'owner_authored', '${now}', '${now}'),
+            ('doc_tail', 'document', '${wsId}', '${spcId}', 'Tail Line 2MB', 'user', 'owner_authored', '${now}', '${now}'),
+            ('doc_nospace', 'document', '${wsId}', '${spcId}', 'NoSpace 2MB', 'user', 'owner_authored', '${now}', '${now}');
+        INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+          VALUES
+            ('doc_every', '${wsId}', '${spcId}', 'article', 'Every Line 2MB', 'every-2mb', 'user', 'owner_authored', '${now}', '${now}'),
+            ('doc_tail', '${wsId}', '${spcId}', 'article', 'Tail Line 2MB', 'tail-2mb', 'user', 'owner_authored', '${now}', '${now}'),
+            ('doc_nospace', '${wsId}', '${spcId}', 'article', 'NoSpace 2MB', 'nospace-2mb', 'user', 'owner_authored', '${now}', '${now}');
+      `);
+
+      const everyLineBody = Array.from(
+        { length: 16_384 },
+        (_, i) => `frequentneedle filler ${String(i).padStart(5, "0")} ${"x".repeat(99)}\n`,
+      ).join("");
+      const tailLineBody = `${Array.from(
+        { length: 16_383 },
+        (_, i) => `ordinaryfiller item ${String(i).padStart(5, "0")} ${"y".repeat(101)}\n`,
+      ).join("")}tailonlyuniquetoken endmarker ${"z".repeat(97)}\n`;
+      const noSpaceBody = "q".repeat(2_097_152);
+
+      for (const [id, title, body] of [
+        ["doc_every", "Every Line 2MB", everyLineBody],
+        ["doc_tail", "Tail Line 2MB", tailLineBody],
+        ["doc_nospace", "NoSpace 2MB", noSpaceBody],
+      ] as const) {
+        upsertSearchIndexAndFtsSync(sqlite, {
+          entityKey: `doc:${id}`,
+          workspaceId: wsId,
+          entityType: "document",
+          entitySubtype: "article",
+          entityId: id,
+          scopeRootId: id,
+          spaceId: spcId,
+          trustTier: "owner_authored",
+          updatedAt: now,
+          title,
+          body,
+        });
+      }
+
+      const eqpStmt = sqlite.prepare<{ detail: string }, [number]>(
+        "EXPLAIN QUERY PLAN DELETE FROM search_fts WHERE rowid = ?",
+      );
+      const eqp = eqpStmt.all(1);
+      eqpStmt.finalize();
+      expect(eqp.some((row) => row.detail.includes("INDEX 0:="))).toBe(true);
+
+      const t0 = performance.now();
+      const freqHits = await kernel.searchRag.searchFts(wsId, "frequentneedle", { limit: 10 });
+      const freqMs = performance.now() - t0;
+      expect(freqHits.map((h) => h.entityId)).toEqual(["doc_every"]);
+      expect(freqHits[0]!.snippet.length).toBeLessThanOrEqual(400);
+      expect(freqHits[0]!.snippet.toLowerCase()).toContain("frequentneedle");
+      expect(freqMs).toBeLessThan(500);
+
+      const tailHits = await kernel.searchRag.searchFts(wsId, "tailonlyuniquetoken", { limit: 10 });
+      expect(tailHits.map((h) => h.entityId)).toEqual(["doc_tail"]);
+      expect(tailHits[0]!.snippet.length).toBeLessThanOrEqual(400);
+      expect(tailHits[0]!.snippet).toContain("tailonlyuniquetoken");
+
+      const t1 = performance.now();
+      const nsHits = await kernel.searchRag.searchFts(wsId, "q".repeat(500), { limit: 10 });
+      const nsMs = performance.now() - t1;
+      expect(nsHits.map((h) => h.entityId)).toEqual(["doc_nospace"]);
+      expect(nsHits[0]!.snippet.length).toBeLessThanOrEqual(400);
+      expect(nsMs).toBeLessThan(500);
+
+      // Delete by rowid removes map + FTS row cleanly
+      await kernel.searchRag.deleteSearchIndexByScopeRoot("doc_every");
+      expect(await kernel.searchRag.searchFts(wsId, "frequentneedle")).toHaveLength(0);
+      bundle.sqlite.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("FTS snippet fast head window falls back cleanly across 65,536 boundary and preserves true trailing ellipsis", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-fts-boundary-"));
+    try {
+      const bundle = createSqliteDatabase(join(dir, "boundary.db"), { useInlineMigrations: true });
+      const { sqlite, db } = bundle;
+      const { createInkadeDbKernel } = await import("./repositories/sqlite/index.ts");
+      const kernel = createInkadeDbKernel(sqlite, db);
+      const wsId = asWorkspaceId("ws_fts_bound");
+      const spcId = asSpaceId("spc_fts_bound");
+      const now = "2026-12-20T00:00:00.000Z";
+
+      sqlite.exec(`
+        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
+          VALUES ('${wsId}', 'ws-fts-bound', 'FTS Bound WS', 'usr_1', '${now}', '${now}');
+        INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
+          VALUES ('${spcId}', '${wsId}', 'spc-fts-bound', 'Space Bound', 0, '${now}', '${now}');
+        INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+          VALUES ('${wsId}', 'document', 'Document', 'Documents', '${now}', '${now}');
+        INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+          VALUES ('doc_bound', 'document', '${wsId}', '${spcId}', 'Boundary 64K', 'user', 'owner_authored', '${now}', '${now}');
+        INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+          VALUES ('doc_bound', '${wsId}', '${spcId}', 'article', 'Boundary 64K', 'boundary-64k', 'user', 'owner_authored', '${now}', '${now}');
+      `);
+
+      const headToken = "earlyheadneedle";
+      const boundaryToken = "edge64ktoken";
+      const pastBoundaryMarker = "AFTER64KTAIL";
+      const headPad = "a".repeat(120);
+      const midPad = "b".repeat(65_500 - headPad.length - headToken.length - 3);
+      const tailPad = "c".repeat(10_000);
+      const body = `${headPad} ${headToken} ${midPad} ${boundaryToken} ${pastBoundaryMarker} ${tailPad}`;
+
+      upsertSearchIndexAndFtsSync(sqlite, {
+        entityKey: "doc:doc_bound",
+        workspaceId: wsId,
+        entityType: "document",
+        entitySubtype: "article",
+        entityId: "doc_bound",
+        scopeRootId: "doc_bound",
+        spaceId: spcId,
+        trustTier: "owner_authored",
+        updatedAt: now,
+        title: "Boundary 64K",
+        body,
+      });
+
+      const edgeHits = await kernel.searchRag.searchFts(wsId, boundaryToken, { limit: 5 });
+      expect(edgeHits).toHaveLength(1);
+      expect(edgeHits[0]!.snippet).toContain(boundaryToken);
+      expect(edgeHits[0]!.snippet).toContain(pastBoundaryMarker);
+      expect(edgeHits[0]!.snippet.startsWith("…")).toBe(true);
+      expect(edgeHits[0]!.snippet.endsWith("…")).toBe(true);
+
+      const earlyHits = await kernel.searchRag.searchFts(wsId, headToken, { limit: 5 });
+      expect(earlyHits).toHaveLength(1);
+      expect(earlyHits[0]!.snippet).toContain(headToken);
+      expect(earlyHits[0]!.snippet.endsWith("…")).toBe(true);
+      bundle.sqlite.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("deleteWorkspace clears search_fts, search_fts_rowid_map, and search_index via workspace_id index without full-table FTS scans", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-fts-ws-del-"));
+    try {
+      const bundle = createSqliteDatabase(join(dir, "wsdel.db"), { useInlineMigrations: true });
+      const { sqlite, db } = bundle;
+      const { createInkadeDbKernel } = await import("./repositories/sqlite/index.ts");
+      const kernel = createInkadeDbKernel(sqlite, db);
+      const now = "2026-12-20T00:00:00.000Z";
+      const wsDel = asWorkspaceId("ws_del_fts");
+      const wsKeep = asWorkspaceId("ws_keep_fts");
+      const spcDel = asSpaceId("spc_del_fts");
+      const spcKeep = asSpaceId("spc_keep_fts");
+
+      sqlite.exec(`
+        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
+          VALUES
+            ('${wsDel}', 'ws-del-fts', 'Delete WS', 'usr_1', '${now}', '${now}'),
+            ('${wsKeep}', 'ws-keep-fts', 'Keep WS', 'usr_1', '${now}', '${now}');
+        INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
+          VALUES
+            ('${spcDel}', '${wsDel}', 'spc-del', 'Del Space', 0, '${now}', '${now}'),
+            ('${spcKeep}', '${wsKeep}', 'spc-keep', 'Keep Space', 0, '${now}', '${now}');
+        INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+          VALUES
+            ('${wsDel}', 'document', 'Document', 'Documents', '${now}', '${now}'),
+            ('${wsKeep}', 'document', 'Document', 'Documents', '${now}', '${now}');
+        INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+          VALUES
+            ('doc_del_1', 'document', '${wsDel}', '${spcDel}', 'Del Doc', 'user', 'owner_authored', '${now}', '${now}'),
+            ('doc_keep_1', 'document', '${wsKeep}', '${spcKeep}', 'Keep Doc', 'user', 'owner_authored', '${now}', '${now}');
+        INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+          VALUES
+            ('doc_del_1', '${wsDel}', '${spcDel}', 'article', 'Del Doc', 'del-doc', 'user', 'owner_authored', '${now}', '${now}'),
+            ('doc_keep_1', '${wsKeep}', '${spcKeep}', 'article', 'Keep Doc', 'keep-doc', 'user', 'owner_authored', '${now}', '${now}');
+      `);
+
+      upsertSearchIndexAndFtsSync(sqlite, {
+        entityKey: "doc:doc_del_1",
+        workspaceId: wsDel,
+        entityType: "document",
+        entitySubtype: "article",
+        entityId: "doc_del_1",
+        scopeRootId: "doc_del_1",
+        spaceId: spcDel,
+        trustTier: "owner_authored",
+        updatedAt: now,
+        title: "Delete Me",
+        body: "to be purged",
+      });
+      upsertSearchIndexAndFtsSync(sqlite, {
+        entityKey: "doc:doc_keep_1",
+        workspaceId: wsKeep,
+        entityType: "document",
+        entitySubtype: "article",
+        entityId: "doc_keep_1",
+        scopeRootId: "doc_keep_1",
+        spaceId: spcKeep,
+        trustTier: "owner_authored",
+        updatedAt: now,
+        title: "Keep Me",
+        body: "still present",
+      });
+
+      const cols = sqlite
+        .query<{ name: string }, []>(`PRAGMA table_info("search_fts_rowid_map")`)
+        .all()
+        .map((c) => c.name);
+      expect(cols).toContain("workspace_id");
+
+      const eqp = sqlite
+        .query<{ detail: string }, [string]>(
+          "EXPLAIN QUERY PLAN SELECT entity_key, fts_rowid FROM search_fts_rowid_map WHERE workspace_id = ?",
+        )
+        .all(wsDel);
+      expect(eqp.some((row) => row.detail.includes("idx_search_fts_rowid_map_workspace"))).toBe(true);
+
+      const executedSql: string[] = [];
+      const origQuery = sqlite.query.bind(sqlite);
+      sqlite.query = (sql: string) => {
+        executedSql.push(sql);
+        return origQuery(sql);
+      };
+      try {
+        await kernel.workspaceAuth.deleteWorkspace(wsDel);
+      } finally {
+        sqlite.query = origQuery;
+      }
+
+      expect(
+        executedSql.some((sql) => /DELETE\s+FROM\s+search_fts\s+WHERE\s+workspace_id/i.test(sql)),
+      ).toBe(false);
+      expect(
+        executedSql.some((sql) => /search_fts_rowid_map\s+WHERE\s+workspace_id/i.test(sql)),
+      ).toBe(true);
+
+      expect(
+        sqlite
+          .query<{ cnt: number }, [string]>("SELECT COUNT(*) AS cnt FROM search_fts WHERE workspace_id = ?")
+          .get(wsDel)?.cnt,
+      ).toBe(0);
+      expect(
+        sqlite
+          .query<{ cnt: number }, [string]>(
+            "SELECT COUNT(*) AS cnt FROM search_fts_rowid_map WHERE entity_key = ?",
+          )
+          .get("doc:doc_del_1")?.cnt,
+      ).toBe(0);
+      expect(
+        sqlite
+          .query<{ cnt: number }, [string]>("SELECT COUNT(*) AS cnt FROM search_index WHERE workspace_id = ?")
+          .get(wsDel)?.cnt,
+      ).toBe(0);
+      expect(
+        sqlite
+          .query<{ cnt: number }, [string]>("SELECT COUNT(*) AS cnt FROM search_fts WHERE workspace_id = ?")
+          .get(wsKeep)?.cnt,
+      ).toBe(1);
+      expect(
+        sqlite
+          .query<{ cnt: number }, [string]>(
+            "SELECT COUNT(*) AS cnt FROM search_fts_rowid_map WHERE entity_key = ?",
+          )
+          .get("doc:doc_keep_1")?.cnt,
+      ).toBe(1);
       bundle.sqlite.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

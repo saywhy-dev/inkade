@@ -11,7 +11,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
 import { InboxIcon } from "@solar-icons/react-native/linear/inbox";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useCallback, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -148,6 +148,7 @@ export function InboxTriageList({
   onShowAll,
   onStartCapture,
 }: InboxTriageListProps): React.ReactElement {
+  const router = useRouter();
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const prefetchDocument = usePrefetchMobileDocument();
@@ -156,7 +157,7 @@ export function InboxTriageList({
   const handleStartCapture = useCallback(() => {
     if (onStartCapture) onStartCapture();
     else router.push("/capture?target=inbox");
-  }, [onStartCapture]);
+  }, [router, onStartCapture]);
 
   const kindLabels = useMemo<Readonly<Record<DocumentKind, string>>>(
     () => ({

@@ -182,22 +182,18 @@ export async function executeTransactionalOrphanCleanup(
 
   const reclaimed =
     candidateIds.length === 0
-      ? []
+      ? { reclaimed: [], releasableStorageKeys: [], freedBytes: 0 }
       : await ctx.kernel.tx.runInTx(() =>
           ctx.kernel.blob.reclaimOrphanCandidates(principal.workspaceId, nowIso, candidateIds),
         );
 
   const deletedIds: AttachmentId[] = [];
-  const reclaimedAttachments = reclaimed.reclaimed ?? reclaimed;
-  for (const attachment of reclaimedAttachments) {
+  for (const attachment of reclaimed.reclaimed) {
     await ctx.kernel.searchRag.deleteFtsByEntityKeyPrefix(`att:${attachment.id}:`);
     deletedIds.push(attachment.id);
   }
-  // A content-addressed key may back several tombstoned rows: charge bytes once per unique key.
-  const reclaimedStorageKeys = reclaimed.releasableStorageKeys ??
-    [...new Set(reclaimedAttachments.map((row) => row.storageKey))];
-  const freedBytes = reclaimed.freedBytes ??
-    reclaimedAttachments.reduce((sum, row) => sum + row.byteSize, 0);
+  const reclaimedStorageKeys = reclaimed.releasableStorageKeys;
+  const freedBytes = reclaimed.freedBytes;
 
   if (reclaimedStorageKeys.length > 0) {
     const postCommit = execCtx?.postCommit;

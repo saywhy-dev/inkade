@@ -6,6 +6,7 @@ import type {
   ImportCommitInput,
   ImportConflictPolicy,
   ImportFormat,
+  ImportManifestDiagnostic,
   Space,
   SpaceId,
 } from "@inkade/core";
@@ -58,6 +59,9 @@ export interface ImportCommitContext {
   readonly outlineNodeIdBySourceId: Map<string, string>;
   /** Original exported space id -> reused/remapped space id in this workspace. */
   readonly importedSpaceIdBySourceId: Map<string, SpaceId>;
+  /** Itemized diagnostics accumulated across parse, space tree, attachment binding, and object links. */
+  readonly manifestDiagnostics: ImportManifestDiagnostic[];
+  readonly warnings: string[];
 }
 
 export function createImportCommitContext(input: {
@@ -101,6 +105,8 @@ export function createImportCommitContext(input: {
     activeTitleSet: new Set(input.existingDocs.map((d) => d.title.trim().toLowerCase())),
     outlineNodeIdBySourceId: new Map(),
     importedSpaceIdBySourceId: new Map(),
+    manifestDiagnostics: [...(input.bundle.manifestDiagnostics ?? [])],
+    warnings: [...input.bundle.warnings],
   };
 }
 

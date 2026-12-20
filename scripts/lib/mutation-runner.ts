@@ -3,6 +3,10 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { REPO_ROOT, runCommandStep, runParallelSteps } from "./exec-parallel.ts";
+import {
+  auditMutationTargetCoverage,
+  normalizeMutationRelPath,
+} from "./mutation-target-coverage.ts";
 
 export type MutationTargetTier = "core" | "advisory";
 export type ZeroMutantContract = "delegation" | "sql-binding";
@@ -221,10 +225,6 @@ const PROTECTED_MUTATION_PREFIXES = [
 
 const MUTATION_SOURCE_RE = /\.[cm]?tsx?$/;
 const MUTATION_NON_SOURCE_RE = /\.(?:test|spec)\.[cm]?tsx?$|\.d\.[cm]?ts$/;
-
-function normalizeMutationRelPath(relPath: string): string {
-  return relPath.replace(/\\/g, "/").replace(/^\.\//, "");
-}
 
 /**
  * The only legacy retired mutation targets allowed to stay unmapped: V3.4a/V3.4b physical
@@ -754,29 +754,6 @@ export interface MutationAuditOptions {
   readonly repoRoot?: string | undefined;
 }
 
-function isTypeOnlyImport(stmt: ts.ImportDeclaration): boolean {
-  const c = stmt.importClause;
-  if (!c) return false;
-  if (c.isTypeOnly) return true;
-  return !c.name && !!c.namedBindings && ts.isNamedImports(c.namedBindings) &&
-    c.namedBindings.elements.length > 0 && c.namedBindings.elements.every((el) => el.isTypeOnly);
-}
-
-/**
- * Option (a): a changed protected source may only skip `--mutate` when it is retired or an
- * on-disk pure re-export/type barrel with zero AST mutants and no executable statements (DEF-04).
- */
-function isOnDiskZeroMutantBarrel(baseRepoRoot: string, relFile: string): boolean {
-  const absPath = resolve(baseRepoRoot, relFile);
-  if (!existsSync(absPath)) return false;
-  const sourceText = readFileSync(absPath, "utf8");
-  if (collectAstMutants(relFile, sourceText, 1).length !== 0) return false;
-  const extKind: Readonly<Record<string, ts.ScriptKind>> = { ".tsx": ts.ScriptKind.TSX, ".jsx": ts.ScriptKind.JSX, ".js": ts.ScriptKind.JS, ".mjs": ts.ScriptKind.JS, ".cjs": ts.ScriptKind.JS };
-  const kind = extKind[relFile.slice(relFile.lastIndexOf("."))] ?? ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(relFile, sourceText, ts.ScriptTarget.Latest, true, kind);
-  return sf.statements.every((s) => (ts.isExportDeclaration(s) && s.moduleSpecifier !== undefined) || ts.isTypeAliasDeclaration(s) || ts.isInterfaceDeclaration(s) || (ts.isImportDeclaration(s) && isTypeOnlyImport(s)) || ts.isEmptyStatement(s));
-}
-
 function validateRetiredTargets(params: {
   readonly configuredTargets: readonly MutationTargetConfig[];
   readonly baseRepoRoot: string;
@@ -861,22 +838,16 @@ export async function runMutationAudit(
   const filterSet = requestedFiles ? new Set(requestedFiles) : null;
 
   if (requestedFiles && requestedFiles.length > 0) {
-    const activeTargetFiles = new Set(
-      configuredTargets.filter((t) => !t.retired).map((t) => normalizeMutationRelPath(t.file)),
-    );
-    const retiredTargetFiles = new Set(
-      configuredTargets.filter((t) => t.retired === true).map((t) => normalizeMutationRelPath(t.file)),
-    );
-    const unprotectedMisses = requestedFiles.filter(
-      (file) =>
-        isProtectedMutationSource(file) &&
-        !activeTargetFiles.has(file) &&
-        !retiredTargetFiles.has(file) &&
-        !isOnDiskZeroMutantBarrel(baseRepoRoot, file),
-    );
-    if (unprotectedMisses.length > 0) {
+    const coverage = auditMutationTargetCoverage({
+      mutateFiles: requestedFiles,
+      targets: configuredTargets,
+      repoRoot: baseRepoRoot,
+      isProtected: isProtectedMutationSource,
+      collectMutantCount: (relFile, sourceText) => collectAstMutants(relFile, sourceText, 1).length,
+    });
+    if (!coverage.passed) {
       console.error(
-        `[mutation] FAIL: ${unprotectedMisses.length} changed protected source file(s) have no configured mutant target: ${unprotectedMisses.join(", ")}`,
+        `[mutation] FAIL: ${coverage.unprotected.length} changed protected source file(s) have no configured mutant target: ${coverage.unprotected.join(", ")}`,
       );
       console.error(
         "[mutation] Add the file to DEFAULT_MUTATION_TARGETS (with its test files and an honest minKillRatePct) instead of relying on an empty mutation run.",
@@ -884,7 +855,7 @@ export async function runMutationAudit(
       return {
         summaries: [],
         passed: false,
-        failure: { reason: "unmatched-protected-sources", files: unprotectedMisses },
+        failure: { reason: "unmatched-protected-sources", files: coverage.unprotected },
       };
     }
   }
@@ -969,23 +940,43 @@ export async function runMutationAudit(
   return { summaries, passed: allPassed };
 }
 
-export function parseMutationCli(argv: readonly string[]): {
+export function parseMutationCli(argv: readonly string[]): { readonly error: string } | {
   readonly mutateFiles: string[];
   readonly thresholdOverride?: number | undefined;
+  readonly auditTargetCoverage: boolean;
+  readonly auditAllProtected: boolean;
+  readonly json: boolean;
 } {
   const mutateFiles: string[] = [];
   let thresholdOverride: number | undefined;
+  let auditTargetCoverage = false;
+  let auditAllProtected = false;
+  let json = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
-    if (arg === "--mutate" && argv[i + 1]) {
-      mutateFiles.push(...argv[++i]!.split(",").map((s) => s.trim()).filter(Boolean));
-    } else if (arg.startsWith("--mutate=")) {
-      mutateFiles.push(...arg.slice(9).split(",").map((s) => s.trim()).filter(Boolean));
+    if (arg === "--mutate" || arg.startsWith("--mutate=")) {
+      const list = arg === "--mutate" ? argv[++i] : arg.slice(9);
+      const files = list?.split(",").map((s) => normalizeMutationRelPath(s.trim())).filter(Boolean);
+      if (!files?.length || files.some((file) =>
+        /^(?:-|[a-zA-Z]:|\/)|(?:^|\/)\.{1,2}(?:\/|$)|\/\//.test(file))) {
+        return { error: "--mutate requires a comma-separated list of repository-relative paths." };
+      }
+      mutateFiles.push(...files);
     } else if (arg === "--threshold" && argv[i + 1]) {
       thresholdOverride = Number(argv[++i]);
     } else if (arg.startsWith("--threshold=")) {
       thresholdOverride = Number(arg.slice(12));
+    } else if (arg === "--audit-target-coverage") {
+      auditTargetCoverage = true;
+    } else if (arg === "--audit-all-protected") {
+      auditAllProtected = true;
+    } else if (arg === "--json") {
+      json = true;
     }
   }
-  return { mutateFiles, thresholdOverride };
+  if ((auditTargetCoverage && !mutateFiles.length) ||
+      (auditAllProtected && (auditTargetCoverage || mutateFiles.length > 0))) {
+    return { error: "Use --audit-target-coverage --mutate <paths> or --audit-all-protected alone." };
+  }
+  return { mutateFiles, thresholdOverride, auditTargetCoverage, auditAllProtected, json };
 }

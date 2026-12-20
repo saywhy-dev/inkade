@@ -408,11 +408,11 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
           freedBytes += tombstoned.byteSize;
         }
       }
-      return Object.assign(reclaimed, {
+      return {
         reclaimed,
         releasableStorageKeys,
         freedBytes,
-      });
+      };
     });
   },
 

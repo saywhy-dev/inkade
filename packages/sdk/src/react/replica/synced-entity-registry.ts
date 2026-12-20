@@ -25,6 +25,8 @@ export interface SyncReplicaHydrationDelta {
   readonly upserts?: readonly EntityRef[] | undefined;
   readonly deletes?: readonly EntityRef[] | undefined;
   readonly reset?: boolean | undefined;
+  readonly replaceKeys?: readonly string[] | undefined;
+  readonly authoritativeReplace?: boolean | undefined;
 }
 
 export interface ResolvedDirtyDelta {
@@ -34,6 +36,8 @@ export interface ResolvedDirtyDelta {
   readonly typeWideDirty: ReadonlySet<OpenEntityType>;
   readonly idsByType: ReadonlyMap<OpenEntityType, ReadonlySet<string>>;
   readonly deletedIdsByType: ReadonlyMap<OpenEntityType, ReadonlySet<string>>;
+  readonly replaceKeys: ReadonlySet<string>;
+  readonly authoritativeReplace: boolean;
   readonly documentIds: ReadonlySet<DocumentId>;
   readonly deletedDocumentIds: ReadonlySet<DocumentId>;
   readonly deletedSpaceIds: ReadonlySet<string>;
@@ -620,6 +624,8 @@ export async function resolveDirtyDelta(params: {
     typeWideDirty: acc.typeWideDirty,
     idsByType: acc.idsByType,
     deletedIdsByType: acc.deletedIdsByType,
+    replaceKeys: delta.replaceKeys ? new Set(delta.replaceKeys) : new Set<string>(),
+    authoritativeReplace: delta.authoritativeReplace === true,
     documentIds: acc.documentIds,
     deletedDocumentIds: acc.deletedDocumentIds,
     deletedSpaceIds: acc.deletedSpaceIds,

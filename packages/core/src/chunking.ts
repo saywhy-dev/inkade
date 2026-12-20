@@ -183,6 +183,80 @@ export function cleanDisplaySnippet(
   return trimReadableExcerpt(text, maxLen);
 }
 
+const LARGE_SINGLE_BLOCK_SLICE_CHARS = 65_536;
+const LARGE_SINGLE_BLOCK_MAX_CHARS_PER_TOKEN = 128;
+
+function findBoundedSliceEnd(text: string, start: number, maxSliceChars: number): number {
+  const rawEnd = Math.min(text.length, start + maxSliceChars);
+  if (rawEnd >= text.length) return text.length;
+  let end = rawEnd;
+  const lastCode = text.charCodeAt(end - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    end -= 1;
+  }
+  const searchFloor = Math.max(start + Math.floor(maxSliceChars * 0.85), start + 1);
+  for (let idx = end - 1; idx >= searchFloor; idx -= 1) {
+    const ch = text.charCodeAt(idx);
+    if (ch === 0x20 || ch === 0x0a || ch === 0x09 || ch === 0x0d) {
+      // Split before whitespace so cl100k_base keeps leading-space tokens intact across windows.
+      return idx;
+    }
+  }
+  return end;
+}
+
+function splitTokenWindowSlices(
+  codec: BpeCodecApi,
+  clean: string,
+  safeMax: number,
+  step: number,
+): string[] {
+  const pieces: string[] = [];
+  let carryTokens: number[] = [];
+  let offset = 0;
+  let tailCoveredByLastChunk = false;
+
+  while (offset < clean.length) {
+    const sliceEnd = findBoundedSliceEnd(clean, offset, LARGE_SINGLE_BLOCK_SLICE_CHARS);
+    const windowText = clean.slice(offset, sliceEnd);
+    offset = sliceEnd;
+    const windowTokens = codec.encode(windowText);
+    if (windowTokens.length > 0) {
+      tailCoveredByLastChunk = false;
+    }
+    const combined =
+      carryTokens.length > 0 ? carryTokens.concat(windowTokens) : windowTokens;
+    let cursor = 0;
+    while (cursor + safeMax <= combined.length) {
+      const end = cursor + safeMax;
+      const segment = codec
+        .decode(combined.slice(cursor, end))
+        .replace(/^\uFFFD+|\uFFFD+$/g, "")
+        .trim();
+      if (segment) pieces.push(segment);
+      tailCoveredByLastChunk = end === combined.length;
+      if (offset >= clean.length && end === combined.length) {
+        carryTokens = [];
+        cursor = combined.length;
+        break;
+      }
+      cursor += step;
+    }
+    if (cursor < combined.length) {
+      carryTokens = combined.slice(cursor);
+    }
+  }
+
+  if (!tailCoveredByLastChunk && carryTokens.length > 0) {
+    const tail = codec
+      .decode(carryTokens)
+      .replace(/^\uFFFD+|\uFFFD+$/g, "")
+      .trim();
+    if (tail) pieces.push(tail);
+  }
+  return pieces;
+}
+
 function splitLongTextByTokens(
   text: string,
   maxTokens: number,
@@ -205,14 +279,18 @@ function splitLongTextByTokens(
     return segments;
   }
 
+  const safeMax = Math.max(32, maxTokens);
+  const safeOverlap = Math.min(Math.max(0, overlapTokens), Math.floor(safeMax * 0.4));
+  const step = Math.max(16, safeMax - safeOverlap);
+
+  if (clean.length > LARGE_SINGLE_BLOCK_SLICE_CHARS) {
+    return splitTokenWindowSlices(codec, clean, safeMax, step);
+  }
+
   const tokenIds = codec.encode(clean);
   if (tokenIds.length <= maxTokens) {
     return [clean];
   }
-
-  const safeMax = Math.max(32, maxTokens);
-  const safeOverlap = Math.min(Math.max(0, overlapTokens), Math.floor(safeMax * 0.4));
-  const step = Math.max(16, safeMax - safeOverlap);
 
   const pieces: string[] = [];
   for (let start = 0; start < tokenIds.length; start += step) {
@@ -492,8 +570,13 @@ function packSectionIntoChunks(
     currentTokens = overlapCount;
   };
 
+  const oversizedBlockThreshold = Math.max(
+    LARGE_SINGLE_BLOCK_SLICE_CHARS,
+    bodyBudget * LARGE_SINGLE_BLOCK_MAX_CHARS_PER_TOKEN,
+  );
   for (const block of section.blocks) {
-    const blockTokens = countBpeTokens(block);
+    const definitelyOversized = block.length > oversizedBlockThreshold;
+    const blockTokens = definitelyOversized ? bodyBudget + 1 : countBpeTokens(block);
     if (blockTokens > bodyBudget) {
       if (currentBlocks.length > 0) {
         flushBlocks();

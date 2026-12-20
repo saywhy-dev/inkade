@@ -457,13 +457,9 @@ function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, help
           await trashRestore.mutateAsync({ documentId: fullDoc.id, action: "trash" });
         } catch (trashErr) {
           try {
-            await client.documents.delete(article.id, { hard: true });
+            await trashRestore.mutateAsync({ documentId: article.id, action: "trash" });
           } catch {
-            try {
-              await trashRestore.mutateAsync({ documentId: article.id, action: "trash" });
-            } catch {
-              // Best-effort cleanup; original trash failure still surfaces below.
-            }
+            // Best-effort reversible cleanup; original trash failure still surfaces below.
           }
           if (!syncCtx?.engine) helpers.invalidateAllTriageQueries(fullDoc.id);
           throw trashErr;

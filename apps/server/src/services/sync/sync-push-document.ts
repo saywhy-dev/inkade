@@ -1,21 +1,29 @@
 import {
   asOutlineNodeId,
-  deduplicateTags,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
+  parseDocumentOnceCached,
   sha256Hex,
   type DocumentRecord,
+  type ParsedMarkdownDocument,
   type Space,
 } from "@inkade/core";
+import {
+  assertDocumentFinalStateLimits,
+  assertOutlineNodeLimits,
+} from "@inkade/core/validators";
 import type { SyncClientIdAliasKey } from "@inkade/db";
+import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { syncRenamedDocumentBacklinks } from "../document/backlinks.ts";
 import {
   assertNewInlineTagsAllowed,
   planDocumentCreateWrite,
+  resolveEffectiveDocumentTags,
   validateAndNormalizeDocumentProperties,
 } from "../document/write-validation.ts";
+import { assertMergedOutlineDocumentLimits } from "../outline/types.ts";
 import { assertScope, getAllWorkspaceSpaces, hasScopeAccess } from "../scope-guard.ts";
 import type {
   SyncDocumentOp,
@@ -33,49 +41,13 @@ import {
   handleDocumentRestore,
   handleDocumentTrash,
   resolveSyncActorMeta,
+  validatePreparedOrInlineMarkdown,
   type PreparedStagedBody,
 } from "./sync-push-document-helpers.ts";
 import { handleDocumentUpdateContent } from "./sync-push-document-merge.ts";
+import { assertDailyRedirectTagsAllowed } from "./sync-push-staged-auth.ts";
 
 export type { SyncDocumentOp };
-
-function mergeDailyRedirectTags(
-  principal: Principal,
-  canonicalDoc: DocumentRecord,
-  incomingTags: readonly string[] | undefined,
-  spaces: readonly Space[],
-): string[] | undefined {
-  const existingTagSet = new Set(canonicalDoc.tags);
-  const addedTags = deduplicateTags(incomingTags ?? []).filter((tag) => !existingTagSet.has(tag));
-  if (addedTags.length === 0) return undefined;
-
-  for (const tag of addedTags) {
-    assertScope(
-      principal.scope,
-      "write",
-      {
-        entityType: "document",
-        spaceId: canonicalDoc.spaceId,
-        tags: [tag],
-        trustTier: canonicalDoc.trustTier,
-      },
-      spaces,
-    );
-  }
-  const nextTags = deduplicateTags([...canonicalDoc.tags, ...addedTags]);
-  assertScope(
-    principal.scope,
-    "write",
-    {
-      entityType: "document",
-      spaceId: canonicalDoc.spaceId,
-      tags: nextTags,
-      trustTier: canonicalDoc.trustTier,
-    },
-    spaces,
-  );
-  return nextTags;
-}
 
 async function mergeDailyRedirectProperties(
   deps: SyncPushServiceDeps,
@@ -129,7 +101,11 @@ async function applyDailyRedirectContent(params: {
   readonly spaces: readonly Space[];
   readonly actorType: ReturnType<typeof resolveSyncActorMeta>["actorType"];
   readonly actorId: ReturnType<typeof resolveSyncActorMeta>["actorId"];
-}): Promise<{ readonly nextArticleContent?: string | undefined; readonly outlineNodeCreated: boolean }> {
+}): Promise<{
+  readonly nextArticleContent?: string | undefined;
+  readonly parsedNextArticle?: ParsedMarkdownDocument | undefined;
+  readonly outlineNodeCreated: boolean;
+}> {
   const {
     deps,
     principal,
@@ -145,14 +121,54 @@ async function applyDailyRedirectContent(params: {
     return { outlineNodeCreated: false };
   }
 
+  const parsedIncoming =
+    deps.preparedParsedMarkdown?.markdown === incomingContent
+      ? deps.preparedParsedMarkdown.parsed
+      : undefined;
   assertNewInlineTagsAllowed(
     principal,
     canonicalDoc.spaceId,
     effectiveTags,
     incomingContent,
     spaces,
-    { trustTier: canonicalDoc.trustTier },
+    {
+      trustTier: canonicalDoc.trustTier,
+      ...(parsedIncoming !== undefined ? { parsedInlineTags: parsedIncoming.inlineTags } : {}),
+    },
   );
+
+  let nextArticleContent: string | undefined;
+  let parsedNextArticle: ParsedMarkdownDocument | undefined;
+  if (canonicalDoc.kind !== "outline") {
+    if (canonicalDoc.contentMarkdown.includes(incomingContent)) {
+      return { outlineNodeCreated: false };
+    }
+    nextArticleContent =
+      canonicalDoc.contentMarkdown.trim().length > 0
+        ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
+        : incomingContent;
+    const preparedRedirect = deps.preparedParsedMarkdown?.dailyRedirect;
+    parsedNextArticle =
+      preparedRedirect &&
+      preparedRedirect.canonicalDocumentId === canonicalDoc.id &&
+      preparedRedirect.baseVersion === canonicalDoc.version &&
+      preparedRedirect.nextArticleContent === nextArticleContent
+        ? preparedRedirect.parsedNext
+        : nextArticleContent === incomingContent
+          ? parsedIncoming
+          : undefined;
+    assertDocumentFinalStateLimits(
+      {
+        contentMarkdown: nextArticleContent,
+        tags: resolveEffectiveDocumentTags(
+          effectiveTags,
+          nextArticleContent,
+          parsedNextArticle?.inlineTags,
+        ),
+      },
+      "Daily redirect document contentMarkdown",
+    );
+  }
 
   if (canonicalDoc.kind === "outline") {
     const redirectNodeId = asOutlineNodeId(
@@ -163,6 +179,21 @@ async function applyDailyRedirectContent(params: {
       redirectNodeId,
     );
     if (existingNode) return { outlineNodeCreated: false };
+
+    assertOutlineNodeLimits({ contentMarkdown: incomingContent });
+    const existingNodes = await deps.kernel.proseTree.listOutlineNodes(canonicalDoc.id);
+    assertMergedOutlineDocumentLimits(
+      { kind: "outline", tags: effectiveTags },
+      [
+        ...existingNodes
+          .filter((node) => node.deletedAt === null)
+          .map((node) => ({
+            contentMarkdown: node.contentMarkdown,
+            noteMarkdown: node.noteMarkdown,
+          })),
+        { contentMarkdown: incomingContent },
+      ],
+    );
 
     await deps.kernel.proseTree.ensureOutlineBaselineRevision(canonicalDoc);
     await deps.kernel.proseTree.createOutlineNode(
@@ -177,14 +208,7 @@ async function applyDailyRedirectContent(params: {
     return { outlineNodeCreated: true };
   }
 
-  if (canonicalDoc.contentMarkdown.includes(incomingContent)) {
-    return { outlineNodeCreated: false };
-  }
-  const nextArticleContent =
-    canonicalDoc.contentMarkdown.trim().length > 0
-      ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
-      : incomingContent;
-  return { nextArticleContent, outlineNodeCreated: false };
+  return { nextArticleContent, parsedNextArticle, outlineNodeCreated: false };
 }
 
 async function preserveOfflineDailyPayloadOnRedirect(params: {
@@ -200,23 +224,36 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
   const workspaceId = principal.workspaceId;
   const payload = op.payload;
   const { actorType, actorId } = resolveSyncActorMeta(principal);
-  const incomingContent = consumePreparedOrInlineMarkdown(
-    stagedBody,
-    payload.contentBlobSha256,
-    payload.contentMarkdown,
-  );
   // In an atomic group like [object.upsert(daily, localId), prose.patch(localId)], the sibling
-  // prose.patch supplies the authoritative post-create markdown; appending upsert body here would
-  // bump the canonical doc and cause a self-inflicted conflict against the group's own patch.
+  // prose.patch supplies the authoritative post-create markdown; validate the superseded body
+  // without issuing a consumption receipt or appending it to the canonical doc.
   const bodySupersededBySiblingPatch =
     canonicalDoc.kind !== "outline" &&
     Boolean(
       deps.isDailyRedirectSuperseded?.(op.entityId) ||
         deps.isDailyRedirectSuperseded?.(canonicalDoc.id),
     );
+  const incomingContent = bodySupersededBySiblingPatch
+    ? validatePreparedOrInlineMarkdown(
+        stagedBody,
+        payload.contentBlobSha256,
+        payload.contentMarkdown,
+      )
+    : consumePreparedOrInlineMarkdown(
+        stagedBody,
+        payload.contentBlobSha256,
+        payload.contentMarkdown,
+      );
   const hasIncomingContent = !bodySupersededBySiblingPatch && incomingContent.trim().length > 0;
 
-  const nextTags = mergeDailyRedirectTags(principal, canonicalDoc, payload.tags, spaces);
+  const nextTags = assertDailyRedirectTagsAllowed(
+    principal,
+    canonicalDoc.spaceId,
+    canonicalDoc.tags,
+    payload.tags,
+    canonicalDoc.trustTier,
+    spaces,
+  );
   const nextProperties = await mergeDailyRedirectProperties(
     deps,
     workspaceId,
@@ -224,8 +261,8 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
     payload.properties,
   );
   const adoptedTitle = resolveDailyRedirectTitle(canonicalDoc.title, payload.title, dailyDate);
-  const { nextArticleContent, outlineNodeCreated } = bodySupersededBySiblingPatch
-    ? { nextArticleContent: undefined, outlineNodeCreated: false }
+  const { nextArticleContent, parsedNextArticle, outlineNodeCreated } = bodySupersededBySiblingPatch
+    ? { nextArticleContent: undefined, parsedNextArticle: undefined, outlineNodeCreated: false }
     : await applyDailyRedirectContent({
         deps,
         principal,
@@ -246,6 +283,36 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
     nextProperties !== undefined ||
     nextArticleContent !== undefined;
   if (hasDocUpdate) {
+    const effectiveTagsForLimit = nextTags ?? canonicalDoc.tags;
+    const effectiveContentForLimit = nextArticleContent ?? canonicalDoc.contentMarkdown;
+    assertDocumentFinalStateLimits(
+      {
+        title: adoptedTitle,
+        ...(nextArticleContent !== undefined ? { contentMarkdown: nextArticleContent } : {}),
+        ...(canonicalDoc.kind !== "outline"
+          ? {
+              tags: resolveEffectiveDocumentTags(
+                effectiveTagsForLimit,
+                effectiveContentForLimit,
+                parsedNextArticle?.inlineTags,
+              ),
+            }
+          : { tags: effectiveTagsForLimit }),
+      },
+      "Daily redirect document contentMarkdown",
+    );
+    if (canonicalDoc.kind === "outline" && nextTags !== undefined && !outlineNodeCreated) {
+      const existingNodes = await deps.kernel.proseTree.listOutlineNodes(canonicalDoc.id);
+      assertMergedOutlineDocumentLimits(
+        { kind: "outline", tags: nextTags },
+        existingNodes
+          .filter((node) => node.deletedAt === null)
+          .map((node) => ({
+            contentMarkdown: node.contentMarkdown,
+            noteMarkdown: node.noteMarkdown,
+          })),
+      );
+    }
     effectiveDoc = await deps.kernel.proseTree.updateDocument(
       workspaceId,
       canonicalDoc.id,
@@ -256,7 +323,11 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
         ...(nextArticleContent !== undefined ? { contentMarkdown: nextArticleContent } : {}),
         changeSummary: "offline_daily_redirect",
       },
-      { actorType, actorId },
+      {
+        actorType,
+        actorId,
+        ...(parsedNextArticle !== undefined ? { parsedDocument: parsedNextArticle } : {}),
+      },
     );
     mutated = true;
   } else if (outlineNodeCreated) {
@@ -402,6 +473,10 @@ async function handleDocumentCreate(
     rawContentMarkdown,
   );
   const { actorType, actorId } = resolveSyncActorMeta(principal);
+  const parsedDocument =
+    deps.preparedParsedMarkdown?.markdown === contentMarkdown
+      ? deps.preparedParsedMarkdown.parsed
+      : parseDocumentOnceCached(contentMarkdown);
   const planned = await planDocumentCreateWrite(
     deps.kernel,
     principal,
@@ -416,6 +491,7 @@ async function handleDocumentCreate(
       actorType,
       allSpaces: spaces,
       enforceTrustTierWrite: true,
+      parsedDocument,
     },
   );
   const created = await deps.kernel.proseTree.createDocument(
@@ -434,6 +510,7 @@ async function handleDocumentCreate(
       trustTier: planned.trustTier,
       unreadAgentUpdate: principal.kind === "token",
       changeSummary: "offline_create",
+      parsedDocument,
     },
   );
 
@@ -579,6 +656,25 @@ async function handleDocumentPatchMeta(
     ? { ...(doc.triage ?? {}), ...patch.triagePatch }
     : undefined;
 
+  const effectiveMetaTags = resolveEffectiveDocumentTags(nextTags, doc.contentMarkdown);
+  assertDocumentFinalStateLimits({
+    title: patch.title,
+    tags: effectiveMetaTags,
+    triageNoteMarkdown: nextTriage?.noteMarkdown,
+  });
+  if (doc.kind === "outline") {
+    const existingNodes = await deps.kernel.proseTree.listOutlineNodes(doc.id);
+    assertMergedOutlineDocumentLimits(
+      { kind: "outline", tags: effectiveMetaTags },
+      existingNodes
+        .filter((node) => node.deletedAt === null)
+        .map((node) => ({
+          contentMarkdown: node.contentMarkdown,
+          noteMarkdown: node.noteMarkdown,
+        })),
+    );
+  }
+
   const { actorType, actorId } = resolveSyncActorMeta(principal);
   const updated = await deps.kernel.proseTree.updateDocument(
     workspaceId,
@@ -614,6 +710,7 @@ export async function handleDocumentSyncOp(
   aliasKey: SyncClientIdAliasKey,
   op: SyncDocumentOp,
   stagedBody: PreparedStagedBody,
+  execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   switch (op.op) {
     case "object.upsert":
@@ -625,7 +722,7 @@ export async function handleDocumentSyncOp(
     case "object.lifecycle":
       if (op.transition === "trash") return handleDocumentTrash(deps, principal, op);
       if (op.transition === "restore") return handleDocumentRestore(deps, principal, op);
-      if (op.transition === "hard_delete") return handleDocumentHardDelete(deps, principal, op);
+      if (op.transition === "hard_delete") return handleDocumentHardDelete(deps, principal, op, execCtx);
       throw new InkadeError("VALIDATION_ERROR", `Unsupported document lifecycle transition "${op.transition}"`);
   }
 }

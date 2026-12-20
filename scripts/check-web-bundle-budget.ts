@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { auditSyncWorkerBundles } from "./lib/worker-bundle-audit.ts";
 import {
   ADVISORY_INITIAL_CHUNKS,
   ADVISORY_PRECACHE_PATTERNS,
@@ -343,17 +344,19 @@ export function auditWebBundleBudget(
   checkThresholdMetric("sw.js precache raw size", "B", totalSwPrecacheRawBytes, budget.maxSwPrecacheRawBytes, budget.advisorySwPrecacheRawBytes, warnings, violations);
   checkThresholdMetric("sw.js precache gzip size", "B", totalSwPrecacheGzipBytes, budget.maxSwPrecacheGzipBytes, budget.advisorySwPrecacheGzipBytes, warnings, violations);
 
-  // Guard against uncompiled TypeScript workers inlined as `data:video/mp2t` (blocked by CSP worker-src).
+  // Guard against uncompiled TypeScript workers inlined as `data:video/mp2t` (blocked by CSP worker-src)
+  // and against Zod leaking into lightweight sync/SQLite worker chunks (Wave 0d).
   const assetsDir = join(resolvedDist, "assets");
-  if (existsSync(assetsDir)) {
-    for (const file of readdirSync(assetsDir)) {
-      if (!file.endsWith(".js") && !file.endsWith(".mjs")) continue;
-      const content = readFileSync(join(assetsDir, file), "utf8");
-      if (content.includes("data:video/mp2t;base64,")) {
-        violations.push(
-          `Raw TypeScript asset inlined as data:video/mp2t in assets/${file} (use static \`new Worker(new URL(...))\` so Vite emits a CSP-safe chunk).`,
-        );
-      }
+  const assetFiles = existsSync(assetsDir) ? readdirSync(assetsDir) : [];
+  violations.push(...auditSyncWorkerBundles(resolvedDist, assetFiles));
+  for (const file of assetFiles) {
+    if (!file.endsWith(".js") && !file.endsWith(".mjs")) continue;
+    const absAsset = join(assetsDir, file);
+    const content = readFileSync(absAsset, "utf8");
+    if (content.includes("data:video/mp2t;base64,")) {
+      violations.push(
+        `Raw TypeScript asset inlined as data:video/mp2t in assets/${file} (use static \`new Worker(new URL(...))\` so Vite emits a CSP-safe chunk).`,
+      );
     }
   }
 

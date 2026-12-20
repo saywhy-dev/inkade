@@ -1,5 +1,10 @@
 import { ID_PREFIXES, InkadeError } from "@inkade/core";
+import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import { OutlineBaselineConflictError, assertOutlineBatchBaselines } from "../outline/baseline-conflict.ts";
+import {
+  assertMergedOutlineDocumentLimits,
+  buildNextOutlineNodesForBatch,
+} from "../outline/types.ts";
 import type { Principal } from "../../types.ts";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import {
@@ -100,6 +105,22 @@ async function handleOutlineBatch(
   }
 
   for (const subOp of op.operations) {
+    if (subOp.op === "create" || subOp.op === "update") {
+      assertOutlineNodeLimits({
+        contentMarkdown: subOp.contentMarkdown,
+        noteMarkdown: subOp.noteMarkdown,
+      });
+    }
+  }
+  assertMergedOutlineDocumentLimits(
+    doc,
+    buildNextOutlineNodesForBatch([...nodeMap.values()], op.operations, {
+      skipExistingCreateIds: true,
+      resurrectSubstantiveUpdates: true,
+    }),
+  );
+
+  for (const subOp of op.operations) {
     let opMutated = false;
     switch (subOp.op) {
       case "create":
@@ -134,6 +155,11 @@ async function handleOutlineBatch(
         break;
     }
     if (opMutated) mutatedCount += 1;
+  }
+
+  if (mutatedCount > 0) {
+    const liveNodesAfter = [...nodeMap.values()].filter((node) => node.deletedAt === null);
+    assertMergedOutlineDocumentLimits(doc, liveNodesAfter);
   }
 
   let latestDoc = await deps.kernel.proseTree.getDocumentById(workspaceId, doc.id);
@@ -208,6 +234,24 @@ async function handleDailyAppend(
       mutated: false,
     };
   }
+
+  assertOutlineNodeLimits({
+    contentMarkdown: op.input.contentMarkdown,
+    noteMarkdown: op.input.noteMarkdown,
+  });
+  const existingDailyNodes = await deps.kernel.proseTree.listOutlineNodes(dailyDoc.id);
+  assertMergedOutlineDocumentLimits(dailyDoc, [
+    ...existingDailyNodes
+      .filter((node) => node.deletedAt === null)
+      .map((node) => ({
+        contentMarkdown: node.contentMarkdown,
+        noteMarkdown: node.noteMarkdown,
+      })),
+    {
+      contentMarkdown: op.input.contentMarkdown,
+      noteMarkdown: op.input.noteMarkdown,
+    },
+  ]);
 
   await deps.kernel.proseTree.ensureOutlineBaselineRevision(dailyDoc);
   const { actorType, actorId } = resolveSyncActorMeta(principal);

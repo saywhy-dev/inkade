@@ -40,15 +40,37 @@ function toSqlBindings(params: readonly unknown[]): SQLQueryBindings[] {
 export function createInMemorySqliteDatabaseHarness(): InMemorySqliteDatabaseHarness {
   const db = new Database(":memory:");
   let closed = false;
-  let txTail: Promise<void> = Promise.resolve();
-  const runSerializedTx = async <T>(fn: () => Promise<T> | T): Promise<T> => {
-    const prev = txTail;
+  let queueTail: Promise<void> = Promise.resolve();
+  const enqueue = async <T>(fn: () => Promise<T> | T): Promise<T> => {
+    const prev = queueTail;
     let release!: () => void;
-    txTail = new Promise<void>((resolve) => {
+    queueTail = new Promise<void>((resolve) => {
       release = resolve;
     });
     await prev;
     try {
+      return await fn();
+    } finally {
+      release();
+    }
+  };
+  const rawTxExecutor: SqliteExecutor = {
+    exec: (sql) => {
+      db.exec(sql);
+    },
+    run: (sql, params = []) => {
+      const res = db.query(sql).run(...toSqlBindings(params));
+      return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
+    },
+    get: <T = Record<string, unknown>>(sql: string, params: readonly unknown[] = []) => {
+      const row = db.query<T, SQLQueryBindings[]>(sql).get(...toSqlBindings(params));
+      return row ?? null;
+    },
+    all: <T = Record<string, unknown>>(sql: string, params: readonly unknown[] = []) =>
+      db.query<T, SQLQueryBindings[]>(sql).all(...toSqlBindings(params)),
+  };
+  const runSerializedTx = <T>(fn: () => Promise<T> | T): Promise<T> =>
+    enqueue(async () => {
       db.exec("BEGIN IMMEDIATE");
       try {
         const result = await fn();
@@ -63,26 +85,16 @@ export function createInMemorySqliteDatabaseHarness(): InMemorySqliteDatabaseHar
         }
         throw err;
       }
-    } finally {
-      release();
-    }
-  };
+    });
   const executor: SqliteExecutor = {
-    exec: (sql) => {
-      db.exec(sql);
-    },
-    run: (sql, params = []) => {
-      const res = db.query(sql).run(...toSqlBindings(params));
-      return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
-    },
-    get: <T = Record<string, unknown>>(sql: string, params: readonly unknown[] = []) => {
-      const row = db.query<T, SQLQueryBindings[]>(sql).get(...toSqlBindings(params));
-      return row ?? null;
-    },
+    exec: (sql) => enqueue(() => rawTxExecutor.exec(sql)),
+    run: (sql, params = []) => enqueue(() => rawTxExecutor.run(sql, params)),
+    get: <T = Record<string, unknown>>(sql: string, params: readonly unknown[] = []) =>
+      enqueue(() => rawTxExecutor.get<T>(sql, params)),
     all: <T = Record<string, unknown>>(sql: string, params: readonly unknown[] = []) =>
-      db.query<T, SQLQueryBindings[]>(sql).all(...toSqlBindings(params)),
+      enqueue(() => rawTxExecutor.all<T>(sql, params)),
     transaction: <T>(fn: (tx: SqliteExecutor) => Promise<T> | T): Promise<T> =>
-      runSerializedTx(() => fn(executor)),
+      runSerializedTx(() => fn(rawTxExecutor)),
   };
   return {
     db,

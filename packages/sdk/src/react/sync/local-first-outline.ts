@@ -4,12 +4,18 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   markdownToPlainText,
+  outlineBaselineFromNode,
+  OUTLINE_BATCH_MAX_OPS,
+  OUTLINE_CONCURRENT_FIELDS,
+  withOutlineBatchBaselines,
   type DocumentId,
+  type OutlineBatchOp,
   type DocumentRecord,
   type OutlineNode,
   type OutlineNodeId,
   type SyncOutlineBatchOperation,
-} from "@inkade/core";import type { EntityDeleteRef, StoredSyncEntity } from "@inkade/sync-engine";
+} from "@inkade/core";
+import type { EntityDeleteRef, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
@@ -22,10 +28,6 @@ import {
   readReplicaOutlineNodes,
 } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
-import {
-  outlineBaselineFromNode,
-  withOutlineBatchBaselines,
-} from "@inkade/core";
 import {
   collectSubtreeNodeIds,
   compareOrderKeyAndId,
@@ -43,14 +45,15 @@ export interface LocalFirstOutlineBatchResult {
   readonly documentId: DocumentId;
   readonly nodes: readonly OutlineNode[];
   readonly tempIdMap: Readonly<Record<string, OutlineNodeId>>;
-  readonly mutationId: string | null;
+  /** In send order; locally saved, not an application receipt. Empty on the direct REST path. */
+  readonly mutationIds: readonly string[];
 }
 
 export interface OutlineBatchDraftState {
   readonly documentId: DocumentId;
   readonly nowIso: string;
   readonly nodesById: Map<OutlineNodeId, OutlineNode>;
-  readonly baselineById: Map<OutlineNodeId, OutlineNode>;
+  readonly baselineById: ReadonlyMap<OutlineNodeId, OutlineNode>;
   readonly dirtyPutIds: Set<OutlineNodeId>;
   readonly deleteIds: Set<OutlineNodeId>;
   readonly tempIdMap: Record<string, OutlineNodeId>;
@@ -62,7 +65,10 @@ function applyCreateOp(
   rawOp: Extract<SyncOutlineBatchOperation, { readonly op: "create" }>,
 ): void {
   const nodeId = rawOp.id ?? createClientDeterministicId(ID_PREFIXES.outlineNode);
-  if (rawOp.tempId) state.tempIdMap[rawOp.tempId] = nodeId;
+  if (rawOp.tempId) {
+    if (rawOp.tempId in state.tempIdMap) throw new Error("Ambiguous temporary outline node ID");
+    state.tempIdMap[rawOp.tempId] = nodeId;
+  }
   const parentNodeId = resolveMappedNodeId(rawOp.parentNodeId, state.tempIdMap);
   const afterNodeId = resolveMappedNodeId(rawOp.afterNodeId, state.tempIdMap);
   const beforeNodeId = resolveMappedNodeId(rawOp.beforeNodeId, state.tempIdMap);
@@ -99,7 +105,6 @@ function applyCreateOp(
   };
 
   state.nodesById.set(nodeId, createdNode);
-  state.baselineById.set(nodeId, createdNode);
   state.dirtyPutIds.add(nodeId);
   state.deleteIds.delete(nodeId);
   state.normalizedOps.push({
@@ -152,12 +157,20 @@ function applyUpdateOp(
     state.deleteIds.delete(nodeId);
   }
 
-  const baseline =
-    state.baselineById.get(nodeId) ?? prev;
+  const original = state.baselineById.get(nodeId) ?? prev;
+  const baseline = original && rawOp.baseFields === undefined ? outlineBaselineFromNode(original) : undefined;
+  if (baseline && prev && prev !== original) {
+    // The server advances touched fields after every operation, including across page
+    // boundaries. Keep the original snapshot for the fields this edit does not touch.
+    const beforeEdit = outlineBaselineFromNode(prev);
+    for (const field of OUTLINE_CONCURRENT_FIELDS) {
+      if (rawOp[field] !== undefined) Object.assign(baseline.baseFields, { [field]: beforeEdit.baseFields[field] });
+    }
+  }
   state.normalizedOps.push({
+    ...baseline,
     ...rawOp,
     nodeId,
-    ...(rawOp.baseFields === undefined && baseline ? outlineBaselineFromNode(baseline) : {}),
     ...(mirrorOfNodeId !== undefined ? { mirrorOfNodeId } : {}),
   });
 }
@@ -199,16 +212,20 @@ function applyDeleteOp(
   rawOp: Extract<SyncOutlineBatchOperation, { readonly op: "delete" }>,
 ): void {
   const nodeId = resolveMappedNodeId(rawOp.nodeId, state.tempIdMap) ?? rawOp.nodeId;
-  const baseline = state.baselineById.get(nodeId) ?? state.nodesById.get(nodeId);
+  const original = state.baselineById.get(nodeId);
+  const current = state.nodesById.get(nodeId);
+  const baseline = current && rawOp.baseFields === undefined ? outlineBaselineFromNode(current) : undefined;
   for (const targetId of collectSubtreeNodeIds(nodeId, state.nodesById)) {
     state.nodesById.delete(targetId);
     state.dirtyPutIds.delete(targetId);
     state.deleteIds.add(targetId);
   }
   state.normalizedOps.push({
+    // A node created in this paste has no observed remote timestamp.
+    ...baseline,
+    baseUpdatedAt: original?.updatedAt,
     ...rawOp,
     nodeId,
-    ...(baseline ? outlineBaselineFromNode(baseline) : {}),
   });
 }
 
@@ -279,7 +296,7 @@ export function useLocalFirstOutlineBatch(
           documentId: result.documentId,
           nodes: result.nodes,
           tempIdMap: result.tempIdMap,
-          mutationId: null,
+          mutationIds: [],
         };
       }
 
@@ -330,13 +347,19 @@ export function useLocalFirstOutlineBatch(
         entityType: "outline_node",
         entityId: id,
       }));
-      const { record } = await syncCtx.engine.enqueueMutationWithProjection({
-        op: {
+      // Each RPC page is schema-valid. Only the writer knows the final envelope bytes.
+      const ops: OutlineBatchOp[] = [];
+      for (let start = 0; start < draft.normalizedOps.length; start += OUTLINE_BATCH_MAX_OPS) {
+        ops.push({
           op: "outline.batch",
           entityId: vars.documentId,
           ...(vars.dailyDate !== undefined ? { dailyDate: vars.dailyDate } : {}),
-          operations: draft.normalizedOps,
-        },
+          operations: draft.normalizedOps.slice(start, start + OUTLINE_BATCH_MAX_OPS),
+        });
+      }
+      const { records } = await syncCtx.engine.enqueueMutationGroupWithProjection({
+        ops,
+        atomicity: "outline_sequence",
         ...(replicaStore && (puts.length > 0 || deletes.length > 0)
           ? { projection: { puts, deletes } }
           : {}),
@@ -359,7 +382,7 @@ export function useLocalFirstOutlineBatch(
         documentId: vars.documentId,
         nodes: sortedNodes,
         tempIdMap: draft.tempIdMap,
-        mutationId: record.mutationId,
+        mutationIds: records.map((record) => record.mutationId),
       };
     },
   });

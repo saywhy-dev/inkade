@@ -23,6 +23,11 @@ import {
   UnknownSyncEntityTypeError,
 } from "./engine-helpers.ts";
 import {
+  readConfirmedBaselines,
+  reconcileEntityProjectionsFromBaselines,
+  type EntityTargetRef,
+} from "./engine-baselines.ts";
+import {
   aggregateOutlineNodesPlainText,
   isDocumentHiddenFromSearch,
   MAX_OUTLINE_FTS_BYTES,
@@ -30,7 +35,7 @@ import {
   resolveScopeRootForRecord,
 } from "./rebase-replica.ts";
 import { isReplicaEntrySupersededByPullWatermark } from "./replica-consistency.ts";
-import type { EngineHydratedPullBatch, EngineRuntimeContext } from "./engine-types.ts";
+import type { ConfirmedBaselineSlot, EngineHydratedPullBatch, EngineRuntimeContext } from "./engine-types.ts";
 import { evictColdReplicaDocuments } from "./quota-eviction.ts";
 
 export { MAX_OUTLINE_FTS_BYTES };
@@ -503,21 +508,55 @@ export async function applyHydratedPullBatch(
   hydrated: EngineHydratedPullBatch,
   metaUpdate?: Partial<ReplicaSyncMeta>,
 ): Promise<void> {
+  let searchDeletes = [...hydrated.searchDeletes];
+  let searchUpserts = [...hydrated.searchUpserts];
   await applyWithQuotaDegradation(ctx, async () => {
-    // Replica application writes the same SQLite/IndexedDB executor as outbox mutations, so it must
-    // take the outbox lane: otherwise a concurrent outbox transaction can be adopted by (or adopt)
-    // the replica transaction and be discarded by its rollback. Staying inside the degradation
-    // wrapper keeps every level 1/2 cleanup + retry on a fresh lane slot instead of deadlocking.
-    await ctx.serializeOutboxOp(() =>
-      ctx.replicaStore.applyEntriesMonotonic(hydrated.puts, hydrated.deletes, metaUpdate),
-    );
+    searchDeletes = [...hydrated.searchDeletes];
+    searchUpserts = [...hydrated.searchUpserts];
+    // Replica application, baseline reads, and baseline reconciliation share the outbox lane so
+    // concurrent enqueueMutationWithProjection writes never lose confirmedBaselines updates or
+    // interleave with SQLite/IDB transactions. Staying inside the degradation wrapper keeps every
+    // level 1/2 cleanup + retry on a fresh lane slot instead of deadlocking.
+    await ctx.serializeOutboxOp(async () => {
+      const preMeta = await ctx.replicaStore.getMeta();
+      const dirtyBaselines = readConfirmedBaselines(preMeta);
+      const dirtyKeys = Object.keys(dirtyBaselines);
+      await ctx.replicaStore.applyEntriesMonotonic(hydrated.puts, hydrated.deletes, metaUpdate);
+      if (dirtyKeys.length === 0) return;
+      const affectedRefs: EntityTargetRef[] = [];
+      const baselineUpdates = new Map<string, ConfirmedBaselineSlot>();
+      for (const put of hydrated.puts) {
+        const slot = dirtyBaselines[put.key];
+        if (slot === undefined) continue;
+        if (slot.kind === "present" && put.syncSeq < slot.entity.syncSeq) continue;
+        affectedRefs.push({ entityType: put.entityType, entityId: put.entityId });
+        baselineUpdates.set(put.key, { kind: "present", entity: put });
+      }
+      for (const del of hydrated.deletes) {
+        const k = `${del.entityType}:${del.entityId}`;
+        if (dirtyBaselines[k] === undefined) continue;
+        affectedRefs.push({ entityType: del.entityType, entityId: del.entityId });
+        baselineUpdates.set(k, { kind: "absent" });
+      }
+      if (affectedRefs.length === 0) return;
+      const recon = await reconcileEntityProjectionsFromBaselines(ctx, affectedRefs, {
+        nowIso: ctx.nowIso(),
+        baselineUpdates,
+      });
+      if (recon.searchDeleteDocIds.length > 0) {
+        searchDeletes.push(...recon.searchDeleteDocIds);
+      }
+      if (recon.searchUpsertDocs.length > 0) {
+        searchUpserts.push(...recon.searchUpsertDocs);
+      }
+    });
   });
   if (ctx.searchIndex) {
-    if (hydrated.searchDeletes.length > 0) {
-      await ctx.searchIndex.removeDocuments(hydrated.searchDeletes);
+    if (searchDeletes.length > 0) {
+      await ctx.searchIndex.removeDocuments([...new Set(searchDeletes)]);
     }
-    if (hydrated.searchUpserts.length > 0) {
-      await ctx.searchIndex.upsertDocuments(hydrated.searchUpserts);
+    if (searchUpserts.length > 0) {
+      await ctx.searchIndex.upsertDocuments(searchUpserts);
     }
   }
   if (ctx.onAttachmentMetaReady) {

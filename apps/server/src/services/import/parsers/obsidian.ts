@@ -11,6 +11,7 @@ import {
   pdfExtractedPageArraySchema,
   propertyFieldDefinitionSchema,
   SYSTEM_FRONTMATTER_KEYS,
+  type ImportManifestDiagnostic,
   type PropertyFieldDefinition,
   type WorkspaceAttachmentEntry,
   type WorkspaceAttachmentManifest,
@@ -19,6 +20,7 @@ import {
 } from "@inkade/core";
 import { guessMimeTypeFromArchivePath } from "../../../lib/archive-mime.ts";
 import { parseObsidianWikiLinks } from "../../../lib/wikilink-ast.ts";
+import { recordImportDiagnostic } from "../diagnostics.ts";
 import type {
   InkadeWorkspaceSpaceManifestEntry,
   ParsedDocumentAssetMetadata,
@@ -51,6 +53,7 @@ interface InkadeExportIndex {
 function readInkadeSpaceManifest(
   entries: readonly ZipEntryFile[],
   warnings: string[],
+  diagnostics: ImportManifestDiagnostic[],
 ): InkadeSpaceManifestIndex | null {
   const manifestBytes = entries.find((entry) => entry.path === INKADE_SPACE_MANIFEST_PATH)?.bytes;
   if (!manifestBytes) return null;
@@ -58,9 +61,19 @@ function readInkadeSpaceManifest(
     const parsed: unknown = JSON.parse(new TextDecoder().decode(manifestBytes));
     if (!Array.isArray(parsed)) throw new Error("expected an array");
     const bySlugPath = new Map<string, InkadeWorkspaceSpaceManifestEntry>();
-    const entries: InkadeWorkspaceSpaceManifestEntry[] = [];
-    for (const value of parsed) {
-      if (!value || typeof value !== "object") continue;
+    const manifestEntries: InkadeWorkspaceSpaceManifestEntry[] = [];
+    for (let index = 0; index < parsed.length; index += 1) {
+      const value: unknown = parsed[index];
+      if (!value || typeof value !== "object") {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_SPACE_MANIFEST_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: `[${index}]`,
+          message: `Invalid space manifest entry at index ${index}: expected an object.`,
+        });
+        continue;
+      }
       const item = value as Record<string, unknown>;
       if (
         typeof item.slugPath !== "string" ||
@@ -68,6 +81,16 @@ function readInkadeSpaceManifest(
         typeof item.name !== "string" ||
         !item.name.trim()
       ) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_SPACE_MANIFEST_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: typeof item.slugPath === "string" && item.slugPath.trim()
+            ? item.slugPath.trim()
+            : `[${index}]`,
+          ...(typeof item.id === "string" && item.id.trim() ? { itemId: item.id.trim() } : {}),
+          message: `Invalid space manifest entry at index ${index}: missing slugPath or name.`,
+        });
         continue;
       }
       const entry: InkadeWorkspaceSpaceManifestEntry = {
@@ -82,21 +105,107 @@ function readInkadeSpaceManifest(
           : {}),
       };
       bySlugPath.set(entry.slugPath.toLowerCase(), entry);
-      entries.push(entry);
+      manifestEntries.push(entry);
     }
     if (bySlugPath.size === 0) throw new Error("no valid space entries");
-    return { bySlugPath, entries };
+    return { bySlugPath, entries: manifestEntries };
   } catch (err) {
-    warnings.push(
-      `Ignored malformed Inkade space manifest: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_SPACE_MANIFEST_PATH,
+      severity: "error",
+      code: "malformed_manifest",
+      message: `Ignored malformed Inkade space manifest: ${err instanceof Error ? err.message : String(err)}`,
+    });
     return null;
   }
+}
+
+function validateAttachmentManifestEntries(
+  rawAttachments: readonly unknown[],
+  rawMissing: readonly unknown[],
+  warnings: string[],
+  diagnostics: ImportManifestDiagnostic[],
+): {
+  readonly attachments: WorkspaceAttachmentEntry[];
+  readonly missingAttachments: WorkspaceMissingAttachment[];
+  readonly hasInvalidEntry: boolean;
+} {
+  const attachments: WorkspaceAttachmentEntry[] = [];
+  const missingAttachments: WorkspaceMissingAttachment[] = [];
+  let hasInvalidEntry = false;
+
+  for (let index = 0; index < rawAttachments.length; index += 1) {
+    const raw: unknown = rawAttachments[index];
+    if (!raw || typeof raw !== "object") {
+      hasInvalidEntry = true;
+      recordImportDiagnostic(diagnostics, warnings, {
+        manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+        severity: "error",
+        code: "invalid_entry",
+        entryPath: `attachments[${index}]`,
+        message: `Invalid attachment manifest entry at index ${index}: expected an object.`,
+      });
+      continue;
+    }
+    const item = raw as Record<string, unknown>;
+    if (
+      typeof item.attachmentId !== "string" ||
+      !item.attachmentId.trim() ||
+      typeof item.entryPath !== "string" ||
+      !item.entryPath.trim()
+    ) {
+      hasInvalidEntry = true;
+      recordImportDiagnostic(diagnostics, warnings, {
+        manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+        severity: "error",
+        code: "invalid_entry",
+        entryPath: typeof item.entryPath === "string" && item.entryPath.trim()
+          ? item.entryPath.trim()
+          : `attachments[${index}]`,
+        ...(typeof item.attachmentId === "string" && item.attachmentId.trim()
+          ? { itemId: item.attachmentId.trim() }
+          : {}),
+        message: `Invalid attachment manifest entry at index ${index}: missing attachmentId or entryPath.`,
+      });
+      continue;
+    }
+    attachments.push({
+      attachmentId: item.attachmentId,
+      entryPath: item.entryPath,
+      filename: typeof item.filename === "string" ? item.filename : "",
+      mimeType: typeof item.mimeType === "string" ? item.mimeType : "",
+      byteSize: typeof item.byteSize === "number" ? item.byteSize : -1,
+      sha256: typeof item.sha256 === "string" ? item.sha256 : "",
+      bindings: Array.isArray(item.bindings) ? item.bindings : [],
+    });
+  }
+
+  for (let index = 0; index < rawMissing.length; index += 1) {
+    const raw: unknown = rawMissing[index];
+    if (
+      !raw ||
+      typeof raw !== "object" ||
+      typeof (raw as { attachmentId?: unknown }).attachmentId !== "string"
+    ) {
+      hasInvalidEntry = true;
+      recordImportDiagnostic(diagnostics, warnings, {
+        manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+        severity: "error",
+        code: "invalid_entry",
+        entryPath: `missingAttachments[${index}]`,
+        message: `Invalid missingAttachments entry at index ${index}.`,
+      });
+      continue;
+    }
+    missingAttachments.push(raw as WorkspaceMissingAttachment);
+  }
+  return { attachments, missingAttachments, hasInvalidEntry };
 }
 
 function readInkadeAttachmentManifest(
   entries: readonly ZipEntryFile[],
   warnings: string[],
+  diagnostics: ImportManifestDiagnostic[],
 ): WorkspaceAttachmentManifest | null {
   const bytes = entries.find((entry) => entry.path === INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH)
     ?.bytes;
@@ -108,34 +217,65 @@ function readInkadeAttachmentManifest(
     if (!Array.isArray(candidate.attachments) || !Array.isArray(candidate.missingAttachments)) {
       throw new Error("expected attachments and missingAttachments arrays");
     }
+    let isPartial = candidate.completeness === "partial";
     if (candidate.version !== INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION) {
-      warnings.push(
-        `Inkade attachment manifest version ${String(candidate.version)} is not supported; restore will be reported as partial.`,
-      );
+      isPartial = true;
+      recordImportDiagnostic(diagnostics, warnings, {
+        manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+        severity: "error",
+        code: "unsupported_version",
+        message: `Inkade attachment manifest version ${String(candidate.version)} is not supported; restore will be reported as partial.`,
+      });
     }
-    const manifest: WorkspaceAttachmentManifest = {
-      version: INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
-      completeness: candidate.completeness === "partial" ? "partial" : "complete",
-      attachments: candidate.attachments as WorkspaceAttachmentEntry[],
-      missingAttachments: candidate.missingAttachments as WorkspaceMissingAttachment[],
-    };
-    if (manifest.completeness === "partial") {
-      warnings.push(
-        `Inkade export was partial: ${manifest.missingAttachments.length} attachment(s) were missing at export time and cannot be restored.`,
-      );
-    }
-    return manifest;
-  } catch (err) {
-    warnings.push(
-      `Ignored malformed Inkade attachment manifest: ${err instanceof Error ? err.message : String(err)}`,
+    const validated = validateAttachmentManifestEntries(
+      candidate.attachments,
+      candidate.missingAttachments,
+      warnings,
+      diagnostics,
     );
-    return null;
+    if (validated.hasInvalidEntry) isPartial = true;
+    if (validated.missingAttachments.length > 0) {
+      isPartial = true;
+      recordImportDiagnostic(diagnostics, warnings, {
+        manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+        severity: "error",
+        code: "export_partial",
+        message: `Inkade export was partial: ${validated.missingAttachments.length} attachment(s) were missing at export time and cannot be restored.`,
+      });
+    } else if (isPartial && candidate.completeness === "partial") {
+      recordImportDiagnostic(diagnostics, warnings, {
+        manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+        severity: "error",
+        code: "export_partial",
+        message: "Inkade export declared partial attachment completeness.",
+      });
+    }
+    return {
+      version: INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
+      completeness: isPartial ? "partial" : "complete",
+      attachments: validated.attachments,
+      missingAttachments: validated.missingAttachments,
+    };
+  } catch (err) {
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+      severity: "error",
+      code: "malformed_manifest",
+      message: `Ignored malformed Inkade attachment manifest: ${err instanceof Error ? err.message : String(err)}`,
+    });
+    return {
+      version: INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
+      completeness: "partial",
+      attachments: [],
+      missingAttachments: [],
+    };
   }
 }
 
 function readInkadeExportWarnings(
   entries: readonly ZipEntryFile[],
   warnings: string[],
+  diagnostics: ImportManifestDiagnostic[],
 ): void {
   const bytes = entries.find((entry) => entry.path === INKADE_WARNINGS_PATH)?.bytes;
   if (!bytes) return;
@@ -146,18 +286,31 @@ function readInkadeExportWarnings(
       : parsed && typeof parsed === "object" && Array.isArray((parsed as { warnings?: unknown }).warnings)
         ? (parsed as { warnings: unknown[] }).warnings
         : null;
-    if (!rawList) return;
+    if (!rawList) throw new Error("expected warnings array");
     for (const item of rawList) {
-      if (typeof item === "string" && item.trim()) warnings.push(item.trim());
+      if (typeof item === "string" && item.trim()) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_WARNINGS_PATH,
+          severity: "warning",
+          code: "export_warning",
+          message: item.trim(),
+        });
+      }
     }
   } catch {
-    warnings.push("Ignored malformed Inkade export warnings manifest.");
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_WARNINGS_PATH,
+      severity: "error",
+      code: "malformed_manifest",
+      message: "Ignored malformed Inkade export warnings manifest.",
+    });
   }
 }
 
 function readInkadeDocumentSchemas(
   entries: readonly ZipEntryFile[],
   warnings: string[],
+  diagnostics: ImportManifestDiagnostic[],
 ): ParsedSchemaFieldPlan[] {
   const bytes = entries.find((entry) => entry.path === INKADE_DOCUMENT_SCHEMAS_PATH)?.bytes;
   if (!bytes) return [];
@@ -171,22 +324,69 @@ function readInkadeDocumentSchemas(
           : null;
     if (!rawSchemas) throw new Error("expected schemas array");
     const plans: ParsedSchemaFieldPlan[] = [];
-    for (const item of rawSchemas) {
-      if (!item || typeof item !== "object") continue;
+    for (let index = 0; index < rawSchemas.length; index += 1) {
+      const item: unknown = rawSchemas[index];
+      if (!item || typeof item !== "object") {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_DOCUMENT_SCHEMAS_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: `schemas[${index}]`,
+          message: `Invalid document schema entry at index ${index}: expected an object.`,
+        });
+        continue;
+      }
       const record = item as Record<string, unknown>;
-      if (!Array.isArray(record.fields)) continue;
+      if (!Array.isArray(record.fields)) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_DOCUMENT_SCHEMAS_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: `schemas[${index}]`,
+          message: `Invalid document schema entry at index ${index}: expected fields array.`,
+        });
+        continue;
+      }
       const fields: PropertyFieldDefinition[] = [];
-      for (const rawField of record.fields) {
+      for (let fieldIndex = 0; fieldIndex < record.fields.length; fieldIndex += 1) {
+        const rawField: unknown = record.fields[fieldIndex];
         const field = propertyFieldDefinitionSchema.safeParse(rawField);
         if (field.success) fields.push(field.data);
+        else {
+          recordImportDiagnostic(diagnostics, warnings, {
+            manifestPath: INKADE_DOCUMENT_SCHEMAS_PATH,
+            severity: "error",
+            code: "invalid_entry",
+            entryPath: `schemas[${index}].fields[${fieldIndex}]`,
+            message: `Invalid document schema field at schemas[${index}].fields[${fieldIndex}].`,
+          });
+        }
       }
-      if (fields.length === 0) continue;
+      if (fields.length === 0) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_DOCUMENT_SCHEMAS_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: `schemas[${index}]`,
+          message: `Document schema entry at index ${index} has no valid fields.`,
+        });
+        continue;
+      }
       const scopeType = record.scopeType === "workspace" ? "workspace" : "space";
       const spaceSlugPath =
         typeof record.spaceSlugPath === "string" && record.spaceSlugPath.trim()
           ? record.spaceSlugPath.trim()
           : undefined;
-      if (scopeType === "space" && !spaceSlugPath) continue;
+      if (scopeType === "space" && !spaceSlugPath) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_DOCUMENT_SCHEMAS_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: `schemas[${index}]`,
+          message: `Space-scoped document schema entry at index ${index} is missing spaceSlugPath.`,
+        });
+        continue;
+      }
       plans.push({
         folderPath: spaceSlugPath ?? "",
         fields,
@@ -196,9 +396,12 @@ function readInkadeDocumentSchemas(
     }
     return plans;
   } catch (err) {
-    warnings.push(
-      `Ignored malformed Inkade document schema manifest: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_DOCUMENT_SCHEMAS_PATH,
+      severity: "error",
+      code: "malformed_manifest",
+      message: `Ignored malformed Inkade document schema manifest: ${err instanceof Error ? err.message : String(err)}`,
+    });
     return [];
   }
 }
@@ -206,6 +409,7 @@ function readInkadeDocumentSchemas(
 function readInkadeDocumentAssetMetadata(
   entries: readonly ZipEntryFile[],
   warnings: string[],
+  diagnostics: ImportManifestDiagnostic[],
 ): ParsedDocumentAssetMetadata[] {
   const bytes = entries.find((entry) => entry.path === INKADE_DOCUMENT_ASSETS_PATH)?.bytes;
   if (!bytes) return [];
@@ -219,35 +423,94 @@ function readInkadeDocumentAssetMetadata(
           : null;
     if (!rawAssets) throw new Error("expected assets array");
     const assets: ParsedDocumentAssetMetadata[] = [];
-    for (const item of rawAssets) {
-      if (!item || typeof item !== "object") continue;
+    for (let index = 0; index < rawAssets.length; index += 1) {
+      const item: unknown = rawAssets[index];
+      if (!item || typeof item !== "object") {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_DOCUMENT_ASSETS_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: `assets[${index}]`,
+          message: `Invalid document asset entry at index ${index}: expected an object.`,
+        });
+        continue;
+      }
       const record = item as Record<string, unknown>;
       if (
         typeof record.attachmentId !== "string" ||
+        !record.attachmentId.trim() ||
         typeof record.documentPath !== "string" ||
-        typeof record.assetKind !== "string"
+        !record.documentPath.trim() ||
+        typeof record.assetKind !== "string" ||
+        !record.assetKind.trim()
       ) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_DOCUMENT_ASSETS_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: typeof record.documentPath === "string" && record.documentPath.trim()
+            ? record.documentPath.trim()
+            : `assets[${index}]`,
+          ...(typeof record.attachmentId === "string" && record.attachmentId.trim()
+            ? { itemId: record.attachmentId.trim() }
+            : {}),
+          message: `Invalid document asset entry at index ${index}: missing attachmentId, documentPath, or assetKind.`,
+        });
         continue;
       }
       const annotations = pdfAnnotationArraySchema.safeParse(record.annotations ?? []);
       const extractedPages = pdfExtractedPageArraySchema.safeParse(record.extractedPages ?? []);
+      const validPageCount =
+        typeof record.pageCount === "number" &&
+        Number.isInteger(record.pageCount) &&
+        record.pageCount >= 0;
+      if (record.pageCount !== undefined && !validPageCount) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_DOCUMENT_ASSETS_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: record.documentPath,
+          itemId: record.attachmentId,
+          message: `Document asset "${record.attachmentId}" has invalid pageCount; defaulted to 0.`,
+        });
+      }
+      if (!annotations.success) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_DOCUMENT_ASSETS_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: record.documentPath,
+          itemId: record.attachmentId,
+          message: `Document asset "${record.attachmentId}" has invalid annotations; skipped annotations.`,
+        });
+      }
+      if (!extractedPages.success) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_DOCUMENT_ASSETS_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: record.documentPath,
+          itemId: record.attachmentId,
+          message: `Document asset "${record.attachmentId}" has invalid extractedPages; skipped extracted pages.`,
+        });
+      }
       assets.push({
         attachmentId: record.attachmentId,
         documentPath: record.documentPath,
         assetKind: record.assetKind,
-        pageCount:
-          typeof record.pageCount === "number" && Number.isInteger(record.pageCount) && record.pageCount >= 0
-            ? record.pageCount
-            : 0,
+        pageCount: validPageCount ? (record.pageCount as number) : 0,
         annotations: annotations.success ? annotations.data : [],
         extractedPages: extractedPages.success ? extractedPages.data : [],
       });
     }
     return assets;
   } catch (err) {
-    warnings.push(
-      `Ignored malformed Inkade document asset manifest: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_DOCUMENT_ASSETS_PATH,
+      severity: "error",
+      code: "malformed_manifest",
+      message: `Ignored malformed Inkade document asset manifest: ${err instanceof Error ? err.message : String(err)}`,
+    });
     return [];
   }
 }
@@ -255,6 +518,7 @@ function readInkadeDocumentAssetMetadata(
 function readInkadeOutlineNodeIds(
   entries: readonly ZipEntryFile[],
   warnings: string[],
+  diagnostics: ImportManifestDiagnostic[],
 ): Map<string, readonly string[]> {
   const bytes = entries.find((entry) => entry.path === INKADE_OUTLINE_NODES_PATH)?.bytes;
   const result = new Map<string, readonly string[]>();
@@ -269,15 +533,40 @@ function readInkadeOutlineNodeIds(
       throw new Error("expected documents map");
     }
     for (const [documentPath, rawIds] of Object.entries(rawDocs as Record<string, unknown>)) {
-      if (!Array.isArray(rawIds)) continue;
-      const ids = rawIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+      if (!Array.isArray(rawIds)) {
+        recordImportDiagnostic(diagnostics, warnings, {
+          manifestPath: INKADE_OUTLINE_NODES_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: documentPath,
+          message: `Invalid outline node manifest entry for "${documentPath}": expected an array of node IDs.`,
+        });
+        continue;
+      }
+      const ids: string[] = [];
+      for (let index = 0; index < rawIds.length; index += 1) {
+        const id: unknown = rawIds[index];
+        if (typeof id === "string" && id.trim().length > 0) ids.push(id);
+        else {
+          recordImportDiagnostic(diagnostics, warnings, {
+            manifestPath: INKADE_OUTLINE_NODES_PATH,
+            severity: "error",
+            code: "invalid_entry",
+            entryPath: documentPath,
+            message: `Invalid outline node ID at "${documentPath}"[${index}].`,
+          });
+        }
+      }
       if (ids.length > 0) result.set(documentPath, ids);
     }
     return result;
   } catch (err) {
-    warnings.push(
-      `Ignored malformed Inkade outline node manifest: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_OUTLINE_NODES_PATH,
+      severity: "error",
+      code: "malformed_manifest",
+      message: `Ignored malformed Inkade outline node manifest: ${err instanceof Error ? err.message : String(err)}`,
+    });
     return result;
   }
 }
@@ -312,17 +601,23 @@ export function parseObsidianBundle(
   const docs: ParsedImportDocCandidate[] = [];
   const attachments: ParsedImportAttachmentCandidate[] = [];
   const warnings: string[] = [];
-  const manifest = readInkadeSpaceManifest(entries, warnings);
-  readInkadeExportWarnings(entries, warnings);
-  const documentSchemas = readInkadeDocumentSchemas(entries, warnings);
-  const documentAssetMetadata = readInkadeDocumentAssetMetadata(entries, warnings);
-  const outlineNodeIdsByDocumentPath = readInkadeOutlineNodeIds(entries, warnings);
-  const attachmentManifest = readInkadeAttachmentManifest(entries, warnings);
+  const manifestDiagnostics: ImportManifestDiagnostic[] = [];
+  const manifest = readInkadeSpaceManifest(entries, warnings, manifestDiagnostics);
+  readInkadeExportWarnings(entries, warnings, manifestDiagnostics);
+  const documentSchemas = readInkadeDocumentSchemas(entries, warnings, manifestDiagnostics);
+  const documentAssetMetadata = readInkadeDocumentAssetMetadata(
+    entries,
+    warnings,
+    manifestDiagnostics,
+  );
+  const outlineNodeIdsByDocumentPath = readInkadeOutlineNodeIds(
+    entries,
+    warnings,
+    manifestDiagnostics,
+  );
+  const attachmentManifest = readInkadeAttachmentManifest(entries, warnings, manifestDiagnostics);
   const declaredByEntryPath = new Map<string, WorkspaceAttachmentEntry>();
   for (const item of attachmentManifest?.attachments ?? []) {
-    if (!item || typeof item.entryPath !== "string" || typeof item.attachmentId !== "string") {
-      continue;
-    }
     declaredByEntryPath.set(item.entryPath, item);
   }
   const presentEntryPaths = new Set(entries.map((entry) => entry.path));
@@ -330,9 +625,14 @@ export function parseObsidianBundle(
   for (const [entryPath, item] of declaredByEntryPath) {
     if (presentEntryPaths.has(entryPath)) continue;
     integrityFailures.push({ attachmentId: item.attachmentId, reason: "missing_file" });
-    warnings.push(
-      `Attachment "${item.filename}" declared in the export inventory is absent from the ZIP.`,
-    );
+    recordImportDiagnostic(manifestDiagnostics, warnings, {
+      manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+      severity: "error",
+      code: "missing_file",
+      entryPath,
+      itemId: item.attachmentId,
+      message: `Attachment "${item.filename}" declared in the export inventory is absent from the ZIP.`,
+    });
   }
 
   const exportIndex: InkadeExportIndex = {
@@ -350,17 +650,23 @@ export function parseObsidianBundle(
     const declared = declaredByEntryPath.get(entry.path);
     if (declared) {
       const actualHash = sha256Of(entry.bytes);
-      if (
-        declared.byteSize !== entry.bytes.byteLength ||
-        (declared.sha256 && declared.sha256 !== actualHash)
-      ) {
+      const hashMismatch = Boolean(declared.sha256 && declared.sha256 !== actualHash);
+      const sizeMismatch = declared.byteSize !== entry.bytes.byteLength;
+      if (hashMismatch || sizeMismatch) {
         integrityFailures.push({
           attachmentId: declared.attachmentId,
-          reason: declared.sha256 && declared.sha256 !== actualHash ? "hash_mismatch" : "read_error",
+          reason: hashMismatch ? "hash_mismatch" : "read_error",
         });
-        warnings.push(
-          `Attachment "${declared.filename}" failed export inventory verification and was not restored.`,
-        );
+        recordImportDiagnostic(manifestDiagnostics, warnings, {
+          manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+          severity: "error",
+          code: hashMismatch ? "hash_mismatch" : "byte_size_mismatch",
+          entryPath: entry.path,
+          itemId: declared.attachmentId,
+          message: hashMismatch
+            ? `Attachment "${declared.filename}" failed SHA-256 verification and was not restored.`
+            : `Attachment "${declared.filename}" byte size mismatch (expected ${declared.byteSize}, got ${entry.bytes.byteLength}) and was not restored.`,
+        });
         continue;
       }
       attachments.push({
@@ -389,6 +695,7 @@ export function parseObsidianBundle(
     attachments,
     schemas: documentSchemas,
     warnings,
+    manifestDiagnostics,
     attachmentManifest,
     attachmentRestore: buildAttachmentRestoreReport(attachmentManifest, integrityFailures),
     ...(manifest ? { spaceManifest: manifest.entries } : {}),

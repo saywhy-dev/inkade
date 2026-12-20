@@ -1,7 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
-import { router, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import React, { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -19,6 +19,7 @@ import { NativeProjectsList } from "../../src/features/projects/NativeProjectsLi
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
 export default function LibraryTabScreen(): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const params = useLocalSearchParams<{
@@ -44,7 +45,7 @@ export default function LibraryTabScreen(): React.ReactElement {
         onPress: () => router.push("/settings"),
       },
     ],
-    [t, theme.colors.statusIconForeground],
+    [router, t, theme.colors.statusIconForeground],
   );
 
   return (

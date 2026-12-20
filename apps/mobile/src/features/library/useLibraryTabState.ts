@@ -14,7 +14,7 @@ import {
   useInkadeSpaces,
   useInkadeThreadBindings,
 } from "@inkade/sdk/react";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { MobileSegmentedOption } from "../../components/native/index.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
@@ -102,6 +102,7 @@ export function useLibraryTabState(params: {
   readonly view?: string | string[] | undefined;
   readonly spaceId?: string | string[] | undefined;
 }) {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
@@ -146,7 +147,7 @@ export function useLibraryTabState(params: {
       prevSpaceParamRef.current = nextSpaceId;
       setSelectedSpaceId(nextSpaceId);
     }
-  }, [normalizedViewParam, params.spaceId, params.view]);
+  }, [router, normalizedViewParam, params.spaceId, params.view]);
 
   useEffect(() => {
     setActiveLibraryView(viewMode);
@@ -156,13 +157,13 @@ export function useLibraryTabState(params: {
     selectedSpaceIdRef.current = next;
     setSelectedSpaceId(next);
     router.setParams({ spaceId: next ?? "" });
-  }, []);
+  }, [router]);
 
   const handleSelectViewMode = useCallback((next: LibraryViewMode) => {
     setViewMode(next);
     setActiveLibraryView(next);
     router.setParams({ view: next, spaceId: selectedSpaceIdRef.current ?? "" });
-  }, []);
+  }, [router]);
 
   const docsEnabled = isConnected && viewMode === "documents";
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
@@ -276,7 +277,7 @@ export function useLibraryTabState(params: {
       }));
       handleSelectViewMode("documents");
     },
-    [handleSelectSpaceId, handleSelectViewMode, showToast, t],
+    [router, handleSelectSpaceId, handleSelectViewMode, showToast, t],
   );
 
   const handleClearSavedViewFilter = useCallback(() => {

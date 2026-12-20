@@ -1,16 +1,20 @@
 import {
+  assertDocumentContentMarkdownBudget,
   extractReferencedBlobIds,
   InkadeError,
   isClientDeterministicId,
+  trashGenerationSchema,
   type AttachmentId,
   type DocumentRecord,
   type IdPrefix,
+  type InkadeErrorCode,
   type ScopeTarget,
   type Space,
   type SyncMutationOp,
   type WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
+import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
   reconcileInlineBlobRefsInTx,
@@ -28,6 +32,7 @@ import {
   type SyncOpHandledResult,
   type SyncPushServiceDeps,
 } from "./sync-push-entity-types.ts";
+import type { SyncBlobGenerationReceipt } from "./types.ts";
 
 export function assertSyncDeterministicId(prefix: IdPrefix, id: string, label: string): void {
   if (!isClientDeterministicId(prefix, id)) {
@@ -101,28 +106,53 @@ export function assertSyncDocumentNotTrashed(doc: Pick<DocumentRecord, "id" | "t
 export type PreparedStagedBody =
   | { readonly kind: "none" }
   | { readonly kind: "preflight_replayed" }
-  | { readonly kind: "resolved"; readonly sha256: string; readonly markdown: string; readonly byteLength: number }
+  | { readonly kind: "ignored" }
+  | {
+      readonly kind: "denied";
+      readonly errorCode: InkadeErrorCode;
+      readonly message: string;
+    }
+  | {
+      readonly kind: "resolved";
+      readonly sha256: string;
+      readonly markdown: string;
+      readonly byteLength: number;
+      readonly receipt: SyncBlobGenerationReceipt;
+      /** Per-command receipt. Preparing inline references alone does not consume the upload. */
+      consumed: boolean;
+    }
   | { readonly kind: "missing"; readonly sha256: string }
   | { readonly kind: "hash_mismatch"; readonly sha256: string }
-  | { readonly kind: "budget_exceeded"; readonly sha256: string; readonly maxBytes: number };
+  | { readonly kind: "budget_exceeded"; readonly sha256: string; readonly maxBytes: number }
+  | { readonly kind: "body_too_large"; readonly sha256?: string | undefined; readonly message: string };
 
 export const NO_PREPARED_STAGED_BODY: PreparedStagedBody = { kind: "none" };
 
-/**
- * Synchronously consume what the lock-free `prepare` resolved. Never falls back to blob I/O:
- * a preflight replay whose ledger row vanished must fail closed instead of holding the write
- * lock while assembling bytes.
- */
-export function consumePreparedOrInlineMarkdown(
+function unwrapPreparedOrInlineMarkdown(
   preparedBody: PreparedStagedBody,
   blobSha256: string | undefined,
   inlineMarkdown: string | undefined,
+  markConsumed: boolean,
 ): string {
-  if (!blobSha256) return inlineMarkdown ?? "";
+  if (preparedBody.kind === "body_too_large") {
+    throw new InkadeError("VALIDATION_ERROR", preparedBody.message);
+  }
+  if (!blobSha256) {
+    const markdown = inlineMarkdown ?? "";
+    assertDocumentContentMarkdownBudget(markdown, "Document contentMarkdown");
+    return markdown;
+  }
   switch (preparedBody.kind) {
     case "resolved":
+      assertDocumentContentMarkdownBudget(preparedBody.markdown, "Document contentMarkdown");
+      if (markConsumed) {
+        preparedBody.consumed = true;
+      }
       return preparedBody.markdown;
+    case "denied":
+      throw new InkadeError(preparedBody.errorCode, preparedBody.message);
     case "preflight_replayed":
+    case "ignored":
     case "none":
       throw new SyncRejectedError(
         "BLOB_NOT_FOUND",
@@ -144,6 +174,28 @@ export function consumePreparedOrInlineMarkdown(
         `Prepared sync blob ${blobSha256} exceeds the group byte budget of ${preparedBody.maxBytes}`,
       );
   }
+}
+
+/**
+ * Synchronously consume what the lock-free `prepare` resolved. Never falls back to blob I/O:
+ * a preflight replay whose ledger row vanished must fail closed instead of holding the write
+ * lock while assembling bytes.
+ */
+export function consumePreparedOrInlineMarkdown(
+  preparedBody: PreparedStagedBody,
+  blobSha256: string | undefined,
+  inlineMarkdown: string | undefined,
+): string {
+  return unwrapPreparedOrInlineMarkdown(preparedBody, blobSha256, inlineMarkdown, true);
+}
+
+/** Validates a superseded staged body without issuing a post-commit release receipt. */
+export function validatePreparedOrInlineMarkdown(
+  preparedBody: PreparedStagedBody,
+  blobSha256: string | undefined,
+  inlineMarkdown: string | undefined,
+): string {
+  return unwrapPreparedOrInlineMarkdown(preparedBody, blobSha256, inlineMarkdown, false);
 }
 
 export async function bindReferencedAttachments(
@@ -315,12 +367,22 @@ export async function handleDocumentHardDelete(
   deps: SyncPushServiceDeps,
   principal: Principal,
   op: Extract<SyncMutationOp, { op: "object.lifecycle"; entityType: "document" }>,
+  execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   if (principal.scope.permission !== "admin") {
     throw new InkadeError("FORBIDDEN", "Hard delete requires admin permission");
   }
   if (principal.scope.denyHardDelete) {
     throw new InkadeError("HARD_DELETE_BLOCKED", "Principal scope denies hard delete operations");
+  }
+  const parsedGeneration = trashGenerationSchema.safeParse(
+    op.transitionParams?.expectedTrashGeneration,
+  );
+  if (!parsedGeneration.success) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "document hard_delete requires a valid UUID transitionParams.expectedTrashGeneration",
+    );
   }
   const workspaceId = principal.workspaceId;
   const doc = await deps.kernel.proseTree.getDocumentById(workspaceId, op.entityId);
@@ -339,7 +401,12 @@ export async function handleDocumentHardDelete(
       `Document ${doc.id} version mismatch: expected ${op.expectedVersion}, got ${doc.version}`,
     );
   }
-  await deps.kernel.proseTree.hardDeleteDocument(workspaceId, doc.id);
+  await deps.documentService.hardDeleteDocument(
+    principal,
+    doc.id,
+    parsedGeneration.data,
+    execCtx,
+  );
   return {
     status: "applied",
     canonicalEntityId: doc.id,

@@ -3,7 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeWorkspaces } from "@inkade/sdk/react";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { switchMobileWorkspace } from "../../api/client.ts";
@@ -84,11 +84,8 @@ function useWorkspaceSwitcherController() {
 /**
  * Stack sub-screen content for switching workspaces and pushing the create-workspace route.
  */
-export function WorkspaceSwitcherContent({
-  onOpenCreateWorkspace = () => router.push("/settings/create-workspace"),
-}: {
-  readonly onOpenCreateWorkspace?: () => void;
-}): React.ReactElement {
+export function WorkspaceSwitcherContent(): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const {
@@ -152,7 +149,7 @@ export function WorkspaceSwitcherContent({
           disabled={!isOnline || switchingId !== null}
           icon={<AddCircleIcon size={16} color={theme.colors.actionTint} />}
           label={t("nav.createWorkspaceAction")}
-          onPress={onOpenCreateWorkspace}
+          onPress={() => router.push("/settings/create-workspace")}
         />
       ) : null}
     </View>

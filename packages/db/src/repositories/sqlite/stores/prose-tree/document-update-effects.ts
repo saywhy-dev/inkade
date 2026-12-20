@@ -108,7 +108,7 @@ function syncUpdateFtsSync(
       trashedAt: null,
       updatedAt: plan.ts,
       title: plan.nextTitle,
-      body: plan.nextText,
+      body: plan.current.kind === "outline" ? "" : plan.nextText,
     });
   }
 }

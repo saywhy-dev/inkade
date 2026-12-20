@@ -266,7 +266,8 @@ export function DocumentPdfStudyView({
           {
             borderBottomColor: theme.colors.hairline,
             backgroundColor: theme.colors.canvas,
-            paddingHorizontal: theme.spacing.screenX,
+            paddingLeft: Math.max(insets.left, theme.spacing.screenX),
+            paddingRight: Math.max(insets.right, theme.spacing.screenX),
           },
         ]}
       >
@@ -276,6 +277,7 @@ export function DocumentPdfStudyView({
             accessibilityRole="button"
             accessibilityLabel={t("mobile.pdf.prevPage")}
             disabled={!study.canPrevPage}
+            hitSlop={4}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               study.prevPage();
@@ -302,6 +304,7 @@ export function DocumentPdfStudyView({
             accessibilityRole="button"
             accessibilityLabel={t("mobile.pdf.nextPage")}
             disabled={!study.canNextPage}
+            hitSlop={4}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               study.nextPage();
@@ -321,6 +324,7 @@ export function DocumentPdfStudyView({
             accessibilityRole="button"
             accessibilityLabel={t("mobile.pdf.zoomOut")}
             disabled={!study.canZoomOut}
+            hitSlop={6}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               study.zoomOut();
@@ -351,6 +355,7 @@ export function DocumentPdfStudyView({
             accessibilityRole="button"
             accessibilityLabel={t("mobile.pdf.zoomIn")}
             disabled={!study.canZoomIn}
+            hitSlop={6}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               study.zoomIn();
@@ -373,7 +378,8 @@ export function DocumentPdfStudyView({
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingHorizontal: theme.spacing.screenX,
+            paddingLeft: Math.max(insets.left, theme.spacing.screenX),
+            paddingRight: Math.max(insets.right, theme.spacing.screenX),
             paddingBottom: Math.max(insets.bottom, 16) + 72,
           },
         ]}
@@ -408,6 +414,7 @@ export function DocumentPdfStudyView({
                     testID={`doc-pdf-highlight-color-${color}`}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
+                    hitSlop={6}
                     onPress={() => setSelectedColor(color)}
                     style={[
                       styles.swatchBtn,
@@ -466,6 +473,7 @@ export function DocumentPdfStudyView({
                   accessibilityRole="button"
                   accessibilityLabel={t("mobile.pdf.clearHighlight")}
                   disabled={study.deletingAnnotationId === ann.id}
+                  hitSlop={4}
                   onPress={() => void study.deleteHighlight(ann.id)}
                   style={styles.deleteAnnotationBtn}
                 >
@@ -483,7 +491,8 @@ export function DocumentPdfStudyView({
           {
             backgroundColor: theme.colors.canvas,
             borderTopColor: theme.colors.hairline,
-            paddingHorizontal: theme.spacing.screenX,
+            paddingLeft: Math.max(insets.left, theme.spacing.screenX),
+            paddingRight: Math.max(insets.right, theme.spacing.screenX),
             paddingBottom: Math.max(insets.bottom, 10),
           },
         ]}

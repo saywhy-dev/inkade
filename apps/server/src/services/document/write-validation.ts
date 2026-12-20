@@ -8,10 +8,12 @@ import {
   validatePropertiesAgainstSchema,
   type ContentTrustTier,
   type DocumentKind,
+  type ParsedMarkdownDocument,
   type Space,
   type SpaceId,
   type WorkspaceId,
 } from "@inkade/core";
+import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel, ObjectStore } from "@inkade/db";
 import { deriveDocumentTrustTier } from "../../lib/trust.ts";
 import type { Principal } from "../../types.ts";
@@ -21,14 +23,17 @@ import {
   isWorkspaceOwnerPrincipal,
 } from "../scope-guard.ts";
 
-function resolveEffectiveDocumentTags(
+export function resolveEffectiveDocumentTags(
   explicitTags: readonly string[] | undefined,
   contentMarkdown: string | undefined,
+  parsedInlineTags?: readonly string[],
 ): string[] {
+  const inlineTags =
+    parsedInlineTags ?? parseDocumentOnceCached(contentMarkdown ?? "").inlineTags;
   return [
     ...new Set([
       ...(explicitTags ?? []),
-      ...parseDocumentOnceCached(contentMarkdown ?? "").inlineTags,
+      ...inlineTags,
     ]),
   ];
 }
@@ -37,6 +42,8 @@ function resolveEffectiveDocumentTags(
 export interface InlineTagWriteScopeOptions {
   readonly trustTier?: ContentTrustTier | undefined;
   readonly requiredAction?: "write" | "append" | undefined;
+  /** Pre-extracted inline tags from `parseDocumentOnce` for single-string document writes. */
+  readonly parsedInlineTags?: readonly string[] | undefined;
 }
 
 function joinInlineTagSegments(
@@ -62,11 +69,16 @@ export function assertNewInlineTagsAllowed(
   options: InlineTagWriteScopeOptions = {},
 ): void {
   if (principal.scope.tagAllowlist === undefined) return;
-  const markdown = joinInlineTagSegments(nextMarkdown);
-  const inlineTags = new Set([
-    ...extractInlineTags(markdown),
-    ...parseDocumentOnceCached(markdown).inlineTags,
-  ]);
+  const inlineTags =
+    typeof nextMarkdown === "string" && options.parsedInlineTags !== undefined
+      ? new Set([...extractInlineTags(nextMarkdown), ...options.parsedInlineTags])
+      : (() => {
+          const markdown = joinInlineTagSegments(nextMarkdown);
+          return new Set([
+            ...extractInlineTags(markdown),
+            ...parseDocumentOnceCached(markdown).inlineTags,
+          ]);
+        })();
   const existing = new Set(existingTags);
   for (const tag of inlineTags) {
     if (existing.has(tag)) continue;
@@ -147,6 +159,7 @@ export type PlanDocumentCreateWriteDeps = Pick<InkadeDbKernel, "object">;
 export interface PlanDocumentCreateWriteInput {
   readonly spaceId: SpaceId;
   readonly kind: DocumentKind;
+  readonly title?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly contentMarkdown?: string | undefined;
   readonly properties?: Record<string, unknown> | null | undefined;
@@ -156,6 +169,8 @@ export interface PlanDocumentCreateWriteInput {
   readonly allSpaces: readonly Space[];
   readonly requiredAction?: "write" | "append" | undefined;
   readonly enforceTrustTierWrite?: boolean | undefined;
+  /** Optional pre-parsed Markdown document to eliminate redundant AST parsing. */
+  readonly parsedDocument?: ParsedMarkdownDocument | undefined;
 }
 
 export interface PlannedDocumentWrite {
@@ -180,13 +195,11 @@ export function normalizeControlledDocumentSourceMeta(
   return normalizeControlledSourceMetaRecord(rawSourceMeta);
 }
 
-/** One pre-write contract shared by REST, import, and sync document creation. */
-export async function planDocumentCreateWrite(
+async function prepareDocumentCreateHeader(
   deps: PlanDocumentCreateWriteDeps,
   principal: Principal,
-  input: PlanDocumentCreateWriteInput,
+  input: Omit<PlanDocumentCreateWriteInput, "contentMarkdown">,
 ): Promise<PlannedDocumentWrite> {
-  const effectiveTags = resolveEffectiveDocumentTags(input.tags, input.contentMarkdown);
   const sourceMeta = normalizeControlledDocumentSourceMeta(input.sourceMeta);
   const properties = await validateAndNormalizeDocumentProperties(
     deps.object,
@@ -205,6 +218,15 @@ export async function planDocumentCreateWrite(
     },
     { isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal) },
   );
+  return { properties, sourceMeta, trustTier };
+}
+
+export function assertCreateScope(
+  principal: Principal,
+  input: Omit<PlanDocumentCreateWriteInput, "contentMarkdown">,
+  tagsForScope: readonly string[],
+  trustTier: ContentTrustTier,
+): void {
   const requiredAction = input.requiredAction ?? "write";
   assertExplicitTagsAllowed(principal, input.spaceId, input.tags, input.allSpaces, {
     trustTier,
@@ -213,21 +235,93 @@ export async function planDocumentCreateWrite(
   assertScope(
     principal.scope,
     requiredAction,
-    { entityType: "document", spaceId: input.spaceId, tags: effectiveTags, trustTier },
+    { entityType: "document", spaceId: input.spaceId, tags: tagsForScope, trustTier },
     input.allSpaces,
   );
+}
+
+export interface AuthorizeDocumentCreatePreflightOptions {
+  /** Only true for new staged creations whose body has not been loaded yet. */
+  readonly deferInlineOnlyTags?: boolean | undefined;
+}
+
+/**
+ * Authorizes a document creation from header metadata before reading a staged blob body.
+ * All header-decidable checks run through core `assertScope`; only a non-empty `tagAllowlist`
+ * with zero explicit tags may defer tag matching until the actor's own body is inspected.
+ */
+export async function authorizeDocumentCreatePreflight(
+  deps: PlanDocumentCreateWriteDeps,
+  principal: Principal,
+  input: Omit<PlanDocumentCreateWriteInput, "contentMarkdown">,
+  options?: AuthorizeDocumentCreatePreflightOptions,
+): Promise<PlannedDocumentWrite> {
+  const header = await prepareDocumentCreateHeader(deps, principal, input);
+  const explicitTags = input.tags ? [...new Set(input.tags)] : [];
+  const requiredAction = input.requiredAction ?? "write";
+  const allowlist = principal.scope.tagAllowlist;
+  const deferTagMatch =
+    options?.deferInlineOnlyTags === true &&
+    explicitTags.length === 0 &&
+    allowlist !== undefined &&
+    allowlist.length > 0;
+  if (deferTagMatch) {
+    // Scope-local omission for header-only preflight; never returned or reused for writes.
+    const { tagAllowlist: _deferredTagAllowlist, ...headerScope } = principal.scope;
+    assertScope(
+      headerScope,
+      requiredAction,
+      { entityType: "document", spaceId: input.spaceId, trustTier: header.trustTier },
+      input.allSpaces,
+    );
+  } else {
+    assertCreateScope(principal, input, explicitTags, header.trustTier);
+  }
+  if (input.enforceTrustTierWrite === true) {
+    assertTrustTierAllowedForWrite(principal.scope, "document", header.trustTier);
+  }
+  return header;
+}
+
+/** One pre-write contract shared by REST, import, and sync document creation. */
+export async function planDocumentCreateWrite(
+  deps: PlanDocumentCreateWriteDeps,
+  principal: Principal,
+  input: PlanDocumentCreateWriteInput,
+): Promise<PlannedDocumentWrite> {
+  // Reject caller-supplied oversized titles/bodies before invoking Markdown parsing or DB reads.
+  assertDocumentFinalStateLimits({
+    title: input.title,
+    contentMarkdown: input.contentMarkdown,
+  });
+  let parsedInlineTags: readonly string[] = [];
+  if (input.parsedDocument) {
+    parsedInlineTags = input.parsedDocument.inlineTags;
+  } else if (input.contentMarkdown) {
+    parsedInlineTags = parseDocumentOnceCached(input.contentMarkdown).inlineTags;
+  }
+  const effectiveTags = resolveEffectiveDocumentTags(
+    input.tags,
+    input.contentMarkdown,
+    parsedInlineTags,
+  );
+  const header = await prepareDocumentCreateHeader(deps, principal, input);
+  assertCreateScope(principal, input, effectiveTags, header.trustTier);
   assertNewInlineTagsAllowed(
     principal,
     input.spaceId,
     [],
     input.contentMarkdown,
     input.allSpaces,
-    { trustTier, requiredAction },
+    {
+      trustTier: header.trustTier,
+      requiredAction: input.requiredAction,
+      parsedInlineTags,
+    },
   );
-
   if (input.enforceTrustTierWrite === true) {
-    assertTrustTierAllowedForWrite(principal.scope, "document", trustTier);
+    assertTrustTierAllowedForWrite(principal.scope, "document", header.trustTier);
   }
-
-  return { properties, sourceMeta, trustTier };
+  assertDocumentFinalStateLimits({ tags: effectiveTags });
+  return header;
 }

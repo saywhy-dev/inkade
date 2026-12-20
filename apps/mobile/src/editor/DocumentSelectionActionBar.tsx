@@ -84,7 +84,14 @@ export function DocumentSelectionActionBar({
     <View
       pointerEvents="box-none"
       accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionActionsA11y)}
-      style={[styles.root, { paddingBottom: Math.max(insets.bottom, 10) + 6 }]}
+      style={[
+        styles.root,
+        {
+          paddingLeft: Math.max(insets.left, 14),
+          paddingRight: Math.max(insets.right, 14),
+          paddingBottom: Math.max(insets.bottom, 10) + 6,
+        },
+      ]}
     >
       <NativeGlassSurface
         testID="doc-selection-action-bar"
@@ -176,7 +183,7 @@ export function DocumentSelectionActionBar({
 }
 
 const styles = StyleSheet.create({
-  root: { width: "100%", paddingHorizontal: 14, alignItems: "center" },
+  root: { width: "100%", alignItems: "center" },
   capsule: {
     width: "100%",
     maxWidth: 520,
@@ -192,6 +199,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-around",
   },
   actionButton: {
+    minWidth: 44,
     minHeight: 44,
     paddingHorizontal: 10,
     flexDirection: "row",

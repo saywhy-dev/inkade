@@ -48,14 +48,17 @@ import {
 } from "./rn-mock-primitives.ts";
 import {
   getMockPathname,
+  getMockSafeAreaInsets,
   getMockScreenFocused,
   getMockSegments,
-  MOCK_SAFE_AREA_INSETS,
   resetMockKeyboard,
   resetMockRouteLocation,
+  resetMockSafeAreaInsets,
   resetMockScreenFocus,
+  setMockSafeAreaInsets,
   subscribeMockKeyboard,
   subscribeMockScreenFocused,
+  type MockSafeAreaInsets,
 } from "./rn-mock-host-env.ts";
 import {
   hasActiveExpoMediaNativeModule,
@@ -66,7 +69,7 @@ import {
 } from "./rn-mock-media-fs.ts";
 
 export interface RouterCall {
-  readonly method: "push" | "replace" | "back" | "setParams" | "dismissTo";
+  readonly method: "navigate" | "push" | "replace" | "back" | "setParams" | "dismissTo";
   readonly target?: unknown;
 }
 
@@ -88,6 +91,7 @@ export interface ExpoSqliteMockHooks {
 }
 
 export interface OfflineShellNativeMockHooks {
+  readonly getActivityLineage?: () => Promise<string | null>;
   readonly onConfigure?: ((config: InkadeOfflineShellNativeConfig) => Promise<void> | void) | undefined;
   readonly onReleaseSqliteDbPath?: (() => Promise<void> | void) | undefined;
   readonly onClearWebViewStorage?: (() => Promise<void> | void) | undefined;
@@ -103,6 +107,11 @@ export interface OfflineShellMockState {
 }
 
 const routerCalls: RouterCall[] = [];
+let stackScreen: React.ReactElement | null = null;
+
+export function setMockStackScreen(screen: React.ReactElement | null): void {
+  stackScreen = screen;
+}
 const hapticEvents: string[] = [];
 const appStateListeners = new Set<(state: string) => void>();
 let currentAppState = "active";
@@ -178,7 +187,9 @@ export {
   getRecordedWebViewScripts,
   setExpoMediaMocksForTesting,
   setMockModalDelayedExit,
+  setMockSafeAreaInsets,
   type ExpoMediaMockHooks,
+  type MockSafeAreaInsets,
 };
 
 function getCurrentWindowMetrics(): MockWindowMetrics {
@@ -266,6 +277,7 @@ export function emitMockAppStateChange(nextState: "active" | "background" | "ina
 
 export function resetRnMocks(): void {
   routerCalls.length = 0;
+  stackScreen = null;
   canGoBackFlag = true;
   backHandlerListeners.clear();
   mockPreventRemoveRegistry.clear();
@@ -282,6 +294,7 @@ export function resetRnMocks(): void {
   resetMockWindowMetrics();
   resetMockModalDelayedExit();
   resetMockRouteLocation();
+  resetMockSafeAreaInsets();
   resetMockKeyboard();
   resetMockScreenFocus();
   secureStoreMemory.clear();
@@ -431,6 +444,7 @@ export function installExpoSqliteMock(hooks?: ExpoSqliteMockHooks): void {
 
 function buildMockOfflineShellModule(hooks?: OfflineShellNativeMockHooks): InkadeOfflineShellNativeModule {
   return {
+    ...(hooks?.getActivityLineage ? { getActivityLineage: hooks.getActivityLineage } : {}),
     hasBundledWebDist: () => Promise.resolve(true),
     configure: async (config) => {
       offlineShellMockState.configuredConfigs.push(config);
@@ -667,6 +681,7 @@ function useFallbackMobileTheme(): FallbackThemeContextValue {
 
 function installExpoCoreMocks(): void {
   const mockRouter = {
+    navigate: (target: unknown) => routerCalls.push({ method: "navigate", target }),
     push: (target: unknown) => routerCalls.push({ method: "push", target }),
     replace: (target: unknown) => routerCalls.push({ method: "replace", target }),
     back: () => routerCalls.push({ method: "back" }),
@@ -681,8 +696,12 @@ function installExpoCoreMocks(): void {
     addListener: () => () => undefined,
   };
   void mock.module("expo-router", () => ({
-    router: mockRouter,
+    // A previous Activity's bridge may detach the singleton after this tree mounted.
+    router: new Proxy({}, {
+      get() { throw new Error("The global Expo router is detached"); },
+    }),
     useRouter: () => mockRouter,
+    useCanGoBack: () => canGoBackFlag,
     useNavigation: () => mockNavigation,
     usePreventRemove: (
       preventRemove: boolean,
@@ -726,7 +745,7 @@ function installExpoCoreMocks(): void {
       React.createElement("div", { "data-testid": "expo-router-redirect", "data-href": href }),
     Stack: Object.assign(
       ({ children }: { readonly children?: React.ReactNode }) =>
-        React.createElement("div", { "data-testid": "expo-router-stack" }, children),
+        React.createElement("div", { "data-testid": "expo-router-stack" }, stackScreen ?? children),
       {
         Screen: ({ name }: { readonly name?: string }) =>
           React.createElement("div", {
@@ -810,7 +829,7 @@ function installNativeBridgeMocks(): void {
   installExpoMediaAndFsMocks();
   void mock.module("react-native-safe-area-context", () => ({
     SafeAreaProvider: ({ children }: { readonly children?: React.ReactNode }) => children ?? null,
-    useSafeAreaInsets: () => MOCK_SAFE_AREA_INSETS,
+    useSafeAreaInsets: () => getMockSafeAreaInsets(),
   }));
   void mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: MockView }));
   void mock.module("react-native-screens", () => ({ enableScreens: () => undefined }));

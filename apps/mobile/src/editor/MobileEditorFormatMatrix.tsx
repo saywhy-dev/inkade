@@ -83,6 +83,8 @@ export function MobileEditorFormatMatrix({
         {
           backgroundColor: deckBg,
           borderTopColor: theme.colors.surfaceRim,
+          paddingLeft: Math.max(insets.left, 10),
+          paddingRight: Math.max(insets.right, 10),
           paddingBottom: Math.max(insets.bottom, 10),
         },
       ]}

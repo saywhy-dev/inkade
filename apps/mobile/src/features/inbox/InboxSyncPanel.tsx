@@ -5,7 +5,7 @@ import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { DangerTriangleIcon } from "@solar-icons/react-native/linear/danger-triangle";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { flushOfflineQueueNow } from "../../api/client.ts";
@@ -32,6 +32,7 @@ function InboxSyncStatusRows({
   readonly effectiveDeadLetterCount: number;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
 

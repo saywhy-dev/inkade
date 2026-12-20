@@ -3,7 +3,7 @@ import { AddIcon } from "@solar-icons/react-native/linear/add";
 import { ArrowLeftIcon } from "@solar-icons/react-native/linear/arrow-left";
 import { ArrowUpIcon } from "@solar-icons/react-native/linear/arrow-up";
 import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useEffect, useRef } from "react";
 import { ActivityIndicator, Animated, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
@@ -123,6 +123,7 @@ function DailyAppendCaptureButton({
 }: {
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;

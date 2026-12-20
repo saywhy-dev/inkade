@@ -5,6 +5,7 @@ import {
   asOutlineNodeId,
   parseDocumentOnceCached,
   serializeMarkdownWithFrontmatter,
+  stripControlPlaneProperties,
   type ContentTrustTier,
   type DocumentId,
   type DocumentRecord,
@@ -16,6 +17,12 @@ import {
   type ApiTokenId,
   type UserId,
 } from "@inkade/core";
+import {
+  assertDocumentFinalStateLimits,
+  assertOutlineNodeLimits,
+  DOCUMENT_TITLE_MAX_LENGTH,
+} from "@inkade/core/validators";
+import { resolveEffectiveDocumentTags } from "../../document/write-validation.ts";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { CommandCommitContext } from "../../../application/command-contract.ts";
 import {
@@ -210,6 +217,57 @@ async function planImportDocumentWrite(
   return planImportCreate(ctx, kernel, principal, input, matched, outline);
 }
 
+/** Validates final serialized document markdown, merged tags, title, and outline nodes. */
+export function assertImportedCandidateFinalLimits(input: {
+  readonly title?: string | undefined;
+  readonly markdown: string;
+  readonly explicitTags: readonly string[];
+  readonly outline?: readonly ImportedOutlineCreateOp[] | undefined;
+}): void {
+  assertDocumentFinalStateLimits(
+    {
+      title: input.title,
+      contentMarkdown: input.markdown,
+      tags: resolveEffectiveDocumentTags(input.explicitTags, input.markdown),
+    },
+    "Imported document contentMarkdown",
+  );
+  if (input.outline && input.outline.length > 0) {
+    for (const op of input.outline) {
+      assertOutlineNodeLimits({
+        contentMarkdown: op.contentMarkdown,
+        noteMarkdown: op.noteMarkdown,
+      });
+    }
+    const outlineBody = input.outline
+      .map((op) => `${op.contentMarkdown}\n${op.noteMarkdown ?? ""}`.trim())
+      .filter((segment) => segment.length > 0)
+      .join("\n");
+    assertDocumentFinalStateLimits(
+      {
+        contentMarkdown: outlineBody,
+        tags: resolveEffectiveDocumentTags(input.explicitTags, outlineBody),
+      },
+      "Imported outline contentMarkdown",
+    );
+  }
+}
+
+/** Projects the exact serialized Markdown string that `commitCreate` will persist. */
+export function serializeImportedCreateMarkdown(
+  markdownBody: string,
+  rawProperties: Record<string, unknown> | null | undefined,
+): string {
+  const sanitized = stripControlPlaneProperties(rawProperties);
+  const properties = nonEmptyProperties(sanitized);
+  return properties === undefined
+    ? markdownBody
+    : serializeMarkdownWithFrontmatter({
+        bodyMarkdown: markdownBody,
+        frontmatter: properties,
+      });
+}
+
 async function planImportCreate(
   ctx: ImportCommitContext,
   kernel: InkadeDbKernel,
@@ -219,6 +277,12 @@ async function planImportCreate(
   outline: readonly ImportedOutlineCreateOp[],
 ): Promise<ImportDocumentCreatePlan> {
   const candidate = input.candidate;
+  assertImportedCandidateFinalLimits({
+    title: candidate.title,
+    markdown: serializeImportedCreateMarkdown(input.markdownBody, candidate.properties),
+    explicitTags: candidate.tags,
+    outline,
+  });
   const guarded = await prepareDocumentCreateWrite(kernel, principal, {
     spaceId: input.targetSpaceId,
     kind: candidate.kind,
@@ -242,6 +306,12 @@ async function planImportCreate(
           bodyMarkdown: input.markdownBody,
           frontmatter: properties,
         });
+  assertImportedCandidateFinalLimits({
+    title: candidate.title,
+    markdown,
+    explicitTags: candidate.tags,
+    outline,
+  });
   // Lock-free pre-authorization of every `att_*` in the imported Markdown.
   const inlineRefs = await prepareInlineBlobRefs(
     kernel,
@@ -336,6 +406,11 @@ export async function planImportOverwriteWrite(input: {
     trustTier: existing.trustTier,
   });
   const tags = [...new Set([...existing.tags, ...candidate.tags])];
+  assertImportedCandidateFinalLimits({
+    markdown,
+    explicitTags: tags,
+    outline,
+  });
   const update = await prepareDocumentUpdateWrite(
     kernel,
     principal,
@@ -675,6 +750,12 @@ function resolveCreateTitle(
       counter += 1;
     }
     finalTitle = `${candidate.title} (${counter})`;
+  }
+  if (finalTitle.trim().length > DOCUMENT_TITLE_MAX_LENGTH) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Document title length (${finalTitle.trim().length}) exceeds maximum ${DOCUMENT_TITLE_MAX_LENGTH} characters`,
+    );
   }
   ctx.activeTitleSet.add(finalTitle.toLowerCase());
   return finalTitle;

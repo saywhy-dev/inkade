@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asOutlineNodeId,
+  evaluateOutlineBatchBaselines,
   type OutlineNode,
   type SyncOutlineBatchOperation,
 } from "@inkade/core";
@@ -84,6 +85,37 @@ describe("P0-04 local-first outline baseline injection", () => {
     expect(second.contentMarkdown).toBeUndefined();
     expect(second.noteMarkdown).toBe("second local edit");
     expect(state.nodesById.get(NODE)?.contentMarkdown).toBe("WebDecision93");
+  });
+
+  test("cross-page edits compare with the prior write without masking a real concurrent edit", () => {
+    const state = draft();
+    applyOutlineBatchToDraft(state, [
+      { op: "update", nodeId: NODE, contentMarkdown: "first" },
+      { op: "update", nodeId: NODE, contentMarkdown: "second" },
+    ]);
+    const nextPage = state.normalizedOps.slice(1);
+    const acknowledged = { ...remoteNode(), contentMarkdown: "first", updatedAt: state.nowIso };
+    expect(evaluateOutlineBatchBaselines(DOC, nextPage, [acknowledged], 6)).toEqual([]);
+    const concurrent = { ...acknowledged, contentMarkdown: "other" };
+    expect(evaluateOutlineBatchBaselines(DOC, nextPage, [concurrent], 7)[0]?.kind).toBe("field_diverged");
+  });
+
+  test("a same-page create and delete has no invented remote timestamp", () => {
+    const state = draft();
+    const id = asOutlineNodeId("nod_transient");
+    applyOutlineBatchToDraft(state, [
+      { op: "create", id, contentMarkdown: "transient" },
+      { op: "delete", nodeId: id },
+    ]);
+    expect(evaluateOutlineBatchBaselines(DOC, state.normalizedOps, [remoteNode()], 5)).toEqual([]);
+    expect(state.normalizedOps[1]).toMatchObject({ baseFields: { contentMarkdown: "transient" } });
+  });
+
+  test("ambiguous temporary node identifiers never retarget later edits", () => {
+    for (const tempId of ["__proto__", "constructor", "tmp_repeat"]) {
+      const op = { op: "create" as const, tempId, contentMarkdown: "ambiguous" };
+      expect(() => applyOutlineBatchToDraft(draft(), [op, op])).toThrow(/temporary/i);
+    }
   });
 
   test("delete operations carry the pre-delete baseline", () => {

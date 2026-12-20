@@ -432,7 +432,10 @@ export function useDocumentSingleFlightAutosave(options: UseDocumentSingleFlight
       const flight = flightRef.current;
       if (flight.disposed || payload.targetDocId !== flight.docId) return Promise.resolve(false);
       const currentConflict = conflictRef.current;
-      const isConflictKeepMine = Boolean(currentConflict) && payload.silent === false && currentConflict?.serverDoc?.version === payload.expectedVersion;
+      const isConflictKeepMine =
+        Boolean(currentConflict) &&
+        payload.silent === false &&
+        currentConflict?.serverDoc?.version === payload.expectedVersion;
       if (currentConflict && !isConflictKeepMine) return Promise.resolve(false);
       if (payload.expectedVersion > flight.state.latestAckVersion && (flight.state.latestAckVersion === 0 || isConflictKeepMine)) {
         flight.state.latestAckVersion = payload.expectedVersion;
@@ -445,8 +448,19 @@ export function useDocumentSingleFlightAutosave(options: UseDocumentSingleFlight
       }
       flight.state.inFlight = true;
       flight.state.pendingMarkdown = null;
+      const resolvedConflictToken = isConflictKeepMine
+        ? (payload.resolveConflictToken ?? currentConflict?.conflictToken)
+        : undefined;
+      const resolvedConflictVersion = isConflictKeepMine
+        ? (payload.resolveConflictVersion ?? currentConflict?.serverDoc?.version)
+        : undefined;
+      const effectivePayload: SavePayload = {
+        ...payload,
+        ...(resolvedConflictToken !== undefined ? { resolveConflictToken: resolvedConflictToken } : {}),
+        ...(resolvedConflictVersion !== undefined ? { resolveConflictVersion: resolvedConflictVersion } : {}),
+      };
       const promise = runSingleFlightSaveLoop({
-        flight, payload, saveMutateAsyncRef, docRef, isDirtyRef, conflictRef,
+        flight, payload: effectivePayload, saveMutateAsyncRef, docRef, isDirtyRef, conflictRef,
         lastCleanServerBodyRef, lastCleanServerMarkdownRef, setAutosaveStatus, setConflict,
       });
       flight.activePromise = promise;
@@ -473,7 +487,11 @@ export function useDocumentSingleFlightAutosave(options: UseDocumentSingleFlight
   });
 
   const handleImmediateSave = useCallback(
-    (markdown: string, expectedVersion: number) => {
+    (
+      markdown: string,
+      expectedVersion: number,
+      saveOptions?: { readonly resolveConflictToken?: string | undefined },
+    ) => {
       if (!documentId) return;
       cancelDebouncedAutosave();
       latestDraftRef.current = markdown;
@@ -483,6 +501,9 @@ export function useDocumentSingleFlightAutosave(options: UseDocumentSingleFlight
         expectedVersion,
         ...(lastCleanServerMarkdownRef.current !== null
           ? { baseCleanMarkdown: lastCleanServerMarkdownRef.current }
+          : {}),
+        ...(saveOptions?.resolveConflictToken !== undefined
+          ? { resolveConflictToken: saveOptions.resolveConflictToken }
           : {}),
         silent: false,
       });

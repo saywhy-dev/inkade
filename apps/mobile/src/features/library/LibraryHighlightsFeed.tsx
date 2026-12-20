@@ -10,7 +10,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -94,6 +94,7 @@ function CommentFeedCard({
   space,
   locale,
 }: CommentFeedCardProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const palette = theme.colors.commentColors[item.color] ?? theme.colors.commentColors.amber;

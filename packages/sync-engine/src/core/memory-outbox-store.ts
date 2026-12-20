@@ -95,6 +95,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
       const snapAliases = new Map(this.aliases);
 
       const tx: OutboxTxContext = {
+        nextClientSeq: () => this.nextClientSeq(),
         getAllMutations: () =>
           Promise.resolve([...this.mutations.values()].sort((a, b) => a.clientSeq - b.clientSeq)),
         putMutation: (record) => {

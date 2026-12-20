@@ -1,17 +1,25 @@
 import {
+  asSpaceId,
+  isPlainRecord,
   markdownToPlainText,
   outlineBaselineFromNode,
+  resolveSyncOpMetadata,
   sha256Hex,
+  type DocumentId,
+  type OpenEntityType,
   type OutlineBatchConflict,
   type OutlineNode,
   type SyncMutationOp,
 } from "@inkade/core";
-import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
+import type {
+  OutboxMutationRecord,
+  OutboxTxContext,
+  StoredSyncEntity,
+  SyncConflictDetail,
+} from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import {
   applyConflictDocumentToReplicaAndSearch,
-  applyConflictServerEntityToReplica,
-  applyConflictServerEntityToReplicaAndSearch,
   duplicateAsNewInTx,
   findPendingFollowupUpdate,
 } from "./conflict-resolution-helpers.ts";
@@ -20,12 +28,19 @@ import {
   isConflictDuplicateProjected,
   projectConflictDuplicateRecord,
 } from "./conflict-duplicate-projection.ts";
-import { createResolutionMutationId } from "./engine-helpers.ts";
+import {
+  reconcileEntityProjectionsFromBaselines,
+  type EntityTargetRef,
+} from "./engine-baselines.ts";
+import { createResolutionMutationId, getSyncOpEntityId } from "./engine-helpers.ts";
+import type { DiscardedMutationIdentity } from "./engine-dead-letters.ts";
 import type {
+  ConfirmedBaselineSlot,
   EngineRuntimeContext,
   ResolveConflictDuplicateInput,
 } from "./engine-types.ts";
 import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
+import { resolveScopeRootForRecord } from "./rebase-replica.ts";
 
 async function applyConflictOutlineNodeToReplica(
   ctx: EngineRuntimeContext,
@@ -68,9 +83,49 @@ function withRebasedOutlineBaselines(
   };
 }
 
+function hasOtherConflictOrDeadLetterBlocker(
+  candidate: OutboxMutationRecord,
+  all: readonly OutboxMutationRecord[],
+  deadLetters: readonly { readonly mutationId: string; readonly groupId?: string | null | undefined }[],
+  resolvedIds: ReadonlySet<string>,
+): boolean {
+  const groupId = candidate.groupId;
+  if (groupId) {
+    if (deadLetters.some((dl) => dl.groupId === groupId)) return true;
+    if (
+      all.some(
+        (m) =>
+          !resolvedIds.has(m.mutationId) &&
+          m.status === "conflict" &&
+          m.groupId === groupId,
+      )
+    ) {
+      return true;
+    }
+  }
+  const byId = new Map(all.map((m) => [m.mutationId, m]));
+  const deadIds = new Set(deadLetters.map((dl) => dl.mutationId));
+  const visited = new Set<string>([candidate.mutationId]);
+  const queue = [...candidate.dependsOn];
+  if (candidate.derivedFromMutationId) queue.push(candidate.derivedFromMutationId);
+  while (queue.length > 0) {
+    const depId = queue.pop();
+    if (!depId || visited.has(depId) || resolvedIds.has(depId)) continue;
+    visited.add(depId);
+    if (deadIds.has(depId)) return true;
+    const dep = byId.get(depId);
+    if (!dep) continue;
+    if (dep.status === "conflict" || dep.status === "blocked_by_dependency") return true;
+    for (const parentId of dep.dependsOn) queue.push(parentId);
+    if (dep.derivedFromMutationId) queue.push(dep.derivedFromMutationId);
+  }
+  return false;
+}
+
 async function replaceConflictWithPendingMutation(
   tx: OutboxTxContext,
   all: readonly OutboxMutationRecord[],
+  deadLetters: readonly { readonly mutationId: string; readonly groupId?: string | null | undefined }[],
   target: OutboxMutationRecord,
   followup: OutboxMutationRecord | undefined,
   nextOp: SyncMutationOp,
@@ -94,14 +149,18 @@ async function replaceConflictWithPendingMutation(
     lastErrorMessage: null,
     updatedAt: nowIso,
   });
+  const resolvedIds = new Set<string>([target.mutationId]);
+  if (followup) resolvedIds.add(followup.mutationId);
   for (const other of all) {
+    if (resolvedIds.has(other.mutationId)) continue;
     const referencesTargetDep = other.dependsOn.includes(target.mutationId);
     const derivedFromTarget = other.derivedFromMutationId === target.mutationId;
-    if (
-      other.mutationId === target.mutationId ||
-      other.mutationId === followup?.mutationId ||
-      (!referencesTargetDep && !derivedFromTarget)
-    ) {
+    const releaseConflictBlock =
+      other.status === "blocked_by_dependency" &&
+      other.lastErrorCode === "DEPENDENCY_CONFLICT" &&
+      Boolean(target.groupId && other.groupId === target.groupId) &&
+      !hasOtherConflictOrDeadLetterBlocker(other, all, deadLetters, resolvedIds);
+    if (!referencesTargetDep && !derivedFromTarget && !releaseConflictBlock) {
       continue;
     }
     await tx.putMutation({
@@ -110,6 +169,13 @@ async function replaceConflictWithPendingMutation(
         ? other.dependsOn.map((dep) => (dep === target.mutationId ? freshMutationId : dep))
         : other.dependsOn,
       ...(derivedFromTarget ? { derivedFromMutationId: freshMutationId } : {}),
+      ...(releaseConflictBlock
+        ? {
+            status: "pending" as const,
+            lastErrorCode: null,
+            lastErrorMessage: null,
+          }
+        : {}),
       updatedAt: nowIso,
     });
   }
@@ -121,6 +187,7 @@ export async function resolveConflictKeepLocal(
 ): Promise<void> {
   const resolved = await ctx.serializeOutboxOp(async () => {
     const nowIso = ctx.nowIso();
+    const deadLetters = await ctx.outboxStore.listDeadLetters();
     return ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const target = all.find((m) => m.mutationId === mutationId);
@@ -168,7 +235,7 @@ export async function resolveConflictKeepLocal(
         };
       }
 
-      await replaceConflictWithPendingMutation(tx, all, target, followup, nextOp, nowIso);
+      await replaceConflictWithPendingMutation(tx, all, deadLetters, target, followup, nextOp, nowIso);
       return detail;
     });
   });
@@ -184,10 +251,151 @@ export async function resolveConflictKeepLocal(
   ctx.schedulePushOrPoke();
 }
 
+async function buildAcceptedServerBaseline(
+  ctx: EngineRuntimeContext,
+  entityType: OpenEntityType,
+  detail: SyncConflictDetail,
+  nowIso: string,
+): Promise<{ readonly ref: EntityTargetRef; readonly entity: StoredSyncEntity } | null> {
+  if (detail.outline) {
+    const nodeId = detail.outline.nodeId;
+    const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
+      "outline_node",
+      nodeId,
+    );
+    const serverNode = { ...detail.outline.serverNode };
+    const updatedAt =
+      typeof serverNode.updatedAt === "string" && serverNode.updatedAt.length > 0
+        ? serverNode.updatedAt
+        : nowIso;
+    return {
+      ref: { entityType: "outline_node", entityId: nodeId },
+      entity: {
+        key: `outline_node:${nodeId}`,
+        entityType: "outline_node",
+        entityId: nodeId,
+        spaceId: existing?.spaceId ?? null,
+        scopeRootType: "document",
+        scopeRootId: detail.entityId,
+        syncSeq: detail.serverSyncSeq ?? existing?.syncSeq ?? 0,
+        version: existing?.version ?? null,
+        updatedAt,
+        data: serverNode,
+      },
+    };
+  }
+  if (entityType !== "document") {
+    if (!isPlainRecord(detail.serverEntity)) return null;
+    const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
+      entityType,
+      detail.entityId,
+    );
+    const entity = detail.serverEntity;
+    const spaceId =
+      typeof entity.spaceId === "string" && entity.spaceId.length > 0
+        ? asSpaceId(entity.spaceId)
+        : (existing?.spaceId ?? null);
+    const version =
+      typeof entity.version === "number" ? entity.version : detail.serverVersion;
+    const updatedAt =
+      typeof entity.updatedAt === "string" && entity.updatedAt.length > 0
+        ? entity.updatedAt
+        : nowIso;
+    const scopeRoot = resolveScopeRootForRecord(
+      entityType,
+      detail.entityId,
+      entity,
+      existing
+        ? { scopeRootType: existing.scopeRootType, scopeRootId: existing.scopeRootId }
+        : null,
+    );
+    return {
+      ref: { entityType, entityId: detail.entityId },
+      entity: {
+        key: `${entityType}:${detail.entityId}`,
+        entityType,
+        entityId: detail.entityId,
+        spaceId,
+        scopeRootType: scopeRoot.scopeRootType,
+        scopeRootId: scopeRoot.scopeRootId,
+        syncSeq: detail.serverSyncSeq ?? existing?.syncSeq ?? 0,
+        version,
+        updatedAt,
+        data: { ...entity, id: detail.entityId, version, updatedAt },
+      },
+    };
+  }
+  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
+    "document",
+    detail.entityId,
+  );
+  if (isPlainRecord(detail.serverEntity)) {
+    const entity = detail.serverEntity;
+    const contentMarkdown =
+      typeof entity.contentMarkdown === "string"
+        ? entity.contentMarkdown
+        : detail.serverContentMarkdown;
+    const spaceId =
+      typeof entity.spaceId === "string" && entity.spaceId.length > 0
+        ? asSpaceId(entity.spaceId)
+        : (existing?.spaceId ?? null);
+    const version =
+      typeof entity.version === "number" ? entity.version : detail.serverVersion;
+    const updatedAt =
+      typeof entity.updatedAt === "string" && entity.updatedAt.length > 0
+        ? entity.updatedAt
+        : nowIso;
+    return {
+      ref: { entityType: "document", entityId: detail.entityId },
+      entity: {
+        key: `document:${detail.entityId}`,
+        entityType: "document",
+        entityId: detail.entityId,
+        spaceId,
+        scopeRootType: "document",
+        scopeRootId: detail.entityId,
+        syncSeq: detail.serverSyncSeq ?? existing?.syncSeq ?? 0,
+        version,
+        updatedAt,
+        data: { ...entity, id: detail.entityId, contentMarkdown, version, updatedAt },
+        ...(existing?.oversize ? { oversize: true } : {}),
+        contentSha256: sha256Hex(contentMarkdown),
+      },
+    };
+  }
+  const baseData = isPlainRecord(existing?.data)
+    ? existing.data
+    : { id: detail.entityId, kind: "article", title: "", tags: [] };
+  const nextData: Record<string, unknown> = {
+    ...baseData,
+    contentMarkdown: detail.serverContentMarkdown,
+    contentText: markdownToPlainText(detail.serverContentMarkdown),
+    version: detail.serverVersion,
+    updatedAt: nowIso,
+  };
+  return {
+    ref: { entityType: "document", entityId: detail.entityId },
+    entity: {
+      key: `document:${detail.entityId}`,
+      entityType: "document",
+      entityId: detail.entityId,
+      spaceId: existing?.spaceId ?? null,
+      scopeRootType: "document",
+      scopeRootId: detail.entityId,
+      syncSeq: detail.serverSyncSeq ?? existing?.syncSeq ?? 0,
+      version: detail.serverVersion,
+      updatedAt: nowIso,
+      data: nextData,
+      ...(existing?.oversize ? { oversize: true } : {}),
+      contentSha256: sha256Hex(detail.serverContentMarkdown),
+    },
+  };
+}
+
 export async function resolveConflictAcceptServer(
   ctx: EngineRuntimeContext,
   mutationId: string,
-): Promise<void> {
+): Promise<readonly DiscardedMutationIdentity[]> {
   const appliedDoc = await ctx.serializeOutboxOp(async () => {
     const nowIso = ctx.nowIso();
     const res = await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
@@ -202,14 +410,15 @@ export async function resolveConflictAcceptServer(
         target.op.op === "prose.patch"
           ? findPendingFollowupUpdate(all, mutationId, detailSnapshot.entityId)
           : undefined;
-      const preservedPendingProse =
-        target.op.op !== "prose.patch"
-          ? findPendingFollowupUpdate(all, mutationId, detailSnapshot.entityId)
-          : undefined;
       if (followup) {
         await tx.deleteMutation(followup.mutationId);
       }
       const removedSeeds = followup ? [target, followup] : [target];
+      const discardedIdentities: DiscardedMutationIdentity[] = removedSeeds.map((seed) => ({
+        entityType: resolveSyncOpMetadata(seed.op).entityType,
+        entityId: getSyncOpEntityId(seed.op),
+        mutationId: seed.mutationId,
+      }));
       const removedIds = new Set(removedSeeds.map((s) => s.mutationId));
       const remainingAll = all.filter((m) => !removedIds.has(m.mutationId));
       const blockedIds = await blockTransitiveDependentsInTx(tx, remainingAll, {
@@ -219,12 +428,6 @@ export async function resolveConflictAcceptServer(
         errorMessage: `Blocked because upstream conflict mutation ${mutationId} was discarded in favor of server version`,
         includeInFlight: true,
       });
-      const preservedContentMarkdown =
-        preservedPendingProse &&
-        preservedPendingProse.op.op === "prose.patch" &&
-        preservedPendingProse.op.contentMarkdown !== undefined
-          ? preservedPendingProse.op.contentMarkdown
-          : undefined;
       const hasPendingAfterAccept = remainingAll.some(
         (m) =>
           m.status === "pending" &&
@@ -238,19 +441,43 @@ export async function resolveConflictAcceptServer(
         detail: detailSnapshot,
         entityType: targetEntityType,
         blockedIds,
-        preservedContentMarkdown,
+        discardedIdentities,
         hasPendingAfterAccept,
       };
     });
+
+    const accepted = await buildAcceptedServerBaseline(ctx, res.entityType, res.detail, nowIso);
+    let searchDeleteDocIds: readonly DocumentId[] = [];
+    let searchUpsertDocs: Parameters<NonNullable<EngineRuntimeContext["searchIndex"]>["upsertDocuments"]>[0] = [];
+    if (accepted) {
+      const baselineUpdates = new Map<string, ConfirmedBaselineSlot>([
+        [`${accepted.ref.entityType}:${accepted.ref.entityId}`, { kind: "present", entity: accepted.entity }],
+      ]);
+      const recon = await reconcileEntityProjectionsFromBaselines(ctx, [accepted.ref], {
+        nowIso,
+        baselineUpdates,
+      });
+      searchDeleteDocIds = recon.searchDeleteDocIds;
+      searchUpsertDocs = [...recon.searchUpsertDocs];
+    }
     return {
       detail: res.detail,
-      entityType: res.entityType,
       blockedIds: res.blockedIds,
-      preservedContentMarkdown: res.preservedContentMarkdown,
+      discardedIdentities: res.discardedIdentities,
       hasPendingAfterAccept: res.hasPendingAfterAccept,
-      nowIso,
+      searchDeleteDocIds,
+      searchUpsertDocs,
     };
   });
+
+  if (ctx.searchIndex) {
+    if (appliedDoc.searchDeleteDocIds.length > 0) {
+      await ctx.searchIndex.removeDocuments([...new Set(appliedDoc.searchDeleteDocIds)]);
+    }
+    if (appliedDoc.searchUpsertDocs.length > 0) {
+      await ctx.searchIndex.upsertDocuments(appliedDoc.searchUpsertDocs);
+    }
+  }
 
   if (appliedDoc.blockedIds.length > 0) {
     await ctx.recordDiagnostic(
@@ -259,44 +486,6 @@ export async function resolveConflictAcceptServer(
       `Blocked ${appliedDoc.blockedIds.length} downstream/group mutation(s) after discarding conflict ${mutationId}`,
       { blockedMutationIds: appliedDoc.blockedIds },
     );
-  }
-
-  if (appliedDoc.detail) {
-    if (appliedDoc.detail.outline) {
-      await applyConflictOutlineNodeToReplica(
-        ctx,
-        {
-          documentId: appliedDoc.detail.entityId,
-          nodeId: appliedDoc.detail.outline.nodeId,
-          node: { ...appliedDoc.detail.outline.serverNode },
-        },
-        appliedDoc.nowIso,
-      );
-    } else if (appliedDoc.entityType !== "document") {
-      if (appliedDoc.detail.serverEntity) {
-        await applyConflictServerEntityToReplica(
-          ctx,
-          appliedDoc.entityType,
-          appliedDoc.detail,
-          appliedDoc.nowIso,
-        );
-      }
-    } else if (appliedDoc.detail.serverEntity) {
-      await applyConflictServerEntityToReplicaAndSearch(
-        ctx,
-        appliedDoc.detail,
-        appliedDoc.nowIso,
-        appliedDoc.preservedContentMarkdown,
-      );
-    } else {
-      await applyConflictDocumentToReplicaAndSearch(
-        ctx,
-        appliedDoc.detail,
-        appliedDoc.preservedContentMarkdown ?? appliedDoc.detail.serverContentMarkdown,
-        false,
-        appliedDoc.nowIso,
-      );
-    }
   }
 
   await ctx.refreshState();
@@ -318,6 +507,7 @@ export async function resolveConflictAcceptServer(
   if (appliedDoc.hasPendingAfterAccept) {
     ctx.schedulePushOrPoke();
   }
+  return appliedDoc.discardedIdentities;
 }
 
 export async function resolveConflictManualMerge(
@@ -327,6 +517,7 @@ export async function resolveConflictManualMerge(
 ): Promise<void> {
   const resolved = await ctx.serializeOutboxOp(async () => {
     const nowIso = ctx.nowIso();
+    const deadLetters = await ctx.outboxStore.listDeadLetters();
     const detail = await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const target = all.find((m) => m.mutationId === mutationId);
@@ -376,7 +567,7 @@ export async function resolveConflictManualMerge(
         };
       }
 
-      await replaceConflictWithPendingMutation(tx, all, target, followup, nextOp, nowIso);
+      await replaceConflictWithPendingMutation(tx, all, deadLetters, target, followup, nextOp, nowIso);
       return conflictDetail;
     });
     return { detail, nowIso };

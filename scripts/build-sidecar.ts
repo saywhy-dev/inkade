@@ -30,6 +30,10 @@ export interface BuildSidecarOptions {
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const SERVER_ENTRY = resolve(REPO_ROOT, "apps/server/src/index.ts");
+const LARGE_DOC_WORKER_ENTRY = resolve(
+  REPO_ROOT,
+  "apps/server/src/services/large-doc-worker-entry.ts",
+);
 const TAURI_BINARIES_DIR = resolve(REPO_ROOT, "apps/desktop/src-tauri/binaries");
 
 export function resolveRustTargetTriple(target?: string): string {
@@ -101,7 +105,7 @@ export async function buildSidecarBinary(options: BuildSidecarOptions): Promise<
   mkdirSync(dirname(outPath), { recursive: true });
 
   const result = await Bun.build({
-    entrypoints: [SERVER_ENTRY],
+    entrypoints: [SERVER_ENTRY, LARGE_DOC_WORKER_ENTRY],
     compile: options.target
       ? {
           outfile: outPath,
@@ -224,6 +228,7 @@ interface SidecarSession {
 interface SidecarPersistenceFixture {
   readonly documentId: string;
   readonly marker: string;
+  readonly tailMarker?: string | undefined;
   readonly title: string;
   readonly contentMarkdown: string;
 }
@@ -504,6 +509,13 @@ async function assertDocumentSearchable(
     throw new Error(`${phase}: search_fts has no row for ${fixture.documentId}`);
   }
   assertSearchHit(await searchSidecar(baseUrl, secret, fixture.marker), fixture, `${phase} marker`);
+  if (fixture.tailMarker) {
+    assertSearchHit(
+      await searchSidecar(baseUrl, secret, fixture.tailMarker),
+      fixture,
+      `${phase} tail marker`,
+    );
+  }
   assertSearchHit(
     await searchSidecar(baseUrl, secret, SIDECAR_PROBE_CHINESE_KEYWORD),
     fixture,
@@ -514,10 +526,21 @@ async function assertDocumentSearchable(
 async function createPersistenceFixture(
   baseUrl: string,
   secret: string,
+  options?: { readonly minBytes?: number | undefined; readonly label?: string | undefined },
 ): Promise<SidecarPersistenceFixture> {
   const marker = `sidecar${randomBytes(6).toString("hex")}`;
-  const title = `${marker} ${SIDECAR_PROBE_CHINESE_KEYWORD}`;
-  const contentMarkdown = `# ${title}\n\n${SIDECAR_PROBE_CHINESE_KEYWORD} ${marker}\n`;
+  const tailMarker = options?.minBytes ? `sidecartail${randomBytes(6).toString("hex")}` : undefined;
+  const title = `${marker} ${SIDECAR_PROBE_CHINESE_KEYWORD}${options?.label ? ` ${options.label}` : ""}`;
+  let contentMarkdown = `# ${title}\n\n${SIDECAR_PROBE_CHINESE_KEYWORD} ${marker}\n`;
+  if (options?.minBytes && tailMarker) {
+    const line = `Sidecar large doc payload line ${"x".repeat(96)}\n`;
+    const bodyBytes = Math.max(0, options.minBytes - Buffer.byteLength(contentMarkdown, "utf8") - 128);
+    const lines = Math.ceil(bodyBytes / Buffer.byteLength(line, "utf8"));
+    contentMarkdown += `\n${line.repeat(lines)}\n${tailMarker}\n`;
+    if (Buffer.byteLength(contentMarkdown, "utf8") < options.minBytes) {
+      throw new Error("Large sidecar fixture did not reach requested byte size");
+    }
+  }
   const createRes = await fetch(`${baseUrl}/api/v1/documents`, {
     method: "POST",
     headers: { ...sidecarSecretHeaders(secret), "content-type": "application/json" },
@@ -530,14 +553,15 @@ async function createPersistenceFixture(
     }),
   });
   if (createRes.status !== 201) {
-    throw new Error(`Expected POST /api/v1/documents 201, got ${createRes.status}`);
+    const errBody = await createRes.text();
+    throw new Error(`Expected POST /api/v1/documents 201, got ${createRes.status}: ${errBody}`);
   }
   const created = (await createRes.json()) as SidecarDocumentPayload;
   const documentId = created.document?.id;
   if (!documentId) {
     throw new Error("POST /api/v1/documents succeeded without a document id");
   }
-  return { documentId, marker, title, contentMarkdown };
+  return { documentId, marker, tailMarker, title, contentMarkdown };
 }
 
 function readAppliedMigrationRows(dbPath: string): AppliedMigrationRow[] {
@@ -606,9 +630,19 @@ async function assertCleanSidecarShutdown(
   exitCode: number,
   stderrPromise: Promise<string>,
 ): Promise<void> {
+  const stderrText = await stderrPromise;
   if (exitCode !== 0) {
-    const stderrText = await stderrPromise;
     throw new Error(`Expected sidecar exit code 0, got ${exitCode}. stderr:\n${stderrText}`);
+  }
+  if (stderrText.includes("falling back to main thread")) {
+    throw new Error(
+      `Compiled sidecar fell back to main thread instead of launching large-doc worker:\n${stderrText}`,
+    );
+  }
+  if (stderrText.includes("Large document worker error")) {
+    throw new Error(
+      `Compiled sidecar encountered large-doc worker error:\n${stderrText}`,
+    );
   }
   const lockPath = join(paths.dataDir, "sidecar.lock");
   if (existsSync(lockPath)) {
@@ -679,6 +713,11 @@ export async function runSidecarCompileSmoke(
     assertSidecarMigrations(paths.dbPath, migrationManifest, "boot #1");
     const fixture = await createPersistenceFixture(first.ready.url, secret);
     await assertDocumentSearchable(paths, first.ready.url, secret, fixture, "boot #1");
+    const largeFixture = await createPersistenceFixture(first.ready.url, secret, {
+      minBytes: 160 * 1024,
+      label: "large-worker-160k",
+    });
+    await assertDocumentSearchable(paths, first.ready.url, secret, largeFixture, "boot #1 large >=128KiB");
     const firstExit = await shutdownSidecarSession(first, secret);
     proc = null;
     await assertCleanSidecarShutdown(paths, firstExit, first.stderrPromise);
@@ -692,6 +731,7 @@ export async function runSidecarCompileSmoke(
     await assertSidecarHttpSurface(second, secret);
     assertSidecarMigrations(paths.dbPath, migrationManifest, "boot #2 (restart)");
     await assertDocumentSearchable(paths, second.ready.url, secret, fixture, "boot #2 restart");
+    await assertDocumentSearchable(paths, second.ready.url, secret, largeFixture, "boot #2 restart large >=128KiB");
     const secondExit = await shutdownSidecarSession(second, secret);
     proc = null;
     await assertCleanSidecarShutdown(paths, secondExit, second.stderrPromise);

@@ -341,15 +341,17 @@ export function parseDocumentOnce(
 }
 
 const RECENT_PARSE_CACHE_MAX = 4;
+/** Only cache small/medium documents so multi-MiB payloads are never pinned in module memory. */
+const RECENT_PARSE_CACHE_MAX_INPUT_CHARS = 64 * 1024;
 const recentParseCache = new Map<string, ParsedMarkdownDocument>();
 
 /**
- * Bounded micro-cache over `parseDocumentOnce` for write paths where service-layer
+ * Bounded micro-cache over `parseDocumentOnce` for small/medium write paths where service-layer
  * scope validation and repo persistence inspect the exact same Markdown payload.
  */
 export function parseDocumentOnceCached(markdown: string): ParsedMarkdownDocument {
   const safeMarkdown = typeof markdown === "string" ? markdown : "";
-  if (!safeMarkdown.trim()) {
+  if (!safeMarkdown.trim() || safeMarkdown.length > RECENT_PARSE_CACHE_MAX_INPUT_CHARS) {
     return parseDocumentOnce(safeMarkdown);
   }
   const cached = recentParseCache.get(safeMarkdown);

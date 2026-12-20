@@ -442,6 +442,8 @@ describe("SyncProtocolV3 Zod schemas", () => {
     expect(isPermanentSyncRejectionCode("TOKEN_REVOKED")).toBe(true);
     expect(isPermanentSyncRejectionCode("RATE_LIMITED")).toBe(false);
     expect(isPermanentSyncRejectionCode("INTERNAL_ERROR")).toBe(false);
+    expect(wireSet.has("GROUP_ABORTED")).toBe(true);
+    expect(isPermanentSyncRejectionCode("GROUP_ABORTED")).toBe(false);
 
     expect(negotiateSyncProtocolVersion(1, 1)).toBeNull();
     expect(negotiateSyncProtocolVersion(1, 2)).toBeNull();

@@ -1055,23 +1055,27 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       maxBlobsPerPrincipal: 1,
       maxBytesPerPrincipal: 32,
     });
-    await quotaStore.putChunk(asWorkspaceId("ws_default"), sha256Hex("b1"), 0, 1, new TextEncoder().encode("b1"), {
-      principalKey: "token:tok_a",
-    });
+    await quotaStore.putChunk(
+      { workspaceId: asWorkspaceId("ws_default"), actorKey: "token:tok_a", sha256: sha256Hex("b1") },
+      0,
+      1,
+      new TextEncoder().encode("b1"),
+    );
     await expectInkadeError(
-      quotaStore.putChunk(asWorkspaceId("ws_default"), sha256Hex("b2"), 0, 1, new TextEncoder().encode("b2"), {
-        principalKey: "token:tok_a",
-      }),
+      quotaStore.putChunk(
+        { workspaceId: asWorkspaceId("ws_default"), actorKey: "token:tok_a", sha256: sha256Hex("b2") },
+        0,
+        1,
+        new TextEncoder().encode("b2"),
+      ),
       { code: "RATE_LIMITED", status: 429 },
     );
     // Independent principal still has its own quota
     const otherPrincipalBlob = await quotaStore.putChunk(
-      "ws_default",
-      sha256Hex("b3"),
+      { workspaceId: "ws_default", actorKey: "token:tok_b", sha256: sha256Hex("b3") },
       0,
       1,
       new TextEncoder().encode("b3"),
-      { principalKey: "token:tok_b" },
     );
     expect(otherPrincipalBlob.complete).toBe(true);
 

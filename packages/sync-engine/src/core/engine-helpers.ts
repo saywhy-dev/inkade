@@ -19,7 +19,12 @@ import type {
   SyncEngineState,
   SyncSearchDocInput,
 } from "../types/index.ts";
-import type { EngineMutableState, EngineRuntimeContext, SyncEngineOperationErrorCode } from "./engine-types.ts";
+import type {
+  EngineMutableState,
+  EngineRuntimeContext,
+  SyncEngineOperationErrorCode,
+  SyncEngineOperationErrorDetails,
+} from "./engine-types.ts";
 import type {
   ProtocolMismatchBlockedReason,
   ProtocolMismatchNamespaceReport,
@@ -38,11 +43,19 @@ export const SINGLE_MUTATION_413_DLQ_MIN_BYTES = 16 * 1024;
 /** Typed failure for explicit engine operations that must not be silently swallowed. */
 export class SyncEngineOperationError extends Error {
   readonly code: SyncEngineOperationErrorCode;
+  readonly details?: SyncEngineOperationErrorDetails | undefined;
 
-  constructor(code: SyncEngineOperationErrorCode, message: string) {
+  constructor(
+    code: SyncEngineOperationErrorCode,
+    message: string,
+    details?: SyncEngineOperationErrorDetails,
+  ) {
     super(message);
     this.name = "SyncEngineOperationError";
     this.code = code;
+    if (details !== undefined) {
+      this.details = details;
+    }
   }
 }
 
@@ -87,14 +100,6 @@ export function createResolutionMutationId(): string {
   return `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
 }
 
-export function measureJsonUtf8Bytes(value: unknown): number {
-  const serialized = JSON.stringify(value);
-  if (typeof TextEncoder === "function") {
-    return new TextEncoder().encode(serialized).byteLength;
-  }
-  return serialized.length;
-}
-
 export function extractErrorStatus(err: unknown): number | null {
   if (!err || typeof err !== "object") return null;
   const rec = err as { readonly status?: unknown; readonly httpStatus?: unknown };
@@ -119,8 +124,7 @@ export function isTokenRevokedError(err: unknown): boolean {
 
 export function isSessionExpiredError(err: unknown): boolean {
   const code = extractErrorCode(err);
-  if (code === "TOKEN_REVOKED") return false;
-  return code === "SESSION_EXPIRED" || extractErrorStatus(err) === 401;
+  return code !== "TOKEN_REVOKED" && (code === "SESSION_EXPIRED" || extractErrorStatus(err) === 401);
 }
 
 export function isPayloadTooLargeError(err: unknown): boolean {
@@ -248,15 +252,14 @@ export function computePushBackoffMs(retryCount: number): number {
 export function buildSearchDocInputFromRecord(
   data: Record<string, unknown>,
 ): SyncSearchDocInput | null {
-  if (typeof data.id !== "string" || typeof data.spaceId !== "string") {
+  if (
+    typeof data.id !== "string" ||
+    typeof data.spaceId !== "string" ||
+    data.visibility === "system_hidden"
+  ) {
     return null;
   }
-  if (data.visibility === "system_hidden") {
-    return null;
-  }
-  if (typeof data.trashedAt === "string" && data.trashedAt.length > 0) {
-    return null;
-  }
+  if (typeof data.trashedAt === "string" && data.trashedAt.length > 0) return null;
   const title = typeof data.title === "string" ? data.title : "";
   const contentMarkdown = typeof data.contentMarkdown === "string" ? data.contentMarkdown : "";
   const contentText =
@@ -266,9 +269,7 @@ export function buildSearchDocInputFromRecord(
   const tags = Array.isArray(data.tags)
     ? data.tags.filter((t): t is string => typeof t === "string")
     : [];
-  const updatedAt =
-    typeof data.updatedAt === "string" ? data.updatedAt : new Date().toISOString();
-
+  const updatedAt = typeof data.updatedAt === "string" ? data.updatedAt : new Date().toISOString();
   return {
     id: asDocumentId(data.id),
     spaceId: asSpaceId(data.spaceId),

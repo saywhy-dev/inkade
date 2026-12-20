@@ -2,7 +2,7 @@ import type { DocumentId, TaskId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
-import { router, useIsFocused, useLocalSearchParams } from "expo-router";
+import { useRouter, useIsFocused, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,10 +26,14 @@ import { DailySevenDayStrip } from "../../src/features/daily/DailySevenDayStrip.
 import { DailyTabScrollContent } from "../../src/features/daily/DailyTabScrollContent.tsx";
 import { useDailyTabState } from "../../src/features/daily/useDailyTabState.ts";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
-import { buildMobileTaskRoutePath } from "../../src/shell/deep-link-mapper.ts";
+import {
+  buildMobileDocumentRoutePath,
+  buildMobileTaskRoutePath,
+} from "../../src/shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
 function useDailyHeaderActions(hapticsEnabled: boolean): readonly MobileHeaderAction[] {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   return useMemo(
@@ -55,11 +59,12 @@ function useDailyHeaderActions(hapticsEnabled: boolean): readonly MobileHeaderAc
         },
       },
     ],
-    [hapticsEnabled, t, theme.colors.statusIconForeground],
+    [router, hapticsEnabled, t, theme.colors.statusIconForeground],
   );
 }
 
 export default function NativeDailyTabScreen(): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
@@ -83,13 +88,16 @@ export default function NativeDailyTabScreen(): React.ReactElement {
     }
   }, [closeQuickAppend, keyboardHeight]);
 
-  const handleOpenDocument = useCallback((documentId: DocumentId) => router.push(`/doc/${documentId}`), []);
+  const handleOpenDocument = useCallback(
+    (documentId: DocumentId) => router.push(buildMobileDocumentRoutePath(documentId)),
+    [router],
+  );
   const handleOpenTask = useCallback(
     (taskId: TaskId) => router.push(buildMobileTaskRoutePath(taskId)),
-    [],
+    [router],
   );
-  const handleOpenWikilink = useCallback((q: string) => router.push({ pathname: "/search", params: { q } }), []);
-  const handleClickTag = useCallback((tag: string) => router.push({ pathname: "/search", params: { q: `#${tag}` } }), []);
+  const handleOpenWikilink = useCallback((q: string) => router.push({ pathname: "/search", params: { q } }), [router]);
+  const handleClickTag = useCallback((tag: string) => router.push({ pathname: "/search", params: { q: `#${tag}` } }), [router]);
   const { appendBottomOffset, scrollBottomPadding, jumpTodayBottomOffset } = computeDailyDockMetrics(
     insets.bottom,
     keyboardHeight,
@@ -106,6 +114,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         subtitle={state.isViewingToday ? state.formattedDateLabel : state.selectedDate}
         syncStatus={state.syncStatus}
         actions={headerActions}
+        testID="daily-header"
       />
       <DailySevenDayStrip
         stripDays={state.stripDays}

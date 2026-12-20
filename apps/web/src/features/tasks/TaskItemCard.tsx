@@ -22,6 +22,7 @@ import { TaskCardBody } from "./components/TaskCardBody.tsx";
 import { TaskMetaBadges } from "./components/TaskMetaBadges.tsx";
 import { TaskPriorityPickerPopover } from "./components/TaskPriorityPickerPopover.tsx";
 import { TaskSubtasksList } from "./components/TaskSubtasksList.tsx";
+import type { TaskSyncIssue } from "./hooks/useTaskSyncIssues.ts";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 
 export interface TaskItemCardProps {
@@ -33,6 +34,7 @@ export interface TaskItemCardProps {
   readonly assignee?: WorkspaceMember | undefined;
   readonly subtasks?: readonly TaskRecord[] | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly syncIssue?: TaskSyncIssue | undefined;
   readonly readonly?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly checkedForBatch?: boolean | undefined;
@@ -92,6 +94,7 @@ function TaskCardDetails({
   project,
   workflowState,
   assignee,
+  syncIssue,
   activeTagFilter,
   subtasksExpanded,
   onToggleSubtasks,
@@ -113,6 +116,7 @@ function TaskCardDetails({
   readonly project: ProjectRecord | undefined;
   readonly workflowState: WorkflowStateRecord | undefined;
   readonly assignee: WorkspaceMember | undefined;
+  readonly syncIssue?: TaskSyncIssue | undefined;
   readonly activeTagFilter: string | undefined;
   readonly subtasksExpanded: boolean;
   readonly onToggleSubtasks: () => void;
@@ -147,6 +151,7 @@ function TaskCardDetails({
         subtasksCount={model.subtasks.length}
         subtasksDone={model.subtasksDone}
         subtasksExpanded={subtasksExpanded}
+        syncIssue={syncIssue}
         task={task}
         timing={model.timing}
         workflowState={workflowState}
@@ -160,6 +165,10 @@ function TaskCardDetails({
       ) : null}
     </>
   );
+}
+
+function syncIssueKindAttr(syncIssue: TaskSyncIssue | undefined): string | undefined {
+  return syncIssue ? syncIssue.kind : undefined;
 }
 
 export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
@@ -196,6 +205,7 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
       onToggleSubtasks={() => setSubtasksExpanded((prev) => !prev)} project={project} readonly={readonly}
       hideRepeatedDate={props.hideRepeatedDate} hideRepeatedStatus={props.hideRepeatedStatus}
       showDetails={showDetails} singleLine={!compact && !showDetails} space={space} subtasksExpanded={subtasksExpanded}
+      syncIssue={props.syncIssue}
       task={task} workflowState={workflowState}
     />
   );
@@ -205,7 +215,7 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
       <div
         className={resolveTaskCardShellClass({ compact, showDetails, recentlyCompleted: props.recentlyCompleted ?? false, checkedForBatch, selected, draggable: props.draggable ?? false, readonly, isDragging: props.isDragging ?? false })}
         data-batch-selected={checkedForBatch ? "true" : undefined} data-selected={selected ? "true" : undefined}
-        data-slot="task-item-card" onClick={props.onSelectCard}
+        data-slot="task-item-card" data-task-id={task.id} data-task-sync-issue={syncIssueKindAttr(props.syncIssue)} onClick={props.onSelectCard}
         onDoubleClick={props.onOpenDetail ? () => props.onOpenDetail?.(task) : undefined}
         ref={props.cardRef} tabIndex={props.onSelectCard ? -1 : undefined}
       >

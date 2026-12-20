@@ -3,6 +3,7 @@ import type {
   DocumentKind,
   DocumentRecord,
   DocumentStatus,
+  ImportManifestDiagnostic,
   PdfAnnotation,
   PdfExtractedPage,
   PropertyFieldDefinition,
@@ -131,6 +132,7 @@ export interface ParsedImportBundle {
   readonly warnings: readonly string[];
   readonly attachmentManifest: WorkspaceAttachmentManifest | null;
   readonly attachmentRestore: WorkspaceAttachmentRestoreReport | null;
+  readonly manifestDiagnostics?: readonly ImportManifestDiagnostic[] | undefined;
   /** Optional Inkade `_inkade/spaces.json` manifest so custom space ids round-trip. */
   readonly spaceManifest?: readonly InkadeWorkspaceSpaceManifestEntry[] | undefined;
   /** Optional PDF/audio DocumentAsset metadata sidecar. */

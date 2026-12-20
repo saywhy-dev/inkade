@@ -2,13 +2,15 @@ import {
   buildCompactDiffPreview,
   buildScaffoldMarkdown,
   extractPendingBlocks,
+  parseDocumentOnceCached,
   resolveDocumentDisplayTitle,
-  scaffoldDocumentInputSchema,
   type CreateDocumentInput,
   type DocumentRecord,
   type DocumentVisibility,
+  type ParsedMarkdownDocument,
   type ScaffoldDocumentInput,
 } from "@inkade/core";
+import { scaffoldDocumentInputSchema } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { applyInlineBlobRefs, prepareInlineBlobRefs } from "../inline-blob-refs.ts";
@@ -22,6 +24,7 @@ export interface CreateDocumentAuditMeta {
   readonly fallbackAction?: string | undefined;
   readonly visibility?: DocumentVisibility | undefined;
   readonly requiredAction?: "write" | "append" | undefined;
+  readonly parsedDocument?: ParsedMarkdownDocument | undefined;
 }
 
 export async function createDocumentInternalOp(
@@ -32,12 +35,17 @@ export async function createDocumentInternalOp(
   ctx?: ExecutionContext,
 ): Promise<DocumentRecord> {
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
+  let parsedDocument = auditMeta?.parsedDocument;
+  if (parsedDocument === undefined && typeof input.contentMarkdown === "string" && input.contentMarkdown.length > 0) {
+    parsedDocument = parseDocumentOnceCached(input.contentMarkdown);
+  }
   const { properties, sourceMeta, trustTier } = await planDocumentCreateWrite(
     deps.kernel,
     principal,
     {
       spaceId: input.spaceId,
       kind: input.kind,
+      title: input.title,
       tags: input.tags,
       contentMarkdown: input.contentMarkdown,
       properties: input.properties,
@@ -45,6 +53,7 @@ export async function createDocumentInternalOp(
       sourceMeta: input.sourceMeta,
       actorType: principal.actorType,
       allSpaces,
+      parsedDocument,
       ...(auditMeta?.requiredAction !== undefined
         ? { requiredAction: auditMeta.requiredAction }
         : {}),
@@ -76,6 +85,7 @@ export async function createDocumentInternalOp(
     changeSummary: auditMeta?.changeSummary,
     batchId: batchCtx?.batchId,
     executionMode: batchCtx?.executionMode,
+    parsedDocument,
   });
 
   await applyInlineBlobRefs(deps.kernel, {

@@ -86,8 +86,8 @@ describe("OutlineToolbarHeader hit targets", () => {
     for (const label of ["撤销", "重做", "展开全部节点", "折叠全部节点", "新建节点"]) {
       const match = html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`));
       expect(match, `button ${label}`).not.toBeNull();
-      expect(match?.[0]).toContain("size-8 sm:size-7");
-      expect(match?.[0]).not.toContain("size-7 sm:size-6");
+      expect(match?.[0]).toContain('data-inkade-size="icon-sm"');
+      expect(match?.[0]).toContain('data-icon-only="true"');
     }
   });
 });

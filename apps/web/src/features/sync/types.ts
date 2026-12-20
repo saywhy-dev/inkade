@@ -2,7 +2,12 @@ import type { DocumentKind, SpaceId } from "@inkade/core";
 import type { SessionExitRiskReport, WebSyncDegradedState } from "../../lib/sync-runtime/types.ts";
 import type {
   AutoMergeReviewRecord,
+  BlockedMutationDetail,
+  DeadLetterExportPayload,
   DeadLetterRecord,
+  DiscardBlockedMutationOptions,
+  DiscardDeadLetterOptions,
+  DiscardMutationPreview,
   DomainMigrationResult,
   OutboxMutationRecord,
   ProtocolMismatchBlockedReason,
@@ -30,18 +35,35 @@ export interface OfflineSyncControlProps {
   readonly state?: SyncEngineState | null | undefined;
   readonly degraded?: WebSyncDegradedState | undefined;
   readonly deadLetters?: readonly DeadLetterRecord[] | undefined;
+  readonly blockedMutations?: readonly BlockedMutationDetail[] | undefined;
   readonly diagnostics?: readonly SyncDiagnosticEntry[] | undefined;
   readonly syncing?: boolean | undefined;
   readonly verifying?: boolean | undefined;
   readonly exportingEscape?: boolean | undefined;
   readonly rebuildingReplica?: boolean | undefined;
   readonly busyDeadLetterId?: string | null | undefined;
+  readonly busyBlockedMutationId?: string | null | undefined;
   readonly onSyncNow?: (() => void | Promise<void>) | undefined;
   readonly onRetryStart?: (() => void | Promise<void>) | undefined;
   readonly onVerifyAndRepair?: (() => void | Promise<void>) | undefined;
   readonly onExportEscapeZip?: (() => void | Promise<void>) | undefined;
   readonly onRetryDeadLetter?: ((mutationId: string) => void | Promise<void>) | undefined;
-  readonly onDiscardDeadLetter?: ((mutationId: string) => void | Promise<void>) | undefined;
+  readonly onExportDeadLetter?:
+    | ((mutationId: string) => Promise<DeadLetterExportPayload>)
+    | undefined;
+  readonly onPreviewDiscardDeadLetter?:
+    | ((mutationId: string) => Promise<DiscardMutationPreview>)
+    | undefined;
+  readonly onDiscardDeadLetter?:
+    | ((mutationId: string, options?: DiscardDeadLetterOptions) => void | Promise<void>)
+    | undefined;
+  readonly onPreviewDiscardBlockedMutation?:
+    | ((mutationId: string) => Promise<DiscardMutationPreview>)
+    | undefined;
+  readonly onDiscardBlockedMutation?:
+    | ((mutationId: string, options?: DiscardBlockedMutationOptions) => void | Promise<void>)
+    | undefined;
+  readonly onRetryBlockedMutation?: ((mutationId: string) => void | Promise<void>) | undefined;
   readonly onRebuildReplicaOnly?: (() => void | Promise<void>) | undefined;
   readonly onRecheckProtocolCompatibility?: (() => void | Promise<void>) | undefined;
   readonly onConfirmDiscardProtocolMismatchAndResetReplica?: (() => void | Promise<void>) | undefined;

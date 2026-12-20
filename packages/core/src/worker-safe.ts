@@ -6,6 +6,11 @@
  * when Vite pre-bundles them into a Worker during development. Keep this entry limited to
  * pure, zero-IO primitives needed by worker bundles.
  */
-export * from "./ids.ts";
+export * from "./ids-pure.ts";
 export { ignoreExpectedError } from "./errors.ts";
 export { CJK_CHAR_REGEX } from "./text.ts";
+export {
+  buildFtsQueryPlan,
+  tokenizeForFtsIndex,
+  type FtsQueryPlan,
+} from "./cjk.ts";

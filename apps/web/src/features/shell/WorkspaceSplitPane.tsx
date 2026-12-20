@@ -103,7 +103,7 @@ function useSplitPaneDataAndBatches(args: {
       invalidateOnFullFailure: () => void,
       dailyDate?: string,
     ): Promise<BatchOutlineNodesResult | void> => {
-      let localMutationId: string | null = null;
+      let savedLocally = false;
       return runDocOutlineBatch({
         execute: async () => {
           const res = await localOutlineBatch.mutateAsync({
@@ -111,7 +111,7 @@ function useSplitPaneDataAndBatches(args: {
             operations,
             ...(dailyDate !== undefined ? { dailyDate } : {}),
           });
-          localMutationId = res.mutationId;
+          savedLocally = res.mutationIds.length > 0;
           return {
             documentId: targetDocId,
             tempIdMap: res.tempIdMap,
@@ -124,7 +124,7 @@ function useSplitPaneDataAndBatches(args: {
         },
         applyNodesToCache,
         onPartialOrSuccessInvalidate: () => {
-          if (localMutationId === null) {
+          if (!savedLocally) {
             void Promise.all(inkadeInvalidations.taskChanged(queryClient));
           }
         },

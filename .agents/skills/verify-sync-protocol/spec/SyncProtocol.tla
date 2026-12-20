@@ -51,6 +51,9 @@ VARIABLES
   cSeenManifest,          \* 0..2: manifest version of last accepted server response without self-heal (0 = none)
   cSchemaVersion,         \* 0..3: client meta.workspaceSchemaVersion (never resets replica on advance)
   cOutbox,                \* BOOLEAN: pending offline mutation in outboxStore
+  partA,                  \* "empty" | "valid" | "transient" | "oversized" | "dead_letter" | "settled"
+  partB,                  \* "empty" | "valid" | "transient" | "settled" (independent inbox partition)
+  netHealthy,             \* BOOLEAN: network reachability (transient outage vs recovery)
 
   \* --- Cycle-local + network/history variables ---
   cvrDone,                \* BOOLEAN: cvrReconciledThisCycle in engine-pull-phase.ts
@@ -64,8 +67,12 @@ vars == <<
   srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
   pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
   cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+  partA, partB, netHealthy,
   cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope
 >>
+
+partVars == <<partA, partB, netHealthy>>
+unchangedSrv == <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists>>
 
 ClientManifest == 1
 AllExpectedCvrRoots == {"space", "project", "document", "task"}
@@ -122,6 +129,9 @@ Init ==
   /\ cSeenManifest = 0
   /\ cSchemaVersion = 0
   /\ cOutbox = FALSE
+  /\ partA = "empty"
+  /\ partB = "empty"
+  /\ netHealthy = TRUE
   /\ cvrDone = FALSE
   /\ everAdoptedE2 = FALSE
   /\ wasBootedOnCleanManifest = FALSE
@@ -159,6 +169,7 @@ ServerRotateEpoch ==
   /\ UNCHANGED <<srvScope, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  pc, cEpoch, cScope, cLastSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
                  cvrDone, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* Admin narrows space scope ("wide" -> "space_narrow").
@@ -170,6 +181,7 @@ ServerShrinkScope ==
   /\ UNCHANGED <<srvEpoch, srvSeq, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  pc, cEpoch, cScope, cLastSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
                  cvrDone, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* Admin revokes tagAllowlist scope ("wide" | "space_narrow" -> "tag_narrow").
@@ -181,6 +193,7 @@ ServerRevokeTagScope ==
   /\ UNCHANGED <<srvEpoch, srvSeq, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  pc, cEpoch, cScope, cLastSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
                  cvrDone, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* Admin narrows allowedTrustTiers scope (triggers server shouldForceCvrRebootstrapForScope => rebootstrapRequired).
@@ -191,6 +204,7 @@ ServerRevokeTrustScope ==
   /\ UNCHANGED <<srvEpoch, srvSeq, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  pc, cEpoch, cScope, cLastSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
                  cvrDone, everAdoptedE2, staleDelta, srvGapRevoked, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* Dynamic custom:* type DDL increments workspaceSchemaVersion WITHOUT touching srvManifest (ENTITY_TYPE_MANIFEST_HASH).
@@ -202,6 +216,7 @@ ServerCreateType ==
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest,
                  pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
                  cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
 
 ServerDeleteType ==
@@ -212,6 +227,7 @@ ServerDeleteType ==
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest,
                  pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
                  cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
 
 ServerBumpManifest ==
@@ -221,6 +237,7 @@ ServerBumpManifest ==
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvSchemaVersion, srvDynamicTypeExists,
                  pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
                  cvrDone, everAdoptedE2, staleDelta, cCvrEpoch, cCvrScope>>
 
 ServerAlignManifest ==
@@ -229,6 +246,58 @@ ServerAlignManifest ==
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvSchemaVersion, srvDynamicTypeExists,
                  pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
+                 cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
+
+NetworkDegrade ==
+  /\ netHealthy
+  /\ netHealthy' = FALSE
+  /\ UNCHANGED <<unchangedSrv,
+                 pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
+                 cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partA, partB,
+                 cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
+
+NetworkRecover ==
+  /\ ~netHealthy
+  /\ netHealthy' = TRUE
+  /\ UNCHANGED <<unchangedSrv,
+                 pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
+                 cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partA, partB,
+                 cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
+
+QueuePartAValid ==
+  /\ pc = "idle"
+  /\ cBootComplete
+  /\ partA = "empty"
+  /\ partA' = "valid"
+  /\ UNCHANGED <<unchangedSrv,
+                 pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
+                 cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partB, netHealthy,
+                 cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
+
+QueuePartAOversized ==
+  /\ pc = "idle"
+  /\ cBootComplete
+  /\ partA = "empty"
+  /\ partA' = "oversized"
+  /\ UNCHANGED <<unchangedSrv,
+                 pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
+                 cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partB, netHealthy,
+                 cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
+
+QueuePartBValid ==
+  /\ pc = "idle"
+  /\ cBootComplete
+  /\ partB = "empty"
+  /\ partB' = "valid"
+  /\ UNCHANGED <<unchangedSrv,
+                 pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
+                 cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partA, netHealthy,
                  cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
 
 ClientQueueOfflineEdit ==
@@ -239,6 +308,7 @@ ClientQueueOfflineEdit ==
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  pc, cEpoch, cScope, cLastSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cSeenManifest, cSchemaVersion,
+                 partVars,
                  cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, srvGapRevoked, cHasGapDoc,
                  cBootStartSeq, cCvrEpoch, cCvrScope>>
 
@@ -252,6 +322,7 @@ CapturePreCvrDeltaPage ==
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  pc, cEpoch, cScope, cLastSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
                  cvrDone, everAdoptedE2, wasBootedOnCleanManifest, srvGapRevoked, cHasGapDoc,
                  cBootStartSeq, cCvrEpoch, cCvrScope>>
 
@@ -264,6 +335,7 @@ ServerRevokeDocInBootstrapGap ==
   /\ UNCHANGED <<srvEpoch, srvScope, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
                  cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partVars,
                  cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
 
 \* --- Client Two-Stage Bootstrap (engine-bootstrap.ts + pull/bootstrap.ts) ---
@@ -273,7 +345,7 @@ BootstrapHotStep ==
   /\ IF srvManifest /= ClientManifest
      THEN /\ SelfHealResetToBoot
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cOutbox, wasBootedOnCleanManifest, staleDelta>>
+                         cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
      ELSE /\ pc' = "boot_full"
           /\ cEpoch' = srvEpoch
           /\ cScope' = srvScope
@@ -287,7 +359,7 @@ BootstrapHotStep ==
           /\ cHasGapDoc' = (cHasGapDoc \/ ~srvGapRevoked)
           /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cLastSeq, cOutbox, cvrDone, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
+                         cLastSeq, cOutbox, partVars, cvrDone, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
 
 BootstrapFullStep ==
   /\ pc = "boot_full"
@@ -296,7 +368,7 @@ BootstrapFullStep ==
         \/ (cScope /= "none" /\ srvScope /= cScope)
      THEN /\ SelfHealResetToBoot
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cOutbox, wasBootedOnCleanManifest, staleDelta>>
+                         cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
      ELSE /\ pc' = "pushing"
           /\ cEpoch' = srvEpoch
           /\ cScope' = srvScope
@@ -311,7 +383,7 @@ BootstrapFullStep ==
           /\ wasBootedOnCleanManifest' = TRUE
           /\ cvrDone' = FALSE
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cOutbox, staleDelta, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
+                         cOutbox, partVars, staleDelta, cHasGapDoc, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 \* --- Client Sync Cycle: Push -> Pull -> CVR -> Checksum (engine-cycle.ts) ---
 
@@ -322,35 +394,100 @@ StartSyncCycle ==
   /\ cvrDone' = FALSE
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  cEpoch, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
-                 cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, everAdoptedE2, wasBootedOnCleanManifest,
+                 cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, partVars, everAdoptedE2, wasBootedOnCleanManifest,
                  staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 PushPhaseSkipEmpty ==
   /\ pc = "pushing"
   /\ ~cOutbox
+  /\ partA \notin {"valid", "transient", "oversized"}
+  /\ partB \notin {"valid", "transient"}
   /\ pc' = "pull_delta"
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  cEpoch, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
-                 cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, cvrDone, everAdoptedE2,
+                 cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, partVars, cvrDone, everAdoptedE2,
                  wasBootedOnCleanManifest, staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
+
+PushDeadLetterOversizedA ==
+  /\ pc = "pushing"
+  /\ partA = "oversized"
+  /\ partA' = "dead_letter"
+  /\ UNCHANGED <<unchangedSrv,
+                 pc, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
+                 cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 partB, netHealthy,
+                 cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
+
+PushTransientError ==
+  /\ pc = "pushing"
+  /\ ~netHealthy
+  /\ partA /= "oversized"
+  /\ (partA = "valid" \/ partB = "valid" \/ cOutbox)
+  /\ partA' = IF partA = "valid" THEN "transient" ELSE partA
+  /\ partB' = IF partB = "valid" THEN "transient" ELSE partB
+  /\ pc' = "idle"
+  /\ UNCHANGED <<unchangedSrv,
+                 cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
+                 cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox,
+                 netHealthy,
+                 cvrDone, everAdoptedE2, wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
+
+PushSettlePartA ==
+  /\ pc = "pushing"
+  /\ netHealthy
+  /\ partA \in {"valid", "transient"}
+  /\ IF srvManifest /= ClientManifest
+     THEN /\ SelfHealResetToBoot
+          /\ UNCHANGED <<unchangedSrv, cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
+     ELSE /\ srvSeq' = IF srvSeq < 2 THEN srvSeq + 1 ELSE srvSeq
+          /\ partA' = "settled"
+          /\ cSeenManifest' = srvManifest
+          /\ LET nextEpoch == IF cEpoch /= 0 /\ srvEpoch /= cEpoch THEN cEpoch ELSE srvEpoch
+             IN /\ cEpoch' = nextEpoch
+                /\ everAdoptedE2' = (everAdoptedE2 \/ (nextEpoch = 2))
+          /\ UNCHANGED <<srvEpoch, srvScope, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
+                         pc, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
+                         cHasGapDoc, cSchemaVersion, cOutbox, partB, netHealthy, cvrDone, wasBootedOnCleanManifest,
+                         staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
+
+PushSettlePartB ==
+  /\ pc = "pushing"
+  /\ netHealthy
+  /\ partB \in {"valid", "transient"}
+  /\ IF srvManifest /= ClientManifest
+     THEN /\ SelfHealResetToBoot
+          /\ UNCHANGED <<unchangedSrv, cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
+     ELSE /\ srvSeq' = IF srvSeq < 2 THEN srvSeq + 1 ELSE srvSeq
+          /\ partB' = "settled"
+          /\ cSeenManifest' = srvManifest
+          /\ LET nextEpoch == IF cEpoch /= 0 /\ srvEpoch /= cEpoch THEN cEpoch ELSE srvEpoch
+             IN /\ cEpoch' = nextEpoch
+                /\ everAdoptedE2' = (everAdoptedE2 \/ (nextEpoch = 2))
+          /\ UNCHANGED <<srvEpoch, srvScope, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
+                         pc, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
+                         cHasGapDoc, cSchemaVersion, cOutbox, partA, netHealthy, cvrDone, wasBootedOnCleanManifest,
+                         staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 PushPhaseCommit ==
   /\ pc = "pushing"
+  /\ netHealthy
   /\ cOutbox
   /\ IF srvManifest /= ClientManifest
      THEN /\ SelfHealResetToBoot
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cOutbox, wasBootedOnCleanManifest, staleDelta>>
+                         cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
      ELSE /\ srvSeq' = IF srvSeq < 2 THEN srvSeq + 1 ELSE srvSeq
           /\ cOutbox' = FALSE
           /\ cSeenManifest' = srvManifest
           /\ LET nextEpoch == IF cEpoch /= 0 /\ srvEpoch /= cEpoch THEN cEpoch ELSE srvEpoch
              IN /\ cEpoch' = nextEpoch
                 /\ everAdoptedE2' = (everAdoptedE2 \/ (nextEpoch = 2))
-          /\ pc' = "pull_delta"
+          /\ pc' = IF partA \in {"valid", "transient", "oversized"} \/ partB \in {"valid", "transient"}
+                   THEN "pushing"
+                   ELSE "pull_delta"
           /\ UNCHANGED <<srvEpoch, srvScope, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                          cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
-                         cHasGapDoc, cSchemaVersion, cvrDone, wasBootedOnCleanManifest, staleDelta,
+                         cHasGapDoc, cSchemaVersion, partVars, cvrDone, wasBootedOnCleanManifest, staleDelta,
                          cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 PullDeltaLive ==
@@ -361,19 +498,19 @@ PullDeltaLive ==
         \/ ScopeRequiresTrustRebootstrap(srvScope, cScope)
      THEN /\ SelfHealResetToBoot
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cOutbox, wasBootedOnCleanManifest, staleDelta>>
+                         cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
      ELSE IF cScope /= "none" /\ srvScope /= cScope
           THEN IF ~cvrDone
                THEN /\ cvrDone' = TRUE
                     /\ pc' = "pull_cvr_p1"
                     /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                                    cEpoch, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
-                                   cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, everAdoptedE2,
+                                   cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, partVars, everAdoptedE2,
                                    wasBootedOnCleanManifest, staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
                ELSE /\ pc' = "idle"
                     /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                                    cEpoch, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
-                                   cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, cvrDone, everAdoptedE2,
+                                   cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, partVars, cvrDone, everAdoptedE2,
                                    wasBootedOnCleanManifest, staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
           ELSE /\ cEpoch' = srvEpoch
                /\ cScope' = srvScope
@@ -387,7 +524,7 @@ PullDeltaLive ==
                /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
                /\ pc' = "checksum"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                              cBootComplete, cHasE1Phantom, cOutbox, cvrDone, wasBootedOnCleanManifest,
+                              cBootComplete, cHasE1Phantom, cOutbox, partVars, cvrDone, wasBootedOnCleanManifest,
                               staleDelta, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 PullDeltaReceiveStale ==
@@ -400,18 +537,18 @@ PullDeltaReceiveStale ==
                /\ pc' = "pull_cvr_p1"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                               cEpoch, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
-                              cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, everAdoptedE2,
+                              cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, partVars, everAdoptedE2,
                               wasBootedOnCleanManifest, cBootStartSeq, cCvrEpoch, cCvrScope>>
           ELSE /\ pc' = "idle"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                               cEpoch, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
-                              cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, cvrDone, everAdoptedE2,
+                              cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, partVars, cvrDone, everAdoptedE2,
                               wasBootedOnCleanManifest, cBootStartSeq, cCvrEpoch, cCvrScope>>
      ELSE IF cEpoch /= 0 /\ 1 /= cEpoch
           THEN /\ pc' = "idle"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                               cEpoch, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cScopedReplica, cHasLowTrustComment,
-                              cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, cvrDone, everAdoptedE2,
+                              cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, partVars, cvrDone, everAdoptedE2,
                               wasBootedOnCleanManifest, cBootStartSeq, cCvrEpoch, cCvrScope>>
           ELSE /\ cScopedReplica' = IF 1 <= cLastSeq THEN cScopedReplica ELSE ScopedEntities
                /\ cHasLowTrustComment' = IF 1 <= cLastSeq THEN cHasLowTrustComment ELSE TRUE
@@ -423,7 +560,7 @@ PullDeltaReceiveStale ==
                     IF srvScope /= "wide" THEN FALSE ELSE wasBootedOnCleanManifest
                /\ pc' = "checksum"
                /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                              cBootComplete, cHasE1Phantom, cHasGapDoc, cSchemaVersion, cOutbox, cvrDone,
+                              cBootComplete, cHasE1Phantom, cHasGapDoc, cSchemaVersion, cOutbox, partVars, cvrDone,
                               everAdoptedE2, cBootStartSeq, cCvrEpoch, cCvrScope>>
 
 PullCvrPage1 ==
@@ -433,7 +570,7 @@ PullCvrPage1 ==
         \/ ScopeRequiresTrustRebootstrap(srvScope, cScope)
      THEN /\ SelfHealResetToBoot
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cOutbox, wasBootedOnCleanManifest, staleDelta>>
+                         cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
      ELSE /\ cScopedReplica' = IF srvScope = "wide"
                                THEN cScopedReplica
                                ELSE cScopedReplica \ P1CvrCascadePurgeSet
@@ -444,18 +581,19 @@ PullCvrPage1 ==
           /\ pc' = "pull_cvr_p2"
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                          cEpoch, cScope, cLastSeq, cBootComplete, cHasE1Phantom, cHasLowTrustComment,
-                         cHasGapDoc, cOutbox, cvrDone, everAdoptedE2, wasBootedOnCleanManifest,
+                         cHasGapDoc, cOutbox, partVars, cvrDone, everAdoptedE2, wasBootedOnCleanManifest,
                          staleDelta, cBootStartSeq>>
 
 PullCvrAbortMidway ==
   /\ pc = "pull_cvr_p2"
+  /\ ~netHealthy
   /\ pc' = "idle"
   /\ cvrDone' = FALSE
   /\ cCvrEpoch' = 0
   /\ cCvrScope' = "none"
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete, cHasE1Phantom, cScopedReplica,
-                 cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, everAdoptedE2,
+                 cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, partVars, everAdoptedE2,
                  wasBootedOnCleanManifest, staleDelta>>
 
 PullCvrPage2 ==
@@ -467,7 +605,7 @@ PullCvrPage2 ==
         \/ ScopeRequiresTrustRebootstrap(srvScope, cScope)
      THEN /\ SelfHealResetToBoot
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cOutbox, wasBootedOnCleanManifest, staleDelta>>
+                         cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
      ELSE /\ cScopedReplica' = IF srvScope = "wide"
                                THEN cScopedReplica
                                ELSE cScopedReplica \ P2CvrCascadePurgeSet
@@ -480,7 +618,7 @@ PullCvrPage2 ==
           /\ cCvrScope' = "none"
           /\ pc' = "pull_delta"
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cLastSeq, cBootComplete, cHasE1Phantom, cHasLowTrustComment, cHasGapDoc, cOutbox, cvrDone,
+                         cLastSeq, cBootComplete, cHasE1Phantom, cHasLowTrustComment, cHasGapDoc, cOutbox, partVars, cvrDone,
                          wasBootedOnCleanManifest, staleDelta, cBootStartSeq>>
 
 ChecksumProbeStaleSkip ==
@@ -488,7 +626,7 @@ ChecksumProbeStaleSkip ==
   /\ pc' = "idle"
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete, cHasE1Phantom, cScopedReplica,
-                 cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, cvrDone, everAdoptedE2,
+                 cHasLowTrustComment, cHasGapDoc, cSeenManifest, cSchemaVersion, cOutbox, partVars, cvrDone, everAdoptedE2,
                  wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
 
 ChecksumProbeEpochReset ==
@@ -497,7 +635,7 @@ ChecksumProbeEpochReset ==
   /\ cEpoch /= srvEpoch
   /\ SelfHealResetToBoot
   /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                 cOutbox, wasBootedOnCleanManifest, staleDelta>>
+                 cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
 
 ChecksumRepairDriftedBucket ==
   /\ pc = "checksum"
@@ -506,13 +644,13 @@ ChecksumRepairDriftedBucket ==
         \/ (cScope /= "none" /\ cScope /= srvScope)
      THEN /\ SelfHealResetToBoot
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
-                         cOutbox, wasBootedOnCleanManifest, staleDelta>>
+                         cOutbox, partVars, wasBootedOnCleanManifest, staleDelta>>
      ELSE /\ cSeenManifest' = srvManifest
           /\ cSchemaVersion' = srvSchemaVersion
           /\ pc' = "idle"
           /\ UNCHANGED <<srvEpoch, srvScope, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                          cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete, cHasE1Phantom, cScopedReplica,
-                         cHasLowTrustComment, cHasGapDoc, cOutbox, cvrDone, everAdoptedE2,
+                         cHasLowTrustComment, cHasGapDoc, cOutbox, partVars, cvrDone, everAdoptedE2,
                          wasBootedOnCleanManifest, staleDelta, cCvrEpoch, cCvrScope>>
 
 Next ==
@@ -525,12 +663,21 @@ Next ==
   \/ ServerBumpManifest
   \/ ServerAlignManifest
   \/ ServerRevokeDocInBootstrapGap
+  \/ NetworkDegrade
+  \/ NetworkRecover
+  \/ QueuePartAValid
+  \/ QueuePartAOversized
+  \/ QueuePartBValid
   \/ ClientQueueOfflineEdit
   \/ CapturePreCvrDeltaPage
   \/ BootstrapHotStep
   \/ BootstrapFullStep
   \/ StartSyncCycle
   \/ PushPhaseSkipEmpty
+  \/ PushDeadLetterOversizedA
+  \/ PushTransientError
+  \/ PushSettlePartA
+  \/ PushSettlePartB
   \/ PushPhaseCommit
   \/ PullDeltaLive
   \/ PullDeltaReceiveStale
@@ -540,6 +687,26 @@ Next ==
   \/ ChecksumProbeStaleSkip
   \/ ChecksumProbeEpochReset
   \/ ChecksumRepairDriftedBucket
+
+Fairness ==
+  /\ WF_vars(BootstrapHotStep)
+  /\ WF_vars(BootstrapFullStep)
+  /\ WF_vars(StartSyncCycle)
+  /\ WF_vars(PushPhaseSkipEmpty)
+  /\ WF_vars(PushDeadLetterOversizedA)
+  /\ WF_vars(PushSettlePartA)
+  /\ WF_vars(PushSettlePartB)
+  /\ WF_vars(PushPhaseCommit)
+  /\ WF_vars(PullDeltaLive)
+  /\ WF_vars(PullCvrPage1)
+  /\ WF_vars(PullCvrPage2)
+  /\ WF_vars(ChecksumProbeStaleSkip)
+  /\ WF_vars(ChecksumProbeEpochReset)
+  /\ WF_vars(ChecksumRepairDriftedBucket)
+  /\ WF_vars(NetworkRecover)
+  /\ WF_vars(ServerAlignManifest)
+
+Spec == Init /\ [][Next]_vars /\ Fairness
 
 \* ==================== 12 Unconditional Safety Invariants ====================
 
@@ -610,4 +777,24 @@ NoTagTrustRevocationLeak ==
   (cBootComplete /\ cScope = srvScope /\ pc \in {"idle", "pushing"}) =>
     /\ (srvScope = "tag_narrow" => (cScopedReplica = {}))
     /\ (srvScope = "trust_narrow" => (cScopedReplica = {} /\ ~cHasLowTrustComment))
+
+\* ==================== 3 Liveness / Non-Starvation Temporal Properties ====================
+
+\* LIVENESS-1: Under eventual network recovery and aligned manifest, a valid queued mutation in
+\* partition A eventually settles instead of getting stuck permanently.
+ValidMutationEventuallySettles ==
+  (<>[]netHealthy /\ <>[](srvManifest = ClientManifest)) =>
+    []((partA \in {"valid", "transient"}) => <>(partA = "settled"))
+
+\* LIVENESS-2: An oversized / permanently rejected mutation in partition A reaches the terminal
+\* dead_letter state rather than entering an infinite retry loop.
+OversizedMutationReachesTerminal ==
+  (<>[]netHealthy /\ <>[](srvManifest = ClientManifest)) =>
+    []((partA = "oversized") => <>(partA = "dead_letter"))
+
+\* LIVENESS-3: Even when partition A is oversized, dead-lettered, or transiently failing,
+\* an independent partition B (e.g. inbox) is never starved and eventually settles.
+UnrelatedPartitionNotStarved ==
+  (<>[]netHealthy /\ <>[](srvManifest = ClientManifest)) =>
+    []((partB \in {"valid", "transient"}) => <>(partB = "settled"))
 ====

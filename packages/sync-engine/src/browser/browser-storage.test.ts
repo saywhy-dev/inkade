@@ -1,5 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { SyncEngineOperationError } from "../core/engine-helpers.ts";
+import { extractTabRpcReplicaDelta } from "./browser-tab-rpc.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -862,6 +864,22 @@ describe("Browser ExternalBlobStorage, VFS fallback, crash integrity, and destro
 });
 
 describe("Browser multi-tab RPC, ID-only pagination, bfcache release, and namespace registry", () => {
+  test("only well-formed projection results notify the leader about changed outline rows", () => {
+    const node = { entityType: "outline_node", entityId: "nod_projected" } as const;
+    const applied = { appliedEntities: [node], deletedEntities: [] };
+    const group = "sync.enqueue_group_with_projection";
+    expect(extractTabRpcReplicaDelta(group, applied)).toEqual({
+      upserts: [node], deletes: [], source: "apply", reset: false,
+    });
+    expect(extractTabRpcReplicaDelta("sync.enqueue_with_projection", { deletedEntities: [node] }))
+      .toEqual({ upserts: [], deletes: [node], source: "apply", reset: false });
+    expect(extractTabRpcReplicaDelta("sync.enqueue_mutation_group", applied)).toBeNull();
+    for (const value of [null, 1, {}, { appliedEntities: [null] }, { appliedEntities: [{ entityId: "nod" }] },
+      { deletedEntities: [{ entityType: "task", entityId: 42 }] }]) {
+      expect(extractTabRpcReplicaDelta(group, value)).toBeNull();
+    }
+  });
+
   test("leader crash + requestId retry performs 0 duplicate writes, survives Replica reset, and rejects expired/stale RPCs", async () => {
     const db = new Database(":memory:");
     const executor = createBunFileExecutor(db);
@@ -881,7 +899,12 @@ describe("Browser multi-tab RPC, ID-only pagination, bfcache release, and namesp
     });
 
     let committedCounter = 0;
+    let oversizedAttempts = 0;
     const handleMutation = async (tx: SqliteExecutor, req: TabMutationRpcRequest) => {
+      if (req.op === "sync.enqueue_group_with_projection") {
+        oversizedAttempts += 1;
+        throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", "Oversized outline");
+      }
       committedCounter += 1;
       await tx.run(
         `INSERT INTO local_outbox_mutations (
@@ -947,6 +970,12 @@ describe("Browser multi-tab RPC, ID-only pagination, bfcache release, and namesp
     expect(replayAfterReset.replayed).toBe(true);
     expect(replayAfterReset.result).toEqual({ seq: 1 });
     expect(committedCounter).toBe(1);
+
+    const rejection = await expectRejectedError(client.mutate("sync.enqueue_group_with_projection", {}));
+    expect(rejection).toBeInstanceOf(SyncEngineOperationError);
+    expect(rejection).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
+    expect(oversizedAttempts).toBe(1);
+    expect(await outbox.listMutations()).toHaveLength(1);
 
     // Late retry beyond dedup window MUST fail closed with RPC_REQUEST_EXPIRED
     currentNowMs = 95_000;

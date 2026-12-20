@@ -104,6 +104,7 @@ function buildDocumentInsertRow(params: {
     unreadAgentUpdate: params.unreadAgentUpdate,
     lastEditedByType: params.lastEditedByType,
     trashedAt: null,
+    trashGeneration: null,
     createdAt: params.ts,
     updatedAt: params.ts,
   };

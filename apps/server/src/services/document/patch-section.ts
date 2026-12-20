@@ -11,13 +11,17 @@ import {
   scanMarkdownCodeStructure,
   type DocumentId,
   type DocumentRecord,
+  type ParsedMarkdownDocument,
   type PatchDocumentSectionInput,
 } from "@inkade/core";
+import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
+import { resolveEffectiveDocumentTags } from "./write-validation.ts";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
+  hasScopeAccess,
   isWorkspaceOwnerPrincipal,
   rethrowAsResourceNotFound,
   resolvePrincipalActorKey,
@@ -172,12 +176,59 @@ function resolvePatchedSectionMarkdown(
   );
 }
 
+export interface PreparedPatchSection {
+  readonly baseVersion: number;
+  readonly markdown: string;
+  readonly parsed: ParsedMarkdownDocument;
+}
+
+/**
+ * Lock-free preparation for `patch_document_section`: computes the patched Markdown and parses
+ * large bodies via `LargeDocWorkerService` outside SQLite's write lock.
+ */
+export async function preparePatchDocumentSectionOp(
+  deps: Pick<DocumentServiceDeps, "kernel" | "largeDocWorker">,
+  principal: Principal,
+  documentId: DocumentId,
+  input: PatchDocumentSectionInput,
+): Promise<PreparedPatchSection | undefined> {
+  if (!deps.largeDocWorker) return undefined;
+  const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
+  if (!current || current.trashedAt !== null || current.kind === "outline") return undefined;
+  const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
+  if (
+    !hasScopeAccess(
+      principal.scope,
+      "write",
+      {
+        entityType: "document",
+        spaceId: current.spaceId,
+        tags: current.tags,
+        trustTier: current.trustTier,
+      },
+      allSpaces,
+    )
+  ) {
+    return undefined;
+  }
+  let nextMarkdown: string;
+  try {
+    nextMarkdown = resolvePatchedSectionMarkdown(current, input).nextMarkdown;
+  } catch (err) {
+    if (err instanceof InkadeError) return undefined;
+    throw err;
+  }
+  const parsed = await deps.largeDocWorker.parseDocument(nextMarkdown);
+  return { baseVersion: current.version, markdown: nextMarkdown, parsed };
+}
+
 export async function patchDocumentSectionOp(
   deps: DocumentServiceDeps,
   principal: Principal,
   documentId: DocumentId,
   input: PatchDocumentSectionInput,
   ctx?: ExecutionContext,
+  preparedPatch?: PreparedPatchSection,
 ): Promise<DocumentRecord> {
   const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
   if (!current) {
@@ -222,6 +273,16 @@ export async function patchDocumentSectionOp(
   }
 
   const { nextMarkdown, targetLabel } = resolvePatchedSectionMarkdown(current, input);
+  const parsedNext =
+    preparedPatch &&
+    preparedPatch.baseVersion === current.version &&
+    preparedPatch.markdown === nextMarkdown
+      ? preparedPatch.parsed
+      : undefined;
+  assertDocumentFinalStateLimits({
+    contentMarkdown: nextMarkdown,
+    tags: resolveEffectiveDocumentTags(current.tags, nextMarkdown, parsedNext?.inlineTags),
+  });
   const prepared = await prepareInlineBlobRefs(
     deps.kernel,
     principal,
@@ -255,6 +316,7 @@ export async function patchDocumentSectionOp(
       }),
       batchId: batchCtx?.batchId,
       executionMode: batchCtx?.executionMode,
+      ...(parsedNext !== undefined ? { parsedDocument: parsedNext } : {}),
     },
   );
 

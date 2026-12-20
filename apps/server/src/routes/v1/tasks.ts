@@ -4,7 +4,7 @@ import {
   batchUpdateTasksInputSchema,
   createTaskInputSchema,
   delegateTaskInputSchema,
-  deleteDocumentQuerySchema,
+  deleteTaskQuerySchema,
   rescheduleTaskInputSchema,
   taskIdParamSchema,
   type TaskRecord,
@@ -390,7 +390,7 @@ function registerTaskCrudRoutes(
   router.delete(
     v1Subpath(TASKS_DELETE_ENDPOINT),
     validateContractParam(TASKS_DELETE_ENDPOINT, taskIdParamSchema),
-    validateContractQuery(TASKS_DELETE_ENDPOINT, deleteDocumentQuerySchema),
+    validateContractQuery(TASKS_DELETE_ENDPOINT, deleteTaskQuerySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.remove,

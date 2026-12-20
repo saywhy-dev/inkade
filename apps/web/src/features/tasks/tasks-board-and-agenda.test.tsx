@@ -32,6 +32,7 @@ import { agendaPreferencesSchema } from "@inkade/core";
 import { AgendaPlanningSidebar } from "./agenda/AgendaPlanningSidebar.tsx";
 import { AgendaCalendarToolbar } from "./components/AgendaToolbar.tsx";
 import { TaskItemCard } from "./TaskItemCard.tsx";
+import { TasksBoardView } from "./TasksBoardView.tsx";
 import { buildTasksBoardColumns, computeBoardDropSchedulePatch } from "./tasks-board-helpers.ts";
 import { buildScheduleUpdateInput } from "./tasks-mutation-helpers.ts";
 
@@ -343,5 +344,36 @@ describe("Tasks V2 cards, WorkflowState board columns & quick-syntax", () => {
       /<span[^>]*data-slot="task-scheduled-date-badge"[^>]*>/.exec(todayHtml)?.[0] ?? "";
     expect(todayDateTag).toContain("text-primary");
     expect(todayHtml).toContain("· Today");
+  });
+
+  it("renders task sync issue badge on TasksBoardView cards", () => {
+    const failedTask = makeTestTask({
+      id: asTaskId("tsk_board_issue"),
+      spaceId: SAMPLE_SPACE.id,
+      title: "Failed sync board card",
+    });
+    const html = renderStaticWithProviders(
+      <TasksBoardView
+        onToggleComplete={() => undefined}
+        onUpdateSchedule={() => undefined}
+        spacesById={new Map([[SAMPLE_SPACE.id, SAMPLE_SPACE]])}
+        taskSyncIssues={
+          new Map([
+            [
+              failedTask.id,
+              {
+                kind: "dead_letter",
+                mutationId: "dl_board_1",
+                errorCode: "FORBIDDEN",
+                errorMessage: "Denied",
+              },
+            ],
+          ])
+        }
+        tasks={[failedTask]}
+        todayDate="2026-11-25"
+      />,
+    );
+    expect(html).toContain('data-testid="task-sync-issue-badge"');
   });
 });

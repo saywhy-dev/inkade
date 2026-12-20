@@ -66,43 +66,36 @@ function readEntityPayload(entity: DerivePropertyIndexEntityInput): {
   readonly updatedAt: string;
 } {
   const isStored = "data" in entity && "entityId" in entity && "entityType" in entity;
-  const rawRecord = isStored && isPlainRecord(entity.data) ? entity.data : null;
+  if (isStored) {
+    const rawRecord = isPlainRecord(entity.data) ? entity.data : null;
+    const rawWsId = typeof rawRecord?.workspaceId === "string" ? rawRecord.workspaceId : undefined;
+    const rawSpaceId =
+      entity.spaceId ?? (typeof rawRecord?.spaceId === "string" ? rawRecord.spaceId : undefined);
+    const rawProjectId = typeof rawRecord?.projectId === "string" ? rawRecord.projectId : null;
+    const rawProps = isPlainRecord(rawRecord?.properties) ? rawRecord.properties : null;
+    const rawUpdatedAt =
+      entity.updatedAt || (typeof rawRecord?.updatedAt === "string" ? rawRecord.updatedAt : undefined);
 
-  const entityId = isStored ? entity.entityId : entity.id;
-  const entityType: OpenEntityType = isStored ? entity.entityType : (entity.entityType ?? "document");
+    return {
+      entityId: entity.entityId,
+      entityType: entity.entityType,
+      workspaceId: rawWsId ? asWorkspaceId(rawWsId) : DEFAULT_WORKSPACE_ID,
+      spaceId: rawSpaceId ? asSpaceId(rawSpaceId) : DEFAULT_SPACE_ID,
+      projectId: rawProjectId,
+      properties: rawProps,
+      updatedAt: rawUpdatedAt ?? new Date(0).toISOString(),
+    };
+  }
 
-  const rawWsId = isStored
-    ? typeof rawRecord?.workspaceId === "string"
-      ? rawRecord.workspaceId
-      : undefined
-    : entity.workspaceId;
-  const rawSpaceId = isStored
-    ? entity.spaceId ?? (typeof rawRecord?.spaceId === "string" ? rawRecord.spaceId : undefined)
-    : entity.spaceId;
-  const rawProjectId = isStored
-    ? typeof rawRecord?.projectId === "string"
-      ? rawRecord.projectId
-      : null
-    : (entity.projectId ?? null);
-  const rawProps = isStored
-    ? isPlainRecord(rawRecord?.properties)
-      ? rawRecord.properties
-      : null
-    : isPlainRecord(entity.properties)
-      ? entity.properties
-      : null;
-  const rawUpdatedAt = isStored
-    ? entity.updatedAt || (typeof rawRecord?.updatedAt === "string" ? rawRecord.updatedAt : undefined)
-    : entity.updatedAt;
-
+  const rawProps = isPlainRecord(entity.properties) ? entity.properties : null;
   return {
-    entityId,
-    entityType,
-    workspaceId: rawWsId ? asWorkspaceId(rawWsId) : DEFAULT_WORKSPACE_ID,
-    spaceId: rawSpaceId ? asSpaceId(rawSpaceId) : DEFAULT_SPACE_ID,
-    projectId: rawProjectId,
+    entityId: entity.id,
+    entityType: entity.entityType ?? "document",
+    workspaceId: entity.workspaceId ? asWorkspaceId(entity.workspaceId) : DEFAULT_WORKSPACE_ID,
+    spaceId: entity.spaceId ? asSpaceId(entity.spaceId) : DEFAULT_SPACE_ID,
+    projectId: entity.projectId ?? null,
     properties: rawProps,
-    updatedAt: rawUpdatedAt ?? new Date(0).toISOString(),
+    updatedAt: entity.updatedAt ?? new Date(0).toISOString(),
   };
 }
 

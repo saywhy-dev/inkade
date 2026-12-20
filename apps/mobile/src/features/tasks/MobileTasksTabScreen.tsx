@@ -3,7 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
-import { router, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet } from "react-native";
@@ -34,6 +34,7 @@ function firstParam(raw: string | string[] | undefined): string | undefined {
  * slots and a single-row control band pairing view switch with compact actions.
  */
 export function MobileTasksTabScreen(): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const connectionGate = useRequireMobileConnection();
@@ -84,7 +85,7 @@ export function MobileTasksTabScreen(): React.ReactElement {
   const handleDetailClosed = useCallback(() => {
     setAgendaDetailTaskId(null);
     router.setParams({ taskId: undefined, commentId: undefined });
-  }, []);
+  }, [router]);
 
   const handleOpenAgendaTask = useCallback((taskId: TaskId) => {
     setAgendaDetailTaskId(taskId);
@@ -108,7 +109,7 @@ export function MobileTasksTabScreen(): React.ReactElement {
         onPress: () => router.push("/settings"),
       },
     ],
-    [t, theme.colors.statusIconForeground],
+    [router, t, theme.colors.statusIconForeground],
   );
 
   if (connectionGate) return connectionGate;

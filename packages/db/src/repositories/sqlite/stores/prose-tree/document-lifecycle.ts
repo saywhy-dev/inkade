@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { asSpaceId, asWorkspaceId, computeGuidanceContentHash, InkadeError, type DocumentRecord, type EntityType, type SyncEntityType, type UserId } from "@inkade/core";
 import { documents, entityLinks, objects, outlineNodes } from "../../../../schema/sqlite.ts";
@@ -28,11 +29,12 @@ function setTrashedAtSync(
   workspaceId: string,
   documentId: string,
   trashedAt: string | null,
+  trashGeneration: string | null,
   updatedAt: string,
 ): void {
   ctx.db
     .update(documents)
-    .set({ trashedAt, updatedAt })
+    .set({ trashedAt, trashGeneration, updatedAt })
     .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
     .run();
   syncObjectRootTrashStateSync(ctx.db, asWorkspaceId(workspaceId), "document", documentId, trashedAt);
@@ -53,8 +55,12 @@ export function trashDocumentSync(
 ): DocumentRecord {
   const current = requireDocumentSync(ctx, workspaceId, documentId);
   const ts = current.trashedAt ?? nowIso();
+  const trashGeneration =
+    current.trashedAt !== null && current.trashGeneration !== null
+      ? current.trashGeneration
+      : randomUUID();
   unbindGuidanceRefsForDocumentSync(ctx, workspaceId, documentId, ts);
-  setTrashedAtSync(ctx, workspaceId, documentId, ts, ts);
+  setTrashedAtSync(ctx, workspaceId, documentId, ts, trashGeneration, ts);
   deleteSearchIndexByScopeRootSync(ctx.sqlite, documentId);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
     {
@@ -69,7 +75,7 @@ export function trashDocumentSync(
       occurredAt: ts,
     },
   ]);
-  return hydrateDocumentRowSync(ctx, { ...current, trashedAt: ts, updatedAt: ts });
+  return hydrateDocumentRowSync(ctx, { ...current, trashedAt: ts, trashGeneration, updatedAt: ts });
 }
 
 function assertDailyDateRestorable(
@@ -97,8 +103,8 @@ export function restoreDocumentSync(
   const current = requireDocumentSync(ctx, workspaceId, documentId);
   assertDailyDateRestorable(ctx, workspaceId, documentId, current);
   const ts = nowIso();
-  setTrashedAtSync(ctx, workspaceId, documentId, null, ts);
-  const restored = { ...current, trashedAt: null, updatedAt: ts };
+  setTrashedAtSync(ctx, workspaceId, documentId, null, null, ts);
+  const restored = { ...current, trashedAt: null, trashGeneration: null, updatedAt: ts };
   upsertDocumentSearchIndexSync(ctx.sqlite, restored, ts);
   restoreActiveOutlineNodesFtsSync(ctx, workspaceId, restored);
   const spaceId = asSpaceId(current.spaceId);

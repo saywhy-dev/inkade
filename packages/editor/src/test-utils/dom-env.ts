@@ -1,4 +1,5 @@
 import { mock } from "bun:test";
+import { ignoreExpectedError } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { JSDOM } from "jsdom";
 import * as React from "react";
@@ -40,8 +41,8 @@ function ensureDynamicBaseUiIsoLayoutEffect(): void {
       const baseUiEntry = Bun.resolveSync(baseUiSpec, fromDir);
       const isoEntry = Bun.resolveSync(isoSpec, parentDir(baseUiEntry));
       resolvedPaths.add(isoEntry);
-    } catch {
-      // ignore unavailable peer path
+    } catch (err) {
+      ignoreExpectedError(err, "not_found");
     }
   };
 
@@ -52,11 +53,11 @@ function ensureDynamicBaseUiIsoLayoutEffect(): void {
     try {
       const ctrlEntry = Bun.resolveSync(ctrlSpec, uiDir);
       tryResolveIsoFrom(parentDir(ctrlEntry));
-    } catch {
-      // ignore if @ctrl-ui/react is resolved elsewhere
+    } catch (err) {
+      ignoreExpectedError(err, "not_found");
     }
-  } catch {
-    // ignore if @inkade/ui cannot be resolved
+  } catch (err) {
+    ignoreExpectedError(err, "not_found");
   }
 
   for (const isoPath of resolvedPaths) {
@@ -270,19 +271,24 @@ export function installEditorDomEnv(options?: {
     win.HTMLElement.prototype.scrollIntoView = () => {};
   }
 
-  const pendingRafTimers = new Set<ReturnType<typeof setTimeout>>();
+  let nextRafId = 1;
+  const pendingRafTimers = new Map<number, ReturnType<typeof setTimeout>>();
   const raf = (cb: FrameRequestCallback): number => {
+    const id = nextRafId;
+    nextRafId += 1;
     const timer = setTimeout(() => {
-      pendingRafTimers.delete(timer);
+      pendingRafTimers.delete(id);
       cb(Date.now());
     }, 0);
-    pendingRafTimers.add(timer);
-    return timer as unknown as number;
+    pendingRafTimers.set(id, timer);
+    return id;
   };
   const caf = (id: number): void => {
-    const timer = id as unknown as ReturnType<typeof setTimeout>;
-    pendingRafTimers.delete(timer);
-    clearTimeout(timer);
+    const timer = pendingRafTimers.get(id);
+    if (timer !== undefined) {
+      pendingRafTimers.delete(id);
+      clearTimeout(timer);
+    }
   };
 
   const assignments: Record<string, unknown> = {
@@ -337,11 +343,14 @@ export function installEditorDomEnv(options?: {
     initInkadeI18n(options.locale);
   }
 
-  let container = win.document.getElementById("root") as HTMLDivElement | null;
-  if (!container) {
-    container = win.document.createElement("div");
-    container.id = "root";
-    win.document.body.appendChild(container);
+  let activeContainer: HTMLDivElement;
+  const existingRoot = win.document.getElementById("root") as HTMLDivElement | null;
+  if (existingRoot) {
+    activeContainer = existingRoot;
+  } else {
+    activeContainer = win.document.createElement("div");
+    activeContainer.id = "root";
+    win.document.body.appendChild(activeContainer);
   }
 
   let cleaned = false;
@@ -350,26 +359,33 @@ export function installEditorDomEnv(options?: {
     window: win,
     document: win.document,
     get container(): HTMLDivElement {
-      return container!;
+      return activeContainer;
     },
     resetBody(): HTMLDivElement {
       win.document.body.innerHTML = "<div id='root'></div>";
       win.localStorage.clear();
       win.sessionStorage.clear();
-      container = win.document.getElementById("root") as HTMLDivElement;
-      return container;
+      const nextRoot = win.document.getElementById("root") as HTMLDivElement | null;
+      if (nextRoot) {
+        activeContainer = nextRoot;
+      } else {
+        activeContainer = win.document.createElement("div");
+        activeContainer.id = "root";
+        win.document.body.appendChild(activeContainer);
+      }
+      return activeContainer;
     },
     cleanup(): void {
       if (cleaned) return;
       cleaned = true;
-      for (const timer of pendingRafTimers) {
+      for (const timer of pendingRafTimers.values()) {
         clearTimeout(timer);
       }
       pendingRafTimers.clear();
       try {
         dom.window.close();
-      } catch {
-        // ignore
+      } catch (err) {
+        ignoreExpectedError(err, "cleanup_best_effort");
       }
       for (const key of DOM_GLOBAL_KEYS) {
         const desc = prevDescriptors.get(key);

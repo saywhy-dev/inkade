@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono";
 import {
   asSpaceId,
+  IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
   importCommitInputSchema,
   importConflictPolicySchema,
   importFormatSchema,
@@ -61,6 +62,12 @@ async function parseImportMultipartOrJson<T>(
         defaultFilename: "upload",
         defaultMimeType: "application/octet-stream",
       });
+      if (file.bytes.byteLength > IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES) {
+        throw new InkadeError(
+          "VALIDATION_ERROR",
+          `Import file size (${file.bytes.byteLength} bytes) exceeds maximum ${IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES} bytes`,
+        );
+      }
       payloadBase64 = Buffer.from(file.bytes).toString("base64");
       filename = file.filename;
     } else if (typeof payloadTextEntry === "string" && payloadTextEntry.trim()) {

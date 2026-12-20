@@ -1,6 +1,7 @@
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { asDocumentId, asSavedViewId, asSpaceId, asWorkspaceId, type SavedView } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
+import { SqliteFtsSearchIndex } from "@inkade/sync-engine/sqlite-adapter";
 import React from "react";
 import { createMobileSeedState } from "../../test-utils/rn-mock-client.ts";
 import { ensureRnModuleMocks } from "../../test-utils/rn-module-mocks.ts";
@@ -187,5 +188,48 @@ describe("Library Domain 3 Launchpad & navigation", () => {
     await screen.waitFor(() => screen.queryByTestId("trash-row-doc_trashed_1"));
     await screen.press(screen.getByTestId("trash-restore-doc_trashed_1"));
     await screen.waitFor(() => screen.queryByTestId("trash-row-doc_trashed_1") === null);
+  });
+
+  test("Trash hard delete surfaces error and skips success toast when local search index cleanup fails", async () => {
+    const baseSeed = createMobileSeedState();
+    const screen = await renderMobileScreen(<LibraryTabScreen />, {
+      routeParams: { view: "trash" },
+      seedData: {
+        whoami: {
+          ...baseSeed.whoami,
+          scope: { ...baseSeed.whoami.scope, permission: "admin", denyHardDelete: false },
+          effectiveSummary: {
+            ...baseSeed.whoami.effectiveSummary,
+            permission: "admin",
+            denyHardDelete: false,
+          },
+        },
+      },
+      seedSqliteDocs: [
+        {
+          id: asDocumentId("doc_trashed_1"),
+          spaceId: asSpaceId("spc_research"),
+          title: "Archived Legacy Draft",
+          contentMarkdown: "Old draft ready for hard delete.",
+        },
+      ],
+    });
+    activeScreen = screen;
+
+    const removeSpy = spyOn(SqliteFtsSearchIndex.prototype, "removeDocuments").mockRejectedValue(
+      new Error("fts index locked"),
+    );
+
+    try {
+      await screen.waitFor(() => screen.queryByTestId("trash-row-doc_trashed_1"));
+      await screen.press(screen.getByTestId("trash-hard-delete-doc_trashed_1"));
+      await screen.waitFor(() => screen.queryByTestId("trash-hard-delete-confirm-sheet"));
+      await screen.press(screen.getByTestId("trash-hard-delete-confirm-btn"));
+
+      await screen.waitFor(() => screen.queryByText("fts index locked"));
+      expect(screen.queryByText(enUS.trash.hardDeletedToast)).toBeNull();
+    } finally {
+      removeSpy.mockRestore();
+    }
   });
 });

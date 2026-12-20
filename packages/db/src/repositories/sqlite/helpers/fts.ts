@@ -1,10 +1,49 @@
 import type { Database } from "bun:sqlite";
 import {
-  tokenizeForSearch,
+  tokenizeForFtsIndex,
   type ContentTrustTier,
   type OpenEntityType,
 } from "@inkade/core";
 import { escapeSqlLike } from "./common.ts";
+
+const FTS_ROWID_DELETE_CHUNK_SIZE = 500;
+
+interface SearchFtsRowidMapRow {
+  readonly entity_key: string;
+  readonly fts_rowid: number;
+}
+
+function nextPrefixUpperBound(prefix: string): string | null {
+  for (let i = prefix.length - 1; i >= 0; i -= 1) {
+    const code = prefix.charCodeAt(i);
+    if (code < 0xffff) {
+      return `${prefix.slice(0, i)}${String.fromCharCode(code + 1)}`;
+    }
+  }
+  return null;
+}
+
+function deleteSearchFtsByMappedRows(
+  sqlite: Database,
+  rows: readonly SearchFtsRowidMapRow[],
+): void {
+  if (rows.length === 0) return;
+  const deleteFtsStmt = sqlite.prepare("DELETE FROM search_fts WHERE rowid = ?");
+  try {
+    for (const row of rows) {
+      deleteFtsStmt.run(row.fts_rowid);
+    }
+  } finally {
+    deleteFtsStmt.finalize();
+  }
+  for (let i = 0; i < rows.length; i += FTS_ROWID_DELETE_CHUNK_SIZE) {
+    const chunk = rows.slice(i, i + FTS_ROWID_DELETE_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    sqlite
+      .query(`DELETE FROM search_fts_rowid_map WHERE entity_key IN (${placeholders})`)
+      .run(...chunk.map((row) => row.entity_key));
+  }
+}
 
 export const FTS_COLUMN_NAMES = [
   "entity_key",
@@ -67,7 +106,7 @@ export function upsertSearchIndexAndFtsSync(
   const projectId = params.projectId ?? null;
   const trustTier: ContentTrustTier = params.trustTier ?? "owner_authored";
   const trashedAt = params.trashedAt ?? null;
-  const tokens = tokenizeForSearch(`${params.title} ${params.body}`);
+  const tokens = tokenizeForFtsIndex(`${params.title} ${params.body}`);
 
   sqlite
     .query(
@@ -98,8 +137,15 @@ export function upsertSearchIndexAndFtsSync(
       params.updatedAt,
     );
 
-  sqlite.query("DELETE FROM search_fts WHERE entity_key = ?").run(params.entityKey);
-  sqlite
+  const existingMapRow = sqlite
+    .query<SearchFtsRowidMapRow, [string]>(
+      "SELECT entity_key, fts_rowid FROM search_fts_rowid_map WHERE entity_key = ?",
+    )
+    .get(params.entityKey);
+  if (existingMapRow) {
+    sqlite.query("DELETE FROM search_fts WHERE rowid = ?").run(existingMapRow.fts_rowid);
+  }
+  const insertResult = sqlite
     .query(
       `INSERT INTO search_fts (
         entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id, entity_subtype, title, body, tokens
@@ -117,6 +163,35 @@ export function upsertSearchIndexAndFtsSync(
       params.body,
       tokens,
     );
+  sqlite
+    .query(
+      `INSERT INTO search_fts_rowid_map (entity_key, fts_rowid, workspace_id, entity_type, entity_id, scope_root_id)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(entity_key) DO UPDATE SET
+         fts_rowid = excluded.fts_rowid,
+         workspace_id = excluded.workspace_id,
+         entity_type = excluded.entity_type,
+         entity_id = excluded.entity_id,
+         scope_root_id = excluded.scope_root_id`,
+    )
+    .run(
+      params.entityKey,
+      Number(insertResult.lastInsertRowid),
+      params.workspaceId,
+      params.entityType,
+      params.entityId,
+      params.scopeRootId,
+    );
+}
+
+export function deleteSearchIndexByWorkspaceSync(sqlite: Database, workspaceId: string): void {
+  const mappedRows = sqlite
+    .query<SearchFtsRowidMapRow, [string]>(
+      "SELECT entity_key, fts_rowid FROM search_fts_rowid_map WHERE workspace_id = ?",
+    )
+    .all(workspaceId);
+  deleteSearchFtsByMappedRows(sqlite, mappedRows);
+  sqlite.query("DELETE FROM search_index WHERE workspace_id = ?").run(workspaceId);
 }
 
 export function deleteEntitySearchIndexSync(
@@ -124,22 +199,64 @@ export function deleteEntitySearchIndexSync(
   entityType: OpenEntityType,
   entityId: string,
 ): void {
-  sqlite
-    .query("DELETE FROM search_fts WHERE entity_type = ? AND entity_id = ?")
-    .run(entityType, entityId);
+  const mappedRows = sqlite
+    .query<SearchFtsRowidMapRow, [string, string]>(
+      "SELECT entity_key, fts_rowid FROM search_fts_rowid_map WHERE entity_type = ? AND entity_id = ?",
+    )
+    .all(entityType, entityId);
+  deleteSearchFtsByMappedRows(sqlite, mappedRows);
   sqlite
     .query("DELETE FROM search_index WHERE entity_type = ? AND entity_id = ?")
     .run(entityType, entityId);
 }
 
 export function deleteSearchIndexByScopeRootSync(sqlite: Database, scopeRootId: string): void {
-  sqlite.query("DELETE FROM search_fts WHERE scope_root_id = ?").run(scopeRootId);
+  const mappedRows = sqlite
+    .query<SearchFtsRowidMapRow, [string]>(
+      "SELECT entity_key, fts_rowid FROM search_fts_rowid_map WHERE scope_root_id = ?",
+    )
+    .all(scopeRootId);
+  deleteSearchFtsByMappedRows(sqlite, mappedRows);
   sqlite.query("DELETE FROM search_index WHERE scope_root_id = ?").run(scopeRootId);
+}
+
+export function deleteSearchIndexByScopeRootAndTypeSync(
+  sqlite: Database,
+  scopeRootId: string,
+  entityType: OpenEntityType,
+): void {
+  const mappedRows = sqlite
+    .query<SearchFtsRowidMapRow, [string, string]>(
+      "SELECT entity_key, fts_rowid FROM search_fts_rowid_map WHERE scope_root_id = ? AND entity_type = ?",
+    )
+    .all(scopeRootId, entityType);
+  deleteSearchFtsByMappedRows(sqlite, mappedRows);
+  sqlite
+    .query("DELETE FROM search_index WHERE scope_root_id = ? AND entity_type = ?")
+    .run(scopeRootId, entityType);
 }
 
 export function deleteSearchIndexByPrefixSync(sqlite: Database, prefix: string): void {
   if (!prefix) return;
+  const upperBound = nextPrefixUpperBound(prefix);
+  if (upperBound !== null) {
+    const mappedRows = sqlite
+      .query<SearchFtsRowidMapRow, [string, string]>(
+        "SELECT entity_key, fts_rowid FROM search_fts_rowid_map WHERE entity_key >= ? AND entity_key < ?",
+      )
+      .all(prefix, upperBound);
+    deleteSearchFtsByMappedRows(sqlite, mappedRows);
+    sqlite
+      .query("DELETE FROM search_index WHERE entity_key >= ? AND entity_key < ?")
+      .run(prefix, upperBound);
+    return;
+  }
   const escaped = escapeSqlLike(prefix);
-  sqlite.query("DELETE FROM search_fts WHERE entity_key LIKE ? ESCAPE '\\'").run(`${escaped}%`);
+  const mappedRows = sqlite
+    .query<SearchFtsRowidMapRow, [string]>(
+      "SELECT entity_key, fts_rowid FROM search_fts_rowid_map WHERE entity_key LIKE ? ESCAPE '\\'",
+    )
+    .all(`${escaped}%`);
+  deleteSearchFtsByMappedRows(sqlite, mappedRows);
   sqlite.query("DELETE FROM search_index WHERE entity_key LIKE ? ESCAPE '\\'").run(`${escaped}%`);
 }

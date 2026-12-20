@@ -34,7 +34,7 @@ import { StarIcon } from "@solar-icons/react-native/linear/star";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import { TagIcon } from "@solar-icons/react-native/linear/tag";
 import { TestTubeIcon } from "@solar-icons/react-native/linear/test-tube";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -47,6 +47,7 @@ import {
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { usePrefetchMobileDocument } from "../../lib/mobile-doc-prefetch.ts";
+import { buildMobileDocumentRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import { resolveSpaceColor } from "../../theme/tokens.ts";
@@ -237,6 +238,7 @@ export function LibraryDocumentRow({
   hasTasks = false,
   onPressIn,
 }: LibraryDocumentRowProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const prefetchDocument = usePrefetchMobileDocument();
@@ -294,7 +296,7 @@ export function LibraryDocumentRow({
       }
       onPress={() => {
         void triggerSelectionHaptic(hapticsEnabled);
-        router.push(`/doc/${doc.id}`);
+        router.push(buildMobileDocumentRoutePath(doc.id));
       }}
     />
   );

@@ -19,6 +19,7 @@ import {
   taskIdSchema,
   templateIdSchema,
   threadBindingIdSchema,
+  trashGenerationSchema,
   workflowStateIdSchema,
 } from "../ids.ts";
 import { normalizedTagSchema } from "../normalizers.ts";
@@ -57,6 +58,8 @@ import {
   updateEntityLinkInputSchema,
 } from "../types/entity-link.ts";
 import {
+  OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
+  OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH,
   outlineBatchCreateOpSchema,
   outlineBatchDeleteOpSchema,
   outlineBatchMoveOpSchema,
@@ -105,6 +108,7 @@ import {
   updateWorkflowStateInputSchema,
 } from "../types/workflow.ts";
 import { isPlainRecord } from "../utils/object.ts";
+import { OUTLINE_BATCH_MAX_OPS } from "./budgets.ts";
 import { addProtectedServerFieldIssues } from "./protected-fields.ts";
 
 export const syncEntityTypeSchema = z
@@ -155,8 +159,8 @@ const syncOutlineBatchOperationSchema = z.discriminatedUnion("op", [
 
 const syncDailyAppendInputSchema = z
   .object({
-    contentMarkdown: z.string(),
-    noteMarkdown: z.string().optional(),
+    contentMarkdown: z.string().max(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH),
+    noteMarkdown: z.string().max(OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH).optional(),
     checked: z.boolean().nullable().optional(),
     collapsed: z.boolean().optional(),
     parentNodeId: outlineNodeIdSchema.nullable().optional(),
@@ -495,6 +499,7 @@ const syncLifecycleTransitionParamsSchema = z
     annotationId: pdfAnnotationIdSchema.optional(),
     documentId: documentIdSchema.optional(),
     archived: z.boolean().optional(),
+    expectedTrashGeneration: trashGenerationSchema.optional(),
   })
   .strict();
 
@@ -566,6 +571,22 @@ function validateLifecycleParams(
       code: "custom",
       path: ["transitionParams"],
       message: "document_asset annotation delete requires transitionParams.annotationId and documentId",
+    });
+  }
+  const hasExpectedTrashGeneration = val.transitionParams?.expectedTrashGeneration !== undefined;
+  if (val.entityType === "document" && val.transition === "hard_delete") {
+    if (!val.transitionParams?.expectedTrashGeneration) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["transitionParams", "expectedTrashGeneration"],
+        message: "document hard_delete requires transitionParams.expectedTrashGeneration",
+      });
+    }
+  } else if (hasExpectedTrashGeneration) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["transitionParams", "expectedTrashGeneration"],
+      message: "transitionParams.expectedTrashGeneration is only allowed for document hard_delete",
     });
   }
 }
@@ -754,7 +775,7 @@ const outlineBatchOpSchema = z
     entityId: documentIdSchema,
     dailyDate: dailyDateSchema.optional(),
     baseVersion: z.number().int().min(0).optional(),
-    operations: z.array(syncOutlineBatchOperationSchema).min(1).max(500),
+    operations: z.array(syncOutlineBatchOperationSchema).min(1).max(OUTLINE_BATCH_MAX_OPS),
   })
   .strict();
 

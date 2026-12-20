@@ -1,4 +1,5 @@
 export * from "./ids.ts";
+export * from "./base64.ts";
 export * from "./version.ts";
 export * from "./entity-registry.ts";
 export * from "./contracts/index.ts";

@@ -48,10 +48,16 @@ export class LocalEmbeddingProvider implements EmbeddingProvider {
     return Promise.resolve(computeLocalTextEmbedding(text, DEFAULT_LOCAL_EMBEDDING_DIMENSIONS));
   }
 
-  embedMany(texts: readonly string[]): Promise<readonly (readonly number[])[]> {
-    return Promise.resolve(
-      texts.map((text) => computeLocalTextEmbedding(text, DEFAULT_LOCAL_EMBEDDING_DIMENSIONS)),
-    );
+  async embedMany(texts: readonly string[]): Promise<readonly (readonly number[])[]> {
+    const out: number[][] = [];
+    const YIELD_BATCH_SIZE = 16;
+    for (let i = 0; i < texts.length; i += 1) {
+      out.push(computeLocalTextEmbedding(texts[i] ?? "", DEFAULT_LOCAL_EMBEDDING_DIMENSIONS));
+      if ((i + 1) % YIELD_BATCH_SIZE === 0 && i + 1 < texts.length) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    }
+    return out;
   }
 }
 

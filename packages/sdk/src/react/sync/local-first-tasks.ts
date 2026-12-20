@@ -5,8 +5,10 @@ import {
   type UseMutationResult,
 } from "@tanstack/react-query";
 import {
+  assertValidSyncGroupId,
   createClientDeterministicId,
   ID_PREFIXES,
+  resolveLocalFirstMutationSettlement,
   type BatchUpdateTasksInput,
   type CreateTaskInput,
   type DocumentId,
@@ -14,6 +16,7 @@ import {
   type EntityLinkRecord,
   type EntityLinkRelationKind,
   type LinkId,
+  type LocalFirstMutationSettlement,
   type OutlineNodeId,
   type SyncMutationOp,
   type TaskId,
@@ -107,6 +110,7 @@ export interface LocalFirstBatchUpdateTasksInput {
 export interface LocalFirstBatchUpdateTasksResult {
   readonly updated: readonly TaskRecord[];
   readonly mutationIds: readonly string[];
+  readonly settlements: readonly LocalFirstMutationSettlement[];
 }
 
 export interface UseLocalFirstTaskMutationsResult {
@@ -422,7 +426,8 @@ async function runPromoteChecklistWithLink(
   ];
   const { records } = await deps.syncCtx.engine.enqueueMutationGroupWithProjection({
     ops,
-    ...(vars.groupId ? { groupId: vars.groupId } : {}),
+    atomicity: "atomic",
+    ...(vars.groupId !== undefined ? { groupId: vars.groupId } : {}),
     ...(replicaStore
       ? {
           projection: {
@@ -461,6 +466,7 @@ async function runBatchUpdateTasks(
   deps: TaskRunnerDeps,
   vars: LocalFirstBatchUpdateTasksInput,
 ): Promise<LocalFirstBatchUpdateTasksResult> {
+  assertValidSyncGroupId(vars.groupId);
   if (!deps.syncCtx?.engine) {
     const res = await requireInkadeClient(deps.client).tasks.batchUpdate(vars.input);
     reconcileUpdatedTasksInCaches(deps.queryClient, res.updated);
@@ -468,7 +474,7 @@ async function runBatchUpdateTasks(
       ...inkadeInvalidations.taskChanged(deps.queryClient),
       invalidateCalendarEventsCaches(deps.queryClient),
     ]);
-    return { updated: res.updated, mutationIds: [] };
+    return { updated: res.updated, mutationIds: [], settlements: [] };
   }
 
   const replicaStore = deps.syncCtx.replicaStore;
@@ -538,13 +544,27 @@ async function runBatchUpdateTasks(
       ? (
           await deps.syncCtx.engine.enqueueMutationGroupWithProjection({
             ops,
-            ...(vars.groupId ? { groupId: vars.groupId } : {}),
+            ...(vars.groupId !== undefined
+              ? { atomicity: "atomic" as const, groupId: vars.groupId }
+              : { atomicity: "independent" as const }),
             ...(replicaStore && optimisticEntries.length > 0
               ? { projection: { puts: optimisticEntries } }
               : {}),
           })
         ).records
       : [];
+  const engineNamespace = deps.syncCtx.engine.namespace;
+  const settlements = records.map((record) =>
+    resolveLocalFirstMutationSettlement({
+      identity: {
+        namespace: engineNamespace,
+        entityType: "task",
+        entityId: record.op.op === "prose.patch" ? record.op.documentId : record.op.entityId,
+        mutationId: record.mutationId,
+      },
+      outboxEntry: { status: record.status },
+    }),
+  );
   if (replicaStore && optimisticEntries.length > 0) {
     await syncTaskListCaches(deps.queryClient, replicaStore);
   }
@@ -569,6 +589,7 @@ async function runBatchUpdateTasks(
   return {
     updated: updatedTasks,
     mutationIds: records.map((r) => r.mutationId),
+    settlements,
   };
 }
 

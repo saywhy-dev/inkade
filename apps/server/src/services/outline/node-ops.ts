@@ -5,6 +5,7 @@ import type {
   OutlineNode,
   OutlineNodeId,
 } from "@inkade/core";
+import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import type { WorkspaceOutlineNodeMatch } from "./types.ts";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -20,6 +21,7 @@ import {
 } from "../inline-blob-refs.ts";
 import { resolveCanonicalMirrorSource, syncMirrorClusterOp } from "./mirrors.ts";
 import {
+  assertMergedOutlineDocumentLimits,
   assertOutlineDocScope,
   assertOutlineInlineTagsAllowed,
   assertReadableEmbeddedEntity,
@@ -103,10 +105,29 @@ export async function createNodeOp(
   }
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
+  assertOutlineNodeLimits({
+    contentMarkdown: effectiveInput.contentMarkdown,
+    noteMarkdown: effectiveInput.noteMarkdown,
+  });
   assertOutlineInlineTagsAllowed(principal, "append", doc, allSpaces, [
     effectiveInput.contentMarkdown,
     effectiveInput.noteMarkdown,
   ]);
+  if (doc.kind === "outline") {
+    const existingNodes = await deps.kernel.proseTree.listOutlineNodes(doc.id);
+    assertMergedOutlineDocumentLimits(doc, [
+      ...existingNodes
+        .filter((node) => node.deletedAt === null)
+        .map((node) => ({
+          contentMarkdown: node.contentMarkdown,
+          noteMarkdown: node.noteMarkdown,
+        })),
+      {
+        contentMarkdown: effectiveInput.contentMarkdown,
+        noteMarkdown: effectiveInput.noteMarkdown,
+      },
+    ]);
+  }
   const prepared = await prepareInlineBlobRefs(
     deps.kernel,
     principal,
@@ -115,6 +136,8 @@ export async function createNodeOp(
   );
   const authorType =
     principal.kind === "token" ? "agent" : (effectiveInput.authorType ?? "human");
+  // Collected inside the write transaction, emitted only once it commits.
+  const pendingEvents: PendingOutlineEvent[] = [];
   const created = await deps.kernel.tx.runInTx(async () => {
     const node = await deps.kernel.proseTree.createOutlineNode(
       principal.workspaceId,
@@ -136,27 +159,21 @@ export async function createNodeOp(
       spaceId: doc.spaceId,
       callerActorKey: resolvePrincipalActorKey(principal),
     });
+    pendingEvents.push({ doc, entity: "outline_node", action: "created", entityId: node.id });
+    if (node.mirrorOfNodeId && effectiveInput.contentMarkdown === input.contentMarkdown) {
+      await syncMirrorClusterOp(deps, principal, node, pendingEvents, undefined, ctx);
+    }
+    await captureOutlineRevisionAuditOp(
+      deps,
+      principal,
+      doc,
+      doc.version,
+      `Append outline node ${node.id} in "${doc.title}"`,
+      "outline.append",
+      ctx,
+    );
     return node;
   });
-
-  await captureOutlineRevisionAuditOp(
-    deps,
-    principal,
-    doc,
-    doc.version,
-    `Append outline node ${created.id} in "${doc.title}"`,
-    "outline.append",
-    ctx,
-  );
-
-  // Collected inside the write transaction, emitted only once it commits.
-  const pendingEvents: PendingOutlineEvent[] = [
-    { doc, entity: "outline_node", action: "created", entityId: created.id },
-  ];
-
-  if (created.mirrorOfNodeId && effectiveInput.contentMarkdown === input.contentMarkdown) {
-    await syncMirrorClusterOp(deps, principal, created, pendingEvents, undefined, ctx);
-  }
 
   flushPendingOutlineEvents(deps, principal, pendingEvents, ctx);
 

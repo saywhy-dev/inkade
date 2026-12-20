@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   asDocumentId,
+  asProjectId,
   asSpaceId,
+  asTaskId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
@@ -35,6 +37,7 @@ import type {
   SyncTransport,
 } from "../types/index.ts";
 import { deriveConflictDuplicateIds } from "./conflict-duplicate-projection.ts";
+import { settlePushBatch, settlePushResult } from "./rebase.ts";
 import {
   MemoryOutboxStore,
   MemoryReplicaStore,
@@ -776,5 +779,365 @@ describe("sqlite outbox transaction isolation", () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe("atomic group rollback rebase and cross-group conflict unblock guards", () => {
+  test("settlePushBatch re-queues deferred GROUP_ABORTED sibling to pending when LWW peer auto-rebases on VERSION_CONFLICT", async () => {
+    const outbox = new MemoryOutboxStore("ns_group_lww_rebase");
+    const replica = new MemoryReplicaStore("ns_group_lww_rebase");
+    const taskId = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FC1");
+    const projectId = asProjectId("prj_01ARZ3NDEKTSV4RRFFQ69G5FC2");
+    const m0: OutboxMutationRecord = {
+      mutationId: "mut_grp_rebase_m0",
+      clientId: "cli_1",
+      clientSeq: 1,
+      groupId: "grp_lww_1",
+      partitionKey: `task:${taskId}`,
+      dependsOn: [],
+      op: {
+        op: "object.upsert",
+        entityType: "task",
+        entityId: taskId,
+        payload: { spaceId: SPC_A, title: "Sibling task" },
+      },
+      status: "in_flight",
+      retryCount: 1,
+      nextRetryAt: 9_999,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const m1: OutboxMutationRecord = {
+      mutationId: "mut_grp_rebase_m1",
+      clientId: "cli_1",
+      clientSeq: 2,
+      groupId: "grp_lww_1",
+      partitionKey: `project:${projectId}`,
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "project",
+        entityId: projectId,
+        expectedVersion: 1,
+        patch: { name: "Updated project" },
+      },
+      status: "in_flight",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    await outbox.enqueue(m0);
+    await outbox.enqueue(m1);
+
+    await settlePushBatch({
+      replicaStore: replica,
+      outboxStore: outbox,
+      nowIso: "2026-01-01T00:00:01.000Z",
+      entries: [
+        {
+          mutation: m0,
+          result: {
+            mutationId: m0.mutationId,
+            status: "rejected",
+            errorCode: "GROUP_ABORTED",
+            errorMessage: "Rolled back by sibling",
+          },
+          deferredGroupAborted: true,
+        },
+        {
+          mutation: m1,
+          result: {
+            mutationId: m1.mutationId,
+            status: "rejected",
+            errorCode: "VERSION_CONFLICT",
+            errorMessage: "Stale project version",
+          },
+          deferredGroupAborted: false,
+        },
+      ],
+    });
+
+    expect(await outbox.listDeadLetters()).toEqual([]);
+    const nextM0 = await outbox.getMutation(m0.mutationId);
+    const nextM1 = await outbox.getMutation(m1.mutationId);
+    expect(nextM0).toMatchObject({
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+    });
+    expect(nextM1?.status).toBe("pending");
+    expect(nextM1?.op.op === "object.patch" ? nextM1.op.expectedVersion : "wrong").toBeUndefined();
+  });
+
+  test("resolveConflictKeepLocal keeps a group sibling blocked when an upstream dependency in another group is blocked_by_dependency", async () => {
+    const outbox = new MemoryOutboxStore("ns_cross_group_blocked_dep");
+    const replica = new MemoryReplicaStore("ns_cross_group_blocked_dep");
+    const taskA = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FC3");
+    const taskB = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FC4");
+    const conflictDoc = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FC5");
+
+    const upstreamBlocked: OutboxMutationRecord = {
+      mutationId: "mut_other_grp_blocked",
+      clientId: "cli_1",
+      clientSeq: 1,
+      groupId: "grp_other",
+      partitionKey: `task:${taskA}`,
+      dependsOn: [],
+      op: {
+        op: "object.upsert",
+        entityType: "task",
+        entityId: taskA,
+        payload: { spaceId: SPC_A, title: "Upstream blocked task" },
+      },
+      status: "blocked_by_dependency",
+      lastErrorCode: "CONFLICT_DISCARDED_DEPENDENCY",
+      lastErrorMessage: "Blocked by discarded peer in grp_other",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const siblingBlocked: OutboxMutationRecord = {
+      mutationId: "mut_grp_sibling_dep",
+      clientId: "cli_1",
+      clientSeq: 2,
+      groupId: "grp_resolved",
+      partitionKey: `task:${taskB}`,
+      dependsOn: [upstreamBlocked.mutationId],
+      op: {
+        op: "object.upsert",
+        entityType: "task",
+        entityId: taskB,
+        payload: { spaceId: SPC_A, title: "Sibling depending on upstream blocked" },
+      },
+      status: "blocked_by_dependency",
+      lastErrorCode: "DEPENDENCY_CONFLICT",
+      lastErrorMessage: "Blocked by conflicting group mutation mut_grp_conflict_root",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const conflictRoot: OutboxMutationRecord = {
+      mutationId: "mut_grp_conflict_root",
+      clientId: "cli_1",
+      clientSeq: 3,
+      groupId: "grp_resolved",
+      partitionKey: `doc:${conflictDoc}`,
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: conflictDoc,
+        expectedVersion: 1,
+        patch: { title: "Local doc title" },
+      },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      conflictDetail: {
+        entityId: conflictDoc,
+        serverVersion: 2,
+        serverContentMarkdown: "",
+        localContentMarkdown: "",
+        baseVersion: 1,
+        reason: "metadata_version_conflict",
+        detectedAt: "2026-01-01T00:00:00.000Z",
+      },
+    };
+    await outbox.enqueue(upstreamBlocked);
+    await outbox.enqueue(siblingBlocked);
+    await outbox.enqueue(conflictRoot);
+
+    const engine = createEngine({ outbox, replica });
+    await engine.resolveConflictKeepLocal(conflictRoot.mutationId);
+
+    const nextSibling = await outbox.getMutation(siblingBlocked.mutationId);
+    expect(nextSibling?.status).toBe("blocked_by_dependency");
+    expect(nextSibling?.lastErrorCode).toBe("DEPENDENCY_CONFLICT");
+  });
+
+  test("settlePushBatch dead-letters non-deferred rejections even in a rebased group and reconciles rejected entity snapshots without wiping cascade-blocked siblings", async () => {
+    const outbox = new MemoryOutboxStore("ns_batch_reject_reconcile");
+    const replica = new MemoryReplicaStore("ns_batch_reject_reconcile");
+    const projectId = asProjectId("prj_01ARZ3NDEKTSV4RRFFQ69G5FD1");
+    const rejectedDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FD2");
+    const siblingTaskId = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FD3");
+
+    await replica.applyEntriesMonotonic([
+      {
+        key: `document:${rejectedDocId}`,
+        entityType: "document",
+        entityId: rejectedDocId,
+        spaceId: SPC_A,
+        scopeRootType: "document",
+        scopeRootId: rejectedDocId,
+        syncSeq: 5,
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: makeDocData({ id: rejectedDocId, title: "Optimistic local title" }),
+      },
+      {
+        key: `task:${siblingTaskId}`,
+        entityType: "task",
+        entityId: siblingTaskId,
+        spaceId: SPC_A,
+        scopeRootType: "task",
+        scopeRootId: siblingTaskId,
+        syncSeq: 5,
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: { id: siblingTaskId, spaceId: SPC_A, title: "Optimistic sibling task" },
+      },
+    ]);
+
+    const mRebase: OutboxMutationRecord = {
+      mutationId: "mut_mix_rebase",
+      clientId: "cli_1",
+      clientSeq: 1,
+      groupId: "grp_mixed",
+      partitionKey: `project:${projectId}`,
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "project",
+        entityId: projectId,
+        expectedVersion: 1,
+        patch: { name: "Rebased project" },
+      },
+      status: "in_flight",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const mPermReject: OutboxMutationRecord = {
+      mutationId: "mut_mix_forbidden",
+      clientId: "cli_1",
+      clientSeq: 2,
+      groupId: "grp_mixed",
+      partitionKey: `doc:${rejectedDocId}`,
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: rejectedDocId,
+        patch: { title: "Forbidden edit" },
+      },
+      status: "in_flight",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const mCascadeSibling: OutboxMutationRecord = {
+      mutationId: "mut_mix_sibling",
+      clientId: "cli_1",
+      clientSeq: 3,
+      groupId: "grp_mixed",
+      partitionKey: `task:${siblingTaskId}`,
+      dependsOn: [mPermReject.mutationId],
+      op: {
+        op: "object.upsert",
+        entityType: "task",
+        entityId: siblingTaskId,
+        payload: { spaceId: SPC_A, title: "Optimistic sibling task" },
+      },
+      status: "in_flight",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    await outbox.enqueue(mRebase);
+    await outbox.enqueue(mPermReject);
+    await outbox.enqueue(mCascadeSibling);
+
+    await settlePushBatch({
+      replicaStore: replica,
+      outboxStore: outbox,
+      nowIso: "2026-01-01T00:00:02.000Z",
+      entries: [
+        {
+          mutation: mRebase,
+          result: {
+            mutationId: mRebase.mutationId,
+            status: "rejected",
+            errorCode: "VERSION_CONFLICT",
+          },
+          deferredGroupAborted: false,
+        },
+        {
+          mutation: mPermReject,
+          result: {
+            mutationId: mPermReject.mutationId,
+            status: "rejected",
+            errorCode: "FORBIDDEN",
+            syncSeq: 9,
+            entity: makeDocData({ id: rejectedDocId, title: "Server authoritative title" }),
+          },
+          deferredGroupAborted: false,
+        },
+        {
+          mutation: mCascadeSibling,
+          result: {
+            mutationId: mCascadeSibling.mutationId,
+            status: "rejected",
+            errorCode: "GROUP_ABORTED",
+          },
+          deferredGroupAborted: true,
+        },
+      ],
+    });
+
+    // Non-deferred permanent rejection must still dead-letter and roll back its replica snapshot.
+    const dls = await outbox.listDeadLetters();
+    expect(dls.map((d) => d.mutationId)).toEqual([mPermReject.mutationId]);
+    const docAfter = await replica.getEntity<Record<string, unknown>>("document", rejectedDocId);
+    expect(docAfter?.data.title).toBe("Server authoritative title");
+    // Cascade-blocked sibling must NOT have its local entity wiped by reconcileRejectedReplica.
+    expect(await replica.getEntity("task", siblingTaskId)).not.toBeNull();
+
+    // Direct settlePushResult reconciles rejected non-rebased mutation onto authoritative server entity.
+    const singleDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FD4");
+    const singleMut: OutboxMutationRecord = {
+      mutationId: "mut_single_reject",
+      clientId: "cli_1",
+      clientSeq: 4,
+      partitionKey: `doc:${singleDocId}`,
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: singleDocId,
+        patch: { title: "Local single reject" },
+      },
+      status: "in_flight",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    await outbox.enqueue(singleMut);
+    await settlePushResult({
+      replicaStore: replica,
+      outboxStore: outbox,
+      mutation: singleMut,
+      result: {
+        mutationId: singleMut.mutationId,
+        status: "rejected",
+        errorCode: "FORBIDDEN",
+        syncSeq: 12,
+        entity: makeDocData({ id: singleDocId, title: "Single server snapshot" }),
+      },
+      nowIso: "2026-01-01T00:00:03.000Z",
+    });
+    const singleDoc = await replica.getEntity<Record<string, unknown>>("document", singleDocId);
+    expect(singleDoc?.data.title).toBe("Single server snapshot");
   });
 });

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
+import { ignoreExpectedError } from "../../packages/core/src/errors.ts";
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../..");
 
@@ -29,8 +30,8 @@ function terminateActiveChildren(signal: NodeJS.Signals): void {
     if (!child.killed && child.exitCode === null) {
       try {
         child.kill(signal);
-      } catch {
-        // Ignore race if child already exited.
+      } catch (err) {
+        ignoreExpectedError(err, "cleanup_best_effort");
       }
     }
   }
@@ -93,15 +94,15 @@ export async function runCommandStep(spec: CommandSpec): Promise<CommandResult> 
         timedOut = true;
         try {
           child.kill("SIGTERM");
-        } catch {
-          // ignore
+        } catch (err) {
+          ignoreExpectedError(err, "cleanup_best_effort");
         }
         killHandle = setTimeout(() => {
           if (!child.killed && child.exitCode === null) {
             try {
               child.kill("SIGKILL");
-            } catch {
-              // ignore
+            } catch (err) {
+              ignoreExpectedError(err, "cleanup_best_effort");
             }
           }
         }, 3_000);

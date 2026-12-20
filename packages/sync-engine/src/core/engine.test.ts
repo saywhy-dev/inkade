@@ -1241,7 +1241,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
 
     await engine.syncNow();
 
-    expect(uploadedChunks.length).toBe(2);
+    // Batch 1 (size 3) uploads 2 chunks, hits HTTP 413, halves to 1, and the next POST re-uploads both chunks.
+    expect(uploadedChunks.length).toBe(4);
     expect(uploadedChunks[0]?.bytes).toBe(SYNC_BLOB_CHUNK_MAX_BYTES);
     expect(uploadedChunks[0]?.sha256).toBe(hugeSha);
     expect(pushedHugeEnvelopeBlobSha).toBe(hugeSha);
@@ -2367,9 +2368,14 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     expect((await outbox.getMutation(mBadSpace.mutationId))?.status).toBe("pending");
     expect((await outbox.getMutation(mBlockedDoc.mutationId))?.status).toBe("pending");
 
-    // Re-reject and discard dead letter to drop dependent cleanly
+    // Re-reject and discard dead letter with explicit preview confirmation to drop dependent cleanly
     await engine.syncNow();
-    await engine.discardDeadLetter(mBadSpace.mutationId);
+    const badSpacePreview = await engine.previewDiscardDeadLetter(mBadSpace.mutationId);
+    expect(badSpacePreview.affectedMutationIds).toEqual([mBadSpace.mutationId, mBlockedDoc.mutationId]);
+    await engine.discardDeadLetter(mBadSpace.mutationId, {
+      dependentAction: "drop",
+      expectedAffectedIds: badSpacePreview.affectedMutationIds,
+    });
     expect((await outbox.listDeadLetters()).length).toBe(0);
     expect(await outbox.getMutation(mBlockedDoc.mutationId)).toBeNull();
     await engine.stop();
@@ -3108,6 +3114,122 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     await engine.stop();
   });
 
+  test("over-limit explicit group cannot leave any queued member or projected state", async () => {
+    const namespace = "ns_intact_intent";
+    const replicaStore = new MemoryReplicaStore(namespace);
+    const outboxStore = new MemoryOutboxStore(namespace);
+    const engine = new SyncEngine({
+      namespace, replicaStore, outboxStore, transport: createMockTransport({}), initialOnline: false,
+    });
+    await engine.start();
+    try {
+      const ops = Array.from({ length: 101 }, (_, i) => ({
+        op: "object.patch" as const, entityType: "task" as const,
+        entityId: asTaskId("tsk_atomic_" + i), patch: { scheduledDate: "2026-12-25" },
+      }));
+      const before = await engine.enqueueMutationGroup(ops.slice(0, 100), "grp_exact");
+      expect(before).toHaveLength(100);
+      const doc = makeDocRecord("doc_atomic_projection");
+      const error = await engine.enqueueMutationGroupWithProjection({
+        groupId: "grp_over", ops,
+        projection: { puts: [{
+          key: "document:" + doc.id, entityType: "document", entityId: doc.id,
+          scopeRootType: "document", scopeRootId: doc.id, spaceId: doc.spaceId,
+          data: doc, version: doc.version, syncSeq: 1, updatedAt: doc.updatedAt,
+        }] },
+      }).then(() => null, (err: unknown) => err);
+      expect(error).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
+      expect(await outboxStore.listMutations()).toEqual([...before]);
+      expect(await replicaStore.getEntity("document", doc.id)).toBeNull();
+    } finally {
+      await engine.stop();
+    }
+  });
+
+  test("contradictory duplicate ACK never confirms a write while an unrelated singleton settles", async () => {
+    const namespace = "ns_ambiguous_result";
+    const replicaStore = new MemoryReplicaStore(namespace);
+    await replicaStore.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outboxStore = new MemoryOutboxStore(namespace);
+    const target = asTaskId("tsk_ack_ambiguous");
+    const other = asTaskId("tsk_ack_control");
+    const sent: string[] = [];
+    const transport = createMockTransport({
+      push: (req) => {
+        const results: SyncPushMutationResult[] = [];
+        for (const { mutationId, op } of req.mutations) {
+          sent.push(mutationId);
+          if (getSyncOpEntityId(op) === target) {
+            results.push({ mutationId, status: "rejected", errorCode: "FORBIDDEN" });
+          }
+          results.unshift({ mutationId, status: "applied", newVersion: 2 });
+        }
+        return Promise.resolve({
+          protocolVersion: 3, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          syncEpoch: "evt_epoch1", serverCurrentSeq: 10, results: results.reverse(),
+        });
+      },
+    });
+    const engine = new SyncEngine({
+      namespace, replicaStore, outboxStore, transport, initialOnline: false, now: () => 50_000,
+    });
+    await engine.start();
+    try {
+      const enqueue = (entityId: typeof target) => engine.enqueueMutation({
+        op: "object.patch", entityType: "task", entityId, patch: { title: "retain my intent" },
+      });
+      const ambiguous = await enqueue(target);
+      const confirmed = await enqueue(other);
+      engine.setOnline(true);
+      await engine.syncNow();
+      expect(sent.toSorted()).toEqual([ambiguous.mutationId, confirmed.mutationId].toSorted());
+      expect(engine.getSettledMutationVersion(confirmed.mutationId)).toBe(2);
+      expect(await outboxStore.getMutation(confirmed.mutationId)).toBeNull();
+      expect(engine.getSettledMutationVersion(ambiguous.mutationId)).toBeUndefined();
+      const unresolved = await outboxStore.getMutation(ambiguous.mutationId);
+      expect(unresolved).toMatchObject({ status: "pending", op: ambiguous.op });
+      expect(unresolved?.nextRetryAt).toBeGreaterThan(50_000);
+      expect(await outboxStore.listDeadLetters()).toEqual([]);
+    } finally {
+      await engine.stop();
+    }
+  });
+
+  test("HTTP validation rejection retains the dead letter but removes the optimistic-only document", async () => {
+    const namespace = "ns_ghost_bad_request";
+    const replicaStore = new MemoryReplicaStore(namespace);
+    await replicaStore.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outboxStore = new MemoryOutboxStore(namespace);
+    const doc = makeDocRecord("doc_rejected_projection");
+    const transport = createMockTransport({
+      push: () => Promise.reject(Object.assign(new Error("bad document"), { status: 400 })),
+    });
+    const engine = new SyncEngine({ namespace, replicaStore, outboxStore, transport, initialOnline: false, now: () => 50_000 });
+    await engine.start();
+    try {
+      const { record } = await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.upsert", entityType: "document", entityId: doc.id,
+          payload: { spaceId: SPC_A, kind: "article", title: doc.title, contentMarkdown: doc.contentMarkdown },
+        },
+        projection: { puts: [{
+          key: "document:" + doc.id, entityType: "document", entityId: doc.id, data: doc,
+          scopeRootType: "document", scopeRootId: doc.id, spaceId: SPC_A, syncSeq: 0,
+          version: doc.version, updatedAt: doc.updatedAt,
+        }] },
+      });
+      expect(await replicaStore.getEntity("document", doc.id)).not.toBeNull();
+      engine.setOnline(true);
+      await engine.syncNow();
+      expect(await outboxStore.listDeadLetters()).toMatchObject([{
+        mutationId: record.mutationId, op: record.op, errorCode: "VALIDATION_ERROR",
+      }]);
+      expect(await replicaStore.getEntity("document", doc.id)).toBeNull();
+    } finally {
+      await engine.stop();
+    }
+  });
+
   test("single-mutation HTTP 413 dead-letters cleanly as PAYLOAD_TOO_LARGE instead of looping silently", async () => {
     const replica = new MemoryReplicaStore("ns_413_single");
     await replica.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
@@ -3414,5 +3536,122 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     expect(dupReplica?.data.title).toBe("Doc 2 (Local Copy)");
     expect(dupReplica?.data.contentMarkdown).toBe("Local Fork Content");
     await engine.stop();
+  });
+
+  test("discardDeadLetter (drop/unblock), discardBlockedMutation, and rollbackMergeReview prune optimistic creations cleanly", async () => {
+    const replica = new MemoryReplicaStore("ns_dl_branches");
+    const outbox = new MemoryOutboxStore("ns_dl_branches");
+    const removedSearchIds: string[] = [];
+    const searchIndex: SyncSearchIndex = {
+      clear: () => Promise.resolve(),
+      upsertDocuments: () => Promise.resolve(),
+      removeDocuments: (ids) => {
+        removedSearchIds.push(...ids);
+        return Promise.resolve();
+      },
+      replaceAll: () => Promise.resolve(),
+      getStats: () => Promise.resolve({ docCount: 0, estimatedBytes: 0 }),
+    };
+    await replica.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const engine = new SyncEngine({
+      namespace: "ns_dl_branches",
+      replicaStore: replica,
+      outboxStore: outbox,
+      searchIndex,
+      transport: createMockTransport({}),
+      initialOnline: false,
+      now: () => 10_000,
+    });
+    await engine.start();
+    try {
+      const docOpt = asDocumentId("doc_dl_opt");
+      const spcOpt = asSpaceId("spc_dl_opt");
+      const dayNodeId = asOutlineNodeId("nod_dl_day");
+      await replica.applyEntriesMonotonic([
+        {
+          key: `document:${docOpt}`, entityType: "document", entityId: docOpt, spaceId: SPC_A,
+          scopeRootType: "document", scopeRootId: docOpt, syncSeq: 0, version: 1,
+          updatedAt: "2026-12-20T00:00:00.000Z", data: makeDocRecord(docOpt),
+        },
+        {
+          key: `space:${spcOpt}`, entityType: "space", entityId: spcOpt, spaceId: spcOpt,
+          scopeRootType: "space", scopeRootId: spcOpt, syncSeq: 0, version: 1,
+          updatedAt: "2026-12-20T00:00:00.000Z", data: { id: spcOpt, name: "Tmp" },
+        },
+        {
+          key: `outline_node:${dayNodeId}`, entityType: "outline_node", entityId: dayNodeId, spaceId: SPC_A,
+          scopeRootType: "document", scopeRootId: docOpt, syncSeq: 0, version: 1,
+          updatedAt: "2026-12-20T00:00:00.000Z", data: { id: dayNodeId, documentId: docOpt, contentMarkdown: "tmp" },
+        },
+      ]);
+
+      await outbox.putDeadLetter({
+        mutationId: "dl_doc_opt", clientId: "c1", clientSeq: 1, partitionKey: `doc:${docOpt}`, groupId: "grp_dl_drop",
+        dependsOn: [], op: { op: "object.upsert", entityType: "document", entityId: docOpt, payload: { spaceId: SPC_A, kind: "article", title: "Opt", contentMarkdown: "x" } },
+        errorCode: "VALIDATION_ERROR", errorMessage: "bad", failedAt: "2026-12-20T00:00:00.000Z", retryable: false,
+      });
+      await outbox.enqueue({
+        mutationId: "dl_child_drop", clientId: "c1", clientSeq: 2, partitionKey: `spc:${spcOpt}`, groupId: "grp_dl_drop",
+        dependsOn: ["dl_doc_opt"], op: { op: "object.upsert", entityType: "space", entityId: spcOpt, payload: { name: "Tmp", slug: "tmp" } },
+        status: "blocked_by_dependency", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+      });
+      const dropPreview = await engine.previewDiscardDeadLetter("dl_doc_opt");
+      await engine.discardDeadLetter("dl_doc_opt", {
+        dependentAction: "drop",
+        expectedAffectedIds: dropPreview.affectedMutationIds,
+      });
+      expect(await replica.getEntity("document", docOpt)).toBeNull();
+      expect(await replica.getEntity("space", spcOpt)).toBeNull();
+      expect(removedSearchIds).toContain(docOpt);
+
+      // Keep-detached path and discardBlockedMutation (no-op + real delete)
+      await outbox.putDeadLetter({
+        mutationId: "dl_unblock_root", clientId: "c1", clientSeq: 3, partitionKey: "tsk:u1", dependsOn: [],
+        op: { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_u1"), patch: { title: "root" } },
+        errorCode: "FORBIDDEN", errorMessage: "denied", failedAt: "2026-12-20T00:00:00.000Z", retryable: false,
+      });
+      await outbox.enqueue({
+        mutationId: "blk_dep_1", clientId: "c1", clientSeq: 4, partitionKey: "tsk:u2", dependsOn: ["dl_unblock_root"],
+        op: { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_u2"), patch: { title: "dep" } },
+        status: "blocked_by_dependency", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+      });
+      const detachPreview = await engine.previewDiscardDeadLetter("dl_unblock_root");
+      await engine.discardDeadLetter("dl_unblock_root", {
+        dependentAction: "keep_detached",
+        expectedAffectedIds: detachPreview.affectedMutationIds,
+      });
+      expect((await outbox.getMutation("blk_dep_1"))?.status).toBe("pending");
+
+      await outbox.enqueue({
+        mutationId: "blk_daily_drop", clientId: "c1", clientSeq: 5, partitionKey: "daily:2026-12-20", dependsOn: [],
+        op: { op: "daily.append", date: "2026-12-20", entityId: docOpt, nodeId: dayNodeId, input: { contentMarkdown: "tmp" } },
+        status: "blocked_by_dependency", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+      });
+      await engine.discardBlockedMutation("blk_dep_1"); // pending -> no-op
+      expect(await outbox.getMutation("blk_dep_1")).not.toBeNull();
+      expect(engine.wasMutationDiscarded("blk_dep_1")).toBe(false);
+      await engine.discardBlockedMutation("blk_daily_drop");
+      expect(await outbox.getMutation("blk_daily_drop")).toBeNull();
+      expect(engine.wasMutationDiscarded("blk_daily_drop")).toBe(true);
+
+      // rollbackMergeReview creates prose.patch using replica contentSha256 and dismisses review
+      const revDoc = asDocumentId("doc_rev_rb");
+      await replica.applyEntriesMonotonic([{
+        key: `document:${revDoc}`, entityType: "document", entityId: revDoc, spaceId: SPC_A,
+        scopeRootType: "document", scopeRootId: revDoc, syncSeq: 2, version: 4,
+        updatedAt: "2026-12-20T00:00:00.000Z",
+        data: makeDocRecord(revDoc, { contentMarkdown: "merged body", version: 4 }),
+      }]);
+      await outbox.putMergeReview({
+        id: "rev_1", documentId: revDoc, baseVersion: 3, mergedVersion: 4,
+        baseContentMarkdown: "base body", mergedContentMarkdown: "merged body",
+        orphanedCommentIds: [], mergedAt: "2026-12-20T00:00:00.000Z", dismissed: false,
+      });
+      const rbMut = await engine.rollbackMergeReview("rev_1");
+      expect(rbMut.op.op).toBe("prose.patch");
+      expect((await outbox.listMergeReviews()).every((r) => r.dismissed)).toBe(true);
+    } finally {
+      await engine.stop();
+    }
   });
 });

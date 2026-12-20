@@ -2,7 +2,7 @@ import type { DocumentSummary, EntityRef } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
-import { router, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -31,6 +31,7 @@ function firstSearchParam(raw: string | string[] | undefined): string | undefine
 }
 
 export default function InboxTabScreen(): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const params = useLocalSearchParams<{
@@ -44,13 +45,13 @@ export default function InboxTabScreen(): React.ReactElement {
 
   const handleStartCapture = useCallback(() => {
     router.push("/capture?target=inbox");
-  }, []);
+  }, [router]);
 
   const handleOpenTarget = useCallback(
     (target: EntityRef, options?: { readonly reviewDiff?: boolean | undefined }) => {
-      navigateToInboxTargetEntity(target, options);
+      navigateToInboxTargetEntity(router, target, options);
     },
-    [],
+    [router],
   );
 
   const handleOpenConflict = useCallback((entry: MobileInboxConflictEntry) => {
@@ -59,18 +60,18 @@ export default function InboxTabScreen(): React.ReactElement {
       return;
     }
     if (entry.conflict) {
-      navigateToInboxTargetEntity(entry.conflict.target, {
+      navigateToInboxTargetEntity(router, entry.conflict.target, {
         reviewDiff: entry.conflict.target.entityType === "document",
       });
     }
-  }, []);
+  }, [router]);
 
   const handleOpenDigest = useCallback(
     (doc: DocumentSummary) => {
       void triggerSelectionHaptic(state.hapticsEnabled);
       router.push(buildMobileDocumentRoutePath(doc.id));
     },
-    [state.hapticsEnabled],
+    [router, state.hapticsEnabled],
   );
 
   const handleOpenDigestDiff = useCallback(
@@ -78,7 +79,7 @@ export default function InboxTabScreen(): React.ReactElement {
       void triggerSelectionHaptic(state.hapticsEnabled);
       router.push(buildMobileDocumentRoutePath(doc.id, { reviewDiff: true }));
     },
-    [state.hapticsEnabled],
+    [router, state.hapticsEnabled],
   );
 
   let desiredSheet: "archiveNote" | "move" | "clip" | null = null;
@@ -104,7 +105,7 @@ export default function InboxTabScreen(): React.ReactElement {
         onPress: () => router.push("/settings"),
       },
     ],
-    [t, theme.colors.statusIconForeground],
+    [router, t, theme.colors.statusIconForeground],
   );
 
   return (
@@ -160,7 +161,7 @@ export default function InboxTabScreen(): React.ReactElement {
             onOpenDigest={handleOpenDigest}
             onOpenDigestDiff={handleOpenDigestDiff}
             onUndoDigestBatch={(batchId) => void state.actions.undoDigestBatch(batchId)}
-            onOpenCommentReply={navigateFromInboxCommentReply}
+            onOpenCommentReply={(entry) => navigateFromInboxCommentReply(router, entry)}
             onOpenTarget={handleOpenTarget}
             onShowAll={() => state.setSegment("pending")}
             onStartCapture={handleStartCapture}

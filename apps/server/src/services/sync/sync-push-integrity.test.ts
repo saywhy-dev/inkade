@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  classifyPushBatchAcks,
   createClientDeterministicId,
   ID_PREFIXES,
   PENDING_THREAD_PREFIX,
@@ -16,6 +17,7 @@ registerAutoCleanup();
 
 const noopBlobReader: SyncBlobReader = {
   readAssembledUtf8: () => Promise.resolve(null),
+  releaseAssembledBlob: () => Promise.resolve(false),
 };
 
 async function setupHarness() {
@@ -176,7 +178,7 @@ describe("Sync push dual-engine write integrity", () => {
     const wsId = owner.workspaceId;
     const nodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
 
-    const result = await pushOp(service, "cli_daily_seq", "daily:2026-12-08", {
+    const op: SyncMutationOp = {
       op: "daily.append",
       entityId: createClientDeterministicId(ID_PREFIXES.document),
       nodeId,
@@ -187,10 +189,16 @@ describe("Sync push dual-engine write integrity", () => {
         collapsed: false,
         checked: null,
       },
-    });
-
+    };
+    const result = await pushOp(service, "cli_daily_seq", "daily:2026-12-08", op);
     expect(result.status).toBe("applied");
     const dailyDocId = asDocumentId(result.canonicalEntityId!);
+    expect(result).toMatchObject({ entityType: "document", entityId: nodeId, entity: { id: dailyDocId } });
+    const frozen = [{ mutationId: result.mutationId, op }];
+    expect(classifyPushBatchAcks(frozen, [result]).settled).toHaveLength(1);
+    const wrongType = classifyPushBatchAcks(frozen, [{ ...result, entityType: "outline_node" }]);
+    expect(wrongType.mismatchedTargetMutationIds).toEqual([result.mutationId]);
+    expect(wrongType.deferred).toEqual(frozen);
     const serverDocSeq = await instance.kernel.syncAudit.getEntityChecksumSeq(
       wsId,
       "document",

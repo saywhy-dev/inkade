@@ -30,7 +30,7 @@ import {
   TINY_PNG_BYTES,
 } from "../../test/harness.ts";
 import { SyncPushService } from "./sync-push-service.ts";
-import type { SyncBlobReader } from "./types.ts";
+import type { PreparedSyncBlobRead, SyncBlobKey, SyncBlobReader } from "./types.ts";
 
 registerAutoCleanup();
 
@@ -41,8 +41,17 @@ class MemoryBlobReader implements SyncBlobReader {
     this.blobs.set(`${workspaceId}:${sha256.toLowerCase()}`, utf8);
   }
 
-  readAssembledUtf8(workspaceId: string, sha256: string): Promise<string | null> {
-    return Promise.resolve(this.blobs.get(`${workspaceId}:${sha256.toLowerCase()}`) ?? null);
+  readAssembledUtf8(key: SyncBlobKey): Promise<PreparedSyncBlobRead | null> {
+    const markdown = this.blobs.get(`${key.workspaceId}:${key.sha256.toLowerCase()}`);
+    if (markdown === undefined) return Promise.resolve(null);
+    return Promise.resolve({
+      markdown,
+      receipt: { key, generation: "00000000-0000-4000-8000-000000000001" },
+    });
+  }
+
+  releaseAssembledBlob(): Promise<boolean> {
+    return Promise.resolve(true);
   }
 }
 

@@ -1,5 +1,4 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Redirect } from "expo-router";
 import React, { useEffect, useRef } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,13 +25,11 @@ export default function ConnectScreen(): React.ReactElement {
     applyClipboardServerUrl,
     displayedError,
     sessionExpired,
-    postConnectRoute,
     handleConnect,
   } = useConnectForm();
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
-  const resolvedTarget = useConnectedDeepLinkRedirect({
+  useConnectedDeepLinkRedirect({
     isReady: connectionStatus === "connected" && !sessionExpired,
-    preferredTarget: postConnectRoute,
   });
 
   useEffect(() => {
@@ -42,7 +39,7 @@ export default function ConnectScreen(): React.ReactElement {
   }, [displayedError]);
 
   if (connectionStatus === "connected" && !sessionExpired) {
-    return resolvedTarget ? <Redirect href={resolvedTarget} /> : <View style={styles.flex} />;
+    return <View style={styles.flex} />;
   }
 
   return (

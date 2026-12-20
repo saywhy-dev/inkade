@@ -1,9 +1,11 @@
 import type { FetchLike, InkadeClient, ObjectReplicaController } from "@inkade/sdk";
 import {
+  applyInkadeEventToQueryCache,
+  asSyncGapSignal,
   hydrateQueryClientFromReplica,
   InkadeSdkProvider,
+  isReplicaFirstSyncedEntity,
   SyncEngineProvider,
-  useInkadeRealtimeSync,
   useOptionalSyncEngine,
   useSyncEngineState,
   type ActiveEditorRebaseRegistry,
@@ -20,7 +22,11 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { setMobileProtocolMismatchBlocked } from "../api/mobile-client-factory.ts";
+import {
+  createActiveMobileSseFetch,
+  setMobileProtocolMismatchBlocked,
+} from "../api/mobile-client-factory.ts";
+import { createMobileRealtimeSyncController } from "../api/mobile-realtime-sync.ts";
 import {
   createConfiguredInkadeClient,
   createDisconnectedInkadeClient,
@@ -144,18 +150,32 @@ interface MobileForegroundRealtimeBridgeProps {
   readonly queryClient: QueryClient;
   readonly isOnline: boolean;
   readonly isSessionConnected: boolean;
+  readonly sessionExpired: boolean;
+  readonly connectionKey: string | null;
+  readonly baseUrl: string | null;
+  readonly authMode: MobileAuthMode | null;
+  readonly token: string | null;
+  readonly workspaceId: string | null;
+  readonly syncController: OfflineSyncController;
   readonly realtimeFetch?: FetchLike | undefined;
   readonly appStateAdapter?: MobileAppStateAdapter | undefined;
 }
 
 /**
- * Isolated internal SSE bridge inside `<SyncEngineProvider>`. Owns `AppState` and realtime
- * subscription state without re-rendering the `<MobileSdkSyncProvider>` subtree.
+ * Isolated internal SSE bridge inside `<SyncEngineProvider>`. Owns `AppState` and the strictly
+ * unique foreground SSE subscription without re-rendering the `<MobileSdkSyncProvider>` subtree.
  */
 function MobileForegroundRealtimeBridge({
   queryClient,
   isOnline,
   isSessionConnected,
+  sessionExpired,
+  connectionKey,
+  baseUrl,
+  authMode,
+  token,
+  workspaceId,
+  syncController,
   realtimeFetch,
   appStateAdapter,
 }: MobileForegroundRealtimeBridgeProps): null {
@@ -167,6 +187,12 @@ function MobileForegroundRealtimeBridge({
     resolvedAdapter ? resolvedAdapter.getCurrentState() : "active",
   );
   const syncCtx = useOptionalSyncEngine();
+  const syncCtxRef = useRef(syncCtx);
+  const syncControllerRef = useRef(syncController);
+  useEffect(() => {
+    syncCtxRef.current = syncCtx;
+    syncControllerRef.current = syncController;
+  }, [syncController, syncCtx]);
 
   useEffect(() => {
     if (!resolvedAdapter) {
@@ -179,68 +205,104 @@ function MobileForegroundRealtimeBridge({
     });
   }, [resolvedAdapter]);
 
-  const sseEnabled = appState === "active" && isOnline && isSessionConnected;
-  const realtime = useInkadeRealtimeSync(queryClient, {
-    enabled: sseEnabled,
-    ...(realtimeFetch ? { fetch: realtimeFetch } : {}),
-  });
+  const effectiveFetch = useMemo<FetchLike>(
+    () =>
+      realtimeFetch ??
+      createActiveMobileSseFetch(
+        baseUrl ?? undefined,
+        authMode ?? undefined,
+        token,
+        workspaceId,
+      ),
+    [authMode, baseUrl, realtimeFetch, token, workspaceId],
+  );
 
-  const prevAppStateRef = useRef<MobileAppStateValue>(appState);
-  const prevOnlineRef = useRef<boolean>(isOnline);
-  const prevEngineRef = useRef(syncCtx?.engine ?? null);
-  const catchupTriggeredOnResumeRef = useRef(false);
-  const sawRealtimeDropRef = useRef(false);
+  const realtimeController = useMemo(
+    () =>
+      createMobileRealtimeSyncController({
+        fetch: effectiveFetch,
+        onStateChange: (nextState) => {
+          syncCtxRef.current?.realtimeFreshness?.setRealtimeConnected(nextState === "connected");
+        },
+        onEvent: (event) => {
+          const gap = asSyncGapSignal(event);
+          if (gap) {
+            syncCtxRef.current?.realtimeFreshness?.markCatchupPending();
+            applyInkadeEventToQueryCache(queryClient, event);
+            return;
+          }
+          if (event.type === "entity.changed") {
+            const engineState = syncCtxRef.current?.engine?.getState();
+            const engineActive = Boolean(
+              engineState &&
+                engineState.bootstrapComplete &&
+                engineState.online &&
+                engineState.isLeader &&
+                !engineState.protocolMismatchBlocked,
+            );
+            if (engineActive && isReplicaFirstSyncedEntity(event.payload.entity)) {
+              syncCtxRef.current?.realtimeFreshness?.markCatchupPending();
+              return;
+            }
+          }
+          if (event.type === "sync.poke") {
+            syncCtxRef.current?.realtimeFreshness?.markCatchupPending();
+            return;
+          }
+          applyInkadeEventToQueryCache(queryClient, event);
+        },
+        onRequestSync: () => {
+          const currentCtx = syncCtxRef.current;
+          if (currentCtx?.realtimeFreshness) {
+            currentCtx.realtimeFreshness.requestCatchupPull();
+          } else {
+            void syncControllerRef.current.flushOfflineQueueNow(true);
+          }
+        },
+      }),
+    [effectiveFetch, queryClient],
+  );
 
   useEffect(() => {
-    const currentEngine = syncCtx?.engine ?? null;
-    if (prevEngineRef.current !== currentEngine) {
-      prevEngineRef.current = currentEngine;
-      prevAppStateRef.current = appState;
-      prevOnlineRef.current = isOnline;
-      catchupTriggeredOnResumeRef.current = false;
-      sawRealtimeDropRef.current = false;
-      return;
-    }
-
-    const prevAppState = prevAppStateRef.current;
-    const prevOnline = prevOnlineRef.current;
-    prevAppStateRef.current = appState;
-    prevOnlineRef.current = isOnline;
-
-    const resumedForeground = prevAppState !== "active" && appState === "active";
-    const recoveredOnline = !prevOnline && isOnline && appState === "active";
-
-    if (sseEnabled && currentEngine && (resumedForeground || recoveredOnline)) {
-      catchupTriggeredOnResumeRef.current = true;
-      sawRealtimeDropRef.current = false;
-      syncCtx?.realtimeFreshness?.requestCatchupPull();
-      return;
-    }
-
-    if (!sseEnabled) {
-      catchupTriggeredOnResumeRef.current = false;
-    }
-  }, [appState, isOnline, sseEnabled, syncCtx]);
+    realtimeController.update({
+      sessionKey: connectionKey,
+      baseUrl,
+      token,
+      workspaceId,
+      appActive: appState === "active",
+      online: isOnline,
+      connected: isSessionConnected,
+      sessionExpired,
+    });
+  }, [
+    appState,
+    baseUrl,
+    connectionKey,
+    isOnline,
+    isSessionConnected,
+    realtimeController,
+    sessionExpired,
+    syncCtx?.engine,
+    token,
+    workspaceId,
+  ]);
 
   useEffect(() => {
-    if (!sseEnabled) {
-      sawRealtimeDropRef.current = false;
-      return;
-    }
-    if (realtime.state === "reconnecting" || realtime.state === "fatal") {
-      sawRealtimeDropRef.current = true;
-      return;
-    }
-    if (realtime.state === "connected") {
-      const shouldCatchupOnReconnect =
-        sawRealtimeDropRef.current && !catchupTriggeredOnResumeRef.current;
-      sawRealtimeDropRef.current = false;
-      catchupTriggeredOnResumeRef.current = false;
-      if (shouldCatchupOnReconnect) {
-        syncCtx?.realtimeFreshness?.requestCatchupPull();
-      }
-    }
-  }, [realtime.state, sseEnabled, syncCtx]);
+    const freshness = syncCtx?.realtimeFreshness;
+    if (!freshness) return;
+    freshness.setRealtimeConnected(realtimeController.getState() === "connected");
+    return () => {
+      freshness.setRealtimeConnected(false);
+    };
+  }, [realtimeController, syncCtx?.realtimeFreshness]);
+
+  useEffect(
+    () => () => {
+      syncCtxRef.current?.realtimeFreshness?.setRealtimeConnected(false);
+      realtimeController.dispose();
+    },
+    [realtimeController],
+  );
 
   return null;
 }
@@ -334,7 +396,9 @@ export function MobileSdkSyncProvider({
     [interactionManager],
   );
   const connection = useAppStore((s) => s.connection);
+  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
   const connectionKey = getMobileConnectionSessionKey(connection);
 
   const fallbackClient = useMemo(() => createDisconnectedInkadeClient(), []);
@@ -343,6 +407,7 @@ export function MobileSdkSyncProvider({
   const baseUrl = connected?.baseUrl ?? null;
   const authMode = connected?.authMode ?? null;
   const token = connected?.token ?? null;
+  const workspaceId = activeWorkspaceId ?? connected?.whoami.workspaceId ?? null;
 
   const client = useMemo<InkadeClient>(() => {
     if (!baseUrl || !authMode) {
@@ -414,10 +479,17 @@ export function MobileSdkSyncProvider({
         <MobileProtocolMismatchGuardBridge />
         <MobileForegroundRealtimeBridge
           appStateAdapter={appStateAdapter}
+          authMode={authMode}
+          baseUrl={baseUrl}
+          connectionKey={connectionKey}
           isOnline={isOnline}
           isSessionConnected={connected !== null}
           queryClient={queryClient}
           realtimeFetch={realtimeFetch}
+          sessionExpired={sessionExpired}
+          syncController={controller}
+          token={token}
+          workspaceId={workspaceId}
         />
         <MobileObjectReplicaContext.Provider value={activeSession?.replicaController ?? null}>
           {children}

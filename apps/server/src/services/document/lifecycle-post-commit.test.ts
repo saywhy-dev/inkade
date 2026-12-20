@@ -53,12 +53,20 @@ describe("document lifecycle post-commit deferral", () => {
       return { documentId: doc.id, blobPath };
     };
 
+    const trashForHardDelete = async (documentId: Awaited<ReturnType<typeof seedPurgeTarget>>["documentId"]) => {
+      const trashed = await document.trashDocument(owner, documentId);
+      if (!trashed.trashGeneration) throw new Error("Missing trashGeneration");
+      return trashed.trashGeneration;
+    };
+
     // 1) Rolled-back command: the rows are gone but the bytes and the index entry survive.
     const rolledBack = await seedPurgeTarget("rolled back purge");
+    const rolledBackGen = await trashForHardDelete(rolledBack.documentId);
     const rollbackQueue = createPostCommitQueue();
     await document.hardDeleteDocument(
       owner,
       rolledBack.documentId,
+      rolledBackGen,
       createExecutionContext({ transport: "rest", postCommit: rollbackQueue }),
     );
     expect(existsSync(rolledBack.blobPath)).toBe(true);
@@ -76,10 +84,12 @@ describe("document lifecycle post-commit deferral", () => {
 
     // 2) Committed command: the cleanup runs exactly once, after the transaction is durable.
     const committed = await seedPurgeTarget("committed purge");
+    const committedGen = await trashForHardDelete(committed.documentId);
     const commitQueue = createPostCommitQueue();
     await document.hardDeleteDocument(
       owner,
       committed.documentId,
+      committedGen,
       createExecutionContext({ transport: "rest", postCommit: commitQueue }),
     );
     expect(existsSync(committed.blobPath)).toBe(true);
@@ -93,7 +103,8 @@ describe("document lifecycle post-commit deferral", () => {
 
     // 3) Direct service calls outside the pipeline keep the synchronous purge.
     const synchronous = await seedPurgeTarget("synchronous purge");
-    await document.hardDeleteDocument(owner, synchronous.documentId);
+    const synchronousGen = await trashForHardDelete(synchronous.documentId);
+    await document.hardDeleteDocument(owner, synchronous.documentId, synchronousGen);
     expect(existsSync(synchronous.blobPath)).toBe(false);
     expect(oramaEvictions).toEqual([committed.documentId, synchronous.documentId]);
   });

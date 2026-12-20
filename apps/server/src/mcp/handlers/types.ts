@@ -12,7 +12,7 @@ import type { Principal } from "../../types.ts";
 
 export interface McpToolExecutionDeps {
   readonly services: InkadeServices;
-  readonly kernel: Pick<InkadeDbKernel, "proseTree">;
+  readonly kernel: Pick<InkadeDbKernel, "proseTree" | "getCachedWorkspaceSpaces">;
   readonly activeToolsets: readonly McpToolset[];
 }
 

@@ -1,11 +1,9 @@
 import {
-  asSpaceId,
   extractExcerpt,
   isPlainRecord,
   markdownToPlainText,
   sha256Hex,
   type DocumentId,
-  type OpenEntityType,
 } from "@inkade/core";
 import type {
   OutboxMutationRecord,
@@ -22,7 +20,6 @@ import type {
 } from "./engine-types.ts";
 import { derivePartitionKey } from "./partitioner.ts";
 import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
-import { resolveScopeRootForRecord } from "./rebase-replica.ts";
 
 export function findPendingFollowupUpdate(
   all: readonly OutboxMutationRecord[],
@@ -218,59 +215,6 @@ export function extractObjectPatchConflictEntries(
   return entries;
 }
 
-export async function applyConflictServerEntityToReplica(
-  ctx: EngineRuntimeContext,
-  entityType: OpenEntityType,
-  detail: SyncConflictDetail,
-  nowIso: string,
-): Promise<void> {
-  if (!isPlainRecord(detail.serverEntity)) {
-    return;
-  }
-  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
-    entityType,
-    detail.entityId,
-  );
-  const entity = detail.serverEntity;
-  const spaceId =
-    typeof entity.spaceId === "string" && entity.spaceId.length > 0
-      ? asSpaceId(entity.spaceId)
-      : (existing?.spaceId ?? null);
-  const version =
-    typeof entity.version === "number" ? entity.version : detail.serverVersion;
-  const updatedAt =
-    typeof entity.updatedAt === "string" && entity.updatedAt.length > 0
-      ? entity.updatedAt
-      : nowIso;
-  const scopeRoot = resolveScopeRootForRecord(
-    entityType,
-    detail.entityId,
-    entity,
-    existing
-      ? { scopeRootType: existing.scopeRootType, scopeRootId: existing.scopeRootId }
-      : null,
-  );
-  await ctx.replicaStore.applyEntriesMonotonic([
-    {
-      key: `${entityType}:${detail.entityId}`,
-      entityType,
-      entityId: detail.entityId,
-      spaceId,
-      scopeRootType: scopeRoot.scopeRootType,
-      scopeRootId: scopeRoot.scopeRootId,
-      syncSeq: detail.serverSyncSeq ?? existing?.syncSeq ?? 0,
-      version,
-      updatedAt,
-      data: {
-        ...entity,
-        id: detail.entityId,
-        version,
-        updatedAt,
-      },
-    },
-  ]);
-}
-
 export async function applyConflictDocumentToReplicaAndSearch(
   ctx: EngineRuntimeContext,
   detail: SyncConflictDetail,
@@ -285,78 +229,6 @@ export async function applyConflictDocumentToReplicaAndSearch(
     includeExcerpt,
     nowIso,
   });
-}
-
-/**
- * Restores a full authoritative server document snapshot (metadata, triage, space, content, and
- * version) onto the local replica + FTS search index when resolving a metadata/triage conflict.
- */
-export async function applyConflictServerEntityToReplicaAndSearch(
-  ctx: EngineRuntimeContext,
-  detail: SyncConflictDetail,
-  nowIso: string,
-  pendingLocalContentMarkdown?: string,
-): Promise<void> {
-  if (!isPlainRecord(detail.serverEntity)) {
-    await applyConflictDocumentToReplicaAndSearch(
-      ctx,
-      detail,
-      pendingLocalContentMarkdown ?? detail.serverContentMarkdown,
-      false,
-      nowIso,
-    );
-    return;
-  }
-  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
-    "document",
-    detail.entityId,
-  );
-  const entity = detail.serverEntity;
-  const contentMarkdown =
-    pendingLocalContentMarkdown ??
-    (typeof entity.contentMarkdown === "string"
-      ? entity.contentMarkdown
-      : detail.serverContentMarkdown);
-  const spaceId =
-    typeof entity.spaceId === "string" && entity.spaceId.length > 0
-      ? asSpaceId(entity.spaceId)
-      : (existing?.spaceId ?? null);
-  const version =
-    typeof entity.version === "number" ? entity.version : detail.serverVersion;
-  const updatedAt =
-    typeof entity.updatedAt === "string" && entity.updatedAt.length > 0
-      ? entity.updatedAt
-      : nowIso;
-  const nextData: Record<string, unknown> = {
-    ...entity,
-    id: detail.entityId,
-    contentMarkdown,
-    ...(pendingLocalContentMarkdown !== undefined
-      ? { contentText: markdownToPlainText(pendingLocalContentMarkdown) }
-      : {}),
-    version,
-    updatedAt,
-  };
-  await ctx.replicaStore.applyEntriesMonotonic([
-    {
-      key: `document:${detail.entityId}`,
-      entityType: "document",
-      entityId: detail.entityId,
-      spaceId,
-      scopeRootType: "document",
-      scopeRootId: detail.entityId,
-      syncSeq: detail.serverSyncSeq ?? 0,
-      version,
-      updatedAt,
-      data: nextData,
-      ...(existing?.oversize ? { oversize: true } : {}),
-      contentSha256: sha256Hex(contentMarkdown),
-    },
-  ]);
-  const searchDoc = buildSearchDocInputFromRecord(nextData);
-  if (searchDoc && ctx.searchIndex) {
-    await ctx.searchIndex.upsertDocuments([searchDoc]);
-  }
 }
 
 export interface DuplicateAsNewTxOutcome {

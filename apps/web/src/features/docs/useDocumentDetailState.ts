@@ -377,6 +377,7 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
         wf.draftAndAutosave.handleImmediateSave(
           resolveKeepMineMarkdown(refs.editorRef, ui.draftMarkdown),
           serverDoc.version,
+          { resolveConflictToken: ui.conflict?.conflictToken },
         );
       },
       showAgentDiff: ui.showAgentDiff, setShowAgentDiff: ui.setShowAgentDiff, historyReviewOpen: ui.historyReviewOpen, setHistoryReviewOpen: ui.setHistoryReviewOpen,

@@ -145,8 +145,8 @@ describe("SqliteAttachmentRepo draft lease and orphan reclamation contract (P0-0
       );
 
       const reclaimed = await upload(bundle);
-      const [row] = await bundle.attachment.reclaimOrphanCandidates(WS_ID, TS, [reclaimed.id]);
-      expect(row?.id).toBe(reclaimed.id);
+      const result = await bundle.attachment.reclaimOrphanCandidates(WS_ID, TS, [reclaimed.id]);
+      expect(result.reclaimed[0]?.id).toBe(reclaimed.id);
       await expectRejected(
         bundle.attachment.createDocumentAsset(WS_ID, { attachmentId: reclaimed.id, assetKind: "pdf" }),
         { code: "CONFLICT", details: { attachmentStatus: "reclaimed" } },
@@ -171,11 +171,11 @@ describe("SqliteAttachmentRepo draft lease and orphan reclamation contract (P0-0
       });
 
       const reclaimed = await bundle.attachment.reclaimOrphanCandidates(WS_ID, TS, [previewed.id, unclaimed.id]);
-      expect(reclaimed.map((row) => row.id)).toEqual([unclaimed.id]);
-      expect(reclaimed[0]?.deletedAt).toBe(TS);
+      expect(reclaimed.reclaimed.map((row) => row.id)).toEqual([unclaimed.id]);
+      expect(reclaimed.reclaimed[0]?.deletedAt).toBe(TS);
 
       const repeat = await bundle.attachment.reclaimOrphanCandidates(WS_ID, TS, [previewed.id, unclaimed.id]);
-      expect(repeat).toEqual([]);
+      expect(repeat).toEqual({ reclaimed: [], releasableStorageKeys: [], freedBytes: 0 });
 
       // Tombstoned rows disappear from every read path but stay auditable internally.
       expect(await bundle.attachment.getAttachmentById(WS_ID, unclaimed.id)).toBeNull();
@@ -288,8 +288,8 @@ describe("SqliteAttachmentRepo draft lease and orphan reclamation contract (P0-0
 
       expect(countRows(bundle, "document_assets", attachment.id)).toBe(0);
       expect(await orphanIds(bundle)).toEqual([attachment.id]);
-      const [reclaimed] = await bundle.attachment.reclaimOrphanCandidates(WS_ID, FAR_FUTURE, [attachment.id]);
-      expect(reclaimed?.id).toBe(attachment.id);
+      const result = await bundle.attachment.reclaimOrphanCandidates(WS_ID, FAR_FUTURE, [attachment.id]);
+      expect(result.reclaimed[0]?.id).toBe(attachment.id);
     } finally {
       bundle.sqlite.close();
     }
@@ -363,7 +363,7 @@ describe("SqliteAttachmentRepo draft lease and orphan reclamation contract (P0-0
       });
 
       const reclaimed = await bundle.attachment.reclaimOrphanCandidates(WS_ID, TS, [attachment.id]);
-      expect(reclaimed).toEqual([]);
+      expect(reclaimed).toEqual({ reclaimed: [], releasableStorageKeys: [], freedBytes: 0 });
       expect(await bundle.attachment.getAttachmentById(WS_ID, attachment.id)).not.toBeNull();
       expect(await orphanIds(bundle)).toEqual([]);
     } finally {

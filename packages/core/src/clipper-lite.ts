@@ -55,6 +55,7 @@ export {
 } from "./clipper/anchor-matcher.ts";
 export type { AnchorMatchResult, AnchorSpec, NormalizedTextIndex } from "./clipper/anchor-index.ts";
 export { normalizeClipUrl } from "./clipper/url.ts";
+export { ignoreExpectedError } from "./errors.ts";
 export { safeDecodeUriComponent } from "./url-pure.ts";
 export { sha256Hex } from "./sync/hash.ts";
 export {

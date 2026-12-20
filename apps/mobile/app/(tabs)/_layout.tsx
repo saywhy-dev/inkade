@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Redirect, router, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
+import { Redirect, useRouter, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Keyboard, StyleSheet, View } from "react-native";
@@ -23,19 +23,12 @@ import {
   shouldShowTabsFloatingFab,
   subscribeActiveLibraryView,
 } from "../../src/shell/tab-fab-visibility.ts";
+import { MOBILE_TAB_ROUTES } from "../../src/navigation/mobile-navigation.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
-const TAB_ROUTES: Readonly<
-  Record<MobileTabKey, "/(tabs)/daily" | "/(tabs)/tasks" | "/(tabs)/inbox" | "/(tabs)/library">
-> = {
-  daily: "/(tabs)/daily",
-  tasks: "/(tabs)/tasks",
-  inbox: "/(tabs)/inbox",
-  library: "/(tabs)/library",
-};
-
 function ConnectedMobileTabsLayout(): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
@@ -73,9 +66,9 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
   const handleSelectTab = useCallback(
     (tab: MobileTabKey) => {
       if (tab === activeTab) return;
-      router.navigate(TAB_ROUTES[tab]);
+      router.navigate(MOBILE_TAB_ROUTES[tab]);
     },
-    [activeTab],
+    [router, activeTab],
   );
 
   const handlePressCapture = useCallback(() => {
@@ -84,11 +77,11 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
       return;
     }
     router.push("/capture");
-  }, [activeTab]);
+  }, [router, activeTab]);
 
   const handleLongPressCapture = useCallback(() => {
     router.push("/capture?target=daily");
-  }, []);
+  }, [router]);
 
   const dockOverlay = (
     <FloatingCapsuleTabBar

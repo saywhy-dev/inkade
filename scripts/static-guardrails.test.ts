@@ -91,6 +91,15 @@ const ZERO_CEILINGS: HealthRatchetCeilings = {
   highComplexityFunctions: 0,
   maxCyclomaticComplexity: 2,
   intentionalFallbackCatches: 0,
+  jsonParseAs: 0,
+  nestedTernaries: 0,
+  domainFallbackHits: 0,
+  displayFallbackHits: 0,
+  residualFallbackHits: 0,
+  loggedOnlyCatches: 0,
+  eslintDisableDirectives: 0,
+  allowlistEntries: 0,
+  allowlistHits: 0,
 };
 
 async function lintArchRule(
@@ -859,6 +868,15 @@ export function ack(err: unknown): void {
     expect(HEALTH_RATCHET_CEILINGS.typeAssertionEscapes).toBe(246);
     expect(HEALTH_RATCHET_CEILINGS.highComplexityFunctions).toBe(21);
     expect(HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity).toBe(49);
+    expect(HEALTH_RATCHET_CEILINGS.jsonParseAs).toBe(43);
+    expect(HEALTH_RATCHET_CEILINGS.nestedTernaries).toBe(458);
+    expect(HEALTH_RATCHET_CEILINGS.domainFallbackHits).toBe(987);
+    expect(HEALTH_RATCHET_CEILINGS.displayFallbackHits).toBe(661);
+    expect(HEALTH_RATCHET_CEILINGS.residualFallbackHits).toBe(777);
+    expect(HEALTH_RATCHET_CEILINGS.loggedOnlyCatches).toBe(95);
+    expect(HEALTH_RATCHET_CEILINGS.eslintDisableDirectives).toBe(19);
+    expect(HEALTH_RATCHET_CEILINGS.allowlistEntries).toBe(0);
+    expect(HEALTH_RATCHET_CEILINGS.allowlistHits).toBe(0);
     for (const metric of [
       "giantLogicFiles",
       "silentCatches",
@@ -866,6 +884,12 @@ export function ack(err: unknown): void {
       "typeAssertionEscapes",
       "highComplexityFunctions",
       "intentionalFallbackCatches",
+      "jsonParseAs",
+      "nestedTernaries",
+      "domainFallbackHits",
+      "displayFallbackHits",
+      "residualFallbackHits",
+      "loggedOnlyCatches",
     ] as const) {
       // One-way ratchet: paying down debt must never turn green builds red, while any new
       // violation above the locked ceiling still fails immediately.
@@ -874,6 +898,11 @@ export function ack(err: unknown): void {
     expect(live.maxCyclomaticComplexity).toBeLessThanOrEqual(
       HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity,
     );
+    expect(live.eslintDisableDirectives).toBeLessThanOrEqual(
+      HEALTH_RATCHET_CEILINGS.eslintDisableDirectives,
+    );
+    expect(live.allowlistEntries).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS.allowlistEntries);
+    expect(live.allowlistHits).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS.allowlistHits);
     expect(live.hardCapLogicFiles).toEqual([]);
     expect(live.hardCapComplexityFunctions).toEqual([]);
     expect(live.asNeverEscapes.length).toBeLessThanOrEqual(MAX_AS_NEVER_ESCAPES);
@@ -1791,6 +1820,15 @@ describe("code-health ceiling regression (M0-03)", () => {
         highComplexityFunctions: 7,
         maxCyclomaticComplexity: 35,
         intentionalFallbackCatches: 10,
+        jsonParseAs: 4,
+        nestedTernaries: 8,
+        domainFallbackHits: 5,
+        displayFallbackHits: 3,
+        residualFallbackHits: 2,
+        loggedOnlyCatches: 1,
+        eslintDisableDirectives: 2,
+        allowlistEntries: 0,
+        allowlistHits: 0,
       } as const;
     `;
     const base = parseHealthRatchetCeilingsFromSource(syntheticSource);
@@ -2742,6 +2780,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     writeRepoFile(repoRoot, "scripts/check-coverage-ratchet.ts", coverage);
     writeRepoFile(repoRoot, "scripts/run-mutation-tests.ts", mutation);
     writeRepoFile(repoRoot, "scripts/check-mcp-ssot.ts", mcp);
+    writeRepoFile(repoRoot, "scripts/check-ratchet-lock.ts", "export const NEW_KEY_BUDGETS = { future: 1 };");
     git(["add", "."]);
     git(["commit", "-m", "base"]);
     const baseSha = spawnSync("git", ["rev-parse", "HEAD"], {
@@ -2770,7 +2809,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
       self.violations.some((v) => v.includes("refusing a self-referential ratchet baseline")),
     ).toBe(true);
 
-    const historical = auditRatchetLock(repoRoot, "base-ref", { requireDistinctBase: true });
+    const historical = auditRatchetLock(repoRoot, "base-ref", { requireDistinctBase: true, newKeyBudgetRef: baseSha });
     expect(historical.passed).toBe(true);
 
     const ciResolved = resolveCiRatchetBaseRefFromEnv(
@@ -2779,7 +2818,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     );
     expect(ciResolved.ok).toBe(true);
     if (ciResolved.ok) {
-      expect(auditRatchetLock(repoRoot, ciResolved.baseSha, { requireDistinctBase: true }).passed).toBe(true);
+      expect(auditRatchetLock(repoRoot, ciResolved.baseSha, { requireDistinctBase: true, newKeyBudgetRef: baseSha }).passed).toBe(true);
     }
   });
 
@@ -2808,6 +2847,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
       'export const DEFAULT_MUTATION_TARGETS = [\n  { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85 },\n] as const;\n',
     );
     writeRepoFile(repoRoot, "scripts/check-mcp-ssot.ts", "export const MAX_MCP_TOOL_COUNT = 42;\n");
+    writeRepoFile(repoRoot, "scripts/check-ratchet-lock.ts", "export const NEW_KEY_BUDGETS = { future: 1 };");
     git(["add", "."]);
     git(["commit", "-m", "base"]);
     writeRepoFile(
@@ -2831,7 +2871,7 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     if (resolved.ok) {
       expect(resolved.strategy).toBe("push-before");
       expect(
-        auditRatchetLock(repoRoot, resolved.baseSha, { requireDistinctBase: true }).passed,
+        auditRatchetLock(repoRoot, resolved.baseSha, { requireDistinctBase: true, newKeyBudgetRef: resolved.baseSha }).passed,
       ).toBe(true);
     }
   });
@@ -3184,18 +3224,35 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
   });
 
   test("mutation tiers and zeroMutantContract enforce >=85% new core floors, allow declared 0-mutant contracts, and reject uncontracted 0-mutant targets", async () => {
-    expect(DEFAULT_MUTATION_TARGETS).toHaveLength(393);
+    expect(DEFAULT_MUTATION_TARGETS.length).toBeGreaterThanOrEqual(401);
     const active = DEFAULT_MUTATION_TARGETS.filter((t) => !t.retired);
-    expect(active).toHaveLength(383);
+    expect(active.length).toBeGreaterThanOrEqual(391);
+    for (const file of [
+      "apps/server/src/routes/v1/tasks.ts",
+      "apps/server/src/routes/v1/sync.ts",
+      "apps/server/src/services/sync/sync-blob-io.ts",
+      "apps/server/src/services/sync/sync-blob-store.ts",
+    ]) {
+      const target = active.find((entry) => entry.file === file);
+      expect(target?.tier).toBe("core");
+      expect(target?.minKillRatePct).toBeGreaterThanOrEqual(85);
+      expect(target?.zeroMutantContract).toBeUndefined();
+    }
     for (const target of active) {
       expect(target.tier === "core" || target.tier === "advisory").toBe(true);
       if (isProtectedMutationSource(target.file)) expect(target.tier).toBe("core");
     }
     const byFile = new Map(DEFAULT_MUTATION_TARGETS.map((t) => [t.file, t]));
-    expect(byFile.get("apps/server/src/services/sync/sync-checksums-service.ts")).toMatchObject({ tier: "core", minKillRatePct: 55 });
-    expect(byFile.get("apps/server/src/services/sync/sync-push-service.ts")).toMatchObject({ tier: "core", minKillRatePct: 37 });
-    expect(byFile.get("packages/core/src/query/compiler.ts")).toMatchObject({ tier: "core", minKillRatePct: 75 });
-    expect(byFile.get("packages/sync-engine/src/core/engine-push-phase.ts")).toMatchObject({ tier: "core", minKillRatePct: 55 });
+    for (const [file, minFloor] of [
+      ["apps/server/src/services/sync/sync-checksums-service.ts", 55],
+      ["apps/server/src/services/sync/sync-push-service.ts", 37],
+      ["packages/core/src/query/compiler.ts", 75],
+      ["packages/sync-engine/src/core/engine-push-phase.ts", 55],
+    ] as const) {
+      const entry = byFile.get(file);
+      expect(entry?.tier).toBe("core");
+      expect(entry?.minKillRatePct).toBeGreaterThanOrEqual(minFloor);
+    }
     expect(byFile.get("packages/sdk/src/resources/objects.ts")?.zeroMutantContract).toBe("delegation");
     expect(byFile.get("packages/sync-engine/src/sqlite/outbox-sql.ts")?.zeroMutantContract).toBe("sql-binding");
     expect(byFile.get("apps/server/src/routes/v1/spaces.ts")?.zeroMutantContract).toBe("delegation");

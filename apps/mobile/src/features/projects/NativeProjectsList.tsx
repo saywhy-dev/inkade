@@ -9,7 +9,7 @@ import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -156,6 +156,7 @@ export function NativeProjectsList({
   bottomPadding,
   onSelectProject,
 }: NativeProjectsListProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
@@ -200,7 +201,7 @@ export function NativeProjectsList({
       }
       router.push(buildMobileProjectRoutePath(project.id));
     },
-    [hapticsEnabled, onSelectProject],
+    [router, hapticsEnabled, onSelectProject],
   );
 
   const handleRefresh = useCallback(() => {

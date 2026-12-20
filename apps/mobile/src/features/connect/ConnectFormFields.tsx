@@ -329,6 +329,7 @@ export function ConnectFormFields({
 
       <View style={styles.ctaWrap}>
         <MobileButton
+          testID="connect-submit-btn"
           variant="primary"
           size="lg"
           minHeight={48}

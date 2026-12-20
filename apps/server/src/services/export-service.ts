@@ -1,7 +1,11 @@
 import { posix } from "node:path";
 import { zipSync, type Zippable } from "fflate";
 import {
-  asAttachmentId, buildDocumentExportFrontmatter, formatUtcIsoDate, InkadeError, parseMarkdownWithFrontmatter,
+  asAttachmentId, buildDocumentExportFrontmatter, formatUtcIsoDate,
+  IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
+  IMPORT_ARCHIVE_MAX_ENTRIES,
+  IMPORT_ARCHIVE_MAX_TOTAL_BYTES,
+  InkadeError, parseMarkdownWithFrontmatter,
   resolveAllowedSpaceIds, resolveDocumentDisplayTitle, serializeMarkdownWithFrontmatter,
   stripMarkdownSpeakerNotes, type DocxExportMediaAsset, type DocumentId, type DocumentRecord,
   type OutlineNode, type PdfAnnotation, type PdfExtractedPage, type PropertyFieldDefinition,
@@ -27,7 +31,12 @@ import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
 import { buildDocxBytesFromMarkdown } from "../lib/docx/index.ts";
 import type { DocumentService } from "./document-service.ts";
-import { getAllWorkspaceSpaces, isUnrestrictedAdmin, listAuthorizedSummaries } from "./scope-guard.ts";
+import {
+  buildEntityScopePushdown,
+  getAllWorkspaceSpaces,
+  isUnrestrictedAdmin,
+  listAuthorizedSummaries,
+} from "./scope-guard.ts";
 import type { InkadeWorkspaceSpaceManifestEntry } from "./import/types.ts";
 import { buildStandaloneObjectExport } from "./export/standalone-objects.ts";
 
@@ -319,23 +328,92 @@ function buildExportedDocumentSchemas(
   return exportedSchemas;
 }
 
+async function countExportWarningEntities(
+  kernel: InkadeDbKernel,
+  principal: Principal,
+  allSpaces: readonly Space[],
+): Promise<readonly (readonly [string, number])[]> {
+  const workspaceId = principal.workspaceId;
+  const unrestricted = isUnrestrictedAdmin(principal);
+  const taskScope = buildEntityScopePushdown(principal, allSpaces, "task");
+  const projectScope = buildEntityScopePushdown(principal, allSpaces, "project");
+  const commentScope = buildEntityScopePushdown(principal, allSpaces, "entity_comment");
+  const savedViewScope = buildEntityScopePushdown(principal, allSpaces, "saved_view");
+  const canCountSavedViews =
+    unrestricted ||
+    (!savedViewScope.isEmpty &&
+      principal.scope.spaceIds === "*" &&
+      principal.scope.tagAllowlist === undefined);
+
+  const countTasks = async (): Promise<number> => {
+    if (unrestricted) {
+      return (await kernel.work.listTasks(workspaceId, { limit: 1, includeCompleted: true })).total;
+    }
+    if (taskScope.isEmpty) return 0;
+    return (
+      await kernel.work.listTasks(workspaceId, {
+        limit: 1,
+        includeCompleted: true,
+        scope: taskScope.filter,
+      })
+    ).total;
+  };
+
+  const countProjects = async (): Promise<number> => {
+    if (unrestricted) {
+      return (await kernel.work.listProjects(workspaceId, { includeArchived: true })).length;
+    }
+    if (projectScope.isEmpty) return 0;
+    return (
+      await kernel.work.listProjects(workspaceId, {
+        includeArchived: true,
+        scope: projectScope.filter,
+      })
+    ).length;
+  };
+
+  const countComments = async (): Promise<number> => {
+    if (unrestricted) {
+      return (await kernel.object.listComments(workspaceId, { limit: 1 })).total;
+    }
+    if (commentScope.isEmpty) return 0;
+    return (
+      await kernel.object.listComments(workspaceId, {
+        limit: 1,
+        spaceIds: commentScope.filter.spaceIds,
+        allowedEntityTypes: commentScope.filter.allowedEntityTypes,
+        tagAllowlist: commentScope.filter.tagAllowlist,
+        allowedTrustTiers: commentScope.filter.allowedTrustTiers,
+      })
+    ).total;
+  };
+
+  const countSavedViews = async (): Promise<number> => {
+    if (!canCountSavedViews) return 0;
+    return (await kernel.object.listSavedViews(workspaceId)).length;
+  };
+
+  const [taskCount, projectCount, commentCount, savedViewCount] = await Promise.all([
+    countTasks(),
+    countProjects(),
+    countComments(),
+    countSavedViews(),
+  ]);
+  return [
+    ["task", taskCount],
+    ["project", projectCount],
+    ["comment", commentCount],
+    ["saved view", savedViewCount],
+  ];
+}
+
 async function collectWorkspaceExportWarnings(
   kernel: InkadeDbKernel,
-  workspaceId: Principal["workspaceId"],
+  principal: Principal,
+  allSpaces: readonly Space[],
 ): Promise<string[]> {
   const warnings: string[] = [];
-  const [taskPage, projectRows, commentPage, savedViewRows] = await Promise.all([
-    kernel.work.listTasks(workspaceId, { limit: 1, includeCompleted: true }),
-    kernel.work.listProjects(workspaceId, { includeArchived: true }),
-    kernel.object.listComments(workspaceId, { limit: 1 }),
-    kernel.object.listSavedViews(workspaceId),
-  ]);
-  const entries: readonly (readonly [string, number])[] = [
-    ["task", taskPage.total],
-    ["project", projectRows.length],
-    ["comment", commentPage.total],
-    ["saved view", savedViewRows.length],
-  ];
+  const entries = await countExportWarningEntities(kernel, principal, allSpaces);
   for (const [label, count] of entries) {
     if (count > 0) {
       warnings.push(
@@ -482,6 +560,28 @@ export interface WorkspaceZipExportResult {
   readonly warnings: readonly string[];
 }
 
+function assertExportArchiveBudget(files: Zippable): void {
+  const entries = Object.values(files);
+  if (entries.length > IMPORT_ARCHIVE_MAX_ENTRIES) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Workspace export has ${entries.length} archive entries, exceeding the single-ZIP import budget of ${IMPORT_ARCHIVE_MAX_ENTRIES}; use scoped export or SQLite backup.`,
+      { entryCount: entries.length, maxEntries: IMPORT_ARCHIVE_MAX_ENTRIES },
+    );
+  }
+  let uncompressedBytes = 0;
+  for (const data of entries) {
+    if (data instanceof Uint8Array) uncompressedBytes += data.byteLength;
+  }
+  if (uncompressedBytes > IMPORT_ARCHIVE_MAX_TOTAL_BYTES) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Workspace export totals ${uncompressedBytes} uncompressed bytes, exceeding the single-ZIP import budget of ${IMPORT_ARCHIVE_MAX_TOTAL_BYTES}; use scoped export or SQLite backup.`,
+      { uncompressedBytes, maxTotalBytes: IMPORT_ARCHIVE_MAX_TOTAL_BYTES },
+    );
+  }
+}
+
 export class ExportService {
   constructor(
     private readonly kernel: InkadeDbKernel,
@@ -626,6 +726,7 @@ export class ExportService {
     const { allSpaces, documents: authorizedSummaries } = await listAuthorizedSummaries(
       this.kernel,
       principal,
+      { batchSize: 500, maxDocuments: null },
     );
     const spacePaths = buildSpacePathIndex(allSpaces);
     const docSchemas = await this.kernel.object.listPropertySchemas(principal.workspaceId, "document");
@@ -730,13 +831,27 @@ export class ExportService {
 
     const exportWarnings = await collectWorkspaceExportWarnings(
       this.kernel,
-      principal.workspaceId,
+      principal,
+      allSpaces,
     );
     if (exportWarnings.length > 0) {
       files[INKADE_WARNINGS_PATH] = encoder.encode(JSON.stringify(exportWarnings, null, 2));
     }
 
+    assertExportArchiveBudget(files);
     const zipBytes = zipSync(files);
+    if (zipBytes.byteLength > IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Workspace export compressed size (${zipBytes.byteLength} bytes) exceeds the single-ZIP import budget of ${IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES}; use scoped export or SQLite backup.`,
+        { compressedBytes: zipBytes.byteLength, maxCompressedBytes: IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES },
+      );
+    }
+    const overallCompleteness =
+      attachmentManifest.completeness === "partial" ||
+      standalone.manifest.completeness === "partial"
+        ? "partial"
+        : "complete";
     const dateStamp = formatUtcIsoDate(new Date());
     await this.recordExportAuditSafe(
       principal,
@@ -746,14 +861,14 @@ export class ExportService {
         spaceId: null,
         documentId: null,
         irreversibleReason: "Exported ZIP archive leaves server control",
-        summary: `Exported ${exportedCount} documents and ${manifestAttachments.length} attachments to ZIP archive (${attachmentManifest.completeness})`,
+        summary: `Exported ${exportedCount} documents and ${manifestAttachments.length} attachments to ZIP archive (${overallCompleteness})`,
       },
       ctx,
     );
     return {
       filename: `inkade-export-${dateStamp}.zip`,
       bytes: zipBytes,
-      completeness: attachmentManifest.completeness,
+      completeness: overallCompleteness,
       attachmentsCount: manifestAttachments.length,
       missingAttachmentsCount: missingAttachments.length,
       documentCount: exportedCount,

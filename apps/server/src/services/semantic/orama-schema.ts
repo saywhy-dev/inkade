@@ -1,6 +1,7 @@
 import { create, search, type Tokenizer, type WhereCondition } from "@orama/orama";
 import {
-  tokenizeForSearch,
+  MAX_FTS_QUERY_INPUT_CHARS,
+  tokenizeForFtsIndex,
   type ContentTrustTier,
   type DocumentKind,
   type EntityChunkId,
@@ -42,13 +43,25 @@ export interface OramaChunkHit {
   readonly score: number;
 }
 
+const MAX_ORAMA_NORMALIZATION_CACHE_SIZE = 8_192;
+
+class BoundedNormalizationCache extends Map<string, string> {
+  override set(key: string, value: string): this {
+    if (!this.has(key) && this.size >= MAX_ORAMA_NORMALIZATION_CACHE_SIZE) {
+      const oldest = this.keys().next();
+      if (!oldest.done) this.delete(oldest.value);
+    }
+    return super.set(key, value);
+  }
+}
+
 function createCjkTokenizer(): Tokenizer {
   return {
     language: "english",
-    normalizationCache: new Map<string, string>(),
+    normalizationCache: new BoundedNormalizationCache(),
     tokenize(raw: string): string[] {
       if (!raw || typeof raw !== "string") return [];
-      const tokenized = tokenizeForSearch(raw);
+      const tokenized = tokenizeForFtsIndex(raw);
       return tokenized ? tokenized.split(/\s+/).filter(Boolean) : [];
     },
   };
@@ -115,6 +128,7 @@ export interface OramaBucket {
   readonly dimensions: number;
   readonly db: OramaChunkDb;
   readonly entityChunkIds: Map<string, string[]>;
+  readonly chunkIdToEntityKey: Map<string, string>;
   hydrated: boolean;
 }
 
@@ -199,7 +213,8 @@ export async function executeOramaChunkSearch(
     ...(params.tag ? { tags: { containsAny: [params.tag] } } : {}),
   };
 
-  const hasTokens = tokenizeForSearch(params.queryText).length > 0;
+  const boundedQuery = params.queryText.trim().slice(0, MAX_FTS_QUERY_INPUT_CHARS);
+  const hasTokens = tokenizeForFtsIndex(boundedQuery).length > 0;
   const effectiveMode: SemanticSearchMode =
     params.mode === "hybrid" && !hasTokens ? "semantic" : params.mode;
   if (effectiveMode === "keyword" && !hasTokens) {
@@ -207,11 +222,13 @@ export async function executeOramaChunkSearch(
   }
 
   const limit = Math.max(1, Math.min(params.limit, 100));
+  const fulltextProperties = ["title", "headingPath", "contentText", "snippet"] as const;
   const result =
     effectiveMode === "hybrid"
       ? await search(bucket.db, {
           mode: "hybrid",
-          term: params.queryText,
+          term: boundedQuery,
+          properties: [...fulltextProperties],
           vector: { value: [...params.queryVector], property: "embedding" },
           where,
           limit,
@@ -230,7 +247,8 @@ export async function executeOramaChunkSearch(
           })
         : await search(bucket.db, {
             mode: "fulltext",
-            term: params.queryText,
+            term: boundedQuery,
+            properties: [...fulltextProperties],
             where,
             limit,
             threshold: 0,

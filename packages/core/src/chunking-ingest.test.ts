@@ -80,4 +80,37 @@ describe("Phase 44 Core Ingest & Chunking Utilities", () => {
     ).toBe(true);
     expect(chunks.some((c) => c.contentText.includes("My companion summary note"))).toBe(true);
   });
+
+  test("windowed slicing omits duplicate overlap-only tail when last full chunk hits exact end", async () => {
+    const { encode } = await import("gpt-tokenizer/encoding/cl100k_base");
+    const safeMax = 520;
+    const overlapTokens = Math.round(safeMax * 0.15);
+    const step = Math.max(16, safeMax - overlapTokens);
+    // Construct a > 65,536-char single block with a distinct tail whose exact BPE length equals `k * step + safeMax`.
+    const unit = "alpha ";
+    let clean = `${unit.repeat(12_000)}ENDMARK`;
+    let totalTokens = encode(clean).length;
+    while ((totalTokens - safeMax) % step !== 0) {
+      clean = `alpha ${clean}`;
+      totalTokens = encode(clean).length;
+    }
+    expect(clean.length).toBeGreaterThan(65_536);
+    expect((totalTokens - safeMax) % step).toBe(0);
+    const expectedChunks = (totalTokens - safeMax) / step + 1;
+    const chunks = chunkDocumentContent(
+      {
+        docId: asDocumentId("doc_window_exact_end"),
+        title: "",
+        kind: "article",
+        contentMarkdown: clean,
+      },
+      { minTokens: 400, maxTokens: safeMax, overlapRatio: 0.15 },
+    );
+    expect(chunks.length).toBe(expectedChunks);
+    const last = chunks[chunks.length - 1]!;
+    const prev = chunks[chunks.length - 2]!;
+    expect(last.contentText.endsWith("ENDMARK")).toBe(true);
+    expect(prev.contentText.includes("ENDMARK")).toBe(false);
+    expect(last.tokenCount).toBe(safeMax);
+  });
 });

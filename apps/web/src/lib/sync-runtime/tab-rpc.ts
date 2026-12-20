@@ -1,4 +1,5 @@
 import {
+  assertValidSyncGroupId,
   isOpenEntityType,
   isPlainRecord,
   syncMutationOpSchema,
@@ -12,6 +13,7 @@ import {
   type EnqueueGroupWithProjectionResult,
   type EnqueueWithProjectionResult,
   type EntityDeleteRef,
+  type MutationBatchAtomicity,
   type OutboxMutationRecord,
   type OutboxMutationStatus,
   type ReplicaSyncMeta,
@@ -172,6 +174,7 @@ interface ParsedEnqueueMutationPayload {
 interface ParsedEnqueueGroupPayload {
   readonly clientId: string;
   readonly ops: readonly SyncMutationOp[];
+  readonly atomicity: MutationBatchAtomicity;
   readonly groupId?: string | undefined;
   readonly nowIso: string;
   readonly nowMs: number;
@@ -305,6 +308,32 @@ function parseSyncMutationOp(value: unknown): SyncMutationOp {
   return parsed.data;
 }
 
+function parseOptionalGroupId(value: unknown, label: string): string | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return assertValidSyncGroupId(value, "groupId");
+  } catch (err) {
+    throw new Error(
+      `Invalid ${label} RPC payload: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
+function parseMutationBatchAtomicity(
+  value: unknown,
+  groupId: string | undefined,
+  label: string,
+): MutationBatchAtomicity {
+  if (value === "outline_sequence" && groupId === undefined) return value;
+  if (value !== "atomic" && value !== "independent") {
+    throw new Error(`Invalid ${label} RPC payload: missing or invalid atomicity`);
+  }
+  if (value === "independent" && groupId !== undefined) {
+    throw new Error(`Invalid ${label} RPC payload: independent batch cannot specify groupId`);
+  }
+  return value;
+}
+
 function parseSingleEnqueuePayload(payload: unknown): ParsedEnqueueMutationPayload {
   if (!isPlainRecord(payload) || typeof payload.clientId !== "string" || payload.clientId.length === 0) {
     throw new Error("Invalid sync.enqueue_mutation RPC payload: missing clientId");
@@ -316,10 +345,11 @@ function parseSingleEnqueuePayload(payload: unknown): ParsedEnqueueMutationPaylo
   ) {
     throw new Error("Invalid sync.enqueue_mutation RPC payload: invalid timestamp");
   }
+  const groupId = parseOptionalGroupId(payload.groupId, "sync.enqueue_mutation");
   return {
     clientId: payload.clientId,
     op: parseSyncMutationOp(payload.op),
-    ...(typeof payload.groupId === "string" ? { groupId: payload.groupId } : {}),
+    ...(groupId !== undefined ? { groupId } : {}),
     nowIso: payload.nowIso,
     nowMs: payload.nowMs,
   };
@@ -337,10 +367,20 @@ function parseGroupEnqueuePayload(payload: unknown): ParsedEnqueueGroupPayload {
   ) {
     throw new Error("Invalid sync.enqueue_mutation_group RPC payload: invalid ops or timestamp");
   }
+  const groupId = parseOptionalGroupId(payload.groupId, "sync.enqueue_mutation_group");
+  const atomicity = parseMutationBatchAtomicity(
+    payload.atomicity,
+    groupId,
+    "sync.enqueue_mutation_group",
+  );
+  if (atomicity === "outline_sequence" && payload.ops.length === 0) {
+    throw new Error("Invalid outline sequence: missing operations");
+  }
   return {
     clientId: payload.clientId,
     ops: payload.ops.map((item) => parseSyncMutationOp(item)),
-    ...(typeof payload.groupId === "string" ? { groupId: payload.groupId } : {}),
+    atomicity,
+    ...(groupId !== undefined ? { groupId } : {}),
     nowIso: payload.nowIso,
     nowMs: payload.nowMs,
   };
@@ -470,6 +510,8 @@ export function createWebTabRpcForwarder(args: {
     },
     enqueueMutationGroup: (input) => {
       const requestId = input.requestId ?? generateWebRpcRequestId();
+      const groupId = parseOptionalGroupId(input.groupId, "sync.enqueue_mutation_group");
+      const rpcPayload = { ...input, atomicity: "atomic" as const, ...(groupId !== undefined ? { groupId } : {}) };
       return runForwardWithSelfPromotionFallback({
         tabRpcClient: args.tabRpcClient,
         executor: args.executor,
@@ -478,10 +520,10 @@ export function createWebTabRpcForwarder(args: {
         assertWriteAllowed: args.assertWriteAllowed,
         isSelfLeader: args.isSelfLeader,
         rpcOp: "sync.enqueue_mutation_group",
-        payload: input,
+        payload: rpcPayload,
         requestId,
         sentAtMs: input.nowMs,
-        executeLocalInTx: (tx) => enqueueGroupWithCompaction(createTxScopedOutboxStore(tx), input),
+        executeLocalInTx: (tx) => enqueueGroupWithCompaction(createTxScopedOutboxStore(tx), rpcPayload),
         onCommitted: args.onCommitted,
       });
     },
@@ -504,6 +546,12 @@ export function createWebTabRpcForwarder(args: {
     },
     enqueueMutationGroupWithProjection: (input) => {
       const requestId = input.requestId ?? generateWebRpcRequestId();
+      const groupId = parseOptionalGroupId(input.groupId, "sync.enqueue_group_with_projection");
+      parseMutationBatchAtomicity(
+        input.atomicity,
+        groupId,
+        "sync.enqueue_group_with_projection",
+      );
       return runForwardWithSelfPromotionFallback({
         tabRpcClient: args.tabRpcClient,
         executor: args.executor,

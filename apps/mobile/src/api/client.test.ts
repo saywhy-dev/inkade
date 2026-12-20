@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
@@ -11,7 +11,7 @@ import {
 } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { SyncEngineOperationError, type DeadLetterRecord } from "@inkade/sync-engine";
-import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
+import { ensureSqliteSyncSchema, SqliteOutboxStore } from "@inkade/sync-engine/sqlite-adapter";
 import {
   createExpoSqliteExecutor,
   createMobileSharedSyncStores,
@@ -24,6 +24,8 @@ import { ensureRnModuleMocks, resetMockSqliteDbs } from "../test-utils/rn-module
 
 let discardMobileDeadLetterMutation: typeof import("./client.ts").discardMobileDeadLetterMutation;
 let getActiveMobileSyncStores: typeof import("./client.ts").getActiveMobileSyncStores;
+let previewMobileDeadLetterDiscard: typeof import("./client.ts").previewMobileDeadLetterDiscard;
+let refreshPendingMutationCount: typeof import("./client.ts").refreshPendingMutationCount;
 let retryMobileDeadLetterMutation: typeof import("./client.ts").retryMobileDeadLetterMutation;
 let disposeMobileSyncSession: typeof import("./mobile-sync-runtime.ts").disposeMobileSyncSession;
 
@@ -138,6 +140,8 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
     const clientMod = await import("./client.ts");
     discardMobileDeadLetterMutation = clientMod.discardMobileDeadLetterMutation;
     getActiveMobileSyncStores = clientMod.getActiveMobileSyncStores;
+    previewMobileDeadLetterDiscard = clientMod.previewMobileDeadLetterDiscard;
+    refreshPendingMutationCount = clientMod.refreshPendingMutationCount;
     retryMobileDeadLetterMutation = clientMod.retryMobileDeadLetterMutation;
     disposeMobileSyncSession = (await import("./mobile-sync-runtime.ts")).disposeMobileSyncSession;
   });
@@ -162,7 +166,7 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
       expect(retryErr).toBeInstanceOf(Error);
       expect((retryErr as { readonly code?: string }).code).toBe("DEAD_LETTER_ENGINE_UNAVAILABLE");
 
-      const discardErr = await discardMobileDeadLetterMutation("dl_disconnected", () =>
+      const discardErr = await discardMobileDeadLetterMutation("dl_disconnected", undefined, () =>
         Promise.resolve(stores),
       ).catch((err: unknown) => err);
       expect(discardErr).toBeInstanceOf(Error);
@@ -228,6 +232,68 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
     expect(useAppStore.getState().deadLetterMutationCount).toBe(0);
   });
 
+  test("previewMobileDeadLetterDiscard and discardMobileDeadLetterMutation enforce dependent confirmation and stale guard", async () => {
+    globalThis.fetch = mockPullFetch;
+
+    useAppStore.getState().setIsOnline(false);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://dl-preview.inkade.test",
+      authMode: "token",
+      token: "tok_dl_prev",
+      whoami: makeWhoami({ serverInstanceId: "srv_dl_prev" }),
+    });
+
+    const stores = await getActiveMobileSyncStores();
+    await stores.outboxStore.putDeadLetter({
+      ...makeDeadLetter("dl_mobile_grp_root"),
+      groupId: "grp_mobile_1",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "m_mobile_grp_sib",
+      clientId: "cli_dl_test",
+      clientSeq: 2,
+      partitionKey: "doc:doc_dl_2",
+      groupId: "grp_mobile_1",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_dl_2"),
+        patch: { title: "Sibling" },
+      },
+      status: "blocked_by_dependency",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    const preview = await previewMobileDeadLetterDiscard("dl_mobile_grp_root");
+    expect(preview).toMatchObject({
+      isAtomicGroup: true,
+      hasDependents: true,
+      totalCount: 2,
+      sameGroupCount: 1,
+      transitiveDependentCount: 0,
+      allowedDependentActions: ["drop"],
+    });
+
+    const unconfirmedErr = await discardMobileDeadLetterMutation("dl_mobile_grp_root").catch(
+      (err: unknown) => err,
+    );
+    expect(unconfirmedErr).toBeInstanceOf(SyncEngineOperationError);
+    expect((unconfirmedErr as SyncEngineOperationError).code).toBe("DISCARD_CONFIRMATION_REQUIRED");
+
+    expect(
+      await discardMobileDeadLetterMutation("dl_mobile_grp_root", {
+        dependentAction: "drop",
+        expectedAffectedIds: preview!.affectedMutationIds,
+      }),
+    ).toBe(true);
+    expect(await stores.outboxStore.listDeadLetters()).toEqual([]);
+    expect(await stores.outboxStore.listMutations()).toEqual([]);
+  });
+
   test("blocks dead-letter retry and discard when D5 protocol mismatch guard is active on the shared engine", async () => {
     globalThis.fetch = mockPullFetch;
 
@@ -286,5 +352,186 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
 
     const remaining = await stores.outboxStore.listDeadLetters();
     expect(remaining.map((d) => d.mutationId)).toEqual(["dl_blocked_d5"]);
+  });
+
+  test("exports redacted dead-letter payload and gates blocked mutation recovery helpers through the shared engine", async () => {
+    const clientMod = await import("./client.ts");
+    globalThis.fetch = mockPullFetch;
+
+    useAppStore.getState().setIsOnline(false);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://dl-r1.inkade.test",
+      authMode: "token",
+      token: "tok_dl_r1",
+      whoami: makeWhoami({ serverInstanceId: "srv_dl_r1" }),
+    });
+
+    const stores = await getActiveMobileSyncStores();
+    await stores.outboxStore.putDeadLetter({
+      ...makeDeadLetter("dl_r1_secret"),
+      errorMessage: "Authorization: Bearer super-secret-tok",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "blk_r1_direct",
+      clientId: "cli_dl_test",
+      clientSeq: 2,
+      partitionKey: "doc:doc_r1_a",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_r1_a"),
+        patch: { title: "Direct" },
+      },
+      status: "blocked_by_dependency",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "blk_r1_dep",
+      clientId: "cli_dl_test",
+      clientSeq: 3,
+      partitionKey: "doc:doc_r1_b",
+      dependsOn: ["dl_r1_secret"],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_r1_b"),
+        patch: { title: "Dep" },
+      },
+      status: "blocked_by_dependency",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    const exported = await clientMod.exportMobileDeadLetterPayload("dl_r1_secret");
+    expect(exported?.errorMessage).toContain("[REDACTED]");
+    expect(exported?.errorMessage).not.toContain("super-secret-tok");
+
+    const blocked = await clientMod.listMobileBlockedMutationDetails();
+    expect(blocked.map((b) => b.mutation.mutationId)).toEqual(["blk_r1_direct", "blk_r1_dep"]);
+    expect(blocked[0]?.canRetryDirectly).toBe(true);
+    expect(blocked[1]?.canRetryDirectly).toBe(false);
+
+    expect(await clientMod.retryMobileBlockedMutation("blk_r1_direct")).toBe(true);
+    const preview = await clientMod.previewMobileBlockedDiscard("blk_r1_dep");
+    expect(preview?.targetMutationId).toBe("blk_r1_dep");
+    expect(
+      await clientMod.discardMobileBlockedMutation("blk_r1_dep", {
+        dependentAction: "drop",
+        expectedAffectedIds: preview!.affectedMutationIds,
+      }),
+    ).toBe(true);
+  });
+
+  test("refreshPendingMutationCount clears default single-flight slot after resolve so subsequent refreshes observe updates", async () => {
+    globalThis.fetch = mockPullFetch;
+
+    useAppStore.getState().setIsOnline(false);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://pending-refresh.inkade.test",
+      authMode: "token",
+      token: "tok_pending_refresh",
+      whoami: makeWhoami({ serverInstanceId: "srv_pending_refresh" }),
+    });
+
+    const stores = await getActiveMobileSyncStores();
+    await stores.outboxStore.enqueue({
+      mutationId: "m_pr_1",
+      clientId: "cli_pr",
+      clientSeq: 1,
+      partitionKey: "doc:doc_pr_1",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_pr_1"),
+        patch: { title: "First" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    expect(await refreshPendingMutationCount()).toBe(1);
+    expect(useAppStore.getState().pendingMutationCount).toBe(1);
+    expect(useAppStore.getState().deadLetterMutationCount).toBe(0);
+
+    await stores.outboxStore.enqueue({
+      mutationId: "m_pr_2",
+      clientId: "cli_pr",
+      clientSeq: 2,
+      partitionKey: "doc:doc_pr_2",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_pr_2"),
+        patch: { title: "Second" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:01:00.000Z",
+      updatedAt: "2026-12-10T00:01:00.000Z",
+    });
+    await stores.outboxStore.putDeadLetter(makeDeadLetter("dl_pr_1"));
+
+    expect(await refreshPendingMutationCount()).toBe(2);
+    expect(useAppStore.getState().pendingMutationCount).toBe(2);
+    expect(useAppStore.getState().deadLetterMutationCount).toBe(1);
+  });
+
+  test("refreshPendingMutationCount clears default single-flight slot after rejection so retry recovers", async () => {
+    globalThis.fetch = mockPullFetch;
+
+    useAppStore.getState().setIsOnline(false);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://pending-retry.inkade.test",
+      authMode: "token",
+      token: "tok_pending_retry",
+      whoami: makeWhoami({ serverInstanceId: "srv_pending_retry" }),
+    });
+
+    const stores = await getActiveMobileSyncStores();
+    await stores.outboxStore.enqueue({
+      mutationId: "m_pr_recover",
+      clientId: "cli_pr",
+      clientSeq: 1,
+      partitionKey: "doc:doc_pr_recover",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_pr_recover"),
+        patch: { title: "Recover" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    const listSpy = spyOn(SqliteOutboxStore.prototype, "listMutations").mockRejectedValueOnce(
+      new Error("transient sqlite busy"),
+    );
+
+    try {
+      const firstErr = await refreshPendingMutationCount().catch((err: unknown) => err);
+      expect(firstErr).toBeInstanceOf(Error);
+      expect((firstErr as Error).message).toBe("transient sqlite busy");
+
+      expect(await refreshPendingMutationCount()).toBe(1);
+      expect(useAppStore.getState().pendingMutationCount).toBe(1);
+    } finally {
+      listSpy.mockRestore();
+    }
   });
 });

@@ -9,7 +9,8 @@
     "start": "bun src/index.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "tsc -p tsconfig.json --noEmit",
-    "verify:e2e": "bun run src/verify-e2e.ts"
+    "verify:e2e": "bun run src/verify-e2e.ts",
+    "verify:release": "bun run src/verify-release.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.108",

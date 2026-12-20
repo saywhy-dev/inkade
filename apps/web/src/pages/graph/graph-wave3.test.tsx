@@ -280,6 +280,7 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
     expect(groups.semanticNeighbors).toHaveLength(1);
     expect(groups.semanticNeighbors[0]?.node.id).toBe("doc_d");
 
+    let closed = 0;
     const handle = await renderWithApp(
       <GraphNodeDrawer
         directNeighbors={groups.directNeighbors}
@@ -287,7 +288,7 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
         excerptPending={false}
         kindLabels={{ article: "Article", outline: "Outline", clip: "Clip" }}
         linkPending={false}
-        onClose={() => {}}
+        onClose={() => { closed += 1; }}
         onLinkSemantic={() => {}}
         onOpenPrimary={() => {}}
         onOpenSplit={() => {}}
@@ -314,8 +315,10 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
         'button[aria-label="Close preview"]',
       );
       expect(closeBtn).not.toBeNull();
-      expect(closeBtn?.className).toContain("sm:size-7");
+      expect(closeBtn?.getAttribute("data-inkade-size")).toBe("icon-sm");
       expect(closeBtn?.getAttribute("data-touch-expand")).toBe("true");
+      act(() => { closeBtn?.click(); });
+      expect(closed).toBe(1);
     } finally {
       await handle.unmount();
     }

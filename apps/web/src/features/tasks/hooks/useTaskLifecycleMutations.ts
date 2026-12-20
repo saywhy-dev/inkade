@@ -143,10 +143,18 @@ export function useTaskBatchAndBindingMutations(params: {
       const res = await localTaskMutations.batchUpdate.mutateAsync({ input });
       return { ...res, snapshots };
     },
-    onSuccess: (res) => {
+    onSuccess: (res, input) => {
       onClearBatchSelection();
       if (!syncCtx?.engine && res.mutationIds.length === 0) {
         void Promise.all(invalidateAllTaskDomainCaches(queryClient));
+      }
+      const requestedCount = new Set(input.taskIds).size;
+      const failedCount = Math.max(0, requestedCount - res.updated.length);
+      if (failedCount > 0) {
+        inkadeNotifier.warning(
+          t("tasks.batchPartialUpdatedToast", { updated: res.updated.length, failed: failedCount }),
+        );
+        return;
       }
       if (res.updated.length > 0 && res.snapshots.length > 0) {
         const updatedById = new Map(res.updated.map((item) => [item.id, item]));

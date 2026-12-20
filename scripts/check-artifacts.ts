@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, type Stats } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { ignoreExpectedError } from "../packages/core/src/errors.ts";
 import {
   auditBundleDirectoryParity,
   buildBundleDirectoryManifest,
@@ -110,7 +111,8 @@ function newestSourceCommitMs(repoRoot: string): number {
     }).trim();
     const parsed = Date.parse(output);
     return Number.isFinite(parsed) ? parsed : 0;
-  } catch {
+  } catch (err) {
+    ignoreExpectedError(err, "unsupported_platform");
     return 0;
   }
 }
@@ -294,7 +296,8 @@ export function auditArtifactFreshness(
 function statSyncSafe(path: string): Stats | null {
   try {
     return statSync(path);
-  } catch {
+  } catch (err) {
+    ignoreExpectedError(err, "not_found");
     return null;
   }
 }
@@ -327,9 +330,10 @@ export function auditAdePluginsCliParity(repoRoot: string = REPO_ROOT): Artifact
   try {
     canonical = sha256Hex(readFileSync(cliBundle));
   } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
     return {
       passed: false,
-      errors: [`cannot read canonical CLI bridge: ${String(error)}`],
+      errors: [`cannot read canonical CLI bridge: ${reason}`],
       checked: 0,
     };
   }

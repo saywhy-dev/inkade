@@ -1,16 +1,52 @@
 import {
   isPlainRecord,
+  resolveSyncOpMetadata,
   sha256Hex,
+  type OpenEntityType,
   type SyncMutationOp,
 } from "@inkade/core";
 import type { DeadLetterRecord, OutboxMutationRecord } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import { projectDocumentMarkdownToReplicaAndSearch } from "./conflict-resolution-helpers.ts";
-import type { DiscardDeadLetterOptions, EngineRuntimeContext } from "./engine-types.ts";
+import {
+  getSyncOpEntityId,
+  SyncEngineOperationError,
+} from "./engine-helpers.ts";
+import {
+  collectAffectedEntityRefsForOp,
+  reconcileEntityProjectionsFromBaselines,
+  type EntityTargetRef,
+} from "./engine-baselines.ts";
+import type {
+  BlockedMutationDetail,
+  DeadLetterExportPayload,
+  DiscardAffectedEntitySummary,
+  DiscardBlockedMutationOptions,
+  DiscardDeadLetterOptions,
+  DiscardDependentAction,
+  DiscardMutationOptions,
+  DiscardMutationPreview,
+  DiscardPreviewDiff,
+  EngineRuntimeContext,
+} from "./engine-types.ts";
 import {
   pruneDiscardedDailyAppendOptimistic,
   pruneDiscardedNonDailyOptimistic,
 } from "./rebase-replica.ts";
+
+export interface DiscardedMutationIdentity {
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly mutationId: string;
+}
+
+function toDiscardedIdentity(mutationId: string, op: SyncMutationOp): DiscardedMutationIdentity {
+  return {
+    entityType: resolveSyncOpMetadata(op).entityType,
+    entityId: getSyncOpEntityId(op),
+    mutationId,
+  };
+}
 
 async function pruneDiscardedOptimisticEntity(
   ctx: EngineRuntimeContext,
@@ -46,25 +82,42 @@ async function pruneDiscardedOptimisticEntity(
   return nonDailyPrune.pruned;
 }
 
-async function scheduleChecksumRepairForDiscardedMutations(
+async function scheduleChecksumRepairForDiscardedMutationsInLane(
   ctx: EngineRuntimeContext,
   ops: readonly SyncMutationOp[],
-): Promise<void> {
+): Promise<boolean> {
+  const targetRefs: EntityTargetRef[] = [];
+  for (const op of ops) {
+    targetRefs.push(...collectAffectedEntityRefsForOp(op));
+  }
+  const recon = await reconcileEntityProjectionsFromBaselines(ctx, targetRefs, {
+    nowIso: ctx.nowIso(),
+  });
+  if (ctx.searchIndex) {
+    if (recon.searchDeleteDocIds.length > 0) {
+      await ctx.searchIndex.removeDocuments([...new Set(recon.searchDeleteDocIds)]);
+    }
+    if (recon.searchUpsertDocs.length > 0) {
+      await ctx.searchIndex.upsertDocuments([...recon.searchUpsertDocs]);
+    }
+  }
   let needsChecksumRepair = false;
   for (const op of ops) {
+    const refs = collectAffectedEntityRefsForOp(op);
+    if (!refs.some((r) => recon.unbaselinedKeys.has(`${r.entityType}:${r.entityId}`))) {
+      continue;
+    }
     const pruned = await pruneDiscardedOptimisticEntity(ctx, op);
     if (!pruned) {
       needsChecksumRepair = true;
     }
   }
-  if (!needsChecksumRepair) return;
+  if (!needsChecksumRepair) return false;
   const meta = await ctx.replicaStore.getMeta();
   if (meta && meta.lastChecksumAt !== null) {
     await ctx.replicaStore.putMeta({ ...meta, lastChecksumAt: null });
   }
-  if (ctx.state.started && ctx.state.online && ctx.state.isLeader && ctx.canHitNetwork()) {
-    ctx.schedulePushOrPoke();
-  }
+  return true;
 }
 
 async function stripDeletedMutationRefsInTx(
@@ -170,6 +223,12 @@ export async function retryDeadLetter(
     if (!target) {
       throw new Error(`Dead letter ${mutationId} not found`);
     }
+    if (target.errorCode === "PAYLOAD_TOO_LARGE") {
+      throw new SyncEngineOperationError(
+        "PAYLOAD_TOO_LARGE",
+        `Dead letter ${mutationId} exceeds sync protocol payload limits and cannot be retried verbatim`,
+      );
+    }
     const remainingDeadList = deadLetters.filter((d) => d.mutationId !== mutationId);
     const nowIso = ctx.nowIso();
 
@@ -219,12 +278,298 @@ export async function retryDeadLetter(
   ctx.schedulePushOrPoke();
 }
 
+const MAX_EXPORT_SANITIZE_DEPTH = 64;
+
+const SENSITIVE_EXPORT_KEY_NORMALIZED = new Set<string>([
+  "authorization",
+  "cookie",
+  "setcookie",
+  "accesstoken",
+  "refreshtoken",
+  "apikey",
+  "rawtoken",
+  "authtoken",
+  "clientsecret",
+  "secret",
+  "password",
+  "passwd",
+  "token",
+  "bearer",
+  "basic",
+  "xapikey",
+  "xauthtoken",
+  "sessionid",
+  "credential",
+  "credentials",
+  "privatekey",
+]);
+
+function redactCredentialText(value: string): string {
+  return value
+    .replace(/\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [REDACTED]")
+    .replace(/(Authorization\s*[:=]\s*Basic\s+)[^\s"',;}]+/gi, "$1[REDACTED]")
+    .replace(
+      /\b(Basic)\s+(?=[A-Za-z0-9+/=]{8,}(?:$|[\s"',;}]))(?:[A-Za-z0-9+/=]*[0-9+/=][A-Za-z0-9+/=]*|[A-Za-z0-9+/=]*[a-z][A-Z][A-Za-z0-9+/=]*)/g,
+      "$1 [REDACTED]",
+    )
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)([^/\s?#"'<>]+)@/gi, "$1[REDACTED]@")
+    .replace(/(\b(?:set[-_]?cookie|cookie)\s*:\s*)[^\r\n"',}]+/gi, "$1[REDACTED]")
+    .replace(/(\bcookie\s*=\s*["']?)[^\s"',;}]+/gi, "$1[REDACTED]")
+    .replace(
+      /(\b(?:access_?token|refresh_?token|api_?key|raw_?token|auth_?token|client_?secret|password|passwd|secret|token)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;}]+)/gi,
+      (match, prefix: string) => {
+        const rest = match.slice(prefix.length);
+        const quote = rest[0] === '"' || rest[0] === "'" ? rest[0] : "";
+        return `${prefix}${quote}[REDACTED]${quote}`;
+      },
+    );
+}
+
+function sanitizeExportValue(value: unknown, seen: WeakSet<object>, depth: number): unknown {
+  if (typeof value === "string") return redactCredentialText(value);
+  if (value === null || typeof value !== "object") return value;
+  if (seen.has(value)) return "[CIRCULAR]";
+  if (depth >= MAX_EXPORT_SANITIZE_DEPTH) return "[REDACTED_MAX_DEPTH]";
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeExportValue(item, seen, depth + 1));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+    out[key] = SENSITIVE_EXPORT_KEY_NORMALIZED.has(normalized)
+      ? "[REDACTED]"
+      : sanitizeExportValue(entry, seen, depth + 1);
+  }
+  return out;
+}
+
+function sortRecordsDeterministic(records: readonly OutboxMutationRecord[]): OutboxMutationRecord[] {
+  return [...records].sort((a, b) => {
+    if (a.clientSeq !== b.clientSeq) return a.clientSeq - b.clientSeq;
+    return a.mutationId.localeCompare(b.mutationId);
+  });
+}
+
+function toEntitySummary(
+  mutationId: string,
+  op: SyncMutationOp,
+  relation: DiscardAffectedEntitySummary["relation"],
+  status: DiscardAffectedEntitySummary["status"],
+  groupId: string | null,
+): DiscardAffectedEntitySummary {
+  return {
+    mutationId,
+    entityType: resolveSyncOpMetadata(op).entityType,
+    entityId: getSyncOpEntityId(op),
+    op: op.op,
+    relation,
+    status,
+    groupId,
+  };
+}
+
+function buildDiscardPreview(
+  kind: DiscardMutationPreview["kind"],
+  target: Pick<OutboxMutationRecord | DeadLetterRecord, "mutationId" | "groupId" | "op"> & {
+    readonly status: DiscardAffectedEntitySummary["status"];
+  },
+  all: readonly OutboxMutationRecord[],
+): DiscardMutationPreview {
+  const targetGroupId = target.groupId ?? null;
+  const seedGroups = new Set<string>(targetGroupId ? [targetGroupId] : []);
+  const affectedIds = collectTransitiveMutationClosure(all, new Set([target.mutationId]), seedGroups);
+  affectedIds.delete(target.mutationId);
+
+  const orderedDependents = sortRecordsDeterministic(
+    all.filter((m) => affectedIds.has(m.mutationId)),
+  );
+  const summaries: DiscardAffectedEntitySummary[] = [
+    toEntitySummary(target.mutationId, target.op, "target", target.status, targetGroupId),
+  ];
+  let sameGroupCount = 0;
+  let transitiveDependentCount = 0;
+  for (const m of orderedDependents) {
+    const isGroupSibling = Boolean(targetGroupId && m.groupId === targetGroupId);
+    if (isGroupSibling) sameGroupCount += 1;
+    else transitiveDependentCount += 1;
+    summaries.push(
+      toEntitySummary(
+        m.mutationId,
+        m.op,
+        isGroupSibling ? "same_group" : "transitive_dependent",
+        m.status,
+        m.groupId ?? null,
+      ),
+    );
+  }
+  const isAtomicGroup = sameGroupCount > 0;
+  const hasDependents = orderedDependents.length > 0;
+  const allowedDependentActions: readonly DiscardDependentAction[] = isAtomicGroup
+    ? ["drop"]
+    : hasDependents
+      ? ["drop", "keep_detached"]
+      : ["drop"];
+
+  return {
+    kind,
+    targetMutationId: target.mutationId,
+    groupId: targetGroupId,
+    isAtomicGroup,
+    hasDependents,
+    affectedMutationIds: summaries.map((s) => s.mutationId),
+    totalCount: summaries.length,
+    sameGroupCount,
+    transitiveDependentCount,
+    entitySummaries: summaries,
+    allowedDependentActions,
+  };
+}
+
+function diffAffectedIds(
+  expected: readonly string[],
+  actual: readonly string[],
+): DiscardPreviewDiff | null {
+  const expectedSet = new Set(expected);
+  const actualSet = new Set(actual);
+  const addedMutationIds = actual.filter((id) => !expectedSet.has(id));
+  const removedMutationIds = expected.filter((id) => !actualSet.has(id));
+  const hasDuplicates = expectedSet.size !== expected.length;
+  if (addedMutationIds.length === 0 && removedMutationIds.length === 0 && !hasDuplicates) {
+    return null;
+  }
+  return {
+    expectedMutationIds: [...expected],
+    actualMutationIds: [...actual],
+    addedMutationIds,
+    removedMutationIds: [...new Set(removedMutationIds)],
+  };
+}
+
+function validateAndResolveDiscardAction(
+  preview: DiscardMutationPreview,
+  options: DiscardMutationOptions | undefined,
+): DiscardDependentAction {
+  if (options?.expectedAffectedIds !== undefined) {
+    const diff = diffAffectedIds(options.expectedAffectedIds, preview.affectedMutationIds);
+    if (diff !== null) {
+      throw new SyncEngineOperationError(
+        "DISCARD_PREVIEW_STALE",
+        `Discard preview for ${preview.targetMutationId} is stale (+${diff.addedMutationIds.length}/-${diff.removedMutationIds.length})`,
+        { latestPreview: preview, diff },
+      );
+    }
+  }
+  if (preview.hasDependents) {
+    if (!options?.dependentAction || options.expectedAffectedIds === undefined) {
+      throw new SyncEngineOperationError(
+        "DISCARD_CONFIRMATION_REQUIRED",
+        `Discarding ${preview.targetMutationId} affects ${preview.totalCount} mutation(s); explicit dependentAction and expectedAffectedIds are required`,
+        { latestPreview: preview },
+      );
+    }
+    if (preview.isAtomicGroup && options.dependentAction === "keep_detached") {
+      throw new SyncEngineOperationError(
+        "ATOMIC_GROUP_CANNOT_DETACH",
+        `Cannot detach atomic group ${preview.groupId ?? preview.targetMutationId}; only dependentAction="drop" is permitted`,
+        { latestPreview: preview },
+      );
+    }
+    return options.dependentAction;
+  }
+  return options?.dependentAction ?? "drop";
+}
+
+export async function previewDiscardDeadLetter(
+  ctx: EngineRuntimeContext,
+  mutationId: string,
+): Promise<DiscardMutationPreview> {
+  const [deadLetters, all] = await Promise.all([
+    ctx.outboxStore.listDeadLetters(),
+    ctx.outboxStore.listMutations(),
+  ]);
+  const target = deadLetters.find((d) => d.mutationId === mutationId);
+  if (!target) {
+    throw new Error(`Dead letter ${mutationId} not found`);
+  }
+  return buildDiscardPreview("dead_letter", { ...target, status: "dead_letter" }, all);
+}
+
+export async function previewDiscardBlockedMutation(
+  ctx: EngineRuntimeContext,
+  mutationId: string,
+): Promise<DiscardMutationPreview> {
+  const all = await ctx.outboxStore.listMutations();
+  const target = all.find((m) => m.mutationId === mutationId && m.status === "blocked_by_dependency");
+  if (!target) {
+    throw new Error(`Blocked mutation ${mutationId} not found`);
+  }
+  return buildDiscardPreview("blocked_mutation", target, all);
+}
+
+export async function exportDeadLetterPayload(
+  ctx: EngineRuntimeContext,
+  mutationId: string,
+): Promise<DeadLetterExportPayload> {
+  const deadLetters = await ctx.outboxStore.listDeadLetters();
+  const target = deadLetters.find((d) => d.mutationId === mutationId);
+  if (!target) {
+    throw new Error(`Dead letter ${mutationId} not found`);
+  }
+  const seen = new WeakSet<object>();
+  return {
+    schemaVersion: 1,
+    exportedAt: ctx.nowIso(),
+    mutationId: target.mutationId,
+    groupId: target.groupId ?? null,
+    partitionKey: target.partitionKey,
+    errorCode: target.errorCode,
+    errorMessage: redactCredentialText(target.errorMessage),
+    failedAt: target.failedAt,
+    retryable: target.retryable,
+    dependsOn: [...target.dependsOn],
+    derivedFromMutationId: target.derivedFromMutationId ?? null,
+    op: sanitizeExportValue(target.op, seen, 0) as SyncMutationOp,
+  };
+}
+
+async function dropAffectedMutationsInTx(
+  tx: {
+    deleteMutation(mutationId: string): Promise<void>;
+    putMutation(record: OutboxMutationRecord): Promise<void>;
+  },
+  targetMutationId: string,
+  candidates: readonly OutboxMutationRecord[],
+  affectedIds: ReadonlySet<string>,
+  nowIso: string,
+  discardedOps: SyncMutationOp[],
+  discardedIdentities: DiscardedMutationIdentity[],
+): Promise<void> {
+  const inFlight = candidates.find(
+    (m) => affectedIds.has(m.mutationId) && m.status === "in_flight",
+  );
+  if (inFlight) {
+    throw new SyncEngineOperationError(
+      "DEPENDENT_MUTATION_IN_FLIGHT",
+      `Cannot drop ${targetMutationId} while dependent mutation ${inFlight.mutationId} is in flight`,
+    );
+  }
+  const deletedIds = new Set<string>([targetMutationId]);
+  for (const m of candidates) {
+    if (!affectedIds.has(m.mutationId)) continue;
+    await tx.deleteMutation(m.mutationId);
+    deletedIds.add(m.mutationId);
+    discardedOps.push(m.op);
+    discardedIdentities.push(toDiscardedIdentity(m.mutationId, m.op));
+  }
+  await stripDeletedMutationRefsInTx(tx, candidates, deletedIds, nowIso);
+}
+
 export async function discardDeadLetter(
   ctx: EngineRuntimeContext,
   mutationId: string,
   options?: DiscardDeadLetterOptions,
-): Promise<void> {
-  const dependentAction = options?.dependentAction ?? "drop";
+): Promise<readonly DiscardedMutationIdentity[]> {
   const discardedOutcome = await ctx.serializeOutboxOp(async () => {
     const deadLetters = await ctx.outboxStore.listDeadLetters();
     const target = deadLetters.find((d) => d.mutationId === mutationId);
@@ -234,28 +579,36 @@ export async function discardDeadLetter(
     const remainingDeadList = deadLetters.filter((d) => d.mutationId !== mutationId);
     const nowIso = ctx.nowIso();
     const discardedOps: SyncMutationOp[] = [target.op];
+    const discardedIdentities: DiscardedMutationIdentity[] = [
+      toDiscardedIdentity(target.mutationId, target.op),
+    ];
 
     await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
-      await tx.deleteDeadLetter(mutationId);
       const all = await tx.getAllMutations();
-      const seedGroups = new Set<string>(target.groupId ? [target.groupId] : []);
-      const affectedIds = collectTransitiveMutationClosure(all, new Set([mutationId]), seedGroups);
+      const latestPreview = buildDiscardPreview(
+        "dead_letter",
+        { ...target, status: "dead_letter" },
+        all,
+      );
+      const dependentAction = validateAndResolveDiscardAction(latestPreview, options);
+      const affectedIds = new Set(latestPreview.affectedMutationIds);
       affectedIds.delete(mutationId);
 
       if (dependentAction === "drop") {
-        const deletedIds = new Set<string>([mutationId]);
-        for (const m of all) {
-          if (!affectedIds.has(m.mutationId)) continue;
-          const isGroupSibling = Boolean(target.groupId && m.groupId === target.groupId);
-          if (m.status === "blocked_by_dependency" || (isGroupSibling && m.status === "pending")) {
-            await tx.deleteMutation(m.mutationId);
-            deletedIds.add(m.mutationId);
-            discardedOps.push(m.op);
-          }
-        }
-        await stripDeletedMutationRefsInTx(tx, all, deletedIds, nowIso);
+        await dropAffectedMutationsInTx(
+          tx,
+          mutationId,
+          all,
+          affectedIds,
+          nowIso,
+          discardedOps,
+          discardedIdentities,
+        );
+        await tx.deleteDeadLetter(mutationId);
         return;
       }
+
+      await tx.deleteDeadLetter(mutationId);
 
       const sanitizedAll = all.map((m) => {
         if (!affectedIds.has(m.mutationId)) return m;
@@ -281,13 +634,28 @@ export async function discardDeadLetter(
         }
       }
     });
-    return { target, discardedOps };
+    const needsChecksumRepair = await scheduleChecksumRepairForDiscardedMutationsInLane(
+      ctx,
+      discardedOps,
+    );
+    return { target, discardedOps, discardedIdentities, needsChecksumRepair };
   });
 
+  let discardedIdentities: readonly DiscardedMutationIdentity[] = [];
   if (discardedOutcome) {
-    await scheduleChecksumRepairForDiscardedMutations(ctx, discardedOutcome.discardedOps);
+    if (
+      discardedOutcome.needsChecksumRepair &&
+      ctx.state.started &&
+      ctx.state.online &&
+      ctx.state.isLeader &&
+      ctx.canHitNetwork()
+    ) {
+      ctx.schedulePushOrPoke();
+    }
+    discardedIdentities = discardedOutcome.discardedIdentities;
   }
   await ctx.refreshState();
+  return discardedIdentities;
 }
 
 export async function listBlockedMutations(
@@ -301,23 +669,21 @@ function collectUpstreamBlockers(
   all: readonly OutboxMutationRecord[],
   deadLetters: readonly DeadLetterRecord[],
   start: OutboxMutationRecord,
-): { readonly hasDeadLetter: boolean; readonly hasConflict: boolean } {
+): { readonly deadLetterBlockerIds: string[]; readonly conflictBlockerIds: string[] } {
   const byId = new Map(all.map((m) => [m.mutationId, m]));
   const deadIds = new Set(deadLetters.map((d) => d.mutationId));
-  const deadGroups = new Set(
-    deadLetters.map((d) => d.groupId).filter((g): g is string => typeof g === "string"),
-  );
-  const conflictGroups = new Set(
-    all
-      .filter((m) => m.status === "conflict" && typeof m.groupId === "string")
-      .map((m) => m.groupId as string),
-  );
-  const hasConflictUpstream = Boolean(
-    start.groupId && conflictGroups.has(start.groupId),
-  );
-  const hasDeadUpstream = Boolean(start.groupId && deadGroups.has(start.groupId));
-  let hasConflict = hasConflictUpstream;
-  let hasDeadLetter = hasDeadUpstream;
+  const deadBlockerIds = new Set<string>();
+  const conflictBlockerIds = new Set<string>();
+  if (start.groupId) {
+    for (const dl of deadLetters) {
+      if (dl.groupId === start.groupId) deadBlockerIds.add(dl.mutationId);
+    }
+    for (const m of all) {
+      if (m.status === "conflict" && m.groupId === start.groupId) {
+        conflictBlockerIds.add(m.mutationId);
+      }
+    }
+  }
 
   const visited = new Set<string>([start.mutationId]);
   const queue: string[] = [...start.dependsOn];
@@ -326,14 +692,45 @@ function collectUpstreamBlockers(
     const depId = queue.pop();
     if (!depId || visited.has(depId)) continue;
     visited.add(depId);
-    if (deadIds.has(depId)) hasDeadLetter = true;
+    if (deadIds.has(depId)) deadBlockerIds.add(depId);
     const dep = byId.get(depId);
     if (!dep) continue;
-    if (dep.status === "conflict") hasConflict = true;
+    if (dep.status === "conflict") conflictBlockerIds.add(dep.mutationId);
     for (const parentId of dep.dependsOn) queue.push(parentId);
     if (dep.derivedFromMutationId) queue.push(dep.derivedFromMutationId);
   }
-  return { hasDeadLetter, hasConflict };
+  return {
+    deadLetterBlockerIds: [...deadBlockerIds].sort(),
+    conflictBlockerIds: [...conflictBlockerIds].sort(),
+  };
+}
+
+export async function listBlockedMutationDetails(
+  ctx: EngineRuntimeContext,
+): Promise<BlockedMutationDetail[]> {
+  const [all, deadLetters] = await Promise.all([
+    ctx.outboxStore.listMutations(),
+    ctx.outboxStore.listDeadLetters(),
+  ]);
+  const blocked = sortRecordsDeterministic(
+    all.filter((m) => m.status === "blocked_by_dependency"),
+  );
+  return blocked.map((mutation) => {
+    const { deadLetterBlockerIds, conflictBlockerIds } = collectUpstreamBlockers(
+      all,
+      deadLetters,
+      mutation,
+    );
+    const canRetryDirectly =
+      deadLetterBlockerIds.length === 0 && conflictBlockerIds.length === 0;
+    return {
+      mutation,
+      deadLetterBlockerIds,
+      conflictBlockerIds,
+      canRetryDirectly,
+      allowedActions: canRetryDirectly ? ["retry", "discard"] : ["discard"],
+    };
+  });
 }
 
 export async function retryBlockedMutation(
@@ -350,7 +747,7 @@ export async function retryBlockedMutation(
         throw new Error(`Blocked mutation ${mutationId} not found`);
       }
       const upstream = collectUpstreamBlockers(all, deadLetters, target);
-      if (upstream.hasDeadLetter || upstream.hasConflict) {
+      if (upstream.deadLetterBlockerIds.length > 0 || upstream.conflictBlockerIds.length > 0) {
         throw new Error(
           `Blocked mutation ${mutationId} still depends on an unresolved upstream conflict or dead letter`,
         );
@@ -397,46 +794,86 @@ export async function retryBlockedMutation(
 export async function discardBlockedMutation(
   ctx: EngineRuntimeContext,
   mutationId: string,
-): Promise<void> {
+  options?: DiscardBlockedMutationOptions,
+): Promise<readonly DiscardedMutationIdentity[]> {
   const discarded = await ctx.serializeOutboxOp(async () => {
     const deadLetters = await ctx.outboxStore.listDeadLetters();
     const nowIso = ctx.nowIso();
-    return ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+    const txRes = await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const target = all.find((m) => m.mutationId === mutationId);
       if (!target || target.status !== "blocked_by_dependency") {
         return null;
       }
-      const seedGroups = new Set<string>(target.groupId ? [target.groupId] : []);
-      const affectedIds = collectTransitiveMutationClosure(
-        all,
-        new Set([mutationId]),
-        seedGroups,
-      );
+      const latestPreview = buildDiscardPreview("blocked_mutation", target, all);
+      const dependentAction = validateAndResolveDiscardAction(latestPreview, options);
+      const affectedIds = new Set(latestPreview.affectedMutationIds);
       affectedIds.delete(mutationId);
 
-      await tx.deleteMutation(mutationId);
       const survivors = all.filter((entry) => entry.mutationId !== mutationId);
-      const stillBlocked = computeStillBlockedIds(survivors, deadLetters, affectedIds, {
-        ignoreDiscardedConflictForCandidates: true,
-      });
-
-      const deletedIds = new Set<string>([mutationId]);
       const discardedOps: SyncMutationOp[] = [target.op];
-      for (const m of survivors) {
-        if (!affectedIds.has(m.mutationId) || m.status !== "blocked_by_dependency") continue;
-        if (!stillBlocked.has(m.mutationId)) {
-          await tx.deleteMutation(m.mutationId);
-          deletedIds.add(m.mutationId);
-          discardedOps.push(m.op);
+      const discardedIdentities: DiscardedMutationIdentity[] = [
+        toDiscardedIdentity(target.mutationId, target.op),
+      ];
+      if (dependentAction === "drop") {
+        await dropAffectedMutationsInTx(
+          tx,
+          mutationId,
+          survivors,
+          affectedIds,
+          nowIso,
+          discardedOps,
+          discardedIdentities,
+        );
+        await tx.deleteMutation(mutationId);
+      } else {
+        await tx.deleteMutation(mutationId);
+        const sanitizedSurvivors = survivors.map((m) => {
+          if (!affectedIds.has(m.mutationId)) return m;
+          return {
+            ...m,
+            dependsOn: m.dependsOn.filter((dep) => dep !== mutationId),
+            ...(m.derivedFromMutationId === mutationId ? { derivedFromMutationId: null } : {}),
+          };
+        });
+        const stillBlocked = computeStillBlockedIds(sanitizedSurvivors, deadLetters, affectedIds, {
+          ignoreDiscardedConflictForCandidates: true,
+        });
+        for (const m of sanitizedSurvivors) {
+          if (!affectedIds.has(m.mutationId) || m.status !== "blocked_by_dependency") continue;
+          if (stillBlocked.has(m.mutationId)) {
+            await tx.putMutation({ ...m, updatedAt: nowIso });
+          } else {
+            await tx.putMutation({
+              ...m,
+              status: "pending",
+              lastErrorCode: null,
+              lastErrorMessage: null,
+              updatedAt: nowIso,
+            });
+          }
         }
       }
-      await stripDeletedMutationRefsInTx(tx, survivors, deletedIds, nowIso);
-      return { target, discardedOps };
+      return { target, discardedOps, discardedIdentities };
     });
+    if (!txRes) return null;
+    const needsChecksumRepair = await scheduleChecksumRepairForDiscardedMutationsInLane(
+      ctx,
+      txRes.discardedOps,
+    );
+    return { ...txRes, needsChecksumRepair };
   });
+  let discardedIdentities: readonly DiscardedMutationIdentity[] = [];
   if (discarded) {
-    await scheduleChecksumRepairForDiscardedMutations(ctx, discarded.discardedOps);
+    if (
+      discarded.needsChecksumRepair &&
+      ctx.state.started &&
+      ctx.state.online &&
+      ctx.state.isLeader &&
+      ctx.canHitNetwork()
+    ) {
+      ctx.schedulePushOrPoke();
+    }
     await ctx.recordDiagnostic(
       "info",
       "push",
@@ -448,8 +885,10 @@ export async function discardBlockedMutation(
             : discarded.target.op.entityId,
       },
     );
+    discardedIdentities = discarded.discardedIdentities;
   }
   await ctx.refreshState();
+  return discardedIdentities;
 }
 
 export async function rollbackMergeReview(

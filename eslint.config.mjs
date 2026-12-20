@@ -35,6 +35,21 @@ const THIRD_PARTY_MODULES = [
   "!bun:*",
 ];
 
+const MOBILE_RESTRICTED_IMPORTS = [
+  {
+    name: "@inkade/sdk",
+    importNames: ["ObjectReplicaController"],
+    allowTypeImports: true,
+    message:
+      "Mobile production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
+  },
+  {
+    name: "expo-router",
+    importNames: ["router"],
+    message: "Use useRouter() from the mounted navigation tree. Activity recreation can detach the global router.",
+  },
+];
+
 export default [
   {
     ignores: [
@@ -55,9 +70,13 @@ export default [
   },
   {
     files: ["**/*.{ts,tsx,mts,cts,js,mjs,cjs}"],
+    linterOptions: {
+      reportUnusedDisableDirectives: "error",
+    },
     rules: {
       "no-eval": "error",
       "no-implied-eval": "error",
+      eqeqeq: ["error", "always", { null: "ignore" }],
     },
   },
   ...tseslint.configs.recommendedTypeChecked.map((cfg) => ({
@@ -660,15 +679,7 @@ export default [
       "@typescript-eslint/no-restricted-imports": [
         "error",
         {
-          paths: [
-            {
-              name: "@inkade/sdk",
-              importNames: ["ObjectReplicaController"],
-              allowTypeImports: true,
-              message:
-                "Mobile production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
-            },
-          ],
+          paths: MOBILE_RESTRICTED_IMPORTS,
         },
       ],
     },
@@ -680,15 +691,7 @@ export default [
       "@typescript-eslint/no-restricted-imports": [
         "error",
         {
-          paths: [
-            {
-              name: "@inkade/sdk",
-              importNames: ["ObjectReplicaController"],
-              allowTypeImports: true,
-              message:
-                "Mobile production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
-            },
-          ],
+          paths: MOBILE_RESTRICTED_IMPORTS,
           patterns: [
             {
               group: [

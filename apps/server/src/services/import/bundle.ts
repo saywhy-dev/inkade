@@ -6,14 +6,17 @@ import { parseNotionBundle } from "./parsers/notion.ts";
 import { parseObsidianBundle } from "./parsers/obsidian.ts";
 import { parseReadwiseBundle } from "./parsers/readwise.ts";
 import { isStandaloneBlobEntry } from "./standalone-object-zip.ts";
-import type { ParsedImportBundle } from "./types.ts";
+import type { ParsedImportBundle, ZipEntryFile } from "./types.ts";
 
 /**
  * Single entry point of the parse stage: turns a preview/commit payload into one
  * `ParsedImportBundle` regardless of format. The commit stage never looks at raw payload bytes.
  */
-export function parseImportBundle(input: ImportPreviewInput): ParsedImportBundle {
-  const entries = collectPayloadEntries(input).filter(
+export function parseImportBundle(
+  input: ImportPreviewInput,
+  preExtractedEntries?: readonly ZipEntryFile[],
+): ParsedImportBundle {
+  const entries = (preExtractedEntries ?? collectPayloadEntries(input)).filter(
     (entry) => !isStandaloneBlobEntry(entry.path),
   );
   const defaultTags = input.defaultTags ?? [];

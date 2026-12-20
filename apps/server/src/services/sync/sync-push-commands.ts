@@ -1,8 +1,11 @@
 import {
+  asDocumentId,
+  formatDocumentMarkdownBudgetError,
   InkadeError,
+  mergeMarkdownSafely,
   resolveSyncOpMetadata,
   sha256Hex,
-  asDocumentId,
+  validateDocumentContentMarkdownBudget,
   type DocumentId,
   type SyncMutationEnvelope,
   type SyncMutationOp,
@@ -26,6 +29,9 @@ import {
 import { handleEntitySyncOp } from "./sync-push-entities.ts";
 import { handleOpenObjectSyncOp } from "./sync-push-open-objects.ts";
 import type {
+  PreparedDailyRedirectMarkdown,
+  PreparedParsedMarkdown,
+  PreparedSyncMergeMarkdown,
   SyncEntityOp,
   SyncOpHandledResult,
   SyncOpenObjectOp,
@@ -38,12 +44,21 @@ import {
   type PendingClientAlias,
   type SyncGroupPrepareContext,
 } from "./sync-push-inline-refs.ts";
+import {
+  preflightStagedDocumentOp,
+  recordPendingDocumentLifecycleState,
+  recordPendingDocumentPatchState,
+  recordPendingDocumentUpsertState,
+} from "./sync-push-staged-auth.ts";
+import { resolvePrincipalActorKey } from "../scope-guard.ts";
 import type { PreparedInlineBlobRefs } from "../inline-blob-refs.ts";
+import type { SyncBlobGenerationReceipt, SyncBlobKey } from "./types.ts";
 
-/** One Sync V2 Push mutation reduced to its wire result plus whether it wrote anything. */
+/** Post-commit effects stay local to this execution, never in the wire result or replay ledger. */
 export interface SyncPushMutationOutcome {
   readonly result: SyncPushMutationResult;
   readonly mutated: boolean;
+  readonly consumedBlobReceipt?: SyncBlobGenerationReceipt;
 }
 
 /** Position of a mutation inside an atomic `groupId` batch. */
@@ -81,6 +96,7 @@ export interface SyncMutationCommandPrepared {
   readonly stagedBody: PreparedStagedBody;
   readonly inlineRefs: ReadonlyMap<string, PreparedInlineBlobRefs>;
   readonly preparedOp: SyncMutationOp;
+  readonly parsedMarkdown?: PreparedParsedMarkdown | undefined;
 }
 
 /** Narrow port the command needs from `SyncPushService`; keeps the ledger helpers private. */
@@ -130,6 +146,7 @@ function dispatchOperation(
       aliasKey,
       op as SyncDocumentOp,
       stagedBody,
+      execCtx,
     );
   }
   if (serverGroup === "outline") {
@@ -222,47 +239,286 @@ function remapPreparedInlineRefs(
   return copied ?? inlineRefs;
 }
 
+type StagedDocumentOp =
+  | Extract<SyncMutationOp, { op: "object.upsert"; entityType: "document" }>
+  | Extract<SyncMutationOp, { op: "prose.patch" }>;
+
+function extractStagedDocumentOp(
+  op: SyncMutationOp,
+): { readonly op: StagedDocumentOp; readonly rawSha256: string | undefined } | null {
+  if (op.op === "object.upsert" && op.entityType === "document") {
+    return { op, rawSha256: op.payload.contentBlobSha256 };
+  }
+  if (op.op === "prose.patch") {
+    return { op, rawSha256: op.contentBlobSha256 };
+  }
+  return null;
+}
+
+async function resolveInlineBodyOverflow(
+  runtime: SyncPushCommandRuntime,
+  principal: Principal,
+  input: SyncMutationCommandInput,
+  stagedOp: StagedDocumentOp,
+  inlineCheck: Exclude<ReturnType<typeof validateDocumentContentMarkdownBudget>, { readonly ok: true }>,
+): Promise<PreparedStagedBody> {
+  const preflight = await preflightStagedDocumentOp(
+    runtime.deps.kernel,
+    principal,
+    stagedOp,
+    input.groupContext,
+  );
+  if (preflight.kind === "ignored") return { kind: "ignored" };
+  const resultBody: PreparedStagedBody =
+    preflight.kind === "denied"
+      ? { kind: "denied", errorCode: preflight.errorCode, message: preflight.message }
+      : { kind: "body_too_large", message: formatDocumentMarkdownBudgetError(inlineCheck) };
+  if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+    await recordPendingDocumentUpsertState(
+      runtime.deps.kernel,
+      principal,
+      stagedOp,
+      preflight,
+      resultBody,
+      input.groupContext,
+    );
+  } else if (stagedOp.op === "prose.patch" && input.groupContext !== undefined) {
+    input.groupContext.pendingDocumentTargets.set(stagedOp.documentId, { kind: "uncertain" });
+  }
+  return resultBody;
+}
+
 async function resolvePreparedStagedBody(
   runtime: SyncPushCommandRuntime,
   principal: Principal,
   input: SyncMutationCommandInput,
   op: SyncMutationOp,
 ): Promise<PreparedStagedBody> {
-  const sha256 =
-    op.op === "object.upsert" && op.entityType === "document"
-      ? op.payload.contentBlobSha256
-      : op.op === "prose.patch"
-        ? op.contentBlobSha256
-        : undefined;
-  if (!sha256) return NO_PREPARED_STAGED_BODY;
+  const extracted = extractStagedDocumentOp(op);
+  if (!extracted) return NO_PREPARED_STAGED_BODY;
+  const stagedOp = extracted.op;
+  const rawSha256 = extracted.rawSha256;
+  if (!rawSha256) {
+    const inlineMarkdown =
+      stagedOp.op === "object.upsert"
+        ? stagedOp.payload.contentMarkdown
+        : stagedOp.contentMarkdown;
+    const inlineCheck =
+      inlineMarkdown !== undefined
+        ? validateDocumentContentMarkdownBudget(inlineMarkdown)
+        : null;
+    if (inlineCheck !== null && !inlineCheck.ok) {
+      return resolveInlineBodyOverflow(runtime, principal, input, stagedOp, inlineCheck);
+    }
+    if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+      const preflight = await preflightStagedDocumentOp(
+        runtime.deps.kernel,
+        principal,
+        stagedOp,
+        input.groupContext,
+      );
+      await recordPendingDocumentUpsertState(
+        runtime.deps.kernel,
+        principal,
+        stagedOp,
+        preflight,
+        NO_PREPARED_STAGED_BODY,
+        input.groupContext,
+      );
+    }
+    return NO_PREPARED_STAGED_BODY;
+  }
 
-  const replay =
-    input.replay !== undefined
-      ? input.replay
-      : await runtime.loadReplayResult(
-          principal.workspaceId,
-          input.idempotencyClientKey,
-          input.envelope.mutationId,
-        );
-  if (replay !== null) return { kind: "preflight_replayed" };
+  // Sync V3 accepts case-insensitive hex at ingress; normalize once before key construction and checks.
+  const sha256 = rawSha256.toLowerCase();
+
+  // Authorize target scope/visibility/trash/collision before any staged blob read.
+  const preflight = await preflightStagedDocumentOp(
+    runtime.deps.kernel,
+    principal,
+    stagedOp,
+    input.groupContext,
+  );
+  if (preflight.kind === "denied") {
+    const denied: PreparedStagedBody = {
+      kind: "denied",
+      errorCode: preflight.errorCode,
+      message: preflight.message,
+    };
+    if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+      await recordPendingDocumentUpsertState(
+        runtime.deps.kernel,
+        principal,
+        stagedOp,
+        preflight,
+        denied,
+        input.groupContext,
+      );
+    } else if (stagedOp.op === "prose.patch" && input.groupContext !== undefined) {
+      input.groupContext.pendingDocumentTargets.set(stagedOp.documentId, { kind: "uncertain" });
+    }
+    return denied;
+  }
+  if (preflight.kind === "ignored") {
+    return { kind: "ignored" };
+  }
 
   const budget = input.preparedBytesBudget;
+  let resultBody: PreparedStagedBody;
   if (budget !== undefined && budget.totalBytes >= budget.maxBytes) {
-    return { kind: "budget_exceeded", sha256, maxBytes: budget.maxBytes };
+    resultBody = { kind: "budget_exceeded", sha256, maxBytes: budget.maxBytes };
+  } else {
+    const key: SyncBlobKey = Object.freeze({
+      workspaceId: principal.workspaceId,
+      actorKey: resolvePrincipalActorKey(principal),
+      sha256,
+    });
+    const readResult = runtime.deps.blobReader
+      ? await runtime.deps.blobReader.readAssembledUtf8(key)
+      : null;
+    if (readResult === null) {
+      resultBody = { kind: "missing", sha256 };
+    } else {
+      const byteLength = Buffer.byteLength(readResult.markdown, "utf8");
+      const exceedsBudget =
+        budget !== undefined && budget.totalBytes + byteLength > budget.maxBytes;
+      // Every actual staged read spends group preparation budget — including corrupt, over-domain,
+      // and first-overflowing reads — so subsequent group members stop performing staged I/O.
+      if (budget !== undefined) budget.totalBytes += byteLength;
+      if (exceedsBudget) {
+        resultBody = { kind: "budget_exceeded", sha256, maxBytes: budget.maxBytes };
+      } else if (sha256Hex(readResult.markdown) !== sha256) {
+        resultBody = { kind: "hash_mismatch", sha256 };
+      } else {
+        const bodyBudget = validateDocumentContentMarkdownBudget(readResult.markdown);
+        if (!bodyBudget.ok) {
+          resultBody = {
+            kind: "body_too_large",
+            sha256,
+            message: formatDocumentMarkdownBudgetError(bodyBudget),
+          };
+        } else {
+          resultBody = {
+            kind: "resolved",
+            sha256,
+            markdown: readResult.markdown,
+            byteLength,
+            receipt: readResult.receipt,
+            consumed: false,
+          };
+        }
+      }
+    }
   }
-  const assembled = runtime.deps.blobReader
-    ? await runtime.deps.blobReader.readAssembledUtf8(principal.workspaceId, sha256)
-    : null;
-  if (assembled === null) return { kind: "missing", sha256 };
-  const byteLength = Buffer.byteLength(assembled, "utf8");
-  if (budget !== undefined && budget.totalBytes + byteLength > budget.maxBytes) {
-    return { kind: "budget_exceeded", sha256, maxBytes: budget.maxBytes };
+
+  if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+    await recordPendingDocumentUpsertState(
+      runtime.deps.kernel,
+      principal,
+      stagedOp,
+      preflight,
+      resultBody,
+      input.groupContext,
+    );
   }
-  if (sha256Hex(assembled).toLowerCase() !== sha256.toLowerCase()) {
-    return { kind: "hash_mismatch", sha256 };
+  return resultBody;
+}
+
+async function prepareDailyRedirectMarkdown(
+  kernel: SyncPushServiceDeps["kernel"],
+  largeDocWorker: NonNullable<SyncPushServiceDeps["largeDocWorker"]>,
+  workspaceId: WorkspaceId,
+  op: Extract<SyncMutationOp, { op: "object.upsert"; entityType: "document" }>,
+  incomingContent: string,
+): Promise<PreparedDailyRedirectMarkdown | undefined> {
+  const dailyDate = op.payload.dailyDate;
+  if (!dailyDate || incomingContent.trim().length === 0) return undefined;
+  const existingDailyId = await kernel.proseTree.findActiveDailyDocumentId(workspaceId, dailyDate);
+  if (!existingDailyId || existingDailyId === op.entityId) return undefined;
+  const canonicalDoc = await kernel.proseTree.getDocumentById(workspaceId, existingDailyId);
+  if (!canonicalDoc || canonicalDoc.kind === "outline") return undefined;
+  if (canonicalDoc.contentMarkdown.includes(incomingContent)) return undefined;
+  const nextArticleContent =
+    canonicalDoc.contentMarkdown.trim().length > 0
+      ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
+      : incomingContent;
+  const parsedNext = await largeDocWorker.parseDocument(nextArticleContent);
+  return {
+    canonicalDocumentId: canonicalDoc.id,
+    baseVersion: canonicalDoc.version,
+    nextArticleContent,
+    parsedNext,
+  };
+}
+
+async function prepareMergeMarkdown(
+  kernel: SyncPushServiceDeps["kernel"],
+  largeDocWorker: NonNullable<SyncPushServiceDeps["largeDocWorker"]>,
+  workspaceId: WorkspaceId,
+  op: Extract<SyncMutationOp, { op: "prose.patch" }>,
+  localMarkdown: string,
+): Promise<PreparedSyncMergeMarkdown | undefined> {
+  const serverDoc = await kernel.proseTree.getDocumentById(workspaceId, op.documentId);
+  if (!serverDoc || serverDoc.trashedAt !== null || serverDoc.kind === "outline") return undefined;
+  if (serverDoc.version === op.baseVersion || serverDoc.version < op.baseVersion) return undefined;
+  const ancestor = await kernel.proseTree.getRevision(serverDoc.id, op.baseVersion);
+  if (!ancestor) return undefined;
+  const baseContentSha256 = op.baseContentSha256.toLowerCase();
+  if (sha256Hex(ancestor.contentMarkdown).toLowerCase() !== baseContentSha256) return undefined;
+  const serverContentSha256 = sha256Hex(serverDoc.contentMarkdown).toLowerCase();
+  const mergeRes = mergeMarkdownSafely(
+    ancestor.contentMarkdown,
+    localMarkdown,
+    serverDoc.contentMarkdown,
+  );
+  const parsedMerged =
+    mergeRes.status === "merged" && mergeRes.mergedMarkdown !== localMarkdown
+      ? await largeDocWorker.parseDocument(mergeRes.mergedMarkdown)
+      : undefined;
+  return {
+    documentId: serverDoc.id,
+    baseVersion: op.baseVersion,
+    baseContentSha256,
+    serverVersion: serverDoc.version,
+    serverContentSha256,
+    mergeRes,
+    parsedMerged,
+  };
+}
+
+async function prepareSyncDocumentMarkdown(
+  kernel: SyncPushServiceDeps["kernel"],
+  workspaceId: WorkspaceId,
+  largeDocWorker: SyncPushServiceDeps["largeDocWorker"],
+  op: SyncMutationOp,
+  stagedBody: PreparedStagedBody,
+): Promise<PreparedParsedMarkdown | undefined> {
+  if (!largeDocWorker) return undefined;
+  const isDocUpsert = op.op === "object.upsert" && op.entityType === "document";
+  const isProsePatch = op.op === "prose.patch";
+  if (!isDocUpsert && !isProsePatch) return undefined;
+  let markdown: string | undefined;
+  if (stagedBody.kind === "resolved") {
+    markdown = stagedBody.markdown;
+  } else if (stagedBody.kind === "none") {
+    markdown = op.op === "object.upsert" ? op.payload.contentMarkdown : op.contentMarkdown;
   }
-  if (budget !== undefined) budget.totalBytes += byteLength;
-  return { kind: "resolved", sha256, markdown: assembled, byteLength };
+  if (typeof markdown !== "string" || markdown.length === 0) return undefined;
+  const parsed = await largeDocWorker.parseDocument(markdown);
+  const dailyRedirect =
+    op.op === "object.upsert"
+      ? await prepareDailyRedirectMarkdown(kernel, largeDocWorker, workspaceId, op, markdown)
+      : undefined;
+  const mergePreview =
+    op.op === "prose.patch"
+      ? await prepareMergeMarkdown(kernel, largeDocWorker, workspaceId, op, markdown)
+      : undefined;
+  return {
+    markdown,
+    parsed,
+    ...(dailyRedirect !== undefined ? { dailyRedirect } : {}),
+    ...(mergePreview !== undefined ? { mergePreview } : {}),
+  };
 }
 
 export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
@@ -283,6 +539,23 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
           "Sync Push staged-body preparation must run outside the write lock",
         );
       }
+      // Short-circuit replayed members before projecting any pending aliases, lifecycle, metadata,
+      // inline refs, or staged blob reads in mixed groups; commit still rechecks the ledger.
+      const replay =
+        input.replay !== undefined
+          ? input.replay
+          : await runtime.loadReplayResult(
+              principal.workspaceId,
+              input.idempotencyClientKey,
+              input.envelope.mutationId,
+            );
+      if (replay !== null) {
+        return {
+          stagedBody: { kind: "preflight_replayed" },
+          inlineRefs: new Map(),
+          preparedOp: input.envelope.op,
+        };
+      }
       // Normalize persisted & pending group aliases before preparing staged bodies & inline blob refs.
       const rewrittenOp = await runtime.rewriteWithCurrentAliases(
         principal.workspaceId,
@@ -291,14 +564,41 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         input.groupContext?.pendingAliases,
       );
       const stagedBody = await resolvePreparedStagedBody(runtime, principal, input, rewrittenOp);
-      if (stagedBody.kind === "preflight_replayed") {
+      if (stagedBody.kind === "denied" || stagedBody.kind === "body_too_large") {
         return { stagedBody, inlineRefs: new Map(), preparedOp: rewrittenOp };
+      }
+      if (input.groupContext !== undefined) {
+        if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "document") {
+          await recordPendingDocumentPatchState(
+            runtime.deps.kernel,
+            principal,
+            rewrittenOp,
+            input.groupContext,
+          );
+        } else if (
+          rewrittenOp.op === "object.lifecycle" &&
+          rewrittenOp.entityType === "document"
+        ) {
+          await recordPendingDocumentLifecycleState(
+            runtime.deps.kernel,
+            principal,
+            rewrittenOp,
+            input.groupContext,
+          );
+        }
       }
       const inlineRefs = await prepareSyncInlineRefs(runtime.deps, principal, rewrittenOp, {
         ...(stagedBody.kind === "resolved" ? { stagedMarkdown: stagedBody.markdown } : {}),
         ...(input.groupContext !== undefined ? { groupContext: input.groupContext } : {}),
       });
-      return { stagedBody, inlineRefs, preparedOp: rewrittenOp };
+      const parsedMarkdown = await prepareSyncDocumentMarkdown(
+        kernel,
+        principal.workspaceId,
+        runtime.deps.largeDocWorker,
+        rewrittenOp,
+        stagedBody,
+      );
+      return { stagedBody, inlineRefs, preparedOp: rewrittenOp, parsedMarkdown };
     },
     commit: async ({ kernel, principal, input, prepared, execCtx }) => {
       // Never trust a preflight miss: a concurrent duplicate may have committed after `prepare`.
@@ -328,6 +628,9 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
             {
               ...runtime.deps,
               preparedInlineRefs: inlineRefs,
+              ...(prepared.parsedMarkdown !== undefined
+                ? { preparedParsedMarkdown: prepared.parsedMarkdown }
+                : {}),
               clientAliasKey: input.aliasKey,
               ...(input.isDailyRedirectSuperseded !== undefined
                 ? { isDailyRedirectSuperseded: input.isDailyRedirectSuperseded }
@@ -378,6 +681,11 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         if (documentId !== null) {
           execCtx.postCommit?.enqueueDocumentIndex(principal.workspaceId, documentId);
         }
+      }
+      const body = prepared.stagedBody;
+      if (body.kind === "resolved" && body.consumed &&
+          (result.status === "applied" || result.status === "merged" || result.status === "redirected")) {
+        return { result, mutated: handled.mutated, consumedBlobReceipt: body.receipt };
       }
       return { result, mutated: handled.mutated };
     },

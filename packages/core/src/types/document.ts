@@ -84,6 +84,7 @@ export interface DocumentSummaryBase {
   readonly unreadAgentUpdate: boolean;
   readonly lastEditedByType: ActorType;
   readonly trashedAt: string | null;
+  readonly trashGeneration?: string | undefined;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -264,11 +265,15 @@ const safeSourceUrlSchema = z.string().url().refine(isSafeExternalUrl, {
   message: "sourceUrl must use http:// or https://",
 });
 
-/**
- * Hard request-bound for document Markdown. Larger payloads belong in the chunked sync blob API
- * (`/api/v1/sync/blobs`) so the ordinary JSON write path cannot buffer/parse unbounded content.
- */
-export const DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH = 2 * 1024 * 1024;
+import {
+  DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
+  DOCUMENT_CONTENT_MARKDOWN_MAX_UTF8_BYTES,
+} from "../sync/budgets.ts";
+
+export {
+  DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
+  DOCUMENT_CONTENT_MARKDOWN_MAX_UTF8_BYTES,
+};
 
 export const createDocumentInputSchema = z.object({
   spaceId: spaceIdSchema,

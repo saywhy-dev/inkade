@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { zipSync } from "fflate";
 import { InkadeError } from "@inkade/core";
 import { ImportService } from "../services/import-service.ts";
+import { extractZipEntries } from "../services/import/payload.ts";
 import { decodeDocxArchive } from "./docx/index.ts";
 import { isSafeArchiveEntryPath, safeUnzipEntries } from "./safe-unzip.ts";
 
@@ -240,6 +241,147 @@ describe("safeUnzipEntries: pre-inflate & streaming admission control", () => {
     expect(safeUnzipEntries(zipSync({}), LIMITS)).toEqual([]);
   });
 
+  test("rejects aggregate ratio bombs, forged zero-compressed huge headers, and nested ZIP inflation bombs", () => {
+    // 400 x 64 KiB all-zero entries bypass per-entry ratio exemption (each === 64 KiB)
+    // but trigger the archive-wide aggregate compression ratio guard.
+    const multiZeroEntries: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 400; i += 1) {
+      multiZeroEntries[`zero-${i}.bin`] = new Uint8Array(64 * 1024);
+    }
+    const multiZeroBomb = zipSync(multiZeroEntries, { level: 6 });
+    expect(
+      captureSyncError(() => safeUnzipEntries(multiZeroBomb, LIMITS)).message,
+    ).toMatch(/aggregate compression ratio/i);
+
+    // Forged header: declaredCompressed = 0 with declaredOriginal > maxEntryBytes
+    const smallStored = zipSync({ "tiny.bin": new Uint8Array([0x41]) }, { level: 0 });
+    const zeroCompressedHuge = smallStored.slice();
+    const view = new DataView(
+      zeroCompressedHuge.buffer,
+      zeroCompressedHuge.byteOffset,
+      zeroCompressedHuge.byteLength,
+    );
+    view.setUint32(18, 0, true);
+    view.setUint32(22, 60 * 1024 * 1024, true);
+    for (let i = 0; i + 4 <= zeroCompressedHuge.byteLength; i += 1) {
+      if (view.getUint32(i, true) === 0x02014b50) {
+        view.setUint32(i + 20, 0, true);
+        view.setUint32(i + 24, 60 * 1024 * 1024, true);
+        break;
+      }
+    }
+    expect(
+      captureSyncError(() => safeUnzipEntries(zeroCompressedHuge, LIMITS)).message,
+    ).toMatch(/per-entry limit|declared uncompressed size/i);
+
+    // Cumulative declared total bytes exceeds maxTotalBytes across multiple entries
+    const multiDeclared = zipSync({
+      "a.bin": new Uint8Array(800).fill(0x41),
+      "b.bin": new Uint8Array(800).fill(0x42),
+    });
+    expect(
+      captureSyncError(() =>
+        safeUnzipEntries(multiDeclared, {
+          maxEntries: 10,
+          maxEntryBytes: 1024,
+          maxTotalBytes: 1024,
+        }),
+      ).message,
+    ).toMatch(/declared uncompressed size exceeds/i);
+
+    // Exact multi-entry totalBytes boundary passes (512 + 512 === 1024)
+    const exactMulti = zipSync({
+      "a.bin": new Uint8Array(512).fill(0x41),
+      "b.bin": new Uint8Array(512).fill(0x42),
+    });
+    expect(
+      safeUnzipEntries(exactMulti, {
+        maxEntries: 10,
+        maxEntryBytes: 1024,
+        maxTotalBytes: 1024,
+      }),
+    ).toHaveLength(2);
+
+    // Streaming aggregate ratio bomb: zero out declaredOriginal on every 64 KiB zero entry
+    // so only the real-byte aggregate compression ratio check can stop it.
+    const streamingZeroEntries: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 40; i += 1) {
+      streamingZeroEntries[`sz-${i}.bin`] = new Uint8Array(64 * 1024);
+    }
+    const streamingZeroZip = zipSync(streamingZeroEntries, { level: 6 }).slice();
+    const sView = new DataView(
+      streamingZeroZip.buffer,
+      streamingZeroZip.byteOffset,
+      streamingZeroZip.byteLength,
+    );
+    for (let i = 0; i + 4 <= streamingZeroZip.byteLength; i += 1) {
+      const sig = sView.getUint32(i, true);
+      if (sig === 0x04034b50) sView.setUint32(i + 22, 0, true);
+      else if (sig === 0x02014b50) sView.setUint32(i + 24, 0, true);
+    }
+    expect(
+      captureSyncError(() => safeUnzipEntries(streamingZeroZip, LIMITS)).message,
+    ).toMatch(/aggregate compression ratio/i);
+
+    // Multi-level nested archive ratio bomb (total expanded bytes vs initial outer archive bytes)
+    const innerZero = zipSync({ "z.bin": new Uint8Array(64 * 1024) }, { level: 6 });
+    const outerNested: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 20; i += 1) {
+      outerNested[`inner-${i}.zip`] = innerZero;
+    }
+    const nestedZip = zipSync(outerNested, { level: 0 });
+    expect(
+      captureSyncError(() =>
+        extractZipEntries(nestedZip, { expandNestedZips: true, maxCompressionRatio: 100 }),
+      ).message,
+    ).toMatch(/compression ratio/i);
+
+    // Exact streaming aggregate compression ratio boundary (80_000 === 40_000 * 2) passes;
+    // padding the EOCD comment makes compressedBytes exactly half of uncompressed bytes.
+    const base80k = zipSync({ "ratio.bin": new Uint8Array(80_000) }, { level: 6 });
+    const paddedLen = 40_000;
+    const commentLen = paddedLen - base80k.byteLength;
+    const exactStreamZip = new Uint8Array(paddedLen);
+    exactStreamZip.set(base80k, 0);
+    const eView = new DataView(exactStreamZip.buffer);
+    for (let i = 0; i + 4 <= base80k.byteLength; i += 1) {
+      const sig = eView.getUint32(i, true);
+      if (sig === 0x04034b50) eView.setUint32(i + 22, 0, true);
+      else if (sig === 0x02014b50) eView.setUint32(i + 24, 0, true);
+    }
+    eView.setUint16(base80k.byteLength - 22 + 20, commentLen, true);
+    const exactStreamOut = safeUnzipEntries(exactStreamZip, {
+      maxEntries: 5,
+      maxTotalBytes: 128 * 1024,
+      maxCompressionRatio: 2,
+    });
+    expect(exactStreamOut[0]?.bytes.byteLength).toBe(80_000);
+
+    // Duplicate entry paths preserve extraction order under stable comparator tie-breaking (0)
+    const enc = new TextEncoder();
+    const dupBase = zipSync(
+      {
+        "dup1.md": enc.encode("first"),
+        "dup2.md": enc.encode("second"),
+      },
+      { level: 0 },
+    ).slice();
+    const needle1 = enc.encode("dup1.md");
+    const needle2 = enc.encode("dup2.md");
+    const sameName = enc.encode("dup0.md");
+    for (let i = 0; i + 7 <= dupBase.byteLength; i += 1) {
+      let m1 = true;
+      let m2 = true;
+      for (let j = 0; j < 7; j += 1) {
+        if (dupBase[i + j] !== needle1[j]) m1 = false;
+        if (dupBase[i + j] !== needle2[j]) m2 = false;
+      }
+      if (m1 || m2) dupBase.set(sameName, i);
+    }
+    const dupEntries = safeUnzipEntries(dupBase, LIMITS);
+    expect(dupEntries.map((e) => new TextDecoder().decode(e.bytes))).toEqual(["first", "second"]);
+  });
+
   test("reports corrupt deflate streams as VALIDATION_ERROR", () => {
     const corrupt = zipSync({ "a.md": new TextEncoder().encode("# a".repeat(500)) });
     for (let i = 40; i < 120 && i < corrupt.byteLength; i++) corrupt[i] = 0xff;
@@ -311,7 +453,7 @@ describe("safeUnzipEntries: adoption by the shared decompression call sites", ()
       });
 
     for (const [bomb, expectedPattern] of [
-      [zeroBomb, /uncompressed|per-entry limit/i],
+      [zeroBomb, /uncompressed|per-entry limit|maximum compression ratio/i],
       [forgedHeaderBomb, /impossible compression ratio|declared uncompressed size/i],
       [plausibleHeaderBomb, /inflated past its declared uncompressed size/i],
     ] as const) {

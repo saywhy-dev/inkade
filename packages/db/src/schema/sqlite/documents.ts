@@ -341,6 +341,7 @@ export const documents = sqliteTable(
       .default(false),
     lastEditedByType: text("last_edited_by_type", { enum: ACTOR_TYPES }).notNull().default("human"),
     trashedAt: text("trashed_at"),
+    trashGeneration: text("trash_generation"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

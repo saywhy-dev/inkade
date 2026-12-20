@@ -1,5 +1,6 @@
 import {
   resolveDocumentDisplayTitle,
+  trashGenerationSchema,
   type DocumentId,
   type DocumentKind,
   type DocumentSummary,
@@ -9,11 +10,14 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
+  readPendingDocumentLifecycleIds,
   updateInfiniteTrashedDocumentsCache,
   useDeleteDocumentMutation,
   useInfiniteInkadeDocuments,
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
+  usePendingDocumentLifecycle,
+  useSyncEngineState,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { LegendList } from "@legendapp/list/react-native";
@@ -39,6 +43,66 @@ import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData, resolveSpaceColor } from "../../theme/tokens.ts";
 import { buildDocumentMetaSignals, filterAndSortLibraryDocuments } from "./library-helpers.ts";
+
+interface MobileTrashDeleteTarget {
+  readonly doc: DocumentSummary;
+  readonly trashGeneration: string;
+  readonly title: string;
+}
+
+function toMobileTrashDeleteTarget(
+  doc: DocumentSummary,
+  untitledFallback: string,
+): MobileTrashDeleteTarget | null {
+  if (!doc.trashedAt) return null;
+  const parsedGeneration = trashGenerationSchema.safeParse(doc.trashGeneration);
+  if (!parsedGeneration.success) return null;
+  return {
+    doc,
+    trashGeneration: parsedGeneration.data,
+    title: resolveDocumentDisplayTitle(doc, untitledFallback),
+  };
+}
+
+async function runHardDeleteLocalCleanup(params: {
+  readonly documentId: DocumentId;
+  readonly replicaStore: {
+    deleteByRoot(entityType: "document", id: DocumentId): Promise<unknown>;
+  } | null | undefined;
+  readonly refetchTrash: () => Promise<unknown>;
+}): Promise<unknown> {
+  const errors: unknown[] = [];
+  if (params.replicaStore) {
+    try {
+      await params.replicaStore.deleteByRoot("document", params.documentId);
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+  try {
+    const stores = await getActiveMobileSyncStores();
+    if (stores.replicaStore !== params.replicaStore) {
+      try {
+        await stores.replicaStore.deleteByRoot("document", params.documentId);
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+    try {
+      await stores.searchIndex.removeDocuments([params.documentId]);
+    } catch (err) {
+      errors.push(err);
+    }
+  } catch (err) {
+    errors.push(err);
+  }
+  try {
+    await params.refetchTrash();
+  } catch (err) {
+    errors.push(err);
+  }
+  return errors.length > 0 ? errors[0] : null;
+}
 
 interface TrashDocumentRowProps {
   readonly doc: DocumentSummary;
@@ -186,11 +250,28 @@ function useTrashRestoreUndo(options: {
   }, []);
 
   const syncAndRefetchTrash = useCallback(async () => {
+    const errors: unknown[] = [];
     if (isOnline && syncCtx?.engine) {
-      await syncCtx.engine.syncNow().catch(() => undefined);
+      try {
+        await syncCtx.engine.syncNow();
+      } catch (err) {
+        errors.push(err);
+      }
     }
-    await refetchTrash().catch(() => undefined);
-  }, [isOnline, refetchTrash, syncCtx?.engine]);
+    try {
+      await refetchTrash();
+    } catch (err) {
+      errors.push(err);
+    }
+    if (errors.length > 0 && mountedRef.current) {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({
+        message: formatErrorMessage(errors[0], t, "trash.restoreFailed"),
+        tone: "error",
+        haptic: "none",
+      });
+    }
+  }, [hapticsEnabled, isOnline, refetchTrash, showToast, syncCtx?.engine, t]);
 
   const restoreDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
@@ -218,8 +299,10 @@ function useTrashRestoreUndo(options: {
             tone: "success",
             haptic: "none",
             onUndo: () => {
+              const { trashGeneration: _discarded, ...rest } = doc;
+              void _discarded;
               const trashedDoc: DocumentSummary = {
-                ...doc,
+                ...rest,
                 trashedAt: doc.trashedAt ?? new Date().toISOString(),
               };
               updateInfiniteTrashedDocumentsCache(queryClient, trashedDoc, "prepend");
@@ -240,10 +323,16 @@ function useTrashRestoreUndo(options: {
                 .mutateAsync({ documentId: doc.id, action: "trash" })
                 .then(() => syncAndRefetchTrash())
                 .catch((err) => {
+                  updateInfiniteTrashedDocumentsCache(queryClient, trashedDoc, "remove");
                   if (mountedRef.current) {
                     setOptimisticTrashedDocs((prev) => {
                       const next = new Map(prev);
                       next.delete(doc.id);
+                      return next;
+                    });
+                    setOptimisticRestoredIds((prev) => {
+                      const next = new Set(prev);
+                      next.add(doc.id);
                       return next;
                     });
                   }
@@ -287,7 +376,8 @@ export function LibraryTrashList({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const [refreshing, setRefreshing] = useState(false);
-  const [pendingHardDeleteDoc, setPendingHardDeleteDoc] = useState<DocumentSummary | null>(null);
+  const [pendingHardDeleteTarget, setPendingHardDeleteTarget] =
+    useState<MobileTrashDeleteTarget | null>(null);
   const [hardDeleting, setHardDeleting] = useState(false);
   const [hardDeleteError, setHardDeleteError] = useState<string | null>(null);
 
@@ -295,6 +385,19 @@ export function LibraryTrashList({
 
   const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
+  const syncState = useSyncEngineState();
+  const pendingLifecycle = usePendingDocumentLifecycle();
+  const hasEngineWithoutOutbox = Boolean(syncCtx?.engine && !syncCtx.outboxStore);
+  let engineOnline = true;
+  if (syncCtx?.engine) {
+    engineOnline = syncState ? syncState.online : syncCtx.engine.getState().online;
+  }
+  const hardDeleteReady =
+    pendingLifecycle.isLoaded &&
+    pendingLifecycle.error === null &&
+    !hasEngineWithoutOutbox &&
+    isOnline &&
+    engineOnline;
   const trashQuery = useInfiniteInkadeDocuments(
     { trashedOnly: true, ...(spaceId ? { spaceId } : {}) },
     { enabled: isConnected },
@@ -318,17 +421,21 @@ export function LibraryTrashList({
   const mergedTrashCandidates = useMemo(() => {
     const byId = new Map<DocumentId, DocumentSummary>();
     for (const doc of trashQuery.documents) {
-      if (!optimisticRestoredIds.has(doc.id)) {
+      if (!optimisticRestoredIds.has(doc.id) && !pendingLifecycle.pendingRestoreIds.has(doc.id)) {
         byId.set(doc.id, doc);
       }
     }
     for (const [docId, doc] of optimisticTrashedDocs) {
-      if (!optimisticRestoredIds.has(docId) && !byId.has(docId)) {
+      if (
+        !optimisticRestoredIds.has(docId) &&
+        !pendingLifecycle.pendingRestoreIds.has(docId) &&
+        !byId.has(docId)
+      ) {
         byId.set(docId, doc);
       }
     }
     return [...byId.values()];
-  }, [optimisticRestoredIds, optimisticTrashedDocs, trashQuery.documents]);
+  }, [optimisticRestoredIds, optimisticTrashedDocs, pendingLifecycle.pendingRestoreIds, trashQuery.documents]);
 
   const docs = useMemo(
     () =>
@@ -354,31 +461,55 @@ export function LibraryTrashList({
   );
 
   const handleConfirmHardDelete = useCallback(async () => {
-    if (!pendingHardDeleteDoc || hardDeleting) return;
-    if (!writeAccess.canHardDeleteInSpace(pendingHardDeleteDoc.spaceId)) return;
-    const targetDoc = pendingHardDeleteDoc;
+    if (!pendingHardDeleteTarget || hardDeleting) return;
+    const target = pendingHardDeleteTarget;
+    if (!writeAccess.canHardDeleteInSpace(target.doc.spaceId)) return;
+    if (!isOnline || (syncCtx?.engine && !syncCtx.engine.getState().online)) {
+      const msg = t("trash.offlineUnavailable");
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      setHardDeleteError(msg);
+      showToast({ message: msg, tone: "error" });
+      return;
+    }
+    if (syncCtx?.engine && !syncCtx.outboxStore) {
+      const msg = t("trash.hardDeleteFailed");
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      setHardDeleteError(msg);
+      showToast({ message: msg, tone: "error" });
+      return;
+    }
     setHardDeleting(true);
     setHardDeleteError(null);
     try {
-      await deleteDocMutation.mutateAsync({ documentId: targetDoc.id, hard: true });
-      updateInfiniteTrashedDocumentsCache(queryClient, targetDoc, "remove");
-      queryClient.removeQueries({ queryKey: inkadeQueryKeys.document(targetDoc.id) });
-      if (syncCtx?.replicaStore) {
-        await syncCtx.replicaStore.deleteByRoot("document", targetDoc.id).catch(() => undefined);
+      if (syncCtx?.outboxStore) {
+        const latest = await readPendingDocumentLifecycleIds(syncCtx.outboxStore);
+        if (latest.pendingRestoreIds.has(target.doc.id)) {
+          throw new Error(t("trash.hardDeleteFailed"));
+        }
       }
-      await getActiveMobileSyncStores()
-        .then(async (stores) => {
-          if (stores.replicaStore !== syncCtx?.replicaStore) {
-            await stores.replicaStore.deleteByRoot("document", targetDoc.id).catch(() => undefined);
-          }
-          await stores.searchIndex.removeDocuments([targetDoc.id]).catch(() => undefined);
-        })
-        .catch(() => undefined);
-      await trashQuery.refetch().catch(() => undefined);
+      await deleteDocMutation.mutateAsync({
+        documentId: target.doc.id,
+        hard: true,
+        expectedTrashGeneration: target.trashGeneration,
+      });
+      updateInfiniteTrashedDocumentsCache(queryClient, target.doc, "remove");
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.document(target.doc.id) });
+      const cleanupError = await runHardDeleteLocalCleanup({
+        documentId: target.doc.id,
+        replicaStore: syncCtx?.replicaStore,
+        refetchTrash: trashQuery.refetch,
+      });
+      if (cleanupError !== null) {
+        const msg = formatErrorMessage(cleanupError, t, "trash.hardDeleteFailed");
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        setHardDeleteError(msg);
+        showToast({ message: msg, tone: "error", haptic: "none" });
+        return;
+      }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("trash.hardDeletedToast"), tone: "success", haptic: "none" });
       setHardDeleteError(null);
-      setPendingHardDeleteDoc(null);
+      setPendingHardDeleteTarget(null);
     } catch (err) {
       const msg = formatErrorMessage(err, t, "trash.hardDeleteFailed");
       void triggerOutcomeHaptic(hapticsEnabled, "error");
@@ -391,9 +522,12 @@ export function LibraryTrashList({
     deleteDocMutation,
     hapticsEnabled,
     hardDeleting,
-    pendingHardDeleteDoc,
+    isOnline,
+    pendingHardDeleteTarget,
     queryClient,
     showToast,
+    syncCtx?.engine,
+    syncCtx?.outboxStore,
     syncCtx?.replicaStore,
     t,
     trashQuery,
@@ -402,7 +536,12 @@ export function LibraryTrashList({
 
   const renderTrashRow = useCallback(
     ({ item: doc }: { readonly item: DocumentSummary }) => {
-      const rowCanHardDelete = writeAccess.canHardDeleteInSpace(doc.spaceId);
+      const deleteTarget = toMobileTrashDeleteTarget(doc, t("document.untitledPlaceholder"));
+      const rowCanHardDelete =
+        writeAccess.canHardDeleteInSpace(doc.spaceId) &&
+        hardDeleteReady &&
+        deleteTarget !== null &&
+        !pendingLifecycle.pendingRestoreIds.has(doc.id);
       return (
         <TrashDocumentRow
           doc={doc}
@@ -412,15 +551,30 @@ export function LibraryTrashList({
           allowHardDelete={rowCanHardDelete}
           onRestore={handleRestorePress}
           onRequestHardDelete={(target) => {
-            if (writeAccess.canHardDeleteInSpace(target.spaceId)) {
+            const snapshot = toMobileTrashDeleteTarget(target, t("document.untitledPlaceholder"));
+            if (
+              snapshot &&
+              hardDeleteReady &&
+              !pendingLifecycle.pendingRestoreIds.has(snapshot.doc.id) &&
+              writeAccess.canHardDeleteInSpace(snapshot.doc.spaceId)
+            ) {
               setHardDeleteError(null);
-              setPendingHardDeleteDoc(target);
+              setPendingHardDeleteTarget(snapshot);
             }
           }}
         />
       );
     },
-    [handleRestorePress, i18n.language, kindLabels, spaceById, writeAccess],
+    [
+      handleRestorePress,
+      hardDeleteReady,
+      i18n.language,
+      kindLabels,
+      pendingLifecycle.pendingRestoreIds,
+      spaceById,
+      t,
+      writeAccess,
+    ],
   );
 
   const trashListExtraData = useMemo(
@@ -428,9 +582,10 @@ export function LibraryTrashList({
       themeKey: buildThemeListExtraData(theme),
       permission: writeAccess.permission,
       canHardDeleteGlobal: writeAccess.canHardDelete,
+      hardDeleteReady,
       isOnline,
     }),
-    [isOnline, theme, writeAccess.canHardDelete, writeAccess.permission],
+    [hardDeleteReady, isOnline, theme, writeAccess.canHardDelete, writeAccess.permission],
   );
 
   if (trashQuery.isPending && docs.length === 0) return <MobileEmptyState variant="loading" />;
@@ -438,9 +593,7 @@ export function LibraryTrashList({
     return <MobileEmptyState variant="error" onAction={() => void trashQuery.refetch()} />;
   }
 
-  const pendingTitle = pendingHardDeleteDoc
-    ? resolveDocumentDisplayTitle(pendingHardDeleteDoc, t("document.untitledPlaceholder"))
-    : "";
+  const pendingTitle = pendingHardDeleteTarget ? pendingHardDeleteTarget.title : "";
   const hasAnyHardDeletableDoc = docs.some((doc) => writeAccess.canHardDeleteInSpace(doc.spaceId));
 
   return (
@@ -481,7 +634,7 @@ export function LibraryTrashList({
       />
 
       <ConfirmActionSheet
-        visible={pendingHardDeleteDoc !== null}
+        visible={pendingHardDeleteTarget !== null}
         policyId="document.hard_delete"
         title={t("trash.hardDeleteConfirmTitle", { title: pendingTitle })}
         description={t("trash.hardDeleteConfirmDesc")}
@@ -495,7 +648,7 @@ export function LibraryTrashList({
         onClose={() => {
           if (!hardDeleting) {
             setHardDeleteError(null);
-            setPendingHardDeleteDoc(null);
+            setPendingHardDeleteTarget(null);
           }
         }}
       />

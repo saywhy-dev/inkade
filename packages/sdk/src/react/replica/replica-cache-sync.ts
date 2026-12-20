@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import {
   asEntityAttachmentId,
   asSpaceId,
@@ -29,8 +29,9 @@ import {
   type ReadReplicaEntityCommentsFilter,
   type ReadReplicaEntityLinksParams,
 } from "./replica-readers.ts";
-import { hasBootstrappedReplica } from "./replica-reader-primitives.ts";
-import { readReplicaTask, readReplicaTasks, readReplicaTaskSubtasks } from "./replica-tasks.ts";
+import { hasBootstrappedReplica, isStoredTaskRecord } from "./replica-reader-primitives.ts";
+import { isInfiniteTaskData, isPaginatedTaskData } from "./task-cache-snapshot.ts";
+import { readReplicaTask, readReplicaTaskPage, readReplicaTasks, type ReplicaTaskPage } from "./replica-tasks.ts";
 import {
   buildProjectedCalendarTasks,
   resolveCalendarOverviewTarget,
@@ -42,7 +43,7 @@ const DEFAULT_COMMENT_PAGE_SIZE = 100;
 
 export interface CacheSyncSetOptions {
   readonly updatedAt?: number | undefined;
-  /** Online background hydration skips error/unsettled queries so authoritative HTTP errors are never masked. */
+  /** Online background hydration must not mask HTTP errors or regress a newer task result. */
   readonly skipUnsettled?: boolean | undefined;
   /** Delta hydration restricts reads/writes strictly to queries with active observers (`type: "active"`). */
   readonly activeOnly?: boolean | undefined;
@@ -50,6 +51,8 @@ export interface CacheSyncSetOptions {
   readonly targetTaskIds?: ReadonlySet<string> | undefined;
   /** Deleted task IDs whose cached `task(id)` queries should be pruned cleanly. */
   readonly deletedTaskIds?: ReadonlySet<string> | undefined;
+  /** Task IDs undergoing authoritative rollback/replacement even at equal or lower version. */
+  readonly replaceTaskIds?: ReadonlySet<string> | undefined;
   /** When `true` (e.g., space/doc/project delete or reset), verify active `task(id)` caches exist. */
   readonly removeMissingTasks?: boolean | undefined;
 }
@@ -65,11 +68,87 @@ function toSetDataOptions(opts?: CacheSyncSetOptions): { readonly updatedAt: num
   return opts?.updatedAt !== undefined ? { updatedAt: opts.updatedAt } : undefined;
 }
 
+// A coalesced local delta can arrive after a newer HTTP refetch. The replica still owns
+// membership and order: compare only rows present on both sides, never reinsert missing IDs.
+function taskRowForHydration(
+  incoming: TaskRecord,
+  cached: unknown,
+  options: CacheSyncSetOptions | undefined,
+): TaskRecord {
+  if (
+    !options?.skipUnsettled ||
+    options.removeMissingTasks ||
+    options.deletedTaskIds?.has(incoming.id) ||
+    options.replaceTaskIds?.has(incoming.id)
+  ) {
+    return incoming;
+  }
+  if (
+    isStoredTaskRecord(cached) &&
+    cached.id === incoming.id &&
+    cached.workspaceId === incoming.workspaceId &&
+    cached.spaceId === incoming.spaceId &&
+    cached.version > incoming.version
+  ) return cached;
+  return incoming;
+}
+
+function indexCachedTasks(cached: unknown, options: CacheSyncSetOptions | undefined) {
+  if (!options?.skipUnsettled || options.removeMissingTasks) return null;
+  const byId = new Map<TaskId, TaskRecord>();
+  function collect(rows: readonly unknown[]) {
+    for (const row of rows) {
+      if (isStoredTaskRecord(row)) byId.set(row.id, row);
+    }
+  }
+  if (Array.isArray(cached)) collect(cached);
+  if (isInfiniteTaskData(cached)) {
+    for (const page of cached.pages) {
+      if (isPaginatedTaskData(page)) collect(page.tasks);
+    }
+  }
+  return byId;
+}
+
+function taskListForHydration(
+  incoming: readonly TaskRecord[],
+  byId: ReadonlyMap<TaskId, TaskRecord> | null,
+  options: CacheSyncSetOptions | undefined,
+): readonly TaskRecord[] {
+  if (!byId || byId.size === 0) return incoming;
+  return incoming.map((row) => taskRowForHydration(row, byId.get(row.id), options));
+}
+
+// Before bootstrap a point delta says nothing about siblings fetched over HTTP.
+// Change only its named rows in this parent query, including moves out of the parent.
+function subtasksForHydration(
+  parentTaskId: TaskId,
+  page: ReplicaTaskPage | null,
+  existing: unknown,
+  options: CacheSyncSetOptions | undefined,
+): readonly TaskRecord[] {
+  const cached = indexCachedTasks(existing, options);
+  const projected = taskListForHydration(page?.tasks ?? [], cached, options);
+  const changed = options?.targetTaskIds;
+  if (page?.complete || !cached || !changed || options?.deletedTaskIds?.size) return projected;
+  const updates = new Map(projected.filter((row) => changed.has(row.id)).map((row) => [row.id, row]));
+  const result: TaskRecord[] = [];
+  for (const row of cached.values()) {
+    const next = changed.has(row.id) ? updates.get(row.id) : row;
+    if (next?.parentTaskId === parentTaskId) result.push(next);
+    updates.delete(row.id);
+  }
+  return result.concat([...updates.values()]);
+}
+
 function buildTaskInfinitePagesData(
   allTasks: readonly TaskRecord[],
   filter: ListTasksParams,
   existingData: unknown,
+  options: CacheSyncSetOptions | undefined,
 ): { readonly pages: readonly PaginatedTaskListResponse[]; readonly pageParams: readonly number[] } {
+  // Only reconcile materialized pages, not the entire unpaginated replica result.
+  const cached = indexCachedTasks(existingData, options);
   const defaultLimit =
     typeof filter.limit === "number" && filter.limit > 0 ? filter.limit : DEFAULT_TASK_PAGE_SIZE;
   const existingPages: readonly unknown[] | null =
@@ -82,7 +161,7 @@ function buildTaskInfinitePagesData(
       : null;
 
   if (!existingPages || existingPages.length <= 1) {
-    const slice = allTasks.slice(0, defaultLimit);
+    const slice = taskListForHydration(allTasks.slice(0, defaultLimit), cached, options);
     return {
       pages: [{ tasks: slice, total: allTasks.length, hasMore: slice.length < allTasks.length }],
       pageParams: [0],
@@ -99,7 +178,7 @@ function buildTaskInfinitePagesData(
       Array.isArray(rawTasks) && rawTasks.length > 0 ? rawTasks.length : defaultLimit;
     const rawParam = existingParams?.[i];
     const offset = typeof rawParam === "number" && rawParam >= 0 ? rawParam : cursor;
-    const slice = allTasks.slice(offset, offset + pageLen);
+    const slice = taskListForHydration(allTasks.slice(offset, offset + pageLen), cached, options);
     cursor = offset + slice.length;
     pages.push({
       tasks: slice,
@@ -117,13 +196,10 @@ async function syncCalendarEventCachesFromReplica(
   queryClient: QueryClient,
   replicaStore: LocalReplicaStore,
   readUnpaginated: (filter: ListTasksParams) => Promise<TaskRecord[] | null>,
-  options: CacheSyncSetOptions | undefined,
+  queries: readonly Query[],
+  isCurrent: (query: Query) => boolean,
   setOpts: { readonly updatedAt: number } | undefined,
 ): Promise<void> {
-  const queryType = options?.activeOnly ? "active" : "all";
-  const queries = queryClient
-    .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.calendarEventsPrefix(), type: queryType });
   if (queries.length === 0) return;
 
   const meta = await replicaStore.getMeta();
@@ -133,7 +209,7 @@ async function syncCalendarEventCachesFromReplica(
     : new Set((await replicaStore.listEntities("task")).map((entity) => entity.entityId));
 
   for (const q of queries) {
-    if (shouldSkipSyncTarget(q, options)) continue;
+    if (!isCurrent(q)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || (!isPlainRecord(key[2]) && key[2] !== undefined)) continue;
     if (Array.isArray(q.state.data)) continue;
@@ -156,6 +232,7 @@ async function syncCalendarEventCachesFromReplica(
       ...(typeof filter.projectId === "string" ? { projectId: filter.projectId as ProjectId } : {}),
       includeCompleted: filter.includeCompleted !== false,
     });
+    if (!isCurrent(q)) continue;
     if (replicaTasks === null) {
       invalidateQueryKeyPreservingActiveFetchMore(queryClient, key);
       continue;
@@ -210,51 +287,54 @@ export async function syncTaskCachesFromReplica(
     return pending;
   };
 
-  const queryType = options?.activeOnly ? "active" : "all";
-  const taskListQueries = queryClient
-    .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.tasksPrefix(), type: queryType });
-  for (const q of taskListQueries) {
-    if (shouldSkipSyncTarget(q, options)) continue;
+  // Capture every target before the first store read. A cleared session can reuse a key
+  // but not the Query instance; never publish the old replica into a replacement.
+  const cache = queryClient.getQueryCache();
+  const targets = (queryKey: readonly unknown[]) =>
+    cache.findAll({ queryKey, type: options?.activeOnly ? "active" : "all" });
+  const isCurrent = (q: Query) => cache.get(q.queryHash) === q &&
+    (!options?.activeOnly || q.isActive()) && !shouldSkipSyncTarget(q, options);
+  const lists = targets(inkadeQueryKeys.tasksPrefix());
+  const children = targets(inkadeQueryKeys.taskSubtasksPrefix());
+  const details = targets(inkadeQueryKeys.taskPrefix());
+  const calendars = targets(inkadeQueryKeys.calendarEventsPrefix());
+  for (const q of lists) {
+    if (!isCurrent(q)) continue;
     const key = q.queryKey;
-    if (key.length === 3 && (isPlainRecord(key[2]) || key[2] === undefined)) {
-      const filter = (key[2] ?? {}) as ListTasksParams;
+    // Both task key factories always supply an object, including the unfiltered list.
+    if (!isPlainRecord(key[2])) continue;
+    const filter: ListTasksParams = key[2];
+    if (key.length === 3) {
       const tasks = await readReplicaTasks(replicaStore, filter);
-      if (tasks !== null) {
-        queryClient.setQueryData(key, tasks, setOpts);
+      if (tasks !== null && isCurrent(q)) {
+        const cached = indexCachedTasks(q.state.data, options);
+        queryClient.setQueryData(key, taskListForHydration(tasks, cached, options), setOpts);
       }
       continue;
     }
-    if (
-      key.length === 4 &&
-      key[3] === "infinite" &&
-      (isPlainRecord(key[2]) || key[2] === undefined)
-    ) {
-      const filter = (key[2] ?? {}) as ListTasksParams;
+    if (key.length === 4 && key[3] === "infinite") {
       const allTasks = await readUnpaginated(filter);
-      if (allTasks !== null) {
-        const nextPages = buildTaskInfinitePagesData(allTasks, filter, q.state.data);
+      if (allTasks !== null && isCurrent(q)) {
+        const nextPages = buildTaskInfinitePagesData(allTasks, filter, q.state.data, options);
         queryClient.setQueryData(key, nextPages, setOpts);
       }
     }
   }
 
-  for (const q of queryClient
-    .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.taskSubtasksPrefix(), type: queryType })) {
-    if (shouldSkipSyncTarget(q, options)) continue;
+  for (const q of children) {
+    if (!isCurrent(q)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || typeof key[2] !== "string" || !key[2] || key[2].startsWith("__")) {
       continue;
     }
-    const subtasks = await readReplicaTaskSubtasks(replicaStore, key[2] as TaskId);
-    queryClient.setQueryData(key, subtasks, setOpts);
+    const parentTaskId = key[2] as TaskId;
+    const page = await readReplicaTaskPage(replicaStore, { parentTaskId, includeCompleted: true });
+    if (!isCurrent(q)) continue;
+    queryClient.setQueryData(key, subtasksForHydration(parentTaskId, page, q.state.data, options), setOpts);
   }
 
-  for (const q of queryClient
-    .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.taskPrefix(), type: queryType })) {
-    if (shouldSkipSyncTarget(q, options)) continue;
+  for (const q of details) {
+    if (!isCurrent(q)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || typeof key[2] !== "string" || !key[2]) continue;
     const taskId = key[2] as TaskId;
@@ -267,8 +347,9 @@ export async function syncTaskCachesFromReplica(
       continue;
     }
     const task = await readReplicaTask(replicaStore, taskId);
+    if (!isCurrent(q)) continue;
     if (task !== null) {
-      queryClient.setQueryData(key, task, setOpts);
+      queryClient.setQueryData(key, taskRowForHydration(task, q.state.data, options), setOpts);
     } else if (options?.removeMissingTasks || options?.deletedTaskIds?.has(taskId)) {
       queryClient.removeQueries({ queryKey: key, exact: true });
     }
@@ -278,7 +359,8 @@ export async function syncTaskCachesFromReplica(
     queryClient,
     replicaStore,
     readUnpaginated,
-    options,
+    calendars,
+    isCurrent,
     setOpts,
   );
 }

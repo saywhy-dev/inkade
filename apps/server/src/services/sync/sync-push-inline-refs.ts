@@ -1,9 +1,12 @@
 import {
   asDocumentId,
   isPlainRecord,
+  type ContentTrustTier,
   type CustomEntityType,
+  type DocumentKind,
   type OpenEntityType,
   type Space,
+  type SpaceId,
   type SyncMutationOp,
   type WorkspaceId,
 } from "@inkade/core";
@@ -62,10 +65,23 @@ export interface PendingCommentState {
   readonly bodyMarkdown: string;
 }
 
+export type PendingDocumentTargetState =
+  | {
+      readonly kind: "present";
+      readonly spaceId: SpaceId;
+      readonly tags: readonly string[];
+      readonly trustTier?: ContentTrustTier | undefined;
+      readonly docKind: DocumentKind;
+      readonly trashed: boolean;
+    }
+  | { readonly kind: "deleted" }
+  | { readonly kind: "uncertain" };
+
 export interface SyncGroupPrepareContext {
   readonly pendingAliases: Map<string, PendingClientAlias>;
   readonly pendingDailyDocIdByDate: Map<string, string>;
   readonly pendingDocuments: Map<string, string | null>;
+  readonly pendingDocumentTargets: Map<string, PendingDocumentTargetState>;
   readonly pendingOutlineNodes: Map<string, PendingOutlineNodeState | null>;
   readonly pendingTasks: Map<string, string | null>;
   readonly pendingComments: Map<string, PendingCommentState | null>;
@@ -77,6 +93,7 @@ export function createSyncGroupPrepareContext(): SyncGroupPrepareContext {
     pendingAliases: new Map(),
     pendingDailyDocIdByDate: new Map(),
     pendingDocuments: new Map(),
+    pendingDocumentTargets: new Map(),
     pendingOutlineNodes: new Map(),
     pendingTasks: new Map(),
     pendingComments: new Map(),

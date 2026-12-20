@@ -6,6 +6,7 @@ import {
   chunkDocumentContent,
   chunkEntityContent,
   isSystemInternalDocument,
+  type ChunkEntityInput,
   type ContentTrustTier,
   type DocumentKind,
   type DocumentRecord,
@@ -36,35 +37,33 @@ export interface EntityHydrationPayload {
   readonly pdfPages?: readonly { readonly page: number; readonly text: string }[] | undefined;
 }
 
-export function buildEntityChunkDrafts(payload: EntityHydrationPayload): readonly EntityChunkDraft[] {
-  const { target } = payload;
-  if (target.entityType === "document") {
-    return chunkDocumentContent({
-      entityType: "document",
-      entityId: target.entityId,
-      scopeRootType: payload.scopeRoot.entityType,
-      scopeRootId: payload.scopeRoot.entityId,
-      trustTier: payload.trustTier,
-      title: payload.title,
-      kind: payload.kind ?? "article",
-      contentMarkdown: payload.contentMarkdown,
-      contentText: payload.contentText,
-      tags: payload.tags,
-      outlineNodes: payload.outlineNodes,
-      pdfPages: payload.pdfPages,
-    });
-  }
-  return chunkEntityContent({
-    entityType: target.entityType,
-    entityId: target.entityId,
+export function toChunkEntityInput(payload: EntityHydrationPayload): ChunkEntityInput {
+  return {
+    entityType: payload.target.entityType,
+    entityId: payload.target.entityId,
     scopeRootType: payload.scopeRoot.entityType,
     scopeRootId: payload.scopeRoot.entityId,
     trustTier: payload.trustTier,
     title: payload.title,
+    ...(payload.target.entityType === "document" ? { kind: payload.kind ?? "article" } : {}),
     contentMarkdown: payload.contentMarkdown,
     contentText: payload.contentText,
     tags: payload.tags,
-  });
+    ...(payload.target.entityType === "document"
+      ? { outlineNodes: payload.outlineNodes, pdfPages: payload.pdfPages }
+      : {}),
+  };
+}
+
+export function buildEntityChunkDrafts(payload: EntityHydrationPayload): readonly EntityChunkDraft[] {
+  const { target } = payload;
+  if (target.entityType === "document") {
+    return chunkDocumentContent({
+      ...toChunkEntityInput(payload),
+      kind: payload.kind ?? "article",
+    });
+  }
+  return chunkEntityContent(toChunkEntityInput(payload));
 }
 
 export async function buildDocumentHydrationPayload(

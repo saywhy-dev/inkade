@@ -248,6 +248,7 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     });
 
     const dailyDocId = asDocumentId("doc_daily_20261207");
+    const dailyNodeId = asOutlineNodeId("nod_daily_offline_1");
     const dailyNowIso = "2026-12-07T01:00:00.000Z";
     await enqueueWithCompaction(stores.outboxStore, {
       clientId: "cli_native_capture",
@@ -257,7 +258,7 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
         op: "daily.append",
         entityId: "daily:2026-12-07",
         date: "2026-12-07",
-        nodeId: asOutlineNodeId("nod_daily_offline_1"),
+        nodeId: dailyNodeId,
         input: { contentMarkdown: "Verify offline Daily entry indexing #offline", checked: false },
       },
     });
@@ -281,8 +282,8 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
           title: "2026-12-07",
           slug: "daily-2026-12-07",
           dailyDate: "2026-12-07",
-          contentMarkdown: "- Verify offline Daily entry indexing #offline",
-          contentText: "Verify offline Daily entry indexing #offline",
+          contentMarkdown: "",
+          contentText: "",
           excerpt: "Verify offline Daily entry indexing #offline",
           tags: [],
           version: 1,
@@ -292,6 +293,24 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
           trashedAt: null,
           createdAt: dailyNowIso,
           updatedAt: dailyNowIso,
+        },
+      },
+      {
+        key: `outline_node:${dailyNodeId}`,
+        entityType: "outline_node",
+        entityId: dailyNodeId,
+        spaceId: asSpaceId("spc_daily"),
+        scopeRootType: "document",
+        scopeRootId: dailyDocId,
+        syncSeq: 0,
+        version: 1,
+        updatedAt: dailyNowIso,
+        data: {
+          id: dailyNodeId,
+          documentId: dailyDocId,
+          orderKey: "a0",
+          contentText: "Verify offline Daily entry indexing #offline",
+          deletedAt: null,
         },
       },
     ]);

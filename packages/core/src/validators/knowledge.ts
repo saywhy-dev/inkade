@@ -1,5 +1,6 @@
 // Domain Slice A server-only Zod validators.
 import { z } from "zod";
+import { InkadeError } from "../errors.ts";
 import {
   attachmentIdSchema,
   documentIdSchema,
@@ -7,6 +8,14 @@ import {
   projectIdSchema,
   spaceIdSchema,
 } from "../ids.ts";
+import {
+  assertDocumentContentMarkdownBudget,
+  DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
+} from "../sync/budgets.ts";
+import {
+  OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
+  OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH,
+} from "../types/outline.ts";
 import { emptyStringToUndefined, normalizedTagSchema } from "../normalizers.ts";
 import {
   createObjectInputSchema,
@@ -33,9 +42,136 @@ import {
   controlledSourceMetaRecordSchema,
 } from "./capture-source.ts";
 import {
+  batchTriageDocumentsInputSchema,
   createDocumentInputSchema as baseCreateDocumentInputSchema,
+  ingestClipUrlInputSchema,
+  patchDocumentSectionInputSchema as basePatchDocumentSectionInputSchema,
+  scaffoldDocumentInputSchema as baseScaffoldDocumentInputSchema,
+  scaffoldSectionInputSchema as baseScaffoldSectionInputSchema,
   updateDocumentInputSchema as baseUpdateDocumentInputSchema,
 } from "../types/document.ts";
+
+export const DOCUMENT_TITLE_MAX_LENGTH = 300;
+export const DOCUMENT_TAGS_MAX_COUNT = 200;
+export const DOCUMENT_TAG_MAX_LENGTH = 120;
+export const DOCUMENT_TRIAGE_NOTE_MAX_LENGTH = 10_000;
+export { OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH };
+export const TASK_TITLE_MAX_LENGTH = 1000;
+export const TASK_DESCRIPTION_MARKDOWN_MAX_LENGTH = 200_000;
+export const TASK_TAGS_MAX_COUNT = 100;
+export const TASK_TAG_MAX_LENGTH = 120;
+
+const documentTagSchema = z.string().trim().min(1).max(DOCUMENT_TAG_MAX_LENGTH);
+const documentTagsArraySchema = z.array(documentTagSchema).max(DOCUMENT_TAGS_MAX_COUNT);
+
+function assertTagListBudget(
+  tags: readonly string[],
+  maxCount: number,
+  maxLength: number,
+  label: string,
+): void {
+  if (tags.length > maxCount) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `${label} count (${tags.length}) exceeds maximum ${maxCount}`,
+    );
+  }
+  for (const tag of tags) {
+    if (tag.length > maxLength) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `${label} entry length (${tag.length}) exceeds maximum ${maxLength} characters`,
+      );
+    }
+  }
+}
+
+export function assertDocumentFinalStateLimits(
+  input: {
+    readonly title?: string | undefined;
+    readonly contentMarkdown?: string | undefined;
+    readonly tags?: readonly string[] | undefined;
+    readonly triageNoteMarkdown?: string | null | undefined;
+  },
+  label = "Document contentMarkdown",
+): void {
+  if (input.title !== undefined && input.title.trim().length > DOCUMENT_TITLE_MAX_LENGTH) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Document title length (${input.title.trim().length}) exceeds maximum ${DOCUMENT_TITLE_MAX_LENGTH} characters`,
+    );
+  }
+  if (input.contentMarkdown !== undefined) {
+    assertDocumentContentMarkdownBudget(input.contentMarkdown, label);
+  }
+  if (input.tags !== undefined) {
+    assertTagListBudget(
+      input.tags,
+      DOCUMENT_TAGS_MAX_COUNT,
+      DOCUMENT_TAG_MAX_LENGTH,
+      "Document tags",
+    );
+  }
+  if (
+    input.triageNoteMarkdown !== undefined &&
+    input.triageNoteMarkdown !== null &&
+    input.triageNoteMarkdown.length > DOCUMENT_TRIAGE_NOTE_MAX_LENGTH
+  ) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Document triage noteMarkdown length (${input.triageNoteMarkdown.length}) exceeds maximum ${DOCUMENT_TRIAGE_NOTE_MAX_LENGTH} characters`,
+    );
+  }
+}
+
+export function assertOutlineNodeLimits(input: {
+  readonly contentMarkdown?: string | undefined;
+  readonly noteMarkdown?: string | undefined;
+}): void {
+  if (
+    input.contentMarkdown !== undefined &&
+    input.contentMarkdown.length > OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH
+  ) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Outline node contentMarkdown length (${input.contentMarkdown.length}) exceeds maximum ${OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH} characters`,
+    );
+  }
+  if (
+    input.noteMarkdown !== undefined &&
+    input.noteMarkdown.length > OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH
+  ) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Outline node noteMarkdown length (${input.noteMarkdown.length}) exceeds maximum ${OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH} characters`,
+    );
+  }
+}
+
+export function assertTaskFinalStateLimits(input: {
+  readonly title?: string | undefined;
+  readonly descriptionMarkdown?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
+}): void {
+  if (input.title !== undefined && input.title.trim().length > TASK_TITLE_MAX_LENGTH) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Task title length (${input.title.trim().length}) exceeds maximum ${TASK_TITLE_MAX_LENGTH} characters`,
+    );
+  }
+  if (
+    input.descriptionMarkdown !== undefined &&
+    input.descriptionMarkdown.length > TASK_DESCRIPTION_MARKDOWN_MAX_LENGTH
+  ) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Task descriptionMarkdown length (${input.descriptionMarkdown.length}) exceeds maximum ${TASK_DESCRIPTION_MARKDOWN_MAX_LENGTH} characters`,
+    );
+  }
+  if (input.tags !== undefined) {
+    assertTagListBudget(input.tags, TASK_TAGS_MAX_COUNT, TASK_TAG_MAX_LENGTH, "Task tags");
+  }
+}
 
 export {
   attachEntityTagInputSchema,
@@ -51,18 +187,37 @@ export {
   moveOutlineNodeInputSchema,
   updateOutlineNodeInputSchema,
 } from "../types/outline.ts";
-export {
-  batchTriageDocumentsInputSchema,
-  ingestClipUrlInputSchema,
-  patchDocumentSectionInputSchema,
-  scaffoldDocumentInputSchema,
-} from "../types/document.ts";
+export { batchTriageDocumentsInputSchema, ingestClipUrlInputSchema };
+
+export const scaffoldSectionInputSchema = baseScaffoldSectionInputSchema.extend({
+  initialMarkdown: z.string().max(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH).optional(),
+});
+
+export const scaffoldDocumentInputSchema = baseScaffoldDocumentInputSchema.extend({
+  introMarkdown: z.string().max(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH).optional(),
+  tags: documentTagsArraySchema.default([]),
+  sections: z.array(scaffoldSectionInputSchema).min(1).max(50),
+});
+
+export const patchDocumentSectionInputSchema = basePatchDocumentSectionInputSchema.superRefine(
+  (val, ctx) => {
+    if (val.markdown.length > DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["markdown"],
+        message: `Section patch markdown length (${val.markdown.length}) exceeds maximum ${DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH} UTF-16 code units`,
+      });
+    }
+  },
+);
 
 export const createDocumentInputSchema = baseCreateDocumentInputSchema.extend({
+  tags: documentTagsArraySchema.default([]),
   sourceMeta: controlledSourceMetaRecordSchema.nullable().optional(),
 });
 
 export const updateDocumentInputSchema = baseUpdateDocumentInputSchema.extend({
+  tags: documentTagsArraySchema.optional(),
   sourceMeta: controlledSourceMetaRecordSchema.nullable().optional(),
 });
 export {
@@ -127,9 +282,7 @@ export const listDocumentsQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
-export const deleteDocumentQuerySchema = z.object({
-  hard: httpQueryBooleanSchema.optional(),
-});
+export { deleteDocumentQuerySchema } from "../types/route-queries.ts";
 
 export const exportDocumentQuerySchema = z.object({
   format: z.enum(["markdown", "md", "docx"]).default("markdown"),

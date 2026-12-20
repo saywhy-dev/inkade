@@ -1,7 +1,8 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { computeRevisionDiff, asDocumentId, type DocumentRecord } from "@inkade/core";
+import { enUS, useInkadeTranslation } from "@inkade/i18n";
+import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { act, createElement, useRef, useState } from "react";
 import {
   installWebDomHarness,
@@ -15,12 +16,17 @@ import {
   readStoredEmergencyArticleDraft,
   writeStoredEmergencyArticleDraft,
 } from "../shell/unload-draft-persistence.ts";
+import { DocumentReviewPanels } from "./DocumentReviewPanels.tsx";
 import {
+  clearConflictedEmergencyDraftMarker,
   readConflictedEmergencyDraftMarker,
   writeConflictedEmergencyDraftMarker,
 } from "./emergency-draft-markers.ts";
+import { useDocumentReviewState } from "./useDocumentReviewState.ts";
 import type { DocumentConflictState } from "./useDocumentSaveAndOutlineMutations.ts";
 import { useDocumentSaveAndOutlineMutations } from "./useDocumentSaveAndOutlineMutations.ts";
+import { useDocumentSingleFlightAutosave } from "./useDocumentSingleFlightAutosave.ts";
+import { useDocumentSyncAndConflictActions } from "./useDocumentSyncAndConflictActions.ts";
 
 const WORKSPACE_SCOPE = "http://localhost:3456";
 const DOCUMENT_ID = asDocumentId("doc_saved_conflict");
@@ -628,5 +634,531 @@ describe("successful save clears conflicted emergency draft storage", () => {
       await engine.stop();
       await handle.unmount();
     }
+  });
+});
+
+describe("ADV-04 overwrite save session resolution and isolation", () => {
+  let harness: WebDomHarness | null = null;
+  const OTHER_WORKSPACE_SCOPE = "https://other-workspace.test";
+  const OTHER_DOC_ID = asDocumentId("doc_adv04_other");
+
+  afterEach(() => {
+    clearStoredEmergencyArticleDraft(WORKSPACE_SCOPE, DOCUMENT_ID);
+    clearStoredEmergencyArticleDraft(WORKSPACE_SCOPE, OTHER_DOC_ID);
+    clearStoredEmergencyArticleDraft(OTHER_WORKSPACE_SCOPE, DOCUMENT_ID);
+    clearConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, DOCUMENT_ID);
+    clearConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, OTHER_DOC_ID);
+    clearConflictedEmergencyDraftMarker(OTHER_WORKSPACE_SCOPE, DOCUMENT_ID);
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("inkade:auth-token");
+    }
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("ADV-04 overwrite save clears conflict, banner, and same emergency backup while preserving concurrent new drafts", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_saved_conflict", locale: "en-US" });
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    const serverV2 = makeTestDoc({
+      id: DOCUMENT_ID,
+      version: 2,
+      contentMarkdown: "remote-v2",
+      contentText: "remote-v2",
+    });
+    const serverV3 = makeTestDoc({
+      id: DOCUMENT_ID,
+      version: 3,
+      contentMarkdown: "local-overwrite-v1",
+      contentText: "local-overwrite-v1",
+    });
+    queryClient.setQueryData(inkadeQueryKeys.document(DOCUMENT_ID), serverV2);
+
+    let mode: "normal_v3" | "same_version_heal" | "deferred_v3" | "follow_up_v5" = "normal_v3";
+    let releaseDeferred: (() => void) | null = null;
+    let lastUpdateExpectedVersion: number | undefined;
+    const updateRequests: Array<{ readonly expectedVersion: number | undefined; readonly contentMarkdown: string | undefined }> = [];
+    const savedVersions: number[] = [];
+    const client = createTestInkadeClient();
+    client.documents.update = (_id, payload) => {
+      lastUpdateExpectedVersion = payload.expectedVersion;
+      updateRequests.push({
+        expectedVersion: payload.expectedVersion,
+        contentMarkdown: payload.contentMarkdown,
+      });
+      if (mode === "same_version_heal") {
+        return Promise.reject(new InkadeApiError(409, "VERSION_CONFLICT", "Already at target body"));
+      }
+      if (mode === "follow_up_v5") {
+        return Promise.resolve(
+          makeTestDoc({
+            id: DOCUMENT_ID,
+            version: 5,
+            contentMarkdown: payload.contentMarkdown ?? "",
+            contentText: payload.contentMarkdown ?? "",
+          }),
+        );
+      }
+      if (mode === "deferred_v3") {
+        return new Promise<DocumentRecord>((resolve) => {
+          releaseDeferred = () =>
+            resolve(
+              makeTestDoc({
+                id: DOCUMENT_ID,
+                version: 4,
+                contentMarkdown: payload.contentMarkdown ?? "",
+                contentText: payload.contentMarkdown ?? "",
+              }),
+            );
+        });
+      }
+      return Promise.resolve(serverV3);
+    };
+    client.documents.get = () =>
+      Promise.resolve(
+        makeTestDoc({
+          id: DOCUMENT_ID,
+          version: serverV2.version,
+          contentMarkdown: "local-same-content",
+          contentText: "local-same-content",
+        }),
+      );
+
+    // Seed unrelated document & workspace backups that must remain untouched.
+    writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+      documentId: OTHER_DOC_ID,
+      baseVersion: 1,
+      cleanMarkdown: "other-base",
+      contentMarkdown: "other-doc-draft",
+      updatedAt: "2026-12-20T00:00:00.000Z",
+    });
+    writeStoredEmergencyArticleDraft(OTHER_WORKSPACE_SCOPE, {
+      documentId: DOCUMENT_ID,
+      baseVersion: 1,
+      cleanMarkdown: "ws-base",
+      contentMarkdown: "other-ws-draft",
+      updatedAt: "2026-12-20T00:00:00.000Z",
+    });
+    // Seed conflicted emergency backup for the target document.
+    writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+      documentId: DOCUMENT_ID,
+      baseVersion: 1,
+      cleanMarkdown: "base",
+      contentMarkdown: "local-overwrite-v1",
+      updatedAt: "2026-12-20T00:00:01.000Z",
+    });
+    writeConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, {
+      documentId: DOCUMENT_ID,
+      baseVersion: 1,
+      serverDoc: serverV2,
+      updatedAt: "2026-12-20T00:00:01.000Z",
+    });
+
+    let api: {
+      triggerConflict: (nextServerDoc: DocumentRecord, body: string) => void;
+      typeDraft: (body: string) => void;
+      enableShortDebounce: () => void;
+      getState: () => {
+        readonly conflict: DocumentConflictState | null;
+        readonly isDirty: boolean;
+        readonly status: string;
+        readonly draft: string;
+        readonly docVersion: number;
+        readonly syncStatus: string;
+      };
+    } | null = null;
+
+    function Adv04Probe() {
+      const { t } = useInkadeTranslation();
+      const reviewState = useDocumentReviewState();
+      const [doc, setDoc] = useState<DocumentRecord>(serverV2);
+      const [draftMarkdown, setDraftMarkdown] = useState("local-overwrite-v1");
+      const [isDirty, setIsDirty] = useState(true);
+      const [debounceMs, setDebounceMs] = useState(60_000);
+      const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const latestDraftRef = useRef("local-overwrite-v1");
+      const lastCleanServerBodyRef = useRef<string | null>("remote-v2");
+      const editorRef = useRef(null);
+
+      const syncActions = useDocumentSyncAndConflictActions({
+        documentId: DOCUMENT_ID,
+        isDirty,
+        autosaveStatus,
+        hasConflict: Boolean(reviewState.conflict),
+      });
+
+      const { saveMutation } = useDocumentSaveAndOutlineMutations({
+        t,
+        documentId: DOCUMENT_ID,
+        doc,
+        splitDocId: null,
+        conflictRef: reviewState.conflictRef,
+        hasSyncConflictRef: syncActions.hasSyncConflictRef,
+        mutationAck: syncActions.mutationAck,
+        latestDraftRef,
+        setConflict: reviewState.setConflict,
+        setIsDirty,
+        setAutosaveStatus,
+        onSaveSuccess: (updated) => {
+          savedVersions.push(updated.version);
+          setDoc(updated);
+        },
+      });
+
+      const { handleImmediateSave } = useDocumentSingleFlightAutosave({
+        documentId: DOCUMENT_ID,
+        doc,
+        editing: true,
+        isReadOnly: false,
+        draftMarkdown,
+        canonicalEditorBody: doc.contentMarkdown,
+        setDraftMarkdown,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        isDirty,
+        setIsDirty,
+        setAutosaveStatus,
+        conflict: reviewState.conflict,
+        setConflict: reviewState.setConflict,
+        editorRef,
+        saveMutation,
+        autosaveDebounceMs: debounceMs,
+      });
+
+      api = {
+        triggerConflict: (nextServerDoc, body) => {
+          latestDraftRef.current = body;
+          setDraftMarkdown(body);
+          setDoc(nextServerDoc);
+          setIsDirty(true);
+          setAutosaveStatus("unsaved");
+          reviewState.setConflict({ serverDoc: nextServerDoc });
+        },
+        typeDraft: (body) => {
+          latestDraftRef.current = body;
+          setDraftMarkdown(body);
+          setIsDirty(true);
+          setAutosaveStatus("unsaved");
+        },
+        enableShortDebounce: () => {
+          setDebounceMs(20);
+        },
+        getState: () => ({
+          conflict: reviewState.conflict,
+          isDirty,
+          status: autosaveStatus,
+          draft: draftMarkdown,
+          docVersion: doc.version,
+          syncStatus: syncActions.documentSync.status,
+        }),
+      };
+
+      const conflictDiff = reviewState.conflict?.serverDoc
+        ? computeRevisionDiff(draftMarkdown, reviewState.conflict.serverDoc.contentMarkdown)
+        : null;
+
+      return createElement(DocumentReviewPanels, {
+        doc,
+        isReadOnly: false,
+        conflict: {
+          active: Boolean(reviewState.conflict),
+          serverDoc: reviewState.conflict?.serverDoc ?? null,
+          diff: conflictDiff,
+          savePending: saveMutation.isPending,
+          onKeepMine: () => {
+            if (!reviewState.conflict?.serverDoc) return;
+            handleImmediateSave(latestDraftRef.current, reviewState.conflict.serverDoc.version);
+          },
+          onAcceptServer: () => undefined,
+        },
+        agentDiff: { open: false, latestRevision: null, onOpenHistoryReview: () => undefined },
+        quietNotice: {
+          visible: false,
+          latestRevision: null,
+          undoPending: false,
+          undoConflict: null,
+          onToggleDiff: () => undefined,
+          onUndoBatch: () => undefined,
+          onForceUndoBatch: () => undefined,
+          onDismissUndoConflict: () => undefined,
+          onMarkRead: () => undefined,
+        },
+      });
+    }
+
+    const handle = await renderWithApp(createElement(Adv04Probe), {
+      client,
+      container: harness.container,
+      queryClient,
+    });
+    try {
+      // Subcase (a): real UI conflict banner + useDocumentSyncAndConflictActions -> Keep mine overwrites to v3.
+      act(() => {
+        api!.triggerConflict(serverV2, "local-overwrite-v1");
+      });
+      const keepMineBtn = await waitForCondition(() => {
+        const banner = harness!.container.querySelector('[data-testid="document-conflict-banner"]');
+        return banner
+          ? ([...banner.querySelectorAll("button")].find((b) =>
+              b.textContent?.includes(enUS.editor.conflictKeepMine),
+            ) ?? null)
+          : null;
+      }, { label: "conflict banner rendered with keep mine action" });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(api!.getState().syncStatus).toBe("conflict");
+
+      await act(async () => {
+        keepMineBtn.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () =>
+          api!.getState().conflict === null &&
+          api!.getState().status === "saved" &&
+          harness!.container.querySelector('[data-testid="document-conflict-banner"]') === null,
+        { label: "overwrite save cleared conflict, banner, and flipped to saved" },
+      );
+      expect(lastUpdateExpectedVersion).toBe(2);
+      expect(queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(DOCUMENT_ID))?.version).toBe(3);
+      expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, DOCUMENT_ID)).toBeNull();
+      expect(readConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, DOCUMENT_ID)).toBeNull();
+      expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, OTHER_DOC_ID)?.contentMarkdown).toBe("other-doc-draft");
+      expect(readStoredEmergencyArticleDraft(OTHER_WORKSPACE_SCOPE, DOCUMENT_ID)?.contentMarkdown).toBe("other-ws-draft");
+
+      // Subcase (b): same-version conflict heal still clears conflict without requiring version > serverDoc.version.
+      mode = "same_version_heal";
+      writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+        documentId: DOCUMENT_ID,
+        baseVersion: 2,
+        cleanMarkdown: "remote-v2",
+        contentMarkdown: "local-same-content",
+        updatedAt: "2026-12-20T00:00:02.000Z",
+      });
+      writeConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, {
+        documentId: DOCUMENT_ID,
+        baseVersion: 2,
+        serverDoc: serverV2,
+        updatedAt: "2026-12-20T00:00:02.000Z",
+      });
+      act(() => {
+        api!.triggerConflict(serverV2, "local-same-content");
+      });
+      const healKeepMine = await waitForCondition(() => {
+        const banner = harness!.container.querySelector('[data-testid="document-conflict-banner"]');
+        return banner
+          ? ([...banner.querySelectorAll("button")].find((b) =>
+              b.textContent?.includes(enUS.editor.conflictKeepMine),
+            ) ?? null)
+          : null;
+      }, { label: "same-version conflict banner rendered" });
+      await act(async () => {
+        healKeepMine.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => api!.getState().conflict === null && api!.getState().status === "saved",
+        { label: "same-version heal resolved conflict without version bump" },
+      );
+      expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, DOCUMENT_ID)).toBeNull();
+      expect(readConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, DOCUMENT_ID)).toBeNull();
+
+      // Subcase (c): concurrent new draft typed while overwrite save is in flight survives ACK.
+      mode = "deferred_v3";
+      writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+        documentId: DOCUMENT_ID,
+        baseVersion: 2,
+        cleanMarkdown: "remote-v2",
+        contentMarkdown: "overwrite-in-flight",
+        updatedAt: "2026-12-20T00:00:03.000Z",
+      });
+      writeConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, {
+        documentId: DOCUMENT_ID,
+        baseVersion: 2,
+        serverDoc: serverV2,
+        updatedAt: "2026-12-20T00:00:03.000Z",
+      });
+      act(() => {
+        api!.triggerConflict(serverV2, "overwrite-in-flight");
+      });
+      const deferredKeepMine = await waitForCondition(() => {
+        const banner = harness!.container.querySelector('[data-testid="document-conflict-banner"]');
+        return banner
+          ? ([...banner.querySelectorAll("button")].find((b) =>
+              b.textContent?.includes(enUS.editor.conflictKeepMine),
+            ) ?? null)
+          : null;
+      }, { label: "deferred overwrite banner rendered" });
+      await act(async () => {
+        deferredKeepMine.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => releaseDeferred !== null, { label: "overwrite save in flight" });
+
+      act(() => {
+        api!.typeDraft("concurrent-new-draft");
+      });
+      writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+        documentId: DOCUMENT_ID,
+        baseVersion: 2,
+        cleanMarkdown: "remote-v2",
+        contentMarkdown: "concurrent-new-draft",
+        updatedAt: "2026-12-20T00:00:04.000Z",
+      });
+      await act(async () => {
+        releaseDeferred?.();
+        releaseDeferred = null;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+      expect(api!.getState().conflict).toBeNull();
+      expect(harness.container.querySelector('[data-testid="document-conflict-banner"]')).toBeNull();
+      expect(savedVersions).toContain(4);
+      expect(api!.getState().docVersion).toBe(4);
+      expect(api!.getState().draft).toBe("concurrent-new-draft");
+      expect(api!.getState().isDirty).toBe(true);
+      expect(api!.getState().status).toBe("unsaved");
+      expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, DOCUMENT_ID)?.contentMarkdown).toBe(
+        "concurrent-new-draft",
+      );
+      expect(readConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, DOCUMENT_ID)).not.toBeNull();
+
+      // Subsequent autosave MUST no longer be blocked by the resolved conflict.
+      mode = "follow_up_v5";
+      const reqCountBeforeFollowUp = updateRequests.length;
+      await act(async () => {
+        api!.enableShortDebounce();
+        await Promise.resolve();
+      });
+      act(() => {
+        api!.typeDraft("concurrent-new-draft-followup");
+      });
+      await waitForCondition(
+        () => updateRequests.length > reqCountBeforeFollowUp,
+        { label: "subsequent autosave request sent after resolved conflict cleared" },
+      );
+      await waitForCondition(
+        () => api!.getState().isDirty === false && api!.getState().status === "saved",
+        { label: "subsequent autosave settled cleanly" },
+      );
+      expect(updateRequests.at(-1)).toEqual({
+        expectedVersion: 4,
+        contentMarkdown: "concurrent-new-draft-followup",
+      });
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("never lets an older pre-conflict save clear a newer conflict even if its returned version is higher", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_saved_conflict", locale: "en-US" });
+    let releaseSave!: () => void;
+    const serverV6 = makeTestDoc({ id: DOCUMENT_ID, version: 6, contentMarkdown: "older-save-v6" });
+    const conflictV5 = makeTestDoc({ id: DOCUMENT_ID, version: 5, contentMarkdown: "newer-conflict-v5" });
+    const client = createTestInkadeClient();
+    client.documents.update = () =>
+      new Promise<DocumentRecord>((resolve) => {
+        releaseSave = () => resolve(serverV6);
+      });
+
+    let setConflictFromTest!: (next: DocumentConflictState | null) => void;
+    const observed: { conflict: DocumentConflictState | null; status: string } = {
+      conflict: null,
+      status: "idle",
+    };
+
+    function HigherVersionRaceProbe() {
+      const { t } = useInkadeTranslation();
+      const reviewState = useDocumentReviewState();
+      const [status, setStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const latestDraftRef = useRef("draft-a");
+      setConflictFromTest = reviewState.setConflict;
+      observed.conflict = reviewState.conflict;
+      observed.status = status;
+
+      const { saveMutation } = useDocumentSaveAndOutlineMutations({
+        t,
+        documentId: DOCUMENT_ID,
+        doc: makeTestDoc({ id: DOCUMENT_ID, version: 1, contentMarkdown: "base" }),
+        splitDocId: null,
+        conflictRef: reviewState.conflictRef,
+        latestDraftRef,
+        setConflict: reviewState.setConflict,
+        setIsDirty: () => undefined,
+        setAutosaveStatus: setStatus,
+      });
+
+      return createElement(
+        "button",
+        {
+          "data-testid": "start-old-save",
+          onClick: () =>
+            saveMutation.mutate({
+              targetDocId: DOCUMENT_ID,
+              markdown: "draft-a",
+              expectedVersion: 1,
+              silent: true,
+            }),
+        },
+        "save",
+      );
+    }
+
+    const handle = await renderWithApp(createElement(HigherVersionRaceProbe), {
+      client,
+      container: harness.container,
+      queryClient: createTestQueryClient(),
+    });
+    try {
+      await act(async () => {
+        harness!.container.querySelector<HTMLButtonElement>('[data-testid="start-old-save"]')!.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => typeof releaseSave === "function", { label: "old save in flight" });
+
+      act(() => {
+        setConflictFromTest({ serverDoc: conflictV5 });
+      });
+      await act(async () => {
+        releaseSave();
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+      expect(observed.conflict).not.toBeNull();
+      expect(observed.conflict?.serverDoc?.version).toBe(5);
+      expect(observed.status).not.toBe("saved");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("preserves another owner's conflicted emergency draft marker when clearing", () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_saved_conflict", locale: "en-US" });
+    const doc = makeTestDoc({ id: DOCUMENT_ID, version: 2 });
+    writeConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, {
+      documentId: DOCUMENT_ID,
+      baseVersion: 1,
+      serverDoc: doc,
+      updatedAt: "2026-12-20T00:00:00.000Z",
+      ownerKey: "tok:owner-a",
+    });
+
+    clearConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, DOCUMENT_ID, "tok:owner-b");
+    window.localStorage.setItem("inkade:auth-token", "owner-a-secret");
+    // Read under owner-a context: verify marker is still present after owner-b attempted clear.
+    const raw = window.localStorage.getItem(
+      `inkade:doc-emergency-conflict:v1:${WORKSPACE_SCOPE}:${DOCUMENT_ID}`,
+    );
+    expect(raw).not.toBeNull();
+    const parsedMarker: unknown = JSON.parse(raw ?? "{}");
+    expect(parsedMarker).toMatchObject({ ownerKey: "tok:owner-a" });
+
+    clearConflictedEmergencyDraftMarker(WORKSPACE_SCOPE, DOCUMENT_ID, "tok:owner-a");
+    expect(
+      window.localStorage.getItem(
+        `inkade:doc-emergency-conflict:v1:${WORKSPACE_SCOPE}:${DOCUMENT_ID}`,
+      ),
+    ).toBeNull();
   });
 });

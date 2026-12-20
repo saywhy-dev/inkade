@@ -681,7 +681,6 @@ describe("engine-push-wire boundaries", () => {
       updatedAt: "2026-12-01T00:00:00.000Z",
     });
 
-    const uploaded = new Set<string>();
     const envs = await prepareWireEnvelopes(
       ctx,
       [
@@ -734,16 +733,25 @@ describe("engine-push-wire boundaries", () => {
           payload: { spaceId: SPC_ID, kind: "article", title: "Over2", contentMarkdown: overLimit },
         }),
       ],
-      uploaded,
     );
 
     expect(envs[0]?.op.op === "prose.patch" && "contentMarkdown" in envs[0].op).toBe(true);
     expect(envs[2]?.op.op === "object.upsert" && envs[2].op.entityType === "document" && "contentMarkdown" in envs[2].op.payload).toBe(true);
     expect(envs[5]?.op.op === "object.upsert" && envs[5].op.entityType === "document" && envs[5].op.payload.contentBlobSha256).toBe(overSha);
-    // Dedup ensures identical oversize content chunks upload once
+    // Same-POST dedup uploads identical oversize content chunks once.
     const expectedChunks = Math.ceil((SYNC_OVERSIZE_ENTITY_BYTES + 1) / SYNC_BLOB_CHUNK_MAX_BYTES);
     expect(chunkUploads.filter((u) => u.startsWith(`${overSha}:`))).toHaveLength(expectedChunks);
-    expect(uploaded.has(overSha)).toBe(true);
+
+    // Next POST MUST re-upload because prior commit may have released its staged generation.
+    await prepareWireEnvelopes(ctx, [
+      baseRecord("m_over_upsert_next_post", {
+        op: "object.upsert",
+        entityType: "document",
+        entityId: asDocumentId("doc_6"),
+        payload: { spaceId: SPC_ID, kind: "article", title: "OverNextPost", contentMarkdown: overLimit },
+      }),
+    ]);
+    expect(chunkUploads.filter((u) => u.startsWith(`${overSha}:`))).toHaveLength(expectedChunks * 2);
   });
 
   test("markBatchInFlight, revertInFlightBatch, and runAttachmentUploadPhase handle doc vs task, status guards, and auth rethrow", async () => {
@@ -809,9 +817,11 @@ describe("engine-push-wire boundaries", () => {
     expect("lastErrorCode" in (revDoc ?? {})).toBe(false);
     expect(nonInFlightTask?.status).toBe("conflict");
 
-    // Re-mark in_flight then revert with incrementRetry + error
-    await markBatchInFlight(ctx, [docUpsert]);
-    await revertInFlightBatch(ctx, [docUpsert], {
+    // Re-mark in_flight using fresh snapshot (stale snapshots never freeze) then revert with incrementRetry + error
+    expect(revDoc).not.toBeNull();
+    const refrozen = await markBatchInFlight(ctx, [revDoc!]);
+    expect(refrozen).toHaveLength(1);
+    await revertInFlightBatch(ctx, refrozen, {
       incrementRetry: true,
       error: Object.assign(new Error("gateway down"), { code: "BAD_GATEWAY" }),
     });
@@ -1092,5 +1102,305 @@ describe("engine-drafts boundaries", () => {
     expect(allMuts.find((m) => m.mutationId === "mut_orphan_boot")?.status).toBe("pending");
     expect(allMuts).toHaveLength(3);
     await engine.stop();
+  });
+
+  test("covers projection/atomic-tx/follower-forwarder, stop/abort/pageshow, multi-namespace escape export, and settlement identity bounds", async () => {
+    const outbox = new MemoryOutboxStore("ns_eng_branches");
+    const replica = new MemoryReplicaStore("ns_eng_branches");
+    await replica.putMeta({
+      ...createInitialMeta(),
+      syncEpoch: "ep_br",
+      lastSeq: 1,
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+    });
+
+    const forwardedOps: string[] = [];
+    const elector = new ControllableLeaderElector(true);
+    let atomicTxCalls = 0;
+    const engine = new SyncEngine({
+      namespace: "ns_eng_branches",
+      outboxStore: outbox,
+      replicaStore: replica,
+      leaderElector: elector,
+      initialOnline: false,
+      localDebounceMs: 0,
+      runAtomicWriteTx: async (fn) => {
+        atomicTxCalls += 1;
+        return fn({
+          outbox,
+          replica,
+        });
+      },
+      tabRpcForwarder: {
+        enqueueMutation: async (i) => {
+          forwardedOps.push("single");
+          const rec: OutboxMutationRecord = {
+            mutationId: "fwd_s", clientId: i.clientId, clientSeq: 91, partitionKey: "doc:d",
+            dependsOn: [], op: i.op, status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: i.nowIso, updatedAt: i.nowIso,
+          };
+          await outbox.enqueue(rec);
+          return rec;
+        },
+        enqueueMutationGroup: (i) => {
+          forwardedOps.push("group");
+          return Promise.resolve([{
+            mutationId: "fwd_g", clientId: i.clientId, clientSeq: 92, partitionKey: "doc:d",
+            dependsOn: [], op: i.ops[0]!, status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: i.nowIso, updatedAt: i.nowIso,
+          }]);
+        },
+        enqueueMutationWithProjection: (i) => {
+          forwardedOps.push("single_proj");
+          return Promise.resolve({
+            record: {
+              mutationId: "fwd_sp", clientId: i.clientId, clientSeq: 93, partitionKey: "doc:d",
+              dependsOn: [], op: i.op, status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: i.nowIso, updatedAt: i.nowIso,
+            },
+            appliedEntities: [],
+            deletedEntities: [],
+          });
+        },
+        enqueueMutationGroupWithProjection: (i) => {
+          forwardedOps.push("group_proj");
+          return Promise.resolve({
+            records: [{
+              mutationId: "fwd_gp", clientId: i.clientId, clientSeq: 94, partitionKey: "doc:d",
+              dependsOn: [], op: i.ops[0]!, status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: i.nowIso, updatedAt: i.nowIso,
+            }],
+            appliedEntities: [],
+            deletedEntities: [],
+          });
+        },
+      },
+      persistedNamespaces: () => Promise.resolve([
+        { namespace: "ns_eng_branches", outboxStore: outbox, replicaStore: replica },
+        { namespace: "ns_other_escape", outboxStore: new MemoryOutboxStore("ns_other_escape"), replicaStore: new MemoryReplicaStore("ns_other_escape") },
+      ]),
+      transport: createStubTransport(),
+    });
+
+    // Calling resumeAfterPageShow before start is a no-op; concurrent start() shares one promise.
+    engine.resumeAfterPageShow();
+    await Promise.all([engine.start(), engine.start()]);
+
+    const deltaEvents: Array<{ readonly upserts: number; readonly deletes: number }> = [];
+    const unsubscribeDelta = engine.subscribeReplicaDelta((delta) => {
+      deltaEvents.push({ upserts: delta.upserts.length, deletes: delta.deletes.length });
+    });
+
+    const docProjId = asDocumentId("doc_proj_br");
+    const taskProjId = asTaskId("tsk_proj_br");
+    // Empty projection + metaUpdate-only projection + puts-only + deletes-only
+    const emptyProj = await engine.enqueueMutationWithProjection({
+      op: { op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "E" } },
+      projection: { puts: [], deletes: [] },
+    });
+    expect(emptyProj.appliedEntities).toEqual([]);
+    const metaOnly = await engine.enqueueMutationWithProjection({
+      op: { op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "M" } },
+      projection: { metaUpdate: { lastPushAt: 42 } },
+    });
+    expect(metaOnly.record.mutationId).toBeTruthy();
+    const withProj = await engine.enqueueMutationWithProjection({
+      op: { op: "object.patch", entityType: "document", entityId: docProjId, patch: { title: "P" } },
+      projection: {
+        puts: [{
+          key: `document:${docProjId}`, entityType: "document", entityId: docProjId, spaceId: SPC_ID,
+          scopeRootType: "document", scopeRootId: docProjId, syncSeq: 0, version: 1,
+          updatedAt: "2026-12-20T00:00:00.000Z", data: { id: docProjId, title: "P" },
+        }],
+      },
+    });
+    expect(withProj.appliedEntities).toHaveLength(1);
+    const beforeInvalid = atomicTxCalls;
+    for (const invalid of [
+      { ops: [] },
+      { ops: [{ op: "outline.batch" as const, entityId: docProjId, operations: [] }], groupId: "atomic" },
+    ]) {
+      const err = await engine.enqueueMutationGroupWithProjection({
+        ...invalid, atomicity: "outline_sequence", projection: { deletes: [{ entityType: "document", entityId: docProjId }] },
+      }).then(() => null, (reason: unknown) => reason);
+      expect(err).toBeInstanceOf(Error);
+      expect(atomicTxCalls).toBe(beforeInvalid);
+      expect(await replica.getEntity("document", docProjId)).not.toBeNull();
+    }
+    const emptyGrp = await engine.enqueueMutationGroupWithProjection({ ops: [] });
+    expect(emptyGrp.records).toEqual([]);
+    const grpProjOnly = await engine.enqueueMutationGroupWithProjection({
+      ops: [],
+      projection: { metaUpdate: { lastPullAt: 55 } },
+    });
+    expect(grpProjOnly.records).toEqual([]);
+    const withGrp = await engine.enqueueMutationGroupWithProjection({
+      ops: [{ op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "G" } }],
+      atomicity: "independent",
+      projection: { deletes: [{ entityType: "document", entityId: docProjId }] },
+    });
+    expect(withGrp.deletedEntities).toHaveLength(1);
+    expect(deltaEvents.some((e) => e.upserts === 1 && e.deletes === 0)).toBe(true);
+    expect(deltaEvents.some((e) => e.upserts === 0 && e.deletes === 1)).toBe(true);
+    expect(atomicTxCalls).toBe(5);
+    unsubscribeDelta();
+
+    // Outbox identity mismatch returns unknown instead of relabeling queued mutation.
+    expect(
+      await engine.getMutationSettlement({
+        entityType: "document",
+        entityId: taskProjId,
+        mutationId: withGrp.records[0]!.mutationId,
+      }),
+    ).toMatchObject({ status: "unknown" });
+    expect(
+      await engine.getMutationSettlement({
+        entityType: "task",
+        entityId: asTaskId("tsk_wrong_id"),
+        mutationId: withGrp.records[0]!.mutationId,
+      }),
+    ).toMatchObject({ status: "unknown" });
+
+    // Exercise appliedObservations 512 cap, merged/redirected version rules, and online syncNow path.
+    const capReplica = new MemoryReplicaStore("ns_eng_cap512");
+    const capOutbox = new MemoryOutboxStore("ns_eng_cap512");
+    await capReplica.putMeta({
+      ...createInitialMeta(),
+      syncEpoch: "ep_cap",
+      lastSeq: 1,
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      lastChecksumAt: 999_999,
+    });
+    const capEngine = new SyncEngine({
+      namespace: "ns_eng_cap512",
+      outboxStore: capOutbox,
+      replicaStore: capReplica,
+      initialOnline: false,
+      localDebounceMs: 0,
+      checksumCooldownMs: 999_999,
+      now: () => 50_000,
+      transport: createStubTransport({
+        push: (req) =>
+          Promise.resolve({
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: "ep_cap",
+            serverCurrentSeq: 2,
+            results: req.mutations.map((m) => {
+              if (m.mutationId === "cap_merged") {
+                return { mutationId: m.mutationId, status: "merged" as const, newVersion: 77 };
+              }
+              if (m.mutationId === "cap_redir") {
+                return { mutationId: m.mutationId, status: "redirected" as const, entityType: "document" as const, entityId: "doc_cap_r", canonicalEntityId: "doc_cap_srv", newVersion: 88 };
+              }
+              return { mutationId: m.mutationId, status: "applied" as const, newVersion: 5 };
+            }),
+          }),
+      }),
+    });
+    await capEngine.start();
+    for (let i = 0; i < 513; i += 1) {
+      await capOutbox.enqueue({
+        mutationId: `cap_${i}`, clientId: "c1", clientSeq: i + 1, partitionKey: `tsk:cap_${i}`, dependsOn: [],
+        op: { op: "object.patch", entityType: "task", entityId: asTaskId(`tsk_cap_${i}`), patch: { title: "c" } },
+        status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+      });
+    }
+    await capOutbox.enqueue({
+      mutationId: "cap_merged", clientId: "c1", clientSeq: 600, partitionKey: "tsk:cm", dependsOn: [],
+      op: { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_cm"), patch: { title: "m" } },
+      status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+    });
+    await capOutbox.enqueue({
+      // The tier-3 create must not settle before the 513 tier-4 patches evict the oldest observation.
+      mutationId: "cap_redir", clientId: "c1", clientSeq: 601, partitionKey: "doc:r", dependsOn: ["cap_merged"],
+      op: { op: "object.upsert", entityType: "document", entityId: asDocumentId("doc_cap_r"), payload: { spaceId: SPC_ID, kind: "article", dailyDate: "2026-12-20", title: "R", contentMarkdown: "r" } },
+      status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+    });
+    capEngine.setOnline(true);
+    await capEngine.syncNow();
+    expect(capEngine.getSettledMutationVersion("cap_0")).toBeUndefined();
+    expect(capEngine.getSettledMutationVersion("cap_merged")).toBe(77);
+    expect(capEngine.getSettledMutationVersion("cap_redir")).toBeUndefined();
+    expect(await capEngine.getMutationSettlement({ entityType: "document", entityId: "doc_cap_r", mutationId: "cap_redir" }))
+      .toMatchObject({ status: "applied", outcome: "redirected", canonicalEntityId: "doc_cap_srv" });
+    expect(await capOutbox.listMutations()).toHaveLength(0);
+    expect(capEngine.getSettledMutationVersion("cap_512")).toBe(5);
+    await capEngine.stop();
+
+    // Exercise localDebounceMs <= 0 immediate flush + non-string contentMarkdown fallback.
+    let immediateFlushes = 0;
+    const { ctx: flushCtx, replica: flushReplica, outbox: flushOutbox, timers: flushTimers } = makeEngineCtx({
+      localDebounceMs: 0,
+    });
+    const origFlush = flushCtx.flushLocalDraftsNow.bind(flushCtx);
+    flushCtx.flushLocalDraftsNow = () => {
+      immediateFlushes += 1;
+      return origFlush();
+    };
+    const badMdDoc = asDocumentId("doc_bad_md_sha");
+    await flushReplica.applyEntriesMonotonic([{
+      key: `document:${badMdDoc}`, entityType: "document", entityId: badMdDoc, spaceId: SPC_ID,
+      scopeRootType: "document", scopeRootId: badMdDoc, syncSeq: 1, version: 1,
+      updatedAt: "2026-12-20T00:00:00.000Z", data: { id: badMdDoc, contentMarkdown: 123 },
+    }]);
+    const localDrafts = new Map<DocumentId, PendingDraftEntry>();
+    bufferLocalDraftContent(flushCtx, localDrafts, flushTimers, {
+      documentId: badMdDoc, baseVersion: 1, contentMarkdown: "now",
+    });
+    expect(immediateFlushes).toBe(1);
+    await drainLocalDraftsToOutbox(flushCtx, localDrafts, flushTimers);
+    expect(await flushOutbox.listMutations()).toHaveLength(1);
+    // Re-running with empty pendingLocalDrafts is a safe no-op.
+    await drainLocalDraftsToOutbox(flushCtx, localDrafts, flushTimers);
+
+    // Invalid groupId / independent+groupId rejected before write
+    let rejectedBadGroup = false;
+    try {
+      await engine.enqueueMutationGroupWithProjection({
+        ops: [{ op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "X" } }],
+        atomicity: "independent",
+        groupId: "grp_nope",
+      });
+    } catch {
+      rejectedBadGroup = true;
+    }
+    expect(rejectedBadGroup).toBe(true);
+
+    // Follower forwarding paths across all 4 enqueue methods
+    elector.emitLeader(false);
+    await engine.enqueueMutation({ op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "f1" } });
+    await engine.enqueueMutationGroup([{ op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "f2" } }]);
+    await engine.enqueueMutationWithProjection({
+      op: { op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "f3" } },
+    });
+    await engine.enqueueMutationGroupWithProjection({ ops: [{ op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "f4" } }], atomicity: "atomic" });
+    expect(forwardedOps).toEqual(["single", "group", "single_proj", "group_proj"]);
+
+    // Escape bundle export deduplicates active namespace and includes inactive persisted namespace.
+    const bundles = await engine.exportAllNamespaceEscapeBundles();
+    expect(bundles).toHaveLength(2);
+
+    // Settlement identity checks: wrong entityType/entityId cannot borrow queued or dead-letter rows.
+    await outbox.putDeadLetter({
+      mutationId: "dl_identity_1", clientId: "c1", clientSeq: 99, partitionKey: "tsk:a", dependsOn: [],
+      op: { op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "dead" } },
+      errorCode: "FORBIDDEN", errorMessage: "no", failedAt: "2026-12-20T00:00:00.000Z", retryable: false,
+    });
+    expect(await engine.getMutationSettlement({ entityType: "task", entityId: taskProjId, mutationId: "dl_identity_1" })).toMatchObject({ status: "rejected", errorCode: "FORBIDDEN" });
+    expect(await engine.getMutationSettlement({ entityType: "document", entityId: taskProjId, mutationId: "dl_identity_1" })).toMatchObject({ status: "unknown" });
+    expect(await engine.getMutationSettlement({ entityType: "task", entityId: asTaskId("tsk_other"), mutationId: "dl_identity_1" })).toMatchObject({ status: "unknown" });
+
+    // No-op discards do not fabricate terminal observations; real dead-letter discard records exact identity.
+    await engine.discardDeadLetter("dl_missing");
+    expect(engine.wasMutationDiscarded("dl_missing")).toBe(false);
+    await engine.discardDeadLetter("dl_identity_1");
+    expect(engine.wasMutationDiscarded("dl_identity_1")).toBe(true);
+    expect(await engine.getMutationSettlement({ entityType: "task", entityId: taskProjId, mutationId: "dl_identity_1" })).toMatchObject({ status: "discarded", reason: "explicit_discard" });
+
+    // abortInFlightSync + resumeAfterPageShow + stop({ discardLocalDrafts: true, skipStateRefresh: true })
+    await engine.abortInFlightSync(10);
+    engine.resumeAfterPageShow();
+    engine.enqueueDraftContent({ documentId: docProjId, baseVersion: 1, contentMarkdown: "unsaved" });
+    await engine.stop({ discardLocalDrafts: true, skipStateRefresh: true });
+    await engine.stop({ skipStateRefresh: true });
   });
 });

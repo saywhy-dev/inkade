@@ -1,9 +1,20 @@
 import {
+  assertValidSyncGroupId,
+  isCustomEntityType,
   isPlainRecord,
+  SYNC_JSON_BODY_MAX_BYTES,
+  syncMutationEnvelopeSchema,
   syncMutationOpSchema,
+  utf8ByteLength,
+  type OutlineBatchOp,
   type SyncMutationOp,
 } from "@inkade/core";
-import type { LocalOutboxStore, OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
+import type {
+  LocalOutboxStore,
+  MutationBatchAtomicity,
+  OutboxMutationRecord,
+  OutboxTxContext,
+} from "../types/index.ts";
 import { buildAliasMap, rewriteOpWithAliases } from "./alias-rewriter.ts";
 import {
   buildPendingOutboxRecord,
@@ -20,7 +31,8 @@ import {
   type ProsePatchOpVariant,
 } from "./compactor-merge.ts";
 import { deriveMutationDependencies } from "./dependency-graph.ts";
-import { derivePartitionKey } from "./partitioner.ts";
+import { SyncEngineOperationError } from "./engine-helpers.ts";
+import { derivePartitionKey, evaluatePushUnitFeasibility, toSyncMutationEnvelope } from "./partitioner.ts";
 
 export interface EnqueueWithCompactionInput {
   readonly clientId: string;
@@ -36,6 +48,17 @@ export interface EnqueueGroupWithCompactionInput {
   readonly nowIso: string;
   readonly nowMs: number;
   readonly groupId?: string | undefined;
+  readonly atomicity?: MutationBatchAtomicity | undefined;
+}
+
+function assertFeasiblePushUnit(
+  records: readonly OutboxMutationRecord[],
+  clientId: string,
+): void {
+  const feasibility = evaluatePushUnitFeasibility(records, { clientId });
+  if (!feasibility.ok) {
+    throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", feasibility.message);
+  }
 }
 
 function hasBothProseBodies(payload: {
@@ -57,6 +80,7 @@ function hasNeitherProseBody(payload: {
  * dual inline/staged prose bodies, legacy `.kind` operations, and malformed schemas) before writing.
  */
 export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
+  const opName = op.op;
   if (!isPlainRecord(op) || "kind" in op) {
     throw new Error("Invalid Sync V3 mutation operation: unrecognized or legacy format");
   }
@@ -81,7 +105,16 @@ export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
   }
   const parsed = syncMutationOpSchema.safeParse(op);
   if (!parsed.success) {
-    throw new Error(`Invalid Sync V3 mutation operation (${op.op}): ${parsed.error.issues[0]?.message ?? "schema validation failed"}`);
+    const firstIssue = parsed.error.issues[0];
+    const message = `Invalid Sync V3 mutation operation (${opName}): ${firstIssue?.message ?? "schema validation failed"}`;
+    const isSingleOutlineFieldTooBig =
+      opName === "outline.batch" &&
+      firstIssue?.code === "too_big" &&
+      firstIssue.origin === "string";
+    if (isSingleOutlineFieldTooBig) {
+      throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", message);
+    }
+    throw new Error(message);
   }
 }
 
@@ -339,6 +372,159 @@ async function tryCoalescePendingPreferencesPatch(
   return updatedRecord;
 }
 
+type CompactableEntityPatchOp = Extract<SyncMutationOp, { readonly op: "object.patch" }> & {
+  readonly entityType: "task" | "project" | `custom:${string}`;
+};
+
+function isCompactableEntityPatchOp(op: SyncMutationOp): op is CompactableEntityPatchOp {
+  return (
+    op.op === "object.patch" &&
+    (op.entityType === "task" || op.entityType === "project" || isCustomEntityType(op.entityType))
+  );
+}
+
+function replaceOrAppendRecord(list: OutboxMutationRecord[], record: OutboxMutationRecord): void {
+  const existingIdx = list.findIndex((item) => item.mutationId === record.mutationId);
+  if (existingIdx >= 0) {
+    list[existingIdx] = record;
+  } else {
+    list.push(record);
+  }
+}
+
+function mergeGenericEntityPatchOp(
+  existing: CompactableEntityPatchOp,
+  incoming: CompactableEntityPatchOp,
+): CompactableEntityPatchOp {
+  const expectedVersion = existing.expectedVersion ?? incoming.expectedVersion;
+  return {
+    ...existing,
+    ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+    patch: {
+      ...(isPlainRecord(existing.patch) ? existing.patch : {}),
+      ...(isPlainRecord(incoming.patch) ? incoming.patch : {}),
+    },
+  };
+}
+
+function isEntityLifecycleBarrier(
+  op: SyncMutationOp,
+  entityType: CompactableEntityPatchOp["entityType"],
+  entityId: string,
+): boolean {
+  return (
+    op.op === "object.lifecycle" &&
+    op.entityType === entityType &&
+    op.entityId === entityId
+  );
+}
+
+async function tryCompactOrChainEntityPatch(params: {
+  readonly tx: OutboxTxContext;
+  readonly existing: readonly OutboxMutationRecord[];
+  readonly op: CompactableEntityPatchOp;
+  readonly partitionKey: string;
+  readonly clientId: string;
+  readonly clientSeq: number;
+  readonly nowIso: string;
+}): Promise<OutboxMutationRecord | null> {
+  const { tx, existing, op, partitionKey, clientId, clientSeq, nowIso } = params;
+  const deriveDeps = (
+    nextOp: SyncMutationOp,
+    opts?: { readonly excludeMutationId?: string | undefined; readonly maxClientSeq?: number | undefined },
+  ) => deriveMutationDependencies(nextOp, existing, opts);
+
+  if (op.entityType === "task") {
+    return tryCompactOrChainTaskUpdate({
+      tx,
+      existing,
+      op,
+      partitionKey,
+      clientId,
+      clientSeq,
+      nowIso,
+      deriveDeps,
+    });
+  }
+
+  const sameEntity = existing.filter(
+    (m) =>
+      m.partitionKey === partitionKey &&
+      (m.op.op === "object.patch" ||
+        m.op.op === "object.upsert" ||
+        m.op.op === "object.lifecycle") &&
+      m.op.entityType === op.entityType &&
+      m.op.entityId === op.entityId,
+  );
+  let lastPending: (OutboxMutationRecord & { readonly op: CompactableEntityPatchOp }) | undefined;
+  for (let i = sameEntity.length - 1; i >= 0; i -= 1) {
+    const candidate = sameEntity[i];
+    if (
+      candidate &&
+      candidate.status === "pending" &&
+      !candidate.groupId &&
+      candidate.op.op === "object.patch" &&
+      candidate.op.entityType === op.entityType
+    ) {
+      lastPending = candidate as OutboxMutationRecord & { readonly op: CompactableEntityPatchOp };
+      break;
+    }
+  }
+  if (lastPending) {
+    const hasInterveningLifecycle = sameEntity.some(
+      (m) =>
+        m.clientSeq > lastPending.clientSeq &&
+        isEntityLifecycleBarrier(m.op, op.entityType, op.entityId),
+    );
+    if (!hasInterveningLifecycle) {
+      const mergedOp = mergeGenericEntityPatchOp(lastPending.op, op);
+      const updatedRecord: OutboxMutationRecord = {
+        ...lastPending,
+        dependsOn: mergeDependsOn(
+          lastPending.dependsOn,
+          deriveDeps(mergedOp, {
+            excludeMutationId: lastPending.mutationId,
+            maxClientSeq: lastPending.clientSeq,
+          }),
+        ),
+        op: mergedOp,
+        updatedAt: nowIso,
+      };
+      await tx.putMutation(updatedRecord);
+      return updatedRecord;
+    }
+  }
+
+  const inFlight = [...sameEntity]
+    .reverse()
+    .find(
+      (m) =>
+        m.status === "in_flight" &&
+        (m.op.op === "object.patch" ||
+          m.op.op === "object.upsert" ||
+          m.op.op === "object.lifecycle") &&
+        m.op.entityType === op.entityType,
+    );
+  if (!inFlight) return null;
+  const hasInterveningLifecycle = sameEntity.some(
+    (m) =>
+      m.clientSeq > inFlight.clientSeq &&
+      isEntityLifecycleBarrier(m.op, op.entityType, op.entityId),
+  );
+  if (hasInterveningLifecycle) return null;
+  const chainedRecord = buildPendingOutboxRecord({
+    clientId,
+    clientSeq,
+    partitionKey,
+    dependsOn: mergeDependsOn([inFlight.mutationId], deriveDeps(op)),
+    op,
+    nowIso,
+    derivedFromMutationId: inFlight.mutationId,
+  });
+  await tx.putMutation(chainedRecord);
+  return chainedRecord;
+}
+
 export type CompactionOutboxTarget = Pick<
   LocalOutboxStore,
   "listAliases" | "nextClientSeq" | "runAtomicOutboxTx"
@@ -351,6 +537,7 @@ export async function enqueueWithCompaction(
   outbox: CompactionOutboxTarget,
   input: EnqueueWithCompactionInput,
 ): Promise<OutboxMutationRecord> {
+  assertValidSyncGroupId(input.groupId, "Atomic mutation groupId");
   assertValidSyncV3MutationOp(input.op);
   const [aliases, allocatedSeq] = await Promise.all([
     outbox.listAliases(),
@@ -375,7 +562,10 @@ export async function enqueueWithCompaction(
             allocatedSeq,
             partitionKey,
           ));
-        if (compacted) return compacted;
+        if (compacted) {
+          assertFeasiblePushUnit([compacted], input.clientId);
+          return compacted;
+        }
       } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "document") {
         const compacted =
           (await tryCoalescePendingPatchMeta(
@@ -395,7 +585,10 @@ export async function enqueueWithCompaction(
             nowIso: input.nowIso,
             deriveDeps: (nextOp, opts) => deriveMutationDependencies(nextOp, existing, opts),
           }));
-        if (compacted) return compacted;
+        if (compacted) {
+          assertFeasiblePushUnit([compacted], input.clientId);
+          return compacted;
+        }
       } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "user_preferences") {
         const compacted = await tryCoalescePendingPreferencesPatch(
           tx,
@@ -403,9 +596,12 @@ export async function enqueueWithCompaction(
           rewrittenOp,
           input.nowIso,
         );
-        if (compacted) return compacted;
-      } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "task") {
-        const compacted = await tryCompactOrChainTaskUpdate({
+        if (compacted) {
+          assertFeasiblePushUnit([compacted], input.clientId);
+          return compacted;
+        }
+      } else if (isCompactableEntityPatchOp(rewrittenOp)) {
+        const compacted = await tryCompactOrChainEntityPatch({
           tx,
           existing,
           op: rewrittenOp,
@@ -413,9 +609,11 @@ export async function enqueueWithCompaction(
           clientId: input.clientId,
           clientSeq: allocatedSeq,
           nowIso: input.nowIso,
-          deriveDeps: (nextOp, opts) => deriveMutationDependencies(nextOp, existing, opts),
         });
-        if (compacted) return compacted;
+        if (compacted) {
+          assertFeasiblePushUnit([compacted], input.clientId);
+          return compacted;
+        }
       }
     }
 
@@ -428,53 +626,195 @@ export async function enqueueWithCompaction(
       nowIso: input.nowIso,
       groupId: input.groupId,
     });
+    if (input.groupId !== undefined) {
+      const groupMembers = existing.filter((m) => m.groupId === input.groupId);
+      if (groupMembers.some((m) => m.status === "in_flight")) {
+        throw new Error(
+          `Cannot append to atomic mutation group "${input.groupId}" while it has in-flight mutations`,
+        );
+      }
+      assertFeasiblePushUnit([...groupMembers, record], input.clientId);
+    } else {
+      assertFeasiblePushUnit([record], input.clientId);
+    }
     await tx.putMutation(record);
     return record;
   });
 }
 
+/** Only a lower bound: do not serialize a whole huge paste when finding the first prefix. */
+function outlinePrefixEnd(page: OutlineBatchOp, start: number): number {
+  let bytes = 0;
+  let end = start;
+  for (; end < page.operations.length; end += 1) {
+    bytes += utf8ByteLength(JSON.stringify(page.operations[end]));
+    if (bytes > SYNC_JSON_BODY_MAX_BYTES) break;
+  }
+  return end;
+}
+
+function fitOutlinePrefix(
+  page: OutlineBatchOp,
+  start: number,
+  envelope: OutboxMutationRecord,
+  existing: readonly OutboxMutationRecord[],
+): OutboxMutationRecord & { readonly op: OutlineBatchOp } {
+  // Most pages fit on the first try. Only bisect when the actual envelope (including
+  // escaped aliases and dependencies) or dependency count rules out that prefix.
+  let high = outlinePrefixEnd(page, start);
+  let low = start + 1;
+  let end = high;
+  let best: (OutboxMutationRecord & { readonly op: OutlineBatchOp }) | undefined;
+  while (low <= high) {
+    const op = { ...page, operations: page.operations.slice(start, end) };
+    const dependsOn = mergeDependsOn(envelope.dependsOn, deriveMutationDependencies(op, existing));
+    const candidate = { ...envelope, op, dependsOn };
+    if (evaluatePushUnitFeasibility([candidate]).ok &&
+        syncMutationEnvelopeSchema.safeParse(toSyncMutationEnvelope(candidate)).success) {
+      best = candidate;
+      low = end + 1;
+    } else {
+      high = end - 1;
+    }
+    end = Math.floor((low + high) / 2);
+  }
+  if (!best) throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", "Outline operation cannot fit a single sync envelope");
+  return best;
+}
+
+async function planOutlineSequence(
+  tx: OutboxTxContext,
+  input: EnqueueGroupWithCompactionInput,
+  existing: readonly OutboxMutationRecord[],
+  aliases: ReadonlyMap<string, string>,
+): Promise<OutboxMutationRecord[]> {
+  const records: OutboxMutationRecord[] = [];
+  const previousWrites = new Set<string>();
+  let first: OutlineBatchOp | undefined;
+  for (const raw of input.ops) {
+    const page = rewriteOpWithAliases(raw, aliases);
+    if (page.op !== "outline.batch" || (first && (page.entityId !== first.entityId || page.dailyDate !== first.dailyDate))) {
+      throw new Error("An outline sequence must target one document");
+    }
+    if (!first) first = page;
+    for (let start = 0; start < page.operations.length;) {
+      const predecessor = records.at(-1);
+      const envelope = buildPendingOutboxRecord({
+        clientId: input.clientId,
+        clientSeq: await tx.nextClientSeq(),
+        partitionKey: derivePartitionKey(page),
+        dependsOn: predecessor ? [predecessor.mutationId] : [],
+        nowIso: input.nowIso,
+        op: page,
+      });
+      // The predecessor transitively covers all earlier pages, including node creates.
+      const record = fitOutlinePrefix(page, start, envelope, existing);
+      if (record.op.operations.some((item) => item.op === "delete" && previousWrites.has(item.nodeId))) {
+        throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", "Cannot split an outline delete from its prior edit");
+      }
+      for (const item of record.op.operations) {
+        const id = item.op === "create" ? item.id : item.nodeId;
+        if (id) previousWrites.add(id);
+      }
+      records.push(record);
+      start += record.op.operations.length;
+    }
+  }
+  return records;
+}
+
 /**
- * Atomically enqueues a coordinated group of mutations sharing one `groupId` in a single outbox transaction.
- * Rejects the entire group atomically (zero partial rows persisted) if any member fails validation.
+ * Atomically enqueues a batch of mutations in a single outbox transaction.
+ * When `atomicity` is `"atomic"` (default), all ops share one `groupId` and are validated as a
+ * single un-splittable push unit (including any pre-existing members sharing `groupId`).
+ * Independent operations settle separately; outline sequences additionally chain their pages.
+ * Rejects the entire batch atomically (zero partial rows persisted) on validation or budget overflow.
  */
 export async function enqueueGroupWithCompaction(
   outbox: CompactionOutboxTarget,
   input: EnqueueGroupWithCompactionInput,
 ): Promise<OutboxMutationRecord[]> {
+  const atomicity: MutationBatchAtomicity = input.atomicity ?? "atomic";
+  if (atomicity === "outline_sequence" && (input.groupId !== undefined || !input.ops.length)) {
+    throw new Error("An outline sequence needs operations and cannot specify a groupId");
+  }
+  if (atomicity === "independent" && input.groupId !== undefined) {
+    throw new Error("Independent mutation batch cannot specify a groupId");
+  }
+  assertValidSyncGroupId(input.groupId, "Atomic mutation groupId");
   if (input.ops.length === 0) return [];
   for (const op of input.ops) {
     assertValidSyncV3MutationOp(op);
   }
-  const groupId = input.groupId ?? createDeterministicGroupId();
+  const groupId = atomicity === "atomic" ? (input.groupId ?? createDeterministicGroupId()) : undefined;
   const aliases = buildAliasMap(await outbox.listAliases());
-  const allocatedSeqs: number[] = [];
-  for (let i = 0; i < input.ops.length; i += 1) {
-    allocatedSeqs.push(await outbox.nextClientSeq());
-  }
-
   return outbox.runAtomicOutboxTx(async (tx) => {
     const existing = (await tx.getAllMutations()).sort((a, b) => a.clientSeq - b.clientSeq);
+    if (atomicity === "outline_sequence") {
+      const pages = await planOutlineSequence(tx, input, existing, aliases);
+      for (const page of pages) await tx.putMutation(page);
+      return pages;
+    }
     const working = [...existing];
     const created: OutboxMutationRecord[] = [];
+    const stagedById = new Map<string, OutboxMutationRecord>();
+    const stagingTx: OutboxTxContext = {
+      ...tx,
+      putMutation: (record) => {
+        stagedById.set(record.mutationId, record);
+        return Promise.resolve();
+      },
+    };
 
-    for (let i = 0; i < input.ops.length; i += 1) {
-      const rawOp = input.ops[i];
-      const seq = allocatedSeqs[i];
-      if (!rawOp || seq === undefined) continue;
+    for (const rawOp of input.ops) {
       const rewrittenOp = rewriteOpWithAliases(rawOp, aliases);
       const partitionKey = derivePartitionKey(rewrittenOp);
+      if (atomicity === "independent" && isCompactableEntityPatchOp(rewrittenOp)) {
+        const compacted = await tryCompactOrChainEntityPatch({
+          tx: stagingTx,
+          existing: working,
+          op: rewrittenOp,
+          partitionKey,
+          clientId: input.clientId,
+          clientSeq: await tx.nextClientSeq(),
+          nowIso: input.nowIso,
+        });
+        if (compacted) {
+          replaceOrAppendRecord(working, compacted);
+          replaceOrAppendRecord(created, compacted);
+          continue;
+        }
+      }
       const record = buildPendingOutboxRecord({
         clientId: input.clientId,
-        clientSeq: seq,
+        clientSeq: await tx.nextClientSeq(),
         partitionKey,
         dependsOn: deriveMutationDependencies(rewrittenOp, working),
         op: rewrittenOp,
         nowIso: input.nowIso,
         groupId,
       });
-      await tx.putMutation(record);
       working.push(record);
       created.push(record);
+      stagedById.set(record.mutationId, record);
+    }
+
+    if (atomicity === "atomic" && groupId !== undefined) {
+      const existingGroupMembers = existing.filter((m) => m.groupId === groupId);
+      if (existingGroupMembers.some((m) => m.status === "in_flight")) {
+        throw new Error(
+          `Cannot append to atomic mutation group "${groupId}" while it has in-flight mutations`,
+        );
+      }
+      assertFeasiblePushUnit([...existingGroupMembers, ...created], input.clientId);
+    } else {
+      for (const record of created) {
+        assertFeasiblePushUnit([record], input.clientId);
+      }
+    }
+
+    for (const record of created) {
+      await tx.putMutation(stagedById.get(record.mutationId) ?? record);
     }
     return created;
   });

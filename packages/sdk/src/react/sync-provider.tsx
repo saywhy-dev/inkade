@@ -330,8 +330,10 @@ function useReplicaHydrationSubscription(
     let pendingNonDeltaFull = false;
     let hasPendingDelta = false;
     let pendingReset = false;
+    let pendingAuthoritativeReplace = false;
     const pendingUpserts = new Map<string, EntityRef>();
     const pendingDeletes = new Map<string, EntityRef>();
+    const pendingReplaceKeys = new Set<string>();
     let scheduledTimer: ReturnType<typeof setTimeout> | null = null;
     let cancelScheduledRun: (() => void) | null = null;
     let pendingOnline = engine ? engine.getState().online : true;
@@ -351,8 +353,13 @@ function useReplicaHydrationSubscription(
       hasPendingDelta = true;
       if (delta.reset) {
         pendingReset = true;
+        pendingAuthoritativeReplace = false;
         pendingUpserts.clear();
         pendingDeletes.clear();
+        pendingReplaceKeys.clear();
+      }
+      if (delta.authoritativeReplace) {
+        pendingAuthoritativeReplace = true;
       }
       for (const ref of delta.upserts) {
         const k = `${ref.entityType}:${ref.entityId}`;
@@ -363,6 +370,14 @@ function useReplicaHydrationSubscription(
         const k = `${ref.entityType}:${ref.entityId}`;
         pendingDeletes.set(k, ref);
         pendingUpserts.delete(k);
+        pendingReplaceKeys.delete(k);
+      }
+      if (delta.replaceKeys) {
+        for (const key of delta.replaceKeys) {
+          if (!pendingDeletes.has(key)) {
+            pendingReplaceKeys.add(key);
+          }
+        }
       }
       syncBusyFlag();
     };
@@ -373,11 +388,15 @@ function useReplicaHydrationSubscription(
         upserts: [...pendingUpserts.values()],
         deletes: [...pendingDeletes.values()],
         reset: pendingReset,
+        ...(pendingReplaceKeys.size > 0 ? { replaceKeys: [...pendingReplaceKeys] } : {}),
+        ...(pendingAuthoritativeReplace ? { authoritativeReplace: true } : {}),
       };
       hasPendingDelta = false;
       pendingReset = false;
+      pendingAuthoritativeReplace = false;
       pendingUpserts.clear();
       pendingDeletes.clear();
+      pendingReplaceKeys.clear();
       syncBusyFlag();
       return delta;
     };

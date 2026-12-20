@@ -7,7 +7,7 @@ import {
   useSyncConflicts,
   useSyncEngineState,
 } from "@inkade/sdk/react";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import React, { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
@@ -152,6 +152,7 @@ export function TabsStatusBanners({
   readonly conflictCount: number;
   readonly threadAttention: ThreadAttentionCounts;
 }): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const sessionExpired = useAppStore((s) => s.sessionExpired);
@@ -232,6 +233,7 @@ export function TabsStatusBanners({
     }
     return candidates;
   }, [
+    router,
     conflictCount,
     offlineBanner,
     protocolMismatchBlocked,

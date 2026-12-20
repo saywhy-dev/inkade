@@ -206,9 +206,7 @@ function stageBlobChunks(
   }
   return (async () => {
     for (let index = 0; index < chunks.length; index += 1) {
-      await store.putChunk(workspaceId, sha256, index, chunks.length, chunks[index]!, {
-        principalKey,
-      });
+      await store.putChunk({ workspaceId, actorKey: principalKey, sha256 }, index, chunks.length, chunks[index]!);
     }
     return sha256;
   })();
@@ -274,9 +272,13 @@ describe("SyncPushService guarded post-commit finalization", () => {
     const content = "# ensure failure cleanup\n";
     const contentHash = sha256Hex(content);
     const blobReader: SyncBlobReader = {
-      readAssembledUtf8: () => Promise.resolve(content),
-      releaseAssembledBlob: (_workspaceId, sha256) => {
-        released.push(sha256);
+      readAssembledUtf8: (key) =>
+        Promise.resolve({
+          markdown: content,
+          receipt: { key, generation: "00000000-0000-4000-8000-000000000001" },
+        }),
+      releaseAssembledBlob: (receipt) => {
+        released.push(receipt.key.sha256);
         return Promise.resolve(true);
       },
     };
@@ -385,7 +387,7 @@ describe("SyncPushService guarded post-commit finalization", () => {
     expect(rejection).toBe(unitError);
 
     expect(warnings.some((entry) => entry.message.includes("sync push workspace state"))).toBe(true);
-    expect(existsSync(join(blobStoreHarness.dataDir, "sync-blobs", owner.workspaceId, contentHash))).toBe(false);
+    expect(existsSync(join(blobStoreHarness.dataDir, "sync-staging", owner.workspaceId, sha256Hex(principalKey), contentHash))).toBe(false);
     expect(pokes).toHaveLength(0);
     const saved = await kernel.proseTree.getDocumentById(owner.workspaceId, docId);
     expect(saved?.contentMarkdown).toBe(content);
@@ -396,6 +398,6 @@ describe("SyncPushService guarded post-commit finalization", () => {
       principalKey,
       `# Next\n${"y".repeat(420 * 1024)}`,
     );
-    expect(existsSync(join(blobStoreHarness.dataDir, "sync-blobs", owner.workspaceId, nextHash))).toBe(true);
+    expect(existsSync(join(blobStoreHarness.dataDir, "sync-staging", owner.workspaceId, sha256Hex(principalKey), nextHash))).toBe(true);
   });
 });

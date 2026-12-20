@@ -18,7 +18,7 @@ import { PaletteIcon } from "@solar-icons/react-native/linear/palette";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
 import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
 import {
   ScrollView,
@@ -53,7 +53,6 @@ import {
   resolveServerHostLabel,
   resolveSurfaceLabelKey,
   resolveWorkspaceRoleLabelKey,
-  type SettingsStackRoutePath,
 } from "./settings-helpers.ts";
 import { SettingsTelemetryList, type SettingsTelemetryItem } from "./SettingsTelemetryList.tsx";
 
@@ -177,12 +176,11 @@ function SettingsWorkspaceBannerCard({
  * Every sub-flow navigates via native expo-router Stack routes (`/settings/*`).
  */
 export function SettingsHubContent({
-  onNavigate = (path) => router.push(path),
   onScrolledChange,
 }: {
-  readonly onNavigate?: (path: SettingsStackRoutePath) => void;
   readonly onScrolledChange: (scrolled: boolean) => void;
 }): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const { theme, prefs } = useMobileTheme();
@@ -254,9 +252,10 @@ export function SettingsHubContent({
     setInkadeLocale(next);
   };
 
+  const onSignedOut = () => router.replace("/connect");
   const handleRequestSignOut = async (): Promise<void> => {
     try {
-      const outcome = await requestInteractiveMobileSignOut();
+      const outcome = await requestInteractiveMobileSignOut(onSignedOut);
       if (outcome.remoteStatus === "blocked_unsynced") {
         setBlockedUnsyncedOutcome(outcome);
       }
@@ -299,7 +298,7 @@ export function SettingsHubContent({
           { paddingHorizontal: theme.spacing.screenX, paddingBottom: scrollPaddingBottom },
         ]}
       >
-        <SettingsWorkspaceBannerCard onPress={() => onNavigate("/settings/workspace")} />
+        <SettingsWorkspaceBannerCard onPress={() => router.push("/settings/workspace")} />
 
         <View style={styles.group}>
           <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.groupAppearanceReading")} />
@@ -312,7 +311,7 @@ export function SettingsHubContent({
               leading={<PaletteIcon size={19} color={theme.colors.actionTint} />}
               title={t("mobile.settings.appearanceTheme")}
               trailing={<SettingsHubRowTrailing summary={appearanceSummary} />}
-              onPress={() => onNavigate("/settings/appearance")}
+              onPress={() => router.push("/settings/appearance")}
             />
             <MobileRow
               testID="settings-reading-row"
@@ -321,7 +320,7 @@ export function SettingsHubContent({
               leading={<BookIcon size={19} color={theme.colors.actionTint} />}
               title={t("mobile.settings.readingTypography")}
               trailing={<SettingsHubRowTrailing summary={readingSummary} />}
-              onPress={() => onNavigate("/settings/reading")}
+              onPress={() => router.push("/settings/reading")}
             />
           </InsetGroup>
         </View>
@@ -338,7 +337,7 @@ export function SettingsHubContent({
               trailing={
                 <SettingsHubRowTrailing summary={syncSummary} summaryDotColor={syncDotColor} />
               }
-              onPress={() => onNavigate("/settings/sync")}
+              onPress={() => router.push("/settings/sync")}
             />
           </InsetGroup>
         </View>
@@ -454,7 +453,7 @@ export function SettingsHubContent({
         testID="settings-signout-discard-confirm"
         onConfirm={() => {
           setBlockedUnsyncedOutcome(null);
-          void requestInteractiveMobileSignOut(undefined, { forceDiscardUnsynced: true });
+          void requestInteractiveMobileSignOut(onSignedOut, { forceDiscardUnsynced: true });
         }}
         onClose={() => setBlockedUnsyncedOutcome(null)}
       />

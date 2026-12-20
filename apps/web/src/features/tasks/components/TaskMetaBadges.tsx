@@ -10,8 +10,9 @@ import {
 } from "@inkade/core";
 import { AdeThreadChip } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, cn, SpaceIcon, StatusDot, TagList } from "@inkade/ui";
+import { Badge, cn, resolveUserFacingError, SpaceIcon, StatusDot, TagList } from "@inkade/ui";
 import {
+  AlertTriangleIcon,
   CalendarIcon,
   ChevronDownIcon,
   CircleDashedIcon,
@@ -31,6 +32,7 @@ import {
   getWorkflowStateCategoryStyle,
 } from "../../shared/task-presenters.ts";
 import { TaskSlotIcon } from "../../shared/TaskSlotIcon.tsx";
+import type { TaskSyncIssue } from "../hooks/useTaskSyncIssues.ts";
 
 type TaskTimingSummary = ReturnType<typeof analyzeTaskTiming>;
 
@@ -89,6 +91,7 @@ export interface TaskMetaBadgesProps {
   readonly workflowState?: WorkflowStateRecord | undefined;
   readonly assignee?: WorkspaceMember | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly syncIssue?: TaskSyncIssue | undefined;
   readonly compact?: boolean | undefined;
   readonly showDetails?: boolean | undefined;
   readonly singleLine?: boolean | undefined;
@@ -279,6 +282,34 @@ function DurationBadge({ durationMin }: { readonly durationMin: TaskRecord["dura
   );
 }
 
+function TaskSyncIssueBadge({
+  syncIssue,
+}: {
+  readonly syncIssue?: TaskSyncIssue | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (!syncIssue) return null;
+  const label =
+    syncIssue.kind === "dead_letter"
+      ? t("tasks.syncIssueFailedBadge")
+      : syncIssue.kind === "conflict"
+        ? t("tasks.syncIssueConflictBadge")
+        : t("tasks.syncIssueBlockedBadge");
+  const variant = syncIssue.kind === "dead_letter" ? "destructive" : "warning";
+  const detail =
+    syncIssue.errorCode || syncIssue.errorMessage
+      ? resolveUserFacingError({ code: syncIssue.errorCode, message: syncIssue.errorMessage }).description
+      : label;
+  return (
+    <span data-testid="task-sync-issue-badge" role="status" title={detail}>
+      <Badge size="sm" variant={variant}>
+        <AlertTriangleIcon className="size-3 shrink-0" />
+        <span>{label}</span>
+      </Badge>
+    </span>
+  );
+}
+
 function SubtasksBadge({
   subtasksCount,
   subtasksDone,
@@ -392,6 +423,7 @@ export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
   if (singleLine) {
     return (
       <div className={cn(baseClass, "mt-0 justify-start xl:justify-end")}>
+        <TaskSyncIssueBadge syncIssue={rest.syncIssue} />
         <SubtasksBadge
           subtasksCount={rest.subtasksCount}
           subtasksDone={rest.subtasksDone}
@@ -438,6 +470,7 @@ export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
 
   return (
     <div className={cn(baseClass, compact ? "mt-0.5" : "mt-1")}>
+      <TaskSyncIssueBadge syncIssue={rest.syncIssue} />
       {hideRepeatedStatus ? null : <WorkflowStatePill workflowState={rest.workflowState} />}
       <RecurrenceBadge recurrenceRule={rest.task.recurrenceRule} />
       <DeadlineBadge dueDate={rest.task.dueDate} timing={timing} />

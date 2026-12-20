@@ -1,8 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCreateWorkspaceMutation } from "@inkade/sdk/react";
-import { router } from "expo-router";
 import React, { useState } from "react";
-import { navigateBackOrFallback } from "../../navigation/mobile-navigation.ts";
+import { useMobileBackAction } from "../../navigation/mobile-navigation.ts";
 import { StyleSheet, Text, View } from "react-native";
 import { switchMobileWorkspace } from "../../api/client.ts";
 import { MobileButton, MobileCard, MobileInput } from "../../components/native/index.ts";
@@ -11,19 +10,12 @@ import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
-export interface CreateWorkspaceContentProps {
-  readonly onDone?: () => void;
-}
-
 /**
  * Stack sub-screen content for creating an isolated Inkade workspace
  * and switching the mobile session onto it immediately.
  */
-export function CreateWorkspaceContent({
-  onDone = () => {
-    navigateBackOrFallback(router, "/settings/workspace");
-  },
-}: CreateWorkspaceContentProps): React.ReactElement {
+export function CreateWorkspaceContent(): React.ReactElement {
+  const navigateBack = useMobileBackAction("/settings/workspace");
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
@@ -63,7 +55,7 @@ export function CreateWorkspaceContent({
       }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("dialogs.workspaceCreatedToast"), tone: "success" });
-      onDone();
+      navigateBack();
     } catch (error) {
       const message = formatErrorMessage(error, t) || t("dialogs.workspaceCreateFailed");
       setErrorText(message);

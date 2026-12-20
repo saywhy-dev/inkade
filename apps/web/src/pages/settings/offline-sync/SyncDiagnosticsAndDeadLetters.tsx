@@ -1,25 +1,40 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { DeadLetterRecord, SyncDiagnosticEntry, SyncEngineState } from "@inkade/sync-engine";
+import type {
+  DeadLetterRecord,
+  SyncDiagnosticEntry,
+  SyncEngineState,
+} from "@inkade/sync-engine";
 import {
   Badge,
   Button,
-  ConfirmActionDialog,
   CopyButton,
   InlineCallout,
   resolveUserFacingError,
   SettingRow,
   SettingsGroup,
 } from "@inkade/ui";
-import { AlertTriangleIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, DownloadIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { usePendingConfirm } from "../../../lib/use-pending-confirm.ts";
+import { useState } from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
+import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import {
   formatSyncMutationLabel,
   formatSyncPhaseLabel,
   runSyncCallback,
   type OfflineSyncControlProps,
 } from "../../../features/sync/index.ts";
+import { triggerBrowserDownload } from "../../../lib/escape-export.ts";
+import {
+  DeadLetterDiscardDialog,
+  readDiscardPreviewStaleFromError,
+  type DiscardDialogState,
+} from "./DeadLetterDiscardDialog.tsx";
+
+interface ExportedDeadLetterState {
+  readonly mutationId: string;
+  readonly json: string;
+}
 
 export function SyncDeadLettersCard({
   deadLetters,
@@ -31,13 +46,110 @@ export function SyncDeadLettersCard({
   readonly syncProps: OfflineSyncControlProps | undefined;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const discardConfirm = usePendingConfirm<string>((mutationId) =>
-    syncProps?.onDiscardDeadLetter?.(mutationId),
-  );
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [exported, setExported] = useState<ExportedDeadLetterState | null>(null);
+  const [dialog, setDialog] = useState<DiscardDialogState | null>(null);
   if (deadLetters.length === 0 && conflictCount === 0) return null;
 
-  const discardPendingForTarget =
-    discardConfirm.target !== null && syncProps?.busyDeadLetterId === discardConfirm.target;
+  const requestExport = async (mutationId: string): Promise<void> => {
+    if (exportingId !== null || !syncProps?.onExportDeadLetter) return;
+    setExportingId(mutationId);
+    try {
+      const payload = await syncProps.onExportDeadLetter(mutationId);
+      const json = JSON.stringify(payload, null, 2);
+      setExported({ mutationId, json });
+      inkadeNotifier.success(t("sync.settingsDeadLetterExportSuccess"));
+    } catch (error) {
+      inkadeNotifier.error(t("sync.settingsDeadLetterExportFailed"), error);
+    } finally {
+      setExportingId(null);
+    }
+  };
+
+  const requestDiscard = async (mutationId: string): Promise<void> => {
+    if (previewingId !== null || dialog?.submitting) return;
+    if (!syncProps?.onPreviewDiscardDeadLetter) {
+      setDialog({
+        mutationId,
+        preview: null,
+        dependentAction: "drop",
+        stale: false,
+        submitting: false,
+        errorMessage: null,
+      });
+      return;
+    }
+    setPreviewingId(mutationId);
+    try {
+      const preview = await syncProps.onPreviewDiscardDeadLetter(mutationId);
+      setDialog({
+        mutationId,
+        preview,
+        dependentAction: "drop",
+        stale: false,
+        submitting: false,
+        errorMessage: null,
+      });
+    } catch (error) {
+      inkadeNotifier.error(t("sync.settingsDeadLetterDiscardPreviewFailed"), error);
+    } finally {
+      setPreviewingId(null);
+    }
+  };
+
+  const confirmDiscard = async (): Promise<void> => {
+    if (!dialog || dialog.submitting || !syncProps?.onDiscardDeadLetter) return;
+    setDialog({ ...dialog, submitting: true, errorMessage: null });
+    try {
+      const options = dialog.preview
+        ? {
+            dependentAction: dialog.preview.isAtomicGroup ? "drop" : dialog.dependentAction,
+            expectedAffectedIds: dialog.preview.affectedMutationIds,
+          }
+        : undefined;
+      await syncProps.onDiscardDeadLetter(dialog.mutationId, options);
+      setDialog(null);
+    } catch (error) {
+      const staleInfo = readDiscardPreviewStaleFromError(error);
+      if (staleInfo.isStale) {
+        let refreshedPreview = staleInfo.latestPreview;
+        if (!refreshedPreview && syncProps.onPreviewDiscardDeadLetter) {
+          try {
+            refreshedPreview = await syncProps.onPreviewDiscardDeadLetter(dialog.mutationId);
+          } catch (refreshError) {
+            setDialog({
+              ...dialog,
+              submitting: false,
+              stale: true,
+              errorMessage: resolveUserFacingError(refreshError).description,
+            });
+            return;
+          }
+        }
+        if (refreshedPreview) {
+          setDialog({
+            mutationId: dialog.mutationId,
+            preview: refreshedPreview,
+            dependentAction: refreshedPreview.isAtomicGroup ? "drop" : dialog.dependentAction,
+            stale: true,
+            submitting: false,
+            errorMessage: null,
+          });
+          return;
+        }
+      }
+      setDialog({
+        ...dialog,
+        submitting: false,
+        errorMessage: resolveUserFacingError(error).description,
+      });
+    }
+  };
+
+  const discardPending = Boolean(
+    dialog?.submitting || (dialog !== null && syncProps?.busyDeadLetterId === dialog.mutationId),
+  );
 
   return (
     <>
@@ -62,79 +174,160 @@ export function SyncDeadLettersCard({
       {deadLetters.map((item) => {
         const itemBusy =
           syncProps?.busyDeadLetterId === item.mutationId ||
-          (discardConfirm.target === item.mutationId && discardConfirm.pending);
+          previewingId === item.mutationId ||
+          exportingId === item.mutationId ||
+          (dialog?.mutationId === item.mutationId && dialog.submitting);
+        const isOversized = item.errorCode === "PAYLOAD_TOO_LARGE";
         const resolved = resolveUserFacingError({
           code: item.errorCode,
           message: item.errorMessage,
         });
         return (
-          <SettingRow
-            badge={<Badge size="sm" variant="destructive">{t("sync.deadLetterFailedBadge")}</Badge>}
-            description={
-              <span className="flex flex-col gap-1">
-                <span className="break-words">{resolved.description}</span>
-                <span className="text-[11px] text-muted-foreground">
-                  {formatTimestamp(item.failedAt, { variant: "short" })}
+          <div key={item.mutationId}>
+            <SettingRow
+              badge={
+                <Badge size="sm" variant="destructive">
+                  {isOversized
+                    ? t("sync.settingsDeadLetterOversizedBadge")
+                    : t("sync.deadLetterFailedBadge")}
+                </Badge>
+              }
+              description={
+                <span className="flex flex-col gap-1">
+                  <span className="break-words">{resolved.description}</span>
+                  {isOversized ? (
+                    <span
+                      className="text-warning-text"
+                      data-testid={`dead-letter-oversized-hint-${item.mutationId}`}
+                    >
+                      {t("sync.settingsDeadLetterOversizedHint")}
+                    </span>
+                  ) : null}
+                  <span className="text-[11px] text-muted-foreground">
+                    {formatTimestamp(item.failedAt, { variant: "short" })}
+                  </span>
                 </span>
-                {resolved.technicalDetail ? (
-                  <details className="text-[11px] text-muted-foreground">
-                    <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
-                    <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
-                      {resolved.technicalDetail}
-                    </pre>
-                  </details>
+              }
+              title={
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs">
+                  <AlertTriangleIcon className="size-3.5 text-destructive-text" />
+                  <span>{formatSyncMutationLabel(item.op)}</span>
+                </span>
+              }
+            >
+              <div className="flex shrink-0 items-center gap-1.5">
+                {syncProps?.onExportDeadLetter ? (
+                  <Button
+                    data-testid={`dead-letter-export-btn-${item.mutationId}`}
+                    disabled={itemBusy}
+                    onClick={() => {
+                      void requestExport(item.mutationId);
+                    }}
+                    size="xs"
+                    variant="outline"
+                  >
+                    <DownloadIcon className="size-3.5" />
+                    <span>{t("sync.settingsDeadLetterExport")}</span>
+                  </Button>
                 ) : null}
-              </span>
-            }
-            key={item.mutationId}
-            title={
-              <span className="inline-flex items-center gap-1.5 font-mono text-xs">
-                <AlertTriangleIcon className="size-3.5 text-destructive-text" />
-                <span>{formatSyncMutationLabel(item.op)}</span>
-              </span>
-            }
-          >
-            <div className="flex shrink-0 items-center gap-1.5">
-              {syncProps?.onRetryDeadLetter ? (
-                <Button
-                  disabled={itemBusy}
-                  loading={itemBusy}
-                  onClick={() =>
-                    runSyncCallback(() => syncProps.onRetryDeadLetter?.(item.mutationId), t("common.unknownError"))
-                  }
-                  size="xs"
-                  variant="outline"
-                >
-                  <RotateCcwIcon className="size-3.5" />
-                  <span>{t("sync.settingsDeadLetterRetry")}</span>
-                </Button>
-              ) : null}
-              {syncProps?.onDiscardDeadLetter ? (
-                <Button
-                  disabled={itemBusy}
-                  onClick={() => discardConfirm.requestOpen(item.mutationId)}
-                  size="xs"
-                  variant="ghost"
-                >
-                  <TrashIcon className="size-3.5" />
-                  <span>{t("sync.settingsDeadLetterDiscard")}</span>
-                </Button>
-              ) : null}
-            </div>
-          </SettingRow>
+                {syncProps?.onRetryDeadLetter ? (
+                  <Button
+                    data-testid={`dead-letter-retry-btn-${item.mutationId}`}
+                    disabled={itemBusy || isOversized}
+                    loading={itemBusy && exportingId !== item.mutationId}
+                    onClick={() =>
+                      runSyncCallback(
+                        () => syncProps.onRetryDeadLetter?.(item.mutationId),
+                        t("common.unknownError"),
+                      )
+                    }
+                    size="xs"
+                    variant="outline"
+                  >
+                    <RotateCcwIcon className="size-3.5" />
+                    <span>{t("sync.settingsDeadLetterRetry")}</span>
+                  </Button>
+                ) : null}
+                {syncProps?.onDiscardDeadLetter ? (
+                  <Button
+                    disabled={itemBusy}
+                    onClick={() => {
+                      void requestDiscard(item.mutationId);
+                    }}
+                    size="xs"
+                    variant="ghost"
+                  >
+                    <TrashIcon className="size-3.5" />
+                    <span>{t("sync.settingsDeadLetterDiscard")}</span>
+                  </Button>
+                ) : null}
+              </div>
+            </SettingRow>
+            {resolved.technicalDetail ? (
+              <details className="px-4 pb-3 text-[11px] text-muted-foreground sm:px-5">
+                <summary className="cursor-pointer select-none">
+                  {t("common.errorTechnicalDetails")}
+                </summary>
+                <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                  {resolved.technicalDetail}
+                </pre>
+              </details>
+            ) : null}
+          </div>
         );
       })}
+      {exported ? (
+        <div
+          className="flex flex-col gap-2 border-t border-border/60 px-4 py-3 sm:px-5"
+          data-testid="dead-letter-export-preview"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-foreground">
+              {t("sync.settingsDeadLetterExportPreviewTitle", { id: exported.mutationId })}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <CopyButton
+                copiedLabel={t("common.copied")}
+                label={t("settings.copyDiagnosticsBtn")}
+                showLabel
+                size="xs"
+                value={exported.json}
+                variant="outline"
+              />
+              <Button
+                onClick={() =>
+                  triggerBrowserDownload(
+                    exported.json,
+                    `dead-letter-${exported.mutationId}.json`,
+                    "application/json",
+                  )
+                }
+                size="xs"
+                variant="outline"
+              >
+                <DownloadIcon className="size-3.5" />
+                <span>{t("sync.settingsDeadLetterExportDownload")}</span>
+              </Button>
+            </div>
+          </div>
+          <pre className="max-h-48 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+            {exported.json}
+          </pre>
+        </div>
+      ) : null}
     </SettingsGroup>
-    <ConfirmActionDialog
-      confirmLabel={t("sync.settingsDeadLetterDiscard")}
-      description={t("sync.settingsDeadLetterDiscardConfirmDesc")}
-      destructive
-      onConfirm={discardConfirm.confirm}
-      onOpenChange={discardConfirm.handleOpenChange}
-      open={discardConfirm.open}
-      pending={discardConfirm.pending || discardPendingForTarget}
-      testId="sync-dead-letter-discard-confirm"
-      title={t("sync.settingsDeadLetterDiscardConfirmTitle")}
+    <DeadLetterDiscardDialog
+      dialog={dialog}
+      onConfirm={() => {
+        void confirmDiscard();
+      }}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) setDialog(null);
+      }}
+      onSelectAction={(action) => {
+        if (dialog) setDialog({ ...dialog, dependentAction: action });
+      }}
+      pending={discardPending}
     />
     </>
   );

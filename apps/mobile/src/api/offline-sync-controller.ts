@@ -344,8 +344,9 @@ async function openValidatedSession(params: {
   });
 
   const engine = buildSessionEngine(deps, connection, rawStores, coordinator);
-  await engine.start();
-  if (gen !== getGeneration() || getMobileConnectionSessionKey(deps.getConnection()) !== key) {
+  const isSuperseded = (): boolean =>
+    gen !== getGeneration() || getMobileConnectionSessionKey(deps.getConnection()) !== key;
+  const disposeSuperseded = async (): Promise<null> => {
     coordinator.dispose();
     try {
       await engine.stop();
@@ -353,9 +354,23 @@ async function openValidatedSession(params: {
       console.warn("[mobile-sync] failed stopping superseded sync engine", stopErr);
     }
     return null;
+  };
+  try {
+    await engine.start();
+    if (isSuperseded()) {
+      return await disposeSuperseded();
+    }
+    await coordinator.settleAliasesFromOutbox();
+  } catch (startErr) {
+    await disposeSuperseded();
+    if (isSuperseded()) {
+      return null;
+    }
+    throw startErr;
   }
-
-  await coordinator.settleAliasesFromOutbox();
+  if (isSuperseded()) {
+    return await disposeSuperseded();
+  }
   return {
     connectionKey: key,
     namespace: rawStores.namespace,
