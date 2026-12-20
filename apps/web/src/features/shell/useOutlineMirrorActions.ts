@@ -9,6 +9,7 @@ import type { WorkspaceOutlineSearchMatch } from "@inkade/editor";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { copyTextWithHostFallback } from "./embed-host-bridge.ts";
@@ -88,7 +89,11 @@ export function useOutlineMirrorActions({
           if (copied) {
             inkadeNotifier.success(t("mirrorNode.blockLinkCopiedToast", { link: uri }));
           } else {
-            inkadeNotifier.error(t("controlUi.copyFailed"), t("common.pleaseRetry"));
+            presentUserFacingError(undefined, {
+              notifier: inkadeNotifier,
+              title: t("controlUi.copyFailed"),
+              fallbackDescription: t("common.pleaseRetry"),
+            });
           }
         })
         .catch((err: unknown) => {

@@ -5,6 +5,7 @@ import {
   useInkadeClient,
   useLocalFirstPatchDocumentMeta,
 } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
@@ -98,7 +99,11 @@ export function useDailyReviewAndTemplateMutations({
     onError: (error, _input, _ctx, currentBound) => {
       if (!currentBound.dailyDoc?.id || !isDocumentVersionConflict(error)) return;
       // local-first-document-meta already converged cache to authoritative server doc on 409.
-      inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
+      presentUserFacingError(undefined, {
+        notifier: inkadeNotifier,
+        title: t("document.conflictToastTitle"),
+        fallbackDescription: t("document.conflictToastDesc"),
+      });
     },
     onSuccess: (updated, _input, _ctx, currentBound) => {
       if (!updated) return;

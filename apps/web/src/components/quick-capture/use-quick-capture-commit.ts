@@ -15,6 +15,7 @@ import {
   useLocalFirstTaskMutations,
   type useLocalFirstCreateDocument,
 } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useRef } from "react";
 import {
@@ -351,7 +352,11 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
 
   const confirmEmptyDraft = useCallback(() => {
     form.setError("text", { type: "required", message: t("dialogs.quickCaptureEmptyError") });
-    inkadeNotifier.error(t("dialogs.quickCaptureFailed"), t("dialogs.quickCaptureEmptyError"));
+    presentUserFacingError(undefined, {
+      notifier: inkadeNotifier,
+      title: t("dialogs.quickCaptureFailed"),
+      fallbackDescription: t("dialogs.quickCaptureEmptyError"),
+    });
   }, [form, t]);
 
   const consumeExpandInFlight = useCallback((): boolean => {

@@ -2,12 +2,23 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createInkadeClient } from "@inkade/sdk";
 import {
   asApiTokenId,
+  asDocumentId,
+  asUserId,
   computeScopeHash,
   createClientDeterministicId,
   ID_PREFIXES,
+  type DocumentSummary,
   type TokenScope,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import {
+  assertPrincipalGovernanceAllowed,
+  buildEntityScopePushdown,
+  hasUnrestrictedEntityReadScope,
+  iterateDocumentSummaryBatches,
+  listAuthorizedSummaries,
+  loadDocumentMapByIds,
+} from "../services/scope-guard.ts";
 import {
   cleanupAllTestServers,
   connectMcpClient,
@@ -578,4 +589,178 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       await harness.cleanup();
     }
   }, 60_000);
+
+  test("scope-guard enforces unrestricted read check, non-trust pushdown, governance role rank, and bounded summary scans", async () => {
+    const unrestrictedToken: Extract<Principal, { kind: "token" }> = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_unrestricted_read"),
+      tokenName: "unrestricted",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      actorType: "agent",
+      actorId: asApiTokenId("tok_unrestricted_read"),
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+    };
+    const tagRestrictedToken: Principal = {
+      ...unrestrictedToken,
+      scope: { ...unrestrictedToken.scope, tagAllowlist: ["work"] },
+    };
+    expect(hasUnrestrictedEntityReadScope(unrestrictedToken)).toBe(true);
+    expect(hasUnrestrictedEntityReadScope(tagRestrictedToken)).toBe(false);
+
+    const spacePushdown = buildEntityScopePushdown(ownerTierPrincipal(), [], "space");
+    expect(spacePushdown.filter.allowedTrustTiers).toBeUndefined();
+    const docPushdown = buildEntityScopePushdown(ownerTierPrincipal(), [], "document");
+    expect(docPushdown.filter.allowedTrustTiers).toEqual(["owner_authored"]);
+
+    let getByIdCalls = 0;
+    const emptyMap = await loadDocumentMapByIds(
+      {
+        getDocumentById: () => {
+          getByIdCalls += 1;
+          return Promise.resolve(null);
+        },
+      },
+      DEFAULT_WORKSPACE_ID,
+      [],
+    );
+    expect(emptyMap.size).toBe(0);
+    expect(getByIdCalls).toBe(0);
+
+    const adminUser: Extract<Principal, { kind: "user" }> = {
+      kind: "user",
+      userId: asUserId("usr_admin_gov"),
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "admin",
+      actorType: "human",
+      actorId: asUserId("usr_admin_gov"),
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+    };
+    const editorUser: Principal = { ...adminUser, workspaceRole: "editor" };
+    expect(() => assertPrincipalGovernanceAllowed(adminUser, "manage_tokens")).not.toThrow();
+    expect(() => assertPrincipalGovernanceAllowed(editorUser, "manage_tokens")).toThrow(
+      /cannot perform governance mutation/,
+    );
+
+    const makeSummary = (id: string, overrides?: Partial<DocumentSummary>): DocumentSummary => ({
+      id: asDocumentId(id),
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: id,
+      slug: id,
+      icon: null,
+      docStatus: null,
+      excerpt: "",
+      tags: [],
+      trustTier: "owner_authored",
+      visibility: "user",
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      dailyDate: null,
+      version: 1,
+      trashedAt: null,
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      ...overrides,
+    });
+    const fakeDocs: readonly DocumentSummary[] = [
+      makeSummary("doc_sg_1"),
+      makeSummary("doc_sg_2", { trashedAt: "2026-01-02T00:00:00.000Z" }),
+      makeSummary("doc_sg_3", { visibility: "system_hidden" }),
+      makeSummary("doc_sg_4"),
+    ];
+    let truncatedExact = false;
+    for await (const _batch of iterateDocumentSummaryBatches(
+      {
+        listDocumentSummaries: (_ws, opts) =>
+          Promise.resolve(
+            fakeDocs.slice(opts?.offset ?? 0, (opts?.offset ?? 0) + (opts?.limit ?? 10)),
+          ),
+      },
+      DEFAULT_WORKSPACE_ID,
+      {
+        batchSize: 2,
+        maxDocuments: 4,
+        onTruncated: () => {
+          truncatedExact = true;
+        },
+      },
+    )) {
+      // consume all
+    }
+    expect(truncatedExact).toBe(false);
+
+    let truncatedShort = false;
+    for await (const _batch of iterateDocumentSummaryBatches(
+      {
+        listDocumentSummaries: (_ws, opts) =>
+          Promise.resolve(
+            fakeDocs.slice(opts?.offset ?? 0, (opts?.offset ?? 0) + (opts?.limit ?? 10)),
+          ),
+      },
+      DEFAULT_WORKSPACE_ID,
+      {
+        batchSize: 2,
+        maxDocuments: 2,
+        onTruncated: () => {
+          truncatedShort = true;
+        },
+      },
+    )) {
+      // consume bounded
+    }
+    expect(truncatedShort).toBe(true);
+
+    const harness = await startTestServer({ prefix: "inkade-sg-summaries-" });
+    try {
+      const { baseUrl, instance } = harness;
+      const owner = createInkadeClient({ baseUrl });
+      const activeA = await owner.documents.create({
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "SG Active A",
+        contentMarkdown: "body a",
+        tags: ["sg-bound-tag"],
+      });
+      const activeB = await owner.documents.create({
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "SG Active B",
+        contentMarkdown: "body b",
+        tags: ["sg-bound-tag"],
+      });
+      const trashed = await owner.documents.create({
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "SG Trashed",
+        contentMarkdown: "body trashed",
+        tags: ["sg-bound-tag"],
+      });
+      await instance.kernel.proseTree.trashDocument(DEFAULT_WORKSPACE_ID, trashed.id);
+
+      const bounded = await listAuthorizedSummaries(instance.kernel, adminUser, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        tag: "sg-bound-tag",
+        includeTrashed: false,
+        includeSystem: false,
+        limit: 1,
+      });
+      expect(bounded.documents).toHaveLength(1);
+      expect([activeA.id, activeB.id]).toContain(bounded.documents[0]!.id);
+      const allActive = await listAuthorizedSummaries(instance.kernel, adminUser, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        tag: "sg-bound-tag",
+        includeTrashed: false,
+        includeSystem: false,
+      });
+      expect(allActive.documents.map((d) => d.id).sort()).toEqual([activeA.id, activeB.id].sort());
+      expect(allActive.documents.map((d) => d.id)).not.toContain(trashed.id);
+    } finally {
+      await harness.cleanup();
+    }
+  });
 });

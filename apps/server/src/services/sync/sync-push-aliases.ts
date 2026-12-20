@@ -1,5 +1,6 @@
 import {
   computeScopeHash,
+  isHiddenResourceNotFoundError,
   isInkadeError,
   resolveSyncOpMetadata,
   type InkadeErrorCode,
@@ -92,6 +93,9 @@ export function mapMutationErrorToRejectedResult(
   if (err instanceof SyncRejectedError) {
     return { ...base, errorCode: err.errorCode, errorMessage: err.message };
   }
+  if (isHiddenResourceNotFoundError(err)) {
+    return { ...base, errorCode: "NOT_FOUND", errorMessage: "Resource not found" };
+  }
   if (isInkadeError(err)) {
     return { ...base, errorCode: mapInkadeErrorCode(err.code), errorMessage: err.message };
   }
@@ -108,6 +112,6 @@ export function mapMutationErrorToRejectedResult(
   return {
     ...base,
     errorCode: "INTERNAL_ERROR",
-    errorMessage: err instanceof Error ? err.message : "Unknown sync push error",
+    errorMessage: "Internal server error",
   };
 }

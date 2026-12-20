@@ -9,7 +9,7 @@ import {
 } from "@inkade/core";
 import type { DispatchEntityCommentResult } from "../marginalia-helpers.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeNotifier, resolveUserFacingError, useResolvedTheme } from "@inkade/ui";
+import { inkadeNotifier, presentUserFacingError, resolveUserFacingError, useResolvedTheme } from "@inkade/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InkadeTranslate } from "../editor-formatters.ts";
 import { resolveEditorError } from "../UserFacingErrorNotice.tsx";
@@ -78,7 +78,11 @@ function handleArtifactCommentMessage(params: {
   };
   if (ticket.sameSite) {
     const message = t("inkadeArtifact.commentDisabledSameSite");
-    inkadeNotifier.error(t("inkadeArtifact.commentFailedToast"), message);
+    presentUserFacingError(undefined, {
+      notifier: inkadeNotifier,
+      title: t("inkadeArtifact.commentFailedToast"),
+      fallbackDescription: message,
+    });
     return void sendReply(false, { error: message });
   }
   if (!onSubmitComment) return void sendReply(false, { error: t("inkadeArtifact.commentFailedToast") });

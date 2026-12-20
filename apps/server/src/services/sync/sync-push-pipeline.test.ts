@@ -7,6 +7,7 @@ import {
   createClientDeterministicId,
   DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
   ID_PREFIXES,
+  InkadeError,
   sha256Hex,
   type DocumentId,
   type InkadeEvent,
@@ -2108,5 +2109,343 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     } finally {
       services.largeDocWorker.parseDocument = origParse;
     }
+  });
+
+  test("B1 mapMutationErrorToRejectedResult masks hiddenResource (except space) and redacts unknown errors", () => {
+    const dummyOp: SyncMutationOp = {
+      op: "object.lifecycle",
+      entityType: "document",
+      entityId: asDocumentId("doc_b1_hidden"),
+      transition: "trash",
+    };
+    const hiddenDoc = mapMutationErrorToRejectedResult(
+      "mut_1",
+      dummyOp,
+      new InkadeError("FORBIDDEN", "Hidden secret doc", {
+        hiddenResource: true,
+        hiddenResourceType: "document",
+      }),
+    );
+    expect(hiddenDoc.errorCode).toBe("NOT_FOUND");
+    expect(hiddenDoc.errorMessage).toBe("Resource not found");
+
+    const hiddenSpace = mapMutationErrorToRejectedResult(
+      "mut_2",
+      dummyOp,
+      new InkadeError("FORBIDDEN", "Space denied", {
+        hiddenResource: true,
+        hiddenResourceType: "space",
+      }),
+    );
+    expect(hiddenSpace.errorCode).toBe("FORBIDDEN");
+    expect(hiddenSpace.errorMessage).toBe("Space denied");
+
+    const unknownErr = mapMutationErrorToRejectedResult(
+      "mut_3",
+      dummyOp,
+      new Error("SQLITE CANARY_SECRET leaked detail"),
+    );
+    expect(unknownErr.errorCode).toBe("INTERNAL_ERROR");
+    expect(unknownErr.errorMessage).toBe("Internal server error");
+    expect(unknownErr.errorMessage).not.toContain("CANARY_SECRET");
+  });
+
+  test("B1 Sync V3 hard_delete unifies visibility-first, denyHardDelete, non-admin FORBIDDEN, VERSION_CONFLICT, and zero absent-vs-hidden oracle", async () => {
+    const { instance } = await createTestApp({ inMemory: true, seedMode: "structure_only" });
+    const owner = makeOwnerPrincipal();
+    const secretSpace = await instance.services.space.createSpace(owner, {
+      name: "Sync B1 Secret",
+      slug: "sync-b1-secret",
+    });
+    await instance.services.objectTypes.createType(owner, {
+      typeId: "custom:sync_b1_card",
+      name: "Sync B1 Card",
+      pluralName: "Sync B1 Cards",
+      allowAgentWrite: true,
+    });
+    const hiddenCard = await instance.services.objects.createObject(owner, {
+      typeId: "custom:sync_b1_card",
+      spaceId: secretSpace.id,
+      title: "Hidden Card",
+    });
+    const visibleTask = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Visible Task",
+    });
+    const hiddenTask = await instance.services.task.createTask(owner, {
+      spaceId: secretSpace.id,
+      title: "Hidden Task",
+    });
+    const hiddenDoc = await instance.services.document.createDocument(owner, {
+      spaceId: secretSpace.id,
+      kind: "article",
+      title: "Hidden Doc",
+      contentMarkdown: "secret",
+    });
+    const hiddenTrashed = await instance.services.document.trashDocument(owner, hiddenDoc.id);
+
+    const restrictedAdmin = makeScopedPrincipal({
+      permission: "admin",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      denyHardDelete: false,
+    });
+    const restrictedDeny = makeScopedPrincipal({
+      permission: "admin",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      denyHardDelete: true,
+    });
+    const writerAllowHard = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      denyHardDelete: false,
+    });
+    const absentCardId = createClientDeterministicId(ID_PREFIXES.object);
+    const absentTaskId = asTaskId(createClientDeterministicId(ID_PREFIXES.task));
+    const absentDocId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const validUuid = "00000000-0000-4000-8000-000000000099";
+
+    const restrictedRes = await instance.services.syncPush.push(
+      restrictedAdmin,
+      request("cli_b1_r_admin", [
+        envelope("cli_b1_r_admin", `obj:${hiddenCard.id}`, { op: "object.lifecycle", entityType: "custom:sync_b1_card", entityId: hiddenCard.id, transition: "hard_delete" }),
+        envelope("cli_b1_r_admin", `obj:${absentCardId}`, { op: "object.lifecycle", entityType: "custom:sync_b1_card", entityId: absentCardId, transition: "hard_delete" }),
+        envelope("cli_b1_r_admin", `task:${hiddenTask.id}`, { op: "object.lifecycle", entityType: "task", entityId: hiddenTask.id, transition: "hard_delete" }),
+        envelope("cli_b1_r_admin", `task:${absentTaskId}`, { op: "object.lifecycle", entityType: "task", entityId: absentTaskId, transition: "hard_delete" }),
+        envelope("cli_b1_r_admin", `doc:${hiddenDoc.id}`, { op: "object.lifecycle", entityType: "document", entityId: hiddenDoc.id, transition: "hard_delete", transitionParams: { expectedTrashGeneration: hiddenTrashed.trashGeneration! } }),
+        envelope("cli_b1_r_admin", `doc:${absentDocId}`, { op: "object.lifecycle", entityType: "document", entityId: absentDocId, transition: "hard_delete", transitionParams: { expectedTrashGeneration: validUuid } }),
+      ]),
+    );
+    expect(restrictedRes.results.map((r) => [r.status, r.errorCode])).toEqual([
+      ["rejected", "NOT_FOUND"],
+      ["rejected", "NOT_FOUND"],
+      ["rejected", "NOT_FOUND"],
+      ["rejected", "NOT_FOUND"],
+      ["rejected", "NOT_FOUND"],
+      ["rejected", "NOT_FOUND"],
+    ]);
+
+    const denyHiddenRes = await instance.services.syncPush.push(
+      restrictedDeny,
+      request("cli_b1_r_deny", [
+        envelope("cli_b1_r_deny", `obj:${hiddenCard.id}`, { op: "object.lifecycle", entityType: "custom:sync_b1_card", entityId: hiddenCard.id, transition: "hard_delete" }),
+        envelope("cli_b1_r_deny", `task:${hiddenTask.id}`, { op: "object.lifecycle", entityType: "task", entityId: hiddenTask.id, transition: "hard_delete" }),
+        envelope("cli_b1_r_deny", `doc:${hiddenDoc.id}`, { op: "object.lifecycle", entityType: "document", entityId: hiddenDoc.id, transition: "hard_delete", transitionParams: { expectedTrashGeneration: validUuid } }),
+      ]),
+    );
+    expect(denyHiddenRes.results.map((r) => [r.status, r.errorCode])).toEqual([
+      ["rejected", "NOT_FOUND"],
+      ["rejected", "NOT_FOUND"],
+      ["rejected", "NOT_FOUND"],
+    ]);
+
+    const taskNonAdmin = await instance.services.syncPush.push(
+      writerAllowHard,
+      request("cli_b1_w_task", [
+        envelope("cli_b1_w_task", `task:${visibleTask.id}`, { op: "object.lifecycle", entityType: "task", entityId: visibleTask.id, transition: "hard_delete" }),
+      ]),
+    );
+    expect(taskNonAdmin.results[0]).toMatchObject({ status: "rejected", errorCode: "FORBIDDEN" });
+
+    const taskVersionMismatch = await instance.services.syncPush.push(
+      owner,
+      request("cli_b1_o_ver", [
+        envelope("cli_b1_o_ver", `task:${visibleTask.id}`, { op: "object.lifecycle", entityType: "task", entityId: visibleTask.id, transition: "hard_delete", expectedVersion: visibleTask.version + 9 }),
+      ]),
+    );
+    expect(taskVersionMismatch.results[0]).toMatchObject({ status: "rejected", errorCode: "VERSION_CONFLICT" });
+
+    const ownerAbsent = await instance.services.syncPush.push(
+      owner,
+      request("cli_b1_o_absent", [
+        envelope("cli_b1_o_absent", `obj:${absentCardId}`, { op: "object.lifecycle", entityType: "custom:sync_b1_card", entityId: absentCardId, transition: "hard_delete" }),
+        envelope("cli_b1_o_absent", `task:${absentTaskId}`, { op: "object.lifecycle", entityType: "task", entityId: absentTaskId, transition: "hard_delete" }),
+        envelope("cli_b1_o_absent", `doc:${absentDocId}`, { op: "object.lifecycle", entityType: "document", entityId: absentDocId, transition: "hard_delete", transitionParams: { expectedTrashGeneration: validUuid } }),
+      ]),
+    );
+    expect(ownerAbsent.results.map((r) => r.status)).toEqual(["applied", "applied", "applied"]);
+  });
+
+  test("B1 blind-review P2: REST and Sync V3 project hard delete enforce visibility-first, denyHardDelete, and zero absent oracle", async () => {
+    const { instance } = await createTestApp({ inMemory: true, seedMode: "structure_only" });
+    const owner = makeOwnerPrincipal();
+    const secretSpace = await instance.services.space.createSpace(owner, {
+      name: "Project B1 Secret",
+      slug: "project-b1-secret",
+    });
+    const visibleProj = await instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Visible B1 Project",
+      slug: "visible-b1-proj",
+      keyPrefix: "VB1",
+    });
+    const hiddenProj = await instance.services.project.createProject(owner, {
+      spaceId: secretSpace.id,
+      name: "Hidden B1 Project",
+      slug: "hidden-b1-proj",
+      keyPrefix: "HB1",
+    });
+    const absentProjId = createClientDeterministicId(ID_PREFIXES.project);
+
+    const readDeny = await instance.services.token.createToken(owner, {
+      name: "proj-read-deny",
+      scope: { permission: "read", spaceIds: [DEFAULT_SPACE_IDS.research], denyHardDelete: true },
+    });
+    const readAllow = await instance.services.token.createToken(owner, {
+      name: "proj-read-allow",
+      scope: { permission: "read", spaceIds: [DEFAULT_SPACE_IDS.research], denyHardDelete: false },
+    });
+    const restrictedAdmin = await instance.services.token.createToken(owner, {
+      name: "proj-restricted-admin",
+      scope: { permission: "admin", spaceIds: [DEFAULT_SPACE_IDS.research], denyHardDelete: false },
+    });
+
+    const restDelete = async (token: string, projectId: string) => {
+      const res = await instance.fetch(
+        new Request(`http://inkade.test/api/v1/projects/${projectId}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      );
+      const body = (await res.json()) as { error?: { code?: string } };
+      return { status: res.status, code: body.error?.code };
+    };
+
+    expect(await restDelete(readDeny.rawToken, hiddenProj.id)).toEqual({ status: 404, code: "NOT_FOUND" });
+    expect(await restDelete(readDeny.rawToken, visibleProj.id)).toEqual({ status: 403, code: "HARD_DELETE_BLOCKED" });
+    expect(await restDelete(readAllow.rawToken, visibleProj.id)).toEqual({ status: 403, code: "FORBIDDEN" });
+
+    const principalOf = (tok: typeof readDeny.token): Principal => ({
+      kind: "token",
+      tokenId: tok.id,
+      tokenName: tok.name,
+      workspaceId: owner.workspaceId,
+      scope: tok.scope,
+      actorType: "agent",
+      actorId: tok.id,
+    });
+
+    for (const transition of ["delete", "hard_delete"] as const) {
+      const roRes = await instance.services.syncPush.push(
+        principalOf(readDeny.token),
+        request(`cli_b1_proj_ro_${transition}`, [
+          envelope(`cli_b1_proj_ro_${transition}`, `prj:${hiddenProj.id}`, { op: "object.lifecycle", entityType: "project", entityId: hiddenProj.id, transition }),
+          envelope(`cli_b1_proj_ro_${transition}`, `prj:${visibleProj.id}`, { op: "object.lifecycle", entityType: "project", entityId: visibleProj.id, transition }),
+          envelope(`cli_b1_proj_ro_${transition}`, `prj:${absentProjId}`, { op: "object.lifecycle", entityType: "project", entityId: absentProjId, transition }),
+        ]),
+      );
+      expect(roRes.results.map((r) => [r.status, r.errorCode])).toEqual([
+        ["rejected", "NOT_FOUND"],
+        ["rejected", "HARD_DELETE_BLOCKED"],
+        ["rejected", "NOT_FOUND"],
+      ]);
+
+      const raRes = await instance.services.syncPush.push(
+        principalOf(readAllow.token),
+        request(`cli_b1_proj_ra_${transition}`, [
+          envelope(`cli_b1_proj_ra_${transition}`, `prj:${visibleProj.id}`, { op: "object.lifecycle", entityType: "project", entityId: visibleProj.id, transition }),
+        ]),
+      );
+      expect(raRes.results[0]).toMatchObject({ status: "rejected", errorCode: "FORBIDDEN" });
+
+      const rAdminRes = await instance.services.syncPush.push(
+        principalOf(restrictedAdmin.token),
+        request(`cli_b1_proj_adm_${transition}`, [
+          envelope(`cli_b1_proj_adm_${transition}`, `prj:${hiddenProj.id}`, { op: "object.lifecycle", entityType: "project", entityId: hiddenProj.id, transition }),
+          envelope(`cli_b1_proj_adm_${transition}`, `prj:${absentProjId}`, { op: "object.lifecycle", entityType: "project", entityId: absentProjId, transition }),
+        ]),
+      );
+      expect(rAdminRes.results.map((r) => [r.status, r.errorCode])).toEqual([
+        ["rejected", "NOT_FOUND"],
+        ["rejected", "NOT_FOUND"],
+      ]);
+
+      const ownerAbsRes = await instance.services.syncPush.push(
+        owner,
+        request(`cli_b1_proj_own_${transition}`, [
+          envelope(`cli_b1_proj_own_${transition}`, `prj:${absentProjId}`, { op: "object.lifecycle", entityType: "project", entityId: absentProjId, transition }),
+        ]),
+      );
+      expect(ownerAbsRes.results[0]).toMatchObject({ status: "applied" });
+    }
+
+    expect((await instance.services.project.getProject(owner, visibleProj.id)).id).toBe(visibleProj.id);
+    expect((await instance.services.project.getProject(owner, hiddenProj.id)).id).toBe(hiddenProj.id);
+  });
+
+  test("B1 review P3: Sync V3 custom object hard_delete enforces allowAgentWrite for agent principals while staying visibility-first", async () => {
+    const { instance } = await createTestApp({ inMemory: true, seedMode: "structure_only" });
+    const owner = makeOwnerPrincipal();
+    const secretSpace = await instance.services.space.createSpace(owner, {
+      name: "Locked Type Secret",
+      slug: "locked-type-secret",
+    });
+    await instance.services.objectTypes.createType(owner, {
+      typeId: "custom:sync_b1_locked",
+      name: "Locked Card",
+      pluralName: "Locked Cards",
+      allowAgentWrite: false,
+    });
+    const visibleLocked = await instance.services.objects.createObject(owner, {
+      typeId: "custom:sync_b1_locked",
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Visible Locked",
+    });
+    const hiddenLocked = await instance.services.objects.createObject(owner, {
+      typeId: "custom:sync_b1_locked",
+      spaceId: secretSpace.id,
+      title: "Hidden Locked",
+    });
+    const agentAdmin = makeScopedPrincipal({
+      permission: "admin",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      denyHardDelete: false,
+    });
+    const res = await instance.services.syncPush.push(
+      agentAdmin,
+      request("cli_b1_locked_agent", [
+        envelope("cli_b1_locked_agent", `obj:${hiddenLocked.id}`, {
+          op: "object.lifecycle",
+          entityType: "custom:sync_b1_locked",
+          entityId: hiddenLocked.id,
+          transition: "hard_delete",
+        }),
+        envelope("cli_b1_locked_agent", `obj:${visibleLocked.id}`, {
+          op: "object.lifecycle",
+          entityType: "custom:sync_b1_locked",
+          entityId: visibleLocked.id,
+          transition: "hard_delete",
+        }),
+      ]),
+    );
+    expect(res.results.map((r) => [r.status, r.errorCode])).toEqual([
+      ["rejected", "NOT_FOUND"],
+      ["rejected", "FORBIDDEN"],
+    ]);
+    expect((await instance.services.objects.getObject(owner, visibleLocked.id)).id).toBe(visibleLocked.id);
+    expect((await instance.services.objects.getObject(owner, hiddenLocked.id)).id).toBe(hiddenLocked.id);
+
+    const ownerRes = await instance.services.syncPush.push(
+      owner,
+      request("cli_b1_locked_owner", [
+        envelope("cli_b1_locked_owner", `obj:${visibleLocked.id}`, {
+          op: "object.lifecycle",
+          entityType: "custom:sync_b1_locked",
+          entityId: visibleLocked.id,
+          transition: "hard_delete",
+        }),
+      ]),
+    );
+    expect(ownerRes.results[0]).toMatchObject({ status: "applied" });
+    let deletedCode: string | null = null;
+    try {
+      await instance.services.objects.getObject(owner, visibleLocked.id);
+    } catch (err) {
+      if (err instanceof InkadeError) {
+        deletedCode = err.code;
+      } else {
+        throw err;
+      }
+    }
+    expect(deletedCode).toBe("NOT_FOUND");
   });
 });

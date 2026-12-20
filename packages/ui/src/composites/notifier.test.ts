@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import {
   createInkadeNotifier,
+  ERROR_CODE_KEY_MAP,
   presentUserFacingError,
   resolveUserFacingError,
   type ToastManagerLike,
@@ -45,7 +46,7 @@ describe("createInkadeNotifier", () => {
     notifier.error("Upload failed", new Error("503 Service Unavailable"));
     notifier.error("Save failed", { code: "VERSION_CONFLICT", message: "raw sqlite SQLITE_BUSY internals" });
     notifier.error("Storage failed", new Error("RuntimeError: Aborted(/Users/secret/wa-sqlite.wasm failure)"));
-    notifier.error("Controlled failure", "Localized description");
+    notifier.error("Controlled failure", "SQLite constraint failed: secret_table");
     notifier.error("Generic failure");
 
     expect(added[0]).toEqual({ title: "Saved", type: "success", timeout: 3000 });
@@ -61,13 +62,15 @@ describe("createInkadeNotifier", () => {
       type: "warning",
       timeout: 6000,
     });
-    expect(added[3]).toEqual({ title: "Upload failed", description: String(t("errors.unknown")), type: "error", timeout: 5000 });
+    expect(added[3]).toEqual({ title: "Upload failed", description: String(t("errors.internalError")), type: "error", timeout: 5000 });
     expect(added[3]?.description).not.toContain("503 Service Unavailable");
     expect(added[4]).toEqual({ title: "Save failed", description: String(t("errors.versionConflict")), type: "error", timeout: 5000 });
     expect(added[4]?.description).not.toContain("SQLITE_BUSY");
     expect(added[5]).toEqual({ title: "Storage failed", description: String(t("errors.storageInitFailed")), type: "error", timeout: 5000 });
     expect(added[5]?.description).not.toContain("/Users/secret");
-    expect(added[6]).toEqual({ title: "Controlled failure", description: "Localized description", type: "error", timeout: 5000 });
+    expect(added[6]).toEqual({ title: "Controlled failure", description: String(t("errors.unknown")), type: "error", timeout: 5000 });
+    expect(added[6]?.description).not.toContain("SQLite constraint failed");
+    expect(added[6]?.description).not.toContain("secret_table");
     expect(added[7]).toEqual({
       title: "Generic failure",
       type: "error",
@@ -270,5 +273,69 @@ describe("createInkadeNotifier", () => {
     notifier.error("同步失败", "signal timed out");
     expect(added[0]?.description).toBe("请求响应超时，请稍后再试。");
     expect(added[0]?.description).not.toContain("signal timed out");
+
+    // presentUserFacingError emits localized copy verbatim instead of reclassifying it as UNKNOWN.
+    presentUserFacingError({ code: "FORBIDDEN", message: "ACL secret" }, { manager, title: "拒绝" });
+    expect(added[1]?.description).toBe("你没有执行此操作的权限。");
+    expect(added[1]?.description).not.toContain("ACL secret");
+
+    // Passing { notifier } created by createInkadeNotifier preserves localized copy in both locales
+    // while direct notifier.error(title, rawString) remains fail-closed.
+    for (const [locale, expected] of [
+      ["en-US", "You do not have permission to perform this action."],
+      ["zh-CN", "你没有执行此操作的权限。"],
+    ] as const) {
+      initInkadeI18n(locale);
+      const localToast = createFakeToastManager();
+      const localNotifier = createInkadeNotifier(localToast.manager);
+      presentUserFacingError(
+        { code: "FORBIDDEN", message: "ACL secret" },
+        { notifier: localNotifier, title: "Denied" },
+      );
+      expect(localToast.added[0]?.description).toBe(expected);
+      expect(localToast.added[0]?.description).not.toBe(String(t("errors.unknown")));
+
+      localNotifier.error("Raw", "SQLite constraint failed: leak");
+      expect(localToast.added[1]?.description).toBe(String(t("errors.unknown")));
+      expect(localToast.added[1]?.description).not.toContain("SQLite");
+
+      // Migrated pre-localized caller path emits exact fallbackDescription without double-classifying.
+      const preLocalizedDesc = String(t("document.conflictToastDesc"));
+      presentUserFacingError(undefined, {
+        notifier: localNotifier,
+        title: String(t("document.conflictToastTitle")),
+        fallbackDescription: preLocalizedDesc,
+      });
+      expect(localToast.added[2]?.description).toBe(preLocalizedDesc);
+      expect(localToast.added[2]?.description).not.toBe(String(t("errors.unknown")));
+    }
+  });
+
+  it("keeps ERROR_CODE_KEY_MAP and status classification aligned with canonical core InkadeErrorCode values", () => {
+    // @inkade/ui cannot import @inkade/core (boundaries/dependencies); keep all 14 canonical codes locked.
+    const coreCodes = [
+      "UNAUTHORIZED",
+      "SESSION_EXPIRED",
+      "TOKEN_REVOKED",
+      "FORBIDDEN",
+      "NOT_FOUND",
+      "VALIDATION_ERROR",
+      "CONFLICT",
+      "VERSION_CONFLICT",
+      "INVALID_PARENT_CYCLE",
+      "SECTION_NOT_FOUND",
+      "HARD_DELETE_BLOCKED",
+      "RATE_LIMITED",
+      "PROTOCOL_VERSION_MISMATCH",
+      "INTERNAL_ERROR",
+    ] as const;
+    for (const code of coreCodes) {
+      expect(Object.hasOwn(ERROR_CODE_KEY_MAP, code)).toBe(true);
+      const resolved = resolveUserFacingError({ code, message: "internal detail" });
+      expect(resolved.code).toBe(code);
+      expect(resolved.description).not.toContain("internal detail");
+    }
+    expect(resolveUserFacingError({ status: 422, message: "cycle" }).code).toBe("INVALID_PARENT_CYCLE");
+    expect(resolveUserFacingError({ status: 403, message: "denied" }).code).toBe("FORBIDDEN");
   });
 });

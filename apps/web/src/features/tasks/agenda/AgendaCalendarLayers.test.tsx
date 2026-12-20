@@ -279,7 +279,7 @@ describe("AgendaCalendarLayers", () => {
       expect(toasts).toContainEqual({
         type: "error",
         title: "Calendar operation failed",
-        description: "HTTP 502 Bad Gateway",
+        description: "The service is temporarily unavailable. Please try again later.",
       });
     } finally {
       toastManager.add = origAdd;

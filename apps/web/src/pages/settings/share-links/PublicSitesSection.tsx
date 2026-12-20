@@ -16,6 +16,7 @@ import {
   MenuPopup,
   MenuSeparator,
   MenuTrigger,
+  presentUserFacingError,
   SettingRow,
   SettingsGroup,
 } from "@inkade/ui";
@@ -75,7 +76,11 @@ function PublicSiteRow({
       if (ok) {
         inkadeNotifier.success(t("garden.copiedRssToast"));
       } else {
-        inkadeNotifier.error(t("controlUi.copyFailed"), t("common.pleaseRetry"));
+        presentUserFacingError(undefined, {
+          notifier: inkadeNotifier,
+          title: t("controlUi.copyFailed"),
+          fallbackDescription: t("common.pleaseRetry"),
+        });
       }
     } catch (err) {
       inkadeNotifier.error(t("controlUi.copyFailed"), err);

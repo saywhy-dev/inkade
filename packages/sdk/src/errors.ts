@@ -1,4 +1,9 @@
-import type { InkadeErrorCode } from "@inkade/core";
+import {
+  ERROR_METADATA,
+  resolveInkadeErrorCodeFromHttpStatus,
+  type InkadeErrorCategory,
+  type InkadeErrorCode,
+} from "@inkade/core";
 
 export class InkadeApiError extends Error {
   readonly status: number;
@@ -23,6 +28,71 @@ export function isInkadeApiError(error: unknown): error is InkadeApiError {
   return error instanceof InkadeApiError;
 }
 
+const EXTRA_CODE_CATEGORIES: Readonly<Record<string, InkadeErrorCategory>> = {
+  SIGNUP_DISABLED: "auth",
+  MISDIRECTED_REQUEST: "permanent",
+  PAYLOAD_TOO_LARGE: "permanent",
+  BLOB_NOT_FOUND: "not_found",
+  GROUP_ABORTED: "retryable",
+  DEPENDENCY_DEAD_LETTERED: "permanent",
+};
+
+/**
+ * Classifies an API/transport error into the canonical 6-value `InkadeErrorCategory` derived
+ * from `@inkade/core`'s `ERROR_METADATA`, returning `"unknown"` when no contract signal exists.
+ */
+export function getApiErrorCategory(error: unknown): InkadeErrorCategory | "unknown" {
+  if (isInkadeApiError(error)) {
+    if (Object.hasOwn(ERROR_METADATA, error.code)) {
+      return ERROR_METADATA[error.code as InkadeErrorCode].category;
+    }
+    const extraCategory = Object.hasOwn(EXTRA_CODE_CATEGORIES, error.code)
+      ? EXTRA_CODE_CATEGORIES[error.code]
+      : undefined;
+    if (extraCategory !== undefined) {
+      return extraCategory;
+    }
+    if (error.status === 0) {
+      return "retryable";
+    }
+    if (error.status >= 400) {
+      return ERROR_METADATA[resolveInkadeErrorCodeFromHttpStatus(error.status)].category;
+    }
+    return "unknown";
+  }
+  if (isLikelyNetworkError(error)) {
+    return "retryable";
+  }
+  return "unknown";
+}
+
+/**
+ * True when a mutating request may have committed server-side before failing (transport drop,
+ * timeout, abort, gateway 502/503/504, or `INTERNAL_ERROR`). Callers must read back state or
+ * reconcile by idempotency key rather than blindly retrying or declaring success.
+ */
+export function isUnknownWriteOutcome(error: unknown): boolean {
+  if (isInkadeApiError(error)) {
+    if (
+      error.status === 0 ||
+      error.status === 408 ||
+      error.status === 502 ||
+      error.status === 503 ||
+      error.status === 504
+    ) {
+      return true;
+    }
+    if (Object.hasOwn(ERROR_METADATA, error.code)) {
+      return ERROR_METADATA[error.code as InkadeErrorCode].outcomeMayBeUnknown;
+    }
+    return error.status >= 500;
+  }
+  if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+    return true;
+  }
+  return isLikelyNetworkError(error);
+}
+
 /**
  * Classifies connectivity/transport failures (browser offline, TypeError, gateway errors >= 502,
  * or connection-level error messages) for consistent offline retry decisions across Web/Mobile/Clipper.
@@ -41,8 +111,11 @@ export function isLikelyNetworkError(error: unknown): boolean {
 }
 
 /**
- * Classifies HTTP status codes for offline retry preservation (`0`, `401`, `408`, `429`, `>= 500`).
- * Preserves the exact retry classification semantics previously in SDK's retired offline-queue-types module.
+ * Classifies HTTP status codes for **offline queue retention** (`0`, `401`, `408`, `429`, `>= 500`).
+ *
+ * NOTE: `401` is intentionally retained here so queued user drafts/mutations survive until the
+ * user re-authenticates; it must NOT be treated as an unconditional background auto-retry signal
+ * (for Sync V3 Push, `ERROR_METADATA.UNAUTHORIZED.permanentSyncRejection` is `true`).
  */
 export function isRetryableOfflineStatus(status: number): boolean {
   return status === 0 || status === 401 || status === 408 || status === 429 || status >= 500;

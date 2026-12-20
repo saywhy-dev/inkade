@@ -74,7 +74,7 @@ describe("Security: Audit rollback scope & orphan/trashed resource fail-closed i
     for (const [token, status, code] of [
       [readToken, 403, "FORBIDDEN"],
       [writeToken, 403, "FORBIDDEN"],
-      [wrongSpaceAdminToken, 403, "FORBIDDEN"],
+      [wrongSpaceAdminToken, 404, "NOT_FOUND"],
       [denyHardDeleteAdminToken, 403, "HARD_DELETE_BLOCKED"],
     ] as const) {
       const sdk = createInkadeClient({ baseUrl, token });

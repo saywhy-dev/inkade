@@ -210,7 +210,9 @@ export async function deleteTaskOp(
   ctx?: ExecutionContext,
 ): Promise<TaskDeleteResult> {
   const hard = options?.hard === true;
-  assertNonEmptyWritePrincipal(principal, hard ? "hard delete task" : "delete task");
+  if (!hard) {
+    assertNonEmptyWritePrincipal(principal, "delete task");
+  }
   const { task } = await loadAuthorizedTask(
     deps.kernel,
     principal,

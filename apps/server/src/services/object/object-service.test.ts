@@ -875,4 +875,84 @@ describe("object services", () => {
       h.close();
     }
   });
+
+  test("B1 error projection: visible read-only returns FORBIDDEN, visible denyHardDelete returns HARD_DELETE_BLOCKED, hidden returns NOT_FOUND", async () => {
+    const h = await createHarness();
+    try {
+      await h.objectTypes.createType(h.owner, {
+        typeId: "custom:b1_auth_asset",
+        name: "B1 Auth Asset",
+        pluralName: "B1 Auth Assets",
+        allowAgentWrite: true,
+      });
+      const visibleSpace = h.spaceId;
+      const secretSpace = await h.kernel.workspaceAuth.createSpace(h.workspaceId, {
+        name: "B1 Secret Space",
+      });
+      const visibleObj = await h.objects.createObject(h.owner, {
+        typeId: "custom:b1_auth_asset",
+        spaceId: visibleSpace,
+        title: "Visible B1",
+      });
+      const secretObj = await h.objects.createObject(h.owner, {
+        typeId: "custom:b1_auth_asset",
+        spaceId: secretSpace.id,
+        title: "Secret B1",
+      });
+      const tagHiddenObj = await h.objects.createObject(h.owner, {
+        typeId: "custom:b1_auth_asset",
+        spaceId: visibleSpace,
+        title: "Tag Hidden B1",
+      });
+      await h.kernel.object.replaceTagsForEntity(
+        h.workspaceId,
+        visibleSpace,
+        { entityType: tagHiddenObj.typeId, entityId: tagHiddenObj.id },
+        ["private"],
+      );
+
+      const readOnly = agentPrincipal(h, {
+        permission: "read",
+        spaceIds: [visibleSpace],
+        includeDescendants: true,
+        denyHardDelete: true,
+      });
+      const writeDenyHard = agentPrincipal(h, {
+        permission: "write",
+        spaceIds: [visibleSpace],
+        includeDescendants: true,
+        denyHardDelete: true,
+      });
+      const adminDenyHard = agentPrincipal(h, {
+        permission: "admin",
+        spaceIds: [visibleSpace],
+        includeDescendants: true,
+        tagAllowlist: ["public"],
+        denyHardDelete: true,
+      });
+      const readAllowHard = agentPrincipal(h, {
+        permission: "read",
+        spaceIds: [visibleSpace],
+        includeDescendants: true,
+        denyHardDelete: false,
+      });
+
+      // Visible + read-only write/soft_delete -> 403 FORBIDDEN (not 404)
+      await expectCode(h.objects.updateObject(readOnly, visibleObj.id, { title: "Nope" }), "FORBIDDEN");
+      await expectCode(h.objects.trashObject(readOnly, visibleObj.id), "FORBIDDEN");
+      // Visible + denyHardDelete (even on read-only) -> 403 HARD_DELETE_BLOCKED
+      await expectCode(h.objects.hardDeleteObject(readOnly, visibleObj.id), "HARD_DELETE_BLOCKED");
+      await expectCode(h.objects.hardDeleteObject(writeDenyHard, visibleObj.id), "HARD_DELETE_BLOCKED");
+      // Visible + denyHardDelete=false + non-admin -> 403 FORBIDDEN
+      await expectCode(h.objects.hardDeleteObject(readAllowHard, visibleObj.id), "FORBIDDEN");
+      // Hidden space or hidden tag -> 404 NOT_FOUND even with denyHardDelete=true
+      await expectCode(h.objects.hardDeleteObject(writeDenyHard, secretObj.id), "NOT_FOUND");
+      await expectCode(h.objects.hardDeleteObject(adminDenyHard, tagHiddenObj.id), "NOT_FOUND");
+      await expectCode(h.objects.updateObject(adminDenyHard, tagHiddenObj.id, { title: "Nope" }), "NOT_FOUND");
+      // Object still exists
+      expect((await h.objects.getObject(h.owner, visibleObj.id)).id).toBe(visibleObj.id);
+    } finally {
+      h.close();
+    }
+  });
 });

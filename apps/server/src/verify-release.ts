@@ -6,6 +6,7 @@ import { createInkadeApp } from "./app.ts";
 import { verifyAttachment } from "./release-probes/attachments.ts";
 import { verifyBackupImport } from "./release-probes/backup-import.ts";
 import { verifyContentLimit } from "./release-probes/content-limit.ts";
+import { verifyErrorProjection } from "./release-probes/error-projection.ts";
 import { observe } from "./release-probes/helpers.ts";
 import { verifyLargeDocWrite13 } from "./release-probes/large-doc-write.ts";
 import { verifyOutlineLiveness } from "./release-probes/outline-liveness.ts";
@@ -31,6 +32,10 @@ async function run(dir: string) {
     try {
       const baseUrl = `http://127.0.0.1:${server.port}`;
       const owner = createInkadeClient({ baseUrl });
+      const b1Projection = await verifyErrorProjection(dir).catch(() => ({
+        serverMcpCli3: { control: false, checks: {} },
+        r8: { control: false, checks: {} },
+      }));
       const results = {
         "server-api-scope-1": await observe(() => verifyBackupImport(dir)),
         "server-sync-v3-2": await observe(() => verifyContentLimit(owner)),
@@ -56,6 +61,8 @@ async function run(dir: string) {
         R7: await observe(() => verifyFtsAndOutlineParityR7(instance, owner)),
         "web-work-planning-1": await observe(() => verifyWorkPlanning120(owner)),
         R1: await observe(() => verifyRecoveryR1(owner)),
+        "server-mcp-cli-3": await observe(() => Promise.resolve(b1Projection.serverMcpCli3)),
+        R8: await observe(() => Promise.resolve(b1Projection.r8)),
       };
       writeFileSync(join(dir, "observations.json"), JSON.stringify(results), { flag: "wx" });
     } finally {

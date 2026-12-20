@@ -26,6 +26,7 @@ import {
   assertScope,
   getAllWorkspaceSpaces,
   hasScopeAccess,
+  hasUnrestrictedEntityReadScope,
   loadAuthorizedProject,
   rethrowAsResourceNotFound,
 } from "../scope-guard.ts";
@@ -121,10 +122,48 @@ async function handleProjectLifecycle(
   op: Extract<SyncWorkItemOp, { op: "object.lifecycle"; entityType: "project" }>,
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
-  assertNonEmptyWritePrincipal(principal, `project.${op.transition}`);
   const isDelete = op.transition === "delete" || op.transition === "hard_delete";
-  const scopeAction = isDelete ? "hard_delete" : "write";
-  const { project } = await loadAuthorizedProject(deps.kernel, principal, op.entityId, scopeAction);
+  if (isDelete) {
+    const [existing, allSpaces] = await Promise.all([
+      deps.kernel.work.getProjectById(wsId, op.entityId),
+      getAllWorkspaceSpaces(deps.kernel, wsId),
+    ]);
+    if (!existing) {
+      if (!hasUnrestrictedEntityReadScope(principal)) {
+        throw new SyncRejectedError("NOT_FOUND", `Project "${op.entityId}" not found`);
+      }
+      if (principal.scope.denyHardDelete !== false) {
+        throw new SyncRejectedError(
+          "HARD_DELETE_BLOCKED",
+          "hard_delete is blocked by token policy (denyHardDelete)",
+        );
+      }
+      if (principal.scope.permission !== "admin") {
+        throw new SyncRejectedError("FORBIDDEN", "Hard delete requires admin permission");
+      }
+      return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+    }
+    const tags =
+      principal.scope.tagAllowlist !== undefined
+        ? await deps.kernel.object.listTagsForEntity(wsId, "project", existing.id)
+        : undefined;
+    const target = {
+      entityType: "project" as const,
+      spaceId: existing.spaceId,
+      ...(tags !== undefined ? { tags } : {}),
+    };
+    if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+      throw new SyncRejectedError("NOT_FOUND", `Project "${op.entityId}" not found`);
+    }
+    assertScope(principal.scope, "hard_delete", target, allSpaces, { hideUnseen: true });
+    if (op.expectedVersion !== undefined && existing.version !== op.expectedVersion) {
+      throw new SyncRejectedError("VERSION_CONFLICT", `Project "${op.entityId}" version mismatch`);
+    }
+    await deps.kernel.work.deleteProject(wsId, existing.id);
+    return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  }
+  assertNonEmptyWritePrincipal(principal, `project.${op.transition}`);
+  const { project } = await loadAuthorizedProject(deps.kernel, principal, op.entityId, "write");
   if (op.expectedVersion !== undefined && project.version !== op.expectedVersion) {
     throw new SyncRejectedError("VERSION_CONFLICT", `Project "${op.entityId}" version mismatch`);
   }
@@ -135,10 +174,6 @@ async function handleProjectLifecycle(
   if (op.transition === "restore") {
     const updated = await deps.kernel.work.updateProject(wsId, project.id, { archived: false });
     return { status: "applied", canonicalEntityId: updated.id, newVersion: updated.version, entity: updated, mutated: true };
-  }
-  if (isDelete) {
-    await deps.kernel.work.deleteProject(wsId, project.id);
-    return { status: "applied", canonicalEntityId: project.id, mutated: true };
   }
   throw new SyncRejectedError("VALIDATION_ERROR", `Unsupported project transition "${op.transition}"`);
 }

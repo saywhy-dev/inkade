@@ -807,7 +807,7 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
         },
       });
       expect(denied.isError).toBe(true);
-      expect(readToolText(denied)).toContain("FORBIDDEN");
+      expect(readToolText(denied)).toContain("NOT_FOUND");
       await Bun.sleep(60);
       expect(pokes()).toHaveLength(1);
 

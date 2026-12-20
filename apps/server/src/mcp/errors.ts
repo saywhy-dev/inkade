@@ -1,9 +1,12 @@
 import {
+  ERROR_METADATA,
   extractPendingBlocks,
+  isHiddenResourceNotFoundError,
   isInkadeError,
   type DocumentArtifactId,
   type DocumentId,
   type InkadeError,
+  type InkadeErrorCategory,
   type InkadeErrorCode,
 } from "@inkade/core";
 import type { InkadeServices } from "../services/index.ts";
@@ -33,72 +36,100 @@ export interface ConflictErrorContext {
 }
 
 export interface McpErrorPolicyEntry {
+  readonly category: InkadeErrorCategory;
   readonly executionStatus: McpExecutionStatus;
   readonly fix: string;
 }
 
 /**
- * Exhaustive compile-time policy mapping every `InkadeErrorCode` to its MCP execution
- * status and self-recovery guidance.
+ * Exhaustive compile-time policy mapping every `InkadeErrorCode` to its core failure category,
+ * MCP execution status, and self-recovery guidance.
  */
 export const MCP_ERROR_POLICY: Readonly<Record<InkadeErrorCode, McpErrorPolicyEntry>> = {
   UNAUTHORIZED: {
+    category: ERROR_METADATA.UNAUTHORIZED.category,
     executionStatus: "not_executed",
     fix: "Authentication failed or token revoked/expired. Verify Authorization Bearer token.",
   },
   SESSION_EXPIRED: {
+    category: ERROR_METADATA.SESSION_EXPIRED.category,
     executionStatus: "not_executed",
     fix: "User session expired. Re-authenticate to resume without losing local state.",
   },
   TOKEN_REVOKED: {
+    category: ERROR_METADATA.TOKEN_REVOKED.category,
     executionStatus: "not_executed",
     fix: "API token has been revoked. Provision a new scoped Bearer token.",
   },
   FORBIDDEN: {
+    category: ERROR_METADATA.FORBIDDEN.category,
     executionStatus: "not_executed",
     fix: "Current TokenScope denies this action. Call whoami_scope to inspect allowed permissions, spaces, entity types, and tags.",
   },
   HARD_DELETE_BLOCKED: {
+    category: ERROR_METADATA.HARD_DELETE_BLOCKED.category,
     executionStatus: "not_executed",
-    fix: "Hard delete is blocked by token policy. Use trash_document for reversible soft deletion.",
+    fix: "Hard delete is blocked by token policy. Use trash_document or manage_object(action:'trash') for reversible soft deletion.",
   },
   NOT_FOUND: {
+    category: ERROR_METADATA.NOT_FOUND.category,
     executionStatus: "not_executed",
     fix: "Target resource not found or outside TokenScope. Verify ID/slug via list_spaces, list_documents, or search_documents.",
   },
   SECTION_NOT_FOUND: {
+    category: ERROR_METADATA.SECTION_NOT_FOUND.category,
     executionStatus: "not_executed",
     fix: "Heading section not found. Inspect document.headings via get_document or pass createIfMissing: true to patch_document_section.",
   },
   VALIDATION_ERROR: {
+    category: ERROR_METADATA.VALIDATION_ERROR.category,
     executionStatus: "not_executed",
     fix: "Invalid arguments. Check parameter formats/ID prefixes or inspect discover_schema before retrying.",
   },
   CONFLICT: {
+    category: ERROR_METADATA.CONFLICT.category,
     executionStatus: "not_executed",
     fix: "Resource state conflict. Inspect the latest state via get_document, list_spaces, or list_bound_threads before retrying.",
   },
   VERSION_CONFLICT: {
+    category: ERROR_METADATA.VERSION_CONFLICT.category,
     executionStatus: "not_executed",
     fix: "Call get_document to read the latest content and version, then retry with updated expectedVersion.",
   },
   INVALID_PARENT_CYCLE: {
+    category: ERROR_METADATA.INVALID_PARENT_CYCLE.category,
     executionStatus: "not_executed",
     fix: "Parent assignment creates a hierarchy cycle. Inspect list_spaces or outline nodes before moving.",
   },
   RATE_LIMITED: {
+    category: ERROR_METADATA.RATE_LIMITED.category,
     executionStatus: "not_executed",
     fix: "Rate limit exceeded. Wait briefly before retrying.",
   },
   PROTOCOL_VERSION_MISMATCH: {
+    category: ERROR_METADATA.PROTOCOL_VERSION_MISMATCH.category,
     executionStatus: "not_executed",
     fix: "Sync protocol version mismatch. Upgrade the client or server so supported protocol version ranges overlap.",
   },
   INTERNAL_ERROR: {
+    category: ERROR_METADATA.INTERNAL_ERROR.category,
     executionStatus: "unknown",
     fix: "Internal server error; execution outcome is unknown. Read current resource state before retrying.",
   },
 } as const satisfies Record<InkadeErrorCode, McpErrorPolicyEntry>;
+
+function resolveMcpErrorCodeAndMessage(
+  error: unknown,
+  hidden: boolean,
+): { readonly code: InkadeErrorCode; readonly message: string } {
+  if (hidden) {
+    return { code: "NOT_FOUND", message: "Resource not found" };
+  }
+  if (isInkadeError(error)) {
+    return { code: error.code, message: error.message };
+  }
+  return { code: "INTERNAL_ERROR", message: "Internal server error" };
+}
 
 /**
  * Formats an error into a compact structured MCP self-recovery payload.
@@ -107,12 +138,8 @@ function formatMcpErrorPayload(
   error: unknown,
   extra?: McpFailureExtra,
 ): McpStructuredErrorPayload {
-  const code: InkadeErrorCode = isInkadeError(error) ? error.code : "INTERNAL_ERROR";
-  const message = isInkadeError(error)
-    ? error.message
-    : error instanceof Error && error.message
-      ? error.message
-      : "Unexpected MCP error";
+  const hidden = isHiddenResourceNotFoundError(error);
+  const { code, message } = resolveMcpErrorCodeAndMessage(error, hidden);
   const policy = MCP_ERROR_POLICY[code];
   const executionStatus = extra?.executionStatus ?? policy.executionStatus;
   const fix = extra?.fix ?? policy.fix;
@@ -124,7 +151,7 @@ function formatMcpErrorPayload(
       fix,
     },
     executionStatus,
-    ...(extra?.current !== undefined ? { current: extra.current } : {}),
+    ...(!hidden && extra?.current !== undefined ? { current: extra.current } : {}),
   };
 }
 
@@ -143,56 +170,72 @@ async function resolveConflictCurrentSnapshot(
   services: InkadeServices,
   principal: Principal,
   error: InkadeError,
-  argDocumentId: DocumentId | null,
-  argArtifactId: DocumentArtifactId | null,
+  targets: {
+    readonly documentId: DocumentId | null;
+    readonly artifactId: DocumentArtifactId | null;
+    readonly objectId?: string | null | undefined;
+  },
 ): Promise<unknown> {
   if (error.code !== "VERSION_CONFLICT" && error.code !== "CONFLICT") {
     return undefined;
   }
-  if (argArtifactId) {
+  if (targets.artifactId) {
     const latestArtifact = await services.artifact
-      .getArtifact(principal, argArtifactId)
+      .getArtifact(principal, targets.artifactId)
       .catch(() => null);
-    if (latestArtifact) {
-      return {
-        artifactId: latestArtifact.id,
-        documentId: latestArtifact.documentId,
-        title: latestArtifact.title,
-        sha256: latestArtifact.sha256,
-        version: latestArtifact.version,
-        heightPx: latestArtifact.heightPx,
-        updatedAt: latestArtifact.updatedAt,
-        ...(error.details ? { details: error.details } : {}),
-      };
-    }
+    if (!latestArtifact) return undefined;
+    return {
+      artifactId: latestArtifact.id,
+      documentId: latestArtifact.documentId,
+      title: latestArtifact.title,
+      sha256: latestArtifact.sha256,
+      version: latestArtifact.version,
+      heightPx: latestArtifact.heightPx,
+      updatedAt: latestArtifact.updatedAt,
+      ...(error.details ? { details: error.details } : {}),
+    };
   }
-  if (argDocumentId) {
+  if (targets.documentId) {
     const latestDoc = await services.document
-      .getDocument(principal, argDocumentId)
+      .getDocument(principal, targets.documentId)
       .catch(() => null);
-    if (latestDoc) {
-      const isPendingConflict = error.details?.reason === "PENDING_BLOCK_NOT_FOUND";
-      return {
-        documentId: latestDoc.id,
-        title: latestDoc.title,
-        kind: latestDoc.kind,
-        version: latestDoc.version,
-        updatedAt: latestDoc.updatedAt,
-        lastEditedByType: latestDoc.lastEditedByType,
-        trashedAt: latestDoc.trashedAt,
-        ...(isPendingConflict
-          ? {
-              contentMarkdown: latestDoc.contentMarkdown.slice(0, 8_000),
-              pendingBlocks: extractPendingBlocks(latestDoc.contentMarkdown).map((block) => ({
-                id: block.id,
-                label: block.label,
-                status: block.status,
-              })),
-            }
-          : {}),
-        ...(error.details ? { details: error.details } : {}),
-      };
-    }
+    if (!latestDoc) return undefined;
+    const isPendingConflict = error.details?.reason === "PENDING_BLOCK_NOT_FOUND";
+    return {
+      documentId: latestDoc.id,
+      title: latestDoc.title,
+      kind: latestDoc.kind,
+      version: latestDoc.version,
+      updatedAt: latestDoc.updatedAt,
+      lastEditedByType: latestDoc.lastEditedByType,
+      trashedAt: latestDoc.trashedAt,
+      ...(isPendingConflict
+        ? {
+            contentMarkdown: latestDoc.contentMarkdown.slice(0, 8_000),
+            pendingBlocks: extractPendingBlocks(latestDoc.contentMarkdown).map((block) => ({
+              id: block.id,
+              label: block.label,
+              status: block.status,
+            })),
+          }
+        : {}),
+      ...(error.details ? { details: error.details } : {}),
+    };
+  }
+  if (targets.objectId) {
+    const latestObject = await services.objects
+      .getObject(principal, targets.objectId)
+      .catch(() => null);
+    if (!latestObject) return undefined;
+    return {
+      objectId: latestObject.id,
+      typeId: latestObject.typeId,
+      title: latestObject.title,
+      version: latestObject.version,
+      updatedAt: latestObject.updatedAt,
+      trashedAt: latestObject.trashedAt,
+      ...(error.details ? { details: error.details } : {}),
+    };
   }
   return error.details;
 }
@@ -204,17 +247,17 @@ export async function resolveMcpConflictContext(
   targets: {
     readonly documentId: DocumentId | null;
     readonly artifactId: DocumentArtifactId | null;
+    readonly objectId?: string | null | undefined;
   },
 ): Promise<ConflictErrorContext> {
-  if (!isInkadeError(error)) {
+  if (!isInkadeError(error) || isHiddenResourceNotFoundError(error)) {
     return {};
   }
   const current = await resolveConflictCurrentSnapshot(
     services,
     principal,
     error,
-    targets.documentId,
-    targets.artifactId,
+    targets,
   );
   const pendingFix =
     error.details?.reason === "PENDING_BLOCK_NOT_FOUND"

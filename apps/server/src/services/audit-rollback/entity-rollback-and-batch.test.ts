@@ -319,4 +319,248 @@ describe("AuditService + AuditRollbackService + patchSection", () => {
     expect(await kernel.work.getTaskById(DEFAULT_WORKSPACE_ID, t1.id)).toBeNull();
     expect(await kernel.work.getTaskById(DEFAULT_WORKSPACE_ID, t2.id)).toBeNull();
   });
+
+  test("B1 visibility-first rollback: hidden task/project/space return NOT_FOUND even with denyHardDelete=true, while visible document_purge enforces HARD_DELETE_BLOCKED", async () => {
+    const { kernel, rollbackService } = await setupAuditFixture();
+    const ownerId = asUserId("usr_local_owner");
+    const owner: Principal = {
+      kind: "user",
+      userId: ownerId,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "owner",
+      scope: resolveScopeForWorkspaceRole("owner"),
+      actorType: "human",
+      actorId: ownerId,
+    };
+    const secretSpace = await kernel.workspaceAuth.createSpace(DEFAULT_WORKSPACE_ID, {
+      name: "Hidden Rollback Space",
+    });
+    const hiddenTask = await kernel.work.createTask(DEFAULT_WORKSPACE_ID, {
+      spaceId: secretSpace.id,
+      title: "Secret task",
+      priority: "p2",
+    });
+    const hiddenProject = await kernel.work.createProject(DEFAULT_WORKSPACE_ID, {
+      spaceId: secretSpace.id,
+      name: "Secret project",
+      slug: "secret-project-b1",
+      keyPrefix: "SECB1",
+    });
+    const visibleDoc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Visible Created Doc",
+      contentMarkdown: "hello",
+    });
+    const taskLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "task.create",
+      resource: `task:${hiddenTask.id}`,
+      spaceId: secretSpace.id,
+      entityType: "task",
+      entityId: hiddenTask.id,
+      decision: "allowed",
+      reversible: true,
+      undoPayload: { kind: "task_delete", taskId: hiddenTask.id },
+    });
+    const projectLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "project.create",
+      resource: `project:${hiddenProject.id}`,
+      spaceId: secretSpace.id,
+      entityType: "project",
+      entityId: hiddenProject.id,
+      decision: "allowed",
+      reversible: true,
+      undoPayload: { kind: "project_delete", projectId: hiddenProject.id },
+    });
+    const spaceLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "space.create",
+      resource: `space:${secretSpace.id}`,
+      spaceId: secretSpace.id,
+      entityType: "space",
+      entityId: secretSpace.id,
+      decision: "allowed",
+      reversible: true,
+    });
+    const docLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "document.create",
+      resource: `document:${visibleDoc.id}`,
+      spaceId: DEFAULT_SPACE_IDS.research,
+      documentId: visibleDoc.id,
+      entityType: "document",
+      entityId: visibleDoc.id,
+      decision: "allowed",
+      reversible: true,
+    });
+
+    const scopedDeny: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_rollback_scoped_deny"),
+      tokenName: "scoped-deny",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      actorType: "agent",
+      actorId: asApiTokenId("tok_rollback_scoped_deny"),
+    };
+    const scopedWriteAllowHard: Principal = {
+      ...scopedDeny,
+      tokenId: asApiTokenId("tok_rollback_write_allow_hard"),
+      actorId: asApiTokenId("tok_rollback_write_allow_hard"),
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+    };
+
+    for (const log of [taskLog, projectLog, spaceLog]) {
+      let err: unknown;
+      try {
+        await rollbackService.rollback(scopedDeny, log.id);
+      } catch (caught) {
+        err = caught;
+      }
+      expect(err).toBeInstanceOf(InkadeError);
+      expect((err as InkadeError).code).toBe("NOT_FOUND");
+    }
+
+    let docDenyErr: unknown;
+    try {
+      await rollbackService.rollback(scopedDeny, docLog.id);
+    } catch (caught) {
+      docDenyErr = caught;
+    }
+    expect(docDenyErr).toMatchObject({ code: "HARD_DELETE_BLOCKED" });
+
+    let docAllowNonAdminErr: unknown;
+    try {
+      await rollbackService.rollback(scopedWriteAllowHard, docLog.id);
+    } catch (caught) {
+      docAllowNonAdminErr = caught;
+    }
+    expect(docAllowNonAdminErr).toMatchObject({ code: "FORBIDDEN" });
+
+    expect((await kernel.work.getTaskById(owner.workspaceId, hiddenTask.id))?.id).toBe(hiddenTask.id);
+  });
+
+  test("B1 blind-review P1: rollbackBatch fails closed with NOT_FOUND on pure-hidden and mixed created-doc batches without silent skip", async () => {
+    const { kernel, rollbackService } = await setupAuditFixture();
+    const secretSpace = await kernel.workspaceAuth.createSpace(DEFAULT_WORKSPACE_ID, {
+      name: "Batch Hidden Space",
+    });
+    const visibleDoc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Visible Import Doc",
+      contentMarkdown: "keep visible",
+    });
+    const hiddenDoc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: secretSpace.id,
+      kind: "article",
+      title: "Hidden Import Doc",
+      contentMarkdown: "keep hidden",
+    });
+    const hiddenOnlyBatch = asAuditBatchId(`bat_hidden_only_${Date.now()}`);
+    const mixedBatch = asAuditBatchId(`bat_mixed_${Date.now()}`);
+    const absentHiddenBatch = asAuditBatchId(`bat_absent_hidden_${Date.now()}`);
+
+    const hiddenOnlyLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "document.create",
+      resource: `document:${hiddenDoc.id}`,
+      spaceId: secretSpace.id,
+      documentId: hiddenDoc.id,
+      entityType: "document",
+      entityId: hiddenDoc.id,
+      batchId: hiddenOnlyBatch,
+      decision: "allowed",
+      reversible: true,
+    });
+    const mixedVisLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "document.create",
+      resource: `document:${visibleDoc.id}`,
+      spaceId: DEFAULT_SPACE_IDS.research,
+      documentId: visibleDoc.id,
+      entityType: "document",
+      entityId: visibleDoc.id,
+      batchId: mixedBatch,
+      decision: "allowed",
+      reversible: true,
+    });
+    const mixedHidLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "document.create",
+      resource: `document:${hiddenDoc.id}`,
+      spaceId: secretSpace.id,
+      documentId: hiddenDoc.id,
+      entityType: "document",
+      entityId: hiddenDoc.id,
+      batchId: mixedBatch,
+      decision: "allowed",
+      reversible: true,
+    });
+    await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "document.create",
+      resource: "document:doc_missing_in_hidden_space",
+      spaceId: secretSpace.id,
+      documentId: "doc_missing_in_hidden_space" as typeof hiddenDoc.id,
+      entityType: "document",
+      entityId: "doc_missing_in_hidden_space",
+      batchId: absentHiddenBatch,
+      decision: "allowed",
+      reversible: true,
+    });
+
+    const researchAdmin: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_research_admin_b1"),
+      tokenName: "research-admin",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      scope: {
+        permission: "admin",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+      actorType: "agent",
+      actorId: asApiTokenId("tok_research_admin_b1"),
+    };
+
+    for (const batchId of [hiddenOnlyBatch, mixedBatch, absentHiddenBatch]) {
+      let caught: unknown;
+      try {
+        await rollbackService.rollbackBatch(researchAdmin, batchId);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(InkadeError);
+      expect((caught as InkadeError).code).toBe("NOT_FOUND");
+    }
+
+    // Both documents survive and no audit log in either batch was marked reversed.
+    expect((await kernel.proseTree.getDocumentById(DEFAULT_WORKSPACE_ID, visibleDoc.id))?.id).toBe(visibleDoc.id);
+    expect((await kernel.proseTree.getDocumentById(DEFAULT_WORKSPACE_ID, hiddenDoc.id))?.id).toBe(hiddenDoc.id);
+    expect((await kernel.syncAudit.getAuditLogById(DEFAULT_WORKSPACE_ID, hiddenOnlyLog.id))?.reversedByAuditId).toBeNull();
+    expect((await kernel.syncAudit.getAuditLogById(DEFAULT_WORKSPACE_ID, mixedVisLog.id))?.reversedByAuditId).toBeNull();
+    expect((await kernel.syncAudit.getAuditLogById(DEFAULT_WORKSPACE_ID, mixedHidLog.id))?.reversedByAuditId).toBeNull();
+  });
 });

@@ -464,6 +464,49 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
     expect(useTypeRes.results[1]?.status).toBe("rejected");
     expect(useTypeRes.results[1]?.errorCode).toBe("CONFLICT");
 
+    // Once allowAgentWrite is disabled, agent lifecycle mutations are rejected; owner checks
+    // VERSION_CONFLICT on trash and idempotent no-op restore without bumping version.
+    const agentTrashDeniedRes = await postRawPush(
+      baseUrl,
+      makePushBody("cli_agent_trash_deny", [
+        makeEnvelope("cli_agent_trash_deny", `obj:${objId}`, {
+          op: "object.lifecycle",
+          entityType: "custom:gov_note",
+          entityId: objId,
+          transition: "trash",
+        }),
+      ]),
+      writeTok,
+    );
+    const agentTrashDeniedJson = await readPushJson(agentTrashDeniedRes);
+    expect(agentTrashDeniedJson.results[0]?.status).toBe("rejected");
+    expect(agentTrashDeniedJson.results[0]?.errorCode).toBe("FORBIDDEN");
+
+    const liveBeforeLifecycle = await instance.services.objects.getObject(owner, objId);
+    const ownerLifecycleChecks = await instance.services.syncPush.push(
+      owner,
+      makePushBody("cli_gov_lifecycle_checks", [
+        makeEnvelope("cli_gov_lifecycle_checks", `obj:${objId}`, {
+          op: "object.lifecycle",
+          entityType: "custom:gov_note",
+          entityId: objId,
+          transition: "trash",
+          expectedVersion: liveBeforeLifecycle.version + 99,
+        }),
+        makeEnvelope("cli_gov_lifecycle_checks", `obj:${objId}`, {
+          op: "object.lifecycle",
+          entityType: "custom:gov_note",
+          entityId: objId,
+          transition: "restore",
+        }),
+      ]),
+    );
+    expect(ownerLifecycleChecks.results[0]?.status).toBe("rejected");
+    expect(ownerLifecycleChecks.results[0]?.errorCode).toBe("VERSION_CONFLICT");
+    expect(ownerLifecycleChecks.results[1]?.status).toBe("applied");
+    const liveAfterRestoreNoop = await instance.services.objects.getObject(owner, objId);
+    expect(liveAfterRestoreNoop.version).toBe(liveBeforeLifecycle.version);
+
     const cleanupRes = await instance.services.syncPush.push(
       owner,
       makePushBody("cli_gov_clean", [
@@ -1324,7 +1367,7 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
           ]),
         )
       ).results[0]?.errorCode,
-    ).toBe("FORBIDDEN");
+    ).toBe("HARD_DELETE_BLOCKED");
     expect(
       (
         await instance.services.syncPush.push(

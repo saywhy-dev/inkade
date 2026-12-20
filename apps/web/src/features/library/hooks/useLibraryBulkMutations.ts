@@ -7,6 +7,7 @@ import {
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import {
@@ -70,7 +71,11 @@ function useLibraryBulkAddTagMutation({
       onError: (err) => {
         if (isDocumentVersionConflict(err)) {
           // local-first-document-meta already converged each conflicted doc on 409.
-          inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
+          presentUserFacingError(undefined, {
+            notifier: inkadeNotifier,
+            title: t("document.conflictToastTitle"),
+            fallbackDescription: t("document.conflictToastDesc"),
+          });
           return;
         }
         inkadeNotifier.error(t("library.bulkActionFailed"), err);

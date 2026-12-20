@@ -1583,4 +1583,94 @@ describe("A4a.2 preflight authorization before staged reads", () => {
     expect(reads).toEqual([]);
     expect(releases).toEqual([]);
   });
+
+  test("staged-auth preserves sibling pending daily dates on trash, skips trashed daily redirect, and projects inline tags", async () => {
+    const { kernel } = await setupPush(new Map());
+    const owner = makeOwnerPrincipal();
+    const groupCtx = createSyncGroupPrepareContext();
+    const dailyA = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const dailyB = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const inlineDoc = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+    const replacementDailyA = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+
+    // Inline markdown projects #work into createdTarget.tags.
+    const inlinePreflight = await preflightStagedDocumentOp(
+      kernel,
+      owner,
+      {
+        op: "object.upsert",
+        entityType: "document",
+        entityId: inlineDoc,
+        payload: {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          kind: "article",
+          title: "Inline tag doc",
+          contentMarkdown: "Body with #work",
+          tags: ["public"],
+          pinned: false,
+        },
+      },
+      groupCtx,
+    );
+    expect(inlinePreflight.kind).toBe("authorized");
+    if (inlinePreflight.kind === "authorized") {
+      expect(inlinePreflight.createdTarget?.tags).toEqual(["public", "work"]);
+    }
+
+    // Track two distinct pending daily dates, then trash only dailyA.
+    groupCtx.pendingDailyDocIdByDate.set("2026-09-01", dailyA);
+    groupCtx.pendingDailyDocIdByDate.set("2026-09-02", dailyB);
+    groupCtx.pendingDocumentTargets.set(dailyA, {
+      kind: "present",
+      spaceId: DEFAULT_SPACE_IDS.research,
+      tags: [],
+      trustTier: "owner_authored",
+      docKind: "outline",
+      trashed: false,
+    });
+    groupCtx.pendingDocumentTargets.set(dailyB, {
+      kind: "present",
+      spaceId: DEFAULT_SPACE_IDS.research,
+      tags: [],
+      trustTier: "owner_authored",
+      docKind: "outline",
+      trashed: false,
+    });
+
+    await recordPendingDocumentLifecycleState(
+      kernel,
+      owner,
+      { op: "object.lifecycle", entityType: "document", entityId: dailyA, transition: "trash" },
+      groupCtx,
+    );
+    expect(groupCtx.pendingDailyDocIdByDate.has("2026-09-01")).toBe(false);
+    expect(groupCtx.pendingDailyDocIdByDate.get("2026-09-02")).toBe(dailyB);
+
+    // Re-register trashed dailyA for date 2026-09-01: upsert must NOT redirect to a trashed daily.
+    groupCtx.pendingDailyDocIdByDate.set("2026-09-01", dailyA);
+    const afterTrashPreflight = await preflightStagedDocumentOp(
+      kernel,
+      owner,
+      {
+        op: "object.upsert",
+        entityType: "document",
+        entityId: replacementDailyA,
+        payload: {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          kind: "outline",
+          title: "Fresh Daily",
+          dailyDate: "2026-09-01",
+          contentMarkdown: "",
+          tags: [],
+          pinned: false,
+        },
+      },
+      groupCtx,
+    );
+    expect(afterTrashPreflight.kind).toBe("authorized");
+    if (afterTrashPreflight.kind === "authorized") {
+      expect(afterTrashPreflight.redirectTo).toBeUndefined();
+      expect(afterTrashPreflight.targetDocId).toBe(replacementDailyA);
+    }
+  });
 });

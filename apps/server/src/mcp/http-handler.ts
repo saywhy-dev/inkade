@@ -84,6 +84,7 @@ export interface InkadeMcpHttpHandlerDeps {
   readonly logger?: ServerLogger | undefined;
   /** Reads a request stream under a hard byte budget and marks early-abort errors for `Connection: close`. */
   readonly readRequestBody: (req: Request, maxBytes: number) => Promise<Uint8Array>;
+  readonly shouldCloseConnectionAfterError?: ((err: InkadeError) => boolean) | undefined;
   readonly maxJsonBodyBytes: number;
   /** Honour `X-Forwarded-*` for card base URLs only when the deployment trusts a proxy. */
   readonly trustProxy?: boolean | undefined;
@@ -149,7 +150,26 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
           hasParsedBody = true;
         }
       } catch (err) {
-        if (err instanceof InkadeError) throw err;
+        if (err instanceof InkadeError) {
+          if (deps.shouldCloseConnectionAfterError?.(err)) {
+            c.header("Connection", "close");
+          }
+          return c.json(
+            {
+              jsonrpc: "2.0",
+              id: null,
+              error: {
+                code: -32600,
+                message: err.message,
+                data: {
+                  code: err.code,
+                  ...(err.details ? { details: err.details } : {}),
+                },
+              },
+            },
+            err.httpStatus as 400,
+          );
+        }
         // Let StreamableHTTPServerTransport return standard JSON-RPC parse error (-32700)
         hasParsedBody = false;
       }

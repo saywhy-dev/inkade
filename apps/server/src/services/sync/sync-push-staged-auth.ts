@@ -22,7 +22,12 @@ import {
   planDocumentCreateWrite,
   resolveEffectiveDocumentTags,
 } from "../document/write-validation.ts";
-import { assertScope, getAllWorkspaceSpaces, hasScopeAccess } from "../scope-guard.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+  hasUnrestrictedEntityReadScope,
+} from "../scope-guard.ts";
 import { assertNoProtectedSyncFields } from "./protected-fields.ts";
 import {
   assertSyncDeterministicId,
@@ -519,7 +524,9 @@ export async function recordPendingDocumentLifecycleState(
     if (!target || target.kind !== "present") {
       groupContext.pendingDocumentTargets.set(
         op.entityId,
-        op.transition === "hard_delete" && !target ? { kind: "deleted" } : { kind: "uncertain" },
+        op.transition === "hard_delete" && !target && hasUnrestrictedEntityReadScope(principal)
+          ? { kind: "deleted" }
+          : { kind: "uncertain" },
       );
       return;
     }
@@ -550,12 +557,12 @@ export async function recordPendingDocumentLifecycleState(
     if (
       op.transition === "hard_delete" &&
       principal.scope.permission === "admin" &&
-      !principal.scope.denyHardDelete &&
+      principal.scope.denyHardDelete === false &&
       trashGenerationSchema.safeParse(op.transitionParams?.expectedTrashGeneration).success
     ) {
       assertVisibleThenScope(
         principal,
-        "admin",
+        "hard_delete",
         buildDocScopeTarget(target),
         spaces,
         "Document not found",

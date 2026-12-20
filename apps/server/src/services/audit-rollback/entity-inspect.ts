@@ -28,12 +28,6 @@ export interface InspectedEntityUndoTarget {
   readonly undoPayload: AuditUndoPayload;
 }
 
-function assertHardDeleteAllowed(principal: Principal): void {
-  if (principal.scope.denyHardDelete) {
-    throw new InkadeError("HARD_DELETE_BLOCKED", "hard_delete is blocked by token policy");
-  }
-}
-
 async function authorizeWorkflowOrSchemaScope(
   kernel: Pick<AuditRollbackServiceDeps, "kernel">["kernel"],
   principal: Principal,
@@ -69,7 +63,6 @@ async function inspectTaskUndo(
   allSpaces: readonly Space[],
 ): Promise<InspectedEntityUndoTarget> {
   const action = payload.kind === "task_delete" ? "hard_delete" : "write";
-  if (payload.kind === "task_delete") assertHardDeleteAllowed(principal);
   const { task } = await loadAuthorizedTask(
     deps.kernel,
     principal,
@@ -96,7 +89,6 @@ async function inspectProjectUndo(
   allSpaces: readonly Space[],
 ): Promise<InspectedEntityUndoTarget> {
   const action = payload.kind === "project_delete" ? "hard_delete" : "write";
-  if (payload.kind === "project_delete") assertHardDeleteAllowed(principal);
   const { project } = await loadAuthorizedProject(
     deps.kernel,
     principal,
@@ -120,6 +112,7 @@ async function inspectProjectUndo(
   };
 }
 
+// Non-document/task/project/space undo deletions intentionally stay gated on "write" (B1 Decision 3).
 async function inspectWorkflowStateUndo(
   deps: AuditRollbackServiceDeps,
   principal: Principal,
@@ -154,6 +147,7 @@ async function inspectWorkflowStateUndo(
   };
 }
 
+// Non-document/task/project/space undo deletions intentionally stay gated on "write" (B1 Decision 3).
 async function inspectCommentUndo(
   deps: AuditRollbackServiceDeps,
   principal: Principal,
@@ -198,6 +192,7 @@ async function inspectCommentUndo(
   };
 }
 
+// Non-document/task/project/space undo deletions intentionally stay gated on "write" (B1 Decision 3).
 async function inspectLinkUndo(
   deps: AuditRollbackServiceDeps,
   principal: Principal,

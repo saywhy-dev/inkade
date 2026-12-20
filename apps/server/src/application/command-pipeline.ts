@@ -659,7 +659,7 @@ class CommandPipelineImpl implements CommandPipeline {
     if (!claim.claimed) {
       const raced = await this.replayCompleted(spec, claim.record, spec.requestHash);
       if (raced !== null) return { output: raced, replayed: true };
-      throw new InkadeError("CONFLICT", "Idempotency request is already in progress");
+      throw new InkadeError("CONFLICT", "Idempotency request is already in progress", { reason: "idempotency_in_progress" });
     }
 
     let output: Output;
@@ -695,7 +695,7 @@ class CommandPipelineImpl implements CommandPipeline {
       record.requestHash !== null &&
       record.requestHash !== requestHash
     ) {
-      throw new InkadeError("CONFLICT", "Idempotency-Key reused with different request payload");
+      throw new InkadeError("CONFLICT", "Idempotency-Key reused with different request payload", { reason: "idempotency_payload_mismatch" });
     }
     const replayRecord: CommandIdempotencyRecord = {
       resourceId: record.resourceId,
@@ -703,10 +703,7 @@ class CommandPipelineImpl implements CommandPipeline {
     };
     const replayed = await spec.replay(replayRecord);
     if (replayed === null) {
-      throw new InkadeError(
-        "CONFLICT",
-        "Idempotency request completed but its resource is no longer available",
-      );
+      throw new InkadeError("CONFLICT", "Idempotency request completed but its resource is no longer available", { reason: "idempotency_resource_unavailable" });
     }
     return replayed;
   }

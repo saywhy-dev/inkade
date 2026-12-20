@@ -7,8 +7,9 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   INKADE_EXPORT_RECEIPT_HEADERS,
+  isHiddenResourceNotFoundError,
   isInkadeError,
-  type InkadeErrorCode,
+  resolveInkadeErrorCodeFromHttpStatus,
 } from "@inkade/core";
 import { createInkadeDbKernel, createSqliteDatabase, DEFAULT_WORKSPACE_ID, seedDefaultWorkspace, type InkadeDbKernel } from "@inkade/db";
 import { createInkadeAuth, isPlaceholderAuthSecret, type InkadeAuth } from "./auth/better-auth.ts";
@@ -502,11 +503,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       // (a document or one of its child rows) as hidden is answered exactly like an absent resource.
       // Space-scoped write denials keep their 403 contract: the space is already visible to the
       // caller, so no existence information could leak.
-      if (
-        err.code === "FORBIDDEN" &&
-        err.details?.hiddenResource === true &&
-        err.details?.hiddenResourceType !== "space"
-      ) {
+      if (isHiddenResourceNotFoundError(err)) {
         return c.json(
           { error: { code: "NOT_FOUND", message: "Resource not found" } },
           404,
@@ -530,15 +527,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     }
 
     if (err instanceof HTTPException) {
-      const HTTP_STATUS_CODES: Readonly<Record<number, InkadeErrorCode>> = {
-        400: "VALIDATION_ERROR",
-        401: "UNAUTHORIZED",
-        403: "FORBIDDEN",
-        404: "NOT_FOUND",
-        409: "CONFLICT",
-        429: "RATE_LIMITED",
-      };
-      const code: InkadeErrorCode = HTTP_STATUS_CODES[err.status] ?? "INTERNAL_ERROR";
+      const code = resolveInkadeErrorCodeFromHttpStatus(err.status);
       return c.json(
         {
           error: {
@@ -743,6 +732,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     configuredBasePath,
     logger,
     readRequestBody: readRequestBytesWithLimit,
+    shouldCloseConnectionAfterError,
     maxJsonBodyBytes: MCP_JSON_BODY_MAX_BYTES,
     trustProxy,
   });

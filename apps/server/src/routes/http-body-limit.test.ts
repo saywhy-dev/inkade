@@ -46,12 +46,30 @@ describe("streaming JSON body budget", () => {
         });
         expect(res.status).toBe(400);
         expect(res.headers.get("connection")?.toLowerCase()).toBe("close");
-        const body = (await res.json()) as {
-          error: { code: string; message: string; details?: { maxBytes?: number } };
-        };
-        expect(body.error.code).toBe("VALIDATION_ERROR");
-        expect(body.error.message).toContain("exceeds maximum");
-        expect(body.error.details?.maxBytes).toBe(DEFAULT_JSON_BODY_MAX_BYTES);
+        if (path === "/mcp") {
+          const body = (await res.json()) as {
+            jsonrpc: string;
+            id: null;
+            error: {
+              code: number;
+              message: string;
+              data?: { code?: string; details?: { maxBytes?: number } };
+            };
+          };
+          expect(body.jsonrpc).toBe("2.0");
+          expect(body.id).toBeNull();
+          expect(body.error.code).toBe(-32600);
+          expect(body.error.message).toContain("exceeds maximum");
+          expect(body.error.data?.code).toBe("VALIDATION_ERROR");
+          expect(body.error.data?.details?.maxBytes).toBe(DEFAULT_JSON_BODY_MAX_BYTES);
+        } else {
+          const body = (await res.json()) as {
+            error: { code: string; message: string; details?: { maxBytes?: number } };
+          };
+          expect(body.error.code).toBe("VALIDATION_ERROR");
+          expect(body.error.message).toContain("exceeds maximum");
+          expect(body.error.details?.maxBytes).toBe(DEFAULT_JSON_BODY_MAX_BYTES);
+        }
         // The read aborts after the budget, never after buffering all 12 MiB.
         expect(Date.now() - startedAt).toBeLessThan(5_000);
       }

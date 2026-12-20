@@ -19,6 +19,7 @@ import {
   assertTrustTierAllowedForWrite,
   getAllWorkspaceSpaces,
   hasScopeAccess,
+  hasUnrestrictedEntityReadScope,
   loadAuthorizedProject,
   loadAuthorizedTask,
 } from "../scope-guard.ts";
@@ -337,11 +338,47 @@ async function handleTaskLifecycle(
   op: Extract<SyncTaskOp, { op: "object.lifecycle" }>,
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
-  assertNonEmptyWritePrincipal(principal, `task.${op.transition}`);
   const isHardDelete = op.transition === "hard_delete";
-  if (isHardDelete && (principal.scope.permission !== "admin" || principal.scope.denyHardDelete)) {
-    throw new SyncRejectedError("HARD_DELETE_BLOCKED", "Hard delete is blocked for this principal");
+  if (isHardDelete) {
+    const [existing, allSpaces] = await Promise.all([
+      deps.kernel.work.getTaskById(wsId, op.entityId),
+      getAllWorkspaceSpaces(deps.kernel, wsId),
+    ]);
+    if (!existing) {
+      if (!hasUnrestrictedEntityReadScope(principal)) {
+        throw new SyncRejectedError("NOT_FOUND", `Task "${op.entityId}" not found`);
+      }
+      if (principal.scope.denyHardDelete !== false) {
+        throw new SyncRejectedError(
+          "HARD_DELETE_BLOCKED",
+          "hard_delete is blocked by token policy (denyHardDelete)",
+        );
+      }
+      if (principal.scope.permission !== "admin") {
+        throw new SyncRejectedError("FORBIDDEN", "Hard delete requires admin permission");
+      }
+      return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+    }
+    const target = {
+      entityType: "task" as const,
+      spaceId: existing.spaceId,
+      tags: existing.tags,
+      trustTier: existing.trustTier,
+    };
+    if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+      throw new SyncRejectedError("NOT_FOUND", `Task "${op.entityId}" not found`);
+    }
+    assertScope(principal.scope, "hard_delete", target, allSpaces, { hideUnseen: true });
+    if (op.expectedVersion !== undefined && existing.version !== op.expectedVersion) {
+      throw new SyncRejectedError(
+        "VERSION_CONFLICT",
+        `Task "${existing.id}" version mismatch: expected ${op.expectedVersion}, got ${existing.version}`,
+      );
+    }
+    await deps.kernel.work.hardDeleteTaskTree(wsId, existing.id);
+    return { status: "applied", canonicalEntityId: existing.id, mutated: true };
   }
+  assertNonEmptyWritePrincipal(principal, `task.${op.transition}`);
   if (op.transition === "restore") {
     const { task: existing } = await loadAuthorizedTask(
       deps.kernel,
@@ -375,15 +412,11 @@ async function handleTaskLifecycle(
     deps.kernel,
     principal,
     op.entityId,
-    isHardDelete ? "hard_delete" : "soft_delete",
+    "soft_delete",
     { allowTrashed: true },
   );
   if (op.expectedVersion !== undefined && existing.version !== op.expectedVersion) {
     return buildTaskVersionConflictResult(existing, op.expectedVersion);
-  }
-  if (isHardDelete) {
-    await deps.kernel.work.hardDeleteTaskTree(wsId, existing.id);
-    return { status: "applied", canonicalEntityId: existing.id, mutated: true };
   }
   if (existing.trashedAt !== null) {
     return {

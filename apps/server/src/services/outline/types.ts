@@ -18,6 +18,7 @@ import type { AuditService } from "../audit-service.ts";
 import { assertNewInlineTagsAllowed } from "../document/write-validation.ts";
 import {
   assertScope,
+  hasScopeAccess,
   loadAuthorizedActiveDocument,
   loadAuthorizedProject,
   loadAuthorizedTask,
@@ -182,17 +183,16 @@ export function assertOutlineDocScope(
   doc: Pick<DocumentRecord, "spaceId" | "kind" | "tags" | "trustTier">,
   allSpaces: Parameters<typeof assertScope>[3],
 ): void {
-  assertScope(
-    principal.scope,
-    action,
-    {
-      entityType: "document",
-      spaceId: doc.spaceId,
-      tags: doc.tags,
-      trustTier: doc.trustTier,
-    },
-    allSpaces,
-  );
+  const target = {
+    entityType: "document" as const,
+    spaceId: doc.spaceId,
+    tags: doc.tags,
+    trustTier: doc.trustTier,
+  };
+  if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+    throw new InkadeError("NOT_FOUND", "Document not found");
+  }
+  assertScope(principal.scope, action, target, allSpaces, { hideUnseen: true });
 }
 
 /**

@@ -238,7 +238,6 @@ export class ProjectService {
     projectId: ProjectId,
     ctx?: ExecutionContext,
   ): Promise<DeleteProjectResult> {
-    assertNonEmptyWritePrincipal(principal, "delete project");
     const { project } = await loadAuthorizedProject(
       this.deps.kernel,
       principal,

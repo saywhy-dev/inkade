@@ -8,7 +8,7 @@ import {
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import { assertScope, getAllWorkspaceSpaces, hasScopeAccess } from "../scope-guard.ts";
 import { recordRollbackAuditAndMarkReversed } from "./audit-stamp.ts";
 import {
   isReversibleSpaceCreationEntry,
@@ -37,13 +37,13 @@ export function authorizeSpaceRollbackEntries(
   allSpaces: readonly Space[],
 ): void {
   if (entries.length === 0) return;
-  if (principal.scope.denyHardDelete) {
-    throw new InkadeError("HARD_DELETE_BLOCKED", "hard_delete is blocked by token policy");
-  }
   for (const entry of entries) {
     const spaceId = resolveSpaceIdForAuditEntry(entry);
     if (!spaceId) {
       throw new InkadeError("FORBIDDEN", "Cannot authorize space rollback entry without spaceId");
+    }
+    if (!hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId }, allSpaces)) {
+      throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
     }
     assertScope(
       principal.scope,

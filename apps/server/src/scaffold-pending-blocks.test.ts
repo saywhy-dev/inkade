@@ -192,7 +192,7 @@ describe("Phase 50 — Progressive Skeleton Authoring (inkade-pending)", () => {
       expect(forbiddenSpaceRes.isError).toBe(true);
       const forbiddenSpaceBody = JSON.parse(readToolText(forbiddenSpaceRes)) as McpStructuredErrorPayload;
       expect(forbiddenSpaceBody.executionStatus).toBe("not_executed");
-      expect(forbiddenSpaceBody.error.code).toBe("FORBIDDEN");
+      expect(forbiddenSpaceBody.error.code).toBe("NOT_FOUND");
 
       // Scope boundary: missing required tagAllowlist tag
       const forbiddenTagRes = await mcpClient.callTool({

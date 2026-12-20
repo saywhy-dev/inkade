@@ -14,6 +14,8 @@ import type { Principal } from "../../types.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
+  hasScopeAccess,
+  hasUnrestrictedEntityReadScope,
   isWorkspaceOwnerPrincipal,
   resolvePrincipalActorKey,
 } from "../scope-guard.ts";
@@ -205,17 +207,16 @@ async function authorizeExistingCustomObject(
     existing.typeId,
     existing.id,
   );
-  assertScope(
-    principal.scope,
-    action,
-    {
-      entityType: existing.typeId,
-      spaceId: existing.spaceId,
-      tags,
-      trustTier: existing.trustTier,
-    },
-    allSpaces,
-  );
+  const target = {
+    entityType: existing.typeId,
+    spaceId: existing.spaceId,
+    tags,
+    trustTier: existing.trustTier,
+  };
+  if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+    throw new SyncRejectedError("NOT_FOUND", `Object "${objectId}" not found`);
+  }
+  assertScope(principal.scope, action, target, allSpaces, { hideUnseen: true });
   return { existing, tags };
 }
 
@@ -415,19 +416,22 @@ async function handleCustomObjectLifecycle(
   op: Extract<SyncOpenObjectOp, { op: "object.lifecycle"; entityType: CustomEntityType }>,
 ): Promise<SyncOpHandledResult> {
   if (op.transition === "hard_delete") {
-    if (principal.scope.permission !== "admin") {
-      throw new SyncRejectedError("FORBIDDEN", "Hard delete requires admin permission");
-    }
-    if (principal.scope.denyHardDelete) {
-      throw new SyncRejectedError(
-        "HARD_DELETE_BLOCKED",
-        "Principal scope denies hard delete operations",
-      );
-    }
     const existing = await deps.kernel.object.getObjectById(principal.workspaceId, op.entityId, {
       scope: { includeTrashed: true, includeSystem: true },
     });
     if (!existing || existing.deletedAt !== null) {
+      if (!hasUnrestrictedEntityReadScope(principal)) {
+        throw new SyncRejectedError("NOT_FOUND", `Object "${op.entityId}" not found`);
+      }
+      if (principal.scope.denyHardDelete !== false) {
+        throw new SyncRejectedError(
+          "HARD_DELETE_BLOCKED",
+          "hard_delete is blocked by token policy (denyHardDelete)",
+        );
+      }
+      if (principal.scope.permission !== "admin") {
+        throw new SyncRejectedError("FORBIDDEN", "Hard delete requires admin permission");
+      }
       return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
     }
     if (existing.typeId !== op.entityType || existing.visibility === "system_hidden") {
@@ -438,24 +442,33 @@ async function handleCustomObjectLifecycle(
       existing.typeId,
       existing.id,
     );
-    assertScope(
-      principal.scope,
-      "admin",
-      {
-        entityType: existing.typeId,
-        spaceId: existing.spaceId,
-        tags,
-        trustTier: existing.trustTier,
-      },
-      allSpaces,
+    const target = {
+      entityType: existing.typeId,
+      spaceId: existing.spaceId,
+      tags,
+      trustTier: existing.trustTier,
+    };
+    if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+      throw new SyncRejectedError("NOT_FOUND", `Object "${op.entityId}" not found`);
+    }
+    assertScope(principal.scope, "hard_delete", target, allSpaces, { hideUnseen: true });
+    const typeRow = await requireRegisteredCustomObjectType(
+      deps.kernel,
+      principal.workspaceId,
+      op.entityType,
     );
+    if (!typeRow.allowAgentWrite && principal.actorType === "agent") {
+      throw new SyncRejectedError(
+        "FORBIDDEN",
+        `External agents cannot write unmanaged object type "${typeRow.typeId}" without opt-in`,
+      );
+    }
     if (op.expectedVersion !== undefined && existing.version !== op.expectedVersion) {
       throw new SyncRejectedError(
         "VERSION_CONFLICT",
         `Object "${op.entityId}" version mismatch: expected ${op.expectedVersion}, got ${existing.version}`,
       );
     }
-    await requireRegisteredCustomObjectType(deps.kernel, principal.workspaceId, op.entityType);
     const deleted = await deps.kernel.object.hardDeleteObject(principal.workspaceId, op.entityId);
     return { status: "applied", canonicalEntityId: op.entityId, mutated: deleted };
   }

@@ -294,7 +294,7 @@ describe("Phase 52 — Owner-only governance guardrails, trust tiers & structure
       expect(conflictBody.current?.documentId).toBe(ownerDoc.id);
       expect(conflictBody.current?.version).toBe(2);
 
-      // 2. Structured FORBIDDEN recovery via MCP
+      // 2. Structured out-of-scope hidden-space recovery via MCP (masks hiddenResource to NOT_FOUND matching REST)
       const forbiddenTool = await mcpClient.callTool({
         name: "upsert_document",
         arguments: {
@@ -307,7 +307,7 @@ describe("Phase 52 — Owner-only governance guardrails, trust tiers & structure
       expect(forbiddenTool.isError).toBe(true);
       const forbiddenBody = JSON.parse(readToolText(forbiddenTool)) as McpStructuredErrorPayload;
       expect(forbiddenBody.executionStatus).toBe("not_executed");
-      expect(forbiddenBody.error.code).toBe("FORBIDDEN");
+      expect(forbiddenBody.error.code).toBe("NOT_FOUND");
       expect(forbiddenBody.error.fix).toContain("Scope");
 
       // 3. get_document returns owner_authored without notice, and external_clip WITH notice

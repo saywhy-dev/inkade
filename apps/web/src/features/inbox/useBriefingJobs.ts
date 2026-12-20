@@ -22,6 +22,7 @@ import {
   useRunBriefingJobNowMutation,
   useUpdateBriefingJobMutation,
 } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import { useMemo, useState } from "react";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
@@ -120,10 +121,11 @@ function useBriefingJobActions(params: {
     try {
       const run = await runJobNowMutation.mutateAsync({ jobId: job.id });
       if (run.status === "failed") {
-        inkadeNotifier.error(
-          t("briefings.runFailedToast"),
-          formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t),
-        );
+        presentUserFacingError(undefined, {
+          notifier: inkadeNotifier,
+          title: t("briefings.runFailedToast"),
+          fallbackDescription: formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t),
+        });
       }
       else if (run.status === "dispatched") inkadeNotifier.success(t("briefings.runDispatchedToast"), job.name);
       else inkadeNotifier.success(t("briefings.runSucceededToast"), job.name);

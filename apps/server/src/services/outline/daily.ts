@@ -1,6 +1,7 @@
 import {
   InkadeError,
   isValidDailyDate,
+  PERMISSION_RANK,
   renderTemplateVariables,
   type DocumentRecord,
   type Space,
@@ -132,6 +133,13 @@ export async function getOrCreateDailyOutlineOp(
       `Invalid dailyDate "${dailyDate}" (expected YYYY-MM-DD)`,
     );
   }
+  // Reject read-only principals before looking up existing daily rows so POST never leaks date existence via 200 vs 403.
+  if (PERMISSION_RANK[principal.scope.permission] < PERMISSION_RANK.append) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `token permission "${principal.scope.permission}" cannot perform "append"`,
+    );
+  }
   const allSpaces = await getAllWorkspaceSpaces(
     deps.kernel.workspaceAuth,
     principal.workspaceId,
@@ -149,7 +157,7 @@ export async function getOrCreateDailyOutlineOp(
       existingId,
     );
     if (existingDoc) {
-      assertOutlineDocScope(principal, "read", existingDoc, allSpaces);
+      assertOutlineDocScope(principal, "append", existingDoc, allSpaces);
       const nodes = await deps.kernel.proseTree.listOutlineNodes(existingDoc.id);
       return { document: existingDoc, nodes, created: false };
     }

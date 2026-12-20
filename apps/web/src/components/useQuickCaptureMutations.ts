@@ -20,6 +20,7 @@ import {
   useOptionalSyncEngine,
   useSyncEngineState,
 } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import {
@@ -326,7 +327,11 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
       const trimmed = values.text.trim();
       const readyAttachments = params.getReadyAttachments?.() ?? [];
       if (!trimmed && readyAttachments.length === 0) {
-        inkadeNotifier.error(t("dialogs.quickCaptureFailed"), t("dialogs.quickCaptureEmptyError"));
+        presentUserFacingError(undefined, {
+          notifier: inkadeNotifier,
+          title: t("dialogs.quickCaptureFailed"),
+          fallbackDescription: t("dialogs.quickCaptureEmptyError"),
+        });
         return;
       }
       // Never re-create a document whose attachment bind failed on a previous submit.

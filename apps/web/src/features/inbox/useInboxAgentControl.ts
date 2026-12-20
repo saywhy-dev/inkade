@@ -10,6 +10,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeMutation } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { useThreadBindingControlMutations } from "../agents/useThreadBindingControlMutations.ts";
@@ -70,10 +71,11 @@ function useInboxBriefingMutations(
       onSuccess: (run, vars) => {
         invalidateAllTriageQueries(run.documentId ?? undefined);
         if (run.status === "failed") {
-          inkadeNotifier.error(
-            t("briefings.runFailedToast"),
-            formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t),
-          );
+          presentUserFacingError(undefined, {
+            notifier: inkadeNotifier,
+            title: t("briefings.runFailedToast"),
+            fallbackDescription: formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t),
+          });
           return;
         }
         advanceSelectionIfActive(vars.itemId);

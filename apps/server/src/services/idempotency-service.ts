@@ -177,6 +177,7 @@ export class IdempotencyService {
       throw new InkadeError(
         "CONFLICT",
         "Idempotency-Key reused with different request payload",
+        { reason: "idempotency_payload_mismatch" },
       );
     }
     const storedResponse = parseStoredResponse(record.responseJson);
@@ -206,10 +207,15 @@ export class IdempotencyService {
         throw new InkadeError(
           "CONFLICT",
           "Idempotency request completed but its resource is no longer available",
+          { reason: "idempotency_resource_unavailable" },
         );
       }
     }
-    throw new InkadeError("CONFLICT", "Idempotency request is already in progress");
+    throw new InkadeError(
+      "CONFLICT",
+      "Idempotency request is already in progress",
+      { reason: "idempotency_in_progress" },
+    );
   }
 
   private async runExclusive<T>(
@@ -245,6 +251,7 @@ export class IdempotencyService {
       throw new InkadeError(
         "CONFLICT",
         "Idempotency request completed but its resource is no longer available",
+        { reason: "idempotency_resource_unavailable" },
       );
     }
 
@@ -257,6 +264,7 @@ export class IdempotencyService {
         throw new InkadeError(
           "CONFLICT",
           "Idempotency request completed but its resource is no longer available",
+          { reason: "idempotency_resource_unavailable" },
         );
       }
       // A pending row belongs to another server instance: wait for it instead of creating.
@@ -270,7 +278,11 @@ export class IdempotencyService {
           const replayed = await this.replayCompleted(claim.record, request);
           if (replayed) return replayed;
         }
-        throw new InkadeError("CONFLICT", "Idempotency request is already in progress");
+        throw new InkadeError(
+      "CONFLICT",
+      "Idempotency request is already in progress",
+      { reason: "idempotency_in_progress" },
+    );
       }
     }
 

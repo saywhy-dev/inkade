@@ -17,6 +17,7 @@ import {
   DialogPopup,
   DialogTitle,
   Input,
+  presentUserFacingError,
   SettingRow,
   TagChipsInput,
   WebhookIcon,
@@ -251,7 +252,11 @@ export function WebhookPanel(): React.ReactElement {
       if (copied) {
         inkadeNotifier.success(t("ingestHub.webhookCopiedToast"));
       } else {
-        inkadeNotifier.error(t("controlUi.copyFailed"), t("common.pleaseRetry"));
+        presentUserFacingError(undefined, {
+          notifier: inkadeNotifier,
+          title: t("controlUi.copyFailed"),
+          fallbackDescription: t("common.pleaseRetry"),
+        });
       }
     } catch (err) {
       inkadeNotifier.error(t("controlUi.copyFailed"), err);

@@ -15,6 +15,7 @@ import {
   useOptionalSyncEngine,
   type DocumentMutationAckTracker,
 } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useRef } from "react";
@@ -341,7 +342,11 @@ function useDocumentSaveContentMutation(
               setConflict((prev) => (prev && prev.serverDoc === null ? { ...prev, serverDoc: latest } : prev));
             }
           }
-          inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
+          presentUserFacingError(undefined, {
+            notifier: inkadeNotifier,
+            title: t("document.conflictToastTitle"),
+            fallbackDescription: t("document.conflictToastDesc"),
+          });
           return;
         }
         mutationAck.record(vars.targetDocId, { sequence, mutationId: null, outcome: "failed" });

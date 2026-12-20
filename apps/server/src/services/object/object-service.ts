@@ -8,7 +8,6 @@ import {
   createObjectInputSchema,
   decodeObjectQueryCursor,
   encodeObjectQueryCursor,
-  evaluateScopeAccess,
   InkadeError,
   isCustomEntityType,
   jsonRecordSchema,
@@ -41,6 +40,7 @@ import {
   assertTrustTierAllowedForWrite,
   buildEntityScopePushdown,
   getAllWorkspaceSpaces,
+  hasScopeAccess,
   resolvePrincipalActorKey,
 } from "../scope-guard.ts";
 import {
@@ -322,20 +322,16 @@ export class ObjectService {
       object.typeId,
       object.id,
     );
-    const decision = evaluateScopeAccess(
-      principal.scope,
-      action,
-      {
-        entityType: object.typeId,
-        spaceId: object.spaceId,
-        tags,
-        trustTier: object.trustTier,
-      },
-      allSpaces,
-    );
-    if (!decision.allowed) {
+    const target = {
+      entityType: object.typeId,
+      spaceId: object.spaceId,
+      tags,
+      trustTier: object.trustTier,
+    };
+    if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
       throw new InkadeError("NOT_FOUND", `Object "${objectId}" not found`);
     }
+    assertScope(principal.scope, action, target, allSpaces);
     return { object, tags, allSpaces, action };
   }
 

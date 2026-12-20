@@ -1,7 +1,6 @@
 import {
   asDocumentId,
   InkadeError,
-  isInkadeError,
   type AuditBatchId,
   type AuditLogRecord,
   type BatchRollbackConflict,
@@ -11,7 +10,12 @@ import {
   type Space,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+  hasUnrestrictedEntityReadScope,
+} from "../scope-guard.ts";
 import { loadWriteAuthorizedDocument } from "./access.ts";
 import {
   isCreatedEntityAction,
@@ -69,26 +73,37 @@ async function resolveDocRollbackContext(
   if (!earliestEntry || !latestEntry) return null;
 
   const isCreatedImport = isCreatedDocBatchEntry(earliestEntry);
-  let doc;
-  try {
-    doc = await loadWriteAuthorizedDocument(deps.kernel, principal, docId, allSpaces);
-  } catch (err) {
-    if (isCreatedImport && isInkadeError(err) && err.code === "NOT_FOUND") {
+  if (isCreatedImport) {
+    const rawDoc = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, docId);
+    if (!rawDoc) {
+      if (earliestEntry.spaceId) {
+        if (
+          !hasScopeAccess(
+            principal.scope,
+            "read",
+            { entityType: "space", spaceId: earliestEntry.spaceId },
+            allSpaces,
+          )
+        ) {
+          throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
+        }
+      } else if (!hasUnrestrictedEntityReadScope(principal)) {
+        throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
+      }
       return null;
     }
-    throw err;
-  }
-  if (isCreatedImport) {
-    if (principal.scope.denyHardDelete) {
-      throw new InkadeError("HARD_DELETE_BLOCKED", "Token scope denies hard deleting created documents");
+    const scopeTarget = {
+      entityType: "document" as const,
+      spaceId: rawDoc.spaceId,
+      tags: rawDoc.tags,
+      ...(rawDoc.trustTier !== undefined ? { trustTier: rawDoc.trustTier } : {}),
+    };
+    if (!hasScopeAccess(principal.scope, "read", scopeTarget, allSpaces)) {
+      throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
     }
-    assertScope(
-      principal.scope,
-      "hard_delete",
-      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
-      allSpaces,
-    );
+    assertScope(principal.scope, "hard_delete", scopeTarget, allSpaces);
   }
+  const doc = await loadWriteAuthorizedDocument(deps.kernel, principal, docId, allSpaces);
   if (!isCreatedImport && doc.trashedAt !== null) {
     throw new InkadeError(
       "CONFLICT",

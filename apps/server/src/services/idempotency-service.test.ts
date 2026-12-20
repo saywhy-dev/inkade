@@ -246,6 +246,7 @@ describe("IdempotencyService", () => {
     expect(caught).toMatchObject({
       code: "CONFLICT",
       message: "Idempotency-Key reused with different request payload",
+      details: { reason: "idempotency_payload_mismatch" },
     });
     expect(createCalls.count).toBe(1);
   });
@@ -325,6 +326,7 @@ describe("IdempotencyService", () => {
     expect(caught).toMatchObject({
       code: "CONFLICT",
       message: "Idempotency request is already in progress",
+      details: { reason: "idempotency_in_progress" },
     });
     expect(attempts).toBe(0);
   });

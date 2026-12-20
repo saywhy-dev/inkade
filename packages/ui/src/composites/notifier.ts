@@ -40,6 +40,13 @@ export interface InkadeNotifier {
   withUndo(options: UndoToastActionOptions): void;
 }
 
+// Private channel so presentUserFacingError emits already-localized descriptions on
+// createInkadeNotifier instances without double-classifying them or exposing a raw-string bypass.
+const TRUSTED_ERROR_EMITTERS = new WeakMap<
+  InkadeNotifier,
+  (title: string, description: string | undefined) => void
+>();
+
 function resolveErrorToastDescription(
   title: string,
   error?: unknown,
@@ -54,7 +61,7 @@ function resolveErrorToastDescription(
     if (classifyErrorCode(trimmed) !== "UNKNOWN") {
       return resolveUserFacingError(trimmed, { title, fallbackDescription }).description;
     }
-    return trimmed;
+    return fallbackDescription ?? String(t("errors.unknown"));
   }
   return resolveUserFacingError(error, { title, fallbackDescription }).description;
 }
@@ -75,8 +82,7 @@ function resolveDescription(
  * close-on-click behavior for action/undo buttons.
  */
 export function createInkadeNotifier(manager: ToastManagerLike = toastManager): InkadeNotifier {
-  const showError = (title: string, error?: unknown): void => {
-    const description = resolveErrorToastDescription(title, error);
+  const emitErrorToast = (title: string, description: string | undefined): void => {
     manager.add({
       title,
       ...(description ? { description } : {}),
@@ -84,8 +90,11 @@ export function createInkadeNotifier(manager: ToastManagerLike = toastManager): 
       timeout: 5000,
     });
   };
+  const showError = (title: string, error?: unknown): void => {
+    emitErrorToast(title, resolveErrorToastDescription(title, error));
+  };
 
-  return {
+  const notifier: InkadeNotifier = {
     success: (title, description) => {
       manager.add({
         title,
@@ -150,18 +159,18 @@ export function createInkadeNotifier(manager: ToastManagerLike = toastManager): 
             close();
             void Promise.resolve(onUndo()).catch((err: unknown) => {
               const undoTitle = undoErrorTitle ?? t("common.undoFailed");
-              const description = resolveErrorToastDescription(
+              emitErrorToast(
                 undoTitle,
-                err,
-                t("common.pleaseRetry"),
+                resolveErrorToastDescription(undoTitle, err, t("common.pleaseRetry")),
               );
-              showError(undoTitle, description);
             });
           },
         },
       });
     },
   };
+  TRUSTED_ERROR_EMITTERS.set(notifier, emitErrorToast);
+  return notifier;
 }
 
 export interface PresentUserFacingErrorOptions {
@@ -180,7 +189,9 @@ export interface ResolvedUserFacingError {
   readonly technicalDetail?: string | undefined;
 }
 
-const ERROR_CODE_KEY_MAP = {
+// Kept locally because @inkade/ui must not import @inkade/core (ui-pure-of-domain-and-router).
+// Parity with @inkade/core ERROR_METADATA / ERROR_HTTP_STATUS is locked by notifier.test.ts.
+export const ERROR_CODE_KEY_MAP = {
   UNAUTHORIZED: "errors.unauthorized",
   SESSION_EXPIRED: "errors.sessionExpired",
   TOKEN_REVOKED: "errors.tokenRevoked",
@@ -220,7 +231,7 @@ const HTTP_STATUS_ERROR_CODE: Readonly<Record<number, string>> = {
   409: "CONFLICT",
   412: "VERSION_CONFLICT",
   413: "PAYLOAD_TOO_LARGE",
-  422: "VALIDATION_ERROR",
+  422: "INVALID_PARENT_CYCLE",
   429: "RATE_LIMITED",
   500: "INTERNAL_ERROR",
   502: "INTERNAL_ERROR",
@@ -276,7 +287,7 @@ function isKnownErrorCode(code: string): code is keyof typeof ERROR_CODE_KEY_MAP
 const STRING_ERROR_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/protocol_version_mismatch|protocol version mismatch|legacy_outbox_mutations|legacy_pending_blobs|legacy_uncommitted_drafts/i, "PROTOCOL_VERSION_MISMATCH"],
   [/sync[_\s-]*timeout|sync.*timed?\s*out/i, "SYNC_TIMEOUT"],
-  [/signal timed out|request timed out|timeout|timed out|etimedout|err_timed_out/i, "TIMEOUT"],
+  [/signal timed out|request timed out|gateway timeout|\b504\b|timeout|timed out|etimedout|err_timed_out/i, "TIMEOUT"],
   [/quotaexceeded|quota exceeded|storage_quota_exceeded/i, "STORAGE_QUOTA_EXCEEDED"],
   [/opfs|access handle|locked by another tab|storage_locked|nomodificationallowed/i, "STORAGE_LOCKED"],
   [/wa-sqlite|wasm|locatefile/i, "WASM_INIT_FAILED"],
@@ -292,7 +303,7 @@ const STRING_ERROR_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b404\b|not found/i, "NOT_FOUND"],
   [/\b400\b|\b422\b|validation_error/i, "VALIDATION_ERROR"],
   [/\b429\b|rate limit|too many requests|cooldown/i, "RATE_LIMITED"],
-  [/\b500\b|internal server error/i, "INTERNAL_ERROR"],
+  [/\b500\b|\b502\b|\b503\b|internal server error|bad gateway|service unavailable/i, "INTERNAL_ERROR"],
   [/networkerror|failed to fetch|fetch failed|econnrefused|enotfound|enetunreach|err_network|err_internet_disconnected|offline|load failed/i, "NETWORK_ERROR"],
 ];
 
@@ -375,9 +386,22 @@ export function presentUserFacingError(
   options?: PresentUserFacingErrorOptions,
 ): ResolvedUserFacingError {
   const resolved = resolveUserFacingError(error, options);
-  const targetNotifier =
-    options?.notifier ?? (options?.manager ? createInkadeNotifier(options.manager) : inkadeNotifier);
-  targetNotifier.error(resolved.title, resolved.description);
+  if (options?.notifier) {
+    const emitTrusted = TRUSTED_ERROR_EMITTERS.get(options.notifier);
+    if (emitTrusted) {
+      emitTrusted(resolved.title, resolved.description);
+    } else {
+      options.notifier.error(resolved.title, resolved.description);
+    }
+  } else {
+    const manager = options?.manager ?? toastManager;
+    manager.add({
+      title: resolved.title,
+      ...(resolved.description ? { description: resolved.description } : {}),
+      type: "error",
+      timeout: 5000,
+    });
+  }
   return resolved;
 }
 

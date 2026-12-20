@@ -379,4 +379,42 @@ describe("release behavior evidence", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 200_000);
+
+  test("B1 registers #17 server-mcp-cli-3 probe and keeps R8 honestly BLOCKED until B2/B4/B5/B8 land", async () => {
+    const { assessEvidence, SERVER_PROBES } = await import("./check-release-gate.ts");
+    const probe17 = SERVER_PROBES.get("server-mcp-cli-3");
+    expect(probe17?.required).toEqual([
+      "docRestDenyAndHidden",
+      "taskRestDenyAndHidden",
+      "objectRestAndMcpDenyAndHidden",
+      "mcpNoDocTaskHardDeleteBypass",
+      "syncHardDeleteConsistent",
+      "auditRollbackDenyAndHidden",
+    ]);
+
+    const probeR8 = SERVER_PROBES.get("R8");
+    expect(probeR8?.required).toEqual([
+      "errorProjectionR8",
+      "visibleReadOnlyForbidden",
+      "dailyProjectionNoOracle",
+      "idempotencyReasonStructured",
+      "unknownErrorsRedacted",
+      "syncAndInputErrorProjectionR8",
+      "tagAndSlugCollisionR8",
+      "outlineAndQueryContractR8",
+      "displayAndAuditParityR8",
+    ]);
+
+    const b1OnlyR8Evidence = {
+      control: true,
+      checks: {
+        errorProjectionR8: true,
+        visibleReadOnlyForbidden: true,
+        dailyProjectionNoOracle: true,
+        idempotencyReasonStructured: true,
+        unknownErrorsRedacted: true,
+      },
+    };
+    expect(assessEvidence(b1OnlyR8Evidence, probeR8!.required, true)).toBe("BLOCKED");
+  });
 });

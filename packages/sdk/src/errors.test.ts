@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  getApiErrorCategory,
   InkadeApiError,
   isInkadeApiError,
   isLikelyNetworkError,
   isRetryableOfflineStatus,
+  isUnknownWriteOutcome,
 } from "./errors.ts";
 
 describe("packages/sdk errors", () => {
@@ -74,6 +76,50 @@ describe("packages/sdk errors", () => {
       expect(isRetryableOfflineStatus(nonRetryableStatus)).toBe(false);
     }
     expect(isRetryableOfflineStatus(Number.NaN)).toBe(false);
+  });
+
+  test("getApiErrorCategory and isUnknownWriteOutcome align with core ERROR_METADATA without breaking 401 offline queue retention", () => {
+    expect(getApiErrorCategory(new InkadeApiError(401, "UNAUTHORIZED", "unauth"))).toBe("auth");
+    expect(getApiErrorCategory(new InkadeApiError(403, "HARD_DELETE_BLOCKED", "blocked"))).toBe("auth");
+    expect(getApiErrorCategory(new InkadeApiError(404, "NOT_FOUND", "missing"))).toBe("not_found");
+    expect(getApiErrorCategory(new InkadeApiError(409, "VERSION_CONFLICT", "conflict"))).toBe("conflict");
+    expect(getApiErrorCategory(new InkadeApiError(422, "INVALID_PARENT_CYCLE", "cycle"))).toBe("permanent");
+    expect(getApiErrorCategory(new InkadeApiError(400, "PROTOCOL_VERSION_MISMATCH", "proto"))).toBe("protocol");
+    expect(getApiErrorCategory(new InkadeApiError(429, "RATE_LIMITED", "slow"))).toBe("retryable");
+    expect(getApiErrorCategory(new InkadeApiError(500, "INTERNAL_ERROR", "boom"))).toBe("retryable");
+    expect(getApiErrorCategory(new InkadeApiError(403, "SIGNUP_DISABLED", "disabled"))).toBe("auth");
+    expect(getApiErrorCategory(new Error("plain"))).toBe("unknown");
+
+    // Unknown write outcomes require read-back verification before retry.
+    expect(isUnknownWriteOutcome(new InkadeApiError(0, "HTTP_ERROR", "drop"))).toBe(true);
+    expect(isUnknownWriteOutcome(new InkadeApiError(408, "HTTP_ERROR", "timeout"))).toBe(true);
+    expect(isUnknownWriteOutcome(new InkadeApiError(500, "INTERNAL_ERROR", "err"))).toBe(true);
+    expect(isUnknownWriteOutcome(new InkadeApiError(502, "HTTP_ERROR", "gw"))).toBe(true);
+    expect(isUnknownWriteOutcome(new InkadeApiError(503, "HTTP_ERROR", "unavail"))).toBe(true);
+    expect(isUnknownWriteOutcome(new InkadeApiError(504, "HTTP_ERROR", "gw timeout"))).toBe(true);
+    const abortErr = new Error("aborted");
+    abortErr.name = "AbortError";
+    expect(isUnknownWriteOutcome(abortErr)).toBe(true);
+    const timeoutErr = new Error("timed out");
+    timeoutErr.name = "TimeoutError";
+    expect(isUnknownWriteOutcome(timeoutErr)).toBe(true);
+    expect(isUnknownWriteOutcome(new TypeError("Failed to fetch"))).toBe(true);
+
+    // Known non-executed failures are never classified as unknown outcomes.
+    expect(isUnknownWriteOutcome(new InkadeApiError(400, "VALIDATION_ERROR", "bad"))).toBe(false);
+    expect(isUnknownWriteOutcome(new InkadeApiError(401, "UNAUTHORIZED", "unauth"))).toBe(false);
+    expect(isUnknownWriteOutcome(new InkadeApiError(403, "FORBIDDEN", "denied"))).toBe(false);
+    expect(isUnknownWriteOutcome(new InkadeApiError(404, "NOT_FOUND", "missing"))).toBe(false);
+    expect(isUnknownWriteOutcome(new InkadeApiError(409, "CONFLICT", "conflict"))).toBe(false);
+    expect(isUnknownWriteOutcome(new InkadeApiError(429, "RATE_LIMITED", "rate"))).toBe(false);
+
+    // Offline queue preserves 401 entries pending re-authentication.
+    expect(isRetryableOfflineStatus(401)).toBe(true);
+
+    // Prototype-chain keys must not match EXTRA_CODE_CATEGORIES via inherited lookup.
+    for (const protoKey of ["toString", "valueOf", "hasOwnProperty", "__proto__", "constructor"]) {
+      expect(getApiErrorCategory(new InkadeApiError(200, protoKey, "x"))).toBe("unknown");
+    }
   });
 
   test("root @inkade/sdk entrypoint stays isolated from heavy CRDT, schema-compilation, and DOM globals", async () => {

@@ -2506,7 +2506,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(oraclePush.results[0]?.errorCode).toBe("NOT_FOUND");
     expect(oraclePush.results[2]?.errorCode).toBe("NOT_FOUND");
     expect(oraclePush.results[4]?.errorCode).toBe("NOT_FOUND");
-    expect(oraclePush.results[6]?.errorCode).toBe("HARD_DELETE_BLOCKED");
+    expect(oraclePush.results[6]?.errorCode).toBe("NOT_FOUND");
     expect(oraclePush.results[8]?.errorCode).toBe("NOT_FOUND");
     expect(oraclePush.results[10]?.errorCode).toBe("NOT_FOUND");
     expect(oraclePush.results[12]?.errorCode).toBe("NOT_FOUND");
@@ -2715,7 +2715,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       }),
     ]);
     expect(deniedRes.results[0]?.status).toBe("rejected");
-    expect(deniedRes.results[0]?.errorCode).toBe("FORBIDDEN");
+    expect(deniedRes.results[0]?.errorCode).toBe("NOT_FOUND");
 
     const okRes = await postHttpSyncPush(baseUrl, fullTok, "cli_probe_7_ok", [
       makeEnvelope("cli_probe_7_ok", `doc:${docPub.id}`, {

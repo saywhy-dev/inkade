@@ -20,6 +20,7 @@ import {
   assertAdminPrincipal,
   assertScope,
   getAllWorkspaceSpaces,
+  hasScopeAccess,
   type AuthorizedDocument,
 } from "../scope-guard.ts";
 import { loadWriteAuthorizedDocument } from "./access.ts";
@@ -107,22 +108,32 @@ async function resolveDocumentRollbackTarget(
   if (!docId) {
     throw new InkadeError("VALIDATION_ERROR", `Audit log "${record.id}" is missing target documentId`);
   }
+  const isCreated = !record.beforeRevisionId && isCreatedEntityAction(record.action);
+  if (isCreated) {
+    const rawDoc = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, docId);
+    if (!rawDoc) {
+      throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
+    }
+    const scopeTarget = {
+      entityType: "document" as const,
+      spaceId: rawDoc.spaceId,
+      tags: rawDoc.tags,
+      ...(rawDoc.trustTier !== undefined ? { trustTier: rawDoc.trustTier } : {}),
+    };
+    if (!hasScopeAccess(principal.scope, "read", scopeTarget, allSpaces)) {
+      throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
+    }
+    if (record.spaceId && record.spaceId !== rawDoc.spaceId) {
+      assertScope(principal.scope, "write", { entityType: "space", spaceId: record.spaceId }, allSpaces);
+    }
+    assertScope(principal.scope, "hard_delete", scopeTarget, allSpaces);
+  }
   const doc = await loadWriteAuthorizedDocument(deps.kernel, principal, docId, allSpaces);
-  if (record.spaceId && record.spaceId !== doc.spaceId) {
+  if (!isCreated && record.spaceId && record.spaceId !== doc.spaceId) {
     assertScope(principal.scope, "write", { entityType: "space", spaceId: record.spaceId }, allSpaces);
   }
   const target: EntityRef = { entityType: "document", entityId: doc.id };
-  const isCreated = !record.beforeRevisionId && isCreatedEntityAction(record.action);
   if (isCreated) {
-    if (principal.scope.denyHardDelete) {
-      throw new InkadeError("HARD_DELETE_BLOCKED", "hard_delete is blocked by token policy");
-    }
-    assertScope(
-      principal.scope,
-      "hard_delete",
-      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
-      allSpaces,
-    );
     const latestRev = await deps.kernel.proseTree.getLatestRevision(doc.id);
     const cascade = await computeAndVerifyCascade(deps.kernel.syncAudit, principal.workspaceId, target, record, force, {
       allowAuditedCascade: true,

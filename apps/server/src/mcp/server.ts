@@ -403,6 +403,7 @@ export function createInkadeMcpServer(
       const conflictCtx = await resolveMcpConflictContext(services, principal, error, {
         documentId: sink.documentId ?? argDocumentId,
         artifactId: argArtifactId,
+        objectId: typeof rawArgs.objectId === "string" ? rawArgs.objectId : null,
       });
       return mcpFailure(error, conflictCtx);
     }

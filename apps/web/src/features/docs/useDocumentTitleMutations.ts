@@ -6,6 +6,7 @@ import {
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -72,7 +73,11 @@ export function useDocumentTitleMutations(
         const targetId = vars.targetDocId ?? documentId;
         if (targetId && isDocumentVersionConflict(err)) {
           // local-first-document-meta already converged cache to authoritative server doc on 409.
-          inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
+          presentUserFacingError(undefined, {
+            notifier: inkadeNotifier,
+            title: t("document.conflictToastTitle"),
+            fallbackDescription: t("document.conflictToastDesc"),
+          });
           return;
         }
         inkadeNotifier.error(t("document.titleUpdateFailed"), err);

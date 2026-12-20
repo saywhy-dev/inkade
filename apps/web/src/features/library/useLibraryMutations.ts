@@ -16,6 +16,7 @@ import {
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
+import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { isDocumentVersionConflict } from "../shell/document-version-guard.ts";
@@ -218,7 +219,11 @@ function useLibraryQuickTagAndPriorityMutations(
   const reportLibraryConflict = (err: unknown): boolean => {
     if (!isDocumentVersionConflict(err)) return false;
     // local-first-document-meta already converged cache to authoritative server doc on 409.
-    inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
+    presentUserFacingError(undefined, {
+      notifier: inkadeNotifier,
+      title: t("document.conflictToastTitle"),
+      fallbackDescription: t("document.conflictToastDesc"),
+    });
     return true;
   };
 

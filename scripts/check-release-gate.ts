@@ -192,7 +192,7 @@ const WEB_DOM_BINDINGS: readonly WebDomProbeBinding[] = [
   },
 ];
 
-const SERVER_PROBES = new Map([
+export const SERVER_PROBES = new Map([
   [WEB_SELECTION_SCENARIO, {
     fixture: "Isolated owner restores a document before an old trash confirmation is submitted",
     required: [
@@ -323,6 +323,31 @@ const SERVER_PROBES = new Map([
       "exportRedactedPayload",
       "blockedListAndRecovery",
       "webRecoveryUi",
+    ],
+  }],
+  ["server-mcp-cli-3", {
+    fixture: "Owner, read-only, denyHardDelete, and scoped tokens exercise hard delete across documents, tasks, custom objects, audit rollback, REST, MCP, and Sync V3",
+    required: [
+      "docRestDenyAndHidden",
+      "taskRestDenyAndHidden",
+      "objectRestAndMcpDenyAndHidden",
+      "mcpNoDocTaskHardDeleteBypass",
+      "syncHardDeleteConsistent",
+      "auditRollbackDenyAndHidden",
+    ],
+  }],
+  ["R8", {
+    fixture: "Cross-layer error projection parity across hidden resources, read-only mutations, hard delete, idempotency conflicts, daily/custom objects, and unknown error redaction (B1 slice; awaits B2/B4/B5/B8 slices)",
+    required: [
+      "errorProjectionR8",
+      "visibleReadOnlyForbidden",
+      "dailyProjectionNoOracle",
+      "idempotencyReasonStructured",
+      "unknownErrorsRedacted",
+      "syncAndInputErrorProjectionR8",
+      "tagAndSlugCollisionR8",
+      "outlineAndQueryContractR8",
+      "displayAndAuditParityR8",
     ],
   }],
 ]);

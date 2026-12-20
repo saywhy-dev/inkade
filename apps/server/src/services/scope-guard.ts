@@ -131,6 +131,21 @@ export function isUnrestrictedAdmin(principal: Principal): boolean {
   );
 }
 
+/**
+ * True when the principal can read every non-deleted entity in the workspace without space, tag,
+ * entity-type, or trust-tier filtering. Used by Sync V3 `hard_delete` to keep absent vs hidden
+ * targets indistinguishable for every restricted caller.
+ */
+export function hasUnrestrictedEntityReadScope(principal: Principal): boolean {
+  if (isWorkspaceOwnerPrincipal(principal)) return true;
+  return (
+    principal.scope.spaceIds === "*" &&
+    principal.scope.tagAllowlist === undefined &&
+    principal.scope.allowedEntityTypes === undefined &&
+    principal.scope.allowedTrustTiers === undefined
+  );
+}
+
 function hasEmptyWriteScope(principal: Principal): boolean {
   return (
     (principal.scope.spaceIds !== "*" && principal.scope.spaceIds.length === 0) ||
@@ -418,7 +433,7 @@ export function assertScope(
   if (action === "hard_delete" && scope.denyHardDelete !== false) {
     throw new InkadeError(
       "HARD_DELETE_BLOCKED",
-      decision.reason ?? "hard_delete is blocked by token policy",
+      "hard_delete is blocked by token policy (denyHardDelete)",
     );
   }
   throw new InkadeError("FORBIDDEN", decision.reason ?? `Access denied for "${action}"`);

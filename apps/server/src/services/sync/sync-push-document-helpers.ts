@@ -25,6 +25,7 @@ import {
   assertScope,
   getAllWorkspaceSpaces,
   hasScopeAccess,
+  hasUnrestrictedEntityReadScope,
   type ScopeAction,
 } from "../scope-guard.ts";
 import {
@@ -369,12 +370,6 @@ export async function handleDocumentHardDelete(
   op: Extract<SyncMutationOp, { op: "object.lifecycle"; entityType: "document" }>,
   execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
-  if (principal.scope.permission !== "admin") {
-    throw new InkadeError("FORBIDDEN", "Hard delete requires admin permission");
-  }
-  if (principal.scope.denyHardDelete) {
-    throw new InkadeError("HARD_DELETE_BLOCKED", "Principal scope denies hard delete operations");
-  }
   const parsedGeneration = trashGenerationSchema.safeParse(
     op.transitionParams?.expectedTrashGeneration,
   );
@@ -387,6 +382,18 @@ export async function handleDocumentHardDelete(
   const workspaceId = principal.workspaceId;
   const doc = await deps.kernel.proseTree.getDocumentById(workspaceId, op.entityId);
   if (!doc) {
+    if (!hasUnrestrictedEntityReadScope(principal)) {
+      throw new InkadeError("NOT_FOUND", "Document not found");
+    }
+    if (principal.scope.denyHardDelete !== false) {
+      throw new InkadeError(
+        "HARD_DELETE_BLOCKED",
+        "hard_delete is blocked by token policy (denyHardDelete)",
+      );
+    }
+    if (principal.scope.permission !== "admin") {
+      throw new InkadeError("FORBIDDEN", "Hard delete requires admin permission");
+    }
     return {
       status: "applied",
       canonicalEntityId: op.entityId,
@@ -394,7 +401,7 @@ export async function handleDocumentHardDelete(
       mutated: false,
     };
   }
-  await assertDocumentScopeAccess(deps.kernel, workspaceId, principal, doc, "admin");
+  await assertDocumentScopeAccess(deps.kernel, workspaceId, principal, doc, "hard_delete");
   if (op.expectedVersion !== undefined && doc.version !== op.expectedVersion) {
     throw new InkadeError(
       "VERSION_CONFLICT",
