@@ -27,14 +27,7 @@ import { queryAllReplicaEntitiesByAst } from "./replica-ast-query.ts";
 import {
   compareLexicalAsc,
   compareLexicalDesc,
-  isStoredAttachmentRecord,
-  isStoredEntityCommentRecord,
-  isStoredEntityLinkRecord,
-  isStoredEntityPropertySchemaRecord,
-  isStoredObjectBlobRecord,
-  isStoredProjectMilestoneRecord,
-  isStoredProjectRecord,
-  isStoredWorkflowStateRecord,
+  parseStoredEntity,
   toReplicaSyncEntityType,
 } from "./replica-reader-primitives.ts";
 
@@ -168,8 +161,8 @@ export async function readReplicaEntityComments(
   );
   const comments: EntityCommentRecord[] = [];
   for (const entity of entities) {
-    if (!isStoredEntityCommentRecord(entity.data)) continue;
-    const comment = entity.data;
+    const comment = parseStoredEntity("entity_comment", entity.data);
+    if (!comment) continue;
     if (comment.deletedAt !== null) continue;
     if (filter.spaceId !== undefined && comment.spaceId !== filter.spaceId) continue;
     if (filter.targetType !== undefined && comment.targetType !== filter.targetType) continue;
@@ -218,8 +211,8 @@ export async function readReplicaProjects(
   );
   const projects: ProjectRecord[] = [];
   for (const entity of entities) {
-    if (!isStoredProjectRecord(entity.data)) continue;
-    const p = entity.data;
+    const p = parseStoredEntity("project", entity.data);
+    if (!p) continue;
     if (!params.includeArchived && p.archivedAt !== null) continue;
     if (params.spaceId !== undefined && p.spaceId !== params.spaceId) continue;
     if (params.status !== undefined && p.status !== params.status) continue;
@@ -242,10 +235,11 @@ export async function readReplicaWorkflowStates(
   );
   const states: WorkflowStateRecord[] = [];
   for (const entity of entities) {
-    if (!isStoredWorkflowStateRecord(entity.data)) continue;
-    if (params.scopeType !== undefined && entity.data.scopeType !== params.scopeType) continue;
-    if (params.scopeId !== undefined && entity.data.scopeId !== params.scopeId) continue;
-    states.push(entity.data);
+    const state = parseStoredEntity("workflow_state", entity.data);
+    if (!state) continue;
+    if (params.scopeType !== undefined && state.scopeType !== params.scopeType) continue;
+    if (params.scopeId !== undefined && state.scopeId !== params.scopeId) continue;
+    states.push(state);
   }
   return [...states].sort((a, b) => {
     if (a.position !== b.position) return a.position - b.position;
@@ -269,8 +263,8 @@ export async function readReplicaEntityLinks(
   );
   const links: EntityLinkRecord[] = [];
   for (const entity of entities) {
-    if (!isStoredEntityLinkRecord(entity.data)) continue;
-    const link = entity.data;
+    const link = parseStoredEntity("entity_link", entity.data);
+    if (!link) continue;
     if (params.srcType !== undefined && link.srcType !== params.srcType) continue;
     if (params.srcId !== undefined && link.srcId !== params.srcId) continue;
     if (params.dstType !== undefined && link.dstType !== params.dstType) continue;
@@ -298,8 +292,8 @@ export async function readReplicaObjectBlobs(
   );
   const bindings: ObjectBlobRecord[] = [];
   for (const entity of entities) {
-    if (!isStoredObjectBlobRecord(entity.data)) continue;
-    const binding = entity.data;
+    const binding = parseStoredEntity("object_blob", entity.data);
+    if (!binding) continue;
     if (binding.deletedAt !== null) continue;
     if (filter.objectType !== undefined && binding.objectType !== filter.objectType) continue;
     if (filter.objectId !== undefined && binding.objectId !== filter.objectId) continue;
@@ -329,9 +323,8 @@ export async function readReplicaAttachments(
       seenIds.add(binding.blobId);
       const metaEntity = await replicaStore.getEntity("attachment_meta", binding.blobId);
       const record =
-        metaEntity && isStoredAttachmentRecord(metaEntity.data)
-          ? metaEntity.data
-          : fallbackById?.get(binding.blobId);
+        (metaEntity ? parseStoredEntity("attachment_meta", metaEntity.data) : null) ??
+        fallbackById?.get(binding.blobId);
       if (record) items.push(record);
     }
     return items;
@@ -348,9 +341,10 @@ export async function readReplicaAttachments(
   const boundIds = new Set(allBindings.map((b) => b.blobId));
   const byId = new Map<AttachmentId, AttachmentRecord>();
   for (const entity of metaEntities) {
-    if (!isStoredAttachmentRecord(entity.data)) continue;
-    if (filter.orphanOnly && boundIds.has(entity.data.id)) continue;
-    byId.set(entity.data.id, entity.data);
+    const attachment = parseStoredEntity("attachment_meta", entity.data);
+    if (!attachment) continue;
+    if (filter.orphanOnly && boundIds.has(attachment.id)) continue;
+    byId.set(attachment.id, attachment);
   }
   if (fallbackById) {
     for (const [id, record] of fallbackById) {
@@ -374,11 +368,12 @@ export async function readReplicaPropertySchemas(
   );
   const schemas: EntityPropertySchema[] = [];
   for (const entity of entities) {
-    if (!isStoredEntityPropertySchemaRecord(entity.data)) continue;
-    if (params.entityType !== undefined && entity.data.entityType !== params.entityType) continue;
-    if (params.scopeType !== undefined && entity.data.scopeType !== params.scopeType) continue;
-    if (params.scopeId !== undefined && entity.data.scopeId !== params.scopeId) continue;
-    schemas.push(entity.data);
+    const schema = parseStoredEntity("entity_property_schema", entity.data);
+    if (!schema) continue;
+    if (params.entityType !== undefined && schema.entityType !== params.entityType) continue;
+    if (params.scopeType !== undefined && schema.scopeType !== params.scopeType) continue;
+    if (params.scopeId !== undefined && schema.scopeId !== params.scopeId) continue;
+    schemas.push(schema);
   }
   return [...schemas].sort((a, b) => compareLexicalAsc(a.id, b.id));
 }
@@ -394,9 +389,10 @@ export async function readReplicaProjectMilestones(
   );
   const milestones: ProjectMilestoneRecord[] = [];
   for (const entity of entities) {
-    if (!isStoredProjectMilestoneRecord(entity.data)) continue;
-    if (entity.data.projectId !== projectId) continue;
-    milestones.push(entity.data);
+    const milestone = parseStoredEntity("project_milestone", entity.data);
+    if (!milestone) continue;
+    if (milestone.projectId !== projectId) continue;
+    milestones.push(milestone);
   }
   return milestones.sort(
     (a, b) =>

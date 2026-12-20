@@ -30,7 +30,7 @@ import {
   type ReadReplicaEntityCommentsFilter,
   type ReadReplicaEntityLinksParams,
 } from "./replica-readers.ts";
-import { hasBootstrappedReplica, isStoredTaskRecord } from "./replica-reader-primitives.ts";
+import { hasBootstrappedReplica, parseStoredEntity } from "./replica-reader-primitives.ts";
 import { isInfiniteTaskData, isPaginatedTaskData } from "./task-cache-snapshot.ts";
 import {
   encodeReplicaTaskCursor,
@@ -91,13 +91,15 @@ function taskRowForHydration(
   ) {
     return incoming;
   }
+  if (cached === undefined || cached === null) return incoming;
+  const cachedTask = parseStoredEntity("task", cached);
   if (
-    isStoredTaskRecord(cached) &&
-    cached.id === incoming.id &&
-    cached.workspaceId === incoming.workspaceId &&
-    cached.spaceId === incoming.spaceId &&
-    cached.version > incoming.version
-  ) return cached;
+    cachedTask &&
+    cachedTask.id === incoming.id &&
+    cachedTask.workspaceId === incoming.workspaceId &&
+    cachedTask.spaceId === incoming.spaceId &&
+    cachedTask.version > incoming.version
+  ) return cachedTask;
   return incoming;
 }
 
@@ -106,7 +108,8 @@ function indexCachedTasks(cached: unknown, options: CacheSyncSetOptions | undefi
   const byId = new Map<TaskId, TaskRecord>();
   function collect(rows: readonly unknown[]) {
     for (const row of rows) {
-      if (isStoredTaskRecord(row)) byId.set(row.id, row);
+      const task = parseStoredEntity("task", row);
+      if (task) byId.set(task.id, task);
     }
   }
   if (Array.isArray(cached)) collect(cached);

@@ -21,7 +21,7 @@ import {
 import type { InkadeClient } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
-import { readReplicaAttachments, isStoredAttachmentRecord } from "../replica/replica-readers.ts";
+import { readReplicaAttachments, parseStoredEntity } from "../replica/replica-readers.ts";
 import { executeReplicaFirstQuery, requireInkadeClient } from "../replica/replica-fallback.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import { applyBaseOptions, nullableIdQuery, type BaseQueryOptions } from "./query-helpers.ts";
@@ -73,8 +73,9 @@ function findCachedAttachmentById(
     const data = q.state.data;
     if (!Array.isArray(data)) continue;
     for (const item of data) {
-      if (isPlainRecord(item) && item.id === attachmentId && isStoredAttachmentRecord(item)) {
-        return item;
+      if (isPlainRecord(item) && item.id === attachmentId) {
+        const attachment = parseStoredEntity("attachment_meta", item);
+        if (attachment) return attachment;
       }
     }
   }
@@ -124,9 +125,8 @@ async function mergePendingOutboxAttachments(
       ? await syncCtx.replicaStore.getEntity("attachment_meta", attId)
       : null;
     const candidate =
-      replicaEntity && isStoredAttachmentRecord(replicaEntity.data)
-        ? replicaEntity.data
-        : findCachedAttachmentById(queryClient, attId);
+      (replicaEntity ? parseStoredEntity("attachment_meta", replicaEntity.data) : null) ??
+      findCachedAttachmentById(queryClient, attId);
     if (candidate) {
       merged.push(candidate);
       presentIds.add(candidate.id);

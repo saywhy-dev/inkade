@@ -47,6 +47,12 @@ export type {
 } from "./core/engine-types.ts";
 export * from "./core/protocol-mismatch-guard.ts";
 export {
+  parseEntityDeleteRefShape,
+  parseOutboxMutationStatus,
+  parseReplicaSyncMetaPatch,
+  parseStoredSyncEntityShape,
+} from "./core/local-codecs.ts";
+export {
   DEFAULT_MAX_WARM_DOCS,
   isQuotaExceededError,
   isReplicaCorruptionError,

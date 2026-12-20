@@ -8,8 +8,7 @@ import {
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import {
   compareLexicalAsc,
-  isStoredDocumentRecord,
-  isStoredOutlineNode,
+  parseStoredEntity,
 } from "./replica-reader-primitives.ts";
 
 export interface ReplicaDocumentSnapshot {
@@ -34,8 +33,10 @@ export async function readReplicaDocumentSnapshot(
   documentId: DocumentId,
 ): Promise<ReplicaDocumentSnapshot | null> {
   const entity = await replicaStore.getEntity("document", documentId);
-  if (!entity || !isStoredDocumentRecord(entity.data)) return null;
-  return { document: normalizeStoredDocument(entity.data), syncSeq: entity.syncSeq };
+  if (!entity) return null;
+  const doc = parseStoredEntity("document", entity.data);
+  if (!doc) return null;
+  return { document: normalizeStoredDocument(doc), syncSeq: entity.syncSeq };
 }
 
 /** Reads a full `DocumentRecord` from `LocalReplicaStore` by `documentId`. */
@@ -65,12 +66,9 @@ export async function readReplicaOutlineNodes(
   });
   const nodes: OutlineNode[] = [];
   for (const entity of entities) {
-    if (
-      isStoredOutlineNode(entity.data) &&
-      entity.data.documentId === documentId &&
-      entity.data.deletedAt === null
-    ) {
-      nodes.push(entity.data);
+    const node = parseStoredEntity("outline_node", entity.data);
+    if (node && node.documentId === documentId && node.deletedAt === null) {
+      nodes.push(node);
     }
   }
   return sortOutlineNodes(nodes);
@@ -100,12 +98,9 @@ export async function readReplicaOutlineSnapshot(
   let serverAuthoritative = resolvedDocSyncSeq > 0;
   for (const entity of entities) {
     if (entity.syncSeq > 0) serverAuthoritative = true;
-    if (
-      isStoredOutlineNode(entity.data) &&
-      entity.data.documentId === documentId &&
-      entity.data.deletedAt === null
-    ) {
-      nodes.push(entity.data);
+    const node = parseStoredEntity("outline_node", entity.data);
+    if (node && node.documentId === documentId && node.deletedAt === null) {
+      nodes.push(node);
     }
   }
   return { nodes: sortOutlineNodes(nodes), serverAuthoritative };

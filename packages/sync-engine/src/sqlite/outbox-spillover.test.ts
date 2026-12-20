@@ -681,7 +681,7 @@ describe("SQLite PRAGMAs, external blob spillover, and local_rpc_dedup", () => {
         }),
     });
     expect(txRes.replayed).toBe(false);
-    expect(txRes.result.partitionKey).toBe("doc:doc_canon_tx");
+    expect(txRes.result).toMatchObject({ partitionKey: "doc:doc_canon_tx" });
 
     db.close();
   });

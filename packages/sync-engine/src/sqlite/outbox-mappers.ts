@@ -4,8 +4,11 @@ import {
   type DocumentId,
   type EntityCommentId,
   type OpenEntityType,
-  type SyncMutationOp,
 } from "@inkade/core";
+import {
+  parseOutboxOpEnvelope,
+  parseSyncConflictDetailShape,
+} from "../core/local-codecs.ts";
 import type {
   AutoMergeReviewRecord,
   DeadLetterRecord,
@@ -13,7 +16,6 @@ import type {
   LocalPendingBlobStatus,
   OutboxMutationRecord,
   OutboxMutationStatus,
-  SyncConflictDetail,
   SyncDiagnosticEntry,
   SyncDiagnosticLevel,
   SyncDiagnosticPhase,
@@ -127,16 +129,51 @@ function normalizeBlobBytes(raw: unknown): Uint8Array {
   return new Uint8Array(0);
 }
 
+function parseRequiredJsonColumn(
+  rawJson: string,
+  rowKind: "outbox mutation" | "dead letter",
+  mutationId: string,
+  columnName: "op_json" | "conflict_detail_json",
+): unknown {
+  try {
+    return parseJsonUnknown(rawJson);
+  } catch (err) {
+    throw new Error(
+      `Corrupt ${rowKind} "${mutationId}" ${columnName}: invalid JSON (${err instanceof Error ? err.message : String(err)})`,
+      { cause: err },
+    );
+  }
+}
+
 export function mapOutboxMutationRow(row: OutboxMutationRow): OutboxMutationRecord {
   const dependsOnParsed = parseJsonUnknown(row.depends_on_json);
   const dependsOn = Array.isArray(dependsOnParsed)
     ? dependsOnParsed.filter((v): v is string => typeof v === "string")
     : [];
-  const op = parseJsonUnknown(row.op_json) as SyncMutationOp;
+  const op = parseOutboxOpEnvelope(
+    parseRequiredJsonColumn(row.op_json, "outbox mutation", row.mutation_id, "op_json"),
+  );
+  if (!op) {
+    throw new Error(
+      `Corrupt outbox mutation "${row.mutation_id}" op_json: expected object with non-empty "op" or legacy "kind"`,
+    );
+  }
   const conflictDetail =
     row.conflict_detail_json !== null
-      ? (parseJsonUnknown(row.conflict_detail_json) as SyncConflictDetail)
+      ? parseSyncConflictDetailShape(
+          parseRequiredJsonColumn(
+            row.conflict_detail_json,
+            "outbox mutation",
+            row.mutation_id,
+            "conflict_detail_json",
+          ),
+        )
       : null;
+  if (row.conflict_detail_json !== null && !conflictDetail) {
+    throw new Error(
+      `Corrupt outbox mutation "${row.mutation_id}" conflict_detail_json: invalid conflict detail shape`,
+    );
+  }
 
   return {
     mutationId: row.mutation_id,
@@ -168,7 +205,14 @@ export function mapDeadLetterRow(row: DeadLetterRow): DeadLetterRecord {
   const dependsOn = Array.isArray(dependsOnParsed)
     ? dependsOnParsed.filter((v): v is string => typeof v === "string")
     : [];
-  const op = parseJsonUnknown(row.op_json) as SyncMutationOp;
+  const op = parseOutboxOpEnvelope(
+    parseRequiredJsonColumn(row.op_json, "dead letter", row.mutation_id, "op_json"),
+  );
+  if (!op) {
+    throw new Error(
+      `Corrupt dead letter "${row.mutation_id}" op_json: expected object with non-empty "op" or legacy "kind"`,
+    );
+  }
 
   return {
     mutationId: row.mutation_id,

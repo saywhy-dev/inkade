@@ -1,6 +1,5 @@
 import {
   assertValidSyncGroupId,
-  isOpenEntityType,
   isPlainRecord,
   syncMutationOpSchema,
   type SyncMutationOp,
@@ -8,17 +7,17 @@ import {
 import {
   enqueueGroupWithCompaction,
   enqueueWithCompaction,
+  parseEntityDeleteRefShape,
+  parseOutboxMutationStatus,
+  parseReplicaSyncMetaPatch,
+  parseStoredSyncEntityShape,
   type AtomicReplicaProjection,
-  type BootstrapPhase,
   type EnqueueGroupWithProjectionResult,
   type EnqueueWithProjectionResult,
-  type EntityDeleteRef,
   type MutationBatchAtomicity,
   type OutboxMutationRecord,
-  type OutboxMutationStatus,
   type ReplicaSyncMeta,
   type SqliteExecutor,
-  type StoredSyncEntity,
   type SyncTabRpcForwarder,
 } from "@inkade/sync-engine";
 import { type BrowserTabRpcClient, type TabMutationRpcRequest } from "@inkade/sync-engine/browser";
@@ -37,32 +36,6 @@ function generateWebRpcRequestId(): string {
   }
   return `webrpc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
-
-const VALID_OUTBOX_STATUSES = new Set<OutboxMutationStatus>([
-  "pending",
-  "in_flight",
-  "conflict",
-  "blocked_by_dependency",
-]);
-
-const VALID_BOOTSTRAP_PHASES = new Set<BootstrapPhase>(["idle", "hot", "full", "ready"]);
-
-const ALLOWED_REPLICA_META_KEYS = new Set<string>([
-  "key",
-  "syncEpoch",
-  "lastSeq",
-  "scopeHash",
-  "bootstrapComplete",
-  "bootstrapPhase",
-  "bootstrapStartSeq",
-  "bootstrapCursor",
-  "lastChecksumAt",
-  "lastPullAt",
-  "lastPushAt",
-  "serverInstanceId",
-  "protocolVersion",
-  "workspaceSchemaVersion",
-]);
 
 type RawOutboxMutationRecord = Omit<OutboxMutationRecord, "dependsOn" | "nextRetryAt"> & {
   readonly dependsOn?: readonly string[] | undefined;
@@ -89,8 +62,7 @@ function isOutboxMutationRecordLike(value: unknown): value is RawOutboxMutationR
     typeof value.partitionKey === "string" &&
     value.partitionKey.length > 0 &&
     dependsOnValid &&
-    typeof value.status === "string" &&
-    VALID_OUTBOX_STATUSES.has(value.status as OutboxMutationStatus) &&
+    parseOutboxMutationStatus(value.status) &&
     typeof value.retryCount === "number" &&
     Number.isSafeInteger(value.retryCount) &&
     value.retryCount >= 0 &&
@@ -100,67 +72,12 @@ function isOutboxMutationRecordLike(value: unknown): value is RawOutboxMutationR
   );
 }
 
-function isValidNullableString(value: unknown): boolean {
-  return value === null || typeof value === "string";
-}
-
-function isValidNonNegSafeInt(value: unknown): boolean {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function isValidNullableFiniteNumber(value: unknown): boolean {
-  return value === null || (typeof value === "number" && Number.isFinite(value));
-}
-
-function isValidReplicaMetaEntry(key: string, value: unknown): boolean {
-  if (value === undefined) return true;
-  switch (key) {
-    case "key":
-      return value === "primary";
-    case "syncEpoch":
-    case "scopeHash":
-    case "bootstrapCursor":
-    case "serverInstanceId":
-      return isValidNullableString(value);
-    case "lastSeq":
-      return isValidNonNegSafeInt(value);
-    case "bootstrapComplete":
-      return typeof value === "boolean";
-    case "bootstrapPhase":
-      return typeof value === "string" && VALID_BOOTSTRAP_PHASES.has(value as BootstrapPhase);
-    case "bootstrapStartSeq":
-    case "protocolVersion":
-    case "workspaceSchemaVersion":
-      return value === null || isValidNonNegSafeInt(value);
-    case "lastChecksumAt":
-    case "lastPullAt":
-    case "lastPushAt":
-      return isValidNullableFiniteNumber(value);
-    default:
-      return false;
-  }
-}
-
 function parseReplicaMetaUpdate(value: unknown): Partial<ReplicaSyncMeta> {
-  if (!isPlainRecord(value)) {
-    throw new Error("Invalid AtomicReplicaProjection.metaUpdate in tab RPC payload");
+  const parsed = parseReplicaSyncMetaPatch(value);
+  if (!parsed.ok) {
+    throw new Error(parsed.error);
   }
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) {
-    if (!ALLOWED_REPLICA_META_KEYS.has(key)) {
-      throw new Error(`Invalid AtomicReplicaProjection.metaUpdate key "${key}" in tab RPC payload`);
-    }
-    const entryVal = value[key];
-    if (!isValidReplicaMetaEntry(key, entryVal)) {
-      throw new Error(
-        `Invalid AtomicReplicaProjection.metaUpdate field "${key}" in tab RPC payload`,
-      );
-    }
-    if (entryVal !== undefined) {
-      out[key] = entryVal;
-    }
-  }
-  return out;
+  return parsed.value;
 }
 
 interface ParsedEnqueueMutationPayload {
@@ -188,58 +105,48 @@ interface ParsedEnqueueGroupWithProjectionPayload extends ParsedEnqueueGroupPayl
   readonly projection?: AtomicReplicaProjection | undefined;
 }
 
-function isStoredSyncEntityLike(value: unknown): value is StoredSyncEntity {
-  if (!isPlainRecord(value)) return false;
-  if (typeof value.key !== "string" || value.key.length === 0) return false;
-  if (typeof value.entityType !== "string" || !isOpenEntityType(value.entityType)) return false;
-  if (typeof value.entityId !== "string" || value.entityId.length === 0) return false;
-  if (value.spaceId !== null && typeof value.spaceId !== "string") return false;
-  if (
-    value.scopeRootType !== null &&
-    (typeof value.scopeRootType !== "string" || !isOpenEntityType(value.scopeRootType))
-  ) {
-    return false;
-  }
-  if (value.scopeRootId !== null && typeof value.scopeRootId !== "string") return false;
-  if (typeof value.syncSeq !== "number" || !Number.isFinite(value.syncSeq)) return false;
-  if (
-    value.version !== null &&
-    (typeof value.version !== "number" || !Number.isFinite(value.version))
-  ) {
-    return false;
-  }
-  if (typeof value.updatedAt !== "string") return false;
-  return "data" in value;
-}
-
-function isEntityDeleteRefLike(value: unknown): value is EntityDeleteRef {
-  if (!isPlainRecord(value)) return false;
-  return (
-    typeof value.entityType === "string" &&
-    isOpenEntityType(value.entityType) &&
-    typeof value.entityId === "string" &&
-    value.entityId.length > 0
-  );
-}
-
 function parseAtomicReplicaProjection(value: unknown): AtomicReplicaProjection | undefined {
   if (value === undefined || value === null) return undefined;
   if (!isPlainRecord(value)) {
     throw new Error("Invalid AtomicReplicaProjection in tab RPC payload");
   }
   const puts = value.puts;
-  if (puts !== undefined && (!Array.isArray(puts) || !puts.every(isStoredSyncEntityLike))) {
-    throw new Error("Invalid AtomicReplicaProjection.puts in tab RPC payload");
+  let parsedPuts: AtomicReplicaProjection["puts"];
+  if (puts !== undefined) {
+    if (!Array.isArray(puts)) {
+      throw new Error("Invalid AtomicReplicaProjection.puts in tab RPC payload");
+    }
+    const items = [];
+    for (const item of puts) {
+      const parsed = parseStoredSyncEntityShape(item);
+      if (!parsed) {
+        throw new Error("Invalid AtomicReplicaProjection.puts in tab RPC payload");
+      }
+      items.push(parsed);
+    }
+    parsedPuts = items;
   }
   const deletes = value.deletes;
-  if (deletes !== undefined && (!Array.isArray(deletes) || !deletes.every(isEntityDeleteRefLike))) {
-    throw new Error("Invalid AtomicReplicaProjection.deletes in tab RPC payload");
+  let parsedDeletes: AtomicReplicaProjection["deletes"];
+  if (deletes !== undefined) {
+    if (!Array.isArray(deletes)) {
+      throw new Error("Invalid AtomicReplicaProjection.deletes in tab RPC payload");
+    }
+    const items = [];
+    for (const item of deletes) {
+      const parsed = parseEntityDeleteRefShape(item);
+      if (!parsed) {
+        throw new Error("Invalid AtomicReplicaProjection.deletes in tab RPC payload");
+      }
+      items.push(parsed);
+    }
+    parsedDeletes = items;
   }
   const metaUpdate =
     value.metaUpdate !== undefined ? parseReplicaMetaUpdate(value.metaUpdate) : undefined;
   return {
-    ...(puts !== undefined ? { puts } : {}),
-    ...(deletes !== undefined ? { deletes } : {}),
+    ...(parsedPuts !== undefined ? { puts: parsedPuts } : {}),
+    ...(parsedDeletes !== undefined ? { deletes: parsedDeletes } : {}),
     ...(metaUpdate !== undefined ? { metaUpdate } : {}),
   };
 }
@@ -440,6 +347,68 @@ export async function executeDefaultWebTabRpcMutationInTx(
   }
 }
 
+function decodeOutboxMutationRecord(raw: unknown): OutboxMutationRecord {
+  if (
+    !isOutboxMutationRecordLike(raw) ||
+    !Array.isArray(raw.dependsOn) ||
+    typeof raw.nextRetryAt !== "number"
+  ) {
+    throw new Error("Invalid cached OutboxMutationRecord in RPC dedup replay");
+  }
+  return {
+    ...raw,
+    dependsOn: raw.dependsOn,
+    nextRetryAt: raw.nextRetryAt,
+  };
+}
+
+function decodeOutboxMutationRecordArray(raw: unknown): OutboxMutationRecord[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid cached OutboxMutationRecord[] in RPC dedup replay");
+  }
+  return raw.map(decodeOutboxMutationRecord);
+}
+
+function decodeEntityRefs(
+  raw: unknown,
+  field: "appliedEntities" | "deletedEntities",
+): EnqueueWithProjectionResult["appliedEntities"] {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Invalid cached ${field} in RPC dedup replay`);
+  }
+  const refs = [];
+  for (const item of raw) {
+    const parsed = parseEntityDeleteRefShape(item);
+    if (!parsed) {
+      throw new Error(`Invalid cached ${field} entry in RPC dedup replay`);
+    }
+    refs.push(parsed);
+  }
+  return refs;
+}
+
+function decodeEnqueueWithProjectionResult(raw: unknown): EnqueueWithProjectionResult {
+  if (!isPlainRecord(raw)) {
+    throw new Error("Invalid cached EnqueueWithProjectionResult in RPC dedup replay");
+  }
+  return {
+    record: decodeOutboxMutationRecord(raw.record),
+    appliedEntities: decodeEntityRefs(raw.appliedEntities, "appliedEntities"),
+    deletedEntities: decodeEntityRefs(raw.deletedEntities, "deletedEntities"),
+  };
+}
+
+function decodeEnqueueGroupWithProjectionResult(raw: unknown): EnqueueGroupWithProjectionResult {
+  if (!isPlainRecord(raw)) {
+    throw new Error("Invalid cached EnqueueGroupWithProjectionResult in RPC dedup replay");
+  }
+  return {
+    records: decodeOutboxMutationRecordArray(raw.records),
+    appliedEntities: decodeEntityRefs(raw.appliedEntities, "appliedEntities"),
+    deletedEntities: decodeEntityRefs(raw.deletedEntities, "deletedEntities"),
+  };
+}
+
 async function runForwardWithSelfPromotionFallback<TPayload, TResult>(args: {
   readonly tabRpcClient: BrowserTabRpcClient;
   readonly executor: SqliteExecutor;
@@ -452,6 +421,7 @@ async function runForwardWithSelfPromotionFallback<TPayload, TResult>(args: {
   readonly requestId: string;
   readonly sentAtMs: number;
   readonly executeLocalInTx: (tx: SqliteExecutor) => Promise<TResult>;
+  readonly decodeResult: (raw: unknown) => TResult;
   readonly onCommitted?: (() => void) | undefined;
 }): Promise<TResult> {
   try {
@@ -475,6 +445,7 @@ async function runForwardWithSelfPromotionFallback<TPayload, TResult>(args: {
       sentAtMs: args.sentAtMs,
       activeSessionGeneration: args.getActiveSessionGeneration(),
       execute: args.executeLocalInTx,
+      decodeResult: args.decodeResult,
     });
     args.onCommitted?.();
     return dedupRes.result;
@@ -505,6 +476,7 @@ export function createWebTabRpcForwarder(args: {
         requestId,
         sentAtMs: input.nowMs,
         executeLocalInTx: (tx) => enqueueWithCompaction(createTxScopedOutboxStore(tx), input),
+        decodeResult: decodeOutboxMutationRecord,
         onCommitted: args.onCommitted,
       });
     },
@@ -524,6 +496,7 @@ export function createWebTabRpcForwarder(args: {
         requestId,
         sentAtMs: input.nowMs,
         executeLocalInTx: (tx) => enqueueGroupWithCompaction(createTxScopedOutboxStore(tx), rpcPayload),
+        decodeResult: decodeOutboxMutationRecordArray,
         onCommitted: args.onCommitted,
       });
     },
@@ -541,6 +514,7 @@ export function createWebTabRpcForwarder(args: {
         requestId,
         sentAtMs: input.nowMs,
         executeLocalInTx: (tx) => executeEnqueueWithProjectionInTx(tx, input),
+        decodeResult: decodeEnqueueWithProjectionResult,
         onCommitted: args.onCommitted,
       });
     },
@@ -564,6 +538,7 @@ export function createWebTabRpcForwarder(args: {
         requestId,
         sentAtMs: input.nowMs,
         executeLocalInTx: (tx) => executeEnqueueGroupWithProjectionInTx(tx, input),
+        decodeResult: decodeEnqueueGroupWithProjectionResult,
         onCommitted: args.onCommitted,
       });
     },

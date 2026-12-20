@@ -24,7 +24,7 @@ import {
   readReplicaDocumentSnapshot,
   readReplicaOutlineSnapshot,
 } from "./replica-document-readers.ts";
-import { isStoredDocumentRecord } from "./replica-reader-primitives.ts";
+import { parseStoredEntity } from "./replica-reader-primitives.ts";
 import {
   collectActiveDeltaTargets,
   isTemplateListQueryKey,
@@ -693,8 +693,9 @@ async function hydrateOfflineColdStartDocs(
   });
   const docEntities = page ? page.items : await replicaStore.listEntities("document");
   for (const entity of docEntities) {
-    if (!isStoredDocumentRecord(entity.data)) continue;
-    const doc = normalizeStoredDocument(entity.data);
+    const rawDoc = parseStoredEntity("document", entity.data);
+    if (!rawDoc) continue;
+    const doc = normalizeStoredDocument(rawDoc);
     const docKey = inkadeQueryKeys.document(doc.id);
     const existing = queryClient.getQueryData<DocumentRecord>(docKey);
     if (!existing || doc.version > existing.version) {

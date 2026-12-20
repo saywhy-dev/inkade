@@ -671,4 +671,53 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
     );
     expect(independentWithGroupErr.message).toMatch(/independent batch cannot specify groupId/i);
   });
+
+  it("validates cached dedup replay via concrete decoders on self-promotion fallback", async () => {
+    const db = new Database(":memory:");
+    cleanups.push(() => db.close());
+    const exec = {
+      exec: (sql: string) => void db.exec(sql),
+      run: (sql: string, params?: readonly unknown[]) => {
+        const res = db.query(sql).run(...((params ?? []) as never[]));
+        return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
+      },
+      get: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
+        (db.query<T, never[]>(sql).get(...((params ?? []) as never[])) ?? null) as T | null,
+      all: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
+        db.query<T, never[]>(sql).all(...((params ?? []) as never[])),
+    };
+    await new SqliteOutboxStore(exec).listMutations();
+
+    const nowMs = Date.now();
+    exec.run(
+      "INSERT INTO local_rpc_dedup (request_id, session_generation, result_json, created_at) VALUES (?, ?, ?, ?)",
+      ["req_corrupt_replay", 1, JSON.stringify({ bogus: true }), nowMs],
+    );
+    const fakeClient = {
+      mutate: () => Promise.reject(new Error("Tab promoted to sync leader while awaiting RPC")),
+    } as unknown as Parameters<typeof createWebTabRpcForwarder>[0]["tabRpcClient"];
+    const forwarder = createWebTabRpcForwarder({
+      tabRpcClient: fakeClient,
+      executor: exec,
+      writerGeneration: 1,
+      getActiveSessionGeneration: () => 1,
+      assertWriteAllowed: () => undefined,
+      isSelfLeader: () => true,
+    });
+    const corruptErr = await captureRejection(() =>
+      forwarder.enqueueMutation({
+        clientId: "cli_1",
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: asDocumentId("doc_replay_1"),
+          patch: { title: "x" },
+        },
+        nowIso: new Date(nowMs).toISOString(),
+        nowMs,
+        requestId: "req_corrupt_replay",
+      }),
+    );
+    expect(corruptErr.message).toMatch(/Invalid cached OutboxMutationRecord/i);
+  });
 });

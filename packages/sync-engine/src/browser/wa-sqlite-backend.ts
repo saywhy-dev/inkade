@@ -1,5 +1,6 @@
 import { ignoreExpectedError } from "@inkade/core/worker-safe";
 import * as SQLite from "@journeyapps/wa-sqlite";
+import { parseReplicaSyncMeta } from "../core/local-codecs.ts";
 import {
   applySqlitePragmas,
   checkSqliteIntegrity,
@@ -8,7 +9,6 @@ import {
 } from "../sqlite/schema.ts";
 import {
   executeSqliteBatchStatementsSequentially,
-  isSqlitePlainRecord,
   parseJsonUnknown,
 } from "../sqlite/tx.ts";
 import type {
@@ -529,21 +529,33 @@ export async function collectSqliteDiagnostics(
 
   let syncMeta: BrowserSqliteDiagnosticsSnapshot["syncMeta"] = null;
   if (metaRow) {
-    const parsedMeta = parseJsonUnknown(metaRow.meta_json);
-    if (isSqlitePlainRecord(parsedMeta)) {
-      syncMeta = {
-        syncEpoch: typeof parsedMeta.syncEpoch === "string" ? parsedMeta.syncEpoch : null,
-        lastSeq: typeof parsedMeta.lastSeq === "number" ? parsedMeta.lastSeq : 0,
-        bootstrapComplete: parsedMeta.bootstrapComplete === true,
-        bootstrapPhase:
-          typeof parsedMeta.bootstrapPhase === "string" ? parsedMeta.bootstrapPhase : "idle",
-        protocolVersion:
-          typeof parsedMeta.protocolVersion === "number" ? parsedMeta.protocolVersion : null,
-        workspaceSchemaVersion:
-          typeof parsedMeta.workspaceSchemaVersion === "number"
-            ? parsedMeta.workspaceSchemaVersion
-            : null,
-      };
+    try {
+      const parsedMeta = parseReplicaSyncMeta(parseJsonUnknown(metaRow.meta_json), {
+        key: "primary",
+        syncEpoch: null,
+        lastSeq: 0,
+        scopeHash: null,
+        bootstrapComplete: false,
+        bootstrapPhase: "idle",
+        bootstrapStartSeq: null,
+        bootstrapCursor: null,
+        lastChecksumAt: null,
+        lastPullAt: null,
+        lastPushAt: null,
+        serverInstanceId: null,
+      });
+      if (parsedMeta) {
+        syncMeta = {
+          syncEpoch: parsedMeta.syncEpoch,
+          lastSeq: parsedMeta.lastSeq,
+          bootstrapComplete: parsedMeta.bootstrapComplete,
+          bootstrapPhase: parsedMeta.bootstrapPhase,
+          protocolVersion: parsedMeta.protocolVersion ?? null,
+          workspaceSchemaVersion: parsedMeta.workspaceSchemaVersion ?? null,
+        };
+      }
+    } catch (err) {
+      ignoreExpectedError(err, "parse_invalid");
     }
   }
 

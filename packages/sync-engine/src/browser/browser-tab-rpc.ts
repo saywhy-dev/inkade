@@ -1,8 +1,12 @@
 import type { EntityRef, ObjectQueryAST, ObjectQueryScopeFilter } from "@inkade/core";
+import {
+  isValidTabRpcResponseOrSignal,
+  parseTabRpcRequest,
+} from "../core/local-codecs.ts";
 import { pruneRpcDedupSql, runWithRpcDedup, SqliteRpcError, type RpcDedupErrorCode } from "../sqlite/outbox-dedup.ts";
 import { createSqliteAbortError } from "../sqlite/tx.ts";
 import type { SqliteReplicaStore } from "../sqlite/replica-store.ts";
-import { SyncEngineOperationError } from "../core/engine-helpers.ts";
+import { SyncEngineOperationError } from "../errors.ts";
 import type { SyncReplicaDeltaEvent } from "../core/engine-types.ts";
 import type { ObjectQueryIdPage, SqliteExecutor, StoredSyncEntity } from "../types/index.ts";
 import type {
@@ -160,63 +164,16 @@ class TabRpcSelfPromotedError extends Error {
   }
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
-}
-
-function isValidSessionGeneration(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function isEntityKeyString(value: unknown): value is string {
-  if (typeof value !== "string" || value.length < 3) return false;
-  const colonIdx = value.indexOf(":");
-  return colonIdx > 0 && colonIdx < value.length - 1;
-}
-
 function isTabRpcRequest(
   value: unknown,
 ): value is TabMutationRpcRequest | TabQueryIdsRpcRequest | TabHydrateEntitiesRpcRequest {
-  if (!isPlainObject(value)) {
-    return false;
-  }
-  if (!isNonEmptyString(value.requestId) || !isValidSessionGeneration(value.sessionGeneration)) {
-    return false;
-  }
-  switch (value.kind) {
-    case "rpc_mutation_request":
-      return (
-        isNonEmptyString(value.op) &&
-        typeof value.sentAtMs === "number" &&
-        Number.isFinite(value.sentAtMs)
-      );
-    case "rpc_query_ids_request":
-      return isPlainObject(value.ast) && isPlainObject(value.scopeFilter);
-    case "rpc_hydrate_entities_request":
-      return Array.isArray(value.entityKeys) && value.entityKeys.every(isEntityKeyString);
-    default:
-      return false;
-  }
+  return parseTabRpcRequest(value) !== null;
 }
 
 function isTabRpcResponseOrSignal(
   value: unknown,
 ): value is TabRpcResponseMessage | TabRpcLifecycleBroadcast {
-  if (typeof value !== "object" || value === null || !("kind" in value)) {
-    return false;
-  }
-  return (
-    value.kind === "rpc_mutation_response" ||
-    value.kind === "rpc_query_ids_response" ||
-    value.kind === "rpc_hydrate_entities_response" ||
-    value.kind === "rpc_error_response" ||
-    value.kind === "rpc_host_suspended" ||
-    value.kind === "rpc_host_resumed"
-  );
+  return isValidTabRpcResponseOrSignal(value);
 }
 
 function isEntityRefArray(value: unknown): value is readonly EntityRef[] {

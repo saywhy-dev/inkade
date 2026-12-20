@@ -50,146 +50,133 @@ export function hasBootstrappedReplica(
   );
 }
 
-export function isStoredDocumentRecord(data: unknown): data is DocumentRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.spaceId === "string" &&
-    typeof data.kind === "string" &&
-    typeof data.title === "string"
-  );
+export interface StoredReplicaEntityMap {
+  readonly document: DocumentRecord;
+  readonly outline_node: OutlineNode;
+  readonly task: TaskRecord;
+  readonly project: ProjectRecord;
+  readonly project_milestone: ProjectMilestoneRecord;
+  readonly workflow_state: WorkflowStateRecord;
+  readonly entity_comment: EntityCommentRecord;
+  readonly entity_link: EntityLinkRecord;
+  readonly object_blob: ObjectBlobRecord;
+  readonly attachment_meta: AttachmentRecord;
+  readonly entity_tag: EntityTagRecord;
+  readonly entity_property_schema: EntityPropertySchema;
+  readonly space: Space;
+  readonly saved_view: SavedView;
+  readonly document_template: DocumentTemplate;
+  readonly workspace_tag: WorkspaceTagMeta;
 }
 
-export function isStoredOutlineNode(data: unknown): data is OutlineNode {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.documentId === "string" &&
-    typeof data.orderKey === "string"
-  );
+export type StoredReplicaEntityType = keyof StoredReplicaEntityMap;
+
+export type CorruptReplicaEntityReason =
+  | "not_object"
+  | "missing_or_invalid_fields"
+  | "unknown_entity_type";
+
+export interface CorruptReplicaEntityDiagnostic {
+  readonly entityType: string;
+  readonly entityId: string | null;
+  readonly reason: CorruptReplicaEntityReason;
 }
 
-export function isStoredTaskRecord(data: unknown): data is TaskRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.spaceId === "string" &&
-    typeof data.statusId === "string" &&
-    typeof data.title === "string"
-  );
+export type CorruptReplicaEntityHandler = (diagnostic: CorruptReplicaEntityDiagnostic) => void;
+
+type EntityFieldValidator = (record: Record<string, unknown>) => boolean;
+
+function hasStringFields(record: Record<string, unknown>, fields: readonly string[]): boolean {
+  return fields.every((field) => typeof record[field] === "string");
 }
 
-export function isStoredProjectRecord(data: unknown): data is ProjectRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.spaceId === "string" &&
-    typeof data.name === "string" &&
-    typeof data.keyPrefix === "string"
-  );
+const STORED_ENTITY_VALIDATORS: Readonly<Record<StoredReplicaEntityType, EntityFieldValidator>> = {
+  document: (r) => hasStringFields(r, ["id", "spaceId", "kind", "title"]),
+  outline_node: (r) => hasStringFields(r, ["id", "documentId", "orderKey"]),
+  task: (r) => hasStringFields(r, ["id", "spaceId", "statusId", "title"]),
+  project: (r) => hasStringFields(r, ["id", "spaceId", "name", "keyPrefix"]),
+  project_milestone: (r) => hasStringFields(r, ["id", "projectId", "name"]),
+  workflow_state: (r) => hasStringFields(r, ["id", "name", "category"]),
+  entity_comment: (r) => hasStringFields(r, ["id", "targetType", "targetId", "anchorKind"]),
+  entity_link: (r) => hasStringFields(r, ["id", "srcType", "srcId", "dstType"]),
+  object_blob: (r) => hasStringFields(r, ["id", "blobId", "objectType", "objectId"]),
+  attachment_meta: (r) => hasStringFields(r, ["id", "filename", "mimeType"]),
+  entity_tag: (r) => hasStringFields(r, ["id", "entityType", "entityId", "tagKey"]),
+  entity_property_schema: (r) =>
+    hasStringFields(r, ["id", "entityType", "scopeType"]) && Array.isArray(r.fields),
+  space: (r) => hasStringFields(r, ["id", "name"]),
+  saved_view: (r) => hasStringFields(r, ["id", "name"]),
+  document_template: (r) => hasStringFields(r, ["id", "name", "kind"]),
+  workspace_tag: (r) => hasStringFields(r, ["tagKey", "workspaceId", "displayName"]),
+};
+
+const MAX_REPORTED_CORRUPT_KEYS = 512;
+const reportedCorruptEntityKeys = new Set<string>();
+
+function emitCorruptReplicaDiagnostic(
+  entityType: string,
+  data: unknown,
+  reason: CorruptReplicaEntityReason,
+  onCorrupt?: CorruptReplicaEntityHandler,
+): void {
+  const entityId =
+    isPlainRecord(data) && typeof data.id === "string"
+      ? data.id
+      : isPlainRecord(data) && typeof data.tagKey === "string"
+        ? data.tagKey
+        : null;
+  const dedupeKey = `${entityType}:${entityId ?? "unknown"}:${reason}`;
+  if (reportedCorruptEntityKeys.has(dedupeKey)) {
+    return;
+  }
+  if (reportedCorruptEntityKeys.size >= MAX_REPORTED_CORRUPT_KEYS) {
+    reportedCorruptEntityKeys.clear();
+  }
+  reportedCorruptEntityKeys.add(dedupeKey);
+  const diagnostic: CorruptReplicaEntityDiagnostic = { entityType, entityId, reason };
+  if (onCorrupt) {
+    onCorrupt(diagnostic);
+  } else {
+    console.warn("[sdk-replica] skipping corrupt rebuildable replica entity", diagnostic);
+  }
 }
 
-export function isStoredProjectMilestoneRecord(data: unknown): data is ProjectMilestoneRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.projectId === "string" &&
-    typeof data.name === "string"
-  );
+export function resetCorruptReplicaDiagnosticsForTests(): void {
+  reportedCorruptEntityKeys.clear();
 }
 
-export function isStoredWorkflowStateRecord(data: unknown): data is WorkflowStateRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.name === "string" &&
-    typeof data.category === "string"
-  );
+function matchesStoredEntityValidator<K extends StoredReplicaEntityType>(
+  entityType: K,
+  record: unknown,
+  validator: EntityFieldValidator,
+): record is StoredReplicaEntityMap[K] {
+  void entityType;
+  return isPlainRecord(record) && validator(record);
 }
 
-export function isStoredEntityCommentRecord(data: unknown): data is EntityCommentRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.targetType === "string" &&
-    typeof data.targetId === "string" &&
-    typeof data.anchorKind === "string"
-  );
-}
-
-export function isStoredEntityLinkRecord(data: unknown): data is EntityLinkRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.srcType === "string" &&
-    typeof data.srcId === "string" &&
-    typeof data.dstType === "string"
-  );
-}
-
-export function isStoredObjectBlobRecord(data: unknown): data is ObjectBlobRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.blobId === "string" &&
-    typeof data.objectType === "string" &&
-    typeof data.objectId === "string"
-  );
-}
-
-export function isStoredAttachmentRecord(data: unknown): data is AttachmentRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.filename === "string" &&
-    typeof data.mimeType === "string"
-  );
-}
-
-export function isStoredEntityTagRecord(data: unknown): data is EntityTagRecord {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.entityType === "string" &&
-    typeof data.entityId === "string" &&
-    typeof data.tagKey === "string"
-  );
-}
-
-export function isStoredEntityPropertySchemaRecord(data: unknown): data is EntityPropertySchema {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.entityType === "string" &&
-    typeof data.scopeType === "string" &&
-    Array.isArray(data.fields)
-  );
-}
-
-export function isStoredSpace(data: unknown): data is Space {
-  if (!isPlainRecord(data)) return false;
-  return typeof data.id === "string" && typeof data.name === "string";
-}
-
-export function isStoredSavedView(data: unknown): data is SavedView {
-  if (!isPlainRecord(data)) return false;
-  return typeof data.id === "string" && typeof data.name === "string";
-}
-
-export function isStoredTemplate(data: unknown): data is DocumentTemplate {
-  if (!isPlainRecord(data)) return false;
-  return (
-    typeof data.id === "string" &&
-    typeof data.name === "string" &&
-    typeof data.kind === "string"
-  );
-}
-
-export function isStoredWorkspaceTagMeta(data: unknown): data is WorkspaceTagMeta {
-  return (
-    isPlainRecord(data) &&
-    typeof data.tagKey === "string" &&
-    typeof data.workspaceId === "string" &&
-    typeof data.displayName === "string"
-  );
+/**
+ * Table-driven parser for rebuildable local replica rows.
+ * Skips malformed rows (returning `null`) and emits a deduplicated diagnostic per entity/reason.
+ */
+export function parseStoredEntity<K extends StoredReplicaEntityType>(
+  entityType: K,
+  data: unknown,
+  onCorrupt?: CorruptReplicaEntityHandler,
+): StoredReplicaEntityMap[K] | null {
+  if (!isPlainRecord(data)) {
+    emitCorruptReplicaDiagnostic(entityType, data, "not_object", onCorrupt);
+    return null;
+  }
+  const validator = Object.prototype.hasOwnProperty.call(STORED_ENTITY_VALIDATORS, entityType)
+    ? STORED_ENTITY_VALIDATORS[entityType]
+    : undefined;
+  if (!validator) {
+    emitCorruptReplicaDiagnostic(entityType, data, "unknown_entity_type", onCorrupt);
+    return null;
+  }
+  if (!matchesStoredEntityValidator(entityType, data, validator)) {
+    emitCorruptReplicaDiagnostic(entityType, data, "missing_or_invalid_fields", onCorrupt);
+    return null;
+  }
+  return data;
 }

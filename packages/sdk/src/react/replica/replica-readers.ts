@@ -37,18 +37,13 @@ import {
   compareLexicalAsc,
   compareLexicalDesc,
   hasBootstrappedReplica,
-  isStoredDocumentRecord,
-  isStoredEntityTagRecord,
-  isStoredSavedView,
-  isStoredSpace,
-  isStoredTemplate,
-  isStoredWorkspaceTagMeta,
+  parseStoredEntity,
 } from "./replica-reader-primitives.ts";
 
 export { readReplicaDocument, readReplicaOutlineNodes } from "./replica-document-readers.ts";
 export {
   hasBootstrappedReplica,
-  isStoredAttachmentRecord,
+  parseStoredEntity,
   toReplicaSyncEntityType,
 } from "./replica-reader-primitives.ts";
 export {
@@ -369,8 +364,9 @@ export async function readReplicaDocuments(
     if (directPage) {
       const directMatched: DocumentSummary[] = [];
       for (const entity of directPage.items) {
-        if (isStoredDocumentRecord(entity.data)) {
-          directMatched.push(buildDocumentSummary(entity.data));
+        const doc = parseStoredEntity("document", entity.data);
+        if (doc) {
+          directMatched.push(buildDocumentSummary(doc));
         }
       }
       return directMatched;
@@ -390,8 +386,9 @@ export async function readReplicaDocuments(
   const normalizedTag = params.tag !== undefined ? normalizeTagKey(params.tag) : null;
   const matched: DocumentRecord[] = [];
   for (const entity of entities) {
-    if (isStoredDocumentRecord(entity.data) && matchesDocumentListFilter(entity.data, params, normalizedTag)) {
-      matched.push(entity.data);
+    const doc = parseStoredEntity("document", entity.data);
+    if (doc && matchesDocumentListFilter(doc, params, normalizedTag)) {
+      matched.push(doc);
     }
   }
   const sorted = [...matched].sort((a, b) => {
@@ -418,10 +415,11 @@ export async function readReplicaSpaces(
   );
   const spaces: Space[] = [];
   for (const entity of entities) {
-    if (!isStoredSpace(entity.data)) continue;
-    const isArchived = typeof entity.data.archivedAt === "string" && entity.data.archivedAt.length > 0;
+    const space = parseStoredEntity("space", entity.data);
+    if (!space) continue;
+    const isArchived = typeof space.archivedAt === "string" && space.archivedAt.length > 0;
     if (!options.includeArchived && isArchived) continue;
-    spaces.push(entity.data);
+    spaces.push(space);
   }
   return [...spaces].sort((a, b) => {
     if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
@@ -436,7 +434,11 @@ export async function readReplicaSavedViews(replicaStore: LocalReplicaStore): Pr
     { entityTypes: ["saved_view"], includeSystem: true, includeTrashed: true },
     () => replicaStore.listEntities("saved_view"),
   );
-  const views = entities.map((e) => e.data).filter(isStoredSavedView);
+  const views: SavedView[] = [];
+  for (const entity of entities) {
+    const view = parseStoredEntity("saved_view", entity.data);
+    if (view) views.push(view);
+  }
   return [...views].sort((a, b) =>
     a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : compareLexicalAsc(a.createdAt, b.createdAt) || compareLexicalAsc(a.id, b.id),
   );
@@ -456,9 +458,11 @@ export async function readReplicaTemplates(
     },
     () => replicaStore.listEntities("document_template"),
   );
-  const templates = entities
-    .map((e) => e.data)
-    .filter((d): d is DocumentTemplate => isStoredTemplate(d) && (kind === undefined || d.kind === kind));
+  const templates: DocumentTemplate[] = [];
+  for (const entity of entities) {
+    const tpl = parseStoredEntity("document_template", entity.data);
+    if (tpl && (kind === undefined || tpl.kind === kind)) templates.push(tpl);
+  }
   return [...templates].sort((a, b) => {
     if (a.isDefaultDaily !== b.isDefaultDaily) return a.isDefaultDaily ? -1 : 1;
     return compareLexicalAsc(a.name, b.name) || compareLexicalAsc(a.id, b.id);
@@ -483,23 +487,23 @@ export async function readReplicaDailyOutline(
     () => replicaStore.listEntities("document"),
   );
   let matchedEntity: StoredSyncEntity | null = null;
+  let matchedDocId: DocumentRecord["id"] | null = null;
   for (const entity of entities) {
+    const doc = parseStoredEntity("document", entity.data);
     if (
-      isStoredDocumentRecord(entity.data) &&
-      entity.data.dailyDate === date &&
-      entity.data.trashedAt === null &&
-      entity.data.kind === DOCUMENT_KINDS.byKey.Outline
+      doc &&
+      doc.dailyDate === date &&
+      doc.trashedAt === null &&
+      doc.kind === DOCUMENT_KINDS.byKey.Outline
     ) {
       if (!matchedEntity || (matchedEntity.syncSeq === 0 && entity.syncSeq > 0)) {
         matchedEntity = entity;
+        matchedDocId = doc.id;
       }
       if (matchedEntity.syncSeq > 0) break;
     }
   }
-  const matchedDoc =
-    matchedEntity && isStoredDocumentRecord(matchedEntity.data)
-      ? await readReplicaDocument(replicaStore, matchedEntity.data.id)
-      : null;
+  const matchedDoc = matchedDocId ? await readReplicaDocument(replicaStore, matchedDocId) : null;
   if (!matchedDoc) return null;
   const nodes = await readReplicaOutlineNodes(replicaStore, matchedDoc.id);
   return { document: matchedDoc, nodes, created: false };
@@ -529,33 +533,36 @@ export async function readReplicaWorkspaceTags(
   const metaByTag = new Map<string, WorkspaceTagMeta>();
   let fallbackWorkspaceId: WorkspaceId | null = null;
   for (const entity of tagMetaEntities) {
-    if (!isStoredWorkspaceTagMeta(entity.data)) continue;
-    fallbackWorkspaceId ??= entity.data.workspaceId;
-    metaByTag.set(entity.data.tagKey, entity.data);
+    const meta = parseStoredEntity("workspace_tag", entity.data);
+    if (!meta) continue;
+    fallbackWorkspaceId ??= meta.workspaceId;
+    metaByTag.set(meta.tagKey, meta);
   }
 
   const countsByTag = new Map<string, number>();
   const tagWorkspaceIds = new Map<string, WorkspaceId>();
   const countedEntityTags = new Set<string>();
   for (const entity of entityTagEntities) {
-    if (!isStoredEntityTagRecord(entity.data) || entity.data.deletedAt !== null) continue;
-    const dedupeKey = `${entity.data.entityType}:${entity.data.entityId}:${entity.data.tagKey}`;
+    const tag = parseStoredEntity("entity_tag", entity.data);
+    if (!tag || tag.deletedAt !== null) continue;
+    const dedupeKey = `${tag.entityType}:${tag.entityId}:${tag.tagKey}`;
     if (countedEntityTags.has(dedupeKey)) continue;
     countedEntityTags.add(dedupeKey);
-    fallbackWorkspaceId ??= entity.data.workspaceId;
-    countsByTag.set(entity.data.tagKey, (countsByTag.get(entity.data.tagKey) ?? 0) + 1);
-    if (!tagWorkspaceIds.has(entity.data.tagKey)) tagWorkspaceIds.set(entity.data.tagKey, entity.data.workspaceId);
+    fallbackWorkspaceId ??= tag.workspaceId;
+    countsByTag.set(tag.tagKey, (countsByTag.get(tag.tagKey) ?? 0) + 1);
+    if (!tagWorkspaceIds.has(tag.tagKey)) tagWorkspaceIds.set(tag.tagKey, tag.workspaceId);
   }
   for (const entity of docEntities) {
-    if (!isStoredDocumentRecord(entity.data) || entity.data.trashedAt || entity.data.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) continue;
-    fallbackWorkspaceId ??= entity.data.workspaceId;
-    const rawTags = Array.isArray(entity.data.tags) ? entity.data.tags.filter((t): t is string => typeof t === "string") : [];
+    const doc = parseStoredEntity("document", entity.data);
+    if (!doc || doc.trashedAt || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) continue;
+    fallbackWorkspaceId ??= doc.workspaceId;
+    const rawTags = Array.isArray(doc.tags) ? doc.tags.filter((t): t is string => typeof t === "string") : [];
     for (const tagKey of deduplicateTags(rawTags)) {
-      const dedupeKey = `document:${entity.data.id}:${tagKey}`;
+      const dedupeKey = `document:${doc.id}:${tagKey}`;
       if (countedEntityTags.has(dedupeKey)) continue;
       countedEntityTags.add(dedupeKey);
       countsByTag.set(tagKey, (countsByTag.get(tagKey) ?? 0) + 1);
-      if (!tagWorkspaceIds.has(tagKey)) tagWorkspaceIds.set(tagKey, entity.data.workspaceId);
+      if (!tagWorkspaceIds.has(tagKey)) tagWorkspaceIds.set(tagKey, doc.workspaceId);
     }
   }
 

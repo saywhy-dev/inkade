@@ -15,11 +15,7 @@ import {
   compareLexicalAsc,
   compareLexicalDesc,
   hasBootstrappedReplica,
-  isStoredDocumentRecord,
-  isStoredEntityTagRecord,
-  isStoredOutlineNode,
-  isStoredTaskRecord,
-  isStoredWorkflowStateRecord,
+  parseStoredEntity,
 } from "./replica-reader-primitives.ts";
 import { readReplicaSpaces } from "./replica-readers.ts";
 
@@ -36,11 +32,12 @@ function collectReplicaTagCounts(entityTagEntities: readonly StoredSyncEntity[])
   const tagCounts = new Map<string, number>();
   const seenTagEntities = new Set<string>();
   for (const entity of entityTagEntities) {
-    if (!isStoredEntityTagRecord(entity.data) || entity.data.deletedAt !== null) continue;
-    const key = `${entity.data.entityType}:${entity.data.entityId}:${entity.data.tagKey}`;
+    const tag = parseStoredEntity("entity_tag", entity.data);
+    if (!tag || tag.deletedAt !== null) continue;
+    const key = `${tag.entityType}:${tag.entityId}:${tag.tagKey}`;
     if (seenTagEntities.has(key)) continue;
     seenTagEntities.add(key);
-    tagCounts.set(entity.data.tagKey, (tagCounts.get(entity.data.tagKey) ?? 0) + 1);
+    tagCounts.set(tag.tagKey, (tagCounts.get(tag.tagKey) ?? 0) + 1);
   }
   return { tagCounts, seenTagEntities };
 }
@@ -69,8 +66,8 @@ function accumulateDocumentStats(
   let unreadDigestDocsCount = 0;
 
   for (const entity of docEntities) {
-    if (!isStoredDocumentRecord(entity.data)) continue;
-    const doc = entity.data;
+    const doc = parseStoredEntity("document", entity.data);
+    if (!doc) continue;
     if ((typeof doc.trashedAt === "string" && doc.trashedAt.length > 0) || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
       continue;
     }
@@ -120,14 +117,15 @@ function accumulateDailyActivity(
     dailyStats.set(date, { nodeCount: 0, openTaskCount: 0, completedTaskCount: 0 });
   }
   for (const entity of nodeEntities) {
-    if (!isStoredOutlineNode(entity.data) || entity.data.deletedAt !== null) continue;
-    const date = dailyDateByDocId.get(entity.data.documentId);
+    const node = parseStoredEntity("outline_node", entity.data);
+    if (!node || node.deletedAt !== null) continue;
+    const date = dailyDateByDocId.get(node.documentId);
     const stats = date ? dailyStats.get(date) : undefined;
     if (stats) stats.nodeCount += 1;
   }
   for (const entity of taskEntities) {
-    if (!isStoredTaskRecord(entity.data) || entity.data.trashedAt !== null) continue;
-    const task = entity.data;
+    const task = parseStoredEntity("task", entity.data);
+    if (!task || task.trashedAt !== null) continue;
     const isCompleted =
       task.completedAt !== null || statesById.get(task.statusId)?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed;
     if (!isCompleted) openTaskCount += 1;
@@ -165,7 +163,8 @@ export async function readReplicaWorkspaceSummary(
 
   const statesById = new Map<WorkflowStateId, WorkflowStateRecord>();
   for (const entity of stateEntities) {
-    if (isStoredWorkflowStateRecord(entity.data)) statesById.set(entity.data.id, entity.data);
+    const state = parseStoredEntity("workflow_state", entity.data);
+    if (state) statesById.set(state.id, state);
   }
 
   const { tagCounts, seenTagEntities } = collectReplicaTagCounts(entityTagEntities);

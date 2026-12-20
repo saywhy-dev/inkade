@@ -1,17 +1,19 @@
-import type {
-  BootstrapResponse as CoreBootstrapResponse,
-  SetupOwnerRequest,
-  EmbedCommandInput,
-  EmbedShellEventInput,
-  EmbedTicketExchangeResponse,
-  EmbedTicketResponse,
-  SessionBootAuthStatus as CoreSessionBootAuthStatus,
-  SessionBootAuthenticatedResponse as CoreSessionBootAuthenticatedResponse,
-  SessionBootResponse as CoreSessionBootResponse,
-  SessionBootUnauthenticatedResponse as CoreSessionBootUnauthenticatedResponse,
-  SessionBootUnauthenticatedStatus as CoreSessionBootUnauthenticatedStatus,
-  WhoAmIResponse,
+import {
+  isPlainRecord,
+  type BootstrapResponse as CoreBootstrapResponse,
+  type SetupOwnerRequest,
+  type EmbedCommandInput,
+  type EmbedShellEventInput,
+  type EmbedTicketExchangeResponse,
+  type EmbedTicketResponse,
+  type SessionBootAuthStatus as CoreSessionBootAuthStatus,
+  type SessionBootAuthenticatedResponse as CoreSessionBootAuthenticatedResponse,
+  type SessionBootResponse as CoreSessionBootResponse,
+  type SessionBootUnauthenticatedResponse as CoreSessionBootUnauthenticatedResponse,
+  type SessionBootUnauthenticatedStatus as CoreSessionBootUnauthenticatedStatus,
+  type WhoAmIResponse,
 } from "@inkade/core";
+import { InkadeApiError } from "../errors.ts";
 import {
   GET_BOOTSTRAP_ENDPOINT,
   GET_HEALTH_ENDPOINT,
@@ -91,6 +93,46 @@ export interface AuthResource {
   emitEmbedShellEvent(input: EmbedShellEventInput): Promise<EmbedChannelAckResponse>;
 }
 
+/** Validates Better Auth email session JSON payloads without runtime schema libraries. */
+export function parseAuthEmailSessionResponse(text: string): AuthEmailSessionResponse {
+  if (!text.trim()) {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new InkadeApiError(502, "INTERNAL_ERROR", "Malformed auth session JSON response");
+  }
+  if (!isPlainRecord(parsed)) {
+    throw new InkadeApiError(502, "INTERNAL_ERROR", "Invalid auth session response: expected object");
+  }
+  const token = parsed.token;
+  if (token !== undefined && token !== null && typeof token !== "string") {
+    throw new InkadeApiError(502, "INTERNAL_ERROR", "Invalid auth session response: token must be string or null");
+  }
+  let user: AuthEmailSessionResponse["user"];
+  if (parsed.user !== undefined) {
+    if (
+      !isPlainRecord(parsed.user) ||
+      typeof parsed.user.id !== "string" ||
+      typeof parsed.user.email !== "string" ||
+      typeof parsed.user.name !== "string"
+    ) {
+      throw new InkadeApiError(502, "INTERNAL_ERROR", "Invalid auth session response: malformed user object");
+    }
+    user = {
+      id: parsed.user.id,
+      email: parsed.user.email,
+      name: parsed.user.name,
+    };
+  }
+  return {
+    ...(token !== undefined ? { token } : {}),
+    ...(user !== undefined ? { user } : {}),
+  };
+}
+
 async function postBetterAuthJson(
   transport: InkadeHttpTransport,
   path: string,
@@ -102,11 +144,7 @@ async function postBetterAuthJson(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const text = await response.text();
-  if (!text.trim()) {
-    return {};
-  }
-  return JSON.parse(text) as AuthEmailSessionResponse;
+  return parseAuthEmailSessionResponse(await response.text());
 }
 
 export function createBootstrapResource(transport: InkadeHttpTransport): BootstrapResource {

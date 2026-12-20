@@ -1,3 +1,4 @@
+import { isValidWorkerRequestShape } from "../core/local-codecs.ts";
 import {
   createSqliteAbortError,
   executeSqliteBatchStatementsSequentially,
@@ -395,14 +396,7 @@ function createHostRequestDispatcher(
 }
 
 function isWorkerRequestMessage(value: unknown): value is WorkerRequestMessage {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "id" in value &&
-    typeof value.id === "number" &&
-    "kind" in value &&
-    typeof value.kind === "string"
-  );
+  return isValidWorkerRequestShape(value);
 }
 
 /**

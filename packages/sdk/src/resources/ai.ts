@@ -15,7 +15,7 @@ import {
   POST_AI_TEST_EMBEDDING_ENDPOINT,
   PUT_AI_SETTINGS_ENDPOINT,
 } from "@inkade/core/contracts";
-import { ignoreExpectedError } from "@inkade/core";
+import { ignoreExpectedError, isPlainRecord } from "@inkade/core";
 import { createParser } from "eventsource-parser";
 import { createAbortError, createTimeoutError, InkadeApiError, isTimeoutError } from "../errors.ts";
 import {
@@ -163,7 +163,26 @@ function resolveIdleTimeoutMs(
   return connTimeout !== undefined ? connTimeout : DEFAULT_REQUEST_TIMEOUT_MS;
 }
 
-async function consumeSseEvents<TEvent>(
+function isTypedAiSseEvent<TEvent extends { readonly type: string }>(
+  raw: unknown,
+): raw is TEvent {
+  return isPlainRecord(raw) && typeof raw.type === "string" && raw.type.length > 0;
+}
+
+function parseAiSseEvent<TEvent extends { readonly type: string }>(
+  payload: string,
+): TEvent | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payload);
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+    return null;
+  }
+  return isTypedAiSseEvent<TEvent>(parsed) ? parsed : null;
+}
+
+async function consumeSseEvents<TEvent extends { readonly type: string }>(
   response: Response,
   emptyMessage: string,
   onEvent: (event: TEvent) => void,
@@ -181,13 +200,8 @@ async function consumeSseEvents<TEvent>(
     onEvent(evt) {
       const payload = evt.data.trim();
       if (!payload || payload === "[DONE]") return;
-      let event: TEvent;
-      try {
-        event = JSON.parse(payload) as TEvent;
-      } catch {
-        // intentional-fallback: best-effort lookup failed; undefined is a valid fallback
-        return;
-      }
+      const event = parseAiSseEvent<TEvent>(payload);
+      if (!event) return;
       onEvent(event);
     },
   });

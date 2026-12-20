@@ -23,8 +23,6 @@ import type {
 import type {
   EngineMutableState,
   EngineRuntimeContext,
-  SyncEngineOperationErrorCode,
-  SyncEngineOperationErrorDetails,
 } from "./engine-types.ts";
 import type {
   ProtocolMismatchBlockedReason,
@@ -41,24 +39,7 @@ const MAX_RETRY_BACKOFF_MS = 30_000;
 export const MAX_BOOTSTRAP_RESTARTS = 2;
 export const SINGLE_MUTATION_413_DLQ_MIN_BYTES = 16 * 1024;
 
-/** Typed failure for explicit engine operations that must not be silently swallowed. */
-export class SyncEngineOperationError extends Error {
-  readonly code: SyncEngineOperationErrorCode;
-  readonly details?: SyncEngineOperationErrorDetails | undefined;
-
-  constructor(
-    code: SyncEngineOperationErrorCode,
-    message: string,
-    details?: SyncEngineOperationErrorDetails,
-  ) {
-    super(message);
-    this.name = "SyncEngineOperationError";
-    this.code = code;
-    if (details !== undefined) {
-      this.details = details;
-    }
-  }
-}
+export { SyncEngineOperationError } from "../errors.ts";
 
 /** Raised when pull/bootstrap payload contains an entity type missing from the client registry. */
 export class UnknownSyncEntityTypeError extends Error {

@@ -1224,10 +1224,15 @@ describe("Wave 3C Sync UI Components", () => {
         sseMode = "open";
         reloginCompleted = true;
         return Promise.resolve(
-          new Response(JSON.stringify({ user: { id: "usr_triple_1" } }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
+          new Response(
+            JSON.stringify({
+              user: { id: "usr_triple_1", email: "alice@inkade.test", name: "Alice" },
+            }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          ),
         );
       }
       if (url.includes("/api/v1/whoami")) {

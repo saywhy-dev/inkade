@@ -721,6 +721,16 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/core/src/sync/protected-fields.ts", tests: V33_CORE_SYNC_CONTRACTS_TESTS, minKillRatePct: 85, tier: "core", sampleLimit: 40 },
   { file: "packages/core/src/sync/schemas-ops.ts", tests: V33_CORE_SYNC_CONTRACTS_TESTS, minKillRatePct: 82, tier: "core", sampleLimit: 40 },
   { file: "packages/sync-engine/src/core/protocol-mismatch-guard.ts", tests: ["packages/sync-engine/src/core/protocol-mismatch-guard.test.ts", "packages/sync-engine/src/core/engine-protocol-invariants.test.ts", "packages/sync-engine/src/core/engine-v3-semantics.test.ts"], minKillRatePct: 75, tier: "core", sampleLimit: 40 },
+  {
+    file: "packages/sync-engine/src/core/local-codecs.ts",
+    tests: [
+      "packages/sync-engine/src/core/local-codecs.test.ts",
+      "packages/sync-engine/src/sqlite/sqlite-stores-unit.test.ts",
+      "packages/sync-engine/src/browser/browser-tab-rpc-validation.test.ts",
+    ],
+    minKillRatePct: 85,
+    tier: "core",
+  },
   { file: "packages/sync-engine/src/core/memory-query-evaluator.ts", tests: ["packages/sync-engine/src/core/memory-query-evaluator.test.ts", "apps/server/src/query-compiler-golden-parity.test.ts"], minKillRatePct: 75, tier: "core", sampleLimit: 40 },
   { file: "packages/sync-engine/src/sqlite/property-index.ts", tests: ["packages/sync-engine/src/sqlite/property-index.test.ts", "packages/sync-engine/src/sqlite/sqlite-adapter.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 40 },
   // V3.3 remaining touched existing protected modules (honest measured floors)

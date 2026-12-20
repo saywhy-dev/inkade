@@ -1,4 +1,9 @@
-import { ignoreExpectedError, type InkadeEvent, type WorkspaceId } from "@inkade/core";
+import {
+  ignoreExpectedError,
+  isPlainRecord,
+  type InkadeEvent,
+  type WorkspaceId,
+} from "@inkade/core";
 import { createParser, type EventSourceParser } from "eventsource-parser";
 import { createAbortError, createTimeoutError, InkadeApiError } from "./errors.ts";
 import {
@@ -101,6 +106,41 @@ function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Validates an incoming SSE event JSON frame without pulling in runtime schema libraries. */
+export function parseInkadeEventFrame(rawJson: string): InkadeEvent {
+  const parsed: unknown = JSON.parse(rawJson);
+  if (!isPlainRecord(parsed)) {
+    throw new Error("Invalid SSE event frame: expected JSON object");
+  }
+  if (typeof parsed.type !== "string" || parsed.type.length === 0) {
+    throw new Error("Invalid SSE event frame: missing event type");
+  }
+  // Transport-level `sync.gap` control frames emitted by GET /api/v1/events carry
+  // `{ type: "sync.gap", fromSeq, currentSeq?, workspaceId? }` without `seq`/`payload`.
+  if (parsed.type === "sync.gap") {
+    if (typeof parsed.fromSeq !== "number" || !Number.isFinite(parsed.fromSeq)) {
+      throw new Error("Invalid SSE sync.gap frame: missing finite fromSeq");
+    }
+    if (
+      parsed.currentSeq !== undefined &&
+      (typeof parsed.currentSeq !== "number" || !Number.isFinite(parsed.currentSeq))
+    ) {
+      throw new Error("Invalid SSE sync.gap frame: invalid currentSeq");
+    }
+    if (parsed.workspaceId !== undefined && typeof parsed.workspaceId !== "string") {
+      throw new Error("Invalid SSE sync.gap frame: invalid workspaceId");
+    }
+  } else {
+    if (typeof parsed.seq !== "number" || !Number.isFinite(parsed.seq)) {
+      throw new Error("Invalid SSE event frame: missing finite seq");
+    }
+    if (!isPlainRecord(parsed.payload)) {
+      throw new Error("Invalid SSE event frame: missing object payload");
+    }
+  }
+  return parsed as unknown as InkadeEvent;
+}
+
 function createSseEventParser(
   state: SseLoopState,
   maxDelay: number,
@@ -119,10 +159,10 @@ function createSseEventParser(
       const rawJson = evt.data.trim();
       if (!rawJson) return;
       try {
-        const parsed = JSON.parse(rawJson) as InkadeEvent;
+        const parsed = parseInkadeEventFrame(rawJson);
         if (evt.id !== undefined) {
           state.lastEventId = evt.id || null;
-        } else if (typeof parsed.seq === "number") {
+        } else if (typeof parsed.seq === "number" && Number.isFinite(parsed.seq)) {
           state.lastEventId = String(parsed.seq);
         }
         handlers.onEvent(parsed);

@@ -27,10 +27,7 @@ import { queryAllReplicaEntitiesByAst, queryReplicaSinglePageByAst } from "./rep
 import {
   compareLexicalAsc,
   hasBootstrappedReplica,
-  isStoredEntityTagRecord,
-  isStoredProjectRecord,
-  isStoredTaskRecord,
-  isStoredWorkflowStateRecord,
+  parseStoredEntity,
 } from "./replica-reader-primitives.ts";
 
 function sortReplicaTasks(tasks: readonly TaskRecord[]): TaskRecord[] {
@@ -283,7 +280,8 @@ function buildWorkflowStateMap(
 ): Map<WorkflowStateId, WorkflowStateRecord> {
   const statesById = new Map<WorkflowStateId, WorkflowStateRecord>();
   for (const entity of stateEntities) {
-    if (isStoredWorkflowStateRecord(entity.data)) statesById.set(entity.data.id, entity.data);
+    const state = parseStoredEntity("workflow_state", entity.data);
+    if (state) statesById.set(state.id, state);
   }
   return statesById;
 }
@@ -295,15 +293,17 @@ function buildTaskAuxiliaryContext(
 ) {
   const tagsById = new Map<string, Set<string>>();
   for (const entity of tagEntities) {
-    if (!isStoredEntityTagRecord(entity.data) || entity.data.deletedAt !== null) continue;
-    if (entity.data.entityType !== CORE_ENTITY_TYPES.byKey.Task) continue;
-    const set = tagsById.get(entity.data.entityId) ?? new Set<string>();
-    set.add(normalizeTagKey(entity.data.tagKey));
-    tagsById.set(entity.data.entityId, set);
+    const tag = parseStoredEntity("entity_tag", entity.data);
+    if (!tag || tag.deletedAt !== null) continue;
+    if (tag.entityType !== CORE_ENTITY_TYPES.byKey.Task) continue;
+    const set = tagsById.get(tag.entityId) ?? new Set<string>();
+    set.add(normalizeTagKey(tag.tagKey));
+    tagsById.set(tag.entityId, set);
   }
   const projectNameById = new Map<string, string>();
   for (const entity of projectEntities) {
-    if (isStoredProjectRecord(entity.data)) projectNameById.set(entity.data.id, entity.data.name);
+    const project = parseStoredEntity("project", entity.data);
+    if (project) projectNameById.set(project.id, project.name);
   }
   const boundTaskIds = new Set<string>();
   for (const entity of bindingEntities) {
@@ -395,7 +395,8 @@ async function fetchAndFilterTaskCandidates(args: {
   if (!needsMemoryFilter) {
     const rawTasks: TaskRecord[] = [];
     for (const entity of taskEntities) {
-      if (isStoredTaskRecord(entity.data)) rawTasks.push(entity.data);
+      const task = parseStoredEntity("task", entity.data);
+      if (task) rawTasks.push(task);
     }
     return typeof replicaStore.queryEntitiesByAst === "function" ? rawTasks : sortReplicaTasks(rawTasks);
   }
@@ -403,8 +404,8 @@ async function fetchAndFilterTaskCandidates(args: {
   const aux = buildTaskAuxiliaryContext(tagEntities, projectEntities, bindingEntities);
   const filtered: TaskRecord[] = [];
   for (const entity of taskEntities) {
-    if (!isStoredTaskRecord(entity.data)) continue;
-    const task = entity.data;
+    const task = parseStoredEntity("task", entity.data);
+    if (!task) continue;
     const matches = matchesTaskQuerySpec(task, spec, {
       tags: [...(aux.tagsById.get(task.id) ?? [])],
       statusCategory: statesById.get(task.statusId)?.category ?? null,
@@ -420,7 +421,8 @@ async function fetchAndFilterTaskCandidates(args: {
 function collectValidTasks(entities: readonly StoredSyncEntity[]): TaskRecord[] {
   const tasks: TaskRecord[] = [];
   for (const item of entities) {
-    if (isStoredTaskRecord(item.data)) tasks.push(item.data);
+    const task = parseStoredEntity("task", item.data);
+    if (task) tasks.push(task);
   }
   return tasks;
 }
@@ -524,7 +526,7 @@ export async function readReplicaTask(
   taskId: TaskId,
 ): Promise<TaskRecord | null> {
   const entity = await replicaStore.getEntity("task", taskId);
-  return entity && isStoredTaskRecord(entity.data) ? entity.data : null;
+  return entity ? parseStoredEntity("task", entity.data) : null;
 }
 
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;

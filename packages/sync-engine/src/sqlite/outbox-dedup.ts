@@ -31,6 +31,11 @@ export interface RpcDedupExecuteOptions<T> {
   readonly retentionMs?: number | undefined;
   readonly nowMs?: number | undefined;
   readonly execute: (tx: SqliteExecutor) => Promise<T> | T;
+  readonly decodeResult?: ((raw: unknown) => T) | undefined;
+}
+
+export interface RpcDedupDecodedExecuteOptions<T> extends RpcDedupExecuteOptions<T> {
+  readonly decodeResult: (raw: unknown) => T;
 }
 
 export interface RpcDedupExecuteResult<T> {
@@ -146,8 +151,16 @@ function validateGenerationAndWindow(
  */
 export async function executeWithRpcDedupInTx<T>(
   tx: SqliteExecutor,
+  options: RpcDedupDecodedExecuteOptions<T>,
+): Promise<RpcDedupExecuteResult<T>>;
+export async function executeWithRpcDedupInTx<T>(
+  tx: SqliteExecutor,
   options: RpcDedupExecuteOptions<T>,
-): Promise<RpcDedupExecuteResult<T>> {
+): Promise<RpcDedupExecuteResult<unknown>>;
+export async function executeWithRpcDedupInTx<T>(
+  tx: SqliteExecutor,
+  options: RpcDedupExecuteOptions<T>,
+): Promise<RpcDedupExecuteResult<unknown>> {
   const retentionMs = options.retentionMs ?? DEFAULT_RPC_DEDUP_RETENTION_MS;
   const nowMs = options.nowMs ?? Date.now();
   validateGenerationAndWindow(options, retentionMs, nowMs);
@@ -166,9 +179,10 @@ export async function executeWithRpcDedupInTx<T>(
         `RPC request "${options.requestId}" generation ${options.sessionGeneration} mismatched ledger generation ${existing.sessionGeneration}`,
       );
     }
+    const parsedResult = parseJsonUnknown(existing.resultJson);
     return {
       replayed: true,
-      result: parseJsonUnknown(existing.resultJson) as T,
+      result: options.decodeResult ? options.decodeResult(parsedResult) : parsedResult,
     };
   }
 
@@ -196,7 +210,15 @@ export async function executeWithRpcDedupInTx<T>(
 
 export async function runWithRpcDedup<T>(
   executor: SqliteExecutor,
+  options: RpcDedupDecodedExecuteOptions<T>,
+): Promise<RpcDedupExecuteResult<T>>;
+export async function runWithRpcDedup<T>(
+  executor: SqliteExecutor,
   options: RpcDedupExecuteOptions<T>,
-): Promise<RpcDedupExecuteResult<T>> {
+): Promise<RpcDedupExecuteResult<unknown>>;
+export async function runWithRpcDedup<T>(
+  executor: SqliteExecutor,
+  options: RpcDedupExecuteOptions<T>,
+): Promise<RpcDedupExecuteResult<unknown>> {
   return runInSqliteTransaction(executor, (tx) => executeWithRpcDedupInTx(tx, options));
 }

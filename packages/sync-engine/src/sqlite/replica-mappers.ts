@@ -3,6 +3,7 @@ import {
   asSpaceId,
   computeSyncEntityChecksum,
   DOCUMENT_VISIBILITIES,
+  ignoreExpectedError,
   isTrustTierScopedEntityType,
   SYNC_SCHEMA_VERSION,
   type DocumentVisibility,
@@ -17,6 +18,7 @@ import type {
   StoredSyncEntity,
   SyncSearchDocInput,
 } from "../types/index.ts";
+import { parseReplicaSyncMeta } from "../core/local-codecs.ts";
 import { isSqlitePlainRecord, parseJsonUnknown } from "./tx.ts";
 
 export interface ReplicaEntityRow {
@@ -65,9 +67,14 @@ export const DEFAULT_REPLICA_META: ReplicaSyncMeta = {
 
 export function parseReplicaSyncMetaJson(rawJson: unknown): ReplicaSyncMeta | null {
   if (typeof rawJson !== "string") return null;
-  const parsed = parseJsonUnknown(rawJson);
-  if (!isSqlitePlainRecord(parsed)) return null;
-  return parsed as unknown as ReplicaSyncMeta;
+  let parsed: unknown;
+  try {
+    parsed = parseJsonUnknown(rawJson);
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+    return null;
+  }
+  return parseReplicaSyncMeta(parsed, DEFAULT_REPLICA_META);
 }
 
 export const SELECT_REPLICA_ENTITY_COLUMNS = `entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,

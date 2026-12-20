@@ -15,3 +15,4 @@ export {
   tokenizeForFtsIndex,
   type FtsQueryPlan,
 } from "./cjk.ts";
+export * from "./local-codecs-pure.ts";
