@@ -35,14 +35,28 @@ function makeBinding(deepLink: string | null): AdeThreadBinding {
 
 describe("embed-host-bridge deepLink safety guard", () => {
   let originalWindowDescriptor: PropertyDescriptor | undefined;
+  let initialShellSnapshot: {
+    readonly activeRightRail: ReturnType<typeof useWorkspaceShellStore.getState>["activeRightRail"];
+    readonly inspectorTab: ReturnType<typeof useWorkspaceShellStore.getState>["inspectorTab"];
+    readonly inspectorFocusSubTarget: ReturnType<
+      typeof useWorkspaceShellStore.getState
+    >["inspectorFocusSubTarget"];
+  };
 
   beforeEach(() => {
     originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const state = useWorkspaceShellStore.getState();
+    initialShellSnapshot = {
+      activeRightRail: state.activeRightRail,
+      inspectorTab: state.inspectorTab,
+      inspectorFocusSubTarget: state.inspectorFocusSubTarget,
+    };
     registerEmbedHostBridge(null);
   });
 
   afterEach(() => {
     registerEmbedHostBridge(null);
+    useWorkspaceShellStore.setState(initialShellSnapshot);
     if (originalWindowDescriptor) {
       Object.defineProperty(globalThis, "window", originalWindowDescriptor);
     } else {

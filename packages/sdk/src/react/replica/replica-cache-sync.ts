@@ -51,6 +51,8 @@ export interface CacheSyncSetOptions {
   readonly targetTaskIds?: ReadonlySet<string> | undefined;
   /** Deleted task IDs whose cached `task(id)` queries should be pruned cleanly. */
   readonly deletedTaskIds?: ReadonlySet<string> | undefined;
+  /** Task IDs undergoing authoritative rollback/replacement even at equal or lower version. */
+  readonly replaceTaskIds?: ReadonlySet<string> | undefined;
   /** When `true` (e.g., space/doc/project delete or reset), verify active `task(id)` caches exist. */
   readonly removeMissingTasks?: boolean | undefined;
 }
@@ -73,7 +75,12 @@ function taskRowForHydration(
   cached: unknown,
   options: CacheSyncSetOptions | undefined,
 ): TaskRecord {
-  if (!options?.skipUnsettled || options.removeMissingTasks || options.deletedTaskIds?.has(incoming.id)) {
+  if (
+    !options?.skipUnsettled ||
+    options.removeMissingTasks ||
+    options.deletedTaskIds?.has(incoming.id) ||
+    options.replaceTaskIds?.has(incoming.id)
+  ) {
     return incoming;
   }
   if (

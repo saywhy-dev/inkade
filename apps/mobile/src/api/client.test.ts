@@ -351,4 +351,78 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
     const remaining = await stores.outboxStore.listDeadLetters();
     expect(remaining.map((d) => d.mutationId)).toEqual(["dl_blocked_d5"]);
   });
+
+  test("exports redacted dead-letter payload and gates blocked mutation recovery helpers through the shared engine", async () => {
+    const clientMod = await import("./client.ts");
+    globalThis.fetch = mockPullFetch;
+
+    useAppStore.getState().setIsOnline(false);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://dl-r1.inkade.test",
+      authMode: "token",
+      token: "tok_dl_r1",
+      whoami: makeWhoami({ serverInstanceId: "srv_dl_r1" }),
+    });
+
+    const stores = await getActiveMobileSyncStores();
+    await stores.outboxStore.putDeadLetter({
+      ...makeDeadLetter("dl_r1_secret"),
+      errorMessage: "Authorization: Bearer super-secret-tok",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "blk_r1_direct",
+      clientId: "cli_dl_test",
+      clientSeq: 2,
+      partitionKey: "doc:doc_r1_a",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_r1_a"),
+        patch: { title: "Direct" },
+      },
+      status: "blocked_by_dependency",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "blk_r1_dep",
+      clientId: "cli_dl_test",
+      clientSeq: 3,
+      partitionKey: "doc:doc_r1_b",
+      dependsOn: ["dl_r1_secret"],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_r1_b"),
+        patch: { title: "Dep" },
+      },
+      status: "blocked_by_dependency",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    const exported = await clientMod.exportMobileDeadLetterPayload("dl_r1_secret");
+    expect(exported?.errorMessage).toContain("[REDACTED]");
+    expect(exported?.errorMessage).not.toContain("super-secret-tok");
+
+    const blocked = await clientMod.listMobileBlockedMutationDetails();
+    expect(blocked.map((b) => b.mutation.mutationId)).toEqual(["blk_r1_direct", "blk_r1_dep"]);
+    expect(blocked[0]?.canRetryDirectly).toBe(true);
+    expect(blocked[1]?.canRetryDirectly).toBe(false);
+
+    expect(await clientMod.retryMobileBlockedMutation("blk_r1_direct")).toBe(true);
+    const preview = await clientMod.previewMobileBlockedDiscard("blk_r1_dep");
+    expect(preview?.targetMutationId).toBe("blk_r1_dep");
+    expect(
+      await clientMod.discardMobileBlockedMutation("blk_r1_dep", {
+        dependentAction: "drop",
+        expectedAffectedIds: preview!.affectedMutationIds,
+      }),
+    ).toBe(true);
+  });
 });

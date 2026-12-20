@@ -4,6 +4,7 @@ import {
   evaluateSyncPushRequestBudget,
   isKnownSyncEntityType,
   isPermanentSyncRejectionCode,
+  isPlainRecord,
   measureSyncPushRequestUtf8Bytes,
   resolveSyncOpMetadata,
   SYNC_MAX_PROTOCOL_VERSION,
@@ -11,6 +12,7 @@ import {
   SYNC_MIN_PROTOCOL_VERSION,
   type DocumentId,
   type LocalFirstAppliedOutcome,
+  type SyncPushMutationResult,
   type SyncPushResponse,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
@@ -31,13 +33,21 @@ import {
   validateWorkspaceSchemaVersion,
 } from "./engine-helpers.ts";
 import {
+  buildConfirmedEntityFromPushResult,
+  collectAffectedEntityRefsForOp,
+  readConfirmedBaselines,
+  reconcileEntityProjectionsFromBaselines,
+  replayOutboxOpsOnBaseline,
+  type EntityTargetRef,
+} from "./engine-baselines.ts";
+import {
   markBatchInFlight,
   matchesFrozenMutationRecord,
   prepareWireEnvelopes,
   reassignRedirectedBlobs,
   revertInFlightBatch,
 } from "./engine-push-wire.ts";
-import type { EngineRuntimeContext } from "./engine-types.ts";
+import type { ConfirmedBaselineSlot, EngineRuntimeContext } from "./engine-types.ts";
 import {
   evaluatePushBatchFeasibility,
   findOversizedPushUnit,
@@ -49,6 +59,7 @@ import {
   type SettlePushBatchEntry,
 } from "./rebase.ts";
 import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
+import { isDeleteSyncMutationOp } from "./rebase-replica.ts";
 
 function selectMatchingFrozenRoots(
   frozenBatch: readonly OutboxMutationRecord[],
@@ -112,8 +123,8 @@ async function deadLetterBatchAsRejected(
   if (frozenBatch.length === 0) return 0;
   const nowIso = ctx.nowIso();
   const retryable = !isPermanentSyncRejectionCode(errorCode);
-  const deadLetteredRoots = await ctx.serializeOutboxOp(() =>
-    ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+  const outcome = await ctx.serializeOutboxOp(async () => {
+    const deadLetteredRoots = await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const roots = selectMatchingFrozenRoots(frozenBatch, all);
       if (roots.length === 0) return [];
@@ -146,33 +157,55 @@ async function deadLetterBatchAsRejected(
         includeInFlight: true,
       });
       return roots;
-    }),
-  );
-  if (deadLetteredRoots.length === 0) {
+    });
+    if (deadLetteredRoots.length === 0) {
+      return null;
+    }
+
+    const targetRefs: EntityTargetRef[] = [];
+    for (const root of deadLetteredRoots) {
+      targetRefs.push(...collectAffectedEntityRefsForOp(root.op));
+    }
+    const recon = await reconcileEntityProjectionsFromBaselines(ctx, targetRefs, { nowIso });
+    const searchDeleteDocIds: DocumentId[] = [...recon.searchDeleteDocIds];
+    for (const root of deadLetteredRoots) {
+      const refs = collectAffectedEntityRefsForOp(root.op);
+      if (!refs.some((r) => recon.unbaselinedKeys.has(`${r.entityType}:${r.entityId}`))) {
+        continue;
+      }
+      const rollback = await reconcileRejectedReplica({
+        replicaStore: ctx.replicaStore,
+        op: root.op,
+        result: { mutationId: root.mutationId, status: "rejected", errorCode, errorMessage },
+        nowIso,
+      });
+      if (rollback.searchDeleteDocId) searchDeleteDocIds.push(rollback.searchDeleteDocId);
+      if (rollback.searchDeleteDocIds?.length) {
+        searchDeleteDocIds.push(...rollback.searchDeleteDocIds);
+      }
+    }
+    return {
+      count: deadLetteredRoots.length,
+      searchDeleteDocIds,
+      searchUpsertDocs: recon.searchUpsertDocs,
+    };
+  });
+  if (!outcome) {
     return 0;
   }
-
-  const searchDeleteDocIds: DocumentId[] = [];
-  for (const root of deadLetteredRoots) {
-    const rollback = await reconcileRejectedReplica({
-      replicaStore: ctx.replicaStore,
-      op: root.op,
-      result: { mutationId: root.mutationId, status: "rejected", errorCode, errorMessage },
-      nowIso,
-    });
-    if (rollback.searchDeleteDocId) searchDeleteDocIds.push(rollback.searchDeleteDocId);
-    if (rollback.searchDeleteDocIds?.length) {
-      searchDeleteDocIds.push(...rollback.searchDeleteDocIds);
+  if (ctx.searchIndex) {
+    if (outcome.searchDeleteDocIds.length > 0) {
+      await ctx.searchIndex.removeDocuments([...new Set(outcome.searchDeleteDocIds)]);
     }
-  }
-  if (ctx.searchIndex && searchDeleteDocIds.length > 0) {
-    await ctx.searchIndex.removeDocuments([...new Set(searchDeleteDocIds)]);
+    if (outcome.searchUpsertDocs.length > 0) {
+      await ctx.searchIndex.upsertDocuments([...outcome.searchUpsertDocs]);
+    }
   }
 
   ctx.state.lastError = errorMessage;
   await ctx.recordDiagnostic("error", "push", diagnosticMessage);
   await ctx.refreshState();
-  return deadLetteredRoots.length;
+  return outcome.count;
 }
 
 async function handlePushTransportError(
@@ -339,6 +372,262 @@ async function applySettledMutationSideEffects(
   }
 }
 
+interface SettledProjectionCollector {
+  readonly ctx: EngineRuntimeContext;
+  readonly fallbackSeq: number;
+  readonly nowIso: string;
+  readonly existingBaselines: Readonly<Record<string, ConfirmedBaselineSlot>>;
+  readonly targetRefs: EntityTargetRef[];
+  readonly baselineUpdates: Map<string, ConfirmedBaselineSlot>;
+  readonly dropBaselineKeys: Set<string>;
+  readonly skipReplayWhenNoMutation: Set<string>;
+  readonly mustReconcileKeys: Set<string>;
+}
+
+async function recordConfirmedBaselineUpdate(
+  collector: SettledProjectionCollector,
+  ref: EntityTargetRef,
+  result: SyncPushMutationResult,
+): Promise<void> {
+  const existing = await collector.ctx.replicaStore.getEntity(ref.entityType, ref.entityId);
+  const built = buildConfirmedEntityFromPushResult({
+    entityType: ref.entityType,
+    entityId: ref.entityId,
+    result,
+    existing,
+    fallbackSeq: collector.fallbackSeq,
+    nowIso: collector.nowIso,
+  });
+  if (built) {
+    collector.baselineUpdates.set(`${ref.entityType}:${ref.entityId}`, { kind: "present", entity: built });
+  }
+}
+
+async function recordOutlineConflictBaseline(
+  collector: SettledProjectionCollector,
+  documentId: string,
+  originalRes: SyncPushMutationResult,
+  outlineConflict: NonNullable<NonNullable<SyncPushMutationResult["conflict"]>["outline"]>,
+): Promise<void> {
+  const nodeId = outlineConflict.nodeId;
+  const nodeKey = `outline_node:${nodeId}`;
+  collector.mustReconcileKeys.add(nodeKey);
+  const existingNode = await collector.ctx.replicaStore.getEntity("outline_node", nodeId);
+  const serverNodeData: Record<string, unknown> = { ...outlineConflict.serverNode };
+  const updatedAt = typeof serverNodeData.updatedAt === "string" ? serverNodeData.updatedAt : collector.nowIso;
+  const syncSeq = typeof originalRes.syncSeq === "number" && originalRes.syncSeq > 0
+    ? originalRes.syncSeq
+    : collector.fallbackSeq;
+  collector.baselineUpdates.set(nodeKey, {
+    kind: "present",
+    entity: {
+      key: nodeKey,
+      entityType: "outline_node",
+      entityId: nodeId,
+      spaceId: existingNode ? existingNode.spaceId : null,
+      scopeRootType: "document",
+      scopeRootId: documentId,
+      syncSeq,
+      version: null,
+      updatedAt,
+      data: serverNodeData,
+    },
+  });
+}
+
+async function reconcileSingleEntityOutcome(
+  collector: SettledProjectionCollector,
+  mutation: OutboxMutationRecord,
+  ref: EntityTargetRef,
+  originalRes: SyncPushMutationResult,
+  cascadeBlockedWithoutSettle: boolean,
+): Promise<void> {
+  const entityKey = `${ref.entityType}:${ref.entityId}`;
+  const rawEntity = isPlainRecord(originalRes.entity) ? originalRes.entity : null;
+  const isTrashedDoc =
+    ref.entityType === "document" &&
+    rawEntity !== null &&
+    typeof rawEntity.trashedAt === "string" &&
+    rawEntity.trashedAt.length > 0;
+  const isAppliedOrRedirect =
+    originalRes.status === "applied" ||
+    originalRes.status === "merged" ||
+    originalRes.status === "redirected";
+
+  if (isAppliedOrRedirect) {
+    if (originalRes.status === "redirected" && originalRes.canonicalEntityId && originalRes.canonicalEntityId !== ref.entityId) {
+      collector.dropBaselineKeys.add(entityKey);
+      const canonRef: EntityTargetRef = { entityType: ref.entityType, entityId: originalRes.canonicalEntityId };
+      collector.targetRefs.push(canonRef);
+      await recordConfirmedBaselineUpdate(collector, canonRef, originalRes);
+      collector.skipReplayWhenNoMutation.add(`${canonRef.entityType}:${canonRef.entityId}`);
+      return;
+    }
+    const restoredDoc = ref.entityType === "document" && rawEntity !== null && rawEntity.trashedAt === null;
+    const isActualDelete = (isDeleteSyncMutationOp(mutation.op) && !restoredDoc) || isTrashedDoc;
+    if (isActualDelete) collector.baselineUpdates.set(entityKey, { kind: "absent" });
+    else if (rawEntity !== null || isPlainRecord(originalRes.assignedFields)) {
+      await recordConfirmedBaselineUpdate(collector, ref, originalRes);
+    }
+    collector.skipReplayWhenNoMutation.add(entityKey);
+    return;
+  }
+  if (originalRes.status === "conflict" && rawEntity !== null) {
+    collector.mustReconcileKeys.add(entityKey);
+    await recordConfirmedBaselineUpdate(collector, ref, originalRes);
+    return;
+  }
+  if (originalRes.status === "rejected" && !cascadeBlockedWithoutSettle) {
+    collector.mustReconcileKeys.add(entityKey);
+    if (rawEntity === null) return;
+    if (isTrashedDoc) collector.baselineUpdates.set(entityKey, { kind: "absent" });
+    else await recordConfirmedBaselineUpdate(collector, ref, originalRes);
+  }
+}
+
+function resolveDailyCanonicalDocId(
+  op: OutboxMutationRecord["op"],
+  originalRes: SyncPushMutationResult,
+): string | null {
+  if (op.op !== "daily.append" || originalRes.entityType !== "document") return null;
+  if (typeof originalRes.canonicalEntityId === "string" && originalRes.canonicalEntityId.length > 0) {
+    return originalRes.canonicalEntityId;
+  }
+  if (typeof originalRes.entityId === "string" && originalRes.entityId.length > 0) {
+    return originalRes.entityId;
+  }
+  return null;
+}
+
+async function advanceOutlineOrDailyBaseline(
+  collector: SettledProjectionCollector,
+  op: OutboxMutationRecord["op"],
+  refs: readonly EntityTargetRef[],
+  originalRes: SyncPushMutationResult,
+): Promise<void> {
+  const syncSeq = typeof originalRes.syncSeq === "number" && originalRes.syncSeq > 0
+    ? originalRes.syncSeq
+    : Math.max(1, collector.fallbackSeq);
+  const resolvedDocId = resolveDailyCanonicalDocId(op, originalRes);
+  for (const ref of refs) {
+    const key = `${ref.entityType}:${ref.entityId}`;
+    if (
+      op.op === "daily.append" &&
+      ref.entityType === "document"
+    ) {
+      if (resolvedDocId !== null && resolvedDocId !== ref.entityId) {
+        collector.dropBaselineKeys.add(key);
+        continue;
+      }
+      if (isPlainRecord(originalRes.entity)) {
+        await recordConfirmedBaselineUpdate(collector, ref, originalRes);
+      }
+      collector.skipReplayWhenNoMutation.add(key);
+      continue;
+    }
+    const currentSlot = collector.baselineUpdates.get(key) ?? collector.existingBaselines[key];
+    if (currentSlot !== undefined) {
+      const baseEntity = currentSlot.kind === "present" ? currentSlot.entity : null;
+      const replayed = replayOutboxOpsOnBaseline(
+        ref.entityType,
+        ref.entityId,
+        baseEntity,
+        [op],
+        collector.nowIso,
+      );
+      if (replayed === null) {
+        collector.baselineUpdates.set(key, { kind: "absent" });
+      } else {
+        const nextEntity =
+          resolvedDocId !== null && ref.entityType === "outline_node" && isPlainRecord(replayed.data)
+            ? {
+                ...replayed,
+                scopeRootType: "document" as const,
+                scopeRootId: resolvedDocId,
+                syncSeq,
+                data: { ...replayed.data, documentId: resolvedDocId },
+              }
+            : { ...replayed, syncSeq };
+        collector.baselineUpdates.set(key, { kind: "present", entity: nextEntity });
+      }
+    }
+    collector.skipReplayWhenNoMutation.add(key);
+  }
+}
+
+async function reconcileSingleSettledItem(
+  collector: SettledProjectionCollector,
+  item: Awaited<ReturnType<typeof settlePushBatch>>[number],
+  originalRes: SyncPushMutationResult,
+): Promise<void> {
+  const refs = collectAffectedEntityRefsForOp(item.mutation.op);
+  collector.targetRefs.push(...refs);
+  if (originalRes.status === "conflict" && item.mutation.op.op === "outline.batch") {
+    const outlineConflict = originalRes.conflict?.outline;
+    if (outlineConflict) {
+      await recordOutlineConflictBaseline(collector, item.mutation.op.entityId, originalRes, outlineConflict);
+      return;
+    }
+  }
+  if (item.mutation.op.op === "daily.append" || item.mutation.op.op === "outline.batch") {
+    const isAppliedOrRedirect =
+      originalRes.status === "applied" ||
+      originalRes.status === "merged" ||
+      originalRes.status === "redirected";
+    if (isAppliedOrRedirect) {
+      await advanceOutlineOrDailyBaseline(collector, item.mutation.op, refs, originalRes);
+    } else if (originalRes.status === "rejected" && !item.cascadeBlockedWithoutSettle) {
+      for (const r of refs) collector.mustReconcileKeys.add(`${r.entityType}:${r.entityId}`);
+    }
+    return;
+  }
+  if (refs.length !== 1 || !refs[0]) return;
+  await reconcileSingleEntityOutcome(
+    collector,
+    item.mutation,
+    refs[0],
+    originalRes,
+    Boolean(item.cascadeBlockedWithoutSettle),
+  );
+}
+
+async function reconcileSettledBatchProjections(
+  ctx: EngineRuntimeContext,
+  settledItems: Awaited<ReturnType<typeof settlePushBatch>>,
+  originalResults: ReadonlyMap<string, SyncPushMutationResult>,
+  nowIso: string,
+  searchDeleteDocIds: DocumentId[],
+  searchUpsertDocs: NonNullable<ReturnType<typeof buildSearchDocInputFromRecord>>[],
+): Promise<void> {
+  const meta = await ctx.replicaStore.getMeta();
+  const collector: SettledProjectionCollector = {
+    ctx,
+    fallbackSeq: Math.max(1, meta ? meta.lastSeq : 0),
+    nowIso,
+    existingBaselines: readConfirmedBaselines(meta),
+    targetRefs: [],
+    baselineUpdates: new Map<string, ConfirmedBaselineSlot>(),
+    dropBaselineKeys: new Set<string>(),
+    skipReplayWhenNoMutation: new Set<string>(),
+    mustReconcileKeys: new Set<string>(),
+  };
+  for (const item of settledItems) {
+    const mappedRes = originalResults.get(item.mutation.mutationId);
+    await reconcileSingleSettledItem(collector, item, mappedRes ? mappedRes : item.result);
+  }
+  for (const key of collector.mustReconcileKeys) {
+    collector.skipReplayWhenNoMutation.delete(key);
+  }
+  const recon = await reconcileEntityProjectionsFromBaselines(ctx, collector.targetRefs, {
+    nowIso,
+    baselineUpdates: collector.baselineUpdates,
+    dropBaselineKeys: collector.dropBaselineKeys,
+    skipReplayWhenNoMutation: collector.skipReplayWhenNoMutation,
+  });
+  searchDeleteDocIds.push(...recon.searchDeleteDocIds);
+  searchUpsertDocs.push(...recon.searchUpsertDocs);
+}
+
 async function settlePushBatchResults(
   ctx: EngineRuntimeContext,
   frozenBatch: readonly OutboxMutationRecord[],
@@ -350,34 +639,54 @@ async function settlePushBatchResults(
     knownAliases.set(`${alias.entityType}:${alias.clientEntityId}`, alias.canonicalEntityId);
   }
   const classified = classifyPushBatchAcks(frozenBatch, pushRes.results, knownAliases);
-  const entries: SettlePushBatchEntry[] = classified.settled.map(({ mutation, result }) => ({
-    mutation,
-    result,
-    deferredGroupAborted: result.status === "rejected" && result.errorCode === "GROUP_ABORTED",
-  }));
+  const originalResults = new Map<string, SyncPushMutationResult>();
+  const entries: SettlePushBatchEntry[] = classified.settled.map(({ mutation, result }) => {
+    originalResults.set(mutation.mutationId, result);
+    // Prevent rebase.ts from cascade-deleting children on parent rejection; reconcile below handles
+    // authoritative entity rollback without cascading.
+    const sanitizedResult =
+      result.status === "rejected" && result.entity !== undefined
+        ? { ...result, entity: undefined }
+        : result;
+    return {
+      mutation,
+      result: sanitizedResult,
+      deferredGroupAborted: result.status === "rejected" && result.errorCode === "GROUP_ABORTED",
+    };
+  });
   const nowIso = ctx.nowIso();
-
-  let settledItems: Awaited<ReturnType<typeof settlePushBatch>> = [];
-  if (entries.length > 0) {
-    try {
-      settledItems = await ctx.serializeOutboxOp(() =>
-        settlePushBatch({ replicaStore: ctx.replicaStore, outboxStore: ctx.outboxStore, entries, nowIso }),
-      );
-    } catch (err) {
-      if (err instanceof UnknownSyncEntityTypeError) {
-        await resetAndRebootstrapFromPush(
-          ctx,
-          frozenBatch,
-          `Push settlement encountered unknown entity type "${err.entityType}"; resetting replica`,
-        );
-        return "rebootstrapped";
-      }
-      throw err;
-    }
-  }
 
   const searchDeleteDocIds: DocumentId[] = [];
   const searchUpsertDocs: NonNullable<ReturnType<typeof buildSearchDocInputFromRecord>>[] = [];
+  let settledItems: Awaited<ReturnType<typeof settlePushBatch>> = [];
+  try {
+    settledItems = await ctx.serializeOutboxOp(async () => {
+      const settled =
+        entries.length > 0
+          ? await settlePushBatch({ replicaStore: ctx.replicaStore, outboxStore: ctx.outboxStore, entries, nowIso })
+          : [];
+      await reconcileSettledBatchProjections(
+        ctx,
+        settled,
+        originalResults,
+        nowIso,
+        searchDeleteDocIds,
+        searchUpsertDocs,
+      );
+      return settled;
+    });
+  } catch (err) {
+    if (err instanceof UnknownSyncEntityTypeError) {
+      await resetAndRebootstrapFromPush(
+        ctx,
+        frozenBatch,
+        `Push settlement encountered unknown entity type "${err.entityType}"; resetting replica`,
+      );
+      return "rebootstrapped";
+    }
+    throw err;
+  }
+
   for (const item of settledItems) {
     await applySettledMutationSideEffects(ctx, item, searchDeleteDocIds, searchUpsertDocs);
   }
@@ -588,25 +897,28 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
       return;
     }
 
-    const meta = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
-    const epochRotatedDuringPush =
-      meta.syncEpoch !== null && pushRes.syncEpoch !== meta.syncEpoch;
-    if (epochRotatedDuringPush) {
+    const rotatedEpochs = await ctx.serializeOutboxOp(async () => {
+      const meta = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
+      const epochRotatedDuringPush =
+        meta.syncEpoch !== null && pushRes.syncEpoch !== meta.syncEpoch;
+      await ctx.replicaStore.putMeta({
+        ...meta,
+        syncEpoch: epochRotatedDuringPush ? meta.syncEpoch : pushRes.syncEpoch,
+        protocolVersion: pushRes.protocolVersion,
+        ...(pushRes.workspaceSchemaVersion !== undefined
+          ? { workspaceSchemaVersion: pushRes.workspaceSchemaVersion }
+          : {}),
+        lastPushAt: ctx.now(),
+      });
+      return epochRotatedDuringPush ? { from: meta.syncEpoch, to: pushRes.syncEpoch } : null;
+    });
+    if (rotatedEpochs) {
       await ctx.recordDiagnostic(
         "warn",
         "push",
-        `Server syncEpoch changed during push (${meta.syncEpoch} -> ${pushRes.syncEpoch}); preserving local epoch so pull phase triggers rebootstrap`,
+        `Server syncEpoch changed during push (${rotatedEpochs.from} -> ${rotatedEpochs.to}); preserving local epoch so pull phase triggers rebootstrap`,
       );
     }
-    await ctx.replicaStore.putMeta({
-      ...meta,
-      syncEpoch: epochRotatedDuringPush ? meta.syncEpoch : pushRes.syncEpoch,
-      protocolVersion: pushRes.protocolVersion,
-      ...(pushRes.workspaceSchemaVersion !== undefined
-        ? { workspaceSchemaVersion: pushRes.workspaceSchemaVersion }
-        : {}),
-      lastPushAt: ctx.now(),
-    });
     await ctx.refreshState();
   }
 

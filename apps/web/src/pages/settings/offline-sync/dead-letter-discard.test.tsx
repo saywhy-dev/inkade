@@ -3,7 +3,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { asDocumentId } from "@inkade/core";
 import {
   SyncEngineOperationError,
+  type BlockedMutationDetail,
+  type DeadLetterExportPayload,
   type DeadLetterRecord,
+  type DiscardBlockedMutationOptions,
   type DiscardDeadLetterOptions,
   type DiscardMutationPreview,
 } from "@inkade/sync-engine";
@@ -12,6 +15,7 @@ import type { OfflineSyncControlProps } from "../../../features/sync/index.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, WEB_TEST_ISO } from "../../../test-utils/factories.ts";
 import { renderWithApp } from "../../../test-utils/render-with-app.tsx";
+import { SyncBlockedMutationsCard } from "./SyncBlockedMutationsCard.tsx";
 import { SyncDeadLettersCard } from "./SyncDiagnosticsAndDeadLetters.tsx";
 
 const DOC_A = asDocumentId("doc_dl_web_a");
@@ -195,9 +199,7 @@ describe("Web SyncDeadLettersCard discard preview & confirmation", () => {
       expect(dialog.querySelector('[data-testid="dead-letter-action-keep-detached"]')).toBeNull();
 
       const confirmBtn = () =>
-        Array.from(dialog.querySelectorAll("button")).find((btn) =>
-          btn.textContent?.includes("Discard all"),
-        );
+        dialog.querySelector<HTMLButtonElement>('[data-testid="discard-confirm-submit-btn"]');
       await clickEl(confirmBtn()!);
       await waitForDom(() => dialog.textContent?.includes("changed before confirmation") ?? false);
       expect(dialog.textContent).toContain("3");
@@ -286,6 +288,188 @@ describe("Web SyncDeadLettersCard discard preview & confirmation", () => {
         options: {
           dependentAction: "keep_detached",
           expectedAffectedIds: ["dl_web_1", "m_child_1"],
+        },
+      });
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  test("R1 disables verbatim retry for PAYLOAD_TOO_LARGE, exports redacted JSON, and recovers blocked mutations with preview stale guard", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const oversizedDl: DeadLetterRecord = {
+      ...DEAD_LETTER,
+      mutationId: "dl_web_over",
+      errorCode: "PAYLOAD_TOO_LARGE",
+      errorMessage: "Exceeds sync payload limit",
+      retryable: false,
+    };
+    const exportedPayload: DeadLetterExportPayload = {
+      schemaVersion: 1,
+      exportedAt: WEB_TEST_ISO,
+      mutationId: "dl_web_over",
+      groupId: null,
+      partitionKey: `doc:${DOC_A}`,
+      errorCode: "PAYLOAD_TOO_LARGE",
+      errorMessage: "Bearer [REDACTED]",
+      failedAt: WEB_TEST_ISO,
+      retryable: false,
+      dependsOn: [],
+      derivedFromMutationId: null,
+      op: oversizedDl.op,
+    };
+    const blockedDirect: BlockedMutationDetail = {
+      mutation: {
+        mutationId: "blk_web_direct",
+        clientId: "cli_web",
+        clientSeq: 2,
+        partitionKey: `doc:${DOC_A}`,
+        dependsOn: [],
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: DOC_A,
+          patch: { title: "Direct retry" },
+        },
+        status: "blocked_by_dependency",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+      },
+      deadLetterBlockerIds: [],
+      conflictBlockerIds: [],
+      canRetryDirectly: true,
+      allowedActions: ["retry", "discard"],
+    };
+    const blockedByDl: BlockedMutationDetail = {
+      mutation: {
+        ...blockedDirect.mutation,
+        mutationId: "blk_web_dep",
+        clientSeq: 3,
+        dependsOn: ["dl_web_over"],
+      },
+      deadLetterBlockerIds: ["dl_web_over"],
+      conflictBlockerIds: [],
+      canRetryDirectly: false,
+      allowedActions: ["discard"],
+    };
+
+    const exportedIds: string[] = [];
+    const retriedBlockedIds: string[] = [];
+    const discardBlockedCalls: Array<{ id: string; options?: DiscardBlockedMutationOptions | undefined }> = [];
+    let blockedDiscardAttempt = 0;
+
+    const initialBlockedPreview = makePreview({
+      kind: "blocked_mutation",
+      targetMutationId: "blk_web_dep",
+      hasDependents: true,
+      isAtomicGroup: false,
+      affectedMutationIds: ["blk_web_dep", "blk_web_child"],
+      totalCount: 2,
+      sameGroupCount: 0,
+      transitiveDependentCount: 1,
+      allowedDependentActions: ["drop", "keep_detached"],
+    });
+    const refreshedBlockedPreview = makePreview({
+      ...initialBlockedPreview,
+      affectedMutationIds: ["blk_web_dep", "blk_web_child", "blk_web_leaf"],
+      totalCount: 3,
+      transitiveDependentCount: 2,
+    });
+
+    const syncProps: OfflineSyncControlProps = {
+      deadLetters: [oversizedDl],
+      blockedMutations: [blockedDirect, blockedByDl],
+      onRetryDeadLetter: () => undefined,
+      onExportDeadLetter: (id) => {
+        exportedIds.push(id);
+        return Promise.resolve(exportedPayload);
+      },
+      onRetryBlockedMutation: (id) => {
+        retriedBlockedIds.push(id);
+      },
+      onPreviewDiscardBlockedMutation: () => Promise.resolve(initialBlockedPreview),
+      onDiscardBlockedMutation: (id, options) => {
+        blockedDiscardAttempt += 1;
+        discardBlockedCalls.push({ id, options });
+        if (blockedDiscardAttempt === 1) {
+          return Promise.reject(
+            new SyncEngineOperationError("DISCARD_PREVIEW_STALE", "Preview changed", {
+              latestPreview: refreshedBlockedPreview,
+            }),
+          );
+        }
+        return Promise.resolve();
+      },
+    };
+
+    const app = await renderWithApp(
+      <>
+        <SyncDeadLettersCard deadLetters={[oversizedDl]} syncProps={syncProps} />
+        <SyncBlockedMutationsCard blockedMutations={[blockedDirect, blockedByDl]} syncProps={syncProps} />
+      </>,
+      { client: createMockClient(), container: harness.container },
+    );
+    try {
+      const retryBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="dead-letter-retry-btn-dl_web_over"]',
+      );
+      expect(retryBtn?.disabled).toBe(true);
+      expect(
+        harness.container.querySelector('[data-testid="dead-letter-oversized-hint-dl_web_over"]'),
+      ).not.toBeNull();
+
+      const exportBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="dead-letter-export-btn-dl_web_over"]',
+      );
+      expect(exportBtn).not.toBeNull();
+      await clickEl(exportBtn!);
+      await waitForDom(() =>
+        Boolean(harness!.container.querySelector('[data-testid="dead-letter-export-preview"]')),
+      );
+      expect(exportedIds).toEqual(["dl_web_over"]);
+      expect(
+        harness.container.querySelector('[data-testid="dead-letter-export-preview"]')?.textContent,
+      ).toContain("Bearer [REDACTED]");
+
+      // Blocked list shows both rows; only canRetryDirectly gets retry button
+      expect(
+        harness.container.querySelector('[data-testid="blocked-mutation-retry-blk_web_direct"]'),
+      ).not.toBeNull();
+      expect(
+        harness.container.querySelector('[data-testid="blocked-mutation-retry-blk_web_dep"]'),
+      ).toBeNull();
+      expect(
+        harness.container.querySelector('[data-testid="blocked-mutation-row-blk_web_dep"]')?.textContent,
+      ).toContain("dl_web_over");
+
+      await clickEl(
+        harness.container.querySelector('[data-testid="blocked-mutation-retry-blk_web_direct"]')!,
+      );
+      await waitForDom(() => retriedBlockedIds.length === 1);
+      expect(retriedBlockedIds).toEqual(["blk_web_direct"]);
+
+      await clickEl(
+        harness.container.querySelector('[data-testid="blocked-mutation-discard-blk_web_dep"]')!,
+      );
+      await waitForDom(() =>
+        Boolean(harness!.document.querySelector('[data-testid="sync-dead-letter-discard-confirm"]')),
+      );
+      const dialog = harness.document.querySelector('[data-testid="sync-dead-letter-discard-confirm"]')!;
+      expect(dialog.textContent).toContain("2");
+      const confirmBtn = () =>
+        dialog.querySelector<HTMLButtonElement>('[data-testid="discard-confirm-submit-btn"]');
+      await clickEl(confirmBtn()!);
+      await waitForDom(() => dialog.textContent?.includes("changed before confirmation") ?? false);
+      expect(dialog.textContent).toContain("3");
+      await clickEl(confirmBtn()!);
+      await waitForDom(() => discardBlockedCalls.length === 2);
+      expect(discardBlockedCalls[1]).toEqual({
+        id: "blk_web_dep",
+        options: {
+          dependentAction: "drop",
+          expectedAffectedIds: ["blk_web_dep", "blk_web_child", "blk_web_leaf"],
         },
       });
     } finally {

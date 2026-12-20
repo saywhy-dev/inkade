@@ -72,33 +72,13 @@ export class UnknownSyncEntityTypeError extends Error {
   }
 }
 
-export function isCustomObjectUpsertOp(op: SyncMutationOp): op is CustomObjectUpsertOp {
-  return op.op === "object.upsert" && isCustomEntityType(op.entityType);
-}
-
-export function isCustomObjectPatchOp(op: SyncMutationOp): op is CustomObjectPatchOp {
-  return op.op === "object.patch" && isCustomEntityType(op.entityType);
-}
-
-export function isCustomObjectLifecycleOp(op: SyncMutationOp): op is CustomObjectLifecycleOp {
-  return op.op === "object.lifecycle" && isCustomEntityType(op.entityType);
-}
-
-export function getSyncOpEntityId(op: SyncMutationOp): string {
-  return op.op === "prose.patch" ? op.documentId : op.entityId;
-}
-
-export function createDiagnosticId(): string {
-  return `diag_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
-}
-
-export function createDefaultClientId(): string {
-  return `cli_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
-}
-
-export function createResolutionMutationId(): string {
-  return `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
-}
+export function isCustomObjectUpsertOp(op: SyncMutationOp): op is CustomObjectUpsertOp { return op.op === "object.upsert" && isCustomEntityType(op.entityType); }
+export function isCustomObjectPatchOp(op: SyncMutationOp): op is CustomObjectPatchOp { return op.op === "object.patch" && isCustomEntityType(op.entityType); }
+export function isCustomObjectLifecycleOp(op: SyncMutationOp): op is CustomObjectLifecycleOp { return op.op === "object.lifecycle" && isCustomEntityType(op.entityType); }
+export function getSyncOpEntityId(op: SyncMutationOp): string { return op.op === "prose.patch" ? op.documentId : op.entityId; }
+export function createDiagnosticId(): string { return `diag_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`; }
+export function createDefaultClientId(): string { return `cli_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`; }
+export function createResolutionMutationId(): string { return `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`; }
 
 export function extractErrorStatus(err: unknown): number | null {
   if (!err || typeof err !== "object") return null;
@@ -118,23 +98,13 @@ export function extractErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function isTokenRevokedError(err: unknown): boolean {
-  return extractErrorCode(err) === "TOKEN_REVOKED";
-}
-
+export function isTokenRevokedError(err: unknown): boolean { return extractErrorCode(err) === "TOKEN_REVOKED"; }
 export function isSessionExpiredError(err: unknown): boolean {
   const code = extractErrorCode(err);
-  if (code === "TOKEN_REVOKED") return false;
-  return code === "SESSION_EXPIRED" || extractErrorStatus(err) === 401;
+  return code !== "TOKEN_REVOKED" && (code === "SESSION_EXPIRED" || extractErrorStatus(err) === 401);
 }
-
-export function isPayloadTooLargeError(err: unknown): boolean {
-  return extractErrorStatus(err) === 413 || extractErrorCode(err) === "PAYLOAD_TOO_LARGE";
-}
-
-export function isValidationBadRequestError(err: unknown): boolean {
-  return extractErrorStatus(err) === 400 || extractErrorCode(err) === "VALIDATION_ERROR";
-}
+export function isPayloadTooLargeError(err: unknown): boolean { return extractErrorStatus(err) === 413 || extractErrorCode(err) === "PAYLOAD_TOO_LARGE"; }
+export function isValidationBadRequestError(err: unknown): boolean { return extractErrorStatus(err) === 400 || extractErrorCode(err) === "VALIDATION_ERROR"; }
 
 export function isProtocolVersionMismatchError(err: unknown): boolean {
   if (extractErrorCode(err) === PROTOCOL_VERSION_MISMATCH) return true;
@@ -203,23 +173,17 @@ export async function blockEngineForProtocolVersionMismatch(
     totalIncompatibleConflicts: 0,
     totalUncommittedDrafts: 0,
     totalPendingBlobs: 0,
-    namespaces: [
-      {
-        namespace: ctx.namespace,
-        active: true,
-        detectedProtocolVersion: detected,
-        incompatibleMutationCount: 0,
-        incompatibleConflictCount: 0,
-        uncommittedDraftCount: 0,
-        pendingBlobCount: 0,
-        blockedReasons: [reason],
-      },
-    ],
-    recoveryActions: [
-      "sync_with_legacy_client",
-      "export_escape_bundle",
-      "confirm_discard_and_reset_replica",
-    ],
+    namespaces: [{
+      namespace: ctx.namespace,
+      active: true,
+      detectedProtocolVersion: detected,
+      incompatibleMutationCount: 0,
+      incompatibleConflictCount: 0,
+      uncommittedDraftCount: 0,
+      pendingBlobCount: 0,
+      blockedReasons: [reason],
+    }],
+    recoveryActions: ["sync_with_legacy_client", "export_escape_bundle", "confirm_discard_and_reset_replica"],
     needsDisposableReplicaReset: false,
   };
   ctx.state.protocolMismatchBlocked = true;
@@ -250,38 +214,15 @@ export function computePushBackoffMs(retryCount: number): number {
   return Math.min(MAX_RETRY_BACKOFF_MS, 1_000 * 2 ** exponent);
 }
 
-export function buildSearchDocInputFromRecord(
-  data: Record<string, unknown>,
-): SyncSearchDocInput | null {
-  if (typeof data.id !== "string" || typeof data.spaceId !== "string") {
-    return null;
-  }
-  if (data.visibility === "system_hidden") {
-    return null;
-  }
-  if (typeof data.trashedAt === "string" && data.trashedAt.length > 0) {
-    return null;
-  }
+export function buildSearchDocInputFromRecord(data: Record<string, unknown>): SyncSearchDocInput | null {
+  if (typeof data.id !== "string" || typeof data.spaceId !== "string" || data.visibility === "system_hidden") return null;
+  if (typeof data.trashedAt === "string" && data.trashedAt.length > 0) return null;
   const title = typeof data.title === "string" ? data.title : "";
   const contentMarkdown = typeof data.contentMarkdown === "string" ? data.contentMarkdown : "";
-  const contentText =
-    typeof data.contentText === "string"
-      ? data.contentText
-      : markdownToPlainText(contentMarkdown);
-  const tags = Array.isArray(data.tags)
-    ? data.tags.filter((t): t is string => typeof t === "string")
-    : [];
-  const updatedAt =
-    typeof data.updatedAt === "string" ? data.updatedAt : new Date().toISOString();
-
-  return {
-    id: asDocumentId(data.id),
-    spaceId: asSpaceId(data.spaceId),
-    title,
-    contentText,
-    tags,
-    updatedAt,
-  };
+  const contentText = typeof data.contentText === "string" ? data.contentText : markdownToPlainText(contentMarkdown);
+  const tags = Array.isArray(data.tags) ? data.tags.filter((t): t is string => typeof t === "string") : [];
+  const updatedAt = typeof data.updatedAt === "string" ? data.updatedAt : new Date().toISOString();
+  return { id: asDocumentId(data.id), spaceId: asSpaceId(data.spaceId), title, contentText, tags, updatedAt };
 }
 
 export function extractBucketDrift(

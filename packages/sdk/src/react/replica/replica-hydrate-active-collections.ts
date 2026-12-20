@@ -17,11 +17,14 @@ import {
 } from "./replica-cache-sync.ts";
 import { readReplicaProjectsWithTaskStats } from "./replica-project-stats.ts";
 import {
+  readReplicaProjectMilestones,
   readReplicaPropertySchemas,
   readReplicaSavedViews,
   readReplicaSpaces,
   readReplicaTemplates,
   readReplicaWorkflowStates,
+  type ReadReplicaPropertySchemasParams,
+  type ReadReplicaWorkflowStatesParams,
 } from "./replica-readers.ts";
 import { readReplicaWorkspaceSummary } from "./replica-summary.ts";
 import type { ResolvedDirtyDelta } from "./synced-entity-registry.ts";
@@ -33,6 +36,8 @@ export interface ActiveDeltaTargets {
   readonly dailyEntries: readonly { readonly queryKey: readonly unknown[]; readonly date: string }[];
   readonly spaceQueries: readonly Query[];
   readonly projectQueries: readonly Query[];
+  readonly projectMilestoneQueries: readonly Query[];
+  readonly workflowStateQueries: readonly Query[];
   readonly commentQueries: readonly Query[];
 }
 
@@ -60,6 +65,8 @@ export function collectActiveDeltaTargets(activeQueries: readonly Query[]): Acti
   const dailyEntries: { readonly queryKey: readonly unknown[]; readonly date: string }[] = [];
   const spaceQueries: Query[] = [];
   const projectQueries: Query[] = [];
+  const projectMilestoneQueries: Query[] = [];
+  const workflowStateQueries: Query[] = [];
   const commentQueries: Query[] = [];
 
   for (const q of activeQueries) {
@@ -76,6 +83,10 @@ export function collectActiveDeltaTargets(activeQueries: readonly Query[]): Acti
       spaceQueries.push(q);
     } else if (token === "project" || token === "projects") {
       projectQueries.push(q);
+    } else if (token === "project-milestones") {
+      projectMilestoneQueries.push(q);
+    } else if (token === "workflow-state") {
+      workflowStateQueries.push(q);
     } else if (
       token === "entity-comment" ||
       token === "entity-comment-threads" ||
@@ -92,6 +103,8 @@ export function collectActiveDeltaTargets(activeQueries: readonly Query[]): Acti
     dailyEntries,
     spaceQueries,
     projectQueries,
+    projectMilestoneQueries,
+    workflowStateQueries,
     commentQueries,
   };
 }
@@ -114,6 +127,85 @@ function setActiveCollectionSafely<T>(
   }
 }
 
+interface ActiveSpaceProjectContext {
+  readonly queryClient: QueryClient;
+  readonly replicaStore: LocalReplicaStore;
+  readonly targets: ActiveDeltaTargets;
+  readonly dirty: ResolvedDirtyDelta;
+  readonly allowEmpty: boolean;
+  readonly isOffline: boolean;
+  readonly setDataOpts: { readonly updatedAt: number } | undefined;
+}
+
+async function reconcileActiveSpaceQueries(ctx: ActiveSpaceProjectContext): Promise<void> {
+  if (ctx.targets.spaceQueries.length === 0) return;
+  const [activeSpaces, allSpaces] = await Promise.all([
+    readReplicaSpaces(ctx.replicaStore, { includeArchived: false }),
+    readReplicaSpaces(ctx.replicaStore, { includeArchived: true }),
+  ]);
+  const byId = new Map<SpaceId, Space>(allSpaces.map((s) => [s.id, s]));
+  for (const q of ctx.targets.spaceQueries) {
+    const token = getCollectionToken(q.queryKey);
+    if (token === "spaces") {
+      const filter = isPlainRecord(q.queryKey[2]) ? q.queryKey[2] : {};
+      const rows = filter.includeArchived === true ? allSpaces : activeSpaces;
+      if (ctx.allowEmpty || rows.length > 0) {
+        setActiveCollectionSafely(ctx.queryClient, q.queryKey, rows, ctx.isOffline, true, ctx.setDataOpts);
+      }
+    } else if (token === "space" && typeof q.queryKey[2] === "string") {
+      const spaceId = q.queryKey[2] as SpaceId;
+      const found = byId.get(spaceId);
+      if (found) setActiveCollectionSafely(ctx.queryClient, q.queryKey, found, ctx.isOffline, true, ctx.setDataOpts);
+      else if (ctx.dirty.deletedSpaceIds.has(spaceId) || ctx.dirty.reset) {
+        ctx.queryClient.removeQueries({ queryKey: q.queryKey, exact: true });
+      }
+    }
+  }
+}
+
+async function reconcileActiveProjectQueries(ctx: ActiveSpaceProjectContext): Promise<void> {
+  if (ctx.targets.projectQueries.length === 0) return;
+  const projects = await readReplicaProjectsWithTaskStats(ctx.replicaStore);
+  const byId = new Map<ProjectId, ProjectWithTaskStats>(projects.map((p) => [p.id, p]));
+  for (const q of ctx.targets.projectQueries) {
+    const token = getCollectionToken(q.queryKey);
+    if (token === "projects") {
+      if (!ctx.allowEmpty && projects.length === 0) continue;
+      const filter = isPlainRecord(q.queryKey[2]) ? q.queryKey[2] : {};
+      const filtered = projects.filter((p) => {
+        if (typeof filter.spaceId === "string" && p.spaceId !== filter.spaceId) return false;
+        if (typeof filter.status === "string" && p.status !== filter.status) return false;
+        return filter.includeArchived === true || p.archivedAt === null;
+      });
+      setActiveCollectionSafely(ctx.queryClient, q.queryKey, filtered, ctx.isOffline, true, ctx.setDataOpts);
+    } else if (token === "project" && typeof q.queryKey[2] === "string") {
+      const projectId = q.queryKey[2] as ProjectId;
+      const found = byId.get(projectId);
+      if (found) setActiveCollectionSafely(ctx.queryClient, q.queryKey, found, ctx.isOffline, true, ctx.setDataOpts);
+      else if (ctx.dirty.deletedProjectIds.has(projectId) || ctx.dirty.deletedSpaceIds.size > 0 || ctx.dirty.reset) {
+        ctx.queryClient.removeQueries({ queryKey: q.queryKey, exact: true });
+      }
+    }
+  }
+}
+
+async function reconcileActiveMilestoneQueries(ctx: ActiveSpaceProjectContext): Promise<void> {
+  if (ctx.targets.projectMilestoneQueries.length === 0) return;
+  const allowEmptyMilestones = ctx.allowEmpty || ctx.dirty.deletedIdsByType.has("project_milestone");
+  for (const q of ctx.targets.projectMilestoneQueries) {
+    if (typeof q.queryKey[2] !== "string") continue;
+    const projectId = q.queryKey[2] as ProjectId;
+    if (ctx.dirty.deletedProjectIds.has(projectId) || ctx.dirty.deletedSpaceIds.size > 0 || ctx.dirty.reset) {
+      ctx.queryClient.removeQueries({ queryKey: q.queryKey, exact: true });
+      continue;
+    }
+    const milestones = await readReplicaProjectMilestones(ctx.replicaStore, projectId);
+    if (allowEmptyMilestones || milestones.length > 0) {
+      setActiveCollectionSafely(ctx.queryClient, q.queryKey, milestones, ctx.isOffline, true, ctx.setDataOpts);
+    }
+  }
+}
+
 export async function reconcileActiveSpacesAndProjects(params: {
   readonly queryClient: QueryClient;
   readonly replicaStore: LocalReplicaStore;
@@ -123,68 +215,22 @@ export async function reconcileActiveSpacesAndProjects(params: {
   readonly isOffline: boolean;
   readonly setDataOpts: { readonly updatedAt: number } | undefined;
 }): Promise<void> {
-  const { queryClient, replicaStore, targets, dirty, hasBootstrap, isOffline, setDataOpts } = params;
-  const allowEmpty =
-    hasBootstrap || dirty.reset || dirty.deletedSpaceIds.size > 0 || dirty.deletedProjectIds.size > 0;
-
-  if (targets.spaceQueries.length > 0) {
-    const [activeSpaces, allSpaces] = await Promise.all([
-      readReplicaSpaces(replicaStore, { includeArchived: false }),
-      readReplicaSpaces(replicaStore, { includeArchived: true }),
-    ]);
-    const byId = new Map<SpaceId, Space>(allSpaces.map((s) => [s.id, s]));
-    for (const q of targets.spaceQueries) {
-      const token = getCollectionToken(q.queryKey);
-      if (token === "spaces") {
-        const filter = isPlainRecord(q.queryKey[2]) ? q.queryKey[2] : {};
-        const includeArchived = filter.includeArchived === true;
-        const rows = includeArchived ? allSpaces : activeSpaces;
-        if (allowEmpty || rows.length > 0) {
-          setActiveCollectionSafely(queryClient, q.queryKey, rows, isOffline, true, setDataOpts);
-        }
-      } else if (token === "space" && typeof q.queryKey[2] === "string") {
-        const spaceId = q.queryKey[2] as SpaceId;
-        const found = byId.get(spaceId);
-        if (found) {
-          setActiveCollectionSafely(queryClient, q.queryKey, found, isOffline, true, setDataOpts);
-        } else if (dirty.deletedSpaceIds.has(spaceId) || dirty.reset) {
-          queryClient.removeQueries({ queryKey: q.queryKey, exact: true });
-        }
-      }
-    }
-  }
-
-  if (targets.projectQueries.length > 0) {
-    const projects = await readReplicaProjectsWithTaskStats(replicaStore);
-    const byId = new Map<ProjectId, ProjectWithTaskStats>(projects.map((p) => [p.id, p]));
-    for (const q of targets.projectQueries) {
-      const token = getCollectionToken(q.queryKey);
-      if (token === "projects") {
-        if (allowEmpty || projects.length > 0) {
-          const filter = isPlainRecord(q.queryKey[2]) ? q.queryKey[2] : {};
-          const filtered = projects.filter((p) => {
-            if (typeof filter.spaceId === "string" && p.spaceId !== filter.spaceId) return false;
-            if (typeof filter.status === "string" && p.status !== filter.status) return false;
-            if (filter.includeArchived !== true && p.archivedAt !== null) return false;
-            return true;
-          });
-          setActiveCollectionSafely(queryClient, q.queryKey, filtered, isOffline, true, setDataOpts);
-        }
-      } else if (token === "project" && typeof q.queryKey[2] === "string") {
-        const projectId = q.queryKey[2] as ProjectId;
-        const found = byId.get(projectId);
-        if (found) {
-          setActiveCollectionSafely(queryClient, q.queryKey, found, isOffline, true, setDataOpts);
-        } else if (
-          dirty.deletedProjectIds.has(projectId) ||
-          dirty.deletedSpaceIds.size > 0 ||
-          dirty.reset
-        ) {
-          queryClient.removeQueries({ queryKey: q.queryKey, exact: true });
-        }
-      }
-    }
-  }
+  const ctx: ActiveSpaceProjectContext = {
+    queryClient: params.queryClient,
+    replicaStore: params.replicaStore,
+    targets: params.targets,
+    dirty: params.dirty,
+    allowEmpty:
+      params.hasBootstrap ||
+      params.dirty.reset ||
+      params.dirty.deletedSpaceIds.size > 0 ||
+      params.dirty.deletedProjectIds.size > 0,
+    isOffline: params.isOffline,
+    setDataOpts: params.setDataOpts,
+  };
+  await reconcileActiveSpaceQueries(ctx);
+  await reconcileActiveProjectQueries(ctx);
+  await reconcileActiveMilestoneQueries(ctx);
 }
 
 export async function reconcileActiveMetadataCollections(params: {
@@ -200,30 +246,57 @@ export async function reconcileActiveMetadataCollections(params: {
   const allowEmpty = hasBootstrap || dirty.reset || dirty.deletedSpaceIds.size > 0;
 
   if (targets.tokens.has("workflow-states")) {
-    const workflowStates = await readReplicaWorkflowStates(replicaStore);
-    if (allowEmpty || workflowStates.length > 0) {
-      for (const q of queryClient
-        .getQueryCache()
-        .findAll({ queryKey: inkadeQueryKeys.workflowStatesPrefix(), type: "active" })) {
+    const allowEmptyWorkflows = allowEmpty || dirty.deletedIdsByType.has("workflow_state");
+    for (const q of queryClient
+      .getQueryCache()
+      .findAll({ queryKey: inkadeQueryKeys.workflowStatesPrefix(), type: "active" })) {
+      const filter = isPlainRecord(q.queryKey[2])
+        ? (q.queryKey[2] as ReadReplicaWorkflowStatesParams)
+        : {};
+      const workflowStates = await readReplicaWorkflowStates(replicaStore, filter);
+      if (allowEmptyWorkflows || workflowStates.length > 0) {
         setActiveCollectionSafely(queryClient, q.queryKey, workflowStates, isOffline, true, setDataOpts);
       }
     }
   }
 
+  if (targets.workflowStateQueries.length > 0) {
+    const deletedWorkflowIds = dirty.deletedIdsByType.get("workflow_state");
+    for (const q of targets.workflowStateQueries) {
+      if (typeof q.queryKey[2] !== "string") continue;
+      const stateId = q.queryKey[2];
+      const found = await replicaStore.getEntity("workflow_state", stateId);
+      if (found) {
+        setActiveCollectionSafely(queryClient, q.queryKey, found.data, isOffline, true, setDataOpts);
+      } else if (
+        deletedWorkflowIds?.has(stateId) ||
+        dirty.deletedSpaceIds.size > 0 ||
+        dirty.reset
+      ) {
+        queryClient.removeQueries({ queryKey: q.queryKey, exact: true });
+      }
+    }
+  }
+
   if (targets.tokens.has("property-schemas")) {
-    const propertySchemas = await readReplicaPropertySchemas(replicaStore);
-    if (allowEmpty || propertySchemas.length > 0) {
-      for (const q of queryClient
-        .getQueryCache()
-        .findAll({ queryKey: inkadeQueryKeys.propertySchemasPrefix(), type: "active" })) {
+    const allowEmptySchemas = allowEmpty || dirty.deletedIdsByType.has("entity_property_schema");
+    for (const q of queryClient
+      .getQueryCache()
+      .findAll({ queryKey: inkadeQueryKeys.propertySchemasPrefix(), type: "active" })) {
+      const filter = isPlainRecord(q.queryKey[2])
+        ? (q.queryKey[2] as ReadReplicaPropertySchemasParams)
+        : {};
+      const propertySchemas = await readReplicaPropertySchemas(replicaStore, filter);
+      if (allowEmptySchemas || propertySchemas.length > 0) {
         setActiveCollectionSafely(queryClient, q.queryKey, propertySchemas, isOffline, true, setDataOpts);
       }
     }
   }
 
   if (targets.tokens.has("saved-views")) {
+    const allowEmptyViews = allowEmpty || dirty.deletedIdsByType.has("saved_view");
     const savedViews = await readReplicaSavedViews(replicaStore);
-    if (allowEmpty || savedViews.length > 0) {
+    if (allowEmptyViews || savedViews.length > 0) {
       for (const q of queryClient
         .getQueryCache()
         .findAll({ queryKey: inkadeQueryKeys.savedViews(), type: "active" })) {

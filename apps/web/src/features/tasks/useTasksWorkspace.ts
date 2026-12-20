@@ -13,6 +13,7 @@ import {
   type OptionalHistoryRouter,
 } from "../shell/useWorkspaceListReturnRestore.ts";
 import { useTasksBatchAndKeyboard } from "./hooks/useTasksBatchAndKeyboard.ts";
+import { useTaskSyncIssues } from "./hooks/useTaskSyncIssues.ts";
 import { useTaskContextJump, useTasksWorkspaceActions } from "./tasks-workspace-actions.ts";
 import { useTasksWorkspaceData } from "./tasks-workspace-data.ts";
 import { useTasksWorkspaceSelectionState } from "./tasks-workspace-selection.ts";
@@ -42,6 +43,7 @@ export function useTasksWorkspace({
   const todayStr = getTodayDailyDate();
   const tomorrowStr = computeDeferTargetDate(todayStr, "tomorrow");
   const selection = useTasksWorkspaceSelectionState();
+  const taskSyncIssues = useTaskSyncIssues();
   const [focusedCommentId, setFocusedCommentId] = useState<EntityCommentId | null>(
     () => urlState?.commentId ?? null,
   );
@@ -328,7 +330,7 @@ export function useTasksWorkspace({
     priorityPickerTaskId: selection.priorityPickerTaskId, setPriorityPickerTaskId: selection.setPriorityPickerTaskId,
     detailTask: resolvedDetailTask, selectedBatchIds: selection.selectedBatchIds, setSelectedBatchIds: selection.setSelectedBatchIds,
     clearBatchSelection, selectedAllCompleted: batch.selectedAllCompleted, selectedIdsArray: batch.selectedIdsArray,
-    handleToggleBatchSelect: batch.handleToggleBatchSelect, rowRefs: selection.rowRefs,
+    handleToggleBatchSelect: batch.handleToggleBatchSelect, rowRefs: selection.rowRefs, taskSyncIssues,
     ...listModel, filteredTasks: data.filteredTasks, bucketedGroups: data.bucketedGroups, visibleOrderedTasks,
     agendaFilteredTasks: data.agendaFilteredTasks,
     handleJumpToContext, handleOpenDetail: actions.handleOpenDetail, handleCyclePriority: actions.handleCyclePriority,

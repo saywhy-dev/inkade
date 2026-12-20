@@ -11,7 +11,9 @@ import {
   SyncEngineProvider,
   useInkadeWhoami,
   useOptionalSyncEngine,
+  useSyncBlockedMutations,
   useSyncConflicts,
+  useSyncDeadLetterRecovery,
   useSyncDeadLetters,
   useSyncDiagnostics,
   type ActiveEditorRebaseRegistry,
@@ -730,6 +732,8 @@ export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefine
   const webSyncActions = useWebSyncActions();
   const webSyncSnapshot = useWebSyncSnapshot();
   const deadLettersState = useSyncDeadLetters();
+  const blockedState = useSyncBlockedMutations();
+  const recovery = useSyncDeadLetterRecovery();
   const diagnosticsState = useSyncDiagnostics();
   const conflictsState = useSyncConflicts();
 
@@ -745,18 +749,51 @@ export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefine
       state: effectiveState,
       degraded: snapshot.degradedState,
       deadLetters: deadLettersState.deadLetters,
+      blockedMutations: blockedState.blockedMutations,
       diagnostics: diagnosticsState.diagnostics,
       onSyncNow: webSyncActions.triggerSyncNow,
       onRetryStart: webSyncActions.retryStart,
       onVerifyAndRepair: webSyncActions.verifyAndRepairReplica,
       onExportEscapeZip: webSyncActions.exportEscapeZip,
       onRetryDeadLetter: async (mutationId) => {
+        if (recovery.available) {
+          await recovery.retryDeadLetter(mutationId);
+          return;
+        }
         await runtime.engine.retryDeadLetter(mutationId);
       },
+      onExportDeadLetter: (mutationId) =>
+        recovery.available
+          ? recovery.exportDeadLetterPayload(mutationId)
+          : runtime.engine.exportDeadLetterPayload(mutationId),
       onPreviewDiscardDeadLetter: (mutationId) =>
-        runtime.engine.previewDiscardDeadLetter(mutationId),
+        recovery.available
+          ? recovery.previewDiscardDeadLetter(mutationId)
+          : runtime.engine.previewDiscardDeadLetter(mutationId),
       onDiscardDeadLetter: async (mutationId, options) => {
+        if (recovery.available) {
+          await recovery.discardDeadLetter(mutationId, options);
+          return;
+        }
         await runtime.engine.discardDeadLetter(mutationId, options);
+      },
+      onPreviewDiscardBlockedMutation: (mutationId) =>
+        recovery.available
+          ? recovery.previewDiscardBlockedMutation(mutationId)
+          : runtime.engine.previewDiscardBlockedMutation(mutationId),
+      onDiscardBlockedMutation: async (mutationId, options) => {
+        if (recovery.available) {
+          await recovery.discardBlockedMutation(mutationId, options);
+          return;
+        }
+        await runtime.engine.discardBlockedMutation(mutationId, options);
+      },
+      onRetryBlockedMutation: async (mutationId) => {
+        if (recovery.available) {
+          await recovery.retryBlockedMutation(mutationId);
+          return;
+        }
+        await runtime.engine.retryBlockedMutation(mutationId);
       },
       onRebuildReplicaOnly: webSyncActions.rebuildReplicaOnly,
       onRecheckProtocolCompatibility: async () => {
@@ -768,9 +805,11 @@ export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefine
       onExportAllEscapeBundles: webSyncActions.exportEscapeZip,
     };
   }, [
+    blockedState.blockedMutations,
     conflictsState.conflicts.length,
     deadLettersState.deadLetters,
     diagnosticsState.diagnostics,
+    recovery,
     webSyncActions,
     webSyncSnapshot,
   ]);

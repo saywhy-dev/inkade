@@ -59,12 +59,13 @@ export function buildHydratedInfinitePages(
 export function mergeMonotonicOnlineDocumentList(
   existing: readonly DocumentSummary[],
   replicaList: readonly DocumentSummary[],
+  replaceDocumentIds?: ReadonlySet<string>,
 ): readonly DocumentSummary[] | null {
   const replicaById = new Map(replicaList.map((doc) => [doc.id, doc] as const));
   let changed = false;
   const next = existing.map((cached) => {
     const incoming = replicaById.get(cached.id);
-    if (incoming && incoming.version > cached.version) {
+    if (incoming && (incoming.version > cached.version || replaceDocumentIds?.has(cached.id))) {
       changed = true;
       return incoming;
     }

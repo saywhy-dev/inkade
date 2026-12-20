@@ -1,7 +1,12 @@
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeMutation, useInkadeStorageBuckets } from "@inkade/sdk/react";
-import type { DeadLetterRecord, SyncDiagnosticEntry, SyncEngineState } from "@inkade/sync-engine";
+import type {
+  BlockedMutationDetail,
+  DeadLetterRecord,
+  SyncDiagnosticEntry,
+  SyncEngineState,
+} from "@inkade/sync-engine";
 import {
   ConfirmActionDialog,
   SettingsDisclosure,
@@ -30,6 +35,7 @@ import {
 } from "../../lib/desktop-runtime.ts";
 import { getRecentClientErrors } from "../../lib/error-telemetry.ts";
 import type { BucketMeterSegment } from "./BucketMeter.tsx";
+import { SyncBlockedMutationsCard } from "./offline-sync/SyncBlockedMutationsCard.tsx";
 import { SyncDeadLettersCard, SyncDiagnosticsCard } from "./offline-sync/SyncDiagnosticsAndDeadLetters.tsx";
 import { SyncEngineStatusCard } from "./offline-sync/SyncEngineStatusCard.tsx";
 import { useHighlightedSettingId, useSettingsDisclosureAutoExpand } from "./settings-search-context.tsx";
@@ -37,6 +43,7 @@ import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 
 const OFFLINE_SNAPSHOT_QUERY_KEY = ["settings", "offline-storage-snapshot"] as const;
 const EMPTY_DEAD_LETTERS: readonly DeadLetterRecord[] = [];
+const EMPTY_BLOCKED_MUTATIONS: readonly BlockedMutationDetail[] = [];
 const EMPTY_DIAGNOSTICS: readonly SyncDiagnosticEntry[] = [];
 
 const STANDBY_SYNC_STATE: SyncEngineState = {
@@ -226,6 +233,9 @@ export function OfflineSyncSections({
     verifyDone && engineState.online && engineState.lastError === null &&
     engineState.phase !== "paused_session_expired" && engineState.phase !== "revoked";
   const deadLetters = syncProps?.deadLetters ?? EMPTY_DEAD_LETTERS;
+  const blockedMutations = syncProps?.blockedMutations
+    ? syncProps.blockedMutations
+    : EMPTY_BLOCKED_MUTATIONS;
   const latestDiagnostics = useMemo(() => sliceLatestDiagnostics(syncProps?.diagnostics ?? EMPTY_DIAGNOSTICS), [syncProps?.diagnostics]);
   const diagnosticsPlainText = useMemo(() => formatDiagnosticsPlainText(latestDiagnostics), [latestDiagnostics]);
   const usagePercent = snapshot.quota > 0 ? Math.min(100, Math.max(0, Math.round((snapshot.usage / snapshot.quota) * 1000) / 10)) : 0;
@@ -266,6 +276,7 @@ export function OfflineSyncSections({
         verifyPending={verifyMutation.isPending}
       />
       <SyncDeadLettersCard conflictCount={engineState.conflictCount} deadLetters={deadLetters} syncProps={syncProps} />
+      <SyncBlockedMutationsCard blockedMutations={blockedMutations} syncProps={syncProps} />
       {afterPrimaryGroup}
       <OfflineTechDiagnosticsDisclosure
         diagnosticsPlainText={diagnosticsPlainText}

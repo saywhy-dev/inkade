@@ -8,7 +8,15 @@ import {
 import type { DeadLetterRecord, OutboxMutationRecord } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import { projectDocumentMarkdownToReplicaAndSearch } from "./conflict-resolution-helpers.ts";
-import { getSyncOpEntityId, SyncEngineOperationError } from "./engine-helpers.ts";
+import {
+  getSyncOpEntityId,
+  SyncEngineOperationError,
+} from "./engine-helpers.ts";
+import {
+  collectAffectedEntityRefsForOp,
+  reconcileEntityProjectionsFromBaselines,
+  type EntityTargetRef,
+} from "./engine-baselines.ts";
 import type {
   BlockedMutationDetail,
   DeadLetterExportPayload,
@@ -74,25 +82,42 @@ async function pruneDiscardedOptimisticEntity(
   return nonDailyPrune.pruned;
 }
 
-async function scheduleChecksumRepairForDiscardedMutations(
+async function scheduleChecksumRepairForDiscardedMutationsInLane(
   ctx: EngineRuntimeContext,
   ops: readonly SyncMutationOp[],
-): Promise<void> {
+): Promise<boolean> {
+  const targetRefs: EntityTargetRef[] = [];
+  for (const op of ops) {
+    targetRefs.push(...collectAffectedEntityRefsForOp(op));
+  }
+  const recon = await reconcileEntityProjectionsFromBaselines(ctx, targetRefs, {
+    nowIso: ctx.nowIso(),
+  });
+  if (ctx.searchIndex) {
+    if (recon.searchDeleteDocIds.length > 0) {
+      await ctx.searchIndex.removeDocuments([...new Set(recon.searchDeleteDocIds)]);
+    }
+    if (recon.searchUpsertDocs.length > 0) {
+      await ctx.searchIndex.upsertDocuments([...recon.searchUpsertDocs]);
+    }
+  }
   let needsChecksumRepair = false;
   for (const op of ops) {
+    const refs = collectAffectedEntityRefsForOp(op);
+    if (!refs.some((r) => recon.unbaselinedKeys.has(`${r.entityType}:${r.entityId}`))) {
+      continue;
+    }
     const pruned = await pruneDiscardedOptimisticEntity(ctx, op);
     if (!pruned) {
       needsChecksumRepair = true;
     }
   }
-  if (!needsChecksumRepair) return;
+  if (!needsChecksumRepair) return false;
   const meta = await ctx.replicaStore.getMeta();
   if (meta && meta.lastChecksumAt !== null) {
     await ctx.replicaStore.putMeta({ ...meta, lastChecksumAt: null });
   }
-  if (ctx.state.started && ctx.state.online && ctx.state.isLeader && ctx.canHitNetwork()) {
-    ctx.schedulePushOrPoke();
-  }
+  return true;
 }
 
 async function stripDeletedMutationRefsInTx(
@@ -609,12 +634,24 @@ export async function discardDeadLetter(
         }
       }
     });
-    return { target, discardedOps, discardedIdentities };
+    const needsChecksumRepair = await scheduleChecksumRepairForDiscardedMutationsInLane(
+      ctx,
+      discardedOps,
+    );
+    return { target, discardedOps, discardedIdentities, needsChecksumRepair };
   });
 
   let discardedIdentities: readonly DiscardedMutationIdentity[] = [];
   if (discardedOutcome) {
-    await scheduleChecksumRepairForDiscardedMutations(ctx, discardedOutcome.discardedOps);
+    if (
+      discardedOutcome.needsChecksumRepair &&
+      ctx.state.started &&
+      ctx.state.online &&
+      ctx.state.isLeader &&
+      ctx.canHitNetwork()
+    ) {
+      ctx.schedulePushOrPoke();
+    }
     discardedIdentities = discardedOutcome.discardedIdentities;
   }
   await ctx.refreshState();
@@ -762,7 +799,7 @@ export async function discardBlockedMutation(
   const discarded = await ctx.serializeOutboxOp(async () => {
     const deadLetters = await ctx.outboxStore.listDeadLetters();
     const nowIso = ctx.nowIso();
-    return ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+    const txRes = await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const target = all.find((m) => m.mutationId === mutationId);
       if (!target || target.status !== "blocked_by_dependency") {
@@ -819,10 +856,24 @@ export async function discardBlockedMutation(
       }
       return { target, discardedOps, discardedIdentities };
     });
+    if (!txRes) return null;
+    const needsChecksumRepair = await scheduleChecksumRepairForDiscardedMutationsInLane(
+      ctx,
+      txRes.discardedOps,
+    );
+    return { ...txRes, needsChecksumRepair };
   });
   let discardedIdentities: readonly DiscardedMutationIdentity[] = [];
   if (discarded) {
-    await scheduleChecksumRepairForDiscardedMutations(ctx, discarded.discardedOps);
+    if (
+      discarded.needsChecksumRepair &&
+      ctx.state.started &&
+      ctx.state.online &&
+      ctx.state.isLeader &&
+      ctx.canHitNetwork()
+    ) {
+      ctx.schedulePushOrPoke();
+    }
     await ctx.recordDiagnostic(
       "info",
       "push",

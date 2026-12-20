@@ -8,10 +8,12 @@ import { verifyBackupImport } from "./release-probes/backup-import.ts";
 import { verifyContentLimit } from "./release-probes/content-limit.ts";
 import { observe } from "./release-probes/helpers.ts";
 import { verifyOutlineLiveness } from "./release-probes/outline-liveness.ts";
+import { verifyProjectionParityR3 } from "./release-probes/projection-parity.ts";
 import { verifyFtsAndOutlineParityR7, verifySearchFreeze16 } from "./release-probes/search-fts.ts";
 import { verifyDocOverwrite, verifyTrashLifecycleR4 } from "./release-probes/session-trash.ts";
 import { verifyStaging, verifyStagingLifecycle } from "./release-probes/staging.ts";
 import { verifyTrash } from "./release-probes/trash.ts";
+import { verifyRecoveryR1, verifyWorkPlanning120 } from "./release-probes/work-planning-recovery.ts";
 import { verifyWriteLimits } from "./release-probes/write-limits.ts";
 
 async function run(dir: string) {
@@ -34,6 +36,7 @@ async function run(dir: string) {
         "server-sync-v3-3": await observe(() => verifyStaging(owner, baseUrl)),
         R5: await observe(() => verifyStagingLifecycle(owner, baseUrl, instance.services.syncBlobStore, dir)),
         R2: await observe(() => verifyOutlineLiveness(owner)),
+        R3: await observe(() => verifyProjectionParityR3(owner, dir)),
         "web-capture-docs-1": await observe(() => verifyTrash(owner)),
         "web-capture-docs-2": await observe(() => verifyDocOverwrite(owner)),
         "server-api-scope-3": await observe(() => verifyAttachment(owner, baseUrl)),
@@ -49,6 +52,8 @@ async function run(dir: string) {
         ),
         "server-api-scope-5": await observe(() => verifySearchFreeze16(dir)),
         R7: await observe(() => verifyFtsAndOutlineParityR7(instance, owner)),
+        "web-work-planning-1": await observe(() => verifyWorkPlanning120(owner)),
+        R1: await observe(() => verifyRecoveryR1(owner)),
       };
       writeFileSync(join(dir, "observations.json"), JSON.stringify(results), { flag: "wx" });
     } finally {
@@ -60,7 +65,7 @@ async function run(dir: string) {
 }
 
 if (import.meta.main) {
-  const timer = setTimeout(() => process.exit(124), 120_000);
+  const timer = setTimeout(() => process.exit(124), 150_000);
   let code = 0;
   try {
     const dir = process.argv[2];

@@ -278,6 +278,7 @@ export function createEngineContext(
         ...(detail !== undefined ? { detail } : {}),
       }),
     refreshState: callbacks.refreshState,
+    notifyReplicaDelta: callbacks.onReplicaDelta,
     onAppliedMutationObservation: callbacks.onAppliedMutationObservation,
     emitLocalProjection: async (event) => {
       if (options.onLocalProjection) {

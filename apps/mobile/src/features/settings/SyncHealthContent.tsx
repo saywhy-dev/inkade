@@ -23,6 +23,7 @@ import {
 } from "../../api/client.ts";
 import { exportMobileProtocolMismatchEscapeArchive } from "../../api/mobile-session-adapter.ts";
 import { useDeadLetterController } from "../../api/useDeadLetterController.ts";
+import { BlockedMutationsSection } from "../../components/BlockedMutationsSection.tsx";
 import {
   DeadLetterDiscardPreviewSheet,
   DeadLetterQueueSection,
@@ -63,9 +64,13 @@ export function SyncHealthContent(): React.ReactElement {
   const mismatch = useSyncProtocolMismatch();
   const { conflicts } = useSyncConflicts();
   const { deadLetters } = useSyncDeadLetters();
+  const blockedMutationCount = syncState?.blockedCount ?? 0;
+  const engineRefreshKey = `${syncState?.phase ?? "idle"}:${syncState?.conflictCount ?? 0}:${syncState?.pendingCount ?? pendingMutationCount}:${syncState?.lastSyncAt ?? ""}`;
   const deadLetterController = useDeadLetterController(
     pendingMutationCount,
     deadLetterMutationCount,
+    blockedMutationCount,
+    engineRefreshKey,
   );
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [recheckingProtocol, setRecheckingProtocol] = useState(false);
@@ -303,9 +308,12 @@ export function SyncHealthContent(): React.ReactElement {
         {deadLetterController.items.length > 0 ? (
           <DeadLetterQueueSection
             busyIds={deadLetterController.busyIds}
+            exportedPayload={deadLetterController.exportedPayload}
             items={deadLetterController.items}
+            onClearExportedPayload={deadLetterController.clearExportedPayload}
             onCopyMarkdown={(item) => void deadLetterController.copyMarkdown(item)}
             onDiscard={(id) => void deadLetterController.requestDiscard(id)}
+            onExportJson={(id) => void deadLetterController.exportPayload(id)}
             onRetry={(id) => void deadLetterController.retry(id)}
           />
         ) : (
@@ -320,6 +328,21 @@ export function SyncHealthContent(): React.ReactElement {
           </MobileCard>
         )}
       </View>
+
+      {deadLetterController.blockedItems.length > 0 ? (
+        <View style={styles.section}>
+          <MobileSectionHeader
+            tone="eyebrow"
+            title={t("sync.settingsBlockedTitle", { count: deadLetterController.blockedItems.length })}
+          />
+          <BlockedMutationsSection
+            busyIds={deadLetterController.busyIds}
+            items={deadLetterController.blockedItems}
+            onDiscard={(id) => void deadLetterController.requestDiscardBlocked(id)}
+            onRetry={(id) => void deadLetterController.retryBlocked(id)}
+          />
+        </View>
+      ) : null}
 
       <View style={styles.section}>
         <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.protocolRecoverySection")} />

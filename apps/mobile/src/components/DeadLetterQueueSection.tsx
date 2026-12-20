@@ -1,29 +1,39 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { DeadLetterRecord, DiscardDependentAction } from "@inkade/sync-engine";
 import { CopyIcon } from "@solar-icons/react-native/linear/copy";
+import { DownloadMinimalisticIcon } from "@solar-icons/react-native/linear/download-minimalistic";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { formatDeadLetterItemViewModel } from "../lib/view-models.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
-import type { DeadLetterDiscardPreviewState } from "../api/useDeadLetterController.ts";
+import type {
+  DeadLetterDiscardPreviewState,
+  ExportedMobileDeadLetterState,
+} from "../api/useDeadLetterController.ts";
 import { HoldConfirmButton } from "./HoldConfirmButton.tsx";
 import { MobileBottomSheet, MobileButton, MobileSegmentedControl } from "./native/index.ts";
 
 export interface DeadLetterQueueSectionProps {
   readonly items: readonly DeadLetterRecord[];
   readonly busyIds: ReadonlySet<string>;
+  readonly exportedPayload?: ExportedMobileDeadLetterState | null | undefined;
   readonly onRetry: (id: string) => void;
   readonly onCopyMarkdown: (item: DeadLetterRecord) => void;
+  readonly onExportJson?: ((id: string) => void) | undefined;
+  readonly onClearExportedPayload?: (() => void) | undefined;
   readonly onDiscard: (id: string) => void;
 }
 
 export function DeadLetterQueueSection({
   items,
   busyIds,
+  exportedPayload,
   onRetry,
   onCopyMarkdown,
+  onExportJson,
+  onClearExportedPayload,
   onDiscard,
 }: DeadLetterQueueSectionProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
@@ -38,6 +48,7 @@ export function DeadLetterQueueSection({
       {items.map((item) => {
         const vm = formatDeadLetterItemViewModel(item, t("common.unknownError"));
         const isBusy = busyIds.has(vm.id);
+        const isOversized = item.errorCode === "PAYLOAD_TOO_LARGE";
 
         return (
           <View
@@ -55,22 +66,43 @@ export function DeadLetterQueueSection({
                 {vm.title}
               </Text>
               <Text style={[styles.itemKind, { color: theme.colors.mutedForeground }]}>
-                {vm.kind}
+                {isOversized ? t("sync.settingsDeadLetterOversizedBadge") : vm.kind}
               </Text>
             </View>
             <Text numberOfLines={2} style={[styles.itemError, { color: theme.colors.destructive }]}>
               {vm.errorText}
             </Text>
+            {isOversized ? (
+              <Text
+                testID={`mobile-dead-letter-oversized-${vm.id}`}
+                style={[styles.oversizedHint, { color: theme.colors.warning }]}
+              >
+                {t("sync.settingsDeadLetterOversizedHint")}
+              </Text>
+            ) : null}
             <View style={styles.actionsRow}>
               <MobileButton
+                testID={`mobile-dead-letter-retry-${vm.id}`}
                 size="sm"
                 variant="secondary"
-                disabled={isBusy}
+                disabled={isBusy || isOversized}
                 icon={<RefreshIcon size={13} color={theme.colors.actionTint} />}
                 label={t("common.retry")}
                 onPress={() => onRetry(vm.id)}
                 style={styles.actionBtn}
               />
+              {onExportJson ? (
+                <MobileButton
+                  testID={`mobile-dead-letter-export-${vm.id}`}
+                  size="sm"
+                  variant="secondary"
+                  disabled={isBusy}
+                  icon={<DownloadMinimalisticIcon size={13} color={theme.colors.foreground} />}
+                  label={t("mobile.offline.exportJsonBtn")}
+                  onPress={() => onExportJson(vm.id)}
+                  style={styles.actionBtn}
+                />
+              ) : null}
               <MobileButton
                 size="sm"
                 variant="secondary"
@@ -81,6 +113,27 @@ export function DeadLetterQueueSection({
                 style={styles.actionBtn}
               />
             </View>
+            {exportedPayload && exportedPayload.mutationId === vm.id ? (
+              <View
+                testID="mobile-dead-letter-export-preview"
+                style={[styles.exportPreview, { borderColor: theme.colors.hairline }]}
+              >
+                <Text style={[styles.previewText, { color: theme.colors.mutedForeground }]}>
+                  {t("sync.settingsDeadLetterExportPreviewTitle", { id: exportedPayload.mutationId })}
+                </Text>
+                <Text selectable style={[styles.exportJson, { color: theme.colors.foreground }]}>
+                  {exportedPayload.json}
+                </Text>
+                {onClearExportedPayload ? (
+                  <MobileButton
+                    size="sm"
+                    variant="secondary"
+                    label={t("common.close")}
+                    onPress={onClearExportedPayload}
+                  />
+                ) : null}
+              </View>
+            ) : null}
             <HoldConfirmButton
               disabled={isBusy}
               holdingLabel={t("mobile.common.keepHolding")}
@@ -117,7 +170,11 @@ export function DeadLetterDiscardPreviewSheet({
       detent="compact"
       scrollable
       dismissOnBackdropPress={!previewState?.submitting}
-      title={t("sync.settingsDeadLetterDiscardConfirmTitle")}
+      title={
+        previewState?.kind === "blocked_mutation"
+          ? t("sync.settingsBlockedDiscardConfirmTitle")
+          : t("sync.settingsDeadLetterDiscardConfirmTitle")
+      }
       testID="mobile-dead-letter-discard-sheet"
       footer={
         previewState ? (
@@ -170,6 +227,19 @@ export function DeadLetterDiscardPreviewSheet({
               transitive: previewState.preview.transitiveDependentCount,
             })}
           </Text>
+          {previewState.preview.entitySummaries.length > 0 ? (
+            <View style={[styles.affectedList, { borderColor: theme.colors.hairline }]}>
+              {previewState.preview.entitySummaries.slice(0, 12).map((summary) => (
+                <Text
+                  key={summary.mutationId}
+                  maxFontSizeMultiplier={1.25}
+                  style={[styles.affectedItem, { color: theme.colors.mutedForeground }]}
+                >
+                  {summary.mutationId}
+                </Text>
+              ))}
+            </View>
+          ) : null}
           {previewState.preview.isAtomicGroup ? (
             <Text
               maxFontSizeMultiplier={1.25}
@@ -177,7 +247,8 @@ export function DeadLetterDiscardPreviewSheet({
             >
               {t("sync.settingsDeadLetterDiscardAtomicNotice")}
             </Text>
-          ) : (
+          ) : null}
+          {previewState.preview.hasDependents && !previewState.preview.isAtomicGroup ? (
             <MobileSegmentedControl
               testID="mobile-dead-letter-discard-action"
               accessibilityLabel={t("sync.settingsDeadLetterDiscardActionLabel")}
@@ -191,7 +262,7 @@ export function DeadLetterDiscardPreviewSheet({
                 },
               ]}
             />
-          )}
+          ) : null}
           {previewState.errorMessage ? (
             <Text
               maxFontSizeMultiplier={1.25}
@@ -251,10 +322,37 @@ const styles = StyleSheet.create({
   },
   actionsRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
   },
   actionBtn: {
-    flex: 1,
+    flexGrow: 1,
     minHeight: 44,
+  },
+  oversizedHint: {
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  exportPreview: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+    padding: 10,
+    gap: 6,
+  },
+  exportJson: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontFamily: "monospace",
+  },
+  affectedList: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+    padding: 8,
+    gap: 4,
+  },
+  affectedItem: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: "monospace",
   },
 });

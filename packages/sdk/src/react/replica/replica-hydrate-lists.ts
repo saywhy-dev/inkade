@@ -30,14 +30,17 @@ export async function hydrateDocumentListsFromReplica(
     readonly activeOnly?: boolean | undefined;
     readonly deletedDocumentIds?: ReadonlySet<string> | undefined;
     readonly deletedSpaceIds?: ReadonlySet<string> | undefined;
+    readonly replaceDocumentIds?: ReadonlySet<string> | undefined;
   },
 ): Promise<void> {
   const preserveExistingOnlineLists = options?.online === true;
   const activeOnly = options?.activeOnly === true;
   const deletedDocIds = options?.deletedDocumentIds;
   const deletedSpaceIds = options?.deletedSpaceIds;
+  const replaceDocumentIds = options?.replaceDocumentIds;
   const hasExplicitDeletions =
     (deletedDocIds?.size ?? 0) > 0 || (deletedSpaceIds?.size ?? 0) > 0;
+  const hasExplicitReplacements = Boolean(replaceDocumentIds && replaceDocumentIds.size > 0);
   const setDataOpts =
     options?.updatedAt !== undefined ? { updatedAt: options.updatedAt } : undefined;
   /**
@@ -67,7 +70,7 @@ export async function hydrateDocumentListsFromReplica(
         )
       : existing;
     const prunedChanged = baseExisting.length !== existing.length;
-    const upgraded = mergeMonotonicOnlineDocumentList(baseExisting, value);
+    const upgraded = mergeMonotonicOnlineDocumentList(baseExisting, value, replaceDocumentIds);
     if (upgraded) {
       queryClient.setQueryData(queryKey, upgraded, setDataOpts);
     } else if (prunedChanged) {
@@ -90,7 +93,14 @@ export async function hydrateDocumentListsFromReplica(
     if (isDocumentListFilterQueryKey(query.queryKey)) {
       const filter = query.queryKey[2];
       if (!activeOnly && Object.keys(filter).length === 0) continue;
-      if (preserveExistingOnlineLists && filter.trashedOnly === true) continue;
+      if (
+        preserveExistingOnlineLists &&
+        filter.trashedOnly === true &&
+        !hasExplicitDeletions &&
+        !hasExplicitReplacements
+      ) {
+        continue;
+      }
       // Online FTS5 search lists (`q`) cannot be replicated by substring matching: never touch
       // an already-populated server search list during an online sync tick.
       if (
@@ -123,6 +133,8 @@ export async function hydrateDocumentListsFromReplica(
   await syncInboxFeedCachesFromReplica(queryClient, replicaStore, {
     online: options?.online,
     activeOnly,
+    deletedDocumentIds: deletedDocIds,
+    replaceDocumentIds,
   });
 }
 

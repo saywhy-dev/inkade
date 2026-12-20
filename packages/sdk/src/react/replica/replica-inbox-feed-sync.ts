@@ -70,8 +70,19 @@ function patchFeedPageFromReplica(params: {
   readonly filter: InboxFeedQuery;
   readonly preserveExistingOnline: boolean;
   readonly nowMs: number;
+  readonly deletedDocumentIds?: ReadonlySet<string> | undefined;
+  readonly replaceDocumentIds?: ReadonlySet<string> | undefined;
 }): { readonly changed: boolean; readonly page: InboxFeedResponse } {
-  const { page, docsById, prependItems, filter, preserveExistingOnline, nowMs } = params;
+  const {
+    page,
+    docsById,
+    prependItems,
+    filter,
+    preserveExistingOnline,
+    nowMs,
+    deletedDocumentIds,
+    replaceDocumentIds,
+  } = params;
   let changed = prependItems.length > 0;
   const nextItems: InboxFeedItem[] = prependItems.length > 0 ? [...prependItems] : [];
 
@@ -80,12 +91,16 @@ function patchFeedPageFromReplica(params: {
       nextItems.push(item);
       continue;
     }
+    if (deletedDocumentIds?.has(item.documentId)) {
+      changed = true;
+      continue;
+    }
     const replicaDoc = docsById.get(item.documentId);
     if (!replicaDoc) {
       nextItems.push(item);
       continue;
     }
-    if (preserveExistingOnline) {
+    if (preserveExistingOnline && !replaceDocumentIds?.has(item.documentId)) {
       const isNewer =
         replicaDoc.version > item.document.version ||
         (replicaDoc.version === item.document.version &&
@@ -176,6 +191,8 @@ export async function syncInboxFeedCachesFromReplica(
   options?: {
     readonly online?: boolean | undefined;
     readonly activeOnly?: boolean | undefined;
+    readonly deletedDocumentIds?: ReadonlySet<string> | undefined;
+    readonly replaceDocumentIds?: ReadonlySet<string> | undefined;
   },
 ): Promise<void> {
   const cachedQueries = queryClient
@@ -218,6 +235,8 @@ export async function syncInboxFeedCachesFromReplica(
           filter,
           preserveExistingOnline,
           nowMs,
+          deletedDocumentIds: options?.deletedDocumentIds,
+          replaceDocumentIds: options?.replaceDocumentIds,
         });
         if (patched.changed) anyPageChanged = true;
         return patched.page;
@@ -249,6 +268,8 @@ export async function syncInboxFeedCachesFromReplica(
         filter,
         preserveExistingOnline,
         nowMs,
+        deletedDocumentIds: options?.deletedDocumentIds,
+        replaceDocumentIds: options?.replaceDocumentIds,
       });
       if (patched.changed) {
         queryClient.setQueryData(query.queryKey, patched.page, setDataOpts);

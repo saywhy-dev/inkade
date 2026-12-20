@@ -25,6 +25,7 @@ import {
   type PragmaticDropEdge,
 } from "../../shared/pragmatic-dnd.ts";
 import { TaskItemCard } from "../TaskItemCard.tsx";
+import type { TaskSyncIssue } from "../hooks/useTaskSyncIssues.ts";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
 import type { BoardColumnDef } from "../tasks-board-helpers.ts";
 
@@ -39,6 +40,7 @@ interface BoardTaskCardWrapperProps {
   readonly assignee?: WorkspaceMember | undefined;
   readonly subtasks?: readonly TaskRecord[] | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly syncIssue?: TaskSyncIssue | undefined;
   readonly readonly: boolean;
   readonly selected: boolean;
   readonly priorityPickerOpen: boolean;
@@ -96,6 +98,7 @@ function BoardTaskCardWrapper({
   assignee,
   subtasks,
   bindings,
+  syncIssue,
   readonly,
   selected,
   priorityPickerOpen,
@@ -204,6 +207,7 @@ function BoardTaskCardWrapper({
       selected={selected}
       space={space}
       subtasks={subtasks}
+      syncIssue={syncIssue}
       task={task}
       todayDate={todayDate}
       workflowState={workflowState}
@@ -242,6 +246,7 @@ export function TasksBoardColumn(props: {
   readonly memberById?: ReadonlyMap<UserId, WorkspaceMember> | undefined;
   readonly bindingsByTaskId?: ReadonlyMap<TaskId, readonly AdeThreadBinding[]> | undefined;
   readonly subtasksByTaskId?: ReadonlyMap<TaskId, readonly TaskRecord[]> | undefined;
+  readonly taskSyncIssues?: ReadonlyMap<TaskId, TaskSyncIssue> | undefined;
   readonly readonly: boolean;
   readonly activeTagFilter?: string | undefined;
   readonly selectedTaskId?: TaskId | null | undefined;
@@ -373,7 +378,7 @@ export function TasksBoardColumn(props: {
             priorityPickerOpen={props.priorityPickerTaskId === task.id} project={task.projectId ? projectById?.get(task.projectId) : undefined}
             readonly={readonly} rowRefs={props.rowRefs} schedulePending={props.schedulePendingTaskId === task.id}
             schedulePopoverOpen={props.schedulePopoverTaskId === task.id} selected={props.selectedTaskId === task.id}
-            space={spacesById.get(task.spaceId)} subtasks={subtasksByTaskId?.get(task.id)} task={task} todayDate={todayDate}
+            space={spacesById.get(task.spaceId)} subtasks={subtasksByTaskId?.get(task.id)} syncIssue={props.taskSyncIssues?.get(task.id)} task={task} todayDate={todayDate}
             workflowState={workflowStateById?.get(task.statusId)}
           />
           {dropHint?.taskId === task.id && dropHint.edge === "bottom" ? <DropIndicator placement="standalone" /> : null}

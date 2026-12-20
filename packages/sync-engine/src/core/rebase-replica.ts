@@ -366,15 +366,6 @@ const OPTIMISTIC_ROOT_DELETE_TYPES = new Set<OpenEntityType>([
   "task",
 ]);
 
-function isOptimisticRelationCreate(
-  op: SyncMutationOp,
-): op is Extract<SyncMutationOp, { readonly op: "relation.mutate" }> {
-  return (
-    op.op === "relation.mutate" &&
-    (op.action === "create" || op.action === "attach" || op.action === "bind")
-  );
-}
-
 /**
  * Prunes a local-only (`syncSeq === 0`) optimistic entity created by a non-daily sync op when
  * that op is discarded or rejected without authoritative server state.
@@ -383,14 +374,6 @@ export async function pruneDiscardedNonDailyOptimistic(
   replicaStore: LocalReplicaStore,
   op: SyncMutationOp,
 ): Promise<{ readonly pruned: boolean; readonly deletedDocId?: DocumentId | undefined }> {
-  if (isOptimisticRelationCreate(op)) {
-    const existing = await replicaStore.getEntity(op.relation, op.entityId);
-    if (existing && existing.syncSeq === 0) {
-      await replicaStore.deleteEntity(op.relation, op.entityId);
-      return { pruned: true };
-    }
-    return { pruned: false };
-  }
   const metadata = resolveSyncOpMetadata(op);
   const entityType = metadata.entityType;
   if (metadata.optimisticCreatePrune && op.op !== "prose.patch" && op.op !== "outline.batch") {
@@ -405,6 +388,31 @@ export async function pruneDiscardedNonDailyOptimistic(
         ? { pruned: true, deletedDocId: asDocumentId(op.entityId) }
         : { pruned: true };
     }
+  }
+  if (op.op === "object.upsert" && (op.entityType === "document" || op.entityType === "space")) {
+    const existing = await replicaStore.getEntity(op.entityType, op.entityId);
+    if (existing && existing.syncSeq === 0) {
+      if (OPTIMISTIC_ROOT_DELETE_TYPES.has(op.entityType)) {
+        await replicaStore.deleteByRoot(op.entityType, op.entityId);
+      } else {
+        await replicaStore.deleteEntity(op.entityType, op.entityId);
+      }
+      return op.entityType === "document"
+        ? { pruned: true, deletedDocId: asDocumentId(op.entityId) }
+        : { pruned: true };
+    }
+  }
+  if (op.op === "outline.batch") {
+    let pruned = false;
+    for (const subOp of op.operations) {
+      if (subOp.op !== "create" || !subOp.id) continue;
+      const existingNode = await replicaStore.getEntity("outline_node", subOp.id);
+      if (existingNode && existingNode.syncSeq === 0) {
+        await replicaStore.deleteEntity("outline_node", subOp.id);
+        pruned = true;
+      }
+    }
+    return { pruned };
   }
   return { pruned: false };
 }

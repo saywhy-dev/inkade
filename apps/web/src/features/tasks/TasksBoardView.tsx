@@ -18,6 +18,7 @@ import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bindPragmaticEdgeAutoScroll, type PragmaticDropEdge } from "../shared/pragmatic-dnd.ts";
 import { TasksBoardColumn } from "./components/TasksBoardColumn.tsx";
+import type { TaskSyncIssue } from "./hooks/useTaskSyncIssues.ts";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 import {
   buildTasksBoardColumns,
@@ -38,6 +39,7 @@ export interface TasksBoardViewProps {
   readonly memberById?: ReadonlyMap<UserId, WorkspaceMember> | undefined;
   readonly bindingsByTaskId?: ReadonlyMap<TaskId, readonly AdeThreadBinding[]> | undefined;
   readonly subtasksByTaskId?: ReadonlyMap<TaskId, readonly TaskRecord[]> | undefined;
+  readonly taskSyncIssues?: ReadonlyMap<TaskId, TaskSyncIssue> | undefined;
   readonly readonly?: boolean | undefined;
   readonly groupBy?: ExtendedTasksBoardGroupMode | undefined;
   readonly hideGroupControls?: boolean | undefined;
@@ -169,7 +171,7 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
             priorityPickerTaskId={props.priorityPickerTaskId} projectById={projectById} readonly={readonly} rowRefs={props.rowRefs}
             schedulePendingTaskId={props.schedulePendingTaskId} schedulePopoverTaskId={props.schedulePopoverTaskId}
             selectedTaskId={props.selectedTaskId} spacesById={spacesById} subtasksByTaskId={subtasksByTaskId}
-            todayDate={todayDate} workflowStateById={workflowStateById}
+            taskSyncIssues={props.taskSyncIssues} todayDate={todayDate} workflowStateById={workflowStateById}
           />
         ))}
       </BoardTrack>

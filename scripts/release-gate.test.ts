@@ -13,7 +13,7 @@ function record(value: unknown): Record<string, unknown> {
 
 function cli(...args: string[]) {
   return spawnSync(process.execPath, ["run", "release:gate", "--", ...args], {
-    cwd: root, encoding: "utf8", timeout: 160_000,
+    cwd: root, encoding: "utf8", timeout: 190_000,
   });
 }
 
@@ -91,6 +91,20 @@ describe("release behavior evidence", () => {
       },
     });
     expect(r2?.status).toBe(report.stable ? "PASS" : "BLOCKED");
+    const r3 = cases.find((item) => item.id === "R3");
+    expect(record(r3?.evidence)).toMatchObject({
+      control: true,
+      checks: {
+        allTwelveEntityClassesCovered: true,
+        rejectRollbackAndReplayM2: true,
+        conflictProjectionMatchesAuthoritative: true,
+        discardClearsGhostProjections: true,
+        restartPreservesExactProjection: true,
+        lateAckNeverClobbersNewerEdit: true,
+        sdkHydrationParity: true,
+      },
+    });
+    expect(r3?.status).toBe(report.stable ? "PASS" : "BLOCKED");
     expect(report).not.toHaveProperty("mobileEvidenceSha256");
     for (const id of ["#1", "#2", "#14", "#19"]) {
       expect(cases.find((row) => row.id === id)).toMatchObject({
@@ -187,7 +201,32 @@ describe("release behavior evidence", () => {
       },
     });
     expect(r7?.status).toBe(report.stable ? "PASS" : "BLOCKED");
-  }, 170_000);
+    const wp1 = cases.find((item) => item.id === "#5");
+    expect(wp1?.surface).toBe("http + web-dom (not real browser)");
+    expect(record(wp1?.evidence)).toMatchObject({
+      control: true,
+      checks: {
+        bulk120AllSynced: true,
+        followUpEditSynced: true,
+        singleFailureIsolated: true,
+        webBulk120AndSingleFailureBadge: true,
+      },
+    });
+    expect(wp1?.status).toBe(report.stable ? "PASS" : "BLOCKED");
+    const r1 = cases.find((item) => item.id === "R1");
+    expect(r1?.surface).toBe("http + web-dom (not real browser)");
+    expect(record(r1?.evidence)).toMatchObject({
+      control: true,
+      checks: {
+        oversizedNoInfiniteRetry: true,
+        previewExactClosureAndStaleGuard: true,
+        exportRedactedPayload: true,
+        blockedListAndRecovery: true,
+        webRecoveryUi: true,
+      },
+    });
+    expect(r1?.status).toBe(report.stable ? "PASS" : "BLOCKED");
+  }, 200_000);
 
   test("a missing control, incomplete evidence, or changing candidate never passes", async () => {
     const { assessEvidence } = await import("./check-release-gate.ts");
@@ -327,5 +366,5 @@ describe("release behavior evidence", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 170_000);
+  }, 200_000);
 });

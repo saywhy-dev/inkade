@@ -62,11 +62,30 @@ export type SyncReplicaDeltaSource =
   | "clear"
   | "self_heal_reset";
 
+export type ConfirmedBaselineSlot =
+  | { readonly kind: "absent" }
+  | { readonly kind: "present"; readonly entity: StoredSyncEntity };
+
+export interface PersistedDiscardedMutationEntry {
+  readonly namespace: string;
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly mutationId: string;
+  readonly reason: "accepted_server" | "explicit_discard";
+}
+
+export type ReplicaSyncMetaWithProjectionState = ReplicaSyncMeta & {
+  readonly confirmedBaselines?: Readonly<Record<string, ConfirmedBaselineSlot>> | undefined;
+  readonly discardedMutations?: readonly PersistedDiscardedMutationEntry[] | undefined;
+};
+
 export interface SyncReplicaDeltaEvent {
   readonly upserts: readonly EntityRef[];
   readonly deletes: readonly EntityRef[];
   readonly reset: boolean;
   readonly source: SyncReplicaDeltaSource;
+  readonly replaceKeys?: readonly string[] | undefined;
+  readonly authoritativeReplace?: boolean | undefined;
 }
 
 export interface SyncEngineOptions {
@@ -376,6 +395,7 @@ export interface EngineRuntimeContext {
     detail?: Readonly<Record<string, unknown>>,
   ): Promise<void>;
   refreshState(): Promise<void>;
+  notifyReplicaDelta?: ((delta: SyncReplicaDeltaEvent) => void) | undefined;
   onAppliedMutationObservation?: ((observation: AppliedMutationObservation) => void) | undefined;
   emitLocalProjection(event: SyncLocalProjectionEvent): Promise<void>;
   clearTimers(): void;

@@ -1,6 +1,9 @@
 import { t as inkadeT } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
 import type {
+  BlockedMutationDetail,
+  DeadLetterExportPayload,
+  DiscardBlockedMutationOptions,
   DiscardDeadLetterOptions,
   DiscardMutationPreview,
   SyncEngine,
@@ -200,6 +203,95 @@ export async function discardMobileDeadLetterMutation(
   );
   await engine.discardDeadLetter(mutationId, options);
   await refreshPendingMutationCount(() => Promise.resolve(stores));
+  return true;
+}
+
+export async function exportMobileDeadLetterPayload(
+  mutationId: string,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<DeadLetterExportPayload | null> {
+  const stores = await storesProvider();
+  const deadLetters = await stores.outboxStore.listDeadLetters();
+  if (!deadLetters.some((d) => d.mutationId === mutationId)) {
+    return null;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  return engine.exportDeadLetterPayload(mutationId);
+}
+
+export async function listMobileBlockedMutationDetails(
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<BlockedMutationDetail[]> {
+  const stores = await storesProvider();
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  return engine.listBlockedMutationDetails();
+}
+
+export async function previewMobileBlockedDiscard(
+  mutationId: string,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<DiscardMutationPreview | null> {
+  const stores = await storesProvider();
+  const mutations = await stores.outboxStore.listMutations();
+  if (!mutations.some((m) => m.mutationId === mutationId && m.status === "blocked_by_dependency")) {
+    return null;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  return engine.previewDiscardBlockedMutation(mutationId);
+}
+
+export async function discardMobileBlockedMutation(
+  mutationId: string,
+  options?: DiscardBlockedMutationOptions,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<boolean> {
+  const stores = await storesProvider();
+  const mutations = await stores.outboxStore.listMutations();
+  if (!mutations.some((m) => m.mutationId === mutationId && m.status === "blocked_by_dependency")) {
+    return false;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  await engine.discardBlockedMutation(mutationId, options);
+  await refreshPendingMutationCount(() => Promise.resolve(stores));
+  return true;
+}
+
+export async function retryMobileBlockedMutation(
+  mutationId: string,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<boolean> {
+  const stores = await storesProvider();
+  const mutations = await stores.outboxStore.listMutations();
+  if (!mutations.some((m) => m.mutationId === mutationId && m.status === "blocked_by_dependency")) {
+    return false;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  await engine.retryBlockedMutation(mutationId);
+  await refreshPendingMutationCount(() => Promise.resolve(stores));
+
+  const { connection, isOnline } = useAppStore.getState();
+  if (connection.status === "connected" && isOnline) {
+    void flushOfflineQueueNow(false);
+  }
   return true;
 }
 

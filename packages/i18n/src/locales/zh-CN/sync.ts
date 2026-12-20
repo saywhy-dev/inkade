@@ -206,10 +206,22 @@ export const zhCNSync = {
       "重试或丢弃多次推送失败的离线变更；其他正常文档分区不受影响。",
     settingsDeadLetterRetry: "重试",
     settingsDeadLetterDiscard: "丢弃",
+    settingsDeadLetterExport: "导出 JSON",
+    settingsDeadLetterExportSuccess: "已导出脱敏死信 JSON",
+    settingsDeadLetterExportFailed: "导出死信 JSON 失败",
+    settingsDeadLetterExportPreviewTitle: "已脱敏死信载荷（{{id}}）",
+    settingsDeadLetterExportDownload: "下载 JSON",
+    settingsDeadLetterOversizedBadge: "超限",
+    settingsDeadLetterOversizedHint:
+      "此项超出同步载荷上限，已禁止原样重试。请先导出 JSON 进行修复，或确认丢弃。",
     settingsDeadLetterDiscardConfirmTitle: "丢弃这条死信？",
     settingsDeadLetterDiscardConfirmDesc: "将永久删除这条本地待同步变更，且无法撤销。",
     settingsDeadLetterDiscardAffectedSummary:
       "本次操作共影响 {{total}} 条本地待同步变更（同原子组 {{sameGroup}} 条，传递依赖 {{transitive}} 条）。",
+    settingsDeadLetterDiscardAffectedListLabel: "受影响变更列表",
+    settingsDeadLetterDiscardRelationTarget: "目标",
+    settingsDeadLetterDiscardRelationGroup: "同原子组",
+    settingsDeadLetterDiscardRelationDependent: "传递依赖",
     settingsDeadLetterDiscardAtomicNotice:
       "该变更属于原子事务组，不能拆分丢弃，只能整组一并丢弃。",
     settingsDeadLetterDiscardStaleWarning:
@@ -220,6 +232,18 @@ export const zhCNSync = {
     settingsDeadLetterDiscardConfirmAll: "一并丢弃（{{count}} 条）",
     settingsDeadLetterDiscardConfirmDetach: "丢弃此项并解绑依赖",
     settingsDeadLetterDiscardPreviewFailed: "加载丢弃影响预览失败",
+    settingsBlockedTitle: "阻塞中的变更 ({{count}})",
+    settingsBlockedDesc:
+      "等待上游死信或冲突处理的本地变更。无上游阻塞项可直接重试；丢弃时会先预览完整影响范围。",
+    settingsBlockedReadyBadge: "可重试",
+    settingsBlockedWaitingBadge: "已阻塞",
+    settingsBlockedSourcesLabel: "阻塞来源：{{ids}}",
+    settingsBlockedNoUpstreamHint: "上游阻塞已解除，可直接重试恢复。",
+    settingsBlockedRetry: "重试恢复",
+    settingsBlockedDiscard: "丢弃",
+    settingsBlockedDiscardConfirmTitle: "丢弃这条阻塞变更？",
+    settingsBlockedDiscardConfirmDesc: "确认后将移除此阻塞变更，并按所选方式处理关联依赖。",
+    settingsBlockedRetryFailed: "重试阻塞变更失败",
     settingsDiagnosticsTitle: "同步诊断日志（最近 50 条）",
     settingsDiagnosticsDesc:
       "记录推送、拉取、分桶校验、变更合并与认证等明文事件，便于直接复制排障。",

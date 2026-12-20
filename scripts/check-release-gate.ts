@@ -123,6 +123,20 @@ const WEB_TRASH_R4_TEST_FILE = "apps/web/src/pages/trash/TrashPage.snapshots.tes
 const WEB_TRASH_R4_TEST_NAME =
   "empty trash over 50 pages deletes across chunks and displays remaining items on partial failure without success toast";
 const WEB_TRASH_R4_SCENARIO = "R4";
+const WEB_WORK_PLANNING_1_TEST_FILE =
+  "apps/web/src/features/tasks/tasks-bulk-schedule-120.test.tsx";
+const WEB_WORK_PLANNING_1_TEST_NAME =
+  "selects all 120 tasks, bulk schedules with independent mutations, syncs follow-up edit, and marks only the single failed item";
+const WEB_WORK_PLANNING_1_SCENARIO = "web-work-planning-1";
+const WEB_RECOVERY_R1_TEST_FILE =
+  "apps/web/src/pages/settings/offline-sync/dead-letter-discard.test.tsx";
+const WEB_RECOVERY_R1_TEST_NAME =
+  "R1 disables verbatim retry for PAYLOAD_TOO_LARGE, exports redacted JSON, and recovers blocked mutations with preview stale guard";
+const WEB_RECOVERY_R1_SCENARIO = "R1";
+const SDK_PROJECTION_R3_TEST_FILE = "packages/sdk/src/react/replica/projection-parity.test.ts";
+const SDK_PROJECTION_R3_TEST_NAME =
+  "authoritative rollback delta replaces equal-version document, list, and inbox-feed entries and removes deleted ghost inbox item";
+const SDK_PROJECTION_R3_SCENARIO = "R3";
 const WEB_SELECTION_SURFACE = "http + web-dom (not real browser)";
 
 interface WebDomProbeBinding {
@@ -154,6 +168,27 @@ const WEB_DOM_BINDINGS: readonly WebDomProbeBinding[] = [
     testName: WEB_TRASH_R4_TEST_NAME,
     checkKey: "webOver50AndPartialFailure",
     summaryField: "webTrashR4",
+  },
+  {
+    scenario: WEB_WORK_PLANNING_1_SCENARIO,
+    testFile: WEB_WORK_PLANNING_1_TEST_FILE,
+    testName: WEB_WORK_PLANNING_1_TEST_NAME,
+    checkKey: "webBulk120AndSingleFailureBadge",
+    summaryField: "webWorkPlanning1",
+  },
+  {
+    scenario: WEB_RECOVERY_R1_SCENARIO,
+    testFile: WEB_RECOVERY_R1_TEST_FILE,
+    testName: WEB_RECOVERY_R1_TEST_NAME,
+    checkKey: "webRecoveryUi",
+    summaryField: "webRecoveryR1",
+  },
+  {
+    scenario: SDK_PROJECTION_R3_SCENARIO,
+    testFile: SDK_PROJECTION_R3_TEST_FILE,
+    testName: SDK_PROJECTION_R3_TEST_NAME,
+    checkKey: "sdkHydrationParity",
+    summaryField: "sdkProjectionR3",
   },
 ];
 
@@ -221,6 +256,18 @@ const SERVER_PROBES = new Map([
       "inboxNotStarved",
     ],
   }],
+  [SDK_PROJECTION_R3_SCENARIO, {
+    fixture: "Isolated server + persisted SQLite SyncEngine across 12 entity classes x 5 terminal paths paired with SDK QueryClient hydration rollback probe",
+    required: [
+      "allTwelveEntityClassesCovered",
+      "rejectRollbackAndReplayM2",
+      "conflictProjectionMatchesAuthoritative",
+      "discardClearsGhostProjections",
+      "restartPreservesExactProjection",
+      "lateAckNeverClobbersNewerEdit",
+      "sdkHydrationParity",
+    ],
+  }],
   ["server-api-scope-3", {
     fixture: "Binary round trip and malformed Base64 in attachment, PDF and import paths",
     required: ["attachmentRejected", "attachmentUnchanged", "pdfRejected", "importRejected"],
@@ -247,6 +294,25 @@ const SERVER_PROBES = new Map([
       "outlineFiveStateParity",
       "lastNodeDeletedNoResurrect",
       "crossPageRehydrated",
+    ],
+  }],
+  [WEB_WORK_PLANNING_1_SCENARIO, {
+    fixture: "120-task independent bulk schedule across push batches (100+20), follow-up edit version bump, and single-item conflict isolation paired with Web DOM 120-select & single-badge probe",
+    required: [
+      "bulk120AllSynced",
+      "followUpEditSynced",
+      "singleFailureIsolated",
+      "webBulk120AndSingleFailureBadge",
+    ],
+  }],
+  [WEB_RECOVERY_R1_SCENARIO, {
+    fixture: "Oversized dead-letter non-retry guard, exact atomic/transitive discard preview + stale check, redacted JSON export, and blocked list retry/discard recovery paired with Web DOM recovery UI probe",
+    required: [
+      "oversizedNoInfiniteRetry",
+      "previewExactClosureAndStaleGuard",
+      "exportRedactedPayload",
+      "blockedListAndRecovery",
+      "webRecoveryUi",
     ],
   }],
 ]);
@@ -501,7 +567,7 @@ function runServer() {
   const root = mkdtempSync(join(tmpdir(), "inkade-release-"));
   try {
     const child = spawnSync(process.execPath, ["run", "apps/server/src/verify-release.ts", root], {
-      cwd: REPO_ROOT, encoding: "utf8", timeout: 130_000, killSignal: "SIGKILL",
+      cwd: REPO_ROOT, encoding: "utf8", timeout: 160_000, killSignal: "SIGKILL",
     });
     if (child.status !== 0) {
       const errorLabel = child.error ? child.error.name : `server probe exited ${child.status}`;

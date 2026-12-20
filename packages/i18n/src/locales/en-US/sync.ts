@@ -218,11 +218,23 @@ export const enUSSync: typeof zhCNSync extends infer T
       "Retry or discard failed mutations without blocking other document partitions.",
     settingsDeadLetterRetry: "Retry",
     settingsDeadLetterDiscard: "Discard",
+    settingsDeadLetterExport: "Export JSON",
+    settingsDeadLetterExportSuccess: "Exported redacted dead-letter JSON",
+    settingsDeadLetterExportFailed: "Failed to export dead-letter JSON",
+    settingsDeadLetterExportPreviewTitle: "Redacted dead-letter payload ({{id}})",
+    settingsDeadLetterExportDownload: "Download JSON",
+    settingsDeadLetterOversizedBadge: "Oversized",
+    settingsDeadLetterOversizedHint:
+      "This item exceeds sync payload limits and cannot be retried verbatim. Export JSON to repair it, or discard it.",
     settingsDeadLetterDiscardConfirmTitle: "Discard dead letter?",
     settingsDeadLetterDiscardConfirmDesc:
       "This permanently deletes the queued local mutation and cannot be undone.",
     settingsDeadLetterDiscardAffectedSummary:
       "This affects {{total}} queued local changes ({{sameGroup}} in the same atomic group, {{transitive}} transitive dependents).",
+    settingsDeadLetterDiscardAffectedListLabel: "Affected changes",
+    settingsDeadLetterDiscardRelationTarget: "Target",
+    settingsDeadLetterDiscardRelationGroup: "Same group",
+    settingsDeadLetterDiscardRelationDependent: "Dependent",
     settingsDeadLetterDiscardAtomicNotice:
       "This change belongs to an atomic group and can only be discarded together with all affected changes.",
     settingsDeadLetterDiscardStaleWarning:
@@ -233,6 +245,19 @@ export const enUSSync: typeof zhCNSync extends infer T
     settingsDeadLetterDiscardConfirmAll: "Discard all ({{count}})",
     settingsDeadLetterDiscardConfirmDetach: "Discard & detach",
     settingsDeadLetterDiscardPreviewFailed: "Failed to load discard impact preview",
+    settingsBlockedTitle: "Blocked Mutations ({{count}})",
+    settingsBlockedDesc:
+      "Local changes waiting on upstream dead letters or conflicts. Unblocked items can retry directly; discarding previews the full affected set first.",
+    settingsBlockedReadyBadge: "Retryable",
+    settingsBlockedWaitingBadge: "Blocked",
+    settingsBlockedSourcesLabel: "Blocked by: {{ids}}",
+    settingsBlockedNoUpstreamHint: "Upstream blockers are cleared; ready to retry.",
+    settingsBlockedRetry: "Retry",
+    settingsBlockedDiscard: "Discard",
+    settingsBlockedDiscardConfirmTitle: "Discard blocked mutation?",
+    settingsBlockedDiscardConfirmDesc:
+      "Confirming removes this blocked mutation and applies your chosen action to its dependents.",
+    settingsBlockedRetryFailed: "Failed to retry blocked mutation",
     settingsDiagnosticsTitle: "Sync Diagnostics Log (Last 50)",
     settingsDiagnosticsDesc:
       "Plain-text ring buffer of push, pull, checksum, rebase, and auth events for transparent troubleshooting.",

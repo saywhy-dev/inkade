@@ -53,6 +53,12 @@ import {
   SyncEngineOperationError,
 } from "./engine-helpers.ts";
 import {
+  captureConfirmedBaselinesBeforeProjection,
+  readPersistedDiscardedMutations,
+  releaseCapturedBaselines,
+  withPersistedDiscardedMutations,
+} from "./engine-baselines.ts";
+import {
   applyOnlineTransition,
   confirmDiscardProtocolMismatchAndReset,
   createEngineContext,
@@ -246,23 +252,36 @@ export class SyncEngine {
     });
   }
 
-  private recordDiscardedMutations(
+  private async recordDiscardedMutations(
     identities: readonly DiscardedMutationIdentity[],
     reason: "accepted_server" | "explicit_discard",
-  ): void {
-    for (const identity of identities) {
-      const key = makeSettlementKey(identity.entityType, identity.entityId, identity.mutationId);
-      if (this.appliedObservations.has(key)) continue;
-      if (this.discardedMutations.size >= 512 && !this.discardedMutations.has(key)) {
-        const oldest = this.discardedMutations.keys().next().value;
-        if (oldest !== undefined) this.discardedMutations.delete(oldest);
+  ): Promise<void> {
+    if (identities.length === 0) return;
+    await this.serializeOutboxOp(async () => {
+      for (const identity of identities) {
+        const key = makeSettlementKey(identity.entityType, identity.entityId, identity.mutationId);
+        if (this.appliedObservations.has(key)) continue;
+        if (this.discardedMutations.size >= 512 && !this.discardedMutations.has(key)) {
+          const oldest = this.discardedMutations.keys().next().value;
+          if (oldest !== undefined) this.discardedMutations.delete(oldest);
+        }
+        this.discardedMutations.set(key, {
+          ...identity,
+          namespace: this.namespace,
+          reason,
+        });
       }
-      this.discardedMutations.set(key, {
-        ...identity,
-        namespace: this.namespace,
-        reason,
-      });
-    }
+      const meta = await this.ctx.replicaStore.getMeta();
+      if (!meta) return;
+      const persisted = [...this.discardedMutations.values()].map((entry) => ({
+        namespace: entry.namespace,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        mutationId: entry.mutationId,
+        reason: entry.reason,
+      }));
+      await this.ctx.replicaStore.putMeta(withPersistedDiscardedMutations(meta, persisted));
+    });
   }
 
   /**
@@ -279,11 +298,22 @@ export class SyncEngine {
       () => this.syncNow(),
       () => this.triggerPoke(),
       () => this.notifyListeners(),
-    ).finally(() => {
-      if (this.activeStartPromise === startTask) {
-        this.activeStartPromise = null;
-      }
-    });
+    )
+      .then(async () => {
+        const meta = await this.ctx.replicaStore.getMeta();
+        for (const entry of readPersistedDiscardedMutations(meta)) {
+          if (entry.namespace !== this.namespace) continue;
+          const key = makeSettlementKey(entry.entityType, entry.entityId, entry.mutationId);
+          if (!this.discardedMutations.has(key)) {
+            this.discardedMutations.set(key, entry);
+          }
+        }
+      })
+      .finally(() => {
+        if (this.activeStartPromise === startTask) {
+          this.activeStartPromise = null;
+        }
+      });
     this.activeStartPromise = startTask;
     await startTask;
   }
@@ -485,9 +515,18 @@ export class SyncEngine {
       await this.activeStartPromise.catch(() => undefined);
     }
     this.assertNotProtocolMismatchBlocked("enqueueMutationWithProjection");
-    const result = await this.serializeOutboxOp(() =>
-      enqueueSingleMutationWithProjectionForContext(this.ctx, input),
-    );
+    const result = await this.serializeOutboxOp(async () => {
+      const addedKeys = await captureConfirmedBaselinesBeforeProjection(
+        this.ctx.replicaStore,
+        input.projection,
+      );
+      try {
+        return await enqueueSingleMutationWithProjectionForContext(this.ctx, input);
+      } catch (err) {
+        await releaseCapturedBaselines(this.ctx.replicaStore, addedKeys);
+        throw err;
+      }
+    });
     if (result.appliedEntities.length > 0 || result.deletedEntities.length > 0) {
       this.notifyReplicaDeltaListeners({
         upserts: result.appliedEntities,
@@ -513,9 +552,18 @@ export class SyncEngine {
       await this.activeStartPromise.catch(() => undefined);
     }
     this.assertNotProtocolMismatchBlocked("enqueueMutationGroupWithProjection");
-    const result = await this.serializeOutboxOp(() =>
-      enqueueMutationGroupWithProjectionForContext(this.ctx, input),
-    );
+    const result = await this.serializeOutboxOp(async () => {
+      const addedKeys = await captureConfirmedBaselinesBeforeProjection(
+        this.ctx.replicaStore,
+        input.projection,
+      );
+      try {
+        return await enqueueMutationGroupWithProjectionForContext(this.ctx, input);
+      } catch (err) {
+        await releaseCapturedBaselines(this.ctx.replicaStore, addedKeys);
+        throw err;
+      }
+    });
     if (result.appliedEntities.length > 0 || result.deletedEntities.length > 0) {
       this.notifyReplicaDeltaListeners({
         upserts: result.appliedEntities,
@@ -662,8 +710,8 @@ export class SyncEngine {
 
   resolveConflictAcceptServer(mutationId: string): Promise<void> {
     this.assertNotProtocolMismatchBlocked("resolveConflictAcceptServer");
-    return runResolveConflictAcceptServer(this.ctx, mutationId).then((deleted) => {
-      this.recordDiscardedMutations(deleted, "accepted_server");
+    return runResolveConflictAcceptServer(this.ctx, mutationId).then(async (deleted) => {
+      await this.recordDiscardedMutations(deleted, "accepted_server");
     });
   }
 
@@ -695,8 +743,8 @@ export class SyncEngine {
 
   discardDeadLetter(mutationId: string, options?: DiscardDeadLetterOptions): Promise<void> {
     this.assertNotProtocolMismatchBlocked("discardDeadLetter");
-    return runDiscardDeadLetter(this.ctx, mutationId, options).then((deleted) => {
-      this.recordDiscardedMutations(deleted, "explicit_discard");
+    return runDiscardDeadLetter(this.ctx, mutationId, options).then(async (deleted) => {
+      await this.recordDiscardedMutations(deleted, "explicit_discard");
     });
   }
 
@@ -719,8 +767,8 @@ export class SyncEngine {
 
   discardBlockedMutation(mutationId: string, options?: DiscardBlockedMutationOptions): Promise<void> {
     this.assertNotProtocolMismatchBlocked("discardBlockedMutation");
-    return runDiscardBlockedMutation(this.ctx, mutationId, options).then((deleted) => {
-      this.recordDiscardedMutations(deleted, "explicit_discard");
+    return runDiscardBlockedMutation(this.ctx, mutationId, options).then(async (deleted) => {
+      await this.recordDiscardedMutations(deleted, "explicit_discard");
     });
   }
 
