@@ -1,49 +1,17 @@
-import { InkadeError, type InkadeToolArgsMap, type InkadeToolOutputMap } from "@inkade/core";
+import {
+  InkadeError,
+  type InkadeToolOutputMap,
+  type InkadeToolStrictArgsMap,
+} from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { Principal } from "../../types.ts";
 import type { McpToolExecutionDeps, McpToolHandlerMap } from "./types.ts";
 
-function requireArg<T>(value: T | null | undefined, message: string): T {
-  if (value === undefined || value === null) {
-    throw new InkadeError("VALIDATION_ERROR", message);
-  }
-  return value;
-}
-
-const MCP_OBJECT_TYPE_FIELDS = [
-  "typeId",
-  "name",
-  "pluralName",
-  "icon",
-  "description",
-  "capabilities",
-  "defaultLayout",
-  "allowAgentWrite",
-] as const;
-
-/** Project MCP arguments onto the strict create/update input shapes (drops `action`). */
-function objectTypeWriteInput(
-  args: InkadeToolArgsMap["manage_object_type"],
-  action: "create" | "update",
-): Record<string, unknown> {
-  const source: Record<string, unknown> = args;
-  const input: Record<string, unknown> = {};
-  for (const key of MCP_OBJECT_TYPE_FIELDS) {
-    if (action === "update" && key === "typeId") continue;
-    const value = source[key];
-    if (value !== undefined) input[key] = value;
-  }
-  if (action === "update" && args.expectedVersion !== undefined) {
-    input.expectedVersion = args.expectedVersion;
-  }
-  return input;
-}
-
 async function handleManageObjectType(
   services: InkadeServices,
   principal: Principal,
-  args: InkadeToolArgsMap["manage_object_type"],
+  args: InkadeToolStrictArgsMap["manage_object_type"],
   ctx: ExecutionContext,
 ): Promise<InkadeToolOutputMap["manage_object_type"]> {
   switch (args.action) {
@@ -55,75 +23,81 @@ async function handleManageObjectType(
       };
     }
     case "get": {
-      const typeId = requireArg(args.typeId, "typeId is required when action is 'get'");
       return {
         action: "get",
-        objectType: { ...(await services.objectTypes.getType(principal, typeId)) },
+        objectType: { ...(await services.objectTypes.getType(principal, args.typeId)) },
       };
     }
     case "create": {
       const created = await services.commandPipeline.run(
         services.objectCommands.createObjectType,
         principal,
-        { input: objectTypeWriteInput(args, "create") },
+        {
+          input: {
+            typeId: args.typeId,
+            name: args.name,
+            pluralName: args.pluralName,
+            ...(args.icon !== undefined ? { icon: args.icon } : {}),
+            ...(args.description !== undefined ? { description: args.description } : {}),
+            ...(args.capabilities !== undefined ? { capabilities: args.capabilities } : {}),
+            ...(args.defaultLayout !== undefined ? { defaultLayout: args.defaultLayout } : {}),
+            ...(args.allowAgentWrite !== undefined
+              ? { allowAgentWrite: args.allowAgentWrite }
+              : {}),
+          },
+        },
         ctx,
       );
       return { action: "create", objectType: { ...created } };
     }
     case "update": {
-      const typeId = requireArg(args.typeId, "typeId is required when action is 'update'");
       const updated = await services.commandPipeline.run(
         services.objectCommands.updateObjectType,
         principal,
-        { typeId, input: objectTypeWriteInput(args, "update") },
+        {
+          typeId: args.typeId,
+          input: {
+            ...(args.name !== undefined ? { name: args.name } : {}),
+            ...(args.pluralName !== undefined ? { pluralName: args.pluralName } : {}),
+            ...(args.icon !== undefined ? { icon: args.icon } : {}),
+            ...(args.description !== undefined ? { description: args.description } : {}),
+            ...(args.capabilities !== undefined ? { capabilities: args.capabilities } : {}),
+            ...(args.defaultLayout !== undefined ? { defaultLayout: args.defaultLayout } : {}),
+            ...(args.allowAgentWrite !== undefined
+              ? { allowAgentWrite: args.allowAgentWrite }
+              : {}),
+            ...(args.expectedVersion !== undefined
+              ? { expectedVersion: args.expectedVersion }
+              : {}),
+          },
+        },
         ctx,
       );
       return { action: "update", objectType: { ...updated } };
     }
     case "delete": {
-      const typeId = requireArg(args.typeId, "typeId is required when action is 'delete'");
       const deleted = await services.commandPipeline.run(
         services.objectCommands.deleteObjectType,
         principal,
-        { typeId, expectedVersion: args.expectedVersion },
+        { typeId: args.typeId, expectedVersion: args.expectedVersion },
         ctx,
       );
       return { action: "delete", deleted };
     }
+    default: {
+      const _exhaustive: never = args;
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Unsupported manage_object_type action: ${String(_exhaustive)}`,
+      );
+    }
   }
-}
-
-const MCP_OBJECT_FIELDS = [
-  "typeId",
-  "spaceId",
-  "title",
-  "summary",
-  "icon",
-  "coverBlobId",
-  "trustTier",
-  "visibility",
-  "data",
-  "expectedVersion",
-] as const;
-
-function objectWriteInput(
-  args: InkadeToolArgsMap["manage_object"],
-  action: "create" | "update",
-): Record<string, unknown> {
-  const source: Record<string, unknown> = args;
-  const input: Record<string, unknown> = {};
-  for (const key of MCP_OBJECT_FIELDS) {
-    if (action === "create" && key === "expectedVersion") continue;
-    const value = source[key];
-    if (value !== undefined) input[key] = value;
-  }
-  return input;
 }
 
 async function handleManageObject(
   services: InkadeServices,
   principal: Principal,
-  args: InkadeToolArgsMap["manage_object"],
+  args: InkadeToolStrictArgsMap["manage_object"],
   ctx: ExecutionContext,
 ): Promise<InkadeToolOutputMap["manage_object"]> {
   switch (args.action) {
@@ -140,57 +114,86 @@ async function handleManageObject(
       };
     }
     case "get": {
-      const objectId = requireArg(args.objectId, "objectId is required when action is 'get'");
-      return { action: "get", object: { ...(await services.objects.getObject(principal, objectId)) } };
+      return { action: "get", object: { ...(await services.objects.getObject(principal, args.objectId)) } };
     }
     case "create": {
       const created = await services.commandPipeline.run(
         services.objectCommands.createObject,
         principal,
-        { input: objectWriteInput(args, "create") },
+        {
+          input: {
+            typeId: args.typeId,
+            title: args.title,
+            ...(args.spaceId !== undefined ? { spaceId: args.spaceId } : {}),
+            ...(args.summary !== undefined ? { summary: args.summary } : {}),
+            ...(args.icon !== undefined ? { icon: args.icon } : {}),
+            ...(args.coverBlobId !== undefined ? { coverBlobId: args.coverBlobId } : {}),
+            ...(args.trustTier !== undefined ? { trustTier: args.trustTier } : {}),
+            ...(args.visibility !== undefined ? { visibility: args.visibility } : {}),
+            ...(args.data !== undefined ? { data: args.data } : {}),
+          },
+        },
         ctx,
       );
       return { action: "create", object: { ...created } };
     }
     case "update": {
-      const objectId = requireArg(args.objectId, "objectId is required when action is 'update'");
       const updated = await services.commandPipeline.run(
         services.objectCommands.updateObject,
         principal,
-        { objectId, input: objectWriteInput(args, "update") },
+        {
+          objectId: args.objectId,
+          input: {
+            ...(args.spaceId !== undefined ? { spaceId: args.spaceId } : {}),
+            ...(args.title !== undefined ? { title: args.title } : {}),
+            ...(args.summary !== undefined ? { summary: args.summary } : {}),
+            ...(args.icon !== undefined ? { icon: args.icon } : {}),
+            ...(args.coverBlobId !== undefined ? { coverBlobId: args.coverBlobId } : {}),
+            ...(args.trustTier !== undefined ? { trustTier: args.trustTier } : {}),
+            ...(args.visibility !== undefined ? { visibility: args.visibility } : {}),
+            ...(args.data !== undefined ? { data: args.data } : {}),
+            ...(args.expectedVersion !== undefined
+              ? { expectedVersion: args.expectedVersion }
+              : {}),
+          },
+        },
         ctx,
       );
       return { action: "update", object: { ...updated } };
     }
     case "trash": {
-      const objectId = requireArg(args.objectId, "objectId is required when action is 'trash'");
       const object = await services.commandPipeline.run(
         services.objectCommands.trashObject,
         principal,
-        { objectId },
+        { objectId: args.objectId },
         ctx,
       );
       return { action: "trash", object: { ...object } };
     }
     case "restore": {
-      const objectId = requireArg(args.objectId, "objectId is required when action is 'restore'");
       const object = await services.commandPipeline.run(
         services.objectCommands.restoreObject,
         principal,
-        { objectId },
+        { objectId: args.objectId },
         ctx,
       );
       return { action: "restore", object: { ...object }, restored: true };
     }
     case "hard_delete": {
-      const objectId = requireArg(args.objectId, "objectId is required when action is 'hard_delete'");
       const deleted = await services.commandPipeline.run(
         services.objectCommands.hardDeleteObject,
         principal,
-        { objectId },
+        { objectId: args.objectId },
         ctx,
       );
       return { action: "hard_delete", deleted };
+    }
+    default: {
+      const _exhaustive: never = args;
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Unsupported manage_object action: ${String(_exhaustive)}`,
+      );
     }
   }
 }

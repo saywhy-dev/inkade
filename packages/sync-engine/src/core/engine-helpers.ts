@@ -188,7 +188,7 @@ export function validateWorkspaceSchemaVersion(
 
 export async function blockEngineForProtocolVersionMismatch(
   ctx: EngineRuntimeContext,
-  source: "push" | "pull" | "bootstrap" | "storage",
+  source: "push" | "pull" | "bootstrap" | "checksum" | "storage",
   errOrMessage: unknown,
   reason: ProtocolMismatchBlockedReason = "protocol_version_mismatch",
 ): Promise<void> {

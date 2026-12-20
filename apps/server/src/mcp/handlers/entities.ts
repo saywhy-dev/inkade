@@ -3,8 +3,8 @@ import {
   type DocumentSummary,
   type EntityCommentRecord,
   type EntityLinkRecord,
-  type InkadeToolArgsMap,
   type InkadeToolOutputMap,
+  type InkadeToolStrictArgsMap,
   type McpResponseFormat,
   type ProjectRecord,
   type TaskRecord,
@@ -24,13 +24,6 @@ import {
 } from "../projections-entities.ts";
 import { resolveSpaceRefForMcp } from "../resolvers.ts";
 import type { McpToolExecutionDeps, McpToolHandlerMap } from "./types.ts";
-
-function requireArg<T>(value: T | null | undefined, message: string): T {
-  if (value === undefined || value === null) {
-    throw new InkadeError("VALIDATION_ERROR", message);
-  }
-  return value;
-}
 
 function isQueriedDocumentSummary(
   item: Readonly<Record<string, unknown>>,
@@ -88,7 +81,7 @@ function projectQueriedItemForMcp(
 async function handleManageEntityLink(
   services: InkadeServices,
   principal: Principal,
-  args: InkadeToolArgsMap["manage_entity_link"],
+  args: InkadeToolStrictArgsMap["manage_entity_link"],
   ctx: ExecutionContext,
 ): Promise<InkadeToolOutputMap["manage_entity_link"]> {
   switch (args.action) {
@@ -108,9 +101,9 @@ async function handleManageEntityLink(
       const link = await services.entityLink.createLink(
         principal,
         {
-          srcType: requireArg(args.srcType, "srcType is required when action is 'create'"),
-          srcId: requireArg(args.srcId, "srcId is required when action is 'create'"),
-          dstType: requireArg(args.dstType, "dstType is required when action is 'create'"),
+          srcType: args.srcType,
+          srcId: args.srcId,
+          dstType: args.dstType,
           ...(args.dstId !== undefined ? { dstId: args.dstId } : {}),
           ...(args.dstUnresolvedKey !== undefined ? { dstUnresolvedKey: args.dstUnresolvedKey } : {}),
           ...(args.relationKind !== undefined ? { relationKind: args.relationKind } : {}),
@@ -125,10 +118,9 @@ async function handleManageEntityLink(
       return { action: "create", link: projectEntityLinkForMcp(link, "detailed") };
     }
     case "update": {
-      const linkId = requireArg(args.linkId, "linkId is required when action is 'update'");
       const link = await services.entityLink.updateLink(
         principal,
-        linkId,
+        args.linkId,
         {
           ...(args.dstId !== undefined ? { dstId: args.dstId } : {}),
           ...(args.dstUnresolvedKey !== undefined ? { dstUnresolvedKey: args.dstUnresolvedKey } : {}),
@@ -146,9 +138,15 @@ async function handleManageEntityLink(
       return { action: "update", link: projectEntityLinkForMcp(link, "detailed") };
     }
     case "delete": {
-      const linkId = requireArg(args.linkId, "linkId is required when action is 'delete'");
-      const res = await services.entityLink.deleteLink(principal, linkId, ctx);
+      const res = await services.entityLink.deleteLink(principal, args.linkId, ctx);
       return { action: "delete", deleted: res.deleted };
+    }
+    default: {
+      const _exhaustive: never = args;
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Unsupported manage_entity_link action: ${String(_exhaustive)}`,
+      );
     }
   }
 }

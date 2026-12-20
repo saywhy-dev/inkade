@@ -417,70 +417,27 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     minKillRatePct: 65, tier: "advisory",
     sampleLimit: 20,
   },
-  {
-    file: "apps/server/src/services/sync/sync-checksums-service.ts",
-    tests: ["apps/server/src/services/sync/sync-pull-and-checksums.test.ts"],
-    minKillRatePct: 55, tier: "core",
-    sampleLimit: 14,
-  },
-  {
-    file: "apps/server/src/routes/validation.ts",
-    tests: ["apps/server/src/server.test.ts", "apps/server/src/routes/v1/sync.test.ts"],
-    minKillRatePct: 85, tier: "advisory",
-  },
-  {
-    file: "packages/core/src/filter-rules.ts",
-    tests: ["packages/core/src/filter-rules.test.ts"],
-    minKillRatePct: 80, tier: "core",
-    sampleLimit: 30,
-  },
-  {
-    file: "apps/server/src/services/tag-service.ts",
-    tests: [
-      "apps/server/src/services/tag-service.test.ts",
-      "apps/server/src/routes/v1/wave0-routes.test.ts",
-      "apps/server/src/permission-matrix.test.ts",
-    ],
-    minKillRatePct: 75, tier: "advisory",
-    sampleLimit: 20,
-  },
-  {
-    file: "apps/server/src/services/inbox-feed-service.ts",
-    tests: [
-      "apps/server/src/routes/v1/wave0-inbox-tasks-mcp.test.ts",
-      "apps/server/src/permission-matrix.test.ts",
-    ],
-    minKillRatePct: 70, tier: "advisory",
-    sampleLimit: 20,
-  },
-  {
-    file: "apps/server/src/services/sync/sync-push-tag-attachment.ts",
-    tests: ["apps/server/src/services/sync/wave0-sync.test.ts"],
-    retired: true,
-    // Retired in V3.3: tag/attachment handlers absorbed into sync-push-workspace-entities.ts
-    // and sync-push-comments-links.ts; tag metadata logic is still covered by tag-service.ts.
-    replacedBy: ["apps/server/src/services/tag-service.ts"],
-    minKillRatePct: 75,
-    sampleLimit: 20,
-  },
-  {
-    file: "apps/server/src/services/sync/protected-fields.ts",
-    tests: [
-      "apps/server/src/services/sync/sync-v3-cutover.test.ts",
-      "apps/server/src/services/sync/sync-push.test.ts",
-    ],
-    minKillRatePct: 80, tier: "core",
-    sampleLimit: 20,
-  },
-  {
-    file: "apps/server/src/services/sync/sync-push-open-objects.ts",
-    tests: [
-      "apps/server/src/services/sync/sync-v3-cutover.test.ts",
-      "apps/server/src/services/sync/sync-push.test.ts",
-    ],
-    minKillRatePct: 75, tier: "core",
-    sampleLimit: 20,
-  },
+  { file: "apps/server/src/services/sync/sync-checksums-service.ts", tests: ["apps/server/src/services/sync/sync-pull-and-checksums.test.ts"], minKillRatePct: 55, tier: "core", sampleLimit: 14 },
+  { file: "apps/server/src/routes/validation.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/routes/v1/sync.test.ts"], minKillRatePct: 85, tier: "advisory" },
+  { file: "packages/core/src/filter-rules.ts", tests: ["packages/core/src/filter-rules.test.ts"], minKillRatePct: 80, tier: "core", sampleLimit: 30 },
+  { file: "apps/server/src/services/tag-service.ts", tests: ["apps/server/src/services/tag-service.test.ts", "apps/server/src/routes/v1/wave0-routes.test.ts", "apps/server/src/permission-matrix.test.ts"], minKillRatePct: 75, tier: "advisory", sampleLimit: 20 },
+  { file: "apps/server/src/services/inbox-feed-service.ts", tests: ["apps/server/src/routes/v1/wave0-inbox-tasks-mcp.test.ts", "apps/server/src/permission-matrix.test.ts"], minKillRatePct: 70, tier: "advisory", sampleLimit: 20 },
+  // Retired in V3.3: tag/attachment handlers absorbed into sync-push-workspace-entities.ts and sync-push-comments-links.ts; tag metadata logic is still covered by tag-service.ts.
+  { file: "apps/server/src/services/sync/sync-push-tag-attachment.ts", tests: ["apps/server/src/services/sync/wave0-sync.test.ts"], retired: true, replacedBy: ["apps/server/src/services/tag-service.ts"], minKillRatePct: 75, sampleLimit: 20 },
+  { file: "apps/server/src/services/sync/protected-fields.ts", tests: ["apps/server/src/services/sync/sync-v3-cutover.test.ts", "apps/server/src/services/sync/sync-push.test.ts"], minKillRatePct: 80, tier: "core", sampleLimit: 20 },
+  { file: "apps/server/src/services/sync/sync-push-open-objects.ts", tests: ["apps/server/src/services/sync/sync-v3-cutover.test.ts", "apps/server/src/services/sync/sync-push.test.ts"], minKillRatePct: 75, tier: "core", sampleLimit: 20 },
+  // Stage B W1 (B2) newly registered protected MCP/route modules.
+  { file: "apps/server/src/mcp/handlers/artifacts-admin.ts", tests: ["apps/server/src/mcp/mcp-handlers-behavior.test.ts", "apps/server/src/mcp-v2-architecture.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/mcp/handlers/comments.ts", tests: ["apps/server/src/mcp/mcp-handlers-behavior.test.ts", "apps/server/src/comments-context-embed.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/mcp/handlers/entities.ts", tests: ["apps/server/src/mcp/mcp-handlers-behavior.test.ts", "apps/server/src/mcp-v2-architecture.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/mcp/handlers/work-items.ts", tests: ["apps/server/src/mcp/mcp-handlers-behavior.test.ts", "apps/server/src/mcp-v2-architecture.test.ts", "apps/server/src/tasks-calendar-workflows.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/routes/v1/audio-ingest.ts", tests: ["apps/server/src/routes/v1/multipart-input-boundary.test.ts", "apps/server/src/import-pdf-ingest-mirror.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/routes/v1/document-transfer.ts", tests: ["apps/server/src/routes/v1/multipart-input-boundary.test.ts", "apps/server/src/docx-presentation.test.ts", "apps/server/src/import-pdf-ingest-mirror.test.ts", "apps/server/src/permission-matrix.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
+  { file: "packages/core/src/mcp/tools/ade.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation", sampleLimit: 8 },
+  { file: "packages/core/src/mcp/tools/artifacts.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation", sampleLimit: 8 },
+  { file: "packages/core/src/mcp/tools/index.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation", sampleLimit: 8 },
+  { file: "packages/core/src/mcp/tools/projects.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
+  { file: "packages/core/src/mcp/tools/tasks.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
   // V3.1.1 pipeline-stabilization PR diff: every protected source file with executable AST
   // mutants is registered so `--mutate <changed>` can never run zero mutants and exit 0.
   // Floors below are the measured kill rate of the paired suite rounded down with a one-mutant
@@ -583,6 +540,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     ],
     minKillRatePct: 85, tier: "core", sampleLimit: 8,
   },
+  { file: "apps/server/src/services/sync/protocol-mismatch.ts", tests: ["apps/server/src/routes/v1/sync.test.ts", "apps/server/src/services/sync/sync-pull-and-checksums.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/sync/sync-push-service.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts", "apps/server/src/services/sync/wave0-sync.test.ts", "apps/server/src/services/sync/sync-push-post-commit.test.ts"], minKillRatePct: 37, tier: "core", sampleLimit: 8 },
   {
     file: "apps/server/src/services/sync/sync-push-staged-auth.ts",

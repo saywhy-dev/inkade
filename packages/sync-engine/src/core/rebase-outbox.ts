@@ -322,28 +322,55 @@ export async function settleRedirectedInTx(
  * same field patch lets the LWW field patch land; the rebased op carries no token so it cannot hit
  * this path twice.
  */
+function stripNestedExpectedVersion<T extends object>(
+  patch: T,
+): { readonly next: T; readonly stripped: boolean } {
+  if (!("expectedVersion" in patch) || patch.expectedVersion === undefined) {
+    return { next: patch, stripped: false };
+  }
+  const { expectedVersion: _omit, ...rest } = patch;
+  void _omit;
+  return { next: rest as T, stripped: true };
+}
+
 function stripExpectedVersionFromLwwPatch(
   op: Extract<SyncMutationOp, { readonly op: "object.patch" }>,
 ): SyncMutationOp | null {
-  if (op.entityType === "document" || op.expectedVersion === undefined) return null;
+  if (op.entityType === "document") return null;
+  const hasTopLevel = op.expectedVersion !== undefined;
   if (op.entityType === "task") {
-    return { op: "object.patch", entityType: "task", entityId: op.entityId, patch: op.patch };
+    const nested = stripNestedExpectedVersion(op.patch);
+    if (!hasTopLevel && !nested.stripped) return null;
+    return { op: "object.patch", entityType: "task", entityId: op.entityId, patch: nested.next };
   }
   if (op.entityType === "project") {
-    return { op: "object.patch", entityType: "project", entityId: op.entityId, patch: op.patch };
+    const nested = stripNestedExpectedVersion(op.patch);
+    if (!hasTopLevel && !nested.stripped) return null;
+    return { op: "object.patch", entityType: "project", entityId: op.entityId, patch: nested.next };
   }
   if (op.entityType === "object_type") {
-    return { op: "object.patch", entityType: "object_type", entityId: op.entityId, patch: op.patch };
+    const nested = stripNestedExpectedVersion(op.patch);
+    if (!hasTopLevel && !nested.stripped) return null;
+    return {
+      op: "object.patch",
+      entityType: "object_type",
+      entityId: op.entityId,
+      patch: nested.next,
+    };
   }
   if (op.entityType === "user_preferences") {
+    const nested = stripNestedExpectedVersion(op.patch);
+    if (!hasTopLevel && !nested.stripped) return null;
     return {
       op: "object.patch",
       entityType: "user_preferences",
       entityId: op.entityId,
-      patch: op.patch,
+      patch: nested.next,
     };
   }
-  return { op: "object.patch", entityType: op.entityType, entityId: op.entityId, patch: op.patch };
+  const nested = stripNestedExpectedVersion(op.patch);
+  if (!hasTopLevel && !nested.stripped) return null;
+  return { op: "object.patch", entityType: op.entityType, entityId: op.entityId, patch: nested.next };
 }
 
 async function tryRebaseStaleLwwPatchInTx(

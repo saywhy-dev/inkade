@@ -131,5 +131,72 @@ describe("import-hub routes", () => {
       body: oversizeForm,
     });
     expect(oversizeRes.status).toBe(400);
+
+    // Non-string File entries for targetSpaceId/conflictPolicy must reject with 400 VALIDATION_ERROR
+    const fileSpaceForm = new FormData();
+    fileSpaceForm.set("format", "obsidian");
+    fileSpaceForm.set("payloadText", "---\ntitle: File Space\nkind: article\n---\n\nbody\n");
+    fileSpaceForm.set("targetSpaceId", new File(["spc_x"], "space.txt", { type: "text/plain" }));
+    const fileSpaceRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: fileSpaceForm,
+    });
+    expect(fileSpaceRes.status).toBe(400);
+    expect(((await fileSpaceRes.json()) as { error?: { code?: string } }).error?.code).toBe(
+      "VALIDATION_ERROR",
+    );
+
+    const filePolicyForm = new FormData();
+    filePolicyForm.set("format", "obsidian");
+    filePolicyForm.set("payloadText", "---\ntitle: File Policy\nkind: article\n---\n\nbody\n");
+    filePolicyForm.set("conflictPolicy", new File(["skip"], "policy.txt", { type: "text/plain" }));
+    const filePolicyRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: filePolicyForm,
+    });
+    expect(filePolicyRes.status).toBe(400);
+    expect(((await filePolicyRes.json()) as { error?: { code?: string } }).error?.code).toBe(
+      "VALIDATION_ERROR",
+    );
+
+    // Invalid conflictPolicy string and targetSpaceId string reject with 400 VALIDATION_ERROR (never 500)
+    const badPolicyForm = new FormData();
+    badPolicyForm.set("format", "obsidian");
+    badPolicyForm.set("payloadText", "---\ntitle: Bad Policy\nkind: article\n---\n\nbody\n");
+    badPolicyForm.set("conflictPolicy", "invalid_policy");
+    const badPolicyRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: badPolicyForm,
+    });
+    expect(badPolicyRes.status).toBe(400);
+    expect(((await badPolicyRes.json()) as { error?: { code?: string } }).error?.code).toBe(
+      "VALIDATION_ERROR",
+    );
+
+    const badSpaceForm = new FormData();
+    badSpaceForm.set("format", "obsidian");
+    badSpaceForm.set("payloadText", "---\ntitle: Bad Space\nkind: article\n---\n\nbody\n");
+    badSpaceForm.set("targetSpaceId", "not_a_space_id");
+    const badSpaceRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: badSpaceForm,
+    });
+    expect(badSpaceRes.status).toBe(400);
+    expect(((await badSpaceRes.json()) as { error?: { code?: string } }).error?.code).toBe(
+      "VALIDATION_ERROR",
+    );
+
+    // Omitted conflictPolicy defaults cleanly to "rename" without calling .trim() on null
+    const defaultPolicyForm = new FormData();
+    defaultPolicyForm.set("format", "obsidian");
+    defaultPolicyForm.set("payloadText", "---\ntitle: Default Policy\nkind: article\n---\n\nbody\n");
+    const defaultPolicyRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: defaultPolicyForm,
+    });
+    expect(defaultPolicyRes.status).toBe(200);
+    expect(((await defaultPolicyRes.json()) as { conflictPolicy?: string }).conflictPolicy).toBe(
+      "rename",
+    );
   });
 });

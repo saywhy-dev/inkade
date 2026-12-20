@@ -105,6 +105,73 @@ export function isPermanentSyncRejectionCode(code: string | undefined | null): b
   return typeof code === "string" && SYNC_PERMANENT_REJECTION_ERROR_CODES.has(code as SyncPushErrorCode);
 }
 
+export type SyncProtocolVersionCheckResult =
+  | { readonly ok: true; readonly version: number }
+  | { readonly ok: false; readonly min: number; readonly max: number };
+
+export type SyncProtocolRangeResolution =
+  | { readonly kind: "ok"; readonly version: number }
+  | { readonly kind: "mismatch"; readonly min?: number; readonly max?: number }
+  | { readonly kind: "invalid" };
+
+/**
+ * Pure protocol version gate shared by sync push/checksums pre-validation and service entrypoints.
+ */
+export function checkSyncProtocolVersion(version: number): SyncProtocolVersionCheckResult {
+  if (
+    Number.isInteger(version) &&
+    version >= SYNC_MIN_PROTOCOL_VERSION &&
+    version <= SYNC_MAX_PROTOCOL_VERSION
+  ) {
+    return { ok: true, version };
+  }
+  return {
+    ok: false,
+    min: SYNC_MIN_PROTOCOL_VERSION,
+    max: SYNC_MAX_PROTOCOL_VERSION,
+  };
+}
+
+/**
+ * Resolves a possibly partial pull version range `[minVersion, maxVersion]` against the server's
+ * supported window. Single-sided out-of-range bounds (e.g. `{ maxProtocolVersion: 2 }` or
+ * `{ minProtocolVersion: 4 }`) resolve as `"mismatch"` rather than falling back to defaults and
+ * collapsing into an invalid `min > max` validation error.
+ */
+export function resolveSyncProtocolRange(
+  minVersion: number | undefined,
+  maxVersion: number | undefined,
+): SyncProtocolRangeResolution {
+  if (minVersion !== undefined && (!Number.isInteger(minVersion) || minVersion < 1)) {
+    return { kind: "invalid" };
+  }
+  if (maxVersion !== undefined && (!Number.isInteger(maxVersion) || maxVersion < 1)) {
+    return { kind: "invalid" };
+  }
+  if (minVersion !== undefined && maxVersion !== undefined) {
+    if (minVersion > maxVersion) {
+      return { kind: "invalid" };
+    }
+    const negotiated = negotiateSyncProtocolVersion(minVersion, maxVersion);
+    return negotiated === null
+      ? { kind: "mismatch", min: minVersion, max: maxVersion }
+      : { kind: "ok", version: negotiated };
+  }
+  if (minVersion === undefined && maxVersion !== undefined) {
+    if (maxVersion < SYNC_MIN_PROTOCOL_VERSION) {
+      return { kind: "mismatch", max: maxVersion };
+    }
+    return { kind: "ok", version: Math.min(maxVersion, SYNC_MAX_PROTOCOL_VERSION) };
+  }
+  if (minVersion !== undefined && maxVersion === undefined) {
+    if (minVersion > SYNC_MAX_PROTOCOL_VERSION) {
+      return { kind: "mismatch", min: minVersion };
+    }
+    return { kind: "ok", version: SYNC_MAX_PROTOCOL_VERSION };
+  }
+  return { kind: "ok", version: SYNC_MAX_PROTOCOL_VERSION };
+}
+
 /**
  * Negotiates the highest mutually supported sync protocol version in `[minVersion, maxVersion]`,
  * strictly hard-rejecting V1/V2-only clients when `SYNC_MIN_PROTOCOL_VERSION === 3`.

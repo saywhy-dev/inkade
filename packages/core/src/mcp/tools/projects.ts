@@ -16,6 +16,69 @@ import { defineToolDefinition } from "../tool-builder.ts";
 
 const PROJECT_STATUSES_LABEL = PROJECT_STATUSES.map((s) => `'${s}'`).join("|");
 
+/**
+ * Strict handler-boundary schema for `manage_project` enforcing action and milestone constraints
+ * while keeping the exported MCP tool `inputSchema` flat for broad host JSON-Schema compatibility.
+ */
+export const manageProjectStrictSchema = z
+  .discriminatedUnion("action", [
+    z.object({
+      action: z.literal("get"),
+      projectId: projectIdSchema,
+    }),
+    z.object({
+      action: z.literal("create"),
+      spaceId: mcpSpaceRefSchema,
+      name: z.string().trim().min(1).max(160),
+      keyPrefix: projectKeyPrefixSchema.optional(),
+      status: projectStatusSchema.optional(),
+      descriptionDocId: documentIdSchema.nullable().optional(),
+      guidanceDocId: documentIdSchema.nullable().optional(),
+      summary: z.string().trim().max(4000).optional(),
+      targetDate: dailyDateSchema.nullable().optional(),
+    }),
+    z.object({
+      action: z.literal("update"),
+      projectId: projectIdSchema,
+      spaceId: mcpSpaceRefSchema.optional(),
+      name: z.string().trim().min(1).max(160).optional(),
+      status: projectStatusSchema.optional(),
+      descriptionDocId: documentIdSchema.nullable().optional(),
+      guidanceDocId: documentIdSchema.nullable().optional(),
+      summary: z.string().trim().max(4000).optional(),
+      targetDate: dailyDateSchema.nullable().optional(),
+      expectedVersion: z.number().int().positive().optional(),
+    }),
+    z.object({
+      action: z.literal("archive"),
+      projectId: projectIdSchema,
+    }),
+    z.object({
+      action: z.literal("upsert_milestone"),
+      projectId: projectIdSchema,
+      milestoneId: projectMilestoneIdSchema.optional(),
+      name: z.string().trim().min(1).max(160).optional(),
+      summary: z.string().trim().max(4000).optional(),
+      targetDate: dailyDateSchema.nullable().optional(),
+      completed: z.boolean().optional(),
+      expectedVersion: z.number().int().positive().optional(),
+    }),
+    z.object({
+      action: z.literal("delete_milestone"),
+      milestoneId: projectMilestoneIdSchema,
+    }),
+  ])
+  .superRefine((val, ctx) => {
+    if (val.action === "upsert_milestone" && !val.milestoneId && !val.name) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: "name is required when creating a new milestone",
+      });
+    }
+  });
+export type ManageProjectStrictInput = z.infer<typeof manageProjectStrictSchema>;
+
 export const PROJECTS_MCP_TOOL_DEFINITIONS = {
   manage_project: defineToolDefinition({
     mcpName: "manage_project",
@@ -31,6 +94,7 @@ export const PROJECTS_MCP_TOOL_DEFINITIONS = {
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
+    strictInputSchema: manageProjectStrictSchema,
     inputShape: {
       action: z
         .enum(["get", "create", "update", "archive", "upsert_milestone", "delete_milestone"])

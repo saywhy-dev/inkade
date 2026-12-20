@@ -1,14 +1,12 @@
 import type { Context, Hono } from "hono";
 import {
-  asSpaceId,
   IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
   importCommitInputSchema,
-  importConflictPolicySchema,
-  importFormatSchema,
   importPreviewInputSchema,
   InkadeError,
   type ImportCommitInput,
 } from "@inkade/core";
+import { normalizeRawMultipartTags } from "@inkade/core/validators";
 import {
   POST_IMPORT_COMMIT_ENDPOINT,
   POST_IMPORT_PREVIEW_ENDPOINT,
@@ -17,10 +15,10 @@ import { defineCommand } from "../../application/command-contract.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
-  multipartTagsFieldSchema,
   parseJsonBodyOrThrow,
   readCappedFormData,
   readMultipartFile,
+  safeParseMultipartFields,
 } from "../http-io.ts";
 import { contractJson, parseContractJsonValue, v1Subpath } from "../contract-route.ts";
 import { UPLOAD_BODY_MAX_BYTES } from "../http-body-limit.ts";
@@ -36,21 +34,31 @@ function normalizeImportJsonPayload(rawJson: unknown): unknown {
     : rawJson;
 }
 
-async function parseImportMultipartOrJson<T>(
-  c: Context<InkadeAppEnv>,
-  parseJson: (normalizedJson: unknown) => T,
-) {
-  const contentType = c.req.header("content-type") ?? "";
-  // Dual-mode route: `multipart/form-data` validates FormData fields outside single-branch
-  // `validateContractJson`; JSON payloads bind to the endpoint descriptor via `parseJson`.
-  if (contentType.includes("multipart/form-data")) {
-    const fd = await readCappedFormData(c, UPLOAD_BODY_MAX_BYTES);
-    const rawFormat = fd.get("format") ?? fd.get("sourceType");
-    const formatParsed = importFormatSchema.safeParse(rawFormat);
-    if (!formatParsed.success) {
-      throw new InkadeError("VALIDATION_ERROR", "Valid import format is required");
-    }
+function normalizeOptionalMultipartField(raw: FormDataEntryValue | null): unknown {
+  if (raw === null) return undefined;
+  if (typeof raw !== "string") return raw;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 
+async function parseImportMultipartOrJson<TOut>(
+  c: Context<InkadeAppEnv>,
+  parseMultipart: (raw: unknown) => TOut,
+  parseJson: (normalizedJson: unknown) => TOut,
+): Promise<TOut> {
+  const contentType = c.req.header("content-type") ?? "";
+  // Dual-mode route: `multipart/form-data` validates FormData fields in one pass against the
+  // endpoint's own schema; JSON payloads bind to the endpoint descriptor via `parseJson`.
+  if (contentType.includes("multipart/form-data")) {
+    // Multipart uploads carry up to 64 MiB binary ZIP payloads before Base64 encoding for the
+    // shared import schema; keep the streaming HTTP cap explicit at UPLOAD_BODY_MAX_BYTES.
+    let fd: FormData;
+    try {
+      fd = await readCappedFormData(c, UPLOAD_BODY_MAX_BYTES);
+    } catch (err) {
+      if (err instanceof InkadeError) throw err;
+      throw new InkadeError("VALIDATION_ERROR", "Malformed multipart/form-data request body");
+    }
     const fileEntry = fd.get("file");
     const payloadTextEntry = fd.get("payloadText");
     let payloadBase64: string | undefined;
@@ -76,24 +84,18 @@ async function parseImportMultipartOrJson<T>(
       throw new InkadeError("VALIDATION_ERROR", 'Multipart field "file" or "payloadText" is required');
     }
 
-    const spaceIdRaw = fd.get("targetSpaceId");
-    const conflictRaw = fd.get("conflictPolicy");
-    const conflictPolicy =
-      typeof conflictRaw === "string" && conflictRaw.trim()
-        ? importConflictPolicySchema.parse(conflictRaw.trim())
-        : "rename";
-    const defaultTags = multipartTagsFieldSchema.parse(fd.get("defaultTags"));
+    const rawTargetSpaceId = normalizeOptionalMultipartField(fd.get("targetSpaceId"));
+    const rawConflictPolicy = normalizeOptionalMultipartField(fd.get("conflictPolicy"));
+    const defaultTags = normalizeRawMultipartTags(fd.get("defaultTags"));
 
-    return importPreviewInputSchema.parse({
-      format: formatParsed.data,
-      ...(filename ? { filename } : {}),
-      ...(payloadBase64 ? { payloadBase64 } : {}),
-      ...(payloadText ? { payloadText } : {}),
-      ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
-        ? { targetSpaceId: asSpaceId(spaceIdRaw.trim()) }
-        : {}),
-      conflictPolicy,
-      ...(defaultTags ? { defaultTags } : {}),
+    return parseMultipart({
+      format: fd.get("format") ?? fd.get("sourceType"),
+      ...(filename !== undefined ? { filename } : {}),
+      ...(payloadBase64 !== undefined ? { payloadBase64 } : {}),
+      ...(payloadText !== undefined ? { payloadText } : {}),
+      ...(rawTargetSpaceId !== undefined ? { targetSpaceId: rawTargetSpaceId } : {}),
+      ...(rawConflictPolicy !== undefined ? { conflictPolicy: rawConflictPolicy } : {}),
+      ...(defaultTags !== undefined ? { defaultTags } : {}),
     });
   }
 
@@ -123,26 +125,32 @@ export function registerImportHubRoutes(
   });
 
   router.post(v1Subpath(POST_IMPORT_PREVIEW_ENDPOINT), async (c) => {
-    const input = await parseImportMultipartOrJson(c, (raw) =>
-      parseContractJsonValue(
-        POST_IMPORT_PREVIEW_ENDPOINT,
-        importPreviewInputSchema,
-        raw,
-        "Invalid import payload",
-      ),
+    const input = await parseImportMultipartOrJson(
+      c,
+      (raw) => safeParseMultipartFields(importPreviewInputSchema, raw, "Invalid import multipart payload"),
+      (raw) =>
+        parseContractJsonValue(
+          POST_IMPORT_PREVIEW_ENDPOINT,
+          importPreviewInputSchema,
+          raw,
+          "Invalid import payload",
+        ),
     );
     const preview = await services.importHub.previewImport(c.get("principal"), input);
     return contractJson(c, POST_IMPORT_PREVIEW_ENDPOINT, preview);
   });
 
   router.post(v1Subpath(POST_IMPORT_COMMIT_ENDPOINT), async (c) => {
-    const parsed = await parseImportMultipartOrJson(c, (raw) =>
-      parseContractJsonValue(
-        POST_IMPORT_COMMIT_ENDPOINT,
-        importCommitInputSchema,
-        raw,
-        "Invalid import payload",
-      ),
+    const parsed = await parseImportMultipartOrJson(
+      c,
+      (raw) => safeParseMultipartFields(importCommitInputSchema, raw, "Invalid import multipart payload"),
+      (raw) =>
+        parseContractJsonValue(
+          POST_IMPORT_COMMIT_ENDPOINT,
+          importCommitInputSchema,
+          raw,
+          "Invalid import payload",
+        ),
     );
     const result = await services.commandPipeline.run(
       commitImportCommand,

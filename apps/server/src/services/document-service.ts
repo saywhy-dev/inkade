@@ -73,7 +73,7 @@ import type {
   PurgedDocumentResources,
   RestoreOutlineRevisionSnapshotFn,
 } from "./document/types.ts";
-import { updateDocumentOp } from "./document/update.ts";
+import { updateDocumentOp, type VerifiedParsedDocument } from "./document/update.ts";
 import type { LargeDocWorkerService } from "./large-doc-worker.ts";
 import type { WakeService } from "./wake-service.ts";
 
@@ -87,6 +87,7 @@ export type {
   PromoteOutlineSubtreeResult,
   PurgedDocumentResources,
   RestoreOutlineRevisionSnapshotFn,
+  VerifiedParsedDocument,
 };
 
 export class DocumentService {
@@ -155,9 +156,9 @@ export class DocumentService {
     documentId: DocumentId,
     input: UpdateDocumentInput,
     ctx?: ExecutionContext,
-    parsedDocument?: ParsedMarkdownDocument,
+    preparedMarkdown?: VerifiedParsedDocument,
   ): Promise<DocumentRecord> {
-    return updateDocumentOp(this.deps, principal, documentId, input, ctx, parsedDocument);
+    return updateDocumentOp(this.deps, principal, documentId, input, ctx, preparedMarkdown);
   }
 
   prepareBatchTriageDocuments(principal: Principal, input: BatchTriageDocumentsInput): Promise<PreparedBatchTriageDocuments> {

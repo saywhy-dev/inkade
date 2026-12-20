@@ -1,12 +1,7 @@
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { z } from "zod";
-import {
-  decodeStrictBase64,
-  deduplicateTags,
-  InkadeError,
-  parseTagListInput,
-} from "@inkade/core";
+import type { z } from "zod";
+import { decodeStrictBase64, InkadeError } from "@inkade/core";
 import type { InkadeAppEnv } from "../types.ts";
 import {
   DEFAULT_JSON_BODY_MAX_BYTES,
@@ -308,26 +303,21 @@ export function streamJsonSseEvents<TEvent extends { readonly type: string }>(
   });
 }
 
-function normalizeTagValues(raw: unknown): string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const tags = deduplicateTags(raw.map((v) => String(v)));
-  return tags.length > 0 ? tags : undefined;
-}
-
-export const multipartTagsFieldSchema = z.preprocess((raw) => {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  if (trimmed.startsWith("[")) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (Array.isArray(parsed)) {
-        return normalizeTagValues(parsed);
-      }
-    } catch {
-      // Malformed JSON array fallback: treat input as delimited tag tokens below
-    }
+/**
+ * Validates multipart/form-data fields once with Zod and maps any schema failure to HTTP 400
+ * `VALIDATION_ERROR` (never leaking a raw `ZodError` to the 500 fallback).
+ */
+export function safeParseMultipartFields<S extends z.ZodType>(
+  schema: S,
+  raw: unknown,
+  message: string,
+): z.output<S> {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new InkadeError("VALIDATION_ERROR", message, {
+      target: "multipart",
+      issues: parsed.error.issues,
+    });
   }
-  const tags = parseTagListInput(trimmed);
-  return tags.length > 0 ? tags : undefined;
-}, z.array(z.string()).optional());
+  return parsed.data;
+}

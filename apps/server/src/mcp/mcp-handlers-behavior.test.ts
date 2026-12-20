@@ -1,12 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   asId,
-  createOrderKeyBetween,
   ID_PREFIXES,
+  manageCommentStrictSchema,
+  manageEntityLinkStrictSchema,
+  manageObjectStrictSchema,
+  manageObjectTypeStrictSchema,
+  manageProjectStrictSchema,
+  manageTaskStrictSchema,
   MCP_TOOLSETS,
+  upsertDocumentArtifactStrictSchema,
   type BrandedId,
   type IdPrefix,
-  type InkadeToolArgsMap,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import {
@@ -81,6 +86,23 @@ afterAll(async () => {
 describe("manage_comment handler", () => {
   test("creates, replies (commentId and parentId), updates, resolves, lists, and deletes threads", async () => {
     const doc = await createDoc("Comment Behavior Doc");
+    const otherSpaceDoc = await harness.instance.services.document.createDocument(principal, {
+      spaceId: DEFAULT_SPACE_IDS.projects,
+      kind: "article",
+      title: "Other Space Comment Doc",
+      contentMarkdown: "# Other Space\n",
+    });
+    const binding = await harness.instance.services.threadBinding.upsertBinding(
+      principal,
+      {
+        target: { entityType: "document", entityId: doc.id },
+        adeKind: "codex",
+        externalThreadId: "ext-comment-bind",
+        title: "Comment binding",
+        status: "running",
+      },
+      mcpCtx().ctx,
+    );
 
     const created = await handlers.manage_comment(
       principal,
@@ -92,6 +114,7 @@ describe("manage_comment handler", () => {
         anchor: { quote: "Behavior coverage body." },
         color: "amber",
         bodyMarkdown: "First observation",
+        mentionBindingId: binding.id,
       },
       mcpCtx().ctx,
     );
@@ -99,15 +122,51 @@ describe("manage_comment handler", () => {
     const rootId = requireId(ID_PREFIXES.entityComment, created.comment?.id, "created comment id");
     expect(created.comment?.bodyMarkdown).toBe("First observation");
     expect(created.comment?.anchorKind).toBe("text_quote");
+    expect(created.comment?.bindingId).toBe(binding.id);
+
+    const otherSpaceComment = await handlers.manage_comment(
+      principal,
+      {
+        action: "create",
+        targetType: "document",
+        targetId: otherSpaceDoc.id,
+        bodyMarkdown: "Projects-space comment",
+      },
+      mcpCtx().ctx,
+    );
+    const otherSpaceCommentId = requireId(
+      ID_PREFIXES.entityComment,
+      otherSpaceComment.comment?.id,
+      "other space comment id",
+    );
+
+    const createWithParent = await handlers.manage_comment(
+      principal,
+      {
+        action: "create",
+        targetType: "document",
+        targetId: doc.id,
+        parentId: rootId,
+        bodyMarkdown: "Child via create parentId",
+      },
+      mcpCtx().ctx,
+    );
+    expect(createWithParent.comment?.parentId).toBe(rootId);
 
     const { ctx: replyCtx, sink: replySink } = mcpCtx();
     const reply = await handlers.manage_comment(
       principal,
-      { action: "reply", commentId: rootId, bodyMarkdown: "Reply via commentId" },
+      {
+        action: "reply",
+        commentId: rootId,
+        bodyMarkdown: "Reply via commentId",
+        mentionBindingId: binding.id,
+      },
       replyCtx,
     );
     expect(reply.action).toBe("reply");
     expect(reply.comment?.parentId).toBe(rootId);
+    expect(reply.comment?.bindingId).toBe(binding.id);
     const replyId = requireId(ID_PREFIXES.entityComment, reply.comment?.id, "reply id");
     expect(replySink.resource).toBe(`entity_comment:${replyId}`);
 
@@ -126,13 +185,23 @@ describe("manage_comment handler", () => {
         commentId: replyId,
         bodyMarkdown: "Revised reply body",
         color: "violet",
+        anchor: { quote: "Revised anchor quote." },
         status: "resolved",
       },
       mcpCtx().ctx,
     );
     expect(updated.action).toBe("update");
     expect(updated.comment?.bodyMarkdown).toBe("Revised reply body");
+    expect(updated.comment?.anchor).toEqual({ quote: "Revised anchor quote." });
     expect(updated.comment?.status).toBe("resolved");
+
+    const reopened = await handlers.manage_comment(
+      principal,
+      { action: "update", commentId: replyId, status: "open" },
+      mcpCtx().ctx,
+    );
+    expect(reopened.action).toBe("update");
+    expect(reopened.comment?.status).toBe("open");
 
     const resolved = await handlers.manage_comment(
       principal,
@@ -157,11 +226,12 @@ describe("manage_comment handler", () => {
 
     const spaceScoped = await handlers.manage_comment(
       principal,
-      { action: "list", spaceId: "research", limit: 1 },
+      { action: "list", spaceId: "research", limit: 50 },
       mcpCtx().ctx,
     );
     expect(spaceScoped.action).toBe("list");
-    expect(spaceScoped.comments?.length).toBeLessThanOrEqual(1);
+    expect(spaceScoped.comments?.map((c) => String(c.id))).toContain(rootId);
+    expect(spaceScoped.comments?.map((c) => String(c.id))).not.toContain(otherSpaceCommentId);
     expect(spaceScoped.threads).toBeUndefined();
 
     const openThreadsOnly = await handlers.manage_comment(
@@ -169,9 +239,19 @@ describe("manage_comment handler", () => {
       { action: "list", targetType: "document", targetId: doc.id, status: "open" },
       mcpCtx().ctx,
     );
+    expect(openThreadsOnly.comments?.every((c) => c.status === "open")).toBe(true);
+    expect(openThreadsOnly.comments?.map((c) => String(c.id))).not.toContain(rootId);
     expect(
       openThreadsOnly.threads?.every((t) => requireRecord(t.root, "thread root").status === "open"),
     ).toBe(true);
+
+    const resolvedOnly = await handlers.manage_comment(
+      principal,
+      { action: "list", targetType: "document", targetId: doc.id, status: "resolved" },
+      mcpCtx().ctx,
+    );
+    expect(resolvedOnly.comments?.map((c) => String(c.id))).toContain(rootId);
+    expect(resolvedOnly.comments?.map((c) => String(c.id))).not.toContain(replyId);
 
     const deleted = await handlers.manage_comment(
       principal,
@@ -182,33 +262,20 @@ describe("manage_comment handler", () => {
     expect(deleted.deleted).toBe(true);
   });
 
-  test("rejects missing required arguments with VALIDATION_ERROR", async () => {
-    const ctx = mcpCtx().ctx;
-    await expectInkadeError(handlers.manage_comment(principal, { action: "create" }, ctx), {
-      code: "VALIDATION_ERROR",
-      messageIncludes: "targetType is required",
-    });
-    await expectInkadeError(
-      handlers.manage_comment(principal, { action: "create", targetType: "document" }, ctx),
-      { code: "VALIDATION_ERROR", messageIncludes: "targetId is required" },
-    );
-    await expectInkadeError(handlers.manage_comment(principal, { action: "reply" }, ctx), {
-      code: "VALIDATION_ERROR",
-      messageIncludes: "commentId or parentId is required",
-    });
-    await expectInkadeError(
-      handlers.manage_comment(
-        principal,
-        { action: "reply", commentId: asId(ID_PREFIXES.entityComment, "cmt_missing") },
-        ctx,
-      ),
-      { code: "VALIDATION_ERROR", messageIncludes: "bodyMarkdown is required" },
-    );
+  test("strict schema rejects missing required arguments with validation issues", () => {
+    expect(manageCommentStrictSchema.safeParse({ action: "create" }).success).toBe(false);
+    expect(
+      manageCommentStrictSchema.safeParse({ action: "create", targetType: "document" }).success,
+    ).toBe(false);
+    expect(manageCommentStrictSchema.safeParse({ action: "reply" }).success).toBe(false);
+    expect(
+      manageCommentStrictSchema.safeParse({
+        action: "reply",
+        commentId: asId(ID_PREFIXES.entityComment, "cmt_missing"),
+      }).success,
+    ).toBe(false);
     for (const action of ["update", "resolve", "delete"] as const) {
-      await expectInkadeError(handlers.manage_comment(principal, { action }, ctx), {
-        code: "VALIDATION_ERROR",
-        messageIncludes: "commentId is required when action is",
-      });
+      expect(manageCommentStrictSchema.safeParse({ action }).success).toBe(false);
     }
   });
 
@@ -262,10 +329,39 @@ describe("manage_comment handler", () => {
 describe("manage_entity_link handler", () => {
   test("creates, lists (filtered), updates, and deletes links with audit stamps", async () => {
     const doc = await createDoc("Link Source Doc");
+    const otherDoc = await createDoc("Other Link Source Doc");
     const task = await harness.instance.services.task.createTask(principal, {
       spaceId: DEFAULT_SPACE_IDS.projects,
       title: "Link target task",
     });
+
+    await handlers.manage_entity_link(
+      principal,
+      {
+        action: "create",
+        srcType: "document",
+        srcId: otherDoc.id,
+        dstType: "task",
+        dstId: task.id,
+        relationKind: "relates_to",
+      },
+      mcpCtx().ctx,
+    );
+
+    const unresolved = await handlers.manage_entity_link(
+      principal,
+      {
+        action: "create",
+        srcType: "document",
+        srcId: otherDoc.id,
+        dstType: "document",
+        dstUnresolvedKey: "future/unresolved-target",
+        relationKind: "relates_to",
+      },
+      mcpCtx().ctx,
+    );
+    expect(unresolved.action).toBe("create");
+    expect(unresolved.link?.dstUnresolvedKey).toBe("future/unresolved-target");
 
     const { ctx: createCtx, sink: createSink } = mcpCtx();
     const created = await handlers.manage_entity_link(
@@ -307,7 +403,7 @@ describe("manage_entity_link handler", () => {
       { action: "list", dstType: "task", dstId: task.id, includeUnresolved: true },
       mcpCtx().ctx,
     );
-    expect(dstFiltered.links?.map((l) => String(l.id))).toEqual([linkId]);
+    expect(dstFiltered.links?.map((l) => String(l.id))).toContain(linkId);
 
     const { ctx: updateCtx, sink: updateSink } = mcpCtx();
     const updated = await handlers.manage_entity_link(
@@ -338,32 +434,20 @@ describe("manage_entity_link handler", () => {
     expect(deleted.deleted).toBe(true);
   });
 
-  test("rejects create/update/delete calls that omit required identifiers", async () => {
-    const ctx = mcpCtx().ctx;
-    await expectInkadeError(handlers.manage_entity_link(principal, { action: "create" }, ctx), {
-      code: "VALIDATION_ERROR",
-      messageIncludes: "srcType is required",
-    });
-    await expectInkadeError(
-      handlers.manage_entity_link(principal, { action: "create", srcType: "document" }, ctx),
-      { code: "VALIDATION_ERROR", messageIncludes: "srcId is required" },
-    );
-    await expectInkadeError(
-      handlers.manage_entity_link(
-        principal,
-        { action: "create", srcType: "document", srcId: "doc_placeholder" },
-        ctx,
-      ),
-      { code: "VALIDATION_ERROR", messageIncludes: "dstType is required" },
-    );
-    await expectInkadeError(handlers.manage_entity_link(principal, { action: "update" }, ctx), {
-      code: "VALIDATION_ERROR",
-      messageIncludes: "linkId is required when action is 'update'",
-    });
-    await expectInkadeError(handlers.manage_entity_link(principal, { action: "delete" }, ctx), {
-      code: "VALIDATION_ERROR",
-      messageIncludes: "linkId is required when action is 'delete'",
-    });
+  test("strict schema rejects create/update/delete calls that omit required identifiers", () => {
+    expect(manageEntityLinkStrictSchema.safeParse({ action: "create" }).success).toBe(false);
+    expect(
+      manageEntityLinkStrictSchema.safeParse({ action: "create", srcType: "document" }).success,
+    ).toBe(false);
+    expect(
+      manageEntityLinkStrictSchema.safeParse({
+        action: "create",
+        srcType: "document",
+        srcId: "doc_placeholder",
+      }).success,
+    ).toBe(false);
+    expect(manageEntityLinkStrictSchema.safeParse({ action: "update" }).success).toBe(false);
+    expect(manageEntityLinkStrictSchema.safeParse({ action: "delete" }).success).toBe(false);
   });
 });
 
@@ -394,11 +478,27 @@ describe("query_entities handler", () => {
       dstId: task.id,
       relationKind: "relates_to",
     });
+    const customTypeId = "custom:query_projection_probe";
+    await handlers.manage_object_type(
+      principal,
+      { action: "create", typeId: customTypeId, name: "Query Probe", pluralName: "Query Probes" },
+      mcpCtx().ctx,
+    );
+    const customObj = await handlers.manage_object(
+      principal,
+      {
+        action: "create",
+        typeId: customTypeId,
+        spaceId: DEFAULT_SPACE_IDS.research,
+        title: "Custom Query Probe",
+      },
+      mcpCtx().ctx,
+    );
 
     const mixed = await handlers.query_entities(
       principal,
       {
-        entityTypes: ["document", "task", "project", "entity_comment", "entity_link"],
+        entityTypes: ["document", "task", "project", "entity_comment", "entity_link", customTypeId],
         sortBy: "updatedAt",
         sortDir: "desc",
         limit: 100,
@@ -410,6 +510,7 @@ describe("query_entities handler", () => {
     const itemsOf = (entityType: string) =>
       mixed.items.filter((item) => item.entityType === entityType);
     expect([...new Set(mixed.items.map((item) => String(item.entityType)))].sort()).toEqual([
+      customTypeId,
       "document",
       "entity_comment",
       "entity_link",
@@ -418,15 +519,21 @@ describe("query_entities handler", () => {
     ]);
     expect(itemsOf("document").find((item) => item.id === doc.id)?.title).toBe("Mixed Query Doc");
     expect(itemsOf("task").find((item) => item.id === task.id)?.title).toBe("Mixed query task");
-    expect(itemsOf("project").find((item) => item.id === project.id)?.name).toBe(
-      "Mixed Query Project",
-    );
+    const projectItem = itemsOf("project").find((item) => item.id === project.id);
+    expect(projectItem?.name).toBe("Mixed Query Project");
+    expect(projectItem?.uri).toBe(`inkade://entity/project/${project.id}`);
+    expect(projectItem).not.toHaveProperty("workspaceId");
     const commentItem = itemsOf("entity_comment").find((item) => item.id === comment.id);
     expect(commentItem?.targetId).toBe(doc.id);
     expect(commentItem?.bodyMarkdown).toBe("Mixed query comment body");
+    expect(commentItem?.uri).toBe(`inkade://entity/entity_comment/${comment.id}`);
+    expect(commentItem).not.toHaveProperty("workspaceId");
     const linkItem = itemsOf("entity_link").find((item) => item.id === link.id);
     expect(linkItem?.srcId).toBe(doc.id);
     expect(linkItem?.dstId).toBe(task.id);
+    const customItem = itemsOf(customTypeId).find((item) => item.id === customObj.object?.id);
+    expect(customItem?.title).toBe("Custom Query Probe");
+    expect(customItem?.uri).toBeUndefined();
     expect(mixed.hasMore).toBe(false);
     expect(mixed.nextCursor).toBeNull();
   });
@@ -490,12 +597,44 @@ describe("query_entities handler", () => {
     expect(nextPage.items[0]?.id).not.toBe(byProject.items[0]?.id);
     expect(nextPage.hasMore).toBe(false);
 
+    const workflowStates = await harness.instance.kernel.work.listWorkflowStates(
+      principal.workspaceId,
+    );
+    const otherOpenState = workflowStates.find(
+      (s) => s.id !== tagged.statusId && s.category !== "completed" && s.category !== "canceled",
+    );
+    if (!otherOpenState) {
+      throw new Error("Expected at least two open workflow states");
+    }
+    const movedSibling = await harness.instance.services.task.updateTask(principal, sibling.id, {
+      statusId: otherOpenState.id,
+    });
+    expect(movedSibling.statusId).toBe(otherOpenState.id);
+
     const statusScoped = await handlers.query_entities(
       principal,
-      { entityTypes: ["task"], statusId: tagged.statusId, limit: 50, responseFormat: "concise" },
+      {
+        entityTypes: ["task"],
+        statusId: otherOpenState.id,
+        limit: 50,
+        responseFormat: "concise",
+      },
       mcpCtx().ctx,
     );
-    expect(statusScoped.items.map((item) => String(item.id))).toContain(tagged.id);
+    expect(statusScoped.items.map((item) => String(item.id))).toContain(sibling.id);
+    expect(statusScoped.items.map((item) => String(item.id))).not.toContain(tagged.id);
+
+    const scopedSchema = await handlers.discover_schema(
+      principal,
+      {
+        spaceId: "research",
+        includeGuidanceMeta: false,
+        includeWorkflowStates: false,
+        includePropertySchemas: false,
+      },
+      mcpCtx().ctx,
+    );
+    expect(scopedSchema.spaces.map((s) => String(s.id))).toEqual([DEFAULT_SPACE_IDS.research]);
   });
 });
 
@@ -529,6 +668,7 @@ describe("manage_task handler", () => {
     expect(created.task?.priority).toBe("p1");
     expect(created.task?.dueDate).toBe("2030-01-31");
     expect(created.task?.scheduledDate).toBe("2030-01-20");
+    expect(created.task?.descriptionMarkdown).toBe("Body for the behavior task");
     expect(created.task?.projectId).toBe(project.id);
     expect(createSink.resource).toBe(`task:${taskId}`);
 
@@ -551,6 +691,23 @@ describe("manage_task handler", () => {
     expect(updated.action).toBe("update");
     expect(updated.task?.title).toBe("Task behavior subject (revised)");
     expect(updated.task?.priority).toBe("p3");
+    expect(updated.task?.descriptionMarkdown).toBe("Revised body");
+
+    const delegated = await handlers.delegate_task(
+      principal,
+      {
+        taskId,
+        adeKind: "codex",
+        title: "Delegated task binding title",
+      },
+      mcpCtx().ctx,
+    );
+    expect(delegated.binding?.title).toBe("Delegated task binding title");
+    await handlers.cancel_task(
+      principal,
+      { taskId, force: true, revertToPriorStatus: true },
+      mcpCtx().ctx,
+    );
 
     const parent = await harness.instance.services.task.createTask(principal, {
       spaceId: DEFAULT_SPACE_IDS.projects,
@@ -563,16 +720,6 @@ describe("manage_task handler", () => {
     );
     expect(reorderedByParent.action).toBe("reorder");
     expect(reorderedByParent.task?.parentTaskId).toBe(parent.id);
-
-    const explicitOrderKey = createOrderKeyBetween(null, null);
-    const reorderWithOrderKey: InkadeToolArgsMap["manage_task"] & { orderKey: string } = {
-      action: "reorder",
-      taskId,
-      orderKey: explicitOrderKey,
-    };
-    const reordered = await handlers.manage_task(principal, reorderWithOrderKey, mcpCtx().ctx);
-    expect(reordered.action).toBe("reorder");
-    expect(reordered.task?.orderKey).toBe(explicitOrderKey);
 
     const completed = await handlers.manage_task(
       principal,
@@ -591,21 +738,13 @@ describe("manage_task handler", () => {
     expect(deleted.deleted).toBe(true);
   });
 
-  test("rejects create/update calls that omit required arguments", async () => {
-    const ctx = mcpCtx().ctx;
-    await expectInkadeError(handlers.manage_task(principal, { action: "create" }, ctx), {
-      code: "VALIDATION_ERROR",
-      messageIncludes: "spaceId is required when action is 'create'",
-    });
-    await expectInkadeError(
-      handlers.manage_task(principal, { action: "create", spaceId: "projects" }, ctx),
-      { code: "VALIDATION_ERROR", messageIncludes: "title is required when action is 'create'" },
-    );
+  test("strict schema rejects create/update calls that omit required arguments", () => {
+    expect(manageTaskStrictSchema.safeParse({ action: "create" }).success).toBe(false);
+    expect(
+      manageTaskStrictSchema.safeParse({ action: "create", spaceId: "projects" }).success,
+    ).toBe(false);
     for (const action of ["get", "update", "delete", "complete", "reorder"] as const) {
-      await expectInkadeError(handlers.manage_task(principal, { action }, ctx), {
-        code: "VALIDATION_ERROR",
-        messageIncludes: "taskId is required when action is",
-      });
+      expect(manageTaskStrictSchema.safeParse({ action }).success).toBe(false);
     }
   });
 });
@@ -637,6 +776,8 @@ describe("manage_project handler", () => {
     expect(created.project?.name).toBe("Project Behavior Subject");
     expect(created.project?.keyPrefix).toBe("PBS");
     expect(created.project?.targetDate).toBe("2030-06-30");
+    expect(created.project?.guidanceDocId).toBe(guidanceDoc.id);
+    expect(created.project?.descriptionDocId).toBe(doc.id);
     expect(createSink.resource).toBe(`project:${projectId}`);
 
     const fetched = await handlers.manage_project(
@@ -648,6 +789,7 @@ describe("manage_project handler", () => {
     expect(fetched.project?.id).toBe(projectId);
     expect(fetched.milestones).toEqual([]);
 
+    const updatedDescDoc = await createDoc("Project Updated Description Doc");
     const updated = await handlers.manage_project(
       principal,
       {
@@ -656,12 +798,14 @@ describe("manage_project handler", () => {
         name: "Project Behavior Subject (revised)",
         summary: "Revised summary",
         status: "paused",
+        descriptionDocId: updatedDescDoc.id,
       },
       mcpCtx().ctx,
     );
     expect(updated.action).toBe("update");
     expect(updated.project?.name).toBe("Project Behavior Subject (revised)");
     expect(updated.project?.status).toBe("paused");
+    expect(updated.project?.descriptionDocId).toBe(updatedDescDoc.id);
 
     const newMilestone = await handlers.manage_project(
       principal,
@@ -676,6 +820,7 @@ describe("manage_project handler", () => {
     );
     expect(newMilestone.action).toBe("upsert_milestone");
     expect(newMilestone.milestone?.name).toBe("Milestone One");
+    expect(newMilestone.milestone?.description).toBe("First milestone description");
     expect(newMilestone.milestone?.targetDate).toBe("2030-03-15");
     // An incomplete milestone has no `completedAt`, so the projection omits the field entirely.
     expect(newMilestone.milestone).not.toHaveProperty("completedAt");
@@ -698,6 +843,7 @@ describe("manage_project handler", () => {
     );
     expect(completedMilestone.action).toBe("upsert_milestone");
     expect(completedMilestone.milestone?.id).toBe(milestoneId);
+    expect(completedMilestone.milestone?.description).toBe("First milestone description (revised)");
     expect(typeof completedMilestone.milestone?.completedAt).toBe("string");
 
     const withMilestones = await handlers.manage_project(
@@ -724,34 +870,21 @@ describe("manage_project handler", () => {
     expect(deletedMilestone.deleted).toBe(true);
   });
 
-  test("rejects create/update/milestone calls that omit required arguments", async () => {
-    const ctx = mcpCtx().ctx;
-    await expectInkadeError(handlers.manage_project(principal, { action: "create" }, ctx), {
-      code: "VALIDATION_ERROR",
-      messageIncludes: "spaceId is required when action is 'create'",
-    });
-    await expectInkadeError(
-      handlers.manage_project(principal, { action: "create", spaceId: "projects" }, ctx),
-      { code: "VALIDATION_ERROR", messageIncludes: "name is required when action is 'create'" },
-    );
+  test("strict schema rejects create/update/milestone calls that omit required arguments", () => {
+    expect(manageProjectStrictSchema.safeParse({ action: "create" }).success).toBe(false);
+    expect(
+      manageProjectStrictSchema.safeParse({ action: "create", spaceId: "projects" }).success,
+    ).toBe(false);
     for (const action of ["get", "update", "archive", "upsert_milestone"] as const) {
-      await expectInkadeError(handlers.manage_project(principal, { action }, ctx), {
-        code: "VALIDATION_ERROR",
-        messageIncludes: "projectId is required when action is",
-      });
+      expect(manageProjectStrictSchema.safeParse({ action }).success).toBe(false);
     }
-    await expectInkadeError(handlers.manage_project(principal, { action: "delete_milestone" }, ctx), {
-      code: "VALIDATION_ERROR",
-      messageIncludes: "milestoneId is required when action is 'delete_milestone'",
-    });
-    await expectInkadeError(
-      handlers.manage_project(
-        principal,
-        { action: "upsert_milestone", projectId: asId(ID_PREFIXES.project, "prj_placeholder") },
-        ctx,
-      ),
-      { code: "VALIDATION_ERROR", messageIncludes: "Milestone name is required" },
-    );
+    expect(manageProjectStrictSchema.safeParse({ action: "delete_milestone" }).success).toBe(false);
+    expect(
+      manageProjectStrictSchema.safeParse({
+        action: "upsert_milestone",
+        projectId: asId(ID_PREFIXES.project, "prj_placeholder"),
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -836,20 +969,13 @@ describe("artifact admin handlers", () => {
     expect(detachedSink.documentId).toBe(doc.id);
   });
 
-  test("rejects artifact payloads that fail the strict handler schema", async () => {
-    const ctx = mcpCtx().ctx;
-    await expectInkadeError(handlers.upsert_document_artifact(principal, {}, ctx), {
-      code: "VALIDATION_ERROR",
-      messageIncludes: "Invalid upsert_document_artifact arguments",
-    });
-    await expectInkadeError(
-      handlers.upsert_document_artifact(
-        principal,
-        { artifactId: asId(ID_PREFIXES.documentArtifact, "art_placeholder") },
-        ctx,
-      ),
-      { code: "VALIDATION_ERROR", messageIncludes: "Invalid upsert_document_artifact arguments" },
-    );
+  test("strict schema rejects artifact payloads that omit required fields", () => {
+    expect(upsertDocumentArtifactStrictSchema.safeParse({}).success).toBe(false);
+    expect(
+      upsertDocumentArtifactStrictSchema.safeParse({
+        artifactId: asId(ID_PREFIXES.documentArtifact, "art_placeholder"),
+      }).success,
+    ).toBe(false);
   });
 
   test("lists audit logs with transport and action filters", async () => {
@@ -878,39 +1004,13 @@ describe("artifact admin handlers", () => {
 });
 
 describe("manage_object handlers", () => {
-  test("requires identifiers for get/update/delete subactions", async () => {
-    await expectInkadeError(
-      handlers.manage_object_type(principal, { action: "get" }, mcpCtx().ctx),
-      { code: "VALIDATION_ERROR" },
-    );
-    await expectInkadeError(
-      handlers.manage_object_type(principal, { action: "update" }, mcpCtx().ctx),
-      { code: "VALIDATION_ERROR" },
-    );
-    await expectInkadeError(
-      handlers.manage_object_type(principal, { action: "delete" }, mcpCtx().ctx),
-      { code: "VALIDATION_ERROR" },
-    );
-    await expectInkadeError(
-      handlers.manage_object(principal, { action: "get" }, mcpCtx().ctx),
-      { code: "VALIDATION_ERROR" },
-    );
-    await expectInkadeError(
-      handlers.manage_object(principal, { action: "update" }, mcpCtx().ctx),
-      { code: "VALIDATION_ERROR" },
-    );
-    await expectInkadeError(
-      handlers.manage_object(principal, { action: "trash" }, mcpCtx().ctx),
-      { code: "VALIDATION_ERROR" },
-    );
-    await expectInkadeError(
-      handlers.manage_object(principal, { action: "restore" }, mcpCtx().ctx),
-      { code: "VALIDATION_ERROR" },
-    );
-    await expectInkadeError(
-      handlers.manage_object(principal, { action: "hard_delete" }, mcpCtx().ctx),
-      { code: "VALIDATION_ERROR" },
-    );
+  test("strict schemas require identifiers for get/update/delete subactions", () => {
+    for (const action of ["get", "update", "delete"] as const) {
+      expect(manageObjectTypeStrictSchema.safeParse({ action }).success).toBe(false);
+    }
+    for (const action of ["get", "update", "trash", "restore", "hard_delete"] as const) {
+      expect(manageObjectStrictSchema.safeParse({ action }).success).toBe(false);
+    }
   });
 
   test("governs custom object types and lists filtered objects", async () => {
@@ -922,12 +1022,21 @@ describe("manage_object handlers", () => {
         typeId,
         name: "MCP behavior asset",
         pluralName: "MCP behavior assets",
+        icon: "database",
+        description: "Behavior test type",
+        capabilities: ["tags"],
+        defaultLayout: "cards",
         allowAgentWrite: true,
       },
       mcpCtx().ctx,
     );
     expect(createdType.action).toBe("create");
     expect(createdType.objectType?.typeId).toBe(typeId);
+    expect(createdType.objectType?.icon).toBe("database");
+    expect(createdType.objectType?.description).toBe("Behavior test type");
+    expect(createdType.objectType?.capabilities).toEqual(["tags"]);
+    expect(createdType.objectType?.defaultLayout).toBe("cards");
+    expect(createdType.objectType?.allowAgentWrite).toBe(true);
 
     const fetchedType = await handlers.manage_object_type(
       principal,
@@ -945,10 +1054,27 @@ describe("manage_object handlers", () => {
     );
     const updatedType = await handlers.manage_object_type(
       principal,
-      { action: "update", typeId, name: "MCP behavior asset v2", expectedVersion: 1 },
+      {
+        action: "update",
+        typeId,
+        name: "MCP behavior asset v2",
+        pluralName: "MCP behavior assets v2",
+        icon: "file-text",
+        description: "Updated desc",
+        capabilities: ["tags", "links"],
+        defaultLayout: "board",
+        allowAgentWrite: false,
+        expectedVersion: 1,
+      },
       mcpCtx().ctx,
     );
     expect(updatedType.objectType?.name).toBe("MCP behavior asset v2");
+    expect(updatedType.objectType?.pluralName).toBe("MCP behavior assets v2");
+    expect(updatedType.objectType?.icon).toBe("file-text");
+    expect(updatedType.objectType?.description).toBe("Updated desc");
+    expect(updatedType.objectType?.capabilities).toEqual(["tags", "links"]);
+    expect(updatedType.objectType?.defaultLayout).toBe("board");
+    expect(updatedType.objectType?.allowAgentWrite).toBe(false);
     const listedTypes = await handlers.manage_object_type(
       principal,
       { action: "list" },
@@ -956,6 +1082,11 @@ describe("manage_object handlers", () => {
     );
     expect(listedTypes.objectTypes?.map((type) => String(type.typeId))).toContain(typeId);
 
+    const cover = await harness.instance.services.attachment.uploadAttachment(principal, {
+      filename: "cover.png",
+      mimeType: "image/png",
+      bytes: new TextEncoder().encode("cover-bytes"),
+    });
     const created = await handlers.manage_object(
       principal,
       {
@@ -964,12 +1095,22 @@ describe("manage_object handlers", () => {
         spaceId: DEFAULT_SPACE_IDS.research,
         title: "MCP behavior object",
         summary: "Summary",
+        icon: "Bookmark",
+        coverBlobId: cover.attachment.id,
+        trustTier: "collaborator_input",
+        visibility: "user",
         data: { color: "amber" },
       },
       mcpCtx().ctx,
     );
     const objectId = requireId(ID_PREFIXES.object, created.object?.id, "created object id");
     expect(created.action).toBe("create");
+    expect(created.object?.summary).toBe("Summary");
+    expect(created.object?.icon).toBe("Bookmark");
+    expect(created.object?.coverBlobId).toBe(cover.attachment.id);
+    expect(created.object?.trustTier).toBe("collaborator_input");
+    expect(created.object?.visibility).toBe("user");
+    expect(created.object?.data).toEqual({ color: "amber" });
 
     const fetched = await handlers.manage_object(
       principal,
@@ -1002,7 +1143,7 @@ describe("manage_object handlers", () => {
     expect(bySpace.objects?.map((object) => String(object.id))).toContain(objectId);
     const byTrust = await handlers.manage_object(
       principal,
-      { action: "list", trustTier: "owner_authored" },
+      { action: "list", trustTier: "collaborator_input" },
       mcpCtx().ctx,
     );
     expect(byTrust.objects?.map((object) => String(object.id))).toContain(objectId);
@@ -1013,11 +1154,21 @@ describe("manage_object handlers", () => {
         action: "update",
         objectId,
         title: "MCP behavior object v2",
+        summary: "Summary v2",
+        icon: "Star",
+        coverBlobId: null,
+        trustTier: "external_ingest",
+        data: { color: "blue" },
         expectedVersion: 1,
       },
       mcpCtx().ctx,
     );
     expect(updated.object?.title).toBe("MCP behavior object v2");
+    expect(updated.object?.summary).toBe("Summary v2");
+    expect(updated.object?.icon).toBe("Star");
+    expect(updated.object?.coverBlobId).toBeNull();
+    expect(updated.object?.trustTier).toBe("external_ingest");
+    expect(updated.object?.data).toEqual({ color: "blue" });
     const trashed = await handlers.manage_object(
       principal,
       { action: "trash", objectId },

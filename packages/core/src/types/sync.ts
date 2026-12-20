@@ -285,6 +285,7 @@ export interface SyncChecksumBucket {
 
 export interface SyncChecksumsRequest {
   readonly clientId: string;
+  readonly protocolVersion?: number | undefined;
   readonly clientSyncSeq: number;
   readonly syncEpoch: string;
   readonly entityTypes?: readonly OpenEntityType[] | undefined;

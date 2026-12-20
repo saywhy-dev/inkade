@@ -1,5 +1,4 @@
 import type { Hono } from "hono";
-import { InkadeError } from "@inkade/core";
 import { POST_INGEST_AUDIO_ENDPOINT } from "@inkade/core/contracts";
 import {
   audioMultipartMetadataSchema,
@@ -8,13 +7,19 @@ import {
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { contractJson, parseContractJsonValue, v1Subpath } from "../contract-route.ts";
-import { multipartTagsFieldSchema, readMultipartFileOrBase64 } from "../http-io.ts";
+import { readMultipartFileOrBase64, safeParseMultipartFields } from "../http-io.ts";
 
-function nonEmptyFormString(fd: FormData, key: string): string | undefined {
+function optionalFormField(fd: FormData, key: string): unknown {
   const val = fd.get(key);
-  if (typeof val !== "string") return undefined;
+  if (val === null) return undefined;
+  if (typeof val !== "string") return val;
   const trimmed = val.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function rawOptionalFormField(fd: FormData, key: string): unknown {
+  const val = fd.get(key);
+  return val === null ? undefined : val;
 }
 
 export function registerAudioIngestRoutes(
@@ -32,32 +37,27 @@ export function registerAudioIngestRoutes(
     // outside single-branch `validateContractJson`; the JSON branch below binds to the endpoint contract.
     if (upload.kind === "multipart") {
       const fd = upload.formData;
-      const metaParsed = audioMultipartMetadataSchema.safeParse({
-        target: nonEmptyFormString(fd, "target"),
-        mode: nonEmptyFormString(fd, "mode"),
-        languageHint: nonEmptyFormString(fd, "languageHint"),
-        language: nonEmptyFormString(fd, "language"),
-        title: nonEmptyFormString(fd, "title"),
-        userNotesMarkdown:
-          typeof fd.get("userNotesMarkdown") === "string"
-            ? (fd.get("userNotesMarkdown") as string)
-            : undefined,
-        spaceId: nonEmptyFormString(fd, "spaceId"),
-        documentId: nonEmptyFormString(fd, "documentId"),
-        targetDocumentId: nonEmptyFormString(fd, "targetDocumentId"),
-        dailyDate: nonEmptyFormString(fd, "dailyDate"),
-        transcriptionModel: nonEmptyFormString(fd, "transcriptionModel"),
-        captureSource: nonEmptyFormString(fd, "captureSource"),
-        captureOriginUrl: nonEmptyFormString(fd, "captureOriginUrl"),
-        captureClient: nonEmptyFormString(fd, "captureClient"),
-      });
-      if (!metaParsed.success) {
-        throw new InkadeError("VALIDATION_ERROR", "Invalid audio transcription multipart fields", {
-          issues: metaParsed.error.issues,
-        });
-      }
-      const tags = multipartTagsFieldSchema.parse(fd.get("tags"));
-      const meta = metaParsed.data;
+      const meta = safeParseMultipartFields(
+        audioMultipartMetadataSchema,
+        {
+          target: optionalFormField(fd, "target"),
+          mode: optionalFormField(fd, "mode"),
+          languageHint: optionalFormField(fd, "languageHint"),
+          language: optionalFormField(fd, "language"),
+          title: optionalFormField(fd, "title"),
+          userNotesMarkdown: rawOptionalFormField(fd, "userNotesMarkdown"),
+          spaceId: optionalFormField(fd, "spaceId"),
+          documentId: optionalFormField(fd, "documentId"),
+          targetDocumentId: optionalFormField(fd, "targetDocumentId"),
+          dailyDate: optionalFormField(fd, "dailyDate"),
+          tags: fd.get("tags"),
+          transcriptionModel: optionalFormField(fd, "transcriptionModel"),
+          captureSource: optionalFormField(fd, "captureSource"),
+          captureOriginUrl: optionalFormField(fd, "captureOriginUrl"),
+          captureClient: optionalFormField(fd, "captureClient"),
+        },
+        "Invalid audio transcription multipart fields",
+      );
       const result = await services.ingest.transcribeAudioAndSave(
         principal,
         {
@@ -76,7 +76,7 @@ export function registerAudioIngestRoutes(
           ...(meta.documentId ? { documentId: meta.documentId } : {}),
           ...(meta.targetDocumentId ? { targetDocumentId: meta.targetDocumentId } : {}),
           ...(meta.dailyDate ? { dailyDate: meta.dailyDate } : {}),
-          ...(tags ? { tags } : {}),
+          ...(meta.tags ? { tags: meta.tags } : {}),
           ...(meta.transcriptionModel ? { transcriptionModel: meta.transcriptionModel } : {}),
           ...(meta.captureSource ? { captureSource: meta.captureSource } : {}),
           ...(meta.captureOriginUrl ? { captureOriginUrl: meta.captureOriginUrl } : {}),

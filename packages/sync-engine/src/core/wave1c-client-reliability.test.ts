@@ -278,4 +278,135 @@ describe("Wave 1C client sync edge reliability", () => {
     }
     await engine.stop();
   });
+
+  test("checksum phase sends protocolVersion and blocks D5 permanently on PROTOCOL_VERSION_MISMATCH (background & manual)", async () => {
+    // Background sync cycle checksum mismatch
+    const replicaBg = new MemoryReplicaStore("ns_w1c_chk_bg");
+    const outboxBg = new MemoryOutboxStore("ns_w1c_chk_bg");
+    await replicaBg.putMeta({ ...readyMeta(), lastChecksumAt: null });
+    let capturedProtocolVersion: number | undefined;
+    let checksumCalls = 0;
+    let selfHealCalls = 0;
+    const origResetBg = replicaBg.selfHealReset.bind(replicaBg);
+    replicaBg.selfHealReset = () => {
+      selfHealCalls += 1;
+      return origResetBg();
+    };
+    const engineBg = new SyncEngine({
+      namespace: "ns_w1c_chk_bg",
+      replicaStore: replicaBg,
+      outboxStore: outboxBg,
+      transport: {
+        push: () => Promise.resolve({
+          protocolVersion: SYNC_SCHEMA_VERSION,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          workspaceSchemaVersion: 1,
+          syncEpoch: "ep_w1c",
+          serverCurrentSeq: 10,
+          results: [],
+        }),
+        pull: () => Promise.resolve(pullResponse()),
+        checksums: (req) => {
+          checksumCalls += 1;
+          capturedProtocolVersion = req.protocolVersion;
+          return Promise.reject(protocolMismatchError());
+        },
+        uploadBlobChunk: () => Promise.reject(new Error("unused")),
+        getOversizeEntity: () => Promise.reject(new Error("unused")),
+        uploadAttachment: () => Promise.reject(new Error("unused")),
+      },
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+      checksumCooldownMs: 0,
+      requestTimeoutMs: 1_000,
+    });
+    await engineBg.start();
+    await engineBg.syncNow();
+    expect(checksumCalls).toBe(1);
+    expect(capturedProtocolVersion).toBe(SYNC_SCHEMA_VERSION);
+    expect(selfHealCalls).toBe(0);
+    expect(engineBg.getState().protocolMismatchBlocked).toBe(true);
+    expect(engineBg.getState().blockedReason).toBe("protocol_version_mismatch");
+    expect(engineBg.getState().deadLetterCount).toBe(0);
+    await engineBg.stop();
+
+    // Manual verifyAndRepairReplica checksum mismatch
+    const replicaManual = new MemoryReplicaStore("ns_w1c_chk_manual");
+    const outboxManual = new MemoryOutboxStore("ns_w1c_chk_manual");
+    await replicaManual.putMeta({ ...readyMeta(), lastChecksumAt: null });
+    const engineManual = new SyncEngine({
+      namespace: "ns_w1c_chk_manual",
+      replicaStore: replicaManual,
+      outboxStore: outboxManual,
+      transport: {
+        push: () => Promise.reject(new Error("unused")),
+        pull: () => Promise.resolve(pullResponse()),
+        checksums: () => Promise.reject(protocolMismatchError()),
+        uploadBlobChunk: () => Promise.reject(new Error("unused")),
+        getOversizeEntity: () => Promise.reject(new Error("unused")),
+        uploadAttachment: () => Promise.reject(new Error("unused")),
+      },
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+      requestTimeoutMs: 1_000,
+    });
+    await engineManual.start();
+    let caught: unknown = null;
+    try {
+      await engineManual.verifyAndRepairReplica();
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toMatchObject({ code: PROTOCOL_VERSION_MISMATCH });
+    expect(engineManual.getState().protocolMismatchBlocked).toBe(true);
+    expect(engineManual.getState().deadLetterCount).toBe(0);
+    await engineManual.stop();
+  });
+
+  test("bootstrap hot and full stages block D5 without selfHealReset or retry loop when server returns incompatible protocolVersion", async () => {
+    for (const stage of ["hot", "full"] as const) {
+      const replica = new MemoryReplicaStore(`ns_w1c_boot_${stage}`);
+      const outbox = new MemoryOutboxStore(`ns_w1c_boot_${stage}`);
+      await outbox.enqueue(docPatchRecord());
+      let pullCalls = 0;
+      let selfHealCalls = 0;
+      const origReset = replica.selfHealReset.bind(replica);
+      replica.selfHealReset = () => {
+        selfHealCalls += 1;
+        return origReset();
+      };
+      const engine = new SyncEngine({
+        namespace: `ns_w1c_boot_${stage}`,
+        replicaStore: replica,
+        outboxStore: outbox,
+        transport: makeTransport({
+          push: () => Promise.reject(new Error("should not push when bootstrap blocked")),
+          pull: (req) => {
+            pullCalls += 1;
+            if (stage === "hot" && req.mode === "bootstrap_hot") {
+              return Promise.resolve(pullResponse({ protocolVersion: 2 }));
+            }
+            if (stage === "full" && req.mode === "bootstrap_full") {
+              return Promise.resolve(pullResponse({ protocolVersion: 2 }));
+            }
+            return Promise.resolve(pullResponse({ hasMore: false, nextCursor: null }));
+          },
+        }),
+        initialOnline: true,
+        fallbackPullIntervalMs: 0,
+        requestTimeoutMs: 1_000,
+      });
+      await engine.start();
+      await engine.syncNow();
+      expect(pullCalls, stage).toBe(stage === "hot" ? 1 : 2);
+      expect(selfHealCalls, stage).toBe(0);
+      expect(engine.getState().protocolMismatchBlocked, stage).toBe(true);
+      expect(engine.getState().blockedReason, stage).toBe("protocol_version_mismatch");
+      expect(engine.getState().protocolMismatch?.namespaces[0]?.detectedProtocolVersion, stage).toBe(2);
+      expect(engine.getState().deadLetterCount, stage).toBe(0);
+      const pending = await outbox.listMutations();
+      expect(pending.map((m) => [m.status, m.retryCount]), stage).toEqual([["pending", 0]]);
+      await engine.stop();
+    }
+  });
 });

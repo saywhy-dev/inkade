@@ -6,11 +6,10 @@ import {
   isTrustTierScopedEntityType,
   matchesEntityTypePattern,
   resolveAllowedSpaceIds,
+  resolveSyncProtocolRange,
   sha256Hex,
   SYNC_ENTITY_TYPES,
   SYNC_MAX_BATCH_BYTES,
-  SYNC_MAX_PROTOCOL_VERSION,
-  SYNC_MIN_PROTOCOL_VERSION,
   SYNC_OVERSIZE_ENTITY_BYTES,
   type ContentTrustTier,
   type EntityTypePattern,
@@ -29,7 +28,7 @@ import type {
 } from "@inkade/db";
 import type { Principal } from "../../../types.ts";
 import { resolvePrincipalActorKey } from "../../scope-guard.ts";
-import { SyncProtocolVersionMismatchError } from "../protocol-mismatch.ts";
+import { createSyncProtocolRangeMismatchError } from "../protocol-mismatch.ts";
 import {
   BASE64URL_RE,
   MAX_CACHED_PLANS,
@@ -119,23 +118,14 @@ export async function resolveSyncScopeFilter(
 }
 
 export function negotiateProtocolVersion(minVersion: number, maxVersion: number): number {
-  if (!Number.isInteger(minVersion) || !Number.isInteger(maxVersion) || minVersion > maxVersion) {
+  const resolution = resolveSyncProtocolRange(minVersion, maxVersion);
+  if (resolution.kind === "invalid") {
     throw new InkadeError("VALIDATION_ERROR", "Invalid sync protocol version range");
   }
-  const overlapMin = Math.max(minVersion, SYNC_MIN_PROTOCOL_VERSION);
-  const overlapMax = Math.min(maxVersion, SYNC_MAX_PROTOCOL_VERSION);
-  if (overlapMin > overlapMax) {
-    throw new SyncProtocolVersionMismatchError(
-      `Unsupported sync protocol version range [${minVersion}, ${maxVersion}]`,
-      {
-        minProtocolVersion: minVersion,
-        maxProtocolVersion: maxVersion,
-        supportedMinProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
-        supportedMaxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-      },
-    );
+  if (resolution.kind === "mismatch") {
+    throw createSyncProtocolRangeMismatchError(minVersion, maxVersion);
   }
-  return overlapMax;
+  return resolution.version;
 }
 
 export function resolveMaxBatchBytes(requested: number | undefined): number {

@@ -5,14 +5,13 @@ import {
   type BindEntityAttachmentInput,
   bindEntityAttachmentInputSchema,
   cleanupOrphansBodySchema,
-  documentIdSchema,
-  entityAttachmentRoleSchema,
+  type DocumentId,
+  type EntityAttachmentRole,
   InkadeError,
   isInkadeError,
   listAttachmentsQuerySchema,
-  openEntityTypeSchema,
+  type OpenEntityType,
   unbindEntityAttachmentInputSchema,
-  type AttachmentId,
 } from "@inkade/core";
 import {
   GET_ATTACHMENTS_ENDPOINT,
@@ -24,7 +23,10 @@ import {
   POST_ATTACHMENT_EXTRACT_TEXT_ENDPOINT,
   POST_ATTACHMENT_UNBIND_ENDPOINT,
 } from "@inkade/core/contracts";
-import { attachmentUploadJsonBodySchema } from "@inkade/core/validators";
+import {
+  attachmentUploadJsonBodySchema,
+  attachmentUploadMultipartSchema,
+} from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import {
   isUnrestrictedAdmin,
@@ -35,6 +37,7 @@ import {
   buildDownloadHeaders,
   parseByteRangeHeader,
   readMultipartFileOrBase64,
+  safeParseMultipartFields,
 } from "../http-io.ts";
 import {
   contractJson,
@@ -57,71 +60,24 @@ const SAFE_INLINE_ATTACHMENT_MIMES = new Set([
   "application/pdf",
 ]);
 
-function parseOptionalAttachmentId(raw: unknown): AttachmentId | undefined {
-  if (raw === undefined || raw === null) return undefined;
-  if (typeof raw !== "string") {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid attachment id format");
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    throw new InkadeError("VALIDATION_ERROR", "Attachment id cannot be empty");
-  }
-  return trimmed as AttachmentId;
-}
-
-function parseOptionalSha256(raw: unknown): string | undefined {
-  if (raw === undefined || raw === null) return undefined;
-  if (typeof raw !== "string") {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid attachment sha256 format");
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    throw new InkadeError("VALIDATION_ERROR", "Attachment sha256 cannot be empty");
-  }
-  return trimmed;
-}
-
 function resolveUploadBindTarget(input: {
-  readonly entityType?: unknown;
-  readonly entityId?: unknown;
-  readonly role?: unknown;
-  readonly documentId?: unknown;
+  readonly entityType?: OpenEntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly role?: EntityAttachmentRole | undefined;
+  readonly documentId?: DocumentId | null | undefined;
 }): BindEntityAttachmentInput | undefined {
-  if (input.role !== undefined && input.role !== null && typeof input.role !== "string") {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid entity attachment role");
-  }
-  const roleTrimmed = typeof input.role === "string" ? input.role.trim() : "";
-  const parsedRole = roleTrimmed ? entityAttachmentRoleSchema.safeParse(roleTrimmed) : null;
-  if (parsedRole && !parsedRole.success) {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid entity attachment role", {
-      issues: parsedRole.error.issues,
-    });
-  }
-  const role = parsedRole?.data;
-  if (input.entityType !== undefined || input.entityId !== undefined) {
-    const parsedTarget = bindEntityAttachmentInputSchema.safeParse({
+  if (input.entityType !== undefined && input.entityId !== undefined) {
+    return {
       entityType: input.entityType,
       entityId: input.entityId,
-      ...(role !== undefined ? { role } : {}),
-    });
-    if (!parsedTarget.success) {
-      throw new InkadeError("VALIDATION_ERROR", "Invalid attachment bindTarget payload", {
-        issues: parsedTarget.error.issues,
-      });
-    }
-    return parsedTarget.data;
+      role: input.role ?? "inline",
+    };
   }
-  if (typeof input.documentId === "string" && input.documentId.trim()) {
-    const parsedDocId = documentIdSchema.safeParse(input.documentId.trim());
-    if (!parsedDocId.success) {
-      throw new InkadeError("VALIDATION_ERROR", "Invalid documentId format", {
-        issues: parsedDocId.error.issues,
-      });
-    }
+  if (input.documentId) {
     return {
       entityType: "document",
-      entityId: parsedDocId.data,
-      role: role ?? "inline",
+      entityId: input.documentId,
+      role: input.role ?? "inline",
     };
   }
   return undefined;
@@ -319,46 +275,34 @@ export function registerAttachmentRoutes(
     const upload =
       input.kind === "multipart"
         ? (() => {
-            const idRaw = input.formData.get("id");
-            const sha256Raw = input.formData.get("sha256");
-            const docIdRaw = input.formData.get("documentId");
-            const entityTypeRaw = input.formData.get("entityType");
-            const entityIdRaw = input.formData.get("entityId");
-            const roleRaw = input.formData.get("role");
-            const extractedTextRaw = input.formData.get("extractedText");
-            const parsedId =
-              idRaw !== null && typeof idRaw === "string" && !idRaw.trim()
-                ? undefined
-                : parseOptionalAttachmentId(idRaw ?? undefined);
-            const parsedSha256 =
-              sha256Raw !== null && typeof sha256Raw === "string" && !sha256Raw.trim()
-                ? undefined
-                : parseOptionalSha256(sha256Raw ?? undefined);
-            const entityTypeVal =
-              typeof entityTypeRaw === "string" && entityTypeRaw.trim()
-                ? openEntityTypeSchema.parse(entityTypeRaw.trim())
-                : undefined;
+            const parsed = safeParseMultipartFields(
+              attachmentUploadMultipartSchema,
+              {
+                id: input.formData.get("id"),
+                sha256: input.formData.get("sha256"),
+                entityType: input.formData.get("entityType"),
+                entityId: input.formData.get("entityId"),
+                role: input.formData.get("role"),
+                documentId: input.formData.get("documentId"),
+                extractedText: input.formData.get("extractedText"),
+              },
+              "Invalid attachment upload multipart fields",
+            );
             const bindTarget = resolveUploadBindTarget({
-              ...(entityTypeVal !== undefined ? { entityType: entityTypeVal } : {}),
-              ...(typeof entityIdRaw === "string" && entityIdRaw.trim()
-                ? { entityId: entityIdRaw.trim() }
-                : {}),
-              ...(typeof roleRaw === "string" && roleRaw.trim()
-                ? { role: roleRaw.trim() }
-                : {}),
-              ...(typeof docIdRaw === "string" && docIdRaw.trim()
-                ? { documentId: docIdRaw.trim() }
-                : {}),
+              entityType: parsed.entityType,
+              entityId: parsed.entityId,
+              role: parsed.role,
+              documentId: parsed.documentId,
             });
             return {
-              ...(parsedId !== undefined ? { id: parsedId } : {}),
-              ...(parsedSha256 !== undefined ? { sha256: parsedSha256 } : {}),
+              ...(parsed.id !== undefined ? { id: parsed.id } : {}),
+              ...(parsed.sha256 !== undefined ? { sha256: parsed.sha256 } : {}),
               ...(bindTarget !== undefined ? { bindTarget } : {}),
               filename: input.file.filename,
               mimeType: input.file.mimeType,
               bytes: input.file.bytes,
-              ...(typeof extractedTextRaw === "string" && extractedTextRaw.trim()
-                ? { extractedText: extractedTextRaw.trim() }
+              ...(parsed.extractedText !== undefined
+                ? { extractedText: parsed.extractedText }
                 : {}),
             };
           })()

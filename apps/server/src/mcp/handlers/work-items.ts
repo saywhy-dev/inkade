@@ -1,4 +1,8 @@
-import { InkadeError, type InkadeToolArgsMap, type InkadeToolOutputMap } from "@inkade/core";
+import {
+  InkadeError,
+  type InkadeToolOutputMap,
+  type InkadeToolStrictArgsMap,
+} from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { Principal } from "../../types.ts";
@@ -11,13 +15,6 @@ import {
 import { resolveSpaceRefForMcp } from "../resolvers.ts";
 import type { McpToolExecutionDeps, McpToolHandlerMap } from "./types.ts";
 
-function requireArg<T>(value: T | null | undefined, message: string): T {
-  if (value === undefined || value === null) {
-    throw new InkadeError("VALIDATION_ERROR", message);
-  }
-  return value;
-}
-
 function stampAuditResource(
   ctx: ExecutionContext,
   spaceId: Principal["workspaceId"] | string,
@@ -28,7 +25,17 @@ function stampAuditResource(
   ctx.auditSink.resource = resource;
 }
 
-function buildOptionalTaskFields(args: InkadeToolArgsMap["manage_task"]) {
+type TaskMutationFields = Pick<
+  Extract<InkadeToolStrictArgsMap["manage_task"], { readonly action: "create" | "update" }>,
+  | "priority"
+  | "dueDate"
+  | "scheduledDate"
+  | "assigneeId"
+  | "descriptionMarkdown"
+  | "tags"
+>;
+
+function buildOptionalTaskFields(args: TaskMutationFields) {
   return {
     ...(args.priority !== undefined ? { priority: args.priority } : {}),
     ...(args.dueDate !== undefined ? { dueDate: args.dueDate } : {}),
@@ -41,73 +48,60 @@ function buildOptionalTaskFields(args: InkadeToolArgsMap["manage_task"]) {
   };
 }
 
-async function handleManageTaskMutation(
-  services: InkadeServices,
-  principal: Principal,
-  args: InkadeToolArgsMap["manage_task"],
-  ctx: ExecutionContext,
-): Promise<InkadeToolOutputMap["manage_task"]> {
-  if (args.action === "create") {
-    const spaceId = await resolveSpaceRefForMcp(
-      services,
-      principal,
-      requireArg(args.spaceId, "spaceId is required when action is 'create'"),
-    );
-    const task = await services.task.createTask(
-      principal,
-      {
-        spaceId,
-        projectId: args.projectId,
-        statusId: args.statusId,
-        parentTaskId: args.parentTaskId,
-        title: requireArg(args.title, "title is required when action is 'create'"),
-        ...buildOptionalTaskFields(args),
-      },
-      ctx,
-    );
-    stampAuditResource(ctx, task.spaceId, `task:${task.id}`);
-    return { action: "create", task: projectTaskForMcp(task, "detailed") };
-  }
-  const taskId = requireArg(args.taskId, `taskId is required when action is '${args.action}'`);
-  const spaceId = args.spaceId ? await resolveSpaceRefForMcp(services, principal, args.spaceId) : undefined;
-  const task = await services.task.updateTask(
-    principal,
-    taskId,
-    {
-      ...(spaceId !== undefined ? { spaceId } : {}),
-      ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
-      ...(args.statusId !== undefined ? { statusId: args.statusId } : {}),
-      ...(args.parentTaskId !== undefined ? { parentTaskId: args.parentTaskId } : {}),
-      ...(args.title !== undefined ? { title: args.title } : {}),
-      ...buildOptionalTaskFields(args),
-    },
-    ctx,
-  );
-  stampAuditResource(ctx, task.spaceId, `task:${task.id}`);
-  return { action: "update", task: projectTaskForMcp(task, "detailed") };
-}
-
 async function handleManageTask(
   services: InkadeServices,
   principal: Principal,
-  args: InkadeToolArgsMap["manage_task"],
+  args: InkadeToolStrictArgsMap["manage_task"],
   ctx: ExecutionContext,
 ): Promise<InkadeToolOutputMap["manage_task"]> {
-  if (args.action === "create" || args.action === "update") {
-    return handleManageTaskMutation(services, principal, args, ctx);
-  }
-  const taskId = requireArg(args.taskId, `taskId is required when action is '${args.action}'`);
   switch (args.action) {
     case "get": {
-      const task = await services.task.getTask(principal, taskId);
+      const task = await services.task.getTask(principal, args.taskId);
       return { action: "get", task: projectTaskForMcp(task, "detailed") };
     }
+    case "create": {
+      const spaceId = await resolveSpaceRefForMcp(services, principal, args.spaceId);
+      const task = await services.task.createTask(
+        principal,
+        {
+          spaceId,
+          projectId: args.projectId,
+          statusId: args.statusId,
+          parentTaskId: args.parentTaskId,
+          title: args.title,
+          ...buildOptionalTaskFields(args),
+        },
+        ctx,
+      );
+      stampAuditResource(ctx, task.spaceId, `task:${task.id}`);
+      return { action: "create", task: projectTaskForMcp(task, "detailed") };
+    }
+    case "update": {
+      const spaceId = args.spaceId
+        ? await resolveSpaceRefForMcp(services, principal, args.spaceId)
+        : undefined;
+      const task = await services.task.updateTask(
+        principal,
+        args.taskId,
+        {
+          ...(spaceId !== undefined ? { spaceId } : {}),
+          ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+          ...(args.statusId !== undefined ? { statusId: args.statusId } : {}),
+          ...(args.parentTaskId !== undefined ? { parentTaskId: args.parentTaskId } : {}),
+          ...(args.title !== undefined ? { title: args.title } : {}),
+          ...buildOptionalTaskFields(args),
+        },
+        ctx,
+      );
+      stampAuditResource(ctx, task.spaceId, `task:${task.id}`);
+      return { action: "update", task: projectTaskForMcp(task, "detailed") };
+    }
     case "delete": {
-      const res = await services.task.deleteTask(principal, taskId, undefined, ctx);
+      const res = await services.task.deleteTask(principal, args.taskId, undefined, ctx);
       return { action: "delete", deleted: res.deleted };
     }
     case "complete": {
-      const task = await services.task.completeTask(principal, taskId, true, undefined, ctx);
+      const task = await services.task.completeTask(principal, args.taskId, true, undefined, ctx);
       const spawnedNextTask = task.spawnedNextTaskId
         ? await services.task.getTask(principal, task.spawnedNextTaskId).catch(() => null)
         : null;
@@ -115,128 +109,144 @@ async function handleManageTask(
       return {
         action: "complete",
         task: projectTaskForMcp(task, "detailed"),
-        ...(spawnedNextTask ? { spawnedNextTask: projectTaskForMcp(spawnedNextTask, "concise") } : {}),
+        ...(spawnedNextTask
+          ? { spawnedNextTask: projectTaskForMcp(spawnedNextTask, "concise") }
+          : {}),
       };
     }
     case "reorder": {
-      const rawOrderKey = "orderKey" in args ? args.orderKey : undefined;
-      const parentPatch = args.parentTaskId !== undefined ? { parentTaskId: args.parentTaskId } : {};
-      const task =
-        typeof rawOrderKey === "string" && rawOrderKey.length > 0
-          ? await services.task.reorderTask(principal, taskId, { orderKey: rawOrderKey, ...parentPatch }, ctx)
-          : await services.task.updateTask(principal, taskId, parentPatch, ctx);
+      const parentPatch =
+        args.parentTaskId !== undefined ? { parentTaskId: args.parentTaskId } : {};
+      const task = await services.task.updateTask(principal, args.taskId, parentPatch, ctx);
       stampAuditResource(ctx, task.spaceId, `task:${task.id}`);
       return { action: "reorder", task: projectTaskForMcp(task, "detailed") };
     }
+    default: {
+      const _exhaustive: never = args;
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Unsupported manage_task action: ${String(_exhaustive)}`,
+      );
+    }
   }
-}
-
-async function handleManageProjectUpsert(
-  services: InkadeServices,
-  principal: Principal,
-  args: InkadeToolArgsMap["manage_project"],
-  ctx: ExecutionContext,
-): Promise<InkadeToolOutputMap["manage_project"]> {
-  if (args.action === "create") {
-    const spaceId = await resolveSpaceRefForMcp(
-      services,
-      principal,
-      requireArg(args.spaceId, "spaceId is required when action is 'create'"),
-    );
-    const project = await services.project.createProject(
-      principal,
-      {
-        spaceId,
-        name: requireArg(args.name, "name is required when action is 'create'"),
-        ...(args.keyPrefix !== undefined ? { keyPrefix: args.keyPrefix } : {}),
-        ...(args.status !== undefined ? { status: args.status } : {}),
-        ...(args.descriptionDocId !== undefined ? { descriptionDocId: args.descriptionDocId } : {}),
-        ...(args.guidanceDocId !== undefined ? { guidanceDocId: args.guidanceDocId } : {}),
-        ...(args.summary !== undefined ? { summary: args.summary } : {}),
-        ...(args.targetDate !== undefined ? { targetDate: args.targetDate } : {}),
-      },
-      ctx,
-    );
-    stampAuditResource(ctx, project.spaceId, `project:${project.id}`);
-    return { action: "create", project: projectProjectForMcp(project, "detailed") };
-  }
-  const projectId = requireArg(args.projectId, "projectId is required when action is 'update'");
-  const spaceId = args.spaceId ? await resolveSpaceRefForMcp(services, principal, args.spaceId) : undefined;
-  const project = await services.project.updateProject(
-    principal,
-    projectId,
-    {
-      ...(spaceId !== undefined ? { spaceId } : {}),
-      ...(args.name !== undefined ? { name: args.name } : {}),
-      ...(args.status !== undefined ? { status: args.status } : {}),
-      ...(args.descriptionDocId !== undefined ? { descriptionDocId: args.descriptionDocId } : {}),
-      ...(args.guidanceDocId !== undefined ? { guidanceDocId: args.guidanceDocId } : {}),
-      ...(args.summary !== undefined ? { summary: args.summary } : {}),
-      ...(args.targetDate !== undefined ? { targetDate: args.targetDate } : {}),
-      ...(args.expectedVersion !== undefined ? { expectedVersion: args.expectedVersion } : {}),
-    },
-    ctx,
-  );
-  stampAuditResource(ctx, project.spaceId, `project:${project.id}`);
-  return { action: "update", project: projectProjectForMcp(project, "detailed") };
 }
 
 async function handleManageProject(
   services: InkadeServices,
   principal: Principal,
-  args: InkadeToolArgsMap["manage_project"],
+  args: InkadeToolStrictArgsMap["manage_project"],
   ctx: ExecutionContext,
 ): Promise<InkadeToolOutputMap["manage_project"]> {
-  if (args.action === "create" || args.action === "update") {
-    return handleManageProjectUpsert(services, principal, args, ctx);
-  }
-  if (args.action === "delete_milestone") {
-    const milestoneId = requireArg(args.milestoneId, "milestoneId is required when action is 'delete_milestone'");
-    const res = await services.project.deleteMilestone(principal, milestoneId, ctx);
-    return { action: "delete_milestone", deleted: res.deleted };
-  }
-  const projectId = requireArg(args.projectId, `projectId is required when action is '${args.action}'`);
-  if (args.action === "get") {
-    const [project, milestones] = await Promise.all([
-      services.project.getProject(principal, projectId),
-      services.project.listMilestones(principal, projectId),
-    ]);
-    return {
-      action: "get",
-      project: projectProjectForMcp(project, "detailed"),
-      milestones: milestones.map((m) => projectMilestoneForMcp(m, "detailed")),
-    };
-  }
-  if (args.action === "archive") {
-    const project = await services.project.archiveProject(principal, projectId, ctx);
-    stampAuditResource(ctx, project.spaceId, `project:${project.id}`);
-    return { action: "archive", project: projectProjectForMcp(project, "detailed") };
-  }
-  const milestone = args.milestoneId
-    ? await services.project.updateMilestone(
+  switch (args.action) {
+    case "get": {
+      const [project, milestones] = await Promise.all([
+        services.project.getProject(principal, args.projectId),
+        services.project.listMilestones(principal, args.projectId),
+      ]);
+      return {
+        action: "get",
+        project: projectProjectForMcp(project, "detailed"),
+        milestones: milestones.map((m) => projectMilestoneForMcp(m, "detailed")),
+      };
+    }
+    case "create": {
+      const spaceId = await resolveSpaceRefForMcp(services, principal, args.spaceId);
+      const project = await services.project.createProject(
         principal,
-        args.milestoneId,
         {
-          ...(args.name !== undefined ? { name: args.name } : {}),
-          ...(args.summary !== undefined ? { description: args.summary } : {}),
+          spaceId,
+          name: args.name,
+          ...(args.keyPrefix !== undefined ? { keyPrefix: args.keyPrefix } : {}),
+          ...(args.status !== undefined ? { status: args.status } : {}),
+          ...(args.descriptionDocId !== undefined
+            ? { descriptionDocId: args.descriptionDocId }
+            : {}),
+          ...(args.guidanceDocId !== undefined ? { guidanceDocId: args.guidanceDocId } : {}),
+          ...(args.summary !== undefined ? { summary: args.summary } : {}),
           ...(args.targetDate !== undefined ? { targetDate: args.targetDate } : {}),
-          ...(args.completed !== undefined ? { completed: args.completed } : {}),
-          ...(args.expectedVersion !== undefined ? { expectedVersion: args.expectedVersion } : {}),
         },
         ctx,
-      )
-    : await services.project.createMilestone(
+      );
+      stampAuditResource(ctx, project.spaceId, `project:${project.id}`);
+      return { action: "create", project: projectProjectForMcp(project, "detailed") };
+    }
+    case "update": {
+      const spaceId = args.spaceId
+        ? await resolveSpaceRefForMcp(services, principal, args.spaceId)
+        : undefined;
+      const project = await services.project.updateProject(
         principal,
-        projectId,
+        args.projectId,
         {
-          projectId,
-          name: requireArg(args.name, "Milestone name is required"),
+          ...(spaceId !== undefined ? { spaceId } : {}),
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.status !== undefined ? { status: args.status } : {}),
+          ...(args.descriptionDocId !== undefined
+            ? { descriptionDocId: args.descriptionDocId }
+            : {}),
+          ...(args.guidanceDocId !== undefined ? { guidanceDocId: args.guidanceDocId } : {}),
+          ...(args.summary !== undefined ? { summary: args.summary } : {}),
+          ...(args.targetDate !== undefined ? { targetDate: args.targetDate } : {}),
+          ...(args.expectedVersion !== undefined
+            ? { expectedVersion: args.expectedVersion }
+            : {}),
+        },
+        ctx,
+      );
+      stampAuditResource(ctx, project.spaceId, `project:${project.id}`);
+      return { action: "update", project: projectProjectForMcp(project, "detailed") };
+    }
+    case "archive": {
+      const project = await services.project.archiveProject(principal, args.projectId, ctx);
+      stampAuditResource(ctx, project.spaceId, `project:${project.id}`);
+      return { action: "archive", project: projectProjectForMcp(project, "detailed") };
+    }
+    case "upsert_milestone": {
+      if (args.milestoneId) {
+        const milestone = await services.project.updateMilestone(
+          principal,
+          args.milestoneId,
+          {
+            ...(args.name !== undefined ? { name: args.name } : {}),
+            ...(args.summary !== undefined ? { description: args.summary } : {}),
+            ...(args.targetDate !== undefined ? { targetDate: args.targetDate } : {}),
+            ...(args.completed !== undefined ? { completed: args.completed } : {}),
+            ...(args.expectedVersion !== undefined
+              ? { expectedVersion: args.expectedVersion }
+              : {}),
+          },
+          ctx,
+        );
+        return { action: "upsert_milestone", milestone: projectMilestoneForMcp(milestone, "detailed") };
+      }
+      if (!args.name) {
+        throw new InkadeError("VALIDATION_ERROR", "Milestone name is required");
+      }
+      const milestone = await services.project.createMilestone(
+        principal,
+        args.projectId,
+        {
+          projectId: args.projectId,
+          name: args.name,
           ...(args.summary !== undefined ? { description: args.summary } : {}),
           ...(args.targetDate !== undefined ? { targetDate: args.targetDate } : {}),
         },
         ctx,
       );
-  return { action: "upsert_milestone", milestone: projectMilestoneForMcp(milestone, "detailed") };
+      return { action: "upsert_milestone", milestone: projectMilestoneForMcp(milestone, "detailed") };
+    }
+    case "delete_milestone": {
+      const res = await services.project.deleteMilestone(principal, args.milestoneId, ctx);
+      return { action: "delete_milestone", deleted: res.deleted };
+    }
+    default: {
+      const _exhaustive: never = args;
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Unsupported manage_project action: ${String(_exhaustive)}`,
+      );
+    }
+  }
 }
 
 export function createWorkItemHandlers(

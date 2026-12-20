@@ -82,6 +82,7 @@ export const ARTIFACTS_MCP_TOOL_DEFINITIONS = {
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
+    strictInputSchema: upsertDocumentArtifactStrictSchema,
     inputShape: {
       artifactId: documentArtifactIdSchema
         .optional()

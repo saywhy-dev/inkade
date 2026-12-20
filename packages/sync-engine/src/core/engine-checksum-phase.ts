@@ -10,11 +10,13 @@ import {
 } from "@inkade/core";
 import type { EntityDeleteRef, ReplicaSyncMeta } from "../types/index.ts";
 import {
+  blockEngineForProtocolVersionMismatch,
   createInitialMeta,
   extractBucketDrift,
   extractErrorCode,
   extractErrorMessage,
   extractErrorStatus,
+  isProtocolVersionMismatchError,
   SyncEngineOperationError,
   UnknownSyncEntityTypeError,
 } from "./engine-helpers.ts";
@@ -183,6 +185,7 @@ export async function runChecksumRepairPhase(
     ctx.transport.checksums(
       {
         clientId: ctx.clientId,
+        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
         clientSyncSeq: meta.lastSeq,
         syncEpoch: checksumEpoch,
       },
@@ -242,6 +245,10 @@ export async function handleChecksumPhaseError(
   ctx: EngineRuntimeContext,
   err: unknown,
 ): Promise<void> {
+  if (isProtocolVersionMismatchError(err)) {
+    await blockEngineForProtocolVersionMismatch(ctx, "checksum", err);
+    return;
+  }
   if (await handleAuthError(ctx, err)) return;
   const message = extractErrorMessage(err);
   if (extractErrorStatus(err) === 429 || extractErrorCode(err) === "RATE_LIMITED") {
@@ -311,6 +318,10 @@ export async function verifyAndRepairReplica(
       repaired: outcome.driftedBuckets > 0,
     };
   } catch (err) {
+    if (isProtocolVersionMismatchError(err)) {
+      await blockEngineForProtocolVersionMismatch(ctx, "checksum", err);
+      throw err;
+    }
     await handleAuthError(ctx, err);
     if (extractErrorStatus(err) === 429 || extractErrorCode(err) === "RATE_LIMITED") {
       const latest = (await ctx.replicaStore.getMeta()) ?? initialMeta;

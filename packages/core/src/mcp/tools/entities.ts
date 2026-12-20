@@ -43,6 +43,157 @@ const guidanceMetaItemSchema = z.object({
 const polymorphicEntityIdDescription = (role: string): string =>
   `${role} (${ID_PREFIXES.document}_*, ${ID_PREFIXES.task}_*, ${ID_PREFIXES.project}_*, ${ID_PREFIXES.outlineNode}_*, etc.).`;
 
+/**
+ * Strict handler-boundary schema for `manage_entity_link` enforcing action-specific required fields
+ * while keeping the exported MCP tool `inputSchema` flat for broad host JSON-Schema compatibility.
+ */
+export const manageEntityLinkStrictSchema = z
+  .discriminatedUnion("action", [
+    z.object({
+      action: z.literal("list"),
+      srcType: openEntityTypeSchema.optional(),
+      srcId: z.string().trim().min(1).max(160).optional(),
+      dstType: openEntityTypeSchema.optional(),
+      dstId: z.string().trim().min(1).max(160).nullable().optional(),
+      relationKind: entityLinkRelationKindSchema.optional(),
+      includeUnresolved: z.boolean().optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+    }),
+    z.object({
+      action: z.literal("create"),
+      srcType: openEntityTypeSchema,
+      srcId: z.string().trim().min(1).max(160),
+      dstType: openEntityTypeSchema,
+      dstId: z.string().trim().min(1).max(160).nullable().optional(),
+      dstUnresolvedKey: z.string().trim().min(1).max(300).nullable().optional(),
+      relationKind: entityLinkRelationKindSchema.optional(),
+      anchor: entityLinkAnchorSchema.nullable().optional(),
+    }),
+    z.object({
+      action: z.literal("update"),
+      linkId: linkIdSchema,
+      dstId: z.string().trim().min(1).max(160).nullable().optional(),
+      dstUnresolvedKey: z.string().trim().min(1).max(300).nullable().optional(),
+      relationKind: entityLinkRelationKindSchema.optional(),
+      anchor: entityLinkAnchorSchema.nullable().optional(),
+      reanchorStatus: entityLinkReanchorStatusSchema.optional(),
+      expectedVersion: z.number().int().positive().optional(),
+    }),
+    z.object({
+      action: z.literal("delete"),
+      linkId: linkIdSchema,
+    }),
+  ])
+  .superRefine((val, ctx) => {
+    if (val.action === "create" && !val.dstId && !val.dstUnresolvedKey) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["dstId"],
+        message: "Either dstId or dstUnresolvedKey must be provided when action is 'create'",
+      });
+    }
+  });
+export type ManageEntityLinkStrictInput = z.infer<typeof manageEntityLinkStrictSchema>;
+
+/**
+ * Strict handler-boundary schema for `manage_object_type` enforcing action-specific required fields
+ * while keeping the exported MCP tool `inputSchema` flat for broad host JSON-Schema compatibility.
+ */
+export const manageObjectTypeStrictSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("list"),
+  }),
+  z.object({
+    action: z.literal("get"),
+    typeId: openEntityTypeSchema,
+  }),
+  z.object({
+    action: z.literal("create"),
+    typeId: openEntityTypeSchema,
+    name: z.string().trim().min(1).max(80),
+    pluralName: z.string().trim().min(1).max(80),
+    icon: z.string().trim().min(1).max(64).optional(),
+    description: z.string().max(500).optional(),
+    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length).optional(),
+    defaultLayout: objectDefaultLayoutSchema.optional(),
+    allowAgentWrite: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal("update"),
+    typeId: openEntityTypeSchema,
+    name: z.string().trim().min(1).max(80).optional(),
+    pluralName: z.string().trim().min(1).max(80).optional(),
+    icon: z.string().trim().min(1).max(64).optional(),
+    description: z.string().max(500).optional(),
+    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length).optional(),
+    defaultLayout: objectDefaultLayoutSchema.optional(),
+    allowAgentWrite: z.boolean().optional(),
+    expectedVersion: z.number().int().positive().optional(),
+  }),
+  z.object({
+    action: z.literal("delete"),
+    typeId: openEntityTypeSchema,
+    expectedVersion: z.number().int().positive().optional(),
+  }),
+]);
+export type ManageObjectTypeStrictInput = z.infer<typeof manageObjectTypeStrictSchema>;
+
+/**
+ * Strict handler-boundary schema for `manage_object` enforcing action-specific required fields
+ * while keeping the exported MCP tool `inputSchema` flat for broad host JSON-Schema compatibility.
+ */
+export const manageObjectStrictSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("list"),
+    typeId: openEntityTypeSchema.optional(),
+    spaceId: mcpSpaceRefSchema.optional(),
+    trustTier: contentTrustTierSchema.optional(),
+  }),
+  z.object({
+    action: z.literal("get"),
+    objectId: objectIdSchema,
+  }),
+  z.object({
+    action: z.literal("create"),
+    typeId: openEntityTypeSchema,
+    spaceId: mcpSpaceRefSchema.optional(),
+    title: z.string().trim().min(1).max(500),
+    summary: z.string().max(4000).optional(),
+    icon: z.string().trim().min(1).max(64).optional(),
+    coverBlobId: attachmentIdSchema.nullable().optional(),
+    trustTier: contentTrustTierSchema.optional(),
+    visibility: objectVisibilitySchema.optional(),
+    data: mcpGenericRecordSchema.optional(),
+  }),
+  z.object({
+    action: z.literal("update"),
+    objectId: objectIdSchema,
+    typeId: openEntityTypeSchema.optional(),
+    spaceId: mcpSpaceRefSchema.optional(),
+    title: z.string().trim().min(1).max(500).optional(),
+    summary: z.string().max(4000).optional(),
+    icon: z.string().trim().min(1).max(64).optional(),
+    coverBlobId: attachmentIdSchema.nullable().optional(),
+    trustTier: contentTrustTierSchema.optional(),
+    visibility: objectVisibilitySchema.optional(),
+    data: mcpGenericRecordSchema.optional(),
+    expectedVersion: z.number().int().positive().optional(),
+  }),
+  z.object({
+    action: z.literal("trash"),
+    objectId: objectIdSchema,
+  }),
+  z.object({
+    action: z.literal("restore"),
+    objectId: objectIdSchema,
+  }),
+  z.object({
+    action: z.literal("hard_delete"),
+    objectId: objectIdSchema,
+  }),
+]);
+export type ManageObjectStrictInput = z.infer<typeof manageObjectStrictSchema>;
+
 export const ENTITIES_MCP_TOOL_DEFINITIONS = {
   discover_schema: defineToolDefinition({
     mcpName: "discover_schema",
@@ -143,6 +294,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
+    strictInputSchema: manageEntityLinkStrictSchema,
     inputShape: {
       action: z.enum(["list", "create", "update", "delete"]).describe("'list', 'create', 'update', or 'delete'."),
       linkId: linkIdSchema
@@ -235,6 +387,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
     mutating: true,
     destructiveHint: true,
     openWorldHint: true,
+    strictInputSchema: manageObjectTypeStrictSchema,
     inputShape: {
       action: z
         .enum(["list", "get", "create", "update", "delete"])
@@ -297,6 +450,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
     destructiveHint: true,
     idempotentHint: true,
     openWorldHint: true,
+    strictInputSchema: manageObjectStrictSchema,
     inputShape: {
       action: z
         .enum(["list", "get", "create", "update", "trash", "restore", "hard_delete"])

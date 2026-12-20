@@ -8,12 +8,14 @@ import { verifyBackupImport } from "./release-probes/backup-import.ts";
 import { verifyContentLimit } from "./release-probes/content-limit.ts";
 import { verifyErrorProjection } from "./release-probes/error-projection.ts";
 import { observe } from "./release-probes/helpers.ts";
+import { verifyInputBoundary } from "./release-probes/input-boundary.ts";
 import { verifyLargeDocWrite13 } from "./release-probes/large-doc-write.ts";
 import { verifyOutlineLiveness } from "./release-probes/outline-liveness.ts";
 import { verifyProjectionParityR3 } from "./release-probes/projection-parity.ts";
 import { verifyFtsAndOutlineParityR7, verifySearchFreeze16 } from "./release-probes/search-fts.ts";
 import { verifyDocOverwrite, verifyTrashLifecycleR4 } from "./release-probes/session-trash.ts";
 import { verifyStaging, verifyStagingLifecycle } from "./release-probes/staging.ts";
+import { SERVER_SYNC_V3_1_PROBE_ID, verifySyncProtocolPriority } from "./release-probes/sync-protocol-priority.ts";
 import { verifyTrash } from "./release-probes/trash.ts";
 import { verifyRecoveryR1, verifyWorkPlanning120 } from "./release-probes/work-planning-recovery.ts";
 import { verifyWriteLimits } from "./release-probes/write-limits.ts";
@@ -36,8 +38,24 @@ async function run(dir: string) {
         serverMcpCli3: { control: false, checks: {} },
         r8: { control: false, checks: {} },
       }));
+      const b2Sync = await verifySyncProtocolPriority(dir).catch(() => ({
+        serverSyncV31: { control: false, checks: {} },
+        protocolErrorProjectionR8: { control: false, checks: {} },
+      }));
+      const b2Input = await verifyInputBoundary(dir).catch(() => ({
+        control: false,
+        checks: {},
+      }));
+      const syncAndInputErrorProjectionR8 =
+        b2Sync.protocolErrorProjectionR8.control &&
+        Object.values(b2Sync.protocolErrorProjectionR8.checks).length > 0 &&
+        Object.values(b2Sync.protocolErrorProjectionR8.checks).every(Boolean) &&
+        b2Input.control &&
+        Object.values(b2Input.checks).length > 0 &&
+        Object.values(b2Input.checks).every(Boolean);
       const results = {
         "server-api-scope-1": await observe(() => verifyBackupImport(dir)),
+        [SERVER_SYNC_V3_1_PROBE_ID]: await observe(() => Promise.resolve(b2Sync.serverSyncV31)),
         "server-sync-v3-2": await observe(() => verifyContentLimit(owner)),
         "server-sync-v3-3": await observe(() => verifyStaging(owner, baseUrl)),
         "server-sync-v3-4": await observe(() => verifyLargeDocWrite13(dir)),
@@ -62,7 +80,15 @@ async function run(dir: string) {
         "web-work-planning-1": await observe(() => verifyWorkPlanning120(owner)),
         R1: await observe(() => verifyRecoveryR1(owner)),
         "server-mcp-cli-3": await observe(() => Promise.resolve(b1Projection.serverMcpCli3)),
-        R8: await observe(() => Promise.resolve(b1Projection.r8)),
+        R8: await observe(() =>
+          Promise.resolve({
+            control: b1Projection.r8.control && b2Sync.protocolErrorProjectionR8.control && b2Input.control,
+            checks: {
+              ...b1Projection.r8.checks,
+              syncAndInputErrorProjectionR8,
+            },
+          }),
+        ),
       };
       writeFileSync(join(dir, "observations.json"), JSON.stringify(results), { flag: "wx" });
     } finally {

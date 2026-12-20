@@ -115,7 +115,16 @@ function hasOtherConflictOrDeadLetterBlocker(
     if (deadIds.has(depId)) return true;
     const dep = byId.get(depId);
     if (!dep) continue;
-    if (dep.status === "conflict" || dep.status === "blocked_by_dependency") return true;
+    if (dep.status === "conflict") return true;
+    if (dep.status === "blocked_by_dependency") {
+      const isSameGroupConflictBlock =
+        Boolean(groupId) &&
+        dep.groupId === groupId &&
+        dep.lastErrorCode === "DEPENDENCY_CONFLICT";
+      if (!isSameGroupConflictBlock) return true;
+      // Penetrate same-group DEPENDENCY_CONFLICT hops to check whether any real upstream blocker
+      // (dead-letter, unresolved conflict, cross-group block, or discarded dependency) remains.
+    }
     for (const parentId of dep.dependsOn) queue.push(parentId);
     if (dep.derivedFromMutationId) queue.push(dep.derivedFromMutationId);
   }

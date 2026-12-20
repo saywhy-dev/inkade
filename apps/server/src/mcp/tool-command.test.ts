@@ -38,7 +38,12 @@ const NON_SYNC_WRITING_TOOLS: readonly InkadeMcpToolName[] = [
 ];
 
 /** Handlers that await network I/O or off-thread large-doc parsing and must stay out of `kernel.withTx`. */
-const LOCK_FREE_TOOLS: readonly InkadeMcpToolName[] = ["clip_url", "poll_wake_events", "upsert_document"];
+const LOCK_FREE_TOOLS: readonly InkadeMcpToolName[] = [
+  "clip_url",
+  "patch_document_section",
+  "poll_wake_events",
+  "upsert_document",
+];
 
 /** Read-only subactions of multi-action tools: audited as writes, executed as reads. */
 const READ_ONLY_SUBACTIONS: readonly {

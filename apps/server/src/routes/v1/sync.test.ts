@@ -648,4 +648,171 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     const saved = await client.documents.get(docId);
     expect(saved.contentMarkdown).toBe(body);
   });
+
+  test("prioritizes auth (401), then protocol mismatch (400 PROTOCOL_VERSION_MISMATCH), then full schema validation (400 VALIDATION_ERROR)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-sync-proto-priority-"));
+    tempDirs.push(dir);
+    const instance = createInkadeApp({
+      dbPath: join(dir, "inkade.db"),
+      dataDir: dir,
+      localAutoAuth: false,
+    });
+    apps.push(instance);
+    await instance.ready;
+
+    // (b) Unauthenticated requests MUST fail with 401 before protocol version checks (no oracle).
+    for (const [path, body] of [
+      ["/api/v1/sync/push", { protocolVersion: 2, mutations: [{ kind: "legacy" }] }],
+      ["/api/v1/sync/pull", { minProtocolVersion: 1, maxProtocolVersion: 2, mode: "legacy_full" }],
+      ["/api/v1/sync/checksums", { protocolVersion: 2, entityTypes: ["legacy_foo"] }],
+    ] as const) {
+      const res = await instance.app.request(`http://inkade.test${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status, `unauth ${path}`).toBe(401);
+      const errBody = (await res.json()) as { error?: { code?: string } };
+      expect(errBody.error?.code).not.toBe("PROTOCOL_VERSION_MISMATCH");
+    }
+
+    // Create an authenticated owner token via direct app with localAutoAuth: true for Stage 3/4 checks.
+    const authApp = startInProcessApp();
+    await authApp.instance.ready;
+    const postJson = async (path: string, payload: unknown) => {
+      const res = await authApp.instance.app.request(`http://inkade.test${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as {
+        error?: { code?: string; message?: string; details?: Record<string, unknown> };
+      };
+      return { status: res.status, json };
+    };
+
+    // (a1) /push old protocolVersion + legacy envelope / legacy op -> PROTOCOL_VERSION_MISMATCH
+    for (const [payload, expectedVersion] of [
+      [{ clientId: "c1", protocolVersion: 2, mutations: [{ kind: "legacy.doc.update" }] }, 2],
+      [{ protocolVersion: 1, ops: [] }, 1],
+      [{ clientId: "c1", protocolVersion: 4, mutations: [{ kind: "future.op" }] }, 4],
+    ] as const) {
+      const out = await postJson("/api/v1/sync/push", payload);
+      expect(out.status).toBe(400);
+      expect(out.json.error?.code).toBe("PROTOCOL_VERSION_MISMATCH");
+      expect(out.json.error?.details).toMatchObject({
+        protocolVersion: expectedVersion,
+        supportedMinProtocolVersion: 3,
+        supportedMaxProtocolVersion: 3,
+      });
+    }
+
+    // (a2) /pull old range / max-only / min-only + legacy body -> PROTOCOL_VERSION_MISMATCH
+    for (const [payload, expectedDetails, expectedMessage] of [
+      [
+        { clientId: "c1", minProtocolVersion: 1, maxProtocolVersion: 2, mode: "legacy_full" },
+        { minProtocolVersion: 1, maxProtocolVersion: 2, supportedMinProtocolVersion: 3, supportedMaxProtocolVersion: 3 },
+        "Unsupported sync protocol version range [1, 2]",
+      ],
+      [
+        { maxProtocolVersion: 2, mode: "legacy_full" },
+        { maxProtocolVersion: 2, supportedMinProtocolVersion: 3, supportedMaxProtocolVersion: 3 },
+        "Unsupported sync protocol version range (.., 2]",
+      ],
+      [
+        { minProtocolVersion: 4, mode: "legacy_full" },
+        { minProtocolVersion: 4, supportedMinProtocolVersion: 3, supportedMaxProtocolVersion: 3 },
+        "Unsupported sync protocol version range [4, ..)",
+      ],
+    ] as const) {
+      const out = await postJson("/api/v1/sync/pull", payload);
+      expect(out.status).toBe(400);
+      expect(out.json.error?.code).toBe("PROTOCOL_VERSION_MISMATCH");
+      expect(out.json.error?.message).toBe(expectedMessage);
+      expect(out.json.error?.details).toMatchObject(expectedDetails);
+    }
+
+    // (a3) /checksums old/future protocolVersion + legacy entityTypes -> PROTOCOL_VERSION_MISMATCH
+    for (const [payload, expectedVersion] of [
+      [{ clientId: "c1", protocolVersion: 2, entityTypes: ["legacy_foo"] }, 2],
+      [{ clientId: "c1", protocolVersion: 4, clientSyncSeq: 0, syncEpoch: "ep_1" }, 4],
+    ] as const) {
+      const out = await postJson("/api/v1/sync/checksums", payload);
+      expect(out.status).toBe(400);
+      expect(out.json.error?.code).toBe("PROTOCOL_VERSION_MISMATCH");
+      expect(out.json.error?.details).toMatchObject({
+        protocolVersion: expectedVersion,
+        supportedMinProtocolVersion: 3,
+        supportedMaxProtocolVersion: 3,
+      });
+    }
+
+    // (c) Valid/default version + bad op/mode/entityTypes, non-positive-int protocolVersion, min > max -> VALIDATION_ERROR
+    const invalidPushMutation = {
+      mutationId: "mut_bad_op",
+      clientId: "c1",
+      clientSeq: 1,
+      partitionKey: "doc:doc_01ARZ3NDEKTSV4RRFFQ69G5FA1",
+      createdAt: new Date().toISOString(),
+      op: { op: "legacy.unknown" },
+    };
+    for (const [path, payload] of [
+      ["/api/v1/sync/push", { clientId: "c1", protocolVersion: 3, mutations: [invalidPushMutation] }],
+      ["/api/v1/sync/push", { clientId: "c1", mutations: [invalidPushMutation] }],
+      ["/api/v1/sync/push", { clientId: "c1", protocolVersion: 0, mutations: [] }],
+      ["/api/v1/sync/push", { clientId: "c1", protocolVersion: -1, mutations: [] }],
+      ["/api/v1/sync/push", { clientId: "c1", protocolVersion: 3.5, mutations: [] }],
+      ["/api/v1/sync/push", { clientId: "c1", protocolVersion: "2", mutations: [] }],
+      ["/api/v1/sync/pull", { clientId: "c1", minProtocolVersion: 3, maxProtocolVersion: 3, mode: "legacy_full" }],
+      ["/api/v1/sync/pull", { clientId: "c1", minProtocolVersion: 4, maxProtocolVersion: 2 }],
+      ["/api/v1/sync/pull", { clientId: "c1", minProtocolVersion: 0 }],
+      ["/api/v1/sync/checksums", { clientId: "c1", protocolVersion: 3, clientSyncSeq: 0, syncEpoch: "ep_1", entityTypes: ["legacy_foo"] }],
+      ["/api/v1/sync/checksums", { clientId: "c1", clientSyncSeq: 0, syncEpoch: "ep_1", entityTypes: ["legacy_foo"] }],
+      ["/api/v1/sync/checksums", { clientId: "c1", protocolVersion: 0, clientSyncSeq: 0, syncEpoch: "ep_1" }],
+      ["/api/v1/sync/push", ["not", "an", "object"]],
+      ["/api/v1/sync/pull", "not-an-object"],
+      ["/api/v1/sync/checksums", null],
+    ] as const) {
+      const out = await postJson(path, payload);
+      expect(out.status, `${path} ${JSON.stringify(payload)}`).toBe(400);
+      expect(out.json.error?.code, `${path} ${JSON.stringify(payload)}`).toBe("VALIDATION_ERROR");
+    }
+
+    // Raw wireBytes honesty check: extra padding on a multi-mutation /push still triggers
+    // VALIDATION_ERROR against the 512 KiB batch budget even when stripped schema is small.
+    const validTaskOpA = {
+      mutationId: "mut_pad_honest_a",
+      clientId: "c1",
+      clientSeq: 1,
+      partitionKey: "task:tsk_01ARZ3NDEKTSV4RRFFQ69G5FA1",
+      createdAt: new Date().toISOString(),
+      op: {
+        op: "object.upsert",
+        entityType: "task",
+        entityId: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA1",
+        payload: { spaceId: DEFAULT_SPACE_IDS.research, title: "Small task A" },
+      },
+    };
+    const validTaskOpB = {
+      mutationId: "mut_pad_honest_b",
+      clientId: "c1",
+      clientSeq: 2,
+      partitionKey: "task:tsk_01ARZ3NDEKTSV4RRFFQ69G5FA2",
+      createdAt: new Date().toISOString(),
+      op: {
+        op: "object.upsert",
+        entityType: "task",
+        entityId: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA2",
+        payload: { spaceId: DEFAULT_SPACE_IDS.research, title: "Small task B" },
+      },
+    };
+    const padded = await postJson("/api/v1/sync/push", {
+      clientId: "c1",
+      protocolVersion: 3,
+      mutations: [validTaskOpA, validTaskOpB],
+      extraPadding: "p".repeat(520 * 1024),
+    });
+    expect(padded.status).toBe(400);
+    expect(padded.json.error?.code).toBe("VALIDATION_ERROR");
+  });
 });

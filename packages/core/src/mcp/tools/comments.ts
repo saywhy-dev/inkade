@@ -14,6 +14,105 @@ import { defineToolDefinition } from "../tool-builder.ts";
 const ANCHOR_KINDS_LABEL = COMMENT_ANCHOR_KINDS.map((k) => `'${k}'`).join("|");
 const COMMENT_COLORS_LABEL = COMMENT_COLORS.map((c) => `'${c}'`).join("|");
 
+/**
+ * Strict handler-boundary schema for `manage_comment` enforcing action and anchorKind constraints
+ * while keeping the exported MCP tool `inputSchema` flat for broad host JSON-Schema compatibility.
+ */
+export const manageCommentStrictSchema = z
+  .discriminatedUnion("action", [
+    z.object({
+      action: z.literal("list"),
+      targetType: openEntityTypeSchema.optional(),
+      targetId: z.string().trim().min(1).max(160).optional(),
+      spaceId: mcpSpaceRefSchema.optional(),
+      anchorKind: commentAnchorKindSchema.optional(),
+      color: commentColorSchema.optional(),
+      status: z.enum(["all", "open", "resolved"]).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+    }),
+    z.object({
+      action: z.literal("create"),
+      targetType: openEntityTypeSchema,
+      targetId: z.string().trim().min(1).max(160),
+      parentId: entityCommentIdSchema.nullable().optional(),
+      anchorKind: commentAnchorKindSchema.optional(),
+      color: commentColorSchema.optional(),
+      anchor: commentAnchorSchema.nullable().optional(),
+      bodyMarkdown: z.string().max(20_000).optional(),
+      mentionBindingId: threadBindingIdSchema.nullable().optional(),
+      bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
+    }),
+    z.object({
+      action: z.literal("reply"),
+      commentId: entityCommentIdSchema.optional(),
+      parentId: entityCommentIdSchema.nullable().optional(),
+      bodyMarkdown: z.string().max(20_000),
+      mentionBindingId: threadBindingIdSchema.nullable().optional(),
+      bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
+    }),
+    z.object({
+      action: z.literal("update"),
+      commentId: entityCommentIdSchema,
+      color: commentColorSchema.optional(),
+      anchor: commentAnchorSchema.nullable().optional(),
+      bodyMarkdown: z.string().max(20_000).optional(),
+      status: z.enum(["all", "open", "resolved"]).optional(),
+      mentionBindingId: threadBindingIdSchema.nullable().optional(),
+    }),
+    z.object({
+      action: z.literal("resolve"),
+      commentId: entityCommentIdSchema,
+    }),
+    z.object({
+      action: z.literal("delete"),
+      commentId: entityCommentIdSchema,
+    }),
+  ])
+  .superRefine((val, ctx) => {
+    if (val.action === "create") {
+      const anchorKind = val.anchorKind ?? "entity";
+      if (anchorKind === "text_quote" && !val.anchor?.quote?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["anchor"],
+          message: "anchor.quote is required when anchorKind is 'text_quote'",
+        });
+      }
+      if (anchorKind === "pdf_region" && (val.anchor?.page === undefined || !val.anchor.rects?.length)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["anchor"],
+          message: "anchor.page and anchor.rects are required when anchorKind is 'pdf_region'",
+        });
+      }
+      if (anchorKind === "entity" && !val.bodyMarkdown?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["bodyMarkdown"],
+          message: "bodyMarkdown is required when anchorKind is 'entity'",
+        });
+      }
+      return;
+    }
+    if (val.action === "reply") {
+      if (!val.commentId && !val.parentId) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["commentId"],
+          message: "commentId or parentId is required when action is 'reply'",
+        });
+      }
+      if (!val.bodyMarkdown.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["bodyMarkdown"],
+          message: "bodyMarkdown is required when action is 'reply'",
+        });
+      }
+    }
+  });
+export type ManageCommentStrictInput = z.infer<typeof manageCommentStrictSchema>;
+
 export const COMMENTS_MCP_TOOL_DEFINITIONS = {
   manage_comment: defineToolDefinition({
     mcpName: "manage_comment",
@@ -29,6 +128,7 @@ export const COMMENTS_MCP_TOOL_DEFINITIONS = {
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
+    strictInputSchema: manageCommentStrictSchema,
     inputShape: {
       action: z
         .enum(["list", "create", "reply", "update", "resolve", "delete"])

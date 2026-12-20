@@ -138,6 +138,7 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
+    strictInputSchema: manageThreadBindingStrictSchema,
     inputShape: {
       action: z.enum(["bind", "claim", "update", "cancel"]).describe("'bind', 'claim', 'update', or 'cancel'."),
       bindingId: threadBindingIdSchema

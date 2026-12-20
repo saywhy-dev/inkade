@@ -17,6 +17,56 @@ import { defineToolDefinition } from "../tool-builder.ts";
 
 const TASK_PRIORITIES_LABEL = TASK_PRIORITIES.map((p) => `'${p}'`).join("|");
 
+const taskSharedMutationFields = {
+  projectId: projectIdSchema.nullable().optional(),
+  statusId: workflowStateIdSchema.optional(),
+  parentTaskId: taskIdSchema.nullable().optional(),
+  priority: taskPrioritySchema.optional(),
+  dueDate: dailyDateSchema.nullable().optional(),
+  scheduledDate: dailyDateSchema.nullable().optional(),
+  assigneeId: z.string().trim().min(1).max(128).nullable().optional(),
+  descriptionMarkdown: z.string().max(200_000).optional(),
+  tags: z.array(z.string().trim().min(1).max(120)).max(100).optional(),
+};
+
+/**
+ * Strict handler-boundary schema for `manage_task` enforcing action-specific required fields
+ * while keeping the exported MCP tool `inputSchema` flat for broad host JSON-Schema compatibility.
+ */
+export const manageTaskStrictSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("get"),
+    taskId: taskIdSchema,
+  }),
+  z.object({
+    action: z.literal("create"),
+    spaceId: mcpSpaceRefSchema,
+    title: z.string().trim().min(1).max(1000),
+    ...taskSharedMutationFields,
+  }),
+  z.object({
+    action: z.literal("update"),
+    taskId: taskIdSchema,
+    spaceId: mcpSpaceRefSchema.optional(),
+    title: z.string().trim().min(1).max(1000).optional(),
+    ...taskSharedMutationFields,
+  }),
+  z.object({
+    action: z.literal("delete"),
+    taskId: taskIdSchema,
+  }),
+  z.object({
+    action: z.literal("complete"),
+    taskId: taskIdSchema,
+  }),
+  z.object({
+    action: z.literal("reorder"),
+    taskId: taskIdSchema,
+    parentTaskId: taskIdSchema.nullable().optional(),
+  }),
+]);
+export type ManageTaskStrictInput = z.infer<typeof manageTaskStrictSchema>;
+
 export const TASKS_MCP_TOOL_DEFINITIONS = {
   manage_task: defineToolDefinition({
     mcpName: "manage_task",
@@ -32,6 +82,7 @@ export const TASKS_MCP_TOOL_DEFINITIONS = {
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
+    strictInputSchema: manageTaskStrictSchema,
     inputShape: {
       action: z
         .enum(["get", "create", "update", "delete", "complete", "reorder"])

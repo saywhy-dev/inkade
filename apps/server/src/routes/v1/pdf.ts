@@ -1,14 +1,10 @@
 import type { Hono } from "hono";
 import {
   createPdfAnnotationInputSchema,
-  deduplicateTags,
   documentAssetParamSchema,
   documentIdParamSchema,
-  documentIdSchema,
-  InkadeError,
   pdfAnnotationParamSchema,
   pdfDistillPageInputSchema,
-  spaceIdSchema,
   updatePdfAnnotationInputSchema,
 } from "@inkade/core";
 import {
@@ -22,14 +18,17 @@ import {
   POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT,
   POST_PDF_UPLOAD_ENDPOINT,
 } from "@inkade/core/contracts";
-import { pdfUploadJsonBodySchema } from "@inkade/core/validators";
+import {
+  pdfUploadJsonBodySchema,
+  pdfUploadMultipartSchema,
+} from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   buildDownloadHeaders,
-  multipartTagsFieldSchema,
   parseByteRangeHeader,
   readMultipartFileOrBase64,
+  safeParseMultipartFields,
 } from "../http-io.ts";
 import {
   contractJson,
@@ -60,32 +59,16 @@ export function registerPdfRoutes(
     // `validateContractJson`; JSON payloads bind to `POST_PDF_UPLOAD_ENDPOINT` below.
     if (upload.kind === "multipart") {
       const fd = upload.formData;
-      const spaceIdRaw = fd.get("spaceId");
-      const titleRaw = fd.get("title");
-      const docIdRaw = fd.get("documentId");
-      const tags = multipartTagsFieldSchema.parse(fd.get("tags"));
-
-      let parsedSpaceId: ReturnType<typeof spaceIdSchema.parse> | undefined;
-      if (typeof spaceIdRaw === "string" && spaceIdRaw.trim()) {
-        const res = spaceIdSchema.safeParse(spaceIdRaw.trim());
-        if (!res.success) {
-          throw new InkadeError("VALIDATION_ERROR", "Invalid spaceId format", {
-            issues: res.error.issues,
-          });
-        }
-        parsedSpaceId = res.data;
-      }
-
-      let parsedDocId: ReturnType<typeof documentIdSchema.parse> | undefined;
-      if (typeof docIdRaw === "string" && docIdRaw.trim()) {
-        const res = documentIdSchema.safeParse(docIdRaw.trim());
-        if (!res.success) {
-          throw new InkadeError("VALIDATION_ERROR", "Invalid documentId format", {
-            issues: res.error.issues,
-          });
-        }
-        parsedDocId = res.data;
-      }
+      const meta = safeParseMultipartFields(
+        pdfUploadMultipartSchema,
+        {
+          spaceId: fd.get("spaceId"),
+          title: fd.get("title"),
+          documentId: fd.get("documentId"),
+          tags: fd.get("tags"),
+        },
+        "Invalid PDF upload multipart fields",
+      );
 
       const result = await services.pdf.uploadPdfWorkspace(
         principal,
@@ -93,10 +76,10 @@ export function registerPdfRoutes(
           filename: upload.file.filename,
           mimeType: upload.file.mimeType,
           bytes: upload.file.bytes,
-          ...(parsedSpaceId ? { spaceId: parsedSpaceId } : {}),
-          ...(typeof titleRaw === "string" && titleRaw.trim() ? { title: titleRaw.trim() } : {}),
-          ...(parsedDocId ? { documentId: parsedDocId } : {}),
-          ...(tags ? { tags } : {}),
+          ...(meta.spaceId !== undefined ? { spaceId: meta.spaceId } : {}),
+          ...(meta.title !== undefined ? { title: meta.title } : {}),
+          ...(meta.documentId !== undefined ? { documentId: meta.documentId } : {}),
+          ...(meta.tags ? { tags: meta.tags } : {}),
         },
         c.get("execCtx"),
       );
@@ -109,7 +92,6 @@ export function registerPdfRoutes(
       upload.json,
       "Invalid PDF upload payload",
     );
-    const tags = parsed.tags ? deduplicateTags(parsed.tags) : undefined;
     const filename = parsed.filename && parsed.filename.length > 0 ? parsed.filename : "document.pdf";
     const title = parsed.title && parsed.title.trim().length > 0 ? parsed.title : undefined;
     const result = await services.pdf.uploadPdfWorkspace(
@@ -120,7 +102,7 @@ export function registerPdfRoutes(
         ...(parsed.spaceId !== undefined ? { spaceId: parsed.spaceId } : {}),
         ...(title !== undefined ? { title } : {}),
         ...(parsed.documentId !== undefined ? { documentId: parsed.documentId } : {}),
-        ...(tags && tags.length > 0 ? { tags } : {}),
+        ...(parsed.tags && parsed.tags.length > 0 ? { tags: parsed.tags } : {}),
       },
       c.get("execCtx"),
     );

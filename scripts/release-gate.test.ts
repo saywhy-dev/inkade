@@ -405,7 +405,7 @@ describe("release behavior evidence", () => {
       "displayAndAuditParityR8",
     ]);
 
-    const b1OnlyR8Evidence = {
+    const b1AndB2R8Evidence = {
       control: true,
       checks: {
         errorProjectionR8: true,
@@ -413,8 +413,19 @@ describe("release behavior evidence", () => {
         dailyProjectionNoOracle: true,
         idempotencyReasonStructured: true,
         unknownErrorsRedacted: true,
+        syncAndInputErrorProjectionR8: true,
       },
     };
-    expect(assessEvidence(b1OnlyR8Evidence, probeR8!.required, true)).toBe("BLOCKED");
+    expect(assessEvidence(b1AndB2R8Evidence, probeR8!.required, true)).toBe("BLOCKED");
+
+    const probe9 = SERVER_PROBES.get("server-sync-v3-1");
+    expect(probe9?.required).toEqual([
+      "unauthenticatedRejectedBeforeProtocolCheck",
+      "pushOldEnvelopeAndLegacyOpMismatchFirst",
+      "pushValidVersionBadOpValidationError",
+      "pullOldRangeAndLegacyBodyMismatchFirst",
+      "checksumsOldVersionMismatchFirst",
+      "clientD5BlocksWithoutDeadLetter",
+    ]);
   });
 });

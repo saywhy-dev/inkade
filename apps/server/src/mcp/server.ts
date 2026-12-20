@@ -5,12 +5,14 @@ import {
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
+  InkadeError,
   parseMcpToolsets,
   selectVisibleMcpTools,
   type AgentToolActivityPayload,
   type AuditBatchId,
   type InkadeMcpToolName,
   type InkadeToolArgsMap,
+  type InkadeToolStrictArgsMap,
   type McpToolset,
   type PollWakeEventsInput,
   type WakeEnvelope,
@@ -21,6 +23,7 @@ import {
   extractAuditTargetIds,
   isAccessDeniedError,
   runAuditedUseCase,
+  type AuditTargetIds,
 } from "../application/audit-runner.ts";
 import {
   createExecutionContext,
@@ -48,8 +51,10 @@ import {
 } from "./handlers/ade-wake.ts";
 import {
   createClipUrlSplitHandler,
+  createPatchDocumentSectionSplitHandler,
   createUpsertDocumentSplitHandler,
   type PreparedMcpClipUrl,
+  type PreparedMcpPatchDocumentSection,
   type PreparedMcpUpsertDocument,
 } from "./handlers/docs-packs.ts";
 import {
@@ -135,6 +140,7 @@ export function createInkadeMcpServer(
   const handlers = createMcpToolHandlers(toolDeps);
   const clipUrlSplit = createClipUrlSplitHandler(toolDeps);
   const upsertDocumentSplit = createUpsertDocumentSplitHandler(toolDeps);
+  const patchSectionSplit = createPatchDocumentSectionSplitHandler(toolDeps);
   const pollWakeSplit = createPollWakeEventsSplitHandler(toolDeps);
   const piggybackWakeCommand = createPiggybackWakeCommand(services.wake);
 
@@ -145,53 +151,98 @@ export function createInkadeMcpServer(
     logger: deps.logger,
   };
 
+  function resolveSplitForTool(
+    toolName: InkadeMcpToolName,
+    signal?: AbortSignal,
+  ): McpToolCommandSplit<unknown, unknown> | undefined {
+    switch (toolName) {
+      case "clip_url":
+        return {
+          prepare: (input, effectiveCtx) =>
+            clipUrlSplit.prepare(principal, input as InkadeToolArgsMap["clip_url"], effectiveCtx),
+          commit: (input, prepared, effectiveCtx) =>
+            clipUrlSplit.commit(
+              principal,
+              input as InkadeToolArgsMap["clip_url"],
+              prepared as PreparedMcpClipUrl,
+              effectiveCtx,
+            ),
+        };
+      case "upsert_document":
+        return {
+          prepare: (input, effectiveCtx) =>
+            upsertDocumentSplit.prepare(
+              principal,
+              input as InkadeToolArgsMap["upsert_document"],
+              effectiveCtx,
+            ),
+          commit: (input, prepared, effectiveCtx) =>
+            upsertDocumentSplit.commit(
+              principal,
+              input as InkadeToolArgsMap["upsert_document"],
+              prepared as PreparedMcpUpsertDocument,
+              effectiveCtx,
+            ),
+        };
+      case "patch_document_section":
+        return {
+          prepare: (input, effectiveCtx) =>
+            patchSectionSplit.prepare(
+              principal,
+              input as InkadeToolArgsMap["patch_document_section"],
+              effectiveCtx,
+            ),
+          commit: (input, prepared, effectiveCtx) =>
+            patchSectionSplit.commit(
+              principal,
+              input as InkadeToolArgsMap["patch_document_section"],
+              prepared as PreparedMcpPatchDocumentSection,
+              effectiveCtx,
+            ),
+        };
+      case "poll_wake_events":
+        return {
+          prepare: (input, effectiveCtx) =>
+            pollWakeSplit.prepare(
+              principal,
+              input as InkadeToolArgsMap["poll_wake_events"],
+              effectiveCtx,
+              signal,
+            ),
+          commit: (input, prepared, effectiveCtx) =>
+            pollWakeSplit.commit(
+              principal,
+              input as InkadeToolArgsMap["poll_wake_events"],
+              prepared as PreparedMcpPollWakeEvents,
+              effectiveCtx,
+              signal,
+            ),
+        };
+      default:
+        return undefined;
+    }
+  }
+
+  function toParsedRecord(parsedArgs: unknown): Record<string, unknown> {
+    const record: Record<string, unknown> = {};
+    if (typeof parsedArgs === "object" && parsedArgs !== null) {
+      Object.assign(record, parsedArgs);
+    }
+    return record;
+  }
+
   async function runTool<K extends InkadeMcpToolName>(
     toolName: K,
     rawArgs: Record<string, unknown>,
     signal?: AbortSignal,
   ) {
     const toolDef = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
-    const targetIds = extractAuditTargetIds(rawArgs, { requirePrefixed: true });
-    const extraIds = extractTaskAndProjectArgIds(rawArgs);
-    const { spaceId: argSpaceId, documentId: argDocumentId, artifactId: argArtifactId } = targetIds;
-    const writePlan = resolveMcpToolWritePlan(toolName, rawArgs, toolDef.mutating);
-    const { mutating } = writePlan;
     const invocationId = `inv_${crypto.randomUUID().slice(0, 12)}`;
     const tokenId = principal.kind === "token" ? principal.tokenId : null;
     const tokenName = principal.kind === "token" ? principal.tokenName : null;
     const startedAt = performance.now();
-
     const sseHub = deps.sseHub;
     const sseActive = sseHub?.hasActiveListeners() ?? false;
-    const startMeta = sseActive
-      ? await resolveMcpToolScopeTarget(sseTargetDeps, argDocumentId, argSpaceId, extraIds)
-      : { spaceId: null };
-    if (sseHub) {
-      const startPayload: AgentToolActivityPayload = {
-        invocationId,
-        transport: "mcp",
-        toolName,
-        tokenId,
-        tokenName,
-        mutating,
-      };
-      sseHub.publish(
-        {
-          type: "agent.tool.started",
-          workspaceId: principal.workspaceId,
-          spaceId: startMeta.spaceId,
-          entityType: startMeta.entityType,
-          entityId: startMeta.entityId,
-          documentId: startMeta.documentId,
-          documentKind: startMeta.documentKind,
-          tags: startMeta.tags,
-          actorType: principal.actorType,
-          payload: startPayload,
-        },
-        { transient: true },
-      );
-    }
-
     const sink: AuditSink = {};
     const execCtx = createExecutionContext({
       transport: "mcp",
@@ -199,91 +250,97 @@ export function createInkadeMcpServer(
       ...(deps.bridgeContext ? { bridgeContext: deps.bridgeContext } : {}),
       auditSink: sink,
     });
-    const runAudited = <T>(execute: (ctx: ExecutionContext) => Promise<T>): Promise<T> =>
-      runAuditedUseCase(
-        {
-          auditService: services.audit,
-          principal,
-          action: toolName,
-          transport: "mcp",
-          mutating,
-          targetIds,
-          execCtx,
-          logger: deps.logger,
-        },
-        execute,
-      );
+
+    let targetIds: AuditTargetIds = { spaceId: null, documentId: null, artifactId: null };
+    let parsedObjectId: string | null = null;
+    let mutating = toolDef.mutating;
+    let startMeta: ResolvedMcpSseTarget = { spaceId: null };
 
     try {
-      const parsedArgs = toolDef.inputSchema.parse(rawArgs) as InkadeToolArgsMap[K];
+      // Single strict validation BEFORE extracting targets, querying the DB, or emitting SSE.
+      const parseSchema = toolDef.strictInputSchema ?? toolDef.inputSchema;
+      const parseResult = parseSchema.safeParse(rawArgs);
+      if (!parseResult.success) {
+        throw new InkadeError("VALIDATION_ERROR", `Invalid ${toolName} arguments`, {
+          issues: parseResult.error.issues.map((issue) => ({
+            path: issue.path.join("."),
+            message: issue.message,
+            code: issue.code,
+          })),
+        });
+      }
+      const parsedArgs = parseResult.data as InkadeToolStrictArgsMap[K];
+      const parsedRecord = toParsedRecord(parsedArgs);
+
+      targetIds = extractAuditTargetIds(parsedRecord, { requirePrefixed: true });
+      const extraIds = extractTaskAndProjectArgIds(parsedRecord);
+      const { spaceId: argSpaceId, documentId: argDocumentId } = targetIds;
+      parsedObjectId = typeof parsedRecord.objectId === "string" ? parsedRecord.objectId : null;
+      const writePlan = resolveMcpToolWritePlan(toolName, parsedRecord, toolDef.mutating);
+      mutating = writePlan.mutating;
+
+      startMeta = sseActive
+        ? await resolveMcpToolScopeTarget(sseTargetDeps, argDocumentId, argSpaceId, extraIds)
+        : { spaceId: null };
+      if (sseHub) {
+        const startPayload: AgentToolActivityPayload = {
+          invocationId,
+          transport: "mcp",
+          toolName,
+          tokenId,
+          tokenName,
+          mutating,
+        };
+        sseHub.publish(
+          {
+            type: "agent.tool.started",
+            workspaceId: principal.workspaceId,
+            spaceId: startMeta.spaceId,
+            entityType: startMeta.entityType,
+            entityId: startMeta.entityId,
+            documentId: startMeta.documentId,
+            documentKind: startMeta.documentKind,
+            tags: startMeta.tags,
+            actorType: principal.actorType,
+            payload: startPayload,
+          },
+          { transient: true },
+        );
+      }
+
+      const runAudited = <T>(execute: (ctx: ExecutionContext) => Promise<T>): Promise<T> =>
+        runAuditedUseCase(
+          {
+            auditService: services.audit,
+            principal,
+            action: toolName,
+            transport: "mcp",
+            mutating,
+            targetIds,
+            execCtx,
+            logger: deps.logger,
+          },
+          execute,
+        );
+
       const handler = handlers[toolName] as (
         p: Principal,
-        a: InkadeToolArgsMap[K],
+        a: unknown,
         c: ExecutionContext,
         s?: AbortSignal,
       ) => Promise<Record<string, unknown>>;
-      const invoke = (input: InkadeToolArgsMap[K], effectiveCtx: ExecutionContext) =>
+      const invoke = (input: unknown, effectiveCtx: ExecutionContext) =>
         handler(principal, input, effectiveCtx, signal);
-      const split: McpToolCommandSplit<InkadeToolArgsMap[K], unknown> | undefined =
-        toolName === "clip_url"
-          ? {
-              prepare: (input, effectiveCtx) =>
-                clipUrlSplit.prepare(
-                  principal,
-                  input as InkadeToolArgsMap["clip_url"],
-                  effectiveCtx,
-                ),
-              commit: (input, prepared, effectiveCtx) =>
-                clipUrlSplit.commit(
-                  principal,
-                  input as InkadeToolArgsMap["clip_url"],
-                  prepared as PreparedMcpClipUrl,
-                  effectiveCtx,
-                ),
-            }
-          : toolName === "upsert_document"
-            ? {
-                prepare: (input, effectiveCtx) =>
-                  upsertDocumentSplit.prepare(
-                    principal,
-                    input as InkadeToolArgsMap["upsert_document"],
-                    effectiveCtx,
-                  ),
-                commit: (input, prepared, effectiveCtx) =>
-                  upsertDocumentSplit.commit(
-                    principal,
-                    input as InkadeToolArgsMap["upsert_document"],
-                    prepared as PreparedMcpUpsertDocument,
-                    effectiveCtx,
-                  ),
-              }
-            : toolName === "poll_wake_events"
-            ? {
-                prepare: (input, effectiveCtx) =>
-                  pollWakeSplit.prepare(
-                    principal,
-                    input as InkadeToolArgsMap["poll_wake_events"],
-                    effectiveCtx,
-                    signal,
-                  ),
-                commit: (input, prepared, effectiveCtx) =>
-                  pollWakeSplit.commit(
-                    principal,
-                    input as InkadeToolArgsMap["poll_wake_events"],
-                    prepared as PreparedMcpPollWakeEvents,
-                    effectiveCtx,
-                    signal,
-                  ),
-              }
-            : undefined;
+      const split = resolveSplitForTool(toolName, signal);
 
-      // Every mutating invocation (including `clip_url`'s lock-free fetch and `poll_wake_events`'
-      // read-only long poll) enters the single write pipeline: it owns the transaction, the in-tx
-      // principal audit outcome and the post-commit `sync.poke` (`reason: "mcp_write"`, which
-      // restricted tokens never receive). Pure reads and read-only subactions stay on `runAudited`.
+      // Every mutating invocation (including `clip_url`'s lock-free fetch, `poll_wake_events`'
+      // read-only long poll, and off-thread Markdown parsing for `upsert_document` /
+      // `patch_document_section`) enters the single write pipeline: it owns the transaction,
+      // the in-tx principal audit outcome and the post-commit `sync.poke` (`reason: "mcp_write"`,
+      // which restricted tokens never receive). Pure reads and read-only subactions stay on `runAudited`.
       const rawResult = writePlan.throughPipeline
         ? await services.commandPipeline.run(
-            createMcpToolCommand<InkadeToolArgsMap[K], unknown>({
+            createMcpToolCommand<unknown, unknown>({
               toolName,
               plan: writePlan,
               auditTarget: targetIds,
@@ -401,9 +458,9 @@ export function createInkadeMcpServer(
       }
 
       const conflictCtx = await resolveMcpConflictContext(services, principal, error, {
-        documentId: sink.documentId ?? argDocumentId,
-        artifactId: argArtifactId,
-        objectId: typeof rawArgs.objectId === "string" ? rawArgs.objectId : null,
+        documentId: sink.documentId ?? targetIds.documentId,
+        artifactId: targetIds.artifactId,
+        objectId: parsedObjectId,
       });
       return mcpFailure(error, conflictCtx);
     }

@@ -4,6 +4,7 @@ import {
   asTaskId,
   asWorkspaceId,
   assertValidSyncGroupId,
+  checkSyncProtocolVersion,
   ENTITY_TYPE_MANIFEST_HASH,
   evaluateSyncPushRequestBudget,
   ignoreExpectedError,
@@ -15,7 +16,6 @@ import {
   resolveSyncOpMetadata,
   SYNC_MAX_GROUP_PREPARED_STAGED_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
-  SYNC_MIN_PROTOCOL_VERSION,
   syncPushRequestSchema,
   utf8ByteLength,
   type SyncMutationEnvelope,
@@ -65,7 +65,10 @@ import type {
   SyncOpHandledResult,
   SyncPushServiceDeps as BaseSyncPushServiceDeps,
 } from "./sync-push-entity-types.ts";
-import { createSyncProtocolVersionMismatchError } from "./protocol-mismatch.ts";
+import {
+  assertCompatibleSyncProtocolHeader,
+  createSyncProtocolVersionMismatchError,
+} from "./protocol-mismatch.ts";
 import type { SyncBlobGenerationReceipt } from "./types.ts";
 
 export interface SyncPushServiceDeps extends BaseSyncPushServiceDeps {
@@ -141,8 +144,9 @@ export class SyncPushService {
   async push(
     principal: Principal,
     req: SyncPushRequest,
+    options?: { readonly rawWireBytes?: number | undefined },
   ): Promise<SyncPushResponse> {
-    const wireBytes = measureSyncPushRequestUtf8Bytes(req);
+    const wireBytes = options?.rawWireBytes ?? measureSyncPushRequestUtf8Bytes(req);
     return this.executeValidatedPush(principal, req, wireBytes);
   }
 
@@ -160,6 +164,7 @@ export class SyncPushService {
         target: "json",
       });
     }
+    assertCompatibleSyncProtocolHeader(rawBody);
     const parsed = syncPushRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
       throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
@@ -186,10 +191,8 @@ export class SyncPushService {
     wireBytes: number,
   ): Promise<SyncPushResponse> {
     const protocolVersion = req.protocolVersion ?? SYNC_MAX_PROTOCOL_VERSION;
-    if (
-      protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
-      protocolVersion > SYNC_MAX_PROTOCOL_VERSION
-    ) {
+    const versionCheck = checkSyncProtocolVersion(protocolVersion);
+    if (!versionCheck.ok) {
       throw createSyncProtocolVersionMismatchError(protocolVersion);
     }
     const budget = evaluateSyncPushRequestBudget({

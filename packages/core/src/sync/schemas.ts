@@ -57,6 +57,23 @@ export type SyncProtocolVersionMismatchError = z.infer<
   typeof syncProtocolVersionMismatchErrorSchema
 >;
 
+/**
+ * Non-strict Stage-3 protocol header schemas inspected before full request validation so legacy
+ * envelopes and incompatible versions return `PROTOCOL_VERSION_MISMATCH` ahead of schema errors.
+ */
+export const syncPushProtocolHeaderSchema = z.object({
+  protocolVersion: z.number().int().min(1).optional(),
+});
+
+export const syncChecksumsProtocolHeaderSchema = z.object({
+  protocolVersion: z.number().int().min(1).optional(),
+});
+
+export const syncPullProtocolHeaderSchema = z.object({
+  minProtocolVersion: z.number().int().min(1).optional(),
+  maxProtocolVersion: z.number().int().min(1).optional(),
+});
+
 export const syncMutationEnvelopeSchema = z.object({
   mutationId: z.string().trim().min(1).max(128),
   clientId: z.string().trim().min(1).max(128),
@@ -285,6 +302,7 @@ export const syncPullResponseSchema = z.object({
 
 export const syncChecksumsRequestSchema = z.object({
   clientId: z.string().trim().min(1).max(128),
+  protocolVersion: z.number().int().min(1).optional(),
   clientSyncSeq: z.number().int().min(0),
   syncEpoch: z.string().trim().min(1).max(128),
   entityTypes: z.array(syncEntityTypeSchema).min(1).max(5000).readonly().optional(),

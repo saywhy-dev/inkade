@@ -1,6 +1,5 @@
 import {
   InkadeError,
-  manageThreadBindingStrictSchema,
   type InkadeToolArgsMap,
   type InkadeToolOutputMap,
   type PollWakeEventsInput,
@@ -124,92 +123,96 @@ export function createAdeWakeHandlers(
     },
 
     manage_thread_binding: async (principal, args, ctx) => {
-      const parsed = manageThreadBindingStrictSchema.safeParse(args);
-      if (!parsed.success) {
-        throw new InkadeError("VALIDATION_ERROR", "Invalid manage_thread_binding arguments", {
-          issues: parsed.error.issues,
-        });
+      switch (args.action) {
+        case "bind": {
+          const binding = await services.threadBinding.upsertBinding(
+            principal,
+            {
+              target: { entityType: args.targetType, entityId: args.targetId },
+              ...(args.anchor !== undefined ? { anchor: args.anchor } : {}),
+              adeKind: args.adeKind ?? "any",
+              externalWorkspaceId: args.externalWorkspaceId,
+              externalThreadId: args.externalThreadId,
+              deepLink: args.deepLink,
+              title: args.title,
+              status: args.status ?? "queued",
+              lastSummary: args.lastSummary,
+              unreadResult: false,
+              parentBindingId: args.parentBindingId,
+              progressSteps: args.progressSteps,
+              activities: args.activities,
+              pendingApproval: args.pendingApproval,
+            },
+            ctx,
+          );
+          return { binding: projectThreadBindingForMcp(binding, "detailed") };
+        }
+        case "claim": {
+          const binding = await services.threadBinding.claimBinding(
+            principal,
+            args.bindingId,
+            {
+              adeKind: args.adeKind,
+              externalThreadId: args.externalThreadId,
+              externalWorkspaceId: args.externalWorkspaceId,
+              deepLink: args.deepLink,
+              status: args.status,
+              lastSummary: args.lastSummary,
+            },
+            ctx,
+          );
+          return { binding: projectThreadBindingForMcp(binding, "detailed") };
+        }
+        case "cancel": {
+          const binding =
+            args.lastSummary !== undefined
+              ? await services.threadBinding.ackCancel(
+                  principal,
+                  args.bindingId,
+                  { status: "canceled", lastSummary: args.lastSummary },
+                  ctx,
+                )
+              : await services.threadBinding.requestCancel(
+                  principal,
+                  args.bindingId,
+                  { force: false },
+                  ctx,
+                );
+          return { binding: projectThreadBindingForMcp(binding, "detailed") };
+        }
+        case "update": {
+          const binding = await services.threadBinding.updateBinding(
+            principal,
+            args.bindingId,
+            {
+              ...(args.title !== undefined ? { title: args.title } : {}),
+              ...(args.status !== undefined ? { status: args.status } : {}),
+              ...(args.deepLink !== undefined ? { deepLink: args.deepLink } : {}),
+              ...(args.lastSummary !== undefined ? { lastSummary: args.lastSummary } : {}),
+              ...(args.parentBindingId !== undefined
+                ? { parentBindingId: args.parentBindingId }
+                : {}),
+              ...(args.progressSteps !== undefined ? { progressSteps: args.progressSteps } : {}),
+              ...(args.activities !== undefined ? { activities: args.activities } : {}),
+              ...(args.pendingApproval !== undefined
+                ? { pendingApproval: args.pendingApproval }
+                : {}),
+              ...(args.cancelRequestedAt !== undefined
+                ? { cancelRequestedAt: args.cancelRequestedAt }
+                : {}),
+            },
+            ctx,
+          );
+          return { binding: projectThreadBindingForMcp(binding, "detailed") };
+        }
+        default: {
+          const _exhaustive: never = args;
+          throw new InkadeError(
+            "VALIDATION_ERROR",
+            `Unsupported manage_thread_binding action: ${String(_exhaustive)}`,
+          );
+        }
       }
-      const data = parsed.data;
-
-      if (data.action === "bind") {
-        const binding = await services.threadBinding.upsertBinding(
-          principal,
-          {
-            target: { entityType: data.targetType, entityId: data.targetId },
-            ...(data.anchor !== undefined ? { anchor: data.anchor } : {}),
-            adeKind: data.adeKind ?? "any",
-            externalWorkspaceId: data.externalWorkspaceId,
-            externalThreadId: data.externalThreadId,
-            deepLink: data.deepLink,
-            title: data.title,
-            status: data.status ?? "queued",
-            lastSummary: data.lastSummary,
-            unreadResult: false,
-            parentBindingId: data.parentBindingId,
-            progressSteps: data.progressSteps,
-            activities: data.activities,
-            pendingApproval: data.pendingApproval,
-          },
-          ctx,
-        );
-        return { binding: projectThreadBindingForMcp(binding, "detailed") };
-      }
-
-      if (data.action === "claim") {
-        const binding = await services.threadBinding.claimBinding(
-          principal,
-          data.bindingId,
-          {
-            adeKind: data.adeKind,
-            externalThreadId: data.externalThreadId,
-            externalWorkspaceId: data.externalWorkspaceId,
-            deepLink: data.deepLink,
-            status: data.status,
-            lastSummary: data.lastSummary,
-          },
-          ctx,
-        );
-        return { binding: projectThreadBindingForMcp(binding, "detailed") };
-      }
-
-      if (data.action === "cancel") {
-        const binding =
-          data.lastSummary !== undefined
-            ? await services.threadBinding.ackCancel(
-                principal,
-                data.bindingId,
-                { status: "canceled", lastSummary: data.lastSummary },
-                ctx,
-              )
-            : await services.threadBinding.requestCancel(
-                principal,
-                data.bindingId,
-                { force: false },
-                ctx,
-              );
-        return { binding: projectThreadBindingForMcp(binding, "detailed") };
-      }
-
-      const binding = await services.threadBinding.updateBinding(
-        principal,
-        data.bindingId,
-        {
-          ...(data.title !== undefined ? { title: data.title } : {}),
-          ...(data.status !== undefined ? { status: data.status } : {}),
-          ...(data.deepLink !== undefined ? { deepLink: data.deepLink } : {}),
-          ...(data.lastSummary !== undefined ? { lastSummary: data.lastSummary } : {}),
-          ...(data.parentBindingId !== undefined ? { parentBindingId: data.parentBindingId } : {}),
-          ...(data.progressSteps !== undefined ? { progressSteps: data.progressSteps } : {}),
-          ...(data.activities !== undefined ? { activities: data.activities } : {}),
-          ...(data.pendingApproval !== undefined ? { pendingApproval: data.pendingApproval } : {}),
-          ...(data.cancelRequestedAt !== undefined
-            ? { cancelRequestedAt: data.cancelRequestedAt }
-            : {}),
-        },
-        ctx,
-      );
-      return { binding: projectThreadBindingForMcp(binding, "detailed") };
     },
 
     request_human_decision: async (principal, args, ctx) => {

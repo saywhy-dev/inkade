@@ -1640,4 +1640,72 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     });
     expect(cvrTag.rebootstrapRequired).toBe(true);
   });
+
+  test("pullRaw, checksumsRaw, and computeChecksums reject incompatible protocol versions before state/cooldown checks", async () => {
+    let ensureStateCalls = 0;
+    const ctx = await setupSyncCtx({ cooldownMs: 60_000 });
+    const origEnsure = ctx.kernel.syncAudit.ensureWorkspaceState.bind(ctx.kernel.syncAudit);
+    const wrappedChecksums = new SyncChecksumsService({
+      kernel: {
+        ...ctx.kernel,
+        syncAudit: {
+          ...ctx.kernel.syncAudit,
+          ensureWorkspaceState: (...args) => {
+            ensureStateCalls += 1;
+            return origEnsure(...args);
+          },
+        },
+      },
+      cooldownMs: 60_000,
+    });
+
+    await expectInkadeError(
+      wrappedChecksums.computeChecksums(ctx.owner, {
+        clientId: "cli_chk_proto",
+        protocolVersion: 2,
+        clientSyncSeq: 0,
+        syncEpoch: "ep_any",
+      }),
+      { code: "PROTOCOL_VERSION_MISMATCH", status: 400 },
+    );
+    await expectInkadeError(
+      wrappedChecksums.computeChecksums(ctx.owner, {
+        clientId: "cli_chk_proto",
+        protocolVersion: 0,
+        clientSyncSeq: 0,
+        syncEpoch: "ep_any",
+      }),
+      { code: "VALIDATION_ERROR", status: 400 },
+    );
+    await expectInkadeError(
+      wrappedChecksums.checksumsRaw(ctx.owner, {
+        clientId: "cli_chk_proto",
+        protocolVersion: 2,
+        entityTypes: ["legacy_foo"],
+      }),
+      { code: "PROTOCOL_VERSION_MISMATCH", status: 400 },
+    );
+    expect(ensureStateCalls).toBe(0);
+
+    await expectInkadeError(
+      ctx.pullService.pullRaw(ctx.owner, { maxProtocolVersion: 2, mode: "legacy_full" }),
+      { code: "PROTOCOL_VERSION_MISMATCH", status: 400 },
+    );
+    await expectInkadeError(
+      ctx.pullService.pullRaw(ctx.owner, { minProtocolVersion: 4, mode: "legacy_full" }),
+      { code: "PROTOCOL_VERSION_MISMATCH", status: 400 },
+    );
+    await expectInkadeError(
+      ctx.pullService.pullRaw(ctx.owner, { minProtocolVersion: 4, maxProtocolVersion: 2 }),
+      { code: "VALIDATION_ERROR", status: 400 },
+    );
+    await expectInkadeError(
+      ctx.pullService.pullRaw(ctx.owner, "not-an-object"),
+      { code: "VALIDATION_ERROR", status: 400 },
+    );
+    await expectInkadeError(
+      wrappedChecksums.checksumsRaw(ctx.owner, null),
+      { code: "VALIDATION_ERROR", status: 400 },
+    );
+  });
 });

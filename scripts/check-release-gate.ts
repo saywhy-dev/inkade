@@ -228,6 +228,17 @@ export const SERVER_PROBES = new Map([
     fixture: "Isolated small and 2004-doc backups export and re-import into empty instances with itemized manifest diagnostics",
     required: ["smallRoundTrip", "scale2004RoundTrip", "diagnosticsRejectPartial"],
   }],
+  ["server-sync-v3-1", {
+    fixture: "Unauthenticated 401, legacy push/pull/checksums protocol-mismatch priority, valid-version bad-op 400, and real SyncEngine D5 blocking without dead-letters",
+    required: [
+      "unauthenticatedRejectedBeforeProtocolCheck",
+      "pushOldEnvelopeAndLegacyOpMismatchFirst",
+      "pushValidVersionBadOpValidationError",
+      "pullOldRangeAndLegacyBodyMismatchFirst",
+      "checksumsOldVersionMismatchFirst",
+      "clientD5BlocksWithoutDeadLetter",
+    ],
+  }],
   ["server-sync-v3-2", {
     fixture: "Owner writes ASCII and multibyte Markdown at the domain limit and attempts one unit over it",
     required: [
@@ -337,7 +348,7 @@ export const SERVER_PROBES = new Map([
     ],
   }],
   ["R8", {
-    fixture: "Cross-layer error projection parity across hidden resources, read-only mutations, hard delete, idempotency conflicts, daily/custom objects, and unknown error redaction (B1 slice; awaits B2/B4/B5/B8 slices)",
+    fixture: "Cross-layer error projection, sync protocol mismatch priority, and MCP/multipart/editor-host input boundaries (B1+B2 slices; awaits B4/B5/B8 slices)",
     required: [
       "errorProjectionR8",
       "visibleReadOnlyForbidden",

@@ -1,11 +1,13 @@
 import {
   ENTITY_TYPE_MANIFEST_HASH,
+  PROTOCOL_VERSION_MISMATCH,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
   type SyncPullResponse,
 } from "@inkade/core";
 import type { ReplicaSyncMeta } from "../types/index.ts";
 import {
+  blockEngineForProtocolVersionMismatch,
   createInitialMeta,
   MAX_BOOTSTRAP_RESTARTS,
   UnknownSyncEntityTypeError,
@@ -42,10 +44,25 @@ async function resetReplicaForBootstrapRetry(
   await ctx.searchIndex?.clear();
 }
 
+function createBootstrapProtocolMismatchError(
+  stageLabel: "hot" | "full",
+  protocolVersion: number,
+): Error {
+  return Object.assign(
+    new Error(
+      `Server returned unsupported sync protocolVersion ${protocolVersion} during ${stageLabel} bootstrap`,
+    ),
+    {
+      code: PROTOCOL_VERSION_MISMATCH,
+      details: { protocolVersion },
+    },
+  );
+}
+
 async function runHotBootstrapStage(
   ctx: EngineRuntimeContext,
   existingMeta: ReplicaSyncMeta,
-): Promise<"completed" | "rebootstrap"> {
+): Promise<"completed" | "rebootstrap" | "blocked"> {
   let hotCursor: string | null =
     existingMeta.bootstrapPhase === "hot" ? existingMeta.bootstrapCursor : null;
   let lockedHotSeq = existingMeta.bootstrapStartSeq;
@@ -74,8 +91,12 @@ async function runHotBootstrapStage(
       return "rebootstrap";
     }
     if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
-      await resetReplicaForBootstrapRetry(ctx, "Hot", `protocol_version:${res.protocolVersion}`);
-      return "rebootstrap";
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "bootstrap",
+        createBootstrapProtocolMismatchError("hot", res.protocolVersion),
+      );
+      return "blocked";
     }
     if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
       await resetReplicaForBootstrapRetry(ctx, "Hot", "manifest_mismatch");
@@ -126,7 +147,11 @@ async function runHotBootstrapStage(
 
 async function runFullBootstrapStage(
   ctx: EngineRuntimeContext,
-): Promise<{ readonly status: "completed"; readonly lockedStartSeq: number | null } | { readonly status: "rebootstrap" }> {
+): Promise<
+  | { readonly status: "completed"; readonly lockedStartSeq: number | null }
+  | { readonly status: "rebootstrap" }
+  | { readonly status: "blocked" }
+> {
   const metaBeforeFull = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
   let fullCursor: string | null =
     metaBeforeFull.bootstrapPhase === "full" ? metaBeforeFull.bootstrapCursor : null;
@@ -157,8 +182,12 @@ async function runFullBootstrapStage(
       return { status: "rebootstrap" };
     }
     if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
-      await resetReplicaForBootstrapRetry(ctx, "Full", `protocol_version:${res.protocolVersion}`);
-      return { status: "rebootstrap" };
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "bootstrap",
+        createBootstrapProtocolMismatchError("full", res.protocolVersion),
+      );
+      return { status: "blocked" };
     }
     if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
       await resetReplicaForBootstrapRetry(ctx, "Full", "manifest_mismatch");
@@ -226,12 +255,18 @@ export async function runTwoStageBootstrap(
 
   if (existingMeta.bootstrapPhase !== "full") {
     const hotOutcome = await runHotBootstrapStage(ctx, existingMeta);
+    if (hotOutcome === "blocked") {
+      return false;
+    }
     if (hotOutcome === "rebootstrap") {
       return runTwoStageBootstrap(ctx, attempt + 1);
     }
   }
 
   const fullOutcome = await runFullBootstrapStage(ctx);
+  if (fullOutcome.status === "blocked") {
+    return false;
+  }
   if (fullOutcome.status === "rebootstrap") {
     return runTwoStageBootstrap(ctx, attempt + 1);
   }

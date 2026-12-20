@@ -10,14 +10,34 @@ import {
   upsertDocumentArtifactStrictSchema,
   type UpsertDocumentArtifactStrictInput,
 } from "./artifacts.ts";
-import { COMMENTS_MCP_TOOL_DEFINITIONS } from "./comments.ts";
+import {
+  COMMENTS_MCP_TOOL_DEFINITIONS,
+  manageCommentStrictSchema,
+  type ManageCommentStrictInput,
+} from "./comments.ts";
 import { CORE_MCP_TOOL_DEFINITIONS } from "./core.ts";
 import { DOCS_READ_MCP_TOOL_DEFINITIONS } from "./docs-read.ts";
 import { DOCS_WRITE_MCP_TOOL_DEFINITIONS } from "./docs-write.ts";
-import { ENTITIES_MCP_TOOL_DEFINITIONS } from "./entities.ts";
+import {
+  ENTITIES_MCP_TOOL_DEFINITIONS,
+  manageEntityLinkStrictSchema,
+  manageObjectStrictSchema,
+  manageObjectTypeStrictSchema,
+  type ManageEntityLinkStrictInput,
+  type ManageObjectStrictInput,
+  type ManageObjectTypeStrictInput,
+} from "./entities.ts";
 import { OUTLINE_MCP_TOOL_DEFINITIONS } from "./outline.ts";
-import { PROJECTS_MCP_TOOL_DEFINITIONS } from "./projects.ts";
-import { TASKS_MCP_TOOL_DEFINITIONS } from "./tasks.ts";
+import {
+  PROJECTS_MCP_TOOL_DEFINITIONS,
+  manageProjectStrictSchema,
+  type ManageProjectStrictInput,
+} from "./projects.ts";
+import {
+  TASKS_MCP_TOOL_DEFINITIONS,
+  manageTaskStrictSchema,
+  type ManageTaskStrictInput,
+} from "./tasks.ts";
 
 export const INKADE_TOOL_DEFINITIONS_BY_NAME = {
   ...CORE_MCP_TOOL_DEFINITIONS,
@@ -49,6 +69,16 @@ export type InkadeToolArgsMap = {
   >;
 };
 
+export type InkadeToolStrictArgsMap = {
+  readonly [K in InkadeMcpToolName]: (typeof INKADE_TOOL_DEFINITIONS_BY_NAME)[K] extends {
+    readonly strictInputSchema?: z.ZodType<infer TStrict> | undefined;
+  }
+    ? unknown extends TStrict
+      ? InkadeToolArgsMap[K]
+      : TStrict
+    : InkadeToolArgsMap[K];
+};
+
 /**
  * Compile-time output contract map derived directly from each tool's Zod `outputSchema`.
  * Binding `McpToolHandlerMap` to `InkadeToolOutputMap[K]` guarantees handler return shapes
@@ -61,8 +91,20 @@ export type InkadeToolOutputMap = {
 };
 
 export {
+  manageCommentStrictSchema,
+  manageEntityLinkStrictSchema,
+  manageObjectStrictSchema,
+  manageObjectTypeStrictSchema,
+  manageProjectStrictSchema,
+  manageTaskStrictSchema,
   manageThreadBindingStrictSchema,
   upsertDocumentArtifactStrictSchema,
+  type ManageCommentStrictInput,
+  type ManageEntityLinkStrictInput,
+  type ManageObjectStrictInput,
+  type ManageObjectTypeStrictInput,
+  type ManageProjectStrictInput,
+  type ManageTaskStrictInput,
   type ManageThreadBindingStrictInput,
   type UpsertDocumentArtifactStrictInput,
 };

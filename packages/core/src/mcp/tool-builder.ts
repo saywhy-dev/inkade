@@ -23,6 +23,7 @@ export interface InkadeToolDefinition<
   TName extends string = string,
   TShape extends z.ZodRawShape = z.ZodRawShape,
   TOutShape extends z.ZodRawShape = z.ZodRawShape,
+  TStrict = unknown,
 > {
   readonly name: `inkade_${TName}`;
   readonly mcpName: TName;
@@ -36,6 +37,7 @@ export interface InkadeToolDefinition<
   readonly mutating: boolean;
   readonly inputShape: TShape;
   readonly inputSchema: z.ZodObject<TShape>;
+  readonly strictInputSchema?: z.ZodType<TStrict> | undefined;
   readonly outputSchema: z.ZodObject<TOutShape>;
   readonly annotations: InkadeToolAnnotations;
 }
@@ -44,6 +46,7 @@ export function defineToolDefinition<
   const TName extends string,
   TShape extends z.ZodRawShape,
   TOutShape extends z.ZodRawShape,
+  TStrict = z.output<z.ZodObject<TShape>>,
 >(spec: {
   readonly mcpName: TName;
   readonly title: string;
@@ -56,11 +59,12 @@ export function defineToolDefinition<
   readonly mutating: boolean;
   readonly inputShape: TShape;
   readonly refineInput?: (schema: z.ZodObject<TShape>) => z.ZodObject<TShape>;
+  readonly strictInputSchema?: z.ZodType<TStrict> | undefined;
   readonly outputShape: TOutShape;
   readonly destructiveHint?: boolean | undefined;
   readonly idempotentHint?: boolean | undefined;
   readonly openWorldHint: boolean;
-}): InkadeToolDefinition<TName, TShape, TOutShape> {
+}): InkadeToolDefinition<TName, TShape, TOutShape, TStrict> {
   const baseInputSchema = z.object(spec.inputShape);
   const inputSchema = spec.refineInput ? spec.refineInput(baseInputSchema) : baseInputSchema;
 
@@ -77,6 +81,7 @@ export function defineToolDefinition<
     mutating: spec.mutating,
     inputShape: spec.inputShape,
     inputSchema,
+    ...(spec.strictInputSchema ? { strictInputSchema: spec.strictInputSchema } : {}),
     outputSchema: mcpOutputObject(spec.outputShape),
     annotations: {
       readOnlyHint: !spec.mutating,

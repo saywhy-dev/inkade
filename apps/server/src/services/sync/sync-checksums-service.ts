@@ -1,11 +1,19 @@
 import {
+  checkSyncProtocolVersion,
   InkadeError,
+  isPlainRecord,
+  SYNC_MAX_PROTOCOL_VERSION,
+  syncChecksumsRequestSchema,
   type SyncChecksumsRequest,
   type SyncChecksumsResponse,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
 import { resolvePrincipalActorKey } from "../scope-guard.ts";
+import {
+  assertCompatibleSyncChecksumsProtocolHeader,
+  createSyncProtocolVersionMismatchError,
+} from "./protocol-mismatch.ts";
 import { isEmptySyncScope, resolveSyncScopeFilter } from "./sync-pull-service.ts";
 
 export interface SyncChecksumsServiceDeps {
@@ -66,10 +74,43 @@ export class SyncChecksumsService {
     }
   }
 
+  async checksumsRaw(
+    principal: Principal,
+    rawBody: unknown,
+  ): Promise<SyncChecksumsResponse> {
+    if (!isPlainRecord(rawBody)) {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+      });
+    }
+    assertCompatibleSyncChecksumsProtocolHeader(rawBody);
+    const parsed = syncChecksumsRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+          code: issue.code,
+        })),
+      });
+    }
+    return this.computeChecksums(principal, parsed.data);
+  }
+
   async computeChecksums(
     principal: Principal,
     req: SyncChecksumsRequest,
   ): Promise<SyncChecksumsResponse> {
+    const protocolVersion = req.protocolVersion ?? SYNC_MAX_PROTOCOL_VERSION;
+    if (!Number.isInteger(protocolVersion) || protocolVersion < 1) {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid sync protocolVersion");
+    }
+    const versionCheck = checkSyncProtocolVersion(protocolVersion);
+    if (!versionCheck.ok) {
+      throw createSyncProtocolVersionMismatchError(protocolVersion);
+    }
+
     const state = await this.deps.kernel.syncAudit.ensureWorkspaceState(principal.workspaceId);
 
     // Stale clients short-circuit without triggering a scan or consuming cooldown quota.

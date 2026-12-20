@@ -8,14 +8,18 @@ import {
   workspaceIdSchema,
   workspaceInvitationIdSchema,
 } from "../ids.ts";
-import { emptyStringToUndefined } from "../normalizers.ts";
+import { deduplicateTags, emptyStringToUndefined } from "../normalizers.ts";
+import { parseTagListInput } from "../normalizers-pure.ts";
 import { audioTranscribeJsonInputSchema } from "../types/ingest.ts";
 export { audioTranscribeJsonInputSchema } from "../types/ingest.ts";
 import { attachmentJsonBodySchema, searchRouteQuerySchema } from "../types/route-queries.ts";
 export { searchRouteQuerySchema };
 import { sha256HexSchema } from "../sync/schemas-ops.ts";
+import { entityAttachmentRoleSchema } from "../types/attachment.ts";
+import { importConflictPolicySchema } from "../types/import.ts";
 import { projectScopeRuleInputSchema } from "../types/scope.ts";
 import { entityTypeSchema } from "../types/common.ts";
+import { openEntityTypeSchema } from "../open-objects/types.ts";
 import { workspaceGraphQuerySchema } from "../types/graph.ts";
 import { changePasswordInputSchema, workspaceRoleSchema } from "../types/workspace-saas.ts";
 import { parseHttpQueryCsvItems } from "./query-coercion.ts";
@@ -68,11 +72,84 @@ export const createWorkspaceInvitationBodySchema = z.object({
 
 export const projectScopeRulePatchSchema = projectScopeRuleInputSchema.partial();
 
-export const attachmentUploadJsonBodySchema = attachmentJsonBodySchema.extend({
-  id: attachmentIdSchema.optional(),
-  sha256: sha256HexSchema.optional(),
-  documentId: documentIdSchema.nullable().optional(),
-});
+function normalizeOptionalMultipartString(raw: unknown): unknown {
+  if (raw === null || raw === undefined) return undefined;
+  if (typeof raw !== "string") return raw;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function normalizeTagValues(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const tags = deduplicateTags(raw.map((v) => String(v)));
+  return tags.length > 0 ? tags : undefined;
+}
+
+/**
+ * Pure FormData tag normalizer supporting JSON arrays (`["a","b"]`) and delimited strings (`a, b`).
+ * Returns non-string values untouched so downstream Zod validation rejects them cleanly.
+ */
+export function normalizeRawMultipartTags(raw: unknown): unknown {
+  if (raw === null || raw === undefined) return undefined;
+  if (typeof raw !== "string") return raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return normalizeTagValues(parsed);
+      }
+    } catch {
+      // Malformed JSON array fallback: treat input as delimited tag tokens below
+    }
+  }
+  const tags = parseTagListInput(trimmed);
+  return tags.length > 0 ? tags : undefined;
+}
+
+export const multipartTagsFieldSchema = z.preprocess(
+  normalizeRawMultipartTags,
+  z.array(z.string()).optional(),
+);
+
+const requirePairedAttachmentEntityTarget = (
+  val: { readonly entityType?: unknown; readonly entityId?: unknown },
+  ctx: z.RefinementCtx,
+): void => {
+  const hasType = val.entityType !== undefined;
+  const hasId = val.entityId !== undefined;
+  if (hasType !== hasId) {
+    ctx.addIssue({
+      code: "custom",
+      path: [hasType ? "entityId" : "entityType"],
+      message: "entityType and entityId must be provided together",
+    });
+  }
+};
+
+export const attachmentUploadJsonBodySchema = attachmentJsonBodySchema
+  .extend({
+    id: attachmentIdSchema.optional(),
+    sha256: sha256HexSchema.optional(),
+    documentId: documentIdSchema.nullable().optional(),
+  })
+  .superRefine(requirePairedAttachmentEntityTarget);
+
+export const attachmentUploadMultipartSchema = z
+  .object({
+    id: z.preprocess(normalizeOptionalMultipartString, attachmentIdSchema.optional()),
+    sha256: z.preprocess(normalizeOptionalMultipartString, sha256HexSchema.optional()),
+    entityType: z.preprocess(normalizeOptionalMultipartString, openEntityTypeSchema.optional()),
+    entityId: z.preprocess(normalizeOptionalMultipartString, z.string().min(1).max(160).optional()),
+    role: z.preprocess(normalizeOptionalMultipartString, entityAttachmentRoleSchema.optional()),
+    documentId: z.preprocess(normalizeOptionalMultipartString, documentIdSchema.optional()),
+    extractedText: z.preprocess(
+      normalizeOptionalMultipartString,
+      z.string().max(200_000).optional(),
+    ),
+  })
+  .superRefine(requirePairedAttachmentEntityTarget);
 
 export const pdfUploadJsonBodySchema = z.object({
   filename: z.string().trim().max(300).optional(),
@@ -80,7 +157,25 @@ export const pdfUploadJsonBodySchema = z.object({
   spaceId: z.preprocess(emptyStringToUndefined, spaceIdSchema.optional()),
   title: z.string().max(500).optional(),
   documentId: z.preprocess(emptyStringToUndefined, documentIdSchema.optional()),
-  tags: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
+  tags: z
+    .array(z.string().trim().min(1).max(120))
+    .max(200)
+    .transform((tags) => deduplicateTags(tags))
+    .optional(),
+});
+
+export const pdfUploadMultipartSchema = z.object({
+  spaceId: z.preprocess(normalizeOptionalMultipartString, spaceIdSchema.optional()),
+  title: z.preprocess(normalizeOptionalMultipartString, z.string().max(500).optional()),
+  documentId: z.preprocess(normalizeOptionalMultipartString, documentIdSchema.optional()),
+  tags: multipartTagsFieldSchema,
+});
+
+export const importDocxMultipartSchema = z.object({
+  spaceId: z.preprocess(normalizeOptionalMultipartString, spaceIdSchema.optional()),
+  title: z.preprocess(normalizeOptionalMultipartString, z.string().max(500).optional()),
+  tags: multipartTagsFieldSchema,
+  conflictPolicy: z.preprocess(normalizeOptionalMultipartString, importConflictPolicySchema.optional()),
 });
 
 const requireCaptureSourceForCaptureMetadata = (
@@ -116,6 +211,7 @@ export const audioMultipartMetadataSchema = z
     documentId: audioTranscribeJsonInputSchema.shape.documentId,
     targetDocumentId: audioTranscribeJsonInputSchema.shape.targetDocumentId,
     dailyDate: audioTranscribeJsonInputSchema.shape.dailyDate,
+    tags: multipartTagsFieldSchema,
     transcriptionModel: audioTranscribeJsonInputSchema.shape.transcriptionModel,
     captureSource: audioTranscribeJsonInputSchema.shape.captureSource,
     captureOriginUrl: audioTranscribeJsonInputSchema.shape.captureOriginUrl,

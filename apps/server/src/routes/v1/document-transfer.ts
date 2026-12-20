@@ -1,6 +1,5 @@
 import type { Hono } from "hono";
 import {
-  asSpaceId,
   deduplicateTags,
   DOCX_MIME_TYPE,
   INKADE_EXPORT_RECEIPT_HEADERS,
@@ -13,8 +12,8 @@ import {
 import {
   documentIdParamSchema,
   exportDocumentQuerySchema,
-  importConflictPolicySchema,
   importDocxJsonBodySchema,
+  importDocxMultipartSchema,
 } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -27,34 +26,32 @@ import {
 } from "../contract-route.ts";
 import {
   buildDownloadHeaders,
-  multipartTagsFieldSchema,
   readMultipartFileOrBase64,
+  safeParseMultipartFields,
 } from "../http-io.ts";
 
-function buildDocxImportPayloadFromFields(params: {
+function buildDocxImportPayloadFromMultipart(params: {
   readonly filename: string;
   readonly bytes: Uint8Array;
-  readonly spaceIdRaw: unknown;
-  readonly titleRaw: unknown;
-  readonly tags: string[] | undefined;
-  readonly conflictRaw: unknown;
+  readonly formData: FormData;
 }) {
-  const conflictPolicy =
-    typeof params.conflictRaw === "string" && params.conflictRaw.trim()
-      ? importConflictPolicySchema.parse(params.conflictRaw.trim())
-      : undefined;
-
+  const parsed = safeParseMultipartFields(
+    importDocxMultipartSchema,
+    {
+      spaceId: params.formData.get("spaceId"),
+      title: params.formData.get("title"),
+      tags: params.formData.get("tags"),
+      conflictPolicy: params.formData.get("conflictPolicy"),
+    },
+    "Invalid DOCX import multipart payload",
+  );
   return {
     filename: params.filename,
     bytes: params.bytes,
-    ...(typeof params.spaceIdRaw === "string" && params.spaceIdRaw.trim()
-      ? { spaceId: asSpaceId(params.spaceIdRaw.trim()) }
-      : {}),
-    ...(typeof params.titleRaw === "string" && params.titleRaw.trim()
-      ? { title: params.titleRaw.trim() }
-      : {}),
-    ...(params.tags && params.tags.length > 0 ? { tags: params.tags } : {}),
-    ...(conflictPolicy ? { conflictPolicy } : {}),
+    ...(parsed.spaceId !== undefined ? { spaceId: parsed.spaceId } : {}),
+    ...(parsed.title !== undefined ? { title: parsed.title } : {}),
+    ...(parsed.tags ? { tags: parsed.tags } : {}),
+    ...(parsed.conflictPolicy !== undefined ? { conflictPolicy: parsed.conflictPolicy } : {}),
   };
 }
 
@@ -114,13 +111,10 @@ export function registerDocumentTransferRoutes(
     });
     const payload =
       upload.kind === "multipart"
-        ? buildDocxImportPayloadFromFields({
+        ? buildDocxImportPayloadFromMultipart({
             filename: upload.file.filename,
             bytes: upload.file.bytes,
-            spaceIdRaw: upload.formData.get("spaceId"),
-            titleRaw: upload.formData.get("title"),
-            tags: multipartTagsFieldSchema.parse(upload.formData.get("tags")),
-            conflictRaw: upload.formData.get("conflictPolicy"),
+            formData: upload.formData,
           })
         : (() => {
             const parsed = parseContractJsonValue(
@@ -133,10 +127,10 @@ export function registerDocumentTransferRoutes(
             const filename = parsed.filename?.trim();
             const title = parsed.title?.trim();
             return {
-              filename: filename && filename.length > 0 ? filename : "document.docx",
+              filename: filename || "document.docx",
               bytes: upload.bytes,
               ...(parsed.spaceId !== undefined ? { spaceId: parsed.spaceId } : {}),
-              ...(title && title.length > 0 ? { title } : {}),
+              ...(title ? { title } : {}),
               ...(tags && tags.length > 0 ? { tags } : {}),
               ...(parsed.conflictPolicy !== undefined
                 ? { conflictPolicy: parsed.conflictPolicy }

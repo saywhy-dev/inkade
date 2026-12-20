@@ -1,8 +1,8 @@
 import type {
   DocumentRecord,
   InkadeMcpToolName,
-  InkadeToolArgsMap,
   InkadeToolOutputMap,
+  InkadeToolStrictArgsMap,
   McpToolset,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -19,7 +19,7 @@ export interface McpToolExecutionDeps {
 export type McpToolHandlerMap = {
   readonly [K in InkadeMcpToolName]: (
     principal: Principal,
-    args: InkadeToolArgsMap[K],
+    args: InkadeToolStrictArgsMap[K],
     ctx: ExecutionContext,
     signal?: AbortSignal,
   ) => Promise<InkadeToolOutputMap[K]>;

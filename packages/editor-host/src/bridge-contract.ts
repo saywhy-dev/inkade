@@ -211,6 +211,51 @@ export function resolveMobileBridgeSessionToken(search?: string | null): string 
   return token ? token : null;
 }
 
+const KNOWN_MOBILE_HOST_MESSAGE_KIND_MAP: Readonly<Record<MobileHostToCanvasMessage["kind"], true>> = {
+  hello: true,
+  init: true,
+  theme_change: true,
+  document_update: true,
+  set_mode: true,
+  apply_rewrite: true,
+  set_pdf_study_view: true,
+  set_ime_suppressed: true,
+  set_keyboard_inset: true,
+  clear_selection: true,
+  exec_command: true,
+  insert_at_trigger: true,
+  scroll_to_heading: true,
+  flush_now: true,
+  find_set_query: true,
+  find_step: true,
+  find_close: true,
+  rotate_session_token: true,
+};
+
+/**
+ * Zero-Zod pre-auth kind probe used solely to decide whether a trusted-origin unauthenticated
+ * event warrants a payload-free `bridge_auth_mismatch` signal.
+ */
+function hasKnownMobileHostMessageKind(raw: unknown): boolean {
+  let candidate = raw;
+  if (typeof candidate === "string") {
+    try {
+      candidate = JSON.parse(candidate) as unknown;
+    } catch (error) {
+      if (error instanceof SyntaxError) return false;
+      throw error;
+    }
+  }
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    return false;
+  }
+  const kind = (candidate as Record<string, unknown>).kind;
+  return (
+    typeof kind === "string" &&
+    Object.prototype.hasOwnProperty.call(KNOWN_MOBILE_HOST_MESSAGE_KIND_MAP, kind)
+  );
+}
+
 export function registerMobileCanvasBridge(
   onMessage: (message: MobileHostToCanvasMessage) => void,
   targets?: {
@@ -252,7 +297,7 @@ export function registerMobileCanvasBridge(
     const envelope = unwrapBridgeSessionEnvelope(raw);
     const shouldSignalAuthMismatch =
       fromTrustedMessageEvent &&
-      (envelope.hasTokenEnvelope || parseMobileHostMessage(envelope.payload) !== null);
+      (envelope.hasTokenEnvelope || hasKnownMobileHostMessageKind(envelope.payload));
     // Fail closed: a canvas without a mounted per-WebView session token rejects every message,
     // regardless of host UA, ReactNativeWebView presence, or webdriver flags.
     if (!activeSessionToken) {

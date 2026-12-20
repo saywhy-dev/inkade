@@ -1,11 +1,15 @@
 import {
   extractPendingBlocks,
   InkadeError,
+  type DocumentId,
   type InkadeToolArgsMap,
   type InkadeToolOutputMap,
-  type ParsedMarkdownDocument,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
+import type {
+  PreparedPatchSection,
+  VerifiedParsedDocument,
+} from "../../services/document-service.ts";
 import type { Principal } from "../../types.ts";
 import {
   annotateHitsWithTrust,
@@ -64,7 +68,24 @@ export interface PreparedMcpClipUrl {
 }
 
 export interface PreparedMcpUpsertDocument {
-  readonly parsedDocument?: ParsedMarkdownDocument | undefined;
+  readonly preparedMarkdown?: VerifiedParsedDocument | undefined;
+}
+
+export interface PreparedMcpPatchDocumentSection {
+  readonly resolvedDocId: DocumentId;
+  readonly preparedPatch?: PreparedPatchSection | undefined;
+}
+
+function toPatchDocumentSectionInput(args: InkadeToolArgsMap["patch_document_section"]) {
+  return {
+    headingPath: args.headingPath,
+    targetPendingId: args.targetPendingId,
+    mode: args.mode,
+    markdown: args.markdown,
+    createIfMissing: args.createIfMissing,
+    expectedVersion: args.expectedVersion,
+    changeSummary: args.changeSummary,
+  };
 }
 
 /**
@@ -90,8 +111,8 @@ export function createUpsertDocumentSplitHandler(deps: McpToolExecutionDeps): {
       if (args.contentMarkdown === undefined) {
         return {};
       }
-      const parsedDocument = await services.largeDocWorker.parseDocument(args.contentMarkdown);
-      return { parsedDocument };
+      const parsed = await services.largeDocWorker.parseDocument(args.contentMarkdown);
+      return { preparedMarkdown: { markdown: args.contentMarkdown, parsed } };
     },
     commit: async (principal, args, prepared, ctx) => {
       const { action, document } = await executeUpsertDocument(
@@ -99,7 +120,7 @@ export function createUpsertDocumentSplitHandler(deps: McpToolExecutionDeps): {
         principal,
         args,
         ctx,
-        prepared.parsedDocument,
+        prepared.preparedMarkdown,
       );
       stampAuditSinkDocument(ctx, document);
       const validation = await services.document.getSchemaValidationHints(
@@ -111,6 +132,50 @@ export function createUpsertDocumentSplitHandler(deps: McpToolExecutionDeps): {
         action,
         document: projectDocumentReceiptForMcp(document, { returnContent: args.returnContent }),
         ...(validation ? { schemaValidation: projectSchemaValidationForMcp(validation) } : {}),
+      };
+    },
+  };
+}
+
+/**
+ * Lock-free `preparePatchDocumentSection` + transactional commit split for MCP
+ * `patch_document_section`, matching REST's off-thread large-document parsing path.
+ */
+export function createPatchDocumentSectionSplitHandler(deps: McpToolExecutionDeps): {
+  readonly prepare: (
+    principal: Principal,
+    args: InkadeToolArgsMap["patch_document_section"],
+    ctx: ExecutionContext,
+  ) => Promise<PreparedMcpPatchDocumentSection>;
+  readonly commit: (
+    principal: Principal,
+    args: InkadeToolArgsMap["patch_document_section"],
+    prepared: PreparedMcpPatchDocumentSection,
+    ctx: ExecutionContext,
+  ) => Promise<InkadeToolOutputMap["patch_document_section"]>;
+} {
+  const { services } = deps;
+  return {
+    prepare: async (principal, args) => {
+      const resolvedDocId = await resolveDocumentRefForMcp(services, principal, args.documentId);
+      const preparedPatch = await services.document.preparePatchDocumentSection(
+        principal,
+        resolvedDocId,
+        toPatchDocumentSectionInput(args),
+      );
+      return { resolvedDocId, preparedPatch };
+    },
+    commit: async (principal, args, prepared, ctx) => {
+      const document = await services.document.patchDocumentSection(
+        principal,
+        prepared.resolvedDocId,
+        toPatchDocumentSectionInput(args),
+        ctx,
+        prepared.preparedPatch,
+      );
+      stampAuditSinkDocument(ctx, document);
+      return {
+        document: projectDocumentReceiptForMcp(document, { returnContent: args.returnContent }),
       };
     },
   };
@@ -341,15 +406,7 @@ export function createDocsPacksHandlers(
       const document = await services.document.patchDocumentSection(
         principal,
         resolvedDocId,
-        {
-          headingPath: args.headingPath,
-          targetPendingId: args.targetPendingId,
-          mode: args.mode,
-          markdown: args.markdown,
-          createIfMissing: args.createIfMissing,
-          expectedVersion: args.expectedVersion,
-          changeSummary: args.changeSummary,
-        },
+        toPatchDocumentSectionInput(args),
         ctx,
       );
       stampAuditSinkDocument(ctx, document);

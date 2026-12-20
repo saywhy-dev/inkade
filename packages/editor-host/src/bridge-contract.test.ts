@@ -1,5 +1,6 @@
 import "./test-utils/bootstrap-dom.ts";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as inkadeCore from "@inkade/core";
 import {
   MOBILE_BRIDGE_PROTOCOL_VERSION,
   MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
@@ -547,6 +548,93 @@ describe("hardened EditorBridgeContract trust boundary", () => {
       });
     } finally {
       cleanupNoToken();
+    }
+  });
+
+  test("unauthenticated messages run zero parseMobileHostMessage calls and authenticated messages parse exactly once", () => {
+    const token = "single_parse_token_123456";
+    const origin = "https://app.inkade.test";
+    const posted: string[] = [];
+    const win = createFakeBridgeWindow({
+      origin,
+      protocol: "https:",
+      hostname: "app.inkade.test",
+      search: tokenSearch(token),
+    });
+    const received: MobileHostToCanvasMessage[] = [];
+    const parseSpy = spyOn(inkadeCore, "parseMobileHostMessage");
+    const cleanup = registerMobileCanvasBridge(
+      (msg) => received.push(msg),
+      { win, doc: null },
+      { sink: { postMessage: (raw: string) => posted.push(raw) } },
+    );
+
+    try {
+      dispatchFakeBridgeMessage(win, VALID_MESSAGE, origin, win, "wrong_token_000000");
+      dispatchFakeBridgeMessage(win, VALID_MESSAGE, origin, win);
+      expect(win.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, "wrong_token_000000")).toBe(false);
+      expect(parseSpy).toHaveBeenCalledTimes(0);
+      expect(received).toHaveLength(0);
+      expect(posted).toHaveLength(1);
+
+      dispatchFakeBridgeMessage(win, VALID_MESSAGE, origin, win, token);
+      expect(parseSpy).toHaveBeenCalledTimes(1);
+      expect(received).toEqual([VALID_MESSAGE]);
+    } finally {
+      cleanup();
+      parseSpy.mockRestore();
+    }
+  });
+
+  test("unauthenticated non-object, malformed JSON, array, and unknown-kind events never emit bridge_auth_mismatch", () => {
+    const token = "kind_probe_token_123456";
+    const origin = "https://app.inkade.test";
+    const posted: string[] = [];
+    const win = createFakeBridgeWindow({
+      origin,
+      protocol: "https:",
+      hostname: "app.inkade.test",
+      search: tokenSearch(token),
+    });
+    const parseSpy = spyOn(inkadeCore, "parseMobileHostMessage");
+    const cleanup = registerMobileCanvasBridge(
+      () => undefined,
+      { win, doc: null },
+      { sink: { postMessage: (raw: string) => posted.push(raw) } },
+    );
+
+    const dispatchRawEvent = (data: unknown): void => {
+      const event = new Event("message");
+      Object.defineProperties(event, {
+        data: { value: data },
+        origin: { value: origin },
+        source: { value: win },
+      });
+      win.dispatchEvent(event);
+    };
+
+    try {
+      dispatchRawEvent("not-valid-json{");
+      dispatchRawEvent(null);
+      dispatchRawEvent(42);
+      dispatchRawEvent([VALID_MESSAGE]);
+      dispatchRawEvent({ kind: "unknown_kind" });
+      dispatchRawEvent(JSON.stringify(JSON.stringify({ kind: "unknown_kind" })));
+      dispatchRawEvent(JSON.stringify("not-valid-json{"));
+      expect(posted).toEqual([]);
+      expect(parseSpy).toHaveBeenCalledTimes(0);
+
+      // Double-encoded string payload with a known kind still signals mismatch without invoking Zod
+      dispatchRawEvent(JSON.stringify(JSON.stringify(VALID_MESSAGE)));
+      expect(parseSpy).toHaveBeenCalledTimes(0);
+      expect(posted).toHaveLength(1);
+      expect(JSON.parse(posted[0] ?? "{}")).toMatchObject({
+        kind: "bridge_auth_mismatch",
+        reason: "missing_session_token",
+      });
+    } finally {
+      cleanup();
+      parseSpy.mockRestore();
     }
   });
 });

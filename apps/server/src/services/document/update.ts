@@ -188,14 +188,29 @@ async function recordDocumentUpdateAudit(
   );
 }
 
+export interface VerifiedParsedDocument {
+  readonly markdown: string;
+  readonly parsed: ParsedMarkdownDocument;
+}
+
 export async function updateDocumentOp(
   deps: DocumentServiceDeps,
   principal: Principal,
   documentId: DocumentId,
   input: UpdateDocumentInput,
   ctx?: ExecutionContext,
-  parsedDocument?: ParsedMarkdownDocument,
+  preparedMarkdown?: VerifiedParsedDocument,
 ): Promise<DocumentRecord> {
+  if (
+    input.contentMarkdown !== undefined &&
+    preparedMarkdown !== undefined &&
+    preparedMarkdown.markdown !== input.contentMarkdown
+  ) {
+    throw new InkadeError(
+      "INTERNAL_ERROR",
+      "Prepared parsedDocument does not match input.contentMarkdown",
+    );
+  }
   const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
   if (!current) {
     throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
@@ -203,7 +218,7 @@ export async function updateDocumentOp(
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
   const parsedNext =
     input.contentMarkdown !== undefined
-      ? (parsedDocument ?? parseDocumentOnceCached(input.contentMarkdown))
+      ? (preparedMarkdown?.parsed ?? parseDocumentOnceCached(input.contentMarkdown))
       : undefined;
   validateDocumentUpdateScopes(principal, current, input, allSpaces, parsedNext?.inlineTags);
 

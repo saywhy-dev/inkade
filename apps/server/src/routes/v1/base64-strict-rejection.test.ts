@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { zipSync } from "fflate";
+import { createClientDeterministicId, ID_PREFIXES } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import {
   buildMinimalPdfBytes,
   createTestApp,
+  makeOwnerPrincipal,
   registerAutoCleanup,
 } from "../../test/harness.ts";
 
@@ -327,5 +330,66 @@ describe("strict RFC 4648 Base64 validation across all REST write entrypoints", 
       body: fdBadSha,
     });
     expect(badShaRes.status).toBe(400);
+
+    // Valid JSON upload with explicit id, sha256, entityType/entityId binding, and documentId fallback
+    const doc = await instance.services.document.createDocument(
+      makeOwnerPrincipal(),
+      { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Bind Target", contentMarkdown: "body" },
+    );
+    const payload = Buffer.from("bound-bytes");
+    const explicitId = createClientDeterministicId(ID_PREFIXES.attachment);
+    const explicitSha = createHash("sha256").update(payload).digest("hex");
+    const boundRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: explicitId,
+        sha256: explicitSha,
+        filename: "bound.bin",
+        mimeType: "application/octet-stream",
+        contentBase64: payload.toString("base64"),
+        entityType: "document",
+        entityId: doc.id,
+        role: "inline",
+      }),
+    });
+    expect(boundRes.status).toBe(201);
+    const boundJson = (await boundRes.json()) as {
+      attachment: { id: string; sha256: string };
+      binding?: { entityType: string; entityId: string; role: string };
+    };
+    expect(boundJson.attachment.id).toBe(explicitId);
+    expect(boundJson.attachment.sha256).toBe(explicitSha);
+    expect(boundJson.binding).toMatchObject({ entityType: "document", entityId: doc.id, role: "inline" });
+
+    // Unpaired JSON entityType without entityId rejects with 400 VALIDATION_ERROR
+    const unpairedJsonRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: "unpaired.bin",
+        mimeType: "application/octet-stream",
+        contentBase64: payload.toString("base64"),
+        entityType: "document",
+      }),
+    });
+    expect(unpairedJsonRes.status).toBe(400);
+
+    // JSON documentId-only binding works without entityType/entityId
+    const docOnlyRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: "doc-only.bin",
+        mimeType: "application/octet-stream",
+        contentBase64: payload.toString("base64"),
+        documentId: doc.id,
+      }),
+    });
+    expect(docOnlyRes.status).toBe(201);
+    const docOnlyJson = (await docOnlyRes.json()) as {
+      binding?: { entityType: string; entityId: string; role: string };
+    };
+    expect(docOnlyJson.binding).toMatchObject({ entityType: "document", entityId: doc.id, role: "inline" });
   });
 });

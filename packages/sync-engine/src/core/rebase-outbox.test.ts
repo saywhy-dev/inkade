@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asObjectId,
   asOutlineNodeId,
+  asProjectId,
   asTaskId,
   sha256Hex,
   type DocumentId,
@@ -621,5 +623,75 @@ describe("settleRejectedInTx", () => {
     );
     const dead = await outbox.listDeadLetters();
     expect(dead.map((d) => d.mutationId).sort()).toEqual(["mut_doc_conflict", "mut_task_no_token"]);
+  });
+
+  test("strips nested op.patch.expectedVersion on VERSION_CONFLICT for non-document LWW patches (including nested-only and both)", async () => {
+    const outbox = new MemoryOutboxStore("rebase_rejected_nested_version");
+    const taskId = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FB4");
+    const projectId = asProjectId("prj_01ARZ3NDEKTSV4RRFFQ69G5FB5");
+    const customId = asObjectId("obj_01ARZ3NDEKTSV4RRFFQ69G5FB6");
+
+    const nestedTaskPatch: Record<string, unknown> = { title: "Nested Task", expectedVersion: 4 };
+    const cases: readonly OutboxMutationRecord[] = [
+      mutation("mut_nested_task", 1, taskPatch(taskId, nestedTaskPatch)),
+      mutation("mut_both_project", 2, {
+        op: "object.patch",
+        entityType: "project",
+        entityId: projectId,
+        expectedVersion: 2,
+        patch: { name: "Renamed", expectedVersion: 2 },
+      }),
+      mutation("mut_nested_object_type", 3, {
+        op: "object.patch",
+        entityType: "object_type",
+        entityId: "custom:note_card",
+        patch: { name: "Card", expectedVersion: 3 },
+      }),
+      mutation("mut_nested_custom", 4, {
+        op: "object.patch",
+        entityType: "custom:note_card",
+        entityId: customId,
+        patch: { title: "Card Item", expectedVersion: 5 },
+      }),
+    ];
+
+    for (const rec of cases) await outbox.enqueue(rec);
+
+    for (const rec of cases) {
+      const outcome = await withTx(outbox, async (tx) =>
+        settleRejectedInTx(
+          tx,
+          await tx.getAllMutations(),
+          rec,
+          { mutationId: rec.mutationId, status: "rejected", errorCode: "VERSION_CONFLICT", errorMessage: "stale" },
+          "2026-12-07T00:00:01.000Z",
+        ),
+      );
+      expect(outcome, rec.mutationId).toEqual({ blockedMutationIds: [], rebased: true });
+      const rebased = (await outbox.listMutations()).find((m) => m.mutationId === rec.mutationId);
+      expect(rebased?.status, rec.mutationId).toBe("pending");
+      expect(rebased?.op.op, rec.mutationId).toBe("object.patch");
+      if (rebased?.op.op === "object.patch") {
+        expect(rebased.op.expectedVersion, rec.mutationId).toBeUndefined();
+        expect("expectedVersion" in (rebased.op.patch as Record<string, unknown>), rec.mutationId).toBe(false);
+      }
+    }
+
+    // Original patch object must not be mutated in place.
+    expect(nestedTaskPatch.expectedVersion).toBe(4);
+
+    // Second VERSION_CONFLICT after stripping both levels dead-letters cleanly.
+    const rebasedTask = (await outbox.listMutations()).find((m) => m.mutationId === "mut_nested_task")!;
+    const secondOutcome = await withTx(outbox, async (tx) =>
+      settleRejectedInTx(
+        tx,
+        await tx.getAllMutations(),
+        rebasedTask,
+        { mutationId: rebasedTask.mutationId, status: "rejected", errorCode: "VERSION_CONFLICT", errorMessage: "still stale" },
+        "2026-12-07T00:00:02.000Z",
+      ),
+    );
+    expect(secondOutcome).toEqual({ blockedMutationIds: [], rebased: false });
+    expect((await outbox.listDeadLetters()).map((d) => d.mutationId)).toEqual(["mut_nested_task"]);
   });
 });

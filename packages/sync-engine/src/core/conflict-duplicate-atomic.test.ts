@@ -1140,4 +1140,154 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
     const singleDoc = await replica.getEntity<Record<string, unknown>>("document", singleDocId);
     expect(singleDoc?.data.title).toBe("Single server snapshot");
   });
+
+  test("resolveConflictKeepLocal releases a 3-node same-group DEPENDENCY_CONFLICT chain A -> B -> C while keeping dead-letter or discarded blockers paused", async () => {
+    const docA = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FE1");
+    const taskB = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FE2");
+    const taskC = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FE3");
+    const taskD = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FE4");
+
+    const buildChain = () => {
+      const mutA: OutboxMutationRecord = {
+        mutationId: "mut_chain_a",
+        clientId: "cli_1",
+        clientSeq: 1,
+        groupId: "grp_chain",
+        partitionKey: `doc:${docA}`,
+        dependsOn: [],
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: docA,
+          expectedVersion: 1,
+          patch: { title: "Local A" },
+        },
+        status: "conflict",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        conflictDetail: {
+          entityId: docA,
+          serverVersion: 2,
+          serverContentMarkdown: "",
+          localContentMarkdown: "",
+          baseVersion: 1,
+          reason: "metadata_version_conflict",
+          detectedAt: "2026-01-01T00:00:00.000Z",
+        },
+      };
+      const mutB: OutboxMutationRecord = {
+        mutationId: "mut_chain_b",
+        clientId: "cli_1",
+        clientSeq: 2,
+        groupId: "grp_chain",
+        partitionKey: `task:${taskB}`,
+        dependsOn: [mutA.mutationId],
+        op: { op: "object.upsert", entityType: "task", entityId: taskB, payload: { spaceId: SPC_A, title: "B" } },
+        status: "blocked_by_dependency",
+        lastErrorCode: "DEPENDENCY_CONFLICT",
+        lastErrorMessage: "Blocked by conflict A",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      };
+      const mutC: OutboxMutationRecord = {
+        mutationId: "mut_chain_c",
+        clientId: "cli_1",
+        clientSeq: 3,
+        groupId: "grp_chain",
+        partitionKey: `task:${taskC}`,
+        dependsOn: [mutB.mutationId],
+        op: { op: "object.upsert", entityType: "task", entityId: taskC, payload: { spaceId: SPC_A, title: "C" } },
+        status: "blocked_by_dependency",
+        lastErrorCode: "DEPENDENCY_CONFLICT",
+        lastErrorMessage: "Blocked by conflict A via B",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      };
+      return { mutA, mutB, mutC };
+    };
+
+    // Case 1: clean chain A -> B -> C releases both B and C to pending.
+    {
+      const outbox = new MemoryOutboxStore("ns_chain_release");
+      const replica = new MemoryReplicaStore("ns_chain_release");
+      const { mutA, mutB, mutC } = buildChain();
+      await outbox.enqueue(mutC);
+      await outbox.enqueue(mutB);
+      await outbox.enqueue(mutA);
+      const engine = createEngine({ outbox, replica });
+      await engine.resolveConflictKeepLocal(mutA.mutationId);
+      const nextB = await outbox.getMutation(mutB.mutationId);
+      const nextC = await outbox.getMutation(mutC.mutationId);
+      expect(nextB?.status).toBe("pending");
+      expect(nextB?.lastErrorCode).toBeNull();
+      expect(nextC?.status).toBe("pending");
+      expect(nextC?.lastErrorCode).toBeNull();
+    }
+
+    // Case 2: dead letter in the same group keeps B and C blocked.
+    {
+      const outbox = new MemoryOutboxStore("ns_chain_dlq");
+      const replica = new MemoryReplicaStore("ns_chain_dlq");
+      const { mutA, mutB, mutC } = buildChain();
+      await outbox.enqueue(mutA);
+      await outbox.enqueue(mutB);
+      await outbox.enqueue(mutC);
+      await outbox.runAtomicOutboxTx((tx) =>
+        tx.putDeadLetter({
+          mutationId: "mut_chain_dlq",
+          clientId: "cli_1",
+          clientSeq: 0,
+          groupId: "grp_chain",
+          partitionKey: `task:${taskD}`,
+          dependsOn: [],
+          op: { op: "object.upsert", entityType: "task", entityId: taskD, payload: { spaceId: SPC_A, title: "DLQ" } },
+          errorCode: "FORBIDDEN",
+          errorMessage: "denied",
+          failedAt: "2026-01-01T00:00:00.000Z",
+          retryable: false,
+        }),
+      );
+      const engine = createEngine({ outbox, replica });
+      await engine.resolveConflictKeepLocal(mutA.mutationId);
+      expect((await outbox.getMutation(mutB.mutationId))?.status).toBe("blocked_by_dependency");
+      expect((await outbox.getMutation(mutC.mutationId))?.status).toBe("blocked_by_dependency");
+    }
+
+    // Case 3: upstream CONFLICT_DISCARDED_DEPENDENCY on B keeps B and C blocked even in the same group.
+    {
+      const outbox = new MemoryOutboxStore("ns_chain_discarded");
+      const replica = new MemoryReplicaStore("ns_chain_discarded");
+      const { mutA, mutB, mutC } = buildChain();
+      const mutD: OutboxMutationRecord = {
+        mutationId: "mut_chain_d",
+        clientId: "cli_1",
+        clientSeq: 0,
+        groupId: "grp_chain",
+        partitionKey: `task:${taskD}`,
+        dependsOn: [],
+        op: { op: "object.upsert", entityType: "task", entityId: taskD, payload: { spaceId: SPC_A, title: "Discarded" } },
+        status: "blocked_by_dependency",
+        lastErrorCode: "CONFLICT_DISCARDED_DEPENDENCY",
+        lastErrorMessage: "Discarded upstream",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      };
+      await outbox.enqueue(mutD);
+      await outbox.enqueue(mutA);
+      await outbox.enqueue({ ...mutB, dependsOn: [mutA.mutationId, mutD.mutationId] });
+      await outbox.enqueue(mutC);
+      const engine = createEngine({ outbox, replica });
+      await engine.resolveConflictKeepLocal(mutA.mutationId);
+      expect((await outbox.getMutation(mutB.mutationId))?.status).toBe("blocked_by_dependency");
+      expect((await outbox.getMutation(mutC.mutationId))?.status).toBe("blocked_by_dependency");
+    }
+  });
 });

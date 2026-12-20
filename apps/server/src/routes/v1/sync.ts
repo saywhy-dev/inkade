@@ -21,12 +21,16 @@ import {
   assertNonEmptyWritePrincipal,
   resolvePrincipalActorKey,
 } from "../../services/scope-guard.ts";
+import {
+  assertCompatibleSyncChecksumsProtocolHeader,
+  assertCompatibleSyncProtocolHeader,
+  assertCompatibleSyncPullProtocolHeader,
+} from "../../services/sync/protocol-mismatch.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   contractJson,
   parseContractJsonValue,
   v1Subpath,
-  validateContractJson,
   validateContractParam,
 } from "../contract-route.ts";
 import {
@@ -35,6 +39,10 @@ import {
 } from "../http-body-limit.ts";
 import { parseJsonBodyOrThrow } from "../http-io.ts";
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function registerSyncRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
@@ -42,32 +50,47 @@ export function registerSyncRoutes(
   router.post(
     v1Subpath(POST_SYNC_PUSH_ENDPOINT),
     async (c) => {
-      // Stream under the 3 MiB HTTP cap and let `pushRaw` measure compact JSON on the raw parsed
-      // value so Zod defaults/trimming/stripping cannot misclassify boundary or extra-field bodies.
+      // Stream under the 3 MiB HTTP cap, enforce Stage 3 protocol-mismatch priority before Stage 4
+      // single full Zod validation, and pass raw compact JSON `wireBytes` without double-parsing.
       const rawBody = await parseJsonBodyOrThrow<unknown>(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
-      parseContractJsonValue(POST_SYNC_PUSH_ENDPOINT, syncPushRequestSchema, rawBody);
-      const result = await services.syncPush.pushRaw(c.get("principal"), rawBody);
+      if (isPlainRecord(rawBody)) {
+        assertCompatibleSyncProtocolHeader(rawBody);
+      }
+      const body = parseContractJsonValue(POST_SYNC_PUSH_ENDPOINT, syncPushRequestSchema, rawBody);
+      const rawSerialized = JSON.stringify(rawBody);
+      const rawWireBytes =
+        typeof rawSerialized === "string" ? Buffer.byteLength(rawSerialized, "utf8") : undefined;
+      const result = await services.syncPush.push(c.get("principal"), body, { rawWireBytes });
       return contractJson(c, POST_SYNC_PUSH_ENDPOINT, result);
     },
   );
 
   router.post(
     v1Subpath(POST_SYNC_PULL_ENDPOINT),
-    validateContractJson(POST_SYNC_PULL_ENDPOINT, syncPullRequestSchema),
     async (c) => {
-      const result = await services.syncPull.pull(c.get("principal"), c.req.valid("json"));
+      const rawBody = await parseJsonBodyOrThrow<unknown>(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
+      if (isPlainRecord(rawBody)) {
+        assertCompatibleSyncPullProtocolHeader(rawBody);
+      }
+      const body = parseContractJsonValue(POST_SYNC_PULL_ENDPOINT, syncPullRequestSchema, rawBody);
+      const result = await services.syncPull.pull(c.get("principal"), body);
       return contractJson(c, POST_SYNC_PULL_ENDPOINT, result);
     },
   );
 
   router.post(
     v1Subpath(POST_SYNC_CHECKSUMS_ENDPOINT),
-    validateContractJson(POST_SYNC_CHECKSUMS_ENDPOINT, syncChecksumsRequestSchema),
     async (c) => {
-      const result = await services.syncChecksums.computeChecksums(
-        c.get("principal"),
-        c.req.valid("json"),
+      const rawBody = await parseJsonBodyOrThrow<unknown>(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
+      if (isPlainRecord(rawBody)) {
+        assertCompatibleSyncChecksumsProtocolHeader(rawBody);
+      }
+      const body = parseContractJsonValue(
+        POST_SYNC_CHECKSUMS_ENDPOINT,
+        syncChecksumsRequestSchema,
+        rawBody,
       );
+      const result = await services.syncChecksums.computeChecksums(c.get("principal"), body);
       return contractJson(c, POST_SYNC_CHECKSUMS_ENDPOINT, result);
     },
   );

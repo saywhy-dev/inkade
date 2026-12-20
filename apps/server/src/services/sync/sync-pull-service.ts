@@ -6,12 +6,15 @@ import {
   computeScopeHash,
   InkadeError,
   isKnownSyncEntityType,
+  isPlainRecord,
   sha256Hex,
+  syncPullRequestSchema,
   type OpenEntityType,
   type SyncPullRequest,
   type SyncPullResponse,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
+import { assertCompatibleSyncPullProtocolHeader } from "./protocol-mismatch.ts";
 import {
   isEmptySyncScope,
   negotiateProtocolVersion,
@@ -44,6 +47,27 @@ export class SyncPullService {
   };
 
   constructor(private readonly deps: SyncPullServiceDeps) {}
+
+  async pullRaw(principal: Principal, rawBody: unknown): Promise<SyncPullResponse> {
+    if (!isPlainRecord(rawBody)) {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+      });
+    }
+    assertCompatibleSyncPullProtocolHeader(rawBody);
+    const parsed = syncPullRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+        target: "json",
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+          code: issue.code,
+        })),
+      });
+    }
+    return this.pull(principal, parsed.data);
+  }
 
   async pull(principal: Principal, req: SyncPullRequest): Promise<SyncPullResponse> {
     const protocolVersion = negotiateProtocolVersion(req.minProtocolVersion, req.maxProtocolVersion);

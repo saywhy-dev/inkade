@@ -8,11 +8,11 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
-  type ParsedMarkdownDocument,
   type Space,
   type SpaceId,
 } from "@inkade/core";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import type { VerifiedParsedDocument } from "../services/document-service.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { Principal } from "../types.ts";
 import { buildSpacePathIndex } from "../lib/space-tree-utils.ts";
@@ -262,7 +262,7 @@ export async function executeUpsertDocument(
   principal: Principal,
   args: UpsertDocumentArgs,
   ctx: ExecutionContext,
-  parsedDocument?: ParsedMarkdownDocument,
+  preparedMarkdown?: VerifiedParsedDocument,
 ): Promise<{ readonly action: "created" | "updated"; readonly document: DocumentRecord }> {
   const resolvedSpaceId = args.spaceId
     ? await resolveSpaceRefForMcp(services, principal, args.spaceId)
@@ -288,7 +288,7 @@ export async function executeUpsertDocument(
         ...(args.syncBacklinks !== undefined ? { syncBacklinks: args.syncBacklinks } : {}),
       },
       ctx,
-      parsedDocument,
+      preparedMarkdown,
     );
     return { action: "updated", document };
   }
@@ -329,7 +329,7 @@ export async function executeUpsertDocument(
           ...(args.syncBacklinks !== undefined ? { syncBacklinks: args.syncBacklinks } : {}),
         },
         ctx,
-        parsedDocument,
+        preparedMarkdown,
       );
       return { action: "updated", document };
     }
@@ -361,7 +361,7 @@ export async function executeUpsertDocument(
       pinned: args.pinned ?? false,
     },
     ctx,
-    parsedDocument,
+    preparedMarkdown?.parsed,
   );
   return { action: "created", document };
 }

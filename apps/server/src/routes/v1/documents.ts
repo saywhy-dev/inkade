@@ -4,7 +4,6 @@ import {
   type BatchTriageDocumentsInput,
   type BatchTriageDocumentsResponse,
   type DocumentRecord,
-  type ParsedMarkdownDocument,
   type PropertySchemaValidationResult,
 } from "@inkade/core";
 import {
@@ -61,6 +60,7 @@ import type {
   PreparedBatchTriageDocuments,
   PreparedPatchSection,
   PreparedRestoreRevision,
+  VerifiedParsedDocument,
 } from "../../services/document-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
@@ -97,9 +97,10 @@ interface DocumentCreateRestInput {
 async function prepareDocumentBody(
   services: InkadeServices,
   contentMarkdown: string | undefined,
-): Promise<ParsedMarkdownDocument | undefined> {
+): Promise<VerifiedParsedDocument | undefined> {
   if (contentMarkdown === undefined) return undefined;
-  return services.largeDocWorker.parseDocument(contentMarkdown);
+  const parsed = await services.largeDocWorker.parseDocument(contentMarkdown);
+  return { markdown: contentMarkdown, parsed };
 }
 
 async function summarizeDocumentWrite(
@@ -127,7 +128,7 @@ function createDocumentRouteCommands(services: InkadeServices) {
   return {
     create: defineCommand<
       DocumentCreateRestInput,
-      ParsedMarkdownDocument | undefined,
+      VerifiedParsedDocument | undefined,
       DocumentCreateOutcome
     >({
       kind: "document.create",
@@ -161,7 +162,12 @@ function createDocumentRouteCommands(services: InkadeServices) {
         };
       },
       commit: async ({ principal, input, prepared, execCtx }) => {
-        const created = await document.createDocument(principal, input.input, execCtx, prepared);
+        const created = await document.createDocument(
+          principal,
+          input.input,
+          execCtx,
+          prepared?.parsed,
+        );
         return { ...(await summarizeDocumentWrite(services, principal, created)), replayed: false };
       },
     }),
@@ -215,7 +221,7 @@ function createDocumentRouteCommands(services: InkadeServices) {
       { readonly documentId: DocumentRecord["id"] } & Parameters<
         InkadeServices["document"]["updateDocument"]
       >[2],
-      ParsedMarkdownDocument | undefined,
+      VerifiedParsedDocument | undefined,
       DocumentCreateResponse
     >({
       kind: "document.update",
