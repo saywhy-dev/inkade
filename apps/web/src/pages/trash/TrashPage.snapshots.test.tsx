@@ -89,8 +89,8 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
     const doc3 = makeTrashedDoc("doc_s3", "Three", gen3);
 
     const pages: PaginatedDocumentListResponse[] = [
-      { documents: [doc1, doc2], total: 3, hasMore: true },
-      { documents: [doc3], total: 3, hasMore: false },
+      { documents: [doc1, doc2], total: 3, hasMore: true, nextCursor: "cur_2" },
+      { documents: [doc3], total: 3, hasMore: false, nextCursor: null },
     ];
     let calls = 0;
     const snapshot = await collectEmptyTrashSnapshot({
@@ -117,8 +117,8 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
       listPage: () =>
         Promise.resolve(
           driftCall++ === 0
-            ? { documents: [doc1], total: 2, hasMore: true }
-            : { documents: [doc2], total: 3, hasMore: false },
+            ? { documents: [doc1], total: 2, hasMore: true, nextCursor: "cur_drift_1" }
+            : { documents: [doc2], total: 3, hasMore: false, nextCursor: null },
         ),
       pendingRestoreIds: new Set(),
     }).then(() => null, (err: unknown) => err);
@@ -130,8 +130,8 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
       listPage: () =>
         Promise.resolve(
           dupCall++ === 0
-            ? { documents: [doc1], total: 2, hasMore: true }
-            : { documents: [makeTrashedDoc("doc_s1", "One", gen2)], total: 2, hasMore: false },
+            ? { documents: [doc1], total: 2, hasMore: true, nextCursor: "cur_dup_1" }
+            : { documents: [makeTrashedDoc("doc_s1", "One", gen2)], total: 2, hasMore: false, nextCursor: null },
         ),
       pendingRestoreIds: new Set(),
     }).then(() => null, (err: unknown) => err);
@@ -173,7 +173,12 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
     const outcome = await collectEmptyTrashSnapshot({
       listPage: () => {
         calls += 1;
-        return Promise.resolve({ documents: [calls < 3 ? one : two], total: 2, hasMore: calls < 3 });
+        return Promise.resolve({
+          documents: [calls < 3 ? one : two],
+          total: 2,
+          hasMore: calls < 3,
+          nextCursor: calls < 3 ? `cur_repeat_${calls}` : null,
+        });
       },
       pendingRestoreIds: new Set(),
     }).then(() => null, (error: unknown) => error);
@@ -435,13 +440,16 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
     // Cap each response to 1 row so empty-trash must traverse 52 separate HTTP pages (>50 pages).
     client.documents.listPage = (input) => {
       listCalls += 1;
-      const offset = input?.offset ?? 0;
+      const start = input?.cursor ? Number.parseInt(input.cursor.replace("cur_", ""), 10) : 0;
       const remaining = allDocs.filter((d) => !deletedIds.has(d.id));
-      const slice = remaining.slice(offset, offset + 1);
+      const slice = remaining.slice(start, start + 1);
+      const next = start + slice.length;
+      const hasMore = next < remaining.length;
       return Promise.resolve({
         documents: slice,
         total: remaining.length,
-        hasMore: offset + slice.length < remaining.length,
+        hasMore,
+        nextCursor: hasMore ? `cur_${next}` : null,
       });
     };
     client.documents.delete = (id) => {

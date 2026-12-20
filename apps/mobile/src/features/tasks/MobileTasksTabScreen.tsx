@@ -22,7 +22,6 @@ import {
   type MobileTasksViewMode,
 } from "./MobileTasksViewSwitch.tsx";
 import { NativeTasksList } from "./NativeTasksList.tsx";
-import { isTaskRecordDone } from "./task-helpers.ts";
 import { useInfiniteMobileTasks } from "./useInfiniteMobileTasks.ts";
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
@@ -61,20 +60,15 @@ export function MobileTasksTabScreen(): React.ReactElement {
   }, [params.commentId]);
 
   const isConnected = useAppStore((s) => s.connection.status === "connected");
-  const tasksQuery = useInfiniteMobileTasks(
-    { includeCompleted: true, ...(projectId ? { projectId } : {}) },
-    { enabled: isConnected },
+  const unscheduledCountQuery = useInfiniteMobileTasks(
+    {
+      scheduledState: "unscheduled",
+      includeCompleted: false,
+      ...(projectId ? { projectId } : {}),
+    },
+    { enabled: isConnected, pageSize: 1 },
   );
-  const unscheduledCount = useMemo(
-    () =>
-      tasksQuery.tasks.filter(
-        (task) =>
-          task.trashedAt === null &&
-          !isTaskRecordDone(task) &&
-          task.scheduledDate === null,
-      ).length,
-    [tasksQuery.tasks],
-  );
+  const unscheduledCount = unscheduledCountQuery.total;
 
   useEffect(() => {
     if (initialTaskId || initialCommentId) {

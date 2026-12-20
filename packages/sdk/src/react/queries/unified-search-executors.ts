@@ -510,11 +510,11 @@ export async function runRemoteSearchQuery(args: {
   }
 
   try {
-    const hits = await client.search.query(commonInput, { signal });
+    const res = await client.search.query(commonInput, { signal });
     assertStillCurrent();
     return {
       identity,
-      hits: hits.map(mapKeywordHit),
+      hits: res.hits.map(mapKeywordHit),
       semanticFallbackError,
     };
   } catch (err) {

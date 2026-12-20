@@ -9,6 +9,7 @@ import {
   type DocumentKind,
 } from "@inkade/core";
 import { inkadeQueryKeys, InkadeApiError } from "@inkade/sdk";
+import { buildReplicaEntityRecord } from "@inkade/sdk/react";
 import { MemoryReplicaStore } from "@inkade/sync-engine";
 import {
   createMemoryHistory,
@@ -55,7 +56,7 @@ import {
 import { lazyRouteNamed } from "./lazy-route-named.ts";
 import { StaleChunkLoadError } from "./lazy-named.ts";
 import { router as appRouter } from "../router.tsx";
-import { preloadDailyRoute } from "./route-preload.ts";
+import { preloadDailyRoute, preloadLibraryRoute, preloadSpaceRoute, preloadTasksRoute } from "./route-preload.ts";
 import { DEFAULT_WEB_ROUTER_CONTEXT } from "./router-context.ts";
 import {
   DailyRouteView,
@@ -1127,5 +1128,105 @@ describe("Wave 2 router overlay search and workbench contracts", () => {
       await handle.unmount();
       dom.cleanup();
     }
+  });
+
+  it("preloads Library, Space, and Tasks routes with keyset nextCursor without truncating >100 docs", async () => {
+    const queryClient = createTestQueryClient();
+    const replicaStore = new MemoryReplicaStore("preload-cursor-test");
+    const space = makeTestSpace({ id: asSpaceId("spc_preload_docs") });
+    const docs = Array.from({ length: 105 }, (_, i) =>
+      makeTestDoc({
+        id: asDocumentId(`doc_preload_${String(i + 1).padStart(3, "0")}`),
+        spaceId: space.id,
+        title: `Preload Doc ${i + 1}`,
+        updatedAt: `2026-12-${String(20 - Math.floor(i / 6)).padStart(2, "0")}T${String(23 - (i % 6)).padStart(2, "0")}:00:00.000Z`,
+      }),
+    );
+    const tasks = Array.from({ length: 205 }, (_, i) =>
+      makeTestTask({
+        id: asTaskId(`tsk_preload_${String(i + 1).padStart(3, "0")}`),
+        spaceId: space.id,
+        orderKey: `k${String(i + 1).padStart(4, "0")}`,
+        title: `Preload Task ${i + 1}`,
+      }),
+    );
+    await replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_preload",
+      lastSeq: 10,
+      scopeHash: "sc_preload",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 0,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: 1_700_000_000_000,
+      lastPushAt: null,
+      serverInstanceId: "srv_preload",
+    });
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("space", space.id, space, {
+        spaceId: space.id,
+        scopeRootType: "space",
+        scopeRootId: space.id,
+        updatedAt: WEB_TEST_ISO,
+      }),
+      ...docs.map((doc) =>
+        buildReplicaEntityRecord("document", doc.id, doc, {
+          spaceId: doc.spaceId,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
+          updatedAt: doc.updatedAt,
+        }),
+      ),
+      ...tasks.map((task) =>
+        buildReplicaEntityRecord("task", task.id, task, {
+          spaceId: task.spaceId,
+          scopeRootType: "task",
+          scopeRootId: task.id,
+          updatedAt: task.updatedAt,
+        }),
+      ),
+    ]);
+    const context = {
+      ...DEFAULT_WEB_ROUTER_CONTEXT,
+      queryClient,
+      getReplicaStore: () => replicaStore,
+      getSyncContext: () => null,
+    };
+
+    await preloadLibraryRoute(context, {});
+    const libData = queryClient.getQueryData<{
+      pages: Array<{ documents: readonly unknown[]; total: number; hasMore: boolean; nextCursor?: string | null }>;
+      pageParams: readonly unknown[];
+    }>(inkadeQueryKeys.infiniteDocuments({}));
+    expect(libData?.pageParams).toEqual([null]);
+    expect(libData?.pages[0]?.documents).toHaveLength(100);
+    expect(libData?.pages[0]?.total).toBe(105);
+    expect(libData?.pages[0]?.hasMore).toBe(true);
+    expect(typeof libData?.pages[0]?.nextCursor).toBe("string");
+    expect(libData?.pages[0]?.nextCursor?.length).toBeGreaterThan(0);
+
+    await preloadSpaceRoute(context, space.id, {});
+    const spaceData = queryClient.getQueryData<{
+      pages: Array<{ documents: readonly unknown[]; total: number; hasMore: boolean; nextCursor?: string | null }>;
+      pageParams: readonly unknown[];
+    }>(inkadeQueryKeys.infiniteDocuments({ spaceId: space.id }));
+    expect(spaceData?.pageParams).toEqual([null]);
+    expect(spaceData?.pages[0]?.documents).toHaveLength(100);
+    expect(spaceData?.pages[0]?.total).toBe(105);
+    expect(spaceData?.pages[0]?.hasMore).toBe(true);
+    expect(typeof spaceData?.pages[0]?.nextCursor).toBe("string");
+
+    await preloadTasksRoute(context, { status: "all", group: "all" });
+    const tasksData = queryClient.getQueryData<{
+      pages: Array<{ tasks: readonly unknown[]; total: number; hasMore: boolean; nextCursor?: string | null }>;
+      pageParams: readonly unknown[];
+    }>([...inkadeQueryKeys.tasks({ includeCompleted: true }), "infinite"]);
+    expect(tasksData?.pageParams).toEqual([null]);
+    expect(tasksData?.pages[0]?.tasks).toHaveLength(200);
+    expect(tasksData?.pages[0]?.total).toBe(205);
+    expect(tasksData?.pages[0]?.hasMore).toBe(true);
+    expect(typeof tasksData?.pages[0]?.nextCursor).toBe("string");
   });
 });

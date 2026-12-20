@@ -123,4 +123,18 @@ describe("P1-10 task query spec", () => {
     expect(matchesTaskQuerySpec(overdue, spec, { statusCategory: "completed" })).toBe(false);
     expect(matchesTaskQuerySpec(overdue, spec)).toBe(true);
   });
+
+  test("scheduledState filters scheduled and unscheduled tasks independently of dueDate", () => {
+    const unschedSpec = buildTaskQuerySpec({ scheduledState: "unscheduled" });
+    const schedSpec = buildTaskQuerySpec({ scheduledState: "scheduled" });
+    const allSpec = buildTaskQuerySpec({ scheduledState: "all" });
+    const unschedWithDue = { ...baseTask, scheduledDate: null, dueDate: "2026-12-30" };
+    const schedTask = { ...baseTask, scheduledDate: "2026-12-20", dueDate: null };
+    expect(matchesTaskQuerySpec(unschedWithDue, unschedSpec)).toBe(true);
+    expect(matchesTaskQuerySpec(schedTask, unschedSpec)).toBe(false);
+    expect(matchesTaskQuerySpec(schedTask, schedSpec)).toBe(true);
+    expect(matchesTaskQuerySpec(unschedWithDue, schedSpec)).toBe(false);
+    expect(matchesTaskQuerySpec(unschedWithDue, allSpec)).toBe(true);
+    expect(matchesTaskQuerySpec(schedTask, allSpec)).toBe(true);
+  });
 });

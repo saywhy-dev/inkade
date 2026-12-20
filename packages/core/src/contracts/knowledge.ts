@@ -111,13 +111,11 @@ export interface ListDocumentsQueryInput {
   readonly q?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
 }
 
 export interface ListRevisionsQueryInput {
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
 }
 
 export type DeleteDocumentQueryInput =
@@ -228,26 +226,6 @@ export interface WorkspaceOutlineNodeMatchDto {
   readonly documentTitle: string;
   readonly spaceId: SpaceId;
   readonly documentKind: DocumentKind;
-}
-
-export interface WorkspaceOutlineNodeSearchSummary {
-  readonly nodeId: OutlineNodeId;
-  readonly documentId: DocumentId;
-  readonly documentTitle: string;
-  readonly spaceId: SpaceId;
-  readonly documentKind: DocumentKind;
-  readonly snippet: string;
-  readonly contentChars: number;
-  readonly contentTruncated: boolean;
-  readonly checked: boolean | null;
-  readonly collapsed: boolean;
-  readonly updatedAt: string;
-}
-
-export interface PaginatedOutlineNodeSearchResponse {
-  readonly matches: readonly WorkspaceOutlineNodeSearchSummary[];
-  readonly hasMore: boolean;
-  readonly nextCursor: string | null;
 }
 
 export interface OutlineBatchRequestOptions {

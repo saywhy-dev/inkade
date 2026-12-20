@@ -6,7 +6,6 @@ import {
   asSpaceId,
   asTaskId,
   asWorkspaceId,
-  type SearchHit,
   type SemanticSearchResult,
 } from "@inkade/core";
 import {
@@ -459,39 +458,51 @@ describe("useInstantHybridSearch", () => {
       betaSemanticCalls += 1;
       return Promise.reject(Object.assign(new Error("Semantic forbidden"), { status: 403 }));
     };
-    client.search.query = (input): Promise<SearchHit[]> => {
+    client.search.query = (input) => {
       if (input.q === "alpha") {
-        return Promise.resolve([
+        return Promise.resolve({
+          hits: [
+            {
+              entityType: "document",
+              entityId: "doc_alpha_stale_remote",
+              documentId: asDocumentId("doc_alpha_stale_remote"),
+              nodeId: null,
+              spaceId: asSpaceId("spc_research"),
+              kind: "article",
+              title: "Stale Alpha Remote",
+              snippet: "must never overwrite beta",
+              tags: [],
+              score: 100,
+              updatedAt: FIXED_TEST_ISO,
+              trustTier: "owner_authored",
+            },
+          ],
+          nextCursor: null,
+          hasMore: false,
+          trustTier: "owner_authored",
+        });
+      }
+      return Promise.resolve({
+        hits: [
           {
             entityType: "document",
-            entityId: "doc_alpha_stale_remote",
-            documentId: asDocumentId("doc_alpha_stale_remote"),
+            entityId: "doc_beta",
+            documentId: asDocumentId("doc_beta"),
             nodeId: null,
             spaceId: asSpaceId("spc_research"),
             kind: "article",
-            title: "Stale Alpha Remote",
-            snippet: "must never overwrite beta",
-            tags: [],
-            score: 100,
+            title: "Beta Protocol",
+            snippet: "keyword fallback beta",
+            tags: ["perf"],
+            score: 10,
             updatedAt: FIXED_TEST_ISO,
+            trustTier: "owner_authored",
           },
-        ]);
-      }
-      return Promise.resolve([
-        {
-          entityType: "document",
-          entityId: "doc_beta",
-          documentId: asDocumentId("doc_beta"),
-          nodeId: null,
-          spaceId: asSpaceId("spc_research"),
-          kind: "article",
-          title: "Beta Protocol",
-          snippet: "keyword fallback beta",
-          tags: ["perf"],
-          score: 10,
-          updatedAt: FIXED_TEST_ISO,
-        },
-      ]);
+        ],
+        nextCursor: null,
+        hasMore: false,
+        trustTier: "owner_authored",
+      });
     };
 
     const fallbackCalls: Array<{ readonly err: unknown; readonly identity: string }> = [];

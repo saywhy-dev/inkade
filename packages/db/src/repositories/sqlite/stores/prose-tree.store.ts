@@ -75,6 +75,7 @@ export function createProseTreeStore(ctx: SqliteRepoContext): ProseTreeStore {
     listWorkspaceMirrorNodePairs: (workspaceId) => outline.listWorkspaceMirrorNodePairs(workspaceId),
     listRevisions: (documentId, options) => revision.listRevisions(documentId, options),
     listRevisionsPage: (documentId, options) => revision.listRevisionsPage(documentId, options),
+    listRevisionSummariesPage: (documentId, options) => revision.listRevisionSummariesPage(documentId, options),
     getRevision: (documentId, version) => revision.getRevision(documentId, version),
     getRevisionById: (revisionId) => revision.getRevisionById(revisionId),
     getLatestRevision: (documentId) => revision.getLatestRevision(documentId),

@@ -280,5 +280,60 @@ describe("bound-cursor", () => {
         { domain: "revisions", fingerprint: baseDocFp },
       ),
     );
+    expectValidationError(() =>
+      decodeBoundCursor(
+        encRaw({ v: 2, domain: "revisions", fingerprint: baseDocFp, sort, key: ["a"] }),
+        { domain: "revisions", fingerprint: baseDocFp, sort: [{ field: "updated_at", dir: "asc" }] },
+      ),
+    );
+    expectValidationError(() =>
+      decodeBoundCursor(
+        encRaw({ v: 2, domain: "revisions", fingerprint: baseDocFp, sort, key: ["a"] }),
+        { domain: "revisions", fingerprint: baseDocFp, sort: [{ field: "updated_at", dir: "desc" }, { field: "id", dir: "asc" }] },
+      ),
+    );
+
+    // Exact BOUND_CURSOR_MAX_LENGTH boundary passes encoding/decoding
+    const exactBase = JSON.stringify({ v: 2, domain: "entities_query", fingerprint: baseDocFp, sort, key: [""] });
+    const targetRawLen = Math.floor((BOUND_CURSOR_MAX_LENGTH * 3) / 4);
+    const padLen = Math.max(0, targetRawLen - exactBase.length);
+    const exactEncoded = encodeBoundCursor({
+      domain: "entities_query",
+      fingerprint: baseDocFp,
+      sort,
+      key: ["x".repeat(padLen)],
+    });
+    expect(exactEncoded.length).toBe(BOUND_CURSOR_MAX_LENGTH);
+    expect(
+      decodeBoundCursor(exactEncoded, { domain: "entities_query", fingerprint: baseDocFp }).key,
+    ).toEqual(["x".repeat(padLen)]);
+
+    // allowForeignFingerprint accepts valid 16-hex foreign fingerprints and rejects malformed ones
+    const foreignFp = "0123456789abcdef";
+    const foreignCursor = encodeBoundCursor({
+      domain: "documents",
+      fingerprint: foreignFp,
+      sort,
+      key: ["doc_foreign"],
+    });
+    expect(
+      decodeBoundCursor(foreignCursor, {
+        domain: "documents",
+        fingerprint: baseDocFp,
+        allowForeignFingerprint: true,
+      }).fingerprint,
+    ).toBe(foreignFp);
+    expectValidationError(() =>
+      decodeBoundCursor(
+        encRaw({ v: 2, domain: "documents", fingerprint: "NOTHEX1234567890", sort, key: ["doc_1"] }),
+        { domain: "documents", fingerprint: baseDocFp, allowForeignFingerprint: true },
+      ),
+    );
+    expectValidationError(() =>
+      decodeBoundCursor(
+        encRaw({ v: 2, domain: "documents", fingerprint: "0123abcd", sort, key: ["doc_1"] }),
+        { domain: "documents", fingerprint: baseDocFp, allowForeignFingerprint: true },
+      ),
+    );
   });
 });

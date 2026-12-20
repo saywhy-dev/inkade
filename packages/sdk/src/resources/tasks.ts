@@ -125,7 +125,7 @@ async function listTaskPage(
     tasks,
     total: res.total ?? tasks.length,
     hasMore: Boolean(res.hasMore),
-    ...(res.nextCursor !== undefined ? { nextCursor: res.nextCursor } : {}),
+    nextCursor: res.nextCursor ?? null,
   };
 }
 

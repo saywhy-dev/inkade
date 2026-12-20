@@ -164,12 +164,6 @@ const DOCUMENT_TRASH_SORT: readonly BoundCursorSortEntry[] = [
   { field: "id", dir: "asc" },
 ];
 
-export function assertDocumentListPaginationInput(options?: ListDocumentsOptions): void {
-  if (options?.cursor !== undefined && options.offset !== undefined) {
-    throw new InkadeError("VALIDATION_ERROR", "cursor and offset cannot be combined");
-  }
-}
-
 export function buildDocumentListOrder(options?: ListDocumentsOptions): SQL[] {
   if (options?.trashedOnly) {
     return [desc(documents.trashedAt), asc(documents.id)];

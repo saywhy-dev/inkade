@@ -7,7 +7,9 @@ import {
   encodeBoundCursor,
   InkadeError,
   isPlainRecord,
+  jsonRecordSchema,
   normalizeTagKey,
+  parseJsonWithSchema,
   TRUST_TIER_ENTITY_TYPES,
   type BoundCursorSortEntry,
   type ContentTrustTier,
@@ -119,13 +121,7 @@ function sqlNum(value: SqlCell | undefined): number {
 }
 
 function parseJsonRecord(value: SqlCell | undefined): Record<string, unknown> | null {
-  if (typeof value !== "string" || value.length === 0) return null;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return isPlainRecord(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  return parseJsonWithSchema(typeof value === "string" ? value : null, jsonRecordSchema, null);
 }
 
 function buildBoundedExcerpt(

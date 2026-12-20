@@ -42,8 +42,8 @@ describe("@inkade/core/validators Slice B (tasks, calendar, collaboration, workf
       includeCompleted: true,
       includeTrashed: false,
       limit: 25,
-      offset: 0,
     });
+    expect(listTasksRouteQuerySchema.safeParse({ offset: 0 }).success).toBe(false);
     expect(listTasksRouteQuerySchema.parse({}).includeCompleted).toBeUndefined();
 
     expect(completeTaskBodySchema.parse({})).toEqual({ completed: true });

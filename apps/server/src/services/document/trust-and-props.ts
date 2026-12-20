@@ -93,12 +93,6 @@ const DOCUMENT_TRASH_SORT: readonly BoundCursorSortEntry[] = [
   { field: "id", dir: "asc" },
 ];
 
-function assertDocumentPaginationOptions(options?: ListDocumentsServiceOptions): void {
-  if (options?.cursor !== undefined && options.offset !== undefined) {
-    throw new InkadeError("VALIDATION_ERROR", "cursor and offset cannot be combined");
-  }
-}
-
 function buildDocumentCursorContext(workspaceId: string, resolved: ListDocumentsOptions): {
   readonly isTrash: boolean;
   readonly sort: readonly BoundCursorSortEntry[];
@@ -180,7 +174,6 @@ async function prepareListDocumentOptions(
   principal: Principal,
   options?: ListDocumentsServiceOptions,
 ): Promise<ListDocumentsOptions | null> {
-  assertDocumentPaginationOptions(options);
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
 
   if (options?.spaceId) {
@@ -235,7 +228,6 @@ async function prepareListDocumentOptions(
     tagAllowlist: scopeFilter.tagAllowlist,
     ...(allowedTrustTiers !== undefined ? { allowedTrustTiers } : {}),
     limit: options?.limit === null ? null : (options?.limit ?? 100),
-    ...(options?.offset !== undefined ? { offset: options.offset } : {}),
     ...(options?.cursor !== undefined ? { cursor: options.cursor } : {}),
   };
 

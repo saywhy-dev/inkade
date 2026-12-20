@@ -40,7 +40,7 @@ import {
   applyConfirmedTrashDeletesToPages,
   collectEmptyTrashSnapshot,
   dedupeTrashPages,
-  fetchOverlapVerifiedTrashPage,
+  fetchTrashPage,
   removeDocumentFromTrashPages,
   shouldAbortTrashDeleteBatch,
   toTrashDeleteTarget,
@@ -54,26 +54,24 @@ import {
 function useTrashDocumentsInfiniteQuery(emptyErrorMessage: string) {
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
-  const queryClient = useQueryClient();
 
   return useInfiniteQuery<
     TrashPageChunk,
     Error,
-    InfiniteData<TrashPageChunk, number>,
+    InfiniteData<TrashPageChunk, string | null>,
     typeof TRASH_QUERY_KEY,
-    number
+    string | null
   >({
     queryKey: TRASH_QUERY_KEY,
-    initialPageParam: 0,
+    initialPageParam: null,
     queryFn: ({ pageParam }) =>
       executeReplicaFirstQuery<TrashPageChunk>({
         syncCtx,
         forceRemote: true,
         fetchRemote: () =>
-          fetchOverlapVerifiedTrashPage({
+          fetchTrashPage({
             listPage: (input) => client.documents.listPage(input),
-            pageParam,
-            cached: queryClient.getQueryData<InfiniteData<TrashPageChunk, number>>(TRASH_QUERY_KEY),
+            cursor: pageParam,
           }),
         readReplica: async (replicaStore) => {
           const [meta, trashed] = await Promise.all([
@@ -89,13 +87,13 @@ function useTrashDocumentsInfiniteQuery(emptyErrorMessage: string) {
             documents: trashed,
             total: trashed.length,
             hasMore: false,
-            nextOffset: trashed.length,
-            rewoundToZero: false,
+            nextCursor: null,
           };
         },
         emptyErrorMessage,
       }),
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextOffset : undefined),
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
   });
 }
 
@@ -404,7 +402,7 @@ export function TrashPage(): React.ReactElement {
 
   const removeFromCache = useCallback(
     (documentId: DocumentId) => {
-      queryClient.setQueryData<InfiniteData<TrashPageChunk, number>>(TRASH_QUERY_KEY, (old) =>
+      queryClient.setQueryData<InfiniteData<TrashPageChunk, string | null>>(TRASH_QUERY_KEY, (old) =>
         removeDocumentFromTrashPages(old, documentId),
       );
     },
@@ -569,7 +567,7 @@ export function TrashPage(): React.ReactElement {
         });
         if (succeeded.length > 0) {
           deletedCount += succeeded.length;
-          queryClient.setQueryData<InfiniteData<TrashPageChunk, number>>(TRASH_QUERY_KEY, (old) =>
+          queryClient.setQueryData<InfiniteData<TrashPageChunk, string | null>>(TRASH_QUERY_KEY, (old) =>
             applyConfirmedTrashDeletesToPages(
               old,
               succeeded.map((target) => target.id),

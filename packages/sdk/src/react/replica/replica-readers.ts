@@ -1,17 +1,23 @@
 import {
   asSpaceId,
   asWorkspaceId,
+  computeDocumentListFingerprint,
+  decodeBoundCursor,
   deduplicateTags,
+  encodeBoundCursor,
   extractExcerpt,
+  InkadeError,
   normalizeTagKey,
   OBJECT_QUERY_MAX_LIMIT,
   stripTagPrefix,
+  type BoundCursorSortEntry,
   type DocumentKind,
   type ObjectQueryAST,
   type ObjectQueryFilterLeaf,
   type DocumentRecord,
   type DocumentSummary,
   type DocumentTemplate,
+  type PaginatedDocumentListResponse,
   type SavedView,
   type Space,
   type WorkspaceId,
@@ -28,6 +34,7 @@ import {
 import {
   compareLexicalAsc,
   compareLexicalDesc,
+  hasBootstrappedReplica,
   isStoredDocumentRecord,
   isStoredEntityTagRecord,
   isStoredSavedView,
@@ -151,6 +158,9 @@ function buildDocumentListAst(
       : { includeTrashed: wantTrashed === undefined ? params.includeTrashed === true : false }),
     includeSystem: false,
     ...(filters.length > 0 ? { filters } : {}),
+    // OBJECT_QUERY_SORT_FIELDS does not include `trashed_at`, so `trashedOnly` keeps
+    // `canUseDirectPage = false`, fetches with OBJECT_QUERY_MAX_LIMIT, and sorts in memory
+    // by `trashedAt DESC, id ASC` to match server order.
     sort:
       wantTrashed === true
         ? [
@@ -165,14 +175,13 @@ function buildDocumentListAst(
     limit,
   };
 
-  const offset = params.offset !== undefined && params.offset > 0 ? params.offset : 0;
   const canUseDirectPage =
     !hasEmptySpaceParam &&
     wantTrashed !== true &&
     params.tag === undefined &&
     !params.unreadOnly &&
     !params.q &&
-    offset === 0 &&
+    !params.cursor &&
     params.limit !== undefined &&
     params.limit >= 1 &&
     params.limit <= OBJECT_QUERY_MAX_LIMIT;
@@ -180,13 +189,172 @@ function buildDocumentListAst(
   return { ast, hasEmptyStringParam: hasEmptySpaceParam, canUseDirectPage };
 }
 
+const REPLICA_DOC_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
+  { field: "pinned", dir: "desc" },
+  { field: "updated_at", dir: "desc" },
+  { field: "id", dir: "asc" },
+];
+const REPLICA_DOC_TRASH_SORT: readonly BoundCursorSortEntry[] = [
+  { field: "trashed_at", dir: "desc" },
+  { field: "id", dir: "asc" },
+];
+
+export function buildReplicaDocumentCursorContext(filter: ReadReplicaDocumentsParams) {
+  const isTrash = (filter.trashed ?? filter.trashedOnly) === true;
+  const sort = isTrash ? REPLICA_DOC_TRASH_SORT : REPLICA_DOC_REGULAR_SORT;
+  const fingerprint = computeDocumentListFingerprint({
+    scopeHash: "replica",
+    spaceId: filter.spaceId,
+    kind: filter.kind,
+    tag: filter.tag,
+    pinnedOnly: filter.pinnedOnly ?? filter.pinned,
+    includeTrashed: filter.includeTrashed,
+    trashedOnly: isTrash,
+    unreadOnly: filter.unreadOnly,
+    captureSource: filter.captureSource,
+    captureOriginGroup: filter.captureOriginGroup,
+    query: filter.q,
+    sort,
+  });
+  return { isTrash, sort, fingerprint };
+}
+
+export function isDocumentStrictlyAfterCursor(
+  doc: DocumentSummary,
+  isTrash: boolean,
+  key: readonly (string | number | boolean | null)[],
+): boolean {
+  if (isTrash) {
+    const [trashedAt, id] = key;
+    if (typeof trashedAt !== "string" || typeof id !== "string") return true;
+    const docTrashed = doc.trashedAt ?? "";
+    const trashCmp = compareLexicalDesc(docTrashed, trashedAt);
+    return trashCmp > 0 || (trashCmp === 0 && compareLexicalAsc(doc.id, id) > 0);
+  }
+  const [pinnedVal, updatedAt, id] = key;
+  if ((pinnedVal !== 0 && pinnedVal !== 1) || typeof updatedAt !== "string" || typeof id !== "string") {
+    return true;
+  }
+  const docPinned = doc.pinned ? 1 : 0;
+  if (docPinned !== pinnedVal) return docPinned < pinnedVal;
+  const updatedCmp = compareLexicalDesc(doc.updatedAt, updatedAt);
+  return updatedCmp > 0 || (updatedCmp === 0 && compareLexicalAsc(doc.id, id) > 0);
+}
+
+function assertValidDocumentCursorKey(
+  isTrash: boolean,
+  key: readonly (string | number | boolean | null)[],
+): void {
+  if (isTrash) {
+    const [trashedAt, id] = key;
+    if (typeof trashedAt !== "string" || typeof id !== "string") {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid trash document cursor key");
+    }
+    return;
+  }
+  const [pinnedVal, updatedAt, id] = key;
+  if ((pinnedVal !== 0 && pinnedVal !== 1) || typeof updatedAt !== "string" || typeof id !== "string") {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
+  }
+}
+
+export interface DecodedReplicaDocumentCursor {
+  readonly isTrash: boolean;
+  readonly key: readonly (string | number | boolean | null)[];
+}
+
+/**
+ * Matches a cursor issued locally with `scopeHash: "replica"` for the exact `filter` and sort,
+ * returning its validated sort key or `null` for server-scoped/foreign cursors.
+ */
+export function tryDecodeReplicaDocumentCursorKey(
+  cursor: string,
+  filter: ReadReplicaDocumentsParams,
+): DecodedReplicaDocumentCursor | null {
+  const { limit: _ignoredLimit, cursor: _ignoredCursor, ...filterWithoutPaging } = filter;
+  const ctx = buildReplicaDocumentCursorContext(filterWithoutPaging);
+  try {
+    const decoded = decodeBoundCursor(cursor, {
+      domain: "documents",
+      fingerprint: ctx.fingerprint,
+      sort: ctx.sort,
+      keyLength: ctx.isTrash ? 2 : 3,
+    });
+    assertValidDocumentCursorKey(ctx.isTrash, decoded.key);
+    return { isTrash: ctx.isTrash, key: decoded.key };
+  } catch {
+    // intentional-fallback: server-scoped or unrelated cursors return null and pass through.
+    return null;
+  }
+}
+
+/**
+ * Paginates local replica documents using bound keyset cursors matching server order
+ * (`trashedAt DESC, id ASC` in trash; `pinned DESC, updatedAt DESC, id ASC` otherwise).
+ */
+export async function readReplicaDocumentPage(
+  replicaStore: LocalReplicaStore,
+  filter: ReadReplicaDocumentsParams,
+  cursor: string | null | undefined,
+  pageSize: number,
+  engineBootstrapped = false,
+): Promise<PaginatedDocumentListResponse | null> {
+  const { limit: _ignoredLimit, cursor: _ignoredCursor, ...filterWithoutPaging } = filter;
+  const [meta, allMatched] = await Promise.all([
+    replicaStore.getMeta(),
+    readReplicaDocuments(replicaStore, filterWithoutPaging),
+  ]);
+  if (!engineBootstrapped && !hasBootstrappedReplica(meta) && allMatched.length === 0) {
+    return null;
+  }
+  const ctx = buildReplicaDocumentCursorContext(filterWithoutPaging);
+  let remaining = allMatched;
+  if (typeof cursor === "string" && cursor.length > 0) {
+    const decoded = decodeBoundCursor(cursor, {
+      domain: "documents",
+      fingerprint: ctx.fingerprint,
+      sort: ctx.sort,
+      keyLength: ctx.isTrash ? 2 : 3,
+      allowForeignFingerprint: true,
+    });
+    assertValidDocumentCursorKey(ctx.isTrash, decoded.key);
+    remaining = allMatched.filter((doc) =>
+      isDocumentStrictlyAfterCursor(doc, ctx.isTrash, decoded.key),
+    );
+  }
+  const slice = remaining.slice(0, pageSize);
+  const hasMore = remaining.length > pageSize;
+  const lastDoc = slice[slice.length - 1];
+  const nextCursor =
+    hasMore && lastDoc
+      ? encodeBoundCursor({
+          domain: "documents",
+          fingerprint: ctx.fingerprint,
+          sort: ctx.sort,
+          key: ctx.isTrash
+            ? [lastDoc.trashedAt ?? "", lastDoc.id]
+            : [lastDoc.pinned ? 1 : 0, lastDoc.updatedAt, lastDoc.id],
+        })
+      : null;
+  return {
+    documents: slice,
+    total: allMatched.length,
+    hasMore,
+    nextCursor,
+  };
+}
+
 export async function readReplicaDocuments(
   replicaStore: LocalReplicaStore,
   params: ReadReplicaDocumentsParams = {},
 ): Promise<DocumentSummary[]> {
+  const wantTrashed = params.trashed ?? params.trashedOnly;
   const { ast, hasEmptyStringParam, canUseDirectPage } = buildDocumentListAst(
     params,
-    params.limit !== undefined && params.limit >= 1 && params.limit <= OBJECT_QUERY_MAX_LIMIT
+    wantTrashed !== true &&
+      params.limit !== undefined &&
+      params.limit >= 1 &&
+      params.limit <= OBJECT_QUERY_MAX_LIMIT
       ? params.limit
       : OBJECT_QUERY_MAX_LIMIT,
   );
@@ -224,7 +392,6 @@ export async function readReplicaDocuments(
       matched.push(entity.data);
     }
   }
-  const wantTrashed = params.trashed ?? params.trashedOnly;
   const sorted = [...matched].sort((a, b) => {
     if (wantTrashed === true) {
       const trashCmp = compareLexicalDesc(a.trashedAt ?? "", b.trashedAt ?? "");
@@ -234,9 +401,8 @@ export async function readReplicaDocuments(
     const updatedCmp = compareLexicalDesc(a.updatedAt, b.updatedAt);
     return updatedCmp !== 0 ? updatedCmp : compareLexicalAsc(a.id, b.id);
   });
-  const offset = params.offset !== undefined && params.offset > 0 ? params.offset : 0;
-  const end = params.limit !== undefined && params.limit >= 0 ? offset + params.limit : undefined;
-  return sorted.slice(offset, end).map(buildDocumentSummary);
+  const end = params.limit !== undefined && params.limit >= 0 ? params.limit : undefined;
+  return sorted.slice(0, end).map(buildDocumentSummary);
 }
 
 export async function readReplicaSpaces(

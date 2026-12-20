@@ -16,7 +16,8 @@ import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
 import {
   executeReplicaFirstQuery,
-  readReplicaDocuments,
+  fetchServerDocumentPageBridgingReplicaCursor,
+  readReplicaDocumentPage,
   resolveReplicaFirstStaleTime,
   useInkadeClient,
   useInkadePropertySchemas,
@@ -161,51 +162,35 @@ export function useLibraryDocsQuery(
     Error
   >({
     queryKey: inkadeQueryKeys.infiniteDocuments(serverFilter),
-    initialPageParam: 0,
+    initialPageParam: null,
     placeholderData: keepPreviousData,
     staleTime: resolveReplicaFirstStaleTime(isReplicaFresh, "document"),
     queryFn: ({ pageParam }) => {
-      const offset = Number(pageParam ?? 0);
+      const cursor = typeof pageParam === "string" && pageParam.length > 0 ? pageParam : undefined;
       return executeReplicaFirstQuery<PaginatedDocumentListResponse>({
         syncCtx,
         entityType: "document",
         fetchRemote: () =>
-          client.documents.listPage({
-            ...serverFilter,
-            limit: LIBRARY_PAGE_SIZE,
-            offset,
-          }),
-        readReplica: async (replicaStore) => {
-          const [meta, allMatched] = await Promise.all([
-            replicaStore.getMeta(),
-            readReplicaDocuments(replicaStore, serverFilter),
-          ]);
-          const hasBootstrap =
-            syncCtx?.engine?.getState().bootstrapComplete === true ||
-            meta?.bootstrapComplete === true ||
-            meta?.bootstrapPhase === "hot" ||
-            meta?.bootstrapPhase === "full";
-          if (!hasBootstrap && allMatched.length === 0) return null;
-          const pageSlice = allMatched.slice(offset, offset + LIBRARY_PAGE_SIZE);
-          return {
-            documents: pageSlice,
-            total: allMatched.length,
-            hasMore: offset + pageSlice.length < allMatched.length,
-          };
-        },
+          fetchServerDocumentPageBridgingReplicaCursor(
+            client,
+            serverFilter,
+            cursor,
+            LIBRARY_PAGE_SIZE,
+          ),
+        readReplica: (replicaStore) =>
+          readReplicaDocumentPage(
+            replicaStore,
+            serverFilter,
+            cursor,
+            LIBRARY_PAGE_SIZE,
+            syncCtx?.engine?.getState().bootstrapComplete === true,
+          ),
         emptyErrorMessage: t("inbox.offlineLibraryUnavailable"),
       });
     },
-    getNextPageParam: (lastPage, allPages) => {
-      const items = isDocSummaryArray(lastPage) ? lastPage : lastPage.documents;
-      const hasMore = isDocSummaryArray(lastPage)
-        ? items.length >= LIBRARY_PAGE_SIZE
-        : lastPage.hasMore;
-      if (!hasMore) return undefined;
-      return allPages.reduce(
-        (sum, page) => sum + (isDocSummaryArray(page) ? page.length : page.documents.length),
-        0,
-      );
+    getNextPageParam: (lastPage) => {
+      if (isDocSummaryArray(lastPage)) return undefined;
+      return lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined;
     },
   });
 

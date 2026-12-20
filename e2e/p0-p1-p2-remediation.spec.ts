@@ -908,7 +908,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     // Read real backend ordering (trashedAt DESC, id ASC) so assertions match SQLite's exact pages
     const orderedTrashRes = await apiJson<{
       documents: ReadonlyArray<{ readonly id: string; readonly title: string }>;
-    }>(request, "GET", "/api/v1/documents?trashedOnly=true&limit=20&offset=0");
+    }>(request, "GET", "/api/v1/documents?trashedOnly=true&limit=20");
     expect(orderedTrashRes.status).toBe(200);
     const orderedSeeded = orderedTrashRes.body.documents.filter((d) => seededTrashIds.has(d.id));
     expect(orderedSeeded).toHaveLength(4);

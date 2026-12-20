@@ -54,7 +54,6 @@ export interface ListDocumentsOptions {
   readonly captureOriginGroup?: CaptureOriginGroup | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | null | undefined;
-  readonly offset?: number | undefined;
 }
 
 export interface FindDocumentBySourceUrlOptions {
@@ -230,7 +229,6 @@ export interface ListRevisionsOptions {
   readonly cursor?: string | undefined;
   readonly scopeHash?: string | undefined;
   readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
 }
 
 export const DEFAULT_REVISIONS_LIMIT = 50;

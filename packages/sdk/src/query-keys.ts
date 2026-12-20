@@ -55,12 +55,11 @@ export type UnifiedSearchQueryFilter = Omit<
 export type ThreadBindingListFilter = ThreadBindingsListQuery;
 
 export type TaskListFilter = ClientQueryInput<
-  Omit<ListTasksQuery, "includeCompleted" | "includeTrashed" | "limit" | "offset">
+  Omit<ListTasksQuery, "includeCompleted" | "includeTrashed" | "limit">
 > & {
   readonly includeCompleted?: boolean | undefined;
   readonly includeTrashed?: boolean | undefined;
   readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
 };
 
 export type ProjectListFilter = ProjectsListQuery;
@@ -129,12 +128,12 @@ export const inkadeQueryKeys = {
   revisionsPrefix: () => queryCollectionKey("revisions"),
   revisions: (
     documentId: DocumentId,
-    options?: { readonly limit?: number | undefined; readonly offset?: number | undefined },
+    options?: { readonly limit?: number | undefined; readonly cursor?: string | undefined },
   ) =>
-    options && (options.limit !== undefined || options.offset !== undefined)
+    options && (options.limit !== undefined || options.cursor !== undefined)
       ? queryCollectionKey("revisions", documentId, {
           ...(options.limit !== undefined ? { limit: options.limit } : {}),
-          ...(options.offset !== undefined ? { offset: options.offset } : {}),
+          ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
         })
       : queryCollectionKey("revisions", documentId),
   revisionDiffPrefix: () => queryCollectionKey("revision-diff"),

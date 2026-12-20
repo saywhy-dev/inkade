@@ -290,11 +290,10 @@ function jsExpected(fixture: Fixture, options: ListTasksOptions) {
     (a, b) => compareText(a.orderKey, b.orderKey) || compareText(a.id, b.id),
   );
   const limit = Math.max(1, Math.min(200, options.limit ?? 50));
-  const offset = Math.max(0, options.offset ?? 0);
-  const page = sorted.slice(offset, offset + limit);
+  const page = sorted.slice(0, limit);
   return {
     total: sorted.length,
-    hasMore: offset + page.length < sorted.length,
+    hasMore: page.length < sorted.length,
     ids: page.map((task) => task.id),
   };
 }
@@ -338,7 +337,6 @@ const QUERY_ARBITRARY = fc.record({
   ),
   today: fc.constantFrom<string | undefined>(undefined, TODAY),
   q: fc.constantFrom<string | undefined>(undefined, "alpha", "seed", "pbt-"),
-  offset: fc.integer({ min: 0, max: 13 }),
   limit: fc.integer({ min: 1, max: 5 }),
   rules: fc.array(fc.constantFrom(...RULE_POOL), { minLength: 1, maxLength: 4 }),
 });
@@ -368,7 +366,11 @@ describe("P1-10 SQL vs replica task query parity (property-based)", () => {
       expect(await run({ ...all, filterRules: rules([{ dimId: "ade", operator: "is", values: ["false"] }]) })).toEqual(["tsk_07", "tsk_04", "tsk_06", "tsk_10", "tsk_05", "tsk_08", "tsk_01", "tsk_12", "tsk_09", "tsk_11"]);
       expect(await run({ ...all, filterRules: rules([{ dimId: "ade", operator: "is_not", values: ["false"] }]) })).toEqual(["tsk_02", "tsk_03"]);
 
-      const paginated = await fixture.work.listTasks(WS, { offset: 2, limit: 3 });
+      const page1 = await fixture.work.listTasks(WS, { limit: 2 });
+      expect(page1.total).toBe(8);
+      expect(page1.hasMore).toBe(true);
+      expect(page1.nextCursor).toBeTruthy();
+      const paginated = await fixture.work.listTasks(WS, { cursor: page1.nextCursor!, limit: 3 });
       expect(paginated.total).toBe(8);
       expect(paginated.hasMore).toBe(true);
       expect(paginated.tasks.map((task) => task.id)).toEqual(
@@ -389,7 +391,6 @@ describe("P1-10 SQL vs replica task query parity (property-based)", () => {
             includeCompleted: query.includeCompleted,
             includeTrashed: query.includeTrashed,
             filterRules: encodeFilterRulesToParam(query.rules),
-            offset: query.offset,
             limit: query.limit,
             ...(query.statusCategory ? { statusCategory: query.statusCategory } : {}),
             ...(query.today ? { today: query.today } : {}),

@@ -674,13 +674,23 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       makeSummary("doc_sg_4"),
     ];
     let truncatedExact = false;
+    const fakeListSummaries = (
+      _ws: string,
+      opts?: { readonly limit?: number | null; readonly cursor?: string },
+    ) => {
+      let start = 0;
+      if (opts?.cursor) {
+        const raw = JSON.parse(Buffer.from(opts.cursor, "base64url").toString("utf8")) as {
+          readonly key: readonly unknown[];
+        };
+        const lastId = raw.key[raw.key.length - 1];
+        const idx = fakeDocs.findIndex((d) => d.id === lastId);
+        start = idx >= 0 ? idx + 1 : fakeDocs.length;
+      }
+      return Promise.resolve(fakeDocs.slice(start, start + (opts?.limit ?? 10)));
+    };
     for await (const _batch of iterateDocumentSummaryBatches(
-      {
-        listDocumentSummaries: (_ws, opts) =>
-          Promise.resolve(
-            fakeDocs.slice(opts?.offset ?? 0, (opts?.offset ?? 0) + (opts?.limit ?? 10)),
-          ),
-      },
+      { listDocumentSummaries: fakeListSummaries },
       DEFAULT_WORKSPACE_ID,
       {
         batchSize: 2,
@@ -696,12 +706,7 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
 
     let truncatedShort = false;
     for await (const _batch of iterateDocumentSummaryBatches(
-      {
-        listDocumentSummaries: (_ws, opts) =>
-          Promise.resolve(
-            fakeDocs.slice(opts?.offset ?? 0, (opts?.offset ?? 0) + (opts?.limit ?? 10)),
-          ),
-      },
+      { listDocumentSummaries: fakeListSummaries },
       DEFAULT_WORKSPACE_ID,
       {
         batchSize: 2,

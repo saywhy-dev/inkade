@@ -1,5 +1,7 @@
 import { asRevisionId, type DocumentId, type DocumentRecord, type DocumentRevision } from "@inkade/core";
-import { useInkadeClient, useInkadeRevisions, useInkadeRevisionDiff } from "@inkade/sdk/react";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeClient, useInkadeRevisionDiff } from "@inkade/sdk/react";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildSectionChangeStats } from "./section-change-model.ts";
 
@@ -39,17 +41,30 @@ export function useHistoryReviewState(
   clearRequest: () => void,
 ) {
   const client = useInkadeClient();
-  const revisionsQuery = useInkadeRevisions(documentId ?? undefined);
-  const firstPageRevisions = revisionsQuery.data ?? EMPTY_REVISIONS;
+  const revisionsQuery = useQuery({
+    queryKey: documentId
+      ? ([...inkadeQueryKeys.revisions(documentId, { limit: REVISIONS_PAGE_SIZE }), "page"] as const)
+      : ([...inkadeQueryKeys.revisionsPrefix(), "page", null] as const),
+    enabled: Boolean(documentId),
+    queryFn: () => {
+      if (!documentId) {
+        return Promise.reject(new Error("documentId is required"));
+      }
+      return client.documents.listRevisionsPage(documentId, { limit: REVISIONS_PAGE_SIZE });
+    },
+  });
+  const firstPageRevisions = revisionsQuery.data?.revisions ?? EMPTY_REVISIONS;
   const [olderPages, setOlderPages] = useState<readonly DocumentRevision[]>([]);
   const [loadingMoreRevisions, setLoadingMoreRevisions] = useState(false);
   const [hasMoreFromServer, setHasMoreFromServer] = useState<boolean | null>(null);
+  const [nextCursorOverride, setNextCursorOverride] = useState<string | null | undefined>(undefined);
   const currentVersion = doc?.version ?? 1;
 
   useEffect(() => {
     setOlderPages(EMPTY_REVISIONS);
     setLoadingMoreRevisions(false);
     setHasMoreFromServer(null);
+    setNextCursorOverride(undefined);
   }, [documentId]);
 
   const rawRevisions = useMemo(() => {
@@ -85,26 +100,29 @@ export function useHistoryReviewState(
   }, [doc, documentId, hasSyntheticCurrent, rawRevisions]);
 
   const hasMoreRevisions =
-    hasMoreFromServer !== null ? hasMoreFromServer : firstPageRevisions.length >= REVISIONS_PAGE_SIZE;
+    hasMoreFromServer !== null ? hasMoreFromServer : (revisionsQuery.data?.hasMore ?? false);
+  const effectiveNextCursor =
+    nextCursorOverride !== undefined ? nextCursorOverride : (revisionsQuery.data?.nextCursor ?? null);
 
   const loadMoreRevisions = useCallback(async (): Promise<void> => {
-    if (!documentId || loadingMoreRevisions || !hasMoreRevisions) return;
+    if (!documentId || loadingMoreRevisions || !hasMoreRevisions || !effectiveNextCursor) return;
     setLoadingMoreRevisions(true);
     try {
-      const nextPage = await client.documents.listRevisions(documentId, {
+      const page = await client.documents.listRevisionsPage(documentId, {
         limit: REVISIONS_PAGE_SIZE,
-        offset: rawRevisions.length,
+        cursor: effectiveNextCursor,
       });
       setOlderPages((prev) => {
         const seen = new Set(prev.map((r) => r.version));
-        const additions = nextPage.filter((r) => !seen.has(r.version));
+        const additions = page.revisions.filter((r) => !seen.has(r.version));
         return additions.length > 0 ? [...prev, ...additions] : prev;
       });
-      setHasMoreFromServer(nextPage.length >= REVISIONS_PAGE_SIZE);
+      setNextCursorOverride(page.nextCursor);
+      setHasMoreFromServer(page.hasMore);
     } finally {
       setLoadingMoreRevisions(false);
     }
-  }, [client.documents, documentId, hasMoreRevisions, loadingMoreRevisions, rawRevisions.length]);
+  }, [client.documents, documentId, effectiveNextCursor, hasMoreRevisions, loadingMoreRevisions]);
 
   const [selection, setSelection] = useState<HistoryReviewSelection>({
     fromVersion: Math.max(1, currentVersion - 1),

@@ -31,7 +31,7 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
       })),
     );
 
-    const res = await fetch(`${baseUrl}/api/v1/documents?trashedOnly=true&limit=50&offset=0`);
+    const res = await fetch(`${baseUrl}/api/v1/documents?trashedOnly=true&limit=50`);
     expect(res.status).toBe(200);
     const json = (await res.json()) as {
       readonly documents: readonly { readonly id: string; readonly trashedAt: string | null }[];
@@ -128,38 +128,51 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
       }
     });
 
-    const page1Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=0`);
+    const legacyOffsetRes = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=0`);
+    expect(legacyOffsetRes.status).toBe(400);
+
+    const page1Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200`);
     expect(page1Res.status).toBe(200);
     const page1 = (await page1Res.json()) as {
       readonly tasks: readonly { readonly id: string }[];
       readonly total?: number;
       readonly hasMore?: boolean;
+      readonly nextCursor?: string | null;
     };
     expect(page1.tasks.length).toBe(200);
     expect(page1.total).toBe(450);
     expect(page1.hasMore).toBe(true);
+    expect(page1.nextCursor).toBeTruthy();
 
-    const page2Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=200`);
+    const page2Res = await fetch(
+      `${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&cursor=${encodeURIComponent(page1.nextCursor!)}`,
+    );
     expect(page2Res.status).toBe(200);
     const page2 = (await page2Res.json()) as {
       readonly tasks: readonly { readonly id: string }[];
       readonly total?: number;
       readonly hasMore?: boolean;
+      readonly nextCursor?: string | null;
     };
     expect(page2.tasks.length).toBe(200);
     expect(page2.total).toBe(450);
     expect(page2.hasMore).toBe(true);
+    expect(page2.nextCursor).toBeTruthy();
 
-    const page3Res = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&offset=400`);
+    const page3Res = await fetch(
+      `${baseUrl}/api/v1/tasks?includeCompleted=true&limit=200&cursor=${encodeURIComponent(page2.nextCursor!)}`,
+    );
     expect(page3Res.status).toBe(200);
     const page3 = (await page3Res.json()) as {
       readonly tasks: readonly { readonly id: string }[];
       readonly total?: number;
       readonly hasMore?: boolean;
+      readonly nextCursor?: string | null;
     };
     expect(page3.tasks.length).toBe(50);
     expect(page3.total).toBe(450);
     expect(page3.hasMore).toBe(false);
+    expect(page3.nextCursor).toBeNull();
 
     const allTaskIds = new Set([
       ...page1.tasks.map((t) => t.id),

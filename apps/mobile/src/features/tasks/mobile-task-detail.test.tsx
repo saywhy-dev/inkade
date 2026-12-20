@@ -132,7 +132,12 @@ function buildWorkflowStates(): readonly WorkflowStateRecord[] {
 }
 
 function listPageRequests(screen: RenderedMobileScreen): readonly RecordedMockRequest[] {
-  return screen.requests.filter((req) => req.method === "GET" && req.path === "/api/v1/tasks");
+  return screen.requests.filter(
+    (req) =>
+      req.method === "GET" &&
+      req.path === "/api/v1/tasks" &&
+      new URLSearchParams(req.search).get("scheduledState") !== "unscheduled",
+  );
 }
 
 function detailRequests(screen: RenderedMobileScreen): readonly RecordedMockRequest[] {
@@ -145,7 +150,7 @@ function expectNoSecondListPage(screen: RenderedMobileScreen): void {
   const pages = listPageRequests(screen);
   expect(pages.length).toBeGreaterThan(0);
   for (const page of pages) {
-    expect(new URLSearchParams(page.search).get("offset") ?? "0").toBe("0");
+    expect(new URLSearchParams(page.search).get("cursor")).toBeNull();
   }
 }
 
@@ -421,10 +426,15 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
 
     await screen.waitFor(() => screen.queryByTestId("tasks-list"));
     expect(screen.queryByTestId("tasks-create-btn")).toBeNull();
-    expect(screen.getByTestId("tasks-mode-unscheduled").textContent).toContain("1");
+    await screen.waitFor(() =>
+      screen.getByTestId("tasks-mode-unscheduled").textContent?.includes("1") ? true : null,
+    );
 
     await screen.press(screen.getByTestId("tasks-mode-unscheduled"));
-    const pool = await screen.waitFor(() => screen.queryByTestId("agenda-unscheduled-pool"));
+    const pool = await screen.waitFor(() => {
+      const node = screen.queryByTestId("agenda-unscheduled-pool");
+      return node?.textContent?.includes("Unscheduled Backlog Item") ? node : null;
+    });
     expect(pool.textContent).toContain("Unscheduled Backlog Item");
     expect(screen.queryByTestId("agenda-unscheduled-btn")).toBeNull();
   });

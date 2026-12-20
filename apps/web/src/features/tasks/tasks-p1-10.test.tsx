@@ -72,7 +72,7 @@ function createP1Client(
         tasks: [],
         total: fixture.tasks.length,
         hasMore: true,
-        nextCursor: null,
+        nextCursor: "cur_empty_more",
       } satisfies PaginatedTaskListResponse;
     }
     const rules = decodeFilterRulesFromParam(params.filterRules);
@@ -81,13 +81,16 @@ function createP1Client(
     const matched = fixture.tasks.filter(
       (task) => expectedPriority === undefined || task.priority === expectedPriority,
     );
-    const offset = params.offset ?? 0;
+    const start = params.cursor ? Number.parseInt(params.cursor.replace(/^cur_/, ""), 10) || 0 : 0;
     const limit = params.limit ?? 50;
+    const slice = matched.slice(start, start + limit);
+    const next = start + slice.length;
+    const hasMore = next < matched.length;
     return {
-      tasks: matched.slice(offset, offset + limit),
+      tasks: slice,
       total: matched.length,
-      hasMore: offset + limit < matched.length,
-      nextCursor: null,
+      hasMore,
+      nextCursor: hasMore ? `cur_${next}` : null,
     } satisfies PaginatedTaskListResponse;
   };
   return { client, calls };

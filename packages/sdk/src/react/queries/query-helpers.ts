@@ -15,8 +15,8 @@ const DOCUMENT_FILTER_KEYS = [
   "trashedOnly",
   "unreadOnly",
   "q",
+  "cursor",
   "limit",
-  "offset",
 ] as const satisfies readonly (keyof ListDocumentsParams)[];
 
 const TASK_FILTER_KEYS = [
@@ -37,10 +37,10 @@ const TASK_FILTER_KEYS = [
   "q",
   "filterRules",
   "dateBucket",
+  "scheduledState",
   "today",
   "cursor",
   "limit",
-  "offset",
 ] as const satisfies readonly (keyof ListTasksParams)[];
 
 /** Picks only keys whose value is not `undefined` so query keys omit unset filter fields. */

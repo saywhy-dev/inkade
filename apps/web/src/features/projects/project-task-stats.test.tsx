@@ -85,12 +85,19 @@ function makeTasks(projectId: ProjectId, total: number, completedCount: number):
 
 function pageTasks(
   all: readonly TaskRecord[],
-  params: { readonly limit?: number | undefined; readonly offset?: number | undefined } = {},
+  params: { readonly limit?: number | undefined; readonly cursor?: string | undefined } = {},
 ) {
   const limit = params.limit ?? 100;
-  const offset = params.offset ?? 0;
-  const tasks = all.slice(offset, offset + limit);
-  return { tasks, total: all.length, hasMore: offset + tasks.length < all.length };
+  const start = params.cursor ? Number.parseInt(params.cursor.replace(/^cur_/, ""), 10) || 0 : 0;
+  const tasks = all.slice(start, start + limit);
+  const next = start + tasks.length;
+  const hasMore = next < all.length;
+  return {
+    tasks,
+    total: all.length,
+    hasMore,
+    nextCursor: hasMore ? `cur_${next}` : null,
+  };
 }
 
 describe("P1-11 project task stats in the Web UI", () => {

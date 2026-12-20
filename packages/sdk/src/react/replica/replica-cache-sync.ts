@@ -31,7 +31,14 @@ import {
 } from "./replica-readers.ts";
 import { hasBootstrappedReplica, isStoredTaskRecord } from "./replica-reader-primitives.ts";
 import { isInfiniteTaskData, isPaginatedTaskData } from "./task-cache-snapshot.ts";
-import { readReplicaTask, readReplicaTaskPage, readReplicaTasks, type ReplicaTaskPage } from "./replica-tasks.ts";
+import {
+  encodeReplicaTaskCursor,
+  filterTasksByScheduledState,
+  readReplicaTask,
+  readReplicaTaskPage,
+  readReplicaTasks,
+  type ReplicaTaskPage,
+} from "./replica-tasks.ts";
 import {
   buildProjectedCalendarTasks,
   resolveCalendarOverviewTarget,
@@ -146,47 +153,60 @@ function buildTaskInfinitePagesData(
   filter: ListTasksParams,
   existingData: unknown,
   options: CacheSyncSetOptions | undefined,
-): { readonly pages: readonly PaginatedTaskListResponse[]; readonly pageParams: readonly number[] } {
+): {
+  readonly pages: readonly PaginatedTaskListResponse[];
+  readonly pageParams: readonly (string | null)[];
+} {
   // Only reconcile materialized pages, not the entire unpaginated replica result.
   const cached = indexCachedTasks(existingData, options);
+  const matched = filterTasksByScheduledState(allTasks, filter.scheduledState);
   const defaultLimit =
     typeof filter.limit === "number" && filter.limit > 0 ? filter.limit : DEFAULT_TASK_PAGE_SIZE;
   const existingPages: readonly unknown[] | null =
     isPlainRecord(existingData) && Array.isArray(existingData.pages)
       ? (existingData.pages as readonly unknown[])
       : null;
-  const existingParams: readonly unknown[] | null =
-    isPlainRecord(existingData) && Array.isArray(existingData.pageParams)
-      ? (existingData.pageParams as readonly unknown[])
-      : null;
 
   if (!existingPages || existingPages.length <= 1) {
-    const slice = taskListForHydration(allTasks.slice(0, defaultLimit), cached, options);
+    const slice = taskListForHydration(matched.slice(0, defaultLimit), cached, options);
+    const hasMore = slice.length < matched.length;
+    const last = slice[slice.length - 1];
     return {
-      pages: [{ tasks: slice, total: allTasks.length, hasMore: slice.length < allTasks.length }],
-      pageParams: [0],
+      pages: [
+        {
+          tasks: slice,
+          total: matched.length,
+          hasMore,
+          nextCursor: hasMore && last ? encodeReplicaTaskCursor(last) : null,
+        },
+      ],
+      pageParams: [null],
     };
   }
 
   const pages: PaginatedTaskListResponse[] = [];
-  const pageParams: number[] = [];
-  let cursor = 0;
+  const pageParams: (string | null)[] = [];
+  let start = 0;
+  let nextPageParam: string | null = null;
   for (let i = 0; i < existingPages.length; i += 1) {
     const rawPage = existingPages[i];
     const rawTasks: unknown = isPlainRecord(rawPage) ? rawPage.tasks : null;
     const pageLen =
       Array.isArray(rawTasks) && rawTasks.length > 0 ? rawTasks.length : defaultLimit;
-    const rawParam = existingParams?.[i];
-    const offset = typeof rawParam === "number" && rawParam >= 0 ? rawParam : cursor;
-    const slice = taskListForHydration(allTasks.slice(offset, offset + pageLen), cached, options);
-    cursor = offset + slice.length;
+    const slice = taskListForHydration(matched.slice(start, start + pageLen), cached, options);
+    start += slice.length;
+    const hasMore = start < matched.length;
+    const last = slice[slice.length - 1];
+    const nextCursor = hasMore && last ? encodeReplicaTaskCursor(last) : null;
     pages.push({
       tasks: slice,
-      total: allTasks.length,
-      hasMore: cursor < allTasks.length,
+      total: matched.length,
+      hasMore,
+      nextCursor,
     });
-    pageParams.push(offset);
-    if (cursor >= allTasks.length && i > 0) break;
+    pageParams.push(nextPageParam);
+    nextPageParam = nextCursor;
+    if (!hasMore || !nextPageParam) break;
   }
 
   return { pages, pageParams };
@@ -265,6 +285,16 @@ async function syncCalendarEventCachesFromReplica(
   }
 }
 
+function resolveInfiniteTaskListPageSize(key: readonly unknown[]): { readonly matched: boolean; readonly pageSize: number | undefined } {
+  if (key[3] !== "infinite") return { matched: false, pageSize: undefined };
+  if (key.length === 4) return { matched: true, pageSize: undefined };
+  const candidate = key[4];
+  if (key.length === 5 && typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0) {
+    return { matched: true, pageSize: Math.max(1, Math.floor(candidate)) };
+  }
+  return { matched: false, pageSize: undefined };
+}
+
 /** Projects mounted task lists, infinite task pages, task subtasks, and calendar overview caches from `replicaStore`. */
 export async function syncTaskCachesFromReplica(
   queryClient: QueryClient,
@@ -276,7 +306,7 @@ export async function syncTaskCachesFromReplica(
   const unpaginatedMemo = new Map<string, Promise<TaskRecord[] | null>>();
   const readUnpaginated = (filter: ListTasksParams): Promise<TaskRecord[] | null> => {
     const normalized: ListTasksParams = { ...filter };
-    delete (normalized as Record<string, unknown>).offset;
+    delete (normalized as Record<string, unknown>).cursor;
     delete (normalized as Record<string, unknown>).limit;
     const memoKey = JSON.stringify(normalized);
     let pending = unpaginatedMemo.get(memoKey);
@@ -312,10 +342,12 @@ export async function syncTaskCachesFromReplica(
       }
       continue;
     }
-    if (key.length === 4 && key[3] === "infinite") {
+    const infMatch = resolveInfiniteTaskListPageSize(key);
+    if (infMatch.matched) {
+      const effectiveFilter = infMatch.pageSize !== undefined ? { ...filter, limit: infMatch.pageSize } : filter;
       const allTasks = await readUnpaginated(filter);
       if (allTasks !== null && isCurrent(q)) {
-        const nextPages = buildTaskInfinitePagesData(allTasks, filter, q.state.data, options);
+        const nextPages = buildTaskInfinitePagesData(allTasks, effectiveFilter, q.state.data, options);
         queryClient.setQueryData(key, nextPages, setOpts);
       }
     }

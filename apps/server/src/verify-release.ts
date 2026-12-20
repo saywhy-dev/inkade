@@ -67,7 +67,9 @@ async function run(dir: string) {
         checks: {
           restSearch12By5AndCursorGuards: false,
           mcpSearchKeywordEnvelopeAndGuards: false,
+          sdkSearchEnvelopePreserved: false,
           docsRegularAndTrashKeysetAndGuards: false,
+          legacyOffsetRemoved: false,
           queryEntities5Types100DeepPages10Of10: false,
           summariesOmitFullBodyAndBoundedOutline: false,
           tasksScheduledStateAuthorizedTotal300: false,
@@ -128,6 +130,7 @@ async function run(dir: string) {
             control: b7Pagination.control,
             checks: {
               mcpSearchKeywordEnvelopeAndGuards: b7Pagination.checks.mcpSearchKeywordEnvelopeAndGuards,
+              sdkSearchEnvelopePreserved: b7Pagination.checks.sdkSearchEnvelopePreserved,
             },
           }),
         ),
@@ -136,6 +139,7 @@ async function run(dir: string) {
             control: b7Pagination.control,
             checks: {
               docsRegularAndTrashKeysetAndGuards: b7Pagination.checks.docsRegularAndTrashKeysetAndGuards,
+              legacyOffsetRemoved: b7Pagination.checks.legacyOffsetRemoved,
             },
           }),
         ),

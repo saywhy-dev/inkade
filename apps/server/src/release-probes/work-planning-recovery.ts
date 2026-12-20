@@ -22,6 +22,23 @@ function isEngineOpError(err: unknown, code: SyncEngineOperationError["code"]): 
   return err instanceof SyncEngineOperationError && err.code === code;
 }
 
+async function listAllSpaceTasks(owner: InkadeClient, spaceId: string): Promise<TaskRecord[]> {
+  const collected: TaskRecord[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await owner.tasks.listPage({
+      spaceId: spaceId as TaskRecord["spaceId"],
+      includeCompleted: true,
+      limit: 200,
+      ...(cursor ? { cursor } : {}),
+    });
+    collected.push(...page.tasks);
+    if (!page.hasMore || !page.nextCursor) break;
+    cursor = page.nextCursor;
+  }
+  return collected;
+}
+
 async function createProbeSpace(owner: InkadeClient) {
   const created = await owner.spaces.create({
     name: `WorkPlanning-${randomUUID().slice(0, 6)}`,
@@ -84,15 +101,10 @@ export async function verifyWorkPlanning120(owner: InkadeClient) {
     });
     await engine.syncNow();
 
-    const pageAfter1 = await owner.tasks.listPage({
-      spaceId: space.id,
-      includeCompleted: true,
-      limit: 200,
-      offset: 0,
-    });
-    const remoteById1 = new Map(pageAfter1.tasks.map((t) => [t.id, t]));
+    const allAfter1 = await listAllSpaceTasks(owner, space.id);
+    const remoteById1 = new Map(allAfter1.map((t) => [t.id, t]));
     let bulk120AllSynced =
-      pageAfter1.tasks.length === 120 &&
+      allAfter1.length === 120 &&
       remoteById1.size === 120 &&
       (await outboxStore.listMutations()).length === 0 &&
       (await outboxStore.listDeadLetters()).length === 0;
@@ -160,13 +172,8 @@ export async function verifyWorkPlanning120(owner: InkadeClient) {
     });
     await engine.syncNow();
 
-    const pageAfter2 = await owner.tasks.listPage({
-      spaceId: space.id,
-      includeCompleted: true,
-      limit: 200,
-      offset: 0,
-    });
-    const remoteById2 = new Map(pageAfter2.tasks.map((t) => [t.id, t]));
+    const allAfter2 = await listAllSpaceTasks(owner, space.id);
+    const remoteById2 = new Map(allAfter2.map((t) => [t.id, t]));
     const conflicts = await outboxStore.listMutations({ status: "conflict" });
     let singleFailureIsolated =
       conflicts.length === 1 &&

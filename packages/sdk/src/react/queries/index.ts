@@ -50,6 +50,7 @@ export {
 } from "./documents.ts";
 export {
   DEFAULT_INFINITE_DOCUMENTS_PAGE_SIZE,
+  fetchServerDocumentPageBridgingReplicaCursor,
   useInfiniteInkadeDocuments,
   type UseInfiniteInkadeDocumentsOptions,
   type UseInfiniteInkadeDocumentsResult,

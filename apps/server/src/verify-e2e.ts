@@ -484,7 +484,7 @@ async function runJourney4IsolationAndHotUpdate(
   assert.equal(dailyBlocked, true);
 
   const restrictedHits = await restrictedSdk.search.query({ q: "e2e_secret_marker_xyz" });
-  assert.equal(restrictedHits.length, 0);
+  assert.equal(restrictedHits.hits.length, 0);
 
   const inboxEventDoc = await ownerSdk.documents.create({
     spaceId: DEFAULT_SPACE_IDS.inbox,
@@ -621,7 +621,7 @@ async function runJourney6aSchemaAndTasks(ctx: E2EReportContext): Promise<void> 
   );
   const inboxSearchHits = await ownerSdk.search.query({ q: "Tasks Inbox" });
   assert.equal(
-    inboxSearchHits.some((hit) => hit.title === "Tasks Inbox"),
+    inboxSearchHits.hits.some((hit) => hit.title === "Tasks Inbox"),
     false,
     "FTS search must have no Tasks Inbox container",
   );

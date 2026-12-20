@@ -80,9 +80,18 @@ function makeFetch(diffUrls: string[], fetchOptions?: FetchOptions) {
         );
       }
       const parsedUrl = new URL(url, "http://inkade.test");
-      const offset = Number(parsedUrl.searchParams.get("offset") ?? "0");
-      const page = fetchOptions?.revisionsByOffset?.[offset] ?? fetchOptions?.revisions ?? REVISIONS;
-      body = { revisions: page };
+      const reqCursor = parsedUrl.searchParams.get("cursor");
+      const offset = reqCursor ? Number(reqCursor.replace(/^cur_offset_/, "")) : Number(parsedUrl.searchParams.get("offset") ?? "0");
+      const byOffset = fetchOptions?.revisionsByOffset;
+      const page = byOffset?.[offset] ?? fetchOptions?.revisions ?? REVISIONS;
+      const nextOffset = offset + page.length;
+      const hasMore = Boolean(byOffset && byOffset[nextOffset]);
+      body = {
+        revisions: page,
+        total: byOffset ? Object.values(byOffset).reduce((sum, items) => sum + items.length, 0) : page.length,
+        hasMore,
+        nextCursor: hasMore ? `cur_offset_${nextOffset}` : null,
+      };
       const makeResponse = () => new Response(JSON.stringify(body), {
         status: 200,
         headers: { "content-type": "application/json" },

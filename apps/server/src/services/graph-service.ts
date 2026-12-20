@@ -1,10 +1,14 @@
 import {
+  computeBoundCursorScopeHash,
+  computeDocumentListFingerprint,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+  encodeBoundCursor,
   fnv1a32,
   InkadeError,
   isSystemInternalDocument,
   normalizeTagKey,
   workspaceGraphQuerySchema,
+  type BoundCursorSortEntry,
   type DocumentGraph,
   type DocumentGraphEdge,
   type DocumentGraphEdgeDirection,
@@ -545,13 +549,35 @@ export class GraphService {
     const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
     if (docPushdown.isEmpty) return;
     const PAGE_SIZE = 1000;
-    for (let offset = 0; ; offset += PAGE_SIZE) {
+    const sort: readonly BoundCursorSortEntry[] = [
+      { field: "pinned", dir: "desc" },
+      { field: "updated_at", dir: "desc" },
+      { field: "id", dir: "asc" },
+    ];
+    const scopeHash = computeBoundCursorScopeHash({
+      workspaceId: principal.workspaceId,
+      spaceIds: docPushdown.filter.spaceIds,
+      allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+      tagAllowlist: docPushdown.filter.tagAllowlist,
+      allowedTrustTiers: docPushdown.filter.allowedTrustTiers,
+    });
+    const fingerprint = computeDocumentListFingerprint({
+      scopeHash,
+      kind: query.kind,
+      tag: tagFilter,
+      sort,
+    });
+    let cursor: string | undefined;
+    while (true) {
       const docs = await this.deps.kernel.proseTree.listDocumentSummaries(principal.workspaceId, {
         spaceIds: docPushdown.filter.spaceIds,
         allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
         tagAllowlist: docPushdown.filter.tagAllowlist,
         allowedTrustTiers: docPushdown.filter.allowedTrustTiers,
-        kind: query.kind, tag: tagFilter, limit: PAGE_SIZE, offset,
+        kind: query.kind,
+        tag: tagFilter,
+        limit: PAGE_SIZE,
+        ...(cursor ? { cursor } : {}),
       });
       for (const doc of docs) {
         if (isSystemInternalDocument(doc)) continue;
@@ -562,6 +588,14 @@ export class GraphService {
         });
       }
       if (docs.length < PAGE_SIZE) break;
+      const last = docs[docs.length - 1];
+      if (!last) break;
+      cursor = encodeBoundCursor({
+        domain: "documents",
+        fingerprint,
+        sort,
+        key: [last.pinned ? 1 : 0, last.updatedAt, last.id],
+      });
     }
   }
 

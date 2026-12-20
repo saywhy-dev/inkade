@@ -458,6 +458,10 @@ describe("History review host consumers", () => {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
     });
     queryClient.setQueryData(inkadeQueryKeys.revisions(clip.id), revisions);
+    queryClient.setQueryData(
+      [...inkadeQueryKeys.revisions(clip.id, { limit: 50 }), "page"],
+      { revisions, total: revisions.length, hasMore: false, nextCursor: null },
+    );
     queryClient.setQueryData(inkadeQueryKeys.revisionDiff(clip.id, 1, 2), makeDiffBody(1, 2));
     const item = {
       kind: "clip" as const,

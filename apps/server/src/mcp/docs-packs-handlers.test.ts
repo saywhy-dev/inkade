@@ -172,7 +172,7 @@ describe("MCP docs-packs handlers coverage", () => {
       { code: "VALIDATION_ERROR" },
     );
 
-    // list_documents: offset=0 allowed alone, offset>0 rejected, cursor+offset rejected
+    // list_documents: bound keyset cursor pagination
     const listPage1 = await handlers.list_documents(
       owner,
       {
@@ -180,7 +180,6 @@ describe("MCP docs-packs handlers coverage", () => {
         pinnedOnly: false,
         includeTrashed: false,
         limit: 1,
-        offset: 0,
         responseFormat: "concise",
       },
       createExecutionContext({ transport: "mcp" }),
@@ -188,6 +187,7 @@ describe("MCP docs-packs handlers coverage", () => {
     expect(listPage1.documents).toHaveLength(1);
     expect(listPage1.hasMore).toBe(true);
     expect(typeof listPage1.nextCursor).toBe("string");
+    expect("nextOffset" in listPage1).toBe(false);
     const listPage2 = await handlers.list_documents(
       owner,
       {
@@ -202,42 +202,6 @@ describe("MCP docs-packs handlers coverage", () => {
     );
     expect(listPage2.documents).toHaveLength(1);
     expect(listPage2.documents[0]?.id).not.toBe(listPage1.documents[0]?.id);
-    let offsetErr: unknown;
-    try {
-      await handlers.list_documents(
-        owner,
-        {
-          spaceId: DEFAULT_SPACE_IDS.research,
-          pinnedOnly: false,
-          includeTrashed: false,
-          limit: 1,
-          offset: 1,
-          responseFormat: "concise",
-        },
-        createExecutionContext({ transport: "mcp" }),
-      );
-    } catch (err) {
-      offsetErr = err;
-    }
-    expect(offsetErr instanceof Error ? offsetErr.message : String(offsetErr)).toBe(
-      "offset > 0 is no longer accepted; use keyset cursor pagination instead",
-    );
-    await expectInkadeError(
-      handlers.list_documents(
-        owner,
-        {
-          spaceId: DEFAULT_SPACE_IDS.research,
-          pinnedOnly: false,
-          includeTrashed: false,
-          limit: 1,
-          cursor: listPage1.nextCursor ?? undefined,
-          offset: 0,
-          responseFormat: "concise",
-        },
-        createExecutionContext({ transport: "mcp" }),
-      ),
-      { code: "VALIDATION_ERROR" },
-    );
     expect(articleTwo.id).not.toBe(article.id);
 
     // Non-matching trust tier returns 0 hits without dropping mode metadata.

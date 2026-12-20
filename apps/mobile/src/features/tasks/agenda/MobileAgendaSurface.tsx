@@ -6,7 +6,8 @@ import type { WorkflowStateId, WorkflowStateRecord } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { LockIcon } from "@solar-icons/react-native/linear/lock";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MOBILE_NATIVE_I18N_KEYS,
   MobileChip,
@@ -14,6 +15,7 @@ import {
   useSerialSheetTransition,
 } from "../../../components/native/index.ts";
 import { triggerOutcomeHaptic } from "../../../lib/haptics.ts";
+import { computeFloatingDockClearance } from "../../../shell/tab-fab-visibility.ts";
 import { useAppStore } from "../../../store/app-store.ts";
 import { useMobileTheme } from "../../../theme/ThemeProvider.tsx";
 import {
@@ -44,6 +46,11 @@ import { MobileAgendaUnscheduledPool } from "./MobileAgendaUnscheduledSheet.tsx"
 
 export interface MobileAgendaSurfaceProps {
   readonly tasks: readonly AgendaTaskInput[];
+  readonly unscheduledTasks?: readonly AgendaTaskInput[] | undefined;
+  readonly unscheduledTotal?: number | undefined;
+  readonly unscheduledHasMore?: boolean | undefined;
+  readonly unscheduledLoadingMore?: boolean | undefined;
+  readonly onLoadMoreUnscheduled?: (() => void) | undefined;
   readonly events: readonly AgendaExternalEventInput[];
   readonly todayIso: string;
   readonly nowMinute: number | null;
@@ -65,6 +72,11 @@ export interface MobileAgendaSurfaceProps {
 
 export function MobileAgendaSurface({
   tasks,
+  unscheduledTasks,
+  unscheduledTotal,
+  unscheduledHasMore = false,
+  unscheduledLoadingMore = false,
+  onLoadMoreUnscheduled,
   events,
   todayIso,
   nowMinute,
@@ -86,6 +98,8 @@ export function MobileAgendaSurface({
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
+  const bottomDockClearance = computeFloatingDockClearance(insets.bottom);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const [sheetTaskId, setSheetTaskId] = useState<string | null>(null);
@@ -138,9 +152,13 @@ export function MobileAgendaSurface({
     [focusDate, mode, onChangeFocusDate],
   );
 
+  const poolTasks = unscheduledTasks ?? projection.pool;
+
   const handleScheduleFromPool = useCallback(
     (taskId: string) => {
-      const task = tasks.find((candidate) => candidate.id === taskId);
+      const task =
+        unscheduledTasks?.find((candidate) => candidate.id === taskId) ??
+        tasks.find((candidate) => candidate.id === taskId);
       if (!task) return;
       const day =
         projection.days.find((candidate) => candidate.date === focusDate) ?? projection.days[0];
@@ -192,6 +210,7 @@ export function MobileAgendaSurface({
       showToast,
       t,
       tasks,
+      unscheduledTasks,
     ],
   );
 
@@ -208,11 +227,64 @@ export function MobileAgendaSurface({
       />
 
       {activePane === "unscheduled" ? (
-        <MobileAgendaUnscheduledPool
-          tasks={projection.pool}
-          canWriteTask={canWriteTask}
-          onScheduleTask={handleScheduleFromPool}
-        />
+        <View style={styles.root}>
+          <MobileAgendaUnscheduledPool
+            tasks={poolTasks}
+            canWriteTask={canWriteTask}
+            onScheduleTask={handleScheduleFromPool}
+          />
+          {unscheduledHasMore && onLoadMoreUnscheduled ? (
+            <View
+              style={[
+                styles.loadMoreBar,
+                {
+                  paddingHorizontal: theme.spacing.screenX,
+                  paddingBottom: bottomDockClearance,
+                  borderTopColor: theme.colors.hairline,
+                  backgroundColor: theme.colors.canvas,
+                },
+              ]}
+            >
+              {typeof unscheduledTotal === "number" ? (
+                <Text
+                  maxFontSizeMultiplier={1.2}
+                  style={[styles.loadMoreMeta, { color: theme.colors.mutedForeground }]}
+                >
+                  {t("tasks.loadedOfTotal", { loaded: poolTasks.length, total: unscheduledTotal })}
+                </Text>
+              ) : null}
+              <Pressable
+                testID="agenda-unscheduled-load-more"
+                accessibilityRole="button"
+                accessibilityLabel={
+                  unscheduledLoadingMore ? t("tasks.loadingMore") : t("tasks.loadMore")
+                }
+                disabled={unscheduledLoadingMore}
+                onPress={onLoadMoreUnscheduled}
+                style={({ pressed }) => {
+                  let opacity = 1;
+                  if (unscheduledLoadingMore) opacity = 0.6;
+                  else if (pressed) opacity = 0.8;
+                  return [
+                    styles.loadMoreBtn,
+                    {
+                      backgroundColor: theme.colors.subtleSurface,
+                      borderColor: theme.colors.surfaceRim,
+                      opacity,
+                    },
+                  ];
+                }}
+              >
+                <Text
+                  maxFontSizeMultiplier={1.2}
+                  style={[styles.loadMoreLabel, { color: theme.colors.foreground }]}
+                >
+                  {unscheduledLoadingMore ? t("tasks.loadingMore") : t("tasks.loadMore")}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
       ) : (
         <>
           {untimedEntries.length > 0 ? (
@@ -312,4 +384,21 @@ const styles = StyleSheet.create({
   untimedTray: { gap: 5, paddingBottom: 6 },
   untimedLabel: { fontSize: 11, lineHeight: 14, fontWeight: "600", textTransform: "uppercase" },
   untimedContent: { gap: 6, alignItems: "center" },
+  loadMoreBar: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+    gap: 6,
+    alignItems: "center",
+  },
+  loadMoreMeta: { fontSize: 12, lineHeight: 16 },
+  loadMoreBtn: {
+    minHeight: 40,
+    minWidth: 160,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+  },
+  loadMoreLabel: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
 });

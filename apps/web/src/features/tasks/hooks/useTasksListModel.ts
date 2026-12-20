@@ -78,6 +78,7 @@ interface TaskListPage {
   readonly tasks: readonly TaskRecord[];
   readonly total: number;
   readonly hasMore: boolean;
+  readonly nextCursor?: string | null | undefined;
   readonly complete?: boolean | undefined;
 }
 
@@ -135,21 +136,24 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
 
   const tasksQuery = useInfiniteQuery({
     queryKey: [...inkadeQueryKeys.tasks(taskFilter), "infinite"] as const,
-    initialPageParam: 0,
+    initialPageParam: null as string | null,
     placeholderData: keepPreviousData,
     staleTime: resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
     queryFn: async ({ pageParam, signal }): Promise<TaskListPage> => {
-      const offset = Number(pageParam ?? 0);
+      const cursor = typeof pageParam === "string" && pageParam.length > 0 ? pageParam : undefined;
       const page = await executeReplicaFirstQuery<TaskListPage>({
         syncCtx,
         entityType: "task",
         fetchRemote: () =>
-          client.tasks.listPage({ ...taskFilter, limit: TASKS_PAGE_SIZE, offset }, { signal }),
+          client.tasks.listPage(
+            { ...taskFilter, limit: TASKS_PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+            { signal },
+          ),
         readReplica: async (replicaStore) => {
           const local = await readReplicaTaskPage(replicaStore, {
             ...taskFilter,
             limit: TASKS_PAGE_SIZE,
-            offset,
+            ...(cursor ? { cursor } : {}),
           });
           if (local === null) return null;
           if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -160,8 +164,8 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
       return page;
     },
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.hasMore ? allPages.reduce((sum, page) => sum + page.tasks.length, 0) : undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore ? (lastPage.nextCursor ?? undefined) : undefined,
   });
 
   const allTasks = useMemo(() => {
@@ -228,7 +232,7 @@ function useDecoupledKpiTasks(
         fetchRemote: async () =>
           (
             await client.tasks.listPage(
-              { ...kpiTaskFilter, limit: TASKS_PAGE_SIZE, offset: 0 },
+              { ...kpiTaskFilter, limit: TASKS_PAGE_SIZE },
               { signal },
             )
           ).tasks,

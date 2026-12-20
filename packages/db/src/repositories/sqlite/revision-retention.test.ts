@@ -29,7 +29,7 @@ function setupRevisionDb(kind: "article" | "outline" = "article") {
 }
 
 describe("bounded revision history (S02-P1-3)", () => {
-  test("listRevisions applies a default LIMIT and honours explicit limits/offsets", async () => {
+  test("listRevisions applies a default LIMIT and honours explicit limits and keyset cursor", async () => {
     const { sqlite, revision } = setupRevisionDb("article");
     try {
       const total = DEFAULT_REVISIONS_LIMIT + 10;
@@ -49,10 +49,15 @@ describe("bounded revision history (S02-P1-3)", () => {
       expect(all[0]?.version).toBe(total + 1);
       expect(all[DEFAULT_REVISIONS_LIMIT - 1]?.version).toBe(total + 1 - (DEFAULT_REVISIONS_LIMIT - 1));
 
-      const narrow = await revision.listRevisions(docId, { limit: 3 });
-      expect(narrow.map((rev) => rev.version)).toEqual([total + 1, total, total - 1]);
+      const narrow = await revision.listRevisionsPage(docId, { limit: 2 });
+      expect(narrow.revisions.map((rev) => rev.version)).toEqual([total + 1, total]);
+      expect(narrow.hasMore).toBe(true);
+      expect(typeof narrow.nextCursor).toBe("string");
 
-      const paged = await revision.listRevisions(docId, { limit: 2, offset: 2 });
+      const paged = await revision.listRevisions(docId, {
+        limit: 2,
+        cursor: narrow.nextCursor ?? undefined,
+      });
       expect(paged.map((rev) => rev.version)).toEqual([total - 1, total - 2]);
 
       const clamped = await revision.listRevisions(docId, { limit: 100_000 });

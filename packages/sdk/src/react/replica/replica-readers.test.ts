@@ -8,6 +8,9 @@ import {
   asSpaceId,
   asTemplateId,
   asWorkspaceId,
+  computeBoundCursorScopeHash,
+  computeDocumentListFingerprint,
+  encodeBoundCursor,
   OBJECT_QUERY_MAX_LIMIT,
   type DocumentRecord,
   type DocumentTemplate,
@@ -29,6 +32,7 @@ import { FIXED_TEST_ISO, makeTestDocument } from "../../test-helpers.ts";
 import {
   buildReplicaEntityRecord,
   readReplicaDailyOutline,
+  readReplicaDocumentPage,
   readReplicaDocuments,
   readReplicaSavedViews,
   readReplicaSpaces,
@@ -248,15 +252,14 @@ describe("replica-readers unit boundaries", () => {
     expect(await readReplicaDocuments(fallbackStore, { q: "no-such-match-xyz" })).toEqual([]);
     expect((await readReplicaDocuments(fallbackStore, { q: "   " })).length).toBe(4);
 
-    // Offset + limit=0 + negative offset boundaries
+    // Keyset cursor pagination + limit=0 boundary
     expect(await readReplicaDocuments(fallbackStore, { limit: 0 })).toEqual([]);
-    expect((await readReplicaDocuments(fallbackStore, { offset: 1, limit: 2 })).map((d) => d.id)).toEqual([
-      triageUnreadDoc.id,
-      tieDocA.id,
-    ]);
-    expect((await readReplicaDocuments(fallbackStore, { offset: -2, limit: 1 })).map((d) => d.id)).toEqual([
-      pinnedClip.id,
-    ]);
+    const docPage1 = await readReplicaDocumentPage(fallbackStore, {}, null, 1, true);
+    expect(docPage1?.documents.map((d) => d.id)).toEqual([pinnedClip.id]);
+    expect(docPage1?.hasMore).toBe(true);
+    const docPage2 = await readReplicaDocumentPage(fallbackStore, {}, docPage1?.nextCursor, 2, true);
+    expect(docPage2?.documents.map((d) => d.id)).toEqual([triageUnreadDoc.id, tieDocA.id]);
+    expect(docPage2?.hasMore).toBe(true);
   });
 
   test("readReplicaDocuments exercises SQLite AST fast-path vs full-scan boundaries", async () => {
@@ -294,7 +297,6 @@ describe("replica-readers unit boundaries", () => {
         dailyDate: "2026-12-11",
         pinned: true,
         limit: OBJECT_QUERY_MAX_LIMIT,
-        offset: -1,
       });
       expect(direct.map((d) => d.id)).toEqual([d1.id]);
       expect(seenAsts).toHaveLength(1);
@@ -625,5 +627,87 @@ describe("replica-readers unit boundaries", () => {
     expect(built.updatedAt).toBe("2026-12-20T00:00:00.000Z");
     expect(built.syncSeq).toBe(42);
     expect(built.version).toBe(7);
+  });
+
+  test("readReplicaDocumentPage accepts online server-scoped cursors while rejecting mismatched sort, domain, or tampered keys", async () => {
+    const store = new MemoryReplicaStore("rep_doc_online_cursor");
+    const d1 = makeDoc("doc_oc_1", { pinned: true, updatedAt: "2026-12-20T00:00:00.000Z" });
+    const d2 = makeDoc("doc_oc_2", { pinned: false, updatedAt: "2026-12-19T00:00:00.000Z" });
+    const d3 = makeDoc("doc_oc_3", { pinned: false, updatedAt: "2026-12-18T00:00:00.000Z" });
+    await store.applyEntriesMonotonic(
+      [d1, d2, d3].map((doc) =>
+        buildReplicaEntityRecord("document", doc.id, doc, {
+          spaceId: doc.spaceId,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
+          updatedAt: doc.updatedAt,
+        }),
+      ),
+    );
+
+    const serverScopeHash = computeBoundCursorScopeHash({
+      workspaceId: WS_ID,
+      spaceIds: [SPC_A],
+    });
+    const serverRegularSort = [
+      { field: "pinned", dir: "desc" as const },
+      { field: "updated_at", dir: "desc" as const },
+      { field: "id", dir: "asc" as const },
+    ];
+    const serverCursor = encodeBoundCursor({
+      domain: "documents",
+      fingerprint: computeDocumentListFingerprint({
+        scopeHash: serverScopeHash,
+        sort: serverRegularSort,
+      }),
+      sort: serverRegularSort,
+      key: [1, d1.updatedAt, d1.id],
+    });
+    const page2 = await readReplicaDocumentPage(store, {}, serverCursor, 1, true);
+    expect(page2?.documents.map((d) => d.id)).toEqual([d2.id]);
+    expect(page2?.hasMore).toBe(true);
+
+    const assertValidationError = async (cursor: string) => {
+      let thrown: unknown = null;
+      try {
+        await readReplicaDocumentPage(store, {}, cursor, 1, true);
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as { readonly code?: string }).code).toBe("VALIDATION_ERROR");
+    };
+
+    const trashCursor = encodeBoundCursor({
+      domain: "documents",
+      fingerprint: computeDocumentListFingerprint({
+        scopeHash: serverScopeHash,
+        trashedOnly: true,
+      }),
+      sort: [
+        { field: "trashed_at", dir: "desc" },
+        { field: "id", dir: "asc" },
+      ],
+      key: ["2026-12-20T00:00:00.000Z", d1.id],
+    });
+    await assertValidationError(trashCursor);
+
+    const wrongDomainCursor = encodeBoundCursor({
+      domain: "tasks",
+      fingerprint: computeDocumentListFingerprint({ scopeHash: serverScopeHash }),
+      sort: serverRegularSort,
+      key: [1, d1.updatedAt, d1.id],
+    });
+    await assertValidationError(wrongDomainCursor);
+
+    const badKeyTypeCursor = encodeBoundCursor({
+      domain: "documents",
+      fingerprint: computeDocumentListFingerprint({ scopeHash: serverScopeHash }),
+      sort: serverRegularSort,
+      key: [2, d1.updatedAt, d1.id],
+    });
+    await assertValidationError(badKeyTypeCursor);
+
+    await assertValidationError("not-valid-base64!!!");
   });
 });

@@ -38,7 +38,23 @@ export async function collectMirrorDocuments(
     }
   }
 
-  const summaries = await client.documents.list({ limit: 500 });
+  const summaries = [];
+  const seenIds = new Set<string>();
+  let cursor: string | undefined;
+  while (true) {
+    const page = await client.documents.listPage({
+      limit: 200,
+      ...(cursor ? { cursor } : {}),
+    });
+    for (const summary of page.documents) {
+      if (!seenIds.has(summary.id)) {
+        seenIds.add(summary.id);
+        summaries.push(summary);
+      }
+    }
+    if (!page.hasMore || !page.nextCursor || page.nextCursor === cursor) break;
+    cursor = page.nextCursor;
+  }
   const results: MarkdownMirrorDocument[] = [];
   for (const summary of summaries) {
     const full = await client.documents.get(summary.id);

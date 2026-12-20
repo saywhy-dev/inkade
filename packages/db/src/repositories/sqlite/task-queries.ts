@@ -304,7 +304,6 @@ export function listTasksSync(
   options?: ListTasksOptions,
 ): PaginatedTaskListResponse {
   const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
-  const offset = options?.cursor ? 0 : Math.max(0, options?.offset ?? 0);
 
   let cursorToken: string | undefined;
   if (options?.cursor) {
@@ -328,11 +327,9 @@ export function listTasksSync(
     .get(...compiled.countParams);
   const total = totalRow?.total ?? 0;
 
-  const querySql = offset > 0 ? `${compiled.sql} OFFSET ?` : compiled.sql;
-  const queryParams = offset > 0 ? [...compiled.params, offset] : compiled.params;
   const rawRows = ctx.sqlite
-    .query<RawSqliteTaskRow, (string | number)[]>(querySql)
-    .all(...queryParams);
+    .query<RawSqliteTaskRow, (string | number)[]>(compiled.sql)
+    .all(...compiled.params);
 
   const hasMore = rawRows.length > limit;
   if (hasMore) rawRows.pop();

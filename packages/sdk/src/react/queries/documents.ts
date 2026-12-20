@@ -199,10 +199,10 @@ export function useInkadeRevisions(
 ): UseQueryResult<readonly DocumentRevision[]> {
   const client = useInkadeClient();
   const params: ListRevisionsParams | undefined =
-    options?.limit !== undefined || options?.offset !== undefined
+    options?.limit !== undefined || options?.cursor !== undefined
       ? {
           ...(options.limit !== undefined ? { limit: options.limit } : {}),
-          ...(options.offset !== undefined ? { offset: options.offset } : {}),
+          ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
         }
       : undefined;
   return useQuery<readonly DocumentRevision[]>(

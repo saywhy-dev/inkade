@@ -3,10 +3,9 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
-  type SearchHit,
 } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
-import { createInkadeClient, type FetchLike } from "@inkade/sdk";
+import { createInkadeClient, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider, SyncEngineProvider } from "@inkade/sdk/react";
 import {
   createSdkSyncTransport,
@@ -261,8 +260,9 @@ describe("useMobileUnifiedSearch (two-phase instant search)", () => {
     const getEntitySpy = spyOn(SqliteReplicaStore.prototype, "getEntity");
     const enrichedSpy = spyOn(SqliteFtsSearchIndex.prototype, "searchEnriched");
 
-    const alphaRemote = createDeferred<SearchHit[]>();
-    const betaRemote = createDeferred<SearchHit[]>();
+    type SearchPage = Awaited<ReturnType<InkadeClient["search"]["query"]>>;
+    const alphaRemote = createDeferred<SearchPage>();
+    const betaRemote = createDeferred<SearchPage>();
     let alphaSignal: AbortSignal | undefined;
 
     const noopFetch: FetchLike = () =>
@@ -320,21 +320,27 @@ describe("useMobileUnifiedSearch (two-phase instant search)", () => {
         s.results.some((r) => r.entityId === "doc_m_beta"),
       );
 
-      betaRemote.resolve([
-        {
-          entityType: "document",
-          entityId: "doc_m_beta_remote",
-          documentId: asDocumentId("doc_m_beta_remote"),
-          nodeId: null,
-          spaceId: asSpaceId("spc_research"),
-          kind: "article",
-          title: "Remote Beta Extra",
-          snippet: "remote beta",
-          tags: [],
-          score: 0.7,
-          updatedAt: nowIso,
-        },
-      ]);
+      betaRemote.resolve({
+        hits: [
+          {
+            entityType: "document",
+            entityId: "doc_m_beta_remote",
+            documentId: asDocumentId("doc_m_beta_remote"),
+            nodeId: null,
+            spaceId: asSpaceId("spc_research"),
+            kind: "article",
+            title: "Remote Beta Extra",
+            snippet: "remote beta",
+            tags: [],
+            score: 0.7,
+            updatedAt: nowIso,
+            trustTier: "owner_authored",
+          },
+        ],
+        nextCursor: null,
+        hasMore: false,
+        trustTier: "owner_authored",
+      });
 
       await waitForCondition(() =>
         snapshots.at(-1)?.results.some((r) => r.entityId === "doc_m_beta_remote"),

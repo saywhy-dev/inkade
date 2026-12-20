@@ -7,7 +7,10 @@ import {
   asSpaceId,
   asSteeringNoteId,
   asUserId,
+  computeBoundCursorScopeHash,
+  computeDocumentListFingerprint,
   computeRevisionDiff,
+  encodeBoundCursor,
   InkadeError,
   patchMarkdownSection,
 } from "@inkade/core";
@@ -573,11 +576,57 @@ describe("Narrow SQLite Repositories", () => {
         return Promise.resolve();
       });
 
+      const page1 = await kernel.proseTree.listDocumentSummaries(workspace.id, {
+        limit: 500,
+      });
+      expect(page1.length).toBe(500);
+      const last1 = page1[page1.length - 1]!;
+      const page2 = await kernel.proseTree.listDocumentSummaries(workspace.id, {
+        limit: 500,
+        cursor: encodeBoundCursor({
+          domain: "documents",
+          fingerprint: computeDocumentListFingerprint({
+            scopeHash: computeBoundCursorScopeHash({ workspaceId: workspace.id }),
+            sort: [
+              { field: "pinned", dir: "desc" },
+              { field: "updated_at", dir: "desc" },
+              { field: "id", dir: "asc" },
+            ],
+          }),
+          sort: [
+            { field: "pinned", dir: "desc" },
+            { field: "updated_at", dir: "desc" },
+            { field: "id", dir: "asc" },
+          ],
+          key: [last1.pinned ? 1 : 0, last1.updatedAt, last1.id],
+        }),
+      });
+      expect(page2.length).toBe(500);
+      const last2 = page2[page2.length - 1]!;
       const pageLate = await kernel.proseTree.listDocumentSummaries(workspace.id, {
         limit: 100,
-        offset: 1050,
+        cursor: encodeBoundCursor({
+          domain: "documents",
+          fingerprint: computeDocumentListFingerprint({
+            scopeHash: computeBoundCursorScopeHash({ workspaceId: workspace.id }),
+            sort: [
+              { field: "pinned", dir: "desc" },
+              { field: "updated_at", dir: "desc" },
+              { field: "id", dir: "asc" },
+            ],
+          }),
+          sort: [
+            { field: "pinned", dir: "desc" },
+            { field: "updated_at", dir: "desc" },
+            { field: "id", dir: "asc" },
+          ],
+          key: [last2.pinned ? 1 : 0, last2.updatedAt, last2.id],
+        }),
       });
       expect(pageLate.length).toBeGreaterThanOrEqual(100);
+      expect(new Set([...page1, ...page2, ...pageLate].map((d) => d.id)).size).toBe(
+        page1.length + page2.length + pageLate.length,
+      );
       const sample = pageLate[0]!;
       expect("contentMarkdown" in sample).toBe(false);
       expect("contentText" in sample).toBe(false);

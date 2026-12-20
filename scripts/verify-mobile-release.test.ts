@@ -76,6 +76,10 @@ function buildValidEvidence(overrides: Partial<MobileReleaseEvidence> = {}): Mob
         control: true,
         checks: buildPassingScenarioChecks("mobile-android-4"),
       },
+      "mobile-android-5": {
+        control: true,
+        checks: buildPassingScenarioChecks("mobile-android-5"),
+      },
     },
     ...overrides,
   };
@@ -104,9 +108,13 @@ interface FakeUpstreamHandle {
 async function startFakeInkadeUpstream(): Promise<FakeUpstreamHandle> {
   const docState = { title: "Initial Verify Title", contentMarkdown: "Initial body" };
   const sseClients = new Set<ServerResponse>();
+  const seededTasks: Array<{ readonly id: string; readonly spaceId: string; readonly scheduledDate: string | null }> = [];
+  let taskSeq = 0;
+  let spaceSeq = 0;
   const server = http.createServer((req, res) => {
     const rawUrl = req.url ?? "/";
-    const path = rawUrl.split("?", 1)[0] ?? "/";
+    const parsedUrl = new URL(rawUrl, "http://127.0.0.1");
+    const path = parsedUrl.pathname;
     if (path === "/api/v1/health") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: true }));
@@ -122,19 +130,72 @@ async function startFakeInkadeUpstream(): Promise<FakeUpstreamHandle> {
       res.on("close", () => sseClients.delete(res));
       return;
     }
+    if (req.method === "GET" && path === "/api/v1/tasks") {
+      const auth = req.headers.authorization ?? "";
+      const scopedAllowed = auth.includes("tok_t20_scoped");
+      const scheduledState = parsedUrl.searchParams.get("scheduledState");
+      const limit = Math.min(200, Number.parseInt(parsedUrl.searchParams.get("limit") ?? "50", 10));
+      const cursor = parsedUrl.searchParams.get("cursor");
+      const matched = seededTasks.filter((t) => {
+        if (scopedAllowed && t.spaceId !== "spc_t20_ok") return false;
+        if (scheduledState === "unscheduled" && t.scheduledDate !== null) return false;
+        return true;
+      });
+      const start = cursor ? Number.parseInt(cursor.replace("tcur_", ""), 10) : 0;
+      const slice = matched.slice(start, start + limit);
+      const next = start + slice.length;
+      const hasMore = next < matched.length;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          tasks: slice,
+          total: matched.length,
+          hasMore,
+          nextCursor: hasMore ? `tcur_${next}` : null,
+        }),
+      );
+      return;
+    }
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
       const bodyRaw = Buffer.concat(chunks).toString("utf8");
-      const parsed = bodyRaw ? (JSON.parse(bodyRaw) as Record<string, string>) : {};
+      const parsed = bodyRaw ? (JSON.parse(bodyRaw) as Record<string, string | null>) : {};
       if (req.method === "POST" && path === "/api/v1/spaces") {
-        const gzipped = gzipSync(Buffer.from(JSON.stringify({ space: { id: "spc_verify" } })));
+        spaceSeq += 1;
+        const slug = String(parsed.slug ?? "");
+        let id = `spc_verify_${spaceSeq}`;
+        if (slug.startsWith("t20-ok-")) id = "spc_t20_ok";
+        else if (slug.startsWith("t20-no-")) id = "spc_t20_no";
+        const gzipped = gzipSync(Buffer.from(JSON.stringify({ space: { id } })));
         res.writeHead(200, {
           "content-type": "application/json",
           "content-encoding": "gzip",
           "content-length": String(gzipped.byteLength),
         });
         res.end(gzipped);
+        return;
+      }
+      if (req.method === "POST" && path === "/api/v1/projects") {
+        res.writeHead(201, { "content-type": "application/json" });
+        res.end(JSON.stringify({ project: { id: "prj_t20_ok" } }));
+        return;
+      }
+      if (req.method === "POST" && path === "/api/v1/tasks") {
+        taskSeq += 1;
+        const task = {
+          id: `tsk_mock_${taskSeq}`,
+          spaceId: String(parsed.spaceId ?? "spc_t20_ok"),
+          scheduledDate: parsed.scheduledDate ?? null,
+        };
+        seededTasks.push(task);
+        res.writeHead(201, { "content-type": "application/json" });
+        res.end(JSON.stringify({ task }));
+        return;
+      }
+      if (req.method === "POST" && path === "/api/v1/tokens") {
+        res.writeHead(201, { "content-type": "application/json" });
+        res.end(JSON.stringify({ rawToken: "tok_t20_scoped" }));
         return;
       }
       if (req.method === "POST" && path === "/api/v1/documents") {
@@ -186,7 +247,8 @@ interface MockDeviceConfig {
 }
 
 interface MockDeviceState {
-  screen: "connect" | "inbox" | "library" | "daily" | "capture" | "doc" | "settings" | "typography" | "find";
+  screen: "connect" | "inbox" | "library" | "daily" | "tasks" | "tasks_unscheduled" | "capture" | "doc" | "settings" | "typography" | "find";
+  unscheduledAllLoaded: boolean;
   originTab: "inbox" | "library" | "daily";
   focusedInput: "url" | "capture" | null;
   imeOpen: boolean;
@@ -247,6 +309,22 @@ function renderMockScreenXml(state: MockDeviceState, config: MockDeviceConfig): 
       ]);
     case "daily":
       return wrapXml([xmlNode("daily-header", "[40,140][900,260]"), ...dock]);
+    case "tasks":
+      return wrapXml([
+        xmlNode("tasks-header", "[40,140][900,260]"),
+        xmlNode("tasks-mode-unscheduled", "[640,280][1040,360]", { text: "Unscheduled 300", clickable: true }),
+        ...dock,
+      ]);
+    case "tasks_unscheduled":
+      return wrapXml([
+        xmlNode("tasks-header", "[40,140][900,260]"),
+        xmlNode("tasks-mode-unscheduled", "[640,280][1040,360]", { text: "Unscheduled 300", clickable: true, selected: true }),
+        xmlNode("agenda-unscheduled-pool", "[40,380][1040,1900]"),
+        ...(state.unscheduledAllLoaded
+          ? []
+          : [xmlNode("agenda-unscheduled-load-more", "[300,1920][780,2020]", { text: "Load more tasks", clickable: true })]),
+        ...dock,
+      ]);
     case "capture":
       return wrapXml([
         xmlNode("capture-cancel-btn", "[40,140][160,260]", { clickable: true }),
@@ -277,6 +355,7 @@ function createStatefulMockAdbRunner(config: MockDeviceConfig): {
   const state: MockDeviceState = {
     screen: "connect",
     originTab: "inbox",
+    unscheduledAllLoaded: false,
     focusedInput: null,
     imeOpen: false,
     draftText: "",
@@ -334,6 +413,10 @@ function createStatefulMockAdbRunner(config: MockDeviceConfig): {
     } else if (hit.resourceId.endsWith("/doc-find-close-btn")) {
       state.screen = "doc";
       state.imeOpen = false;
+    } else if (hit.resourceId.endsWith("/tasks-mode-unscheduled")) {
+      state.screen = "tasks_unscheduled";
+    } else if (hit.resourceId.endsWith("/agenda-unscheduled-load-more")) {
+      state.unscheduledAllLoaded = true;
     }
   };
 
@@ -407,6 +490,7 @@ function createStatefulMockAdbRunner(config: MockDeviceConfig): {
           const parsed = new URL(urlMatch[1]);
           if (parsed.hostname === "doc") state.screen = "doc";
           if (parsed.hostname === "inbox") { state.screen = "inbox"; state.originTab = "inbox"; }
+          if (parsed.hostname === "tasks") { state.screen = "tasks"; state.unscheduledAllLoaded = false; }
           if (parsed.hostname === "capture") {
             state.screen = "capture";
             state.captureTitle = parsed.searchParams.get("title") ?? "";
@@ -487,6 +571,39 @@ describe("verify-mobile-release evidence validation and device guardrails", () =
     expect(assessMobileReleaseEvidence(buildValidEvidence({ scenarios: { "mobile-android-4": { control: true, checks: incompleteChecks } } }), CANDIDATE, "mobile-android-4", true)).toMatchObject({ status: "BLOCKED", reason: "incomplete-mobile-scenario-checks" });
     const nonBoolChecks = { ...buildPassingScenarioChecks("mobile-android-2"), coldDeepLinkWithParams: "true" as unknown as boolean };
     expect(assessMobileReleaseEvidence(buildValidEvidence({ scenarios: { "mobile-android-2": { control: true, checks: nonBoolChecks } } }), CANDIDATE, "mobile-android-2", true)).toMatchObject({ status: "BLOCKED", reason: "non-boolean-mobile-check" });
+  });
+
+  test("registers mobile-android-5 with 6 required checks and validates PASS/BLOCKED/FAIL", () => {
+    const spec = MOBILE_RELEASE_SCENARIO_PROBES.get("mobile-android-5");
+    expect(spec?.required).toEqual([
+      "artifactMatches",
+      "seeded300UnscheduledAuthorized",
+      "initialLoadBoundedTo200",
+      "badgeShowsAuthorizedTotal300",
+      "filterMatchesTotalAndPaginates",
+      "noFatals",
+    ]);
+    const valid = buildValidEvidence();
+    expect(assessMobileReleaseEvidence(valid, CANDIDATE, "mobile-android-5", true)).toMatchObject({ status: "PASS" });
+    const missingCheck = buildPassingScenarioChecks("mobile-android-5");
+    delete missingCheck.filterMatchesTotalAndPaginates;
+    expect(
+      assessMobileReleaseEvidence(
+        buildValidEvidence({ scenarios: { "mobile-android-5": { control: true, checks: missingCheck } } }),
+        CANDIDATE,
+        "mobile-android-5",
+        true,
+      ),
+    ).toMatchObject({ status: "BLOCKED", reason: "incomplete-mobile-scenario-checks" });
+    const failedCheck = { ...buildPassingScenarioChecks("mobile-android-5"), badgeShowsAuthorizedTotal300: false };
+    expect(
+      assessMobileReleaseEvidence(
+        buildValidEvidence({ scenarios: { "mobile-android-5": { control: true, checks: failedCheck } } }),
+        CANDIDATE,
+        "mobile-android-5",
+        true,
+      ),
+    ).toMatchObject({ status: "FAIL", reason: "mobile-scenario-check-failed" });
   });
 
   test("fails when any single scenario check is explicitly false even if other checks are missing", () => {

@@ -1,6 +1,10 @@
 import {
   assertGovernanceAllowed,
+  computeBoundCursorScopeHash,
+  computeDocumentListFingerprint,
+  encodeBoundCursor,
   evaluateScopeAccess,
+  type BoundCursorSortEntry,
   InkadeError,
   isInkadeError,
   isSystemInternalDocument,
@@ -482,11 +486,58 @@ const DEFAULT_SUMMARY_BATCH_SIZE = 200;
 const DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN = 10_000;
 
 export interface IterateDocumentSummaryBatchesOptions
-  extends Omit<ListDocumentsOptions, "limit" | "offset"> {
+  extends Omit<ListDocumentsOptions, "limit"> {
   readonly batchSize?: number | undefined;
   readonly maxDocuments?: number | null | undefined;
-  readonly startOffset?: number | undefined;
   readonly onTruncated?: (() => void) | undefined;
+}
+
+const SUMMARY_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
+  { field: "pinned", dir: "desc" },
+  { field: "updated_at", dir: "desc" },
+  { field: "id", dir: "asc" },
+];
+const SUMMARY_TRASH_SORT: readonly BoundCursorSortEntry[] = [
+  { field: "trashed_at", dir: "desc" },
+  { field: "id", dir: "asc" },
+];
+
+function encodeSummaryBatchCursor(
+  workspaceId: WorkspaceId,
+  repoOptions: Omit<ListDocumentsOptions, "limit" | "cursor">,
+  doc: DocumentSummary,
+): string {
+  const isTrash = repoOptions.trashedOnly === true;
+  const sort = isTrash ? SUMMARY_TRASH_SORT : SUMMARY_REGULAR_SORT;
+  const scopeHash = computeBoundCursorScopeHash({
+    workspaceId,
+    spaceIds: repoOptions.spaceIds,
+    allowedEntityTypes: repoOptions.allowedEntityTypes,
+    tagAllowlist: repoOptions.tagAllowlist,
+    allowedTrustTiers: repoOptions.allowedTrustTiers,
+    includeSystem: repoOptions.includeSystem,
+  });
+  const fingerprint = computeDocumentListFingerprint({
+    scopeHash,
+    spaceId: repoOptions.spaceId,
+    kind: repoOptions.kind,
+    tag: repoOptions.tag,
+    tags: repoOptions.tags,
+    pinnedOnly: repoOptions.pinnedOnly,
+    includeTrashed: repoOptions.includeTrashed,
+    trashedOnly: repoOptions.trashedOnly,
+    unreadOnly: repoOptions.unreadOnly,
+    captureSource: repoOptions.captureSource,
+    captureOriginGroup: repoOptions.captureOriginGroup,
+    query: repoOptions.query,
+    sort,
+  });
+  return encodeBoundCursor({
+    domain: "documents",
+    fingerprint,
+    sort,
+    key: isTrash ? [doc.trashedAt ?? "", doc.id] : [doc.pinned ? 1 : 0, doc.updatedAt, doc.id],
+  });
 }
 
 export async function* iterateDocumentSummaryBatches(
@@ -506,11 +557,11 @@ export async function* iterateDocumentSummaryBatches(
   const {
     batchSize: _bs,
     maxDocuments: _md,
-    startOffset,
+    cursor: initialCursor,
     onTruncated,
     ...repoOptions
   } = options;
-  let offset = Math.max(0, startOffset ?? 0);
+  let cursor = initialCursor;
   const seenIds = new Set<DocumentId>();
   let yieldedCount = 0;
 
@@ -524,7 +575,7 @@ export async function* iterateDocumentSummaryBatches(
     const batch = await proseTree.listDocumentSummaries(workspaceId, {
       ...repoOptions,
       limit: pageLimit,
-      offset,
+      ...(cursor ? { cursor } : {}),
     });
     if (batch.length === 0) return;
 
@@ -539,13 +590,17 @@ export async function* iterateDocumentSummaryBatches(
       yield fresh;
     }
     if (batch.length < pageLimit) return;
-    offset += batch.length;
+    const last = batch[batch.length - 1];
+    if (!last) return;
+    const nextCursor = encodeSummaryBatchCursor(workspaceId, repoOptions, last);
+    if (nextCursor === cursor) return;
+    cursor = nextCursor;
     if (yieldedCount >= maxDocuments) {
       if (onTruncated) {
         const probe = await proseTree.listDocumentSummaries(workspaceId, {
           ...repoOptions,
           limit: 1,
-          offset,
+          cursor,
         });
         if (probe.length > 0) onTruncated();
       }
@@ -569,7 +624,7 @@ export interface ListAuthorizedSummariesQuery {
   readonly includeTrashed?: boolean | undefined;
   readonly includeSystem?: boolean | undefined;
   readonly limit?: number | null | undefined;
-  readonly offset?: number | undefined;
+  readonly cursor?: string | undefined;
   readonly batchSize?: number | undefined;
   readonly maxDocuments?: number | null | undefined;
 }
@@ -667,7 +722,7 @@ async function collectAuthorizedSummaries(
       ...(query.pinnedOnly !== undefined ? { pinnedOnly: query.pinnedOnly } : {}),
       includeTrashed: query.includeTrashed ?? false,
       includeSystem: query.includeSystem ?? false,
-      ...(query.offset !== undefined ? { startOffset: query.offset } : {}),
+      ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
       batchSize: explicitLimit !== undefined
         ? Math.max(1, Math.min(explicitLimit, query.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE))
         : query.batchSize,

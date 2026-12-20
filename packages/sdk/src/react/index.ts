@@ -38,6 +38,7 @@ export {
   buildReplicaEntityRecord,
   readReplicaDailyOutline,
   readReplicaDocument,
+  readReplicaDocumentPage,
   readReplicaDocuments,
   readReplicaEntityComments,
   readReplicaEntityLinks,

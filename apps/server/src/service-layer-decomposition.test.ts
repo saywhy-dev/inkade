@@ -107,7 +107,7 @@ describe("Phase 2 refactor verification suite", () => {
     const scopedSdk = createInkadeClient({ baseUrl, token: rawToken });
 
     // Raw REST check to assert DocumentSummary strips contentMarkdown / contentText
-    const rawRes = await fetch(`${baseUrl}/api/v1/documents?limit=25&offset=0`, {
+    const rawRes = await fetch(`${baseUrl}/api/v1/documents?limit=25`, {
       headers: { Authorization: `Bearer ${rawToken}` },
     });
     expect(rawRes.status).toBe(200);
@@ -120,15 +120,27 @@ describe("Phase 2 refactor verification suite", () => {
     expect("contentText" in firstRaw).toBe(false);
     expect(typeof firstRaw.excerpt).toBe("string");
 
-    // True SQL LIMIT/OFFSET beyond 1,000 docs (500 + 500 + 30 = 1,030 matching docs)
-    const page1 = await scopedSdk.documents.list({ limit: 500, offset: 0 });
-    const page2 = await scopedSdk.documents.list({ limit: 500, offset: 500 });
-    const page3 = await scopedSdk.documents.list({ limit: 500, offset: 1000 });
-    expect(page1.length).toBe(500);
-    expect(page2.length).toBe(500);
-    expect(page3.length).toBe(30);
+    // True SQL keyset cursor pagination beyond 1,000 docs (500 + 500 + 30 = 1,030 matching docs)
+    const page1 = await scopedSdk.documents.listPage({ limit: 500 });
+    expect(page1.hasMore).toBe(true);
+    expect(typeof page1.nextCursor).toBe("string");
+    const page2 = await scopedSdk.documents.listPage({
+      limit: 500,
+      cursor: page1.nextCursor ?? undefined,
+    });
+    expect(page2.hasMore).toBe(true);
+    expect(typeof page2.nextCursor).toBe("string");
+    const page3 = await scopedSdk.documents.listPage({
+      limit: 500,
+      cursor: page2.nextCursor ?? undefined,
+    });
+    expect(page3.hasMore).toBe(false);
+    expect(page3.nextCursor).toBeNull();
+    expect(page1.documents.length).toBe(500);
+    expect(page2.documents.length).toBe(500);
+    expect(page3.documents.length).toBe(30);
 
-    const fetchedIds = [...page1, ...page2, ...page3].map((d) => d.id);
+    const fetchedIds = [...page1.documents, ...page2.documents, ...page3.documents].map((d) => d.id);
     const uniqueFetchedIds = new Set(fetchedIds);
     expect(uniqueFetchedIds.size).toBe(1030);
 

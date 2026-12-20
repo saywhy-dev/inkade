@@ -217,7 +217,7 @@ describe("B7a DB bound keyset pagination, summaries, and scheduledState", () => 
     }
   });
 
-  test("listDocumentSummaries allows standalone offset >= 0, rejects cursor+offset, and paginates regular & trashedOnly modes", async () => {
+  test("listDocumentSummaries paginates regular & trashedOnly modes with bound keyset order", async () => {
     const { sqlite, db, kernel } = setupDb();
     try {
       for (let i = 0; i < 8; i += 1) {
@@ -287,26 +287,6 @@ describe("B7a DB bound keyset pagination, summaries, and scheduledState", () => 
         asDocumentId("doc_r_04"),
       ]);
       expect(regPage[0]?.pinned).toBe(true);
-
-      const regOffsetPage = await kernel.proseTree.listDocumentSummaries(WS_ID, {
-        spaceIds: [SPC_A],
-        limit: 4,
-        offset: 4,
-      });
-      expect(regOffsetPage.map((d) => d.id)).toEqual([
-        asDocumentId("doc_r_03"),
-        asDocumentId("doc_r_02"),
-        asDocumentId("doc_r_01"),
-        asDocumentId("doc_r_00"),
-      ]);
-      await expectValidationError(() =>
-        kernel.proseTree.listDocumentSummaries(WS_ID, {
-          spaceIds: [SPC_A],
-          limit: 4,
-          offset: 4,
-          cursor: "stale_cursor",
-        }),
-      );
 
       // Trash mode sorted by trashedAt DESC, id ASC
       const trashPage = await kernel.proseTree.listDocumentSummaries(WS_ID, {

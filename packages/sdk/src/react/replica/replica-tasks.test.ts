@@ -424,7 +424,14 @@ describe("V2 replica entity readers", () => {
     expect((await readReplicaTasks(store, { includeCompleted: true }))?.map((t) => t.id)).toEqual(
       ["tsk_sort_a", "tsk_sort_m", "tsk_sort_z"].map(asTaskId),
     );
-    const page = await readReplicaTaskPage(store, { includeCompleted: true, offset: 1, limit: 1 });
+    const page1 = await readReplicaTaskPage(store, { includeCompleted: true, limit: 1 });
+    expect(page1?.tasks.map((t) => t.id)).toEqual([asTaskId("tsk_sort_a")]);
+    expect(page1?.nextCursor).toBeTruthy();
+    const page = await readReplicaTaskPage(store, {
+      includeCompleted: true,
+      cursor: page1?.nextCursor ?? undefined,
+      limit: 1,
+    });
     expect(page?.tasks.map((t) => t.id)).toEqual([asTaskId("tsk_sort_m")]);
     expect(page?.total).toBe(3);
     expect(page?.hasMore).toBe(true);
@@ -1009,7 +1016,7 @@ describe("V2 replica entity readers", () => {
         spaceId: spcA,
         priority: "p1",
         tag: "work",
-        offset: 1,
+        cursor: p1Page?.nextCursor ?? undefined,
         limit: 1,
       });
       expect(page2?.tasks.map((t) => t.id)).toEqual([task1.id]);
@@ -1365,7 +1372,7 @@ describe("V2 replica entity readers", () => {
         ),
       ]);
 
-      // Memory-filtered search with query + tag + ade + tie-break sort + offset/limit boundary (limit=0, limit=201, offset=1)
+      // Memory-filtered search with query + tag + ade + tie-break sort + cursor/limit boundary (limit=0, limit=201)
       const qTie = await readReplicaTasks(store, { q: "Tie", includeCompleted: true });
       expect(qTie?.map((t) => t.id)).toEqual([tieTaskA.id, tieTaskB.id]);
 
@@ -1394,10 +1401,14 @@ describe("V2 replica entity readers", () => {
       const pageZero = await readReplicaTaskPage(store, { limit: 0 });
       expect(pageZero?.tasks).toEqual([]);
       expect(pageZero?.total).toBeGreaterThanOrEqual(3);
-      const pageOffset = await readReplicaTaskPage(store, { offset: 1, limit: 1 });
-      expect(pageOffset?.tasks).toHaveLength(1);
-      expect(pageOffset?.hasMore).toBe(true);
-      const pageOverMax = await readReplicaTaskPage(store, { offset: 0, limit: 201 });
+      const pageFirst = await readReplicaTaskPage(store, { limit: 1 });
+      expect(pageFirst?.tasks).toHaveLength(1);
+      expect(pageFirst?.hasMore).toBe(true);
+      expect(pageFirst?.nextCursor).toBeTruthy();
+      const pageCursor = await readReplicaTaskPage(store, { cursor: pageFirst?.nextCursor ?? undefined, limit: 1 });
+      expect(pageCursor?.tasks).toHaveLength(1);
+      expect(pageCursor?.hasMore).toBe(true);
+      const pageOverMax = await readReplicaTaskPage(store, { limit: 201 });
       expect(pageOverMax?.tasks.length).toBeGreaterThanOrEqual(3);
 
       const statusIdRule = encodeFilterRulesToParam([{ dimId: "statusId", operator: "is", values: [openState.id] }]);
@@ -1525,13 +1536,13 @@ describe("V2 replica entity readers", () => {
         });
         expect(seenAsts.some((a) => a.entityTypes.includes("task") && (a.filters?.length ?? 0) === 48)).toBe(true);
 
-        // Single tag=alpha uses direct fast path & tagPrefixes; offset=-1 takes limit=500 (OBJECT_QUERY_MAX_LIMIT) fast path vs 501 bypasses
+        // Single tag=alpha uses direct fast path & tagPrefixes; limit=500 (OBJECT_QUERY_MAX_LIMIT) fast path vs 501 bypasses
         const singleTag = encodeFilterRulesToParam([{ dimId: "tag", operator: "is", values: ["alpha"] }]);
         seenAsts.length = 0;
-        await readReplicaTaskPage(thrStore, { filterRules: singleTag, offset: -1, limit: 500 });
+        await readReplicaTaskPage(thrStore, { filterRules: singleTag, limit: 500 });
         expect(seenAsts.some((a) => a.entityTypes.includes("task") && a.limit === 500 && a.tagPrefixes?.[0] === "alpha")).toBe(true);
         seenAsts.length = 0;
-        await readReplicaTaskPage(thrStore, { filterRules: singleTag, offset: 0, limit: 501 });
+        await readReplicaTaskPage(thrStore, { filterRules: singleTag, limit: 501 });
         expect(seenAsts.some((a) => a.entityTypes.includes("task") && a.limit === 500)).toBe(true);
 
         // ade=true filters strictly via valid task thread_binding; priority & assignee filter via SQL
@@ -1731,13 +1742,13 @@ describe("V2 replica entity readers", () => {
       qc.setQueryData(list, [missing, task]);
       qc.setQueryData(children, [missing, task]);
       qc.setQueryData(detail, task);
-      qc.setQueryData(infinite, { pages: [{ tasks: [missing, task], total: 2, hasMore: false }], pageParams: [0] });
+      qc.setQueryData(infinite, { pages: [{ tasks: [missing, task], total: 2, hasMore: false, nextCursor: null }], pageParams: [null] });
     }
     function expectOnly(task: TaskRecord) {
       expect(qc.getQueryData(list)).toEqual([task]);
       expect(qc.getQueryData(children)).toEqual([task]);
       expect(qc.getQueryData(detail)).toEqual(task);
-      expect(qc.getQueryData(infinite)).toEqual({ pages: [{ tasks: [task], total: 1, hasMore: false }], pageParams: [0] });
+      expect(qc.getQueryData(infinite)).toEqual({ pages: [{ tasks: [task], total: 1, hasMore: false, nextCursor: null }], pageParams: [null] });
     }
     const online = { skipUnsettled: true };
     seed(newer);
@@ -2010,5 +2021,96 @@ describe("V2 replica entity readers", () => {
     qEntry?.setState({ status: "error", error: new Error("boom") } as never);
     await syncTaskCachesFromReplica(qc, store, { skipUnsettled: true });
     expect(qc.getQueryData<CalendarScheduleOverview>(openCalKey)?.tasks).toEqual([staleServerTask]);
+  });
+
+  test("interoperates { orderKey, id } task cursors both ways and syncs 5-segment pageSize queries", async () => {
+    const store = new MemoryReplicaStore("rep_task_cursor_interop");
+    const t1 = makeTestTask({ id: asTaskId("tsk_ci_1"), spaceId: spcA, orderKey: "a0", scheduledDate: null });
+    const t2 = makeTestTask({ id: asTaskId("tsk_ci_2"), spaceId: spcA, orderKey: "a1", scheduledDate: null });
+    const t3 = makeTestTask({ id: asTaskId("tsk_ci_3"), spaceId: spcA, orderKey: "a2", scheduledDate: "2026-12-20" });
+    await store.putMeta({
+      key: "primary",
+      syncEpoch: "ep_ci",
+      lastSeq: 5,
+      scopeHash: "sc_ci",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 0,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: 1_700_000_000_000,
+      lastPushAt: null,
+      serverInstanceId: "srv_ci",
+    });
+    await store.applyEntriesMonotonic(
+      [t1, t2, t3].map((task) =>
+        buildReplicaEntityRecord("task", task.id, task, {
+          spaceId: task.spaceId,
+          scopeRootType: "task",
+          scopeRootId: task.id,
+          version: 1,
+          updatedAt: FIXED_TEST_ISO,
+        }),
+      ),
+    );
+
+    const serverCursor = Buffer.from(JSON.stringify({ orderKey: t1.orderKey, id: t1.id }), "utf8").toString("base64url");
+    const page2 = await readReplicaTaskPage(store, {
+      scheduledState: "unscheduled",
+      includeCompleted: false,
+      limit: 1,
+      cursor: serverCursor,
+    });
+    expect(page2?.tasks.map((t) => t.id)).toEqual([t2.id]);
+    expect(page2?.total).toBe(2);
+    expect(page2?.hasMore).toBe(false);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const infKey = [...inkadeQueryKeys.tasks({ scheduledState: "unscheduled", includeCompleted: false }), "infinite"] as const;
+    qc.setQueryData(infKey, {
+      pages: [
+        { tasks: [t1], total: 2, hasMore: true, nextCursor: serverCursor },
+        { tasks: [t2], total: 2, hasMore: false, nextCursor: null },
+      ],
+      pageParams: [null, serverCursor],
+    });
+
+    const countKey = [...inkadeQueryKeys.tasks({ scheduledState: "unscheduled", includeCompleted: false }), "infinite", 1] as const;
+    qc.setQueryData(countKey, {
+      pages: [{ tasks: [t1], total: 2, hasMore: true, nextCursor: serverCursor }],
+      pageParams: [null],
+    });
+
+    const t4 = makeTestTask({ id: asTaskId("tsk_ci_4"), spaceId: spcA, orderKey: "a3", scheduledDate: null });
+    await store.applyEntriesMonotonic([
+      buildReplicaEntityRecord("task", t4.id, t4, {
+        spaceId: t4.spaceId,
+        scopeRootType: "task",
+        scopeRootId: t4.id,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+    await syncTaskCachesFromReplica(qc, store);
+
+    const syncedInf = qc.getQueryData<{
+      pages: Array<{ tasks: TaskRecord[]; total: number; hasMore: boolean; nextCursor: string | null }>;
+      pageParams: Array<string | null>;
+    }>(infKey);
+    const page1Cursor = syncedInf?.pages[0]?.nextCursor;
+    expect(typeof page1Cursor).toBe("string");
+    expect(JSON.parse(Buffer.from(page1Cursor ?? "", "base64url").toString("utf8"))).toEqual({
+      orderKey: t1.orderKey,
+      id: t1.id,
+    });
+    expect(syncedInf?.pageParams[1]).toBe(page1Cursor);
+
+    const syncedCount = qc.getQueryData<{
+      pages: Array<{ tasks: TaskRecord[]; total: number; hasMore: boolean; nextCursor: string | null }>;
+      pageParams: Array<string | null>;
+    }>(countKey);
+    expect(syncedCount?.pages[0]?.tasks).toHaveLength(1);
+    expect(syncedCount?.pages[0]?.total).toBe(3);
+    expect(syncedCount?.pages[0]?.hasMore).toBe(true);
   });
 });

@@ -445,7 +445,9 @@ function syncListQueriesWithTasks(
     const key = q.queryKey;
     const isArrayOrPage = key.length === 3 && (isPlainRecord(key[2]) || key[2] === undefined);
     const isInfinite =
-      key.length === 4 && key[3] === "infinite" && (isPlainRecord(key[2]) || key[2] === undefined);
+      (key.length === 4 || (key.length === 5 && typeof key[4] === "number")) &&
+      key[3] === "infinite" &&
+      (isPlainRecord(key[2]) || key[2] === undefined);
     if (!isArrayOrPage && !isInfinite) continue;
 
     const filter = (isPlainRecord(key[2]) ? key[2] : {}) as ListTasksParams;

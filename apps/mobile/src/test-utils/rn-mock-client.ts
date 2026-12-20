@@ -266,13 +266,19 @@ function handleDocumentDeleteRoute(
   return jsonResp({ document: updated });
 }
 
+function parseDocumentCursorStart(raw: string | null): number {
+  if (!raw) return 0;
+  const parsed = Number.parseInt(raw.startsWith("cur_") ? raw.slice(4) : raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
 function handleDocumentListRoute(state: MutableMobileSeedState, url: URL): Response {
   const trashed =
     url.searchParams.get("trashedOnly") === "true" || url.searchParams.get("trashed") === "true";
   const spaceId = url.searchParams.get("spaceId");
   const kind = url.searchParams.get("kind");
   const limit = Number(url.searchParams.get("limit") ?? state.documentPageSize);
-  const offset = Number(url.searchParams.get("offset") ?? 0);
+  const start = parseDocumentCursorStart(url.searchParams.get("cursor"));
   const filtered = state.documents.filter((doc) => {
     if (trashed ? doc.trashedAt === null : doc.trashedAt !== null) return false;
     if (spaceId && doc.spaceId !== spaceId) return false;
@@ -280,11 +286,14 @@ function handleDocumentListRoute(state: MutableMobileSeedState, url: URL): Respo
     return true;
   });
   const effectiveLimit = Math.min(limit || state.documentPageSize, state.documentPageSize);
-  const slice = filtered.slice(offset, offset + effectiveLimit);
+  const slice = filtered.slice(start, start + effectiveLimit);
+  const next = start + slice.length;
+  const hasMore = next < filtered.length;
   return jsonResp({
     documents: slice,
     total: filtered.length,
-    hasMore: offset + slice.length < filtered.length,
+    hasMore,
+    nextCursor: hasMore ? `cur_${next}` : null,
   });
 }
 

@@ -90,17 +90,8 @@ export const listDocumentsQuerySchema = z
     q: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).max(300).optional()),
     cursor: z.string().trim().min(1).max(1024).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
-    offset: z.coerce.number().int().min(0).optional(),
   })
-  .superRefine((val, ctx) => {
-    if (val.cursor !== undefined && val.offset !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["cursor"],
-        message: "cursor and offset cannot be combined",
-      });
-    }
-  });
+  .strict();
 
 export const deleteTaskQuerySchema = z.object({
   hard: optionalBooleanQuerySchema,
@@ -129,11 +120,12 @@ export const exportDocumentQuerySchema = z.object({
   format: z.enum(["markdown", "md", "docx"]).default("markdown"),
 });
 
-export const listRevisionsQuerySchema = z.object({
-  cursor: z.string().trim().min(1).max(1024).optional(),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
-});
+export const listRevisionsQuerySchema = z
+  .object({
+    cursor: z.string().trim().min(1).max(1024).optional(),
+    limit: z.coerce.number().int().min(1).max(200).optional(),
+  })
+  .strict();
 
 export const revisionDiffQuerySchema = z.object({
   from: z.coerce.number().int().positive(),

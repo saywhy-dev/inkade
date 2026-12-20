@@ -33,10 +33,12 @@ import { httpQueryBooleanSchema } from "./query-coercion.ts";
 // Tasks
 // ---------------------------------------------------------------------------
 
-export const listTasksRouteQuerySchema = listTasksQuerySchema.extend({
-  includeCompleted: optionalBooleanQuerySchema,
-  includeTrashed: optionalBooleanQuerySchema,
-});
+export const listTasksRouteQuerySchema = listTasksQuerySchema
+  .extend({
+    includeCompleted: optionalBooleanQuerySchema,
+    includeTrashed: optionalBooleanQuerySchema,
+  })
+  .strict();
 
 export const completeTaskBodySchema = z.object({
   completed: z.boolean().default(true),

@@ -121,7 +121,7 @@ describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachme
     expect(uploaded.attachment.extractedText).toContain("QuantumCacheRouter");
 
     const hits1 = await sdk.search.query({ q: "QuantumCacheRouter", limit: 10 });
-    expect(hits1.some((h) => h.documentId === doc.id)).toBe(true);
+    expect(hits1.hits.some((h) => h.documentId === doc.id)).toBe(true);
 
     // Update extracted text via dedicated endpoint
     const updatedAtt = await sdk.attachments.setExtractedText(
@@ -132,7 +132,7 @@ describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachme
     expect(updatedAtt.extractedText).toContain("NebulaIndexCoordinator");
 
     const hits2 = await sdk.search.query({ q: "NebulaIndexCoordinator", limit: 10 });
-    expect(hits2.some((h) => h.documentId === doc.id)).toBe(true);
+    expect(hits2.hits.some((h) => h.documentId === doc.id)).toBe(true);
 
     // Parent document Markdown remains completely clean
     const docAfter = await sdk.documents.get(doc.id);

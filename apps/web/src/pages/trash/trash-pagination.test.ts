@@ -14,7 +14,7 @@ import {
   applyConfirmedTrashDeletesToPages,
   collectEmptyTrashSnapshot,
   dedupeTrashPages,
-  fetchOverlapVerifiedTrashPage,
+  fetchTrashPage,
   removeDocumentFromTrashPages,
   type TrashPageChunk,
 } from "./trash-pagination.ts";
@@ -41,156 +41,70 @@ function trashIds(...indexes: readonly number[]): DocumentId[] {
   return indexes.map((index) => asDocumentId(`doc_trash_${index}`));
 }
 
-/** Serves positional pages from `docs`, clamping `limit` the way a server with a smaller max page does. */
-function makeListPage(docs: readonly DocumentSummary[], maxLimit = 50) {
-  const calls: Array<{ readonly limit: number; readonly offset: number }> = [];
+/** Serves keyset cursor pages from `docs`, clamping `limit` like the server. */
+function makeCursorListPage(docs: readonly DocumentSummary[], maxLimit = 50) {
+  const calls: Array<{ readonly limit: number; readonly cursor?: string | undefined }> = [];
   const listPage = (input: ListDocumentsParams): Promise<PaginatedDocumentListResponse> => {
-    const offset = input.offset ?? 0;
+    const start = input.cursor ? Number.parseInt(input.cursor.replace("cur_", ""), 10) : 0;
     const limit = Math.min(input.limit ?? maxLimit, maxLimit);
-    calls.push({ limit, offset });
-    const slice = docs.slice(offset, offset + limit);
+    calls.push({ limit, ...(input.cursor ? { cursor: input.cursor } : {}) });
+    const slice = docs.slice(start, start + limit);
+    const next = start + slice.length;
+    const hasMore = next < docs.length;
     return Promise.resolve({
       documents: slice,
       total: docs.length,
-      hasMore: offset + slice.length < docs.length,
+      hasMore,
+      nextCursor: hasMore ? `cur_${next}` : null,
     });
   };
   return { calls, listPage };
 }
 
-function makeCached(pages: readonly TrashPageChunk[]): InfiniteData<TrashPageChunk, number> {
+function makeCached(pages: readonly TrashPageChunk[]): InfiniteData<TrashPageChunk, string | null> {
   return {
     pages: [...pages],
-    pageParams: pages.map((page) => page.nextOffset - page.documents.length),
+    pageParams: pages.map((_, idx) => (idx === 0 ? null : (pages[idx - 1]?.nextCursor ?? null))),
   };
 }
 
-describe("fetchOverlapVerifiedTrashPage", () => {
-  it("fills a full page of unseen rows when a local restore shrank the cached page", async () => {
-    // Row 1 was restored: the cache still holds the shrunk page [2] while the server list starts at 2.
-    const server = [2, 3, 4].map((index) => makeTrashedDoc(index));
-    const { calls, listPage } = makeListPage(server, 2);
-    // Page 0 loaded [1, 2]; row 1 was restored, so the cached page is [2] with nextOffset 1 and a
-    // decremented total of 3. A single rewound probe would only ever surface row 3 as "new".
-    const cached = makeCached([
-      { documents: [server[0]!], total: 3, hasMore: true, nextOffset: 1, rewoundToZero: false },
-    ]);
-
-    const page = await fetchOverlapVerifiedTrashPage({ listPage, pageParam: 1, cached });
-
-    expect(page.documents.map((doc) => doc.id)).toEqual(trashIds(2, 3, 4));
-    expect(page.total).toBe(3);
-    expect(page.hasMore).toBe(false);
-    expect(page.nextOffset).toBe(3);
-    expect(page.rewoundToZero).toBe(false);
-    expect(calls.map((call) => call.offset)).toEqual([0, 2]);
-  });
-
-  it("returns one page of unseen rows from the requested offset when nothing was removed", async () => {
-    const server = Array.from({ length: 5 }, (_, index) => makeTrashedDoc(index + 1));
-    const { calls, listPage } = makeListPage(server, 2);
-    const cached = makeCached([
-      {
-        documents: [server[0]!, server[1]!],
-        total: 5,
-        hasMore: true,
-        nextOffset: 2,
-        rewoundToZero: false,
-      },
-    ]);
-
-    const page = await fetchOverlapVerifiedTrashPage({ listPage, pageParam: 2, cached });
-
-    expect(page.documents.map((doc) => doc.id)).toEqual(trashIds(2, 3, 4, 5));
-    expect(page.hasMore).toBe(false);
-    expect(page.nextOffset).toBe(5);
-    // A clamped probe returns two rows, so the page is filled from the next server offset.
-    expect(calls.map((call) => call.offset)).toEqual([1, 3]);
-  });
-
-  it("rewinds to offset 0 and refills when a concurrent deletion shrank the server total", async () => {
-    const server = [1, 2, 3, 4].map((index) => makeTrashedDoc(index));
-    const { calls, listPage } = makeListPage(server, 2);
-    const cached = makeCached([
-      {
-        documents: [server[0]!, server[1]!],
-        total: 4,
-        hasMore: true,
-        nextOffset: 2,
-        rewoundToZero: false,
-      },
-    ]);
-    // Another client removed row 1 between the two page loads.
-    server.shift();
-
-    const page = await fetchOverlapVerifiedTrashPage({ listPage, pageParam: 2, cached });
-
-    expect(page.documents.map((doc) => doc.id)).toEqual(trashIds(2, 3, 4));
-    expect(page.total).toBe(3);
-    expect(page.hasMore).toBe(false);
-    expect(page.nextOffset).toBe(3);
-    expect(page.rewoundToZero).toBe(true);
-    // The rewound page alone already carried a full page of unseen rows, so no extra fill is issued.
-    expect(calls.map((call) => call.offset)).toEqual([1, 0]);
-    // The rewound page replaces the stale page list instead of appending behind it.
-    expect(
-      dedupeTrashPages([
-        {
-          documents: [server[0]!, server[1]!],
-          total: 4,
-          hasMore: true,
-          nextOffset: 2,
-          rewoundToZero: false,
-        },
-        page,
-      ]).map((doc) => doc.id),
-    ).toEqual(trashIds(2, 3, 4));
-  });
-
-  it("stops filling once the server reports no further rows", async () => {
+describe("fetchTrashPage keyset pagination", () => {
+  it("fetches the first page without a cursor and returns nextCursor", async () => {
     const server = [1, 2, 3].map((index) => makeTrashedDoc(index));
-    const { calls, listPage } = makeListPage(server, 2);
-    const cached = makeCached([
-      {
-        documents: [server[0]!],
-        total: 3,
-        hasMore: true,
-        nextOffset: 1,
-        rewoundToZero: false,
-      },
-    ]);
+    const { calls, listPage } = makeCursorListPage(server, 2);
 
-    const page = await fetchOverlapVerifiedTrashPage({ listPage, pageParam: 1, cached });
+    const page1 = await fetchTrashPage({ listPage, cursor: null });
+    expect(page1.documents.map((doc) => doc.id)).toEqual(trashIds(1, 2));
+    expect(page1.total).toBe(3);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextCursor).toBe("cur_2");
 
-    expect(page.documents.map((doc) => doc.id)).toEqual(trashIds(1, 2, 3));
-    expect(page.hasMore).toBe(false);
-    expect(calls.length).toBeLessThanOrEqual(3);
+    const page2 = await fetchTrashPage({ listPage, cursor: page1.nextCursor });
+    expect(page2.documents.map((doc) => doc.id)).toEqual(trashIds(3));
+    expect(page2.hasMore).toBe(false);
+    expect(page2.nextCursor).toBeNull();
+    expect(calls).toEqual([{ limit: 2 }, { limit: 2, cursor: "cur_2" }]);
   });
 
-  it("returns the first page without probing when the caller is at offset 0", async () => {
-    const server = [1, 2, 3].map((index) => makeTrashedDoc(index));
-    const { calls, listPage } = makeListPage(server);
-
-    const page = await fetchOverlapVerifiedTrashPage({ listPage, pageParam: 0, cached: undefined });
-
-    expect(page.documents.map((doc) => doc.id)).toEqual(trashIds(1, 2, 3));
-    expect(page.nextOffset).toBe(3);
-    expect(page.hasMore).toBe(false);
-    expect(page.rewoundToZero).toBe(false);
-    expect(calls).toEqual([{ limit: 50, offset: 0 }]);
+  it("dedupes overlapping rows across pages cleanly", () => {
+    const docs = [1, 2, 3].map((index) => makeTrashedDoc(index));
+    const deduped = dedupeTrashPages([
+      { documents: [docs[0]!, docs[1]!], total: 3, hasMore: true, nextCursor: "cur_2" },
+      { documents: [docs[1]!, docs[2]!], total: 3, hasMore: false, nextCursor: null },
+    ]);
+    expect(deduped.map((d) => d.id)).toEqual(trashIds(1, 2, 3));
   });
 });
 
 describe("removeDocumentFromTrashPages", () => {
-  it("keeps page params aligned with the rows left after a local restore", () => {
+  it("removes a restored row and decrements total while keeping nextCursor intact", () => {
     const server = [1, 2, 3].map((index) => makeTrashedDoc(index));
     const cached = makeCached([
       {
         documents: [server[0]!, server[1]!],
         total: 3,
         hasMore: true,
-        nextOffset: 2,
-        rewoundToZero: false,
+        nextCursor: "cur_2",
       },
     ]);
 
@@ -198,7 +112,7 @@ describe("removeDocumentFromTrashPages", () => {
 
     expect(next?.pages[0]?.documents.map((doc) => doc.id)).toEqual(trashIds(2));
     expect(next?.pages[0]?.total).toBe(2);
-    expect(next?.pages[0]?.nextOffset).toBe(1);
+    expect(next?.pages[0]?.nextCursor).toBe("cur_2");
     expect(next?.pages[0]?.hasMore).toBe(true);
   });
 
@@ -209,8 +123,7 @@ describe("removeDocumentFromTrashPages", () => {
         documents: [server[0]!],
         total: 2,
         hasMore: true,
-        nextOffset: 1,
-        rewoundToZero: false,
+        nextCursor: "cur_1",
       },
     ]);
 
@@ -219,24 +132,25 @@ describe("removeDocumentFromTrashPages", () => {
   });
 });
 
-describe("collectEmptyTrashSnapshot over 50 pages and applyConfirmedTrashDeletesToPages", () => {
-  it("collects 52 full pages (5,200 rows) without truncation or duplicates and rejects drift past page 50", async () => {
+describe("collectEmptyTrashSnapshot over 50 keyset pages and applyConfirmedTrashDeletesToPages", () => {
+  it("collects 52 full pages (5,200 rows) via cursor without truncation or duplicates and rejects drift past page 50", async () => {
     const totalDocs = 52 * 100;
     const docs = Array.from({ length: totalDocs }, (_, i) => ({
       ...makeTrashedDoc(i + 1),
       trashGeneration: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
     }));
-    const { listPage, calls } = makeListPage(docs, 100);
+    const { listPage, calls } = makeCursorListPage(docs, 100);
     const snapshot = await collectEmptyTrashSnapshot({
       listPage,
       pendingRestoreIds: new Set([asDocumentId("doc_trash_5150")]),
     });
     expect(calls.length).toBe(52);
+    expect(calls[0]?.cursor).toBeUndefined();
+    expect(calls[1]?.cursor).toBe("cur_100");
     expect(snapshot.length).toBe(totalDocs - 1);
     expect(snapshot.some((item) => item.id === asDocumentId("doc_trash_5150"))).toBe(false);
     expect(snapshot.at(-1)?.id).toBe(asDocumentId(`doc_trash_${totalDocs}`));
 
-    // Drift appearing on page 51 must fail closed rather than silently returning a partial snapshot.
     let pageCalls = 0;
     const driftErr = await collectEmptyTrashSnapshot({
       listPage: async (input) => {
@@ -247,9 +161,21 @@ describe("collectEmptyTrashSnapshot over 50 pages and applyConfirmedTrashDeletes
       pendingRestoreIds: new Set(),
     }).then(() => null, (err: unknown) => err);
     expect(driftErr).toBeInstanceOf(Error);
+
+    const missingCursorErr = await collectEmptyTrashSnapshot({
+      listPage: () =>
+        Promise.resolve({
+          documents: docs.slice(0, 1),
+          total: 2,
+          hasMore: true,
+          nextCursor: null,
+        }),
+      pendingRestoreIds: new Set(),
+    }).then(() => null, (err: unknown) => err);
+    expect(missingCursorErr).toBeInstanceOf(Error);
   });
 
-  it("applyConfirmedTrashDeletesToPages decrements total for off-page deletions without shifting page 0 nextOffset", () => {
+  it("applyConfirmedTrashDeletesToPages decrements total for off-page deletions without clearing page 0 nextCursor", () => {
     const first = makeTrashedDoc(1);
     const second = makeTrashedDoc(2);
     const cached = makeCached([
@@ -257,14 +183,33 @@ describe("collectEmptyTrashSnapshot over 50 pages and applyConfirmedTrashDeletes
         documents: [first, second],
         total: 5200,
         hasMore: true,
-        nextOffset: 2,
-        rewoundToZero: false,
+        nextCursor: "cur_2",
       },
     ]);
     const next = applyConfirmedTrashDeletesToPages(cached, [asDocumentId("doc_trash_5100")], 1);
     expect(next?.pages[0]?.documents.map((d) => d.id)).toEqual(trashIds(1, 2));
     expect(next?.pages[0]?.total).toBe(5199);
-    expect(next?.pages[0]?.nextOffset).toBe(2);
+    expect(next?.pages[0]?.nextCursor).toBe("cur_2");
     expect(next?.pages[0]?.hasMore).toBe(true);
+  });
+
+  it("fetchTrashPage bridges offline replica cursors onto server pages without sending scopeHash=replica", async () => {
+    const { computeDocumentListFingerprint, encodeBoundCursor } = await import("@inkade/core");
+    const docs = Array.from({ length: 55 }, (_, i) => ({
+      ...makeTrashedDoc(i + 1),
+      trashedAt: new Date(Date.UTC(2026, 11, 20, 12, 0, 55 - i)).toISOString(),
+    }));
+    const lastPage1 = docs[49]!;
+    const replicaCursor = encodeBoundCursor({
+      domain: "documents",
+      fingerprint: computeDocumentListFingerprint({ scopeHash: "replica", trashedOnly: true }),
+      sort: [{ field: "trashed_at", dir: "desc" }, { field: "id", dir: "asc" }],
+      key: [lastPage1.trashedAt ?? "", lastPage1.id],
+    });
+    const { listPage, calls } = makeCursorListPage(docs, 50);
+    const page2 = await fetchTrashPage({ listPage, cursor: replicaCursor });
+    expect(calls.every((c) => c.cursor !== replicaCursor)).toBe(true);
+    expect(page2.documents.map((d) => d.id)).toEqual(docs.slice(50).map((d) => d.id));
+    expect(page2.hasMore).toBe(false);
   });
 });

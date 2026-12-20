@@ -12,6 +12,10 @@ import {
   asWorkspaceId,
   asWorkspaceInvitationId,
   cloneDefaultUserPreferences,
+  computeBoundCursorScopeHash,
+  computeDocumentListFingerprint,
+  decodeBoundCursor,
+  encodeBoundCursor,
   resolveScopeForWorkspaceRole,
   summarizeEffectiveScope,
   type AdeThreadBinding,
@@ -251,11 +255,21 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
 
     const fetchFn: FetchLike = (input) => {
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
-      const offset = Number(url.searchParams.get("offset") ?? "0");
+      const cursor = url.searchParams.get("cursor");
+      const offset = cursor ? Number(cursor.replace("cur_", "")) : 0;
       const limit = Number(url.searchParams.get("limit") ?? "2");
       const all = [doc1, doc2, doc3];
       const slice = all.slice(offset, offset + limit);
-      return Promise.resolve(jsonResponse({ documents: slice, total: 3, hasMore: offset + slice.length < 3 }));
+      const next = offset + slice.length;
+      const hasMore = next < all.length;
+      return Promise.resolve(
+        jsonResponse({
+          documents: slice,
+          total: all.length,
+          hasMore,
+          nextCursor: hasMore ? `cur_${next}` : null,
+        }),
+      );
     };
 
     const client = createInkadeClient({ baseUrl: "http://127.0.0.1:4311", fetch: fetchFn });
@@ -882,5 +896,109 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     expect(box.current?.canWriteContent).toBe(false);
     expect(box.current?.isOperatorReadOnly).toBe(true);
     expect(box.current?.canAdminTokens).toBe(false);
+  });
+
+  test("useInfiniteInkadeDocuments bridges a local replica cursor onto strict server cursors without 400 or duplicates", async () => {
+    const wsId = asWorkspaceId("ws_bridge");
+    const spcId = asSpaceId("spc_bridge");
+    const d0 = makeTestDocument({ id: asDocumentId("doc_br_0"), workspaceId: wsId, spaceId: spcId, title: "Newer Server Doc", updatedAt: "2026-12-10T00:00:00.000Z" });
+    const d1 = makeTestDocument({ id: asDocumentId("doc_br_1"), workspaceId: wsId, spaceId: spcId, title: "Doc 1", updatedAt: "2026-12-09T00:00:00.000Z" });
+    const d2 = makeTestDocument({ id: asDocumentId("doc_br_2"), workspaceId: wsId, spaceId: spcId, title: "Doc 2", updatedAt: "2026-12-08T00:00:00.000Z" });
+    const d3 = makeTestDocument({ id: asDocumentId("doc_br_3"), workspaceId: wsId, spaceId: spcId, title: "Doc 3", updatedAt: "2026-12-07T00:00:00.000Z" });
+    const d4 = makeTestDocument({ id: asDocumentId("doc_br_4"), workspaceId: wsId, spaceId: spcId, title: "Doc 4", updatedAt: "2026-12-06T00:00:00.000Z" });
+    const d5 = makeTestDocument({ id: asDocumentId("doc_br_5"), workspaceId: wsId, spaceId: spcId, title: "Doc 5", updatedAt: "2026-12-05T00:00:00.000Z" });
+    const serverAll = [d0, d1, d2, d3, d4, d5];
+    const sort = [
+      { field: "pinned", dir: "desc" as const },
+      { field: "updated_at", dir: "desc" as const },
+      { field: "id", dir: "asc" as const },
+    ];
+    const serverFp = computeDocumentListFingerprint({
+      scopeHash: computeBoundCursorScopeHash({ workspaceId: wsId }),
+      spaceId: spcId,
+      sort,
+    });
+    const replicaFp = computeDocumentListFingerprint({
+      scopeHash: "replica",
+      spaceId: spcId,
+      sort,
+    });
+    const replicaCursorAfterD2 = encodeBoundCursor({
+      domain: "documents",
+      fingerprint: replicaFp,
+      sort,
+      key: [0, d2.updatedAt, d2.id],
+    });
+    const receivedCursors: (string | null)[] = [];
+    const fetchFn: FetchLike = (input) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+      const cur = url.searchParams.get("cursor");
+      receivedCursors.push(cur);
+      const limit = Number(url.searchParams.get("limit") ?? "2");
+      let remaining = serverAll;
+      if (cur) {
+        try {
+          const decoded = decodeBoundCursor(cur, { domain: "documents", fingerprint: serverFp, sort, keyLength: 3 });
+          const [, updatedAt, id] = decoded.key;
+          remaining = serverAll.filter(
+            (doc) => doc.updatedAt < String(updatedAt) || (doc.updatedAt === String(updatedAt) && doc.id > String(id)),
+          );
+        } catch {
+          return Promise.resolve(
+            jsonResponse({ error: { code: "VALIDATION_ERROR", message: "cross-scope cursor rejected" } }, 400),
+          );
+        }
+      }
+      const slice = remaining.slice(0, limit);
+      const hasMore = remaining.length > limit;
+      const last = slice[slice.length - 1];
+      const nextCursor =
+        hasMore && last
+          ? encodeBoundCursor({ domain: "documents", fingerprint: serverFp, sort, key: [0, last.updatedAt, last.id] })
+          : null;
+      return Promise.resolve(
+        jsonResponse({ documents: slice, total: serverAll.length, hasMore, nextCursor }),
+      );
+    };
+
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:4311", fetch: fetchFn });
+    const queryClient = makeQueryClient();
+    const filter = { spaceId: spcId };
+    queryClient.setQueryData(inkadeQueryKeys.infiniteDocuments(filter), {
+      pages: [{ documents: [d1, d2], total: 5, hasMore: true, nextCursor: replicaCursorAfterD2 }],
+      pageParams: [null],
+    });
+    const box: { current: UseInfiniteInkadeDocumentsResult | null } = { current: null };
+    function Harness() {
+      const res = useInfiniteInkadeDocuments(filter, { pageSize: 2, staleTime: Infinity });
+      useEffect(() => {
+        box.current = res;
+      });
+      return null;
+    }
+    await renderNode(
+      <QueryClientProvider client={queryClient}>
+        <InkadeSdkProvider client={client} queryClient={queryClient}>
+          <Harness />
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    await waitForCondition(() => box.current?.hasNextPage === true, { label: "seeded replica page 1" });
+    await act(async () => {
+      await box.current?.fetchNextPage();
+    });
+    await waitForCondition(() => (box.current?.documents.length ?? 0) >= 3, { label: "bridged page 2 loaded" });
+    expect(receivedCursors).not.toContain(replicaCursorAfterD2);
+    expect(box.current?.documents.map((d) => d.id)).toEqual([d1.id, d2.id, d3.id]);
+
+    while (box.current?.hasNextPage) {
+      const prevLen = box.current.documents.length;
+      await act(async () => {
+        await box.current?.fetchNextPage();
+      });
+      await waitForCondition(() => (box.current?.documents.length ?? 0) > prevLen, { label: "subsequent server page" });
+    }
+    expect(box.current?.documents.map((d) => d.id)).toEqual([d1.id, d2.id, d3.id, d4.id, d5.id]);
+    expect(receivedCursors.every((cur) => cur !== replicaCursorAfterD2)).toBe(true);
   });
 });

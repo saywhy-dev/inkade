@@ -531,7 +531,12 @@ describe("multi-tenant X-Inkade-Workspace header & SaaS resource clients", () =>
     const rec = createRecordingFetch((req) => {
       const path = new URL(req.url).pathname;
       if (path === "/api/v1/search") {
-        return jsonResponse({ hits: [], trustTier: "owner_authored" });
+        return jsonResponse({
+          hits: [],
+          nextCursor: null,
+          hasMore: false,
+          trustTier: "owner_authored",
+        });
       }
       if (path === "/api/v1/sync/pull") {
         return jsonResponse({
@@ -558,19 +563,30 @@ describe("multi-tenant X-Inkade-Workspace header & SaaS resource clients", () =>
       fetch: rec.fetch,
     });
 
-    await client.search.query({
+    const searchRes = await client.search.query({
       q: "nebula",
       allowedTrustTiers: ["owner_authored", "agent_authored"],
+    });
+    expect(searchRes).toEqual({
+      hits: [],
+      nextCursor: null,
+      hasMore: false,
+      trustTier: "owner_authored",
     });
     expect(rec.requests[0]?.url).toBe(
       "http://127.0.0.1:4311/api/v1/search?q=nebula&allowedTrustTiers=owner_authored%2Cagent_authored",
     );
 
-    const emptyHits = await client.search.query({
+    const emptyRes = await client.search.query({
       q: "nebula",
       allowedTrustTiers: [],
     });
-    expect(emptyHits).toEqual([]);
+    expect(emptyRes).toEqual({
+      hits: [],
+      nextCursor: null,
+      hasMore: false,
+      trustTier: "owner_authored",
+    });
     expect(rec.requests).toHaveLength(1);
 
     await client.sync.pull({ clientId: "cli_default_pull" });

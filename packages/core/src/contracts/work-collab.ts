@@ -126,7 +126,6 @@ export interface ListTasksClientQuery {
   readonly today?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
 }
 
 export type CreateTaskBodyInput = CreateTaskInput;

@@ -326,15 +326,6 @@ export function createDocsPacksHandlers(
     },
 
     list_documents: async (principal, args) => {
-      if (args.offset !== undefined && args.offset > 0) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          "offset > 0 is no longer accepted; use keyset cursor pagination instead",
-        );
-      }
-      if (args.cursor !== undefined && args.offset !== undefined) {
-        throw new InkadeError("VALIDATION_ERROR", "cursor and offset cannot be combined");
-      }
       const resolvedSpaceId = args.spaceId
         ? await resolveSpaceRefForMcp(services, principal, args.spaceId)
         : undefined;
@@ -346,7 +337,6 @@ export function createDocsPacksHandlers(
         includeTrashed: args.includeTrashed,
         cursor: args.cursor,
         limit: args.limit,
-        ...(args.offset !== undefined ? { offset: args.offset } : {}),
       });
       return {
         documents: page.documents.map((doc) =>
@@ -355,7 +345,6 @@ export function createDocsPacksHandlers(
         total: page.total,
         hasMore: page.hasMore,
         nextCursor: page.nextCursor ?? null,
-        nextOffset: null,
       };
     },
 
@@ -475,11 +464,8 @@ export function createDocsPacksHandlers(
           },
         };
       }
-      if (!("sqlite" in kernel) || !kernel.sqlite) {
-        throw new InkadeError("INTERNAL_ERROR", "SQLite handle required for revision summary pagination");
-      }
       const page = await listRevisionSummariesPageOp(
-        { kernel: { proseTree: kernel.proseTree, getCachedWorkspaceSpaces: kernel.getCachedWorkspaceSpaces, sqlite: kernel.sqlite as import("@inkade/db").InkadeDbKernel["sqlite"] } },
+        { kernel },
         principal,
         resolvedDocId,
         { limit: args.limit, cursor: args.cursor },

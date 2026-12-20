@@ -252,7 +252,12 @@ describe("Mobile native screens — Connect & Primary Tabs (5/11)", () => {
     await screen.press(screen.getByTestId("legend-list-end-reached"));
     await screen.waitFor(() => screen.queryByText("Page Two Deep Reference"));
     expect(
-      screen.requests.some((r) => r.path === "/api/v1/documents" && r.search.includes("offset=2")),
+      screen.requests.some(
+        (r) =>
+          r.path === "/api/v1/documents" &&
+          r.search.includes("cursor=cur_2") &&
+          !r.search.includes("offset="),
+      ),
     ).toBe(true);
 
     // Switch to Projects view.

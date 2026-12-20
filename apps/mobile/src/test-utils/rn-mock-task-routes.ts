@@ -76,24 +76,43 @@ export function buildMockTaskRecord(
   };
 }
 
+function parseCursorStart(raw: string | null): number {
+  if (!raw) return 0;
+  const parsed = Number.parseInt(raw.startsWith("cur_") ? raw.slice(4) : raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
 function listTasks(state: MutableMobileSeedState, url: URL): MockJsonRouteResult {
   const includeCompleted = url.searchParams.get("includeCompleted") === "true";
   const includeTrashed = url.searchParams.get("includeTrashed") === "true";
   const projectId = url.searchParams.get("projectId");
   const spaceId = url.searchParams.get("spaceId");
+  const scheduledState = url.searchParams.get("scheduledState");
+  const allowedSpaces =
+    state.whoami.scope.spaceIds === "*" ? null : new Set<string>(state.whoami.scope.spaceIds);
   const filtered = state.tasks.filter((task) => {
+    if (allowedSpaces && !allowedSpaces.has(task.spaceId)) return false;
     if (!includeTrashed && task.trashedAt !== null) return false;
     if (!includeCompleted && (task.completedAt !== null || task.canceledAt !== null)) return false;
     if (projectId && task.projectId !== projectId) return false;
     if (spaceId && task.spaceId !== spaceId) return false;
+    if (scheduledState === "unscheduled" && task.scheduledDate !== null) return false;
+    if (scheduledState === "scheduled" && task.scheduledDate === null) return false;
     return true;
   });
-  const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
+  const start = parseCursorStart(url.searchParams.get("cursor"));
   const limit = parseNonNegativeInt(url.searchParams.get("limit"), filtered.length);
-  const slice = filtered.slice(offset, offset + limit);
+  const slice = filtered.slice(start, start + limit);
+  const next = start + slice.length;
+  const hasMore = next < filtered.length;
   return {
     status: 200,
-    payload: { tasks: slice, total: filtered.length, hasMore: offset + slice.length < filtered.length },
+    payload: {
+      tasks: slice,
+      total: filtered.length,
+      hasMore,
+      nextCursor: hasMore ? `cur_${next}` : null,
+    },
   };
 }
 

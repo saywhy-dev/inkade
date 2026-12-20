@@ -307,7 +307,7 @@ describe("V3.2 zero-kernel-code open-object locality and red-team proof", () => 
 
     await owner.search.reindex();
     const hits = await owner.search.query({ q: CANARY, entityType: MEDIA_TYPE });
-    expect(hits.some((hit) => hit.entityId === asset.id)).toBe(true);
+    expect(hits.hits.some((hit) => hit.entityId === asset.id)).toBe(true);
   });
 
   test("trust-tier and cross-space blob theft are refused across list, FTS5, RAG, GET and PATCH", async () => {
@@ -380,8 +380,8 @@ describe("V3.2 zero-kernel-code open-object locality and red-team proof", () => 
     expect(listed.objects.some((item) => item.id === owned.id)).toBe(true);
 
     const searchHits = await restricted.search.query({ q: CANARY, entityType: MEDIA_TYPE });
-    expect(searchHits.some((hit) => hit.entityId === external.id)).toBe(false);
-    expect(searchHits.some((hit) => hit.entityId === owned.id)).toBe(true);
+    expect(searchHits.hits.some((hit) => hit.entityId === external.id)).toBe(false);
+    expect(searchHits.hits.some((hit) => hit.entityId === owned.id)).toBe(true);
 
     const vectors = await harness.instance.kernel.searchRag.listEntityChunkVectors(
       DEFAULT_WORKSPACE_ID,

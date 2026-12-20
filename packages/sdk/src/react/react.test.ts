@@ -261,13 +261,13 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
   });
 
   test("inkadeQueryKeys keeps distinct pagination keys for documents and tasks", () => {
-    const docPage1 = inkadeQueryKeys.documents({ spaceId: asSpaceId("spc_1"), limit: 20, offset: 0 });
-    const docPage2 = inkadeQueryKeys.documents({ spaceId: asSpaceId("spc_1"), limit: 20, offset: 20 });
+    const docPage1 = inkadeQueryKeys.documents({ spaceId: asSpaceId("spc_1"), limit: 20 });
+    const docPage2 = inkadeQueryKeys.documents({ spaceId: asSpaceId("spc_1"), limit: 20, cursor: "cur_20" });
     expect(docPage1).not.toEqual(docPage2);
 
     const openStateId = asWorkflowStateId("wst_open");
-    const taskPage1 = inkadeQueryKeys.tasks({ statusId: openStateId, limit: 50, offset: 0 });
-    const taskPage2 = inkadeQueryKeys.tasks({ statusId: openStateId, limit: 50, offset: 50 });
+    const taskPage1 = inkadeQueryKeys.tasks({ statusId: openStateId, limit: 50 });
+    const taskPage2 = inkadeQueryKeys.tasks({ statusId: openStateId, limit: 50, cursor: "cur_50" });
     expect(taskPage1).not.toEqual(taskPage2);
   });
 

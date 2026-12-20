@@ -49,6 +49,8 @@ export interface DecodeBoundCursorExpectation {
   readonly fingerprint: string;
   readonly sort?: readonly BoundCursorSortEntry[] | undefined;
   readonly keyLength?: number | undefined;
+  /** Allows online server-scoped cursors to be consumed by local replica projections when domain/sort/key match. */
+  readonly allowForeignFingerprint?: boolean | undefined;
 }
 
 function canonicalizeValue(value: unknown): unknown {
@@ -273,7 +275,11 @@ export function decodeBoundCursor(
   if (record.domain !== expected.domain) {
     throw new InkadeError("VALIDATION_ERROR", "Pagination cursor domain mismatch");
   }
-  if (typeof record.fingerprint !== "string" || record.fingerprint !== expected.fingerprint) {
+  if (expected.allowForeignFingerprint) {
+    if (typeof record.fingerprint !== "string" || !/^[0-9a-f]{16}$/.test(record.fingerprint)) {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid pagination cursor fingerprint");
+    }
+  } else if (typeof record.fingerprint !== "string" || record.fingerprint !== expected.fingerprint) {
     throw new InkadeError("VALIDATION_ERROR", "Pagination cursor does not match current query");
   }
   if (

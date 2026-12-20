@@ -207,7 +207,7 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
 
     // Searchable FTS + PDF page chunk indexing
     const ftsHits = await sdk.search.query({ q: "eigenvalue" });
-    expect(ftsHits.some((h) => h.documentId === uploaded.document.id)).toBe(true);
+    expect(ftsHits.hits.some((h) => h.documentId === uploaded.document.id)).toBe(true);
 
     // Create PDF coordinate annotation -> automatically appends companion outline citation node
     const annResult = await sdk.pdf.createAnnotation(uploaded.asset.id, {

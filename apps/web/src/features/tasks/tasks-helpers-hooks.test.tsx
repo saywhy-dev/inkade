@@ -1020,4 +1020,86 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
       await handle.unmount();
     }
   });
+
+  test("useTasksListModel paginates with keyset cursor and refetches string pageParams without offset=NaN", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_cursor_web") });
+    const task1 = makeTestTask({ id: asTaskId("tsk_cw_1"), spaceId: space.id, orderKey: "a0", title: "Task 1" });
+    const task2 = makeTestTask({ id: asTaskId("tsk_cw_2"), spaceId: space.id, orderKey: "a1", title: "Task 2" });
+    const cursor1 = btoa(JSON.stringify({ orderKey: "a0", id: task1.id }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const taskRequests: URL[] = [];
+
+    const client = createTestInkadeClient((url) => {
+      const parsedUrl = new URL(typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url);
+      if (parsedUrl.pathname === "/api/v1/tasks") {
+        taskRequests.push(parsedUrl);
+        const reqCursor = parsedUrl.searchParams.get("cursor");
+        if (!reqCursor) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ tasks: [task1], total: 2, hasMore: true, nextCursor: cursor1 }), { status: 200 }),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ tasks: [task2], total: 2, hasMore: false, nextCursor: null }), { status: 200 }),
+        );
+      }
+      if (parsedUrl.pathname === "/api/v1/projects") return Promise.resolve(new Response(JSON.stringify({ projects: [] }), { status: 200 }));
+      if (parsedUrl.pathname === "/api/v1/workflow-states") return Promise.resolve(new Response(JSON.stringify({ states: [] }), { status: 200 }));
+      if (parsedUrl.pathname === "/api/v1/workspace-members") return Promise.resolve(new Response(JSON.stringify({ members: [] }), { status: 200 }));
+      if (parsedUrl.pathname === "/api/v1/documents") return Promise.resolve(new Response(JSON.stringify({ documents: [], hasMore: false }), { status: 200 }));
+      if (parsedUrl.pathname === "/api/v1/thread-bindings") return Promise.resolve(new Response(JSON.stringify({ bindings: [] }), { status: 200 }));
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+
+    let latestModel: ReturnType<typeof useTasksListModel> | null = null;
+    function Probe(): null {
+      latestModel = useTasksListModel({
+        t: translate,
+        todayStr: "2026-12-12",
+        spaces: [space],
+        viewMode: "list",
+        boardGroupBy: "schedule",
+        groupFilter: "all",
+        statusFilter: "all",
+        showCompletedInAll: true,
+        statusIdFilter: null,
+        priorityFilter: null,
+        projectFilter: null,
+        spaceFilter: null,
+        tagFilter: "",
+        searchQuery: "",
+        filterRules: [],
+        recentlyCompletedIds: new Set(),
+      });
+      return null;
+    }
+
+    const handle = await renderWithApp(<Probe />, { container: harness.container, client });
+    try {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      expect(latestModel!.allTasks.map((t) => t.id)).toEqual([task1.id]);
+      expect(latestModel!.hasMoreTasks).toBe(true);
+
+      await act(async () => {
+        await latestModel!.tasksQuery.fetchNextPage();
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      expect(latestModel!.allTasks.map((t) => t.id)).toEqual([task1.id, task2.id]);
+
+      await act(async () => {
+        await latestModel!.tasksQuery.refetch();
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      expect(taskRequests.length).toBeGreaterThanOrEqual(4);
+      expect(taskRequests.every((u) => !u.searchParams.has("offset"))).toBe(true);
+      expect(taskRequests.some((u) => u.searchParams.get("cursor") === cursor1)).toBe(true);
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

@@ -7,6 +7,9 @@ import {
   asSpaceId,
   asTaskId,
   asWorkspaceId,
+  computeBoundCursorScopeHash,
+  computeDocumentListFingerprint,
+  encodeBoundCursor,
   type DocumentId,
   type DocumentRecord,
   type EntityCommentRecord,
@@ -913,6 +916,65 @@ describe("Cascade-delete fan-out from root delete deltas", () => {
     expect(refreshedDaily?.document.id).toBe(canonicalDocId);
     expect(refreshedDaily?.created).toBe(false);
     expect(refreshedDaily?.nodes.map((n) => n.id)).toEqual([canonicalNodeId]);
+  });
+
+  test("online deletion delta prunes infiniteDocuments in place while preserving server nextCursor and pageParams", async () => {
+    const store = new MemoryReplicaStore("delta-online-doc-cursor");
+    await store.putMeta(readyMeta(10));
+    const d1 = makeTestDocument({ id: asDocumentId("doc_del_1"), spaceId: SPC_A, title: "Keep 1", updatedAt: "2026-12-20T00:00:00.000Z" });
+    const d2 = makeTestDocument({ id: asDocumentId("doc_del_2"), spaceId: SPC_A, title: "Delete me", updatedAt: "2026-12-19T00:00:00.000Z" });
+    const d3 = makeTestDocument({ id: asDocumentId("doc_del_3"), spaceId: SPC_A, title: "Remote page 2", updatedAt: "2026-12-18T00:00:00.000Z" });
+    await store.applyEntriesMonotonic(
+      [d1, d3].map((doc) =>
+        buildReplicaEntityRecord("document", doc.id, doc, {
+          spaceId: doc.spaceId,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
+          updatedAt: doc.updatedAt,
+        }),
+      ),
+    );
+
+    const serverCursor = encodeBoundCursor({
+      domain: "documents",
+      fingerprint: computeDocumentListFingerprint({
+        scopeHash: computeBoundCursorScopeHash({ workspaceId: WS_ID }),
+      }),
+      sort: [
+        { field: "pinned", dir: "desc" },
+        { field: "updated_at", dir: "desc" },
+        { field: "id", dir: "asc" },
+      ],
+      key: [0, d2.updatedAt, d2.id],
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const infKey = inkadeQueryKeys.infiniteDocuments({ spaceId: SPC_A });
+    const unsub = mountActiveQuery(
+      queryClient,
+      infKey,
+      {
+        pages: [{ documents: [d1, d2], total: 3, hasMore: true, nextCursor: serverCursor }],
+        pageParams: [null],
+      },
+      () => undefined,
+    );
+    await hydrateQueryClientFromReplica(queryClient, store, {
+      online: true,
+      delta: {
+        deletes: [{ entityType: "document", entityId: d2.id }],
+      },
+    });
+    unsub();
+
+    const updated = queryClient.getQueryData<{
+      pages: Array<{ documents: readonly DocumentRecord[]; total: number; hasMore: boolean; nextCursor: string | null }>;
+      pageParams: readonly (string | null)[];
+    }>(infKey);
+    expect(updated?.pages[0]?.documents.map((d) => d.id)).toEqual([d1.id]);
+    expect(updated?.pages[0]?.total).toBe(2);
+    expect(updated?.pages[0]?.hasMore).toBe(true);
+    expect(updated?.pages[0]?.nextCursor).toBe(serverCursor);
+    expect(updated?.pageParams).toEqual([null]);
   });
 });
 

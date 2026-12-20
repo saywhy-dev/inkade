@@ -5,6 +5,10 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  computeBoundCursorScopeHash,
+  computeDocumentListFingerprint,
+  decodeBoundCursor,
+  type BoundCursorSortEntry,
   type DocumentSummary,
   type SpaceId,
 } from "@inkade/core";
@@ -121,14 +125,40 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
   test("iterateDocumentSummaryBatches supports unbounded scan only when maxDocuments is null", async () => {
     const totalDocs = 10_005;
     const rows = Array.from({ length: totalDocs }, (_, i) => makeSummary(i));
+    const cursorSort: readonly BoundCursorSortEntry[] = [
+      { field: "pinned", dir: "desc" },
+      { field: "updated_at", dir: "desc" },
+      { field: "id", dir: "asc" },
+    ];
+    const cursorFingerprint = computeDocumentListFingerprint({
+      scopeHash: computeBoundCursorScopeHash({
+        workspaceId: asWorkspaceId(DEFAULT_WORKSPACE_ID),
+        includeSystem: false,
+      }),
+      includeTrashed: false,
+      sort: cursorSort,
+    });
     const store = {
       listDocumentSummaries(
         _workspaceId: ReturnType<typeof asWorkspaceId>,
-        options?: { readonly limit?: number | null; readonly offset?: number },
+        options?: { readonly limit?: number | null; readonly cursor?: string },
       ) {
-        const offset = options?.offset ?? 0;
+        let start = 0;
+        if (options?.cursor) {
+          const decoded = decodeBoundCursor(options.cursor, {
+            domain: "documents",
+            fingerprint: cursorFingerprint,
+            sort: cursorSort,
+            keyLength: 3,
+          });
+          const lastId = decoded.key[2];
+          if (typeof lastId === "string") {
+            const idx = rows.findIndex((r) => r.id === lastId);
+            start = idx >= 0 ? idx + 1 : rows.length;
+          }
+        }
         const limit = options?.limit ?? totalDocs;
-        return Promise.resolve(rows.slice(offset, offset + limit));
+        return Promise.resolve(rows.slice(start, start + limit));
       },
     };
 
@@ -565,9 +595,15 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
     ];
     const origList = instance.kernel.proseTree.listDocumentSummaries.bind(instance.kernel.proseTree);
     instance.kernel.proseTree.listDocumentSummaries = (_wsId, options) => {
-      const offset = options?.offset ?? 0;
+      let start = 0;
+      if (options?.cursor) {
+        const raw = JSON.parse(Buffer.from(options.cursor, "base64url").toString("utf8")) as { readonly key: readonly unknown[] };
+        const lastId = raw.key[raw.key.length - 1];
+        const idx = syntheticDocs.findIndex((d) => d.id === lastId);
+        start = idx >= 0 ? idx + 1 : syntheticDocs.length;
+      }
       const limit = options?.limit ?? syntheticDocs.length;
-      return Promise.resolve(syntheticDocs.slice(offset, offset + limit));
+      return Promise.resolve(syntheticDocs.slice(start, start + limit));
     };
 
     try {

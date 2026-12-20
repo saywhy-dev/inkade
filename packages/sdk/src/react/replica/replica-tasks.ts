@@ -1,5 +1,6 @@
 import {
   buildTaskQuerySpec,
+  InkadeError,
   matchesTaskQuerySpec,
   normalizeTagKey,
   OBJECT_QUERY_MAX_FILTERS,
@@ -442,12 +443,15 @@ export async function readReplicaTaskPage(
     return { tasks: [], total: 0, hasMore: false, nextCursor: null, complete };
   }
 
-  const offset = params.offset !== undefined && params.offset > 0 ? params.offset : 0;
+  const cursor =
+    typeof params.cursor === "string" && params.cursor.length > 0 ? params.cursor : undefined;
+  const decodedCursor = cursor ? decodeReplicaTaskCursor(cursor) : null;
   const limit = params.limit !== undefined && params.limit >= 0 ? params.limit : undefined;
 
   if (
     !built.needsMemoryFilter &&
-    offset === 0 &&
+    !params.scheduledState &&
+    !decodedCursor &&
     limit !== undefined &&
     limit >= 1 &&
     limit <= OBJECT_QUERY_MAX_LIMIT
@@ -457,17 +461,19 @@ export async function readReplicaTaskPage(
       if (!complete && directPage.totalCount === 0 && !(await replicaHasAnyTask(replicaStore))) {
         return null;
       }
+      const tasks = collectValidTasks(directPage.items);
+      const last = tasks[tasks.length - 1];
       return {
-        tasks: collectValidTasks(directPage.items),
+        tasks,
         total: directPage.totalCount,
         hasMore: directPage.hasMore,
-        nextCursor: null,
+        nextCursor: directPage.hasMore && last ? encodeReplicaTaskCursor(last) : null,
         complete,
       };
     }
   }
 
-  const matched = await fetchAndFilterTaskCandidates({
+  const rawMatched = await fetchAndFilterTaskCandidates({
     replicaStore,
     spec,
     ast: built.ast,
@@ -476,15 +482,26 @@ export async function readReplicaTaskPage(
     statesById,
     complete,
   });
-  if (matched === null) return null;
+  if (rawMatched === null) return null;
 
-  const end = limit === undefined ? undefined : offset + limit;
-  const tasks = [...matched.slice(offset, end)];
+  const matched = filterTasksByScheduledState(rawMatched, params.scheduledState);
+  const remaining = decodedCursor
+    ? matched.filter((task) => {
+        const orderCmp = compareLexicalAsc(task.orderKey, decodedCursor.orderKey);
+        return (
+          orderCmp > 0 ||
+          (orderCmp === 0 && compareLexicalAsc(task.id, decodedCursor.id) > 0)
+        );
+      })
+    : matched;
+  const tasks = [...remaining.slice(0, limit)];
+  const hasMore = tasks.length < remaining.length;
+  const last = tasks[tasks.length - 1];
   return {
     tasks,
     total: matched.length,
-    hasMore: offset + tasks.length < matched.length,
-    nextCursor: null,
+    hasMore,
+    nextCursor: hasMore && last ? encodeReplicaTaskCursor(last) : null,
     complete,
   };
 }
@@ -504,6 +521,114 @@ export async function readReplicaTask(
 ): Promise<TaskRecord | null> {
   const entity = await replicaStore.getEntity("task", taskId);
   return entity && isStoredTaskRecord(entity.data) ? entity.data : null;
+}
+
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+const TASK_CURSOR_KEYS = new Set(["orderKey", "id"]);
+
+function encodeUtf8Base64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i] ?? 0);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeUtf8Base64Url(raw: string): string {
+  if (!raw || !BASE64URL_PATTERN.test(raw) || raw.length % 4 === 1) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
+  }
+  const padded = `${raw.replace(/-/g, "+").replace(/_/g, "/")}${"=".repeat((4 - (raw.length % 4)) % 4)}`;
+  let binary: string;
+  try {
+    binary = atob(padded);
+  } catch {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
+  }
+}
+
+interface DecodedReplicaTaskCursor {
+  readonly orderKey: string;
+  readonly id: string;
+}
+
+export function filterTasksByScheduledState(
+  tasks: readonly TaskRecord[],
+  scheduledState: ListTasksParams["scheduledState"],
+): readonly TaskRecord[] {
+  if (scheduledState === "unscheduled") return tasks.filter((t) => t.scheduledDate === null);
+  if (scheduledState === "scheduled") return tasks.filter((t) => t.scheduledDate !== null);
+  return tasks;
+}
+
+/** Encodes a `{ orderKey, id }` task keyset cursor wire-compatible with server `/api/v1/tasks`. */
+export function encodeReplicaTaskCursor(task: Pick<TaskRecord, "orderKey" | "id">): string {
+  return encodeUtf8Base64Url(JSON.stringify({ orderKey: task.orderKey, id: task.id }));
+}
+
+/** Decodes a `{ orderKey, id }` task keyset cursor from either server `/api/v1/tasks` or local replica. */
+function decodeReplicaTaskCursor(cursor: string): DecodedReplicaTaskCursor {
+  const raw = decodeUtf8Base64Url(cursor);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
+  }
+  const record = parsed as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!TASK_CURSOR_KEYS.has(key)) {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
+    }
+  }
+  if (
+    typeof record.orderKey === "string" &&
+    typeof record.id === "string" &&
+    record.orderKey.length > 0 &&
+    record.id.length > 0
+  ) {
+    return { orderKey: record.orderKey, id: record.id };
+  }
+  throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
+}
+
+export function sliceReplicaKeysetTaskPage(
+  tasks: readonly TaskRecord[],
+  filter: ListTasksParams,
+  cursor: string | null | undefined,
+  pageSize: number,
+): PaginatedTaskListResponse {
+  const matched = filterTasksByScheduledState(tasks, filter.scheduledState);
+  let remaining = matched;
+  if (typeof cursor === "string" && cursor.length > 0) {
+    const decoded = decodeReplicaTaskCursor(cursor);
+    remaining = matched.filter((t) => {
+      const orderCmp = compareLexicalAsc(t.orderKey, decoded.orderKey);
+      return orderCmp > 0 || (orderCmp === 0 && compareLexicalAsc(t.id, decoded.id) > 0);
+    });
+  }
+  const slice = remaining.slice(0, pageSize);
+  const hasMore = remaining.length > pageSize;
+  const last = slice[slice.length - 1];
+  return {
+    tasks: slice,
+    total: matched.length,
+    hasMore,
+    nextCursor: hasMore && last ? encodeReplicaTaskCursor(last) : null,
+  };
 }
 
 export async function readReplicaTaskSubtasks(

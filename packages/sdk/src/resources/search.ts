@@ -2,7 +2,6 @@ import type {
   ContextualRelatedInput,
   ContextualRelatedResponse,
   ReindexSearchResult,
-  SearchHit,
   SearchIndexStatus,
   SearchQueryInput,
   SemanticSearchRequestInput,
@@ -14,15 +13,18 @@ import {
   POST_SEARCH_CONTEXTUAL_RELATED_ENDPOINT,
   POST_SEARCH_REINDEX_ENDPOINT,
   POST_SEARCH_SEMANTIC_ENDPOINT,
+  type DescriptorWireResponse,
 } from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
+
+export type SearchPageResponse = DescriptorWireResponse<typeof GET_SEARCH_ENDPOINT>;
 
 interface SearchRequestOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
 export interface SearchResource {
-  query(input: SearchQueryInput, options?: SearchRequestOptions): Promise<readonly SearchHit[]>;
+  query(input: SearchQueryInput, options?: SearchRequestOptions): Promise<SearchPageResponse>;
   semantic(
     input: SemanticSearchRequestInput,
     options?: SearchRequestOptions,
@@ -36,7 +38,12 @@ export function createSearchResource(transport: InkadeHttpTransport): SearchReso
   return {
     async query(input, options) {
       if (input.allowedTrustTiers !== undefined && input.allowedTrustTiers.length === 0) {
-        return [];
+        return {
+          hits: [],
+          nextCursor: null,
+          hasMore: false,
+          trustTier: "owner_authored",
+        };
       }
       const res = await transport.requestContract(
         GET_SEARCH_ENDPOINT,
@@ -55,7 +62,15 @@ export function createSearchResource(transport: InkadeHttpTransport): SearchReso
         },
         options?.signal ? { signal: options.signal } : undefined,
       );
-      return res.hits;
+      return {
+        hits: res.hits,
+        nextCursor: res.nextCursor ?? null,
+        hasMore: Boolean(res.hasMore),
+        trustTier: res.trustTier,
+        ...(res.untrustedDataNotice !== undefined
+          ? { untrustedDataNotice: res.untrustedDataNotice }
+          : {}),
+      };
     },
 
     semantic(input, options) {

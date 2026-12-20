@@ -26,7 +26,7 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
     expect(docs.some((d) => d.title.includes("Tasks Inbox") || d.title.includes("待办验证"))).toBe(false);
 
     const searchHits = await ownerSdk.search.query({ q: "Tasks Inbox" });
-    expect(searchHits).toHaveLength(0);
+    expect(searchHits.hits).toHaveLength(0);
 
     const semantic = await ownerSdk.search.semantic({ q: "待办验证", mode: "hybrid" });
     expect(

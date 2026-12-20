@@ -34,11 +34,23 @@ function ReviewStateProbe({
   const state = useHistoryReviewState(doc, doc.id, request, onClearRequest);
   return (
     <div
+      data-has-more={String(state.hasMoreRevisions)}
+      data-request-pending={String(state.requestPending)}
+      data-revisions-count={String(state.revisions.length)}
       data-revisions-error={String(state.revisionsError)}
       data-revisions-pending={String(state.revisionsPending)}
-      data-request-pending={String(state.requestPending)}
       data-testid="history-review-state-probe"
-    />
+    >
+      <button
+        data-testid="load-more-revisions-btn"
+        onClick={() => {
+          void state.loadMoreRevisions();
+        }}
+        type="button"
+      >
+        more
+      </button>
+    </div>
   );
 }
 
@@ -188,5 +200,101 @@ describe("useHistoryReviewState request consumption on revisions query failures"
       { label: "settled revisions query consumed the pending request" },
     );
     expect(clearCount).toBe(1);
+  });
+
+  it("loads page 2 directly using first page nextCursor without repeating page 1", async () => {
+    const dom = harness;
+    if (!dom) throw new Error("DOM harness not installed");
+    const doc = makeTestDoc({ version: 60 });
+    const makeRev = (v: number) => ({
+      id: `rev_${v}`,
+      documentId: doc.id,
+      version: v,
+      contentMarkdown: `# v${v}`,
+      changeSummary: null,
+      actorType: "human",
+      actorId: null,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      batchId: null,
+    });
+    const page1Revs = Array.from({ length: 50 }, (_, i) => makeRev(60 - i));
+    const page2Revs = Array.from({ length: 10 }, (_, i) => makeRev(10 - i));
+    const revisionUrls: URL[] = [];
+    const client = createTestInkadeClient((input) => {
+      const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const parsed = new URL(raw, "http://inkade.test");
+      if (parsed.pathname.endsWith("/revisions")) {
+        revisionUrls.push(parsed);
+        const cursor = parsed.searchParams.get("cursor");
+        if (!cursor) {
+          return Promise.resolve(
+            jsonResponse({
+              revisions: page1Revs,
+              total: 60,
+              hasMore: true,
+              nextCursor: "cur_rev_p2",
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            revisions: page2Revs,
+            total: 60,
+            hasMore: false,
+            nextCursor: null,
+          }),
+        );
+      }
+      if (parsed.pathname.endsWith("/revisions/diff")) {
+        return Promise.resolve(
+          jsonResponse({
+            fromVersion: 59,
+            toVersion: 60,
+            diff: { additions: 0, deletions: 0, hunks: [], unifiedPatch: "" },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+
+    handle = await renderWithApp(
+      <ReviewStateProbe doc={doc} onClearRequest={() => undefined} request={null} />,
+      {
+        client,
+        queryClient: createTestQueryClient(),
+        container: dom.container,
+      },
+    );
+
+    await waitForCondition(
+      () => {
+        const el = harness?.container.querySelector<HTMLElement>(
+          '[data-testid="history-review-state-probe"]',
+        );
+        return el?.dataset.revisionsCount === "50" && el?.dataset.hasMore === "true" ? el : null;
+      },
+      { label: "first revision page loaded" },
+    );
+    const btn = dom.container.querySelector<HTMLButtonElement>(
+      '[data-testid="load-more-revisions-btn"]',
+    );
+    expect(btn).not.toBeNull();
+    await act(async () => {
+      btn?.click();
+      await Promise.resolve();
+    });
+    await waitForCondition(
+      () => {
+        const el = harness?.container.querySelector<HTMLElement>(
+          '[data-testid="history-review-state-probe"]',
+        );
+        return el?.dataset.revisionsCount === "60" && el?.dataset.hasMore === "false" ? el : null;
+      },
+      { label: "second revision page appended" },
+    );
+    const page1Calls = revisionUrls.filter((u) => !u.searchParams.has("cursor"));
+    const page2Calls = revisionUrls.filter((u) => u.searchParams.get("cursor") === "cur_rev_p2");
+    expect(page1Calls).toHaveLength(1);
+    expect(page2Calls).toHaveLength(1);
   });
 });

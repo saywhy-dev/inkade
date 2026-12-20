@@ -10,7 +10,15 @@
  *           exclusion, and online brute-force rate limiting for `/api/auth/*` + `/api/v1/tokens`.
  */
 import { describe, expect, test } from "bun:test";
-import { asSpaceId, intersectTokenScopes, type TokenScope, type WorkspaceId } from "@inkade/core";
+import {
+  asSpaceId,
+  computeBoundCursorScopeHash,
+  computeDocumentListFingerprint,
+  encodeBoundCursor,
+  intersectTokenScopes,
+  type TokenScope,
+  type WorkspaceId,
+} from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
@@ -610,13 +618,32 @@ describe("scope-guard unrestricted-admin semantics", () => {
     const allowedPage = await listAuthorizedSummaries(deps, scopedResearch, {
       spaceId: freshSpace.id,
       limit: 1,
-      offset: 0,
     });
     expect(allowedPage.documents).toHaveLength(1);
+    const firstDoc = allowedPage.documents[0]!;
+    const cursorSort = [
+      { field: "pinned", dir: "desc" as const },
+      { field: "updated_at", dir: "desc" as const },
+      { field: "id", dir: "asc" as const },
+    ];
+    const page1Cursor = encodeBoundCursor({
+      domain: "documents",
+      fingerprint: computeDocumentListFingerprint({
+        scopeHash: computeBoundCursorScopeHash({
+          workspaceId: owner.workspaceId,
+          spaceIds: [freshSpace.id],
+          includeSystem: false,
+        }),
+        includeTrashed: false,
+        sort: cursorSort,
+      }),
+      sort: cursorSort,
+      key: [firstDoc.pinned ? 1 : 0, firstDoc.updatedAt, firstDoc.id],
+    });
     const secondPage = await listAuthorizedSummaries(deps, scopedResearch, {
       spaceId: freshSpace.id,
       limit: 2,
-      offset: 1,
+      cursor: page1Cursor,
     });
     expect(secondPage.documents).toHaveLength(1);
     expect(secondPage.documents[0]?.id).not.toBe(allowedPage.documents[0]?.id);

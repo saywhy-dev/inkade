@@ -66,7 +66,7 @@ const READER_LANDSCAPE_CONTROL_IDS = [
   "doc-reader-floating-bar",
 ] as const;
 
-function hasAnyId(nodes: readonly UiNode[], ids: readonly string[]): boolean {
+export function hasAnyId(nodes: readonly UiNode[], ids: readonly string[]): boolean {
   return ids.some((id) => nodes.some((n) => hasNodeId(n, id)));
 }
 
@@ -74,7 +74,7 @@ function findById(nodes: readonly UiNode[], id: string): UiNode | undefined {
   return nodes.find((n) => hasNodeId(n, id));
 }
 
-function logProgress(step: string): void {
+export function logProgress(step: string): void {
   process.stderr.write(`[mobile-verify] ${step}\n`);
 }
 
@@ -96,7 +96,7 @@ function dismissAutofillIfPresent(actions: MobileDeviceActions, nodes: readonly 
 /**
  * Ensures the app is authenticated against the isolated local-auto server via the real Connect UI.
  */
-async function ensureConnectedToIsolatedServer(
+export async function ensureConnectedToIsolatedServer(
   ctx: ScenarioRunContext,
 ): Promise<boolean> {
   const { actions, server, stepTimeoutMs } = ctx;
@@ -353,7 +353,7 @@ async function runDraftRecoveryCycle(
   };
 }
 
-function recordScenarioError(errors: string[], stage: string, err: unknown): void {
+export function recordScenarioError(errors: string[], stage: string, err: unknown): void {
   errors.push(`${stage}: ${err instanceof Error ? err.message : String(err)}`);
 }
 

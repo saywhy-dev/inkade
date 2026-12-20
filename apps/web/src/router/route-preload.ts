@@ -16,6 +16,7 @@ import {
   isRealtimeReplicaFresh,
   readReplicaDailyOutline,
   readReplicaDocument,
+  readReplicaDocumentPage,
   readReplicaDocuments,
   readReplicaOutlineNodes,
   readReplicaProjectsWithTaskStats,
@@ -37,6 +38,7 @@ interface TaskListPage {
   readonly tasks: readonly TaskRecord[];
   readonly total: number;
   readonly hasMore: boolean;
+  readonly nextCursor?: string | null | undefined;
   readonly complete?: boolean | undefined;
 }
 
@@ -44,6 +46,7 @@ interface ReadyReplicaTarget {
   readonly queryClient: QueryClient;
   readonly replicaStore: WebRouterReplicaStore;
   readonly fresh: boolean;
+  readonly bootstrapComplete: boolean;
 }
 
 const PRELOAD_LIBRARY_PAGE_SIZE = 100;
@@ -70,6 +73,7 @@ function resolveReadyReplica(context: WebRouterContext): ReadyReplicaTarget | nu
     queryClient,
     replicaStore,
     fresh: syncCtx ? isRealtimeReplicaFresh(syncCtx) : false,
+    bootstrapComplete: syncCtx?.engine?.getState().bootstrapComplete === true,
   };
 }
 
@@ -101,9 +105,10 @@ async function ensureReplicaInfiniteData<TPage>(
   ready: ReadyReplicaTarget,
   queryKey: QueryKey,
   readFirstPage: () => Promise<TPage | null | undefined>,
+  getNextPageParam: (lastPage: TPage) => string | undefined,
 ): Promise<void> {
   try {
-    const existing = ready.queryClient.getQueryState<InfiniteData<TPage, number>>(queryKey);
+    const existing = ready.queryClient.getQueryState<InfiniteData<TPage, string | null>>(queryKey);
     if (existing?.data !== undefined && !existing.isInvalidated) {
       return;
     }
@@ -113,8 +118,8 @@ async function ensureReplicaInfiniteData<TPage>(
     }
     await ready.queryClient.ensureInfiniteQueryData({
       queryKey,
-      initialPageParam: 0,
-      getNextPageParam: () => undefined,
+      initialPageParam: null as string | null,
+      getNextPageParam,
       queryFn: () => Promise.resolve(firstPage),
       staleTime: ready.fresh ? Infinity : 0,
     });
@@ -220,8 +225,8 @@ export async function preloadTasksRoute(
         readReplicaTaskPage(ready.replicaStore, {
           ...taskFilter,
           limit: PRELOAD_TASKS_PAGE_SIZE,
-          offset: 0,
         }),
+      (lastPage) => (lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined),
     ),
   ]);
 }
@@ -277,15 +282,15 @@ export async function preloadLibraryRoute(
     ensureReplicaInfiniteData<PaginatedDocumentListResponse>(
       ready,
       inkadeQueryKeys.infiniteDocuments(serverFilter),
-      async () => {
-        const allMatched = await readReplicaDocuments(ready.replicaStore, serverFilter);
-        const page = allMatched.slice(0, PRELOAD_LIBRARY_PAGE_SIZE);
-        return {
-          documents: page,
-          total: allMatched.length,
-          hasMore: page.length < allMatched.length,
-        };
-      },
+      () =>
+        readReplicaDocumentPage(
+          ready.replicaStore,
+          serverFilter,
+          null,
+          PRELOAD_LIBRARY_PAGE_SIZE,
+          ready.bootstrapComplete,
+        ),
+      (lastPage) => (lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined),
     ),
   ]);
 }
@@ -315,15 +320,15 @@ export async function preloadSpaceRoute(
     ensureReplicaInfiniteData<PaginatedDocumentListResponse>(
       ready,
       inkadeQueryKeys.infiniteDocuments(serverFilter),
-      async () => {
-        const allMatched = await readReplicaDocuments(ready.replicaStore, serverFilter);
-        const page = allMatched.slice(0, PRELOAD_LIBRARY_PAGE_SIZE);
-        return {
-          documents: page,
-          total: allMatched.length,
-          hasMore: page.length < allMatched.length,
-        };
-      },
+      () =>
+        readReplicaDocumentPage(
+          ready.replicaStore,
+          serverFilter,
+          null,
+          PRELOAD_LIBRARY_PAGE_SIZE,
+          ready.bootstrapComplete,
+        ),
+      (lastPage) => (lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined),
     ),
   ]);
 }

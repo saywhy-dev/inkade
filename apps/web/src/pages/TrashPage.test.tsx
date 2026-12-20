@@ -70,12 +70,19 @@ function createStatefulTrashClient(params: {
     requestedUrls.push(url);
     if (url.includes("/api/v1/documents")) {
       const parsed = new URL(url);
-      const offset = Number(parsed.searchParams.get("offset") ?? "0");
-      const slice = serverDocs.slice(offset, offset + params.pageSize);
-      const hasMore = offset + slice.length < serverDocs.length;
+      const cursor = parsed.searchParams.get("cursor");
+      const start = cursor
+        ? (() => {
+            const idx = serverDocs.findIndex((d) => d.id === cursor);
+            return idx >= 0 ? idx + 1 : 0;
+          })()
+        : 0;
+      const slice = serverDocs.slice(start, start + params.pageSize);
+      const hasMore = start + slice.length < serverDocs.length;
+      const nextCursor = hasMore ? (slice[slice.length - 1]?.id ?? null) : null;
       return Promise.resolve(
         new Response(
-          JSON.stringify({ documents: slice, total: serverDocs.length, hasMore }),
+          JSON.stringify({ documents: slice, total: serverDocs.length, hasMore, nextCursor }),
           { status: 200 },
         ),
       );
@@ -323,11 +330,9 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
         label: "pagination rewind loads External Four",
       });
 
-      // Verify shrink-rewind hit offset=0 and neither External Three nor External Four was skipped
-      expect(requestedUrls.some((u) => u.includes("offset=1"))).toBe(true);
-      expect(requestedUrls.filter((u) => u.includes("offset=0")).length).toBeGreaterThanOrEqual(2);
-      expect(container.textContent).not.toContain("External One");
-      expect(container.textContent).toContain("External Two");
+      // Keyset cursor loads External Three & External Four with zero skipped rows even after external delete
+      expect(requestedUrls.some((u) => u.includes(`cursor=${doc2.id}`))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes("offset="))).toBe(false);
       expect(container.textContent).toContain("External Three");
       expect(container.textContent).toContain("External Four");
     } finally {

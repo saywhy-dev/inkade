@@ -485,12 +485,17 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     });
     expect(v3.version).toBe(3);
 
-    const page1 = await client.documents.listRevisions(created.id, { limit: 1, offset: 0 });
-    const page2 = await client.documents.listRevisions(created.id, { limit: 1, offset: 1 });
-    expect(page1).toHaveLength(1);
-    expect(page1[0]?.version).toBe(2);
-    expect(page2).toHaveLength(1);
-    expect(page2[0]?.version).toBe(1);
+    const page1 = await client.documents.listRevisionsPage(created.id, { limit: 1 });
+    const page2 = await client.documents.listRevisionsPage(created.id, {
+      limit: 1,
+      cursor: page1.nextCursor ?? undefined,
+    });
+    expect(page1.revisions).toHaveLength(1);
+    expect(page1.revisions[0]?.version).toBe(2);
+    expect(page1.hasMore).toBe(true);
+    expect(page2.revisions).toHaveLength(1);
+    expect(page2.revisions[0]?.version).toBe(1);
+    expect(page2.hasMore).toBe(false);
 
     const diffForward = await client.documents.getRevisionDiff(created.id, 1, 3);
     expect(diffForward.fromVersion).toBe(1);

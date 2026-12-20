@@ -3,7 +3,7 @@ import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
   executeReplicaFirstQuery,
-  readReplicaTasks,
+  readReplicaTaskPage,
   resolveReplicaFirstStaleTime,
   useInkadeClient,
   useOptionalSyncEngine,
@@ -20,45 +20,50 @@ export interface UseInfiniteMobileTasksOptions {
 }
 
 /**
- * Paginated infinite first-class tasks hook backed by `client.tasks.listPage` with seamless
- * `LocalReplicaStore` offline fallback.
+ * Keyset-paginated infinite first-class tasks hook backed by `client.tasks.listPage` with
+ * seamless `LocalReplicaStore` offline fallback (including `scheduledState` filtering).
  */
 export function useInfiniteMobileTasks(
-  params: Omit<ListTasksParams, "limit" | "offset"> = {},
+  params: Omit<ListTasksParams, "limit" | "offset" | "cursor"> = {},
   options?: UseInfiniteMobileTasksOptions,
 ) {
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
   const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
   const pageSize = Math.max(1, Math.floor(options?.pageSize ?? MOBILE_TASKS_PAGE_SIZE));
+  const queryKey =
+    pageSize === MOBILE_TASKS_PAGE_SIZE
+      ? ([...inkadeQueryKeys.tasks(params), "infinite"] as const)
+      : ([...inkadeQueryKeys.tasks(params), "infinite", pageSize] as const);
 
   const query = useInfiniteQuery({
-    queryKey: [...inkadeQueryKeys.tasks(params), "infinite"] as const,
-    initialPageParam: 0,
+    queryKey,
+    initialPageParam: null as string | null,
     placeholderData: keepPreviousData,
     staleTime: resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
     enabled: options?.enabled ?? true,
     queryFn: ({ pageParam }) => {
-      const offset = Number(pageParam ?? 0);
+      const cursor = typeof pageParam === "string" && pageParam.length > 0 ? pageParam : undefined;
       return executeReplicaFirstQuery({
         syncCtx,
         entityType: "task",
-        fetchRemote: () => client.tasks.listPage({ ...params, limit: pageSize, offset }),
-        readReplica: async (replicaStore) => {
-          const allLocal = await readReplicaTasks(replicaStore, params);
-          if (allLocal === null) return null;
-          const slice = allLocal.slice(offset, offset + pageSize);
-          return {
-            tasks: slice,
-            total: allLocal.length,
-            hasMore: offset + slice.length < allLocal.length,
-          };
-        },
+        fetchRemote: () =>
+          client.tasks.listPage({
+            ...params,
+            limit: pageSize,
+            ...(cursor ? { cursor } : {}),
+          }),
+        readReplica: (replicaStore) =>
+          readReplicaTaskPage(replicaStore, {
+            ...params,
+            limit: pageSize,
+            ...(cursor ? { cursor } : {}),
+          }),
         emptyErrorMessage: t("mobile.inbox.offlineTasksUnavailable"),
       });
     },
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.hasMore ? allPages.reduce((sum, page) => sum + page.tasks.length, 0) : undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
   });
 
   const tasks = useMemo<readonly TaskRecord[]>(() => {
@@ -73,12 +78,15 @@ export function useInfiniteMobileTasks(
   }, [query.data]);
 
   const pages = query.data?.pages;
-  const total = pages && pages.length > 0 ? (pages[pages.length - 1]?.total ?? tasks.length) : 0;
+  const lastPage = pages && pages.length > 0 ? pages[pages.length - 1] : undefined;
+  const total = lastPage?.total ?? tasks.length;
+  const nextCursor = lastPage?.nextCursor ?? null;
 
   return useMemo(
     () => ({
       tasks,
       total,
+      nextCursor,
       hasNextPage: query.hasNextPage,
       isFetchingNextPage: query.isFetchingNextPage,
       fetchNextPage: query.fetchNextPage,
@@ -88,6 +96,7 @@ export function useInfiniteMobileTasks(
       refetch: query.refetch,
     }),
     [
+      nextCursor,
       query.error,
       query.fetchNextPage,
       query.hasNextPage,

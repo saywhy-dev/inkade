@@ -382,13 +382,12 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
         total: number;
         hasMore: boolean;
         nextCursor: string | null;
-        nextOffset: number | null;
       };
       expect(page1.documents).toHaveLength(2);
       expect(page1.total).toBe(3);
       expect(page1.hasMore).toBe(true);
       expect(typeof page1.nextCursor).toBe("string");
-      expect(page1.nextOffset).toBeNull();
+      expect("nextOffset" in page1).toBe(false);
 
       const rejectedOffsetRes = await mcp.callTool({
         name: "list_documents",
@@ -414,13 +413,12 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
         total: number;
         hasMore: boolean;
         nextCursor: string | null;
-        nextOffset: number | null;
       };
       expect(page2.documents).toHaveLength(1);
       expect(page2.total).toBe(3);
       expect(page2.hasMore).toBe(false);
       expect(page2.nextCursor).toBeNull();
-      expect(page2.nextOffset).toBeNull();
+      expect("nextOffset" in page2).toBe(false);
 
       // 8. Built-in MCP Prompts discovery & rendering
       const promptsList = await mcp.listPrompts();

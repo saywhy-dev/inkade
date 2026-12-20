@@ -23,6 +23,7 @@ import {
   runMobileAndroid4Scenario,
   type ScenarioRunContext,
 } from "./lib/mobile-android-scenarios.ts";
+import { runMobileAndroid5Scenario } from "./lib/mobile-android-scenario-5.ts";
 
 export type MobileReleaseStatus = "PASS" | "FAIL" | "BLOCKED";
 
@@ -149,6 +150,20 @@ export const MOBILE_RELEASE_SCENARIO_PROBES: ReadonlyMap<string, MobileReleaseSc
           "landscapeNotchControlsClear",
           "readerTargetsMin44dp",
           "controlsClickable",
+          "noFatals",
+        ],
+      },
+    ],
+    [
+      "mobile-android-5",
+      {
+        fixture: "Isolated AVD verifies 300 authorized unscheduled tasks display exact count 300 while initial load <= 200 and paginate completely",
+        required: [
+          "artifactMatches",
+          "seeded300UnscheduledAuthorized",
+          "initialLoadBoundedTo200",
+          "badgeShowsAuthorizedTotal300",
+          "filterMatchesTotalAndPaginates",
           "noFatals",
         ],
       },
@@ -350,13 +365,15 @@ async function runAllAndroidScenarios(
   ctx.assertWithinBudget?.();
   scenarios["mobile-android-4"] = await runMobileAndroid4Scenario(ctx);
   ctx.assertWithinBudget?.();
+  scenarios["mobile-android-5"] = await runMobileAndroid5Scenario(ctx);
+  ctx.assertWithinBudget?.();
   return scenarios;
 }
 
 /**
  * Isolated Android emulator driver: enforces non-5554 serial, verifies AVD identity and installed
- * APK SHA-256, fronts an isolated Inkade server with the SSE-observing proxy, drives all four
- * release scenarios (47 checks), and unconditionally restores device settings & tears down in `finally`.
+ * APK SHA-256, fronts an isolated Inkade server with the SSE-observing proxy, drives all five
+ * release scenarios (53 checks), and unconditionally restores device settings & tears down in `finally`.
  */
 export async function runIsolatedAndroidDriver(
   options: IsolatedDriverOptions,

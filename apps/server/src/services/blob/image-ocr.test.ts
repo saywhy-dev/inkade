@@ -207,7 +207,7 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
 
     // Search hits docA while docA Markdown stays clean.
     const hitsA = await sdk.search.query({ q: "ERR_SHARD_EPOCH_9042", limit: 10 });
-    expect(hitsA.some((hit) => hit.documentId === docA.id)).toBe(true);
+    expect(hitsA.hits.some((hit) => hit.documentId === docA.id)).toBe(true);
     const docAAfter = await sdk.documents.get(docA.id);
     expect(docAAfter.contentMarkdown).toBe("# Incident\n\nSee screenshot below.");
 
@@ -248,7 +248,7 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     await services.blobProcessors.drainPendingJobs();
 
     const hitsB = await sdk.search.query({ q: "ERR_SHARD_EPOCH_9042", limit: 10 });
-    expect(hitsB.some((hit) => hit.documentId === docB.id)).toBe(true);
+    expect(hitsB.hits.some((hit) => hit.documentId === docB.id)).toBe(true);
     const docBAfter = await sdk.documents.get(docB.id);
     expect(docBAfter.contentMarkdown).toBe(
       `![whiteboard](/api/v1/attachments/${uploadedUnbound.attachment.id}/download)`,
@@ -334,7 +334,7 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     expect(antRes.status).toBe("ready");
     expect(anthropicUrls[0]).toContain("/messages");
     const antHits = await sdk.search.query({ q: "ANTHROPIC_OCR_NEEDLE_77" });
-    expect(antHits.some((h) => h.documentId === docB.id)).toBe(true);
+    expect(antHits.hits.some((h) => h.documentId === docB.id)).toBe(true);
   });
 
   test("bindToEntity indexes pre-OCR'd image, explicit extractedText is not overwritten, and deleted blobs do not emit ghost derivatives", async () => {
@@ -559,9 +559,9 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     });
     await services.blobProcessors.drainPendingJobs();
 
-    expect(await adminSdk.search.query({ q: "OCR_COMMENT_ONLY_NEEDLE_55", limit: 10 })).toEqual([]);
+    expect((await adminSdk.search.query({ q: "OCR_COMMENT_ONLY_NEEDLE_55", limit: 10 })).hits).toEqual([]);
     await adminSdk.attachments.setExtractedText(commentAttachmentId, "MANUAL_COMMENT_NEEDLE_66");
-    expect(await adminSdk.search.query({ q: "MANUAL_COMMENT_NEEDLE_66", limit: 10 })).toEqual([]);
+    expect((await adminSdk.search.query({ q: "MANUAL_COMMENT_NEEDLE_66", limit: 10 })).hits).toEqual([]);
 
     // 1. Space isolation: research-only token cannot see inbox OCR hits.
     const researchToken = await adminSdk.tokens.create({
@@ -574,8 +574,8 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
       },
     });
     const researchSdk = createInkadeClient({ baseUrl, token: researchToken.rawToken });
-    expect((await researchSdk.search.query({ q: "OCR_PUBLIC_NEEDLE_11" })).map((h) => h.documentId)).toContain(docPublic.id);
-    expect(await researchSdk.search.query({ q: "OCR_INBOX_NEEDLE_33" })).toEqual([]);
+    expect((await researchSdk.search.query({ q: "OCR_PUBLIC_NEEDLE_11" })).hits.map((h) => h.documentId)).toContain(docPublic.id);
+    expect((await researchSdk.search.query({ q: "OCR_INBOX_NEEDLE_33" })).hits).toEqual([]);
 
     // 2. Tag allowlist isolation: tagAllowlist=["public"] hides docSecretTag in same space.
     const publicTagToken = await adminSdk.tokens.create({
@@ -589,8 +589,8 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
       },
     });
     const publicTagSdk = createInkadeClient({ baseUrl, token: publicTagToken.rawToken });
-    expect((await publicTagSdk.search.query({ q: "OCR_PUBLIC_NEEDLE_11" })).map((h) => h.documentId)).toContain(docPublic.id);
-    expect(await publicTagSdk.search.query({ q: "OCR_SECRET_TAG_NEEDLE_22" })).toEqual([]);
+    expect((await publicTagSdk.search.query({ q: "OCR_PUBLIC_NEEDLE_11" })).hits.map((h) => h.documentId)).toContain(docPublic.id);
+    expect((await publicTagSdk.search.query({ q: "OCR_SECRET_TAG_NEEDLE_22" })).hits).toEqual([]);
 
     // 3. EntityType isolation: task-only token cannot see document OCR hits.
     const taskOnlyPrincipal = makeScopedPrincipal({

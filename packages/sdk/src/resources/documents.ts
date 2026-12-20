@@ -76,6 +76,13 @@ export type RevisionDiffResponse = CoreRevisionDiffResponse;
 
 export type LinkDocumentTargetResponse = CoreLinkDocumentTargetResponse;
 
+export interface DocumentRevisionsPage {
+  readonly revisions: readonly DocumentRevision[];
+  readonly total: number;
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
+}
+
 export interface UpdateViewerContextResponse {
   readonly cleared: boolean;
   readonly context: ViewerContextSnapshot | null;
@@ -113,6 +120,10 @@ export interface DocumentsResource {
     documentId: DocumentId,
     options?: ListRevisionsParams,
   ): Promise<readonly DocumentRevision[]>;
+  listRevisionsPage(
+    documentId: DocumentId,
+    options?: ListRevisionsParams,
+  ): Promise<DocumentRevisionsPage>;
   getRevisionDiff(
     documentId: DocumentId,
     fromVersion: number,
@@ -182,7 +193,12 @@ function createDocumentCrudMethods(
   ): Promise<PaginatedDocumentListResponse> => {
     const res = await transport.requestContract(LIST_DOCUMENTS_ENDPOINT, { query: params });
     const documents = res.documents ?? [];
-    return { documents, total: res.total ?? documents.length, hasMore: Boolean(res.hasMore) };
+    return {
+      documents,
+      total: res.total ?? documents.length,
+      hasMore: Boolean(res.hasMore),
+      nextCursor: res.nextCursor ?? null,
+    };
   };
 
   return {
@@ -283,6 +299,7 @@ function createDocumentRelationMethods(
 ): Pick<
   DocumentsResource,
   | "listRevisions"
+  | "listRevisionsPage"
   | "getRevisionDiff"
   | "restoreRevision"
   | "listBacklinks"
@@ -298,6 +315,18 @@ function createDocumentRelationMethods(
         query: options,
       });
       return res.revisions;
+    },
+    async listRevisionsPage(documentId, options) {
+      const res = await transport.requestContract(LIST_DOCUMENT_REVISIONS_ENDPOINT, {
+        params: { id: documentId },
+        query: options,
+      });
+      return {
+        revisions: res.revisions,
+        total: res.total ?? res.revisions.length,
+        hasMore: Boolean(res.hasMore),
+        nextCursor: res.nextCursor ?? null,
+      };
     },
     getRevisionDiff: (documentId, fromVersion, toVersion) =>
       transport.requestContract(GET_DOCUMENT_REVISION_DIFF_ENDPOINT, {

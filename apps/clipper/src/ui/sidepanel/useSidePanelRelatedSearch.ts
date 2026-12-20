@@ -180,7 +180,7 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
         );
         if (seq !== requestSeqRef.current || controller.signal.aborted) return;
         patch({
-          relatedHits: fts
+          relatedHits: fts.hits
             .filter(
               (h): h is typeof h & { readonly documentId: DocumentId } =>
                 Boolean(h.documentId) && (!excludeDocId || h.documentId !== excludeDocId),

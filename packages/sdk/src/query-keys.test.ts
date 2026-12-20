@@ -11,7 +11,7 @@ const taskFilter = {
   includeCompleted: undefined,
   includeTrashed: undefined,
   limit: undefined,
-  offset: undefined,
+  cursor: undefined,
   q: undefined,
 } satisfies TaskListFilter;
 
@@ -20,7 +20,7 @@ const taskFilterWithValues = {
   includeCompleted: false,
   includeTrashed: true,
   limit: 25,
-  offset: 0,
+  cursor: "cur_1",
   q: "plan",
 } satisfies TaskListFilter;
 

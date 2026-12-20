@@ -78,6 +78,14 @@ export function MobileAgendaView({
     { includeCompleted: true, ...(projectId ? { projectId } : {}) },
     { enabled: isConnected },
   );
+  const unscheduledQuery = useInfiniteMobileTasks(
+    {
+      scheduledState: "unscheduled",
+      includeCompleted: false,
+      ...(projectId ? { projectId } : {}),
+    },
+    { enabled: isConnected && activePane === "unscheduled" },
+  );
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const projectsQuery = useInkadeProjects({ includeArchived: false }, { enabled: isConnected });
   const workflowQuery = useInkadeWorkflowStates({}, { enabled: isConnected });
@@ -100,17 +108,23 @@ export function MobileAgendaView({
   const actions = useMobileTaskActions();
 
   const tasks = useMemo(() => tasksQuery.tasks.map(toAgendaTaskInput), [tasksQuery.tasks]);
+  const unscheduledTasks = useMemo(
+    () => unscheduledQuery.tasks.map(toAgendaTaskInput),
+    [unscheduledQuery.tasks],
+  );
   const events = useMemo(
     () => (calendarQuery.data ?? []).map(toAgendaExternalEventInput),
     [calendarQuery.data],
   );
-  const taskById = useMemo(
-    () =>
-      new Map<string, TaskRecord>(
-        tasksQuery.tasks.map((task): [string, TaskRecord] => [task.id, task]),
-      ),
-    [tasksQuery.tasks],
-  );
+  const taskById = useMemo(() => {
+    const map = new Map<string, TaskRecord>(
+      tasksQuery.tasks.map((task): [string, TaskRecord] => [task.id, task]),
+    );
+    for (const task of unscheduledQuery.tasks) {
+      map.set(task.id, task);
+    }
+    return map;
+  }, [tasksQuery.tasks, unscheduledQuery.tasks]);
   const activeSpaces = useMemo(
     () => selectActiveSpaces(spacesQuery.data ?? []),
     [spacesQuery.data],
@@ -197,6 +211,13 @@ export function MobileAgendaView({
     <View style={[styles.root, { backgroundColor: theme.colors.canvas }]}>
       <MobileAgendaSurface
         tasks={tasks}
+        unscheduledTasks={unscheduledTasks}
+        unscheduledTotal={unscheduledQuery.total}
+        unscheduledHasMore={unscheduledQuery.hasNextPage}
+        unscheduledLoadingMore={unscheduledQuery.isFetchingNextPage}
+        onLoadMoreUnscheduled={() => {
+          void unscheduledQuery.fetchNextPage();
+        }}
         events={events}
         todayIso={todayIso}
         nowMinute={nowMinute}

@@ -63,7 +63,6 @@ export async function isAttachmentReferencedByRecentReadableDocument(
     includeTrashed: false,
     includeSystem: false,
     limit: UPLOADING_HALF_STATE_MAX_DOCS,
-    offset: 0,
   });
 
   for (const summary of docs) {

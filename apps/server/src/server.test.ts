@@ -296,7 +296,7 @@ describe("Inkade Server & SDK Integration", () => {
 
     // FTS5 search strictly filters out secretSpace & internal-tagged docs.
     const hits = await agentSdk.search.query({ q: "zephyr" });
-    expect(hits.map((h) => h.documentId)).toEqual([publicDoc.id]);
+    expect(hits.hits.map((h) => h.documentId)).toEqual([publicDoc.id]);
 
     // Backlinks from secretDoc to publicDoc are hidden from scoped token, visible to admin.
     await adminSdk.links.create({

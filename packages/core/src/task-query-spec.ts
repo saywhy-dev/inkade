@@ -38,6 +38,7 @@ export interface TaskQuerySpecInput {
   readonly parentTaskId?: string | null | undefined;
   readonly delegatedBindingId?: string | null | undefined;
   readonly scheduledDate?: string | null | undefined;
+  readonly scheduledState?: "all" | "scheduled" | "unscheduled" | null | undefined;
   readonly dueDate?: string | null | undefined;
   readonly dateBucket?: string | null | undefined;
   readonly today?: string | null | undefined;
@@ -59,6 +60,7 @@ export interface TaskQuerySpec {
   readonly parentTaskId: string | null;
   readonly delegatedBindingId: string | null;
   readonly scheduledDate: string | null;
+  readonly scheduledState: "scheduled" | "unscheduled" | null;
   readonly dueDate: string | null;
 }
 
@@ -124,6 +126,10 @@ export function buildTaskQuerySpec(input: TaskQuerySpecInput): TaskQuerySpec {
     parentTaskId: nonEmpty(input.parentTaskId),
     delegatedBindingId: nonEmpty(input.delegatedBindingId),
     scheduledDate: nonEmpty(input.scheduledDate),
+    scheduledState:
+      input.scheduledState === "scheduled" || input.scheduledState === "unscheduled"
+        ? input.scheduledState
+        : null,
     dueDate: nonEmpty(input.dueDate),
   };
 }
@@ -313,6 +319,8 @@ export function matchesTaskQuerySpec(
   if (spec.parentTaskId && task.parentTaskId !== spec.parentTaskId) return false;
   if (spec.delegatedBindingId && task.delegatedBindingId !== spec.delegatedBindingId) return false;
   if (spec.scheduledDate && task.scheduledDate !== spec.scheduledDate) return false;
+  if (spec.scheduledState === "scheduled" && !task.scheduledDate) return false;
+  if (spec.scheduledState === "unscheduled" && Boolean(task.scheduledDate)) return false;
   if (spec.dueDate && task.dueDate !== spec.dueDate) return false;
   if (spec.q && !matchesTaskSearch(task, context, spec.q)) return false;
   const resolvedToday = context.today ?? spec.today;

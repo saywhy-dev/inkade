@@ -175,13 +175,18 @@ describe("Search routes allowedTrustTiers query forwarding & scope intersection"
       q: "trustbeacon",
       allowedTrustTiers: ["owner_authored"],
     });
-    expect(sdkOwnerHits.map((hit) => hit.entityId)).toEqual([ownerDoc.id]);
+    expect(sdkOwnerHits.hits.map((hit) => hit.entityId)).toEqual([ownerDoc.id]);
 
     const sdkEmptyHits = await client.search.query({
       q: "trustbeacon",
       allowedTrustTiers: [],
     });
-    expect(sdkEmptyHits).toEqual([]);
+    expect(sdkEmptyHits).toEqual({
+      hits: [],
+      nextCursor: null,
+      hasMore: false,
+      trustTier: "owner_authored",
+    });
   });
 
   test("GET /api/v1/search intersects allowedTrustTiers with token principal scope without privilege escalation", async () => {
@@ -239,16 +244,18 @@ describe("Search routes allowedTrustTiers query forwarding & scope intersection"
 
     const restrictedClient = makeClient(created.rawToken);
     expect(
-      await restrictedClient.search.query({
-        q: "scopedtrustbeacon",
-        allowedTrustTiers: ["external_clip"],
-      }),
+      (
+        await restrictedClient.search.query({
+          q: "scopedtrustbeacon",
+          allowedTrustTiers: ["external_clip"],
+        })
+      ).hits,
     ).toEqual([]);
     const sdkMixedHits = await restrictedClient.search.query({
       q: "scopedtrustbeacon",
       allowedTrustTiers: ["owner_authored", "external_clip"],
     });
-    expect(sdkMixedHits.map((hit) => hit.entityId)).toEqual([ownerDoc.id]);
+    expect(sdkMixedHits.hits.map((hit) => hit.entityId)).toEqual([ownerDoc.id]);
   });
 
   test("rejects malformed search cursor key with 400 and rejects tampered cursors on empty-intersection search & documents", async () => {

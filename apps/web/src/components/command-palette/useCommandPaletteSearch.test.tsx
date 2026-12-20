@@ -4,7 +4,6 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
-  type SearchHit,
   type SemanticSearchResult,
 } from "@inkade/core";
 import {
@@ -332,39 +331,51 @@ describe("useCommandPaletteSearch (two-phase instant hybrid search)", () => {
       }
       return Promise.reject(new StubHttpError(403, "Semantic quota forbidden"));
     };
-    client.search.query = (input): Promise<SearchHit[]> => {
+    client.search.query = (input) => {
       if (input.q === "Alpha") {
-        return Promise.resolve([
+        return Promise.resolve({
+          hits: [
+            {
+              entityType: "document",
+              entityId: "doc_alpha_stale",
+              documentId: asDocumentId("doc_alpha_stale"),
+              nodeId: null,
+              spaceId: asSpaceId("spc_research"),
+              kind: "article",
+              title: "Stale Alpha Hit",
+              snippet: "stale",
+              tags: [],
+              score: 100,
+              updatedAt: WEB_TEST_ISO,
+              trustTier: "owner_authored",
+            },
+          ],
+          nextCursor: null,
+          hasMore: false,
+          trustTier: "owner_authored",
+        });
+      }
+      return Promise.resolve({
+        hits: [
           {
             entityType: "document",
-            entityId: "doc_alpha_stale",
-            documentId: asDocumentId("doc_alpha_stale"),
+            entityId: "doc_beta",
+            documentId: asDocumentId("doc_beta"),
             nodeId: null,
             spaceId: asSpaceId("spc_research"),
             kind: "article",
-            title: "Stale Alpha Hit",
-            snippet: "stale",
+            title: "Beta",
+            snippet: "keyword beta",
             tags: [],
-            score: 100,
+            score: 10,
             updatedAt: WEB_TEST_ISO,
+            trustTier: "owner_authored",
           },
-        ]);
-      }
-      return Promise.resolve([
-        {
-          entityType: "document",
-          entityId: "doc_beta",
-          documentId: asDocumentId("doc_beta"),
-          nodeId: null,
-          spaceId: asSpaceId("spc_research"),
-          kind: "article",
-          title: "Beta",
-          snippet: "keyword beta",
-          tags: [],
-          score: 10,
-          updatedAt: WEB_TEST_ISO,
-        },
-      ]);
+        ],
+        nextCursor: null,
+        hasMore: false,
+        trustTier: "owner_authored",
+      });
     };
 
     const notifierErrorSpy = spyOn(inkadeNotifier, "error").mockImplementation(() => "toast_1");

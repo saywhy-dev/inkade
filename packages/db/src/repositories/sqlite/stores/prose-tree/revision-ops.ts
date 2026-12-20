@@ -66,12 +66,6 @@ function decodeRevisionCursorVersion(
   return version;
 }
 
-function assertRevisionPaginationInput(options?: ListRevisionsOptions): void {
-  if (options?.cursor !== undefined && options.offset !== undefined) {
-    throw new InkadeError("VALIDATION_ERROR", "cursor and offset cannot be combined");
-  }
-}
-
 export class RevisionOps {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
@@ -83,9 +77,7 @@ export class RevisionOps {
       Math.max(options?.limit ?? DEFAULT_REVISIONS_LIMIT, 1),
       MAX_REVISIONS_LIMIT,
     );
-    const offset = Math.max(options?.offset ?? 0, 0);
     return syncToPromise(() => {
-      assertRevisionPaginationInput(options);
       const conds = [eq(documentRevisions.documentId, documentId)];
       if (options?.cursor) {
         const afterVersion = decodeRevisionCursorVersion(documentId, options.cursor, options.scopeHash);
@@ -97,7 +89,6 @@ export class RevisionOps {
         .where(and(...conds))
         .orderBy(desc(documentRevisions.version))
         .limit(limit)
-        .offset(options?.cursor ? 0 : offset)
         .all()
         .map(mapDocumentRevisionRow);
       return rows;
@@ -117,9 +108,7 @@ export class RevisionOps {
       Math.max(options?.limit ?? DEFAULT_REVISIONS_LIMIT, 1),
       MAX_REVISIONS_LIMIT,
     );
-    const offset = options?.cursor ? 0 : Math.max(options?.offset ?? 0, 0);
     return syncToPromise(() => {
-      assertRevisionPaginationInput(options);
       const fingerprint = buildRevisionFingerprint(documentId, options?.scopeHash);
       const conds = [eq(documentRevisions.documentId, documentId)];
       if (options?.cursor) {
@@ -138,7 +127,6 @@ export class RevisionOps {
         .where(and(...conds))
         .orderBy(desc(documentRevisions.version))
         .limit(limit + 1)
-        .offset(offset)
         .all();
       const hasMore = rows.length > limit;
       const pageRows = hasMore ? rows.slice(0, limit) : rows;
@@ -159,6 +147,13 @@ export class RevisionOps {
         nextCursor,
       };
     });
+  }
+
+  listRevisionSummariesPage(
+    documentId: DocumentId | string,
+    options?: ListRevisionsOptions,
+  ): Promise<PaginatedDocumentRevisionsResponse> {
+    return listRevisionSummariesPage(this.ctx, documentId, options);
   }
 
   getRevision(documentId: DocumentId, version: number): Promise<DocumentRevision | null> {

@@ -6,6 +6,7 @@ import type { LocalReplicaStore } from "@inkade/sync-engine";
 import {
   buildHydratedInfinitePages,
   mergeMonotonicOnlineDocumentList,
+  pruneDeletedFromInfiniteDocumentPages,
 } from "./replica-hydrate-pages.ts";
 import { isInfiniteDocumentListQueryKey } from "../queries/document-cache-helpers.ts";
 import { readReplicaDocuments } from "./replica-readers.ts";
@@ -119,13 +120,24 @@ export async function hydrateDocumentListsFromReplica(
         continue;
       }
       const filter = query.queryKey[2];
-      if (preserveExistingOnlineLists && Boolean(filter.q?.trim())) {
+      if (preserveExistingOnlineLists) {
+        if (query.state.status === "error" || query.state.data === undefined) {
+          continue;
+        }
+        const pruned = pruneDeletedFromInfiniteDocumentPages(
+          query.state.data,
+          deletedDocIds,
+          deletedSpaceIds,
+        );
+        if (pruned) {
+          queryClient.setQueryData(query.queryKey, pruned, setDataOpts);
+        }
         continue;
       }
       const filtered = await readReplicaDocuments(replicaStore, filter);
       queryClient.setQueryData(
         query.queryKey,
-        buildHydratedInfinitePages(filtered, filter.trashedOnly, query.state.data),
+        buildHydratedInfinitePages(filtered, filter, query.state.data),
         setDataOpts,
       );
     }

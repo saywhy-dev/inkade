@@ -292,14 +292,14 @@ async function verifyEmptyOver50Pages(ctx: TrashR4ProbeContext): Promise<boolean
   });
 
   const seenIds = new Set<DocumentId>();
-  let offset = 0;
+  let cursor: string | undefined;
   let pages = 0;
   while (true) {
     const page = await ctx.owner.documents.listPage({
       spaceId: deepSpace.id,
       trashedOnly: true,
       limit: PAGE_SIZE,
-      offset,
+      ...(cursor ? { cursor } : {}),
     });
     pages += 1;
     if (page.total !== TOTAL_ROWS) return false;
@@ -308,9 +308,9 @@ async function verifyEmptyOver50Pages(ctx: TrashR4ProbeContext): Promise<boolean
       if (!trashGenerationSchema.safeParse(doc.trashGeneration).success) return false;
       seenIds.add(doc.id);
     }
-    offset += page.documents.length;
     if (!page.hasMore) break;
-    if (page.documents.length === 0 || pages > 60) return false;
+    if (!page.nextCursor || page.documents.length === 0 || pages > 60) return false;
+    cursor = page.nextCursor;
   }
   return pages === 52 && seenIds.size === TOTAL_ROWS && [...seededIds].every((id) => seenIds.has(id));
 }

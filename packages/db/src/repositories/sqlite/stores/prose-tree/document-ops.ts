@@ -22,7 +22,6 @@ import type {
   UpdateDocumentOptions,
 } from "./types.ts";
 import {
-  assertDocumentListPaginationInput,
   buildDocumentListConditions,
   buildDocumentListOrder,
   DOCUMENT_SUMMARY_COLUMNS,
@@ -69,7 +68,6 @@ export class DocumentOps {
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentSummary[]> {
     return syncToPromise(() => {
-      assertDocumentListPaginationInput(options);
       const keysetPredicate = resolveDocumentCursorPredicate(workspaceId, options);
       const conditions = buildDocumentListConditions(workspaceId, options);
       if (!conditions) return [];
@@ -82,9 +80,6 @@ export class DocumentOps {
         .$dynamic();
       if (options?.limit !== null) {
         query = query.limit(options?.limit ?? 100);
-      }
-      if (!options?.cursor && options?.offset !== undefined && options.offset > 0) {
-        query = query.offset(options.offset);
       }
       return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentSummaryRow);
     });
@@ -108,7 +103,6 @@ export class DocumentOps {
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentRecord[]> {
     return syncToPromise(() => {
-      assertDocumentListPaginationInput(options);
       const keysetPredicate = resolveDocumentCursorPredicate(workspaceId, options);
       const conditions = buildDocumentListConditions(workspaceId, options);
       if (!conditions) return [];
@@ -121,9 +115,6 @@ export class DocumentOps {
         .$dynamic();
       if (options?.limit !== null) {
         query = query.limit(options?.limit ?? 100);
-      }
-      if (!options?.cursor && options?.offset !== undefined && options.offset > 0) {
-        query = query.offset(options.offset);
       }
       return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentRow);
     });

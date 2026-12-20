@@ -37,21 +37,25 @@ describe("P1-11 project stats over the real REST API", () => {
     const firstPage = await owner.tasks.listPage({ projectId: n207, includeCompleted: true, limit: 100 });
     expect(firstPage.total).toBe(207);
     expect(firstPage.hasMore).toBe(true);
+    expect(firstPage.nextCursor).toBeTruthy();
     const secondPage = await owner.tasks.listPage({
       projectId: n207,
       includeCompleted: true,
       limit: 100,
-      offset: 100,
+      cursor: firstPage.nextCursor!,
     });
     expect(secondPage.total).toBe(207);
+    expect(secondPage.hasMore).toBe(true);
+    expect(secondPage.nextCursor).toBeTruthy();
     const lastPage = await owner.tasks.listPage({
       projectId: n207,
       includeCompleted: true,
       limit: 100,
-      offset: 200,
+      cursor: secondPage.nextCursor!,
     });
     expect(lastPage.tasks.map((task) => task.id)).toContain(asTaskId(n207Tasks.at(-1)!));
     expect(lastPage.hasMore).toBe(false);
+    expect(lastPage.nextCursor).toBeNull();
 
     await owner.tasks.complete(asTaskId(n207Tasks[0]!));
     expect(statsOf(await owner.projects.get(n207))).toEqual({

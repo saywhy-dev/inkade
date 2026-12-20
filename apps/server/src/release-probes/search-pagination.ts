@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   asUserId,
+  INKADE_TOOL_DEFINITIONS_BY_NAME,
   resolveScopeForWorkspaceRole,
   type OpenEntityType,
   type SpaceId,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { createInkadeClient } from "@inkade/sdk";
 import { createInkadeApp } from "../app.ts";
 import { createExecutionContext } from "../application/execution-context.ts";
 import { createDocsPacksHandlers } from "../mcp/handlers/docs-packs.ts";
@@ -22,7 +24,9 @@ interface SearchPaginationProbeResult {
   readonly checks: {
     readonly restSearch12By5AndCursorGuards: boolean;
     readonly mcpSearchKeywordEnvelopeAndGuards: boolean;
+    readonly sdkSearchEnvelopePreserved: boolean;
     readonly docsRegularAndTrashKeysetAndGuards: boolean;
+    readonly legacyOffsetRemoved: boolean;
     readonly queryEntities5Types100DeepPages10Of10: boolean;
     readonly summariesOmitFullBodyAndBoundedOutline: boolean;
     readonly tasksScheduledStateAuthorizedTotal300: boolean;
@@ -241,12 +245,65 @@ async function collectDocsByCursor(
   return { ids, firstCursor };
 }
 
+async function verifySdkSearchEnvelope7b(
+  instance: ProbeInstance,
+  researchIds: readonly string[],
+  researchToken: string,
+): Promise<boolean> {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req, http) => instance.fetch(req, http),
+  });
+  try {
+    const client = createInkadeClient({
+      baseUrl: `http://127.0.0.1:${server.port}`,
+      token: researchToken,
+    });
+    const collected: string[] = [];
+    const sizes: number[] = [];
+    const hasMoreFlags: boolean[] = [];
+    let cursor: string | undefined;
+    let finalNextCursor: string | null = "unset";
+    for (let i = 0; i < 5; i += 1) {
+      const page = await client.search.query({
+        q: "b7apageneedle",
+        spaceId: DEFAULT_SPACE_IDS.research,
+        limit: 5,
+        ...(cursor ? { cursor } : {}),
+      });
+      sizes.push(page.hits.length);
+      hasMoreFlags.push(page.hasMore);
+      collected.push(...page.hits.map((h) => h.entityId));
+      finalNextCursor = page.nextCursor;
+      if (!page.hasMore) break;
+      cursor = page.nextCursor ?? undefined;
+    }
+    const emptyRes = await client.search.query({
+      q: "b7apageneedle",
+      spaceId: DEFAULT_SPACE_IDS.research,
+      allowedTrustTiers: [],
+    });
+    return (
+      JSON.stringify(sizes) === JSON.stringify([5, 5, 2]) &&
+      JSON.stringify(hasMoreFlags) === JSON.stringify([true, true, false]) &&
+      finalNextCursor === null &&
+      new Set(collected).size === 12 &&
+      JSON.stringify([...collected].sort()) === JSON.stringify([...researchIds].sort()) &&
+      emptyRes.hits.length === 0 &&
+      emptyRes.hasMore === false &&
+      emptyRes.nextCursor === null
+    );
+  } finally {
+    await server.stop(true);
+  }
+}
+
 async function verifyDocsKeyset15(
   instance: ProbeInstance,
-  docsHandlers: ReturnType<typeof createDocsPacksHandlers>,
   owner: Principal,
   researchIds: readonly string[],
-): Promise<boolean> {
+): Promise<{ readonly keysetOk: boolean; readonly legacyOffsetRemoved: boolean }> {
   const trashedIds: string[] = [];
   for (let i = 0; i < 6; i += 1) {
     const doc = await instance.services.document.createDocument(owner, { spaceId: DEFAULT_SPACE_IDS.projects, kind: "article", title: `Trash Keyset ${i}`, contentMarkdown: `trash doc ${i}` });
@@ -256,22 +313,35 @@ async function verifyDocsKeyset15(
   const regular = await collectDocsByCursor(instance, { spaceId: DEFAULT_SPACE_IDS.research, limit: "5" }, 10);
   const trash = await collectDocsByCursor(instance, { spaceId: DEFAULT_SPACE_IDS.projects, trashedOnly: "true", limit: "2" }, 5);
   const crossMode = await reqJson<DocPageJson>(instance, `/api/v1/documents?spaceId=${DEFAULT_SPACE_IDS.research}&trashedOnly=true&limit=5&cursor=${encodeURIComponent(regular.firstCursor)}`);
-  const standaloneOffset = await reqJson<DocPageJson>(instance, `/api/v1/documents?spaceId=${DEFAULT_SPACE_IDS.research}&limit=5&offset=5`);
+  const offsetZero = await reqJson<DocPageJson>(instance, `/api/v1/documents?spaceId=${DEFAULT_SPACE_IDS.research}&limit=5&offset=0`);
+  const offsetPositive = await reqJson<DocPageJson>(instance, `/api/v1/documents?spaceId=${DEFAULT_SPACE_IDS.research}&limit=5&offset=5`);
   const badMixedZero = await reqJson<DocPageJson>(instance, `/api/v1/documents?spaceId=${DEFAULT_SPACE_IDS.research}&limit=5&offset=0&cursor=${encodeURIComponent(regular.firstCursor)}`);
   const badMixedPositive = await reqJson<DocPageJson>(instance, `/api/v1/documents?spaceId=${DEFAULT_SPACE_IDS.research}&limit=5&offset=5&cursor=${encodeURIComponent(regular.firstCursor)}`);
-  const mcpOffsetRejected = await isValidationRejected(() =>
-    docsHandlers.list_documents(owner, { spaceId: DEFAULT_SPACE_IDS.research, limit: 5, offset: 5, responseFormat: "concise" }, createExecutionContext({ transport: "mcp" })),
-  );
-  return (
-    new Set(regular.ids).size === regular.ids.length &&
-    researchIds.every((id) => regular.ids.includes(id)) &&
-    JSON.stringify([...trash.ids].sort()) === JSON.stringify([...trashedIds].sort()) &&
-    isBadValidationStatus(crossMode) &&
-    standaloneOffset.status === 200 &&
-    isBadValidationStatus(badMixedZero) &&
-    isBadValidationStatus(badMixedPositive) &&
-    mcpOffsetRejected
-  );
+  const sampleDocId = researchIds[0] ?? "";
+  const revOffsetRejected = sampleDocId
+    ? await reqJson<DocPageJson>(instance, `/api/v1/documents/${encodeURIComponent(sampleDocId)}/revisions?limit=2&offset=0`)
+    : { status: 400, json: { error: { code: "VALIDATION_ERROR" } } };
+  const listDocsDef = INKADE_TOOL_DEFINITIONS_BY_NAME.list_documents;
+  const mcpRejectsOffsetZero = !listDocsDef.inputSchema.safeParse({ limit: 5, offset: 0 }).success;
+  const mcpRejectsOffsetPos = !listDocsDef.inputSchema.safeParse({ limit: 5, offset: 5 }).success;
+  const mcpSchemaClean =
+    !("offset" in listDocsDef.inputShape) && !("nextOffset" in listDocsDef.outputSchema.shape);
+  return {
+    keysetOk:
+      new Set(regular.ids).size === regular.ids.length &&
+      researchIds.every((id) => regular.ids.includes(id)) &&
+      JSON.stringify([...trash.ids].sort()) === JSON.stringify([...trashedIds].sort()) &&
+      isBadValidationStatus(crossMode),
+    legacyOffsetRemoved:
+      isBadValidationStatus(offsetZero) &&
+      isBadValidationStatus(offsetPositive) &&
+      isBadValidationStatus(badMixedZero) &&
+      isBadValidationStatus(badMixedPositive) &&
+      isBadValidationStatus(revOffsetRejected) &&
+      mcpRejectsOffsetZero &&
+      mcpRejectsOffsetPos &&
+      mcpSchemaClean,
+  };
 }
 
 function isSummaryItemValid(item: Readonly<Record<string, unknown>>): boolean {
@@ -391,7 +461,10 @@ export async function verifySearchPaginationB7a(dir: string): Promise<SearchPagi
       ? await verifyRestSearch7a(instance, researchIds, restricted.rawToken)
       : false;
     const mcpSearchKeywordEnvelopeAndGuards = await verifyMcpSearch7b(docsHandlers, owner);
-    const docsRegularAndTrashKeysetAndGuards = await verifyDocsKeyset15(instance, docsHandlers, owner, researchIds);
+    const sdkSearchEnvelopePreserved = restricted.rawToken
+      ? await verifySdkSearchEnvelope7b(instance, researchIds, restricted.rawToken)
+      : false;
+    const docs15 = await verifyDocsKeyset15(instance, owner, researchIds);
     const r9 = await seedR9Space(instance, owner);
     const qe = await verifyQueryEntitiesR9(instance, r9.spaceId, r9.expectedKeys);
     const mcpSummariesOk = await verifySummariesAndOutlineR9(instance, docsHandlers, entityHandlers, owner, r9.spaceId);
@@ -401,7 +474,9 @@ export async function verifySearchPaginationB7a(dir: string): Promise<SearchPagi
       checks: {
         restSearch12By5AndCursorGuards,
         mcpSearchKeywordEnvelopeAndGuards,
-        docsRegularAndTrashKeysetAndGuards,
+        sdkSearchEnvelopePreserved,
+        docsRegularAndTrashKeysetAndGuards: docs15.keysetOk,
+        legacyOffsetRemoved: docs15.legacyOffsetRemoved,
         queryEntities5Types100DeepPages10Of10: qe.deepOk,
         summariesOmitFullBodyAndBoundedOutline: qe.summariesOk && mcpSummariesOk,
         tasksScheduledStateAuthorizedTotal300,
