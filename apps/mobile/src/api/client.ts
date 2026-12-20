@@ -106,12 +106,14 @@ export async function refreshPendingMutationCount(
     return pendingCount;
   })();
   if (!isDefault) return run;
-  inFlightDefaultPendingRefresh = run.finally(() => {
-    if (inFlightDefaultPendingRefresh === run) {
+  let tracked: Promise<number> | null = null;
+  tracked = run.finally(() => {
+    if (inFlightDefaultPendingRefresh === tracked) {
       inFlightDefaultPendingRefresh = null;
     }
   });
-  return inFlightDefaultPendingRefresh;
+  inFlightDefaultPendingRefresh = tracked;
+  return tracked;
 }
 
 export class DeadLetterEngineUnavailableError extends Error {

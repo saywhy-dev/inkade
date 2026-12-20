@@ -1,8 +1,28 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
+import {
+  captureDeviceBaselineSettings,
+  createMobileDeviceActions,
+  createSystemAdbRunner,
+  MOBILE_APP_ID,
+  restoreDeviceBaselineSettings,
+  type AdbRunner,
+  type DeviceBaselineSettings,
+} from "./lib/mobile-android-adb.ts";
+import {
+  startIsolatedServerSession,
+  type IsolatedServerSession,
+} from "./lib/mobile-android-proxy.ts";
+import {
+  runMobileAndroid1Scenario,
+  runMobileAndroid2Scenario,
+  runMobileAndroid3Scenario,
+  runMobileAndroid4Scenario,
+  type ScenarioRunContext,
+} from "./lib/mobile-android-scenarios.ts";
 
 export type MobileReleaseStatus = "PASS" | "FAIL" | "BLOCKED";
 
@@ -41,9 +61,9 @@ export interface MobileScenarioAssessment {
   readonly evidence?: MobileScenarioEvidence | undefined;
 }
 
-const MOBILE_APP_ID = "app.inkade.mobile";
 const DEFAULT_ISOLATED_AVD_NAME = "InkadeA1";
 const DEFAULT_DEVICE_BUDGET_MS = 330_000;
+const DEFAULT_STEP_TIMEOUT_MS = 18_000;
 const HEX_64_RE = /^[0-9a-f]{64}$/i;
 const EMULATOR_SERIAL_RE = /^emulator-(\d+)$/;
 const SAFE_AVD_NAME_RE = /^[A-Za-z0-9._-]+$/;
@@ -271,49 +291,6 @@ function readGitCandidate(repoRoot: string): MobileCandidate {
   return { head, sourceTree: treeRes.stdout.trim() };
 }
 
-function resolveAdbBinary(): string {
-  const explicit = process.env.INKADE_ADB_PATH?.trim();
-  if (explicit) return explicit;
-  const sdkRoot = process.env.ANDROID_HOME?.trim() || process.env.ANDROID_SDK_ROOT?.trim();
-  if (sdkRoot) {
-    const candidate = join(sdkRoot, "platform-tools", process.platform === "win32" ? "adb.exe" : "adb");
-    if (existsSync(candidate)) return candidate;
-  }
-  const found = Bun.which(process.platform === "win32" ? "adb.exe" : "adb");
-  if (found) return found;
-  throw new Error("Android platform-tools binary not found; set INKADE_ADB_PATH or ANDROID_HOME");
-}
-
-function runAdb(serial: string, args: readonly string[], timeoutMs = 15_000): string {
-  const res = spawnSync(resolveAdbBinary(), ["-s", serial, ...args], {
-    encoding: "utf8",
-    timeout: timeoutMs,
-  });
-  if (res.status !== 0) {
-    throw new Error(`adb ${args[0] ?? ""} failed: ${res.stderr.trim().slice(-200)}`);
-  }
-  return res.stdout.trim();
-}
-
-function terminateChildServer(child: ChildProcess | null): void {
-  if (!child || child.exitCode !== null) return;
-  try {
-    child.kill("SIGTERM");
-  } catch {
-    return;
-  }
-  const forceKill = setTimeout(() => {
-    if (child.exitCode === null) {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // Process already exited before SIGKILL fired.
-      }
-    }
-  }, 5_000);
-  forceKill.unref();
-}
-
 export interface IsolatedDriverOptions {
   readonly serial: string;
   readonly avdName: string;
@@ -321,14 +298,67 @@ export interface IsolatedDriverOptions {
   readonly outputPath: string;
   readonly serverEntryPath?: string | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly stepTimeoutMs?: number | undefined;
+  readonly pollIntervalMs?: number | undefined;
+  readonly runId?: string | undefined;
+  readonly adbRunner?: AdbRunner | undefined;
+  readonly serverSession?: IsolatedServerSession | undefined;
+  readonly candidateOverride?: MobileCandidate | undefined;
+  readonly sleepFn?: ((ms: number) => Promise<void>) | undefined;
+}
+
+function verifyDeviceAndArtifact(
+  runner: AdbRunner,
+  serial: string,
+  avdName: string,
+  apkAbs: string,
+): { readonly apkSha256: string; readonly artifactMatches: boolean } {
+  const reportedAvd = runner.run(serial, ["emu", "avd", "name"]).split(/\r?\n/, 1)[0]?.trim();
+  if (reportedAvd !== avdName) {
+    throw new Error(`Expected AVD "${avdName}", got "${reportedAvd ?? ""}"`);
+  }
+  const bootCompleted = runner.run(serial, ["shell", "getprop", "sys.boot_completed"]);
+  if (bootCompleted !== "1") {
+    throw new Error(`Device "${serial}" is not booted (sys.boot_completed=${bootCompleted})`);
+  }
+  const apkBytes = readFileSync(apkAbs);
+  const apkSha256 = createHash("sha256").update(apkBytes).digest("hex");
+  const installOut = runner.run(serial, ["install", "-r", "-g", apkAbs], 60_000);
+  if (!installOut.includes("Success")) {
+    throw new Error(`APK install failed: ${installOut.slice(-160)}`);
+  }
+  const pkgPath = runner.run(serial, ["shell", "pm", "path", MOBILE_APP_ID]).replace(/^package:/, "");
+  if (!pkgPath.startsWith("/data/app/")) {
+    throw new Error(`Unexpected installed APK path: ${pkgPath}`);
+  }
+  const installedSha = runner.run(serial, ["shell", "sha256sum", pkgPath]).split(/\s+/, 1)[0] ?? "";
+  return { apkSha256, artifactMatches: installedSha === apkSha256 };
+}
+
+async function runAllAndroidScenarios(
+  ctx: ScenarioRunContext,
+): Promise<Record<string, MobileScenarioEvidence>> {
+  const scenarios: Record<string, MobileScenarioEvidence> = {};
+  ctx.assertWithinBudget?.();
+  ctx.actions.clearAppData();
+  ctx.actions.launchApp();
+  scenarios["mobile-android-1"] = await runMobileAndroid1Scenario(ctx);
+  ctx.assertWithinBudget?.();
+  scenarios["mobile-android-3"] = await runMobileAndroid3Scenario(ctx);
+  ctx.assertWithinBudget?.();
+  scenarios["mobile-android-2"] = await runMobileAndroid2Scenario(ctx);
+  ctx.assertWithinBudget?.();
+  scenarios["mobile-android-4"] = await runMobileAndroid4Scenario(ctx);
+  ctx.assertWithinBudget?.();
+  return scenarios;
 }
 
 /**
- * Isolated Android emulator driver guard: enforces non-5554 serial, verifies AVD identity &
- * installed APK SHA-256, runs under a hard watchdog timer, and always cleans `adb reverse` and
- * any spawned local server in `finally`.
+ * Isolated Android emulator driver: enforces non-5554 serial, verifies AVD identity and installed
+ * APK SHA-256, fronts an isolated Inkade server with the SSE-observing proxy, drives all four
+ * release scenarios (47 checks), and unconditionally restores device settings & tears down in `finally`.
  */
-async function runIsolatedAndroidDriver(
+export async function runIsolatedAndroidDriver(
   options: IsolatedDriverOptions,
 ): Promise<MobileReleaseEvidence> {
   assertIsolatedTestDevice(options.serial, options.avdName);
@@ -336,65 +366,69 @@ async function runIsolatedAndroidDriver(
   if (!existsSync(apkAbs)) {
     throw new Error(`APK not found: ${apkAbs}`);
   }
+  const runner = options.adbRunner ?? createSystemAdbRunner();
   const budgetMs = options.timeoutMs ?? DEFAULT_DEVICE_BUDGET_MS;
-  let serverProc: ChildProcess | null = null;
+  const runId = options.runId ?? `${Date.now().toString(36)}`;
+  const ownsServer = options.serverSession === undefined;
+  let serverSession: IsolatedServerSession | null = options.serverSession ?? null;
+  let baseline: DeviceBaselineSettings | null = null;
   let reversePort: number | null = null;
   let timedOut = false;
 
   const watchdog = setTimeout(() => {
     timedOut = true;
-    terminateChildServer(serverProc);
+    if (ownsServer && serverSession !== null) {
+      void serverSession.stop();
+    }
   }, budgetMs);
   watchdog.unref();
 
   try {
-    const reportedAvd = runAdb(options.serial, ["emu", "avd", "name"]).split(/\r?\n/, 1)[0]?.trim();
-    if (reportedAvd !== options.avdName) {
-      throw new Error(`Expected AVD "${options.avdName}", got "${reportedAvd ?? ""}"`);
-    }
-    const bootCompleted = runAdb(options.serial, ["shell", "getprop", "sys.boot_completed"]);
-    if (bootCompleted !== "1") {
-      throw new Error(`Device "${options.serial}" is not booted (sys.boot_completed=${bootCompleted})`);
-    }
-    const apkBytes = readFileSync(apkAbs);
-    const apkSha256 = createHash("sha256").update(apkBytes).digest("hex");
-    const candidate = readGitCandidate(REPO_ROOT);
+    const { apkSha256, artifactMatches } = verifyDeviceAndArtifact(
+      runner,
+      options.serial,
+      options.avdName,
+      apkAbs,
+    );
+    baseline = captureDeviceBaselineSettings(runner, options.serial);
+    const candidate = options.candidateOverride ?? readGitCandidate(REPO_ROOT);
 
-    if (options.serverEntryPath) {
-      const entryAbs = resolve(options.serverEntryPath);
-      serverProc = spawn(process.execPath, ["run", entryAbs], {
-        cwd: REPO_ROOT,
-        stdio: ["ignore", "pipe", "pipe"],
+    if (!serverSession) {
+      serverSession = await startIsolatedServerSession({
+        repoRoot: REPO_ROOT,
+        runId,
+        serverEntryPath: options.serverEntryPath,
       });
-      const port = await new Promise<number>((resolvePort, rejectPort) => {
-        const timer = setTimeout(() => rejectPort(new Error("Timed out waiting for isolated server port")), 15_000);
-        serverProc?.stdout?.setEncoding("utf8");
-        serverProc?.stdout?.on("data", (chunk: string) => {
-          const match = /PORT=(\d+)/.exec(chunk);
-          if (match?.[1]) {
-            clearTimeout(timer);
-            resolvePort(Number.parseInt(match[1], 10));
-          }
-        });
-        serverProc?.once("exit", (code) => {
-          clearTimeout(timer);
-          rejectPort(new Error(`Isolated server exited prematurely with code ${code ?? "null"}`));
-        });
-      });
-      reversePort = port;
-      runAdb(options.serial, ["reverse", `tcp:${port}`, `tcp:${port}`]);
     }
+    reversePort = serverSession.port;
+    runner.run(options.serial, ["reverse", `tcp:${reversePort}`, `tcp:${reversePort}`]);
 
-    const installOut = runAdb(options.serial, ["install", "-r", "-g", apkAbs], 60_000);
-    if (!installOut.includes("Success")) {
-      throw new Error(`APK install failed: ${installOut.slice(-160)}`);
-    }
-    const pkgPath = runAdb(options.serial, ["shell", "pm", "path", MOBILE_APP_ID]).replace(/^package:/, "");
-    if (!pkgPath.startsWith("/data/app/")) {
-      throw new Error(`Unexpected installed APK path: ${pkgPath}`);
-    }
-    const installedSha = runAdb(options.serial, ["shell", "sha256sum", pkgPath]).split(/\s+/, 1)[0] ?? "";
-    const artifactMatches = installedSha === apkSha256;
+    const actions = createMobileDeviceActions(runner, options.serial, {
+      sleep: options.sleepFn,
+      pollIntervalMs: options.pollIntervalMs,
+    });
+    const capturedBaseline = baseline;
+    const ctx: ScenarioRunContext = {
+      actions,
+      server: serverSession,
+      artifactMatches,
+      runId,
+      stepTimeoutMs: options.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS,
+      baselineAppLocales: capturedBaseline.appLocales,
+      restoreBaseline: () => {
+        const restoreErrors = restoreDeviceBaselineSettings(runner, options.serial, capturedBaseline);
+        if (restoreErrors.length > 0) {
+          process.stderr.write(`[mobile-verify] baseline restore warnings: ${restoreErrors.join(" | ")}\n`);
+        }
+      },
+      assertWithinBudget: () => {
+        if (timedOut) {
+          throw new Error(`Android verification exceeded ${budgetMs}ms watchdog budget`);
+        }
+      },
+    };
+
+    const scenarios = await runAllAndroidScenarios(ctx);
     if (timedOut) {
       throw new Error(`Android verification exceeded ${budgetMs}ms watchdog budget`);
     }
@@ -408,26 +442,34 @@ async function runIsolatedAndroidDriver(
       avdName: options.avdName,
       control: artifactMatches,
       collectedAt: new Date().toISOString(),
-      scenarios: {
-        "mobile-android-1": { control: artifactMatches, checks: { artifactMatches } },
-      },
+      scenarios,
     };
     mkdirSync(resolve(options.outputPath, ".."), { recursive: true });
     writeFileSync(options.outputPath, JSON.stringify(evidence, null, 2));
     return evidence;
   } finally {
     clearTimeout(watchdog);
+    const cleanupErrors: string[] = [];
+    if (baseline !== null) {
+      cleanupErrors.push(...restoreDeviceBaselineSettings(runner, options.serial, baseline));
+    }
     if (reversePort !== null) {
       try {
-        spawnSync(resolveAdbBinary(), ["-s", options.serial, "reverse", "--remove", `tcp:${reversePort}`], {
-          encoding: "utf8",
-          timeout: 10_000,
-        });
-      } catch {
-        // Best-effort cleanup when platform-tools became unavailable mid-run.
+        runner.run(options.serial, ["reverse", "--remove", `tcp:${reversePort}`], 10_000);
+      } catch (err) {
+        cleanupErrors.push(`reverse --remove: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    terminateChildServer(serverProc);
+    if (ownsServer && serverSession !== null) {
+      try {
+        await serverSession.stop();
+      } catch (err) {
+        cleanupErrors.push(`server stop: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (cleanupErrors.length > 0) {
+      process.stderr.write(`[mobile-verify] cleanup warnings: ${cleanupErrors.join(" | ")}\n`);
+    }
   }
 }
 
@@ -502,7 +544,19 @@ if (import.meta.main) {
           ? { serverEntryPath: opts["server-entry"] }
           : {}),
       });
-      console.log(JSON.stringify({ status: "COLLECTED", outputPath, device: evidence.device, apkSha256: evidence.apkSha256 }, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            status: "COLLECTED",
+            outputPath,
+            device: evidence.device,
+            apkSha256: evidence.apkSha256,
+            scenarioCount: Object.keys(evidence.scenarios).length,
+          },
+          null,
+          2,
+        ),
+      );
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : "mobile verification failed";

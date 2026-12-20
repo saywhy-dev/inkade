@@ -513,7 +513,7 @@ describe("partitioner.ts boundary & branch coverage", () => {
       "op_doc_restore",
     ]);
 
-    // Non-document object.patch / object.lifecycle and unlocked document object.patch pack without HoL split
+    // Optimistic-locked non-document object.patch / object.lifecycle split across rounds; unlocked variants pack together
     const taskPatchA = makeRec("op_task_1", 1, {
       op: "object.patch",
       entityType: "task",
@@ -525,12 +525,54 @@ describe("partitioner.ts boundary & branch coverage", () => {
       op: "object.patch",
       entityType: "task",
       entityId: TSK_A,
-      expectedVersion: 2,
+      expectedVersion: 1,
       patch: { title: "B" },
     });
     expect(packPushBatch([taskPatchA, taskPatchB], { now: 0 }).map((r) => r.mutationId)).toEqual([
       "op_task_1",
-      "op_task_2",
+    ]);
+    const taskLifecycleLocked = makeRec("op_task_lc", 2, {
+      op: "object.lifecycle",
+      entityType: "task",
+      entityId: TSK_A,
+      expectedVersion: 1,
+      transition: "trash",
+    });
+    expect(packPushBatch([taskPatchA, taskLifecycleLocked], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_task_1",
+    ]);
+    const customPatchA = makeRec("op_custom_1", 1, {
+      op: "object.patch",
+      entityType: "custom:note",
+      entityId: asObjectId("obj_custom_1"),
+      expectedVersion: 1,
+      patch: { title: "C1" },
+    });
+    const customPatchB = makeRec("op_custom_2", 2, {
+      op: "object.patch",
+      entityType: "custom:note",
+      entityId: asObjectId("obj_custom_1"),
+      expectedVersion: 1,
+      patch: { title: "C2" },
+    });
+    expect(packPushBatch([customPatchA, customPatchB], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_custom_1",
+    ]);
+    const unlockedTaskA = makeRec("op_task_u1", 1, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: TSK_A,
+      patch: { title: "U1" },
+    });
+    const unlockedTaskB = makeRec("op_task_u2", 2, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: TSK_A,
+      patch: { title: "U2" },
+    });
+    expect(packPushBatch([unlockedTaskA, unlockedTaskB], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_task_u1",
+      "op_task_u2",
     ]);
 
     const projectLifecycleFirst = makeRec("op_prj_arch", 1, {

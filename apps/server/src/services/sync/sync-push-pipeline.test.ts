@@ -963,11 +963,11 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     );
 
     expect(missing.results.map((result) => result.errorCode)).toEqual([
-      "BLOB_NOT_FOUND",
+      "GROUP_ABORTED",
       "BLOB_NOT_FOUND",
     ]);
     expect(corrupt.results.map((result) => result.errorCode)).toEqual([
-      "VALIDATION_ERROR",
+      "GROUP_ABORTED",
       "VALIDATION_ERROR",
     ]);
     expect(await kernel.proseTree.getDocumentById(owner.workspaceId, missingDocId)).toBeNull();
@@ -1399,7 +1399,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     );
 
     expect(res.results.map((result) => result.errorCode)).toEqual([
-      "VALIDATION_ERROR",
+      "GROUP_ABORTED",
       "VALIDATION_ERROR",
     ]);
     expect(res.results[1]?.errorMessage).toContain("byte budget");

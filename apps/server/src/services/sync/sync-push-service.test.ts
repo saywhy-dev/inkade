@@ -1,21 +1,32 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import {
   asApiTokenId,
+  asTaskId,
   createClientDeterministicId,
   ID_PREFIXES,
   sha256Hex,
+  SYNC_SCHEMA_VERSION,
   type DocumentId,
   type InkadeEvent,
   type ProjectId,
+  type TaskId,
   type TokenScope,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createInkadeClient } from "@inkade/sdk";
+import { createSdkSyncTransport, SyncEngine } from "@inkade/sync-engine";
+import {
+  createSqliteSyncAdapters,
+  type SqliteExecutor,
+} from "@inkade/sync-engine/sqlite-adapter";
 import type { ServerLogger } from "../../logger.ts";
 import { isEventVisibleToScope } from "../../realtime/sse-hub.ts";
 import {
   createTestApp,
   makeOwnerPrincipal,
   registerAutoCleanup,
+  startTestServer,
 } from "../../test/harness.ts";
 import type { Principal } from "../../types.ts";
 import { SyncPushService } from "./sync-push-service.ts";
@@ -336,5 +347,256 @@ describe("SyncPushService project space resolution & logger fault handling", () 
     expect(updatedDaily?.contentMarkdown).toContain("AUTHORITATIVE_PATCH");
     expect(updatedDaily?.contentMarkdown).toContain("KEPT_AFTER_PATCH");
     expect(updatedDaily?.contentMarkdown).not.toContain("SHOULD_BE_SUPERSEDED");
+  });
+
+  test("atomic group rollback emits GROUP_ABORTED on innocent siblings and settles rejected/conflict roots cleanly via SyncEngine", async () => {
+    const createBunExecutor = (db: Database): SqliteExecutor => ({
+      exec: (sql) => {
+        db.exec(sql);
+      },
+      run(sql, params) {
+        const stmt = db.query(sql);
+        const res = params && params.length > 0 ? stmt.run(...(params as never[])) : stmt.run();
+        return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
+      },
+      get<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        const stmt = db.query<T, never[]>(sql);
+        return (params && params.length > 0 ? stmt.get(...(params as never[])) : stmt.get()) ?? null;
+      },
+      all<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        const stmt = db.query<T, never[]>(sql);
+        return params && params.length > 0 ? stmt.all(...(params as never[])) : stmt.all();
+      },
+    });
+
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-grp-abort-e2e-" });
+    const owner = makeOwnerPrincipal();
+    const replicaDb = new Database(":memory:");
+    const adapters = createSqliteSyncAdapters(createBunExecutor(replicaDb), "ns_grp_abort");
+    const transport = createSdkSyncTransport(createInkadeClient({ baseUrl }));
+    const engine = new SyncEngine({
+      namespace: "ns_grp_abort",
+      replicaStore: adapters.replica,
+      outboxStore: adapters.outbox,
+      namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+      checksumCooldownMs: 3600_000,
+      transport,
+    });
+
+    try {
+      await engine.start();
+      await engine.syncNow();
+
+      // Case 1: Non-first member (index 1) REJECTED -> server emits GROUP_ABORTED on M0,
+      // client dead-letters M1 (real failure) and blocks innocent M0 (DEPENDENCY_DEAD_LETTERED).
+      const tRejOk = createClientDeterministicId(ID_PREFIXES.task) as TaskId;
+      const missingDoc = createClientDeterministicId(ID_PREFIXES.document) as DocumentId;
+      const [mRej0, mRej1] = await engine.enqueueMutationGroup(
+        [
+          {
+            op: "object.upsert",
+            entityType: "task",
+            entityId: tRejOk,
+            payload: { spaceId: DEFAULT_SPACE_IDS.research, title: "Innocent Task M0" },
+          },
+          {
+            op: "object.patch",
+            entityType: "document",
+            entityId: missingDoc,
+            patch: { title: "Missing Doc M1" },
+          },
+        ],
+        "grp_reject_idx1",
+      );
+      await engine.syncNow();
+
+      const dlAfterReject = await adapters.outbox.listDeadLetters();
+      expect(dlAfterReject.map((d) => d.mutationId)).toEqual([mRej1!.mutationId]);
+      const mutsAfterReject = await adapters.outbox.listMutations();
+      const blockedRej0 = mutsAfterReject.find((m) => m.mutationId === mRej0!.mutationId);
+      expect(blockedRej0?.status).toBe("blocked_by_dependency");
+      expect(blockedRej0?.lastErrorCode).toBe("DEPENDENCY_DEAD_LETTERED");
+      expect(await instance.kernel.work.getTaskById(owner.workspaceId, tRejOk)).toBeNull();
+
+      // Clean up case 1 group before testing conflict cases
+      const preview = await engine.previewDiscardDeadLetter(mRej1!.mutationId);
+      await engine.discardDeadLetter(mRej1!.mutationId, {
+        dependentAction: "drop",
+        expectedAffectedIds: preview.affectedMutationIds,
+      });
+
+      // Verify server directly returns GROUP_ABORTED on innocent sibling (index 0)
+      const directRes = await instance.services.syncPush.push(owner, {
+        clientId: "cli_grp_direct",
+        protocolVersion: 3,
+        mutations: [
+          {
+            mutationId: `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`,
+            clientId: "cli_grp_direct",
+            clientSeq: 1,
+            groupId: "grp_direct_check",
+            partitionKey: `task:${createClientDeterministicId(ID_PREFIXES.task)}`,
+            createdAt: new Date().toISOString(),
+            op: {
+              op: "object.upsert",
+              entityType: "task",
+              entityId: createClientDeterministicId(ID_PREFIXES.task),
+              payload: { spaceId: DEFAULT_SPACE_IDS.research, title: "Sibling M0" },
+            },
+          },
+          {
+            mutationId: `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`,
+            clientId: "cli_grp_direct",
+            clientSeq: 2,
+            groupId: "grp_direct_check",
+            partitionKey: `doc:${missingDoc}`,
+            createdAt: new Date().toISOString(),
+            op: {
+              op: "object.patch",
+              entityType: "document",
+              entityId: missingDoc,
+              patch: { title: "Bad M1" },
+            },
+          },
+        ],
+      });
+      expect(directRes.results[0]?.status).toBe("rejected");
+      expect(directRes.results[0]?.errorCode).toBe("GROUP_ABORTED");
+      expect(directRes.results[1]?.status).toBe("rejected");
+      expect(directRes.results[1]?.errorCode).toBe("NOT_FOUND");
+
+      // Case 2: Non-first member (index 1) CONFLICT + KeepLocal -> M0 enters blocked_by_dependency (DEPENDENCY_CONFLICT),
+      // zero dead letters; KeepLocal unblocks M0 and rebases M1 so both commit atomically!
+      const conflictTask = await instance.services.task.createTask(owner, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        title: "Server Task v1",
+      });
+      await instance.services.task.updateTask(owner, conflictTask.id, { title: "Server Task v2" });
+      await engine.syncNow();
+
+      const tKeepOk = createClientDeterministicId(ID_PREFIXES.task) as TaskId;
+      const [mKeep0, mKeep1] = await engine.enqueueMutationGroup(
+        [
+          {
+            op: "object.upsert",
+            entityType: "task",
+            entityId: tKeepOk,
+            payload: { spaceId: DEFAULT_SPACE_IDS.research, title: "Sibling Kept M0" },
+          },
+          {
+            op: "object.patch",
+            entityType: "task",
+            entityId: asTaskId(conflictTask.id),
+            expectedVersion: 1,
+            patch: { title: "Local Stale Patch M1" },
+          },
+        ],
+        "grp_conflict_keep",
+      );
+      await engine.syncNow();
+
+      expect(await adapters.outbox.listDeadLetters()).toEqual([]);
+      const mutsConflict = await adapters.outbox.listMutations();
+      expect(mutsConflict.find((m) => m.mutationId === mKeep1!.mutationId)?.status).toBe("conflict");
+      const blockedKeep0 = mutsConflict.find((m) => m.mutationId === mKeep0!.mutationId);
+      expect(blockedKeep0?.status).toBe("blocked_by_dependency");
+      expect(blockedKeep0?.lastErrorCode).toBe("DEPENDENCY_CONFLICT");
+      expect(await instance.kernel.work.getTaskById(owner.workspaceId, tKeepOk)).toBeNull();
+
+      await engine.resolveConflictKeepLocal(mKeep1!.mutationId);
+      await engine.syncNow();
+
+      expect(await adapters.outbox.listDeadLetters()).toEqual([]);
+      expect(await adapters.outbox.listMutations()).toEqual([]);
+      expect((await instance.kernel.work.getTaskById(owner.workspaceId, tKeepOk))?.title).toBe("Sibling Kept M0");
+      expect((await instance.kernel.work.getTaskById(owner.workspaceId, conflictTask.id))?.title).toBe(
+        "Local Stale Patch M1",
+      );
+
+      // Case 3: Non-first member (index 1) CONFLICT + AcceptServer -> M0 transitions to CONFLICT_DISCARDED_DEPENDENCY (not dead-lettered)
+      const tAccOk = createClientDeterministicId(ID_PREFIXES.task) as TaskId;
+      const [mAcc0, mAcc1] = await engine.enqueueMutationGroup(
+        [
+          {
+            op: "object.upsert",
+            entityType: "task",
+            entityId: tAccOk,
+            payload: { spaceId: DEFAULT_SPACE_IDS.research, title: "Sibling Discarded M0" },
+          },
+          {
+            op: "object.patch",
+            entityType: "task",
+            entityId: asTaskId(conflictTask.id),
+            expectedVersion: 1,
+            patch: { title: "Local Discarded Patch M1" },
+          },
+        ],
+        "grp_conflict_accept",
+      );
+      await engine.syncNow();
+      expect(await adapters.outbox.listDeadLetters()).toEqual([]);
+      await engine.resolveConflictAcceptServer(mAcc1!.mutationId);
+      const afterAcceptMuts = await adapters.outbox.listMutations();
+      expect(await adapters.outbox.listDeadLetters()).toEqual([]);
+      const blockedAcc0 = afterAcceptMuts.find((m) => m.mutationId === mAcc0!.mutationId);
+      expect(blockedAcc0?.status).toBe("blocked_by_dependency");
+      expect(blockedAcc0?.lastErrorCode).toBe("CONFLICT_DISCARDED_DEPENDENCY");
+      expect(await instance.kernel.work.getTaskById(owner.workspaceId, tAccOk)).toBeNull();
+
+      // Clean up case 3 blocked mutation before testing case 4
+      const previewAcc0 = await engine.previewDiscardBlockedMutation(mAcc0!.mutationId);
+      await engine.discardBlockedMutation(mAcc0!.mutationId, {
+        dependentAction: "drop",
+        expectedAffectedIds: previewAcc0.affectedMutationIds,
+      });
+
+      // Case 4: Non-first member (index 1) is an LWW project object.patch rejected with VERSION_CONFLICT.
+      // Server rolls back M0 with GROUP_ABORTED; client auto-rebases M1 AND re-queues innocent M0 to pending
+      // (zero dead letters) so the re-queued atomic group commits both mutations cleanly!
+      const staleProject = await instance.services.project.createProject(owner, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        name: "Server Project v1",
+      });
+      await instance.services.project.updateProject(owner, staleProject.id, {
+        name: "Server Project v2",
+      });
+      await engine.syncNow();
+
+      const tRebaseOk = createClientDeterministicId(ID_PREFIXES.task) as TaskId;
+      await engine.enqueueMutationGroup(
+        [
+          {
+            op: "object.upsert",
+            entityType: "task",
+            entityId: tRebaseOk,
+            payload: { spaceId: DEFAULT_SPACE_IDS.research, title: "Sibling Auto-Rebased M0" },
+          },
+          {
+            op: "object.patch",
+            entityType: "project",
+            entityId: staleProject.id,
+            expectedVersion: 1,
+            patch: { name: "Local Rebased Project Name" },
+          },
+        ],
+        "grp_reject_lww_rebase",
+      );
+      await engine.syncNow();
+      await engine.syncNow();
+
+      expect(await adapters.outbox.listDeadLetters()).toEqual([]);
+      expect(await adapters.outbox.listMutations()).toEqual([]);
+      expect((await instance.kernel.work.getTaskById(owner.workspaceId, tRebaseOk))?.title).toBe(
+        "Sibling Auto-Rebased M0",
+      );
+      expect((await instance.kernel.work.getProjectById(owner.workspaceId, staleProject.id))?.name).toBe(
+        "Local Rebased Project Name",
+      );
+    } finally {
+      await engine.stop();
+      replicaDb.close();
+    }
   });
 });

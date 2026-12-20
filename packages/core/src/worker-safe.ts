@@ -9,3 +9,8 @@
 export * from "./ids-pure.ts";
 export { ignoreExpectedError } from "./errors.ts";
 export { CJK_CHAR_REGEX } from "./text.ts";
+export {
+  buildFtsQueryPlan,
+  tokenizeForFtsIndex,
+  type FtsQueryPlan,
+} from "./cjk.ts";

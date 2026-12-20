@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { buildFtsMatchQuery, rewriteWikilinksTitle, tokenizeForSearch } from "./index.ts";
+import {
+  buildFtsMatchQuery,
+  rewriteWikilinksTitle,
+  tokenizeForFtsIndex,
+  tokenizeForSearch,
+} from "./index.ts";
 
 describe("CJK search tokenization and query builder", () => {
   test("indexes Chinese unigrams, bigrams, and segmented words alongside Latin words", () => {
@@ -21,7 +26,27 @@ describe("CJK search tokenization and query builder", () => {
     expect(buildFtsMatchQuery("知识库检索")).toBe('"知识" "识库" "库检" "检索"');
     expect(buildFtsMatchQuery("RAG检索")).toBe('"rag"* "检索"');
     expect(buildFtsMatchQuery('C++ "foo-bar"')).toBe('"c"* "foo"* "bar"*');
+    expect(buildFtsMatchQuery("_")).toBe('"_"*');
     expect(buildFtsMatchQuery("   ")).toBeNull();
+  });
+
+  test("splits camelCase and snake_case identifiers in canonical FTS tokenizer and query builder", () => {
+    const tokens = tokenizeForFtsIndex("useSyncEngine_v3");
+    expect(tokens).toContain("use");
+    expect(tokens).toContain("sync");
+    expect(tokens).toContain("engine");
+    expect(tokens).toContain("v");
+    expect(tokens).toContain("3");
+    expect(tokens).toContain("usesyncenginev3");
+    expect(tokens).toContain("usesyncengine_v3");
+    expect(buildFtsMatchQuery("useSyncEngine_v3")).toBe('"use"* "sync"* "engine"* "v"* "3"*');
+    expect(buildFtsMatchQuery("sync")).toBe('"sync"*');
+
+    const hugeToken = `alpha_${"x".repeat(100_000)}`;
+    expect(tokenizeForFtsIndex(hugeToken, { preserveOversizedTokens: true }).length).toBeLessThanOrEqual(
+      hugeToken.length + 128,
+    );
+    expect(tokenizeForFtsIndex(hugeToken)).toBe("");
   });
 
   test("bounds oversized queries and keeps tail CJK tokens searchable on 2 MiB documents", () => {

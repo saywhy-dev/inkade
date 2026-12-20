@@ -8,7 +8,10 @@ import {
   type TokenScope,
   type WorkspaceStandaloneObjectManifest,
 } from "@inkade/core";
-import { inspectStandaloneObjectArchiveForPreview } from "./standalone-object-zip.ts";
+import {
+  inspectStandaloneObjectArchiveForPreview,
+  validateStandaloneObjectArchive,
+} from "./standalone-object-zip.ts";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { makeOwnerPrincipal, registerAutoCleanup, startTestServer, TINY_PNG_BYTES } from "../../test/harness.ts";
@@ -733,5 +736,94 @@ describe("V3.2 Wave 4B standalone object ZIP round-trip", () => {
       [],
     );
     expect(nullCoverDiag).toEqual([]);
+  });
+
+  test("8. validateStandaloneObjectArchive and inspectStandaloneObjectArchiveForPreview share identical single-source diagnostics", () => {
+    const cases = [
+      {
+        name: "unsupported_version",
+        entries: [
+          {
+            path: INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
+            bytes: encoder.encode(JSON.stringify({ version: 2 })),
+          },
+        ],
+        expectedCode: "unsupported_version" as const,
+      },
+      {
+        name: "byte_size_mismatch",
+        entries: [
+          { path: "objects/blobs/a.bin", bytes: encoder.encode("hi") },
+          {
+            path: INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
+            bytes: encoder.encode(
+              JSON.stringify({
+                version: 1,
+                completeness: "complete",
+                objectTypes: [
+                  {
+                    typeId: TYPE_ID,
+                    name: "Asset",
+                    pluralName: "Assets",
+                    icon: null,
+                    description: "",
+                    capabilities: [],
+                    defaultLayout: "table",
+                    allowAgentWrite: true,
+                    fields: [],
+                  },
+                ],
+                objects: [
+                  {
+                    objectId: "obj_sz",
+                    typeId: TYPE_ID,
+                    spacePath: "research",
+                    spaceId: DEFAULT_SPACE_IDS.research,
+                    title: "Size mismatch",
+                    summary: "",
+                    icon: null,
+                    trustTier: "owner_authored",
+                    visibility: "user",
+                    data: {},
+                    tags: [],
+                    coverBlobId: null,
+                    createdAt: "2026-01-01T00:00:00.000Z",
+                    updatedAt: "2026-01-01T00:00:00.000Z",
+                    files: [
+                      {
+                        blobId: "att_sz",
+                        archivePath: "objects/blobs/a.bin",
+                        filename: "a.bin",
+                        mimeType: "application/octet-stream",
+                        byteSize: 99,
+                        sha256: "0".repeat(64),
+                        role: "attachment",
+                        source: "explicit",
+                        sourceRefId: "",
+                      },
+                    ],
+                  },
+                ],
+                objectLinks: [],
+                missingFiles: [],
+              }),
+            ),
+          },
+        ],
+        expectedCode: "byte_size_mismatch" as const,
+      },
+    ];
+
+    for (const c of cases) {
+      const diagnostics: ImportManifestDiagnostic[] = [];
+      inspectStandaloneObjectArchiveForPreview(c.entries, diagnostics, []);
+      expect(diagnostics[0]?.code).toBe(c.expectedCode);
+      expect(() =>
+        validateStandaloneObjectArchive(
+          { format: "obsidian", filename: "test.zip", payloadBase64: "" },
+          c.entries,
+        ),
+      ).toThrow(diagnostics[0]!.message);
+    }
   });
 });

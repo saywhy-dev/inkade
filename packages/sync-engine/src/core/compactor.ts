@@ -1,5 +1,6 @@
 import {
   assertValidSyncGroupId,
+  isCustomEntityType,
   isPlainRecord,
   SYNC_JSON_BODY_MAX_BYTES,
   syncMutationEnvelopeSchema,
@@ -371,6 +372,159 @@ async function tryCoalescePendingPreferencesPatch(
   return updatedRecord;
 }
 
+type CompactableEntityPatchOp = Extract<SyncMutationOp, { readonly op: "object.patch" }> & {
+  readonly entityType: "task" | "project" | `custom:${string}`;
+};
+
+function isCompactableEntityPatchOp(op: SyncMutationOp): op is CompactableEntityPatchOp {
+  return (
+    op.op === "object.patch" &&
+    (op.entityType === "task" || op.entityType === "project" || isCustomEntityType(op.entityType))
+  );
+}
+
+function replaceOrAppendRecord(list: OutboxMutationRecord[], record: OutboxMutationRecord): void {
+  const existingIdx = list.findIndex((item) => item.mutationId === record.mutationId);
+  if (existingIdx >= 0) {
+    list[existingIdx] = record;
+  } else {
+    list.push(record);
+  }
+}
+
+function mergeGenericEntityPatchOp(
+  existing: CompactableEntityPatchOp,
+  incoming: CompactableEntityPatchOp,
+): CompactableEntityPatchOp {
+  const expectedVersion = existing.expectedVersion ?? incoming.expectedVersion;
+  return {
+    ...existing,
+    ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+    patch: {
+      ...(isPlainRecord(existing.patch) ? existing.patch : {}),
+      ...(isPlainRecord(incoming.patch) ? incoming.patch : {}),
+    },
+  };
+}
+
+function isEntityLifecycleBarrier(
+  op: SyncMutationOp,
+  entityType: CompactableEntityPatchOp["entityType"],
+  entityId: string,
+): boolean {
+  return (
+    op.op === "object.lifecycle" &&
+    op.entityType === entityType &&
+    op.entityId === entityId
+  );
+}
+
+async function tryCompactOrChainEntityPatch(params: {
+  readonly tx: OutboxTxContext;
+  readonly existing: readonly OutboxMutationRecord[];
+  readonly op: CompactableEntityPatchOp;
+  readonly partitionKey: string;
+  readonly clientId: string;
+  readonly clientSeq: number;
+  readonly nowIso: string;
+}): Promise<OutboxMutationRecord | null> {
+  const { tx, existing, op, partitionKey, clientId, clientSeq, nowIso } = params;
+  const deriveDeps = (
+    nextOp: SyncMutationOp,
+    opts?: { readonly excludeMutationId?: string | undefined; readonly maxClientSeq?: number | undefined },
+  ) => deriveMutationDependencies(nextOp, existing, opts);
+
+  if (op.entityType === "task") {
+    return tryCompactOrChainTaskUpdate({
+      tx,
+      existing,
+      op,
+      partitionKey,
+      clientId,
+      clientSeq,
+      nowIso,
+      deriveDeps,
+    });
+  }
+
+  const sameEntity = existing.filter(
+    (m) =>
+      m.partitionKey === partitionKey &&
+      (m.op.op === "object.patch" ||
+        m.op.op === "object.upsert" ||
+        m.op.op === "object.lifecycle") &&
+      m.op.entityType === op.entityType &&
+      m.op.entityId === op.entityId,
+  );
+  let lastPending: (OutboxMutationRecord & { readonly op: CompactableEntityPatchOp }) | undefined;
+  for (let i = sameEntity.length - 1; i >= 0; i -= 1) {
+    const candidate = sameEntity[i];
+    if (
+      candidate &&
+      candidate.status === "pending" &&
+      !candidate.groupId &&
+      candidate.op.op === "object.patch" &&
+      candidate.op.entityType === op.entityType
+    ) {
+      lastPending = candidate as OutboxMutationRecord & { readonly op: CompactableEntityPatchOp };
+      break;
+    }
+  }
+  if (lastPending) {
+    const hasInterveningLifecycle = sameEntity.some(
+      (m) =>
+        m.clientSeq > lastPending.clientSeq &&
+        isEntityLifecycleBarrier(m.op, op.entityType, op.entityId),
+    );
+    if (!hasInterveningLifecycle) {
+      const mergedOp = mergeGenericEntityPatchOp(lastPending.op, op);
+      const updatedRecord: OutboxMutationRecord = {
+        ...lastPending,
+        dependsOn: mergeDependsOn(
+          lastPending.dependsOn,
+          deriveDeps(mergedOp, {
+            excludeMutationId: lastPending.mutationId,
+            maxClientSeq: lastPending.clientSeq,
+          }),
+        ),
+        op: mergedOp,
+        updatedAt: nowIso,
+      };
+      await tx.putMutation(updatedRecord);
+      return updatedRecord;
+    }
+  }
+
+  const inFlight = [...sameEntity]
+    .reverse()
+    .find(
+      (m) =>
+        m.status === "in_flight" &&
+        (m.op.op === "object.patch" ||
+          m.op.op === "object.upsert" ||
+          m.op.op === "object.lifecycle") &&
+        m.op.entityType === op.entityType,
+    );
+  if (!inFlight) return null;
+  const hasInterveningLifecycle = sameEntity.some(
+    (m) =>
+      m.clientSeq > inFlight.clientSeq &&
+      isEntityLifecycleBarrier(m.op, op.entityType, op.entityId),
+  );
+  if (hasInterveningLifecycle) return null;
+  const chainedRecord = buildPendingOutboxRecord({
+    clientId,
+    clientSeq,
+    partitionKey,
+    dependsOn: mergeDependsOn([inFlight.mutationId], deriveDeps(op)),
+    op,
+    nowIso,
+    derivedFromMutationId: inFlight.mutationId,
+  });
+  await tx.putMutation(chainedRecord);
+  return chainedRecord;
+}
+
 export type CompactionOutboxTarget = Pick<
   LocalOutboxStore,
   "listAliases" | "nextClientSeq" | "runAtomicOutboxTx"
@@ -446,8 +600,8 @@ export async function enqueueWithCompaction(
           assertFeasiblePushUnit([compacted], input.clientId);
           return compacted;
         }
-      } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "task") {
-        const compacted = await tryCompactOrChainTaskUpdate({
+      } else if (isCompactableEntityPatchOp(rewrittenOp)) {
+        const compacted = await tryCompactOrChainEntityPatch({
           tx,
           existing,
           op: rewrittenOp,
@@ -455,7 +609,6 @@ export async function enqueueWithCompaction(
           clientId: input.clientId,
           clientSeq: allocatedSeq,
           nowIso: input.nowIso,
-          deriveDeps: (nextOp, opts) => deriveMutationDependencies(nextOp, existing, opts),
         });
         if (compacted) {
           assertFeasiblePushUnit([compacted], input.clientId);
@@ -604,10 +757,34 @@ export async function enqueueGroupWithCompaction(
     }
     const working = [...existing];
     const created: OutboxMutationRecord[] = [];
+    const stagedById = new Map<string, OutboxMutationRecord>();
+    const stagingTx: OutboxTxContext = {
+      ...tx,
+      putMutation: (record) => {
+        stagedById.set(record.mutationId, record);
+        return Promise.resolve();
+      },
+    };
 
     for (const rawOp of input.ops) {
       const rewrittenOp = rewriteOpWithAliases(rawOp, aliases);
       const partitionKey = derivePartitionKey(rewrittenOp);
+      if (atomicity === "independent" && isCompactableEntityPatchOp(rewrittenOp)) {
+        const compacted = await tryCompactOrChainEntityPatch({
+          tx: stagingTx,
+          existing: working,
+          op: rewrittenOp,
+          partitionKey,
+          clientId: input.clientId,
+          clientSeq: await tx.nextClientSeq(),
+          nowIso: input.nowIso,
+        });
+        if (compacted) {
+          replaceOrAppendRecord(working, compacted);
+          replaceOrAppendRecord(created, compacted);
+          continue;
+        }
+      }
       const record = buildPendingOutboxRecord({
         clientId: input.clientId,
         clientSeq: await tx.nextClientSeq(),
@@ -619,6 +796,7 @@ export async function enqueueGroupWithCompaction(
       });
       working.push(record);
       created.push(record);
+      stagedById.set(record.mutationId, record);
     }
 
     if (atomicity === "atomic" && groupId !== undefined) {
@@ -636,7 +814,7 @@ export async function enqueueGroupWithCompaction(
     }
 
     for (const record of created) {
-      await tx.putMutation(record);
+      await tx.putMutation(stagedById.get(record.mutationId) ?? record);
     }
     return created;
   });

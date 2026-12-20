@@ -435,23 +435,22 @@ function canCommitAtomicGroup(args: {
   return ordered;
 }
 
-function isDocumentVersionMutatingOp(op: SyncMutationOp): boolean {
+function isVersionMutatingOp(op: SyncMutationOp): boolean {
   return (
     op.op === "prose.patch" ||
     op.op === "outline.batch" ||
-    (op.op === "object.patch" && op.entityType === "document") ||
-    (op.op === "object.lifecycle" && op.entityType === "document")
+    op.op === "object.patch" ||
+    op.op === "object.lifecycle"
   );
 }
 
-function isOptimisticLockedDocOp(op: SyncMutationOp): boolean {
-  // Success of an earlier outline page in this partition must be observed before
-  // a continuation is sent. Different units of one POST can fail independently.
+function isOptimisticLockedOp(op: SyncMutationOp): boolean {
+  // Success of an earlier version-mutating op in this partition must be observed before
+  // a follow-up optimistic-locked op is sent. Different units of one POST can fail independently.
   return (
     op.op === "outline.batch" ||
     op.op === "prose.patch" ||
-    (op.op === "object.patch" &&
-      op.entityType === "document" &&
+    ((op.op === "object.patch" || op.op === "object.lifecycle") &&
       op.expectedVersion !== undefined)
   );
 }
@@ -483,7 +482,7 @@ function collectReadyPartitionHeads(
     if (
       !head.groupId &&
       versionMutatingPartitionsInBatch.has(partitionKey) &&
-      isOptimisticLockedDocOp(head.op)
+      isOptimisticLockedOp(head.op)
     ) {
       exhaustedPartitions.add(partitionKey);
       continue;
@@ -509,7 +508,7 @@ function commitMeasuredRecordsIntoBatch(args: {
     const measured = measureCandidate(rec, args.cache);
     args.batch.push(rec);
     args.includedIds.add(rec.mutationId);
-    if (isDocumentVersionMutatingOp(rec.op)) {
+    if (isVersionMutatingOp(rec.op)) {
       args.versionMutatingPartitionsInBatch.add(rec.partitionKey);
     }
     addedEnvelopesBytes += measured.wireBytes;

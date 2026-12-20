@@ -540,7 +540,7 @@ export class SyncPushService {
                 status: "rejected" as const,
                 entityType: resolveSyncOpMetadata(env.op).entityType,
                 entityId: extractOpEntityId(env.op),
-                errorCode: err.failedResult.errorCode ?? "CONFLICT",
+                errorCode: "GROUP_ABORTED",
                 errorMessage: `Atomic group "${groupId}" rolled back due to failed mutation ${failedMutationId}`,
               },
         );

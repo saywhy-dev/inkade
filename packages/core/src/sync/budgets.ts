@@ -374,7 +374,11 @@ export function evaluateStagedUploadBudget(input: {
   if (usage.distinctTotalBytes > SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL) {
     return { ok: false, reason: "principal_staged_bytes_exceeded", usage };
   }
-  if (input.isAtomicGroup && usage.expandedGroupBytes > SYNC_MAX_GROUP_PREPARED_STAGED_BYTES) {
+  if (
+    input.isAtomicGroup &&
+    expandedByGroup.size === 0 &&
+    usage.expandedGroupBytes > SYNC_MAX_GROUP_PREPARED_STAGED_BYTES
+  ) {
     return { ok: false, reason: "group_expanded_bytes_exceeded", usage };
   }
   for (const groupBytes of expandedByGroup.values()) {

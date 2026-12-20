@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
+  asObjectId,
   asOutlineNodeId,
+  asProjectId,
   asSpaceId,
   SYNC_JSON_BODY_MAX_BYTES,
   syncMutationEnvelopeSchema,
@@ -17,6 +19,7 @@ import {
   enqueueWithCompaction,
 } from "./compactor.ts";
 import { evaluatePushUnitFeasibility, toSyncMutationEnvelope } from "./partitioner.ts";
+import { settleAppliedInTx } from "./rebase-outbox.ts";
 import { MemoryOutboxStore } from "./memory-outbox-store.ts";
 
 const SPC_ID = asSpaceId("spc_comp_unit");
@@ -533,5 +536,190 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     expect(archivedAfterProse.mutationId).not.toBe(proseInFlight.mutationId);
     expect(archivedAfterProse.derivedFromMutationId).toBe(proseInFlight.mutationId);
     expect(archivedAfterProse.dependsOn).toContain(proseInFlight.mutationId);
+  });
+
+  test("independent batch compacts repeated task/project/custom patches and chains in_flight updates to rebase expectedVersion", async () => {
+    const outbox = new MemoryOutboxStore("ns_comp_indep_batch");
+    const taskId = asTaskId("tsk_batch_self_1");
+    const projectId = asProjectId("prj_batch_self_1");
+    const customId = asObjectId("obj_batch_self_1");
+
+    // Two consecutive offline independent batches editing the same task coalesce and keep earliest expectedVersion
+    const batch1 = await enqueueGroupWithCompaction(outbox, {
+      clientId: "c1",
+      atomicity: "independent",
+      nowIso: NOW_ISO,
+      nowMs: 1,
+      ops: [
+        { op: "object.patch", entityType: "task", entityId: taskId, expectedVersion: 1, patch: { title: "v1" } },
+        { op: "object.patch", entityType: "task", entityId: taskId, expectedVersion: 1, patch: { priority: "p1" } },
+      ],
+    });
+    expect(batch1).toHaveLength(1);
+    expect(batch1[0]?.op).toMatchObject({
+      op: "object.patch",
+      entityType: "task",
+      entityId: taskId,
+      expectedVersion: 1,
+      patch: { title: "v1", priority: "p1" },
+    });
+
+    const batch2 = await enqueueGroupWithCompaction(outbox, {
+      clientId: "c1",
+      atomicity: "independent",
+      nowIso: NOW_ISO,
+      nowMs: 2,
+      ops: [
+        { op: "object.patch", entityType: "task", entityId: taskId, expectedVersion: 1, patch: { dueDate: "2026-12-25" } },
+      ],
+    });
+    expect(batch2).toHaveLength(1);
+    expect(batch2[0]?.mutationId).toBe(batch1[0]?.mutationId);
+    expect(batch2[0]?.op).toMatchObject({
+      expectedVersion: 1,
+      patch: { title: "v1", priority: "p1", dueDate: "2026-12-25" },
+    });
+
+    // While batch1 is in_flight, another independent batch chains derivedFromMutationId and rebases to newVersion=2
+    await outbox.updateMutation(batch1[0]!.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    const batch3 = await enqueueGroupWithCompaction(outbox, {
+      clientId: "c1",
+      atomicity: "independent",
+      nowIso: NOW_ISO,
+      nowMs: 3,
+      ops: [
+        { op: "object.patch", entityType: "task", entityId: taskId, expectedVersion: 1, patch: { estimate: 3 } },
+      ],
+    });
+    expect(batch3).toHaveLength(1);
+    expect(batch3[0]?.derivedFromMutationId).toBe(batch1[0]?.mutationId);
+    expect(batch3[0]?.dependsOn).toContain(batch1[0]?.mutationId);
+
+    await outbox.runAtomicOutboxTx(async (tx) => {
+      const all = await tx.getAllMutations();
+      const settled = all.find((m) => m.mutationId === batch1[0]!.mutationId)!;
+      await settleAppliedInTx(
+        tx,
+        all,
+        settled,
+        { mutationId: settled.mutationId, status: "applied", newVersion: 2, syncSeq: 10 },
+        NOW_ISO,
+      );
+    });
+    const afterSettle = await outbox.listMutations();
+    expect(afterSettle).toHaveLength(1);
+    expect(afterSettle[0]?.op).toMatchObject({ expectedVersion: 2, patch: { estimate: 3 } });
+    expect(afterSettle[0]?.derivedFromMutationId).toBeNull();
+
+    // project and custom:* patches also coalesce pending and chain in_flight (blocked by intervening lifecycle)
+    const proj1 = await enqueueGroupWithCompaction(outbox, {
+      clientId: "c1",
+      atomicity: "independent",
+      nowIso: NOW_ISO,
+      nowMs: 4,
+      ops: [
+        { op: "object.patch", entityType: "project", entityId: projectId, expectedVersion: 3, patch: { name: "P1" } },
+        { op: "object.patch", entityType: "project", entityId: projectId, expectedVersion: 3, patch: { summary: "D1" } },
+      ],
+    });
+    expect(proj1).toHaveLength(1);
+    expect(proj1[0]?.op).toMatchObject({ expectedVersion: 3, patch: { name: "P1", summary: "D1" } });
+
+    await outbox.updateMutation(proj1[0]!.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    const proj2 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 5,
+      op: { op: "object.patch", entityType: "project", entityId: projectId, expectedVersion: 3, patch: { name: "P2" } },
+    });
+    expect(proj2.derivedFromMutationId).toBe(proj1[0]!.mutationId);
+    expect(proj2.dependsOn).toContain(proj1[0]!.mutationId);
+
+    const cust1 = await enqueueGroupWithCompaction(outbox, {
+      clientId: "c1",
+      atomicity: "independent",
+      nowIso: NOW_ISO,
+      nowMs: 6,
+      ops: [
+        { op: "object.patch", entityType: "custom:note", entityId: customId, expectedVersion: 5, patch: { title: "N1" } },
+        { op: "object.patch", entityType: "custom:note", entityId: customId, expectedVersion: 5, patch: { summary: "S1" } },
+      ],
+    });
+    expect(cust1).toHaveLength(1);
+    expect(cust1[0]?.op).toMatchObject({ expectedVersion: 5, patch: { title: "N1", summary: "S1" } });
+    await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 7,
+      op: { op: "object.lifecycle", entityType: "custom:note", entityId: customId, transition: "trash" },
+    });
+    const custAfterTrash = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 8,
+      op: { op: "object.patch", entityType: "custom:note", entityId: customId, expectedVersion: 6, patch: { title: "After" } },
+    });
+    expect(custAfterTrash.mutationId).not.toBe(cust1[0]?.mutationId);
+
+    // Non-lifecycle or earlier lifecycle on the same custom entity does NOT block coalescing
+    const custCoalesced = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 9,
+      op: { op: "object.patch", entityType: "custom:note", entityId: customId, expectedVersion: 6, patch: { summary: "S2" } },
+    });
+    expect(custCoalesced.mutationId).toBe(custAfterTrash.mutationId);
+
+    // Different custom entity with same partition prefix does not collide
+    const otherCustomId = asObjectId("obj_batch_self_2");
+    const otherCust = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 10,
+      op: { op: "object.patch", entityType: "custom:note", entityId: otherCustomId, expectedVersion: 1, patch: { title: "Other" } },
+    });
+    expect(otherCust.mutationId).not.toBe(custAfterTrash.mutationId);
+
+    // Intervening lifecycle AFTER an in_flight project patch prevents chaining back onto the in_flight patch
+    const projBarrierId = asProjectId("prj_barrier_1");
+    const projInFlight = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 11,
+      op: { op: "object.patch", entityType: "project", entityId: projBarrierId, expectedVersion: 1, patch: { name: "Init" } },
+    });
+    await outbox.updateMutation(projInFlight.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 12,
+      op: { op: "object.lifecycle", entityType: "project", entityId: projBarrierId, transition: "archive", transitionParams: { archived: true } },
+    });
+    const projAfterBarrier = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 13,
+      op: { op: "object.patch", entityType: "project", entityId: projBarrierId, expectedVersion: 2, patch: { name: "Unchained" } },
+    });
+    expect(projAfterBarrier.derivedFromMutationId).toBeUndefined();
+    expect(projAfterBarrier.mutationId).not.toBe(projInFlight.mutationId);
+
+    // Also verify lifecycle barrier after pending custom patch blocks pending coalesce while keeping in_flight empty
+    const custInFlightId = asObjectId("obj_batch_inflight_3");
+    const custPending = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 14,
+      op: { op: "object.patch", entityType: "custom:note", entityId: custInFlightId, expectedVersion: 1, patch: { title: "Before" } },
+    });
+    await outbox.updateMutation(custPending.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    const custChained = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 15,
+      op: { op: "object.patch", entityType: "custom:note", entityId: custInFlightId, expectedVersion: 1, patch: { summary: "Chained" } },
+    });
+    expect(custChained.derivedFromMutationId).toBe(custPending.mutationId);
+    expect(custChained.dependsOn).toContain(custPending.mutationId);
   });
 });

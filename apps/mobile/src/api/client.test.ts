@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
@@ -11,7 +11,7 @@ import {
 } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { SyncEngineOperationError, type DeadLetterRecord } from "@inkade/sync-engine";
-import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
+import { ensureSqliteSyncSchema, SqliteOutboxStore } from "@inkade/sync-engine/sqlite-adapter";
 import {
   createExpoSqliteExecutor,
   createMobileSharedSyncStores,
@@ -25,6 +25,7 @@ import { ensureRnModuleMocks, resetMockSqliteDbs } from "../test-utils/rn-module
 let discardMobileDeadLetterMutation: typeof import("./client.ts").discardMobileDeadLetterMutation;
 let getActiveMobileSyncStores: typeof import("./client.ts").getActiveMobileSyncStores;
 let previewMobileDeadLetterDiscard: typeof import("./client.ts").previewMobileDeadLetterDiscard;
+let refreshPendingMutationCount: typeof import("./client.ts").refreshPendingMutationCount;
 let retryMobileDeadLetterMutation: typeof import("./client.ts").retryMobileDeadLetterMutation;
 let disposeMobileSyncSession: typeof import("./mobile-sync-runtime.ts").disposeMobileSyncSession;
 
@@ -140,6 +141,7 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
     discardMobileDeadLetterMutation = clientMod.discardMobileDeadLetterMutation;
     getActiveMobileSyncStores = clientMod.getActiveMobileSyncStores;
     previewMobileDeadLetterDiscard = clientMod.previewMobileDeadLetterDiscard;
+    refreshPendingMutationCount = clientMod.refreshPendingMutationCount;
     retryMobileDeadLetterMutation = clientMod.retryMobileDeadLetterMutation;
     disposeMobileSyncSession = (await import("./mobile-sync-runtime.ts")).disposeMobileSyncSession;
   });
@@ -424,5 +426,112 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
         expectedAffectedIds: preview!.affectedMutationIds,
       }),
     ).toBe(true);
+  });
+
+  test("refreshPendingMutationCount clears default single-flight slot after resolve so subsequent refreshes observe updates", async () => {
+    globalThis.fetch = mockPullFetch;
+
+    useAppStore.getState().setIsOnline(false);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://pending-refresh.inkade.test",
+      authMode: "token",
+      token: "tok_pending_refresh",
+      whoami: makeWhoami({ serverInstanceId: "srv_pending_refresh" }),
+    });
+
+    const stores = await getActiveMobileSyncStores();
+    await stores.outboxStore.enqueue({
+      mutationId: "m_pr_1",
+      clientId: "cli_pr",
+      clientSeq: 1,
+      partitionKey: "doc:doc_pr_1",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_pr_1"),
+        patch: { title: "First" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    expect(await refreshPendingMutationCount()).toBe(1);
+    expect(useAppStore.getState().pendingMutationCount).toBe(1);
+    expect(useAppStore.getState().deadLetterMutationCount).toBe(0);
+
+    await stores.outboxStore.enqueue({
+      mutationId: "m_pr_2",
+      clientId: "cli_pr",
+      clientSeq: 2,
+      partitionKey: "doc:doc_pr_2",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_pr_2"),
+        patch: { title: "Second" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:01:00.000Z",
+      updatedAt: "2026-12-10T00:01:00.000Z",
+    });
+    await stores.outboxStore.putDeadLetter(makeDeadLetter("dl_pr_1"));
+
+    expect(await refreshPendingMutationCount()).toBe(2);
+    expect(useAppStore.getState().pendingMutationCount).toBe(2);
+    expect(useAppStore.getState().deadLetterMutationCount).toBe(1);
+  });
+
+  test("refreshPendingMutationCount clears default single-flight slot after rejection so retry recovers", async () => {
+    globalThis.fetch = mockPullFetch;
+
+    useAppStore.getState().setIsOnline(false);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://pending-retry.inkade.test",
+      authMode: "token",
+      token: "tok_pending_retry",
+      whoami: makeWhoami({ serverInstanceId: "srv_pending_retry" }),
+    });
+
+    const stores = await getActiveMobileSyncStores();
+    await stores.outboxStore.enqueue({
+      mutationId: "m_pr_recover",
+      clientId: "cli_pr",
+      clientSeq: 1,
+      partitionKey: "doc:doc_pr_recover",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_pr_recover"),
+        patch: { title: "Recover" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    const listSpy = spyOn(SqliteOutboxStore.prototype, "listMutations").mockRejectedValueOnce(
+      new Error("transient sqlite busy"),
+    );
+
+    try {
+      const firstErr = await refreshPendingMutationCount().catch((err: unknown) => err);
+      expect(firstErr).toBeInstanceOf(Error);
+      expect((firstErr as Error).message).toBe("transient sqlite busy");
+
+      expect(await refreshPendingMutationCount()).toBe(1);
+      expect(useAppStore.getState().pendingMutationCount).toBe(1);
+    } finally {
+      listSpy.mockRestore();
+    }
   });
 });

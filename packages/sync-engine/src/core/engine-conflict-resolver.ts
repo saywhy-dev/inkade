@@ -83,9 +83,49 @@ function withRebasedOutlineBaselines(
   };
 }
 
+function hasOtherConflictOrDeadLetterBlocker(
+  candidate: OutboxMutationRecord,
+  all: readonly OutboxMutationRecord[],
+  deadLetters: readonly { readonly mutationId: string; readonly groupId?: string | null | undefined }[],
+  resolvedIds: ReadonlySet<string>,
+): boolean {
+  const groupId = candidate.groupId;
+  if (groupId) {
+    if (deadLetters.some((dl) => dl.groupId === groupId)) return true;
+    if (
+      all.some(
+        (m) =>
+          !resolvedIds.has(m.mutationId) &&
+          m.status === "conflict" &&
+          m.groupId === groupId,
+      )
+    ) {
+      return true;
+    }
+  }
+  const byId = new Map(all.map((m) => [m.mutationId, m]));
+  const deadIds = new Set(deadLetters.map((dl) => dl.mutationId));
+  const visited = new Set<string>([candidate.mutationId]);
+  const queue = [...candidate.dependsOn];
+  if (candidate.derivedFromMutationId) queue.push(candidate.derivedFromMutationId);
+  while (queue.length > 0) {
+    const depId = queue.pop();
+    if (!depId || visited.has(depId) || resolvedIds.has(depId)) continue;
+    visited.add(depId);
+    if (deadIds.has(depId)) return true;
+    const dep = byId.get(depId);
+    if (!dep) continue;
+    if (dep.status === "conflict" || dep.status === "blocked_by_dependency") return true;
+    for (const parentId of dep.dependsOn) queue.push(parentId);
+    if (dep.derivedFromMutationId) queue.push(dep.derivedFromMutationId);
+  }
+  return false;
+}
+
 async function replaceConflictWithPendingMutation(
   tx: OutboxTxContext,
   all: readonly OutboxMutationRecord[],
+  deadLetters: readonly { readonly mutationId: string; readonly groupId?: string | null | undefined }[],
   target: OutboxMutationRecord,
   followup: OutboxMutationRecord | undefined,
   nextOp: SyncMutationOp,
@@ -109,14 +149,18 @@ async function replaceConflictWithPendingMutation(
     lastErrorMessage: null,
     updatedAt: nowIso,
   });
+  const resolvedIds = new Set<string>([target.mutationId]);
+  if (followup) resolvedIds.add(followup.mutationId);
   for (const other of all) {
+    if (resolvedIds.has(other.mutationId)) continue;
     const referencesTargetDep = other.dependsOn.includes(target.mutationId);
     const derivedFromTarget = other.derivedFromMutationId === target.mutationId;
-    if (
-      other.mutationId === target.mutationId ||
-      other.mutationId === followup?.mutationId ||
-      (!referencesTargetDep && !derivedFromTarget)
-    ) {
+    const releaseConflictBlock =
+      other.status === "blocked_by_dependency" &&
+      other.lastErrorCode === "DEPENDENCY_CONFLICT" &&
+      Boolean(target.groupId && other.groupId === target.groupId) &&
+      !hasOtherConflictOrDeadLetterBlocker(other, all, deadLetters, resolvedIds);
+    if (!referencesTargetDep && !derivedFromTarget && !releaseConflictBlock) {
       continue;
     }
     await tx.putMutation({
@@ -125,6 +169,13 @@ async function replaceConflictWithPendingMutation(
         ? other.dependsOn.map((dep) => (dep === target.mutationId ? freshMutationId : dep))
         : other.dependsOn,
       ...(derivedFromTarget ? { derivedFromMutationId: freshMutationId } : {}),
+      ...(releaseConflictBlock
+        ? {
+            status: "pending" as const,
+            lastErrorCode: null,
+            lastErrorMessage: null,
+          }
+        : {}),
       updatedAt: nowIso,
     });
   }
@@ -136,6 +187,7 @@ export async function resolveConflictKeepLocal(
 ): Promise<void> {
   const resolved = await ctx.serializeOutboxOp(async () => {
     const nowIso = ctx.nowIso();
+    const deadLetters = await ctx.outboxStore.listDeadLetters();
     return ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const target = all.find((m) => m.mutationId === mutationId);
@@ -183,7 +235,7 @@ export async function resolveConflictKeepLocal(
         };
       }
 
-      await replaceConflictWithPendingMutation(tx, all, target, followup, nextOp, nowIso);
+      await replaceConflictWithPendingMutation(tx, all, deadLetters, target, followup, nextOp, nowIso);
       return detail;
     });
   });
@@ -465,6 +517,7 @@ export async function resolveConflictManualMerge(
 ): Promise<void> {
   const resolved = await ctx.serializeOutboxOp(async () => {
     const nowIso = ctx.nowIso();
+    const deadLetters = await ctx.outboxStore.listDeadLetters();
     const detail = await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const target = all.find((m) => m.mutationId === mutationId);
@@ -514,7 +567,7 @@ export async function resolveConflictManualMerge(
         };
       }
 
-      await replaceConflictWithPendingMutation(tx, all, target, followup, nextOp, nowIso);
+      await replaceConflictWithPendingMutation(tx, all, deadLetters, target, followup, nextOp, nowIso);
       return conflictDetail;
     });
     return { detail, nowIso };

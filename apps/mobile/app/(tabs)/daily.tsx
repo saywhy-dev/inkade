@@ -114,6 +114,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         subtitle={state.isViewingToday ? state.formattedDateLabel : state.selectedDate}
         syncStatus={state.syncStatus}
         actions={headerActions}
+        testID="daily-header"
       />
       <DailySevenDayStrip
         stripDays={state.stripDays}

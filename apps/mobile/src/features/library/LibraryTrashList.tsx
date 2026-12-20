@@ -64,6 +64,46 @@ function toMobileTrashDeleteTarget(
   };
 }
 
+async function runHardDeleteLocalCleanup(params: {
+  readonly documentId: DocumentId;
+  readonly replicaStore: {
+    deleteByRoot(entityType: "document", id: DocumentId): Promise<unknown>;
+  } | null | undefined;
+  readonly refetchTrash: () => Promise<unknown>;
+}): Promise<unknown> {
+  const errors: unknown[] = [];
+  if (params.replicaStore) {
+    try {
+      await params.replicaStore.deleteByRoot("document", params.documentId);
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+  try {
+    const stores = await getActiveMobileSyncStores();
+    if (stores.replicaStore !== params.replicaStore) {
+      try {
+        await stores.replicaStore.deleteByRoot("document", params.documentId);
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+    try {
+      await stores.searchIndex.removeDocuments([params.documentId]);
+    } catch (err) {
+      errors.push(err);
+    }
+  } catch (err) {
+    errors.push(err);
+  }
+  try {
+    await params.refetchTrash();
+  } catch (err) {
+    errors.push(err);
+  }
+  return errors.length > 0 ? errors[0] : null;
+}
+
 interface TrashDocumentRowProps {
   readonly doc: DocumentSummary;
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
@@ -210,11 +250,28 @@ function useTrashRestoreUndo(options: {
   }, []);
 
   const syncAndRefetchTrash = useCallback(async () => {
+    const errors: unknown[] = [];
     if (isOnline && syncCtx?.engine) {
-      await syncCtx.engine.syncNow().catch(() => undefined);
+      try {
+        await syncCtx.engine.syncNow();
+      } catch (err) {
+        errors.push(err);
+      }
     }
-    await refetchTrash().catch(() => undefined);
-  }, [isOnline, refetchTrash, syncCtx?.engine]);
+    try {
+      await refetchTrash();
+    } catch (err) {
+      errors.push(err);
+    }
+    if (errors.length > 0 && mountedRef.current) {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({
+        message: formatErrorMessage(errors[0], t, "trash.restoreFailed"),
+        tone: "error",
+        haptic: "none",
+      });
+    }
+  }, [hapticsEnabled, isOnline, refetchTrash, showToast, syncCtx?.engine, t]);
 
   const restoreDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
@@ -437,18 +494,18 @@ export function LibraryTrashList({
       });
       updateInfiniteTrashedDocumentsCache(queryClient, target.doc, "remove");
       queryClient.removeQueries({ queryKey: inkadeQueryKeys.document(target.doc.id) });
-      if (syncCtx?.replicaStore) {
-        await syncCtx.replicaStore.deleteByRoot("document", target.doc.id).catch(() => undefined);
+      const cleanupError = await runHardDeleteLocalCleanup({
+        documentId: target.doc.id,
+        replicaStore: syncCtx?.replicaStore,
+        refetchTrash: trashQuery.refetch,
+      });
+      if (cleanupError !== null) {
+        const msg = formatErrorMessage(cleanupError, t, "trash.hardDeleteFailed");
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        setHardDeleteError(msg);
+        showToast({ message: msg, tone: "error", haptic: "none" });
+        return;
       }
-      await getActiveMobileSyncStores()
-        .then(async (stores) => {
-          if (stores.replicaStore !== syncCtx?.replicaStore) {
-            await stores.replicaStore.deleteByRoot("document", target.doc.id).catch(() => undefined);
-          }
-          await stores.searchIndex.removeDocuments([target.doc.id]).catch(() => undefined);
-        })
-        .catch(() => undefined);
-      await trashQuery.refetch().catch(() => undefined);
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("trash.hardDeletedToast"), tone: "success", haptic: "none" });
       setHardDeleteError(null);

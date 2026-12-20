@@ -27,6 +27,7 @@ import {
   createInitialMeta,
   getSyncOpEntityId,
 } from "./engine-helpers.ts";
+import { shouldApplyIncomingReplicaEntity } from "./replica-consistency.ts";
 import type {
   ConfirmedBaselineSlot,
   EngineRuntimeContext,
@@ -627,6 +628,23 @@ export function replayOutboxOpsOnBaseline(
   return current;
 }
 
+function isStaleBaselineReplacement(
+  existing: StoredSyncEntity | null,
+  next: StoredSyncEntity,
+): boolean {
+  if (existing === null) return false;
+  if (
+    next.syncSeq === 0 &&
+    existing.syncSeq > 0 &&
+    next.version !== null &&
+    existing.version !== null &&
+    next.version < existing.version
+  ) {
+    return true;
+  }
+  return !shouldApplyIncomingReplicaEntity(existing, next);
+}
+
 async function replaceSingleReplicaEntityWithoutCascade(
   replicaStore: LocalReplicaStore,
   existing: StoredSyncEntity | null,
@@ -641,13 +659,11 @@ async function replaceSingleReplicaEntityWithoutCascade(
     }
     return [];
   }
-  const first = await replicaStore.applyEntriesMonotonic([{ ...next, syncSeq: 0 }]);
-  let applied: readonly EntityRef[] = first.appliedEntities;
-  if (next.syncSeq > 0 && (existing === null || next.syncSeq >= existing.syncSeq)) {
-    const second = await replicaStore.applyEntriesMonotonic([next]);
-    if (second.appliedEntities.length > 0) applied = second.appliedEntities;
+  if (isStaleBaselineReplacement(existing, next)) {
+    return [];
   }
-  return applied;
+  const applied = await replicaStore.applyEntriesMonotonic([next]);
+  return applied.appliedEntities;
 }
 
 function indexOutboxByEntityKey(mutations: readonly OutboxMutationRecord[]) {
@@ -713,8 +729,15 @@ export async function reconcileEntityProjectionsFromBaselines(
   const writeStore = ctx.rawReplicaStore ?? ctx.replicaStore;
 
   for (const [key, ref] of uniqueTargets) {
+    const existing = await ctx.replicaStore.getEntity(ref.entityType, ref.entityId);
     const update = options.baselineUpdates?.get(key);
-    if (update !== undefined) {
+    const prevBaseline = baselines[key];
+    const isStaleUpdate =
+      update?.kind === "present" &&
+      (isStaleBaselineReplacement(existing, update.entity) ||
+        (prevBaseline?.kind === "present" &&
+          isStaleBaselineReplacement(prevBaseline.entity, update.entity)));
+    if (update !== undefined && !isStaleUpdate) {
       baselines[key] = update;
       metaChanged = true;
     }
@@ -738,7 +761,6 @@ export async function reconcileEntityProjectionsFromBaselines(
       activeRefs ? activeRefs.map((m) => m.op) : [],
       options.nowIso,
     );
-    const existing = await ctx.replicaStore.getEntity(ref.entityType, ref.entityId);
     const applied = await replaceSingleReplicaEntityWithoutCascade(
       projected === null ? ctx.replicaStore : writeStore,
       existing,
@@ -748,7 +770,7 @@ export async function reconcileEntityProjectionsFromBaselines(
       replacedRefs.push(...applied);
       replacedKeys.push(key);
     }
-    if (ref.entityType === "document") {
+    if (ref.entityType === "document" && (projected === null || applied.length > 0)) {
       const docInput = projected && isPlainRecord(projected.data) ? buildSearchDocInputFromRecord(projected.data) : null;
       if (docInput) searchUpsertDocs.push(docInput);
       else searchDeleteDocIds.push(asDocumentId(ref.entityId));

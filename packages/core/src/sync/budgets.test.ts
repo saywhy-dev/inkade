@@ -283,13 +283,14 @@ describe("sync budgets & wire projection (core SSOT)", () => {
       ...Array.from({ length: 5 }, () => ({ sha256: "d".repeat(64), byteLength: fourMiB, groupId: "grp_b" })),
     ];
     expect(evaluateStagedUploadBudget({ items: twoLegalGroups, isAtomicGroup: false }).ok).toBe(true);
+    expect(evaluateStagedUploadBudget({ items: twoLegalGroups, isAtomicGroup: true }).ok).toBe(true);
     expect(
       evaluateStagedUploadBudget({
         items: [
           ...twoLegalGroups,
           ...Array.from({ length: 4 }, () => ({ sha256: "c".repeat(64), byteLength: fourMiB, groupId: "grp_a" })),
         ],
-        isAtomicGroup: false,
+        isAtomicGroup: true,
       }),
     ).toMatchObject({ ok: false, reason: "group_expanded_bytes_exceeded" });
   });

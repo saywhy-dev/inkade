@@ -929,4 +929,203 @@ describe("engine-baselines unit boundaries", () => {
       await engine.stop();
     }
   });
+
+  test("stale baseline never overwrites newer replica and non-zero syncSeq writes exactly once", async () => {
+    const replica = new MemoryReplicaStore("ns_bl_monotonic");
+    const outbox = new MemoryOutboxStore("ns_bl_monotonic");
+    const deltas: SyncReplicaDeltaEvent[] = [];
+    const ctx = createEngineContext(
+      {
+        namespace: "ns_bl_monotonic",
+        replicaStore: replica,
+        outboxStore: outbox,
+        transport: makeTransport(() => Promise.reject(new Error("unused"))),
+      },
+      new EngineTimerController(),
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => Promise.resolve(),
+        getLocalDraftCompatibilityInfos: () => [],
+        onReplicaDelta: (d) => deltas.push(d),
+      },
+    );
+
+    const newerDoc = makeDocEntity(DOC_ID, 10, 2, { title: "Newer Server V2" });
+    await replica.applyEntriesMonotonic([newerDoc], [], { ...createInitialMeta(), lastSeq: 10 });
+
+    let applyCalls = 0;
+    const origApply = replica.applyEntriesMonotonic.bind(replica);
+    replica.applyEntriesMonotonic = async (entries, deletes, meta) => {
+      applyCalls += 1;
+      return origApply(entries, deletes, meta);
+    };
+
+    // Stale lower syncSeq + lower version -> 0 writes, replica & search untouched
+    const staleLower = await reconcileEntityProjectionsFromBaselines(
+      ctx,
+      [{ entityType: "document", entityId: DOC_ID }],
+      {
+        nowIso: LATER_ISO,
+        baselineUpdates: new Map([
+          [`document:${DOC_ID}`, { kind: "present", entity: makeDocEntity(DOC_ID, 5, 1, { title: "Stale V1" }) }],
+        ]),
+      },
+    );
+    expect(applyCalls).toBe(0);
+    expect(staleLower.searchUpsertDocs).toEqual([]);
+    expect(deltas).toEqual([]);
+    expect((await replica.getEntity<Record<string, unknown>>("document", DOC_ID))?.data.title).toBe("Newer Server V2");
+    expect(readConfirmedBaselines(await replica.getMeta())[`document:${DOC_ID}`]).toBeUndefined();
+
+    // Stale lower syncSeq at same version -> 0 writes
+    await reconcileEntityProjectionsFromBaselines(
+      ctx,
+      [{ entityType: "document", entityId: DOC_ID }],
+      {
+        nowIso: LATER_ISO,
+        baselineUpdates: new Map([
+          [`document:${DOC_ID}`, { kind: "present", entity: makeDocEntity(DOC_ID, 6, 2, { title: "Stale Same V2" }) }],
+        ]),
+      },
+    );
+    expect(applyCalls).toBe(0);
+    expect((await replica.getEntity<Record<string, unknown>>("document", DOC_ID))?.data.title).toBe("Newer Server V2");
+
+    // Stale syncSeq=0 with lower version -> 0 writes
+    await reconcileEntityProjectionsFromBaselines(
+      ctx,
+      [{ entityType: "document", entityId: DOC_ID }],
+      {
+        nowIso: LATER_ISO,
+        baselineUpdates: new Map([
+          [`document:${DOC_ID}`, { kind: "present", entity: makeDocEntity(DOC_ID, 0, 1, { title: "Stale Zero V1" }) }],
+        ]),
+      },
+    );
+    expect(applyCalls).toBe(0);
+    expect((await replica.getEntity<Record<string, unknown>>("document", DOC_ID))?.data.title).toBe("Newer Server V2");
+
+    // Newer non-zero syncSeq -> EXACTLY 1 write call (not double-write!)
+    const freshV3 = makeDocEntity(DOC_ID, 12, 3, { title: "Fresh V3" });
+    await reconcileEntityProjectionsFromBaselines(
+      ctx,
+      [{ entityType: "document", entityId: DOC_ID }],
+      {
+        nowIso: LATER_ISO,
+        baselineUpdates: new Map([[`document:${DOC_ID}`, { kind: "present", entity: freshV3 }]]),
+      },
+    );
+    expect(applyCalls).toBe(1);
+    expect((await replica.getEntity<Record<string, unknown>>("document", DOC_ID))?.data.title).toBe("Fresh V3");
+    expect((await replica.getEntity<Record<string, unknown>>("document", DOC_ID))?.syncSeq).toBe(12);
+
+    // Same seq & version authoritative rollback (e.g. optimistic edit discarded) -> EXACTLY 1 write call
+    await origApply([makeDocEntity(DOC_ID, 12, 3, { title: "Optimistic Local V3" })]);
+    applyCalls = 0;
+    await reconcileEntityProjectionsFromBaselines(
+      ctx,
+      [{ entityType: "document", entityId: DOC_ID }],
+      {
+        nowIso: LATER_ISO,
+        baselineUpdates: new Map([[`document:${DOC_ID}`, { kind: "present", entity: freshV3 }]]),
+      },
+    );
+    expect(applyCalls).toBe(1);
+    expect((await replica.getEntity<Record<string, unknown>>("document", DOC_ID))?.data.title).toBe("Fresh V3");
+    replica.applyEntriesMonotonic = origApply;
+  });
+
+  test("resolveConflictAcceptServer with stale conflict snapshot does not roll back a newer pulled replica", async () => {
+    const replica = new MemoryReplicaStore("ns_bl_accept_stale");
+    const outbox = new MemoryOutboxStore("ns_bl_accept_stale");
+    const pulledDoc = makeDocEntity(DOC_ID, 15, 3, { title: "Pulled V3", contentMarkdown: "v3 body" });
+    const spcB = computeSyncEntityChecksum(SPC_ID, 1);
+    const docB = computeSyncEntityChecksum(DOC_ID, 15);
+    await replica.applyEntriesMonotonic(
+      [
+        {
+          key: `space:${SPC_ID}`,
+          entityType: "space",
+          entityId: SPC_ID,
+          spaceId: SPC_ID,
+          scopeRootType: "space",
+          scopeRootId: SPC_ID,
+          syncSeq: 1,
+          version: null,
+          updatedAt: NOW_ISO,
+          data: { id: SPC_ID, name: "Main", slug: "main" },
+        },
+        pulledDoc,
+      ],
+      [],
+      { ...createInitialMeta(), lastSeq: 15, syncEpoch: "ep_bl", bootstrapComplete: true, bootstrapPhase: "ready", lastChecksumAt: Date.now() },
+    );
+    await outbox.runAtomicOutboxTx(async (tx) => {
+      await tx.putMutation({
+        mutationId: "mut_stale_conflict",
+        clientId: "cli_1",
+        clientSeq: 1,
+        partitionKey: `doc:${DOC_ID}`,
+        dependsOn: [],
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: DOC_ID,
+          expectedVersion: 1,
+          patch: { title: "Old Local" },
+        },
+        status: "conflict",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: NOW_ISO,
+        updatedAt: NOW_ISO,
+        conflictDetail: {
+          entityId: DOC_ID,
+          reason: "metadata_version_conflict",
+          baseVersion: 1,
+          serverVersion: 2,
+          serverSyncSeq: 8,
+          serverEntity: makeDocEntity(DOC_ID, 8, 2, { title: "Stale Conflict V2", contentMarkdown: "v2 body" }).data,
+          localContentMarkdown: "local body",
+          serverContentMarkdown: "v2 body",
+          detectedAt: NOW_ISO,
+        },
+      });
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_bl_accept_stale",
+      replicaStore: replica,
+      outboxStore: outbox,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      checksumCooldownMs: 3600_000,
+      transport: {
+        ...makeTransport(() => Promise.reject(new Error("unused"))),
+        checksums: () =>
+          Promise.resolve({
+            syncEpoch: "ep_bl",
+            serverCurrentSeq: 15,
+            stale: false,
+            buckets: [
+              { entityType: "space" as const, bucket: spcB.bucket, count: 1, hashHiSum: spcB.hashHi, hashLoSum: spcB.hashLo },
+              { entityType: "document" as const, bucket: docB.bucket, count: 1, hashHiSum: docB.hashHi, hashLoSum: docB.hashLo },
+            ],
+          }),
+      },
+    });
+    await engine.start();
+    try {
+      await engine.resolveConflictAcceptServer("mut_stale_conflict");
+      const current = await replica.getEntity<Record<string, unknown>>("document", DOC_ID);
+      expect(current?.version).toBe(3);
+      expect(current?.syncSeq).toBe(15);
+      expect(current?.data.title).toBe("Pulled V3");
+    } finally {
+      await engine.stop();
+    }
+  });
 });

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { asSpaceId, type PdfAnnotation } from "@inkade/core";
+import { asApiTokenId, asSpaceId, type PdfAnnotation } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import type { Principal } from "../../types.ts";
 import {
   buildMinimalPdfBytes,
   cleanupAllTestServers,
@@ -357,5 +358,134 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
       nodeBindings[0]!.attachmentId,
     );
     expect(importedNodeAttachment.bytes).toEqual(nodeAttachmentBytes);
+  });
+
+  test("exportWorkspaceZip scopes _inkade/warnings.json counts to restricted token permissions without leaking unauthorized entities", async () => {
+    const app = await createTestApp({
+      prefix: "inkade-export-warn-scope-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const { services } = app.instance;
+    const researchDoc = await services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Research Doc",
+      contentMarkdown: "research body",
+      tags: ["public"],
+    });
+    const inboxDoc = await services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "Inbox Doc",
+      contentMarkdown: "inbox body",
+    });
+
+    await services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Research Public Task",
+      tags: ["public"],
+    });
+    await services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Research Private Task",
+    });
+    await services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "Inbox Secret Task",
+    });
+    await services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Research Project",
+      keyPrefix: "RSP",
+    });
+    await services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      name: "Inbox Project",
+      keyPrefix: "INP",
+    });
+    await services.entityComment.createComment(owner, {
+      targetType: "document",
+      targetId: researchDoc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Research comment",
+    });
+    await services.entityComment.createComment(owner, {
+      targetType: "document",
+      targetId: inboxDoc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Inbox comment",
+    });
+    await services.savedView.createView(owner, {
+      name: "Workspace Saved View",
+      displayMode: "table",
+      filter: {},
+    });
+
+    // Space-scoped token sees only research task/project/comment counts and NEVER saved view count
+    const spaceToken: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_warn_space"),
+      tokenName: "space-reader",
+      workspaceId: owner.workspaceId,
+      actorType: "agent",
+      actorId: asApiTokenId("tok_warn_space"),
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    };
+    const spaceExport = await services.export.exportWorkspaceZip(spaceToken);
+    expect(spaceExport.warnings).toContain(
+      "Workspace ZIP export does not include 2 built-in task(s); use the SQLite database backup for full disaster recovery.",
+    );
+    expect(spaceExport.warnings).toContain(
+      "Workspace ZIP export does not include 1 built-in project(s); use the SQLite database backup for full disaster recovery.",
+    );
+    expect(spaceExport.warnings).toContain(
+      "Workspace ZIP export does not include 1 built-in comment(s); use the SQLite database backup for full disaster recovery.",
+    );
+    expect(spaceExport.warnings.some((w) => w.includes("saved view"))).toBe(false);
+
+    // Document-only token sees zero built-in warnings and omits _inkade/warnings.json
+    const docOnlyToken: Principal = {
+      ...spaceToken,
+      tokenId: asApiTokenId("tok_warn_doc"),
+      actorId: asApiTokenId("tok_warn_doc"),
+      scope: {
+        permission: "read",
+        spaceIds: "*",
+        allowedEntityTypes: ["document"],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    };
+    const docOnlyExport = await services.export.exportWorkspaceZip(docOnlyToken);
+    expect(docOnlyExport.warnings).toEqual([]);
+    expect(unzipSync(docOnlyExport.bytes)["_inkade/warnings.json"]).toBeUndefined();
+
+    // Tag-restricted token counts only matching tagged task/comment in research (not untagged task/comment)
+    const tagToken: Principal = {
+      ...spaceToken,
+      tokenId: asApiTokenId("tok_warn_tag"),
+      actorId: asApiTokenId("tok_warn_tag"),
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        tagAllowlist: ["public"],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    };
+    const tagExport = await services.export.exportWorkspaceZip(tagToken);
+    expect(tagExport.warnings).toContain(
+      "Workspace ZIP export does not include 1 built-in task(s); use the SQLite database backup for full disaster recovery.",
+    );
+    expect(tagExport.warnings).toContain(
+      "Workspace ZIP export does not include 1 built-in comment(s); use the SQLite database backup for full disaster recovery.",
+    );
+    expect(tagExport.warnings.some((w) => w.includes("saved view"))).toBe(false);
   });
 });

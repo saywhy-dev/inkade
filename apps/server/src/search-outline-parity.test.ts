@@ -328,4 +328,38 @@ describe("R7 outline 5-state Server SQL vs SQLite Replica search parity", () => 
     expect(tailJson.hits[0]!.snippet).toContain("tailneedle16");
     expect(Math.max(...healthLatencies)).toBeLessThan(150);
   }, 20_000);
+
+  test("Server SQL and SQLite Replica match on camelCase/snake_case identifier queries (useSyncEngine_v3)", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-fts-ident-parity-" });
+    const replicaDb = new Database(":memory:");
+    const { engine, searchIndex } = makeReplicaHarness(replicaDb, baseUrl);
+    try {
+      await engine.start();
+      const doc = await instance.kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Identifier Parity Guide",
+        contentMarkdown: "Hooks expose useSyncEngine_v3 for local-first reconciliation.",
+      });
+      await engine.syncNow();
+
+      for (const query of ["sync", "sync_engine", "useSyncEngine_v3"]) {
+        const serverIds = [
+          ...new Set(
+            (await instance.kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, query)).map(
+              (h) => h.documentId,
+            ),
+          ),
+        ].sort();
+        const replicaIds = [
+          ...new Set((await searchIndex.searchEnriched(query)).map((h) => h.id)),
+        ].sort();
+        expect(serverIds).toEqual([doc.id]);
+        expect(replicaIds).toEqual([doc.id]);
+      }
+    } finally {
+      await engine.stop();
+      replicaDb.close();
+    }
+  });
 });

@@ -323,6 +323,8 @@ async function settleOneEntryInCachedTx(args: {
   readonly cachedTx: ReturnType<typeof createCachedOutboxTx>;
   readonly entry: SettlePushBatchEntry;
   readonly cascadeBlockedInBatch: Set<string>;
+  readonly conflictBlockedByGroup: Map<string, string>;
+  readonly rebasedGroups: Set<string>;
   readonly nowIso: string;
 }): Promise<{
   readonly editorRebase?: ActiveEditorRebaseEvent | undefined;
@@ -331,7 +333,14 @@ async function settleOneEntryInCachedTx(args: {
   readonly rejectedDidRebase: boolean;
   readonly cascadeBlockedWithoutSettle: boolean;
 }> {
-  const { cachedTx, entry, cascadeBlockedInBatch, nowIso } = args;
+  const {
+    cachedTx,
+    entry,
+    cascadeBlockedInBatch,
+    conflictBlockedByGroup,
+    rebasedGroups,
+    nowIso,
+  } = args;
   const liveMutation = cachedTx.getMutationById(entry.mutation.mutationId) ?? entry.mutation;
   if (
     cascadeBlockedInBatch.has(entry.mutation.mutationId) &&
@@ -345,6 +354,37 @@ async function settleOneEntryInCachedTx(args: {
       updatedAt: nowIso,
     });
     return { rejectedDidRebase: false, cascadeBlockedWithoutSettle: true };
+  }
+  const conflictRootId =
+    entry.deferredGroupAborted && liveMutation.groupId
+      ? conflictBlockedByGroup.get(liveMutation.groupId)
+      : undefined;
+  if (conflictRootId !== undefined && entry.result.status === "rejected") {
+    await cachedTx.proxy.putMutation({
+      ...liveMutation,
+      status: "blocked_by_dependency",
+      lastErrorCode: "DEPENDENCY_CONFLICT",
+      lastErrorMessage: `Blocked by conflicting group mutation ${conflictRootId}`,
+      updatedAt: nowIso,
+    });
+    return { rejectedDidRebase: false, cascadeBlockedWithoutSettle: true };
+  }
+  if (
+    entry.deferredGroupAborted &&
+    liveMutation.groupId &&
+    rebasedGroups.has(liveMutation.groupId) &&
+    entry.result.status === "rejected"
+  ) {
+    await cachedTx.proxy.putMutation({
+      ...liveMutation,
+      status: "pending",
+      retryCount: 0,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      nextRetryAt: 0,
+      updatedAt: nowIso,
+    });
+    return { rejectedDidRebase: true, cascadeBlockedWithoutSettle: true };
   }
 
   const all = cachedTx.getAll();
@@ -378,6 +418,9 @@ async function settleOneEntryInCachedTx(args: {
     }
     case "conflict":
       await settleConflictInTx(cachedTx.proxy, all, liveMutation, entry.result, nowIso);
+      if (liveMutation.groupId) {
+        conflictBlockedByGroup.set(liveMutation.groupId, liveMutation.mutationId);
+      }
       return { rejectedDidRebase: false, cascadeBlockedWithoutSettle: false };
     case "rejected": {
       const rejectedOutcome = await settleRejectedInTx(
@@ -389,6 +432,9 @@ async function settleOneEntryInCachedTx(args: {
       );
       for (const blockedId of rejectedOutcome.blockedMutationIds) {
         cascadeBlockedInBatch.add(blockedId);
+      }
+      if (rejectedOutcome.rebased && liveMutation.groupId) {
+        rebasedGroups.add(liveMutation.groupId);
       }
       return {
         blockedMutationIds: rejectedOutcome.blockedMutationIds,
@@ -437,6 +483,8 @@ export async function settlePushBatch(input: {
     readonly cascadeBlockedWithoutSettle: boolean;
   }> = [];
   const cascadeBlockedInBatch = new Set<string>();
+  const conflictBlockedByGroup = new Map<string, string>();
+  const rebasedGroups = new Set<string>();
 
   await outboxStore.runAtomicOutboxTx(async (tx) => {
     const initialAll = await tx.getAllMutations();
@@ -446,6 +494,8 @@ export async function settlePushBatch(input: {
         cachedTx,
         entry,
         cascadeBlockedInBatch,
+        conflictBlockedByGroup,
+        rebasedGroups,
         nowIso,
       });
       txResults.push({ entry, ...settled });

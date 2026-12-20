@@ -87,7 +87,7 @@ function ReadHeaderActionCapsule({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   return (
-    <NativeGlassSurface borderRadius={20} interactive style={styles.readActionCapsule}>
+    <NativeGlassSurface borderRadius={22} interactive style={styles.readActionCapsule}>
       <Pressable
         testID="doc-header-find-btn"
         accessibilityRole="button"
@@ -542,10 +542,10 @@ const styles = StyleSheet.create({
   readSyncDot: { width: 7, height: 7, borderRadius: 3.5 },
   readSyncText: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
   readActionsGroup: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
-  readActionCapsule: { height: 40, flexDirection: "row", alignItems: "center", justifyContent: "center" },
-  readCapsuleIconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  readActionCapsule: { height: 44, flexDirection: "row", alignItems: "center", justifyContent: "center" },
+  readCapsuleIconBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   capsuleDivider: { width: StyleSheet.hairlineWidth, height: 16 },
-  readCapsuleEditBtn: { minWidth: 44, height: 40, paddingHorizontal: 13, alignItems: "center", justifyContent: "center" },
+  readCapsuleEditBtn: { minWidth: 44, height: 44, paddingHorizontal: 13, alignItems: "center", justifyContent: "center" },
   readEditText: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
   quickViewStrip: { borderBottomWidth: StyleSheet.hairlineWidth },
   quickViewHeader: { minHeight: 44, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 7 },
