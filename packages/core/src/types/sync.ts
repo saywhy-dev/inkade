@@ -12,6 +12,10 @@ export * from "./sync-ops.ts";
 
 export const SYNC_MIN_PROTOCOL_VERSION = 3 as const;
 export const SYNC_MAX_PROTOCOL_VERSION = 3 as const;
+/**
+ * Wire-only alias kept until the v4 wire bump; local storage, namespace hashing,
+ * replica metadata defaults, and D5 storage guards MUST use `LOCAL_SYNC_STORAGE_VERSION`.
+ */
 export const SYNC_SCHEMA_VERSION = 3 as const;
 
 export {

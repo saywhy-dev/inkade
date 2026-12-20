@@ -1,4 +1,4 @@
-import { AUDIT_PRINCIPAL_KINDS, SYNC_SCHEMA_VERSION } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, LOCAL_SYNC_STORAGE_VERSION } from "@inkade/core";
 import {
   createSyncRuntimeCoordinator,
   type InvalidationSink,
@@ -161,7 +161,7 @@ function buildSessionEngine(
     leaderElector: new SingleTabLeaderElector(),
     initialOnline: online,
     fallbackPullIntervalMs: 0,
-    namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+    namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     persistedNamespaces: () => loadPersistedNamespaces(stores.namespace),
     ...(deps.editorRebaseBridge ? { editorRebaseBridge: deps.editorRebaseBridge } : {}),
     ...(deps.requestTimeoutMs !== undefined ? { requestTimeoutMs: deps.requestTimeoutMs } : {}),

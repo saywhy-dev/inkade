@@ -5,6 +5,8 @@ import { asDocumentId, asEntityCommentId, asSpaceId, ENTITY_TYPE_MANIFEST_HASH, 
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useLocalFirstCreateDocument, useSyncEngineSelector, useSyncEngineState } from "@inkade/sdk/react";
 import { GlobalStatusBannerHost } from "../shell/GlobalStatusBannerHost.tsx";
+import { resolveBannerContent } from "../shell/banner-content-resolver.tsx";
+import { enUS } from "@inkade/i18n";
 import {
   type AutoMergeReviewRecord,
   type DeadLetterRecord,
@@ -2148,5 +2150,68 @@ describe("Wave 3C Sync UI Components", () => {
     await waitForCondition(() => observedOnline === false, { label: "online switched false" });
     expect(counts.onlineSelector).toBe(baseOnline + 1);
     expect(counts.actions - baseActions).toBe(0);
+  });
+
+  it("F4: distinguishes protocol_version_mismatch from workspace_schema_regression in ProtocolMismatchBanner and banner-content-resolver", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+
+    mounted = await renderWithApp(
+      <ProtocolMismatchBanner blocked blockedReason="protocol_version_mismatch" />,
+      { container },
+    );
+    await flushUi(2);
+    expect(container.textContent).toContain(enUS.sync.protocolReasonVersionMismatch);
+    expect(container.textContent).not.toContain(enUS.sync.protocolMismatchWorkspaceSchemaDesc);
+
+    await mounted.rerender(
+      <ProtocolMismatchBanner blocked blockedReason="workspace_schema_regression" />,
+    );
+    await flushUi(2);
+    expect(container.textContent).toContain(enUS.sync.protocolMismatchWorkspaceSchemaDesc);
+    expect(container.textContent).not.toContain(enUS.sync.protocolReasonUnknown);
+
+    const t = ((key: string) => {
+      if (key === "sync.protocolMismatchTitle") return enUS.sync.protocolMismatchTitle;
+      if (key === "sync.protocolReasonVersionMismatch") return enUS.sync.protocolReasonVersionMismatch;
+      if (key === "sync.protocolMismatchWorkspaceSchemaDesc") {
+        return enUS.sync.protocolMismatchWorkspaceSchemaDesc;
+      }
+      if (key === "sync.protocolReasonUnknown") return enUS.sync.protocolReasonUnknown;
+      return key;
+    }) as Parameters<typeof resolveBannerContent>[1]["t"];
+
+    const bannerParams: Parameters<typeof resolveBannerContent>[1] = {
+      t,
+      busy: false,
+      onReloginClick: () => undefined,
+      onDismissPwa: () => undefined,
+      onDismissSafariItp: () => undefined,
+      onIgnoreDomainMigration: () => undefined,
+      onDismissQuota: () => undefined,
+    };
+    const protocolBanner = resolveBannerContent(
+      {
+        kind: "protocol_mismatch",
+        tone: "danger",
+        reason: "protocol_version_mismatch",
+        totalCount: 1,
+      },
+      bannerParams,
+    );
+    expect(protocolBanner.message).toContain(enUS.sync.protocolReasonVersionMismatch);
+    expect(protocolBanner.message).not.toContain(enUS.sync.protocolMismatchWorkspaceSchemaDesc);
+
+    const schemaBanner = resolveBannerContent(
+      {
+        kind: "protocol_mismatch",
+        tone: "danger",
+        reason: "workspace_schema_regression",
+        totalCount: 1,
+      },
+      bannerParams,
+    );
+    expect(schemaBanner.message).toContain(enUS.sync.protocolMismatchWorkspaceSchemaDesc);
+    expect(schemaBanner.message).not.toContain(enUS.sync.protocolReasonUnknown);
   });
 });

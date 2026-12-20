@@ -1,6 +1,7 @@
 import {
   resolveLocalFirstMutationSettlement,
   resolveSyncOpMetadata,
+  sha256Hex,
   SYNC_MUTATION_STATUSES,
   type AppliedMutationObservation,
   type DocumentId,
@@ -789,7 +790,9 @@ export class SyncEngine {
 
   async exportEscapeBundle(): Promise<OutboxEscapeBundle> {
     await this.flushLocalDraftsNow();
-    return this.ctx.outboxStore.exportEscapeBundle();
+    return this.mergePendingLocalDraftsIntoBundle(
+      await this.ctx.outboxStore.exportEscapeBundle(),
+    );
   }
 
   listDiagnostics(): Promise<SyncDiagnosticEntry[]> {
@@ -821,7 +824,9 @@ export class SyncEngine {
   /** Exports escape bundles for the active namespace and any configured persisted namespaces. */
   async exportAllNamespaceEscapeBundles(): Promise<readonly OutboxEscapeBundle[]> {
     await this.flushLocalDraftsNow();
-    const bundles: OutboxEscapeBundle[] = [await this.ctx.outboxStore.exportEscapeBundle()];
+    const bundles: OutboxEscapeBundle[] = [
+      this.mergePendingLocalDraftsIntoBundle(await this.ctx.outboxStore.exportEscapeBundle()),
+    ];
     const seen = new Set<string>([this.ctx.namespace]);
     const configured = this.ctx.persistedNamespaces;
     if (configured) {
@@ -838,6 +843,42 @@ export class SyncEngine {
       }
     }
     return bundles;
+  }
+
+  private mergePendingLocalDraftsIntoBundle(bundle: OutboxEscapeBundle): OutboxEscapeBundle {
+    if (this.pendingLocalDrafts.size === 0) {
+      return bundle;
+    }
+    let nextSeq = bundle.mutations.reduce((max, rec) => Math.max(max, rec.clientSeq), 0) + 1;
+    const draftRecords: OutboxMutationRecord[] = [];
+    for (const draft of this.pendingLocalDrafts.values()) {
+      draftRecords.push({
+        mutationId: `pending_draft:${draft.documentId}`,
+        clientId: this.ctx.clientId,
+        clientSeq: nextSeq,
+        partitionKey: `document:${draft.documentId}`,
+        dependsOn: [],
+        op: {
+          op: "prose.patch",
+          documentId: draft.documentId,
+          baseVersion: draft.baseVersion,
+          baseContentSha256: draft.baseContentSha256 ?? sha256Hex(""),
+          contentMarkdown: draft.contentMarkdown,
+          contentSha256: sha256Hex(draft.contentMarkdown),
+          referencedAttachmentIds: [...draft.referencedAttachmentIds],
+        },
+        status: "pending",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: bundle.exportedAt,
+        updatedAt: bundle.exportedAt,
+      });
+      nextSeq += 1;
+    }
+    return {
+      ...bundle,
+      mutations: [...bundle.mutations, ...draftRecords],
+    };
   }
 
   private assertNotProtocolMismatchBlocked(action: string): void {

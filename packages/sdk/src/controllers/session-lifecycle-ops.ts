@@ -394,11 +394,25 @@ export async function reconcilePersistedFenceOp(params: {
   readonly fenced: boolean;
   readonly generation: number;
   readonly nextPhase?: SessionLifecyclePhase | undefined;
+  readonly sharedWritesBlocked?: boolean | undefined;
   readonly retryRequired?: boolean | undefined;
   readonly lastError?: string | null | undefined;
   readonly fence: PersistedGenerationFence | null;
 }> {
-  const fence = await params.adapter.readPersistedGenerationFence();
+  let fence: PersistedGenerationFence | null;
+  try {
+    fence = await params.adapter.readPersistedGenerationFence();
+  } catch (error) {
+    return {
+      fenced: true,
+      generation: params.currentGeneration,
+      nextPhase: "cleanup_failed",
+      sharedWritesBlocked: true,
+      retryRequired: true,
+      lastError: formatLifecycleError(error),
+      fence: null,
+    };
+  }
   if (!fence) {
     return { fenced: false, generation: params.currentGeneration, fence: null };
   }
@@ -450,14 +464,25 @@ export async function retryPendingRevocationWipeOp(params: {
   const purgeResult = await deleteNamespacesPhysically(params.adapter, targets);
   clearSucceededQuarantines(params.quarantinedNamespaces, targets, purgeResult.failedNamespaces);
 
-  const fence = await params.adapter.readPersistedGenerationFence();
+  let fence: PersistedGenerationFence | null = null;
+  let fenceReadError: string | undefined;
+  try {
+    fence = await params.adapter.readPersistedGenerationFence();
+  } catch (error) {
+    fenceReadError = formatLifecycleError(error);
+  }
   let generation = params.currentGeneration;
   let combinedError = purgeResult.localError;
   let retryRequired = purgeResult.retryRequired;
   let localCleared = purgeResult.localCleared;
   let sharedWritesBlocked = false;
 
-  if (fence) {
+  if (fenceReadError) {
+    sharedWritesBlocked = true;
+    retryRequired = true;
+    localCleared = false;
+    combinedError = [combinedError, fenceReadError].filter(Boolean).join("; ");
+  } else if (fence) {
     generation = Math.max(generation, fence.generation);
     const { localError: _omitPrevError, ...fenceWithoutError } = fence;
     const persistErr = await tryPersistFence(params.adapter, {

@@ -3,8 +3,8 @@ import {
   asSpaceId,
   asWorkspaceId,
   isPlainRecord,
+  LOCAL_SYNC_STORAGE_VERSION,
   markdownToPlainText,
-  SYNC_SCHEMA_VERSION,
 } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 import {
@@ -287,7 +287,7 @@ export function resolveRuntimeNamespace(
       workspaceId: options.workspaceId,
       principalId: options.principalId,
       updatedAt: new Date().toISOString(),
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     };
     try {
       registry.setActiveNamespace(meta);

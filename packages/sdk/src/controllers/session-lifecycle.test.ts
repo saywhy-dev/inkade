@@ -2185,4 +2185,79 @@ describe("SessionLifecycleController — Workspace/Account Switch & D1 Auth Even
     expect(peerB2.getSnapshot().retryRequired).toBe(false);
     expect(peerB2.getSnapshot().lastError).toBeNull();
   });
+
+  test("blockSharedWrites is idempotent per reason, blocks writes/relogin, and fence read failures fail closed", async () => {
+    const h = createPlatformHarness();
+    const ctrl = new SessionLifecycleController({ adapter: h.adapter, initialIdentity: IDENTITY_A });
+    let emits = 0;
+    ctrl.subscribe(() => {
+      emits += 1;
+    });
+
+    ctrl.blockSharedWrites("corrupt fence A");
+    expect(emits).toBe(1);
+    expect(ctrl.getSnapshot().phase).toBe("cleanup_failed");
+    expect(ctrl.getSnapshot().sharedWritesBlocked).toBe(true);
+    expect(ctrl.getSnapshot().retryRequired).toBe(true);
+    expect(ctrl.getSnapshot().lastError).toBe("corrupt fence A");
+    expect(ctrl.canWrite()).toBe(false);
+    expect(() => ctrl.assertWriteAllowed()).toThrow(SharedFenceWriteBlockedError);
+    expect(await ctrl.resumeAfterRelogin()).toBe(false);
+
+    // Repeating with the same reason must not re-emit.
+    ctrl.blockSharedWrites("corrupt fence A");
+    expect(emits).toBe(1);
+
+    // Repeating with a different reason must update lastError and emit.
+    ctrl.blockSharedWrites("corrupt fence B");
+    expect(emits).toBe(2);
+    expect(ctrl.getSnapshot().lastError).toBe("corrupt fence B");
+
+    // Reconcile and retry when readPersistedGenerationFence rejects must fail closed without clearing.
+    const corruptAdapter: PlatformSessionAdapter = {
+      ...h.adapter,
+      readPersistedGenerationFence: () =>
+        Promise.reject(new SharedFenceWriteBlockedError("corrupt persisted fence")),
+    };
+    const ctrl2 = new SessionLifecycleController({
+      adapter: corruptAdapter,
+      initialIdentity: IDENTITY_A,
+    });
+    const rec = await ctrl2.reconcilePersistedFence();
+    expect(rec.fenced).toBe(true);
+    expect(rec.retryPending).toBe(true);
+    expect(rec.fence).toBeNull();
+    expect(ctrl2.getSnapshot().phase).toBe("cleanup_failed");
+    expect(ctrl2.getSnapshot().sharedWritesBlocked).toBe(true);
+    expect(ctrl2.getSnapshot().lastError).toContain("corrupt persisted fence");
+    expect(ctrl2.canWrite()).toBe(false);
+
+    const retry = await ctrl2.retryPendingRevocationWipe();
+    expect(retry.localCleared).toBe(false);
+    expect(retry.retryRequired).toBe(true);
+    expect(retry.localError).toContain("corrupt persisted fence");
+    expect(ctrl2.getSnapshot().phase).toBe("cleanup_failed");
+    expect(ctrl2.getSnapshot().sharedWritesBlocked).toBe(true);
+
+    // Healthy paused_session_expired resumes cleanly; blocking mid-release aborts resume.
+    const ctrlPause = new SessionLifecycleController({ adapter: h.adapter, initialIdentity: IDENTITY_A });
+    await ctrlPause.handleAuthEvent({ kind: "session_expired", status: 401, identity: IDENTITY_A });
+    expect(await ctrlPause.resumeAfterRelogin()).toBe(true);
+    expect(ctrlPause.getSnapshot().phase).toBe("active");
+
+    let ctrlRace: SessionLifecycleController | null = null;
+    ctrlRace = new SessionLifecycleController({
+      adapter: {
+        ...h.adapter,
+        releaseWrites: () => {
+          ctrlRace?.blockSharedWrites("corrupt during release");
+        },
+      },
+      initialIdentity: IDENTITY_A,
+    });
+    await ctrlRace.handleAuthEvent({ kind: "session_expired", status: 401, identity: IDENTITY_A });
+    expect(await ctrlRace.resumeAfterRelogin()).toBe(false);
+    expect(ctrlRace.getSnapshot().phase).toBe("cleanup_failed");
+    expect(ctrlRace.canWrite()).toBe(false);
+  });
 });

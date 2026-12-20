@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
@@ -19,6 +19,7 @@ import {
   type TaskRecord,
 } from "@inkade/core";
 import type { OutboxMutationRecord, SyncTransport } from "../types/index.ts";
+import { AttachmentSyncManager } from "./attachment-gc.ts";
 import { SyncEngine } from "./engine.ts";
 import { getSyncOpEntityId, UnknownSyncEntityTypeError } from "./engine-helpers.ts";
 import { MemoryOutboxStore } from "./memory-outbox-store.ts";
@@ -1055,7 +1056,16 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       });
 
       await engine.syncNow();
-      expect(bootstrapRuns).toBe(4);
+      if (mode === "protocol_downgrade") {
+        // D5: protocol version mismatch fails closed without wiping replica or rebootstrapping.
+        expect(bootstrapRuns).toBe(2);
+        expect(engine.getState().protocolMismatchBlocked).toBe(true);
+        expect(engine.getState().blockedReason).toBe("protocol_version_mismatch");
+        expect(engine.getState().protocolMismatch?.namespaces[0]?.detectedProtocolVersion).toBe(2);
+        expect((await outbox.getMutation(beforeMut.mutationId))?.retryCount).toBe(0);
+      } else {
+        expect(bootstrapRuns).toBe(4);
+      }
       // Bad push MUST revert the mutation back to pending rather than settling & losing it!
       expect((await outbox.getMutation(beforeMut.mutationId))?.status).toBe("pending");
       await engine.stop();
@@ -2292,5 +2302,100 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
 
     expect(engine.getSettledMutationVersion(mergedMutation.mutationId)).toBe(2);
     await engine.stop();
+  });
+
+  test("D5BlockAbortsRemainingCyclePhases: pull and checksum D5 blocks skip orphan blob GC and keep lastError", async () => {
+    for (const blockAt of ["pull", "checksum"] as const) {
+      const replica = new MemoryReplicaStore(`fv-d5-abort-${blockAt}`);
+      const outbox = new MemoryOutboxStore(`fv-d5-abort-${blockAt}`);
+      const docPut = makeDocPut(DOC_E2_KEEP, SPC_A, "Seed", 1);
+      await replica.applyEntriesMonotonic(
+        [
+          {
+            key: `document:${DOC_E2_KEEP}`,
+            entityType: "document",
+            entityId: DOC_E2_KEEP,
+            version: 1,
+            syncSeq: 1,
+            spaceId: SPC_A,
+            scopeRootType: "document",
+            scopeRootId: DOC_E2_KEEP,
+            updatedAt: "2026-12-01T00:00:00.000Z",
+            data: docPut.data,
+          },
+        ],
+        [],
+        {
+          key: "primary",
+          syncEpoch: EPOCH_1,
+          lastSeq: 1,
+          scopeHash: SCOPE_WIDE,
+          bootstrapComplete: true,
+          bootstrapPhase: "ready",
+          bootstrapStartSeq: 1,
+          bootstrapCursor: null,
+          lastChecksumAt: null,
+          lastPullAt: 1000,
+          lastPushAt: 1000,
+          serverInstanceId: "srv_1",
+          protocolVersion: 3,
+          workspaceSchemaVersion: 1,
+        },
+      );
+      const { bucket } = computeSyncEntityChecksum(DOC_E2_KEEP, 1);
+      let checksumCalls = 0;
+      const transport: SyncTransport = {
+        ...createBaseTransport({
+          pull: (req) => {
+            const shouldBlock =
+              (blockAt === "pull" && req.mode === "delta") ||
+              (blockAt === "checksum" && req.bucketFilter !== undefined);
+            return Promise.resolve({
+              protocolVersion: shouldBlock ? 2 : 3,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              syncEpoch: EPOCH_1,
+              serverCurrentSeq: 1,
+              scopeHash: SCOPE_WIDE,
+              entries: [],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: 1,
+              workspaceSchemaVersion: 1,
+              serverInstanceId: "srv_1",
+            });
+          },
+        }),
+        checksums: () => {
+          checksumCalls += 1;
+          return Promise.resolve({
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: 1,
+            stale: false,
+            buckets: [{ entityType: "document", bucket, count: 9, hashHiSum: 1, hashLoSum: 2 }],
+          });
+        },
+      };
+      const engine = new SyncEngine({
+        namespace: replica.namespace,
+        replicaStore: replica,
+        outboxStore: outbox,
+        fallbackPullIntervalMs: 0,
+        checksumCooldownMs: 0,
+        transport,
+      });
+      const gcSpy = spyOn(AttachmentSyncManager.prototype, "runOrphanBlobGc");
+      try {
+        await engine.start();
+        await engine.syncNow();
+        const state = engine.getState();
+        expect(state.protocolMismatchBlocked, blockAt).toBe(true);
+        expect(gcSpy, blockAt).not.toHaveBeenCalled();
+        expect(state.lastError, blockAt).toBeTruthy();
+        expect(checksumCalls, blockAt).toBe(blockAt === "pull" ? 0 : 1);
+      } finally {
+        gcSpy.mockRestore();
+        await engine.stop();
+      }
+    }
   });
 });

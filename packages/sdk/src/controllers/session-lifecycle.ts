@@ -119,6 +119,22 @@ export class SessionLifecycleController {
     this.emit();
   }
 
+  blockSharedWrites(reason: string): void {
+    if (
+      this.sharedWritesBlocked &&
+      this.phase === "cleanup_failed" &&
+      this.retryRequired &&
+      this.lastError === reason
+    ) {
+      return;
+    }
+    this.sharedWritesBlocked = true;
+    this.retryRequired = true;
+    this.phase = "cleanup_failed";
+    this.lastError = reason;
+    this.emit();
+  }
+
   canWrite(expectedGeneration?: number, namespace?: string): boolean {
     if (this.writesFrozen || this.sharedWritesBlocked || this.isTerminalPhase()) return false;
     if (expectedGeneration !== undefined && expectedGeneration !== this.generation) return false;
@@ -150,6 +166,9 @@ export class SessionLifecycleController {
       doesFenceMatch: (fence) => this.doesFenceMatchCurrentIdentity(fence),
     });
     this.generation = reconciled.generation;
+    if (reconciled.sharedWritesBlocked) {
+      this.sharedWritesBlocked = true;
+    }
     if (reconciled.nextPhase !== undefined) {
       this.phase = reconciled.nextPhase;
       this.retryRequired = reconciled.retryRequired ?? false;
@@ -158,7 +177,7 @@ export class SessionLifecycleController {
     if (reconciled.fenced) this.emit();
     return {
       fenced: reconciled.fenced,
-      retryPending: reconciled.fence?.retryPending ?? false,
+      retryPending: reconciled.retryRequired ?? reconciled.fence?.retryPending ?? false,
       generation: this.generation,
       quarantinedNamespaces: [...this.quarantinedNamespaces],
       fence: reconciled.fence,
@@ -334,10 +353,10 @@ export class SessionLifecycleController {
    * from `paused_session_expired` without advancing past or wiping the live session's stores.
    */
   async resumeAfterRelogin(): Promise<boolean> {
-    if (this.isTerminalPhase()) return false;
+    if (this.sharedWritesBlocked || this.isTerminalPhase()) return false;
     const gen = this.generation;
     await this.adapter.releaseWrites(gen);
-    if (gen !== this.generation || this.isTerminalPhase()) return false;
+    if (gen !== this.generation || this.sharedWritesBlocked || this.isTerminalPhase()) return false;
     this.writesFrozen = false;
     if (this.phase === "paused_session_expired") {
       this.phase = "active";

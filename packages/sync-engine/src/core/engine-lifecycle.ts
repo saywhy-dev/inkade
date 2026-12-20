@@ -1,6 +1,6 @@
 import {
+  LOCAL_SYNC_STORAGE_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
-  SYNC_SCHEMA_VERSION,
   type AppliedMutationObservation,
   type OpenEntityType,
   type SyncMutationOp,
@@ -401,7 +401,7 @@ async function runProtocolMismatchPreflight(
   const report = await scanPersistedNamespacesForProtocolMismatch({
     activeNamespace: buildActiveNamespaceSource(ctx),
     inactiveNamespaces,
-    expectedProtocolVersion: SYNC_SCHEMA_VERSION,
+    expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
   });
   (ctx.state as EngineMutableStateWithInactiveDiagnostics).inactiveNamespaceDiagnostics =
     report.namespaces.filter(
@@ -439,7 +439,7 @@ async function runProtocolMismatchPreflight(
       "info",
       "storage",
       "Protocol upgraded cleanly with drained outbox; reset disposable replica zone only",
-      { expectedProtocolVersion: SYNC_SCHEMA_VERSION },
+      { expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION },
     );
   }
   return report;
@@ -496,7 +496,7 @@ export async function confirmDiscardProtocolMismatchAndReset(
   await discardIncompatibleWorkInNamespaceAfterConfirmation({
     source: activeSource,
     active: true,
-    expectedProtocolVersion: SYNC_SCHEMA_VERSION,
+    expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
   });
   ctx.discardLocalDrafts?.();
   ctx.uncommittedDrafts = undefined;
@@ -508,7 +508,7 @@ export async function confirmDiscardProtocolMismatchAndReset(
         await discardIncompatibleWorkInNamespaceAfterConfirmation({
           source: ns,
           active: false,
-          expectedProtocolVersion: SYNC_SCHEMA_VERSION,
+          expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         });
       }
     } finally {

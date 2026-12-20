@@ -50,12 +50,14 @@ import {
   GENERATION_FENCE_STORAGE_KEY,
   persistGenerationFenceStrict,
   readPersistedGenerationFenceSync,
+  readWebOwnerIsolatedDrafts,
   resolveCurrentWebSessionIdentity,
   subscribeWebGenerationFence,
 } from "./sync-runtime/web-session-fence.ts";
 import {
   assertWebRuntimeWriteAllowed,
   completeWebVoluntaryExit,
+  ensureWebSessionController,
   exportIsolatedPersonalDraftsZipForOwner,
   exportSupplementalEscapeDrafts,
   getActiveWebSyncRuntimeForNamespace,
@@ -1402,5 +1404,204 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
     expect(state.disposed).toBe(true);
     expect(releaseCount).toBeGreaterThan(releaseBeforeRetry);
     expect(getActiveWebSyncRuntimeForNamespace(ns)).toBeNull();
+  });
+
+  it("F2: boot reconcile, controller reuse, namespace collection, and runtime.start() fail closed on corrupt fence without sync throw", async () => {
+    const harness = installWebDomHarness({ url: "https://inkade.test/", locale: "en-US" });
+    const cases: readonly { readonly name: string; readonly raw: string; readonly expectedNs?: string }[] = [
+      { name: "invalid_json", raw: "{corrupt-web-fence" },
+      {
+        name: "unknown_reason",
+        raw: JSON.stringify({
+          generation: 7,
+          endpoint: "https://inkade.test",
+          accountId: "user:u1",
+          sessionId: "sess:1",
+          ownerKey: "owner:1",
+          reason: "future_reason",
+          retryPending: false,
+          quarantinedNamespaces: ["ns_corrupt_quarantined"],
+          fencedAt: "2026-12-20T00:00:00.000Z",
+        }),
+        expectedNs: "ns_corrupt_quarantined",
+      },
+    ];
+    try {
+      for (const tc of cases) {
+        resetWebSessionLifecycleForTests();
+        sessionConnectivityStore.resetForTests();
+        harness.window.localStorage.setItem(GENERATION_FENCE_STORAGE_KEY, tc.raw);
+
+        // Boot reconcile must mark controller blocked and surface syncPurgeError without wiping raw key.
+        await reconcileWebPersistedFenceOnBoot();
+        const controller = ensureWebSessionController();
+        const snap = controller.getSnapshot();
+        expect(snap.phase, `${tc.name} phase`).toBe("cleanup_failed");
+        expect(snap.sharedWritesBlocked, `${tc.name} sharedWritesBlocked`).toBe(true);
+        expect(controller.canWrite(), `${tc.name} canWrite`).toBe(false);
+        expect(sessionConnectivityStore.getState().syncPurgeError, `${tc.name} syncPurgeError`).toBeTruthy();
+        expect(harness.window.localStorage.getItem(GENERATION_FENCE_STORAGE_KEY)).toBe(tc.raw);
+
+        // Runtime start() must return a rejected Promise (never throw synchronously).
+        const runtime = createWebSyncRuntime({
+          client: createTestInkadeClient(),
+          serverOrigin: "https://inkade.test",
+          workspaceId: asWorkspaceId("ws_f2"),
+          principalId: "usr_f2",
+          embed: false,
+        });
+        let threwSynchronously = false;
+        let startPromise: Promise<void> | null = null;
+        try {
+          startPromise = runtime.start();
+        } catch {
+          threwSynchronously = true;
+        }
+        expect(threwSynchronously, `${tc.name} runtime.start() threw synchronously`).toBe(false);
+        expect(startPromise).not.toBeNull();
+        let rejectedError: unknown = null;
+        try {
+          await startPromise;
+        } catch (err) {
+          rejectedError = err;
+        }
+        expect(rejectedError, `${tc.name} rejected error`).toBeInstanceOf(SharedFenceWriteBlockedError);
+        await runtime.dispose().catch(() => undefined);
+
+        if (tc.expectedNs) {
+          const identity = {
+            endpoint: "https://inkade.test",
+            accountId: "user:u1",
+            sessionId: "sess:1",
+            ownerKey: "owner:1",
+          };
+          const purgeTargets = await ensureWebSessionController().beginVoluntaryExit().catch(() => null);
+          expect(purgeTargets).toBeNull();
+          expect(snap.phase).toBe("cleanup_failed");
+          expect(harness.window.localStorage.getItem(GENERATION_FENCE_STORAGE_KEY)).toBe(tc.raw);
+          expect(identity.ownerKey).toBe("owner:1");
+        }
+      }
+    } finally {
+      harness.window.localStorage.removeItem(GENERATION_FENCE_STORAGE_KEY);
+      sessionConnectivityStore.resetForTests();
+      resetWebSessionLifecycleForTests();
+      harness.cleanup();
+    }
+  });
+
+  it("corrupt fence pre-block must NOT skip forced TOKEN_REVOKED draft isolation, namespace wipe, or credential clearing", async () => {
+    const harness = installWebDomHarness({ url: "https://inkade.test/", locale: "en-US" });
+    const fakeIdb = installFakeIndexedDb();
+    const cases: readonly { readonly name: string; readonly raw: string; readonly extraNs?: string }[] = [
+      { name: "invalid_json", raw: "{corrupt-revoke-fence" },
+      {
+        name: "unknown_reason",
+        raw: JSON.stringify({
+          generation: 5,
+          endpoint: "https://inkade.test",
+          accountId: "user:u_revoke",
+          sessionId: "tok:0123456789abcdef",
+          ownerKey: "tok:0123456789abcdef",
+          reason: "future_reason",
+          retryPending: false,
+          quarantinedNamespaces: ["ns_corrupt_extra_q"],
+          fencedAt: "2026-12-20T00:00:00.000Z",
+        }),
+        extraNs: "ns_corrupt_extra_q",
+      },
+    ];
+    try {
+      for (const tc of cases) {
+        fakeIdb.deletedDbs.length = 0;
+        resetWebSessionLifecycleForTests();
+        sessionConnectivityStore.resetForTests();
+        setStoredBearerToken("tok_revoke_corrupt_secret");
+        const identity = resolveCurrentWebSessionIdentity({ baseUrl: "https://inkade.test" });
+        const matchedRaw = tc.extraNs
+          ? JSON.stringify({
+              generation: 5,
+              endpoint: identity.endpoint,
+              accountId: identity.accountId,
+              sessionId: identity.sessionId,
+              ownerKey: identity.ownerKey,
+              reason: "future_reason",
+              retryPending: false,
+              quarantinedNamespaces: [tc.extraNs],
+              fencedAt: "2026-12-20T00:00:00.000Z",
+            })
+          : tc.raw;
+        writeStoredNewDocDraft("https://inkade.test", {
+          draftKey: `draft_corrupt_rev_${tc.name}`,
+          kind: "article",
+          spaceId: asSpaceId("spc_1"),
+          title: "Keep Me On Revoke",
+          contentMarkdown: `Private body ${tc.name}`,
+          tags: [],
+          properties: null,
+          updatedAt: "2026-12-20T00:00:00.000Z",
+        });
+
+        // Register a namespace belonging to this identity so we verify deletion executes.
+        const ns = `ns_rev_corrupt_${tc.name}`;
+        const registry = new SyncNamespaceRegistry({ storage: harness.window.localStorage });
+        registry.setActiveNamespace({
+          namespace: ns,
+          serverOrigin: identity.endpoint,
+          serverInstanceId: "srv_rev",
+          workspaceId: asWorkspaceId("ws_rev"),
+          principalId: identity.accountId,
+          updatedAt: "2026-12-20T00:00:00.000Z",
+          protocolVersion: SYNC_SCHEMA_VERSION,
+        });
+
+        harness.window.localStorage.setItem(GENERATION_FENCE_STORAGE_KEY, matchedRaw);
+        await reconcileWebPersistedFenceOnBoot();
+        expect(ensureWebSessionController().getSnapshot().phase, `${tc.name} pre-revoke phase`).toBe(
+          "cleanup_failed",
+        );
+
+        const outcome = await purgeWebSessionsFenced("token_revoked", identity);
+        expect(outcome.handled, `${tc.name} handled`).toBe(true);
+        expect(outcome.action, `${tc.name} action`).toBe("token_revoked_cleanup_failed");
+        expect(outcome.localCleared, `${tc.name} localCleared`).toBe(false);
+        expect(outcome.retryRequired, `${tc.name} retryRequired`).toBe(true);
+        expect(outcome.isolatedDraftCount, `${tc.name} isolatedDraftCount`).toBeGreaterThanOrEqual(1);
+        expect(
+          readWebOwnerIsolatedDrafts(identity.ownerKey).some((d) =>
+            d.contentMarkdown.includes(`Private body ${tc.name}`),
+          ),
+          `${tc.name} isolated draft persisted`,
+        ).toBe(true);
+        expect(getStoredBearerToken(), `${tc.name} bearer token cleared`).toBeUndefined();
+        expect(
+          registry.listKnownNamespaces().some((m) => m.namespace === ns),
+          `${tc.name} namespace removed from registry`,
+        ).toBe(false);
+        expect(
+          fakeIdb.deletedDbs.some((name) => name.includes(ns)),
+          `${tc.name} idb deleted for ns`,
+        ).toBe(true);
+        const extraNs = tc.extraNs;
+        if (extraNs) {
+          expect(
+            fakeIdb.deletedDbs.some((name) => name.includes(extraNs)),
+            `${tc.name} extra quarantined ns from raw fence deleted`,
+          ).toBe(true);
+        }
+        expect(
+          harness.window.localStorage.getItem(GENERATION_FENCE_STORAGE_KEY),
+          `${tc.name} raw corrupt fence preserved`,
+        ).toBe(matchedRaw);
+        expect(ensureWebSessionController().getSnapshot().sharedWritesBlocked).toBe(true);
+        expect(ensureWebSessionController().canWrite()).toBe(false);
+      }
+    } finally {
+      fakeIdb.restore();
+      harness.window.localStorage.removeItem(GENERATION_FENCE_STORAGE_KEY);
+      sessionConnectivityStore.resetForTests();
+      resetWebSessionLifecycleForTests();
+      harness.cleanup();
+    }
   });
 });

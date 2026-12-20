@@ -1,4 +1,4 @@
-import { sha256Hex, SYNC_SCHEMA_VERSION, type WorkspaceId } from "@inkade/core";
+import { LOCAL_SYNC_STORAGE_VERSION, sha256Hex, type WorkspaceId } from "@inkade/core";
 import type {
   LocalOutboxStore,
   SyncNamespaceInput,
@@ -40,8 +40,9 @@ export function computeSyncNamespace(input: SyncNamespaceInput): string {
     input.serverInstanceId.length > 0
       ? input.serverInstanceId
       : input.serverOrigin;
+  const storageVersion = input.storageVersion ?? LOCAL_SYNC_STORAGE_VERSION;
   return sha256Hex(
-    `${SYNC_SCHEMA_VERSION}|${identity}|${input.workspaceId}|${input.principalId}`,
+    `${storageVersion}|${identity}|${input.workspaceId}|${input.principalId}`,
   ).slice(0, 24);
 }
 

@@ -5,7 +5,23 @@ import { defineLiteralSet } from "./domain-literals.ts";
  * that cannot afford to evaluate full `@inkade/core` schemas or Zod runtimes.
  */
 
+/**
+ * Wire-only sync protocol version mirror for lightweight hosts (bumped with `SYNC_MAX_PROTOCOL_VERSION`).
+ * Local storage, namespace hashing, replica metadata, and D5 storage guards MUST use
+ * `LOCAL_SYNC_STORAGE_VERSION` instead.
+ */
 export const PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 3 as const;
+
+/**
+ * Local client storage schema version (namespace hash, replica meta default, Mobile contract, D5 guard).
+ * Decoupled from wire `SYNC_*_PROTOCOL_VERSION` so bumping the wire protocol never orphans or wipes local data.
+ */
+export const LOCAL_SYNC_STORAGE_VERSION = 3 as const;
+
+/**
+ * Frozen legacy local storage schema version used by future one-way storage migration code.
+ */
+export const LEGACY_LOCAL_SYNC_STORAGE_VERSION = 3 as const;
 
 export const PROTOCOL_LITE_CLASS_A_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSet([
   "workspace",

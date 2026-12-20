@@ -280,6 +280,47 @@ describe("engine-helpers pure unit boundaries", () => {
     expect(ctx.state.protocolMismatchReport?.namespaces[0]?.detectedProtocolVersion).toBeNull();
     await blockEngineForProtocolVersionMismatch(ctx, "push", "plain string");
     expect(ctx.state.protocolMismatchReport?.namespaces[0]?.detectedProtocolVersion).toBeNull();
+    expect(ctx.state.protocolMismatchReport?.expectedProtocolVersion).toBe(3);
+
+    await blockEngineForProtocolVersionMismatch(
+      ctx,
+      "push",
+      "Server workspaceSchemaVersion regressed (3 -> 2)",
+      "workspace_schema_regression",
+      { expectedWorkspaceSchemaVersion: 3, actualWorkspaceSchemaVersion: 2 },
+    );
+    expect(ctx.state.blockedReason).toBe("workspace_schema_regression");
+    expect(ctx.state.protocolMismatchReport?.expectedProtocolVersion).toBeNull();
+    expect(ctx.state.protocolMismatchReport?.expectedWorkspaceSchemaVersion).toBe(3);
+    expect(ctx.state.protocolMismatchReport?.actualWorkspaceSchemaVersion).toBe(2);
+    expect(ctx.state.protocolMismatchReport?.namespaces[0]?.detectedProtocolVersion).toBeNull();
+
+    await blockEngineForProtocolVersionMismatch(
+      ctx,
+      "pull",
+      "Invalid workspaceSchemaVersion",
+      "workspace_schema_regression",
+      { expectedWorkspaceSchemaVersion: 3, actualWorkspaceSchemaVersion: "bad" },
+    );
+    expect(ctx.state.protocolMismatchReport?.actualWorkspaceSchemaVersion).toBe("bad");
+
+    await blockEngineForProtocolVersionMismatch(
+      ctx,
+      "pull",
+      "Invalid workspaceSchemaVersion",
+      "workspace_schema_regression",
+      { expectedWorkspaceSchemaVersion: null, actualWorkspaceSchemaVersion: { nested: true } },
+    );
+    expect(ctx.state.protocolMismatchReport?.actualWorkspaceSchemaVersion).toBe("{\"nested\":true}");
+
+    await blockEngineForProtocolVersionMismatch(
+      ctx,
+      "pull",
+      "Invalid workspaceSchemaVersion",
+      "workspace_schema_regression",
+    );
+    expect(ctx.state.protocolMismatchReport?.expectedWorkspaceSchemaVersion).toBeNull();
+    expect(ctx.state.protocolMismatchReport?.actualWorkspaceSchemaVersion).toBeNull();
 
     const fullDoc = buildSearchDocInputFromRecord({
       id: "d2",

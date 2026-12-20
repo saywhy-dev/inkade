@@ -6,6 +6,7 @@ import {
   SharedFenceWriteBlockedError,
   type AuthEventOutcome,
   type AuthLifecycleEvent,
+  type FenceReconciliationResult,
   type IsolatedDraftBackupReceipt,
   type IsolatedOwnerDraft,
   type PlatformSessionAdapter,
@@ -25,7 +26,6 @@ import { SyncNamespaceRegistry } from "@inkade/sync-engine/browser";
 import type { QueryClient } from "@tanstack/react-query";
 import { exportSupplementalEscapeDrafts } from "../escape-export.ts";
 import { sessionConnectivityStore } from "../session-connectivity-store.ts";
-import { readCachedSessionSnapshot } from "../session-snapshot.ts";
 import { purgeSwAttachmentCache } from "../pwa-update.ts";
 import { createWebNamespaceStorage, resetRuntimeDiagnosticsProviders } from "./env-and-namespace.ts";
 import { recordSessionExitAudit } from "./session-exit-audit.ts";
@@ -34,6 +34,11 @@ import {
   type TemporaryOutboxHandle,
 } from "./sqlite-backend.ts";
 import type { ActiveWebSyncRuntimeHandle } from "./types.ts";
+import {
+  doesNamespaceMatchIdentity,
+  extractQuarantinedNamespacesFromRawFence,
+  isSameCoreIdentity,
+} from "./web-session-namespaces.ts";
 import {
   assertWebFenceAllowsWrite,
   broadcastWebGenerationFence,
@@ -44,9 +49,9 @@ import {
   deleteNamespaceStoragePhysicallyWeb,
   deliverWebBackupZip,
   formatSyncLifecycleError,
+  inspectPersistedGenerationFenceSync,
   isolateWebOwnerPersonalDrafts,
   persistGenerationFenceStrict,
-  readPersistedGenerationFenceSync,
   readWebOwnerEscapeBundle,
   readWebOwnerIsolatedDrafts,
   resolveCurrentWebSessionIdentity,
@@ -117,86 +122,6 @@ interface SessionPurgeTargets {
   readonly namespaces: readonly string[];
 }
 
-const COLD_TOKEN_HASH_RE = /^tok:[0-9a-f]{16}$/;
-
-function normalizeOriginSafe(rawUrl: string): string {
-  try {
-    return new URL(rawUrl).origin;
-  } catch {
-    return rawUrl;
-  }
-}
-
-function collectPrincipalCandidates(identity: SessionIdentity): Set<string> {
-  const candidates = new Set<string>();
-  const add = (val: string | undefined) => {
-    if (!val) return;
-    candidates.add(val);
-    if (val.startsWith("user:")) candidates.add(val.slice("user:".length));
-    if (val.startsWith("token:")) candidates.add(val.slice("token:".length));
-  };
-  add(identity.accountId);
-  add(identity.sessionId);
-  add(identity.ownerKey);
-  if (identity.accountId !== "local-session" && !identity.accountId.includes(":")) {
-    candidates.add(`user:${identity.accountId}`);
-    candidates.add(`token:${identity.accountId}`);
-  }
-  if (identity.accountId === "local-session") {
-    candidates.add("anonymous");
-  }
-  return candidates;
-}
-
-function isSameCoreIdentity(a: SessionIdentity, b: SessionIdentity): boolean {
-  return a.endpoint === b.endpoint && a.accountId === b.accountId && a.sessionId === b.sessionId;
-}
-
-function doesNamespaceMatchIdentity(
-  meta: SyncNamespaceMeta,
-  identity: SessionIdentity,
-  allowColdLastActiveFallback: boolean,
-): boolean {
-  if (normalizeOriginSafe(meta.serverOrigin) !== normalizeOriginSafe(identity.endpoint)) {
-    return false;
-  }
-  if (identity.workspaceId && meta.workspaceId !== identity.workspaceId) {
-    return false;
-  }
-  if (collectPrincipalCandidates(identity).has(meta.principalId)) {
-    return true;
-  }
-  if (
-    !allowColdLastActiveFallback ||
-    !COLD_TOKEN_HASH_RE.test(identity.accountId) ||
-    COLD_TOKEN_HASH_RE.test(meta.principalId)
-  ) {
-    return false;
-  }
-  if (
-    activeIdentitySnapshot &&
-    !isSameCoreIdentity(activeIdentitySnapshot, identity) &&
-    collectPrincipalCandidates(activeIdentitySnapshot).has(meta.principalId)
-  ) {
-    return false;
-  }
-  const cached = readCachedSessionSnapshot(identity.endpoint);
-  if (cached) {
-    const cachedIdentity = resolveCurrentWebSessionIdentity({
-      baseUrl: identity.endpoint,
-      snapshot: cached,
-      token: null,
-    });
-    if (
-      !isSameCoreIdentity(cachedIdentity, identity) &&
-      collectPrincipalCandidates(cachedIdentity).has(meta.principalId)
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
 function collectNamespacesForIdentity(identity: SessionIdentity): readonly string[] {
   const namespaces = new Set<string>();
   const metaByNamespace = new Map<string, SyncNamespaceMeta>();
@@ -206,14 +131,14 @@ function collectNamespacesForIdentity(identity: SessionIdentity): readonly strin
     const registry = new SyncNamespaceRegistry({ storage });
     for (const meta of registry.listKnownNamespaces()) {
       metaByNamespace.set(meta.namespace, meta);
-      if (doesNamespaceMatchIdentity(meta, identity, false)) {
+      if (doesNamespaceMatchIdentity(meta, identity, false, activeIdentitySnapshot)) {
         namespaces.add(meta.namespace);
       }
     }
     lastActive = registry.getLastActiveNamespace();
     if (lastActive) {
       metaByNamespace.set(lastActive.namespace, lastActive);
-      if (doesNamespaceMatchIdentity(lastActive, identity, true)) {
+      if (doesNamespaceMatchIdentity(lastActive, identity, true, activeIdentitySnapshot)) {
         namespaces.add(lastActive.namespace);
       }
     }
@@ -223,26 +148,45 @@ function collectNamespacesForIdentity(identity: SessionIdentity): readonly strin
   for (const handle of activeWebSyncRuntimes) {
     const meta = metaByNamespace.get(handle.namespace);
     if (meta) {
-      if (doesNamespaceMatchIdentity(meta, identity, meta.namespace === lastActive?.namespace)) {
+      if (
+        doesNamespaceMatchIdentity(
+          meta,
+          identity,
+          meta.namespace === lastActive?.namespace,
+          activeIdentitySnapshot,
+        )
+      ) {
         namespaces.add(handle.namespace);
       }
     } else if (!activeIdentitySnapshot || isSameCoreIdentity(activeIdentitySnapshot, identity)) {
       namespaces.add(handle.namespace);
     }
   }
-  const fence = readPersistedGenerationFenceSync();
-  if (
-    fence &&
-    (!fence.accountId ||
-      (fence.endpoint === identity.endpoint &&
-        fence.accountId === identity.accountId &&
-        (!fence.sessionId || fence.sessionId === identity.sessionId)))
-  ) {
-    for (const qNs of fence.quarantinedNamespaces) {
-      const meta = metaByNamespace.get(qNs);
-      if (!meta || doesNamespaceMatchIdentity(meta, identity, meta.namespace === lastActive?.namespace)) {
-        namespaces.add(qNs);
-      }
+  const fenceInspection = inspectPersistedGenerationFenceSync();
+  const quarantinedFromFence: readonly string[] =
+    fenceInspection.status === "ok"
+      ? !fenceInspection.fence.accountId ||
+        (fenceInspection.fence.endpoint === identity.endpoint &&
+          fenceInspection.fence.accountId === identity.accountId &&
+          (!fenceInspection.fence.sessionId ||
+            fenceInspection.fence.sessionId === identity.sessionId))
+        ? fenceInspection.fence.quarantinedNamespaces
+        : []
+      : fenceInspection.status === "corrupt"
+        ? extractQuarantinedNamespacesFromRawFence(fenceInspection.raw, identity)
+        : [];
+  for (const qNs of quarantinedFromFence) {
+    const meta = metaByNamespace.get(qNs);
+    if (
+      !meta ||
+      doesNamespaceMatchIdentity(
+        meta,
+        identity,
+        meta.namespace === lastActive?.namespace,
+        activeIdentitySnapshot,
+      )
+    ) {
+      namespaces.add(qNs);
     }
   }
   if (namespaces.size === 0 && !activeIdentitySnapshot && identity.accountId === "local-session") {
@@ -266,9 +210,13 @@ function collectSessionPurgeTargets(): SessionPurgeTargets {
   } catch (error) {
     console.warn("[web-session-lifecycle] failed reading SyncNamespaceRegistry", error);
   }
-  const fence = readPersistedGenerationFenceSync();
-  if (fence) {
-    for (const qNs of fence.quarantinedNamespaces) namespaces.add(qNs);
+  const fenceInspection = inspectPersistedGenerationFenceSync();
+  if (fenceInspection.status === "ok") {
+    for (const qNs of fenceInspection.fence.quarantinedNamespaces) namespaces.add(qNs);
+  } else if (fenceInspection.status === "corrupt") {
+    for (const qNs of extractQuarantinedNamespacesFromRawFence(fenceInspection.raw)) {
+      namespaces.add(qNs);
+    }
   }
   return { runtimes, namespaces: [...namespaces] };
 }
@@ -458,7 +406,17 @@ function createWebPlatformSessionAdapter(): PlatformSessionAdapter {
       persistGenerationFenceStrict(fence);
       return Promise.resolve();
     },
-    readPersistedGenerationFence: () => Promise.resolve(readPersistedGenerationFenceSync()),
+    readPersistedGenerationFence: () => {
+      const inspection = inspectPersistedGenerationFenceSync();
+      if (inspection.status === "corrupt") {
+        return Promise.reject(
+          new SharedFenceWriteBlockedError(
+            `Shared writes blocked: persisted generation fence is corrupt (${inspection.reason}): ${inspection.detail}`,
+          ),
+        );
+      }
+      return Promise.resolve(inspection.status === "ok" ? inspection.fence : null);
+    },
     broadcastGenerationFence: async (generation) => {
       await broadcastWebGenerationFence(generation);
     },
@@ -558,14 +516,22 @@ function createFreshController(
   initialIdentity: SessionIdentity | null,
   minGeneration = 1,
 ): SessionLifecycleController {
-  const persisted = readPersistedGenerationFenceSync();
-  const initialGeneration = Math.max(minGeneration, persisted?.generation ?? 1);
+  const inspection = inspectPersistedGenerationFenceSync();
+  const initialGeneration = Math.max(
+    minGeneration,
+    inspection.status === "ok" ? inspection.fence.generation : 1,
+  );
   const controller = new SessionLifecycleController({
     adapter: createWebPlatformSessionAdapter(),
     initialIdentity,
     initialGeneration,
   });
   attachLifecycleObservers(controller);
+  if (inspection.status === "corrupt") {
+    controller.blockSharedWrites(
+      `Shared writes blocked: persisted generation fence is corrupt (${inspection.reason}): ${inspection.detail}`,
+    );
+  }
   return controller;
 }
 
@@ -585,11 +551,22 @@ export function ensureWebSessionController(): SessionLifecycleController {
     return activeController;
   }
 
+  const fenceInspection = inspectPersistedGenerationFenceSync();
+  if (fenceInspection.status === "corrupt") {
+    activeController.blockSharedWrites(
+      `Shared writes blocked: persisted generation fence is corrupt (${fenceInspection.reason}): ${fenceInspection.detail}`,
+    );
+    return activeController;
+  }
+
   const snap = activeController.getSnapshot();
   if (
     (snap.phase === "signed_out" || (snap.phase === "revoked" && !snap.retryRequired && snap.quarantinedNamespaces.length === 0))
   ) {
-    const nextGen = Math.max(activeController.getGeneration(), readPersistedGenerationFenceSync()?.generation ?? 1);
+    const nextGen = Math.max(
+      activeController.getGeneration(),
+      fenceInspection.status === "ok" ? fenceInspection.fence.generation : 1,
+    );
     activeController = createFreshController(activeIdentitySnapshot, nextGen);
   }
   return activeController;
@@ -728,8 +705,16 @@ export async function purgeWebSessionsFenced(
   if (testPurgerOverride && generationMatches && identityMatchesActive) {
     await testPurgerOverride();
   }
-  await controller.reconcilePersistedFence();
-  if (generationMatches && identityMatchesActive && controller.getSnapshot().phase === "cleanup_failed") {
+  const fenceInspection = inspectPersistedGenerationFenceSync();
+  const hasCorruptFence = fenceInspection.status === "corrupt";
+  const reconciled = await controller.reconcilePersistedFence();
+  if (
+    !hasCorruptFence &&
+    generationMatches &&
+    identityMatchesActive &&
+    controller.getSnapshot().phase === "cleanup_failed" &&
+    (reconciled.fence !== null || controller.getSnapshot().quarantinedNamespaces.length > 0)
+  ) {
     const retry = await controller.retryPendingRevocationWipe();
     const errorMsg = retry.localError;
     if (errorMsg) sessionConnectivityStore.setSyncPurgeError(errorMsg);
@@ -888,14 +873,37 @@ export async function handleWebAuthLifecycleEvent(
   return outcome;
 }
 
-export async function reconcileWebPersistedFenceOnBoot(): Promise<void> {
+export async function reconcileWebPersistedFenceOnBoot(): Promise<FenceReconciliationResult> {
   reconcileActiveWindowScope();
   if (pendingBootFenceReconcile) {
-    return pendingBootFenceReconcile;
+    await pendingBootFenceReconcile;
+    const snap = ensureWebSessionController().getSnapshot();
+    return {
+      fenced: snap.sharedWritesBlocked || snap.phase === "cleanup_failed" || snap.phase === "revoked",
+      retryPending: snap.retryRequired,
+      generation: snap.generation,
+      quarantinedNamespaces: snap.quarantinedNamespaces,
+      fence: null,
+    };
   }
+  let reconcileResult: FenceReconciliationResult = {
+    fenced: false,
+    retryPending: false,
+    generation: ensureWebSessionController().getGeneration(),
+    quarantinedNamespaces: [],
+    fence: null,
+  };
   const run = (async () => {
     const controller = ensureWebSessionController();
     const res = await controller.reconcilePersistedFence();
+    reconcileResult = res;
+    if (res.fenced && res.fence === null) {
+      sessionConnectivityStore.setSyncPurgeError(
+        controller.getSnapshot().lastError ??
+          "Shared writes blocked: persisted generation fence is corrupt",
+      );
+      return;
+    }
     if (res.fenced && res.retryPending) {
       const retry = await controller.retryPendingRevocationWipe();
       if (!retry.localCleared && retry.localError) {
@@ -908,6 +916,7 @@ export async function reconcileWebPersistedFenceOnBoot(): Promise<void> {
   pendingBootFenceReconcile = run;
   try {
     await run;
+    return reconcileResult;
   } finally {
     if (pendingBootFenceReconcile === run) {
       pendingBootFenceReconcile = null;

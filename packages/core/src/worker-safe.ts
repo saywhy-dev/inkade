@@ -16,3 +16,7 @@ export {
   type FtsQueryPlan,
 } from "./cjk.ts";
 export * from "./local-codecs-pure.ts";
+export {
+  LEGACY_LOCAL_SYNC_STORAGE_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+} from "./protocol-lite.ts";

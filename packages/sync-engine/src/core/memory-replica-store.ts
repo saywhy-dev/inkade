@@ -1,7 +1,7 @@
 import {
   computeSyncEntityChecksum,
   CORE_ENTITY_TYPES,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
   type EntityRef,
   type ObjectQueryAST,
   type ObjectQueryScopeFilter,
@@ -39,7 +39,7 @@ function createDefaultReplicaMeta(): ReplicaSyncMeta {
     lastPullAt: null,
     lastPushAt: null,
     serverInstanceId: null,
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: null,
   };
 }

@@ -1,3 +1,10 @@
+import { sha256Hex } from "@inkade/core";
+import {
+  ignoreExpectedError,
+  isPlainRecordPure,
+  parseMobileCrashDraftEnvelope,
+  type LocalCodecParseFailureReason,
+} from "@inkade/core/worker-safe";
 import {
   DraftSafetyController,
   makeDraftStorageKey,
@@ -50,61 +57,75 @@ const DEFAULT_KV_DRIVER: MobileDraftKvDriver = {
 
 const DEFAULT_DEBOUNCE_MS = 1200;
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+export interface CorruptMobileDraftDiagnostic {
+  readonly key: string;
+  readonly docId: string;
+  readonly reason: LocalCodecParseFailureReason;
+  readonly detail: string;
+  readonly raw: string;
 }
 
-function parseEnvelope(raw: string | null, expectedDocId: string): PersistedMobileCrashDraftEnvelope | null {
-  if (!raw) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    console.warn(`[mobile-draft-safety] invalid crash draft JSON for ${expectedDocId}`, error);
-    return null;
+export type PersistedMobileCrashDraftInspection =
+  | { readonly status: "missing" }
+  | { readonly status: "ok"; readonly envelope: PersistedMobileCrashDraftEnvelope }
+  | ({ readonly status: "corrupt" } & CorruptMobileDraftDiagnostic);
+
+/**
+ * Shared zero-Zod parser for mobile crash draft envelopes. Never removes corrupt KV keys;
+ * callers receive structured corrupt diagnostics alongside raw content for recovery/export.
+ */
+export function inspectPersistedMobileCrashDraftEnvelope(
+  raw: string | null,
+  expectedDocId: string,
+  key = `${MOBILE_KV_PREFIXES.crashDraft}${expectedDocId}`,
+): PersistedMobileCrashDraftInspection {
+  const parsed = parseMobileCrashDraftEnvelope(raw, expectedDocId);
+  if (parsed === null || raw === null) {
+    return { status: "missing" };
   }
-  if (!isRecord(parsed)) return null;
-  const docId = typeof parsed.docId === "string" ? parsed.docId : "";
-  const baseVersion = typeof parsed.baseVersion === "number" ? parsed.baseVersion : Number.NaN;
-  const markdown = typeof parsed.markdown === "string" ? parsed.markdown : null;
-  const updatedAt = typeof parsed.updatedAt === "number" ? parsed.updatedAt : Number.NaN;
-  if (
-    docId !== expectedDocId ||
-    !Number.isFinite(baseVersion) ||
-    baseVersion < 0 ||
-    markdown === null ||
-    !Number.isFinite(updatedAt) ||
-    updatedAt <= 0
-  ) {
-    return null;
+  if (!parsed.ok) {
+    const diagnostic: CorruptMobileDraftDiagnostic = {
+      key,
+      docId: expectedDocId,
+      reason: parsed.reason,
+      detail: parsed.detail,
+      raw,
+    };
+    console.warn("[mobile-draft-safety] corrupt crash draft retained", {
+      key,
+      docId: expectedDocId,
+      reason: diagnostic.reason,
+      detail: diagnostic.detail,
+    });
+    return { status: "corrupt", ...diagnostic };
   }
-  const origin =
-    parsed.origin === "local_standalone" ||
-    parsed.origin === "server_replica_edit" ||
-    parsed.origin === "server_readonly_replica" ||
-    parsed.origin === "cached_attachment" ||
-    parsed.origin === "credential"
-      ? parsed.origin
-      : undefined;
   return {
-    docId,
-    baseVersion: Math.floor(baseVersion),
-    markdown,
-    updatedAt: Math.floor(updatedAt),
-    title: typeof parsed.title === "string" ? parsed.title : undefined,
-    origin,
-    derivedFromServerReplica:
-      typeof parsed.derivedFromServerReplica === "boolean" ? parsed.derivedFromServerReplica : undefined,
-    serverEntityId:
-      typeof parsed.serverEntityId === "string" || parsed.serverEntityId === null
-        ? parsed.serverEntityId
-        : undefined,
-    spaceId: typeof parsed.spaceId === "string" ? parsed.spaceId : undefined,
-    ownerKey: typeof parsed.ownerKey === "string" ? parsed.ownerKey : undefined,
-    revision: typeof parsed.revision === "number" && Number.isFinite(parsed.revision) ? parsed.revision : undefined,
-    namespace: typeof parsed.namespace === "string" ? parsed.namespace : undefined,
-    savedAt: typeof parsed.savedAt === "string" ? parsed.savedAt : undefined,
+    status: "ok",
+    envelope: {
+      docId: parsed.value.docId,
+      baseVersion: parsed.value.baseVersion,
+      markdown: parsed.value.markdown,
+      updatedAt: parsed.value.updatedAt,
+      title: parsed.value.title,
+      origin: parsed.value.origin,
+      derivedFromServerReplica: parsed.value.derivedFromServerReplica,
+      serverEntityId: parsed.value.serverEntityId,
+      spaceId: parsed.value.spaceId,
+      ownerKey: parsed.value.ownerKey,
+      revision: parsed.value.revision,
+      namespace: parsed.value.namespace,
+      savedAt: parsed.value.savedAt,
+    },
   };
+}
+
+function parseEnvelope(
+  raw: string | null,
+  expectedDocId: string,
+  key?: string,
+): PersistedMobileCrashDraftEnvelope | null {
+  const inspection = inspectPersistedMobileCrashDraftEnvelope(raw, expectedDocId, key);
+  return inspection.status === "ok" ? inspection.envelope : null;
 }
 
 function toPersistedRecord(
@@ -200,7 +221,7 @@ export function createMobileCrashDraftStorageAdapter(
         if (!key.startsWith(MOBILE_KV_PREFIXES.crashDraft)) continue;
         const docId = key.slice(MOBILE_KV_PREFIXES.crashDraft.length).trim();
         if (!docId) continue;
-        const envelope = parseEnvelope(kv.read(key), docId);
+        const envelope = parseEnvelope(kv.read(key), docId, key);
         if (!envelope) continue;
         const envelopeOwnerKey = typeof envelope.ownerKey === "string" ? envelope.ownerKey.trim() : "";
         if (!envelopeOwnerKey) continue;
@@ -279,13 +300,24 @@ function parseIsolatedDraftsJson(raw: string | null, ownerKey: string): Isolated
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    console.warn("[mobile-draft-safety] invalid isolated draft JSON", error);
+    ignoreExpectedError(error, "parse_invalid");
+    console.warn("[mobile-draft-safety] invalid isolated draft JSON retained", error);
     return [];
   }
-  if (!Array.isArray(parsed)) return [];
+  if (!Array.isArray(parsed)) {
+    console.warn("[mobile-draft-safety] corrupt isolated draft shape retained", {
+      ownerKey,
+      reason: "invalid_shape",
+    });
+    return [];
+  }
   const results: IsolatedOwnerDraft[] = [];
+  let corruptCount = 0;
   for (const item of parsed) {
-    if (!isRecord(item)) continue;
+    if (!isPlainRecordPure(item)) {
+      corruptCount += 1;
+      continue;
+    }
     if (
       typeof item.id === "string" &&
       typeof item.ownerKey === "string" &&
@@ -304,7 +336,15 @@ function parseIsolatedDraftsJson(raw: string | null, ownerKey: string): Isolated
         isolatedAt: item.isolatedAt,
         ...(typeof item.spaceId === "string" ? { spaceId: item.spaceId } : {}),
       });
+    } else {
+      corruptCount += 1;
     }
+  }
+  if (corruptCount > 0) {
+    console.warn("[mobile-draft-safety] corrupt isolated draft entries retained", {
+      ownerKey,
+      corruptCount,
+    });
   }
   return results;
 }
@@ -313,19 +353,72 @@ export function saveIsolatedOwnerDrafts(
   input: IsolateOwnerDraftsInput,
   kv: MobileDraftKvDriver = DEFAULT_KV_DRIVER,
 ): void {
-  const existing = parseIsolatedDraftsJson(
-    kv.read(buildIsolatedDraftStorageKey(input.ownerKey)),
-    input.ownerKey,
-  );
-  const byId = new Map<string, IsolatedOwnerDraft>();
-  for (const draft of existing) {
-    byId.set(draft.id, draft);
+  const validIncoming = input.drafts.filter((draft) => draft.ownerKey === input.ownerKey);
+  if (validIncoming.length === 0) return;
+  const key = buildIsolatedDraftStorageKey(input.ownerKey);
+  const existingRaw = kv.read(key);
+  if (!existingRaw) {
+    kv.write(key, JSON.stringify(validIncoming));
+    return;
   }
-  for (const draft of input.drafts) {
-    if (draft.ownerKey !== input.ownerKey) continue;
-    byId.set(draft.id, draft);
+  let parsed: unknown;
+  let isArray = false;
+  try {
+    parsed = JSON.parse(existingRaw) as unknown;
+    isArray = Array.isArray(parsed);
+  } catch (error) {
+    ignoreExpectedError(error, "parse_invalid");
   }
-  kv.write(buildIsolatedDraftStorageKey(input.ownerKey), JSON.stringify([...byId.values()]));
+  if (isArray && Array.isArray(parsed)) {
+    const incomingById = new Map<string, IsolatedOwnerDraft>(
+      validIncoming.map((draft) => [draft.id, draft]),
+    );
+    const merged: unknown[] = [];
+    const replacedIds = new Set<string>();
+    for (const item of parsed) {
+      if (
+        isPlainRecordPure(item) &&
+        typeof item.id === "string" &&
+        item.ownerKey === input.ownerKey &&
+        typeof item.title === "string" &&
+        typeof item.contentMarkdown === "string" &&
+        typeof item.updatedAt === "string" &&
+        typeof item.isolatedAt === "string" &&
+        incomingById.has(item.id)
+      ) {
+        const replacement = incomingById.get(item.id);
+        if (replacement) {
+          merged.push(replacement);
+          replacedIds.add(item.id);
+        } else {
+          merged.push(item);
+        }
+      } else {
+        // Keep corrupt or unrelated entries verbatim so no bytes are lost on write.
+        merged.push(item);
+      }
+    }
+    for (const draft of validIncoming) {
+      if (!replacedIds.has(draft.id)) merged.push(draft);
+    }
+    kv.write(key, JSON.stringify(merged));
+    return;
+  }
+  const hash = sha256Hex(existingRaw).slice(0, 12);
+  const backupKey = `${key}:corrupt-raw:${hash}`;
+  if (kv.read(backupKey) !== existingRaw) {
+    kv.write(backupKey, existingRaw);
+  }
+  const nowIso = new Date().toISOString();
+  const recoveryEntry: IsolatedOwnerDraft = {
+    id: `corrupt-raw:${hash}`,
+    ownerKey: input.ownerKey,
+    title: "corrupt-isolated-drafts",
+    contentMarkdown: existingRaw,
+    updatedAt: nowIso,
+    isolatedAt: nowIso,
+  };
+  kv.write(key, JSON.stringify([recoveryEntry, ...validIncoming]));
 }
 
 export function readIsolatedOwnerDrafts(
@@ -375,9 +468,24 @@ export function collectMobileRevocationDraftCandidates(
     if (!key.startsWith(MOBILE_KV_PREFIXES.crashDraft)) continue;
     const docId = key.slice(MOBILE_KV_PREFIXES.crashDraft.length).trim();
     if (!docId || byId.has(docId)) continue;
-    const envelope = parseEnvelope(kv.read(key), docId);
-    if (!envelope) continue;
-    registerPayload(envelope, envelope.ownerKey ?? identity.ownerKey);
+    const inspection = inspectPersistedMobileCrashDraftEnvelope(kv.read(key), docId, key);
+    if (inspection.status === "missing") continue;
+    if (inspection.status === "corrupt") {
+      // Preserve raw corrupt crash draft contents before revocation purges crashDraft KV keys.
+      byId.set(docId, {
+        id: docId,
+        ownerKey: identity.ownerKey,
+        origin: "local_standalone",
+        derivedFromServerReplica: false,
+        serverEntityId: null,
+        baseVersion: 0,
+        title: `${docId} (corrupt:${inspection.reason})`,
+        contentMarkdown: inspection.raw,
+        updatedAt: new Date().toISOString(),
+      });
+      continue;
+    }
+    registerPayload(inspection.envelope, inspection.envelope.ownerKey ?? identity.ownerKey);
   }
 
   return Promise.resolve([...byId.values()]);

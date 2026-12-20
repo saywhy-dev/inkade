@@ -19,6 +19,8 @@ import {
 import { fileURLToPath } from "node:url";
 import { ID_PREFIXES } from "./ids-pure.ts";
 import {
+  LEGACY_LOCAL_SYNC_STORAGE_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
   PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
   PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
   PROTOCOL_LITE_ENTITY_TYPES,
@@ -62,6 +64,8 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
     expect(SYNC_MAX_PROTOCOL_VERSION).toBe(3);
     expect(SYNC_SCHEMA_VERSION).toBe(3);
     expect(PROTOCOL_LITE_SYNC_PROTOCOL_VERSION).toBe(3);
+    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(3);
+    expect(LEGACY_LOCAL_SYNC_STORAGE_VERSION).toBe(3);
 
     expect(ENTITY_TYPE_MANIFEST_HASH).toMatch(/^[0-9a-f]{64}$/);
     expect(ENTITY_TYPE_MANIFEST_HASH).toBe(PROTOCOL_LITE_MANIFEST_HASH);

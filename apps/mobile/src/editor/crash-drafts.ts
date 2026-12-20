@@ -7,6 +7,10 @@ import {
   type MobileHostToCanvasMessage,
   type OutlineNode,
 } from "@inkade/core";
+import {
+  parseMobileCrashDraftEnvelope,
+  type LocalCodecParseFailureReason,
+} from "@inkade/core/worker-safe";
 import type { ActiveEditorRebaseHandler } from "@inkade/sdk/react";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { getMobileDraftSafetyController } from "../storage/draft-safety-store.ts";
@@ -29,10 +33,25 @@ export interface CrashDraftKvAdapter {
   readonly remove: (key: string) => void;
 }
 
+export interface CorruptCrashDraftDiagnostic {
+  readonly key: string;
+  readonly docId: string;
+  readonly reason: LocalCodecParseFailureReason;
+  readonly detail: string;
+  readonly raw: string;
+}
+
+export type CrashDraftInspection =
+  | { readonly status: "missing" }
+  | { readonly status: "expired"; readonly draft: MobileCrashDraft }
+  | { readonly status: "ok"; readonly draft: MobileCrashDraft }
+  | ({ readonly status: "corrupt" } & CorruptCrashDraftDiagnostic);
+
 export interface ReadCrashDraftOptions {
   readonly maxAgeMs?: number | undefined;
   readonly now?: number | undefined;
   readonly kv?: CrashDraftKvAdapter | undefined;
+  readonly onCorrupt?: ((diagnostic: CorruptCrashDraftDiagnostic) => void) | undefined;
 }
 
 const DEFAULT_KV_ADAPTER: CrashDraftKvAdapter = {
@@ -43,22 +62,6 @@ const DEFAULT_KV_ADAPTER: CrashDraftKvAdapter = {
 
 export function buildCrashDraftKey(docId: string): string {
   return `${CRASH_DRAFT_KEY_PREFIX}${docId.trim()}`;
-}
-
-function isValidCrashDraftRecord(value: unknown, expectedDocId: string): value is MobileCrashDraft {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.docId === "string" &&
-    candidate.docId === expectedDocId &&
-    typeof candidate.baseVersion === "number" &&
-    Number.isFinite(candidate.baseVersion) &&
-    candidate.baseVersion >= 0 &&
-    typeof candidate.markdown === "string" &&
-    typeof candidate.updatedAt === "number" &&
-    Number.isFinite(candidate.updatedAt) &&
-    candidate.updatedAt > 0
-  );
 }
 
 /**
@@ -135,40 +138,65 @@ export function saveCrashDraft(
 }
 
 /**
- * Reads a persisted crash draft snapshot, auto-evicting corrupt or expired entries.
+ * Inspects a persisted crash draft snapshot without deleting corrupt payloads.
+ * Only validly parsed entries older than `maxAgeMs` are evicted automatically.
+ */
+export function inspectCrashDraft(
+  docId: string,
+  options: ReadCrashDraftOptions = {},
+): CrashDraftInspection {
+  const cleanDocId = docId.trim();
+  if (!cleanDocId) return { status: "missing" };
+  const kv = options.kv ?? DEFAULT_KV_ADAPTER;
+  const key = buildCrashDraftKey(cleanDocId);
+  const raw = kv.read(key);
+  const parsed = parseMobileCrashDraftEnvelope(raw, cleanDocId);
+  if (parsed === null || raw === null) return { status: "missing" };
+
+  if (!parsed.ok) {
+    const diagnostic: CorruptCrashDraftDiagnostic = {
+      key,
+      docId: cleanDocId,
+      reason: parsed.reason,
+      detail: parsed.detail,
+      raw,
+    };
+    console.warn("[mobile-crash-draft] corrupt crash draft retained", {
+      key,
+      docId: cleanDocId,
+      reason: diagnostic.reason,
+      detail: diagnostic.detail,
+    });
+    options.onCorrupt?.(diagnostic);
+    return { status: "corrupt", ...diagnostic };
+  }
+
+  const draft: MobileCrashDraft = {
+    docId: parsed.value.docId,
+    baseVersion: parsed.value.baseVersion,
+    markdown: parsed.value.markdown,
+    updatedAt: parsed.value.updatedAt,
+  };
+  const maxAgeMs = options.maxAgeMs ?? DEFAULT_CRASH_DRAFT_MAX_AGE_MS;
+  const now = options.now ?? Date.now();
+  if (now - draft.updatedAt > maxAgeMs) {
+    kv.remove(key);
+    return { status: "expired", draft };
+  }
+
+  return { status: "ok", draft };
+}
+
+/**
+ * Reads a persisted crash draft snapshot, retaining corrupt entries intact for recovery/export
+ * while evicting validly parsed entries that exceed `maxAgeMs`.
  */
 export function readCrashDraft(
   docId: string,
   options: ReadCrashDraftOptions = {},
 ): MobileCrashDraft | null {
-  const cleanDocId = docId.trim();
-  if (!cleanDocId) return null;
-  const kv = options.kv ?? DEFAULT_KV_ADAPTER;
-  const key = buildCrashDraftKey(cleanDocId);
-  const raw = kv.read(key);
-  if (!raw) return null;
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    kv.remove(key);
-    return null;
-  }
-
-  if (!isValidCrashDraftRecord(parsed, cleanDocId)) {
-    kv.remove(key);
-    return null;
-  }
-
-  const maxAgeMs = options.maxAgeMs ?? DEFAULT_CRASH_DRAFT_MAX_AGE_MS;
-  const now = options.now ?? Date.now();
-  if (now - parsed.updatedAt > maxAgeMs) {
-    kv.remove(key);
-    return null;
-  }
-
-  return parsed;
+  const inspection = inspectCrashDraft(docId, options);
+  return inspection.status === "ok" ? inspection.draft : null;
 }
 
 /**

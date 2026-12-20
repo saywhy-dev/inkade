@@ -810,4 +810,66 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
       await blockedEngine.stop().catch(() => undefined);
     }
   }, 20_000);
+
+  test("F4: SyncHealthContent distinguishes workspace_schema_regression from protocol_version_mismatch", async () => {
+    const { SyncHealthContent } = await import("./SyncHealthContent.tsx");
+    const { SyncEngineProvider } = await import("@inkade/sdk/react");
+    const { MemoryOutboxStore, MemoryReplicaStore, SingleTabLeaderElector, createSdkSyncTransport } =
+      await import("@inkade/sync-engine");
+    const { InkadeClient } = await import("@inkade/sdk");
+
+    const replica = new MemoryReplicaStore("ns_schema_reg_mobile");
+    const outbox = new MemoryOutboxStore("ns_schema_reg_mobile");
+    const engine = new SyncEngine({
+      namespace: "ns_schema_reg_mobile",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport: createSdkSyncTransport(
+        new InkadeClient({
+          baseUrl: "https://mock.inkade.test",
+          token: "tok_mobile_test",
+          fetch: globalThis.fetch,
+        }),
+      ),
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: false,
+      fallbackPullIntervalMs: 0,
+    });
+    const baseState = engine.getState();
+    const stateSpy = spyOn(engine, "getState").mockReturnValue({
+      ...baseState,
+      protocolMismatchBlocked: true,
+      blockedReason: "workspace_schema_regression",
+      protocolMismatch: {
+        blocked: true,
+        expectedProtocolVersion: null,
+        expectedWorkspaceSchemaVersion: 2,
+        actualWorkspaceSchemaVersion: 1,
+        primaryReason: "workspace_schema_regression",
+        totalIncompatibleMutations: 0,
+        totalIncompatibleConflicts: 0,
+        totalUncommittedDrafts: 0,
+        totalPendingBlobs: 0,
+        namespaces: [],
+        recoveryActions: [],
+        needsDisposableReplicaReset: false,
+      },
+    });
+    try {
+      const screen = await renderMobileScreen(
+        <SyncEngineProvider engine={engine} outboxStore={outbox} replicaStore={replica}>
+          <SyncHealthContent />
+        </SyncEngineProvider>,
+      );
+      activeScreen = screen;
+      await screen.waitFor(() => screen.queryByTestId("mobile-protocol-mismatch-row"), 10_000);
+      const schemaText = screen.getByTestId("mobile-protocol-mismatch-row").textContent ?? "";
+      expect(schemaText).toContain(enUS.sync.protocolMismatchWorkspaceSchemaDesc);
+      expect(schemaText).not.toContain(enUS.mobile.settings.protocolBlockedUnknownReason);
+      expect(schemaText).not.toContain(enUS.sync.protocolReasonVersionMismatch);
+    } finally {
+      stateSpy.mockRestore();
+      await engine.stop().catch(() => undefined);
+    }
+  }, 20_000);
 });

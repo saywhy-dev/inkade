@@ -4,10 +4,10 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   isCustomEntityType,
+  LOCAL_SYNC_STORAGE_VERSION,
   markdownToPlainText,
   PROTOCOL_VERSION_MISMATCH,
   SYNC_OP_NAMES,
-  SYNC_SCHEMA_VERSION,
   type CustomObjectLifecycleOp,
   type CustomObjectPatchOp,
   type CustomObjectUpsertOp,
@@ -168,17 +168,43 @@ export function validateWorkspaceSchemaVersion(
   return null;
 }
 
+export interface ProtocolMismatchBlockDetails {
+  readonly expectedWorkspaceSchemaVersion?: number | null | undefined;
+  readonly actualWorkspaceSchemaVersion?: unknown;
+}
+
+function normalizeActualWorkspaceSchemaVersion(value: unknown): number | string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") return value;
+  return JSON.stringify(value) ?? "unknown";
+}
+
 export async function blockEngineForProtocolVersionMismatch(
   ctx: EngineRuntimeContext,
   source: "push" | "pull" | "bootstrap" | "checksum" | "storage",
   errOrMessage: unknown,
   reason: ProtocolMismatchBlockedReason = "protocol_version_mismatch",
+  details?: ProtocolMismatchBlockDetails,
 ): Promise<void> {
   const message = typeof errOrMessage === "string" ? errOrMessage : extractErrorMessage(errOrMessage);
-  const detected = extractDetectedProtocolVersion(errOrMessage);
+  const isSchemaRegression = reason === "workspace_schema_regression";
+  const detected = isSchemaRegression ? null : extractDetectedProtocolVersion(errOrMessage);
+  const expectedWorkspaceSchemaVersion = isSchemaRegression
+    ? (details?.expectedWorkspaceSchemaVersion ?? null)
+    : undefined;
+  const actualWorkspaceSchemaVersion = isSchemaRegression
+    ? normalizeActualWorkspaceSchemaVersion(details?.actualWorkspaceSchemaVersion)
+    : undefined;
   const report: ProtocolMismatchReport = {
     blocked: true,
-    expectedProtocolVersion: SYNC_SCHEMA_VERSION,
+    expectedProtocolVersion: isSchemaRegression ? null : LOCAL_SYNC_STORAGE_VERSION,
+    ...(isSchemaRegression
+      ? {
+          expectedWorkspaceSchemaVersion,
+          actualWorkspaceSchemaVersion,
+        }
+      : {}),
     primaryReason: reason,
     totalIncompatibleMutations: 0,
     totalIncompatibleConflicts: 0,
@@ -206,10 +232,17 @@ export async function blockEngineForProtocolVersionMismatch(
   ctx.state.protocolMismatchBlocked = true;
   ctx.state.blockedReason = reason;
   ctx.state.protocolMismatchReport = report;
-  ctx.state.lastError = `Sync V3 blocked (${reason}): ${message}`;
+  ctx.state.lastError = `Sync blocked (${reason}): ${message}`;
   await ctx.recordDiagnostic("error", source, ctx.state.lastError, {
     primaryReason: reason,
-    ...(detected !== null ? { detectedProtocolVersion: detected } : {}),
+    ...(isSchemaRegression
+      ? {
+          expectedWorkspaceSchemaVersion: expectedWorkspaceSchemaVersion ?? null,
+          actualWorkspaceSchemaVersion: actualWorkspaceSchemaVersion ?? null,
+        }
+      : detected !== null
+        ? { detectedProtocolVersion: detected }
+        : {}),
   });
   await ctx.refreshState();
 }
@@ -324,7 +357,7 @@ export function createInitialMeta(): ReplicaSyncMeta {
     lastPullAt: null,
     lastPushAt: null,
     serverInstanceId: null,
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: null,
   };
 }

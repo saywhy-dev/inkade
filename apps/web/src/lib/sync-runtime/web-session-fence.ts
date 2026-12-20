@@ -1,4 +1,10 @@
-import { ignoreExpectedError, isPlainRecord, sha256Hex } from "@inkade/core";
+import { ignoreExpectedError, sha256Hex } from "@inkade/core";
+import {
+  isPlainRecordPure,
+  parsePersistedGenerationFence,
+  type LocalCodecParseFailureReason,
+  type ParsedPersistedGenerationFence,
+} from "@inkade/core/worker-safe";
 import {
   SharedFenceWriteBlockedError,
   StaleSessionGenerationError,
@@ -7,7 +13,6 @@ import {
   type IsolatedOwnerDraft,
   type IsolatedOwnerEscapeBundle,
   type PersistedGenerationFence,
-  type SessionExitAuditReason,
   type SessionIdentity,
 } from "@inkade/sdk";
 import type { InkadeClient } from "@inkade/sdk";
@@ -26,7 +31,13 @@ import { triggerBrowserDownload } from "../escape-export.ts";
 import { purgeSwAttachmentCache } from "../pwa-update.ts";
 import {
   collectWebRevocationDraftCandidates,
+  mergeIsolatedDraftsPreservingCorruptRaw,
+  parseIsolatedOwnerDraftItem,
+  parseStorageRawJson,
   QC_OFFLINE_QUEUE_PREFIX,
+  type WebCorruptStorageDiagnostic,
+  type WebIsolatedOwnerDraftsInspection,
+  type WebOwnerEscapeBundleInspection,
 } from "./web-revocation-candidates.ts";
 import {
   clearAllCachedSessionSnapshots,
@@ -93,8 +104,31 @@ function getBrowserLocalStorage(override?: KeyValueStorageLike): KeyValueStorage
 
 let headlessMemoryFence: PersistedGenerationFence | null = null;
 
+export type PersistedGenerationFenceFailureReason =
+  | LocalCodecParseFailureReason
+  | "storage_read_error";
+
+export interface CorruptGenerationFenceDiagnostic {
+  readonly key: string;
+  readonly reason: PersistedGenerationFenceFailureReason;
+  readonly detail: string;
+  readonly raw: string | null;
+}
+
+export type PersistedGenerationFenceInspection =
+  | { readonly status: "missing" }
+  | { readonly status: "ok"; readonly fence: PersistedGenerationFence }
+  | ({ readonly status: "corrupt" } & CorruptGenerationFenceDiagnostic);
+
+let lastCorruptFenceDiagnostic: CorruptGenerationFenceDiagnostic | null = null;
+
+export function getLastCorruptGenerationFenceDiagnostic(): CorruptGenerationFenceDiagnostic | null {
+  return lastCorruptFenceDiagnostic;
+}
+
 export function clearHeadlessMemoryFence(): void {
   headlessMemoryFence = null;
+  lastCorruptFenceDiagnostic = null;
 }
 
 function probeSharedCoordination(override?: KeyValueStorageLike): SharedCoordinationStatus {
@@ -119,68 +153,92 @@ function probeSharedCoordination(override?: KeyValueStorageLike): SharedCoordina
   }
 }
 
-const VALID_AUDIT_REASONS: ReadonlySet<string> = new Set([
-  "token_revoked",
-  "session_revoked",
-  "permission_revoked",
-  "user_confirmed",
-  "identity_switch",
-]);
-
-function parsePersistedFenceRaw(raw: string | null): PersistedGenerationFence | null {
-  if (!raw) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    console.warn("[web-session-fence] corrupt generation fence JSON", error);
-    return null;
-  }
-  if (!isPlainRecord(parsed)) return null;
-  if (
-    typeof parsed.generation !== "number" ||
-    !Number.isFinite(parsed.generation) ||
-    typeof parsed.endpoint !== "string" ||
-    typeof parsed.accountId !== "string" ||
-    typeof parsed.sessionId !== "string" ||
-    typeof parsed.ownerKey !== "string"
-  ) {
-    return null;
-  }
-  const reasonRaw = typeof parsed.reason === "string" && VALID_AUDIT_REASONS.has(parsed.reason)
-    ? (parsed.reason as SessionExitAuditReason)
-    : "token_revoked";
-  const quarantinedNamespaces = Array.isArray(parsed.quarantinedNamespaces)
-    ? parsed.quarantinedNamespaces.filter((ns): ns is string => typeof ns === "string" && ns.length > 0)
-    : [];
+function toPersistedGenerationFence(
+  parsed: ParsedPersistedGenerationFence,
+): PersistedGenerationFence {
   return {
     generation: parsed.generation,
     endpoint: parsed.endpoint,
     accountId: parsed.accountId,
     sessionId: parsed.sessionId,
     ownerKey: parsed.ownerKey,
-    reason: reasonRaw,
-    retryPending: parsed.retryPending === true,
-    quarantinedNamespaces,
-    fencedAt: typeof parsed.fencedAt === "string" ? parsed.fencedAt : new Date().toISOString(),
-    ...(typeof parsed.localError === "string" ? { localError: parsed.localError } : {}),
+    reason: parsed.reason,
+    retryPending: parsed.retryPending,
+    quarantinedNamespaces: [...parsed.quarantinedNamespaces],
+    fencedAt: parsed.fencedAt ?? new Date().toISOString(),
+    ...(parsed.localError !== undefined ? { localError: parsed.localError } : {}),
   };
+}
+
+function parsePersistedFenceInspection(raw: string | null): PersistedGenerationFenceInspection {
+  const parsed = parsePersistedGenerationFence(raw);
+  if (parsed === null) {
+    return { status: "missing" };
+  }
+  if (!parsed.ok) {
+    return {
+      status: "corrupt",
+      key: GENERATION_FENCE_STORAGE_KEY,
+      reason: parsed.reason,
+      detail: parsed.detail,
+      raw,
+    };
+  }
+  return { status: "ok", fence: toPersistedGenerationFence(parsed.value) };
+}
+
+function recordCorruptFenceDiagnostic(
+  diagnostic: CorruptGenerationFenceDiagnostic,
+  context: string,
+): void {
+  lastCorruptFenceDiagnostic = diagnostic;
+  console.warn(`[web-session-fence] ${context}`, {
+    key: diagnostic.key,
+    reason: diagnostic.reason,
+    detail: diagnostic.detail,
+  });
+}
+
+export function inspectPersistedGenerationFenceSync(
+  override?: KeyValueStorageLike,
+): PersistedGenerationFenceInspection {
+  if (!override && typeof window === "undefined") {
+    lastCorruptFenceDiagnostic = null;
+    return headlessMemoryFence
+      ? { status: "ok", fence: headlessMemoryFence }
+      : { status: "missing" };
+  }
+  const storage = getBrowserLocalStorage(override);
+  if (!storage) {
+    return { status: "missing" };
+  }
+  let raw: string | null;
+  try {
+    raw = storage.getItem(GENERATION_FENCE_STORAGE_KEY);
+  } catch (error) {
+    const diagnostic: CorruptGenerationFenceDiagnostic = {
+      key: GENERATION_FENCE_STORAGE_KEY,
+      reason: "storage_read_error",
+      detail: formatSyncLifecycleError(error),
+      raw: null,
+    };
+    recordCorruptFenceDiagnostic(diagnostic, "failed reading generation fence");
+    return { status: "corrupt", ...diagnostic };
+  }
+  const inspection = parsePersistedFenceInspection(raw);
+  if (inspection.status === "corrupt") {
+    recordCorruptFenceDiagnostic(inspection, "corrupt generation fence retained");
+    return inspection;
+  }
+  lastCorruptFenceDiagnostic = null;
+  return inspection;
 }
 
 export function readPersistedGenerationFenceSync(
   override?: KeyValueStorageLike,
 ): PersistedGenerationFence | null {
-  if (!override && typeof window === "undefined") {
-    return headlessMemoryFence;
-  }
-  const storage = getBrowserLocalStorage(override);
-  if (!storage) return null;
-  try {
-    return parsePersistedFenceRaw(storage.getItem(GENERATION_FENCE_STORAGE_KEY));
-  } catch (error) {
-    console.warn("[web-session-fence] failed reading generation fence", error);
-    return null;
-  }
+  const inspection = inspectPersistedGenerationFenceSync(override);
+  return inspection.status === "ok" ? inspection.fence : null;
 }
 
 export function persistGenerationFenceStrict(
@@ -189,6 +247,7 @@ export function persistGenerationFenceStrict(
 ): void {
   if (!override && typeof window === "undefined") {
     headlessMemoryFence = fence;
+    lastCorruptFenceDiagnostic = null;
     return;
   }
   const coord = probeSharedCoordination(override);
@@ -199,12 +258,19 @@ export function persistGenerationFenceStrict(
   if (!storage) {
     throw new SharedFenceWriteBlockedError("Shared storage unavailable for fence persistence");
   }
+  const existing = inspectPersistedGenerationFenceSync(override);
+  if (existing.status === "corrupt") {
+    throw new SharedFenceWriteBlockedError(
+      `Refusing to overwrite corrupt generation fence (${existing.reason}): ${existing.detail}`,
+    );
+  }
   const encoded = JSON.stringify(fence);
   storage.setItem(GENERATION_FENCE_STORAGE_KEY, encoded);
-  const confirmed = parsePersistedFenceRaw(storage.getItem(GENERATION_FENCE_STORAGE_KEY));
-  if (!confirmed || confirmed.generation < fence.generation) {
+  const confirmed = parsePersistedFenceInspection(storage.getItem(GENERATION_FENCE_STORAGE_KEY));
+  if (confirmed.status !== "ok" || confirmed.fence.generation < fence.generation) {
     throw new SharedFenceWriteBlockedError("Failed to verify persisted session generation fence");
   }
+  lastCorruptFenceDiagnostic = null;
 }
 
 interface FenceBroadcastPayload {
@@ -213,7 +279,7 @@ interface FenceBroadcastPayload {
 }
 
 function parseBroadcastPayload(data: unknown): FenceBroadcastPayload | null {
-  if (!isPlainRecord(data)) return null;
+  if (!isPlainRecordPure(data)) return null;
   if (
     (data.type === "fence_advance" || data.type === "fence_ack") &&
     typeof data.generation === "number" &&
@@ -297,11 +363,17 @@ export function subscribeWebGenerationFence(
     const win = window;
     const onStorage = (event: StorageEvent) => {
       if (event.key !== GENERATION_FENCE_STORAGE_KEY || !event.newValue) return;
-      const parsed = parsePersistedFenceRaw(event.newValue);
-      if (parsed) {
-        void Promise.resolve(onRemoteGeneration(parsed.generation)).catch((error: unknown) => {
-          console.warn("[web-session-fence] storage event remote generation sync failed", error);
-        });
+      const inspection = parsePersistedFenceInspection(event.newValue);
+      if (inspection.status === "corrupt") {
+        recordCorruptFenceDiagnostic(inspection, "corrupt generation fence storage event");
+        return;
+      }
+      if (inspection.status === "ok") {
+        void Promise.resolve(onRemoteGeneration(inspection.fence.generation)).catch(
+          (error: unknown) => {
+            console.warn("[web-session-fence] storage event remote generation sync failed", error);
+          },
+        );
       }
     };
     win.addEventListener("storage", onStorage);
@@ -451,41 +523,83 @@ function isolatedDraftsStorageKey(ownerKey: string): string {
 
 export function isolateWebOwnerPersonalDrafts(input: IsolateOwnerDraftsInput): void {
   if (typeof window === "undefined" || input.drafts.length === 0) return;
-  const key = isolatedDraftsStorageKey(input.ownerKey);
-  const existing = readWebOwnerIsolatedDrafts(input.ownerKey);
-  const byId = new Map<string, IsolatedOwnerDraft>(existing.map((d) => [d.id, d]));
-  for (const draft of input.drafts) {
-    if (draft.ownerKey !== input.ownerKey) continue;
-    byId.set(draft.id, draft);
+  const storage = window.localStorage;
+  mergeIsolatedDraftsPreservingCorruptRaw({
+    key: isolatedDraftsStorageKey(input.ownerKey),
+    ownerKey: input.ownerKey,
+    incoming: input.drafts,
+    readRaw: (key) => readStorageRaw(storage, key),
+    writeRaw: (key, value) => {
+      storage.setItem(key, value);
+    },
+  });
+}
+
+export function inspectWebOwnerIsolatedDrafts(
+  ownerKey: string,
+): WebIsolatedOwnerDraftsInspection {
+  if (typeof window === "undefined" || !ownerKey) {
+    return { status: "missing", drafts: [], diagnostics: [] };
   }
-  writeStorageJson(window.localStorage, key, [...byId.values()]);
+  const key = isolatedDraftsStorageKey(ownerKey);
+  const parsedRes = parseStorageRawJson(window.localStorage, key, "isolated owner drafts");
+  if (parsedRes.status === "missing") {
+    return { status: "missing", drafts: [], diagnostics: [] };
+  }
+  if (parsedRes.status === "corrupt") {
+    console.warn("[web-session-fence] corrupt isolated owner drafts retained", {
+      key,
+      reason: parsedRes.diagnostic.reason,
+      detail: parsedRes.diagnostic.detail,
+    });
+    return { status: "corrupt", drafts: [], diagnostics: [parsedRes.diagnostic] };
+  }
+  if (!Array.isArray(parsedRes.value)) {
+    const diagnostic: WebCorruptStorageDiagnostic = {
+      key,
+      reason: "invalid_shape",
+      detail: "isolated owner drafts: expected JSON array",
+      raw: parsedRes.raw,
+    };
+    console.warn("[web-session-fence] corrupt isolated owner drafts retained", {
+      key,
+      reason: diagnostic.reason,
+      detail: diagnostic.detail,
+    });
+    return { status: "corrupt", drafts: [], diagnostics: [diagnostic] };
+  }
+  const drafts: IsolatedOwnerDraft[] = [];
+  const diagnostics: WebCorruptStorageDiagnostic[] = [];
+  parsedRes.value.forEach((item, index) => {
+    const entry = parseIsolatedOwnerDraftItem(
+      item,
+      ownerKey,
+      key,
+      index,
+      "isolated owner drafts",
+      parsedRes.raw,
+    );
+    if (entry.ok) {
+      drafts.push(entry.draft);
+    } else {
+      diagnostics.push(entry.diagnostic);
+    }
+  });
+  if (diagnostics.length > 0) {
+    console.warn("[web-session-fence] corrupt isolated owner draft entries retained", {
+      key,
+      count: diagnostics.length,
+    });
+  }
+  return {
+    status: diagnostics.length === 0 ? "ok" : drafts.length > 0 ? "partial_corrupt" : "corrupt",
+    drafts,
+    diagnostics,
+  };
 }
 
 export function readWebOwnerIsolatedDrafts(ownerKey: string): IsolatedOwnerDraft[] {
-  if (typeof window === "undefined" || !ownerKey) return [];
-  const parsed = readStorageJson<unknown>(window.localStorage, isolatedDraftsStorageKey(ownerKey));
-  if (!Array.isArray(parsed)) return [];
-  const out: IsolatedOwnerDraft[] = [];
-  for (const item of parsed) {
-    if (!isPlainRecord(item)) continue;
-    if (
-      typeof item.id === "string" &&
-      item.ownerKey === ownerKey &&
-      typeof item.title === "string" &&
-      typeof item.contentMarkdown === "string"
-    ) {
-      out.push({
-        id: item.id,
-        ownerKey: item.ownerKey,
-        title: item.title,
-        contentMarkdown: item.contentMarkdown,
-        updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : new Date().toISOString(),
-        isolatedAt: typeof item.isolatedAt === "string" ? item.isolatedAt : new Date().toISOString(),
-        ...(typeof item.spaceId === "string" ? { spaceId: item.spaceId } : {}),
-      });
-    }
-  }
-  return out;
+  return inspectWebOwnerIsolatedDrafts(ownerKey).drafts;
 }
 
 /**
@@ -560,29 +674,96 @@ export function writeWebOwnerEscapeBundle(input: IsolatedOwnerEscapeBundle): voi
   }
 }
 
+export function inspectWebOwnerEscapeBundle(
+  ownerKey: string,
+): WebOwnerEscapeBundleInspection {
+  if (typeof window === "undefined" || !ownerKey) {
+    return { status: "missing", bundle: null, diagnostics: [] };
+  }
+  const key = isolatedEscapeBundleStorageKey(ownerKey);
+  const parsedRes = parseStorageRawJson(window.localStorage, key, "isolated owner escape bundle");
+  if (parsedRes.status === "missing") {
+    return { status: "missing", bundle: null, diagnostics: [] };
+  }
+  if (parsedRes.status === "corrupt") {
+    console.warn("[web-session-fence] corrupt isolated escape bundle retained", {
+      key,
+      reason: parsedRes.diagnostic.reason,
+      detail: parsedRes.diagnostic.detail,
+    });
+    return { status: "corrupt", bundle: null, diagnostics: [parsedRes.diagnostic] };
+  }
+  if (!isPlainRecordPure(parsedRes.value) || parsedRes.value.ownerKey !== ownerKey) {
+    const diagnostic: WebCorruptStorageDiagnostic = {
+      key,
+      reason: isPlainRecordPure(parsedRes.value) ? "invalid_field" : "invalid_shape",
+      detail: isPlainRecordPure(parsedRes.value)
+        ? "isolated owner escape bundle: ownerKey mismatch"
+        : "isolated owner escape bundle: expected JSON object",
+      raw: parsedRes.raw,
+    };
+    console.warn("[web-session-fence] corrupt isolated escape bundle retained", {
+      key,
+      reason: diagnostic.reason,
+      detail: diagnostic.detail,
+    });
+    return { status: "corrupt", bundle: null, diagnostics: [diagnostic] };
+  }
+  const rec = parsedRes.value;
+  const diagnostics: WebCorruptStorageDiagnostic[] = [];
+  const serverReplicaDrafts: IsolatedOwnerDraft[] = [];
+  if (Array.isArray(rec.serverReplicaDrafts)) {
+    rec.serverReplicaDrafts.forEach((draft, index) => {
+      const entry = parseIsolatedOwnerDraftItem(
+        draft,
+        ownerKey,
+        key,
+        index,
+        "isolated owner escape bundle.serverReplicaDrafts",
+        parsedRes.raw,
+      );
+      if (entry.ok) {
+        serverReplicaDrafts.push(entry.draft);
+      } else {
+        diagnostics.push(entry.diagnostic);
+      }
+    });
+  } else if (rec.serverReplicaDrafts !== undefined) {
+    diagnostics.push({
+      key,
+      reason: "invalid_field",
+      detail: "isolated owner escape bundle: serverReplicaDrafts must be an array",
+      raw: parsedRes.raw,
+    });
+  }
+  if (diagnostics.length > 0) {
+    console.warn("[web-session-fence] corrupt isolated escape bundle entries retained", {
+      key,
+      count: diagnostics.length,
+    });
+  }
+  return {
+    status: diagnostics.length === 0 ? "ok" : "partial_corrupt",
+    bundle: {
+      ownerKey,
+      generation: typeof rec.generation === "number" && Number.isFinite(rec.generation)
+        ? rec.generation
+        : 0,
+      capturedAt:
+        typeof rec.capturedAt === "string" ? rec.capturedAt : new Date().toISOString(),
+      namespaces: Array.isArray(rec.namespaces)
+        ? (rec.namespaces as IsolatedOwnerEscapeBundle["namespaces"])
+        : [],
+      serverReplicaDrafts,
+    },
+    diagnostics,
+  };
+}
+
 export function readWebOwnerEscapeBundle(
   ownerKey: string,
 ): IsolatedOwnerEscapeBundle | null {
-  if (typeof window === "undefined" || !ownerKey) return null;
-  const parsed = readStorageJson<Partial<IsolatedOwnerEscapeBundle>>(
-    window.localStorage,
-    isolatedEscapeBundleStorageKey(ownerKey),
-  );
-  if (!parsed || typeof parsed !== "object") return null;
-  if (parsed.ownerKey !== ownerKey) return null;
-  return {
-    ownerKey,
-    generation: typeof parsed.generation === "number" ? parsed.generation : 0,
-    capturedAt:
-      typeof parsed.capturedAt === "string" ? parsed.capturedAt : new Date().toISOString(),
-    namespaces: Array.isArray(parsed.namespaces) ? parsed.namespaces : [],
-    serverReplicaDrafts: Array.isArray(parsed.serverReplicaDrafts)
-      ? parsed.serverReplicaDrafts.filter(
-          (draft): draft is IsolatedOwnerDraft =>
-            isPlainRecord(draft) && draft.ownerKey === ownerKey && typeof draft.id === "string",
-        )
-      : [],
-  };
+  return inspectWebOwnerEscapeBundle(ownerKey).bundle;
 }
 
 function doesBrowserStorageMatchIdentity(revokedIdentity: SessionIdentity): boolean {
@@ -727,8 +908,14 @@ export function assertWebFenceAllowsWrite(args: {
       coord.error ?? "Shared storage/coordination unavailable: refusing shared write",
     );
   }
-  const fence = readPersistedGenerationFenceSync(args.storage);
-  if (fence) {
+  const inspection = inspectPersistedGenerationFenceSync(args.storage);
+  if (inspection.status === "corrupt") {
+    throw new SharedFenceWriteBlockedError(
+      `Shared writes blocked: persisted generation fence is corrupt (${inspection.reason}): ${inspection.detail}`,
+    );
+  }
+  if (inspection.status === "ok") {
+    const fence = inspection.fence;
     if (fence.generation > args.writerGeneration) {
       throw new StaleSessionGenerationError(fence.generation, args.writerGeneration);
     }

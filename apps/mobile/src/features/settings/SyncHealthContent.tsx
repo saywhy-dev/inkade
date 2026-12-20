@@ -56,6 +56,8 @@ function formatMobileProtocolBlockedReason(
       return t("sync.protocolReasonLegacyDrafts");
     case "protocol_version_mismatch":
       return t("sync.protocolReasonVersionMismatch");
+    case "workspace_schema_regression":
+      return t("sync.protocolMismatchWorkspaceSchemaDesc");
     default:
       return t("mobile.settings.protocolBlockedUnknownReason");
   }

@@ -17,19 +17,35 @@ import {
   mobileLifecycleFenceState,
   resolveCurrentIdentityFromStore,
 } from "./mobile-session-adapter.ts";
-import { readPersistedFenceSync } from "./mobile-session-storage.ts";
+import { inspectPersistedFenceSync } from "./mobile-session-storage.ts";
+
+function blockControllerIfFenceCorrupt(controller: SessionLifecycleController): boolean {
+  const inspection = inspectPersistedFenceSync();
+  if (inspection.status !== "corrupt") return false;
+  controller.blockSharedWrites(
+    `Shared writes blocked: persisted mobile generation fence is corrupt (${inspection.reason}): ${inspection.detail}`,
+  );
+  return true;
+}
 
 let activeController: SessionLifecycleController = new SessionLifecycleController({
   adapter: createMobilePlatformSessionAdapter(() => activeController.getGeneration()),
   initialIdentity: resolveCurrentIdentityFromStore(),
   initialGeneration: mobileLifecycleFenceState.lastKnownMaxGeneration,
 });
+blockControllerIfFenceCorrupt(activeController);
 
 function createNextGenerationController(identity: SessionIdentity | null): SessionLifecycleController {
+  const inspection = inspectPersistedFenceSync();
+  if (inspection.status === "corrupt") {
+    blockControllerIfFenceCorrupt(activeController);
+    return activeController;
+  }
+  const persistedGen = inspection.status === "ok" ? inspection.fence.generation : 0;
   mobileLifecycleFenceState.lastKnownMaxGeneration = Math.max(
     mobileLifecycleFenceState.lastKnownMaxGeneration + 1,
     activeController.getGeneration() + 1,
-    (readPersistedFenceSync()?.generation ?? 0) + 1,
+    persistedGen + 1,
   );
   mobileLifecycleFenceState.frozenGeneration = null;
   activeController = new SessionLifecycleController({
@@ -47,8 +63,10 @@ function getIdentityKey(identity: SessionIdentity | null): string {
 
 function syncLifecycleControllerWithStore(): void {
   if (mobileLifecycleFenceState.controlledTransitionDepth > 0) return;
+  if (blockControllerIfFenceCorrupt(activeController)) return;
   const nextIdentity = resolveCurrentIdentityFromStore();
   const snap = activeController.getSnapshot();
+  if (snap.sharedWritesBlocked) return;
   const nextKey = getIdentityKey(nextIdentity);
   const currentKey = getIdentityKey(snap.identity);
 
@@ -102,6 +120,10 @@ export function getMobileLifecycleGeneration(): number {
 }
 
 export function isMobileLifecycleWriteAllowed(namespace?: string): boolean {
+  if (inspectPersistedFenceSync().status === "corrupt") {
+    blockControllerIfFenceCorrupt(activeController);
+    return false;
+  }
   const controller = getMobileSessionLifecycleController();
   const gen = controller.getGeneration();
   if (
@@ -173,12 +195,17 @@ export function resetMobileSessionLifecycleForTesting(options?: {
   if (!options?.preservePersistedFence) {
     removeKvKey(MOBILE_KV_KEYS.sessionGenerationFence);
   }
-  const persistedFence = options?.preservePersistedFence ? readPersistedFenceSync() : null;
-  const initialGen = Math.max(1, persistedFence?.generation ?? 1);
+  const inspection = options?.preservePersistedFence ? inspectPersistedFenceSync() : null;
+  const initialGen = Math.max(1, inspection?.status === "ok" ? inspection.fence.generation : 1);
   mobileLifecycleFenceState.lastKnownMaxGeneration = initialGen;
   activeController = new SessionLifecycleController({
     adapter: createMobilePlatformSessionAdapter(() => activeController.getGeneration()),
     initialIdentity: resolveCurrentIdentityFromStore(),
     initialGeneration: initialGen,
   });
+  if (inspection?.status === "corrupt") {
+    activeController.blockSharedWrites(
+      `Shared writes blocked: persisted mobile generation fence is corrupt (${inspection.reason}): ${inspection.detail}`,
+    );
+  }
 }

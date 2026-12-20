@@ -1,4 +1,4 @@
-import { ENTITY_TYPE_MANIFEST_HASH, SYNC_SCHEMA_VERSION } from "@inkade/core";
+import { ENTITY_TYPE_MANIFEST_HASH, LOCAL_SYNC_STORAGE_VERSION } from "@inkade/core";
 import {
   checkAccountSwitchGuard,
   type PersistedNamespaceSnapshotSource,
@@ -85,7 +85,7 @@ interface MobileSqliteDbEntry {
 const MOBILE_SYNC_REGISTRY_DB_NAME = "inkade-mobile-sync-registry.db";
 const DEFAULT_MOBILE_SYNC_DB_NAME = "inkade-mobile-sync.db";
 const MOBILE_SYNC_SCHEMA_CONTRACT_KEY = "mobile_sync_schema_contract";
-const MOBILE_SYNC_CONTRACT_VALUE = `${SYNC_SCHEMA_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`;
+const MOBILE_SYNC_CONTRACT_VALUE = `${LOCAL_SYNC_STORAGE_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`;
 
 const openedDbEntries = new Map<string, MobileSqliteDbEntry>();
 const syncInterrupters = new Map<string, Set<MobileSyncInterrupter>>();

@@ -1,5 +1,5 @@
 import { sha256Hex } from "@inkade/core/clipper-lite";
-import { PROTOCOL_LITE_SYNC_PROTOCOL_VERSION } from "@inkade/core/protocol-lite";
+import { LOCAL_SYNC_STORAGE_VERSION } from "@inkade/core/protocol-lite";
 import { asWorkspaceId } from "@inkade/core/worker-safe";
 import type {
   LocalOutboxStore,
@@ -108,10 +108,11 @@ function normalizeParsedMeta(raw: SyncNamespaceMeta): SyncNamespaceMeta {
   };
 }
 
-function computeWorkerSafeSyncNamespaceId(
+export function computeWorkerSafeSyncNamespaceId(
   serverIdentity: string,
   workspaceId: string,
   principalId: string,
+  storageVersion: number = LOCAL_SYNC_STORAGE_VERSION,
 ): string {
   if (!serverIdentity.trim() || !workspaceId.trim() || !principalId.trim()) {
     throw new Error(
@@ -120,7 +121,7 @@ function computeWorkerSafeSyncNamespaceId(
   }
   const normalizedIdentity = serverIdentity.trim().toLowerCase().replace(/\/+$/, "");
   return sha256Hex(
-    `${normalizedIdentity}|${workspaceId}|${principalId}|v${PROTOCOL_LITE_SYNC_PROTOCOL_VERSION}`,
+    `${normalizedIdentity}|${workspaceId}|${principalId}|v${storageVersion}`,
   ).slice(0, 32);
 }
 
@@ -134,7 +135,12 @@ export function resolveSyncNamespace(input: SyncNamespaceInput): string {
     input.serverInstanceId.trim().length > 0
       ? input.serverInstanceId
       : input.serverOrigin;
-  return computeWorkerSafeSyncNamespaceId(identity, input.workspaceId, input.principalId);
+  return computeWorkerSafeSyncNamespaceId(
+    identity,
+    input.workspaceId,
+    input.principalId,
+    input.storageVersion,
+  );
 }
 
 /**

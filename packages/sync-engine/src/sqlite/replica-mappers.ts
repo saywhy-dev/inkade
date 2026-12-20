@@ -5,7 +5,7 @@ import {
   DOCUMENT_VISIBILITIES,
   ignoreExpectedError,
   isTrustTierScopedEntityType,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
   type DocumentVisibility,
   type ObjectQuerySortField,
   type OpenEntityType,
@@ -61,7 +61,7 @@ export const DEFAULT_REPLICA_META: ReplicaSyncMeta = {
   lastPullAt: null,
   lastPushAt: null,
   serverInstanceId: null,
-  protocolVersion: SYNC_SCHEMA_VERSION,
+  protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
   workspaceSchemaVersion: null,
 };
 

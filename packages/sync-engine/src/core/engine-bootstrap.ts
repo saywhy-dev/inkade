@@ -11,6 +11,7 @@ import {
   createInitialMeta,
   MAX_BOOTSTRAP_RESTARTS,
   UnknownSyncEntityTypeError,
+  validateWorkspaceSchemaVersion,
 } from "./engine-helpers.ts";
 import { applyHydratedPullBatch, hydratePullEntries } from "./engine-pull-apply.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
@@ -70,6 +71,8 @@ async function runHotBootstrapStage(
     existingMeta.bootstrapPhase === "hot" ? existingMeta.syncEpoch : null;
   let expectedScopeHash: string | null =
     existingMeta.bootstrapPhase === "hot" ? existingMeta.scopeHash : null;
+  let expectedWorkspaceSchemaVersion: number | null =
+    existingMeta.workspaceSchemaVersion ?? null;
 
   while (true) {
     const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
@@ -86,11 +89,10 @@ async function runHotBootstrapStage(
       ),
     );
 
-    if (res.rebootstrapRequired) {
-      await resetReplicaForBootstrapRetry(ctx, "Hot", res.rebootstrapReason);
-      return "rebootstrap";
-    }
-    if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
+    if (
+      res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
+      res.protocolVersion > SYNC_MAX_PROTOCOL_VERSION
+    ) {
       await blockEngineForProtocolVersionMismatch(
         ctx,
         "bootstrap",
@@ -98,6 +100,28 @@ async function runHotBootstrapStage(
       );
       return "blocked";
     }
+    const schemaIssue = validateWorkspaceSchemaVersion(
+      res.workspaceSchemaVersion,
+      expectedWorkspaceSchemaVersion,
+    );
+    if (schemaIssue !== null) {
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "bootstrap",
+        schemaIssue,
+        "workspace_schema_regression",
+        {
+          expectedWorkspaceSchemaVersion,
+          actualWorkspaceSchemaVersion: res.workspaceSchemaVersion,
+        },
+      );
+      return "blocked";
+    }
+    if (res.rebootstrapRequired) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", res.rebootstrapReason);
+      return "rebootstrap";
+    }
+    expectedWorkspaceSchemaVersion = res.workspaceSchemaVersion;
     if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
       await resetReplicaForBootstrapRetry(ctx, "Hot", "manifest_mismatch");
       return "rebootstrap";
@@ -161,6 +185,8 @@ async function runFullBootstrapStage(
   let lockedStartSeq: number | null = metaBeforeFull.bootstrapStartSeq;
   let expectedEpoch: string | null = metaBeforeFull.syncEpoch;
   let expectedScopeHash: string | null = metaBeforeFull.scopeHash;
+  let expectedWorkspaceSchemaVersion: number | null =
+    metaBeforeFull.workspaceSchemaVersion ?? null;
 
   while (true) {
     const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
@@ -177,11 +203,10 @@ async function runFullBootstrapStage(
       ),
     );
 
-    if (res.rebootstrapRequired) {
-      await resetReplicaForBootstrapRetry(ctx, "Full", res.rebootstrapReason);
-      return { status: "rebootstrap" };
-    }
-    if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
+    if (
+      res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
+      res.protocolVersion > SYNC_MAX_PROTOCOL_VERSION
+    ) {
       await blockEngineForProtocolVersionMismatch(
         ctx,
         "bootstrap",
@@ -189,6 +214,28 @@ async function runFullBootstrapStage(
       );
       return { status: "blocked" };
     }
+    const schemaIssue = validateWorkspaceSchemaVersion(
+      res.workspaceSchemaVersion,
+      expectedWorkspaceSchemaVersion,
+    );
+    if (schemaIssue !== null) {
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "bootstrap",
+        schemaIssue,
+        "workspace_schema_regression",
+        {
+          expectedWorkspaceSchemaVersion,
+          actualWorkspaceSchemaVersion: res.workspaceSchemaVersion,
+        },
+      );
+      return { status: "blocked" };
+    }
+    if (res.rebootstrapRequired) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", res.rebootstrapReason);
+      return { status: "rebootstrap" };
+    }
+    expectedWorkspaceSchemaVersion = res.workspaceSchemaVersion;
     if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
       await resetReplicaForBootstrapRetry(ctx, "Full", "manifest_mismatch");
       return { status: "rebootstrap" };

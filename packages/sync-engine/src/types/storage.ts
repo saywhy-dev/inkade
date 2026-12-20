@@ -19,6 +19,7 @@ export interface SyncNamespaceInput {
   readonly serverOrigin: string;
   readonly workspaceId: WorkspaceId;
   readonly principalId: string;
+  readonly storageVersion?: number | undefined;
 }
 
 export interface SyncNamespaceMeta {

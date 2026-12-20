@@ -1,6 +1,6 @@
 import {
   isPlainRecord,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
   syncMutationOpSchema,
 } from "@inkade/core";
 import type {
@@ -16,7 +16,8 @@ export type ProtocolMismatchBlockedReason =
   | "legacy_unresolved_conflicts"
   | "legacy_uncommitted_drafts"
   | "legacy_pending_blobs"
-  | "protocol_version_mismatch";
+  | "protocol_version_mismatch"
+  | "workspace_schema_regression";
 
 export type ProtocolMismatchRecoveryAction =
   | "sync_with_legacy_client"
@@ -60,7 +61,9 @@ export interface ProtocolMismatchNamespaceReport {
 
 export interface ProtocolMismatchReport {
   readonly blocked: boolean;
-  readonly expectedProtocolVersion: number;
+  readonly expectedProtocolVersion: number | null;
+  readonly expectedWorkspaceSchemaVersion?: number | null | undefined;
+  readonly actualWorkspaceSchemaVersion?: number | string | null | undefined;
   readonly primaryReason: ProtocolMismatchBlockedReason | null;
   readonly totalIncompatibleMutations: number;
   readonly totalIncompatibleConflicts: number;
@@ -305,7 +308,7 @@ export async function scanPersistedNamespacesForProtocolMismatch(input: {
   readonly inactiveNamespaces?: readonly PersistedNamespaceSnapshotSource[] | undefined;
   readonly expectedProtocolVersion?: number | undefined;
 }): Promise<ProtocolMismatchReport> {
-  const expectedProtocolVersion = input.expectedProtocolVersion ?? SYNC_SCHEMA_VERSION;
+  const expectedProtocolVersion = input.expectedProtocolVersion ?? LOCAL_SYNC_STORAGE_VERSION;
   const dedupedInactive: PersistedNamespaceSnapshotSource[] = [];
   const seenNamespaces = new Set<string>([input.activeNamespace.namespace]);
 
@@ -367,7 +370,7 @@ export async function discardIncompatibleWorkInNamespaceAfterConfirmation(input:
   readonly droppedMutationCount: number;
   readonly droppedBlobCount: number;
 }> {
-  const expectedProtocolVersion = input.expectedProtocolVersion ?? SYNC_SCHEMA_VERSION;
+  const expectedProtocolVersion = input.expectedProtocolVersion ?? LOCAL_SYNC_STORAGE_VERSION;
   const replicaMeta = input.source.replicaStore
     ? await input.source.replicaStore.getMeta()
     : null;

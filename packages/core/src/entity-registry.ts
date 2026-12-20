@@ -16,6 +16,7 @@ import {
 } from "./protocol-lite.ts";
 import { sha256Hex } from "./sync/hash.ts";
 import { CORE_ENTITY_TYPES, type EntityType } from "./types/common.ts";
+import { SYNC_MAX_PROTOCOL_VERSION } from "./types/sync.ts";
 import { OBJECT_CAPABILITIES } from "./open-objects/types.ts";
 
 export { CORE_ENTITY_TYPES, type EntityType };
@@ -443,7 +444,11 @@ function assertDescriptorIntegrity(
 
 function assertProtocolLiteParity(input: ValidateEntityRegistryInput): void {
   const { registry, protocolLite, idPrefixes, manifestHash } = input;
-  if (protocolLite.syncProtocolVersion !== 3) throw new Error(`Expected protocol-lite version 3, got ${String(protocolLite.syncProtocolVersion)}`);
+  if (protocolLite.syncProtocolVersion !== SYNC_MAX_PROTOCOL_VERSION) {
+    throw new Error(
+      `Expected protocol-lite version ${SYNC_MAX_PROTOCOL_VERSION}, got ${String(protocolLite.syncProtocolVersion)}`,
+    );
+  }
   const classA = CORE_ENTITY_TYPES.values.filter((t) => registry[t]?.syncClass === ENTITY_SYNC_CLASSES.byKey.A);
   const classB = CORE_ENTITY_TYPES.values.filter((t) => registry[t]?.syncClass === ENTITY_SYNC_CLASSES.byKey.B);
   if (classA.join(",") !== protocolLite.classAEntityTypes.join(",")) throw new Error("protocol-lite classA entity list drifted from ENTITY_REGISTRY");

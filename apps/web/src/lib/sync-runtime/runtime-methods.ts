@@ -3,7 +3,7 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   ignoreExpectedError,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
 } from "@inkade/core";
 import {
   createSdkSyncTransport,
@@ -312,11 +312,11 @@ export function buildWebSyncRuntimeApi(args: {
     start(): Promise<void> {
       if (state.disposed || state.started) return Promise.resolve();
       if (startInFlight) return startInFlight;
-      assertWriteAllowed();
       let runStart: Promise<void> | null = null;
       runStart = (async () => {
         let engineStartPromise: Promise<void> | null = null;
         try {
+          assertWriteAllowed();
           onBeforeStart?.();
           state.degradedState = HEALTHY_DEGRADED_STATE;
           if (!options.embed) {
@@ -464,7 +464,7 @@ export function createWebSyncEngine(args: {
     transport: createSdkSyncTransport(options.client),
     leaderElector,
     searchIndex,
-    namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+    namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     ...(!options.embed && registry
       ? {
           persistedNamespaces: () =>

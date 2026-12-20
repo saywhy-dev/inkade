@@ -1,9 +1,10 @@
 import { asWorkspaceId, AUDIT_PRINCIPAL_KINDS, CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
-import type {
-  PlatformSessionAdapter,
-  RemoteRevocationResult,
-  SessionIdentity,
-  SupplementalEscapeDraft,
+import {
+  SharedFenceWriteBlockedError,
+  type PlatformSessionAdapter,
+  type RemoteRevocationResult,
+  type SessionIdentity,
+  type SupplementalEscapeDraft,
 } from "@inkade/sdk";
 import {
   computeSyncNamespace,
@@ -14,6 +15,7 @@ import {
   collectMobileRevocationDraftCandidates,
   flushAllMobileSafetyDrafts,
   getMobileDraftSafetyController,
+  inspectPersistedMobileCrashDraftEnvelope,
   quiesceMobileDraftSafetyController,
   readIsolatedOwnerDrafts,
   saveIsolatedOwnerDrafts,
@@ -32,8 +34,8 @@ import { createConfiguredInkadeClient } from "./mobile-client-factory.ts";
 import {
   buildMobileSessionIdentity,
   cleanupCredentialsKvWebViewAndQueries,
+  inspectPersistedFenceSync,
   mapRemoteAttemptToAdapterResult,
-  readPersistedFenceSync,
   writePersistedFenceSync,
 } from "./mobile-session-storage.ts";
 import {
@@ -79,13 +81,18 @@ export const mobileSignOutContext: MobileSignOutContext = {
   lastClearedDbNames: new Set<string>(),
 };
 
+const initialMobileFenceInspection = inspectPersistedFenceSync();
+
 export const mobileLifecycleFenceState: {
   frozenGeneration: number | null;
   lastKnownMaxGeneration: number;
   controlledTransitionDepth: number;
 } = {
   frozenGeneration: null,
-  lastKnownMaxGeneration: readPersistedFenceSync()?.generation ?? 1,
+  lastKnownMaxGeneration:
+    initialMobileFenceInspection.status === "ok"
+      ? initialMobileFenceInspection.fence.generation
+      : 1,
   controlledTransitionDepth: 0,
 };
 
@@ -175,31 +182,19 @@ function collectMobileSupplementalEscapeDrafts(): SupplementalEscapeDraft[] {
     const docId = key.slice(MOBILE_KV_PREFIXES.crashDraft.length).trim();
     if (!docId || byDocId.has(docId)) continue;
     const raw = readKvString(key);
-    if (!raw) continue;
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
-      const record = parsed as Record<string, unknown>;
-      if (typeof record.docId === "string" && record.docId.trim() !== docId) continue;
-      if (typeof record.markdown !== "string") continue;
-      const updatedAtNumber =
-        typeof record.updatedAt === "number" &&
-        Number.isFinite(record.updatedAt) &&
-        record.updatedAt > 0
-          ? record.updatedAt
-          : Date.now();
+    const inspection = inspectPersistedMobileCrashDraftEnvelope(raw, docId, key);
+    if (inspection.status === "missing") continue;
+    if (inspection.status === "corrupt") {
+      // Preserve raw corrupt crash draft contents in escape exports instead of silently dropping them.
       byDocId.set(docId, {
         id: `draft:${docId}`,
-        title:
-          typeof record.title === "string" && record.title.trim().length > 0
-            ? record.title
-            : docId,
-        contentMarkdown: record.markdown,
-        updatedAt: new Date(updatedAtNumber).toISOString(),
+        title: `${docId} (corrupt:${inspection.reason})`,
+        contentMarkdown: inspection.raw,
+        updatedAt: new Date().toISOString(),
       });
-    } catch {
-      // intentional-fallback: corrupt persisted crash draft entries are skipped during escape export.
+      continue;
     }
+    registerPayload(inspection.envelope);
   }
   return [...byDocId.values()];
 }
@@ -548,7 +543,15 @@ export function createMobilePlatformSessionAdapter(
       return Promise.resolve();
     },
     readPersistedGenerationFence() {
-      return Promise.resolve(readPersistedFenceSync());
+      const inspection = inspectPersistedFenceSync();
+      if (inspection.status === "corrupt") {
+        return Promise.reject(
+          new SharedFenceWriteBlockedError(
+            `Persisted mobile generation fence is corrupt (${inspection.reason}): ${inspection.detail}`,
+          ),
+        );
+      }
+      return Promise.resolve(inspection.status === "ok" ? inspection.fence : null);
     },
     broadcastGenerationFence(generation) {
       mobileLifecycleFenceState.lastKnownMaxGeneration = Math.max(

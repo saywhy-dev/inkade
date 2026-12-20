@@ -7,6 +7,7 @@ import {
   isPermanentSyncRejectionCode,
   isPlainRecord,
   measureSyncPushRequestUtf8Bytes,
+  PROTOCOL_VERSION_MISMATCH,
   resolveSyncOpMetadata,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
@@ -861,7 +862,16 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
     );
     if (schemaIssue !== null) {
       await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
-      await blockEngineForProtocolVersionMismatch(ctx, "push", schemaIssue);
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "push",
+        schemaIssue,
+        "workspace_schema_regression",
+        {
+          expectedWorkspaceSchemaVersion: metaBeforeSettle.workspaceSchemaVersion ?? null,
+          actualWorkspaceSchemaVersion: pushRes.workspaceSchemaVersion,
+        },
+      );
       return;
     }
 
@@ -878,11 +888,31 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
       return;
     }
 
+    if (
+      pushRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
+      pushRes.protocolVersion > SYNC_MAX_PROTOCOL_VERSION
+    ) {
+      await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "push",
+        Object.assign(
+          new Error(
+            `Server returned unsupported sync protocolVersion ${pushRes.protocolVersion} during push`,
+          ),
+          {
+            code: PROTOCOL_VERSION_MISMATCH,
+            details: { protocolVersion: pushRes.protocolVersion },
+          },
+        ),
+      );
+      return;
+    }
+
     const unknownEntity = pushRes.results.find(
       (r) => r.entityType !== undefined && !isKnownSyncEntityType(r.entityType),
     );
     if (
-      pushRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
       pushRes.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH ||
       unknownEntity !== undefined
     ) {
@@ -891,7 +921,7 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
         frozenBatch,
         unknownEntity
           ? `Push response contained unknown entity type "${unknownEntity.entityType}"; resetting replica`
-          : `Push response protocol/manifest mismatch (v${pushRes.protocolVersion}, ${pushRes.entityTypeManifestHash}); resetting replica`,
+          : `Push response manifest mismatch (${pushRes.entityTypeManifestHash}); resetting replica`,
       );
       return;
     }

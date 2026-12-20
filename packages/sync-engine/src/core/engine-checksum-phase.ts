@@ -3,6 +3,7 @@ import {
   computeSyncEntityChecksum,
   CORE_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
+  PROTOCOL_VERSION_MISMATCH,
   SYNC_CHANGELOG_OPS,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
@@ -21,6 +22,7 @@ import {
   isProtocolVersionMismatchError,
   SyncEngineOperationError,
   UnknownSyncEntityTypeError,
+  validateWorkspaceSchemaVersion,
 } from "./engine-helpers.ts";
 import {
   applyHydratedPullBatch,
@@ -70,16 +72,29 @@ async function resetAndRebootstrapFromChecksum(
   return { rebootstrapped: true };
 }
 
+function createChecksumProtocolMismatchError(protocolVersion: number): Error {
+  return Object.assign(
+    new Error(
+      `Server returned unsupported sync protocolVersion ${protocolVersion} during checksum repair pull`,
+    ),
+    {
+      code: PROTOCOL_VERSION_MISMATCH,
+      details: { protocolVersion },
+    },
+  );
+}
+
 async function repairDriftedEntityTypeBuckets(
   ctx: EngineRuntimeContext,
   meta: ReplicaSyncMeta,
   checksumEpoch: string,
   entityType: OpenEntityType,
   buckets: readonly number[],
-): Promise<{ readonly rebootstrapped: boolean }> {
+): Promise<{ readonly rebootstrapped: boolean; readonly blocked: boolean }> {
   const bucketSet = new Set(buckets);
   const serverSeenIds = new Set<string>();
   let cursor: string | null = null;
+  let expectedWorkspaceSchemaVersion: number | null = meta.workspaceSchemaVersion ?? null;
 
   while (true) {
     const pullRes: SyncPullResponse = await ctx.callWithTimeout((signal) =>
@@ -99,16 +114,46 @@ async function repairDriftedEntityTypeBuckets(
     );
 
     if (
+      pullRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
+      pullRes.protocolVersion > SYNC_MAX_PROTOCOL_VERSION
+    ) {
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "checksum",
+        createChecksumProtocolMismatchError(pullRes.protocolVersion),
+      );
+      return { rebootstrapped: false, blocked: true };
+    }
+    const schemaIssue = validateWorkspaceSchemaVersion(
+      pullRes.workspaceSchemaVersion,
+      expectedWorkspaceSchemaVersion,
+    );
+    if (schemaIssue !== null) {
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "checksum",
+        schemaIssue,
+        "workspace_schema_regression",
+        {
+          expectedWorkspaceSchemaVersion,
+          actualWorkspaceSchemaVersion: pullRes.workspaceSchemaVersion,
+        },
+      );
+      return { rebootstrapped: false, blocked: true };
+    }
+    expectedWorkspaceSchemaVersion = pullRes.workspaceSchemaVersion;
+
+    if (
       pullRes.rebootstrapRequired ||
       pullRes.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH ||
-      pullRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
       pullRes.syncEpoch !== checksumEpoch ||
       (meta.scopeHash !== null && pullRes.scopeHash !== meta.scopeHash)
     ) {
-      return resetAndRebootstrapFromChecksum(
+      const outcome = await resetAndRebootstrapFromChecksum(
         ctx,
         "Checksum bucket pull invalidated by rebootstrap/epoch/scope/manifest drift; resetting replica",
       );
+      return { rebootstrapped: outcome.rebootstrapped, blocked: false };
     }
 
     for (const entry of pullRes.entries) {
@@ -122,7 +167,11 @@ async function repairDriftedEntityTypeBuckets(
       hydrated = await hydratePullEntries(ctx, pullRes.entries);
     } catch (err) {
       if (err instanceof UnknownSyncEntityTypeError) {
-        return resetAndRebootstrapFromChecksum(ctx, `${err.message}; resetting replica`);
+        const outcome = await resetAndRebootstrapFromChecksum(
+          ctx,
+          `${err.message}; resetting replica`,
+        );
+        return { rebootstrapped: outcome.rebootstrapped, blocked: false };
       }
       throw err;
     }
@@ -140,7 +189,7 @@ async function repairDriftedEntityTypeBuckets(
     "checksum",
     `Repaired drifted ${entityType} buckets [${buckets.join(", ")}]`,
   );
-  return { rebootstrapped: false };
+  return { rebootstrapped: false, blocked: false };
 }
 
 export async function runChecksumRepairPhase(
@@ -199,6 +248,9 @@ export async function runChecksumRepairPhase(
     if (force) {
       if (phaseOptions?.allowPullRetry) {
         await runPullPhase(ctx);
+        if (!ctx.canHitNetwork() || ctx.state.stopController.signal.aborted) {
+          return { driftedBuckets: 0 };
+        }
         return runChecksumRepairPhase(ctx, { force: true, allowPullRetry: false });
       }
       throw new SyncEngineOperationError(
@@ -230,7 +282,7 @@ export async function runChecksumRepairPhase(
       entityType,
       buckets,
     );
-    if (repairOutcome.rebootstrapped) {
+    if (repairOutcome.rebootstrapped || repairOutcome.blocked) {
       return { driftedBuckets: totalDriftedBuckets };
     }
   }
@@ -266,6 +318,14 @@ export async function handleChecksumPhaseError(
   await ctx.recordDiagnostic("warn", "checksum", `Checksum phase skipped: ${message}`);
 }
 
+function throwIfProtocolMismatchBlocked(ctx: EngineRuntimeContext, action: string): void {
+  if (!ctx.state.protocolMismatchBlocked) return;
+  throw new SyncEngineOperationError(
+    "PROTOCOL_MISMATCH_BLOCKED",
+    `Cannot execute ${action} while Sync V3 protocol mismatch guard is blocking recovery (${ctx.state.blockedReason ?? "unknown"})`,
+  );
+}
+
 export async function verifyAndRepairReplica(
   ctx: EngineRuntimeContext,
 ): Promise<VerifyReplicaResult> {
@@ -296,8 +356,11 @@ export async function verifyAndRepairReplica(
   const activeMutations = await ctx.outboxStore.listMutations();
   if (activeMutations.length > 0) {
     await runPushPhase(ctx);
+    throwIfProtocolMismatchBlocked(ctx, "verify_replica");
     await runAttachmentUploadPhase(ctx);
+    throwIfProtocolMismatchBlocked(ctx, "verify_replica");
     await runPullPhase(ctx);
+    throwIfProtocolMismatchBlocked(ctx, "verify_replica");
     const remaining = await ctx.outboxStore.listMutations();
     if (remaining.length > 0) {
       throw new SyncEngineOperationError(
@@ -309,8 +372,11 @@ export async function verifyAndRepairReplica(
 
   try {
     const outcome = await runChecksumRepairPhase(ctx, { force: true, allowPullRetry: true });
+    throwIfProtocolMismatchBlocked(ctx, "verify_replica");
     const verifiedMeta = (await ctx.replicaStore.getMeta()) ?? initialMeta;
-    ctx.state.lastError = null;
+    if (!ctx.state.protocolMismatchBlocked) {
+      ctx.state.lastError = null;
+    }
     await ctx.refreshState();
     return {
       verifiedAt: ctx.nowIso(),

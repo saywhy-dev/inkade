@@ -2,6 +2,10 @@ export * from "./ids.ts";
 export { assertNever, defineLiteralSet } from "./domain-literals.ts";
 export * from "./base64.ts";
 export * from "./version.ts";
+export {
+  LEGACY_LOCAL_SYNC_STORAGE_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+} from "./protocol-lite.ts";
 export * from "./entity-registry.ts";
 export * from "./contracts/index.ts";
 export * from "./interaction-contracts.ts";

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
@@ -3475,6 +3475,97 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
     } finally {
       for (const unsub of unsubObservers) unsub();
       queryClient.clear();
+      await mount.unmount();
+      await engine.stop();
+    }
+  });
+
+  test("F5: useSyncEngineState re-renders when expectedWorkspaceSchemaVersion or actualWorkspaceSchemaVersion changes", async () => {
+    const replica = new MemoryReplicaStore("ns_f5_eq");
+    const outbox = new MemoryOutboxStore("ns_f5_eq");
+    const engine = new SyncEngine({
+      namespace: "ns_f5_eq",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport: createTestTransport(),
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: false,
+      fallbackPullIntervalMs: 0,
+    });
+    const listeners = new Set<(state: SyncEngineState) => void>();
+    let currentState: SyncEngineState = {
+      ...engine.getState(),
+      protocolMismatchBlocked: true,
+      blockedReason: "workspace_schema_regression",
+      protocolMismatch: {
+        blocked: true,
+        expectedProtocolVersion: null,
+        expectedWorkspaceSchemaVersion: 2,
+        actualWorkspaceSchemaVersion: 1,
+        primaryReason: "workspace_schema_regression",
+        totalIncompatibleMutations: 0,
+        totalIncompatibleConflicts: 0,
+        totalUncommittedDrafts: 0,
+        totalPendingBlobs: 0,
+        namespaces: [],
+        recoveryActions: [],
+        needsDisposableReplicaReset: false,
+      },
+    };
+    const getStateSpy = spyOn(engine, "getState").mockImplementation(() => currentState);
+    const subSpy = spyOn(engine, "subscribe").mockImplementation((fn) => {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    });
+    const emit = (next: SyncEngineState): void => {
+      currentState = next;
+      for (const fn of [...listeners]) fn(next);
+    };
+
+    const observed: Array<string> = [];
+    function Probe(): React.ReactElement | null {
+      const state = useSyncEngineState();
+      observed.push(
+        `${state?.protocolMismatch?.expectedWorkspaceSchemaVersion}:${state?.protocolMismatch?.actualWorkspaceSchemaVersion}`,
+      );
+      return null;
+    }
+
+    const mount = await mountInDom(
+      <SyncEngineProvider engine={engine} outboxStore={outbox} replicaStore={replica}>
+        <Probe />
+      </SyncEngineProvider>,
+    );
+    try {
+      expect(observed[observed.length - 1]).toBe("2:1");
+      act(() => {
+        emit({
+          ...currentState,
+          protocolMismatch: {
+            ...currentState.protocolMismatch!,
+            expectedWorkspaceSchemaVersion: 3,
+          },
+        });
+      });
+      await flushAct();
+      expect(observed[observed.length - 1]).toBe("3:1");
+
+      act(() => {
+        emit({
+          ...currentState,
+          protocolMismatch: {
+            ...currentState.protocolMismatch!,
+            actualWorkspaceSchemaVersion: 2,
+          },
+        });
+      });
+      await flushAct();
+      expect(observed[observed.length - 1]).toBe("3:2");
+    } finally {
+      getStateSpy.mockRestore();
+      subSpy.mockRestore();
       await mount.unmount();
       await engine.stop();
     }

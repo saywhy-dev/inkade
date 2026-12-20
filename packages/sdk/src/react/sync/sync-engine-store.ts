@@ -88,6 +88,8 @@ function areProtocolMismatchReportsEqual(
   return (
     a.blocked === b.blocked &&
     a.expectedProtocolVersion === b.expectedProtocolVersion &&
+    a.expectedWorkspaceSchemaVersion === b.expectedWorkspaceSchemaVersion &&
+    a.actualWorkspaceSchemaVersion === b.actualWorkspaceSchemaVersion &&
     a.primaryReason === b.primaryReason &&
     a.totalIncompatibleMutations === b.totalIncompatibleMutations &&
     a.totalIncompatibleConflicts === b.totalIncompatibleConflicts &&

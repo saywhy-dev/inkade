@@ -41,6 +41,7 @@ import {
   buildDisconnectedFallbackIdentity,
   buildMobileSessionIdentity,
   cleanupCredentialsKvWebViewAndQueries,
+  inspectPersistedFenceSync,
   toMobileUnsyncedReport,
 } from "./mobile-session-storage.ts";
 import { resolveRemoteStatus, type SignOutOutcome } from "./mobile-sign-out-outcome.ts";
@@ -524,8 +525,20 @@ export async function resumeMobileSessionAfterRelogin(options?: {
   readonly controller?: OfflineSyncController | undefined;
 }): Promise<boolean> {
   const controller = getMobileSessionLifecycleController();
+  const inspection = inspectPersistedFenceSync();
+  if (inspection.status === "corrupt") {
+    controller.blockSharedWrites(
+      `Shared writes blocked: persisted mobile generation fence is corrupt (${inspection.reason}): ${inspection.detail}`,
+    );
+    return false;
+  }
   const snap = controller.getSnapshot();
-  if (snap.phase === "revoked" || snap.phase === "cleanup_failed" || snap.phase === "signed_out") {
+  if (
+    snap.sharedWritesBlocked ||
+    snap.phase === "revoked" ||
+    snap.phase === "cleanup_failed" ||
+    snap.phase === "signed_out"
+  ) {
     return false;
   }
   const resumed = await runControlledTransition(() => controller.resumeAfterRelogin());

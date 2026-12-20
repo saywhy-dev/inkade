@@ -55,6 +55,7 @@ export async function executeSingleSyncCycle(
       } catch (err) {
         await handleChecksumPhaseError(ctx, err);
       }
+      if (!ctx.canHitNetwork() || ctx.state.stopController.signal.aborted) return;
     }
     await ctx.attachmentManager.runOrphanBlobGc({
       nowMs: ctx.now(),

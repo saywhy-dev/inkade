@@ -11,9 +11,12 @@ import { DraftSafetyController } from "@inkade/sdk";
 import { createActiveEditorRebaseRegistry } from "@inkade/sdk/react";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import {
+  collectMobileRevocationDraftCandidates,
   createMobileCrashDraftStorageAdapter,
   createMobileDraftSafetyController,
+  readIsolatedOwnerDrafts,
   registerMobileDraftFlushErrorListener,
+  saveIsolatedOwnerDrafts,
   type MobileSafetyDraftPayload,
 } from "../storage/draft-safety-store.ts";
 import {
@@ -28,9 +31,11 @@ import {
   CRASH_DRAFT_KEY_PREFIX,
   createMobileEditorRebaseHandler,
   findRecoverableCrashDraft,
+  inspectCrashDraft,
   readCrashDraft,
   resolveCrashDraftSnapshot,
   saveCrashDraft,
+  type CorruptCrashDraftDiagnostic,
   type CrashDraftKvAdapter,
 } from "./crash-drafts.ts";
 
@@ -107,12 +112,12 @@ describe("SQLite KV crash draft recovery", () => {
     expect(readCrashDraft(docId, { kv: adapter, now: 1_700_000_010_000 })).toBeNull();
   });
 
-  test("filters and evicts expired, corrupt, or content-identical drafts", () => {
+  test("retains corrupt and field-drifted drafts for recovery while still evicting expired or content-identical drafts", () => {
     const { adapter, map } = createMemoryKv();
     const doc = makeDoc();
     const key = buildCrashDraftKey(doc.id);
 
-    // 1. Expired draft (> maxAgeMs) is evicted
+    // 1. Expired valid draft (> maxAgeMs) is evicted
     saveCrashDraft(
       {
         docId: doc.id,
@@ -125,23 +130,65 @@ describe("SQLite KV crash draft recovery", () => {
     expect(readCrashDraft(doc.id, { kv: adapter, maxAgeMs: 5_000, now: 10_000 })).toBeNull();
     expect(map.has(key)).toBe(false);
 
-    // 2. Corrupt JSON payload is evicted safely
-    map.set(key, "{not valid json");
-    expect(readCrashDraft(doc.id, { kv: adapter, now: 10_000 })).toBeNull();
-    expect(map.has(key)).toBe(false);
-
-    // 3. Mismatched docId payload is evicted safely
-    map.set(
-      key,
-      JSON.stringify({
-        docId: "doc_other",
-        baseVersion: 1,
-        markdown: "Wrong doc",
-        updatedAt: 9_000,
+    // 2. Corrupt JSON payload is retained intact (never auto-removed) and exposes diagnostics
+    const corruptRaw = "{bad";
+    const diagnostics: CorruptCrashDraftDiagnostic[] = [];
+    map.set(key, corruptRaw);
+    expect(
+      readCrashDraft(doc.id, {
+        kv: adapter,
+        now: 10_000,
+        onCorrupt: (diag) => diagnostics.push(diag),
       }),
-    );
-    expect(readCrashDraft(doc.id, { kv: adapter, now: 10_000 })).toBeNull();
-    expect(map.has(key)).toBe(false);
+    ).toBeNull();
+    expect(map.has(key)).toBe(true);
+    expect(map.get(key)).toBe(corruptRaw);
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.reason).toBe("invalid_json");
+    expect(diagnostics[0]?.raw).toBe(corruptRaw);
+
+    // 3. Field-drifted payloads (missing markdown, invalid updatedAt, mismatched docId) are retained intact
+    const missingMarkdownRaw = JSON.stringify({
+      docId: doc.id,
+      baseVersion: 1,
+      updatedAt: 9_000,
+    });
+    map.set(key, missingMarkdownRaw);
+    const missingInspect = inspectCrashDraft(doc.id, { kv: adapter, now: 10_000 });
+    expect(missingInspect.status).toBe("corrupt");
+    if (missingInspect.status === "corrupt") {
+      expect(missingInspect.reason).toBe("invalid_field");
+      expect(missingInspect.raw).toBe(missingMarkdownRaw);
+    }
+    expect(map.get(key)).toBe(missingMarkdownRaw);
+
+    const badUpdatedAtRaw = JSON.stringify({
+      docId: doc.id,
+      baseVersion: 1,
+      markdown: "Valid text with bad timestamp",
+      updatedAt: 0,
+    });
+    map.set(key, badUpdatedAtRaw);
+    const badTsInspect = inspectCrashDraft(doc.id, { kv: adapter, now: 10_000 });
+    expect(badTsInspect.status).toBe("corrupt");
+    if (badTsInspect.status === "corrupt") {
+      expect(badTsInspect.reason).toBe("invalid_field");
+    }
+    expect(map.get(key)).toBe(badUpdatedAtRaw);
+
+    const mismatchedDocRaw = JSON.stringify({
+      docId: "doc_other",
+      baseVersion: 1,
+      markdown: "Wrong doc",
+      updatedAt: 9_000,
+    });
+    map.set(key, mismatchedDocRaw);
+    const mismatchInspect = inspectCrashDraft(doc.id, { kv: adapter, now: 10_000 });
+    expect(mismatchInspect.status).toBe("corrupt");
+    if (mismatchInspect.status === "corrupt") {
+      expect(mismatchInspect.reason).toBe("doc_id_mismatch");
+    }
+    expect(map.get(key)).toBe(mismatchedDocRaw);
 
     // 4. Draft identical to canonical doc.contentMarkdown is auto-cleared
     saveCrashDraft(
@@ -658,5 +705,107 @@ describe("resolveCrashDraftSnapshot (unmount crash-draft fallback)", () => {
       unsubscribeGlobal();
       controller.dispose();
     }
+  });
+
+  test("F3: saveIsolatedOwnerDrafts and collectMobileRevocationDraftCandidates retain corrupt drafts without overwriting or dropping bytes", async () => {
+    const { map } = createMemoryKv();
+    const kvDriver = {
+      read: (key: string) => map.get(key) ?? null,
+      write: (key: string, value: string) => {
+        map.set(key, value);
+      },
+      remove: (key: string) => {
+        map.delete(key);
+      },
+      listKeys: () => [...map.keys()],
+    };
+    const ownerKey = "https://inkade.test::user:u_corrupt";
+    const isolatedKey = `${MOBILE_KV_PREFIXES.isolatedPersonalDraft}${encodeURIComponent(ownerKey)}`;
+
+    // 1. Empty save must never overwrite corrupt top-level JSON.
+    map.set(isolatedKey, "{broken-mobile-isolated");
+    saveIsolatedOwnerDrafts({ ownerKey, generation: 1, drafts: [] }, kvDriver);
+    expect(map.get(isolatedKey)).toBe("{broken-mobile-isolated");
+
+    // 2. Saving a valid draft over corrupt top-level JSON preserves backup key and recovery entry.
+    saveIsolatedOwnerDrafts(
+      {
+        ownerKey,
+        generation: 1,
+        drafts: [
+          {
+            id: "m_new",
+            ownerKey,
+            title: "New mobile",
+            contentMarkdown: "Fresh mobile draft",
+            updatedAt: "2026-12-20T00:00:00.000Z",
+            isolatedAt: "2026-12-20T00:00:00.000Z",
+          },
+        ],
+      },
+      kvDriver,
+    );
+    const backupKey = [...map.keys()].find((k) => k.startsWith(`${isolatedKey}:corrupt-raw:`));
+    expect(backupKey).toBeDefined();
+    expect(map.get(backupKey!)).toBe("{broken-mobile-isolated");
+    const savedDrafts = readIsolatedOwnerDrafts(ownerKey, kvDriver);
+    expect(savedDrafts.some((d) => d.id === "m_new")).toBe(true);
+    expect(savedDrafts.some((d) => d.contentMarkdown === "{broken-mobile-isolated")).toBe(true);
+
+    // 3. Partial-corrupt array keeps corrupt entries verbatim on write.
+    const partialOwner = "https://inkade.test::user:u_partial";
+    const partialKey = `${MOBILE_KV_PREFIXES.isolatedPersonalDraft}${encodeURIComponent(partialOwner)}`;
+    map.set(
+      partialKey,
+      JSON.stringify([
+        {
+          id: "m_ok",
+          ownerKey: partialOwner,
+          title: "OK",
+          contentMarkdown: "Kept",
+          updatedAt: "2026-12-20T00:00:00.000Z",
+          isolatedAt: "2026-12-20T00:00:00.000Z",
+        },
+        "corrupt_mobile_entry",
+      ]),
+    );
+    saveIsolatedOwnerDrafts(
+      {
+        ownerKey: partialOwner,
+        generation: 2,
+        drafts: [
+          {
+            id: "m_new_2",
+            ownerKey: partialOwner,
+            title: "New 2",
+            contentMarkdown: "Body 2",
+            updatedAt: "2026-12-20T00:00:00.000Z",
+            isolatedAt: "2026-12-20T00:00:00.000Z",
+          },
+        ],
+      },
+      kvDriver,
+    );
+    const mergedRaw = JSON.parse(map.get(partialKey)!) as unknown[];
+    expect(mergedRaw).toContain("corrupt_mobile_entry");
+
+    // 4. collectMobileRevocationDraftCandidates preserves raw corrupt crash draft before KV purge.
+    const crashKey = `${MOBILE_KV_PREFIXES.crashDraft}doc_corrupt_rev`;
+    const corruptRaw = "{corrupt-crash-draft-bytes";
+    map.set(crashKey, corruptRaw);
+    const candidates = await collectMobileRevocationDraftCandidates(
+      {
+        endpoint: "https://inkade.test",
+        accountId: "user:u_corrupt",
+        sessionId: "token:t1",
+        ownerKey,
+      },
+      kvDriver,
+    );
+    const preserved = candidates.find((c) => c.id === "doc_corrupt_rev");
+    expect(preserved).toBeDefined();
+    expect(preserved?.contentMarkdown).toBe(corruptRaw);
+    expect(preserved?.origin).toBe("local_standalone");
+    expect(map.get(crashKey)).toBe(corruptRaw);
   });
 });

@@ -2,6 +2,7 @@ import {
   CVR_ROOT_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
   isCustomEntityType,
+  PROTOCOL_VERSION_MISMATCH,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
   type OpenEntityType,
@@ -40,13 +41,63 @@ function checkPullResponseCompatibility(res: SyncPullResponse): string | null {
   if (res.rebootstrapRequired) {
     return res.rebootstrapReason ?? "rebootstrap_required";
   }
-  if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
-    return `protocol_version_mismatch:${res.protocolVersion}`;
-  }
   if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
     return "manifest_mismatch";
   }
   return null;
+}
+
+function createPullProtocolMismatchError(
+  mode: "delta" | "cvr_reconcile",
+  protocolVersion: number,
+): Error {
+  return Object.assign(
+    new Error(
+      `Server returned unsupported sync protocolVersion ${protocolVersion} during ${mode} pull`,
+    ),
+    {
+      code: PROTOCOL_VERSION_MISMATCH,
+      details: { protocolVersion },
+    },
+  );
+}
+
+async function guardPullProtocolAndSchema(
+  ctx: EngineRuntimeContext,
+  mode: "delta" | "cvr_reconcile",
+  res: SyncPullResponse,
+  localWorkspaceSchemaVersion: number | null | undefined,
+): Promise<boolean> {
+  if (
+    res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
+    res.protocolVersion > SYNC_MAX_PROTOCOL_VERSION
+  ) {
+    await blockEngineForProtocolVersionMismatch(
+      ctx,
+      "pull",
+      createPullProtocolMismatchError(mode, res.protocolVersion),
+    );
+    return false;
+  }
+  const schemaIssue = validatePullSchemaVersion(
+    ctx,
+    res.workspaceSchemaVersion,
+    localWorkspaceSchemaVersion,
+  );
+  if (schemaIssue !== null) {
+    await blockEngineForProtocolVersionMismatch(
+      ctx,
+      "pull",
+      schemaIssue,
+      "workspace_schema_regression",
+      {
+        expectedWorkspaceSchemaVersion: localWorkspaceSchemaVersion ?? null,
+        actualWorkspaceSchemaVersion: res.workspaceSchemaVersion,
+      },
+    );
+    return false;
+  }
+  return true;
 }
 
 async function resetAndRebootstrapFromPull(
@@ -132,6 +183,8 @@ async function runCvrReconcile(
   let watermark = currentMeta.lastSeq;
   let expectedEpoch: string | null = currentMeta.syncEpoch;
   let expectedScopeHash: string | null = null;
+  let expectedWorkspaceSchemaVersion: number | null =
+    currentMeta.workspaceSchemaVersion ?? null;
 
   while (true) {
     const res = await pullWithProtocolMismatchGuard(ctx, {
@@ -145,15 +198,10 @@ async function runCvrReconcile(
       ...(cursor !== null ? { cursor } : {}),
     });
     if (res === null) return null;
-    const schemaIssue = validatePullSchemaVersion(
-      ctx,
-      res.workspaceSchemaVersion,
-      currentMeta.workspaceSchemaVersion,
-    );
-    if (schemaIssue !== null) {
-      await blockEngineForProtocolMismatchError(ctx, "pull", schemaIssue);
+    if (!(await guardPullProtocolAndSchema(ctx, "cvr_reconcile", res, expectedWorkspaceSchemaVersion))) {
       return null;
     }
+    expectedWorkspaceSchemaVersion = res.workspaceSchemaVersion;
 
     const compatReason = checkPullResponseCompatibility(res);
     if (compatReason !== null) {
@@ -253,13 +301,7 @@ export async function runPullPhase(ctx: EngineRuntimeContext): Promise<void> {
       ...(cursor !== null ? { cursor } : {}),
     });
     if (res === null) return;
-    const schemaIssue = validatePullSchemaVersion(
-      ctx,
-      res.workspaceSchemaVersion,
-      meta.workspaceSchemaVersion,
-    );
-    if (schemaIssue !== null) {
-      await blockEngineForProtocolMismatchError(ctx, "pull", schemaIssue);
+    if (!(await guardPullProtocolAndSchema(ctx, "delta", res, meta.workspaceSchemaVersion))) {
       return;
     }
 

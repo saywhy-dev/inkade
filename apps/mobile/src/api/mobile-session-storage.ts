@@ -1,9 +1,15 @@
 import { asWorkspaceId, AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl, type WorkspaceId } from "@inkade/core";
-import type {
-  PersistedGenerationFence,
-  RemoteRevocationResult,
-  SessionExitRiskReport,
-  SessionIdentity,
+import {
+  parsePersistedGenerationFence,
+  type LocalCodecParseFailureReason,
+  type ParsedPersistedGenerationFence,
+} from "@inkade/core/worker-safe";
+import {
+  SharedFenceWriteBlockedError,
+  type PersistedGenerationFence,
+  type RemoteRevocationResult,
+  type SessionExitRiskReport,
+  type SessionIdentity,
 } from "@inkade/sdk";
 import { clearOfflineShellWebViewStorage } from "../../modules/inkade-offline-shell/index.ts";
 import { clearCredentials } from "../storage/credentials.ts";
@@ -45,37 +51,85 @@ export function buildDisconnectedFallbackIdentity(): SessionIdentity {
   };
 }
 
-function isPersistedGenerationFence(value: unknown): value is PersistedGenerationFence {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const candidate = value as Readonly<Record<string, unknown>>;
-  return (
-    typeof candidate.generation === "number" &&
-    Number.isFinite(candidate.generation) &&
-    typeof candidate.endpoint === "string" &&
-    typeof candidate.accountId === "string" &&
-    typeof candidate.sessionId === "string" &&
-    typeof candidate.ownerKey === "string" &&
-    typeof candidate.reason === "string" &&
-    typeof candidate.retryPending === "boolean" &&
-    Array.isArray(candidate.quarantinedNamespaces) &&
-    typeof candidate.fencedAt === "string"
-  );
+export interface CorruptMobileFenceDiagnostic {
+  readonly key: string;
+  readonly reason: LocalCodecParseFailureReason;
+  readonly detail: string;
+  readonly raw: string;
+}
+
+export type MobilePersistedFenceInspection =
+  | { readonly status: "missing" }
+  | { readonly status: "ok"; readonly fence: PersistedGenerationFence }
+  | ({ readonly status: "corrupt" } & CorruptMobileFenceDiagnostic);
+
+let lastCorruptMobileFenceDiagnostic: CorruptMobileFenceDiagnostic | null = null;
+
+export function getLastCorruptMobileFenceDiagnostic(): CorruptMobileFenceDiagnostic | null {
+  return lastCorruptMobileFenceDiagnostic;
+}
+
+function toPersistedGenerationFence(
+  parsed: ParsedPersistedGenerationFence,
+): PersistedGenerationFence {
+  return {
+    generation: parsed.generation,
+    endpoint: parsed.endpoint,
+    accountId: parsed.accountId,
+    sessionId: parsed.sessionId,
+    ownerKey: parsed.ownerKey,
+    reason: parsed.reason,
+    retryPending: parsed.retryPending,
+    quarantinedNamespaces: [...parsed.quarantinedNamespaces],
+    fencedAt: parsed.fencedAt ?? new Date().toISOString(),
+    ...(parsed.localError !== undefined ? { localError: parsed.localError } : {}),
+  };
+}
+
+export function inspectPersistedFenceSync(): MobilePersistedFenceInspection {
+  const key = MOBILE_KV_KEYS.sessionGenerationFence;
+  const raw = readKvString(key);
+  const parsed = parsePersistedGenerationFence(raw);
+  if (parsed === null || raw === null) {
+    lastCorruptMobileFenceDiagnostic = null;
+    return { status: "missing" };
+  }
+  if (!parsed.ok) {
+    const diagnostic: CorruptMobileFenceDiagnostic = {
+      key,
+      reason: parsed.reason,
+      detail: parsed.detail,
+      raw,
+    };
+    lastCorruptMobileFenceDiagnostic = diagnostic;
+    console.warn("[mobile-lifecycle] corrupt generation fence retained", {
+      key,
+      reason: diagnostic.reason,
+      detail: diagnostic.detail,
+    });
+    return { status: "corrupt", ...diagnostic };
+  }
+  lastCorruptMobileFenceDiagnostic = null;
+  return { status: "ok", fence: toPersistedGenerationFence(parsed.value) };
 }
 
 export function readPersistedFenceSync(): PersistedGenerationFence | null {
-  const raw = readKvString(MOBILE_KV_KEYS.sessionGenerationFence);
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isPersistedGenerationFence(parsed) ? parsed : null;
-  } catch (error) {
-    console.warn("[mobile-lifecycle] ignoring corrupt generation fence", error);
-    return null;
-  }
+  const inspection = inspectPersistedFenceSync();
+  return inspection.status === "ok" ? inspection.fence : null;
 }
 
 export function writePersistedFenceSync(fence: PersistedGenerationFence): void {
+  const existing = inspectPersistedFenceSync();
+  if (existing.status === "corrupt") {
+    throw new SharedFenceWriteBlockedError(
+      `Refusing to overwrite corrupt generation fence (${existing.reason}): ${existing.detail}`,
+    );
+  }
   writeKvStringStrict(MOBILE_KV_KEYS.sessionGenerationFence, JSON.stringify(fence));
+  const confirmed = inspectPersistedFenceSync();
+  if (confirmed.status !== "ok" || confirmed.fence.generation < fence.generation) {
+    throw new SharedFenceWriteBlockedError("Failed to verify persisted mobile generation fence");
+  }
 }
 
 export async function cleanupCredentialsKvWebViewAndQueries(options?: {
