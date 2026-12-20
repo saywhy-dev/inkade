@@ -4,7 +4,7 @@ import {
   type DocumentSummary,
   type PaginatedDocumentListResponse,
 } from "@inkade/core";
-import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
+import { inkadeQueryKeys, isInkadeApiError, type ListDocumentsParams } from "@inkade/sdk";
 import type { InfiniteData } from "@tanstack/react-query";
 
 const TRASH_PAGE_SIZE = 50;
@@ -231,6 +231,80 @@ export function dedupeTrashPages(pages: readonly TrashPageChunk[]): readonly Doc
     }
   }
   return [...deduped.values()];
+}
+
+export interface TrashBatchDeleteErrorDetails {
+  readonly deletedCount: number;
+  readonly failedTargets: readonly TrashDeleteTarget[];
+  readonly unattemptedCount: number;
+  readonly remainingCount: number;
+  readonly firstError: unknown;
+}
+
+export class TrashBatchDeleteError extends Error {
+  readonly deletedCount: number;
+  readonly failedTargets: readonly TrashDeleteTarget[];
+  readonly unattemptedCount: number;
+  readonly remainingCount: number;
+  readonly firstError: unknown;
+
+  constructor(details: TrashBatchDeleteErrorDetails) {
+    super(
+      details.firstError instanceof Error
+        ? details.firstError.message
+        : `Trash batch delete incomplete (${details.remainingCount} remaining)`,
+    );
+    this.name = "TrashBatchDeleteError";
+    this.deletedCount = details.deletedCount;
+    this.failedTargets = details.failedTargets;
+    this.unattemptedCount = details.unattemptedCount;
+    this.remainingCount = details.remainingCount;
+    this.firstError = details.firstError;
+  }
+}
+
+export function shouldAbortTrashDeleteBatch(error: unknown): boolean {
+  if (!isInkadeApiError(error)) return false;
+  return error.status === 401 || error.status === 403 || error.code === "HARD_DELETE_BLOCKED";
+}
+
+/**
+ * Removes server-confirmed deleted IDs from loaded trash pages and decrements `total`
+ * by `deletedCount` even when deleted items sat beyond the currently loaded pages.
+ */
+export function applyConfirmedTrashDeletesToPages(
+  old: InfiniteData<TrashPageChunk, number> | undefined,
+  deletedIds: readonly DocumentId[],
+  deletedCount = deletedIds.length,
+): InfiniteData<TrashPageChunk, number> | undefined {
+  if (!old || (deletedIds.length === 0 && deletedCount <= 0)) return old;
+  const removedSet = new Set(deletedIds);
+  let removedVisibleTotal = 0;
+  const pagesWithRemoval = old.pages.map((page) => {
+    const filtered = page.documents.filter((doc) => !removedSet.has(doc.id));
+    const removedInPage = page.documents.length - filtered.length;
+    removedVisibleTotal += removedInPage;
+    return { ...page, documents: filtered, removedInPage };
+  });
+  const totalDelta = Math.max(removedVisibleTotal, deletedCount);
+  if (totalDelta === 0) return old;
+
+  let cumulativeRemoved = 0;
+  const nextPages: TrashPageChunk[] = pagesWithRemoval.map((page, index) => {
+    cumulativeRemoved += page.removedInPage;
+    const nextTotal = Math.max(0, page.total - totalDelta);
+    const nextOffset = Math.max(0, page.nextOffset - cumulativeRemoved);
+    const isLast = index === pagesWithRemoval.length - 1;
+    const hasMore = isLast && nextTotal <= nextOffset ? false : page.hasMore;
+    return {
+      documents: page.documents,
+      total: nextTotal,
+      hasMore,
+      nextOffset,
+      rewoundToZero: page.rewoundToZero,
+    };
+  });
+  return { ...old, pages: nextPages };
 }
 
 export function removeDocumentFromTrashPages(

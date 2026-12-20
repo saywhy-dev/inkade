@@ -4,7 +4,9 @@ import {
   asProjectId,
   asSpaceId,
   buildFtsMatchQuery,
+  extractFtsSearchTerms,
   InkadeError,
+  MAX_FTS_QUERY_INPUT_CHARS,
   type ContentTrustTier,
   type DocumentKind,
   type OpenEntityType,
@@ -21,10 +23,16 @@ import {
   upsertSearchIndexAndFtsSync,
   type SqliteRepoContext,
 } from "../../helpers/index.ts";
+import { deleteSearchIndexByScopeRootAndTypeSync } from "../../helpers/fts.ts";
 import { buildSqlEntityScopePushdown } from "../../scope-pushdown.ts";
 import type { SearchFtsOptions, SearchFtsPageResult, UpsertSearchIndexFtsInput } from "../search-rag.store.ts";
 
+const SNIPPET_LEADING_CONTEXT_CHARS = 80;
+const SNIPPET_WINDOW_CHARS = 220;
+const MAX_HIGHLIGHT_MARKS = 8;
+
 interface RawSearchFtsRow {
+  readonly fts_rowid: number;
   readonly entity_key: string;
   readonly entity_type: OpenEntityType;
   readonly entity_subtype: string | null;
@@ -35,8 +43,13 @@ interface RawSearchFtsRow {
   readonly trust_tier: ContentTrustTier;
   readonly updated_at: string;
   readonly title: string;
-  readonly snippet: string | null;
   readonly rank: number;
+}
+
+interface RawSnippetWindowRow {
+  readonly body_len: number;
+  readonly hit_pos: number;
+  readonly window_text: string;
 }
 
 function encodeSearchCursor(rank: number, entityKey: string): string {
@@ -69,20 +82,70 @@ function decodeSearchCursor(raw: string): { readonly rank: number; readonly enti
   }
 }
 
-function highlightSnippetFallback(snippet: string, rawQuery: string): string {
-  if (!snippet || snippet.includes("<mark>")) return snippet;
-  const terms = rawQuery
-    .trim()
-    .split(/[^\p{L}\p{N}_]+/u)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 1)
-    .sort((a, b) => b.length - a.length);
-  if (terms.length === 0) return snippet;
+function highlightBoundedSnippet(windowText: string, terms: readonly string[]): string {
+  if (!windowText || terms.length === 0) return windowText;
   const regex = new RegExp(
     `(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
     "gi",
   );
-  return snippet.replace(regex, "<mark>$1</mark>");
+  let marks = 0;
+  return windowText.replace(regex, (match) => {
+    if (marks >= MAX_HIGHLIGHT_MARKS) return match;
+    marks += 1;
+    return `<mark>${match}</mark>`;
+  });
+}
+
+function loadBoundedSnippetsForRows(
+  ctx: SqliteRepoContext,
+  rows: readonly RawSearchFtsRow[],
+  rawQuery: string,
+): Map<number, string> {
+  const snippets = new Map<number, string>();
+  if (rows.length === 0) return snippets;
+  const terms = extractFtsSearchTerms(rawQuery);
+  const hitPosExpr =
+    terms.length > 0
+      ? `COALESCE(${terms.map(() => "NULLIF(instr(lower(body), ?), 0)").join(", ")}, 0)`
+      : "0";
+  const stmt = ctx.sqlite.prepare<RawSnippetWindowRow, Array<string | number>>(
+    `WITH target AS (SELECT body FROM search_fts WHERE rowid = ?),
+     located AS (
+       SELECT length(body) AS body_len, ${hitPosExpr} AS hit_pos, body
+       FROM target
+     )
+     SELECT
+       body_len,
+       hit_pos,
+       substr(body, CASE WHEN hit_pos > ${SNIPPET_LEADING_CONTEXT_CHARS} THEN hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS} ELSE 1 END, ${SNIPPET_WINDOW_CHARS}) AS window_text
+     FROM located`,
+  );
+
+  try {
+    for (const row of rows) {
+      const win = stmt.get(row.fts_rowid, ...terms);
+      if (!win || !win.window_text) {
+        snippets.set(row.fts_rowid, "");
+        continue;
+      }
+      const startPos =
+        win.hit_pos > SNIPPET_LEADING_CONTEXT_CHARS
+          ? win.hit_pos - SNIPPET_LEADING_CONTEXT_CHARS
+          : 1;
+      const normalized = win.window_text.replace(/\s+/g, " ").trim();
+      if (!normalized) {
+        snippets.set(row.fts_rowid, "");
+        continue;
+      }
+      const prefix = startPos > 1 ? "…" : "";
+      const suffix = startPos - 1 + SNIPPET_WINDOW_CHARS < win.body_len ? "…" : "";
+      const highlighted = highlightBoundedSnippet(normalized, terms);
+      snippets.set(row.fts_rowid, `${prefix}${highlighted}${suffix}`);
+    }
+  } finally {
+    stmt.finalize();
+  }
+  return snippets;
 }
 
 function resolveEntitySubtypesFilter(options: SearchFtsOptions | undefined): readonly string[] | undefined {
@@ -140,7 +203,7 @@ function buildSearchQuerySpec(ctx: SqliteRepoContext,
     }
 
     const params: Array<string | number> = [
-      query.trim(),
+      query.trim().slice(0, MAX_FTS_QUERY_INPUT_CHARS).toLowerCase(),
       workspaceId,
       workspaceId,
       ftsQuery,
@@ -185,7 +248,11 @@ function buildSearchQuerySpec(ctx: SqliteRepoContext,
     return { whereSql: whereClauses.join(" AND "), keysetClause, params, limit };
 }
 
-function mapSearchRowToHit(ctx: SqliteRepoContext, row: RawSearchFtsRow, query: string, tags: readonly string[]): SearchHit {
+function mapSearchRowToHit(
+  row: RawSearchFtsRow,
+  snippet: string,
+  tags: readonly string[],
+): SearchHit {
     let documentId: SearchHit["documentId"] = null;
     if (row.entity_type === "document") documentId = asDocumentId(row.entity_id);
     else if (row.entity_type === "outline_node") documentId = asDocumentId(row.scope_root_id);
@@ -201,7 +268,7 @@ function mapSearchRowToHit(ctx: SqliteRepoContext, row: RawSearchFtsRow, query: 
       kind: row.entity_type === "document" && row.entity_subtype ? (row.entity_subtype as DocumentKind) : null,
       trustTier: row.trust_tier,
       title: row.title,
-      snippet: highlightSnippetFallback(row.snippet ?? "", query),
+      snippet,
       tags,
       score: Math.abs(row.rank),
       updatedAt: row.updated_at || nowIso(),
@@ -220,6 +287,7 @@ function runPaginatedSearchSync(ctx: SqliteRepoContext,
       .query<RawSearchFtsRow, Array<string | number>>(
         `WITH ranked AS (
            SELECT
+             search_fts.rowid AS fts_rowid,
              si.entity_key,
              si.entity_type,
              si.entity_subtype,
@@ -230,8 +298,7 @@ function runPaginatedSearchSync(ctx: SqliteRepoContext,
              si.trust_tier,
              si.updated_at,
              search_fts.title AS title,
-             snippet(search_fts, 8, '<mark>', '</mark>', '…', 20) AS snippet,
-             ((CASE WHEN instr(lower(search_fts.title), lower(?)) > 0 THEN -50.0 ELSE 0.0 END) +
+             ((CASE WHEN instr(lower(search_fts.title), ?) > 0 THEN -50.0 ELSE 0.0 END) +
                bm25(search_fts, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 1.0, 2.0)) AS rank
            FROM search_fts
            INNER JOIN search_index si ON si.entity_key = search_fts.entity_key
@@ -252,8 +319,15 @@ function runPaginatedSearchSync(ctx: SqliteRepoContext,
     const pageRows = hasMore ? rows.slice(0, spec.limit) : rows;
     const lastRow = pageRows[pageRows.length - 1];
     const nextCursor = hasMore && lastRow ? encodeSearchCursor(lastRow.rank, lastRow.entity_key) : null;
+    const snippetsByRowid = loadBoundedSnippetsForRows(ctx, pageRows, query);
     const tagsMap = loadTagsByEntity(ctx, workspaceId, pageRows);
-    const hits = pageRows.map((row) => mapSearchRowToHit(ctx, row, query, tagsMap.get(`${row.entity_type}:${row.entity_id}`) ?? []));
+    const hits = pageRows.map((row) =>
+      mapSearchRowToHit(
+        row,
+        snippetsByRowid.get(row.fts_rowid) ?? "",
+        tagsMap.get(`${row.entity_type}:${row.entity_id}`) ?? [],
+      ),
+    );
     return { hits, nextCursor };
 }
 
@@ -287,6 +361,11 @@ export function createSearchFtsOps(ctx: SqliteRepoContext) {
   deleteSearchIndexByScopeRoot(scopeRootId: string): Promise<void> {
     return ctx.tx.runAtomic(() =>
       deleteSearchIndexByScopeRootSync(ctx.sqlite, scopeRootId),
+    );
+  },
+  deleteSearchIndexByScopeRootAndType(scopeRootId: string, entityType: OpenEntityType): Promise<void> {
+    return ctx.tx.runAtomic(() =>
+      deleteSearchIndexByScopeRootAndTypeSync(ctx.sqlite, scopeRootId, entityType),
     );
   },
   deleteFtsByEntityKeyPrefix(prefix: string): Promise<void> {

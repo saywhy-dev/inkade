@@ -115,7 +115,47 @@ export const WEB_SELECTION_TEST_FILE = "apps/web/src/pages/TrashPage.test.tsx";
 export const WEB_SELECTION_TEST_NAME =
   "pending restore clears the trash row and selection despite a stale remote page";
 const WEB_SELECTION_SCENARIO = "web-capture-docs-1";
+const WEB_OVERWRITE_TEST_FILE = "apps/web/src/features/docs/useDocumentSaveAndOutlineMutations.test.tsx";
+const WEB_OVERWRITE_TEST_NAME =
+  "ADV-04 overwrite save clears conflict, banner, and same emergency backup while preserving concurrent new drafts";
+const WEB_OVERWRITE_SCENARIO = "web-capture-docs-2";
+const WEB_TRASH_R4_TEST_FILE = "apps/web/src/pages/trash/TrashPage.snapshots.test.tsx";
+const WEB_TRASH_R4_TEST_NAME =
+  "empty trash over 50 pages deletes across chunks and displays remaining items on partial failure without success toast";
+const WEB_TRASH_R4_SCENARIO = "R4";
 const WEB_SELECTION_SURFACE = "http + web-dom (not real browser)";
+
+interface WebDomProbeBinding {
+  readonly scenario: string;
+  readonly testFile: string;
+  readonly testName: string;
+  readonly checkKey: string;
+  readonly summaryField: string;
+}
+
+const WEB_DOM_BINDINGS: readonly WebDomProbeBinding[] = [
+  {
+    scenario: WEB_SELECTION_SCENARIO,
+    testFile: WEB_SELECTION_TEST_FILE,
+    testName: WEB_SELECTION_TEST_NAME,
+    checkKey: "selectionCleared",
+    summaryField: "webSelection",
+  },
+  {
+    scenario: WEB_OVERWRITE_SCENARIO,
+    testFile: WEB_OVERWRITE_TEST_FILE,
+    testName: WEB_OVERWRITE_TEST_NAME,
+    checkKey: "webOverwriteClearsAndPreservesDraft",
+    summaryField: "webOverwrite",
+  },
+  {
+    scenario: WEB_TRASH_R4_SCENARIO,
+    testFile: WEB_TRASH_R4_TEST_FILE,
+    testName: WEB_TRASH_R4_TEST_NAME,
+    checkKey: "webOver50AndPartialFailure",
+    summaryField: "webTrashR4",
+  },
+];
 
 const SERVER_PROBES = new Map([
   [WEB_SELECTION_SCENARIO, {
@@ -127,6 +167,31 @@ const SERVER_PROBES = new Map([
       "attachmentsIntact",
       "confirmedPurge",
     ],
+  }],
+  [WEB_OVERWRITE_SCENARIO, {
+    fixture: "HTTP 409 conflict + overwrite save read-back paired with Web ADV-04 banner/backup/concurrent-draft DOM probe",
+    required: [
+      "conflictDetected",
+      "overwriteAccepted",
+      "readBackMatches",
+      "staleAfterOverwriteRejected",
+      "webOverwriteClearsAndPreservesDraft",
+    ],
+  }],
+  [WEB_TRASH_R4_SCENARIO, {
+    fixture: "HTTP single/bulk/undo/52-page trash pagination/auth/tx-rollback paired with Web >50-page partial-failure DOM probe",
+    required: [
+      "singlePurgeAndAuth",
+      "bulkPartialAndGeneration",
+      "emptyOver50Pages",
+      "undoRestoreRoundTrip",
+      "txRollbackNoLeak",
+      "webOver50AndPartialFailure",
+    ],
+  }],
+  ["server-api-scope-1", {
+    fixture: "Isolated small and 2004-doc backups export and re-import into empty instances with itemized manifest diagnostics",
+    required: ["smallRoundTrip", "scale2004RoundTrip", "diagnosticsRejectPartial"],
   }],
   ["server-sync-v3-2", {
     fixture: "Owner writes ASCII and multibyte Markdown at the domain limit and attempts one unit over it",
@@ -163,6 +228,26 @@ const SERVER_PROBES = new Map([
   ["R6", {
     fixture: "Merged final-state limits across REST/MCP documents, daily outlines, tasks, imports, and archive bombs",
     required: ["restAndMcpFinalLimits", "dailyAndTaskNoteLimits", "importFinalLimitsAndZipBomb"],
+  }],
+  ["server-api-scope-5", {
+    fixture: "2 MiB multi-line, tail-only, and single no-space-word docs searched concurrently alongside /health and 8 normal searches",
+    required: [
+      "healthResponsiveDuringSearch",
+      "frequentTermBounded",
+      "tailMatchRelevant",
+      "noSpaceWordBounded",
+      "concurrentNormalSearch",
+    ],
+  }],
+  ["R7", {
+    fixture: "Rowid-mapped FTS deletes, bounded local SQLite FTS queries, and 5-state Server SQL vs SQLite Replica outline parity",
+    required: [
+      "rowidDeleteNoUnindexedScan",
+      "localFtsQueryBounded",
+      "outlineFiveStateParity",
+      "lastNodeDeletedNoResurrect",
+      "crossPageRehydrated",
+    ],
   }],
 ]);
 
@@ -292,7 +377,10 @@ export interface WebSelectionProbeResult {
   readonly exitCode: number | null;
 }
 
-function runWebSelectionProbe(): WebSelectionProbeResult {
+function runWebDomProbe(
+  testFile: string = WEB_SELECTION_TEST_FILE,
+  testName: string = WEB_SELECTION_TEST_NAME,
+): WebSelectionProbeResult {
   const root = mkdtempSync(join(tmpdir(), "inkade-release-web-"));
   const reportPath = join(root, "junit.xml");
   try {
@@ -300,9 +388,9 @@ function runWebSelectionProbe(): WebSelectionProbeResult {
       process.execPath,
       [
         "test",
-        WEB_SELECTION_TEST_FILE,
+        testFile,
         "-t",
-        WEB_SELECTION_TEST_NAME,
+        testName,
         "--reporter=junit",
         `--reporter-outfile=${reportPath}`,
       ],
@@ -334,7 +422,7 @@ function runWebSelectionProbe(): WebSelectionProbeResult {
       };
     }
     const reportSha256 = createHash("sha256").update(rawXml).digest("hex");
-    const junit = parseWebSelectionJunit(rawXml);
+    const junit = parseWebSelectionJunit(rawXml, testName, testFile);
     if (junit.status === "FAIL") {
       return { status: "FAIL", reason: junit.reason, rawXml, reportSha256, junit, exitCode: child.status };
     }
@@ -354,21 +442,22 @@ function runWebSelectionProbe(): WebSelectionProbeResult {
     return { status: "PASS", rawXml, reportSha256, junit, exitCode: child.status };
   } catch (error) {
     const reason = error instanceof Error ? error.name : "web probe unavailable";
-    console.error("[release] Cannot collect web selection evidence:", reason);
+    console.error("[release] Cannot collect web dom evidence:", reason);
     return { status: "BLOCKED", reason, rawXml: null, exitCode: null };
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
 }
 
-export function mergeWebSelectionEvidence(
+export function mergeWebDomEvidence(
   serverEvidence: unknown,
   web: WebSelectionProbeResult,
+  binding: Pick<WebDomProbeBinding, "testFile" | "testName" | "checkKey" | "summaryField">,
 ): unknown {
   const webSummary = {
     surface: "web-dom",
-    testFile: WEB_SELECTION_TEST_FILE,
-    testName: WEB_SELECTION_TEST_NAME,
+    testFile: binding.testFile,
+    testName: binding.testName,
     status: web.status,
     ...(web.reason !== undefined ? { reason: web.reason } : {}),
     ...(web.reportSha256 !== undefined ? { reportSha256: web.reportSha256 } : {}),
@@ -383,24 +472,36 @@ export function mergeWebSelectionEvidence(
       : {}),
   };
   if (!record(serverEvidence)) {
-    return { control: false, checks: {}, webSelection: webSummary };
+    return { control: false, checks: {}, [binding.summaryField]: webSummary };
   }
   const mergedChecks: Record<string, unknown> = record(serverEvidence.checks)
     ? { ...serverEvidence.checks }
     : {};
-  // Server HTTP cannot self-certify Web DOM selection clearing; keep only explicit negatives.
-  if (mergedChecks.selectionCleared !== false) {
-    if (web.status === "BLOCKED") delete mergedChecks.selectionCleared;
-    else mergedChecks.selectionCleared = web.status === "PASS";
+  // Server HTTP cannot self-certify Web DOM checks; keep only explicit negatives.
+  if (mergedChecks[binding.checkKey] !== false) {
+    if (web.status === "BLOCKED") delete mergedChecks[binding.checkKey];
+    else mergedChecks[binding.checkKey] = web.status === "PASS";
   }
-  return { ...serverEvidence, checks: mergedChecks, webSelection: webSummary };
+  return { ...serverEvidence, checks: mergedChecks, [binding.summaryField]: webSummary };
+}
+
+export function mergeWebSelectionEvidence(
+  serverEvidence: unknown,
+  web: WebSelectionProbeResult,
+): unknown {
+  return mergeWebDomEvidence(serverEvidence, web, {
+    testFile: WEB_SELECTION_TEST_FILE,
+    testName: WEB_SELECTION_TEST_NAME,
+    checkKey: "selectionCleared",
+    summaryField: "webSelection",
+  });
 }
 
 function runServer() {
   const root = mkdtempSync(join(tmpdir(), "inkade-release-"));
   try {
     const child = spawnSync(process.execPath, ["run", "apps/server/src/verify-release.ts", root], {
-      cwd: REPO_ROOT, encoding: "utf8", timeout: 85_000, killSignal: "SIGKILL",
+      cwd: REPO_ROOT, encoding: "utf8", timeout: 130_000, killSignal: "SIGKILL",
     });
     if (child.status !== 0) {
       const errorLabel = child.error ? child.error.name : `server probe exited ${child.status}`;
@@ -489,20 +590,30 @@ function execute(
   mobileEvidencePath?: string,
 ) {
   const server = runServer();
-  const webSelection = plan.cases.some((row) => row.scenario === WEB_SELECTION_SCENARIO)
-    ? runWebSelectionProbe()
-    : null;
+  const webResults = new Map<string, { binding: WebDomProbeBinding; result: WebSelectionProbeResult }>();
+  for (const binding of WEB_DOM_BINDINGS) {
+    if (plan.cases.some((row) => row.scenario === binding.scenario)) {
+      webResults.set(binding.scenario, { binding, result: runWebDomProbe(binding.testFile, binding.testName) });
+    }
+  }
+  const webSelection = webResults.get(WEB_SELECTION_SCENARIO)?.result ?? null;
   const mobileEvidence = loadMobileEvidence(mobileEvidencePath);
   const after = candidate();
   const stable = before.clean && after.clean && before.head === after.head;
   const webJunit = webSelection !== null ? webSelection.rawXml : null;
+  const extraWebJunits = Object.fromEntries(
+    [...webResults.entries()]
+      .filter(([scenario]) => scenario !== WEB_SELECTION_SCENARIO)
+      .map(([scenario, entry]) => [scenario, entry.result.rawXml]),
+  );
   const combinedEvidenceSha256 =
-    server.rawJson !== null || webJunit !== null || mobileEvidence?.rawJson !== undefined
+    server.rawJson !== null || webResults.size > 0 || mobileEvidence?.rawJson !== undefined
       ? createHash("sha256")
           .update(
             JSON.stringify({
               server: server.rawJson,
               webJunit,
+              ...(Object.keys(extraWebJunits).length > 0 ? { extraWebJunits } : {}),
               ...(mobileEvidence?.sha256 !== undefined ? { mobileSha256: mobileEvidence.sha256 } : {}),
             }),
           )
@@ -513,21 +624,20 @@ function execute(
     if (mobileCase) return mobileCase;
     const probe = SERVER_PROBES.get(row.scenario);
     if (!probe) return { ...row, status: "BLOCKED", reason: "not-implemented" };
-    const isWebSelectionRow = row.scenario === WEB_SELECTION_SCENARIO;
+    const webEntry = webResults.get(row.scenario);
     const rawServerEvidence = server.results?.[row.scenario];
-    const evidence =
-      isWebSelectionRow && webSelection !== null
-        ? mergeWebSelectionEvidence(rawServerEvidence, webSelection)
-        : rawServerEvidence;
+    const evidence = webEntry
+      ? mergeWebDomEvidence(rawServerEvidence, webEntry.result, webEntry.binding)
+      : rawServerEvidence;
     const status = assessEvidence(evidence, probe.required, stable);
     let reason = server.error;
     if (!stable) reason = "dirty-or-changed-candidate";
-    else if (!reason && isWebSelectionRow && webSelection?.status !== "PASS" && webSelection?.reason) {
-      reason = webSelection.reason;
+    else if (!reason && webEntry && webEntry.result.status !== "PASS" && webEntry.result.reason) {
+      reason = webEntry.result.reason;
     } else if (!reason && status === "BLOCKED") reason = "missing-control-or-incomplete-checks";
     const reportedSurface =
       record(evidence) && typeof evidence.surface === "string" ? evidence.surface : undefined;
-    const surface = isWebSelectionRow
+    const surface = webEntry
       ? WEB_SELECTION_SURFACE
       : (reportedSurface ?? "server-http");
     return {

@@ -1,6 +1,8 @@
 import {
   createId,
   ID_PREFIXES,
+  INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+  INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
   InkadeError,
   type AttachmentId,
   type AuditBatchId,
@@ -26,6 +28,8 @@ import {
 } from "../application/post-commit.ts";
 import type { Principal } from "../types.ts";
 import { parseImportBundle } from "./import/bundle.ts";
+import { recordImportDiagnostic, resolveImportCompleteness } from "./import/diagnostics.ts";
+import { collectPayloadEntries } from "./import/payload.ts";
 import {
   restoreImportedAttachmentBindings,
   uploadImportedAttachments,
@@ -161,9 +165,11 @@ export class ImportService {
     ctx?: ExecutionContext,
   ): Promise<ImportCommitResult & { readonly objectImport: StandaloneObjectImportReport | null }> {
     const transport = ctx?.transport ?? "system";
+    // Decode and unzip once so validation and parsing share the same safe extraction pass.
+    const rawEntries = collectPayloadEntries(input);
     // Fail-closed manifest/byte gate runs before any write, including space and blob creation.
-    const validated = validateStandaloneObjectArchive(input);
-    const bundle = parseImportBundle(input);
+    const validated = validateStandaloneObjectArchive(input, rawEntries);
+    const bundle = parseImportBundle(input, rawEntries);
     const { space: rootSpace } = await resolveTargetSpace(
       this.deps,
       principal,
@@ -175,7 +181,7 @@ export class ImportService {
     const { allSpaces, documents: existingDocs } = await listAuthorizedSummaries(
       this.deps.kernel,
       principal,
-      { includeTrashed: false, includeSystem: false, limit: null },
+      { includeTrashed: false, includeSystem: false, limit: null, maxDocuments: null },
     );
     const commitCtx = createImportCommitContext({
       deps: this.deps,
@@ -240,6 +246,37 @@ export class ImportService {
     }
     this.publishCommitted(principal, rootSpace, batchId, committed.docs);
 
+    if (committed.standalone && committed.standalone.deniedLinks.length > 0) {
+      for (const link of committed.standalone.deniedLinks) {
+        recordImportDiagnostic(commitCtx.manifestDiagnostics, commitCtx.warnings, {
+          manifestPath: INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
+          severity: "error",
+          code: "denied_link",
+          itemId: `${link.srcId}->${link.dstId}`,
+          message: `Skipped object link "${link.srcId}" -> "${link.dstId}": ${link.reason}.`,
+        });
+      }
+    }
+    const hasAttachmentErrors = commitCtx.manifestDiagnostics.some(
+      (entry) =>
+        entry.manifestPath === INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH &&
+        entry.severity === "error",
+    );
+    const attachmentRestore = bundle.attachmentRestore
+      ? {
+          ...bundle.attachmentRestore,
+          completeness:
+            bundle.attachmentRestore.completeness === "partial" || hasAttachmentErrors
+              ? ("partial" as const)
+              : ("complete" as const),
+          restoredCount: committed.attachmentIds.length,
+        }
+      : undefined;
+    const completeness = resolveImportCompleteness(
+      commitCtx.manifestDiagnostics,
+      attachmentRestore,
+    );
+
     return {
       batchId,
       format: input.format,
@@ -250,16 +287,11 @@ export class ImportService {
       attachmentIds: [...committed.attachmentIds],
       schemaUpdatedSpaceIds: [...committed.spaceTree.schemaUpdatedSpaceIds],
       wikilinksReboundCount: committed.wikilinksReboundCount,
-      warnings: bundle.warnings,
+      warnings: commitCtx.warnings,
+      completeness,
+      manifestDiagnostics: commitCtx.manifestDiagnostics,
       objectImport: committed.standalone,
-      ...(bundle.attachmentRestore
-        ? {
-            attachmentRestore: {
-              ...bundle.attachmentRestore,
-              restoredCount: committed.attachmentIds.length,
-            },
-          }
-        : {}),
+      ...(attachmentRestore ? { attachmentRestore } : {}),
     };
   }
 

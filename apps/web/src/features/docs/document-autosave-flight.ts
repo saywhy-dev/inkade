@@ -29,6 +29,8 @@ export interface SavePayload {
   readonly markdown: string;
   readonly expectedVersion: number;
   readonly baseCleanMarkdown?: string | undefined;
+  readonly resolveConflictToken?: string | undefined;
+  readonly resolveConflictVersion?: number | undefined;
   readonly silent?: boolean;
 }
 
@@ -54,6 +56,8 @@ export async function runSingleFlightSaveLoop(args: {
   } = args;
   let currentMarkdown = payload.markdown;
   let currentSilent = payload.silent ?? true;
+  let currentResolveConflictToken = payload.resolveConflictToken;
+  let currentResolveConflictVersion = payload.resolveConflictVersion;
   try {
     while (true) {
       if (flight.disposed || payload.targetDocId !== flight.docId) return false;
@@ -67,6 +71,12 @@ export async function runSingleFlightSaveLoop(args: {
           : payload.baseCleanMarkdown !== undefined
             ? { baseCleanMarkdown: payload.baseCleanMarkdown }
             : {}),
+        ...(currentResolveConflictToken !== undefined
+          ? { resolveConflictToken: currentResolveConflictToken }
+          : {}),
+        ...(currentResolveConflictVersion !== undefined
+          ? { resolveConflictVersion: currentResolveConflictVersion }
+          : {}),
         silent: currentSilent,
       });
       if (!isQueuedDocumentSaveResult(updated)) {
@@ -78,6 +88,8 @@ export async function runSingleFlightSaveLoop(args: {
       if (flight.state.pendingMarkdown !== null && flight.state.pendingMarkdown !== currentMarkdown) {
         currentMarkdown = flight.state.pendingMarkdown;
         currentSilent = flight.pendingSilent;
+        currentResolveConflictToken = undefined;
+        currentResolveConflictVersion = undefined;
         flight.state.pendingMarkdown = null;
         flight.pendingSilent = true;
         continue;

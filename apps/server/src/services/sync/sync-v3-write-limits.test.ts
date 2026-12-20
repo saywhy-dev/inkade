@@ -414,4 +414,74 @@ describe("R6 Sync V3 merged final-state limits", () => {
     expect(afterOver?.version).toBe(afterFit?.version);
     expect(afterOver?.tags).toHaveLength(DOCUMENT_TAGS_MAX_COUNT);
   });
+
+  test("syncPermittedMirrorSiblings rejects Sync V3 outline update that pushes a mirror sibling past the 2 MiB limit", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-r6-sync-mirror-limit-",
+      inMemory: true,
+    });
+    const { kernel, services } = instance;
+    const owner = makeOwnerPrincipal();
+
+    const smallOutline = await services.outline.getOrCreateDailyOutline(owner, "2028-07-02");
+    const bigSiblingOutline = await services.outline.getOrCreateDailyOutline(owner, "2028-07-03");
+    const sourceNode = await services.outline.createNode(owner, {
+      documentId: smallOutline.document.id,
+      parentNodeId: null,
+      contentMarkdown: "tiny-sync-mirror",
+    });
+    const mirrorRes = await services.outline.createMirrorNode(owner, sourceNode.id, {
+      targetDocumentId: bigSiblingOutline.document.id,
+      parentNodeId: null,
+    });
+    const chunk = "m".repeat(200_000);
+    await services.outline.batchMutate(owner, {
+      documentId: bigSiblingOutline.document.id,
+      operations: Array.from({ length: 10 }, (_, i) => ({
+        op: "create",
+        tempId: `sm_big_${i}`,
+        parentNodeId: null,
+        contentMarkdown: chunk,
+      })),
+    });
+
+    const overRes = await services.syncPush.push(owner, {
+      clientId: "cli_sync_mirror_over",
+      protocolVersion: 3,
+      mutations: [
+        {
+          mutationId: "mut_sync_mirror_over",
+          clientId: "cli_sync_mirror_over",
+          clientSeq: 1,
+          partitionKey: `doc:${smallOutline.document.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "outline.batch",
+            entityId: smallOutline.document.id,
+            operations: [
+              {
+                op: "update",
+                nodeId: sourceNode.id,
+                contentMarkdown: "x".repeat(150_000),
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(overRes.results[0]).toMatchObject({
+      status: "rejected",
+      errorCode: "VALIDATION_ERROR",
+    });
+    const sourceAfter = await kernel.proseTree.getOutlineNodeById(
+      smallOutline.document.id,
+      sourceNode.id,
+    );
+    const mirrorAfter = await kernel.proseTree.getOutlineNodeById(
+      bigSiblingOutline.document.id,
+      mirrorRes.node.id,
+    );
+    expect(sourceAfter?.contentMarkdown).toBe("tiny-sync-mirror");
+    expect(mirrorAfter?.contentMarkdown).toBe("tiny-sync-mirror");
+  });
 });

@@ -19,37 +19,44 @@ import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useRef } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
+import { resolveCurrentDraftOwnerKey } from "../../lib/draft-owner-key.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import {
   clearStoredEmergencyArticleDraftIfUnchanged,
   readStoredEmergencyArticleDraft,
-  type StoredEmergencyArticleDraft,
 } from "../shell/unload-draft-persistence.ts";
 import { clearConflictedEmergencyDraftMarker } from "./emergency-draft-markers.ts";
+import {
+  evaluateDocumentSaveSettlement,
+  type DocumentConflictState,
+  type SaveAttemptSessionMeta,
+} from "./document-session-conflict.ts";
 import { saveDocumentContentWithConflictHeal } from "./document-mutation-helpers.ts";
 import type { DocumentDraftMetaPatch } from "./useDocumentMetaMutations.ts";
 import { useDocumentOutlineBatchMutations } from "./useDocumentOutlineBatchMutations.ts";
 import { useDocumentTitleMutations } from "./useDocumentTitleMutations.ts";
 
-export interface DocumentConflictState {
-  readonly serverDoc: DocumentRecord | null;
-}
-
-interface SaveAttemptMeta {
-  readonly sequence: number;
-  readonly queuedMutationId: string | null;
-  readonly capturedEmergencyDraft: StoredEmergencyArticleDraft | null;
-}
+export type { DocumentConflictState };
 
 function clearEmergencyDraftAfterServerSave(args: {
   readonly workspaceScope: string;
+  readonly ownerKey: string | undefined;
   readonly targetDocId: DocumentId;
   readonly savedMarkdown: string;
-  readonly capturedSnapshot: StoredEmergencyArticleDraft | null;
+  readonly capturedSnapshot: SaveAttemptSessionMeta["capturedEmergencyDraft"];
   readonly stillSameDraft: boolean;
+  readonly clearOrphanMarker: boolean;
 }): void {
-  const { workspaceScope, targetDocId, savedMarkdown, capturedSnapshot, stillSameDraft } = args;
+  const {
+    workspaceScope,
+    ownerKey,
+    targetDocId,
+    savedMarkdown,
+    capturedSnapshot,
+    stillSameDraft,
+    clearOrphanMarker,
+  } = args;
   let cleared = false;
   if (capturedSnapshot) {
     cleared = clearStoredEmergencyArticleDraftIfUnchanged(
@@ -65,10 +72,13 @@ function clearEmergencyDraftAfterServerSave(args: {
         targetDocId,
         currentSnapshot,
       );
+    } else if (currentSnapshot === null && clearOrphanMarker) {
+      clearConflictedEmergencyDraftMarker(workspaceScope, targetDocId, ownerKey);
+      return;
     }
   }
   if (cleared) {
-    clearConflictedEmergencyDraftMarker(workspaceScope, targetDocId);
+    clearConflictedEmergencyDraftMarker(workspaceScope, targetDocId, ownerKey);
   }
 }
 
@@ -114,6 +124,8 @@ interface SaveDocumentVariables {
   readonly markdown: string;
   readonly expectedVersion: number;
   readonly baseCleanMarkdown?: string | undefined;
+  readonly resolveConflictToken?: string | undefined;
+  readonly resolveConflictVersion?: number | undefined;
   readonly silent?: boolean;
 }
 
@@ -137,23 +149,34 @@ function useDocumentSaveContentMutation(
   const fallbackMutationAck = useDocumentMutationAckTracker();
   const mutationAck = options.mutationAck ?? fallbackMutationAck;
   const conflictLatestDocMapRef = useRef(new WeakMap<object, DocumentRecord>());
-  const saveAttemptMetaRef = useRef(new WeakMap<object, SaveAttemptMeta>());
+  const saveAttemptMetaRef = useRef(new WeakMap<object, SaveAttemptSessionMeta>());
   const latestAttemptSeqByDocRef = useRef(new Map<DocumentId, number>());
 
   return useInkadeMutation<DocumentRecord, SaveDocumentVariables>(
     {
       mutationFn: async (apiClient, payload) => {
         const sequence = mutationAck.beginAttempt(payload.targetDocId);
+        const attemptWorkspaceScope = resolveNewDocWorkspaceScope(
+          apiClient.getConnectionConfig().baseUrl,
+        );
+        const attemptOwnerKey = resolveCurrentDraftOwnerKey(attemptWorkspaceScope);
         latestAttemptSeqByDocRef.current.set(payload.targetDocId, sequence);
         const capturedEmergencyDraft = readStoredEmergencyArticleDraft(
-          workspaceScope,
+          attemptWorkspaceScope,
           payload.targetDocId,
         );
-        saveAttemptMetaRef.current.set(payload, {
+        const attemptBase: SaveAttemptSessionMeta = {
           sequence,
+          workspaceScope: attemptWorkspaceScope,
+          ownerKey: attemptOwnerKey,
+          targetDocId: payload.targetDocId,
+          draftMarkdown: payload.markdown,
+          resolveConflictToken: payload.resolveConflictToken ?? null,
+          resolveConflictVersion: payload.resolveConflictVersion ?? null,
           queuedMutationId: null,
           capturedEmergencyDraft,
-        });
+        };
+        saveAttemptMetaRef.current.set(payload, attemptBase);
         const preSaveDoc =
           queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(payload.targetDocId)) ??
           (doc && doc.id === payload.targetDocId ? doc : null);
@@ -202,9 +225,8 @@ function useDocumentSaveContentMutation(
           },
         });
         saveAttemptMetaRef.current.set(payload, {
-          sequence,
+          ...attemptBase,
           queuedMutationId,
-          capturedEmergencyDraft,
         });
         return updated;
       },
@@ -225,53 +247,80 @@ function useDocumentSaveContentMutation(
       networkMode: "always",
       onSuccess: (updated, vars) => {
         const meta = saveAttemptMetaRef.current.get(vars);
-        const sequence = meta?.sequence ?? 0;
-        const queuedMutationId = meta?.queuedMutationId ?? null;
+        const currentOwnerKey = resolveCurrentDraftOwnerKey(workspaceScope);
+        const attempt: SaveAttemptSessionMeta = meta ?? {
+          sequence: 0,
+          workspaceScope,
+          ownerKey: currentOwnerKey,
+          targetDocId: vars.targetDocId,
+          draftMarkdown: vars.markdown,
+          resolveConflictToken: vars.resolveConflictToken ?? null,
+          resolveConflictVersion: vars.resolveConflictVersion ?? null,
+          queuedMutationId: null,
+          capturedEmergencyDraft: null,
+        };
         const accepted = mutationAck.record(vars.targetDocId, {
-          sequence,
-          mutationId: queuedMutationId,
-          outcome: queuedMutationId ? "queued" : "applied",
+          sequence: attempt.sequence,
+          mutationId: attempt.queuedMutationId,
+          outcome: attempt.queuedMutationId ? "queued" : "applied",
         });
-        const activeConflict = activeConflictRef.current;
-        const unresolvedRestConflict =
-          activeConflict !== null && (!activeConflict.serverDoc || updated.version <= activeConflict.serverDoc.version);
-        const unresolvedSyncConflict = hasSyncConflictRef?.current ?? false;
-        const canCommit = accepted && !queuedMutationId && !unresolvedRestConflict && !unresolvedSyncConflict;
+        const settlement = evaluateDocumentSaveSettlement({
+          attempt,
+          currentWorkspaceScope: workspaceScope,
+          currentOwnerKey,
+          activeDocumentId: documentId,
+          latestDraftMarkdown: latestDraftRef.current,
+          activeConflict: activeConflictRef.current,
+          hasOutboxSyncConflict: hasSyncConflictRef?.current ?? false,
+          ackAccepted: accepted,
+        });
 
-        if (vars.targetDocId === documentId) {
-          const stillSameDraft = latestDraftRef.current === vars.markdown;
-          const queuedSameDraft = accepted && Boolean(queuedMutationId) && stillSameDraft;
-          if (!canCommit || !stillSameDraft) {
-            if (queuedSameDraft) {
+        if (settlement.isActiveDocument) {
+          if (!settlement.canCommit || !settlement.stillSameDraft) {
+            if (settlement.queuedSameDraft) {
               setIsDirty(false);
               setAutosaveStatus("idle");
               return;
             }
-            setIsDirty(!stillSameDraft);
+            if (
+              settlement.canCommit &&
+              settlement.restConflictResolved &&
+              attempt.resolveConflictToken !== null
+            ) {
+              onSaveSuccess?.(updated);
+              setConflict(null);
+            }
+            setIsDirty(!settlement.stillSameDraft);
             setAutosaveStatus("unsaved");
             return;
           }
-          clearEmergencyDraftAfterServerSave({
-            workspaceScope,
-            targetDocId: vars.targetDocId,
-            savedMarkdown: vars.markdown,
-            capturedSnapshot: meta?.capturedEmergencyDraft ?? null,
-            stillSameDraft,
-          });
+          if (settlement.shouldClearEmergencyDraft && settlement.sameSessionScope) {
+            clearEmergencyDraftAfterServerSave({
+              workspaceScope: attempt.workspaceScope,
+              ownerKey: attempt.ownerKey,
+              targetDocId: vars.targetDocId,
+              savedMarkdown: vars.markdown,
+              capturedSnapshot: attempt.capturedEmergencyDraft,
+              stillSameDraft: settlement.stillSameDraft,
+              clearOrphanMarker: settlement.shouldClearOrphanMarker,
+            });
+          }
           onSaveSuccess?.(updated);
           setConflict(null);
           setIsDirty(false);
           setAutosaveStatus("saved");
-        } else if (canCommit) {
+        } else if (settlement.shouldClearEmergencyDraft) {
           clearEmergencyDraftAfterServerSave({
-            workspaceScope,
+            workspaceScope: attempt.workspaceScope,
+            ownerKey: attempt.ownerKey,
             targetDocId: vars.targetDocId,
             savedMarkdown: vars.markdown,
-            capturedSnapshot: meta?.capturedEmergencyDraft ?? null,
+            capturedSnapshot: attempt.capturedEmergencyDraft,
             stillSameDraft: false,
+            clearOrphanMarker: false,
           });
         }
-        if (!vars.silent && canCommit) {
+        if (!vars.silent && settlement.canCommit) {
           inkadeNotifier.success(t("document.saved"), t("common.version", { version: updated.version }));
         }
       },
@@ -288,7 +337,9 @@ function useDocumentSaveContentMutation(
           setAutosaveStatus("unsaved");
           if (!cachedLatest) {
             const latest = await client.documents.get(vars.targetDocId).catch(() => null);
-            if (latest) setConflict({ serverDoc: latest });
+            if (latest) {
+              setConflict((prev) => (prev && prev.serverDoc === null ? { ...prev, serverDoc: latest } : prev));
+            }
           }
           inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
           return;

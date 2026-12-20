@@ -1101,6 +1101,11 @@ export const zhCNWorkspace = {
     emptyTrashConfirmDesc: "全部 {{count}} 篇废纸篓文档及其修订将被永久销毁，且无法撤销。",
     emptyTrashToast: "已永久删除 {{count}} 篇文档",
     emptyTrashFailed: "清空废纸篓失败",
+    partialDeleteTitle: "部分项目未能删除",
+    partialDeleteFailed: "已永久删除 {{deleted}} 篇文档，仍有 {{remaining}} 篇留在废纸篓。",
+    partialDeleteSample: "失败项：{{titles}}",
+    partialDeleteRefresh: "刷新剩余项",
+    partialDeleteDismiss: "忽略",
     offlineUnavailable: "离线状态下暂不可用废纸篓",
   },
   board: {

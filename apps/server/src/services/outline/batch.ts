@@ -312,6 +312,9 @@ export async function batchMutateOp(
         executionMode: batchCtx?.executionMode,
       },
     );
+    if (doc.kind === "outline") {
+      assertMergedOutlineDocumentLimits(doc, result.nodes);
+    }
 
     let needsLocalNodesRefresh = false;
     for (const op of input.operations) {

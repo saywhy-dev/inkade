@@ -79,7 +79,10 @@ export async function syncOutlineSideEffects(
     fullMarkdown,
   );
 
-  await kernel.searchRag.deleteFtsByEntityKeyPrefix(`nod:${doc.id}:`);
+  await kernel.searchRag.deleteSearchIndexByScopeRootAndType(doc.id, "outline_node");
+  if (doc.visibility === "system_hidden" || doc.trashedAt !== null) {
+    return;
+  }
   await kernel.searchRag.upsertSearchIndexAndFts({
     entityKey: `doc:${doc.id}`,
     workspaceId: doc.workspaceId,
@@ -92,29 +95,27 @@ export async function syncOutlineSideEffects(
     trashedAt: doc.trashedAt,
     updatedAt,
     title: doc.title,
-    body: fullMarkdown || doc.contentText,
+    body: "",
   });
 
-  if (doc.visibility !== "system_hidden") {
-    for (const node of ordered) {
-      if (node.deletedAt !== null) continue;
-      await kernel.searchRag.upsertSearchIndexAndFts({
-        entityKey: `nod:${node.id}`,
-        workspaceId: doc.workspaceId,
-        entityType: "outline_node",
-        entitySubtype: doc.kind,
-        entityId: node.id,
-        scopeRootId: doc.id,
-        spaceId: doc.spaceId,
-        trustTier: doc.trustTier,
-        trashedAt: doc.trashedAt,
-        updatedAt,
-        title: doc.title,
-        body: [node.contentText, node.noteText]
-          .filter((s): s is string => typeof s === "string" && s.length > 0)
-          .join(" "),
-      });
-    }
+  for (const node of ordered) {
+    if (node.deletedAt !== null) continue;
+    await kernel.searchRag.upsertSearchIndexAndFts({
+      entityKey: `nod:${node.id}`,
+      workspaceId: doc.workspaceId,
+      entityType: "outline_node",
+      entitySubtype: doc.kind,
+      entityId: node.id,
+      scopeRootId: doc.id,
+      spaceId: doc.spaceId,
+      trustTier: doc.trustTier,
+      trashedAt: doc.trashedAt,
+      updatedAt,
+      title: doc.title,
+      body: [node.contentText, node.noteText]
+        .filter((s): s is string => typeof s === "string" && s.length > 0)
+        .join(" "),
+    });
   }
 }
 

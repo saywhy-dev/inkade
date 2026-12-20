@@ -9,6 +9,7 @@ import {
 import type { ImportCommitContext } from "./context.ts";
 import { publishSpaceEntityChanged } from "../../../realtime/entity-events.ts";
 import { assertAdminPrincipal, assertScope } from "../../scope-guard.ts";
+import { recordImportDiagnostic } from "../diagnostics.ts";
 import type { ParsedImportDocCandidate } from "../types.ts";
 
 /**
@@ -47,7 +48,17 @@ async function materializeManifestSpaces(
     if (segments.length === 0) continue;
     const parentPath = segments.slice(0, -1).join("/").toLowerCase();
     const parent = parentPath ? bySlugPath.get(parentPath) : undefined;
-    if (parentPath && !parent) continue;
+    if (parentPath && !parent) {
+      recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+        manifestPath: "_inkade/spaces.json",
+        severity: "error",
+        code: "missing_parent_space",
+        entryPath: entry.slugPath,
+        ...(entry.id ? { itemId: entry.id } : {}),
+        message: `Space manifest entry "${entry.slugPath}" references missing parent "${parentPath}".`,
+      });
+      continue;
+    }
     const parentId = parent?.id ?? null;
     const slug = entry.slug.trim() || slugifyTitle(entry.name);
     const existingById = entry.id
@@ -129,7 +140,9 @@ export function projectManifestSpacesForPreflight(ctx: ImportCommitContext): Spa
     if (segments.length === 0) continue;
     const parentPath = segments.slice(0, -1).join("/").toLowerCase();
     const parent = parentPath ? bySlugPath.get(parentPath) : undefined;
-    if (parentPath && !parent) continue;
+    if (parentPath && !parent) {
+      continue;
+    }
     const parentId = parent?.id ?? null;
     const slug = entry.slug.trim() || slugifyTitle(entry.name);
     const existingById = entry.id ? spaces.find((space) => space.id === entry.id) : undefined;

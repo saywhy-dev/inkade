@@ -164,4 +164,68 @@ describe("permanent document deletion", () => {
       postCommit.discard();
     }
   });
+
+  test("hardDeleteDocument rolls back DB, pending_blob_unlinks, Orama, and disk blob when audit capture fails inside tx", async () => {
+    const { instance, owner, document, doc, kernel } = await fixture();
+    const bytes = new TextEncoder().encode("rollback-blob-bytes");
+    const uploaded = await instance.services.attachment.uploadAttachment(owner, {
+      filename: "rollback.txt",
+      mimeType: "text/plain",
+      bytes,
+      bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
+    });
+    const trashed = await document.trashDocument(owner, doc.id);
+    if (!trashed.trashGeneration) throw new Error("Missing trashGeneration");
+    const auditService = instance.services.audit;
+    const origCapture = auditService.captureOrRecord.bind(auditService);
+    const oramaSpy = spyOn(instance.services.oramaIndex, "removeDocument");
+    auditService.captureOrRecord = () => Promise.reject(new Error("audit write failed"));
+    try {
+      const outcome = await document
+        .hardDeleteDocument(owner, doc.id, trashed.trashGeneration)
+        .then(() => null, (err: unknown) => err);
+      expect(outcome).toBeInstanceOf(Error);
+      expect(await kernel.proseTree.getDocumentById(owner.workspaceId, doc.id)).not.toBeNull();
+      expect(oramaSpy).not.toHaveBeenCalled();
+      const pending = await kernel.blob.listPendingBlobUnlinks(owner.workspaceId);
+      expect(pending.some((item) => item.storageKey === uploaded.attachment.storageKey)).toBe(false);
+      const downloaded = await instance.services.attachment.downloadAttachment(owner, uploaded.attachment.id);
+      expect(downloaded.bytes).toEqual(bytes);
+    } finally {
+      auditService.captureOrRecord = origCapture;
+      oramaSpy.mockRestore();
+    }
+  });
+
+  test("restoreDocument re-checks existence/authorization inside tx after lock-free blob prep", async () => {
+    const { owner, document, doc, kernel } = await fixture();
+    await document.trashDocument(owner, doc.id);
+    const tx = kernel.tx;
+    const run = tx.runInTx.bind(tx);
+    let tagRevokedBeforeLock = false;
+    const restricted = {
+      ...owner,
+      scope: {
+        ...owner.scope,
+        tagAllowlist: ["allowed-only"],
+      },
+    };
+    await kernel.proseTree.addDocumentTags(owner.workspaceId, doc.id, ["allowed-only"]);
+    tx.runInTx = async <T>(fn: () => Promise<T>) => {
+      tx.runInTx = run;
+      await kernel.proseTree.updateDocument(owner.workspaceId, doc.id, { tags: ["restricted-now"] });
+      tagRevokedBeforeLock = true;
+      return tx.runInTx(fn);
+    };
+    try {
+      const outcome = await document
+        .restoreDocument(restricted, doc.id)
+        .then(() => null, (err: unknown) => err);
+      expect(tagRevokedBeforeLock).toBe(true);
+      expect(outcome).toMatchObject({ code: "NOT_FOUND" });
+      expect((await kernel.proseTree.getDocumentById(owner.workspaceId, doc.id))?.trashedAt).not.toBeNull();
+    } finally {
+      tx.runInTx = run;
+    }
+  });
 });

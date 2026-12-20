@@ -1,7 +1,11 @@
 import { posix } from "node:path";
 import { zipSync, type Zippable } from "fflate";
 import {
-  asAttachmentId, buildDocumentExportFrontmatter, formatUtcIsoDate, InkadeError, parseMarkdownWithFrontmatter,
+  asAttachmentId, buildDocumentExportFrontmatter, formatUtcIsoDate,
+  IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
+  IMPORT_ARCHIVE_MAX_ENTRIES,
+  IMPORT_ARCHIVE_MAX_TOTAL_BYTES,
+  InkadeError, parseMarkdownWithFrontmatter,
   resolveAllowedSpaceIds, resolveDocumentDisplayTitle, serializeMarkdownWithFrontmatter,
   stripMarkdownSpeakerNotes, type DocxExportMediaAsset, type DocumentId, type DocumentRecord,
   type OutlineNode, type PdfAnnotation, type PdfExtractedPage, type PropertyFieldDefinition,
@@ -482,6 +486,28 @@ export interface WorkspaceZipExportResult {
   readonly warnings: readonly string[];
 }
 
+function assertExportArchiveBudget(files: Zippable): void {
+  const entries = Object.values(files);
+  if (entries.length > IMPORT_ARCHIVE_MAX_ENTRIES) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Workspace export has ${entries.length} archive entries, exceeding the single-ZIP import budget of ${IMPORT_ARCHIVE_MAX_ENTRIES}; use scoped export or SQLite backup.`,
+      { entryCount: entries.length, maxEntries: IMPORT_ARCHIVE_MAX_ENTRIES },
+    );
+  }
+  let uncompressedBytes = 0;
+  for (const data of entries) {
+    if (data instanceof Uint8Array) uncompressedBytes += data.byteLength;
+  }
+  if (uncompressedBytes > IMPORT_ARCHIVE_MAX_TOTAL_BYTES) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Workspace export totals ${uncompressedBytes} uncompressed bytes, exceeding the single-ZIP import budget of ${IMPORT_ARCHIVE_MAX_TOTAL_BYTES}; use scoped export or SQLite backup.`,
+      { uncompressedBytes, maxTotalBytes: IMPORT_ARCHIVE_MAX_TOTAL_BYTES },
+    );
+  }
+}
+
 export class ExportService {
   constructor(
     private readonly kernel: InkadeDbKernel,
@@ -626,6 +652,7 @@ export class ExportService {
     const { allSpaces, documents: authorizedSummaries } = await listAuthorizedSummaries(
       this.kernel,
       principal,
+      { batchSize: 500, maxDocuments: null },
     );
     const spacePaths = buildSpacePathIndex(allSpaces);
     const docSchemas = await this.kernel.object.listPropertySchemas(principal.workspaceId, "document");
@@ -736,7 +763,20 @@ export class ExportService {
       files[INKADE_WARNINGS_PATH] = encoder.encode(JSON.stringify(exportWarnings, null, 2));
     }
 
+    assertExportArchiveBudget(files);
     const zipBytes = zipSync(files);
+    if (zipBytes.byteLength > IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Workspace export compressed size (${zipBytes.byteLength} bytes) exceeds the single-ZIP import budget of ${IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES}; use scoped export or SQLite backup.`,
+        { compressedBytes: zipBytes.byteLength, maxCompressedBytes: IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES },
+      );
+    }
+    const overallCompleteness =
+      attachmentManifest.completeness === "partial" ||
+      standalone.manifest.completeness === "partial"
+        ? "partial"
+        : "complete";
     const dateStamp = formatUtcIsoDate(new Date());
     await this.recordExportAuditSafe(
       principal,
@@ -746,14 +786,14 @@ export class ExportService {
         spaceId: null,
         documentId: null,
         irreversibleReason: "Exported ZIP archive leaves server control",
-        summary: `Exported ${exportedCount} documents and ${manifestAttachments.length} attachments to ZIP archive (${attachmentManifest.completeness})`,
+        summary: `Exported ${exportedCount} documents and ${manifestAttachments.length} attachments to ZIP archive (${overallCompleteness})`,
       },
       ctx,
     );
     return {
       filename: `inkade-export-${dateStamp}.zip`,
       bytes: zipBytes,
-      completeness: attachmentManifest.completeness,
+      completeness: overallCompleteness,
       attachmentsCount: manifestAttachments.length,
       missingAttachmentsCount: missingAttachments.length,
       documentCount: exportedCount,

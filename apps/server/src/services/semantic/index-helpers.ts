@@ -292,36 +292,44 @@ export async function hydrateOramaFromEntityChunks(params: {
     if (!uniqueKeys.has(key)) uniqueKeys.set(key, { entityType: c.entityType, entityId: c.entityId });
   }
 
-  await Promise.all(
-    [...uniqueKeys.entries()].map(async ([key, ref]) => {
-      if (ref.entityType === "document") {
-        const doc = await kernel.proseTree.getDocumentById(workspaceId, asDocumentId(ref.entityId));
-        if (doc && doc.trashedAt === null && !isSystemInternalDocument(doc)) {
-          metaByKey.set(key, { title: doc.title, kind: doc.kind, projectId: null, tags: doc.tags });
+  const uniqueEntries = [...uniqueKeys.entries()];
+  const META_HYDRATE_BATCH_SIZE = 64;
+  for (let offset = 0; offset < uniqueEntries.length; offset += META_HYDRATE_BATCH_SIZE) {
+    const batch = uniqueEntries.slice(offset, offset + META_HYDRATE_BATCH_SIZE);
+    await Promise.all(
+      batch.map(async ([key, ref]) => {
+        if (ref.entityType === "document") {
+          const doc = await kernel.proseTree.getDocumentById(workspaceId, asDocumentId(ref.entityId));
+          if (doc && doc.trashedAt === null && !isSystemInternalDocument(doc)) {
+            metaByKey.set(key, { title: doc.title, kind: doc.kind, projectId: null, tags: doc.tags });
+          }
+        } else if (ref.entityType === "task" && kernel.work) {
+          const task = await kernel.work.getTaskById(workspaceId, asTaskId(ref.entityId));
+          if (task && task.trashedAt === null) {
+            metaByKey.set(key, {
+              title: task.taskKey ? `${task.taskKey} ${task.title}` : task.title,
+              kind: null,
+              projectId: task.projectId,
+              tags: task.tags,
+            });
+          }
+        } else if (ref.entityType === "project" && kernel.work) {
+          const project = await kernel.work.getProjectById(workspaceId, asProjectId(ref.entityId));
+          if (project && project.archivedAt === null) {
+            metaByKey.set(key, {
+              title: `${project.keyPrefix}: ${project.name}`,
+              kind: null,
+              projectId: project.id,
+              tags: [],
+            });
+          }
         }
-      } else if (ref.entityType === "task" && kernel.work) {
-        const task = await kernel.work.getTaskById(workspaceId, asTaskId(ref.entityId));
-        if (task && task.trashedAt === null) {
-          metaByKey.set(key, {
-            title: task.taskKey ? `${task.taskKey} ${task.title}` : task.title,
-            kind: null,
-            projectId: task.projectId,
-            tags: task.tags,
-          });
-        }
-      } else if (ref.entityType === "project" && kernel.work) {
-        const project = await kernel.work.getProjectById(workspaceId, asProjectId(ref.entityId));
-        if (project && project.archivedAt === null) {
-          metaByKey.set(key, {
-            title: `${project.keyPrefix}: ${project.name}`,
-            kind: null,
-            projectId: project.id,
-            tags: [],
-          });
-        }
-      }
-    }),
-  );
+      }),
+    );
+    if (offset + META_HYDRATE_BATCH_SIZE < uniqueEntries.length) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+  }
 
   const entries: OramaChunkEntry[] = [];
   for (const c of allChunks) {

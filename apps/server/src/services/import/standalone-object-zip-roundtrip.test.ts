@@ -4,9 +4,11 @@ import { strFromU8, unzipSync, zipSync, type Zippable } from "fflate";
 import {
   asAttachmentId,
   INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
+  type ImportManifestDiagnostic,
   type TokenScope,
   type WorkspaceStandaloneObjectManifest,
 } from "@inkade/core";
+import { inspectStandaloneObjectArchiveForPreview } from "./standalone-object-zip.ts";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { makeOwnerPrincipal, registerAutoCleanup, startTestServer, TINY_PNG_BYTES } from "../../test/harness.ts";
@@ -585,5 +587,151 @@ describe("V3.2 Wave 4B standalone object ZIP round-trip", () => {
     const remappedId = remapped.body.objectImport?.objectIdMap[covered.id];
     expect(remappedId).toBeTruthy();
     expect(remappedId).not.toBe(covered.id);
+  });
+
+  test("7. preview inspection reports unsupported version, undeclared cover, missing/hash/size mismatches, and no-op when absent", () => {
+    const emptyDiagnostics: ImportManifestDiagnostic[] = [];
+    const emptyWarnings: string[] = [];
+    inspectStandaloneObjectArchiveForPreview([], emptyDiagnostics, emptyWarnings);
+    expect(emptyDiagnostics).toEqual([]);
+
+    const badVerDiag: ImportManifestDiagnostic[] = [];
+    inspectStandaloneObjectArchiveForPreview(
+      [{ path: INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH, bytes: encoder.encode(JSON.stringify({ version: 2 })) }],
+      badVerDiag,
+      [],
+    );
+    expect(badVerDiag.some((d) => d.code === "unsupported_version")).toBe(true);
+
+    const bytes = encoder.encode("abc");
+    const badFileDiag: ImportManifestDiagnostic[] = [];
+    inspectStandaloneObjectArchiveForPreview(
+      [
+        { path: "objects/blobs/bad.bin", bytes },
+        {
+          path: INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
+          bytes: encoder.encode(
+            JSON.stringify({
+              version: 1,
+              completeness: "complete",
+              objectTypes: [
+                {
+                  typeId: TYPE_ID,
+                  name: "Asset",
+                  pluralName: "Assets",
+                  icon: null,
+                  description: "",
+                  capabilities: ["attachments"],
+                  defaultLayout: "table",
+                  allowAgentWrite: true,
+                  fields: [],
+                },
+              ],
+              objects: [
+                {
+                  objectId: "obj_prev_cover_1",
+                  typeId: TYPE_ID,
+                  spacePath: "research",
+                  spaceId: DEFAULT_SPACE_IDS.research,
+                  title: "Bad cover",
+                  summary: "",
+                  icon: null,
+                  trustTier: "owner_authored",
+                  visibility: "user",
+                  data: {},
+                  tags: [],
+                  coverBlobId: "att_missing_cover",
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                  updatedAt: "2026-01-01T00:00:00.000Z",
+                  files: [
+                    {
+                      blobId: "att_missing_f",
+                      archivePath: "objects/blobs/nope.bin",
+                      filename: "nope.bin",
+                      mimeType: "application/octet-stream",
+                      byteSize: 1,
+                      sha256: "0".repeat(64),
+                      role: "attachment",
+                      source: "explicit",
+                      sourceRefId: "",
+                    },
+                    {
+                      blobId: "att_hash_f",
+                      archivePath: "objects/blobs/bad.bin",
+                      filename: "bad.bin",
+                      mimeType: "application/octet-stream",
+                      byteSize: 3,
+                      sha256: "f".repeat(64),
+                      role: "attachment",
+                      source: "explicit",
+                      sourceRefId: "",
+                    },
+                  ],
+                },
+              ],
+              objectLinks: [],
+              missingFiles: [],
+            }),
+          ),
+        },
+      ],
+      badFileDiag,
+      [],
+    );
+    expect(badFileDiag.some((d) => d.code === "invalid_entry")).toBe(true);
+    expect(badFileDiag.some((d) => d.code === "missing_file")).toBe(true);
+    expect(badFileDiag.some((d) => d.code === "hash_mismatch")).toBe(true);
+
+    const nullCoverDiag: ImportManifestDiagnostic[] = [];
+    inspectStandaloneObjectArchiveForPreview(
+      [
+        {
+          path: INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
+          bytes: encoder.encode(
+            JSON.stringify({
+              version: 1,
+              completeness: "complete",
+              objectTypes: [
+                {
+                  typeId: TYPE_ID,
+                  name: "Asset",
+                  pluralName: "Assets",
+                  icon: null,
+                  description: "",
+                  capabilities: [],
+                  defaultLayout: "table",
+                  allowAgentWrite: true,
+                  fields: [],
+                },
+              ],
+              objects: [
+                {
+                  objectId: "obj_prev_null_cover",
+                  typeId: TYPE_ID,
+                  spacePath: "research",
+                  spaceId: DEFAULT_SPACE_IDS.research,
+                  title: "Null cover ok",
+                  summary: "",
+                  icon: null,
+                  trustTier: "owner_authored",
+                  visibility: "user",
+                  data: {},
+                  tags: [],
+                  coverBlobId: null,
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                  updatedAt: "2026-01-01T00:00:00.000Z",
+                  files: [],
+                },
+              ],
+              objectLinks: [],
+              missingFiles: [],
+            }),
+          ),
+        },
+      ],
+      nullCoverDiag,
+      [],
+    );
+    expect(nullCoverDiag).toEqual([]);
   });
 });

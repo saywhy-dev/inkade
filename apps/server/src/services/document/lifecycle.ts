@@ -19,24 +19,26 @@ export async function trashDocumentOp(
   documentId: DocumentId,
   ctx?: ExecutionContext,
 ): Promise<DocumentRecord> {
-  await loadAuthorizedDocument(deps.kernel, principal, documentId, "soft_delete", {
-    allowTrashed: true,
+  const trashed = await deps.kernel.tx.runInTx(async () => {
+    await loadAuthorizedDocument(deps.kernel, principal, documentId, "soft_delete", {
+      allowTrashed: true,
+    });
+    const next = await deps.kernel.proseTree.trashDocument(principal.workspaceId, documentId);
+    await deps.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: next.spaceId,
+        documentId: next.id,
+        reversible: false,
+        irreversibleReason: "Document moved to trash (use restore endpoint)",
+        summary: `Trashed "${next.title}"`,
+        fallbackAction: "document.trash",
+        fallbackResource: `document:${next.id}`,
+      },
+      ctx,
+    );
+    return next;
   });
-
-  const trashed = await deps.kernel.proseTree.trashDocument(principal.workspaceId, documentId);
-  await deps.auditService?.captureOrRecord(
-    principal,
-    {
-      spaceId: trashed.spaceId,
-      documentId: trashed.id,
-      reversible: false,
-      irreversibleReason: "Document moved to trash (use restore endpoint)",
-      summary: `Trashed "${trashed.title}"`,
-      fallbackAction: "document.trash",
-      fallbackResource: `document:${trashed.id}`,
-    },
-    ctx,
-  );
   publishDocumentChangeAfterCommit(
     deps,
     principal,
@@ -65,6 +67,10 @@ export async function restoreDocumentOp(
     current ? [current.contentMarkdown] : [],
   );
   const restored = await deps.kernel.tx.runInTx(async () => {
+    // Re-verify scope and existence under the write lock after lock-free blob preparation.
+    await loadAuthorizedDocument(deps.kernel, principal, documentId, "write", {
+      allowTrashed: true,
+    });
     const next = await deps.kernel.proseTree.restoreDocument(principal.workspaceId, documentId);
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
@@ -74,21 +80,21 @@ export async function restoreDocumentOp(
       spaceId: next.spaceId,
       callerActorKey: resolvePrincipalActorKey(principal),
     });
+    await deps.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: next.spaceId,
+        documentId: next.id,
+        reversible: false,
+        irreversibleReason: "Document restored from trash",
+        summary: `Restored "${next.title}" from trash`,
+        fallbackAction: "document.restore",
+        fallbackResource: `document:${next.id}`,
+      },
+      ctx,
+    );
     return next;
   });
-  await deps.auditService?.captureOrRecord(
-    principal,
-    {
-      spaceId: restored.spaceId,
-      documentId: restored.id,
-      reversible: false,
-      irreversibleReason: "Document restored from trash",
-      summary: `Restored "${restored.title}" from trash`,
-      fallbackAction: "document.restore",
-      fallbackResource: `document:${restored.id}`,
-    },
-    ctx,
-  );
   publishDocumentChangeAfterCommit(
     deps,
     principal,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   asApiTokenId,
@@ -13,6 +13,7 @@ import {
   createTestApp,
   makeOwnerPrincipal,
   registerAutoCleanup,
+  startTestServer,
 } from "../../test/harness.ts";
 import { resolveBlobPath } from "../blob-workspace-lock.ts";
 import type { Principal } from "../../types.ts";
@@ -400,5 +401,58 @@ describe("standalone object export", () => {
     );
     expect(scopedDeniedCover?.coverBlobId).toBeNull();
     expect(scopedDeniedCover?.files).toEqual([]);
+  });
+
+  test("exportWorkspaceZip and GET /api/v1/export/zip report partial completeness when only a standalone object blob is missing", async () => {
+    const server = await startTestServer({ prefix: "inkade-export-zip-partial-obj-" });
+    const { kernel, services } = server.instance;
+    const owner = makeOwnerPrincipal();
+    const ws = owner.workspaceId;
+
+    await kernel.object.createObjectType(ws, {
+      typeId: TYPE_ID,
+      name: "Partial zip asset",
+      pluralName: "Partial zip assets",
+      capabilities: ["attachments"],
+    });
+    const object = await kernel.object.createObject(ws, {
+      typeId: TYPE_ID,
+      title: "Object with missing blob",
+      spaceId: asSpaceId("spc_research"),
+    });
+    const uploaded = await services.attachment.uploadAttachment(owner, {
+      filename: "gone.bin",
+      mimeType: "application/octet-stream",
+      bytes: new Uint8Array([7, 8, 9]),
+    });
+    await kernel.blob.bindObjectBlob(ws, {
+      spaceId: asSpaceId("spc_research"),
+      objectType: TYPE_ID,
+      objectId: object.id,
+      blobId: uploaded.attachment.id,
+      role: "primary",
+      source: "explicit",
+    });
+
+    const blobPath = resolveBlobPath(
+      join(server.dataDir, "attachments"),
+      uploaded.attachment.storageKey,
+    );
+    unlinkSync(blobPath);
+
+    const exported = await services.export.exportWorkspaceZip(owner);
+    expect(exported.completeness).toBe("partial");
+    expect(exported.missingAttachmentsCount).toBe(0);
+
+    const res = await fetch(`${server.baseUrl}/api/v1/export/zip`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Inkade-Export-Completeness")).toBe("partial");
+
+    const auditRow = server.instance.sqlite
+      .query<{ summary: string }, [string]>(
+        "SELECT summary FROM audit_logs WHERE workspace_id = ? AND action = 'workspace.export.zip' ORDER BY created_at DESC LIMIT 1",
+      )
+      .get(ws);
+    expect(auditRow?.summary).toContain("(partial)");
   });
 });

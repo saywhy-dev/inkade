@@ -15,8 +15,8 @@ import {
   usePendingDocumentLifecycle,
   useSyncEngineState,
 } from "@inkade/sdk/react";
-import { Badge, Button, Checkbox, cn, ConfirmActionDialog, ScrollArea } from "@inkade/ui";
-import { LockIcon, TrashIcon } from "@inkade/ui/icons";
+import { Badge, Button, Checkbox, cn, ConfirmActionDialog, InlineCallout, ScrollArea } from "@inkade/ui";
+import { AlertTriangleIcon, LockIcon, TrashIcon } from "@inkade/ui/icons";
 import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
@@ -37,13 +37,16 @@ import {
   TrashLoadingList,
 } from "./trash/TrashListViews.tsx";
 import {
+  applyConfirmedTrashDeletesToPages,
   collectEmptyTrashSnapshot,
   dedupeTrashPages,
   fetchOverlapVerifiedTrashPage,
   removeDocumentFromTrashPages,
+  shouldAbortTrashDeleteBatch,
   toTrashDeleteTarget,
   toTrashDeleteTargetKey,
   TRASH_QUERY_KEY,
+  TrashBatchDeleteError,
   type TrashDeleteTarget,
   type TrashPageChunk,
 } from "./trash/trash-pagination.ts";
@@ -364,6 +367,11 @@ export function TrashPage(): React.ReactElement {
   const docsQuery = useTrashDocumentsInfiniteQuery(t("trash.offlineUnavailable"));
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [emptySnapshotPending, setEmptySnapshotPending] = useState(false);
+  const [partialFailure, setPartialFailure] = useState<{
+    readonly deletedCount: number;
+    readonly remainingCount: number;
+    readonly sampleTitles: readonly string[];
+  } | null>(null);
 
   const spaceById = useMemo(
     () => new Map((spacesQuery.data ?? []).map((s) => [s.id, s])),
@@ -524,9 +532,18 @@ export function TrashPage(): React.ReactElement {
       if (targets.length === 0) return 0;
       const DELETE_BATCH_SIZE = 10;
       let deletedCount = 0;
+      const failedTargets: TrashDeleteTarget[] = [];
+      let firstError: unknown = null;
+      let unattemptedCount = 0;
       for (let i = 0; i < targets.length; i += DELETE_BATCH_SIZE) {
         const batch = targets.slice(i, i + DELETE_BATCH_SIZE);
-        await assertCanHardDeleteTargets(batch);
+        try {
+          await assertCanHardDeleteTargets(batch);
+        } catch (err) {
+          if (firstError === null) firstError = err;
+          unattemptedCount += targets.length - i;
+          break;
+        }
         const settled = await Promise.allSettled(
           batch.map((target) =>
             sdkClient.documents.delete(target.id, {
@@ -536,32 +553,88 @@ export function TrashPage(): React.ReactElement {
           ),
         );
         const succeeded: TrashDeleteTarget[] = [];
-        let firstError: unknown = null;
-        let hasError = false;
+        let batchFailedCount = 0;
+        let abortAfterBatch = false;
         settled.forEach((result, idx) => {
           const target = batch[idx];
           if (!target) return;
           if (result.status === "fulfilled") {
             succeeded.push(target);
-          } else if (!hasError) {
-            hasError = true;
-            firstError = result.reason;
+          } else {
+            batchFailedCount += 1;
+            failedTargets.push(target);
+            if (firstError === null) firstError = result.reason;
+            if (shouldAbortTrashDeleteBatch(result.reason)) abortAfterBatch = true;
           }
         });
         if (succeeded.length > 0) {
           deletedCount += succeeded.length;
-          for (const target of succeeded) removeFromCache(target.id);
+          queryClient.setQueryData<InfiniteData<TrashPageChunk, number>>(TRASH_QUERY_KEY, (old) =>
+            applyConfirmedTrashDeletesToPages(
+              old,
+              succeeded.map((target) => target.id),
+              succeeded.length,
+            ),
+          );
           removeFromSelectionKeys(
             succeeded.map((target) => toTrashDeleteTargetKey(target.id, target.trashGeneration)),
           );
         }
-        if (hasError) {
-          throw firstError;
+        if (abortAfterBatch || (succeeded.length === 0 && batchFailedCount === batch.length)) {
+          unattemptedCount += targets.length - (i + batch.length);
+          break;
         }
+      }
+      if (failedTargets.length > 0 || unattemptedCount > 0) {
+        throw new TrashBatchDeleteError({
+          deletedCount,
+          failedTargets,
+          unattemptedCount,
+          remainingCount: failedTargets.length + unattemptedCount,
+          firstError,
+        });
       }
       return deletedCount;
     },
-    [assertCanHardDeleteTargets, removeFromCache, removeFromSelectionKeys],
+    [assertCanHardDeleteTargets, queryClient, removeFromSelectionKeys],
+  );
+  const handleBatchDeleteError = useCallback(
+    (err: unknown, fallbackKey: "trash.hardDeleteFailed" | "trash.emptyTrashFailed") => {
+      if (err instanceof TrashBatchDeleteError) {
+        setPartialFailure({
+          deletedCount: err.deletedCount,
+          remainingCount: err.remainingCount,
+          sampleTitles: err.failedTargets
+            .map((target) => target.title.trim())
+            .filter((title) => title.length > 0)
+            .slice(0, 3),
+        });
+        const rootErr = err.firstError;
+        if (isInkadeApiError(rootErr) && rootErr.status === 403) {
+          inkadeNotifier.error(t("agentControl.hardDeleteBlockedError"), rootErr);
+          return;
+        }
+        if (err.deletedCount > 0) {
+          inkadeNotifier.error(
+            t("trash.partialDeleteFailed", {
+              deleted: err.deletedCount,
+              remaining: err.remainingCount,
+            }),
+            rootErr,
+          );
+          return;
+        }
+        inkadeNotifier.error(t(fallbackKey), rootErr);
+        return;
+      }
+      inkadeNotifier.error(
+        isInkadeApiError(err) && err.status === 403
+          ? t("agentControl.hardDeleteBlockedError")
+          : t(fallbackKey),
+        err,
+      );
+    },
+    [t],
   );
   const bulkHardDeleteMutation = useInkadeMutation<number, readonly TrashDeleteTarget[]>(
     {
@@ -571,15 +644,10 @@ export function TrashPage(): React.ReactElement {
     {
       networkMode: "always",
       onSuccess: (count) => {
+        setPartialFailure(null);
         inkadeNotifier.success(t("trash.bulkHardDeletedToast", { count }));
       },
-      onError: (err) =>
-        inkadeNotifier.error(
-          isInkadeApiError(err) && err.status === 403
-            ? t("agentControl.hardDeleteBlockedError")
-            : t("trash.hardDeleteFailed"),
-          err,
-        ),
+      onError: (err) => handleBatchDeleteError(err, "trash.hardDeleteFailed"),
     },
   );
   const emptyTrashMutation = useInkadeMutation<number, readonly TrashDeleteTarget[]>(
@@ -590,16 +658,11 @@ export function TrashPage(): React.ReactElement {
     {
       networkMode: "always",
       onSuccess: (count) => {
+        setPartialFailure(null);
         void queryClient.invalidateQueries({ queryKey: TRASH_QUERY_KEY });
         inkadeNotifier.success(t("trash.emptyTrashToast", { count }));
       },
-      onError: (err) =>
-        inkadeNotifier.error(
-          isInkadeApiError(err) && err.status === 403
-            ? t("agentControl.hardDeleteBlockedError")
-            : t("trash.emptyTrashFailed"),
-          err,
-        ),
+      onError: (err) => handleBatchDeleteError(err, "trash.emptyTrashFailed"),
     },
   );
 
@@ -731,6 +794,53 @@ export function TrashPage(): React.ReactElement {
           )}
           data-testid="trash-body-container"
         >
+          {partialFailure ? (
+            <div data-testid="trash-partial-failure-banner">
+              <InlineCallout
+                actions={
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      onClick={() => {
+                        setPartialFailure(null);
+                        void docsQuery.refetch();
+                      }}
+                      size="xs"
+                      type="button"
+                      variant="outline"
+                    >
+                      {t("trash.partialDeleteRefresh")}
+                    </Button>
+                    <Button
+                      onClick={() => setPartialFailure(null)}
+                      size="xs"
+                      type="button"
+                      variant="ghost"
+                    >
+                      {t("trash.partialDeleteDismiss")}
+                    </Button>
+                  </div>
+                }
+                icon={<AlertTriangleIcon />}
+                role="alert"
+                title={t("trash.partialDeleteTitle")}
+                tone="warning"
+              >
+                <span>
+                  {t("trash.partialDeleteFailed", {
+                    deleted: partialFailure.deletedCount,
+                    remaining: partialFailure.remainingCount,
+                  })}
+                </span>
+                {partialFailure.sampleTitles.length > 0 ? (
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    {t("trash.partialDeleteSample", {
+                      titles: partialFailure.sampleTitles.join(", "),
+                    })}
+                  </span>
+                ) : null}
+              </InlineCallout>
+            </div>
+          ) : null}
           <TrashPageBody
             allSelected={allSelected}
             bulkDeletePending={bulkHardDeleteMutation.isPending}

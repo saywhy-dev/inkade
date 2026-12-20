@@ -221,6 +221,7 @@ export interface OutlineBatchLimitOp {
   readonly op: "create" | "update" | "move" | "delete";
   readonly id?: string | undefined;
   readonly nodeId?: string | undefined;
+  readonly parentNodeId?: string | null | undefined;
   readonly contentMarkdown?: string | undefined;
   readonly noteMarkdown?: string | undefined;
   readonly checked?: boolean | null | undefined;
@@ -265,6 +266,52 @@ function hasSubstantiveOutlineUpdate(op: OutlineBatchLimitOp): boolean {
   );
 }
 
+function wouldCreateOutlineCycle(
+  activeById: ReadonlyMap<string, Pick<OutlineNode, "id" | "parentNodeId">>,
+  nodeId: string,
+  targetParentId: string,
+): boolean {
+  const visited = new Set<string>([nodeId]);
+  let cursor: string = targetParentId;
+  while (true) {
+    if (visited.has(cursor)) return true;
+    visited.add(cursor);
+    const parent = activeById.get(cursor);
+    if (!parent || parent.parentNodeId === null) return false;
+    cursor = parent.parentNodeId;
+  }
+}
+
+function resolveMoveParentIdForLimit(
+  activeById: ReadonlyMap<string, Pick<OutlineNode, "id" | "parentNodeId">>,
+  activeId: OutlineNode["id"],
+  requestedParentNodeId: string | null | undefined,
+): OutlineNode["parentNodeId"] {
+  if (!requestedParentNodeId) return null;
+  const targetParent = activeById.get(requestedParentNodeId);
+  if (!targetParent) return null;
+  if (wouldCreateOutlineCycle(activeById, activeId, targetParent.id)) return null;
+  return targetParent.id;
+}
+
+function resolveNearestAliveAncestorIdForLimit(
+  activeById: ReadonlyMap<string, Pick<OutlineNode, "id" | "parentNodeId">>,
+  resurrectableById: ReadonlyMap<string, Pick<OutlineNode, "id" | "parentNodeId">>,
+  startParentId: OutlineNode["parentNodeId"],
+): OutlineNode["parentNodeId"] {
+  const visited = new Set<string>();
+  let cursor: OutlineNode["parentNodeId"] = startParentId;
+  while (cursor !== null) {
+    if (visited.has(cursor)) return null;
+    visited.add(cursor);
+    const live = activeById.get(cursor);
+    if (live) return live.id;
+    const ancestor = resurrectableById.get(cursor);
+    cursor = ancestor ? ancestor.parentNodeId : null;
+  }
+  return null;
+}
+
 /**
  * Projects the post-batch active outline node fragments for merged body/tag limit validation,
  * shared by REST, MCP (including `documentId`-less batches), and Sync V3 `outline.batch`.
@@ -277,56 +324,98 @@ export function buildNextOutlineNodesForBatch(
     readonly resurrectSubstantiveUpdates?: boolean | undefined;
   },
 ): OutlineNodeLimitFragment[] {
-  const allById = new Map<string, OutlineNode>();
+  const knownIds = new Set<string>();
+  const resurrectableById = new Map<
+    string,
+    { id: OutlineNode["id"]; parentNodeId: OutlineNode["parentNodeId"]; contentMarkdown: string; noteMarkdown?: string | undefined }
+  >();
   const activeById = new Map<
     string,
     { id: OutlineNode["id"]; parentNodeId: OutlineNode["parentNodeId"]; contentMarkdown: string; noteMarkdown?: string | undefined }
   >();
   for (const node of existingNodes) {
-    allById.set(node.id, node);
-    if (node.deletedAt !== null) continue;
-    activeById.set(node.id, {
+    knownIds.add(node.id);
+    const snapshot = {
       id: node.id,
       parentNodeId: node.parentNodeId,
       contentMarkdown: node.contentMarkdown,
       noteMarkdown: node.noteMarkdown,
-    });
+    };
+    resurrectableById.set(node.id, snapshot);
+    if (node.deletedAt !== null) continue;
+    activeById.set(node.id, snapshot);
   }
   const createdNodes: OutlineNodeLimitFragment[] = [];
   for (const op of operations) {
     if (op.op === "delete" && op.nodeId) {
+      if (!activeById.has(op.nodeId)) continue;
       for (const id of collectDeletedSubtreeIds(activeById, op.nodeId)) {
+        const removed = activeById.get(id);
+        if (removed) resurrectableById.set(id, removed);
         activeById.delete(id);
       }
       continue;
     }
+    if (op.op === "move" && op.nodeId) {
+      const active = activeById.get(op.nodeId);
+      if (active) {
+        const moved = {
+          ...active,
+          parentNodeId: resolveMoveParentIdForLimit(activeById, active.id, op.parentNodeId),
+        };
+        activeById.set(op.nodeId, moved);
+        resurrectableById.set(op.nodeId, moved);
+      }
+      continue;
+    }
     if (op.op === "create") {
-      if (options?.skipExistingCreateIds && op.id && allById.has(op.id)) {
+      if (options?.skipExistingCreateIds && op.id && knownIds.has(op.id)) {
         continue;
       }
-      createdNodes.push({
-        contentMarkdown: op.contentMarkdown ?? "",
-        noteMarkdown: op.noteMarkdown,
-      });
+      if (op.id) {
+        const liveParent = op.parentNodeId ? activeById.get(op.parentNodeId) : undefined;
+        const created = {
+          id: op.id as OutlineNode["id"],
+          parentNodeId: liveParent ? liveParent.id : null,
+          contentMarkdown: op.contentMarkdown ?? "",
+          noteMarkdown: op.noteMarkdown,
+        };
+        knownIds.add(op.id);
+        activeById.set(op.id, created);
+        resurrectableById.set(op.id, created);
+      } else {
+        createdNodes.push({
+          contentMarkdown: op.contentMarkdown ?? "",
+          noteMarkdown: op.noteMarkdown,
+        });
+      }
       continue;
     }
     if (op.op === "update" && op.nodeId) {
       const active = activeById.get(op.nodeId);
       if (active) {
-        activeById.set(op.nodeId, {
+        const updated = {
           ...active,
           contentMarkdown: op.contentMarkdown ?? active.contentMarkdown,
           noteMarkdown: op.noteMarkdown ?? active.noteMarkdown,
-        });
+        };
+        activeById.set(op.nodeId, updated);
+        resurrectableById.set(op.nodeId, updated);
       } else if (options?.resurrectSubstantiveUpdates && hasSubstantiveOutlineUpdate(op)) {
-        const deleted = allById.get(op.nodeId);
+        const deleted = resurrectableById.get(op.nodeId);
         if (deleted) {
-          activeById.set(op.nodeId, {
+          const resurrected = {
             id: deleted.id,
-            parentNodeId: deleted.parentNodeId,
+            parentNodeId: resolveNearestAliveAncestorIdForLimit(
+              activeById,
+              resurrectableById,
+              deleted.parentNodeId,
+            ),
             contentMarkdown: op.contentMarkdown ?? deleted.contentMarkdown,
             noteMarkdown: op.noteMarkdown ?? deleted.noteMarkdown,
-          });
+          };
+          activeById.set(op.nodeId, resurrected);
+          resurrectableById.set(op.nodeId, resurrected);
         }
       }
     }

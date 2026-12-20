@@ -1,0 +1,135 @@
+import { describe, expect, test } from "bun:test";
+import { zipSync } from "fflate";
+import { asSpaceId, IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES } from "@inkade/core";
+import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createTestApp, registerAutoCleanup } from "../../test/harness.ts";
+
+registerAutoCleanup();
+
+const encoder = new TextEncoder();
+
+function makeZipFile(files: Record<string, string>, name = "bundle.zip"): File {
+  const bytes = zipSync(
+    Object.fromEntries(Object.entries(files).map(([k, v]) => [k, encoder.encode(v)])),
+  );
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new File([copy], name, { type: "application/zip" });
+}
+
+describe("import-hub routes", () => {
+  test("validates JSON normalization and non-object payloads on preview and commit", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-import-hub-json-",
+      inMemory: true,
+    });
+
+    const badArray = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify([{ format: "obsidian", payloadText: "# hi" }]),
+    });
+    expect(badArray.status).toBe(400);
+
+    const badPrimitive = await instance.app.request("/api/v1/import/commit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify("invalid"),
+    });
+    expect(badPrimitive.status).toBe(400);
+
+    const sourceTypeAlias = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        sourceType: "obsidian",
+        filename: "alias.md",
+        payloadText: "---\ntitle: Alias Preview\nkind: article\n---\n\nbody\n",
+      }),
+    });
+    expect(sourceTypeAlias.status).toBe(200);
+    const aliasJson = (await sourceTypeAlias.json()) as {
+      readonly format: string;
+      readonly documentsToCreate: number;
+    };
+    expect(aliasJson.format).toBe("obsidian");
+    expect(aliasJson.documentsToCreate).toBe(1);
+
+    const nullBody = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "null",
+    });
+    expect(nullBody.status).toBe(400);
+  });
+
+  test("handles multipart validation, file/payloadText modes, conflictPolicy, targetSpaceId, and defaultTags", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-import-hub-multipart-",
+      inMemory: true,
+    });
+    const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
+
+    const invalidFormat = new FormData();
+    invalidFormat.set("format", "unknown-format");
+    invalidFormat.set("payloadText", "# hello");
+    const badFormatRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: invalidFormat,
+    });
+    expect(badFormatRes.status).toBe(400);
+
+    const missingPayload = new FormData();
+    missingPayload.set("format", "obsidian");
+    const missingRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: missingPayload,
+    });
+    expect(missingRes.status).toBe(400);
+
+    const textForm = new FormData();
+    textForm.set("sourceType", "obsidian");
+    textForm.set("payloadText", "---\ntitle: Text Multipart\nkind: article\n---\n\ncontent\n");
+    textForm.set("targetSpaceId", spaceId);
+    textForm.set("conflictPolicy", "skip");
+    textForm.set("defaultTags", "mp-tag");
+    const textPreviewRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: textForm,
+    });
+    expect(textPreviewRes.status).toBe(200);
+    const textPreview = (await textPreviewRes.json()) as {
+      readonly targetSpaceId: string;
+      readonly conflictPolicy: string;
+      readonly items: readonly { readonly tags: readonly string[] }[];
+    };
+    expect(textPreview.targetSpaceId).toBe(spaceId);
+    expect(textPreview.conflictPolicy).toBe("skip");
+    expect(textPreview.items[0]?.tags).toContain("mp-tag");
+
+    const fileForm = new FormData();
+    fileForm.set("format", "obsidian");
+    fileForm.set("conflictPolicy", "rename");
+    fileForm.set(
+      "file",
+      makeZipFile({ "note.md": "---\ntitle: File Multipart\nkind: article\n---\n\nbody\n" }),
+    );
+    const commitRes = await instance.app.request("/api/v1/import/commit", {
+      method: "POST",
+      body: fileForm,
+    });
+    expect(commitRes.status).toBe(201);
+    const committed = (await commitRes.json()) as { readonly createdDocumentIds: readonly string[] };
+    expect(committed.createdDocumentIds).toHaveLength(1);
+
+    const oversize = new Uint8Array(IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES + 1);
+    const oversizeForm = new FormData();
+    oversizeForm.set("format", "obsidian");
+    oversizeForm.set("file", new File([oversize], "huge.zip", { type: "application/zip" }));
+    const oversizeRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: oversizeForm,
+    });
+    expect(oversizeRes.status).toBe(400);
+  });
+});

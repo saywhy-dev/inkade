@@ -183,7 +183,7 @@ export function upsertDocumentSearchIndexSync(
     trashedAt: doc.trashedAt,
     updatedAt,
     title: doc.title,
-    body: doc.contentText,
+    body: doc.kind === "outline" ? "" : doc.contentText,
   });
 }
 

@@ -157,6 +157,11 @@ async function handleOutlineBatch(
     if (opMutated) mutatedCount += 1;
   }
 
+  if (mutatedCount > 0) {
+    const liveNodesAfter = [...nodeMap.values()].filter((node) => node.deletedAt === null);
+    assertMergedOutlineDocumentLimits(doc, liveNodesAfter);
+  }
+
   let latestDoc = await deps.kernel.proseTree.getDocumentById(workspaceId, doc.id);
   if (mutatedCount > 0 && latestDoc) {
     const { actorType, actorId } = resolveSyncActorMeta(principal);

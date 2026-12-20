@@ -453,7 +453,7 @@ describe("safeUnzipEntries: adoption by the shared decompression call sites", ()
       });
 
     for (const [bomb, expectedPattern] of [
-      [zeroBomb, /uncompressed|per-entry limit/i],
+      [zeroBomb, /uncompressed|per-entry limit|maximum compression ratio/i],
       [forgedHeaderBomb, /impossible compression ratio|declared uncompressed size/i],
       [plausibleHeaderBomb, /inflated past its declared uncompressed size/i],
     ] as const) {

@@ -290,12 +290,21 @@ export class DraftSafetyController<T = unknown> {
     entityType: string,
     entityId: string,
     ownerKey?: string,
-    options?: { readonly deletePersisted?: boolean | undefined },
+    options?: {
+      readonly deletePersisted?: boolean | undefined;
+      readonly expectedRevision?: number | undefined;
+    },
   ): Promise<void> {
     const key = makeDraftStorageKey(entityType, entityId, ownerKey);
     const entry = this.entries.get(key);
     const deletePersisted = options?.deletePersisted !== false;
     if (entry) {
+      if (
+        options?.expectedRevision !== undefined &&
+        entry.dirtyRevision > options.expectedRevision
+      ) {
+        return;
+      }
       this.clearEntryTimer(entry);
       entry.clearedRevision = entry.dirtyRevision;
       entry.acknowledgedRevision = entry.dirtyRevision;

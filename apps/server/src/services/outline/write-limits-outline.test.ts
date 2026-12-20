@@ -461,4 +461,500 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     expect(sourceAfter?.contentMarkdown).toBe("tiny");
     expect(mirrorAfter?.contentMarkdown).toBe("tiny");
   });
+
+  test("intra-batch create then update enforces merged outline limits and create then delete releases budget", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-r6-outline-intra-batch-",
+      inMemory: true,
+    });
+    const { kernel, services } = instance;
+    const owner = makeOwnerPrincipal();
+    const daily = await services.outline.getOrCreateDailyOutline(owner, "2026-06-10");
+    const chunk = "k".repeat(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH);
+
+    // Seed 10 nodes of 200k each = ~2_000_009 bytes (leaves ~97_143 bytes below 2 MiB)
+    await services.outline.batchMutate(owner, {
+      documentId: daily.document.id,
+      operations: Array.from({ length: 10 }, (_, i) => ({
+        op: "create",
+        tempId: `intra_seed_${i}`,
+        parentNodeId: null,
+        contentMarkdown: chunk,
+      })),
+    });
+    const seededCount = (await kernel.proseTree.listOutlineNodes(daily.document.id)).length;
+
+    // P2: Same Sync V3 outline.batch creates a small node(id) then updates that same node(id)
+    // to exceed the merged 2 MiB document limit; must reject with zero persistence.
+    const intraBypassId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const bypassRes = await services.syncPush.push(owner, {
+      clientId: "cli_intra_bypass",
+      protocolVersion: 3,
+      mutations: [
+        {
+          mutationId: "mut_intra_bypass",
+          clientId: "cli_intra_bypass",
+          clientSeq: 1,
+          partitionKey: `doc:${daily.document.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "outline.batch",
+            entityId: daily.document.id,
+            operations: [
+              {
+                op: "create",
+                id: intraBypassId,
+                parentNodeId: null,
+                contentMarkdown: "tiny",
+                checked: null,
+                collapsed: false,
+              },
+              {
+                op: "update",
+                nodeId: intraBypassId,
+                contentMarkdown: "x".repeat(150_000),
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(bypassRes.results[0]).toMatchObject({
+      status: "rejected",
+      errorCode: "VALIDATION_ERROR",
+    });
+    expect(await kernel.proseTree.listOutlineNodes(daily.document.id)).toHaveLength(seededCount);
+
+    // Same batch create(id, 150k) then delete(id) leaves merged size unchanged and must succeed.
+    const intraDeleteId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const createDeleteRes = await services.syncPush.push(owner, {
+      clientId: "cli_intra_delete",
+      protocolVersion: 3,
+      mutations: [
+        {
+          mutationId: "mut_intra_delete",
+          clientId: "cli_intra_delete",
+          clientSeq: 1,
+          partitionKey: `doc:${daily.document.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "outline.batch",
+            entityId: daily.document.id,
+            operations: [
+              {
+                op: "create",
+                id: intraDeleteId,
+                parentNodeId: null,
+                contentMarkdown: "d".repeat(150_000),
+                checked: null,
+                collapsed: false,
+              },
+              {
+                op: "delete",
+                nodeId: intraDeleteId,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(createDeleteRes.results[0]?.status).toBe("applied");
+
+    // Intra-batch create(parent) -> create(child) -> delete(parent) must cascade-exclude child.
+    const parentId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const childId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const subtreeDeleteRes = await services.syncPush.push(owner, {
+      clientId: "cli_intra_subtree_del",
+      protocolVersion: 3,
+      mutations: [
+        {
+          mutationId: "mut_intra_subtree_del",
+          clientId: "cli_intra_subtree_del",
+          clientSeq: 1,
+          partitionKey: `doc:${daily.document.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "outline.batch",
+            entityId: daily.document.id,
+            operations: [
+              {
+                op: "create",
+                id: parentId,
+                parentNodeId: null,
+                contentMarkdown: "p",
+                checked: null,
+                collapsed: false,
+              },
+              {
+                op: "create",
+                id: childId,
+                parentNodeId: parentId,
+                contentMarkdown: "c".repeat(150_000),
+                checked: null,
+                collapsed: false,
+              },
+              {
+                op: "delete",
+                nodeId: parentId,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(subtreeDeleteRes.results[0]?.status).toBe("applied");
+  });
+
+  test("intra-batch move out of deleted parent preserves moved subtree budget and move into deleted parent frees budget", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-r6-outline-move-limit-",
+      inMemory: true,
+    });
+    const { kernel, services } = instance;
+    const owner = makeOwnerPrincipal();
+    const daily = await services.outline.getOrCreateDailyOutline(owner, "2026-06-20");
+    const chunk = "m".repeat(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH);
+
+    // Seed: oldParent -> bigChild (200k), plus parentToDelete (tiny), plus 9 root nodes (200k each).
+    // Total active ~= 2_000_020 bytes (remaining budget ~= 97_132 bytes below 2 MiB).
+    const seeded = await services.outline.batchMutate(owner, {
+      documentId: daily.document.id,
+      operations: [
+        { op: "create", tempId: "old_parent", parentNodeId: null, contentMarkdown: "old-parent" },
+        { op: "create", tempId: "big_child", parentNodeId: "old_parent", contentMarkdown: chunk },
+        { op: "create", tempId: "del_parent", parentNodeId: null, contentMarkdown: "del-parent" },
+        ...Array.from({ length: 9 }, (_, i) => ({
+          op: "create" as const,
+          tempId: `mv_seed_${i}`,
+          parentNodeId: null,
+          contentMarkdown: chunk,
+        })),
+      ],
+    });
+    const oldParentId = seeded.tempIdMap.old_parent!;
+    const bigChildId = seeded.tempIdMap.big_child!;
+    const delParentId = seeded.tempIdMap.del_parent!;
+    const seededCount = (await kernel.proseTree.listOutlineNodes(daily.document.id)).length;
+
+    // 1. Sync V3 bypass: move(bigChild -> root) + delete(oldParent) + create(150k) MUST reject.
+    const syncBypassCreateId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const syncBypassRes = await services.syncPush.push(owner, {
+      clientId: "cli_move_bypass",
+      protocolVersion: 3,
+      mutations: [
+        {
+          mutationId: "mut_move_bypass",
+          clientId: "cli_move_bypass",
+          clientSeq: 1,
+          partitionKey: `doc:${daily.document.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "outline.batch",
+            entityId: daily.document.id,
+            operations: [
+              { op: "move", nodeId: bigChildId, parentNodeId: null },
+              { op: "delete", nodeId: oldParentId },
+              {
+                op: "create",
+                id: syncBypassCreateId,
+                parentNodeId: null,
+                contentMarkdown: "x".repeat(150_000),
+                checked: null,
+                collapsed: false,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(syncBypassRes.results[0]).toMatchObject({
+      status: "rejected",
+      errorCode: "VALIDATION_ERROR",
+    });
+    expect(await kernel.proseTree.listOutlineNodes(daily.document.id)).toHaveLength(seededCount);
+
+    // 2. REST bypass: move(bigChild -> root) + delete(oldParent) + create(150k) MUST return 400.
+    const restBypassRes = await postJson(instance.app, "/api/v1/outline-nodes/batch", {
+      documentId: daily.document.id,
+      operations: [
+        { op: "move", nodeId: bigChildId, parentNodeId: null },
+        { op: "delete", nodeId: oldParentId },
+        { op: "create", tempId: "over_rest", parentNodeId: null, contentMarkdown: "x".repeat(150_000) },
+      ],
+    });
+    expect(restBypassRes.status).toBe(400);
+    expect(await kernel.proseTree.listOutlineNodes(daily.document.id)).toHaveLength(seededCount);
+
+    // 3. Opposite direction (Sync V3): move(bigChild -> delParent) + delete(delParent) + create(150k) MUST succeed.
+    const syncFreeCreateId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const syncFreeRes = await services.syncPush.push(owner, {
+      clientId: "cli_move_into_del",
+      protocolVersion: 3,
+      mutations: [
+        {
+          mutationId: "mut_move_into_del",
+          clientId: "cli_move_into_del",
+          clientSeq: 1,
+          partitionKey: `doc:${daily.document.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "outline.batch",
+            entityId: daily.document.id,
+            operations: [
+              { op: "move", nodeId: bigChildId, parentNodeId: delParentId },
+              { op: "delete", nodeId: delParentId },
+              {
+                op: "create",
+                id: syncFreeCreateId,
+                parentNodeId: null,
+                contentMarkdown: "y".repeat(150_000),
+                checked: null,
+                collapsed: false,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(syncFreeRes.results[0]?.status).toBe("applied");
+
+    // 4. Opposite direction (REST): move(newBig -> newDelParent) + delete(newDelParent) + create(150k) MUST return 200.
+    const restDelParent = await services.outline.createNode(owner, {
+      documentId: daily.document.id,
+      parentNodeId: null,
+      contentMarkdown: "rest-del-parent",
+    });
+    const restFreeRes = await postJson(instance.app, "/api/v1/outline-nodes/batch", {
+      documentId: daily.document.id,
+      operations: [
+        { op: "move", nodeId: syncFreeCreateId, parentNodeId: restDelParent.id },
+        { op: "delete", nodeId: restDelParent.id },
+        { op: "create", tempId: "ok_rest", parentNodeId: null, contentMarkdown: "z".repeat(150_000) },
+      ],
+    });
+    expect(restFreeRes.status).toBe(200);
+  });
+
+  test("createNodeOp rolls back the new mirror node atomically when mirror sibling sync exceeds limit", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-r6-outline-create-mirror-tx-",
+      inMemory: true,
+    });
+    const { kernel, services } = instance;
+    const owner = makeOwnerPrincipal();
+
+    const smallOutline = await services.outline.getOrCreateDailyOutline(owner, "2026-06-11");
+    const bigSiblingOutline = await services.outline.getOrCreateDailyOutline(owner, "2026-06-12");
+    const sourceNode = await services.outline.createNode(owner, {
+      documentId: smallOutline.document.id,
+      parentNodeId: null,
+      contentMarkdown: "tiny-source",
+    });
+    const mirrorInBig = await services.outline.createMirrorNode(owner, sourceNode.id, {
+      targetDocumentId: bigSiblingOutline.document.id,
+      parentNodeId: null,
+    });
+    const chunk = "s".repeat(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH);
+    await services.outline.batchMutate(owner, {
+      documentId: bigSiblingOutline.document.id,
+      operations: Array.from({ length: 10 }, (_, i) => ({
+        op: "create",
+        tempId: `tx_big_${i}`,
+        parentNodeId: null,
+        contentMarkdown: chunk,
+      })),
+    });
+    const smallCountBefore = (await kernel.proseTree.listOutlineNodes(smallOutline.document.id)).length;
+    const bigCountBefore = (await kernel.proseTree.listOutlineNodes(bigSiblingOutline.document.id)).length;
+    const emitted: string[] = [];
+    const unsubscribe = instance.sseHub.onPublish((event) => {
+      if (event.type === "entity.changed") emitted.push(event.type);
+    });
+    try {
+      // Direct service call (outside CommandPipeline's outer HTTP tx) creates a new mirror node
+      // in smallOutline that passes smallOutline's own limit, then triggers syncMirrorClusterOp
+      // against mirrorInBig in bigSiblingOutline (>2 MiB); createNodeOp MUST wrap mirror sync in
+      // the same tx so the new node itself rolls back.
+      let threw = false;
+      try {
+        await services.outline.createNode(owner, {
+          documentId: smallOutline.document.id,
+          parentNodeId: null,
+          contentMarkdown: "z".repeat(150_000),
+          mirrorOfNodeId: sourceNode.id,
+        });
+      } catch (err) {
+        threw = true;
+        expect((err as { code?: string }).code).toBe("VALIDATION_ERROR");
+      }
+      expect(threw).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+
+    expect(await kernel.proseTree.listOutlineNodes(smallOutline.document.id)).toHaveLength(
+      smallCountBefore,
+    );
+    expect(await kernel.proseTree.listOutlineNodes(bigSiblingOutline.document.id)).toHaveLength(
+      bigCountBefore,
+    );
+    const sourceAfter = await kernel.proseTree.getOutlineNodeById(
+      smallOutline.document.id,
+      sourceNode.id,
+    );
+    const mirrorAfter = await kernel.proseTree.getOutlineNodeById(
+      bigSiblingOutline.document.id,
+      mirrorInBig.node.id,
+    );
+    expect(sourceAfter?.contentMarkdown).toBe("tiny-source");
+    expect(mirrorAfter?.contentMarkdown).toBe("tiny-source");
+    expect(emitted).toHaveLength(0);
+  });
+
+  test("Sync V3 create(missing/deleted parent)+delete and resurrect->move->delete cannot bypass 2 MiB outline limits", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-r6-outline-resurrect-bypass-",
+      inMemory: true,
+    });
+    const { kernel, services } = instance;
+    const owner = makeOwnerPrincipal();
+    const daily = await services.outline.getOrCreateDailyOutline(owner, "2026-06-21");
+    const chunk = "r".repeat(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH);
+
+    // Seed: liveG (200k) -> delP (will be deleted) -> delC (will be deleted), plus 9 root nodes (200k each).
+    // Active total after deleting delP subtree ~= 2_000_000 bytes (remaining budget ~= 97_152 bytes).
+    const seeded = await services.outline.batchMutate(owner, {
+      documentId: daily.document.id,
+      operations: [
+        { op: "create", tempId: "live_g", parentNodeId: null, contentMarkdown: chunk },
+        { op: "create", tempId: "del_p", parentNodeId: "live_g", contentMarkdown: "del-p" },
+        { op: "create", tempId: "del_c", parentNodeId: "del_p", contentMarkdown: "del-c" },
+        ...Array.from({ length: 9 }, (_, i) => ({
+          op: "create" as const,
+          tempId: `res_seed_${i}`,
+          parentNodeId: null,
+          contentMarkdown: chunk,
+        })),
+      ],
+    });
+    const liveGId = seeded.tempIdMap.live_g!;
+    const delPId = seeded.tempIdMap.del_p!;
+    const delCId = seeded.tempIdMap.del_c!;
+    await services.outline.batchMutate(owner, {
+      documentId: daily.document.id,
+      operations: [{ op: "delete", nodeId: delPId }],
+    });
+
+    const activeCountBefore = (await kernel.proseTree.listOutlineNodes(daily.document.id)).filter(
+      (n) => n.deletedAt === null,
+    ).length;
+
+    // 1. Create under deleted/missing parent + delete that parent MUST reject and persist nothing.
+    const createUnderDeletedId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const missingParentId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const createUnderMissingId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const bypassCreateDeleteRes = await services.syncPush.push(owner, {
+      clientId: "cli_resurrect_bypass",
+      protocolVersion: 3,
+      mutations: [
+        {
+          mutationId: "mut_create_deleted_parent",
+          clientId: "cli_resurrect_bypass",
+          clientSeq: 1,
+          partitionKey: `doc:${daily.document.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "outline.batch",
+            entityId: daily.document.id,
+            operations: [
+              {
+                op: "create",
+                id: createUnderDeletedId,
+                parentNodeId: delPId,
+                contentMarkdown: "x".repeat(150_000),
+                checked: null,
+                collapsed: false,
+              },
+              { op: "delete", nodeId: delPId },
+            ],
+          },
+        },
+        {
+          mutationId: "mut_create_missing_parent",
+          clientId: "cli_resurrect_bypass",
+          clientSeq: 2,
+          partitionKey: `doc:${daily.document.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "outline.batch",
+            entityId: daily.document.id,
+            operations: [
+              {
+                op: "create",
+                id: createUnderMissingId,
+                parentNodeId: missingParentId,
+                contentMarkdown: "x".repeat(150_000),
+                checked: null,
+                collapsed: false,
+              },
+              { op: "delete", nodeId: missingParentId },
+            ],
+          },
+        },
+      ],
+    });
+    expect(bypassCreateDeleteRes.results[0]).toMatchObject({
+      status: "rejected",
+      errorCode: "VALIDATION_ERROR",
+    });
+    expect(bypassCreateDeleteRes.results[1]).toMatchObject({
+      status: "rejected",
+      errorCode: "VALIDATION_ERROR",
+    });
+
+    // 2. Resurrect deleted child C (whose deleted parent P sits under live G), move G -> C (cycle),
+    // delete C, and create 150k node MUST reject and keep G intact without persisting >2 MiB.
+    const overCreateId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
+    const resurrectCycleRes = await services.syncPush.push(owner, {
+      clientId: "cli_resurrect_cycle",
+      protocolVersion: 3,
+      mutations: [
+        {
+          mutationId: "mut_resurrect_move_delete",
+          clientId: "cli_resurrect_cycle",
+          clientSeq: 1,
+          partitionKey: `doc:${daily.document.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "outline.batch",
+            entityId: daily.document.id,
+            operations: [
+              { op: "update", nodeId: delCId, contentMarkdown: "resurrected-c" },
+              { op: "move", nodeId: liveGId, parentNodeId: delCId },
+              { op: "delete", nodeId: delCId },
+              {
+                op: "create",
+                id: overCreateId,
+                parentNodeId: null,
+                contentMarkdown: "y".repeat(150_000),
+                checked: null,
+                collapsed: false,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(resurrectCycleRes.results[0]).toMatchObject({
+      status: "rejected",
+      errorCode: "VALIDATION_ERROR",
+    });
+
+    const activeNodesAfter = (await kernel.proseTree.listOutlineNodes(daily.document.id)).filter(
+      (n) => n.deletedAt === null,
+    );
+    expect(activeNodesAfter).toHaveLength(activeCountBefore);
+    expect(activeNodesAfter.some((n) => n.id === liveGId)).toBe(true);
+    expect(activeNodesAfter.some((n) => n.id === overCreateId)).toBe(false);
+  });
 });

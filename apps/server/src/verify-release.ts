@@ -4,9 +4,12 @@ import { join } from "node:path";
 import { createInkadeClient } from "@inkade/sdk";
 import { createInkadeApp } from "./app.ts";
 import { verifyAttachment } from "./release-probes/attachments.ts";
+import { verifyBackupImport } from "./release-probes/backup-import.ts";
 import { verifyContentLimit } from "./release-probes/content-limit.ts";
 import { observe } from "./release-probes/helpers.ts";
 import { verifyOutlineLiveness } from "./release-probes/outline-liveness.ts";
+import { verifyFtsAndOutlineParityR7, verifySearchFreeze16 } from "./release-probes/search-fts.ts";
+import { verifyDocOverwrite, verifyTrashLifecycleR4 } from "./release-probes/session-trash.ts";
 import { verifyStaging, verifyStagingLifecycle } from "./release-probes/staging.ts";
 import { verifyTrash } from "./release-probes/trash.ts";
 import { verifyWriteLimits } from "./release-probes/write-limits.ts";
@@ -26,13 +29,26 @@ async function run(dir: string) {
       const baseUrl = `http://127.0.0.1:${server.port}`;
       const owner = createInkadeClient({ baseUrl });
       const results = {
+        "server-api-scope-1": await observe(() => verifyBackupImport(dir)),
         "server-sync-v3-2": await observe(() => verifyContentLimit(owner)),
         "server-sync-v3-3": await observe(() => verifyStaging(owner, baseUrl)),
         R5: await observe(() => verifyStagingLifecycle(owner, baseUrl, instance.services.syncBlobStore, dir)),
         R2: await observe(() => verifyOutlineLiveness(owner)),
         "web-capture-docs-1": await observe(() => verifyTrash(owner)),
+        "web-capture-docs-2": await observe(() => verifyDocOverwrite(owner)),
         "server-api-scope-3": await observe(() => verifyAttachment(owner, baseUrl)),
         R6: await observe(() => verifyWriteLimits(owner, baseUrl)),
+        R4: await observe(() =>
+          verifyTrashLifecycleR4({
+            owner,
+            baseUrl,
+            kernel: instance.kernel,
+            services: instance.services,
+            dataDir,
+          }),
+        ),
+        "server-api-scope-5": await observe(() => verifySearchFreeze16(dir)),
+        R7: await observe(() => verifyFtsAndOutlineParityR7(instance, owner)),
       };
       writeFileSync(join(dir, "observations.json"), JSON.stringify(results), { flag: "wx" });
     } finally {
@@ -44,7 +60,7 @@ async function run(dir: string) {
 }
 
 if (import.meta.main) {
-  const timer = setTimeout(() => process.exit(124), 75_000);
+  const timer = setTimeout(() => process.exit(124), 120_000);
   let code = 0;
   try {
     const dir = process.argv[2];

@@ -14,6 +14,7 @@ import {
 import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 import { workspaceMembers, workspaces } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
+import { deleteSearchIndexByWorkspaceSync } from "../../helpers/fts.ts";
 import { mapWorkspaceRow } from "../../mappers/index.ts";
 import { recordSyncChangeSync } from "../../sync-tracker.ts";
 import { seedBuiltInObjectTypesSync } from "../../helpers/object-types-seed.ts";
@@ -180,7 +181,7 @@ export function deleteWorkspaceOp(ctx: SqliteRepoContext, workspaceId: string): 
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Workspace "${workspaceId}" not found`);
     }
-    ctx.sqlite.query("DELETE FROM search_fts WHERE workspace_id = ?").run(workspaceId);
+    deleteSearchIndexByWorkspaceSync(ctx.sqlite, workspaceId);
     // Break self-references before deleting in strict reverse dependency order.
     ctx.sqlite.query("UPDATE spaces SET parent_id = NULL WHERE workspace_id = ?").run(workspaceId);
     ctx.sqlite.query("UPDATE tasks SET parent_task_id = NULL, delegated_binding_id = NULL WHERE workspace_id = ?").run(workspaceId);

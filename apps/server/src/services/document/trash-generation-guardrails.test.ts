@@ -53,7 +53,7 @@ describe("trash generation guardrails", () => {
       const replay = await app1.services.document.trashDocument(owner, created.id);
       expect(first.trashGeneration).toBeString();
       expect(replay.trashGeneration).toBe(first.trashGeneration);
-      app1.close();
+      await app1.shutdown();
 
       const app2 = createInkadeApp({
         dataDir: dir,
@@ -76,7 +76,7 @@ describe("trash generation guardrails", () => {
         expect(repeated.trashGeneration).toBe(first.trashGeneration);
         expect(repeated.version).toBe(created.version);
       } finally {
-        app2.close();
+        await app2.shutdown();
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

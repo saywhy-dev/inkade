@@ -1,7 +1,6 @@
 import {
   buildEmbeddingModelKey,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
-  type EntityChunkRecord,
   type EntityRef,
   type WorkspaceId,
 } from "@inkade/core";
@@ -10,7 +9,6 @@ import type { Principal } from "../../types.ts";
 import type { OramaIndexService } from "../orama-index-service.ts";
 import { embedTextsWithFallback, type LocalEmbeddingProvider } from "./embedding-providers.ts";
 import { hydrateOramaFromEntityChunks } from "./index-helpers.ts";
-import { formatOramaEntityKey } from "./orama-schema.ts";
 import {
   deduplicateChunksToEntityHits,
   runSemanticOrHybridChunkSearch,
@@ -98,27 +96,6 @@ export async function executeSqlPushdownChunkSearch(params: {
   }
 
   const authorizedEntityKeySet = new Set(authorizedEntityKeys);
-  const sqlChunks =
-    authorizedEntityKeys.length > 0 && (input.mode === "keyword" || input.mode === "hybrid")
-      ? await kernel.searchRag.listEntityChunks(principal.workspaceId, {
-          entityType: input.entityType,
-          entityIds: explicitIds,
-          spaceIds: scope.searchSpaceIds,
-          allowedEntityTypes: scope.allowedEntityTypes,
-          allowedTrustTiers: scope.effectiveTrustTiers,
-          tagAllowlist: scope.tagAllowlist,
-          includeSystem: false,
-        })
-      : [];
-
-  const chunksByEntityKey = new Map<string, EntityChunkRecord[]>();
-  for (const c of sqlChunks) {
-    const key = formatOramaEntityKey(c.entityType, c.entityId);
-    const list = chunksByEntityKey.get(key) ?? [];
-    list.push(c);
-    chunksByEntityKey.set(key, list);
-  }
-
   const ftsEntries =
     input.mode === "keyword" || input.mode === "hybrid"
       ? await collectFtsChunkHits({
@@ -127,7 +104,6 @@ export async function executeSqlPushdownChunkSearch(params: {
           input,
           scope,
           authorizedEntityKeys: authorizedEntityKeySet,
-          chunksByEntityKey,
         })
       : [];
 

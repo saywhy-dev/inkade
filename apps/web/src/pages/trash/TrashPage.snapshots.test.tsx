@@ -415,4 +415,89 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
       await engine.stop();
     }
   });
+
+  it("empty trash over 50 pages deletes across chunks and displays remaining items on partial failure without success toast", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const totalCount = 52;
+    const allDocs = Array.from({ length: totalCount }, (_, i) =>
+      makeTrashedDoc(
+        `doc_over50_${i + 1}`,
+        `Item ${i + 1}`,
+        `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      ),
+    );
+    const failId = asDocumentId("doc_over50_5");
+    const deletedIds = new Set<string>();
+    const deleteAttempts: string[] = [];
+    let listCalls = 0;
+
+    const client = createTestInkadeClient(() => Promise.resolve(new Response("{}", { status: 200 })));
+    // Cap each response to 1 row so empty-trash must traverse 52 separate HTTP pages (>50 pages).
+    client.documents.listPage = (input) => {
+      listCalls += 1;
+      const offset = input?.offset ?? 0;
+      const remaining = allDocs.filter((d) => !deletedIds.has(d.id));
+      const slice = remaining.slice(offset, offset + 1);
+      return Promise.resolve({
+        documents: slice,
+        total: remaining.length,
+        hasMore: offset + slice.length < remaining.length,
+      });
+    };
+    client.documents.delete = (id) => {
+      deleteAttempts.push(id);
+      if (id === failId) {
+        return Promise.reject(new Error("generation rotated"));
+      }
+      deletedIds.add(id);
+      return Promise.resolve({ deleted: true, id });
+    };
+
+    const successSpy = spyOn(inkadeNotifier, "success");
+    const errorSpy = spyOn(inkadeNotifier, "error");
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      await waitForCondition(() => harness!.container.textContent?.includes("Item 1") === true, {
+        label: "initial trash page rendered",
+      });
+      const emptyBtn = [...harness.container.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes(t("trash.emptyTrash")),
+      );
+      act(() => emptyBtn?.click());
+      const dialog = await waitForCondition(
+        () => harness!.document.querySelector('[data-testid="trash-empty-confirm"]'),
+        { label: "empty trash confirm dialog opened after 52 pages" },
+      );
+      expect(listCalls).toBeGreaterThanOrEqual(53);
+      expect(dialog.textContent).toContain("52");
+
+      const confirmBtn = [...dialog.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes(t("trash.emptyTrashAction")),
+      );
+      act(() => confirmBtn?.click());
+
+      const banner = await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="trash-partial-failure-banner"]'),
+        { label: "partial failure banner rendered with remaining count" },
+      );
+      expect(successSpy).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalled();
+      expect(deleteAttempts.length).toBe(52);
+      expect(deletedIds.size).toBe(51);
+      expect(deletedIds.has(failId)).toBe(false);
+      expect(banner.textContent).toContain("51");
+      expect(banner.textContent).toContain("1");
+      expect(banner.textContent).toContain("Item 5");
+    } finally {
+      successSpy.mockRestore();
+      errorSpy.mockRestore();
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
 });

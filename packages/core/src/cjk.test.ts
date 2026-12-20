@@ -24,6 +24,27 @@ describe("CJK search tokenization and query builder", () => {
     expect(buildFtsMatchQuery("   ")).toBeNull();
   });
 
+  test("bounds oversized queries and keeps tail CJK tokens searchable on 2 MiB documents", () => {
+    const hugeNoSpace = buildFtsMatchQuery("a".repeat(2_097_152));
+    expect(hugeNoSpace).not.toBeNull();
+    expect((hugeNoSpace ?? "").length).toBeLessThanOrEqual(512);
+    expect(hugeNoSpace).toMatch(/^"a+"\*/);
+
+    const manyDistinct = buildFtsMatchQuery(
+      Array.from({ length: 2_000 }, (_, i) => `tok${i}`).join(" "),
+    );
+    expect(manyDistinct).not.toBeNull();
+    const clauses = (manyDistinct ?? "").split(" ");
+    expect(clauses.length).toBeLessThanOrEqual(32);
+    expect((manyDistinct ?? "").length).toBeLessThanOrEqual(512);
+
+    const cjkTailDoc = `${"甲乙丙丁戊己庚辛\n".repeat(80_000)}末行独有中文词组标记`;
+    const tokens = tokenizeForSearch(cjkTailDoc);
+    expect(tokens).toContain("末行");
+    expect(tokens).toContain("独有");
+    expect(tokens).toContain("标记");
+  });
+
   test("rewriteWikilinksTitle updates prose wikilinks while ignoring code blocks", () => {
     const input = [
       "# Notes",

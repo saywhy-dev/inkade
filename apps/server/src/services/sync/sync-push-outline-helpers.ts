@@ -19,7 +19,10 @@ import {
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
-import { assertReadableEmbeddedEntity } from "../outline/types.ts";
+import {
+  assertMirrorSiblingOutlineLimits,
+  assertReadableEmbeddedEntity,
+} from "../outline/types.ts";
 import type { SyncPushServiceDeps } from "./sync-push-entity-types.ts";
 import { resolveSyncActorMeta } from "./sync-push-document-helpers.ts";
 
@@ -388,6 +391,7 @@ export async function syncPermittedMirrorSiblings(
     if (!access.allowed) {
       continue;
     }
+    await assertMirrorSiblingOutlineLimits(deps.kernel, targetDoc, target.node.id, sourceNode);
     await deps.kernel.proseTree.updateOutlineNode(
       principal.workspaceId,
       targetDoc.id,

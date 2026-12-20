@@ -165,10 +165,8 @@ export async function collectFtsChunkHits(params: {
   readonly input: SearchChunksInput;
   readonly scope: ResolvedSqlSearchScope;
   readonly authorizedEntityKeys: ReadonlySet<string>;
-  readonly chunksByEntityKey: ReadonlyMap<string, readonly EntityChunkRecord[]>;
 }): Promise<FtsChunkEntry[]> {
-  const { kernel, principal, input, scope, authorizedEntityKeys, chunksByEntityKey } = params;
-  const ftsEntries: FtsChunkEntry[] = [];
+  const { kernel, principal, input, scope, authorizedEntityKeys } = params;
   const requestedIds = input.entityIds ?? input.documentIds;
   const requestedIdSet = requestedIds ? new Set<string>(requestedIds) : null;
 
@@ -185,10 +183,45 @@ export async function collectFtsChunkHits(params: {
     limit: Math.min(Math.max(input.limit * 4, 40), 100),
   });
 
-  for (const hit of ftsHits) {
-    if (requestedIdSet && !requestedIdSet.has(hit.entityId)) continue;
+  const eligibleHits = ftsHits.filter((hit) => {
+    if (requestedIdSet && !requestedIdSet.has(hit.entityId)) return false;
+    return authorizedEntityKeys.has(formatOramaEntityKey(hit.entityType, hit.entityId));
+  });
+  if (eligibleHits.length === 0) return [];
+
+  const hitIdsByType = new Map<OpenEntityType, Set<string>>();
+  for (const hit of eligibleHits) {
+    let ids = hitIdsByType.get(hit.entityType);
+    if (!ids) {
+      ids = new Set<string>();
+      hitIdsByType.set(hit.entityType, ids);
+    }
+    ids.add(hit.entityId);
+  }
+
+  const chunksByEntityKey = new Map<string, EntityChunkRecord[]>();
+  for (const [entityType, ids] of hitIdsByType) {
+    const entityChunks = await kernel.searchRag.listEntityChunks(principal.workspaceId, {
+      entityType,
+      entityIds: [...ids],
+      spaceIds: scope.searchSpaceIds,
+      allowedEntityTypes: scope.allowedEntityTypes,
+      allowedTrustTiers: scope.effectiveTrustTiers,
+      tagAllowlist: scope.tagAllowlist,
+      includeSystem: false,
+    });
+    for (const chunk of entityChunks) {
+      const key = formatOramaEntityKey(chunk.entityType, chunk.entityId);
+      const list = chunksByEntityKey.get(key) ?? [];
+      list.push(chunk);
+      chunksByEntityKey.set(key, list);
+    }
+  }
+
+  const ftsEntries: FtsChunkEntry[] = [];
+  const seenChunkKeys = new Set<string>();
+  for (const hit of eligibleHits) {
     const entityKey = formatOramaEntityKey(hit.entityType, hit.entityId);
-    if (!authorizedEntityKeys.has(entityKey)) continue;
     const entityChunks = chunksByEntityKey.get(entityKey) ?? [];
     const matchedChunk =
       (hit.nodeId
@@ -196,11 +229,10 @@ export async function collectFtsChunkHits(params: {
             (c) => c.entityType === "outline_node" && c.entityId === hit.nodeId,
           )
         : undefined) ?? entityChunks[0];
-    if (!matchedChunk) continue;
-    const chunkKey = matchedChunk.id;
-    if (ftsEntries.some((e) => e.key === chunkKey)) continue;
+    if (!matchedChunk || seenChunkKeys.has(matchedChunk.id)) continue;
+    seenChunkKeys.add(matchedChunk.id);
     ftsEntries.push({
-      key: chunkKey,
+      key: matchedChunk.id,
       chunkHit: {
         chunkId: matchedChunk.id,
         entityType: hit.entityType,

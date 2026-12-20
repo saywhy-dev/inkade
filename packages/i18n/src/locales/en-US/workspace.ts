@@ -1110,6 +1110,11 @@ export const enUSWorkspace = {
       "All {{count}} trashed documents and their revisions will be permanently destroyed. This cannot be undone.",
     emptyTrashToast: "Permanently deleted {{count}} documents",
     emptyTrashFailed: "Failed to empty trash",
+    partialDeleteTitle: "Some items could not be deleted",
+    partialDeleteFailed: "Permanently deleted {{deleted}} documents; {{remaining}} remain in trash.",
+    partialDeleteSample: "Failed items: {{titles}}",
+    partialDeleteRefresh: "Refresh remaining",
+    partialDeleteDismiss: "Dismiss",
     offlineUnavailable: "Trash is not available offline yet",
   },
   board: {

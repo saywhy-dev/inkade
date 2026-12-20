@@ -1,6 +1,12 @@
 import { basename, extname, posix } from "node:path";
 import {
   decodeStrictBase64,
+  IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
+  IMPORT_ARCHIVE_MAX_COMPRESSION_RATIO,
+  IMPORT_ARCHIVE_MAX_ENTRIES,
+  IMPORT_ARCHIVE_MAX_NESTING_DEPTH,
+  IMPORT_ARCHIVE_MAX_TOTAL_BYTES,
+  IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES,
   InkadeError,
   type ImportFormat,
   type ImportPreviewInput,
@@ -8,15 +14,10 @@ import {
 import { safeUnzipEntries } from "../../lib/safe-unzip.ts";
 import type { ZipEntryFile } from "./types.ts";
 
-const MAX_ZIP_ENTRIES = 2000;
-const MAX_ZIP_TOTAL_BYTES = 50 * 1024 * 1024;
-const MAX_ZIP_NESTING_DEPTH = 3;
-const MAX_ZIP_COMPRESSION_RATIO = 100;
-const ZIP_RATIO_EXEMPT_BYTES = 64 * 1024;
-
 export interface ExtractZipOptions {
   readonly maxEntries?: number | undefined;
   readonly maxTotalBytes?: number | undefined;
+  readonly maxCompressedBytes?: number | undefined;
   readonly maxNestingDepth?: number | undefined;
   readonly maxCompressionRatio?: number | undefined;
   readonly expandNestedZips?: boolean | undefined;
@@ -29,6 +30,7 @@ interface ZipExtractionBudget {
   readonly initialCompressedBytes: number;
   readonly maxEntries: number;
   readonly maxTotalBytes: number;
+  readonly maxCompressedBytes: number;
   readonly maxNestingDepth: number;
   readonly maxCompressionRatio: number;
 }
@@ -55,10 +57,11 @@ function createZipBudget(
   options: ExtractZipOptions | undefined,
   initialCompressedBytes: number,
 ): ZipExtractionBudget {
-  const maxEntries = options?.maxEntries ?? MAX_ZIP_ENTRIES;
-  const maxTotalBytes = options?.maxTotalBytes ?? MAX_ZIP_TOTAL_BYTES;
-  const maxNestingDepth = options?.maxNestingDepth ?? MAX_ZIP_NESTING_DEPTH;
-  const maxCompressionRatio = options?.maxCompressionRatio ?? MAX_ZIP_COMPRESSION_RATIO;
+  const maxEntries = options?.maxEntries ?? IMPORT_ARCHIVE_MAX_ENTRIES;
+  const maxTotalBytes = options?.maxTotalBytes ?? IMPORT_ARCHIVE_MAX_TOTAL_BYTES;
+  const maxCompressedBytes = options?.maxCompressedBytes ?? IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES;
+  const maxNestingDepth = options?.maxNestingDepth ?? IMPORT_ARCHIVE_MAX_NESTING_DEPTH;
+  const maxCompressionRatio = options?.maxCompressionRatio ?? IMPORT_ARCHIVE_MAX_COMPRESSION_RATIO;
   return {
     remainingEntries: maxEntries,
     remainingBytes: maxTotalBytes,
@@ -66,6 +69,7 @@ function createZipBudget(
     initialCompressedBytes,
     maxEntries,
     maxTotalBytes,
+    maxCompressedBytes,
     maxNestingDepth,
     maxCompressionRatio,
   };
@@ -76,7 +80,7 @@ function recordExpandedBytes(budget: ZipExtractionBudget, byteLength: number): v
   budget.expandedTotalBytes += byteLength;
   if (
     budget.initialCompressedBytes > 0 &&
-    budget.expandedTotalBytes > ZIP_RATIO_EXEMPT_BYTES &&
+    budget.expandedTotalBytes > IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES &&
     budget.expandedTotalBytes > budget.initialCompressedBytes * budget.maxCompressionRatio
   ) {
     throw new InkadeError(
@@ -121,6 +125,7 @@ function expandEntriesRecursive(
       const nestedEntries = safeUnzipEntries(entry.bytes, {
         maxEntries: budget.remainingEntries,
         maxTotalBytes: budget.remainingBytes,
+        maxCompressedBytes: budget.maxCompressedBytes,
         maxCompressionRatio: budget.maxCompressionRatio,
         archiveLabel: `Nested ZIP "${fullPath}"`,
       });
@@ -156,6 +161,7 @@ export function extractZipEntries(
   const entries = safeUnzipEntries(bytes, {
     maxEntries: budget.remainingEntries,
     maxTotalBytes: budget.remainingBytes,
+    maxCompressedBytes: budget.maxCompressedBytes,
     maxCompressionRatio: budget.maxCompressionRatio,
     archiveLabel: "ZIP",
   });

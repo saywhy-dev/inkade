@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import {
   ASSET_KINDS,
   ENTITY_ATTACHMENT_ROLES,
+  INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
   type AssetKind,
   type AttachmentId,
   type DocumentId,
@@ -10,6 +11,7 @@ import {
 } from "@inkade/core";
 import type { ImportCommitContext } from "./context.ts";
 import { prepareInlineBlobRefs } from "../../inline-blob-refs.ts";
+import { recordImportDiagnostic } from "../diagnostics.ts";
 import type {
   AttachmentDownload,
   ImportedDocument,
@@ -92,7 +94,17 @@ export async function restoreImportedAttachmentBindings(
   const seen = new Set<string>();
   for (const item of manifest.attachments) {
     const newAttachmentId = ctx.attachmentIdBySourceId.get(item.attachmentId);
-    if (!newAttachmentId || !ctx.authorizedAttachmentIds.has(newAttachmentId)) continue;
+    if (!newAttachmentId || !ctx.authorizedAttachmentIds.has(newAttachmentId)) {
+      recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+        manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+        severity: "error",
+        code: "missing_attachment",
+        entryPath: item.entryPath,
+        itemId: item.attachmentId,
+        message: `Attachment "${item.attachmentId}" could not be bound because its uploaded blob is unavailable.`,
+      });
+      continue;
+    }
     for (const binding of item.bindings) {
       // Only first-class bindings become object_blobs; a Markdown reference is restored
       // through the rewritten relative link, not by inventing a binding that never existed.
@@ -100,7 +112,17 @@ export async function restoreImportedAttachmentBindings(
         continue;
       }
       const imported = docBySourcePath.get(binding.documentPath);
-      if (!imported) continue;
+      if (!imported) {
+        recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+          manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+          severity: "error",
+          code: "missing_document",
+          entryPath: binding.documentPath,
+          itemId: item.attachmentId,
+          message: `Attachment "${item.attachmentId}" binding references missing document "${binding.documentPath}".`,
+        });
+        continue;
+      }
 
       if (binding.source === "entity_attachment") {
         const role = isAttachmentRole(binding.role) ? binding.role : "inline";
@@ -110,7 +132,17 @@ export async function restoreImportedAttachmentBindings(
           const mappedNodeId = binding.nodeId
             ? ctx.outlineNodeIdBySourceId.get(binding.nodeId)
             : undefined;
-          if (!mappedNodeId) continue;
+          if (!mappedNodeId) {
+            recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+              manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+              severity: "error",
+              code: "missing_outline_node",
+              entryPath: binding.documentPath,
+              itemId: binding.nodeId ?? item.attachmentId,
+              message: `Attachment "${item.attachmentId}" binding references missing outline node "${binding.nodeId ?? "unknown"}" in "${binding.documentPath}".`,
+            });
+            continue;
+          }
           entityType = "outline_node";
           entityId = mappedNodeId;
         }

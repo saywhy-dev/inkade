@@ -469,7 +469,7 @@ const DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN = 10_000;
 export interface IterateDocumentSummaryBatchesOptions
   extends Omit<ListDocumentsOptions, "limit" | "offset"> {
   readonly batchSize?: number | undefined;
-  readonly maxDocuments?: number | undefined;
+  readonly maxDocuments?: number | null | undefined;
   readonly startOffset?: number | undefined;
   readonly onTruncated?: (() => void) | undefined;
 }
@@ -481,9 +481,11 @@ export async function* iterateDocumentSummaryBatches(
 ): AsyncGenerator<readonly DocumentSummary[], void, undefined> {
   const batchSize = Math.max(1, Math.min(options.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE, 500));
   const maxDocuments =
-    options.maxDocuments !== undefined
-      ? Math.max(0, options.maxDocuments)
-      : DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN;
+    options.maxDocuments === null
+      ? Number.POSITIVE_INFINITY
+      : options.maxDocuments !== undefined
+        ? Math.max(0, options.maxDocuments)
+        : DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN;
   if (maxDocuments === 0) return;
 
   const {
@@ -554,7 +556,7 @@ export interface ListAuthorizedSummariesQuery {
   readonly limit?: number | null | undefined;
   readonly offset?: number | undefined;
   readonly batchSize?: number | undefined;
-  readonly maxDocuments?: number | undefined;
+  readonly maxDocuments?: number | null | undefined;
 }
 
 export interface ListAuthorizedSummariesResult {

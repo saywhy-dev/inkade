@@ -266,10 +266,16 @@ function useTrashRestoreUndo(options: {
                 .mutateAsync({ documentId: doc.id, action: "trash" })
                 .then(() => syncAndRefetchTrash())
                 .catch((err) => {
+                  updateInfiniteTrashedDocumentsCache(queryClient, trashedDoc, "remove");
                   if (mountedRef.current) {
                     setOptimisticTrashedDocs((prev) => {
                       const next = new Map(prev);
                       next.delete(doc.id);
+                      return next;
+                    });
+                    setOptimisticRestoredIds((prev) => {
+                      const next = new Set(prev);
+                      next.add(doc.id);
                       return next;
                     });
                   }

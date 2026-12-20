@@ -35,8 +35,10 @@ export function useDocumentSyncAndConflictActions(options: {
   });
   const hasSyncConflictRef = useRef(false);
   useEffect(() => {
-    hasSyncConflictRef.current = documentSync.status === "conflict";
-  }, [documentSync.status]);
+    // Only actual outbox sync conflicts block REST save settlement; mirroring `documentSync.status`
+    // would feed a REST 409 conflict back into itself and deadlock "Keep Mine" overwrite saves.
+    hasSyncConflictRef.current = documentSync.conflictMutationId !== null;
+  }, [documentSync.conflictMutationId]);
   const webSync = useWebSyncActions();
   const openDocumentConflict = useMemo(
     () => (): void => {

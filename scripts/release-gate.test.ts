@@ -13,7 +13,7 @@ function record(value: unknown): Record<string, unknown> {
 
 function cli(...args: string[]) {
   return spawnSync(process.execPath, ["run", "release:gate", "--", ...args], {
-    cwd: root, encoding: "utf8", timeout: 90_000,
+    cwd: root, encoding: "utf8", timeout: 160_000,
   });
 }
 
@@ -98,12 +98,27 @@ describe("release behavior evidence", () => {
         reason: "missing-mobile-device-evidence",
       });
     }
-    for (const [id, key] of [["#12", "otherCannotConsume"], ["#10", "attachmentRejected"], ["#3", "restoredSurvives"], ["R6", "restAndMcpFinalLimits"]] as const) {
+    for (const [id, key] of [
+      ["#6", "scale2004RoundTrip"],
+      ["#12", "otherCannotConsume"],
+      ["#10", "attachmentRejected"],
+      ["#3", "restoredSurvives"],
+      ["#4", "overwriteAccepted"],
+      ["R4", "emptyOver50Pages"],
+      ["R6", "restAndMcpFinalLimits"],
+    ] as const) {
       const row = cases.find((item) => item.id === id);
       const evidence = record(row?.evidence);
       expect(evidence.control).toBe(true);
       const checkResult = record(evidence.checks)[key];
       expect(typeof checkResult).toBe("boolean");
+      if (id === "#6") {
+        expect(record(evidence.checks)).toMatchObject({
+          smallRoundTrip: true,
+          scale2004RoundTrip: true,
+          diagnosticsRejectPartial: true,
+        });
+      }
       if (id === "#10") {
         expect(record(evidence.checks)).toMatchObject({
           attachmentRejected: true,
@@ -124,10 +139,55 @@ describe("release behavior evidence", () => {
         expect(record(evidence.checks).confirmedPurge).toBe(true);
         expect(record(evidence.checks).selectionCleared).toBe(true);
       }
+      if (id === "#4") {
+        expect(row?.surface).toBe("http + web-dom (not real browser)");
+        expect(record(evidence.checks)).toMatchObject({
+          conflictDetected: true,
+          overwriteAccepted: true,
+          readBackMatches: true,
+          staleAfterOverwriteRejected: true,
+          webOverwriteClearsAndPreservesDraft: true,
+        });
+      }
+      if (id === "R4") {
+        expect(row?.surface).toBe("http + web-dom (not real browser)");
+        expect(record(evidence.checks)).toMatchObject({
+          singlePurgeAndAuth: true,
+          bulkPartialAndGeneration: true,
+          emptyOver50Pages: true,
+          undoRestoreRoundTrip: true,
+          txRollbackNoLeak: true,
+          webOver50AndPartialFailure: true,
+        });
+      }
       if (!checkResult && report.stable) expect(row?.status).toBe("FAIL");
       if (!report.stable) expect(row?.status).toBe("BLOCKED");
     }
-  }, 100_000);
+    const s16 = cases.find((item) => item.id === "#16");
+    expect(record(s16?.evidence)).toMatchObject({
+      control: true,
+      checks: {
+        healthResponsiveDuringSearch: true,
+        frequentTermBounded: true,
+        tailMatchRelevant: true,
+        noSpaceWordBounded: true,
+        concurrentNormalSearch: true,
+      },
+    });
+    expect(s16?.status).toBe(report.stable ? "PASS" : "BLOCKED");
+    const r7 = cases.find((item) => item.id === "R7");
+    expect(record(r7?.evidence)).toMatchObject({
+      control: true,
+      checks: {
+        rowidDeleteNoUnindexedScan: true,
+        localFtsQueryBounded: true,
+        outlineFiveStateParity: true,
+        lastNodeDeletedNoResurrect: true,
+        crossPageRehydrated: true,
+      },
+    });
+    expect(r7?.status).toBe(report.stable ? "PASS" : "BLOCKED");
+  }, 170_000);
 
   test("a missing control, incomplete evidence, or changing candidate never passes", async () => {
     const { assessEvidence } = await import("./check-release-gate.ts");
@@ -267,5 +327,5 @@ describe("release behavior evidence", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 100_000);
+  }, 170_000);
 });

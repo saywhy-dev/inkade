@@ -11,6 +11,8 @@ import type { InfiniteData } from "@tanstack/react-query";
 import type { ListDocumentsParams } from "@inkade/sdk";
 import { makeTestDoc } from "../../test-utils/factories.ts";
 import {
+  applyConfirmedTrashDeletesToPages,
+  collectEmptyTrashSnapshot,
   dedupeTrashPages,
   fetchOverlapVerifiedTrashPage,
   removeDocumentFromTrashPages,
@@ -214,5 +216,55 @@ describe("removeDocumentFromTrashPages", () => {
 
     expect(removeDocumentFromTrashPages(cached, asDocumentId("doc_absent"))).toBe(cached);
     expect(removeDocumentFromTrashPages(undefined, server[0]!.id)).toBeUndefined();
+  });
+});
+
+describe("collectEmptyTrashSnapshot over 50 pages and applyConfirmedTrashDeletesToPages", () => {
+  it("collects 52 full pages (5,200 rows) without truncation or duplicates and rejects drift past page 50", async () => {
+    const totalDocs = 52 * 100;
+    const docs = Array.from({ length: totalDocs }, (_, i) => ({
+      ...makeTrashedDoc(i + 1),
+      trashGeneration: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+    }));
+    const { listPage, calls } = makeListPage(docs, 100);
+    const snapshot = await collectEmptyTrashSnapshot({
+      listPage,
+      pendingRestoreIds: new Set([asDocumentId("doc_trash_5150")]),
+    });
+    expect(calls.length).toBe(52);
+    expect(snapshot.length).toBe(totalDocs - 1);
+    expect(snapshot.some((item) => item.id === asDocumentId("doc_trash_5150"))).toBe(false);
+    expect(snapshot.at(-1)?.id).toBe(asDocumentId(`doc_trash_${totalDocs}`));
+
+    // Drift appearing on page 51 must fail closed rather than silently returning a partial snapshot.
+    let pageCalls = 0;
+    const driftErr = await collectEmptyTrashSnapshot({
+      listPage: async (input) => {
+        pageCalls += 1;
+        const page = await listPage(input);
+        return pageCalls === 51 ? { ...page, total: totalDocs + 1 } : page;
+      },
+      pendingRestoreIds: new Set(),
+    }).then(() => null, (err: unknown) => err);
+    expect(driftErr).toBeInstanceOf(Error);
+  });
+
+  it("applyConfirmedTrashDeletesToPages decrements total for off-page deletions without shifting page 0 nextOffset", () => {
+    const first = makeTrashedDoc(1);
+    const second = makeTrashedDoc(2);
+    const cached = makeCached([
+      {
+        documents: [first, second],
+        total: 5200,
+        hasMore: true,
+        nextOffset: 2,
+        rewoundToZero: false,
+      },
+    ]);
+    const next = applyConfirmedTrashDeletesToPages(cached, [asDocumentId("doc_trash_5100")], 1);
+    expect(next?.pages[0]?.documents.map((d) => d.id)).toEqual(trashIds(1, 2));
+    expect(next?.pages[0]?.total).toBe(5199);
+    expect(next?.pages[0]?.nextOffset).toBe(2);
+    expect(next?.pages[0]?.hasMore).toBe(true);
   });
 });

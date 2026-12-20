@@ -59,8 +59,23 @@ export function writeConflictedEmergencyDraftMarker(
   });
 }
 
-export function clearConflictedEmergencyDraftMarker(workspaceScope: string, documentId: DocumentId): void {
-  removeLocalStorageKey(conflictedEmergencyDraftMarkerKey(workspaceScope, documentId));
+export function clearConflictedEmergencyDraftMarker(
+  workspaceScope: string,
+  documentId: DocumentId,
+  expectedOwnerKey?: string,
+): void {
+  const key = conflictedEmergencyDraftMarkerKey(workspaceScope, documentId);
+  if (expectedOwnerKey !== undefined) {
+    const parsed = readLocalStorageJson<Partial<StoredConflictedEmergencyDraftMarker>>(key);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      !doesDraftOwnerMatch(parsed.ownerKey, expectedOwnerKey)
+    ) {
+      return;
+    }
+  }
+  removeLocalStorageKey(key);
 }
 
 export function scheduleConflictResolutionUi(
