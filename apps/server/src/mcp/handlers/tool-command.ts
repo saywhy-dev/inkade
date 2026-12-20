@@ -42,13 +42,15 @@ const NON_SYNC_WRITING_TOOLS: ReadonlySet<InkadeMcpToolName> = new Set([
 ]);
 
 /**
- * Tools whose handler blocks on the outside world: `clip_url` runs the SSRF-checked fetch plus
- * image mirroring, `poll_wake_events` long-polls for wakes. Both run in the lock-free `prepare`
- * phase so no SQLite write transaction is ever held across network I/O.
+ * Tools whose handler blocks on the outside world or off-thread large-doc parsing: `clip_url`
+ * runs the SSRF-checked fetch plus image mirroring, `poll_wake_events` long-polls for wakes, and
+ * `upsert_document` parses large Markdown via `LargeDocWorkerService`. All run in the lock-free
+ * `prepare` phase so no SQLite write transaction is ever held across network I/O or worker parsing.
  */
 const LOCK_FREE_HANDLER_TOOLS: ReadonlySet<InkadeMcpToolName> = new Set([
   "clip_url",
   "poll_wake_events",
+  "upsert_document",
 ]);
 
 export interface McpToolWritePlan {

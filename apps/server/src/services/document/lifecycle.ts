@@ -188,7 +188,11 @@ export async function cleanupPurgedResourcesAfterCommitOp(
   if (purgedList.length === 0) return;
   const allStorageKeys: string[] = [];
   for (const item of purgedList) {
-    await deps.cleanupDeps?.oramaIndex?.removeDocument(item.workspaceId, item.documentId);
+    if (deps.cleanupDeps?.removeIndexedDocument) {
+      await deps.cleanupDeps.removeIndexedDocument(item.workspaceId, item.documentId);
+    } else {
+      await deps.cleanupDeps?.oramaIndex?.removeDocument(item.workspaceId, item.documentId);
+    }
     allStorageKeys.push(...item.storageKeys);
   }
   if (allStorageKeys.length > 0) {

@@ -3,6 +3,7 @@ import {
   InkadeError,
   type InkadeToolArgsMap,
   type InkadeToolOutputMap,
+  type ParsedMarkdownDocument,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -60,6 +61,59 @@ type PreparedClipPayload = Awaited<
 export interface PreparedMcpClipUrl {
   readonly input: ClipIngestInput;
   readonly prepared: PreparedClipPayload;
+}
+
+export interface PreparedMcpUpsertDocument {
+  readonly parsedDocument?: ParsedMarkdownDocument | undefined;
+}
+
+/**
+ * Lock-free Markdown parse + transactional commit split for MCP `upsert_document`.
+ * Large bodies parse off-thread in `prepare` before `CommandPipeline` acquires SQLite's write lock.
+ */
+export function createUpsertDocumentSplitHandler(deps: McpToolExecutionDeps): {
+  readonly prepare: (
+    principal: Principal,
+    args: InkadeToolArgsMap["upsert_document"],
+    ctx: ExecutionContext,
+  ) => Promise<PreparedMcpUpsertDocument>;
+  readonly commit: (
+    principal: Principal,
+    args: InkadeToolArgsMap["upsert_document"],
+    prepared: PreparedMcpUpsertDocument,
+    ctx: ExecutionContext,
+  ) => Promise<InkadeToolOutputMap["upsert_document"]>;
+} {
+  const { services } = deps;
+  return {
+    prepare: async (_principal, args) => {
+      if (args.contentMarkdown === undefined) {
+        return {};
+      }
+      const parsedDocument = await services.largeDocWorker.parseDocument(args.contentMarkdown);
+      return { parsedDocument };
+    },
+    commit: async (principal, args, prepared, ctx) => {
+      const { action, document } = await executeUpsertDocument(
+        services,
+        principal,
+        args,
+        ctx,
+        prepared.parsedDocument,
+      );
+      stampAuditSinkDocument(ctx, document);
+      const validation = await services.document.getSchemaValidationHints(
+        principal,
+        document.spaceId,
+        document.properties,
+      );
+      return {
+        action,
+        document: projectDocumentReceiptForMcp(document, { returnContent: args.returnContent }),
+        ...(validation ? { schemaValidation: projectSchemaValidationForMcp(validation) } : {}),
+      };
+    },
+  };
 }
 
 /**

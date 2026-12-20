@@ -1,0 +1,597 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  asDocumentId,
+  chunkDocumentContent,
+  chunkEntityContent,
+  DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+  parseDocumentOnce,
+  parseDocumentOnceCached,
+} from "@inkade/core";
+import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { computeLocalTextEmbedding } from "../lib/rag.ts";
+import type { EmbeddingProvider } from "./semantic-search-service.ts";
+import {
+  LARGE_DOC_WORKER_THRESHOLD_CHARS,
+  LargeDocWorkerService,
+} from "./large-doc-worker.ts";
+import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../test/harness.ts";
+
+registerAutoCleanup();
+
+const activeWorkers: LargeDocWorkerService[] = [];
+afterEach(() => {
+  while (activeWorkers.length > 0) {
+    activeWorkers.pop()?.dispose();
+  }
+});
+
+describe("LargeDocWorkerService", () => {
+  test("parseDocument matches parseDocumentOnce identically for both inline and worker paths", async () => {
+    const worker = new LargeDocWorkerService({ thresholdChars: 1_024 });
+    activeWorkers.push(worker);
+
+    const smallMd = "# Small Title\n\nBody with #tag1 and [[Other Doc|Alias]].\n";
+    expect(await worker.parseDocument(smallMd)).toEqual(parseDocumentOnce(smallMd));
+    expect(worker.hasActiveWorker).toBe(false);
+
+    const largeMd = [
+      "# Large Heading",
+      "",
+      "Intro paragraph with #alpha and [[Target Note#Sec|Target]].",
+      "",
+      ...Array.from({ length: 80 }, (_, idx) => `## Section ${idx}\n\nParagraph ${idx} #beta ${"x".repeat(60)}\n`),
+    ].join("\n");
+    expect(largeMd.length).toBeGreaterThan(1_024);
+
+    const fromWorker = await worker.parseDocument(largeMd);
+    expect(worker.hasActiveWorker).toBe(true);
+    expect(fromWorker).toEqual(parseDocumentOnce(largeMd));
+
+    worker.dispose();
+    expect(worker.hasActiveWorker).toBe(false);
+    let disposedErr: unknown = null;
+    try {
+      await worker.parseDocument(largeMd);
+    } catch (err) {
+      disposedErr = err;
+    }
+    expect(disposedErr).toBeInstanceOf(Error);
+    expect((disposedErr as Error).message).toMatch(/disposed/i);
+  });
+
+  test("parseDocumentCached does not pin multi-hundred-KiB strings in module cache", () => {
+    const bigMd = `# Big\n\n${"z".repeat(LARGE_DOC_WORKER_THRESHOLD_CHARS)}`;
+    const first = parseDocumentOnceCached(bigMd);
+    const second = parseDocumentOnceCached(bigMd);
+    expect(second).not.toBe(first);
+    expect(second).toEqual(first);
+  });
+
+  test("chunkAndEmbedEntity returns matching drafts and local vectors off-thread and isolates parseLane", async () => {
+    const worker = new LargeDocWorkerService({ thresholdChars: 2_048 });
+    activeWorkers.push(worker);
+
+    const contentMarkdown = `# Chunk Doc\n\n${Array.from(
+      { length: 120 },
+      (_, i) => `Paragraph ${i}: Inkade background semantic chunking runs inside a bounded worker lane.`,
+    ).join("\n\n")}`;
+
+    const input = {
+      entityType: "document" as const,
+      entityId: asDocumentId("doc_worker_chunk"),
+      scopeRootType: "document" as const,
+      scopeRootId: "doc_worker_chunk",
+      trustTier: "owner_authored" as const,
+      title: "Chunk Doc",
+      kind: "article" as const,
+      contentMarkdown,
+      tags: ["perf"],
+    };
+
+    const [chunkRes, parseRes] = await Promise.all([
+      worker.chunkAndEmbedEntity(input, {
+        embedLocal: true,
+        dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+      }),
+      worker.parseDocument(contentMarkdown),
+    ]);
+
+    expect(chunkRes.ranAsync).toBe(true);
+    const expectedDrafts = chunkEntityContent(input);
+    expect(chunkRes.drafts).toEqual(expectedDrafts);
+    expect(chunkRes.localVectors).not.toBeNull();
+    expect(chunkRes.localVectors).toHaveLength(expectedDrafts.length);
+    expect(chunkRes.localVectors?.[0]).toEqual(
+      computeLocalTextEmbedding(expectedDrafts[0]!.contentText, DEFAULT_LOCAL_EMBEDDING_DIMENSIONS),
+    );
+    expect(parseRes).toEqual(parseDocumentOnce(contentMarkdown));
+
+    const noEmbed = await worker.chunkAndEmbedEntity(input, {
+      embedLocal: false,
+      dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+    });
+    expect(noEmbed.ranAsync).toBe(true);
+    expect(noEmbed.localVectors).toBeNull();
+  });
+
+  test("large single no-space block chunks consistently across bounded window slicing", () => {
+    const noSpace = "v".repeat(160_000);
+    const chunks = chunkDocumentContent({
+      entityType: "document",
+      entityId: "doc_nospace_win",
+      title: "NoSpace",
+      kind: "article",
+      contentMarkdown: noSpace,
+    });
+    expect(chunks.length).toBeGreaterThan(20);
+    expect(chunks.every((c) => c.contentText.length > 0 && c.tokenCount > 0)).toBe(true);
+  });
+
+  test("C1 stale async indexing never resurrects a trashed document or leaks worker on shutdown", async () => {
+    const { instance } = await createTestApp();
+    const principal = makeOwnerPrincipal();
+    const bigBody = Array.from(
+      { length: 2_500 },
+      (_, i) => `c1stale line ${String(i).padStart(4, "0")} ${"m".repeat(52)}`,
+    ).join("\n");
+    expect(bigBody.length).toBeGreaterThan(LARGE_DOC_WORKER_THRESHOLD_CHARS);
+
+    const created = await instance.services.document.createDocument(principal, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "C1 Stale Test",
+      contentMarkdown: bigBody,
+    });
+    await instance.services.document.trashDocument(principal, created.id);
+    await instance.services.semanticSearch.drainPendingJobs();
+
+    const chunks = await instance.kernel.searchRag.listEntityChunks(principal.workspaceId, {
+      entityType: "document",
+      entityIds: [created.id],
+    });
+    expect(chunks).toHaveLength(0);
+
+    const ftsHits = await instance.kernel.searchRag.searchFts(principal.workspaceId, "c1stale");
+    expect(ftsHits.filter((h) => h.entityId === created.id)).toHaveLength(0);
+    expect(instance.services.largeDocWorker.hasActiveWorker).toBe(true);
+
+    // Also prove crash self-heal: after dropping persisted chunks, startup repair re-schedules indexing
+    const restored = await instance.services.document.restoreDocument(principal, created.id);
+    await instance.services.semanticSearch.drainPendingJobs();
+    await instance.kernel.searchRag.deleteEntityChunks(principal.workspaceId, {
+      entityType: "document",
+      entityId: restored.id,
+    });
+    const repaired = await instance.services.semanticSearch.scheduleMissingChunkRepair([
+      principal.workspaceId,
+    ]);
+    expect(repaired).toBeGreaterThanOrEqual(1);
+    await instance.services.semanticSearch.drainPendingJobs();
+    const repairedChunks = await instance.kernel.searchRag.listEntityChunks(principal.workspaceId, {
+      entityType: "document",
+      entityIds: [restored.id],
+    });
+    expect(repairedChunks.length).toBeGreaterThan(0);
+
+    await instance.shutdown();
+    expect(instance.services.largeDocWorker.hasActiveWorker).toBe(false);
+  });
+
+  test("rejects queue overflow and terminates cleanly on dispose", async () => {
+    const worker = new LargeDocWorkerService({ thresholdChars: 16, maxQueueLength: 1 });
+    activeWorkers.push(worker);
+    const body = "a".repeat(256);
+    const p1 = worker.parseDocument(body);
+    const p2 = worker.parseDocument(body);
+    const p3 = worker.parseDocument(body);
+    let overflowErr: unknown = null;
+    try {
+      await p3;
+    } catch (err) {
+      overflowErr = err;
+    }
+    expect(overflowErr).toBeInstanceOf(Error);
+    expect((overflowErr as Error).message).toMatch(/queue is full/i);
+    await Promise.allSettled([p1, p2]);
+  });
+
+  test("enforces exact threshold boundary, auto-terminates idle worker, and handles timeout recovery", async () => {
+    const worker = new LargeDocWorkerService({
+      thresholdChars: 64,
+      idleTerminateMs: 40,
+      taskTimeoutMs: 5_000,
+    });
+    activeWorkers.push(worker);
+
+    // Exactly threshold - 1 runs inline without spawning a worker.
+    await worker.parseDocument("a".repeat(63));
+    expect(worker.hasActiveWorker).toBe(false);
+
+    // Exactly threshold spawns the parse worker BEFORE any chunk worker runs.
+    await worker.parseDocument("b".repeat(64));
+    expect(worker.hasActiveWorker).toBe(true);
+    await Bun.sleep(100);
+    expect(worker.hasActiveWorker).toBe(false);
+
+    const smallChunk = await worker.chunkAndEmbedEntity(
+      {
+        entityType: "document",
+        entityId: "doc_inline_chunk",
+        title: "Inline",
+        kind: "article",
+        contentMarkdown: "x".repeat(63),
+      },
+      { embedLocal: false, dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS },
+    );
+    expect(smallChunk.ranAsync).toBe(false);
+    expect(worker.hasActiveWorker).toBe(false);
+
+    const exactThresholdChunk = await worker.chunkAndEmbedEntity(
+      {
+        entityType: "document",
+        entityId: "doc_exact_chunk",
+        title: "Exact",
+        kind: "article",
+        contentMarkdown: "x".repeat(64),
+      },
+      { embedLocal: false, dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS },
+    );
+    expect(exactThresholdChunk.ranAsync).toBe(true);
+    expect(worker.hasActiveWorker).toBe(true);
+    await Bun.sleep(100);
+    expect(worker.hasActiveWorker).toBe(false);
+
+    // Back-to-back calls separated by less than idleTerminateMs must cancel the idle timer.
+    const r1 = await worker.parseDocument("c".repeat(80));
+    await Bun.sleep(20);
+    const r2 = await worker.parseDocument("d".repeat(80));
+    await Bun.sleep(20);
+    expect(r1.plainText).toBe("c".repeat(80));
+    expect(r2.plainText).toBe("d".repeat(80));
+    expect(worker.hasActiveWorker).toBe(true);
+
+    // idleTerminateMs = 0 disables automatic idle termination.
+    const sticky = new LargeDocWorkerService({ thresholdChars: 16, idleTerminateMs: 0 });
+    activeWorkers.push(sticky);
+    await sticky.parseDocument("e".repeat(32));
+    await Bun.sleep(60);
+    expect(sticky.hasActiveWorker).toBe(true);
+
+    // Timeout resets broken worker cleanly and allows a subsequent call to succeed.
+    const flaky = new LargeDocWorkerService({ thresholdChars: 16, taskTimeoutMs: 1 });
+    activeWorkers.push(flaky);
+    let timedOutErr: unknown = null;
+    try {
+      await flaky.parseDocument(`# T\n\n${"word ".repeat(20_000)}`);
+    } catch (err) {
+      timedOutErr = err;
+    }
+    expect(timedOutErr).toBeInstanceOf(Error);
+    expect((timedOutErr as Error).message).toMatch(/timed out/i);
+    expect(flaky.hasActiveWorker).toBe(false);
+  });
+
+  test("falls back safely to main thread when Worker construction fails", async () => {
+    const warnings: string[] = [];
+    const logger = {
+      warn: (_obj: unknown, msg?: string) => {
+        warnings.push(msg ?? "warn");
+      },
+      info: () => undefined,
+      debug: () => undefined,
+      error: () => undefined,
+      trace: () => undefined,
+      fatal: () => undefined,
+      child: () => logger,
+    };
+    const origWorker = globalThis.Worker;
+    globalThis.Worker = function ThrowingWorker() {
+      throw new Error("Worker unavailable in test runtime");
+    } as unknown as typeof Worker;
+    try {
+      const service = new LargeDocWorkerService({
+        thresholdChars: 32,
+        logger: logger as unknown as ConstructorParameters<typeof LargeDocWorkerService>[0] extends infer O ? O extends { logger?: infer L } ? L : never : never,
+      });
+      activeWorkers.push(service);
+      const md = `# Fallback\n\n${"hello world ".repeat(10)}`;
+      const parsed = await service.parseDocument(md);
+      expect(parsed).toEqual(parseDocumentOnce(md));
+      expect(service.hasActiveWorker).toBe(false);
+
+      const chunkRes = await service.chunkAndEmbedEntity(
+        {
+          entityType: "document",
+          entityId: "doc_fallback_chunk",
+          title: "Fallback",
+          kind: "article",
+          contentMarkdown: md,
+        },
+        { embedLocal: true, dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS },
+      );
+      expect(chunkRes.ranAsync).toBe(true);
+      expect(chunkRes.drafts).toEqual(
+        chunkEntityContent({
+          entityType: "document",
+          entityId: "doc_fallback_chunk",
+          title: "Fallback",
+          kind: "article",
+          contentMarkdown: md,
+        }),
+      );
+      expect(chunkRes.localVectors).toHaveLength(chunkRes.drafts.length);
+      expect(warnings.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      globalThis.Worker = origWorker;
+    }
+  });
+
+  test("fails fast without waiting for taskTimeoutMs on onmessageerror and unexpected close", async () => {
+    const origWorker = globalThis.Worker;
+    let mode: "messageerror" | "close" = "messageerror";
+    globalThis.Worker = class FakeWorker extends EventTarget {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      onmessageerror: ((event: MessageEvent) => void) | null = null;
+      postMessage(): void {
+        queueMicrotask(() => {
+          if (mode === "messageerror") {
+            this.onmessageerror?.(new MessageEvent("messageerror"));
+          } else {
+            this.dispatchEvent(new Event("close"));
+          }
+        });
+      }
+      terminate(): void {
+        // noop
+      }
+      unref(): void {
+        // noop
+      }
+    };
+    try {
+      const service = new LargeDocWorkerService({
+        thresholdChars: 16,
+        taskTimeoutMs: 10_000,
+      });
+      activeWorkers.push(service);
+      const t0 = performance.now();
+      let msgErr: unknown = null;
+      try {
+        await service.parseDocument("x".repeat(64));
+      } catch (err) {
+        msgErr = err;
+      }
+      expect(msgErr).toBeInstanceOf(Error);
+      expect((msgErr as Error).message).toMatch(/deserialize|message|clone|worker/i);
+      expect(performance.now() - t0).toBeLessThan(1_000);
+      expect(service.hasActiveWorker).toBe(false);
+
+      mode = "close";
+      const t1 = performance.now();
+      let closeErr: unknown = null;
+      try {
+        await service.parseDocument("y".repeat(64));
+      } catch (err) {
+        closeErr = err;
+      }
+      expect(closeErr).toBeInstanceOf(Error);
+      expect((closeErr as Error).message).toMatch(/closed|exited|worker/i);
+      expect(performance.now() - t1).toBeLessThan(1_000);
+      expect(service.hasActiveWorker).toBe(false);
+    } finally {
+      globalThis.Worker = origWorker;
+    }
+  });
+
+  test("dispose sends graceful shutdown + unref and falls back to terminate if postMessage throws", async () => {
+    const origWorker = globalThis.Worker;
+    let unrefCalls = 0;
+    let terminateCalls = 0;
+    let throwOnShutdown = false;
+    const posted: unknown[] = [];
+
+    globalThis.Worker = class GracefulShutdownWorker extends EventTarget {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      onmessageerror: ((event: MessageEvent) => void) | null = null;
+      postMessage(msg: unknown): void {
+        posted.push(msg);
+        if (typeof msg === "object" && msg !== null && "kind" in msg && msg.kind === "shutdown") {
+          if (throwOnShutdown) throw new Error("port closed");
+          return;
+        }
+        queueMicrotask(() => {
+          const req = msg as { id: number; kind: "parse" };
+          this.onmessage?.(
+            new MessageEvent("message", {
+              data: { id: req.id, kind: "parse", ok: true, result: parseDocumentOnce("ok") },
+            }),
+          );
+        });
+      }
+      unref(): void {
+        unrefCalls += 1;
+      }
+      terminate(): void {
+        terminateCalls += 1;
+      }
+    };
+
+    try {
+      const s1 = new LargeDocWorkerService({ thresholdChars: 4 });
+      activeWorkers.push(s1);
+      await s1.parseDocument("hello world");
+      s1.dispose();
+      expect(unrefCalls).toBe(1);
+      expect(terminateCalls).toBe(0);
+      expect(posted.some((m) => typeof m === "object" && m !== null && "kind" in m && m.kind === "shutdown")).toBe(true);
+
+      throwOnShutdown = true;
+      const s2 = new LargeDocWorkerService({ thresholdChars: 4 });
+      activeWorkers.push(s2);
+      await s2.parseDocument("hello world");
+      s2.dispose();
+      expect(unrefCalls).toBe(2);
+      expect(terminateCalls).toBe(1);
+    } finally {
+      globalThis.Worker = origWorker;
+    }
+  });
+
+  test("C1 double re-check prevents hard-delete resurrection during async embedding and retries on same-ms tag change", async () => {
+    let releaseEmbed!: () => void;
+    let embedEntered!: () => void;
+    const embedStarted = new Promise<void>((resolve) => {
+      embedEntered = resolve;
+    });
+    const embedGate = new Promise<void>((resolve) => {
+      releaseEmbed = resolve;
+    });
+    const delayedEmbedder: EmbeddingProvider = {
+      providerName: "openai",
+      model: "c1-race-mock",
+      embed: (text) => Promise.resolve(computeLocalTextEmbedding(text, 16)),
+      async embedMany(texts) {
+        embedEntered();
+        await embedGate;
+        return texts.map((t) => computeLocalTextEmbedding(t, 16));
+      },
+    };
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-c1-race-",
+      embeddingProvider: delayedEmbedder,
+    });
+    const principal = makeOwnerPrincipal();
+    const doc = await instance.services.document.createDocument(principal, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "C1 Embed Race",
+      contentMarkdown: "raceembedneedle content to embed",
+      tags: ["public"],
+    });
+    // Hydrate Orama bucket so upsertEntityEntriesIfActive is live during the race.
+    await instance.services.oramaIndex.replaceWorkspaceIndex(
+      principal.workspaceId,
+      "openai:c1-race-mock",
+      16,
+      [],
+    );
+
+    await embedStarted;
+    const trashed = await instance.services.document.trashDocument(principal, doc.id);
+    const deletePromise = instance.services.document.hardDeleteDocument(
+      principal,
+      doc.id,
+      trashed.trashGeneration!,
+    );
+    releaseEmbed();
+    await deletePromise;
+    await instance.services.semanticSearch.drainPendingJobs();
+
+    const hitsAfterDelete = await instance.services.oramaIndex.searchChunks({
+      workspaceId: principal.workspaceId,
+      modelKey: "openai:c1-race-mock",
+      dimensions: 16,
+      mode: "keyword",
+      queryText: "raceembedneedle",
+      queryVector: [],
+      authorizedEntityKeys: [`document:${doc.id}`],
+      limit: 5,
+    });
+    expect(hitsAfterDelete).toHaveLength(0);
+    const remainingChunks = await instance.kernel.searchRag.listEntityChunks(principal.workspaceId, {
+      entityType: "document",
+      entityIds: [doc.id],
+    });
+    expect(remainingChunks).toHaveLength(0);
+
+    // Same-millisecond tag mutation while direct indexEntity is suspended in embedding must retry with new tags.
+    let secondEntered!: () => void;
+    let releaseSecond!: () => void;
+    let suspendNextEmbed = false;
+    const tagRaceEmbedder: EmbeddingProvider = {
+      providerName: "openai",
+      model: "c1-tag-race",
+      embed: (text) => Promise.resolve(computeLocalTextEmbedding(text, 16)),
+      async embedMany(texts) {
+        if (suspendNextEmbed) {
+          suspendNextEmbed = false;
+          secondEntered();
+          await new Promise<void>((resolve) => {
+            releaseSecond = resolve;
+          });
+        }
+        return texts.map((t) => computeLocalTextEmbedding(t, 16));
+      },
+    };
+    const tagHarness = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-c1-tag-race-",
+      embeddingProvider: tagRaceEmbedder,
+    });
+    const tagDoc = await tagHarness.instance.services.document.createDocument(principal, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Tag Race",
+      contentMarkdown: "tagraceneedle body",
+      tags: ["open"],
+    });
+    await tagHarness.instance.services.semanticSearch.drainPendingJobs();
+    // Drop cached embeddings so the direct indexEntity enters embedMany cleanly.
+    tagHarness.instance.sqlite.query("DELETE FROM chunk_embeddings").run();
+    await tagHarness.instance.services.oramaIndex.replaceWorkspaceIndex(
+      principal.workspaceId,
+      "openai:c1-tag-race",
+      16,
+      [],
+    );
+    const firstReady = new Promise<void>((resolve) => {
+      secondEntered = resolve;
+    });
+    suspendNextEmbed = true;
+    const directIndexPromise = tagHarness.instance.services.semanticSearch.indexEntity(
+      principal.workspaceId,
+      { entityType: "document", entityId: tagDoc.id },
+    );
+    await firstReady;
+    // Update tag in place keeping exact same updated_at timestamp to force same-ms collision!
+    tagHarness.instance.sqlite
+      .query("DELETE FROM entity_tags WHERE entity_type = 'document' AND entity_id = ?")
+      .run(tagDoc.id);
+    tagHarness.instance.sqlite
+      .query(
+        "INSERT INTO entity_tags (id, workspace_id, space_id, entity_type, entity_id, tag_key, created_at) VALUES (?, ?, ?, 'document', ?, 'secret', ?)",
+      )
+      .run("etg_c1_secret", principal.workspaceId, DEFAULT_SPACE_IDS.research, tagDoc.id, tagDoc.updatedAt);
+    releaseSecond();
+    await directIndexPromise;
+    await tagHarness.instance.services.semanticSearch.drainPendingJobs();
+
+    const oldTagHits = await tagHarness.instance.services.oramaIndex.searchChunks({
+      workspaceId: principal.workspaceId,
+      modelKey: "openai:c1-tag-race",
+      dimensions: 16,
+      mode: "keyword",
+      queryText: "tagraceneedle",
+      queryVector: [],
+      authorizedEntityKeys: [`document:${tagDoc.id}`],
+      tag: "open",
+      limit: 5,
+    });
+    expect(oldTagHits).toHaveLength(0);
+    const newTagHits = await tagHarness.instance.services.oramaIndex.searchChunks({
+      workspaceId: principal.workspaceId,
+      modelKey: "openai:c1-tag-race",
+      dimensions: 16,
+      mode: "keyword",
+      queryText: "tagraceneedle",
+      queryVector: [],
+      authorizedEntityKeys: [`document:${tagDoc.id}`],
+      tag: "secret",
+      limit: 5,
+    });
+    expect(newTagHits).toHaveLength(1);
+  });
+});

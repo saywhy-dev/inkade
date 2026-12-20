@@ -24,6 +24,7 @@ import { IdempotencyService } from "./idempotency-service.ts";
 import { ImportService } from "./import-service.ts";
 import { IngestService } from "./ingest-service.ts";
 import { InboxFeedService } from "./inbox-feed-service.ts";
+import { LargeDocWorkerService } from "./large-doc-worker.ts";
 import { MigrationTargetService } from "./migration-target-service.ts";
 import { createObjectCommands } from "./object/commands.ts";
 import { ObjectService } from "./object/object-service.ts";
@@ -69,12 +70,14 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
   const { kernel, sseHub } = deps;
   const audit = new AuditService(kernel);
   const oramaIndex = new OramaIndexService();
+  const largeDocWorker = new LargeDocWorkerService({ logger: deps.logger });
   const semanticSearch = new SemanticSearchService(kernel, {
     embeddingProvider: deps.embeddingProvider,
     fetchFn: deps.embeddingFetch,
     auditService: audit,
     logger: deps.logger,
     oramaIndex,
+    largeDocWorker,
   });
   const notifyDocumentChanged = (workspaceId: WorkspaceId, documentId: DocumentId): void => {
     semanticSearch.scheduleIndexDocument(workspaceId, documentId);
@@ -133,9 +136,12 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
     wake,
     {
       oramaIndex,
+      removeIndexedDocument: (workspaceId, documentId) =>
+        semanticSearch.removeDocument(workspaceId, documentId),
       deleteAttachmentBlobs: (keys) => attachment.deleteBlobsByStorageKeys(keys),
     },
     (principal, input, ctx) => outline.createNode(principal, input, ctx),
+    largeDocWorker,
   );
   const auditRollback = new AuditRollbackService({
     kernel,
@@ -157,6 +163,7 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
   return {
     audit,
     oramaIndex,
+    largeDocWorker,
     semanticSearch,
     notifyDocumentChanged,
     commandPipeline,
@@ -271,7 +278,7 @@ function createPipelineServices(
   content: ContentServices,
 ) {
   const { kernel, sseHub, logger } = deps;
-  const { audit, commandPipeline, blobProcessors, document, outline, attachment, semanticSearch, threadBinding, notifyDocumentChanged } = core;
+  const { audit, commandPipeline, blobProcessors, document, outline, attachment, semanticSearch, largeDocWorker, threadBinding, notifyDocumentChanged } = core;
   const { task, project, workflowState, entityLink, entityComment, objects, objectTypes } = entities;
   const { aiRewrite, viewQuery, contextPack } = content;
   const principalResolver = deps.principalResolver ?? new PrincipalResolver({ kernel });
@@ -364,6 +371,7 @@ function createPipelineServices(
       objectTypeService: objectTypes,
       threadBindingService: threadBinding,
       blobReader: syncBlobStore,
+      largeDocWorker,
       logger,
       onDocumentChanged: notifyDocumentChanged,
     }),

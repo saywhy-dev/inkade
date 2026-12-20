@@ -101,6 +101,16 @@ async function fetchSearchHits(
   return { status: res.status, elapsedMs, hits: body.hits };
 }
 
+async function checkHealthOk(baseUrl: string): Promise<boolean> {
+  const res = await fetch(`${baseUrl}/api/v1/health`);
+  if (res.status !== 200) {
+    await res.text();
+    return false;
+  }
+  const body = (await res.json()) as { readonly ok?: unknown };
+  return body?.ok === true;
+}
+
 export async function verifySearchFreeze16(dir: string) {
   // Isolate #16 in its own server instance so earlier upload-limit probes' 13k+ chunks do not dominate GC latency.
   const dataDir = join(dir, "isolated-search16-app");
@@ -148,7 +158,7 @@ export async function verifySearchFreeze16(dir: string) {
     await instance.services.semanticSearch.drainPendingJobs();
     // Single warmup pass settles SQLite page cache and post-indexing GC before steady-state P95 sampling.
     await Promise.all([
-      fetch(`${baseUrl}/health`),
+      checkHealthOk(baseUrl),
       fetchSearchHits(baseUrl, "probe16hot"),
       fetchSearchHits(baseUrl, "v".repeat(250)),
     ]);
@@ -167,9 +177,9 @@ export async function verifySearchFreeze16(dir: string) {
       ]);
       for (let h = 0; h < 2; h += 1) {
         const h0 = performance.now();
-        const hRes = await fetch(`${baseUrl}/health`);
+        const ok = await checkHealthOk(baseUrl);
         healthSamples.push(performance.now() - h0);
-        if (hRes.status !== 200) healthOk = false;
+        if (!ok) healthOk = false;
       }
       const [freqRes, nsRes] = await searchBatch;
       freqLatencies.push(freqRes.elapsedMs);

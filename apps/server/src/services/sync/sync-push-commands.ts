@@ -2,6 +2,7 @@ import {
   asDocumentId,
   formatDocumentMarkdownBudgetError,
   InkadeError,
+  mergeMarkdownSafely,
   resolveSyncOpMetadata,
   sha256Hex,
   validateDocumentContentMarkdownBudget,
@@ -28,6 +29,9 @@ import {
 import { handleEntitySyncOp } from "./sync-push-entities.ts";
 import { handleOpenObjectSyncOp } from "./sync-push-open-objects.ts";
 import type {
+  PreparedDailyRedirectMarkdown,
+  PreparedParsedMarkdown,
+  PreparedSyncMergeMarkdown,
   SyncEntityOp,
   SyncOpHandledResult,
   SyncOpenObjectOp,
@@ -92,6 +96,7 @@ export interface SyncMutationCommandPrepared {
   readonly stagedBody: PreparedStagedBody;
   readonly inlineRefs: ReadonlyMap<string, PreparedInlineBlobRefs>;
   readonly preparedOp: SyncMutationOp;
+  readonly parsedMarkdown?: PreparedParsedMarkdown | undefined;
 }
 
 /** Narrow port the command needs from `SyncPushService`; keeps the ledger helpers private. */
@@ -419,6 +424,103 @@ async function resolvePreparedStagedBody(
   return resultBody;
 }
 
+async function prepareDailyRedirectMarkdown(
+  kernel: SyncPushServiceDeps["kernel"],
+  largeDocWorker: NonNullable<SyncPushServiceDeps["largeDocWorker"]>,
+  workspaceId: WorkspaceId,
+  op: Extract<SyncMutationOp, { op: "object.upsert"; entityType: "document" }>,
+  incomingContent: string,
+): Promise<PreparedDailyRedirectMarkdown | undefined> {
+  const dailyDate = op.payload.dailyDate;
+  if (!dailyDate || incomingContent.trim().length === 0) return undefined;
+  const existingDailyId = await kernel.proseTree.findActiveDailyDocumentId(workspaceId, dailyDate);
+  if (!existingDailyId || existingDailyId === op.entityId) return undefined;
+  const canonicalDoc = await kernel.proseTree.getDocumentById(workspaceId, existingDailyId);
+  if (!canonicalDoc || canonicalDoc.kind === "outline") return undefined;
+  if (canonicalDoc.contentMarkdown.includes(incomingContent)) return undefined;
+  const nextArticleContent =
+    canonicalDoc.contentMarkdown.trim().length > 0
+      ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
+      : incomingContent;
+  const parsedNext = await largeDocWorker.parseDocument(nextArticleContent);
+  return {
+    canonicalDocumentId: canonicalDoc.id,
+    baseVersion: canonicalDoc.version,
+    nextArticleContent,
+    parsedNext,
+  };
+}
+
+async function prepareMergeMarkdown(
+  kernel: SyncPushServiceDeps["kernel"],
+  largeDocWorker: NonNullable<SyncPushServiceDeps["largeDocWorker"]>,
+  workspaceId: WorkspaceId,
+  op: Extract<SyncMutationOp, { op: "prose.patch" }>,
+  localMarkdown: string,
+): Promise<PreparedSyncMergeMarkdown | undefined> {
+  const serverDoc = await kernel.proseTree.getDocumentById(workspaceId, op.documentId);
+  if (!serverDoc || serverDoc.trashedAt !== null || serverDoc.kind === "outline") return undefined;
+  if (serverDoc.version === op.baseVersion || serverDoc.version < op.baseVersion) return undefined;
+  const ancestor = await kernel.proseTree.getRevision(serverDoc.id, op.baseVersion);
+  if (!ancestor) return undefined;
+  const baseContentSha256 = op.baseContentSha256.toLowerCase();
+  if (sha256Hex(ancestor.contentMarkdown).toLowerCase() !== baseContentSha256) return undefined;
+  const serverContentSha256 = sha256Hex(serverDoc.contentMarkdown).toLowerCase();
+  const mergeRes = mergeMarkdownSafely(
+    ancestor.contentMarkdown,
+    localMarkdown,
+    serverDoc.contentMarkdown,
+  );
+  const parsedMerged =
+    mergeRes.status === "merged" && mergeRes.mergedMarkdown !== localMarkdown
+      ? await largeDocWorker.parseDocument(mergeRes.mergedMarkdown)
+      : undefined;
+  return {
+    documentId: serverDoc.id,
+    baseVersion: op.baseVersion,
+    baseContentSha256,
+    serverVersion: serverDoc.version,
+    serverContentSha256,
+    mergeRes,
+    parsedMerged,
+  };
+}
+
+async function prepareSyncDocumentMarkdown(
+  kernel: SyncPushServiceDeps["kernel"],
+  workspaceId: WorkspaceId,
+  largeDocWorker: SyncPushServiceDeps["largeDocWorker"],
+  op: SyncMutationOp,
+  stagedBody: PreparedStagedBody,
+): Promise<PreparedParsedMarkdown | undefined> {
+  if (!largeDocWorker) return undefined;
+  const isDocUpsert = op.op === "object.upsert" && op.entityType === "document";
+  const isProsePatch = op.op === "prose.patch";
+  if (!isDocUpsert && !isProsePatch) return undefined;
+  let markdown: string | undefined;
+  if (stagedBody.kind === "resolved") {
+    markdown = stagedBody.markdown;
+  } else if (stagedBody.kind === "none") {
+    markdown = op.op === "object.upsert" ? op.payload.contentMarkdown : op.contentMarkdown;
+  }
+  if (typeof markdown !== "string" || markdown.length === 0) return undefined;
+  const parsed = await largeDocWorker.parseDocument(markdown);
+  const dailyRedirect =
+    op.op === "object.upsert"
+      ? await prepareDailyRedirectMarkdown(kernel, largeDocWorker, workspaceId, op, markdown)
+      : undefined;
+  const mergePreview =
+    op.op === "prose.patch"
+      ? await prepareMergeMarkdown(kernel, largeDocWorker, workspaceId, op, markdown)
+      : undefined;
+  return {
+    markdown,
+    parsed,
+    ...(dailyRedirect !== undefined ? { dailyRedirect } : {}),
+    ...(mergePreview !== undefined ? { mergePreview } : {}),
+  };
+}
+
 export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
   return defineCommand<
     SyncMutationCommandInput,
@@ -489,7 +591,14 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         ...(stagedBody.kind === "resolved" ? { stagedMarkdown: stagedBody.markdown } : {}),
         ...(input.groupContext !== undefined ? { groupContext: input.groupContext } : {}),
       });
-      return { stagedBody, inlineRefs, preparedOp: rewrittenOp };
+      const parsedMarkdown = await prepareSyncDocumentMarkdown(
+        kernel,
+        principal.workspaceId,
+        runtime.deps.largeDocWorker,
+        rewrittenOp,
+        stagedBody,
+      );
+      return { stagedBody, inlineRefs, preparedOp: rewrittenOp, parsedMarkdown };
     },
     commit: async ({ kernel, principal, input, prepared, execCtx }) => {
       // Never trust a preflight miss: a concurrent duplicate may have committed after `prepare`.
@@ -519,6 +628,9 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
             {
               ...runtime.deps,
               preparedInlineRefs: inlineRefs,
+              ...(prepared.parsedMarkdown !== undefined
+                ? { preparedParsedMarkdown: prepared.parsedMarkdown }
+                : {}),
               clientAliasKey: input.aliasKey,
               ...(input.isDailyRedirectSuperseded !== undefined
                 ? { isDailyRedirectSuperseded: input.isDailyRedirectSuperseded }

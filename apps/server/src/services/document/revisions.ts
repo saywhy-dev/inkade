@@ -5,7 +5,9 @@ import {
   type DocumentId,
   type DocumentRecord,
   type DocumentRevision,
+  type ParsedMarkdownDocument,
   type RevisionDiffResult,
+  type RevisionId,
 } from "@inkade/core";
 import type { ListRevisionsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -13,6 +15,7 @@ import type { Principal } from "../../types.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
+  hasScopeAccess,
   isWorkspaceOwnerPrincipal,
   rethrowAsResourceNotFound,
   resolvePrincipalActorKey,
@@ -25,15 +28,58 @@ import { getDocumentOp, resolveUpdatedTrustTier } from "./trust-and-props.ts";
 import { publishDocumentChangeAfterCommit, type DocumentServiceDeps } from "./types.ts";
 import { assertNewInlineTagsAllowed } from "./write-validation.ts";
 
+export interface PreparedRestoreRevision {
+  readonly revisionId: RevisionId;
+  readonly version: number;
+  readonly markdown: string;
+  readonly parsed: ParsedMarkdownDocument;
+}
+
 export interface RestoreRevisionOptions {
   readonly expectedVersion?: number | undefined;
   readonly ctx?: ExecutionContext | undefined;
+  readonly prepared?: PreparedRestoreRevision | undefined;
 }
 
 function isRestoreRevisionOptions(
   value: ExecutionContext | RestoreRevisionOptions,
 ): value is RestoreRevisionOptions {
-  return "expectedVersion" in value || "ctx" in value;
+  return "expectedVersion" in value || "ctx" in value || "prepared" in value;
+}
+
+/**
+ * Lock-free preparation for `restore_revision`: parses target revision Markdown off the write lock
+ * via `LargeDocWorkerService` for non-outline documents.
+ */
+export async function prepareRestoreRevisionOp(
+  deps: Pick<DocumentServiceDeps, "kernel" | "largeDocWorker">,
+  principal: Principal,
+  documentId: DocumentId,
+  targetVersion: number,
+): Promise<PreparedRestoreRevision | undefined> {
+  if (!deps.largeDocWorker) return undefined;
+  const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
+  if (!current || current.trashedAt !== null || current.kind === "outline") return undefined;
+  const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
+  if (
+    !hasScopeAccess(
+      principal.scope,
+      "write",
+      {
+        entityType: "document",
+        spaceId: current.spaceId,
+        tags: current.tags,
+        trustTier: current.trustTier,
+      },
+      allSpaces,
+    )
+  ) {
+    return undefined;
+  }
+  const rev = await deps.kernel.proseTree.getRevision(documentId, targetVersion);
+  if (!rev) return undefined;
+  const parsed = await deps.largeDocWorker.parseDocument(rev.contentMarkdown);
+  return { revisionId: rev.id, version: rev.version, markdown: rev.contentMarkdown, parsed };
 }
 
 function resolveRestoreRevisionArgs(
@@ -115,7 +161,7 @@ export async function restoreRevisionOp(
   targetVersion: number,
   optionsOrCtx?: ExecutionContext | RestoreRevisionOptions,
 ): Promise<DocumentRecord> {
-  const { expectedVersion, ctx } = resolveRestoreRevisionArgs(optionsOrCtx);
+  const { expectedVersion, ctx, prepared } = resolveRestoreRevisionArgs(optionsOrCtx);
   const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
   if (!current) {
     throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
@@ -170,13 +216,23 @@ export async function restoreRevisionOp(
           node.noteMarkdown ?? undefined,
         ])
       : rev.contentMarkdown;
+  const parsedRestored =
+    current.kind !== "outline" &&
+    prepared &&
+    prepared.revisionId === rev.id &&
+    prepared.markdown === rev.contentMarkdown
+      ? prepared.parsed
+      : undefined;
   assertNewInlineTagsAllowed(
     principal,
     current.spaceId,
     current.tags,
     tagSegments,
     allSpaces,
-    { trustTier: targetTrustTier },
+    {
+      trustTier: targetTrustTier,
+      ...(parsedRestored !== undefined ? { parsedInlineTags: parsedRestored.inlineTags } : {}),
+    },
   );
 
   const beforeRev = await deps.kernel.proseTree.getLatestRevision(documentId);
@@ -223,6 +279,7 @@ export async function restoreRevisionOp(
           actorType: principal.actorType,
           actorId: principal.actorId,
           trustTier: targetTrustTier,
+          ...(parsedRestored !== undefined ? { parsedDocument: parsedRestored } : {}),
         },
       );
       if (preparedArticleRefs) {

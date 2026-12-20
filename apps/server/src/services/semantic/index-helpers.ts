@@ -8,6 +8,7 @@ import {
   type ChunkEmbeddingRecord,
   type DocumentKind,
   type DocumentRecord,
+  type EntityChunkDraft,
   type EntityChunkId,
   type EntityChunkRecord,
   type EntityRef,
@@ -17,6 +18,7 @@ import {
 } from "@inkade/core";
 import { averageVectors } from "../../lib/rag.ts";
 import type { ServerLogger } from "../../logger.ts";
+import type { LargeDocWorkerService } from "../large-doc-worker.ts";
 import type { OramaChunkEntry, OramaIndexService } from "../orama-index-service.ts";
 import type { CentroidLruCache } from "./centroid-cache.ts";
 import { embedTextsWithFallback, type LocalEmbeddingProvider } from "./embedding-providers.ts";
@@ -24,6 +26,7 @@ import {
   buildDocumentHydrationPayload,
   buildEntityChunkDrafts,
   loadEntityHydrationPayload,
+  toChunkEntityInput,
   type EntityHydrationPayload,
 } from "./entity-payload.ts";
 import type { EmbeddingProvider, SemanticSearchKernel } from "./types.ts";
@@ -34,6 +37,8 @@ async function resolveMissingChunkEmbeddings(params: {
   readonly target: EntityRef;
   readonly updatedAt: string;
   readonly persistedChunks: readonly EntityChunkRecord[];
+  readonly drafts: readonly EntityChunkDraft[];
+  readonly precomputedLocalVectors: readonly (readonly number[])[] | null;
   readonly embedder: EmbeddingProvider;
   readonly fallbackProvider: LocalEmbeddingProvider;
   readonly preferredModelKey: string;
@@ -49,6 +54,8 @@ async function resolveMissingChunkEmbeddings(params: {
     target,
     updatedAt,
     persistedChunks,
+    drafts,
+    precomputedLocalVectors,
     embedder,
     fallbackProvider,
     preferredModelKey,
@@ -71,12 +78,35 @@ async function resolveMissingChunkEmbeddings(params: {
     return { effectiveModelKey: preferredModelKey, changedEmbeddings: false, embByChunkId };
   }
 
-  const embedded = await embedTextsWithFallback({
-    embedder,
-    fallbackProvider,
-    texts: missingChunks.map((c) => c.contentText),
-    logger,
-  });
+  const canReusePrecomputedLocal =
+    embedder.providerName === "local" &&
+    precomputedLocalVectors !== null &&
+    precomputedLocalVectors.length === drafts.length &&
+    missingChunks.every((chunk) => {
+      const draft = drafts[chunk.chunkIndex];
+      const vec = precomputedLocalVectors[chunk.chunkIndex];
+      return draft !== undefined && draft.contentHash === chunk.contentHash && vec !== undefined && vec.length > 0;
+    });
+
+  let embedded: { readonly vectors: readonly (readonly number[])[]; readonly modelKey: string };
+  if (canReusePrecomputedLocal) {
+    const vectors: (readonly number[])[] = [];
+    for (const chunk of missingChunks) {
+      const vec = precomputedLocalVectors[chunk.chunkIndex];
+      if (!vec || vec.length === 0) {
+        throw new Error(`Missing precomputed local embedding for chunk index ${chunk.chunkIndex}`);
+      }
+      vectors.push(vec);
+    }
+    embedded = { vectors, modelKey: preferredModelKey };
+  } else {
+    embedded = await embedTextsWithFallback({
+      embedder,
+      fallbackProvider,
+      texts: missingChunks.map((c) => c.contentText),
+      logger,
+    });
+  }
   const effectiveModelKey = embedded.modelKey;
 
   const toStore = missingChunks.map((chunk, idx) => {
@@ -121,6 +151,74 @@ async function resolveMissingChunkEmbeddings(params: {
   return { effectiveModelKey, changedEmbeddings: true, embByChunkId };
 }
 
+async function removeEntityFromSearchIndexes(params: {
+  readonly kernel: SemanticSearchKernel;
+  readonly oramaIndex: OramaIndexService;
+  readonly centroidCache: CentroidLruCache;
+  readonly workspaceId: WorkspaceId;
+  readonly target: EntityRef;
+}): Promise<void> {
+  const { kernel, oramaIndex, centroidCache, workspaceId, target } = params;
+  await kernel.searchRag.deleteEntityChunks(workspaceId, target);
+  await oramaIndex.removeEntity(workspaceId, target);
+  if (target.entityType === "document") {
+    centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
+  }
+}
+
+const MAX_INDEX_STALE_RETRIES = 2;
+
+function haveSameTagSet(left: readonly string[], right: readonly string[]): boolean {
+  const leftSet = new Set(left);
+  const rightSet = new Set(right);
+  if (leftSet.size !== rightSet.size) return false;
+  for (const tag of leftSet) {
+    if (!rightSet.has(tag)) return false;
+  }
+  return true;
+}
+
+function hasSameIndexedMetadata(
+  before: EntityHydrationPayload,
+  after: EntityHydrationPayload,
+): boolean {
+  return (
+    before.updatedAt === after.updatedAt &&
+    before.spaceId === after.spaceId &&
+    before.trustTier === after.trustTier &&
+    haveSameTagSet(before.tags, after.tags)
+  );
+}
+
+type FreshEntityGuardResult =
+  | { readonly action: "proceed" }
+  | { readonly action: "retry"; readonly payload: EntityHydrationPayload }
+  | { readonly action: "aborted" };
+
+async function recheckEntityFreshness(params: {
+  readonly kernel: SemanticSearchKernel;
+  readonly oramaIndex: OramaIndexService;
+  readonly centroidCache: CentroidLruCache;
+  readonly workspaceId: WorkspaceId;
+  readonly target: EntityRef;
+  readonly expected: EntityHydrationPayload;
+  readonly canRetry: boolean;
+}): Promise<FreshEntityGuardResult> {
+  const fresh = await loadEntityHydrationPayload(params.kernel, params.workspaceId, params.target);
+  if (!fresh || fresh.trashedAt !== null) {
+    await removeEntityFromSearchIndexes(params);
+    return { action: "aborted" };
+  }
+  if (hasSameIndexedMetadata(params.expected, fresh)) {
+    return { action: "proceed" };
+  }
+  if (params.canRetry) {
+    return { action: "retry", payload: fresh };
+  }
+  await removeEntityFromSearchIndexes(params);
+  return { action: "aborted" };
+}
+
 async function indexEntityPayload(params: {
   readonly kernel: SemanticSearchKernel;
   readonly oramaIndex: OramaIndexService;
@@ -129,6 +227,7 @@ async function indexEntityPayload(params: {
   readonly fallbackProvider: LocalEmbeddingProvider;
   readonly workspaceId: WorkspaceId;
   readonly payload: EntityHydrationPayload;
+  readonly largeDocWorker?: LargeDocWorkerService | undefined;
   readonly logger?: ServerLogger | undefined;
 }): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
   const {
@@ -138,84 +237,137 @@ async function indexEntityPayload(params: {
     embedder,
     fallbackProvider,
     workspaceId,
-    payload,
+    largeDocWorker,
     logger,
   } = params;
-  const { target, spaceId } = payload;
-
-  if (payload.trashedAt !== null) {
-    await kernel.searchRag.deleteEntityChunks(workspaceId, target);
-    await oramaIndex.removeEntity(workspaceId, target);
-    if (target.entityType === "document") {
-      centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
-    }
-    return { skipped: true, chunksCount: 0 };
-  }
-
+  const { target } = params.payload;
   const preferredModelKey = buildEmbeddingModelKey(embedder.providerName, embedder.model);
-  const drafts = buildEntityChunkDrafts(payload);
-  const persistedChunks = await kernel.searchRag.replaceEntityChunks(
-    workspaceId,
-    spaceId,
-    target,
-    drafts,
-    { trashedAt: null },
-  );
+  let currentPayload = params.payload;
 
-  const { effectiveModelKey, changedEmbeddings, embByChunkId } =
-    await resolveMissingChunkEmbeddings({
-      kernel,
+  for (let attempt = 0; attempt <= MAX_INDEX_STALE_RETRIES; attempt += 1) {
+    if (currentPayload.trashedAt !== null) {
+      await removeEntityFromSearchIndexes({ kernel, oramaIndex, centroidCache, workspaceId, target });
+      return { skipped: true, chunksCount: 0 };
+    }
+
+    let drafts: readonly EntityChunkDraft[];
+    let precomputedLocalVectors: readonly (readonly number[])[] | null = null;
+    let ranAsync = false;
+    if (largeDocWorker) {
+      const workerResult = await largeDocWorker.chunkAndEmbedEntity(toChunkEntityInput(currentPayload), {
+        embedLocal: embedder.providerName === "local",
+        dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+      });
+      drafts = workerResult.drafts;
+      precomputedLocalVectors = workerResult.localVectors;
+      ranAsync = workerResult.ranAsync;
+    } else {
+      drafts = buildEntityChunkDrafts(currentPayload);
+    }
+
+    const canRetry = attempt < MAX_INDEX_STALE_RETRIES;
+    // C1 stale-write guard #1: after yielding across an async worker call, verify freshness
+    // (including tags/spaceId/trustTier) before persisting chunks into SQLite.
+    if (ranAsync) {
+      const guard = await recheckEntityFreshness({
+        kernel,
+        oramaIndex,
+        centroidCache,
+        workspaceId,
+        target,
+        expected: currentPayload,
+        canRetry,
+      });
+      if (guard.action === "aborted") return { skipped: true, chunksCount: 0 };
+      if (guard.action === "retry") {
+        currentPayload = guard.payload;
+        continue;
+      }
+    }
+
+    const persistedChunks = await kernel.searchRag.replaceEntityChunks(
       workspaceId,
+      currentPayload.spaceId,
       target,
-      updatedAt: payload.updatedAt,
-      persistedChunks,
-      embedder,
-      fallbackProvider,
-      preferredModelKey,
-      logger,
-    });
-
-  const oramaEntries: OramaChunkEntry[] = [];
-  for (const chunk of persistedChunks) {
-    const emb = embByChunkId.get(chunk.id);
-    if (!emb || emb.vector.length === 0) continue;
-    oramaEntries.push({
-      chunk,
-      title: payload.title,
-      projectId: payload.projectId ?? null,
-      kind: payload.kind ?? null,
-      tags: payload.tags,
-      vector: emb.vector,
-    });
-  }
-
-  const dimensions = oramaEntries[0]?.vector.length ?? DEFAULT_LOCAL_EMBEDDING_DIMENSIONS;
-  if (oramaEntries.length > 0) {
-    await oramaIndex.upsertEntityEntries(
-      workspaceId,
-      effectiveModelKey,
-      dimensions,
-      target,
-      oramaEntries,
+      drafts,
+      { trashedAt: null },
     );
-    if (target.entityType === "document") {
-      const centroid = averageVectors(oramaEntries.map((entry) => entry.vector));
-      centroidCache.updateEntry(workspaceId, effectiveModelKey, asDocumentId(target.entityId), {
-        updatedAt: payload.updatedAt,
-        vector: centroid.length > 0 ? centroid : null,
+
+    const { effectiveModelKey, changedEmbeddings, embByChunkId } =
+      await resolveMissingChunkEmbeddings({
+        kernel,
+        workspaceId,
+        target,
+        updatedAt: currentPayload.updatedAt,
+        persistedChunks,
+        drafts,
+        precomputedLocalVectors,
+        embedder,
+        fallbackProvider,
+        preferredModelKey,
+        logger,
+      });
+
+    // C1 stale-write guard #2: re-check after embedding resolution (covers remote HTTP waits and
+    // reused-embedding paths) so hard deletes never resurrect and same-ms scope/tag edits retry.
+    const postEmbedGuard = await recheckEntityFreshness({
+      kernel,
+      oramaIndex,
+      centroidCache,
+      workspaceId,
+      target,
+      expected: currentPayload,
+      canRetry,
+    });
+    if (postEmbedGuard.action === "aborted") return { skipped: true, chunksCount: 0 };
+    if (postEmbedGuard.action === "retry") {
+      currentPayload = postEmbedGuard.payload;
+      continue;
+    }
+
+    const oramaEntries: OramaChunkEntry[] = [];
+    for (const chunk of persistedChunks) {
+      const emb = embByChunkId.get(chunk.id);
+      if (!emb || emb.vector.length === 0) continue;
+      oramaEntries.push({
+        chunk,
+        title: currentPayload.title,
+        projectId: currentPayload.projectId ?? null,
+        kind: currentPayload.kind ?? null,
+        tags: currentPayload.tags,
+        vector: emb.vector,
       });
     }
-  } else {
-    await oramaIndex.removeEntity(workspaceId, target);
-    if (target.entityType === "document") {
-      centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
-    }
-  }
 
-  return {
-    skipped: !changedEmbeddings && persistedChunks.length > 0,
-    chunksCount: persistedChunks.length,
-  };
+    const dimensions = oramaEntries[0]?.vector.length ?? DEFAULT_LOCAL_EMBEDDING_DIMENSIONS;
+    if (oramaEntries.length > 0) {
+      await oramaIndex.upsertEntityEntriesIfActive(
+        workspaceId,
+        effectiveModelKey,
+        dimensions,
+        target,
+        oramaEntries,
+      );
+      if (target.entityType === "document") {
+        const centroid = averageVectors(oramaEntries.map((entry) => entry.vector));
+        centroidCache.updateEntry(workspaceId, effectiveModelKey, asDocumentId(target.entityId), {
+          updatedAt: currentPayload.updatedAt,
+          vector: centroid.length > 0 ? centroid : null,
+        });
+      }
+    } else {
+      await oramaIndex.removeEntity(workspaceId, target);
+      if (target.entityType === "document") {
+        centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
+      }
+    }
+
+    return {
+      skipped: !changedEmbeddings && persistedChunks.length > 0,
+      chunksCount: persistedChunks.length,
+    };
+  }
+  return { skipped: true, chunksCount: 0 };
 }
 
 export async function indexSingleDocument(params: {
@@ -226,6 +378,7 @@ export async function indexSingleDocument(params: {
   readonly fallbackProvider: LocalEmbeddingProvider;
   readonly doc: DocumentRecord;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
+  readonly largeDocWorker?: LargeDocWorkerService | undefined;
   readonly logger?: ServerLogger | undefined;
 }): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
   const payload = await buildDocumentHydrationPayload(params.kernel, params.doc, params.outlineNodes);
@@ -244,16 +397,13 @@ export async function loadAndIndexSingleEntity(params: {
   readonly fallbackProvider: LocalEmbeddingProvider;
   readonly workspaceId: WorkspaceId;
   readonly target: EntityRef;
+  readonly largeDocWorker?: LargeDocWorkerService | undefined;
   readonly logger?: ServerLogger | undefined;
 }): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
   const { kernel, oramaIndex, centroidCache, workspaceId, target } = params;
   const payload = await loadEntityHydrationPayload(kernel, workspaceId, target);
   if (!payload) {
-    await kernel.searchRag.deleteEntityChunks(workspaceId, target);
-    await oramaIndex.removeEntity(workspaceId, target);
-    if (target.entityType === "document") {
-      centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
-    }
+    await removeEntityFromSearchIndexes({ kernel, oramaIndex, centroidCache, workspaceId, target });
     return { skipped: true, chunksCount: 0 };
   }
   return indexEntityPayload({ ...params, payload });

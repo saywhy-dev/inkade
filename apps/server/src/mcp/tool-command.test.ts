@@ -18,7 +18,12 @@ import {
   registerAutoCleanup,
 } from "../test/harness.ts";
 import { createAdeWakeHandlers, createPollWakeEventsSplitHandler, type PreparedMcpPollWakeEvents } from "./handlers/ade-wake.ts";
-import { createClipUrlSplitHandler, type PreparedMcpClipUrl } from "./handlers/docs-packs.ts";
+import {
+  createClipUrlSplitHandler,
+  createUpsertDocumentSplitHandler,
+  type PreparedMcpClipUrl,
+  type PreparedMcpUpsertDocument,
+} from "./handlers/docs-packs.ts";
 import {
   createMcpToolCommand,
   resolveMcpToolWritePlan,
@@ -32,8 +37,8 @@ const NON_SYNC_WRITING_TOOLS: readonly InkadeMcpToolName[] = [
   "poll_wake_events",
 ];
 
-/** Handlers that await network I/O (SSRF fetch, long poll) and must stay out of `kernel.withTx`. */
-const LOCK_FREE_TOOLS: readonly InkadeMcpToolName[] = ["clip_url", "poll_wake_events"];
+/** Handlers that await network I/O or off-thread large-doc parsing and must stay out of `kernel.withTx`. */
+const LOCK_FREE_TOOLS: readonly InkadeMcpToolName[] = ["clip_url", "poll_wake_events", "upsert_document"];
 
 /** Read-only subactions of multi-action tools: audited as writes, executed as reads. */
 const READ_ONLY_SUBACTIONS: readonly {
@@ -560,5 +565,53 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
     expect(entityChanged).toHaveLength(1);
     expect(entityChanged[0]?.inTx).toBe(false);
     expect(pokes[0]?.inTx).toBe(false);
+  });
+
+  test("MCP upsert_document prepares large Markdown outside tx and commits doc + audit atomically", async () => {
+    const harness = await createTestApp({ prefix: "inkade-mcp-upsert-split-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const parseSpy = spyOn(services.largeDocWorker, "parseDocument");
+    const split = createUpsertDocumentSplitHandler({ services, kernel, activeToolsets: [] });
+    const args: InkadeToolArgsMap["upsert_document"] = {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "MCP Lock-Free Upsert",
+      contentMarkdown: "# Heading\n\nBody text #alpha",
+      tags: ["alpha"],
+      returnContent: false,
+      pinned: false,
+      syncBacklinks: false,
+    };
+    try {
+      const okSink: AuditSink = {};
+      const result = await services.commandPipeline.run(
+        createMcpToolCommand<InkadeToolArgsMap["upsert_document"], PreparedMcpUpsertDocument>({
+          toolName: "upsert_document",
+          plan: resolveMcpToolWritePlan("upsert_document", args, baseMutating("upsert_document")),
+          auditTarget: { spaceId: DEFAULT_SPACE_IDS.research, documentId: null, artifactId: null },
+          invoke: () => Promise.reject(new Error("invoke must not run")),
+          split: {
+            prepare: (input, ctx) => {
+              expect(kernel.tx.isInTransaction()).toBe(false);
+              return split.prepare(owner, input, ctx);
+            },
+            commit: (input, prepared, ctx) => {
+              expect(kernel.tx.isInTransaction()).toBe(true);
+              return split.commit(owner, input, prepared, ctx);
+            },
+          },
+        }),
+        owner,
+        args,
+        createExecutionContext({ transport: "mcp", commandTransport: "mcp", auditSink: okSink }),
+        { action: "upsert_document" },
+      );
+      expect(parseSpy).toHaveBeenCalledTimes(1);
+      expect(result.action).toBe("created");
+      expect(okSink.recorded).toBe(true);
+    } finally {
+      parseSpy.mockRestore();
+    }
   });
 });

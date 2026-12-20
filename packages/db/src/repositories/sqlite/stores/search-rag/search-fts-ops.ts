@@ -29,6 +29,7 @@ import type { SearchFtsOptions, SearchFtsPageResult, UpsertSearchIndexFtsInput }
 
 const SNIPPET_LEADING_CONTEXT_CHARS = 80;
 const SNIPPET_WINDOW_CHARS = 220;
+const SNIPPET_HEAD_FAST_CHARS = 65_536;
 const MAX_HIGHLIGHT_MARKS = 8;
 
 interface RawSearchFtsRow {
@@ -106,13 +107,34 @@ function loadBoundedSnippetsForRows(
   const terms = extractFtsSearchTerms(rawQuery);
   const hitPosExpr =
     terms.length > 0
-      ? `COALESCE(${terms.map(() => "NULLIF(instr(lower(body), ?), 0)").join(", ")}, 0)`
+      ? `COALESCE(${terms.map(() => "NULLIF(instr(lower_text, ?), 0)").join(", ")}, 0)`
       : "0";
-  const stmt = ctx.sqlite.prepare<RawSnippetWindowRow, Array<string | number>>(
-    `WITH target AS (SELECT body FROM search_fts WHERE rowid = ?),
+  const headStmt = ctx.sqlite.prepare<RawSnippetWindowRow, Array<string | number>>(
+    `WITH target AS (
+       SELECT
+         length(body) AS body_len,
+         substr(body, 1, ${SNIPPET_HEAD_FAST_CHARS}) AS head_text
+       FROM search_fts WHERE rowid = ?
+     ),
+     lowered AS (
+       SELECT body_len, head_text, lower(head_text) AS lower_text FROM target
+     ),
      located AS (
-       SELECT length(body) AS body_len, ${hitPosExpr} AS hit_pos, body
-       FROM target
+       SELECT body_len, ${hitPosExpr} AS hit_pos, head_text FROM lowered
+     )
+     SELECT
+       body_len,
+       hit_pos,
+       substr(head_text, CASE WHEN hit_pos > ${SNIPPET_LEADING_CONTEXT_CHARS} THEN hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS} ELSE 1 END, ${SNIPPET_WINDOW_CHARS}) AS window_text
+     FROM located`,
+  );
+  const fullStmt = ctx.sqlite.prepare<RawSnippetWindowRow, Array<string | number>>(
+    `WITH target AS (SELECT body FROM search_fts WHERE rowid = ?),
+     lowered AS (
+       SELECT length(body) AS body_len, body, lower(body) AS lower_text FROM target
+     ),
+     located AS (
+       SELECT body_len, ${hitPosExpr} AS hit_pos, body FROM lowered
      )
      SELECT
        body_len,
@@ -123,7 +145,18 @@ function loadBoundedSnippetsForRows(
 
   try {
     for (const row of rows) {
-      const win = stmt.get(row.fts_rowid, ...terms);
+      let win = headStmt.get(row.fts_rowid, ...terms);
+      if (win && win.body_len > SNIPPET_HEAD_FAST_CHARS && terms.length > 0) {
+        const headStartPos =
+          win.hit_pos > SNIPPET_LEADING_CONTEXT_CHARS
+            ? win.hit_pos - SNIPPET_LEADING_CONTEXT_CHARS
+            : 1;
+        const crossesHeadBoundary =
+          win.hit_pos > 0 && headStartPos - 1 + SNIPPET_WINDOW_CHARS > SNIPPET_HEAD_FAST_CHARS;
+        if (win.hit_pos === 0 || crossesHeadBoundary) {
+          win = fullStmt.get(row.fts_rowid, ...terms);
+        }
+      }
       if (!win || !win.window_text) {
         snippets.set(row.fts_rowid, "");
         continue;
@@ -143,7 +176,8 @@ function loadBoundedSnippetsForRows(
       snippets.set(row.fts_rowid, `${prefix}${highlighted}${suffix}`);
     }
   } finally {
-    stmt.finalize();
+    headStmt.finalize();
+    fullStmt.finalize();
   }
   return snippets;
 }

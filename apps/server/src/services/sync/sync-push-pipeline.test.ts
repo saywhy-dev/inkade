@@ -1978,4 +1978,135 @@ describe("SyncPushService staged-body preparation (D0)", () => {
       code: "VALIDATION_ERROR",
     });
   });
+
+  test("lock-free prepare offloads daily redirect combined body and 3-way prose merge parsing outside tx", async () => {
+    const harness = await createTestApp({
+      prefix: "inkade-sync-push-offload-",
+      inMemory: true,
+    });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const calls: Array<{ readonly len: number; readonly inTx: boolean }> = [];
+    const origParse = services.largeDocWorker.parseDocument.bind(services.largeDocWorker);
+    services.largeDocWorker.parseDocument = async (markdown) => {
+      calls.push({ len: markdown.length, inTx: kernel.tx.isInTransaction() });
+      return origParse(markdown);
+    };
+    try {
+      // 1) Non-daily upsert calls parseDocument exactly once outside tx.
+      const normalId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+      const normalRes = await services.syncPush.push(
+        owner,
+        request("cli_offload_1", [
+          envelope("cli_offload_1", `doc:${normalId}`, {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: normalId,
+            payload: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              title: "Normal Offload",
+              contentMarkdown: "# Normal\n\nBody text",
+              tags: [],
+              pinned: false,
+            },
+          }),
+        ]),
+      );
+      expect(normalRes.results[0]?.status).toBe("applied");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.inTx).toBe(false);
+
+      // 2) Daily redirect on an article calls parseDocument outside tx for incoming + combined body.
+      const dailyCanonical = await services.document.createDocument(owner, {
+        spaceId: DEFAULT_SPACE_IDS.daily,
+        kind: "article",
+        title: "2026-09-14",
+        dailyDate: "2026-09-14",
+        contentMarkdown: "Canonical daily intro",
+      });
+      calls.length = 0;
+      const redirectId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+      const redirectRes = await services.syncPush.push(
+        owner,
+        request("cli_offload_2", [
+          envelope("cli_offload_2", `doc:${redirectId}`, {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: redirectId,
+            payload: {
+              spaceId: DEFAULT_SPACE_IDS.daily,
+              kind: "article",
+              title: "2026-09-14",
+              dailyDate: "2026-09-14",
+              contentMarkdown: "Offline redirect note",
+              tags: [],
+              pinned: false,
+            },
+          }),
+        ]),
+      );
+      expect(redirectRes.results[0]?.status).toBe("redirected");
+      expect(redirectRes.results[0]?.canonicalEntityId).toBe(dailyCanonical.id);
+      expect(calls).toHaveLength(2);
+      expect(calls.every((c) => !c.inTx)).toBe(true);
+
+      // 3) 3-way prose.patch merge parses both local and merged Markdown outside tx.
+      const baseMd = "# Title\n\n## A\nalpha v1\n\n## B\nbeta v1\n";
+      const serverMd = "# Title\n\n## A\nalpha v2 server\n\n## B\nbeta v1\n";
+      const localMd = "# Title\n\n## A\nalpha v1\n\n## B\nbeta v2 local\n";
+      const doc = await services.document.createDocument(owner, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Merge Offload",
+        contentMarkdown: baseMd,
+      });
+      await services.document.updateDocument(owner, doc.id, {
+        contentMarkdown: serverMd,
+      });
+      calls.length = 0;
+      const mergeRes = await services.syncPush.push(
+        owner,
+        request("cli_offload_3", [
+          envelope("cli_offload_3", `doc:${doc.id}`, {
+            op: "prose.patch",
+            documentId: doc.id,
+            baseVersion: doc.version,
+            baseContentSha256: sha256Hex(baseMd),
+            contentMarkdown: localMd,
+            contentSha256: sha256Hex(localMd),
+            referencedAttachmentIds: [],
+          }),
+        ]),
+      );
+      expect(mergeRes.results[0]?.status).toBe("merged");
+      expect(calls).toHaveLength(2);
+      expect(calls.every((c) => !c.inTx)).toBe(true);
+      const saved = await services.document.getDocument(owner, doc.id);
+      expect(saved.contentMarkdown).toContain("alpha v2 server");
+      expect(saved.contentMarkdown).toContain("beta v2 local");
+
+      // 4) Conflicting 3-way prose.patch skips mergedMarkdown re-parse (only 1 parseDocument call).
+      calls.length = 0;
+      const conflictLocalMd = "# Title\n\n## A\nalpha v2 conflicting local\n\n## B\nbeta v1\n";
+      const conflictRes = await services.syncPush.push(
+        owner,
+        request("cli_offload_4", [
+          envelope("cli_offload_4", `doc:${doc.id}`, {
+            op: "prose.patch",
+            documentId: doc.id,
+            baseVersion: doc.version,
+            baseContentSha256: sha256Hex(baseMd),
+            contentMarkdown: conflictLocalMd,
+            contentSha256: sha256Hex(conflictLocalMd),
+            referencedAttachmentIds: [],
+          }),
+        ]),
+      );
+      expect(conflictRes.results[0]?.status).toBe("conflict");
+      expect(calls).toHaveLength(1);
+    } finally {
+      services.largeDocWorker.parseDocument = origParse;
+    }
+  });
 });

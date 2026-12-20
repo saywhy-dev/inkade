@@ -33,6 +33,7 @@ import type { IdempotencyService } from "./idempotency-service.ts";
 import type { ImportService } from "./import-service.ts";
 import type { IngestService, IngestServiceTransport } from "./ingest-service.ts";
 import type { InboxFeedService } from "./inbox-feed-service.ts";
+import type { LargeDocWorkerService } from "./large-doc-worker.ts";
 import type { MigrationTargetService } from "./migration-target-service.ts";
 import type { ObjectService } from "./object/object-service.ts";
 import type { ObjectCommands } from "./object/commands.ts";
@@ -113,6 +114,7 @@ export interface InkadeServices {
   readonly clipper: ClipperService;
   readonly semanticSearch: SemanticSearchService;
   readonly oramaIndex: OramaIndexService;
+  readonly largeDocWorker: LargeDocWorkerService;
   readonly aiRewrite: AiRewriteService;
   readonly ask: AskService;
   readonly contextPack: ContextPackService;

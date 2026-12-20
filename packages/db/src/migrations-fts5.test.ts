@@ -468,6 +468,69 @@ describe("V2 Single-Baseline Schema, CJK FTS5, & Entity Scope Pushdown", () => {
     }
   });
 
+  test("FTS snippet fast head window falls back cleanly across 65,536 boundary and preserves true trailing ellipsis", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-fts-boundary-"));
+    try {
+      const bundle = createSqliteDatabase(join(dir, "boundary.db"), { useInlineMigrations: true });
+      const { sqlite, db } = bundle;
+      const { createInkadeDbKernel } = await import("./repositories/sqlite/index.ts");
+      const kernel = createInkadeDbKernel(sqlite, db);
+      const wsId = asWorkspaceId("ws_fts_bound");
+      const spcId = asSpaceId("spc_fts_bound");
+      const now = "2026-12-20T00:00:00.000Z";
+
+      sqlite.exec(`
+        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
+          VALUES ('${wsId}', 'ws-fts-bound', 'FTS Bound WS', 'usr_1', '${now}', '${now}');
+        INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
+          VALUES ('${spcId}', '${wsId}', 'spc-fts-bound', 'Space Bound', 0, '${now}', '${now}');
+        INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+          VALUES ('${wsId}', 'document', 'Document', 'Documents', '${now}', '${now}');
+        INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+          VALUES ('doc_bound', 'document', '${wsId}', '${spcId}', 'Boundary 64K', 'user', 'owner_authored', '${now}', '${now}');
+        INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+          VALUES ('doc_bound', '${wsId}', '${spcId}', 'article', 'Boundary 64K', 'boundary-64k', 'user', 'owner_authored', '${now}', '${now}');
+      `);
+
+      const headToken = "earlyheadneedle";
+      const boundaryToken = "edge64ktoken";
+      const pastBoundaryMarker = "AFTER64KTAIL";
+      const headPad = "a".repeat(120);
+      const midPad = "b".repeat(65_500 - headPad.length - headToken.length - 3);
+      const tailPad = "c".repeat(10_000);
+      const body = `${headPad} ${headToken} ${midPad} ${boundaryToken} ${pastBoundaryMarker} ${tailPad}`;
+
+      upsertSearchIndexAndFtsSync(sqlite, {
+        entityKey: "doc:doc_bound",
+        workspaceId: wsId,
+        entityType: "document",
+        entitySubtype: "article",
+        entityId: "doc_bound",
+        scopeRootId: "doc_bound",
+        spaceId: spcId,
+        trustTier: "owner_authored",
+        updatedAt: now,
+        title: "Boundary 64K",
+        body,
+      });
+
+      const edgeHits = await kernel.searchRag.searchFts(wsId, boundaryToken, { limit: 5 });
+      expect(edgeHits).toHaveLength(1);
+      expect(edgeHits[0]!.snippet).toContain(boundaryToken);
+      expect(edgeHits[0]!.snippet).toContain(pastBoundaryMarker);
+      expect(edgeHits[0]!.snippet.startsWith("…")).toBe(true);
+      expect(edgeHits[0]!.snippet.endsWith("…")).toBe(true);
+
+      const earlyHits = await kernel.searchRag.searchFts(wsId, headToken, { limit: 5 });
+      expect(earlyHits).toHaveLength(1);
+      expect(earlyHits[0]!.snippet).toContain(headToken);
+      expect(earlyHits[0]!.snippet.endsWith("…")).toBe(true);
+      bundle.sqlite.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("deleteWorkspace clears search_fts, search_fts_rowid_map, and search_index via workspace_id index without full-table FTS scans", async () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-fts-ws-del-"));
     try {

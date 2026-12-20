@@ -1,10 +1,12 @@
 import {
   buildCompactDiffPreview,
   InkadeError,
+  parseDocumentOnceCached,
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentRecord,
   type DocumentRevision,
+  type ParsedMarkdownDocument,
   type Space,
   type UpdateDocumentInput,
 } from "@inkade/core";
@@ -36,6 +38,7 @@ function validateDocumentUpdateScopes(
   current: DocumentRecord,
   input: UpdateDocumentInput,
   allSpaces: readonly Space[],
+  parsedInlineTags?: readonly string[],
 ): void {
   if (current.trashedAt !== null) {
     throw new InkadeError(
@@ -118,7 +121,7 @@ function validateDocumentUpdateScopes(
         current.tags,
         input.contentMarkdown,
         allSpaces,
-        { trustTier: current.trustTier },
+        { trustTier: current.trustTier, parsedInlineTags },
       );
     }
   } catch (err) {
@@ -191,19 +194,25 @@ export async function updateDocumentOp(
   documentId: DocumentId,
   input: UpdateDocumentInput,
   ctx?: ExecutionContext,
+  parsedDocument?: ParsedMarkdownDocument,
 ): Promise<DocumentRecord> {
   const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
   if (!current) {
     throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
   }
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
-  validateDocumentUpdateScopes(principal, current, input, allSpaces);
+  const parsedNext =
+    input.contentMarkdown !== undefined
+      ? (parsedDocument ?? parseDocumentOnceCached(input.contentMarkdown))
+      : undefined;
+  validateDocumentUpdateScopes(principal, current, input, allSpaces, parsedNext?.inlineTags);
 
   const shouldValidateTags = input.tags !== undefined || input.contentMarkdown !== undefined;
   const effectiveTags = shouldValidateTags
     ? resolveEffectiveDocumentTags(
         input.tags ?? current.tags,
         input.contentMarkdown ?? current.contentMarkdown,
+        parsedNext?.inlineTags,
       )
     : undefined;
   assertDocumentFinalStateLimits({
@@ -266,6 +275,7 @@ export async function updateDocumentOp(
         trustTier: nextTrustTier,
         batchId: batchCtx?.batchId,
         executionMode: batchCtx?.executionMode,
+        ...(parsedNext !== undefined ? { parsedDocument: parsedNext } : {}),
       },
     );
     await reconcileInlineBlobRefsInTx(deps.kernel, {

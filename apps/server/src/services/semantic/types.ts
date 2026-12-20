@@ -13,6 +13,7 @@ import type { InkadeDbKernel, WorkspaceAuthStore } from "@inkade/db";
 import type { DnsResolver, FetchFn, SafeFetchTransport } from "../../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../../logger.ts";
 import type { AuditService } from "../audit-service.ts";
+import type { LargeDocWorkerService } from "../large-doc-worker.ts";
 import type { OramaIndexService } from "../orama-index-service.ts";
 
 export interface EmbeddingProvider {
@@ -52,6 +53,7 @@ export interface SemanticSearchServiceOptions {
   readonly auditService?: AuditService | undefined;
   readonly logger?: ServerLogger | undefined;
   readonly oramaIndex?: OramaIndexService | undefined;
+  readonly largeDocWorker?: LargeDocWorkerService | undefined;
 }
 
 export interface ChunkSearchHit {

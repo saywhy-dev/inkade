@@ -8,6 +8,7 @@ import {
   validatePropertiesAgainstSchema,
   type ContentTrustTier,
   type DocumentKind,
+  type ParsedMarkdownDocument,
   type Space,
   type SpaceId,
   type WorkspaceId,
@@ -25,11 +26,14 @@ import {
 export function resolveEffectiveDocumentTags(
   explicitTags: readonly string[] | undefined,
   contentMarkdown: string | undefined,
+  parsedInlineTags?: readonly string[],
 ): string[] {
+  const inlineTags =
+    parsedInlineTags ?? parseDocumentOnceCached(contentMarkdown ?? "").inlineTags;
   return [
     ...new Set([
       ...(explicitTags ?? []),
-      ...parseDocumentOnceCached(contentMarkdown ?? "").inlineTags,
+      ...inlineTags,
     ]),
   ];
 }
@@ -38,6 +42,8 @@ export function resolveEffectiveDocumentTags(
 export interface InlineTagWriteScopeOptions {
   readonly trustTier?: ContentTrustTier | undefined;
   readonly requiredAction?: "write" | "append" | undefined;
+  /** Pre-extracted inline tags from `parseDocumentOnce` for single-string document writes. */
+  readonly parsedInlineTags?: readonly string[] | undefined;
 }
 
 function joinInlineTagSegments(
@@ -63,11 +69,16 @@ export function assertNewInlineTagsAllowed(
   options: InlineTagWriteScopeOptions = {},
 ): void {
   if (principal.scope.tagAllowlist === undefined) return;
-  const markdown = joinInlineTagSegments(nextMarkdown);
-  const inlineTags = new Set([
-    ...extractInlineTags(markdown),
-    ...parseDocumentOnceCached(markdown).inlineTags,
-  ]);
+  const inlineTags =
+    typeof nextMarkdown === "string" && options.parsedInlineTags !== undefined
+      ? new Set([...extractInlineTags(nextMarkdown), ...options.parsedInlineTags])
+      : (() => {
+          const markdown = joinInlineTagSegments(nextMarkdown);
+          return new Set([
+            ...extractInlineTags(markdown),
+            ...parseDocumentOnceCached(markdown).inlineTags,
+          ]);
+        })();
   const existing = new Set(existingTags);
   for (const tag of inlineTags) {
     if (existing.has(tag)) continue;
@@ -158,6 +169,8 @@ export interface PlanDocumentCreateWriteInput {
   readonly allSpaces: readonly Space[];
   readonly requiredAction?: "write" | "append" | undefined;
   readonly enforceTrustTierWrite?: boolean | undefined;
+  /** Optional pre-parsed Markdown document to eliminate redundant AST parsing. */
+  readonly parsedDocument?: ParsedMarkdownDocument | undefined;
 }
 
 export interface PlannedDocumentWrite {
@@ -281,7 +294,17 @@ export async function planDocumentCreateWrite(
     title: input.title,
     contentMarkdown: input.contentMarkdown,
   });
-  const effectiveTags = resolveEffectiveDocumentTags(input.tags, input.contentMarkdown);
+  let parsedInlineTags: readonly string[] = [];
+  if (input.parsedDocument) {
+    parsedInlineTags = input.parsedDocument.inlineTags;
+  } else if (input.contentMarkdown) {
+    parsedInlineTags = parseDocumentOnceCached(input.contentMarkdown).inlineTags;
+  }
+  const effectiveTags = resolveEffectiveDocumentTags(
+    input.tags,
+    input.contentMarkdown,
+    parsedInlineTags,
+  );
   const header = await prepareDocumentCreateHeader(deps, principal, input);
   assertCreateScope(principal, input, effectiveTags, header.trustTier);
   assertNewInlineTagsAllowed(
@@ -290,7 +313,11 @@ export async function planDocumentCreateWrite(
     [],
     input.contentMarkdown,
     input.allSpaces,
-    { trustTier: header.trustTier, requiredAction: input.requiredAction },
+    {
+      trustTier: header.trustTier,
+      requiredAction: input.requiredAction,
+      parsedInlineTags,
+    },
   );
   if (input.enforceTrustTierWrite === true) {
     assertTrustTierAllowedForWrite(principal.scope, "document", header.trustTier);

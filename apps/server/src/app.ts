@@ -801,6 +801,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     calendarRefreshScheduler.stop();
     services.briefing.stopScheduler();
     services.semanticSearch.dispose();
+    services.largeDocWorker.dispose();
     services.wake.stopBackgroundSweep();
     services.wake.dispose();
     if (ownsSqlite) {

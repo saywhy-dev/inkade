@@ -3,8 +3,10 @@ import {
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
+  parseDocumentOnceCached,
   sha256Hex,
   type DocumentRecord,
+  type ParsedMarkdownDocument,
   type Space,
 } from "@inkade/core";
 import {
@@ -99,7 +101,11 @@ async function applyDailyRedirectContent(params: {
   readonly spaces: readonly Space[];
   readonly actorType: ReturnType<typeof resolveSyncActorMeta>["actorType"];
   readonly actorId: ReturnType<typeof resolveSyncActorMeta>["actorId"];
-}): Promise<{ readonly nextArticleContent?: string | undefined; readonly outlineNodeCreated: boolean }> {
+}): Promise<{
+  readonly nextArticleContent?: string | undefined;
+  readonly parsedNextArticle?: ParsedMarkdownDocument | undefined;
+  readonly outlineNodeCreated: boolean;
+}> {
   const {
     deps,
     principal,
@@ -115,16 +121,24 @@ async function applyDailyRedirectContent(params: {
     return { outlineNodeCreated: false };
   }
 
+  const parsedIncoming =
+    deps.preparedParsedMarkdown?.markdown === incomingContent
+      ? deps.preparedParsedMarkdown.parsed
+      : undefined;
   assertNewInlineTagsAllowed(
     principal,
     canonicalDoc.spaceId,
     effectiveTags,
     incomingContent,
     spaces,
-    { trustTier: canonicalDoc.trustTier },
+    {
+      trustTier: canonicalDoc.trustTier,
+      ...(parsedIncoming !== undefined ? { parsedInlineTags: parsedIncoming.inlineTags } : {}),
+    },
   );
 
   let nextArticleContent: string | undefined;
+  let parsedNextArticle: ParsedMarkdownDocument | undefined;
   if (canonicalDoc.kind !== "outline") {
     if (canonicalDoc.contentMarkdown.includes(incomingContent)) {
       return { outlineNodeCreated: false };
@@ -133,10 +147,24 @@ async function applyDailyRedirectContent(params: {
       canonicalDoc.contentMarkdown.trim().length > 0
         ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
         : incomingContent;
+    const preparedRedirect = deps.preparedParsedMarkdown?.dailyRedirect;
+    parsedNextArticle =
+      preparedRedirect &&
+      preparedRedirect.canonicalDocumentId === canonicalDoc.id &&
+      preparedRedirect.baseVersion === canonicalDoc.version &&
+      preparedRedirect.nextArticleContent === nextArticleContent
+        ? preparedRedirect.parsedNext
+        : nextArticleContent === incomingContent
+          ? parsedIncoming
+          : undefined;
     assertDocumentFinalStateLimits(
       {
         contentMarkdown: nextArticleContent,
-        tags: resolveEffectiveDocumentTags(effectiveTags, nextArticleContent),
+        tags: resolveEffectiveDocumentTags(
+          effectiveTags,
+          nextArticleContent,
+          parsedNextArticle?.inlineTags,
+        ),
       },
       "Daily redirect document contentMarkdown",
     );
@@ -180,7 +208,7 @@ async function applyDailyRedirectContent(params: {
     return { outlineNodeCreated: true };
   }
 
-  return { nextArticleContent, outlineNodeCreated: false };
+  return { nextArticleContent, parsedNextArticle, outlineNodeCreated: false };
 }
 
 async function preserveOfflineDailyPayloadOnRedirect(params: {
@@ -233,8 +261,8 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
     payload.properties,
   );
   const adoptedTitle = resolveDailyRedirectTitle(canonicalDoc.title, payload.title, dailyDate);
-  const { nextArticleContent, outlineNodeCreated } = bodySupersededBySiblingPatch
-    ? { nextArticleContent: undefined, outlineNodeCreated: false }
+  const { nextArticleContent, parsedNextArticle, outlineNodeCreated } = bodySupersededBySiblingPatch
+    ? { nextArticleContent: undefined, parsedNextArticle: undefined, outlineNodeCreated: false }
     : await applyDailyRedirectContent({
         deps,
         principal,
@@ -262,7 +290,13 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
         title: adoptedTitle,
         ...(nextArticleContent !== undefined ? { contentMarkdown: nextArticleContent } : {}),
         ...(canonicalDoc.kind !== "outline"
-          ? { tags: resolveEffectiveDocumentTags(effectiveTagsForLimit, effectiveContentForLimit) }
+          ? {
+              tags: resolveEffectiveDocumentTags(
+                effectiveTagsForLimit,
+                effectiveContentForLimit,
+                parsedNextArticle?.inlineTags,
+              ),
+            }
           : { tags: effectiveTagsForLimit }),
       },
       "Daily redirect document contentMarkdown",
@@ -289,7 +323,11 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
         ...(nextArticleContent !== undefined ? { contentMarkdown: nextArticleContent } : {}),
         changeSummary: "offline_daily_redirect",
       },
-      { actorType, actorId },
+      {
+        actorType,
+        actorId,
+        ...(parsedNextArticle !== undefined ? { parsedDocument: parsedNextArticle } : {}),
+      },
     );
     mutated = true;
   } else if (outlineNodeCreated) {
@@ -435,6 +473,10 @@ async function handleDocumentCreate(
     rawContentMarkdown,
   );
   const { actorType, actorId } = resolveSyncActorMeta(principal);
+  const parsedDocument =
+    deps.preparedParsedMarkdown?.markdown === contentMarkdown
+      ? deps.preparedParsedMarkdown.parsed
+      : parseDocumentOnceCached(contentMarkdown);
   const planned = await planDocumentCreateWrite(
     deps.kernel,
     principal,
@@ -449,6 +491,7 @@ async function handleDocumentCreate(
       actorType,
       allSpaces: spaces,
       enforceTrustTierWrite: true,
+      parsedDocument,
     },
   );
   const created = await deps.kernel.proseTree.createDocument(
@@ -467,6 +510,7 @@ async function handleDocumentCreate(
       trustTier: planned.trustTier,
       unreadAgentUpdate: principal.kind === "token",
       changeSummary: "offline_create",
+      parsedDocument,
     },
   );
 

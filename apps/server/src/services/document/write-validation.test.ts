@@ -9,6 +9,7 @@ import {
   type SyncMutationOp,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { assertNewInlineTagsAllowed } from "./write-validation.ts";
 import {
   createTestApp,
   expectInkadeError,
@@ -719,5 +720,25 @@ describe("trust-tier write scope on documents and comments", () => {
       }),
       { status: 403, code: "FORBIDDEN" },
     );
+  });
+
+  test("assertNewInlineTagsAllowed keeps extractInlineTags union even when parsedInlineTags omits a tag", () => {
+    const taggedWriter = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      includeDescendants: true,
+      tagAllowlist: ["work"],
+      denyHardDelete: true,
+    });
+    expect(() =>
+      assertNewInlineTagsAllowed(
+        taggedWriter,
+        DEFAULT_SPACE_IDS.research,
+        [],
+        "Allowed #work and smuggled #secret",
+        [{ id: DEFAULT_SPACE_IDS.research, parentId: null }],
+        { parsedInlineTags: ["work"] },
+      ),
+    ).toThrow(/forbidden|tag|allow/i);
   });
 });

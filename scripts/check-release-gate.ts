@@ -239,6 +239,16 @@ const SERVER_PROBES = new Map([
     fixture: "Two identities, one workspace, isolated staging, identical document bytes",
     required: ["metadataIsolated", "otherCannotConsume", "ownerReadBack", "sameBytesIndependent"],
   }],
+  ["server-sync-v3-4", {
+    fixture: "Isolated server writes 2 MiB 16,384-line docs via REST POST/PATCH and Sync V3 staged+push with concurrent 50ms /health probe, searchability check, and RSS curve",
+    required: [
+      "restLargeDocWriteAndReadBack",
+      "syncLargeDocWriteAndReadBack",
+      "healthResponsiveDuringWrite",
+      "writeLatencyAndSearchable",
+      "rssBoundedAndRecovers",
+    ],
+  }],
   ["R5", {
     fixture: "Two writers, digest mismatch, restaging after commit, replay and an ignored upsert",
     required: [

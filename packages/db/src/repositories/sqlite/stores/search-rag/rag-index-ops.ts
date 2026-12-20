@@ -15,7 +15,7 @@ import {
   type SpaceId,
   type WorkspaceId,
 } from "@inkade/core";
-import { chunkEmbeddings, entityChunks } from "../../../../schema/sqlite.ts";
+import { entityChunks } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
 import { decodeFloat32Vector, encodeFloat32Vector, mapEntityChunkRow } from "../../mappers/entities.ts";
 import { buildSqlEntityScopePushdown } from "../../scope-pushdown.ts";
@@ -117,51 +117,105 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
       const ts = nowIso();
       const keptIds = new Set<string>();
       const results: EntityChunkRecord[] = [];
+      const insertChunkStmt = ctx.sqlite.prepare(
+        `INSERT INTO entity_chunks (
+           id, workspace_id, space_id, scope_root_type, scope_root_id,
+           entity_type, entity_id, chunk_index, heading_path, token_count,
+           snippet, content_text, content_hash, trust_tier, trashed_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const updateChunkStmt = ctx.sqlite.prepare(
+        `UPDATE entity_chunks
+         SET space_id = ?, scope_root_type = ?, scope_root_id = ?, heading_path = ?,
+             token_count = ?, snippet = ?, trust_tier = ?, trashed_at = ?, updated_at = ?
+         WHERE id = ?`,
+      );
+      const deleteChunkStmt = ctx.sqlite.prepare("DELETE FROM entity_chunks WHERE id = ?");
 
-      for (const draft of chunks) {
-        const prev = existingByIdx.get(draft.chunkIndex);
-        if (prev && prev.contentHash === draft.contentHash) {
-          const patch = {
+      try {
+        for (const draft of chunks) {
+          const prev = existingByIdx.get(draft.chunkIndex);
+          if (prev && prev.contentHash === draft.contentHash) {
+            const headingPath = draft.headingPath ?? null;
+            const changed = hasChunkMetadataDiff(prev, draft, spaceId, trashedAt);
+            if (changed) {
+              updateChunkStmt.run(
+                spaceId,
+                draft.scopeRootType,
+                draft.scopeRootId,
+                headingPath,
+                draft.tokenCount,
+                draft.snippet,
+                draft.trustTier,
+                trashedAt,
+                ts,
+                prev.id,
+              );
+            }
+            const row: typeof entityChunks.$inferSelect = changed
+              ? {
+                  ...prev,
+                  spaceId,
+                  scopeRootType: draft.scopeRootType,
+                  scopeRootId: draft.scopeRootId,
+                  headingPath,
+                  tokenCount: draft.tokenCount,
+                  snippet: draft.snippet,
+                  trustTier: draft.trustTier,
+                  trashedAt,
+                  updatedAt: ts,
+                }
+              : prev;
+            keptIds.add(prev.id);
+            results.push(mapEntityChunkRow(row));
+            continue;
+          }
+
+          if (prev) deleteChunkStmt.run(prev.id);
+          const headingPath = draft.headingPath ?? null;
+          const inserted: typeof entityChunks.$inferSelect = {
+            id: createId(ID_PREFIXES.entityChunk),
+            workspaceId,
             spaceId,
             scopeRootType: draft.scopeRootType,
             scopeRootId: draft.scopeRootId,
-            headingPath: draft.headingPath ?? null,
+            entityType: target.entityType,
+            entityId: target.entityId,
+            chunkIndex: draft.chunkIndex,
+            headingPath,
             tokenCount: draft.tokenCount,
             snippet: draft.snippet,
+            contentText: draft.contentText,
+            contentHash: draft.contentHash,
             trustTier: draft.trustTier,
             trashedAt,
             updatedAt: ts,
           };
-          const row = hasChunkMetadataDiff(prev, draft, spaceId, trashedAt)
-            ? ctx.db.update(entityChunks).set(patch).where(eq(entityChunks.id, prev.id)).returning().get()
-            : prev;
-          keptIds.add(prev.id);
-          results.push(mapEntityChunkRow(row));
-          continue;
+          insertChunkStmt.run(
+            inserted.id,
+            inserted.workspaceId,
+            inserted.spaceId,
+            inserted.scopeRootType,
+            inserted.scopeRootId,
+            inserted.entityType,
+            inserted.entityId,
+            inserted.chunkIndex,
+            inserted.headingPath,
+            inserted.tokenCount,
+            inserted.snippet,
+            inserted.contentText,
+            inserted.contentHash,
+            inserted.trustTier,
+            inserted.trashedAt,
+            inserted.updatedAt,
+          );
+          keptIds.add(inserted.id);
+          results.push(mapEntityChunkRow(inserted));
         }
-
-        if (prev) ctx.db.delete(entityChunks).where(eq(entityChunks.id, prev.id)).run();
-        const inserted: typeof entityChunks.$inferSelect = {
-          id: createId(ID_PREFIXES.entityChunk),
-          workspaceId,
-          spaceId,
-          scopeRootType: draft.scopeRootType,
-          scopeRootId: draft.scopeRootId,
-          entityType: target.entityType,
-          entityId: target.entityId,
-          chunkIndex: draft.chunkIndex,
-          headingPath: draft.headingPath ?? null,
-          tokenCount: draft.tokenCount,
-          snippet: draft.snippet,
-          contentText: draft.contentText,
-          contentHash: draft.contentHash,
-          trustTier: draft.trustTier,
-          trashedAt,
-          updatedAt: ts,
-        };
-        ctx.db.insert(entityChunks).values(inserted).run();
-        keptIds.add(inserted.id);
-        results.push(mapEntityChunkRow(inserted));
+      } finally {
+        insertChunkStmt.finalize();
+        updateChunkStmt.finalize();
+        deleteChunkStmt.finalize();
       }
 
       const staleIds = existing.filter((r) => !keptIds.has(r.id)).map((r) => r.id);
@@ -323,16 +377,22 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
     if (items.length === 0) return Promise.resolve();
     return ctx.tx.runAtomic(() => {
       const ts = nowIso();
-      for (const item of items) {
-        const vectorBlob = encodeFloat32Vector(item.vector);
-        ctx.db
-          .insert(chunkEmbeddings)
-          .values({ chunkId: item.chunkId, workspaceId, modelKey: item.modelKey, dimensions: item.dimensions, vectorBlob, updatedAt: ts })
-          .onConflictDoUpdate({
-            target: [chunkEmbeddings.chunkId, chunkEmbeddings.modelKey],
-            set: { workspaceId, dimensions: item.dimensions, vectorBlob, updatedAt: ts },
-          })
-          .run();
+      const stmt = ctx.sqlite.prepare(
+        `INSERT INTO chunk_embeddings (chunk_id, workspace_id, model_key, dimensions, vector_blob, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(chunk_id, model_key) DO UPDATE SET
+           workspace_id = excluded.workspace_id,
+           dimensions = excluded.dimensions,
+           vector_blob = excluded.vector_blob,
+           updated_at = excluded.updated_at`,
+      );
+      try {
+        for (const item of items) {
+          const vectorBlob = encodeFloat32Vector(item.vector);
+          stmt.run(item.chunkId, workspaceId, item.modelKey, item.dimensions, vectorBlob, ts);
+        }
+      } finally {
+        stmt.finalize();
       }
     });
   },

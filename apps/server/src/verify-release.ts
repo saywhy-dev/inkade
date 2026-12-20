@@ -7,6 +7,7 @@ import { verifyAttachment } from "./release-probes/attachments.ts";
 import { verifyBackupImport } from "./release-probes/backup-import.ts";
 import { verifyContentLimit } from "./release-probes/content-limit.ts";
 import { observe } from "./release-probes/helpers.ts";
+import { verifyLargeDocWrite13 } from "./release-probes/large-doc-write.ts";
 import { verifyOutlineLiveness } from "./release-probes/outline-liveness.ts";
 import { verifyProjectionParityR3 } from "./release-probes/projection-parity.ts";
 import { verifyFtsAndOutlineParityR7, verifySearchFreeze16 } from "./release-probes/search-fts.ts";
@@ -34,6 +35,7 @@ async function run(dir: string) {
         "server-api-scope-1": await observe(() => verifyBackupImport(dir)),
         "server-sync-v3-2": await observe(() => verifyContentLimit(owner)),
         "server-sync-v3-3": await observe(() => verifyStaging(owner, baseUrl)),
+        "server-sync-v3-4": await observe(() => verifyLargeDocWrite13(dir)),
         R5: await observe(() => verifyStagingLifecycle(owner, baseUrl, instance.services.syncBlobStore, dir)),
         R2: await observe(() => verifyOutlineLiveness(owner)),
         R3: await observe(() => verifyProjectionParityR3(owner, dir)),

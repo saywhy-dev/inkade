@@ -48,7 +48,9 @@ import {
 } from "./handlers/ade-wake.ts";
 import {
   createClipUrlSplitHandler,
+  createUpsertDocumentSplitHandler,
   type PreparedMcpClipUrl,
+  type PreparedMcpUpsertDocument,
 } from "./handlers/docs-packs.ts";
 import {
   createMcpToolCommand,
@@ -132,6 +134,7 @@ export function createInkadeMcpServer(
   };
   const handlers = createMcpToolHandlers(toolDeps);
   const clipUrlSplit = createClipUrlSplitHandler(toolDeps);
+  const upsertDocumentSplit = createUpsertDocumentSplitHandler(toolDeps);
   const pollWakeSplit = createPollWakeEventsSplitHandler(toolDeps);
   const piggybackWakeCommand = createPiggybackWakeCommand(services.wake);
 
@@ -238,7 +241,23 @@ export function createInkadeMcpServer(
                   effectiveCtx,
                 ),
             }
-          : toolName === "poll_wake_events"
+          : toolName === "upsert_document"
+            ? {
+                prepare: (input, effectiveCtx) =>
+                  upsertDocumentSplit.prepare(
+                    principal,
+                    input as InkadeToolArgsMap["upsert_document"],
+                    effectiveCtx,
+                  ),
+                commit: (input, prepared, effectiveCtx) =>
+                  upsertDocumentSplit.commit(
+                    principal,
+                    input as InkadeToolArgsMap["upsert_document"],
+                    prepared as PreparedMcpUpsertDocument,
+                    effectiveCtx,
+                  ),
+              }
+            : toolName === "poll_wake_events"
             ? {
                 prepare: (input, effectiveCtx) =>
                   pollWakeSplit.prepare(

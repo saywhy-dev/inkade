@@ -1,6 +1,8 @@
 import type {
   DocumentId,
+  mergeMarkdownSafely,
   OpenEntityType,
+  ParsedMarkdownDocument,
   SyncDocumentMergeReviewMeta,
   SyncMutationOp,
   SyncPushConflictDetail,
@@ -14,6 +16,7 @@ import type { DocumentService } from "../document-service.ts";
 import type { EntityCommentService } from "../entity-comment-service.ts";
 import type { EntityLinkService } from "../entity-link-service.ts";
 import type { PreparedInlineBlobRefs } from "../inline-blob-refs.ts";
+import type { LargeDocWorkerService } from "../large-doc-worker.ts";
 import type { ObjectService } from "../object/object-service.ts";
 import type { ObjectTypeService } from "../object/object-type-service.ts";
 import type { OutlineService } from "../outline-service.ts";
@@ -48,6 +51,30 @@ export interface SyncOpHandledResult {
   readonly mutated: boolean;
 }
 
+export interface PreparedDailyRedirectMarkdown {
+  readonly canonicalDocumentId: DocumentId;
+  readonly baseVersion: number;
+  readonly nextArticleContent: string;
+  readonly parsedNext: ParsedMarkdownDocument;
+}
+
+export interface PreparedSyncMergeMarkdown {
+  readonly documentId: DocumentId;
+  readonly baseVersion: number;
+  readonly baseContentSha256: string;
+  readonly serverVersion: number;
+  readonly serverContentSha256: string;
+  readonly mergeRes: ReturnType<typeof mergeMarkdownSafely>;
+  readonly parsedMerged?: ParsedMarkdownDocument | undefined;
+}
+
+export interface PreparedParsedMarkdown {
+  readonly markdown: string;
+  readonly parsed: ParsedMarkdownDocument;
+  readonly dailyRedirect?: PreparedDailyRedirectMarkdown | undefined;
+  readonly mergePreview?: PreparedSyncMergeMarkdown | undefined;
+}
+
 export interface SyncPushServiceDeps {
   readonly kernel: InkadeDbKernel;
   readonly sseHub: SseHub;
@@ -63,6 +90,8 @@ export interface SyncPushServiceDeps {
   readonly objectTypeService?: ObjectTypeService | undefined;
   readonly threadBindingService?: ThreadBindingService | undefined;
   readonly preparedInlineRefs?: ReadonlyMap<string, PreparedInlineBlobRefs> | undefined;
+  readonly preparedParsedMarkdown?: PreparedParsedMarkdown | undefined;
+  readonly largeDocWorker?: LargeDocWorkerService | undefined;
   readonly clientAliasKey?: SyncClientIdAliasKey | undefined;
   readonly isDailyRedirectSuperseded?: ((documentId: string) => boolean) | undefined;
   readonly blobReader?: SyncBlobReader | undefined;

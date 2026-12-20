@@ -43,10 +43,22 @@ export interface OramaChunkHit {
   readonly score: number;
 }
 
+const MAX_ORAMA_NORMALIZATION_CACHE_SIZE = 8_192;
+
+class BoundedNormalizationCache extends Map<string, string> {
+  override set(key: string, value: string): this {
+    if (!this.has(key) && this.size >= MAX_ORAMA_NORMALIZATION_CACHE_SIZE) {
+      const oldest = this.keys().next();
+      if (!oldest.done) this.delete(oldest.value);
+    }
+    return super.set(key, value);
+  }
+}
+
 function createCjkTokenizer(): Tokenizer {
   return {
     language: "english",
-    normalizationCache: new Map<string, string>(),
+    normalizationCache: new BoundedNormalizationCache(),
     tokenize(raw: string): string[] {
       if (!raw || typeof raw !== "string") return [];
       const tokenized = tokenizeForFtsIndex(raw);
@@ -116,6 +128,7 @@ export interface OramaBucket {
   readonly dimensions: number;
   readonly db: OramaChunkDb;
   readonly entityChunkIds: Map<string, string[]>;
+  readonly chunkIdToEntityKey: Map<string, string>;
   hydrated: boolean;
 }
 

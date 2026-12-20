@@ -177,6 +177,18 @@ describe("release behavior evidence", () => {
       if (!checkResult && report.stable) expect(row?.status).toBe("FAIL");
       if (!report.stable) expect(row?.status).toBe("BLOCKED");
     }
+    const s13 = cases.find((item) => item.id === "#13");
+    expect(record(s13?.evidence)).toMatchObject({
+      control: true,
+      checks: {
+        restLargeDocWriteAndReadBack: true,
+        syncLargeDocWriteAndReadBack: true,
+        healthResponsiveDuringWrite: true,
+        writeLatencyAndSearchable: true,
+        rssBoundedAndRecovers: true,
+      },
+    });
+    expect(s13?.status).toBe(report.stable ? "PASS" : "BLOCKED");
     const s16 = cases.find((item) => item.id === "#16");
     expect(record(s16?.evidence)).toMatchObject({
       control: true,

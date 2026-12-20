@@ -3,6 +3,7 @@ import {
   InkadeError,
   matchHighlightAnchorContextualWithIndex,
   mergeMarkdownSafely,
+  parseDocumentOnceCached,
   sha256Hex,
   type DocumentRecord,
   type EntityCommentId,
@@ -123,13 +124,18 @@ export async function handleDocumentUpdateContent(
     );
   }
 
+  const parsedLocal =
+    deps.preparedParsedMarkdown?.markdown === localMarkdown
+      ? deps.preparedParsedMarkdown.parsed
+      : parseDocumentOnceCached(localMarkdown);
+
   assertNewInlineTagsAllowed(
     principal,
     serverDoc.spaceId,
     serverDoc.tags,
     localMarkdown,
     allSpaces,
-    { trustTier: serverDoc.trustTier },
+    { trustTier: serverDoc.trustTier, parsedInlineTags: parsedLocal.inlineTags },
   );
 
   const normalizedServerHash = sha256Hex(serverDoc.contentMarkdown).toLowerCase();
@@ -195,7 +201,7 @@ export async function handleDocumentUpdateContent(
     assertDocumentFinalStateLimits(
       {
         contentMarkdown: localMarkdown,
-        tags: resolveEffectiveDocumentTags(serverDoc.tags, localMarkdown),
+        tags: resolveEffectiveDocumentTags(serverDoc.tags, localMarkdown, parsedLocal.inlineTags),
       },
       "Document contentMarkdown",
     );
@@ -211,6 +217,7 @@ export async function handleDocumentUpdateContent(
       {
         actorType,
         actorId,
+        parsedDocument: parsedLocal,
         ...(nextTrustTier ? { trustTier: nextTrustTier } : {}),
       },
     );
@@ -251,7 +258,8 @@ export async function handleDocumentUpdateContent(
       mutated: false,
     };
   }
-  if (sha256Hex(ancestor.contentMarkdown).toLowerCase() !== op.baseContentSha256.toLowerCase()) {
+  const normalizedBaseSha = op.baseContentSha256.toLowerCase();
+  if (sha256Hex(ancestor.contentMarkdown).toLowerCase() !== normalizedBaseSha) {
     return {
       status: "conflict",
       canonicalEntityId: serverDoc.id,
@@ -270,11 +278,23 @@ export async function handleDocumentUpdateContent(
     };
   }
 
-  const mergeRes = mergeMarkdownSafely(
-    ancestor.contentMarkdown,
-    localMarkdown,
-    serverDoc.contentMarkdown,
-  );
+  const preparedMerge = deps.preparedParsedMarkdown?.mergePreview;
+  const canReusePreparedMerge =
+    preparedMerge !== undefined &&
+    deps.preparedParsedMarkdown?.markdown === localMarkdown &&
+    preparedMerge.documentId === serverDoc.id &&
+    preparedMerge.baseVersion === op.baseVersion &&
+    preparedMerge.baseContentSha256 === normalizedBaseSha &&
+    preparedMerge.serverVersion === serverDoc.version &&
+    preparedMerge.serverContentSha256 === normalizedServerHash;
+
+  const mergeRes = canReusePreparedMerge
+    ? preparedMerge.mergeRes
+    : mergeMarkdownSafely(
+        ancestor.contentMarkdown,
+        localMarkdown,
+        serverDoc.contentMarkdown,
+      );
   if (mergeRes.status === "conflict") {
     return {
       status: "conflict",
@@ -294,10 +314,20 @@ export async function handleDocumentUpdateContent(
     };
   }
 
+  const parsedMerged =
+    mergeRes.mergedMarkdown === localMarkdown
+      ? parsedLocal
+      : canReusePreparedMerge && preparedMerge.parsedMerged
+        ? preparedMerge.parsedMerged
+        : parseDocumentOnceCached(mergeRes.mergedMarkdown);
   assertDocumentFinalStateLimits(
     {
       contentMarkdown: mergeRes.mergedMarkdown,
-      tags: resolveEffectiveDocumentTags(serverDoc.tags, mergeRes.mergedMarkdown),
+      tags: resolveEffectiveDocumentTags(
+        serverDoc.tags,
+        mergeRes.mergedMarkdown,
+        parsedMerged.inlineTags,
+      ),
     },
     "Merged document contentMarkdown",
   );
@@ -308,7 +338,7 @@ export async function handleDocumentUpdateContent(
     serverDoc.tags,
     mergeRes.mergedMarkdown,
     allSpaces,
-    { trustTier: serverDoc.trustTier },
+    { trustTier: serverDoc.trustTier, parsedInlineTags: parsedMerged.inlineTags },
   );
   const updated = await deps.kernel.proseTree.updateDocument(
     workspaceId,
@@ -322,6 +352,7 @@ export async function handleDocumentUpdateContent(
     {
       actorType,
       actorId,
+      parsedDocument: parsedMerged,
       ...(nextTrustTier ? { trustTier: nextTrustTier } : {}),
     },
   );

@@ -11,6 +11,7 @@ import type {
   HandoffDocumentResponse,
   OutlineNodeId,
   PaginatedDocumentListResponse,
+  ParsedMarkdownDocument,
   PatchDocumentSectionInput,
   PropertySchemaValidationResult,
   RevisionDiffResult,
@@ -41,11 +42,17 @@ import {
 } from "./document/lifecycle.ts";
 import { linkDocumentTargetOp, listBacklinksOp, promoteOutlineSubtreeToArticleOp } from "./document/links-and-promote.ts";
 import { handoffDocumentOp } from "./document/handoff.ts";
-import { patchDocumentSectionOp } from "./document/patch-section.ts";
+import {
+  patchDocumentSectionOp,
+  preparePatchDocumentSectionOp,
+  type PreparedPatchSection,
+} from "./document/patch-section.ts";
 import {
   getRevisionDiffOp,
   listRevisionsOp,
+  prepareRestoreRevisionOp,
   restoreRevisionOp,
+  type PreparedRestoreRevision,
   type RestoreRevisionOptions,
 } from "./document/revisions.ts";
 import {
@@ -67,12 +74,15 @@ import type {
   RestoreOutlineRevisionSnapshotFn,
 } from "./document/types.ts";
 import { updateDocumentOp } from "./document/update.ts";
+import type { LargeDocWorkerService } from "./large-doc-worker.ts";
 import type { WakeService } from "./wake-service.ts";
 
 export type {
   AttestOwnerDocumentInput,
   DocumentServiceKernel,
   PreparedBatchTriageDocuments,
+  PreparedPatchSection,
+  PreparedRestoreRevision,
   PromoteOutlineSubtreeInput,
   PromoteOutlineSubtreeResult,
   PurgedDocumentResources,
@@ -91,8 +101,9 @@ export class DocumentService {
     wakeService?: WakeService,
     cleanupDeps?: DocumentCleanupDeps,
     createOutlineNode?: CreateOutlineNodeFn,
+    largeDocWorker?: LargeDocWorkerService,
   ) {
-    this.deps = { kernel, sseHub, onDocumentChanged, auditService, restoreOutlineRevisionSnapshot, wakeService, cleanupDeps, createOutlineNode };
+    this.deps = { kernel, sseHub, onDocumentChanged, auditService, restoreOutlineRevisionSnapshot, wakeService, cleanupDeps, createOutlineNode, largeDocWorker };
   }
 
   getSchemaValidationHints(principal: Principal, spaceId: SpaceId, properties: Readonly<Record<string, unknown>> | null | undefined): Promise<PropertySchemaValidationResult | null> {
@@ -111,8 +122,19 @@ export class DocumentService {
     return getDocumentOp(this.deps, principal, documentId);
   }
 
-  createDocument(principal: Principal, input: CreateDocumentInput, ctx?: ExecutionContext): Promise<DocumentRecord> {
-    return createDocumentInternalOp(this.deps, principal, input, undefined, ctx);
+  createDocument(
+    principal: Principal,
+    input: CreateDocumentInput,
+    ctx?: ExecutionContext,
+    parsedDocument?: ParsedMarkdownDocument,
+  ): Promise<DocumentRecord> {
+    return createDocumentInternalOp(
+      this.deps,
+      principal,
+      input,
+      parsedDocument !== undefined ? { parsedDocument } : undefined,
+      ctx,
+    );
   }
 
   attestOwnerDocument(
@@ -128,8 +150,14 @@ export class DocumentService {
     return scaffoldDocumentOp(this.deps, principal, rawInput, ctx);
   }
 
-  updateDocument(principal: Principal, documentId: DocumentId, input: UpdateDocumentInput, ctx?: ExecutionContext): Promise<DocumentRecord> {
-    return updateDocumentOp(this.deps, principal, documentId, input, ctx);
+  updateDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    input: UpdateDocumentInput,
+    ctx?: ExecutionContext,
+    parsedDocument?: ParsedMarkdownDocument,
+  ): Promise<DocumentRecord> {
+    return updateDocumentOp(this.deps, principal, documentId, input, ctx, parsedDocument);
   }
 
   prepareBatchTriageDocuments(principal: Principal, input: BatchTriageDocumentsInput): Promise<PreparedBatchTriageDocuments> {
@@ -144,8 +172,22 @@ export class DocumentService {
     return batchTriageDocumentsOp(this.deps, principal, input, ctx);
   }
 
-  patchDocumentSection(principal: Principal, documentId: DocumentId, input: PatchDocumentSectionInput, ctx?: ExecutionContext): Promise<DocumentRecord> {
-    return patchDocumentSectionOp(this.deps, principal, documentId, input, ctx);
+  preparePatchDocumentSection(
+    principal: Principal,
+    documentId: DocumentId,
+    input: PatchDocumentSectionInput,
+  ): Promise<PreparedPatchSection | undefined> {
+    return preparePatchDocumentSectionOp(this.deps, principal, documentId, input);
+  }
+
+  patchDocumentSection(
+    principal: Principal,
+    documentId: DocumentId,
+    input: PatchDocumentSectionInput,
+    ctx?: ExecutionContext,
+    prepared?: PreparedPatchSection,
+  ): Promise<DocumentRecord> {
+    return patchDocumentSectionOp(this.deps, principal, documentId, input, ctx, prepared);
   }
 
   trashDocument(principal: Principal, documentId: DocumentId, ctx?: ExecutionContext): Promise<DocumentRecord> {
@@ -192,6 +234,14 @@ export class DocumentService {
     toVersion: number,
   ): Promise<{ readonly documentId: DocumentId; readonly fromVersion: number; readonly toVersion: number; readonly diff: RevisionDiffResult }> {
     return getRevisionDiffOp(this.deps, principal, documentId, fromVersion, toVersion);
+  }
+
+  prepareRestoreRevision(
+    principal: Principal,
+    documentId: DocumentId,
+    targetVersion: number,
+  ): Promise<PreparedRestoreRevision | undefined> {
+    return prepareRestoreRevisionOp(this.deps, principal, documentId, targetVersion);
   }
 
   restoreRevision(

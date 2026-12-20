@@ -1,4 +1,5 @@
 import {
+  asDocumentId,
   buildEmbeddingModelKey,
   isSystemInternalDocument,
   type ContextualRelatedResponse,
@@ -25,6 +26,7 @@ import {
 import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
+import type { LargeDocWorkerService } from "./large-doc-worker.ts";
 import { OramaIndexService } from "./orama-index-service.ts";
 import {
   assertAdminPrincipal,
@@ -83,6 +85,7 @@ export class SemanticSearchService {
   private readonly transport: SemanticRuntimeTransport;
   private readonly auditService: AuditService | undefined;
   private readonly logger: ServerLogger | undefined;
+  private readonly largeDocWorker: LargeDocWorkerService | undefined;
   readonly oramaIndex: OramaIndexService;
   private readonly pendingJobs = new Map<string, Promise<void>>();
   private readonly dirtyEntitiesByWorkspace = new Map<WorkspaceId, Set<string>>();
@@ -103,6 +106,7 @@ export class SemanticSearchService {
     this.envFallbackProvider = createEmbeddingProviderFromEnv(this.transport.fetchFn);
     this.auditService = options?.auditService;
     this.logger = options?.logger;
+    this.largeDocWorker = options?.largeDocWorker;
     this.oramaIndex = options?.oramaIndex ?? new OramaIndexService();
   }
 
@@ -193,6 +197,7 @@ export class SemanticSearchService {
         fallbackProvider: this.fallbackProvider,
         doc,
         outlineNodes,
+        largeDocWorker: this.largeDocWorker,
         logger: this.logger,
       });
     });
@@ -213,8 +218,29 @@ export class SemanticSearchService {
         fallbackProvider: this.fallbackProvider,
         workspaceId,
         target,
+        largeDocWorker: this.largeDocWorker,
         logger: this.logger,
       });
+    });
+  }
+
+  /** Serializes entity eviction with in-flight indexing so deletes can never resurrect entries. */
+  async removeEntity(workspaceId: WorkspaceId, target: EntityRef): Promise<void> {
+    const key = `${workspaceId}:${formatOramaEntityKey(target.entityType, target.entityId)}`;
+    await this.runSerializedEntityOp(key, async () => {
+      await this.oramaIndex.removeEntity(workspaceId, target);
+      if (target.entityType === "document") {
+        this.centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
+      }
+    });
+  }
+
+  /** Serializes document eviction with in-flight indexing while preserving `oramaIndex.removeDocument` calls. */
+  removeDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<void> {
+    const key = `${workspaceId}:document:${documentId}`;
+    return this.runSerializedEntityOp(key, async () => {
+      await this.oramaIndex.removeDocument(workspaceId, documentId);
+      this.centroidCache.evictDocument(workspaceId, documentId);
     });
   }
 
