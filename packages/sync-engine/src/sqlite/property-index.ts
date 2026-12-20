@@ -1,8 +1,10 @@
 import {
   asSpaceId,
   asWorkspaceId,
+  CORE_ENTITY_TYPES,
   extractEntityPropertyIndexRows,
   isOpenEntityType,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   resolveEffectivePropertySchema,
   stripTagPrefix,
   type OpenEntityType,
@@ -189,16 +191,16 @@ export function buildRebuildEntityPropertyIndexStatements(
   const matching = catalog.schemas.filter((s) => s.entityType === entry.entityType);
   if (matching.length === 0) return stmts;
 
-  const wsLayer = matching.find((s) => s.scopeType === "workspace");
+  const wsLayer = matching.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace);
   const spaceChainIds = buildReplicaSpaceChain(entry.spaceId, catalog.spaceParentById);
   const spaceLayers = spaceChainIds
-    .map((sid) => matching.find((s) => s.scopeType === "space" && s.scopeId === sid))
+    .map((sid) => matching.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === sid))
     .filter((s): s is ParsedSchemaEntry => Boolean(s));
   const projectId = isSqlitePlainRecord(entry.data)
     ? readStringField(entry.data, "projectId")
     : null;
   const projLayer = projectId
-    ? matching.find((s) => s.scopeType === "project" && s.scopeId === projectId)
+    ? matching.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && s.scopeId === projectId)
     : undefined;
 
   const fields = resolveEffectivePropertySchema({
@@ -271,7 +273,7 @@ export function buildSyncReplicaEntityTagsStatements(
   ];
   if (!isSqlitePlainRecord(entry.data)) return stmts;
 
-  if (entry.entityType === "entity_tag") {
+  if (entry.entityType === CORE_ENTITY_TYPES.byKey.EntityTag) {
     if (entry.data["deletedAt"] !== null && entry.data["deletedAt"] !== undefined) {
       return stmts;
     }

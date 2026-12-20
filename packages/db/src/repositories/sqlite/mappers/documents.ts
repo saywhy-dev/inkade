@@ -1,4 +1,5 @@
 import {
+  ACTOR_TYPES,
   asActorId,
   asDocumentId,
   asOutlineNodeId,
@@ -101,7 +102,7 @@ export function mapOutlineNodeRow(row: typeof outlineNodes.$inferSelect): Outlin
     noteText: row.noteText,
     checked: row.checked,
     collapsed: Boolean(row.collapsed),
-    authorType: row.authorType === "agent" ? "agent" : "human",
+    authorType: row.authorType === ACTOR_TYPES.byKey.Agent ? ACTOR_TYPES.byKey.Agent : ACTOR_TYPES.byKey.Human,
     authorId: row.authorId ? asActorId(row.authorId) : null,
     sourceBindingId: row.sourceBindingId ? asThreadBindingId(row.sourceBindingId) : null,
     mirrorOfNodeId: row.mirrorOfNodeId ? asOutlineNodeId(row.mirrorOfNodeId) : null,

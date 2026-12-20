@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
   DOCUMENT_VISIBILITIES,
   getEntitySyncMetadata,
   type ContentTrustTier,
@@ -60,7 +61,7 @@ export function lookupEntityMetaForSync(
   entityId: string,
 ): EntitySyncMetaSnapshot {
   switch (entityType) {
-    case "document": {
+    case CORE_ENTITY_TYPES.byKey.Document: {
       const row = sqlite
         .query<{ space_id: string; kind: string; visibility: DocumentVisibility; trust_tier: string }, [string, string]>(
           `SELECT space_id, kind, visibility, trust_tier FROM documents WHERE workspace_id = ? AND id = ?`,
@@ -70,7 +71,7 @@ export function lookupEntityMetaForSync(
         ? { exists: true, spaceId: row.space_id, entitySubtype: row.kind, visibility: row.visibility, trustTier: row.trust_tier as ContentTrustTier }
         : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
-    case "task": {
+    case CORE_ENTITY_TYPES.byKey.Task: {
       const row = sqlite
         .query<{ space_id: string; trust_tier: string }, [string, string]>(
           `SELECT space_id, trust_tier FROM tasks WHERE workspace_id = ? AND id = ?`,
@@ -80,7 +81,7 @@ export function lookupEntityMetaForSync(
         ? { exists: true, spaceId: row.space_id, entitySubtype: null, visibility: null, trustTier: row.trust_tier as ContentTrustTier }
         : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
-    case "project": {
+    case CORE_ENTITY_TYPES.byKey.Project: {
       const row = sqlite
         .query<{ space_id: string }, [string, string]>(
           `SELECT space_id FROM projects WHERE workspace_id = ? AND id = ?`,
@@ -90,7 +91,7 @@ export function lookupEntityMetaForSync(
         ? { exists: true, spaceId: row.space_id, entitySubtype: null, visibility: null, trustTier: null }
         : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
-    case "entity_comment": {
+    case CORE_ENTITY_TYPES.byKey.EntityComment: {
       const row = sqlite
         .query<{ space_id: string; anchor_kind: string; trust_tier: string }, [string, string]>(
           `SELECT space_id, anchor_kind, trust_tier FROM entity_comments WHERE workspace_id = ? AND id = ?`,
@@ -100,7 +101,7 @@ export function lookupEntityMetaForSync(
         ? { exists: true, spaceId: row.space_id, entitySubtype: row.anchor_kind, visibility: null, trustTier: row.trust_tier as ContentTrustTier }
         : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
-    case "outline_node": {
+    case CORE_ENTITY_TYPES.byKey.OutlineNode: {
       const row = sqlite
         .query<{ space_id: string; kind: string; visibility: DocumentVisibility; trust_tier: string }, [string, string]>(
           `SELECT d.space_id, d.kind, d.visibility, d.trust_tier
@@ -186,7 +187,7 @@ function makeChildEntry(
 
 const CHILD_COLLECTORS: Partial<Record<SyncEntityType, ChildCollector>> = {
   workflow_state: (sqlite, workspaceId, root, ts) => {
-    const scopeType = root.entityType === "project" ? "project" : "space";
+    const scopeType = root.entityType === CORE_ENTITY_TYPES.byKey.Project ? "project" : "space";
     return sqlite
       .query<{ id: string }, [string, string, string]>(
         `SELECT id FROM workflow_states WHERE workspace_id = ? AND scope_type = ? AND scope_id = ?`,
@@ -284,7 +285,7 @@ const CHILD_COLLECTORS: Partial<Record<SyncEntityType, ChildCollector>> = {
         }),
       ),
   entity_property_schema: (sqlite, workspaceId, root, ts) => {
-    const scopeType = root.entityType === "project" ? "project" : "space";
+    const scopeType = root.entityType === CORE_ENTITY_TYPES.byKey.Project ? "project" : "space";
     return sqlite
       .query<{ id: string; space_id: string | null }, [string, string, string]>(
         `SELECT id, space_id FROM entity_property_schemas

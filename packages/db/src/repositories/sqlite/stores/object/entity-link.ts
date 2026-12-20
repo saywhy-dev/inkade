@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { asSpaceId, createId, ID_PREFIXES, InkadeError, type EntityLinkReanchorStatus, type EntityLinkRecord, type EntityRef, type LinkId, type OpenEntityType, type SpaceId, type WorkspaceId } from "@inkade/core";
+import { asSpaceId, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type EntityLinkReanchorStatus, type EntityLinkRecord, type EntityRef, type LinkId, type OpenEntityType, type SpaceId, type WorkspaceId } from "@inkade/core";
 import { entityLinks, objects } from "../../../../schema/sqlite.ts";
 import type { CreateEntityLinkRepoInput, EntityLinkEdge, ListEntityLinksOptions, UpdateEntityLinkRepoInput } from "../object.store.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -19,7 +19,7 @@ const LINK_SELECT_ALIASES = `
 `;
 
 function toSyncScopeRootType(entityType: OpenEntityType): OpenEntityType | null {
-  return entityType === "entity_property_index" ? null : entityType;
+  return entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex ? null : entityType;
 }
 
 function appendDestinationScope(whereClauses: string[], params: Array<string | number>, scope: EntityScopePushdownFilter): void {

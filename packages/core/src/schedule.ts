@@ -16,11 +16,11 @@ export function slotForScheduledStartMin(startMin: number): TaskScheduleSlot {
 
 export function defaultStartMinForSlot(slot: TaskScheduleSlot): number {
   switch (slot) {
-    case "morning":
+    case TASK_SCHEDULE_SLOTS.byKey.Morning:
       return 9 * 60;
-    case "afternoon":
+    case TASK_SCHEDULE_SLOTS.byKey.Afternoon:
       return 14 * 60;
-    case "evening":
+    case TASK_SCHEDULE_SLOTS.byKey.Evening:
       return 19 * 60 + 30;
     default:
       return assertNever(slot, "TaskScheduleSlot");

@@ -1,26 +1,27 @@
-import type {
-  ApiTokenId,
-  AuditBatchId,
-  AuditDecision,
-  AuditLogId,
-  AuditPrincipalKind,
-  AuditTransport,
-  AuditUndoPayload,
-  ContentTrustTier,
-  DiffPreview,
-  DocumentId,
-  DocumentKind,
-  DocumentVisibility,
-  EntityRef,
-  OpenEntityType,
-  EntityTypePattern,
-  ExecutionMode,
-  RevisionId,
-  SpaceId,
-  SyncChangelogOp,
-  SyncMutationStatus,
-  SyncPullCvrRootSlice,
-  WorkspaceId,
+import {
+  defineLiteralSet,
+  type ApiTokenId,
+  type AuditBatchId,
+  type AuditDecision,
+  type AuditLogId,
+  type AuditPrincipalKind,
+  type AuditTransport,
+  type AuditUndoPayload,
+  type ContentTrustTier,
+  type DiffPreview,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentVisibility,
+  type EntityRef,
+  type OpenEntityType,
+  type EntityTypePattern,
+  type ExecutionMode,
+  type RevisionId,
+  type SpaceId,
+  type SyncChangelogOp,
+  type SyncMutationStatus,
+  type SyncPullCvrRootSlice,
+  type WorkspaceId,
 } from "@inkade/core";
 
 /* ---------------------------------------------------------------- sync ---- */
@@ -204,8 +205,8 @@ export interface ListAuditLogsOptions {
 
 /* --------------------------------------------------------- idempotency ---- */
 
-export const IDEMPOTENCY_KEY_STATUSES = ["pending", "completed"] as const;
-export type IdempotencyKeyStatus = (typeof IDEMPOTENCY_KEY_STATUSES)[number];
+export const IDEMPOTENCY_KEY_STATUSES = /*#__PURE__*/ defineLiteralSet(["pending", "completed"]);
+export type IdempotencyKeyStatus = (typeof IDEMPOTENCY_KEY_STATUSES.values)[number];
 
 export interface IdempotencyKeyRecord {
   readonly id: string;

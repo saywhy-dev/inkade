@@ -1,8 +1,11 @@
 import {
   assertValidSyncGroupId,
+  CORE_ENTITY_TYPES,
   isCustomEntityType,
   isPlainRecord,
   SYNC_JSON_BODY_MAX_BYTES,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
   syncMutationEnvelopeSchema,
   syncMutationOpSchema,
   utf8ByteLength,
@@ -84,7 +87,7 @@ export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
   if (!isPlainRecord(op) || "kind" in op) {
     throw new Error("Invalid Sync V3 mutation operation: unrecognized or legacy format");
   }
-  if (op.op === "prose.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     if (typeof op.baseVersion !== "number" || !Number.isInteger(op.baseVersion) || op.baseVersion < 0) {
       throw new Error("Invalid prose.patch operation: missing or invalid baseVersion");
     }
@@ -96,7 +99,7 @@ export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
         "Invalid prose.patch operation: contentMarkdown and contentBlobSha256 are mutually exclusive and one is required",
       );
     }
-  } else if (op.op === "object.upsert" && op.entityType === "document") {
+  } else if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     if (hasBothProseBodies(op.payload) || hasNeitherProseBody(op.payload)) {
       throw new Error(
         "Invalid object.upsert(document) operation: contentMarkdown and contentBlobSha256 are mutually exclusive and one is required",
@@ -108,7 +111,7 @@ export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
     const firstIssue = parsed.error.issues[0];
     const message = `Invalid Sync V3 mutation operation (${opName}): ${firstIssue?.message ?? "schema validation failed"}`;
     const isSingleOutlineFieldTooBig =
-      opName === "outline.batch" &&
+      opName === SYNC_OP_NAMES.byKey.OutlineBatch &&
       firstIssue?.code === "too_big" &&
       firstIssue.origin === "string";
     if (isSingleOutlineFieldTooBig) {
@@ -121,7 +124,7 @@ export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
 function isDocumentUpsertRecord(
   m: OutboxMutationRecord,
 ): m is OutboxMutationRecord & { readonly op: DocumentUpsertOp } {
-  return m.op.op === "object.upsert" && m.op.entityType === "document";
+  return m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document;
 }
 
 function buildProseBodyFields(
@@ -185,7 +188,7 @@ async function tryCoalescePendingContentUpdate(
     (m): m is OutboxMutationRecord & { readonly op: ProsePatchOpVariant } =>
       m.status === "pending" &&
       !m.groupId &&
-      m.op.op === "prose.patch" &&
+      m.op.op === SYNC_OP_NAMES.byKey.ProsePatch &&
       m.op.documentId === op.documentId,
   );
   if (!pendingUpdate) return null;
@@ -228,7 +231,7 @@ async function tryChainInFlightDocumentUpdate(
   const inFlightUpdate = existing.find(
     (m): m is OutboxMutationRecord & { readonly op: ProsePatchOpVariant } =>
       m.status === "in_flight" &&
-      m.op.op === "prose.patch" &&
+      m.op.op === SYNC_OP_NAMES.byKey.ProsePatch &&
       m.op.documentId === op.documentId,
   );
   if (inFlightUpdate) {
@@ -278,18 +281,18 @@ async function tryChainInFlightDocumentUpdate(
 function isDocumentPatchRecord(
   m: OutboxMutationRecord,
 ): m is OutboxMutationRecord & { readonly op: DocumentPatchOp } {
-  return m.op.op === "object.patch" && m.op.entityType === "document";
+  return m.op.op === SYNC_OP_NAMES.byKey.ObjectPatch && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document;
 }
 
 function isInterveningDocLifecycle(m: OutboxMutationRecord, documentId: string): boolean {
   return (
-    m.op.op === "object.lifecycle" &&
-    m.op.entityType === "document" &&
+    m.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle &&
+    m.op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
     m.op.entityId === documentId &&
-    (m.op.transition === "trash" ||
-      m.op.transition === "restore" ||
-      m.op.transition === "delete" ||
-      m.op.transition === "hard_delete")
+    (m.op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash ||
+      m.op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore ||
+      m.op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete ||
+      m.op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete)
   );
 }
 
@@ -303,7 +306,7 @@ async function tryCoalescePendingPatchMeta(
   const sameDocMutations = existing.filter(
     (m) =>
       m.partitionKey === partitionKey &&
-      (m.op.op === "prose.patch" ? m.op.documentId === op.entityId : m.op.entityId === op.entityId),
+      (m.op.op === SYNC_OP_NAMES.byKey.ProsePatch ? m.op.documentId === op.entityId : m.op.entityId === op.entityId),
   );
   let lastPendingPatch: (OutboxMutationRecord & { readonly op: DocumentPatchOp }) | undefined;
   for (let i = sameDocMutations.length - 1; i >= 0; i -= 1) {
@@ -350,8 +353,8 @@ async function tryCoalescePendingPreferencesPatch(
     (m): m is OutboxMutationRecord & { readonly op: PreferencesPatchOp } =>
       m.status === "pending" &&
       !m.groupId &&
-      m.op.op === "object.patch" &&
-      m.op.entityType === "user_preferences" &&
+      m.op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
+      m.op.entityType === CORE_ENTITY_TYPES.byKey.UserPreferences &&
       m.op.entityId === op.entityId,
   );
   if (!pendingPref) return null;
@@ -378,8 +381,8 @@ type CompactableEntityPatchOp = Extract<SyncMutationOp, { readonly op: "object.p
 
 function isCompactableEntityPatchOp(op: SyncMutationOp): op is CompactableEntityPatchOp {
   return (
-    op.op === "object.patch" &&
-    (op.entityType === "task" || op.entityType === "project" || isCustomEntityType(op.entityType))
+    op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
+    (op.entityType === CORE_ENTITY_TYPES.byKey.Task || op.entityType === CORE_ENTITY_TYPES.byKey.Project || isCustomEntityType(op.entityType))
   );
 }
 
@@ -413,7 +416,7 @@ function isEntityLifecycleBarrier(
   entityId: string,
 ): boolean {
   return (
-    op.op === "object.lifecycle" &&
+    op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle &&
     op.entityType === entityType &&
     op.entityId === entityId
   );
@@ -434,7 +437,7 @@ async function tryCompactOrChainEntityPatch(params: {
     opts?: { readonly excludeMutationId?: string | undefined; readonly maxClientSeq?: number | undefined },
   ) => deriveMutationDependencies(nextOp, existing, opts);
 
-  if (op.entityType === "task") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     return tryCompactOrChainTaskUpdate({
       tx,
       existing,
@@ -450,9 +453,9 @@ async function tryCompactOrChainEntityPatch(params: {
   const sameEntity = existing.filter(
     (m) =>
       m.partitionKey === partitionKey &&
-      (m.op.op === "object.patch" ||
-        m.op.op === "object.upsert" ||
-        m.op.op === "object.lifecycle") &&
+      (m.op.op === SYNC_OP_NAMES.byKey.ObjectPatch ||
+        m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert ||
+        m.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) &&
       m.op.entityType === op.entityType &&
       m.op.entityId === op.entityId,
   );
@@ -463,7 +466,7 @@ async function tryCompactOrChainEntityPatch(params: {
       candidate &&
       candidate.status === "pending" &&
       !candidate.groupId &&
-      candidate.op.op === "object.patch" &&
+      candidate.op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
       candidate.op.entityType === op.entityType
     ) {
       lastPending = candidate as OutboxMutationRecord & { readonly op: CompactableEntityPatchOp };
@@ -500,9 +503,9 @@ async function tryCompactOrChainEntityPatch(params: {
     .find(
       (m) =>
         m.status === "in_flight" &&
-        (m.op.op === "object.patch" ||
-          m.op.op === "object.upsert" ||
-          m.op.op === "object.lifecycle") &&
+        (m.op.op === SYNC_OP_NAMES.byKey.ObjectPatch ||
+          m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert ||
+          m.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) &&
         m.op.entityType === op.entityType,
     );
   if (!inFlight) return null;
@@ -550,7 +553,7 @@ export async function enqueueWithCompaction(
     const existing = (await tx.getAllMutations()).sort((a, b) => a.clientSeq - b.clientSeq);
 
     if (!input.groupId) {
-      if (rewrittenOp.op === "prose.patch") {
+      if (rewrittenOp.op === SYNC_OP_NAMES.byKey.ProsePatch) {
         const compacted =
           (await tryFoldUpdateIntoPendingCreate(tx, existing, rewrittenOp, input.nowIso)) ??
           (await tryCoalescePendingContentUpdate(tx, existing, rewrittenOp, input.nowIso)) ??
@@ -566,7 +569,7 @@ export async function enqueueWithCompaction(
           assertFeasiblePushUnit([compacted], input.clientId);
           return compacted;
         }
-      } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "document") {
+      } else if (rewrittenOp.op === SYNC_OP_NAMES.byKey.ObjectPatch && rewrittenOp.entityType === CORE_ENTITY_TYPES.byKey.Document) {
         const compacted =
           (await tryCoalescePendingPatchMeta(
             tx,
@@ -589,7 +592,7 @@ export async function enqueueWithCompaction(
           assertFeasiblePushUnit([compacted], input.clientId);
           return compacted;
         }
-      } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "user_preferences") {
+      } else if (rewrittenOp.op === SYNC_OP_NAMES.byKey.ObjectPatch && rewrittenOp.entityType === CORE_ENTITY_TYPES.byKey.UserPreferences) {
         const compacted = await tryCoalescePendingPreferencesPatch(
           tx,
           existing,
@@ -693,7 +696,7 @@ async function planOutlineSequence(
   let first: OutlineBatchOp | undefined;
   for (const raw of input.ops) {
     const page = rewriteOpWithAliases(raw, aliases);
-    if (page.op !== "outline.batch" || (first && (page.entityId !== first.entityId || page.dailyDate !== first.dailyDate))) {
+    if (page.op !== SYNC_OP_NAMES.byKey.OutlineBatch || (first && (page.entityId !== first.entityId || page.dailyDate !== first.dailyDate))) {
       throw new Error("An outline sequence must target one document");
     }
     if (!first) first = page;

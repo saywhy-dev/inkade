@@ -24,6 +24,9 @@ import {
   type TokenScopeField,
   type WorkspaceRole,
 } from "./types/index.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "./types/common-pure.ts";
+import { EXECUTION_MODES, SCOPE_ACTIONS } from "./types/common.ts";
+import { WORKSPACE_ROLES } from "./types/workspace-saas.ts";
 
 /**
  * Exhaustive compile-time guard ensuring every field of `TokenScope` is registered and handled
@@ -218,12 +221,12 @@ const VIEWER_WORKSPACE_SCOPE: TokenScope = {
  */
 export function resolveScopeForWorkspaceRole(role: WorkspaceRole): TokenScope {
   switch (role) {
-    case "owner":
-    case "admin":
+    case WORKSPACE_ROLES.byKey.Owner:
+    case WORKSPACE_ROLES.byKey.Admin:
       return ADMIN_USER_SCOPE;
-    case "editor":
+    case WORKSPACE_ROLES.byKey.Editor:
       return EDITOR_WORKSPACE_SCOPE;
-    case "viewer":
+    case WORKSPACE_ROLES.byKey.Viewer:
       return VIEWER_WORKSPACE_SCOPE;
     default:
       return assertNever(role, "WorkspaceRole");
@@ -341,7 +344,7 @@ function checkScopeTagAllowlist(
   scope: TokenScope,
   target: ScopeTarget,
 ): ScopeDecision | null {
-  if (target.entityType === "space" || scope.tagAllowlist === undefined) return null;
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Space || scope.tagAllowlist === undefined) return null;
   const allowedTags = new Set(
     scope.tagAllowlist.map(normalizeTagKey).filter((tag) => tag.length > 0),
   );
@@ -407,7 +410,7 @@ export function evaluateScopeAccess(
   const fieldChecks = {
     // Fail closed on a missing/unknown denyHardDelete flag: only an explicit `false` permits it.
     denyHardDelete: () =>
-      action === "hard_delete" && scope.denyHardDelete !== false
+      action === SCOPE_ACTIONS.byKey.HardDelete && scope.denyHardDelete !== false
         ? { allowed: false, reason: "hard_delete is blocked by token policy" }
         : null,
     permission: () => {
@@ -426,7 +429,7 @@ export function evaluateScopeAccess(
     },
     allowGovernanceMutation: () =>
       GOVERNANCE_MUTATION_ENTITY_TYPES.has(target.entityType) &&
-      action !== "read" &&
+      action !== SCOPE_ACTIONS.byKey.Read &&
       scope.allowGovernanceMutation !== true
         ? {
             allowed: false,
@@ -487,7 +490,7 @@ export function assertGovernanceAllowed(
   scope: TokenScope,
   action: string,
 ): void {
-  if (principalKind === "token" && scope.allowGovernanceMutation !== true) {
+  if (principalKind === AUDIT_PRINCIPAL_KINDS.byKey.Token && scope.allowGovernanceMutation !== true) {
     throw new InkadeError(
       "FORBIDDEN",
       `Governance mutation "${action}" is owner-only; API tokens require allowGovernanceMutation: true`,
@@ -632,11 +635,11 @@ export function quietModeToScopePatch(
   mode: ExecutionMode,
 ): Pick<TokenScope, "permission" | "denyHardDelete"> {
   switch (mode) {
-    case "autonomous":
+    case EXECUTION_MODES.byKey.Autonomous:
       return { permission: "write", denyHardDelete: true };
-    case "sandbox_only":
+    case EXECUTION_MODES.byKey.SandboxOnly:
       return { permission: "append", denyHardDelete: true };
-    case "read_only":
+    case EXECUTION_MODES.byKey.ReadOnly:
       return { permission: "read", denyHardDelete: true };
     default:
       return assertNever(mode, "ExecutionMode");
@@ -650,28 +653,28 @@ export function quietModeToScopePatch(
  */
 export function deriveQuietGovernanceSummary(scope: TokenScope): QuietGovernanceSummary {
   switch (scope.permission) {
-    case "admin":
+    case TOKEN_PERMISSIONS.byKey.Admin:
       return {
         mode: "autonomous",
         allowedActions: ["read", "append", "write", "soft_delete", "admin"],
         blockedActions: scope.denyHardDelete ? ["hard_delete"] : [],
         rollbackGuaranteed: true,
       };
-    case "write":
+    case TOKEN_PERMISSIONS.byKey.Write:
       return {
         mode: "autonomous",
         allowedActions: ["read", "append", "write", "soft_delete"],
         blockedActions: ["hard_delete", "admin"],
         rollbackGuaranteed: true,
       };
-    case "append":
+    case TOKEN_PERMISSIONS.byKey.Append:
       return {
         mode: "sandbox_only",
         allowedActions: ["read", "append"],
         blockedActions: ["write", "soft_delete", "hard_delete", "admin"],
         rollbackGuaranteed: true,
       };
-    case "read":
+    case TOKEN_PERMISSIONS.byKey.Read:
       return {
         mode: "read_only",
         allowedActions: ["read"],

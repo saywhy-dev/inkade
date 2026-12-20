@@ -4,6 +4,7 @@ import {
   asSpaceId,
   asWorkspaceId,
   createId,
+  DOCUMENT_VISIBILITIES,
   ID_PREFIXES,
   InkadeError,
   isCustomEntityType,
@@ -11,6 +12,7 @@ import {
   normalizeTagKey,
   parseJsonWithSchema,
   sanitizeObjectDataJson,
+  SYNC_CHANGELOG_OPS,
   type ContentTrustTier,
   type DocumentVisibility,
   type EntityTypePattern,
@@ -232,7 +234,7 @@ function syncCustomIndexes(
       row.updatedAt,
     );
   }
-  const searchable = capabilities.includes("search") && row.visibility === "user" && row.trashedAt === null;
+  const searchable = capabilities.includes("search") && row.visibility === DOCUMENT_VISIBILITIES.byKey.User && row.trashedAt === null;
   if (!searchable) {
     deleteEntitySearchIndexSync(ctx.sqlite, row.typeId, row.id);
     return;
@@ -506,8 +508,8 @@ export function createObjectOps(ctx: SqliteRepoContext) {
         if (!updated) throw new InkadeError("VERSION_CONFLICT", `Concurrent update on object "${objectId}"`);
         syncCustomIndexes(ctx, updated, capabilities);
         const visibilityTransition =
-          row.visibility === "user" && updated.visibility === "system_hidden" ? "del" : "put";
-        if (visibilityTransition === "del" || updated.visibility === "user") {
+          row.visibility === DOCUMENT_VISIBILITIES.byKey.User && updated.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden ? "del" : "put";
+        if (visibilityTransition === SYNC_CHANGELOG_OPS.byKey.Del || updated.visibility === DOCUMENT_VISIBILITIES.byKey.User) {
           recordSyncChangeSync(
             ctx.sqlite,
             workspaceId,
@@ -528,7 +530,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
             ],
             updated.updatedAt,
           );
-          if (visibilityTransition === "put" && updated.spaceId && row.spaceId !== updated.spaceId) {
+          if (visibilityTransition === SYNC_CHANGELOG_OPS.byKey.Put && updated.spaceId && row.spaceId !== updated.spaceId) {
             migrateEntitySpaceSync(
               ctx,
               workspaceId,
@@ -562,7 +564,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
         if (!updated) throw new InkadeError("VERSION_CONFLICT", `Concurrent update on object "${objectId}"`);
         // Trash keeps `deleted_at IS NULL` so binaries remain GC-protected, but drops FTS visibility.
         deleteEntitySearchIndexSync(ctx.sqlite, row.typeId, objectId);
-        if (updated.visibility === "user") {
+        if (updated.visibility === DOCUMENT_VISIBILITIES.byKey.User) {
           recordSyncChangeSync(
             ctx.sqlite,
             workspaceId,
@@ -613,7 +615,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
           .get();
         if (!updated) throw new InkadeError("VERSION_CONFLICT", `Concurrent update on object "${objectId}"`);
         syncCustomIndexes(ctx, updated, capabilities);
-        if (updated.visibility === "user") {
+        if (updated.visibility === DOCUMENT_VISIBILITIES.byKey.User) {
           recordSyncChangeSync(
             ctx.sqlite,
             workspaceId,

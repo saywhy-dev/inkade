@@ -4,6 +4,7 @@ import { toString as mdastToString } from "mdast-util-to-string";
 import { InkadeError } from "../errors.ts";
 import type { SectionPatchMode, TocEntry } from "../types/index.ts";
 import { parseAst } from "./ast.ts";
+import { PATCH_MODES } from "../types/common.ts";
 
 export interface InternalSectionEntry extends TocEntry {
   readonly slugPath: readonly string[];
@@ -204,9 +205,9 @@ export function patchMarkdownSection(
   const incoming = content.trim();
 
   let nextBody = "";
-  if (mode === "replace") {
+  if (mode === PATCH_MODES.byKey.Replace) {
     nextBody = incoming;
-  } else if (mode === "append") {
+  } else if (mode === PATCH_MODES.byKey.Append) {
     nextBody =
       existingBody && incoming
         ? `${existingBody}\n\n${incoming}`

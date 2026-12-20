@@ -32,6 +32,7 @@ import {
   shiftQueuedState,
   type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
+import { SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core";
 
 export interface LocalFirstPatchDocumentMetaInput {
   readonly documentId: DocumentId;
@@ -424,7 +425,7 @@ export function useLocalFirstTrashRestoreDocument(
       const { snapshots, prePatchDetail } = applyOptimisticDocumentPatchSynchronously({
         queryClient,
         documentId: vars.documentId,
-        patch: { trashedAt: vars.action === "trash" ? nowIso : null },
+        patch: { trashedAt: vars.action === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash ? nowIso : null },
         nowIso,
       });
       const shared: TrashRestoreSharedState = { nowIso, prePatchDetail };
@@ -437,7 +438,7 @@ export function useLocalFirstTrashRestoreDocument(
       if (!syncCtx?.engine) {
         const client = requireInkadeClient(sdkCtx?.client ?? null);
         const updated =
-          vars.action === "trash"
+          vars.action === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash
             ? await client.documents.trash(vars.documentId)
             : await client.documents.restore(vars.documentId);
         queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
@@ -467,7 +468,7 @@ export function useLocalFirstTrashRestoreDocument(
         void _discarded;
         updatedDoc = {
           ...rest,
-          trashedAt: vars.action === "trash" ? nowIso : null,
+          trashedAt: vars.action === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash ? nowIso : null,
           updatedAt: nowIso,
         };
       }

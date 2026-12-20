@@ -1,5 +1,7 @@
 import {
+  FILTER_RULE_OPERATORS,
   TASK_FILTER_DATE_BUCKETS,
+  TASK_SCHEDULED_STATES,
   WORKFLOW_STATE_CATEGORIES,
   type CanonicalFilterRule,
   type ObjectQueryFilterBranch,
@@ -67,12 +69,12 @@ function appendBooleanFilters(
   negativeLeaves: readonly ObjectQueryFilterLeaf[],
 ): { readonly failClosed: boolean } {
   if (wantsTrue && wantsFalse) {
-    return { failClosed: rule.operator === "is_not" };
+    return { failClosed: rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot };
   }
   if (!wantsTrue && !wantsFalse) {
-    return { failClosed: rule.operator !== "is_not" };
+    return { failClosed: rule.operator !== FILTER_RULE_OPERATORS.byKey.IsNot };
   }
-  const wantPositive = rule.operator === "is_not" ? !wantsTrue : wantsTrue;
+  const wantPositive = rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot ? !wantsTrue : wantsTrue;
   if (wantPositive) {
     filters.push(positiveBranch);
   } else {
@@ -311,7 +313,7 @@ function appendDateRuleFilters(
   today: string | null,
   terminalStatusIds: readonly string[],
 ): void {
-  if (rule.operator !== "is_not") {
+  if (rule.operator !== FILTER_RULE_OPERATORS.byKey.IsNot) {
     const branches: ObjectQueryFilterBranch[] = [];
     for (const val of rule.values) {
       branches.push(...positiveDateBranchesForValue(val, today));
@@ -430,9 +432,9 @@ export function appendScheduledStateFilter(
   filters: ObjectQueryFilterClause[],
   scheduledState: TaskScheduledState | undefined,
 ): void {
-  if (scheduledState === "unscheduled") {
+  if (scheduledState === TASK_SCHEDULED_STATES.byKey.Unscheduled) {
     filters.push({ field: "scheduled_date", op: "eq", value: null });
-  } else if (scheduledState === "scheduled") {
+  } else if (scheduledState === TASK_SCHEDULED_STATES.byKey.Scheduled) {
     filters.push({ field: "scheduled_date", op: "neq", value: null });
   }
 }
@@ -458,7 +460,7 @@ export function translateTaskSpecToAstPartsSync(
   const excludeTags: string[] = [];
 
   for (const rule of spec.rules) {
-    const exclude = rule.operator === "is_not";
+    const exclude = rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot;
     switch (rule.dimId) {
       case "space":
         filters.push(...buildNonNullColumnInClauses("space_id", rule.values, exclude));

@@ -10,6 +10,7 @@ import {
   collectAllReferencedAttachmentIds,
   collectReferencedAttachmentIdsForDocument,
 } from "./attachment-refs.ts";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 
 export const DEFAULT_ORPHAN_BLOB_GRACE_MS = 24 * 60 * 60 * 1000;
 
@@ -66,7 +67,7 @@ export class AttachmentSyncManager {
             readonly op: Extract<OutboxMutationRecord["op"], { op: "object.upsert" }> & {
               readonly entityType: "document";
             };
-          } => m.op.op === "object.upsert" && m.op.entityType === "document",
+          } => m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document,
         )
         .map((m) => m.op.entityId),
     );

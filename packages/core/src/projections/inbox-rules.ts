@@ -2,6 +2,7 @@ import { isSystemInternalDocument } from "../document-text.ts";
 import { DEFAULT_SPACE_SLUGS, type SpaceId } from "../ids.ts";
 import type { DocumentSummary, Space } from "../types/index.ts";
 import { extractSourceDomain } from "../url.ts";
+import { DOCUMENT_KINDS } from "../types/common.ts";
 
 export type InboxEligibleDocumentInput = Pick<
   DocumentSummary,
@@ -130,7 +131,7 @@ export function isInboxEligibleDocument(
   if (isInboxSnoozeActive(doc.triage?.snoozedUntil, nowMs)) return false;
 
   const inInboxSpace = inboxSpaceId !== undefined && doc.spaceId === inboxSpaceId;
-  const isClip = doc.kind === "clip";
+  const isClip = doc.kind === DOCUMENT_KINDS.byKey.Clip;
   const isUnread = isDocumentInboxUnread(doc);
   return inInboxSpace || isClip || isUnread;
 }
@@ -158,7 +159,7 @@ export function projectInboxDocuments<TDoc extends DocumentSummary>(
     }
     items.push({
       doc,
-      isClip: doc.kind === "clip",
+      isClip: doc.kind === DOCUMENT_KINDS.byKey.Clip,
       isUnread: isDocumentInboxUnread(doc),
       sourceHost: extractSourceDomain(doc.sourceUrl),
     });

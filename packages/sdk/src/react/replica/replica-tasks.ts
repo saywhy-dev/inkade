@@ -1,11 +1,15 @@
 import {
   buildTaskQuerySpec,
+  CORE_ENTITY_TYPES,
+  FILTER_RULE_OPERATORS,
   InkadeError,
   matchesTaskQuerySpec,
   normalizeTagKey,
   OBJECT_QUERY_MAX_FILTERS,
   OBJECT_QUERY_MAX_LIMIT,
   stripTagPrefix,
+  TASK_SCHEDULED_STATES,
+  WORKFLOW_STATE_CATEGORIES,
   type CanonicalFilterRule,
   type ObjectQueryAST,
   type ObjectQueryFilterClause,
@@ -63,7 +67,7 @@ function appendRulePredicates(
   values: readonly string[],
   filters: ObjectQueryFilterClause[],
 ): { readonly empty: boolean; readonly handled: boolean } {
-  if (operator === "is" || operator === "is_any_of") {
+  if (operator === FILTER_RULE_OPERATORS.byKey.Is || operator === FILTER_RULE_OPERATORS.byKey.IsAnyOf) {
     if (values.length === 0) return { empty: true, handled: true };
     if (values.some((v) => v.length === 0) || values.length > MAX_IN_VALUES) {
       return { empty: false, handled: false };
@@ -106,7 +110,7 @@ function appendCompletionAndCategoryFilters(
     filters.push({ field: "completed_at", op: "eq", value: null });
     filters.push({ field: "canceled_at", op: "eq", value: null });
     const completedIds = [...statesById.values()]
-      .filter((s) => s.category === "completed" || s.category === "canceled")
+      .filter((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed || s.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled)
       .map((s) => s.id);
     if (completedIds.length <= 16) {
       for (const stateId of completedIds) {
@@ -140,7 +144,7 @@ function resolveTagPrefixesFromRules(rules: readonly CanonicalFilterRule[]): {
   const tagRules = rules.filter((r) => r.dimId === "tag");
   if (tagRules.length === 0) return { empty: false, needsMemoryFilter: false };
   const firstRule = tagRules[0];
-  if (tagRules.length > 1 || !firstRule || (firstRule.operator !== "is" && firstRule.operator !== "is_any_of")) {
+  if (tagRules.length > 1 || !firstRule || (firstRule.operator !== FILTER_RULE_OPERATORS.byKey.Is && firstRule.operator !== FILTER_RULE_OPERATORS.byKey.IsAnyOf)) {
     return { empty: false, needsMemoryFilter: true };
   }
   if (firstRule.values.length === 0) return { empty: true, needsMemoryFilter: false };
@@ -160,7 +164,7 @@ function applySpaceRule(
   readonly empty: boolean;
   readonly needsMemoryFilter: boolean;
 } {
-  if (rule.operator !== "is" && rule.operator !== "is_any_of") {
+  if (rule.operator !== FILTER_RULE_OPERATORS.byKey.Is && rule.operator !== FILTER_RULE_OPERATORS.byKey.IsAnyOf) {
     const res = appendRulePredicates("space_id", "is_not", rule.values, filters);
     return { spaceIds: currentSpaceIds, empty: res.empty, needsMemoryFilter: !res.handled };
   }
@@ -292,7 +296,7 @@ function buildTaskAuxiliaryContext(
   const tagsById = new Map<string, Set<string>>();
   for (const entity of tagEntities) {
     if (!isStoredEntityTagRecord(entity.data) || entity.data.deletedAt !== null) continue;
-    if (entity.data.entityType !== "task") continue;
+    if (entity.data.entityType !== CORE_ENTITY_TYPES.byKey.Task) continue;
     const set = tagsById.get(entity.data.entityId) ?? new Set<string>();
     set.add(normalizeTagKey(entity.data.tagKey));
     tagsById.set(entity.data.entityId, set);
@@ -566,8 +570,8 @@ export function filterTasksByScheduledState(
   tasks: readonly TaskRecord[],
   scheduledState: ListTasksParams["scheduledState"],
 ): readonly TaskRecord[] {
-  if (scheduledState === "unscheduled") return tasks.filter((t) => t.scheduledDate === null);
-  if (scheduledState === "scheduled") return tasks.filter((t) => t.scheduledDate !== null);
+  if (scheduledState === TASK_SCHEDULED_STATES.byKey.Unscheduled) return tasks.filter((t) => t.scheduledDate === null);
+  if (scheduledState === TASK_SCHEDULED_STATES.byKey.Scheduled) return tasks.filter((t) => t.scheduledDate !== null);
   return tasks;
 }
 

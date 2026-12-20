@@ -2,11 +2,14 @@ import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import {
   asSpaceId,
   asWorkspaceId,
+  computeBoundCursorScopeHash,
   computeDocumentListFingerprint,
   computeGuidanceContentHash,
-  computeBoundCursorScopeHash,
+  CONTENT_TRUST_TIERS,
   createId,
   decodeBoundCursor,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   ID_PREFIXES,
   InkadeError,
   resolveCaptureSourceIntersection,
@@ -238,7 +241,7 @@ export function upsertDocumentSearchIndexSync(
   doc: typeof documents.$inferSelect,
   updatedAt: string,
 ): void {
-  if (doc.visibility === "system_hidden") return;
+  if (doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return;
   upsertSearchIndexAndFtsSync(sqlite, {
     entityKey: `doc:${doc.id}`,
     workspaceId: doc.workspaceId,
@@ -251,7 +254,7 @@ export function upsertDocumentSearchIndexSync(
     trashedAt: doc.trashedAt,
     updatedAt,
     title: doc.title,
-    body: doc.kind === "outline" ? "" : doc.contentText,
+    body: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "" : doc.contentText,
   });
 }
 
@@ -260,7 +263,7 @@ export function restoreActiveOutlineNodesFtsSync(
   workspaceId: string,
   doc: typeof documents.$inferSelect,
 ): void {
-  if (doc.visibility === "system_hidden") return;
+  if (doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return;
   const activeNodes = ctx.sqlite
     .query<{ id: string; content_text: string; note_text: string }, [string]>(
       "SELECT id, content_text, note_text FROM outline_nodes WHERE document_id = ? AND deleted_at IS NULL",
@@ -403,8 +406,8 @@ export function assertValidGuidanceDocumentSync(
   const normalizedHash = doc.ownerAttestedHash?.trim().toLowerCase() ?? "";
   if (
     doc.trashedAt !== null ||
-    doc.kind !== "article" ||
-    doc.trustTier !== "owner_authored" ||
+    doc.kind !== DOCUMENT_KINDS.byKey.Article ||
+    doc.trustTier !== CONTENT_TRUST_TIERS.byKey.OwnerAuthored ||
     !doc.ownerAttestedAt ||
     doc.ownerAttestedAt.trim().length === 0 ||
     !GUIDANCE_HASH_HEX_RE.test(normalizedHash) ||

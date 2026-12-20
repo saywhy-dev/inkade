@@ -2,7 +2,9 @@ import {
   asSpaceId,
   asWorkspaceId,
   buildFtsMatchQuery,
+  CORE_ENTITY_TYPES,
   decodeObjectQueryCursor,
+  DOCUMENT_VISIBILITIES,
   encodeObjectQueryCursor,
   extractEntityPropertyIndexRows,
   inferPropertyValueColumnKind,
@@ -10,9 +12,9 @@ import {
   intersectEntityTypePatterns,
   isCustomEntityType,
   isPlainRecord,
+  isQueryScalarArray,
   isScalarFilterField,
   isTrustTierScopedEntityType,
-  isQueryScalarArray,
   matchesEntityTypePattern,
   normalizeQueryTagPrefixes,
   normalizeQueryTags,
@@ -20,7 +22,10 @@ import {
   parseObjectQueryAst,
   parseObjectQueryScopeFilter,
   parsePropertyFilterField,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
+  QUERY_FILTER_OPERATORS,
   resolveEffectivePropertySchema,
+  SORT_DIRECTIONS,
   tokenizeForSearch,
   type EntityPropertyIndexRow,
   type ObjectQueryAST,
@@ -38,11 +43,11 @@ import {
 import type { ObjectQueryResult, ReplicaQueryEntity } from "../types/index.ts";
 
 const REPLICA_WILDCARD_OBJECT_TYPES: ReadonlySet<string> = new Set([
-  "document",
-  "task",
-  "project",
-  "space",
-  "outline_node",
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Task,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.Space,
+  CORE_ENTITY_TYPES.byKey.OutlineNode,
 ]);
 
 function matchesReplicaAstEntityPattern(entityType: string, pattern: ObjectQueryAST["entityTypes"][number]): boolean {
@@ -205,31 +210,31 @@ function isScalarPrimitiveMemory(v: unknown): v is QueryScalarPrimitive {
 
 function matchesScalarLeaf(entity: ReplicaQueryEntity, leaf: ObjectQueryFilterLeaf, field: ObjectQueryScalarField): boolean {
   const actual = readScalarValue(entity, field);
-  if (leaf.op === "eq") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Eq) {
     if (leaf.value === null) return actual === null;
     if (!isScalarPrimitiveMemory(leaf.value) || actual === null) return false;
     return actual === normalizeScalarBind(field, leaf.value);
   }
-  if (leaf.op === "neq") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Neq) {
     if (leaf.value === null) return actual !== null;
     if (!isScalarPrimitiveMemory(leaf.value)) return false;
     if (actual === null) return true;
     return actual !== normalizeScalarBind(field, leaf.value);
   }
-  if (leaf.op === "in") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.In) {
     if (!isQueryScalarArray(leaf.value) || leaf.value.length === 0 || actual === null) return false;
     return leaf.value.some((item) => actual === normalizeScalarBind(field, item));
   }
-  if (leaf.op === "contains") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Contains) {
     if (typeof leaf.value !== "string" || typeof actual !== "string") return false;
     return actual.toLowerCase().includes(leaf.value.toLowerCase());
   }
   if (actual === null || typeof leaf.value !== "string" && typeof leaf.value !== "number") return false;
   const bound = normalizeScalarBind(field, leaf.value);
   const cmp = comparePrimitives(actual, bound);
-  if (leaf.op === "gt") return cmp > 0;
-  if (leaf.op === "gte") return cmp >= 0;
-  if (leaf.op === "lt") return cmp < 0;
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Gt) return cmp > 0;
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Gte) return cmp >= 0;
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Lt) return cmp < 0;
   return cmp <= 0;
 }
 
@@ -251,7 +256,7 @@ function matchesPropertyRowValue(
   kind: ReturnType<typeof inferPropertyValueColumnKind>,
   target: QueryScalarPrimitive,
 ): boolean {
-  if (op === "contains") {
+  if (op === QUERY_FILTER_OPERATORS.byKey.Contains) {
     if (typeof target !== "string" || row.valueText === null) return false;
     return row.valueText.toLowerCase().includes(target.toLowerCase());
   }
@@ -259,20 +264,20 @@ function matchesPropertyRowValue(
     if (row.valueNumInt === null) return false;
     const rhs = toNumInt(target);
     const cmp = row.valueNumInt - rhs;
-    if (op === "eq" || op === "neq" || op === "in") return cmp === 0;
-    if (op === "gt") return cmp > 0;
-    if (op === "gte") return cmp >= 0;
-    if (op === "lt") return cmp < 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Eq || op === QUERY_FILTER_OPERATORS.byKey.Neq || op === QUERY_FILTER_OPERATORS.byKey.In) return cmp === 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Gt) return cmp > 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Gte) return cmp >= 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Lt) return cmp < 0;
     return cmp <= 0;
   }
   if (kind === "bool") {
     if (row.valueBool === null) return false;
     const rhs = toBoolFlag(target);
-    if (op === "eq" || op === "neq" || op === "in") return row.valueBool === rhs;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Eq || op === QUERY_FILTER_OPERATORS.byKey.Neq || op === QUERY_FILTER_OPERATORS.byKey.In) return row.valueBool === rhs;
     const cmp = Number(row.valueBool) - Number(rhs);
-    if (op === "gt") return cmp > 0;
-    if (op === "gte") return cmp >= 0;
-    if (op === "lt") return cmp < 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Gt) return cmp > 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Gte) return cmp >= 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Lt) return cmp < 0;
     return cmp <= 0;
   }
   const str = String(target);
@@ -287,10 +292,10 @@ function matchesPropertyRowValue(
   }
   return candidates.some((cand) => {
     const cmp = compareCodePoints(cand, str);
-    if (op === "eq" || op === "neq" || op === "in") return cmp === 0;
-    if (op === "gt") return cmp > 0;
-    if (op === "gte") return cmp >= 0;
-    if (op === "lt") return cmp < 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Eq || op === QUERY_FILTER_OPERATORS.byKey.Neq || op === QUERY_FILTER_OPERATORS.byKey.In) return cmp === 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Gt) return cmp > 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Gte) return cmp >= 0;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Lt) return cmp < 0;
     return cmp <= 0;
   });
 }
@@ -302,12 +307,12 @@ function matchesPropertyLeaf(
 ): boolean {
   const fieldRows = propRows.filter((r) => r.fieldKey === fieldKey);
   if (leaf.value === null) {
-    if (leaf.op === "eq") return fieldRows.length === 0;
-    if (leaf.op === "neq") return fieldRows.length > 0;
+    if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Eq) return fieldRows.length === 0;
+    if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Neq) return fieldRows.length > 0;
     return false;
   }
   const kind = inferPropertyValueColumnKind(leaf);
-  if (leaf.op === "in") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.In) {
     if (!isQueryScalarArray(leaf.value) || leaf.value.length === 0) return false;
     return leaf.value.some((val) =>
       fieldRows.some((r) => matchesPropertyRowValue(r, "in", kind, val)),
@@ -316,7 +321,7 @@ function matchesPropertyLeaf(
   if (!isScalarPrimitiveMemory(leaf.value)) return false;
   const target = leaf.value;
   const anyMatch = fieldRows.some((r) => matchesPropertyRowValue(r, leaf.op, kind, target));
-  return leaf.op === "neq" ? !anyMatch : anyMatch;
+  return leaf.op === QUERY_FILTER_OPERATORS.byKey.Neq ? !anyMatch : anyMatch;
 }
 
 function matchesFilterClause(
@@ -348,16 +353,16 @@ function buildEffectiveSchemaAndSpaces(allEntities: readonly ReplicaQueryEntity[
   const spaceParents = new Map<string, string | null>();
   for (const e of allEntities) {
     if (!isPlainRecord(e.data)) continue;
-    if (e.entityType === "space") {
+    if (e.entityType === CORE_ENTITY_TYPES.byKey.Space) {
       spaceParents.set(e.entityId, readStr(e.data, "parentId"));
-    } else if (e.entityType === "entity_property_schema") {
+    } else if (e.entityType === CORE_ENTITY_TYPES.byKey.EntityPropertySchema) {
       if (e.data["deletedAt"] !== null && e.data["deletedAt"] !== undefined) continue;
       const targetType = readStr(e.data, "entityType");
       const scopeType = readStr(e.data, "scopeType");
       const fields = e.data["fields"];
       if (
         targetType &&
-        (scopeType === "workspace" || scopeType === "space" || scopeType === "project" || scopeType === "template") &&
+        PROPERTY_SCHEMA_SCOPE_TYPES.is(scopeType) &&
         Array.isArray(fields)
       ) {
         schemas.push({
@@ -392,7 +397,7 @@ function resolveEntityPropertyRowsMemory(
   const matching = schemas.filter((s) => s.entityType === entity.entityType);
   if (matching.length === 0) return [];
 
-  const wsLayer = matching.find((s) => s.scopeType === "workspace");
+  const wsLayer = matching.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace);
   const chain: string[] = [];
   const visited = new Set<string>();
   let cur: string | null = entity.spaceId;
@@ -403,11 +408,11 @@ function resolveEntityPropertyRowsMemory(
   }
   chain.reverse();
   const spaceLayers = chain
-    .map((sid) => matching.find((s) => s.scopeType === "space" && s.scopeId === sid))
+    .map((sid) => matching.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === sid))
     .filter((s): s is ParsedSchema => Boolean(s));
   const projectId = readStr(entity.data, "projectId");
   const projLayer = projectId
-    ? matching.find((s) => s.scopeType === "project" && s.scopeId === projectId)
+    ? matching.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && s.scopeId === projectId)
     : undefined;
 
   const fields = resolveEffectivePropertySchema({
@@ -451,7 +456,7 @@ function buildTagSetsMemory(allEntities: readonly ReplicaQueryEntity[]): Map<str
 
   for (const e of allEntities) {
     if (!isPlainRecord(e.data)) continue;
-    if (e.entityType === "entity_tag") {
+    if (e.entityType === CORE_ENTITY_TYPES.byKey.EntityTag) {
       if (e.data["deletedAt"] !== null && e.data["deletedAt"] !== undefined) continue;
       const t = readStr(e.data, "entityType");
       const id = readStr(e.data, "entityId");
@@ -483,7 +488,7 @@ function expandTokenWordsForMemoryFts(text: string): Set<string> {
 }
 
 function matchesFtsQueryMemory(entity: ReplicaQueryEntity, rawQuery: string, entityTags: ReadonlySet<string>): boolean {
-  if (entity.entityType !== "document") return false;
+  if (entity.entityType !== CORE_ENTITY_TYPES.byKey.Document) return false;
   if (!isPlainRecord(entity.data)) return false;
   if (readStr(entity.data, "trashedAt") !== null) return false;
   if (readStr(entity.data, "visibility") === "system_hidden") return false;
@@ -535,7 +540,7 @@ function compareEntitiesBySort(
     }
     if (va !== null && vb !== null) {
       const cmp = comparePrimitives(va, vb);
-      if (cmp !== 0) return clause.dir === "asc" ? cmp : -cmp;
+      if (cmp !== 0) return clause.dir === SORT_DIRECTIONS.byKey.Asc ? cmp : -cmp;
     }
   }
   const lastSort = effectiveSort[effectiveSort.length - 1];
@@ -583,7 +588,7 @@ function isAfterCursor(
       return k.nullable;
     }
     const cmp = comparePrimitives(k.actual, k.target);
-    return k.dir === "asc" ? cmp > 0 : cmp < 0;
+    return k.dir === SORT_DIRECTIONS.byKey.Asc ? cmp > 0 : cmp < 0;
   }
   return false;
 }
@@ -648,7 +653,7 @@ function prepareMemoryQueryPlan(
     ast.sort && ast.sort.length > 0 ? ast.sort : [{ field: "updated_at", dir: "desc" }];
   const cursorPayload = decodeValidatedCursor(ast.cursor, effectiveSort);
   const baseVis = scopeFilter.allowedVisibilities ?? ["user", "system_hidden"];
-  const effectiveVis = new Set(ast.includeSystem ? baseVis : baseVis.filter((v) => v === "user"));
+  const effectiveVis = new Set(ast.includeSystem ? baseVis : baseVis.filter((v) => v === DOCUMENT_VISIBILITIES.byKey.User));
   const effectiveTypes =
     scopeFilter.allowedEntityTypes !== undefined
       ? intersectEntityTypePatterns(ast.entityTypes, scopeFilter.allowedEntityTypes)

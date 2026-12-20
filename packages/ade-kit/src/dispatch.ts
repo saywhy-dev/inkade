@@ -3,6 +3,8 @@ import {
   asOutlineNodeId,
   asProjectId,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   truncateText,
   type AdeThreadBinding,
   type AdeThreadStatus,
@@ -296,19 +298,19 @@ async function resolveBindingTargetRecords(
   let project: ProjectRecord | null = options.fallbackProject ?? null;
   let hierarchy: OutlineNodeHierarchy = { node: null, ancestors: [], children: [] };
 
-  if (entityType === "task" && !task && store.tasks) {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Task && !task && store.tasks) {
     task = await store.tasks.get(asTaskId(entityId));
-  } else if (entityType === "project" && !project && store.projects) {
+  } else if (entityType === CORE_ENTITY_TYPES.byKey.Project && !project && store.projects) {
     project = await store.projects.get(asProjectId(entityId));
-  } else if (entityType === "document" || entityType === "outline_node") {
+  } else if (entityType === CORE_ENTITY_TYPES.byKey.Document || entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     const docId =
-      entityType === "document" ? asDocumentId(entityId) : anchorMeta.documentId;
+      entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(entityId) : anchorMeta.documentId;
     if (!document && docId) {
       document = await store.documents.get(docId);
     }
     const targetNodeId =
-      entityType === "outline_node" ? asOutlineNodeId(entityId) : anchorMeta.nodeId;
-    if (document?.kind === "outline" && targetNodeId) {
+      entityType === CORE_ENTITY_TYPES.byKey.OutlineNode ? asOutlineNodeId(entityId) : anchorMeta.nodeId;
+    if (document?.kind === DOCUMENT_KINDS.byKey.Outline && targetNodeId) {
       const nodes = await store.outlineNodes.list(document.id);
       hierarchy = buildOutlineHierarchy(nodes, targetNodeId);
     }

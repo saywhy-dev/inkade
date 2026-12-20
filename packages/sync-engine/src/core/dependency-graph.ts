@@ -1,5 +1,7 @@
 import {
+  CORE_ENTITY_TYPES,
   resolveSyncOpMetadata,
+  SYNC_OP_NAMES,
   type SyncMutationOp,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
@@ -55,10 +57,10 @@ function deriveObjectUpsertOtherDeps(
     return;
   }
   switch (op.entityType) {
-    case "document":
+    case CORE_ENTITY_TYPES.byKey.Document:
       addSpaceDeps(deps, op.payload.spaceId, candidates, true);
       return;
-    case "space":
+    case CORE_ENTITY_TYPES.byKey.Space:
       if ("parentId" in op.payload && op.payload.parentId && op.payload.parentId !== op.entityId) {
         addSpaceDeps(deps, op.payload.parentId, candidates, false);
       }
@@ -66,17 +68,17 @@ function deriveObjectUpsertOtherDeps(
         addDocumentCreateDeps(deps, op.payload.guidanceDocId, candidates);
       }
       return;
-    case "saved_view":
-      if (op.entityType === "saved_view") {
+    case CORE_ENTITY_TYPES.byKey.SavedView:
+      if (op.entityType === CORE_ENTITY_TYPES.byKey.SavedView) {
         addSavedViewFilterDeps(deps, op, candidates);
       }
       return;
-    case "document_asset":
+    case CORE_ENTITY_TYPES.byKey.DocumentAsset:
       addDocumentCreateDeps(deps, op.payload.documentId, candidates);
       if (op.payload.noteNodeId) addOutlineNodeCreateDeps(deps, op.payload.noteNodeId, candidates);
       return;
-    case "document_template":
-    case "workspace_tag":
+    case CORE_ENTITY_TYPES.byKey.DocumentTemplate:
+    case CORE_ENTITY_TYPES.byKey.WorkspaceTag:
     default:
       return;
   }
@@ -96,7 +98,7 @@ function deriveObjectPatchOtherDeps(
     }
     return;
   }
-  if (op.entityType === "document") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     addDocumentCreateDeps(deps, op.entityId, candidates);
     if (op.patch.spaceId !== undefined) addSpaceDeps(deps, op.patch.spaceId, candidates, true);
   }
@@ -112,13 +114,13 @@ function deriveObjectLifecycleOtherDeps(
     return;
   }
   switch (op.entityType) {
-    case "document":
-    case "space":
-    case "saved_view":
-    case "document_template":
+    case CORE_ENTITY_TYPES.byKey.Document:
+    case CORE_ENTITY_TYPES.byKey.Space:
+    case CORE_ENTITY_TYPES.byKey.SavedView:
+    case CORE_ENTITY_TYPES.byKey.DocumentTemplate:
       addObjectUpsertDeps(deps, candidates, op.entityType, op.entityId);
       return;
-    case "document_asset":
+    case CORE_ENTITY_TYPES.byKey.DocumentAsset:
       if (op.transitionParams?.documentId) {
         addDocumentCreateDeps(deps, op.transitionParams.documentId, candidates);
       }
@@ -135,25 +137,25 @@ function deriveRemainingOpDeps(
   candidates: readonly OutboxMutationRecord[],
 ): void {
   switch (op.op) {
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       addDocumentCreateDeps(deps, op.documentId, candidates);
       return;
-    case "outline.batch":
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
       addOutlineDeps(deps, op, candidates);
       return;
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       if (op.input.parentNodeId) addOutlineNodeCreateDeps(deps, op.input.parentNodeId, candidates);
       if (op.input.embeddedEntity) {
         addTargetRefDeps(deps, op.input.embeddedEntity.entityType, op.input.embeddedEntity.entityId, candidates);
       }
       return;
-    case "object.upsert":
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
       deriveObjectUpsertOtherDeps(op, deps, candidates);
       return;
-    case "object.patch":
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
       deriveObjectPatchOtherDeps(op, deps, candidates);
       return;
-    case "object.lifecycle":
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
       deriveObjectLifecycleOtherDeps(op, deps, candidates);
       return;
   }

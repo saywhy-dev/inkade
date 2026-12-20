@@ -1,7 +1,10 @@
 import {
   asAttachmentId,
+  CORE_ENTITY_TYPES,
   isPlainRecord,
   isPrefixedId,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
   type AttachmentId,
   type DocumentId,
   type SyncMutationOp,
@@ -40,12 +43,12 @@ function collectObjectUpsertRefs(
   op: Extract<SyncMutationOp, { op: "object.upsert" }>,
   target: Set<AttachmentId>,
 ): void {
-  if (op.entityType === "document") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     addIdsFromMarkdown(target, op.payload.contentMarkdown);
     for (const id of op.payload.referencedAttachmentIds ?? []) target.add(id);
     return;
   }
-  if (op.entityType === "task") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     addIdsFromMarkdown(target, op.payload.descriptionMarkdown);
     return;
   }
@@ -58,7 +61,7 @@ function collectObjectPatchRefs(
   op: Extract<SyncMutationOp, { op: "object.patch" }>,
   target: Set<AttachmentId>,
 ): void {
-  if (op.entityType === "task") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     addIdsFromMarkdown(target, op.patch.descriptionMarkdown);
     return;
   }
@@ -71,12 +74,12 @@ function collectRelationMutateRefs(
   op: Extract<SyncMutationOp, { op: "relation.mutate" }>,
   target: Set<AttachmentId>,
 ): void {
-  if (op.relation === "entity_comment") {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.EntityComment) {
     if (op.action === "create") addIdsFromMarkdown(target, op.input.bodyMarkdown);
     else if (op.action === "update") addIdsFromMarkdown(target, op.patch.bodyMarkdown);
     return;
   }
-  if (op.relation === "object_blob" && op.action === "bind") {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.ObjectBlob && op.action === "bind") {
     target.add(op.blobId);
   }
 }
@@ -86,22 +89,22 @@ function collectReferencedIdsFromOp(
   target: Set<AttachmentId>,
 ): void {
   switch (op.op) {
-    case "object.upsert":
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
       collectObjectUpsertRefs(op, target);
       return;
-    case "object.patch":
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
       collectObjectPatchRefs(op, target);
       return;
-    case "object.lifecycle":
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
       return;
-    case "relation.mutate":
+    case SYNC_OP_NAMES.byKey.RelationMutate:
       collectRelationMutateRefs(op, target);
       return;
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       addIdsFromMarkdown(target, op.contentMarkdown);
       for (const id of op.referencedAttachmentIds) target.add(id);
       return;
-    case "outline.batch":
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
       for (const subOp of op.operations) {
         if (subOp.op === "create" || subOp.op === "update") {
           addIdsFromMarkdown(target, subOp.contentMarkdown);
@@ -109,7 +112,7 @@ function collectReferencedIdsFromOp(
         }
       }
       return;
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       addIdsFromMarkdown(target, op.input.contentMarkdown);
       addIdsFromMarkdown(target, op.input.noteMarkdown);
       return;
@@ -119,34 +122,34 @@ function collectReferencedIdsFromOp(
 function isOutboxMutationForDoc(m: OutboxMutationRecord, docId: DocumentId): boolean {
   const op = m.op;
   switch (op.op) {
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       return op.documentId === docId;
-    case "outline.batch":
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       return op.entityId === docId;
-    case "object.upsert":
-      if (op.entityType === "document") return op.entityId === docId;
-      if (op.entityType === "document_asset") return op.payload.documentId === docId;
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
+      if (op.entityType === CORE_ENTITY_TYPES.byKey.Document) return op.entityId === docId;
+      if (op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset) return op.payload.documentId === docId;
       return false;
-    case "object.patch":
-      return op.entityType === "document" && op.entityId === docId;
-    case "object.lifecycle":
-      if (op.entityType === "document") return op.entityId === docId;
-      if (op.entityType === "document_asset") return op.transitionParams?.documentId === docId;
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
+      return op.entityType === CORE_ENTITY_TYPES.byKey.Document && op.entityId === docId;
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
+      if (op.entityType === CORE_ENTITY_TYPES.byKey.Document) return op.entityId === docId;
+      if (op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset) return op.transitionParams?.documentId === docId;
       return false;
-    case "relation.mutate":
-      if (op.relation === "entity_comment") {
-        return op.action === "create" && op.targetType === "document" && op.targetId === docId;
+    case SYNC_OP_NAMES.byKey.RelationMutate:
+      if (op.relation === CORE_ENTITY_TYPES.byKey.EntityComment) {
+        return op.action === "create" && op.targetType === CORE_ENTITY_TYPES.byKey.Document && op.targetId === docId;
       }
-      if (op.relation === "entity_tag" || op.relation === "object_blob") {
-        return op.targetType === "document" && op.targetId === docId;
+      if (op.relation === CORE_ENTITY_TYPES.byKey.EntityTag || op.relation === CORE_ENTITY_TYPES.byKey.ObjectBlob) {
+        return op.targetType === CORE_ENTITY_TYPES.byKey.Document && op.targetId === docId;
       }
       return false;
   }
 }
 
 function isDocumentContentMutation(m: OutboxMutationRecord): boolean {
-  return m.op.op === "prose.patch" || (m.op.op === "object.upsert" && m.op.entityType === "document");
+  return m.op.op === SYNC_OP_NAMES.byKey.ProsePatch || (m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document);
 }
 
 export async function collectReferencedAttachmentIdsForDocument(
@@ -165,14 +168,14 @@ export async function collectReferencedAttachmentIdsForDocument(
     if (isDocumentContentMutation(m)) {
       latestContentMutation = m;
       trashedInOutbox = false;
-    } else if (m.op.op === "object.lifecycle" && m.op.entityType === "document") {
+    } else if (m.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       if (
-        m.op.transition === "trash" ||
-        m.op.transition === "delete" ||
-        m.op.transition === "hard_delete"
+        m.op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash ||
+        m.op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete ||
+        m.op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete
       ) {
         trashedInOutbox = true;
-      } else if (m.op.transition === "restore") {
+      } else if (m.op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore) {
         trashedInOutbox = false;
       }
     }
@@ -183,9 +186,9 @@ export async function collectReferencedAttachmentIdsForDocument(
   }
 
   if (latestContentMutation) {
-    if (latestContentMutation.op.op === "object.upsert") {
+    if (latestContentMutation.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
       collectReferencedIdsFromOp(latestContentMutation.op, refs);
-    } else if (latestContentMutation.op.op === "prose.patch") {
+    } else if (latestContentMutation.op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
       const md =
         latestContentMutation.op.contentMarkdown ?? latestContentMutation.sentContentSnapshot;
       addIdsFromMarkdown(refs, md);
@@ -233,11 +236,11 @@ export async function collectAllReferencedAttachmentIds(
     docIds.add(doc.entityId as DocumentId);
   }
   for (const m of mutations) {
-    if (m.op.op === "prose.patch") {
+    if (m.op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
       docIds.add(m.op.documentId);
     } else if (
-      (m.op.op === "object.upsert" && m.op.entityType === "document") ||
-      m.op.op === "outline.batch"
+      (m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document) ||
+      m.op.op === SYNC_OP_NAMES.byKey.OutlineBatch
     ) {
       docIds.add(m.op.entityId);
     }

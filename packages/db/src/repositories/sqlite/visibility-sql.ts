@@ -21,7 +21,7 @@ function resolveAllowedVisibilities(
     if (filter.visibility) {
       return valid.includes(filter.visibility) ? [filter.visibility] : null;
     }
-    return filter.includeSystem ? valid : valid.filter((v) => v === "user");
+    return filter.includeSystem ? valid : valid.filter((v) => v === DOCUMENT_VISIBILITIES.byKey.User);
   }
   if (filter?.visibility) {
     return VALID_VISIBILITY_SET.has(filter.visibility) ? [filter.visibility] : null;

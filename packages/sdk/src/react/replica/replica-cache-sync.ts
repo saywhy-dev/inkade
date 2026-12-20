@@ -2,6 +2,7 @@ import type { Query, QueryClient } from "@tanstack/react-query";
 import {
   asEntityAttachmentId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
   isPlainRecord,
   SYSTEM_SPACE_ID,
   type AttachmentId,
@@ -600,16 +601,16 @@ export async function syncNonDocCachesFromReplica(
   entityTypes?: ReadonlySet<OpenEntityType>,
   options?: CacheSyncSetOptions,
 ): Promise<void> {
-  if (!entityTypes || entityTypes.has("task")) {
+  if (!entityTypes || entityTypes.has(CORE_ENTITY_TYPES.byKey.Task)) {
     await syncTaskCachesFromReplica(queryClient, replicaStore, options);
   }
-  if (!entityTypes || entityTypes.has("entity_comment")) {
+  if (!entityTypes || entityTypes.has(CORE_ENTITY_TYPES.byKey.EntityComment)) {
     await syncCommentCachesFromReplica(queryClient, replicaStore, undefined, options);
   }
-  if (!entityTypes || entityTypes.has("entity_link")) {
+  if (!entityTypes || entityTypes.has(CORE_ENTITY_TYPES.byKey.EntityLink)) {
     await syncEntityLinkCachesFromReplica(queryClient, replicaStore, options);
   }
-  if (!entityTypes || entityTypes.has("object_blob") || entityTypes.has("attachment_meta")) {
+  if (!entityTypes || entityTypes.has(CORE_ENTITY_TYPES.byKey.ObjectBlob) || entityTypes.has(CORE_ENTITY_TYPES.byKey.AttachmentMeta)) {
     await syncAttachmentCachesFromReplica(queryClient, replicaStore, undefined, options);
   }
 }

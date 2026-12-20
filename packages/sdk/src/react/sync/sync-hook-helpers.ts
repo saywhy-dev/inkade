@@ -8,6 +8,7 @@ import {
   extractExcerpt,
   isPlainRecord,
   normalizeTagKey,
+  WORKFLOW_STATE_CATEGORIES,
   type DocumentId,
   type DocumentRecord,
   type DocumentStatus,
@@ -267,12 +268,12 @@ export async function resolveTaskStatusIdForCategory(
   // with an open state or reopening one with the completed state would silently do nothing.
   // Returning null lets the caller/server resolve its own default state for the transition.
   const acceptsOpenFallback = categories.some(
-    (cat) => cat !== "completed" && cat !== "canceled",
+    (cat) => cat !== WORKFLOW_STATE_CATEGORIES.byKey.Completed && cat !== WORKFLOW_STATE_CATEGORIES.byKey.Canceled,
   );
   if (!acceptsOpenFallback) {
     return null;
   }
-  const openFallback = candidates.find((s) => s.category !== "completed" && s.category !== "canceled");
+  const openFallback = candidates.find((s) => s.category !== WORKFLOW_STATE_CATEGORIES.byKey.Completed && s.category !== WORKFLOW_STATE_CATEGORIES.byKey.Canceled);
   return openFallback?.id ?? null;
 }
 

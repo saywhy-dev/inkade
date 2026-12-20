@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   mergeUnifiedSearchHits,
+  SEMANTIC_SEARCH_MODES,
   type DocumentKind,
   type OpenEntityType,
   type ProjectId,
@@ -287,7 +288,7 @@ function resolveSemanticFallbackError(
   if (activeRemoteData?.semanticFallbackError) {
     return activeRemoteData.semanticFallbackError;
   }
-  if (activeRemoteError && (remoteMode === "hybrid" || remoteMode === "semantic")) {
+  if (activeRemoteError && (remoteMode === SEMANTIC_SEARCH_MODES.byKey.Hybrid || remoteMode === SEMANTIC_SEARCH_MODES.byKey.Semantic)) {
     return fallbackErrorByRemoteError.get(activeRemoteError) ?? activeRemoteError;
   }
   return null;

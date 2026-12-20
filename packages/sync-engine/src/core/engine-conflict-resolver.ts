@@ -1,10 +1,12 @@
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
   isPlainRecord,
   markdownToPlainText,
   outlineBaselineFromNode,
   resolveSyncOpMetadata,
   sha256Hex,
+  SYNC_OP_NAMES,
   type DocumentId,
   type OpenEntityType,
   type OutlineBatchConflict,
@@ -71,7 +73,7 @@ function withRebasedOutlineBaselines(
   op: SyncMutationOp,
   conflict: OutlineBatchConflict,
 ): SyncMutationOp {
-  if (op.op !== "outline.batch") return op;
+  if (op.op !== SYNC_OP_NAMES.byKey.OutlineBatch) return op;
   const baseline = outlineBaselineFromNode(conflict.serverNode);
   return {
     ...op,
@@ -205,22 +207,22 @@ export async function resolveConflictKeepLocal(
       }
       const detail = target.conflictDetail;
       const followup =
-        target.op.op === "prose.patch"
+        target.op.op === SYNC_OP_NAMES.byKey.ProsePatch
           ? findPendingFollowupUpdate(all, target.mutationId, detail.entityId)
           : undefined;
       const localMarkdown =
-        followup && followup.op.op === "prose.patch"
+        followup && followup.op.op === SYNC_OP_NAMES.byKey.ProsePatch
           ? (followup.op.contentMarkdown ?? detail.localContentMarkdown)
           : detail.localContentMarkdown;
 
       let nextOp = target.op;
       const outlineConflict =
-        detail.outline && nextOp.op === "outline.batch" ? detail.outline : null;
+        detail.outline && nextOp.op === SYNC_OP_NAMES.byKey.OutlineBatch ? detail.outline : null;
       if (outlineConflict) {
         nextOp = withRebasedOutlineBaselines(nextOp, outlineConflict);
-      } else if (nextOp.op === "prose.patch") {
+      } else if (nextOp.op === SYNC_OP_NAMES.byKey.ProsePatch) {
         const mergedRefs =
-          followup && followup.op.op === "prose.patch"
+          followup && followup.op.op === SYNC_OP_NAMES.byKey.ProsePatch
             ? [
                 ...new Set([
                   ...nextOp.referencedAttachmentIds,
@@ -237,7 +239,7 @@ export async function resolveConflictKeepLocal(
           contentSha256: sha256Hex(localMarkdown),
           referencedAttachmentIds: mergedRefs,
         };
-      } else if (nextOp.op === "object.patch" || nextOp.op === "object.lifecycle") {
+      } else if (nextOp.op === SYNC_OP_NAMES.byKey.ObjectPatch || nextOp.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
         nextOp = {
           ...nextOp,
           expectedVersion: detail.serverVersion,
@@ -293,7 +295,7 @@ async function buildAcceptedServerBaseline(
       },
     };
   }
-  if (entityType !== "document") {
+  if (entityType !== CORE_ENTITY_TYPES.byKey.Document) {
     if (!isPlainRecord(detail.serverEntity)) return null;
     const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
       entityType,
@@ -416,7 +418,7 @@ export async function resolveConflictAcceptServer(
       const detailSnapshot = target.conflictDetail;
       await tx.deleteMutation(mutationId);
       const followup =
-        target.op.op === "prose.patch"
+        target.op.op === SYNC_OP_NAMES.byKey.ProsePatch
           ? findPendingFollowupUpdate(all, mutationId, detailSnapshot.entityId)
           : undefined;
       if (followup) {
@@ -441,7 +443,7 @@ export async function resolveConflictAcceptServer(
         (m) =>
           m.status === "pending" &&
           !blockedIds.includes(m.mutationId) &&
-          (m.op.op === "prose.patch"
+          (m.op.op === SYNC_OP_NAMES.byKey.ProsePatch
             ? m.op.documentId === detailSnapshot.entityId
             : m.op.entityId === detailSnapshot.entityId),
       );
@@ -534,19 +536,19 @@ export async function resolveConflictManualMerge(
         throw new Error(`Conflict mutation ${mutationId} not found`);
       }
       const conflictDetail = target.conflictDetail;
-      if (target.op.op === "object.patch" || target.op.op === "object.lifecycle") {
+      if (target.op.op === SYNC_OP_NAMES.byKey.ObjectPatch || target.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
         throw new Error("Manual merge is not supported for metadata/patch/lifecycle conflicts");
       }
       const followup =
-        target.op.op === "prose.patch"
+        target.op.op === SYNC_OP_NAMES.byKey.ProsePatch
           ? findPendingFollowupUpdate(all, target.mutationId, conflictDetail.entityId)
           : undefined;
 
       let nextOp: SyncMutationOp = target.op;
-      if (target.op.op === "outline.batch" && conflictDetail.outline) {
+      if (target.op.op === SYNC_OP_NAMES.byKey.OutlineBatch && conflictDetail.outline) {
         const outlineConflict = conflictDetail.outline;
         const rebased = withRebasedOutlineBaselines(target.op, outlineConflict);
-        if (rebased.op === "outline.batch") {
+        if (rebased.op === SYNC_OP_NAMES.byKey.OutlineBatch) {
           nextOp = {
             ...rebased,
             operations: rebased.operations.map((subOp) => {
@@ -562,7 +564,7 @@ export async function resolveConflictManualMerge(
             }),
           };
         }
-      } else if (target.op.op === "prose.patch") {
+      } else if (target.op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
         // Only a document conflict persists Markdown, so only it can reference attachments.
         const refs = extractReferencedAttachmentIds(mergedMarkdown);
         nextOp = {
@@ -686,7 +688,7 @@ export async function resolveConflictDuplicateAsNew(
   // `refreshState` also replays unfinished duplicate projections from the outbox.
   await ctx.refreshState();
   const duplicateDocId =
-    outcome.record.op.op === "object.upsert" ? outcome.record.op.entityId : undefined;
+    outcome.record.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert ? outcome.record.op.entityId : undefined;
   const projectedDocIds = [outcome.detail?.entityId, duplicateDocId].filter(
     (id): id is string => typeof id === "string" && id.length > 0,
   );

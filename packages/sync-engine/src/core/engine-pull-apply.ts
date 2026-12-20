@@ -2,9 +2,12 @@ import {
   asAttachmentId,
   asDocumentId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   isKnownSyncEntityType,
   isPlainRecord,
   sha256Hex,
+  SYNC_CHANGELOG_OPS,
   type DocumentId,
   type SyncPullEntityRecord,
 } from "@inkade/core";
@@ -63,10 +66,10 @@ async function collectDeletePullEntry(
     return;
   }
   collectors.deletes.push({ entityType: entry.entityType, entityId: entry.entityId });
-  if (entry.entityType === "document") {
+  if (entry.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     collectors.deletedDocIds.add(entry.entityId);
     collectors.searchDeletes.push(asDocumentId(entry.entityId));
-  } else if (entry.entityType === "space") {
+  } else if (entry.entityType === CORE_ENTITY_TYPES.byKey.Space) {
     const docsInSpace = await ctx.replicaStore.listEntities("document", {
       spaceId: asSpaceId(entry.entityId),
     });
@@ -74,7 +77,7 @@ async function collectDeletePullEntry(
       collectors.deletedDocIds.add(d.entityId);
       collectors.searchDeletes.push(asDocumentId(d.entityId));
     }
-  } else if (entry.entityType === "outline_node") {
+  } else if (entry.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     collectors.deletedOutlineNodeIds.add(entry.entityId);
     const existingData = existing && isPlainRecord(existing.data) ? existing.data : null;
     const docId =
@@ -144,7 +147,7 @@ async function resolvePullPutPayload(
   const dataRec = isPlainRecord(resolvedData) ? resolvedData : null;
   if (
     entry.oversize === true &&
-    entry.entityType === "document" &&
+    entry.entityType === CORE_ENTITY_TYPES.byKey.Document &&
     dataRec &&
     typeof dataRec.contentMarkdown === "string"
   ) {
@@ -195,7 +198,7 @@ async function hydratePutPullEntry(
     ...(byteSize !== undefined ? { byteSize } : {}),
   });
 
-  if (entry.entityType === "document" && dataRec) {
+  if (entry.entityType === CORE_ENTITY_TYPES.byKey.Document && dataRec) {
     if (typeof dataRec.dailyDate === "string" && dataRec.dailyDate.length > 0) {
       collectors.pulledDailyDocs.push({ entityId: entry.entityId, dailyDate: dataRec.dailyDate });
     }
@@ -207,7 +210,7 @@ async function hydratePutPullEntry(
         collectors.searchUpserts.push(docInput);
       }
     }
-  } else if (entry.entityType === "outline_node") {
+  } else if (entry.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     const docId = resolveOutlineNodeDocumentId(scopeRootType, scopeRootId, dataRec);
     if (docId) {
       collectors.affectedOutlineDocIds.add(docId);
@@ -254,9 +257,9 @@ async function aggregateOutlineFtsUpserts(
   const docPutById = new Map<string, StoredSyncEntity>();
   const nodePutsByDocId = new Map<string, StoredSyncEntity[]>();
   for (const put of collectors.puts) {
-    if (put.entityType === "document") {
+    if (put.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       docPutById.set(put.entityId, put);
-    } else if (put.entityType === "outline_node") {
+    } else if (put.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
       const dataRec = isPlainRecord(put.data) ? put.data : null;
       const docId = resolveOutlineNodeDocumentId(put.scopeRootType, put.scopeRootId, dataRec);
       if (!docId) continue;
@@ -279,7 +282,7 @@ async function aggregateOutlineFtsUpserts(
     const docEntity = docPutById.get(docId) ?? loadedDocById.get(docId);
     if (!docEntity || !isPlainRecord(docEntity.data)) continue;
     const docData = docEntity.data;
-    if (docData.kind !== "outline") continue;
+    if (docData.kind !== DOCUMENT_KINDS.byKey.Outline) continue;
     if (isDocumentHiddenFromSearch(docData)) {
       hiddenDocIds.add(docId);
       const typedId = asDocumentId(docId);
@@ -423,7 +426,7 @@ export async function hydratePullEntries(
     if (isReplicaEntrySupersededByPullWatermark(entry.syncSeq, options?.appliedSeqFloor)) {
       continue;
     }
-    if (entry.op === "del") {
+    if (entry.op === SYNC_CHANGELOG_OPS.byKey.Del) {
       await collectDeletePullEntry(ctx, entry, collectors);
       continue;
     }
@@ -561,7 +564,7 @@ export async function applyHydratedPullBatch(
   }
   if (ctx.onAttachmentMetaReady) {
     for (const put of hydrated.puts) {
-      if (put.entityType === "attachment_meta") {
+      if (put.entityType === CORE_ENTITY_TYPES.byKey.AttachmentMeta) {
         ctx.onAttachmentMetaReady(asAttachmentId(put.entityId));
       }
     }

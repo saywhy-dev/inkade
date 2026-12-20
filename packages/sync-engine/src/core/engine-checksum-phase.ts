@@ -1,7 +1,9 @@
 import {
   asDocumentId,
   computeSyncEntityChecksum,
+  CORE_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_CHANGELOG_OPS,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
   type DocumentId,
@@ -44,7 +46,7 @@ async function removePhantomBucketEntities(
     const { bucket } = computeSyncEntityChecksum(entity.entityId, entity.syncSeq);
     if (bucketSet.has(bucket) && !serverSeenIds.has(entity.entityId)) {
       phantomDeletes.push({ entityType, entityId: entity.entityId });
-      if (entityType === "document") {
+      if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
         phantomDocIds.push(asDocumentId(entity.entityId));
       }
     }
@@ -110,7 +112,7 @@ async function repairDriftedEntityTypeBuckets(
     }
 
     for (const entry of pullRes.entries) {
-      if (entry.op === "put") {
+      if (entry.op === SYNC_CHANGELOG_OPS.byKey.Put) {
         serverSeenIds.add(entry.entityId);
       }
     }

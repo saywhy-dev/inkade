@@ -5,14 +5,15 @@ import {
   type UseMutationResult,
 } from "@tanstack/react-query";
 import {
+  asObjectId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
   isCustomEntityType,
   isPlainRecord,
   normalizeTagKey,
   type AttachEntityTagInput,
-  asObjectId,
   type AttachmentId,
   type AttachmentRecord,
   type BindEntityAttachmentInput,
@@ -24,6 +25,7 @@ import {
   type EntityTagRecord,
   type ObjectBlobRecord,
   type ObjectBlobRole,
+  type OpenEntityType,
   type SpaceId,
   type UnbindEntityAttachmentInput,
   type UpsertEntityPropertySchemaInput,
@@ -40,6 +42,11 @@ import {
 } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import { resolveWorkspaceId } from "./sync-hook-helpers.ts";
+
+const BLOB_ATTACHMENT_ENTITY_TYPES: ReadonlySet<OpenEntityType> = new Set<OpenEntityType>([
+  CORE_ENTITY_TYPES.byKey.ObjectBlob,
+  CORE_ENTITY_TYPES.byKey.AttachmentMeta,
+]);
 
 export interface LocalFirstAttachTagInput extends AttachEntityTagInput {
   readonly id?: EntityTagId | undefined;
@@ -242,9 +249,9 @@ async function runBindAttachment(
     deletedAt: null,
   };
   const scopeRootType =
-    syncRootType === "document" ||
-    syncRootType === "task" ||
-    syncRootType === "project" ||
+    syncRootType === CORE_ENTITY_TYPES.byKey.Document ||
+    syncRootType === CORE_ENTITY_TYPES.byKey.Task ||
+    syncRootType === CORE_ENTITY_TYPES.byKey.Project ||
     (syncRootType !== null && isCustomEntityType(syncRootType))
       ? syncRootType
       : null;
@@ -291,7 +298,7 @@ async function runBindAttachment(
     await syncNonDocCachesFromReplica(
       deps.queryClient,
       replicaStore,
-      new Set(["object_blob", "attachment_meta"]),
+      BLOB_ATTACHMENT_ENTITY_TYPES,
     );
   }
   return { mutationId: record.mutationId };
@@ -359,7 +366,7 @@ async function runUnbindAttachment(
     await syncNonDocCachesFromReplica(
       deps.queryClient,
       replicaStore,
-      new Set(["object_blob", "attachment_meta"]),
+      BLOB_ATTACHMENT_ENTITY_TYPES,
     );
   }
   return { mutationId: record.mutationId };

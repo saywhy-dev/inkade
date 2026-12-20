@@ -5,6 +5,8 @@ import {
   normalizeHostKind,
   resolveCancelAckTimeoutMs,
   truncateText,
+  WAKE_REASONS,
+  WAKE_SENDER_KINDS,
   type HarnessWakeProfile,
   type InkadeEvent,
   type WakeEnvelope,
@@ -110,7 +112,7 @@ export function buildWatchMonitorPayload(
     commentId: wake.commentId ?? null,
     rootWakeId: wake.rootWakeId ?? null,
     hop: wake.hop,
-    ...(wake.reason === "cancel_requested"
+    ...(wake.reason === WAKE_REASONS.byKey.CancelRequested
       ? {
           cancelAckTimeoutMs: resolveCancelAckTimeoutMs(target.profile.name, {
             [normalizeHostKind(target.profile.name)]: target.profile,
@@ -141,7 +143,7 @@ export async function processWatchWakeEvent(options: {
   }
 
   // Strictly block non-owner wakes (collaborator / system) from waking idle sessions or running nudge.
-  if (wake.senderKind !== "owner") {
+  if (wake.senderKind !== WAKE_SENDER_KINDS.byKey.Owner) {
     return { action: "ignored", reason: `non_owner_sender:${wake.senderKind}` };
   }
 

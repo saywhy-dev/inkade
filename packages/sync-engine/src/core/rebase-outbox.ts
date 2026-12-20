@@ -1,7 +1,10 @@
 import {
+  CORE_ENTITY_TYPES,
   isPermanentSyncRejectionCode,
   isPlainRecord,
   sha256Hex,
+  SYNC_OP_NAMES,
+  SYNC_PUSH_ERROR_CODES,
   type OpenEntityType,
   type SyncMutationOp,
   type SyncPushMutationResult,
@@ -28,7 +31,7 @@ function resolveNextBaseContentSha256(
       return sha256Hex(result.entity.contentMarkdown);
     }
   }
-  if (settledOp.op === "prose.patch") {
+  if (settledOp.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     if (typeof settledOp.contentSha256 === "string" && settledOp.contentSha256.length > 0) {
       return settledOp.contentSha256;
     }
@@ -37,7 +40,7 @@ function resolveNextBaseContentSha256(
     }
     return settledOp.contentBlobSha256;
   }
-  if (settledOp.op === "object.upsert" && settledOp.entityType === "document") {
+  if (settledOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert && settledOp.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     if (settledOp.payload.contentMarkdown !== undefined) {
       return sha256Hex(settledOp.payload.contentMarkdown);
     }
@@ -47,13 +50,13 @@ function resolveNextBaseContentSha256(
 }
 
 export function getDocumentMutationTargetId(op: SyncMutationOp): string | null {
-  if (op.op === "prose.patch") return op.documentId;
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) return op.documentId;
   if (
-    op.op === "outline.batch" ||
-    ((op.op === "object.patch" ||
-      op.op === "object.lifecycle" ||
-      op.op === "object.upsert") &&
-      op.entityType === "document")
+    op.op === SYNC_OP_NAMES.byKey.OutlineBatch ||
+    ((op.op === SYNC_OP_NAMES.byKey.ObjectPatch ||
+      op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle ||
+      op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) &&
+      op.entityType === CORE_ENTITY_TYPES.byKey.Document)
   ) {
     return op.entityId;
   }
@@ -69,8 +72,8 @@ export function shouldRebaseDocumentPatchVersion(
   if (pendingExpectedVersion === newVersion - 1) return true;
   if (
     pending.derivedFromMutationId === upstream.mutationId &&
-    upstream.op.op === "object.patch" &&
-    upstream.op.entityType === "document" &&
+    upstream.op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
+    upstream.op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
     upstream.op.expectedVersion !== undefined &&
     pendingExpectedVersion === upstream.op.expectedVersion
   ) {
@@ -86,14 +89,14 @@ function shouldRebaseNonDocExpectedVersion(
   newVersion: number,
 ): boolean {
   const op = pending.op;
-  const isNonDocPatch = op.op === "object.patch" && op.entityType !== "document";
-  const isLockedLifecycle = op.op === "object.lifecycle" && op.expectedVersion !== undefined;
+  const isNonDocPatch = op.op === SYNC_OP_NAMES.byKey.ObjectPatch && op.entityType !== CORE_ENTITY_TYPES.byKey.Document;
+  const isLockedLifecycle = op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle && op.expectedVersion !== undefined;
   if (!isNonDocPatch && !isLockedLifecycle) return false;
   if (isDerivedFromSettled) return true;
   if (
-    upstream.op.op !== "object.patch" &&
-    upstream.op.op !== "object.upsert" &&
-    upstream.op.op !== "object.lifecycle"
+    upstream.op.op !== SYNC_OP_NAMES.byKey.ObjectPatch &&
+    upstream.op.op !== SYNC_OP_NAMES.byKey.ObjectUpsert &&
+    upstream.op.op !== SYNC_OP_NAMES.byKey.ObjectLifecycle
   ) {
     return false;
   }
@@ -114,7 +117,7 @@ function rebasePendingOpOnApplied(
   nextBaseSha: string | undefined,
 ): SyncMutationOp | null {
   const op = pending.op;
-  if (isDerivedFromSettled && op.op === "prose.patch") {
+  if (isDerivedFromSettled && op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     return {
       ...op,
       baseVersion: newVersion,
@@ -126,14 +129,14 @@ function rebasePendingOpOnApplied(
   }
   const isFollowUpDocPatch =
     settledDocId !== null &&
-    op.op === "object.patch" &&
-    op.entityType === "document" &&
+    op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
+    op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
     op.entityId === settledDocId &&
     op.expectedVersion !== undefined &&
     (isDerivedFromSettled || pending.clientSeq > mutation.clientSeq);
   if (
     isFollowUpDocPatch &&
-    op.op === "object.patch" &&
+    op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
     op.expectedVersion !== undefined &&
     shouldRebaseDocumentPatchVersion(mutation, pending, op.expectedVersion, newVersion)
   ) {
@@ -235,7 +238,7 @@ export async function settleRedirectedInTx(
 ): Promise<RedirectAliasOutcome | undefined> {
   await tx.deleteMutation(mutation.mutationId);
   const entityType = result.entityType ?? inferSyncEntityTypeFromOp(mutation.op);
-  const oldId = mutation.op.op === "prose.patch" ? mutation.op.documentId : mutation.op.entityId;
+  const oldId = mutation.op.op === SYNC_OP_NAMES.byKey.ProsePatch ? mutation.op.documentId : mutation.op.entityId;
   const canonicalId = result.canonicalEntityId;
 
   if (!canonicalId || canonicalId === oldId) {
@@ -264,7 +267,7 @@ export async function settleRedirectedInTx(
     (m): m is ProsePatchOpRecord =>
       m.mutationId !== mutation.mutationId &&
       m.status === "pending" &&
-      m.op.op === "prose.patch" &&
+      m.op.op === SYNC_OP_NAMES.byKey.ProsePatch &&
       m.op.documentId === canonicalId,
   );
 
@@ -280,7 +283,7 @@ export async function settleRedirectedInTx(
       existingPendingUpdateInCanonical &&
       m.mutationId !== existingPendingUpdateInCanonical.mutationId &&
       m.status === "pending" &&
-      rewrittenOp.op === "prose.patch" &&
+      rewrittenOp.op === SYNC_OP_NAMES.byKey.ProsePatch &&
       rewrittenOp.documentId === canonicalId
     ) {
       const mergedRefs = [
@@ -336,19 +339,19 @@ function stripNestedExpectedVersion<T extends object>(
 function stripExpectedVersionFromLwwPatch(
   op: Extract<SyncMutationOp, { readonly op: "object.patch" }>,
 ): SyncMutationOp | null {
-  if (op.entityType === "document") return null;
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Document) return null;
   const hasTopLevel = op.expectedVersion !== undefined;
-  if (op.entityType === "task") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     const nested = stripNestedExpectedVersion(op.patch);
     if (!hasTopLevel && !nested.stripped) return null;
     return { op: "object.patch", entityType: "task", entityId: op.entityId, patch: nested.next };
   }
-  if (op.entityType === "project") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     const nested = stripNestedExpectedVersion(op.patch);
     if (!hasTopLevel && !nested.stripped) return null;
     return { op: "object.patch", entityType: "project", entityId: op.entityId, patch: nested.next };
   }
-  if (op.entityType === "object_type") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.ObjectType) {
     const nested = stripNestedExpectedVersion(op.patch);
     if (!hasTopLevel && !nested.stripped) return null;
     return {
@@ -358,7 +361,7 @@ function stripExpectedVersionFromLwwPatch(
       patch: nested.next,
     };
   }
-  if (op.entityType === "user_preferences") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.UserPreferences) {
     const nested = stripNestedExpectedVersion(op.patch);
     if (!hasTopLevel && !nested.stripped) return null;
     return {
@@ -379,7 +382,7 @@ async function tryRebaseStaleLwwPatchInTx(
   errorCode: string,
   nowIso: string,
 ): Promise<boolean> {
-  if (errorCode !== "VERSION_CONFLICT" || mutation.op.op !== "object.patch") {
+  if (errorCode !== SYNC_PUSH_ERROR_CODES.byKey.VersionConflict || mutation.op.op !== SYNC_OP_NAMES.byKey.ObjectPatch) {
     return false;
   }
   const rebasedOp = stripExpectedVersionFromLwwPatch(mutation.op);

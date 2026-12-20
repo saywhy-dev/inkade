@@ -8,7 +8,7 @@ import type {
   UnifiedSearchHitInput,
   UnifiedSearchResultItem,
 } from "@inkade/core";
-import { tagMatchesHierarchyFilter } from "@inkade/core";
+import { CORE_ENTITY_TYPES, SEMANTIC_SEARCH_MODES, tagMatchesHierarchyFilter } from "@inkade/core";
 import type {
   LocalReplicaStore,
   SyncSearchEnrichedHit,
@@ -63,7 +63,11 @@ export interface RemoteSearchOutcome {
 }
 
 const DEFAULT_LOCAL_LIMIT = 20;
-const DEFAULT_CHECK_ENTITY_TYPES: readonly OpenEntityType[] = ["document", "task", "project"];
+const DEFAULT_CHECK_ENTITY_TYPES: readonly OpenEntityType[] = [
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Task,
+  CORE_ENTITY_TYPES.byKey.Project,
+];
 export const EMPTY_LOCAL_HITS: readonly UnifiedSearchHitInput[] = [];
 export const EMPTY_REMOTE_HITS: readonly InstantHybridRemoteHit[] = [];
 export const fallbackErrorByRemoteError = new WeakMap<object, unknown>();
@@ -349,16 +353,16 @@ export async function runLocalSearchQuery(args: {
 
   const limit = filter.limit ?? DEFAULT_LOCAL_LIMIT;
   const wantDocs =
-    (filter.entityType === undefined || filter.entityType === "document") && !filter.projectId;
+    (filter.entityType === undefined || filter.entityType === CORE_ENTITY_TYPES.byKey.Document) && !filter.projectId;
   const canQueryTasksDirectly =
     !storesLackAst || (primaryReplica !== null && typeof primaryReplica.queryEntitiesByAst === "function");
   const wantTasks =
     canQueryTasksDirectly &&
-    (filter.entityType === undefined || filter.entityType === "task") &&
+    (filter.entityType === undefined || filter.entityType === CORE_ENTITY_TYPES.byKey.Task) &&
     !filter.kind;
   const wantProjects =
     canQueryTasksDirectly &&
-    (filter.entityType === undefined || filter.entityType === "project") &&
+    (filter.entityType === undefined || filter.entityType === CORE_ENTITY_TYPES.byKey.Project) &&
     !filter.kind &&
     !filter.tag;
 
@@ -481,7 +485,7 @@ export async function runRemoteSearchQuery(args: {
 
   let semanticFallbackError: unknown = null;
 
-  if (remoteMode === "hybrid" || remoteMode === "semantic") {
+  if (remoteMode === SEMANTIC_SEARCH_MODES.byKey.Hybrid || remoteMode === SEMANTIC_SEARCH_MODES.byKey.Semantic) {
     try {
       const res = await client.search.semantic(
         { ...commonInput, mode: remoteMode },
@@ -501,7 +505,7 @@ export async function runRemoteSearchQuery(args: {
         return { identity, hits: EMPTY_REMOTE_HITS, semanticFallbackError: null };
       }
       semanticFallbackError = err;
-      if (remoteMode === "semantic") {
+      if (remoteMode === SEMANTIC_SEARCH_MODES.byKey.Semantic) {
         const errorObj = toError(err);
         fallbackErrorByRemoteError.set(errorObj, err);
         throw errorObj;
@@ -555,7 +559,7 @@ export function attachMatchSourceToMergedItems(
     if (remoteSource) {
       return { ...item, matchSource: remoteSource };
     }
-    if (item.source === "local" || remoteMode === "keyword") {
+    if (item.source === "local" || remoteMode === SEMANTIC_SEARCH_MODES.byKey.Keyword) {
       return { ...item, matchSource: "keyword" };
     }
     return { ...item, matchSource: remoteMode };

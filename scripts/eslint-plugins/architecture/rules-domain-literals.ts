@@ -2,9 +2,8 @@ import ts from "typescript";
 import {
   collectStaticStringArrayElements,
   extractArrayElementStringLiteralType,
+  extractDeclaredLiteralTypeInfo,
   extractSetElementStringLiteralType,
-  extractStringLiteralTypeInfo,
-  getUnNarrowedDeclaredType,
   isExcludedDomainLiteralFile,
   isInsideLiteralSetDefinition,
   isMapLikeType,
@@ -125,8 +124,7 @@ export const domainLiteralRules: Record<string, EslintRuleModule> = {
         const peerText = unwrappedPeer.getText(sf).trim();
         if (matchesOpenStringRegistry(filename, peerText, lit)) return;
 
-        const declType = getUnNarrowedDeclaredType(unwrappedPeer, checker);
-        const info = extractStringLiteralTypeInfo(declType, checker);
+        const info = extractDeclaredLiteralTypeInfo(unwrappedPeer, checker);
 
         const eligibleLiterals = resolveEligibleDomainLiterals(
           info,

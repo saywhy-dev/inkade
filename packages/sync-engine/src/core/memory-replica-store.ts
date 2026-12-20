@@ -1,5 +1,6 @@
 import {
   computeSyncEntityChecksum,
+  CORE_ENTITY_TYPES,
   SYNC_SCHEMA_VERSION,
   type EntityRef,
   type ObjectQueryAST,
@@ -221,7 +222,7 @@ export class MemoryReplicaStore implements LocalReplicaStore {
     >();
 
     for (const entity of this.entities.values()) {
-      if (entity.entityType === "entity_property_index") {
+      if (entity.entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) {
         continue;
       }
       if (typeFilter && !typeFilter.has(entity.entityType)) {

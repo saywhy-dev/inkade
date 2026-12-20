@@ -1,5 +1,6 @@
 import type { DocumentId, SyncMutationOp } from "@inkade/core";
 import type { DeadLetterRecord, OutboxMutationRecord } from "@inkade/sync-engine";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 
 export type DocumentAutosaveStatus = "idle" | "saving" | "saved" | "unsaved";
 
@@ -46,11 +47,11 @@ function objectOpTargetsDocument(
   op: Extract<SyncMutationOp, { readonly op: "object.upsert" | "object.patch" | "object.lifecycle" }>,
   documentId: DocumentId,
 ): boolean {
-  if (op.entityType === "document") return op.entityId === documentId;
-  if (op.op === "object.upsert" && op.entityType === "document_asset") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Document) return op.entityId === documentId;
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset) {
     return op.payload.documentId === documentId;
   }
-  if (op.op === "object.lifecycle" && op.entityType === "document_asset") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle && op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset) {
     return op.transitionParams?.documentId === documentId;
   }
   return false;
@@ -61,35 +62,35 @@ function relationOpTargetsDocument(
   documentId: DocumentId,
 ): boolean {
   switch (op.relation) {
-    case "entity_comment":
-      return op.action === "create" && op.targetType === "document" && op.targetId === documentId;
-    case "entity_tag":
-    case "object_blob":
-    case "thread_binding":
-      return op.targetType === "document" && op.targetId === documentId;
-    case "entity_link":
+    case CORE_ENTITY_TYPES.byKey.EntityComment:
+      return op.action === "create" && op.targetType === CORE_ENTITY_TYPES.byKey.Document && op.targetId === documentId;
+    case CORE_ENTITY_TYPES.byKey.EntityTag:
+    case CORE_ENTITY_TYPES.byKey.ObjectBlob:
+    case CORE_ENTITY_TYPES.byKey.ThreadBinding:
+      return op.targetType === CORE_ENTITY_TYPES.byKey.Document && op.targetId === documentId;
+    case CORE_ENTITY_TYPES.byKey.EntityLink:
       return (
         op.action === "create" &&
-        ((op.input.srcType === "document" && op.input.srcId === documentId) ||
-          (op.input.dstType === "document" && op.input.dstId === documentId))
+        ((op.input.srcType === CORE_ENTITY_TYPES.byKey.Document && op.input.srcId === documentId) ||
+          (op.input.dstType === CORE_ENTITY_TYPES.byKey.Document && op.input.dstId === documentId))
       );
-    case "entity_property_schema":
+    case CORE_ENTITY_TYPES.byKey.EntityPropertySchema:
       return false;
   }
 }
 
 function opTargetsDocument(op: SyncMutationOp, documentId: DocumentId): boolean {
   switch (op.op) {
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       return op.documentId === documentId;
-    case "outline.batch":
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       return op.entityId === documentId;
-    case "object.upsert":
-    case "object.patch":
-    case "object.lifecycle":
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
       return objectOpTargetsDocument(op, documentId);
-    case "relation.mutate":
+    case SYNC_OP_NAMES.byKey.RelationMutate:
       return relationOpTargetsDocument(op, documentId);
   }
 }

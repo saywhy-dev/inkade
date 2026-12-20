@@ -4,6 +4,9 @@ import { sha256Hex } from "./sync/hash.ts";
 import type { DocumentKind } from "./types/common.ts";
 import type { ContentTrustTier } from "./types/trust.ts";
 import type { WorkflowScopeType } from "./types/workflow.ts";
+import { DOCUMENT_KINDS } from "./types/common.ts";
+import { CONTENT_TRUST_TIERS } from "./types/trust.ts";
+import { WORKFLOW_SCOPE_TYPES } from "./types/workflow.ts";
 
 export const GUIDANCE_MAX_SPACE_DEPTH = 3 as const;
 export const GUIDANCE_MAX_TOKENS_PER_LAYER = 1500 as const;
@@ -118,10 +121,10 @@ export function validateGuidanceAttestation(
   if (candidate.trashedAt != null) {
     return rejectCandidate(candidate, "trashed");
   }
-  if (candidate.documentKind && candidate.documentKind !== "article") {
+  if (candidate.documentKind && candidate.documentKind !== DOCUMENT_KINDS.byKey.Article) {
     return rejectCandidate(candidate, "unsupported_kind");
   }
-  if (candidate.trustTier !== "owner_authored") {
+  if (candidate.trustTier !== CONTENT_TRUST_TIERS.byKey.OwnerAuthored) {
     return rejectCandidate(candidate, "untrusted_tier");
   }
   if (!candidate.ownerAttestedAt || candidate.ownerAttestedAt.trim().length === 0) {
@@ -260,7 +263,7 @@ function resolveSpaceDepth(
   candidate: GuidanceLayerCandidate,
   nextImplicitDepth: () => number,
 ): number {
-  if (candidate.layerKind !== "space") return 0;
+  if (candidate.layerKind !== WORKFLOW_SCOPE_TYPES.byKey.Space) return 0;
   if (
     typeof candidate.depth === "number" &&
     Number.isFinite(candidate.depth) &&
@@ -318,8 +321,8 @@ function collectAttestedBuckets(
     }
     seenKeys.add(key);
 
-    if (candidate.layerKind === "workspace") workspaces.push(normalized);
-    else if (candidate.layerKind === "space") spaces.push(normalized);
+    if (candidate.layerKind === WORKFLOW_SCOPE_TYPES.byKey.Workspace) workspaces.push(normalized);
+    else if (candidate.layerKind === WORKFLOW_SCOPE_TYPES.byKey.Space) spaces.push(normalized);
     else projects.push(normalized);
   }
 

@@ -2,6 +2,8 @@ import {
   isKnownSyncEntityType,
   isPlainRecord,
   markdownToPlainText,
+  SYNC_MUTATION_STATUSES,
+  SYNC_OP_NAMES,
   type DocumentId,
   type OpenEntityType,
   type SyncMutationOp,
@@ -49,7 +51,7 @@ export async function reconcileRejectedReplica(input: {
         result.canonicalEntityId ??
         (typeof result.entity.id === "string"
           ? result.entity.id
-          : (result.entityId ?? (op.op === "prose.patch" ? op.documentId : op.entityId)));
+          : (result.entityId ?? (op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId)));
       const existing = await replicaStore.getEntity(entityType, entityId);
       // Clear stale optimistic entry with higher local updatedAt before writing authoritative server state.
       if (existing) {
@@ -65,7 +67,7 @@ export async function reconcileRejectedReplica(input: {
     }
   }
 
-  if (op.op === "daily.append") {
+  if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
     const dailyPrune = await pruneDiscardedDailyAppendOptimistic(replicaStore, op);
     if (dailyPrune.pruned) {
       return dailyPrune.deletedDocIds.length > 0
@@ -126,9 +128,9 @@ export async function settlePushResult(
 
   // STEP 1: Write Replica FIRST with monotonic guard before mutating Outbox.
   const shouldApplyReplica =
-    (result.status === "applied" ||
-      result.status === "merged" ||
-      result.status === "redirected") &&
+    (result.status === SYNC_MUTATION_STATUSES.byKey.Applied ||
+      result.status === SYNC_MUTATION_STATUSES.byKey.Merged ||
+      result.status === SYNC_MUTATION_STATUSES.byKey.Redirected) &&
     (result.entity !== undefined ||
       result.assignedFields !== undefined ||
       isDeleteSyncMutationOp(mutation.op));
@@ -156,19 +158,19 @@ export async function settlePushResult(
   await outboxStore.runAtomicOutboxTx(async (tx) => {
     const all = (await tx.getAllMutations()).sort((a, b) => a.clientSeq - b.clientSeq);
     switch (result.status) {
-      case "applied":
+      case SYNC_MUTATION_STATUSES.byKey.Applied:
         await settleAppliedInTx(tx, all, mutation, result, nowIso);
         return;
-      case "redirected":
+      case SYNC_MUTATION_STATUSES.byKey.Redirected:
         redirectAlias = await settleRedirectedInTx(tx, all, mutation, result, nowIso);
         return;
-      case "merged":
+      case SYNC_MUTATION_STATUSES.byKey.Merged:
         editorRebase = await settleMergedInTx(tx, all, mutation, result, nowIso);
         return;
-      case "conflict":
+      case SYNC_MUTATION_STATUSES.byKey.Conflict:
         await settleConflictInTx(tx, all, mutation, result, nowIso);
         return;
-      case "rejected": {
+      case SYNC_MUTATION_STATUSES.byKey.Rejected: {
         const rejectedOutcome = await settleRejectedInTx(tx, all, mutation, result, nowIso);
         blockedMutationIds = rejectedOutcome.blockedMutationIds;
         rejectedDidRebase = rejectedOutcome.rebased;
@@ -177,7 +179,7 @@ export async function settlePushResult(
     }
   });
 
-  if (result.status === "rejected" && !rejectedDidRebase) {
+  if (result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && !rejectedDidRebase) {
     const rollbackOutcome = await reconcileRejectedReplica({
       replicaStore,
       op: mutation.op,
@@ -231,9 +233,9 @@ function shouldApplyResultToReplica(
   result: SyncPushMutationResult,
 ): boolean {
   return (
-    (result.status === "applied" ||
-      result.status === "merged" ||
-      result.status === "redirected") &&
+    (result.status === SYNC_MUTATION_STATUSES.byKey.Applied ||
+      result.status === SYNC_MUTATION_STATUSES.byKey.Merged ||
+      result.status === SYNC_MUTATION_STATUSES.byKey.Redirected) &&
     (result.entity !== undefined ||
       result.assignedFields !== undefined ||
       isDeleteSyncMutationOp(mutation.op))
@@ -344,7 +346,7 @@ async function settleOneEntryInCachedTx(args: {
   const liveMutation = cachedTx.getMutationById(entry.mutation.mutationId) ?? entry.mutation;
   if (
     cascadeBlockedInBatch.has(entry.mutation.mutationId) &&
-    entry.result.status === "rejected"
+    entry.result.status === SYNC_MUTATION_STATUSES.byKey.Rejected
   ) {
     await cachedTx.proxy.putMutation({
       ...liveMutation,
@@ -359,7 +361,7 @@ async function settleOneEntryInCachedTx(args: {
     entry.deferredGroupAborted && liveMutation.groupId
       ? conflictBlockedByGroup.get(liveMutation.groupId)
       : undefined;
-  if (conflictRootId !== undefined && entry.result.status === "rejected") {
+  if (conflictRootId !== undefined && entry.result.status === SYNC_MUTATION_STATUSES.byKey.Rejected) {
     await cachedTx.proxy.putMutation({
       ...liveMutation,
       status: "blocked_by_dependency",
@@ -373,7 +375,7 @@ async function settleOneEntryInCachedTx(args: {
     entry.deferredGroupAborted &&
     liveMutation.groupId &&
     rebasedGroups.has(liveMutation.groupId) &&
-    entry.result.status === "rejected"
+    entry.result.status === SYNC_MUTATION_STATUSES.byKey.Rejected
   ) {
     await cachedTx.proxy.putMutation({
       ...liveMutation,
@@ -389,10 +391,10 @@ async function settleOneEntryInCachedTx(args: {
 
   const all = cachedTx.getAll();
   switch (entry.result.status) {
-    case "applied":
+    case SYNC_MUTATION_STATUSES.byKey.Applied:
       await settleAppliedInTx(cachedTx.proxy, all, liveMutation, entry.result, nowIso);
       return { rejectedDidRebase: false, cascadeBlockedWithoutSettle: false };
-    case "redirected": {
+    case SYNC_MUTATION_STATUSES.byKey.Redirected: {
       const redirectAlias = await settleRedirectedInTx(
         cachedTx.proxy,
         all,
@@ -406,7 +408,7 @@ async function settleOneEntryInCachedTx(args: {
         cascadeBlockedWithoutSettle: false,
       };
     }
-    case "merged": {
+    case SYNC_MUTATION_STATUSES.byKey.Merged: {
       const editorRebase = await settleMergedInTx(
         cachedTx.proxy,
         all,
@@ -416,13 +418,13 @@ async function settleOneEntryInCachedTx(args: {
       );
       return { editorRebase, rejectedDidRebase: false, cascadeBlockedWithoutSettle: false };
     }
-    case "conflict":
+    case SYNC_MUTATION_STATUSES.byKey.Conflict:
       await settleConflictInTx(cachedTx.proxy, all, liveMutation, entry.result, nowIso);
       if (liveMutation.groupId) {
         conflictBlockedByGroup.set(liveMutation.groupId, liveMutation.mutationId);
       }
       return { rejectedDidRebase: false, cascadeBlockedWithoutSettle: false };
-    case "rejected": {
+    case SYNC_MUTATION_STATUSES.byKey.Rejected: {
       const rejectedOutcome = await settleRejectedInTx(
         cachedTx.proxy,
         all,
@@ -516,7 +518,7 @@ export async function settlePushBatch(input: {
 
     if (
       !item.cascadeBlockedWithoutSettle &&
-      item.entry.result.status === "rejected" &&
+      item.entry.result.status === SYNC_MUTATION_STATUSES.byKey.Rejected &&
       !item.rejectedDidRebase
     ) {
       const rollbackOutcome = await reconcileRejectedReplica({

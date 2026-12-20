@@ -11,6 +11,7 @@ import {
   type WorkspaceId,
 } from "./ids.ts";
 import {
+  CONTENT_TRUST_TIERS,
   contentTrustTierSchema,
   entityRefSchema,
   entityTypeSchema,
@@ -27,8 +28,8 @@ export const MAX_ADHOC_CONTEXT_TOKENS = 200_000;
 export const MIN_ADHOC_CONTEXT_TOKENS = 100;
 
 export const DEFAULT_CONTEXT_PACK_ALLOWED_TRUST_TIERS = [
-  "owner_authored",
-  "agent_authored",
+  CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
+  CONTENT_TRUST_TIERS.byKey.AgentAuthored,
 ] as const;
 
 export const contextPackSlugSchema = z

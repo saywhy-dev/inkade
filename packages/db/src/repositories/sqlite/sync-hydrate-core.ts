@@ -176,7 +176,7 @@ export function loadAllowedTargetRoots(
     for (const row of rows) {
       if (
         row.deletedAt === null &&
-        row.visibility === "user" &&
+        row.visibility === DOCUMENT_VISIBILITIES.byKey.User &&
         isEntitySpaceAllowed(row.spaceId, hydrate.scope) &&
         isTagsAllowed(objTags.get(row.id) ?? [], hydrate.scope) &&
         isTrustTierAllowed(entityType, row.trustTier, hydrate.scope)

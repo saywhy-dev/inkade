@@ -1,10 +1,13 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import {
   asSpaceId,
+  ATTACHMENT_EXTRACTION_STATUSES,
+  CORE_ENTITY_TYPES,
   createId,
   getEntitySyncMetadata,
   ID_PREFIXES,
   InkadeError,
+  SYNC_CHANGELOG_OPS,
   type AssetKind,
   type AttachmentExtractionStatus,
   type AttachmentId,
@@ -71,22 +74,22 @@ function emitAttachmentMetaSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId
 
 function emitDocumentAssetSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, assetId: string, companionDocumentId: string | null, op: "put" | "del", ts: string): void {
   const docMeta = companionDocumentId ? lookupDocumentMetaForSync(ctx.sqlite, workspaceId, companionDocumentId) : null;
-  if (op === "put" && companionDocumentId && (!docMeta || docMeta.trashedAt !== null)) return;
+  if (op === SYNC_CHANGELOG_OPS.byKey.Put && companionDocumentId && (!docMeta || docMeta.trashedAt !== null)) return;
   recordSyncChangeSync(
     ctx.sqlite,
     workspaceId,
-    [{ entityType: "document_asset", entityId: assetId, op, scopeRootType: companionDocumentId ? "document" : "document_asset", scopeRootId: companionDocumentId ?? assetId, spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null, entitySubtype: op === "put" ? (docMeta?.kind ?? null) : null, visibility: op === "put" ? (docMeta?.visibility ?? null) : null, occurredAt: ts }],
+    [{ entityType: "document_asset", entityId: assetId, op, scopeRootType: companionDocumentId ? "document" : "document_asset", scopeRootId: companionDocumentId ?? assetId, spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null, entitySubtype: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.kind ?? null) : null, visibility: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.visibility ?? null) : null, occurredAt: ts }],
     ts,
   );
 }
 
 function emitDocumentArtifactSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, artifactId: string, documentId: string, op: "put" | "del", ts: string): void {
   const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, documentId);
-  if (op === "put" && (!docMeta || docMeta.trashedAt !== null)) return;
+  if (op === SYNC_CHANGELOG_OPS.byKey.Put && (!docMeta || docMeta.trashedAt !== null)) return;
   recordSyncChangeSync(
     ctx.sqlite,
     workspaceId,
-    [{ entityType: "document_artifact", entityId: artifactId, op, scopeRootType: "document", scopeRootId: documentId, spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null, entitySubtype: op === "put" ? (docMeta?.kind ?? null) : null, visibility: op === "put" ? (docMeta?.visibility ?? null) : null, occurredAt: ts }],
+    [{ entityType: "document_artifact", entityId: artifactId, op, scopeRootType: "document", scopeRootId: documentId, spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null, entitySubtype: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.kind ?? null) : null, visibility: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.visibility ?? null) : null, occurredAt: ts }],
     ts,
   );
 }
@@ -116,8 +119,8 @@ export function clearCoverBlobSync(ctx: SqliteRepoContext, workspaceId: Workspac
     workspaceId,
     affected.map((row) => {
       const descriptor = getEntitySyncMetadata(row.typeId);
-      const scopeRootType = descriptor?.cvrRoot ? row.typeId : (row.typeId === "outline_node" ? "document" : row.typeId);
-      const scopeRootId = row.typeId === "outline_node"
+      const scopeRootType = descriptor?.cvrRoot ? row.typeId : (row.typeId === CORE_ENTITY_TYPES.byKey.OutlineNode ? "document" : row.typeId);
+      const scopeRootId = row.typeId === CORE_ENTITY_TYPES.byKey.OutlineNode
         ? (ctx.db
             .select({ documentId: documentNodes.documentId })
             .from(documentNodes)
@@ -309,7 +312,7 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
       const blob = ctx.db.select().from(blobs).where(and(eq(blobs.workspaceId, workspaceId), eq(blobs.id, attachmentId), isNull(blobs.deletedAt))).get();
       if (!blob) return null;
       const ts = nowIso();
-      const errorCode: BlobExtractionErrorCode | null = extractionStatus === "failed" ? "EXTRACTION_FAILED" : null;
+      const errorCode: BlobExtractionErrorCode | null = extractionStatus === ATTACHMENT_EXTRACTION_STATUSES.byKey.Failed ? "EXTRACTION_FAILED" : null;
       ctx.db
         .insert(blobDerivatives)
         .values({

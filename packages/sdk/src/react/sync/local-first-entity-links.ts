@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
@@ -73,7 +74,7 @@ async function runCreateLink(
     await Promise.all(
       inkadeInvalidations.entityLinkChanged(
         deps.queryClient,
-        link.dstType === "document" && link.dstId ? (link.dstId as DocumentId) : undefined,
+        link.dstType === CORE_ENTITY_TYPES.byKey.Document && link.dstId ? (link.dstId as DocumentId) : undefined,
       ),
     );
     return { link, mutationId: null };
@@ -154,7 +155,7 @@ async function runUpdateLink(
       inkadeInvalidations.entityLinkChanged(
         deps.queryClient,
         vars.targetDocumentId ??
-          (link.dstType === "document" && link.dstId ? (link.dstId as DocumentId) : undefined),
+          (link.dstType === CORE_ENTITY_TYPES.byKey.Document && link.dstId ? (link.dstId as DocumentId) : undefined),
       ),
     );
     return { link, mutationId: null };

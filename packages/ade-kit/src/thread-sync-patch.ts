@@ -1,4 +1,5 @@
 import {
+  ADE_THREAD_STATUSES,
   resolveCancelAckTimeoutMs,
   truncateText,
   type AdeThreadBinding,
@@ -77,7 +78,7 @@ export function truncateAssistantSummary(
 }
 
 function shouldMarkUnreadForStatus(status: AdeThreadStatus): boolean {
-  return status === "completed" || status === "waiting_input" || status === "failed";
+  return status === ADE_THREAD_STATUSES.byKey.Completed || status === ADE_THREAD_STATUSES.byKey.WaitingInput || status === ADE_THREAD_STATUSES.byKey.Failed;
 }
 
 export function snapshotFromBinding(binding: AdeThreadBinding): SyncedSnapshot {

@@ -1,7 +1,11 @@
 import {
+  CORE_ENTITY_TYPES,
   isCustomEntityType,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   resolveSyncOpMetadata,
+  SYNC_OP_NAMES,
   SYNC_WRITABLE_UPSERT_ENTITY_TYPES,
+  WORKFLOW_SCOPE_TYPES,
   type DocumentId,
   type OpenEntityType,
   type RelationMutateOp,
@@ -12,12 +16,12 @@ import type { OutboxMutationRecord } from "../types/index.ts";
 
 const WRITABLE_UPSERT_TYPES: ReadonlySet<string> = new Set(SYNC_WRITABLE_UPSERT_ENTITY_TYPES.values);
 const RELATION_TYPES: ReadonlySet<string> = new Set<RelationMutateOp["relation"]>([
-  "entity_comment",
-  "entity_link",
-  "entity_tag",
-  "object_blob",
-  "entity_property_schema",
-  "thread_binding",
+  CORE_ENTITY_TYPES.byKey.EntityComment,
+  CORE_ENTITY_TYPES.byKey.EntityLink,
+  CORE_ENTITY_TYPES.byKey.EntityTag,
+  CORE_ENTITY_TYPES.byKey.ObjectBlob,
+  CORE_ENTITY_TYPES.byKey.EntityPropertySchema,
+  CORE_ENTITY_TYPES.byKey.ThreadBinding,
 ]);
 const RELATION_CREATE_ACTIONS: ReadonlySet<string> = new Set([
   "create",
@@ -27,7 +31,7 @@ const RELATION_CREATE_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 function getRecordEntityId(op: SyncMutationOp): string {
-  return op.op === "prose.patch" ? op.documentId : op.entityId;
+  return op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId;
 }
 
 export function addObjectUpsertDeps(
@@ -37,7 +41,7 @@ export function addObjectUpsertDeps(
   entityId: string,
 ): void {
   for (const m of candidates) {
-    if (m.op.op === "object.upsert" && m.op.entityType === entityType && m.op.entityId === entityId) {
+    if (m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && m.op.entityType === entityType && m.op.entityId === entityId) {
       deps.add(m.mutationId);
     }
   }
@@ -51,7 +55,7 @@ function addRelationCreateDeps(
 ): void {
   for (const m of candidates) {
     if (
-      m.op.op === "relation.mutate" &&
+      m.op.op === SYNC_OP_NAMES.byKey.RelationMutate &&
       m.op.relation === relation &&
       RELATION_CREATE_ACTIONS.has(m.op.action) &&
       m.op.entityId === entityId
@@ -76,15 +80,15 @@ export function addSpaceDeps(
   includeSchemas: boolean,
 ): void {
   for (const m of candidates) {
-    if (m.op.op === "object.upsert" && m.op.entityType === "space" && m.op.entityId === spaceId) {
+    if (m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && m.op.entityType === CORE_ENTITY_TYPES.byKey.Space && m.op.entityId === spaceId) {
       deps.add(m.mutationId);
     }
     if (
       includeSchemas &&
-      m.op.op === "relation.mutate" &&
-      m.op.relation === "entity_property_schema" &&
+      m.op.op === SYNC_OP_NAMES.byKey.RelationMutate &&
+      m.op.relation === CORE_ENTITY_TYPES.byKey.EntityPropertySchema &&
       m.op.action === "upsert" &&
-      m.op.scopeType === "space" &&
+      m.op.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space &&
       m.op.scopeId === spaceId
     ) {
       deps.add(m.mutationId);
@@ -98,12 +102,12 @@ export function addOutlineNodeCreateDeps(
   candidates: readonly OutboxMutationRecord[],
 ): void {
   for (const m of candidates) {
-    if (m.op.op === "outline.batch") {
+    if (m.op.op === SYNC_OP_NAMES.byKey.OutlineBatch) {
       if (m.op.operations.some((sub) => sub.op === "create" && sub.id === nodeId)) {
         deps.add(m.mutationId);
         addDocumentCreateDeps(deps, m.op.entityId, candidates);
       }
-    } else if (m.op.op === "daily.append" && m.op.nodeId === nodeId) {
+    } else if (m.op.op === SYNC_OP_NAMES.byKey.DailyAppend && m.op.nodeId === nodeId) {
       deps.add(m.mutationId);
     }
   }
@@ -115,11 +119,11 @@ export function addTargetRefDeps(
   entityId: string,
   candidates: readonly OutboxMutationRecord[],
 ): void {
-  if (entityType === "outline_node") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     addOutlineNodeCreateDeps(deps, entityId, candidates);
     return;
   }
-  if (entityType === "space") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Space) {
     addSpaceDeps(deps, entityId as SpaceId, candidates, false);
     return;
   }
@@ -155,8 +159,8 @@ function addEntityCreateByIdDeps(
   addOutlineNodeCreateDeps(deps, entityId, candidates);
   for (const m of candidates) {
     const isUpsertCreate =
-      m.op.op === "object.upsert" ||
-      (m.op.op === "relation.mutate" && RELATION_CREATE_ACTIONS.has(m.op.action));
+      m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert ||
+      (m.op.op === SYNC_OP_NAMES.byKey.RelationMutate && RELATION_CREATE_ACTIONS.has(m.op.action));
     if (isUpsertCreate && getRecordEntityId(m.op) === entityId) {
       deps.add(m.mutationId);
     }
@@ -246,12 +250,12 @@ export function addWorkItemDeps(
   op: WorkItemDepOp,
   candidates: readonly OutboxMutationRecord[],
 ): void {
-  if (op.entityType === "task") {
-    if (op.op === "object.lifecycle") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Task) {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
       addObjectUpsertDeps(deps, candidates, "task", op.entityId);
       return;
     }
-    if (op.op === "object.patch") {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
       addObjectUpsertDeps(deps, candidates, "task", op.entityId);
       addTaskFieldDeps(deps, op.patch, candidates);
       return;
@@ -260,12 +264,12 @@ export function addWorkItemDeps(
     return;
   }
 
-  if (op.entityType === "project") {
-    if (op.op === "object.lifecycle") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Project) {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
       addObjectUpsertDeps(deps, candidates, "project", op.entityId);
       return;
     }
-    if (op.op === "object.patch") {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
       addObjectUpsertDeps(deps, candidates, "project", op.entityId);
       addProjectFieldDeps(deps, op.patch, candidates);
       return;
@@ -274,10 +278,10 @@ export function addWorkItemDeps(
     return;
   }
 
-  if (op.entityType === "project_milestone") {
-    if (op.op === "object.upsert") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.ProjectMilestone) {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
       addObjectUpsertDeps(deps, candidates, "project", op.payload.projectId);
-    } else if (op.op === "object.lifecycle") {
+    } else if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
       addObjectUpsertDeps(deps, candidates, "project_milestone", op.entityId);
       if (op.transitionParams?.projectId) {
         addObjectUpsertDeps(deps, candidates, "project", op.transitionParams.projectId);
@@ -286,13 +290,13 @@ export function addWorkItemDeps(
     return;
   }
 
-  if (op.entityType === "workflow_state") {
-    if (op.op === "object.upsert") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.WorkflowState) {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
       const scopeType = "scopeType" in op.payload ? op.payload.scopeType : undefined;
       const scopeId = "scopeId" in op.payload ? op.payload.scopeId : undefined;
-      if (scopeType === "space" && scopeId) addSpaceDeps(deps, scopeId as SpaceId, candidates, false);
-      if (scopeType === "project" && scopeId) addObjectUpsertDeps(deps, candidates, "project", scopeId);
-    } else if (op.op === "object.lifecycle") {
+      if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && scopeId) addSpaceDeps(deps, scopeId as SpaceId, candidates, false);
+      if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && scopeId) addObjectUpsertDeps(deps, candidates, "project", scopeId);
+    } else if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
       addObjectUpsertDeps(deps, candidates, "workflow_state", op.entityId);
       if (op.transitionParams?.fallbackStateId) {
         addObjectUpsertDeps(deps, candidates, "workflow_state", op.transitionParams.fallbackStateId);
@@ -313,7 +317,7 @@ function addRelationMutateDeps(
   candidates: readonly OutboxMutationRecord[],
 ): void {
   switch (op.relation) {
-    case "entity_comment":
+    case CORE_ENTITY_TYPES.byKey.EntityComment:
       if (op.action === "create") {
         addTargetRefDeps(deps, op.targetType, op.targetId, candidates);
         if (op.spaceId) addSpaceDeps(deps, op.spaceId, candidates, false);
@@ -326,7 +330,7 @@ function addRelationMutateDeps(
         addRelationCreateDeps(deps, candidates, "entity_comment", op.entityId);
       }
       return;
-    case "entity_link":
+    case CORE_ENTITY_TYPES.byKey.EntityLink:
       if (op.action === "create") {
         addTargetRefDeps(deps, op.input.srcType, op.input.srcId, candidates);
         if (op.input.dstId) addTargetRefDeps(deps, op.input.dstType, op.input.dstId, candidates);
@@ -339,7 +343,7 @@ function addRelationMutateDeps(
         addRelationCreateDeps(deps, candidates, "entity_link", op.entityId);
       }
       return;
-    case "entity_tag":
+    case CORE_ENTITY_TYPES.byKey.EntityTag:
       if (op.action === "attach") {
         if (op.spaceId) addSpaceDeps(deps, op.spaceId, candidates, false);
         addTargetRefDeps(deps, op.targetType, op.targetId, candidates);
@@ -349,7 +353,7 @@ function addRelationMutateDeps(
         addTargetRefDeps(deps, op.targetType, op.targetId, candidates);
       }
       return;
-    case "object_blob":
+    case CORE_ENTITY_TYPES.byKey.ObjectBlob:
       if (op.action === "bind") {
         addTargetRefDeps(deps, op.targetType, op.targetId, candidates);
       } else {
@@ -357,22 +361,22 @@ function addRelationMutateDeps(
         addTargetRefDeps(deps, op.targetType, op.targetId, candidates);
       }
       return;
-    case "entity_property_schema":
+    case CORE_ENTITY_TYPES.byKey.EntityPropertySchema:
       if (op.action === "upsert") {
         if (isCustomEntityType(op.entityType)) {
           addObjectUpsertDeps(deps, candidates, "object_type", op.entityType);
         }
-        if (op.scopeType === "space" && op.scopeId) addSpaceDeps(deps, op.scopeId as SpaceId, candidates, false);
-        else if (op.scopeType === "project" && op.scopeId) {
+        if (op.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && op.scopeId) addSpaceDeps(deps, op.scopeId as SpaceId, candidates, false);
+        else if (op.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && op.scopeId) {
           addObjectUpsertDeps(deps, candidates, "project", op.scopeId);
-        } else if (op.scopeType === "template" && op.scopeId) {
+        } else if (op.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template && op.scopeId) {
           addObjectUpsertDeps(deps, candidates, "document_template", op.scopeId);
         }
       } else {
         addRelationCreateDeps(deps, candidates, "entity_property_schema", op.entityId);
       }
       return;
-    case "thread_binding":
+    case CORE_ENTITY_TYPES.byKey.ThreadBinding:
       if (op.action === "upsert") {
         addTargetRefDeps(deps, op.targetType, op.targetId, candidates);
         if (op.spaceId) addSpaceDeps(deps, op.spaceId, candidates, false);
@@ -391,11 +395,11 @@ export function addCollabAndSchemaDeps(
   op: CollabAndSchemaDepOp,
   candidates: readonly OutboxMutationRecord[],
 ): void {
-  if (op.op === "relation.mutate") {
+  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
     addRelationMutateDeps(deps, op, candidates);
     return;
   }
-  if (op.op === "object.patch" || op.op === "object.lifecycle") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch || op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     addObjectUpsertDeps(deps, candidates, "object_type", op.entityId);
   }
   void resolveSyncOpMetadata;

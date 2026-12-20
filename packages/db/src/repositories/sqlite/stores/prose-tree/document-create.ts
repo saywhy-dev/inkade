@@ -1,8 +1,10 @@
 import { and, eq, isNull } from "drizzle-orm";
 import {
+  ACTOR_TYPES,
   asSpaceId,
   asWorkspaceId,
   createId,
+  DOCUMENT_KINDS,
   ID_PREFIXES,
   InkadeError,
   isSystemSpaceId,
@@ -246,7 +248,7 @@ export function createDocumentSync(
     sourceMetaJson: input.sourceMeta ? JSON.stringify(input.sourceMeta) : null,
     propertiesJson: input.properties ? JSON.stringify(input.properties) : null,
     pinned: input.pinned ?? false,
-    unreadAgentUpdate: options?.unreadAgentUpdate ?? actorType === "agent",
+    unreadAgentUpdate: options?.unreadAgentUpdate ?? actorType === ACTOR_TYPES.byKey.Agent,
     lastEditedByType: actorType,
     ts,
   });
@@ -277,7 +279,7 @@ export function createDocumentSync(
     changeSummary: options?.changeSummary ?? "Initial version",
     actorType,
     actorId: options?.actorId ?? null,
-    outlineSnapshotJson: input.kind === "outline" ? "[]" : null,
+    outlineSnapshotJson: input.kind === DOCUMENT_KINDS.byKey.Outline ? "[]" : null,
     batchId: options?.batchId ?? null,
     executionMode: options?.executionMode ?? "autonomous",
     extractedWikilinks: parsed.wikilinks,

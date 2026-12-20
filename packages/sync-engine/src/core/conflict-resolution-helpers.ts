@@ -1,8 +1,11 @@
 import {
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   extractExcerpt,
   isPlainRecord,
   markdownToPlainText,
   sha256Hex,
+  SYNC_OP_NAMES,
   type DocumentId,
 } from "@inkade/core";
 import type {
@@ -30,7 +33,7 @@ export function findPendingFollowupUpdate(
     (m) =>
       m.mutationId !== excludeMutationId &&
       m.status === "pending" &&
-      m.op.op === "prose.patch" &&
+      m.op.op === SYNC_OP_NAMES.byKey.ProsePatch &&
       m.op.documentId === entityId,
   );
 }
@@ -112,7 +115,7 @@ function readOptionalStr(val: unknown): string | null {
 export function extractDocumentPatchConflictEntries(
   record: OutboxMutationRecord,
 ): readonly DocumentPatchConflictEntry[] {
-  if (record.op.op !== "object.patch" || record.op.entityType !== "document") {
+  if (record.op.op !== SYNC_OP_NAMES.byKey.ObjectPatch || record.op.entityType !== CORE_ENTITY_TYPES.byKey.Document) {
     return [];
   }
   const patch = record.op.patch;
@@ -192,10 +195,10 @@ function toConflictScalar(value: unknown): string | boolean | number | null {
 export function extractObjectPatchConflictEntries(
   record: OutboxMutationRecord,
 ): readonly ObjectPatchConflictEntry[] {
-  if (record.op.op !== "object.patch") {
+  if (record.op.op !== SYNC_OP_NAMES.byKey.ObjectPatch) {
     return [];
   }
-  if (record.op.entityType === "document") {
+  if (record.op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return extractDocumentPatchConflictEntries(record);
   }
   const patch = isPlainRecord(record.op.patch) ? record.op.patch : {};
@@ -266,21 +269,21 @@ export async function duplicateAsNewInTx(params: {
   }
 
   const detail = target.conflictDetail;
-  if (target.op.op === "outline.batch" || Boolean(detail.outline) || input.kind === "outline") {
+  if (target.op.op === SYNC_OP_NAMES.byKey.OutlineBatch || Boolean(detail.outline) || input.kind === DOCUMENT_KINDS.byKey.Outline) {
     throw new Error("Duplicate-as-new is not supported for outline conflicts");
   }
-  if (target.op.op === "object.patch" || target.op.op === "object.lifecycle") {
+  if (target.op.op === SYNC_OP_NAMES.byKey.ObjectPatch || target.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     throw new Error("Duplicate-as-new is not supported for metadata/patch/lifecycle conflicts");
   }
   const followup = findPendingFollowupUpdate(all, target.mutationId, detail.entityId);
   const localContent =
-    followup && followup.op.op === "prose.patch"
+    followup && followup.op.op === SYNC_OP_NAMES.byKey.ProsePatch
       ? (followup.op.contentMarkdown ?? detail.localContentMarkdown)
       : detail.localContentMarkdown;
   const referencedAttachmentIds = [
     ...new Set([
       ...extractReferencedAttachmentIds(localContent),
-      ...(followup && followup.op.op === "prose.patch"
+      ...(followup && followup.op.op === SYNC_OP_NAMES.byKey.ProsePatch
         ? followup.op.referencedAttachmentIds
         : []),
     ]),

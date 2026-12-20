@@ -2,8 +2,10 @@ import {
   asDocumentId,
   asSpaceId,
   computeSyncEntityChecksum,
+  DOCUMENT_VISIBILITIES,
   isTrustTierScopedEntityType,
   SYNC_SCHEMA_VERSION,
+  type DocumentVisibility,
   type ObjectQuerySortField,
   type OpenEntityType,
   type QueryCursorValue,
@@ -267,8 +269,11 @@ export function extractDocumentFtsPayload(entry: StoredSyncEntity): SyncSearchDo
   }
   const data = entry.data;
   const trashedAt = readStringField(data, "trashedAt");
-  const visibility = readStringField(data, "visibility");
-  if (trashedAt !== null || visibility === "system_hidden") {
+  const rawVisibility = readStringField(data, "visibility");
+  const visibility: DocumentVisibility | null = DOCUMENT_VISIBILITIES.is(rawVisibility)
+    ? rawVisibility
+    : null;
+  if (trashedAt !== null || visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
     return null;
   }
 

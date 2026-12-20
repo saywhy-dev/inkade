@@ -13,6 +13,7 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import { inkadeQueryKeys, queryCollectionKey } from "./query-keys.ts";
+import { CORE_ENTITY_TYPES, DOCUMENT_KINDS } from "@inkade/core";
 
 function isCustomEntityRefType(entityType: string): entityType is CustomEntityType {
   return entityType.startsWith("custom:");
@@ -203,7 +204,7 @@ export const inkadeInvalidations = {
             inkadeQueryKeys.entityTags("document", documentId),
           ]
         : [inkadeQueryKeys.artifactsPrefix()]),
-      ...(kind === "outline" ? [queryCollectionKey("daily")] : []),
+      ...(kind === DOCUMENT_KINDS.byKey.Outline ? [queryCollectionKey("daily")] : []),
     ]);
   },
 
@@ -537,13 +538,13 @@ function resolveAttachmentTargetKeys(target?: EntityRef): readonly (readonly unk
   if (!target) {
     return [];
   }
-  if (target.entityType === "document") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return [inkadeQueryKeys.document(target.entityId as DocumentId)];
   }
-  if (target.entityType === "task") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     return [inkadeQueryKeys.task(target.entityId as TaskId)];
   }
-  if (target.entityType === "project") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     return [inkadeQueryKeys.project(target.entityId as ProjectId)];
   }
   if (isCustomEntityRefType(target.entityType)) {

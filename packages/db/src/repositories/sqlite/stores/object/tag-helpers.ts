@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
+  CORE_ENTITY_TYPES,
   createId,
   deduplicateTags,
   ID_PREFIXES,
@@ -63,7 +64,7 @@ type IndexableTagRow = {
 
 /** `entity_property_index` has no first-class sync scope root; every other entity does. */
 function toTagSyncScopeRootType(entityType: OpenEntityType): SyncEntityType | null {
-  return entityType === "entity_property_index" ? null : entityType as SyncEntityType;
+  return entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex ? null : entityType as SyncEntityType;
 }
 
 function toSyncEntry(

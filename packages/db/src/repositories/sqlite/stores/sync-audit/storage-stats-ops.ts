@@ -2,6 +2,7 @@ import {
   asDocumentId,
   asSpaceId,
   DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES,
+  DOCUMENT_KINDS,
   parseJsonWithSchema,
   stringArraySchema,
   WORKFLOW_STATE_CATEGORIES,
@@ -84,12 +85,12 @@ function queryDocAndOutlineTotalsSync(ctx: SqliteRepoContext, workspaceId: Works
         trashedDocumentCount += count;
         continue;
       }
-      if (group.kind === "article") {
+      if (group.kind === DOCUMENT_KINDS.byKey.Article) {
         articleCount += count;
         articleBytes += bytes;
-      } else if (group.kind === "outline") {
+      } else if (group.kind === DOCUMENT_KINDS.byKey.Outline) {
         outlineCount += count;
-      } else if (group.kind === "clip") {
+      } else if (group.kind === DOCUMENT_KINDS.byKey.Clip) {
         clipCount += count;
         clipBytes += bytes;
       }

@@ -1,5 +1,6 @@
 import {
   classifyPushBatchAcks,
+  CORE_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
   evaluateSyncPushRequestBudget,
   isKnownSyncEntityType,
@@ -10,6 +11,9 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MIN_PROTOCOL_VERSION,
+  SYNC_MUTATION_STATUSES,
+  SYNC_OP_NAMES,
+  SYNC_PUSH_ERROR_CODES,
   type DocumentId,
   type LocalFirstAppliedOutcome,
   type SyncPushMutationResult,
@@ -321,7 +325,7 @@ async function applySettledMutationSideEffects(
   const { mutation, result: res, outcome, cascadeBlockedWithoutSettle } = item;
   if (cascadeBlockedWithoutSettle) return;
 
-  if (outcome.redirectAlias?.entityType === "document") {
+  if (outcome.redirectAlias?.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     await reassignRedirectedBlobs(ctx, outcome.redirectAlias.oldId, outcome.redirectAlias.canonicalId);
   }
   if (ctx.searchIndex) {
@@ -333,7 +337,7 @@ async function applySettledMutationSideEffects(
     if (searchInput) searchUpsertDocs.push(searchInput);
   }
 
-  if (outcome.status === "applied" || outcome.status === "merged" || outcome.status === "redirected") {
+  if (outcome.status === SYNC_MUTATION_STATUSES.byKey.Applied || outcome.status === SYNC_MUTATION_STATUSES.byKey.Merged || outcome.status === SYNC_MUTATION_STATUSES.byKey.Redirected) {
     const appliedOutcome: LocalFirstAppliedOutcome = outcome.status;
     ctx.onAppliedMutationObservation?.({
       namespace: ctx.namespace,
@@ -346,16 +350,16 @@ async function applySettledMutationSideEffects(
     });
   }
 
-  if (outcome.status === "conflict") {
+  if (outcome.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
     await ctx.recordDiagnostic("warn", "push", `Conflict detected on ${mutation.op.op} (${getSyncOpEntityId(mutation.op)})`);
-  } else if (outcome.status === "rejected") {
+  } else if (outcome.status === SYNC_MUTATION_STATUSES.byKey.Rejected) {
     await ctx.recordDiagnostic(
       "error",
       "push",
       `Mutation ${mutation.mutationId} rejected -> dead letter (${res.errorCode ?? "UNKNOWN"})`,
       { errorCode: res.errorCode, blockedMutationIds: outcome.blockedMutationIds ?? [] },
     );
-  } else if (outcome.status === "merged") {
+  } else if (outcome.status === SYNC_MUTATION_STATUSES.byKey.Merged) {
     await ctx.recordDiagnostic("info", "rebase", `Auto-merged ${getSyncOpEntityId(mutation.op)} to v${res.newVersion ?? "?"}`);
   }
 
@@ -445,17 +449,17 @@ async function reconcileSingleEntityOutcome(
   const entityKey = `${ref.entityType}:${ref.entityId}`;
   const rawEntity = isPlainRecord(originalRes.entity) ? originalRes.entity : null;
   const isTrashedDoc =
-    ref.entityType === "document" &&
+    ref.entityType === CORE_ENTITY_TYPES.byKey.Document &&
     rawEntity !== null &&
     typeof rawEntity.trashedAt === "string" &&
     rawEntity.trashedAt.length > 0;
   const isAppliedOrRedirect =
-    originalRes.status === "applied" ||
-    originalRes.status === "merged" ||
-    originalRes.status === "redirected";
+    originalRes.status === SYNC_MUTATION_STATUSES.byKey.Applied ||
+    originalRes.status === SYNC_MUTATION_STATUSES.byKey.Merged ||
+    originalRes.status === SYNC_MUTATION_STATUSES.byKey.Redirected;
 
   if (isAppliedOrRedirect) {
-    if (originalRes.status === "redirected" && originalRes.canonicalEntityId && originalRes.canonicalEntityId !== ref.entityId) {
+    if (originalRes.status === SYNC_MUTATION_STATUSES.byKey.Redirected && originalRes.canonicalEntityId && originalRes.canonicalEntityId !== ref.entityId) {
       collector.dropBaselineKeys.add(entityKey);
       const canonRef: EntityTargetRef = { entityType: ref.entityType, entityId: originalRes.canonicalEntityId };
       collector.targetRefs.push(canonRef);
@@ -463,7 +467,7 @@ async function reconcileSingleEntityOutcome(
       collector.skipReplayWhenNoMutation.add(`${canonRef.entityType}:${canonRef.entityId}`);
       return;
     }
-    const restoredDoc = ref.entityType === "document" && rawEntity !== null && rawEntity.trashedAt === null;
+    const restoredDoc = ref.entityType === CORE_ENTITY_TYPES.byKey.Document && rawEntity !== null && rawEntity.trashedAt === null;
     const isActualDelete = (isDeleteSyncMutationOp(mutation.op) && !restoredDoc) || isTrashedDoc;
     if (isActualDelete) collector.baselineUpdates.set(entityKey, { kind: "absent" });
     else if (rawEntity !== null || isPlainRecord(originalRes.assignedFields)) {
@@ -472,12 +476,12 @@ async function reconcileSingleEntityOutcome(
     collector.skipReplayWhenNoMutation.add(entityKey);
     return;
   }
-  if (originalRes.status === "conflict" && rawEntity !== null) {
+  if (originalRes.status === SYNC_MUTATION_STATUSES.byKey.Conflict && rawEntity !== null) {
     collector.mustReconcileKeys.add(entityKey);
     await recordConfirmedBaselineUpdate(collector, ref, originalRes);
     return;
   }
-  if (originalRes.status === "rejected" && !cascadeBlockedWithoutSettle) {
+  if (originalRes.status === SYNC_MUTATION_STATUSES.byKey.Rejected && !cascadeBlockedWithoutSettle) {
     collector.mustReconcileKeys.add(entityKey);
     if (rawEntity === null) return;
     if (isTrashedDoc) collector.baselineUpdates.set(entityKey, { kind: "absent" });
@@ -489,7 +493,7 @@ function resolveDailyCanonicalDocId(
   op: OutboxMutationRecord["op"],
   originalRes: SyncPushMutationResult,
 ): string | null {
-  if (op.op !== "daily.append" || originalRes.entityType !== "document") return null;
+  if (op.op !== SYNC_OP_NAMES.byKey.DailyAppend || originalRes.entityType !== CORE_ENTITY_TYPES.byKey.Document) return null;
   if (typeof originalRes.canonicalEntityId === "string" && originalRes.canonicalEntityId.length > 0) {
     return originalRes.canonicalEntityId;
   }
@@ -512,8 +516,8 @@ async function advanceOutlineOrDailyBaseline(
   for (const ref of refs) {
     const key = `${ref.entityType}:${ref.entityId}`;
     if (
-      op.op === "daily.append" &&
-      ref.entityType === "document"
+      op.op === SYNC_OP_NAMES.byKey.DailyAppend &&
+      ref.entityType === CORE_ENTITY_TYPES.byKey.Document
     ) {
       if (resolvedDocId !== null && resolvedDocId !== ref.entityId) {
         collector.dropBaselineKeys.add(key);
@@ -539,7 +543,7 @@ async function advanceOutlineOrDailyBaseline(
         collector.baselineUpdates.set(key, { kind: "absent" });
       } else {
         const nextEntity =
-          resolvedDocId !== null && ref.entityType === "outline_node" && isPlainRecord(replayed.data)
+          resolvedDocId !== null && ref.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && isPlainRecord(replayed.data)
             ? {
                 ...replayed,
                 scopeRootType: "document" as const,
@@ -562,21 +566,21 @@ async function reconcileSingleSettledItem(
 ): Promise<void> {
   const refs = collectAffectedEntityRefsForOp(item.mutation.op);
   collector.targetRefs.push(...refs);
-  if (originalRes.status === "conflict" && item.mutation.op.op === "outline.batch") {
+  if (originalRes.status === SYNC_MUTATION_STATUSES.byKey.Conflict && item.mutation.op.op === SYNC_OP_NAMES.byKey.OutlineBatch) {
     const outlineConflict = originalRes.conflict?.outline;
     if (outlineConflict) {
       await recordOutlineConflictBaseline(collector, item.mutation.op.entityId, originalRes, outlineConflict);
       return;
     }
   }
-  if (item.mutation.op.op === "daily.append" || item.mutation.op.op === "outline.batch") {
+  if (item.mutation.op.op === SYNC_OP_NAMES.byKey.DailyAppend || item.mutation.op.op === SYNC_OP_NAMES.byKey.OutlineBatch) {
     const isAppliedOrRedirect =
-      originalRes.status === "applied" ||
-      originalRes.status === "merged" ||
-      originalRes.status === "redirected";
+      originalRes.status === SYNC_MUTATION_STATUSES.byKey.Applied ||
+      originalRes.status === SYNC_MUTATION_STATUSES.byKey.Merged ||
+      originalRes.status === SYNC_MUTATION_STATUSES.byKey.Redirected;
     if (isAppliedOrRedirect) {
       await advanceOutlineOrDailyBaseline(collector, item.mutation.op, refs, originalRes);
-    } else if (originalRes.status === "rejected" && !item.cascadeBlockedWithoutSettle) {
+    } else if (originalRes.status === SYNC_MUTATION_STATUSES.byKey.Rejected && !item.cascadeBlockedWithoutSettle) {
       for (const r of refs) collector.mustReconcileKeys.add(`${r.entityType}:${r.entityId}`);
     }
     return;
@@ -645,13 +649,13 @@ async function settlePushBatchResults(
     // Prevent rebase.ts from cascade-deleting children on parent rejection; reconcile below handles
     // authoritative entity rollback without cascading.
     const sanitizedResult =
-      result.status === "rejected" && result.entity !== undefined
+      result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && result.entity !== undefined
         ? { ...result, entity: undefined }
         : result;
     return {
       mutation,
       result: sanitizedResult,
-      deferredGroupAborted: result.status === "rejected" && result.errorCode === "GROUP_ABORTED",
+      deferredGroupAborted: result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && result.errorCode === SYNC_PUSH_ERROR_CODES.byKey.GroupAborted,
     };
   });
   const nowIso = ctx.nowIso();
@@ -862,7 +866,7 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
     }
 
     const protocolMismatchResult = pushRes.results.find(
-      (r) => r.status === "rejected" && r.errorCode === "PROTOCOL_VERSION_MISMATCH",
+      (r) => r.status === SYNC_MUTATION_STATUSES.byKey.Rejected && r.errorCode === SYNC_PUSH_ERROR_CODES.byKey.ProtocolVersionMismatch,
     );
     if (protocolMismatchResult) {
       await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });

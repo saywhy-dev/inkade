@@ -2,6 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   assertNever,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   ID_PREFIXES,
   isPrefixedId,
   type InkadeEvent,
@@ -100,7 +102,7 @@ export function applyInkadeEventToQueryCache(
         ...(docId ? { documentId: docId } : {}),
         ...(event.documentKind ? { kind: event.documentKind } : {}),
       });
-      if (event.documentKind === "outline") {
+      if (event.documentKind === DOCUMENT_KINDS.byKey.Outline) {
         inkadeInvalidations.outlineChanged(queryClient, docId);
       }
       return;
@@ -116,7 +118,7 @@ export function applyInkadeEventToQueryCache(
             documentId: item.document.id,
           });
           inkadeInvalidations.outlineChanged(queryClient, item.document.id);
-        } else if (item.target.entityType === "task") {
+        } else if (item.target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
           const taskId = isPrefixedId(ID_PREFIXES.task, item.target.entityId)
             ? asTaskId(item.target.entityId)
             : undefined;

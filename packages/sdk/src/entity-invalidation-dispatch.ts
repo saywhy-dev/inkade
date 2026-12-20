@@ -10,6 +10,7 @@ import type {
   TaskId,
 } from "@inkade/core";
 import { inkadeInvalidations, type InvalidationSink } from "./query-invalidations.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 function isCustomEntityKind(entity: InkadeEntityKind): entity is CustomEntityType {
   return entity.startsWith("custom:");
@@ -65,7 +66,7 @@ export const ENTITY_INVALIDATION_DISPATCH: Readonly<
   document: (sink, event) => {
     const docId =
       event.documentId ??
-      (event.payload.target?.entityType === "document"
+      (event.payload.target?.entityType === CORE_ENTITY_TYPES.byKey.Document
         ? (event.payload.target.entityId as DocumentId)
         : undefined);
     inkadeInvalidations.documentChanged(sink, {

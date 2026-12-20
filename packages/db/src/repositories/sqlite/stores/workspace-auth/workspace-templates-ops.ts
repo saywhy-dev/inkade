@@ -1,6 +1,7 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import {
   createId,
+  DOCUMENT_KINDS,
   ID_PREFIXES,
   InkadeError,
   type CreateDocumentTemplateInput,
@@ -79,7 +80,7 @@ export function createDocumentTemplateOp(
 ): Promise<DocumentTemplate> {
   return ctx.tx.runAtomic(() => {
     const ts = nowIso();
-    if (input.isDefaultDaily && input.kind === "outline") {
+    if (input.isDefaultDaily && input.kind === DOCUMENT_KINDS.byKey.Outline) {
       ctx.db
         .update(documentTemplates)
         .set({ isDefaultDaily: false, updatedAt: ts })
@@ -134,7 +135,7 @@ export function updateDocumentTemplateOp(
     const ts = nowIso();
     const nextKind = input.kind ?? current.kind;
     const nextDefault = input.isDefaultDaily ?? current.isDefaultDaily;
-    if (nextDefault && nextKind === "outline") {
+    if (nextDefault && nextKind === DOCUMENT_KINDS.byKey.Outline) {
       ctx.db
         .update(documentTemplates)
         .set({ isDefaultDaily: false, updatedAt: ts })

@@ -1,11 +1,16 @@
 import {
   asDocumentId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   isCustomEntityType,
   isKnownSyncEntityType,
   isPlainRecord,
   markdownToPlainText,
   resolveSyncOpMetadata,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_MUTATION_STATUSES,
+  SYNC_OP_NAMES,
   type DocumentId,
   type OpenEntityType,
   type PdfAnnotation,
@@ -79,7 +84,7 @@ export function resolveOutlineNodeDocumentId(
   scopeRootId: string | null | undefined,
   dataRec: Record<string, unknown> | null,
 ): string | null {
-  if (scopeRootType === "document" && typeof scopeRootId === "string" && scopeRootId.length > 0) {
+  if (scopeRootType === CORE_ENTITY_TYPES.byKey.Document && typeof scopeRootId === "string" && scopeRootId.length > 0) {
     return scopeRootId;
   }
   if (dataRec && typeof dataRec.documentId === "string" && dataRec.documentId.length > 0) {
@@ -112,25 +117,25 @@ export function aggregateOutlineNodesPlainText(
 }
 
 export function isDeleteSyncMutationOp(op: SyncMutationOp): boolean {
-  if (op.op === "object.lifecycle") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     return (
-      op.transition === "trash" ||
-      op.transition === "delete" ||
-      op.transition === "hard_delete"
+      op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash ||
+      op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete ||
+      op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete
     );
   }
-  if (op.op === "relation.mutate") {
+  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
     return op.action === "delete" || op.action === "detach" || op.action === "unbind";
   }
   return false;
 }
 
 const SCOPE_ROOT_ENTITY_TYPES = new Set<string>([
-  "workspace",
-  "space",
-  "project",
-  "document",
-  "task",
+  CORE_ENTITY_TYPES.byKey.Workspace,
+  CORE_ENTITY_TYPES.byKey.Space,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Task,
 ]);
 
 function asScopeRootType(raw: unknown): OpenEntityType | null {
@@ -194,7 +199,7 @@ function findPolymorphicScopeRoot(entityType: OpenEntityType, data: Record<strin
   const pairs = POLYMORPHIC_SCOPE_ROOT_PAIRS[entityType];
   if (!pairs) return null;
   const source =
-    (entityType === "entity_comment" || entityType === "thread_binding") && isPlainRecord(data.target)
+    (entityType === CORE_ENTITY_TYPES.byKey.EntityComment || entityType === CORE_ENTITY_TYPES.byKey.ThreadBinding) && isPlainRecord(data.target)
       ? data.target
       : data;
   for (const [typeKey, idKey] of pairs) {
@@ -271,7 +276,7 @@ async function applyDocumentAssetAnnotationResult(
 }
 
 function getOpPrimaryEntityId(op: SyncMutationOp): string {
-  return op.op === "prose.patch" ? op.documentId : op.entityId;
+  return op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId;
 }
 
 async function reconcileDailyPlaceholdersForCanonicalDoc(
@@ -360,10 +365,10 @@ export async function pruneDiscardedDailyAppendOptimistic(
 }
 
 const OPTIMISTIC_ROOT_DELETE_TYPES = new Set<OpenEntityType>([
-  "document",
-  "space",
-  "project",
-  "task",
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Space,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.Task,
 ]);
 
 /**
@@ -376,7 +381,7 @@ export async function pruneDiscardedNonDailyOptimistic(
 ): Promise<{ readonly pruned: boolean; readonly deletedDocId?: DocumentId | undefined }> {
   const metadata = resolveSyncOpMetadata(op);
   const entityType = metadata.entityType;
-  if (metadata.optimisticCreatePrune && op.op !== "prose.patch" && op.op !== "outline.batch") {
+  if (metadata.optimisticCreatePrune && op.op !== SYNC_OP_NAMES.byKey.ProsePatch && op.op !== SYNC_OP_NAMES.byKey.OutlineBatch) {
     const existing = await replicaStore.getEntity(entityType, op.entityId);
     if (existing && existing.syncSeq === 0) {
       if (OPTIMISTIC_ROOT_DELETE_TYPES.has(entityType) || isCustomEntityType(entityType)) {
@@ -384,12 +389,12 @@ export async function pruneDiscardedNonDailyOptimistic(
       } else {
         await replicaStore.deleteEntity(entityType, op.entityId);
       }
-      return entityType === "document"
+      return entityType === CORE_ENTITY_TYPES.byKey.Document
         ? { pruned: true, deletedDocId: asDocumentId(op.entityId) }
         : { pruned: true };
     }
   }
-  if (op.op === "object.upsert" && (op.entityType === "document" || op.entityType === "space")) {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && (op.entityType === CORE_ENTITY_TYPES.byKey.Document || op.entityType === CORE_ENTITY_TYPES.byKey.Space)) {
     const existing = await replicaStore.getEntity(op.entityType, op.entityId);
     if (existing && existing.syncSeq === 0) {
       if (OPTIMISTIC_ROOT_DELETE_TYPES.has(op.entityType)) {
@@ -397,12 +402,12 @@ export async function pruneDiscardedNonDailyOptimistic(
       } else {
         await replicaStore.deleteEntity(op.entityType, op.entityId);
       }
-      return op.entityType === "document"
+      return op.entityType === CORE_ENTITY_TYPES.byKey.Document
         ? { pruned: true, deletedDocId: asDocumentId(op.entityId) }
         : { pruned: true };
     }
   }
-  if (op.op === "outline.batch") {
+  if (op.op === SYNC_OP_NAMES.byKey.OutlineBatch) {
     let pruned = false;
     for (const subOp of op.operations) {
       if (subOp.op !== "create" || !subOp.id) continue;
@@ -453,7 +458,7 @@ async function buildAndApplyReplicaPut(
   const updatedAt = typeof data.updatedAt === "string"
     ? data.updatedAt
     : (fallbackExisting?.updatedAt ?? nowIso);
-  const spaceId = entityType === "space"
+  const spaceId = entityType === CORE_ENTITY_TYPES.byKey.Space
     ? asSpaceId(entityId)
     : typeof data.spaceId === "string"
       ? asSpaceId(data.spaceId)
@@ -479,13 +484,13 @@ async function buildAndApplyReplicaPut(
     updatedAt,
     data,
   };
-  const deletes = result.status === "redirected" && opEntityId !== entityId
+  const deletes = result.status === SYNC_MUTATION_STATUSES.byKey.Redirected && opEntityId !== entityId
     ? [{ entityType, entityId: opEntityId }]
     : undefined;
   const applyRes = await replicaStore.applyEntriesMonotonic([entry], deletes);
   let evictedDailyPlaceholders: DocumentId[] = [];
   if (
-    entityType === "document" &&
+    entityType === CORE_ENTITY_TYPES.byKey.Document &&
     typeof data.dailyDate === "string" &&
     data.dailyDate.length > 0
   ) {
@@ -497,8 +502,8 @@ async function buildAndApplyReplicaPut(
     );
   }
   let searchUpsertDoc: Record<string, unknown> | undefined;
-  if (applyRes.appliedCount > 0 && entityType === "document") {
-    if (data.kind === "outline") {
+  if (applyRes.appliedCount > 0 && entityType === CORE_ENTITY_TYPES.byKey.Document) {
+    if (data.kind === DOCUMENT_KINDS.byKey.Outline) {
       if (!isDocumentHiddenFromSearch(data)) {
         const nodes = await replicaStore.listEntities("outline_node", {
           scopeRootType: "document",
@@ -574,7 +579,7 @@ function buildStoredEntityForReplicaPut(args: {
   const updatedAt = typeof data.updatedAt === "string"
     ? data.updatedAt
     : (fallbackExisting?.updatedAt ?? nowIso);
-  const spaceId = entityType === "space"
+  const spaceId = entityType === CORE_ENTITY_TYPES.byKey.Space
     ? asSpaceId(entityId)
     : typeof data.spaceId === "string"
       ? asSpaceId(data.spaceId)
@@ -628,7 +633,7 @@ function resolveBatchReplicaTargets(
         : item.result.entityId ?? opEntityId);
     const isDelete =
       isDeleteSyncMutationOp(item.op) ||
-      (entityType === "document" &&
+      (entityType === CORE_ENTITY_TYPES.byKey.Document &&
         rawEntity !== null &&
         typeof rawEntity.trashedAt === "string" &&
         rawEntity.trashedAt.length > 0);
@@ -704,8 +709,8 @@ export async function applySettledBatchToReplica(
   const targets = resolveBatchReplicaTargets(items);
   const hasDocumentAsset = targets.some(
     (t) =>
-      (t.item.op.op === "object.upsert" || t.item.op.op === "object.lifecycle") &&
-      t.item.op.entityType === "document_asset",
+      (t.item.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert || t.item.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) &&
+      t.item.op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset,
   );
   if (hasDocumentAsset || items.length === 1) {
     for (const item of items) {
@@ -763,7 +768,7 @@ export async function applySettledBatchToReplica(
       pendingDeletesByKey.set(key, { entityType: t.entityType, entityId: t.entityId });
       existingByKey.delete(key);
       lastPutMutationByKey.delete(key);
-      if (t.entityType === "document") {
+      if (t.entityType === CORE_ENTITY_TYPES.byKey.Document) {
         searchDeleteDocIdByMutationId.set(t.item.mutationId, asDocumentId(t.entityId));
       }
       continue;
@@ -785,7 +790,7 @@ export async function applySettledBatchToReplica(
     pendingPutsByKey.set(key, entry);
     existingByKey.set(key, entry);
     lastPutMutationByKey.set(key, t.item.mutationId);
-    if (t.item.result.status === "redirected" && t.opEntityId !== t.entityId) {
+    if (t.item.result.status === SYNC_MUTATION_STATUSES.byKey.Redirected && t.opEntityId !== t.entityId) {
       const oldKey = `${t.entityType}:${t.opEntityId}`;
       pendingPutsByKey.delete(oldKey);
       pendingDeletesByKey.set(oldKey, { entityType: t.entityType, entityId: t.opEntityId });
@@ -793,7 +798,7 @@ export async function applySettledBatchToReplica(
       lastPutMutationByKey.delete(oldKey);
     }
     if (
-      t.entityType === "document" &&
+      t.entityType === CORE_ENTITY_TYPES.byKey.Document &&
       isPlainRecord(entry.data) &&
       typeof entry.data.dailyDate === "string" &&
       entry.data.dailyDate.length > 0
@@ -825,12 +830,12 @@ export async function applySettledBatchToReplica(
     applyRes.appliedEntities.map((ref) => `${ref.entityType}:${ref.entityId}`),
   );
   for (const [key, entry] of pendingPutsByKey) {
-    if (entry.entityType !== "document" || !appliedKeys.has(key) || !isPlainRecord(entry.data)) {
+    if (entry.entityType !== CORE_ENTITY_TYPES.byKey.Document || !appliedKeys.has(key) || !isPlainRecord(entry.data)) {
       continue;
     }
     const mutationId = lastPutMutationByKey.get(key);
     if (!mutationId) continue;
-    if (entry.data.kind === "outline") {
+    if (entry.data.kind === DOCUMENT_KINDS.byKey.Outline) {
       const doc = await hydrateOutlineSearchDoc(replicaStore, entry.entityId, entry.data);
       if (doc) searchUpsertByMutationId.set(mutationId, doc);
     } else {
@@ -860,12 +865,12 @@ export async function applySettledEntityToReplica(
   }
 
   if (
-    (op.op === "object.upsert" || op.op === "object.lifecycle") &&
-    op.entityType === "document_asset"
+    (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert || op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) &&
+    op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset
   ) {
-    const isDelete = op.op === "object.lifecycle" && isDeleteSyncMutationOp(op);
+    const isDelete = op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle && isDeleteSyncMutationOp(op);
     const annotationId =
-      op.op === "object.upsert" ? op.payload.annotationId : op.transitionParams?.annotationId;
+      op.op === SYNC_OP_NAMES.byKey.ObjectUpsert ? op.payload.annotationId : op.transitionParams?.annotationId;
     const handled = await applyDocumentAssetAnnotationResult(
       replicaStore,
       op.entityId,
@@ -890,11 +895,11 @@ export async function applySettledEntityToReplica(
   if (isDeleteSyncMutationOp(op)) {
     const deletes: EntityDeleteRef[] = [{ entityType, entityId }];
     await replicaStore.applyEntriesMonotonic([], deletes);
-    return entityType === "document" ? { searchDeleteDocId: asDocumentId(entityId) } : {};
+    return entityType === CORE_ENTITY_TYPES.byKey.Document ? { searchDeleteDocId: asDocumentId(entityId) } : {};
   }
 
   const rawEntity = isPlainRecord(result.entity) ? result.entity : null;
-  if (entityType === "document" && rawEntity && typeof rawEntity.trashedAt === "string" && rawEntity.trashedAt.length > 0) {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Document && rawEntity && typeof rawEntity.trashedAt === "string" && rawEntity.trashedAt.length > 0) {
     await replicaStore.applyEntriesMonotonic([], [{ entityType, entityId }]);
     return { searchDeleteDocId: asDocumentId(entityId) };
   }

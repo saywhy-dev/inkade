@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { asSpaceId, createId, ID_PREFIXES, InkadeError, type CreateSavedViewInput, type OpenEntityType, type SavedView, type SavedViewDisplayMode, type SavedViewId, type UpdateSavedViewInput, type WorkspaceId } from "@inkade/core";
+import { asSpaceId, createId, ID_PREFIXES, InkadeError, LIBRARY_VIEW_MODES, SAVED_VIEW_TARGETS, type CreateSavedViewInput, type OpenEntityType, type SavedView, type SavedViewDisplayMode, type SavedViewId, type UpdateSavedViewInput, type WorkspaceId } from "@inkade/core";
 import { savedViews } from "../../../../schema/sqlite.ts";
 import type { ListSavedViewsOptions } from "../object.store.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
@@ -17,14 +17,14 @@ function encodeNullableJsonPatch<T>(
 function resolveTargetEntityType(input: CreateSavedViewInput): OpenEntityType {
   if (input.targetEntityType) return input.targetEntityType;
   if (input.filter?.targetEntityType) return input.filter.targetEntityType;
-  if (input.filter?.target === "tasks") return "task";
-  if (input.filter?.target === "projects") return "project";
+  if (input.filter?.target === SAVED_VIEW_TARGETS.byKey.Tasks) return "task";
+  if (input.filter?.target === SAVED_VIEW_TARGETS.byKey.Projects) return "project";
   return "document";
 }
 
 function resolveDisplayMode(input: CreateSavedViewInput): SavedViewDisplayMode {
   if (input.displayMode) return input.displayMode;
-  if (input.filter?.viewMode === "table" || input.filter?.viewMode === "board") {
+  if (input.filter?.viewMode === LIBRARY_VIEW_MODES.byKey.Table || input.filter?.viewMode === LIBRARY_VIEW_MODES.byKey.Board) {
     return input.filter.viewMode;
   }
   return "grid";

@@ -3,7 +3,9 @@ import { normalizeTagKey, stripTagPrefix } from "../normalizers-pure.ts";
 import type { SyncMutationOp } from "../types/sync-ops.ts";
 import type { SyncPushMutationResult } from "../types/sync.ts";
 import { isPlainRecord } from "../utils/object.ts";
-import { resolveSyncOpMetadata } from "./op-metadata.ts";
+import { resolveSyncOpMetadata, SYNC_OP_NAMES } from "./op-metadata.ts";
+import { CORE_ENTITY_TYPES } from "../types/common.ts";
+import { SYNC_MUTATION_STATUSES } from "../types/sync.ts";
 
 export type LocalFirstMutationSettlementStatus =
   | "unknown"
@@ -216,15 +218,15 @@ function matchesBinding(
   entity: unknown,
   aliases: ReadonlyMap<string, string>,
 ): boolean {
-  if (op.relation === "object_blob" && op.action === "unbind") return entity === undefined;
+  if (op.relation === CORE_ENTITY_TYPES.byKey.ObjectBlob && op.action === "unbind") return entity === undefined;
   if (!isPlainRecord(entity)) return false;
-  if (op.relation === "entity_property_schema" && op.action === "upsert") {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.EntityPropertySchema && op.action === "upsert") {
     return entity.entityType === op.entityType && entity.scopeType === op.scopeType &&
       (entity.scopeId === op.scopeId || (entity.scopeId === null && op.scopeId === undefined));
   }
-  if (op.relation !== "entity_tag" && op.relation !== "object_blob") return false;
+  if (op.relation !== CORE_ENTITY_TYPES.byKey.EntityTag && op.relation !== CORE_ENTITY_TYPES.byKey.ObjectBlob) return false;
   const targetId = aliases.get(`${op.targetType}:${op.targetId}`) ?? op.targetId;
-  if (op.relation === "entity_tag") {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.EntityTag) {
     return entity.entityType === op.targetType && entity.entityId === targetId &&
       typeof entity.tagKey === "string" && normalizeTagKey(entity.tagKey) === normalizeTagKey(op.tagKey);
   }
@@ -240,14 +242,14 @@ function matchesCanonicalId(
   canonicalId: string,
   aliases: ReadonlyMap<string, string>,
 ): boolean {
-  if (res.status !== "applied") return false;
-  if (op.op === "daily.append") return true;
-  if (op.op === "object.upsert" && op.entityType === "workspace_tag") {
+  if (res.status !== SYNC_MUTATION_STATUSES.byKey.Applied) return false;
+  if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) return true;
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.WorkspaceTag) {
     const { renameTo, mergeInto } = op.payload;
     const target = renameTo ?? mergeInto;
     return target !== undefined && canonicalId === stripTagPrefix(target);
   }
-  return op.op === "relation.mutate" && res.entityId === op.entityId &&
+  return op.op === SYNC_OP_NAMES.byKey.RelationMutate && res.entityId === op.entityId &&
     matchesBinding(op, res.entity, aliases);
 }
 
@@ -258,17 +260,17 @@ function matchesAckTarget(
 ): boolean {
   const { entityType } = resolveSyncOpMetadata(op);
   if (res.entityType !== undefined && res.entityType !== entityType) return false;
-  const id = op.op === "prose.patch" ? op.documentId : op.entityId;
+  const id = op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId;
   const alias = aliases.get(`${entityType}:${id}`);
   if (res.entityId !== undefined && res.entityId !== id && res.entityId !== alias &&
-      !(op.op === "daily.append" && res.entityId === op.nodeId)) return false;
+      !(op.op === SYNC_OP_NAMES.byKey.DailyAppend && res.entityId === op.nodeId)) return false;
 
   const { canonicalEntityId, entity } = res;
-  if (res.status === "redirected") {
-    if (op.op !== "object.upsert" || !canonicalEntityId ||
+  if (res.status === SYNC_MUTATION_STATUSES.byKey.Redirected) {
+    if (op.op !== SYNC_OP_NAMES.byKey.ObjectUpsert || !canonicalEntityId ||
         (alias !== undefined && alias !== canonicalEntityId)) return false;
-    if (op.entityType !== "document" && op.entityType !== "task") return false;
-    const daily = op.entityType === "document" && op.payload.dailyDate;
+    if (op.entityType !== CORE_ENTITY_TYPES.byKey.Document && op.entityType !== CORE_ENTITY_TYPES.byKey.Task) return false;
+    const daily = op.entityType === CORE_ENTITY_TYPES.byKey.Document && op.payload.dailyDate;
     // Daily creation may resolve by date alone. For other creates require both sides of the ID mapping.
     if (!daily && (res.entityType !== op.entityType || res.entityId !== op.entityId ||
         !isPlainRecord(entity) || entity.id !== canonicalEntityId)) return false;
@@ -276,7 +278,7 @@ function matchesAckTarget(
       !matchesCanonicalId(op, res, canonicalEntityId, aliases)) return false;
 
   if (!isPlainRecord(entity)) return true;
-  if (op.op === "object.upsert" && op.entityType === "document_asset" && "assetId" in entity) {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset && "assetId" in entity) {
     return entity.id === op.payload.annotationId && entity.assetId === op.entityId;
   }
   if (entity.id === undefined) return true;
@@ -316,7 +318,7 @@ export function classifyPushBatchAcks<T extends FrozenAckTarget>(
       else if (!matchesAckTarget(op, result, tentative)) mismatchedTargetMutationIds.push(mutationId);
       else {
         settled.push({ mutation, result });
-        if (result.status === "redirected" && result.canonicalEntityId && op.op === "object.upsert") {
+        if (result.status === SYNC_MUTATION_STATUSES.byKey.Redirected && result.canonicalEntityId && op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
           if (tentative === aliases) tentative = new Map(aliases);
           tentative.set(`${op.entityType}:${op.entityId}`, result.canonicalEntityId);
         }

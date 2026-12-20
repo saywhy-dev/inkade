@@ -1,10 +1,13 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
+  MARKDOWN_MERGE3_STATUSES,
   mergeMarkdownSafely,
   sha256Hex,
+  SYNC_OP_NAMES,
   type SyncMutationOp,
   type SyncPushMutationResult,
 } from "@inkade/core";
@@ -43,7 +46,7 @@ function buildUpdateOpWithContent(
 }
 
 function getOpTargetId(op: SyncMutationOp): string {
-  return op.op === "prose.patch" ? op.documentId : op.entityId;
+  return op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId;
 }
 
 function rebasePendingDocumentPatchAfterMerge(params: {
@@ -54,7 +57,7 @@ function rebasePendingDocumentPatchAfterMerge(params: {
 }): SyncMutationOp | null {
   const { mutation, pending, settledDocId, mergedVersion } = params;
   if (pending.status !== "pending" || settledDocId === null) return null;
-  if (pending.op.op !== "object.patch" || pending.op.entityType !== "document") return null;
+  if (pending.op.op !== SYNC_OP_NAMES.byKey.ObjectPatch || pending.op.entityType !== CORE_ENTITY_TYPES.byKey.Document) return null;
   if (pending.op.entityId !== settledDocId || pending.op.expectedVersion === undefined) {
     return null;
   }
@@ -86,7 +89,7 @@ export async function settleMergedInTx(
     typeof entityRecord?.contentMarkdown === "string" ? entityRecord.contentMarkdown : "";
   const baseContentSnapshot = mutation.sentContentSnapshot ?? "";
   const baseVersion =
-    mutation.op.op === "prose.patch" ? mutation.op.baseVersion : 1;
+    mutation.op.op === SYNC_OP_NAMES.byKey.ProsePatch ? mutation.op.baseVersion : 1;
   const mergedVersion =
     result.newVersion ??
     (typeof entityRecord?.version === "number" ? entityRecord.version : baseVersion + 1);
@@ -98,7 +101,7 @@ export async function settleMergedInTx(
   const rawDocId =
     result.mergeReview?.documentId ??
     result.canonicalEntityId ??
-    (mutation.op.op === "prose.patch" ? mutation.op.documentId : result.entityId);
+    (mutation.op.op === SYNC_OP_NAMES.byKey.ProsePatch ? mutation.op.documentId : result.entityId);
   const documentId = asDocumentId(rawDocId ?? fallbackEntityId);
   const orphanedCommentIds = result.mergeReview?.orphanedCommentIds ?? [];
 
@@ -132,10 +135,10 @@ export async function settleMergedInTx(
       : m.dependsOn;
     const isDerivedFromSettled = m.derivedFromMutationId === mutation.mutationId;
 
-    if (m.status === "pending" && isDerivedFromSettled && m.op.op === "prose.patch") {
+    if (m.status === "pending" && isDerivedFromSettled && m.op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
       const localB = m.op.contentMarkdown ?? "";
       const mergeRes = mergeMarkdownSafely(baseContentSnapshot, localB, mergedContentMarkdown);
-      if (mergeRes.status === "merged") {
+      if (mergeRes.status === MARKDOWN_MERGE3_STATUSES.byKey.Merged) {
         await tx.putMutation({
           ...m,
           dependsOn: nextDependsOn,
@@ -200,19 +203,19 @@ export async function settleConflictInTx(
   nowIso: string,
 ): Promise<void> {
   const conflictInfo = result.conflict;
-  const outlineConflict = mutation.op.op === "outline.batch" ? conflictInfo?.outline : undefined;
+  const outlineConflict = mutation.op.op === SYNC_OP_NAMES.byKey.OutlineBatch ? conflictInfo?.outline : undefined;
   const targetEntityId =
-    mutation.op.op === "prose.patch"
+    mutation.op.op === SYNC_OP_NAMES.byKey.ProsePatch
       ? mutation.op.documentId
       : asDocumentId(result.canonicalEntityId ?? mutation.op.entityId);
 
   const queuedFollowup =
-    mutation.op.op === "prose.patch"
+    mutation.op.op === SYNC_OP_NAMES.byKey.ProsePatch
       ? all.find(
           (m): m is OutboxMutationRecord & { readonly op: ProsePatchVariant } =>
             m.mutationId !== mutation.mutationId &&
             m.status === "pending" &&
-            m.op.op === "prose.patch" &&
+            m.op.op === SYNC_OP_NAMES.byKey.ProsePatch &&
             m.op.documentId === targetEntityId,
         )
       : undefined;
@@ -220,12 +223,12 @@ export async function settleConflictInTx(
   let localContentMarkdown =
     outlineConflict?.localContentMarkdown ??
     conflictInfo?.localMarkdown ??
-    (mutation.op.op === "prose.patch"
+    (mutation.op.op === SYNC_OP_NAMES.byKey.ProsePatch
       ? (mutation.op.contentMarkdown ?? mutation.sentContentSnapshot ?? "")
       : (mutation.sentContentSnapshot ?? ""));
 
   let nextOp = mutation.op;
-  if (nextOp.op === "prose.patch") {
+  if (nextOp.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     localContentMarkdown = queuedFollowup?.op.contentMarkdown ?? localContentMarkdown;
     const mergedRefs = [
       ...new Set([
@@ -253,9 +256,9 @@ export async function settleConflictInTx(
 
   const baseVersion =
     conflictInfo?.baseVersion ??
-    (mutation.op.op === "prose.patch"
+    (mutation.op.op === SYNC_OP_NAMES.byKey.ProsePatch
       ? mutation.op.baseVersion
-      : (mutation.op.op === "object.patch" || mutation.op.op === "object.lifecycle") &&
+      : (mutation.op.op === SYNC_OP_NAMES.byKey.ObjectPatch || mutation.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) &&
           mutation.op.expectedVersion !== undefined
         ? mutation.op.expectedVersion
         : 0);

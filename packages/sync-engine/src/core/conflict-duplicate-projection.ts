@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
   extractExcerpt,
   ID_PREFIXES,
   ignoreExpectedError,
@@ -7,6 +8,7 @@ import {
   markdownToPlainText,
   sha256Hex,
   slugifyTitle,
+  SYNC_OP_NAMES,
   type DocumentId,
   type SyncMutationOp,
 } from "@inkade/core";
@@ -50,8 +52,8 @@ function readDuplicateOfEntityId(op: DocumentCreateOp): string | null {
 /** True when `record` is a pending `object.upsert(document)` that preserves a `duplicateOf` draft copy. */
 function isDuplicateDraftCreateRecord(record: OutboxMutationRecord): boolean {
   return (
-    record.op.op === "object.upsert" &&
-    record.op.entityType === "document" &&
+    record.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert &&
+    record.op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
     readDuplicateOfEntityId(record.op) !== null
   );
 }
@@ -138,7 +140,7 @@ export async function projectConflictDuplicateRecord(
   record: OutboxMutationRecord,
   nowIso: string,
 ): Promise<boolean> {
-  if (record.op.op !== "object.upsert" || record.op.entityType !== "document") return false;
+  if (record.op.op !== SYNC_OP_NAMES.byKey.ObjectUpsert || record.op.entityType !== CORE_ENTITY_TYPES.byKey.Document) return false;
   const op = record.op;
   if (readDuplicateOfEntityId(op) === null) return false;
 
@@ -188,7 +190,7 @@ export async function isConflictDuplicateProjected(
   ctx: EngineRuntimeContext,
   record: OutboxMutationRecord,
 ): Promise<boolean> {
-  if (record.op.op !== "object.upsert" || record.op.entityType !== "document") return false;
+  if (record.op.op !== SYNC_OP_NAMES.byKey.ObjectUpsert || record.op.entityType !== CORE_ENTITY_TYPES.byKey.Document) return false;
   const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
     "document",
     record.op.entityId,

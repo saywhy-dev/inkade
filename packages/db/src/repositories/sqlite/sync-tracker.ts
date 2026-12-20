@@ -2,11 +2,13 @@ import type { Database } from "bun:sqlite";
 import {
   asWorkspaceId,
   computeSyncEntityChecksum,
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
   DOCUMENT_VISIBILITIES,
   getEntitySyncMetadata,
   ID_PREFIXES,
   isTrustTierScopedEntityType,
+  SYNC_CHANGELOG_OPS,
   type DocumentVisibility,
   type OpenEntityType,
   type SpaceId,
@@ -321,7 +323,7 @@ function applySingleSyncChangeSync(
     previousTrustTiersJson, entry.op, occurredAt,
   );
 
-  if (entry.op === "put") {
+  if (entry.op === SYNC_CHANGELOG_OPS.byKey.Put) {
     const { bucket, hashHi, hashLo } = computeSyncEntityChecksum(entry.entityId, seq);
     stmts.upsertChecksumStmt.run(
       workspaceId, entry.entityType, entry.entityId, entry.scopeRootType, entry.scopeRootId,
@@ -356,9 +358,9 @@ export function recordSyncChangeSync(
   const stmts = prepareSyncMutationStmts(sqlite);
 
   for (const entry of inputs) {
-    if (entry.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden && entry.op === "put") continue;
+    if (entry.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden && entry.op === SYNC_CHANGELOG_OPS.byKey.Put) continue;
     seq += 1;
-    if (!options?.skipSchemaVersionBump && entry.entityType === "object_type") {
+    if (!options?.skipSchemaVersionBump && entry.entityType === CORE_ENTITY_TYPES.byKey.ObjectType) {
       schemaVersionDelta += 1;
     }
     applySingleSyncChangeSync(sqlite, workspaceId, entry, seq, ts, stmts);

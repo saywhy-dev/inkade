@@ -11,7 +11,7 @@ import {
   isScalarFilterField,
   parsePropertyFilterField,
 } from "./ast.ts";
-import { MAX_IN_OPERATOR_PARAMS } from "./operator-matrix.ts";
+import { MAX_IN_OPERATOR_PARAMS, QUERY_FILTER_OPERATORS } from "./operator-matrix.ts";
 
 export type ObjectQueryProfile = "server" | "replica";
 export type QueryTargetTableKind = "objects" | "documents" | "tasks" | "replica";
@@ -160,7 +160,7 @@ function compileScalarLeaf(
   params: SqlBindParam[],
 ): string {
   const col = resolveScalarColumnExpr(ctx, field);
-  if (leaf.op === "eq") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Eq) {
     if (leaf.value === null) return `${col} IS NULL`;
     if (!isScalarPrimitiveValue(leaf.value)) {
       throw new InkadeError("VALIDATION_ERROR", `Operator "eq" cannot receive an array on "${field}"`);
@@ -168,7 +168,7 @@ function compileScalarLeaf(
     params.push(toSqlBindValue(field, leaf.value));
     return `${col} = ?`;
   }
-  if (leaf.op === "neq") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Neq) {
     if (leaf.value === null) return `${col} IS NOT NULL`;
     if (!isScalarPrimitiveValue(leaf.value)) {
       throw new InkadeError("VALIDATION_ERROR", `Operator "neq" cannot receive an array on "${field}"`);
@@ -176,7 +176,7 @@ function compileScalarLeaf(
     params.push(toSqlBindValue(field, leaf.value));
     return NON_NULL_SCALAR_FIELDS.has(field) ? `${col} != ?` : `(${col} IS NULL OR ${col} != ?)`;
   }
-  if (leaf.op === "in") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.In) {
     if (!isQueryScalarArray(leaf.value) || leaf.value.length > MAX_IN_OPERATOR_PARAMS) {
       throw new InkadeError("VALIDATION_ERROR", `Invalid "in" parameter list on "${field}"`);
     }
@@ -186,7 +186,7 @@ function compileScalarLeaf(
     }
     return `${col} IN (${leaf.value.map(() => "?").join(", ")})`;
   }
-  if (leaf.op === "contains") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Contains) {
     if (typeof leaf.value !== "string") {
       throw new InkadeError("VALIDATION_ERROR", `Operator "contains" requires string on "${field}"`);
     }
@@ -206,14 +206,14 @@ function buildPropertyValueComparison(
   params: SqlBindParam[],
 ): string {
   const kind = inferPropertyValueColumnKind(leaf);
-  if (leaf.op === "contains") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Contains) {
     if (typeof leaf.value !== "string") {
       throw new InkadeError("VALIDATION_ERROR", 'Property "contains" requires a string');
     }
     params.push(toContainsLikeParam(leaf.value));
     return "LOWER(pi.value_text) LIKE ? ESCAPE '\\'";
   }
-  if (leaf.op === "in") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.In) {
     if (!isQueryScalarArray(leaf.value)) {
       throw new InkadeError("VALIDATION_ERROR", 'Property "in" requires an array');
     }
@@ -290,14 +290,14 @@ function compilePropertyLeaf(
   const corrSql = corrParts.join(" AND ");
 
   if (leaf.value === null) {
-    if (leaf.op === "eq") return `NOT EXISTS (SELECT 1 FROM ${tableName} pi WHERE ${corrSql})`;
-    if (leaf.op === "neq") return `EXISTS (SELECT 1 FROM ${tableName} pi WHERE ${corrSql})`;
+    if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Eq) return `NOT EXISTS (SELECT 1 FROM ${tableName} pi WHERE ${corrSql})`;
+    if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Neq) return `EXISTS (SELECT 1 FROM ${tableName} pi WHERE ${corrSql})`;
     throw new InkadeError("VALIDATION_ERROR", `Operator "${leaf.op}" cannot accept null`);
   }
 
   const valueSql = buildPropertyValueComparison(leaf, params);
   const existsSql = `EXISTS (SELECT 1 FROM ${tableName} pi WHERE ${corrSql} AND ${valueSql})`;
-  return leaf.op === "neq" ? `NOT ${existsSql}` : existsSql;
+  return leaf.op === QUERY_FILTER_OPERATORS.byKey.Neq ? `NOT ${existsSql}` : existsSql;
 }
 
 function compileLeafPredicate(

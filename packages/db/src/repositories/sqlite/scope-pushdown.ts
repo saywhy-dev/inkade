@@ -1,14 +1,15 @@
 import { eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
+  CORE_ENTITY_TYPES,
   intersectEntityTypePatterns,
   matchesEntityTypePattern,
   normalizeTagKey,
+  TRUST_TIER_ENTITY_TYPES,
   type ContentTrustTier,
   type DocumentVisibility,
-  type OpenEntityType,
   type EntityTypePattern,
-  TRUST_TIER_ENTITY_TYPES,
+  type OpenEntityType,
 } from "@inkade/core";
 import { documents } from "../../schema/sqlite.ts";
 import { escapeSqlLike, toSqlLikePattern } from "./helpers/common.ts";
@@ -238,7 +239,7 @@ export function buildEntityScopeConditions(
     options?.trashedAtCol ?? (!options?.workspaceCol ? documents.trashedAt : undefined);
   const visibilityCol =
     options?.visibilityCol ??
-    (!options?.workspaceCol && (!fixedType || fixedType === "document")
+    (!options?.workspaceCol && (!fixedType || fixedType === CORE_ENTITY_TYPES.byKey.Document)
       ? documents.visibility
       : undefined);
 

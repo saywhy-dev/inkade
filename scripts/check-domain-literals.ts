@@ -6,9 +6,9 @@ import ts from "typescript";
 import {
   collectStaticStringArrayElements,
   extractArrayElementStringLiteralType,
+  extractDeclaredLiteralTypeInfo,
   extractSetElementStringLiteralType,
   extractStringLiteralTypeInfo,
-  getUnNarrowedDeclaredType,
   isExcludedDomainLiteralFile,
   isInsideLiteralSetDefinition,
   isMapLikeType,
@@ -221,8 +221,7 @@ function recordPeerComparison(
     return;
   }
 
-  const declType = getUnNarrowedDeclaredType(unwrappedPeer, checker);
-  const info = extractStringLiteralTypeInfo(declType, checker);
+  const info = extractDeclaredLiteralTypeInfo(unwrappedPeer, checker);
 
   const eligibleLiterals = resolveEligibleDomainLiterals(
     info,
@@ -268,7 +267,7 @@ function recordPeerComparison(
       file: relPath,
       line: getLine(sf, wholeNode),
       kind,
-      detail: `${peerText} (${checker.typeToString(declType).slice(0, 48)}) vs "${lit}"`,
+      detail: `${peerText} (${checker.typeToString(checker.getTypeAtLocation(unwrappedPeer)).slice(0, 48)}) vs "${lit}"`,
     });
   }
 }
@@ -345,7 +344,7 @@ function visitSwitchNode(
   node: ts.SwitchStatement,
 ): void {
   const disc = unwrapTsExpr(node.expression);
-  const discInfo = extractStringLiteralTypeInfo(getUnNarrowedDeclaredType(disc, checker), checker);
+  const discInfo = extractStringLiteralTypeInfo(checker.getTypeAtLocation(disc), checker);
   let hasDefault = false;
   let hasNonLiteralCase = false;
   const covered = new Set<string>();

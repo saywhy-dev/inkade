@@ -7,6 +7,7 @@ import {
   isPlainRecord,
   isTaskScheduleSpanValid,
   matchesTaskQuerySpec,
+  WORKFLOW_STATE_CATEGORIES,
   type CalendarScheduledTaskItem,
   type CreateTaskInput,
   type TaskId,
@@ -271,13 +272,13 @@ function patchCalendarOverviewItem(
     completedAt = patch.completed ? (item.completedAt ?? nowIso) : null;
     if (patch.completed && patch.canceled === undefined) canceledAt = null;
   } else if (statusCategory !== null) {
-    completedAt = statusCategory === "completed" ? (item.completedAt ?? nowIso) : null;
+    completedAt = statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed ? (item.completedAt ?? nowIso) : null;
   }
   if (patch.canceled !== undefined) {
     canceledAt = patch.canceled ? (item.canceledAt ?? nowIso) : null;
     if (patch.canceled && patch.completed === undefined) completedAt = null;
   } else if (statusCategory !== null) {
-    canceledAt = statusCategory === "canceled" ? (item.canceledAt ?? nowIso) : null;
+    canceledAt = statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled ? (item.canceledAt ?? nowIso) : null;
   }
 
   const nextScheduledDate =

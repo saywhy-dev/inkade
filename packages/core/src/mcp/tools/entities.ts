@@ -7,7 +7,9 @@ import {
   projectIdSchema,
   workflowStateIdSchema,
 } from "../../ids.ts";
+import { defineLiteralSubset } from "../../domain-literals.ts";
 import {
+  CORE_ENTITY_TYPES,
   ENTITY_LINK_REANCHOR_STATUSES,
   ENTITY_LINK_RELATION_KINDS,
   documentVisibilitySchema,
@@ -30,8 +32,13 @@ import { mcpResponseFormatSchema } from "../toolsets.ts";
 const LINK_RELATIONS_LABEL = ENTITY_LINK_RELATION_KINDS.values.map((k) => `'${k}'`).join("|");
 const LINK_REANCHOR_LABEL = ENTITY_LINK_REANCHOR_STATUSES.values.map((s) => `'${s}'`).join("|");
 
+const GUIDANCE_SCOPE_TYPES = /*#__PURE__*/ defineLiteralSubset(CORE_ENTITY_TYPES, [
+  "space",
+  "project",
+]);
+
 const guidanceMetaItemSchema = z.object({
-  scopeType: z.enum(["space", "project"]),
+  scopeType: z.enum(GUIDANCE_SCOPE_TYPES.values),
   scopeId: z.string(),
   guidanceDocId: z.string(),
   title: z.string(),

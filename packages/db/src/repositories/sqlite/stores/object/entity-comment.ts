@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { asEntityCommentId, asSpaceId, createId, ID_PREFIXES, InkadeError, type ActorType, type CommentStatus, type ContentTrustTier, type EntityCommentId, type EntityCommentListItem, type EntityCommentRecord, type EntityCommentThread, type EntityRef, type OpenEntityType, type InboxFeedCommentReplyItem, type PaginatedEntityCommentsResponse, type UpdateEntityCommentInput, type WakeEventId, type WorkspaceId } from "@inkade/core";
+import { asEntityCommentId, asSpaceId, COMMENT_AUTHOR_TYPES, COMMENT_STATUSES, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type ActorType, type CommentStatus, type ContentTrustTier, type EntityCommentId, type EntityCommentListItem, type EntityCommentRecord, type EntityCommentThread, type EntityRef, type InboxFeedCommentReplyItem, type OpenEntityType, type PaginatedEntityCommentsResponse, type UpdateEntityCommentInput, type WakeEventId, type WorkspaceId } from "@inkade/core";
 import { adeThreadBindings, entityComments, objects } from "../../../../schema/sqlite.ts";
 import type { CreateEntityCommentRepoInput, ListEntityCommentsOptions, ListInboxCommentRepliesOptions } from "../object.store.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -103,12 +103,12 @@ function buildInboxCommentReplyWhere(
   return { whereClauses, params };
 }
 function toSyncScopeRootType(entityType: OpenEntityType): OpenEntityType | null {
-  return entityType === "entity_property_index" ? null : entityType;
+  return entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex ? null : entityType;
 }
 
 function defaultTrustTierForAuthor(authorType: EntityCommentRecord["authorType"]): ContentTrustTier {
-  if (authorType === "agent") return "agent_authored";
-  return authorType === "collaborator" ? "collaborator_input" : "owner_authored";
+  if (authorType === COMMENT_AUTHOR_TYPES.byKey.Agent) return "agent_authored";
+  return authorType === COMMENT_AUTHOR_TYPES.byKey.Collaborator ? "collaborator_input" : "owner_authored";
 }
 
 function toCommentSyncEntry(row: typeof entityComments.$inferSelect, op: "put" | "del", ts: string): SyncChangeRecordInput | null {
@@ -278,9 +278,9 @@ export function createEntityCommentStore(ctx: SqliteRepoContext) {
         const existing = requireLiveComment(ctx, workspaceId, commentId, input.expectedVersion);
         const ts = nowIso();
         const nextResolvedByType =
-          input.status === "open"
+          input.status === COMMENT_STATUSES.byKey.Open
             ? null
-            : input.status === "resolved"
+            : input.status === COMMENT_STATUSES.byKey.Resolved
               ? (options?.resolvedByType ?? existing.resolvedByType)
               : existing.resolvedByType;
         const updated = ctx.db
@@ -290,7 +290,7 @@ export function createEntityCommentStore(ctx: SqliteRepoContext) {
             anchorJson: input.anchor === undefined ? existing.anchorJson : input.anchor ? JSON.stringify(input.anchor) : null,
             bodyMarkdown: input.bodyMarkdown ?? existing.bodyMarkdown,
             status: input.status ?? existing.status,
-            resolvedAt: input.status === "resolved" ? (existing.resolvedAt ?? ts) : input.status === "open" ? null : existing.resolvedAt,
+            resolvedAt: input.status === COMMENT_STATUSES.byKey.Resolved ? (existing.resolvedAt ?? ts) : input.status === COMMENT_STATUSES.byKey.Open ? null : existing.resolvedAt,
             resolvedByType: nextResolvedByType,
             bindingId: input.bindingId !== undefined ? input.bindingId : existing.bindingId,
             version: existing.version + 1,
@@ -390,7 +390,7 @@ export function createEntityCommentStore(ctx: SqliteRepoContext) {
             bodyMarkdown: mapped.bodyMarkdown,
             commentStatus: mapped.status,
             updatedAt: mapped.updatedAt,
-            isRead: mapped.status === "resolved",
+            isRead: mapped.status === COMMENT_STATUSES.byKey.Resolved,
           };
         });
       });

@@ -838,6 +838,29 @@ export default [
       ],
     },
   },
+  // Stage B · W5-B1: enforce closed domain literal sets in the 7 migrated core packages.
+  {
+    files: [
+      "packages/core/src/**/*.{ts,tsx,mts,cts}",
+      "packages/db/src/**/*.{ts,tsx,mts,cts}",
+      "packages/sync-engine/src/**/*.{ts,tsx,mts,cts}",
+      "packages/sdk/src/**/*.{ts,tsx,mts,cts}",
+      "packages/clipper-core/src/**/*.{ts,tsx,mts,cts}",
+      "packages/ade-kit/src/**/*.{ts,tsx,mts,cts}",
+      "packages/cli/src/**/*.{ts,tsx,mts,cts}",
+    ],
+    ignores: [
+      "**/*.test.{ts,tsx,mts,cts}",
+      "**/*.spec.{ts,tsx,mts,cts}",
+      "**/test-utils/**",
+      "**/test-helpers/**",
+      "**/test-helpers.*",
+      "**/fixtures/**",
+    ],
+    rules: {
+      "inkade-arch/no-domain-literal": "error",
+    },
+  },
   // Scripts lint config (allow node:/bun: and CLI console output; enforce strict TS hygiene)
   {
     files: ["scripts/**/*.{ts,tsx,mts,cts}"],

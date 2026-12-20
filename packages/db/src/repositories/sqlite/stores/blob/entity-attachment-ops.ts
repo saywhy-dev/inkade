@@ -2,9 +2,11 @@ import { and, asc, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
 import { reconcileInlineBlobRefsSync } from "../../helpers/inline-blob-refs.ts";
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
   createId,
   ID_PREFIXES,
   InkadeError,
+  OBJECT_BLOB_SOURCES,
   type AttachmentId,
   type AttachmentRecord,
   type EntityAttachmentRecord,
@@ -36,7 +38,7 @@ import type {
 type ObjectBlobRow = typeof objectBlobs.$inferSelect;
 
 function toSyncScopeRootType(entityType: OpenEntityType): OpenEntityType | null {
-  return entityType === "entity_property_index" ? null : entityType;
+  return entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex ? null : entityType;
 }
 
 /** Resolves comment inline refs onto their parent object (D5), keeping one authoritative FK. */
@@ -48,7 +50,7 @@ function resolveBindingTarget(
   source: ObjectBlobSource,
   sourceRefId: string,
 ): { objectType: OpenEntityType; objectId: string; sourceRefId: string } {
-  if (entityType !== "entity_comment") {
+  if (entityType !== CORE_ENTITY_TYPES.byKey.EntityComment) {
     return { objectType: entityType, objectId: entityId, sourceRefId };
   }
   const comment = ctx.db
@@ -62,7 +64,7 @@ function resolveBindingTarget(
   return {
     objectType: comment.targetType,
     objectId: comment.targetId,
-    sourceRefId: source === "inline_ref" && sourceRefId === "" ? entityId : sourceRefId,
+    sourceRefId: source === OBJECT_BLOB_SOURCES.byKey.InlineRef && sourceRefId === "" ? entityId : sourceRefId,
   };
 }
 

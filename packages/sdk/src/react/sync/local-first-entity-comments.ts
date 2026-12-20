@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import {
   asSpaceId,
+  COMMENT_STATUSES,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
@@ -195,9 +196,9 @@ function patchCommentFields(
     ...(patch.bodyMarkdown !== undefined ? { bodyMarkdown: patch.bodyMarkdown } : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
     ...(patch.bindingId !== undefined ? { bindingId: patch.bindingId } : {}),
-    ...(patch.status === "resolved"
+    ...(patch.status === COMMENT_STATUSES.byKey.Resolved
       ? { resolvedAt: nowIso, resolvedByType: "human" as const }
-      : patch.status === "open"
+      : patch.status === COMMENT_STATUSES.byKey.Open
         ? { resolvedAt: null, resolvedByType: null }
         : {}),
     updatedAt: nowIso,
@@ -507,9 +508,9 @@ async function runUpdateComment(
         ...(vars.patch.bodyMarkdown !== undefined ? { bodyMarkdown: vars.patch.bodyMarkdown } : {}),
         ...(vars.patch.status !== undefined ? { status: vars.patch.status } : {}),
         ...(vars.patch.bindingId !== undefined ? { bindingId: vars.patch.bindingId } : {}),
-        ...(vars.patch.status === "resolved"
+        ...(vars.patch.status === COMMENT_STATUSES.byKey.Resolved
           ? { resolvedAt: nowIso, resolvedByType: "human" }
-          : vars.patch.status === "open"
+          : vars.patch.status === COMMENT_STATUSES.byKey.Open
             ? { resolvedAt: null, resolvedByType: null }
             : {}),
         updatedAt: nowIso,

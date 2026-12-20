@@ -28,13 +28,13 @@ function resolveRootVisibilityClause(
   entityType: OpenEntityType,
   entityIdExpr: string,
 ): ActiveRootVisibilityClause {
-  if (entityType === "document") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return {
       joinSql: `INNER JOIN documents d_vis ON d_vis.id = ${entityIdExpr}`,
       whereCond: " AND d_vis.visibility = 'user'",
     };
   }
-  if (entityType === "outline_node") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     return {
       joinSql: `INNER JOIN outline_nodes on_vis ON on_vis.id = ${entityIdExpr} INNER JOIN documents d_vis ON d_vis.id = on_vis.document_id`,
       whereCond: " AND on_vis.deleted_at IS NULL AND d_vis.visibility = 'user'",

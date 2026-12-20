@@ -1,10 +1,12 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
   encodeUtf8,
   isPlainRecord,
   projectSyncOpForWire,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_OP_NAMES,
   type SyncMutationEnvelope,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
@@ -194,9 +196,9 @@ export async function markBatchInFlight(
         const m = byId.get(orig.mutationId);
         if (!m) return;
         let sentContentSnapshot = m.sentContentSnapshot ?? null;
-        if (m.op.op === "prose.patch") {
+        if (m.op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
           sentContentSnapshot = m.op.contentMarkdown ?? m.sentContentSnapshot ?? "";
-        } else if (m.op.op === "object.upsert" && m.op.entityType === "document") {
+        } else if (m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
           sentContentSnapshot = m.op.payload.contentMarkdown ?? m.sentContentSnapshot ?? "";
         }
         const updated: OutboxMutationRecord = {

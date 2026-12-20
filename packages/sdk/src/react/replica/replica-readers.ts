@@ -4,6 +4,8 @@ import {
   computeDocumentListFingerprint,
   decodeBoundCursor,
   deduplicateTags,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   encodeBoundCursor,
   extractExcerpt,
   InkadeError,
@@ -12,11 +14,11 @@ import {
   stripTagPrefix,
   type BoundCursorSortEntry,
   type DocumentKind,
-  type ObjectQueryAST,
-  type ObjectQueryFilterLeaf,
   type DocumentRecord,
   type DocumentSummary,
   type DocumentTemplate,
+  type ObjectQueryAST,
+  type ObjectQueryFilterLeaf,
   type PaginatedDocumentListResponse,
   type SavedView,
   type Space,
@@ -104,7 +106,7 @@ function matchesDocumentListFilter(
   params: ReadReplicaDocumentsParams,
   normalizedTag: string | null,
 ): boolean {
-  if (doc.visibility === "system_hidden") return false;
+  if (doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return false;
   const isTrashed = typeof doc.trashedAt === "string" && doc.trashedAt.length > 0;
   const wantTrashed = params.trashed ?? params.trashedOnly;
   if (wantTrashed === true && !isTrashed) return false;
@@ -486,7 +488,7 @@ export async function readReplicaDailyOutline(
       isStoredDocumentRecord(entity.data) &&
       entity.data.dailyDate === date &&
       entity.data.trashedAt === null &&
-      entity.data.kind === "outline"
+      entity.data.kind === DOCUMENT_KINDS.byKey.Outline
     ) {
       if (!matchedEntity || (matchedEntity.syncSeq === 0 && entity.syncSeq > 0)) {
         matchedEntity = entity;
@@ -545,7 +547,7 @@ export async function readReplicaWorkspaceTags(
     if (!tagWorkspaceIds.has(entity.data.tagKey)) tagWorkspaceIds.set(entity.data.tagKey, entity.data.workspaceId);
   }
   for (const entity of docEntities) {
-    if (!isStoredDocumentRecord(entity.data) || entity.data.trashedAt || entity.data.visibility === "system_hidden") continue;
+    if (!isStoredDocumentRecord(entity.data) || entity.data.trashedAt || entity.data.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) continue;
     fallbackWorkspaceId ??= entity.data.workspaceId;
     const rawTags = Array.isArray(entity.data.tags) ? entity.data.tags.filter((t): t is string => typeof t === "string") : [];
     for (const tagKey of deduplicateTags(rawTags)) {

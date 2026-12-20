@@ -1,6 +1,9 @@
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   markdownToPlainText,
   normalizeTagKey,
   parseDocumentOnceCached,
@@ -16,7 +19,7 @@ import type { SqliteRepoContext } from "../../helpers/common.ts";
 import { rewriteInlineTagInMarkdown, rewriteWorkspaceTagConfigSitesSync } from "./tag-rewrite.ts";
 
 function toSyncRoot(entityType: EntityRef["entityType"]): OpenEntityType | null {
-  return entityType === "entity_property_index" ? null : entityType;
+  return entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex ? null : entityType;
 }
 
 function rewriteEntityTagRowsSync(
@@ -133,7 +136,7 @@ function rewriteOutlineNodesForDocSync(
       .run();
 
     if (doc.trashedAt !== null) continue;
-    if (doc.visibility !== "system_hidden") {
+    if (doc.visibility !== DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
       upsertSearchIndexAndFtsSync(ctx.sqlite, {
         entityKey: `nod:${node.id}`,
         workspaceId,
@@ -172,10 +175,10 @@ function rewriteTaggedDocumentBodiesSync(
   ts: string,
   syncEntries: SyncChangeRecordInput[],
 ): void {
-  for (const docId of affected.filter((e) => e.entityType === "document").map((e) => e.entityId)) {
+  for (const docId of affected.filter((e) => e.entityType === CORE_ENTITY_TYPES.byKey.Document).map((e) => e.entityId)) {
     const doc = ctx.db.select().from(documents).where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, docId))).get();
     if (!doc) continue;
-    if (doc.kind === "outline") rewriteOutlineNodesForDocSync(ctx, workspaceId, doc, sourceTag, targetTag, ts, syncEntries);
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline) rewriteOutlineNodesForDocSync(ctx, workspaceId, doc, sourceTag, targetTag, ts, syncEntries);
 
     const nextMd = rewriteInlineTagInMarkdown(doc.contentMarkdown, sourceTag, targetTag);
     const parsed = nextMd !== doc.contentMarkdown ? parseDocumentOnceCached(nextMd) : null;
@@ -193,7 +196,7 @@ function rewriteTaggedDocumentBodiesSync(
         .run();
     }
     if (doc.trashedAt !== null) continue;
-    if (nextMd !== doc.contentMarkdown && doc.visibility !== "system_hidden") {
+    if (nextMd !== doc.contentMarkdown && doc.visibility !== DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
       upsertSearchIndexAndFtsSync(ctx.sqlite, {
         entityKey: `doc:${doc.id}`,
         workspaceId,
@@ -232,7 +235,7 @@ function rewriteTaggedTasksAndProjectsSync(
   ts: string,
   syncEntries: SyncChangeRecordInput[],
 ): void {
-  for (const taskId of affected.filter((e) => e.entityType === "task").map((e) => e.entityId)) {
+  for (const taskId of affected.filter((e) => e.entityType === CORE_ENTITY_TYPES.byKey.Task).map((e) => e.entityId)) {
     const task = ctx.db.select().from(tasks).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId))).get();
     if (!task) continue;
     const nextMd = rewriteInlineTagInMarkdown(task.descriptionMarkdown, sourceTag, targetTag);
@@ -266,7 +269,7 @@ function rewriteTaggedTasksAndProjectsSync(
     }
   }
 
-  for (const projId of affected.filter((e) => e.entityType === "project").map((e) => e.entityId)) {
+  for (const projId of affected.filter((e) => e.entityType === CORE_ENTITY_TYPES.byKey.Project).map((e) => e.entityId)) {
     const proj = ctx.db
       .select({ id: projects.id, spaceId: projects.spaceId, archivedAt: projects.archivedAt })
       .from(projects)

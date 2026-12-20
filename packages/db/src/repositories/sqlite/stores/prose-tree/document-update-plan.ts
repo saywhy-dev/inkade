@@ -1,6 +1,9 @@
 import { eq } from "drizzle-orm";
 import {
+  ACTOR_TYPES,
   computeGuidanceContentHash,
+  CONTENT_TRUST_TIERS,
+  DOCUMENT_KINDS,
   InkadeError,
   normalizeTagKey,
   parseDocumentOnceCached,
@@ -121,7 +124,7 @@ function resolveNextUnreadFlag(
   mdChanged: boolean,
 ): boolean {
   if (input.unreadAgentUpdate !== undefined) return input.unreadAgentUpdate;
-  if (actorType === "agent" && mdChanged) return true;
+  if (actorType === ACTOR_TYPES.byKey.Agent && mdChanged) return true;
   return current.unreadAgentUpdate;
 }
 
@@ -138,7 +141,7 @@ function resolveNextAttestation(
   readonly nextAttestedHash: string | null;
 } {
   const nextTrustTier = options?.trustTier ?? current.trustTier;
-  if (current.kind !== "article" || nextTrustTier !== "owner_authored" || titleChanged || mdChanged) {
+  if (current.kind !== DOCUMENT_KINDS.byKey.Article || nextTrustTier !== CONTENT_TRUST_TIERS.byKey.OwnerAuthored || titleChanged || mdChanged) {
     return { nextAttestedAt: null, nextAttestedBy: null, nextAttestedHash: null };
   }
   const hasExplicitAttestation =

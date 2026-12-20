@@ -1,5 +1,7 @@
 import {
+  CORE_ENTITY_TYPES,
   isPlainRecord,
+  SYNC_OP_NAMES,
   type AttachmentId,
   type DocumentArtifactId,
   type DocumentAssetId,
@@ -93,17 +95,17 @@ function extractMutationEntityRef(
   op: SyncMutationOp,
 ): { readonly entityType: OpenEntityType; readonly entityId: string } {
   switch (op.op) {
-    case "object.upsert":
-    case "object.patch":
-    case "object.lifecycle":
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
       return { entityType: op.entityType, entityId: op.entityId };
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       return { entityType: "document", entityId: op.documentId };
-    case "outline.batch":
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       return { entityType: "document", entityId: op.entityId };
-    case "relation.mutate":
-      return op.relation === "object_blob"
+    case SYNC_OP_NAMES.byKey.RelationMutate:
+      return op.relation === CORE_ENTITY_TYPES.byKey.ObjectBlob
         ? { entityType: "object_blob", entityId: op.entityId }
         : { entityType: op.relation, entityId: op.entityId };
   }
@@ -147,7 +149,7 @@ function invalidateObjectBlobScope(sink: KeyCollectorSink, item: ReplicaChangeIt
 
 function invalidateCustomOrObjectType(sink: KeyCollectorSink, item: ReplicaChangeItem): void {
   const rec = isPlainRecord(item.data) ? item.data : null;
-  if (item.entityType === "object_type") {
+  if (item.entityType === CORE_ENTITY_TYPES.byKey.ObjectType) {
     inkadeInvalidations.objectTypeChanged(sink);
     const typeId = readStringField(rec, "typeId") ?? item.entityId;
     if (isCustomEntityType(typeId)) {
@@ -270,7 +272,7 @@ function collectBusinessResetPrefixes(collector: KeyCollectorSink): void {
 }
 
 function dispatchReplicaItemInvalidation(sink: KeyCollectorSink, item: ReplicaChangeItem): void {
-  if (item.entityType === "object_type" || isCustomEntityType(item.entityType)) {
+  if (item.entityType === CORE_ENTITY_TYPES.byKey.ObjectType || isCustomEntityType(item.entityType)) {
     invalidateCustomOrObjectType(sink, item);
     return;
   }

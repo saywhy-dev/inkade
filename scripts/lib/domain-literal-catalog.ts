@@ -505,7 +505,12 @@ export function resolveCanonicalLiteralSet(
     return { status: "ambiguous", candidates: exactRoots };
   }
 
-  // 3. Collapse all subset candidates to their root canonical owners (eliminates derived subset noise).
+  // 3. Never infer a multi-member domain LiteralSet from a singleton literal without an exact alias or 1-element root.
+  if (unionLiterals.length < 2) {
+    return { status: "none" };
+  }
+
+  // 4. Collapse all subset candidates to their root canonical owners (eliminates derived subset noise).
   const rootCandidates = pruneSpreadingSupersets(collapseToRoots(catalog, nonAliasCandidates));
   if (rootCandidates.length === 1 && rootCandidates[0]) {
     return buildUniqueMatch(rootCandidates[0], targetLiteral, unionLiterals.length);

@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   evaluateStagedUploadBudget,
   evaluateSyncPushRequestBudget,
   measureSyncPushHeaderBaseBytes,
@@ -7,6 +8,7 @@ import {
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_OP_NAMES,
   utf8ByteLength,
   type SyncMutationEnvelope,
   type SyncMutationOp,
@@ -44,16 +46,16 @@ export type PushUnitFeasibilityResult =
     };
 
 function getOpPrimaryEntityId(op: SyncMutationOp): string {
-  return op.op === "prose.patch" ? op.documentId : op.entityId;
+  return op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId;
 }
 
 function deriveUpsertPartitionKey(op: Extract<SyncMutationOp, { op: "object.upsert" }>): string {
   switch (op.entityType) {
-    case "document":
+    case CORE_ENTITY_TYPES.byKey.Document:
       return op.payload.dailyDate ? `daily:${op.payload.dailyDate}` : `doc:${op.entityId}`;
-    case "project_milestone":
+    case CORE_ENTITY_TYPES.byKey.ProjectMilestone:
       return `prj:${op.payload.projectId}`;
-    case "document_asset":
+    case CORE_ENTITY_TYPES.byKey.DocumentAsset:
       return `doc:${op.payload.documentId}`;
     default:
       return `${op.entityType}:${op.entityId}`;
@@ -63,10 +65,10 @@ function deriveUpsertPartitionKey(op: Extract<SyncMutationOp, { op: "object.upse
 function deriveLifecyclePartitionKey(
   op: Extract<SyncMutationOp, { op: "object.lifecycle" }>,
 ): string {
-  if (op.entityType === "project_milestone") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.ProjectMilestone) {
     return op.transitionParams?.projectId ? `prj:${op.transitionParams.projectId}` : `mls:${op.entityId}`;
   }
-  if (op.entityType === "document_asset") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset) {
     return op.transitionParams?.documentId ? `doc:${op.transitionParams.documentId}` : `ast:${op.entityId}`;
   }
   return `${op.entityType}:${op.entityId}`;
@@ -75,10 +77,10 @@ function deriveLifecyclePartitionKey(
 function deriveRelationPartitionKey(
   op: Extract<SyncMutationOp, { op: "relation.mutate" }>,
 ): string {
-  if (op.relation === "entity_tag") {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.EntityTag) {
     return `${op.targetType}:${op.targetId}:tag:${op.tagKey}`;
   }
-  if (op.relation === "object_blob") {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.ObjectBlob) {
     return `${op.targetType}:${op.targetId}:att:${op.blobId}`;
   }
   return `${op.relation}:${op.entityId}`;
@@ -96,13 +98,13 @@ export function derivePartitionKey(op: SyncMutationOp): string {
   if (prefix !== undefined) return `${prefix}:${getOpPrimaryEntityId(op)}`;
 
   switch (op.op) {
-    case "object.upsert":
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
       return deriveUpsertPartitionKey(op);
-    case "object.lifecycle":
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
       return deriveLifecyclePartitionKey(op);
-    case "relation.mutate":
+    case SYNC_OP_NAMES.byKey.RelationMutate:
       return deriveRelationPartitionKey(op);
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       return `daily:${op.date}`;
     default:
       return `${metadata.entityType}:${getOpPrimaryEntityId(op)}`;
@@ -437,10 +439,10 @@ function canCommitAtomicGroup(args: {
 
 function isVersionMutatingOp(op: SyncMutationOp): boolean {
   return (
-    op.op === "prose.patch" ||
-    op.op === "outline.batch" ||
-    op.op === "object.patch" ||
-    op.op === "object.lifecycle"
+    op.op === SYNC_OP_NAMES.byKey.ProsePatch ||
+    op.op === SYNC_OP_NAMES.byKey.OutlineBatch ||
+    op.op === SYNC_OP_NAMES.byKey.ObjectPatch ||
+    op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle
   );
 }
 
@@ -448,9 +450,9 @@ function isOptimisticLockedOp(op: SyncMutationOp): boolean {
   // Success of an earlier version-mutating op in this partition must be observed before
   // a follow-up optimistic-locked op is sent. Different units of one POST can fail independently.
   return (
-    op.op === "outline.batch" ||
-    op.op === "prose.patch" ||
-    ((op.op === "object.patch" || op.op === "object.lifecycle") &&
+    op.op === SYNC_OP_NAMES.byKey.OutlineBatch ||
+    op.op === SYNC_OP_NAMES.byKey.ProsePatch ||
+    ((op.op === SYNC_OP_NAMES.byKey.ObjectPatch || op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) &&
       op.expectedVersion !== undefined)
   );
 }

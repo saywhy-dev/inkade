@@ -16,6 +16,7 @@ import {
 } from "./protocol-lite.ts";
 import { sha256Hex } from "./sync/hash.ts";
 import { CORE_ENTITY_TYPES, type EntityType } from "./types/common.ts";
+import { OBJECT_CAPABILITIES } from "./open-objects/types.ts";
 
 export { CORE_ENTITY_TYPES, type EntityType };
 
@@ -93,20 +94,20 @@ function desc<T extends EntityType>(
   const caps = new Set<EntityCapFlag>(opts.caps ?? []);
   return {
     entityType, idPrefix, labelKey, syncClass, dependencyTier,
-    cvrRoot: caps.has("cvrRoot"),
-    spaceScoped: caps.has("spaceScoped"),
+    cvrRoot: caps.has(OBJECT_CAPABILITIES.byKey.CvrRoot),
+    spaceScoped: caps.has(OBJECT_CAPABILITIES.byKey.SpaceScoped),
     workspaceScoped: opts.workspaceScoped ?? true,
-    supportsScope: caps.has("scope"),
-    supportsTags: caps.has("tags"),
-    supportsTagScope: caps.has("tagScope"),
-    supportsLinks: caps.has("links"),
-    supportsAttachments: caps.has("attachments"),
-    supportsComments: caps.has("comments"),
-    supportsCustomProperties: caps.has("customProperties"),
-    supportsThreads: caps.has("threads"),
-    supportsSearch: caps.has("search"),
-    supportsTrustTier: caps.has("trustTier"),
-    supportsReversibleUndo: caps.has("reversibleUndo"),
+    supportsScope: caps.has(OBJECT_CAPABILITIES.byKey.Scope),
+    supportsTags: caps.has(OBJECT_CAPABILITIES.byKey.Tags),
+    supportsTagScope: caps.has(OBJECT_CAPABILITIES.byKey.TagScope),
+    supportsLinks: caps.has(OBJECT_CAPABILITIES.byKey.Links),
+    supportsAttachments: caps.has(OBJECT_CAPABILITIES.byKey.Attachments),
+    supportsComments: caps.has(OBJECT_CAPABILITIES.byKey.Comments),
+    supportsCustomProperties: caps.has(OBJECT_CAPABILITIES.byKey.CustomProperties),
+    supportsThreads: caps.has(OBJECT_CAPABILITIES.byKey.Threads),
+    supportsSearch: caps.has(OBJECT_CAPABILITIES.byKey.Search),
+    supportsTrustTier: caps.has(OBJECT_CAPABILITIES.byKey.TrustTier),
+    supportsReversibleUndo: caps.has(OBJECT_CAPABILITIES.byKey.ReversibleUndo),
     cascadeOnDelete: opts.cascadeOnDelete ?? [],
     restoreChildScopes: opts.restoreChildScopes ?? [],
     tagReferenceSites: opts.tagReferenceSites ?? [],
@@ -315,7 +316,7 @@ export const ENTITY_TYPE_MANIFEST_HASH: string = sha256Hex(
 export const CVR_ROOT_ENTITY_TYPES: readonly ProtocolLiteEntityType[] =
   CORE_ENTITY_TYPES.values.filter(
     (t): t is ProtocolLiteEntityType =>
-      ENTITY_REGISTRY[t].cvrRoot && ENTITY_REGISTRY[t].syncClass !== "derived",
+      ENTITY_REGISTRY[t].cvrRoot && ENTITY_REGISTRY[t].syncClass !== ENTITY_SYNC_CLASSES.byKey.Derived,
   );
 
 export const SPACE_SCOPED_ENTITY_TYPES: readonly EntityType[] = CORE_ENTITY_TYPES.values.filter(
@@ -443,8 +444,8 @@ function assertDescriptorIntegrity(
 function assertProtocolLiteParity(input: ValidateEntityRegistryInput): void {
   const { registry, protocolLite, idPrefixes, manifestHash } = input;
   if (protocolLite.syncProtocolVersion !== 3) throw new Error(`Expected protocol-lite version 3, got ${String(protocolLite.syncProtocolVersion)}`);
-  const classA = CORE_ENTITY_TYPES.values.filter((t) => registry[t]?.syncClass === "A");
-  const classB = CORE_ENTITY_TYPES.values.filter((t) => registry[t]?.syncClass === "B");
+  const classA = CORE_ENTITY_TYPES.values.filter((t) => registry[t]?.syncClass === ENTITY_SYNC_CLASSES.byKey.A);
+  const classB = CORE_ENTITY_TYPES.values.filter((t) => registry[t]?.syncClass === ENTITY_SYNC_CLASSES.byKey.B);
   if (classA.join(",") !== protocolLite.classAEntityTypes.join(",")) throw new Error("protocol-lite classA entity list drifted from ENTITY_REGISTRY");
   if (classB.join(",") !== protocolLite.classBEntityTypes.join(",")) throw new Error("protocol-lite classB entity list drifted from ENTITY_REGISTRY");
   if ([...classA, ...classB].join(",") !== protocolLite.entityTypes.join(",")) throw new Error("protocol-lite combined entity list drifted from ENTITY_REGISTRY");

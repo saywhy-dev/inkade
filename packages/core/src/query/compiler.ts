@@ -38,6 +38,7 @@ import {
   CUSTOM_TYPE_RANGE_LOWER,
   CUSTOM_TYPE_RANGE_UPPER,
 } from "./operator-matrix.ts";
+import { CORE_ENTITY_TYPES, DOCUMENT_VISIBILITIES, SORT_DIRECTIONS } from "../types/common.ts";
 
 export type { ObjectQueryProfile, QueryTargetTableKind, SqlBindParam } from "./compiler-clauses.ts";
 
@@ -134,7 +135,7 @@ function resolveTableContext(
   const usedFields = collectUsedScalarFields(ast, effectiveSort);
   const needsObjectsParent = ast.parentId !== undefined || usedFields.has("parent_id");
 
-  if (effectiveTypes.length === 1 && effectiveTypes[0] === "document") {
+  if (effectiveTypes.length === 1 && effectiveTypes[0] === CORE_ENTITY_TYPES.byKey.Document) {
     const needsObjectsJoin = needsObjectsParent || usedFields.has("type_id");
     const joins: ("tasks" | "documents" | "objects")[] = [];
     let fromSql = "documents e";
@@ -157,7 +158,7 @@ function resolveTableContext(
     };
   }
 
-  if (effectiveTypes.length === 1 && effectiveTypes[0] === "task") {
+  if (effectiveTypes.length === 1 && effectiveTypes[0] === CORE_ENTITY_TYPES.byKey.Task) {
     const needsObjectsJoin = needsObjectsParent || usedFields.has("summary") || usedFields.has("type_id");
     const joins: ("tasks" | "documents" | "objects")[] = [];
     let fromSql = "tasks e";
@@ -325,10 +326,10 @@ function appendVisibilityClause(
     scope.allowedVisibilities !== undefined
       ? [...scope.allowedVisibilities]
       : ["user", "system_hidden"];
-  const effective = ast.includeSystem ? baseAllowed : baseAllowed.filter((v) => v === "user");
+  const effective = ast.includeSystem ? baseAllowed : baseAllowed.filter((v) => v === DOCUMENT_VISIBILITIES.byKey.User);
   if (effective.length === 0) return false;
   if (!ctx.visibilityCol) {
-    return effective.includes("user");
+    return effective.includes(DOCUMENT_VISIBILITIES.byKey.User);
   }
   if (effective.length === 1 && effective[0]) {
     where.push(`${ctx.visibilityCol} = ?`);
@@ -440,7 +441,7 @@ function buildOrderAndKeysetSql(
     }
     const expr = resolveScalarColumnExpr(ctx, clause.field);
     const nullable = isSortFieldNullable(ctx, clause.field);
-    const dirSql = clause.dir === "asc" ? "ASC" : "DESC";
+    const dirSql = clause.dir === SORT_DIRECTIONS.byKey.Asc ? "ASC" : "DESC";
     if (nullable) {
       orderParts.push(`(${expr} IS NULL) ASC`, `${expr} ${dirSql}`);
     } else {
@@ -489,7 +490,7 @@ function buildOrderAndKeysetSql(
         }
       }
 
-      const op = k.dir === "asc" ? ">" : "<";
+      const op = k.dir === SORT_DIRECTIONS.byKey.Asc ? ">" : "<";
       if (cursorVal === null) {
         conjuncts.push("0 = 1");
       } else if (k.nullable) {

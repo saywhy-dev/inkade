@@ -4,6 +4,8 @@ import {
   asWorkspaceId,
   createId,
   createOrderKeyBetween,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   extractInlineTags,
   ID_PREFIXES,
   InkadeError,
@@ -106,7 +108,7 @@ export function syncOutlineNodeContentEffectsSync(
       tags,
     });
   }
-  if (params.doc.visibility === "system_hidden") return;
+  if (params.doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return;
   upsertSearchIndexAndFtsSync(ctx.sqlite, {
     entityKey: `nod:${params.nodeId}`,
     workspaceId: params.workspaceId,
@@ -368,7 +370,7 @@ export function recordOutlineOrTouchDocSync(
     readonly executionMode?: ExecutionMode | undefined;
   },
 ): void {
-  if (doc.kind === "outline") {
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     recordOutlinePostMutationRevisionSync(ctx.db, {
       documentId: doc.id,
       currentVersion: doc.version,

@@ -13,6 +13,7 @@ import {
   asWorkspaceId,
   jsonRecordSchema,
   parseJsonWithSchema,
+  WORKFLOW_SCOPE_TYPES,
   type FocusSessionRecord,
   type ProjectId,
   type ProjectMilestoneRecord,
@@ -39,8 +40,8 @@ function mapWorkflowScopeId(
   rawScopeId: string | null,
 ): SpaceId | ProjectId | null {
   if (!rawScopeId) return null;
-  if (scopeType === "space") return asSpaceId(rawScopeId);
-  if (scopeType === "project") return asProjectId(rawScopeId);
+  if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) return asSpaceId(rawScopeId);
+  if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project) return asProjectId(rawScopeId);
   return null;
 }
 

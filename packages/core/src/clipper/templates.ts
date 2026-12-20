@@ -11,7 +11,12 @@ import { isSafeRegexPattern } from "../url-regex-pure.ts";
 import {
   CLIPPER_TRIGGER_TYPES,
 } from "./trigger-matcher.ts";
+import {
+  CLIPPER_PROPERTY_TYPES,
+  type ClipperPropertyType,
+} from "./templates-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+import { DOCUMENT_KINDS } from "../types/common.ts";
 
 export {
   CLIPPER_TRIGGER_TYPES,
@@ -20,10 +25,10 @@ export {
   type ClipperTriggerType,
 } from "./trigger-matcher.ts";
 
+export { CLIPPER_PROPERTY_TYPES, type ClipperPropertyType };
+
 export const clipperTriggerTypeSchema = z.enum(CLIPPER_TRIGGER_TYPES.values);
 
-export const CLIPPER_PROPERTY_TYPES = /*#__PURE__*/ defineLiteralSet(["text", "number", "boolean", "list", "date"]);
-export type ClipperPropertyType = (typeof CLIPPER_PROPERTY_TYPES.values)[number];
 export const clipperPropertyTypeSchema = z.enum(CLIPPER_PROPERTY_TYPES.values);
 
 export const CLIPPER_TEMPLATE_BEHAVIORS = /*#__PURE__*/ defineLiteralSet(["create", "append-existing", "daily-only"]);
@@ -36,14 +41,14 @@ export const clipperTemplateTriggerSchema = z
     pattern: z.string().trim().min(1).max(500),
   })
   .superRefine((trigger, ctx) => {
-    if (trigger.type === "regex" && !isSafeRegexPattern(trigger.pattern)) {
+    if (trigger.type === CLIPPER_TRIGGER_TYPES.byKey.Regex && !isSafeRegexPattern(trigger.pattern)) {
       ctx.addIssue({
         code: "custom",
         message: "Regex trigger is too complex to evaluate safely",
         path: ["pattern"],
       });
     }
-    if (trigger.type === "glob" && !isSafeGlobPattern(trigger.pattern)) {
+    if (trigger.type === CLIPPER_TRIGGER_TYPES.byKey.Glob && !isSafeGlobPattern(trigger.pattern)) {
       ctx.addIssue({
         code: "custom",
         message: "Glob trigger is too complex to evaluate safely",
@@ -159,7 +164,7 @@ export function serializeClipperTemplateToDocumentTemplate(template: ClipperTemp
 export function parseClipperTemplateFromDocumentTemplate(
   docTemplate: Pick<DocumentTemplate, "kind" | "contentMarkdown">,
 ): ClipperTemplate | null {
-  if (docTemplate.kind !== "clip") return null;
+  if (docTemplate.kind !== DOCUMENT_KINDS.byKey.Clip) return null;
   const markerIndex = docTemplate.contentMarkdown.indexOf(CLIPPER_TEMPLATE_MARKER);
   if (markerIndex === -1) return null;
 

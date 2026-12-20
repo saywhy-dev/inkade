@@ -2,6 +2,7 @@ import { isSystemSpaceId, type SpaceId } from "./ids.ts";
 import { normalizeLineEndings, truncateText } from "./text.ts";
 import type { DocumentVisibility } from "./types/common.ts";
 import type { DocumentDisplayTitleInput } from "./types/document.ts";
+import { DOCUMENT_VISIBILITIES } from "./types/common.ts";
 
 /**
  * Identifies internal system backing documents (`visibility: "system_hidden"` or
@@ -13,7 +14,7 @@ export function isSystemInternalDocument(doc: {
   readonly spaceId?: SpaceId | string | null | undefined;
 }): boolean {
   if (doc.visibility !== undefined) {
-    return doc.visibility !== "user";
+    return doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User;
   }
   return isSystemSpaceId(doc.spaceId);
 }

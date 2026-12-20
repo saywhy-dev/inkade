@@ -1,6 +1,8 @@
 import { InkadeError } from "../errors.ts";
+import { PROTOCOL_LITE_CLASS_A_ENTITY_TYPES } from "../protocol-lite.ts";
 import type { SyncMutationOp } from "../types/sync-ops.ts";
 import { utf8ByteLength } from "./utf8.ts";
+import { SYNC_OP_NAMES } from "./op-metadata.ts";
 
 /** Hard maximum number of mutations per Sync V3 push request (multi-op and atomic groups). */
 export const SYNC_MAX_PUSH_BATCH_SIZE = 100 as const;
@@ -243,7 +245,7 @@ export function projectSyncOpForWire(
   op: SyncMutationOp,
   resolveSha256?: (markdown: string, utf8Bytes: number) => string,
 ): SyncOpWireProjection {
-  if (op.op === "prose.patch" && op.contentMarkdown !== undefined) {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch && op.contentMarkdown !== undefined) {
     const rawBytes = utf8ByteLength(op.contentMarkdown);
     if (rawBytes > SYNC_OVERSIZE_ENTITY_BYTES) {
       const sha256 = resolveSha256
@@ -267,8 +269,8 @@ export function projectSyncOpForWire(
   }
 
   if (
-    op.op === "object.upsert" &&
-    op.entityType === "document" &&
+    op.op === SYNC_OP_NAMES.byKey.ObjectUpsert &&
+    op.entityType === PROTOCOL_LITE_CLASS_A_ENTITY_TYPES.byKey.Document &&
     op.payload.contentMarkdown !== undefined
   ) {
     const rawBytes = utf8ByteLength(op.payload.contentMarkdown);

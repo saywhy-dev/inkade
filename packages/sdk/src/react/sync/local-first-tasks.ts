@@ -9,6 +9,7 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   resolveLocalFirstMutationSettlement,
+  SYNC_OP_NAMES,
   type BatchUpdateTasksInput,
   type CreateTaskInput,
   type DocumentId,
@@ -559,7 +560,7 @@ async function runBatchUpdateTasks(
       identity: {
         namespace: engineNamespace,
         entityType: "task",
-        entityId: record.op.op === "prose.patch" ? record.op.documentId : record.op.entityId,
+        entityId: record.op.op === SYNC_OP_NAMES.byKey.ProsePatch ? record.op.documentId : record.op.entityId,
         mutationId: record.mutationId,
       },
       outboxEntry: { status: record.status },

@@ -1,6 +1,8 @@
 import {
+  CORE_ENTITY_TYPES,
   resolveCancelAckTimeoutMs,
   truncateText,
+  WAKE_REASONS,
   type AdeKind,
   type DocumentKind,
   type DocumentRecord,
@@ -285,7 +287,7 @@ function appendDiscoveryAndGuidanceLines(
     "- Call `discover_schema` first if you need workspace workflow state IDs, tags, or custom property keys.",
     `- Read the latest target payload on demand from resource URI \`${resourceUri}\`.`,
   );
-  if (input.wake?.reason === "cancel_requested") {
+  if (input.wake?.reason === WAKE_REASONS.byKey.CancelRequested) {
     const cancelTimeoutMs = resolveCancelAckTimeoutMs(input.adeKind);
     lines.push(
       `- Cancellation requested: stop active work safely, summarize partial state, and confirm cancellation via \`manage_thread_binding\` within ${Math.round(cancelTimeoutMs / 1000)}s.`,
@@ -298,11 +300,11 @@ function appendDiscoveryAndGuidanceLines(
     lines.push(
       `- Append concise conclusions as child nodes under parentNodeId="${input.node.id}" on documentId="${input.document.id}".`,
     );
-  } else if (target.entityType === "task") {
+  } else if (target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     lines.push(
       `- Update progress or completion on task "${target.entityId}" using \`manage_task\`; keep human \`assigneeId\` intact alongside \`delegatedBindingId\`.`,
     );
-  } else if (target.entityType === "project") {
+  } else if (target.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     lines.push(
       `- Update project status or milestones on project "${target.entityId}" using \`manage_project\` or \`manage_task\`.`,
     );

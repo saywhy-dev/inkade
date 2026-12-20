@@ -15,6 +15,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { SyncEngineContext } from "../sync-provider.tsx";
 import { isDocumentScopedDeadLetter, isDocumentScopedMutation } from "./document-sync-status.ts";
 import { useEngineStateSubscription } from "./sync-engine-store.ts";
+import { CORE_ENTITY_TYPES, SYNC_LIFECYCLE_TRANSITIONS, SYNC_OP_NAMES } from "@inkade/core";
 
 export interface OutboxListHookState {
   readonly isLoading: boolean;
@@ -323,9 +324,9 @@ export async function readPendingDocumentLifecycleIds(
   for (const record of pending) {
     const op = record.op;
     if (
-      op.op === "object.lifecycle" &&
-      op.entityType === "document" &&
-      op.transition === "restore"
+      op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle &&
+      op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
+      op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore
     ) {
       pendingRestoreIds.add(op.entityId);
     }

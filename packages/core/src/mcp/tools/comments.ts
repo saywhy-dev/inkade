@@ -71,21 +71,21 @@ export const manageCommentStrictSchema = z
   .superRefine((val, ctx) => {
     if (val.action === "create") {
       const anchorKind = val.anchorKind ?? "entity";
-      if (anchorKind === "text_quote" && !val.anchor?.quote?.trim()) {
+      if (anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && !val.anchor?.quote?.trim()) {
         ctx.addIssue({
           code: "custom",
           path: ["anchor"],
           message: "anchor.quote is required when anchorKind is 'text_quote'",
         });
       }
-      if (anchorKind === "pdf_region" && (val.anchor?.page === undefined || !val.anchor.rects?.length)) {
+      if (anchorKind === COMMENT_ANCHOR_KINDS.byKey.PdfRegion && (val.anchor?.page === undefined || !val.anchor.rects?.length)) {
         ctx.addIssue({
           code: "custom",
           path: ["anchor"],
           message: "anchor.page and anchor.rects are required when anchorKind is 'pdf_region'",
         });
       }
-      if (anchorKind === "entity" && !val.bodyMarkdown?.trim()) {
+      if (anchorKind === COMMENT_ANCHOR_KINDS.byKey.Entity && !val.bodyMarkdown?.trim()) {
         ctx.addIssue({
           code: "custom",
           path: ["bodyMarkdown"],
@@ -185,21 +185,21 @@ export const COMMENTS_MCP_TOOL_DEFINITIONS = {
             });
           }
           const anchorKind = val.anchorKind ?? "entity";
-          if (anchorKind === "text_quote" && !val.anchor?.quote?.trim()) {
+          if (anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && !val.anchor?.quote?.trim()) {
             ctx.addIssue({
               code: "custom",
               path: ["anchor"],
               message: "anchor.quote is required when anchorKind is 'text_quote'",
             });
           }
-          if (anchorKind === "pdf_region" && (val.anchor?.page === undefined || !val.anchor.rects?.length)) {
+          if (anchorKind === COMMENT_ANCHOR_KINDS.byKey.PdfRegion && (val.anchor?.page === undefined || !val.anchor.rects?.length)) {
             ctx.addIssue({
               code: "custom",
               path: ["anchor"],
               message: "anchor.page and anchor.rects are required when anchorKind is 'pdf_region'",
             });
           }
-          if (anchorKind === "entity" && !val.bodyMarkdown?.trim()) {
+          if (anchorKind === COMMENT_ANCHOR_KINDS.byKey.Entity && !val.bodyMarkdown?.trim()) {
             ctx.addIssue({
               code: "custom",
               path: ["bodyMarkdown"],

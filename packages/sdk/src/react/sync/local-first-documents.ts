@@ -2,6 +2,7 @@ import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/r
 import {
   createClientDeterministicId,
   deduplicateTags,
+  DOCUMENT_KINDS,
   extractExcerpt,
   ID_PREFIXES,
   markdownToPlainText,
@@ -157,7 +158,7 @@ export function useLocalFirstCreateDocument(
       ];
       snapshots.push(...prependDocumentToListCachesSynchronously(queryClient, optimisticDoc));
       const dailyDate = docInput.dailyDate ?? null;
-      if (dailyDate && optimisticDoc.kind === "outline") {
+      if (dailyDate && optimisticDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
         const dailyKey = inkadeQueryKeys.dailyOutline(dailyDate);
         snapshots.push([dailyKey, queryClient.getQueryData(dailyKey)]);
         queryClient.setQueryData<DailyOutlineResponse>(dailyKey, {
@@ -233,7 +234,7 @@ export function useLocalFirstCreateDocument(
       });
 
       await applyOptimisticDocToCaches(queryClient, optimisticDoc, replicaStore);
-      if (dailyDate && optimisticDoc.kind === "outline") {
+      if (dailyDate && optimisticDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
         queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(dailyDate), {
           document: optimisticDoc,
           nodes: [],

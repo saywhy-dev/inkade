@@ -28,6 +28,7 @@ import {
 } from "./types/index.ts";
 import { isPlainRecord } from "./utils/object.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
+import { ADE_THREAD_STATUSES, AUDIT_DECISIONS, CORE_ENTITY_TYPES } from "./types/common.ts";
 
 export {
   deriveQuietGovernanceSummary,
@@ -292,7 +293,7 @@ function classifyConflictScope(
   target: EntityRef,
   sortedBindings: readonly AdeThreadBinding[],
 ): { readonly scope: ThreadConflictScope; readonly nodeId: OutlineNodeId | null } {
-  if (target.entityType === "task") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     return { scope: "delegate_race", nodeId: null };
   }
 
@@ -323,7 +324,7 @@ function classifyConflictScope(
   }
 
   return {
-    scope: target.entityType === "document" ? "document" : "entity",
+    scope: target.entityType === CORE_ENTITY_TYPES.byKey.Document ? "document" : "entity",
     nodeId: null,
   };
 }
@@ -334,13 +335,13 @@ function formatConflictReason(
   nodeId: OutlineNodeId | null,
   bindingCount: number,
 ): string {
-  if (scope === "delegate_race") {
+  if (scope === THREAD_CONFLICT_SCOPES.byKey.DelegateRace) {
     return `${bindingCount} active bindings claim task "${target.entityId}" (delegate_race)`;
   }
-  if (scope === "node") {
+  if (scope === THREAD_CONFLICT_SCOPES.byKey.Node) {
     return `${bindingCount} active threads target outline node "${nodeId}"`;
   }
-  if (scope === "selection") {
+  if (scope === THREAD_CONFLICT_SCOPES.byKey.Selection) {
     return `${bindingCount} active threads overlap on a text selection in ${target.entityType} "${target.entityId}"`;
   }
   return `${bindingCount} active threads are concurrently active on ${target.entityType} "${target.entityId}"`;
@@ -358,7 +359,7 @@ export function detectBindingConflicts(
 
   for (const binding of bindings) {
     if (binding.releasedAt !== null) continue;
-    if (binding.status !== "running" && binding.status !== "waiting_input") continue;
+    if (binding.status !== ADE_THREAD_STATUSES.byKey.Running && binding.status !== ADE_THREAD_STATUSES.byKey.WaitingInput) continue;
     const entityKey = `${binding.target.entityType}:${binding.target.entityId}`;
     const existing = byEntity.get(entityKey);
     if (existing) {
@@ -527,13 +528,13 @@ function hasValidUndoPayloadForEntity(
  * a document revision chain or a validated entity-matching `undoPayload`.
  */
 export function isReversibleEntityAuditEntry(entry: AuditLogRecord): boolean {
-  if (entry.decision !== "allowed") return false;
+  if (entry.decision !== AUDIT_DECISIONS.byKey.Allowed) return false;
   if (entry.reversedByAuditId != null) return false;
   if (entry.reversible !== true) return false;
   if (!entry.entityType || !entry.entityId?.trim()) return false;
   if (!isExplicitMutationAction(entry.action)) return false;
 
-  if (entry.entityType === "document") {
+  if (entry.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return (
       entry.beforeRevisionId != null ||
       entry.afterRevisionId != null ||
@@ -544,7 +545,7 @@ export function isReversibleEntityAuditEntry(entry: AuditLogRecord): boolean {
 }
 
 function isCascadeDownstreamMutation(entry: AuditLogRecord): boolean {
-  if (entry.decision !== "allowed") return false;
+  if (entry.decision !== AUDIT_DECISIONS.byKey.Allowed) return false;
   if (isReversibleEntityAuditEntry(entry)) return true;
   if (!isExplicitMutationAction(entry.action)) return false;
   return (
@@ -616,7 +617,7 @@ function collectRolledBackAuditIds(
   const cancelledRollbackIds = new Set<AuditLogId>();
 
   for (const [i, entry] of laterEntries.entries()) {
-    if (entry.decision !== "allowed") continue;
+    if (entry.decision !== AUDIT_DECISIONS.byKey.Allowed) continue;
     const rolledTargetId = extractRollbackTargetId(entry);
     if (!rolledTargetId) continue;
 
@@ -693,7 +694,7 @@ export function computeEntityCascade(
     expectedVersionAfter !== null &&
     currentEntityVersion !== expectedVersionAfter;
   const hasRevisionMismatch =
-    targetRef?.entityType === "document" &&
+    targetRef?.entityType === CORE_ENTITY_TYPES.byKey.Document &&
     currentDocumentRevisionId !== null &&
     expectedRevisionAfter !== null &&
     currentDocumentRevisionId !== expectedRevisionAfter;

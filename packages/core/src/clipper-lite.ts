@@ -66,13 +66,15 @@ export {
 } from "./text.ts";
 
 export type { EntityRef, EntityType, HighlightColor } from "./types/common.ts";
+export { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind } from "./types/common-pure.ts";
+export { COMMENT_ANCHOR_KINDS, type CommentAnchorKind } from "./types/entity-comment-pure.ts";
 export type {
-  CommentAnchorKind,
   CommentColor,
   CommentStatus,
   EntityCommentRecord,
 } from "./types/entity-comment.ts";
 export type { Space } from "./types/space.ts";
+export { CLIPPER_PROPERTY_TYPES, type ClipperPropertyType } from "./clipper/templates-pure.ts";
 export type {
   ClipLookupResult,
   ClipperTemplate,

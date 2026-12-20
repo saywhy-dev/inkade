@@ -1,9 +1,18 @@
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  asOutlineNodeId, asSpaceId, markdownToPlainText,
-  type CreateOutlineNodeInput, type DocumentId, type DocumentKind, type DocumentVisibility,
-  type MoveOutlineNodeInput, type OutlineNode, type OutlineNodeId,
-  type UpdateOutlineNodeInput, type WorkspaceId,
+  asOutlineNodeId,
+  asSpaceId,
+  DOCUMENT_KINDS,
+  markdownToPlainText,
+  type CreateOutlineNodeInput,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentVisibility,
+  type MoveOutlineNodeInput,
+  type OutlineNode,
+  type OutlineNodeId,
+  type UpdateOutlineNodeInput,
+  type WorkspaceId,
 } from "@inkade/core";
 import { outlineNodes } from "../../../../schema/sqlite.ts";
 import type {
@@ -66,7 +75,7 @@ export class OutlineOps {
       });
       const ts = options?.timestamp ?? nowIso();
       const shouldRecordRevision = options?.recordRevision !== false;
-      if (shouldRecordRevision && doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
+      if (shouldRecordRevision && doc.kind === DOCUMENT_KINDS.byKey.Outline) ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
 
       const contentText = markdownToPlainText(input.contentMarkdown);
       const noteMarkdown = input.noteMarkdown ?? "";
@@ -108,7 +117,7 @@ export class OutlineOps {
       const current = requireActiveNodeSync(this.ctx, documentId, nodeId);
       const ts = options?.timestamp ?? nowIso();
       const shouldRecordRevision = options?.recordRevision !== false;
-      if (shouldRecordRevision && doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
+      if (shouldRecordRevision && doc.kind === DOCUMENT_KINDS.byKey.Outline) ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
 
       const nextMd = input.contentMarkdown ?? current.contentMarkdown;
       const mdChanged = input.contentMarkdown !== undefined && nextMd !== current.contentMarkdown;
@@ -162,7 +171,7 @@ export class OutlineOps {
       });
       const ts = options?.timestamp ?? nowIso();
       const shouldRecordRevision = options?.recordRevision !== false;
-      if (shouldRecordRevision && doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
+      if (shouldRecordRevision && doc.kind === DOCUMENT_KINDS.byKey.Outline) ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
       this.ctx.db.update(outlineNodes).set({ parentNodeId: input.parentNodeId, orderKey: nextOrderKey, updatedAt: ts })
         .where(and(eq(outlineNodes.documentId, documentId), eq(outlineNodes.id, nodeId))).run();
       if (shouldRecordRevision) {

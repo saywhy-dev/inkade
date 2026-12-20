@@ -20,6 +20,7 @@ import type {
   SyncTransportUploadAttachmentInput,
   SyncTransportWhoAmI,
 } from "../types/index.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
 export interface SdkSyncClientLike {
   readonly auth?:
@@ -83,7 +84,7 @@ export function createSdkSyncTransport(client: SdkSyncClientLike): SyncTransport
           async whoami(): Promise<SyncTransportWhoAmI> {
             const res = await auth.whoami();
             const actorKey =
-              res.principalKind === "user"
+              res.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
                 ? `user:${res.userId ?? ""}`
                 : `token:${res.tokenId ?? ""}`;
             return {

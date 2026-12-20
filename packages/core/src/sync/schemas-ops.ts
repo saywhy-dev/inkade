@@ -38,6 +38,7 @@ import {
 } from "../open-objects/types.ts";
 import { userPreferencesPatchSchema } from "../preferences.ts";
 import {
+  CORE_ENTITY_TYPES,
   dailyDateSchema,
   documentKindSchema,
   entityRefSchema,
@@ -561,14 +562,14 @@ function validateLifecycleParams(
       message: `Lifecycle transition "${val.transition}" is not supported for "${val.entityType}"`,
     });
   }
-  if (val.entityType === "workflow_state" && !val.transitionParams?.fallbackStateId) {
+  if (val.entityType === CORE_ENTITY_TYPES.byKey.WorkflowState && !val.transitionParams?.fallbackStateId) {
     ctx.addIssue({
       code: "custom",
       path: ["transitionParams", "fallbackStateId"],
       message: "workflow_state delete requires transitionParams.fallbackStateId",
     });
   }
-  if (val.entityType === "project_milestone" && !val.transitionParams?.projectId) {
+  if (val.entityType === CORE_ENTITY_TYPES.byKey.ProjectMilestone && !val.transitionParams?.projectId) {
     ctx.addIssue({
       code: "custom",
       path: ["transitionParams", "projectId"],
@@ -576,7 +577,7 @@ function validateLifecycleParams(
     });
   }
   if (
-    val.entityType === "document_asset" &&
+    val.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset &&
     (!val.transitionParams?.annotationId || !val.transitionParams?.documentId)
   ) {
     ctx.addIssue({
@@ -586,7 +587,7 @@ function validateLifecycleParams(
     });
   }
   const hasExpectedTrashGeneration = val.transitionParams?.expectedTrashGeneration !== undefined;
-  if (val.entityType === "document" && val.transition === "hard_delete") {
+  if (val.entityType === CORE_ENTITY_TYPES.byKey.Document && val.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete) {
     if (!val.transitionParams?.expectedTrashGeneration) {
       ctx.addIssue({
         code: "custom",

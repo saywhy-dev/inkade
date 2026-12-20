@@ -1,6 +1,7 @@
 import {
   resolveLocalFirstMutationSettlement,
   resolveSyncOpMetadata,
+  SYNC_MUTATION_STATUSES,
   type AppliedMutationObservation,
   type DocumentId,
   type LocalFirstMutationSettlement,
@@ -169,7 +170,7 @@ export class SyncEngine {
   getSettledMutationVersion(mutationId: string): number | undefined {
     for (const obs of this.appliedObservations.values()) {
       if (obs.mutationId !== mutationId) continue;
-      if (obs.outcome === "applied" || obs.outcome === "merged") {
+      if (obs.outcome === SYNC_MUTATION_STATUSES.byKey.Applied || obs.outcome === SYNC_MUTATION_STATUSES.byKey.Merged) {
         return obs.serverVersion;
       }
     }

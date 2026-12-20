@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
-import { asDocumentId, normalizeClipUrl, type DocumentId, type DocumentSummary } from "@inkade/core";
+import { asDocumentId, INBOX_FEED_KINDS, normalizeClipUrl, type DocumentId, type DocumentSummary } from "@inkade/core";
 import { documents } from "../../../../schema/sqlite.ts";
 import type {
   FindDocumentBySourceUrlOptions,
@@ -190,9 +190,9 @@ export function listInboxCandidateDocumentsSync(
   if (!conditions) return [];
 
   const preds = buildInboxStreamPredicates(workspaceId, options);
-  if (options?.stream === "triage") {
+  if (options?.stream === INBOX_FEED_KINDS.byKey.Triage) {
     conditions.push(preds.triageSql);
-  } else if (options?.stream === "agent_update") {
+  } else if (options?.stream === INBOX_FEED_KINDS.byKey.AgentUpdate) {
     conditions.push(preds.agentSql);
   } else {
     conditions.push(preds.combinedSql);

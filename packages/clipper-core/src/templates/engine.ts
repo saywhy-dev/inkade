@@ -1,4 +1,5 @@
 import {
+  CLIPPER_PROPERTY_TYPES,
   deduplicateTags,
   type ClipperTemplate,
   type SpaceId,
@@ -220,20 +221,20 @@ function coercePropertyValue(
   type: "text" | "number" | "boolean" | "list" | "date",
 ): unknown {
   const trimmed = rawText.trim();
-  if (type === "number") {
+  if (type === CLIPPER_PROPERTY_TYPES.byKey.Number) {
     const parsed = Number(trimmed.replace(/,/g, ""));
     return Number.isFinite(parsed) ? parsed : trimmed;
   }
-  if (type === "boolean") {
+  if (type === CLIPPER_PROPERTY_TYPES.byKey.Boolean) {
     return trimmed === "true" || trimmed === "1" || trimmed === "yes";
   }
-  if (type === "list") {
+  if (type === CLIPPER_PROPERTY_TYPES.byKey.List) {
     return trimmed
       .split(/[,，\n]/)
       .map((s) => neutralizeRawHtmlTags(s).trim())
       .filter(Boolean);
   }
-  if (type === "date") return sanitizeInlineScalar(trimmed);
+  if (type === CLIPPER_PROPERTY_TYPES.byKey.Date) return sanitizeInlineScalar(trimmed);
   return neutralizeRawHtmlTags(trimmed).trim();
 }
 

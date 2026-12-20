@@ -29,6 +29,7 @@ import type {
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface ReplyEntityCommentVariables {
   readonly commentId: EntityCommentId;
@@ -227,7 +228,7 @@ export function useCreateEntityLinkMutation(
       onSuccessInvalidate: ({ data, queryClient }) =>
         inkadeInvalidations.entityLinkChanged(
           queryClient,
-          data.dstType === "document" && data.dstId ? (data.dstId as DocumentId) : undefined,
+          data.dstType === CORE_ENTITY_TYPES.byKey.Document && data.dstId ? (data.dstId as DocumentId) : undefined,
         ),
     },
     options,
@@ -244,7 +245,7 @@ export function useUpdateEntityLinkMutation(
         inkadeInvalidations.entityLinkChanged(
           queryClient,
           variables.targetDocumentId ??
-            (data.dstType === "document" && data.dstId ? (data.dstId as DocumentId) : undefined),
+            (data.dstType === CORE_ENTITY_TYPES.byKey.Document && data.dstId ? (data.dstId as DocumentId) : undefined),
         ),
     },
     options,

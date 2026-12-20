@@ -9,6 +9,7 @@ import {
   ID_PREFIXES,
   isPlainRecord,
   isPrefixedId,
+  WORKFLOW_SCOPE_TYPES,
   type CreateWorkflowStateInput,
   type SyncUpsertWorkflowStateInput,
   type WorkflowStateId,
@@ -133,7 +134,7 @@ async function runUpsertWorkflowState(
               buildReplicaEntityRecord("workflow_state", stateId, optimistic, {
                 existing: existingEntity,
                 spaceId:
-                  optimistic.scopeType === "space" &&
+                  optimistic.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space &&
                   isPrefixedId(ID_PREFIXES.space, optimistic.scopeId)
                     ? optimistic.scopeId
                     : null,

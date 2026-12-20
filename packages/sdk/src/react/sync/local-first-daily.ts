@@ -2,6 +2,7 @@ import { useMutation, useQueryClient, type QueryClient, type UseMutationResult }
 import {
   asSpaceId,
   createClientDeterministicId,
+  DOCUMENT_KINDS,
   extractExcerpt,
   ID_PREFIXES,
   isPlainRecord,
@@ -83,7 +84,7 @@ async function resolveDailyTargetDoc(
         direct &&
         direct.dailyDate === date &&
         direct.trashedAt === null &&
-        direct.kind === "outline"
+        direct.kind === DOCUMENT_KINDS.byKey.Outline
       ) {
         return direct;
       }
@@ -94,7 +95,7 @@ async function resolveDailyTargetDoc(
         isPlainRecord(entity.data) &&
         entity.data.dailyDate === date &&
         entity.data.trashedAt === null &&
-        entity.data.kind === "outline"
+        entity.data.kind === DOCUMENT_KINDS.byKey.Outline
       ) {
         return readReplicaDocument(replicaStore, entity.data.id);
       }
@@ -103,7 +104,7 @@ async function resolveDailyTargetDoc(
   const cachedDoc =
     queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(date))?.document ??
     null;
-  return cachedDoc && cachedDoc.dailyDate === date && cachedDoc.trashedAt === null && cachedDoc.kind === "outline"
+  return cachedDoc && cachedDoc.dailyDate === date && cachedDoc.trashedAt === null && cachedDoc.kind === DOCUMENT_KINDS.byKey.Outline
     ? cachedDoc
     : null;
 }
@@ -112,7 +113,7 @@ async function resolveDailySpaceId(replicaStore: LocalReplicaStore): Promise<Spa
   const spaces = await readReplicaSpaces(replicaStore);
   const preferred =
     spaces.find((s) => s.slug === "daily") ??
-    spaces.find((s) => s.defaultKind === "outline") ??
+    spaces.find((s) => s.defaultKind === DOCUMENT_KINDS.byKey.Outline) ??
     spaces[0];
   return preferred?.id ?? asSpaceId("spc_daily");
 }
@@ -197,7 +198,7 @@ export function useLocalFirstDailyAppend(
         cachedDoc &&
         cachedDoc.dailyDate === vars.date &&
         cachedDoc.trashedAt === null &&
-        cachedDoc.kind === "outline"
+        cachedDoc.kind === DOCUMENT_KINDS.byKey.Outline
       ) {
         const outlineKey = inkadeQueryKeys.outlineNodes(cachedDoc.id);
         const cachedOutline = queryClient.getQueryData<readonly OutlineNode[]>(outlineKey);

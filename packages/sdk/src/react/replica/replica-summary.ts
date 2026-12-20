@@ -1,5 +1,8 @@
 import {
   deduplicateTags,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
+  WORKFLOW_STATE_CATEGORIES,
   type DocumentId,
   type DocumentRecord,
   type SpaceId,
@@ -68,7 +71,7 @@ function accumulateDocumentStats(
   for (const entity of docEntities) {
     if (!isStoredDocumentRecord(entity.data)) continue;
     const doc = entity.data;
-    if ((typeof doc.trashedAt === "string" && doc.trashedAt.length > 0) || doc.visibility === "system_hidden") {
+    if ((typeof doc.trashedAt === "string" && doc.trashedAt.length > 0) || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
       continue;
     }
     countBySpace.set(doc.spaceId, (countBySpace.get(doc.spaceId) ?? 0) + 1);
@@ -90,7 +93,7 @@ function accumulateDocumentStats(
         tagCounts.set(tagKey, (tagCounts.get(tagKey) ?? 0) + 1);
       }
     }
-    if (doc.kind === "outline" && typeof doc.dailyDate === "string" && doc.dailyDate.length > 0) {
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline && typeof doc.dailyDate === "string" && doc.dailyDate.length > 0) {
       dailyDocByDate.set(doc.dailyDate, doc.id);
       dailyDateByDocId.set(doc.id, doc.dailyDate);
     }
@@ -126,7 +129,7 @@ function accumulateDailyActivity(
     if (!isStoredTaskRecord(entity.data) || entity.data.trashedAt !== null) continue;
     const task = entity.data;
     const isCompleted =
-      task.completedAt !== null || statesById.get(task.statusId)?.category === "completed";
+      task.completedAt !== null || statesById.get(task.statusId)?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed;
     if (!isCompleted) openTaskCount += 1;
     const stats = task.scheduledDate ? dailyStats.get(task.scheduledDate) : undefined;
     if (!stats) continue;

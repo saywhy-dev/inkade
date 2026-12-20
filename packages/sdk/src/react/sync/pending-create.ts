@@ -2,6 +2,7 @@ import type { DocumentId, SyncMutationOp } from "@inkade/core";
 import { useEffect, useSyncExternalStore } from "react";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import { useEngineStateSubscription } from "./sync-engine-store.ts";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 
 /**
  * In-process registry of entities that were optimistically created locally and whose
@@ -55,8 +56,8 @@ function hasUnconfirmedCreateMutation(
 ): boolean {
   return mutations.some(
     (mutation) =>
-      mutation.op.op === "object.upsert" &&
-      mutation.op.entityType === "document" &&
+      mutation.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert &&
+      mutation.op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
       mutation.op.entityId === documentId,
   );
 }

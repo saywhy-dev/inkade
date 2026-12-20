@@ -4,6 +4,7 @@ import {
   createId,
   ID_PREFIXES,
   InkadeError,
+  WAKE_DELIVERY_STATUSES,
   type AckWakeEventInput,
   type EntityRef,
   type WakeEnvelope,
@@ -181,8 +182,8 @@ export function ackWakeEventSync(
       .update(threadWakeEvents)
       .set({
         deliveryStatus: status,
-        ackedAt: status === "acked" ? ts : current.ackedAt,
-        lastError: status === "failed" ? (input.error ?? "Delivery failed") : null,
+        ackedAt: status === WAKE_DELIVERY_STATUSES.byKey.Acked ? ts : current.ackedAt,
+        lastError: status === WAKE_DELIVERY_STATUSES.byKey.Failed ? (input.error ?? "Delivery failed") : null,
       })
       .where(eq(threadWakeEvents.id, wakeId))
       .run();

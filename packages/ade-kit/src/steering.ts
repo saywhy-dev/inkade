@@ -1,5 +1,6 @@
 import type { AdeThreadBinding, AgentSteeringNote, SteeringNoteId } from "@inkade/core";
 import type { ThreadBindingStore } from "./thread-sync.ts";
+import { AGENT_STEERING_MODES } from "@inkade/core";
 
 /**
  * Extracts undelivered steering notes from a binding queue, prioritizing `interrupt` notes
@@ -12,7 +13,7 @@ export function getPendingSteeringNotes(
   const pending = queue.filter((note) => note.deliveredAt == null);
   return [...pending].sort((a, b) => {
     if (a.mode !== b.mode) {
-      return a.mode === "interrupt" ? -1 : 1;
+      return a.mode === AGENT_STEERING_MODES.byKey.Interrupt ? -1 : 1;
     }
     const ta = Date.parse(a.createdAt);
     const tb = Date.parse(b.createdAt);
@@ -63,7 +64,7 @@ export function formatSteeringPromptAppendix(notes: readonly AgentSteeringNote[]
   if (notes.length === 0) return "";
   const lines = ["## Human Steering Notes"];
   for (const note of notes) {
-    const tag = note.mode === "interrupt" ? "[INTERRUPT]" : "[QUEUED]";
+    const tag = note.mode === AGENT_STEERING_MODES.byKey.Interrupt ? "[INTERRUPT]" : "[QUEUED]";
     const mode = sanitizeSteeringAttr(note.mode);
     const timestamp = sanitizeSteeringAttr(note.createdAt);
     const body = sanitizeSteeringBody(note.text);

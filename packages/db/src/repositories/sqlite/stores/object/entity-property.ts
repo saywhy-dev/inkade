@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
-import { asSpaceId, asWorkspaceId, createId, CUSTOM_TYPE_RANGE_LOWER, CUSTOM_TYPE_RANGE_UPPER, extractEntityPropertyIndexRows, ID_PREFIXES, InkadeError, isCustomEntityType, jsonRecordSchema, parseJsonWithSchema, resolveEffectivePropertySchema, type EntityPropertyIndexRow, type EntityPropertySchema, type OpenEntityType, type PropertyFieldDefinition, type PropertySchemaScopeType, type SpaceId, type SyncEntityType, type WorkspaceId } from "@inkade/core";
+import { asSpaceId, asWorkspaceId, CORE_ENTITY_TYPES, createId, CUSTOM_TYPE_RANGE_LOWER, CUSTOM_TYPE_RANGE_UPPER, extractEntityPropertyIndexRows, ID_PREFIXES, InkadeError, isCustomEntityType, jsonRecordSchema, parseJsonWithSchema, PROPERTY_SCHEMA_SCOPE_TYPES, resolveEffectivePropertySchema, type EntityPropertyIndexRow, type EntityPropertySchema, type OpenEntityType, type PropertyFieldDefinition, type PropertySchemaScopeType, type SpaceId, type SyncEntityType, type WorkspaceId } from "@inkade/core";
 import { documents, entityPropertyIndex, entityPropertySchemas, objects, projects, spaces, tasks, workspaces } from "../../../../schema/sqlite.ts";
 import type { QueryEntityPropertyFilter, UpsertEntityPropertySchemaRepoInput } from "../object.store.ts";
 
@@ -29,8 +29,8 @@ function resolveSchemaSyncScopeRoot(
   scopeType: PropertySchemaScopeType,
   scopeId: string | null,
 ): { readonly scopeRootType: SyncEntityType; readonly scopeRootId: string } {
-  if (scopeType === "space" && scopeId) return { scopeRootType: "space", scopeRootId: scopeId };
-  if (scopeType === "project" && scopeId) return { scopeRootType: "project", scopeRootId: scopeId };
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && scopeId) return { scopeRootType: "space", scopeRootId: scopeId };
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && scopeId) return { scopeRootType: "project", scopeRootId: scopeId };
   return { scopeRootType: "entity_property_schema", scopeRootId: id };
 }
 
@@ -42,11 +42,11 @@ function resolveEntitySchemaFields(
   projectId?: string | null,
 ): { readonly fields: readonly PropertyFieldDefinition[]; readonly schemaVersion: number } {
   const matching = schemaRows.filter((s) => s.entityType === entityType);
-  const wsLayer = matching.find((s) => s.scopeType === "workspace");
+  const wsLayer = matching.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace);
   const spaceLayers = buildSpaceChain(spaceId, spaceById)
-    .map((sid) => matching.find((s) => s.scopeType === "space" && s.scopeId === sid))
+    .map((sid) => matching.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === sid))
     .filter((s): s is EntityPropertySchema => Boolean(s));
-  const projLayer = projectId ? matching.find((s) => s.scopeType === "project" && s.scopeId === projectId) : undefined;
+  const projLayer = projectId ? matching.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && s.scopeId === projectId) : undefined;
   return {
     fields: resolveEffectivePropertySchema({ workspace: wsLayer, spaceChain: spaceLayers, project: projLayer }),
     schemaVersion: Math.max(1, wsLayer?.schemaVersion ?? 1, ...spaceLayers.map((s) => s.schemaVersion), projLayer?.schemaVersion ?? 1),
@@ -69,20 +69,20 @@ function buildPropertyFilterConditions(workspaceId: WorkspaceId, filter: QueryEn
   if (filter.scope?.trashedOnly) conds.push(isNotNull(objects.trashedAt));
   else if (!filter.scope?.includeTrashed) conds.push(isNull(objects.trashedAt));
 
-  if (filter.scope || filter.entityType === "document" || filter.entityType.startsWith("custom:")) {
+  if (filter.scope || filter.entityType === CORE_ENTITY_TYPES.byKey.Document || filter.entityType.startsWith("custom:")) {
     const entityCols =
       filter.entityType.startsWith("custom:")
         ? {
             visibilityCol: objects.visibility,
             trustTierCol: objects.trustTier,
           }
-        : filter.entityType === "document"
+        : filter.entityType === CORE_ENTITY_TYPES.byKey.Document
         ? {
             entitySubtypeCol: documents.kind,
             visibilityCol: documents.visibility,
             trustTierCol: documents.trustTier,
           }
-        : filter.entityType === "task"
+        : filter.entityType === CORE_ENTITY_TYPES.byKey.Task
           ? {
               entitySubtypeCol: tasks.sourceKind,
               trustTierCol: tasks.trustTier,
@@ -116,8 +116,8 @@ export function createEntityPropertyStore(ctx: SqliteRepoContext) {
       target: { readonly entityType: OpenEntityType; readonly scopeType: PropertySchemaScopeType; readonly scopeId?: string | null | undefined },
     ): Promise<EntityPropertySchema | null> {
       return syncToPromise(() => {
-        const scopeId = target.scopeType === "workspace" ? null : (target.scopeId?.trim() ?? "");
-        if (target.scopeType !== "workspace" && !scopeId) return null;
+        const scopeId = target.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace ? null : (target.scopeId?.trim() ?? "");
+        if (target.scopeType !== PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace && !scopeId) return null;
         const row = ctx.db
           .select()
           .from(entityPropertySchemas)
@@ -129,13 +129,13 @@ export function createEntityPropertyStore(ctx: SqliteRepoContext) {
 
     upsertPropertySchema(workspaceId: WorkspaceId, input: UpsertEntityPropertySchemaRepoInput): Promise<EntityPropertySchema> {
       return ctx.tx.runAtomic(() => {
-        const scopeId = input.scopeType === "workspace" ? null : (input.scopeId?.trim() ?? "");
-      if (input.scopeType !== "workspace" && !scopeId) throw new InkadeError("VALIDATION_ERROR", `scopeId is required when scopeType is "${input.scopeType}"`);
+        const scopeId = input.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace ? null : (input.scopeId?.trim() ?? "");
+      if (input.scopeType !== PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace && !scopeId) throw new InkadeError("VALIDATION_ERROR", `scopeId is required when scopeType is "${input.scopeType}"`);
         let resolvedSpaceId: SpaceId | null = input.spaceId ?? null;
         if (input.spaceId === undefined && scopeId) {
-          if (input.scopeType === "space") {
+          if (input.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space) {
             resolvedSpaceId = asSpaceId(scopeId);
-          } else if (input.scopeType === "project") {
+          } else if (input.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project) {
             const proj = ctx.db
               .select({ spaceId: projects.spaceId })
               .from(projects)

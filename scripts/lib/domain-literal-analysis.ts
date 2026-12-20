@@ -31,6 +31,7 @@ export function isExcludedDomainLiteralFile(relPath: string): boolean {
   ) {
     return true;
   }
+  if (/(?:^|\/)test-helpers\.[cm]?tsx?$/.test(norm)) return true;
   if (/\/src\/test\//.test(norm)) return true;
   if (norm === "packages/core/src/domain-literals.ts" || norm.endsWith("/packages/core/src/domain-literals.ts")) {
     return true;
@@ -168,45 +169,133 @@ export function extractStringLiteralTypeInfo(
   };
 }
 
-/**
- * Returns the un-narrowed declared type of an expression so `if / else if` control-flow
- * narrowing never collapses a union down to a misleading single literal or partial branch.
- */
-export function getUnNarrowedDeclaredType(
+function mergeExtractedLiteralTypeInfos(
+  infos: readonly ExtractedLiteralTypeInfo[],
+): { readonly info: ExtractedLiteralTypeInfo; readonly hasMultipleDistinctAliases: boolean } {
+  const literals = new Set<string>();
+  let hasWideString = false;
+  let hasTemplateString = false;
+  let hasStringIntersection = false;
+  let hasAnyOrUnknown = false;
+  let hasNumberOrOther = false;
+  let hasNullOrUndefined = false;
+  const aliasNames = new Set<string>();
+
+  for (const info of infos) {
+    for (const lit of info.literals) literals.add(lit);
+    if (info.hasWideString) hasWideString = true;
+    if (info.hasTemplateString) hasTemplateString = true;
+    if (info.hasStringIntersection) hasStringIntersection = true;
+    if (info.hasAnyOrUnknown) hasAnyOrUnknown = true;
+    if (info.hasNumberOrOther) hasNumberOrOther = true;
+    if (info.hasNullOrUndefined) hasNullOrUndefined = true;
+    if (info.typeAliasName) aliasNames.add(info.typeAliasName);
+  }
+
+  return {
+    info: {
+      literals: [...literals],
+      hasWideString,
+      hasTemplateString,
+      hasStringIntersection,
+      hasAnyOrUnknown,
+      hasNumberOrOther,
+      hasNullOrUndefined,
+      typeAliasName: aliasNames.size === 1 ? ([...aliasNames][0] ?? null) : null,
+    },
+    hasMultipleDistinctAliases: aliasNames.size > 1,
+  };
+}
+
+function collectUnNarrowedDeclaredTypes(
   expr: ts.Expression,
   checker: ts.TypeChecker,
-): ts.Type {
+  depth = 0,
+): ts.Type[] {
   const unwrapped = unwrapTsExpr(expr);
   if (ts.isIdentifier(unwrapped)) {
     const sym = checker.getSymbolAtLocation(unwrapped);
     if (sym) {
       const decl = sym.valueDeclaration ?? sym.declarations?.[0];
-      if (decl) return checker.getTypeOfSymbolAtLocation(sym, decl);
+      if (decl) return [checker.getTypeOfSymbolAtLocation(sym, decl)];
     }
   }
-  if (ts.isPropertyAccessExpression(unwrapped)) {
-    const rawObjType = checker.getTypeAtLocation(unwrapped.expression);
-    const objType = checker.getBaseConstraintOfType(rawObjType) ?? rawObjType;
+  if (depth < 6 && ts.isPropertyAccessExpression(unwrapped)) {
+    const parentTypes = collectUnNarrowedDeclaredTypes(unwrapped.expression, checker, depth + 1);
     const propName = unwrapped.name.text;
-    const readProp = (candidate: ts.Type): ts.Type | null => {
-      const prop = candidate.getProperty(propName);
-      if (!prop) return null;
-      return checker.getTypeOfSymbolAtLocation(prop, unwrapped);
-    };
-    if (objType.isUnion()) {
-      const nonNull = objType.types.filter(
-        (part) => !(part.getFlags() & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)),
-      );
-      const propTypes = nonNull
-        .map((part) => readProp(part))
-        .filter((pt): pt is ts.Type => pt !== null);
-      if (propTypes.length === 1 && propTypes[0]) return propTypes[0];
-    } else {
-      const pt = readProp(objType);
-      if (pt) return pt;
+    const propTypes: ts.Type[] = [];
+    for (const rawParent of parentTypes) {
+      const objType = checker.getBaseConstraintOfType(rawParent) ?? rawParent;
+      const parts = objType.isUnion() ? objType.types : [objType];
+      for (const part of parts) {
+        if (part.getFlags() & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void)) {
+          continue;
+        }
+        const prop = part.getProperty(propName);
+        if (prop) {
+          propTypes.push(checker.getTypeOfSymbolAtLocation(prop, unwrapped));
+        }
+      }
+    }
+    if (propTypes.length > 0) return propTypes;
+  }
+  return [checker.getTypeAtLocation(unwrapped)];
+}
+
+/**
+ * Extracts string-literal type info from the un-narrowed declared type of an expression so
+ * `if / else if` control-flow narrowing never collapses a union down to a misleading singleton
+ * literal (e.g. `RelationMutateOp["action"]` shrinking to `"create"`). When a discriminated
+ * union has unrelated property types across arms (e.g. `{ kind: "comment", status: CommentStatus }
+ * | { kind: "http", status: number }`) and the narrowed branch itself is a clean multi-literal
+ * union, preserves the narrowed branch's clean union.
+ */
+export function extractDeclaredLiteralTypeInfo(
+  expr: ts.Expression,
+  checker: ts.TypeChecker,
+): ExtractedLiteralTypeInfo {
+  const unwrapped = unwrapTsExpr(expr);
+  const declaredTypes = collectUnNarrowedDeclaredTypes(unwrapped, checker);
+  const { info: declaredInfo, hasMultipleDistinctAliases } = mergeExtractedLiteralTypeInfos(
+    declaredTypes.map((t) => extractStringLiteralTypeInfo(t, checker)),
+  );
+
+  if (ts.isPropertyAccessExpression(unwrapped) && declaredTypes.length > 1) {
+    const declaredPolluted =
+      declaredInfo.hasWideString ||
+      declaredInfo.hasAnyOrUnknown ||
+      declaredInfo.hasNumberOrOther ||
+      declaredInfo.hasStringIntersection ||
+      hasMultipleDistinctAliases;
+    if (declaredPolluted) {
+      const narrowedObj = checker.getTypeAtLocation(unwrapped.expression);
+      const baseNarrowedObj = checker.getBaseConstraintOfType(narrowedObj) ?? narrowedObj;
+      const parts = baseNarrowedObj.isUnion() ? baseNarrowedObj.types : [baseNarrowedObj];
+      const propName = unwrapped.name.text;
+      const narrowedPropTypes: ts.Type[] = [];
+      for (const part of parts) {
+        if (part.getFlags() & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void)) {
+          continue;
+        }
+        const prop = part.getProperty(propName);
+        if (prop) narrowedPropTypes.push(checker.getTypeOfSymbolAtLocation(prop, unwrapped));
+      }
+      if (narrowedPropTypes.length > 0) {
+        const { info: narrowedInfo } = mergeExtractedLiteralTypeInfos(
+          narrowedPropTypes.map((t) => extractStringLiteralTypeInfo(t, checker)),
+        );
+        const narrowedClean =
+          !narrowedInfo.hasWideString &&
+          !narrowedInfo.hasAnyOrUnknown &&
+          !narrowedInfo.hasNumberOrOther &&
+          !narrowedInfo.hasStringIntersection &&
+          narrowedInfo.literals.length >= 1;
+        if (narrowedClean) return narrowedInfo;
+      }
     }
   }
-  return checker.getTypeAtLocation(unwrapped);
+
+  return declaredInfo;
 }
 
 export function isPureStringLiteralUnion(info: ExtractedLiteralTypeInfo): boolean {

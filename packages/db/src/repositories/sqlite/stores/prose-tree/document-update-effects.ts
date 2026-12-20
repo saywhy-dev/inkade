@@ -1,4 +1,4 @@
-import { asSpaceId, createId, ID_PREFIXES, type UpdateDocumentInput } from "@inkade/core";
+import { asSpaceId, createId, DOCUMENT_KINDS, DOCUMENT_VISIBILITIES, ID_PREFIXES, type UpdateDocumentInput } from "@inkade/core";
 import { documentRevisions } from "../../../../schema/sqlite.ts";
 import type { UpdateDocumentOptions } from "./types.ts";
 import { syncDocumentOutgoingLinksSync } from "./document-helpers.ts";
@@ -95,7 +95,7 @@ function syncUpdateFtsSync(
   options: UpdateDocumentOptions | undefined,
 ): void {
   if (plan.current.trashedAt !== null) return;
-  if (plan.current.visibility !== "system_hidden") {
+  if (plan.current.visibility !== DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
     upsertSearchIndexAndFtsSync(ctx.sqlite, {
       entityKey: `doc:${documentId}`,
       workspaceId,
@@ -108,7 +108,7 @@ function syncUpdateFtsSync(
       trashedAt: null,
       updatedAt: plan.ts,
       title: plan.nextTitle,
-      body: plan.current.kind === "outline" ? "" : plan.nextText,
+      body: plan.current.kind === DOCUMENT_KINDS.byKey.Outline ? "" : plan.nextText,
     });
   }
 }

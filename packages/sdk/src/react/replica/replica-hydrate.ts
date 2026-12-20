@@ -1,5 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   isPlainRecord,
   type DocumentId,
   type DocumentRecord,
@@ -287,7 +289,7 @@ async function reconcileSingleDocumentTarget(params: {
       queryClient.setQueryData(docKey, doc, setDataOpts);
       appliedDocumentIds.add(docId);
     }
-    if (doc.kind === "outline" && (syncOutline || (syncDaily && Boolean(doc.dailyDate)))) {
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline && (syncOutline || (syncDaily && Boolean(doc.dailyDate)))) {
       await syncOutlineAndDailyForDoc({
         queryClient,
         replicaStore,
@@ -408,7 +410,7 @@ async function reconcileActiveDocumentsAndOutlines(params: {
   const activeDocAndOutlineIds = new Set<DocumentId>();
 
   for (const id of targets.docDetailIds) {
-    if (dirty.reset || dirty.typeWideDirty.has("document") || dirty.documentIds.has(id)) {
+    if (dirty.reset || dirty.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.Document) || dirty.documentIds.has(id)) {
       activeDocAndOutlineIds.add(id);
     }
   }
@@ -524,7 +526,7 @@ async function reconcileActiveNonDocDomains(params: {
       dirty.deletedDocumentIds.size > 0 ||
       dirty.deletedProjectIds.size > 0;
     const targetTaskIds =
-      dirty.typeWideDirty.has("task") || cascadeRemoveTasks
+      dirty.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.Task) || cascadeRemoveTasks
         ? undefined
         : dirty.idsByType.get("task");
     const replaceTaskIds = new Set<string>();
@@ -575,7 +577,10 @@ async function reconcileActiveNonDocDomains(params: {
     await syncNonDocCachesFromReplica(
       queryClient,
       replicaStore,
-      new Set<OpenEntityType>(["object_blob", "attachment_meta"]),
+      new Set<OpenEntityType>([
+        CORE_ENTITY_TYPES.byKey.ObjectBlob,
+        CORE_ENTITY_TYPES.byKey.AttachmentMeta,
+      ]),
       {
         ...(setDataOpts ?? {}),
         ...(!isOffline ? { skipUnsettled: true } : {}),
@@ -695,7 +700,7 @@ async function hydrateOfflineColdStartDocs(
     if (!existing || doc.version > existing.version) {
       queryClient.setQueryData(docKey, doc, setDataOpts);
     }
-    if (doc.kind === "outline" && doc.dailyDate) {
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline && doc.dailyDate) {
       const dailyKey = inkadeQueryKeys.dailyOutline(doc.dailyDate);
       const existingDaily = queryClient.getQueryData<DailyOutlineResponse>(dailyKey);
       const outline = await readReplicaOutlineSnapshot(replicaStore, doc.id, entity.syncSeq);

@@ -1,8 +1,18 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
-  asSpaceId, asWorkflowStateId, asWorkspaceId, InkadeError,
-  type ContentTrustTier, type ProjectId, type SpaceId, type TaskId,
-  type TaskSourceKind, type WorkflowStateCategory, type WorkflowStateId, type WorkspaceId,
+  asSpaceId,
+  asWorkflowStateId,
+  asWorkspaceId,
+  InkadeError,
+  WORKFLOW_SCOPE_TYPES,
+  type ContentTrustTier,
+  type ProjectId,
+  type SpaceId,
+  type TaskId,
+  type TaskSourceKind,
+  type WorkflowStateCategory,
+  type WorkflowStateId,
+  type WorkspaceId,
 } from "@inkade/core";
 import { projectMilestones, projects, spaces, tasks, workflowStates } from "../../schema/sqlite.ts";
 import { orphanIncomingEntityLinksSync } from "./stores/prose-tree/document-lifecycle.ts";
@@ -59,10 +69,10 @@ export function assertTaskStatusInScopeSync(
   const row = ctx.db.select().from(workflowStates)
     .where(and(eq(workflowStates.workspaceId, workspaceId), eq(workflowStates.id, statusId))).get();
   if (!row) throw new InkadeError("NOT_FOUND", `Workflow state "${statusId}" not found`);
-  if (row.scopeType === "space" && row.scopeId !== spaceId) {
+  if (row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && row.scopeId !== spaceId) {
     throw new InkadeError("VALIDATION_ERROR", `Workflow state "${statusId}" belongs to space "${row.scopeId}" instead of "${spaceId}"`);
   }
-  if (row.scopeType === "project" && (projectId === null || row.scopeId !== projectId)) {
+  if (row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && (projectId === null || row.scopeId !== projectId)) {
     throw new InkadeError("VALIDATION_ERROR", `Workflow state "${statusId}" belongs to project "${row.scopeId}" and is out of scope`);
   }
   return row;

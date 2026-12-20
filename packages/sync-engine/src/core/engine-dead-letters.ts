@@ -1,7 +1,10 @@
 import {
+  CORE_ENTITY_TYPES,
   isPlainRecord,
   resolveSyncOpMetadata,
   sha256Hex,
+  SYNC_OP_NAMES,
+  SYNC_PUSH_ERROR_CODES,
   type OpenEntityType,
   type SyncMutationOp,
 } from "@inkade/core";
@@ -52,7 +55,7 @@ async function pruneDiscardedOptimisticEntity(
   ctx: EngineRuntimeContext,
   op: SyncMutationOp,
 ): Promise<boolean> {
-  if (op.op === "object.upsert" && op.entityType === "document") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     const existing = await ctx.replicaStore.getEntity("document", op.entityId);
     if (existing && existing.syncSeq === 0) {
       await ctx.replicaStore.deleteByRoot("document", op.entityId);
@@ -63,7 +66,7 @@ async function pruneDiscardedOptimisticEntity(
     }
     return false;
   }
-  if (op.op === "object.upsert" && op.entityType === "space") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Space) {
     const existing = await ctx.replicaStore.getEntity("space", op.entityId);
     if (existing && existing.syncSeq === 0) {
       await ctx.replicaStore.deleteByRoot("space", op.entityId);
@@ -71,7 +74,7 @@ async function pruneDiscardedOptimisticEntity(
     }
     return false;
   }
-  if (op.op === "daily.append") {
+  if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
     const dailyPrune = await pruneDiscardedDailyAppendOptimistic(ctx.replicaStore, op);
     if (ctx.searchIndex && dailyPrune.deletedDocIds.length > 0) {
       await ctx.searchIndex.removeDocuments(dailyPrune.deletedDocIds);
@@ -223,7 +226,7 @@ export async function retryDeadLetter(
     if (!target) {
       throw new Error(`Dead letter ${mutationId} not found`);
     }
-    if (target.errorCode === "PAYLOAD_TOO_LARGE") {
+    if (target.errorCode === SYNC_PUSH_ERROR_CODES.byKey.PayloadTooLarge) {
       throw new SyncEngineOperationError(
         "PAYLOAD_TOO_LARGE",
         `Dead letter ${mutationId} exceeds sync protocol payload limits and cannot be retried verbatim`,
@@ -880,7 +883,7 @@ export async function discardBlockedMutation(
       `Discarded blocked dependent mutation ${mutationId}`,
       {
         entityId:
-          discarded.target.op.op === "prose.patch"
+          discarded.target.op.op === SYNC_OP_NAMES.byKey.ProsePatch
             ? discarded.target.op.documentId
             : discarded.target.op.entityId,
       },

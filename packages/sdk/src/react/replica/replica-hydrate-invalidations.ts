@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   isCustomEntityType,
   type DocumentId,
   type OpenEntityType,
@@ -268,7 +269,7 @@ export function invalidateOnlineDerivedCaches(
   const nonDocTypes = new Set<OpenEntityType>(input.changedNonDocEntityTypes ?? []);
   if (input.dirty) {
     for (const entityType of input.dirty.dirtyTypes) {
-      if (entityType !== "document") {
+      if (entityType !== CORE_ENTITY_TYPES.byKey.Document) {
         nonDocTypes.add(entityType);
       }
     }

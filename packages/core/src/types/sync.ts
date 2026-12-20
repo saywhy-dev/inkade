@@ -315,6 +315,11 @@ export interface MarkdownMergeConflictRegion {
   readonly serverLines: readonly string[];
 }
 
+export const MARKDOWN_MERGE3_STATUSES = /*#__PURE__*/ defineLiteralSet([
+  "merged",
+  "conflict",
+]);
+
 export type MarkdownMerge3Result =
   | {
       readonly status: "merged";

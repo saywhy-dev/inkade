@@ -2,6 +2,7 @@ import {
   asProjectId,
   asSpaceId,
   asTaskId,
+  CORE_ENTITY_TYPES,
   isCustomEntityType,
   isPlainRecord,
   type DocumentId,
@@ -449,11 +450,11 @@ function collectUpsertsAndDeletes(
     acc.dirtyTypes.add(ref.entityType);
     addIdToMap(acc.idsByType, ref.entityType, ref.entityId);
     if (isCustomEntityType(ref.entityType)) acc.customTypes.add(ref.entityType);
-    if (ref.entityType === "document") {
+    if (ref.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       acc.documentIds.add(ref.entityId as DocumentId);
       acc.outlineDocIds.add(ref.entityId as DocumentId);
       acc.commentTargetDocIds.add(ref.entityId as DocumentId);
-    } else if (ref.entityType === "outline_node") {
+    } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
       acc.upsertedOutlineNodeIds.add(ref.entityId);
     }
   }
@@ -463,16 +464,16 @@ function collectUpsertsAndDeletes(
     addIdToMap(acc.idsByType, ref.entityType, ref.entityId);
     addIdToMap(acc.deletedIdsByType, ref.entityType, ref.entityId);
     if (isCustomEntityType(ref.entityType)) acc.customTypes.add(ref.entityType);
-    if (ref.entityType === "document") {
+    if (ref.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       acc.documentIds.add(ref.entityId as DocumentId);
       acc.deletedDocumentIds.add(ref.entityId as DocumentId);
       acc.outlineDocIds.add(ref.entityId as DocumentId);
       acc.commentTargetDocIds.add(ref.entityId as DocumentId);
-    } else if (ref.entityType === "space") {
+    } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.Space) {
       acc.deletedSpaceIds.add(ref.entityId);
-    } else if (ref.entityType === "project") {
+    } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.Project) {
       acc.deletedProjectIds.add(ref.entityId);
-    } else if (ref.entityType === "outline_node") {
+    } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
       acc.deletedOutlineNodeIds.add(ref.entityId);
     }
   }
@@ -490,7 +491,7 @@ function applyCascadeDeleteFanOut(acc: DirtyAccumulator): void {
   if (acc.deletedDocumentIds.size > 0) {
     for (const dep of SYNCED_ENTITY_CACHE_REGISTRY.document.cascadeDeleteDependents) {
       acc.dirtyTypes.add(dep);
-      if (dep !== "outline_node" && dep !== "entity_comment") {
+      if (dep !== CORE_ENTITY_TYPES.byKey.OutlineNode && dep !== CORE_ENTITY_TYPES.byKey.EntityComment) {
         acc.typeWideDirty.add(dep);
       }
     }
@@ -498,7 +499,7 @@ function applyCascadeDeleteFanOut(acc: DirtyAccumulator): void {
   if (acc.deletedProjectIds.size > 0) {
     for (const dep of SYNCED_ENTITY_CACHE_REGISTRY.project.cascadeDeleteDependents) {
       acc.dirtyTypes.add(dep);
-      if (dep !== "task") {
+      if (dep !== CORE_ENTITY_TYPES.byKey.Task) {
         acc.typeWideDirty.add(dep);
       }
     }
@@ -601,21 +602,21 @@ export async function resolveDirtyDelta(params: {
 
   const outlineNodesTypeWide =
     reset ||
-    acc.typeWideDirty.has("outline_node") ||
-    acc.typeWideDirty.has("document") ||
+    acc.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.OutlineNode) ||
+    acc.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.Document) ||
     (acc.deletedOutlineNodeIds.size > 0 &&
       acc.deletedDocumentIds.size === 0 &&
       acc.outlineDocIds.size === 0);
 
   const commentsTypeWide =
-    reset || acc.typeWideDirty.has("entity_comment") || acc.idsByType.has("entity_comment");
+    reset || acc.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.EntityComment) || acc.idsByType.has("entity_comment");
 
   const dailyDirty =
     reset ||
     outlineNodesTypeWide ||
-    acc.dirtyTypes.has("outline_node") ||
-    acc.dirtyTypes.has("document") ||
-    acc.dirtyTypes.has("space");
+    acc.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.OutlineNode) ||
+    acc.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.Document) ||
+    acc.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.Space);
 
   return {
     reset,
@@ -653,23 +654,23 @@ type DirtyQueryMatcher = (
 ) => boolean;
 
 const matchDocumentDetail: DirtyQueryMatcher = (_q, dirty, key) => {
-  if (dirty.typeWideDirty.has("document")) return true;
+  if (dirty.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.Document)) return true;
   const docId = typeof key[2] === "string" ? (key[2] as DocumentId) : null;
-  return docId ? dirty.documentIds.has(docId) : dirty.dirtyTypes.has("document");
+  return docId ? dirty.documentIds.has(docId) : dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.Document);
 };
 
 const matchDocumentDerived: DirtyQueryMatcher = (_q, dirty, key) => {
   const token = key[1];
-  if (dirty.typeWideDirty.has("document") || dirty.dirtyTypes.has("entity_link")) return true;
-  if (token === "artifacts" && dirty.dirtyTypes.has("document_artifact")) return true;
-  if (token === "pdf-asset-doc" && dirty.dirtyTypes.has("document_asset")) return true;
+  if (dirty.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.Document) || dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.EntityLink)) return true;
+  if (token === "artifacts" && dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.DocumentArtifact)) return true;
+  if (token === "pdf-asset-doc" && dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.DocumentAsset)) return true;
   const docId = typeof key[2] === "string" ? (key[2] as DocumentId) : null;
-  return docId ? dirty.documentIds.has(docId) : dirty.dirtyTypes.has("document");
+  return docId ? dirty.documentIds.has(docId) : dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.Document);
 };
 
 const matchDailyOutline: DirtyQueryMatcher = (query, dirty, key) => {
   if (!dirty.dailyDirty) return false;
-  if (dirty.outlineNodesTypeWide || dirty.typeWideDirty.has("document")) return true;
+  if (dirty.outlineNodesTypeWide || dirty.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.Document)) return true;
   const dateKey = typeof key[2] === "string" ? key[2] : null;
   if (dateKey && dirty.dailyDates.has(dateKey)) return true;
   const cached = query.state.data;
@@ -683,8 +684,8 @@ const matchDailyOutline: DirtyQueryMatcher = (query, dirty, key) => {
 const matchTaskDetailOrSubresource: DirtyQueryMatcher = (query, dirty, key) => {
   if (dirty.deletedSpaceIds.size > 0 || dirty.deletedDocumentIds.size > 0) return true;
   const token = key[1];
-  if (token === "task-reminders" && dirty.dirtyTypes.has("task_reminder")) return true;
-  if (token === "task-focus-sessions" && dirty.dirtyTypes.has("focus_session")) return true;
+  if (token === "task-reminders" && dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.TaskReminder)) return true;
+  if (token === "task-focus-sessions" && dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.FocusSession)) return true;
   const taskId = typeof key[2] === "string" ? key[2] : null;
   if (taskId && dirty.idsByType.get("task")?.has(taskId)) return true;
   if (dirty.deletedProjectIds.size > 0) {
@@ -694,7 +695,7 @@ const matchTaskDetailOrSubresource: DirtyQueryMatcher = (query, dirty, key) => {
     }
     return true;
   }
-  return dirty.typeWideDirty.has("task");
+  return dirty.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.Task);
 };
 
 const matchEntityCommentsList: DirtyQueryMatcher = (_q, dirty, key) => {
@@ -707,8 +708,8 @@ const matchEntityCommentsList: DirtyQueryMatcher = (_q, dirty, key) => {
 };
 
 const matchSpaceScoped: DirtyQueryMatcher = (_q, dirty, key) => {
-  if (dirty.typeWideDirty.has("space")) return true;
-  if (key[1] === "space-summary" && (dirty.dirtyTypes.has("document") || dirty.dirtyTypes.has("task"))) {
+  if (dirty.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.Space)) return true;
+  if (key[1] === "space-summary" && (dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.Document) || dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.Task))) {
     return true;
   }
   const spaceId = typeof key[2] === "string" ? key[2] : null;
@@ -716,7 +717,7 @@ const matchSpaceScoped: DirtyQueryMatcher = (_q, dirty, key) => {
 };
 
 const matchProjectDetail: DirtyQueryMatcher = (_q, dirty, key) => {
-  if (dirty.typeWideDirty.has("project") || dirty.dirtyTypes.has("task") || dirty.dirtyTypes.has("project_milestone")) {
+  if (dirty.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.Project) || dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.Task) || dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.ProjectMilestone)) {
     return true;
   }
   const projectId = typeof key[2] === "string" ? key[2] : null;
@@ -740,7 +741,7 @@ const DIRTY_TOKEN_MATCHERS: Readonly<Record<string, DirtyQueryMatcher>> = {
   "outline-nodes": (_q, dirty, key) => {
     if (dirty.outlineNodesTypeWide) return true;
     const docId = typeof key[2] === "string" ? (key[2] as DocumentId) : null;
-    return docId ? dirty.outlineDocIds.has(docId) : dirty.dirtyTypes.has("outline_node");
+    return docId ? dirty.outlineDocIds.has(docId) : dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.OutlineNode);
   },
   daily: matchDailyOutline,
   documents: hasAnyDirtyType(["document", "entity_tag", "object_blob"]),
@@ -765,7 +766,7 @@ const DIRTY_TOKEN_MATCHERS: Readonly<Record<string, DirtyQueryMatcher>> = {
   "workflow-state": hasAnyDirtyType(["workflow_state"]),
   "entity-comments": matchEntityCommentsList,
   "entity-comment": (_q, dirty, key) => {
-    if (dirty.typeWideDirty.has("entity_comment") || dirty.deletedDocumentIds.size > 0) return true;
+    if (dirty.typeWideDirty.has(CORE_ENTITY_TYPES.byKey.EntityComment) || dirty.deletedDocumentIds.size > 0) return true;
     const id = typeof key[2] === "string" ? key[2] : null;
     return id ? (dirty.idsByType.get("entity_comment")?.has(id) ?? false) : false;
   },
@@ -787,30 +788,30 @@ const DIRTY_TOKEN_MATCHERS: Readonly<Record<string, DirtyQueryMatcher>> = {
   "entities-query": (_q, dirty) =>
     dirty.deletedSpaceIds.size > 0 ||
     dirty.customTypes.size > 0 ||
-    dirty.dirtyTypes.has("object_type") ||
-    dirty.dirtyTypes.has("entity_property_schema"),
+    dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.ObjectType) ||
+    dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.EntityPropertySchema),
   "schema-discover": (_q, dirty) =>
     dirty.deletedSpaceIds.size > 0 ||
     dirty.customTypes.size > 0 ||
-    dirty.dirtyTypes.has("object_type") ||
-    dirty.dirtyTypes.has("entity_property_schema"),
+    dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.ObjectType) ||
+    dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.EntityPropertySchema),
   "view-query": (_q, dirty) =>
     dirty.deletedSpaceIds.size > 0 ||
     dirty.customTypes.size > 0 ||
     hasAnyDirtyType(["saved_view", "document", "task", "entity_property_schema"])(_q, dirty, []),
   "thread-bindings": (_q, dirty) =>
-    dirty.dirtyTypes.has("thread_binding") ||
+    dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.ThreadBinding) ||
     dirty.deletedSpaceIds.size > 0 ||
     dirty.deletedDocumentIds.size > 0,
   "calendar-events": (_q, dirty) =>
-    dirty.dirtyTypes.has("calendar_event") ||
-    dirty.dirtyTypes.has("task") ||
+    dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.CalendarEvent) ||
+    dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.Task) ||
     dirty.deletedSpaceIds.size > 0 ||
     dirty.deletedDocumentIds.size > 0 ||
     dirty.deletedProjectIds.size > 0,
-  "calendar-subscriptions": (_q, dirty) => dirty.dirtyTypes.has("calendar_event"),
-  "context-packs": (_q, dirty) => dirty.dirtyTypes.has("context_pack"),
-  "context-pack": (_q, dirty) => dirty.dirtyTypes.has("context_pack"),
+  "calendar-subscriptions": (_q, dirty) => dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.CalendarEvent),
+  "context-packs": (_q, dirty) => dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.ContextPack),
+  "context-pack": (_q, dirty) => dirty.dirtyTypes.has(CORE_ENTITY_TYPES.byKey.ContextPack),
 };
 
 /**

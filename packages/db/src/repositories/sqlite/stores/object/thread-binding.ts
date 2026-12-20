@@ -1,5 +1,5 @@
 import { and, desc, eq, isNotNull, isNull, lte } from "drizzle-orm";
-import { agentActivityItemSchema, asSpaceId, createId, DEFAULT_HOST_KIND, ID_PREFIXES, InkadeError, isPendingExternalThreadId, parseJsonWithSchema, PENDING_THREAD_PREFIX, type AdeThreadBinding, type AdeThreadStatus, type AgentActivityItem, type ApiTokenId, type ClaimThreadBindingInput, type CreateThreadBindingInput, type OpenEntityType, type SyncEntityType, type ThreadBindingId, type UpdateThreadBindingInput, type WorkspaceId } from "@inkade/core";
+import { ADE_THREAD_STATUSES, agentActivityItemSchema, asSpaceId, CORE_ENTITY_TYPES, createId, DEFAULT_HOST_KIND, ID_PREFIXES, InkadeError, isPendingExternalThreadId, parseJsonWithSchema, PENDING_THREAD_PREFIX, type AdeThreadBinding, type AdeThreadStatus, type AgentActivityItem, type ApiTokenId, type ClaimThreadBindingInput, type CreateThreadBindingInput, type OpenEntityType, type SyncEntityType, type ThreadBindingId, type UpdateThreadBindingInput, type WorkspaceId } from "@inkade/core";
 import { adeThreadBindings, objects, outlineNodes } from "../../../../schema/sqlite.ts";
 import type { ListThreadBindingsOptions } from "../object.store.ts";
 import { escapeSqlLike, loadThreadTokenScopeSummariesSync, nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
@@ -13,8 +13,8 @@ function resolveSyncScopeRootSync(
   targetType: OpenEntityType,
   targetId: string,
 ): { readonly scopeRootType: SyncEntityType; readonly scopeRootId: string } {
-  if (targetType === "entity_property_index") return { scopeRootType: "document", scopeRootId: targetId };
-  if (targetType === "outline_node") {
+  if (targetType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return { scopeRootType: "document", scopeRootId: targetId };
+  if (targetType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     const node = ctx.db.select({ documentId: outlineNodes.documentId }).from(outlineNodes).where(eq(outlineNodes.id, targetId)).get();
     if (node) return { scopeRootType: "document", scopeRootId: node.documentId };
   }
@@ -42,9 +42,9 @@ function resolveNextRunningSince(
   nextStatus: AdeThreadStatus, explicitRunningSince: string | null | undefined,
   prevStatus: AdeThreadStatus, prevRunningSince: string | null, fallbackTs: string,
 ): string | null {
-  if (nextStatus !== "running") return null;
+  if (nextStatus !== ADE_THREAD_STATUSES.byKey.Running) return null;
   if (explicitRunningSince !== undefined) return explicitRunningSince ?? fallbackTs;
-  return prevStatus === "running" ? (prevRunningSince ?? fallbackTs) : fallbackTs;
+  return prevStatus === ADE_THREAD_STATUSES.byKey.Running ? (prevRunningSince ?? fallbackTs) : fallbackTs;
 }
 
 function serializeOptionalJson(val: unknown, prev: string | null): string | null {
@@ -186,7 +186,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
           title: input.title, status: initialStatus, lastSummary: input.lastSummary ?? null,
           unreadResult: input.unreadResult ?? false, lastSyncedAt: ts, createdAt: ts,
           createdByTokenId: options?.createdByTokenId ?? null,
-          runningSince: initialStatus === "running" ? (input.runningSince ?? ts) : null,
+          runningSince: initialStatus === ADE_THREAD_STATUSES.byKey.Running ? (input.runningSince ?? ts) : null,
           parentBindingId: input.parentBindingId ?? null,
           progressStepsJson: input.progressSteps ? JSON.stringify(input.progressSteps) : null,
           activitiesJson: JSON.stringify(input.activities ?? []),

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { ContentTrustTier, OpenEntityType } from "@inkade/core";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface PreviousSyncSnapshotRow {
   readonly space_id: string | null;
@@ -42,7 +43,7 @@ export function lookupEntityMetaForSync(
   entityId: string,
 ): EntitySyncMetaSnapshot {
   switch (entityType) {
-    case "document": {
+    case CORE_ENTITY_TYPES.byKey.Document: {
       const row = sqlite
         .query<{ space_id: string; kind: string; visibility: string; trust_tier: string }, [string, string]>(
           `SELECT space_id, kind, visibility, trust_tier FROM documents WHERE workspace_id = ? AND id = ?`,
@@ -52,7 +53,7 @@ export function lookupEntityMetaForSync(
         ? { exists: true, spaceId: row.space_id, entitySubtype: row.kind, visibility: row.visibility, trustTier: row.trust_tier as ContentTrustTier }
         : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
-    case "task": {
+    case CORE_ENTITY_TYPES.byKey.Task: {
       const row = sqlite
         .query<{ space_id: string; trust_tier: string }, [string, string]>(
           `SELECT space_id, trust_tier FROM tasks WHERE workspace_id = ? AND id = ?`,
@@ -62,7 +63,7 @@ export function lookupEntityMetaForSync(
         ? { exists: true, spaceId: row.space_id, entitySubtype: null, visibility: null, trustTier: row.trust_tier as ContentTrustTier }
         : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
-    case "project": {
+    case CORE_ENTITY_TYPES.byKey.Project: {
       const row = sqlite
         .query<{ space_id: string }, [string, string]>(
           `SELECT space_id FROM projects WHERE workspace_id = ? AND id = ?`,
@@ -72,7 +73,7 @@ export function lookupEntityMetaForSync(
         ? { exists: true, spaceId: row.space_id, entitySubtype: null, visibility: null, trustTier: null }
         : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
-    case "entity_comment": {
+    case CORE_ENTITY_TYPES.byKey.EntityComment: {
       const row = sqlite
         .query<{ space_id: string; anchor_kind: string; trust_tier: string }, [string, string]>(
           `SELECT space_id, anchor_kind, trust_tier FROM entity_comments WHERE workspace_id = ? AND id = ?`,
@@ -82,7 +83,7 @@ export function lookupEntityMetaForSync(
         ? { exists: true, spaceId: row.space_id, entitySubtype: row.anchor_kind, visibility: null, trustTier: row.trust_tier as ContentTrustTier }
         : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
-    case "outline_node": {
+    case CORE_ENTITY_TYPES.byKey.OutlineNode: {
       const row = sqlite
         .query<{ space_id: string; kind: string; visibility: string; trust_tier: string }, [string, string]>(
           `SELECT d.space_id, d.kind, d.visibility, d.trust_tier

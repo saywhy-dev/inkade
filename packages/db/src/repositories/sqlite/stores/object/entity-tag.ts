@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { createId, ID_PREFIXES, InkadeError, normalizeTagKey, stripTagPrefix, type EntityRef, type EntityTagRecord, type OpenEntityType, type SpaceId, type WorkspaceId } from "@inkade/core";
+import { CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, normalizeTagKey, stripTagPrefix, type EntityRef, type EntityTagRecord, type OpenEntityType, type SpaceId, type WorkspaceId } from "@inkade/core";
 import { objects, entityTags } from "../../../../schema/sqlite.ts";
 import type { ListEntityTagsOptions } from "../object.store.ts";
 import { ensureEntityTagIndexedSync, loadTagsForEntitiesSync, replaceEntityTagsSync } from "./tag-helpers.ts";
@@ -9,7 +9,7 @@ import { buildTagScopePushdown, TAG_COUNT_FROM_SQL } from "../../helpers/tag-sql
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 function toSyncScopeRootType(entityType: OpenEntityType): OpenEntityType | null {
-  return entityType === "entity_property_index" ? null : entityType;
+  return entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex ? null : entityType;
 }
 
 export function createEntityTagStore(ctx: SqliteRepoContext) {

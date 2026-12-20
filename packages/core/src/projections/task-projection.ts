@@ -4,6 +4,7 @@ import { extractInlineTags } from "../markdown/links.ts";
 import type { TaskBucket, TaskPriority } from "../task-schemas.ts";
 import { classifyTaskBucket, isTaskCompleted } from "../tasks.ts";
 import type { TaskRecord, TaskSourceKind, WorkflowStateCategory } from "../types/index.ts";
+import { WORKFLOW_STATE_CATEGORIES } from "../types/workflow.ts";
 
 export const TASK_PROJECTION_SECTION_KEYS = ["today", "upcoming", "no_date", "completed"] as const;
 export type TaskProjectionSectionKey = (typeof TASK_PROJECTION_SECTION_KEYS)[number];
@@ -70,8 +71,8 @@ function getPriorityRank(priority: TaskPriority | null | undefined): number {
 function isTaskItemDone(task: TaskProjectionItem): boolean {
   return (
     isTaskCompleted(task) ||
-    task.statusCategory === "completed" ||
-    task.statusCategory === "canceled"
+    task.statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed ||
+    task.statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled
   );
 }
 

@@ -1,5 +1,6 @@
 import { assertNever } from "../domain-literals.ts";
 import type { PropertyFieldDefinition } from "../types/property-schema.ts";
+import { PROPERTY_FIELD_TYPES } from "../types/property-schema.ts";
 
 type JsonSchemaNode = Record<string, unknown>;
 
@@ -42,41 +43,41 @@ function propertySchemaForField(field: PropertyFieldDefinition): JsonSchemaNode 
 
   let typed: JsonSchemaNode;
   switch (field.type) {
-    case "text":
-    case "select":
+    case PROPERTY_FIELD_TYPES.byKey.Text:
+    case PROPERTY_FIELD_TYPES.byKey.Select:
       typed = { type: "string" };
       break;
-    case "number":
+    case PROPERTY_FIELD_TYPES.byKey.Number:
       typed = { type: "number" };
       break;
-    case "checkbox":
+    case PROPERTY_FIELD_TYPES.byKey.Checkbox:
       typed = { type: "boolean" };
       break;
-    case "date":
+    case PROPERTY_FIELD_TYPES.byKey.Date:
       typed = {
         type: "string",
         pattern: "^\\d{4}-\\d{2}-\\d{2}(?:$|[T\\s].+)",
       };
       break;
-    case "url":
+    case PROPERTY_FIELD_TYPES.byKey.Url:
       typed = {
         type: "string",
         pattern: "^(?:https?://|/api/v1/attachments/)",
       };
       break;
-    case "relation_doc":
+    case PROPERTY_FIELD_TYPES.byKey.RelationDoc:
       typed = { type: "string", pattern: "^doc_[A-Za-z0-9_-]+$" };
       break;
-    case "multi_select":
+    case PROPERTY_FIELD_TYPES.byKey.MultiSelect:
       typed = { type: "array", items: { type: "string" }, uniqueItems: true };
       break;
     default:
       return assertNever(field.type, "PropertyFieldType");
   }
 
-  if (field.type === "select" || field.type === "multi_select") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Select || field.type === PROPERTY_FIELD_TYPES.byKey.MultiSelect) {
     const values = sortedEnum(field.options.map((option) => option.value));
-    if (field.type === "select") {
+    if (field.type === PROPERTY_FIELD_TYPES.byKey.Select) {
       if (values.length > 0) typed.enum = values;
     } else {
       const items = typed.items as JsonSchemaNode;

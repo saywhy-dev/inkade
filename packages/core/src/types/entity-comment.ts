@@ -15,10 +15,12 @@ import type { ActorType } from "./common.ts";
 import { entityLinkReanchorStatusSchema } from "./entity-link.ts";
 import { openEntityTypeSchema, type OpenEntityType } from "../open-objects/types.ts";
 import type { ContentTrustTier } from "./trust.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
+import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
+import { WAKE_SENDER_KINDS } from "../wake.ts";
+import { COMMENT_ANCHOR_KINDS, type CommentAnchorKind } from "./entity-comment-pure.ts";
 
-export const COMMENT_ANCHOR_KINDS = /*#__PURE__*/ defineLiteralSet(["entity", "text_quote", "pdf_region"]);
-export type CommentAnchorKind = (typeof COMMENT_ANCHOR_KINDS.values)[number];
+export { COMMENT_ANCHOR_KINDS, type CommentAnchorKind };
+
 export const commentAnchorKindSchema = z.enum(COMMENT_ANCHOR_KINDS.values);
 
 export const COMMENT_STATUSES = /*#__PURE__*/ defineLiteralSet(["open", "resolved"]);
@@ -110,7 +112,7 @@ export const createEntityCommentInputSchema = z
     bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.anchorKind === "text_quote" && !data.anchor?.quote?.trim()) {
+    if (data.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && !data.anchor?.quote?.trim()) {
       ctx.addIssue({
         code: "custom",
         path: ["anchor", "quote"],
@@ -118,7 +120,7 @@ export const createEntityCommentInputSchema = z
       });
     }
     if (
-      data.anchorKind === "pdf_region" &&
+      data.anchorKind === COMMENT_ANCHOR_KINDS.byKey.PdfRegion &&
       (data.anchor?.page === undefined || !data.anchor.rects?.length)
     ) {
       ctx.addIssue({
@@ -127,7 +129,7 @@ export const createEntityCommentInputSchema = z
         message: "anchor.page and anchor.rects are required when anchorKind is 'pdf_region'",
       });
     }
-    if (data.anchorKind === "entity" && data.bodyMarkdown.trim().length < 1) {
+    if (data.anchorKind === COMMENT_ANCHOR_KINDS.byKey.Entity && data.bodyMarkdown.trim().length < 1) {
       ctx.addIssue({
         code: "custom",
         path: ["bodyMarkdown"],
@@ -163,12 +165,17 @@ export const listEntityCommentsQuerySchema = z.object({
 export type ListEntityCommentsQuery = z.input<typeof listEntityCommentsQuerySchema>;
 export type ParsedListEntityCommentsQuery = z.infer<typeof listEntityCommentsQuerySchema>;
 
+const COMMENT_DISPATCH_SENDER_TYPES = /*#__PURE__*/ defineLiteralSubset(WAKE_SENDER_KINDS, [
+  "owner",
+  "collaborator",
+]);
+
 export const dispatchEntityCommentInputSchema = z.object({
   bindingId: threadBindingIdSchema.nullable().optional(),
   bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
   promptOverride: z.string().trim().min(1).max(10_000).optional(),
   bodyMarkdown: z.string().trim().min(1).max(10_000).optional(),
-  senderType: z.enum(["owner", "collaborator"]).optional(),
+  senderType: z.enum(COMMENT_DISPATCH_SENDER_TYPES.values).optional(),
   senderName: z.string().trim().min(1).max(120).optional(),
 });
 export type DispatchEntityCommentInput = z.input<typeof dispatchEntityCommentInputSchema>;

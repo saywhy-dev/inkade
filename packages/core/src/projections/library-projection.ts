@@ -7,6 +7,7 @@ import type {
   SortDirection,
   Space,
 } from "../types/index.ts";
+import { SORT_DIRECTIONS } from "../types/common.ts";
 
 export type LibraryProjectionSortField = LibrarySortField | "space";
 
@@ -147,7 +148,7 @@ function compareLibraryDocs<TDoc extends DocumentSummary>(
   if (pinnedFirst && a.pinned !== b.pinned) {
     return a.pinned ? -1 : 1;
   }
-  const dir = sortDir === "asc" ? 1 : -1;
+  const dir = sortDir === SORT_DIRECTIONS.byKey.Asc ? 1 : -1;
   let cmp = 0;
 
   if (sortBy === "updatedAt") {

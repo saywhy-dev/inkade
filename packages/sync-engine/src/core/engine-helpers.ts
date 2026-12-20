@@ -6,6 +6,7 @@ import {
   isCustomEntityType,
   markdownToPlainText,
   PROTOCOL_VERSION_MISMATCH,
+  SYNC_OP_NAMES,
   SYNC_SCHEMA_VERSION,
   type CustomObjectLifecycleOp,
   type CustomObjectPatchOp,
@@ -73,19 +74,19 @@ export class UnknownSyncEntityTypeError extends Error {
 }
 
 export function isCustomObjectUpsertOp(op: SyncMutationOp): op is CustomObjectUpsertOp {
-  return op.op === "object.upsert" && isCustomEntityType(op.entityType);
+  return op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && isCustomEntityType(op.entityType);
 }
 
 export function isCustomObjectPatchOp(op: SyncMutationOp): op is CustomObjectPatchOp {
-  return op.op === "object.patch" && isCustomEntityType(op.entityType);
+  return op.op === SYNC_OP_NAMES.byKey.ObjectPatch && isCustomEntityType(op.entityType);
 }
 
 export function isCustomObjectLifecycleOp(op: SyncMutationOp): op is CustomObjectLifecycleOp {
-  return op.op === "object.lifecycle" && isCustomEntityType(op.entityType);
+  return op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle && isCustomEntityType(op.entityType);
 }
 
 export function getSyncOpEntityId(op: SyncMutationOp): string {
-  return op.op === "prose.patch" ? op.documentId : op.entityId;
+  return op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId;
 }
 
 export function createDiagnosticId(): string {

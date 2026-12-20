@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { computeGuidanceContentHash, InkadeError } from "@inkade/core";
+import { computeGuidanceContentHash, CONTENT_TRUST_TIERS, DOCUMENT_KINDS, InkadeError } from "@inkade/core";
 import { documents } from "../../../../schema/sqlite.ts";
 import type { SqliteRepoContext } from "../../helpers/common.ts";
 
@@ -33,8 +33,8 @@ export function assertValidGuidanceDocumentSync(
   const normalizedHash = doc.ownerAttestedHash?.trim().toLowerCase() ?? "";
   if (
     doc.trashedAt !== null ||
-    doc.kind !== "article" ||
-    doc.trustTier !== "owner_authored" ||
+    doc.kind !== DOCUMENT_KINDS.byKey.Article ||
+    doc.trustTier !== CONTENT_TRUST_TIERS.byKey.OwnerAuthored ||
     !doc.ownerAttestedAt ||
     doc.ownerAttestedAt.trim().length === 0 ||
     !GUIDANCE_HASH_HEX_RE.test(normalizedHash) ||

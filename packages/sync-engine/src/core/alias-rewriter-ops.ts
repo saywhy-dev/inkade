@@ -15,6 +15,8 @@ import {
   asTemplateId,
   asThreadBindingId,
   asWorkflowStateId,
+  CORE_ENTITY_TYPES,
+  SYNC_OP_NAMES,
   type CustomObjectLifecycleOp,
   type CustomObjectPatchOp,
   type CustomObjectUpsertOp,
@@ -91,17 +93,17 @@ function rewriteWorkItemUpsert(
   aliases: ReadonlyMap<string, string>,
 ): SyncMutationOp {
   switch (op.entityType) {
-    case "task":
+    case CORE_ENTITY_TYPES.byKey.Task:
       return { ...op, entityId: resolveTypedId(aliases, op.entityId, asTaskId), payload: rewriteTaskFields(op.payload, aliases) };
-    case "project":
+    case CORE_ENTITY_TYPES.byKey.Project:
       return { ...op, entityId: resolveTypedId(aliases, op.entityId, asProjectId), payload: rewriteProjectFields(op.payload, aliases) };
-    case "project_milestone":
+    case CORE_ENTITY_TYPES.byKey.ProjectMilestone:
       return {
         ...op,
         entityId: resolveTypedId(aliases, op.entityId, asProjectMilestoneId),
         payload: { ...op.payload, projectId: resolveTypedId(aliases, op.payload.projectId, asProjectId) },
       };
-    case "workflow_state": {
+    case CORE_ENTITY_TYPES.byKey.WorkflowState: {
       const nextScopeId =
         "scopeId" in op.payload && op.payload.scopeId !== undefined && op.payload.scopeId !== null
           ? resolveAliasedString(aliases, op.payload.scopeId)
@@ -121,11 +123,11 @@ function rewriteWorkItemLifecycle(
 ): SyncMutationOp {
   const tp = op.transitionParams;
   switch (op.entityType) {
-    case "task":
+    case CORE_ENTITY_TYPES.byKey.Task:
       return { ...op, entityId: resolveTypedId(aliases, op.entityId, asTaskId) };
-    case "project":
+    case CORE_ENTITY_TYPES.byKey.Project:
       return { ...op, entityId: resolveTypedId(aliases, op.entityId, asProjectId) };
-    case "project_milestone":
+    case CORE_ENTITY_TYPES.byKey.ProjectMilestone:
       return {
         ...op,
         entityId: resolveTypedId(aliases, op.entityId, asProjectMilestoneId),
@@ -138,7 +140,7 @@ function rewriteWorkItemLifecycle(
             }
           : {}),
       };
-    case "workflow_state":
+    case CORE_ENTITY_TYPES.byKey.WorkflowState:
       return {
         ...op,
         entityId: resolveTypedId(aliases, op.entityId, asWorkflowStateId),
@@ -157,11 +159,11 @@ function rewriteWorkItemLifecycle(
 }
 
 export function rewriteWorkItemOp(op: WorkItemOp, aliases: ReadonlyMap<string, string>): SyncMutationOp {
-  if (op.op === "object.upsert") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
     return rewriteWorkItemUpsert(op, aliases);
   }
-  if (op.op === "object.patch") {
-    if (op.entityType === "task") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
+    if (op.entityType === CORE_ENTITY_TYPES.byKey.Task) {
       return { ...op, entityId: resolveTypedId(aliases, op.entityId, asTaskId), patch: rewriteTaskFields(op.patch, aliases) };
     }
     return { ...op, entityId: resolveTypedId(aliases, op.entityId, asProjectId), patch: rewriteProjectFields(op.patch, aliases) };
@@ -242,11 +244,11 @@ function rewriteLinkRelation(
 
 export function rewriteCollabOrTagOp(op: CollabOrTagOp, aliases: ReadonlyMap<string, string>): SyncMutationOp {
   switch (op.relation) {
-    case "entity_comment":
+    case CORE_ENTITY_TYPES.byKey.EntityComment:
       return rewriteCommentRelation(op, aliases);
-    case "entity_link":
+    case CORE_ENTITY_TYPES.byKey.EntityLink:
       return rewriteLinkRelation(op, aliases);
-    case "entity_tag":
+    case CORE_ENTITY_TYPES.byKey.EntityTag:
       return {
         ...op,
         entityId: resolveTypedId(aliases, op.entityId, asEntityTagId),
@@ -255,14 +257,14 @@ export function rewriteCollabOrTagOp(op: CollabOrTagOp, aliases: ReadonlyMap<str
           : {}),
         targetId: resolveEntityRefAlias(aliases, op.targetType, op.targetId),
       };
-    case "object_blob":
+    case CORE_ENTITY_TYPES.byKey.ObjectBlob:
       return {
         ...op,
         entityId: resolveTypedId(aliases, op.entityId, asEntityAttachmentId),
         blobId: resolveTypedId(aliases, op.blobId, asAttachmentId),
         targetId: resolveEntityRefAlias(aliases, op.targetType, op.targetId),
       };
-    case "thread_binding":
+    case CORE_ENTITY_TYPES.byKey.ThreadBinding:
       if (op.action === "upsert") {
         return {
           ...op,
@@ -326,7 +328,7 @@ function rewriteCustomObjectOp(
   op: CustomObjectUpsertOp | CustomObjectPatchOp | CustomObjectLifecycleOp,
   aliases: ReadonlyMap<string, string>,
 ): SyncMutationOp {
-  if (op.op === "object.upsert") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
     return {
       ...op,
       entityId: resolveTypedId(aliases, op.entityId, asObjectId),
@@ -344,7 +346,7 @@ function rewriteCustomObjectOp(
       },
     };
   }
-  if (op.op === "object.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
     return {
       ...op,
       entityId: resolveTypedId(aliases, op.entityId, asObjectId),
@@ -369,7 +371,7 @@ export function rewriteOtherRootOp(
   op: Exclude<SyncMutationOp, DocOrOutlineOp | WorkItemOp | CollabOrTagOp>,
   aliases: ReadonlyMap<string, string>,
 ): SyncMutationOp {
-  if (op.op === "relation.mutate") {
+  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
     return op.action === "upsert"
       ? {
           ...op,
@@ -381,8 +383,8 @@ export function rewriteOtherRootOp(
   if (isCustomObjectUpsertOp(op) || isCustomObjectPatchOp(op) || isCustomObjectLifecycleOp(op)) {
     return rewriteCustomObjectOp(op, aliases);
   }
-  if (op.entityType === "space") {
-    if (op.op === "object.upsert") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Space) {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
       const nextParentId = "parentId" in op.payload
         ? resolveOptionalTypedId(aliases, op.payload.parentId, asSpaceId)
         : undefined;
@@ -401,11 +403,11 @@ export function rewriteOtherRootOp(
     }
     return { ...op, entityId: resolveTypedId(aliases, op.entityId, asSpaceId) };
   }
-  if (op.entityType === "document_template") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.DocumentTemplate) {
     return { ...op, entityId: resolveTypedId(aliases, op.entityId, asTemplateId) };
   }
-  if (op.entityType === "saved_view") {
-    return op.op === "object.upsert"
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.SavedView) {
+    return op.op === SYNC_OP_NAMES.byKey.ObjectUpsert
       ? rewriteSavedViewUpsertOp(op, aliases)
       : { ...op, entityId: resolveTypedId(aliases, op.entityId, asSavedViewId) };
   }

@@ -432,6 +432,58 @@ export function checkTemplates(
       expect(msg.message).toContain("CORE_ENTITY_TYPES.byKey.");
     }
   });
+
+  test("never misbinds narrowed discriminated-union action to unrelated CLIPPER_TEMPLATE_BEHAVIORS, binds MarkdownMerge3Result to MARKDOWN_MERGE3_STATUSES, and preserves clean narrowed arm status", async () => {
+    const msgs = await lintVirtualFile(
+      fixture,
+      "src/pos-narrowing-regression.ts",
+      `import type { CommentStatus, MarkdownMerge3Result, SyncMutationOp } from "@inkade/core";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
+
+export function applyRel(op: Extract<SyncMutationOp, { readonly op: "relation.mutate" }>): number {
+  if (op.action === "delete" || op.action === "detach" || op.action === "unbind") return 0;
+  if (op.relation === CORE_ENTITY_TYPES.byKey.EntityComment && op.action === "update") return 1;
+  else if (op.relation === CORE_ENTITY_TYPES.byKey.EntityComment && op.action === "create") return 2;
+  else if (op.relation === CORE_ENTITY_TYPES.byKey.EntityLink && op.action === "update") return 3;
+  else if (op.relation === CORE_ENTITY_TYPES.byKey.EntityLink && op.action === "create") return 4;
+  return 5;
+}
+
+export function checkMerge(res: MarkdownMerge3Result): boolean {
+  return res.status === "merged";
+}
+
+type MixedEvent =
+  | { readonly kind: "comment"; readonly status: CommentStatus }
+  | { readonly kind: "http"; readonly status: number }
+  | { readonly kind: "raw"; readonly status: string };
+
+export function checkMixed(ev: MixedEvent): number {
+  if (ev.kind === "comment" && ev.status === "open") return 1;
+  else if (ev.kind === "comment" && ev.status === "resolved") return 2;
+  return 0;
+}
+`,
+    );
+    expect(msgs.map((m) => m.messageId)).toEqual(["domainLiteral", "domainLiteral", "domainLiteral"]);
+    expect(msgs[0]?.message).toContain("MARKDOWN_MERGE3_STATUSES.byKey.Merged");
+    expect(msgs[0]?.message).not.toContain("SYNC_MUTATION_STATUSES");
+    expect(msgs[1]?.message).toContain("COMMENT_STATUSES.byKey.Open");
+    expect(msgs[2]?.message).toContain("COMMENT_STATUSES.byKey.Resolved");
+  });
+
+  test("excludes standalone test-helpers.ts files", async () => {
+    const msgs = await lintVirtualFile(
+      fixture,
+      "packages/sdk/src/test-helpers.ts",
+      `import type { DocumentKind } from "@inkade/core";
+export function helperCheck(kind: DocumentKind): boolean {
+  return kind === "outline";
+}
+`,
+    );
+    expect(msgs).toEqual([]);
+  });
 });
 
 function createTempAuditRepo(files: Readonly<Record<string, string>>): string {
@@ -538,6 +590,30 @@ export function isMdastText(node: MdastNode): boolean {
       "includes",
       "set_has",
     ]);
+  });
+
+  test("does not false-positive missingExhaustiveSwitches on narrowed discriminated-union switches", () => {
+    const tempRepo = createTempAuditRepo({
+      "packages/cli/tsconfig.json": makeWorkspaceTsconfig(),
+      "packages/cli/src/narrow-switch.ts": `import { CORE_ENTITY_TYPES, type SyncMutationOp } from "@inkade/core";
+export function handleComment(op: Extract<SyncMutationOp, { readonly op: "relation.mutate" }>): number {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.EntityComment) {
+    switch (op.action) {
+      case "create":
+        return 1;
+      case "update":
+        return 2;
+      case "delete":
+        return 3;
+    }
+  }
+  return 0;
+}
+`,
+    });
+    const report = auditDomainLiterals(tempRepo, ["packages/cli"]);
+    expect(report.missingExhaustiveSwitches.total).toBe(0);
+    expect(report.bucketAHits.total).toBe(0);
   });
 
   test("stays semantically aligned with ESLint rule on OpenEntityType and Bucket A/B/C", async () => {

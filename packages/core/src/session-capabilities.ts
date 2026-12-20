@@ -8,6 +8,9 @@ import type {
   WorkspaceRole,
 } from "./types/workspace-saas.ts";
 import type { WorkspaceId } from "./ids.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "./types/common-pure.ts";
+import { TOKEN_PERMISSIONS } from "./types/common.ts";
+import { WORKSPACE_ROLES } from "./types/workspace-saas.ts";
 
 /**
  * Structural input accepted by `resolveSessionCapabilities`. Matches `WhoAmIResponse` so Web and
@@ -139,16 +142,16 @@ export function resolveSessionCapabilities(
 ): SessionCapabilities {
   if (!input) return emptyCapabilities();
 
-  const isUserPrincipal = input.principalKind === "user";
-  const isTokenPrincipal = input.principalKind === "token";
+  const isUserPrincipal = input.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User;
+  const isTokenPrincipal = input.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.Token;
   const effectiveSummary = normalizeEffectiveSummary(input);
   const scopePermission = effectiveSummary?.permission ?? null;
   const tokenPermission = isTokenPrincipal ? scopePermission : null;
   const workspaceRole = isUserPrincipal ? resolveUserRole(input) : null;
   const effectiveWorkspaceRole = workspaceRole ?? "viewer";
-  const isWorkspaceOwner = isUserPrincipal && workspaceRole === "owner";
+  const isWorkspaceOwner = isUserPrincipal && workspaceRole === WORKSPACE_ROLES.byKey.Owner;
   const isWorkspaceAdmin =
-    isUserPrincipal && (workspaceRole === "owner" || workspaceRole === "admin");
+    isUserPrincipal && (workspaceRole === WORKSPACE_ROLES.byKey.Owner || workspaceRole === WORKSPACE_ROLES.byKey.Admin);
   const canManageWorkspaceAsUser = isWorkspaceAdmin;
   const workspaceCount = input.workspaces ? input.workspaces.length : null;
   const canDeleteWorkspace = isWorkspaceOwner && (workspaceCount ?? 0) > 1;
@@ -173,7 +176,7 @@ export function resolveSessionCapabilities(
       : null;
   const denyHardDelete = effectiveSummary?.denyHardDelete ?? true;
   const allowGovernanceMutation = effectiveSummary?.allowGovernanceMutation === true;
-  const isAdminPrincipal = permission === "admin";
+  const isAdminPrincipal = permission === TOKEN_PERMISSIONS.byKey.Admin;
   const isUnrestrictedAdmin =
     isAdminPrincipal &&
     allSpaces &&

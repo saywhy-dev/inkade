@@ -1,5 +1,6 @@
 import type { TokenScope } from "./types/scope.ts";
 import type { ThreadTokenScopeSummary } from "./types/thread.ts";
+import { TOKEN_PERMISSIONS } from "./types/common.ts";
 
 /**
  * Projects a `TokenScope` into the redacted, client-safe summary stored on thread bindings.
@@ -9,7 +10,7 @@ export function summarizeThreadTokenScope(scope: TokenScope): ThreadTokenScopeSu
   const allSpaces = scope.spaceIds === "*";
   return {
     permission: scope.permission,
-    readOnly: scope.permission === "read" || scope.permission === "append",
+    readOnly: scope.permission === TOKEN_PERMISSIONS.byKey.Read || scope.permission === TOKEN_PERMISSIONS.byKey.Append,
     allSpaces,
     spaceCount: allSpaces ? null : scope.spaceIds.length,
     includeDescendants: scope.includeDescendants,

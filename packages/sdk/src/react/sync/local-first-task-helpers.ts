@@ -5,6 +5,7 @@ import {
   isPlainRecord,
   markdownToPlainText,
   resolveTaskScheduleSpan,
+  WORKFLOW_STATE_CATEGORIES,
   type CreateTaskInput,
   type TaskId,
   type TaskRecord,
@@ -144,13 +145,13 @@ function resolveOptimisticStatusTimestamps(
     completedAt = patch.completed ? (existing.completedAt ?? nowIso) : null;
     if (patch.completed && patch.canceled === undefined) canceledAt = null;
   } else if (statusCategory !== undefined && statusCategory !== null) {
-    completedAt = statusCategory === "completed" ? (existing.completedAt ?? nowIso) : null;
+    completedAt = statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed ? (existing.completedAt ?? nowIso) : null;
   }
   if (patch.canceled !== undefined) {
     canceledAt = patch.canceled ? (existing.canceledAt ?? nowIso) : null;
     if (patch.canceled && patch.completed === undefined) completedAt = null;
   } else if (statusCategory !== undefined && statusCategory !== null) {
-    canceledAt = statusCategory === "canceled" ? (existing.canceledAt ?? nowIso) : null;
+    canceledAt = statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled ? (existing.canceledAt ?? nowIso) : null;
   }
   let trashedAt = existing.trashedAt;
   if (patch.trashed === true) trashedAt = existing.trashedAt ?? nowIso;

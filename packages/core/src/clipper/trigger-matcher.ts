@@ -26,19 +26,19 @@ export function matchClipperTrigger(
   const pattern = trigger.pattern.trim();
   if (!pattern) return false;
 
-  if (trigger.type === "url-prefix") {
+  if (trigger.type === CLIPPER_TRIGGER_TYPES.byKey.UrlPrefix) {
     return context.url.toLowerCase().startsWith(pattern.toLowerCase());
   }
-  if (trigger.type === "glob") {
+  if (trigger.type === CLIPPER_TRIGGER_TYPES.byKey.Glob) {
     return matchGlob(pattern, context.url);
   }
-  if (trigger.type === "regex") {
+  if (trigger.type === CLIPPER_TRIGGER_TYPES.byKey.Regex) {
     if (context.url.length > MAX_CLIPPER_TRIGGER_URL_CHARS) return false;
     const re = compileSafeRegex(pattern, "i");
     if (!re) return false;
     return re.test(context.url);
   }
-  if (trigger.type === "schema-type") {
+  if (trigger.type === CLIPPER_TRIGGER_TYPES.byKey.SchemaType) {
     const targetLower = pattern.toLowerCase();
     return (context.schemaTypes ?? []).some((t) => t.toLowerCase() === targetLower);
   }

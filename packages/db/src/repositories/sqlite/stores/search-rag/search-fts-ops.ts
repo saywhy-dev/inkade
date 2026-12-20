@@ -6,6 +6,7 @@ import {
   buildFtsMatchQuery,
   computeBoundCursorScopeHash,
   computeSearchFtsFingerprint,
+  CORE_ENTITY_TYPES,
   decodeBoundCursor,
   encodeBoundCursor,
   extractFtsSearchTerms,
@@ -324,18 +325,18 @@ function mapSearchRowToHit(
   tags: readonly string[],
 ): SearchHit {
     let documentId: SearchHit["documentId"] = null;
-    if (row.entity_type === "document") documentId = asDocumentId(row.entity_id);
-    else if (row.entity_type === "outline_node") documentId = asDocumentId(row.scope_root_id);
+    if (row.entity_type === CORE_ENTITY_TYPES.byKey.Document) documentId = asDocumentId(row.entity_id);
+    else if (row.entity_type === CORE_ENTITY_TYPES.byKey.OutlineNode) documentId = asDocumentId(row.scope_root_id);
 
     return {
       entityType: row.entity_type,
       entityId: row.entity_id,
       entitySubtype: row.entity_subtype,
       documentId,
-      nodeId: row.entity_type === "outline_node" ? asOutlineNodeId(row.entity_id) : null,
+      nodeId: row.entity_type === CORE_ENTITY_TYPES.byKey.OutlineNode ? asOutlineNodeId(row.entity_id) : null,
       projectId: row.project_id ? asProjectId(row.project_id) : null,
       spaceId: asSpaceId(row.space_id),
-      kind: row.entity_type === "document" && row.entity_subtype ? (row.entity_subtype as DocumentKind) : null,
+      kind: row.entity_type === CORE_ENTITY_TYPES.byKey.Document && row.entity_subtype ? (row.entity_subtype as DocumentKind) : null,
       trustTier: row.trust_tier,
       title: row.title,
       snippet,

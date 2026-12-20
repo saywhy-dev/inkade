@@ -88,7 +88,7 @@ export function normalizeFilterRules(
     }
     if (values.length === 0) continue;
     const operator: FilterRuleOperator =
-      rule.operator === "is" && values.length > 1 ? "is_any_of" : rule.operator;
+      rule.operator === FILTER_RULE_OPERATORS.byKey.Is && values.length > 1 ? "is_any_of" : rule.operator;
     normalized.push({ dimId, operator, values });
   }
   return normalized;

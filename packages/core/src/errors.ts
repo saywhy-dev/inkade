@@ -227,7 +227,7 @@ export function isInkadeError(error: unknown): error is InkadeError {
 export function isHiddenResourceNotFoundError(err: unknown): boolean {
   return (
     isInkadeError(err) &&
-    err.code === "FORBIDDEN" &&
+    err.code === INKADE_ERROR_CODES.byKey.Forbidden &&
     err.details?.hiddenResource === true &&
     err.details?.hiddenResourceType !== "space"
   );

@@ -1,4 +1,6 @@
 import {
+  ACTOR_TYPES,
+  INBOX_FEED_KINDS,
   isInboxArchivedDocument,
   isInboxEligibleDocument,
   isInboxSnoozeActive,
@@ -87,7 +89,7 @@ function patchFeedPageFromReplica(params: {
   const nextItems: InboxFeedItem[] = prependItems.length > 0 ? [...prependItems] : [];
 
   for (const item of page.items) {
-    if (item.kind !== "triage" && item.kind !== "agent_update") {
+    if (item.kind !== INBOX_FEED_KINDS.byKey.Triage && item.kind !== INBOX_FEED_KINDS.byKey.AgentUpdate) {
       nextItems.push(item);
       continue;
     }
@@ -119,7 +121,7 @@ function patchFeedPageFromReplica(params: {
     if (replicaDoc.trashedAt !== null || isSystemInternalDocument(replicaDoc)) {
       continue;
     }
-    if (item.kind === "triage") {
+    if (item.kind === INBOX_FEED_KINDS.byKey.Triage) {
       const archivedOrSnoozed =
         isInboxArchivedDocument(replicaDoc) || isInboxSnoozeActive(replicaDoc.triage?.snoozedUntil, nowMs);
       if (archivedOrSnoozed && filter.includeRead === false) continue;
@@ -133,7 +135,7 @@ function patchFeedPageFromReplica(params: {
       });
       continue;
     }
-    if (!replicaDoc.unreadAgentUpdate && filter.includeRead === false && replicaDoc.lastEditedByType !== "agent") {
+    if (!replicaDoc.unreadAgentUpdate && filter.includeRead === false && replicaDoc.lastEditedByType !== ACTOR_TYPES.byKey.Agent) {
       continue;
     }
     nextItems.push({
@@ -157,12 +159,12 @@ function collectMissingActiveTriageItems(params: {
   readonly nowMs: number;
 }): readonly InboxFeedTriageItem[] {
   const { allDocs, pages, inboxSpaceId, filter, nowMs } = params;
-  if (filter.kind !== undefined && filter.kind !== "triage") return [];
+  if (filter.kind !== undefined && filter.kind !== INBOX_FEED_KINDS.byKey.Triage) return [];
   const seenTriageIds = new Set<string>();
   let oldestLoadedUpdatedAt: string | null = null;
   for (const page of pages) {
     for (const item of page.items) {
-      if (item.kind === "triage") seenTriageIds.add(item.documentId);
+      if (item.kind === INBOX_FEED_KINDS.byKey.Triage) seenTriageIds.add(item.documentId);
       if (oldestLoadedUpdatedAt === null || item.updatedAt < oldestLoadedUpdatedAt) {
         oldestLoadedUpdatedAt = item.updatedAt;
       }

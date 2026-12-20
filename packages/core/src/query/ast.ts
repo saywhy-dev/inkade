@@ -12,6 +12,7 @@ import {
   type SortDirection,
 } from "../types/common.ts";
 import {
+  PROPERTY_FIELD_TYPES,
   PROPERTY_KEY_REGEX,
   propertyFieldTypeSchema,
   type PropertyFieldType,
@@ -461,26 +462,26 @@ export function inferPropertyValueColumnKind(
   leaf: ObjectQueryFilterLeaf,
 ): "text" | "number" | "date" | "bool" | "any_date_or_text" {
   const hint = leaf.propertyType;
-  if (hint === "number") return "number";
-  if (hint === "checkbox") return "bool";
-  if (hint === "date") return "date";
-  if (hint === "text" || hint === "select" || hint === "multi_select" || hint === "url" || hint === "relation_doc") {
+  if (hint === PROPERTY_FIELD_TYPES.byKey.Number) return "number";
+  if (hint === PROPERTY_FIELD_TYPES.byKey.Checkbox) return "bool";
+  if (hint === PROPERTY_FIELD_TYPES.byKey.Date) return "date";
+  if (hint === PROPERTY_FIELD_TYPES.byKey.Text || hint === PROPERTY_FIELD_TYPES.byKey.Select || hint === PROPERTY_FIELD_TYPES.byKey.MultiSelect || hint === PROPERTY_FIELD_TYPES.byKey.Url || hint === PROPERTY_FIELD_TYPES.byKey.RelationDoc) {
     return "text";
   }
   const sample = isQueryScalarArray(leaf.value) ? leaf.value[0] : leaf.value;
   if (typeof sample === "number") return "number";
   if (typeof sample === "boolean") return "bool";
-  if (typeof sample === "string" && leaf.op !== "contains" && isValidPropertyDateString(sample)) {
+  if (typeof sample === "string" && leaf.op !== QUERY_FILTER_OPERATORS.byKey.Contains && isValidPropertyDateString(sample)) {
     return "any_date_or_text";
   }
   return "text";
 }
 
 function validateLeafCompatibility(leaf: ObjectQueryFilterLeaf): void {
-  if (leaf.op === "eq" || leaf.op === "neq") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Eq || leaf.op === QUERY_FILTER_OPERATORS.byKey.Neq) {
     return;
   }
-  if (leaf.op === "in") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.In) {
     if (!isQueryScalarArray(leaf.value)) {
       throw new InkadeError("VALIDATION_ERROR", `Operator "in" requires an array value for "${leaf.field}"`);
     }
@@ -492,7 +493,7 @@ function validateLeafCompatibility(leaf: ObjectQueryFilterLeaf): void {
     }
     return;
   }
-  if (leaf.op === "contains") {
+  if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Contains) {
     if (typeof leaf.value !== "string" || leaf.value.length === 0) {
       throw new InkadeError("VALIDATION_ERROR", `Operator "contains" requires a non-empty string`);
     }

@@ -1,7 +1,7 @@
 import { parsePdfCitationUri } from "./deep-link-citations.ts";
 import { adeKindSchema, type AdeKind } from "./hosts.ts";
 import { ID_PREFIXES, isPrefixedId, isValidDailyDate } from "./ids.ts";
-import { entityTypeSchema, type EntityType } from "./types/common.ts";
+import { CORE_ENTITY_TYPES, entityTypeSchema, type EntityType } from "./types/common.ts";
 import type { PdfRect } from "./types/pdf.ts";
 import { safeDecodeUriComponent } from "./url.ts";
 
@@ -173,11 +173,11 @@ function parseProjectDeepLink(
 
 function buildEntityWebBasePath(entityType: EntityType, entityId: string): string {
   switch (entityType) {
-    case "document":
+    case CORE_ENTITY_TYPES.byKey.Document:
       return `/docs/${encodeURIComponent(entityId)}`;
-    case "task":
+    case CORE_ENTITY_TYPES.byKey.Task:
       return `/tasks/${encodeURIComponent(entityId)}`;
-    case "project":
+    case CORE_ENTITY_TYPES.byKey.Project:
       return `/projects/${encodeURIComponent(entityId)}`;
     default:
       return `/entities/${encodeURIComponent(entityType)}/${encodeURIComponent(entityId)}`;

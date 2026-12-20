@@ -1,7 +1,10 @@
 import {
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
   type AttachmentId,
   type SyncMutationOp,
 } from "@inkade/core";
@@ -165,10 +168,10 @@ function mergeTaskUpdateOp(existing: TaskPatchOp, incoming: TaskPatchOp): TaskPa
 
 function isTaskDeleteLifecycle(op: SyncMutationOp, taskId: string): boolean {
   return (
-    op.op === "object.lifecycle" &&
-    op.entityType === "task" &&
+    op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle &&
+    op.entityType === CORE_ENTITY_TYPES.byKey.Task &&
     op.entityId === taskId &&
-    (op.transition === "delete" || op.transition === "hard_delete" || op.transition === "trash")
+    (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete || op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete || op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash)
   );
 }
 
@@ -187,7 +190,7 @@ export async function tryCompactOrChainTaskUpdate(params: {
 }): Promise<OutboxMutationRecord | null> {
   const { tx, existing, op, partitionKey, clientId, clientSeq, nowIso, deriveDeps } = params;
   const sameTask = existing.filter(
-    (m) => m.partitionKey === partitionKey && m.op.op !== "prose.patch" && m.op.entityId === op.entityId,
+    (m) => m.partitionKey === partitionKey && m.op.op !== SYNC_OP_NAMES.byKey.ProsePatch && m.op.entityId === op.entityId,
   );
   let lastPending: (OutboxMutationRecord & { readonly op: TaskPatchOp }) | undefined;
   for (let i = sameTask.length - 1; i >= 0; i -= 1) {
@@ -196,8 +199,8 @@ export async function tryCompactOrChainTaskUpdate(params: {
       candidate &&
       candidate.status === "pending" &&
       !candidate.groupId &&
-      candidate.op.op === "object.patch" &&
-      candidate.op.entityType === "task"
+      candidate.op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
+      candidate.op.entityType === CORE_ENTITY_TYPES.byKey.Task
     ) {
       lastPending = candidate as OutboxMutationRecord & { readonly op: TaskPatchOp };
       break;
@@ -225,7 +228,7 @@ export async function tryCompactOrChainTaskUpdate(params: {
   const inFlight = sameTask.find(
     (m) =>
       m.status === "in_flight" &&
-      ((m.op.op === "object.patch" || m.op.op === "object.upsert") && m.op.entityType === "task"),
+      ((m.op.op === SYNC_OP_NAMES.byKey.ObjectPatch || m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) && m.op.entityType === CORE_ENTITY_TYPES.byKey.Task),
   );
   if (!inFlight) return null;
   const chainedRecord = buildPendingOutboxRecord({
@@ -243,13 +246,13 @@ export async function tryCompactOrChainTaskUpdate(params: {
 
 function isInFlightDocMutationForEntity(m: OutboxMutationRecord, entityId: string): boolean {
   if (m.status !== "in_flight" || m.groupId) return false;
-  if (m.op.op === "prose.patch") return m.op.documentId === entityId;
+  if (m.op.op === SYNC_OP_NAMES.byKey.ProsePatch) return m.op.documentId === entityId;
   if (m.op.entityId !== entityId) return false;
   return (
-    (m.op.op === "object.patch" && m.op.entityType === "document") ||
-    m.op.op === "outline.batch" ||
-    (m.op.op === "object.upsert" && m.op.entityType === "document") ||
-    (m.op.op === "object.lifecycle" && m.op.entityType === "document")
+    (m.op.op === SYNC_OP_NAMES.byKey.ObjectPatch && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document) ||
+    m.op.op === SYNC_OP_NAMES.byKey.OutlineBatch ||
+    (m.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document) ||
+    (m.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle && m.op.entityType === CORE_ENTITY_TYPES.byKey.Document)
   );
 }
 
@@ -278,8 +281,8 @@ export async function tryChainInFlightDocPatch(params: {
     (m) =>
       m.partitionKey === partitionKey &&
       m.clientSeq > inFlightPatch.clientSeq &&
-      m.op.op === "object.lifecycle" &&
-      m.op.entityType === "document" &&
+      m.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle &&
+      m.op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
       m.op.entityId === op.entityId,
   );
   if (hasInterveningLifecycle) return null;

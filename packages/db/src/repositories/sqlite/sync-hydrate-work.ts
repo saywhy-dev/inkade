@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
   asSpaceId,
+  WORKFLOW_SCOPE_TYPES,
   type SyncEntityType,
 } from "@inkade/core";
 import {
@@ -60,18 +61,18 @@ export function hydrateWorkflowStateEntities(hydrate: SyncHydrateContext, wsMap:
   );
   const allowedProjects = loadAllowedTargetRoots(
     hydrate,
-    rows.flatMap((r) => (r.scopeType === "project" && r.scopeId !== null ? [{ entityType: "project" as const, entityId: r.scopeId }] : [])),
+    rows.flatMap((r) => (r.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && r.scopeId !== null ? [{ entityType: "project" as const, entityId: r.scopeId }] : [])),
   );
 
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
     const syncSeq = wsMap.get(row.id);
     if (syncSeq === undefined) continue;
-    if (row.scopeType === "space" && !isEntitySpaceAllowed(row.scopeId, hydrate.scope)) continue;
-    if (row.scopeType === "project" && (!row.scopeId || !allowedProjects.has(`project:${row.scopeId}`))) continue;
-    const projInfo = row.scopeType === "project" && row.scopeId ? allowedProjects.get(`project:${row.scopeId}`) : undefined;
-    const scopeRootType = row.scopeType === "space" || row.scopeType === "project" ? row.scopeType : "workflow_state";
-    const spaceId = row.scopeType === "space" && row.scopeId ? asSpaceId(row.scopeId) : projInfo ? projInfo.spaceId : null;
+    if (row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && !isEntitySpaceAllowed(row.scopeId, hydrate.scope)) continue;
+    if (row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && (!row.scopeId || !allowedProjects.has(`project:${row.scopeId}`))) continue;
+    const projInfo = row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && row.scopeId ? allowedProjects.get(`project:${row.scopeId}`) : undefined;
+    const scopeRootType = row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space || row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project ? row.scopeType : "workflow_state";
+    const spaceId = row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && row.scopeId ? asSpaceId(row.scopeId) : projInfo ? projInfo.spaceId : null;
     results.push({ entityType: "workflow_state", entityId: row.id, syncSeq, scopeRootType, scopeRootId: row.scopeId ?? row.id, spaceId, data: mapWorkflowStateRow(row) });
   }
   return results;

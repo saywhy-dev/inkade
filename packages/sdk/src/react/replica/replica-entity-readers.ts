@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   isPlainRecord,
   type AttachmentId,
   type AttachmentRecord,
@@ -91,11 +92,11 @@ function extractTargetTitleFromEntity(
 ): string | undefined {
   if (!entity) return undefined;
   if (isPlainRecord(entity.data)) {
-    if (entity.entityType === "project" && typeof entity.data.name === "string" && entity.data.name.trim()) {
+    if (entity.entityType === CORE_ENTITY_TYPES.byKey.Project && typeof entity.data.name === "string" && entity.data.name.trim()) {
       return entity.data.name.trim();
     }
     if (
-      entity.entityType === "outline_node" &&
+      entity.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode &&
       typeof entity.data.contentText === "string" &&
       entity.data.contentText.trim()
     ) {

@@ -1,6 +1,8 @@
 import {
   asDocumentId,
   asSpaceId,
+  COMMENT_STATUSES,
+  CORE_ENTITY_TYPES,
   deduplicateTags,
   extractExcerpt,
   isKnownSyncEntityType,
@@ -8,6 +10,8 @@ import {
   markdownToPlainText,
   resolveSyncOpMetadata,
   sha256Hex,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
   type DocumentId,
   type EntityRef,
   type OpenEntityType,
@@ -41,7 +45,12 @@ export interface EntityTargetRef {
 }
 
 const MAX_PERSISTED_DISCARDED_MUTATIONS = 128;
-const ROOT_DELETE_TYPES = new Set<OpenEntityType>(["document", "space", "project", "task"]);
+const ROOT_DELETE_TYPES = new Set<OpenEntityType>([
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Space,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.Task,
+]);
 const DOC_SKIP_KEYS = new Set(["addTags", "removeTags", "propertiesPatch", "triagePatch"]);
 const TASK_SKIP_KEYS = new Set(["addTags", "removeTags", "propertiesPatch", "completed", "canceled", "trashed"]);
 const PROJECT_SKIP_KEYS = new Set(["archived"]);
@@ -104,7 +113,7 @@ export function withPersistedDiscardedMutations(
 }
 
 export function collectAffectedEntityRefsForOp(op: SyncMutationOp): readonly EntityTargetRef[] {
-  if (op.op === "outline.batch") {
+  if (op.op === SYNC_OP_NAMES.byKey.OutlineBatch) {
     const seen = new Set<string>();
     const refs: EntityTargetRef[] = [];
     for (const subOp of op.operations) {
@@ -115,7 +124,7 @@ export function collectAffectedEntityRefsForOp(op: SyncMutationOp): readonly Ent
     }
     return refs;
   }
-  if (op.op === "daily.append") {
+  if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
     return [
       { entityType: "outline_node", entityId: op.nodeId },
       { entityType: "document", entityId: op.entityId },
@@ -189,7 +198,7 @@ function resolveSpaceId(
   data: Record<string, unknown>,
   existing: StoredSyncEntity | null,
 ): StoredSyncEntity["spaceId"] {
-  if (entityType === "space") return asSpaceId(entityId);
+  if (entityType === CORE_ENTITY_TYPES.byKey.Space) return asSpaceId(entityId);
   if (typeof data.spaceId === "string") return asSpaceId(data.spaceId);
   return existing ? existing.spaceId : null;
 }
@@ -316,7 +325,7 @@ function applyPatchOpToData(
   patch: Readonly<Record<string, unknown>>,
   nowIso: string,
 ): Record<string, unknown> {
-  if (entityType === "document") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
     const next = copyPatchFields(data, patch, DOC_SKIP_KEYS);
     mergeTagsAndProps(data, next, patch);
     if (isPlainRecord(patch.triagePatch)) {
@@ -324,7 +333,7 @@ function applyPatchOpToData(
     }
     return next;
   }
-  if (entityType === "task") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Task) {
     const next = copyPatchFields(data, patch, TASK_SKIP_KEYS);
     mergeTagsAndProps(data, next, patch);
     applyBooleanTimestamp(next, data, patch.completed, "completedAt", nowIso);
@@ -332,7 +341,7 @@ function applyPatchOpToData(
     applyBooleanTimestamp(next, data, patch.trashed, "trashedAt", nowIso);
     return next;
   }
-  if (entityType === "project") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Project) {
     const next = copyPatchFields(data, patch, PROJECT_SKIP_KEYS);
     applyBooleanTimestamp(next, data, patch.archived, "archivedAt", nowIso);
     return next;
@@ -349,11 +358,11 @@ function applyUpsertOpToEntity(
 ): StoredSyncEntity {
   const baseData: Record<string, unknown> = current && isPlainRecord(current.data) ? { ...current.data } : { id: entityId };
   const nextData: Record<string, unknown> = { ...baseData, ...payload, id: entityId, updatedAt: nowIso };
-  if (entityType === "project_milestone") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.ProjectMilestone) {
     applyBooleanTimestamp(nextData, baseData, payload.completed, "completedAt", nowIso);
     delete nextData.completed;
   }
-  if (entityType === "document" && typeof payload.contentMarkdown === "string") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Document && typeof payload.contentMarkdown === "string") {
     nextData.contentText = markdownToPlainText(payload.contentMarkdown);
     nextData.excerpt = extractExcerpt(payload.contentMarkdown);
   }
@@ -373,13 +382,13 @@ function applyLifecycleOpToEntity(
   op: Extract<SyncMutationOp, { readonly op: "object.lifecycle" }>,
   nowIso: string,
 ): StoredSyncEntity | null {
-  if (op.transition === "delete" || op.transition === "hard_delete") return null;
+  if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete || op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete) return null;
   if (!current || !isPlainRecord(current.data)) return current;
   const nextData: Record<string, unknown> = { ...current.data, updatedAt: nowIso };
-  if (op.transition === "trash") applyBooleanTimestamp(nextData, current.data, true, "trashedAt", nowIso);
-  else if (op.transition === "restore") {
-    nextData[op.entityType === "space" || op.entityType === "project" ? "archivedAt" : "trashedAt"] = null;
-  } else if (op.transition === "archive") {
+  if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash) applyBooleanTimestamp(nextData, current.data, true, "trashedAt", nowIso);
+  else if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore) {
+    nextData[op.entityType === CORE_ENTITY_TYPES.byKey.Space || op.entityType === CORE_ENTITY_TYPES.byKey.Project ? "archivedAt" : "trashedAt"] = null;
+  } else if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Archive) {
     nextData.archivedAt = op.transitionParams?.archived === false ? null : nowIso;
   }
   return { ...current, updatedAt: nowIso, data: nextData };
@@ -480,7 +489,7 @@ function resolveDailyAppendDocumentId(
 ): string {
   const existingData = current && isPlainRecord(current.data) ? current.data : null;
   if (existingData && typeof existingData.documentId === "string") return existingData.documentId;
-  if (current?.scopeRootType === "document" && typeof current.scopeRootId === "string") return current.scopeRootId;
+  if (current?.scopeRootType === CORE_ENTITY_TYPES.byKey.Document && typeof current.scopeRootId === "string") return current.scopeRootId;
   return op.entityId;
 }
 
@@ -491,7 +500,7 @@ function applyDailyAppendOp(
   op: Extract<SyncMutationOp, { readonly op: "daily.append" }>,
   nowIso: string,
 ): StoredSyncEntity | null {
-  if (entityType === "outline_node" && op.nodeId === entityId) {
+  if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && op.nodeId === entityId) {
     const documentId = resolveDailyAppendDocumentId(current, op);
     return createOutlineNodeEntity(
       entityId,
@@ -511,7 +520,7 @@ function applyDailyAppendOp(
       nowIso,
     );
   }
-  if (entityType === "document" && op.entityId === entityId) {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Document && op.entityId === entityId) {
     if (current !== null) return current;
     if (op.entityId.startsWith("daily:")) return null;
     const data: Record<string, unknown> = {
@@ -548,26 +557,26 @@ function applyRelationOpToEntity(
   if (op.action === "delete" || op.action === "detach" || op.action === "unbind") return null;
   const baseData: Record<string, unknown> = current && isPlainRecord(current.data) ? { ...current.data } : { id: entityId };
   let nextData: Record<string, unknown> = baseData;
-  if (op.relation === "entity_comment" && op.action === "update") {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.EntityComment && op.action === "update") {
     nextData = { ...baseData, ...op.patch, updatedAt: nowIso };
-    if (op.patch.status === "resolved") {
+    if (op.patch.status === COMMENT_STATUSES.byKey.Resolved) {
       applyBooleanTimestamp(nextData, baseData, true, "resolvedAt", nowIso);
       nextData.resolvedByType = "human";
-    } else if (op.patch.status === "open") {
+    } else if (op.patch.status === COMMENT_STATUSES.byKey.Open) {
       nextData.resolvedAt = null;
       nextData.resolvedByType = null;
     }
-  } else if (op.relation === "entity_comment" && op.action === "create") {
+  } else if (op.relation === CORE_ENTITY_TYPES.byKey.EntityComment && op.action === "create") {
     nextData = { ...baseData, ...op.input, id: entityId, targetType: op.targetType, targetId: op.targetId, spaceId: op.spaceId, status: "open", deletedAt: null, updatedAt: nowIso };
-  } else if (op.relation === "entity_link" && op.action === "update") {
+  } else if (op.relation === CORE_ENTITY_TYPES.byKey.EntityLink && op.action === "update") {
     nextData = { ...baseData, ...op.patch, updatedAt: nowIso };
-  } else if (op.relation === "entity_link" && op.action === "create") {
+  } else if (op.relation === CORE_ENTITY_TYPES.byKey.EntityLink && op.action === "create") {
     nextData = { ...baseData, ...op.input, id: entityId, updatedAt: nowIso };
-  } else if (op.relation === "entity_property_schema" && op.action === "upsert") {
+  } else if (op.relation === CORE_ENTITY_TYPES.byKey.EntityPropertySchema && op.action === "upsert") {
     nextData = { ...baseData, id: entityId, entityType: op.entityType, scopeType: op.scopeType, scopeId: op.scopeId === undefined ? null : op.scopeId, fields: op.fields, updatedAt: nowIso };
-  } else if (op.relation === "entity_tag" && op.action === "attach") {
+  } else if (op.relation === CORE_ENTITY_TYPES.byKey.EntityTag && op.action === "attach") {
     nextData = { ...baseData, id: entityId, spaceId: op.spaceId, entityType: op.targetType, entityId: op.targetId, tagKey: op.tagKey, deletedAt: null };
-  } else if (op.relation === "object_blob" && op.action === "bind") {
+  } else if (op.relation === CORE_ENTITY_TYPES.byKey.ObjectBlob && op.action === "bind") {
     nextData = { ...baseData, id: entityId, objectType: op.targetType, objectId: op.targetId, blobId: op.blobId, role: op.role, deletedAt: null };
   }
   return buildStoredReplicaRecord(
@@ -592,15 +601,15 @@ export function replayOutboxOpsOnBaseline(
     ? { ...baseline, data: isPlainRecord(baseline.data) ? { ...baseline.data } : baseline.data }
     : null;
   for (const op of activeOps) {
-    if (op.op === "object.upsert" && isPlainRecord(op.payload)) {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && isPlainRecord(op.payload)) {
       current = applyUpsertOpToEntity(entityType, entityId, current, op.payload, nowIso);
-    } else if (op.op === "object.patch" && current && isPlainRecord(current.data)) {
+    } else if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch && current && isPlainRecord(current.data)) {
       const nextData = applyPatchOpToData(op.entityType, current.data, isPlainRecord(op.patch) ? op.patch : {}, nowIso);
       nextData.updatedAt = nowIso;
       current = buildStoredReplicaRecord(entityType, entityId, nextData, current, current.syncSeq, current.version, nowIso);
-    } else if (op.op === "object.lifecycle") {
+    } else if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
       current = applyLifecycleOpToEntity(current, op, nowIso);
-    } else if (op.op === "prose.patch" && current && isPlainRecord(current.data) && op.contentMarkdown !== undefined) {
+    } else if (op.op === SYNC_OP_NAMES.byKey.ProsePatch && current && isPlainRecord(current.data) && op.contentMarkdown !== undefined) {
       current = {
         ...current,
         updatedAt: nowIso,
@@ -613,15 +622,15 @@ export function replayOutboxOpsOnBaseline(
           updatedAt: nowIso,
         },
       };
-    } else if (op.op === "outline.batch" && entityType === "outline_node") {
+    } else if (op.op === SYNC_OP_NAMES.byKey.OutlineBatch && entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
       for (const subOp of op.operations) {
         if ((subOp.op === "create" ? subOp.id : subOp.nodeId) === entityId) {
           current = applyOutlineSubOp(entityId, current, op, subOp, nowIso);
         }
       }
-    } else if (op.op === "daily.append") {
+    } else if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
       current = applyDailyAppendOp(entityType, entityId, current, op, nowIso);
-    } else if (op.op === "relation.mutate") {
+    } else if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
       current = applyRelationOpToEntity(entityType, entityId, current, op, nowIso);
     }
   }
@@ -770,7 +779,7 @@ export async function reconcileEntityProjectionsFromBaselines(
       replacedRefs.push(...applied);
       replacedKeys.push(key);
     }
-    if (ref.entityType === "document" && (projected === null || applied.length > 0)) {
+    if (ref.entityType === CORE_ENTITY_TYPES.byKey.Document && (projected === null || applied.length > 0)) {
       const docInput = projected && isPlainRecord(projected.data) ? buildSearchDocInputFromRecord(projected.data) : null;
       if (docInput) searchUpsertDocs.push(docInput);
       else searchDeleteDocIds.push(asDocumentId(ref.entityId));

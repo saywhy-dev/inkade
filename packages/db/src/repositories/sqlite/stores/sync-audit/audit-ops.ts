@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import {
+  CORE_ENTITY_TYPES,
   createId,
   ID_PREFIXES,
   type AuditBatchId,
@@ -198,7 +199,7 @@ export function createAuditOps(ctx: SqliteRepoContext) {
   ): Promise<readonly AuditLogRecord[]> {
     return syncToPromise(() => {
       const entityMatch = requireSqlCondition(
-        target.entityType === "document"
+        target.entityType === CORE_ENTITY_TYPES.byKey.Document
           ? or(
               and(eq(auditLogs.entityType, "document"), eq(auditLogs.entityId, target.entityId)),
               and(isNull(auditLogs.entityType), eq(auditLogs.documentId, target.entityId)),

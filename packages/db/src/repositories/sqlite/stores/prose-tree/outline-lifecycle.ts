@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { asSpaceId, asWorkspaceId, InkadeError, type OutlineNode } from "@inkade/core";
+import { asSpaceId, asWorkspaceId, DOCUMENT_KINDS, InkadeError, type OutlineNode } from "@inkade/core";
 import {
   adeThreadBindings,
   documents,
@@ -86,7 +86,7 @@ export function softDeleteOutlineNodeSync(
   const subtreeIds = collectOutlineSubtreeIdsSync(allNodes, nodeId);
   const ts = options?.timestamp ?? nowIso();
   const shouldRecordRevision = options?.recordRevision !== false;
-  if (shouldRecordRevision && doc.kind === "outline") {
+  if (shouldRecordRevision && doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     ensureOutlineBaselineRevisionSync(ctx.db, doc, ts);
   }
   for (const chunk of chunkIdsForInArray(subtreeIds)) {

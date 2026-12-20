@@ -1,4 +1,4 @@
-import { isPlainRecord, type EntityRef, type OpenEntityType } from "@inkade/core";
+import { CORE_ENTITY_TYPES, DOCUMENT_KINDS, isPlainRecord, type EntityRef, type OpenEntityType } from "@inkade/core";
 import { buildSearchDocInputFromRecord } from "../core/engine-helpers.ts";
 import {
   aggregateOutlineNodesPlainText,
@@ -91,13 +91,13 @@ export function collectOutlinePreloadIds(entries: readonly ReplicaQueryEntity[])
   const candidateOutlineDocIds = new Set<string>();
 
   for (const entry of entries) {
-    if (entry.entityType === "document") {
+    if (entry.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       entryDocIds.add(entry.entityId);
       uniqueDocIds.add(entry.entityId);
       if (isOutlineDocumentData(entry.data)) {
         candidateOutlineDocIds.add(entry.entityId);
       }
-    } else if (entry.entityType === "outline_node") {
+    } else if (entry.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
       const dataRec = isSqlitePlainRecord(entry.data) ? entry.data : null;
       const docId = resolveOutlineNodeDocumentId(entry.scopeRootType, entry.scopeRootId, dataRec);
       if (docId) {
@@ -152,7 +152,7 @@ export function recordAppliedOutlineNodeForFts(
   const dataRec = isSqlitePlainRecord(entry.data) ? entry.data : null;
   const docId = resolveOutlineNodeDocumentId(entry.scopeRootType, entry.scopeRootId, dataRec);
   if (
-    existingSnapshot?.scopeRootType === "document" &&
+    existingSnapshot?.scopeRootType === CORE_ENTITY_TYPES.byKey.Document &&
     existingSnapshot.scopeRootId &&
     existingSnapshot.scopeRootId !== docId
   ) {
@@ -214,7 +214,7 @@ export async function finalizePostBatchOutlineFtsInTx(
     outlineState.affectedDocIds.add(docId);
   }
   for (const ref of deletedByKey.values()) {
-    if (ref.entityType === "document") {
+    if (ref.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       outlineState.affectedDocIds.delete(ref.entityId);
     }
   }
@@ -274,7 +274,7 @@ export function parseOutlineParentDocRow(
   const dataJson = row["data_json"];
   if (typeof docId !== "string" || typeof dataJson !== "string") return null;
   const parsed = parseJsonUnknown(dataJson);
-  if (!isSqlitePlainRecord(parsed) || parsed.kind !== "outline") return null;
+  if (!isSqlitePlainRecord(parsed) || parsed.kind !== DOCUMENT_KINDS.byKey.Outline) return null;
   return {
     docId,
     spaceId: typeof row["space_id"] === "string" ? row["space_id"] : null,
@@ -327,7 +327,7 @@ function buildOutlineFtsStatementsFromState(
 
   for (const docId of docIds) {
     const doc = parentDocsById.get(docId);
-    if (!doc || doc.data.kind !== "outline") continue;
+    if (!doc || doc.data.kind !== DOCUMENT_KINDS.byKey.Outline) continue;
     if (isDocumentHiddenFromSearch(doc.data)) {
       docIdsToDeleteFts.push(doc.docId);
       continue;

@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { HarnessWakeProfile, NudgeCommandSpec, WakeEnvelope } from "@inkade/core";
+import { WAKE_SENDER_KINDS } from "@inkade/core";
 
 export type ExecFileFn = (
   file: string,
@@ -219,7 +220,7 @@ export function resolveNudgeInvocation(options: {
   readonly homeDir?: string | undefined;
   readonly isPidAlive?: IsPidAliveFn | undefined;
 }): NudgeResolution {
-  if (options.wake.senderKind !== "owner") {
+  if (options.wake.senderKind !== WAKE_SENDER_KINDS.byKey.Owner) {
     return {
       allowed: false,
       skippedReason: `non_owner_sender:${options.wake.senderKind}`,

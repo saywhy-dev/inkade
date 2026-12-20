@@ -1,11 +1,12 @@
 import { and, eq, inArray } from "drizzle-orm";
 import {
+  CORE_ENTITY_TYPES,
   InkadeError,
   type ContentTrustTier,
   type DocumentRecord,
   type DocumentTriageState,
-  type ObjectRecord,
   type EntityRef,
+  type ObjectRecord,
   type OpenEntityType,
   type ProjectRecord,
   type SpaceId,
@@ -64,16 +65,16 @@ function groupTargetIds(targets: readonly EntityRef[]): GroupedTargetIds {
     if (seen.has(key)) continue;
     seen.add(key);
     switch (target.entityType) {
-      case "document":
+      case CORE_ENTITY_TYPES.byKey.Document:
         documentIds.add(target.entityId);
         break;
-      case "outline_node":
+      case CORE_ENTITY_TYPES.byKey.OutlineNode:
         outlineNodeIds.add(target.entityId);
         break;
-      case "task":
+      case CORE_ENTITY_TYPES.byKey.Task:
         taskIds.add(target.entityId);
         break;
-      case "project":
+      case CORE_ENTITY_TYPES.byKey.Project:
         projectIds.add(target.entityId);
         break;
       default:

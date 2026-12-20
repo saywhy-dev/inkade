@@ -1,5 +1,6 @@
 import {
   compileObjectQueryToSql,
+  CORE_ENTITY_TYPES,
   encodeObjectQueryCursor,
   type EntityRef,
   type ObjectQueryAST,
@@ -419,7 +420,7 @@ async function deleteReplicaEntityInTx(
   const rootDel: EntityDeleteRef = { entityType, entityId };
   const resolved = await resolveCascadeDeleteKeysInTx(tx, rootDel);
   const localOutlineDocIds = pendingOutlineDocIds ?? new Set<string>();
-  if (entityType !== "document" && entityType !== "space") {
+  if (entityType !== CORE_ENTITY_TYPES.byKey.Document && entityType !== CORE_ENTITY_TYPES.byKey.Space) {
     await collectOutlineParentDocIdsFromKeysInTx(
       tx,
       [...resolved.keysToDelete],
@@ -429,7 +430,7 @@ async function deleteReplicaEntityInTx(
   const deletedRefs = await deleteReplicaKeysInTx(tx, rootDel, resolved);
   const deletedDocIds: string[] = [];
   for (const ref of deletedRefs) {
-    if (ref.entityType === "document") {
+    if (ref.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       deletedDocIds.push(ref.entityId);
       localOutlineDocIds.delete(ref.entityId);
     }
@@ -448,7 +449,7 @@ async function deleteReplicaByRootInTx(
   entityType: OpenEntityType,
   entityId: string,
 ): Promise<number> {
-  if (entityType === "entity_property_schema") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.EntityPropertySchema) {
     const schemaRow = await tx.get<ReplicaEntityRow>(
       `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS} FROM local_replica_entities WHERE entity_key = ?`,
       [makeReplicaEntityKey(entityType, entityId)],
@@ -460,7 +461,7 @@ async function deleteReplicaByRootInTx(
     await reconcileSchemaAndSpaceDriftInTx(tx, new Set([targetType]), new Set(), new Set());
     return deleted;
   }
-  if (entityType === "space") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Space) {
     const deleted = (await deleteReplicaEntityInTx(tx, entityType, entityId)).length;
     await reconcileSchemaAndSpaceDriftInTx(tx, new Set(), new Set([entityId]), new Set());
     return deleted;
@@ -497,7 +498,7 @@ async function applyEntriesMonotonicInTx(
 
     if (!shouldApplyIncomingReplicaEntity(existingSnapshot, entry)) {
       skippedStaleCount += 1;
-      if (entry.entityType === "document") outlineState.skippedDocIds.add(entry.entityId);
+      if (entry.entityType === CORE_ENTITY_TYPES.byKey.Document) outlineState.skippedDocIds.add(entry.entityId);
       continue;
     }
 
@@ -514,12 +515,12 @@ async function applyEntriesMonotonicInTx(
       ...buildSyncReplicaEntityTagsStatements(normalizedEntry),
     );
 
-    if (normalizedEntry.entityType === "entity_property_schema") {
+    if (normalizedEntry.entityType === CORE_ENTITY_TYPES.byKey.EntityPropertySchema) {
       touchedSchemaTargetTypes.add(extractSchemaTargetEntityType(normalizedEntry));
       catalog = null;
       catalogStaleFromBatch = true;
       reindexedKeys.clear();
-    } else if (normalizedEntry.entityType === "space") {
+    } else if (normalizedEntry.entityType === CORE_ENTITY_TYPES.byKey.Space) {
       touchedSpaceIds.add(normalizedEntry.entityId);
       catalog = null;
       catalogStaleFromBatch = true;
@@ -543,14 +544,14 @@ async function applyEntriesMonotonicInTx(
       });
     }
 
-    if (normalizedEntry.entityType === "document") {
+    if (normalizedEntry.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       recordAppliedDocumentForFts(
         normalizedEntry,
         pendingDocFts,
         outlineState,
         extractDocumentFtsPayload,
       );
-    } else if (normalizedEntry.entityType === "outline_node") {
+    } else if (normalizedEntry.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
       recordAppliedOutlineNodeForFts(normalizedEntry, existingSnapshot, outlineState);
     }
 
@@ -592,7 +593,7 @@ async function applyEntriesMonotonicInTx(
 
   if (deletes) {
     for (const del of deletes) {
-      if (del.entityType === "entity_property_schema") {
+      if (del.entityType === CORE_ENTITY_TYPES.byKey.EntityPropertySchema) {
         const schemaRow = await tx.get<ReplicaEntityRow>(
           `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS} FROM local_replica_entities WHERE entity_key = ?`,
           [makeReplicaEntityKey(del.entityType, del.entityId)],
@@ -601,7 +602,7 @@ async function applyEntriesMonotonicInTx(
           schemaRow ? extractSchemaTargetEntityType(mapReplicaQueryEntityRow(schemaRow)) : "*",
         );
         reindexedKeys.clear();
-      } else if (del.entityType === "space") {
+      } else if (del.entityType === CORE_ENTITY_TYPES.byKey.Space) {
         touchedSpaceIds.add(del.entityId);
         reindexedKeys.clear();
       }

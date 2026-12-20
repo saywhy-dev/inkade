@@ -3,6 +3,7 @@ import { assertNever } from "./domain-literals.ts";
 import { matchGlob } from "./glob.ts";
 import type { SpaceId } from "./ids.ts";
 import type { ProjectScopeRule } from "./types/index.ts";
+import { PROJECT_SCOPE_RULE_MATCH_TYPES } from "./types/common.ts";
 
 export interface RepoContext {
   readonly repoName?: string | undefined;
@@ -130,7 +131,7 @@ export function evaluateProjectScopeRule(
   if (!context || !rawPattern) return false;
 
   switch (rule.matchType) {
-    case "git_remote": {
+    case PROJECT_SCOPE_RULE_MATCH_TYPES.byKey.GitRemote: {
       if (!context.gitRemote) return false;
       const target = normalizeGitRemote(context.gitRemote);
       const pattern = normalizeGitRemote(rawPattern);
@@ -140,7 +141,7 @@ export function evaluateProjectScopeRule(
       }
       return target === pattern || (!pattern.includes(":") && target.endsWith(`/${pattern}`));
     }
-    case "repo_name": {
+    case PROJECT_SCOPE_RULE_MATCH_TYPES.byKey.RepoName: {
       if (!context.repoName) return false;
       const target = normalizeRepoName(context.repoName);
       const pattern = normalizeRepoName(rawPattern);
@@ -150,7 +151,7 @@ export function evaluateProjectScopeRule(
       }
       return target === pattern;
     }
-    case "path_glob": {
+    case PROJECT_SCOPE_RULE_MATCH_TYPES.byKey.PathGlob: {
       if (!context.localPath) return false;
       const target = normalizeLocalPath(context.localPath);
       const pattern = normalizeLocalPath(rawPattern);

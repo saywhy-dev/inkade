@@ -2,6 +2,7 @@ import { isSystemInternalDocument } from "../document-text.ts";
 import { asDocumentId, type DocumentId, type OutlineNodeId, type ProjectId, type SpaceId } from "../ids.ts";
 import { stripLeadingDuplicateExcerptTitle } from "../markdown/inline-tokenizer.ts";
 import type { DocumentKind, DocumentVisibility, OpenEntityType } from "../types/index.ts";
+import { CORE_ENTITY_TYPES } from "../types/common.ts";
 
 export type UnifiedSearchSource = "local" | "remote" | "both";
 
@@ -162,7 +163,7 @@ function resolveHitKey(
   const entityType: OpenEntityType = hit.entityType ?? "document";
   const raw =
     hit.entityId ??
-    (entityType === "document" ? hit.documentId : undefined) ??
+    (entityType === CORE_ENTITY_TYPES.byKey.Document ? hit.documentId : undefined) ??
     hit.id;
   if (typeof raw !== "string" || !raw.trim()) return null;
   const entityId = raw.trim();
@@ -174,7 +175,7 @@ function resolveHitKey(
 }
 
 function isEligibleHit(hit: UnifiedSearchHitInput): boolean {
-  if ((hit.entityType ?? "document") === "document" && isSystemInternalDocument(hit)) return false;
+  if ((hit.entityType ?? "document") === CORE_ENTITY_TYPES.byKey.Document && isSystemInternalDocument(hit)) return false;
   if (typeof hit.trashedAt === "string" && hit.trashedAt.length > 0) return false;
   return true;
 }
@@ -281,7 +282,7 @@ function passesMergedHitFilters(
 
   const kind = remote?.kind ?? local?.kind ?? null;
   const kindFilter = input.kindFilter ?? "all";
-  if (kindFilter !== "all" && (entityType !== "document" || kind !== kindFilter)) return null;
+  if (kindFilter !== "all" && (entityType !== CORE_ENTITY_TYPES.byKey.Document || kind !== kindFilter)) return null;
 
   const spaceId = remote?.spaceId ?? local?.spaceId ?? null;
   if (spaceSet && (!spaceId || !spaceSet.has(spaceId))) return null;
@@ -310,7 +311,7 @@ function mergeKeyedHitEntry(
   const rawDocId =
     remote?.documentId ??
     local?.documentId ??
-    (entityType === "document" ? entityId : null);
+    (entityType === CORE_ENTITY_TYPES.byKey.Document ? entityId : null);
   const title = (remote?.title || local?.title || "").trim();
   const rawExcerpt =
     remote?.snippet || local?.snippet || local?.excerpt || remote?.excerpt || "";

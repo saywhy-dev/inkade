@@ -19,6 +19,7 @@ import type {
 } from "./types/index.ts";
 import type { OpenEntityType } from "./open-objects/types.ts";
 import type { DocumentId, OutlineNodeId } from "./ids.ts";
+import { DOCUMENT_KINDS } from "./types/common.ts";
 
 interface BpeCodecApi {
   readonly countTokens: typeof Cl100kCountTokens;
@@ -693,7 +694,7 @@ export function chunkEntityContent(
   const tags = input.tags ?? [];
 
   let rawSections: RawSemanticSection[] = [];
-  if (input.kind === "outline" && input.outlineNodes && input.outlineNodes.length > 0) {
+  if (input.kind === DOCUMENT_KINDS.byKey.Outline && input.outlineNodes && input.outlineNodes.length > 0) {
     rawSections = extractOutlineSubtreeSections(input.outlineNodes);
   }
   if (rawSections.length === 0) {

@@ -5,6 +5,8 @@ import {
   asOutlineNodeId,
   asPdfAnnotationId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
+  SYNC_OP_NAMES,
   type EntityRef,
   type OpenEntityType,
   type SyncMutationOp,
@@ -169,8 +171,8 @@ function rewriteDocumentAssetUpsert(
 
 export function rewriteDocOrOutlineOp(op: DocOrOutlineOp, aliases: ReadonlyMap<string, string>): SyncMutationOp {
   switch (op.op) {
-    case "object.upsert":
-      if (op.entityType === "document_asset") {
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
+      if (op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset) {
         return rewriteDocumentAssetUpsert(op, aliases);
       }
       return {
@@ -188,7 +190,7 @@ export function rewriteDocOrOutlineOp(op: DocOrOutlineOp, aliases: ReadonlyMap<s
             : {}),
         },
       };
-    case "object.patch":
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
       return {
         ...op,
         entityId: resolveTypedId(aliases, op.entityId, asDocumentId),
@@ -199,8 +201,8 @@ export function rewriteDocOrOutlineOp(op: DocOrOutlineOp, aliases: ReadonlyMap<s
             : {}),
         },
       };
-    case "object.lifecycle":
-      if (op.entityType === "document_asset") {
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
+      if (op.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset) {
         const tp = op.transitionParams;
         return {
           ...op,
@@ -221,7 +223,7 @@ export function rewriteDocOrOutlineOp(op: DocOrOutlineOp, aliases: ReadonlyMap<s
         };
       }
       return { ...op, entityId: resolveTypedId(aliases, op.entityId, asDocumentId) };
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       return {
         ...op,
         documentId: resolveTypedId(aliases, op.documentId, asDocumentId),
@@ -229,13 +231,13 @@ export function rewriteDocOrOutlineOp(op: DocOrOutlineOp, aliases: ReadonlyMap<s
           resolveTypedId(aliases, id, asAttachmentId),
         ),
       };
-    case "outline.batch":
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
       return {
         ...op,
         entityId: resolveTypedId(aliases, op.entityId, asDocumentId),
         operations: op.operations.map((subOp) => rewriteOutlineSubOp(subOp, aliases)),
       };
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       return {
         ...op,
         entityId: resolveAliasedString(aliases, op.entityId),

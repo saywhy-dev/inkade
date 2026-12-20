@@ -146,14 +146,14 @@ export const upsertEntityPropertySchemaInputSchema = z
     fields: entityPropertySchemaFieldsArraySchema,
   })
   .superRefine((data, ctx) => {
-    if (data.scopeType === "workspace" && data.scopeId != null) {
+    if (data.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace && data.scopeId != null) {
       ctx.addIssue({
         code: "custom",
         path: ["scopeId"],
         message: "scopeId must be null when scopeType is 'workspace'",
       });
     }
-    if (data.scopeType !== "workspace" && !data.scopeId) {
+    if (data.scopeType !== PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace && !data.scopeId) {
       ctx.addIssue({
         code: "custom",
         path: ["scopeId"],

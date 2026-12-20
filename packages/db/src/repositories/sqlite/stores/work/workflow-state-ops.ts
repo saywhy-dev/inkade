@@ -1,9 +1,19 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import {
-  asSpaceId, createId, ID_PREFIXES, InkadeError,
-  type CreateWorkflowStateInput, type ProjectId, type SpaceId, type UpdateWorkflowStateInput,
-  type WorkflowScopeType, type WorkflowStateCategory, type WorkflowStateId,
-  type WorkflowStateRecord, type WorkspaceId,
+  asSpaceId,
+  createId,
+  ID_PREFIXES,
+  InkadeError,
+  WORKFLOW_SCOPE_TYPES,
+  type CreateWorkflowStateInput,
+  type ProjectId,
+  type SpaceId,
+  type UpdateWorkflowStateInput,
+  type WorkflowScopeType,
+  type WorkflowStateCategory,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
+  type WorkspaceId,
 } from "@inkade/core";
 import { projects, spaces, tasks, workflowStates } from "../../../../schema/sqlite.ts";
 import type { ListWorkflowStatesOptions } from "../work.store.ts";
@@ -34,8 +44,8 @@ function buildScopeConds(workspaceId: string, scopeType: WorkflowScopeType, scop
 function resolveStateSpaceIdSync(
   ctx: SqliteRepoContext, workspaceId: string, scopeType: WorkflowScopeType, scopeId: string | null,
 ): SpaceId | null {
-  if (scopeType === "space" && scopeId) return asSpaceId(scopeId);
-  if (scopeType === "project" && scopeId) {
+  if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && scopeId) return asSpaceId(scopeId);
+  if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && scopeId) {
     const project = ctx.db.select({ spaceId: projects.spaceId }).from(projects)
       .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, scopeId))).get();
     return project ? asSpaceId(project.spaceId) : null;
@@ -48,7 +58,7 @@ function emitWorkflowStateSync(
   op: "put" | "del", scopeType: WorkflowScopeType, scopeId: string | null, spaceId: SpaceId | null, ts: string,
 ): void {
   if (stateIds.length === 0) return;
-  const scopeRootType = scopeType === "space" || scopeType === "project" ? scopeType : "workflow_state";
+  const scopeRootType = scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space || scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project ? scopeType : "workflow_state";
   recordSyncChangeSync(
     ctx.sqlite, workspaceId,
     stateIds.map((id) => ({
@@ -62,12 +72,12 @@ function emitWorkflowStateSync(
 function assertScopeTargetSync(
   ctx: SqliteRepoContext, workspaceId: string, scopeType: WorkflowScopeType, scopeId: string | null,
 ): SpaceId | null {
-  if (scopeType === "workspace") {
+  if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) {
     if (scopeId !== null) throw new InkadeError("VALIDATION_ERROR", "scopeId must be null for workspace scope");
     return null;
   }
   if (!scopeId) throw new InkadeError("VALIDATION_ERROR", `scopeId is required for ${scopeType} scope`);
-  if (scopeType === "space") {
+  if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) {
     const space = ctx.db.select({ id: spaces.id }).from(spaces)
       .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, scopeId))).get();
     if (!space) throw new InkadeError("NOT_FOUND", `Space "${scopeId}" not found`);
@@ -120,17 +130,17 @@ function assertFallbackInLegalScopeSync(
   ctx: SqliteRepoContext, workspaceId: string,
   source: typeof workflowStates.$inferSelect, fallback: typeof workflowStates.$inferSelect,
 ): void {
-  if (fallback.scopeType === "workspace") return;
-  if (source.scopeType === "workspace") {
+  if (fallback.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) return;
+  if (source.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) {
     throw new InkadeError("VALIDATION_ERROR", "Workspace workflow state can only fall back to another workspace workflow state");
   }
-  if (source.scopeType === "space") {
-    if (fallback.scopeType !== "space" || fallback.scopeId !== source.scopeId) {
+  if (source.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) {
+    if (fallback.scopeType !== WORKFLOW_SCOPE_TYPES.byKey.Space || fallback.scopeId !== source.scopeId) {
       throw new InkadeError("VALIDATION_ERROR", "Space workflow state fallback must belong to the same space or workspace scope");
     }
     return;
   }
-  if (fallback.scopeType === "project") {
+  if (fallback.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project) {
     if (fallback.scopeId !== source.scopeId) {
       throw new InkadeError("VALIDATION_ERROR", "Project workflow state cannot fall back to a different project");
     }

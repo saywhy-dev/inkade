@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { asSpaceId, asWorkspaceId, computeGuidanceContentHash, InkadeError, type DocumentRecord, type EntityType, type SyncEntityType, type UserId } from "@inkade/core";
+import { asSpaceId, asWorkspaceId, computeGuidanceContentHash, CORE_ENTITY_TYPES, DOCUMENT_KINDS, InkadeError, type DocumentRecord, type EntityType, type SyncEntityType, type UserId } from "@inkade/core";
 import { documents, entityLinks, objects, outlineNodes } from "../../../../schema/sqlite.ts";
 import {
   requireDocumentSync,
@@ -157,7 +157,7 @@ export function attestDocumentOwnerSync(
   if (current.trashedAt !== null) {
     throw new InkadeError("VALIDATION_ERROR", `Cannot attest trashed document "${documentId}"`);
   }
-  if (current.kind !== "article") {
+  if (current.kind !== DOCUMENT_KINDS.byKey.Article) {
     throw new InkadeError("VALIDATION_ERROR", `Guidance document "${documentId}" must be an article`);
   }
   if (input.expectedVersion !== undefined && input.expectedVersion !== current.version) {
@@ -262,7 +262,7 @@ export function orphanIncomingEntityLinksSync(
         entityType: "entity_link" as const,
         entityId: link.id,
         op: "put" as const,
-        scopeRootType: (link.srcType === "entity_property_index" ? "document" : link.srcType) as SyncEntityType,
+        scopeRootType: (link.srcType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex ? "document" : link.srcType) as SyncEntityType,
         scopeRootId: link.srcId,
         spaceId: asSpaceId(link.srcSpaceId),
         entitySubtype: link.relationKind,

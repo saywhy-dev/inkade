@@ -7,6 +7,7 @@ import {
   normalizeTagKey,
   parseJsonWithSchema,
   parseUserPreferences,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   type ContextPack,
   type OpenEntityType,
 } from "@inkade/core";
@@ -125,7 +126,7 @@ export function hydrateEntityPropertySchemaEntities(
       .all(),
   );
   const projectRefs = rows
-    .filter((row) => row.scopeType === "project" && row.scopeId !== null)
+    .filter((row) => row.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && row.scopeId !== null)
     .map((row) => ({ entityType: "project" as const, entityId: row.scopeId! }));
   const allowedProjects = loadAllowedTargetRoots(hydrate, projectRefs);
 
@@ -133,13 +134,13 @@ export function hydrateEntityPropertySchemaEntities(
   for (const row of rows) {
     if (!isEntityTypeAllowed("entity_property_schema", row.entityType, hydrate.scope)) continue;
     if (!isEntityOrNullableSpaceAllowed(row.spaceId, hydrate.scope)) continue;
-    if (row.scopeType === "project" && (!row.scopeId || !allowedProjects.has(`project:${row.scopeId}`))) {
+    if (row.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && (!row.scopeId || !allowedProjects.has(`project:${row.scopeId}`))) {
       continue;
     }
     const scopeRootType =
-      row.scopeType === "space"
+      row.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space
         ? "space"
-        : row.scopeType === "project"
+        : row.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project
           ? "project"
           : "entity_property_schema";
     const scopeRootId = row.scopeId ?? row.id;

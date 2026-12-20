@@ -1,11 +1,30 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
-  asSpaceId, asTaskId, createId, createOrderKeyBetween, createTaskInputSchema, ID_PREFIXES, InkadeError,
-  markdownToPlainText, parseQuickTaskSyntax, resolveTaskScheduleSpan, updateTaskInputSchema,
-  type BatchUpdateTasksInput, type CreateTaskInput, type PaginatedTaskListResponse,
-  type ProjectId, type RescheduleTaskInput, type SpaceId, type TaskId, type TaskRecord,
-  type ThreadBindingId, type UpdateTaskInput, type WorkflowStateCategory,
-  type WorkflowStateId, type WorkspaceId,
+  asSpaceId,
+  asTaskId,
+  createId,
+  createOrderKeyBetween,
+  createTaskInputSchema,
+  ID_PREFIXES,
+  InkadeError,
+  markdownToPlainText,
+  parseQuickTaskSyntax,
+  resolveTaskScheduleSpan,
+  updateTaskInputSchema,
+  WORKFLOW_STATE_CATEGORIES,
+  type BatchUpdateTasksInput,
+  type CreateTaskInput,
+  type PaginatedTaskListResponse,
+  type ProjectId,
+  type RescheduleTaskInput,
+  type SpaceId,
+  type TaskId,
+  type TaskRecord,
+  type ThreadBindingId,
+  type UpdateTaskInput,
+  type WorkflowStateCategory,
+  type WorkflowStateId,
+  type WorkspaceId,
 } from "@inkade/core";
 import { adeThreadBindings, tasks } from "../../../../schema/sqlite.ts";
 import { upsertObjectRootSync } from "../../helpers/objects-root.ts";
@@ -55,8 +74,8 @@ function resolveStatusTimingForUpdate(
       canceledAt: options.canceledAt !== undefined ? options.canceledAt : existing.canceledAt,
     };
   }
-  if (statusCategory === "completed" || input.completed === true) return { completedAt: existing.completedAt ?? ts, canceledAt: null };
-  if (statusCategory === "canceled" || input.canceled === true) return { completedAt: null, canceledAt: existing.canceledAt ?? ts };
+  if (statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed || input.completed === true) return { completedAt: existing.completedAt ?? ts, canceledAt: null };
+  if (statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled || input.canceled === true) return { completedAt: null, canceledAt: existing.canceledAt ?? ts };
   return { completedAt: null, canceledAt: null };
 }
 
@@ -234,8 +253,8 @@ export class TaskOps {
         dueDate: resolved.dueDate, dueTimeMin: resolved.dueTimeMin, timezone: parsed.timezone,
         recurrenceRule: resolved.recurrenceRule, recurrenceMode: parsed.recurrenceMode, spawnedNextTaskId: null,
         sourceKind: parsed.sourceKind, trustTier, propertiesJson: serializePropertiesPatch(parsed.properties, null),
-        version: 1, completedAt: statusRow.category === "completed" ? ts : null,
-        canceledAt: statusRow.category === "canceled" ? ts : null, trashedAt: null, createdAt: ts, updatedAt: ts,
+        version: 1, completedAt: statusRow.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed ? ts : null,
+        canceledAt: statusRow.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled ? ts : null, trashedAt: null, createdAt: ts, updatedAt: ts,
       }).run();
 
       syncTaskIndexAndChangeSync(this.ctx, {

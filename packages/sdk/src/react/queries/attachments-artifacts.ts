@@ -6,7 +6,9 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import {
+  CORE_ENTITY_TYPES,
   isPlainRecord,
+  SYNC_OP_NAMES,
   type AttachmentId,
   type AttachmentRecord,
   type DocumentArtifact,
@@ -98,8 +100,8 @@ async function mergePendingOutboxAttachments(
   for (const mutation of pending) {
     const op = mutation.op;
     if (
-      op.op === "relation.mutate" &&
-      op.relation === "object_blob" &&
+      op.op === SYNC_OP_NAMES.byKey.RelationMutate &&
+      op.relation === CORE_ENTITY_TYPES.byKey.ObjectBlob &&
       op.targetType === filter.entityType &&
       op.targetId === filter.entityId
     ) {

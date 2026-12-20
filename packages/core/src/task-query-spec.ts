@@ -1,11 +1,14 @@
 import {
   decodeFilterRulesFromParam,
+  FILTER_RULE_OPERATORS,
   normalizeFilterRules,
   type CanonicalFilterRule,
 } from "./filter-rules.ts";
 import { classifyTaskBucket, isTaskCompleted } from "./tasks.ts";
 import { TASK_FILTER_DATE_BUCKETS } from "./task-schemas.ts";
 import type { WorkflowStateCategory } from "./types/workflow.ts";
+import { TASK_SCHEDULED_STATES } from "./types/task.ts";
+import { WORKFLOW_STATE_CATEGORIES } from "./types/workflow.ts";
 
 /** Task dimensions that can be normalized into SQL/replica predicates before pagination. */
 export const TASK_FILTER_RULE_DIMENSIONS = [
@@ -85,7 +88,7 @@ function pushScalarRule(
 function resolveStatusCategoryRule(
   statusCategory: WorkflowStateCategory | null | undefined,
 ): CanonicalFilterRule | null {
-  if (statusCategory === "completed" || statusCategory === "canceled") {
+  if (statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed || statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled) {
     return { dimId: "status", operator: "is", values: ["completed"] };
   }
   return null;
@@ -126,7 +129,7 @@ export function buildTaskQuerySpec(input: TaskQuerySpecInput): TaskQuerySpec {
     delegatedBindingId: nonEmpty(input.delegatedBindingId),
     scheduledDate: nonEmpty(input.scheduledDate),
     scheduledState:
-      input.scheduledState === "scheduled" || input.scheduledState === "unscheduled"
+      input.scheduledState === TASK_SCHEDULED_STATES.byKey.Scheduled || input.scheduledState === TASK_SCHEDULED_STATES.byKey.Unscheduled
         ? input.scheduledState
         : null,
     dueDate: nonEmpty(input.dueDate),
@@ -138,7 +141,7 @@ function taskStatusValue(
   context: TaskQueryMatchContext,
 ): string {
   if (isTaskCompleted(task)) return "completed";
-  if (context.statusCategory === "completed" || context.statusCategory === "canceled") {
+  if (context.statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed || context.statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled) {
     return "completed";
   }
   return "open";
@@ -152,8 +155,8 @@ function taskTags(task: { readonly tags?: readonly string[] | undefined }, conte
 export function shouldIncludeCompletedTasks(spec: TaskQuerySpec): boolean {
   return (
     spec.includeCompleted ||
-    spec.statusCategory === "completed" ||
-    spec.statusCategory === "canceled" ||
+    spec.statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed ||
+    spec.statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled ||
     spec.rules.some((rule) => rule.dimId === "status")
   );
 }
@@ -254,7 +257,7 @@ function matchesRule(
   dateContext: DateRuleContext,
 ): boolean {
   const matched = rule.values.some((value) => valueMatches(rule, actualValues, value, dateContext));
-  return rule.operator === "is_not" ? !matched : matched;
+  return rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot ? !matched : matched;
 }
 
 function matchesTaskSearch(
@@ -318,8 +321,8 @@ export function matchesTaskQuerySpec(
   if (spec.parentTaskId && task.parentTaskId !== spec.parentTaskId) return false;
   if (spec.delegatedBindingId && task.delegatedBindingId !== spec.delegatedBindingId) return false;
   if (spec.scheduledDate && task.scheduledDate !== spec.scheduledDate) return false;
-  if (spec.scheduledState === "scheduled" && !task.scheduledDate) return false;
-  if (spec.scheduledState === "unscheduled" && Boolean(task.scheduledDate)) return false;
+  if (spec.scheduledState === TASK_SCHEDULED_STATES.byKey.Scheduled && !task.scheduledDate) return false;
+  if (spec.scheduledState === TASK_SCHEDULED_STATES.byKey.Unscheduled && Boolean(task.scheduledDate)) return false;
   if (spec.dueDate && task.dueDate !== spec.dueDate) return false;
   if (spec.q && !matchesTaskSearch(task, context, spec.q)) return false;
   const resolvedToday = context.today ?? spec.today;

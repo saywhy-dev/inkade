@@ -137,6 +137,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     minKillRatePct: 85, tier: "advisory",
     sampleLimit: 50,
   },
+  { file: "packages/core/src/thread-token-scope.ts", tests: ["packages/core/src/thread-token-scope.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
   {
     file: "packages/core/src/entity-registry.ts",
     tests: ["packages/core/src/entity-registry.test.ts"],
@@ -684,7 +685,9 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/db/src/repositories/sqlite/stores/search-rag/search-fts-ops.ts", tests: ["packages/db/src/repositories/sqlite/blob-store-objects.test.ts", "packages/db/src/repositories/sqlite/attachment-lease-gc.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/stores/sync-audit/storage-stats-ops.ts", tests: ["packages/db/src/repositories/sqlite/blob-store-objects.test.ts", "packages/db/src/repositories/sqlite/attachment-lease-gc.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/stores/work/project-ops.ts", tests: ["packages/db/src/repositories/sqlite/blob-store-objects.test.ts", "packages/db/src/repositories/sqlite/attachment-lease-gc.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
+  { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/guidance-doc.ts", tests: ["packages/db/src/repositories/sqlite/stores/workspace-auth/guidance-and-templates.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
   { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/space-ops.ts", tests: ["packages/db/src/repositories/sqlite/blob-store-objects.test.ts", "packages/db/src/repositories/sqlite/attachment-lease-gc.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/workspace-templates-ops.ts", tests: ["packages/db/src/repositories/sqlite/stores/workspace-auth/guidance-and-templates.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
   { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/workspace-membership-ops.ts", tests: ["packages/db/src/repositories/sqlite/workspace-saas.test.ts"], minKillRatePct: 87, tier: "core", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/sync-hydrate-core.ts", tests: ["packages/db/src/repositories/sqlite/sync-engine.test.ts", "packages/db/src/repositories/sqlite/blob-store-objects.test.ts"], minKillRatePct: 50, tier: "core", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/sync-hydrate-documents.ts", tests: ["packages/db/src/repositories/sqlite/blob-store-objects.test.ts"], minKillRatePct: 12, tier: "advisory", sampleLimit: 8 },

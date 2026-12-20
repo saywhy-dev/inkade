@@ -7,6 +7,9 @@ import {
   PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
 } from "../protocol-lite.ts";
 import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
+import { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind } from "./common-pure.ts";
+
+export { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind };
 
 export { DEFAULT_HOST_KIND, adeKindSchema, type AdeKind };
 
@@ -118,8 +121,6 @@ export const HIGHLIGHT_COLORS = /*#__PURE__*/ defineLiteralSet(["amber", "emeral
 export type HighlightColor = (typeof HIGHLIGHT_COLORS.values)[number];
 export const highlightColorSchema = z.enum(HIGHLIGHT_COLORS.values);
 
-export const AUDIT_PRINCIPAL_KINDS = /*#__PURE__*/ defineLiteralSet(["user", "token"]);
-export type AuditPrincipalKind = (typeof AUDIT_PRINCIPAL_KINDS.values)[number];
 export const auditPrincipalKindSchema = z.enum(AUDIT_PRINCIPAL_KINDS.values);
 
 export const AUDIT_TRANSPORTS = /*#__PURE__*/ defineLiteralSet(["rest", "mcp", "system"]);

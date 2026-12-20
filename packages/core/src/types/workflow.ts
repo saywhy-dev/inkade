@@ -52,21 +52,21 @@ export const createWorkflowStateInputSchema = z
     isDefault: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
-    if (data.scopeType === "workspace" && data.scopeId != null) {
+    if (data.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace && data.scopeId != null) {
       ctx.addIssue({
         code: "custom",
         path: ["scopeId"],
         message: "scopeId must be null or omitted when scopeType is 'workspace'",
       });
     }
-    if (data.scopeType === "space" && (!data.scopeId || !data.scopeId.startsWith("spc_"))) {
+    if (data.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && (!data.scopeId || !data.scopeId.startsWith("spc_"))) {
       ctx.addIssue({
         code: "custom",
         path: ["scopeId"],
         message: "scopeId must be a valid spc_* ID when scopeType is 'space'",
       });
     }
-    if (data.scopeType === "project" && (!data.scopeId || !data.scopeId.startsWith("prj_"))) {
+    if (data.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && (!data.scopeId || !data.scopeId.startsWith("prj_"))) {
       ctx.addIssue({
         code: "custom",
         path: ["scopeId"],

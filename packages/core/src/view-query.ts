@@ -6,6 +6,7 @@ import type { DocumentSummary } from "./types/document.ts";
 import type { ProjectRecord } from "./types/project.ts";
 import {
   inkadeViewStructuredConditionSchema,
+  PROPERTY_FIELD_TYPES,
   type InkadeViewSortRule,
   type PropertyFieldDefinition,
   type ViewQueryDocumentItem,
@@ -15,6 +16,9 @@ import {
 } from "./types/property-schema.ts";
 import type { SavedViewFilter, SavedViewTarget } from "./types/saved-view.ts";
 import type { TaskRecord } from "./types/task.ts";
+import { QUERY_FILTER_OPERATORS } from "./query/operator-matrix.ts";
+import { CORE_ENTITY_TYPES, SORT_DIRECTIONS } from "./types/common.ts";
+import { SAVED_VIEW_TARGETS } from "./types/saved-view.ts";
 
 export interface SavedViewTargetInput {
   readonly targetEntityType?: OpenEntityType | undefined;
@@ -23,25 +27,25 @@ export interface SavedViewTargetInput {
 
 export function getSavedViewTarget(view: SavedViewTargetInput): SavedViewTarget {
   const filterTarget = view.filter?.target;
-  if (filterTarget === "tasks" || filterTarget === "projects" || filterTarget === "documents") {
+  if (filterTarget === SAVED_VIEW_TARGETS.byKey.Tasks || filterTarget === SAVED_VIEW_TARGETS.byKey.Projects || filterTarget === SAVED_VIEW_TARGETS.byKey.Documents) {
     return filterTarget;
   }
   const entityType = view.filter?.targetEntityType ?? view.targetEntityType;
-  if (entityType === "task") return "tasks";
-  if (entityType === "project") return "projects";
+  if (entityType === CORE_ENTITY_TYPES.byKey.Task) return "tasks";
+  if (entityType === CORE_ENTITY_TYPES.byKey.Project) return "projects";
   return "documents";
 }
 
 export function isDocumentSavedView(view: SavedViewTargetInput): boolean {
-  return getSavedViewTarget(view) === "documents";
+  return getSavedViewTarget(view) === SAVED_VIEW_TARGETS.byKey.Documents;
 }
 
 export function isTaskSavedView(view: SavedViewTargetInput): boolean {
-  return getSavedViewTarget(view) === "tasks";
+  return getSavedViewTarget(view) === SAVED_VIEW_TARGETS.byKey.Tasks;
 }
 
 export function isProjectSavedView(view: SavedViewTargetInput): boolean {
-  return getSavedViewTarget(view) === "projects";
+  return getSavedViewTarget(view) === SAVED_VIEW_TARGETS.byKey.Projects;
 }
 
 function readDocumentFieldValue(
@@ -209,17 +213,17 @@ function compareNumericOrText(
   const aNum = typeof actual === "number" ? actual : Number(actual);
   const bNum = typeof value === "number" ? value : Number(value);
   if (Number.isFinite(aNum) && Number.isFinite(bNum)) {
-    if (op === "gt") return aNum > bNum;
-    if (op === "gte") return aNum >= bNum;
-    if (op === "lt") return aNum < bNum;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Gt) return aNum > bNum;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Gte) return aNum >= bNum;
+    if (op === QUERY_FILTER_OPERATORS.byKey.Lt) return aNum < bNum;
     return aNum <= bNum;
   }
   const aStr = formatPropertyScalar(actual);
   const bStr = formatPropertyScalar(value);
   if (!aStr) return false;
-  if (op === "gt") return aStr > bStr;
-  if (op === "gte") return aStr >= bStr;
-  if (op === "lt") return aStr < bStr;
+  if (op === QUERY_FILTER_OPERATORS.byKey.Gt) return aStr > bStr;
+  if (op === QUERY_FILTER_OPERATORS.byKey.Gte) return aStr >= bStr;
+  if (op === QUERY_FILTER_OPERATORS.byKey.Lt) return aStr < bStr;
   return aStr <= bStr;
 }
 
@@ -235,11 +239,11 @@ function matchesCondition(actual: unknown, rawCond: unknown): boolean {
     if (!cond.success) return false;
     const { op, value } = cond.data;
     switch (op) {
-      case "eq":
+      case QUERY_FILTER_OPERATORS.byKey.Eq:
         return matchesEquality(actual, value);
-      case "neq":
+      case QUERY_FILTER_OPERATORS.byKey.Neq:
         return !matchesEquality(actual, value);
-      case "contains": {
+      case QUERY_FILTER_OPERATORS.byKey.Contains: {
         const needle = formatPropertyScalar(value).toLowerCase();
         if (!needle) return true;
         if (Array.isArray(actual)) {
@@ -247,12 +251,12 @@ function matchesCondition(actual: unknown, rawCond: unknown): boolean {
         }
         return formatPropertyScalar(actual).toLowerCase().includes(needle);
       }
-      case "gt":
-      case "gte":
-      case "lt":
-      case "lte":
+      case QUERY_FILTER_OPERATORS.byKey.Gt:
+      case QUERY_FILTER_OPERATORS.byKey.Gte:
+      case QUERY_FILTER_OPERATORS.byKey.Lt:
+      case QUERY_FILTER_OPERATORS.byKey.Lte:
         return compareNumericOrText(actual, value, op);
-      case "in":
+      case QUERY_FILTER_OPERATORS.byKey.In:
         return Array.isArray(value) && value.some((item) => matchesEquality(actual, item));
       default:
         return assertNever(op, "QueryFilterOperator");
@@ -266,7 +270,7 @@ function matchesCondition(actual: unknown, rawCond: unknown): boolean {
 }
 
 function compareSortValues(a: unknown, b: unknown, dir: SortDirection): number {
-  const mult = dir === "asc" ? 1 : -1;
+  const mult = dir === SORT_DIRECTIONS.byKey.Asc ? 1 : -1;
   const aEmpty = a === null || a === undefined || a === "";
   const bEmpty = b === null || b === undefined || b === "";
   if (aEmpty && bEmpty) return 0;
@@ -371,7 +375,7 @@ function computeNumericAggregates<T extends ViewQueryableEntity>(
 ): readonly ViewQueryNumericAggregate[] {
   const numericAggregates: ViewQueryNumericAggregate[] = [];
   for (const field of schemaFields) {
-    if (field.type !== "number") continue;
+    if (field.type !== PROPERTY_FIELD_TYPES.byKey.Number) continue;
     let count = 0;
     let sum = 0;
     for (const item of items) {
@@ -409,7 +413,7 @@ function evaluateEntityViewQuery<T extends ViewQueryableEntity>(
   const tagFilter = normalizedTag.length > 0 ? normalizedTag : undefined;
   const relatedDocIdFilter = options?.relatedDocIdFilter?.trim() || undefined;
   const relationFieldKeys = relatedDocIdFilter
-    ? schemaFields.filter((field) => field.type === "relation_doc").map((field) => field.key)
+    ? schemaFields.filter((field) => field.type === PROPERTY_FIELD_TYPES.byKey.RelationDoc).map((field) => field.key)
     : [];
 
   const filterOptions = {
@@ -477,7 +481,7 @@ export function evaluateViewQueryOnDocuments<T extends ViewQueryDocumentItem>(
     request,
     readDocumentFieldValue,
     (doc, queryNeedle) => {
-      if (request.entityType && request.entityType !== "document") return false;
+      if (request.entityType && request.entityType !== CORE_ENTITY_TYPES.byKey.Document) return false;
       if (request.kind && doc.kind !== request.kind) return false;
       if (request.pinnedOnly && !doc.pinned) return false;
       if (request.unreadOnly && !doc.unreadAgentUpdate) return false;
@@ -519,7 +523,7 @@ export function evaluateViewQueryOnTasks<T extends TaskRecord>(
     request,
     readTaskFieldValue,
     (task, queryNeedle) => {
-      if (request.entityType && request.entityType !== "task") return false;
+      if (request.entityType && request.entityType !== CORE_ENTITY_TYPES.byKey.Task) return false;
       if (request.projectId && task.projectId !== request.projectId) return false;
       if (!queryNeedle) return true;
       return (
@@ -550,7 +554,7 @@ export function evaluateViewQueryOnProjects<T extends ProjectRecord>(
     request,
     readProjectFieldValue,
     (project: T, queryNeedle: string) => {
-      if (request.entityType && request.entityType !== "project") return false;
+      if (request.entityType && request.entityType !== CORE_ENTITY_TYPES.byKey.Project) return false;
       if (request.projectId && project.id !== request.projectId) return false;
       if (!queryNeedle) return true;
       return (

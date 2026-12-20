@@ -3,6 +3,7 @@ import {
   asWorkspaceId,
   extractEntityPropertyIndexRows,
   isPlainRecord,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   resolveEffectivePropertySchema,
   type EntityPropertyIndexRow,
   type EntityPropertySchema,
@@ -108,18 +109,18 @@ function doesSchemaMatchContext(
     readonly spaceChainIds?: readonly SpaceId[] | undefined;
   },
 ): boolean {
-  if (schema.scopeType === "workspace") return true;
-  if (schema.scopeType === "space") {
+  if (schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) return true;
+  if (schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space) {
     if (!schema.scopeId) return false;
     if (ctx.spaceChainIds && ctx.spaceChainIds.length > 0) {
       return ctx.spaceChainIds.includes(schema.scopeId as SpaceId);
     }
     return schema.scopeId === ctx.spaceId;
   }
-  if (schema.scopeType === "project") {
+  if (schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project) {
     return Boolean(ctx.projectId) && schema.scopeId === ctx.projectId;
   }
-  if (schema.scopeType === "template") {
+  if (schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template) {
     return Boolean(ctx.templateId) && schema.scopeId === ctx.templateId;
   }
   return false;
@@ -151,7 +152,7 @@ function resolveSchemaFieldsAndVersion(
     .sort((a, b) => {
       const rankDiff = SCOPE_PRECEDENCE[a.scopeType] - SCOPE_PRECEDENCE[b.scopeType];
       if (rankDiff !== 0) return rankDiff;
-      if (a.scopeType === "space" && ctx.spaceChainIds) {
+      if (a.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && ctx.spaceChainIds) {
         const idxA = ctx.spaceChainIds.indexOf(a.scopeId as SpaceId);
         const idxB = ctx.spaceChainIds.indexOf(b.scopeId as SpaceId);
         if (idxA !== idxB) return idxA - idxB;

@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   getEntitySyncMetadata,
   isCustomEntityType,
   isPlainRecord,
@@ -100,7 +101,10 @@ const POLYMORPHIC_DISCRIMINATOR_FIELDS: Readonly<Record<string, string>> = {
   objectId: "objectType",
 };
 
-const SCOPE_ROOT_DIRECT_TYPES = new Set<OpenEntityType>(["document", "project"]);
+const SCOPE_ROOT_DIRECT_TYPES = new Set<OpenEntityType>([
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Project,
+]);
 
 interface CascadeRuleRef {
   readonly entityType: OpenEntityType;
@@ -147,11 +151,11 @@ export function buildCascadeCandidateFilters(
     { scopeRootId: del.entityId },
   ];
 
-  if (del.entityType === "space") {
+  if (del.entityType === CORE_ENTITY_TYPES.byKey.Space) {
     filters.push({ spaceId: del.entityId });
     return filters;
   }
-  if (del.entityType === "task") {
+  if (del.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     filters.push({ entityType: "task" });
     return filters;
   }
@@ -196,7 +200,7 @@ function doesEntityCascadeFromParent(
   rules: readonly CascadeRuleRef[],
   candidate: StoredSyncEntity,
 ): boolean {
-  if (parent.entityType === "space" && candidate.spaceId === parent.entityId) {
+  if (parent.entityType === CORE_ENTITY_TYPES.byKey.Space && candidate.spaceId === parent.entityId) {
     return true;
   }
   if (
@@ -289,13 +293,13 @@ function buildNextHopFilters(rows: readonly StoredSyncEntity[]): CascadeCandidat
     if (row.scopeRootId !== null) {
       filters.push({ scopeRootId: row.scopeRootId });
     }
-    if (row.entityType === "space") {
+    if (row.entityType === CORE_ENTITY_TYPES.byKey.Space) {
       filters.push({ spaceId: row.entityId });
-    } else if (row.entityType === "task") {
+    } else if (row.entityType === CORE_ENTITY_TYPES.byKey.Task) {
       filters.push({ entityType: "task" });
     } else if (
-      row.entityType === "attachment_meta" ||
-      row.entityType === "object_blob" ||
+      row.entityType === CORE_ENTITY_TYPES.byKey.AttachmentMeta ||
+      row.entityType === CORE_ENTITY_TYPES.byKey.ObjectBlob ||
       isCustomEntityType(row.entityType) ||
       row.scopeRootId === null
     ) {

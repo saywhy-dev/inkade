@@ -16,6 +16,7 @@ import {
   createId,
   ID_PREFIXES,
   InkadeError,
+  WAKE_REASONS,
   type OpenEntityType,
   type WakeEnvelope,
   type WakeEventId,
@@ -77,7 +78,7 @@ export function enqueueOrCoalesceWakeEventSync(
     const canCoalesce =
       Boolean(input.dedupeKey) &&
       Boolean(input.coalesceSinceIso) &&
-      (input.reason === "comment_sent" || input.reason === "steering");
+      (input.reason === WAKE_REASONS.byKey.CommentSent || input.reason === WAKE_REASONS.byKey.Steering);
 
     if (canCoalesce && input.dedupeKey && input.coalesceSinceIso) {
       const existing = ctx.db

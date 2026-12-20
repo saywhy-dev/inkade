@@ -5,6 +5,7 @@ import {
   CVR_ROOT_ENTITY_TYPES,
   ID_PREFIXES,
   SYNC_ENTITY_TYPES,
+  SYNC_PULL_MODES,
   type ContentTrustTier,
   type OpenEntityType,
   type SyncChangelogOp,
@@ -296,7 +297,7 @@ export function createSyncOps(ctx: SqliteRepoContext) {
       if (options.bucketFilter) return { state, candidates: listEntityIdsInBucketsSync(ctx, workspaceId, scope, options.bucketFilter) };
 
       const { clauses, params } = buildSyncScopeWhereSql(scope, "c");
-      if (options.mode === "bootstrap_hot") {
+      if (options.mode === SYNC_PULL_MODES.byKey.BootstrapHot) {
         const hotLimit = Math.max(1, Math.min(options.hotLimit ?? 100, 500));
         const hotDocIds = ctx.sqlite
           .query<{ id: string }, (string | number)[]>(

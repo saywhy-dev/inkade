@@ -197,25 +197,25 @@ const CUSTOM_OBJECT_MUTATE_ROUTING: EntityOpRouting = {
  */
 export function resolveSyncOpMetadata(op: SyncMutationOp): SyncResolvedOpMetadata {
   switch (op.op) {
-    case "object.upsert": {
+    case SYNC_OP_NAMES.byKey.ObjectUpsert: {
       const routing = isCustomEntityType(op.entityType)
         ? CUSTOM_OBJECT_UPSERT_ROUTING
         : UPSERT_ROUTING[op.entityType];
       return { op: op.op, entityType: op.entityType, ...routing };
     }
-    case "object.patch": {
+    case SYNC_OP_NAMES.byKey.ObjectPatch: {
       const routing = isCustomEntityType(op.entityType)
         ? CUSTOM_OBJECT_MUTATE_ROUTING
         : PATCH_ROUTING[op.entityType];
       return { op: op.op, entityType: op.entityType, ...routing };
     }
-    case "object.lifecycle": {
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle: {
       const routing = isCustomEntityType(op.entityType)
         ? CUSTOM_OBJECT_MUTATE_ROUTING
         : LIFECYCLE_ROUTING[op.entityType];
       return { op: op.op, entityType: op.entityType, ...routing };
     }
-    case "relation.mutate": {
+    case SYNC_OP_NAMES.byKey.RelationMutate: {
       const routing = RELATION_ROUTING[op.relation];
       const optimisticCreatePrune = RELATION_OPTIMISTIC_CREATE_ACTIONS.has(op.action);
       return {
@@ -225,7 +225,7 @@ export function resolveSyncOpMetadata(op: SyncMutationOp): SyncResolvedOpMetadat
         ...(optimisticCreatePrune ? { optimisticCreatePrune: true } : {}),
       };
     }
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       return {
         op: op.op,
         entityType: "document",
@@ -235,7 +235,7 @@ export function resolveSyncOpMetadata(op: SyncMutationOp): SyncResolvedOpMetadat
         dependencyGroup: "other",
         entityIdPartitionPrefix: "doc",
       };
-    case "outline.batch":
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
       return {
         op: op.op,
         entityType: "document",
@@ -245,7 +245,7 @@ export function resolveSyncOpMetadata(op: SyncMutationOp): SyncResolvedOpMetadat
         dependencyGroup: "other",
         entityIdPartitionPrefix: "doc",
       };
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       return {
         op: op.op,
         entityType: "document",

@@ -1,9 +1,19 @@
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import {
-  asSpaceId, createId, ID_PREFIXES, InkadeError,
-  type CreateMilestoneInput, type CreateProjectInput, type ProjectId, type ProjectMilestoneId,
-  type ProjectMilestoneRecord, type ProjectRecord, type UpdateMilestoneInput,
-  type UpdateProjectInput, type WorkspaceId,
+  asSpaceId,
+  createId,
+  ID_PREFIXES,
+  InkadeError,
+  SYNC_CHANGELOG_OPS,
+  type CreateMilestoneInput,
+  type CreateProjectInput,
+  type ProjectId,
+  type ProjectMilestoneId,
+  type ProjectMilestoneRecord,
+  type ProjectRecord,
+  type UpdateMilestoneInput,
+  type UpdateProjectInput,
+  type WorkspaceId,
 } from "@inkade/core";
 import { documents, projectMilestones, projects, spaces, tasks, workflowStates } from "../../../../schema/sqlite.ts";
 import type { ListProjectsOptions } from "../work.store.ts";
@@ -68,7 +78,7 @@ function serializeOptionalJson(val: Record<string, unknown> | null | undefined, 
 function syncProjectIndexAndChangeSync(
   ctx: SqliteRepoContext, row: typeof projects.$inferSelect, op: "put" | "del", ts: string,
 ): void {
-  if (op === "del") {
+  if (op === SYNC_CHANGELOG_OPS.byKey.Del) {
     deleteEntitySearchIndexSync(ctx.sqlite, "project", row.id);
   } else {
     upsertSearchIndexAndFtsSync(ctx.sqlite, {

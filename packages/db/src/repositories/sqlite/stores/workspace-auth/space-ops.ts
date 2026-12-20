@@ -1,8 +1,18 @@
 import { and, asc, count, desc, eq, isNull, ne, or } from "drizzle-orm";
 import {
-  asSpaceId, createId, ID_PREFIXES, InkadeError, slugifyTitle,
-  type CreateSpaceInput, type Space, type SpaceId, type SpaceSummaryResponse,
-  type UpdateSpaceInput, type WorkspaceId,
+  ADE_THREAD_STATUSES,
+  asSpaceId,
+  createId,
+  ID_PREFIXES,
+  InkadeError,
+  slugifyTitle,
+  WORKFLOW_STATE_CATEGORIES,
+  type CreateSpaceInput,
+  type Space,
+  type SpaceId,
+  type SpaceSummaryResponse,
+  type UpdateSpaceInput,
+  type WorkspaceId,
 } from "@inkade/core";
 import {
   adeThreadBindings, documents, entityComments, objects, projects, spaces, tasks, workflowStates,
@@ -158,8 +168,8 @@ function computeSpaceSummarySync(
       .from(tasks).innerJoin(workflowStates, eq(tasks.statusId, workflowStates.id))
       .where(and(...taskConds)).groupBy(workflowStates.category).all();
     for (const r of taskRows) {
-      if (r.category === "completed") completedTaskCount += Number(r.cnt);
-      else if (r.category !== "canceled") openTaskCount += Number(r.cnt);
+      if (r.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed) completedTaskCount += Number(r.cnt);
+      else if (r.category !== WORKFLOW_STATE_CATEGORIES.byKey.Canceled) openTaskCount += Number(r.cnt);
     }
   }
 
@@ -184,8 +194,8 @@ function computeSpaceSummarySync(
       .groupBy(adeThreadBindings.status)
       .all();
     for (const r of threadRows) {
-      if (r.status === "queued" || r.status === "running") activeThreadCount += Number(r.cnt);
-      else if (r.status === "waiting_input") waitingThreadCount += Number(r.cnt);
+      if (r.status === ADE_THREAD_STATUSES.byKey.Queued || r.status === ADE_THREAD_STATUSES.byKey.Running) activeThreadCount += Number(r.cnt);
+      else if (r.status === ADE_THREAD_STATUSES.byKey.WaitingInput) waitingThreadCount += Number(r.cnt);
     }
   }
 

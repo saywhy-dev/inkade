@@ -12,6 +12,7 @@ import type {
   SessionExitBackupReceipt,
   SupplementalEscapeDraft,
 } from "./session-lifecycle-types.ts";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const textEncoder = new TextEncoder();
@@ -71,7 +72,7 @@ function assignUniqueZipPath(
 }
 
 function isDocumentDraftOp(op: SyncMutationOp): boolean {
-  return (op.op === "object.upsert" && op.entityType === "document") || op.op === "prose.patch";
+  return (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) || op.op === SYNC_OP_NAMES.byKey.ProsePatch;
 }
 
 function formatDraftMarkdownEntry(item: DraftSourceRecord): {
@@ -82,7 +83,7 @@ function formatDraftMarkdownEntry(item: DraftSourceRecord): {
   const op = item.record.op;
   const clientSeq = item.record.clientSeq;
   const status = item.source === "outbox" ? item.record.status : "dead_letter";
-  if (op.op === "object.upsert" && op.entityType === "document") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     const title = op.payload.title?.trim() || op.entityId;
     const body = op.payload.contentMarkdown ?? "";
     return {
@@ -96,7 +97,7 @@ function formatDraftMarkdownEntry(item: DraftSourceRecord): {
       ].join("\n"),
     };
   }
-  if (op.op === "prose.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     const sent = item.source === "outbox" ? item.record.sentContentSnapshot : undefined;
     const conflict = item.source === "outbox" ? item.record.conflictDetail : undefined;
     const localBody = op.contentMarkdown ?? sent ?? conflict?.localContentMarkdown ?? "";
