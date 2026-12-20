@@ -8,10 +8,11 @@ export type ReconnectDisposition =
   | "block_principal_mismatch"
   | "purge_and_connect";
 
-function resolvePrincipalAccountId(whoami: WhoAmIScopeResponse): string {
-  return whoami.principalKind === "user"
-    ? `user:${whoami.userId ?? ""}`
-    : `token:${whoami.tokenId ?? ""}`;
+function resolvePrincipalAccountId(whoami: WhoAmIScopeResponse): string | null {
+  if (whoami.principalKind === "user") {
+    return whoami.userId ? `user:${whoami.userId}` : null;
+  }
+  return whoami.tokenId ? `token:${whoami.tokenId}` : null;
 }
 
 /**
@@ -46,7 +47,8 @@ export function resolveReconnectDisposition(input: {
     prevAccountId = resolvePrincipalAccountId(input.previousConnection.whoami);
   } else if (input.previousLifecycleIdentity) {
     prevEndpoint = input.previousLifecycleIdentity.endpoint;
-    prevAccountId = input.previousLifecycleIdentity.accountId;
+    const rawAccountId = input.previousLifecycleIdentity.accountId;
+    prevAccountId = rawAccountId === "user:" || rawAccountId === "token:" ? null : rawAccountId;
   } else if (input.previousCreds) {
     prevEndpoint = normalizeBaseUrl(input.previousCreds.baseUrl);
   }
@@ -60,7 +62,7 @@ export function resolveReconnectDisposition(input: {
   const isSamePrincipal =
     prevEndpoint !== null &&
     prevEndpoint === nextEndpoint &&
-    ((prevAccountId !== null && prevAccountId === nextAccountId) ||
+    ((prevAccountId !== null && nextAccountId !== null && prevAccountId === nextAccountId) ||
       ((prevAccountId === null || prevAccountId === `${input.nextAuthMode}:bootstrap`) &&
         matchesBootstrapCreds));
 

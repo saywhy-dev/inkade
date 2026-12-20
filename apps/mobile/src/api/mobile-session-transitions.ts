@@ -92,6 +92,7 @@ function buildBootstrapAuthLifecycleEvent(
   details: MobileBootstrapAuthDetails,
   activeIdentity: SessionIdentity,
   generation: number,
+  coldStart = true,
 ): AuthLifecycleEvent {
   if (details.kind === "token_revoked" && details.code) {
     return {
@@ -101,7 +102,7 @@ function buildBootstrapAuthLifecycleEvent(
       message,
       generation,
       identity: activeIdentity,
-      coldStart: true,
+      ...(coldStart ? { coldStart: true } : {}),
     };
   }
   if (details.kind === "resource_forbidden") {
@@ -122,6 +123,64 @@ function buildBootstrapAuthLifecycleEvent(
     generation,
     identity: activeIdentity,
   };
+}
+
+export async function handleMobileOfflineRecoveryAuthError(
+  message: string,
+  details: MobileBootstrapAuthDetails,
+): Promise<AuthEventOutcome> {
+  const controller = getMobileSessionLifecycleController();
+  const snap = controller.getSnapshot();
+  const conn = useAppStore.getState().connection;
+  const activeIdentity = snap.identity;
+  if (
+    conn.status !== "connected" ||
+    !activeIdentity ||
+    normalizeBaseUrl(details.creds.baseUrl) !== activeIdentity.endpoint
+  ) {
+    return {
+      handled: false,
+      action: "ignored",
+      generation: snap.generation,
+      ignoredReason: "identity_mismatch",
+      localCleared: false,
+      preservedLocalWork: true,
+      retryRequired: false,
+      failedNamespaces: [],
+      isolatedDraftCount: 0,
+      isolatedDraftsVerified: false,
+      isolatedDraftIds: [],
+      rejectedCandidateCount: 0,
+    };
+  }
+  const eventGen = details.generation ?? snap.generation;
+  const event = buildBootstrapAuthLifecycleEvent(
+    message,
+    details,
+    activeIdentity,
+    eventGen,
+    false,
+  );
+
+  return runControlledTransition(async () => {
+    const outcome = await controller.handleAuthEvent(event);
+    if (outcome.handled) {
+      resetSharedMobileHttpTransport();
+      if (outcome.action === "paused_session_expired") {
+        useAppStore.getState().setSessionExpired(true, message);
+      } else if (
+        outcome.action === "token_revoked" ||
+        outcome.action === "token_revoked_cleanup_failed"
+      ) {
+        clearPendingDeepLink();
+        useAppStore.getState().clearConnection();
+        useAppStore.getState().setConnectionError(message);
+      } else if (outcome.action === "resource_denied") {
+        useAppStore.getState().setConnectionError(message);
+      }
+    }
+    return outcome;
+  });
 }
 
 export async function handleMobileBootstrapAuthError(

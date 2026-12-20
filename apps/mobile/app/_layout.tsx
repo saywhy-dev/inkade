@@ -17,11 +17,12 @@ import { Platform, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
-  createConfiguredInkadeClient,
+  createMobileSessionProbeClient,
   getMobileLifecycleGeneration,
   handleMobileBootstrapAuthError,
   mobileQueryClient,
   reconcileMobileSessionFenceOnStartup,
+  setMobileSyncOnline,
   useOfflineSyncController,
 } from "../src/api/client.ts";
 import { ToastHost } from "../src/components/ToastHost.tsx";
@@ -45,7 +46,7 @@ import { useMobilePreferencesSync } from "../src/theme/useMobilePreferencesSync.
 
 void SplashScreen.preventAutoHideAsync().catch(() => { /* splash screen may already be hidden */ });
 
-const BOOTSTRAP_SESSION_TIMEOUT_MS = 4_000;
+const BOOTSTRAP_SESSION_TIMEOUT_MS = 6_000;
 
 function AppRuntimeBootstrap(): React.ReactElement | null {
   const { t } = useInkadeTranslation();
@@ -93,10 +94,12 @@ function AppRuntimeBootstrap(): React.ReactElement | null {
               throw new TypeError("Device is offline");
             }
             return withBootstrapTimeout(
-              createConfiguredInkadeClient(
+              createMobileSessionProbeClient(
                 creds.baseUrl,
                 creds.authMode,
                 creds.token,
+                undefined,
+                BOOTSTRAP_SESSION_TIMEOUT_MS,
               ).bootstrap.sessionBoot(),
               BOOTSTRAP_SESSION_TIMEOUT_MS,
             );
@@ -110,12 +113,10 @@ function AppRuntimeBootstrap(): React.ReactElement | null {
               .setConnectionConnecting(creds.baseUrl, creds.authMode, creds.token);
           },
           onConnected: (creds, whoami) => {
-            useAppStore.getState().setConnectionReady({
-              baseUrl: creds.baseUrl,
-              authMode: creds.authMode,
-              token: creds.token,
-              whoami,
-            });
+            const store = useAppStore.getState();
+            store.setConnectionReady({ baseUrl: creds.baseUrl, authMode: creds.authMode, token: creds.token, whoami });
+            store.setIsOnline(true);
+            setMobileSyncOnline(true);
           },
           onAuthError: async (message, details) => {
             await handleMobileBootstrapAuthError(message, details);

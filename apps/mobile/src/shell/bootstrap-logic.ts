@@ -82,7 +82,30 @@ function resolveBootstrapAuthKind(
   return status === 403 ? "resource_forbidden" : "session_expired";
 }
 
-function normalizeMobileSessionBootWhoami(
+export function resolveMobileBootstrapHttpAuthError(
+  error: unknown,
+  creds: StoredConnectionCredentials,
+  fallbackErrorMessage: string,
+  generation?: number,
+): { readonly message: string; readonly details: MobileBootstrapAuthDetails } | null {
+  const status = extractHttpStatus(error);
+  if (status !== 401 && status !== 403) return null;
+  const code = extractAuthErrorCode(error);
+  const kind = resolveBootstrapAuthKind(status, code);
+  const message = error instanceof Error ? error.message : fallbackErrorMessage;
+  return {
+    message,
+    details: {
+      status,
+      code,
+      kind,
+      creds,
+      ...(generation !== undefined ? { generation } : {}),
+    },
+  };
+}
+
+export function normalizeMobileSessionBootWhoami(
   boot: SessionBootAuthenticatedResponse,
 ): WhoAmIScopeResponse {
   if (boot.whoami.serverInstanceId || !boot.bootstrap.serverInstanceId) {
@@ -94,7 +117,7 @@ function normalizeMobileSessionBootWhoami(
   };
 }
 
-function seedMobileSessionBootCaches(
+export function seedMobileSessionBootCaches(
   queryClient: QueryClient,
   boot: SessionBootResponse,
 ): WhoAmIScopeResponse | null {
@@ -114,7 +137,7 @@ function seedMobileSessionBootCaches(
   return null;
 }
 
-function sessionBootStatusToMobileAuthDetails(
+export function sessionBootStatusToMobileAuthDetails(
   authStatus: SessionBootUnauthenticatedStatus,
 ): {
   readonly status: 401 | 403;
@@ -184,19 +207,15 @@ export async function runMobileAppBootstrap(
     boot = await deps.fetchSessionBoot(creds);
   } catch (error) {
     if (deps.isActive && !deps.isActive()) return { kind: "cancelled" };
-    const status = extractHttpStatus(error);
-    if (status === 401 || status === 403) {
-      const code = extractAuthErrorCode(error);
-      const kind = resolveBootstrapAuthKind(status, code);
-      const message = error instanceof Error ? error.message : deps.fallbackErrorMessage;
-      await deps.onAuthError(message, {
-        status,
-        code,
-        kind,
-        creds,
-        ...(generationBeforeFetch !== undefined ? { generation: generationBeforeFetch } : {}),
-      });
-      return { kind: "auth_error", status, message };
+    const authFailure = resolveMobileBootstrapHttpAuthError(
+      error,
+      creds,
+      deps.fallbackErrorMessage,
+      generationBeforeFetch,
+    );
+    if (authFailure) {
+      await deps.onAuthError(authFailure.message, authFailure.details);
+      return { kind: "auth_error", status: authFailure.details.status, message: authFailure.message };
     }
     const cachedWhoami = deps.loadCachedWhoami(creds);
     deps.onOfflineFallback(cachedWhoami, creds);

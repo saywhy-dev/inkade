@@ -18,8 +18,10 @@ import {
   registerMobileDraftFlushErrorListener,
 } from "../storage/draft-safety-store.ts";
 import { useAppStore } from "../store/app-store.ts";
+import { withBootstrapTimeout } from "../shell/app-bootstrap-helpers.ts";
 import {
   createConfiguredInkadeClient,
+  createMobileSessionProbeClient,
   ensureActiveMobileSyncSession,
   executeSignOutMobileSession,
   flushOfflineQueueNow,
@@ -27,6 +29,7 @@ import {
   getActiveMobileSyncStores,
   getMobileLifecycleGeneration,
   handleMobileBootstrapAuthError,
+  handleMobileOfflineRecoveryAuthError,
   hasMobileUnsyncedLocalWork,
   mobileQueryClient,
   purgeMobileLocalSessionData,
@@ -40,6 +43,11 @@ import {
   type SignOutOutcome,
   type SwitchMobileWorkspaceOptions,
 } from "./mobile-sync-runtime.ts";
+import {
+  applyMobileOsConnectivityTransition,
+  createMobileOfflineRecoveryLoop,
+  probeMobileOfflineRecoveryOnce,
+} from "./mobile-offline-recovery.ts";
 import { countOfflineMutationBuckets } from "./offline-sync-controller.ts";
 
 registerMobileSyncSuccessHaptic(() => {
@@ -55,6 +63,7 @@ registerMobileDraftFlushErrorListener(() => {
 
 export {
   createConfiguredInkadeClient,
+  createMobileSessionProbeClient,
   flushOfflineQueueNow,
   getActiveMobileSyncStores,
   getMobileLifecycleGeneration,
@@ -64,6 +73,7 @@ export {
   purgeMobileLocalSessionData,
   reconcileMobileSessionFenceOnStartup,
   resumeMobileSessionAfterRelogin,
+  setMobileSyncOnline,
   switchMobileWorkspace,
   type SignOutMobileSessionOptions,
   type SignOutOutcome,
@@ -332,22 +342,42 @@ export async function requestInteractiveMobileSignOut(
  * Mount once at the root app shell (`app/_layout.tsx`) to track OS connectivity transitions and
  * automatically trigger single-flight queue flushes on reconnect or foreground resume.
  */
+const OFFLINE_RECOVERY_PROBE_TIMEOUT_MS = 4_000;
+
 export function useOfflineSyncController(): void {
   const client = useInkadeClient();
   const clientRef = useRef(client);
+  const recoveryTriggerRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     clientRef.current = client;
   });
 
+  const connection = useAppStore((s) => s.connection);
+  const storeIsOnline = useAppStore((s) => s.isOnline);
+  const needsBootstrapRecovery = useAppStore((s) => s.needsBootstrapRecovery);
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
+  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const networkState = Network.useNetworkState();
   // Self-hosted LAN/Tailscale/CN/emulator networks often have isConnected=true while
   // OS internet validation (Google 204 probe) sets isInternetReachable=false.
   const online = networkState.isConnected !== false;
+  const prevOnlineRef = useRef(online);
 
+  const connectionStatus = connection.status;
   useEffect(() => {
-    useAppStore.getState().setIsOnline(online);
-    setMobileSyncOnline(online);
-  }, [online]);
+    const store = useAppStore.getState();
+    applyMobileOsConnectivityTransition({
+      networkOnline: online,
+      needsBootstrapRecovery: store.needsBootstrapRecovery,
+      sessionExpired: store.sessionExpired,
+      connectionStatus: store.connection.status,
+      setStoreOnline: (next) => store.setIsOnline(next),
+      setSyncOnline: setMobileSyncOnline,
+      triggerRecoveryProbe: () => {
+        recoveryTriggerRef.current?.();
+      },
+    });
+  }, [online, needsBootstrapRecovery, sessionExpired, connectionStatus]);
 
   useEffect(() => {
     if (!client) return;
@@ -357,19 +387,110 @@ export function useOfflineSyncController(): void {
   }, [client]);
 
   useEffect(() => {
-    if (online && client) {
+    if (online && storeIsOnline && !needsBootstrapRecovery && !sessionExpired && client) {
       void flushOfflineQueueNow(true).catch((err) => {
         console.warn("[mobile-offline] failed to flush offline queue", err);
       });
     }
-  }, [online, client]);
+  }, [online, storeIsOnline, needsBootstrapRecovery, sessionExpired, client]);
+
+  const connectedBaseUrl = connection.status === "connected" ? connection.baseUrl : null;
+  const connectedAuthMode = connection.status === "connected" ? connection.authMode : null;
+  const connectedToken = connection.status === "connected" ? connection.token : null;
+  const needsOfflineRecoveryProbe =
+    connectedBaseUrl !== null &&
+    connectedAuthMode !== null &&
+    needsBootstrapRecovery &&
+    !sessionExpired &&
+    online;
+
+  useEffect(() => {
+    const justReconnected = !prevOnlineRef.current && online;
+    prevOnlineRef.current = online;
+    if (!needsOfflineRecoveryProbe || !connectedBaseUrl || !connectedAuthMode) {
+      recoveryTriggerRef.current = null;
+      return;
+    }
+    let active = true;
+    const creds = {
+      baseUrl: connectedBaseUrl,
+      authMode: connectedAuthMode,
+      ...(connectedToken ? { token: connectedToken } : {}),
+    };
+    const loop = createMobileOfflineRecoveryLoop({
+      runProbe: () =>
+        probeMobileOfflineRecoveryOnce({
+          creds,
+          queryClient: mobileQueryClient,
+          getLifecycleGeneration: getMobileLifecycleGeneration,
+          isActive: () => active,
+          fallbackErrorMessage: inkadeT("common.unknownError"),
+          fetchSessionBoot: async (probeCreds) => {
+            const net = await Network.getNetworkStateAsync().catch(() => null);
+            if (net && net.isConnected === false) {
+              throw new TypeError("Device is offline");
+            }
+            return withBootstrapTimeout(
+              createMobileSessionProbeClient(
+                probeCreds.baseUrl,
+                probeCreds.authMode,
+                probeCreds.token,
+                activeWorkspaceId,
+                OFFLINE_RECOVERY_PROBE_TIMEOUT_MS,
+              ).bootstrap.sessionBoot(),
+              OFFLINE_RECOVERY_PROBE_TIMEOUT_MS,
+            );
+          },
+          onRecovered: (whoami) => {
+            useAppStore.getState().setConnectionReady({
+              baseUrl: creds.baseUrl,
+              authMode: creds.authMode,
+              token: connectedToken ?? undefined,
+              whoami,
+            });
+            useAppStore.getState().setIsOnline(true);
+            setMobileSyncOnline(true);
+            void flushOfflineQueueNow(true).catch((err) => {
+              console.warn("[mobile-offline] failed to flush queue after reachability recovery", err);
+            });
+          },
+          onAuthError: async (message, details) => {
+            await handleMobileOfflineRecoveryAuthError(message, details);
+          },
+        }),
+    });
+    recoveryTriggerRef.current = () => {
+      loop.triggerNow();
+    };
+    if (justReconnected) {
+      loop.triggerNow();
+    } else {
+      loop.start();
+    }
+    return () => {
+      active = false;
+      recoveryTriggerRef.current = null;
+      loop.stop();
+    };
+  }, [
+    activeWorkspaceId,
+    connectedAuthMode,
+    connectedBaseUrl,
+    connectedToken,
+    needsOfflineRecoveryProbe,
+    online,
+  ]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active" && clientRef.current) {
-        void flushOfflineQueueNow(true).catch((err) => {
-          console.warn("[mobile-offline] failed to flush offline queue on resume", err);
-        });
+      if (nextState === "active") {
+        recoveryTriggerRef.current?.();
+        const storeState = useAppStore.getState();
+        if (clientRef.current && storeState.isOnline && !storeState.needsBootstrapRecovery) {
+          void flushOfflineQueueNow(true).catch((err) => {
+            console.warn("[mobile-offline] failed to flush offline queue on resume", err);
+          });
+        }
       } else if (nextState === "background" || nextState === "inactive") {
         void getMobileDraftSafetyController().handlePlatformSuspend(
           nextState === "background" ? "app_background" : "app_inactive",

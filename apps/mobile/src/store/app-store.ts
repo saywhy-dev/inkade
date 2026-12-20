@@ -82,6 +82,7 @@ export interface MobileAppState {
   readonly sessionExpiredMessage: string | null;
   readonly activeWorkspaceId: WorkspaceId | null;
   readonly isOnline: boolean;
+  readonly needsBootstrapRecovery: boolean;
   readonly fetchStatus: MobileFetchStatus;
   readonly bundledShellOrigin: string | null;
   readonly bundledShellResolved: boolean;
@@ -134,6 +135,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
   sessionExpiredMessage: null,
   activeWorkspaceId: readStoredActiveWorkspaceId(),
   isOnline: true,
+  needsBootstrapRecovery: false,
   fetchStatus: "idle",
   bundledShellOrigin: null,
   bundledShellResolved: false,
@@ -151,6 +153,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
       connection: { status: "booting" },
       sessionExpired: false,
       sessionExpiredMessage: null,
+      needsBootstrapRecovery: false,
     }),
 
   setConnectionUnconfigured: () => {
@@ -159,6 +162,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
       connection: { status: "unconfigured" },
       sessionExpired: false,
       sessionExpiredMessage: null,
+      needsBootstrapRecovery: false,
     });
   },
 
@@ -184,6 +188,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
       },
       sessionExpired: false,
       sessionExpiredMessage: null,
+      needsBootstrapRecovery: false,
       fetchStatus: "idle",
     });
   },
@@ -200,6 +205,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
       sessionExpired: false,
       sessionExpiredMessage: null,
       isOnline: false,
+      needsBootstrapRecovery: true,
     }),
 
   setConnectionError: (message) => {
@@ -209,6 +215,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
         status: "error",
         message,
       },
+      needsBootstrapRecovery: false,
     });
   },
 
@@ -239,6 +246,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
       connection: { status: "unconfigured" },
       sessionExpired: false,
       sessionExpiredMessage: null,
+      needsBootstrapRecovery: false,
       activeWorkspaceId: null,
       pendingMutationCount: 0,
       deadLetterMutationCount: 0,

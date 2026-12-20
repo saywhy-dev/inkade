@@ -489,6 +489,47 @@ export function createActiveMobileSseFetch(
   });
 }
 
+/**
+ * Creates a dedicated reachability-probe `InkadeClient` for cold-start `sessionBoot()` and
+ * offline-fallback recovery. Bypasses the stale `useAppStore.getState().isOnline` short-circuit
+ * and leaves shared transport circuit state untouched so callers can safely test server recovery.
+ */
+export function createMobileSessionProbeClient(
+  baseUrl: string,
+  authMode: MobileAuthMode,
+  token?: string | null,
+  workspaceId?: string | null,
+  timeoutMs = 6_000,
+  fetchImpl?: FetchLike,
+): InkadeClient {
+  const boundGeneration = lifecycleGenerationProvider();
+  const resolvedWorkspaceId = resolveActiveMobileWorkspaceId(workspaceId);
+  const probeTransport = createMobileHttpTransport({
+    getServerBaseUrl: () => baseUrl,
+    getSecureToken: () =>
+      resolveMobileSecureToken(
+        boundGeneration,
+        baseUrl,
+        authMode,
+        token,
+        workspaceId !== undefined ? resolvedWorkspaceId : undefined,
+      ),
+    getWorkspaceId: () => resolveActiveMobileWorkspaceId(workspaceId),
+    isOnline: () => true,
+    requestTimeoutMs: timeoutMs,
+    ...(fetchImpl ? { fetchImpl } : {}),
+  });
+  const client = new InkadeClient({
+    baseUrl,
+    ...(authMode === "token" && token ? { token } : {}),
+    ...(workspaceId !== undefined && resolvedWorkspaceId ? { workspaceId: resolvedWorkspaceId } : {}),
+    preferJsonAttachmentUpload: true,
+    fetch: probeTransport.fetch,
+  });
+  installMobileMutationGuard(client);
+  return client;
+}
+
 export function createConfiguredInkadeClient(
   baseUrl: string,
   authMode: MobileAuthMode,
