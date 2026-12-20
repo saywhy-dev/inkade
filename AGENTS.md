@@ -59,10 +59,10 @@ Split 视图不套 `workspaceCanvasWidth`；断点只用 `INKADE_BREAKPOINTS`（
 
 ## 研发节奏与执行轨道纪律
 
-1. **WIP=1 与独立 Worktree 隔离**：主仓 `main` 同一时刻最多承载 1 条在途改动；任何多文件、跨波次或探索性改造（即使不走 Spec Harness）一律在独立 Git Worktree 施工，确保主仓 `main` 随时干净可验。
+1. **WIP=1 与 Worktree 节制规则（单线复用，并发才建）**：主仓 `main` 保持干净可验；**单线串行多切片/连续里程碑共用 1 个工作分支或 1 棵工作树**顺序提交，严禁每个串行切片新建一棵 worktree 或反复切换目录重装依赖；**只读调研与盲审禁止新建 worktree**。仅在**同一时刻多路写线程真并发**或**主仓有脏改动需临时隔离**时新建 worktree：并发写子线程首选 BB 原生 `bb thread spawn --new-environment worktree --base-branch <ref>`（归档后自动 teardown，避免裸 `git worktree add` 残留幽灵环境）；仅需克隆未提交快照合并时才用 `wh_workspace(worktree_create)` 并在合入后立即 `worktree_cleanup`。波次合流过门禁即当场归档/清理，常态保持 `worktree <= 1 + 当前并发泳道数`。
 2. **单次交付粒度控在 ≤40–60 生产文件**：大重构按契约基座或垂直能力拆分为可独立验证、独立归档提交的小里程碑，杜绝单次 300–500 文件巨型变更。
 3. **跨 ≥3 包大改前置对抗 Spec Review**：凡跨越 ≥3 个 workspace 包或触及核心契约/存储/同步状态机的改造，写第一行代码前先跑一轮独立只读对抗式 Spec Review，钉死跨层契约、类型边界与包体预算后再开工。
-4. **执行轨道分工（防 `openspec-apply-change` 与 `spec-harness` 冲突）**：无人值守长跑 / 多模块并行隔离 / 需要宿主门禁与账本归档时显式走 **Spec Harness**（默认 `standard` 单席异构强审，`strict` 异构双盲审，OpenSpec 优先采用 `external` 存储避免仓内路径污染）；高频人机交互微调或强主模型近身盯盘时走独立 Worktree + 手工 OpenSpec 分波编排 + 独立只读 Diff Review。
+4. **执行轨道分工（防 `openspec-apply-change` 与 `workflow-harness` 冲突）**：需要宿主门禁、诚实审计与异构盲审归档时统一走 **Workflow Harness**（`wh_session` / `wh_gate` / `wh_review` / `wh_workspace`，OpenSpec 优先外置避免仓内路径污染）；高频人机交互微调可直接配合 `wh_gate` + 独立只读盲审，不再启用已退役的 `spec-harness`。
 5. **棘轮持续偿还而非贴顶挂靠**：健康棘轮接近上限时安排定向小清理单压降余量，禁止用静默注释或放宽上限绕过。
 
 ## 命令
@@ -106,7 +106,7 @@ bun run db:reindex:properties
 - 禁止裸 `bunx eslint` / `eslint` / 无缓存 `tsc`；一律 `bun run lint`（或 `lint:fast` / `lint:changed`）与 `bun run typecheck`。跨文件 API 变更用 uncached `bun run lint`。
 - 迭代时先定点验证（`lint:changed`、`check:static`、目标 `bun test`），里程碑再跑完整 `lint`、`typecheck`、`test`、`test:e2e`。
 - latency 断言测试（`perf-1000-docs.test.ts`）独占运行，不并发重构建/E2E。
-- 禁止前台阻塞服务器与 `sleep`/`schedule` 轮询；子线程按单轮闭环派发并自带有限超时，协调方用 `bb thread wait`（<=10 分钟）等待，卡住先发消息自纠，最后才 stop。
+- 禁止前台阻塞服务器与 `sleep`/`schedule`/`bb thread wait` 轮询；子线程保持 `parentNotifications=auto` 派完即 `idle` 等系统唤醒，长报告写 `$BB_THREAD_STORAGE` 且终态回执限 ≤15 行（仅截断/报错时再查 `bb thread output`/日志）；卡住先 `bb thread tell --mode steer` 自纠，彻底死锁再 `stop`。
 - 修改 UI 需同步 Web ↔ Mobile parity 与 `prepare:mobile-editor` / `verify:mobile-editor`、APK/视觉 QA；更新 `docs/ui-baseline/` 受影响截图。
 
 ## 目录与文档指针
