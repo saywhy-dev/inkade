@@ -184,7 +184,14 @@ export function DocumentInNoteFindBar({
           testID={testID ?? "doc-in-note-find-bar"}
           borderRadius={22}
           strong
-          style={[styles.floatingCapsule, { marginBottom: Math.max(insets.bottom, 8) + 6 }]}
+          style={[
+            styles.floatingCapsule,
+            {
+              marginLeft: Math.max(insets.left, 14),
+              marginRight: Math.max(insets.right, 14),
+              marginBottom: Math.max(insets.bottom, 8) + 6,
+            },
+          ]}
         >
           <FindBarInputField
             query={query}
@@ -241,7 +248,6 @@ const styles = StyleSheet.create({
   bottomFadeWrap: { position: "absolute", left: 0, right: 0, bottom: 0 },
   stickyRoot: { width: "100%" },
   floatingCapsule: {
-    marginHorizontal: 14,
     minHeight: 50,
     flexDirection: "row",
     alignItems: "center",

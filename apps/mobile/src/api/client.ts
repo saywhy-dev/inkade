@@ -1,6 +1,10 @@
 import { t as inkadeT } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
-import type { SyncEngine } from "@inkade/sync-engine";
+import type {
+  DiscardDeadLetterOptions,
+  DiscardMutationPreview,
+  SyncEngine,
+} from "@inkade/sync-engine";
 import * as Network from "expo-network";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
@@ -78,18 +82,33 @@ export function useInkadeClient(): InkadeClient | null {
   }, [baseUrl, authMode, token, workspaceId]);
 }
 
+let inFlightDefaultPendingRefresh: Promise<number> | null = null;
+
 export async function refreshPendingMutationCount(
   storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
 ): Promise<number> {
-  const stores = await storesProvider();
-  const [mutations, deadLetters] = await Promise.all([
-    stores.outboxStore.listMutations(),
-    stores.outboxStore.listDeadLetters(),
-  ]);
-  const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(mutations, deadLetters);
-  useAppStore.getState().setPendingMutationCount(pendingCount);
-  useAppStore.getState().setDeadLetterMutationCount(deadLetterCount);
-  return pendingCount;
+  const isDefault = storesProvider === getActiveMobileSyncStores;
+  if (isDefault && inFlightDefaultPendingRefresh) {
+    return inFlightDefaultPendingRefresh;
+  }
+  const run = (async (): Promise<number> => {
+    const stores = await storesProvider();
+    const [mutations, deadLetters] = await Promise.all([
+      stores.outboxStore.listMutations(),
+      stores.outboxStore.listDeadLetters(),
+    ]);
+    const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(mutations, deadLetters);
+    useAppStore.getState().setPendingMutationCount(pendingCount);
+    useAppStore.getState().setDeadLetterMutationCount(deadLetterCount);
+    return pendingCount;
+  })();
+  if (!isDefault) return run;
+  inFlightDefaultPendingRefresh = run.finally(() => {
+    if (inFlightDefaultPendingRefresh === run) {
+      inFlightDefaultPendingRefresh = null;
+    }
+  });
+  return inFlightDefaultPendingRefresh;
 }
 
 export class DeadLetterEngineUnavailableError extends Error {
@@ -147,8 +166,26 @@ export async function retryMobileDeadLetterMutation(
   return true;
 }
 
+export async function previewMobileDeadLetterDiscard(
+  mutationId: string,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<DiscardMutationPreview | null> {
+  const stores = await storesProvider();
+  const deadLetters = await stores.outboxStore.listDeadLetters();
+  if (!deadLetters.some((d) => d.mutationId === mutationId)) {
+    return null;
+  }
+
+  const engine = await resolveDeadLetterEngine(
+    stores,
+    storesProvider === getActiveMobileSyncStores,
+  );
+  return engine.previewDiscardDeadLetter(mutationId);
+}
+
 export async function discardMobileDeadLetterMutation(
   mutationId: string,
+  options?: DiscardDeadLetterOptions,
   storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
 ): Promise<boolean> {
   const stores = await storesProvider();
@@ -161,7 +198,7 @@ export async function discardMobileDeadLetterMutation(
     stores,
     storesProvider === getActiveMobileSyncStores,
   );
-  await engine.discardDeadLetter(mutationId);
+  await engine.discardDeadLetter(mutationId, options);
   await refreshPendingMutationCount(() => Promise.resolve(stores));
   return true;
 }
@@ -219,21 +256,26 @@ export function useOfflineSyncController(): void {
   }, [online]);
 
   useEffect(() => {
+    if (!client) return;
     void refreshPendingMutationCount().catch((err) => {
       console.warn("[mobile-offline] failed to refresh pending mutation count", err);
     });
-  }, []);
+  }, [client]);
 
   useEffect(() => {
     if (online && client) {
-      void flushOfflineQueueNow(true);
+      void flushOfflineQueueNow(true).catch((err) => {
+        console.warn("[mobile-offline] failed to flush offline queue", err);
+      });
     }
   }, [online, client]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active" && clientRef.current) {
-        void flushOfflineQueueNow(true);
+        void flushOfflineQueueNow(true).catch((err) => {
+          console.warn("[mobile-offline] failed to flush offline queue on resume", err);
+        });
       } else if (nextState === "background" || nextState === "inactive") {
         void getMobileDraftSafetyController().handlePlatformSuspend(
           nextState === "background" ? "app_background" : "app_inactive",

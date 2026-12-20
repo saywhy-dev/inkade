@@ -221,6 +221,18 @@ export const enUSSync: typeof zhCNSync extends infer T
     settingsDeadLetterDiscardConfirmTitle: "Discard dead letter?",
     settingsDeadLetterDiscardConfirmDesc:
       "This permanently deletes the queued local mutation and cannot be undone.",
+    settingsDeadLetterDiscardAffectedSummary:
+      "This affects {{total}} queued local changes ({{sameGroup}} in the same atomic group, {{transitive}} transitive dependents).",
+    settingsDeadLetterDiscardAtomicNotice:
+      "This change belongs to an atomic group and can only be discarded together with all affected changes.",
+    settingsDeadLetterDiscardStaleWarning:
+      "Affected dependent changes changed before confirmation. Review the updated impact below and confirm again.",
+    settingsDeadLetterDiscardActionLabel: "Dependent changes",
+    settingsDeadLetterDiscardActionDrop: "Discard all affected changes",
+    settingsDeadLetterDiscardActionDetach: "Discard only this item and keep dependents",
+    settingsDeadLetterDiscardConfirmAll: "Discard all ({{count}})",
+    settingsDeadLetterDiscardConfirmDetach: "Discard & detach",
+    settingsDeadLetterDiscardPreviewFailed: "Failed to load discard impact preview",
     settingsDiagnosticsTitle: "Sync Diagnostics Log (Last 50)",
     settingsDiagnosticsDesc:
       "Plain-text ring buffer of push, pull, checksum, rebase, and auth events for transparent troubleshooting.",

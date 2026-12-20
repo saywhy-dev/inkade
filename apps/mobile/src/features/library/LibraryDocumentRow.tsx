@@ -47,6 +47,7 @@ import {
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { usePrefetchMobileDocument } from "../../lib/mobile-doc-prefetch.ts";
+import { buildMobileDocumentRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import { resolveSpaceColor } from "../../theme/tokens.ts";
@@ -295,7 +296,7 @@ export function LibraryDocumentRow({
       }
       onPress={() => {
         void triggerSelectionHaptic(hapticsEnabled);
-        router.push(`/doc/${doc.id}`);
+        router.push(buildMobileDocumentRoutePath(doc.id));
       }}
     />
   );

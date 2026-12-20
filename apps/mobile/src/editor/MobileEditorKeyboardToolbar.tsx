@@ -241,6 +241,8 @@ export function MobileEditorKeyboardToolbar({
           backgroundColor: theme.colors.canvas,
           borderTopColor: theme.colors.hairline,
           borderTopWidth: StyleSheet.hairlineWidth,
+          paddingLeft: Math.max(insets.left, 8),
+          paddingRight: Math.max(insets.right, 6),
           paddingBottom: formatMatrixOpen && !isKeyboardOpen ? 4 : insets.bottom + 4,
         },
       ]}

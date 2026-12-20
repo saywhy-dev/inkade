@@ -13,7 +13,7 @@ function record(value: unknown): Record<string, unknown> {
 
 function cli(...args: string[]) {
   return spawnSync(process.execPath, ["run", "release:gate", "--", ...args], {
-    cwd: root, encoding: "utf8", timeout: 35_000,
+    cwd: root, encoding: "utf8", timeout: 90_000,
   });
 }
 
@@ -79,12 +79,46 @@ describe("release behavior evidence", () => {
         ownerRetained: true,
       },
     });
-    for (const [id, key] of [["#12", "otherCannotConsume"], ["#10", "attachmentRejected"], ["#3", "restoredSurvives"]] as const) {
+    const r2 = cases.find((item) => item.id === "R2");
+    expect(record(r2?.evidence)).toMatchObject({
+      control: true,
+      checks: {
+        outline500And501: true,
+        singleOpOverflowClean: true,
+        atomicGroupPreserved: true,
+        midChunkFailureRecovers: true,
+        inboxNotStarved: true,
+      },
+    });
+    expect(r2?.status).toBe(report.stable ? "PASS" : "BLOCKED");
+    expect(report).not.toHaveProperty("mobileEvidenceSha256");
+    for (const id of ["#1", "#2", "#14", "#19"]) {
+      expect(cases.find((row) => row.id === id)).toMatchObject({
+        status: "BLOCKED",
+        reason: "missing-mobile-device-evidence",
+      });
+    }
+    for (const [id, key] of [["#12", "otherCannotConsume"], ["#10", "attachmentRejected"], ["#3", "restoredSurvives"], ["R6", "restAndMcpFinalLimits"]] as const) {
       const row = cases.find((item) => item.id === id);
       const evidence = record(row?.evidence);
       expect(evidence.control).toBe(true);
       const checkResult = record(evidence.checks)[key];
       expect(typeof checkResult).toBe("boolean");
+      if (id === "#10") {
+        expect(record(evidence.checks)).toMatchObject({
+          attachmentRejected: true,
+          attachmentUnchanged: true,
+          pdfRejected: true,
+          importRejected: true,
+        });
+      }
+      if (id === "R6") {
+        expect(record(evidence.checks)).toMatchObject({
+          restAndMcpFinalLimits: true,
+          dailyAndTaskNoteLimits: true,
+          importFinalLimitsAndZipBomb: true,
+        });
+      }
       if (id === "#3") {
         expect(row?.surface).toBe("http + web-dom (not real browser)");
         expect(record(evidence.checks).confirmedPurge).toBe(true);
@@ -93,7 +127,7 @@ describe("release behavior evidence", () => {
       if (!checkResult && report.stable) expect(row?.status).toBe("FAIL");
       if (!report.stable) expect(row?.status).toBe("BLOCKED");
     }
-  }, 40_000);
+  }, 100_000);
 
   test("a missing control, incomplete evidence, or changing candidate never passes", async () => {
     const { assessEvidence } = await import("./check-release-gate.ts");
@@ -190,4 +224,48 @@ describe("release behavior evidence", () => {
     expect(assessEvidence(mergeWebSelectionEvidence(serverFail, passedWeb), required, true)).toBe("FAIL");
     expect(assessEvidence(mergeWebSelectionEvidence(undefined, passedWeb), required, true)).toBe("BLOCKED");
   });
+
+  test("mobile device scenarios record mobileEvidenceSha256 and enforce candidate binding when provided", async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { createHash } = await import("node:crypto");
+
+    const listResult = cli("--list", "--json");
+    expect(listResult.status).toBe(0);
+    const listReport = record(JSON.parse(listResult.stdout));
+    const dir = mkdtempSync(join(tmpdir(), "inkade-mobile-ev-"));
+    try {
+      const evidencePath = join(dir, "mobile-evidence.json");
+      const head = String(listReport.head);
+      const sourceTree = String(listReport.sourceTree);
+      const payload = JSON.stringify({
+        schemaVersion: 1,
+        head,
+        sourceTree,
+        apkSha256: "f".repeat(64),
+        device: "emulator-5588",
+        avdName: "InkadeA1",
+        control: true,
+        scenarios: {
+          "mobile-android-3": {
+            control: true,
+            checks: { remoteEditVisibleForeground: false },
+          },
+        },
+      });
+      writeFileSync(evidencePath, payload);
+      const expectedSha = createHash("sha256").update(payload).digest("hex");
+
+      const withEvidence = cli("--stage", "A", "--mobile-evidence", evidencePath, "--json");
+      expect(withEvidence.status).toBe(1);
+      const withReport = record(JSON.parse(withEvidence.stdout));
+      expect(withReport.mobileEvidenceSha256).toBe(expectedSha);
+      const cases = (withReport.cases as unknown[]).map(record);
+      const row2 = cases.find((row) => row.id === "#2");
+      expect(row2?.status).toBe(withReport.stable ? "FAIL" : "BLOCKED");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 100_000);
 });

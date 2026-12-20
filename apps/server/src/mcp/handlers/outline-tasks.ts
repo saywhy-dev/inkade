@@ -1,4 +1,8 @@
-import { InkadeError, todayLocalDateString, type CreateOutlineNodeInput } from "@inkade/core";
+import {
+  InkadeError,
+  todayLocalDateString,
+  type CreateOutlineNodeInput,
+} from "@inkade/core";
 import { projectDocumentReceiptForMcp, projectOutlineNodeForMcp } from "../projections.ts";
 import { stampAuditSinkDocument, type McpToolExecutionDeps, type McpToolHandlerMap } from "./types.ts";
 

@@ -7,6 +7,7 @@ import {
   type UpdateOutlineNodeInput,
   type UpdateOutlineNodeResult,
 } from "@inkade/core";
+import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
@@ -21,6 +22,7 @@ import {
 } from "../inline-blob-refs.ts";
 import { resolveCanonicalMirrorSource, syncMirrorClusterOp } from "./mirrors.ts";
 import {
+  assertMergedOutlineDocumentLimits,
   assertOutlineDocScope,
   assertOutlineInlineTagsAllowed,
   assertReadableEmbeddedEntity,
@@ -92,10 +94,34 @@ export async function updateNodeWithResultOp(
     }
 
     const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
+    assertOutlineNodeLimits({
+      contentMarkdown: effectiveUpdateInput.contentMarkdown,
+      noteMarkdown: effectiveUpdateInput.noteMarkdown,
+    });
     assertOutlineInlineTagsAllowed(principal, "write", activeDoc, allSpaces, [
       effectiveUpdateInput.contentMarkdown ?? previousNode.contentMarkdown,
       effectiveUpdateInput.noteMarkdown ?? previousNode.noteMarkdown,
     ]);
+    if (activeDoc.kind === "outline") {
+      const existingNodes = await deps.kernel.proseTree.listOutlineNodes(documentId);
+      assertMergedOutlineDocumentLimits(
+        activeDoc,
+        existingNodes
+          .filter((node) => node.deletedAt === null)
+          .map((node) =>
+            node.id === nodeId
+              ? {
+                  contentMarkdown:
+                    effectiveUpdateInput.contentMarkdown ?? previousNode.contentMarkdown,
+                  noteMarkdown: effectiveUpdateInput.noteMarkdown ?? previousNode.noteMarkdown,
+                }
+              : {
+                  contentMarkdown: node.contentMarkdown,
+                  noteMarkdown: node.noteMarkdown,
+                },
+          ),
+      );
+    }
     const updated = await deps.kernel.proseTree.updateOutlineNode(
       principal.workspaceId,
       documentId,

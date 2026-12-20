@@ -1,13 +1,19 @@
-import type {
-  ImportConflictPolicy,
-  ImportPreviewInput,
-  ImportPreviewItem,
-  ImportPreviewResult,
-  Space,
+import {
+  serializeMarkdownWithFrontmatter,
+  type ImportConflictPolicy,
+  type ImportPreviewInput,
+  type ImportPreviewItem,
+  type ImportPreviewResult,
+  type Space,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import { getAllWorkspaceSpaces, listAuthorizedSummaries } from "../scope-guard.ts";
 import { parseImportBundle } from "./bundle.ts";
+import {
+  assertImportedCandidateFinalLimits,
+  planImportedOutline,
+  serializeImportedCreateMarkdown,
+} from "./commit/commands.ts";
 import { createFingerprintMatcher, findExistingMatch } from "./matching.ts";
 import { resolveTargetSpace } from "./target-space.ts";
 import type { ImportServiceDeps, ParsedImportDocCandidate } from "./types.ts";
@@ -68,6 +74,42 @@ export async function planImportPreview(
       matchScope,
     );
     const action = resolvePreviewAction(policy, Boolean(existing), tally);
+    const outline =
+      doc.kind === "outline"
+        ? planImportedOutline(
+            doc.markdownBody,
+            principal.actorType === "agent" ? "agent" : "human",
+            principal.actorId,
+          )
+        : [];
+    if (action === "overwrite" && existing) {
+      const fullExisting = await deps.kernel.proseTree.getDocumentById(
+        principal.workspaceId,
+        existing.id,
+      );
+      if (fullExisting) {
+        const mergedMarkdown =
+          Object.keys(doc.properties).length > 0
+            ? serializeMarkdownWithFrontmatter({
+                bodyMarkdown: doc.markdownBody,
+                frontmatter: doc.properties,
+                existingMarkdown: fullExisting.contentMarkdown,
+              })
+            : doc.markdownBody;
+        assertImportedCandidateFinalLimits({
+          markdown: mergedMarkdown,
+          explicitTags: [...new Set([...fullExisting.tags, ...doc.tags])],
+          outline,
+        });
+      }
+    } else if (action !== "skip") {
+      assertImportedCandidateFinalLimits({
+        title: doc.title,
+        markdown: serializeImportedCreateMarkdown(doc.markdownBody, doc.properties),
+        explicitTags: doc.tags,
+        outline,
+      });
+    }
     tally.wikilinksToRebind += doc.rawWikilinksCount;
     items.push({
       sourcePath: doc.sourcePath,

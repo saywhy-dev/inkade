@@ -1437,14 +1437,18 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
     expect((await outB.getMutation("m_a"))?.status).toBe("pending");
     expect((await outB.getMutation("m_c"))?.status).toBe("blocked_by_dependency");
     expect((await outB.getMutation("m_d"))?.status).toBe("blocked_by_dependency");
-    await engB.discardDeadLetter("m_b", { dependentAction: "drop" });
+    const previewB = await engB.previewDiscardDeadLetter("m_b");
+    await engB.discardDeadLetter("m_b", {
+      dependentAction: "drop",
+      expectedAffectedIds: previewB.affectedMutationIds,
+    });
     expect(await outB.getMutation("m_c")).toBeNull();
     expect(await outB.getMutation("m_d")).toBeNull();
     expect(packPushBatch(await outB.listMutations(), { now: Date.now() }).map((m) => m.mutationId)).toEqual(["m_a"]);
     await engB.stop();
 
-    // Attack A & A2: discardDeadLetter drop and unblock propagate across groupId and derivedFromMutationId
-    for (const action of ["drop", "unblock"] as const) {
+    // Attack A & A2: discardDeadLetter drop and keep_detached propagate across groupId and derivedFromMutationId
+    for (const action of ["drop", "keep_detached"] as const) {
       const repA = new MemoryReplicaStore(`r2-p1-1-a-${action}`);
       const outA = new MemoryOutboxStore(`r2-p1-1-a-${action}`);
       await outA.putDeadLetter({
@@ -1471,7 +1475,11 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         transport: createBaseTransport({ pull: () => Promise.reject(new Error("offline")) }),
       });
       await engA.start();
-      await engA.discardDeadLetter("m1_root", { dependentAction: action });
+      const previewA = await engA.previewDiscardDeadLetter("m1_root");
+      await engA.discardDeadLetter("m1_root", {
+        dependentAction: action,
+        expectedAffectedIds: previewA.affectedMutationIds,
+      });
       if (action === "drop") {
         expect(await outA.listMutations()).toEqual([]);
       } else {

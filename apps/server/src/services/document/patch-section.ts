@@ -13,6 +13,8 @@ import {
   type DocumentRecord,
   type PatchDocumentSectionInput,
 } from "@inkade/core";
+import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
+import { resolveEffectiveDocumentTags } from "./write-validation.ts";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
@@ -222,6 +224,10 @@ export async function patchDocumentSectionOp(
   }
 
   const { nextMarkdown, targetLabel } = resolvePatchedSectionMarkdown(current, input);
+  assertDocumentFinalStateLimits({
+    contentMarkdown: nextMarkdown,
+    tags: resolveEffectiveDocumentTags(current.tags, nextMarkdown),
+  });
   const prepared = await prepareInlineBlobRefs(
     deps.kernel,
     principal,

@@ -79,6 +79,7 @@ function hasNeitherProseBody(payload: {
  * dual inline/staged prose bodies, legacy `.kind` operations, and malformed schemas) before writing.
  */
 export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
+  const opName = op.op;
   if (!isPlainRecord(op) || "kind" in op) {
     throw new Error("Invalid Sync V3 mutation operation: unrecognized or legacy format");
   }
@@ -103,7 +104,16 @@ export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
   }
   const parsed = syncMutationOpSchema.safeParse(op);
   if (!parsed.success) {
-    throw new Error(`Invalid Sync V3 mutation operation (${op.op}): ${parsed.error.issues[0]?.message ?? "schema validation failed"}`);
+    const firstIssue = parsed.error.issues[0];
+    const message = `Invalid Sync V3 mutation operation (${opName}): ${firstIssue?.message ?? "schema validation failed"}`;
+    const isSingleOutlineFieldTooBig =
+      opName === "outline.batch" &&
+      firstIssue?.code === "too_big" &&
+      firstIssue.origin === "string";
+    if (isSingleOutlineFieldTooBig) {
+      throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", message);
+    }
+    throw new Error(message);
   }
 }
 

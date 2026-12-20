@@ -33,7 +33,6 @@ import {
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   buildDownloadHeaders,
-  decodeBase64Payload,
   parseByteRangeHeader,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
@@ -128,7 +127,7 @@ function resolveUploadBindTarget(input: {
   return undefined;
 }
 
-function parseJsonAttachmentUpload(rawJson: unknown) {
+function parseJsonAttachmentUpload(rawJson: unknown, bytes: Uint8Array) {
   const parsed = parseContractJsonValue(
     POST_ATTACHMENTS_UPLOAD_ENDPOINT,
     attachmentUploadJsonBodySchema,
@@ -147,7 +146,7 @@ function parseJsonAttachmentUpload(rawJson: unknown) {
     ...(bindTarget !== undefined ? { bindTarget } : {}),
     filename: parsed.filename,
     mimeType: parsed.mimeType,
-    bytes: decodeBase64Payload(parsed.contentBase64),
+    bytes,
     ...(parsed.extractedText ? { extractedText: parsed.extractedText } : {}),
   };
 }
@@ -363,7 +362,7 @@ export function registerAttachmentRoutes(
                 : {}),
             };
           })()
-        : parseJsonAttachmentUpload(input.json);
+        : parseJsonAttachmentUpload(input.json, input.bytes);
     const result = await services.attachment.uploadAttachment(principal, upload, c.get("execCtx"));
     return contractJson(
       c,

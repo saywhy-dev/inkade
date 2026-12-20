@@ -621,7 +621,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
       lastErrorMessage: "Paused grandchild",
     });
 
-    await engine.discardBlockedMutation("mut_chain_m1");
+    const chainPreview = await engine.previewDiscardBlockedMutation("mut_chain_m1");
+    await engine.discardBlockedMutation("mut_chain_m1", {
+      dependentAction: "drop",
+      expectedAffectedIds: chainPreview.affectedMutationIds,
+    });
     expect(await engine.listBlockedMutations()).toEqual([]);
     expect(await replica.getEntity("document", docId)).toBeNull();
     expect(await replica.getEntity("outline_node", nodeM2)).toBeNull();
@@ -725,7 +729,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
       lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
     });
 
-    await engine.discardBlockedMutation("mut_shared_m1");
+    const sharedPreview = await engine.previewDiscardBlockedMutation("mut_shared_m1");
+    await engine.discardBlockedMutation("mut_shared_m1", {
+      dependentAction: "keep_detached",
+      expectedAffectedIds: sharedPreview.affectedMutationIds,
+    });
     const survivingBlocked = await engine.listBlockedMutations();
     expect(survivingBlocked.map((m) => m.mutationId).sort()).toEqual([
       "mut_shared_m2",
@@ -808,7 +816,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
       serverInstanceId: metaBeforeDl?.serverInstanceId ?? "srv_1",
     });
     expect((await replica.getMeta())?.lastChecksumAt).toBe(1_700_000_000_000);
-    await engine.discardDeadLetter("dl_opt_root", { dependentAction: "drop" });
+    const dlOptPreview = await engine.previewDiscardDeadLetter("dl_opt_root");
+    await engine.discardDeadLetter("dl_opt_root", {
+      dependentAction: "drop",
+      expectedAffectedIds: dlOptPreview.affectedMutationIds,
+    });
     expect(await replica.getEntity("document", docId)).toBeNull();
     expect((await replica.getMeta())?.lastChecksumAt).toBeNull();
   });

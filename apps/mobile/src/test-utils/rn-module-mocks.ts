@@ -48,14 +48,17 @@ import {
 } from "./rn-mock-primitives.ts";
 import {
   getMockPathname,
+  getMockSafeAreaInsets,
   getMockScreenFocused,
   getMockSegments,
-  MOCK_SAFE_AREA_INSETS,
   resetMockKeyboard,
   resetMockRouteLocation,
+  resetMockSafeAreaInsets,
   resetMockScreenFocus,
+  setMockSafeAreaInsets,
   subscribeMockKeyboard,
   subscribeMockScreenFocused,
+  type MockSafeAreaInsets,
 } from "./rn-mock-host-env.ts";
 import {
   hasActiveExpoMediaNativeModule,
@@ -184,7 +187,9 @@ export {
   getRecordedWebViewScripts,
   setExpoMediaMocksForTesting,
   setMockModalDelayedExit,
+  setMockSafeAreaInsets,
   type ExpoMediaMockHooks,
+  type MockSafeAreaInsets,
 };
 
 function getCurrentWindowMetrics(): MockWindowMetrics {
@@ -289,6 +294,7 @@ export function resetRnMocks(): void {
   resetMockWindowMetrics();
   resetMockModalDelayedExit();
   resetMockRouteLocation();
+  resetMockSafeAreaInsets();
   resetMockKeyboard();
   resetMockScreenFocus();
   secureStoreMemory.clear();
@@ -823,7 +829,7 @@ function installNativeBridgeMocks(): void {
   installExpoMediaAndFsMocks();
   void mock.module("react-native-safe-area-context", () => ({
     SafeAreaProvider: ({ children }: { readonly children?: React.ReactNode }) => children ?? null,
-    useSafeAreaInsets: () => MOCK_SAFE_AREA_INSETS,
+    useSafeAreaInsets: () => getMockSafeAreaInsets(),
   }));
   void mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: MockView }));
   void mock.module("react-native-screens", () => ({ enableScreens: () => undefined }));

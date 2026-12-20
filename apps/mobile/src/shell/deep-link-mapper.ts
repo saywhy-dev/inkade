@@ -344,7 +344,8 @@ function mapParsedRouteToShellAction(
  * Maps `inkade://` deep links & Android Share routes into native Expo Router destinations using
  * `@inkade/core` `parseInkadeDeepLink` and `sanitizeRelativeWebPath` as the protocol SSOT.
  */
-export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | null {
+export function mapDeepLinkToShellAction(url: string, depth = 0): DeepLinkShellAction | null {
+  if (depth > 2) return null;
   const candidate = normalizeMobileDeepLinkCandidate(url);
   if (!candidate) return null;
 
@@ -371,7 +372,7 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
     if (/^\/web(?:$|[/?])/i.test(safePath)) {
       return { kind: "native_route", path: "/(tabs)/daily" };
     }
-    return mapDeepLinkToShellAction(safePath) ?? { kind: "native_route", path: "/(tabs)/daily" };
+    return mapDeepLinkToShellAction(safePath, depth + 1) ?? { kind: "native_route", path: "/(tabs)/daily" };
   }
 
   if (!host || host === "share") {

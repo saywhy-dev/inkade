@@ -853,8 +853,12 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
     expect(mutsAfterReject[0]?.status).toBe("blocked_by_dependency");
     expect((await outbox.listDeadLetters())[0]?.mutationId).toBe(recs[0]!.mutationId);
 
-    // Retry dead letter unblocks group sibling; clear dead letter cleanly first via discard
-    await engine.discardDeadLetter(recs[0]!.mutationId, { dependentAction: "drop" });
+    // Discard dead letter and its atomic sibling together after preview confirmation
+    const dlPreview = await engine.previewDiscardDeadLetter(recs[0]!.mutationId);
+    await engine.discardDeadLetter(recs[0]!.mutationId, {
+      dependentAction: "drop",
+      expectedAffectedIds: dlPreview.affectedMutationIds,
+    });
     expect(await outbox.listMutations()).toEqual([]);
 
     const beforeManifestBoot = bootstrapCount;

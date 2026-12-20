@@ -11,6 +11,7 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
+import { assertTaskFinalStateLimits } from "@inkade/core/validators";
 import type { Principal } from "../../types.ts";
 import {
   assertNonEmptyWritePrincipal,
@@ -172,6 +173,11 @@ async function handleTaskCreate(
     { entityType: "task", spaceId: parsed.spaceId, tags: effectiveTags, trustTier: taskTrustTier },
     allSpaces,
   );
+  assertTaskFinalStateLimits({
+    title: parsed.title,
+    descriptionMarkdown: parsed.descriptionMarkdown,
+    tags: effectiveTags,
+  });
   await validateTaskSyncRelations(deps, principal, allSpaces, parsed.spaceId, {
     projectId: parsed.projectId,
     parentTaskId: parsed.parentTaskId,
@@ -251,6 +257,11 @@ async function handleTaskUpdate(
     return buildTaskVersionConflictResult(existing, expectedVersion);
   }
   const parsed = updateTaskInputSchema.parse(op.patch);
+  assertTaskFinalStateLimits({
+    title: parsed.title,
+    descriptionMarkdown: parsed.descriptionMarkdown,
+    tags: parsed.tags,
+  });
   const nextSpaceId = parsed.spaceId ?? existing.spaceId;
   const nextProjectId = parsed.projectId !== undefined ? parsed.projectId : existing.projectId;
   if (

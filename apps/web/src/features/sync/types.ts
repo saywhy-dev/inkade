@@ -3,6 +3,8 @@ import type { SessionExitRiskReport, WebSyncDegradedState } from "../../lib/sync
 import type {
   AutoMergeReviewRecord,
   DeadLetterRecord,
+  DiscardDeadLetterOptions,
+  DiscardMutationPreview,
   DomainMigrationResult,
   OutboxMutationRecord,
   ProtocolMismatchBlockedReason,
@@ -41,7 +43,12 @@ export interface OfflineSyncControlProps {
   readonly onVerifyAndRepair?: (() => void | Promise<void>) | undefined;
   readonly onExportEscapeZip?: (() => void | Promise<void>) | undefined;
   readonly onRetryDeadLetter?: ((mutationId: string) => void | Promise<void>) | undefined;
-  readonly onDiscardDeadLetter?: ((mutationId: string) => void | Promise<void>) | undefined;
+  readonly onPreviewDiscardDeadLetter?:
+    | ((mutationId: string) => Promise<DiscardMutationPreview>)
+    | undefined;
+  readonly onDiscardDeadLetter?:
+    | ((mutationId: string, options?: DiscardDeadLetterOptions) => void | Promise<void>)
+    | undefined;
   readonly onRebuildReplicaOnly?: (() => void | Promise<void>) | undefined;
   readonly onRecheckProtocolCompatibility?: (() => void | Promise<void>) | undefined;
   readonly onConfirmDiscardProtocolMismatchAndResetReplica?: (() => void | Promise<void>) | undefined;

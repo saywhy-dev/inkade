@@ -42,10 +42,13 @@ import {
   getRouterCalls,
   resetMockSqliteDbs,
   resetRnMocks,
+  setMockCanGoBack,
   setMockModalDelayedExit,
   setMockReduceMotion,
   setMockRouteParams,
+  setMockSafeAreaInsets,
   setMockWindowMetrics,
+  type MockSafeAreaInsets,
   type MockWindowMetrics,
   type RouterCall,
 } from "./rn-module-mocks.ts";
@@ -74,7 +77,9 @@ export interface RenderMobileScreenOptions {
   readonly seedOutboxRecords?: readonly OutboxMutationRecord[] | undefined;
   readonly delayedModalExit?: boolean | { readonly enabled: boolean; readonly delayMs?: number | undefined } | undefined;
   readonly reduceMotion?: boolean | undefined;
+  readonly safeAreaInsets?: MockSafeAreaInsets | undefined;
   readonly windowMetrics?: Partial<MockWindowMetrics> | undefined;
+  readonly canGoBack?: boolean | undefined;
 }
 
 export interface RenderedMobileScreen {
@@ -244,6 +249,8 @@ export async function renderMobileScreen(
     initInkadeI18n(options.locale ?? "en-US");
     if (options.routeParams) setMockRouteParams(options.routeParams);
     if (options.routeLocation) setMockRouteLocation(options.routeLocation);
+    if (typeof options.canGoBack === "boolean") setMockCanGoBack(options.canGoBack);
+    if (options.safeAreaInsets) setMockSafeAreaInsets(options.safeAreaInsets);
     if (options.windowMetrics) setMockWindowMetrics(options.windowMetrics);
     if (typeof options.reduceMotion === "boolean") setMockReduceMotion(options.reduceMotion);
     if (options.delayedModalExit !== undefined) setMockModalDelayedExit(options.delayedModalExit);

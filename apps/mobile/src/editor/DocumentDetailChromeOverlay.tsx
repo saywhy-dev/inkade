@@ -228,7 +228,7 @@ export function DocumentCollapsedTopReveal({
         accessibilityRole="button"
         accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.readMode)}
         onPress={onReveal}
-        style={[styles.revealZone, { height: statusBarHeight + 10 }]}
+        style={[styles.revealZone, { marginTop: statusBarHeight, minHeight: 44 }]}
       />
     </View>
   );

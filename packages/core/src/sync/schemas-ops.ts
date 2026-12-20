@@ -58,6 +58,8 @@ import {
   updateEntityLinkInputSchema,
 } from "../types/entity-link.ts";
 import {
+  OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
+  OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH,
   outlineBatchCreateOpSchema,
   outlineBatchDeleteOpSchema,
   outlineBatchMoveOpSchema,
@@ -157,8 +159,8 @@ const syncOutlineBatchOperationSchema = z.discriminatedUnion("op", [
 
 const syncDailyAppendInputSchema = z
   .object({
-    contentMarkdown: z.string(),
-    noteMarkdown: z.string().optional(),
+    contentMarkdown: z.string().max(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH),
+    noteMarkdown: z.string().max(OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH).optional(),
     checked: z.boolean().nullable().optional(),
     collapsed: z.boolean().optional(),
     parentNodeId: outlineNodeIdSchema.nullable().optional(),

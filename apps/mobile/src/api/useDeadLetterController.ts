@@ -1,5 +1,9 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { DeadLetterRecord } from "@inkade/sync-engine";
+import type {
+  DeadLetterRecord,
+  DiscardDependentAction,
+  DiscardMutationPreview,
+} from "@inkade/sync-engine";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
 import { formatErrorMessage } from "../lib/errors.ts";
@@ -9,8 +13,18 @@ import { useAppStore } from "../store/app-store.ts";
 import {
   discardMobileDeadLetterMutation,
   getActiveMobileSyncStores,
+  previewMobileDeadLetterDiscard,
   retryMobileDeadLetterMutation,
 } from "./client.ts";
+
+export interface DeadLetterDiscardPreviewState {
+  readonly mutationId: string;
+  readonly preview: DiscardMutationPreview;
+  readonly dependentAction: DiscardDependentAction;
+  readonly stale: boolean;
+  readonly submitting: boolean;
+  readonly errorMessage: string | null;
+}
 
 function formatDeadLetterError(
   error: unknown,
@@ -27,6 +41,31 @@ function formatDeadLetterError(
   return formatErrorMessage(error, t);
 }
 
+function readDiscardPreviewStaleFromError(error: unknown): {
+  readonly isStale: boolean;
+  readonly latestPreview: DiscardMutationPreview | null;
+} {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    !("code" in error) ||
+    (error as { readonly code?: unknown }).code !== "DISCARD_PREVIEW_STALE"
+  ) {
+    return { isStale: false, latestPreview: null };
+  }
+  const details = (error as { readonly details?: { readonly latestPreview?: unknown } }).details;
+  const candidate = details?.latestPreview;
+  if (
+    typeof candidate === "object" &&
+    candidate !== null &&
+    "affectedMutationIds" in candidate &&
+    "targetMutationId" in candidate
+  ) {
+    return { isStale: true, latestPreview: candidate as DiscardMutationPreview };
+  }
+  return { isStale: true, latestPreview: null };
+}
+
 export function useDeadLetterController(
   pendingMutationCount: number,
   deadLetterMutationCount: number,
@@ -36,6 +75,7 @@ export function useDeadLetterController(
   const showToast = useAppStore((s) => s.showToast);
   const [items, setItems] = useState<readonly DeadLetterRecord[]>([]);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [discardPreview, setDiscardPreview] = useState<DeadLetterDiscardPreviewState | null>(null);
 
   const markBusy = useCallback((id: string) => {
     setBusyIds((prev) => {
@@ -93,18 +133,127 @@ export function useDeadLetterController(
     }
   };
 
-  const discard = async (id: string): Promise<void> => {
+  const handleStaleDiscardError = async (
+    mutationId: string,
+    preferredAction: DiscardDependentAction,
+    error: unknown,
+  ): Promise<boolean> => {
+    const staleInfo = readDiscardPreviewStaleFromError(error);
+    if (!staleInfo.isStale) return false;
+    let latestPreview = staleInfo.latestPreview;
+    if (!latestPreview) {
+      try {
+        latestPreview = await previewMobileDeadLetterDiscard(mutationId);
+      } catch (refreshError) {
+        const msg = formatDeadLetterError(refreshError, t);
+        setDiscardPreview((prev) =>
+          prev && prev.mutationId === mutationId
+            ? { ...prev, submitting: false, stale: true, errorMessage: msg }
+            : prev,
+        );
+        showToast({ message: msg, tone: "error" });
+        return true;
+      }
+    }
+    if (!latestPreview) {
+      setDiscardPreview(null);
+      await load();
+      return true;
+    }
+    setDiscardPreview({
+      mutationId,
+      preview: latestPreview,
+      dependentAction: latestPreview.isAtomicGroup ? "drop" : preferredAction,
+      stale: true,
+      submitting: false,
+      errorMessage: null,
+    });
+    return true;
+  };
+
+  const requestDiscard = async (id: string): Promise<void> => {
     markBusy(id);
     try {
-      const removed = await discardMobileDeadLetterMutation(id);
+      const preview = await previewMobileDeadLetterDiscard(id);
+      if (!preview) {
+        await load();
+        return;
+      }
+      if (preview.hasDependents) {
+        setDiscardPreview({
+          mutationId: id,
+          preview,
+          dependentAction: "drop",
+          stale: false,
+          submitting: false,
+          errorMessage: null,
+        });
+        return;
+      }
+      const removed = await discardMobileDeadLetterMutation(id, {
+        dependentAction: "drop",
+        expectedAffectedIds: preview.affectedMutationIds,
+      });
       await load();
       if (removed) showToast({ message: t("mobile.offline.discardedToast"), tone: "success" });
     } catch (error) {
+      if (await handleStaleDiscardError(id, "drop", error)) return;
       showToast({ message: formatDeadLetterError(error, t), tone: "error" });
     } finally {
       clearBusy(id);
     }
   };
 
-  return { items, busyIds, retry, copyMarkdown, discard };
+  const setDiscardDependentAction = useCallback((action: DiscardDependentAction): void => {
+    setDiscardPreview((prev) => {
+      if (!prev || prev.preview.isAtomicGroup) return prev;
+      return { ...prev, dependentAction: action };
+    });
+  }, []);
+
+  const closeDiscardPreview = useCallback((): void => {
+    setDiscardPreview((prev) => (prev?.submitting ? prev : null));
+  }, []);
+
+  const confirmDiscard = async (): Promise<void> => {
+    if (!discardPreview || discardPreview.submitting) return;
+    const { mutationId, preview, dependentAction } = discardPreview;
+    const effectiveAction: DiscardDependentAction = preview.isAtomicGroup
+      ? "drop"
+      : dependentAction;
+    markBusy(mutationId);
+    setDiscardPreview((prev) =>
+      prev ? { ...prev, submitting: true, errorMessage: null } : null,
+    );
+    try {
+      const removed = await discardMobileDeadLetterMutation(mutationId, {
+        dependentAction: effectiveAction,
+        expectedAffectedIds: preview.affectedMutationIds,
+      });
+      setDiscardPreview(null);
+      await load();
+      if (removed) showToast({ message: t("mobile.offline.discardedToast"), tone: "success" });
+    } catch (error) {
+      if (await handleStaleDiscardError(mutationId, effectiveAction, error)) return;
+      const msg = formatDeadLetterError(error, t);
+      setDiscardPreview((prev) =>
+        prev ? { ...prev, submitting: false, errorMessage: msg } : null,
+      );
+      showToast({ message: msg, tone: "error" });
+    } finally {
+      clearBusy(mutationId);
+    }
+  };
+
+  return {
+    items,
+    busyIds,
+    discardPreview,
+    retry,
+    copyMarkdown,
+    requestDiscard,
+    setDiscardDependentAction,
+    closeDiscardPreview,
+    confirmDiscard,
+  };
 }

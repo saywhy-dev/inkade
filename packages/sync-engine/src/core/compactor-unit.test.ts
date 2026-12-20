@@ -57,16 +57,17 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     const sequence = (notes: string[]) => enqueueGroupWithCompaction(store, {
       ...input, atomicity: "outline_sequence", ops: [page(notes)],
     });
-    const prefix = "界\n".repeat(80_000);
-    const [probe] = await sequence([prefix, "z"]);
+    const chunk = "界\n".repeat(75_000);
+    const prefixes = Array.from({ length: 8 }, () => chunk);
+    const [probe] = await sequence([...prefixes, "z"]);
     if (!probe) throw new Error("Missing probe");
     const size = evaluatePushUnitFeasibility([probe]);
     if (!size.ok) throw new Error(size.message);
     const tail = "z".repeat(SYNC_JSON_BODY_MAX_BYTES - size.wireBytes + 1);
-    const exact = await sequence([prefix, tail]);
+    const exact = await sequence([...prefixes, tail]);
     expect(exact).toHaveLength(1);
     expect(evaluatePushUnitFeasibility(exact)).toEqual({ ok: true, wireBytes: SYNC_JSON_BODY_MAX_BYTES });
-    const split = await sequence([prefix, tail + "z"]);
+    const split = await sequence([...prefixes, tail + "z"]);
     expect(split).toHaveLength(2);
     if (!split[0]) throw new Error("Missing first page");
     expect(split[1]?.dependsOn).toEqual([split[0].mutationId]);
@@ -79,7 +80,7 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     const failure = (promise: Promise<unknown>) => promise.then(() => null, (err: unknown) => err);
     expect(await failure(sequence(["prefix", "界".repeat(1_100_000)]))).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
     expect(await failure(enqueueGroupWithCompaction(store, {
-      ...input, ops: [page([prefix, tail + "z"])], groupId: "atomic",
+      ...input, ops: [page([...prefixes, tail + "z"])], groupId: "atomic",
     }))).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
     for (const values of [
       { ops: [page(["a"])], groupId: "not_independent" },

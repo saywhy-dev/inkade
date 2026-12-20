@@ -101,6 +101,10 @@ class ActivitySurface {
     return false;
   }
 
+  get hasCommittedRoute(): boolean {
+    return Boolean(this.active && screen);
+  }
+
   get returnRoute(): string {
     return MOBILE_TAB_ROUTES[this.active && screen ? screen.tab : "daily"];
   }

@@ -1,4 +1,4 @@
-import type { InkadeEvent, WorkspaceId } from "@inkade/core";
+import { ignoreExpectedError, type InkadeEvent, type WorkspaceId } from "@inkade/core";
 import { createParser, type EventSourceParser } from "eventsource-parser";
 import { InkadeApiError } from "./errors.ts";
 import {
@@ -20,6 +20,10 @@ export interface InkadeSseConfig {
   readonly maxRetryDelayMs?: number | undefined;
   /** Consecutive `401` responses tolerated before the stream is treated as fatally unauthorized. */
   readonly maxAuthRetryAttempts?: number | undefined;
+  /** Maximum time (ms) to wait for SSE response headers before aborting and reconnecting. */
+  readonly connectTimeoutMs?: number | undefined;
+  /** Maximum time (ms) between consecutive non-empty stream chunks after opening before cancelling and reconnecting. */
+  readonly idleTimeoutMs?: number | undefined;
 }
 
 export interface InkadeSseHandlers {
@@ -179,11 +183,95 @@ async function handleNonOkSseResponse(
   throw apiErr;
 }
 
+function normalizeTimeoutMs(value: number | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function createSseTimeoutError(kind: "connect" | "idle", timeoutMs: number): Error {
+  const err = new Error(
+    kind === "connect"
+      ? `SSE connect timed out after ${timeoutMs}ms`
+      : `SSE stream idle timed out after ${timeoutMs}ms`,
+  );
+  err.name = "TimeoutError";
+  return err;
+}
+
+function cancelStreamBodyQuietly(
+  target: { cancel(reason?: unknown): Promise<unknown> } | null | undefined,
+  reason: unknown,
+): void {
+  if (!target) return;
+  void target.cancel(reason).then(undefined, (err: unknown) => {
+    ignoreExpectedError(err, "stream_closed");
+  });
+}
+
+function raceWithTimeout<T>(
+  operation: Promise<T>,
+  timeoutMs: number | null,
+  abortSignal: AbortSignal,
+  onTimeout: () => Error,
+  onLateResolve?: (value: T) => void,
+): Promise<T> {
+  if (timeoutMs === null) return operation;
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const clearTimer = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      abortSignal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimer();
+      reject(abortSignal.reason instanceof Error ? abortSignal.reason : new Error("SSE aborted"));
+    };
+    if (abortSignal.aborted) {
+      onAbort();
+      return;
+    }
+    abortSignal.addEventListener("abort", onAbort, { once: true });
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      clearTimer();
+      reject(onTimeout());
+    }, timeoutMs);
+    operation.then(
+      (value) => {
+        if (settled) {
+          onLateResolve?.(value);
+          return;
+        }
+        settled = true;
+        clearTimer();
+        resolve(value);
+      },
+      (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimer();
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+}
+
 async function consumeSseBodyStream(
   response: Response,
   parser: EventSourceParser,
   state: SseLoopState,
   handlers: InkadeSseHandlers,
+  options: {
+    readonly idleTimeoutMs: number | null;
+    readonly requestController: AbortController;
+    readonly onTimeout: (err: Error) => void;
+  },
 ): Promise<void> {
   if (!response.body) {
     throw new Error("SSE response body is empty");
@@ -191,16 +279,43 @@ async function consumeSseBodyStream(
 
   state.retryAfterMs = null;
   handlers.onOpen?.();
+  if (state.closed) {
+    cancelStreamBodyQuietly(response.body, "sse_unsubscribed");
+    return;
+  }
 
   const reader = response.body.getReader();
   state.activeReader = reader;
   const decoder = new TextDecoder();
+  let timedOut = false;
+  let idleDeadline =
+    options.idleTimeoutMs !== null ? Date.now() + options.idleTimeoutMs : Number.POSITIVE_INFINITY;
 
   try {
     while (!state.closed) {
-      const { done, value } = await reader.read();
+      const remainingMs =
+        options.idleTimeoutMs !== null ? Math.max(0, idleDeadline - Date.now()) : null;
+      const { done, value } = await raceWithTimeout(
+        reader.read(),
+        remainingMs,
+        options.requestController.signal,
+        () => {
+          timedOut = true;
+          const err = createSseTimeoutError("idle", options.idleTimeoutMs ?? 0);
+          options.onTimeout(err);
+          if (state.activeReader === reader) {
+            state.activeReader = null;
+          }
+          cancelStreamBodyQuietly(reader, err);
+          options.requestController.abort(err);
+          return err;
+        },
+      );
       if (done) break;
       if (!value || value.byteLength === 0) continue;
+      if (options.idleTimeoutMs !== null) {
+        idleDeadline = Date.now() + options.idleTimeoutMs;
+      }
       // Backoff counters may only be cleared once the stream proves healthy (first real bytes). A
       // `200 OK` + immediate EOF (buffering proxy, graceful restart) must keep escalating instead of
       // resetting to `initialRetryDelayMs` forever (measured: a pinned 500ms hot reconnect loop).
@@ -209,14 +324,20 @@ async function consumeSseBodyStream(
       parser.feed(decoder.decode(value, { stream: true }));
     }
     const tail = decoder.decode();
-    if (tail) {
+    if (tail && !state.closed) {
       parser.feed(tail);
     }
   } finally {
     if (state.activeReader === reader) {
       state.activeReader = null;
     }
-    reader.releaseLock();
+    if (!timedOut) {
+      try {
+        reader.releaseLock();
+      } catch (err) {
+        ignoreExpectedError(err, "stream_closed");
+      }
+    }
   }
 }
 
@@ -249,6 +370,8 @@ export function subscribeInkadeEvents(
   const initialDelay = config.initialRetryDelayMs ?? 500;
   const maxDelay = config.maxRetryDelayMs ?? 15_000;
   const maxAuthRetryAttempts = Math.max(0, config.maxAuthRetryAttempts ?? 3);
+  const connectTimeoutMs = normalizeTimeoutMs(config.connectTimeoutMs);
+  const idleTimeoutMs = normalizeTimeoutMs(config.idleTimeoutMs);
 
   const state: SseLoopState = {
     closed: false,
@@ -269,16 +392,30 @@ export function subscribeInkadeEvents(
       parser.reset();
       const requestController = new AbortController();
       state.activeController = requestController;
-      const onLoopAbort = () => requestController.abort();
+      let timeoutError: Error | null = null;
+      const onLoopAbort = () => requestController.abort(loopController.signal.reason);
       loopController.signal.addEventListener("abort", onLoopAbort, { once: true });
 
       try {
-        const response = await fetchFn(`${baseUrl}/api/v1/events`, {
-          method: "GET",
-          headers: buildSseRequestHeaders(config, state.lastEventId),
-          signal: requestController.signal,
-          ...(config.credentials !== undefined ? { credentials: config.credentials } : {}),
-        });
+        const response = await raceWithTimeout(
+          fetchFn(`${baseUrl}/api/v1/events`, {
+            method: "GET",
+            headers: buildSseRequestHeaders(config, state.lastEventId),
+            signal: requestController.signal,
+            ...(config.credentials !== undefined ? { credentials: config.credentials } : {}),
+          }),
+          connectTimeoutMs,
+          loopController.signal,
+          () => {
+            const err = createSseTimeoutError("connect", connectTimeoutMs ?? 0);
+            timeoutError = err;
+            requestController.abort(err);
+            return err;
+          },
+          (lateResponse) => {
+            cancelStreamBodyQuietly(lateResponse.body, "sse_connect_timeout");
+          },
+        );
         if (!response.ok) {
           const fatal = await handleNonOkSseResponse(
             response,
@@ -289,11 +426,21 @@ export function subscribeInkadeEvents(
           );
           if (fatal) break;
         } else {
-          await consumeSseBodyStream(response, parser, state, handlers);
+          await consumeSseBodyStream(response, parser, state, handlers, {
+            idleTimeoutMs,
+            requestController,
+            onTimeout: (err) => {
+              timeoutError = err;
+            },
+          });
         }
       } catch (error) {
-        if (!state.closed && !requestController.signal.aborted) {
-          handlers.onError?.(error);
+        if (!state.closed) {
+          if (timeoutError !== null) {
+            handlers.onError?.(timeoutError);
+          } else if (!requestController.signal.aborted) {
+            handlers.onError?.(error);
+          }
         }
       } finally {
         loopController.signal.removeEventListener("abort", onLoopAbort);

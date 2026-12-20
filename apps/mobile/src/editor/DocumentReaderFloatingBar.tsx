@@ -231,7 +231,12 @@ export function DocumentReaderFloatingBar({
         testID="doc-reader-dock-wrap"
         style={[
           styles.floatingDockWrap,
-          { backgroundColor: surfaceBg, paddingBottom: Math.max(insets.bottom, 10) + 6 },
+          {
+            backgroundColor: surfaceBg,
+            paddingLeft: Math.max(insets.left, 14),
+            paddingRight: Math.max(insets.right, 14),
+            paddingBottom: Math.max(insets.bottom, 10) + 6,
+          },
         ]}
       >
         <ReaderFloatingBarButtons
@@ -254,7 +259,7 @@ const styles = StyleSheet.create({
   progressTrack: { width: "100%", height: 1.5, overflow: "hidden" },
   progressFill: { height: 1.5 },
   bottomEdgeMaskWrap: { width: "100%" },
-  floatingDockWrap: { width: "100%", paddingTop: 4, paddingHorizontal: 14, alignItems: "center" },
+  floatingDockWrap: { width: "100%", paddingTop: 4, alignItems: "center" },
   floatingDockCapsule: {
     width: "100%",
     maxWidth: 460,
@@ -266,6 +271,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   dockBtn: {
+    minWidth: 44,
     minHeight: 46,
     paddingHorizontal: 6,
     flexDirection: "row",

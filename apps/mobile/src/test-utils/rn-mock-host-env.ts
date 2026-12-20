@@ -23,8 +23,29 @@ export interface MockKeyboardEventPayload {
   };
 }
 
+export interface MockSafeAreaInsets {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+}
+
 /** Safe-area insets reported by the mocked `useSafeAreaInsets` on every mounted screen. */
-export const MOCK_SAFE_AREA_INSETS = { top: 44, bottom: 34, left: 0, right: 0 } as const;
+export const MOCK_SAFE_AREA_INSETS: MockSafeAreaInsets = { top: 44, bottom: 34, left: 0, right: 0 };
+
+let currentSafeAreaInsets: MockSafeAreaInsets = MOCK_SAFE_AREA_INSETS;
+
+export function setMockSafeAreaInsets(next: MockSafeAreaInsets): void {
+  currentSafeAreaInsets = next;
+}
+
+export function getMockSafeAreaInsets(): MockSafeAreaInsets {
+  return currentSafeAreaInsets;
+}
+
+export function resetMockSafeAreaInsets(): void {
+  currentSafeAreaInsets = MOCK_SAFE_AREA_INSETS;
+}
 
 const DEFAULT_PATHNAME = "/(tabs)/daily";
 const DEFAULT_SEGMENTS: readonly string[] = ["(tabs)", "daily"];

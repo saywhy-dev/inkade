@@ -1,0 +1,295 @@
+import "../../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import { asDocumentId } from "@inkade/core";
+import {
+  SyncEngineOperationError,
+  type DeadLetterRecord,
+  type DiscardDeadLetterOptions,
+  type DiscardMutationPreview,
+} from "@inkade/sync-engine";
+import { act } from "react";
+import type { OfflineSyncControlProps } from "../../../features/sync/index.ts";
+import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
+import { createTestInkadeClient, WEB_TEST_ISO } from "../../../test-utils/factories.ts";
+import { renderWithApp } from "../../../test-utils/render-with-app.tsx";
+import { SyncDeadLettersCard } from "./SyncDiagnosticsAndDeadLetters.tsx";
+
+const DOC_A = asDocumentId("doc_dl_web_a");
+const DOC_B = asDocumentId("doc_dl_web_b");
+
+const DEAD_LETTER: DeadLetterRecord = {
+  mutationId: "dl_web_1",
+  clientId: "cli_web",
+  clientSeq: 1,
+  partitionKey: `doc:${DOC_A}`,
+  dependsOn: [],
+  op: {
+    op: "object.patch",
+    entityType: "document",
+    entityId: DOC_A,
+    patch: { title: "Web DL" },
+  },
+  errorCode: "VALIDATION_ERROR",
+  errorMessage: "Rejected",
+  failedAt: WEB_TEST_ISO,
+  retryable: false,
+};
+
+function makePreview(overrides: Partial<DiscardMutationPreview> = {}): DiscardMutationPreview {
+  return {
+    kind: "dead_letter",
+    targetMutationId: "dl_web_1",
+    groupId: null,
+    isAtomicGroup: false,
+    hasDependents: false,
+    affectedMutationIds: ["dl_web_1"],
+    totalCount: 1,
+    sameGroupCount: 0,
+    transitiveDependentCount: 0,
+    entitySummaries: [
+      {
+        mutationId: "dl_web_1",
+        entityType: "document",
+        entityId: DOC_A,
+        op: "object.patch",
+        relation: "target",
+        status: "dead_letter",
+        groupId: null,
+      },
+    ],
+    allowedDependentActions: ["drop"],
+    ...overrides,
+  };
+}
+
+async function waitForDom(predicate: () => boolean, timeoutMs = 1500): Promise<void> {
+  const start = Date.now();
+  while (!predicate()) {
+    if (Date.now() - start >= timeoutMs) throw new Error("Timed out waiting for DOM condition");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+  }
+}
+
+async function clickEl(el: Element): Promise<void> {
+  await act(async () => {
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+  });
+}
+
+let harness: WebDomHarness | null = null;
+afterEach(() => {
+  harness?.cleanup();
+  harness = null;
+});
+
+function createMockClient() {
+  return createTestInkadeClient(() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    ),
+  );
+}
+
+describe("Web SyncDeadLettersCard discard preview & confirmation", () => {
+  test("isolated dead letter previews and confirms with expectedAffectedIds", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const calls: Array<{ id: string; options?: DiscardDeadLetterOptions | undefined }> = [];
+    const syncProps: OfflineSyncControlProps = {
+      deadLetters: [DEAD_LETTER],
+      onPreviewDiscardDeadLetter: () => Promise.resolve(makePreview()),
+      onDiscardDeadLetter: (id, options) => {
+        calls.push({ id, options });
+      },
+    };
+    const app = await renderWithApp(
+      <SyncDeadLettersCard deadLetters={[DEAD_LETTER]} syncProps={syncProps} />,
+      { client: createMockClient(), container: harness.container },
+    );
+    try {
+      const discardBtn = Array.from(harness.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Discard"),
+      );
+      expect(discardBtn).toBeDefined();
+      await clickEl(discardBtn!);
+      await waitForDom(() =>
+        Boolean(harness!.document.querySelector('[data-testid="sync-dead-letter-discard-confirm"]')),
+      );
+      const dialog = harness.document.querySelector('[data-testid="sync-dead-letter-discard-confirm"]')!;
+      const confirmBtn = Array.from(dialog.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Discard"),
+      );
+      expect(confirmBtn).toBeDefined();
+      await clickEl(confirmBtn!);
+      await waitForDom(() => calls.length === 1);
+      expect(calls[0]).toEqual({
+        id: "dl_web_1",
+        options: { dependentAction: "drop", expectedAffectedIds: ["dl_web_1"] },
+      });
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  test("atomic group shows exact counts, allows drop only, and refreshes preview on DISCARD_PREVIEW_STALE", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const initialPreview = makePreview({
+      groupId: "grp_atom",
+      isAtomicGroup: true,
+      hasDependents: true,
+      affectedMutationIds: ["dl_web_1", "m_sib_1"],
+      totalCount: 2,
+      sameGroupCount: 1,
+      transitiveDependentCount: 0,
+      allowedDependentActions: ["drop"],
+    });
+    const staleUpdatedPreview = makePreview({
+      groupId: "grp_atom",
+      isAtomicGroup: true,
+      hasDependents: true,
+      affectedMutationIds: ["dl_web_1", "m_sib_1", "m_trans_2"],
+      totalCount: 3,
+      sameGroupCount: 1,
+      transitiveDependentCount: 1,
+      allowedDependentActions: ["drop"],
+    });
+    const calls: Array<{ id: string; options?: DiscardDeadLetterOptions | undefined }> = [];
+    let attempt = 0;
+
+    const syncProps: OfflineSyncControlProps = {
+      deadLetters: [DEAD_LETTER],
+      onPreviewDiscardDeadLetter: () => Promise.resolve(initialPreview),
+      onDiscardDeadLetter: (id, options) => {
+        attempt += 1;
+        calls.push({ id, options });
+        if (attempt === 1) {
+          return Promise.reject(
+            new SyncEngineOperationError("DISCARD_PREVIEW_STALE", "Preview changed", {
+              latestPreview: staleUpdatedPreview,
+            }),
+          );
+        }
+        return Promise.resolve();
+      },
+    };
+    const app = await renderWithApp(
+      <SyncDeadLettersCard deadLetters={[DEAD_LETTER]} syncProps={syncProps} />,
+      { client: createMockClient(), container: harness.container },
+    );
+    try {
+      const discardBtn = Array.from(harness.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Discard"),
+      );
+      await clickEl(discardBtn!);
+      await waitForDom(() =>
+        Boolean(harness!.document.querySelector('[data-testid="sync-dead-letter-discard-confirm"]')),
+      );
+      const dialog = harness.document.querySelector('[data-testid="sync-dead-letter-discard-confirm"]')!;
+      expect(dialog.textContent).toContain("2");
+      expect(dialog.textContent).toContain("atomic group");
+      expect(dialog.querySelector('[data-testid="dead-letter-action-keep-detached"]')).toBeNull();
+
+      const confirmBtn = () =>
+        Array.from(dialog.querySelectorAll("button")).find((btn) =>
+          btn.textContent?.includes("Discard all"),
+        );
+      await clickEl(confirmBtn()!);
+      await waitForDom(() => dialog.textContent?.includes("changed before confirmation") ?? false);
+      expect(dialog.textContent).toContain("3");
+      expect(calls).toHaveLength(1);
+
+      // User explicitly confirms again with updated affected IDs
+      await clickEl(confirmBtn()!);
+      await waitForDom(() => calls.length === 2);
+      expect(calls[1]).toEqual({
+        id: "dl_web_1",
+        options: {
+          dependentAction: "drop",
+          expectedAffectedIds: ["dl_web_1", "m_sib_1", "m_trans_2"],
+        },
+      });
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  test("non-atomic dependent allows selecting keep_detached and passes exact preview IDs", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const preview = makePreview({
+      isAtomicGroup: false,
+      hasDependents: true,
+      affectedMutationIds: ["dl_web_1", "m_child_1"],
+      totalCount: 2,
+      sameGroupCount: 0,
+      transitiveDependentCount: 1,
+      allowedDependentActions: ["drop", "keep_detached"],
+      entitySummaries: [
+        {
+          mutationId: "dl_web_1",
+          entityType: "document",
+          entityId: DOC_A,
+          op: "object.patch",
+          relation: "target",
+          status: "dead_letter",
+          groupId: null,
+        },
+        {
+          mutationId: "m_child_1",
+          entityType: "document",
+          entityId: DOC_B,
+          op: "object.patch",
+          relation: "transitive_dependent",
+          status: "blocked_by_dependency",
+          groupId: null,
+        },
+      ],
+    });
+    const calls: Array<{ id: string; options?: DiscardDeadLetterOptions | undefined }> = [];
+    const syncProps: OfflineSyncControlProps = {
+      deadLetters: [DEAD_LETTER],
+      onPreviewDiscardDeadLetter: () => Promise.resolve(preview),
+      onDiscardDeadLetter: (id, options) => {
+        calls.push({ id, options });
+      },
+    };
+    const app = await renderWithApp(
+      <SyncDeadLettersCard deadLetters={[DEAD_LETTER]} syncProps={syncProps} />,
+      { client: createMockClient(), container: harness.container },
+    );
+    try {
+      const discardBtn = Array.from(harness.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Discard"),
+      );
+      await clickEl(discardBtn!);
+      await waitForDom(() =>
+        Boolean(harness!.document.querySelector('[data-testid="sync-dead-letter-discard-confirm"]')),
+      );
+      const dialog = harness.document.querySelector('[data-testid="sync-dead-letter-discard-confirm"]')!;
+      const detachBtn = dialog.querySelector<HTMLButtonElement>(
+        '[data-testid="dead-letter-action-keep-detached"]',
+      );
+      expect(detachBtn).not.toBeNull();
+      await clickEl(detachBtn!);
+      const confirmBtn = Array.from(dialog.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("detach"),
+      );
+      expect(confirmBtn).toBeDefined();
+      await clickEl(confirmBtn!);
+      await waitForDom(() => calls.length === 1);
+      expect(calls[0]).toEqual({
+        id: "dl_web_1",
+        options: {
+          dependentAction: "keep_detached",
+          expectedAffectedIds: ["dl_web_1", "m_child_1"],
+        },
+      });
+    } finally {
+      await app.unmount();
+    }
+  });
+});

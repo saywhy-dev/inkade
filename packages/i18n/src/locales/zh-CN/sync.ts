@@ -208,6 +208,18 @@ export const zhCNSync = {
     settingsDeadLetterDiscard: "丢弃",
     settingsDeadLetterDiscardConfirmTitle: "丢弃这条死信？",
     settingsDeadLetterDiscardConfirmDesc: "将永久删除这条本地待同步变更，且无法撤销。",
+    settingsDeadLetterDiscardAffectedSummary:
+      "本次操作共影响 {{total}} 条本地待同步变更（同原子组 {{sameGroup}} 条，传递依赖 {{transitive}} 条）。",
+    settingsDeadLetterDiscardAtomicNotice:
+      "该变更属于原子事务组，不能拆分丢弃，只能整组一并丢弃。",
+    settingsDeadLetterDiscardStaleWarning:
+      "确认前受影响的依赖项已发生变化，请重新核对下方最新影响范围后再确认。",
+    settingsDeadLetterDiscardActionLabel: "依赖项处理方式",
+    settingsDeadLetterDiscardActionDrop: "一并丢弃全部受影响项",
+    settingsDeadLetterDiscardActionDetach: "仅丢弃此项并保留依赖项",
+    settingsDeadLetterDiscardConfirmAll: "一并丢弃（{{count}} 条）",
+    settingsDeadLetterDiscardConfirmDetach: "丢弃此项并解绑依赖",
+    settingsDeadLetterDiscardPreviewFailed: "加载丢弃影响预览失败",
     settingsDiagnosticsTitle: "同步诊断日志（最近 50 条）",
     settingsDiagnosticsDesc:
       "记录推送、拉取、分桶校验、变更合并与认证等明文事件，便于直接复制排障。",

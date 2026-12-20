@@ -12,6 +12,7 @@ import {
   type SpaceId,
   type WorkspaceId,
 } from "@inkade/core";
+import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel, ObjectStore } from "@inkade/db";
 import { deriveDocumentTrustTier } from "../../lib/trust.ts";
 import type { Principal } from "../../types.ts";
@@ -147,6 +148,7 @@ export type PlanDocumentCreateWriteDeps = Pick<InkadeDbKernel, "object">;
 export interface PlanDocumentCreateWriteInput {
   readonly spaceId: SpaceId;
   readonly kind: DocumentKind;
+  readonly title?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly contentMarkdown?: string | undefined;
   readonly properties?: Record<string, unknown> | null | undefined;
@@ -274,6 +276,11 @@ export async function planDocumentCreateWrite(
   principal: Principal,
   input: PlanDocumentCreateWriteInput,
 ): Promise<PlannedDocumentWrite> {
+  // Reject caller-supplied oversized titles/bodies before invoking Markdown parsing or DB reads.
+  assertDocumentFinalStateLimits({
+    title: input.title,
+    contentMarkdown: input.contentMarkdown,
+  });
   const effectiveTags = resolveEffectiveDocumentTags(input.tags, input.contentMarkdown);
   const header = await prepareDocumentCreateHeader(deps, principal, input);
   assertCreateScope(principal, input, effectiveTags, header.trustTier);
@@ -288,5 +295,6 @@ export async function planDocumentCreateWrite(
   if (input.enforceTrustTierWrite === true) {
     assertTrustTierAllowedForWrite(principal.scope, "document", header.trustTier);
   }
+  assertDocumentFinalStateLimits({ tags: effectiveTags });
   return header;
 }

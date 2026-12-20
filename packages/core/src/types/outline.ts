@@ -18,6 +18,8 @@ import { entityRefSchema, type EntityRef } from "./common.ts";
  * unbounded value lets one agent-created bullet turn into a multi-MB node.
  */
 export const OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH = 200_000;
+/** Upper bound for a single outline node's inline note Markdown. */
+export const OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH = OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH;
 
 export interface OutlineNode {
   readonly id: OutlineNodeId;
@@ -64,7 +66,7 @@ export type OutlineConcurrentField = (typeof OUTLINE_CONCURRENT_FIELDS)[number];
  */
 export const outlineNodeBaselineFieldsSchema = z.object({
   contentMarkdown: z.string().max(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH).optional(),
-  noteMarkdown: z.string().nullable().optional(),
+  noteMarkdown: z.string().max(OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH).nullable().optional(),
   checked: z.boolean().nullable().optional(),
   collapsed: z.boolean().optional(),
   embeddedEntity: entityRefSchema.nullable().optional(),
@@ -117,7 +119,7 @@ export const createOutlineNodeInputSchema = z.object({
   beforeNodeId: outlineNodeIdSchema.nullable().optional(),
   orderKey: outlineOrderKeySchema.optional(),
   contentMarkdown: z.string().max(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH),
-  noteMarkdown: z.string().optional(),
+  noteMarkdown: z.string().max(OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH).optional(),
   checked: z.boolean().nullable().default(null),
   collapsed: z.boolean().default(false),
   authorType: z.enum(["human", "agent"]).default("human"),
@@ -131,7 +133,7 @@ export type ParsedCreateOutlineNodeInput = z.infer<typeof createOutlineNodeInput
 
 export const updateOutlineNodeInputSchema = z.object({
   contentMarkdown: z.string().max(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH).optional(),
-  noteMarkdown: z.string().optional(),
+  noteMarkdown: z.string().max(OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH).optional(),
   checked: z.boolean().nullable().optional(),
   collapsed: z.boolean().optional(),
   sourceBindingId: threadBindingIdSchema.nullable().optional(),

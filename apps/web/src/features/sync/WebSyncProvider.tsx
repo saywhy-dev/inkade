@@ -753,8 +753,10 @@ export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefine
       onRetryDeadLetter: async (mutationId) => {
         await runtime.engine.retryDeadLetter(mutationId);
       },
-      onDiscardDeadLetter: async (mutationId) => {
-        await runtime.engine.discardDeadLetter(mutationId);
+      onPreviewDiscardDeadLetter: (mutationId) =>
+        runtime.engine.previewDiscardDeadLetter(mutationId),
+      onDiscardDeadLetter: async (mutationId, options) => {
+        await runtime.engine.discardDeadLetter(mutationId, options);
       },
       onRebuildReplicaOnly: webSyncActions.rebuildReplicaOnly,
       onRecheckProtocolCompatibility: async () => {

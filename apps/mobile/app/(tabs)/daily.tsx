@@ -26,7 +26,10 @@ import { DailySevenDayStrip } from "../../src/features/daily/DailySevenDayStrip.
 import { DailyTabScrollContent } from "../../src/features/daily/DailyTabScrollContent.tsx";
 import { useDailyTabState } from "../../src/features/daily/useDailyTabState.ts";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
-import { buildMobileTaskRoutePath } from "../../src/shell/deep-link-mapper.ts";
+import {
+  buildMobileDocumentRoutePath,
+  buildMobileTaskRoutePath,
+} from "../../src/shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
 function useDailyHeaderActions(hapticsEnabled: boolean): readonly MobileHeaderAction[] {
@@ -85,7 +88,10 @@ export default function NativeDailyTabScreen(): React.ReactElement {
     }
   }, [closeQuickAppend, keyboardHeight]);
 
-  const handleOpenDocument = useCallback((documentId: DocumentId) => router.push(`/doc/${documentId}`), [router]);
+  const handleOpenDocument = useCallback(
+    (documentId: DocumentId) => router.push(buildMobileDocumentRoutePath(documentId)),
+    [router],
+  );
   const handleOpenTask = useCallback(
     (taskId: TaskId) => router.push(buildMobileTaskRoutePath(taskId)),
     [router],

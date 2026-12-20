@@ -11,8 +11,10 @@ import { loadCredentials, type MobileAuthMode } from "../storage/credentials.ts"
 import { useAppStore } from "../store/app-store.ts";
 import {
   createMobileHttpTransport,
+  type MobileBridgeAuthError,
   type MobileHttpTransportController,
 } from "./mobile-http-transport.ts";
+import { createMobileSseFetch } from "./mobile-sse-transport.ts";
 
 export const DISCONNECTED_MOBILE_BASE_URL = "http://inkade.disconnected.invalid";
 
@@ -351,6 +353,43 @@ export function getSharedMobileHttpTransport(
   cachedSharedTransportGeneration = boundGeneration;
   let boundIdentity = readConnectedAuthIdentitySnapshot();
   let transportRevoked = false;
+  const handleAuthError = async (authErr: MobileBridgeAuthError): Promise<void> => {
+    clearBearerTokenCache();
+    if (authErr.kind === "token_revoked") {
+      transportRevoked = true;
+      if (cachedSharedTransport === createdTransport) {
+        cachedSharedTransport = null;
+        cachedSharedTransportKey = null;
+        cachedSharedTransportGeneration = null;
+      }
+    }
+    if (useAppStore.getState().connection.status !== "connected") {
+      return;
+    }
+    if (!boundIdentity && lifecycleGenerationProvider() === boundGeneration) {
+      boundIdentity = readConnectedAuthIdentitySnapshot();
+    }
+    const context: MobileAuthCallbackContext = {
+      ...authErr,
+      generation: boundGeneration,
+      identity: boundIdentity,
+    };
+    if (authErr.kind === "token_revoked") {
+      const result = await onTokenRevokedHandler?.(context);
+      if (result === false) {
+        return;
+      }
+    } else {
+      await onSessionExpiredHandler?.(context);
+    }
+    useAppStore.getState().showToast({
+      message:
+        authErr.kind === "token_revoked"
+          ? inkadeT("sync.authRevokedTitle")
+          : inkadeT("sync.authExpiredTitle"),
+      tone: "error",
+    });
+  };
   const createdTransport = createMobileHttpTransport({
     getServerBaseUrl: () => {
       if (explicitBaseUrl && explicitBaseUrl !== DISCONNECTED_MOBILE_BASE_URL) {
@@ -378,19 +417,53 @@ export function getSharedMobileHttpTransport(
     onFetchStatusChange: (status) => {
       useAppStore.getState().setFetchStatus(status);
     },
+    onAuthError: handleAuthError,
+  });
+  cachedSharedTransport = createdTransport;
+  return createdTransport;
+}
+
+/**
+ * Returns a streaming `FetchLike` for foreground Mobile SSE (`/api/v1/events`) sharing the exact
+ * same Keychain Bearer cache, lifecycle generation fence, workspace header, and 401 handler.
+ */
+export function createActiveMobileSseFetch(
+  explicitBaseUrl?: string,
+  explicitAuthMode?: MobileAuthMode,
+  explicitToken?: string | null,
+  explicitWorkspaceId?: string | null,
+): FetchLike {
+  const boundGeneration = lifecycleGenerationProvider();
+  let boundIdentity = readConnectedAuthIdentitySnapshot();
+  let revoked = false;
+  return createMobileSseFetch({
+    getServerBaseUrl: () => {
+      if (explicitBaseUrl && explicitBaseUrl !== DISCONNECTED_MOBILE_BASE_URL) {
+        return explicitBaseUrl;
+      }
+      const latest = useAppStore.getState().connection;
+      return latest.status === "connected" || latest.status === "connecting"
+        ? latest.baseUrl
+        : null;
+    },
+    getAuthToken: () => {
+      if (revoked) return null;
+      return resolveMobileSecureToken(
+        boundGeneration,
+        explicitBaseUrl,
+        explicitAuthMode,
+        explicitToken,
+        explicitWorkspaceId,
+      );
+    },
+    getWorkspaceId: () => resolveActiveMobileWorkspaceId(explicitWorkspaceId),
+    isOnline: () => useAppStore.getState().isOnline,
     onAuthError: async (authErr) => {
       clearBearerTokenCache();
       if (authErr.kind === "token_revoked") {
-        transportRevoked = true;
-        if (cachedSharedTransport === createdTransport) {
-          cachedSharedTransport = null;
-          cachedSharedTransportKey = null;
-          cachedSharedTransportGeneration = null;
-        }
+        revoked = true;
       }
-      if (useAppStore.getState().connection.status !== "connected") {
-        return;
-      }
+      if (useAppStore.getState().connection.status !== "connected") return;
       if (!boundIdentity && lifecycleGenerationProvider() === boundGeneration) {
         boundIdentity = readConnectedAuthIdentitySnapshot();
       }
@@ -401,9 +474,7 @@ export function getSharedMobileHttpTransport(
       };
       if (authErr.kind === "token_revoked") {
         const result = await onTokenRevokedHandler?.(context);
-        if (result === false) {
-          return;
-        }
+        if (result === false) return;
       } else {
         await onSessionExpiredHandler?.(context);
       }
@@ -416,8 +487,6 @@ export function getSharedMobileHttpTransport(
       });
     },
   });
-  cachedSharedTransport = createdTransport;
-  return createdTransport;
 }
 
 export function createConfiguredInkadeClient(

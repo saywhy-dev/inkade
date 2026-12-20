@@ -292,11 +292,13 @@ export function useCaptureSubmission(
   // The imperative canGoBack() reads Expo's global ref, which may already be detached.
   const canGoBack = useCanGoBack();
   const dismissCapture = useCallback(() => {
-    const fallback = surface?.returnRoute ?? "/(tabs)/daily";
+    const targetFallback =
+      params.target === "inbox" || params.target === "clip" ? "/(tabs)/inbox" : "/(tabs)/daily";
+    const fallback = surface?.hasCommittedRoute ? surface.returnRoute : targetFallback;
     surface?.clear();
     if (canGoBack) router.back();
     else router.replace(fallback);
-  }, [canGoBack, router, surface]);
+  }, [canGoBack, params.target, router, surface]);
   const localInput = !isShareCapture && !queuedVoice && !params.spaceId && !params.target;
   const formState = useCaptureFormState(params, localInput ? surface?.initialInput ?? null : null);
   const autoAttemptedQueueIdsRef = useRef<Set<string>>(new Set());

@@ -235,7 +235,8 @@ export function MobileHeader({
         styles.container,
         {
           paddingTop: topPadding,
-          paddingHorizontal: theme.spacing.screenX,
+          paddingLeft: Math.max(insets.left, theme.spacing.screenX),
+          paddingRight: Math.max(insets.right, theme.spacing.screenX),
           backgroundColor: theme.colors.canvas,
           borderBottomColor: theme.colors.hairline,
           borderBottomWidth: showBorder ? StyleSheet.hairlineWidth : 0,

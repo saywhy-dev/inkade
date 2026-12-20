@@ -28,7 +28,11 @@ import { executeSingleSyncCycle } from "./engine-cycle.ts";
 import {
   discardBlockedMutation as runDiscardBlockedMutation,
   discardDeadLetter as runDiscardDeadLetter,
+  exportDeadLetterPayload as runExportDeadLetterPayload,
+  listBlockedMutationDetails as runListBlockedMutationDetails,
   listBlockedMutations as runListBlockedMutations,
+  previewDiscardBlockedMutation as runPreviewDiscardBlockedMutation,
+  previewDiscardDeadLetter as runPreviewDiscardDeadLetter,
   retryBlockedMutation as runRetryBlockedMutation,
   retryDeadLetter as runRetryDeadLetter,
   rollbackMergeReview as runRollbackMergeReview,
@@ -64,7 +68,11 @@ import {
 } from "./protocol-mismatch-guard.ts";
 import { EngineTimerController } from "./engine-timers.ts";
 import type {
+  BlockedMutationDetail,
+  DeadLetterExportPayload,
+  DiscardBlockedMutationOptions,
   DiscardDeadLetterOptions,
+  DiscardMutationPreview,
   EnqueueDraftContentInput,
   EnqueueMutationGroupWithProjectionInput,
   EnqueueMutationWithProjectionInput,
@@ -677,6 +685,14 @@ export class SyncEngine {
     return runRetryDeadLetter(this.ctx, mutationId);
   }
 
+  previewDiscardDeadLetter(mutationId: string): Promise<DiscardMutationPreview> {
+    return runPreviewDiscardDeadLetter(this.ctx, mutationId);
+  }
+
+  exportDeadLetterPayload(mutationId: string): Promise<DeadLetterExportPayload> {
+    return runExportDeadLetterPayload(this.ctx, mutationId);
+  }
+
   discardDeadLetter(mutationId: string, options?: DiscardDeadLetterOptions): Promise<void> {
     this.assertNotProtocolMismatchBlocked("discardDeadLetter");
     return runDiscardDeadLetter(this.ctx, mutationId, options).then((deleted) => {
@@ -688,14 +704,22 @@ export class SyncEngine {
     return runListBlockedMutations(this.ctx);
   }
 
+  listBlockedMutationDetails(): Promise<BlockedMutationDetail[]> {
+    return runListBlockedMutationDetails(this.ctx);
+  }
+
+  previewDiscardBlockedMutation(mutationId: string): Promise<DiscardMutationPreview> {
+    return runPreviewDiscardBlockedMutation(this.ctx, mutationId);
+  }
+
   retryBlockedMutation(mutationId: string): Promise<void> {
     this.assertNotProtocolMismatchBlocked("retryBlockedMutation");
     return runRetryBlockedMutation(this.ctx, mutationId);
   }
 
-  discardBlockedMutation(mutationId: string): Promise<void> {
+  discardBlockedMutation(mutationId: string, options?: DiscardBlockedMutationOptions): Promise<void> {
     this.assertNotProtocolMismatchBlocked("discardBlockedMutation");
-    return runDiscardBlockedMutation(this.ctx, mutationId).then((deleted) => {
+    return runDiscardBlockedMutation(this.ctx, mutationId, options).then((deleted) => {
       this.recordDiscardedMutations(deleted, "explicit_discard");
     });
   }

@@ -105,9 +105,7 @@ export function MobileTaskDetailScreen({
   });
   const canWrite = task ? writeAccess.canWriteInSpace(task.spaceId) : false;
 
-  const fallbackRoute: `/${string}` = projectId
-    ? `/project/${encodeURIComponent(projectId)}`
-    : "/(tabs)/tasks";
+  const fallbackRoute = projectId ? buildMobileProjectRoutePath(projectId) : "/(tabs)/tasks";
 
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
   const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);

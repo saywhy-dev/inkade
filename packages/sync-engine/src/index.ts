@@ -20,7 +20,16 @@ export * from "./core/memory-replica-store.ts";
 export * from "./core/memory-outbox-store.ts";
 export * from "./core/sdk-transport.ts";
 export type {
+  BlockedMutationDetail,
+  BlockedMutationRecoveryAction,
+  DeadLetterExportPayload,
+  DiscardAffectedEntitySummary,
+  DiscardBlockedMutationOptions,
   DiscardDeadLetterOptions,
+  DiscardDependentAction,
+  DiscardMutationOptions,
+  DiscardMutationPreview,
+  DiscardPreviewDiff,
   EnqueueDraftContentInput,
   EnqueueMutationGroupWithProjectionInput,
   EnqueueMutationWithProjectionInput,
@@ -28,6 +37,7 @@ export type {
   StageOfflineAttachmentInput,
   StageOfflineAttachmentResult,
   SyncEngineOperationErrorCode,
+  SyncEngineOperationErrorDetails,
   SyncEngineOptions,
   SyncLocalProjectionEvent,
   SyncReplicaDeltaEvent,

@@ -31,7 +31,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
     if (!initialSection || initialSection === lastForwardedRef.current) return;
     lastForwardedRef.current = initialSection;
     const route = resolveSettingsRouteFromSection(initialSection);
-    if (route) router.push(route);
+    if (route) router.replace(route);
   }, [router, initialSection]);
 
   if (connectionGate) return connectionGate;

@@ -8,6 +8,7 @@ import {
   type PdfDistillPageInput, type PdfDistillPageResult, type PdfExtractedPage, type SpaceId,
   type UpdatePdfAnnotationInput, type UploadPdfWorkspaceResult,
 } from "@inkade/core";
+import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel } from "@inkade/db";
 import {
   createCommandPipeline,
@@ -202,6 +203,10 @@ export class PdfService {
       input.title?.trim() ||
       cleanFilename.replace(new RegExp(`${extname(cleanFilename).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "").trim() ||
       "PDF Study";
+    assertDocumentFinalStateLimits({
+      title: input.documentId ? undefined : defaultTitle,
+      tags: input.documentId ? undefined : input.tags,
+    });
 
     const execCtx = this.resolveExecCtx(ctx);
 

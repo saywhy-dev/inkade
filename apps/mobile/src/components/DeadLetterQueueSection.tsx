@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { DeadLetterRecord } from "@inkade/sync-engine";
+import type { DeadLetterRecord, DiscardDependentAction } from "@inkade/sync-engine";
 import { CopyIcon } from "@solar-icons/react-native/linear/copy";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
@@ -7,8 +7,9 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { formatDeadLetterItemViewModel } from "../lib/view-models.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import type { DeadLetterDiscardPreviewState } from "../api/useDeadLetterController.ts";
 import { HoldConfirmButton } from "./HoldConfirmButton.tsx";
-import { MobileButton } from "./native/index.ts";
+import { MobileBottomSheet, MobileButton, MobileSegmentedControl } from "./native/index.ts";
 
 export interface DeadLetterQueueSectionProps {
   readonly items: readonly DeadLetterRecord[];
@@ -94,7 +95,130 @@ export function DeadLetterQueueSection({
   );
 }
 
+export interface DeadLetterDiscardPreviewSheetProps {
+  readonly previewState: DeadLetterDiscardPreviewState | null;
+  readonly onSelectAction: (action: DiscardDependentAction) => void;
+  readonly onConfirm: () => void;
+  readonly onClose: () => void;
+}
+
+export function DeadLetterDiscardPreviewSheet({
+  previewState,
+  onSelectAction,
+  onConfirm,
+  onClose,
+}: DeadLetterDiscardPreviewSheetProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  return (
+    <MobileBottomSheet
+      visible={previewState !== null}
+      onClose={onClose}
+      detent="compact"
+      scrollable
+      dismissOnBackdropPress={!previewState?.submitting}
+      title={t("sync.settingsDeadLetterDiscardConfirmTitle")}
+      testID="mobile-dead-letter-discard-sheet"
+      footer={
+        previewState ? (
+          <View style={styles.previewActions}>
+            <MobileButton
+              testID="mobile-dead-letter-discard-confirm-btn"
+              variant="destructive"
+              size="lg"
+              fullWidth
+              loading={previewState.submitting}
+              label={
+                previewState.preview.isAtomicGroup || previewState.dependentAction === "drop"
+                  ? t("sync.settingsDeadLetterDiscardConfirmAll", {
+                      count: previewState.preview.totalCount,
+                    })
+                  : t("sync.settingsDeadLetterDiscardConfirmDetach")
+              }
+              onPress={onConfirm}
+            />
+            <MobileButton
+              variant="secondary"
+              size="md"
+              fullWidth
+              disabled={previewState.submitting}
+              label={t("common.cancel")}
+              onPress={onClose}
+            />
+          </View>
+        ) : null
+      }
+    >
+      {previewState ? (
+        <View style={styles.previewBody}>
+          {previewState.stale ? (
+            <Text
+              testID="mobile-dead-letter-discard-stale"
+              maxFontSizeMultiplier={1.25}
+              style={[styles.previewText, { color: theme.colors.warning }]}
+            >
+              {t("sync.settingsDeadLetterDiscardStaleWarning")}
+            </Text>
+          ) : null}
+          <Text
+            maxFontSizeMultiplier={1.25}
+            style={[styles.previewText, { color: theme.colors.foreground }]}
+          >
+            {t("sync.settingsDeadLetterDiscardAffectedSummary", {
+              total: previewState.preview.totalCount,
+              sameGroup: previewState.preview.sameGroupCount,
+              transitive: previewState.preview.transitiveDependentCount,
+            })}
+          </Text>
+          {previewState.preview.isAtomicGroup ? (
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.previewText, { color: theme.colors.warning }]}
+            >
+              {t("sync.settingsDeadLetterDiscardAtomicNotice")}
+            </Text>
+          ) : (
+            <MobileSegmentedControl
+              testID="mobile-dead-letter-discard-action"
+              accessibilityLabel={t("sync.settingsDeadLetterDiscardActionLabel")}
+              value={previewState.dependentAction}
+              onChange={onSelectAction}
+              options={[
+                { value: "drop", label: t("sync.settingsDeadLetterDiscardActionDrop") },
+                {
+                  value: "keep_detached",
+                  label: t("sync.settingsDeadLetterDiscardActionDetach"),
+                },
+              ]}
+            />
+          )}
+          {previewState.errorMessage ? (
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.previewText, { color: theme.colors.destructive }]}
+            >
+              {previewState.errorMessage}
+            </Text>
+          ) : null}
+        </View>
+      ) : (
+        <View />
+      )}
+    </MobileBottomSheet>
+  );
+}
+
 const styles = StyleSheet.create({
+  previewBody: {
+    gap: 12,
+  },
+  previewActions: {
+    gap: 10,
+  },
+  previewText: {
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
   wrapper: {
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 10,

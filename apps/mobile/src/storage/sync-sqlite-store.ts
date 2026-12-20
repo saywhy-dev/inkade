@@ -91,8 +91,18 @@ const openedDbEntries = new Map<string, MobileSqliteDbEntry>();
 const syncInterrupters = new Map<string, Set<MobileSyncInterrupter>>();
 let registryDbHandle: ExpoSqliteDatabaseLike | null = null;
 let registryExecutorPromise: Promise<SqliteExecutor> | null = null;
+let registryOpTail: Promise<void> = Promise.resolve();
 let nativePathGeneration = 0;
 let nativePathOpTail: Promise<void> = Promise.resolve();
+
+function enqueueRegistryOp<T>(task: () => Promise<T>): Promise<T> {
+  const next = registryOpTail.then(task, task);
+  registryOpTail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
 
 function enqueueNativePathOp<T>(task: () => Promise<T>): Promise<T> {
   const next = nativePathOpTail.then(task, task);
@@ -306,7 +316,7 @@ async function openMobileSyncRegistryExecutor(): Promise<SqliteExecutor | null> 
       registryDbHandle = db;
       const executor = createExpoSqliteExecutor(db);
       try {
-        await executor.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+        await executor.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
       } catch (error) {
         console.warn("[mobile-sync-registry] WAL tuning skipped", error);
       }
@@ -357,20 +367,24 @@ async function recordKnownMobileSyncDb(dbName: string): Promise<void> {
     known.add(dbName);
     writeKnownNamespacesToKv([...known]);
   }
-  const registry = await openMobileSyncRegistryExecutor();
-  if (!registry) return;
-  await registry.run(
-    "INSERT INTO known_sync_namespaces (db_name, updated_at) VALUES (?, ?) ON CONFLICT(db_name) DO UPDATE SET updated_at = excluded.updated_at",
-    [dbName, nowIso],
-  );
+  await enqueueRegistryOp(async () => {
+    const registry = await openMobileSyncRegistryExecutor();
+    if (!registry) return;
+    await registry.run(
+      "INSERT INTO known_sync_namespaces (db_name, updated_at) VALUES (?, ?) ON CONFLICT(db_name) DO UPDATE SET updated_at = excluded.updated_at",
+      [dbName, nowIso],
+    );
+  });
 }
 
 async function removePersistedKnownMobileSyncDb(dbName: string): Promise<void> {
   const remaining = readKnownNamespacesFromKv().filter((entry) => entry !== dbName);
   writeKnownNamespacesToKv(remaining);
-  const registry = await openMobileSyncRegistryExecutor();
-  if (!registry) return;
-  await registry.run("DELETE FROM known_sync_namespaces WHERE db_name = ?", [dbName]);
+  await enqueueRegistryOp(async () => {
+    const registry = await openMobileSyncRegistryExecutor();
+    if (!registry) return;
+    await registry.run("DELETE FROM known_sync_namespaces WHERE db_name = ?", [dbName]);
+  });
 }
 
 async function listPersistedKnownMobileSyncDbs(): Promise<string[]> {
@@ -487,7 +501,7 @@ async function openDefaultMobileSqliteExecutor(
       throw createClosedDbError(dbName);
     }
     try {
-      await managedExecutor.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+      await managedExecutor.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
     } catch (error) {
       console.warn(`[mobile-sync-sqlite] WAL tuning skipped for ${dbName}`, error);
     }
@@ -541,7 +555,6 @@ export async function getSharedMobileSyncStores(
 ): Promise<MobileSharedSyncStores> {
   const resolvedDbName = dbName ?? resolveMobileSyncDbName(namespace);
   const executor = await openDefaultMobileSqliteExecutor(resolvedDbName);
-  await ensureV2ReplicaSchemaCompatibility(executor);
   return createMobileSharedSyncStores(executor, namespace);
 }
 
@@ -550,6 +563,7 @@ export function resetMobileSqliteHandleRegistryForTesting(): void {
   syncInterrupters.clear();
   registryExecutorPromise = null;
   registryDbHandle = null;
+  registryOpTail = Promise.resolve();
   nativePathGeneration = 0;
   nativePathOpTail = Promise.resolve();
 }

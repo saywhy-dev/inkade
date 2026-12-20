@@ -6,8 +6,10 @@ import { createInkadeApp } from "./app.ts";
 import { verifyAttachment } from "./release-probes/attachments.ts";
 import { verifyContentLimit } from "./release-probes/content-limit.ts";
 import { observe } from "./release-probes/helpers.ts";
+import { verifyOutlineLiveness } from "./release-probes/outline-liveness.ts";
 import { verifyStaging, verifyStagingLifecycle } from "./release-probes/staging.ts";
 import { verifyTrash } from "./release-probes/trash.ts";
+import { verifyWriteLimits } from "./release-probes/write-limits.ts";
 
 async function run(dir: string) {
   // A caller-supplied directory must never reopen an existing database or staging area.
@@ -27,8 +29,10 @@ async function run(dir: string) {
         "server-sync-v3-2": await observe(() => verifyContentLimit(owner)),
         "server-sync-v3-3": await observe(() => verifyStaging(owner, baseUrl)),
         R5: await observe(() => verifyStagingLifecycle(owner, baseUrl, instance.services.syncBlobStore, dir)),
+        R2: await observe(() => verifyOutlineLiveness(owner)),
         "web-capture-docs-1": await observe(() => verifyTrash(owner)),
         "server-api-scope-3": await observe(() => verifyAttachment(owner, baseUrl)),
+        R6: await observe(() => verifyWriteLimits(owner, baseUrl)),
       };
       writeFileSync(join(dir, "observations.json"), JSON.stringify(results), { flag: "wx" });
     } finally {
@@ -40,7 +44,7 @@ async function run(dir: string) {
 }
 
 if (import.meta.main) {
-  const timer = setTimeout(() => process.exit(124), 20_000);
+  const timer = setTimeout(() => process.exit(124), 75_000);
   let code = 0;
   try {
     const dir = process.argv[2];

@@ -24,6 +24,7 @@ import { ensureRnModuleMocks, resetMockSqliteDbs } from "../test-utils/rn-module
 
 let discardMobileDeadLetterMutation: typeof import("./client.ts").discardMobileDeadLetterMutation;
 let getActiveMobileSyncStores: typeof import("./client.ts").getActiveMobileSyncStores;
+let previewMobileDeadLetterDiscard: typeof import("./client.ts").previewMobileDeadLetterDiscard;
 let retryMobileDeadLetterMutation: typeof import("./client.ts").retryMobileDeadLetterMutation;
 let disposeMobileSyncSession: typeof import("./mobile-sync-runtime.ts").disposeMobileSyncSession;
 
@@ -138,6 +139,7 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
     const clientMod = await import("./client.ts");
     discardMobileDeadLetterMutation = clientMod.discardMobileDeadLetterMutation;
     getActiveMobileSyncStores = clientMod.getActiveMobileSyncStores;
+    previewMobileDeadLetterDiscard = clientMod.previewMobileDeadLetterDiscard;
     retryMobileDeadLetterMutation = clientMod.retryMobileDeadLetterMutation;
     disposeMobileSyncSession = (await import("./mobile-sync-runtime.ts")).disposeMobileSyncSession;
   });
@@ -162,7 +164,7 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
       expect(retryErr).toBeInstanceOf(Error);
       expect((retryErr as { readonly code?: string }).code).toBe("DEAD_LETTER_ENGINE_UNAVAILABLE");
 
-      const discardErr = await discardMobileDeadLetterMutation("dl_disconnected", () =>
+      const discardErr = await discardMobileDeadLetterMutation("dl_disconnected", undefined, () =>
         Promise.resolve(stores),
       ).catch((err: unknown) => err);
       expect(discardErr).toBeInstanceOf(Error);
@@ -226,6 +228,68 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
     expect(await discardMobileDeadLetterMutation("dl_discard_ok")).toBe(true);
     expect(await stores.outboxStore.listDeadLetters()).toHaveLength(0);
     expect(useAppStore.getState().deadLetterMutationCount).toBe(0);
+  });
+
+  test("previewMobileDeadLetterDiscard and discardMobileDeadLetterMutation enforce dependent confirmation and stale guard", async () => {
+    globalThis.fetch = mockPullFetch;
+
+    useAppStore.getState().setIsOnline(false);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://dl-preview.inkade.test",
+      authMode: "token",
+      token: "tok_dl_prev",
+      whoami: makeWhoami({ serverInstanceId: "srv_dl_prev" }),
+    });
+
+    const stores = await getActiveMobileSyncStores();
+    await stores.outboxStore.putDeadLetter({
+      ...makeDeadLetter("dl_mobile_grp_root"),
+      groupId: "grp_mobile_1",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "m_mobile_grp_sib",
+      clientId: "cli_dl_test",
+      clientSeq: 2,
+      partitionKey: "doc:doc_dl_2",
+      groupId: "grp_mobile_1",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_dl_2"),
+        patch: { title: "Sibling" },
+      },
+      status: "blocked_by_dependency",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    const preview = await previewMobileDeadLetterDiscard("dl_mobile_grp_root");
+    expect(preview).toMatchObject({
+      isAtomicGroup: true,
+      hasDependents: true,
+      totalCount: 2,
+      sameGroupCount: 1,
+      transitiveDependentCount: 0,
+      allowedDependentActions: ["drop"],
+    });
+
+    const unconfirmedErr = await discardMobileDeadLetterMutation("dl_mobile_grp_root").catch(
+      (err: unknown) => err,
+    );
+    expect(unconfirmedErr).toBeInstanceOf(SyncEngineOperationError);
+    expect((unconfirmedErr as SyncEngineOperationError).code).toBe("DISCARD_CONFIRMATION_REQUIRED");
+
+    expect(
+      await discardMobileDeadLetterMutation("dl_mobile_grp_root", {
+        dependentAction: "drop",
+        expectedAffectedIds: preview!.affectedMutationIds,
+      }),
+    ).toBe(true);
+    expect(await stores.outboxStore.listDeadLetters()).toEqual([]);
+    expect(await stores.outboxStore.listMutations()).toEqual([]);
   });
 
   test("blocks dead-letter retry and discard when D5 protocol mismatch guard is active on the shared engine", async () => {

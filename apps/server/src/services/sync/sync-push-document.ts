@@ -1,6 +1,5 @@
 import {
   asOutlineNodeId,
-  assertDocumentContentMarkdownBudget,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
@@ -8,6 +7,10 @@ import {
   type DocumentRecord,
   type Space,
 } from "@inkade/core";
+import {
+  assertDocumentFinalStateLimits,
+  assertOutlineNodeLimits,
+} from "@inkade/core/validators";
 import type { SyncClientIdAliasKey } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -15,8 +18,10 @@ import { syncRenamedDocumentBacklinks } from "../document/backlinks.ts";
 import {
   assertNewInlineTagsAllowed,
   planDocumentCreateWrite,
+  resolveEffectiveDocumentTags,
   validateAndNormalizeDocumentProperties,
 } from "../document/write-validation.ts";
+import { assertMergedOutlineDocumentLimits } from "../outline/types.ts";
 import { assertScope, getAllWorkspaceSpaces, hasScopeAccess } from "../scope-guard.ts";
 import type {
   SyncDocumentOp,
@@ -128,8 +133,11 @@ async function applyDailyRedirectContent(params: {
       canonicalDoc.contentMarkdown.trim().length > 0
         ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
         : incomingContent;
-    assertDocumentContentMarkdownBudget(
-      nextArticleContent,
+    assertDocumentFinalStateLimits(
+      {
+        contentMarkdown: nextArticleContent,
+        tags: resolveEffectiveDocumentTags(effectiveTags, nextArticleContent),
+      },
       "Daily redirect document contentMarkdown",
     );
   }
@@ -143,6 +151,21 @@ async function applyDailyRedirectContent(params: {
       redirectNodeId,
     );
     if (existingNode) return { outlineNodeCreated: false };
+
+    assertOutlineNodeLimits({ contentMarkdown: incomingContent });
+    const existingNodes = await deps.kernel.proseTree.listOutlineNodes(canonicalDoc.id);
+    assertMergedOutlineDocumentLimits(
+      { kind: "outline", tags: effectiveTags },
+      [
+        ...existingNodes
+          .filter((node) => node.deletedAt === null)
+          .map((node) => ({
+            contentMarkdown: node.contentMarkdown,
+            noteMarkdown: node.noteMarkdown,
+          })),
+        { contentMarkdown: incomingContent },
+      ],
+    );
 
     await deps.kernel.proseTree.ensureOutlineBaselineRevision(canonicalDoc);
     await deps.kernel.proseTree.createOutlineNode(
@@ -232,6 +255,30 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
     nextProperties !== undefined ||
     nextArticleContent !== undefined;
   if (hasDocUpdate) {
+    const effectiveTagsForLimit = nextTags ?? canonicalDoc.tags;
+    const effectiveContentForLimit = nextArticleContent ?? canonicalDoc.contentMarkdown;
+    assertDocumentFinalStateLimits(
+      {
+        title: adoptedTitle,
+        ...(nextArticleContent !== undefined ? { contentMarkdown: nextArticleContent } : {}),
+        ...(canonicalDoc.kind !== "outline"
+          ? { tags: resolveEffectiveDocumentTags(effectiveTagsForLimit, effectiveContentForLimit) }
+          : { tags: effectiveTagsForLimit }),
+      },
+      "Daily redirect document contentMarkdown",
+    );
+    if (canonicalDoc.kind === "outline" && nextTags !== undefined && !outlineNodeCreated) {
+      const existingNodes = await deps.kernel.proseTree.listOutlineNodes(canonicalDoc.id);
+      assertMergedOutlineDocumentLimits(
+        { kind: "outline", tags: nextTags },
+        existingNodes
+          .filter((node) => node.deletedAt === null)
+          .map((node) => ({
+            contentMarkdown: node.contentMarkdown,
+            noteMarkdown: node.noteMarkdown,
+          })),
+      );
+    }
     effectiveDoc = await deps.kernel.proseTree.updateDocument(
       workspaceId,
       canonicalDoc.id,
@@ -564,6 +611,25 @@ async function handleDocumentPatchMeta(
   const nextTriage = patch.triagePatch
     ? { ...(doc.triage ?? {}), ...patch.triagePatch }
     : undefined;
+
+  const effectiveMetaTags = resolveEffectiveDocumentTags(nextTags, doc.contentMarkdown);
+  assertDocumentFinalStateLimits({
+    title: patch.title,
+    tags: effectiveMetaTags,
+    triageNoteMarkdown: nextTriage?.noteMarkdown,
+  });
+  if (doc.kind === "outline") {
+    const existingNodes = await deps.kernel.proseTree.listOutlineNodes(doc.id);
+    assertMergedOutlineDocumentLimits(
+      { kind: "outline", tags: effectiveMetaTags },
+      existingNodes
+        .filter((node) => node.deletedAt === null)
+        .map((node) => ({
+          contentMarkdown: node.contentMarkdown,
+          noteMarkdown: node.noteMarkdown,
+        })),
+    );
+  }
 
   const { actorType, actorId } = resolveSyncActorMeta(principal);
   const updated = await deps.kernel.proseTree.updateDocument(

@@ -4,6 +4,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
+import {
+  assessMobileReleaseEvidence,
+  MOBILE_RELEASE_SCENARIO_PROBES,
+  parseMobileReleaseEvidence,
+} from "./verify-mobile-release.ts";
 
 type Stage = "A" | "B";
 type Status = "PASS" | "FAIL" | "BLOCKED";
@@ -141,9 +146,23 @@ const SERVER_PROBES = new Map([
       "quotaIsolated", "concurrentUploadsIsolated", "expiryIsolated", "authorizedBeforeRead", "releaseGenerationBound",
     ],
   }],
+  ["R2", {
+    fixture: "Isolated server + SyncEngine + SDK outline batching 500/501 ops, single-op overflow, atomic group, mid-chunk retry, and independent inbox partition",
+    required: [
+      "outline500And501",
+      "singleOpOverflowClean",
+      "atomicGroupPreserved",
+      "midChunkFailureRecovers",
+      "inboxNotStarved",
+    ],
+  }],
   ["server-api-scope-3", {
     fixture: "Binary round trip and malformed Base64 in attachment, PDF and import paths",
     required: ["attachmentRejected", "attachmentUnchanged", "pdfRejected", "importRejected"],
+  }],
+  ["R6", {
+    fixture: "Merged final-state limits across REST/MCP documents, daily outlines, tasks, imports, and archive bombs",
+    required: ["restAndMcpFinalLimits", "dailyAndTaskNoteLimits", "importFinalLimitsAndZipBomb"],
   }],
 ]);
 
@@ -381,7 +400,7 @@ function runServer() {
   const root = mkdtempSync(join(tmpdir(), "inkade-release-"));
   try {
     const child = spawnSync(process.execPath, ["run", "apps/server/src/verify-release.ts", root], {
-      cwd: REPO_ROOT, encoding: "utf8", timeout: 25_000, killSignal: "SIGKILL",
+      cwd: REPO_ROOT, encoding: "utf8", timeout: 85_000, killSignal: "SIGKILL",
     });
     if (child.status !== 0) {
       const errorLabel = child.error ? child.error.name : `server probe exited ${child.status}`;
@@ -400,21 +419,98 @@ function runServer() {
   }
 }
 
-function execute(plan: ReturnType<typeof readReleasePlan>, before: ReturnType<typeof candidate>) {
+interface LoadedMobileEvidence {
+  readonly rawJson: string | null;
+  readonly parsed: unknown;
+  readonly sha256?: string | undefined;
+  readonly error?: string | undefined;
+}
+
+function loadMobileEvidence(evidencePath: string | undefined): LoadedMobileEvidence | null {
+  if (!evidencePath) return null;
+  try {
+    const rawJson = readFileSync(evidencePath, "utf8");
+    const sha256 = createHash("sha256").update(rawJson).digest("hex");
+    const parsed = parseMobileReleaseEvidence(rawJson);
+    if (!parsed.ok) {
+      return { rawJson, parsed: null, sha256, error: parsed.reason };
+    }
+    return { rawJson, parsed: parsed.value, sha256 };
+  } catch {
+    return { rawJson: null, parsed: null, error: "missing-mobile-evidence-file" };
+  }
+}
+
+function evaluateMobileScenarioRow(
+  row: Scenario,
+  mobileEvidence: LoadedMobileEvidence | null,
+  before: ReturnType<typeof candidate>,
+  stable: boolean,
+) {
+  const mobileProbe = MOBILE_RELEASE_SCENARIO_PROBES.get(row.scenario);
+  if (!mobileProbe) return null;
+  if (!mobileEvidence) {
+    return {
+      ...row,
+      ...mobileProbe,
+      surface: "android-device",
+      status: "BLOCKED" as const,
+      reason: "missing-mobile-device-evidence",
+    };
+  }
+  if (mobileEvidence.error) {
+    return {
+      ...row,
+      ...mobileProbe,
+      surface: "android-device",
+      status: "BLOCKED" as const,
+      reason: mobileEvidence.error,
+    };
+  }
+  const assessed = assessMobileReleaseEvidence(
+    mobileEvidence.parsed,
+    before,
+    row.scenario,
+    stable,
+  );
+  return {
+    ...row,
+    ...mobileProbe,
+    surface: "android-device",
+    status: assessed.status,
+    ...(assessed.reason !== undefined ? { reason: assessed.reason } : {}),
+    ...(assessed.evidence !== undefined ? { evidence: assessed.evidence } : {}),
+  };
+}
+
+function execute(
+  plan: ReturnType<typeof readReleasePlan>,
+  before: ReturnType<typeof candidate>,
+  mobileEvidencePath?: string,
+) {
   const server = runServer();
   const webSelection = plan.cases.some((row) => row.scenario === WEB_SELECTION_SCENARIO)
     ? runWebSelectionProbe()
     : null;
+  const mobileEvidence = loadMobileEvidence(mobileEvidencePath);
   const after = candidate();
   const stable = before.clean && after.clean && before.head === after.head;
   const webJunit = webSelection !== null ? webSelection.rawXml : null;
   const combinedEvidenceSha256 =
-    server.rawJson !== null || webJunit !== null
+    server.rawJson !== null || webJunit !== null || mobileEvidence?.rawJson !== undefined
       ? createHash("sha256")
-          .update(JSON.stringify({ server: server.rawJson, webJunit }))
+          .update(
+            JSON.stringify({
+              server: server.rawJson,
+              webJunit,
+              ...(mobileEvidence?.sha256 !== undefined ? { mobileSha256: mobileEvidence.sha256 } : {}),
+            }),
+          )
           .digest("hex")
       : undefined;
   const cases = plan.cases.map((row) => {
+    const mobileCase = evaluateMobileScenarioRow(row, mobileEvidence, before, stable);
+    if (mobileCase) return mobileCase;
     const probe = SERVER_PROBES.get(row.scenario);
     if (!probe) return { ...row, status: "BLOCKED", reason: "not-implemented" };
     const isWebSelectionRow = row.scenario === WEB_SELECTION_SCENARIO;
@@ -449,6 +545,7 @@ function execute(plan: ReturnType<typeof readReleasePlan>, before: ReturnType<ty
     evidenceSha256: combinedEvidenceSha256,
     ...(server.evidenceSha256 !== undefined ? { serverEvidenceSha256: server.evidenceSha256 } : {}),
     ...(webSelection?.reportSha256 !== undefined ? { webEvidenceSha256: webSelection.reportSha256 } : {}),
+    ...(mobileEvidence?.sha256 !== undefined ? { mobileEvidenceSha256: mobileEvidence.sha256 } : {}),
     cases,
     passed: stable && cases.length > 0 && cases.every((c) => c.status === "PASS"),
   };
@@ -457,6 +554,7 @@ function execute(plan: ReturnType<typeof readReleasePlan>, before: ReturnType<ty
 function main(args: string[]): number {
   const flags = new Set<string>();
   let stage: Stage = "B";
+  let mobileEvidencePath: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (!arg || flags.has(arg)) throw new Error(`Invalid or duplicate argument: ${arg}`);
@@ -465,15 +563,21 @@ function main(args: string[]): number {
       const next = args[++i];
       if (next !== "A" && next !== "B") throw new Error("Expected --stage A or --stage B");
       stage = next;
+    } else if (arg === "--mobile-evidence") {
+      const next = args[++i];
+      if (!next?.trim()) throw new Error("Expected --mobile-evidence <path>");
+      mobileEvidencePath = next.trim();
     } else if (arg !== "--json" && arg !== "--list") throw new Error(`Unknown option: ${arg}`);
   }
+  const envMobileEvidence = process.env.INKADE_RELEASE_MOBILE_EVIDENCE?.trim();
+  const resolvedMobileEvidence = mobileEvidencePath ?? (envMobileEvidence || undefined);
   const before = candidate();
   const plan = readReleasePlan(readFileSync(join(REPO_ROOT, "docs/ARCH-PLAN.md"), "utf8"), stage);
   if (flags.has("--list")) {
     console.log(JSON.stringify({ mode: "list", ...before, ...plan }, null, 2));
     return 0;
   }
-  const report = execute(plan, before);
+  const report = execute(plan, before, resolvedMobileEvidence);
   if (flags.has("--json")) console.log(JSON.stringify(report, null, 2));
   else {
     console.log(`Release ${stage} @ ${report.head} (stable=${report.stable})`);

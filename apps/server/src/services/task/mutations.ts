@@ -20,6 +20,7 @@ import {
   type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import { assertTaskFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { resolveFallbackSpace } from "../../lib/default-space-resolver.ts";
@@ -328,6 +329,19 @@ async function resolveStatusTransition(
   return {};
 }
 
+function parseTaskSchemaOrThrow<T>(
+  result:
+    | { readonly success: true; readonly data: T }
+    | { readonly success: false; readonly error: { readonly issues: readonly { readonly message: string }[] } },
+  fallbackMessage: string,
+): T {
+  if (result.success) return result.data;
+  const firstMessage = result.error.issues[0]?.message;
+  throw new InkadeError("VALIDATION_ERROR", firstMessage || fallbackMessage, {
+    issues: result.error.issues,
+  });
+}
+
 export async function createTaskOp(
   deps: TaskServiceDeps,
   principal: Principal,
@@ -343,7 +357,10 @@ export async function createTaskOp(
     rawInput.spaceId,
     rawInput.projectId,
   );
-  const parsed = createTaskInputSchema.parse({ ...rawInput, spaceId: resolvedSpaceId });
+  const parsed = parseTaskSchemaOrThrow(
+    createTaskInputSchema.safeParse({ ...rawInput, spaceId: resolvedSpaceId }),
+    "Invalid task payload",
+  );
   const { input: createInput, tags: effectiveTags } = resolveQuickSyntaxCreateInput(
     rawInput,
     parsed,
@@ -356,6 +373,11 @@ export async function createTaskOp(
     allSpaces,
   );
   assertTrustTierAllowedForWrite(principal.scope, "task", trustTier);
+  assertTaskFinalStateLimits({
+    title: createInput.title,
+    descriptionMarkdown: createInput.descriptionMarkdown,
+    tags: effectiveTags,
+  });
 
   if (parsed.parentTaskId) {
     const { task: parent } = await loadAuthorizedTask(
@@ -455,7 +477,15 @@ export async function updateTaskOp(
   ctx?: ExecutionContext,
 ): Promise<TaskRecord> {
   assertNonEmptyWritePrincipal(principal, "update task");
-  const parsed = updateTaskInputSchema.parse(rawInput);
+  const parsed = parseTaskSchemaOrThrow(
+    updateTaskInputSchema.safeParse(rawInput),
+    "Invalid task update payload",
+  );
+  assertTaskFinalStateLimits({
+    title: parsed.title,
+    descriptionMarkdown: parsed.descriptionMarkdown,
+    tags: parsed.tags,
+  });
   const { task: existing, allSpaces } = await loadAuthorizedTask(
     deps.kernel,
     principal,

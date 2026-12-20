@@ -5,6 +5,7 @@ import type {
   OutlineNode,
   OutlineNodeId,
 } from "@inkade/core";
+import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import type { WorkspaceOutlineNodeMatch } from "./types.ts";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -20,6 +21,7 @@ import {
 } from "../inline-blob-refs.ts";
 import { resolveCanonicalMirrorSource, syncMirrorClusterOp } from "./mirrors.ts";
 import {
+  assertMergedOutlineDocumentLimits,
   assertOutlineDocScope,
   assertOutlineInlineTagsAllowed,
   assertReadableEmbeddedEntity,
@@ -103,10 +105,29 @@ export async function createNodeOp(
   }
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
+  assertOutlineNodeLimits({
+    contentMarkdown: effectiveInput.contentMarkdown,
+    noteMarkdown: effectiveInput.noteMarkdown,
+  });
   assertOutlineInlineTagsAllowed(principal, "append", doc, allSpaces, [
     effectiveInput.contentMarkdown,
     effectiveInput.noteMarkdown,
   ]);
+  if (doc.kind === "outline") {
+    const existingNodes = await deps.kernel.proseTree.listOutlineNodes(doc.id);
+    assertMergedOutlineDocumentLimits(doc, [
+      ...existingNodes
+        .filter((node) => node.deletedAt === null)
+        .map((node) => ({
+          contentMarkdown: node.contentMarkdown,
+          noteMarkdown: node.noteMarkdown,
+        })),
+      {
+        contentMarkdown: effectiveInput.contentMarkdown,
+        noteMarkdown: effectiveInput.noteMarkdown,
+      },
+    ]);
+  }
   const prepared = await prepareInlineBlobRefs(
     deps.kernel,
     principal,

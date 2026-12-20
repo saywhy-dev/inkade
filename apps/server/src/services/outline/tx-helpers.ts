@@ -118,6 +118,40 @@ export async function syncOutlineSideEffects(
   }
 }
 
+export function collectRolloverOutlineNodes(
+  sourceNodes: readonly OutlineNode[],
+): { readonly unchecked: OutlineNode[]; readonly orderedSources: OutlineNode[] } {
+  const orderedAll = orderOutlineNodesTree(sourceNodes);
+  const activeById = new Map<string, OutlineNode>(orderedAll.map((n) => [n.id, n]));
+  const unchecked = orderedAll.filter(
+    (n) => n.deletedAt === null && n.checked === false && !n.rolledOverToDocId,
+  );
+  if (unchecked.length === 0) {
+    return { unchecked: [], orderedSources: [] };
+  }
+  const included = new Map<string, OutlineNode>();
+  for (const node of unchecked) {
+    included.set(node.id, node);
+    let curParentId = node.parentNodeId;
+    const visited = new Set<string>([node.id]);
+    while (curParentId && !visited.has(curParentId)) {
+      visited.add(curParentId);
+      const ancestor = activeById.get(curParentId);
+      if (
+        !ancestor ||
+        ancestor.deletedAt !== null ||
+        ancestor.checked === true ||
+        Boolean(ancestor.rolledOverToDocId)
+      ) {
+        break;
+      }
+      included.set(ancestor.id, ancestor);
+      curParentId = ancestor.parentNodeId;
+    }
+  }
+  return { unchecked, orderedSources: orderOutlineNodesTree([...included.values()]) };
+}
+
 export async function rolloverUncheckedNodesInTx(
   kernel: OutlineTxKernel,
   workspaceId: WorkspaceId,
@@ -133,43 +167,16 @@ export async function rolloverUncheckedNodesInTx(
     const now = new Date().toISOString();
     const actorType: ActorType = options.actorType ?? "human";
     const actorId = options.actorId ?? null;
-    const sourceNodes = orderOutlineNodesTree(
+    const { unchecked, orderedSources } = collectRolloverOutlineNodes(
       await kernel.proseTree.listOutlineNodes(fromDoc.id),
-    );
-    const activeById = new Map<string, OutlineNode>(sourceNodes.map((n) => [n.id, n]));
-    const unchecked = sourceNodes.filter(
-      (n) => n.deletedAt === null && n.checked === false && !n.rolledOverToDocId,
     );
     if (unchecked.length === 0) {
       return [];
     }
 
-    const included = new Map<string, OutlineNode>();
-    for (const node of unchecked) {
-      included.set(node.id, node);
-      let curParentId = node.parentNodeId;
-      const visited = new Set<string>([node.id]);
-      while (curParentId && !visited.has(curParentId)) {
-        visited.add(curParentId);
-        const ancestor = activeById.get(curParentId);
-        if (
-          !ancestor ||
-          ancestor.deletedAt !== null ||
-          ancestor.checked === true ||
-          Boolean(ancestor.rolledOverToDocId)
-        ) {
-          break;
-        }
-        included.set(ancestor.id, ancestor);
-        curParentId = ancestor.parentNodeId;
-      }
-    }
-
     const currentToDoc =
       (await kernel.proseTree.getDocumentById(workspaceId, toDoc.id)) ?? toDoc;
     await kernel.proseTree.ensureOutlineBaselineRevision(currentToDoc, now);
-
-    const orderedSources = orderOutlineNodesTree([...included.values()]);
     const clonedIdBySourceId = new Map<string, OutlineNodeId>();
     const insertedNodes: OutlineNode[] = [];
 

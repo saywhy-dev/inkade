@@ -3,12 +3,12 @@ import {
   buildScaffoldMarkdown,
   extractPendingBlocks,
   resolveDocumentDisplayTitle,
-  scaffoldDocumentInputSchema,
   type CreateDocumentInput,
   type DocumentRecord,
   type DocumentVisibility,
   type ScaffoldDocumentInput,
 } from "@inkade/core";
+import { scaffoldDocumentInputSchema } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { applyInlineBlobRefs, prepareInlineBlobRefs } from "../inline-blob-refs.ts";
@@ -38,6 +38,7 @@ export async function createDocumentInternalOp(
     {
       spaceId: input.spaceId,
       kind: input.kind,
+      title: input.title,
       tags: input.tags,
       contentMarkdown: input.contentMarkdown,
       properties: input.properties,

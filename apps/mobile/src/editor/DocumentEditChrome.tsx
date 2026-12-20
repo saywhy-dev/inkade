@@ -9,7 +9,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MOBILE_NATIVE_I18N_KEYS,
+  resolveCompactHitSlop,
   resolveMobileHeaderTopPadding,
+  resolveMobileTouchTarget,
   useTopSafeAreaConsumed,
 } from "../components/native/index.ts";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
@@ -100,7 +102,8 @@ export function DocumentEditHeader({
         styles.editHeader,
         {
           paddingTop: topPadding,
-          paddingHorizontal: theme.spacing.screenX,
+          paddingLeft: Math.max(insets.left, theme.spacing.screenX),
+          paddingRight: Math.max(insets.right, theme.spacing.screenX),
           backgroundColor: surfaceBg,
           borderBottomColor: dividerColor,
           borderBottomWidth: StyleSheet.hairlineWidth,
@@ -196,12 +199,14 @@ export function OutlineZoomBreadcrumbStrip({
 }: OutlineZoomBreadcrumbStripProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   if (items.length === 0) return null;
 
   const surfaceBg =
     theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+  const crumbHitSlop = resolveCompactHitSlop(34, resolveMobileTouchTarget(theme), 4);
 
   return (
     <View
@@ -216,7 +221,13 @@ export function OutlineZoomBreadcrumbStrip({
         horizontal
         keyboardShouldPersistTaps="always"
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[styles.breadcrumbScroll, { paddingHorizontal: theme.spacing.screenX }]}
+        contentContainerStyle={[
+          styles.breadcrumbScroll,
+          {
+            paddingLeft: Math.max(insets.left, theme.spacing.screenX),
+            paddingRight: Math.max(insets.right, theme.spacing.screenX),
+          },
+        ]}
       >
         {items.map((item, idx) => {
           const isLast = idx === items.length - 1;
@@ -230,6 +241,7 @@ export function OutlineZoomBreadcrumbStrip({
                 accessibilityRole="button"
                 accessibilityLabel={label}
                 disabled={isLast}
+                hitSlop={crumbHitSlop}
                 onPress={() => {
                   void triggerSelectionHaptic(hapticsEnabled);
                   onSelectCrumb(item, idx);
@@ -274,6 +286,7 @@ const styles = StyleSheet.create({
   },
   editLeadingActions: { flexDirection: "row", alignItems: "center", gap: 2, marginLeft: -6 },
   doneCapsuleBtn: {
+    minWidth: 44,
     minHeight: 38,
     paddingHorizontal: 14,
     alignItems: "center",

@@ -23,9 +23,9 @@ export interface SafeUnzipEntry {
 }
 
 const DEFAULT_MAX_COMPRESSED_BYTES = 64 * 1024 * 1024;
-// DEFLATE tops out near 1032:1, so this ceiling only rejects physically implausible archives;
-// declared per-entry/total byte budgets are what stop a real bomb.
-const DEFAULT_MAX_COMPRESSION_RATIO = 1000;
+// High compression ratios above 64 KiB are classic zip bombs; legitimate compressed prose and
+// structured exports stay well below 100:1 while per-entry/total byte caps bound worst-case memory.
+const DEFAULT_MAX_COMPRESSION_RATIO = 100;
 // Small entries are exempt from the ratio ceiling: an all-blank 40 KB note compresses
 // past ratio 200 legitimately, while bombs are always far larger than this.
 const RATIO_EXEMPT_BYTES = 64 * 1024;
@@ -71,6 +71,7 @@ export function isSafeArchiveEntryPath(rawPath: string): boolean {
  */
 interface UnzipLimits {
   readonly label: string;
+  readonly compressedBytes: number;
   readonly maxEntries: number;
   readonly maxTotalBytes: number;
   readonly maxEntryBytes: number;
@@ -81,6 +82,7 @@ interface UnzipLimits {
 interface ExtractionState {
   entries: SafeUnzipEntry[];
   entryCount: number;
+  declaredTotalBytes: number;
   totalBytes: number;
   entryBytes: number;
   declaredEntryBytes: number;
@@ -125,9 +127,27 @@ function assertArchiveEnvelope(bytes: Uint8Array, maxCompressed: number, label: 
  * Checks the sizes declared in one entry's header before any of its data inflates: per-entry byte
  * budget, physically impossible DEFLATE ratios, and the configured compression-ratio ceiling.
  */
-function assertDeclaredEntryLimits(file: UnzipFile, path: string, limits: UnzipLimits): void {
+function assertDeclaredEntryLimits(
+  file: UnzipFile,
+  path: string,
+  state: ExtractionState,
+  limits: UnzipLimits,
+): void {
   const declaredCompressed = file.size;
   const declaredOriginal = file.originalSize;
+  if (typeof declaredOriginal === "number" && declaredOriginal > 0) {
+    if (declaredOriginal > limits.maxEntryBytes) {
+      throw invalid(
+        `${limits.label} entry "${path}" declares an uncompressed size above the ${limits.maxEntryBytes} byte per-entry limit`,
+      );
+    }
+    state.declaredTotalBytes += declaredOriginal;
+    if (state.declaredTotalBytes > limits.maxTotalBytes) {
+      throw invalid(
+        `${limits.label} declared uncompressed size exceeds ${limits.maxTotalBytes} bytes`,
+      );
+    }
+  }
   if (
     typeof declaredCompressed !== "number" ||
     typeof declaredOriginal !== "number" ||
@@ -135,11 +155,6 @@ function assertDeclaredEntryLimits(file: UnzipFile, path: string, limits: UnzipL
     declaredOriginal <= 0
   ) {
     return;
-  }
-  if (declaredOriginal > limits.maxEntryBytes) {
-    throw invalid(
-      `${limits.label} entry "${path}" declares an uncompressed size above the ${limits.maxEntryBytes} byte per-entry limit`,
-    );
   }
   if (
     declaredCompressed >= IMPOSSIBLE_RATIO_DIVISOR &&
@@ -209,6 +224,14 @@ function createEntryDataHandler(
     if (state.totalBytes > limits.maxTotalBytes) {
       throw invalid(`${limits.label} uncompressed size exceeds ${limits.maxTotalBytes} bytes`);
     }
+    if (
+      state.totalBytes > RATIO_EXEMPT_BYTES &&
+      state.totalBytes > limits.compressedBytes * limits.maxCompressionRatio
+    ) {
+      throw invalid(
+        `${limits.label} aggregate compression ratio exceeds the maximum of ${limits.maxCompressionRatio}`,
+      );
+    }
     state.chunks.push(chunk);
     if (final) finishEntry(state);
   };
@@ -229,7 +252,7 @@ function createEntryHandler(
     }
 
     const path = file.name.trim();
-    assertDeclaredEntryLimits(file, path, limits);
+    assertDeclaredEntryLimits(file, path, state, limits);
 
     state.currentPath = path;
     state.skipEntry = path.endsWith("/");
@@ -268,6 +291,7 @@ export function safeUnzipEntries(
   const maxCompressed = options.maxCompressedBytes ?? DEFAULT_MAX_COMPRESSED_BYTES;
   const limits: UnzipLimits = {
     label,
+    compressedBytes: bytes.byteLength,
     maxEntries: options.maxEntries,
     maxTotalBytes: options.maxTotalBytes,
     maxEntryBytes: options.maxEntryBytes ?? options.maxTotalBytes,
@@ -279,6 +303,7 @@ export function safeUnzipEntries(
   const state: ExtractionState = {
     entries: [],
     entryCount: 0,
+    declaredTotalBytes: 0,
     totalBytes: 0,
     entryBytes: 0,
     declaredEntryBytes: 0,

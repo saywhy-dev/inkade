@@ -4,6 +4,7 @@ import type {
   DocumentId,
   DocumentKind,
   EntityRef,
+  OpenEntityType,
   SpaceId,
   SyncMutationOp,
 } from "@inkade/core";
@@ -18,6 +19,7 @@ import type {
   LocalReplicaStore,
   MutationBatchAtomicity,
   OutboxMutationRecord,
+  OutboxMutationStatus,
   ReplicaSyncMeta,
   RunAtomicWriteTxFn,
   StoredSyncEntity,
@@ -188,8 +190,75 @@ export interface ResolveConflictDuplicateInput {
   readonly kind: DocumentKind;
 }
 
-export interface DiscardDeadLetterOptions {
-  readonly dependentAction?: "drop" | "unblock" | undefined;
+export type DiscardDependentAction = "drop" | "keep_detached";
+
+export interface DiscardAffectedEntitySummary {
+  readonly mutationId: string;
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly op: SyncMutationOp["op"];
+  readonly relation: "target" | "same_group" | "transitive_dependent";
+  readonly status: OutboxMutationStatus | "dead_letter";
+  readonly groupId: string | null;
+}
+
+export interface DiscardMutationPreview {
+  readonly kind: "dead_letter" | "blocked_mutation";
+  readonly targetMutationId: string;
+  readonly groupId: string | null;
+  readonly isAtomicGroup: boolean;
+  readonly hasDependents: boolean;
+  readonly affectedMutationIds: readonly string[];
+  readonly totalCount: number;
+  readonly sameGroupCount: number;
+  readonly transitiveDependentCount: number;
+  readonly entitySummaries: readonly DiscardAffectedEntitySummary[];
+  readonly allowedDependentActions: readonly DiscardDependentAction[];
+}
+
+export interface DiscardPreviewDiff {
+  readonly expectedMutationIds: readonly string[];
+  readonly actualMutationIds: readonly string[];
+  readonly addedMutationIds: readonly string[];
+  readonly removedMutationIds: readonly string[];
+}
+
+export interface DiscardMutationOptions {
+  readonly dependentAction?: DiscardDependentAction | undefined;
+  readonly expectedAffectedIds?: readonly string[] | undefined;
+}
+
+export type DiscardDeadLetterOptions = DiscardMutationOptions;
+export type DiscardBlockedMutationOptions = DiscardMutationOptions;
+
+export interface DeadLetterExportPayload {
+  readonly schemaVersion: 1;
+  readonly exportedAt: string;
+  readonly mutationId: string;
+  readonly groupId: string | null;
+  readonly partitionKey: string;
+  readonly errorCode: string;
+  readonly errorMessage: string;
+  readonly failedAt: string;
+  readonly retryable: boolean;
+  readonly dependsOn: readonly string[];
+  readonly derivedFromMutationId: string | null;
+  readonly op: SyncMutationOp;
+}
+
+export type BlockedMutationRecoveryAction = "retry" | "discard";
+
+export interface BlockedMutationDetail {
+  readonly mutation: OutboxMutationRecord;
+  readonly deadLetterBlockerIds: readonly string[];
+  readonly conflictBlockerIds: readonly string[];
+  readonly canRetryDirectly: boolean;
+  readonly allowedActions: readonly BlockedMutationRecoveryAction[];
+}
+
+export interface SyncEngineOperationErrorDetails {
+  readonly latestPreview?: DiscardMutationPreview | undefined;
+  readonly diff?: DiscardPreviewDiff | undefined;
 }
 
 export interface VerifyReplicaResult {
@@ -208,7 +277,11 @@ export type SyncEngineOperationErrorCode =
   | "REPLICA_STALE"
   | "RATE_LIMITED"
   | "PAYLOAD_TOO_LARGE"
-  | "PROTOCOL_MISMATCH_BLOCKED";
+  | "PROTOCOL_MISMATCH_BLOCKED"
+  | "DISCARD_CONFIRMATION_REQUIRED"
+  | "DISCARD_PREVIEW_STALE"
+  | "ATOMIC_GROUP_CANNOT_DETACH"
+  | "DEPENDENT_MUTATION_IN_FLIGHT";
 
 export interface PendingDraftEntry {
   readonly documentId: DocumentId;

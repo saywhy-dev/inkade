@@ -1,7 +1,12 @@
 import type { DocumentId } from "@inkade/core";
 import type {
   AutoMergeReviewRecord,
+  BlockedMutationDetail,
+  DeadLetterExportPayload,
   DeadLetterRecord,
+  DiscardBlockedMutationOptions,
+  DiscardDeadLetterOptions,
+  DiscardMutationPreview,
   LocalOutboxStore,
   OutboxMutationRecord,
   SyncDiagnosticEntry,
@@ -217,6 +222,80 @@ export function useSyncDeadLetters(): UseSyncDeadLettersResult {
   );
 
   return { deadLetters: items, isLoading, error, refresh };
+}
+
+export interface UseSyncBlockedMutationsResult extends OutboxListHookState {
+  readonly blockedMutations: readonly BlockedMutationDetail[];
+}
+
+/** Reactively loads blocked outbox mutations along with upstream blockers and allowed actions. */
+export function useSyncBlockedMutations(): UseSyncBlockedMutationsResult {
+  const ctx = useContext(SyncEngineContext);
+  const engine = ctx?.engine ?? null;
+  const syncState = useEngineStateSubscription(engine);
+  const outboxStore = ctx?.outboxStore ?? null;
+  const triggerKey = `${syncState?.blockedCount ?? 0}:${syncState?.deadLetterCount ?? 0}:${syncState?.conflictCount ?? 0}:${syncState?.lastSyncAt ?? ""}`;
+
+  const loader = useCallback(
+    async (): Promise<readonly BlockedMutationDetail[]> =>
+      engine ? engine.listBlockedMutationDetails() : [],
+    [engine],
+  );
+
+  const { items, isLoading, error, refresh } = useReactiveOutboxList(
+    engine ? outboxStore : null,
+    loader,
+    triggerKey,
+  );
+
+  return { blockedMutations: items, isLoading, error, refresh };
+}
+
+export interface UseSyncDeadLetterRecoveryResult {
+  readonly available: boolean;
+  readonly previewDiscardDeadLetter: (mutationId: string) => Promise<DiscardMutationPreview>;
+  readonly discardDeadLetter: (
+    mutationId: string,
+    options?: DiscardDeadLetterOptions,
+  ) => Promise<void>;
+  readonly retryDeadLetter: (mutationId: string) => Promise<void>;
+  readonly exportDeadLetterPayload: (mutationId: string) => Promise<DeadLetterExportPayload>;
+  readonly previewDiscardBlockedMutation: (mutationId: string) => Promise<DiscardMutationPreview>;
+  readonly discardBlockedMutation: (
+    mutationId: string,
+    options?: DiscardBlockedMutationOptions,
+  ) => Promise<void>;
+  readonly retryBlockedMutation: (mutationId: string) => Promise<void>;
+}
+
+/** Provides preview-verified dead-letter and blocked-mutation recovery actions bound to the active SyncEngine. */
+export function useSyncDeadLetterRecovery(): UseSyncDeadLetterRecoveryResult {
+  const ctx = useContext(SyncEngineContext);
+  const engine = ctx?.engine ?? null;
+
+  const requireEngine = useCallback(() => {
+    if (!engine) {
+      throw new Error("SyncEngine is unavailable for dead-letter recovery");
+    }
+    return engine;
+  }, [engine]);
+
+  return useMemo<UseSyncDeadLetterRecoveryResult>(
+    () => ({
+      available: engine !== null,
+      previewDiscardDeadLetter: (mutationId) => requireEngine().previewDiscardDeadLetter(mutationId),
+      discardDeadLetter: (mutationId, options) =>
+        requireEngine().discardDeadLetter(mutationId, options),
+      retryDeadLetter: (mutationId) => requireEngine().retryDeadLetter(mutationId),
+      exportDeadLetterPayload: (mutationId) => requireEngine().exportDeadLetterPayload(mutationId),
+      previewDiscardBlockedMutation: (mutationId) =>
+        requireEngine().previewDiscardBlockedMutation(mutationId),
+      discardBlockedMutation: (mutationId, options) =>
+        requireEngine().discardBlockedMutation(mutationId, options),
+      retryBlockedMutation: (mutationId) => requireEngine().retryBlockedMutation(mutationId),
+    }),
+    [engine, requireEngine],
+  );
 }
 
 export interface UseSyncDiagnosticsResult extends OutboxListHookState {

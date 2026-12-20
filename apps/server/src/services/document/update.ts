@@ -8,6 +8,7 @@ import {
   type Space,
   type UpdateDocumentInput,
 } from "@inkade/core";
+import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
@@ -18,6 +19,7 @@ import {
   resolvePrincipalActorKey,
 } from "../scope-guard.ts";
 import { prepareInlineBlobRefs, reconcileInlineBlobRefsInTx } from "../inline-blob-refs.ts";
+import { assertMergedOutlineDocumentLimits } from "../outline/types.ts";
 import { syncRenamedDocumentBacklinks } from "./backlinks.ts";
 import { resolveUpdatedTrustTier } from "./trust-and-props.ts";
 import { publishDocumentChangeAfterCommit, type DocumentServiceDeps } from "./types.ts";
@@ -25,6 +27,7 @@ import {
   assertExplicitTagsAllowed,
   assertNewInlineTagsAllowed,
   normalizeControlledDocumentSourceMeta,
+  resolveEffectiveDocumentTags,
   validateAndNormalizeDocumentProperties,
 } from "./write-validation.ts";
 
@@ -195,6 +198,32 @@ export async function updateDocumentOp(
   }
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
   validateDocumentUpdateScopes(principal, current, input, allSpaces);
+
+  const shouldValidateTags = input.tags !== undefined || input.contentMarkdown !== undefined;
+  const effectiveTags = shouldValidateTags
+    ? resolveEffectiveDocumentTags(
+        input.tags ?? current.tags,
+        input.contentMarkdown ?? current.contentMarkdown,
+      )
+    : undefined;
+  assertDocumentFinalStateLimits({
+    title: input.title,
+    contentMarkdown: input.contentMarkdown,
+    tags: effectiveTags,
+    triageNoteMarkdown: input.triage?.noteMarkdown,
+  });
+  if (shouldValidateTags && current.kind === "outline") {
+    const existingNodes = await deps.kernel.proseTree.listOutlineNodes(current.id);
+    assertMergedOutlineDocumentLimits(
+      { kind: "outline", tags: effectiveTags ?? current.tags },
+      existingNodes
+        .filter((node) => node.deletedAt === null)
+        .map((node) => ({
+          contentMarkdown: node.contentMarkdown,
+          noteMarkdown: node.noteMarkdown,
+        })),
+    );
+  }
 
   const targetSpaceId = input.spaceId ?? current.spaceId;
   const prepared = await prepareInlineBlobRefs(

@@ -1,5 +1,6 @@
 import {
   buildCompactDiffPreview,
+  extractInlineTags,
   InkadeError,
   type DocumentId,
   type DocumentRecord,
@@ -8,6 +9,7 @@ import {
   type OutlineNode,
   type WorkspaceId,
 } from "@inkade/core";
+import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel, ProseTreeStore } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
@@ -208,6 +210,176 @@ export function assertOutlineInlineTagsAllowed(
     trustTier: doc.trustTier,
     requiredAction: action,
   });
+}
+
+export interface OutlineNodeLimitFragment {
+  readonly contentMarkdown: string;
+  readonly noteMarkdown?: string | undefined;
+}
+
+export interface OutlineBatchLimitOp {
+  readonly op: "create" | "update" | "move" | "delete";
+  readonly id?: string | undefined;
+  readonly nodeId?: string | undefined;
+  readonly contentMarkdown?: string | undefined;
+  readonly noteMarkdown?: string | undefined;
+  readonly checked?: boolean | null | undefined;
+  readonly embeddedEntity?: EntityRef | null | undefined;
+  readonly mirrorOfNodeId?: string | null | undefined;
+  readonly rolledOverToDocId?: DocumentId | null | undefined;
+}
+
+function collectDeletedSubtreeIds(
+  activeById: ReadonlyMap<string, Pick<OutlineNode, "id" | "parentNodeId">>,
+  rootId: string,
+): Set<string> {
+  const deleted = new Set<string>([rootId]);
+  const childrenByParent = new Map<string, string[]>();
+  for (const node of activeById.values()) {
+    if (!node.parentNodeId) continue;
+    const list = childrenByParent.get(node.parentNodeId);
+    if (list) list.push(node.id);
+    else childrenByParent.set(node.parentNodeId, [node.id]);
+  }
+  const queue = [rootId];
+  while (queue.length > 0) {
+    const cur = queue.pop();
+    if (!cur) continue;
+    for (const childId of childrenByParent.get(cur) ?? []) {
+      if (deleted.has(childId)) continue;
+      deleted.add(childId);
+      queue.push(childId);
+    }
+  }
+  return deleted;
+}
+
+function hasSubstantiveOutlineUpdate(op: OutlineBatchLimitOp): boolean {
+  return (
+    op.contentMarkdown !== undefined ||
+    op.noteMarkdown !== undefined ||
+    op.checked !== undefined ||
+    op.embeddedEntity !== undefined ||
+    op.mirrorOfNodeId !== undefined ||
+    op.rolledOverToDocId !== undefined
+  );
+}
+
+/**
+ * Projects the post-batch active outline node fragments for merged body/tag limit validation,
+ * shared by REST, MCP (including `documentId`-less batches), and Sync V3 `outline.batch`.
+ */
+export function buildNextOutlineNodesForBatch(
+  existingNodes: readonly OutlineNode[],
+  operations: readonly OutlineBatchLimitOp[],
+  options?: {
+    readonly skipExistingCreateIds?: boolean | undefined;
+    readonly resurrectSubstantiveUpdates?: boolean | undefined;
+  },
+): OutlineNodeLimitFragment[] {
+  const allById = new Map<string, OutlineNode>();
+  const activeById = new Map<
+    string,
+    { id: OutlineNode["id"]; parentNodeId: OutlineNode["parentNodeId"]; contentMarkdown: string; noteMarkdown?: string | undefined }
+  >();
+  for (const node of existingNodes) {
+    allById.set(node.id, node);
+    if (node.deletedAt !== null) continue;
+    activeById.set(node.id, {
+      id: node.id,
+      parentNodeId: node.parentNodeId,
+      contentMarkdown: node.contentMarkdown,
+      noteMarkdown: node.noteMarkdown,
+    });
+  }
+  const createdNodes: OutlineNodeLimitFragment[] = [];
+  for (const op of operations) {
+    if (op.op === "delete" && op.nodeId) {
+      for (const id of collectDeletedSubtreeIds(activeById, op.nodeId)) {
+        activeById.delete(id);
+      }
+      continue;
+    }
+    if (op.op === "create") {
+      if (options?.skipExistingCreateIds && op.id && allById.has(op.id)) {
+        continue;
+      }
+      createdNodes.push({
+        contentMarkdown: op.contentMarkdown ?? "",
+        noteMarkdown: op.noteMarkdown,
+      });
+      continue;
+    }
+    if (op.op === "update" && op.nodeId) {
+      const active = activeById.get(op.nodeId);
+      if (active) {
+        activeById.set(op.nodeId, {
+          ...active,
+          contentMarkdown: op.contentMarkdown ?? active.contentMarkdown,
+          noteMarkdown: op.noteMarkdown ?? active.noteMarkdown,
+        });
+      } else if (options?.resurrectSubstantiveUpdates && hasSubstantiveOutlineUpdate(op)) {
+        const deleted = allById.get(op.nodeId);
+        if (deleted) {
+          activeById.set(op.nodeId, {
+            id: deleted.id,
+            parentNodeId: deleted.parentNodeId,
+            contentMarkdown: op.contentMarkdown ?? deleted.contentMarkdown,
+            noteMarkdown: op.noteMarkdown ?? deleted.noteMarkdown,
+          });
+        }
+      }
+    }
+  }
+  return [
+    ...[...activeById.values()].map((node) => ({
+      contentMarkdown: node.contentMarkdown,
+      noteMarkdown: node.noteMarkdown,
+    })),
+    ...createdNodes,
+  ];
+}
+
+export function assertMergedOutlineDocumentLimits(
+  doc: Pick<DocumentRecord, "kind" | "tags">,
+  nextNodes: readonly OutlineNodeLimitFragment[],
+): void {
+  if (doc.kind !== "outline") return;
+  const fullMarkdown = nextNodes
+    .map((node) => `${node.contentMarkdown}\n${node.noteMarkdown ?? ""}`.trim())
+    .filter((segment) => segment.length > 0)
+    .join("\n");
+  const effectiveTags = [...new Set([...doc.tags, ...extractInlineTags(fullMarkdown)])];
+  assertDocumentFinalStateLimits(
+    { contentMarkdown: fullMarkdown, tags: effectiveTags },
+    "Outline document contentMarkdown",
+  );
+}
+
+export async function assertMirrorSiblingOutlineLimits(
+  kernel: Pick<OutlineServiceKernel, "proseTree">,
+  siblingDoc: Pick<DocumentRecord, "id" | "kind" | "tags">,
+  siblingNodeId: OutlineNode["id"],
+  sourceNode: OutlineNodeLimitFragment,
+): Promise<void> {
+  if (siblingDoc.kind !== "outline") return;
+  const siblingNodes = await kernel.proseTree.listOutlineNodes(siblingDoc.id);
+  assertMergedOutlineDocumentLimits(
+    siblingDoc,
+    siblingNodes
+      .filter((node) => node.deletedAt === null)
+      .map((node) =>
+        node.id === siblingNodeId
+          ? {
+              contentMarkdown: sourceNode.contentMarkdown,
+              noteMarkdown: sourceNode.noteMarkdown,
+            }
+          : {
+              contentMarkdown: node.contentMarkdown,
+              noteMarkdown: node.noteMarkdown,
+            },
+      ),
+  );
 }
 
 export async function captureOutlineRevisionAuditOp(

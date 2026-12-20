@@ -17,7 +17,10 @@ import {
   type OutlineTxActorOptions,
   type OutlineTxKernel,
 } from "./outline/tx-helpers.ts";
-import type { WorkspaceOutlineNodeMatch } from "./outline/types.ts";
+import {
+  assertMirrorSiblingOutlineLimits,
+  type WorkspaceOutlineNodeMatch,
+} from "./outline/types.ts";
 
 export type { OutlineTxActorOptions, OutlineTxKernel };
 export type { WorkspaceOutlineNodeMatch } from "./outline/types.ts";
@@ -159,6 +162,7 @@ export async function syncMirrorClusterForNode(
       if (!allowed) continue;
     }
 
+    await assertMirrorSiblingOutlineLimits(kernel, siblingDoc, sibling.id, changedNode);
     const synced = await kernel.proseTree.updateOutlineNode(
       workspaceId,
       siblingDoc.id,

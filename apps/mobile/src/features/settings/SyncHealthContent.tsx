@@ -23,7 +23,10 @@ import {
 } from "../../api/client.ts";
 import { exportMobileProtocolMismatchEscapeArchive } from "../../api/mobile-session-adapter.ts";
 import { useDeadLetterController } from "../../api/useDeadLetterController.ts";
-import { DeadLetterQueueSection } from "../../components/DeadLetterQueueSection.tsx";
+import {
+  DeadLetterDiscardPreviewSheet,
+  DeadLetterQueueSection,
+} from "../../components/DeadLetterQueueSection.tsx";
 import { HoldConfirmButton } from "../../components/HoldConfirmButton.tsx";
 import {
   ConfirmActionSheet,
@@ -302,7 +305,7 @@ export function SyncHealthContent(): React.ReactElement {
             busyIds={deadLetterController.busyIds}
             items={deadLetterController.items}
             onCopyMarkdown={(item) => void deadLetterController.copyMarkdown(item)}
-            onDiscard={(id) => void deadLetterController.discard(id)}
+            onDiscard={(id) => void deadLetterController.requestDiscard(id)}
             onRetry={(id) => void deadLetterController.retry(id)}
           />
         ) : (
@@ -421,6 +424,12 @@ export function SyncHealthContent(): React.ReactElement {
             setConfirmDiscardOpen(false);
           }
         }}
+      />
+      <DeadLetterDiscardPreviewSheet
+        previewState={deadLetterController.discardPreview}
+        onSelectAction={deadLetterController.setDiscardDependentAction}
+        onConfirm={() => void deadLetterController.confirmDiscard()}
+        onClose={deadLetterController.closeDiscardPreview}
       />
     </View>
   );

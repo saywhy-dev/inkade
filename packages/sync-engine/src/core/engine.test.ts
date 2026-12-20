@@ -2368,9 +2368,14 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     expect((await outbox.getMutation(mBadSpace.mutationId))?.status).toBe("pending");
     expect((await outbox.getMutation(mBlockedDoc.mutationId))?.status).toBe("pending");
 
-    // Re-reject and discard dead letter to drop dependent cleanly
+    // Re-reject and discard dead letter with explicit preview confirmation to drop dependent cleanly
     await engine.syncNow();
-    await engine.discardDeadLetter(mBadSpace.mutationId);
+    const badSpacePreview = await engine.previewDiscardDeadLetter(mBadSpace.mutationId);
+    expect(badSpacePreview.affectedMutationIds).toEqual([mBadSpace.mutationId, mBlockedDoc.mutationId]);
+    await engine.discardDeadLetter(mBadSpace.mutationId, {
+      dependentAction: "drop",
+      expectedAffectedIds: badSpacePreview.affectedMutationIds,
+    });
     expect((await outbox.listDeadLetters()).length).toBe(0);
     expect(await outbox.getMutation(mBlockedDoc.mutationId)).toBeNull();
     await engine.stop();
@@ -3590,12 +3595,16 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         dependsOn: ["dl_doc_opt"], op: { op: "object.upsert", entityType: "space", entityId: spcOpt, payload: { name: "Tmp", slug: "tmp" } },
         status: "blocked_by_dependency", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
       });
-      await engine.discardDeadLetter("dl_doc_opt", { dependentAction: "drop" });
+      const dropPreview = await engine.previewDiscardDeadLetter("dl_doc_opt");
+      await engine.discardDeadLetter("dl_doc_opt", {
+        dependentAction: "drop",
+        expectedAffectedIds: dropPreview.affectedMutationIds,
+      });
       expect(await replica.getEntity("document", docOpt)).toBeNull();
       expect(await replica.getEntity("space", spcOpt)).toBeNull();
       expect(removedSearchIds).toContain(docOpt);
 
-      // Unblock path and discardBlockedMutation (no-op + real delete)
+      // Keep-detached path and discardBlockedMutation (no-op + real delete)
       await outbox.putDeadLetter({
         mutationId: "dl_unblock_root", clientId: "c1", clientSeq: 3, partitionKey: "tsk:u1", dependsOn: [],
         op: { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_u1"), patch: { title: "root" } },
@@ -3606,7 +3615,11 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         op: { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_u2"), patch: { title: "dep" } },
         status: "blocked_by_dependency", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
       });
-      await engine.discardDeadLetter("dl_unblock_root", { dependentAction: "unblock" });
+      const detachPreview = await engine.previewDiscardDeadLetter("dl_unblock_root");
+      await engine.discardDeadLetter("dl_unblock_root", {
+        dependentAction: "keep_detached",
+        expectedAffectedIds: detachPreview.affectedMutationIds,
+      });
       expect((await outbox.getMutation("blk_dep_1"))?.status).toBe("pending");
 
       await outbox.enqueue({

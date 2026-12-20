@@ -1,5 +1,4 @@
 import {
-  assertDocumentContentMarkdownBudget,
   createNormalizedTextIndex,
   InkadeError,
   matchHighlightAnchorContextualWithIndex,
@@ -10,10 +9,14 @@ import {
   type SyncMutationOp,
   type WorkspaceId,
 } from "@inkade/core";
+import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel } from "@inkade/db";
 import { deriveDocumentTrustTier, pickLeastTrustedTier } from "../../lib/trust.ts";
 import type { Principal } from "../../types.ts";
-import { assertNewInlineTagsAllowed } from "../document/write-validation.ts";
+import {
+  assertNewInlineTagsAllowed,
+  resolveEffectiveDocumentTags,
+} from "../document/write-validation.ts";
 import {
   assertTrustTierAllowedForWrite,
   isWorkspaceOwnerPrincipal,
@@ -189,6 +192,13 @@ export async function handleDocumentUpdateContent(
         mutated: false,
       };
     }
+    assertDocumentFinalStateLimits(
+      {
+        contentMarkdown: localMarkdown,
+        tags: resolveEffectiveDocumentTags(serverDoc.tags, localMarkdown),
+      },
+      "Document contentMarkdown",
+    );
     const updated = await deps.kernel.proseTree.updateDocument(
       workspaceId,
       serverDoc.id,
@@ -284,8 +294,11 @@ export async function handleDocumentUpdateContent(
     };
   }
 
-  assertDocumentContentMarkdownBudget(
-    mergeRes.mergedMarkdown,
+  assertDocumentFinalStateLimits(
+    {
+      contentMarkdown: mergeRes.mergedMarkdown,
+      tags: resolveEffectiveDocumentTags(serverDoc.tags, mergeRes.mergedMarkdown),
+    },
     "Merged document contentMarkdown",
   );
   const preMergeServerRevision = await deps.kernel.proseTree.getLatestRevision(serverDoc.id);

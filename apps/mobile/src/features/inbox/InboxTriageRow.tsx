@@ -29,6 +29,7 @@ import {
   type MobileSwipeAction,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { buildMobileDocumentRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveSpaceColor, type MobileTheme } from "../../theme/tokens.ts";
 import {
@@ -274,7 +275,7 @@ function InboxDocumentRow({
         if (item.isClip) {
           onOpenClip(doc);
         } else {
-          router.push(`/doc/${doc.id}`);
+          router.push(buildMobileDocumentRoutePath(doc.id));
         }
       }}
       leftSwipeActions={leftSwipeActions}
