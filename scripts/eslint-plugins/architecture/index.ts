@@ -1,6 +1,7 @@
 import { boundaryRules } from "./rules-boundaries.ts";
 import { contractRules } from "./rules-contracts.ts";
 import { controlFlowRules } from "./rules-control-flow.ts";
+import { domainLiteralRules } from "./rules-domain-literals.ts";
 import { hygieneRules } from "./rules-hygiene.ts";
 import { layoutRules } from "./rules-layout.ts";
 import { reactRules } from "./rules-react.ts";
@@ -15,6 +16,7 @@ export const inkadeArchitecturePlugin = {
   rules: {
     ...boundaryRules,
     ...contractRules,
+    ...domainLiteralRules,
     ...reactRules,
     ...hygieneRules,
     ...layoutRules,

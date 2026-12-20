@@ -46,6 +46,7 @@
     "check:motion": "bun run scripts/check-motion.ts",
     "check:css-tokens": "bun run scripts/check-css-tokens.ts",
     "check:icons": "bun run scripts/check-icons.ts",
+    "check:domain-literals": "bun run scripts/check-domain-literals.ts",
     "check:test-hygiene": "bun run scripts/check-test-hygiene.ts",
     "check:artifacts": "bun run scripts/check-artifacts.ts",
     "check:mcp-ssot": "bun run scripts/check-mcp-ssot.ts",

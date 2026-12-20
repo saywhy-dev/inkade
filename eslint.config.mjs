@@ -196,6 +196,8 @@ export default [
       "inkade-arch/no-router-react-lazy": "error",
       "inkade-arch/no-as-never": "error",
       "inkade-arch/no-constant-true-type-predicate": "error",
+      // Registered here during W5-A2; flip to "error" per migrated package batch in W5-B and globally in W5-C.
+      "inkade-arch/no-domain-literal": "off",
       "boundaries/dependencies": [
         "error",
         {
