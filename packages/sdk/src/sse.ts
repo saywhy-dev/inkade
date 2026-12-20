@@ -1,6 +1,6 @@
 import { ignoreExpectedError, type InkadeEvent, type WorkspaceId } from "@inkade/core";
 import { createParser, type EventSourceParser } from "eventsource-parser";
-import { InkadeApiError } from "./errors.ts";
+import { createAbortError, createTimeoutError, InkadeApiError } from "./errors.ts";
 import {
   computeExponentialBackoffMs,
   normalizeBaseUrl,
@@ -8,6 +8,10 @@ import {
   type FetchCredentials,
   type FetchLike,
 } from "./http-transport.ts";
+
+export const DEFAULT_SSE_CONNECT_TIMEOUT_MS = 15_000;
+/** Server emits `: keepalive` every 20s, leaving a 3x safety margin before treating the stream as stalled. */
+export const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000;
 
 export interface InkadeSseConfig {
   readonly baseUrl: string;
@@ -20,10 +24,12 @@ export interface InkadeSseConfig {
   readonly maxRetryDelayMs?: number | undefined;
   /** Consecutive `401` responses tolerated before the stream is treated as fatally unauthorized. */
   readonly maxAuthRetryAttempts?: number | undefined;
-  /** Maximum time (ms) to wait for SSE response headers before aborting and reconnecting. */
+  /** Maximum time (ms) to wait for SSE response headers before aborting and reconnecting. Defaults to 15s. */
   readonly connectTimeoutMs?: number | undefined;
-  /** Maximum time (ms) between consecutive non-empty stream chunks after opening before cancelling and reconnecting. */
+  /** Maximum time (ms) between consecutive non-empty stream chunks after opening before cancelling and reconnecting. Defaults to 60s. */
   readonly idleTimeoutMs?: number | undefined;
+  /** Optional external cancellation signal; aborting stops the stream silently like `unsubscribe()`. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface InkadeSseHandlers {
@@ -188,13 +194,11 @@ function normalizeTimeoutMs(value: number | undefined): number | null {
 }
 
 function createSseTimeoutError(kind: "connect" | "idle", timeoutMs: number): Error {
-  const err = new Error(
+  return createTimeoutError(
     kind === "connect"
       ? `SSE connect timed out after ${timeoutMs}ms`
       : `SSE stream idle timed out after ${timeoutMs}ms`,
   );
-  err.name = "TimeoutError";
-  return err;
 }
 
 function cancelStreamBodyQuietly(
@@ -229,7 +233,7 @@ function raceWithTimeout<T>(
       if (settled) return;
       settled = true;
       clearTimer();
-      reject(abortSignal.reason instanceof Error ? abortSignal.reason : new Error("SSE aborted"));
+      reject(abortSignal.reason instanceof Error ? abortSignal.reason : createAbortError("SSE aborted"));
     };
     if (abortSignal.aborted) {
       onAbort();
@@ -370,8 +374,14 @@ export function subscribeInkadeEvents(
   const initialDelay = config.initialRetryDelayMs ?? 500;
   const maxDelay = config.maxRetryDelayMs ?? 15_000;
   const maxAuthRetryAttempts = Math.max(0, config.maxAuthRetryAttempts ?? 3);
-  const connectTimeoutMs = normalizeTimeoutMs(config.connectTimeoutMs);
-  const idleTimeoutMs = normalizeTimeoutMs(config.idleTimeoutMs);
+  const connectTimeoutMs =
+    config.connectTimeoutMs === undefined
+      ? DEFAULT_SSE_CONNECT_TIMEOUT_MS
+      : normalizeTimeoutMs(config.connectTimeoutMs);
+  const idleTimeoutMs =
+    config.idleTimeoutMs === undefined
+      ? DEFAULT_SSE_IDLE_TIMEOUT_MS
+      : normalizeTimeoutMs(config.idleTimeoutMs);
 
   const state: SseLoopState = {
     closed: false,
@@ -463,6 +473,10 @@ export function subscribeInkadeEvents(
   };
 
   let cleaned = false;
+  const externalSignal = config.signal;
+  const onExternalAbort = (): void => {
+    cleanup();
+  };
   const cleanup = (): void => {
     if (cleaned) return;
     cleaned = true;
@@ -470,15 +484,31 @@ export function subscribeInkadeEvents(
     const readerToCancel = state.activeReader;
     state.activeReader = null;
     if (readerToCancel) {
-      void readerToCancel.cancel().catch(() => undefined);
+      cancelStreamBodyQuietly(readerToCancel, "sse_unsubscribed");
     }
-    state.activeController?.abort("sse_unsubscribed");
-    loopController.abort("sse_unsubscribed");
+    state.activeController?.abort(createAbortError("sse_unsubscribed"));
+    loopController.abort(createAbortError("sse_unsubscribed"));
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
     if (typeof globalEventTarget.removeEventListener === "function") {
       globalEventTarget.removeEventListener("pagehide", cleanup);
       globalEventTarget.removeEventListener("beforeunload", cleanup);
     }
   };
+
+  if (externalSignal?.aborted) {
+    cleanup();
+    return {
+      unsubscribe: cleanup,
+      get lastEventId() {
+        return state.lastEventId;
+      },
+    };
+  }
+  if (externalSignal) {
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
 
   if (typeof globalEventTarget.addEventListener === "function") {
     globalEventTarget.addEventListener("pagehide", cleanup);

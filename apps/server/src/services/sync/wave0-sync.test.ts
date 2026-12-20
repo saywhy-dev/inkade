@@ -265,6 +265,169 @@ describe("Wave 0A sync protocol extensions", () => {
     expect(updatedDoc?.tags).toEqual(["sync-dst"]);
   });
 
+  test("workspace_tag renameTo/mergeInto checks outline_node scope and normalizes case, and saved_view upsert normalizes filter tags", async () => {
+    const harness = await createTestApp({ prefix: "inkade-w2-sync-tag-", inMemory: true });
+    const service = makeService(harness);
+    const owner = makeOwnerPrincipal();
+
+    const outlineInProjects = await harness.instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.projects,
+      kind: "outline",
+      title: "Hidden Outline",
+      contentMarkdown: "",
+    });
+    const outOfScopeNode = await harness.instance.kernel.proseTree.createOutlineNode(
+      DEFAULT_WORKSPACE_ID,
+      {
+        documentId: outlineInProjects.id,
+        parentNodeId: null,
+        contentMarkdown: "Node with synced tag",
+      },
+    );
+    await harness.instance.services.tag.attachTag(owner, {
+      entityType: "outline_node",
+      entityId: outOfScopeNode.id,
+      tagKey: "NodeTag",
+    });
+
+    const researchWriter = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      tagAllowlist: ["nodetag", "renamed-node", "merged-node"],
+    });
+    const renameBlocked = await pushSyncOps(service, researchWriter, "cli_tag_node", [
+      {
+        partitionKey: "tag:NodeTag",
+        op: {
+          op: "object.upsert",
+          entityType: "workspace_tag",
+          entityId: "NodeTag",
+          payload: { renameTo: "Renamed-Node" },
+        },
+      },
+    ]);
+    expect(renameBlocked.results[0]?.status).toBe("rejected");
+    expect(renameBlocked.results[0]?.errorCode).toBe("FORBIDDEN");
+
+    const mergeBlocked = await pushSyncOps(service, researchWriter, "cli_tag_node", [
+      {
+        partitionKey: "tag:other",
+        op: {
+          op: "object.upsert",
+          entityType: "workspace_tag",
+          entityId: "Merged-Node",
+          payload: { mergeInto: "NODETAG" },
+        },
+      },
+    ]);
+    expect(mergeBlocked.results[0]?.status).toBe("rejected");
+    expect(mergeBlocked.results[0]?.errorCode).toBe("FORBIDDEN");
+
+    const mixedUpsert = await pushSyncOps(service, owner, "cli_tag_case", [
+      {
+        partitionKey: "tag:MixedMeta",
+        op: {
+          op: "object.upsert",
+          entityType: "workspace_tag",
+          entityId: "MixedMeta",
+          payload: { displayName: "Mixed Meta" },
+        },
+      },
+    ]);
+    expect(mixedUpsert.results[0]?.status).toBe("applied");
+    expect(mixedUpsert.results[0]?.canonicalEntityId).toBe("mixedmeta");
+    const rawMetaRow = harness.instance.sqlite
+      .query<{ tag_key: string }, [string, string]>(
+        "SELECT tag_key FROM workspace_tags WHERE workspace_id = ? AND LOWER(tag_key) = ?",
+      )
+      .get(DEFAULT_WORKSPACE_ID, "mixedmeta");
+    expect(rawMetaRow?.tag_key).toBe("mixedmeta");
+
+    const mixedRename = await pushSyncOps(service, owner, "cli_tag_case", [
+      {
+        partitionKey: "tag:MixedMeta",
+        op: {
+          op: "object.upsert",
+          entityType: "workspace_tag",
+          entityId: "MIXEDMETA",
+          payload: { renameTo: "NormalizedDst" },
+        },
+      },
+    ]);
+    expect(mixedRename.results[0]?.status).toBe("applied");
+    expect(mixedRename.results[0]?.canonicalEntityId).toBe("normalizeddst");
+    const renamedRow = harness.instance.sqlite
+      .query<{ tag_key: string }, [string, string]>(
+        "SELECT tag_key FROM workspace_tags WHERE workspace_id = ? AND LOWER(tag_key) = ?",
+      )
+      .get(DEFAULT_WORKSPACE_ID, "normalizeddst");
+    expect(renamedRow?.tag_key).toBe("normalizeddst");
+
+    const viewId = createClientDeterministicId(ID_PREFIXES.savedView);
+    const createdView = await pushSyncOps(service, owner, "cli_view_norm", [
+      {
+        partitionKey: `view:${viewId}`,
+        op: {
+          op: "object.upsert",
+          entityType: "saved_view",
+          entityId: viewId,
+          payload: {
+            name: "Normalized View",
+            filter: {
+              tag: " #Mixed/Case ",
+              rules: [{ dimId: "tag", operator: "is_any_of", values: ["#Alpha", "ALPHA"] }],
+              taskFilter: {
+                tag: "#Task/Tag",
+                rules: [{ dimId: "tag", operator: "is_any_of", values: ["#Beta", "beta"] }],
+              },
+            },
+          },
+        },
+      },
+    ]);
+    expect(createdView.results[0]?.status).toBe("applied");
+    const savedAfterCreate = await harness.instance.services.savedView.getView(owner, viewId);
+    expect(savedAfterCreate.filter.tag).toBe("mixed/case");
+    expect(savedAfterCreate.filter.rules?.[0]?.values).toEqual(["alpha"]);
+    expect(savedAfterCreate.filter.taskFilter?.tag).toBe("task/tag");
+    expect(savedAfterCreate.filter.taskFilter?.rules?.[0]?.values).toEqual(["beta"]);
+
+    const updatedView = await pushSyncOps(service, owner, "cli_view_norm", [
+      {
+        partitionKey: `view:${viewId}`,
+        op: {
+          op: "object.upsert",
+          entityType: "saved_view",
+          entityId: viewId,
+          payload: {
+            filter: {
+              tag: "#Updated/Tag",
+              rules: [{ dimId: "tag", operator: "is_any_of", values: ["#Gamma", "GAMMA"] }],
+            },
+          },
+        },
+      },
+    ]);
+    expect(updatedView.results[0]?.status).toBe("applied");
+    const savedAfterUpdate = await harness.instance.services.savedView.getView(owner, viewId);
+    expect(savedAfterUpdate.filter.tag).toBe("updated/tag");
+    expect(savedAfterUpdate.filter.rules?.[0]?.values).toEqual(["gamma"]);
+
+    const emptyTagView = await pushSyncOps(service, owner, "cli_view_norm", [
+      {
+        partitionKey: `view:${viewId}`,
+        op: {
+          op: "object.upsert",
+          entityType: "saved_view",
+          entityId: viewId,
+          payload: { filter: { tag: "#   " } },
+        },
+      },
+    ]);
+    expect(emptyTagView.results[0]?.status).toBe("rejected");
+    expect(emptyTagView.results[0]?.errorCode).toBe("VALIDATION_ERROR");
+  });
+
   test("attachment.bind_entity binds attachments idempotently, unbinds, rejects conflicts, and supports doc aliases", async () => {
     const harness = await createTestApp({ prefix: "inkade-w0-sync-att-", inMemory: true });
     const service = makeService(harness);

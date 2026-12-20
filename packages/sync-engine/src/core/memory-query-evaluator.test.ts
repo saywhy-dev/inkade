@@ -483,6 +483,53 @@ describe("memory-query-evaluator comprehensive operator & parity coverage", () =
     );
     expect(excluded.items.map((i) => i.entityId)).toEqual(["doc_beta"]);
 
+    // Mixed-case display tags match tagAllowlist, ast.tags, and ast.excludeTags case-insensitively
+    const mixedCaseCorpus: ReplicaQueryEntity[] = [
+      makeEntity("document", asDocumentId("doc_upper_1"), SPC_CHILD, {
+        id: "doc_upper_1",
+        kind: "article",
+        title: "Upper Tag Doc",
+        visibility: "user",
+        trashedAt: null,
+        tags: ["#Ops/K8S", "Core"],
+      }),
+      makeEntity("entity_tag", "et_upper_1", SPC_CHILD, {
+        entityType: "document",
+        entityId: "doc_upper_1",
+        tagKey: "Design/UI",
+        deletedAt: null,
+      }),
+      makeEntity("document", asDocumentId("doc_upper_2"), SPC_CHILD, {
+        id: "doc_upper_2",
+        kind: "article",
+        title: "Other Tag Doc",
+        visibility: "user",
+        trashedAt: null,
+        tags: ["Misc"],
+      }),
+    ];
+    expect(
+      evaluateMemoryQueryByAst(
+        mixedCaseCorpus,
+        { entityTypes: ["document"], tags: ["CORE", "ops/k8s"], tagMode: "all", limit: 10 },
+        { tagAllowlist: ["design/ui"] },
+      ).items.map((i) => i.entityId),
+    ).toEqual(["doc_upper_1"]);
+    expect(
+      evaluateMemoryQueryByAst(
+        mixedCaseCorpus,
+        { entityTypes: ["document"], excludeTags: ["DESIGN/UI"], limit: 10 },
+        scopeFull,
+      ).items.map((i) => i.entityId),
+    ).toEqual(["doc_upper_2"]);
+    expect(
+      evaluateMemoryQueryByAst(
+        mixedCaseCorpus,
+        { entityTypes: ["document"], excludeTags: ["core"], limit: 10 },
+        scopeFull,
+      ).items.map((i) => i.entityId),
+    ).toEqual(["doc_upper_2"]);
+
     // Empty intersection short-circuits to empty result
     const emptyScope = evaluateMemoryQueryByAst(
       corpus,

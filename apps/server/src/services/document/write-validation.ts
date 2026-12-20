@@ -1,7 +1,9 @@
 import {
   InkadeError,
+  deduplicateTags,
   extractInlineTags,
   normalizeControlledSourceMetaRecord,
+  normalizeTagKey,
   parseDocumentOnceCached,
   stripControlPlaneProperties,
   validateControlledCaptureSourceMetaRecord,
@@ -30,12 +32,10 @@ export function resolveEffectiveDocumentTags(
 ): string[] {
   const inlineTags =
     parsedInlineTags ?? parseDocumentOnceCached(contentMarkdown ?? "").inlineTags;
-  return [
-    ...new Set([
-      ...(explicitTags ?? []),
-      ...inlineTags,
-    ]),
-  ];
+  return deduplicateTags([
+    ...(explicitTags ?? []),
+    ...inlineTags,
+  ]);
 }
 
 /** Inline Markdown tags are write targets too: only tags already on the document may be reused. */
@@ -79,9 +79,9 @@ export function assertNewInlineTagsAllowed(
             ...parseDocumentOnceCached(markdown).inlineTags,
           ]);
         })();
-  const existing = new Set(existingTags);
+  const existing = new Set(existingTags.map(normalizeTagKey).filter((t) => t.length > 0));
   for (const tag of inlineTags) {
-    if (existing.has(tag)) continue;
+    if (existing.has(normalizeTagKey(tag))) continue;
     assertScope(
       principal.scope,
       options.requiredAction ?? "write",

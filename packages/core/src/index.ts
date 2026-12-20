@@ -29,7 +29,7 @@ export * from "./session-capabilities.ts";
 export * from "./project-task-stats.ts";
 export * from "./ordering.ts";
 export * from "./query/index.ts";
-export { slugifyTitle } from "./markdown/ast.ts";
+export { normalizeDocumentSlug, slugifyTitle } from "./markdown/ast.ts";
 export {
   classifyInkadeFenceLang,
   extractTypedFenceBlocks,

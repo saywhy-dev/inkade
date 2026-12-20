@@ -73,6 +73,7 @@ import type {
   PurgedDocumentResources,
   RestoreOutlineRevisionSnapshotFn,
 } from "./document/types.ts";
+import { buildScopeFilter, getAllWorkspaceSpaces } from "./scope-guard.ts";
 import { updateDocumentOp, type VerifiedParsedDocument } from "./document/update.ts";
 import type { LargeDocWorkerService } from "./large-doc-worker.ts";
 import type { WakeService } from "./wake-service.ts";
@@ -121,6 +122,27 @@ export class DocumentService {
 
   getDocument(principal: Principal, documentId: DocumentId): Promise<DocumentRecord> {
     return getDocumentOp(this.deps, principal, documentId);
+  }
+
+  /**
+   * Exact, scope-pushed active slug lookup inside one workspace (and optional space).
+   * Returns at most 2 records so callers can distinguish 0 / 1 / ambiguous matches cleanly.
+   */
+  async findActiveDocumentsBySlug(
+    principal: Principal,
+    slug: string,
+    spaceId?: SpaceId,
+  ): Promise<readonly DocumentRecord[]> {
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId);
+    const scopeFilter = buildScopeFilter(principal, allSpaces);
+    if (scopeFilter.isEmpty) {
+      return [];
+    }
+    return this.deps.kernel.proseTree.findActiveDocumentsBySlug(principal.workspaceId, slug, {
+      ...(spaceId !== undefined ? { spaceId } : {}),
+      scopeFilter,
+      limit: 2,
+    });
   }
 
   createDocument(

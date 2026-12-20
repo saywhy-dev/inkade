@@ -28,7 +28,6 @@ import type {
   SavedViewId,
   SpaceId,
   ThreadBindingId,
-  SyncChangelogOp,
   TokenScope,
   UpdateEntityLinkInput,
   UpsertWorkspaceTagInput,
@@ -343,26 +342,4 @@ export interface ClaimUnownedWakeEventsInput {
   readonly workspacePath?: string | null | undefined;
   readonly fallbackBindingTitle?: string | undefined;
   readonly buildTransferPrompt: (wake: WakeEnvelope) => string;
-}
-
-export interface SyncWorkspaceStateRecord {
-  readonly workspaceId: WorkspaceId;
-  readonly syncEpoch: string;
-  readonly currentSeq: number;
-  readonly minRetainedSeq: number;
-  readonly schemaVersion: number;
-  readonly updatedAt: string;
-}
-
-export interface SyncChangeRecordInput {
-  readonly entityType: OpenEntityType;
-  readonly entityId: string;
-  readonly op: SyncChangelogOp;
-  readonly scopeRootType: OpenEntityType;
-  readonly scopeRootId: string;
-  readonly spaceId?: SpaceId | null | undefined;
-  readonly prevSpaceId?: SpaceId | null | undefined;
-  readonly entitySubtype?: string | null | undefined;
-  readonly visibility?: string | null | undefined;
-  readonly occurredAt?: string | undefined;
 }

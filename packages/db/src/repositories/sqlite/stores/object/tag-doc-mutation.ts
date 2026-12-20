@@ -1,14 +1,15 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import {
   asSpaceId,
   markdownToPlainText,
+  normalizeTagKey,
   parseDocumentOnceCached,
   type EntityRef,
   type OpenEntityType,
   type SavedViewId,
 } from "@inkade/core";
 import { documents, entityPropertyIndex, entityTags, outlineNodes, projects, tasks } from "../../../../schema/sqlite.ts";
-import type { SyncChangeRecordInput } from "../object.store.ts";
+import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import { unbindGuidanceRefsForDocumentSync } from "./document-guidance.ts";
 import { upsertSearchIndexAndFtsSync } from "../../helpers/fts.ts";
 import type { SqliteRepoContext } from "../../helpers/common.ts";
@@ -26,14 +27,31 @@ function rewriteEntityTagRowsSync(
   ts: string,
   syncEntries: SyncChangeRecordInput[],
 ): EntityRef[] {
+  const sourceKey = normalizeTagKey(sourceTag);
+  if (!sourceKey) return [];
+  const targetKey = targetTag === null ? null : normalizeTagKey(targetTag);
+
   const sourceRows = ctx.db
     .select()
     .from(entityTags)
-    .where(and(eq(entityTags.workspaceId, workspaceId), eq(entityTags.tagKey, sourceTag), isNull(entityTags.deletedAt)))
-    .all();
+    .where(
+      and(
+        eq(entityTags.workspaceId, workspaceId),
+        sql`LOWER(${entityTags.tagKey}) = ${sourceKey}`,
+        isNull(entityTags.deletedAt),
+      ),
+    )
+    .all()
+    .sort((a, b) => {
+      if (targetTag === null) return 0;
+      const aExact = a.tagKey === targetTag ? 0 : 1;
+      const bExact = b.tagKey === targetTag ? 0 : 1;
+      return aExact - bExact;
+    });
 
   const affected: EntityRef[] = [];
   const seenKey = new Set<string>();
+  const keptTargetEntities = new Set<string>();
 
   for (const row of sourceRows) {
     const key = `${row.entityType}:${row.entityId}`;
@@ -56,7 +74,7 @@ function rewriteEntityTagRowsSync(
       }
     };
 
-    if (targetTag === null) {
+    if (targetTag === null || targetKey === null) {
       ctx.db.update(entityTags).set({ deletedAt: ts }).where(eq(entityTags.id, row.id)).run();
       pushSync("del");
       continue;
@@ -70,18 +88,22 @@ function rewriteEntityTagRowsSync(
           eq(entityTags.workspaceId, workspaceId),
           eq(entityTags.entityType, row.entityType),
           eq(entityTags.entityId, row.entityId),
-          eq(entityTags.tagKey, targetTag),
+          sql`LOWER(${entityTags.tagKey}) = ${targetKey}`,
+          ne(entityTags.id, row.id),
           isNull(entityTags.deletedAt),
         ),
       )
       .get();
 
-    if (dup) {
+    if (keptTargetEntities.has(key) || (dup && row.tagKey !== targetTag)) {
       ctx.db.update(entityTags).set({ deletedAt: ts }).where(eq(entityTags.id, row.id)).run();
       pushSync("del");
     } else {
-      ctx.db.update(entityTags).set({ tagKey: targetTag }).where(eq(entityTags.id, row.id)).run();
-      pushSync("put");
+      keptTargetEntities.add(key);
+      if (row.tagKey !== targetTag) {
+        ctx.db.update(entityTags).set({ tagKey: targetTag }).where(eq(entityTags.id, row.id)).run();
+        pushSync("put");
+      }
     }
   }
   return affected;
@@ -263,12 +285,29 @@ function rewriteEntityPropertyTagValuesSync(
   targetTag: string | null,
   ts: string,
 ): void {
+  const sourceKey = normalizeTagKey(sourceTag);
+  if (!sourceKey) return;
+  const targetKey = targetTag === null ? null : normalizeTagKey(targetTag);
+
   const epiRows = ctx.db
     .select()
     .from(entityPropertyIndex)
-    .where(and(eq(entityPropertyIndex.workspaceId, workspaceId), eq(entityPropertyIndex.valueText, sourceTag)))
-    .all();
+    .where(
+      and(
+        eq(entityPropertyIndex.workspaceId, workspaceId),
+        sql`LOWER(${entityPropertyIndex.valueText}) = ${sourceKey}`,
+      ),
+    )
+    .all()
+    .sort((a, b) => {
+      if (targetTag === null) return 0;
+      const aExact = a.valueText === targetTag ? 0 : 1;
+      const bExact = b.valueText === targetTag ? 0 : 1;
+      return aExact - bExact;
+    });
+  const keptFieldEntities = new Set<string>();
   for (const row of epiRows) {
+    const fieldEntityKey = `${row.entityType}:${row.entityId}:${row.fieldKey}`;
     const rowPkCond = and(
       eq(entityPropertyIndex.workspaceId, workspaceId),
       eq(entityPropertyIndex.entityType, row.entityType),
@@ -277,7 +316,7 @@ function rewriteEntityPropertyTagValuesSync(
       eq(entityPropertyIndex.valueIndex, row.valueIndex),
     );
     const dup =
-      targetTag !== null &&
+      targetKey !== null &&
       Boolean(
         ctx.db
           .select({ valueIndex: entityPropertyIndex.valueIndex })
@@ -288,15 +327,23 @@ function rewriteEntityPropertyTagValuesSync(
               eq(entityPropertyIndex.entityType, row.entityType),
               eq(entityPropertyIndex.entityId, row.entityId),
               eq(entityPropertyIndex.fieldKey, row.fieldKey),
-              eq(entityPropertyIndex.valueText, targetTag),
+              sql`LOWER(${entityPropertyIndex.valueText}) = ${targetKey}`,
+              ne(entityPropertyIndex.valueIndex, row.valueIndex),
             ),
           )
           .get(),
       );
-    if (targetTag === null || dup) {
+    if (
+      targetTag === null ||
+      keptFieldEntities.has(fieldEntityKey) ||
+      (dup && row.valueText !== targetTag)
+    ) {
       ctx.db.delete(entityPropertyIndex).where(rowPkCond).run();
     } else {
-      ctx.db.update(entityPropertyIndex).set({ valueText: targetTag, updatedAt: ts }).where(rowPkCond).run();
+      keptFieldEntities.add(fieldEntityKey);
+      if (row.valueText !== targetTag) {
+        ctx.db.update(entityPropertyIndex).set({ valueText: targetTag, updatedAt: ts }).where(rowPkCond).run();
+      }
     }
   }
 }

@@ -1312,6 +1312,21 @@ describe("V3.2 open-object store mutations", () => {
         allowedTrustTiers: ["owner_authored"],
       });
       expect(trustFiltered.map((t) => t.tagKey)).toEqual(["alpha"]);
+
+      // listObjects tags filter matches mixed-case stored tag_key case-insensitively and strips leading #
+      ctx.sqlite
+        .query("UPDATE entity_tags SET tag_key = 'Design/UI' WHERE workspace_id = ? AND entity_id = ? AND deleted_at IS NULL")
+        .run(ctx.workspace.id, taggedObj.id);
+      const listedLower = await store.listObjects(ctx.workspace.id, {
+        typeId: "custom:vis_tag_probe",
+        tags: ["#design/ui"],
+      });
+      const listedUpper = await store.listObjects(ctx.workspace.id, {
+        typeId: "custom:vis_tag_probe",
+        tags: ["DESIGN/UI"],
+      });
+      expect(listedLower.objects.map((o) => o.id)).toEqual([taggedObj.id]);
+      expect(listedUpper.objects.map((o) => o.id)).toEqual([taggedObj.id]);
     });
   });
 });

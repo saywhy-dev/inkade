@@ -5,11 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  createAbortError,
+  createTimeoutError,
   getApiErrorCategory,
   InkadeApiError,
+  isAbortError,
   isInkadeApiError,
   isLikelyNetworkError,
   isRetryableOfflineStatus,
+  isTimeoutError,
   isUnknownWriteOutcome,
 } from "./errors.ts";
 
@@ -120,6 +124,32 @@ describe("packages/sdk errors", () => {
     for (const protoKey of ["toString", "valueOf", "hasOwnProperty", "__proto__", "constructor"]) {
       expect(getApiErrorCategory(new InkadeApiError(200, protoKey, "x"))).toBe("unknown");
     }
+  });
+
+  test("distinguishes TimeoutError from AbortError while marking both as unknown write outcomes", () => {
+    const readTimeout = createTimeoutError("read timed out");
+    const writeTimeout = createTimeoutError("write timed out", { outcomeMayBeUnknown: true });
+    const abortErr = createAbortError("caller cancelled");
+
+    expect(readTimeout).toBeInstanceOf(Error);
+    expect(readTimeout.name).toBe("TimeoutError");
+    expect(isTimeoutError(readTimeout)).toBe(true);
+    expect(isAbortError(readTimeout)).toBe(false);
+    expect(isUnknownWriteOutcome(readTimeout)).toBe(true);
+
+    expect(writeTimeout.name).toBe("TimeoutError");
+    expect(writeTimeout.outcomeMayBeUnknown).toBe(true);
+    expect(isTimeoutError(writeTimeout)).toBe(true);
+    expect(isUnknownWriteOutcome(writeTimeout)).toBe(true);
+
+    expect(abortErr).toBeInstanceOf(Error);
+    expect(abortErr.name).toBe("AbortError");
+    expect(isAbortError(abortErr)).toBe(true);
+    expect(isTimeoutError(abortErr)).toBe(false);
+    expect(isUnknownWriteOutcome(abortErr)).toBe(true);
+
+    expect(isTimeoutError(new Error("plain"))).toBe(false);
+    expect(isAbortError(new Error("plain"))).toBe(false);
   });
 
   test("root @inkade/sdk entrypoint stays isolated from heavy CRDT, schema-compilation, and DOM globals", async () => {

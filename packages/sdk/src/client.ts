@@ -90,7 +90,15 @@ import {
   createWorkspacesResource,
 } from "./resources/workspaces.ts";
 
-export type { FetchCredentials, FetchLike, InkadeClientConfig, InkadeClientOptions, InkadeConnectionConfig } from "./http-transport.ts";
+export type {
+  ComposedDeadlineSignal,
+  FetchCredentials,
+  FetchLike,
+  InkadeClientConfig,
+  InkadeClientOptions,
+  InkadeConnectionConfig,
+  RequestInitWithTimeout,
+} from "./http-transport.ts";
 export type {
   AttachmentsResource,
   AuditLogsResource,
@@ -212,7 +220,7 @@ export type {
   ListTasksParams,
   TasksResource,
 } from "./resources/tasks.ts";
-export type { ListThreadBindingsParams, ThreadBindingsResource } from "./resources/threads.ts";
+export type { ListThreadBindingsParams, ThreadBindingsResource, ThreadRequestOptions } from "./resources/threads.ts";
 export type { DeleteWorkflowStateResponse, ListWorkflowStatesParams, WorkflowsResource } from "./resources/workflows.ts";
 export type {
   AcceptWorkspaceInvitationResponse,

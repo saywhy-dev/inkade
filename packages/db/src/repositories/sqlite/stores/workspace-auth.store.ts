@@ -93,6 +93,7 @@ export interface CreateApiTokenRecordInput extends CreateApiTokenInput {
   readonly id?: ApiTokenId | undefined;
   readonly tokenHash: string;
   readonly tokenPrefix: string;
+  /** Preserves explicit `null` when clearing or leaving issuer attribution unset. */
   readonly issuerRef?: string | null | undefined;
 }
 

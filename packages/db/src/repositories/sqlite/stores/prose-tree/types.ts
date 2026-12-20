@@ -94,38 +94,33 @@ export interface ListInboxCandidateDocumentsOptions {
   readonly limit?: number | null | undefined;
 }
 
-export interface CreateDocumentOptions {
-  readonly id?: DocumentId | undefined;
+interface DocumentWriteOptionsBase {
   readonly actorType?: ActorType | undefined;
   readonly actorId?: UserId | ApiTokenId | string | null | undefined;
-  readonly visibility?: DocumentVisibility | undefined;
   readonly trustTier?: ContentTrustTier | undefined;
-  readonly unreadAgentUpdate?: boolean | undefined;
-  readonly changeSummary?: string | null | undefined;
   readonly batchId?: AuditBatchId | null | undefined;
   readonly executionMode?: ExecutionMode | undefined;
   /**
-   * Markdown parsed once by the caller (CommandPipeline Phase 1 `Prepare`). Reused verbatim by
-   * `createDocument` so 500 KB+ bodies are never parsed twice under the SQLite write lock.
+   * Markdown parsed once by the caller (CommandPipeline Phase 1 `Prepare`). Reused verbatim so
+   * large document bodies are never parsed twice under the SQLite write lock.
    */
   readonly parsedDocument?: ParsedMarkdownDocument | undefined;
 }
 
-export interface UpdateDocumentOptions {
-  readonly actorType?: ActorType | undefined;
-  readonly actorId?: UserId | ApiTokenId | string | null | undefined;
-  readonly trustTier?: ContentTrustTier | undefined;
+export interface CreateDocumentOptions extends DocumentWriteOptionsBase {
+  readonly id?: DocumentId | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
+  readonly unreadAgentUpdate?: boolean | undefined;
+  /** Accepts explicit `null` alongside `string`; create falls back to "Initial version" when null/undefined. */
+  readonly changeSummary?: string | null | undefined;
+}
+
+export interface UpdateDocumentOptions extends DocumentWriteOptionsBase {
+  /** PATCH tri-state: `null` explicitly clears attestation metadata; `undefined` preserves it. */
   readonly ownerAttestedAt?: string | null | undefined;
   readonly ownerAttestedBy?: UserId | null | undefined;
   readonly ownerAttestedHash?: string | null | undefined;
-  readonly batchId?: AuditBatchId | null | undefined;
-  readonly executionMode?: ExecutionMode | undefined;
   readonly skipRevision?: boolean | undefined;
-  /**
-   * Markdown parsed once by the caller (CommandPipeline Phase 1 `Prepare`) for the incoming body.
-   * Reused verbatim when the body changed so `updateDocument` never re-parses it inside `withTx`.
-   */
-  readonly parsedDocument?: ParsedMarkdownDocument | undefined;
 }
 
 /** Original content + outline fingerprints captured atomically when a seed document is created. */

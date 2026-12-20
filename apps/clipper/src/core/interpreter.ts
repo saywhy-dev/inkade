@@ -1,11 +1,26 @@
 import type { ClipperFetchLike, ExtractedArticle } from "@inkade/clipper-core/extractor";
 import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
 import { normalizeBaseUrl, stripTagPrefix } from "@inkade/core";
-import { createInkadeClient, type InkadeClient } from "@inkade/sdk";
+import {
+  composeSignalWithDeadline,
+  createAbortError,
+  createInkadeClient,
+  createTimeoutError,
+  isTimeoutError,
+  type ComposedDeadlineSignal,
+  type InkadeClient,
+} from "@inkade/sdk";
 import { AI_PROVIDER_REGISTRY } from "../shared/clipper-catalog.ts";
 import type { ClipperAiProviderConfig } from "../shared/storage/types.ts";
 
 const MAX_CONTEXT_CHARS = 14_000;
+const DEFAULT_INTERPRETER_REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_TEMPLATE_PROMPTS_TIMEOUT_MS = 60_000;
+
+export interface AiInterpreterRequestOptions {
+  readonly signal?: AbortSignal | undefined;
+  readonly timeoutMs?: number | undefined;
+}
 
 export interface ClipperAiServerConnection {
   readonly client?: Pick<InkadeClient, "ai"> | undefined;
@@ -42,6 +57,7 @@ export function isAiInterpreterReady(
 export async function testAiProviderConnection(
   config: ClipperAiProviderConfig,
   fetchFn?: ClipperFetchLike,
+  options?: AiInterpreterRequestOptions,
 ): Promise<{ readonly ok: true; readonly reply: string }> {
   const reply = await runAiPrompt(config, {
     prompt: "Reply with a short confirmation word: OK",
@@ -51,6 +67,8 @@ export async function testAiProviderConnection(
       markdown: "Connectivity check.",
     },
     fetchFn,
+    signal: options?.signal,
+    timeoutMs: options?.timeoutMs,
   });
   return { ok: true, reply };
 }
@@ -74,28 +92,98 @@ async function runServerAiPrompt(
     readonly article: Pick<ExtractedArticle, "title" | "url" | "markdown">;
     readonly systemPrompt?: string | undefined;
     readonly fetchFn?: ClipperFetchLike | undefined;
+    readonly signal?: AbortSignal | undefined;
+    readonly timeoutMs?: number | undefined;
   },
 ): Promise<string> {
-  const fetchImpl = server.fetchFn ?? input.fetchFn;
-  const client =
-    server.client ??
-    createInkadeClient({
-      baseUrl: server.serverUrl!.trim(),
-      token: server.token!.trim(),
-      ...(fetchImpl ? { fetch: fetchImpl } : {}),
-    });
-  const instructionParts = [input.systemPrompt?.trim(), input.prompt.trim()].filter(Boolean);
-  const fullText = await client.ai.rewriteStream({
-    action: "custom",
-    prompt: instructionParts.join("\n\n").slice(0, 4000),
-    docTitle: input.article.title.slice(0, 500),
-    selectedText: buildArticleContextText(input.article),
+  const timeoutMs = input.timeoutMs ?? DEFAULT_INTERPRETER_REQUEST_TIMEOUT_MS;
+  const composed = composeSignalWithDeadline(input.signal, timeoutMs, {
+    message: `AI gateway request timed out after ${timeoutMs}ms`,
   });
-  const trimmed = fullText.trim();
-  if (!trimmed) {
-    throw new Error("Empty response from Inkade AI gateway");
+  try {
+    const fetchImpl = server.fetchFn ?? input.fetchFn;
+    const client =
+      server.client ??
+      createInkadeClient({
+        baseUrl: server.serverUrl!.trim(),
+        token: server.token!.trim(),
+        requestTimeoutMs: timeoutMs,
+        ...(fetchImpl ? { fetch: fetchImpl } : {}),
+      });
+    const instructionParts = [input.systemPrompt?.trim(), input.prompt.trim()].filter(Boolean);
+    const fullText = await client.ai.rewriteStream(
+      {
+        action: "custom",
+        prompt: instructionParts.join("\n\n").slice(0, 4000),
+        docTitle: input.article.title.slice(0, 500),
+        selectedText: buildArticleContextText(input.article),
+      },
+      { signal: composed.signal },
+    );
+    const trimmed = fullText.trim();
+    if (!trimmed) {
+      throw new Error("Empty response from Inkade AI gateway");
+    }
+    return trimmed;
+  } finally {
+    composed.cleanup();
   }
-  return trimmed;
+}
+
+function raceWithInterpreterDeadline<T>(
+  operation: Promise<T>,
+  composed: ComposedDeadlineSignal,
+  fallbackMessage: string,
+  onAbort?: () => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const detach = (): void => {
+      composed.signal.removeEventListener("abort", onAbortListener);
+    };
+    const resolveReason = (): Error => {
+      if (composed.didTimeout()) {
+        return composed.getTimeoutError() ?? createTimeoutError(fallbackMessage);
+      }
+      const reason: unknown = composed.signal.reason;
+      return reason instanceof Error ? reason : createAbortError("AI request aborted");
+    };
+    const onAbortListener = (): void => {
+      if (settled) return;
+      settled = true;
+      detach();
+      onAbort?.();
+      reject(resolveReason());
+    };
+    if (composed.signal.aborted) {
+      void operation.then(undefined, () => undefined);
+      onAbortListener();
+      return;
+    }
+    composed.signal.addEventListener("abort", onAbortListener, { once: true });
+    operation.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        detach();
+        resolve(value);
+      },
+      (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        detach();
+        if (composed.didTimeout() && !isTimeoutError(err)) {
+          reject(composed.getTimeoutError() ?? createTimeoutError(fallbackMessage));
+          return;
+        }
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+}
+
+function cancelResponseBodyQuietly(response: Response): void {
+  void response.body?.cancel().then(undefined, () => undefined);
 }
 
 export async function runAiPrompt(
@@ -106,13 +194,24 @@ export async function runAiPrompt(
     readonly systemPrompt?: string | undefined;
     readonly fetchFn?: ClipperFetchLike | undefined;
     readonly server?: ClipperAiServerConnection | undefined;
+    readonly signal?: AbortSignal | undefined;
+    readonly timeoutMs?: number | undefined;
   },
 ): Promise<string> {
+  const timeoutMs = input.timeoutMs ?? DEFAULT_INTERPRETER_REQUEST_TIMEOUT_MS;
+  const deadlineAt = Date.now() + timeoutMs;
+  const remainingMs = (): number => Math.max(0, deadlineAt - Date.now());
+
   if (hasServerAiConnection(input.server)) {
     try {
-      return await runServerAiPrompt(input.server!, input);
+      return await runServerAiPrompt(input.server!, { ...input, timeoutMs: remainingMs() });
     } catch (serverErr) {
-      if (!isAiProviderReady(config)) {
+      if (
+        input.signal?.aborted ||
+        isTimeoutError(serverErr) ||
+        remainingMs() <= 0 ||
+        !isAiProviderReady(config)
+      ) {
         throw serverErr;
       }
     }
@@ -135,15 +234,43 @@ export async function runAiPrompt(
     systemText,
     userText,
   });
-  const res = await fetchFn(endpoint, init);
-  if (!res.ok) {
-    throw new Error(`${spec.displayName} API HTTP ${res.status}: ${await res.text()}`);
+  const byokTimeoutMs = remainingMs();
+  const timeoutMessage = `${spec.displayName} API request timed out after ${timeoutMs}ms`;
+  if (byokTimeoutMs <= 0) {
+    throw createTimeoutError(timeoutMessage);
   }
-  const text = spec.extractText(await res.json());
-  if (!text) {
-    throw new Error(`Empty response from ${spec.displayName} API`);
+  const composed = composeSignalWithDeadline(input.signal, byokTimeoutMs, {
+    message: timeoutMessage,
+  });
+  try {
+    const res = await raceWithInterpreterDeadline(
+      fetchFn(endpoint, { ...init, signal: composed.signal }),
+      composed,
+      timeoutMessage,
+    );
+    if (!res.ok) {
+      const errorText = await raceWithInterpreterDeadline(
+        res.text(),
+        composed,
+        timeoutMessage,
+        () => cancelResponseBodyQuietly(res),
+      );
+      throw new Error(`${spec.displayName} API HTTP ${res.status}: ${errorText}`);
+    }
+    const bodyJson: unknown = await raceWithInterpreterDeadline(
+      res.json(),
+      composed,
+      timeoutMessage,
+      () => cancelResponseBodyQuietly(res),
+    );
+    const text = spec.extractText(bodyJson);
+    if (!text) {
+      throw new Error(`Empty response from ${spec.displayName} API`);
+    }
+    return text;
+  } finally {
+    composed.cleanup();
   }
-  return text;
 }
 
 /**
@@ -156,6 +283,7 @@ export async function resolveTemplateAiPrompts(
   plan: RenderedClipPlan,
   fetchFn?: ClipperFetchLike,
   server?: ClipperAiServerConnection,
+  options?: AiInterpreterRequestOptions,
 ): Promise<RenderedClipPlan> {
   if (plan.pendingPrompts.length === 0) {
     return plan;
@@ -174,18 +302,34 @@ export async function resolveTemplateAiPrompts(
     };
   }
 
-  for (const item of plan.pendingPrompts) {
-    try {
-      const answer = await runAiPrompt(effectiveConfig, {
-        prompt: item.prompt,
-        article,
-        fetchFn,
-        server,
-      });
-      updatedContent = updatedContent.split(item.placeholder).join(answer.trim());
-    } catch {
-      updatedContent = updatedContent.split(item.placeholder).join("");
+  const totalTimeoutMs = options?.timeoutMs ?? DEFAULT_TEMPLATE_PROMPTS_TIMEOUT_MS;
+  const deadlineAt = Date.now() + totalTimeoutMs;
+  const composed = composeSignalWithDeadline(options?.signal, totalTimeoutMs, {
+    message: `Template AI prompt resolution timed out after ${totalTimeoutMs}ms`,
+  });
+  try {
+    for (const item of plan.pendingPrompts) {
+      const remainingMs = Math.max(0, deadlineAt - Date.now());
+      if (composed.signal.aborted || remainingMs <= 0) {
+        updatedContent = updatedContent.split(item.placeholder).join("");
+        continue;
+      }
+      try {
+        const answer = await runAiPrompt(effectiveConfig, {
+          prompt: item.prompt,
+          article,
+          fetchFn,
+          server,
+          signal: composed.signal,
+          timeoutMs: Math.min(DEFAULT_INTERPRETER_REQUEST_TIMEOUT_MS, remainingMs),
+        });
+        updatedContent = updatedContent.split(item.placeholder).join(answer.trim());
+      } catch {
+        updatedContent = updatedContent.split(item.placeholder).join("");
+      }
     }
+  } finally {
+    composed.cleanup();
   }
 
   return {
@@ -230,6 +374,7 @@ export async function generateAiSummaryAndTags(
   article: Pick<ExtractedArticle, "title" | "url" | "markdown">,
   fetchFn?: ClipperFetchLike,
   server?: ClipperAiServerConnection,
+  options?: AiInterpreterRequestOptions,
 ): Promise<{ readonly summary: string; readonly tags: string[] }> {
   if (!isAiInterpreterReady(config, server)) {
     throw new Error("AI Interpreter is not enabled or configured");
@@ -241,6 +386,8 @@ export async function generateAiSummaryAndTags(
     article,
     fetchFn,
     server,
+    signal: options?.signal,
+    timeoutMs: options?.timeoutMs,
   });
 
   const parsed = parseJsonSummaryPayload(raw);

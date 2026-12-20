@@ -26,6 +26,12 @@ import {
 import { createInkadeDbKernel } from "./index.ts";
 import { upsertObjectRootSync } from "./helpers/objects-root.ts";
 import type { SqliteRepoContext } from "./helpers/index.ts";
+import {
+  buildSyncScopeWhereSql,
+  isDocAllowedByScope,
+  isScopeRestricted,
+  isTrustTierAllowed,
+} from "./sync-hydrate-scope.ts";
 import { backfillSyncChecksumsIfEmptySync } from "./sync-hydrate-core.ts";
 import {
   deleteScopeRootChildChecksumsSync,
@@ -608,5 +614,25 @@ describe("V2 sync engine, multi-entity hydration & scope-root lifecycle", () => 
     } finally {
       bundle.sqlite.close();
     }
+  });
+
+  test("sync-hydrate-scope helpers enforce non-trust passthrough, visibility, restriction flag, and empty trust allowlist", () => {
+    expect(isTrustTierAllowed("space", null, { allowedSpaceIds: "*", allowedTrustTiers: [], principalKey: "u:1" })).toBe(true);
+    expect(isTrustTierAllowed("document", "owner_authored", { allowedSpaceIds: "*", allowedTrustTiers: [], principalKey: "u:1" })).toBe(false);
+    expect(
+      isDocAllowedByScope(
+        { id: "doc_h", spaceId: "spc_1", kind: "article", visibility: "system_hidden", trashedAt: null, trustTier: "owner_authored" },
+        ["work"],
+        { allowedSpaceIds: "*", tagAllowlist: ["work"], principalKey: "u:1" },
+      ),
+    ).toBe(false);
+    expect(isScopeRestricted({ allowedSpaceIds: "*", tagAllowlist: ["work"], principalKey: "u:1" })).toBe(true);
+    expect(isScopeRestricted({ allowedSpaceIds: "*", principalKey: "u:1" })).toBe(false);
+    const emptyTrustWhere = buildSyncScopeWhereSql({
+      allowedSpaceIds: "*",
+      allowedTrustTiers: [],
+      principalKey: "u:1",
+    });
+    expect(emptyTrustWhere.clauses.some((c) => c.startsWith("NOT ("))).toBe(true);
   });
 });

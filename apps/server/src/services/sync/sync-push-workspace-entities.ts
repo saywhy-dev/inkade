@@ -3,12 +3,13 @@ import {
   InkadeError,
   isBuiltinSeedSpaceId,
   isSystemSpaceId,
-  tagMatchesHierarchyFilter,
+  normalizeTagKey,
   type CreateDocumentTemplateInput,
   type CreateSavedViewInput,
   type EntityTypePattern,
   type UpdateSavedViewInput,
 } from "@inkade/core";
+import { normalizeSavedViewFilterTags } from "../saved-view-service.ts";
 import {
   assertAdminPrincipal,
   assertScope,
@@ -249,7 +250,7 @@ function buildSavedViewUpdateInput(
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.icon !== undefined ? { icon: input.icon } : {}),
     ...(input.color !== undefined ? { color: input.color } : {}),
-    ...(input.filter !== undefined ? { filter: input.filter } : {}),
+    ...(input.filter !== undefined ? { filter: normalizeSavedViewFilterTags(input.filter) } : {}),
     ...(input.displayMode !== undefined ? { displayMode: input.displayMode } : {}),
     ...(input.groupByField !== undefined ? { groupByField: input.groupByField } : {}),
     ...(input.visibleColumns !== undefined
@@ -270,7 +271,7 @@ function buildSavedViewCreateInput(
     name,
     ...(input.icon ? { icon: input.icon } : {}),
     ...(input.color ? { color: input.color } : {}),
-    filter: input.filter ?? {},
+    filter: normalizeSavedViewFilterTags(input.filter ?? {}),
     ...(input.displayMode !== undefined ? { displayMode: input.displayMode } : {}),
     ...(input.groupByField !== undefined ? { groupByField: input.groupByField } : {}),
     ...(input.visibleColumns !== undefined && input.visibleColumns !== null
@@ -353,7 +354,8 @@ export async function handlePreferencesPatch(
 function assertTagInAllowlist(principal: Principal, tagKey: string): void {
   const allowlist = principal.scope.tagAllowlist;
   if (allowlist === undefined) return;
-  if (!allowlist.some((pattern) => tagMatchesHierarchyFilter(tagKey, pattern))) {
+  const normalizedKey = normalizeTagKey(tagKey);
+  if (!allowlist.some((pattern) => normalizeTagKey(pattern) === normalizedKey)) {
     throw new InkadeError("FORBIDDEN", `Token tagAllowlist does not allow tag "${tagKey}"`);
   }
 }
@@ -367,7 +369,11 @@ export async function handleWorkspaceTagUpsert(
   if (perm !== "write" && perm !== "admin") {
     throw new InkadeError("FORBIDDEN", `Permission "${perm}" does not allow this sync operation`);
   }
-  assertTagInAllowlist(principal, op.entityId);
+  const sourceTag = normalizeTagKey(op.entityId);
+  if (!sourceTag) {
+    throw new InkadeError("VALIDATION_ERROR", "Tag key must not be empty");
+  }
+  assertTagInAllowlist(principal, sourceTag);
 
   const payload = op.payload;
   const metaPatch = {
@@ -377,17 +383,24 @@ export async function handleWorkspaceTagUpsert(
     ...(payload.description !== undefined ? { description: payload.description } : {}),
   };
 
-  const targetTag = payload.renameTo ?? payload.mergeInto ?? op.entityId;
-  if (targetTag !== op.entityId) {
+  const rawTargetTag = payload.renameTo ?? payload.mergeInto;
+  let targetTag = sourceTag;
+  if (rawTargetTag !== undefined) {
+    targetTag = normalizeTagKey(rawTargetTag);
+    if (!targetTag) {
+      throw new InkadeError("VALIDATION_ERROR", "Target tag key must not be empty");
+    }
+  }
+  if (targetTag !== sourceTag) {
     assertTagInAllowlist(principal, targetTag);
     const spaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
     const filter = buildScopeFilter(principal, spaces);
     if (filter.isEmpty) {
       throw new InkadeError("FORBIDDEN", "Token scope cannot mutate workspace entities");
     }
-    const entityTypes: readonly EntityTypePattern[] = ["document", "task", "project", "custom:*"];
+    const entityTypes: readonly EntityTypePattern[] = ["*"];
     const [outOfScopeSource, outOfScopeTarget] = await Promise.all([
-      deps.kernel.object.countOutOfScopeTaggedEntities(principal.workspaceId, op.entityId, entityTypes, filter),
+      deps.kernel.object.countOutOfScopeTaggedEntities(principal.workspaceId, sourceTag, entityTypes, filter),
       deps.kernel.object.countOutOfScopeTaggedEntities(principal.workspaceId, targetTag, entityTypes, filter),
     ]);
     if (outOfScopeSource > 0 || outOfScopeTarget > 0) {
@@ -395,7 +408,7 @@ export async function handleWorkspaceTagUpsert(
     }
     const res = await deps.kernel.object.renameOrMergeTag(
       principal.workspaceId,
-      op.entityId,
+      sourceTag,
       targetTag,
       metaPatch,
     );
@@ -407,7 +420,7 @@ export async function handleWorkspaceTagUpsert(
     };
   }
 
-  const meta = await deps.kernel.object.upsertTagMeta(principal.workspaceId, op.entityId, metaPatch);
+  const meta = await deps.kernel.object.upsertTagMeta(principal.workspaceId, sourceTag, metaPatch);
   return {
     status: "applied",
     canonicalEntityId: meta.tagKey,

@@ -76,10 +76,12 @@ export async function getSchemaValidationHintsOp(
   return validation;
 }
 
+type ListDocumentsServiceOptions = ListDocumentsOptions & { readonly q?: string | undefined };
+
 async function prepareListDocumentOptions(
   deps: Pick<DocumentServiceDeps, "kernel">,
   principal: Principal,
-  options?: ListDocumentsOptions & { readonly q?: string | undefined },
+  options?: ListDocumentsServiceOptions,
 ): Promise<ListDocumentsOptions | null> {
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
 
@@ -142,7 +144,7 @@ async function prepareListDocumentOptions(
 export async function listDocumentsOp(
   deps: Pick<DocumentServiceDeps, "kernel">,
   principal: Principal,
-  options?: ListDocumentsOptions & { readonly q?: string | undefined },
+  options?: ListDocumentsServiceOptions,
 ): Promise<readonly DocumentSummary[]> {
   const resolved = await prepareListDocumentOptions(deps, principal, options);
   if (!resolved) return [];
@@ -152,7 +154,7 @@ export async function listDocumentsOp(
 export async function listDocumentsPageOp(
   deps: Pick<DocumentServiceDeps, "kernel">,
   principal: Principal,
-  options?: ListDocumentsOptions & { readonly q?: string | undefined },
+  options?: ListDocumentsServiceOptions,
 ): Promise<PaginatedDocumentListResponse> {
   const resolved = await prepareListDocumentOptions(deps, principal, options);
   if (!resolved) {

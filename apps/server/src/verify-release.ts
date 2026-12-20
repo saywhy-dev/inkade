@@ -5,6 +5,7 @@ import { createInkadeClient } from "@inkade/sdk";
 import { createInkadeApp } from "./app.ts";
 import { verifyAttachment } from "./release-probes/attachments.ts";
 import { verifyBackupImport } from "./release-probes/backup-import.ts";
+import { SERVER_MCP_CLI_4_PROBE_ID, verifyCliHookTimeoutAndTransport } from "./release-probes/cli-hook-timeout.ts";
 import { verifyContentLimit } from "./release-probes/content-limit.ts";
 import { verifyErrorProjection } from "./release-probes/error-projection.ts";
 import { observe } from "./release-probes/helpers.ts";
@@ -12,8 +13,10 @@ import { verifyInputBoundary } from "./release-probes/input-boundary.ts";
 import { verifyLargeDocWrite13 } from "./release-probes/large-doc-write.ts";
 import { verifyOutlineLiveness } from "./release-probes/outline-liveness.ts";
 import { verifyProjectionParityR3 } from "./release-probes/projection-parity.ts";
+import { verifyQueryContract } from "./release-probes/query-contract.ts";
 import { verifyFtsAndOutlineParityR7, verifySearchFreeze16 } from "./release-probes/search-fts.ts";
 import { verifyDocOverwrite, verifyTrashLifecycleR4 } from "./release-probes/session-trash.ts";
+import { SERVER_MCP_CLI_1_PROBE_ID, verifySlugRetry } from "./release-probes/slug-retry.ts";
 import { verifyStaging, verifyStagingLifecycle } from "./release-probes/staging.ts";
 import { SERVER_SYNC_V3_1_PROBE_ID, verifySyncProtocolPriority } from "./release-probes/sync-protocol-priority.ts";
 import { verifyTrash } from "./release-probes/trash.ts";
@@ -46,6 +49,18 @@ async function run(dir: string) {
         control: false,
         checks: {},
       }));
+      const b4Slug = await verifySlugRetry(dir).catch(() => ({
+        serverMcpCli1: { control: false, checks: {} },
+        tagAndSlugCollisionR8: { control: false, checks: {} },
+      }));
+      const b5Query = await verifyQueryContract(dir).catch(() => ({
+        control: false,
+        checks: {},
+      }));
+      const b6Transport = await verifyCliHookTimeoutAndTransport().catch(() => ({
+        serverMcpCli4: { control: false, checks: {} },
+        r10Transport: { control: false, checks: {} },
+      }));
       const syncAndInputErrorProjectionR8 =
         b2Sync.protocolErrorProjectionR8.control &&
         Object.values(b2Sync.protocolErrorProjectionR8.checks).length > 0 &&
@@ -53,6 +68,14 @@ async function run(dir: string) {
         b2Input.control &&
         Object.values(b2Input.checks).length > 0 &&
         Object.values(b2Input.checks).every(Boolean);
+      const tagAndSlugCollisionR8 =
+        b4Slug.tagAndSlugCollisionR8.control &&
+        Object.values(b4Slug.tagAndSlugCollisionR8.checks).length > 0 &&
+        Object.values(b4Slug.tagAndSlugCollisionR8.checks).every(Boolean);
+      const queryContractR8 =
+        b5Query.control &&
+        Object.values(b5Query.checks).length > 0 &&
+        Object.values(b5Query.checks).every(Boolean);
       const results = {
         "server-api-scope-1": await observe(() => verifyBackupImport(dir)),
         [SERVER_SYNC_V3_1_PROBE_ID]: await observe(() => Promise.resolve(b2Sync.serverSyncV31)),
@@ -79,16 +102,26 @@ async function run(dir: string) {
         R7: await observe(() => verifyFtsAndOutlineParityR7(instance, owner)),
         "web-work-planning-1": await observe(() => verifyWorkPlanning120(owner)),
         R1: await observe(() => verifyRecoveryR1(owner)),
+        [SERVER_MCP_CLI_1_PROBE_ID]: await observe(() => Promise.resolve(b4Slug.serverMcpCli1)),
         "server-mcp-cli-3": await observe(() => Promise.resolve(b1Projection.serverMcpCli3)),
+        [SERVER_MCP_CLI_4_PROBE_ID]: await observe(() => Promise.resolve(b6Transport.serverMcpCli4)),
         R8: await observe(() =>
           Promise.resolve({
-            control: b1Projection.r8.control && b2Sync.protocolErrorProjectionR8.control && b2Input.control,
+            control:
+              b1Projection.r8.control &&
+              b2Sync.protocolErrorProjectionR8.control &&
+              b2Input.control &&
+              b4Slug.tagAndSlugCollisionR8.control &&
+              b5Query.control,
             checks: {
               ...b1Projection.r8.checks,
               syncAndInputErrorProjectionR8,
+              tagAndSlugCollisionR8,
+              queryContractR8,
             },
           }),
         ),
+        R10: await observe(() => Promise.resolve(b6Transport.r10Transport)),
       };
       writeFileSync(join(dir, "observations.json"), JSON.stringify(results), { flag: "wx" });
     } finally {

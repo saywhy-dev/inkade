@@ -13,6 +13,7 @@ import { hydrateDocumentRowSync } from "./document-hydrate.ts";
 import { deleteObjectRootSync, syncObjectRootTrashStateSync } from "../../helpers/objects-root.ts";
 import {
   addEntityTagsSync,
+  assertDocumentSlugAvailableSync,
   chunkIdsForInArray,
   deleteSearchIndexByScopeRootSync,
   nowIso,
@@ -102,6 +103,15 @@ export function restoreDocumentSync(
 ): DocumentRecord {
   const current = requireDocumentSync(ctx, workspaceId, documentId);
   assertDailyDateRestorable(ctx, workspaceId, documentId, current);
+  if (current.trashedAt !== null) {
+    assertDocumentSlugAvailableSync(
+      ctx.sqlite,
+      workspaceId,
+      current.spaceId,
+      current.slug,
+      documentId,
+    );
+  }
   const ts = nowIso();
   setTrashedAtSync(ctx, workspaceId, documentId, null, null, ts);
   const restored = { ...current, trashedAt: null, trashGeneration: null, updatedAt: ts };

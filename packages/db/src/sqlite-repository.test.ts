@@ -17,6 +17,11 @@ import {
   DEFAULT_WORKSPACE_ID,
   seedDefaultWorkspace,
 } from "./index.ts";
+import {
+  buildEntityScopeConditions,
+  buildSqlEntityScopePushdown,
+} from "./repositories/sqlite/scope-pushdown.ts";
+import { isTagsAllowed } from "./repositories/sqlite/sync-hydrate-scope.ts";
 import { withTestDb } from "./test-helpers/sqlite-harness.ts";
 
 describe("Narrow SQLite Repositories", () => {
@@ -906,5 +911,42 @@ describe("Narrow SQLite Repositories", () => {
       },
       { dailyDate: "2026-11-24" },
     );
+  });
+
+  test("B4 (R8) normalizes tagAllowlist case-insensitively and enforces exact equality (no prefix escalation)", () => {
+    const conds = buildEntityScopeConditions(DEFAULT_WORKSPACE_ID, ["document"], {
+      tagAllowlist: ["#Work"],
+    });
+    expect(conds).not.toBeNull();
+
+    const rawClauses: string[] = [];
+    const rawParams: Array<string | number> = [];
+    expect(
+      buildSqlEntityScopePushdown(
+        rawClauses,
+        rawParams,
+        ["document"],
+        { tagAllowlist: ["#Work"] },
+        {
+          workspaceIdExpr: "d.workspace_id",
+          entityIdExpr: "d.id",
+          spaceIdCol: "d.space_id",
+          fixedEntityType: "document",
+        },
+      ),
+    ).toBe(true);
+    expect(rawClauses.join(" ")).toContain("LOWER(et.tag_key) IN (?)");
+    expect(rawParams).toContain("work");
+
+    expect(
+      isTagsAllowed(["#WORK"], { allowedSpaceIds: "*", tagAllowlist: ["work"], principalKey: "k" }),
+    ).toBe(true);
+    expect(
+      isTagsAllowed(["eng/secret"], {
+        allowedSpaceIds: "*",
+        tagAllowlist: ["eng"],
+        principalKey: "k",
+      }),
+    ).toBe(false);
   });
 });

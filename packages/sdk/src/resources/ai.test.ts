@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { asDocumentId, asSpaceId, type AgentStepItem, type AskCitation } from "@inkade/core";
-import { InkadeApiError, isInkadeApiError } from "../errors.ts";
+import { InkadeApiError, isAbortError, isInkadeApiError, isTimeoutError } from "../errors.ts";
 import { InkadeHttpTransport, type FetchLike } from "../http-transport.ts";
 import { createAiResource, type AskStreamMetaEvent } from "./ai.ts";
 
@@ -214,5 +214,60 @@ describe("packages/sdk resources/ai streaming", () => {
     expect(isInkadeApiError(caughtRewrite)).toBe(true);
     expect((caughtRewrite as InkadeApiError).status).toBe(500);
     expect((caughtRewrite as InkadeApiError).code).toBe("STREAM_EMPTY");
+  });
+
+  test("cancels SSE reader and clears timers on idle timeout and AbortSignal abort", async () => {
+    let cancelCount = 0;
+    const makeHangingSseResponse = (): Response => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"type":"delta","text":"hi"}\n\n'));
+        },
+        cancel() {
+          cancelCount += 1;
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    };
+
+    const timeoutAi = createAiResource(
+      new InkadeHttpTransport({
+        baseUrl: "http://127.0.0.1:4311",
+        requestTimeoutMs: 60,
+        fetch: () => Promise.resolve(makeHangingSseResponse()),
+      }),
+    );
+
+    const startTimeout = Date.now();
+    let streamTimeoutErr: unknown;
+    try {
+      await timeoutAi.rewriteStream({ action: "polish", selectedText: "stuck" });
+    } catch (err) {
+      streamTimeoutErr = err;
+    }
+    expect(isTimeoutError(streamTimeoutErr)).toBe(true);
+    expect(Date.now() - startTimeout).toBeLessThan(500);
+    expect(cancelCount).toBe(1);
+
+    const abortController = new AbortController();
+    const abortAi = createAiResource(
+      new InkadeHttpTransport({
+        baseUrl: "http://127.0.0.1:4311",
+        requestTimeoutMs: 5_000,
+        fetch: () => Promise.resolve(makeHangingSseResponse()),
+      }),
+    );
+    setTimeout(() => abortController.abort(), 30);
+    let streamAbortErr: unknown;
+    try {
+      await abortAi.askStream({ question: "stuck?" }, { signal: abortController.signal });
+    } catch (err) {
+      streamAbortErr = err;
+    }
+    expect(isAbortError(streamAbortErr)).toBe(true);
+    expect(cancelCount).toBe(2);
   });
 });

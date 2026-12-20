@@ -8,7 +8,7 @@ import {
   isTrustTierScopedEntityType,
   type OpenEntityType,
 } from "@inkade/core";
-import type { SyncChangeRecordInput, SyncWorkspaceStateRecord } from "../object.store.ts";
+import type { SyncChangeRecordInput, SyncWorkspaceStateRecord } from "../sync-audit/types.ts";
 import { nowIso } from "../../helpers/common.ts";
 import {
   lookupEntityMetaForSync,

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { clipperTemplateSchema } from "@inkade/core";
 import { renderClipTemplate } from "@inkade/clipper-core/templates";
-import type { FetchLike, InkadeClient } from "@inkade/sdk";
+import { createTimeoutError, isTimeoutError, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import {
@@ -285,5 +285,91 @@ describe("@inkade/clipper AI interpreter", () => {
       docTitle: SAMPLE_ARTICLE.title,
     });
     expect(rewriteCalls[2]?.prompt).toContain("Summarize the article");
+  });
+
+  test("runAiPrompt does not fall back to BYOK on server timeout and enforces deadline on BYOK body reads", async () => {
+    const readyByok = {
+      enabled: true,
+      kind: "openai-compatible" as const,
+      baseUrl: "https://api.example.ai/v1",
+      model: "gpt-4o-mini",
+      apiKey: "sk-test-byok",
+    };
+    let byokCalls = 0;
+    const timeoutAiClient: Pick<InkadeClient, "ai"> = {
+      ai: {
+        getSettings: () => Promise.reject(new Error("unused")),
+        updateSettings: () => Promise.reject(new Error("unused")),
+        testEmbedding: () => Promise.reject(new Error("unused")),
+        askStream: () => Promise.reject(new Error("unused")),
+        rewriteStream: () => Promise.reject(createTimeoutError("server gateway timed out")),
+      },
+    };
+
+    let serverTimeoutErr: unknown;
+    try {
+      await runAiPrompt(readyByok, {
+        prompt: "Summarize",
+        article: SAMPLE_ARTICLE,
+        server: { client: timeoutAiClient },
+        fetchFn: () => {
+          byokCalls += 1;
+          return Promise.resolve(
+            jsonResponse({ choices: [{ message: { content: "should not run" } }] }),
+          );
+        },
+        timeoutMs: 200,
+      });
+    } catch (err) {
+      serverTimeoutErr = err;
+    }
+    expect(isTimeoutError(serverTimeoutErr)).toBe(true);
+    expect(byokCalls).toBe(0);
+
+    // Hanging res.json() body on 200 OK must time out within budget.
+    const hangingJsonStart = Date.now();
+    let hangingJsonErr: unknown;
+    try {
+      await runAiPrompt(readyByok, {
+        prompt: "Summarize",
+        article: SAMPLE_ARTICLE,
+        timeoutMs: 80,
+        fetchFn: () =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => new Promise<never>(() => {}),
+            text: () => Promise.resolve(""),
+            body: null,
+          } as unknown as Response),
+      });
+    } catch (err) {
+      hangingJsonErr = err;
+    }
+    expect(isTimeoutError(hangingJsonErr)).toBe(true);
+    expect(Date.now() - hangingJsonStart).toBeLessThan(500);
+
+    // Hanging res.text() body on non-2xx must time out within budget.
+    const hangingTextStart = Date.now();
+    let hangingTextErr: unknown;
+    try {
+      await runAiPrompt(readyByok, {
+        prompt: "Summarize",
+        article: SAMPLE_ARTICLE,
+        timeoutMs: 80,
+        fetchFn: () =>
+          Promise.resolve({
+            ok: false,
+            status: 502,
+            json: () => Promise.resolve({}),
+            text: () => new Promise<never>(() => {}),
+            body: null,
+          } as unknown as Response),
+      });
+    } catch (err) {
+      hangingTextErr = err;
+    }
+    expect(isTimeoutError(hangingTextErr)).toBe(true);
+    expect(Date.now() - hangingTextStart).toBeLessThan(500);
   });
 });

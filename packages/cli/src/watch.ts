@@ -10,13 +10,21 @@ import {
   type WakeEnvelope,
 } from "@inkade/core";
 import {
+  composeSignalWithDeadline,
+  createAbortError,
   createInkadeClient,
+  DEFAULT_SSE_CONNECT_TIMEOUT_MS,
+  DEFAULT_SSE_IDLE_TIMEOUT_MS,
   subscribeInkadeEvents,
   type FetchLike,
   type InkadeClient,
 } from "@inkade/sdk";
 import { buildSidecarSecretFetch } from "./local-discovery.ts";
 import { executeNudge } from "./nudge.ts";
+
+const DEFAULT_WATCH_HEARTBEAT_TIMEOUT_MS = 10_000;
+const DEFAULT_WATCH_ACK_TIMEOUT_MS = 10_000;
+const DEFAULT_WATCH_NUDGE_TIMEOUT_MS = 15_000;
 
 export interface WatchSessionTarget {
   readonly profile: HarnessWakeProfile;
@@ -118,10 +126,15 @@ export async function processWatchWakeEvent(options: {
   readonly target: WatchSessionTarget;
   readonly client: Pick<InkadeClient, "threadBindings">;
   readonly output?: NodeJS.WritableStream | undefined;
+  readonly signal?: AbortSignal | undefined;
   readonly executeNudgeFn?: typeof executeNudge | undefined;
   readonly onNonFatalError?: ((error: unknown) => void) | undefined;
 }): Promise<WatchWakeAction> {
-  const { wake, target, client } = options;
+  const { wake, target, client, signal } = options;
+
+  if (signal?.aborted) {
+    return { action: "ignored", reason: "aborted" };
+  }
 
   if (!shouldHandleWatchWake(wake, target)) {
     return { action: "ignored", reason: "session_mismatch" };
@@ -136,6 +149,10 @@ export async function processWatchWakeEvent(options: {
     return { action: "ignored", reason: "harness_does_not_wake_idle" };
   }
 
+  const ackOptions = signal
+    ? { signal, timeoutMs: DEFAULT_WATCH_ACK_TIMEOUT_MS }
+    : { timeoutMs: DEFAULT_WATCH_ACK_TIMEOUT_MS };
+
   if (target.profile.nudge) {
     if (!target.sessionId) {
       return { action: "ignored", reason: "missing_session_id" };
@@ -146,28 +163,40 @@ export async function processWatchWakeEvent(options: {
         profile: target.profile,
         wake,
         sessionId: target.sessionId,
+        timeoutMs: DEFAULT_WATCH_NUDGE_TIMEOUT_MS,
+        ...(signal ? { signal } : {}),
       });
       if (!res.executed) {
         return { action: "ignored", reason: res.skippedReason ?? "nudge_skipped" };
       }
-      await client.threadBindings
-        .ackWakeEvent(wake.id, { status: "acked" })
-        .catch((ackErr) => options.onNonFatalError?.(ackErr));
+      if (!signal?.aborted) {
+        await client.threadBindings
+          .ackWakeEvent(wake.id, { status: "acked" }, ackOptions)
+          .catch((ackErr) => options.onNonFatalError?.(ackErr));
+      }
       return { action: "nudged", wakeId: wake.id };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await client.threadBindings
-        .ackWakeEvent(wake.id, { status: "failed", error: truncateText(message, 500, "") })
-        .catch((ackErr) => options.onNonFatalError?.(ackErr));
+      if (!signal?.aborted) {
+        await client.threadBindings
+          .ackWakeEvent(
+            wake.id,
+            { status: "failed", error: truncateText(message, 500, "") },
+            ackOptions,
+          )
+          .catch((ackErr) => options.onNonFatalError?.(ackErr));
+      }
       return { action: "nudge_failed", wakeId: wake.id, error: message };
     }
   }
 
   const out = options.output ?? process.stdout;
   out.write(`${JSON.stringify(buildWatchMonitorPayload(wake, target))}\n`);
-  await client.threadBindings
-    .ackWakeEvent(wake.id, { status: "acked" })
-    .catch((ackErr) => options.onNonFatalError?.(ackErr));
+  if (!signal?.aborted) {
+    await client.threadBindings
+      .ackWakeEvent(wake.id, { status: "acked" }, ackOptions)
+      .catch((ackErr) => options.onNonFatalError?.(ackErr));
+  }
   return { action: "monitor_emitted", wakeId: wake.id };
 }
 
@@ -200,23 +229,50 @@ export function startWatchBridge(options: RunWatchCommandOptions): {
     ...(fetchFn ? { fetch: fetchFn } : {}),
   });
   const adeKind = normalizeHostKind(options.profile.name);
+  const stopController = new AbortController();
+  let resolved = false;
+  let activeHeartbeatCleanup: (() => void) | null = null;
+  const activeWakeControllers = new Set<AbortController>();
+
   const sendHeartbeat = () => {
-    if (!options.sessionId) return;
+    if (resolved || stopController.signal.aborted || !options.sessionId) return;
+    activeHeartbeatCleanup?.();
+    const composed = composeSignalWithDeadline(
+      stopController.signal,
+      DEFAULT_WATCH_HEARTBEAT_TIMEOUT_MS,
+      {
+        message: `Watch heartbeat timed out after ${DEFAULT_WATCH_HEARTBEAT_TIMEOUT_MS}ms`,
+        outcomeMayBeUnknown: true,
+      },
+    );
+    const cleanupHb = (): void => {
+      composed.cleanup();
+      if (activeHeartbeatCleanup === cleanupHb) {
+        activeHeartbeatCleanup = null;
+      }
+    };
+    activeHeartbeatCleanup = cleanupHb;
     void client.threadBindings
-      .heartbeatBridgeSession({
-        harnessName: options.profile.name,
-        adeKind,
-        externalThreadId: options.sessionId,
-        workspacePath: options.workspacePath ?? null,
-        pid: process.ppid ?? process.pid,
-        capabilities: {
-          hookDialect: options.profile.hookDialect ?? null,
-          wakesIdle: options.profile.wakesIdle,
-          watch: true,
+      .heartbeatBridgeSession(
+        {
+          harnessName: options.profile.name,
+          adeKind,
+          externalThreadId: options.sessionId,
+          workspacePath: options.workspacePath ?? null,
+          pid: process.ppid ?? process.pid,
+          capabilities: {
+            hookDialect: options.profile.hookDialect ?? null,
+            wakesIdle: options.profile.wakesIdle,
+            watch: true,
+          },
+          status: "online",
         },
-        status: "online",
+        { signal: composed.signal, timeoutMs: DEFAULT_WATCH_HEARTBEAT_TIMEOUT_MS },
+      )
+      .catch((hbErr) => {
+        if (!resolved) options.onNonFatalError?.(hbErr);
       })
-      .catch((hbErr) => options.onNonFatalError?.(hbErr));
+      .finally(cleanupHb);
   };
 
   sendHeartbeat();
@@ -229,10 +285,20 @@ export function startWatchBridge(options: RunWatchCommandOptions): {
       baseUrl: options.baseUrl,
       ...(options.token ? { token: options.token } : {}),
       ...(fetchFn ? { fetch: fetchFn } : {}),
+      connectTimeoutMs: DEFAULT_SSE_CONNECT_TIMEOUT_MS,
+      idleTimeoutMs: DEFAULT_SSE_IDLE_TIMEOUT_MS,
+      signal: stopController.signal,
     },
     {
+      onError: options.onNonFatalError,
       onEvent: (event: InkadeEvent) => {
-        if (event.type !== "wake.enqueued") return;
+        if (resolved || stopController.signal.aborted || event.type !== "wake.enqueued") return;
+        const wakeController = new AbortController();
+        const onStopAbort = (): void => {
+          wakeController.abort(stopController.signal.reason);
+        };
+        stopController.signal.addEventListener("abort", onStopAbort, { once: true });
+        activeWakeControllers.add(wakeController);
         void processWatchWakeEvent({
           wake: event.payload.wake,
           target: {
@@ -242,20 +308,27 @@ export function startWatchBridge(options: RunWatchCommandOptions): {
           },
           client,
           output: options.output,
-        }).catch((error: unknown) => {
-          // A failed write (EPIPE) used to become an unhandled rejection and kill the watch daemon.
-          if (options.onNonFatalError) {
-            options.onNonFatalError(error);
-            return;
-          }
-          const message = error instanceof Error ? error.message : String(error);
-          process.stderr.write(`inkade watch: wake handling failed: ${message}\n`);
-        });
+          signal: wakeController.signal,
+          onNonFatalError: options.onNonFatalError,
+        })
+          .catch((error: unknown) => {
+            if (resolved || wakeController.signal.aborted) return;
+            // A failed write (EPIPE) used to become an unhandled rejection and kill the watch daemon.
+            if (options.onNonFatalError) {
+              options.onNonFatalError(error);
+              return;
+            }
+            const message = error instanceof Error ? error.message : String(error);
+            process.stderr.write(`inkade watch: wake handling failed: ${message}\n`);
+          })
+          .finally(() => {
+            stopController.signal.removeEventListener("abort", onStopAbort);
+            activeWakeControllers.delete(wakeController);
+          });
       },
     },
   );
 
-  let resolved = false;
   let resolveDone!: () => void;
   const done = new Promise<void>((resolve) => {
     resolveDone = resolve;
@@ -265,6 +338,16 @@ export function startWatchBridge(options: RunWatchCommandOptions): {
     if (resolved) return;
     resolved = true;
     clearInterval(heartbeatTimer);
+    if (options.signal) {
+      options.signal.removeEventListener("abort", stop);
+    }
+    const stopReason = createAbortError("watch stopped");
+    stopController.abort(stopReason);
+    activeHeartbeatCleanup?.();
+    for (const wakeController of activeWakeControllers) {
+      wakeController.abort(stopReason);
+    }
+    activeWakeControllers.clear();
     sub.unsubscribe();
     resolveDone();
   };

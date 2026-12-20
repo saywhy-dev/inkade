@@ -336,6 +336,16 @@ export const SERVER_PROBES = new Map([
       "webRecoveryUi",
     ],
   }],
+  ["server-mcp-cli-1", {
+    fixture: "Normalized document slugs without silent suffixes, trash/cross-space semantics, >500-doc MCP upsert/get, concurrent retry, and zero hidden-slug leakage",
+    required: [
+      "normalizedSlugStrictNoSuffix",
+      "crossSpaceAndTrashSemantics",
+      "mcpUpsertOver500Docs",
+      "concurrentUpsertRetrySingleWinner",
+      "hiddenSlugConflictNoLeak",
+    ],
+  }],
   ["server-mcp-cli-3", {
     fixture: "Owner, read-only, denyHardDelete, and scoped tokens exercise hard delete across documents, tasks, custom objects, audit rollback, REST, MCP, and Sync V3",
     required: [
@@ -347,8 +357,17 @@ export const SERVER_PROBES = new Map([
       "auditRollbackDenyAndHidden",
     ],
   }],
+  ["server-mcp-cli-4", {
+    fixture: "CLI hook against hanging headers/body and never-EOF stdin exits bounded, releases resources, obeys non-critical/critical exit policy, and marks write timeouts timeout_unknown",
+    required: [
+      "hookTimesOutOnHangingServer",
+      "hookReleasesResourcesAndStdin",
+      "hookNonCriticalExitsZeroWithEmptyOutput",
+      "writeTimeoutReportedUnknownNotSuccess",
+    ],
+  }],
   ["R8", {
-    fixture: "Cross-layer error projection, sync protocol mismatch priority, and MCP/multipart/editor-host input boundaries (B1+B2 slices; awaits B4/B5/B8 slices)",
+    fixture: "Cross-layer error projection, sync protocol mismatch, MCP/multipart boundaries, slug/tag/scopeHash normalization, and query contracts (B1+B2+B4+B5-DB slices; awaits B8 outline/audit parity)",
     required: [
       "errorProjectionR8",
       "visibleReadOnlyForbidden",
@@ -357,8 +376,21 @@ export const SERVER_PROBES = new Map([
       "unknownErrorsRedacted",
       "syncAndInputErrorProjectionR8",
       "tagAndSlugCollisionR8",
+      "queryContractR8",
       "outlineAndQueryContractR8",
       "displayAndAuditParityR8",
+    ],
+  }],
+  ["R10", {
+    fixture: "SDK/SSE/embed/SSRF/AI-stream/realtime/MCP/Clipper deadlines and abort propagation paired with localized user-facing error separation (B6 slice; awaits B8 user-facing/diagnostics separation)",
+    required: [
+      "sdkRequestAndBodyDeadline",
+      "sseConnectIdleAndAbortBounded",
+      "ssrfAndAiStreamBounded",
+      "realtimeAndMcpCleanup",
+      "clipperNestedFetchBounded",
+      "userFacingErrorLocalizedNoRawLeak",
+      "diagnosticsRedactedAndSeparable",
     ],
   }],
 ]);

@@ -5,6 +5,7 @@ import {
   isPlainRecord,
   isTrustTierScopedEntityType,
   matchesEntityTypePattern,
+  normalizeTagKey,
   resolveAllowedSpaceIds,
   resolveSyncProtocolRange,
   sha256Hex,
@@ -299,13 +300,18 @@ function rowMatchesTagAllowlist(
   tagAllowlist: readonly string[] | undefined,
 ): boolean {
   if (tagAllowlist === undefined || !isTagGatedChangelogRow(row)) return true;
-  if (tagAllowlist.length === 0) return false;
+  const allowedTags = new Set(
+    tagAllowlist.map(normalizeTagKey).filter((tag) => tag.length > 0),
+  );
+  if (allowedTags.size === 0) return false;
   if (row.entityType === "workspace_tag") {
-    return tagAllowlist.some((tag) => row.entityId === tag || row.entityId.startsWith(`${tag}/`));
+    return allowedTags.has(normalizeTagKey(row.entityId));
   }
   const prevTags: unknown = row.prevTags;
   if (!Array.isArray(prevTags)) return false;
-  return prevTags.some((tag: unknown) => typeof tag === "string" && tagAllowlist.includes(tag));
+  return prevTags.some(
+    (tag: unknown) => typeof tag === "string" && allowedTags.has(normalizeTagKey(tag)),
+  );
 }
 
 function isTrustTierGatedChangelogRow(row: SyncChangelogRow): boolean {

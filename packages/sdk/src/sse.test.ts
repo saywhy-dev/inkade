@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { asEventId, asSpaceId, type InkadeEvent } from "@inkade/core";
 import { InkadeApiError } from "./errors.ts";
 import type { FetchLike } from "./http-transport.ts";
-import { subscribeInkadeEvents } from "./sse.ts";
+import {
+  DEFAULT_SSE_CONNECT_TIMEOUT_MS,
+  DEFAULT_SSE_IDLE_TIMEOUT_MS,
+  subscribeInkadeEvents,
+} from "./sse.ts";
 import {
   apiErrorResponse,
   jsonResponse,
@@ -598,5 +602,55 @@ describe("packages/sdk SSE connectTimeoutMs, idleTimeoutMs, and abort semantics"
 
     expect(calls).toBe(2);
     expect(errors).toHaveLength(1);
+  });
+
+  test("defaults connectTimeoutMs=15s and idleTimeoutMs=60s and honors external AbortSignal quietly", async () => {
+    expect(DEFAULT_SSE_CONNECT_TIMEOUT_MS).toBe(15_000);
+    expect(DEFAULT_SSE_IDLE_TIMEOUT_MS).toBe(60_000);
+
+    // Verify default timers are actually scheduled when connect/idle timeouts are omitted.
+    const scheduledDelays: number[] = [];
+    const origSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (typeof ms === "number") scheduledDelays.push(ms);
+      return origSetTimeout(fn, ms, ...(args as []));
+    }) as typeof setTimeout;
+
+    let aborted = false;
+    let calls = 0;
+    const errors: unknown[] = [];
+    const reconnects: number[] = [];
+    const externalAc = new AbortController();
+    const fetchFn: FetchLike = (_input, init) => {
+      calls += 1;
+      init?.signal?.addEventListener("abort", () => {
+        aborted = true;
+      });
+      return Promise.resolve(openEventStream());
+    };
+
+    try {
+      const sub = subscribeInkadeEvents(
+        { baseUrl: BASE_URL, fetch: fetchFn, signal: externalAc.signal },
+        {
+          onEvent: () => {},
+          onError: (err) => errors.push(err),
+          onReconnect: (attempt) => reconnects.push(attempt),
+        },
+      );
+      await waitForCondition(() => calls === 1, { label: "initial SSE open" });
+      await new Promise((resolve) => origSetTimeout(resolve, 10));
+      externalAc.abort();
+      await new Promise((resolve) => origSetTimeout(resolve, 15));
+      sub.unsubscribe();
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+    }
+
+    expect(scheduledDelays).toContain(15_000);
+    expect(scheduledDelays).toContain(60_000);
+    expect(aborted).toBe(true);
+    expect(errors).toEqual([]);
+    expect(reconnects).toEqual([]);
   });
 });

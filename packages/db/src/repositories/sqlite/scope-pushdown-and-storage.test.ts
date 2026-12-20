@@ -182,6 +182,17 @@ describe("sqlite scope pushdown, storage stats & attachment contracts", () => {
       expect(queryDocs(buildEntityScopeConditions(WS_ID, ["document"], { tag: "pub" }))).toEqual(["doc_live_user"]);
       expect(queryDocs(buildEntityScopeConditions(WS_ID, ["document"], { tag: "temp_deleted" }))).toEqual([]);
       expect(queryDocs(buildEntityScopeConditions(WS_ID, ["document"], { tags: ["pub"], tagAllowlist: ["pub"] }))).toEqual(["doc_live_user"]);
+      expect(queryDocs(buildEntityScopeConditions(WS_ID, ["document"], { tagAllowlist: ["#", "   "] }))).toEqual([]);
+      const emptyNormClauses: string[] = [];
+      expect(
+        buildSqlEntityScopePushdown(emptyNormClauses, [], ["document"], { tagAllowlist: ["#"] }, {
+          workspaceIdExpr: "d.workspace_id",
+          entityIdExpr: "d.id",
+          spaceIdCol: "d.space_id",
+          fixedEntityType: "document",
+        }),
+      ).toBe(true);
+      expect(emptyNormClauses).toContain("0 = 1");
 
       // Empty allowedVisibilities fails closed
       expect(buildEntityScopeConditions(WS_ID, ["document"], undefined, { allowedVisibilities: [] })).toBeNull();

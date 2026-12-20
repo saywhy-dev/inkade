@@ -303,4 +303,93 @@ describe("AI stream abort teardown", () => {
     expect(events).toContain("error");
     expect(cancelled).toBe(true);
   });
+
+  test("wrapFetch removes abort listener after normal stream completion and streamAiModelText enforces idleTimeoutMs", async () => {
+    const controller = new AbortController();
+    const sig = controller.signal;
+    let added = 0;
+    let removed = 0;
+    const origAdd = sig.addEventListener.bind(sig);
+    const origRemove = sig.removeEventListener.bind(sig);
+    sig.addEventListener = (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) => {
+      if (type === "abort") added += 1;
+      origAdd(type, listener, options);
+    };
+    sig.removeEventListener = (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | EventListenerOptions,
+    ) => {
+      if (type === "abort") removed += 1;
+      origRemove(type, listener, options);
+    };
+
+    const tracker = createAiSseTerminalTracker();
+    const wrapped = tracker.wrapFetch(() =>
+      Promise.resolve(
+        new Response("data: hello\n\ndata: [DONE]\n\n", {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        }),
+      ),
+    );
+    const res = await wrapped("https://ai.example.test/v1", { signal: sig });
+    await res.text();
+    await Bun.sleep(10);
+    expect(added).toBe(1);
+    expect(removed).toBe(1);
+
+    // Idle timeout fires when stream emits one chunk then stalls well before generationTimeoutMs.
+    let idleCancelled = false;
+    const encoder = new TextEncoder();
+    const stallTracker = createAiSseTerminalTracker();
+    const model = createChatLanguageModel({
+      provider: "openai",
+      baseUrl: "https://ai.example.test/v1",
+      model: "mock-model",
+      apiKey: "sk-test",
+      fetchFn: stallTracker.wrapFetch(() =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(ctrl) {
+                ctrl.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ id: "c1", choices: [{ index: 0, delta: { content: "first" } }] })}\n\n`,
+                  ),
+                );
+              },
+              cancel() {
+                idleCancelled = true;
+              },
+            }),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          ),
+        ),
+      ),
+    });
+
+    const outcomes = [];
+    for await (const item of streamAiModelText({
+      model,
+      system: "",
+      prompt: "hello",
+      temperature: 0.2,
+      generationTimeoutMs: 5_000,
+      idleTimeoutMs: 80,
+      sseTerminalTracker: stallTracker,
+    })) {
+      outcomes.push(item);
+    }
+    const errOutcome = outcomes.find((item) => item.type === "error") as
+      | { type: "error"; code: string; timeoutKind?: string }
+      | undefined;
+    expect(errOutcome?.code).toBe("UPSTREAM_ERROR");
+    expect(errOutcome?.timeoutKind).toBe("idle");
+    expect(idleCancelled).toBe(true);
+  });
 });

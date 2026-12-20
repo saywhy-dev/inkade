@@ -3,6 +3,7 @@ import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
   intersectEntityTypePatterns,
   matchesEntityTypePattern,
+  normalizeTagKey,
   type ContentTrustTier,
   type DocumentVisibility,
   type OpenEntityType,
@@ -174,6 +175,10 @@ function buildRawSqlEntityTypeClause(
   return `(${typeParts.join(" OR ")})`;
 }
 
+function normalizeTagFilterGroup(tags: readonly string[]): string[] {
+  return [...new Set(tags.map(normalizeTagKey).filter((tag) => tag.length > 0))];
+}
+
 function appendDrizzleTagFilter(
   conditions: SQL[],
   workspaceCol: AnySQLiteColumn,
@@ -181,8 +186,13 @@ function appendDrizzleTagFilter(
   entityIdCol: AnySQLiteColumn,
   tags: readonly string[],
 ): void {
+  const normalizedTags = normalizeTagFilterGroup(tags);
+  if (normalizedTags.length === 0) {
+    conditions.push(SQL_DENY_ALL);
+    return;
+  }
   const valueList = sql.join(
-    tags.map((tag) => sql`${tag}`),
+    normalizedTags.map((tag) => sql`${tag}`),
     sql`, `,
   );
   conditions.push(
@@ -192,7 +202,7 @@ function appendDrizzleTagFilter(
         AND et.entity_type = ${entityTypeSql}
         AND et.entity_id = ${entityIdCol}
         AND et.deleted_at IS NULL
-        AND et.tag_key IN (${valueList})
+        AND LOWER(et.tag_key) IN (${valueList})
     )`,
   );
 }
@@ -309,14 +319,19 @@ function appendRawSqlTagFilter(
   entityTypeExpr: string,
   tags: readonly string[],
 ): void {
-  const placeholders = tags.map(() => "?").join(", ");
+  const normalizedTags = normalizeTagFilterGroup(tags);
+  if (normalizedTags.length === 0) {
+    whereClauses.push("0 = 1");
+    return;
+  }
+  const placeholders = normalizedTags.map(() => "?").join(", ");
   whereClauses.push(
-    `EXISTS (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ${columns.workspaceIdExpr} AND et.entity_type = ${entityTypeExpr} AND et.entity_id = ${columns.entityIdExpr} AND et.deleted_at IS NULL AND et.tag_key IN (${placeholders}))`,
+    `EXISTS (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ${columns.workspaceIdExpr} AND et.entity_type = ${entityTypeExpr} AND et.entity_id = ${columns.entityIdExpr} AND et.deleted_at IS NULL AND LOWER(et.tag_key) IN (${placeholders}))`,
   );
   if (columns.fixedEntityType && !columns.entityTypeCol) {
     params.push(columns.fixedEntityType);
   }
-  params.push(...tags);
+  params.push(...normalizedTags);
 }
 
 /**

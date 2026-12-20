@@ -4,8 +4,8 @@
  *
  * V3.1 physically deleted the legacy `repositories/ports/**` mirror layer, so these store types are
  * now the single source of truth for every caller of `@inkade/db`. The barrel stays explicit (never
- * `export *`) because `SyncChangeRecordInput` and `SyncWorkspaceStateRecord` are declared once per
- * domain that records sync rows; `sync-audit` owns the public spelling.
+ * `export *`), and `sync-audit/types.ts` is the sole canonical definition of `SyncChangeRecordInput`
+ * and `SyncWorkspaceStateRecord`.
  */
 export { createObjectStore, type ObjectStore } from "./object.store.ts";
 export { createWorkStore, type WorkStore } from "./work.store.ts";

@@ -1098,4 +1098,48 @@ describe("Sync V3 semantic coverage, protected fields, CVR, and manifest isolati
     }
     expect(ENTITY_TYPE_MANIFEST_HASH).toBe(baselineHash);
   });
+
+  test("document upsert and patch reject un-normalizable slugs like '///' and canonicalize valid slugs", () => {
+    const baseUpsert = {
+      op: "object.upsert",
+      entityType: "document",
+      entityId: "doc_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      payload: {
+        spaceId: "spc_1",
+        kind: "article",
+        contentMarkdown: "Body",
+      },
+    } as const;
+    expect(
+      syncMutationOpSchema.safeParse({
+        ...baseUpsert,
+        payload: { ...baseUpsert.payload, slug: "///" },
+      }).success,
+    ).toBe(false);
+    const validUpsert = syncMutationOpSchema.parse({
+      ...baseUpsert,
+      payload: { ...baseUpsert.payload, slug: "  My Test Slug! " },
+    });
+    expect(validUpsert.op).toBe("object.upsert");
+    if (validUpsert.op === "object.upsert" && validUpsert.entityType === "document") {
+      expect(validUpsert.payload.slug).toBe("my-test-slug");
+    }
+
+    const basePatch = {
+      op: "object.patch",
+      entityType: "document",
+      entityId: "doc_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+    } as const;
+    expect(
+      syncMutationOpSchema.safeParse({ ...basePatch, patch: { slug: "///" } }).success,
+    ).toBe(false);
+    const validPatch = syncMutationOpSchema.parse({
+      ...basePatch,
+      patch: { slug: "  Patched Slug! " },
+    });
+    expect(validPatch.op).toBe("object.patch");
+    if (validPatch.op === "object.patch" && validPatch.entityType === "document") {
+      expect(validPatch.patch.slug).toBe("patched-slug");
+    }
+  });
 });

@@ -13,9 +13,11 @@ export type AiTextStreamOutcome =
       readonly type: "error";
       readonly message: string;
       readonly code: "UPSTREAM_ERROR" | "UPSTREAM_FETCH_ERROR";
+      readonly timeoutKind?: "generation" | "idle" | undefined;
     };
 
 const DEFAULT_AI_STREAM_GENERATION_TIMEOUT_MS = 90_000;
+const DEFAULT_AI_STREAM_IDLE_TIMEOUT_MS = 30_000;
 
 /** Tracks a clean OpenAI `[DONE]` sentinel or Anthropic `message_stop` on the raw SSE body. */
 export interface AiSseTerminalTracker {
@@ -60,10 +62,17 @@ export function createAiSseTerminalTracker(): AiSseTerminalTracker {
       });
       const writer = scanner.writable.getWriter();
       let aborted = false;
+      let listenerAttached = false;
       const signal = init?.signal;
+      const detachAbort = (): void => {
+        if (!signal || !listenerAttached) return;
+        listenerAttached = false;
+        signal.removeEventListener("abort", onAbort);
+      };
       const cancelUpstream = (reason?: unknown): void => {
         if (aborted) return;
         aborted = true;
+        detachAbort();
         void reader.cancel(reason).catch(() => {
           // The source may already be errored by the transport's own abort listener.
         });
@@ -71,8 +80,15 @@ export function createAiSseTerminalTracker(): AiSseTerminalTracker {
           // The consumer may already have abandoned the writable side.
         });
       };
-      if (signal?.aborted) cancelUpstream(signal.reason);
-      else signal?.addEventListener("abort", () => cancelUpstream(signal.reason), { once: true });
+      const onAbort = (): void => {
+        cancelUpstream(signal?.reason);
+      };
+      if (signal?.aborted) {
+        cancelUpstream(signal.reason);
+      } else if (signal) {
+        listenerAttached = true;
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
       void (async () => {
         try {
           for (;;) {
@@ -88,6 +104,8 @@ export function createAiSseTerminalTracker(): AiSseTerminalTracker {
         } catch {
           // The AI SDK owns the consumer side; a cancelled reader is expected on abort.
           cancelUpstream();
+        } finally {
+          detachAbort();
         }
       })();
       return new Response(scanner.readable, {
@@ -111,13 +129,27 @@ function resolveGenerationTimeoutMs(override: number | undefined): number {
   return Math.floor(parsed);
 }
 
-function timeoutMessage(timeoutMs: number): string {
-  return `AI generation timed out after ${timeoutMs}ms`;
+function resolveIdleTimeoutMs(override: number | undefined): number {
+  if (override !== undefined && Number.isFinite(override) && override > 0) {
+    return Math.floor(override);
+  }
+  const raw = process.env.INKADE_AI_STREAM_IDLE_TIMEOUT_MS;
+  const parsed = Number(raw ?? "");
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_AI_STREAM_IDLE_TIMEOUT_MS;
+  }
+  return Math.floor(parsed);
+}
+
+function timeoutMessage(kind: "generation" | "idle", timeoutMs: number): string {
+  return kind === "idle"
+    ? `AI stream idle timed out after ${timeoutMs}ms`
+    : `AI generation timed out after ${timeoutMs}ms`;
 }
 
 /**
  * Shared Vercel AI SDK `streamText` consumer handling partial finish-reason termination, abort
- * propagation, generation timeouts, and clean-vs-truncated SSE termination across Ask and AI
+ * propagation, generation/idle timeouts, and clean-vs-truncated SSE termination across Ask and AI
  * Rewrite endpoints.
  */
 export async function* streamAiModelText(params: {
@@ -127,6 +159,7 @@ export async function* streamAiModelText(params: {
   readonly temperature: number;
   readonly signal?: AbortSignal | undefined;
   readonly generationTimeoutMs?: number | undefined;
+  readonly idleTimeoutMs?: number | undefined;
   readonly sseTerminalTracker?: AiSseTerminalTracker | undefined;
   readonly fallbackStreamErrorMessage?: string | undefined;
   readonly fallbackFetchErrorMessage?: string | undefined;
@@ -135,10 +168,42 @@ export async function* streamAiModelText(params: {
 }): AsyncGenerator<AiTextStreamOutcome, void, void> {
   const { signal } = params;
   const timeoutMs = resolveGenerationTimeoutMs(params.generationTimeoutMs);
-  const generationTimeout = AbortSignal.timeout(timeoutMs);
+  const idleTimeoutMs = resolveIdleTimeoutMs(params.idleTimeoutMs);
+  const generationController = new AbortController();
+  const idleController = new AbortController();
+  let timeoutKind: "generation" | "idle" | null = null;
+
+  const genTimer = setTimeout(() => {
+    timeoutKind ??= "generation";
+    generationController.abort(new Error(timeoutMessage("generation", timeoutMs)));
+  }, timeoutMs);
+  genTimer.unref?.();
+
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const resetIdleTimer = (): void => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      timeoutKind ??= "idle";
+      idleController.abort(new Error(timeoutMessage("idle", idleTimeoutMs)));
+    }, idleTimeoutMs);
+    idleTimer.unref?.();
+  };
+  resetIdleTimer();
+
   const combinedSignal = signal
-    ? AbortSignal.any([signal, generationTimeout])
-    : generationTimeout;
+    ? AbortSignal.any([signal, generationController.signal, idleController.signal])
+    : AbortSignal.any([generationController.signal, idleController.signal]);
+
+  const makeTimeoutErrorOutcome = (): AiTextStreamOutcome => {
+    const kind = timeoutKind ?? (idleController.signal.aborted ? "idle" : "generation");
+    return {
+      type: "error",
+      code: "UPSTREAM_ERROR",
+      timeoutKind: kind,
+      message: timeoutMessage(kind, kind === "idle" ? idleTimeoutMs : timeoutMs),
+    };
+  };
+
   try {
     const result = streamText({
       model: params.model,
@@ -157,12 +222,8 @@ export async function* streamAiModelText(params: {
     let fullText = "";
     for await (const part of result.stream) {
       if (part.type === "abort") {
-        if (generationTimeout.aborted && !signal?.aborted) {
-          yield {
-            type: "error",
-            message: timeoutMessage(timeoutMs),
-            code: "UPSTREAM_ERROR",
-          };
+        if (timeoutKind !== null && !signal?.aborted) {
+          yield makeTimeoutErrorOutcome();
         } else {
           yield { type: "aborted" };
         }
@@ -172,14 +233,11 @@ export async function* streamAiModelText(params: {
         yield { type: "aborted" };
         return;
       }
-      if (generationTimeout.aborted) {
-        yield {
-          type: "error",
-          message: timeoutMessage(timeoutMs),
-          code: "UPSTREAM_ERROR",
-        };
+      if (timeoutKind !== null) {
+        yield makeTimeoutErrorOutcome();
         return;
       }
+      resetIdleTimer();
       if (part.type === "text-delta") {
         fullText += part.text;
         yield { type: "delta", text: part.text };
@@ -199,12 +257,8 @@ export async function* streamAiModelText(params: {
       }
     }
 
-    if (generationTimeout.aborted && !signal?.aborted) {
-      yield {
-        type: "error",
-        message: timeoutMessage(timeoutMs),
-        code: "UPSTREAM_ERROR",
-      };
+    if (timeoutKind !== null && !signal?.aborted) {
+      yield makeTimeoutErrorOutcome();
       return;
     }
     yield { type: "done", fullText };
@@ -213,12 +267,8 @@ export async function* streamAiModelText(params: {
       yield { type: "aborted" };
       return;
     }
-    if (generationTimeout.aborted) {
-      yield {
-        type: "error",
-        message: timeoutMessage(timeoutMs),
-        code: "UPSTREAM_ERROR",
-      };
+    if (timeoutKind !== null) {
+      yield makeTimeoutErrorOutcome();
       return;
     }
     const message = extractUpstreamErrorMessage(
@@ -227,5 +277,11 @@ export async function* streamAiModelText(params: {
       params.knownSecrets,
     );
     yield { type: "error", message, code: "UPSTREAM_FETCH_ERROR" };
+  } finally {
+    clearTimeout(genTimer);
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
   }
 }

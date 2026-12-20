@@ -21,7 +21,6 @@ import {
   parseObjectQueryScopeFilter,
   parsePropertyFilterField,
   resolveEffectivePropertySchema,
-  stripTagPrefix,
   tokenizeForSearch,
   type EntityPropertyIndexRow,
   type ObjectQueryAST,
@@ -439,7 +438,7 @@ function resolveEntityPropertyRowsMemory(
 function buildTagSetsMemory(allEntities: readonly ReplicaQueryEntity[]): Map<string, Set<string>> {
   const tagsByEntity = new Map<string, Set<string>>();
   const addTag = (entityType: string, entityId: string, rawTag: string): void => {
-    const clean = stripTagPrefix(rawTag).trim();
+    const clean = normalizeTagKey(rawTag);
     if (!clean) return;
     const key = `${entityType}:${entityId}`;
     let set = tagsByEntity.get(key);

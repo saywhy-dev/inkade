@@ -1,3 +1,5 @@
+import { normalizeTagKey } from "../normalizers-pure.ts";
+import { canonicalizeEntityTypePatterns } from "../scope.ts";
 import type { TokenScope } from "../types/scope.ts";
 import { sha256Hex } from "./hash.ts";
 
@@ -10,11 +12,17 @@ export function computeScopeHash(scope: TokenScope): string {
   const canonicalSpaceIds =
     scope.spaceIds === "*" ? "*" : [...new Set(scope.spaceIds)].sort();
   const canonicalTags =
-    scope.tagAllowlist === undefined ? null : [...new Set(scope.tagAllowlist)].sort();
+    scope.tagAllowlist === undefined
+      ? null
+      : [
+          ...new Set(
+            scope.tagAllowlist.map(normalizeTagKey).filter((tag) => tag.length > 0),
+          ),
+        ].sort();
   const canonicalEntityTypes =
     scope.allowedEntityTypes === undefined
       ? null
-      : [...new Set(scope.allowedEntityTypes)].sort();
+      : canonicalizeEntityTypePatterns(scope.allowedEntityTypes);
   const canonicalTrustTiers =
     scope.allowedTrustTiers === undefined
       ? null

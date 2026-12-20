@@ -16,17 +16,28 @@ import {
   type TokenPermission,
 } from "./common.ts";
 import type { OpenEntityType } from "../open-objects/types.ts";
+import { normalizeTagKey } from "../normalizers-pure.ts";
 import { contentTrustTierSchema, type ContentTrustTier } from "./trust.ts";
 
 export const SCOPE_GOVERNANCE_ENTITY_TYPES = ["object_type"] as const;
 export type ScopeGovernanceEntityType = (typeof SCOPE_GOVERNANCE_ENTITY_TYPES)[number];
 export type ScopeTargetEntityType = OpenEntityType | ScopeGovernanceEntityType;
 
+const scopeTagAllowlistItemSchema = z
+  .string()
+  .trim()
+  .transform(normalizeTagKey)
+  .pipe(z.string().min(1).max(120));
+
+const scopeTagAllowlistSchema = z
+  .array(scopeTagAllowlistItemSchema)
+  .transform((tags) => [...new Set(tags)]);
+
 export const tokenScopeSchema = z.object({
   permission: tokenPermissionSchema,
   spaceIds: z.union([z.literal("*"), z.array(spaceIdSchema)]),
   includeDescendants: z.boolean().default(true),
-  tagAllowlist: z.array(z.string().min(1)).optional(),
+  tagAllowlist: scopeTagAllowlistSchema.optional(),
   allowedEntityTypes: z.array(entityTypePatternSchema).optional(),
   allowedTrustTiers: z.array(contentTrustTierSchema).min(1).max(5).optional(),
   denyHardDelete: z.boolean().default(true),

@@ -1,6 +1,7 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   InkadeError,
+  normalizeDocumentSlug,
   type CreateDocumentInput,
   type DocumentId,
   type DocumentRecord,
@@ -56,6 +57,7 @@ import {
 } from "./document-update-plan.ts";
 import { assertStrictIsoTimestamp, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
 import { mapDocumentRow, mapDocumentSummaryRow } from "../../mappers/documents.ts";
+import { buildEntityScopeConditions, type EntityScopePushdownFilter } from "../../scope-pushdown.ts";
 
 export class DocumentOps {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -140,12 +142,67 @@ export class DocumentOps {
 
   getDocumentBySlug(workspaceId: WorkspaceId, slug: string): Promise<DocumentRecord | null> {
     return syncToPromise(() => {
+      const normalized = (normalizeDocumentSlug(slug) ?? slug.trim()).toLowerCase();
+      if (!normalized) return null;
       const row = this.ctx.db
         .select()
         .from(documents)
-        .where(and(eq(documents.workspaceId, workspaceId), eq(documents.slug, slug)))
+        .where(
+          and(
+            eq(documents.workspaceId, workspaceId),
+            sql`lower(${documents.slug}) = ${normalized}`,
+          ),
+        )
+        .orderBy(sql`(${documents.trashedAt} IS NULL) DESC`, desc(documents.updatedAt))
+        .limit(1)
         .get();
       return row ? hydrateDocumentRowSync(this.ctx, row) : null;
+    });
+  }
+
+  /**
+   * Exact, scope-pushed active slug lookup replacing unbounded `listDocuments(limit: 500)` scans.
+   * Uses inline options to stay decoupled from `prose-tree/types.ts`.
+   */
+  findActiveDocumentsBySlug(
+    workspaceId: WorkspaceId,
+    slug: string,
+    options?: {
+      readonly spaceId?: SpaceId | undefined;
+      readonly scopeFilter?: EntityScopePushdownFilter | undefined;
+      readonly limit?: number | undefined;
+    },
+  ): Promise<readonly DocumentRecord[]> {
+    return syncToPromise(() => {
+      const normalized = normalizeDocumentSlug(slug);
+      if (normalized === null) return [];
+      const mergedFilter: EntityScopePushdownFilter = {
+        ...options?.scopeFilter,
+        ...(options?.spaceId !== undefined ? { spaceId: options.spaceId } : {}),
+        includeTrashed: false,
+        trashedOnly: false,
+        includeSystem: false,
+      };
+      const conditions = buildEntityScopeConditions(workspaceId, ["document"], mergedFilter, {
+        workspaceCol: documents.workspaceId,
+        spaceIdCol: documents.spaceId,
+        entityIdCol: documents.id,
+        fixedEntityType: "document",
+        entitySubtypeCol: documents.kind,
+        trashedAtCol: documents.trashedAt,
+        visibilityCol: documents.visibility,
+        trustTierCol: documents.trustTier,
+      });
+      if (!conditions) return [];
+      conditions.push(sql`lower(${documents.slug}) = ${normalized.toLowerCase()}`);
+      const limit = Math.max(1, Math.min(options?.limit ?? 2, 100));
+      const rows = this.ctx.db
+        .select()
+        .from(documents)
+        .where(and(...conditions))
+        .limit(limit)
+        .all();
+      return hydrateDocumentRowsSync(this.ctx, rows, mapDocumentRow);
     });
   }
 

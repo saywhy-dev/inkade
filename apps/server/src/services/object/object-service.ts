@@ -360,6 +360,11 @@ export class ObjectService {
     );
   }
 
+  /**
+   * Lists authorized objects matching `ObjectsListQuery` (omitted/`undefined` means unfiltered).
+   * Accepts `unknown` at runtime and validates fail-closed via strict `queryObjectsInputSchema`,
+   * rejecting unknown keys and literal `null` filter values.
+   */
   async listObjects(
     principal: Principal,
     rawQuery: unknown,

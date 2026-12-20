@@ -17,8 +17,6 @@ import type {
   PdfAnnotation,
   PdfExtractedPage,
   SpaceId,
-  SyncChangelogOp,
-  SyncEntityType,
 } from "@inkade/core";
 import type { SqliteRepoContext } from "../helpers/common.ts";
 import type {
@@ -143,17 +141,4 @@ export interface BindObjectBlobInput {
   readonly role?: ObjectBlobRole | undefined;
   readonly source?: ObjectBlobSource | undefined;
   readonly sourceRefId?: string | undefined;
-}
-
-export interface SyncChangeRecordInput {
-  readonly entityType: SyncEntityType;
-  readonly entityId: string;
-  readonly op: SyncChangelogOp;
-  readonly scopeRootType: SyncEntityType;
-  readonly scopeRootId: string;
-  readonly spaceId?: SpaceId | null | undefined;
-  readonly prevSpaceId?: SpaceId | null | undefined;
-  readonly entitySubtype?: string | null | undefined;
-  readonly visibility?: string | null | undefined;
-  readonly occurredAt?: string | undefined;
 }

@@ -8,7 +8,6 @@ import {
   ID_PREFIXES,
   InkadeError,
   normalizeTagKey,
-  tagMatchesHierarchyFilter,
   updateThreadBindingInputSchema,
   upsertEntityPropertySchemaInputSchema,
   type PropertySchemaScopeType,
@@ -52,7 +51,8 @@ export type SyncEntityKernelOp = SyncCommentLinkOp | SyncKernelEntityOp;
 function assertTagAllowedForPrincipal(principal: Principal, tagKey: string): void {
   const allowlist = principal.scope.tagAllowlist;
   if (allowlist === undefined) return;
-  if (!allowlist.some((pattern) => tagMatchesHierarchyFilter(tagKey, pattern))) {
+  const normalizedKey = normalizeTagKey(tagKey);
+  if (!allowlist.some((pattern) => normalizeTagKey(pattern) === normalizedKey)) {
     throw new InkadeError("FORBIDDEN", `Token tagAllowlist does not allow tag "${tagKey}"`);
   }
 }

@@ -66,7 +66,7 @@ describe("SDK open-object resources", () => {
 });
 
 describe("SDK open-object query serialization", () => {
-  test("omits empty/null query parameters and forwards optimistic versions", async () => {
+  test("omits undefined query parameters and forwards optimistic versions", async () => {
     const { client, requests } = fakeFetch((url) => {
       if (url.includes("/object-types")) return { objectTypes: [], objectType: { typeId: "custom:media_asset" } };
       if (url.includes("/objects")) return { objects: [], nextCursor: null };
@@ -74,8 +74,8 @@ describe("SDK open-object query serialization", () => {
     });
 
     await client.objects.list();
-    await client.objects.list({ typeId: undefined, spaceId: null });
-    await client.objects.list({ typeId: undefined, spaceId: null, limit: 10 });
+    await client.objects.list({ typeId: undefined, spaceId: undefined });
+    await client.objects.list({ typeId: undefined, spaceId: undefined, limit: 10 });
     await client.objects.list({ tags: ["alpha", "beta"], includeTrashed: true });
     await client.objectTypes.delete("custom:media_asset", 3);
     await client.objectTypes.delete("custom:media_asset");

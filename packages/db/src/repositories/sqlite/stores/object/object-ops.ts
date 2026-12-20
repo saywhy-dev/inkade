@@ -8,9 +8,9 @@ import {
   InkadeError,
   isCustomEntityType,
   jsonRecordSchema,
+  normalizeTagKey,
   parseJsonWithSchema,
   sanitizeObjectDataJson,
-  stripTagPrefix,
   type ContentTrustTier,
   type EntityTypePattern,
   type ObjectRecord,
@@ -410,7 +410,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
         if (options.parentId) conditions.push(eq(objects.parentId, options.parentId));
         if (options.tags && options.tags.length > 0) {
           for (const rawTag of options.tags) {
-            const cleaned = stripTagPrefix(rawTag).trim();
+            const cleaned = normalizeTagKey(rawTag);
             if (!cleaned) continue;
             conditions.push(
               sql`EXISTS (
@@ -419,7 +419,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
                   AND et.entity_type = ${objects.typeId}
                   AND et.entity_id = ${objects.id}
                   AND et.deleted_at IS NULL
-                  AND et.tag_key = ${cleaned}
+                  AND LOWER(et.tag_key) = ${cleaned}
               )`,
             );
           }

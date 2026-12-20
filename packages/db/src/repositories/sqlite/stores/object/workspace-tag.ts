@@ -1,7 +1,8 @@
-import { and, eq } from "drizzle-orm";
-import { tagMatchesHierarchyFilter, type EntityTypePattern, type WorkspaceId, type WorkspaceTagEntry, type WorkspaceTagMeta } from "@inkade/core";
+import { and, eq, sql } from "drizzle-orm";
+import { normalizeTagKey, type EntityTypePattern, type WorkspaceId, type WorkspaceTagEntry, type WorkspaceTagMeta } from "@inkade/core";
 import { workspaceTags } from "../../../../schema/sqlite.ts";
-import type { SyncChangeRecordInput, WorkspaceTagDeleteResult, WorkspaceTagMetaPatchInput, WorkspaceTagMutationResult } from "../object.store.ts";
+import type { WorkspaceTagDeleteResult, WorkspaceTagMetaPatchInput, WorkspaceTagMutationResult } from "../object.store.ts";
+import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { buildTagScopePushdown, TAG_COUNT_FROM_SQL, TAG_USER_VISIBILITY_SQL } from "../../helpers/tag-sql.ts";
 import { mapWorkspaceTagRow } from "../../mappers/entities.ts";
@@ -11,7 +12,8 @@ import { rewriteAllTagReferenceSitesSync } from "./tag-doc-mutation.ts";
 
 function tagAllowedByAllowlist(tagKey: string, allowlist?: readonly string[]): boolean {
   if (allowlist === undefined) return true;
-  return allowlist.some((pattern) => tagMatchesHierarchyFilter(tagKey, pattern));
+  const normalizedKey = normalizeTagKey(tagKey);
+  return allowlist.some((pattern) => normalizeTagKey(pattern) === normalizedKey);
 }
 
 function defaultTagMeta(workspaceId: WorkspaceId, tagKey: string, ts: string): WorkspaceTagMeta {
@@ -61,20 +63,30 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
 
         const countRows = ctx.sqlite
           .query<{ tag_key: string; entity_count: number }, Array<string | number>>(
-          `SELECT et.tag_key, COUNT(DISTINCT et.entity_type || ':' || et.entity_id) AS entity_count
+          `SELECT MIN(et.tag_key) AS tag_key, COUNT(DISTINCT et.entity_type || ':' || et.entity_id) AS entity_count
            ${TAG_COUNT_FROM_SQL}
            WHERE ${whereClauses.join(" AND ")}
-           GROUP BY et.tag_key`,
+           GROUP BY LOWER(et.tag_key)`,
           )
           .all(...params);
 
-        const countsByTag = new Map<string, number>();
+        const countsByKey = new Map<string, { readonly displayKey: string; readonly count: number }>();
         for (const row of countRows) {
-          if (tagAllowedByAllowlist(row.tag_key, filter?.tagAllowlist)) countsByTag.set(row.tag_key, Number(row.entity_count));
+          if (tagAllowedByAllowlist(row.tag_key, filter?.tagAllowlist)) {
+            countsByKey.set(normalizeTagKey(row.tag_key), {
+              displayKey: row.tag_key,
+              count: Number(row.entity_count),
+            });
+          }
         }
 
-        const metaByTag = new Map<string, WorkspaceTagMeta>(
-          ctx.db.select().from(workspaceTags).where(eq(workspaceTags.workspaceId, workspaceId)).all().map((row) => [row.tagKey, mapWorkspaceTagRow(row)]),
+        const metaByKey = new Map<string, WorkspaceTagMeta>(
+          ctx.db
+            .select()
+            .from(workspaceTags)
+            .where(eq(workspaceTags.workspaceId, workspaceId))
+            .all()
+            .map((row) => [normalizeTagKey(row.tagKey), mapWorkspaceTagRow(row)]),
         );
 
         const restrictedByScope =
@@ -85,17 +97,18 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
           filter?.allowedTrustTiers !== undefined;
 
         const entries: WorkspaceTagEntry[] = [];
-        const seen = new Set<string>();
+        const seenKeys = new Set<string>();
         const fallbackTs = nowIso();
 
-        for (const [tagKey, count] of countsByTag.entries()) {
-          seen.add(tagKey);
-          entries.push({ ...(metaByTag.get(tagKey) ?? defaultTagMeta(workspaceId, tagKey, fallbackTs)), count });
+        for (const [normKey, { displayKey, count }] of countsByKey.entries()) {
+          seenKeys.add(normKey);
+          const meta = metaByKey.get(normKey);
+          entries.push({ ...(meta ?? defaultTagMeta(workspaceId, displayKey, fallbackTs)), count });
         }
         if (!restrictedByScope) {
-          for (const [tagKey, meta] of metaByTag.entries()) {
-            if (seen.has(tagKey) || !tagAllowedByAllowlist(tagKey, filter?.tagAllowlist)) continue;
-            seen.add(tagKey);
+          for (const [normKey, meta] of metaByKey.entries()) {
+            if (seenKeys.has(normKey) || !tagAllowedByAllowlist(meta.tagKey, filter?.tagAllowlist)) continue;
+            seenKeys.add(normKey);
             entries.push({ ...meta, count: 0 });
           }
         }
@@ -107,10 +120,12 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
 
     getTagMeta(workspaceId: WorkspaceId, tagKey: string): Promise<WorkspaceTagMeta | null> {
       return syncToPromise(() => {
+        const key = normalizeTagKey(tagKey);
+        if (!key) return null;
         const row = ctx.db
           .select()
           .from(workspaceTags)
-          .where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, tagKey)))
+          .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${key}`))
           .get();
         return row ? mapWorkspaceTagRow(row) : null;
       });
@@ -119,17 +134,21 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
     upsertTagMeta(workspaceId: WorkspaceId, tagKey: string, input: WorkspaceTagMetaPatchInput): Promise<WorkspaceTagMeta> {
       return ctx.tx.runAtomic(() => {
         const ts = nowIso();
-        const existing = ctx.db
-          .select()
-          .from(workspaceTags)
-          .where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, tagKey)))
-          .get();
-        const row = resolveMergedTagRow(workspaceId, tagKey, tagKey, ts, existing, existing, input);
-        upsertTagMetaSync(ctx, workspaceId, tagKey, row, ts);
+        const key = normalizeTagKey(tagKey);
+        const existing = key
+          ? ctx.db
+              .select()
+              .from(workspaceTags)
+              .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${key}`))
+              .get()
+          : undefined;
+        const storedTagKey = existing?.tagKey ?? tagKey;
+        const row = resolveMergedTagRow(workspaceId, storedTagKey, storedTagKey, ts, existing, existing, input);
+        upsertTagMetaSync(ctx, workspaceId, storedTagKey, row, ts);
         recordSyncChangeSync(
           ctx.sqlite,
           workspaceId,
-          [{ entityType: "workspace_tag", entityId: tagKey, op: "put", scopeRootType: "workspace_tag", scopeRootId: tagKey, occurredAt: ts }],
+          [{ entityType: "workspace_tag", entityId: storedTagKey, op: "put", scopeRootType: "workspace_tag", scopeRootId: storedTagKey, occurredAt: ts }],
           ts,
         );
         return mapWorkspaceTagRow(row);
@@ -143,17 +162,19 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
       filter: EntityScopePushdownFilter,
     ): Promise<number> {
       return syncToPromise(() => {
+        const normalizedKey = normalizeTagKey(tagKey);
+        if (!normalizedKey) return 0;
         const baseConds = [
           "et.workspace_id = ?",
-          "et.tag_key = ?",
+          "LOWER(et.tag_key) = ?",
           "et.deleted_at IS NULL",
           TAG_USER_VISIBILITY_SQL,
         ];
-        const totalCount = countTagEntitiesWhere(ctx, baseConds.join(" AND "), [workspaceId, tagKey]);
+        const totalCount = countTagEntitiesWhere(ctx, baseConds.join(" AND "), [workspaceId, normalizedKey]);
         if (totalCount === 0) return 0;
 
         const whereClauses = [...baseConds];
-        const params: Array<string | number> = [workspaceId, tagKey];
+        const params: Array<string | number> = [workspaceId, normalizedKey];
         const scopeOk = buildTagScopePushdown(whereClauses, params, entityTypes, {
           ...filter,
           includeTrashed: true,
@@ -172,35 +193,50 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
     ): Promise<WorkspaceTagMutationResult> {
       return ctx.tx.runAtomic(() => {
         const ts = nowIso();
+        const sourceKey = normalizeTagKey(sourceTag);
+        const targetKey = normalizeTagKey(targetTag);
         const syncEntries: SyncChangeRecordInput[] = [];
-        const existingSource = ctx.db
-          .select()
-          .from(workspaceTags)
-          .where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, sourceTag)))
-          .get();
-        const existingTarget =
-          targetTag === sourceTag
-            ? existingSource
-            : ctx.db.select().from(workspaceTags).where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, targetTag))).get();
+        const existingSourceRows = sourceKey
+          ? ctx.db
+              .select()
+              .from(workspaceTags)
+              .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${sourceKey}`))
+              .all()
+          : [];
+        const existingSource = existingSourceRows.find((r) => r.tagKey === sourceTag) ?? existingSourceRows[0];
+        let existingTarget: typeof workspaceTags.$inferSelect | undefined;
+        if (targetKey === sourceKey) {
+          existingTarget = existingSourceRows.find((r) => r.tagKey === targetTag) ?? existingSource;
+        } else if (targetKey) {
+          existingTarget = ctx.db
+            .select()
+            .from(workspaceTags)
+            .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${targetKey}`))
+            .get();
+        }
 
         const targetRow = resolveMergedTagRow(workspaceId, sourceTag, targetTag, ts, existingTarget, existingSource, metaPatch);
         upsertTagMetaSync(ctx, workspaceId, targetTag, targetRow, ts);
 
-        if (targetTag !== sourceTag && existingSource) {
-          ctx.db.delete(workspaceTags).where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, sourceTag))).run();
-          syncEntries.push({ entityType: "workspace_tag", entityId: sourceTag, op: "del", scopeRootType: "workspace_tag", scopeRootId: sourceTag, occurredAt: ts });
+        for (const srcRow of existingSourceRows) {
+          if (srcRow.tagKey === targetTag) continue;
+          ctx.db
+            .delete(workspaceTags)
+            .where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, srcRow.tagKey)))
+            .run();
+          syncEntries.push({ entityType: "workspace_tag", entityId: srcRow.tagKey, op: "del", scopeRootType: "workspace_tag", scopeRootId: srcRow.tagKey, occurredAt: ts });
         }
         syncEntries.push({ entityType: "workspace_tag", entityId: targetTag, op: "put", scopeRootType: "workspace_tag", scopeRootId: targetTag, occurredAt: ts });
 
         const rewriteResult =
-          targetTag !== sourceTag
+          targetTag !== sourceTag || existingSourceRows.some((r) => r.tagKey !== targetTag)
             ? rewriteAllTagReferenceSitesSync(ctx, workspaceId, sourceTag, targetTag, ts, syncEntries)
             : { affectedEntities: [], updatedSavedViewIds: [] };
 
         recordSyncChangeSync(ctx.sqlite, workspaceId, syncEntries, ts);
         const count = countTagEntitiesWhere(ctx, 
-        `et.workspace_id = ? AND et.tag_key = ? AND et.deleted_at IS NULL AND er.trashed_at IS NULL AND ${TAG_USER_VISIBILITY_SQL}`,
-          [workspaceId, targetTag],
+        `et.workspace_id = ? AND LOWER(et.tag_key) = ? AND et.deleted_at IS NULL AND er.trashed_at IS NULL AND ${TAG_USER_VISIBILITY_SQL}`,
+          [workspaceId, targetKey],
         );
         return { tag: { ...mapWorkspaceTagRow(targetRow), count }, affectedEntities: rewriteResult.affectedEntities, updatedSavedViewIds: rewriteResult.updatedSavedViewIds };
       });
@@ -209,22 +245,25 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
     deleteTag(workspaceId: WorkspaceId, tagKey: string): Promise<WorkspaceTagDeleteResult> {
       return ctx.tx.runAtomic(() => {
         const ts = nowIso();
+        const key = normalizeTagKey(tagKey);
         const syncEntries: SyncChangeRecordInput[] = [];
-        const existingMeta = ctx.db
-          .select({ tagKey: workspaceTags.tagKey })
-          .from(workspaceTags)
-          .where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, tagKey)))
-          .get();
+        const existingMetas = key
+          ? ctx.db
+              .select({ tagKey: workspaceTags.tagKey })
+              .from(workspaceTags)
+              .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${key}`))
+              .all()
+          : [];
 
-        if (existingMeta) {
-          ctx.db.delete(workspaceTags).where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, tagKey))).run();
-          syncEntries.push({ entityType: "workspace_tag", entityId: tagKey, op: "del", scopeRootType: "workspace_tag", scopeRootId: tagKey, occurredAt: ts });
+        for (const existingMeta of existingMetas) {
+          ctx.db.delete(workspaceTags).where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, existingMeta.tagKey))).run();
+          syncEntries.push({ entityType: "workspace_tag", entityId: existingMeta.tagKey, op: "del", scopeRootType: "workspace_tag", scopeRootId: existingMeta.tagKey, occurredAt: ts });
         }
 
         const { affectedEntities, updatedSavedViewIds } = rewriteAllTagReferenceSitesSync(ctx, workspaceId, tagKey, null, ts, syncEntries);
         if (syncEntries.length > 0) recordSyncChangeSync(ctx.sqlite, workspaceId, syncEntries, ts);
 
-        return { deleted: Boolean(existingMeta) || affectedEntities.length > 0 || updatedSavedViewIds.length > 0, affectedEntities, updatedSavedViewIds };
+        return { deleted: existingMetas.length > 0 || affectedEntities.length > 0 || updatedSavedViewIds.length > 0, affectedEntities, updatedSavedViewIds };
       });
     }
   };

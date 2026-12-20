@@ -22,6 +22,7 @@ import {
   type UserId,
   type WorkspaceId,
 } from "../ids.ts";
+import { normalizeDocumentSlug } from "../markdown/ast.ts";
 import { isSafeExternalUrl } from "../url.ts";
 import {
   dailyDateSchema,
@@ -275,13 +276,39 @@ export {
   DOCUMENT_CONTENT_MARKDOWN_MAX_UTF8_BYTES,
 };
 
+/**
+ * Validates and canonicalizes an explicit document slug without falling back to "untitled".
+ */
+export const documentSlugSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(160)
+  .transform((raw, ctx) => {
+    const normalized = normalizeDocumentSlug(raw);
+    if (normalized === null || normalized.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Document slug must contain at least one URL-safe character",
+      });
+      return z.NEVER;
+    }
+    return normalized;
+  })
+  .pipe(
+    z
+      .string()
+      .min(1, "Document slug must contain at least one URL-safe character")
+      .max(160),
+  );
+
 export const createDocumentInputSchema = z.object({
   spaceId: spaceIdSchema,
   kind: documentKindSchema,
   title: z.string().trim().max(300).default(""),
   icon: documentIconSchema.nullable().optional(),
   docStatus: documentStatusSchema.nullable().optional(),
-  slug: z.string().trim().min(1).max(160).optional(),
+  slug: documentSlugSchema.optional(),
   dailyDate: dailyDateSchema.nullable().optional(),
   contentMarkdown: z.string().max(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH).default(""),
   tags: z.array(z.string().trim().min(1)).default([]),
@@ -298,7 +325,7 @@ export const updateDocumentInputSchema = z.object({
   title: z.string().trim().max(300).optional(),
   icon: documentIconSchema.nullable().optional(),
   docStatus: documentStatusSchema.nullable().optional(),
-  slug: z.string().trim().min(1).max(160).optional(),
+  slug: documentSlugSchema.optional(),
   contentMarkdown: z.string().max(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH).optional(),
   tags: z.array(z.string().trim().min(1)).optional(),
   sourceUrl: safeSourceUrlSchema.nullable().optional(),
@@ -361,7 +388,7 @@ export type ScaffoldSectionInput = z.input<typeof scaffoldSectionInputSchema>;
 export const scaffoldDocumentInputSchema = z.object({
   spaceId: spaceIdSchema,
   title: z.string().trim().min(1).max(300),
-  slug: z.string().trim().min(1).max(160).optional(),
+  slug: documentSlugSchema.optional(),
   introMarkdown: z.string().optional(),
   tags: z.array(z.string().trim().min(1)).default([]),
   bindingId: threadBindingIdSchema.optional(),

@@ -22,7 +22,8 @@ import { finalizeCreatedDocumentSync, requireSpaceSync } from "./document-helper
 import { hydrateDocumentRowSync } from "./document-hydrate.ts";
 import { upsertObjectRootSync } from "../../helpers/objects-root.ts";
 import {
-  computeUniqueDocumentSlugSync,
+  assertExplicitDocumentSlugAvailableSync,
+  computeAutoDocumentSlugSync,
   nowIso,
   replaceEntityTagsSync,
   type SqliteRepoContext,
@@ -111,13 +112,12 @@ function buildDocumentInsertRow(params: {
 }
 
 function resolveCreateSlugSeed(
-  input: CreateDocumentInput,
   docId: string,
   normalizedTitle: string,
   parsed: ReturnType<typeof parseDocumentOnceCached>,
 ): string {
   return (
-    (input.slug ?? normalizedTitle).trim() ||
+    normalizedTitle.trim() ||
     resolveDocumentDisplayTitle(
       { title: normalizedTitle, excerpt: parsed.excerpt, contentText: parsed.plainText },
       `draft-${docId.slice(-8)}`,
@@ -148,7 +148,13 @@ export function getOrCreateDailyOutlineSync(
     spaceId: dailySpaceId,
     kind: "outline",
     title: title ?? `Daily · ${dailyDate}`,
-    slug: computeUniqueDocumentSlugSync(ctx.sqlite, workspaceId, `daily-${dailyDate}`),
+    slug: computeAutoDocumentSlugSync(
+      ctx.sqlite,
+      workspaceId,
+      dailySpaceId,
+      `daily-${dailyDate}`,
+      docId,
+    ),
     dailyDate,
     visibility: "user",
     trustTier: "owner_authored",
@@ -220,11 +226,16 @@ export function createDocumentSync(
     title: normalizedTitle,
     icon: input.icon ?? null,
     docStatus: input.docStatus ?? null,
-    slug: computeUniqueDocumentSlugSync(
-      ctx.sqlite,
-      workspaceId,
-      resolveCreateSlugSeed(input, docId, normalizedTitle, parsed),
-    ),
+    slug:
+      input.slug !== undefined
+        ? assertExplicitDocumentSlugAvailableSync(ctx.sqlite, workspaceId, input.spaceId, input.slug)
+        : computeAutoDocumentSlugSync(
+            ctx.sqlite,
+            workspaceId,
+            input.spaceId,
+            resolveCreateSlugSeed(docId, normalizedTitle, parsed),
+            docId,
+          ),
     dailyDate: input.dailyDate ?? null,
     visibility: options?.visibility ?? (isSystemSpaceId(input.spaceId) ? "system_hidden" : "user"),
     trustTier: options?.trustTier ?? "owner_authored",

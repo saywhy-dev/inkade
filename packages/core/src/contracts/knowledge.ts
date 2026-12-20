@@ -244,16 +244,16 @@ export interface ListObjectsResponse {
 }
 
 export interface ObjectsListQuery {
-  readonly typeId?: OpenEntityType | null | undefined;
-  readonly spaceId?: SpaceId | null | undefined;
-  readonly parentId?: ObjectId | null | undefined;
-  readonly includeTrashed?: boolean | null | undefined;
-  readonly visibility?: ObjectVisibility | null | undefined;
-  readonly trustTier?: ContentTrustTier | null | undefined;
-  readonly tags?: readonly string[] | null | undefined;
-  readonly q?: string | null | undefined;
-  readonly cursor?: string | null | undefined;
-  readonly limit?: number | null | undefined;
+  readonly typeId?: OpenEntityType | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly parentId?: ObjectId | undefined;
+  readonly includeTrashed?: boolean | undefined;
+  readonly visibility?: ObjectVisibility | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
+  readonly tags?: readonly string[] | undefined;
+  readonly q?: string | undefined;
+  readonly cursor?: string | undefined;
+  readonly limit?: number | undefined;
 }
 
 interface DeleteObjectTypeQueryInput {

@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   extractWikilinks,
   ID_PREFIXES,
+  normalizeDocumentSlug,
   sha256Hex,
   type EntityLinkRelationKind,
   type OpenEntityType,
@@ -26,6 +27,7 @@ function resolveTargetDocSync(
 ): ResolvedDocTarget | null {
   const normalized = targetSlugOrTitle.trim().toLowerCase();
   if (!normalized) return null;
+  const normalizedSlug = (normalizeDocumentSlug(targetSlugOrTitle) ?? normalized).toLowerCase();
 
   const sameSpaceSlug = sqlite
     .query<{ id: string; space_id: string }, [string, string, string]>(
@@ -33,7 +35,7 @@ function resolveTargetDocSync(
        WHERE workspace_id = ? AND space_id = ? AND trashed_at IS NULL AND lower(slug) = ?
        ORDER BY updated_at DESC LIMIT 1`,
     )
-    .get(workspaceId, srcSpaceId, normalized);
+    .get(workspaceId, srcSpaceId, normalizedSlug);
   if (sameSpaceSlug) return { id: sameSpaceSlug.id, spaceId: sameSpaceSlug.space_id };
 
   const sameSpaceTitle = sqlite
@@ -53,7 +55,7 @@ function resolveTargetDocSync(
        WHERE workspace_id = ? AND trashed_at IS NULL AND lower(slug) = ?
        ORDER BY updated_at DESC LIMIT 1`,
     )
-    .get(workspaceId, normalized);
+    .get(workspaceId, normalizedSlug);
   if (workspaceSlug) return { id: workspaceSlug.id, spaceId: workspaceSlug.space_id };
 
   const workspaceTitle = sqlite
@@ -350,7 +352,8 @@ export function resolveSameSpacePendingLinksSync(
     readonly title: string;
   },
 ): ReResolvedEntityLinkRow[] {
-  const normalizedSlug = targetDoc.slug.trim().toLowerCase();
+  const rawSlugLower = targetDoc.slug.trim().toLowerCase();
+  const normalizedSlug = (normalizeDocumentSlug(targetDoc.slug) ?? rawSlugLower).toLowerCase();
   const normalizedTitle = targetDoc.title.trim().toLowerCase();
   if (!normalizedSlug && !normalizedTitle) return [];
 

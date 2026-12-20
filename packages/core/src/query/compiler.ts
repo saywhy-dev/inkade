@@ -263,7 +263,7 @@ function appendTagExistsClause(
   const placeholders = cleanTags.map(() => "?").join(", ");
   if (ctx.profile === "replica") {
     where.push(
-      `${prefix} (SELECT 1 FROM local_replica_tags lrt WHERE lrt.entity_type = ${ctx.entityTypeExpr} AND lrt.entity_id = ${ctx.idCol} AND lrt.tag_key IN (${placeholders}))`,
+      `${prefix} (SELECT 1 FROM local_replica_tags lrt WHERE lrt.entity_type = ${ctx.entityTypeExpr} AND lrt.entity_id = ${ctx.idCol} AND LOWER(lrt.tag_key) IN (${placeholders}))`,
     );
     params.push(...cleanTags);
     return;
@@ -272,7 +272,7 @@ function appendTagExistsClause(
     throw new InkadeError("VALIDATION_ERROR", "Server query profile requires scopeFilter.workspaceId");
   }
   where.push(
-    `${prefix} (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ? AND et.entity_type = ${ctx.entityTypeExpr} AND et.entity_id = ${ctx.idCol} AND et.deleted_at IS NULL AND et.tag_key IN (${placeholders}))`,
+    `${prefix} (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ? AND et.entity_type = ${ctx.entityTypeExpr} AND et.entity_id = ${ctx.idCol} AND et.deleted_at IS NULL AND LOWER(et.tag_key) IN (${placeholders}))`,
   );
   params.push(workspaceId, ...cleanTags);
 }

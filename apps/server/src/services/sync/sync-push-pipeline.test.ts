@@ -2448,4 +2448,90 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     }
     expect(deletedCode).toBe("NOT_FOUND");
   });
+
+  test("B4 entity-kernel mutation guards: project property schema requires scopeId, thread_binding delete verifies targetType, and retargeting authorizes old target", async () => {
+    const { instance } = await createTestApp();
+    const owner = makeOwnerPrincipal();
+    const task = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Kernel Guard Task",
+    });
+    const task2 = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.projects,
+      title: "Kernel Guard Target 2",
+    });
+    const binding = await instance.kernel.object.upsertThreadBinding(owner.workspaceId, {
+      target: { entityType: "task", entityId: task.id },
+      spaceId: DEFAULT_SPACE_IDS.research,
+      adeKind: "bb",
+      externalThreadId: "thr_b4_guard",
+      title: "Guard binding",
+      status: "running",
+      unreadResult: false,
+    });
+    const researchOnly = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.projects],
+    });
+    const res = await instance.services.syncPush.push(
+      owner,
+      request("cli_b4_kernel_guards", [
+        envelope("cli_b4_kernel_guards", "eps:missing", {
+          op: "relation.mutate",
+          relation: "entity_property_schema",
+          action: "upsert",
+          entityId: createClientDeterministicId(ID_PREFIXES.entityPropertySchema),
+          entityType: "document",
+          scopeType: "project",
+          scopeId: null,
+          fields: [],
+        }),
+        envelope("cli_b4_kernel_guards", `bnd:${binding.id}`, {
+          op: "relation.mutate",
+          relation: "thread_binding",
+          action: "delete",
+          entityId: binding.id,
+          targetType: "document",
+          targetId: task.id,
+        }),
+      ]),
+    );
+    expect(res.results.map((r) => [r.status, r.errorCode])).toEqual([
+      ["rejected", "VALIDATION_ERROR"],
+      ["rejected", "NOT_FOUND"],
+    ]);
+
+    // Retargeting a binding from an inaccessible space must fail closed on old target authorization
+    const retarget = await instance.services.syncPush.push(
+      researchOnly,
+      request("cli_b4_kernel_retarget", [
+        envelope("cli_b4_kernel_retarget", `bnd:${binding.id}`, {
+          op: "relation.mutate",
+          relation: "thread_binding",
+          action: "upsert",
+          entityId: binding.id,
+          targetType: "task",
+          targetId: task2.id,
+          input: { title: "Hijack attempt" },
+        }),
+      ]),
+    );
+    expect(retarget.results[0]).toMatchObject({ status: "rejected", errorCode: "NOT_FOUND" });
+
+    // Matching targetType & targetId deletes cleanly
+    const delOk = await instance.services.syncPush.push(
+      owner,
+      request("cli_b4_kernel_del_ok", [
+        envelope("cli_b4_kernel_del_ok", `bnd:${binding.id}`, {
+          op: "relation.mutate",
+          relation: "thread_binding",
+          action: "delete",
+          entityId: binding.id,
+          targetType: "task",
+          targetId: task.id,
+        }),
+      ]),
+    );
+    expect(delOk.results[0]).toMatchObject({ status: "applied" });
+  });
 });

@@ -44,6 +44,21 @@ import {
 import type { InkadeHttpTransport } from "../http-transport.ts";
 import type { ThreadBindingListFilter } from "../query-keys.ts";
 
+export interface ThreadRequestOptions {
+  readonly signal?: AbortSignal | undefined;
+  readonly timeoutMs?: number | undefined;
+}
+
+function buildThreadRequestInit(
+  options?: ThreadRequestOptions,
+): { readonly signal?: AbortSignal; readonly timeoutMs?: number } | undefined {
+  if (!options?.signal && options?.timeoutMs === undefined) return undefined;
+  return {
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+  };
+}
+
 export type ListThreadBindingsParams = ThreadBindingListFilter;
 
 export interface ThreadBindingsResource {
@@ -71,14 +86,24 @@ export interface ThreadBindingsResource {
     input?: CancelThreadBindingInput,
   ): Promise<AdeThreadBinding>;
   delete(bindingId: ThreadBindingId): Promise<void>;
-  heartbeatBridgeSession(input: HeartbeatBridgeSessionBodyInput): Promise<BridgeSessionRecord>;
+  heartbeatBridgeSession(
+    input: HeartbeatBridgeSessionBodyInput,
+    options?: ThreadRequestOptions,
+  ): Promise<BridgeSessionRecord>;
   listBridgeSessions(params?: BridgeSessionsListQuery): Promise<readonly BridgeSessionRecord[]>;
-  pollWakeEvents(input?: PollWakeEventsBodyInput): Promise<readonly WakeEnvelope[]>;
+  pollWakeEvents(
+    input?: PollWakeEventsBodyInput,
+    options?: ThreadRequestOptions,
+  ): Promise<readonly WakeEnvelope[]>;
   waitWakeEvents(
     input?: WaitWakeEventsQueryInput,
-    options?: { readonly signal?: AbortSignal | undefined },
+    options?: ThreadRequestOptions,
   ): Promise<readonly WakeEnvelope[]>;
-  ackWakeEvent(wakeId: WakeEventId, input?: AckWakeEventBodyInput): Promise<WakeEnvelope>;
+  ackWakeEvent(
+    wakeId: WakeEventId,
+    input?: AckWakeEventBodyInput,
+    options?: ThreadRequestOptions,
+  ): Promise<WakeEnvelope>;
 }
 
 function createWakeBridgeMethods(
@@ -92,10 +117,12 @@ function createWakeBridgeMethods(
   | "ackWakeEvent"
 > {
   return {
-    async heartbeatBridgeSession(input) {
-      const res = await transport.requestContract(WAKE_SESSIONS_HEARTBEAT_ENDPOINT, {
-        body: input,
-      });
+    async heartbeatBridgeSession(input, options) {
+      const res = await transport.requestContract(
+        WAKE_SESSIONS_HEARTBEAT_ENDPOINT,
+        { body: input },
+        buildThreadRequestInit(options),
+      );
       return res.session;
     },
 
@@ -106,8 +133,12 @@ function createWakeBridgeMethods(
       return res.sessions;
     },
 
-    async pollWakeEvents(input = {}) {
-      const res = await transport.requestContract(WAKE_POLL_ENDPOINT, { body: input });
+    async pollWakeEvents(input = {}, options) {
+      const res = await transport.requestContract(
+        WAKE_POLL_ENDPOINT,
+        { body: input },
+        buildThreadRequestInit(options),
+      );
       return res.wakes;
     },
 
@@ -115,16 +146,20 @@ function createWakeBridgeMethods(
       const res = await transport.requestContract(
         WAKE_WAIT_ENDPOINT,
         { query: input },
-        options?.signal ? { signal: options.signal } : undefined,
+        buildThreadRequestInit(options),
       );
       return res.wakes;
     },
 
-    async ackWakeEvent(wakeId, input = {}) {
-      const res = await transport.requestContract(WAKE_ACK_ENDPOINT, {
-        params: { id: wakeId },
-        body: input,
-      });
+    async ackWakeEvent(wakeId, input = {}, options) {
+      const res = await transport.requestContract(
+        WAKE_ACK_ENDPOINT,
+        {
+          params: { id: wakeId },
+          body: input,
+        },
+        buildThreadRequestInit(options),
+      );
       return res.wake;
     },
   };

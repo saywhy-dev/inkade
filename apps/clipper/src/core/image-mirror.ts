@@ -1,7 +1,14 @@
 import { inferClipImageFilename } from "@inkade/clipper-core/utils";
 import { ignoreExpectedError, sha256Hex, type AttachmentId, type DocumentId } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
-import { isInkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
+import {
+  composeSignalWithDeadline,
+  isInkadeApiError,
+  isTimeoutError,
+  isUnknownWriteOutcome,
+  type FetchLike,
+  type InkadeClient,
+} from "@inkade/sdk";
 import { extractClipperReferencedAttachmentIds } from "./sync-helpers.ts";
 import { withTemporaryImageRefererRules } from "./dnr-rules.ts";
 import { isSafeProxyFetchTarget } from "./proxy-fetch-guard.ts";
@@ -19,6 +26,8 @@ export const MAX_TOTAL_MIRROR_BYTES = 60 * 1024 * 1024;
 const IMAGE_MIRROR_CONCURRENCY = 4;
 const MAX_IMAGE_REDIRECTS = 5;
 const IMAGE_FETCH_TIMEOUT_MS = 15_000;
+const IMAGE_MIRROR_BATCH_TIMEOUT_MS = 45_000;
+const IMAGE_UPLOAD_TIMEOUT_MS = 30_000;
 
 async function cancelResponseBody(res: Response): Promise<void> {
   if (!res.body) return;
@@ -36,69 +45,95 @@ function exceedsContentLengthCap(res: Response, maxBytes: number): boolean {
   return !Number.isSafeInteger(parsed) || parsed <= 0 || parsed > maxBytes;
 }
 
+type FetchImageOutcome =
+  | { readonly ok: true; readonly bytes: Uint8Array; readonly mimeType: string }
+  | { readonly ok: false; readonly timedOut: boolean; readonly aborted: boolean };
+
 async function fetchSafeImageBytes(
   imgUrl: string,
   fetchImpl: FetchLike | typeof fetch,
   maxBytes: number,
-): Promise<{ readonly bytes: Uint8Array; readonly mimeType: string } | null> {
+  callerSignal?: AbortSignal,
+): Promise<FetchImageOutcome> {
+  if (callerSignal?.aborted) {
+    return { ok: false, timedOut: false, aborted: true };
+  }
+  const composed = composeSignalWithDeadline(callerSignal, IMAGE_FETCH_TIMEOUT_MS, {
+    message: `Image fetch timed out after ${IMAGE_FETCH_TIMEOUT_MS}ms`,
+  });
   let currentUrl = imgUrl;
-  for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop += 1) {
-    if (!isSafeProxyFetchTarget(currentUrl)) return null;
+  try {
+    for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop += 1) {
+      if (composed.signal.aborted) {
+        return { ok: false, timedOut: composed.didTimeout(), aborted: !composed.didTimeout() };
+      }
+      if (!isSafeProxyFetchTarget(currentUrl)) {
+        return { ok: false, timedOut: false, aborted: false };
+      }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
-    try {
       const res = await fetchImpl(currentUrl, {
         method: "GET",
         redirect: "manual",
-        signal: controller.signal,
+        signal: composed.signal,
       });
 
+      if (composed.signal.aborted) {
+        await cancelResponseBody(res);
+        return { ok: false, timedOut: composed.didTimeout(), aborted: !composed.didTimeout() };
+      }
       if (res.type === "opaqueredirect") {
         await cancelResponseBody(res);
-        return null;
+        return { ok: false, timedOut: false, aborted: false };
       }
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get("location")?.trim();
         await cancelResponseBody(res);
-        if (!location || hop >= MAX_IMAGE_REDIRECTS) return null;
+        if (!location || hop >= MAX_IMAGE_REDIRECTS) {
+          return { ok: false, timedOut: false, aborted: false };
+        }
         try {
           currentUrl = new URL(location, currentUrl).toString();
         } catch (err) {
           ignoreExpectedError(err, "parse_invalid");
-          return null;
+          return { ok: false, timedOut: false, aborted: false };
         }
         continue;
       }
       if (!res.ok) {
         await cancelResponseBody(res);
-        return null;
+        return { ok: false, timedOut: false, aborted: false };
       }
       const rawMime =
         res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ||
         "application/octet-stream";
       if (!rawMime.startsWith("image/") || exceedsContentLengthCap(res, maxBytes)) {
         await cancelResponseBody(res);
-        return null;
+        return { ok: false, timedOut: false, aborted: false };
       }
 
-      const rawBytes = await readResponseBytesCapped(res.body, maxBytes, controller.signal);
-      if (!rawBytes || rawBytes.byteLength === 0 || controller.signal.aborted) {
-        return null;
+      const rawBytes = await readResponseBytesCapped(res.body, maxBytes, composed.signal);
+      if (!rawBytes || rawBytes.byteLength === 0 || composed.signal.aborted) {
+        const timedOut = composed.didTimeout();
+        const aborted = Boolean(callerSignal?.aborted) && !timedOut;
+        return { ok: false, timedOut, aborted };
       }
-      return { bytes: rawBytes, mimeType: rawMime };
-    } catch (err) {
-      if (controller.signal.aborted) {
-        ignoreExpectedError(err, "abort_cancelled");
-      } else {
-        ignoreExpectedError(err, "network_offline");
-      }
-      return null;
-    } finally {
-      clearTimeout(timer);
+      return { ok: true, bytes: rawBytes, mimeType: rawMime };
     }
+    return { ok: false, timedOut: false, aborted: false };
+  } catch (err) {
+    if (composed.didTimeout() || isTimeoutError(err)) {
+      ignoreExpectedError(err, "abort_cancelled");
+      return { ok: false, timedOut: true, aborted: false };
+    }
+    if (composed.signal.aborted) {
+      ignoreExpectedError(err, "abort_cancelled");
+      return { ok: false, timedOut: false, aborted: true };
+    }
+    ignoreExpectedError(err, "network_offline");
+    return { ok: false, timedOut: false, aborted: false };
+  } finally {
+    composed.cleanup();
   }
-  return null;
 }
 
 export interface PreparedClipImage {
@@ -118,6 +153,8 @@ export interface PrepareClipImagesInput {
   readonly compressWebp?: boolean | undefined;
   readonly fetchFn?: FetchLike | typeof fetch | undefined;
   readonly preallocatedAttachmentIds?: ReadonlyMap<string, AttachmentId> | undefined;
+  readonly signal?: AbortSignal | undefined;
+  readonly batchTimeoutMs?: number | undefined;
 }
 
 export interface PrepareClipImagesResult {
@@ -125,6 +162,8 @@ export interface PrepareClipImagesResult {
   readonly failedImages: number;
   readonly totalBytes: number;
   readonly updatedMarkdown: string;
+  readonly timedOut?: boolean | undefined;
+  readonly aborted?: boolean | undefined;
 }
 
 export interface MirrorImagesInput {
@@ -139,6 +178,8 @@ export interface MirrorImagesInput {
   readonly compressWebp?: boolean | undefined;
   readonly fetchFn?: FetchLike | typeof fetch | undefined;
   readonly preallocatedAttachmentIds?: ReadonlyMap<string, AttachmentId> | undefined;
+  readonly signal?: AbortSignal | undefined;
+  readonly batchTimeoutMs?: number | undefined;
 }
 
 export interface MirrorImagesResult {
@@ -147,6 +188,9 @@ export interface MirrorImagesResult {
   readonly totalBytes: number;
   readonly conflictSkipped: boolean;
   readonly updatedMarkdown: string;
+  readonly timedOut?: boolean | undefined;
+  readonly outcomeUnknown?: boolean | undefined;
+  readonly uploadUnknownIds?: readonly AttachmentId[] | undefined;
 }
 
 async function tryCompressToWebp(
@@ -214,18 +258,37 @@ export async function prepareClipImages(
   const preparedByUrl = new Map<string, PreparedClipImage>();
   let totalBytes = 0;
   let failedImages = 0;
+  let timedOut = false;
+  let aborted = false;
   let nextIdx = 0;
   let uploadCounter = 0;
+  const batchDeadline = composeSignalWithDeadline(
+    input.signal,
+    input.batchTimeoutMs ?? IMAGE_MIRROR_BATCH_TIMEOUT_MS,
+    { message: `Image mirror batch timed out after ${input.batchTimeoutMs ?? IMAGE_MIRROR_BATCH_TIMEOUT_MS}ms` },
+  );
 
   const worker = async () => {
     while (true) {
+      if (batchDeadline.signal.aborted) {
+        if (batchDeadline.didTimeout()) timedOut = true;
+        else aborted = true;
+        return;
+      }
       const idx = nextIdx++;
       if (idx >= uniqueUrls.length) return;
       const imgUrl = uniqueUrls[idx]!;
       try {
-        const fetched = await fetchSafeImageBytes(imgUrl, fetchImpl, MAX_SINGLE_IMAGE_BYTES);
-        if (!fetched) {
+        const fetched = await fetchSafeImageBytes(
+          imgUrl,
+          fetchImpl,
+          MAX_SINGLE_IMAGE_BYTES,
+          batchDeadline.signal,
+        );
+        if (!fetched.ok) {
           failedImages++;
+          if (fetched.timedOut) timedOut = true;
+          if (fetched.aborted) aborted = true;
           continue;
         }
         const { bytes: rawBytes, mimeType: rawMime } = fetched;
@@ -254,17 +317,25 @@ export async function prepareClipImages(
           bytes: processed.bytes,
           sha256,
         });
-      } catch {
+      } catch (err) {
         failedImages++;
+        if (batchDeadline.didTimeout() || isTimeoutError(err)) timedOut = true;
+        else if (batchDeadline.signal.aborted) aborted = true;
       }
     }
   };
 
-  const workerCount = Math.min(IMAGE_MIRROR_CONCURRENCY, uniqueUrls.length);
-  const safeUrlsForReferer = uniqueUrls.filter((url) => isSafeProxyFetchTarget(url));
-  await withTemporaryImageRefererRules(input.sourcePageUrl, safeUrlsForReferer, async () => {
-    await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  });
+  try {
+    const workerCount = Math.min(IMAGE_MIRROR_CONCURRENCY, uniqueUrls.length);
+    const safeUrlsForReferer = uniqueUrls.filter((url) => isSafeProxyFetchTarget(url));
+    await withTemporaryImageRefererRules(input.sourcePageUrl, safeUrlsForReferer, async () => {
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    });
+  } finally {
+    if (batchDeadline.didTimeout()) timedOut = true;
+    else if (input.signal?.aborted) aborted = true;
+    batchDeadline.cleanup();
+  }
 
   let updatedMarkdown = input.originalMarkdown;
   const preparedImages: PreparedClipImage[] = [];
@@ -280,7 +351,16 @@ export async function prepareClipImages(
     failedImages,
     totalBytes,
     updatedMarkdown,
+    ...(timedOut ? { timedOut: true } : {}),
+    ...(aborted ? { aborted: true } : {}),
   };
+}
+
+export interface UploadPreparedClipImagesResult {
+  readonly uploadedCount: number;
+  readonly failedCount: number;
+  readonly timedOutCount: number;
+  readonly unknownOutcomeIds: readonly AttachmentId[];
 }
 
 /**
@@ -291,79 +371,123 @@ export async function uploadPreparedClipImages(
   client: InkadeClient,
   documentId: DocumentId,
   images: readonly PreparedClipImage[],
-): Promise<{ readonly uploadedCount: number; readonly failedCount: number }> {
+  options?: { readonly signal?: AbortSignal | undefined; readonly timeoutMs?: number | undefined },
+): Promise<UploadPreparedClipImagesResult> {
   let uploadedCount = 0;
   let failedCount = 0;
+  let timedOutCount = 0;
+  const unknownOutcomeIds: AttachmentId[] = [];
   let nextIdx = 0;
+  const uploadTimeoutMs = options?.timeoutMs ?? IMAGE_UPLOAD_TIMEOUT_MS;
 
   const worker = async () => {
     while (true) {
+      if (options?.signal?.aborted) return;
       const idx = nextIdx++;
       if (idx >= images.length) return;
       const img = images[idx]!;
+      const composed = composeSignalWithDeadline(options?.signal, uploadTimeoutMs, {
+        message: `Attachment upload timed out after ${uploadTimeoutMs}ms`,
+        outcomeMayBeUnknown: true,
+      });
       try {
-        await client.attachments.upload({
-          id: img.attachmentId,
-          sha256: img.sha256,
-          documentId,
-          filename: img.filename,
-          mimeType: img.mimeType,
-          data: img.bytes,
+        await new Promise<void>((resolve, reject) => {
+          let settled = false;
+          const onAbort = (): void => {
+            if (settled) return;
+            settled = true;
+            const reason: unknown = composed.didTimeout()
+              ? composed.getTimeoutError()
+              : composed.signal.reason;
+            reject(reason instanceof Error ? reason : new Error("Attachment upload aborted"));
+          };
+          if (composed.signal.aborted) {
+            onAbort();
+            return;
+          }
+          composed.signal.addEventListener("abort", onAbort, { once: true });
+          client.attachments
+            .upload({
+              id: img.attachmentId,
+              sha256: img.sha256,
+              documentId,
+              filename: img.filename,
+              mimeType: img.mimeType,
+              data: img.bytes,
+            })
+            .then(
+              () => {
+                if (settled) return;
+                settled = true;
+                composed.signal.removeEventListener("abort", onAbort);
+                resolve();
+              },
+              (err: unknown) => {
+                if (settled) return;
+                settled = true;
+                composed.signal.removeEventListener("abort", onAbort);
+                reject(err instanceof Error ? err : new Error(String(err)));
+              },
+            );
         });
         uploadedCount++;
-      } catch {
+      } catch (err) {
         failedCount++;
+        if (isUnknownWriteOutcome(err) || composed.didTimeout() || isTimeoutError(err)) {
+          timedOutCount++;
+          unknownOutcomeIds.push(img.attachmentId);
+        }
+      } finally {
+        composed.cleanup();
       }
     }
   };
 
   const workerCount = Math.min(IMAGE_MIRROR_CONCURRENCY, Math.max(1, images.length));
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  return { uploadedCount, failedCount };
+  return { uploadedCount, failedCount, timedOutCount, unknownOutcomeIds };
 }
 
-/**
- * Concurrently downloads up to 30 external images, patches Markdown links first via
- * `/api/v1/sync/push` (`prose.patch` with `referencedAttachmentIds`, or REST fallback),
- * and then uploads attachments with deterministic `att_<ulid>` + `sha256` digests.
- */
-export async function mirrorImagesAndPatchDocument(
+interface PatchMirroredDocumentResult {
+  readonly conflictSkipped: boolean;
+  readonly finalMarkdown: string;
+  readonly outcomeUnknown: boolean;
+}
+
+function isVersionConflictError(error: unknown): boolean {
+  return isInkadeApiError(error) && (error.status === 409 || error.code === "VERSION_CONFLICT");
+}
+
+function buildSourceMetaPayload(
+  baseSourceMeta: Record<string, unknown> | undefined,
+  snapshotAttachmentId: AttachmentId | undefined,
+  mirroredImages: number,
+): Record<string, unknown> {
+  return {
+    ...(baseSourceMeta ?? {}),
+    ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
+    mirroredImages,
+  };
+}
+
+async function patchMirroredDocument(
   client: InkadeClient,
   input: MirrorImagesInput,
-): Promise<MirrorImagesResult> {
-  const prepared = await prepareClipImages({
-    originalMarkdown: input.originalMarkdown,
-    imageUrls: input.imageUrls,
-    sourcePageUrl: input.sourcePageUrl,
-    compressWebp: input.compressWebp,
-    fetchFn: input.fetchFn,
-    preallocatedAttachmentIds: input.preallocatedAttachmentIds,
-  });
-
+  prepared: PrepareClipImagesResult,
+  referencedAttachmentIds: readonly AttachmentId[],
+): Promise<PatchMirroredDocumentResult> {
   const mirroredImages = prepared.preparedImages.length;
-  if (mirroredImages === 0 && !input.snapshotAttachmentId) {
-    return {
-      mirroredImages: 0,
-      failedImages: prepared.failedImages,
-      totalBytes: prepared.totalBytes,
-      conflictSkipped: false,
-      updatedMarkdown: prepared.updatedMarkdown,
-    };
-  }
-
   const hasMarkdownChanges = prepared.updatedMarkdown !== input.originalMarkdown;
-  const referencedAttachmentIds = [
-    ...new Set([
-      ...extractClipperReferencedAttachmentIds(prepared.updatedMarkdown),
-      ...prepared.preparedImages.map((img) => img.attachmentId),
-      ...(input.snapshotAttachmentId ? [input.snapshotAttachmentId] : []),
-    ]),
-  ];
-
-  let nextVersion = input.expectedVersion;
-  let finalMarkdown = prepared.updatedMarkdown;
+  const sourceMeta = buildSourceMetaPayload(
+    input.baseSourceMeta,
+    input.snapshotAttachmentId,
+    mirroredImages,
+  );
 
   if (hasMarkdownChanges && hasSyncPushSupport(client) && input.expectedVersion !== undefined) {
+    let nextVersion: number | undefined = input.expectedVersion;
+    let finalMarkdown = prepared.updatedMarkdown;
+    let outcomeUnknown = false;
     try {
       const baseContentSha256 = input.baseContentSha256 ?? sha256Hex(input.originalMarkdown);
       const pushed = await pushSingleSyncMutation(client, {
@@ -374,7 +498,7 @@ export async function mirrorImagesAndPatchDocument(
           baseContentSha256,
           contentMarkdown: prepared.updatedMarkdown,
           contentSha256: sha256Hex(prepared.updatedMarkdown),
-          referencedAttachmentIds,
+          referencedAttachmentIds: [...referencedAttachmentIds],
         },
         metaForRetry: {
           entityId: input.documentId,
@@ -393,14 +517,8 @@ export async function mirrorImagesAndPatchDocument(
         finalMarkdown = pushed.result.entity.contentMarkdown;
       }
     } catch (error) {
-      if (isInkadeApiError(error) && (error.status === 409 || error.code === "VERSION_CONFLICT")) {
-        return {
-          mirroredImages: 0,
-          failedImages: prepared.failedImages,
-          totalBytes: prepared.totalBytes,
-          conflictSkipped: true,
-          updatedMarkdown: input.originalMarkdown,
-        };
+      if (isVersionConflictError(error)) {
+        return { conflictSkipped: true, finalMarkdown: input.originalMarkdown, outcomeUnknown: false };
       }
       throw error;
     }
@@ -412,52 +530,113 @@ export async function mirrorImagesAndPatchDocument(
       try {
         await client.documents.update(input.documentId, {
           ...(nextVersion !== undefined ? { expectedVersion: nextVersion } : {}),
-          sourceMeta: {
-            ...(input.baseSourceMeta ?? {}),
-            ...(input.snapshotAttachmentId
-              ? { snapshotAttachmentId: input.snapshotAttachmentId }
-              : {}),
-            mirroredImages,
-          },
+          sourceMeta,
         });
-      } catch {
-        /* Best-effort sourceMeta update; content & referencedAttachmentIds already committed via sync.push */
+      } catch (metaErr) {
+        if (isUnknownWriteOutcome(metaErr)) {
+          outcomeUnknown = true;
+        } else {
+          ignoreExpectedError(metaErr, "optimistic_secondary");
+        }
       }
     }
-  } else {
-    try {
-      await client.documents.update(input.documentId, {
-        ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
-        ...(hasMarkdownChanges
-          ? {
-              contentMarkdown: prepared.updatedMarkdown,
-              changeSummary: t("clipper.changeSummaryClipImagesMirrored"),
-            }
-          : {}),
-        sourceMeta: {
-          ...(input.baseSourceMeta ?? {}),
-          ...(input.snapshotAttachmentId
-            ? { snapshotAttachmentId: input.snapshotAttachmentId }
-            : {}),
-          mirroredImages,
-        },
-      });
-    } catch (error) {
-      if (isInkadeApiError(error) && (error.status === 409 || error.code === "VERSION_CONFLICT")) {
-        return {
-          mirroredImages: 0,
-          failedImages: prepared.failedImages,
-          totalBytes: prepared.totalBytes,
-          conflictSkipped: true,
-          updatedMarkdown: input.originalMarkdown,
-        };
-      }
-      throw error;
-    }
+    return { conflictSkipped: false, finalMarkdown, outcomeUnknown };
   }
 
+  try {
+    await client.documents.update(input.documentId, {
+      ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
+      ...(hasMarkdownChanges
+        ? {
+            contentMarkdown: prepared.updatedMarkdown,
+            changeSummary: t("clipper.changeSummaryClipImagesMirrored"),
+          }
+        : {}),
+      sourceMeta,
+    });
+  } catch (error) {
+    if (isVersionConflictError(error)) {
+      return { conflictSkipped: true, finalMarkdown: input.originalMarkdown, outcomeUnknown: false };
+    }
+    throw error;
+  }
+  return { conflictSkipped: false, finalMarkdown: prepared.updatedMarkdown, outcomeUnknown: false };
+}
+
+/**
+ * Concurrently downloads up to 30 external images, patches Markdown links first via
+ * `/api/v1/sync/push` (`prose.patch` with `referencedAttachmentIds`, or REST fallback),
+ * and then uploads attachments with deterministic `att_<ulid>` + `sha256` digests.
+ */
+export async function mirrorImagesAndPatchDocument(
+  client: InkadeClient,
+  input: MirrorImagesInput,
+): Promise<MirrorImagesResult> {
+  const prepared = await prepareClipImages({
+    originalMarkdown: input.originalMarkdown,
+    imageUrls: input.imageUrls,
+    sourcePageUrl: input.sourcePageUrl,
+    compressWebp: input.compressWebp,
+    fetchFn: input.fetchFn,
+    preallocatedAttachmentIds: input.preallocatedAttachmentIds,
+    signal: input.signal,
+    batchTimeoutMs: input.batchTimeoutMs,
+  });
+
+  const mirroredImages = prepared.preparedImages.length;
+  if (mirroredImages === 0 && !input.snapshotAttachmentId) {
+    return {
+      mirroredImages: 0,
+      failedImages: prepared.failedImages,
+      totalBytes: prepared.totalBytes,
+      conflictSkipped: false,
+      updatedMarkdown: prepared.updatedMarkdown,
+      ...(prepared.timedOut ? { timedOut: true } : {}),
+    };
+  }
+  if (input.signal?.aborted) {
+    return {
+      mirroredImages: 0,
+      failedImages: prepared.failedImages,
+      totalBytes: prepared.totalBytes,
+      conflictSkipped: false,
+      updatedMarkdown: input.originalMarkdown,
+      ...(prepared.timedOut ? { timedOut: true } : {}),
+    };
+  }
+
+  const referencedAttachmentIds = [
+    ...new Set([
+      ...extractClipperReferencedAttachmentIds(prepared.updatedMarkdown),
+      ...prepared.preparedImages.map((img) => img.attachmentId),
+      ...(input.snapshotAttachmentId ? [input.snapshotAttachmentId] : []),
+    ]),
+  ];
+
+  const patched = await patchMirroredDocument(client, input, prepared, referencedAttachmentIds);
+  if (patched.conflictSkipped) {
+    return {
+      mirroredImages: 0,
+      failedImages: prepared.failedImages,
+      totalBytes: prepared.totalBytes,
+      conflictSkipped: true,
+      updatedMarkdown: patched.finalMarkdown,
+    };
+  }
+
+  let outcomeUnknown = patched.outcomeUnknown;
+  let uploadUnknownIds: readonly AttachmentId[] = [];
   if (prepared.preparedImages.length > 0) {
-    await uploadPreparedClipImages(client, input.documentId, prepared.preparedImages);
+    const uploadRes = await uploadPreparedClipImages(
+      client,
+      input.documentId,
+      prepared.preparedImages,
+      { signal: input.signal },
+    );
+    if (uploadRes.unknownOutcomeIds.length > 0) {
+      outcomeUnknown = true;
+      uploadUnknownIds = uploadRes.unknownOutcomeIds;
+    }
   }
 
   return {
@@ -465,6 +644,9 @@ export async function mirrorImagesAndPatchDocument(
     failedImages: prepared.failedImages,
     totalBytes: prepared.totalBytes,
     conflictSkipped: false,
-    updatedMarkdown: finalMarkdown,
+    updatedMarkdown: patched.finalMarkdown,
+    ...(prepared.timedOut ? { timedOut: true } : {}),
+    ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
+    ...(uploadUnknownIds.length > 0 ? { uploadUnknownIds } : {}),
   };
 }

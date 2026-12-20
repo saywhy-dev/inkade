@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { asAttachmentId, asSpaceId, asUserId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
+import { verifyQueryContract } from "../../release-probes/query-contract.ts";
 import {
   expectInkadeError,
   makeOwnerPrincipal,
@@ -374,5 +378,20 @@ describe("generic open-object REST lifecycle", () => {
       scopedClient.attachments.download(asAttachmentId(untrustedCover.attachment.id)),
       { status: 404 },
     );
+  });
+
+  test("R8 queryContractR8 release probe verifies strict list filtering and PATCH tri-state null clearing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-query-contract-test-"));
+    try {
+      const result = await verifyQueryContract(dir);
+      expect(result.control).toBe(true);
+      expect(result.checks).toEqual({
+        objectsListRejectsUnknownAndNullLiteral: true,
+        documentPatchTriStateNullClears: true,
+        taskPatchTriStateNullClears: true,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

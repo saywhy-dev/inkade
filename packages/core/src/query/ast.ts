@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { InkadeError } from "../errors.ts";
-import { normalizeTagKey, stripTagPrefix } from "../normalizers-pure.ts";
+import { normalizeTagKey } from "../normalizers-pure.ts";
 import { isValidPropertyDateString } from "../property-validation.ts";
 import { objectVisibilitySchema, type ObjectVisibility } from "../open-objects/types.ts";
 import {
@@ -415,7 +415,7 @@ export function normalizeQueryTags(tags: readonly string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of tags) {
-    const clean = stripTagPrefix(raw).trim();
+    const clean = normalizeTagKey(raw);
     if (!clean || seen.has(clean)) continue;
     seen.add(clean);
     out.push(clean);

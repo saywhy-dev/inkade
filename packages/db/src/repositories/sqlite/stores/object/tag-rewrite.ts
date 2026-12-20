@@ -4,12 +4,13 @@ import {
   canonicalFilterRuleSchema,
   mapMarkdownOutsideCode,
   normalizeFilterRules,
+  normalizeTagKey,
   type CanonicalFilterRule,
   type SavedViewId,
   type SpaceId,
 } from "@inkade/core";
 import { agentBriefingJobs, apiTokens, contextPacks, ingestWebhooks, savedViews } from "../../../../schema/sqlite.ts";
-import type { SyncChangeRecordInput } from "../object.store.ts";
+import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import type { SqliteRepoContext } from "../../helpers/common.ts";
 
 const INLINE_TAG_RE = /(^|[\s(])#([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/g;
@@ -18,13 +19,14 @@ const INLINE_TAG_RE = /(^|[\s(])#([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-
  * Rewrites or removes inline `#tag` tokens outside fenced and inline code blocks.
  */
 export function rewriteInlineTagInMarkdown(markdown: string, sourceTag: string, targetTag: string | null): string {
-  if (!markdown || !markdown.includes("#") || !markdown.includes(sourceTag)) return markdown;
+  const sourceKey = normalizeTagKey(sourceTag);
+  if (!markdown || !sourceKey || !markdown.includes("#") || !markdown.toLowerCase().includes(sourceKey)) return markdown;
   let changed = false;
   const rewritten = mapMarkdownOutsideCode(markdown, (chunk) => {
-    if (!chunk.includes(`#${sourceTag}`)) return chunk;
+    if (!chunk.toLowerCase().includes(`#${sourceKey}`)) return chunk;
     INLINE_TAG_RE.lastIndex = 0;
     return chunk.replace(INLINE_TAG_RE, (whole, prefix: string, tagName: string) => {
-      if (tagName !== sourceTag) return whole;
+      if (normalizeTagKey(tagName) !== sourceKey) return whole;
       changed = true;
       if (targetTag !== null) return `${prefix}#${targetTag}`;
       return prefix === " " || prefix === "\t" ? "" : prefix;
@@ -44,20 +46,32 @@ function rewriteTagArray(
   sourceTag: string,
   targetTag: string | null,
 ): { readonly changed: boolean; readonly nextTags: string[] } {
+  const sourceKey = normalizeTagKey(sourceTag);
+  const targetKey = targetTag === null ? null : normalizeTagKey(targetTag);
+  if (!sourceKey) return { changed: false, nextTags: items.filter((i): i is string => typeof i === "string") };
   let changed = false;
-  const seen = new Set<string>();
+  const seenKeys = new Set<string>();
   const nextTags: string[] = [];
   for (const item of items) {
     if (typeof item !== "string") continue;
-    if (item === sourceTag) {
-      changed = true;
-      if (targetTag !== null && !seen.has(targetTag)) {
-        seen.add(targetTag);
-        nextTags.push(targetTag);
+    const itemKey = normalizeTagKey(item);
+    if (itemKey === sourceKey) {
+      if (targetTag !== null && targetKey !== null) {
+        if (item !== targetTag) changed = true;
+        if (!seenKeys.has(targetKey)) {
+          seenKeys.add(targetKey);
+          nextTags.push(targetTag);
+        } else {
+          changed = true;
+        }
+      } else {
+        changed = true;
       }
-    } else if (!seen.has(item)) {
-      seen.add(item);
+    } else if (itemKey && !seenKeys.has(itemKey)) {
+      seenKeys.add(itemKey);
       nextTags.push(item);
+    } else {
+      changed = true;
     }
   }
   return { changed, nextTags };
@@ -88,11 +102,19 @@ function rewriteRulesArray(
 }
 
 function rewriteFilterNode(record: Record<string, unknown>, sourceTag: string, targetTag: string | null): boolean {
+  const sourceKey = normalizeTagKey(sourceTag);
+  if (!sourceKey) return false;
   let changed = false;
-  if (record.tag === sourceTag) {
-    changed = true;
-    if (targetTag !== null) record.tag = targetTag;
-    else delete record.tag;
+  if (typeof record.tag === "string" && normalizeTagKey(record.tag) === sourceKey) {
+    if (targetTag !== null) {
+      if (record.tag !== targetTag) {
+        record.tag = targetTag;
+        changed = true;
+      }
+    } else {
+      delete record.tag;
+      changed = true;
+    }
   }
   if (Array.isArray(record.rules)) {
     const res = rewriteRulesArray(record.rules, sourceTag, targetTag);
@@ -120,7 +142,8 @@ function rewriteSavedViewFilterJson(
   sourceTag: string,
   targetTag: string | null,
 ): { readonly changed: boolean; readonly nextJson: string } {
-  if (!filterJson.includes(sourceTag)) return { changed: false, nextJson: filterJson };
+  const sourceKey = normalizeTagKey(sourceTag);
+  if (!sourceKey || !filterJson.toLowerCase().includes(sourceKey)) return { changed: false, nextJson: filterJson };
   const obj = parseJsonObjectSafe(filterJson);
   if (!obj) return { changed: false, nextJson: filterJson };
   let changed = rewriteFilterNode(obj, sourceTag, targetTag);
@@ -136,7 +159,8 @@ function rewriteJsonObjectTagArrayField(
   sourceTag: string,
   targetTag: string | null,
 ): { readonly changed: boolean; readonly nextJson: string } {
-  if (!rawJson.includes(sourceTag)) return { changed: false, nextJson: rawJson };
+  const sourceKey = normalizeTagKey(sourceTag);
+  if (!sourceKey || !rawJson.toLowerCase().includes(sourceKey)) return { changed: false, nextJson: rawJson };
   const obj = parseJsonObjectSafe(rawJson);
   if (!obj || !Array.isArray(obj[fieldKey])) return { changed: false, nextJson: rawJson };
   const res = rewriteTagArray(obj[fieldKey], sourceTag, targetTag);
@@ -150,7 +174,8 @@ function rewriteJsonTagArrayString(
   sourceTag: string,
   targetTag: string | null,
 ): { readonly changed: boolean; readonly nextJson: string } {
-  if (!rawJson.includes(sourceTag)) return { changed: false, nextJson: rawJson };
+  const sourceKey = normalizeTagKey(sourceTag);
+  if (!sourceKey || !rawJson.toLowerCase().includes(sourceKey)) return { changed: false, nextJson: rawJson };
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);

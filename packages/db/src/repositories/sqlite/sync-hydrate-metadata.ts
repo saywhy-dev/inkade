@@ -4,9 +4,9 @@ import {
   cloneDefaultUserPreferences,
   isKnownSyncEntityType,
   jsonRecordSchema,
+  normalizeTagKey,
   parseJsonWithSchema,
   parseUserPreferences,
-  tagMatchesHierarchyFilter,
   type ContextPack,
   type OpenEntityType,
 } from "@inkade/core";
@@ -208,11 +208,13 @@ export function hydrateWorkspaceTagEntities(
       .all(),
   );
   const allowlist = hydrate.scope.tagAllowlist;
+  const normalizedAllowlist =
+    allowlist === undefined ? undefined : new Set(allowlist.map((pattern) => normalizeTagKey(pattern)));
   return rows
     .filter((row) =>
-      allowlist === undefined
+      normalizedAllowlist === undefined
         ? true
-        : allowlist.some((pattern) => tagMatchesHierarchyFilter(row.tagKey, pattern)),
+        : normalizedAllowlist.has(normalizeTagKey(row.tagKey)),
     )
     .map((row) => ({
       entityType: "workspace_tag",

@@ -1,5 +1,6 @@
 import { InkadeError } from "./errors.ts";
 import type { SpaceId } from "./ids.ts";
+import { normalizeTagKey } from "./normalizers-pure.ts";
 import { CUSTOM_ENTITY_TYPE_RE } from "./open-objects/custom-entity-type-pure.ts";
 import {
   CORE_ENTITY_TYPES,
@@ -98,7 +99,7 @@ function intersectPatternPair(
   return null;
 }
 
-function canonicalizeEntityTypePatterns(
+export function canonicalizeEntityTypePatterns(
   patterns: readonly EntityTypePattern[],
 ): EntityTypePattern[] {
   const valid = new Set<EntityTypePattern>();
@@ -341,7 +342,10 @@ function checkScopeTagAllowlist(
   target: ScopeTarget,
 ): ScopeDecision | null {
   if (target.entityType === "space" || scope.tagAllowlist === undefined) return null;
-  if (scope.tagAllowlist.length === 0) {
+  const allowedTags = new Set(
+    scope.tagAllowlist.map(normalizeTagKey).filter((tag) => tag.length > 0),
+  );
+  if (allowedTags.size === 0) {
     return {
       allowed: false,
       reason: "entity tags do not match empty token tag allowlist",
@@ -349,7 +353,8 @@ function checkScopeTagAllowlist(
   }
   const targetTags = target.tags ?? [];
   const hasMatch =
-    targetTags.length > 0 && targetTags.some((tag) => scope.tagAllowlist?.includes(tag));
+    targetTags.length > 0 &&
+    targetTags.some((tag) => allowedTags.has(normalizeTagKey(tag)));
   if (!hasMatch) {
     return {
       allowed: false,
@@ -530,15 +535,18 @@ function intersectTagAllowlist(
   baseTags: readonly string[] | undefined,
   overlayTags: readonly string[] | undefined,
 ): string[] | undefined {
+  const normalize = (tags: readonly string[]): string[] => [
+    ...new Set(tags.map(normalizeTagKey).filter((tag) => tag.length > 0)),
+  ];
   if (baseTags !== undefined && overlayTags !== undefined) {
-    const overlayTagSet = new Set(overlayTags);
-    return baseTags.filter((t) => overlayTagSet.has(t));
+    const overlayTagSet = new Set(normalize(overlayTags));
+    return normalize(baseTags).filter((t) => overlayTagSet.has(t));
   }
   if (baseTags !== undefined) {
-    return [...baseTags];
+    return normalize(baseTags);
   }
   if (overlayTags !== undefined) {
-    return [...overlayTags];
+    return normalize(overlayTags);
   }
   return undefined;
 }

@@ -24,6 +24,39 @@ export class InkadeApiError extends Error {
   }
 }
 
+export class InkadeTimeoutError extends Error {
+  readonly outcomeMayBeUnknown?: boolean | undefined;
+
+  constructor(message: string, options?: { readonly outcomeMayBeUnknown?: boolean | undefined }) {
+    super(message);
+    this.name = "TimeoutError";
+    if (options?.outcomeMayBeUnknown !== undefined) {
+      this.outcomeMayBeUnknown = options.outcomeMayBeUnknown;
+    }
+  }
+}
+
+export function createTimeoutError(
+  message: string,
+  options?: { readonly outcomeMayBeUnknown?: boolean | undefined },
+): InkadeTimeoutError {
+  return new InkadeTimeoutError(message, options);
+}
+
+export function createAbortError(message = "The operation was aborted."): Error {
+  const err = new Error(message);
+  err.name = "AbortError";
+  return err;
+}
+
+export function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && error.name === "TimeoutError";
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
 export function isInkadeApiError(error: unknown): error is InkadeApiError {
   return error instanceof InkadeApiError;
 }

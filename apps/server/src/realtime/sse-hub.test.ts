@@ -16,7 +16,7 @@ import {
   type TokenScope,
   type WakeEnvelope,
 } from "@inkade/core";
-import { DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { cleanupAllTestServers, startTestServer } from "../test/harness.ts";
 import { isEventVisibleToScope, SseHub, type SseHubSpacesSource } from "./sse-hub.ts";
 
@@ -639,6 +639,109 @@ describe("SseHub dispatch rejection isolation", () => {
     } finally {
       console.warn = origWarn;
       process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("evicts slow subscribers whose send() exceeds sendTimeoutMs and invokes onRevoked", async () => {
+    const hub = new SseHub({ spaces: EMPTY_SPACES, sendTimeoutMs: 40 });
+    let slowRevoked = false;
+    let fastDelivered = 0;
+
+    hub.subscribe({
+      id: "sub_slow",
+      workspaceId: WS_A,
+      userId: asUserId("usr_slow"),
+      resolveScope: () => Promise.resolve(OWNER_SCOPE),
+      send: () => new Promise<void>(() => {}),
+      onRevoked: () => {
+        slowRevoked = true;
+      },
+    });
+    hub.subscribe({
+      id: "sub_fast",
+      workspaceId: WS_A,
+      userId: asUserId("usr_fast"),
+      resolveScope: () => Promise.resolve(OWNER_SCOPE),
+      send: () => {
+        fastDelivered += 1;
+      },
+    });
+
+    hub.publish(poke(WS_A, 1));
+    await Bun.sleep(100);
+    expect(slowRevoked).toBe(true);
+    expect(fastDelivered).toBe(1);
+
+    // Second publish only delivers to the healthy subscriber.
+    hub.publish(poke(WS_A, 2));
+    await Bun.sleep(20);
+    expect(fastDelivered).toBe(2);
+  });
+
+  test("embed shell-event and command routes stamp targetUserId for owner user principals", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-embed-owner-" });
+    const published: { readonly type: string; readonly payload: unknown }[] = [];
+    const unsubscribe = instance.sseHub.subscribe({
+      id: "sub_embed_owner_check",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      userId: asUserId("usr_local_owner"),
+      resolveScope: () => Promise.resolve(OWNER_SCOPE),
+      send: (env) => {
+        if (env.type === "embed.shell_event") {
+          published.push({ type: env.type, payload: env.payload });
+        }
+      },
+    });
+    try {
+      const docRes = await fetch(`${baseUrl}/api/v1/documents`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          spaceId: DEFAULT_SPACE_IDS.research,
+          kind: "article",
+          title: "Embed Owner Doc",
+          contentMarkdown: "# Intro\nBody",
+        }),
+      });
+      expect(docRes.status).toBe(201);
+      const { document } = (await docRes.json()) as { document: { id: string } };
+
+      const shellRes = await fetch(`${baseUrl}/api/v1/embed/shell-event`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          message: {
+            protocol: "inkade.embed.v1",
+            type: "inkade.place_changed",
+            payload: { entityType: "document", entityId: document.id },
+          },
+        }),
+      });
+      expect(shellRes.status).toBe(200);
+
+      const cmdRes = await fetch(`${baseUrl}/api/v1/embed/command`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          message: {
+            protocol: "inkade.embed.v1",
+            type: "host.goto_anchor",
+            payload: { entityType: "document", entityId: document.id },
+          },
+        }),
+      });
+      expect(cmdRes.status).toBe(200);
+      await Bun.sleep(20);
+
+      expect(published).toHaveLength(2);
+      for (const evt of published) {
+        expect(evt.payload).toMatchObject({
+          targetTokenId: null,
+          targetUserId: "usr_local_owner",
+        });
+      }
+    } finally {
+      unsubscribe();
     }
   });
 });

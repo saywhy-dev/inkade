@@ -2,14 +2,16 @@ import { describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
+  asWakeEventId,
   asWorkspaceId,
   type AttachmentRecord,
 } from "@inkade/core";
 import { createSdkSyncTransport } from "@inkade/sync-engine";
 import { createInkadeClient } from "./client.ts";
-import { InkadeApiError, isInkadeApiError } from "./errors.ts";
+import { InkadeApiError, isAbortError, isInkadeApiError, isTimeoutError, isUnknownWriteOutcome } from "./errors.ts";
 import {
   buildQuery,
+  DEFAULT_REQUEST_TIMEOUT_MS,
   encodeUint8ArrayToBase64,
   InkadeHttpTransport,
   type FetchLike,
@@ -379,5 +381,111 @@ describe("packages/sdk http-transport", () => {
       data: bytes,
     });
     expect(requests[2]?.body).toBeInstanceOf(FormData);
+  });
+
+  test("enforces requestTimeoutMs across hanging headers and hanging response.json() body, distinguishing caller AbortError", async () => {
+    expect(DEFAULT_REQUEST_TIMEOUT_MS).toBe(30_000);
+
+    // 1. Headers hang -> TimeoutError with outcomeMayBeUnknown on POST
+    let headerSignalAborted = false;
+    const hangingHeadersTransport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      requestTimeoutMs: 35,
+      fetch: (_input: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            headerSignalAborted = true;
+            reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error("aborted"));
+          });
+        }),
+    });
+    const headerErr = await hangingHeadersTransport
+      .requestJson("/api/v1/tasks", { method: "POST", body: "{}" })
+      .catch((e: unknown) => e);
+    expect(isTimeoutError(headerErr)).toBe(true);
+    expect(isUnknownWriteOutcome(headerErr)).toBe(true);
+    expect((headerErr as { outcomeMayBeUnknown?: boolean }).outcomeMayBeUnknown).toBe(true);
+    expect(headerSignalAborted).toBe(true);
+
+    // 2. Headers return 200 immediately, body json() stalls -> TimeoutError and body stream cancelled
+    let bodyCancelled = false;
+    const hangingBodyTransport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      requestTimeoutMs: 40,
+      fetch: () =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull() {
+                return new Promise<void>(() => {});
+              },
+              cancel() {
+                bodyCancelled = true;
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        ),
+    });
+    const bodyErr = await hangingBodyTransport.requestJson("/api/v1/health").catch((e: unknown) => e);
+    expect(isTimeoutError(bodyErr)).toBe(true);
+    expect(bodyCancelled).toBe(true);
+
+    // 3. Caller AbortSignal produces AbortError (not TimeoutError)
+    const callerAc = new AbortController();
+    const abortTransport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      requestTimeoutMs: 5_000,
+      fetch: (_input: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error("aborted"));
+          });
+        }),
+    });
+    const pending = abortTransport.requestJson("/api/v1/health", { signal: callerAc.signal });
+    callerAc.abort(new DOMException("cancelled by caller", "AbortError"));
+    const abortErr = await pending.catch((e: unknown) => e);
+    expect(isAbortError(abortErr)).toBe(true);
+    expect(isTimeoutError(abortErr)).toBe(false);
+
+    // 4. Thread wake methods and sync methods forward signal & timeoutMs
+    const seenSignals: Array<AbortSignal | undefined> = [];
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4311",
+      requestTimeoutMs: 5_000,
+      fetch: (_input: string | URL | Request, init?: RequestInit) => {
+        seenSignals.push(init?.signal ?? undefined);
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error("aborted"));
+          });
+        });
+      },
+    });
+    const hbErr = await client.threadBindings
+      .heartbeatBridgeSession(
+        {
+          harnessName: "codex",
+          adeKind: "codex",
+          externalThreadId: "thr_1",
+          status: "online",
+        },
+        { timeoutMs: 25 },
+      )
+      .catch((e: unknown) => e);
+    const ackErr = await client.threadBindings
+      .ackWakeEvent(asWakeEventId("wke_1"), { status: "acked" }, { timeoutMs: 25 })
+      .catch((e: unknown) => e);
+    const syncPushErr = await client.sync
+      .push(
+        { protocolVersion: 3, clientId: "cli_t", mutations: [] },
+        { timeoutMs: 25 },
+      )
+      .catch((e: unknown) => e);
+    expect(isTimeoutError(hbErr)).toBe(true);
+    expect(isTimeoutError(ackErr)).toBe(true);
+    expect(isTimeoutError(syncPushErr)).toBe(true);
+    expect(seenSignals.every((s) => s?.aborted === true)).toBe(true);
   });
 });

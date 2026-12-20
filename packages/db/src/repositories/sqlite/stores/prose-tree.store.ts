@@ -41,6 +41,7 @@ export function createProseTreeStore(ctx: SqliteRepoContext): ProseTreeStore {
     countInboxCandidateDocuments: (workspaceId, options) => document.countInboxCandidateDocuments(workspaceId, options),
     getDocumentById: (workspaceId, documentId) => document.getDocumentById(workspaceId, documentId),
     getDocumentBySlug: (workspaceId, slug) => document.getDocumentBySlug(workspaceId, slug),
+    findActiveDocumentsBySlug: (workspaceId, slug, options) => document.findActiveDocumentsBySlug(workspaceId, slug, options),
     findDocumentBySourceUrl: (workspaceId, sourceUrl, options) => document.findDocumentBySourceUrl(workspaceId, sourceUrl, options),
     findActiveDailyDocumentId: (workspaceId, dailyDate) => document.findActiveDailyDocumentId(workspaceId, dailyDate),
     getOrCreateDailyOutline: (workspaceId, dailySpaceId, dailyDate, title) => document.getOrCreateDailyOutline(workspaceId, dailySpaceId, dailyDate, title),

@@ -4,7 +4,12 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { runAuthSubcommand } from "./auth-reset.ts";
 import { formatDoctorHumanReport, runDoctor } from "./doctor.ts";
-import { runHookCommand } from "./hook.ts";
+import {
+  clampHookTimeoutMs,
+  runHookCommand,
+  writeHookDegradedDiagnostic,
+} from "./hook.ts";
+import { composeSignalWithDeadline, isTimeoutError } from "@inkade/sdk";
 import { resolveMcpTargetBaseUrlWithSecret } from "./local-discovery.ts";
 import { runMcpBridge, type BridgeFetchLike } from "./mcp-bridge.ts";
 import { watchStdinLifetime } from "./stdin-lifetime.ts";
@@ -33,6 +38,7 @@ const CLI_VALUE_FLAGS = new Set([
   "--session",
   "--workspace",
   "--toolsets",
+  "--timeout",
   "--email",
   "--password",
   "--db",
@@ -71,6 +77,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       session: { type: "string" },
       workspace: { type: "string" },
       toolsets: { type: "string" },
+      timeout: { type: "string" },
+      critical: { type: "boolean" },
       email: { type: "string" },
       password: { type: "string" },
       db: { type: "string" },
@@ -140,6 +148,134 @@ export interface CliIo {
   readonly isPidAlive?: IsPidAliveFn | undefined;
 }
 
+function resolveDiscoveryFailureReason(
+  err: unknown,
+  didTimeout: boolean,
+  callerAborted: boolean,
+): "timeout" | "aborted" | "unreachable" {
+  if (isTimeoutError(err) || didTimeout) {
+    return "timeout";
+  }
+  if (callerAborted) {
+    return "aborted";
+  }
+  return "unreachable";
+}
+
+function finalizeHookDiscoveryDegraded(params: {
+  readonly stderr: CliWritableLike;
+  readonly stdout: CliWritableLike;
+  readonly reason: "timeout" | "aborted" | "unreachable";
+  readonly timeoutMs: number;
+  readonly critical: boolean;
+}): number {
+  writeHookDegradedDiagnostic(params.stderr, {
+    reason: params.reason,
+    stage: "discovery",
+    timeoutMs: params.timeoutMs,
+    critical: params.critical,
+    heartbeatStatus: "skipped",
+    ackOutcomes: [],
+  });
+  if (!params.critical) {
+    params.stdout.write("{}\n");
+    return 0;
+  }
+  return params.reason === "timeout" ? 124 : 1;
+}
+
+async function runHookSubcommand(params: {
+  readonly eventName: string;
+  readonly harnessName: string;
+  readonly urlFlag: string | undefined;
+  readonly token: string | undefined;
+  readonly sessionFlag: string | undefined;
+  readonly workspaceFlag: string | undefined;
+  readonly timeoutRaw: string | undefined;
+  readonly critical: boolean;
+  readonly stdout: CliWritableLike;
+  readonly stderr: CliWritableLike;
+  readonly stdin: NodeJS.ReadableStream | undefined;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly io: CliIo | undefined;
+}): Promise<number> {
+  const timeoutMs = clampHookTimeoutMs(params.timeoutRaw);
+  const deadlineAt = Date.now() + timeoutMs;
+  const remainingMs = (): number => Math.max(0, deadlineAt - Date.now());
+  const controller = new AbortController();
+  const onSignal = (): void => controller.abort();
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  const totalDeadline = composeSignalWithDeadline(controller.signal, timeoutMs, {
+    message: `Hook timed out after ${timeoutMs}ms`,
+    outcomeMayBeUnknown: true,
+  });
+  try {
+    const profile = resolveHarnessProfile(params.harnessName);
+    let target: Awaited<ReturnType<typeof resolveMcpTargetBaseUrlWithSecret>>;
+    try {
+      target = await resolveMcpTargetBaseUrlWithSecret({
+        explicitUrl: params.urlFlag,
+        profileServerUrl: readProfileServerUrl(profile),
+        env: params.env,
+        homeDir: params.io?.homeDir,
+        discoveryPath: params.io?.discoveryPath,
+        fetchImpl: params.io?.fetchImpl,
+        isPidAlive: params.io?.isPidAlive,
+        timeoutMs: remainingMs(),
+        signal: totalDeadline.signal,
+      });
+    } catch (err) {
+      const reason = resolveDiscoveryFailureReason(
+        err,
+        totalDeadline.didTimeout(),
+        controller.signal.aborted,
+      );
+      return finalizeHookDiscoveryDegraded({
+        stderr: params.stderr,
+        stdout: params.stdout,
+        reason,
+        timeoutMs,
+        critical: params.critical,
+      });
+    }
+
+    if (totalDeadline.signal.aborted || remainingMs() <= 0) {
+      const reason = totalDeadline.didTimeout() || remainingMs() <= 0 ? "timeout" : "aborted";
+      return finalizeHookDiscoveryDegraded({
+        stderr: params.stderr,
+        stdout: params.stdout,
+        reason,
+        timeoutMs,
+        critical: params.critical,
+      });
+    }
+
+    const result = await runHookCommand({
+      eventName: params.eventName,
+      profile,
+      baseUrl: target.baseUrl,
+      token: params.token,
+      sidecarSecret: target.sidecarSecret,
+      explicitSessionId: params.sessionFlag,
+      explicitWorkspacePath: params.workspaceFlag,
+      input: params.stdin,
+      output: params.stdout as NodeJS.WritableStream,
+      stderr: params.stderr,
+      env: params.env,
+      fetchImpl: params.io?.fetchImpl,
+      timeoutMs: remainingMs(),
+      critical: params.critical,
+      signal: totalDeadline.signal,
+    });
+    return result.exitCode;
+  } finally {
+    totalDeadline.cleanup();
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+  }
+}
+
 export async function runCli(argv: readonly string[], io?: CliIo): Promise<number> {
   const stdout = io?.stdout ?? process.stdout;
   const env = io?.env ?? process.env;
@@ -185,31 +321,21 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
     }
 
     case "hook": {
-      const eventName = parsed.positionals[0] ?? "SessionStart";
-      const profile = resolveHarnessProfile(harnessName);
-      const target = await resolveMcpTargetBaseUrlWithSecret({
-        explicitUrl: urlFlag,
-        profileServerUrl: readProfileServerUrl(profile),
-        env,
-        homeDir: io?.homeDir,
-        discoveryPath: io?.discoveryPath,
-        fetchImpl: io?.fetchImpl,
-        isPidAlive: io?.isPidAlive,
-      });
-      await runHookCommand({
-        eventName,
-        profile,
-        baseUrl: target.baseUrl,
+      return runHookSubcommand({
+        eventName: parsed.positionals[0] ?? "SessionStart",
+        harnessName,
+        urlFlag,
         token: conn.token,
-        sidecarSecret: target.sidecarSecret,
-        explicitSessionId: sessionFlag,
-        explicitWorkspacePath: workspaceFlag,
-        input: io?.stdin,
-        output: stdout as NodeJS.WritableStream,
+        sessionFlag,
+        workspaceFlag,
+        timeoutRaw: readStringFlag(parsed.flags, "timeout") ?? env.INKADE_HOOK_TIMEOUT_MS,
+        critical: parsed.flags.critical === true,
+        stdout,
+        stderr: io?.stderr ?? process.stderr,
+        stdin: io?.stdin,
         env,
-        fetchImpl: io?.fetchImpl,
+        io,
       });
-      return 0;
     }
 
     case "watch": {
@@ -319,7 +445,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
 
     default: {
       stdout.write(
-        "Usage: inkade <mcp|hook|watch|profile|doctor|auth> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--session <id>] [--workspace <path>] [--email <email>] [--password <newPassword>] [--db <path>] [--json]\n" +
+        "Usage: inkade <mcp|hook|watch|profile|doctor|auth> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--timeout <ms>] [--critical] [--session <id>] [--workspace <path>] [--email <email>] [--password <newPassword>] [--db <path>] [--json]\n" +
           "       --harness defaults to \"any\" (generic auto-discovery via local-server.json / env / --url).\n",
       );
       return parsed.command === undefined || parsed.flags.help === true ? 0 : 1;

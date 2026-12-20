@@ -48,8 +48,10 @@ export function createEntityTagStore(ctx: SqliteRepoContext) {
             params.push(options.spaceId);
           }
           if (options.tagKey) {
-            whereClauses.push("et.tag_key = ?");
-            params.push(stripTagPrefix(options.tagKey).trim());
+            const normalized = normalizeTagKey(options.tagKey);
+            if (!normalized) return [];
+            whereClauses.push("LOWER(et.tag_key) = ?");
+            params.push(normalized);
           }
           if (!options.includeDeleted) {
             whereClauses.push("et.deleted_at IS NULL");
@@ -75,8 +77,9 @@ export function createEntityTagStore(ctx: SqliteRepoContext) {
         if (options?.entityId) conditions.push(eq(entityTags.entityId, options.entityId));
         if (options?.spaceId) conditions.push(eq(entityTags.spaceId, options.spaceId));
         if (options?.tagKey) {
-          const normalized = stripTagPrefix(options.tagKey).trim();
-          conditions.push(eq(entityTags.tagKey, normalized));
+          const normalized = normalizeTagKey(options.tagKey);
+          if (!normalized) return [];
+          conditions.push(sql`LOWER(${entityTags.tagKey}) = ${normalized}`);
         }
         if (!options?.includeDeleted) {
           conditions.push(isNull(entityTags.deletedAt));

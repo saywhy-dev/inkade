@@ -3,6 +3,7 @@ import {
   InkadeError,
   asDocumentId,
   asOutlineNodeId,
+  normalizeDocumentSlug,
   parseDocumentOnceCached,
   serializeMarkdownWithFrontmatter,
   stripControlPlaneProperties,
@@ -463,6 +464,11 @@ async function commitOverwrite(
 ): Promise<ImportDocumentWriteOutcome> {
   const { kernel, principal, input, execCtx, postCommit } = commitCtx;
   const preRev = await kernel.proseTree.getLatestRevision(prepared.existing.id);
+  const overwriteSlug = resolveImportDocumentSlug(ctx, prepared.existing.spaceId, input.candidate, {
+    matched: prepared.existing,
+    renamed: false,
+    excludeSlug: prepared.existing.slug,
+  });
   const updated = await kernel.proseTree.updateDocument(
     principal.workspaceId,
     prepared.existing.id,
@@ -475,7 +481,7 @@ async function commitOverwrite(
       ...(input.candidate.sourceUrl ? { sourceUrl: input.candidate.sourceUrl } : {}),
       ...(input.candidate.icon ? { icon: input.candidate.icon } : {}),
       ...(input.candidate.docStatus ? { docStatus: input.candidate.docStatus } : {}),
-      ...(input.candidate.slug ? { slug: input.candidate.slug } : {}),
+      ...(overwriteSlug ? { slug: overwriteSlug } : {}),
       ...(input.candidate.dailyDate ? { dailyDate: input.candidate.dailyDate } : {}),
       changeSummary: `Imported overwrite (${ctx.format})`,
     },
@@ -526,6 +532,10 @@ async function commitOverwrite(
   markAuditRecorded(execCtx);
   state.updatedDocumentIds.push(updated.id);
   state.importedDocMap.set(updated.id, { doc: updated, candidate: input.candidate });
+  ctx.activeSlugBySpace.delete(
+    `${prepared.existing.spaceId}\0${prepared.existing.slug.trim().toLowerCase()}`,
+  );
+  ctx.activeSlugBySpace.add(`${updated.spaceId}\0${updated.slug.trim().toLowerCase()}`);
   postCommit.enqueueDocumentIndex(principal.workspaceId, updated.id);
   if (prepared.outline.length > 0) {
     await replaceImportedOutline(ctx, updated.id, prepared.outline, input.candidate);
@@ -549,15 +559,20 @@ async function commitCreate(
         candidate.dailyDate,
       )) === null
     : false;
+  const finalTitle = resolveCreateTitle(ctx, candidate, prepared.matched);
+  const createSlug = resolveImportDocumentSlug(ctx, input.targetSpaceId, candidate, {
+    matched: prepared.matched,
+    renamed: finalTitle !== candidate.title,
+  });
   const created = await kernel.proseTree.createDocument(
     principal.workspaceId,
     {
       spaceId: input.targetSpaceId,
       kind: candidate.kind,
-      title: resolveCreateTitle(ctx, candidate, prepared.matched),
+      title: finalTitle,
       ...(candidate.icon ? { icon: candidate.icon } : {}),
       ...(candidate.docStatus ? { docStatus: candidate.docStatus } : {}),
-      ...(candidate.slug ? { slug: candidate.slug } : {}),
+      ...(createSlug ? { slug: createSlug } : {}),
       ...(dailyDateAvailable && candidate.dailyDate
         ? { dailyDate: candidate.dailyDate }
         : {}),
@@ -625,6 +640,7 @@ async function commitCreate(
   state.createdDocumentIds.push(created.id);
   state.importedDocMap.set(created.id, { doc: created, candidate });
   ctx.existingDocs.push(created);
+  ctx.activeSlugBySpace.add(`${created.spaceId}\0${created.slug.trim().toLowerCase()}`);
   postCommit.enqueueDocumentIndex(principal.workspaceId, created.id);
   registerTitlesForLookup(ctx, candidate, created.title, true);
   recordCommittedDocument(postCommit, state.progress);
@@ -734,6 +750,36 @@ function resolveOutlineRef(
 ): string | null {
   if (ref === null) return null;
   return realIdByTempId.get(ref) ?? ref;
+}
+
+/**
+ * Preserves valid exported slugs when free in the target space, and omits colliding or invalid
+ * slugs (or renamed duplicates) so `createDocument` derives a collision-free suffix without 409.
+ */
+function resolveImportDocumentSlug(
+  ctx: ImportCommitContext,
+  targetSpaceId: SpaceId,
+  candidate: ParsedImportDocCandidate,
+  options: {
+    readonly matched: DocumentSummary | null;
+    readonly renamed: boolean;
+    readonly excludeSlug?: string | undefined;
+  },
+): string | undefined {
+  if (!candidate.slug) return undefined;
+  const normalized = normalizeDocumentSlug(candidate.slug);
+  if (normalized === null) return undefined;
+  if (options.excludeSlug && options.excludeSlug.trim().toLowerCase() === normalized) {
+    return normalized;
+  }
+  const slugKey = `${targetSpaceId}\0${normalized}`;
+  if (ctx.activeSlugBySpace.has(slugKey)) {
+    return undefined;
+  }
+  if (ctx.policy === "rename" && (options.matched !== null || options.renamed)) {
+    return undefined;
+  }
+  return normalized;
 }
 
 /** `rename` policy appends the first free `(n)` suffix; other policies keep the parsed title. */

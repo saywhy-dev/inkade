@@ -18,8 +18,16 @@ import {
   type InkadeStatusChangedPayload,
   type InkadeToHostMessage,
 } from "@inkade/core";
-import type { FetchLike } from "./http-transport.ts";
-import { subscribeInkadeEvents, type InkadeSseSubscription } from "./sse.ts";
+import { createAbortError, createTimeoutError } from "./errors.ts";
+import { composeSignalWithDeadline, type FetchLike } from "./http-transport.ts";
+import {
+  DEFAULT_SSE_CONNECT_TIMEOUT_MS,
+  DEFAULT_SSE_IDLE_TIMEOUT_MS,
+  subscribeInkadeEvents,
+  type InkadeSseSubscription,
+} from "./sse.ts";
+
+const DEFAULT_EMBED_HTTP_RELAY_TIMEOUT_MS = 10_000;
 
 export interface EmbedMessageEventLike {
   readonly data: unknown;
@@ -65,6 +73,7 @@ export interface InkadeEmbedHostOptions {
   readonly authToken?: string | undefined;
   readonly embedSessionId?: string | undefined;
   readonly fetch?: FetchLike | typeof fetch | undefined;
+  readonly relayTimeoutMs?: number | undefined;
   readonly onRelayError?: ((error: unknown) => void) | undefined;
 }
 
@@ -143,22 +152,71 @@ function relayHostMessageViaHttp(
   serverBaseUrl: string,
   options: InkadeEmbedHostOptions,
   message: HostToInkadeMessage,
+  destroySignal: AbortSignal,
 ): void {
   const headers = new Headers();
   headers.set("content-type", "application/json");
   if (options.authToken) {
     headers.set("authorization", `Bearer ${options.authToken}`);
   }
-  void fetchFn(`${serverBaseUrl}/api/v1/embed/command`, {
+  const timeoutMs = options.relayTimeoutMs ?? DEFAULT_EMBED_HTTP_RELAY_TIMEOUT_MS;
+  const composed = composeSignalWithDeadline(destroySignal, timeoutMs, {
+    message: `Embed HTTP relay timed out after ${timeoutMs}ms`,
+    outcomeMayBeUnknown: true,
+  });
+  const requestPromise = fetchFn(`${serverBaseUrl}/api/v1/embed/command`, {
     method: "POST",
     headers,
+    signal: composed.signal,
     body: JSON.stringify({
       ...(options.embedSessionId ? { embedSessionId: options.embedSessionId } : {}),
       message,
     }),
-  }).catch((err) => {
-    options.onRelayError?.(err);
   });
+  let settled = false;
+  const onAbort = (): void => {
+    if (settled) return;
+    settled = true;
+    composed.cleanup();
+    let reason: Error;
+    if (composed.didTimeout()) {
+      reason =
+        composed.getTimeoutError() ??
+        createTimeoutError(`Embed HTTP relay timed out after ${timeoutMs}ms`, {
+          outcomeMayBeUnknown: true,
+        });
+    } else if (composed.signal.reason instanceof Error) {
+      reason = composed.signal.reason;
+    } else {
+      reason = createAbortError("Embed HTTP relay aborted");
+    }
+    options.onRelayError?.(reason);
+  };
+  if (composed.signal.aborted) {
+    void requestPromise.then(undefined, () => undefined);
+    onAbort();
+    return;
+  }
+  composed.signal.addEventListener("abort", onAbort, { once: true });
+  void requestPromise.then(
+    () => {
+      if (settled) return;
+      settled = true;
+      composed.signal.removeEventListener("abort", onAbort);
+      composed.cleanup();
+    },
+    (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      composed.signal.removeEventListener("abort", onAbort);
+      composed.cleanup();
+      options.onRelayError?.(
+        composed.didTimeout()
+          ? (composed.getTimeoutError() ?? err)
+          : err,
+      );
+    },
+  );
 }
 
 async function resolveEmbedHostRequest(
@@ -241,6 +299,7 @@ function createEmbedSseRelaySubscription(
   serverBaseUrl: string | undefined,
   options: InkadeEmbedHostOptions,
   fetchFn: FetchLike,
+  destroySignal: AbortSignal,
   isDestroyed: () => boolean,
   onMessage: (msg: InkadeToHostMessage) => void,
 ): InkadeSseSubscription | null {
@@ -248,8 +307,18 @@ function createEmbedSseRelaySubscription(
   const hasSessionScope = options.embedSessionId !== undefined;
   let reportedUnscopedDrop = false;
   return subscribeInkadeEvents(
-    { baseUrl: serverBaseUrl, token: options.authToken, fetch: fetchFn },
     {
+      baseUrl: serverBaseUrl,
+      token: options.authToken,
+      fetch: fetchFn,
+      connectTimeoutMs: DEFAULT_SSE_CONNECT_TIMEOUT_MS,
+      idleTimeoutMs: DEFAULT_SSE_IDLE_TIMEOUT_MS,
+      signal: destroySignal,
+    },
+    {
+      onError: (err) => {
+        if (!isDestroyed()) options.onRelayError?.(err);
+      },
       onEvent: (event) => {
         if (isDestroyed() || event.type !== "embed.shell_event") return;
         if (event.payload.direction !== "inkade_to_host") return;
@@ -283,6 +352,7 @@ export function createInkadeEmbedHost(
   const hostWindow = iframe ? resolveHostWindow(options.hostWindow) : null;
   const serverBaseUrl = options.serverBaseUrl ? normalizeBaseUrl(options.serverBaseUrl) : undefined;
   const fetchFn: FetchLike = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const destroyController = new AbortController();
   let destroyed = false;
 
   const post = (message: HostToInkadeMessage): void => {
@@ -293,7 +363,7 @@ export function createInkadeEmbedHost(
       return;
     }
     if (serverBaseUrl && (options.authToken || options.embedSessionId)) {
-      relayHostMessageViaHttp(fetchFn, serverBaseUrl, options, message);
+      relayHostMessageViaHttp(fetchFn, serverBaseUrl, options, message, destroyController.signal);
     }
   };
 
@@ -339,6 +409,7 @@ export function createInkadeEmbedHost(
     serverBaseUrl,
     options,
     fetchFn,
+    destroyController.signal,
     () => destroyed,
     handleInkadeMessage,
   );
@@ -356,6 +427,7 @@ export function createInkadeEmbedHost(
     destroy: () => {
       if (destroyed) return;
       destroyed = true;
+      destroyController.abort(createAbortError("Embed host destroyed"));
       hostWindow?.removeEventListener("message", onMessage);
       iframe?.removeEventListener?.("load", onIframeLoad);
       sseSub?.unsubscribe();

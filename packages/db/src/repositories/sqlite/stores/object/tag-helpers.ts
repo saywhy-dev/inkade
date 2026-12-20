@@ -9,7 +9,7 @@ import {
   type SyncEntityType,
 } from "@inkade/core";
 import { entityTags } from "../../../../schema/sqlite.ts";
-import type { SyncChangeRecordInput } from "../object.store.ts";
+import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import { chunkIdsForInArray, nowIso, type SqliteRepoContext } from "../../helpers/common.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 

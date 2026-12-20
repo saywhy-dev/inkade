@@ -15,13 +15,21 @@ import {
   POST_AI_TEST_EMBEDDING_ENDPOINT,
   PUT_AI_SETTINGS_ENDPOINT,
 } from "@inkade/core/contracts";
+import { ignoreExpectedError } from "@inkade/core";
 import { createParser } from "eventsource-parser";
-import { InkadeApiError } from "../errors.ts";
-import type { InkadeHttpTransport } from "../http-transport.ts";
+import { createAbortError, createTimeoutError, InkadeApiError, isTimeoutError } from "../errors.ts";
+import {
+  composeSignalWithDeadline,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  type ComposedDeadlineSignal,
+  type InkadeHttpTransport,
+} from "../http-transport.ts";
 
 export interface AiRewriteStreamOptions {
   readonly onDelta?: ((chunk: string, accumulated: string) => void) | undefined;
   readonly signal?: AbortSignal | undefined;
+  readonly idleTimeoutMs?: number | undefined;
+  readonly timeoutMs?: number | undefined;
 }
 
 export interface AskStreamMetaEvent {
@@ -37,6 +45,8 @@ export interface AskStreamOptions {
   readonly onMeta?: ((meta: AskStreamMetaEvent) => void) | undefined;
   readonly onDelta?: ((chunk: string, accumulated: string) => void) | undefined;
   readonly signal?: AbortSignal | undefined;
+  readonly idleTimeoutMs?: number | undefined;
+  readonly timeoutMs?: number | undefined;
 }
 
 export interface AskStreamResult {
@@ -56,10 +66,108 @@ export interface AiResource {
   askStream(input: AskRequestInput, options?: AskStreamOptions): Promise<AskStreamResult>;
 }
 
+interface ConsumeSseOptions {
+  readonly composed: ComposedDeadlineSignal;
+  readonly idleTimeoutMs?: number | undefined;
+}
+
+interface SseByteReader {
+  read(): Promise<{ readonly done: boolean; readonly value?: Uint8Array | undefined }>;
+  cancel(reason?: unknown): Promise<unknown>;
+  releaseLock(): void;
+}
+
+function cancelReaderQuietly(reader: SseByteReader, reason: unknown): void {
+  void reader.cancel(reason).then(undefined, (err: unknown) => {
+    ignoreExpectedError(err, "stream_closed");
+  });
+}
+
+function resolveStreamAbortReason(composed: ComposedDeadlineSignal): Error {
+  if (composed.didTimeout()) {
+    return composed.getTimeoutError() ?? createTimeoutError("SSE stream timed out");
+  }
+  const reason: unknown = composed.signal.reason;
+  return reason instanceof Error ? reason : createAbortError("SSE stream aborted");
+}
+
+type SseChunkReadResult = { readonly done: boolean; readonly value?: Uint8Array | undefined };
+
+function readSseChunkWithDeadline(
+  reader: SseByteReader,
+  options: ConsumeSseOptions,
+  onCancel: () => void,
+): Promise<SseChunkReadResult> {
+  const { composed, idleTimeoutMs } = options;
+  return new Promise<SseChunkReadResult>((resolve, reject) => {
+    let settled = false;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const detach = (): void => {
+      if (idleTimer !== null) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+      composed.signal.removeEventListener("abort", onAbort);
+    };
+    const failAndCancel = (reason: Error): void => {
+      if (settled) return;
+      settled = true;
+      detach();
+      onCancel();
+      cancelReaderQuietly(reader, reason);
+      reject(reason);
+    };
+    const onAbort = (): void => {
+      failAndCancel(resolveStreamAbortReason(composed));
+    };
+    if (composed.signal.aborted) {
+      onAbort();
+      return;
+    }
+    composed.signal.addEventListener("abort", onAbort, { once: true });
+    if (typeof idleTimeoutMs === "number" && Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0) {
+      idleTimer = setTimeout(() => {
+        idleTimer = null;
+        failAndCancel(createTimeoutError(`SSE stream idle timed out after ${idleTimeoutMs}ms`));
+      }, idleTimeoutMs);
+    }
+    reader.read().then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        detach();
+        resolve(result);
+      },
+      (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        detach();
+        if (composed.didTimeout() && !isTimeoutError(err)) {
+          reject(composed.getTimeoutError() ?? createTimeoutError("SSE stream timed out"));
+          return;
+        }
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+}
+
+function resolveIdleTimeoutMs(
+  transport: InkadeHttpTransport,
+  explicitIdleTimeoutMs: number | undefined,
+): number | undefined {
+  if (explicitIdleTimeoutMs !== undefined) {
+    return explicitIdleTimeoutMs;
+  }
+  const connTimeout = transport.getConnectionConfig().requestTimeoutMs;
+  return connTimeout !== undefined ? connTimeout : DEFAULT_REQUEST_TIMEOUT_MS;
+}
+
 async function consumeSseEvents<TEvent>(
   response: Response,
   emptyMessage: string,
   onEvent: (event: TEvent) => void,
+  options: ConsumeSseOptions,
 ): Promise<void> {
   if (!response.body) {
     throw new InkadeApiError(500, "STREAM_EMPTY", emptyMessage);
@@ -67,6 +175,7 @@ async function consumeSseEvents<TEvent>(
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
+  let cancelled = false;
 
   const parser = createParser({
     onEvent(evt) {
@@ -85,15 +194,29 @@ async function consumeSseEvents<TEvent>(
 
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readSseChunkWithDeadline(reader, options, () => {
+        cancelled = true;
+      });
       if (done) break;
       parser.feed(decoder.decode(value, { stream: true }));
     }
     const tail = decoder.decode();
     if (tail) parser.feed(tail);
     parser.reset({ consume: true });
+  } catch (err) {
+    if (!cancelled) {
+      cancelled = true;
+      cancelReaderQuietly(reader, err);
+    }
+    throw err;
   } finally {
-    reader.releaseLock();
+    if (!cancelled) {
+      try {
+        reader.releaseLock();
+      } catch (err) {
+        ignoreExpectedError(err, "stream_closed");
+      }
+    }
   }
 }
 
@@ -102,34 +225,46 @@ async function runAiRewriteStream(
   input: AiRewriteStreamInput,
   options?: AiRewriteStreamOptions,
 ): Promise<string> {
-  const response = await transport.requestRaw("/api/v1/ai/rewrite/stream", {
-    method: "POST",
-    headers: new Headers({ "content-type": "application/json", accept: "text/event-stream" }),
-    body: JSON.stringify(input),
-    ...(options?.signal ? { signal: options.signal } : {}),
+  const composed = composeSignalWithDeadline(options?.signal, options?.timeoutMs, {
+    message: `AI rewrite stream timed out after ${options?.timeoutMs}ms`,
   });
+  try {
+    const response = await transport.requestRaw("/api/v1/ai/rewrite/stream", {
+      method: "POST",
+      headers: new Headers({ "content-type": "application/json", accept: "text/event-stream" }),
+      body: JSON.stringify(input),
+      signal: composed.signal,
+      ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    });
 
-  const state: { fullText: string; finalDoneText: string | null } = {
-    fullText: "",
-    finalDoneText: null,
-  };
+    const state: { fullText: string; finalDoneText: string | null } = {
+      fullText: "",
+      finalDoneText: null,
+    };
 
-  await consumeSseEvents<AiRewriteStreamEvent>(
-    response,
-    "AI rewrite stream returned no body",
-    (event) => {
-      if (event.type === "delta") {
-        state.fullText += event.text;
-        options?.onDelta?.(event.text, state.fullText);
-      } else if (event.type === "done") {
-        state.finalDoneText = event.fullText;
-      } else if (event.type === "error") {
-        throw new InkadeApiError(502, event.code ?? "AI_STREAM_ERROR", event.message);
-      }
-    },
-  );
+    await consumeSseEvents<AiRewriteStreamEvent>(
+      response,
+      "AI rewrite stream returned no body",
+      (event) => {
+        if (event.type === "delta") {
+          state.fullText += event.text;
+          options?.onDelta?.(event.text, state.fullText);
+        } else if (event.type === "done") {
+          state.finalDoneText = event.fullText;
+        } else if (event.type === "error") {
+          throw new InkadeApiError(502, event.code ?? "AI_STREAM_ERROR", event.message);
+        }
+      },
+      {
+        composed,
+        idleTimeoutMs: resolveIdleTimeoutMs(transport, options?.idleTimeoutMs),
+      },
+    );
 
-  return state.finalDoneText ?? state.fullText;
+    return state.finalDoneText ?? state.fullText;
+  } finally {
+    composed.cleanup();
+  }
 }
 
 async function runAiAskStream(
@@ -137,53 +272,69 @@ async function runAiAskStream(
   input: AskRequestInput,
   options?: AskStreamOptions,
 ): Promise<AskStreamResult> {
-  const response = await transport.requestRaw("/api/v1/ask", {
-    method: "POST",
-    headers: new Headers({ "content-type": "application/json", accept: "text/event-stream" }),
-    body: JSON.stringify(input),
-    ...(options?.signal ? { signal: options.signal } : {}),
+  const composed = composeSignalWithDeadline(options?.signal, options?.timeoutMs, {
+    message: `Ask stream timed out after ${options?.timeoutMs}ms`,
   });
+  try {
+    const response = await transport.requestRaw("/api/v1/ask", {
+      method: "POST",
+      headers: new Headers({ "content-type": "application/json", accept: "text/event-stream" }),
+      body: JSON.stringify(input),
+      signal: composed.signal,
+      ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    });
 
-  const state: {
-    fullText: string;
-    meta: AskStreamMetaEvent | null;
-    done: Extract<AskStreamEvent, { readonly type: "done" }> | null;
-  } = {
-    fullText: "",
-    meta: null,
-    done: null,
-  };
+    const state: {
+      fullText: string;
+      meta: AskStreamMetaEvent | null;
+      done: Extract<AskStreamEvent, { readonly type: "done" }> | null;
+    } = {
+      fullText: "",
+      meta: null,
+      done: null,
+    };
 
-  await consumeSseEvents<AskStreamEvent>(response, "Ask stream returned no body", (event) => {
-    if (event.type === "stage") {
-      options?.onStage?.(event.step);
-    } else if (event.type === "meta") {
-      state.meta = {
-        retrievalCount: event.retrievalCount,
-        provider: event.provider,
-        model: event.model,
-        fallbackMode: event.fallbackMode,
-        citations: event.citations,
-      };
-      options?.onMeta?.(state.meta);
-    } else if (event.type === "delta") {
-      state.fullText += event.text;
-      options?.onDelta?.(event.text, state.fullText);
-    } else if (event.type === "done") {
-      state.done = event;
-    } else if (event.type === "error") {
-      throw new InkadeApiError(502, event.code ?? "ASK_STREAM_ERROR", event.message);
-    }
-  });
+    await consumeSseEvents<AskStreamEvent>(
+      response,
+      "Ask stream returned no body",
+      (event) => {
+        if (event.type === "stage") {
+          options?.onStage?.(event.step);
+        } else if (event.type === "meta") {
+          state.meta = {
+            retrievalCount: event.retrievalCount,
+            provider: event.provider,
+            model: event.model,
+            fallbackMode: event.fallbackMode,
+            citations: event.citations,
+          };
+          options?.onMeta?.(state.meta);
+        } else if (event.type === "delta") {
+          state.fullText += event.text;
+          options?.onDelta?.(event.text, state.fullText);
+        } else if (event.type === "done") {
+          state.done = event;
+        } else if (event.type === "error") {
+          throw new InkadeApiError(502, event.code ?? "ASK_STREAM_ERROR", event.message);
+        }
+      },
+      {
+        composed,
+        idleTimeoutMs: resolveIdleTimeoutMs(transport, options?.idleTimeoutMs),
+      },
+    );
 
-  return {
-    fullText: state.done?.fullText ?? state.fullText,
-    citations: state.done?.citations ?? state.meta?.citations ?? [],
-    fallbackMode: state.done?.fallbackMode ?? state.meta?.fallbackMode ?? false,
-    provider: state.done?.provider ?? state.meta?.provider ?? "",
-    model: state.done?.model ?? state.meta?.model ?? "",
-    retrievalCount: state.meta?.retrievalCount ?? state.done?.citations.length ?? 0,
-  };
+    return {
+      fullText: state.done?.fullText ?? state.fullText,
+      citations: state.done?.citations ?? state.meta?.citations ?? [],
+      fallbackMode: state.done?.fallbackMode ?? state.meta?.fallbackMode ?? false,
+      provider: state.done?.provider ?? state.meta?.provider ?? "",
+      model: state.done?.model ?? state.meta?.model ?? "",
+      retrievalCount: state.meta?.retrievalCount ?? state.done?.citations.length ?? 0,
+    };
+  } finally {
+    composed.cleanup();
+  }
 }
 
 export function createAiResource(transport: InkadeHttpTransport): AiResource {

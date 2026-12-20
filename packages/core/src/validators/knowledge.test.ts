@@ -39,6 +39,10 @@ describe("Domain Slice A server validators", () => {
     expect(listObjectsRouteQuerySchema.safeParse({ tags: "" }).success).toBe(false);
     expect(listObjectsRouteQuerySchema.safeParse({ includeTrashed: "maybe" }).success).toBe(false);
     expect(listObjectsRouteQuerySchema.safeParse({ unknown: "1" }).success).toBe(false);
+    expect(listObjectsRouteQuerySchema.safeParse({ spaceId: null }).success).toBe(false);
+    expect(listObjectsRouteQuerySchema.safeParse({ spaceId: "null" }).success).toBe(false);
+    expect(listObjectsRouteQuerySchema.safeParse({ limit: null }).success).toBe(false);
+    expect(listObjectsRouteQuerySchema.safeParse({ tags: null }).success).toBe(false);
   });
 
   test("queryEntitiesBodySchema rejects invalid limits and accepts omitted optionals", () => {

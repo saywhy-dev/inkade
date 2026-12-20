@@ -55,6 +55,8 @@ export interface ImportCommitContext {
   readonly authorizedAttachmentIds: Set<AttachmentId>;
   readonly titleByLookupKey: Map<string, string>;
   readonly activeTitleSet: Set<string>;
+  /** `${spaceId}\0${slugLower}` for every active visible document (seed + created during import). */
+  readonly activeSlugBySpace: Set<string>;
   /** Original exported outline node id -> newly materialized node id in this workspace. */
   readonly outlineNodeIdBySourceId: Map<string, string>;
   /** Original exported space id -> reused/remapped space id in this workspace. */
@@ -103,6 +105,9 @@ export function createImportCommitContext(input: {
     authorizedAttachmentIds: new Set(),
     titleByLookupKey: buildTitleLookup(input.existingDocs),
     activeTitleSet: new Set(input.existingDocs.map((d) => d.title.trim().toLowerCase())),
+    activeSlugBySpace: new Set(
+      input.existingDocs.map((d) => `${d.spaceId}\0${d.slug.trim().toLowerCase()}`),
+    ),
     outlineNodeIdBySourceId: new Map(),
     importedSpaceIdBySourceId: new Map(),
     manifestDiagnostics: [...(input.bundle.manifestDiagnostics ?? [])],

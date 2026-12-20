@@ -209,10 +209,17 @@ export function registerRealtimeRoutes(
       };
 
       stream.onAbort(cleanup);
-      c.req.raw.signal.addEventListener("abort", cleanup, { once: true });
+      const onRequestAbort = (): void => {
+        cleanup();
+      };
+      c.req.raw.signal.addEventListener("abort", onRequestAbort, { once: true });
+      cleanupFns.push(() => {
+        c.req.raw.signal.removeEventListener("abort", onRequestAbort);
+      });
 
       // Flush response headers immediately so fetch-based SSE clients open without waiting for the first domain event.
       await stream.writeln(": connected\n");
+      if (closed) return;
 
       // Replay ordering contract: subscribe FIRST into a per-connection staging queue, then read +
       // filter history from a live replay window, then flush the staged events deduplicated by seq.
@@ -272,8 +279,13 @@ export function registerRealtimeRoutes(
         unsubscribe();
       };
       cleanupFns.push(unsubscribeOnce);
+      if (closed) {
+        closeReplayWindowOnce();
+        unsubscribeOnce();
+        return;
+      }
 
-      if (replayWindow && lastSeq !== null) {
+      if (replayWindow) {
         try {
           if (replayWindow.gapFromSeq !== null) {
             // Explicit gap signal: events before this seq were evicted from the workspace ring
@@ -300,9 +312,7 @@ export function registerRealtimeRoutes(
             await writeEvent(evt);
           }
           replaying = false;
-          while (staged.length > 0) {
-            const evt = staged.shift();
-            if (evt === undefined) break;
+          for (const evt of staged.splice(0)) {
             if (closed) break;
             if (replayedSeqs.has(evt.seq)) continue;
             await writeEvent(evt);
@@ -323,9 +333,7 @@ export function registerRealtimeRoutes(
           cleanup();
         });
       }, 20_000);
-      if (typeof keepAliveTimer === "object" && "unref" in keepAliveTimer) {
-        keepAliveTimer.unref();
-      }
+      keepAliveTimer.unref?.();
       cleanupFns.push(() => clearInterval(keepAliveTimer));
 
       await new Promise<void>((resolve) => {

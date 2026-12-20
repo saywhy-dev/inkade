@@ -76,3 +76,13 @@ export function slugifyTitle(input: string): string {
   const slug = slugger.slug(input.trim());
   return slug.length > 0 ? slug : "untitled";
 }
+
+/**
+ * Canonicalizes an explicit document slug using the shared GithubSlugger pipeline.
+ * Returns `null` when the input collapses to an empty slug (e.g. "   ", "///") or exceeds 160 chars.
+ * Idempotent: for any non-null output `s`, `normalizeDocumentSlug(s) === s`.
+ */
+export function normalizeDocumentSlug(raw: string): string | null {
+  const slug = new GithubSlugger().slug(raw.trim());
+  return slug.length > 0 && slug.length <= 160 ? slug : null;
+}

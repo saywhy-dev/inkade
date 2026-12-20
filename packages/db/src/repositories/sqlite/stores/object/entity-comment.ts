@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { asEntityCommentId, asSpaceId, createId, ID_PREFIXES, InkadeError, type ActorType, type CommentStatus, type ContentTrustTier, type EntityCommentId, type EntityCommentListItem, type EntityCommentRecord, type EntityCommentThread, type EntityRef, type OpenEntityType, type InboxFeedCommentReplyItem, type PaginatedEntityCommentsResponse, type UpdateEntityCommentInput, type WakeEventId, type WorkspaceId } from "@inkade/core";
 import { adeThreadBindings, entityComments, objects } from "../../../../schema/sqlite.ts";
-import type { CreateEntityCommentRepoInput, ListEntityCommentsOptions, ListInboxCommentRepliesOptions, SyncChangeRecordInput } from "../object.store.ts";
+import type { CreateEntityCommentRepoInput, ListEntityCommentsOptions, ListInboxCommentRepliesOptions } from "../object.store.ts";
+import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import { nowIso, syncToPromise, toSqlLikePattern, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapEntityCommentRow } from "../../mappers/entities.ts";
 import { buildSqlEntityScopePushdown, type EntityScopePushdownFilter } from "../../scope-pushdown.ts";

@@ -27,6 +27,11 @@ import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export type ListObjectsResponse = CoreListObjectsResponse;
 
+/**
+ * Query filters for `GET /api/v1/objects`.
+ * Matches strict route/service schemas: omit a field (or pass `undefined`) to leave it unfiltered;
+ * literal `null` is not accepted as a filter value.
+ */
 export type ObjectsListQuery = CoreObjectsListQuery;
 
 export interface ObjectTypesResource {

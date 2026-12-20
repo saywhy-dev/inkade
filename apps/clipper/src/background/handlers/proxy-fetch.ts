@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core";
 import type {
   CLIPPER_MESSAGES,
   ClipperBackgroundMessage,
@@ -23,12 +24,19 @@ async function readResponseBodyCapped(
 export function handleProxyFetchMessage(
   msg: Extract<ClipperBackgroundMessage, { readonly type: typeof CLIPPER_MESSAGES.proxyFetch }>,
   sendResponse: SendRuntimeResponse,
+  callerSignal?: AbortSignal,
 ): boolean {
   if (!msg.url) return false;
+  let responded = false;
+  const respondOnce: SendRuntimeResponse = (response) => {
+    if (responded) return;
+    responded = true;
+    sendResponse(response);
+  };
   const targetUrl = msg.url;
   const targetMethod = (msg.method ?? "GET").toUpperCase();
   const sendBlocked = (statusText: string, status = 403): void => {
-    sendResponse({
+    respondOnce({
       ok: false,
       status,
       statusText,
@@ -48,7 +56,34 @@ export function handleProxyFetchMessage(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PROXY_FETCH_TIMEOUT_MS);
+  let timedOut = false;
+  const onCallerAbort = (): void => {
+    if (!controller.signal.aborted) {
+      const reason: unknown = callerSignal?.reason;
+      controller.abort(
+        reason instanceof Error ? reason : new DOMException("Proxy fetch aborted", "AbortError"),
+      );
+    }
+  };
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      respondOnce({
+        ok: false,
+        status: 0,
+        statusText: "FETCH_ABORTED",
+        contentType: "",
+        bodyText: "",
+      });
+      return true;
+    }
+    callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    const err = new Error(`Proxy fetch timed out after ${PROXY_FETCH_TIMEOUT_MS}ms`);
+    err.name = "TimeoutError";
+    controller.abort(err);
+  }, PROXY_FETCH_TIMEOUT_MS);
   void (async () => {
     try {
       const res = await fetch(targetUrl, {
@@ -57,16 +92,19 @@ export function handleProxyFetchMessage(
         signal: controller.signal,
       });
       if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+        await res.body?.cancel().catch((err: unknown) => {
+          ignoreExpectedError(err, "stream_closed");
+        });
         sendBlocked("REDIRECT_BLOCKED");
         return;
       }
       const bodyText = await readResponseBodyCapped(res, PROXY_FETCH_MAX_BYTES, controller.signal);
       if (bodyText === null) {
         if (controller.signal.aborted) {
-          sendResponse({
+          respondOnce({
             ok: false,
             status: 0,
-            statusText: "FETCH_TIMEOUT",
+            statusText: timedOut ? "FETCH_TIMEOUT" : "FETCH_ABORTED",
             contentType: "",
             bodyText: "",
           });
@@ -75,7 +113,7 @@ export function handleProxyFetchMessage(
         sendBlocked("RESPONSE_TOO_LARGE", 413);
         return;
       }
-      sendResponse({
+      respondOnce({
         ok: res.ok,
         status: res.status,
         statusText: res.statusText,
@@ -83,15 +121,22 @@ export function handleProxyFetchMessage(
         bodyText,
       });
     } catch {
-      sendResponse({
+      let statusText = "FETCH_ERROR";
+      if (timedOut) {
+        statusText = "FETCH_TIMEOUT";
+      } else if (controller.signal.aborted) {
+        statusText = "FETCH_ABORTED";
+      }
+      respondOnce({
         ok: false,
         status: 0,
-        statusText: controller.signal.aborted ? "FETCH_TIMEOUT" : "FETCH_ERROR",
+        statusText,
         contentType: "",
         bodyText: "",
       });
     } finally {
       clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
     }
   })();
   return true;

@@ -3,7 +3,89 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import ipaddr from "ipaddr.js";
-import { InkadeError } from "@inkade/core";
+import { ignoreExpectedError, InkadeError } from "@inkade/core";
+
+export const DEFAULT_SAFE_FETCH_TIMEOUT_MS = 15_000;
+
+interface ServerDeadlineSignal {
+  readonly signal: AbortSignal;
+  readonly cleanup: () => void;
+}
+
+const responseDeadlines = new WeakMap<Response, ServerDeadlineSignal>();
+
+function createServerTimeoutError(message: string): Error {
+  const err = new Error(message);
+  err.name = "TimeoutError";
+  return err;
+}
+
+function createServerDeadlineSignal(
+  callerSignal: AbortSignal | null | undefined,
+  timeoutMs: number | undefined,
+  message: string,
+): ServerDeadlineSignal {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let cleaned = false;
+  const onCallerAbort = (): void => {
+    if (!controller.signal.aborted) {
+      controller.abort(callerSignal ? abortReasonFromSignal(callerSignal) : new DOMException("The operation was aborted.", "AbortError"));
+    }
+  };
+  if (callerSignal) {
+    if (callerSignal.aborted) onCallerAbort();
+    else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+  }
+  if (!controller.signal.aborted && typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      timer = null;
+      if (!controller.signal.aborted) controller.abort(createServerTimeoutError(message));
+    }, timeoutMs);
+    timer.unref?.();
+  }
+  const cleanup = (): void => {
+    if (cleaned) return;
+    cleaned = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    callerSignal?.removeEventListener("abort", onCallerAbort);
+  };
+  return { signal: controller.signal, cleanup };
+}
+
+function racePromiseWithSignal<T>(operation: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return operation;
+  if (signal.aborted) {
+    void operation.then(undefined, () => undefined);
+    return Promise.reject(abortReasonFromSignal(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      reject(abortReasonFromSignal(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    operation.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+}
 
 export type DnsResolver = (hostname: string) => Promise<readonly string[]>;
 export type FetchFn = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -205,7 +287,12 @@ function parseHttpUrlBasic(rawUrl: string): { readonly url: URL; readonly bareHo
 export async function resolveSafeExternalUrl(
   rawUrl: string,
   resolveDns: DnsResolver = defaultDnsResolver,
+  options?: { readonly signal?: AbortSignal | undefined },
 ): Promise<SafeResolvedUrl> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    throw abortReasonFromSignal(signal);
+  }
   const { url: parsed, bareHost } = parseHttpUrlBasic(rawUrl);
 
   if (
@@ -232,8 +319,11 @@ export async function resolveSafeExternalUrl(
 
   let resolvedIps: readonly string[];
   try {
-    resolvedIps = await resolveDns(bareHost);
+    resolvedIps = await racePromiseWithSignal(resolveDns(bareHost), signal);
   } catch (err) {
+    if (signal?.aborted || (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError"))) {
+      throw signal?.aborted ? abortReasonFromSignal(signal) : err;
+    }
     throw new InkadeError(
       "VALIDATION_ERROR",
       `Failed to resolve hostname "${bareHost}": ${err instanceof Error ? err.message : String(err)}`,
@@ -309,13 +399,31 @@ export async function pinnedNodeFetch(
   resolvedIps: readonly string[],
   init?: RequestInit,
 ): Promise<Response> {
-  const pinnedEntries = toPinnedLookupEntries(resolvedIps);
-  const signal = init?.signal;
-  if (signal?.aborted) {
-    const abortReason: unknown = signal.reason;
-    throw abortReason instanceof Error
-      ? abortReason
-      : new DOMException("The operation was aborted.", "AbortError");
+  const ownedDeadline = createServerDeadlineSignal(
+    init?.signal,
+    init?.signal ? undefined : DEFAULT_SAFE_FETCH_TIMEOUT_MS,
+    `Upstream request timed out after ${DEFAULT_SAFE_FETCH_TIMEOUT_MS}ms`,
+  );
+  return pinnedNodeFetchWithDeadline(url, resolvedIps, init, ownedDeadline);
+}
+
+async function pinnedNodeFetchWithDeadline(
+  url: URL,
+  resolvedIps: readonly string[],
+  init: RequestInit | undefined,
+  ownedDeadline: ServerDeadlineSignal,
+): Promise<Response> {
+  let pinnedEntries: readonly PinnedLookupEntry[];
+  try {
+    pinnedEntries = toPinnedLookupEntries(resolvedIps);
+  } catch (err) {
+    ownedDeadline.cleanup();
+    throw err;
+  }
+  const signal = ownedDeadline.signal;
+  if (signal.aborted) {
+    ownedDeadline.cleanup();
+    throw abortReasonFromSignal(signal);
   }
 
   const method = (init?.method ?? "GET").toUpperCase();
@@ -329,7 +437,12 @@ export async function pinnedNodeFetch(
         headers.set("content-type", inferredCt);
       }
     }
-    bodyBuffer = Buffer.from(await bodyWrapper.arrayBuffer());
+    try {
+      bodyBuffer = Buffer.from(await racePromiseWithSignal(bodyWrapper.arrayBuffer(), signal));
+    } catch (err) {
+      ownedDeadline?.cleanup();
+      throw err;
+    }
     if (!headers.has("content-length")) {
       headers.set("content-length", String(bodyBuffer.byteLength));
     }
@@ -382,9 +495,10 @@ export async function pinnedNodeFetch(
     let bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
     let incoming: http.IncomingMessage | null = null;
     const cleanupSignal = () => {
-      if (!signal || signalCleaned) return;
+      if (signalCleaned) return;
       signalCleaned = true;
       signal.removeEventListener("abort", onAbort);
+      ownedDeadline.cleanup();
     };
     const failRequest = (err: unknown) => {
       if (settled) return;
@@ -560,12 +674,13 @@ export interface SafeFetchExternalOptions {
   readonly hasCustomFetchFn?: boolean | undefined;
   readonly allowLocalForTest?: boolean | undefined;
   readonly maxRedirects?: number | undefined;
+  readonly timeoutMs?: number | undefined;
   readonly init?: RequestInit | undefined;
 }
 
 /**
- * Performs an SSRF-safe HTTP/HTTPS fetch with redirect hop re-validation and DNS IP pinning.
- * Eliminates DNS-rebinding TOCTOU between validation and socket connect on every redirect hop.
+ * Performs an SSRF-safe HTTP/HTTPS fetch with redirect hop re-validation, DNS IP pinning, and
+ * one shared deadline spanning DNS resolution, redirects, headers, and `readBytesWithLimit`.
  */
 export async function safeFetchExternal(
   rawUrl: string,
@@ -580,50 +695,87 @@ export async function safeFetchExternal(
     (options.transport ? hasCustomFetchTransport(options.transport) : options.fetchFn !== undefined);
   const customFetchFn = options.fetchFn ?? options.transport?.fetchFn;
   const maxRedirects = options.maxRedirects ?? 5;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_SAFE_FETCH_TIMEOUT_MS;
+  const deadline = createServerDeadlineSignal(
+    options.init?.signal,
+    timeoutMs,
+    `External fetch timed out after ${timeoutMs}ms`,
+  );
 
   let currentUrl = rawUrl;
-  for (let hop = 0; hop <= maxRedirects; hop++) {
-    let validatedUrl: URL;
-    let resolvedIps: readonly string[] = [];
-    if (!allowLocal) {
-      const safe = await resolveSafeExternalUrl(currentUrl, resolveDns);
-      validatedUrl = safe.url;
-      resolvedIps = safe.resolvedIps;
-    } else {
-      validatedUrl = parseHttpUrlBasic(currentUrl).url;
-    }
+  let handoffToResponse = false;
+  try {
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+      if (deadline.signal.aborted) {
+        throw abortReasonFromSignal(deadline.signal);
+      }
+      let validatedUrl: URL;
+      let resolvedIps: readonly string[] = [];
+      if (!allowLocal) {
+        const safe = await resolveSafeExternalUrl(currentUrl, resolveDns, {
+          signal: deadline.signal,
+        });
+        validatedUrl = safe.url;
+        resolvedIps = safe.resolvedIps;
+      } else {
+        validatedUrl = parseHttpUrlBasic(currentUrl).url;
+      }
 
-    const requestInit: RequestInit = {
-      ...options.init,
-      redirect: "manual",
-    };
+      if (deadline.signal.aborted) {
+        throw abortReasonFromSignal(deadline.signal);
+      }
+      const requestInit: RequestInit = {
+        ...options.init,
+        signal: deadline.signal,
+        redirect: "manual",
+      };
 
-    let response: Response;
-    if (useCustomFetchFn && customFetchFn) {
-      response = await customFetchFn(validatedUrl.toString(), requestInit);
-    } else if (!allowLocal) {
-      response = await pinnedNodeFetch(validatedUrl, resolvedIps, requestInit);
-    } else {
-      response = await fetch(validatedUrl.toString(), requestInit);
-    }
-
-    if (REDIRECT_STATUSES.has(response.status)) {
-      const location = response.headers.get("location");
-      await response.body?.cancel().catch(() => { /* best-effort response drain before redirect */ });
-      if (!location) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          `Redirect response (${response.status}) missing Location header`,
+      let response: Response;
+      if (useCustomFetchFn && customFetchFn) {
+        response = await racePromiseWithSignal(
+          customFetchFn(validatedUrl.toString(), requestInit),
+          deadline.signal,
+        );
+      } else if (!allowLocal) {
+        response = await pinnedNodeFetch(validatedUrl, resolvedIps, requestInit);
+      } else {
+        response = await racePromiseWithSignal(
+          fetch(validatedUrl.toString(), requestInit),
+          deadline.signal,
         );
       }
-      currentUrl = new URL(location, validatedUrl).toString();
-      continue;
+
+      if (REDIRECT_STATUSES.has(response.status)) {
+        const location = response.headers.get("location");
+        await response.body?.cancel().catch((err: unknown) => {
+          ignoreExpectedError(err, "stream_closed");
+        });
+        if (deadline.signal.aborted) {
+          throw abortReasonFromSignal(deadline.signal);
+        }
+        if (!location) {
+          throw new InkadeError(
+            "VALIDATION_ERROR",
+            `Redirect response (${response.status}) missing Location header`,
+          );
+        }
+        currentUrl = new URL(location, validatedUrl).toString();
+        continue;
+      }
+
+      if (response.body) {
+        responseDeadlines.set(response, deadline);
+        handoffToResponse = true;
+      }
+      return { finalUrl: validatedUrl.toString(), response };
     }
 
-    return { finalUrl: validatedUrl.toString(), response };
+    throw new InkadeError("VALIDATION_ERROR", `Too many redirects (>${maxRedirects})`);
+  } finally {
+    if (!handoffToResponse) {
+      deadline.cleanup();
+    }
   }
-
-  throw new InkadeError("VALIDATION_ERROR", `Too many redirects (>${maxRedirects})`);
 }
 
 /**
@@ -646,53 +798,78 @@ export function createPinnedFetchForTransport(
 
   return async (input: string | URL, init?: RequestInit): Promise<Response> => {
     const rawUrl = typeof input === "string" ? input : input.toString();
+    // Always bridge caller `AbortSignal` onto an owned `AbortController` so intermediate
+    // `addEventListener`/`removeEventListener` cycles (DNS lookup, request body buffering) never
+    // drop listener count to zero on Bun's `AbortSignal.timeout(...)` and disarm its timer.
+    const deadline = createServerDeadlineSignal(
+      init?.signal,
+      init?.signal ? undefined : DEFAULT_SAFE_FETCH_TIMEOUT_MS,
+      `Upstream request timed out after ${DEFAULT_SAFE_FETCH_TIMEOUT_MS}ms`,
+    );
+    const effectiveSignal = deadline.signal;
     let targetUrl: URL;
     let resolvedIps: readonly string[];
 
-    if (!allowPrivateLoopback) {
-      const safe = await resolveSafeExternalUrl(rawUrl, transport.resolveDns);
-      targetUrl = safe.url;
-      resolvedIps = safe.resolvedIps;
-    } else {
-      const { url, bareHost } = parseHttpUrlBasic(rawUrl);
-      if (BLOCKED_HOSTNAMES.has(bareHost) && bareHost !== "localhost" && bareHost !== "localhost.localdomain") {
-        throw new InkadeError("FORBIDDEN", `Target host "${bareHost}" is blocked by SSRF policy`);
-      }
-      if (bareHost.endsWith(".internal")) {
-        throw new InkadeError("FORBIDDEN", `Target host "${bareHost}" is blocked by SSRF policy`);
-      }
-      if (ipaddr.isValid(bareHost)) {
-        if (isCloudMetadataOrBlockedRangeIp(bareHost)) {
-          throw new InkadeError("FORBIDDEN", `Blocked target IP "${bareHost}"`);
-        }
-        resolvedIps = [bareHost];
+    try {
+      if (!allowPrivateLoopback) {
+        const safe = await resolveSafeExternalUrl(rawUrl, transport.resolveDns, {
+          signal: effectiveSignal,
+        });
+        targetUrl = safe.url;
+        resolvedIps = safe.resolvedIps;
       } else {
-        const lookedUp = await transport.resolveDns(bareHost);
-        if (lookedUp.length === 0) {
-          throw new InkadeError("VALIDATION_ERROR", `Hostname "${bareHost}" resolved to no addresses`);
+        const { url, bareHost } = parseHttpUrlBasic(rawUrl);
+        if (BLOCKED_HOSTNAMES.has(bareHost) && bareHost !== "localhost" && bareHost !== "localhost.localdomain") {
+          throw new InkadeError("FORBIDDEN", `Target host "${bareHost}" is blocked by SSRF policy`);
         }
-        for (const ip of lookedUp) {
-          if (isCloudMetadataOrBlockedRangeIp(ip)) {
-            throw new InkadeError(
-              "FORBIDDEN",
-              `Target host "${bareHost}" resolved to blocked IP "${ip}"`,
-            );
+        if (bareHost.endsWith(".internal")) {
+          throw new InkadeError("FORBIDDEN", `Target host "${bareHost}" is blocked by SSRF policy`);
+        }
+        if (ipaddr.isValid(bareHost)) {
+          if (isCloudMetadataOrBlockedRangeIp(bareHost)) {
+            throw new InkadeError("FORBIDDEN", `Blocked target IP "${bareHost}"`);
           }
+          resolvedIps = [bareHost];
+        } else {
+          const lookedUp = await racePromiseWithSignal(transport.resolveDns(bareHost), effectiveSignal);
+          if (lookedUp.length === 0) {
+            throw new InkadeError("VALIDATION_ERROR", `Hostname "${bareHost}" resolved to no addresses`);
+          }
+          for (const ip of lookedUp) {
+            if (isCloudMetadataOrBlockedRangeIp(ip)) {
+              throw new InkadeError(
+                "FORBIDDEN",
+                `Target host "${bareHost}" resolved to blocked IP "${ip}"`,
+              );
+            }
+          }
+          resolvedIps = lookedUp.map(cleanIpLiteral);
         }
-        resolvedIps = lookedUp.map(cleanIpLiteral);
+        targetUrl = url;
       }
-      targetUrl = url;
-    }
 
-    const res = await pinnedNodeFetch(targetUrl, resolvedIps, {
-      ...init,
-      redirect: "manual",
-    });
-    if (rejectRedirects && REDIRECT_STATUSES.has(res.status)) {
-      await res.body?.cancel().catch(() => { /* best-effort body cancel on rejected redirect */ });
-      throw new InkadeError("FORBIDDEN", `Redirect (${res.status}) blocked by SSRF policy`);
+      const res = await pinnedNodeFetchWithDeadline(
+        targetUrl,
+        resolvedIps,
+        {
+          ...init,
+          signal: effectiveSignal,
+          redirect: "manual",
+        },
+        deadline,
+      );
+      if (rejectRedirects && REDIRECT_STATUSES.has(res.status)) {
+        await res.body?.cancel().catch((err: unknown) => {
+          ignoreExpectedError(err, "stream_closed");
+        });
+        deadline.cleanup();
+        throw new InkadeError("FORBIDDEN", `Redirect (${res.status}) blocked by SSRF policy`);
+      }
+      return res;
+    } catch (err) {
+      deadline.cleanup();
+      throw err;
     }
-    return res;
   };
 }
 
@@ -705,59 +882,72 @@ export async function readBytesWithLimit(
   maxBytes: number,
   options: ReadBytesWithLimitOptions = {},
 ): Promise<Uint8Array> {
-  const { signal } = options;
-  if (signal?.aborted) throw abortReasonFromSignal(signal);
-
-  const contentLength = response.headers.get("content-length");
-  if (contentLength) {
-    const declared = Number(contentLength);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,
-      );
-    }
+  const ownedDeadline = responseDeadlines.get(response);
+  if (ownedDeadline) {
+    responseDeadlines.delete(response);
   }
-
-  const reader = response.body?.getReader();
-  if (!reader) {
-    const buf = new Uint8Array(await response.arrayBuffer());
+  const signal =
+    options.signal && ownedDeadline
+      ? AbortSignal.any([options.signal, ownedDeadline.signal])
+      : options.signal ?? ownedDeadline?.signal;
+  try {
     if (signal?.aborted) throw abortReasonFromSignal(signal);
-    if (buf.byteLength > maxBytes) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,
-      );
-    }
-    return buf;
-  }
 
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    if (signal?.aborted) throw abortReasonFromSignal(signal);
-    const { done, value } = await readChunkWithSignal(reader, signal);
-    if (done) break;
-    if (value) {
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => { /* best-effort body cancel after maxBytes cap */ });
+    const contentLength = response.headers.get("content-length");
+    if (contentLength) {
+      const declared = Number(contentLength);
+      if (Number.isFinite(declared) && declared > maxBytes) {
         throw new InkadeError(
           "VALIDATION_ERROR",
           `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,
         );
       }
-      chunks.push(value);
     }
-  }
 
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
+    const reader = response.body?.getReader();
+    if (!reader) {
+      const buf = new Uint8Array(await racePromiseWithSignal(response.arrayBuffer(), signal));
+      if (signal?.aborted) throw abortReasonFromSignal(signal);
+      if (buf.byteLength > maxBytes) {
+        throw new InkadeError(
+          "VALIDATION_ERROR",
+          `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,
+        );
+      }
+      return buf;
+    }
+
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      if (signal?.aborted) throw abortReasonFromSignal(signal);
+      const { done, value } = await readChunkWithSignal(reader, signal);
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch((err: unknown) => {
+            ignoreExpectedError(err, "stream_closed");
+          });
+          throw new InkadeError(
+            "VALIDATION_ERROR",
+            `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,
+          );
+        }
+        chunks.push(value);
+      }
+    }
+
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  } finally {
+    ownedDeadline?.cleanup();
   }
-  return out;
 }
 
 async function readChunkWithSignal(

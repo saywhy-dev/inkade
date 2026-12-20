@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { asSpaceId, createId, ID_PREFIXES, InkadeError, type EntityLinkReanchorStatus, type EntityLinkRecord, type EntityRef, type LinkId, type OpenEntityType, type SpaceId, type WorkspaceId } from "@inkade/core";
 import { entityLinks, objects } from "../../../../schema/sqlite.ts";
-import type { CreateEntityLinkRepoInput, EntityLinkEdge, ListEntityLinksOptions, UpdateEntityLinkRepoInput, SyncChangeRecordInput } from "../object.store.ts";
+import type { CreateEntityLinkRepoInput, EntityLinkEdge, ListEntityLinksOptions, UpdateEntityLinkRepoInput } from "../object.store.ts";
+import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { resolveSameSpacePendingLinksSync, syncOutgoingEntityLinksSync } from "../../helpers/links.ts";
 import { mapEntityLinkRow } from "../../mappers/entities.ts";

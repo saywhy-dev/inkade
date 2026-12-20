@@ -1,13 +1,214 @@
-import type { WorkspaceId } from "@inkade/core";
+import { ignoreExpectedError, type WorkspaceId } from "@inkade/core";
 import {
   interpolateEndpointPath,
   type AnyEndpointDescriptor,
   type ContractRequestInput,
   type DescriptorWireResponse,
 } from "@inkade/core/contracts";
-import { InkadeApiError, isLikelyNetworkError } from "./errors.ts";
+import {
+  createAbortError,
+  createTimeoutError,
+  InkadeApiError,
+  isLikelyNetworkError,
+  isTimeoutError,
+} from "./errors.ts";
 
 export { isLikelyNetworkError };
+
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+
+export interface RequestInitWithTimeout extends RequestInit {
+  /** Per-request deadline in ms. Pass `0` or a negative number only to explicitly disable deadlines. */
+  readonly timeoutMs?: number | undefined;
+}
+
+export interface ComposedDeadlineSignal {
+  readonly signal: AbortSignal;
+  readonly didTimeout: () => boolean;
+  readonly getTimeoutError: () => Error | null;
+  readonly cleanup: () => void;
+}
+
+function normalizeAbortReason(reason: unknown, fallbackMessage: string): Error {
+  return reason instanceof Error ? reason : createAbortError(fallbackMessage);
+}
+
+/**
+ * Links an optional caller `AbortSignal` with an optional finite deadline while keeping
+ * `TimeoutError` strictly distinct from caller-initiated `AbortError`.
+ */
+export function composeSignalWithDeadline(
+  callerSignal: AbortSignal | null | undefined,
+  timeoutMs: number | undefined,
+  options?: { readonly message?: string | undefined; readonly outcomeMayBeUnknown?: boolean | undefined },
+): ComposedDeadlineSignal {
+  const controller = new AbortController();
+  let timedOut = false;
+  let timeoutError: Error | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let cleaned = false;
+
+  const onCallerAbort = (): void => {
+    if (controller.signal.aborted) return;
+    controller.abort(normalizeAbortReason(callerSignal?.reason, "The operation was aborted."));
+  };
+
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      onCallerAbort();
+    } else {
+      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
+
+  if (
+    !controller.signal.aborted &&
+    typeof timeoutMs === "number" &&
+    Number.isFinite(timeoutMs) &&
+    timeoutMs > 0
+  ) {
+    timer = setTimeout(() => {
+      timer = null;
+      if (controller.signal.aborted) return;
+      timedOut = true;
+      timeoutError = createTimeoutError(
+        options?.message ?? `Request timed out after ${timeoutMs}ms`,
+        options?.outcomeMayBeUnknown !== undefined
+          ? { outcomeMayBeUnknown: options.outcomeMayBeUnknown }
+          : undefined,
+      );
+      controller.abort(timeoutError);
+    }, timeoutMs);
+  }
+
+  const cleanup = (): void => {
+    if (cleaned) return;
+    cleaned = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (callerSignal) {
+      callerSignal.removeEventListener("abort", onCallerAbort);
+    }
+  };
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    getTimeoutError: () => timeoutError,
+    cleanup,
+  };
+}
+
+function cancelBodyQuietly(
+  target: { cancel(reason?: unknown): Promise<unknown> } | null | undefined,
+  reason: unknown,
+): void {
+  if (!target) return;
+  void target.cancel(reason).then(undefined, (err: unknown) => {
+    ignoreExpectedError(err, "stream_closed");
+  });
+}
+
+function raceWithDeadlineSignal<T>(
+  operation: Promise<T>,
+  composed: ComposedDeadlineSignal,
+  onAbort?: (reason: Error) => void,
+  onLateResolve?: (value: T) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const detach = (): void => {
+      composed.signal.removeEventListener("abort", onAbortListener);
+    };
+    const resolveReason = (): Error => {
+      if (composed.didTimeout()) {
+        return composed.getTimeoutError() ?? createTimeoutError("Request timed out");
+      }
+      return normalizeAbortReason(composed.signal.reason, "The operation was aborted.");
+    };
+    const onAbortListener = (): void => {
+      if (settled) return;
+      settled = true;
+      detach();
+      const reason = resolveReason();
+      onAbort?.(reason);
+      reject(reason);
+    };
+    if (composed.signal.aborted) {
+      onAbortListener();
+      return;
+    }
+    composed.signal.addEventListener("abort", onAbortListener, { once: true });
+    operation.then(
+      (value) => {
+        if (settled) {
+          onLateResolve?.(value);
+          return;
+        }
+        settled = true;
+        detach();
+        resolve(value);
+      },
+      (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        detach();
+        if (composed.didTimeout() && !isTimeoutError(err)) {
+          reject(composed.getTimeoutError() ?? createTimeoutError("Request timed out"));
+          return;
+        }
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+}
+
+async function readResponseJsonWithDeadline<T>(
+  response: Response,
+  composed: ComposedDeadlineSignal,
+): Promise<T> {
+  if (!response.body) {
+    return raceWithDeadlineSignal(response.json() as Promise<T>, composed);
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let aborted = false;
+  try {
+    for (;;) {
+      const { done, value } = await raceWithDeadlineSignal(
+        reader.read(),
+        composed,
+        (reason) => {
+          aborted = true;
+          cancelBodyQuietly(reader, reason);
+        },
+      );
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(merged));
+    return parsed as T;
+  } finally {
+    if (!aborted) {
+      try {
+        reader.releaseLock();
+      } catch (err) {
+        ignoreExpectedError(err, "stream_closed");
+      }
+    }
+  }
+}
 
 /** Trims whitespace and trailing slashes from an API base URL without pulling Zod into root SDK bundles. */
 export function normalizeBaseUrl(raw: string): string {
@@ -151,6 +352,7 @@ export interface InkadeClientConfig {
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch?: FetchLike | typeof fetch | undefined;
   readonly preferJsonAttachmentUpload?: boolean | undefined;
+  readonly requestTimeoutMs?: number | undefined;
 }
 
 export type InkadeClientOptions = InkadeClientConfig;
@@ -162,6 +364,7 @@ export interface InkadeConnectionConfig {
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch: FetchLike;
   readonly preferJsonAttachmentUpload?: boolean | undefined;
+  readonly requestTimeoutMs?: number | undefined;
 }
 
 function normalizeWorkspaceId(raw: WorkspaceId | string | null | undefined): string | undefined {
@@ -314,6 +517,8 @@ export class InkadeHttpTransport {
   private readonly credentials: FetchCredentials | undefined;
   private readonly fetchFn: FetchLike;
   private readonly preferJsonAttachmentUpload: boolean;
+  private readonly requestTimeoutMs: number;
+  private readonly hasCustomRequestTimeout: boolean;
   private mutationGuard: MutationGuard | null = null;
 
   constructor(config: InkadeClientConfig) {
@@ -323,6 +528,8 @@ export class InkadeHttpTransport {
     this.credentials = config.credentials;
     this.fetchFn = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.preferJsonAttachmentUpload = Boolean(config.preferJsonAttachmentUpload);
+    this.hasCustomRequestTimeout = config.requestTimeoutMs !== undefined;
+    this.requestTimeoutMs = config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   }
 
   prefersJsonAttachmentUpload(): boolean {
@@ -344,10 +551,15 @@ export class InkadeHttpTransport {
       credentials: this.credentials,
       fetch: this.fetchFn,
       ...(this.preferJsonAttachmentUpload ? { preferJsonAttachmentUpload: true } : {}),
+      ...(this.hasCustomRequestTimeout ? { requestTimeoutMs: this.requestTimeoutMs } : {}),
     };
   }
 
-  async requestRaw(path: string, init: RequestInit = {}): Promise<Response> {
+  private async executeWithDeadline<T>(
+    path: string,
+    init: RequestInitWithTimeout,
+    readSuccessBody: (response: Response, composed: ComposedDeadlineSignal) => Promise<T>,
+  ): Promise<T> {
     const method = (init.method ?? "GET").toUpperCase();
     if (this.mutationGuard !== null && isSyncedDomainMutationRequest(method, path)) {
       this.mutationGuard(method, path);
@@ -360,28 +572,60 @@ export class InkadeHttpTransport {
       headers.set("X-Inkade-Workspace", this.workspaceId);
     }
 
-    const resolvedCredentials = init.credentials ?? this.credentials;
-    const response = await this.fetchFn(`${this.baseUrl}${path}`, {
-      ...init,
-      headers,
-      ...(resolvedCredentials !== undefined ? { credentials: resolvedCredentials } : {}),
+    const { timeoutMs, signal: callerSignal, ...fetchInit } = init;
+    const effectiveTimeoutMs = timeoutMs !== undefined ? timeoutMs : this.requestTimeoutMs;
+    const isMutating = MUTATING_HTTP_METHODS.has(method);
+    const composed = composeSignalWithDeadline(callerSignal, effectiveTimeoutMs, {
+      message: `${method} ${path} timed out after ${effectiveTimeoutMs}ms`,
+      ...(isMutating ? { outcomeMayBeUnknown: true } : {}),
     });
 
-    if (!response.ok) {
-      throw await parseApiErrorFromResponse(response);
-    }
+    const resolvedCredentials = fetchInit.credentials ?? this.credentials;
+    try {
+      const response = await raceWithDeadlineSignal(
+        this.fetchFn(`${this.baseUrl}${path}`, {
+          ...fetchInit,
+          headers,
+          signal: composed.signal,
+          ...(resolvedCredentials !== undefined ? { credentials: resolvedCredentials } : {}),
+        }),
+        composed,
+        undefined,
+        (lateResponse) => {
+          cancelBodyQuietly(lateResponse.body, composed.getTimeoutError() ?? composed.signal.reason);
+        },
+      );
 
-    return response;
+      if (!response.ok) {
+        const apiError = await raceWithDeadlineSignal(
+          parseApiErrorFromResponse(response),
+          composed,
+          (reason) => {
+            cancelBodyQuietly(response.body, reason);
+          },
+        );
+        throw apiError;
+      }
+
+      return await readSuccessBody(response, composed);
+    } finally {
+      composed.cleanup();
+    }
   }
 
-  async requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  async requestRaw(path: string, init: RequestInitWithTimeout = {}): Promise<Response> {
+    return this.executeWithDeadline(path, init, (response) => Promise.resolve(response));
+  }
+
+  async requestJson<T>(path: string, init: RequestInitWithTimeout = {}): Promise<T> {
     const headers = new Headers(init.headers);
     const isFormDataBody = typeof FormData !== "undefined" && init.body instanceof FormData;
     if (init.body !== undefined && !isFormDataBody && !headers.has("content-type")) {
       headers.set("content-type", "application/json");
     }
-    const response = await this.requestRaw(path, { ...init, headers });
-    return (await response.json()) as T;
+    return this.executeWithDeadline(path, { ...init, headers }, (response, composed) =>
+      readResponseJsonWithDeadline<T>(response, composed),
+    );
   }
 
   /**
@@ -391,7 +635,7 @@ export class InkadeHttpTransport {
   async requestContract<D extends AnyEndpointDescriptor>(
     descriptor: D,
     input: ContractRequestInput<D>,
-    requestInit?: Omit<RequestInit, "method" | "body">,
+    requestInit?: Omit<RequestInitWithTimeout, "method" | "body">,
   ): Promise<DescriptorWireResponse<D>> {
     const request = input as unknown as {
       readonly params?: Readonly<Record<string, string | number | null | undefined>>;
@@ -401,7 +645,7 @@ export class InkadeHttpTransport {
     const path = interpolateEndpointPath(descriptor.path, request.params ?? {});
     const query =
       request.query === undefined ? "" : buildQuery(request.query);
-    const init: RequestInit = { ...requestInit, method: descriptor.method };
+    const init: RequestInitWithTimeout = { ...requestInit, method: descriptor.method };
     if (request.body !== undefined) {
       init.body = JSON.stringify(request.body);
     }

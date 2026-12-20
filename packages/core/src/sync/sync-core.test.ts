@@ -851,4 +851,25 @@ describe("SyncProtocolV3 Zod schemas", () => {
       syncEpoch: "ep_1",
     }).protocolVersion).toBe(3);
   });
+
+  test("computeScopeHash normalizes tagAllowlist casing, '#' prefixes, and drops empty normalized entries", () => {
+    const baseScope: TokenScope = {
+      permission: "write",
+      spaceIds: "*",
+      includeDescendants: true,
+      denyHardDelete: true,
+    };
+    expect(computeScopeHash({ ...baseScope, tagAllowlist: ["#Work", "work", "   ", "#"] })).toBe(
+      computeScopeHash({ ...baseScope, tagAllowlist: ["work"] }),
+    );
+    expect(computeScopeHash({ ...baseScope, tagAllowlist: ["   ", "#"] })).toBe(
+      computeScopeHash({ ...baseScope, tagAllowlist: [] }),
+    );
+    expect(computeScopeHash({ ...baseScope, tagAllowlist: [] })).not.toBe(
+      computeScopeHash(baseScope),
+    );
+    expect(
+      computeScopeHash({ ...baseScope, allowedEntityTypes: ["custom:*", "custom:invoice"] }),
+    ).toBe(computeScopeHash({ ...baseScope, allowedEntityTypes: ["custom:*"] }));
+  });
 });

@@ -2,6 +2,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { join, resolve } from "node:path";
 import { isoTimestampSchema, jsonRecordSchema, normalizeBaseUrl } from "@inkade/core";
+import { composeSignalWithDeadline, type ComposedDeadlineSignal } from "@inkade/sdk";
 import type { BridgeFetchLike } from "./mcp-bridge.ts";
 import { defaultIsPidAlive, type IsPidAliveFn } from "./nudge.ts";
 import { resolveInkadeConnectionOptions } from "./profiles.ts";
@@ -29,6 +30,7 @@ export interface DiscoverLocalSidecarServerOptions {
   readonly fetchImpl?: BridgeFetchLike | undefined;
   readonly isPidAlive?: IsPidAliveFn | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface ResolveMcpTargetBaseUrlOptions {
@@ -40,6 +42,7 @@ export interface ResolveMcpTargetBaseUrlOptions {
   readonly fetchImpl?: BridgeFetchLike | undefined;
   readonly isPidAlive?: IsPidAliveFn | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
 }
 
 /**
@@ -136,6 +139,51 @@ export function parseLocalServerDiscoveryPayload(
   };
 }
 
+function raceDiscoveryWithSignal<T>(
+  operation: Promise<T>,
+  composed: ComposedDeadlineSignal,
+  onLateResolve?: (value: T) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const detach = (): void => {
+      composed.signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      detach();
+      const reason: unknown = composed.didTimeout()
+        ? composed.getTimeoutError()
+        : composed.signal.reason;
+      reject(reason instanceof Error ? reason : new Error("Local sidecar discovery aborted"));
+    };
+    if (composed.signal.aborted) {
+      void operation.then(undefined, () => undefined);
+      onAbort();
+      return;
+    }
+    composed.signal.addEventListener("abort", onAbort, { once: true });
+    operation.then(
+      (value) => {
+        if (settled) {
+          onLateResolve?.(value);
+          return;
+        }
+        settled = true;
+        detach();
+        resolve(value);
+      },
+      (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        detach();
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+}
+
 /**
  * Discovers a running local Desktop Sidecar via `local-server.json`, verifying
  * non-symlink regular file status, strict loopback origin, OS PID liveness, and `/api/v1/health`.
@@ -143,6 +191,9 @@ export function parseLocalServerDiscoveryPayload(
 export async function discoverLocalSidecarServer(
   options: DiscoverLocalSidecarServerOptions = {},
 ): Promise<DiscoveredLocalSidecarServer | null> {
+  if (options.signal?.aborted) {
+    return null;
+  }
   const env = options.env ?? process.env;
   const discoveryPath =
     options.discoveryPath ?? resolveDefaultLocalServerDiscoveryPath(env, options.homeDir);
@@ -172,24 +223,33 @@ export async function discoverLocalSidecarServer(
   const fetchFn: BridgeFetchLike =
     options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const timeoutMs =
-    typeof options.timeoutMs === "number" && options.timeoutMs > 0
+    typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs)
       ? options.timeoutMs
       : DEFAULT_LOCAL_SIDECAR_HEALTH_TIMEOUT_MS;
+  if (timeoutMs <= 0) {
+    return null;
+  }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  timer.unref?.();
+  const composed = composeSignalWithDeadline(options.signal, timeoutMs, {
+    message: `Local sidecar health check timed out after ${timeoutMs}ms`,
+  });
 
   try {
-    const res = await fetchFn(`${parsed.url}/api/v1/health`, {
-      method: "GET",
-      headers: { accept: "application/json" },
-      signal: controller.signal,
-    });
+    const res = await raceDiscoveryWithSignal(
+      fetchFn(`${parsed.url}/api/v1/health`, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        signal: composed.signal,
+      }),
+      composed,
+      (lateRes) => {
+        void lateRes.body?.cancel().then(undefined, () => undefined);
+      },
+    );
     if (!res.ok) {
       return null;
     }
-    const bodyRaw = (await res.json()) as unknown;
+    const bodyRaw = await raceDiscoveryWithSignal(res.json() as Promise<unknown>, composed);
     const bodyParsed = jsonRecordSchema.safeParse(bodyRaw);
     if (!bodyParsed.success || bodyParsed.data.ok !== true) {
       return null;
@@ -199,7 +259,7 @@ export async function discoverLocalSidecarServer(
     // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   } finally {
-    clearTimeout(timer);
+    composed.cleanup();
   }
 }
 
@@ -231,6 +291,7 @@ export async function resolveMcpTargetBaseUrlWithSecret(
     fetchImpl: options.fetchImpl,
     isPidAlive: options.isPidAlive,
     timeoutMs: options.timeoutMs,
+    signal: options.signal,
   });
   if (discovered) {
     return {

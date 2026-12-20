@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import {
   computeGuidanceContentHash,
   InkadeError,
+  normalizeTagKey,
   parseDocumentOnceCached,
   type ActorType,
   type DocumentRecord,
@@ -19,7 +20,8 @@ import {
 import { hydrateDocumentRowSync } from "./document-hydrate.ts";
 import {
   addEntityTagsSync,
-  computeUniqueDocumentSlugSync,
+  assertDocumentSlugAvailableSync,
+  assertExplicitDocumentSlugAvailableSync,
   loadTagsForEntitiesSync,
   nowIso,
   replaceEntityTagsSync,
@@ -103,9 +105,13 @@ function resolveTagsChanged(
   if (input.tags === undefined) return false;
   const currentTags =
     loadTagsForEntitiesSync(ctx.db, workspaceId, "document", [documentId]).get(documentId) ?? [];
-  return (
-    input.tags.length !== currentTags.length || input.tags.some((tag) => !currentTags.includes(tag))
-  );
+  const currentKeys = new Set(currentTags.map(normalizeTagKey).filter((key) => key.length > 0));
+  const nextKeys = new Set(input.tags.map(normalizeTagKey).filter((key) => key.length > 0));
+  if (currentKeys.size !== nextKeys.size) return true;
+  for (const key of nextKeys) {
+    if (!currentKeys.has(key)) return true;
+  }
+  return false;
 }
 
 function resolveNextUnreadFlag(
@@ -213,10 +219,24 @@ export function buildDocumentUpdatePlan(
   }
 
   const nextTitle = input.title ?? current.title;
-  const nextSlug =
-    input.slug !== undefined
-      ? computeUniqueDocumentSlugSync(ctx.sqlite, workspaceId, input.slug, documentId)
-      : current.slug;
+  let nextSlug = current.slug;
+  if (input.slug !== undefined) {
+    nextSlug = assertExplicitDocumentSlugAvailableSync(
+      ctx.sqlite,
+      workspaceId,
+      nextSpaceId,
+      input.slug,
+      documentId,
+    );
+  } else if (nextSpaceId !== current.spaceId) {
+    assertDocumentSlugAvailableSync(
+      ctx.sqlite,
+      workspaceId,
+      nextSpaceId,
+      current.slug,
+      documentId,
+    );
+  }
   const nextMarkdown = input.contentMarkdown ?? current.contentMarkdown;
   const titleChanged = input.title !== undefined && nextTitle !== current.title;
   const mdChanged =

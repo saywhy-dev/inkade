@@ -1,8 +1,10 @@
 import {
   asOutlineNodeId,
+  deduplicateTags,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
+  normalizeTagKey,
   parseDocumentOnceCached,
   sha256Hex,
   type DocumentRecord,
@@ -614,10 +616,11 @@ async function handleDocumentPatchMeta(
     throw new InkadeError("NOT_FOUND", `Space not found: ${patch.spaceId}`);
   }
 
-  const tagSet = new Set(doc.tags);
-  for (const removed of patch.removeTags ?? []) tagSet.delete(removed);
-  for (const added of patch.addTags ?? []) tagSet.add(added);
-  const nextTags = [...tagSet];
+  const removedKeys = new Set(
+    (patch.removeTags ?? []).map(normalizeTagKey).filter((tag) => tag.length > 0),
+  );
+  const keptTags = doc.tags.filter((tag) => !removedKeys.has(normalizeTagKey(tag)));
+  const nextTags = deduplicateTags([...keptTags, ...(patch.addTags ?? [])]);
 
   for (const added of patch.addTags ?? []) {
     assertScope(

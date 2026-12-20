@@ -150,6 +150,10 @@ export interface CreateTaskRepoOptions {
   readonly trustTier?: ContentTrustTier | undefined;
 }
 
+/**
+ * Intentionally avoids a single-field base wrapper with `CreateTaskRepoOptions` (only `trustTier`
+ * overlaps). PATCH tri-state: `null` explicitly clears nullable columns while `undefined` preserves.
+ */
 export interface UpdateTaskRepoOptions {
   readonly statusId?: WorkflowStateId | undefined;
   readonly completedAt?: string | null | undefined;

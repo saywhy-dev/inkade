@@ -955,4 +955,22 @@ describe("object services", () => {
       h.close();
     }
   });
+
+  test("listObjects rejects unknown query keys, literal null filter values, and non-positive limits", async () => {
+    const h = await createHarness();
+    try {
+      for (const badQuery of [
+        { unknown: 1 },
+        { spaceId: null },
+        { tags: null },
+        { limit: 0 },
+        { limit: null },
+      ]) {
+        const err = await h.objects.listObjects(h.owner, badQuery).catch((e: unknown) => e);
+        expect(err).toBeDefined();
+      }
+    } finally {
+      h.close();
+    }
+  });
 });

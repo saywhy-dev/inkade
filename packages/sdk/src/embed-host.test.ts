@@ -693,4 +693,46 @@ describe("createInkadeEmbedHost SSE relay session scoping", () => {
       'session "esid_some_panel" ignored',
     );
   });
+
+  it("aborts in-flight HTTP relay on destroy() and reports relay timeout via onRelayError", async () => {
+    let relaySignalAborted = false;
+    const relayErrors: unknown[] = [];
+    const controller = createInkadeEmbedHost(null, {
+      hostId: "native-shell",
+      serverBaseUrl: "http://127.0.0.1:4321",
+      embedSessionId: "esid_abort_1",
+      relayTimeoutMs: 5_000,
+      fetch: (_input: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            relaySignalAborted = true;
+            reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error("aborted"));
+          });
+        }),
+      onRelayError: (err) => relayErrors.push(err),
+    });
+
+    controller.destroy();
+    await waitForCondition(() => relayErrors.length === 1, { label: "in-flight relay aborted" });
+    expect(relaySignalAborted).toBe(true);
+    expect((relayErrors[0] as Error).name).toBe("AbortError");
+
+    const timeoutErrors: unknown[] = [];
+    const timeoutController = createInkadeEmbedHost(null, {
+      hostId: "native-shell",
+      serverBaseUrl: "http://127.0.0.1:4321",
+      embedSessionId: "esid_timeout_1",
+      relayTimeoutMs: 25,
+      fetch: (_input: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error("aborted"));
+          });
+        }),
+      onRelayError: (err) => timeoutErrors.push(err),
+    });
+    await waitForCondition(() => timeoutErrors.length === 1, { label: "relay timed out" });
+    timeoutController.destroy();
+    expect((timeoutErrors[0] as Error).name).toBe("TimeoutError");
+  });
 });

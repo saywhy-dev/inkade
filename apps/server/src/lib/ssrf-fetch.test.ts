@@ -9,6 +9,7 @@ import {
   cleanIpLiteral,
   createPinnedFetchForTransport,
   createSafeFetchTransport,
+  DEFAULT_SAFE_FETCH_TIMEOUT_MS,
   hasCustomFetchTransport,
   isPrivateOrReservedIp,
   pinnedNodeFetch,
@@ -708,6 +709,125 @@ describe("ssrf-fetch: abort teardown after headers", () => {
         server.close(() => resolve());
         (server as { closeAllConnections?: () => void }).closeAllConnections?.();
       });
+    }
+  });
+
+  test("safeFetchExternal enforces one total deadline across hanging DNS and slow multi-hop redirects", async () => {
+    expect(DEFAULT_SAFE_FETCH_TIMEOUT_MS).toBe(15_000);
+
+    // 1. Hanging DNS lookup must reject with TimeoutError within total timeoutMs.
+    const dnsStarted = Date.now();
+    const dnsErr = await safeFetchExternal("https://hung-dns.example/feed", {
+      timeoutMs: 60,
+      resolveDns: () => new Promise<readonly string[]>(() => {}),
+    }).catch((e: unknown) => e);
+    expect((dnsErr as Error)?.name).toBe("TimeoutError");
+    expect(Date.now() - dnsStarted).toBeLessThan(800);
+
+    // 2. Slow multi-hop redirects must share one total deadline instead of resetting per hop.
+    let hops = 0;
+    const redirStarted = Date.now();
+    const redirErr = await safeFetchExternal("https://hop.example/0", {
+      timeoutMs: 110,
+      maxRedirects: 5,
+      resolveDns: () => Promise.resolve(["93.184.216.34"]),
+      fetchFn: (_url, init) => {
+        hops += 1;
+        return new Promise<Response>((resolve, reject) => {
+          const t = setTimeout(() => {
+            resolve(
+              new Response(null, {
+                status: 302,
+                headers: { location: `https://hop.example/${hops}` },
+              }),
+            );
+          }, 55);
+          init?.signal?.addEventListener("abort", () => {
+            clearTimeout(t);
+            reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error("aborted"));
+          });
+        });
+      },
+    }).catch((e: unknown) => e);
+    expect((redirErr as Error)?.name).toBe("TimeoutError");
+    expect(hops).toBeLessThan(5);
+    expect(Date.now() - redirStarted).toBeLessThan(800);
+
+    // 3. Pre-aborted and in-flight caller AbortSignal propagate AbortError (never TimeoutError).
+    const preAborted = new AbortController();
+    preAborted.abort(new DOMException("caller stopped early", "AbortError"));
+    let preAbortDnsCalls = 0;
+    const preAbortErr = await safeFetchExternal("https://pre.example/a", {
+      timeoutMs: 5_000,
+      init: { signal: preAborted.signal },
+      resolveDns: () => {
+        preAbortDnsCalls += 1;
+        return Promise.resolve(["93.184.216.34"]);
+      },
+    }).catch((e: unknown) => e);
+    expect((preAbortErr as Error)?.name).toBe("AbortError");
+    expect(preAbortDnsCalls).toBe(0);
+
+    const inFlightAc = new AbortController();
+    const inFlightPromise = safeFetchExternal("https://inflight.example/a", {
+      timeoutMs: 5_000,
+      init: { signal: inFlightAc.signal },
+      resolveDns: () => new Promise<readonly string[]>(() => {}),
+    }).catch((e: unknown) => e);
+    await Bun.sleep(10);
+    inFlightAc.abort(new DOMException("caller cancelled", "AbortError"));
+    const inFlightErr = await inFlightPromise;
+    expect((inFlightErr as Error)?.name).toBe("AbortError");
+
+    // 4. DNS rejection semantics: generic errors map to VALIDATION_ERROR; AbortError/TimeoutError pass through.
+    await expectInkadeError(
+      safeFetchExternal("https://nxdomain.example/a", {
+        resolveDns: () => Promise.reject(new Error("ENOTFOUND")),
+      }),
+      { status: 400, code: "VALIDATION_ERROR", messageIncludes: "ENOTFOUND" },
+    );
+    const dnsAbortErr = await safeFetchExternal("https://dns-abort.example/a", {
+      resolveDns: () => Promise.reject(new DOMException("dns aborted", "AbortError")),
+    }).catch((e: unknown) => e);
+    expect((dnsAbortErr as Error)?.name).toBe("AbortError");
+    const dnsTimeoutErr = await safeFetchExternal("https://dns-timeout.example/a", {
+      resolveDns: () => Promise.reject(new DOMException("dns timed out", "TimeoutError")),
+    }).catch((e: unknown) => e);
+    expect((dnsTimeoutErr as Error)?.name).toBe("TimeoutError");
+
+    // 5. timeoutMs: 0 disables timer creation and completion clears active deadline timers.
+    const clearedTimers: unknown[] = [];
+    const origClearTimeout = globalThis.clearTimeout;
+    const origSetTimeout = globalThis.setTimeout;
+    let scheduledForDisabled = 0;
+    globalThis.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (ms === 0) scheduledForDisabled += 1;
+      return origSetTimeout(fn, ms, ...(args as []));
+    }) as typeof setTimeout;
+    globalThis.clearTimeout = ((id: ReturnType<typeof setTimeout>) => {
+      clearedTimers.push(id);
+      return origClearTimeout(id);
+    }) as typeof clearTimeout;
+    try {
+      const noTimerRes = await safeFetchExternal("https://ok.example/no-timer", {
+        timeoutMs: 0,
+        resolveDns: () => Promise.resolve(["93.184.216.34"]),
+        fetchFn: () => Promise.resolve(new Response("ok", { status: 200 })),
+      });
+      await readBytesWithLimit(noTimerRes.response, 1024);
+      expect(scheduledForDisabled).toBe(0);
+
+      const clearedBefore = clearedTimers.length;
+      const timedRes = await safeFetchExternal("https://ok.example/with-timer", {
+        timeoutMs: 5_000,
+        resolveDns: () => Promise.resolve(["93.184.216.34"]),
+        fetchFn: () => Promise.resolve(new Response("ok", { status: 200 })),
+      });
+      await readBytesWithLimit(timedRes.response, 1024);
+      expect(clearedTimers.length).toBeGreaterThan(clearedBefore);
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+      globalThis.clearTimeout = origClearTimeout;
     }
   });
 });

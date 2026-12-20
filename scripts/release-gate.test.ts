@@ -401,11 +401,12 @@ describe("release behavior evidence", () => {
       "unknownErrorsRedacted",
       "syncAndInputErrorProjectionR8",
       "tagAndSlugCollisionR8",
+      "queryContractR8",
       "outlineAndQueryContractR8",
       "displayAndAuditParityR8",
     ]);
 
-    const b1AndB2R8Evidence = {
+    const w2R8Evidence = {
       control: true,
       checks: {
         errorProjectionR8: true,
@@ -414,9 +415,11 @@ describe("release behavior evidence", () => {
         idempotencyReasonStructured: true,
         unknownErrorsRedacted: true,
         syncAndInputErrorProjectionR8: true,
+        tagAndSlugCollisionR8: true,
+        queryContractR8: true,
       },
     };
-    expect(assessEvidence(b1AndB2R8Evidence, probeR8!.required, true)).toBe("BLOCKED");
+    expect(assessEvidence(w2R8Evidence, probeR8!.required, true)).toBe("BLOCKED");
 
     const probe9 = SERVER_PROBES.get("server-sync-v3-1");
     expect(probe9?.required).toEqual([
@@ -427,5 +430,44 @@ describe("release behavior evidence", () => {
       "checksumsOldVersionMismatchFirst",
       "clientD5BlocksWithoutDeadLetter",
     ]);
+
+    const probe8 = SERVER_PROBES.get("server-mcp-cli-1");
+    expect(probe8?.required).toEqual([
+      "normalizedSlugStrictNoSuffix",
+      "crossSpaceAndTrashSemantics",
+      "mcpUpsertOver500Docs",
+      "concurrentUpsertRetrySingleWinner",
+      "hiddenSlugConflictNoLeak",
+    ]);
+
+    const probe18 = SERVER_PROBES.get("server-mcp-cli-4");
+    expect(probe18?.required).toEqual([
+      "hookTimesOutOnHangingServer",
+      "hookReleasesResourcesAndStdin",
+      "hookNonCriticalExitsZeroWithEmptyOutput",
+      "writeTimeoutReportedUnknownNotSuccess",
+    ]);
+
+    const probeR10 = SERVER_PROBES.get("R10");
+    expect(probeR10?.required).toEqual([
+      "sdkRequestAndBodyDeadline",
+      "sseConnectIdleAndAbortBounded",
+      "ssrfAndAiStreamBounded",
+      "realtimeAndMcpCleanup",
+      "clipperNestedFetchBounded",
+      "userFacingErrorLocalizedNoRawLeak",
+      "diagnosticsRedactedAndSeparable",
+    ]);
+    const b6OnlyR10Evidence = {
+      control: true,
+      checks: {
+        sdkRequestAndBodyDeadline: true,
+        sseConnectIdleAndAbortBounded: true,
+        ssrfAndAiStreamBounded: true,
+        realtimeAndMcpCleanup: true,
+        clipperNestedFetchBounded: true,
+      },
+    };
+    expect(assessEvidence(b6OnlyR10Evidence, probeR10!.required, true)).toBe("BLOCKED");
   });
 });

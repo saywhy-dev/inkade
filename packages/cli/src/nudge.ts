@@ -10,6 +10,7 @@ export type ExecFileFn = (
   options: {
     readonly env?: NodeJS.ProcessEnv | undefined;
     readonly timeout?: number | undefined;
+    readonly signal?: AbortSignal | undefined;
     readonly shell?: false | undefined;
   },
 ) => Promise<{ readonly stdout: string; readonly stderr: string }>;
@@ -34,6 +35,7 @@ export function defaultExecFileNoShell(
   options: {
     readonly env?: NodeJS.ProcessEnv | undefined;
     readonly timeout?: number | undefined;
+    readonly signal?: AbortSignal | undefined;
     readonly shell?: false | undefined;
   },
 ): Promise<{ readonly stdout: string; readonly stderr: string }> {
@@ -44,6 +46,7 @@ export function defaultExecFileNoShell(
       {
         env: options.env,
         timeout: options.timeout,
+        ...(options.signal ? { signal: options.signal } : {}),
         shell: false,
       },
       (error, stdout, stderr) => {
@@ -291,11 +294,18 @@ export async function executeNudge(options: {
   readonly wake: Pick<WakeEnvelope, "id" | "senderKind" | "formattedPromptText">;
   readonly sessionId: string;
   readonly timeoutMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
   readonly baseEnv?: NodeJS.ProcessEnv | undefined;
   readonly homeDir?: string | undefined;
   readonly isPidAlive?: IsPidAliveFn | undefined;
   readonly execFileImpl?: ExecFileFn | undefined;
 }): Promise<ExecuteNudgeResult> {
+  if (options.signal?.aborted) {
+    const reason: unknown = options.signal.reason;
+    const abortErr = reason instanceof Error ? reason : new Error("Nudge aborted");
+    if (!(reason instanceof Error)) abortErr.name = "AbortError";
+    throw abortErr;
+  }
   const resolution = resolveNudgeInvocation({
     profile: options.profile,
     wake: options.wake,
@@ -316,6 +326,7 @@ export async function executeNudge(options: {
   const output = await execFileFn(resolution.bin, resolution.args, {
     env: resolution.env,
     timeout: options.timeoutMs ?? 15_000,
+    ...(options.signal ? { signal: options.signal } : {}),
     shell: false,
   });
 

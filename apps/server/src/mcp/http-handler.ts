@@ -414,11 +414,40 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
     const transport = new WebStandardStreamableHTTPServerTransport({
       enableJsonResponse: true,
     });
-    await mcpServer.connect(transport);
-    const response = await transport.handleRequest(
-      transportRequest,
-      hasParsedBody ? { parsedBody: effectiveParsedBody } : undefined,
-    );
+    const requestSignal = c.req.raw.signal;
+    let closePromise: Promise<void> | null = null;
+    const closeMcpSafely = (): Promise<void> => {
+      closePromise ??= Promise.allSettled([transport.close(), mcpServer.close()]).then(() => undefined);
+      return closePromise;
+    };
+    const onRequestAbort = (): void => {
+      void closeMcpSafely();
+    };
+    const detachAbortListener = (): void => {
+      requestSignal.removeEventListener("abort", onRequestAbort);
+    };
+    if (requestSignal.aborted) {
+      await closeMcpSafely();
+      return new Response(null, { status: 499 });
+    }
+    requestSignal.addEventListener("abort", onRequestAbort, { once: true });
+    let keepOpenForSse = false;
+    let response: Response;
+    try {
+      await mcpServer.connect(transport);
+      response = await transport.handleRequest(
+        transportRequest,
+        hasParsedBody ? { parsedBody: effectiveParsedBody } : undefined,
+      );
+      const rawContentType = response.headers.get("content-type");
+      const contentType = rawContentType === null ? "" : rawContentType.toLowerCase();
+      keepOpenForSse = contentType.includes("text/event-stream") && response.body !== null && !requestSignal.aborted;
+    } finally {
+      if (!keepOpenForSse) {
+        detachAbortListener();
+        await closeMcpSafely();
+      }
+    }
 
     if (interceptedBatchResponses && remainingBatchIndices) {
       const headers = new Headers(response.headers);

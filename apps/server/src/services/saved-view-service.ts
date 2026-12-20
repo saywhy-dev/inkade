@@ -1,6 +1,7 @@
 import {
   createSavedViewInputSchema,
   InkadeError,
+  normalizeTagKey,
   updateSavedViewInputSchema,
   type CreateSavedViewInput,
   type OpenEntityType,
@@ -40,6 +41,45 @@ export interface DeleteSavedViewResult {
 
 function resolveViewSpaceId(filter: SavedViewFilter) {
   return filter.spaceId ?? filter.taskFilter?.spaceId;
+}
+
+function normalizeTagFilterValue(raw: string): string {
+  const normalized = normalizeTagKey(raw);
+  if (!normalized) {
+    throw new InkadeError("VALIDATION_ERROR", "Saved view tag filter must not be empty");
+  }
+  return normalized;
+}
+
+function normalizeFilterRulesTagValues(
+  rules: SavedViewFilter["rules"],
+): SavedViewFilter["rules"] {
+  if (!rules) return rules;
+  return rules.map((rule) => {
+    if (rule.dimId !== "tag") return rule;
+    const values = [...new Set(rule.values.map(normalizeTagFilterValue))];
+    return { ...rule, values };
+  });
+}
+
+export function normalizeSavedViewFilterTags(filter: SavedViewFilter): SavedViewFilter {
+  const nextTaskFilter = filter.taskFilter
+    ? {
+        ...filter.taskFilter,
+        ...(filter.taskFilter.tag !== undefined
+          ? { tag: normalizeTagFilterValue(filter.taskFilter.tag) }
+          : {}),
+        ...(filter.taskFilter.rules !== undefined
+          ? { rules: normalizeFilterRulesTagValues(filter.taskFilter.rules) }
+          : {}),
+      }
+    : undefined;
+  return {
+    ...filter,
+    ...(filter.tag !== undefined ? { tag: normalizeTagFilterValue(filter.tag) } : {}),
+    ...(filter.rules !== undefined ? { rules: normalizeFilterRulesTagValues(filter.rules) } : {}),
+    ...(nextTaskFilter !== undefined ? { taskFilter: nextTaskFilter } : {}),
+  };
 }
 
 function resolveViewTargetEntityType(
@@ -143,15 +183,16 @@ export class SavedViewService {
   ): Promise<SavedView> {
     assertNonEmptyWritePrincipal(principal, "create saved view");
     const parsed = createSavedViewInputSchema.parse(rawInput);
+    const normalizedFilter = normalizeSavedViewFilterTags(parsed.filter);
     const targetEntityType = resolveViewTargetEntityType(
       rawInput.targetEntityType,
-      parsed.filter,
+      normalizedFilter,
     );
     const allSpaces = await getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId);
     this.assertViewWriteScope(
       principal,
       targetEntityType,
-      parsed.filter,
+      normalizedFilter,
       "write",
       allSpaces,
     );
@@ -159,6 +200,7 @@ export class SavedViewService {
     const created = await this.deps.kernel.withTx(() =>
       this.deps.kernel.object.createSavedView(principal.workspaceId, {
         ...parsed,
+        filter: normalizedFilter,
         targetEntityType,
       }),
     );
@@ -187,14 +229,18 @@ export class SavedViewService {
   ): Promise<SavedView> {
     assertNonEmptyWritePrincipal(principal, "update saved view");
     const parsed = updateSavedViewInputSchema.parse(rawInput);
+    const normalizedInput =
+      parsed.filter !== undefined
+        ? { ...parsed, filter: normalizeSavedViewFilterTags(parsed.filter) }
+        : parsed;
     const existing = await this.getView(principal, viewId);
     const allSpaces = await getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId);
-    const nextEntityType = parsed.targetEntityType ?? existing.targetEntityType;
-    const nextFilter = parsed.filter ?? existing.filter;
+    const nextEntityType = normalizedInput.targetEntityType ?? existing.targetEntityType;
+    const nextFilter = normalizedInput.filter ?? existing.filter;
     this.assertViewWriteScope(principal, nextEntityType, nextFilter, "write", allSpaces);
 
     const updated = await this.deps.kernel.withTx(() =>
-      this.deps.kernel.object.updateSavedView(principal.workspaceId, viewId, parsed),
+      this.deps.kernel.object.updateSavedView(principal.workspaceId, viewId, normalizedInput),
     );
 
     await this.deps.auditService?.captureOrRecord(

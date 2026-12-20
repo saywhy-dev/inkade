@@ -146,10 +146,11 @@ export class TagService {
   ): void {
     const allowlist = principal.scope.tagAllowlist;
     if (allowlist === undefined) return;
-    if (allowlist.length === 0) {
+    const allowed = new Set(allowlist.map(normalizeTagKey).filter((t) => t.length > 0));
+    if (allowed.size === 0) {
       throw new InkadeError("FORBIDDEN", `Token scope cannot ${action} any tag`);
     }
-    const disallowed = tags.find((tag) => !allowlist.includes(tag));
+    const disallowed = tags.find((tag) => !allowed.has(normalizeTagKey(tag)));
     if (disallowed !== undefined) {
       throw new InkadeError(
         "FORBIDDEN",
@@ -168,13 +169,17 @@ export class TagService {
     if (filter.isEmpty) {
       throw new InkadeError("FORBIDDEN", `Token scope cannot ${action} workspace tags`);
     }
-    if (filter.tagAllowlist && !filter.tagAllowlist.includes(tagKey)) {
+    const normalizedTag = normalizeTagKey(tagKey);
+    if (
+      filter.tagAllowlist &&
+      !filter.tagAllowlist.some((allowed) => normalizeTagKey(allowed) === normalizedTag)
+    ) {
       throw new InkadeError("FORBIDDEN", `Token scope cannot ${action} tag "${tagKey}"`);
     }
-    const entityTypes: readonly EntityTypePattern[] = ["document", "task", "project"];
+    const entityTypes: readonly EntityTypePattern[] = ["*"];
     const outOfScopeCount = await this.deps.kernel.object.countOutOfScopeTaggedEntities(
       principal.workspaceId,
-      tagKey,
+      normalizedTag,
       entityTypes,
       filter,
     );
@@ -278,9 +283,12 @@ export class TagService {
       ...query,
       allowedTrustTiers: filter.allowedTrustTiers,
     });
+    const allowedTags = filter.tagAllowlist
+      ? new Set(filter.tagAllowlist.map(normalizeTagKey).filter((t) => t.length > 0))
+      : undefined;
     return rows.filter((row) => {
       if (filter.spaceIds && !filter.spaceIds.includes(row.spaceId)) return false;
-      if (filter.tagAllowlist && !filter.tagAllowlist.includes(row.tagKey)) return false;
+      if (allowedTags && !allowedTags.has(normalizeTagKey(row.tagKey))) return false;
       return true;
     });
   }
@@ -422,7 +430,11 @@ export class TagService {
     const parsed = upsertWorkspaceTagInputSchema.parse(rawInput);
     await this.assertAllTaggedEntitiesMutable(principal, sourceTag, "rename or update");
 
-    const targetTag = parsed.mergeInto ?? parsed.renameTo ?? sourceTag;
+    const rawTargetTag = parsed.mergeInto ?? parsed.renameTo ?? sourceTag;
+    const targetTag = normalizeTagKey(rawTargetTag);
+    if (!targetTag) {
+      throw new InkadeError("VALIDATION_ERROR", "Tag must not be empty");
+    }
     if (targetTag !== sourceTag) {
       await this.assertAllTaggedEntitiesMutable(principal, targetTag, "merge into");
     }
@@ -472,7 +484,7 @@ export class TagService {
     );
 
     const visibleTags = await this.listTags(principal);
-    const matched = visibleTags.find((t) => t.tagKey === targetTag);
+    const matched = visibleTags.find((t) => normalizeTagKey(t.tagKey) === targetTag);
     const meta = await this.deps.kernel.object.getTagMeta(principal.workspaceId, targetTag);
     const docCount = outcome.affectedEntities.filter(
       (e) => e.entityType === "document",

@@ -1,13 +1,14 @@
 import {
   asSpaceId,
   matchesEntityTypePattern,
+  normalizeTagKey,
   type ContentTrustTier,
   type EntityTypePattern,
   type OpenEntityType,
   type SpaceId,
 } from "@inkade/core";
 import type { SyncScopeFilter } from "./stores/sync-audit/types.ts";
-import { escapeSqlLike, type SqliteRepoContext } from "./helpers/index.ts";
+import { type SqliteRepoContext } from "./helpers/index.ts";
 
 export interface ScopedDocumentMetaRow {
   readonly id: string;
@@ -85,8 +86,11 @@ export function isTagsAllowed(
   scope: SyncScopeFilter,
 ): boolean {
   if (scope.tagAllowlist === undefined) return true;
-  if (scope.tagAllowlist.length === 0) return false;
-  return tags.some((tag) => scope.tagAllowlist?.includes(tag));
+  const allowedTags = new Set(
+    scope.tagAllowlist.map(normalizeTagKey).filter((tag) => tag.length > 0),
+  );
+  if (allowedTags.size === 0) return false;
+  return tags.some((tag) => allowedTags.has(normalizeTagKey(tag)));
 }
 
 export function isDocAllowedByScope(
@@ -158,20 +162,21 @@ function appendTagAllowlistWhere(
   tableAlias: string,
 ): void {
   if (tagAllowlist === undefined) return;
-  if (tagAllowlist.length === 0) {
+  const normalizedAllowlist = [
+    ...new Set(tagAllowlist.map(normalizeTagKey).filter((tag) => tag.length > 0)),
+  ];
+  if (normalizedAllowlist.length === 0) {
     // Fail closed: an explicitly empty tag allowlist matches zero rows, never a metadata fallback.
     clauses.push("0 = 1");
     return;
   }
 
-  const ph = tagAllowlist.map(() => "?").join(", ");
-  const likeConds = tagAllowlist.map(() => `${tableAlias}.entity_id LIKE ? ESCAPE '\\'`);
-  const likeParams = tagAllowlist.map((tag) => `${escapeSqlLike(tag)}/%`);
-
+  const ph = normalizedAllowlist.map(() => "?").join(", ");
+  // D4 Option 1: authorization tagAllowlist uses exact normalized key equality (no prefix expansion).
   clauses.push(
-    `(${tableAlias}.entity_type != 'workspace_tag' OR ${tableAlias}.entity_id IN (${ph}) OR ${likeConds.join(" OR ")})`,
+    `(${tableAlias}.entity_type != 'workspace_tag' OR LOWER(${tableAlias}.entity_id) IN (${ph}))`,
   );
-  params.push(...tagAllowlist, ...likeParams);
+  params.push(...normalizedAllowlist);
 
   clauses.push(
     `(
@@ -183,7 +188,7 @@ function appendTagAllowlistWhere(
         SELECT 1 FROM entity_tags et
         WHERE et.workspace_id = ${tableAlias}.workspace_id
           AND et.deleted_at IS NULL
-          AND et.tag_key IN (${ph})
+          AND LOWER(et.tag_key) IN (${ph})
           AND (
             (et.entity_type = ${tableAlias}.entity_type AND et.entity_id = ${tableAlias}.entity_id)
             OR (et.entity_type = ${tableAlias}.scope_root_type AND et.entity_id = ${tableAlias}.scope_root_id)
@@ -191,7 +196,7 @@ function appendTagAllowlistWhere(
       )
     )`,
   );
-  params.push(...tagAllowlist);
+  params.push(...normalizedAllowlist);
 }
 
 function appendTrustTierWhere(

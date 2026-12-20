@@ -1,6 +1,7 @@
 import {
   createId,
   ID_PREFIXES,
+  ignoreExpectedError,
   type InkadeEvent,
   type InkadeEventEnvelopeBase,
   type InkadeEventType,
@@ -32,6 +33,29 @@ export interface SseSubscriber extends SseSubscriberIdentity {
 
 const DEFAULT_MAX_BUFFER_SIZE = 500;
 const MAX_TRACKED_REPLAY_WINDOWS = 64;
+export const DEFAULT_SSE_SUBSCRIBER_SEND_TIMEOUT_MS = 5_000;
+
+function awaitWithTimeout(operation: Promise<void>, timeoutMs: number): Promise<void> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return operation;
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new Error(`SSE subscriber send timed out after ${timeoutMs}ms`);
+      err.name = "TimeoutError";
+      reject(err);
+    }, timeoutMs);
+    timer.unref?.();
+    operation.then(
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+}
 
 interface WorkspaceReplayBuffer {
   readonly events: InkadeEvent[];
@@ -76,6 +100,7 @@ export interface SseHubDeps {
   /** Concrete kernel (cached space tree) or the workspace-auth store. */
   readonly spaces: SseHubSpacesSource;
   readonly maxBufferSize?: number | undefined;
+  readonly sendTimeoutMs?: number | undefined;
 }
 
 export class SseHub {
@@ -86,10 +111,12 @@ export class SseHub {
   private readonly publishListeners = new Set<(envelope: InkadeEvent) => void>();
   private readonly spaces: SseHubSpacesSource;
   private readonly maxBufferSize: number;
+  private readonly sendTimeoutMs: number;
 
   constructor(deps: SseHubDeps) {
     this.spaces = deps.spaces;
     this.maxBufferSize = deps.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE;
+    this.sendTimeoutMs = deps.sendTimeoutMs ?? DEFAULT_SSE_SUBSCRIBER_SEND_TIMEOUT_MS;
   }
 
   get currentSeq(): number {
@@ -317,10 +344,11 @@ export class SseHub {
             if (!isEventVisibleToScope(envelope, currentScope, spaces, sub)) {
               return;
             }
-            await sub.send(envelope);
-          } catch {
-            // intentional-fallback: broken or closed subscriber stream gets evicted
+            await awaitWithTimeout(Promise.resolve(sub.send(envelope)), this.sendTimeoutMs);
+          } catch (err) {
+            ignoreExpectedError(err, "stream_closed");
             this.subscribers.delete(sub.id);
+            sub.onRevoked?.();
           }
         }),
       );
