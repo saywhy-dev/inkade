@@ -1,5 +1,5 @@
 import {
-  InkadeError,
+  assertNever,
   type InkadeToolArgsMap,
   type InkadeToolOutputMap,
   type PollWakeEventsInput,
@@ -205,13 +205,8 @@ export function createAdeWakeHandlers(
           );
           return { binding: projectThreadBindingForMcp(binding, "detailed") };
         }
-        default: {
-          const _exhaustive: never = args;
-          throw new InkadeError(
-            "VALIDATION_ERROR",
-            `Unsupported manage_thread_binding action: ${String(_exhaustive)}`,
-          );
-        }
+        default:
+          return assertNever(args, "manage_thread_binding");
       }
     },
 

@@ -11,7 +11,7 @@ import {
 
 describe("task schedule constants and time calculations", () => {
   it("exposes supported schedule slots and preset durations", () => {
-    expect(TASK_SCHEDULE_SLOTS).toEqual(["morning", "afternoon", "evening"]);
+    expect(TASK_SCHEDULE_SLOTS.values).toEqual(["morning", "afternoon", "evening"]);
     expect(TASK_DURATION_MINUTES).toEqual([15, 30, 45, 60, 90, 120]);
   });
 

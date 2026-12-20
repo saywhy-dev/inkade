@@ -43,7 +43,7 @@ export function TaskPriorityButtonsList({
   const { t } = useInkadeTranslation();
   return (
     <div className={layout === "grid" ? "grid grid-cols-5 gap-1" : "flex flex-col gap-0.5"}>
-      {TASK_PRIORITIES.map((priority) => {
+      {TASK_PRIORITIES.values.map((priority) => {
         const active = value === priority;
         const style = TASK_PRIORITY_STYLES[priority];
         const fullLabel = t(getTaskPriorityLabelKey(priority, false));

@@ -51,7 +51,7 @@ export const projectScopeRules = sqliteTable(
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    matchType: text("match_type", { enum: PROJECT_SCOPE_RULE_MATCH_TYPES }).notNull(),
+    matchType: text("match_type", { enum: PROJECT_SCOPE_RULE_MATCH_TYPES.values }).notNull(),
     pattern: text("pattern").notNull(),
     writableSpaceIdsJson: text("writable_space_ids_json").notNull(),
     readonlySpaceIdsJson: text("readonly_space_ids_json").notNull(),
@@ -83,12 +83,12 @@ export const aiSettings = sqliteTable("ai_settings", {
     .primaryKey()
     .references(() => workspaces.id, { onDelete: "cascade" }),
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
-  provider: text("provider", { enum: AI_PROVIDER_PRESETS }).notNull().default("openai"),
+  provider: text("provider", { enum: AI_PROVIDER_PRESETS.values }).notNull().default("openai"),
   baseUrl: text("base_url").notNull().default("https://api.openai.com/v1"),
   model: text("model").notNull().default("gpt-4o-mini"),
   apiKey: text("api_key").notNull().default(""),
   temperature: real("temperature").notNull().default(0.3),
-  embeddingProvider: text("embedding_provider", { enum: EMBEDDING_PROVIDER_PRESETS })
+  embeddingProvider: text("embedding_provider", { enum: EMBEDDING_PROVIDER_PRESETS.values })
     .notNull()
     .default("local"),
   embeddingBaseUrl: text("embedding_base_url").notNull().default(""),
@@ -104,7 +104,7 @@ export const workspaceMembers = sqliteTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     userId: text("user_id").notNull(),
-    role: text("role", { enum: WORKSPACE_ROLES }).notNull().default("editor"),
+    role: text("role", { enum: WORKSPACE_ROLES.values }).notNull().default("editor"),
     joinedAt: text("joined_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -122,7 +122,7 @@ export const workspaceInvitations = sqliteTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
-    role: text("role", { enum: WORKSPACE_ROLES }).notNull().default("editor"),
+    role: text("role", { enum: WORKSPACE_ROLES.values }).notNull().default("editor"),
     tokenHash: text("token_hash").notNull().unique(),
     tokenPrefix: text("token_prefix").notNull(),
     invitedByUserId: text("invited_by_user_id").notNull(),

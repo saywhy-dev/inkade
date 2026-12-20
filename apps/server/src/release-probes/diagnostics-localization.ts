@@ -11,6 +11,7 @@ import {
   ERROR_METADATA,
   ID_PREFIXES,
   INKADE_ERROR_CATEGORIES,
+  INKADE_ERROR_CODES,
   resolveScopeForWorkspaceRole,
   SYNC_MAX_PROTOCOL_VERSION,
   type AuditLogRecord,
@@ -30,22 +31,7 @@ import { mapMutationErrorToRejectedResult } from "../services/sync/sync-push-ali
 import type { Principal } from "../types.ts";
 import { observe } from "./helpers.ts";
 
-const EXPECTED_ERROR_CODES: readonly InkadeErrorCode[] = [
-  "UNAUTHORIZED",
-  "SESSION_EXPIRED",
-  "TOKEN_REVOKED",
-  "FORBIDDEN",
-  "NOT_FOUND",
-  "VALIDATION_ERROR",
-  "CONFLICT",
-  "VERSION_CONFLICT",
-  "INVALID_PARENT_CYCLE",
-  "SECTION_NOT_FOUND",
-  "HARD_DELETE_BLOCKED",
-  "RATE_LIMITED",
-  "PROTOCOL_VERSION_MISMATCH",
-  "INTERNAL_ERROR",
-];
+const EXPECTED_ERROR_CODES: readonly InkadeErrorCode[] = INKADE_ERROR_CODES.values;
 
 function makeOwner(): Principal {
   const userId = asUserId("usr_local_owner");
@@ -299,7 +285,7 @@ function verifyStructuredErrorCategoriesAligned(): boolean {
   if (actualCodes.length !== expectedCodes.length) return false;
   if (!actualCodes.every((code, idx) => code === expectedCodes[idx])) return false;
 
-  const allowedCategories = new Set<InkadeErrorCategory>(INKADE_ERROR_CATEGORIES);
+  const allowedCategories = new Set<InkadeErrorCategory>(INKADE_ERROR_CATEGORIES.values);
   if (allowedCategories.size !== 6) return false;
   const allCategorized = EXPECTED_ERROR_CODES.every((code) =>
     allowedCategories.has(ERROR_METADATA[code].category),

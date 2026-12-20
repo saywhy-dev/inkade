@@ -106,7 +106,7 @@ export function TaskSlotButtonsGrid({
   const { t } = useInkadeTranslation();
   return (
     <div className="grid grid-cols-2 gap-1">
-      {TASK_SCHEDULE_SLOTS.map((slot) => (
+      {TASK_SCHEDULE_SLOTS.values.map((slot) => (
         <Button
           className="justify-start"
           disabled={disabled}

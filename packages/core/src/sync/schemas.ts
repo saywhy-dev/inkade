@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { defineLiteralSubset } from "../domain-literals.ts";
 import { documentIdSchema, entityCommentIdSchema, spaceIdSchema } from "../ids.ts";
+import { HUMAN_AGENT_ACTOR_TYPES } from "../types/common.ts";
 import {
   SYNC_CHECKSUM_BUCKET_COUNT,
   SYNC_CVR_MAX_SERIALIZED_BYTES,
@@ -8,6 +10,7 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MIN_PROTOCOL_VERSION,
+  SYNC_PULL_MODES,
   type SyncMutationEnvelope,
 } from "../types/sync.ts";
 import { PROTOCOL_VERSION_MISMATCH, SYNC_REBOOTSTRAP_REASONS } from "./protocol.ts";
@@ -94,6 +97,11 @@ export const syncPushRequestSchema = z.object({
   mutations: z.array(syncMutationEnvelopeSchema).min(1).max(SYNC_MAX_PUSH_BATCH_SIZE).readonly(),
 });
 
+const SYNC_BOOTSTRAP_PULL_MODES = /*#__PURE__*/ defineLiteralSubset(SYNC_PULL_MODES, [
+  "bootstrap_hot",
+  "bootstrap_full",
+]);
+
 export const syncPushConflictDetailSchema = z.object({
   reason: z.string(),
   baseVersion: z.number().int().nonnegative(),
@@ -102,7 +110,7 @@ export const syncPushConflictDetailSchema = z.object({
   serverMarkdown: z.string(),
   localMarkdown: z.string(),
   serverUpdatedAt: z.string().optional(),
-  serverLastEditedByType: z.enum(["human", "agent"]).optional(),
+  serverLastEditedByType: z.enum(HUMAN_AGENT_ACTOR_TYPES.values).optional(),
 });
 
 export const syncDocumentMergeReviewMetaSchema = z.object({
@@ -114,7 +122,7 @@ export const syncDocumentMergeReviewMetaSchema = z.object({
   mergedByAgentOrMultiSection: z.boolean(),
   autoMergedSections: z.number().int().nonnegative(),
   orphanedCommentIds: z.array(entityCommentIdSchema),
-  serverLastEditedByType: z.enum(["human", "agent"]).optional(),
+  serverLastEditedByType: z.enum(HUMAN_AGENT_ACTOR_TYPES.values).optional(),
   mergedAt: z.string(),
 });
 
@@ -185,7 +193,7 @@ export const syncPullCvrRootsSchema = z
 export const syncPullCursorSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("bootstrap"),
-    mode: z.enum(["bootstrap_hot", "bootstrap_full"]),
+    mode: z.enum(SYNC_BOOTSTRAP_PULL_MODES.values),
     snapshotSeq: z.number().int().min(0),
     syncEpoch: z.string().min(1),
     offset: z.number().int().min(0),
@@ -293,7 +301,7 @@ export const syncPullResponseSchema = z.object({
   bootstrapStartSeq: z.number().int().nonnegative().optional(),
   scopeHash: z.string().trim().min(1).max(128),
   rebootstrapRequired: z.boolean().optional(),
-  rebootstrapReason: z.enum(SYNC_REBOOTSTRAP_REASONS).optional(),
+  rebootstrapReason: z.enum(SYNC_REBOOTSTRAP_REASONS.values).optional(),
   entries: z.array(syncPullEntityRecordSchema),
   hasMore: z.boolean(),
   nextCursor: z.string().nullable(),

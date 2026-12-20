@@ -5,7 +5,7 @@ import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 import { mcpResponseFormatSchema } from "../toolsets.ts";
 
-const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.map((k) => `'${k}'`).join("|");
+const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.values.map((k) => `'${k}'`).join("|");
 
 export const CORE_MCP_TOOL_DEFINITIONS = {
   whoami_scope: defineToolDefinition({

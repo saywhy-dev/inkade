@@ -12,28 +12,26 @@ import {
   type WorkspaceId,
 } from "../ids.ts";
 import type { ActorType } from "./common.ts";
+import { entityLinkReanchorStatusSchema } from "./entity-link.ts";
 import { openEntityTypeSchema, type OpenEntityType } from "../open-objects/types.ts";
 import type { ContentTrustTier } from "./trust.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const COMMENT_ANCHOR_KINDS = ["entity", "text_quote", "pdf_region"] as const;
-export type CommentAnchorKind = (typeof COMMENT_ANCHOR_KINDS)[number];
-export const commentAnchorKindSchema = z.enum(COMMENT_ANCHOR_KINDS);
+export const COMMENT_ANCHOR_KINDS = /*#__PURE__*/ defineLiteralSet(["entity", "text_quote", "pdf_region"]);
+export type CommentAnchorKind = (typeof COMMENT_ANCHOR_KINDS.values)[number];
+export const commentAnchorKindSchema = z.enum(COMMENT_ANCHOR_KINDS.values);
 
-export const COMMENT_STATUSES = ["open", "resolved"] as const;
-export type CommentStatus = (typeof COMMENT_STATUSES)[number];
-export const commentStatusSchema = z.enum(COMMENT_STATUSES);
+export const COMMENT_STATUSES = /*#__PURE__*/ defineLiteralSet(["open", "resolved"]);
+export type CommentStatus = (typeof COMMENT_STATUSES.values)[number];
+export const commentStatusSchema = z.enum(COMMENT_STATUSES.values);
 
-export const COMMENT_COLORS = ["amber", "rose", "emerald", "sky", "violet", "slate"] as const;
-export type CommentColor = (typeof COMMENT_COLORS)[number];
-export const commentColorSchema = z.enum(COMMENT_COLORS);
+export const COMMENT_COLORS = /*#__PURE__*/ defineLiteralSet(["amber", "rose", "emerald", "sky", "violet", "slate"]);
+export type CommentColor = (typeof COMMENT_COLORS.values)[number];
+export const commentColorSchema = z.enum(COMMENT_COLORS.values);
 
-export const COMMENT_ANCHOR_STATUSES = ["anchored", "reanchored", "orphaned"] as const;
-export type CommentAnchorStatus = (typeof COMMENT_ANCHOR_STATUSES)[number];
-export const commentAnchorStatusSchema = z.enum(COMMENT_ANCHOR_STATUSES);
-
-export const COMMENT_AUTHOR_TYPES = ["human", "agent", "collaborator"] as const;
-export type CommentAuthorType = (typeof COMMENT_AUTHOR_TYPES)[number];
-export const commentAuthorTypeSchema = z.enum(COMMENT_AUTHOR_TYPES);
+export const COMMENT_AUTHOR_TYPES = /*#__PURE__*/ defineLiteralSet(["human", "agent", "collaborator"]);
+export type CommentAuthorType = (typeof COMMENT_AUTHOR_TYPES.values)[number];
+export const commentAuthorTypeSchema = z.enum(COMMENT_AUTHOR_TYPES.values);
 
 export const commentPdfRectSchema = z.object({
   x: z.number().min(0).max(1),
@@ -46,7 +44,7 @@ export const commentAnchorSchema = z.object({
   quote: z.string().max(4000).optional(),
   prefixContext: z.string().max(1000).optional(),
   suffixContext: z.string().max(1000).optional(),
-  anchorStatus: commentAnchorStatusSchema.optional(),
+  anchorStatus: entityLinkReanchorStatusSchema.optional(),
   headingSlug: z.string().max(300).nullable().optional(),
   nodeId: outlineNodeIdSchema.nullable().optional(),
   page: z.number().int().min(1).max(10_000).optional(),

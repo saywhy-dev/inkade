@@ -5,11 +5,17 @@ import type {
   SpaceId,
   WorkspaceId,
 } from "../ids.ts";
-import { openEntityTypeSchema, type OpenEntityType } from "../open-objects/types.ts";
+import {
+  objectBlobRoleSchema,
+  openEntityTypeSchema,
+  type ObjectBlobRole,
+  type OpenEntityType,
+} from "../open-objects/types.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const ATTACHMENT_EXTRACTION_STATUSES = ["none", "pending", "ready", "failed"] as const;
-export type AttachmentExtractionStatus = (typeof ATTACHMENT_EXTRACTION_STATUSES)[number];
-export const attachmentExtractionStatusSchema = z.enum(ATTACHMENT_EXTRACTION_STATUSES);
+export const ATTACHMENT_EXTRACTION_STATUSES = /*#__PURE__*/ defineLiteralSet(["none", "pending", "ready", "failed"]);
+export type AttachmentExtractionStatus = (typeof ATTACHMENT_EXTRACTION_STATUSES.values)[number];
+export const attachmentExtractionStatusSchema = z.enum(ATTACHMENT_EXTRACTION_STATUSES.values);
 
 export interface AttachmentRecord {
   readonly id: AttachmentId;
@@ -36,18 +42,6 @@ export interface AttachmentRecord {
   readonly deletedAt?: string | null | undefined;
 }
 
-export const ENTITY_ATTACHMENT_ROLES = [
-  "primary",
-  "inline",
-  "cover",
-  "source",
-  "attachment",
-  "source_pdf",
-  "companion",
-] as const;
-export type EntityAttachmentRole = (typeof ENTITY_ATTACHMENT_ROLES)[number];
-export const entityAttachmentRoleSchema = z.enum(ENTITY_ATTACHMENT_ROLES);
-
 export interface EntityAttachmentRecord {
   readonly id: EntityAttachmentId;
   readonly workspaceId: WorkspaceId;
@@ -55,7 +49,7 @@ export interface EntityAttachmentRecord {
   readonly entityType: OpenEntityType;
   readonly entityId: string;
   readonly attachmentId: AttachmentId;
-  readonly role: EntityAttachmentRole;
+  readonly role: ObjectBlobRole;
   readonly createdAt: string;
   readonly deletedAt: string | null;
 }
@@ -63,7 +57,7 @@ export interface EntityAttachmentRecord {
 export const bindEntityAttachmentInputSchema = z.object({
   entityType: openEntityTypeSchema,
   entityId: z.string().trim().min(1).max(160),
-  role: entityAttachmentRoleSchema.default("inline"),
+  role: objectBlobRoleSchema.default("inline"),
 });
 export type BindEntityAttachmentInput = z.input<typeof bindEntityAttachmentInputSchema>;
 export type ParsedBindEntityAttachmentInput = z.infer<typeof bindEntityAttachmentInputSchema>;
@@ -71,6 +65,6 @@ export type ParsedBindEntityAttachmentInput = z.infer<typeof bindEntityAttachmen
 export const unbindEntityAttachmentInputSchema = z.object({
   entityType: openEntityTypeSchema,
   entityId: z.string().trim().min(1).max(160),
-  role: entityAttachmentRoleSchema.optional(),
+  role: objectBlobRoleSchema.optional(),
 });
 export type UnbindEntityAttachmentInput = z.infer<typeof unbindEntityAttachmentInputSchema>;

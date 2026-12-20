@@ -163,7 +163,7 @@ export function PriorityCellEditor({
               onOpenChange(false);
               onSelectPriority(opt.value);
             }}
-            options={TASK_PRIORITIES.map((p) => ({
+            options={TASK_PRIORITIES.values.map((p) => ({
               value: p,
               label:
                 p === "none" ? t("library.priorityNone") : t(getTaskPriorityLabelKey(p, true)),

@@ -19,8 +19,8 @@ afterAll(() => {
 
 describe("document-kind-ui-registry", () => {
   test("covers all core DocumentKinds and stays aligned with DOCUMENT_KIND_CAPABILITIES", () => {
-    expect(Object.keys(DOCUMENT_KIND_UI_REGISTRY).sort()).toEqual([...DOCUMENT_KINDS].sort());
-    for (const kind of DOCUMENT_KINDS) {
+    expect(Object.keys(DOCUMENT_KIND_UI_REGISTRY).sort()).toEqual([...DOCUMENT_KINDS.values].sort());
+    for (const kind of DOCUMENT_KINDS.values) {
       const entry = DOCUMENT_KIND_UI_REGISTRY[kind];
       expect(entry.kind).toBe(kind);
       expect(entry.iconKind).toBe(kind);
@@ -49,8 +49,8 @@ describe("document-kind-ui-registry", () => {
 
   test("resolves localized labels for all token permissions", () => {
     const labels = getPermissionLabels(t);
-    expect(Object.keys(labels).sort()).toEqual([...TOKEN_PERMISSIONS].sort());
-    for (const permission of TOKEN_PERMISSIONS) {
+    expect(Object.keys(labels).sort()).toEqual([...TOKEN_PERMISSIONS.values].sort());
+    for (const permission of TOKEN_PERMISSIONS.values) {
       expect(labels[permission]).toBe(getPermissionLabel(permission, t));
       expect(labels[permission].length).toBeGreaterThan(0);
     }

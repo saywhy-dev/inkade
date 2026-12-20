@@ -8,7 +8,6 @@ import type {
   DocumentId,
   DocumentAssetId,
   EntityAttachmentId,
-  EntityAttachmentRole,
   BlobDerivativeKind,
   BlobExtractionErrorCode,
   OpenEntityType,
@@ -129,7 +128,7 @@ export interface BindEntityAttachmentInput {
   readonly entityType: OpenEntityType;
   readonly entityId: string;
   readonly attachmentId: AttachmentId;
-  readonly role: EntityAttachmentRole;
+  readonly role: ObjectBlobRole;
 }
 
 export interface BindObjectBlobInput {

@@ -1,5 +1,6 @@
 import { matchGlob } from "../glob.ts";
 import { compileSafeRegex } from "../url-regex-pure.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 /**
  * Zod-free Clipper trigger matcher shared between full `@inkade/core` schemas and
@@ -7,8 +8,8 @@ import { compileSafeRegex } from "../url-regex-pure.ts";
  */
 export const MAX_CLIPPER_TRIGGER_URL_CHARS = 2048;
 
-export const CLIPPER_TRIGGER_TYPES = ["url-prefix", "glob", "regex", "schema-type"] as const;
-export type ClipperTriggerType = (typeof CLIPPER_TRIGGER_TYPES)[number];
+export const CLIPPER_TRIGGER_TYPES = /*#__PURE__*/ defineLiteralSet(["url-prefix", "glob", "regex", "schema-type"]);
+export type ClipperTriggerType = (typeof CLIPPER_TRIGGER_TYPES.values)[number];
 
 export interface ClipperTriggerInput {
   readonly type: ClipperTriggerType;

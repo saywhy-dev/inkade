@@ -1,4 +1,4 @@
-import type { ImportPreviewInput } from "@inkade/core";
+import { assertNever, type ImportPreviewInput } from "@inkade/core";
 import { collectPayloadEntries } from "./payload.ts";
 import { parseDocxBundle } from "./parsers/docx.ts";
 import { parseHtmlBundle } from "./parsers/html.ts";
@@ -32,9 +32,7 @@ export function parseImportBundle(
       return parseHtmlBundle(entries, defaultTags);
     case "docx":
       return parseDocxBundle(entries, defaultTags, input.filename?.trim() || "import");
-    default: {
-      const _exhaustive: never = input.format;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(input.format, "ImportFormat");
   }
 }

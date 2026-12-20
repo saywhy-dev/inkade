@@ -11,7 +11,7 @@ import {
 
 describe("Phase 52 — Trust tier classification & external data isolation", () => {
   test("deriveDocumentTrustTier deterministically classifies all 5 content trust tiers", () => {
-    expect(CONTENT_TRUST_TIERS).toEqual([
+    expect(CONTENT_TRUST_TIERS.values).toEqual([
       "owner_authored",
       "agent_authored",
       "external_clip",

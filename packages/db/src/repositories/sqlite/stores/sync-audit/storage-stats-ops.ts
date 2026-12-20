@@ -4,6 +4,7 @@ import {
   DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES,
   parseJsonWithSchema,
   stringArraySchema,
+  WORKFLOW_STATE_CATEGORIES,
   type ContentTrustTier,
   type DocumentKind,
   type EntityType,
@@ -319,12 +320,18 @@ export function createStorageStatsOps(ctx: SqliteRepoContext) {
     },
   ): Promise<number> {
     return syncToPromise(() => {
+      const openCategories = [
+        WORKFLOW_STATE_CATEGORIES.byKey.Triage,
+        WORKFLOW_STATE_CATEGORIES.byKey.Backlog,
+        WORKFLOW_STATE_CATEGORIES.byKey.Unstarted,
+        WORKFLOW_STATE_CATEGORIES.byKey.Started,
+      ] as const;
       const whereClauses: string[] = [
         "t.workspace_id = ?",
         "t.trashed_at IS NULL",
-        "ws.category IN ('triage', 'backlog', 'unstarted', 'started')",
+        `ws.category IN (${openCategories.map(() => "?").join(", ")})`,
       ];
-      const params: Array<string | number> = [workspaceId];
+      const params: Array<string | number> = [workspaceId, ...openCategories];
 
       const scopeOk = buildSqlEntityScopePushdown(
         whereClauses,

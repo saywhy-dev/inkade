@@ -1,8 +1,23 @@
 import type { Database } from "bun:sqlite";
-import { asSpaceId, type OpenEntityType, type SpaceId } from "@inkade/core";
+import {
+  asSpaceId,
+  CORE_ENTITY_TYPES,
+  type DocumentVisibility,
+  type OpenEntityType,
+  type SpaceId,
+} from "@inkade/core";
 import type { SyncChangeRecordInput } from "../stores/sync-audit/types.ts";
 import { recordSyncChangeSync } from "../sync-tracker.ts";
 import { chunkIdsForInArray, type SqliteRepoContext } from "./common.ts";
+
+const SPACE_MIGRATE_EXCLUDED_TYPES = [
+  CORE_ENTITY_TYPES.byKey.EntityTag,
+  CORE_ENTITY_TYPES.byKey.EntityComment,
+  CORE_ENTITY_TYPES.byKey.EntityLink,
+  CORE_ENTITY_TYPES.byKey.ObjectBlob,
+] as const;
+
+const SPACE_MIGRATE_EXCLUDED_PH = SPACE_MIGRATE_EXCLUDED_TYPES.map(() => "?").join(", ");
 
 interface ActiveRootVisibilityClause {
   readonly joinSql: string;
@@ -234,7 +249,7 @@ function collectRootOwnedChildSpaceMoveEntriesSync(
         scope_root_id: string;
         space_id: string | null;
         entity_subtype: string | null;
-        visibility: string | null;
+        visibility: DocumentVisibility | null;
       },
       Array<string>
     >(
@@ -246,10 +261,10 @@ function collectRootOwnedChildSpaceMoveEntriesSync(
          AND c.scope_root_type = ?
          AND c.scope_root_id IN (${ph})
          AND NOT (c.entity_type = ? AND c.entity_id IN (${ph}))
-         AND c.entity_type NOT IN ('entity_tag', 'entity_comment', 'entity_link', 'object_blob')
+         AND c.entity_type NOT IN (${SPACE_MIGRATE_EXCLUDED_PH})
          AND er.trashed_at IS NULL${vis.whereCond}`,
     )
-    .all(workspaceId, entityType, ...chunk, entityType, ...chunk);
+    .all(workspaceId, entityType, ...chunk, entityType, ...chunk, ...SPACE_MIGRATE_EXCLUDED_TYPES);
   return rows.map((r) => ({
     entityType: r.entity_type,
     entityId: r.entity_id,

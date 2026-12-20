@@ -47,7 +47,7 @@ export function IntegrationsSettings(): React.ReactElement {
         ref={(el) => registry?.registerSettingAnchor("integrations-mcp", el)}
       >
         <TokenPresetSection
-          hostKinds={CONNECT_HOST_KINDS}
+          hostKinds={CONNECT_HOST_KINDS.values}
           hostLabelMap={s.hostLabelMap}
           isAdmin={s.canAdminTokens}
           issuedSecret={s.issuedSecret}

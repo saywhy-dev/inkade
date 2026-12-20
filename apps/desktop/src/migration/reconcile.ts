@@ -31,8 +31,8 @@ const STRICT_CLASS_B_TYPES: ReadonlySet<SyncEntityType> = new Set([
   "task_reminder",
 ]);
 
-const CLASS_A_SET: ReadonlySet<string> = new Set<string>(SYNC_CLASS_A_ENTITY_TYPES);
-const BUILTIN_SYNC_SET: ReadonlySet<string> = new Set<string>(SYNC_ENTITY_TYPES);
+const CLASS_A_SET: ReadonlySet<string> = new Set<string>(SYNC_CLASS_A_ENTITY_TYPES.values);
+const BUILTIN_SYNC_SET: ReadonlySet<string> = new Set<string>(SYNC_ENTITY_TYPES.values);
 
 const SOURCE_ACTIVE_COUNTER: Readonly<Record<SyncEntityType, (bundle: PulledWorkspaceBundle) => number>> = {
   workspace: (bundle) => (bundle.workspace ? 1 : 0),

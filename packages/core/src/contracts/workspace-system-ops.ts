@@ -56,11 +56,11 @@ import type {
   TestEmbeddingResult,
   UpdateAiSettingsInput,
 } from "../ai.ts";
+import type { ObjectBlobRole } from "../open-objects/types.ts";
 import type {
   AttachmentRecord,
   BindEntityAttachmentInput,
   EntityAttachmentRecord,
-  EntityAttachmentRole,
   UnbindEntityAttachmentInput,
 } from "../types/attachment.ts";
 import type {
@@ -248,7 +248,7 @@ interface AttachmentUploadJsonBody {
   readonly sha256?: string | undefined;
   readonly entityType?: OpenEntityType | undefined;
   readonly entityId?: string | undefined;
-  readonly role?: EntityAttachmentRole | undefined;
+  readonly role?: ObjectBlobRole | undefined;
   readonly documentId?: DocumentId | null | undefined;
   readonly filename: string;
   readonly mimeType?: string | undefined;

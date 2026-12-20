@@ -16,10 +16,11 @@ import {
   entityLinkRelationKindSchema,
   type EntityLinkRelationKind,
 } from "./entity-link.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const WORKSPACE_GRAPH_EDGE_KINDS = ["explicit", "mirror", "semantic"] as const;
-export type WorkspaceGraphEdgeKind = (typeof WORKSPACE_GRAPH_EDGE_KINDS)[number];
-export const workspaceGraphEdgeKindSchema = z.enum(WORKSPACE_GRAPH_EDGE_KINDS);
+export const WORKSPACE_GRAPH_EDGE_KINDS = /*#__PURE__*/ defineLiteralSet(["explicit", "mirror", "semantic"]);
+export type WorkspaceGraphEdgeKind = (typeof WORKSPACE_GRAPH_EDGE_KINDS.values)[number];
+export const workspaceGraphEdgeKindSchema = z.enum(WORKSPACE_GRAPH_EDGE_KINDS.values);
 
 export interface WorkspaceGraphNode {
   readonly id: string;

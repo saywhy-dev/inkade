@@ -374,7 +374,7 @@ describe("M3 V2 Property-Based Tests", () => {
     await fc.assert(
       fc.asyncProperty(
         fc.subarray([...CVR_ROOT_ENTITY_TYPES], { minLength: 1, maxLength: CVR_ROOT_ENTITY_TYPES.length }),
-        fc.subarray([...SYNC_CLASS_A_ENTITY_TYPES], { minLength: 1, maxLength: SYNC_CLASS_A_ENTITY_TYPES.length }),
+        fc.subarray([...SYNC_CLASS_A_ENTITY_TYPES.values], { minLength: 1, maxLength: SYNC_CLASS_A_ENTITY_TYPES.values.length }),
         async (revokedRootTypes, revokedClassATypes) => {
           const replica = new MemoryReplicaStore("ns_cvr_17");
           const outbox = new MemoryOutboxStore("ns_cvr_17");
@@ -419,7 +419,7 @@ describe("M3 V2 Property-Based Tests", () => {
             makeStoredEntity("entity_tag", "etg_rev_17", 27, null, "document", docRev, { id: "etg_rev_17", entityType: "document", entityId: docRev }),
           ];
           // Ensure test fixture literally exercises all 18 Class A entity types.
-          expect(new Set(allClassAAllowed.map((e) => e.entityType)).size).toBe(SYNC_CLASS_A_ENTITY_TYPES.length);
+          expect(new Set(allClassAAllowed.map((e) => e.entityType)).size).toBe(SYNC_CLASS_A_ENTITY_TYPES.values.length);
 
           let scopeShrunk = false;
           let capturedCvrReq: SyncPullRequest | undefined;

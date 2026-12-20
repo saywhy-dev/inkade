@@ -27,6 +27,7 @@ import {
   type SelectionAnchor,
 } from "./types/index.ts";
 import { isPlainRecord } from "./utils/object.ts";
+import { defineLiteralSet } from "./domain-literals.ts";
 
 export {
   deriveQuietGovernanceSummary,
@@ -52,14 +53,14 @@ export const steerThreadBindingInputSchema = z.object({
 export type SteerThreadBindingInput = z.infer<typeof steerThreadBindingInputSchema>;
 export type SteerThreadBindingRequestInput = z.input<typeof steerThreadBindingInputSchema>;
 
-export const THREAD_CONFLICT_SCOPES = [
+export const THREAD_CONFLICT_SCOPES = /*#__PURE__*/ defineLiteralSet([
   "delegate_race",
   "node",
   "selection",
   "entity",
   "document",
-] as const;
-export type ThreadConflictScope = (typeof THREAD_CONFLICT_SCOPES)[number];
+]);
+export type ThreadConflictScope = (typeof THREAD_CONFLICT_SCOPES.values)[number];
 
 export interface ThreadConflictItem {
   readonly entityKey: string;

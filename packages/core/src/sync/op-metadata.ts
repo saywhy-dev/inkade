@@ -1,3 +1,4 @@
+import { defineLiteralSet } from "../domain-literals.ts";
 import { isCustomEntityType } from "../open-objects/custom-entity-type-pure.ts";
 import type { OpenEntityType } from "../open-objects/types.ts";
 import type { EntityType } from "../types/common.ts";
@@ -9,7 +10,24 @@ import type {
   SyncMutationOp,
 } from "../types/sync.ts";
 
-export type SyncOpName = SyncMutationOp["op"];
+export const SYNC_OP_NAMES = /*#__PURE__*/ defineLiteralSet([
+  "object.upsert",
+  "object.patch",
+  "object.lifecycle",
+  "relation.mutate",
+  "prose.patch",
+  "outline.batch",
+  "daily.append",
+]);
+export type SyncOpName = (typeof SYNC_OP_NAMES.values)[number];
+type _AssertSyncOpNamesExact = Exclude<SyncMutationOp["op"], SyncOpName> extends never
+  ? Exclude<SyncOpName, SyncMutationOp["op"]> extends never
+    ? true
+    : never
+  : never;
+const _assertSyncOpNamesExact: _AssertSyncOpNamesExact = true;
+void _assertSyncOpNamesExact;
+
 export type SyncOpTier = 1 | 2 | 3 | 4;
 export type SyncOpServerGroup =
   | "document"
@@ -97,7 +115,7 @@ export const SYNC_OP_METADATA: { readonly [K in SyncOpName]: SyncOpFamilyMetadat
   },
 };
 
-export const SYNC_OP_KINDS = Object.keys(SYNC_OP_METADATA) as readonly SyncOpName[];
+export const SYNC_OP_KINDS = SYNC_OP_NAMES.values;
 
 export function getSyncOpMetadata(op: SyncOpName): SyncOpFamilyMetadata {
   return SYNC_OP_METADATA[op];

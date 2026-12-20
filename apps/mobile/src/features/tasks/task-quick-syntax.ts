@@ -120,5 +120,5 @@ export function buildMobileTaskCreateInput(input: MobileTaskCreateInput): Create
 }
 
 export function isQuickSyntaxScheduleSlot(value: unknown): value is TaskScheduleSlot {
-  return typeof value === "string" && (TASK_SCHEDULE_SLOTS as readonly string[]).includes(value);
+  return typeof value === "string" && (TASK_SCHEDULE_SLOTS.values as readonly string[]).includes(value);
 }

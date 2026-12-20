@@ -210,8 +210,8 @@ export function StandaloneVoiceCaptureBar({
   };
 
   const cycleLanguage = () => {
-    const idx = AUDIO_LANGUAGE_HINTS.indexOf(recorder.languageHint);
-    recorder.setLanguageHint(AUDIO_LANGUAGE_HINTS[(idx + 1) % AUDIO_LANGUAGE_HINTS.length] ?? "auto");
+    const idx = AUDIO_LANGUAGE_HINTS.values.indexOf(recorder.languageHint);
+    recorder.setLanguageHint(AUDIO_LANGUAGE_HINTS.values[(idx + 1) % AUDIO_LANGUAGE_HINTS.values.length] ?? "auto");
   };
 
   const onRecoverClick = () => {

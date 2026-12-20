@@ -307,7 +307,7 @@ export function SchemaFieldRow({
               <SelectValue>{typeLabels[draft.type]}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              {PROPERTY_FIELD_TYPES.map((fieldType) => (
+              {PROPERTY_FIELD_TYPES.values.map((fieldType) => (
                 <SelectItem key={fieldType} value={fieldType}>
                   {typeLabels[fieldType]}
                 </SelectItem>

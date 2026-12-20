@@ -1,13 +1,14 @@
-export const INKADE_ERROR_CATEGORIES = [
+import { defineLiteralSet } from "./domain-literals.ts";
+export const INKADE_ERROR_CATEGORIES = /*#__PURE__*/ defineLiteralSet([
   "retryable",
   "permanent",
   "protocol",
   "auth",
   "conflict",
   "not_found",
-] as const;
+]);
 
-export type InkadeErrorCategory = (typeof INKADE_ERROR_CATEGORIES)[number];
+export type InkadeErrorCategory = (typeof INKADE_ERROR_CATEGORIES.values)[number];
 
 export interface InkadeErrorMetadata {
   readonly category: InkadeErrorCategory;
@@ -20,21 +21,24 @@ export interface InkadeErrorMetadata {
   readonly outcomeMayBeUnknown: boolean;
 }
 
-export type InkadeErrorCode =
-  | "UNAUTHORIZED"
-  | "SESSION_EXPIRED"
-  | "TOKEN_REVOKED"
-  | "FORBIDDEN"
-  | "NOT_FOUND"
-  | "VALIDATION_ERROR"
-  | "CONFLICT"
-  | "VERSION_CONFLICT"
-  | "INVALID_PARENT_CYCLE"
-  | "SECTION_NOT_FOUND"
-  | "HARD_DELETE_BLOCKED"
-  | "RATE_LIMITED"
-  | "PROTOCOL_VERSION_MISMATCH"
-  | "INTERNAL_ERROR";
+export const INKADE_ERROR_CODES = /*#__PURE__*/ defineLiteralSet([
+  "UNAUTHORIZED",
+  "SESSION_EXPIRED",
+  "TOKEN_REVOKED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "VALIDATION_ERROR",
+  "CONFLICT",
+  "VERSION_CONFLICT",
+  "INVALID_PARENT_CYCLE",
+  "SECTION_NOT_FOUND",
+  "HARD_DELETE_BLOCKED",
+  "RATE_LIMITED",
+  "PROTOCOL_VERSION_MISMATCH",
+  "INTERNAL_ERROR",
+]);
+
+export type InkadeErrorCode = (typeof INKADE_ERROR_CODES.values)[number];
 
 /**
  * Single source of truth for HTTP status, failure category, retryability, Sync V3 permanence,
@@ -143,7 +147,7 @@ export const ERROR_METADATA = {
 
 export const ERROR_HTTP_STATUS: Readonly<Record<InkadeErrorCode, number>> = Object.freeze(
   Object.fromEntries(
-    (Object.keys(ERROR_METADATA) as InkadeErrorCode[]).map((code) => [
+    INKADE_ERROR_CODES.values.map((code) => [
       code,
       ERROR_METADATA[code].httpStatus,
     ]),
@@ -229,17 +233,20 @@ export function isHiddenResourceNotFoundError(err: unknown): boolean {
   );
 }
 
-export type ExpectedErrorReasonCode =
-  | "storage_unavailable"
-  | "storage_quota"
-  | "abort_cancelled"
-  | "not_found"
-  | "parse_invalid"
-  | "unsupported_platform"
-  | "stream_closed"
-  | "network_offline"
-  | "cleanup_best_effort"
-  | "optimistic_secondary";
+export const EXPECTED_ERROR_REASON_CODES = /*#__PURE__*/ defineLiteralSet([
+  "storage_unavailable",
+  "storage_quota",
+  "abort_cancelled",
+  "not_found",
+  "parse_invalid",
+  "unsupported_platform",
+  "stream_closed",
+  "network_offline",
+  "cleanup_best_effort",
+  "optimistic_secondary",
+]);
+
+export type ExpectedErrorReasonCode = (typeof EXPECTED_ERROR_REASON_CODES.values)[number];
 
 /**
  * Explicitly acknowledges an expected, non-fatal error at a catch boundary using a

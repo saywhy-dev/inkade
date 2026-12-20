@@ -1,9 +1,11 @@
 import type { Database } from "bun:sqlite";
 import {
   asSpaceId,
+  DOCUMENT_VISIBILITIES,
   getEntitySyncMetadata,
-  type OpenEntityType,
   type ContentTrustTier,
+  type DocumentVisibility,
+  type OpenEntityType,
   type SpaceId,
   type SyncEntityType,
 } from "@inkade/core";
@@ -22,7 +24,7 @@ export interface EntitySyncMetaSnapshot {
   readonly exists: boolean;
   readonly spaceId: string | null;
   readonly entitySubtype: string | null;
-  readonly visibility: string | null;
+  readonly visibility: DocumentVisibility | null;
   readonly trustTier: ContentTrustTier | null;
 }
 
@@ -31,7 +33,7 @@ export interface SyncRestoreScopeRoot {
   readonly entityId: string;
   readonly spaceId: SpaceId | null;
   readonly entitySubtype?: string | null | undefined;
-  readonly visibility?: string | null | undefined;
+  readonly visibility?: DocumentVisibility | null | undefined;
 }
 
 export function lookupPreviousSyncSnapshotStmt(sqlite: Database) {
@@ -60,7 +62,7 @@ export function lookupEntityMetaForSync(
   switch (entityType) {
     case "document": {
       const row = sqlite
-        .query<{ space_id: string; kind: string; visibility: string; trust_tier: string }, [string, string]>(
+        .query<{ space_id: string; kind: string; visibility: DocumentVisibility; trust_tier: string }, [string, string]>(
           `SELECT space_id, kind, visibility, trust_tier FROM documents WHERE workspace_id = ? AND id = ?`,
         )
         .get(workspaceId, entityId);
@@ -100,7 +102,7 @@ export function lookupEntityMetaForSync(
     }
     case "outline_node": {
       const row = sqlite
-        .query<{ space_id: string; kind: string; visibility: string; trust_tier: string }, [string, string]>(
+        .query<{ space_id: string; kind: string; visibility: DocumentVisibility; trust_tier: string }, [string, string]>(
           `SELECT d.space_id, d.kind, d.visibility, d.trust_tier
            FROM outline_nodes n
            INNER JOIN documents d ON d.id = n.document_id
@@ -114,7 +116,7 @@ export function lookupEntityMetaForSync(
     default: {
       if (entityType.startsWith("custom:")) {
         const row = sqlite
-          .query<{ space_id: string | null; visibility: string; trust_tier: string }, [string, string]>(
+          .query<{ space_id: string | null; visibility: DocumentVisibility; trust_tier: string }, [string, string]>(
             `SELECT space_id, visibility, trust_tier FROM objects WHERE workspace_id = ? AND id = ?`,
           )
           .get(workspaceId, entityId);
@@ -164,7 +166,7 @@ function makeChildEntry(
   overrides?: {
     readonly spaceId?: SpaceId | null | undefined;
     readonly entitySubtype?: string | null | undefined;
-    readonly visibility?: string | null | undefined;
+    readonly visibility?: DocumentVisibility | null | undefined;
   },
 ): SyncChangeRecordInput {
   return {
@@ -208,7 +210,7 @@ const CHILD_COLLECTORS: Partial<Record<SyncEntityType, ChildCollector>> = {
       .map((r) => makeChildEntry(root, "project_milestone", r.id, ts)),
   document: (sqlite, workspaceId, root, ts) =>
     sqlite
-      .query<{ id: string; space_id: string; kind: string; visibility: string }, [string, string]>(
+      .query<{ id: string; space_id: string; kind: string; visibility: DocumentVisibility }, [string, string]>(
         `SELECT id, space_id, kind, visibility FROM documents
          WHERE workspace_id = ? AND space_id = ? AND trashed_at IS NULL AND visibility != 'system_hidden'`,
       )
@@ -342,7 +344,7 @@ export function collectRestoredChildEntriesSync(
   scopeRoot: SyncRestoreScopeRoot,
   ts: string,
 ): SyncChangeRecordInput[] {
-  if (scopeRoot.visibility === "system_hidden") {
+  if (scopeRoot.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
     return [];
   }
   const childScopes = getEntitySyncMetadata(scopeRoot.entityType)?.restoreChildScopes ?? [];

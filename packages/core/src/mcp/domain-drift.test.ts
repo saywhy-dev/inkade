@@ -234,6 +234,8 @@ describe("MCP V2.5 Domain-to-MCP Drift & Anti-Bloat Guards", () => {
     expect(MCP_TOOLSET_PROFILES.daily).toEqual(["core", "docs", "outline", "tasks", "comments"]);
     expect(MCP_TOOLSET_PROFILES.execution).toEqual(["core", "tasks", "projects", "comments", "entities", "ade"]);
     expect(parseMcpToolsets("knowledge")).toEqual(["core", "docs", "comments", "entities"]);
+    expect(parseMcpToolsets(" , , ")).toEqual(MCP_TOOLSETS);
+    expect(parseMcpToolsets("core, , docs")).toEqual(["core", "docs"]);
 
     expect(filterToolSpecsByScope({ permission: "write", allowedEntityTypes: [] }, INKADE_TOOL_DEFINITIONS)).toEqual([]);
     const taskOnly = selectVisibleMcpTools({ permission: "write", allowedEntityTypes: ["task"] }, MCP_TOOLSETS, INKADE_TOOL_DEFINITIONS);

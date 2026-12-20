@@ -91,7 +91,7 @@ export function seedBuiltInObjectTypesSync(
   workspaceId: string,
   nowIso: string,
 ): number {
-  const values = CORE_ENTITY_TYPES.map((entityType) => {
+  const values = CORE_ENTITY_TYPES.values.map((entityType) => {
     const name = displayNameFor(entityType);
     return {
       workspaceId,
@@ -118,11 +118,11 @@ export function seedBuiltInObjectTypesSync(
       and(
         eq(objectTypes.workspaceId, workspaceId),
         eq(objectTypes.builtIn, true),
-        inArray(objectTypes.typeId, [...CORE_ENTITY_TYPES]),
+        inArray(objectTypes.typeId, [...CORE_ENTITY_TYPES.values]),
       ),
     )
     .get();
-  if ((Number(existing?.count ?? 0)) >= CORE_ENTITY_TYPES.length) return 0;
+  if ((Number(existing?.count ?? 0)) >= CORE_ENTITY_TYPES.values.length) return 0;
   db.insert(objectTypes).values(values).onConflictDoNothing().run();
   return values.length;
 }

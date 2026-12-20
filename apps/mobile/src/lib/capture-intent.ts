@@ -1,7 +1,7 @@
 import { isEnumValue, MOBILE_CAPTURE_TARGETS, type MobileCaptureTarget } from "@inkade/core";
 import { isStrictHttpUrl } from "./url.ts";
 
-export const CAPTURE_TARGETS = MOBILE_CAPTURE_TARGETS;
+export const CAPTURE_TARGETS = MOBILE_CAPTURE_TARGETS.values;
 export type CaptureTarget = MobileCaptureTarget;
 
 export function isCaptureTarget(value: unknown): value is CaptureTarget {

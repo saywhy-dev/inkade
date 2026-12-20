@@ -53,7 +53,7 @@ export interface CreateSpaceDialogProps {
 interface SpaceFormValues {
   name: string;
   parentId: string | null;
-  defaultKind: (typeof DOCUMENT_KINDS)[number];
+  defaultKind: (typeof DOCUMENT_KINDS.values)[number];
   icon: string;
   color: string;
 }
@@ -169,7 +169,7 @@ export function CreateSpaceDialog({
       z.object({
         name: z.string().trim().min(1, t("validation.required")),
         parentId: z.string().nullable(),
-        defaultKind: z.enum(DOCUMENT_KINDS),
+        defaultKind: z.enum(DOCUMENT_KINDS.values),
         icon: z.string(),
         color: z.string(),
       }),

@@ -24,6 +24,7 @@ import {
   type TypesetPreset,
 } from "./preferences.ts";
 import {
+  HUMAN_AGENT_ACTOR_TYPES,
   adeKindSchema,
   adeThreadStatusSchema,
   commentAnchorKindSchema,
@@ -34,6 +35,7 @@ import {
   highlightColorSchema,
   outlineBatchOperationSchema,
 } from "./types/index.ts";
+import { defineLiteralSet } from "./domain-literals.ts";
 
 /**
  * Bridge v2 protocol version negotiated through the `hello` / `ready` handshake. Both the native
@@ -46,14 +48,14 @@ export const MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH = 5 * 1024 * 1024;
 
 export const mobileBridgeSessionTokenSchema = z.string().min(16).max(256);
 
-export const MOBILE_BRIDGE_AUTH_MISMATCH_REASONS = [
+export const MOBILE_BRIDGE_AUTH_MISMATCH_REASONS = /*#__PURE__*/ defineLiteralSet([
   "missing_session_token",
   "token_mismatch",
-] as const;
+]);
 export type MobileBridgeAuthMismatchReason =
-  (typeof MOBILE_BRIDGE_AUTH_MISMATCH_REASONS)[number];
+  (typeof MOBILE_BRIDGE_AUTH_MISMATCH_REASONS.values)[number];
 export const mobileBridgeAuthMismatchReasonSchema = z.enum(
-  MOBILE_BRIDGE_AUTH_MISMATCH_REASONS,
+  MOBILE_BRIDGE_AUTH_MISMATCH_REASONS.values,
 );
 
 const mobileBridgeHandshakeFields = {
@@ -93,19 +95,19 @@ export const MOBILE_MOTION_PROFILES = MOTION_PROFILES;
 export type MobileMotionProfile = MotionProfile;
 export const mobileMotionProfileSchema = motionProfileSchema;
 
-export const MOBILE_CANVAS_MODES = ["read", "edit"] as const;
-export type MobileCanvasMode = (typeof MOBILE_CANVAS_MODES)[number];
-export const mobileCanvasModeSchema = z.enum(MOBILE_CANVAS_MODES);
+export const MOBILE_CANVAS_MODES = /*#__PURE__*/ defineLiteralSet(["read", "edit"]);
+export type MobileCanvasMode = (typeof MOBILE_CANVAS_MODES.values)[number];
+export const mobileCanvasModeSchema = z.enum(MOBILE_CANVAS_MODES.values);
 
-export const MOBILE_SELECTION_INTENTS = [
+export const MOBILE_SELECTION_INTENTS = /*#__PURE__*/ defineLiteralSet([
   "highlight",
   "annotate",
   "quote",
   "create_task",
   "ask_agent",
-] as const;
-export type MobileSelectionIntent = (typeof MOBILE_SELECTION_INTENTS)[number];
-export const mobileSelectionIntentSchema = z.enum(MOBILE_SELECTION_INTENTS);
+]);
+export type MobileSelectionIntent = (typeof MOBILE_SELECTION_INTENTS.values)[number];
+export const mobileSelectionIntentSchema = z.enum(MOBILE_SELECTION_INTENTS.values);
 
 export const MOBILE_EDITOR_COMMANDS = [
   "bold", "italic", "strike", "code", "heading1", "heading2", "heading3",
@@ -161,7 +163,7 @@ export const mobileCanvasOutlineNodeSummarySchema = z.object({
   noteMarkdown: z.string().optional(),
   checked: z.boolean().nullable(),
   collapsed: z.boolean().default(false),
-  authorType: z.enum(["human", "agent"]).optional(),
+  authorType: z.enum(HUMAN_AGENT_ACTOR_TYPES.values).optional(),
   sourceBindingId: z.string().min(1).nullable().optional(),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
@@ -199,15 +201,15 @@ export const mobileCanvasTocHeadingSchema = z.object({
 });
 export type MobileCanvasTocHeading = z.infer<typeof mobileCanvasTocHeadingSchema>;
 
-export const MOBILE_CANVAS_TRIGGER_KINDS = [
+export const MOBILE_CANVAS_TRIGGER_KINDS = /*#__PURE__*/ defineLiteralSet([
   "slash",
   "wikilink",
   "blockref",
   "mention",
   "tag",
-] as const;
-export type MobileCanvasTriggerKind = (typeof MOBILE_CANVAS_TRIGGER_KINDS)[number];
-export const mobileCanvasTriggerKindSchema = z.enum(MOBILE_CANVAS_TRIGGER_KINDS);
+]);
+export type MobileCanvasTriggerKind = (typeof MOBILE_CANVAS_TRIGGER_KINDS.values)[number];
+export const mobileCanvasTriggerKindSchema = z.enum(MOBILE_CANVAS_TRIGGER_KINDS.values);
 
 export const mobileCanvasTriggerSchema = z.object({
   kind: mobileCanvasTriggerKindSchema,
@@ -232,8 +234,8 @@ export const mobileScrollAnchorSchema = z.object({
 });
 export type MobileScrollAnchor = z.infer<typeof mobileScrollAnchorSchema>;
 
-export const MOBILE_PDF_STUDY_VIEWS = ["pdf", "outline"] as const;
-export const mobilePdfStudyViewSchema = z.enum(MOBILE_PDF_STUDY_VIEWS);
+export const MOBILE_PDF_STUDY_VIEWS = /*#__PURE__*/ defineLiteralSet(["pdf", "outline"]);
+export const mobilePdfStudyViewSchema = z.enum(MOBILE_PDF_STUDY_VIEWS.values);
 export type MobilePdfStudyView = z.infer<typeof mobilePdfStudyViewSchema>;
 
 export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [

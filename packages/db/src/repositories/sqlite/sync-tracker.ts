@@ -3,9 +3,11 @@ import {
   asWorkspaceId,
   computeSyncEntityChecksum,
   createClientDeterministicId,
+  DOCUMENT_VISIBILITIES,
   getEntitySyncMetadata,
   ID_PREFIXES,
   isTrustTierScopedEntityType,
+  type DocumentVisibility,
   type OpenEntityType,
   type SpaceId,
 } from "@inkade/core";
@@ -26,7 +28,7 @@ import {
 export interface SyncDocMeta {
   readonly spaceId: string;
   readonly kind: string;
-  readonly visibility: string;
+  readonly visibility: DocumentVisibility;
   readonly trashedAt: string | null;
 }
 
@@ -108,7 +110,7 @@ export function lookupDocumentMetaForSync(
 ): SyncDocMeta | null {
   const row = sqlite
     .query<
-      { space_id: string; kind: string; visibility: string; trashed_at: string | null },
+      { space_id: string; kind: string; visibility: DocumentVisibility; trashed_at: string | null },
       [string, string]
     >(
       `SELECT space_id, kind, visibility, trashed_at
@@ -354,7 +356,7 @@ export function recordSyncChangeSync(
   const stmts = prepareSyncMutationStmts(sqlite);
 
   for (const entry of inputs) {
-    if (entry.visibility === "system_hidden" && entry.op === "put") continue;
+    if (entry.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden && entry.op === "put") continue;
     seq += 1;
     if (!options?.skipSchemaVersionBump && entry.entityType === "object_type") {
       schemaVersionDelta += 1;

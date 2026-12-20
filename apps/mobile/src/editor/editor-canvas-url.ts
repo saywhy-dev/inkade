@@ -420,6 +420,8 @@ export function dispatchMobileCanvasToHostMessage(
         ...(message.query ? { query: message.query } : {}),
       });
       break;
+    default:
+      break;
   }
 
   return message;

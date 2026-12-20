@@ -14,7 +14,7 @@ import {
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 
-const PROJECT_STATUSES_LABEL = PROJECT_STATUSES.map((s) => `'${s}'`).join("|");
+const PROJECT_STATUSES_LABEL = PROJECT_STATUSES.values.map((s) => `'${s}'`).join("|");
 
 /**
  * Strict handler-boundary schema for `manage_project` enforcing action and milestone constraints

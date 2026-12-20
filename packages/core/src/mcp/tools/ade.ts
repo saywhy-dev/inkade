@@ -16,7 +16,7 @@ import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 import { mcpResponseFormatSchema } from "../toolsets.ts";
 
-const URGENCY_LABEL = HUMAN_DECISION_URGENCIES.map((u) => `'${u}'`).join("|");
+const URGENCY_LABEL = HUMAN_DECISION_URGENCIES.values.map((u) => `'${u}'`).join("|");
 
 const targetEntityIdDescription = (role: string): string =>
   `${role} (${ID_PREFIXES.document}_*, ${ID_PREFIXES.task}_*, ${ID_PREFIXES.project}_*, ${ID_PREFIXES.outlineNode}_*).`;

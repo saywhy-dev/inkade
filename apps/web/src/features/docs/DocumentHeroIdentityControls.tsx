@@ -189,7 +189,7 @@ function DocumentStatusPickerControl({
       {!isReadOnly && onSelectStatus ? (
         <PopoverPopup align="start" className="w-44 p-1.5" collisionPadding={12} sideOffset={4}>
           <div className="flex flex-col gap-0.5">
-            {DOCUMENT_STATUSES.map((status) => {
+            {DOCUMENT_STATUSES.values.map((status) => {
               const cfg = DOCUMENT_STATUS_CONFIG[status];
               const active = currentStatus === status;
               return (

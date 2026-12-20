@@ -10,7 +10,11 @@ import {
   type UserId,
 } from "../ids.ts";
 import { isValidOrderKey } from "../ordering.ts";
-import { entityRefSchema, type EntityRef } from "./common.ts";
+import {
+  HUMAN_AGENT_ACTOR_TYPES,
+  entityRefSchema,
+  type EntityRef,
+} from "./common.ts";
 
 /**
  * Upper bound for a single outline node's inline Markdown. Outline nodes are rendered inline
@@ -122,7 +126,7 @@ export const createOutlineNodeInputSchema = z.object({
   noteMarkdown: z.string().max(OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH).optional(),
   checked: z.boolean().nullable().default(null),
   collapsed: z.boolean().default(false),
-  authorType: z.enum(["human", "agent"]).default("human"),
+  authorType: z.enum(HUMAN_AGENT_ACTOR_TYPES.values).default("human"),
   authorId: z.string().min(1).nullable().optional(),
   sourceBindingId: threadBindingIdSchema.nullable().optional(),
   mirrorOfNodeId: outlineNodeIdSchema.nullable().optional(),
@@ -167,7 +171,7 @@ export const outlineBatchCreateOpSchema = createOutlineNodeInputSchema
     parentNodeId: batchOutlineNodeRefSchema.nullable().default(null),
     afterNodeId: batchOutlineNodeRefSchema.nullable().optional(),
     beforeNodeId: batchOutlineNodeRefSchema.nullable().optional(),
-    authorType: z.enum(["human", "agent"]).optional(),
+    authorType: z.enum(HUMAN_AGENT_ACTOR_TYPES.values).optional(),
     mirrorOfNodeId: batchOutlineNodeRefSchema.nullable().optional(),
   });
 

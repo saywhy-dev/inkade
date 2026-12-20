@@ -1,3 +1,4 @@
+import { assertNever } from "./domain-literals.ts";
 import type { DocumentId, SpaceId } from "./ids.ts";
 import { normalizeTagKey } from "./normalizers-pure.ts";
 import type { OpenEntityType, SortDirection } from "./types/common.ts";
@@ -253,10 +254,8 @@ function matchesCondition(actual: unknown, rawCond: unknown): boolean {
         return compareNumericOrText(actual, value, op);
       case "in":
         return Array.isArray(value) && value.some((item) => matchesEquality(actual, item));
-      default: {
-        const _exhaustive: never = op;
-        return _exhaustive;
-      }
+      default:
+        return assertNever(op, "QueryFilterOperator");
     }
   }
 

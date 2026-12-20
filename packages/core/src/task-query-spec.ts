@@ -4,7 +4,8 @@ import {
   type CanonicalFilterRule,
 } from "./filter-rules.ts";
 import { classifyTaskBucket, isTaskCompleted } from "./tasks.ts";
-import { TASK_FILTER_DATE_BUCKETS, type TaskFilterDateBucket } from "./task-schemas.ts";
+import { TASK_FILTER_DATE_BUCKETS } from "./task-schemas.ts";
+import type { WorkflowStateCategory } from "./types/workflow.ts";
 
 /** Task dimensions that can be normalized into SQL/replica predicates before pagination. */
 export const TASK_FILTER_RULE_DIMENSIONS = [
@@ -20,17 +21,13 @@ export const TASK_FILTER_RULE_DIMENSIONS = [
 ] as const;
 export type TaskFilterRuleDimension = (typeof TASK_FILTER_RULE_DIMENSIONS)[number];
 
-export const TASK_DATE_BUCKETS = TASK_FILTER_DATE_BUCKETS;
-export type TaskDateBucket = TaskFilterDateBucket;
-
 const TASK_FILTER_DIMENSION_SET = new Set<string>(TASK_FILTER_RULE_DIMENSIONS);
-const TASK_DATE_BUCKET_SET = new Set<string>(TASK_DATE_BUCKETS);
 
 export interface TaskQuerySpecInput {
   readonly spaceId?: string | null | undefined;
   readonly projectId?: string | null | undefined;
   readonly statusId?: string | null | undefined;
-  readonly statusCategory?: string | null | undefined;
+  readonly statusCategory?: WorkflowStateCategory | null | undefined;
   readonly priority?: string | null | undefined;
   readonly assigneeId?: string | null | undefined;
   readonly tag?: string | null | undefined;
@@ -55,7 +52,7 @@ export interface TaskQuerySpec {
   readonly includeCompleted: boolean;
   readonly includeTrashed: boolean;
   readonly today: string | null;
-  readonly statusCategory: string | null;
+  readonly statusCategory: WorkflowStateCategory | null;
   readonly milestoneId: string | null;
   readonly parentTaskId: string | null;
   readonly delegatedBindingId: string | null;
@@ -66,7 +63,7 @@ export interface TaskQuerySpec {
 
 export interface TaskQueryMatchContext {
   readonly tags?: readonly string[] | undefined;
-  readonly statusCategory?: string | null | undefined;
+  readonly statusCategory?: WorkflowStateCategory | null | undefined;
   readonly projectName?: string | null | undefined;
   readonly hasAdeBinding?: boolean | undefined;
   readonly today?: string | null | undefined;
@@ -85,7 +82,9 @@ function pushScalarRule(
   if (trimmed) rules.push({ dimId, operator: "is", values: [trimmed] });
 }
 
-function resolveStatusCategoryRule(statusCategory: string | null | undefined): CanonicalFilterRule | null {
+function resolveStatusCategoryRule(
+  statusCategory: WorkflowStateCategory | null | undefined,
+): CanonicalFilterRule | null {
   if (statusCategory === "completed" || statusCategory === "canceled") {
     return { dimId: "status", operator: "is", values: ["completed"] };
   }
@@ -121,7 +120,7 @@ export function buildTaskQuerySpec(input: TaskQuerySpecInput): TaskQuerySpec {
     includeCompleted: input.includeCompleted === true,
     includeTrashed: input.includeTrashed === true,
     today: typeof input.today === "string" && input.today.length > 0 ? input.today : null,
-    statusCategory: nonEmpty(input.statusCategory),
+    statusCategory: input.statusCategory ?? null,
     milestoneId: nonEmpty(input.milestoneId),
     parentTaskId: nonEmpty(input.parentTaskId),
     delegatedBindingId: nonEmpty(input.delegatedBindingId),
@@ -241,7 +240,7 @@ function valueMatches(
 ): boolean {
   if (rule.dimId === "tag") return actualValues.some((tag) => tagValueMatches(tag, value));
   if (rule.dimId === "date") {
-    if (TASK_DATE_BUCKET_SET.has(value)) {
+    if (TASK_FILTER_DATE_BUCKETS.is(value)) {
       return dateContext.hasToday && actualValues[0] === value;
     }
     return dateContext.effectiveDate === value;
@@ -333,7 +332,7 @@ export function matchesTaskQuerySpec(
     if (
       rule.dimId === "date" &&
       !resolvedToday &&
-      rule.values.every((value) => TASK_DATE_BUCKET_SET.has(value))
+      rule.values.every((value) => TASK_FILTER_DATE_BUCKETS.is(value))
     ) {
       continue;
     }

@@ -1,8 +1,12 @@
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
   matchesEntityTypePattern,
   normalizeTagKey,
+  TRUST_TIER_ENTITY_TYPES,
   type ContentTrustTier,
+  type DocumentVisibility,
   type EntityTypePattern,
   type OpenEntityType,
   type SpaceId,
@@ -14,7 +18,7 @@ export interface ScopedDocumentMetaRow {
   readonly id: string;
   readonly spaceId: string;
   readonly kind: string;
-  readonly visibility: string;
+  readonly visibility: DocumentVisibility;
   readonly trashedAt: string | null;
   readonly trustTier?: ContentTrustTier | null | undefined;
 }
@@ -27,12 +31,45 @@ export interface ScopedEntityRootMeta {
   readonly spaceId: string;
 }
 
-const GLOBAL_UNSPACED_TYPES_SQL =
-  "('workspace', 'object_type', 'document_template', 'workspace_tag', 'user_preferences', 'calendar_event', 'context_pack')";
+const GLOBAL_UNSPACED_TYPES = [
+  CORE_ENTITY_TYPES.byKey.Workspace,
+  CORE_ENTITY_TYPES.byKey.ObjectType,
+  CORE_ENTITY_TYPES.byKey.DocumentTemplate,
+  CORE_ENTITY_TYPES.byKey.WorkspaceTag,
+  CORE_ENTITY_TYPES.byKey.UserPreferences,
+  CORE_ENTITY_TYPES.byKey.CalendarEvent,
+  CORE_ENTITY_TYPES.byKey.ContextPack,
+] as const;
+const GLOBAL_UNSPACED_TYPES_PH = GLOBAL_UNSPACED_TYPES.map(() => "?").join(", ");
 
-const TRUST_TIER_ENTITY_TYPES_SQL = "('document', 'outline_node', 'task', 'entity_comment')";
+const TRUST_TIER_ENTITY_TYPE_LIST = [...TRUST_TIER_ENTITY_TYPES];
+const TRUST_TIER_ENTITY_TYPES_PH = TRUST_TIER_ENTITY_TYPE_LIST.map(() => "?").join(", ");
 
-const TAG_GATED_ROOT_TYPES_SQL = "('document', 'outline_node', 'project', 'task')";
+const TAG_GATED_ROOT_TYPES = [
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.OutlineNode,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.Task,
+] as const;
+const TAG_GATED_ROOT_TYPES_PH = TAG_GATED_ROOT_TYPES.map(() => "?").join(", ");
+
+const TAG_GATED_ENTITY_TYPES = [
+  ...TAG_GATED_ROOT_TYPES,
+  CORE_ENTITY_TYPES.byKey.EntityTag,
+] as const;
+const TAG_GATED_ENTITY_TYPES_PH = TAG_GATED_ENTITY_TYPES.map(() => "?").join(", ");
+
+const OPTIONAL_SPACE_SCOPED_TYPES = [
+  CORE_ENTITY_TYPES.byKey.WorkflowState,
+  CORE_ENTITY_TYPES.byKey.EntityPropertySchema,
+] as const;
+const OPTIONAL_SPACE_SCOPED_TYPES_PH = OPTIONAL_SPACE_SCOPED_TYPES.map(() => "?").join(", ");
+
+const SPACE_OR_PROJECT_TYPES = [
+  CORE_ENTITY_TYPES.byKey.Space,
+  CORE_ENTITY_TYPES.byKey.Project,
+] as const;
+const SPACE_OR_PROJECT_TYPES_PH = SPACE_OR_PROJECT_TYPES.map(() => "?").join(", ");
 
 export function isEntitySpaceAllowed(
   spaceId: string | null,
@@ -74,8 +111,7 @@ export function isTrustTierAllowed(
   const allowlist = scope.allowedTrustTiers;
   if (allowlist === undefined) return true;
   const trustScoped =
-    entityType.startsWith("custom:") ||
-    ["document", "outline_node", "task", "entity_comment"].includes(entityType);
+    entityType.startsWith("custom:") || TRUST_TIER_ENTITY_TYPES.has(entityType);
   if (!trustScoped) return true;
   if (allowlist.length === 0) return false;
   return trustTier !== null && trustTier !== undefined && allowlist.includes(trustTier);
@@ -98,7 +134,7 @@ export function isDocAllowedByScope(
   tags: readonly string[],
   scope: SyncScopeFilter,
 ): boolean {
-  if (doc.trashedAt !== null || doc.visibility !== "user") return false;
+  if (doc.trashedAt !== null || doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User) return false;
   if (!isEntitySpaceAllowed(doc.spaceId, scope)) return false;
   if (!isEntityTypeAllowed("document", doc.kind, scope)) return false;
   if (!isTrustTierAllowed("document", doc.trustTier, scope)) return false;
@@ -180,9 +216,9 @@ function appendTagAllowlistWhere(
 
   clauses.push(
     `(
-      (${tableAlias}.scope_root_type NOT IN ${TAG_GATED_ROOT_TYPES_SQL}
+      (${tableAlias}.scope_root_type NOT IN (${TAG_GATED_ROOT_TYPES_PH})
         AND NOT (${tableAlias}.scope_root_type >= 'custom:' AND ${tableAlias}.scope_root_type < 'custom;')
-        AND ${tableAlias}.entity_type NOT IN ('document', 'outline_node', 'project', 'task', 'entity_tag')
+        AND ${tableAlias}.entity_type NOT IN (${TAG_GATED_ENTITY_TYPES_PH})
         AND NOT (${tableAlias}.entity_type >= 'custom:' AND ${tableAlias}.entity_type < 'custom;'))
       OR EXISTS (
         SELECT 1 FROM entity_tags et
@@ -196,7 +232,7 @@ function appendTagAllowlistWhere(
       )
     )`,
   );
-  params.push(...normalizedAllowlist);
+  params.push(...TAG_GATED_ROOT_TYPES, ...TAG_GATED_ENTITY_TYPES, ...normalizedAllowlist);
 }
 
 function appendTrustTierWhere(
@@ -206,17 +242,18 @@ function appendTrustTierWhere(
   tableAlias: string,
 ): void {
   if (allowlist === undefined) return;
-  const trustScoped = `(${tableAlias}.entity_type IN ${TRUST_TIER_ENTITY_TYPES_SQL}
+  const trustScoped = `(${tableAlias}.entity_type IN (${TRUST_TIER_ENTITY_TYPES_PH})
     OR (${tableAlias}.entity_type >= 'custom:' AND ${tableAlias}.entity_type < 'custom;'))`;
   if (allowlist.length === 0) {
     clauses.push(`NOT ${trustScoped}`);
+    params.push(...TRUST_TIER_ENTITY_TYPE_LIST);
     return;
   }
   // Full boolean expression: a trust-scoped row must carry an allowed tier; all others pass.
   clauses.push(
     `(NOT ${trustScoped} OR ${tableAlias}.trust_tier IN (${allowlist.map(() => "?").join(", ")}))`,
   );
-  params.push(...allowlist);
+  params.push(...TRUST_TIER_ENTITY_TYPE_LIST, ...allowlist);
 }
 
 /**
@@ -238,9 +275,15 @@ export function buildSyncScopeWhereSql(
   params.push(scope.principalKey);
 
   if (scope.allowedSpaceIds !== "*") {
-    const unspacedGlobalExpr = `(${tableAlias}.space_id IS NULL AND (${tableAlias}.entity_type IN ${GLOBAL_UNSPACED_TYPES_SQL} OR ${tableAlias}.entity_type = 'saved_view' OR (${tableAlias}.entity_type IN ('workflow_state', 'entity_property_schema') AND ${tableAlias}.scope_root_type NOT IN ('space', 'project'))))`;
+    const unspacedGlobalExpr = `(${tableAlias}.space_id IS NULL AND (${tableAlias}.entity_type IN (${GLOBAL_UNSPACED_TYPES_PH}) OR ${tableAlias}.entity_type = 'saved_view' OR (${tableAlias}.entity_type IN (${OPTIONAL_SPACE_SCOPED_TYPES_PH}) AND ${tableAlias}.scope_root_type NOT IN (${SPACE_OR_PROJECT_TYPES_PH}))))`;
+    const unspacedParams: readonly string[] = [
+      ...GLOBAL_UNSPACED_TYPES,
+      ...OPTIONAL_SPACE_SCOPED_TYPES,
+      ...SPACE_OR_PROJECT_TYPES,
+    ];
     if (scope.allowedSpaceIds.length === 0) {
       clauses.push(unspacedGlobalExpr);
+      params.push(...unspacedParams);
     } else {
       const ph = scope.allowedSpaceIds.map(() => "?").join(", ");
       clauses.push(
@@ -254,7 +297,7 @@ export function buildSyncScopeWhereSql(
               AND ea.space_id IN (${ph})
           )))`,
       );
-      params.push(...scope.allowedSpaceIds, ...scope.allowedSpaceIds);
+      params.push(...unspacedParams, ...scope.allowedSpaceIds, ...scope.allowedSpaceIds);
     }
   }
 

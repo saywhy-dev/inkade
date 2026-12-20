@@ -25,25 +25,26 @@ import {
   type EntityRef,
 } from "./types/index.ts";
 import type { AgentStepItem } from "./types/thread.ts";
+import { defineLiteralSet } from "./domain-literals.ts";
 
-export const AI_PROVIDER_PRESETS = [
+export const AI_PROVIDER_PRESETS = /*#__PURE__*/ defineLiteralSet([
   "openai",
   "anthropic",
   "deepseek",
   "ollama",
   "custom",
-] as const;
-export type AiProviderPreset = (typeof AI_PROVIDER_PRESETS)[number];
-export const aiProviderPresetSchema = z.enum(AI_PROVIDER_PRESETS);
+]);
+export type AiProviderPreset = (typeof AI_PROVIDER_PRESETS.values)[number];
+export const aiProviderPresetSchema = z.enum(AI_PROVIDER_PRESETS.values);
 
-export const EMBEDDING_PROVIDER_PRESETS = [
+export const EMBEDDING_PROVIDER_PRESETS = /*#__PURE__*/ defineLiteralSet([
   "local",
   "ollama",
   "openai",
   "openai-compatible",
-] as const;
-export type EmbeddingProviderPreset = (typeof EMBEDDING_PROVIDER_PRESETS)[number];
-export const embeddingProviderPresetSchema = z.enum(EMBEDDING_PROVIDER_PRESETS);
+]);
+export type EmbeddingProviderPreset = (typeof EMBEDDING_PROVIDER_PRESETS.values)[number];
+export const embeddingProviderPresetSchema = z.enum(EMBEDDING_PROVIDER_PRESETS.values);
 
 export interface AiProviderDefaultConfig {
   readonly baseUrl: string;
@@ -114,16 +115,16 @@ export function buildEmbeddingModelKey(
   return `${cleanProvider}:${cleanModel}`;
 }
 
-export const AI_REWRITE_ACTIONS = [
+export const AI_REWRITE_ACTIONS = /*#__PURE__*/ defineLiteralSet([
   "polish",
   "concise",
   "expand",
   "translate",
   "summarize",
   "custom",
-] as const;
-export type AiRewriteAction = (typeof AI_REWRITE_ACTIONS)[number];
-export const aiRewriteActionSchema = z.enum(AI_REWRITE_ACTIONS);
+]);
+export type AiRewriteAction = (typeof AI_REWRITE_ACTIONS.values)[number];
+export const aiRewriteActionSchema = z.enum(AI_REWRITE_ACTIONS.values);
 
 /**
  * Masks an API key so plaintext secrets are never returned over REST or to browser clients.
@@ -211,22 +212,22 @@ export type AiRewriteStreamEvent =
       readonly code?: string | undefined;
     };
 
-export const ASK_CONTEXT_MODES = [
+export const ASK_CONTEXT_MODES = /*#__PURE__*/ defineLiteralSet([
   "all",
   "space",
   "project",
   "entities",
   "savedView",
   "tag",
-] as const;
-export type AskContextMode = (typeof ASK_CONTEXT_MODES)[number];
+]);
+export type AskContextMode = (typeof ASK_CONTEXT_MODES.values)[number];
 
-export const ASK_SYNTHESIS_DEPTHS = ["concise", "detailed"] as const;
-export type AskSynthesisDepth = (typeof ASK_SYNTHESIS_DEPTHS)[number];
-export const askSynthesisDepthSchema = z.enum(ASK_SYNTHESIS_DEPTHS);
+export const ASK_SYNTHESIS_DEPTHS = /*#__PURE__*/ defineLiteralSet(["concise", "detailed"]);
+export type AskSynthesisDepth = (typeof ASK_SYNTHESIS_DEPTHS.values)[number];
+export const askSynthesisDepthSchema = z.enum(ASK_SYNTHESIS_DEPTHS.values);
 
 export const askContextScopeSchema = z.object({
-  mode: z.enum(ASK_CONTEXT_MODES).default("all"),
+  mode: z.enum(ASK_CONTEXT_MODES.values).default("all"),
   spaceId: spaceIdSchema.optional(),
   projectId: projectIdSchema.optional(),
   entities: z.array(entityRefSchema).max(50).optional(),

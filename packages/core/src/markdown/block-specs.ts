@@ -148,7 +148,7 @@ const HIGHLIGHT_SPEC_DETAILS: Readonly<
 /**
  * Single source of truth for highlight colors derived dynamically from `HIGHLIGHT_COLORS`.
  */
-export const HIGHLIGHT_COLOR_SPECS: readonly HighlightColorSpec[] = HIGHLIGHT_COLORS.map(
+export const HIGHLIGHT_COLOR_SPECS: readonly HighlightColorSpec[] = HIGHLIGHT_COLORS.values.map(
   (color) => ({
     color,
     ...HIGHLIGHT_SPEC_DETAILS[color],
@@ -160,7 +160,7 @@ export const HIGHLIGHT_COLOR_SPEC_MAP: Readonly<Record<HighlightColor, Highlight
     HIGHLIGHT_COLOR_SPECS.map((spec) => [spec.color, spec]),
   ) as Readonly<Record<HighlightColor, HighlightColorSpec>>;
 
-export const HIGHLIGHT_COLOR_PATTERN = HIGHLIGHT_COLORS.join("|");
+export const HIGHLIGHT_COLOR_PATTERN = HIGHLIGHT_COLORS.values.join("|");
 
 export function normalizeHighlightColor(raw: unknown): HighlightColor {
   const value = (typeof raw === "string" ? raw : "amber").trim().toLowerCase();

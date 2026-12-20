@@ -134,7 +134,7 @@ export function mapObjectBlobRow(row: typeof objectBlobs.$inferSelect): ObjectBl
   };
 }
 
-const OBJECT_CAPABILITY_SET: ReadonlySet<string> = new Set(OBJECT_CAPABILITIES);
+const OBJECT_CAPABILITY_SET: ReadonlySet<string> = new Set(OBJECT_CAPABILITIES.values);
 
 function parseObjectCapabilities(raw: string): readonly ObjectCapability[] {
   try {

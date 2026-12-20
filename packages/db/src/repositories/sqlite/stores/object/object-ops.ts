@@ -12,9 +12,9 @@ import {
   parseJsonWithSchema,
   sanitizeObjectDataJson,
   type ContentTrustTier,
+  type DocumentVisibility,
   type EntityTypePattern,
   type ObjectRecord,
-  type ObjectVisibility,
   type OpenEntityType,
   type SpaceId,
   type WorkspaceId,
@@ -48,7 +48,7 @@ export interface CreateObjectRepoInput {
   readonly icon?: string | null | undefined;
   readonly coverBlobId?: string | null | undefined;
   readonly trustTier?: ContentTrustTier | undefined;
-  readonly visibility?: ObjectVisibility | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
   readonly data?: Record<string, unknown> | undefined;
 }
 
@@ -60,7 +60,7 @@ export interface UpdateObjectRepoInput {
   readonly icon?: string | null | undefined;
   readonly coverBlobId?: string | null | undefined;
   readonly trustTier?: ContentTrustTier | undefined;
-  readonly visibility?: ObjectVisibility | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
   readonly data?: Record<string, unknown> | undefined;
   readonly expectedVersion?: number | undefined;
 }
@@ -73,7 +73,7 @@ export interface ListObjectsOptions {
   readonly q?: string | undefined;
   readonly includeTrashed?: boolean | undefined;
   readonly includeSystem?: boolean | undefined;
-  readonly visibility?: ObjectVisibility | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
   readonly scope?: EntityScopePushdownFilter | undefined;
   readonly limit?: number | undefined;
   readonly cursor?: string | undefined;

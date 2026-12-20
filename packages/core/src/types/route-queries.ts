@@ -41,14 +41,14 @@ import {
 } from "../normalizers.ts";
 import { parseHttpQueryCsvItems } from "../normalizers-pure.ts";
 import { CAPTURE_ORIGIN_GROUPS, CAPTURE_SOURCES } from "../contracts/capture-source-pure.ts";
-import { entityAttachmentRoleSchema } from "./attachment.ts";
 import { briefingRunStatusSchema } from "./briefing.ts";
 import {
   adeKindSchema,
   adeThreadStatusSchema,
   documentKindSchema,
 } from "./common.ts";
-import { openEntityTypeSchema } from "../open-objects/types.ts";
+import { BRIDGE_SESSION_STATUSES } from "../wake.ts";
+import { objectBlobRoleSchema, openEntityTypeSchema } from "../open-objects/types.ts";
 import { projectStatusSchema } from "./project.ts";
 import { propertySchemaScopeTypeSchema } from "./property-schema.ts";
 import { searchQueryInputSchema } from "./search.ts";
@@ -85,8 +85,8 @@ export const listDocumentsQuerySchema = z
     includeTrashed: httpQueryBooleanSchema.optional(),
     trashedOnly: httpQueryBooleanSchema.optional(),
     unreadOnly: httpQueryBooleanSchema.optional(),
-    captureSource: z.enum(CAPTURE_SOURCES).optional(),
-    captureOriginGroup: z.enum(CAPTURE_ORIGIN_GROUPS).optional(),
+    captureSource: z.enum(CAPTURE_SOURCES.values).optional(),
+    captureOriginGroup: z.enum(CAPTURE_ORIGIN_GROUPS.values).optional(),
     q: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).max(300).optional()),
     cursor: z.string().trim().min(1).max(1024).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -176,7 +176,7 @@ export const setupOwnerBodySchema = z.object({
 export const attachmentJsonBodySchema = z.object({
   entityType: openEntityTypeSchema.optional(),
   entityId: z.string().trim().min(1).max(160).optional(),
-  role: entityAttachmentRoleSchema.optional(),
+  role: objectBlobRoleSchema.optional(),
   filename: z.string().trim().min(1).max(255),
   mimeType: z.string().trim().min(1).max(160).default("application/octet-stream"),
   contentBase64: z.string().min(1),
@@ -220,7 +220,7 @@ export const entityPropertySchemaQuerySchema = z.object({
 });
 
 export const listBridgeSessionsQuerySchema = z.object({
-  status: z.enum(["online", "offline"]).optional(),
+  status: z.enum(BRIDGE_SESSION_STATUSES.values).optional(),
   harnessName: z.string().trim().min(1).max(120).optional(),
   adeKind: adeKindSchema.optional(),
   includeOffline: optionalBooleanQuerySchema,

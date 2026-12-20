@@ -117,7 +117,7 @@ export function TasksBulkMoreMenu({
             <span>{t("tasks.batchPriority")}</span>
           </MenuSubTrigger>
           <MenuSubPopup>
-            {TASK_PRIORITIES.map((priority) => (
+            {TASK_PRIORITIES.values.map((priority) => (
               <MenuItem
                 disabled={isPending}
                 key={priority}

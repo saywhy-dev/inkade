@@ -10,8 +10,8 @@ import {
 import { mcpGenericRecordSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 
-const DECISIONS_LABEL = AUDIT_DECISIONS.map((d) => `'${d}'`).join("|");
-const TRANSPORTS_LABEL = AUDIT_TRANSPORTS.map((t) => `'${t}'`).join("|");
+const DECISIONS_LABEL = AUDIT_DECISIONS.values.map((d) => `'${d}'`).join("|");
+const TRANSPORTS_LABEL = AUDIT_TRANSPORTS.values.map((t) => `'${t}'`).join("|");
 
 export const ADMIN_MCP_TOOL_DEFINITIONS = {
   get_audit_logs: defineToolDefinition({

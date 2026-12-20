@@ -1,4 +1,5 @@
 import { formatMinutesAsHm, parseClockTimeHm } from "./dates.ts";
+import { assertNever } from "./domain-literals.ts";
 import { TASK_SCHEDULE_SLOTS, type TaskScheduleSlot } from "./types/task.ts";
 
 export { TASK_SCHEDULE_SLOTS, type TaskScheduleSlot };
@@ -21,10 +22,8 @@ export function defaultStartMinForSlot(slot: TaskScheduleSlot): number {
       return 14 * 60;
     case "evening":
       return 19 * 60 + 30;
-    default: {
-      const _exhaustive: never = slot;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(slot, "TaskScheduleSlot");
   }
 }
 

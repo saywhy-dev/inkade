@@ -1,3 +1,4 @@
+import { defineLiteralSet, defineLiteralSubset } from "./domain-literals.ts";
 import { ID_PREFIXES, type IdPrefix } from "./ids-pure.ts";
 import {
   isCustomEntityType,
@@ -18,7 +19,8 @@ import { CORE_ENTITY_TYPES, type EntityType } from "./types/common.ts";
 
 export { CORE_ENTITY_TYPES, type EntityType };
 
-export type EntitySyncClass = "A" | "B" | "derived";
+export const ENTITY_SYNC_CLASSES = /*#__PURE__*/ defineLiteralSet(["A", "B", "derived"]);
+export type EntitySyncClass = (typeof ENTITY_SYNC_CLASSES.values)[number];
 export type EntityDependencyTier = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface EntityCascadeRule {
@@ -301,7 +303,7 @@ export const ENTITY_REGISTRY: { readonly [K in EntityType]: EntityModuleDescript
 };
 
 export const ENTITY_TYPE_MANIFEST_HASH: string = sha256Hex(
-  [...CORE_ENTITY_TYPES]
+  [...CORE_ENTITY_TYPES.values]
     .sort()
     .map((entityType) => {
       const entry = ENTITY_REGISTRY[entityType];
@@ -310,31 +312,30 @@ export const ENTITY_TYPE_MANIFEST_HASH: string = sha256Hex(
     .join("\n"),
 );
 
-export const CVR_ROOT_ENTITY_TYPES: readonly ProtocolLiteEntityType[] = CORE_ENTITY_TYPES.filter(
-  (t): t is ProtocolLiteEntityType => ENTITY_REGISTRY[t].cvrRoot && ENTITY_REGISTRY[t].syncClass !== "derived",
-);
+export const CVR_ROOT_ENTITY_TYPES: readonly ProtocolLiteEntityType[] =
+  CORE_ENTITY_TYPES.values.filter(
+    (t): t is ProtocolLiteEntityType =>
+      ENTITY_REGISTRY[t].cvrRoot && ENTITY_REGISTRY[t].syncClass !== "derived",
+  );
 
-export const SPACE_SCOPED_ENTITY_TYPES: readonly EntityType[] = CORE_ENTITY_TYPES.filter(
+export const SPACE_SCOPED_ENTITY_TYPES: readonly EntityType[] = CORE_ENTITY_TYPES.values.filter(
   (t) => ENTITY_REGISTRY[t].spaceScoped,
 );
 
-export const WORKSPACE_SCOPED_ENTITY_TYPES: readonly EntityType[] = CORE_ENTITY_TYPES.filter(
+export const WORKSPACE_SCOPED_ENTITY_TYPES: readonly EntityType[] = CORE_ENTITY_TYPES.values.filter(
   (t) => ENTITY_REGISTRY[t].workspaceScoped,
 );
 
-export const ALL_TAG_REFERENCE_SITES: readonly EntityTagReferenceSite[] = CORE_ENTITY_TYPES.flatMap(
-  (t) => ENTITY_REGISTRY[t].tagReferenceSites,
-);
+export const ALL_TAG_REFERENCE_SITES: readonly EntityTagReferenceSite[] =
+  CORE_ENTITY_TYPES.values.flatMap((t) => ENTITY_REGISTRY[t].tagReferenceSites);
 
 export function getEntityDescriptor<T extends EntityType>(entityType: T): EntityModuleDescriptor<T> {
   return ENTITY_REGISTRY[entityType];
 }
 
 const ENTITY_DESCRIPTOR_BY_TYPE: ReadonlyMap<string, EntityModuleDescriptor> = new Map(
-  CORE_ENTITY_TYPES.map((t) => [t, ENTITY_REGISTRY[t]]),
+  CORE_ENTITY_TYPES.values.map((t) => [t, ENTITY_REGISTRY[t]]),
 );
-
-const SYNC_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(PROTOCOL_LITE_ENTITY_TYPES);
 
 const CUSTOM_ENTITY_CASCADE_ON_DELETE: readonly EntityCascadeRule[] = [
   { entityType: "entity_tag", viaField: "entityId" },
@@ -344,13 +345,13 @@ const CUSTOM_ENTITY_CASCADE_ON_DELETE: readonly EntityCascadeRule[] = [
   { entityType: "thread_binding", viaField: "targetId" },
 ];
 
-const CUSTOM_ENTITY_RESTORE_CHILD_SCOPES: readonly string[] = [
+const CUSTOM_ENTITY_RESTORE_CHILD_SCOPES = /*#__PURE__*/ defineLiteralSubset(CORE_ENTITY_TYPES, [
   "entity_tag",
   "entity_comment",
   "entity_link",
   "object_blob",
   "thread_binding",
-];
+]);
 
 function buildCustomEntitySyncMetadata(entityType: CustomEntityType): EntitySyncMetadata {
   return {
@@ -373,7 +374,7 @@ function buildCustomEntitySyncMetadata(entityType: CustomEntityType): EntitySync
     supportsTrustTier: true,
     supportsReversibleUndo: true,
     cascadeOnDelete: CUSTOM_ENTITY_CASCADE_ON_DELETE,
-    restoreChildScopes: CUSTOM_ENTITY_RESTORE_CHILD_SCOPES,
+    restoreChildScopes: CUSTOM_ENTITY_RESTORE_CHILD_SCOPES.values,
   };
 }
 
@@ -383,7 +384,7 @@ function buildCustomEntitySyncMetadata(entityType: CustomEntityType): EntitySync
  * prototype keys, and malformed strings.
  */
 export function isKnownSyncEntityType(entityType: string): entityType is OpenEntityType {
-  return SYNC_ENTITY_TYPE_SET.has(entityType) || isCustomEntityType(entityType);
+  return PROTOCOL_LITE_ENTITY_TYPES.is(entityType) || isCustomEntityType(entityType);
 }
 
 /**
@@ -420,10 +421,10 @@ function assertDescriptorIntegrity(
 ): void {
   const seenPrefixes = new Set<string>();
   const registeredKeys = Object.keys(registry);
-  if (registeredKeys.length !== CORE_ENTITY_TYPES.length) {
-    throw new Error(`ENTITY_REGISTRY key count ${registeredKeys.length} !== CORE_ENTITY_TYPES ${CORE_ENTITY_TYPES.length}`);
+  if (registeredKeys.length !== CORE_ENTITY_TYPES.values.length) {
+    throw new Error(`ENTITY_REGISTRY key count ${registeredKeys.length} !== CORE_ENTITY_TYPES ${CORE_ENTITY_TYPES.values.length}`);
   }
-  for (const entityType of CORE_ENTITY_TYPES) {
+  for (const entityType of CORE_ENTITY_TYPES.values) {
     const entry = registry[entityType];
     if (!entry) throw new Error(`Missing ENTITY_REGISTRY descriptor for "${entityType}"`);
     if (entry.entityType !== entityType) throw new Error(`Mismatched entityType on "${entityType}"`);
@@ -442,8 +443,8 @@ function assertDescriptorIntegrity(
 function assertProtocolLiteParity(input: ValidateEntityRegistryInput): void {
   const { registry, protocolLite, idPrefixes, manifestHash } = input;
   if (protocolLite.syncProtocolVersion !== 3) throw new Error(`Expected protocol-lite version 3, got ${String(protocolLite.syncProtocolVersion)}`);
-  const classA = CORE_ENTITY_TYPES.filter((t) => registry[t]?.syncClass === "A");
-  const classB = CORE_ENTITY_TYPES.filter((t) => registry[t]?.syncClass === "B");
+  const classA = CORE_ENTITY_TYPES.values.filter((t) => registry[t]?.syncClass === "A");
+  const classB = CORE_ENTITY_TYPES.values.filter((t) => registry[t]?.syncClass === "B");
   if (classA.join(",") !== protocolLite.classAEntityTypes.join(",")) throw new Error("protocol-lite classA entity list drifted from ENTITY_REGISTRY");
   if (classB.join(",") !== protocolLite.classBEntityTypes.join(",")) throw new Error("protocol-lite classB entity list drifted from ENTITY_REGISTRY");
   if ([...classA, ...classB].join(",") !== protocolLite.entityTypes.join(",")) throw new Error("protocol-lite combined entity list drifted from ENTITY_REGISTRY");
@@ -463,9 +464,9 @@ export function assertRegistryComplete(): void {
     registry: ENTITY_REGISTRY,
     protocolLite: {
       syncProtocolVersion: PROTOCOL_LITE_SYNC_PROTOCOL_VERSION,
-      classAEntityTypes: PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
-      classBEntityTypes: PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
-      entityTypes: PROTOCOL_LITE_ENTITY_TYPES,
+      classAEntityTypes: PROTOCOL_LITE_CLASS_A_ENTITY_TYPES.values,
+      classBEntityTypes: PROTOCOL_LITE_CLASS_B_ENTITY_TYPES.values,
+      entityTypes: PROTOCOL_LITE_ENTITY_TYPES.values,
       idPrefixes: PROTOCOL_LITE_ID_PREFIXES,
       manifestHash: PROTOCOL_LITE_MANIFEST_HASH,
     },

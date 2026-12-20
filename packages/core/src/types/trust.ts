@@ -1,17 +1,18 @@
 import type { OpenEntityType } from "../open-objects/types.ts";
 import { z } from "zod";
 import type { ActorType, DocumentKind } from "./common.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const CONTENT_TRUST_TIERS = [
+export const CONTENT_TRUST_TIERS = /*#__PURE__*/ defineLiteralSet([
   "owner_authored",
   "agent_authored",
   "external_clip",
   "external_ingest",
   "collaborator_input",
-] as const;
+]);
 
-export type ContentTrustTier = (typeof CONTENT_TRUST_TIERS)[number];
-export const contentTrustTierSchema = z.enum(CONTENT_TRUST_TIERS);
+export type ContentTrustTier = (typeof CONTENT_TRUST_TIERS.values)[number];
+export const contentTrustTierSchema = z.enum(CONTENT_TRUST_TIERS.values);
 
 export interface TrustClassifiableEntity {
   readonly trustTier?: ContentTrustTier | null | undefined;

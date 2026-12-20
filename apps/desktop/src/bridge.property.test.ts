@@ -121,7 +121,7 @@ describe("@inkade/desktop bridge deep-link round-trip (property-based)", () => {
       }));
 
     const entityRouteArb: fc.Arbitrary<FormattableRoute> = fc
-      .tuple(fc.constantFrom(...CORE_ENTITY_TYPES), idSegmentArb)
+      .tuple(fc.constantFrom(...CORE_ENTITY_TYPES.values), idSegmentArb)
       .map(([entityType, entityId]) => ({
         kind: "entity" as const,
         entityType,

@@ -964,7 +964,7 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       scopeRootId: string;
       spaceId: ReturnType<typeof asSpaceId>;
       entitySubtype: string;
-      visibility: string;
+      visibility: "user";
     }> = [];
     for (let i = 0; i < 2000; i += 1) {
       batchEntries.push({

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { defineLiteralSubset } from "../domain-literals.ts";
 import { isKnownSyncEntityType } from "../entity-registry.ts";
 import {
   attachmentIdSchema,
@@ -87,6 +88,7 @@ import {
 } from "../types/saved-view.ts";
 import { createSpaceInputSchema, updateSpaceInputSchema } from "../types/space.ts";
 import {
+  SYNC_LIFECYCLE_ENTITY_TYPES,
   SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_MUTATION_STATUSES,
   SYNC_PULL_MODES,
@@ -116,8 +118,8 @@ export const syncEntityTypeSchema = z
   .string()
   .refine(isKnownSyncEntityType, "Expected a known Sync V3 entity type or custom:<slug>");
 
-export const syncPullModeSchema = z.enum(SYNC_PULL_MODES);
-export const syncMutationStatusSchema = z.enum(SYNC_MUTATION_STATUSES);
+export const syncPullModeSchema = z.enum(SYNC_PULL_MODES.values);
+export const syncMutationStatusSchema = z.enum(SYNC_MUTATION_STATUSES.values);
 
 export const boundedEntityIdSchema = z.string().trim().min(1).max(160);
 export const sha256HexSchema = z
@@ -176,7 +178,7 @@ const objectTypeCreatePayloadSchema = z
     pluralName: z.string().trim().min(1).max(80),
     icon: objectTypeIconSchema.nullable().optional(),
     description: z.string().max(500).optional(),
-    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length).optional(),
+    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.values.length).optional(),
     defaultLayout: objectDefaultLayoutSchema.optional(),
     allowAgentWrite: z.boolean().optional(),
     expectedVersion: z.number().int().positive().optional(),
@@ -189,7 +191,7 @@ const objectTypePatchPayloadSchema = z
     pluralName: z.string().trim().min(1).max(80).optional(),
     icon: objectTypeIconSchema.nullable().optional(),
     description: z.string().max(500).optional(),
-    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length).optional(),
+    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.values.length).optional(),
     defaultLayout: objectDefaultLayoutSchema.optional(),
     allowAgentWrite: z.boolean().optional(),
     expectedVersion: z.number().int().positive().optional(),
@@ -479,18 +481,38 @@ const LIFECYCLE_ENTITY_ID_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   document_asset: documentAssetIdSchema,
 };
 
+const LIFECYCLE_DELETE_ONLY = /*#__PURE__*/ defineLiteralSubset(SYNC_LIFECYCLE_TRANSITIONS, [
+  "delete",
+]).set;
+const LIFECYCLE_ARCHIVE_DELETE_HARD = /*#__PURE__*/ defineLiteralSubset(
+  SYNC_LIFECYCLE_TRANSITIONS,
+  ["archive", "delete", "hard_delete"],
+).set;
+const LIFECYCLE_PROJECT_TRANSITIONS = /*#__PURE__*/ defineLiteralSubset(
+  SYNC_LIFECYCLE_TRANSITIONS,
+  ["archive", "restore", "delete", "hard_delete"],
+).set;
+const LIFECYCLE_TRASH_RESTORE_HARD = /*#__PURE__*/ defineLiteralSubset(
+  SYNC_LIFECYCLE_TRANSITIONS,
+  ["trash", "restore", "hard_delete"],
+).set;
+const LIFECYCLE_TASK_TRANSITIONS = /*#__PURE__*/ defineLiteralSubset(
+  SYNC_LIFECYCLE_TRANSITIONS,
+  ["trash", "restore", "delete", "hard_delete"],
+).set;
+
 const ALLOWED_LIFECYCLE_TRANSITIONS: Readonly<Record<string, ReadonlySet<SyncLifecycleTransition>>> = {
-  object_type: new Set(["delete"]),
-  space: new Set(["archive", "delete", "hard_delete"]),
-  workflow_state: new Set(["delete"]),
-  project: new Set(["archive", "restore", "delete", "hard_delete"]),
-  project_milestone: new Set(["delete"]),
-  document: new Set(["trash", "restore", "hard_delete"]),
-  task: new Set(["trash", "restore", "delete", "hard_delete"]),
-  document_template: new Set(["delete"]),
-  saved_view: new Set(["delete"]),
-  document_asset: new Set(["delete"]),
-  custom: new Set(["trash", "restore", "hard_delete"]),
+  object_type: LIFECYCLE_DELETE_ONLY,
+  space: LIFECYCLE_ARCHIVE_DELETE_HARD,
+  workflow_state: LIFECYCLE_DELETE_ONLY,
+  project: LIFECYCLE_PROJECT_TRANSITIONS,
+  project_milestone: LIFECYCLE_DELETE_ONLY,
+  document: LIFECYCLE_TRASH_RESTORE_HARD,
+  task: LIFECYCLE_TASK_TRANSITIONS,
+  document_template: LIFECYCLE_DELETE_ONLY,
+  saved_view: LIFECYCLE_DELETE_ONLY,
+  document_asset: LIFECYCLE_DELETE_ONLY,
+  custom: LIFECYCLE_TRASH_RESTORE_HARD,
 };
 
 const syncLifecycleTransitionParamsSchema = z
@@ -508,22 +530,11 @@ const objectLifecycleBaseSchema = z
   .object({
     op: z.literal("object.lifecycle"),
     entityType: z.union([
-      z.enum([
-        "object_type",
-        "space",
-        "workflow_state",
-        "project",
-        "project_milestone",
-        "document",
-        "task",
-        "document_template",
-        "saved_view",
-        "document_asset",
-      ]),
+      z.enum(SYNC_LIFECYCLE_ENTITY_TYPES.values),
       customEntityTypeSchema,
     ]),
     entityId: boundedEntityIdSchema,
-    transition: z.enum(SYNC_LIFECYCLE_TRANSITIONS),
+    transition: z.enum(SYNC_LIFECYCLE_TRANSITIONS.values),
     expectedVersion: z.number().int().positive().optional(),
     transitionParams: syncLifecycleTransitionParamsSchema.optional(),
   })

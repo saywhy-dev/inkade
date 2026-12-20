@@ -12,17 +12,18 @@ import {
 } from "../ids.ts";
 import { dailyDateSchema } from "./common.ts";
 import { spaceIconSchema } from "./space.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const PROJECT_STATUSES = [
+export const PROJECT_STATUSES = /*#__PURE__*/ defineLiteralSet([
   "backlog",
   "planned",
   "in_progress",
   "paused",
   "completed",
   "canceled",
-] as const;
-export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
-export const projectStatusSchema = z.enum(PROJECT_STATUSES);
+]);
+export type ProjectStatus = (typeof PROJECT_STATUSES.values)[number];
+export const projectStatusSchema = z.enum(PROJECT_STATUSES.values);
 
 export const projectKeyPrefixSchema = z
   .string()

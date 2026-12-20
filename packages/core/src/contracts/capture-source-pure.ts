@@ -1,31 +1,32 @@
+import { defineLiteralSet } from "../domain-literals.ts";
 /**
  * Zero-dependency, Zod-free controlled capture source constants, taxonomy descriptors,
  * URL/client normalizers, and metadata validation helpers shared across `@inkade/core`.
  */
 
-export const MOBILE_CAPTURE_SOURCES = [
+export const MOBILE_CAPTURE_SOURCES = /*#__PURE__*/ defineLiteralSet([
   "mobile_quick",
   "mobile_share",
   "mobile_voice",
   "mobile_photo",
   "mobile_file",
-] as const;
-export type MobileCaptureSource = (typeof MOBILE_CAPTURE_SOURCES)[number];
+]);
+export type MobileCaptureSource = (typeof MOBILE_CAPTURE_SOURCES.values)[number];
 
-export const WEB_CAPTURE_SOURCES = ["web_clipper", "web_quick"] as const;
+export const WEB_CAPTURE_SOURCES = /*#__PURE__*/ defineLiteralSet(["web_clipper", "web_quick"]);
 export const DESKTOP_CAPTURE_SOURCES = ["desktop_quick"] as const;
-export const AUTOMATED_CAPTURE_SOURCES = ["rss", "webhook"] as const;
+export const AUTOMATED_CAPTURE_SOURCES = /*#__PURE__*/ defineLiteralSet(["rss", "webhook"]);
 
-export const CAPTURE_SOURCES = [
-  ...MOBILE_CAPTURE_SOURCES,
-  ...WEB_CAPTURE_SOURCES,
+export const CAPTURE_SOURCES = /*#__PURE__*/ defineLiteralSet([
+  ...MOBILE_CAPTURE_SOURCES.values,
+  ...WEB_CAPTURE_SOURCES.values,
   ...DESKTOP_CAPTURE_SOURCES,
-  ...AUTOMATED_CAPTURE_SOURCES,
-] as const;
-export type CaptureSource = (typeof CAPTURE_SOURCES)[number];
+  ...AUTOMATED_CAPTURE_SOURCES.values,
+]);
+export type CaptureSource = (typeof CAPTURE_SOURCES.values)[number];
 
-export const CAPTURE_ORIGIN_GROUPS = ["mobile", "web", "desktop", "automated"] as const;
-export type CaptureOriginGroup = (typeof CAPTURE_ORIGIN_GROUPS)[number];
+export const CAPTURE_ORIGIN_GROUPS = /*#__PURE__*/ defineLiteralSet(["mobile", "web", "desktop", "automated"]);
+export type CaptureOriginGroup = (typeof CAPTURE_ORIGIN_GROUPS.values)[number];
 
 export const CAPTURE_CLIENT_MAX_LENGTH = 120;
 export const CAPTURE_ORIGIN_URL_MAX_LENGTH = 2048;
@@ -59,10 +60,10 @@ export const CAPTURE_SOURCE_ORIGIN_GROUP: Readonly<Record<CaptureSource, Capture
 export const CAPTURE_SOURCES_BY_ORIGIN_GROUP: Readonly<
   Record<CaptureOriginGroup, readonly CaptureSource[]>
 > = {
-  mobile: MOBILE_CAPTURE_SOURCES,
-  web: WEB_CAPTURE_SOURCES,
+  mobile: MOBILE_CAPTURE_SOURCES.values,
+  web: WEB_CAPTURE_SOURCES.values,
   desktop: DESKTOP_CAPTURE_SOURCES,
-  automated: AUTOMATED_CAPTURE_SOURCES,
+  automated: AUTOMATED_CAPTURE_SOURCES.values,
 };
 
 export const CAPTURE_SOURCE_DESCRIPTORS: Readonly<
@@ -149,9 +150,6 @@ export type CaptureSourceValidationResult =
       readonly message: string;
     };
 
-const CAPTURE_SOURCE_SET = new Set<string>(CAPTURE_SOURCES);
-const MOBILE_CAPTURE_SOURCE_SET = new Set<string>(MOBILE_CAPTURE_SOURCES);
-const CAPTURE_ORIGIN_GROUP_SET = new Set<string>(CAPTURE_ORIGIN_GROUPS);
 const CONTROL_OR_SPACE_RE = /[\u0000-\u0020\u007f]/;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const SAFE_HTTP_PREFIX_RE = /^https?:\/\//i;
@@ -161,15 +159,15 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function isCaptureSource(value: unknown): value is CaptureSource {
-  return typeof value === "string" && CAPTURE_SOURCE_SET.has(value);
+  return CAPTURE_SOURCES.is(value);
 }
 
 export function isMobileCaptureSource(value: unknown): value is MobileCaptureSource {
-  return typeof value === "string" && MOBILE_CAPTURE_SOURCE_SET.has(value);
+  return MOBILE_CAPTURE_SOURCES.is(value);
 }
 
 export function isCaptureOriginGroup(value: unknown): value is CaptureOriginGroup {
-  return typeof value === "string" && CAPTURE_ORIGIN_GROUP_SET.has(value);
+  return CAPTURE_ORIGIN_GROUPS.is(value);
 }
 
 export function resolveCaptureOriginGroup(source: CaptureSource): CaptureOriginGroup {
@@ -322,7 +320,7 @@ export function validateControlledCaptureSourceMetaRecord(
     return {
       ok: false,
       field: "captureSource",
-      message: `captureSource must be one of: ${CAPTURE_SOURCES.join(", ")}`,
+      message: `captureSource must be one of: ${CAPTURE_SOURCES.values.join(", ")}`,
     };
   }
   const urlCheck = validateCaptureOriginUrlField(sourceMeta.captureOriginUrl);

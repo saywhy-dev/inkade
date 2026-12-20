@@ -51,7 +51,7 @@ export function getDocumentKindOptions(
   variant: "short" | "detailed" = "detailed",
 ): readonly OptionDescriptor<DocumentKind>[] {
   const labels = getDocumentKindLabels(t, variant);
-  return DOCUMENT_KINDS.map((kind) => ({ value: kind, label: labels[kind] }));
+  return DOCUMENT_KINDS.values.map((kind) => ({ value: kind, label: labels[kind] }));
 }
 
 export { getDocumentKindLabels };

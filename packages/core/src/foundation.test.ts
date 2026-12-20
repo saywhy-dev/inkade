@@ -351,7 +351,7 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
     expect(isPendingExternalThreadId("thr_pending_abc")).toBe(true);
     expect(isPendingExternalThreadId("thr_real_abc")).toBe(false);
 
-    expect(SUPPORTED_LOCALES).toEqual(["zh-CN", "en-US"]);
+    expect(SUPPORTED_LOCALES.values).toEqual(["zh-CN", "en-US"]);
     expect(localeSchema.safeParse("zh-CN").success).toBe(true);
   });
 
@@ -419,8 +419,8 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
     expect(propInvalidDate.valid).toBe(false);
     expect(propInvalidDate.errors[0]?.code).toBe("invalid_date");
 
-    expect(HIGHLIGHT_COLORS).toContain("amber");
-    expect(COMMENT_COLORS).toEqual(["amber", "rose", "emerald", "sky", "violet", "slate"]);
+    expect(HIGHLIGHT_COLORS.values).toContain("amber");
+    expect(COMMENT_COLORS.values).toEqual(["amber", "rose", "emerald", "sky", "violet", "slate"]);
 
     expect(
       manageThreadBindingStrictSchema.safeParse({

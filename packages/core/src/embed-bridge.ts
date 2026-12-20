@@ -2,19 +2,20 @@ import { z } from "zod";
 import { entityRefSchema, entityTypeSchema, selectionAnchorSchema } from "./types/index.ts";
 import { safeExternalUrlSchema } from "./url.ts";
 import { isPlainRecord } from "./utils/index.ts";
+import { defineLiteralSet } from "./domain-literals.ts";
 
 export const INKADE_EMBED_PROTOCOL = "inkade.embed.v1" as const;
 
-export const EMBED_HOST_CAPABILITIES = [
+export const EMBED_HOST_CAPABILITIES = /*#__PURE__*/ defineLiteralSet([
   "spawn_thread",
   "open_thread",
   "pick_project",
   "copy_clipboard",
   "open_external_url",
-] as const;
+]);
 
-export type EmbedHostCapability = (typeof EMBED_HOST_CAPABILITIES)[number];
-export const embedHostCapabilitySchema = z.enum(EMBED_HOST_CAPABILITIES);
+export type EmbedHostCapability = (typeof EMBED_HOST_CAPABILITIES.values)[number];
+export const embedHostCapabilitySchema = z.enum(EMBED_HOST_CAPABILITIES.values);
 
 export const embedHostThemeSchema = z.enum(["light", "dark", "system"]);
 export type EmbedHostTheme = z.infer<typeof embedHostThemeSchema>;
@@ -185,15 +186,15 @@ export const inkadeRequestOpenUrlPayloadSchema = z.object({
 });
 export type InkadeRequestOpenUrlPayload = z.infer<typeof inkadeRequestOpenUrlPayloadSchema>;
 
-export const EMBED_SAVE_STATES = [
+export const EMBED_SAVE_STATES = /*#__PURE__*/ defineLiteralSet([
   "saved",
   "saving",
   "unsaved",
   "reconnecting",
   "readonly",
-] as const;
-export type EmbedSaveState = (typeof EMBED_SAVE_STATES)[number];
-export const embedSaveStateSchema = z.enum(EMBED_SAVE_STATES);
+]);
+export type EmbedSaveState = (typeof EMBED_SAVE_STATES.values)[number];
+export const embedSaveStateSchema = z.enum(EMBED_SAVE_STATES.values);
 
 export const inkadeSaveStateChangedPayloadSchema = z.object({
   state: embedSaveStateSchema,

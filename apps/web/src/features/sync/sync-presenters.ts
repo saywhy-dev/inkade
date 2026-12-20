@@ -1,4 +1,4 @@
-import type { SyncMutationOp } from "@inkade/core";
+import { assertNever, type SyncMutationOp } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { redactTechnicalDetail } from "@inkade/ui";
 import {
@@ -65,10 +65,8 @@ export function formatSyncPhaseLabel(phase: SyncEnginePhase, t: SyncTranslateFn)
       return t(PHASE_LABEL_KEYS.revoked);
     case "degraded_quota":
       return t(PHASE_LABEL_KEYS.degraded_quota);
-    default: {
-      const _exhaustive: never = phase;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(phase, "SyncEnginePhase");
   }
 }
 

@@ -10,6 +10,7 @@ import type {
   DiffPreview,
   DocumentId,
   DocumentKind,
+  DocumentVisibility,
   EntityRef,
   OpenEntityType,
   EntityTypePattern,
@@ -42,7 +43,7 @@ export interface SyncChangeRecordInput {
   readonly spaceId?: SpaceId | null | undefined;
   readonly prevSpaceId?: SpaceId | null | undefined;
   readonly entitySubtype?: string | null | undefined;
-  readonly visibility?: string | null | undefined;
+  readonly visibility?: DocumentVisibility | null | undefined;
   readonly occurredAt?: string | undefined;
 }
 

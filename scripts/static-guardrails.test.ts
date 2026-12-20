@@ -30,7 +30,10 @@ import {
   isValidDynamicI18nPrefix,
 } from "./check-i18n.ts";
 import { inkadeArchitecturePlugin } from "./eslint-plugins/architecture/index.ts";
-import { ignoreExpectedError as ignoreCoreExpectedError } from "../packages/core/src/index.ts";
+import {
+  EXPECTED_ERROR_REASON_CODES as CORE_EXPECTED_ERROR_REASON_CODES,
+  ignoreExpectedError as ignoreCoreExpectedError,
+} from "../packages/core/src/index.ts";
 import {
   auditAdePluginsCliParity,
   auditArtifactFreshness,
@@ -3319,11 +3322,9 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
 describe("Stage 1.2 negative controls (expected-error, as never, predicates, i18n prefixes)", () => {
   test("EXPECTED_ERROR_REASON_CODES stays in lockstep with packages/core/src/errors.ts", () => {
     expect(() => ignoreCoreExpectedError(new Error("e"), "not_found")).not.toThrow();
-    const errorsSource = readFileSync("packages/core/src/errors.ts", "utf8");
-    const unionMatch = /export type ExpectedErrorReasonCode =([\s\S]*?);/.exec(errorsSource);
-    expect(unionMatch).not.toBeNull();
-    const coreCodes = [...(unionMatch?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
-    expect([...EXPECTED_ERROR_REASON_CODES].sort()).toEqual([...coreCodes].sort());
+    expect([...EXPECTED_ERROR_REASON_CODES].sort()).toEqual(
+      [...CORE_EXPECTED_ERROR_REASON_CODES.values].sort(),
+    );
     expect(EXPECTED_ERROR_REASON_CODES.size).toBe(10);
   });
 

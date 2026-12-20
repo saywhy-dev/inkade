@@ -4,7 +4,7 @@ import { z } from "zod";
 
 export interface TemplateFormSubmitValues {
   readonly name: string;
-  readonly kind: (typeof DOCUMENT_KINDS)[number];
+  readonly kind: (typeof DOCUMENT_KINDS.values)[number];
   readonly description: string;
   readonly contentMarkdown: string;
   readonly isDefaultDaily: boolean;
@@ -13,7 +13,7 @@ export interface TemplateFormSubmitValues {
 export function createTemplateFormSchema(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   return z.object({
     name: z.string().trim().min(1, t("validation.required")),
-    kind: z.enum(DOCUMENT_KINDS),
+    kind: z.enum(DOCUMENT_KINDS.values),
     description: z.string(),
     contentMarkdown: z.string(),
     isDefaultDaily: z.boolean(),

@@ -81,7 +81,7 @@ function WorkflowStateScopeFields({
               <SelectValue>{t(WORKFLOW_CATEGORY_LABEL_KEYS[draft.category])}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              {WORKFLOW_STATE_CATEGORIES.map((cat) => (
+              {WORKFLOW_STATE_CATEGORIES.values.map((cat) => (
                 <SelectItem key={cat} value={cat}>
                   {t(WORKFLOW_CATEGORY_LABEL_KEYS[cat])}
                 </SelectItem>

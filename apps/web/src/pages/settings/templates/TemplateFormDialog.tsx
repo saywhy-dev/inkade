@@ -94,7 +94,7 @@ function TemplateMetadataFields({ form }: TemplateMetadataFieldsProps): React.Re
                     <SelectValue>{getDocumentKindLabel(watchedKind, t, "detailed")}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
-                    {DOCUMENT_KINDS.map((k) => (
+                    {DOCUMENT_KINDS.values.map((k) => (
                       <SelectItem key={k} value={k}>
                         {getDocumentKindLabel(k, t, "detailed")}
                       </SelectItem>

@@ -36,18 +36,18 @@ const TEST_SPACES: readonly Pick<Space, "id" | "parentId">[] = [
 
 describe("Workspace RBAC domain model & scope mapping", () => {
   test("WORKSPACE_ROLE_RANK defines a strict total order viewer < editor < admin < owner", () => {
-    expect(WORKSPACE_ROLES).toEqual(["owner", "admin", "editor", "viewer"]);
+    expect(WORKSPACE_ROLES.values).toEqual(["owner", "admin", "editor", "viewer"]);
     expect(WORKSPACE_ROLE_RANK.viewer).toBeLessThan(WORKSPACE_ROLE_RANK.editor);
     expect(WORKSPACE_ROLE_RANK.editor).toBeLessThan(WORKSPACE_ROLE_RANK.admin);
     expect(WORKSPACE_ROLE_RANK.admin).toBeLessThan(WORKSPACE_ROLE_RANK.owner);
 
-    for (const role of WORKSPACE_ROLES) {
+    for (const role of WORKSPACE_ROLES.values) {
       expect(workspaceRoleSchema.parse(role)).toBe(role);
     }
     expect(workspaceRoleSchema.safeParse("superadmin").success).toBe(false);
     expect(workspaceRoleSchema.safeParse("").success).toBe(false);
 
-    for (const status of WORKSPACE_INVITATION_STATUSES) {
+    for (const status of WORKSPACE_INVITATION_STATUSES.values) {
       expect(workspaceInvitationStatusSchema.parse(status)).toBe(status);
     }
     expect(workspaceInvitationStatusSchema.safeParse("unknown").success).toBe(false);
@@ -91,8 +91,8 @@ describe("Workspace RBAC domain model & scope mapping", () => {
   });
 
   test("assertWorkspaceRole enforces all 16 (role, minRole) pairs and throws FORBIDDEN on privilege escalation", () => {
-    for (const role of WORKSPACE_ROLES) {
-      for (const minRole of WORKSPACE_ROLES) {
+    for (const role of WORKSPACE_ROLES.values) {
+      for (const minRole of WORKSPACE_ROLES.values) {
         const shouldAllow = WORKSPACE_ROLE_RANK[role] >= WORKSPACE_ROLE_RANK[minRole];
         if (shouldAllow) {
           expect(() => assertWorkspaceRole(role, minRole, "workspace.manage")).not.toThrow();
@@ -115,8 +115,8 @@ describe("Workspace RBAC domain model & scope mapping", () => {
   });
 
   test("property: higher workspace roles monotonically subsume lower role permissions and scope intersections stay bounded", () => {
-    const arbRole = fc.constantFrom<WorkspaceRole>(...WORKSPACE_ROLES);
-    const arbAction = fc.constantFrom<ScopeAction>(...SCOPE_ACTIONS);
+    const arbRole = fc.constantFrom<WorkspaceRole>(...WORKSPACE_ROLES.values);
+    const arbAction = fc.constantFrom<ScopeAction>(...SCOPE_ACTIONS.values);
 
     fc.assert(
       fc.property(arbRole, arbRole, arbAction, (lowRole, highRole, action) => {

@@ -575,7 +575,7 @@ describe("SqliteObjectStore", () => {
             .get(workspaceId)?.count ?? 0,
         );
       seedBuiltInObjectTypesSync(ctx.db, workspaceId, "2026-12-14T00:00:00.000Z");
-      expect(countTypes()).toBe(CORE_ENTITY_TYPES.length);
+      expect(countTypes()).toBe(CORE_ENTITY_TYPES.values.length);
 
       ctx.sqlite.query("DELETE FROM object_types WHERE workspace_id = ?").run(workspaceId);
       expect(countTypes()).toBe(0);
@@ -584,13 +584,13 @@ describe("SqliteObjectStore", () => {
       ctx.sqlite.exec("BEGIN IMMEDIATE;");
       try {
         seedBuiltInObjectTypesSync(ctx.db, workspaceId, "2026-12-14T00:00:00.000Z");
-        expect(countTypes()).toBe(CORE_ENTITY_TYPES.length);
+        expect(countTypes()).toBe(CORE_ENTITY_TYPES.values.length);
       } finally {
         ctx.sqlite.exec("ROLLBACK;");
       }
       expect(countTypes()).toBe(0);
       seedBuiltInObjectTypesSync(ctx.db, workspaceId, "2026-12-14T00:00:00.000Z");
-      expect(countTypes()).toBe(CORE_ENTITY_TYPES.length);
+      expect(countTypes()).toBe(CORE_ENTITY_TYPES.values.length);
 
       // Same workspace ID recreated: the composite type registry must be rebuilt from SQL.
       ctx.sqlite.query("DELETE FROM workspaces WHERE id = ?").run(workspaceId);
@@ -602,7 +602,7 @@ describe("SqliteObjectStore", () => {
         )
         .run(workspaceId);
       seedBuiltInObjectTypesSync(ctx.db, workspaceId, "2026-12-14T00:00:00.000Z");
-      expect(countTypes()).toBe(CORE_ENTITY_TYPES.length);
+      expect(countTypes()).toBe(CORE_ENTITY_TYPES.values.length);
     });
   });
 

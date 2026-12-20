@@ -194,7 +194,7 @@ describe("Enterprise Kernel V2 — Chunking, Multi-Entity Ask, Context Packs & C
   });
 
   test("Ask V2 modes, EntityRef scope, and dual text/record AskCitation union validate cleanly", () => {
-    expect(ASK_CONTEXT_MODES).toEqual([
+    expect(ASK_CONTEXT_MODES.values).toEqual([
       "all",
       "space",
       "project",
@@ -359,9 +359,9 @@ describe("Enterprise Kernel V2 — Chunking, Multi-Entity Ask, Context Packs & C
       "https://inkade.example.com/mcp",
     );
 
-    expect(CONNECT_HOST_KINDS).toContain("antigravity");
-    expect(CONNECT_HOST_KINDS).toContain("copilot");
-    expect(CONNECT_HOST_KINDS).toContain("pi");
+    expect(CONNECT_HOST_KINDS.values).toContain("antigravity");
+    expect(CONNECT_HOST_KINDS.values).toContain("copilot");
+    expect(CONNECT_HOST_KINDS.values).toContain("pi");
     expect(connectHostToHarnessName("claude_code")).toBe("claude-code");
     expect(connectHostToHarnessName("pi")).toBe("pi");
     expect(connectHostToHarnessName("bb_paseo")).toBe("any");

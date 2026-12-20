@@ -1083,7 +1083,13 @@ describe("Sync V3 semantic coverage, protected fields, CVR, and manifest isolati
       fileURLToPath(new URL("../protocol-lite.ts", import.meta.url)),
     ).text();
     const imports = new Bun.Transpiler({ loader: "ts" }).scanImports(protocolLiteText);
-    expect(imports).toEqual([]);
+    expect(imports).toEqual([
+      { kind: "import-statement", path: "./domain-literals.ts" },
+    ]);
+    const domainLiteralsText = await Bun.file(
+      fileURLToPath(new URL("../domain-literals.ts", import.meta.url)),
+    ).text();
+    expect(new Bun.Transpiler({ loader: "ts" }).scanImports(domainLiteralsText)).toEqual([]);
     expect(protocolLiteText).not.toMatch(/from\s+["']zod["']/i);
     expect(ENTITY_TYPE_MANIFEST_HASH).toBe(PROTOCOL_LITE_MANIFEST_HASH);
 

@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  assertNever,
   asTaskId,
   ID_PREFIXES,
   isPrefixedId,
@@ -150,10 +151,8 @@ export function applyInkadeEventToQueryCache(
     case "sync.poke":
       return;
 
-    default: {
-      const _exhaustive: never = event;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(event, "InkadeEvent");
   }
 }
 

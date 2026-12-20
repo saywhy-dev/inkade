@@ -12,8 +12,8 @@ import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from 
 import { defineToolDefinition } from "../tool-builder.ts";
 import { mcpResponseFormatSchema } from "../toolsets.ts";
 
-const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.map((k) => `'${k}'`).join("|");
-const SEARCH_MODES_LABEL = SEMANTIC_SEARCH_MODES.map((m) => `'${m}'`).join("|");
+const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.values.map((k) => `'${k}'`).join("|");
+const SEARCH_MODES_LABEL = SEMANTIC_SEARCH_MODES.values.map((m) => `'${m}'`).join("|");
 
 export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
   search_documents: defineToolDefinition({

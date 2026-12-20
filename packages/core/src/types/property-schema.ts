@@ -13,11 +13,14 @@ import {
 } from "./common.ts";
 import type { DocumentSummary } from "./document.ts";
 import {
+  objectDefaultLayoutSchema,
   openEntityTypeSchema,
   type OpenEntityType,
 } from "../open-objects/types.ts";
+import { QUERY_FILTER_OPERATORS } from "../query/operator-matrix.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const PROPERTY_FIELD_TYPES = [
+export const PROPERTY_FIELD_TYPES = /*#__PURE__*/ defineLiteralSet([
   "text",
   "number",
   "select",
@@ -26,11 +29,11 @@ export const PROPERTY_FIELD_TYPES = [
   "checkbox",
   "url",
   "relation_doc",
-] as const;
-export type PropertyFieldType = (typeof PROPERTY_FIELD_TYPES)[number];
-export const propertyFieldTypeSchema = z.enum(PROPERTY_FIELD_TYPES);
+]);
+export type PropertyFieldType = (typeof PROPERTY_FIELD_TYPES.values)[number];
+export const propertyFieldTypeSchema = z.enum(PROPERTY_FIELD_TYPES.values);
 
-export const PROPERTY_OPTION_COLORS = [
+export const PROPERTY_OPTION_COLORS = /*#__PURE__*/ defineLiteralSet([
   "indigo",
   "blue",
   "teal",
@@ -41,17 +44,17 @@ export const PROPERTY_OPTION_COLORS = [
   "pink",
   "violet",
   "slate",
-] as const;
-export type PropertyOptionColor = (typeof PROPERTY_OPTION_COLORS)[number];
-export const propertyOptionColorSchema = z.enum(PROPERTY_OPTION_COLORS);
+]);
+export type PropertyOptionColor = (typeof PROPERTY_OPTION_COLORS.values)[number];
+export const propertyOptionColorSchema = z.enum(PROPERTY_OPTION_COLORS.values);
 
-export const PROPERTY_NUMBER_FORMATS = ["plain", "percent", "currency", "unit"] as const;
-export type PropertyNumberFormat = (typeof PROPERTY_NUMBER_FORMATS)[number];
-export const propertyNumberFormatSchema = z.enum(PROPERTY_NUMBER_FORMATS);
+export const PROPERTY_NUMBER_FORMATS = /*#__PURE__*/ defineLiteralSet(["plain", "percent", "currency", "unit"]);
+export type PropertyNumberFormat = (typeof PROPERTY_NUMBER_FORMATS.values)[number];
+export const propertyNumberFormatSchema = z.enum(PROPERTY_NUMBER_FORMATS.values);
 
-export const PROPERTY_SCHEMA_SCOPE_TYPES = ["workspace", "space", "project", "template"] as const;
-export type PropertySchemaScopeType = (typeof PROPERTY_SCHEMA_SCOPE_TYPES)[number];
-export const propertySchemaScopeTypeSchema = z.enum(PROPERTY_SCHEMA_SCOPE_TYPES);
+export const PROPERTY_SCHEMA_SCOPE_TYPES = /*#__PURE__*/ defineLiteralSet(["workspace", "space", "project", "template"]);
+export type PropertySchemaScopeType = (typeof PROPERTY_SCHEMA_SCOPE_TYPES.values)[number];
+export const propertySchemaScopeTypeSchema = z.enum(PROPERTY_SCHEMA_SCOPE_TYPES.values);
 
 export const PROPERTY_KEY_REGEX = /^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/;
 
@@ -182,36 +185,20 @@ export interface PropertySchemaValidationResult {
   readonly missingRequired: readonly string[];
 }
 
-export const INKADE_VIEW_DISPLAY_MODES = ["table", "cards", "board"] as const;
-export type InkadeViewDisplayMode = (typeof INKADE_VIEW_DISPLAY_MODES)[number];
-export const inkadeViewDisplayModeSchema = z.enum(INKADE_VIEW_DISPLAY_MODES);
-
 export const inkadeViewSortRuleSchema = z.object({
   field: z.string().trim().min(1).max(64),
   dir: sortDirectionSchema.default("desc"),
 });
 export type InkadeViewSortRule = z.infer<typeof inkadeViewSortRuleSchema>;
 
-export const INKADE_VIEW_FILTER_OPS = [
-  "eq",
-  "neq",
-  "contains",
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-  "in",
-] as const;
-export type InkadeViewFilterOp = (typeof INKADE_VIEW_FILTER_OPS)[number];
-
 export const inkadeViewStructuredConditionSchema = z.object({
-  op: z.enum(INKADE_VIEW_FILTER_OPS),
+  op: z.enum(QUERY_FILTER_OPERATORS.values),
   value: z.unknown(),
 });
 export type InkadeViewStructuredCondition = z.infer<typeof inkadeViewStructuredConditionSchema>;
 
 export const inkadeViewSpecSchema = z.object({
-  mode: inkadeViewDisplayModeSchema.default("table"),
+  mode: objectDefaultLayoutSchema.default("table"),
   entityType: openEntityTypeSchema.optional(),
   spaceId: spaceIdSchema.optional(),
   projectId: projectIdSchema.optional(),
@@ -233,7 +220,7 @@ export type InkadeViewSpecInput = z.input<typeof inkadeViewSpecSchema>;
 export type InkadeViewSpec = z.infer<typeof inkadeViewSpecSchema>;
 
 export const viewQueryRequestSchema = z.object({
-  mode: inkadeViewDisplayModeSchema.optional(),
+  mode: objectDefaultLayoutSchema.optional(),
   entityType: openEntityTypeSchema.optional(),
   spaceId: spaceIdSchema.optional(),
   projectId: projectIdSchema.optional(),

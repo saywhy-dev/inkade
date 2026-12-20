@@ -8,7 +8,7 @@ export interface VisibilityClauseFilter {
   readonly allowedVisibilities?: readonly DocumentVisibility[] | undefined;
 }
 
-const VALID_VISIBILITY_SET: ReadonlySet<string> = new Set(DOCUMENT_VISIBILITIES);
+const VALID_VISIBILITY_SET: ReadonlySet<string> = new Set(DOCUMENT_VISIBILITIES.values);
 
 function resolveAllowedVisibilities(
   filter?: VisibilityClauseFilter,
@@ -27,7 +27,7 @@ function resolveAllowedVisibilities(
     return VALID_VISIBILITY_SET.has(filter.visibility) ? [filter.visibility] : null;
   }
   if (filter?.includeSystem) {
-    return [...DOCUMENT_VISIBILITIES];
+    return [...DOCUMENT_VISIBILITIES.values];
   }
   return ["user"];
 }

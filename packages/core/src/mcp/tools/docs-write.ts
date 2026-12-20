@@ -14,9 +14,9 @@ import {
 import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 
-const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.map((k) => `'${k}'`).join("|");
-const DOCUMENT_STATUSES_LABEL = DOCUMENT_STATUSES.map((s) => `'${s}'`).join("|");
-const PATCH_MODES_LABEL = PATCH_MODES.map((m) => `'${m}'`).join("|");
+const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.values.map((k) => `'${k}'`).join("|");
+const DOCUMENT_STATUSES_LABEL = DOCUMENT_STATUSES.values.map((s) => `'${s}'`).join("|");
+const PATCH_MODES_LABEL = PATCH_MODES.values.map((m) => `'${m}'`).join("|");
 
 export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
   upsert_document: defineToolDefinition({

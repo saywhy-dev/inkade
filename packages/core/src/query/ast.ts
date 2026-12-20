@@ -1,11 +1,13 @@
+import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
 import { z } from "zod";
 import { InkadeError } from "../errors.ts";
 import { normalizeTagKey } from "../normalizers-pure.ts";
 import { isValidPropertyDateString } from "../property-validation.ts";
-import { objectVisibilitySchema, type ObjectVisibility } from "../open-objects/types.ts";
 import {
+  documentVisibilitySchema,
   entityTypePatternSchema,
   sortDirectionSchema,
+  type DocumentVisibility,
   type EntityTypePattern,
   type SortDirection,
 } from "../types/common.ts";
@@ -89,8 +91,9 @@ export type ObjectQueryFilterField = ObjectQueryScalarField | PropertyFilterFiel
 export type QueryScalarPrimitive = string | number | boolean;
 export type QueryCursorValue = string | number | boolean | null;
 
-export type ObjectQueryTagMode = "any" | "all";
-export const objectQueryTagModeSchema = z.enum(["any", "all"]);
+const OBJECT_QUERY_TAG_MODES = /*#__PURE__*/ defineLiteralSet(["any", "all"]);
+export type ObjectQueryTagMode = (typeof OBJECT_QUERY_TAG_MODES.values)[number];
+export const objectQueryTagModeSchema = z.enum(OBJECT_QUERY_TAG_MODES.values);
 
 export function isScalarFilterField(field: string): field is ObjectQueryScalarField {
   return SCALAR_FIELD_SET.has(field);
@@ -136,12 +139,23 @@ const scalarPrimitiveSchema = z.union([
 
 const scalarNullablePrimitiveSchema = z.union([scalarPrimitiveSchema, z.null()]);
 
-export const queryFilterOperatorSchema = z.enum(QUERY_FILTER_OPERATORS);
+export const queryFilterOperatorSchema = z.enum(QUERY_FILTER_OPERATORS.values);
+
+const EQ_NEQ_FILTER_OPERATORS = /*#__PURE__*/ defineLiteralSubset(QUERY_FILTER_OPERATORS, [
+  "eq",
+  "neq",
+]);
+const RANGE_FILTER_OPERATORS = /*#__PURE__*/ defineLiteralSubset(QUERY_FILTER_OPERATORS, [
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+]);
 
 const eqNeqFilterSchema = z
   .object({
     field: objectQueryFilterFieldSchema,
-    op: z.enum(["eq", "neq"]),
+    op: z.enum(EQ_NEQ_FILTER_OPERATORS.values),
     value: scalarNullablePrimitiveSchema,
     propertyType: propertyFieldTypeSchema.optional(),
   })
@@ -150,7 +164,7 @@ const eqNeqFilterSchema = z
 const rangeFilterSchema = z
   .object({
     field: objectQueryFilterFieldSchema,
-    op: z.enum(["gt", "gte", "lt", "lte"]),
+    op: z.enum(RANGE_FILTER_OPERATORS.values),
     value: z.union([z.string().max(500), z.number().finite()]),
     propertyType: propertyFieldTypeSchema.optional(),
   })
@@ -317,7 +331,7 @@ export const objectQueryScopeFilterSchema = z
     allowedEntityTypes: z.array(entityTypePatternSchema).max(64).optional(),
     tagAllowlist: tagFilterArraySchema.optional(),
     allowedTrustTiers: z.array(contentTrustTierSchema).max(10).optional(),
-    allowedVisibilities: z.array(objectVisibilitySchema).max(4).optional(),
+    allowedVisibilities: z.array(documentVisibilitySchema).max(4).optional(),
     entitySubtypes: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
   })
   .strict();
@@ -328,7 +342,7 @@ export interface ObjectQueryScopeFilter {
   readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
-  readonly allowedVisibilities?: readonly ObjectVisibility[] | undefined;
+  readonly allowedVisibilities?: readonly DocumentVisibility[] | undefined;
   readonly entitySubtypes?: readonly string[] | undefined;
 }
 

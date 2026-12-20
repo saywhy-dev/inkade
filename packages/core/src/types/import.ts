@@ -8,14 +8,15 @@ import {
 } from "../ids.ts";
 import type { DocumentKind } from "./common.ts";
 import type { WorkspaceAttachmentRestoreReport } from "./export.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const IMPORT_FORMATS = ["obsidian", "notion", "readwise", "html", "docx"] as const;
-export type ImportFormat = (typeof IMPORT_FORMATS)[number];
-export const importFormatSchema = z.enum(IMPORT_FORMATS);
+export const IMPORT_FORMATS = /*#__PURE__*/ defineLiteralSet(["obsidian", "notion", "readwise", "html", "docx"]);
+export type ImportFormat = (typeof IMPORT_FORMATS.values)[number];
+export const importFormatSchema = z.enum(IMPORT_FORMATS.values);
 
-export const IMPORT_CONFLICT_POLICIES = ["rename", "skip", "overwrite"] as const;
-export type ImportConflictPolicy = (typeof IMPORT_CONFLICT_POLICIES)[number];
-export const importConflictPolicySchema = z.enum(IMPORT_CONFLICT_POLICIES);
+export const IMPORT_CONFLICT_POLICIES = /*#__PURE__*/ defineLiteralSet(["rename", "skip", "overwrite"]);
+export type ImportConflictPolicy = (typeof IMPORT_CONFLICT_POLICIES.values)[number];
+export const importConflictPolicySchema = z.enum(IMPORT_CONFLICT_POLICIES.values);
 
 /**
  * Single source of truth for workspace archive budgets (I2): shared across export pre-checks,

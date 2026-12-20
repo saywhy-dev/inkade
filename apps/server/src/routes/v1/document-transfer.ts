@@ -161,7 +161,7 @@ export function registerDocumentTransferRoutes(
           "X-Inkade-Export-Attachments-Count": String(result.attachmentsCount),
           "X-Inkade-Export-Missing-Attachments-Count": String(result.missingAttachmentsCount),
           "X-Inkade-Export-Documents-Count": String(result.documentCount),
-          "Access-Control-Expose-Headers": INKADE_EXPORT_RECEIPT_HEADERS.join(", "),
+          "Access-Control-Expose-Headers": INKADE_EXPORT_RECEIPT_HEADERS.values.join(", "),
         },
       }),
     });

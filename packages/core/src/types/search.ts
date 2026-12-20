@@ -19,6 +19,7 @@ import {
 import { contentTrustTierSchema, type ContentTrustTier } from "./trust.ts";
 import { openEntityTypeSchema, type OpenEntityType } from "../open-objects/types.ts";
 import type { EntityType } from "./common.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export interface SearchHit {
   readonly entityType: OpenEntityType;
@@ -194,8 +195,8 @@ export interface ReindexSearchResult {
   readonly model: string;
 }
 
-export const CONTEXTUAL_RELATED_MATCH_REASONS = ["keyword", "comment", "semantic"] as const;
-export type ContextualRelatedMatchReason = (typeof CONTEXTUAL_RELATED_MATCH_REASONS)[number];
+export const CONTEXTUAL_RELATED_MATCH_REASONS = /*#__PURE__*/ defineLiteralSet(["keyword", "comment", "semantic"]);
+export type ContextualRelatedMatchReason = (typeof CONTEXTUAL_RELATED_MATCH_REASONS.values)[number];
 
 export const contextualRelatedInputSchema = z.object({
   text: z.string().trim().min(10).max(8000),

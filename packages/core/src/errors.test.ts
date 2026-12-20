@@ -30,7 +30,7 @@ const ALL_ERROR_CODES = Object.keys(ERROR_METADATA) as InkadeErrorCode[];
 
 describe("core error metadata single source of truth", () => {
   test("covers all 14 InkadeErrorCode entries and preserves the 6-value I3 category union", () => {
-    expect(INKADE_ERROR_CATEGORIES).toEqual([
+    expect(INKADE_ERROR_CATEGORIES.values).toEqual([
       "retryable",
       "permanent",
       "protocol",
@@ -48,7 +48,7 @@ describe("core error metadata single source of truth", () => {
       expect(getErrorCategory(code)).toBe(meta.category);
       expect(isRetryableErrorCode(code)).toBe(meta.retryable);
       expect(isPermanentRejectionErrorCode(code)).toBe(meta.permanentSyncRejection);
-      expect(INKADE_ERROR_CATEGORIES).toContain(meta.category);
+      expect(INKADE_ERROR_CATEGORIES.values).toContain(meta.category);
     }
 
     expect(ERROR_METADATA.PROTOCOL_VERSION_MISMATCH.httpStatus).toBe(400);
@@ -63,14 +63,14 @@ describe("core error metadata single source of truth", () => {
 
   test("derives SYNC_PERMANENT_REJECTION_ERROR_CODES from ERROR_METADATA + SYNC_ONLY_ERROR_METADATA", () => {
     const syncKeys = Object.keys(SYNC_PUSH_ERROR_METADATA).sort();
-    expect(syncKeys).toEqual([...SYNC_PUSH_ERROR_CODES].sort());
+    expect(syncKeys).toEqual([...SYNC_PUSH_ERROR_CODES.values].sort());
     expect(Object.keys(SYNC_ONLY_ERROR_METADATA).sort()).toEqual([
       "BLOB_NOT_FOUND",
       "GROUP_ABORTED",
       "PAYLOAD_TOO_LARGE",
     ]);
 
-    for (const code of SYNC_PUSH_ERROR_CODES) {
+    for (const code of SYNC_PUSH_ERROR_CODES.values) {
       const meta = SYNC_PUSH_ERROR_METADATA[code];
       expect(SYNC_PERMANENT_REJECTION_ERROR_CODES.has(code)).toBe(meta.permanentSyncRejection);
       expect(isPermanentSyncRejectionCode(code)).toBe(meta.permanentSyncRejection);

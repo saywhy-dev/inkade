@@ -5,11 +5,12 @@ import {
   INKADE_TASK_FENCE_LANG,
   parseFenceYamlOrKv,
 } from "./fence.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export { INKADE_TASK_FENCE_LANG };
 
-export const TASK_EMBED_DISPLAY_MODES = ["card", "compact", "inline"] as const;
-export type TaskEmbedDisplayMode = (typeof TASK_EMBED_DISPLAY_MODES)[number];
+export const TASK_EMBED_DISPLAY_MODES = /*#__PURE__*/ defineLiteralSet(["card", "compact", "inline"]);
+export type TaskEmbedDisplayMode = (typeof TASK_EMBED_DISPLAY_MODES.values)[number];
 
 export interface InkadeTaskFencePayload {
   readonly id: string;

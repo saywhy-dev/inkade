@@ -8,7 +8,6 @@ import {
   type AttachmentId,
   type AttachmentRecord,
   type EntityAttachmentRecord,
-  type EntityAttachmentRole,
   type EntityRef,
   type ObjectBlobRecord,
   type ObjectBlobRole,
@@ -204,7 +203,7 @@ export function createEntityAttachmentOps(ctx: SqliteRepoContext) {
     workspaceId: WorkspaceId,
     attachmentId: AttachmentId,
     target: EntityRef,
-    role?: EntityAttachmentRole,
+    role?: ObjectBlobRole,
   ): Promise<readonly EntityAttachmentRecord[]> {
     return ctx.tx.runAtomic(() => {
       const resolved = resolveBindingTarget(ctx, workspaceId, target.entityType, target.entityId, "explicit", "");

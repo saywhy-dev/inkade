@@ -65,7 +65,7 @@ export interface ViewFilterController {
   readonly legacyScalarPatch: LegacyScalarUrlPatch;
 }
 
-const VALID_OPERATORS = new Set<string>(FILTER_RULE_OPERATORS);
+const VALID_OPERATORS = new Set<string>(FILTER_RULE_OPERATORS.values);
 
 function getRuleDimId(rule: FilterRuleInput): string {
   return "dimId" in rule ? rule.dimId : rule.dimensionId;

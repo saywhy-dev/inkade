@@ -154,7 +154,7 @@ function HealthAuditScanContent({
   return (
     <>
       <div className="grid grid-cols-3 gap-2">
-        {WORKSPACE_HEALTH_ISSUE_KINDS.map((issueKind) => (
+        {WORKSPACE_HEALTH_ISSUE_KINDS.values.map((issueKind) => (
           <Card
             className="gap-0.5 px-3 py-2"
             key={issueKind}

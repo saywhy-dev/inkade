@@ -2,15 +2,16 @@ import { z } from "zod";
 import type { ScopeTargetEntityType, TokenPermission } from "../types/index.ts";
 import { mcpOutputObject } from "./schemas.ts";
 import type { McpToolset } from "./toolsets.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const INKADE_TOOL_ACTION_CATEGORIES = [
+export const INKADE_TOOL_ACTION_CATEGORIES = /*#__PURE__*/ defineLiteralSet([
   "read",
   "write",
   "ui",
   "remove",
   "governance",
-] as const;
-export type InkadeToolActionCategory = (typeof INKADE_TOOL_ACTION_CATEGORIES)[number];
+]);
+export type InkadeToolActionCategory = (typeof INKADE_TOOL_ACTION_CATEGORIES.values)[number];
 
 export interface InkadeToolAnnotations {
   readonly readOnlyHint: boolean;

@@ -1,4 +1,5 @@
 import {
+  assertNever,
   computeScopeHash,
   isHiddenResourceNotFoundError,
   isInkadeError,
@@ -61,10 +62,8 @@ function mapInkadeErrorCode(code: InkadeErrorCode): SyncPushErrorCode {
     case "PROTOCOL_VERSION_MISMATCH":
     case "INTERNAL_ERROR":
       return code;
-    default: {
-      const exhaustive: never = code;
-      return exhaustive;
-    }
+    default:
+      return assertNever(code, "InkadeErrorCode");
   }
 }
 

@@ -24,7 +24,6 @@ import {
   OBJECT_BLOB_ROLES,
   OBJECT_BLOB_SOURCES,
   OBJECT_DEFAULT_LAYOUTS,
-  OBJECT_VISIBILITIES,
   type OpenEntityType,
 } from "@inkade/core";
 import { workspaces } from "./workspace-auth.ts";
@@ -43,7 +42,7 @@ export const spaces = sqliteTable(
     name: text("name").notNull(),
     icon: text("icon"),
     color: text("color"),
-    defaultKind: text("default_kind", { enum: DOCUMENT_KINDS }),
+    defaultKind: text("default_kind", { enum: DOCUMENT_KINDS.values }),
     guidanceDocId: text("guidance_doc_id").references((): AnySQLiteColumn => documents.id, {
       onDelete: "set null",
     }),
@@ -80,7 +79,7 @@ export const objectTypes = sqliteTable(
     icon: text("icon").notNull().default("file"),
     description: text("description").notNull().default(""),
     capabilitiesJson: text("capabilities_json").notNull().default("[]"),
-    defaultLayout: text("default_layout", { enum: OBJECT_DEFAULT_LAYOUTS })
+    defaultLayout: text("default_layout", { enum: OBJECT_DEFAULT_LAYOUTS.values })
       .notNull()
       .default("table"),
     builtIn: integer("built_in", { mode: "boolean" }).notNull().default(false),
@@ -109,7 +108,7 @@ export const blobs = sqliteTable(
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    lifecycle: text("lifecycle", { enum: BLOB_LIFECYCLES }).notNull().default("live"),
+    lifecycle: text("lifecycle", { enum: BLOB_LIFECYCLES.values }).notNull().default("live"),
     mimeType: text("mime_type").notNull(),
     byteSize: integer("byte_size").notNull(),
     sha256: text("sha256").notNull(),
@@ -147,10 +146,10 @@ export const blobDerivatives = sqliteTable(
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: BLOB_DERIVATIVE_KINDS }).notNull(),
+    kind: text("kind", { enum: BLOB_DERIVATIVE_KINDS.values }).notNull(),
     payloadJson: text("payload_json"),
     byteSize: integer("byte_size").notNull().default(0),
-    errorCode: text("error_code", { enum: BLOB_EXTRACTION_ERROR_CODES }),
+    errorCode: text("error_code", { enum: BLOB_EXTRACTION_ERROR_CODES.values }),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -199,10 +198,10 @@ export const objects = sqliteTable(
     summary: text("summary").notNull().default(""),
     icon: text("icon"),
     coverBlobId: text("cover_blob_id").references(() => blobs.id, { onDelete: "set null" }),
-    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS })
+    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS.values })
       .notNull()
       .default("owner_authored"),
-    visibility: text("visibility", { enum: OBJECT_VISIBILITIES }).notNull().default("user"),
+    visibility: text("visibility", { enum: DOCUMENT_VISIBILITIES.values }).notNull().default("user"),
     dataJson: text("data_json").notNull().default("{}"),
     ownerAttestedAt: text("owner_attested_at"),
     ownerAttestedBy: text("owner_attested_by"),
@@ -265,8 +264,8 @@ export const objectBlobs = sqliteTable(
     blobId: text("blob_id")
       .notNull()
       .references(() => blobs.id, { onDelete: "cascade" }),
-    role: text("role", { enum: OBJECT_BLOB_ROLES }).notNull().default("attachment"),
-    source: text("source", { enum: OBJECT_BLOB_SOURCES }).notNull().default("explicit"),
+    role: text("role", { enum: OBJECT_BLOB_ROLES.values }).notNull().default("attachment"),
+    source: text("source", { enum: OBJECT_BLOB_SOURCES.values }).notNull().default("explicit"),
     sourceRefId: text("source_ref_id").notNull().default(""),
     createdAt: text("created_at").notNull(),
     deletedAt: text("deleted_at"),
@@ -317,14 +316,14 @@ export const documents = sqliteTable(
     spaceId: text("space_id")
       .notNull()
       .references((): AnySQLiteColumn => spaces.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: DOCUMENT_KINDS }).notNull(),
+    kind: text("kind", { enum: DOCUMENT_KINDS.values }).notNull(),
     title: text("title").notNull(),
     icon: text("icon"),
-    docStatus: text("doc_status", { enum: DOCUMENT_STATUSES }),
+    docStatus: text("doc_status", { enum: DOCUMENT_STATUSES.values }),
     slug: text("slug").notNull(),
     dailyDate: text("daily_date"),
-    visibility: text("visibility", { enum: DOCUMENT_VISIBILITIES }).notNull().default("user"),
-    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS }).notNull().default("owner_authored"),
+    visibility: text("visibility", { enum: DOCUMENT_VISIBILITIES.values }).notNull().default("user"),
+    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS.values }).notNull().default("owner_authored"),
     ownerAttestedAt: text("owner_attested_at"),
     ownerAttestedBy: text("owner_attested_by"),
     ownerAttestedHash: text("owner_attested_hash"),
@@ -339,7 +338,7 @@ export const documents = sqliteTable(
     unreadAgentUpdate: integer("unread_agent_update", { mode: "boolean" })
       .notNull()
       .default(false),
-    lastEditedByType: text("last_edited_by_type", { enum: ACTOR_TYPES }).notNull().default("human"),
+    lastEditedByType: text("last_edited_by_type", { enum: ACTOR_TYPES.values }).notNull().default("human"),
     trashedAt: text("trashed_at"),
     trashGeneration: text("trash_generation"),
     createdAt: text("created_at").notNull(),
@@ -433,10 +432,10 @@ export const documentRevisions = sqliteTable(
     contentMarkdown: text("content_markdown").notNull(),
     outlineSnapshotJson: text("outline_snapshot_json"),
     changeSummary: text("change_summary"),
-    actorType: text("actor_type", { enum: ACTOR_TYPES }).notNull(),
+    actorType: text("actor_type", { enum: ACTOR_TYPES.values }).notNull(),
     actorId: text("actor_id"),
     batchId: text("batch_id"),
-    executionMode: text("execution_mode", { enum: EXECUTION_MODES }).notNull().default("autonomous"),
+    executionMode: text("execution_mode", { enum: EXECUTION_MODES.values }).notNull().default("autonomous"),
     reversedByAuditId: text("reversed_by_audit_id"),
     createdAt: text("created_at").notNull(),
   },
@@ -454,7 +453,7 @@ export const documentTemplates = sqliteTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    kind: text("kind", { enum: DOCUMENT_KINDS }).notNull(),
+    kind: text("kind", { enum: DOCUMENT_KINDS.values }).notNull(),
     description: text("description").notNull().default(""),
     contentMarkdown: text("content_markdown").notNull().default(""),
     isDefaultDaily: integer("is_default_daily", { mode: "boolean" }).notNull().default(false),

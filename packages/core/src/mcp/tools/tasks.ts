@@ -15,7 +15,7 @@ import {
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 
-const TASK_PRIORITIES_LABEL = TASK_PRIORITIES.map((p) => `'${p}'`).join("|");
+const TASK_PRIORITIES_LABEL = TASK_PRIORITIES.values.map((p) => `'${p}'`).join("|");
 
 const taskSharedMutationFields = {
   projectId: projectIdSchema.nullable().optional(),

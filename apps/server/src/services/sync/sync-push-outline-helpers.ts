@@ -6,11 +6,11 @@ import {
   isValidOrderKey,
   markdownToPlainText,
   matchHighlightAnchorContextualWithIndex,
-  type CommentAnchorStatus,
   type DocumentId,
   type DocumentRecord,
   type EntityCommentId,
   type EntityCommentRecord,
+  type EntityLinkReanchorStatus,
   type EntityRef,
   type OutlineNode,
   type OutlineNodeId,
@@ -54,7 +54,7 @@ function resolveOutlineCommentAnchorStatus(
   nodeMap: ReadonlyMap<string, OutlineNode>,
   getNodeTextIndex: (node: OutlineNode) => ReturnType<typeof createNormalizedTextIndex>,
   getCombinedTextIndex: () => ReturnType<typeof createNormalizedTextIndex>,
-): CommentAnchorStatus | null {
+): EntityLinkReanchorStatus | null {
   const anchor = comment.anchor;
   if (!anchor) return null;
   const scopedNodeId =

@@ -1,5 +1,5 @@
 import {
-  InkadeError,
+  assertNever,
   type InkadeToolOutputMap,
   type InkadeToolStrictArgsMap,
 } from "@inkade/core";
@@ -84,13 +84,8 @@ async function handleManageObjectType(
       );
       return { action: "delete", deleted };
     }
-    default: {
-      const _exhaustive: never = args;
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Unsupported manage_object_type action: ${String(_exhaustive)}`,
-      );
-    }
+    default:
+      return assertNever(args, "manage_object_type");
   }
 }
 
@@ -188,13 +183,8 @@ async function handleManageObject(
       );
       return { action: "hard_delete", deleted };
     }
-    default: {
-      const _exhaustive: never = args;
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Unsupported manage_object action: ${String(_exhaustive)}`,
-      );
-    }
+    default:
+      return assertNever(args, "manage_object");
   }
 }
 

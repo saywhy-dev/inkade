@@ -23,39 +23,40 @@ import { isTaskScheduleSpanValid } from "../task-schedule-span.ts";
 import { adeKindSchema, dailyDateSchema, isoTimestampSchema } from "./common.ts";
 import type { ContentTrustTier } from "./trust.ts";
 import { workflowStateCategorySchema } from "./workflow.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const TASK_PRIORITIES = ["p1", "p2", "p3", "p4", "none"] as const;
-export type TaskPriority = (typeof TASK_PRIORITIES)[number];
-export const taskPrioritySchema = z.enum(TASK_PRIORITIES);
+export const TASK_PRIORITIES = /*#__PURE__*/ defineLiteralSet(["p1", "p2", "p3", "p4", "none"]);
+export type TaskPriority = (typeof TASK_PRIORITIES.values)[number];
+export const taskPrioritySchema = z.enum(TASK_PRIORITIES.values);
 
 /** Date bucket filter values accepted by the task center query spec (excludes `completed`). */
-export const TASK_FILTER_DATE_BUCKETS = [
+export const TASK_FILTER_DATE_BUCKETS = /*#__PURE__*/ defineLiteralSet([
   "today",
   "overdue",
   "anytime",
   "tomorrow",
   "week",
   "upcoming",
-] as const;
-export const taskFilterDateBucketSchema = z.enum(TASK_FILTER_DATE_BUCKETS);
+]);
+export const taskFilterDateBucketSchema = z.enum(TASK_FILTER_DATE_BUCKETS.values);
 export type TaskFilterDateBucket = z.infer<typeof taskFilterDateBucketSchema>;
 
 /** Server-side scheduling filter matching Mobile's `scheduledDate === null` semantics. */
-export const TASK_SCHEDULED_STATES = ["all", "scheduled", "unscheduled"] as const;
-export const taskScheduledStateSchema = z.enum(TASK_SCHEDULED_STATES);
+export const TASK_SCHEDULED_STATES = /*#__PURE__*/ defineLiteralSet(["all", "scheduled", "unscheduled"]);
+export const taskScheduledStateSchema = z.enum(TASK_SCHEDULED_STATES.values);
 export type TaskScheduledState = z.infer<typeof taskScheduledStateSchema>;
 
-export const TASK_SCHEDULE_SLOTS = ["morning", "afternoon", "evening"] as const;
-export type TaskScheduleSlot = (typeof TASK_SCHEDULE_SLOTS)[number];
-export const taskScheduleSlotSchema = z.enum(TASK_SCHEDULE_SLOTS);
+export const TASK_SCHEDULE_SLOTS = /*#__PURE__*/ defineLiteralSet(["morning", "afternoon", "evening"]);
+export type TaskScheduleSlot = (typeof TASK_SCHEDULE_SLOTS.values)[number];
+export const taskScheduleSlotSchema = z.enum(TASK_SCHEDULE_SLOTS.values);
 
-export const TASK_RECURRENCE_MODES = ["schedule", "completion"] as const;
-export type TaskRecurrenceMode = (typeof TASK_RECURRENCE_MODES)[number];
-export const taskRecurrenceModeSchema = z.enum(TASK_RECURRENCE_MODES);
+export const TASK_RECURRENCE_MODES = /*#__PURE__*/ defineLiteralSet(["schedule", "completion"]);
+export type TaskRecurrenceMode = (typeof TASK_RECURRENCE_MODES.values)[number];
+export const taskRecurrenceModeSchema = z.enum(TASK_RECURRENCE_MODES.values);
 
-export const TASK_SOURCE_KINDS = ["native", "markdown_mirror"] as const;
-export type TaskSourceKind = (typeof TASK_SOURCE_KINDS)[number];
-export const taskSourceKindSchema = z.enum(TASK_SOURCE_KINDS);
+export const TASK_SOURCE_KINDS = /*#__PURE__*/ defineLiteralSet(["native", "markdown_mirror"]);
+export type TaskSourceKind = (typeof TASK_SOURCE_KINDS.values)[number];
+export const taskSourceKindSchema = z.enum(TASK_SOURCE_KINDS.values);
 
 export const TASK_RECURRENCE_RULES = ["daily", "weekdays", "weekly", "monthly"] as const;
 export type TaskRecurrencePreset = (typeof TASK_RECURRENCE_RULES)[number];
@@ -73,24 +74,24 @@ export const taskRecurrenceRuleSchema = z
   ])
   .refine((val): val is TaskRecurrenceRule => typeof val === "string");
 
-export const TASK_ASSIGNMENT_RELEASE_REASONS = [
+export const TASK_ASSIGNMENT_RELEASE_REASONS = /*#__PURE__*/ defineLiteralSet([
   "completed",
   "canceled",
   "user_revoked",
   "lease_expired",
   "cancel_timeout",
   "reassigned",
-] as const;
-export type TaskAssignmentReleaseReason = (typeof TASK_ASSIGNMENT_RELEASE_REASONS)[number];
-export const taskAssignmentReleaseReasonSchema = z.enum(TASK_ASSIGNMENT_RELEASE_REASONS);
+]);
+export type TaskAssignmentReleaseReason = (typeof TASK_ASSIGNMENT_RELEASE_REASONS.values)[number];
+export const taskAssignmentReleaseReasonSchema = z.enum(TASK_ASSIGNMENT_RELEASE_REASONS.values);
 
-export const FOCUS_SESSION_MODES = ["pomodoro", "deep_work", "stopwatch"] as const;
-export type FocusSessionMode = (typeof FOCUS_SESSION_MODES)[number];
-export const focusSessionModeSchema = z.enum(FOCUS_SESSION_MODES);
+export const FOCUS_SESSION_MODES = /*#__PURE__*/ defineLiteralSet(["pomodoro", "deep_work", "stopwatch"]);
+export type FocusSessionMode = (typeof FOCUS_SESSION_MODES.values)[number];
+export const focusSessionModeSchema = z.enum(FOCUS_SESSION_MODES.values);
 
-export const TASK_REMINDER_CHANNELS = ["in_app", "push"] as const;
-export type TaskReminderChannel = (typeof TASK_REMINDER_CHANNELS)[number];
-export const taskReminderChannelSchema = z.enum(TASK_REMINDER_CHANNELS);
+export const TASK_REMINDER_CHANNELS = /*#__PURE__*/ defineLiteralSet(["in_app", "push"]);
+export type TaskReminderChannel = (typeof TASK_REMINDER_CHANNELS.values)[number];
+export const taskReminderChannelSchema = z.enum(TASK_REMINDER_CHANNELS.values);
 
 export const taskScheduledMinuteSchema = z.number().int().min(0).max(1439);
 

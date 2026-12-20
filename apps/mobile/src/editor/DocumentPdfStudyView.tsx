@@ -405,7 +405,7 @@ export function DocumentPdfStudyView({
               {t("mobile.pdf.highlightTitle")}
             </Text>
             <View style={styles.swatchRow}>
-              {HIGHLIGHT_COLORS.map((color) => {
+              {HIGHLIGHT_COLORS.values.map((color) => {
                 const swatch = theme.colors.highlights[color];
                 const selected = selectedColor === color;
                 return (

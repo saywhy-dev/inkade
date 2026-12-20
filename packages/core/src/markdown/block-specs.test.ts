@@ -37,8 +37,8 @@ describe("markdown block-specs single source of truth", () => {
   });
 
   it("derives highlight specs strictly from HIGHLIGHT_COLORS", () => {
-    expect(HIGHLIGHT_COLOR_SPECS.map((s) => s.color)).toEqual([...HIGHLIGHT_COLORS]);
-    for (const color of HIGHLIGHT_COLORS) {
+    expect(HIGHLIGHT_COLOR_SPECS.map((s) => s.color)).toEqual([...HIGHLIGHT_COLORS.values]);
+    for (const color of HIGHLIGHT_COLORS.values) {
       expect(HIGHLIGHT_COLOR_SPEC_MAP[color].i18nKey).toMatch(/^reader\.highlight/);
       expect(normalizeHighlightColor(color.toUpperCase())).toBe(color);
     }

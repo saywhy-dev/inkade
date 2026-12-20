@@ -365,7 +365,7 @@ export function createSyncOps(ctx: SqliteRepoContext) {
   computeScopedChecksumBuckets(workspaceId: WorkspaceId, scope: SyncScopeFilter, entityTypes?: readonly OpenEntityType[]): Promise<readonly SyncChecksumBucket[]> {
     return syncToPromise(() => {
       const hasExplicitTypes = Boolean(entityTypes && entityTypes.length > 0);
-      const types = hasExplicitTypes ? entityTypes! : SYNC_ENTITY_TYPES;
+      const types = hasExplicitTypes ? entityTypes! : SYNC_ENTITY_TYPES.values;
       const { clauses, params } = buildSyncScopeWhereSql(scope, "c");
       const typePh = types.map(() => "?").join(", ");
       const typeFilterSql = hasExplicitTypes

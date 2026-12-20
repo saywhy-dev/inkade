@@ -71,7 +71,7 @@ const PATTERN_POOL: readonly EntityTypePattern[] = [
 ];
 
 const CONCRETE_ENTITY_POOL: readonly string[] = [
-  ...CORE_ENTITY_TYPES,
+  ...CORE_ENTITY_TYPES.values,
   "custom:invoice",
   "custom:spec",
   "custom:other_item",
@@ -97,8 +97,8 @@ const arbSpaceGraph: fc.Arbitrary<readonly SpaceNode[]> = fc
       );
   });
 
-const arbPermission: fc.Arbitrary<TokenPermission> = fc.constantFrom(...TOKEN_PERMISSIONS);
-const arbAction: fc.Arbitrary<ScopeAction> = fc.constantFrom(...SCOPE_ACTIONS);
+const arbPermission: fc.Arbitrary<TokenPermission> = fc.constantFrom(...TOKEN_PERMISSIONS.values);
+const arbAction: fc.Arbitrary<ScopeAction> = fc.constantFrom(...SCOPE_ACTIONS.values);
 const arbPatternList: fc.Arbitrary<EntityTypePattern[]> = fc.subarray([...PATTERN_POOL]);
 
 const arbScope: fc.Arbitrary<TokenScope> = fc.record({
@@ -113,7 +113,7 @@ const arbScope: fc.Arbitrary<TokenScope> = fc.record({
 
 const arbTarget: fc.Arbitrary<ScopeTarget> = fc.record({
   spaceId: fc.constantFrom<SpaceId | null>(null, ...SPACE_POOL, OUTSIDE_SPACE),
-  entityType: fc.constantFrom<EntityType>(...CORE_ENTITY_TYPES),
+  entityType: fc.constantFrom<EntityType>(...CORE_ENTITY_TYPES.values),
   entitySubtype: fc.constantFrom<string | null | undefined>(
     undefined,
     null,
@@ -536,7 +536,7 @@ describe("scope & scope-rules property invariants (fast-check)", () => {
 
 describe("V3.2 open-object scope/governance properties (fast-check)", () => {
   const arbSlug = fc.stringMatching(/^[a-z][a-z0-9_]{0,20}$/);
-  const arbTier = fc.constantFrom<ContentTrustTier>(...CONTENT_TRUST_TIERS);
+  const arbTier = fc.constantFrom<ContentTrustTier>(...CONTENT_TRUST_TIERS.values);
   const SPACE_NODES: readonly Pick<Space, "id" | "parentId">[] = SPACE_POOL.map((id) => ({
     id,
     parentId: null,
@@ -547,7 +547,7 @@ describe("V3.2 open-object scope/governance properties (fast-check)", () => {
       fc.property(arbSlug, arbTier, (slug, tier) => {
         const entityType = `custom:${slug}` as const;
         const target = { entityType, spaceId: SPACE_POOL[0]!, trustTier: tier };
-        const otherTier = CONTENT_TRUST_TIERS[(CONTENT_TRUST_TIERS.indexOf(tier) + 1) % CONTENT_TRUST_TIERS.length]!;
+        const otherTier = CONTENT_TRUST_TIERS.values[(CONTENT_TRUST_TIERS.values.indexOf(tier) + 1) % CONTENT_TRUST_TIERS.values.length]!;
         expect(isTrustTierScopedEntityType(entityType)).toBe(true);
 
         const base: TokenScope = {
@@ -596,7 +596,7 @@ describe("V3.2 open-object scope/governance properties (fast-check)", () => {
         // allowedEntityTypes mouth
         expect(evaluateScopeAccess({ ...unrestricted, allowedEntityTypes: ["custom:other"] }, "write", target, SPACE_NODES).allowed).toBe(false);
         // allowedTrustTiers mouth
-        const otherTier = CONTENT_TRUST_TIERS[(CONTENT_TRUST_TIERS.indexOf(tier) + 1) % CONTENT_TRUST_TIERS.length]!;
+        const otherTier = CONTENT_TRUST_TIERS.values[(CONTENT_TRUST_TIERS.values.indexOf(tier) + 1) % CONTENT_TRUST_TIERS.values.length]!;
         expect(evaluateScopeAccess({ ...unrestricted, allowedTrustTiers: [otherTier] }, "write", target, SPACE_NODES).allowed).toBe(false);
         // permission mouth
         expect(evaluateScopeAccess({ ...unrestricted, permission: "append" }, "write", target, SPACE_NODES).allowed).toBe(false);

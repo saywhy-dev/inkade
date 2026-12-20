@@ -45,7 +45,7 @@ export const ingestWebhooks = sqliteTable(
     targetSpaceId: text("target_space_id")
       .notNull()
       .references(() => spaces.id, { onDelete: "cascade" }),
-    defaultKind: text("default_kind", { enum: DOCUMENT_KINDS }).notNull().default("clip"),
+    defaultKind: text("default_kind", { enum: DOCUMENT_KINDS.values }).notNull().default("clip"),
     tagsJson: text("tags_json").notNull().default("[]"),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
     lastUsedAt: text("last_used_at"),
@@ -64,7 +64,7 @@ export const publicSites = sqliteTable(
     slug: text("slug").notNull(),
     title: text("title").notNull(),
     subtitle: text("subtitle").notNull().default(""),
-    sourceType: text("source_type", { enum: PUBLIC_SITE_SOURCE_TYPES }).notNull(),
+    sourceType: text("source_type", { enum: PUBLIC_SITE_SOURCE_TYPES.values }).notNull(),
     sourceId: text("source_id").notNull(),
     exposedFieldsJson: text("exposed_fields_json").notNull().default("[]"),
     enableRss: integer("enable_rss", { mode: "boolean" }).notNull().default(true),

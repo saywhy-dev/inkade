@@ -31,7 +31,7 @@ export function listPermissionOptions(
   translate: SharedI18nTranslateFn,
 ): ReadonlyArray<{ readonly value: TokenPermission; readonly label: string }> {
   const labels = getPermissionLabels(translate);
-  return TOKEN_PERMISSIONS.map((value) => ({
+  return TOKEN_PERMISSIONS.values.map((value) => ({
     value,
     label: labels[value],
   }));

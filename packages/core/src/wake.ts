@@ -18,6 +18,7 @@ import {
   type WorkspaceId,
 } from "./ids.ts";
 import {
+  ADE_THREAD_STATUSES,
   adeKindSchema,
   entityRefSchema,
   isoTimestampSchema,
@@ -26,15 +27,16 @@ import {
   type EntityRef,
 } from "./types/common.ts";
 import type { AdeThreadBinding } from "./types/thread.ts";
+import { defineLiteralSet, defineLiteralSubset } from "./domain-literals.ts";
 
 export const MAX_WAKE_HOP = 2 as const;
 export const MAX_WAKE_RECENT_ROOT_HOPS = 3 as const;
 
-export const WAKE_SENDER_KINDS = ["owner", "collaborator", "system"] as const;
-export type WakeSenderKind = (typeof WAKE_SENDER_KINDS)[number];
-export const wakeSenderKindSchema = z.enum(WAKE_SENDER_KINDS);
+export const WAKE_SENDER_KINDS = /*#__PURE__*/ defineLiteralSet(["owner", "collaborator", "system"]);
+export type WakeSenderKind = (typeof WAKE_SENDER_KINDS.values)[number];
+export const wakeSenderKindSchema = z.enum(WAKE_SENDER_KINDS.values);
 
-export const WAKE_REASONS = [
+export const WAKE_REASONS = /*#__PURE__*/ defineLiteralSet([
   "steering",
   "approval_decision",
   "comment_sent",
@@ -43,32 +45,32 @@ export const WAKE_REASONS = [
   "cancel_requested",
   "blocking_reply",
   "unowned_request",
-] as const;
-export type WakeReason = (typeof WAKE_REASONS)[number];
-export const wakeReasonSchema = z.enum(WAKE_REASONS);
+]);
+export type WakeReason = (typeof WAKE_REASONS.values)[number];
+export const wakeReasonSchema = z.enum(WAKE_REASONS.values);
 
-export const WAKE_DELIVERY_STATUSES = [
+export const WAKE_DELIVERY_STATUSES = /*#__PURE__*/ defineLiteralSet([
   "pending",
   "delivered",
   "acked",
   "expired",
   "skipped",
   "failed",
-] as const;
-export type WakeDeliveryStatus = (typeof WAKE_DELIVERY_STATUSES)[number];
-export const wakeDeliveryStatusSchema = z.enum(WAKE_DELIVERY_STATUSES);
+]);
+export type WakeDeliveryStatus = (typeof WAKE_DELIVERY_STATUSES.values)[number];
+export const wakeDeliveryStatusSchema = z.enum(WAKE_DELIVERY_STATUSES.values);
 
-export const HOOK_DIALECTS = ["claude-code", "cursor", "copilot", "antigravity"] as const;
-export type BuiltinHookDialect = (typeof HOOK_DIALECTS)[number];
-export const hookDialectSchema = z.enum(HOOK_DIALECTS);
+export const HOOK_DIALECTS = /*#__PURE__*/ defineLiteralSet(["claude-code", "cursor", "copilot", "antigravity"]);
+export type BuiltinHookDialect = (typeof HOOK_DIALECTS.values)[number];
+export const hookDialectSchema = z.enum(HOOK_DIALECTS.values);
 
-export const BRIDGE_SESSION_STATUSES = ["online", "offline"] as const;
-export type BridgeSessionStatus = (typeof BRIDGE_SESSION_STATUSES)[number];
-export const bridgeSessionStatusSchema = z.enum(BRIDGE_SESSION_STATUSES);
+export const BRIDGE_SESSION_STATUSES = /*#__PURE__*/ defineLiteralSet(["online", "offline"]);
+export type BridgeSessionStatus = (typeof BRIDGE_SESSION_STATUSES.values)[number];
+export const bridgeSessionStatusSchema = z.enum(BRIDGE_SESSION_STATUSES.values);
 
-export const HARNESS_PROFILE_LEVELS = ["L1", "L2", "L3"] as const;
-export type HarnessProfileLevel = (typeof HARNESS_PROFILE_LEVELS)[number];
-export const harnessProfileLevelSchema = z.enum(HARNESS_PROFILE_LEVELS);
+export const HARNESS_PROFILE_LEVELS = /*#__PURE__*/ defineLiteralSet(["L1", "L2", "L3"]);
+export type HarnessProfileLevel = (typeof HARNESS_PROFILE_LEVELS.values)[number];
+export const harnessProfileLevelSchema = z.enum(HARNESS_PROFILE_LEVELS.values);
 
 export const CANCEL_ACK_TIMEOUTS_BY_LEVEL: Readonly<Record<HarnessProfileLevel, number>> = {
   L1: 30_000,
@@ -277,8 +279,13 @@ export const heartbeatBridgeSessionInputSchema = z.object({
 });
 export type HeartbeatBridgeSessionInput = z.infer<typeof heartbeatBridgeSessionInputSchema>;
 
+const ACK_WAKE_EVENT_STATUSES = /*#__PURE__*/ defineLiteralSubset(WAKE_DELIVERY_STATUSES, [
+  "acked",
+  "failed",
+]);
+
 export const ackWakeEventInputSchema = z.object({
-  status: z.enum(["acked", "failed"]).default("acked"),
+  status: z.enum(ACK_WAKE_EVENT_STATUSES.values).default("acked"),
   error: z.string().trim().max(1000).nullable().optional(),
 });
 export type AckWakeEventInput = z.input<typeof ackWakeEventInputSchema>;
@@ -399,11 +406,12 @@ export function resolveCancelAckTimeoutMs(
   return CANCEL_ACK_TIMEOUTS_BY_LEVEL[level];
 }
 
-const ACTIVE_MENTION_BINDING_STATUSES = new Set<AdeThreadStatus>([
-  "queued",
-  "running",
-  "waiting_input",
-]);
+const ACTIVE_MENTION_BINDING_STATUSES: ReadonlySet<AdeThreadStatus> =
+  /*#__PURE__*/ defineLiteralSubset(ADE_THREAD_STATUSES, [
+    "queued",
+    "running",
+    "waiting_input",
+  ]).set;
 
 export interface MentionTargetCandidate {
   readonly bindingId: ThreadBindingId;

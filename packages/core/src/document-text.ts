@@ -1,6 +1,7 @@
 import { isSystemSpaceId, type SpaceId } from "./ids.ts";
 import { normalizeLineEndings, truncateText } from "./text.ts";
-import type { DocumentDisplayTitleInput, DocumentVisibility } from "./types/document.ts";
+import type { DocumentVisibility } from "./types/common.ts";
+import type { DocumentDisplayTitleInput } from "./types/document.ts";
 
 /**
  * Identifies internal system backing documents (`visibility: "system_hidden"` or

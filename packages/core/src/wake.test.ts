@@ -57,9 +57,9 @@ describe("@inkade/core Wake V2 contracts, cancel timeouts, mention routing, and 
 
   test("WAKE_REASONS and wake V2 schemas validate EntityRef targets and reject v1 protocol kind", () => {
     expect(MAX_WAKE_HOP).toBe(2);
-    expect(WAKE_REASONS).toContain("comment_mention");
-    expect(WAKE_REASONS).toContain("task_delegated");
-    expect(WAKE_REASONS).toContain("cancel_requested");
+    expect(WAKE_REASONS.values).toContain("comment_mention");
+    expect(WAKE_REASONS.values).toContain("task_delegated");
+    expect(WAKE_REASONS.values).toContain("cancel_requested");
 
     const sourcePayload = wakeSourcePayloadSchema.parse({
       kind: "inkade.wake.v2",
@@ -193,7 +193,7 @@ describe("@inkade/core Wake V2 contracts, cancel timeouts, mention routing, and 
       },
     ];
 
-    for (const dialect of HOOK_DIALECTS) {
+    for (const dialect of HOOK_DIALECTS.values) {
       expect(formatHookDialectResponse(dialect, "SessionStart", [])).toEqual({});
     }
 

@@ -1,9 +1,11 @@
+import { assertNever, defineLiteralSubset } from "./domain-literals.ts";
 import { InkadeError } from "./errors.ts";
 import type { SpaceId } from "./ids.ts";
 import { normalizeTagKey } from "./normalizers-pure.ts";
 import { CUSTOM_ENTITY_TYPE_RE } from "./open-objects/custom-entity-type-pure.ts";
 import {
   CORE_ENTITY_TYPES,
+  TOKEN_PERMISSIONS,
   TOKEN_SCOPE_FIELDS,
   entityTypePatternSchema,
   tokenScopeSchema,
@@ -47,7 +49,7 @@ type _AssertScopeFieldsExact = Exclude<keyof TokenScope, TokenScopeField> extend
 const _SCOPE_FIELDS_EXACT: _AssertScopeFieldsExact = true;
 void _SCOPE_FIELDS_EXACT;
 
-const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(CORE_ENTITY_TYPES);
+const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(CORE_ENTITY_TYPES.values);
 const SCOPE_GOVERNANCE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(
   SCOPE_GOVERNANCE_ENTITY_TYPES,
 );
@@ -223,10 +225,8 @@ export function resolveScopeForWorkspaceRole(role: WorkspaceRole): TokenScope {
       return EDITOR_WORKSPACE_SCOPE;
     case "viewer":
       return VIEWER_WORKSPACE_SCOPE;
-    default: {
-      const _exhaustive: never = role;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(role, "WorkspaceRole");
   }
 }
 
@@ -365,12 +365,10 @@ function checkScopeTagAllowlist(
 }
 
 /** Entity classes whose content carries a trust tier and must be trust-filtered. */
-export const TRUST_TIER_ENTITY_TYPES: ReadonlySet<string> = new Set([
-  "document",
-  "outline_node",
-  "task",
-  "entity_comment",
-]);
+export const TRUST_TIER_ENTITY_TYPES: ReadonlySet<string> = /*#__PURE__*/ defineLiteralSubset(
+  CORE_ENTITY_TYPES,
+  ["document", "outline_node", "task", "entity_comment"],
+).set;
 
 export function isTrustTierScopedEntityType(entityType: string): boolean {
   return TRUST_TIER_ENTITY_TYPES.has(entityType) || CUSTOM_ENTITY_TYPE_RE.test(entityType);
@@ -497,7 +495,7 @@ export function assertGovernanceAllowed(
   }
 }
 
-const PERMISSION_BY_RANK: readonly TokenPermission[] = ["read", "append", "write", "admin"];
+const PERMISSION_BY_RANK: readonly TokenPermission[] = TOKEN_PERMISSIONS.values;
 
 function intersectAllowedSpaceSets(
   base: TokenScope,
@@ -640,10 +638,8 @@ export function quietModeToScopePatch(
       return { permission: "append", denyHardDelete: true };
     case "read_only":
       return { permission: "read", denyHardDelete: true };
-    default: {
-      const _exhaustive: never = mode;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(mode, "ExecutionMode");
   }
 }
 
@@ -682,9 +678,7 @@ export function deriveQuietGovernanceSummary(scope: TokenScope): QuietGovernance
         blockedActions: ["append", "write", "soft_delete", "hard_delete", "admin"],
         rollbackGuaranteed: true,
       };
-    default: {
-      const _exhaustive: never = scope.permission;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(scope.permission, "TokenPermission");
   }
 }

@@ -3,6 +3,7 @@ import type { DocumentId } from "./ids.ts";
 import { sha256Hex } from "./sync/hash.ts";
 import type { DocumentKind } from "./types/common.ts";
 import type { ContentTrustTier } from "./types/trust.ts";
+import type { WorkflowScopeType } from "./types/workflow.ts";
 
 export const GUIDANCE_MAX_SPACE_DEPTH = 3 as const;
 export const GUIDANCE_MAX_TOKENS_PER_LAYER = 1500 as const;
@@ -11,8 +12,6 @@ export const GUIDANCE_DEFAULT_MAX_TOTAL_TOKENS = 6000 as const;
 export const GUIDANCE_ERROR_CODES = {
   UNATTESTED: "GUIDANCE_UNATTESTED",
 } as const;
-
-export type GuidanceLayerKind = "workspace" | "space" | "project";
 
 export type GuidanceRejectionReason =
   | "trashed"
@@ -23,7 +22,7 @@ export type GuidanceRejectionReason =
   | "hash_mismatch";
 
 export interface GuidanceLayerRef {
-  readonly layerKind: GuidanceLayerKind;
+  readonly layerKind: WorkflowScopeType;
   readonly scopeId: string;
   readonly docId: DocumentId;
 }

@@ -19,6 +19,7 @@ import {
   type EntityRef,
   type TokenScope,
 } from "./types/index.ts";
+import { defineLiteralSet } from "./domain-literals.ts";
 
 export const DEFAULT_CONTEXT_PACK_MAX_TOKENS = 12_000;
 export const DEFAULT_ADHOC_CONTEXT_MAX_TOKENS = 16_000;
@@ -83,14 +84,14 @@ export const createContextPackInputSchema = z.object({
 export type CreateContextPackInput = z.input<typeof createContextPackInputSchema>;
 export type ParsedCreateContextPackInput = z.infer<typeof createContextPackInputSchema>;
 
-export const CONTEXT_PACK_ADHOC_PROMPT_PRESETS = [
+export const CONTEXT_PACK_ADHOC_PROMPT_PRESETS = /*#__PURE__*/ defineLiteralSet([
   "none",
   "compare_matrix",
   "consensus_gaps",
   "deep_synthesis",
   "action_plan",
-] as const;
-export type ContextPackAdhocPromptPreset = (typeof CONTEXT_PACK_ADHOC_PROMPT_PRESETS)[number];
+]);
+export type ContextPackAdhocPromptPreset = (typeof CONTEXT_PACK_ADHOC_PROMPT_PRESETS.values)[number];
 
 /**
  * Ephemeral export contract: never persisted as a `ContextPack`, never grants write scope,
@@ -112,7 +113,7 @@ export const renderAdhocContextPackInputSchema = z.object({
       Math.min(MAX_ADHOC_CONTEXT_TOKENS, Math.max(MIN_ADHOC_CONTEXT_TOKENS, value)),
     )
     .default(DEFAULT_ADHOC_CONTEXT_MAX_TOKENS),
-  promptPreset: z.enum(CONTEXT_PACK_ADHOC_PROMPT_PRESETS).default("none"),
+  promptPreset: z.enum(CONTEXT_PACK_ADHOC_PROMPT_PRESETS.values).default("none"),
 });
 export type RenderAdhocContextPackInput = z.input<typeof renderAdhocContextPackInputSchema>;
 export type ParsedRenderAdhocContextPackInput = z.infer<typeof renderAdhocContextPackInputSchema>;
@@ -243,13 +244,13 @@ export function slugifyContextPackName(name: string): string {
   return `pack-${fnv1a32Hex(normalized || "untitled")}`;
 }
 
-export const CONNECT_PRESET_IDS = [
+export const CONNECT_PRESET_IDS = /*#__PURE__*/ defineLiteralSet([
   "daily_partner",
   "research_assistant",
   "silent_triage",
   "readonly_oracle",
-] as const;
-export type ConnectPresetId = (typeof CONNECT_PRESET_IDS)[number];
+]);
+export type ConnectPresetId = (typeof CONNECT_PRESET_IDS.values)[number];
 
 export const CONNECT_BOUNDARY_BULLET_KEYS = [
   "quiet_autonomy",

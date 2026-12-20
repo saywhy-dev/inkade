@@ -6,10 +6,10 @@ import {
   bindEntityAttachmentInputSchema,
   cleanupOrphansBodySchema,
   type DocumentId,
-  type EntityAttachmentRole,
   InkadeError,
   isInkadeError,
   listAttachmentsQuerySchema,
+  type ObjectBlobRole,
   type OpenEntityType,
   unbindEntityAttachmentInputSchema,
 } from "@inkade/core";
@@ -63,7 +63,7 @@ const SAFE_INLINE_ATTACHMENT_MIMES = new Set([
 function resolveUploadBindTarget(input: {
   readonly entityType?: OpenEntityType | undefined;
   readonly entityId?: string | undefined;
-  readonly role?: EntityAttachmentRole | undefined;
+  readonly role?: ObjectBlobRole | undefined;
   readonly documentId?: DocumentId | null | undefined;
 }): BindEntityAttachmentInput | undefined {
   if (input.entityType !== undefined && input.entityId !== undefined) {

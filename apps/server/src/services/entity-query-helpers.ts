@@ -168,7 +168,7 @@ function summarizeTrustResponse(
     readonly sourceMeta?: Record<string, unknown> | null | undefined;
   }> = [];
   for (const item of items) {
-    const tier = CONTENT_TRUST_TIERS.find((t) => t === item.trustTier);
+    const tier = CONTENT_TRUST_TIERS.values.find((t) => t === item.trustTier);
     if (!tier) continue;
     trustItems.push({
       trustTier: tier,

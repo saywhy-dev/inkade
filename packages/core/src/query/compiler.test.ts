@@ -98,7 +98,7 @@ function explainDetails(db: Database, sql: string, params: readonly (string | nu
 
 describe("Query Operator Index Matrix", () => {
   test("strictly separates O(log N) index operators from bounded scans", () => {
-    for (const op of ALL_QUERY_MATRIX_OPERATORS) {
+    for (const op of ALL_QUERY_MATRIX_OPERATORS.values) {
       const spec = getOperatorIndexSpec(op);
       expect(spec.operator).toBe(op);
       expect(OPERATOR_INDEX_MATRIX[op]).toEqual(spec);

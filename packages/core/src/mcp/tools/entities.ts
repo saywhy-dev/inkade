@@ -10,6 +10,7 @@ import {
 import {
   ENTITY_LINK_REANCHOR_STATUSES,
   ENTITY_LINK_RELATION_KINDS,
+  documentVisibilitySchema,
   entityLinkAnchorSchema,
   entityLinkReanchorStatusSchema,
   entityLinkRelationKindSchema,
@@ -20,15 +21,14 @@ import {
   objectCapabilitySchema,
   objectDefaultLayoutSchema,
   openEntityTypeSchema,
-  objectVisibilitySchema,
 } from "../../open-objects/types.ts";
 import { contentTrustTierSchema } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 import { mcpResponseFormatSchema } from "../toolsets.ts";
 
-const LINK_RELATIONS_LABEL = ENTITY_LINK_RELATION_KINDS.map((k) => `'${k}'`).join("|");
-const LINK_REANCHOR_LABEL = ENTITY_LINK_REANCHOR_STATUSES.map((s) => `'${s}'`).join("|");
+const LINK_RELATIONS_LABEL = ENTITY_LINK_RELATION_KINDS.values.map((k) => `'${k}'`).join("|");
+const LINK_REANCHOR_LABEL = ENTITY_LINK_REANCHOR_STATUSES.values.map((s) => `'${s}'`).join("|");
 
 const guidanceMetaItemSchema = z.object({
   scopeType: z.enum(["space", "project"]),
@@ -114,7 +114,7 @@ export const manageObjectTypeStrictSchema = z.discriminatedUnion("action", [
     pluralName: z.string().trim().min(1).max(80),
     icon: z.string().trim().min(1).max(64).optional(),
     description: z.string().max(500).optional(),
-    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length).optional(),
+    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.values.length).optional(),
     defaultLayout: objectDefaultLayoutSchema.optional(),
     allowAgentWrite: z.boolean().optional(),
   }),
@@ -125,7 +125,7 @@ export const manageObjectTypeStrictSchema = z.discriminatedUnion("action", [
     pluralName: z.string().trim().min(1).max(80).optional(),
     icon: z.string().trim().min(1).max(64).optional(),
     description: z.string().max(500).optional(),
-    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length).optional(),
+    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.values.length).optional(),
     defaultLayout: objectDefaultLayoutSchema.optional(),
     allowAgentWrite: z.boolean().optional(),
     expectedVersion: z.number().int().positive().optional(),
@@ -162,7 +162,7 @@ export const manageObjectStrictSchema = z.discriminatedUnion("action", [
     icon: z.string().trim().min(1).max(64).optional(),
     coverBlobId: attachmentIdSchema.nullable().optional(),
     trustTier: contentTrustTierSchema.optional(),
-    visibility: objectVisibilitySchema.optional(),
+    visibility: documentVisibilitySchema.optional(),
     data: mcpGenericRecordSchema.optional(),
   }),
   z.object({
@@ -175,7 +175,7 @@ export const manageObjectStrictSchema = z.discriminatedUnion("action", [
     icon: z.string().trim().min(1).max(64).optional(),
     coverBlobId: attachmentIdSchema.nullable().optional(),
     trustTier: contentTrustTierSchema.optional(),
-    visibility: objectVisibilitySchema.optional(),
+    visibility: documentVisibilitySchema.optional(),
     data: mcpGenericRecordSchema.optional(),
     expectedVersion: z.number().int().positive().optional(),
   }),
@@ -401,7 +401,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
       description: z.string().max(500).optional().describe("Human-readable type description."),
       capabilities: z
         .array(objectCapabilitySchema)
-        .max(OBJECT_CAPABILITIES.length)
+        .max(OBJECT_CAPABILITIES.values.length)
         .optional()
         .describe("ENTITY_REGISTRY capability names plus ProseBody/TreeBody/WorkItem traits."),
       defaultLayout: objectDefaultLayoutSchema.optional().describe("Default layout: table, cards, or board."),
@@ -470,7 +470,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
         .optional()
         .describe(`Pre-authorized cover blob ID (${ID_PREFIXES.attachment}_*) or null to clear.`),
       trustTier: contentTrustTierSchema.optional().describe("Content trust tier for scoped writes."),
-      visibility: objectVisibilitySchema.optional().describe("'user' or 'system_hidden'."),
+      visibility: documentVisibilitySchema.optional().describe("'user' or 'system_hidden'."),
       data: mcpGenericRecordSchema.optional().describe("Typed open fields validated against discover_schema."),
       expectedVersion: z.number().int().positive().optional().describe("Optimistic lock version on update."),
     },

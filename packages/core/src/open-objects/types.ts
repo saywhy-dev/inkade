@@ -14,8 +14,10 @@ import {
   type WorkspaceId,
 } from "../ids.ts";
 import {
+  documentVisibilitySchema,
   entityTypeSchema,
   isoTimestampSchema,
+  type DocumentVisibility,
   type EntityType,
 } from "../types/common.ts";
 import { contentTrustTierSchema, type ContentTrustTier } from "../types/trust.ts";
@@ -26,6 +28,7 @@ import {
   isCustomEntityType,
   type CustomEntityType,
 } from "./custom-entity-type-pure.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export {
   CUSTOM_ENTITY_TYPE_RE,
@@ -61,14 +64,14 @@ export function isOpenEntityType(value: string): value is OpenEntityType {
  * Engine traits reuse capability names already present in `ENTITY_REGISTRY`; this is a value
  * vocabulary, NOT a second registry with duplicated metadata.
  */
-export const OBJECT_ENGINE_TRAITS = ["ProseBody", "TreeBody", "WorkItem"] as const;
-export type ObjectEngineTrait = (typeof OBJECT_ENGINE_TRAITS)[number];
+export const OBJECT_ENGINE_TRAITS = /*#__PURE__*/ defineLiteralSet(["ProseBody", "TreeBody", "WorkItem"]);
+export type ObjectEngineTrait = (typeof OBJECT_ENGINE_TRAITS.values)[number];
 
-export const OBJECT_DEFAULT_LAYOUTS = ["table", "cards", "board"] as const;
-export type ObjectDefaultLayout = (typeof OBJECT_DEFAULT_LAYOUTS)[number];
-export const objectDefaultLayoutSchema = z.enum(OBJECT_DEFAULT_LAYOUTS);
+export const OBJECT_DEFAULT_LAYOUTS = /*#__PURE__*/ defineLiteralSet(["table", "cards", "board"]);
+export type ObjectDefaultLayout = (typeof OBJECT_DEFAULT_LAYOUTS.values)[number];
+export const objectDefaultLayoutSchema = z.enum(OBJECT_DEFAULT_LAYOUTS.values);
 
-export const OBJECT_CAPABILITIES = [
+export const OBJECT_CAPABILITIES = /*#__PURE__*/ defineLiteralSet([
   "cvrRoot",
   "spaceScoped",
   "scope",
@@ -82,10 +85,10 @@ export const OBJECT_CAPABILITIES = [
   "search",
   "trustTier",
   "reversibleUndo",
-  ...OBJECT_ENGINE_TRAITS,
-] as const;
-export type ObjectCapability = (typeof OBJECT_CAPABILITIES)[number];
-export const objectCapabilitySchema = z.enum(OBJECT_CAPABILITIES);
+  ...OBJECT_ENGINE_TRAITS.values,
+]);
+export type ObjectCapability = (typeof OBJECT_CAPABILITIES.values)[number];
+export const objectCapabilitySchema = z.enum(OBJECT_CAPABILITIES.values);
 
 /**
  * Explicit allowlist: object type icons are safe semantic tokens, never free-form markup.
@@ -135,10 +138,6 @@ export const OBJECT_TYPE_ICONS = [
 export type ObjectTypeIcon = (typeof OBJECT_TYPE_ICONS)[number];
 export const objectTypeIconSchema = z.enum(OBJECT_TYPE_ICONS);
 
-export const OBJECT_VISIBILITIES = ["user", "system_hidden"] as const;
-export type ObjectVisibility = (typeof OBJECT_VISIBILITIES)[number];
-export const objectVisibilitySchema = z.enum(OBJECT_VISIBILITIES);
-
 export interface ObjectTypeRecord {
   readonly workspaceId: WorkspaceId;
   readonly typeId: OpenEntityType;
@@ -164,7 +163,7 @@ export const objectTypeRecordSchema = z.object({
   pluralName: z.string().trim().min(1).max(80),
   icon: objectTypeIconSchema.nullable(),
   description: z.string().max(500),
-  capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length),
+  capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.values.length),
   defaultLayout: objectDefaultLayoutSchema,
   builtIn: z.boolean(),
   allowAgentWrite: z.boolean(),
@@ -181,7 +180,7 @@ export const createObjectTypeInputSchema = z
     pluralName: z.string().trim().min(1).max(80),
     icon: objectTypeIconSchema.nullable().optional(),
     description: z.string().max(500).optional(),
-    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length).optional(),
+    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.values.length).optional(),
     defaultLayout: objectDefaultLayoutSchema.optional(),
     allowAgentWrite: z.boolean().default(false),
   })
@@ -195,7 +194,7 @@ export const updateObjectTypeInputSchema = z
     pluralName: z.string().trim().min(1).max(80).optional(),
     icon: objectTypeIconSchema.nullable().optional(),
     description: z.string().max(500).optional(),
-    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length).optional(),
+    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.values.length).optional(),
     defaultLayout: objectDefaultLayoutSchema.optional(),
     allowAgentWrite: z.boolean().optional(),
     expectedVersion: z.number().int().positive().optional(),
@@ -269,7 +268,7 @@ export interface ObjectRecord {
   readonly icon: string | null;
   readonly coverBlobId: AttachmentId | null;
   readonly trustTier: ContentTrustTier;
-  readonly visibility: ObjectVisibility;
+  readonly visibility: DocumentVisibility;
   readonly data: Record<string, unknown>;
   readonly ownerAttestedAt: string | null;
   readonly ownerAttestedBy: string | null;
@@ -293,7 +292,7 @@ export const objectRecordSchema = z.object({
   icon: z.string().max(64).nullable(),
   coverBlobId: attachmentIdSchema.nullable(),
   trustTier: contentTrustTierSchema,
-  visibility: objectVisibilitySchema,
+  visibility: documentVisibilitySchema,
   data: objectDataJsonSchema,
   ownerAttestedAt: isoTimestampSchema.nullable(),
   ownerAttestedBy: z.string().max(160).nullable(),
@@ -316,7 +315,7 @@ export const createObjectInputSchema = z
     icon: z.string().trim().min(1).max(64).nullable().optional(),
     coverBlobId: attachmentIdSchema.nullable().optional(),
     trustTier: contentTrustTierSchema.optional(),
-    visibility: objectVisibilitySchema.optional(),
+    visibility: documentVisibilitySchema.optional(),
     data: objectDataJsonSchema.optional(),
   })
   .strict();
@@ -332,7 +331,7 @@ export const updateObjectInputSchema = z
     icon: z.string().trim().min(1).max(64).nullable().optional(),
     coverBlobId: attachmentIdSchema.nullable().optional(),
     trustTier: contentTrustTierSchema.optional(),
-    visibility: objectVisibilitySchema.optional(),
+    visibility: documentVisibilitySchema.optional(),
     data: objectDataJsonSchema.optional(),
     expectedVersion: z.number().int().positive().optional(),
   })
@@ -346,7 +345,7 @@ export const queryObjectsInputSchema = z
     spaceId: spaceIdSchema.optional(),
     parentId: objectIdSchema.optional(),
     includeTrashed: z.boolean().default(false),
-    visibility: objectVisibilitySchema.optional(),
+    visibility: documentVisibilitySchema.optional(),
     trustTier: contentTrustTierSchema.optional(),
     tags: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
     q: z.string().trim().max(300).optional(),
@@ -357,9 +356,9 @@ export const queryObjectsInputSchema = z
 export type QueryObjectsInput = z.input<typeof queryObjectsInputSchema>;
 export type ParsedQueryObjectsInput = z.infer<typeof queryObjectsInputSchema>;
 
-export const BLOB_LIFECYCLES = ["draft", "live", "tombstone", "quarantine", "unlink"] as const;
-export type BlobLifecycle = (typeof BLOB_LIFECYCLES)[number];
-export const blobLifecycleSchema = z.enum(BLOB_LIFECYCLES);
+export const BLOB_LIFECYCLES = /*#__PURE__*/ defineLiteralSet(["draft", "live", "tombstone", "quarantine", "unlink"]);
+export type BlobLifecycle = (typeof BLOB_LIFECYCLES.values)[number];
+export const blobLifecycleSchema = z.enum(BLOB_LIFECYCLES.values);
 
 /** Physical bytes only. Semantic extraction lives in `blob_derivatives`. */
 export interface BlobRecord {
@@ -394,23 +393,23 @@ export const blobRecordSchema = z.object({
   deletedAt: isoTimestampSchema.nullable(),
 });
 
-export const BLOB_DERIVATIVE_KINDS = [
+export const BLOB_DERIVATIVE_KINDS = /*#__PURE__*/ defineLiteralSet([
   "extracted_text",
   "metadata",
   "pdf_pages",
   "transcript",
-] as const;
-export type BlobDerivativeKind = (typeof BLOB_DERIVATIVE_KINDS)[number];
-export const blobDerivativeKindSchema = z.enum(BLOB_DERIVATIVE_KINDS);
+]);
+export type BlobDerivativeKind = (typeof BLOB_DERIVATIVE_KINDS.values)[number];
+export const blobDerivativeKindSchema = z.enum(BLOB_DERIVATIVE_KINDS.values);
 
-export const BLOB_EXTRACTION_ERROR_CODES = [
+export const BLOB_EXTRACTION_ERROR_CODES = /*#__PURE__*/ defineLiteralSet([
   "EXTRACTION_TIMEOUT",
   "EXTRACTION_LIMIT_EXCEEDED",
   "EXTRACTION_UNSUPPORTED",
   "EXTRACTION_FAILED",
-] as const;
-export type BlobExtractionErrorCode = (typeof BLOB_EXTRACTION_ERROR_CODES)[number];
-export const blobExtractionErrorCodeSchema = z.enum(BLOB_EXTRACTION_ERROR_CODES);
+]);
+export type BlobExtractionErrorCode = (typeof BLOB_EXTRACTION_ERROR_CODES.values)[number];
+export const blobExtractionErrorCodeSchema = z.enum(BLOB_EXTRACTION_ERROR_CODES.values);
 
 /** Local-only, recomputable artifact; never written to `sync_changelog`. */
 export interface BlobDerivativeRecord {
@@ -449,7 +448,7 @@ export const upsertBlobDerivativeInputSchema = z
 export type UpsertBlobDerivativeInput = z.input<typeof upsertBlobDerivativeInputSchema>;
 export type ParsedUpsertBlobDerivativeInput = z.infer<typeof upsertBlobDerivativeInputSchema>;
 
-export const OBJECT_BLOB_ROLES = [
+export const OBJECT_BLOB_ROLES = /*#__PURE__*/ defineLiteralSet([
   "primary",
   "inline",
   "cover",
@@ -457,13 +456,13 @@ export const OBJECT_BLOB_ROLES = [
   "attachment",
   "source_pdf",
   "companion",
-] as const;
-export type ObjectBlobRole = (typeof OBJECT_BLOB_ROLES)[number];
-export const objectBlobRoleSchema = z.enum(OBJECT_BLOB_ROLES);
+]);
+export type ObjectBlobRole = (typeof OBJECT_BLOB_ROLES.values)[number];
+export const objectBlobRoleSchema = z.enum(OBJECT_BLOB_ROLES.values);
 
-export const OBJECT_BLOB_SOURCES = ["explicit", "inline_ref"] as const;
-export type ObjectBlobSource = (typeof OBJECT_BLOB_SOURCES)[number];
-export const objectBlobSourceSchema = z.enum(OBJECT_BLOB_SOURCES);
+export const OBJECT_BLOB_SOURCES = /*#__PURE__*/ defineLiteralSet(["explicit", "inline_ref"]);
+export type ObjectBlobSource = (typeof OBJECT_BLOB_SOURCES.values)[number];
+export const objectBlobSourceSchema = z.enum(OBJECT_BLOB_SOURCES.values);
 
 export interface ObjectBlobRecord {
   readonly id: EntityAttachmentId;

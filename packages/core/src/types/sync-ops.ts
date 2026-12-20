@@ -29,7 +29,7 @@ import type {
   OpenEntityType,
 } from "../open-objects/types.ts";
 import type { UserPreferencesPatch } from "../preferences.ts";
-import type { EntityRef } from "./common.ts";
+import { CORE_ENTITY_TYPES, type EntityRef } from "./common.ts";
 import type { CreateDocumentInput, DocumentStatus, DocumentTriagePatch } from "./document.ts";
 import type { CreateEntityCommentInput, UpdateEntityCommentInput } from "./entity-comment.ts";
 import type { CreateEntityLinkInput, UpdateEntityLinkInput } from "./entity-link.ts";
@@ -52,6 +52,7 @@ import type { CreateTaskInput, UpdateTaskInput } from "./task.ts";
 import type { CreateDocumentTemplateInput, UpdateDocumentTemplateInput } from "./template.ts";
 import type { CreateThreadBindingInput, UpdateThreadBindingInput } from "./thread.ts";
 import type { CreateWorkflowStateInput, UpdateWorkflowStateInput } from "./workflow.ts";
+import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
 
 export type SyncOutlineBatchOperation =
   | (Extract<OutlineBatchOperation, { readonly op: "create" }> & {
@@ -82,7 +83,7 @@ export type SyncUpsertMilestoneInput = CreateMilestoneInput | UpdateMilestoneInp
 export type SyncUpsertWorkflowStateInput = CreateWorkflowStateInput | UpdateWorkflowStateInput;
 
 /** Read-only or server-derived built-in entity types forbidden from client `object.upsert`. */
-export const SYNC_READONLY_ENTITY_TYPES = [
+export const SYNC_READONLY_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSubset(CORE_ENTITY_TYPES, [
   "workspace",
   "outline_node",
   "attachment_meta",
@@ -92,37 +93,41 @@ export const SYNC_READONLY_ENTITY_TYPES = [
   "task_reminder",
   "focus_session",
   "entity_property_index",
-] as const;
-export type SyncReadonlyEntityType = (typeof SYNC_READONLY_ENTITY_TYPES)[number];
+]);
+export type SyncReadonlyEntityType = (typeof SYNC_READONLY_ENTITY_TYPES.values)[number];
 
 /** Writable built-in entity types accepted by Sync V3 `object.upsert`. */
-export const SYNC_WRITABLE_UPSERT_ENTITY_TYPES = [
-  "object_type",
-  "space",
-  "workflow_state",
-  "project",
-  "project_milestone",
-  "document",
-  "task",
-  "document_template",
-  "saved_view",
-  "workspace_tag",
-  "document_asset",
-] as const;
-export type SyncWritableUpsertEntityType = (typeof SYNC_WRITABLE_UPSERT_ENTITY_TYPES)[number];
+export const SYNC_WRITABLE_UPSERT_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSubset(
+  CORE_ENTITY_TYPES,
+  [
+    "object_type",
+    "space",
+    "workflow_state",
+    "project",
+    "project_milestone",
+    "document",
+    "task",
+    "document_template",
+    "saved_view",
+    "workspace_tag",
+    "document_asset",
+  ],
+);
+export type SyncWritableUpsertEntityType =
+  (typeof SYNC_WRITABLE_UPSERT_ENTITY_TYPES.values)[number];
 
 /** Built-in entity types accepted by Sync V3 `object.patch`. */
-export const SYNC_PATCHABLE_ENTITY_TYPES = [
+export const SYNC_PATCHABLE_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSubset(CORE_ENTITY_TYPES, [
   "document",
   "task",
   "project",
   "user_preferences",
   "object_type",
-] as const;
-export type SyncPatchableEntityType = (typeof SYNC_PATCHABLE_ENTITY_TYPES)[number];
+]);
+export type SyncPatchableEntityType = (typeof SYNC_PATCHABLE_ENTITY_TYPES.values)[number];
 
 /** Built-in entity types accepted by Sync V3 `object.lifecycle`. */
-export const SYNC_LIFECYCLE_ENTITY_TYPES = [
+export const SYNC_LIFECYCLE_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSubset(CORE_ENTITY_TYPES, [
   "object_type",
   "space",
   "workflow_state",
@@ -133,17 +138,17 @@ export const SYNC_LIFECYCLE_ENTITY_TYPES = [
   "document_template",
   "saved_view",
   "document_asset",
-] as const;
-export type SyncLifecycleEntityType = (typeof SYNC_LIFECYCLE_ENTITY_TYPES)[number];
+]);
+export type SyncLifecycleEntityType = (typeof SYNC_LIFECYCLE_ENTITY_TYPES.values)[number];
 
-export const SYNC_LIFECYCLE_TRANSITIONS = [
+export const SYNC_LIFECYCLE_TRANSITIONS = /*#__PURE__*/ defineLiteralSet([
   "trash",
   "restore",
   "archive",
   "delete",
   "hard_delete",
-] as const;
-export type SyncLifecycleTransition = (typeof SYNC_LIFECYCLE_TRANSITIONS)[number];
+]);
+export type SyncLifecycleTransition = (typeof SYNC_LIFECYCLE_TRANSITIONS.values)[number];
 
 export interface SyncEntityIdMap {
   readonly object_type: OpenEntityType;

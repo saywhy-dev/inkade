@@ -60,7 +60,7 @@ function isGlobalUnspacedChangelogRow(row: SyncChangelogRow): boolean {
 }
 
 const NON_ROOT_CLASS_A_ENTITY_TYPES: readonly SyncEntityType[] = [
-  ...SYNC_ENTITY_TYPES.filter((entityType) => {
+  ...SYNC_ENTITY_TYPES.values.filter((entityType) => {
     const meta = getEntitySyncMetadata(entityType);
     return meta?.syncClass === "A" && !meta.cvrRoot;
   }),

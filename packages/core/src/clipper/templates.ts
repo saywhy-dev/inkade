@@ -11,6 +11,7 @@ import { isSafeRegexPattern } from "../url-regex-pure.ts";
 import {
   CLIPPER_TRIGGER_TYPES,
 } from "./trigger-matcher.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export {
   CLIPPER_TRIGGER_TYPES,
@@ -19,15 +20,15 @@ export {
   type ClipperTriggerType,
 } from "./trigger-matcher.ts";
 
-export const clipperTriggerTypeSchema = z.enum(CLIPPER_TRIGGER_TYPES);
+export const clipperTriggerTypeSchema = z.enum(CLIPPER_TRIGGER_TYPES.values);
 
-export const CLIPPER_PROPERTY_TYPES = ["text", "number", "boolean", "list", "date"] as const;
-export type ClipperPropertyType = (typeof CLIPPER_PROPERTY_TYPES)[number];
-export const clipperPropertyTypeSchema = z.enum(CLIPPER_PROPERTY_TYPES);
+export const CLIPPER_PROPERTY_TYPES = /*#__PURE__*/ defineLiteralSet(["text", "number", "boolean", "list", "date"]);
+export type ClipperPropertyType = (typeof CLIPPER_PROPERTY_TYPES.values)[number];
+export const clipperPropertyTypeSchema = z.enum(CLIPPER_PROPERTY_TYPES.values);
 
-export const CLIPPER_TEMPLATE_BEHAVIORS = ["create", "append-existing", "daily-only"] as const;
-export type ClipperTemplateBehavior = (typeof CLIPPER_TEMPLATE_BEHAVIORS)[number];
-export const clipperTemplateBehaviorSchema = z.enum(CLIPPER_TEMPLATE_BEHAVIORS);
+export const CLIPPER_TEMPLATE_BEHAVIORS = /*#__PURE__*/ defineLiteralSet(["create", "append-existing", "daily-only"]);
+export type ClipperTemplateBehavior = (typeof CLIPPER_TEMPLATE_BEHAVIORS.values)[number];
+export const clipperTemplateBehaviorSchema = z.enum(CLIPPER_TEMPLATE_BEHAVIORS.values);
 
 export const clipperTemplateTriggerSchema = z
   .object({

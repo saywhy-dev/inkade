@@ -20,12 +20,11 @@ import { emptyStringToUndefined, normalizedTagSchema } from "../normalizers.ts";
 import {
   createObjectInputSchema,
   createObjectTypeInputSchema,
-  objectVisibilitySchema,
   openEntityTypeSchema,
   updateObjectInputSchema,
   updateObjectTypeInputSchema,
 } from "../open-objects/types.ts";
-import { dailyDateSchema } from "../types/common.ts";
+import { dailyDateSchema, documentVisibilitySchema, sortDirectionSchema } from "../types/common.ts";
 import { contentTrustTierSchema } from "../types/trust.ts";
 import { entityLinkRelationKindSchema } from "../types/entity-link.ts";
 import { propertySchemaScopeTypeSchema } from "../types/property-schema.ts";
@@ -337,7 +336,7 @@ export const queryEntitiesBodySchema = z.object({
   q: z.string().trim().max(300).optional(),
   propertyFilters: z.record(z.string(), z.unknown()).optional(),
   sortBy: z.string().trim().min(1).max(64).optional(),
-  sortDir: z.enum(["asc", "desc"]).optional(),
+  sortDir: sortDirectionSchema.optional(),
   cursor: z.string().trim().min(1).max(1024).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
@@ -380,7 +379,7 @@ export const listObjectsRouteQuerySchema = z
     spaceId: spaceIdSchema.optional(),
     parentId: objectIdSchema.optional(),
     includeTrashed: httpQueryBooleanSchema.default(false),
-    visibility: objectVisibilitySchema.optional(),
+    visibility: documentVisibilitySchema.optional(),
     trustTier: contentTrustTierSchema.optional(),
     tags: httpQueryCsvTagsSchema.optional(),
     q: z.string().trim().max(300).optional(),

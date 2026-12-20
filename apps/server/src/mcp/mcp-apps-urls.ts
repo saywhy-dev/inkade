@@ -1,4 +1,4 @@
-import { documentIdSchema, InkadeError } from "@inkade/core";
+import { assertNever, documentIdSchema, InkadeError } from "@inkade/core";
 import { z } from "zod";
 
 export const MCP_APPS_READY_TIMEOUT_MS = 10_000;
@@ -142,10 +142,8 @@ export function resolveInkadeViewRoute(input: ShowInkadeViewInput): ResolvedInka
         label: "Revision Diff",
       };
     }
-    default: {
-      const _exhaustive: never = input.target;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(input.target, "ShowInkadeViewTarget");
   }
 }
 

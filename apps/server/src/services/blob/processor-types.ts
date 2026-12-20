@@ -15,7 +15,7 @@ export class BlobProcessorError extends Error {
 }
 
 export function isClosedExtractionCode(value: unknown): value is BlobExtractionErrorCode {
-  return typeof value === "string" && (BLOB_EXTRACTION_ERROR_CODES as readonly string[]).includes(value);
+  return typeof value === "string" && (BLOB_EXTRACTION_ERROR_CODES.values as readonly string[]).includes(value);
 }
 
 export type WorkspaceImageOcrSettings = Pick<

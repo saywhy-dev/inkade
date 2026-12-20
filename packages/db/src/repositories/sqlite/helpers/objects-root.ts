@@ -3,7 +3,7 @@ import {
   asWorkspaceId,
   type AttachmentId,
   type ContentTrustTier,
-  type ObjectVisibility,
+  type DocumentVisibility,
   type OpenEntityType,
   type SpaceId,
   type WorkspaceId,
@@ -40,7 +40,7 @@ export interface RegisterObjectRootInput {
   readonly summary?: string | null | undefined;
   readonly icon?: string | null | undefined;
   readonly trustTier?: ContentTrustTier | null | undefined;
-  readonly visibility?: ObjectVisibility | null | undefined;
+  readonly visibility?: DocumentVisibility | null | undefined;
   readonly createdAt?: string | undefined;
   readonly updatedAt?: string | undefined;
 }
@@ -50,7 +50,7 @@ export interface ObjectRootHeaderPatch {
   readonly summary?: string | null | undefined;
   readonly icon?: string | null | undefined;
   readonly trustTier?: ContentTrustTier | null | undefined;
-  readonly visibility?: ObjectVisibility | null | undefined;
+  readonly visibility?: DocumentVisibility | null | undefined;
   readonly coverBlobId?: AttachmentId | null | undefined;
   readonly dataJson?: string | undefined;
   readonly versionIncrement?: boolean | undefined;

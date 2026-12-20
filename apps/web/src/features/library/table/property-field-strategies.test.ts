@@ -11,7 +11,7 @@ import { PROPERTY_FIELD_STRATEGIES } from "./property-field-strategies.ts";
 
 describe("PROPERTY_FIELD_STRATEGIES & column-registry", () => {
   it("covers every PropertyFieldType exhaustively with consistent table/csv/editor metadata", () => {
-    expect(Object.keys(PROPERTY_FIELD_STRATEGIES).sort()).toEqual([...PROPERTY_FIELD_TYPES].sort());
+    expect(Object.keys(PROPERTY_FIELD_STRATEGIES).sort()).toEqual([...PROPERTY_FIELD_TYPES.values].sort());
 
     expect(PROPERTY_FIELD_STRATEGIES.number.aggregationFn).toBe("sum");
     expect(PROPERTY_FIELD_STRATEGIES.number.defaultColumnSize).toBe(110);

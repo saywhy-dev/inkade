@@ -57,9 +57,9 @@ describe("Phase 52 — Governance guardrails & action categories", () => {
   });
 
   test("INKADE_TOOL_ACTION_CATEGORIES enumerates bounded governance taxonomy", () => {
-    expect(INKADE_TOOL_ACTION_CATEGORIES).toContain("read");
-    expect(INKADE_TOOL_ACTION_CATEGORIES).toContain("write");
-    expect(INKADE_TOOL_ACTION_CATEGORIES).toContain("remove");
-    expect(INKADE_TOOL_ACTION_CATEGORIES).toContain("governance");
+    expect(INKADE_TOOL_ACTION_CATEGORIES.values).toContain("read");
+    expect(INKADE_TOOL_ACTION_CATEGORIES.values).toContain("write");
+    expect(INKADE_TOOL_ACTION_CATEGORIES.values).toContain("remove");
+    expect(INKADE_TOOL_ACTION_CATEGORIES.values).toContain("governance");
   });
 });

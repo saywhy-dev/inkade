@@ -55,8 +55,8 @@ function canEditMemberRole(
 
 function getAssignableRoles(actorRole: WorkspaceRole): readonly WorkspaceRole[] {
   return actorRole === "owner"
-    ? WORKSPACE_ROLES
-    : WORKSPACE_ROLES.filter((role) => role !== "owner");
+    ? WORKSPACE_ROLES.values
+    : WORKSPACE_ROLES.values.filter((role) => role !== "owner");
 }
 
 interface WorkspaceMemberRowProps {

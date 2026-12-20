@@ -90,7 +90,7 @@ export function useInboxFilterDimensions(
         icon: <SmartphoneIcon className="size-3.5" />,
         multiple: true,
         allowExclude: true,
-        options: CAPTURE_ORIGIN_GROUPS.map((group) => ({
+        options: CAPTURE_ORIGIN_GROUPS.values.map((group) => ({
           value: group,
           label: t(CAPTURE_ORIGIN_GROUP_LABEL_KEYS[group]),
         })),

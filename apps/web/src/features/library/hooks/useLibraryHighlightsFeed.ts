@@ -73,7 +73,7 @@ export function useLibraryHighlightsFeed({
       slate: 0,
     };
     for (const item of allColorCommentsQuery.data?.comments ?? []) {
-      if (COMMENT_COLORS.includes(item.color)) counts[item.color] += 1;
+      if (COMMENT_COLORS.values.includes(item.color)) counts[item.color] += 1;
     }
     return counts;
   }, [allColorCommentsQuery.data?.comments]);

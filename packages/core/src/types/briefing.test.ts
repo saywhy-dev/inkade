@@ -7,13 +7,13 @@ import {
 
 describe("briefing presets", () => {
   it("exposes exactly three valid one-click presets with matching templates", () => {
-    expect(BRIEFING_PRESET_IDS).toEqual([
+    expect(BRIEFING_PRESET_IDS.values).toEqual([
       "morning_clips_rss",
       "daily_tasks_focus",
       "weekly_review",
     ]);
-    expect(BRIEFING_PRESET_TEMPLATES.map((preset) => preset.id)).toEqual([...BRIEFING_PRESET_IDS]);
-    for (const id of BRIEFING_PRESET_IDS) {
+    expect(BRIEFING_PRESET_TEMPLATES.map((preset) => preset.id)).toEqual([...BRIEFING_PRESET_IDS.values]);
+    for (const id of BRIEFING_PRESET_IDS.values) {
       expect(briefingPresetIdSchema.safeParse(id).success).toBe(true);
     }
   });

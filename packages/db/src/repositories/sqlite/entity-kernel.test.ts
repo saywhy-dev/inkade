@@ -1711,7 +1711,7 @@ describe("SqliteTransactionRunner post-commit hooks", () => {
       const builtInTypes = ctx.sqlite
         .query<{ count: number }, [string]>("SELECT COUNT(*) AS count FROM object_types WHERE workspace_id = ?")
         .get(workspaceId);
-      expect(builtInTypes?.count).toBe(CORE_ENTITY_TYPES.length);
+      expect(builtInTypes?.count).toBe(CORE_ENTITY_TYPES.values.length);
     });
   });
 

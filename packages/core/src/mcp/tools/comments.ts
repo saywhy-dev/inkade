@@ -11,8 +11,8 @@ import { openEntityTypeSchema } from "../../open-objects/types.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 
-const ANCHOR_KINDS_LABEL = COMMENT_ANCHOR_KINDS.map((k) => `'${k}'`).join("|");
-const COMMENT_COLORS_LABEL = COMMENT_COLORS.map((c) => `'${c}'`).join("|");
+const ANCHOR_KINDS_LABEL = COMMENT_ANCHOR_KINDS.values.map((k) => `'${k}'`).join("|");
+const COMMENT_COLORS_LABEL = COMMENT_COLORS.values.map((c) => `'${c}'`).join("|");
 
 /**
  * Strict handler-boundary schema for `manage_comment` enforcing action and anchorKind constraints

@@ -30,8 +30,8 @@ import {
 
 describe("capture-source Zod-free contracts", () => {
   test("taxonomy descriptors and origin-group mappings are exhaustive and mobile-aware", () => {
-    expect(CAPTURE_SOURCES.length).toBeGreaterThanOrEqual(MOBILE_CAPTURE_SOURCES.length);
-    for (const source of CAPTURE_SOURCES) {
+    expect(CAPTURE_SOURCES.values.length).toBeGreaterThanOrEqual(MOBILE_CAPTURE_SOURCES.values.length);
+    for (const source of CAPTURE_SOURCES.values) {
       const descriptor = CAPTURE_SOURCE_DESCRIPTORS[source];
       expect(descriptor.source).toBe(source);
       expect(descriptor.originGroup).toBe(CAPTURE_SOURCE_ORIGIN_GROUP[source]);
@@ -41,7 +41,7 @@ describe("capture-source Zod-free contracts", () => {
       expect(isMobileCaptureSource(source)).toBe(descriptor.originGroup === "mobile");
     }
 
-    for (const group of CAPTURE_ORIGIN_GROUPS) {
+    for (const group of CAPTURE_ORIGIN_GROUPS.values) {
       expect(isCaptureOriginGroup(group)).toBe(true);
       expect(resolveCaptureSourcesForGroup(group)).toEqual(CAPTURE_SOURCES_BY_ORIGIN_GROUP[group]);
     }
@@ -68,7 +68,7 @@ describe("capture-source Zod-free contracts", () => {
       }),
     ).toEqual([]);
     expect(resolveCaptureSourceIntersection({ captureOriginGroup: "mobile" })).toEqual(
-      MOBILE_CAPTURE_SOURCES,
+      MOBILE_CAPTURE_SOURCES.values,
     );
   });
 

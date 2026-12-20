@@ -304,8 +304,8 @@ export function WorkspaceInvitationsCard({
   const invitations = invitationsQuery.data?.invitations ?? [];
   const selectableRoles =
     currentRole === "owner"
-      ? WORKSPACE_ROLES
-      : WORKSPACE_ROLES.filter((item) => item !== "owner");
+      ? WORKSPACE_ROLES.values
+      : WORKSPACE_ROLES.values.filter((item) => item !== "owner");
 
   const handleCreate = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault();

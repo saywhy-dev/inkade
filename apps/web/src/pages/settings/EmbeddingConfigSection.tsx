@@ -242,7 +242,7 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
             <Select<EmbeddingProviderPreset>
               disabled={!canReindex}
               onValueChange={(value) => {
-                if (value && (EMBEDDING_PROVIDER_PRESETS as readonly string[]).includes(value)) {
+                if (value && (EMBEDDING_PROVIDER_PRESETS.values as readonly string[]).includes(value)) {
                   onEmbeddingProviderChange(value);
                 }
               }}
@@ -252,7 +252,7 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
                 <SelectValue>{embeddingProviderLabels[field.value]}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
-                {EMBEDDING_PROVIDER_PRESETS.map((preset) => (
+                {EMBEDDING_PROVIDER_PRESETS.values.map((preset) => (
                   <SelectItem key={preset} value={preset}>
                     {embeddingProviderLabels[preset]}
                   </SelectItem>

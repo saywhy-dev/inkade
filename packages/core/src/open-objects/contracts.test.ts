@@ -95,7 +95,7 @@ describe("@inkade/core V3.2 open-object ID & contract SSOT", () => {
   });
 
   test("core entity types, registry and sync manifest hash match V3 static registry", () => {
-    expect(CORE_ENTITY_TYPES.length).toBe(27);
+    expect(CORE_ENTITY_TYPES.values.length).toBe(27);
     expect(Object.keys(ENTITY_REGISTRY).length).toBe(27);
     expect(ENTITY_TYPE_MANIFEST_HASH).toBe(PROTOCOL_LITE_MANIFEST_HASH);
     expect(ENTITY_TYPE_MANIFEST_HASH).toBe(
@@ -116,9 +116,9 @@ describe("@inkade/core V3.2 open-object ID & contract SSOT", () => {
     expect(isOpenEntityType("outline_node")).toBe(true);
     expect(isOpenEntityType("custom:media_asset")).toBe(true);
     expect(isOpenEntityType("unknown")).toBe(false);
-    expect(OBJECT_ENGINE_TRAITS).toEqual(["ProseBody", "TreeBody", "WorkItem"]);
-    expect(OBJECT_DEFAULT_LAYOUTS).toEqual(["table", "cards", "board"]);
-    expect(OBJECT_CAPABILITIES).toContain("ProseBody");
+    expect(OBJECT_ENGINE_TRAITS.values).toEqual(["ProseBody", "TreeBody", "WorkItem"]);
+    expect(OBJECT_DEFAULT_LAYOUTS.values).toEqual(["table", "cards", "board"]);
+    expect(OBJECT_CAPABILITIES.values).toContain("ProseBody");
   });
 
   test("object type schemas default Agent writes closed and never expose fieldsJson", () => {
@@ -230,17 +230,17 @@ describe("@inkade/core V3.2 open-object ID & contract SSOT", () => {
   });
 
   test("blob, derivative and object_blob contracts use closed vocabularies", () => {
-    expect(BLOB_DERIVATIVE_KINDS).toEqual(["extracted_text", "metadata", "pdf_pages", "transcript"]);
-    expect(BLOB_EXTRACTION_ERROR_CODES).toEqual([
+    expect(BLOB_DERIVATIVE_KINDS.values).toEqual(["extracted_text", "metadata", "pdf_pages", "transcript"]);
+    expect(BLOB_EXTRACTION_ERROR_CODES.values).toEqual([
       "EXTRACTION_TIMEOUT",
       "EXTRACTION_LIMIT_EXCEEDED",
       "EXTRACTION_UNSUPPORTED",
       "EXTRACTION_FAILED",
     ]);
-    expect(OBJECT_BLOB_ROLES).toEqual([
+    expect(OBJECT_BLOB_ROLES.values).toEqual([
       "primary", "inline", "cover", "source", "attachment", "source_pdf", "companion",
     ]);
-    expect(OBJECT_BLOB_SOURCES).toEqual(["explicit", "inline_ref"]);
+    expect(OBJECT_BLOB_SOURCES.values).toEqual(["explicit", "inline_ref"]);
 
     const blob = blobRecordSchema.parse({
       id: ATT,

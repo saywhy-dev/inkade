@@ -363,7 +363,7 @@ describe("packages/core mobile-bridge", () => {
       { kind: "open_library_view", viewId: "view_1", spaceId: "spc_research", query: "status:done" },
     ];
 
-    expect(MOBILE_SELECTION_INTENTS).toEqual([
+    expect(MOBILE_SELECTION_INTENTS.values).toEqual([
       "highlight",
       "annotate",
       "quote",
@@ -422,7 +422,7 @@ describe("packages/core mobile-bridge", () => {
   });
 
   test("parses all five selection intents and optional dispatch_selection anchor fields", () => {
-    for (const intent of MOBILE_SELECTION_INTENTS) {
+    for (const intent of MOBILE_SELECTION_INTENTS.values) {
       const msg: MobileCanvasToHostMessage = {
         kind: "dispatch_selection",
         documentId: "doc_1",

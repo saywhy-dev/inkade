@@ -238,7 +238,7 @@ export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactEleme
                 <Select<AiProviderPreset>
                   disabled={!canReindex}
                   onValueChange={(value) => {
-                    if (value && (AI_PROVIDER_PRESETS as readonly string[]).includes(value)) {
+                    if (value && (AI_PROVIDER_PRESETS.values as readonly string[]).includes(value)) {
                       onProviderChange(value);
                     }
                   }}
@@ -248,7 +248,7 @@ export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactEleme
                     <SelectValue>{aiProviderLabels[field.value]}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
-                    {AI_PROVIDER_PRESETS.map((preset) => (
+                    {AI_PROVIDER_PRESETS.values.map((preset) => (
                       <SelectItem key={preset} value={preset}>
                         {aiProviderLabels[preset]}
                       </SelectItem>

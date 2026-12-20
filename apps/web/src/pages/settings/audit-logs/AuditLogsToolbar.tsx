@@ -63,11 +63,11 @@ export function AuditLogsFilterToolbar({
   const { t } = useInkadeTranslation();
   const readOnlySwitchId = useId();
   const decisionOptions = useMemo(
-    () => AUDIT_DECISIONS.map((d) => ({ value: d, label: decisionLabels[d] })),
+    () => AUDIT_DECISIONS.values.map((d) => ({ value: d, label: decisionLabels[d] })),
     [decisionLabels],
   );
   const transportOptions = useMemo(
-    () => AUDIT_TRANSPORTS.map((tr) => ({ value: tr, label: tr.toUpperCase() })),
+    () => AUDIT_TRANSPORTS.values.map((tr) => ({ value: tr, label: tr.toUpperCase() })),
     [],
   );
   const tokenOptions = useMemo(

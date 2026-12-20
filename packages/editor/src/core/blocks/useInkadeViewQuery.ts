@@ -2,7 +2,7 @@ import {
   evaluateViewQueryOnDocuments,
   parseInkadeViewBlock,
   type DocumentId,
-  type InkadeViewDisplayMode,
+  type ObjectDefaultLayout,
   type Space,
   type ViewQueryDocumentItem,
   type ViewQueryRequestInput,
@@ -40,7 +40,7 @@ export function useInkadeViewQuery({
 
   const [modeOverride, setModeOverride] = useState<{
     readonly rawYaml: string;
-    readonly mode: InkadeViewDisplayMode;
+    readonly mode: ObjectDefaultLayout;
   } | null>(null);
   const [serverResponse, setServerResponse] = useState<ViewQueryResponse | null>(
     embeddedSnapshot ?? null,
@@ -58,7 +58,7 @@ export function useInkadeViewQuery({
     tRef.current = t;
   });
 
-  const displayMode: InkadeViewDisplayMode =
+  const displayMode: ObjectDefaultLayout =
     modeOverride && modeOverride.rawYaml === rawYaml
       ? modeOverride.mode
       : parsed.ok
@@ -66,7 +66,7 @@ export function useInkadeViewQuery({
         : "table";
 
   const setDisplayMode = useCallback(
-    (mode: InkadeViewDisplayMode) => {
+    (mode: ObjectDefaultLayout) => {
       setModeOverride({ rawYaml, mode });
     },
     [rawYaml],

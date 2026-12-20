@@ -9,7 +9,7 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 
-export const NUMBER_FORMAT_VALUES: readonly PropertyNumberFormat[] = PROPERTY_NUMBER_FORMATS;
+export const NUMBER_FORMAT_VALUES: readonly PropertyNumberFormat[] = PROPERTY_NUMBER_FORMATS.values;
 export const EMPTY_SCHEMA_FIELDS: readonly PropertyFieldDefinition[] = [];
 
 export interface EditableFieldDraft {
@@ -51,9 +51,9 @@ export function parseOptionsLines(text: string): readonly PropertyFieldOption[] 
     const label = (parts[1] || value).slice(0, 80);
     const colorCandidate = parts[2] as PropertyOptionColor | undefined;
     const color =
-      colorCandidate && PROPERTY_OPTION_COLORS.includes(colorCandidate)
+      colorCandidate && PROPERTY_OPTION_COLORS.values.includes(colorCandidate)
         ? colorCandidate
-        : PROPERTY_OPTION_COLORS[out.length % PROPERTY_OPTION_COLORS.length];
+        : PROPERTY_OPTION_COLORS.values[out.length % PROPERTY_OPTION_COLORS.values.length];
     out.push({ value, label, color });
   }
   return out;

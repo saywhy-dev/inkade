@@ -1,4 +1,5 @@
 import {
+  assertNever,
   InkadeError,
   type InkadeToolOutputMap,
   type InkadeToolStrictArgsMap,
@@ -121,13 +122,8 @@ async function handleManageTask(
       stampAuditResource(ctx, task.spaceId, `task:${task.id}`);
       return { action: "reorder", task: projectTaskForMcp(task, "detailed") };
     }
-    default: {
-      const _exhaustive: never = args;
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Unsupported manage_task action: ${String(_exhaustive)}`,
-      );
-    }
+    default:
+      return assertNever(args, "manage_task");
   }
 }
 
@@ -239,13 +235,8 @@ async function handleManageProject(
       const res = await services.project.deleteMilestone(principal, args.milestoneId, ctx);
       return { action: "delete_milestone", deleted: res.deleted };
     }
-    default: {
-      const _exhaustive: never = args;
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Unsupported manage_project action: ${String(_exhaustive)}`,
-      );
-    }
+    default:
+      return assertNever(args, "manage_project");
   }
 }
 

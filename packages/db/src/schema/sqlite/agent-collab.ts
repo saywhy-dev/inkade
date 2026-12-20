@@ -46,7 +46,7 @@ export const adeThreadBindings = sqliteTable(
     externalThreadId: text("external_thread_id").notNull(),
     deepLink: text("deep_link"),
     title: text("title").notNull(),
-    status: text("status", { enum: ADE_THREAD_STATUSES }).notNull().default("queued"),
+    status: text("status", { enum: ADE_THREAD_STATUSES.values }).notNull().default("queued"),
     lastSummary: text("last_summary"),
     unreadResult: integer("unread_result", { mode: "boolean" }).notNull().default(false),
     lastSyncedAt: text("last_synced_at").notNull(),
@@ -104,13 +104,13 @@ export const threadWakeEvents = sqliteTable(
     targetTokenId: text("target_token_id").references(() => apiTokens.id, {
       onDelete: "set null",
     }),
-    senderKind: text("sender_kind", { enum: WAKE_SENDER_KINDS }).notNull().default("owner"),
+    senderKind: text("sender_kind", { enum: WAKE_SENDER_KINDS.values }).notNull().default("owner"),
     senderName: text("sender_name").notNull(),
-    reason: text("reason", { enum: WAKE_REASONS }).notNull().default("comment_sent"),
+    reason: text("reason", { enum: WAKE_REASONS.values }).notNull().default("comment_sent"),
     summary: text("summary").notNull(),
     formattedPromptText: text("formatted_prompt_text").notNull(),
     sourcePayloadJson: text("source_payload_json").notNull(),
-    deliveryStatus: text("delivery_status", { enum: WAKE_DELIVERY_STATUSES })
+    deliveryStatus: text("delivery_status", { enum: WAKE_DELIVERY_STATUSES.values })
       .notNull()
       .default("pending"),
     dedupeKey: text("dedupe_key"),
@@ -171,15 +171,15 @@ export const entityComments = sqliteTable(
     targetType: text("target_type").$type<OpenEntityType>().notNull(),
     targetId: text("target_id").notNull(),
     parentId: text("parent_id"),
-    anchorKind: text("anchor_kind", { enum: COMMENT_ANCHOR_KINDS }).notNull().default("entity"),
-    color: text("color", { enum: COMMENT_COLORS }).notNull().default("amber"),
+    anchorKind: text("anchor_kind", { enum: COMMENT_ANCHOR_KINDS.values }).notNull().default("entity"),
+    color: text("color", { enum: COMMENT_COLORS.values }).notNull().default("amber"),
     anchorJson: text("anchor_json"),
     bodyMarkdown: text("body_markdown").notNull().default(""),
-    status: text("status", { enum: COMMENT_STATUSES }).notNull().default("open"),
-    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS })
+    status: text("status", { enum: COMMENT_STATUSES.values }).notNull().default("open"),
+    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS.values })
       .notNull()
       .default("owner_authored"),
-    authorType: text("author_type", { enum: COMMENT_AUTHOR_TYPES }).notNull().default("human"),
+    authorType: text("author_type", { enum: COMMENT_AUTHOR_TYPES.values }).notNull().default("human"),
     authorId: text("author_id"),
     authorName: text("author_name").notNull(),
     bindingId: text("binding_id").references(() => adeThreadBindings.id, { onDelete: "set null" }),
@@ -188,7 +188,7 @@ export const entityComments = sqliteTable(
     }),
     sentToAgentAt: text("sent_to_agent_at"),
     resolvedAt: text("resolved_at"),
-    resolvedByType: text("resolved_by_type", { enum: ACTOR_TYPES }),
+    resolvedByType: text("resolved_by_type", { enum: ACTOR_TYPES.values }),
     version: integer("version").notNull().default(1),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
@@ -251,7 +251,7 @@ export const bridgeSessions = sqliteTable(
     workspacePath: text("workspace_path"),
     pid: integer("pid"),
     capabilitiesJson: text("capabilities_json").notNull().default("{}"),
-    status: text("status", { enum: BRIDGE_SESSION_STATUSES }).notNull().default("online"),
+    status: text("status", { enum: BRIDGE_SESSION_STATUSES.values }).notNull().default("online"),
     lastSeenAt: text("last_seen_at").notNull(),
     createdAt: text("created_at").notNull(),
   },
@@ -276,7 +276,7 @@ export const agentBriefingJobs = sqliteTable(
     description: text("description").notNull().default(""),
     cronExpr: text("cron_expr").notNull(),
     timezone: text("timezone").notNull().default("UTC"),
-    executionPath: text("execution_path", { enum: BRIEFING_EXECUTION_PATHS })
+    executionPath: text("execution_path", { enum: BRIEFING_EXECUTION_PATHS.values })
       .notNull()
       .default("builtin_rag"),
     bindingId: text("binding_id").references(() => adeThreadBindings.id, {
@@ -300,7 +300,7 @@ export const agentBriefingJobs = sqliteTable(
     creatorScopeJson: text("creator_scope_json"),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
     lastRunAt: text("last_run_at"),
-    lastStatus: text("last_status", { enum: BRIEFING_RUN_STATUSES }),
+    lastStatus: text("last_status", { enum: BRIEFING_RUN_STATUSES.values }),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -317,10 +317,10 @@ export const agentBriefingRuns = sqliteTable(
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    triggerKind: text("trigger_kind", { enum: BRIEFING_TRIGGER_KINDS })
+    triggerKind: text("trigger_kind", { enum: BRIEFING_TRIGGER_KINDS.values })
       .notNull()
       .default("schedule"),
-    status: text("status", { enum: BRIEFING_RUN_STATUSES }).notNull(),
+    status: text("status", { enum: BRIEFING_RUN_STATUSES.values }).notNull(),
     batchId: text("batch_id"),
     documentId: text("document_id").references(() => documents.id, { onDelete: "set null" }),
     summary: text("summary"),

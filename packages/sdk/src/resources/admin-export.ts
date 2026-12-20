@@ -14,7 +14,7 @@ const [
   EXPORT_ATTACHMENTS_HEADER,
   EXPORT_MISSING_HEADER,
   EXPORT_DOCUMENTS_HEADER,
-] = INKADE_EXPORT_RECEIPT_HEADERS;
+] = INKADE_EXPORT_RECEIPT_HEADERS.values;
 
 function readCount(response: Response, header: string): number {
   const raw = response.headers.get(header);

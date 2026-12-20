@@ -15,11 +15,10 @@ export { audioTranscribeJsonInputSchema } from "../types/ingest.ts";
 import { attachmentJsonBodySchema, searchRouteQuerySchema } from "../types/route-queries.ts";
 export { searchRouteQuerySchema };
 import { sha256HexSchema } from "../sync/schemas-ops.ts";
-import { entityAttachmentRoleSchema } from "../types/attachment.ts";
 import { importConflictPolicySchema } from "../types/import.ts";
 import { projectScopeRuleInputSchema } from "../types/scope.ts";
 import { entityTypeSchema } from "../types/common.ts";
-import { openEntityTypeSchema } from "../open-objects/types.ts";
+import { objectBlobRoleSchema, openEntityTypeSchema } from "../open-objects/types.ts";
 import { workspaceGraphQuerySchema } from "../types/graph.ts";
 import { changePasswordInputSchema, workspaceRoleSchema } from "../types/workspace-saas.ts";
 import { parseHttpQueryCsvItems } from "./query-coercion.ts";
@@ -142,7 +141,7 @@ export const attachmentUploadMultipartSchema = z
     sha256: z.preprocess(normalizeOptionalMultipartString, sha256HexSchema.optional()),
     entityType: z.preprocess(normalizeOptionalMultipartString, openEntityTypeSchema.optional()),
     entityId: z.preprocess(normalizeOptionalMultipartString, z.string().min(1).max(160).optional()),
-    role: z.preprocess(normalizeOptionalMultipartString, entityAttachmentRoleSchema.optional()),
+    role: z.preprocess(normalizeOptionalMultipartString, objectBlobRoleSchema.optional()),
     documentId: z.preprocess(normalizeOptionalMultipartString, documentIdSchema.optional()),
     extractedText: z.preprocess(
       normalizeOptionalMultipartString,

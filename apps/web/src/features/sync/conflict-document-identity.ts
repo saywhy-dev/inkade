@@ -31,7 +31,7 @@ interface ConflictIdentityTarget {
 }
 
 function asDocumentKind(value: unknown): DocumentKind | null {
-  return typeof value === "string" && (DOCUMENT_KINDS as readonly string[]).includes(value)
+  return typeof value === "string" && (DOCUMENT_KINDS.values as readonly string[]).includes(value)
     ? (value as DocumentKind)
     : null;
 }

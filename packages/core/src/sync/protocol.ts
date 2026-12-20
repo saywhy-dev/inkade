@@ -7,15 +7,16 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
 } from "../types/sync.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const SYNC_REBOOTSTRAP_REASONS = [
+export const SYNC_REBOOTSTRAP_REASONS = /*#__PURE__*/ defineLiteralSet([
   "epoch_mismatch",
   "seq_ahead_of_server",
   "seq_pruned",
   "manifest_mismatch",
-] as const;
+]);
 
-export type SyncRebootstrapReason = (typeof SYNC_REBOOTSTRAP_REASONS)[number];
+export type SyncRebootstrapReason = (typeof SYNC_REBOOTSTRAP_REASONS.values)[number];
 
 /**
  * Explicit wire error code shared by sync push/pull rejection responses and client transport
@@ -28,7 +29,7 @@ export type ProtocolVersionMismatchCode = typeof PROTOCOL_VERSION_MISMATCH;
  * Exhaustive set of wire error codes emitted by `POST /api/v1/sync/push` mutation results.
  * Every domain `InkadeErrorCode` plus sync-transport codes maps 1:1 without lossy collapse.
  */
-export const SYNC_PUSH_ERROR_CODES = [
+export const SYNC_PUSH_ERROR_CODES = /*#__PURE__*/ defineLiteralSet([
   "NOT_FOUND",
   "FORBIDDEN",
   "UNAUTHORIZED",
@@ -42,13 +43,13 @@ export const SYNC_PUSH_ERROR_CODES = [
   "HARD_DELETE_BLOCKED",
   "BLOB_NOT_FOUND",
   "GROUP_ABORTED",
-  PROTOCOL_VERSION_MISMATCH,
+  "PROTOCOL_VERSION_MISMATCH",
   "PAYLOAD_TOO_LARGE",
   "RATE_LIMITED",
   "INTERNAL_ERROR",
-] as const;
+]);
 
-export type SyncPushErrorCode = (typeof SYNC_PUSH_ERROR_CODES)[number];
+export type SyncPushErrorCode = (typeof SYNC_PUSH_ERROR_CODES.values)[number];
 
 // Compile-time proof that every InkadeErrorCode is represented in SyncPushErrorCode.
 type MissingInkadeErrorCodes = Exclude<InkadeErrorCode, SyncPushErrorCode>;

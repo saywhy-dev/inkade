@@ -4,7 +4,6 @@ import {
   canonicalFilterRuleOperatorSchema,
   canonicalFilterRuleSchema,
   type CanonicalFilterRule,
-  type FilterRuleOperator,
 } from "../filter-rules.ts";
 import {
   projectIdSchema,
@@ -20,13 +19,13 @@ import {
   sortDirectionSchema,
 } from "./common.ts";
 import { taskPrioritySchema } from "./task.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const SAVED_VIEW_TARGETS = ["documents", "tasks", "projects"] as const;
-export type SavedViewTarget = (typeof SAVED_VIEW_TARGETS)[number];
-export const savedViewTargetSchema = z.enum(SAVED_VIEW_TARGETS);
+export const SAVED_VIEW_TARGETS = /*#__PURE__*/ defineLiteralSet(["documents", "tasks", "projects"]);
+export type SavedViewTarget = (typeof SAVED_VIEW_TARGETS.values)[number];
+export const savedViewTargetSchema = z.enum(SAVED_VIEW_TARGETS.values);
 
 export const savedViewFilterRuleOperatorSchema = canonicalFilterRuleOperatorSchema;
-export type SavedViewFilterRuleOperator = FilterRuleOperator;
 
 export const savedViewFilterRuleSchema = canonicalFilterRuleSchema;
 export type SavedViewFilterRule = CanonicalFilterRule;
@@ -46,9 +45,9 @@ export const savedViewTaskFilterSchema = z.object({
 });
 export type SavedViewTaskFilter = z.infer<typeof savedViewTaskFilterSchema>;
 
-export const SAVED_VIEW_DISPLAY_MODES = ["grid", "table", "board"] as const;
-export type SavedViewDisplayMode = (typeof SAVED_VIEW_DISPLAY_MODES)[number];
-export const savedViewDisplayModeSchema = z.enum(SAVED_VIEW_DISPLAY_MODES);
+export const SAVED_VIEW_DISPLAY_MODES = /*#__PURE__*/ defineLiteralSet(["grid", "table", "board"]);
+export type SavedViewDisplayMode = (typeof SAVED_VIEW_DISPLAY_MODES.values)[number];
+export const savedViewDisplayModeSchema = z.enum(SAVED_VIEW_DISPLAY_MODES.values);
 
 export const savedViewSortRuleSchema = z.object({
   field: z.string().trim().min(1).max(64),

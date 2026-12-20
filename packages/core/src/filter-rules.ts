@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { defineLiteralSet } from "./domain-literals.ts";
 
-export const FILTER_RULE_OPERATORS = ["is", "is_any_of", "is_not"] as const;
-export type FilterRuleOperator = (typeof FILTER_RULE_OPERATORS)[number];
+export const FILTER_RULE_OPERATORS = /*#__PURE__*/ defineLiteralSet(["is", "is_any_of", "is_not"]);
+export type FilterRuleOperator = (typeof FILTER_RULE_OPERATORS.values)[number];
 
-export const canonicalFilterRuleOperatorSchema = z.enum(FILTER_RULE_OPERATORS);
+export const canonicalFilterRuleOperatorSchema = z.enum(FILTER_RULE_OPERATORS.values);
 
 export const canonicalFilterRuleSchema = z.object({
   dimId: z.string().min(1).max(64),

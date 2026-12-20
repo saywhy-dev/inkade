@@ -1,4 +1,4 @@
-import type { ContentTrustTier, ObjectVisibility, WorkspaceId } from "@inkade/core";
+import type { ContentTrustTier, DocumentVisibility, WorkspaceId } from "@inkade/core";
 import {
   asAttachmentId,
   asObjectId,
@@ -7,12 +7,12 @@ import {
   compileObjectQueryToSql,
   createObjectInputSchema,
   decodeObjectQueryCursor,
+  documentVisibilitySchema,
   encodeObjectQueryCursor,
   InkadeError,
   isCustomEntityType,
   jsonRecordSchema,
   matchFieldOption,
-  objectVisibilitySchema,
   openEntityTypeSchema,
   parseJsonWithSchema,
   resolveEffectivePropertySchema,
@@ -111,7 +111,7 @@ function normalizeObjectListCursor(rawCursor: string): string {
 function mapRawSqliteObjectRow(raw: RawSqliteObjectRow): ObjectRecord {
   const typeId = openEntityTypeSchema.parse(raw.type_id);
   const trustTier: ContentTrustTier = contentTrustTierSchema.parse(raw.trust_tier);
-  const visibility: ObjectVisibility = objectVisibilitySchema.parse(raw.visibility);
+  const visibility: DocumentVisibility = documentVisibilitySchema.parse(raw.visibility);
   return {
     id: asObjectId(raw.id),
     typeId,

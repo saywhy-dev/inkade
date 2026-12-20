@@ -557,7 +557,7 @@ describe("shared replica consistency core (M3-01a registry-driven)", () => {
       { scopeRootId: "doc_1" },
     ]);
     // All 25 SYNC_ENTITY_TYPES have well-defined cascade behavior without throwing
-    for (const t of SYNC_ENTITY_TYPES) {
+    for (const t of SYNC_ENTITY_TYPES.values) {
       const keys = collectCascadeDeleteKeys({ entityType: t, entityId: "id_any" }, []);
       expect(keys.has(`${t}:id_any`)).toBe(true);
     }

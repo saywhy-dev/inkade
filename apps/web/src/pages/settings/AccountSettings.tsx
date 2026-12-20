@@ -43,7 +43,7 @@ interface AccountEffectivePermissionsGroupProps {
   readonly highlightedSettingId: string | null;
 }
 
-const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set(CORE_ENTITY_TYPES);
+const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set(CORE_ENTITY_TYPES.values);
 
 function formatAllowedEntityPattern(
   pattern: string,

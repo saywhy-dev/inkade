@@ -40,7 +40,7 @@ const RECURRENCE_PRESET_KEYS: Readonly<Record<TaskRecurrencePreset, RecurrenceLa
 };
 
 function isTaskPriority(value: unknown): value is TaskPriority {
-  return typeof value === "string" && (TASK_PRIORITIES as readonly string[]).includes(value);
+  return typeof value === "string" && (TASK_PRIORITIES.values as readonly string[]).includes(value);
 }
 
 function resolveRecurrenceLabelKey(rule: string): RecurrenceLabelKey | null {

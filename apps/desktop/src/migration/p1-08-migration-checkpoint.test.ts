@@ -64,7 +64,7 @@ function startApp(): { app: InkadeAppInstance; client: InkadeClient } {
   return { app, client };
 }
 
-const BUILTIN_SYNC_TYPE_SET: ReadonlySet<string> = new Set(SYNC_ENTITY_TYPES);
+const BUILTIN_SYNC_TYPE_SET: ReadonlySet<string> = new Set(SYNC_ENTITY_TYPES.values);
 
 function isBuiltInSyncType(entityType: OpenEntityType): entityType is SyncEntityType {
   return BUILTIN_SYNC_TYPE_SET.has(entityType);

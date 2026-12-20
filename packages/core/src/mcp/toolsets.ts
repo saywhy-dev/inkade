@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { InkadeError } from "../errors.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export const MCP_TOOLSETS = [
   "core",
@@ -28,11 +29,11 @@ export const MCP_TOOLSET_PROFILES = {
 
 export type McpToolsetProfile = keyof typeof MCP_TOOLSET_PROFILES;
 
-export const MCP_RESPONSE_FORMATS = ["concise", "detailed"] as const;
-export type McpResponseFormat = (typeof MCP_RESPONSE_FORMATS)[number];
+export const MCP_RESPONSE_FORMATS = /*#__PURE__*/ defineLiteralSet(["concise", "detailed"]);
+export type McpResponseFormat = (typeof MCP_RESPONSE_FORMATS.values)[number];
 
 export const mcpResponseFormatSchema = z
-  .enum(MCP_RESPONSE_FORMATS)
+  .enum(MCP_RESPONSE_FORMATS.values)
   .default("concise")
   .describe("'concise' (default) or 'detailed'.");
 

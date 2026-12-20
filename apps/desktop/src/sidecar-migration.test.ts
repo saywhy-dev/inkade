@@ -1182,9 +1182,9 @@ function createMemoryMirrorFs(): MirrorFileSystem & {
 describe("Desktop Sidecar Bridge, Kernel V2 Registry Migration & Markdown Mirror", () => {
   it("orders all Class A ENTITY_REGISTRY types monotonically by dependencyTier", () => {
     const sorted = getSortedClassATypes();
-    expect(new Set(sorted)).toEqual(new Set(SYNC_CLASS_A_ENTITY_TYPES));
+    expect(new Set(sorted)).toEqual(new Set(SYNC_CLASS_A_ENTITY_TYPES.values));
     expect(Object.keys(CLASS_A_MIGRATION_MANIFEST).sort()).toEqual(
-      [...SYNC_CLASS_A_ENTITY_TYPES].sort(),
+      [...SYNC_CLASS_A_ENTITY_TYPES.values].sort(),
     );
     for (let i = 1; i < sorted.length; i += 1) {
       const prev = sorted[i - 1]!;

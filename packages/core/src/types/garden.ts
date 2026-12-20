@@ -8,10 +8,11 @@ import type {
 import type { DocumentKind } from "./common.ts";
 import type { OutlineNode } from "./outline.ts";
 import type { PropertyFieldDefinition, ViewQueryResponse } from "./property-schema.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const PUBLIC_SITE_SOURCE_TYPES = ["space", "saved_view"] as const;
-export type PublicSiteSourceType = (typeof PUBLIC_SITE_SOURCE_TYPES)[number];
-export const publicSiteSourceTypeSchema = z.enum(PUBLIC_SITE_SOURCE_TYPES);
+export const PUBLIC_SITE_SOURCE_TYPES = /*#__PURE__*/ defineLiteralSet(["space", "saved_view"]);
+export type PublicSiteSourceType = (typeof PUBLIC_SITE_SOURCE_TYPES.values)[number];
+export const publicSiteSourceTypeSchema = z.enum(PUBLIC_SITE_SOURCE_TYPES.values);
 
 export const publicSiteSlugSchema = z
   .string()

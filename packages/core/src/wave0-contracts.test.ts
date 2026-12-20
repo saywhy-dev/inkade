@@ -26,7 +26,7 @@ import {
 
 describe("V2 Core Domain Contracts", () => {
   it("enforces EntityComment anchorKind rules cleanly in domain schemas", () => {
-    expect(COMMENT_ANCHOR_KINDS).toEqual(["entity", "text_quote", "pdf_region"]);
+    expect(COMMENT_ANCHOR_KINDS.values).toEqual(["entity", "text_quote", "pdf_region"]);
     expect(() =>
       createEntityCommentInputSchema.parse({
         targetType: "document",
@@ -190,9 +190,9 @@ describe("V2 Core Domain Contracts", () => {
       kind: "comment_reply",
     });
 
-    expect(SYNC_CLASS_A_ENTITY_TYPES).toContain("entity_tag");
-    expect(SYNC_CLASS_A_ENTITY_TYPES).toContain("object_blob");
-    expect(SYNC_CLASS_A_ENTITY_TYPES).toContain("task");
+    expect(SYNC_CLASS_A_ENTITY_TYPES.values).toContain("entity_tag");
+    expect(SYNC_CLASS_A_ENTITY_TYPES.values).toContain("object_blob");
+    expect(SYNC_CLASS_A_ENTITY_TYPES.values).toContain("task");
     expect(
       syncMutationOpSchema.parse({
         op: "object.upsert",

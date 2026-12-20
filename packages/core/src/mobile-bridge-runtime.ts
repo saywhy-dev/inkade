@@ -7,6 +7,7 @@ import {
   type MobileCanvasToHostMessageInput,
   type MobileHostToCanvasMessage,
 } from "./mobile-bridge.ts";
+import { defineLiteralSet } from "./domain-literals.ts";
 
 function unwrapBridgePayload(raw: unknown): unknown {
   if (typeof raw === "string") {
@@ -123,5 +124,5 @@ export function postMobileCanvasBridgeMessage(
   }
 }
 
-export const MOBILE_CAPTURE_TARGETS = ["daily", "inbox", "clip"] as const;
-export type MobileCaptureTarget = (typeof MOBILE_CAPTURE_TARGETS)[number];
+export const MOBILE_CAPTURE_TARGETS = /*#__PURE__*/ defineLiteralSet(["daily", "inbox", "clip"]);
+export type MobileCaptureTarget = (typeof MOBILE_CAPTURE_TARGETS.values)[number];

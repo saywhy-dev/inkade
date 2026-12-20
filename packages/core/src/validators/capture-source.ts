@@ -13,11 +13,11 @@ import { DOCUMENT_HANDOFF_ACTIONS } from "../contracts/capture-source.ts";
 import { documentIdSchema, outlineNodeIdSchema, projectIdSchema, spaceIdSchema } from "../ids.ts";
 
 /** Server-only Zod validators for controlled capture source metadata and document handoff. */
-export const captureSourceSchema = z.enum(CAPTURE_SOURCES);
+export const captureSourceSchema = z.enum(CAPTURE_SOURCES.values);
 
-export const mobileCaptureSourceSchema = z.enum(MOBILE_CAPTURE_SOURCES);
+export const mobileCaptureSourceSchema = z.enum(MOBILE_CAPTURE_SOURCES.values);
 
-export const captureOriginGroupSchema = z.enum(CAPTURE_ORIGIN_GROUPS);
+export const captureOriginGroupSchema = z.enum(CAPTURE_ORIGIN_GROUPS.values);
 
 export const captureOriginUrlSchema = z
   .string()

@@ -1,5 +1,6 @@
-export const TRIGGER_KINDS = ["slash", "wikilink", "blockref", "mention"] as const;
-export type TriggerKind = (typeof TRIGGER_KINDS)[number];
+import { defineLiteralSet } from "../domain-literals.ts";
+export const TRIGGER_KINDS = /*#__PURE__*/ defineLiteralSet(["slash", "wikilink", "blockref", "mention"]);
+export type TriggerKind = (typeof TRIGGER_KINDS.values)[number];
 
 export interface TriggerMatch {
   readonly kind: TriggerKind;

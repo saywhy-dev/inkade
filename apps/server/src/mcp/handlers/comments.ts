@@ -1,4 +1,5 @@
 import {
+  assertNever,
   InkadeError,
   type EntityCommentRecord,
   type InkadeToolOutputMap,
@@ -135,13 +136,8 @@ async function handleManageComment(
       const res = await services.entityComment.deleteComment(principal, args.commentId, ctx);
       return { action: "delete", deleted: res.deleted };
     }
-    default: {
-      const _exhaustive: never = args;
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Unsupported manage_comment action: ${String(_exhaustive)}`,
-      );
-    }
+    default:
+      return assertNever(args, "manage_comment");
   }
 }
 

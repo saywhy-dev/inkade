@@ -48,16 +48,17 @@ import {
 } from "./property-schema.ts";
 import { taskPrioritySchema } from "./task.ts";
 import { workflowScopeTypeSchema, workflowStateCategorySchema } from "./workflow.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export const AUDIT_UNDO_PAYLOAD_MAX_BYTES = 65_536 as const;
 
-export const MUTATION_BATCH_STATUSES = [
+export const MUTATION_BATCH_STATUSES = /*#__PURE__*/ defineLiteralSet([
   "active",
   "rolled_back",
   "partially_rolled_back",
-] as const;
-export type MutationBatchStatus = (typeof MUTATION_BATCH_STATUSES)[number];
-export const mutationBatchStatusSchema = z.enum(MUTATION_BATCH_STATUSES);
+]);
+export type MutationBatchStatus = (typeof MUTATION_BATCH_STATUSES.values)[number];
+export const mutationBatchStatusSchema = z.enum(MUTATION_BATCH_STATUSES.values);
 
 const boundedEntityIdSchema = z.string().trim().min(1).max(160);
 

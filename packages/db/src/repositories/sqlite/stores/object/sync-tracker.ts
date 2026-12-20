@@ -3,6 +3,7 @@ import {
   asWorkspaceId,
   computeSyncEntityChecksum,
   createClientDeterministicId,
+  DOCUMENT_VISIBILITIES,
   getEntitySyncMetadata,
   ID_PREFIXES,
   isTrustTierScopedEntityType,
@@ -307,7 +308,7 @@ export function recordSyncChangeSync(
   const stmts = prepareSyncMutationStmts(sqlite);
 
   for (const entry of inputs) {
-    if (entry.visibility === "system_hidden" && entry.op === "put") continue;
+    if (entry.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden && entry.op === "put") continue;
     seq += 1;
     if (!options?.skipSchemaVersionBump && entry.entityType === "object_type") {
       schemaVersionDelta += 1;

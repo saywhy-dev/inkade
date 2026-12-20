@@ -6,6 +6,7 @@ import {
   PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
 } from "../protocol-lite.ts";
 import type { SyncMutationOp } from "./sync-ops.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export * from "./sync-ops.ts";
 
@@ -33,34 +34,34 @@ export const SYNC_CLASS_A_ENTITY_TYPES = PROTOCOL_LITE_CLASS_A_ENTITY_TYPES;
 export const SYNC_CLASS_B_ENTITY_TYPES = PROTOCOL_LITE_CLASS_B_ENTITY_TYPES;
 export const SYNC_DERIVED_ENTITY_TYPES = ["entity_property_index"] as const;
 
-export const SYNC_ENTITY_TYPES = [
-  ...SYNC_CLASS_A_ENTITY_TYPES,
-  ...SYNC_CLASS_B_ENTITY_TYPES,
-] as const;
+export const SYNC_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSet([
+  ...SYNC_CLASS_A_ENTITY_TYPES.values,
+  ...SYNC_CLASS_B_ENTITY_TYPES.values,
+]);
 
-export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
+export type SyncEntityType = (typeof SYNC_ENTITY_TYPES.values)[number];
 export type OpenSyncEntityType = SyncEntityType | CustomEntityType;
 export type SyncDerivedEntityType = (typeof SYNC_DERIVED_ENTITY_TYPES)[number];
 
-export const SYNC_CHANGELOG_OPS = ["put", "del"] as const;
-export type SyncChangelogOp = (typeof SYNC_CHANGELOG_OPS)[number];
+export const SYNC_CHANGELOG_OPS = /*#__PURE__*/ defineLiteralSet(["put", "del"]);
+export type SyncChangelogOp = (typeof SYNC_CHANGELOG_OPS.values)[number];
 
-export const SYNC_MUTATION_STATUSES = [
+export const SYNC_MUTATION_STATUSES = /*#__PURE__*/ defineLiteralSet([
   "applied",
   "merged",
   "redirected",
   "conflict",
   "rejected",
-] as const;
-export type SyncMutationStatus = (typeof SYNC_MUTATION_STATUSES)[number];
+]);
+export type SyncMutationStatus = (typeof SYNC_MUTATION_STATUSES.values)[number];
 
-export const SYNC_PULL_MODES = [
+export const SYNC_PULL_MODES = /*#__PURE__*/ defineLiteralSet([
   "bootstrap_hot",
   "bootstrap_full",
   "delta",
   "cvr_reconcile",
-] as const;
-export type SyncPullMode = (typeof SYNC_PULL_MODES)[number];
+]);
+export type SyncPullMode = (typeof SYNC_PULL_MODES.values)[number];
 
 export interface SyncMutationEnvelope {
   readonly mutationId: string;

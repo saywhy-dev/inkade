@@ -239,7 +239,7 @@ function TaskDetailPrioritySection({
         {t("mobile.library.taskPriority")}
       </Text>
       <View style={styles.chipsRow}>
-        {TASK_PRIORITIES.map((priority) => {
+        {TASK_PRIORITIES.values.map((priority) => {
           const selected = task.priority === priority;
           const shortKey = resolveTaskPriorityLabelKey(priority);
           return (

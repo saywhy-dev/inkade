@@ -39,7 +39,7 @@ export function formatMatchTypeLabel(
 
 export function createScopeRuleSchema(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   return z.object({
-    matchType: z.enum(PROJECT_SCOPE_RULE_MATCH_TYPES),
+    matchType: z.enum(PROJECT_SCOPE_RULE_MATCH_TYPES.values),
     pattern: z.string().trim().min(1, t("validation.required")),
     writableIds: z.array(z.string()),
     readonlyIds: z.array(z.string()),

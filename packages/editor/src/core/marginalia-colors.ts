@@ -67,7 +67,7 @@ const COMMENT_COLOR_DETAILS: Readonly<
   },
 };
 
-export const COMMENT_COLOR_SPECS: readonly CommentColorSpec[] = COMMENT_COLORS.map((color) => ({
+export const COMMENT_COLOR_SPECS: readonly CommentColorSpec[] = COMMENT_COLORS.values.map((color) => ({
   color,
   ...COMMENT_COLOR_DETAILS[color],
 }));

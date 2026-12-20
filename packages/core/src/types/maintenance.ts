@@ -7,20 +7,21 @@ import {
   type SpaceId,
 } from "../ids.ts";
 import type { DocumentKind } from "./common.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const WORKSPACE_HEALTH_ISSUE_KINDS = [
+export const WORKSPACE_HEALTH_ISSUE_KINDS = /*#__PURE__*/ defineLiteralSet([
   "duplicate_docs",
   "broken_links_or_stale",
   "topic_cluster_toc",
-] as const;
-export type WorkspaceHealthIssueKind = (typeof WORKSPACE_HEALTH_ISSUE_KINDS)[number];
+]);
+export type WorkspaceHealthIssueKind = (typeof WORKSPACE_HEALTH_ISSUE_KINDS.values)[number];
 
-export const WORKSPACE_HEALTH_ACTIONS = [
+export const WORKSPACE_HEALTH_ACTIONS = /*#__PURE__*/ defineLiteralSet([
   "merge_duplicates",
   "archive_stale",
   "create_topic_toc",
-] as const;
-export type WorkspaceHealthAction = (typeof WORKSPACE_HEALTH_ACTIONS)[number];
+]);
+export type WorkspaceHealthAction = (typeof WORKSPACE_HEALTH_ACTIONS.values)[number];
 
 export const workspaceHealthScanInputSchema = z.object({
   spaceId: spaceIdSchema.optional(),
@@ -67,7 +68,7 @@ export interface WorkspaceHealthScanResult {
 }
 
 export const workspaceHealthApplyInputSchema = z.object({
-  action: z.enum(WORKSPACE_HEALTH_ACTIONS),
+  action: z.enum(WORKSPACE_HEALTH_ACTIONS.values),
   spaceId: spaceIdSchema,
   documentIds: z.array(documentIdSchema).min(1).max(50),
   primaryDocumentId: documentIdSchema.optional(),

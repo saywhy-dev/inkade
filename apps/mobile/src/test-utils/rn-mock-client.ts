@@ -225,7 +225,7 @@ function mergeMockDocumentTriage(
 
 function parseMockTaskPriority(raw: unknown): TaskPriority | undefined {
   if (typeof raw !== "string") return undefined;
-  return (TASK_PRIORITIES as readonly string[]).includes(raw) ? (raw as TaskPriority) : undefined;
+  return (TASK_PRIORITIES.values as readonly string[]).includes(raw) ? (raw as TaskPriority) : undefined;
 }
 
 function handleDocumentDeleteRoute(

@@ -1,5 +1,6 @@
 import {
   TASK_FILTER_DATE_BUCKETS,
+  WORKFLOW_STATE_CATEGORIES,
   type CanonicalFilterRule,
   type ObjectQueryFilterBranch,
   type ObjectQueryFilterClause,
@@ -9,7 +10,7 @@ import {
 } from "@inkade/core";
 import { escapeSqlLike, type SqliteRepoContext } from "./helpers/index.ts";
 
-const DATE_BUCKET_SET = new Set<string>(TASK_FILTER_DATE_BUCKETS);
+const DATE_BUCKET_SET = new Set<string>(TASK_FILTER_DATE_BUCKETS.values);
 
 function addIsoDays(iso: string, days: number): string {
   const date = new Date(`${iso}T00:00:00.000Z`);
@@ -17,15 +18,21 @@ function addIsoDays(iso: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+const TERMINAL_WORKFLOW_CATEGORIES = [
+  WORKFLOW_STATE_CATEGORIES.byKey.Completed,
+  WORKFLOW_STATE_CATEGORIES.byKey.Canceled,
+] as const;
+const TERMINAL_WORKFLOW_CATEGORIES_PH = TERMINAL_WORKFLOW_CATEGORIES.map(() => "?").join(", ");
+
 function fetchTerminalWorkflowStatusIdsSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
 ): string[] {
   const rows = ctx.sqlite
-    .query<{ readonly id: string }, [string]>(
-      "SELECT id FROM workflow_states WHERE workspace_id = ? AND category IN ('completed', 'canceled')",
+    .query<{ readonly id: string }, string[]>(
+      `SELECT id FROM workflow_states WHERE workspace_id = ? AND category IN (${TERMINAL_WORKFLOW_CATEGORIES_PH})`,
     )
-    .all(workspaceId);
+    .all(workspaceId, ...TERMINAL_WORKFLOW_CATEGORIES);
   return rows.map((r) => r.id);
 }
 

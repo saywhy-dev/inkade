@@ -77,6 +77,7 @@ function deriveObjectUpsertOtherDeps(
       return;
     case "document_template":
     case "workspace_tag":
+    default:
       return;
   }
 }
@@ -122,6 +123,8 @@ function deriveObjectLifecycleOtherDeps(
         addDocumentCreateDeps(deps, op.transitionParams.documentId, candidates);
       }
       addObjectUpsertDeps(deps, candidates, "document_asset", op.entityId);
+      return;
+    default:
       return;
   }
 }

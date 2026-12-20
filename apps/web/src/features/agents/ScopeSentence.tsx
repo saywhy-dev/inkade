@@ -13,7 +13,7 @@ import type React from "react";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import { getPermissionLabels } from "../shared/scope-labels.ts";
 
-const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(CORE_ENTITY_TYPES);
+const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(CORE_ENTITY_TYPES.values);
 
 export function formatEntityTypePatternLabel(
   pattern: EntityTypePattern,

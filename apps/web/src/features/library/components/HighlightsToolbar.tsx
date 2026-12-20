@@ -70,7 +70,7 @@ export function HighlightsToolbar({
       </SegmentedControl>
 
       <div className="flex items-center gap-1.5">
-        {COMMENT_COLORS.map((color) => {
+        {COMMENT_COLORS.values.map((color) => {
           const active = colorFilter === color;
           const count = colorCounts?.[color] ?? 0;
           const colorLabel = `${t(getCommentColorLabelKey(color))} (${count})`;

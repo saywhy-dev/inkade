@@ -34,10 +34,10 @@ export const workflowStates = sqliteTable(
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    scopeType: text("scope_type", { enum: WORKFLOW_SCOPE_TYPES }).notNull().default("workspace"),
+    scopeType: text("scope_type", { enum: WORKFLOW_SCOPE_TYPES.values }).notNull().default("workspace"),
     scopeId: text("scope_id"),
     name: text("name").notNull(),
-    category: text("category", { enum: WORKFLOW_STATE_CATEGORIES }).notNull(),
+    category: text("category", { enum: WORKFLOW_STATE_CATEGORIES.values }).notNull(),
     color: text("color").notNull().default("slate"),
     position: integer("position").notNull().default(0),
     isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
@@ -98,7 +98,7 @@ export const projects = sqliteTable(
     summary: text("summary").notNull().default(""),
     icon: text("icon"),
     color: text("color").notNull().default("indigo"),
-    status: text("status", { enum: PROJECT_STATUSES }).notNull().default("planned"),
+    status: text("status", { enum: PROJECT_STATUSES.values }).notNull().default("planned"),
     leadId: text("lead_id"),
     descriptionDocId: text("description_doc_id").references(() => documents.id, {
       onDelete: "set null",
@@ -181,7 +181,7 @@ export const tasks = sqliteTable(
     cancelRevertStatusId: text("cancel_revert_status_id").references(() => workflowStates.id, {
       onDelete: "set null",
     }),
-    priority: text("priority", { enum: TASK_PRIORITIES }).notNull().default("none"),
+    priority: text("priority", { enum: TASK_PRIORITIES.values }).notNull().default("none"),
     assigneeId: text("assignee_id"),
     delegatedBindingId: text("delegated_binding_id").references(() => adeThreadBindings.id, {
       onDelete: "restrict",
@@ -190,19 +190,19 @@ export const tasks = sqliteTable(
     estimate: real("estimate"),
     scheduledDate: text("scheduled_date"),
     scheduledEndDate: text("scheduled_end_date"),
-    scheduledSlot: text("scheduled_slot", { enum: TASK_SCHEDULE_SLOTS }),
+    scheduledSlot: text("scheduled_slot", { enum: TASK_SCHEDULE_SLOTS.values }),
     scheduledStartMin: integer("scheduled_start_min"),
     durationMin: integer("duration_min"),
     dueDate: text("due_date"),
     dueTimeMin: integer("due_time_min"),
     timezone: text("timezone").notNull().default("UTC"),
     recurrenceRule: text("recurrence_rule"),
-    recurrenceMode: text("recurrence_mode", { enum: TASK_RECURRENCE_MODES })
+    recurrenceMode: text("recurrence_mode", { enum: TASK_RECURRENCE_MODES.values })
       .notNull()
       .default("schedule"),
     spawnedNextTaskId: text("spawned_next_task_id"),
-    sourceKind: text("source_kind", { enum: TASK_SOURCE_KINDS }).notNull().default("native"),
-    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS })
+    sourceKind: text("source_kind", { enum: TASK_SOURCE_KINDS.values }).notNull().default("native"),
+    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS.values })
       .notNull()
       .default("owner_authored"),
     propertiesJson: text("properties_json"),
@@ -269,7 +269,7 @@ export const taskReminders = sqliteTable(
       .references(() => tasks.id, { onDelete: "cascade" }),
     fireAt: text("fire_at").notNull(),
     firedAt: text("fired_at"),
-    channel: text("channel", { enum: TASK_REMINDER_CHANNELS }).notNull().default("in_app"),
+    channel: text("channel", { enum: TASK_REMINDER_CHANNELS.values }).notNull().default("in_app"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -290,7 +290,7 @@ export const focusSessions = sqliteTable(
       .notNull()
       .references(() => tasks.id, { onDelete: "cascade" }),
     userId: text("user_id").notNull(),
-    mode: text("mode", { enum: FOCUS_SESSION_MODES }).notNull().default("pomodoro"),
+    mode: text("mode", { enum: FOCUS_SESSION_MODES.values }).notNull().default("pomodoro"),
     plannedMinutes: integer("planned_minutes"),
     actualSeconds: integer("actual_seconds").notNull().default(0),
     startedAt: text("started_at").notNull(),
@@ -321,7 +321,7 @@ export const taskAssignments = sqliteTable(
     }),
     assignedAt: text("assigned_at").notNull(),
     releasedAt: text("released_at"),
-    releaseReason: text("release_reason", { enum: TASK_ASSIGNMENT_RELEASE_REASONS }),
+    releaseReason: text("release_reason", { enum: TASK_ASSIGNMENT_RELEASE_REASONS.values }),
   },
   (table) => [
     index("idx_task_assignments_task").on(table.workspaceId, table.taskId, table.assignedAt),

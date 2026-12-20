@@ -9,13 +9,13 @@ import {
   type ContentTrustTier,
   type DocumentId,
   type GuidanceLayerCandidate,
-  type GuidanceLayerKind,
   type GuidanceRejection,
   type GuidanceRejectionReason,
   type ProjectId,
   type ResolvedHierarchicalGuidance,
   type Space,
   type SpaceId,
+  type WorkflowScopeType,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { deriveDocumentTrustTier } from "../lib/trust.ts";
@@ -49,7 +49,7 @@ export interface GuidanceMetadataSummary {
 }
 
 interface RawGuidanceRef {
-  readonly layerKind: GuidanceLayerKind;
+  readonly layerKind: WorkflowScopeType;
   readonly scopeId: string;
   readonly scopeName: string;
   readonly docId: DocumentId;

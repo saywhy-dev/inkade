@@ -1,7 +1,5 @@
-import type {
-  PropertyFieldDefinition,
-  PropertyFieldType,
-} from "../types/property-schema.ts";
+import { assertNever } from "../domain-literals.ts";
+import type { PropertyFieldDefinition } from "../types/property-schema.ts";
 
 type JsonSchemaNode = Record<string, unknown>;
 
@@ -72,10 +70,8 @@ function propertySchemaForField(field: PropertyFieldDefinition): JsonSchemaNode 
     case "multi_select":
       typed = { type: "array", items: { type: "string" }, uniqueItems: true };
       break;
-    default: {
-      const _exhaustive: never = field.type;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(field.type, "PropertyFieldType");
   }
 
   if (field.type === "select" || field.type === "multi_select") {
@@ -116,14 +112,3 @@ export function propertyFieldsToJsonSchema(
     required: [...new Set(required)].sort((a, b) => a.localeCompare(b)),
   };
 }
-
-export const JSON_SCHEMA_PROPERTY_TYPES: readonly PropertyFieldType[] = [
-  "text",
-  "number",
-  "select",
-  "multi_select",
-  "date",
-  "checkbox",
-  "url",
-  "relation_doc",
-];

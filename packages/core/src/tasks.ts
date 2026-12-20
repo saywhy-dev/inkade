@@ -150,5 +150,5 @@ export function classifyTaskBucket(task: TaskTimingInput, todayIso: string): Tas
   return "upcoming";
 }
 
-export const TASK_SLOT_SET = new Set<string>(TASK_SCHEDULE_SLOTS);
+export const TASK_SLOT_SET = new Set<string>(TASK_SCHEDULE_SLOTS.values);
 export type { TaskScheduleSlot };

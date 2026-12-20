@@ -1,3 +1,4 @@
+import { defineLiteralSet } from "../domain-literals.ts";
 import { z } from "zod";
 import {
   attachmentIdSchema,
@@ -13,11 +14,10 @@ import {
   objectDataJsonSchema,
   objectDefaultLayoutSchema,
   objectTypeIconSchema,
-  objectVisibilitySchema,
   openEntityTypeSchema,
   type OpenEntityType,
 } from "../open-objects/types.ts";
-import { isoTimestampSchema } from "./common.ts";
+import { documentVisibilitySchema, isoTimestampSchema } from "./common.ts";
 import { propertyFieldDefinitionSchema } from "./property-schema.ts";
 import { contentTrustTierSchema } from "./trust.ts";
 
@@ -36,10 +36,13 @@ import {
 
 export type WorkspaceAttachmentSource = "entity_attachment" | "markdown_ref" | "document_asset";
 
+const WORKSPACE_ATTACHMENT_MISSING_REASONS = /*#__PURE__*/ defineLiteralSet([
+  "missing_file",
+  "hash_mismatch",
+  "read_error",
+]);
 export type WorkspaceAttachmentMissingReason =
-  | "missing_file"
-  | "hash_mismatch"
-  | "read_error";
+  (typeof WORKSPACE_ATTACHMENT_MISSING_REASONS.values)[number];
 
 export interface WorkspaceAttachmentBinding {
   /** ZIP-relative Markdown entry that owns (or references) this attachment. */
@@ -108,7 +111,7 @@ export const exportedObjectTypeSchema = z
     pluralName: z.string().trim().min(1).max(80),
     icon: objectTypeIconSchema.nullable(),
     description: z.string().max(500),
-    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.length),
+    capabilities: z.array(objectCapabilitySchema).max(OBJECT_CAPABILITIES.values.length),
     defaultLayout: objectDefaultLayoutSchema,
     allowAgentWrite: z.boolean(),
     fields: z.array(propertyFieldDefinitionSchema).max(200),
@@ -141,7 +144,7 @@ export const exportedObjectEntrySchema = z
     summary: z.string().max(4000),
     icon: z.string().max(64).nullable(),
     trustTier: contentTrustTierSchema,
-    visibility: objectVisibilitySchema,
+    visibility: documentVisibilitySchema,
     data: objectDataJsonSchema,
     tags: z.array(z.string().trim().min(1).max(120)).max(200),
     coverBlobId: attachmentIdSchema.nullable(),
@@ -168,7 +171,7 @@ export const standaloneObjectMissingFileSchema = z
   .object({
     objectId: objectIdSchema,
     blobId: attachmentIdSchema,
-    reason: z.enum(["missing_file", "hash_mismatch", "read_error"]),
+    reason: z.enum(WORKSPACE_ATTACHMENT_MISSING_REASONS.values),
   })
   .strict();
 export type StandaloneObjectMissingFile = z.infer<typeof standaloneObjectMissingFileSchema>;

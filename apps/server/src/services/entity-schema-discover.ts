@@ -313,7 +313,7 @@ export async function discoverSchemaOp(
   }
 
   const allowed = principal.scope.allowedEntityTypes;
-  const coreDescriptors: readonly EntityModuleDescriptor[] = CORE_ENTITY_TYPES.map(
+  const coreDescriptors: readonly EntityModuleDescriptor[] = CORE_ENTITY_TYPES.values.map(
     (t) => ENTITY_REGISTRY[t],
   ).filter((d) => {
     if (input.entityType && d.entityType !== input.entityType) return false;

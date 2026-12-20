@@ -72,7 +72,7 @@ export const documentAssets = sqliteTable(
     companionDocumentId: text("companion_document_id").references(() => documents.id, {
       onDelete: "cascade",
     }),
-    assetKind: text("asset_kind", { enum: ASSET_KINDS }).notNull(),
+    assetKind: text("asset_kind", { enum: ASSET_KINDS.values }).notNull(),
     pageCount: integer("page_count").notNull().default(0),
     annotationsJson: text("annotations_json").notNull().default("[]"),
     extractedPagesJson: text("extracted_pages_json").notNull().default("[]"),
@@ -186,7 +186,7 @@ export const savedViews = sqliteTable(
     icon: text("icon"),
     color: text("color"),
     filterJson: text("filter_json").notNull(),
-    displayMode: text("display_mode", { enum: SAVED_VIEW_DISPLAY_MODES }).notNull().default("grid"),
+    displayMode: text("display_mode", { enum: SAVED_VIEW_DISPLAY_MODES.values }).notNull().default("grid"),
     groupByField: text("group_by_field"),
     visibleColumnsJson: text("visible_columns_json"),
     columnWidthsJson: text("column_widths_json"),

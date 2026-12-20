@@ -127,7 +127,7 @@ export function ContextPackScopeFilters({
       />
 
       <ScopeChipToggleGroup
-        items={CONTENT_TRUST_TIERS.map((tier) => ({
+        items={CONTENT_TRUST_TIERS.values.map((tier) => ({
           value: tier,
           label: t(`connect.trustTiers.${tier}`),
         }))}

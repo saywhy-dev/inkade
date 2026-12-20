@@ -15,7 +15,7 @@ export function createIntelligenceFormSchema(
   return z
     .object({
       enabled: z.boolean(),
-      provider: z.enum(AI_PROVIDER_PRESETS),
+      provider: z.enum(AI_PROVIDER_PRESETS.values),
       baseUrl: z.string(),
       model: z.string(),
       temperature: z.string().refine(
@@ -27,7 +27,7 @@ export function createIntelligenceFormSchema(
       ),
       apiKeyDraft: z.string(),
       clearApiKey: z.boolean(),
-      embeddingProvider: z.enum(EMBEDDING_PROVIDER_PRESETS),
+      embeddingProvider: z.enum(EMBEDDING_PROVIDER_PRESETS.values),
       embeddingBaseUrl: z.string(),
       embeddingModel: z.string(),
       embeddingApiKeyDraft: z.string(),

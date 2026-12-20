@@ -385,11 +385,11 @@ export function SavedViewCreateDialog({
       z.object({
         name: z.string().trim().min(1, t("validation.required")),
         spaceId: z.string().nullable(),
-        kind: z.enum(DOCUMENT_KINDS).nullable(),
+        kind: z.enum(DOCUMENT_KINDS.values).nullable(),
         tag: z.string(),
         pinnedOnly: z.boolean(),
         unreadOnly: z.boolean(),
-        displayMode: z.enum(SAVED_VIEW_DISPLAY_MODES),
+        displayMode: z.enum(SAVED_VIEW_DISPLAY_MODES.values),
         groupByField: z.string(),
         color: z.enum(SPACE_COLOR_NAMES),
       }),

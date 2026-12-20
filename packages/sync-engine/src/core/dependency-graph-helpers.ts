@@ -10,7 +10,7 @@ import {
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
 
-const WRITABLE_UPSERT_TYPES: ReadonlySet<string> = new Set(SYNC_WRITABLE_UPSERT_ENTITY_TYPES);
+const WRITABLE_UPSERT_TYPES: ReadonlySet<string> = new Set(SYNC_WRITABLE_UPSERT_ENTITY_TYPES.values);
 const RELATION_TYPES: ReadonlySet<string> = new Set<RelationMutateOp["relation"]>([
   "entity_comment",
   "entity_link",

@@ -30,7 +30,7 @@ export function ScopeTrustTiersSection({
         >
           {t("scope.allTrustTiers")}
         </Button>
-        {CONTENT_TRUST_TIERS.map((tier) => (
+        {CONTENT_TRUST_TIERS.values.map((tier) => (
           <Button
             data-testid={`scope-trust-${tier}`}
             key={tier}

@@ -5,11 +5,12 @@ import {
   INKADE_PENDING_FENCE_LANG,
   parseFenceYamlOrKv,
 } from "./fence.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export { INKADE_PENDING_FENCE_LANG };
 
-export const INKADE_PENDING_STATUSES = ["generating", "queued", "error"] as const;
-export type InkadePendingStatus = (typeof INKADE_PENDING_STATUSES)[number];
+export const INKADE_PENDING_STATUSES = /*#__PURE__*/ defineLiteralSet(["generating", "queued", "error"]);
+export type InkadePendingStatus = (typeof INKADE_PENDING_STATUSES.values)[number];
 
 export interface InkadePendingPayload {
   readonly id: string;

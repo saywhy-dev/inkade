@@ -453,7 +453,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     exposeHeaders: [
       "Mcp-Session-Id",
       "X-Inkade-Content-Sha256",
-      ...INKADE_EXPORT_RECEIPT_HEADERS,
+      ...INKADE_EXPORT_RECEIPT_HEADERS.values,
     ],
     credentials: true,
   });

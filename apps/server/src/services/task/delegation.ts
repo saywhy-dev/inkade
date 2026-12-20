@@ -35,7 +35,7 @@ import {
 } from "./types.ts";
 
 function normalizeReleaseReason(raw?: string): TaskAssignmentReleaseReason {
-  if (raw && (TASK_ASSIGNMENT_RELEASE_REASONS as readonly string[]).includes(raw)) {
+  if (raw && (TASK_ASSIGNMENT_RELEASE_REASONS.values as readonly string[]).includes(raw)) {
     return raw as TaskAssignmentReleaseReason;
   }
   return "user_revoked";

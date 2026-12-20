@@ -4,7 +4,10 @@ import {
   asSpaceId,
   asUserId,
   asWorkspaceId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
   isCustomEntityType,
+  type DocumentVisibility,
   type OpenEntityType,
   type Space,
   type SpaceId,
@@ -244,7 +247,7 @@ interface RawBackfillRow {
   readonly scope_root_id: string | null;
   readonly space_id: string | null;
   readonly entity_subtype: string | null;
-  readonly visibility: string | null;
+  readonly visibility: DocumentVisibility | null;
 }
 
 interface RawCustomBackfillRow {
@@ -253,28 +256,39 @@ interface RawCustomBackfillRow {
   readonly scope_root_type: OpenEntityType;
   readonly scope_root_id: string;
   readonly space_id: string | null;
-  readonly visibility: string | null;
+  readonly visibility: DocumentVisibility | null;
 }
 
-const ACTIVE_OBJECT_ROOT_SQL =
-  "((er.type_id >= 'custom:' AND er.type_id < 'custom;' AND er.deleted_at IS NULL AND er.visibility = 'user') OR (NOT (er.type_id >= 'custom:' AND er.type_id < 'custom;') AND er.trashed_at IS NULL AND er.deleted_at IS NULL))";
+const SPACE_OR_PROJECT_TYPES = [
+  CORE_ENTITY_TYPES.byKey.Space,
+  CORE_ENTITY_TYPES.byKey.Project,
+] as const;
+const SPACE_OR_PROJECT_PH = SPACE_OR_PROJECT_TYPES.map(() => "?").join(", ");
 
-const BACKFILL_SOURCES: ReadonlyArray<{ readonly entityType: SyncEntityType; readonly sql: string }> = [
+const ACTIVE_OBJECT_ROOT_SQL =
+  `((er.type_id >= 'custom:' AND er.type_id < 'custom;' AND er.deleted_at IS NULL AND er.visibility = '${DOCUMENT_VISIBILITIES.byKey.User}') OR (NOT (er.type_id >= 'custom:' AND er.type_id < 'custom;') AND er.trashed_at IS NULL AND er.deleted_at IS NULL))`;
+
+const BACKFILL_SOURCES: ReadonlyArray<{
+  readonly entityType: SyncEntityType;
+  readonly sql: string;
+  readonly params?: readonly string[] | undefined;
+}> = [
   { entityType: "workspace", sql: `SELECT w.id AS entity_id, 'workspace' AS scope_root_type, w.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM workspaces w WHERE w.id = ?` },
   { entityType: "object_type", sql: `SELECT ot.type_id AS entity_id, 'object_type' AS scope_root_type, ot.type_id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM object_types ot WHERE ot.workspace_id = ? AND ot.built_in = 0 AND ot.deleted_at IS NULL` },
   { entityType: "space", sql: `SELECT s.id AS entity_id, 'space' AS scope_root_type, s.id AS scope_root_id, s.id AS space_id, NULL AS entity_subtype, NULL AS visibility FROM spaces s WHERE s.workspace_id = ?` },
   {
     entityType: "workflow_state",
-    sql: `SELECT ws.id AS entity_id, CASE WHEN ws.scope_type IN ('space', 'project') THEN ws.scope_type ELSE 'workflow_state' END AS scope_root_type,
+    sql: `SELECT ws.id AS entity_id, CASE WHEN ws.scope_type IN (${SPACE_OR_PROJECT_PH}) THEN ws.scope_type ELSE 'workflow_state' END AS scope_root_type,
                  COALESCE(ws.scope_id, ws.id) AS scope_root_id,
                  CASE WHEN ws.scope_type = 'space' THEN ws.scope_id WHEN ws.scope_type = 'project' THEN p.space_id ELSE NULL END AS space_id,
                  NULL AS entity_subtype, NULL AS visibility
           FROM workflow_states ws LEFT JOIN projects p ON ws.scope_type = 'project' AND p.id = ws.scope_id WHERE ws.workspace_id = ?`,
+    params: SPACE_OR_PROJECT_TYPES,
   },
   { entityType: "project", sql: `SELECT p.id AS entity_id, 'project' AS scope_root_type, p.id AS scope_root_id, p.space_id, NULL AS entity_subtype, NULL AS visibility FROM projects p WHERE p.workspace_id = ? AND p.archived_at IS NULL` },
   { entityType: "project_milestone", sql: `SELECT pm.id AS entity_id, 'project' AS scope_root_type, pm.project_id AS scope_root_id, p.space_id, NULL AS entity_subtype, NULL AS visibility FROM project_milestones pm INNER JOIN projects p ON p.id = pm.project_id WHERE pm.workspace_id = ? AND p.archived_at IS NULL` },
-  { entityType: "document", sql: `SELECT d.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM documents d WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND d.visibility = 'user'` },
-  { entityType: "outline_node", sql: `SELECT n.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM outline_nodes n INNER JOIN documents d ON d.id = n.document_id WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND d.visibility = 'user' AND n.deleted_at IS NULL` },
+  { entityType: "document", sql: `SELECT d.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM documents d WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND d.visibility = '${DOCUMENT_VISIBILITIES.byKey.User}'` },
+  { entityType: "outline_node", sql: `SELECT n.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM outline_nodes n INNER JOIN documents d ON d.id = n.document_id WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND d.visibility = '${DOCUMENT_VISIBILITIES.byKey.User}' AND n.deleted_at IS NULL` },
   { entityType: "task", sql: `SELECT t.id AS entity_id, 'task' AS scope_root_type, t.id AS scope_root_id, t.space_id, NULL AS entity_subtype, NULL AS visibility FROM tasks t WHERE t.workspace_id = ? AND t.trashed_at IS NULL` },
   { entityType: "entity_tag", sql: `SELECT et.id AS entity_id, et.entity_type AS scope_root_type, et.entity_id AS scope_root_id, et.space_id, NULL AS entity_subtype, NULL AS visibility FROM entity_tags et INNER JOIN objects er ON er.type_id = et.entity_type AND er.id = et.entity_id WHERE et.workspace_id = ? AND et.deleted_at IS NULL AND ${ACTIVE_OBJECT_ROOT_SQL}` },
   { entityType: "entity_comment", sql: `SELECT ec.id AS entity_id, ec.target_type AS scope_root_type, ec.target_id AS scope_root_id, ec.space_id, ec.anchor_kind AS entity_subtype, NULL AS visibility FROM entity_comments ec INNER JOIN objects er ON er.type_id = ec.target_type AND er.id = ec.target_id WHERE ec.workspace_id = ? AND ec.deleted_at IS NULL AND ${ACTIVE_OBJECT_ROOT_SQL}` },
@@ -282,11 +296,12 @@ const BACKFILL_SOURCES: ReadonlyArray<{ readonly entityType: SyncEntityType; rea
   { entityType: "object_blob", sql: `SELECT ea.id AS entity_id, ea.object_type AS scope_root_type, ea.object_id AS scope_root_id, ea.space_id, ea.role AS entity_subtype, NULL AS visibility FROM object_blobs ea INNER JOIN objects er ON er.type_id = ea.object_type AND er.id = ea.object_id WHERE ea.workspace_id = ? AND ea.deleted_at IS NULL AND ${ACTIVE_OBJECT_ROOT_SQL}` },
   {
     entityType: "entity_property_schema",
-    sql: `SELECT eps.id AS entity_id, CASE WHEN eps.scope_type IN ('space', 'project') THEN eps.scope_type ELSE 'entity_property_schema' END AS scope_root_type,
+    sql: `SELECT eps.id AS entity_id, CASE WHEN eps.scope_type IN (${SPACE_OR_PROJECT_PH}) THEN eps.scope_type ELSE 'entity_property_schema' END AS scope_root_type,
                  COALESCE(eps.scope_id, eps.id) AS scope_root_id,
                  COALESCE(eps.space_id, CASE WHEN eps.scope_type = 'space' THEN eps.scope_id WHEN eps.scope_type = 'project' THEN p.space_id ELSE NULL END) AS space_id,
                  eps.entity_type AS entity_subtype, NULL AS visibility
           FROM entity_property_schemas eps LEFT JOIN projects p ON eps.scope_type = 'project' AND p.id = eps.scope_id WHERE eps.workspace_id = ?`,
+    params: SPACE_OR_PROJECT_TYPES,
   },
   { entityType: "document_template", sql: `SELECT t.id AS entity_id, 'document_template' AS scope_root_type, t.id AS scope_root_id, NULL AS space_id, t.kind AS entity_subtype, NULL AS visibility FROM document_templates t WHERE t.workspace_id = ?` },
   {
@@ -338,12 +353,12 @@ export function reconcileSyncChecksumsSync(
 
   for (const spec of BACKFILL_SOURCES) {
     const missingRows = sqlite
-      .query<RawBackfillRow, [string, string, string]>(
+      .query<RawBackfillRow, string[]>(
         `SELECT src.* FROM (${spec.sql}) src
          WHERE NOT EXISTS (SELECT 1 FROM sync_entity_checksums c
                            WHERE c.workspace_id = ? AND c.entity_type = ? AND c.entity_id = src.entity_id)`,
       )
-      .all(workspaceId, workspaceId, spec.entityType);
+      .all(...(spec.params ?? []), workspaceId, workspaceId, spec.entityType);
 
     for (const row of missingRows) {
       entries.push({
@@ -361,12 +376,12 @@ export function reconcileSyncChecksumsSync(
     }
 
     const ghostRows = sqlite
-      .query<{ entity_id: string }, [string, string, string]>(
+      .query<{ entity_id: string }, string[]>(
         `SELECT c.entity_id FROM sync_entity_checksums c
          WHERE c.workspace_id = ? AND c.entity_type = ?
            AND NOT EXISTS (SELECT 1 FROM (${spec.sql}) src WHERE src.entity_id = c.entity_id)`,
       )
-      .all(workspaceId, spec.entityType, workspaceId);
+      .all(workspaceId, spec.entityType, ...(spec.params ?? []), workspaceId);
 
     for (const row of ghostRows) {
       // A ghost has no authoritative business row, so its lifecycle tombstone (if any) was

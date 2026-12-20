@@ -1,5 +1,5 @@
 import {
-  InkadeError,
+  assertNever,
   type DocumentSummary,
   type EntityLinkRecord,
   type InkadeToolOutputMap,
@@ -127,13 +127,8 @@ async function handleManageEntityLink(
       const res = await services.entityLink.deleteLink(principal, args.linkId, ctx);
       return { action: "delete", deleted: res.deleted };
     }
-    default: {
-      const _exhaustive: never = args;
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Unsupported manage_entity_link action: ${String(_exhaustive)}`,
-      );
-    }
+    default:
+      return assertNever(args, "manage_entity_link");
   }
 }
 

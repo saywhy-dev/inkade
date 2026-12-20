@@ -31,17 +31,15 @@ import {
   sectionPatchModeSchema,
   type ActorType,
   type DocumentKind,
+  type DocumentVisibility,
   type ExecutionMode,
 } from "./common.ts";
 import type { ContentTrustTier } from "./trust.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const DOCUMENT_VISIBILITIES = ["user", "system_hidden"] as const;
-export type DocumentVisibility = (typeof DOCUMENT_VISIBILITIES)[number];
-export const documentVisibilitySchema = z.enum(DOCUMENT_VISIBILITIES);
-
-export const DOCUMENT_STATUSES = ["draft", "active", "evergreen", "archived"] as const;
-export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
-export const documentStatusSchema = z.enum(DOCUMENT_STATUSES);
+export const DOCUMENT_STATUSES = /*#__PURE__*/ defineLiteralSet(["draft", "active", "evergreen", "archived"]);
+export type DocumentStatus = (typeof DOCUMENT_STATUSES.values)[number];
+export const documentStatusSchema = z.enum(DOCUMENT_STATUSES.values);
 
 export const documentIconSchema = z.string().trim().min(1).max(32);
 
@@ -203,9 +201,9 @@ export interface RevisionDiffResult {
   readonly unifiedPatch: string;
 }
 
-export const VIEWER_CONTEXT_VIEW_MODES = ["reader", "editor", "outline", "diff"] as const;
-export type ViewerContextViewMode = (typeof VIEWER_CONTEXT_VIEW_MODES)[number];
-export const viewerContextViewModeSchema = z.enum(VIEWER_CONTEXT_VIEW_MODES);
+export const VIEWER_CONTEXT_VIEW_MODES = /*#__PURE__*/ defineLiteralSet(["reader", "editor", "outline", "diff"]);
+export type ViewerContextViewMode = (typeof VIEWER_CONTEXT_VIEW_MODES.values)[number];
+export const viewerContextViewModeSchema = z.enum(VIEWER_CONTEXT_VIEW_MODES.values);
 
 export interface ViewerContextSnapshot {
   readonly workspaceId: WorkspaceId;
@@ -250,11 +248,11 @@ export interface DocumentGraphNode {
   readonly depth: number;
 }
 
-export const DOCUMENT_GRAPH_EDGE_KINDS = ["link", "semantic"] as const;
-export type DocumentGraphEdgeKind = (typeof DOCUMENT_GRAPH_EDGE_KINDS)[number];
+export const DOCUMENT_GRAPH_EDGE_KINDS = /*#__PURE__*/ defineLiteralSet(["link", "semantic"]);
+export type DocumentGraphEdgeKind = (typeof DOCUMENT_GRAPH_EDGE_KINDS.values)[number];
 
-export const DOCUMENT_GRAPH_EDGE_DIRECTIONS = ["out", "in"] as const;
-export type DocumentGraphEdgeDirection = (typeof DOCUMENT_GRAPH_EDGE_DIRECTIONS)[number];
+export const DOCUMENT_GRAPH_EDGE_DIRECTIONS = /*#__PURE__*/ defineLiteralSet(["out", "in"]);
+export type DocumentGraphEdgeDirection = (typeof DOCUMENT_GRAPH_EDGE_DIRECTIONS.values)[number];
 
 export interface DocumentGraphEdge {
   readonly id: string;
@@ -441,7 +439,7 @@ export const ingestClipUrlInputSchema = z
     title: z.string().trim().min(1).max(300).optional(),
     mirrorImages: z.boolean().default(true),
     saveHtmlSnapshot: z.boolean().default(true),
-    captureSource: z.enum(CAPTURE_SOURCES).optional(),
+    captureSource: z.enum(CAPTURE_SOURCES.values).optional(),
     captureOriginUrl: z
       .string()
       .trim()

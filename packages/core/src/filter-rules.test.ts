@@ -14,7 +14,7 @@ function encodeBase64UrlRaw(text: string): string {
 
 describe("canonical filter rules", () => {
   it("exposes supported operators and validates canonical rules", () => {
-    expect(FILTER_RULE_OPERATORS).toEqual(["is", "is_any_of", "is_not"]);
+    expect(FILTER_RULE_OPERATORS.values).toEqual(["is", "is_any_of", "is_not"]);
     const parsed = canonicalFilterRuleSchema.parse({
       dimId: "tag",
       operator: "is_any_of",

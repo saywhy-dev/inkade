@@ -435,7 +435,7 @@ describe("SyncProtocolV3 Zod schemas", () => {
 
   test("SyncPushErrorCode protocol SSOT covers every InkadeErrorCode and negotiates V3 strictly", () => {
     const allErrorCodes = Object.keys(ERROR_HTTP_STATUS) as InkadeErrorCode[];
-    const wireSet = new Set<string>(SYNC_PUSH_ERROR_CODES);
+    const wireSet = new Set<string>(SYNC_PUSH_ERROR_CODES.values);
     for (const code of allErrorCodes) {
       expect(wireSet.has(code)).toBe(true);
     }
@@ -646,7 +646,7 @@ describe("SyncProtocolV3 Zod schemas", () => {
 
   test("exposes the PROTOCOL_VERSION_MISMATCH contract and only rejects malformed protocol versions at the schema layer", () => {
     expect(PROTOCOL_VERSION_MISMATCH).toBe("PROTOCOL_VERSION_MISMATCH");
-    expect(SYNC_PUSH_ERROR_CODES).toContain(PROTOCOL_VERSION_MISMATCH);
+    expect(SYNC_PUSH_ERROR_CODES.values).toContain(PROTOCOL_VERSION_MISMATCH);
     expect(isPermanentSyncRejectionCode(PROTOCOL_VERSION_MISMATCH)).toBe(true);
 
     const sampleMutation = {

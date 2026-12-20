@@ -143,7 +143,7 @@ export function buildTasksBoardColumns({
   if (groupBy === "priority") {
     const buckets: Record<TaskPriority, TaskRecord[]> = { p1: [], p2: [], p3: [], p4: [], none: [] };
     for (const task of tasks) buckets[task.priority].push(task);
-    return TASK_PRIORITIES.map((priority) => ({
+    return TASK_PRIORITIES.values.map((priority) => ({
       id: `priority:${priority}`,
       title: t(getTaskPriorityLabelKey(priority, false)),
       accentClass: TASK_PRIORITY_STYLES[priority].dotClass,

@@ -90,7 +90,7 @@ function formatSourceHint(sourceMeta?: Record<string, unknown> | null): string {
   return clean ? ` (${clean})` : "";
 }
 
-const TRUST_TIER_SET: ReadonlySet<string> = new Set(CONTENT_TRUST_TIERS);
+const TRUST_TIER_SET: ReadonlySet<string> = new Set(CONTENT_TRUST_TIERS.values);
 
 export interface DeriveTrustTierOptions {
   readonly isWorkspaceOwner?: boolean | undefined;

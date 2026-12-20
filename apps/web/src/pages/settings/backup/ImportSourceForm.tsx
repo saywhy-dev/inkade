@@ -165,7 +165,7 @@ function ImportFormatAndPolicyRow({
             <SelectValue>{formatLabels[importFormat]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {IMPORT_FORMATS.map((fmt) => (
+            {IMPORT_FORMATS.values.map((fmt) => (
               <SelectItem key={fmt} value={fmt}>
                 {formatLabels[fmt]}
               </SelectItem>
@@ -185,7 +185,7 @@ function ImportFormatAndPolicyRow({
             <SelectValue>{policyLabels[conflictPolicy]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {IMPORT_CONFLICT_POLICIES.map((pol) => (
+            {IMPORT_CONFLICT_POLICIES.values.map((pol) => (
               <SelectItem key={pol} value={pol}>
                 {policyLabels[pol]}
               </SelectItem>

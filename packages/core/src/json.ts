@@ -15,7 +15,7 @@ import {
   type AgentStepItem,
   type SelectionAnchor,
 } from "./types/thread.ts";
-import { entityRefSchema } from "./types/common.ts";
+import { HUMAN_AGENT_ACTOR_TYPES, entityRefSchema } from "./types/common.ts";
 import type { OutlineNode } from "./types/outline.ts";
 
 export const jsonRecordSchema: z.ZodType<Record<string, unknown>> = z.record(
@@ -45,7 +45,7 @@ const rawOutlineSnapshotNodeSchema = z.object({
   noteText: z.string().optional(),
   checked: z.boolean().nullable(),
   collapsed: z.boolean(),
-  authorType: z.enum(["human", "agent"]),
+  authorType: z.enum(HUMAN_AGENT_ACTOR_TYPES.values),
   authorId: z.string().nullable(),
   sourceBindingId: z.string().nullable(),
   mirrorOfNodeId: z.string().nullable().optional(),

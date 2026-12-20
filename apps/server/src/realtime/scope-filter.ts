@@ -19,7 +19,7 @@ export interface SseSubscriberIdentity {
   readonly embedSessionId?: string | null | undefined;
 }
 
-const CORE_ENTITY_TYPE_SET = new Set<string>(CORE_ENTITY_TYPES);
+const CORE_ENTITY_TYPE_SET = new Set<string>(CORE_ENTITY_TYPES.values);
 
 function resolveEnvelopeEntityType(envelope: InkadeEvent): OpenEntityType {
   if (envelope.entityType) {

@@ -1,7 +1,8 @@
 import type { AuditDecision } from "./types/index.ts";
 import { normalizeBaseUrl } from "./url.ts";
+import { defineLiteralSet } from "./domain-literals.ts";
 
-export const CONNECT_HOST_KINDS = [
+export const CONNECT_HOST_KINDS = /*#__PURE__*/ defineLiteralSet([
   "claude_code",
   "cursor",
   "codex",
@@ -11,8 +12,8 @@ export const CONNECT_HOST_KINDS = [
   "pi",
   "bb_paseo",
   "http_url",
-] as const;
-export type ConnectHostKind = (typeof CONNECT_HOST_KINDS)[number];
+]);
+export type ConnectHostKind = (typeof CONNECT_HOST_KINDS.values)[number];
 
 export interface HostConnectDescriptor {
   readonly harnessName: string;

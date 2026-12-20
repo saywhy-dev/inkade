@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { documentIdSchema, type DocumentId, type WorkspaceId } from "../ids.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 /** The three mutually exclusive outcomes of inspecting a blank-remote migration target. */
-export const MIGRATION_TARGET_STATES = [
+export const MIGRATION_TARGET_STATES = /*#__PURE__*/ defineLiteralSet([
   "truly_empty",
   "pristine_seeded_only",
   "has_user_content",
-] as const;
-export type MigrationTargetState = (typeof MIGRATION_TARGET_STATES)[number];
+]);
+export type MigrationTargetState = (typeof MIGRATION_TARGET_STATES.values)[number];
 
 /** A seed document whose identity and original fingerprint are persisted by the server. */
 export interface MigrationPristineSeedDocument {

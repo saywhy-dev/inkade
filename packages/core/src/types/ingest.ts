@@ -21,6 +21,7 @@ import {
 import { dailyDateSchema, documentKindSchema, type DocumentKind } from "./common.ts";
 import type { DocumentRecord } from "./document.ts";
 import type { OutlineNode } from "./outline.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export interface RssFeedRecord {
   readonly id: RssFeedId;
@@ -127,13 +128,13 @@ export interface WebhookIngestResult {
 export const audioTranscribeTargetSchema = z.enum(["clip", "daily", "document"]);
 export type AudioTranscribeTarget = z.infer<typeof audioTranscribeTargetSchema>;
 
-export const AUDIO_TRANSCRIBE_MODES = ["raw_only", "merge_notes"] as const;
-export type AudioTranscribeMode = (typeof AUDIO_TRANSCRIBE_MODES)[number];
-export const audioTranscribeModeSchema = z.enum(AUDIO_TRANSCRIBE_MODES);
+export const AUDIO_TRANSCRIBE_MODES = /*#__PURE__*/ defineLiteralSet(["raw_only", "merge_notes"]);
+export type AudioTranscribeMode = (typeof AUDIO_TRANSCRIBE_MODES.values)[number];
+export const audioTranscribeModeSchema = z.enum(AUDIO_TRANSCRIBE_MODES.values);
 
-export const AUDIO_LANGUAGE_HINTS = ["auto", "zh-en", "zh", "en"] as const;
-export type AudioLanguageHint = (typeof AUDIO_LANGUAGE_HINTS)[number];
-export const audioLanguageHintSchema = z.enum(AUDIO_LANGUAGE_HINTS);
+export const AUDIO_LANGUAGE_HINTS = /*#__PURE__*/ defineLiteralSet(["auto", "zh-en", "zh", "en"]);
+export type AudioLanguageHint = (typeof AUDIO_LANGUAGE_HINTS.values)[number];
+export const audioLanguageHintSchema = z.enum(AUDIO_LANGUAGE_HINTS.values);
 
 export const audioTranscribeJsonInputSchema = z.object({
   filename: z.string().trim().min(1).max(255).default("voice-memo.webm"),
@@ -151,7 +152,7 @@ export const audioTranscribeJsonInputSchema = z.object({
   dailyDate: dailyDateSchema.optional(),
   tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   transcriptionModel: z.string().trim().max(120).optional(),
-  captureSource: z.enum(CAPTURE_SOURCES).optional(),
+  captureSource: z.enum(CAPTURE_SOURCES.values).optional(),
   captureOriginUrl: z
     .string()
     .trim()

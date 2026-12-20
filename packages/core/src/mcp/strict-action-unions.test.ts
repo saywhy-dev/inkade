@@ -280,4 +280,16 @@ describe("MCP action strict discriminated union schemas", () => {
       }).success,
     ).toBe(false);
   });
+
+  test("patch_document_section requires either targetPendingId or headingPath", () => {
+    const schema = INKADE_TOOL_DEFINITIONS_BY_NAME.patch_document_section.inputSchema;
+    expect(schema.safeParse({ documentId: "doc_1", markdown: "body" }).success).toBe(false);
+    expect(
+      schema.safeParse({ documentId: "doc_1", markdown: "body", targetPendingId: "pend_1" })
+        .success,
+    ).toBe(true);
+    expect(
+      schema.safeParse({ documentId: "doc_1", markdown: "body", headingPath: "Intro" }).success,
+    ).toBe(true);
+  });
 });

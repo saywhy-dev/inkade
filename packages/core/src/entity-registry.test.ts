@@ -52,11 +52,11 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
   test("assertRegistryComplete passes and aligns 1:1 with protocol-lite and i18n entities", async () => {
     expect(() => assertRegistryComplete()).not.toThrow();
 
-    expect(SYNC_CLASS_A_ENTITY_TYPES).toHaveLength(18);
-    expect(SYNC_CLASS_B_ENTITY_TYPES).toHaveLength(8);
+    expect(SYNC_CLASS_A_ENTITY_TYPES.values).toHaveLength(18);
+    expect(SYNC_CLASS_B_ENTITY_TYPES.values).toHaveLength(8);
     expect(SYNC_DERIVED_ENTITY_TYPES).toEqual(["entity_property_index"]);
-    expect(SYNC_ENTITY_TYPES).toHaveLength(26);
-    expect(CORE_ENTITY_TYPES).toHaveLength(27);
+    expect(SYNC_ENTITY_TYPES.values).toHaveLength(26);
+    expect(CORE_ENTITY_TYPES.values).toHaveLength(27);
 
     expect(SYNC_MIN_PROTOCOL_VERSION).toBe(3);
     expect(SYNC_MAX_PROTOCOL_VERSION).toBe(3);
@@ -65,12 +65,12 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
 
     expect(ENTITY_TYPE_MANIFEST_HASH).toMatch(/^[0-9a-f]{64}$/);
     expect(ENTITY_TYPE_MANIFEST_HASH).toBe(PROTOCOL_LITE_MANIFEST_HASH);
-    expect(PROTOCOL_LITE_CLASS_A_ENTITY_TYPES).toEqual(SYNC_CLASS_A_ENTITY_TYPES);
-    expect(PROTOCOL_LITE_CLASS_B_ENTITY_TYPES).toEqual(SYNC_CLASS_B_ENTITY_TYPES);
-    expect(PROTOCOL_LITE_ENTITY_TYPES).toEqual(SYNC_ENTITY_TYPES);
-    expect(SYNC_CLASS_A_ENTITY_TYPES).toContain("object_type");
-    expect(SYNC_CLASS_A_ENTITY_TYPES).toContain("object_blob");
-    expect(SYNC_CLASS_A_ENTITY_TYPES).not.toContain("entity_attachment");
+    expect(PROTOCOL_LITE_CLASS_A_ENTITY_TYPES.values).toEqual(SYNC_CLASS_A_ENTITY_TYPES.values);
+    expect(PROTOCOL_LITE_CLASS_B_ENTITY_TYPES.values).toEqual(SYNC_CLASS_B_ENTITY_TYPES.values);
+    expect(PROTOCOL_LITE_ENTITY_TYPES.values).toEqual(SYNC_ENTITY_TYPES.values);
+    expect(SYNC_CLASS_A_ENTITY_TYPES.values).toContain("object_type");
+    expect(SYNC_CLASS_A_ENTITY_TYPES.values).toContain("object_blob");
+    expect(SYNC_CLASS_A_ENTITY_TYPES.values).not.toContain("entity_attachment");
 
     const protocolLiteSource = await Bun.file(
       fileURLToPath(new URL("./protocol-lite.ts", import.meta.url)),
@@ -78,14 +78,20 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
     const protocolLiteImports = new Bun.Transpiler({ loader: "ts" }).scanImports(
       protocolLiteSource,
     );
-    expect(protocolLiteImports).toEqual([]);
+    expect(protocolLiteImports).toEqual([
+      { kind: "import-statement", path: "./domain-literals.ts" },
+    ]);
+    const domainLiteralsSource = await Bun.file(
+      fileURLToPath(new URL("./domain-literals.ts", import.meta.url)),
+    ).text();
+    expect(new Bun.Transpiler({ loader: "ts" }).scanImports(domainLiteralsSource)).toEqual([]);
     expect(protocolLiteSource).not.toMatch(/from\s+["']zod["']/i);
 
     for (const [k, v] of Object.entries(PROTOCOL_LITE_ID_PREFIXES)) {
       expect(ID_PREFIXES[k as keyof typeof ID_PREFIXES]).toBe(v);
     }
 
-    for (const entityType of CORE_ENTITY_TYPES) {
+    for (const entityType of CORE_ENTITY_TYPES.values) {
       const descriptor = getEntityDescriptor(entityType);
       expect(descriptor.labelKey).toBe(`entities.${entityType}`);
     }
@@ -143,7 +149,7 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
     expect(CVR_ROOT_ENTITY_TYPES).toEqual(["space", "project", "document", "task"]);
     expect(SPACE_SCOPED_ENTITY_TYPES).toContain("task");
     expect(SPACE_SCOPED_ENTITY_TYPES).toContain("entity_comment");
-    expect(WORKSPACE_SCOPED_ENTITY_TYPES).toHaveLength(CORE_ENTITY_TYPES.length);
+    expect(WORKSPACE_SCOPED_ENTITY_TYPES).toHaveLength(CORE_ENTITY_TYPES.values.length);
 
     const tagTables = new Set(ALL_TAG_REFERENCE_SITES.map((s) => s.table));
     expect(tagTables.has("entity_tags")).toBe(true);
@@ -239,9 +245,9 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
       registry: { ...ENTITY_REGISTRY },
       protocolLite: {
         syncProtocolVersion: PROTOCOL_LITE_SYNC_PROTOCOL_VERSION,
-        classAEntityTypes: [...PROTOCOL_LITE_CLASS_A_ENTITY_TYPES],
-        classBEntityTypes: [...PROTOCOL_LITE_CLASS_B_ENTITY_TYPES],
-        entityTypes: [...PROTOCOL_LITE_ENTITY_TYPES],
+        classAEntityTypes: [...PROTOCOL_LITE_CLASS_A_ENTITY_TYPES.values],
+        classBEntityTypes: [...PROTOCOL_LITE_CLASS_B_ENTITY_TYPES.values],
+        entityTypes: [...PROTOCOL_LITE_ENTITY_TYPES.values],
         idPrefixes: { ...PROTOCOL_LITE_ID_PREFIXES },
         manifestHash: PROTOCOL_LITE_MANIFEST_HASH,
       },
@@ -357,7 +363,7 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
         ...badCombined,
         protocolLite: {
           ...badCombined.protocolLite,
-          entityTypes: [...PROTOCOL_LITE_CLASS_B_ENTITY_TYPES, ...PROTOCOL_LITE_CLASS_A_ENTITY_TYPES],
+          entityTypes: [...PROTOCOL_LITE_CLASS_B_ENTITY_TYPES.values, ...PROTOCOL_LITE_CLASS_A_ENTITY_TYPES.values],
         },
       }),
     ).toThrow(/combined entity list/);

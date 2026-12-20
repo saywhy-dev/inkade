@@ -197,7 +197,7 @@ export interface MigrationCheckpoint {
   readonly blankTargetVerified?: boolean | undefined;
 }
 
-export type ClassAEntityType = (typeof SYNC_CLASS_A_ENTITY_TYPES)[number];
+export type ClassAEntityType = (typeof SYNC_CLASS_A_ENTITY_TYPES.values)[number];
 
 export interface MigratedEntitiesBreakdown {
   readonly workspaces: number;

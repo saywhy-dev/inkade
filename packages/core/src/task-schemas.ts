@@ -13,6 +13,7 @@ import {
   type TaskRecurrencePreset,
   type TaskRecurrenceRule,
 } from "./types/task.ts";
+import { defineLiteralSet } from "./domain-literals.ts";
 
 export {
   TASK_FILTER_DATE_BUCKETS,
@@ -29,7 +30,7 @@ export {
 
 export const RRULE_STRING_REGEX = TASK_RRULE_STRING_REGEX;
 
-export const TASK_BUCKETS = [
+export const TASK_BUCKETS = /*#__PURE__*/ defineLiteralSet([
   "overdue",
   "today",
   "tomorrow",
@@ -37,10 +38,10 @@ export const TASK_BUCKETS = [
   "upcoming",
   "anytime",
   "completed",
-] as const;
+]);
 
-export type TaskBucket = (typeof TASK_BUCKETS)[number];
-export const taskBucketSchema = z.enum(TASK_BUCKETS);
+export type TaskBucket = (typeof TASK_BUCKETS.values)[number];
+export const taskBucketSchema = z.enum(TASK_BUCKETS.values);
 
 export type TaskDeadlineStatus = "overdue" | "due_today" | "due_soon" | "upcoming" | "none";
 export type TaskScheduleQuadrant =

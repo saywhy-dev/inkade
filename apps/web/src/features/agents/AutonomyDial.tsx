@@ -152,7 +152,7 @@ export function AutonomyDial({
         className="grid w-full grid-cols-1 @[26rem]:grid-cols-3"
         role="radiogroup"
       >
-        {EXECUTION_MODES.map((mode) => {
+        {EXECUTION_MODES.values.map((mode) => {
           const checked = value === mode;
           return (
             <SegmentedControlItem

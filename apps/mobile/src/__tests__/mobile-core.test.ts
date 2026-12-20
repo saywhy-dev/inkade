@@ -946,7 +946,7 @@ describe("apps/mobile thin-shell core logic", () => {
   });
 
   test("keeps SPACE_COLOR_HEX aligned 1:1 with canonical 10-hue semantic palette", () => {
-    expect(Object.keys(SPACE_COLOR_HEX)).toEqual([...PROPERTY_OPTION_COLORS]);
+    expect(Object.keys(SPACE_COLOR_HEX)).toEqual([...PROPERTY_OPTION_COLORS.values]);
 
     for (const hex of Object.values(SPACE_COLOR_HEX)) {
       expect(hex).toMatch(/^#[0-9a-f]{6}$/i);

@@ -692,7 +692,7 @@ describe("markdown AST utilities", () => {
       ),
       { nil: undefined },
     );
-    const arbDisplay = fc.option(fc.constantFrom(...TASK_EMBED_DISPLAY_MODES), { nil: undefined });
+    const arbDisplay = fc.option(fc.constantFrom(...TASK_EMBED_DISPLAY_MODES.values), { nil: undefined });
 
     fc.assert(
       fc.property(arbTaskId, arbTitle, arbDisplay, (id, title, display) => {

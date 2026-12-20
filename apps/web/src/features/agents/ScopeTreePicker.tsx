@@ -49,12 +49,12 @@ function toggleScopeTrustTier(
   value: TokenScope,
   tier: ContentTrustTier,
 ): TokenScope {
-  const current = value.allowedTrustTiers ?? [...CONTENT_TRUST_TIERS];
+  const current = value.allowedTrustTiers ?? [...CONTENT_TRUST_TIERS.values];
   const next = current.includes(tier)
     ? current.filter((item) => item !== tier)
     : [...current, tier];
   // An explicit empty set is a deny-all contract; the picker never emits it silently.
-  if (next.length === 0 || next.length === CONTENT_TRUST_TIERS.length) {
+  if (next.length === 0 || next.length === CONTENT_TRUST_TIERS.values.length) {
     const { allowedTrustTiers: _omitted, ...rest } = value;
     return rest;
   }

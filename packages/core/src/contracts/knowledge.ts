@@ -18,11 +18,11 @@ import type {
   CreateObjectTypeInput,
   ObjectRecord,
   ObjectTypeRecord,
-  ObjectVisibility,
   OpenEntityType,
   UpdateObjectInput,
   UpdateObjectTypeInput,
 } from "../open-objects/types.ts";
+import type { DocumentVisibility } from "../types/common.ts";
 import type {
   AdeThreadBinding,
   ArtifactHtmlValidationResult,
@@ -248,7 +248,7 @@ export interface ObjectsListQuery {
   readonly spaceId?: SpaceId | undefined;
   readonly parentId?: ObjectId | undefined;
   readonly includeTrashed?: boolean | undefined;
-  readonly visibility?: ObjectVisibility | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
   readonly trustTier?: ContentTrustTier | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly q?: string | undefined;

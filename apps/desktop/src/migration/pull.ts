@@ -54,7 +54,7 @@ export function isUserVisibleRemoteDocument(doc: DocumentRecord): boolean {
 
 function buildEmptyIdsByType(): Map<OpenEntityType, Set<string>> {
   const map = new Map<OpenEntityType, Set<string>>();
-  for (const entityType of SYNC_ENTITY_TYPES) {
+  for (const entityType of SYNC_ENTITY_TYPES.values) {
     map.set(entityType, new Set<string>());
   }
   return map;

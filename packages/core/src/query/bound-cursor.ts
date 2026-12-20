@@ -1,5 +1,6 @@
 import { InkadeError } from "../errors.ts";
 import { sha256Hex } from "../sync/hash.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
 export const BOUND_CURSOR_MAX_LENGTH = 1024;
 const BOUND_CURSOR_VERSION = 2;
@@ -8,16 +9,16 @@ const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 const BOUND_CURSOR_KEYS = new Set(["v", "domain", "fingerprint", "watermark", "sort", "key"]);
 const SORT_ENTRY_KEYS = new Set(["field", "dir"]);
 
-export const BOUND_CURSOR_DOMAINS = [
+export const BOUND_CURSOR_DOMAINS = /*#__PURE__*/ defineLiteralSet([
   "search_fts",
   "documents",
   "entities_query",
   "revisions",
   "outline_search",
   "tasks",
-] as const;
-export type BoundCursorDomain = (typeof BOUND_CURSOR_DOMAINS)[number];
-const BOUND_CURSOR_DOMAIN_SET: ReadonlySet<string> = new Set(BOUND_CURSOR_DOMAINS);
+]);
+export type BoundCursorDomain = (typeof BOUND_CURSOR_DOMAINS.values)[number];
+const BOUND_CURSOR_DOMAIN_SET: ReadonlySet<string> = new Set(BOUND_CURSOR_DOMAINS.values);
 
 export type BoundCursorKeyPrimitive = string | number | boolean | null;
 

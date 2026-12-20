@@ -29,22 +29,23 @@ import {
 } from "./common.ts";
 import type { TokenScope } from "./scope.ts";
 import type { WorkspaceRole } from "./workspace-saas.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const BRIEFING_EXECUTION_PATHS = ["builtin_rag", "external_ade"] as const;
-export type BriefingExecutionPath = (typeof BRIEFING_EXECUTION_PATHS)[number];
-export const briefingExecutionPathSchema = z.enum(BRIEFING_EXECUTION_PATHS);
+export const BRIEFING_EXECUTION_PATHS = /*#__PURE__*/ defineLiteralSet(["builtin_rag", "external_ade"]);
+export type BriefingExecutionPath = (typeof BRIEFING_EXECUTION_PATHS.values)[number];
+export const briefingExecutionPathSchema = z.enum(BRIEFING_EXECUTION_PATHS.values);
 
-export const BRIEFING_TARGET_MODES = ["daily_section", "space_article"] as const;
-export type BriefingTargetMode = (typeof BRIEFING_TARGET_MODES)[number];
-export const briefingTargetModeSchema = z.enum(BRIEFING_TARGET_MODES);
+export const BRIEFING_TARGET_MODES = /*#__PURE__*/ defineLiteralSet(["daily_section", "space_article"]);
+export type BriefingTargetMode = (typeof BRIEFING_TARGET_MODES.values)[number];
+export const briefingTargetModeSchema = z.enum(BRIEFING_TARGET_MODES.values);
 
-export const BRIEFING_RUN_STATUSES = ["succeeded", "dispatched", "failed"] as const;
-export type BriefingRunStatus = (typeof BRIEFING_RUN_STATUSES)[number];
-export const briefingRunStatusSchema = z.enum(BRIEFING_RUN_STATUSES);
+export const BRIEFING_RUN_STATUSES = /*#__PURE__*/ defineLiteralSet(["succeeded", "dispatched", "failed"]);
+export type BriefingRunStatus = (typeof BRIEFING_RUN_STATUSES.values)[number];
+export const briefingRunStatusSchema = z.enum(BRIEFING_RUN_STATUSES.values);
 
-export const BRIEFING_TRIGGER_KINDS = ["schedule", "manual"] as const;
-export type BriefingTriggerKind = (typeof BRIEFING_TRIGGER_KINDS)[number];
-export const briefingTriggerKindSchema = z.enum(BRIEFING_TRIGGER_KINDS);
+export const BRIEFING_TRIGGER_KINDS = /*#__PURE__*/ defineLiteralSet(["schedule", "manual"]);
+export type BriefingTriggerKind = (typeof BRIEFING_TRIGGER_KINDS.values)[number];
+export const briefingTriggerKindSchema = z.enum(BRIEFING_TRIGGER_KINDS.values);
 
 export const DEFAULT_BRIEFING_SOURCES_CONFIG = {
   spaceIds: "*" as const,
@@ -202,13 +203,13 @@ export const runBriefingJobInputSchema = z.object({
 });
 export type RunBriefingJobInput = z.input<typeof runBriefingJobInputSchema>;
 
-export const BRIEFING_PRESET_IDS = [
+export const BRIEFING_PRESET_IDS = /*#__PURE__*/ defineLiteralSet([
   "morning_clips_rss",
   "daily_tasks_focus",
   "weekly_review",
-] as const;
-export type BriefingPresetId = (typeof BRIEFING_PRESET_IDS)[number];
-export const briefingPresetIdSchema = z.enum(BRIEFING_PRESET_IDS);
+]);
+export type BriefingPresetId = (typeof BRIEFING_PRESET_IDS.values)[number];
+export const briefingPresetIdSchema = z.enum(BRIEFING_PRESET_IDS.values);
 
 export interface BriefingPresetTemplate {
   readonly id: BriefingPresetId;

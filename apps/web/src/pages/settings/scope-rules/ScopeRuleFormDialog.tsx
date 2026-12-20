@@ -211,7 +211,7 @@ export function ScopeRuleFormDialog({
                           </SelectTrigger>
                         </FormControl>
                         <SelectPopup>
-                          {PROJECT_SCOPE_RULE_MATCH_TYPES.map((mt) => (
+                          {PROJECT_SCOPE_RULE_MATCH_TYPES.values.map((mt) => (
                             <SelectItem key={mt} value={mt}>
                               {matchTypeLabels[mt]}
                             </SelectItem>

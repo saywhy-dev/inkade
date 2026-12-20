@@ -1,3 +1,5 @@
+import { defineLiteralSet } from "./domain-literals.ts";
+
 /**
  * Zero-dependency, Zod-free protocol constants for lightweight hosts (e.g. Clipper content scripts)
  * that cannot afford to evaluate full `@inkade/core` schemas or Zod runtimes.
@@ -5,7 +7,7 @@
 
 export const PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 3 as const;
 
-export const PROTOCOL_LITE_CLASS_A_ENTITY_TYPES = [
+export const PROTOCOL_LITE_CLASS_A_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSet([
   "workspace",
   "object_type",
   "space",
@@ -24,9 +26,9 @@ export const PROTOCOL_LITE_CLASS_A_ENTITY_TYPES = [
   "saved_view",
   "workspace_tag",
   "user_preferences",
-] as const;
+]);
 
-export const PROTOCOL_LITE_CLASS_B_ENTITY_TYPES = [
+export const PROTOCOL_LITE_CLASS_B_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSet([
   "attachment_meta",
   "document_asset",
   "document_artifact",
@@ -35,16 +37,16 @@ export const PROTOCOL_LITE_CLASS_B_ENTITY_TYPES = [
   "context_pack",
   "task_reminder",
   "focus_session",
-] as const;
+]);
 
-export const PROTOCOL_LITE_ENTITY_TYPES = [
-  ...PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
-  ...PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
-] as const;
+export const PROTOCOL_LITE_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSet([
+  ...PROTOCOL_LITE_CLASS_A_ENTITY_TYPES.values,
+  ...PROTOCOL_LITE_CLASS_B_ENTITY_TYPES.values,
+]);
 
-export type ProtocolLiteClassAEntityType = (typeof PROTOCOL_LITE_CLASS_A_ENTITY_TYPES)[number];
-export type ProtocolLiteClassBEntityType = (typeof PROTOCOL_LITE_CLASS_B_ENTITY_TYPES)[number];
-export type ProtocolLiteEntityType = (typeof PROTOCOL_LITE_ENTITY_TYPES)[number];
+export type ProtocolLiteClassAEntityType = (typeof PROTOCOL_LITE_CLASS_A_ENTITY_TYPES.values)[number];
+export type ProtocolLiteClassBEntityType = (typeof PROTOCOL_LITE_CLASS_B_ENTITY_TYPES.values)[number];
+export type ProtocolLiteEntityType = (typeof PROTOCOL_LITE_ENTITY_TYPES.values)[number];
 
 export const PROTOCOL_LITE_ID_PREFIXES = {
   workspace: "ws",

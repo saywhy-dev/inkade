@@ -7,19 +7,20 @@ import type {
 } from "../ids.ts";
 import type { ScopeEffectiveSummary, TokenScope } from "./scope.ts";
 import type { Space } from "./space.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const WORKSPACE_ROLES = ["owner", "admin", "editor", "viewer"] as const;
-export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
-export const workspaceRoleSchema = z.enum(WORKSPACE_ROLES);
+export const WORKSPACE_ROLES = /*#__PURE__*/ defineLiteralSet(["owner", "admin", "editor", "viewer"]);
+export type WorkspaceRole = (typeof WORKSPACE_ROLES.values)[number];
+export const workspaceRoleSchema = z.enum(WORKSPACE_ROLES.values);
 
-export const WORKSPACE_INVITATION_STATUSES = [
+export const WORKSPACE_INVITATION_STATUSES = /*#__PURE__*/ defineLiteralSet([
   "pending",
   "accepted",
   "revoked",
   "expired",
-] as const;
-export type WorkspaceInvitationStatus = (typeof WORKSPACE_INVITATION_STATUSES)[number];
-export const workspaceInvitationStatusSchema = z.enum(WORKSPACE_INVITATION_STATUSES);
+]);
+export type WorkspaceInvitationStatus = (typeof WORKSPACE_INVITATION_STATUSES.values)[number];
+export const workspaceInvitationStatusSchema = z.enum(WORKSPACE_INVITATION_STATUSES.values);
 
 export interface WorkspaceMember {
   readonly workspaceId: WorkspaceId;

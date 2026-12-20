@@ -62,7 +62,7 @@ export function buildBoardColumns(
     return buildSpaceBoardColumns(filteredDocs, spaces);
   }
   if (effectiveGroupField === "priority") {
-    return TASK_PRIORITIES.map((p) => ({
+    return TASK_PRIORITIES.values.map((p) => ({
       key: p,
       value: p,
       label: p === "none" ? t("library.priorityNone") : t(getTaskPriorityLabelKey(p, true)),

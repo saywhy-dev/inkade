@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertNever } from "./domain-literals.ts";
 import { matchGlob } from "./glob.ts";
 import type { SpaceId } from "./ids.ts";
 import type { ProjectScopeRule } from "./types/index.ts";
@@ -156,10 +157,8 @@ export function evaluateProjectScopeRule(
       if (!target || !pattern) return false;
       return matchGlob(pattern, target);
     }
-    default: {
-      const _exhaustive: never = rule.matchType;
-      return _exhaustive;
-    }
+    default:
+      return assertNever(rule.matchType, "ProjectScopeRuleMatchType");
   }
 }
 

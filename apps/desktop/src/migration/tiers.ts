@@ -100,7 +100,7 @@ function recordWorkspaceMapping(ctx: MigrationContext): number {
 }
 
 export function getSortedClassATypes(): readonly ClassAEntityType[] {
-  return [...SYNC_CLASS_A_ENTITY_TYPES].sort(
+  return [...SYNC_CLASS_A_ENTITY_TYPES.values].sort(
     (a, b) => CLASS_A_MIGRATION_MANIFEST[a].dependencyTier - CLASS_A_MIGRATION_MANIFEST[b].dependencyTier,
   );
 }

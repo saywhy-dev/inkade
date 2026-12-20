@@ -10,10 +10,11 @@ import {
 import { highlightColorSchema, localeSchema } from "./common.ts";
 import type { DocumentRecord } from "./document.ts";
 import type { OutlineNode } from "./outline.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export const ASSET_KINDS = ["pdf", "audio"] as const;
-export type AssetKind = (typeof ASSET_KINDS)[number];
-export const assetKindSchema = z.enum(ASSET_KINDS);
+export const ASSET_KINDS = /*#__PURE__*/ defineLiteralSet(["pdf", "audio"]);
+export type AssetKind = (typeof ASSET_KINDS.values)[number];
+export const assetKindSchema = z.enum(ASSET_KINDS.values);
 
 export const pdfRectSchema = z.object({
   x: z.number().min(0).max(1),

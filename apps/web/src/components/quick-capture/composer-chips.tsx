@@ -250,7 +250,7 @@ export function PriorityChip(): React.ReactElement {
     <EntityPickerPopover<TaskPriority>
       align="start"
       onChange={(priority) => draft.form.setValue("priority", priority, { shouldDirty: true })}
-      options={TASK_PRIORITIES.map((priority) => ({
+      options={TASK_PRIORITIES.values.map((priority) => ({
         value: priority,
         label: t(PRIORITY_LABEL_KEYS[priority]),
       }))}

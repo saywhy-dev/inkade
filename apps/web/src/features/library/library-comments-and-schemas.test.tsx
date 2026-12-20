@@ -114,7 +114,7 @@ describe("Library V2 (EntityPropertySchema, EntityCommentListItem, pinnedEntitie
       { label: "sky comment card rendered" },
     );
 
-    for (const color of COMMENT_COLORS) {
+    for (const color of COMMENT_COLORS.values) {
       expect(harness.container.querySelector(`[data-testid="highlights-color-${color}"]`)).not.toBeNull();
     }
 

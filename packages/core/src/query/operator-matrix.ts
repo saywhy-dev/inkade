@@ -1,9 +1,10 @@
+import { defineLiteralSet } from "../domain-literals.ts";
 export const MAX_IN_OPERATOR_PARAMS = 500;
 
 export const CUSTOM_TYPE_RANGE_LOWER = "custom:";
 export const CUSTOM_TYPE_RANGE_UPPER = "custom;";
 
-export const QUERY_FILTER_OPERATORS = [
+export const QUERY_FILTER_OPERATORS = /*#__PURE__*/ defineLiteralSet([
   "eq",
   "neq",
   "gt",
@@ -12,17 +13,17 @@ export const QUERY_FILTER_OPERATORS = [
   "lte",
   "in",
   "contains",
-] as const;
+]);
 
-export type QueryFilterOperator = (typeof QUERY_FILTER_OPERATORS)[number];
+export type QueryFilterOperator = (typeof QUERY_FILTER_OPERATORS.values)[number];
 
-export const ALL_QUERY_MATRIX_OPERATORS = [
-  ...QUERY_FILTER_OPERATORS,
+export const ALL_QUERY_MATRIX_OPERATORS = /*#__PURE__*/ defineLiteralSet([
+  ...QUERY_FILTER_OPERATORS.values,
   "custom_prefix",
   "fts",
-] as const;
+]);
 
-export type QueryMatrixOperator = (typeof ALL_QUERY_MATRIX_OPERATORS)[number];
+export type QueryMatrixOperator = (typeof ALL_QUERY_MATRIX_OPERATORS.values)[number];
 
 export type OperatorComplexityClass = "index" | "bounded_scan";
 

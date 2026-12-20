@@ -68,11 +68,11 @@ export const entityLinks = sqliteTable(
     dstId: text("dst_id"),
     dstSpaceId: text("dst_space_id"),
     dstUnresolvedKey: text("dst_unresolved_key"),
-    relationKind: text("relation_kind", { enum: ENTITY_LINK_RELATION_KINDS })
+    relationKind: text("relation_kind", { enum: ENTITY_LINK_RELATION_KINDS.values })
       .notNull()
       .default("relates_to"),
     anchorJson: text("anchor_json"),
-    reanchorStatus: text("reanchor_status", { enum: ENTITY_LINK_REANCHOR_STATUSES })
+    reanchorStatus: text("reanchor_status", { enum: ENTITY_LINK_REANCHOR_STATUSES.values })
       .notNull()
       .default("anchored"),
     version: integer("version").notNull().default(1),
@@ -108,7 +108,7 @@ export const entityPropertySchemas = sqliteTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     spaceId: text("space_id").references(() => spaces.id, { onDelete: "cascade" }),
     entityType: text("entity_type").$type<OpenEntityType>().notNull(),
-    scopeType: text("scope_type", { enum: PROPERTY_SCHEMA_SCOPE_TYPES })
+    scopeType: text("scope_type", { enum: PROPERTY_SCHEMA_SCOPE_TYPES.values })
       .notNull()
       .default("workspace"),
     scopeId: text("scope_id"),
@@ -194,7 +194,7 @@ export const entityChunks = sqliteTable(
     snippet: text("snippet").notNull().default(""),
     contentText: text("content_text").notNull(),
     contentHash: text("content_hash").notNull(),
-    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS })
+    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS.values })
       .notNull()
       .default("owner_authored"),
     trashedAt: text("trashed_at"),
@@ -241,7 +241,7 @@ export const searchIndex = sqliteTable(
     spaceId: text("space_id")
       .notNull()
       .references(() => spaces.id, { onDelete: "cascade" }),
-    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS })
+    trustTier: text("trust_tier", { enum: CONTENT_TRUST_TIERS.values })
       .notNull()
       .default("owner_authored"),
     trashedAt: text("trashed_at"),

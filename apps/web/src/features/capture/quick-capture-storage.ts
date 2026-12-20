@@ -79,7 +79,7 @@ const CACHED_SPACE_SCHEMA = z.object({
   name: z.string(),
   icon: z.string().optional(),
   color: z.string().optional(),
-  defaultKind: z.enum(DOCUMENT_KINDS).optional(),
+  defaultKind: z.enum(DOCUMENT_KINDS.values).optional(),
   sortOrder: z.number(),
   archivedAt: z.string().nullable(),
   createdAt: z.string(),

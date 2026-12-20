@@ -1,12 +1,12 @@
 import { basename } from "node:path";
 import {
   ASSET_KINDS,
-  ENTITY_ATTACHMENT_ROLES,
   INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+  OBJECT_BLOB_ROLES,
   type AssetKind,
   type AttachmentId,
   type DocumentId,
-  type EntityAttachmentRole,
+  type ObjectBlobRole,
   type OpenEntityType,
 } from "@inkade/core";
 import type { ImportCommitContext } from "./context.ts";
@@ -61,12 +61,12 @@ export async function uploadImportedAttachments(
   return { attachmentIds };
 }
 
-function isAttachmentRole(value: unknown): value is EntityAttachmentRole {
-  return typeof value === "string" && (ENTITY_ATTACHMENT_ROLES as readonly string[]).includes(value);
+function isAttachmentRole(value: unknown): value is ObjectBlobRole {
+  return OBJECT_BLOB_ROLES.is(value);
 }
 
 function isAssetKind(value: unknown): value is AssetKind {
-  return typeof value === "string" && (ASSET_KINDS as readonly string[]).includes(value);
+  return typeof value === "string" && (ASSET_KINDS.values as readonly string[]).includes(value);
 }
 
 /**

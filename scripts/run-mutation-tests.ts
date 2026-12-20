@@ -879,6 +879,11 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/core/src/sync/utf8.ts", tests: ["packages/core/src/sync/utf8.test.ts", "packages/core/src/sync/budgets.test.ts"], minKillRatePct: 85, tier: "core" },
   { file: "apps/server/src/routes/v1/search.ts", tests: ["apps/server/src/services/search-route.test.ts", "apps/server/src/services/semantic/embedding-timeout.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
   { file: "packages/core/src/mcp/tools/docs-read.ts", tests: ["apps/server/src/mcp/docs-packs-handlers.test.ts", "apps/server/src/mcp/drift-guard.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
+  { file: "packages/core/src/mcp/tools/admin.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
+  { file: "packages/core/src/mcp/tools/core.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
+  { file: "packages/core/src/mcp/tools/docs-write.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/mcp/domain-drift.test.ts", "apps/server/src/mcp/drift-guard.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/core/src/mcp/toolsets.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/mcp/domain-drift.test.ts", "apps/server/src/mcp/drift-guard.test.ts", "apps/server/src/mcp-v2-architecture.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/core/src/sync/op-metadata.ts", tests: ["packages/core/src/sync/op-metadata.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
   { file: "packages/core/src/query/bound-cursor.ts", tests: ["packages/core/src/query/bound-cursor.test.ts", "packages/db/src/repositories/sqlite/b7a-pagination.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 40 },
 ];
 
