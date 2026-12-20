@@ -16,6 +16,7 @@ import {
   computeArticleTriggerItems,
   extractArticleDocToc,
 } from "./slash-commands.tsx";
+import { TRIGGER_KINDS } from "@inkade/core";
 
 export interface UseArticleTriggersOptions {
   readonly editor: Editor | null;
@@ -144,7 +145,7 @@ export function useArticleTriggers({
   ]);
 
   const docTocEntries = useMemo(() => {
-    if (triggerMatch?.kind !== "blockref") return [];
+    if (triggerMatch?.kind !== TRIGGER_KINDS.byKey.Blockref) return [];
     return extractArticleDocToc(mode, sourceDraft, editor);
   }, [editor, mode, sourceDraft, triggerMatch?.kind]);
 

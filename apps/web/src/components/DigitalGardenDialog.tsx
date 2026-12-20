@@ -2,6 +2,7 @@ import {
   asSavedViewId,
   asSpaceId,
   isDocumentSavedView,
+  PUBLIC_SITE_SOURCE_TYPES,
   slugifyTitle,
   type PublicSite,
   type PublicSiteSourceType,
@@ -65,7 +66,7 @@ function collectGardenAvailableFields(
   const seen = new Set<string>();
   const fields: Array<{ readonly key: string; readonly label: string }> = [];
   for (const schema of schemas ?? []) {
-    if (sourceType === "space" && sourceId && schema.spaceId !== sourceId) continue;
+    if (sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space && sourceId && schema.spaceId !== sourceId) continue;
     if (!schema.spaceId) continue;
     for (const field of schema.fields) {
       if (!seen.has(field.key)) {
@@ -140,7 +141,7 @@ export function DigitalGardenDialog({
   });
 
   const handleSwitchSourceType = (nextType: PublicSiteSourceType): void => {
-    const first = nextType === "space" ? activeSpaces[0] : savedViews[0];
+    const first = nextType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space ? activeSpaces[0] : savedViews[0];
     setFormState((prev) => ({
       ...prev,
       sourceType: nextType,
@@ -156,14 +157,14 @@ export function DigitalGardenDialog({
       title: formState.title.trim(), subtitle: formState.subtitle.trim(),
       slug: (formState.slug.trim() || slugifyTitle(formState.title)).toLowerCase(),
       sourceType: formState.sourceType,
-      sourceId: formState.sourceType === "space" ? asSpaceId(formState.sourceId) : asSavedViewId(formState.sourceId),
+      sourceId: formState.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space ? asSpaceId(formState.sourceId) : asSavedViewId(formState.sourceId),
       exposedFields: [...formState.exposedFields], enableRss: formState.enableRss, enabled: formState.enabled,
     };
     if (matchedExistingSite) updateMutation.mutate({ siteId: matchedExistingSite.id, input: payload });
     else createMutation.mutate(payload);
   };
 
-  const targetChoices = formState.sourceType === "space"
+  const targetChoices = formState.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space
     ? activeSpaces.map((s) => ({ id: s.id, name: s.name }))
     : savedViews.map((v) => ({ id: v.id, name: v.name }));
 

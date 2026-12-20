@@ -1,6 +1,10 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
   isPlainRecord,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
   type ContentTrustTier,
   type CustomEntityType,
   type DocumentKind,
@@ -105,15 +109,15 @@ function recordPendingLifecycleTombstone(
   groupContext: SyncGroupPrepareContext,
   op: Extract<SyncMutationOp, { op: "object.lifecycle" }>,
 ): void {
-  if (op.transition !== "hard_delete" && op.transition !== "delete") return;
-  if (op.entityType === "document") {
+  if (op.transition !== SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete && op.transition !== SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete) return;
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     groupContext.pendingDocuments.set(op.entityId, null);
     for (const [dateKey, docId] of groupContext.pendingDailyDocIdByDate.entries()) {
       if (docId === op.entityId) groupContext.pendingDailyDocIdByDate.delete(dateKey);
     }
     return;
   }
-  if (op.entityType === "task") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     groupContext.pendingTasks.set(op.entityId, null);
     return;
   }
@@ -180,7 +184,7 @@ async function prepareTaskRefs(
   out: Map<string, PreparedInlineBlobRefs>,
   groupContext?: SyncGroupPrepareContext,
 ): Promise<void> {
-  if (op.op === "object.upsert") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
     const markdown = op.payload.descriptionMarkdown ?? "";
     const prepared = await prepareInlineBlobRefs(kernel, principal, [markdown], allSpaces);
     out.set(syncInlineRefsKey("task", op.entityId), prepared);
@@ -284,7 +288,7 @@ async function prepareDocumentRefs(
   out: Map<string, PreparedInlineBlobRefs>,
   groupContext?: SyncGroupPrepareContext,
 ): Promise<void> {
-  if (op.op === "prose.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     const existingMarkdown = await resolveExistingDocumentMarkdown(
       kernel,
       principal.workspaceId,
@@ -379,7 +383,7 @@ async function loadPendingOrExistingCustomObject(
     !rawExisting ||
     rawExisting.deletedAt !== null ||
     rawExisting.typeId !== entityType ||
-    rawExisting.visibility === "system_hidden"
+    rawExisting.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden
   ) {
     return null;
   }
@@ -406,7 +410,7 @@ async function prepareCustomObjectRefs(
   groupContext?: SyncGroupPrepareContext,
 ): Promise<void> {
   const stateKey = `${entityType}:${op.entityId}`;
-  if (op.op === "object.upsert") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
     const existing = await loadPendingOrExistingCustomObject(
       kernel,
       principal.workspaceId,
@@ -468,16 +472,16 @@ export async function prepareSyncInlineRefs(
 ): Promise<Map<string, PreparedInlineBlobRefs>> {
   const out = new Map<string, PreparedInlineBlobRefs>();
   const groupContext = options?.groupContext;
-  if (op.op === "object.lifecycle") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     if (groupContext) recordPendingLifecycleTombstone(groupContext, op);
     return out;
   }
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
-  if (op.op === "outline.batch") {
+  if (op.op === SYNC_OP_NAMES.byKey.OutlineBatch) {
     await prepareOutlineBatchRefs(deps.kernel, principal, op, allSpaces, out, groupContext);
     return out;
   }
-  if (op.op === "daily.append") {
+  if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
     const chunks = [op.input.contentMarkdown, op.input.noteMarkdown].filter(
       (s): s is string => typeof s === "string",
     );
@@ -498,7 +502,7 @@ export async function prepareSyncInlineRefs(
     }
     return out;
   }
-  if (op.op === "prose.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     await prepareDocumentRefs(
       deps.kernel,
       principal,
@@ -510,16 +514,16 @@ export async function prepareSyncInlineRefs(
     );
     return out;
   }
-  if (op.op === "relation.mutate" && op.relation === "entity_comment") {
+  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate && op.relation === CORE_ENTITY_TYPES.byKey.EntityComment) {
     await prepareCommentRefs(deps.kernel, principal, op, allSpaces, out, groupContext);
     return out;
   }
-  if (op.op === "object.upsert") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
     switch (op.entityType) {
-      case "task":
+      case CORE_ENTITY_TYPES.byKey.Task:
         await prepareTaskRefs(deps.kernel, principal, op, allSpaces, out, groupContext);
         return out;
-      case "document":
+      case CORE_ENTITY_TYPES.byKey.Document:
         await prepareDocumentRefs(
           deps.kernel,
           principal,
@@ -530,15 +534,15 @@ export async function prepareSyncInlineRefs(
           groupContext,
         );
         return out;
-      case "object_type":
-      case "space":
-      case "workflow_state":
-      case "project":
-      case "project_milestone":
-      case "document_template":
-      case "saved_view":
-      case "workspace_tag":
-      case "document_asset":
+      case CORE_ENTITY_TYPES.byKey.ObjectType:
+      case CORE_ENTITY_TYPES.byKey.Space:
+      case CORE_ENTITY_TYPES.byKey.WorkflowState:
+      case CORE_ENTITY_TYPES.byKey.Project:
+      case CORE_ENTITY_TYPES.byKey.ProjectMilestone:
+      case CORE_ENTITY_TYPES.byKey.DocumentTemplate:
+      case CORE_ENTITY_TYPES.byKey.SavedView:
+      case CORE_ENTITY_TYPES.byKey.WorkspaceTag:
+      case CORE_ENTITY_TYPES.byKey.DocumentAsset:
         return out;
       default:
         await prepareCustomObjectRefs(
@@ -553,15 +557,15 @@ export async function prepareSyncInlineRefs(
         return out;
     }
   }
-  if (op.op === "object.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
     switch (op.entityType) {
-      case "task":
+      case CORE_ENTITY_TYPES.byKey.Task:
         await prepareTaskRefs(deps.kernel, principal, op, allSpaces, out, groupContext);
         return out;
-      case "object_type":
-      case "project":
-      case "document":
-      case "user_preferences":
+      case CORE_ENTITY_TYPES.byKey.ObjectType:
+      case CORE_ENTITY_TYPES.byKey.Project:
+      case CORE_ENTITY_TYPES.byKey.Document:
+      case CORE_ENTITY_TYPES.byKey.UserPreferences:
         return out;
       default:
         await prepareCustomObjectRefs(

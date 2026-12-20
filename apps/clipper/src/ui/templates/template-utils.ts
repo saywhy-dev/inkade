@@ -1,6 +1,8 @@
 import { safeDomain, type ExtractedArticle } from "@inkade/clipper-core/utils";
 import { validateLiquidTemplateSyntax } from "@inkade/clipper-core/templates";
 import {
+  CLIPPER_TEMPLATE_BEHAVIORS,
+  CLIPPER_TRIGGER_TYPES,
   clipperTemplateSchema,
   type ClipperTemplate,
   type ClipperTemplateBehavior,
@@ -51,11 +53,11 @@ export function createTemplateEditorSchema(t: ClipperTranslateFn) {
     priority: z.number(),
     triggers: z.array(
       z.object({
-        type: z.enum(["url-prefix", "glob", "regex", "schema-type"]),
+        type: z.enum(CLIPPER_TRIGGER_TYPES.values),
         pattern: z.string(),
       }),
     ),
-    behavior: z.enum(["create", "append-existing", "daily-only"]),
+    behavior: z.enum(CLIPPER_TEMPLATE_BEHAVIORS.values),
     targetSpaceId: z.string(),
     mirrorImages: z.boolean(),
     saveHtmlSnapshot: z.boolean(),

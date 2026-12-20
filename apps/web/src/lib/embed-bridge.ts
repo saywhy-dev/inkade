@@ -1,12 +1,13 @@
 import {
+  EMBED_HOST_CAPABILITIES,
+  INKADE_EMBED_PROTOCOL,
+  parseHostToInkadeMessage,
   type AdeThreadBinding,
   type EmbedHostCapability,
   type HostGotoAnchorPayload,
   type HostToInkadeMessage,
-  INKADE_EMBED_PROTOCOL,
   type InkadeEventPayloadMap,
   type InkadeToHostMessage,
-  parseHostToInkadeMessage,
 } from "@inkade/core";
 import {
   useCallback,
@@ -288,10 +289,10 @@ export function useEmbedBridge(options: {
     () => ({
       connected: Boolean(hostInfo) || isTopLevelTicketMode,
       hostInfo,
-      canSpawnThread: capabilitiesSet.has("spawn_thread"),
-      canOpenThread: capabilitiesSet.has("open_thread"),
-      canCopyClipboard: capabilitiesSet.has("copy_clipboard"),
-      canOpenExternalUrl: capabilitiesSet.has("open_external_url"),
+      canSpawnThread: capabilitiesSet.has(EMBED_HOST_CAPABILITIES.byKey.SpawnThread),
+      canOpenThread: capabilitiesSet.has(EMBED_HOST_CAPABILITIES.byKey.OpenThread),
+      canCopyClipboard: capabilitiesSet.has(EMBED_HOST_CAPABILITIES.byKey.CopyClipboard),
+      canOpenExternalUrl: capabilitiesSet.has(EMBED_HOST_CAPABILITIES.byKey.OpenExternalUrl),
       handleServerShellEvent,
       ...actions,
     }),

@@ -15,6 +15,7 @@ import { FloatingTriggerMenu, toDomRect } from "../../core/FloatingTriggerMenu.t
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import type { SlashCommandCategory, TriggerCandidate, TriggerMatch } from "../types.ts";
 import { TriggerMentionActionRow, TriggerScrollableRow } from "./trigger-menu-row.tsx";
+import { TRIGGER_KINDS } from "@inkade/core";
 
 export interface TriggerCommandMenuProps {
   readonly editor: Editor;
@@ -103,8 +104,8 @@ export function TriggerCommandMenu({
   );
 
   const indexedItems = items.map((item, idx) => ({ item, idx }));
-  const isSlashMode = triggerMatch.kind === "slash";
-  const isMentionMode = triggerMatch.kind === "mention";
+  const isSlashMode = triggerMatch.kind === TRIGGER_KINDS.byKey.Slash;
+  const isMentionMode = triggerMatch.kind === TRIGGER_KINDS.byKey.Mention;
   const scrollableEntries = isMentionMode
     ? indexedItems.filter(
         ({ item }) =>
@@ -143,7 +144,7 @@ export function TriggerCommandMenu({
         <div className="px-2.5 py-4 text-center text-xs text-muted-foreground">
           {isSlashMode
             ? t("editor.slashNoResults")
-            : triggerMatch.kind === "wikilink" || isMentionMode
+            : triggerMatch.kind === TRIGGER_KINDS.byKey.Wikilink || isMentionMode
               ? t("editor.noMatchingDocs")
               : t("editor.noMatchingBlockRefs")}
         </div>
@@ -177,7 +178,7 @@ export function TriggerCommandMenu({
           <span>
             {isSlashMode
               ? t("editor.slashMenuTitle")
-              : triggerMatch.kind === "wikilink"
+              : triggerMatch.kind === TRIGGER_KINDS.byKey.Wikilink
                 ? t("editor.insertWikilink")
                 : isMentionMode
                   ? t("editor.mentionMenuTitle")

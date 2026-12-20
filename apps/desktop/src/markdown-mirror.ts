@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   renderOutlineNodesToMarkdown,
   serializeMarkdownWithFrontmatter,
   sha256Hex,
@@ -237,7 +238,7 @@ function deriveShortDocId(docId: string): string {
 }
 
 function resolveDocumentBodyMarkdown(doc: MarkdownMirrorDocument): string {
-  if (doc.kind === "outline" && doc.outlineNodes !== undefined) {
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline && doc.outlineNodes !== undefined) {
     return renderOutlineNodesToMarkdown(doc.outlineNodes);
   }
   return doc.contentMarkdown ?? doc.contentText ?? "";

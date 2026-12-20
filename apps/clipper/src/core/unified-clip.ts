@@ -7,6 +7,7 @@ import {
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/utils";
 import {
+  CLIPPER_TEMPLATE_BEHAVIORS,
   sha256Hex,
   type AttachmentId,
   type ClipLookupResult,
@@ -245,7 +246,7 @@ function resolveClipOptions(
   const shouldUseExisting =
     Boolean(existingDocId) &&
     (input.existingDocumentId !== undefined ||
-      effectiveBehavior === "append-existing" ||
+      effectiveBehavior === CLIPPER_TEMPLATE_BEHAVIORS.byKey.AppendExisting ||
       Boolean(input.dedupeByUrl));
 
   const preferPlan = Boolean(input.preferTemplateDefaults);
@@ -372,7 +373,7 @@ export async function executeUnifiedClip(
     plan,
   );
 
-  if (options.effectiveBehavior === "daily-only") {
+  if (options.effectiveBehavior === CLIPPER_TEMPLATE_BEHAVIORS.byKey.DailyOnly) {
     return executeDailyOnlyClip(client, input, options.finalTitle, plan, existing.existingLookup);
   }
 

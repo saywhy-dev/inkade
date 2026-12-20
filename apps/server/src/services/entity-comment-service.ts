@@ -1,9 +1,14 @@
 import {
+  ADE_THREAD_STATUSES,
   asDocumentId,
   asProjectId,
   asTaskId,
+  AUDIT_PRINCIPAL_KINDS,
+  COMMENT_STATUSES,
+  CORE_ENTITY_TYPES,
   createEntityCommentInputSchema,
   dispatchEntityCommentInputSchema,
+  INKADE_ERROR_CODES,
   InkadeError,
   listEntityCommentsQuerySchema,
   updateEntityCommentInputSchema,
@@ -19,8 +24,8 @@ import {
   type EntityCommentRecord,
   type EntityCommentThread,
   type EntityRef,
-  type OpenEntityType,
   type ListEntityCommentsQuery,
+  type OpenEntityType,
   type PaginatedEntityCommentsResponse,
   type ScopeAction,
   type Space,
@@ -98,7 +103,7 @@ export interface EntityCommentServiceDeps {
 }
 
 function deriveCommentTrustTier(principal: Principal): ContentTrustTier {
-  if (principal.kind === "token") return "agent_authored";
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) return "agent_authored";
   return isWorkspaceOwnerPrincipal(principal) ? "owner_authored" : "collaborator_input";
 }
 
@@ -111,7 +116,7 @@ function resolveCommentAuthor(
   readonly authorId: string | null;
   readonly authorName: string;
 } {
-  if (principal.kind === "token") {
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {
     return {
       authorType: explicitType ?? "agent",
       authorId: principal.tokenId,
@@ -183,9 +188,9 @@ export class EntityCommentService {
     }
     if (
       binding.releasedAt !== null ||
-      binding.status === "canceled" ||
-      binding.status === "failed" ||
-      binding.status === "expired"
+      binding.status === ADE_THREAD_STATUSES.byKey.Canceled ||
+      binding.status === ADE_THREAD_STATUSES.byKey.Failed ||
+      binding.status === ADE_THREAD_STATUSES.byKey.Expired
     ) {
       throw new InkadeError(
         "CONFLICT",
@@ -210,7 +215,9 @@ export class EntityCommentService {
     } catch (err) {
       if (
         err instanceof InkadeError &&
-        (err.code === "NOT_FOUND" || err.code === "CONFLICT" || err.code === "FORBIDDEN")
+        (err.code === INKADE_ERROR_CODES.byKey.NotFound ||
+          err.code === INKADE_ERROR_CODES.byKey.Conflict ||
+          err.code === INKADE_ERROR_CODES.byKey.Forbidden)
       ) {
         return null;
       }
@@ -229,7 +236,7 @@ export class EntityCommentService {
   ): Promise<WakeEnvelope | null> {
     if ((!binding && !bridgeSessionId) || !this.deps.onCommentMentionWake) return null;
     const senderType: "owner" | "collaborator" | "agent" =
-      principal.kind === "token"
+      principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
         ? "agent"
         : isWorkspaceOwnerPrincipal(principal)
           ? "owner"
@@ -275,13 +282,13 @@ export class EntityCommentService {
           entityId: comment.id,
           commentId: comment.id,
           target: { entityType: comment.targetType, entityId: comment.targetId },
-          ...(comment.targetType === "document"
+          ...(comment.targetType === CORE_ENTITY_TYPES.byKey.Document
             ? { relatedDocumentId: asDocumentId(comment.targetId) }
             : {}),
-          ...(comment.targetType === "task"
+          ...(comment.targetType === CORE_ENTITY_TYPES.byKey.Task
             ? { taskId: asTaskId(comment.targetId) }
             : {}),
-          ...(comment.targetType === "project"
+          ...(comment.targetType === CORE_ENTITY_TYPES.byKey.Project
             ? { projectId: asProjectId(comment.targetId) }
             : {}),
         },
@@ -585,9 +592,9 @@ export class EntityCommentService {
       allSpaces,
       {
         resolvedByType:
-          parsed.status === "resolved"
+          parsed.status === COMMENT_STATUSES.byKey.Resolved
             ? principal.actorType
-            : parsed.status === "open"
+            : parsed.status === COMMENT_STATUSES.byKey.Open
               ? null
               : undefined,
       },
@@ -631,13 +638,13 @@ export class EntityCommentService {
     const updated = await this.deps.kernel.withTx(() =>
       this.deps.kernel.object.updateCommentStatus(principal.workspaceId, commentId, {
         status,
-        resolvedAt: status === "resolved" ? new Date().toISOString() : null,
-        resolvedByType: status === "resolved" ? (principal.actorType as ActorType) : null,
+        resolvedAt: status === COMMENT_STATUSES.byKey.Resolved ? new Date().toISOString() : null,
+        resolvedByType: status === COMMENT_STATUSES.byKey.Resolved ? (principal.actorType as ActorType) : null,
       }),
     );
     this.publishCommentEvent(
       principal,
-      status === "resolved" ? "resolved" : "updated",
+      status === COMMENT_STATUSES.byKey.Resolved ? "resolved" : "updated",
       updated,
       ctx,
     );
@@ -703,9 +710,9 @@ export class EntityCommentService {
         bindings.find(
           (b) =>
             b.releasedAt === null &&
-            b.status !== "canceled" &&
-            b.status !== "failed" &&
-            b.status !== "expired" &&
+            b.status !== ADE_THREAD_STATUSES.byKey.Canceled &&
+            b.status !== ADE_THREAD_STATUSES.byKey.Failed &&
+            b.status !== ADE_THREAD_STATUSES.byKey.Expired &&
             (!b.spaceId ||
               hasScopeAccess(
                 principal.scope,

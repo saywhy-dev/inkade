@@ -1,5 +1,6 @@
 import {
   CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
   formatContextPackEntityKey,
   resolveDocumentDisplayTitle,
   type ContentTrustTier,
@@ -28,11 +29,11 @@ import { DocumentPicker } from "../../features/shell/pickers/DocumentPicker.tsx"
 import { ProjectPicker } from "../../features/shell/pickers/ProjectPicker.tsx";
 
 const PACK_SELECTABLE_ENTITY_TYPES: readonly EntityType[] = [
-  "document",
-  "task",
-  "project",
-  "outline_node",
-  "entity_comment",
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Task,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.OutlineNode,
+  CORE_ENTITY_TYPES.byKey.EntityComment,
 ];
 
 function ScopeChipToggleGroup<T extends string>({
@@ -161,7 +162,7 @@ export function ContextPackPinnedEntitiesSelector({
   const pinnedDocIds = useMemo(
     () =>
       packPinnedEntities
-        .filter((ref) => ref.entityType === "document")
+        .filter((ref) => ref.entityType === CORE_ENTITY_TYPES.byKey.Document)
         .map((ref) => ref.entityId as DocumentId),
     [packPinnedEntities],
   );
@@ -169,7 +170,7 @@ export function ContextPackPinnedEntitiesSelector({
     () =>
       new Set(
         packPinnedEntities
-          .filter((ref) => ref.entityType === "project")
+          .filter((ref) => ref.entityType === CORE_ENTITY_TYPES.byKey.Project)
           .map((ref) => ref.entityId),
       ),
     [packPinnedEntities],
@@ -178,7 +179,7 @@ export function ContextPackPinnedEntitiesSelector({
     () =>
       new Set(
         packPinnedEntities
-          .filter((ref) => ref.entityType === "task")
+          .filter((ref) => ref.entityType === CORE_ENTITY_TYPES.byKey.Task)
           .map((ref) => ref.entityId),
       ),
     [packPinnedEntities],
@@ -203,11 +204,11 @@ export function ContextPackPinnedEntitiesSelector({
   );
 
   const resolvePinnedKindLabel = (entityType: EntityRef["entityType"]): string => {
-    if (entityType === "document") return t("entities.document");
-    if (entityType === "project") return t("entities.project");
-    if (entityType === "task") return t("entities.task");
-    if (entityType === "outline_node") return t("entities.outline_node");
-    if (entityType === "entity_comment") return t("entities.entity_comment");
+    if (entityType === CORE_ENTITY_TYPES.byKey.Document) return t("entities.document");
+    if (entityType === CORE_ENTITY_TYPES.byKey.Project) return t("entities.project");
+    if (entityType === CORE_ENTITY_TYPES.byKey.Task) return t("entities.task");
+    if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) return t("entities.outline_node");
+    if (entityType === CORE_ENTITY_TYPES.byKey.EntityComment) return t("entities.entity_comment");
     return entityType;
   };
 
@@ -276,13 +277,13 @@ export function ContextPackPinnedEntitiesSelector({
             const key = formatContextPackEntityKey(ref);
             const untitled = t("common.untitled");
             let label = ref.entityId;
-            if (ref.entityType === "document") {
+            if (ref.entityType === CORE_ENTITY_TYPES.byKey.Document) {
               const doc = docsById.get(ref.entityId as DocumentId);
               if (doc) label = resolveDocumentDisplayTitle(doc, untitled);
-            } else if (ref.entityType === "project") {
+            } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.Project) {
               const proj = projectsById.get(ref.entityId as ProjectId);
               if (proj) label = proj.name;
-            } else if (ref.entityType === "task") {
+            } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.Task) {
               const task = tasksById.get(ref.entityId as TaskId);
               if (task) label = task.title || task.taskKey || ref.entityId;
             }

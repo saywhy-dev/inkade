@@ -40,6 +40,7 @@ import {
   TemplateFormDialog,
   type TemplateFormSubmitValues,
 } from "./templates/TemplateFormDialog.tsx";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 function summarizeTemplateBody(markdown: string): string | undefined {
   const firstLine = markdown
@@ -116,7 +117,7 @@ function TemplatesListGroup({
                     <Badge size="sm" variant="outline">
                       {getDocumentKindLabel(tpl.kind, t)}
                     </Badge>
-                    {tpl.kind === "outline" && tpl.isDefaultDaily ? (
+                    {tpl.kind === DOCUMENT_KINDS.byKey.Outline && tpl.isDefaultDaily ? (
                       <Badge size="sm" variant="info">
                         <SparklesIcon className="size-3" />
                         {t("settings.defaultDailyBadge")}
@@ -156,7 +157,7 @@ function TemplatesListGroup({
                         <MoreHorizontalIcon />
                       </MenuTrigger>
                       <MenuPopup align="end">
-                        {tpl.kind === "outline" ? (
+                        {tpl.kind === DOCUMENT_KINDS.byKey.Outline ? (
                           <>
                             <MenuItem
                               disabled={settingDefaultPending}

@@ -1,5 +1,6 @@
 import {
   asThreadBindingId,
+  COMMENT_STATUSES,
   type AdeThreadBinding,
   type BridgeSessionRecord,
   type EntityCommentId,
@@ -74,8 +75,8 @@ function TaskCommentRow({
           {comment.bindingId ? <Badge size="sm" variant="info"><BotIcon className="size-2.5" /></Badge> : null}
         </div>
         {!readonly ? (
-          <Button aria-label={comment.status === "resolved" ? t("common.restore") : t("common.done")} onClick={() => (comment.status === "resolved" ? onReopen : onResolve)({ commentId: comment.id, targetType: "task", targetId: taskId })} size="icon-xs" type="button" variant="ghost">
-            {comment.status === "resolved" ? <RotateCcwIcon className="size-3" /> : <CheckCircleIcon className="size-3 text-emerald-600" />}
+          <Button aria-label={comment.status === COMMENT_STATUSES.byKey.Resolved ? t("common.restore") : t("common.done")} onClick={() => (comment.status === COMMENT_STATUSES.byKey.Resolved ? onReopen : onResolve)({ commentId: comment.id, targetType: "task", targetId: taskId })} size="icon-xs" type="button" variant="ghost">
+            {comment.status === COMMENT_STATUSES.byKey.Resolved ? <RotateCcwIcon className="size-3" /> : <CheckCircleIcon className="size-3 text-emerald-600" />}
           </Button>
         ) : null}
       </div>

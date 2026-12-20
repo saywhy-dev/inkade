@@ -1,6 +1,7 @@
 import { useInkadeWhoami } from "@inkade/sdk/react";
 import { useSessionConnectivity } from "../../lib/session-connectivity-store.ts";
 import { useTaskReminderPoller } from "./useTaskReminderPoller.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
 export function TaskReminderPollerHost({
   enabled = true,
@@ -13,7 +14,7 @@ export function TaskReminderPollerHost({
   // token principals must not poll it or trigger repeated 403 error toasts.
   const active =
     enabled &&
-    whoamiQuery.data?.principalKind === "user" &&
+    whoamiQuery.data?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User &&
     connectivity.phase === "online";
   useTaskReminderPoller(active);
   return null;

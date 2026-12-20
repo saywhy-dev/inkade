@@ -1,4 +1,4 @@
-import { detectEditorTrigger } from "@inkade/core";
+import { detectEditorTrigger, MOBILE_CANVAS_TRIGGER_KINDS, MOBILE_CAPTURE_TARGETS, TRIGGER_KINDS } from "@inkade/core";
 
 export interface CaptureSelection {
   readonly start: number;
@@ -37,7 +37,7 @@ export function resolveCaptureScrollPaddingBottom(
   bottomInset: number,
   keyboardHeight: number,
 ): number {
-  if (target === "clip") return Math.max(bottomInset, 16) + CLIP_SCROLL_PADDING;
+  if (target === MOBILE_CAPTURE_TARGETS.byKey.Clip) return Math.max(bottomInset, 16) + CLIP_SCROLL_PADDING;
   if (keyboardHeight > 0) return keyboardHeight + KEYBOARD_DOCK_PADDING;
   return Math.max(bottomInset, 16) + CLOSED_DOCK_PADDING;
 }
@@ -61,7 +61,7 @@ export function detectCaptureTrigger(
   const textBefore = text.slice(0, safeCursor);
 
   const editorTrigger = detectEditorTrigger(textBefore, safeCursor);
-  if (editorTrigger && editorTrigger.kind === "wikilink") {
+  if (editorTrigger && editorTrigger.kind === TRIGGER_KINDS.byKey.Wikilink) {
     return {
       kind: "wikilink",
       query: editorTrigger.query,
@@ -100,7 +100,7 @@ export function applyTriggerSuggestion(
   if (!clean) {
     return { text, selection: { start: trigger.rangeTo, end: trigger.rangeTo } };
   }
-  const formatted = trigger.kind === "wikilink" ? `[[${clean}]] ` : `#${clean.replace(/^#+/, "")} `;
+  const formatted = trigger.kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Wikilink ? `[[${clean}]] ` : `#${clean.replace(/^#+/, "")} `;
   const before = text.slice(0, trigger.rangeFrom);
   const after = text.slice(trigger.rangeTo);
   const nextText = `${before}${formatted}${after}`;

@@ -4,6 +4,7 @@ import {
   asProjectId,
   asTaskId,
   attachEntityTagInputSchema,
+  CORE_ENTITY_TYPES,
   deduplicateTags,
   detachEntityTagInputSchema,
   InkadeError,
@@ -16,9 +17,9 @@ import {
   type DocumentId,
   type EntityRef,
   type EntityTagRecord,
-  type OpenEntityType,
   type EntityTypePattern,
   type ListEntityTagsQuery,
+  type OpenEntityType,
   type SavedViewId,
   type ScopeAction,
   type Space,
@@ -78,7 +79,7 @@ export class TagService {
     action: ScopeAction,
   ): Promise<{ readonly spaceId: SpaceId; readonly allSpaces: readonly Space[] }> {
     switch (entityType) {
-      case "document": {
+      case CORE_ENTITY_TYPES.byKey.Document: {
         const loaded = await loadAuthorizedActiveDocument(
           this.deps.kernel,
           principal,
@@ -87,7 +88,7 @@ export class TagService {
         );
         return { spaceId: loaded.doc.spaceId, allSpaces: loaded.allSpaces };
       }
-      case "task": {
+      case CORE_ENTITY_TYPES.byKey.Task: {
         const loaded = await loadAuthorizedTask(
           this.deps.kernel,
           principal,
@@ -96,7 +97,7 @@ export class TagService {
         );
         return { spaceId: loaded.task.spaceId, allSpaces: loaded.allSpaces };
       }
-      case "project": {
+      case CORE_ENTITY_TYPES.byKey.Project: {
         const loaded = await loadAuthorizedProject(
           this.deps.kernel,
           principal,
@@ -105,7 +106,7 @@ export class TagService {
         );
         return { spaceId: loaded.project.spaceId, allSpaces: loaded.allSpaces };
       }
-      case "outline_node": {
+      case CORE_ENTITY_TYPES.byKey.OutlineNode: {
         const docId = await this.deps.kernel.proseTree.findDocumentIdByNodeId(
           principal.workspaceId,
           asOutlineNodeId(entityId),
@@ -207,7 +208,7 @@ export class TagService {
   ): void {
     if (ctx?.suppressSse) return;
     const documentId =
-      target.entityType === "document" ? asDocumentId(target.entityId) : undefined;
+      target.entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(target.entityId) : undefined;
     const publish = (): void => {
       this.deps.sseHub.publish({
         type: "entity.changed",
@@ -487,7 +488,7 @@ export class TagService {
     const matched = visibleTags.find((t) => normalizeTagKey(t.tagKey) === targetTag);
     const meta = await this.deps.kernel.object.getTagMeta(principal.workspaceId, targetTag);
     const docCount = outcome.affectedEntities.filter(
-      (e) => e.entityType === "document",
+      (e) => e.entityType === CORE_ENTITY_TYPES.byKey.Document,
     ).length;
 
     return {
@@ -549,7 +550,7 @@ export class TagService {
       affectedEntities: res.affectedEntities,
       affectedEntityCount: res.affectedEntities.length,
       affectedDocumentCount: res.affectedEntities.filter(
-        (e) => e.entityType === "document",
+        (e) => e.entityType === CORE_ENTITY_TYPES.byKey.Document,
       ).length,
       updatedSavedViewIds: res.updatedSavedViewIds,
     };

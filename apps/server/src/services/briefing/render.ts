@@ -1,6 +1,7 @@
 import {
   cleanDisplaySnippet,
   containsCjk,
+  CORE_ENTITY_TYPES,
   parseIndentedMarkdownToOutlineEntries,
   todayLocalDateString,
   type AgentBriefingJobRecord,
@@ -91,7 +92,7 @@ export function buildOfflineBriefingMarkdown(
     const taskLines = evidence.openTasks.slice(0, 6).map((task) => {
       const matchedCite = evidence.citations.find(
         (c) =>
-          (c.entityType === "task" && c.entityId === task.taskId) ||
+          (c.entityType === CORE_ENTITY_TYPES.byKey.Task && c.entityId === task.taskId) ||
           (task.docId !== undefined && c.docId === task.docId),
       );
       const citeIndex = matchedCite?.index ?? firstCiteIndex;
@@ -125,9 +126,9 @@ export function appendReferencesFooter(
   const refs = citations
     .map((cite) => {
       const targetHref =
-        cite.entityType === "task"
+        cite.entityType === CORE_ENTITY_TYPES.byKey.Task
           ? `inkade://task/${cite.entityId ?? ""}`
-          : cite.entityType === "project"
+          : cite.entityType === CORE_ENTITY_TYPES.byKey.Project
             ? `inkade://project/${cite.entityId ?? ""}`
             : `inkade://doc/${cite.docId ?? cite.entityId ?? ""}`;
       return `- [${cite.index}] [${cite.title}](${targetHref})${cite.url ? ` · ${cite.url}` : ""}`;

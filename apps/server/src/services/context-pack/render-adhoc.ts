@@ -1,6 +1,7 @@
 import {
   asContextPackId,
   contextPackRulesSchema,
+  CORE_ENTITY_TYPES,
   countBpeTokens,
   formatContextPackEntityKey,
   getTokenCountingMode,
@@ -89,7 +90,7 @@ async function collectAdhocTaskCandidates(
     pack: { ...pack, rules: { ...pack.rules, entityTypes: ["task"] } },
   });
   return {
-    candidates: collected.candidates.filter((candidate) => candidate.target.entityType === "task"),
+    candidates: collected.candidates.filter((candidate) => candidate.target.entityType === CORE_ENTITY_TYPES.byKey.Task),
     omittedCount: collected.unloadedOmittedCount,
   };
 }
@@ -199,7 +200,7 @@ export async function renderAdhocContextPack(
   }
   if (input.includeHighlights) {
     const highlights = await collectAdhocHighlightCandidates(
-      deps, principal, candidates.filter((c) => c.target.entityType === "document"),
+      deps, principal, candidates.filter((c) => c.target.entityType === CORE_ENTITY_TYPES.byKey.Document),
       allSpaces, trustRules, selectedSpaces,
     );
     candidates.push(...highlights.candidates);

@@ -21,6 +21,7 @@ import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { getWorkspaceRoleLabel } from "../features/shell/workspace-role-labels.ts";
 import { setActiveWorkspaceId } from "../lib/api.ts";
 import { lazyNamed } from "../router/lazy-named.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
 const LazyCreateWorkspaceDialog = lazyNamed(
   () => import("./CreateWorkspaceDialog.tsx"),
@@ -166,7 +167,7 @@ export function WorkspaceSwitcher({
   const { t } = useInkadeTranslation();
   const [localCreateOpen, setLocalCreateOpen] = useState(false);
 
-  const isUserPrincipal = whoami?.principalKind === "user";
+  const isUserPrincipal = whoami?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User;
   const workspacesQuery = useInkadeWorkspaces({
     enabled: explicitWorkspaces === undefined && isUserPrincipal,
   });

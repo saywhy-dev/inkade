@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { generateText } from "ai";
 import {
+  AI_PROVIDER_PRESETS,
   asWorkspaceId,
+  ATTACHMENT_EXTRACTION_STATUSES,
   InkadeError,
   type AttachmentId,
   type AttachmentRecord,
@@ -61,7 +63,7 @@ export function isWorkspaceImageOcrConfigured(
 ): boolean {
   if (!settings.enabled) return false;
   if (!settings.baseUrl.trim() || !settings.model.trim()) return false;
-  if (settings.provider !== "ollama" && !settings.apiKey.trim()) return false;
+  if (settings.provider !== AI_PROVIDER_PRESETS.byKey.Ollama && !settings.apiKey.trim()) return false;
   return true;
 }
 
@@ -263,7 +265,7 @@ export async function scheduleAttachmentImageOcrIfConfigured(input: {
   const { blobProcessors, attachment, principal, ctx } = input;
   if (!blobProcessors || !isAutoImageOcrMime(attachment.mimeType)) return;
   if (
-    attachment.extractionStatus === "ready" &&
+    attachment.extractionStatus === ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready &&
     decodeExtractedTextPayload(attachment.extractedText)?.trim()
   ) {
     return;

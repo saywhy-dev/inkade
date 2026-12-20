@@ -1,12 +1,17 @@
 import {
+  ACTOR_TYPES,
   asOutlineNodeId,
+  AUDIT_PRINCIPAL_KINDS,
   deduplicateTags,
+  DOCUMENT_KINDS,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
   normalizeTagKey,
   parseDocumentOnceCached,
   sha256Hex,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
   type DocumentRecord,
   type ParsedMarkdownDocument,
   type Space,
@@ -141,7 +146,7 @@ async function applyDailyRedirectContent(params: {
 
   let nextArticleContent: string | undefined;
   let parsedNextArticle: ParsedMarkdownDocument | undefined;
-  if (canonicalDoc.kind !== "outline") {
+  if (canonicalDoc.kind !== DOCUMENT_KINDS.byKey.Outline) {
     if (canonicalDoc.contentMarkdown.includes(incomingContent)) {
       return { outlineNodeCreated: false };
     }
@@ -172,7 +177,7 @@ async function applyDailyRedirectContent(params: {
     );
   }
 
-  if (canonicalDoc.kind === "outline") {
+  if (canonicalDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
     const redirectNodeId = asOutlineNodeId(
       `${ID_PREFIXES.outlineNode}_${sha256Hex(`daily-redirect:${opEntityId}`).slice(0, 26)}`,
     );
@@ -230,7 +235,7 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
   // prose.patch supplies the authoritative post-create markdown; validate the superseded body
   // without issuing a consumption receipt or appending it to the canonical doc.
   const bodySupersededBySiblingPatch =
-    canonicalDoc.kind !== "outline" &&
+    canonicalDoc.kind !== DOCUMENT_KINDS.byKey.Outline &&
     Boolean(
       deps.isDailyRedirectSuperseded?.(op.entityId) ||
         deps.isDailyRedirectSuperseded?.(canonicalDoc.id),
@@ -291,7 +296,7 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
       {
         title: adoptedTitle,
         ...(nextArticleContent !== undefined ? { contentMarkdown: nextArticleContent } : {}),
-        ...(canonicalDoc.kind !== "outline"
+        ...(canonicalDoc.kind !== DOCUMENT_KINDS.byKey.Outline
           ? {
               tags: resolveEffectiveDocumentTags(
                 effectiveTagsForLimit,
@@ -303,7 +308,7 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
       },
       "Daily redirect document contentMarkdown",
     );
-    if (canonicalDoc.kind === "outline" && nextTags !== undefined && !outlineNodeCreated) {
+    if (canonicalDoc.kind === DOCUMENT_KINDS.byKey.Outline && nextTags !== undefined && !outlineNodeCreated) {
       const existingNodes = await deps.kernel.proseTree.listOutlineNodes(canonicalDoc.id);
       assertMergedOutlineDocumentLimits(
         { kind: "outline", tags: nextTags },
@@ -510,7 +515,7 @@ async function handleDocumentCreate(
       actorId,
       visibility: "user",
       trustTier: planned.trustTier,
-      unreadAgentUpdate: principal.kind === "token",
+      unreadAgentUpdate: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token,
       changeSummary: "offline_create",
       parsedDocument,
     },
@@ -524,7 +529,7 @@ async function handleDocumentCreate(
     contentMarkdown,
   );
 
-  if (created.kind === "outline") {
+  if (created.kind === DOCUMENT_KINDS.byKey.Outline) {
     await deps.kernel.proseTree.ensureOutlineBaselineRevision(created);
   }
 
@@ -543,7 +548,7 @@ function buildMetadataVersionConflictResult(
   baseVersion: number,
 ): SyncOpHandledResult {
   const editedByType =
-    doc.lastEditedByType === "human" || doc.lastEditedByType === "agent"
+    doc.lastEditedByType === ACTOR_TYPES.byKey.Human || doc.lastEditedByType === ACTOR_TYPES.byKey.Agent
       ? doc.lastEditedByType
       : undefined;
   return {
@@ -665,7 +670,7 @@ async function handleDocumentPatchMeta(
     tags: effectiveMetaTags,
     triageNoteMarkdown: nextTriage?.noteMarkdown,
   });
-  if (doc.kind === "outline") {
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     const existingNodes = await deps.kernel.proseTree.listOutlineNodes(doc.id);
     assertMergedOutlineDocumentLimits(
       { kind: "outline", tags: effectiveMetaTags },
@@ -716,16 +721,16 @@ export async function handleDocumentSyncOp(
   execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   switch (op.op) {
-    case "object.upsert":
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
       return handleDocumentCreate(deps, principal, aliasKey, op, stagedBody);
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       return handleDocumentUpdateContent(deps, principal, op, stagedBody);
-    case "object.patch":
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
       return handleDocumentPatchMeta(deps, principal, op);
-    case "object.lifecycle":
-      if (op.transition === "trash") return handleDocumentTrash(deps, principal, op);
-      if (op.transition === "restore") return handleDocumentRestore(deps, principal, op);
-      if (op.transition === "hard_delete") return handleDocumentHardDelete(deps, principal, op, execCtx);
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
+      if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash) return handleDocumentTrash(deps, principal, op);
+      if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore) return handleDocumentRestore(deps, principal, op);
+      if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete) return handleDocumentHardDelete(deps, principal, op, execCtx);
       throw new InkadeError("VALIDATION_ERROR", `Unsupported document lifecycle transition "${op.transition}"`);
   }
 }

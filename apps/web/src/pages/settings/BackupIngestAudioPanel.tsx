@@ -1,4 +1,4 @@
-import { asDocumentId, type AudioTranscribeResult, type AudioTranscribeTarget } from "@inkade/core";
+import { asDocumentId, AUDIO_TRANSCRIBE_TARGETS, type AudioTranscribeResult, type AudioTranscribeTarget } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import { useInkadeMutation, useSessionCapabilities } from "@inkade/sdk/react";
@@ -34,7 +34,10 @@ const AUDIO_TARGET_LABELS: Readonly<Record<SelectableAudioTarget, AudioTargetLab
   daily: "ingestHub.audioTargetDaily",
 };
 
-const SELECTABLE_AUDIO_TARGETS: readonly SelectableAudioTarget[] = ["clip", "daily"];
+const SELECTABLE_AUDIO_TARGETS: readonly SelectableAudioTarget[] = [
+  AUDIO_TRANSCRIBE_TARGETS.byKey.Clip,
+  AUDIO_TRANSCRIBE_TARGETS.byKey.Daily,
+];
 
 function AudioOptionsFields({
   audioTarget,
@@ -58,7 +61,7 @@ function AudioOptionsFields({
         <label className="text-xs font-medium text-foreground">{t("ingestHub.audioTargetLabel")}</label>
         <Select<SelectableAudioTarget>
           onValueChange={(val) => {
-            if (val === "clip" || val === "daily") onTargetChange(val);
+            if (val === AUDIO_TRANSCRIBE_TARGETS.byKey.Clip || val === AUDIO_TRANSCRIBE_TARGETS.byKey.Daily) onTargetChange(val);
           }}
           value={audioTarget}
         >

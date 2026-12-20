@@ -1,14 +1,15 @@
 import {
   CORE_ENTITY_TYPES,
   evaluateScopeAccess,
+  TOKEN_PERMISSIONS,
   type ApiTokenId,
   type ContentTrustTier,
-  type OpenEntityType,
   type InkadeEntityKind,
   type InkadeEvent,
+  type OpenEntityType,
+  type ScopeTarget,
   type Space,
   type SpaceId,
-  type ScopeTarget,
   type TokenScope,
   type UserId,
 } from "@inkade/core";
@@ -184,11 +185,11 @@ export function isEventVisibleToScope(
     ) {
       return true;
     }
-    return scope.permission === "admin" && scope.spaceIds === "*" && !subscriberIdentity?.tokenId;
+    return scope.permission === TOKEN_PERMISSIONS.byKey.Admin && scope.spaceIds === "*" && !subscriberIdentity?.tokenId;
   }
 
   if (envelope.spaceId === null) {
-    return scope.permission === "admin" && scope.spaceIds === "*";
+    return scope.permission === TOKEN_PERMISSIONS.byKey.Admin && scope.spaceIds === "*";
   }
 
   if (

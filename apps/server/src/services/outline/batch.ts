@@ -1,7 +1,9 @@
 import {
+  canonicalOutlineFieldValue,
+  DOCUMENT_KINDS,
   InkadeError,
   OUTLINE_CONCURRENT_FIELDS,
-  canonicalOutlineFieldValue,
+  TOKEN_PERMISSIONS,
   type BatchOutlineNodesInput,
   type BatchOutlineNodesRequestInput,
   type BatchOutlineNodesResult,
@@ -75,7 +77,7 @@ export async function rolloverUncheckedNodesOp(
       node.noteMarkdown,
     ]);
   }
-  if (orderedSources.length > 0 && fromDoc.id !== toDoc.id && toDoc.kind === "outline") {
+  if (orderedSources.length > 0 && fromDoc.id !== toDoc.id && toDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
     for (const node of orderedSources) {
       assertOutlineNodeLimits({
         contentMarkdown: node.contentMarkdown,
@@ -262,7 +264,7 @@ export async function batchMutateOp(
         op.noteMarkdown ?? authoritative?.noteMarkdown,
       ]);
     }
-    if (doc.kind === "outline") {
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
       assertMergedOutlineDocumentLimits(
         doc,
         buildNextOutlineNodesForBatch(authoritativeNodes, input.operations),
@@ -352,7 +354,7 @@ export async function batchMutateOp(
         executionMode: batchCtx?.executionMode,
       },
     );
-    if (doc.kind === "outline") {
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
       assertMergedOutlineDocumentLimits(doc, result.nodes);
     }
 
@@ -476,7 +478,7 @@ export async function restoreRevisionSnapshotOp(
       ...(options?.expectedVersion !== undefined ? { expectedVersion: options.expectedVersion } : {}),
       scope: principal.scope,
       enforceWriteScope:
-        principal.scope.permission !== "admin" || principal.scope.spaceIds !== "*",
+        principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin || principal.scope.spaceIds !== "*",
       preparedInlineRefsByNodeId,
       callerActorKey: resolvePrincipalActorKey(principal),
       syncMirrorCluster: (node) =>

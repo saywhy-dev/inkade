@@ -9,6 +9,7 @@ import { resolveDefaultWritableSpaceId } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import type { LocalDraftState } from "./document-draft-persistence.ts";
 import { importDocumentFileByType } from "./document-file-import.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface UseDocumentStarterActionsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -96,7 +97,7 @@ export function useDocumentStarterActions({
 
   useEffect(() => {
     if (!isDraftRoute || isReadOnly || seedTemplateId || materializedDocRef.current) return;
-    if (localDraftRef.current.kind !== "article" || localDraftRef.current.hasUserInput) return;
+    if (localDraftRef.current.kind !== DOCUMENT_KINDS.byKey.Article || localDraftRef.current.hasUserInput) return;
     if (autoFocusedDraftKeyRef.current === activeDraftKey) return;
     autoFocusedDraftKeyRef.current = activeDraftKey;
     if (typeof window === "undefined" || typeof document === "undefined") return;

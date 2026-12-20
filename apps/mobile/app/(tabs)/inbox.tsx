@@ -25,6 +25,7 @@ import { useInboxTabState } from "../../src/features/inbox/useInboxTabState.ts";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
 import { buildMobileDocumentRoutePath } from "../../src/shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 function firstSearchParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
@@ -61,7 +62,7 @@ export default function InboxTabScreen(): React.ReactElement {
     }
     if (entry.conflict) {
       navigateToInboxTargetEntity(router, entry.conflict.target, {
-        reviewDiff: entry.conflict.target.entityType === "document",
+        reviewDiff: entry.conflict.target.entityType === CORE_ENTITY_TYPES.byKey.Document,
       });
     }
   }, [router]);

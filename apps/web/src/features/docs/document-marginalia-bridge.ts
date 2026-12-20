@@ -1,5 +1,7 @@
 import {
   asTaskId,
+  CORE_ENTITY_TYPES,
+  WORKFLOW_STATE_CATEGORIES,
   type AdeThreadBinding,
   type CommentColor,
   type DocumentId,
@@ -35,7 +37,7 @@ export function filterBindingsForDocument(
   const items = bindingsQuery.data;
   if (!items || items.length === 0) return EMPTY_BINDINGS;
   return items.filter(
-    (b) => b.target.entityType === "document" && b.target.entityId === documentId,
+    (b) => b.target.entityType === CORE_ENTITY_TYPES.byKey.Document && b.target.entityId === documentId,
   );
 }
 
@@ -131,7 +133,7 @@ export function useLinkedTasksByCommentId(
     const stateById = new Map((statesQuery.data ?? []).map((s) => [s.id, s]));
     const map: Record<string, LinkedCommentTaskSummary[]> = {};
     for (const link of links) {
-      if (link.srcType !== "task" || link.dstId !== docId) continue;
+      if (link.srcType !== CORE_ENTITY_TYPES.byKey.Task || link.dstId !== docId) continue;
       const commentId = link.anchor?.blockKey;
       if (!commentId) continue;
       const task = taskById.get(asTaskId(link.srcId));
@@ -141,7 +143,7 @@ export function useLinkedTasksByCommentId(
       list.push({
         id: task.id,
         title: task.title.trim() || untitledLabel,
-        completed: task.completedAt !== null || wfState?.category === "completed",
+        completed: task.completedAt !== null || wfState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed,
       });
     }
     return map;

@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  DOCUMENT_KINDS,
   MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
   type BatchOutlineNodesResult,
   type DocumentId,
@@ -60,7 +61,7 @@ export interface UseMobileEditorSaveActionsParams {
 
 function flushDirtyArticleDraft(params: UseMobileEditorSaveActionsParams): boolean {
   const { state: current } = params.latestRef.current;
-  if (!current.hasReceivedDocument || current.documentKind === "outline") return false;
+  if (!current.hasReceivedDocument || current.documentKind === DOCUMENT_KINDS.byKey.Outline) return false;
   const handle = params.articleEditorRef.current;
   const payload = params.dirtySaveGuardRef.current.flushIfDirty(
     () => handle?.flushMarkdown() ?? params.latestMarkdownRef.current,

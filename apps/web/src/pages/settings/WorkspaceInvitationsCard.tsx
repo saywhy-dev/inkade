@@ -1,4 +1,5 @@
 import {
+  WORKSPACE_INVITATION_STATUSES,
   WORKSPACE_ROLES,
   type WorkspaceId,
   type WorkspaceInvitation,
@@ -61,13 +62,13 @@ function getStatusBadgeProps(
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): { readonly label: string; readonly variant: "info" | "success" | "destructive" | "warning" } {
   switch (status) {
-    case "pending":
+    case WORKSPACE_INVITATION_STATUSES.byKey.Pending:
       return { label: t("invite.statusPending"), variant: "info" };
-    case "accepted":
+    case WORKSPACE_INVITATION_STATUSES.byKey.Accepted:
       return { label: t("invite.statusAccepted"), variant: "success" };
-    case "revoked":
+    case WORKSPACE_INVITATION_STATUSES.byKey.Revoked:
       return { label: t("invite.statusRevoked"), variant: "destructive" };
-    case "expired":
+    case WORKSPACE_INVITATION_STATUSES.byKey.Expired:
       return { label: t("invite.statusExpired"), variant: "warning" };
   }
 }
@@ -217,7 +218,7 @@ function InvitationListItem({
       })}
       title={invitation.email || t("settings.workspaceInviteAnyEmail")}
     >
-      {status === "pending" ? (
+      {status === WORKSPACE_INVITATION_STATUSES.byKey.Pending ? (
         <Button
           disabled={revokeConfirm.pending}
           onClick={() => revokeConfirm.requestOpen(invitation.id)}
@@ -303,9 +304,9 @@ export function WorkspaceInvitationsCard({
 
   const invitations = invitationsQuery.data?.invitations ?? [];
   const selectableRoles =
-    currentRole === "owner"
+    currentRole === WORKSPACE_ROLES.byKey.Owner
       ? WORKSPACE_ROLES.values
-      : WORKSPACE_ROLES.values.filter((item) => item !== "owner");
+      : WORKSPACE_ROLES.values.filter((item) => item !== WORKSPACE_ROLES.byKey.Owner);
 
   const handleCreate = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault();

@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   todayLocalDateString,
   type ContextPack,
   type DocumentId,
@@ -98,7 +99,7 @@ export function useQuoteCommentToDailyMutation() {
           const quote = item.anchor?.quote?.trim() ?? "";
           const note = item.bodyMarkdown.trim();
           const targetLabel = item.targetTitle?.trim() || item.targetId;
-          const refLabel = item.targetType === "document" ? `[[${targetLabel}]]` : targetLabel;
+          const refLabel = item.targetType === CORE_ENTITY_TYPES.byKey.Document ? `[[${targetLabel}]]` : targetLabel;
           const quoteLine = quote ? `> ${quote}\n` : "";
           const markdown = `${quoteLine}— ${refLabel}${note ? `\n\n${note}` : ""}`;
           await dailyAppend.mutateAsync({
@@ -140,7 +141,7 @@ function buildHighlightTaskDescription(item: EntityCommentListItem): string {
   const quote = item.anchor?.quote?.trim() ?? "";
   const note = item.bodyMarkdown.trim();
   const targetLabel = item.targetTitle?.trim() || item.targetId;
-  const reference = item.targetType === "document" ? `[[${targetLabel}]]` : targetLabel;
+  const reference = item.targetType === CORE_ENTITY_TYPES.byKey.Document ? `[[${targetLabel}]]` : targetLabel;
   const parts = [quote ? `> ${quote}` : "", note, `— 来自高亮：${reference}`].filter(Boolean);
   return parts.join("\n\n");
 }

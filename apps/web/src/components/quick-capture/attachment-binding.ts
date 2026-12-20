@@ -2,6 +2,7 @@ import {
   asObjectId,
   asSpaceId,
   asWorkspaceId,
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
@@ -185,9 +186,9 @@ function toEntityAttachmentProjection(
 
 function resolveObjectBlobScopeRootType(targetType: OpenEntityType): OpenEntityType | null {
   if (
-    targetType === "document" ||
-    targetType === "task" ||
-    targetType === "project" ||
+    targetType === CORE_ENTITY_TYPES.byKey.Document ||
+    targetType === CORE_ENTITY_TYPES.byKey.Task ||
+    targetType === CORE_ENTITY_TYPES.byKey.Project ||
     targetType.startsWith("custom:")
   ) {
     return targetType;

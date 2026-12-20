@@ -5,6 +5,7 @@ import { ExternalLinkIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../shell/dates.ts";
 import { formatLocalizedBriefingError, formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
+import { BRIEFING_RUN_STATUSES, BRIEFING_TRIGGER_KINDS } from "@inkade/core";
 
 export function BriefingStatusBadge({
   status,
@@ -12,10 +13,10 @@ export function BriefingStatusBadge({
   readonly status: AgentBriefingRunRecord["status"];
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (status === "failed") {
+  if (status === BRIEFING_RUN_STATUSES.byKey.Failed) {
     return <Badge size="sm" variant="destructive">{t("briefings.statusFailed")}</Badge>;
   }
-  if (status === "dispatched") {
+  if (status === BRIEFING_RUN_STATUSES.byKey.Dispatched) {
     return <Badge size="sm" variant="secondary">{t("briefings.statusDispatched")}</Badge>;
   }
   return <Badge size="sm" variant="outline">{t("briefings.statusSucceeded")}</Badge>;
@@ -57,7 +58,7 @@ export function BriefingRunHistory({
         <div className="flex flex-col gap-1.5">
           {runs.map((run) => {
             const localizedSummary =
-              run.status === "failed"
+              run.status === BRIEFING_RUN_STATUSES.byKey.Failed
                 ? formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t)
                 : formatLocalizedBriefingSummary(run.summary, job.name, t);
             return (
@@ -68,7 +69,7 @@ export function BriefingRunHistory({
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   <BriefingStatusBadge status={run.status} />
                   <span className="text-[11px] text-muted-foreground">
-                    {run.triggerKind === "schedule"
+                    {run.triggerKind === BRIEFING_TRIGGER_KINDS.byKey.Schedule
                       ? t("briefings.triggerSchedule")
                       : t("briefings.triggerManual")}
                   </span>
@@ -80,7 +81,7 @@ export function BriefingRunHistory({
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  {run.status === "failed" && !isReadOnly ? (
+                  {run.status === BRIEFING_RUN_STATUSES.byKey.Failed && !isReadOnly ? (
                     <Button
                       disabled={isRunningThis}
                       loading={isRunningThis}
@@ -98,7 +99,7 @@ export function BriefingRunHistory({
                       <span>{t("briefings.openTargetDoc")}</span>
                     </Button>
                   ) : null}
-                  {!isReadOnly && run.batchId && run.status === "succeeded" ? (
+                  {!isReadOnly && run.batchId && run.status === BRIEFING_RUN_STATUSES.byKey.Succeeded ? (
                     <Button
                       loading={undoingBatchId === run.batchId}
                       onClick={() => void onUndoBatch(run.batchId!)}

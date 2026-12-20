@@ -21,6 +21,7 @@ import {
   TaskInvalidIdNotice,
   TaskMissingFallbackCard,
 } from "./TaskBlockParts.tsx";
+import { TASK_EMBED_DISPLAY_MODES, TASK_PRIORITIES, WORKFLOW_STATE_CATEGORIES } from "@inkade/core";
 
 export type { TaskEmbedSummary };
 
@@ -68,7 +69,7 @@ const PRIORITY_META: Readonly<
 
 function resolveTaskCompleted(task: TaskEmbedSummary): boolean {
   if (typeof task.completed === "boolean") return task.completed;
-  if (task.statusCategory === "completed") return true;
+  if (task.statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed) return true;
   return task.completedAt != null;
 }
 
@@ -115,7 +116,7 @@ export function InkadeTaskBlock({
   const { t } = useInkadeTranslation();
   const normalizedId = taskId.trim();
   const normalizedFallback = fallbackTitle?.trim() || "";
-  const isCompact = display === "compact" || display === "inline";
+  const isCompact = display === TASK_EMBED_DISPLAY_MODES.byKey.Compact || display === TASK_EMBED_DISPLAY_MODES.byKey.Inline;
 
   if (!normalizedId) {
     return (
@@ -141,13 +142,13 @@ export function InkadeTaskBlock({
   }
 
   const isCompleted = resolveTaskCompleted(activeTask);
-  const isCanceled = activeTask.statusCategory === "canceled" || activeTask.canceledAt != null;
+  const isCanceled = activeTask.statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled || activeTask.canceledAt != null;
   const resolvedTitle = activeTask.title.trim() || normalizedFallback || activeTask.id;
   const statusVariant = activeTask.statusCategory
     ? STATUS_CATEGORY_VARIANT[activeTask.statusCategory]
     : "secondary";
   const prioritySpec =
-    activeTask.priority && activeTask.priority !== "none"
+    activeTask.priority && activeTask.priority !== TASK_PRIORITIES.byKey.None
       ? PRIORITY_META[activeTask.priority]
       : null;
   const delegatedBinding = resolveDelegatedBinding(activeTask, bindings);

@@ -1,13 +1,14 @@
 import {
   asSpaceId,
   DEFAULT_SPACE_SLUGS,
+  DOCUMENT_KINDS,
+  renderOutlineNodesToMarkdown,
   resolveInboxSpaceId,
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
   type InboxFeedItem,
   type InboxFeedResponse,
-  renderOutlineNodesToMarkdown,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -205,7 +206,7 @@ export function useInboxSelectedDocReview(selectedItem: UnifiedInboxEntry | null
   );
   const selectedDocDetailQuery = useInkadeDocument(selectedDoc?.id);
   const selectedOutlineNodesQuery = useInkadeOutlineNodes(
-    selectedDoc?.kind === "outline" ? selectedDoc.id : undefined,
+    selectedDoc?.kind === DOCUMENT_KINDS.byKey.Outline ? selectedDoc.id : undefined,
   );
   const selectedFullDoc = useMemo<DocumentRecord | null>(() => {
     const raw =
@@ -214,7 +215,7 @@ export function useInboxSelectedDocReview(selectedItem: UnifiedInboxEntry | null
         : null;
     if (!raw) return null;
     if (
-      raw.kind === "outline" &&
+      raw.kind === DOCUMENT_KINDS.byKey.Outline &&
       !raw.contentMarkdown.trim() &&
       selectedOutlineNodesQuery.data &&
       selectedOutlineNodesQuery.data.length > 0
@@ -247,7 +248,7 @@ export function useInboxSelectedDocReview(selectedItem: UnifiedInboxEntry | null
   const hasReviewDiff = Boolean(
     reviewFullDoc &&
       previousReviewRevision &&
-      reviewFullDoc.kind !== "outline" &&
+      reviewFullDoc.kind !== DOCUMENT_KINDS.byKey.Outline &&
       previousReviewRevision.contentMarkdown !== reviewFullDoc.contentMarkdown,
   );
 

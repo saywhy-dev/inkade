@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   evaluateScopeAccess,
   type ContentTrustTier,
   type DocumentId,
@@ -189,7 +190,7 @@ export async function prefetchMobileDocumentFromReplica(
       queryClient.setQueryData<DocumentRecord>(docKey, (prev) => prev ?? resolvedDoc);
     }
 
-    if (resolvedDoc.kind === "outline") {
+    if (resolvedDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
       const outlineKey = inkadeQueryKeys.outlineNodes(documentId);
       if (queryClient.getQueryData(outlineKey) === undefined) {
         const storeOrder = sourceStore

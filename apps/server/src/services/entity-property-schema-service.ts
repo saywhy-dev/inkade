@@ -2,6 +2,7 @@ import {
   asProjectId,
   asSpaceId,
   InkadeError,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   resolveEffectivePropertySchema,
   upsertEntityPropertySchemaInputSchema,
   type EntityPropertySchema,
@@ -67,7 +68,7 @@ export class EntityPropertySchemaService {
     schema: EntityPropertySchema,
     allSpaces: readonly Space[],
   ): Promise<boolean> {
-    if (schema.scopeType === "workspace" || schema.scopeType === "template") {
+    if (schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace || schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template) {
       return allSpaces.some((s) =>
         hasScopeAccess(
           principal.scope,
@@ -77,7 +78,7 @@ export class EntityPropertySchemaService {
         ),
       );
     }
-    if (schema.scopeType === "space" && schema.scopeId) {
+    if (schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && schema.scopeId) {
       return hasScopeAccess(
         principal.scope,
         "read",
@@ -85,7 +86,7 @@ export class EntityPropertySchemaService {
         allSpaces,
       );
     }
-    if (schema.scopeType === "project" && schema.scopeId) {
+    if (schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && schema.scopeId) {
       const project = await this.deps.kernel.work.getProjectById(
         principal.workspaceId,
         asProjectId(schema.scopeId),
@@ -109,11 +110,11 @@ export class EntityPropertySchemaService {
     allSpaces: readonly Space[],
   ): Promise<SpaceId | null> {
     assertNonEmptyWritePrincipal(principal, "mutate property schema");
-    if (scopeType === "workspace" || scopeType === "template") {
+    if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace || scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template) {
       assertAdminPrincipal(principal, allSpaces);
       return null;
     }
-    if (scopeType === "space") {
+    if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space) {
       if (!scopeId || !allSpaces.some((s) => s.id === scopeId)) {
         throw new InkadeError("NOT_FOUND", `Space "${scopeId ?? ""}" not found`);
       }
@@ -207,18 +208,18 @@ export class EntityPropertySchemaService {
       principal.workspaceId,
       target.entityType,
     );
-    const workspaceLayer = schemas.find((s) => s.scopeType === "workspace")?.fields;
+    const workspaceLayer = schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace)?.fields;
     const spaceChain = effectiveSpaceId
       ? buildAncestorSpaceChain(allSpaces, effectiveSpaceId).map(
           (sp) =>
-            schemas.find((s) => s.scopeType === "space" && s.scopeId === sp.id)?.fields ?? [],
+            schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === sp.id)?.fields ?? [],
         )
       : [];
     const projectLayer = target.projectId
-      ? schemas.find((s) => s.scopeType === "project" && s.scopeId === target.projectId)?.fields
+      ? schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && s.scopeId === target.projectId)?.fields
       : undefined;
     const templateLayer = target.templateId
-      ? schemas.find((s) => s.scopeType === "template" && s.scopeId === target.templateId)
+      ? schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template && s.scopeId === target.templateId)
           ?.fields
       : undefined;
 

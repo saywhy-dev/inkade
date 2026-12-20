@@ -23,6 +23,7 @@ export function buildStaticCheckSteps(
     { label: "check:artifacts", cmd: ["bun", "run", "check:artifacts"] },
     { label: "check:orphans", cmd: ["bun", "run", "check:orphans"] },
     { label: "check:fts-schema", cmd: ["bun", "run", "check:fts-schema"] },
+    { label: "check:domain-literals", cmd: ["bun", "run", "check:domain-literals", "--", "--strict"] },
   ];
   if (!skipRatchetLock) {
     steps.push({ label: "check:ratchet-lock", cmd: ["bun", "run", "check:ratchet-lock"] });

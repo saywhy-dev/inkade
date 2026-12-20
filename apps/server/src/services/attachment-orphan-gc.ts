@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import {
+  DOCUMENT_VISIBILITIES,
   InkadeError,
   type AttachmentId,
   type AttachmentRecord,
@@ -66,7 +67,7 @@ export async function isAttachmentReferencedByRecentReadableDocument(
   });
 
   for (const summary of docs) {
-    if (summary.visibility === "system_hidden" || summary.trashedAt !== null) continue;
+    if (summary.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden || summary.trashedAt !== null) continue;
     const createdMs = Date.parse(summary.createdAt);
     if (!Number.isFinite(createdMs) || createdMs <= cutoffMs) continue;
     if (

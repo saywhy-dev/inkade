@@ -6,6 +6,7 @@ import type {
   UnifiedInboxEntry,
   UnifiedInboxKind,
 } from "./inbox-engine.ts";
+import { DOCUMENT_KINDS, HUMAN_DECISION_URGENCIES } from "@inkade/core";
 
 export type InboxItemCategory = "binding" | "conflict" | "briefing" | "doc";
 
@@ -130,7 +131,7 @@ export function isArchivableBindingInboxItem(
 export function getInboxQueueDotClassName(item: UnifiedInboxEntry): string {
   switch (item.kind) {
     case "blocking_question":
-      return item.binding.pendingApproval?.urgency === "high"
+      return item.binding.pendingApproval?.urgency === HUMAN_DECISION_URGENCIES.byKey.High
         ? "bg-destructive"
         : INBOX_KIND_META.blocking_question.defaultDotClassName;
     case "digest":
@@ -185,7 +186,7 @@ export function getInboxItemKindLabel(
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string {
   if (item.kind === "clip") {
-    if (item.doc.kind === "clip") return t("inbox.kindClip");
+    if (item.doc.kind === DOCUMENT_KINDS.byKey.Clip) return t("inbox.kindClip");
     return getDocumentKindLabel(item.doc.kind, t);
   }
   const key = STATIC_INBOX_KIND_LABEL_KEYS[item.kind];

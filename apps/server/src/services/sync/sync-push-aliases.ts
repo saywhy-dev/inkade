@@ -1,9 +1,11 @@
 import {
   assertNever,
   computeScopeHash,
+  INKADE_ERROR_CODES,
   isHiddenResourceNotFoundError,
   isInkadeError,
   resolveSyncOpMetadata,
+  SYNC_OP_NAMES,
   type InkadeErrorCode,
   type SyncMutationOp,
   type SyncPushErrorCode,
@@ -40,27 +42,27 @@ export function buildClientAliasKey(principal: Principal, clientId: string): Syn
 }
 
 export function extractOpEntityId(op: SyncMutationOp): string {
-  if (op.op === "daily.append") return op.nodeId;
-  if (op.op === "prose.patch") return op.documentId;
+  if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) return op.nodeId;
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) return op.documentId;
   return op.entityId;
 }
 
 function mapInkadeErrorCode(code: InkadeErrorCode): SyncPushErrorCode {
   switch (code) {
-    case "NOT_FOUND":
-    case "FORBIDDEN":
-    case "UNAUTHORIZED":
-    case "SESSION_EXPIRED":
-    case "TOKEN_REVOKED":
-    case "VALIDATION_ERROR":
-    case "CONFLICT":
-    case "VERSION_CONFLICT":
-    case "INVALID_PARENT_CYCLE":
-    case "SECTION_NOT_FOUND":
-    case "HARD_DELETE_BLOCKED":
-    case "RATE_LIMITED":
-    case "PROTOCOL_VERSION_MISMATCH":
-    case "INTERNAL_ERROR":
+    case INKADE_ERROR_CODES.byKey.NotFound:
+    case INKADE_ERROR_CODES.byKey.Forbidden:
+    case INKADE_ERROR_CODES.byKey.Unauthorized:
+    case INKADE_ERROR_CODES.byKey.SessionExpired:
+    case INKADE_ERROR_CODES.byKey.TokenRevoked:
+    case INKADE_ERROR_CODES.byKey.ValidationError:
+    case INKADE_ERROR_CODES.byKey.Conflict:
+    case INKADE_ERROR_CODES.byKey.VersionConflict:
+    case INKADE_ERROR_CODES.byKey.InvalidParentCycle:
+    case INKADE_ERROR_CODES.byKey.SectionNotFound:
+    case INKADE_ERROR_CODES.byKey.HardDeleteBlocked:
+    case INKADE_ERROR_CODES.byKey.RateLimited:
+    case INKADE_ERROR_CODES.byKey.ProtocolVersionMismatch:
+    case INKADE_ERROR_CODES.byKey.InternalError:
       return code;
     default:
       return assertNever(code, "InkadeErrorCode");

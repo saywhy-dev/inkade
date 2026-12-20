@@ -35,6 +35,7 @@ import { buildAttachmentDownloadUrl } from "../../core/app-base-path.ts";
 import { READER_FAVICON_SIZE_PX } from "../../core/block-geometry.ts";
 import { TypographySettingsPanel } from "../../core/TypographyPopover.tsx";
 import { getDocumentKindLabels } from "./reader-utils.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface ReaderClipMeta {
   readonly snapshotAttachmentId: string | null;
@@ -82,7 +83,7 @@ function deriveReaderClipMeta(doc: DocumentRecord): ReaderClipMeta {
     extractCleanDomain(readNonEmptyMetaString(sourceMeta, ["domain"])) ??
     extractCleanDomain(doc.sourceUrl);
   const hasClipMeta =
-    doc.kind === "clip" || Boolean(doc.sourceUrl) || Boolean(snapshotAttachmentId);
+    doc.kind === DOCUMENT_KINDS.byKey.Clip || Boolean(doc.sourceUrl) || Boolean(snapshotAttachmentId);
 
   return {
     snapshotAttachmentId,
@@ -268,7 +269,7 @@ export function ReaderHeader({
             </>
           )}
 
-          {(doc.kind === "clip" || doc.sourceUrl || snapshotAttachmentId) && (
+          {(doc.kind === DOCUMENT_KINDS.byKey.Clip || doc.sourceUrl || snapshotAttachmentId) && (
             <div className="mt-1 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
               <ReaderSourceFavicon domain={clipDomain} faviconUrl={clipFaviconUrl} />
               <span className="font-medium text-foreground">

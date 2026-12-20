@@ -1,5 +1,6 @@
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
   InkadeError,
   type AuditLogId,
   type AuditLogRecord,
@@ -25,7 +26,7 @@ export interface SpaceEntriesRollbackOutcome {
 
 export function resolveSpaceIdForAuditEntry(entry: AuditLogRecord): SpaceId | null {
   if (entry.spaceId) return entry.spaceId;
-  if (entry.entityType === "space" && entry.entityId) {
+  if (entry.entityType === CORE_ENTITY_TYPES.byKey.Space && entry.entityId) {
     return asSpaceId(entry.entityId);
   }
   return null;

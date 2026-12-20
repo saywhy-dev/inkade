@@ -1,9 +1,11 @@
 import {
   assertRegistryComplete,
+  DOCUMENT_VISIBILITIES,
   ENTITY_TYPE_MANIFEST_HASH,
   isCustomEntityType,
   isKnownSyncEntityType,
   isSystemSpaceId,
+  SYNC_CHANGELOG_OPS,
   SYNC_ENTITY_TYPES,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
@@ -47,7 +49,7 @@ import {
 
 export function isUserVisibleRemoteDocument(doc: DocumentRecord): boolean {
   if (doc.trashedAt !== null) return false;
-  if (doc.visibility === "system_hidden") return false;
+  if (doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return false;
   if (isSystemSpaceId(doc.spaceId)) return false;
   return true;
 }
@@ -119,7 +121,7 @@ export async function pullBootstrapBundle(
         bucket = new Map<string, unknown>();
         byType.set(entry.entityType, bucket);
       }
-      if (entry.op === "del") {
+      if (entry.op === SYNC_CHANGELOG_OPS.byKey.Del) {
         bucket.delete(entry.entityId);
         continue;
       }

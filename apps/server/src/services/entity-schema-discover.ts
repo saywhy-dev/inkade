@@ -3,19 +3,22 @@ import {
   computeGuidanceContentHash,
   CORE_ENTITY_TYPES,
   countBpeTokens,
+  DOCUMENT_VISIBILITIES,
   ENTITY_REGISTRY,
   InkadeError,
   isCustomEntityType,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   propertyFieldsToJsonSchema,
   resolveAllowedSpaceIds,
   resolveEffectivePropertySchema,
   validateGuidanceAttestation,
+  WORKFLOW_SCOPE_TYPES,
   type EntityModuleDescriptor,
-  type OpenEntityType,
-  type PropertyFieldDefinition,
   type EntityPropertySchema,
+  type OpenEntityType,
   type ProjectId,
   type ProjectRecord,
+  type PropertyFieldDefinition,
   type Space,
   type SpaceId,
   type WorkflowStateRecord,
@@ -103,7 +106,7 @@ async function collectGuidanceMeta(
   for (const ptr of pointers) {
     if (!ptr.guidanceDocId) continue;
     const doc = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, ptr.guidanceDocId);
-    if (!doc || doc.trashedAt !== null || doc.visibility !== "user") continue;
+    if (!doc || doc.trashedAt !== null || doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User) continue;
     if (
       !hasScopeAccess(
         principal.scope,
@@ -215,11 +218,11 @@ async function discoverVisibleWorkflowStates(
   );
   const states = await deps.kernel.work.listWorkflowStates(principal.workspaceId);
   return states.filter((st) => {
-    if (st.scopeType === "workspace") return true;
-    if (st.scopeType === "space") {
+    if (st.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) return true;
+    if (st.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) {
       return Boolean(st.scopeId && readableSpaceIds.has(asSpaceId(st.scopeId)));
     }
-    if (st.scopeType === "project") {
+    if (st.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project) {
       return Boolean(st.scopeId && visibleProjectIds.has(st.scopeId));
     }
     return false;
@@ -256,11 +259,11 @@ async function discoverVisiblePropertySchemas(
     input.entityType,
   );
   return schemas.filter((sc) => {
-    if (sc.scopeType === "workspace" || sc.scopeType === "template") return true;
-    if (sc.scopeType === "space") {
+    if (sc.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace || sc.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template) return true;
+    if (sc.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space) {
       return Boolean(sc.scopeId && readableSpaceIds.has(asSpaceId(sc.scopeId)));
     }
-    if (sc.scopeType === "project") {
+    if (sc.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project) {
       return Boolean(sc.scopeId && visibleProjectIds.has(sc.scopeId));
     }
     return false;
@@ -343,7 +346,7 @@ export async function discoverSchemaOp(
         type.typeId,
       );
       const fields = resolveEffectivePropertySchema({
-        workspace: schemas.find((sc) => sc.scopeType === "workspace")?.fields,
+        workspace: schemas.find((sc) => sc.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace)?.fields,
       });
       customDescriptors.push({
         entityType: type.typeId,

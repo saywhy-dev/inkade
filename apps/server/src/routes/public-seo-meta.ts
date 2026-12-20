@@ -1,4 +1,4 @@
-import { isInkadeError, safeDecodeUriComponent } from "@inkade/core";
+import { INKADE_ERROR_CODES, isInkadeError, safeDecodeUriComponent } from "@inkade/core";
 import type { ServerLogger } from "../logger.ts";
 import type { InkadeServices } from "../services/index.ts";
 
@@ -65,7 +65,11 @@ export async function resolvePublicPageSeoMeta(
         ogType: "article",
       };
     } catch (err) {
-      if (!isInkadeError(err) || (err.code !== "NOT_FOUND" && err.code !== "VALIDATION_ERROR")) {
+      if (
+        !isInkadeError(err) ||
+        (err.code !== INKADE_ERROR_CODES.byKey.NotFound &&
+          err.code !== INKADE_ERROR_CODES.byKey.ValidationError)
+      ) {
         logger.warn({ err, reqPath }, "Failed to resolve public share SSR metadata");
       }
       return null;
@@ -90,7 +94,11 @@ export async function resolvePublicPageSeoMeta(
         ogType: "article",
       };
     } catch (err) {
-      if (!isInkadeError(err) || (err.code !== "NOT_FOUND" && err.code !== "VALIDATION_ERROR")) {
+      if (
+        !isInkadeError(err) ||
+        (err.code !== INKADE_ERROR_CODES.byKey.NotFound &&
+          err.code !== INKADE_ERROR_CODES.byKey.ValidationError)
+      ) {
         logger.warn({ err, reqPath }, "Failed to resolve public site document SSR metadata");
       }
       return null;
@@ -110,7 +118,11 @@ export async function resolvePublicPageSeoMeta(
         ogType: "website",
       };
     } catch (err) {
-      if (!isInkadeError(err) || (err.code !== "NOT_FOUND" && err.code !== "VALIDATION_ERROR")) {
+      if (
+        !isInkadeError(err) ||
+        (err.code !== INKADE_ERROR_CODES.byKey.NotFound &&
+          err.code !== INKADE_ERROR_CODES.byKey.ValidationError)
+      ) {
         logger.warn({ err, reqPath }, "Failed to resolve public site SSR metadata");
       }
       return null;

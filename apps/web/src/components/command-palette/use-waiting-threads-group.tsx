@@ -3,6 +3,8 @@ import {
   asOutlineNodeId,
   asProjectId,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   ID_PREFIXES,
   isPlainRecord,
   isPrefixedId,
@@ -54,11 +56,11 @@ export function useWaitingThreadsGroup({
           icon: <ChatCodeIcon className="size-4 text-amber-600 dark:text-warning" />,
           alwaysShow: true,
           onSelect: () => {
-            if (b.target.entityType === "project") {
+            if (b.target.entityType === CORE_ENTITY_TYPES.byKey.Project) {
               void navigate({ to: "/projects/$projectId", params: { projectId: asProjectId(b.target.entityId) } });
               return;
             }
-            if (b.target.entityType === "task") {
+            if (b.target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
               void navigate({
                 to: "/tasks",
                 search: isPrefixedId(ID_PREFIXES.task, b.target.entityId)
@@ -68,13 +70,13 @@ export function useWaitingThreadsGroup({
               return;
             }
             const anchorDocId =
-              b.target.entityType === "document"
+              b.target.entityType === CORE_ENTITY_TYPES.byKey.Document
                 ? asDocumentId(b.target.entityId)
                 : isPlainRecord(b.anchor) && typeof b.anchor.documentId === "string"
                   ? asDocumentId(b.anchor.documentId)
                   : null;
             const anchorNodeId =
-              b.target.entityType === "outline_node"
+              b.target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode
                 ? asOutlineNodeId(b.target.entityId)
                 : isPlainRecord(b.anchor) && typeof b.anchor.nodeId === "string"
                   ? asOutlineNodeId(b.anchor.nodeId)
@@ -84,7 +86,7 @@ export function useWaitingThreadsGroup({
               return;
             }
             const doc = docById.get(anchorDocId);
-            if (doc?.kind === "outline" && doc.dailyDate) {
+            if (doc?.kind === DOCUMENT_KINDS.byKey.Outline && doc.dailyDate) {
               void navigate({
                 to: "/daily/$date",
                 params: { date: doc.dailyDate },

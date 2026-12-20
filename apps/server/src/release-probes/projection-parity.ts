@@ -13,6 +13,7 @@ import {
   asTaskId,
   asWorkflowStateId,
   ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_OP_NAMES,
   SYNC_SCHEMA_VERSION,
   type OpenEntityType,
   type OutlineNode,
@@ -160,7 +161,7 @@ function cloneWith(
 }
 
 function opTargetEntityId(op: SyncMutationOp): string {
-  return op.op === "prose.patch" ? op.documentId : op.entityId;
+  return op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId;
 }
 
 function valuesEqual(a: unknown, b: unknown): boolean {
@@ -599,7 +600,7 @@ async function runConflictCheck(
         syncEpoch: bootstrapMeta.syncEpoch === null ? "ep_r3" : bootstrapMeta.syncEpoch,
         serverCurrentSeq: seq,
         results: req.mutations.map((m) => {
-          if (m.op.op === "outline.batch") {
+          if (m.op.op === SYNC_OP_NAMES.byKey.OutlineBatch) {
             const nodeCase = cases.find((c) => c.className === "outline_node");
             if (!nodeCase?.outlineServerNode || !nodeCase.outlineDocId) {
               return { mutationId: m.mutationId, status: "applied" as const, newVersion: 2, syncSeq: seq };

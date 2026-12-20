@@ -6,6 +6,7 @@ import {
   readStored,
   writeStored,
 } from "./area.ts";
+import { AUDIT_PRINCIPAL_KINDS, TOKEN_PERMISSIONS } from "@inkade/core";
 
 const IDENTITY_CACHE_VERSION = 1;
 const MAX_CACHED_IDENTITIES = 8;
@@ -44,7 +45,7 @@ function parseIdentity(raw: unknown): ClipperVerifiedIdentity | null {
   ) {
     return null;
   }
-  if (record.principalKind !== "token" && record.principalKind !== "user") return null;
+  if (record.principalKind !== AUDIT_PRINCIPAL_KINDS.byKey.Token && record.principalKind !== AUDIT_PRINCIPAL_KINDS.byKey.User) return null;
   return {
     scopeKey: record.scopeKey,
     serverUrl: record.serverUrl,
@@ -128,5 +129,5 @@ export function isSameClipperWorkspace(
 
 /** `append` is the lowest permission that can create (clip) entities; `read` cannot write. */
 export function hasClipperWritePermission(permission: TokenPermission): boolean {
-  return permission !== "read";
+  return permission !== TOKEN_PERMISSIONS.byKey.Read;
 }

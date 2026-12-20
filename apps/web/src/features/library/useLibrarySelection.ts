@@ -9,6 +9,7 @@ import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
 import { useLibraryStudioNavigation } from "./hooks/useLibraryStudioNavigation.ts";
 import type { LibraryViewUrlState } from "./types.ts";
+import { LIBRARY_VIEW_MODES } from "@inkade/core";
 
 function useLibrarySelectionSync({
   isUrlSearchControlled,
@@ -48,7 +49,7 @@ function useLibrarySelectionSync({
       setActiveCursorDocId(null);
       return;
     }
-    if (viewMode === "list" && showSplitPreview) {
+    if (viewMode === LIBRARY_VIEW_MODES.byKey.List && showSplitPreview) {
       if (!selectedDocId || !filteredDocs.some((d) => d.id === selectedDocId)) {
         setLocalSelectedDocId(isMdUp ? (filteredDocs[0]?.id ?? null) : null);
       }
@@ -199,7 +200,7 @@ export function useLibrarySelection({
     [studioNav],
   );
 
-  const usesSplitPreview = viewMode === "list" && Boolean(showSplitPreview);
+  const usesSplitPreview = viewMode === LIBRARY_VIEW_MODES.byKey.List && Boolean(showSplitPreview);
   // Read `visualOrderDocsRef` at event time because child views (e.g. LibraryPowerTable)
   // mutate it during render/effect without triggering a parent re-render.
   const readLibraryNavState = () => {

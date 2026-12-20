@@ -1,7 +1,9 @@
 import {
+  AGENT_APPROVAL_DECISIONS,
   formatRelativeTime,
   resolveDocumentDisplayTitle,
   type AdeThreadBinding,
+  type AgentApprovalDecision,
   type AuditBatchId,
   type DocumentSummary,
   type EntityRef,
@@ -71,11 +73,11 @@ function RowActions({ children }: { readonly children: React.ReactNode }): React
 }
 
 function resolveApprovalDecidedLabel(
-  decision: string | null | undefined,
+  decision: AgentApprovalDecision | null | undefined,
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string {
-  if (decision === "adjusted") return t("agentControl.resolvedAdjusted");
-  if (decision === "approved") return t("mobile.threads.approvalApplied");
+  if (decision === AGENT_APPROVAL_DECISIONS.byKey.Adjusted) return t("agentControl.resolvedAdjusted");
+  if (decision === AGENT_APPROVAL_DECISIONS.byKey.Approved) return t("mobile.threads.approvalApplied");
   return t("mobile.threads.approvalRejected");
 }
 

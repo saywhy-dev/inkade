@@ -1,7 +1,11 @@
 import {
   BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS,
+  CORE_ENTITY_TYPES,
+  INBOX_FEED_KINDS,
   isPlainRecord,
+  SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_OP_NAMES,
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
@@ -101,8 +105,8 @@ async function resolveRestoreExpectedVersion(params: {
         // Keeping baseVersion + 1 preserves optimistic locking against unrelated external edits.
         if (unsettled.status === "pending" || unsettled.status === "in_flight") {
           const archiveExpectedVersion =
-            unsettled.op.op === "object.patch" &&
-            unsettled.op.entityType === "document" &&
+            unsettled.op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
+            unsettled.op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
             typeof unsettled.op.expectedVersion === "number" &&
             Number.isFinite(unsettled.op.expectedVersion) &&
             unsettled.op.expectedVersion >= 1
@@ -183,7 +187,7 @@ async function enqueueBatchTriageToOutbox(params: {
         const cachedDoc = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc.id));
         const source = replicaDoc ?? cachedDoc ?? doc;
         const expectedVersion =
-          mode === "restore"
+          mode === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore
             ? await resolveRestoreExpectedVersion({
                 doc,
                 followUpId: followUpMutationIds?.[doc.id],
@@ -308,7 +312,7 @@ function applyBatchTriageSummaryPatchesToCaches(
           return {
             ...page,
             items: pageItems.map((item) => {
-              if ((item.kind === "triage" || item.kind === "agent_update") && item.document) {
+              if ((item.kind === INBOX_FEED_KINDS.byKey.Triage || item.kind === INBOX_FEED_KINDS.byKey.AgentUpdate) && item.document) {
                 const patch = byId.get(item.document.id);
                 if (patch) {
                   return {
@@ -355,7 +359,7 @@ function applyBatchTriageDocsToCaches(
           return {
             ...page,
             items: pageItems.map((item) => {
-              if ((item.kind === "triage" || item.kind === "agent_update") && item.document) {
+              if ((item.kind === INBOX_FEED_KINDS.byKey.Triage || item.kind === INBOX_FEED_KINDS.byKey.AgentUpdate) && item.document) {
                 const updated = byId.get(item.document.id);
                 if (updated) return { ...item, document: updated };
               }

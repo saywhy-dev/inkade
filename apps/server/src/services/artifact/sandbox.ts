@@ -1,4 +1,6 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
+  SANDBOX_ISOLATION_MODES,
   tryParseOrigin,
   type ArtifactSandboxResolvedPayload,
   type ArtifactSandboxTicket,
@@ -41,7 +43,7 @@ function resolveArtifactTicketOrigins(
   readonly sameSite: boolean;
 } {
   if (
-    (cfg.mode === "dev_localhost" || (cfg.sameSite && isLoopbackHostname(cfg.appHostname))) &&
+    (cfg.mode === SANDBOX_ISOLATION_MODES.byKey.DevLocalhost || (cfg.sameSite && isLoopbackHostname(cfg.appHostname))) &&
     isLoopbackHostname(cfg.appHostname)
   ) {
     const parsedServer = tryParseOrigin(requestContext?.serverOrigin);
@@ -151,7 +153,7 @@ export async function resolveArtifactSandboxRenderDataOp(params: {
   if (!entry) return null;
 
   let effectivePrincipal = entry.principal;
-  if (effectivePrincipal.kind === "token") {
+  if (effectivePrincipal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {
     const liveScope = await resolveCurrentPrincipalScope(effectivePrincipal, params.kernel);
     if (!liveScope) {
       params.tickets.delete(hash);

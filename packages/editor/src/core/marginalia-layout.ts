@@ -7,6 +7,7 @@ import {
   resolveCommentBinding,
   type MarginaliaDeliveryReceipt,
 } from "./marginalia-helpers.ts";
+import { COMMENT_STATUSES } from "@inkade/core";
 
 export interface MarginaliaLayoutItem {
   readonly id: string;
@@ -151,7 +152,7 @@ export function computeMarginaliaLayout(params: {
     const isExpanded = Boolean(
       params.editingCommentId === comment.id ||
         params.expandedCommentIds?.has(comment.id) ||
-        (comment.status !== "resolved" &&
+        (comment.status !== COMMENT_STATUSES.byKey.Resolved &&
           params.activeCommentId === comment.id &&
           params.suppressedAutoExpandId !== comment.id),
     );

@@ -1,12 +1,15 @@
 import type { ContentTrustTier, DocumentVisibility, WorkspaceId } from "@inkade/core";
 import {
+  ACTOR_TYPES,
   asAttachmentId,
   asObjectId,
   asSpaceId,
   asWorkspaceId,
   compileObjectQueryToSql,
+  contentTrustTierSchema,
   createObjectInputSchema,
   decodeObjectQueryCursor,
+  DOCUMENT_VISIBILITIES,
   documentVisibilitySchema,
   encodeObjectQueryCursor,
   InkadeError,
@@ -15,11 +18,12 @@ import {
   matchFieldOption,
   openEntityTypeSchema,
   parseJsonWithSchema,
-  resolveEffectivePropertySchema,
+  PROPERTY_FIELD_TYPES,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   queryObjectsInputSchema,
+  resolveEffectivePropertySchema,
   sanitizeObjectDataJson,
   updateObjectInputSchema,
-  contentTrustTierSchema,
   type ObjectQueryAST,
   type ObjectQueryScopeFilter,
   type ObjectRecord,
@@ -179,7 +183,7 @@ interface PreparedHardDeleteObject {
 }
 
 function resolveObjectAuthorTrustTier(principal: Principal): ContentTrustTier {
-  if (principal.actorType === "agent") return "agent_authored";
+  if (principal.actorType === ACTOR_TYPES.byKey.Agent) return "agent_authored";
   return resolveTaskAuthorTrustTier(principal);
 }
 
@@ -208,18 +212,18 @@ function matchesSchemaOption(field: PropertyFieldDefinition, value: string): boo
 
 export function validateFieldValue(field: PropertyFieldDefinition, value: unknown): boolean {
   switch (field.type) {
-    case "text":
-    case "date":
-    case "url":
-    case "relation_doc":
+    case PROPERTY_FIELD_TYPES.byKey.Text:
+    case PROPERTY_FIELD_TYPES.byKey.Date:
+    case PROPERTY_FIELD_TYPES.byKey.Url:
+    case PROPERTY_FIELD_TYPES.byKey.RelationDoc:
       return typeof value === "string";
-    case "select":
+    case PROPERTY_FIELD_TYPES.byKey.Select:
       return typeof value === "string" && matchesSchemaOption(field, value);
-    case "number":
+    case PROPERTY_FIELD_TYPES.byKey.Number:
       return typeof value === "number" && Number.isFinite(value);
-    case "checkbox":
+    case PROPERTY_FIELD_TYPES.byKey.Checkbox:
       return typeof value === "boolean";
-    case "multi_select":
+    case PROPERTY_FIELD_TYPES.byKey.MultiSelect:
       return (
         Array.isArray(value) &&
         value.every(
@@ -265,7 +269,7 @@ export class ObjectService {
         `Generic object writes are not allowed for built-in type "${typeId}"`,
       );
     }
-    if (!type.allowAgentWrite && principal.actorType === "agent") {
+    if (!type.allowAgentWrite && principal.actorType === ACTOR_TYPES.byKey.Agent) {
       throw new InkadeError(
         "FORBIDDEN",
         `External agents cannot write unmanaged object type "${typeId}" without opt-in`,
@@ -284,17 +288,17 @@ export class ObjectService {
     const spaceChain = spaceId
       ? buildAncestorSpaceChain(allSpaces, spaceId).map(
           (space) =>
-            schemas.find((s) => s.scopeType === "space" && s.scopeId === space.id)?.fields ?? [],
+            schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === space.id)?.fields ?? [],
         )
       : [];
     const fields: readonly PropertyFieldDefinition[] = resolveEffectivePropertySchema({
-      workspace: schemas.find((s) => s.scopeType === "workspace")?.fields,
+      workspace: schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace)?.fields,
       spaceChain,
     });
     for (const field of fields) {
       const value = data[field.key];
       if (value === undefined) {
-        if (field.requiredByAgent && principal.actorType === "agent") {
+        if (field.requiredByAgent && principal.actorType === ACTOR_TYPES.byKey.Agent) {
           throw new InkadeError("VALIDATION_ERROR", `Field "${field.key}" is required for agents`);
         }
         continue;
@@ -420,7 +424,7 @@ export class ObjectService {
       ...(query.parentId !== undefined ? { parentId: query.parentId } : {}),
       ...(query.tags !== undefined ? { tags: query.tags, tagMode: "all" } : {}),
       includeTrashed: query.includeTrashed,
-      includeSystem: query.visibility === "system_hidden",
+      includeSystem: query.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden,
       ...(trimmedQ
         ? {
             filters: [

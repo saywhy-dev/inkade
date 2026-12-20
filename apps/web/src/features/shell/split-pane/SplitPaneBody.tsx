@@ -17,6 +17,7 @@ import { Skeleton } from "@inkade/ui";
 import { Columns2Icon } from "@inkade/ui/icons";
 import type React from "react";
 import { DocumentDetailSkeleton, OutlineTreeSkeleton } from "../ViewSkeletons.tsx";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 type SplitArtifactActions = NonNullable<ArticleReaderProps["artifactActions"]>;
 type SplitOutlineEditorProps = React.ComponentProps<typeof ProseMirrorOutlineEditor>;
@@ -88,7 +89,7 @@ function resolveSplitOutlineSurface(props: SplitPaneBodyProps): SplitOutlineSurf
     };
   }
 
-  if (splitMode === "doc" && splitDocId && splitDocData?.kind === "outline" && !splitDocNodesPending) {
+  if (splitMode === "doc" && splitDocId && splitDocData?.kind === DOCUMENT_KINDS.byKey.Outline && !splitDocNodesPending) {
     return {
       documentId: splitDocData.id,
       nodes: splitDocNodes ?? [],
@@ -192,7 +193,7 @@ export function SplitPaneBody(props: SplitPaneBodyProps): React.ReactElement {
   if (props.splitDocId) {
     if (props.splitDocPending) return <DocumentDetailSkeleton compact />;
     if (!props.splitDocData) return <></>;
-    if (props.splitDocData.kind === "outline") {
+    if (props.splitDocData.kind === DOCUMENT_KINDS.byKey.Outline) {
       return (
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between border-b pb-2">

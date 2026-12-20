@@ -4,6 +4,7 @@ import type {
   Space,
   SpaceId,
 } from "@inkade/core";
+import { ADE_THREAD_STATUSES, TOKEN_PERMISSIONS } from "@inkade/core";
 
 export {
   buildThreadDiffViewModel,
@@ -100,21 +101,21 @@ export function resolveThreadTargetLabel(
 
 export function resolveThreadStatusLabelKey(status: AdeThreadStatus): ThreadStatusLabelKey {
   switch (status) {
-    case "queued":
+    case ADE_THREAD_STATUSES.byKey.Queued:
       return "common.statusQueued";
-    case "running":
+    case ADE_THREAD_STATUSES.byKey.Running:
       return "common.statusRunning";
-    case "waiting_input":
+    case ADE_THREAD_STATUSES.byKey.WaitingInput:
       return "common.statusWaitingInput";
-    case "completed":
+    case ADE_THREAD_STATUSES.byKey.Completed:
       return "common.statusCompleted";
-    case "failed":
+    case ADE_THREAD_STATUSES.byKey.Failed:
       return "common.statusFailed";
-    case "archived":
+    case ADE_THREAD_STATUSES.byKey.Archived:
       return "common.statusArchived";
-    case "canceled":
+    case ADE_THREAD_STATUSES.byKey.Canceled:
       return "editor.adeStatusCanceled";
-    case "expired":
+    case ADE_THREAD_STATUSES.byKey.Expired:
       return "editor.adeStatusExpired";
   }
 }
@@ -141,12 +142,12 @@ export function hasPendingActionableApproval(
 
 /** Steering is available while a thread is queued, running, or waiting for human input. */
 export function isThreadSteerable(status: AdeThreadStatus): boolean {
-  return status === "queued" || status === "running" || status === "waiting_input";
+  return status === ADE_THREAD_STATUSES.byKey.Queued || status === ADE_THREAD_STATUSES.byKey.Running || status === ADE_THREAD_STATUSES.byKey.WaitingInput;
 }
 
 /** Failed threads expose a retry action that requeues the binding. */
 export function canRetryThreadBinding(binding: Pick<AdeThreadBinding, "status">): boolean {
-  return binding.status === "failed";
+  return binding.status === ADE_THREAD_STATUSES.byKey.Failed;
 }
 
 export type BindingEndActionKind = "stop" | "remove";
@@ -157,7 +158,7 @@ export type BindingEndActionKind = "stop" | "remove";
  */
 export function resolveBindingEndActionKind(status: AdeThreadStatus): BindingEndActionKind | null {
   if (isThreadSteerable(status)) return "stop";
-  if (status === "archived") return null;
+  if (status === ADE_THREAD_STATUSES.byKey.Archived) return null;
   return "remove";
 }
 
@@ -170,16 +171,16 @@ export function canArchiveThreadBinding(binding: Pick<AdeThreadBinding, "status"
 export function matchesThreadFilter(status: AdeThreadStatus, filter: ThreadFilterTab): boolean {
   switch (filter) {
     case "waiting":
-      return status === "waiting_input" || status === "queued";
+      return status === ADE_THREAD_STATUSES.byKey.WaitingInput || status === ADE_THREAD_STATUSES.byKey.Queued;
     case "running":
-      return status === "running";
+      return status === ADE_THREAD_STATUSES.byKey.Running;
     case "done":
       return (
-        status === "completed" ||
-        status === "failed" ||
-        status === "archived" ||
-        status === "canceled" ||
-        status === "expired"
+        status === ADE_THREAD_STATUSES.byKey.Completed ||
+        status === ADE_THREAD_STATUSES.byKey.Failed ||
+        status === ADE_THREAD_STATUSES.byKey.Archived ||
+        status === ADE_THREAD_STATUSES.byKey.Canceled ||
+        status === ADE_THREAD_STATUSES.byKey.Expired
       );
     case "all":
       return true;
@@ -244,21 +245,21 @@ export function findThreadBindingByDeepLink(
 
 /** Classifies a thread binding into its Linear-style avatar status micro-badge state. */
 export function resolveThreadStatusBadgeKind(binding: AdeThreadBinding): ThreadStatusBadgeKind {
-  if (hasPendingActionableApproval(binding) || binding.status === "waiting_input") {
+  if (hasPendingActionableApproval(binding) || binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput) {
     return "waiting_approval";
   }
   switch (binding.status) {
-    case "running":
+    case ADE_THREAD_STATUSES.byKey.Running:
       return "running";
-    case "completed":
+    case ADE_THREAD_STATUSES.byKey.Completed:
       return "completed";
-    case "failed":
+    case ADE_THREAD_STATUSES.byKey.Failed:
       return "failed";
-    case "archived":
+    case ADE_THREAD_STATUSES.byKey.Archived:
       return "archived";
-    case "canceled":
+    case ADE_THREAD_STATUSES.byKey.Canceled:
       return "canceled";
-    case "expired":
+    case ADE_THREAD_STATUSES.byKey.Expired:
       return "expired";
     default:
       return "queued";
@@ -270,10 +271,10 @@ export function resolveThreadTitleHierarchy(binding: AdeThreadBinding): ThreadTi
   const isAttention =
     binding.unreadResult ||
     hasPendingActionableApproval(binding) ||
-    binding.status === "waiting_input" ||
-    binding.status === "running" ||
-    binding.status === "queued" ||
-    binding.status === "failed";
+    binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput ||
+    binding.status === ADE_THREAD_STATUSES.byKey.Running ||
+    binding.status === ADE_THREAD_STATUSES.byKey.Queued ||
+    binding.status === ADE_THREAD_STATUSES.byKey.Failed;
 
   return isAttention
     ? { emphasized: true, fontWeight: "600", tone: "foreground" }
@@ -289,10 +290,10 @@ export function resolveThreadScopePosture(
 ): ThreadScopePosture | null {
   const summary = binding.tokenScopeSummary;
   if (!summary) return null;
-  if (summary.readOnly || summary.permission === "read" || summary.permission === "append") {
+  if (summary.readOnly || summary.permission === TOKEN_PERMISSIONS.byKey.Read || summary.permission === TOKEN_PERMISSIONS.byKey.Append) {
     return "read_only";
   }
-  if (hasPendingActionableApproval(binding) || binding.status === "waiting_input") {
+  if (hasPendingActionableApproval(binding) || binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput) {
     return "approval_gated";
   }
   return "writable";

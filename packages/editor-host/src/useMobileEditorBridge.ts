@@ -51,6 +51,7 @@ import {
   useMobileEditorSelectionActions,
   type MobileEditorLatestSnapshot,
 } from "./useMobileEditorSelectionActions.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface MobileEditorBridgeController {
   readonly state: MobileCanvasDocumentState;
@@ -100,7 +101,7 @@ function useCanvasDocumentDerived(state: MobileCanvasDocumentState, liveMarkdown
   );
   const tocHeadings = useMemo(
     () =>
-      state.hasReceivedDocument && state.documentKind !== "outline"
+      state.hasReceivedDocument && state.documentKind !== DOCUMENT_KINDS.byKey.Outline
         ? extractTocHeadings(liveMarkdown || state.markdown, state.title)
         : [],
     [liveMarkdown, state.documentKind, state.hasReceivedDocument, state.markdown, state.title],

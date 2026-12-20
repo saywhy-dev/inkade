@@ -1,4 +1,5 @@
 import {
+  SANDBOX_ISOLATION_MODES,
   tryParseOrigin,
   type ArtifactHtmlValidationResult,
   type ParsedValidateDocumentArtifactInput,
@@ -69,11 +70,11 @@ export function resolveSandboxRuntimeConfig(
     sandboxOriginPattern: validated.sandboxOriginPattern,
     configuredSandboxOrigin,
     hasExplicitAppOrigin: Boolean(explicitApp),
-    sameSite: validated.mode === "same_site",
+    sameSite: validated.mode === SANDBOX_ISOLATION_MODES.byKey.SameSite,
     allowedNetworkOrigins,
     extraFrameAncestors,
     hostCookiePrefixEnabled:
-      validated.mode === "same_site" && validated.appOrigin.startsWith("https://"),
+      validated.mode === SANDBOX_ISOLATION_MODES.byKey.SameSite && validated.appOrigin.startsWith("https://"),
     validated,
   };
 }

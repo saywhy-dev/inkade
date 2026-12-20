@@ -1,6 +1,7 @@
 import {
   asProjectId,
   asSpaceId,
+  WORKFLOW_SCOPE_TYPES,
   WORKFLOW_STATE_CATEGORIES,
   type ProjectRecord,
   type Space,
@@ -99,7 +100,7 @@ function WorkflowStateScopeFields({
               onValueChange={(v) => {
                 if (!v) return;
                 const firstId =
-                  v === "space" ? firstSpaceId : v === "project" ? firstProjectId : "";
+                  v === WORKFLOW_SCOPE_TYPES.byKey.Space ? firstSpaceId : v === WORKFLOW_SCOPE_TYPES.byKey.Project ? firstProjectId : "";
                 onPatchDraft((p) => ({ ...p, scopeType: v, scopeId: firstId }));
               }}
               value={draft.scopeType}
@@ -117,7 +118,7 @@ function WorkflowStateScopeFields({
         ) : null}
       </div>
 
-      {!editing && draft.scopeType === "space" && spaces.length > 0 ? (
+      {!editing && draft.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && spaces.length > 0 ? (
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-foreground">
             {t("entities.space")}
@@ -133,7 +134,7 @@ function WorkflowStateScopeFields({
         </div>
       ) : null}
 
-      {!editing && draft.scopeType === "project" && projects.length > 0 ? (
+      {!editing && draft.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && projects.length > 0 ? (
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-foreground">
             {t("entities.project")}

@@ -531,6 +531,8 @@ describe("auditDomainLiterals (check-domain-literals.ts)", () => {
     const missingReport = auditDomainLiterals(missingUiRepo, ["packages/ui"]);
     expect(missingReport.staleRegistryEntries.map((e) => e.symbol)).toEqual([
       "UI_ERROR_CATEGORIES",
+      "SEMANTIC_HUES",
+      "UI_HOST_BADGE_TONES",
     ]);
 
     const narrowedDbRepo = createTempAuditRepo({
@@ -545,7 +547,7 @@ describe("auditDomainLiterals (check-domain-literals.ts)", () => {
 
     const realUiReport = auditDomainLiterals(REPO_ROOT, ["packages/ui"]);
     expect(realUiReport.staleRegistryEntries).toEqual([]);
-    expect(realUiReport.matchedRegistryCount).toBe(1);
+    expect(realUiReport.matchedRegistryCount).toBe(3);
   });
 
   test("detects missingExhaustiveSwitches, records ambiguous membership samples, and exempts SQL schema files", () => {

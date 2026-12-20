@@ -1,4 +1,4 @@
-import { normalizeBaseUrl, type WorkspaceId } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl, type WorkspaceId } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
@@ -40,7 +40,7 @@ export interface ReadPendingDeepLinkOptions {
 export function formatPendingDeepLinkScopeKey(args: PendingDeepLinkScopeArgs): string {
   const baseUrl = normalizeBaseUrl(args.baseUrl);
   const principalKey =
-    args.whoami.principalKind === "user"
+    args.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? `user:${args.whoami.userId ?? ""}`
       : `token:${args.whoami.tokenId ?? ""}`;
   const workspaceId = args.activeWorkspaceId ?? args.whoami.workspaceId;

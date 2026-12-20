@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   batchUpdateTasksInputSchema,
   InkadeError,
   rescheduleTaskInputSchema,
@@ -74,7 +75,7 @@ export async function batchUpdateTasksOp(
 
   const pushdown = buildEntityScopePushdown(principal, allSpaces, "task");
   const beforeById = new Map(authorizedTasks.map((t) => [t.id, t]));
-  const reporterId = principal.kind === "user" ? principal.userId : null;
+  const reporterId = principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : null;
   const { updatedTasks: updated, spawnedTasks } = await deps.kernel.withTx(async () => {
     const rows = await deps.kernel.work.batchUpdateTasks(
       principal.workspaceId,

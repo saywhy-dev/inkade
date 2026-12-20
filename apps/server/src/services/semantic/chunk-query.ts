@@ -1,6 +1,7 @@
 import {
   buildEmbeddingModelKey,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+  SEMANTIC_SEARCH_MODES,
   type EntityRef,
   type WorkspaceId,
 } from "@inkade/core";
@@ -97,7 +98,7 @@ export async function executeSqlPushdownChunkSearch(params: {
 
   const authorizedEntityKeySet = new Set(authorizedEntityKeys);
   const ftsEntries =
-    input.mode === "keyword" || input.mode === "hybrid"
+    input.mode === SEMANTIC_SEARCH_MODES.byKey.Keyword || input.mode === SEMANTIC_SEARCH_MODES.byKey.Hybrid
       ? await collectFtsChunkHits({
           kernel,
           principal,
@@ -107,7 +108,7 @@ export async function executeSqlPushdownChunkSearch(params: {
         })
       : [];
 
-  if (input.mode === "keyword") {
+  if (input.mode === SEMANTIC_SEARCH_MODES.byKey.Keyword) {
     return searchKeywordWithFallback({
       oramaIndex,
       principal,

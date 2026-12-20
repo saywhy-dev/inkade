@@ -1,4 +1,5 @@
 import type { DocumentKind, MobileCanvasMode } from "@inkade/core";
+import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
 
 const TAP_TO_EDIT_MAX_DISPLACEMENT_PX = 8;
 const TAP_TO_EDIT_MAX_DURATION_MS = 350;
@@ -28,7 +29,7 @@ export const TAP_TO_EDIT_EXCLUDED_SELECTOR = [
 ].join(", ");
 
 export function isTapToEditDocumentKind(documentKind: DocumentKind): boolean {
-  return documentKind === "article" || documentKind === "outline";
+  return documentKind === DOCUMENT_KINDS.byKey.Article || documentKind === DOCUMENT_KINDS.byKey.Outline;
 }
 
 function resolveTargetElement(target: EventTarget | null): Element | null {
@@ -73,7 +74,7 @@ export interface SmartTapToEditGestureInput {
 }
 
 export function isSmartTapToEditGesture(input: SmartTapToEditGestureInput): boolean {
-  if (input.mode !== "read") return false;
+  if (input.mode !== MOBILE_CANVAS_MODES.byKey.Read) return false;
   if (!isTapToEditDocumentKind(input.documentKind)) return false;
   if (
     !Number.isFinite(input.displacementPx) ||

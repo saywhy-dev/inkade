@@ -29,6 +29,7 @@ import {
   useDerivedTableSchema,
   useTableVirtualWindow,
 } from "./useTableViewPersistence.ts";
+import { SORT_DIRECTIONS } from "@inkade/core";
 
 const pinnedAwareSortedRowModel = createPinnedAwareSortedRowModel();
 
@@ -67,8 +68,8 @@ function toggleTableColumnVisibility(
 function useTableInteractionState(state: LibraryWorkspaceState) {
   const [sorting, setSorting] = useState<SortingState>(() =>
     state.tableSortRules
-      ? state.tableSortRules.map((r) => ({ id: r.field, desc: r.dir === "desc" }))
-      : [{ id: state.sortBy, desc: state.sortDir === "desc" }],
+      ? state.tableSortRules.map((r) => ({ id: r.field, desc: r.dir === SORT_DIRECTIONS.byKey.Desc }))
+      : [{ id: state.sortBy, desc: state.sortDir === SORT_DIRECTIONS.byKey.Desc }],
   );
   const [grouping, setGrouping] = useState<GroupingState>([]);
   const [expanded, setExpanded] = useState<ExpandedState>(true);

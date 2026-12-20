@@ -1,5 +1,9 @@
 import type { WebMirrorExportMode } from "../../pages/settings/backup/desktop-mirror-adapter.ts";
-import type { MirrorSchedulerSupport, MirrorSchedulerSummary } from "./mirror-scheduler-runtime.ts";
+import {
+  MIRROR_SCHEDULER_SUPPORTS,
+  type MirrorSchedulerSupport,
+  type MirrorSchedulerSummary,
+} from "./mirror-scheduler-runtime.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, InlineCallout } from "@inkade/ui";
 import { AlertCircleIcon, ClockIcon, FileTextIcon } from "@inkade/ui/icons";
@@ -23,7 +27,7 @@ interface MirrorStatusLineProps {
 
 export function MirrorStatusLine(props: MirrorStatusLineProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const isDesktop = props.support === "desktop";
+  const isDesktop = props.support === MIRROR_SCHEDULER_SUPPORTS.byKey.Desktop;
   const summary = props.lastSummary;
   const lastExport = props.lastExport;
   const lastRunLabel = isDesktop
@@ -111,7 +115,7 @@ export function MirrorHonestyNotice(props: {
   readonly errorMessage: string | null;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const isDesktop = props.support === "desktop";
+  const isDesktop = props.support === MIRROR_SCHEDULER_SUPPORTS.byKey.Desktop;
   return (
     <>
       {!isDesktop ? (

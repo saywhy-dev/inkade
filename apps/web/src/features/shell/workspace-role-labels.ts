@@ -1,18 +1,19 @@
 import type { WorkspaceRole } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { withBasePath } from "../../lib/base-path.ts";
+import { WORKSPACE_ROLES } from "@inkade/core";
 
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
 export function getWorkspaceRoleLabel(role: WorkspaceRole, t: TranslateFn): string {
   switch (role) {
-    case "owner":
+    case WORKSPACE_ROLES.byKey.Owner:
       return t("common.roleOwner");
-    case "admin":
+    case WORKSPACE_ROLES.byKey.Admin:
       return t("common.roleAdmin");
-    case "editor":
+    case WORKSPACE_ROLES.byKey.Editor:
       return t("common.roleEditor");
-    case "viewer":
+    case WORKSPACE_ROLES.byKey.Viewer:
       return t("common.roleViewer");
   }
 }

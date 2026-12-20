@@ -25,6 +25,7 @@ import {
   toggleFilterRuleOperator,
   toggleFilterRuleValue,
 } from "./unified-filter-logic.ts";
+import { FILTER_RULE_OPERATORS } from "@inkade/core";
 
 export {
   type ActiveFilterRule,
@@ -123,7 +124,7 @@ function FilterOperatorRow({
   const positiveOperator: FilterRuleOperator =
     allowMulti && selectedCount > 1 ? "is_any_of" : "is";
   const positiveLabel =
-    positiveOperator === "is_any_of"
+    positiveOperator === FILTER_RULE_OPERATORS.byKey.IsAnyOf
       ? t("common.filterOperatorIsAnyOf")
       : t("common.filterOperatorIs");
 
@@ -261,7 +262,7 @@ function FilterBuilderPopoverContent({
   );
   const isExcluded = activeDim
     ? activeRule
-      ? activeRule.operator === "is_not"
+      ? activeRule.operator === FILTER_RULE_OPERATORS.byKey.IsNot
       : Boolean(pendingExcludedByDim[activeDim.id])
     : false;
 

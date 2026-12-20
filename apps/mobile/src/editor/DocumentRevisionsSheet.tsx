@@ -1,6 +1,8 @@
 import {
+  ACTOR_TYPES,
   buildInlineReviewModel,
   computeRevisionDiff,
+  DOCUMENT_KINDS,
   reconstructMarkdownFromSuggestions,
   type ActorType,
   type AuditBatchId,
@@ -59,8 +61,8 @@ function formatRevisionTimestamp(iso: string, locale: string): string {
 function resolveActorLabelKey(
   actorType: ActorType,
 ): "common.actorHuman" | "common.actorAgent" | "common.actorSystem" {
-  if (actorType === "agent") return "common.actorAgent";
-  if (actorType === "system") return "common.actorSystem";
+  if (actorType === ACTOR_TYPES.byKey.Agent) return "common.actorAgent";
+  if (actorType === ACTOR_TYPES.byKey.System) return "common.actorSystem";
   return "common.actorHuman";
 }
 
@@ -149,7 +151,7 @@ function RevisionHistoryItem({
             oldText={rev.contentMarkdown}
             newText={document.contentMarkdown}
             title={t("mobile.doc.revisionDiffTitle", { version: rev.version })}
-            isOutline={document.kind === "outline"}
+            isOutline={document.kind === DOCUMENT_KINDS.byKey.Outline}
             isRestoring={isRestoring}
             isApplyingHunks={isApplyingHunks}
             canApplyHunks={canApplyHunks}
@@ -248,7 +250,7 @@ export function DocumentRevisionsSheet({
 
   const inlineReviewModel = useMemo(() => {
     if (
-      document.kind === "outline" ||
+      document.kind === DOCUMENT_KINDS.byKey.Outline ||
       !activeSelectedRevision ||
       activeSelectedRevision.version === document.version
     ) {
@@ -312,7 +314,7 @@ export function DocumentRevisionsSheet({
 
   const handleApplyHunks = useCallback((): void => {
     if (
-      document.kind === "outline" ||
+      document.kind === DOCUMENT_KINDS.byKey.Outline ||
       !activeSelectedRevision ||
       !inlineReviewModel ||
       !isOnline ||

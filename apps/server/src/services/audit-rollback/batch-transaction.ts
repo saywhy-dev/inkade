@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   type AuditLogId,
   type BatchRollbackItemResult,
   type BatchRollbackResult,
@@ -168,7 +169,7 @@ async function rollbackOneBatchEntity(
       reversedRevisionIds: [],
     });
     rollbackAuditId = rollbackAuditLog.id;
-    if (applied.target.entityType === "entity_property_schema" && applied.spaceId) {
+    if (applied.target.entityType === CORE_ENTITY_TYPES.byKey.EntityPropertySchema && applied.spaceId) {
       restoredSchemaSpaceIds.push(applied.spaceId);
     }
     events.push(...applied.events);

@@ -3,7 +3,9 @@ import {
   asTaskId,
   cleanDisplaySnippet,
   containsCjk,
+  CORE_ENTITY_TYPES,
   evaluateScopeAccess,
+  INKADE_ERROR_CODES,
   InkadeError,
   matchesEntityTypePattern,
   resolveAllowedSpaceIds,
@@ -162,7 +164,7 @@ async function collectContextPackEvidence(
         citations.push({
           entityType: item.target.entityType,
           entityId: item.target.entityId,
-          ...(item.target.entityType === "document"
+          ...(item.target.entityType === CORE_ENTITY_TYPES.byKey.Document
             ? { docId: asDocumentId(item.target.entityId) }
             : {}),
           title: item.title,
@@ -172,7 +174,7 @@ async function collectContextPackEvidence(
         });
       }
     } catch (err) {
-      if (err instanceof InkadeError && err.code === "FORBIDDEN") {
+      if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.Forbidden) {
         continue;
       }
       throw err;
@@ -260,7 +262,7 @@ async function collectHybridSearchEvidence(
       continue;
     }
     const entityType = hit.entityType;
-    const docId = hit.documentId ?? (entityType === "document" ? asDocumentId(hit.entityId) : undefined);
+    const docId = hit.documentId ?? (entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(hit.entityId) : undefined);
     citations.push({
       entityType,
       entityId: hit.entityId,
@@ -348,7 +350,7 @@ export async function gatherBriefingEvidence(
     inScopeCitations.push({ ...citation, index: inScopeCitations.length + 1 });
   }
   const visibleTaskIds = new Set(
-    inScopeCitations.filter((c) => c.entityType === "task" && c.entityId).map((c) => asTaskId(c.entityId!)),
+    inScopeCitations.filter((c) => c.entityType === CORE_ENTITY_TYPES.byKey.Task && c.entityId).map((c) => asTaskId(c.entityId!)),
   );
   const openTasks = collectedOpenTasks.filter((task) => visibleTaskIds.has(task.taskId));
   const allowedDocumentIds = new Set<DocumentId>(

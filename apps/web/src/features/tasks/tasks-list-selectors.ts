@@ -4,6 +4,8 @@ import {
   groupProjectionTasksByBucket,
   isTaskCompleted,
   tagMatchesHierarchyFilter,
+  TASK_BUCKETS,
+  WORKFLOW_STATE_CATEGORIES,
   type AdeThreadBinding,
   type ProjectId,
   type ProjectRecord,
@@ -35,8 +37,8 @@ function isTaskOverdueRecord(
   if (task.trashedAt !== null) return false;
   if (
     isTaskCompleted(task) ||
-    workflowState?.category === "completed" ||
-    workflowState?.category === "canceled"
+    workflowState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed ||
+    workflowState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled
   ) {
     return false;
   }
@@ -49,7 +51,7 @@ function isTaskOverdueRecord(
         dueDate: task.dueDate,
       },
       todayStr,
-    ) === "overdue"
+    ) === TASK_BUCKETS.byKey.Overdue
   );
 }
 
@@ -59,8 +61,8 @@ function isTaskDoneRecord(
 ): boolean {
   return (
     isTaskCompleted(task) ||
-    workflowState?.category === "completed" ||
-    workflowState?.category === "canceled"
+    workflowState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed ||
+    workflowState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled
   );
 }
 

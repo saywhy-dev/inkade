@@ -11,6 +11,7 @@ import {
   type OutlineMatchEntry,
 } from "./mobile-editor-find-dom.ts";
 import { postMobileCanvasMessage } from "./bridge-contract.ts";
+import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
 
 export interface MobileFindMatchReport {
   readonly current: number;
@@ -101,7 +102,7 @@ export function createMobileFindController(
       clearAllVisuals(target);
       if (!rawQuery) return emitReport(EMPTY_REPORT);
 
-      if (target.documentKind === "outline") {
+      if (target.documentKind === DOCUMENT_KINDS.byKey.Outline) {
         outlineMatches = collectOutlineMatchEntries(target.canvasRoot, rawQuery);
         if (outlineMatches.length === 0) return emitReport(EMPTY_REPORT);
         activeIndex = 0;
@@ -109,7 +110,7 @@ export function createMobileFindController(
         return emitReport(toMatchReport(0, outlineMatches.length));
       }
 
-      if (target.mode === "edit" && target.articleHandle?.setFindQuery) {
+      if (target.mode === MOBILE_CANVAS_MODES.byKey.Edit && target.articleHandle?.setFindQuery) {
         return emitReport(target.articleHandle.setFindQuery(rawQuery));
       }
 
@@ -123,7 +124,7 @@ export function createMobileFindController(
       if (!activeQuery) return emitReport(EMPTY_REPORT);
       const delta = direction === "next" ? 1 : -1;
 
-      if (target.documentKind === "outline") {
+      if (target.documentKind === DOCUMENT_KINDS.byKey.Outline) {
         if (outlineMatches.length === 0) return emitReport(EMPTY_REPORT);
         const nextIdx = normalizeWrappedIndex((activeIndex < 0 ? 0 : activeIndex) + delta, outlineMatches.length);
         activeIndex = nextIdx;
@@ -131,7 +132,7 @@ export function createMobileFindController(
         return emitReport(toMatchReport(nextIdx, outlineMatches.length));
       }
 
-      if (target.mode === "edit" && target.articleHandle?.stepFindMatch) {
+      if (target.mode === MOBILE_CANVAS_MODES.byKey.Edit && target.articleHandle?.stepFindMatch) {
         return emitReport(target.articleHandle.stepFindMatch(direction));
       }
 

@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   stripLeadingDuplicateTitle,
   type CreateDocumentInput,
   type DocumentId,
@@ -198,7 +199,7 @@ function useLocalDraftRouteAndUnloadEffects(args: {
       if (documentIdProp || materializedDocRef.current || keepaliveFiredRef.current) return;
       const cur = localDraftRef.current;
       const liveTitle = draftTitleRef.current ?? cur.title;
-      const liveBody = cur.kind === "article" ? (editorRef.current?.flushMarkdown() ?? latestDraftRef.current) : outlineDraftMarkdownRef.current;
+      const liveBody = cur.kind === DOCUMENT_KINDS.byKey.Article ? (editorRef.current?.flushMarkdown() ?? latestDraftRef.current) : outlineDraftMarkdownRef.current;
       if (!hasNonEmptyNewDocDraftContent({ title: liveTitle, contentMarkdown: liveBody, tags: cur.tags, properties: cur.properties })) return;
       persistCurrentDraftSnapshot({ title: liveTitle, contentMarkdown: liveBody });
       if (!isSyncOfflineNow(null)) {
@@ -273,7 +274,7 @@ function useLocalDraftChangeHandlers(args: {
   const handleKeepaliveCreateDraft = useCallback((title: string) => {
     if (documentIdProp || materializedDocRef.current || keepaliveFiredRef.current) return;
     const cur = localDraftRef.current;
-    const liveBody = cur.kind === "article" ? latestDraftRef.current : outlineDraftMarkdownRef.current;
+    const liveBody = cur.kind === DOCUMENT_KINDS.byKey.Article ? latestDraftRef.current : outlineDraftMarkdownRef.current;
     if (!hasNonEmptyNewDocDraftContent({ title, contentMarkdown: liveBody, tags: cur.tags, properties: cur.properties })) return;
     keepaliveFiredRef.current = true;
     dispatchKeepaliveCreateDraft({ client, workspaceScope, activeDraftKey, currentWorkspaceId, draft: cur, title, contentMarkdown: liveBody });
@@ -318,7 +319,7 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
       persistDraftSnapshotToStorage({
         workspaceScope, activeDraftKey, draft: cur, kind,
         title: overrides?.title ?? draftTitleRef.current ?? cur.title,
-        contentMarkdown: overrides?.contentMarkdown ?? (kind === "outline" ? outlineDraftMarkdownRef.current : latestDraftRef.current),
+        contentMarkdown: overrides?.contentMarkdown ?? (kind === DOCUMENT_KINDS.byKey.Outline ? outlineDraftMarkdownRef.current : latestDraftRef.current),
       });
     },
     [activeDraftKey, isDraftRoute, latestDraftRef, workspaceScope],
@@ -336,7 +337,7 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
       queryClient.setQueryData(inkadeQueryKeys.document(created.id), created);
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      const liveMd = currentLiveMarkdown ?? (created.kind === "article" ? (editorRef.current?.flushMarkdown() ?? latestDraftRef.current) : "");
+      const liveMd = currentLiveMarkdown ?? (created.kind === DOCUMENT_KINDS.byKey.Article ? (editorRef.current?.flushMarkdown() ?? latestDraftRef.current) : "");
       promoteAndSyncCreatedDraft({
         created, liveMd, client, queryClient, workspaceScope, activeDraftKey, t,
         materializedDocRef, latestDraftRef, onSaveSuccessRef, setIsDirty, setAutosaveStatus, skipRemoteUpdate,
@@ -365,8 +366,8 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
         spaceId: resolveDefaultWritableSpaceId(spacesRef.current, principalSpaceIds, cur.spaceId),
         kind: targetKind, title: targetTitle, contentMarkdown: targetMarkdown, tags: cur.tags, properties: cur.properties,
       });
-      const persistedContent = targetKind === "outline" ? outlineDraftMarkdownRef.current : targetMarkdown;
-      const createInput = targetKind === "outline" ? { ...rawInput, contentMarkdown: outlineDraftMarkdownRef.current } : rawInput;
+      const persistedContent = targetKind === DOCUMENT_KINDS.byKey.Outline ? outlineDraftMarkdownRef.current : targetMarkdown;
+      const createInput = targetKind === DOCUMENT_KINDS.byKey.Outline ? { ...rawInput, contentMarkdown: outlineDraftMarkdownRef.current } : rawInput;
       const runPromise = runDraftMaterialization({
         syncCtx, localFirstCreateDoc, client, workspaceScope, activeDraftKey, currentWorkspaceId, createInput, t,
         persistSnapshot: () => persistCurrentDraftSnapshot({ kind: targetKind, title: targetTitle, contentMarkdown: persistedContent }),

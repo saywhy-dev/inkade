@@ -1,7 +1,9 @@
 import {
+  ADE_THREAD_STATUSES,
   extractExcerpt,
   formatPropertyScalar,
   stripLeadingDuplicateExcerptTitle,
+  TASK_PRIORITIES,
   trimReadableExcerpt,
   type AdeThreadBinding,
   type AdeThreadStatus,
@@ -135,7 +137,7 @@ export function formatDocumentPriorityLabel(
     return "—";
   }
   const priority = extractDocPriority(doc);
-  if (priority === "none") return "—";
+  if (priority === TASK_PRIORITIES.byKey.None) return "—";
   return t(getTaskPriorityLabelKey(priority, true));
 }
 export interface AdeSummary {
@@ -152,7 +154,7 @@ export function summarizeDocAde(
   let waitingCount = 0;
   let primaryStatus: AdeThreadStatus = bindings[0]!.status;
   for (const binding of bindings) {
-    if (binding.status === "waiting_input") waitingCount += 1;
+    if (binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput) waitingCount += 1;
     if (ADE_STATUS_META[binding.status].priority < ADE_STATUS_META[primaryStatus].priority) {
       primaryStatus = binding.status;
     }

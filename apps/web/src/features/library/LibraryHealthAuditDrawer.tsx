@@ -1,4 +1,5 @@
 import {
+  WORKSPACE_HEALTH_ACTIONS,
   WORKSPACE_HEALTH_ISSUE_KINDS,
   type DocumentId,
   type SpaceId,
@@ -85,7 +86,7 @@ function HealthAuditFindingCard({
           type="button"
           variant="outline"
         >
-          {finding.suggestedAction === "archive_stale" ? (
+          {finding.suggestedAction === WORKSPACE_HEALTH_ACTIONS.byKey.ArchiveStale ? (
             <ArchiveIcon className="size-3" />
           ) : (
             <SparklesIcon className="size-3" />

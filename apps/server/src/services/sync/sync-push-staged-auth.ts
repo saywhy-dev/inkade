@@ -5,6 +5,9 @@ import {
   ID_PREFIXES,
   InkadeError,
   isInkadeError,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
+  TOKEN_PERMISSIONS,
   trashGenerationSchema,
   type ContentTrustTier,
   type InkadeErrorCode,
@@ -318,7 +321,7 @@ export async function preflightStagedDocumentOp(
   groupContext?: SyncGroupPrepareContext,
 ): Promise<DocumentPreflightResult> {
   try {
-    if (op.op === "prose.patch") {
+    if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
       return await preflightProsePatch(kernel, principal, op, groupContext);
     }
     return await preflightDocumentUpsert(kernel, principal, op, groupContext);
@@ -524,14 +527,14 @@ export async function recordPendingDocumentLifecycleState(
     if (!target || target.kind !== "present") {
       groupContext.pendingDocumentTargets.set(
         op.entityId,
-        op.transition === "hard_delete" && !target && hasUnrestrictedEntityReadScope(principal)
+        op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete && !target && hasUnrestrictedEntityReadScope(principal)
           ? { kind: "deleted" }
           : { kind: "uncertain" },
       );
       return;
     }
     const spaces = await getAllWorkspaceSpaces(kernel, principal.workspaceId);
-    if (op.transition === "trash") {
+    if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash) {
       assertVisibleThenScope(
         principal,
         "soft_delete",
@@ -543,7 +546,7 @@ export async function recordPendingDocumentLifecycleState(
       removePendingDailyDoc(groupContext, op.entityId);
       return;
     }
-    if (op.transition === "restore") {
+    if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore) {
       assertVisibleThenScope(
         principal,
         "write",
@@ -555,8 +558,8 @@ export async function recordPendingDocumentLifecycleState(
       return;
     }
     if (
-      op.transition === "hard_delete" &&
-      principal.scope.permission === "admin" &&
+      op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete &&
+      principal.scope.permission === TOKEN_PERMISSIONS.byKey.Admin &&
       principal.scope.denyHardDelete === false &&
       trashGenerationSchema.safeParse(op.transitionParams?.expectedTrashGeneration).success
     ) {

@@ -1,9 +1,11 @@
 import {
   buildCaptureSourceMeta,
+  DOCUMENT_KINDS,
   extractCaptureSourceMeta,
   InkadeError,
   resolveAllowedSpaceIds,
   resolveDocumentDisplayTitle,
+  TOKEN_PERMISSIONS,
   type DocumentId,
   type DocumentRecord,
   type EntityLinkRecord,
@@ -42,7 +44,7 @@ function assertTargetSpaceForHandoff(
   if (!space || !visible) {
     throw new InkadeError("NOT_FOUND", `Space "${targetSpaceId}" not found`);
   }
-  if (principal.scope.permission !== "write" && principal.scope.permission !== "admin") {
+  if (principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Write && principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin) {
     throw new InkadeError(
       "FORBIDDEN",
       `token permission "${principal.scope.permission}" cannot perform "write"`,
@@ -245,7 +247,7 @@ async function handoffConvertToArticle(params: {
   const { deps, principal, sourceDoc, input, allSpaces, project, ctx } = params;
   const targetSpaceId = input.targetSpaceId ?? sourceDoc.spaceId;
   let articleBody = sourceDoc.contentMarkdown;
-  if (sourceDoc.kind === "outline" && articleBody.trim().length === 0) {
+  if (sourceDoc.kind === DOCUMENT_KINDS.byKey.Outline && articleBody.trim().length === 0) {
     const outlineNodes = await deps.kernel.proseTree.listOutlineNodes(sourceDoc.id);
     articleBody = buildOutlineMarkdownFromNodes(outlineNodes);
   }
@@ -352,7 +354,7 @@ async function handoffAppendToOutline(params: {
     "append",
     { allSpaces, excludeSystemInternal: true },
   );
-  if (targetOutline.kind !== "outline") {
+  if (targetOutline.kind !== DOCUMENT_KINDS.byKey.Outline) {
     throw new InkadeError(
       "VALIDATION_ERROR",
       `Target document "${targetOutlineId}" must have kind "outline"`,

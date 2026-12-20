@@ -1,24 +1,29 @@
 import {
   assertGovernanceAllowed,
+  AUDIT_PRINCIPAL_KINDS,
   computeBoundCursorScopeHash,
   computeDocumentListFingerprint,
   encodeBoundCursor,
   evaluateScopeAccess,
-  type BoundCursorSortEntry,
+  INKADE_ERROR_CODES,
   InkadeError,
   isInkadeError,
   isSystemInternalDocument,
   isTrustTierScopedEntityType,
   matchesEntityTypePattern,
   resolveAllowedSpaceIds,
+  SCOPE_ACTIONS,
+  TOKEN_PERMISSIONS,
   WORKSPACE_ROLE_RANK,
+  WORKSPACE_ROLES,
+  type BoundCursorSortEntry,
+  type ContentTrustTier,
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
   type DocumentSummary,
-  type ContentTrustTier,
-  type OpenEntityType,
   type EntityTypePattern,
+  type OpenEntityType,
   type OutlineNodeId,
   type ProjectId,
   type ProjectRecord,
@@ -96,7 +101,7 @@ export interface LoadAuthorizedProjectResult<A extends ScopeAction = ScopeAction
 }
 
 export function isWorkspaceOwnerPrincipal(principal: Principal): boolean {
-  return principal.kind === "user" && principal.workspaceRole === "owner";
+  return principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User && principal.workspaceRole === WORKSPACE_ROLES.byKey.Owner;
 }
 
 /**
@@ -121,12 +126,12 @@ export async function getAllWorkspaceSpaces(
 }
 
 export function resolvePrincipalActorKey(principal: Principal): string {
-  return principal.kind === "user" ? `user:${principal.userId}` : `token:${principal.tokenId}`;
+  return principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? `user:${principal.userId}` : `token:${principal.tokenId}`;
 }
 
 export function isUnrestrictedAdmin(principal: Principal): boolean {
   return (
-    principal.scope.permission === "admin" &&
+    principal.scope.permission === TOKEN_PERMISSIONS.byKey.Admin &&
     principal.scope.spaceIds === "*" &&
     // `tagAllowlist: []` and `allowedEntityTypes: []` are deny-all scopes, never unrestricted.
     principal.scope.tagAllowlist === undefined &&
@@ -168,7 +173,7 @@ export function assertNonEmptyWritePrincipal(
   principal: Principal,
   actionDescription: string,
 ): void {
-  if (principal.scope.permission === "read") {
+  if (principal.scope.permission === TOKEN_PERMISSIONS.byKey.Read) {
     throw new InkadeError("FORBIDDEN", `token permission "read" cannot ${actionDescription}`);
   }
   if (hasEmptyWriteScope(principal)) {
@@ -288,7 +293,7 @@ export function hasScopeAccess(
 export function rethrowAsResourceNotFound(err: unknown, message: string): never {
   if (
     isInkadeError(err) &&
-    (err.code === "NOT_FOUND" || err.details?.hiddenResource === true)
+    (err.code === INKADE_ERROR_CODES.byKey.NotFound || err.details?.hiddenResource === true)
   ) {
     throw new InkadeError("NOT_FOUND", message);
   }
@@ -434,7 +439,7 @@ export function assertScope(
       });
     }
   }
-  if (action === "hard_delete" && scope.denyHardDelete !== false) {
+  if (action === SCOPE_ACTIONS.byKey.HardDelete && scope.denyHardDelete !== false) {
     throw new InkadeError(
       "HARD_DELETE_BLOCKED",
       "hard_delete is blocked by token policy (denyHardDelete)",
@@ -459,7 +464,7 @@ export function assertAdminPrincipal(
 export function assertPrincipalGovernanceAllowed(principal: Principal, action: string): void {
   assertGovernanceAllowed(principal.kind, principal.scope, action);
   if (
-    principal.kind === "user" &&
+    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User &&
     (principal.scope.allowGovernanceMutation === false ||
       WORKSPACE_ROLE_RANK[principal.workspaceRole] < WORKSPACE_ROLE_RANK.admin)
   ) {

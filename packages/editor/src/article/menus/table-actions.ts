@@ -9,6 +9,7 @@ import {
   hasHeaderRow,
   replaceTableRows,
 } from "./table-node-geometry.ts";
+import { SORT_DIRECTIONS } from "@inkade/core";
 
 const DEFAULT_ROW_HIGHLIGHT_TOKEN = "color-mix(in srgb, var(--primary) 12%, transparent)";
 
@@ -161,7 +162,7 @@ export function sortTableByActiveColumn(editor: Editor, dir: "asc" | "desc"): bo
   }
 
   if (bodyRows.length < 2) return false;
-  const mult = dir === "asc" ? 1 : -1;
+  const mult = dir === SORT_DIRECTIONS.byKey.Asc ? 1 : -1;
   const sortedBody = [...bodyRows].sort((rowA, rowB) => {
     const textA = (colIndex < rowA.childCount ? rowA.child(colIndex).textContent : "").trim();
     const textB = (colIndex < rowB.childCount ? rowB.child(colIndex).textContent : "").trim();

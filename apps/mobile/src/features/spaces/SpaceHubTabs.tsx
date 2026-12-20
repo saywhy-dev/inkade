@@ -1,6 +1,10 @@
 import {
   asProjectId,
+  COMMENT_ANCHOR_KINDS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   formatRelativeTime,
+  PROJECT_STATUSES,
   resolveDocumentDisplayTitle,
   type DocumentKind,
   type DocumentSummary,
@@ -53,8 +57,8 @@ function resolveDocKindLabelKey(kind: DocumentKind):
   | "mobile.library.kindArticle"
   | "mobile.library.kindOutline"
   | "mobile.library.kindClip" {
-  if (kind === "outline") return "mobile.library.kindOutline";
-  if (kind === "clip") return "mobile.library.kindClip";
+  if (kind === DOCUMENT_KINDS.byKey.Outline) return "mobile.library.kindOutline";
+  if (kind === DOCUMENT_KINDS.byKey.Clip) return "mobile.library.kindClip";
   return "mobile.library.kindArticle";
 }
 
@@ -340,7 +344,7 @@ export function SpaceHubProjectsTab({
             ) : null}
             <MobileProgressBar
               value={ratio}
-              tone={project.status === "completed" ? "success" : "accent"}
+              tone={project.status === PROJECT_STATUSES.byKey.Completed ? "success" : "accent"}
               height={4}
             />
             <View style={styles.projectMetaRow}>
@@ -452,7 +456,7 @@ export function SpaceHubCollabTab({
                 router.push(buildMobileDocumentRoutePath(group.documentId));
                 return;
               }
-              if (group.entityType === "project") {
+              if (group.entityType === CORE_ENTITY_TYPES.byKey.Project) {
                 router.push(buildMobileProjectRoutePath(asProjectId(group.entityId)));
                 return;
               }
@@ -480,7 +484,7 @@ export function SpaceHubCollabTab({
           {group.comments.map((comment) => {
             const quote = comment.anchor?.quote?.trim();
             const primaryText =
-              comment.anchorKind === "text_quote" && quote ? quote : comment.bodyMarkdown;
+              comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && quote ? quote : comment.bodyMarkdown;
             return (
               <MobileRow
                 key={comment.id}
@@ -498,7 +502,7 @@ export function SpaceHubCollabTab({
                     );
                     return;
                   }
-                  if (group.entityType === "project") {
+                  if (group.entityType === CORE_ENTITY_TYPES.byKey.Project) {
                     router.push(buildMobileProjectRoutePath(asProjectId(group.entityId)));
                     return;
                   }

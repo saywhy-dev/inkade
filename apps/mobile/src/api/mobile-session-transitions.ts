@@ -1,4 +1,4 @@
-import { asWorkspaceId, normalizeBaseUrl, type WorkspaceId } from "@inkade/core";
+import { asWorkspaceId, AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl, type WorkspaceId } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import {
   SessionExitBlockedError,
@@ -64,10 +64,10 @@ function toBootstrapIdentity(
   if (useCachedWhoamiOnColdBoot) {
     const cached = loadCachedWhoami({ baseUrl: creds.baseUrl, authMode: creds.authMode });
     if (cached) {
-      const principalId = cached.principalKind === "user" ? cached.userId : cached.tokenId;
+      const principalId = cached.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User ? cached.userId : cached.tokenId;
       if (principalId) {
         const accountId =
-          cached.principalKind === "user" ? `user:${principalId}` : `token:${principalId}`;
+          cached.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User ? `user:${principalId}` : `token:${principalId}`;
         return {
           endpoint,
           accountId,

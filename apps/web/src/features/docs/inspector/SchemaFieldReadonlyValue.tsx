@@ -1,5 +1,6 @@
 import {
   formatPropertyScalar,
+  PROPERTY_FIELD_TYPES,
   type DocumentId,
   type DocumentSummary,
   type PropertyFieldDefinition,
@@ -23,7 +24,7 @@ export function SchemaFieldReadonlyValue({
 }: SchemaFieldReadonlyValueProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
-  if (field.type === "select") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Select) {
     const strVal = typeof value === "string" ? value : "";
     const activeOpt = field.options.find((o) => o.value === strVal);
     return activeOpt ? (
@@ -33,7 +34,7 @@ export function SchemaFieldReadonlyValue({
     );
   }
 
-  if (field.type === "multi_select") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.MultiSelect) {
     const selectedValues = Array.isArray(value) ? value.map(formatPropertyScalar) : [];
     if (selectedValues.length === 0) {
       return <span className="text-xs text-muted-foreground">{t("common.none")}</span>;
@@ -54,7 +55,7 @@ export function SchemaFieldReadonlyValue({
     );
   }
 
-  if (field.type === "checkbox") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Checkbox) {
     return (
       <span className="text-xs text-foreground">
         {Boolean(value) ? t("schema.checkboxEnabled") : t("schema.checkboxDisabled")}
@@ -62,7 +63,7 @@ export function SchemaFieldReadonlyValue({
     );
   }
 
-  if (field.type === "relation_doc") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.RelationDoc) {
     const relatedId = typeof value === "string" ? value : null;
     const relatedDoc = relatedId ? workspaceDocs.find((d) => d.id === relatedId) : null;
     if (!relatedDoc) {

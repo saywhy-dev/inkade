@@ -10,6 +10,7 @@ import {
   resolveThreadScopeSummary,
 } from "../../components/threads/threads-helpers.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { AGENT_APPROVAL_RISKS, CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface InboxBindingScopeShieldProps {
   readonly binding: AdeThreadBinding;
@@ -198,7 +199,7 @@ export function InboxApprovalControls({
         </Text>
       ) : null}
 
-      {approval?.risk === "high" && !decided ? (
+      {approval?.risk === AGENT_APPROVAL_RISKS.byKey.High && !decided ? (
         <Text
           maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
           style={[styles.warningText, { color: theme.colors.destructive }]}
@@ -297,7 +298,7 @@ export function InboxApprovalControls({
               if (diffModel) setDiffExpanded((previous) => !previous);
               else {
                 onOpenTarget?.(binding.target, {
-                  reviewDiff: binding.target.entityType === "document",
+                  reviewDiff: binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document,
                 });
               }
             }}

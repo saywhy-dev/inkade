@@ -9,6 +9,7 @@ import { buildSpaceHierarchy } from "../../features/shell/space-hierarchy.ts";
 import { useSpaceTreeInteraction } from "../../features/shell/space-tree/useSpaceTreeInteraction.ts";
 import type { SpaceContextMenuHandlers } from "../../features/shell/EntityContextMenus.tsx";
 import { SpaceTreeChildren } from "./space-tree/space-tree-row.tsx";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface SidebarSpaceTreeProps {
   readonly spaces: readonly Space[];
@@ -48,7 +49,7 @@ export function SidebarSpaceTree({
       onCloseDrawers();
       onOpenNewDoc({
         spaceId: space.id,
-        kind: space.defaultKind === "outline" ? "outline" : "article",
+        kind: space.defaultKind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article",
       });
     },
     onPublishGarden: (space) => {

@@ -1,4 +1,4 @@
-import { isSafeExternalDeepLink, type AgentPendingApproval } from "@inkade/core";
+import { AGENT_APPROVAL_RISKS, isSafeExternalDeepLink, type AgentPendingApproval } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, InlineCallout } from "@inkade/ui";
 import { ExternalLinkIcon, ShieldWarningIcon } from "@inkade/ui/icons";
@@ -15,7 +15,7 @@ export function ApprovalContextSection({
 }: ApprovalContextSectionProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const context = approval.context?.trim();
-  const highRisk = approval.risk === "high";
+  const highRisk = approval.risk === AGENT_APPROVAL_RISKS.byKey.High;
   const safeDeepLink = deepLink && isSafeExternalDeepLink(deepLink) ? deepLink : null;
 
   if (!context && !highRisk && !safeDeepLink) return null;

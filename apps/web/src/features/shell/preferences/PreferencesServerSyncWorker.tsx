@@ -1,4 +1,4 @@
-import { type UserPreferencesPatch } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, type UserPreferencesPatch } from "@inkade/core";
 import {
   useInkadeWhoami,
   useOptionalInkadeSdkContext,
@@ -32,7 +32,7 @@ export default function PreferencesServerSyncWorker({
     if (!whoami) return null;
     const baseUrl = sdkCtx?.client.getConnectionConfig().baseUrl ?? "";
     const actor =
-      whoami.principalKind === "user"
+      whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
         ? `user:${whoami.userId ?? whoami.tokenName}`
         : `token:${whoami.tokenId ?? whoami.tokenName}`;
     return `${baseUrl}|${whoami.workspaceId}|${actor}`;

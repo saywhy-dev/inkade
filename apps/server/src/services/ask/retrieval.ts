@@ -1,4 +1,8 @@
 import {
+  ASK_CONTEXT_MODES,
+  ASK_SYNTHESIS_DEPTHS,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
   countBpeTokens,
   evaluateScopeAccess,
   intersectEntityTypePatterns,
@@ -61,20 +65,20 @@ export async function resolveAskContextScopeOp(params: {
   const explicitTasks: TaskRecord[] = [];
   const explicitProjects: ProjectRecord[] = [];
   let entityTypeFilter = context?.entityType;
-  const spaceIdFilter = mode === "space" ? context?.spaceId : undefined;
+  const spaceIdFilter = mode === ASK_CONTEXT_MODES.byKey.Space ? context?.spaceId : undefined;
   let projectIdFilter = context?.projectId;
 
-  if (mode === "space" && context?.spaceId) {
+  if (mode === ASK_CONTEXT_MODES.byKey.Space && context?.spaceId) {
     assertScope(principal.scope, "read", { entityType: "space", spaceId: context.spaceId }, allSpaces);
     const space = allSpaces.find((s) => s.id === context.spaceId);
     if (space) scopeSources.push({ label: space.name, kind: "space" });
   }
-  if (mode === "project") {
+  if (mode === ASK_CONTEXT_MODES.byKey.Project) {
     const narrowed = await narrowScopeByProject(deps, principal, context?.projectId, scopeSources);
     projectIdFilter = narrowed.projectId;
     explicitProjects.push(narrowed.project);
   }
-  if (mode === "entities") {
+  if (mode === ASK_CONTEXT_MODES.byKey.Entities) {
     const narrowed = await narrowScopeByEntities(deps, principal, context, allSpaces, scopeSources);
     narrowedEntityIds = narrowed.narrowedEntityIds;
     explicitDocs.push(...narrowed.explicitDocs);
@@ -82,11 +86,11 @@ export async function resolveAskContextScopeOp(params: {
     explicitTasks.push(...narrowed.explicitTasks);
     explicitProjects.push(...narrowed.explicitProjects);
     entityTypeFilter = entityTypeFilter ?? narrowed.inferredEntityType;
-  } else if (mode === "savedView" && context?.savedViewId) {
+  } else if (mode === ASK_CONTEXT_MODES.byKey.SavedView && context?.savedViewId) {
     const narrowed = await narrowScopeBySavedView(deps, principal, context.savedViewId);
     narrowedEntityIds = narrowed.narrowedEntityIds;
     entityTypeFilter = entityTypeFilter ?? narrowed.inferredEntityType;
-  } else if (mode === "tag" && context?.tag) {
+  } else if (mode === ASK_CONTEXT_MODES.byKey.Tag && context?.tag) {
     const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
     narrowedEntityIds = await narrowScopeByTag(deps, principal, context, allSpaces, allowedSpaces, entityTypeFilter, scopeSources);
   }
@@ -172,7 +176,7 @@ function buildRecordEntryForProject(project: ProjectRecord, score: number): AskE
 
 function mapChunkHitToEntry(hit: SemanticSearchHit): AskEvidenceEntry {
   const excerpt = hit.snippet || truncateToTokenBudget(hit.contentText, 120);
-  if (hit.entityType === "task" || hit.entityType === "project") {
+  if (hit.entityType === CORE_ENTITY_TYPES.byKey.Task || hit.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     return {
       citation: {
         kind: "record",
@@ -238,7 +242,7 @@ async function appendTaskFallbackEntries(
 ): Promise<void> {
   if (
     entries.length >= limit ||
-    (validated.entityTypeFilter && validated.entityTypeFilter !== "task") ||
+    (validated.entityTypeFilter && validated.entityTypeFilter !== CORE_ENTITY_TYPES.byKey.Task) ||
     !matchesAnyEntityType("task", validated.principal.scope.allowedEntityTypes)
   ) {
     return;
@@ -303,8 +307,8 @@ async function appendExplicitDocEntries(
 function buildAskEvidencePrompt(question: string, entries: readonly AskEvidenceEntry[], depth: AskSynthesisDepth): string {
   const contextBlocks: string[] = [];
   let runningTokens = 0;
-  const maxContextTokens = depth === "detailed" ? 10_000 : 6000;
-  const perBlockCap = depth === "detailed" ? 1100 : 750;
+  const maxContextTokens = depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed ? 10_000 : 6000;
+  const perBlockCap = depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed ? 1100 : 750;
   for (const [i, entry] of entries.entries()) {
     const remaining = maxContextTokens - runningTokens;
     if (remaining <= 64) break;
@@ -320,7 +324,7 @@ function buildAskEvidencePrompt(question: string, entries: readonly AskEvidenceE
       .join(" | ");
     const rawSnippet = truncateToTokenBudget(entry.fullBody, Math.min(perBlockCap, remaining - 32));
     const isolatedBody =
-      trust === "owner_authored"
+      trust === CONTENT_TRUST_TIERS.byKey.OwnerAuthored
         ? rawSnippet
         : `${notice ? `${notice}\n` : ""}${wrapUntrustedDataBlock(`ask_untrusted_source_${citeNum}`, rawSnippet)}`;
     const block = `${meta}\n${isolatedBody}`;
@@ -340,7 +344,7 @@ export async function retrieveAskEvidenceOp(
   validated: ValidatedAskContext,
 ): Promise<{ readonly citations: readonly AskCitation[]; readonly evidencePrompt: string }> {
   const depth = validated.depth;
-  const limit = depth === "detailed" ? Math.min(20, Math.max(validated.input.limit, 12)) : validated.input.limit;
+  const limit = depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed ? Math.min(20, Math.max(validated.input.limit, 12)) : validated.input.limit;
   const candidates = await searchAskChunkCandidates(deps, validated, limit);
 
   const entries: AskEvidenceEntry[] = [];
@@ -358,7 +362,7 @@ export async function retrieveAskEvidenceOp(
     entries.push(buildRecordEntryForTask(task, 0.95));
   }
 
-  const maxPerEntity = depth === "detailed" ? 3 : 2;
+  const maxPerEntity = depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed ? 3 : 2;
   for (const hit of candidates) {
     if (entries.length >= limit) break;
     const key = `${hit.entityType}:${hit.entityId}`;

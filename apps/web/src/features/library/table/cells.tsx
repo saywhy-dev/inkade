@@ -1,5 +1,6 @@
 import {
   formatPropertyScalar,
+  PROPERTY_FIELD_TYPES,
   type DocumentSummary,
   type PropertyFieldDefinition,
 } from "@inkade/core";
@@ -37,7 +38,7 @@ function SchemaInlineTextInput({
             onCommit(undefined);
             return;
           }
-          if (field.type === "number") {
+          if (field.type === PROPERTY_FIELD_TYPES.byKey.Number) {
             const num = Number(trimmed);
             if (Number.isFinite(num)) onCommit(num);
             return;
@@ -55,7 +56,7 @@ function SchemaInlineTextInput({
           }
         }}
         size="sm"
-        type={field.type === "number" ? "number" : "text"}
+        type={field.type === PROPERTY_FIELD_TYPES.byKey.Number ? "number" : "text"}
         value={draft}
       />
     </div>
@@ -114,7 +115,7 @@ export function SchemaInlineCellEditor({
   const [draft, setDraft] = useState("");
   const raw = doc.properties?.[field.key];
 
-  if (field.type === "checkbox") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Checkbox) {
     const isUnset = raw === undefined || raw === null;
     return (
       <div
@@ -133,12 +134,12 @@ export function SchemaInlineCellEditor({
       </div>
     );
   }
-  if (field.type === "select") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Select) {
     return (
       <SchemaSelectCell field={field} onSaveValue={onSaveValue} raw={raw} readOnly={readOnly} />
     );
   }
-  if (field.type === "multi_select") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.MultiSelect) {
     return (
       <SchemaMultiSelectCell
         field={field}
@@ -148,7 +149,7 @@ export function SchemaInlineCellEditor({
       />
     );
   }
-  if (field.type === "date") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Date) {
     const dateValue = typeof raw === "string" ? raw : "";
     return (
       <div className="inline-flex items-center" onClick={(e) => e.stopPropagation()}>
@@ -165,7 +166,7 @@ export function SchemaInlineCellEditor({
       </div>
     );
   }
-  if (field.type === "url" && typeof raw === "string" && raw.trim() && !editing) {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Url && typeof raw === "string" && raw.trim() && !editing) {
     return (
       <SchemaUrlDisplay
         href={raw}

@@ -1,6 +1,9 @@
 import {
+  ADE_THREAD_STATUSES,
+  BRIEFING_RUN_STATUSES,
   deriveBindingAttention,
   detectBindingConflicts,
+  DOCUMENT_KINDS,
   getDocumentInboxSnoozedUntil,
   isDocumentInboxUnread,
   isInboxEligibleDocument,
@@ -60,10 +63,10 @@ export function collectBindingExceptions(
 
   for (const binding of bindings) {
     const isTerminalStatus =
-      binding.status === "failed" || binding.status === "completed" || binding.status === "archived";
+      binding.status === ADE_THREAD_STATUSES.byKey.Failed || binding.status === ADE_THREAD_STATUSES.byKey.Completed || binding.status === ADE_THREAD_STATUSES.byKey.Archived;
     if (
       binding.pendingApproval &&
-      ((binding.status === "waiting_input" && !binding.pendingApproval.decision) ||
+      ((binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput && !binding.pendingApproval.decision) ||
         (!isTerminalStatus && Boolean(ctx.recentApprovalIds?.has(binding.id))))
     ) {
       const bindingDocId = getBindingDocumentId(binding);
@@ -122,7 +125,7 @@ function collectTerminalAndAttentionBindings(
   ctx: CollectorContext,
 ): void {
   for (const binding of bindings) {
-    if (binding.status !== "failed" || claimedBindingIds.has(binding.id)) continue;
+    if (binding.status !== ADE_THREAD_STATUSES.byKey.Failed || claimedBindingIds.has(binding.id)) continue;
     claimedBindingIds.add(binding.id);
     const bindingDocId = getBindingDocumentId(binding);
     const targetDoc = bindingDocId ? ctx.docsById.get(bindingDocId) : undefined;
@@ -143,7 +146,7 @@ function collectTerminalAndAttentionBindings(
   }
 
   for (const binding of bindings) {
-    if (binding.status !== "completed" || !binding.unreadResult || claimedBindingIds.has(binding.id)) {
+    if (binding.status !== ADE_THREAD_STATUSES.byKey.Completed || !binding.unreadResult || claimedBindingIds.has(binding.id)) {
       continue;
     }
     claimedBindingIds.add(binding.id);
@@ -200,7 +203,7 @@ export function collectBriefingRuns(
 ): Map<string, InboxBatchDigestMetadata> {
   const succeededBriefingBatchByDoc = new Map<string, InboxBatchDigestMetadata>();
   for (const run of briefingRuns) {
-    if (run.status === "failed" && run.dismissedAt === null) {
+    if (run.status === BRIEFING_RUN_STATUSES.byKey.Failed && run.dismissedAt === null) {
       const id = `brf:${run.id}`;
       ctx.pushEntry({
         id,
@@ -214,7 +217,7 @@ export function collectBriefingRuns(
         snoozedUntil: resolveNonDocSnooze(id, run.id, ctx.bindingSnoozeMap, ctx.nowMs),
         briefingRun: run,
       });
-    } else if (run.status === "succeeded" && run.documentId && run.batchId) {
+    } else if (run.status === BRIEFING_RUN_STATUSES.byKey.Succeeded && run.documentId && run.batchId) {
       const createdAt = run.finishedAt || run.startedAt;
       const existing = succeededBriefingBatchByDoc.get(run.documentId);
       if (!existing || createdAt > existing.createdAt) {
@@ -268,7 +271,7 @@ export function collectInboxDocumentEntries(
   const emittedClipIds = new Set<string>();
   for (const item of activeProjected) {
     if (digestDocIds.has(item.doc.id)) continue;
-    if (item.doc.spaceId !== inboxSpaceId && item.doc.kind !== "clip") continue;
+    if (item.doc.spaceId !== inboxSpaceId && item.doc.kind !== DOCUMENT_KINDS.byKey.Clip) continue;
     emittedClipIds.add(item.doc.id);
     ctx.pushEntry({
       id: `clip:${item.doc.id}`,
@@ -290,7 +293,7 @@ export function collectInboxDocumentEntries(
     if (!isInboxSnoozeActive(rawSnooze, ctx.nowMs) || !rawSnooze) continue;
     const snoozeEndMs = Date.parse(rawSnooze);
     if (!isInboxEligibleDocument(doc, inboxSpaceId, snoozeEndMs + 1)) continue;
-    if (doc.spaceId !== inboxSpaceId && doc.kind !== "clip") continue;
+    if (doc.spaceId !== inboxSpaceId && doc.kind !== DOCUMENT_KINDS.byKey.Clip) continue;
     ctx.pushEntry({
       id: `clip:${doc.id}`,
       kind: "clip",

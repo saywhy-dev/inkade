@@ -1,4 +1,4 @@
-import { isCustomEntityType } from "@inkade/core";
+import { CORE_ENTITY_TYPES, isCustomEntityType } from "@inkade/core";
 import {
   asDocumentId,
   type AttachmentId,
@@ -63,7 +63,7 @@ export function AttachmentsTable({
                   <Badge size="sm" variant="warning">
                     {t("settings.attachmentOrphanBadge")}
                   </Badge>
-                ) : binding?.entityType === "document" ? (
+                ) : binding?.entityType === CORE_ENTITY_TYPES.byKey.Document ? (
                   <button
                     className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-ring"
                     data-testid={`attachment-linked-doc-${binding.entityId}`}

@@ -1,9 +1,12 @@
 import {
   CANONICAL_SURFACE_PALETTES,
   computeLineAwareDiffTokens,
+  CORE_ENTITY_TYPES,
   MOBILE_PAPER_MODES,
-  MOBILE_READER_FONTS,
   MOBILE_READER_FONT_SIZES,
+  MOBILE_READER_FONTS,
+  SYNC_OP_NAMES,
+  WORKSPACE_ROLES,
   type InlineTokenDiff,
   type MobileAccentPreset,
   type MobilePaperMode,
@@ -321,13 +324,13 @@ export function resolvePaperLabelKey(paper: MobilePaperMode): PaperLabelKey {
 
 export function resolveWorkspaceRoleLabelKey(role: WorkspaceRole): WorkspaceRoleLabelKey {
   switch (role) {
-    case "owner":
+    case WORKSPACE_ROLES.byKey.Owner:
       return "common.roleOwner";
-    case "admin":
+    case WORKSPACE_ROLES.byKey.Admin:
       return "common.roleAdmin";
-    case "editor":
+    case WORKSPACE_ROLES.byKey.Editor:
       return "common.roleEditor";
-    case "viewer":
+    case WORKSPACE_ROLES.byKey.Viewer:
       return "common.roleViewer";
   }
 }
@@ -378,7 +381,7 @@ function excerptText(raw: string, maxChars = 280): string {
  * structured outline conflict detail. They can never be duplicated or merged on this device.
  */
 export function isOutlineConflictRecord(record: OutboxMutationRecord): boolean {
-  return record.op.op === "outline.batch" || Boolean(record.conflictDetail?.outline);
+  return record.op.op === SYNC_OP_NAMES.byKey.OutlineBatch || Boolean(record.conflictDetail?.outline);
 }
 
 /**
@@ -456,12 +459,12 @@ export function buildConflictDiffViewModel(
 
   const isOutline = isOutlineConflictRecord(record);
   const isPatchConflict =
-    record.op.op === "object.patch" ||
-    (record.op.op === "object.lifecycle" && record.op.entityType !== "document");
+    record.op.op === SYNC_OP_NAMES.byKey.ObjectPatch ||
+    (record.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle && record.op.entityType !== CORE_ENTITY_TYPES.byKey.Document);
 
   let localSource = detail.localContentMarkdown;
   let serverSource = detail.serverContentMarkdown;
-  if (t && record.op.op === "object.patch" && record.op.entityType === "document") {
+  if (t && record.op.op === SYNC_OP_NAMES.byKey.ObjectPatch && record.op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     const entries = extractDocumentPatchConflictEntries(record);
     if (entries.length > 0) {
       localSource = entries
@@ -481,7 +484,7 @@ export function buildConflictDiffViewModel(
         )
         .join("\n");
     }
-  } else if (t && record.op.op === "object.patch") {
+  } else if (t && record.op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
     const entries = extractObjectPatchConflictEntries(record);
     if (entries.length > 0) {
       localSource = entries

@@ -9,6 +9,7 @@ import {
   type BatchSendCommentsMode,
   type MarginaliaStatusFilter,
 } from "./marginalia-helpers.ts";
+import { COMMENT_STATUSES } from "@inkade/core";
 
 export interface MarginaliaSelectionOptions {
   readonly comments: readonly EntityCommentRecord[];
@@ -68,7 +69,7 @@ export function useMarginaliaSelection({
     [comments, statusFilter],
   );
   const openComments = useMemo(
-    () => comments.filter((c) => c.deletedAt === null && c.parentId === null && c.status !== "resolved"),
+    () => comments.filter((c) => c.deletedAt === null && c.parentId === null && c.status !== COMMENT_STATUSES.byKey.Resolved),
     [comments],
   );
 

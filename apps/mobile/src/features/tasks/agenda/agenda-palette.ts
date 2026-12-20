@@ -7,6 +7,7 @@
  */
 import type { TaskPriority } from "@inkade/core";
 import type { MobileTheme } from "../../../theme/tokens.ts";
+import { TASK_PRIORITIES } from "@inkade/core";
 
 function expandHexPair(value: string): string {
   return value.length === 1 ? `${value}${value}` : value;
@@ -36,9 +37,9 @@ export function resolveAgendaTaskAccent(
   theme: MobileTheme,
 ): string {
   if (completed) return theme.colors.recessedForeground;
-  if (priority === "p1") return theme.colors.todayFlag;
-  if (priority === "p2") return theme.colors.warning;
-  if (priority === "p3") return theme.colors.actionTint;
+  if (priority === TASK_PRIORITIES.byKey.P1) return theme.colors.todayFlag;
+  if (priority === TASK_PRIORITIES.byKey.P2) return theme.colors.warning;
+  if (priority === TASK_PRIORITIES.byKey.P3) return theme.colors.actionTint;
   return theme.colors.statusIconForeground;
 }
 

@@ -1,4 +1,6 @@
 import {
+  ADE_THREAD_STATUSES,
+  AGENT_STEERING_MODES,
   isSafeExternalDeepLink,
   type AdeThreadBinding,
   type AdeThreadStatus,
@@ -34,7 +36,7 @@ import { useAppNavigation } from "../../shell/navigation.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 
 function isActiveBindingStatus(status: AdeThreadStatus): boolean {
-  return status === "queued" || status === "running" || status === "waiting_input";
+  return status === ADE_THREAD_STATUSES.byKey.Queued || status === ADE_THREAD_STATUSES.byKey.Running || status === ADE_THREAD_STATUSES.byKey.WaitingInput;
 }
 
 export interface InspectorLiveThreadCapsuleProps {
@@ -176,7 +178,7 @@ export function InspectorLiveThreadCapsule({
                   onOpenTarget(b);
                   return;
                 }
-                navigation.openInbox(b.status === "failed" ? { tab: "system" } : undefined);
+                navigation.openInbox(b.status === ADE_THREAD_STATUSES.byKey.Failed ? { tab: "system" } : undefined);
               }}
               size="xs"
               type="button"
@@ -218,7 +220,7 @@ export function InspectorLiveThreadCapsule({
       {b.progressSteps && b.progressSteps.length > 0 ? (
         <AgentStepsLog
           collapseOnComplete
-          defaultExpanded={b.status === "running"}
+          defaultExpanded={b.status === ADE_THREAD_STATUSES.byKey.Running}
           steps={b.progressSteps}
           variant="embedded"
         />
@@ -261,11 +263,11 @@ export function InspectorLiveThreadCapsule({
               .catch(() => undefined);
           }}
           onToggleMode={() =>
-            setSteeringMode((prev) => (prev === "queued" ? "interrupt" : "queued"))
+            setSteeringMode((prev) => (prev === AGENT_STEERING_MODES.byKey.Queued ? "interrupt" : "queued"))
           }
           pending={controls.steerBindingMutation.isPending}
           showQueuePreview={false}
-          showThinkingIndicator={b.status === "running"}
+          showThinkingIndicator={b.status === ADE_THREAD_STATUSES.byKey.Running}
           variant="stacked"
         />
       ) : null}

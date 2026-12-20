@@ -2,6 +2,7 @@ import {
   computeBoundCursorFingerprint,
   computeBoundCursorScopeHash,
   CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
   decodeBoundCursor,
   deduplicateTags,
   encodeBoundCursor,
@@ -10,6 +11,7 @@ import {
   jsonRecordSchema,
   normalizeTagKey,
   parseJsonWithSchema,
+  SORT_DIRECTIONS,
   TRUST_TIER_ENTITY_TYPES,
   type BoundCursorSortEntry,
   type ContentTrustTier,
@@ -92,11 +94,11 @@ interface TypeSliceContext {
 const MAX_ENTITY_QUERY_LIMIT = 100;
 const EXCERPT_MAX_CHARS = 240;
 const QUERYABLE_ENTITY_TYPES: readonly OpenEntityType[] = [
-  "document",
-  "task",
-  "project",
-  "entity_comment",
-  "entity_link",
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Task,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.EntityComment,
+  CORE_ENTITY_TYPES.byKey.EntityLink,
 ];
 
 function binaryCompare(a: string, b: string): number {
@@ -194,7 +196,7 @@ function appendKeysetClause(
 ): void {
   if (!cursor) return;
   const cmp = binaryCompare(entityType, cursor.entityType);
-  const op = sortDir === "asc" ? ">" : "<";
+  const op = sortDir === SORT_DIRECTIONS.byKey.Asc ? ">" : "<";
   if (cmp === 0) {
     where.push(`(${colExpr} ${op} ? OR (${colExpr} = ? AND ${idExpr} > ?))`);
     params.push(cursor.sortValue, cursor.sortValue, cursor.id);
@@ -838,11 +840,11 @@ async function fetchKeysetSliceForType(
   if (propertyIds && propertyIds.size === 0) return [];
   const ctx: TypeSliceContext = { deps, principal, scope: pushdown.filter, input, tags: normalizedTags, propertyIds, sortBy, sortDir, cursor, limitPlusOne };
   switch (entityType) {
-    case "document": return queryDocumentsSlice(ctx);
-    case "task": return queryTasksSlice(ctx);
-    case "project": return queryProjectsSlice(ctx);
-    case "entity_comment": return queryCommentsSlice(ctx);
-    case "entity_link": return queryLinksSlice(ctx);
+    case CORE_ENTITY_TYPES.byKey.Document: return queryDocumentsSlice(ctx);
+    case CORE_ENTITY_TYPES.byKey.Task: return queryTasksSlice(ctx);
+    case CORE_ENTITY_TYPES.byKey.Project: return queryProjectsSlice(ctx);
+    case CORE_ENTITY_TYPES.byKey.EntityComment: return queryCommentsSlice(ctx);
+    case CORE_ENTITY_TYPES.byKey.EntityLink: return queryLinksSlice(ctx);
     default: return entityType.startsWith("custom:") ? queryCustomObjectsSlice(ctx, entityType) : [];
   }
 }
@@ -854,7 +856,7 @@ export async function queryEntitiesOp(
 ): Promise<QueryEntitiesResponse> {
   const limit = Math.max(1, Math.min(MAX_ENTITY_QUERY_LIMIT, input.limit === undefined ? 50 : input.limit));
   const sortBy = resolveSortBy(input.sortBy);
-  const sortDir: EntitySortDir = input.sortDir === "asc" ? "asc" : "desc";
+  const sortDir: EntitySortDir = input.sortDir === SORT_DIRECTIONS.byKey.Asc ? "asc" : "desc";
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
 
   if (input.spaceId) {
@@ -920,7 +922,7 @@ export async function queryEntitiesOp(
       fetchKeysetSliceForType(deps, principal, allSpaces, entityType, input, normalizedTags, sortBy, sortDir, cursorPos, limit + 1),
     ),
   );
-  const dirFactor = sortDir === "asc" ? 1 : -1;
+  const dirFactor = sortDir === SORT_DIRECTIONS.byKey.Asc ? 1 : -1;
   const merged = allBatches.flat().sort((a, b) => {
     const byVal = binaryCompare(a.sortValue, b.sortValue) * dirFactor;
     if (byVal !== 0) return byVal;

@@ -1,4 +1,6 @@
 import {
+  ADE_THREAD_STATUSES,
+  AGENT_STEERING_MODES,
   DEFAULT_HOST_KIND,
   formatHostDisplayName,
   type AdeKind,
@@ -44,7 +46,7 @@ import { MemberPicker } from "../../shell/pickers/MemberPicker.tsx";
 const EMPTY_BRIDGE_SESSIONS: readonly BridgeSessionRecord[] = [];
 
 function isActiveBindingStatus(status: AdeThreadStatus): boolean {
-  return status === "queued" || status === "running" || status === "waiting_input";
+  return status === ADE_THREAD_STATUSES.byKey.Queued || status === ADE_THREAD_STATUSES.byKey.Running || status === ADE_THREAD_STATUSES.byKey.WaitingInput;
 }
 
 function BridgeOnlineIndicator({
@@ -251,11 +253,11 @@ export function TaskDualTrackSection({
                 .catch(() => undefined);
             }}
             onToggleMode={() =>
-              setSteeringMode((prev) => (prev === "queued" ? "interrupt" : "queued"))
+              setSteeringMode((prev) => (prev === AGENT_STEERING_MODES.byKey.Queued ? "interrupt" : "queued"))
             }
             pending={controls.steerBindingMutation.isPending}
             showQueuePreview={false}
-            showThinkingIndicator={activeDelegatedBinding.status === "running"}
+            showThinkingIndicator={activeDelegatedBinding.status === ADE_THREAD_STATUSES.byKey.Running}
             variant="stacked"
           />
         </div>

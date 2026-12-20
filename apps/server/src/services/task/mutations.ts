@@ -3,12 +3,16 @@ import {
   asSpaceId,
   createTaskInputSchema,
   formatLocalIsoDate,
+  INKADE_ERROR_CODES,
   InkadeError,
   isInkadeError,
   resolveAllowedSpaceIds,
   resolveTaskCreateIntent,
   resolveTaskScheduleSpan,
+  TASK_PRIORITIES,
   updateTaskInputSchema,
+  WORKFLOW_SCOPE_TYPES,
+  WORKFLOW_STATE_CATEGORIES,
   type CreateTaskInput,
   type ParsedCreateTaskInput,
   type Space,
@@ -72,7 +76,7 @@ function collectExplicitCreateOverrides(
     ...(input.milestoneId !== undefined ? { milestoneId: input.milestoneId } : {}),
     ...(input.parentTaskId !== undefined ? { parentTaskId: input.parentTaskId } : {}),
     ...(input.statusId !== undefined ? { workflowStateId: input.statusId } : {}),
-    ...(priority !== undefined && priority !== "none" ? { priority } : {}),
+    ...(priority !== undefined && priority !== TASK_PRIORITIES.byKey.None ? { priority } : {}),
     ...(input.scheduledDate !== undefined ? { scheduledDate: input.scheduledDate } : {}),
     ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
     ...(input.scheduledStartMin !== undefined
@@ -185,15 +189,15 @@ async function isWorkflowStateVisibleToPrincipal(
   state: WorkflowStateRecord,
   allSpaces: readonly Space[],
 ): Promise<boolean> {
-  if (state.scopeType === "workspace") return true;
+  if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) return true;
   const visibleSpaces = resolveVisibleSpacesMap(allSpaces);
   const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-  if (state.scopeType === "space") {
+  if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) {
     if (!state.scopeId) return false;
     const spaceId = asSpaceId(state.scopeId);
     return visibleSpaces.has(spaceId) && (allowedSpaces === "*" || allowedSpaces.has(spaceId));
   }
-  if (state.scopeType !== "project" || !state.scopeId) return false;
+  if (state.scopeType !== WORKFLOW_SCOPE_TYPES.byKey.Project || !state.scopeId) return false;
   const projectId = asProjectId(state.scopeId);
   const project = await deps.work.getProjectById(principal.workspaceId, projectId);
   if (!project || project.archivedAt !== null || !visibleSpaces.has(project.spaceId)) {
@@ -206,7 +210,7 @@ async function isWorkflowStateVisibleToPrincipal(
     await loadAuthorizedProject(deps, principal, projectId, "read");
     return true;
   } catch (error) {
-    return !(isInkadeError(error) && error.code === "NOT_FOUND");
+    return !(isInkadeError(error) && error.code === INKADE_ERROR_CODES.byKey.NotFound);
   }
 }
 
@@ -258,10 +262,10 @@ async function resolveStatusTransition(
       targetProjectId,
       `Workflow state "${input.statusId}" is outside the task's space/project scope`,
     );
-    if (state.category === "completed") {
+    if (state.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed) {
       return { statusId: state.id, completedAt: existing.completedAt ?? now, canceledAt: null };
     }
-    if (state.category === "canceled") {
+    if (state.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled) {
       return { statusId: state.id, completedAt: null, canceledAt: existing.canceledAt ?? now };
     }
     return { statusId: state.id, completedAt: null, canceledAt: null };

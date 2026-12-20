@@ -1,4 +1,5 @@
 import type { MobileCanvasMode } from "@inkade/core";
+import { MOBILE_CANVAS_MODES } from "@inkade/core";
 
 /** `MobileEditorKeyboardToolbar` keeps a 54dp `minHeight` dock in edit mode. */
 const DOCUMENT_EDIT_TOOLBAR_HEIGHT_PX = 54;
@@ -25,7 +26,7 @@ export interface EffectiveCanvasKeyboardInsetInput {
 export function resolveEffectiveCanvasKeyboardInsetPx(
   input: EffectiveCanvasKeyboardInsetInput,
 ): number {
-  if (input.mode !== "edit") return 0;
+  if (input.mode !== MOBILE_CANVAS_MODES.byKey.Edit) return 0;
   const keyboardHeight =
     Number.isFinite(input.keyboardHeight) && input.keyboardHeight > 0
       ? input.keyboardHeight

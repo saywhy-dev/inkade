@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import {
+  AUDIT_PRINCIPAL_KINDS,
   InkadeError,
   isPlainRecord,
   sha256Hex,
@@ -86,7 +87,7 @@ function assertValidActorKey(actorKey: string): void {
   const kind = actorKey.slice(0, sepIndex);
   const identifier = actorKey.slice(sepIndex + 1);
   if (
-    (kind !== "user" && kind !== "token") ||
+    !AUDIT_PRINCIPAL_KINDS.is(kind) ||
     identifier.length === 0 ||
     identifier.trim() !== identifier ||
     identifier.includes("\0")

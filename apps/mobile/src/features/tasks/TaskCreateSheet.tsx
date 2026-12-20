@@ -1,4 +1,5 @@
 import {
+  TASK_PRIORITIES,
   type ProjectId,
   type ProjectMilestoneId,
   type ProjectMilestoneRecord,
@@ -53,7 +54,13 @@ export interface TaskCreateSheetProps {
   readonly onCreate: (input: MobileTaskCreateInput) => Promise<boolean>;
 }
 
-const CREATE_PRIORITY_CHOICES: readonly TaskPriority[] = ["none", "p1", "p2", "p3", "p4"];
+const CREATE_PRIORITY_CHOICES: readonly TaskPriority[] = [
+  TASK_PRIORITIES.byKey.None,
+  TASK_PRIORITIES.byKey.P1,
+  TASK_PRIORITIES.byKey.P2,
+  TASK_PRIORITIES.byKey.P3,
+  TASK_PRIORITIES.byKey.P4,
+];
 
 function TaskCreateSpaceAndProjectFields({
   spaces,
@@ -204,7 +211,7 @@ function TaskCreateScheduleAndPriorityFields({
                 key={prio}
                 label={shortKey ? t(shortKey) : t("tasks.priorityShortNone")}
                 selected={priority === prio}
-                tone={prio === "p1" ? "destructive" : "default"}
+                tone={prio === TASK_PRIORITIES.byKey.P1 ? "destructive" : "default"}
                 onPress={() => onSelectPriority(prio)}
               />
             );

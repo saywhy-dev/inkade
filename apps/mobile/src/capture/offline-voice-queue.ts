@@ -1,8 +1,11 @@
 import {
   asSpaceId,
+  AUDIO_TRANSCRIBE_MODES,
+  AUDIT_PRINCIPAL_KINDS,
   isCaptureSource,
   isPlainRecord,
   isValidCaptureClient,
+  MOBILE_CAPTURE_TARGETS,
   type AudioTranscribeMode,
   type AudioTranscribeResult,
   type CaptureSource,
@@ -173,7 +176,7 @@ registerVoiceAssetCleanupChecker((asset) => {
 function resolvePrincipalKey(whoami: WhoAmIResponse): string | null {
   const userId = typeof whoami.userId === "string" ? whoami.userId.trim() : "";
   const tokenId = typeof whoami.tokenId === "string" ? whoami.tokenId.trim() : "";
-  if (whoami.principalKind === "user") {
+  if (whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
     if (userId) return `user:${userId}`;
     if (tokenId) return `token:${tokenId}`;
     return null;
@@ -493,7 +496,7 @@ export async function invalidateCachesAfterVoiceIngest(params: {
   const { queryClient, resolvedTarget, result } = params;
   const docId = result.document?.id;
   const invalidations =
-    resolvedTarget === "daily" || result.node
+    resolvedTarget === MOBILE_CAPTURE_TARGETS.byKey.Daily || result.node
       ? [
           ...inkadeInvalidations.documentChanged(queryClient, {
             ...(docId ? { documentId: docId } : {}),
@@ -571,7 +574,7 @@ export async function flushPendingVoiceQueueInBackground(params: {
         const resolvedTarget = resolveVoiceTranscribeTarget(
           snapshot.target,
           snapshot.captureMorphMode,
-          outcome.mode === "merge_notes",
+          outcome.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes,
         );
         await invalidateCachesAfterVoiceIngest({
           queryClient: params.queryClient,
@@ -581,9 +584,9 @@ export async function flushPendingVoiceQueueInBackground(params: {
         if (purgeEpoch !== startEpoch) return;
         useAppStore.getState().bumpWebRefresh();
         let successMsg = params.t("mobile.capture.savedInboxToast");
-        if (outcome.mode === "merge_notes") {
+        if (outcome.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes) {
           successMsg = params.t("mobile.capture.voiceMergedToast");
-        } else if (resolvedTarget === "daily") {
+        } else if (resolvedTarget === MOBILE_CAPTURE_TARGETS.byKey.Daily) {
           successMsg = params.t("mobile.capture.savedDailyToast");
         }
         showToast({ message: successMsg, tone: "success" });

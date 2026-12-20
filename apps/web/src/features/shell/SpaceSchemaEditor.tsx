@@ -1,11 +1,12 @@
-import type {
-  EntityType,
-  ProjectId,
-  PropertyFieldDefinition,
-  PropertyFieldType,
-  PropertySchemaScopeType,
-  SpaceId,
-  TemplateId,
+import {
+  CORE_ENTITY_TYPES,
+  type EntityType,
+  type ProjectId,
+  type PropertyFieldDefinition,
+  type PropertyFieldType,
+  type PropertySchemaScopeType,
+  type SpaceId,
+  type TemplateId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -222,7 +223,11 @@ export interface SpaceSchemaDialogProps {
   readonly readOnly?: boolean | undefined;
 }
 
-const DIALOG_ENTITY_TYPE_OPTIONS = ["document", "task", "project"] as const;
+const DIALOG_ENTITY_TYPE_OPTIONS = [
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Task,
+  CORE_ENTITY_TYPES.byKey.Project,
+] as const;
 
 export function SpaceSchemaDialog({
   open,

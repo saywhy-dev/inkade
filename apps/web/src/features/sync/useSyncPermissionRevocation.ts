@@ -4,6 +4,7 @@ import type { DeadLetterRecord, SyncDiagnosticEntry } from "@inkade/sync-engine"
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { SYNC_PUSH_ERROR_CODES, TOKEN_PERMISSIONS } from "@inkade/core";
 
 export interface UseSyncPermissionRevocationSignalParams {
   readonly deadLetters: readonly DeadLetterRecord[];
@@ -15,7 +16,7 @@ type WhoamiPermission = WhoAmIScopeResponse["scope"]["permission"];
 
 function forbiddenDeadLetterSignature(deadLetters: readonly DeadLetterRecord[]): string {
   return deadLetters
-    .filter((entry) => entry.errorCode === "FORBIDDEN")
+    .filter((entry) => entry.errorCode === SYNC_PUSH_ERROR_CODES.byKey.Forbidden)
     .map((entry) => entry.mutationId)
     .sort()
     .join("|");
@@ -73,7 +74,7 @@ export function useSyncPermissionRevocationSignal(
       if (updated === undefined) return;
       const previous = lastPermissionRef.current;
       lastPermissionRef.current = updated;
-      if (!pendingScopeChangeRef.current || previous !== "write" || updated !== "read") return;
+      if (!pendingScopeChangeRef.current || previous !== TOKEN_PERMISSIONS.byKey.Write || updated !== TOKEN_PERMISSIONS.byKey.Read) return;
       pendingScopeChangeRef.current = false;
       notifyRevocation();
     });

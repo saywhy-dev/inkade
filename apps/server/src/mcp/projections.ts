@@ -1,5 +1,7 @@
 import {
+  DOCUMENT_KINDS,
   extractToc,
+  MCP_RESPONSE_FORMATS,
   type DocumentRecord,
   type DocumentSummary,
   type McpResponseFormat,
@@ -42,7 +44,12 @@ export function projectEntityByPolicy<T extends object>(
 
   for (const [key, rule] of entries) {
     if (rule.startsWith("omitted:")) continue;
-    if (rule === "detailed" && format !== "detailed") continue;
+    if (
+      rule === MCP_RESPONSE_FORMATS.byKey.Detailed &&
+      format !== MCP_RESPONSE_FORMATS.byKey.Detailed
+    ) {
+      continue;
+    }
 
     const rawValue = record[key];
     const filterFn = options?.shouldInclude?.[key];
@@ -260,7 +267,7 @@ export function projectDocumentSummaryForMcp(
     transform: {
       excerpt: (raw, _entity, activeFormat) => {
         const excerpt = typeof raw === "string" ? raw : "";
-        return activeFormat === "concise" && excerpt.length > CONCISE_EXCERPT_MAX_CHARS
+        return activeFormat === MCP_RESPONSE_FORMATS.byKey.Concise && excerpt.length > CONCISE_EXCERPT_MAX_CHARS
           ? `${excerpt.slice(0, CONCISE_EXCERPT_MAX_CHARS - 1).trimEnd()}…`
           : excerpt;
       },
@@ -278,7 +285,7 @@ export function projectDocumentReadForMcp(
   const truncated = totalChars > options.maxChars;
   const returnedBody = truncated ? rawBody.slice(0, options.maxChars) : rawBody;
   const headings =
-    doc.kind !== "outline"
+    doc.kind !== DOCUMENT_KINDS.byKey.Outline
       ? extractToc(rawBody).map((item) => ({ level: item.depth, text: item.text, slug: item.slug }))
       : undefined;
 

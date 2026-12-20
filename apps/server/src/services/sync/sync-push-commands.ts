@@ -1,10 +1,15 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   formatDocumentMarkdownBudgetError,
   InkadeError,
+  MARKDOWN_MERGE3_STATUSES,
   mergeMarkdownSafely,
   resolveSyncOpMetadata,
   sha256Hex,
+  SYNC_MUTATION_STATUSES,
+  SYNC_OP_NAMES,
   validateDocumentContentMarkdownBudget,
   type DocumentId,
   type SyncMutationEnvelope,
@@ -136,7 +141,7 @@ function dispatchOperation(
   stagedBody: PreparedStagedBody,
 ): Promise<SyncOpHandledResult> {
   const { entityType, serverGroup } = resolveSyncOpMetadata(op);
-  if (serverGroup === "open_object" || entityType === "object_type") {
+  if (serverGroup === "open_object" || entityType === CORE_ENTITY_TYPES.byKey.ObjectType) {
     return handleOpenObjectSyncOp(deps, principal, op as SyncOpenObjectOp);
   }
   if (serverGroup === "document") {
@@ -165,7 +170,7 @@ function resolveCommittedDocumentId(
 ): DocumentId | null {
   if (handled.canonicalDocumentId !== undefined) return handled.canonicalDocumentId;
   if (
-    resolveSyncOpMetadata(op).entityType === "document" &&
+    resolveSyncOpMetadata(op).entityType === CORE_ENTITY_TYPES.byKey.Document &&
     handled.canonicalEntityId !== undefined
   ) {
     return asDocumentId(handled.canonicalEntityId);
@@ -187,13 +192,13 @@ function resolveCommittedDocumentId(
  * rolling back every prior member and suppressing all of the group's post-commit effects.
  */
 function collectPreparedInlineRefKeys(op: SyncMutationOp): readonly string[] {
-  if (op.op === "prose.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     return [syncInlineRefsKey("document", op.documentId)];
   }
-  if (op.op === "daily.append") {
+  if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
     return [syncInlineRefsKey("outline_node", op.nodeId)];
   }
-  if (op.op === "outline.batch") {
+  if (op.op === SYNC_OP_NAMES.byKey.OutlineBatch) {
     const keys: string[] = [];
     for (const item of op.operations) {
       if (item.op === "create" && item.id) {
@@ -204,12 +209,12 @@ function collectPreparedInlineRefKeys(op: SyncMutationOp): readonly string[] {
     }
     return keys;
   }
-  if (op.op === "relation.mutate" && op.relation === "entity_comment") {
+  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate && op.relation === CORE_ENTITY_TYPES.byKey.EntityComment) {
     return op.action === "create" && op.targetType && op.targetId
       ? [syncInlineRefsKey(op.targetType, op.targetId, op.entityId)]
       : [];
   }
-  if (op.op === "object.upsert" || op.op === "object.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert || op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
     return [syncInlineRefsKey(op.entityType, op.entityId)];
   }
   return [];
@@ -246,10 +251,10 @@ type StagedDocumentOp =
 function extractStagedDocumentOp(
   op: SyncMutationOp,
 ): { readonly op: StagedDocumentOp; readonly rawSha256: string | undefined } | null {
-  if (op.op === "object.upsert" && op.entityType === "document") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return { op, rawSha256: op.payload.contentBlobSha256 };
   }
-  if (op.op === "prose.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     return { op, rawSha256: op.contentBlobSha256 };
   }
   return null;
@@ -273,7 +278,7 @@ async function resolveInlineBodyOverflow(
     preflight.kind === "denied"
       ? { kind: "denied", errorCode: preflight.errorCode, message: preflight.message }
       : { kind: "body_too_large", message: formatDocumentMarkdownBudgetError(inlineCheck) };
-  if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+  if (stagedOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert && input.groupContext !== undefined) {
     await recordPendingDocumentUpsertState(
       runtime.deps.kernel,
       principal,
@@ -282,7 +287,7 @@ async function resolveInlineBodyOverflow(
       resultBody,
       input.groupContext,
     );
-  } else if (stagedOp.op === "prose.patch" && input.groupContext !== undefined) {
+  } else if (stagedOp.op === SYNC_OP_NAMES.byKey.ProsePatch && input.groupContext !== undefined) {
     input.groupContext.pendingDocumentTargets.set(stagedOp.documentId, { kind: "uncertain" });
   }
   return resultBody;
@@ -300,7 +305,7 @@ async function resolvePreparedStagedBody(
   const rawSha256 = extracted.rawSha256;
   if (!rawSha256) {
     const inlineMarkdown =
-      stagedOp.op === "object.upsert"
+      stagedOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert
         ? stagedOp.payload.contentMarkdown
         : stagedOp.contentMarkdown;
     const inlineCheck =
@@ -310,7 +315,7 @@ async function resolvePreparedStagedBody(
     if (inlineCheck !== null && !inlineCheck.ok) {
       return resolveInlineBodyOverflow(runtime, principal, input, stagedOp, inlineCheck);
     }
-    if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+    if (stagedOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert && input.groupContext !== undefined) {
       const preflight = await preflightStagedDocumentOp(
         runtime.deps.kernel,
         principal,
@@ -345,7 +350,7 @@ async function resolvePreparedStagedBody(
       errorCode: preflight.errorCode,
       message: preflight.message,
     };
-    if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+    if (stagedOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert && input.groupContext !== undefined) {
       await recordPendingDocumentUpsertState(
         runtime.deps.kernel,
         principal,
@@ -354,7 +359,7 @@ async function resolvePreparedStagedBody(
         denied,
         input.groupContext,
       );
-    } else if (stagedOp.op === "prose.patch" && input.groupContext !== undefined) {
+    } else if (stagedOp.op === SYNC_OP_NAMES.byKey.ProsePatch && input.groupContext !== undefined) {
       input.groupContext.pendingDocumentTargets.set(stagedOp.documentId, { kind: "uncertain" });
     }
     return denied;
@@ -411,7 +416,7 @@ async function resolvePreparedStagedBody(
     }
   }
 
-  if (stagedOp.op === "object.upsert" && input.groupContext !== undefined) {
+  if (stagedOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert && input.groupContext !== undefined) {
     await recordPendingDocumentUpsertState(
       runtime.deps.kernel,
       principal,
@@ -436,7 +441,7 @@ async function prepareDailyRedirectMarkdown(
   const existingDailyId = await kernel.proseTree.findActiveDailyDocumentId(workspaceId, dailyDate);
   if (!existingDailyId || existingDailyId === op.entityId) return undefined;
   const canonicalDoc = await kernel.proseTree.getDocumentById(workspaceId, existingDailyId);
-  if (!canonicalDoc || canonicalDoc.kind === "outline") return undefined;
+  if (!canonicalDoc || canonicalDoc.kind === DOCUMENT_KINDS.byKey.Outline) return undefined;
   if (canonicalDoc.contentMarkdown.includes(incomingContent)) return undefined;
   const nextArticleContent =
     canonicalDoc.contentMarkdown.trim().length > 0
@@ -459,7 +464,7 @@ async function prepareMergeMarkdown(
   localMarkdown: string,
 ): Promise<PreparedSyncMergeMarkdown | undefined> {
   const serverDoc = await kernel.proseTree.getDocumentById(workspaceId, op.documentId);
-  if (!serverDoc || serverDoc.trashedAt !== null || serverDoc.kind === "outline") return undefined;
+  if (!serverDoc || serverDoc.trashedAt !== null || serverDoc.kind === DOCUMENT_KINDS.byKey.Outline) return undefined;
   if (serverDoc.version === op.baseVersion || serverDoc.version < op.baseVersion) return undefined;
   const ancestor = await kernel.proseTree.getRevision(serverDoc.id, op.baseVersion);
   if (!ancestor) return undefined;
@@ -472,7 +477,7 @@ async function prepareMergeMarkdown(
     serverDoc.contentMarkdown,
   );
   const parsedMerged =
-    mergeRes.status === "merged" && mergeRes.mergedMarkdown !== localMarkdown
+    mergeRes.status === MARKDOWN_MERGE3_STATUSES.byKey.Merged && mergeRes.mergedMarkdown !== localMarkdown
       ? await largeDocWorker.parseDocument(mergeRes.mergedMarkdown)
       : undefined;
   return {
@@ -494,23 +499,23 @@ async function prepareSyncDocumentMarkdown(
   stagedBody: PreparedStagedBody,
 ): Promise<PreparedParsedMarkdown | undefined> {
   if (!largeDocWorker) return undefined;
-  const isDocUpsert = op.op === "object.upsert" && op.entityType === "document";
-  const isProsePatch = op.op === "prose.patch";
+  const isDocUpsert = op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document;
+  const isProsePatch = op.op === SYNC_OP_NAMES.byKey.ProsePatch;
   if (!isDocUpsert && !isProsePatch) return undefined;
   let markdown: string | undefined;
   if (stagedBody.kind === "resolved") {
     markdown = stagedBody.markdown;
   } else if (stagedBody.kind === "none") {
-    markdown = op.op === "object.upsert" ? op.payload.contentMarkdown : op.contentMarkdown;
+    markdown = op.op === SYNC_OP_NAMES.byKey.ObjectUpsert ? op.payload.contentMarkdown : op.contentMarkdown;
   }
   if (typeof markdown !== "string" || markdown.length === 0) return undefined;
   const parsed = await largeDocWorker.parseDocument(markdown);
   const dailyRedirect =
-    op.op === "object.upsert"
+    op.op === SYNC_OP_NAMES.byKey.ObjectUpsert
       ? await prepareDailyRedirectMarkdown(kernel, largeDocWorker, workspaceId, op, markdown)
       : undefined;
   const mergePreview =
-    op.op === "prose.patch"
+    op.op === SYNC_OP_NAMES.byKey.ProsePatch
       ? await prepareMergeMarkdown(kernel, largeDocWorker, workspaceId, op, markdown)
       : undefined;
   return {
@@ -568,7 +573,7 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         return { stagedBody, inlineRefs: new Map(), preparedOp: rewrittenOp };
       }
       if (input.groupContext !== undefined) {
-        if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "document") {
+        if (rewrittenOp.op === SYNC_OP_NAMES.byKey.ObjectPatch && rewrittenOp.entityType === CORE_ENTITY_TYPES.byKey.Document) {
           await recordPendingDocumentPatchState(
             runtime.deps.kernel,
             principal,
@@ -576,8 +581,8 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
             input.groupContext,
           );
         } else if (
-          rewrittenOp.op === "object.lifecycle" &&
-          rewrittenOp.entityType === "document"
+          rewrittenOp.op === SYNC_OP_NAMES.byKey.ObjectLifecycle &&
+          rewrittenOp.entityType === CORE_ENTITY_TYPES.byKey.Document
         ) {
           await recordPendingDocumentLifecycleState(
             runtime.deps.kernel,
@@ -663,7 +668,7 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
       );
       if (
         input.group !== undefined &&
-        (result.status === "conflict" || result.status === "rejected")
+        (result.status === SYNC_MUTATION_STATUSES.byKey.Conflict || result.status === SYNC_MUTATION_STATUSES.byKey.Rejected)
       ) {
         throw new GroupRollbackSignal(input.group.index, result);
       }
@@ -684,7 +689,7 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
       }
       const body = prepared.stagedBody;
       if (body.kind === "resolved" && body.consumed &&
-          (result.status === "applied" || result.status === "merged" || result.status === "redirected")) {
+          (result.status === SYNC_MUTATION_STATUSES.byKey.Applied || result.status === SYNC_MUTATION_STATUSES.byKey.Merged || result.status === SYNC_MUTATION_STATUSES.byKey.Redirected)) {
         return { result, mutated: handled.mutated, consumedBlobReceipt: body.receipt };
       }
       return { result, mutated: handled.mutated };

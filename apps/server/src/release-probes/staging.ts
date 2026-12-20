@@ -4,8 +4,10 @@ import { join } from "node:path";
 import {
   createClientDeterministicId,
   ID_PREFIXES,
+  INKADE_ERROR_CODES,
   isInkadeError,
   sha256Hex,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { isInkadeApiError, type InkadeClient } from "@inkade/sdk";
@@ -23,11 +25,11 @@ export async function verifyStaging(owner: InkadeClient, baseUrl: string) {
   // Both writers must be able to commit their own content, even for the same digest.
   const foreign = await pushDocument(other, digest, "foreign");
   const ownerWrite = await pushDocument(owner, digest, "owner");
-  const ownerReadBack = ownerWrite.result.status === "applied" &&
+  const ownerReadBack = ownerWrite.result.status === SYNC_MUTATION_STATUSES.byKey.Applied &&
     (await owner.documents.get(ownerWrite.documentId)).contentMarkdown === content;
   const second = await owner.sync.uploadBlobChunk(digest, 0, 1, bytes);
   if (!second.complete) throw new Error("Restaging control failed");
-  const otherCannotConsume = foreign.result.status === "rejected" && foreign.result.errorCode === "BLOB_NOT_FOUND";
+  const otherCannotConsume = foreign.result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && foreign.result.errorCode === "BLOB_NOT_FOUND";
   const part = await other.sync.uploadBlobChunk(digest, 0, 2, bytes.subarray(0, 5)).catch((error: unknown) => {
     if (!isInkadeApiError(error) || error.status !== 400 || error.code !== "VALIDATION_ERROR") throw error;
     // The same identity just uploaded successfully. Another owner's chunk layout must be invisible.
@@ -45,9 +47,9 @@ export async function verifyStaging(owner: InkadeClient, baseUrl: string) {
       metadataIsolated: !part.complete && part.receivedChunks === 1 && part.byteSize === 5,
       otherCannotConsume,
       ownerReadBack,
-      sameBytesIndependent: last.complete && ownWrite.result.status === "applied" &&
+      sameBytesIndependent: last.complete && ownWrite.result.status === SYNC_MUTATION_STATUSES.byKey.Applied &&
         (await other.documents.get(ownWrite.documentId)).contentMarkdown === content &&
-        finalOwner.result.status === "applied" &&
+        finalOwner.result.status === SYNC_MUTATION_STATUSES.byKey.Applied &&
         (await owner.documents.get(finalOwner.documentId)).contentMarkdown === content,
     },
   };
@@ -74,7 +76,7 @@ async function verifyConcurrentUploads(left: InkadeClient, right: InkadeClient) 
   if (!ends.every((part) => part.complete && part.byteSize === bytes.byteLength)) return false;
   const reads = await Promise.all(writers.map(async (client, index) => {
     const write = await pushDocument(client, digest, `parallel_${index}`);
-    return write.result.status === "applied" && !write.result.idempotentReplay &&
+    return write.result.status === SYNC_MUTATION_STATUSES.byKey.Applied && !write.result.idempotentReplay &&
       (await client.documents.get(write.documentId)).contentMarkdown === text;
   }));
   return reads.every(Boolean);
@@ -95,11 +97,11 @@ async function verifyReadAuthorization(writer: InkadeClient, store: ProbeStore) 
     const denied = await pushDocument(writer, digest, "hidden_space", createClientDeterministicId(ID_PREFIXES.document), DEFAULT_SPACE_IDS.inbox);
     const deniedReads = reads;
     const control = await pushDocument(writer, digest, "visible_space");
-    if (reads - deniedReads !== 1 || control.result.status !== "applied" ||
+    if (reads - deniedReads !== 1 || control.result.status !== SYNC_MUTATION_STATUSES.byKey.Applied ||
         (await writer.documents.get(control.documentId)).contentMarkdown !== text) {
       throw new Error("Missing scoped read instrumentation control");
     }
-    return denied.result.status === "rejected" && denied.result.errorCode === "NOT_FOUND" && deniedReads === 0;
+    return denied.result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && denied.result.errorCode === "NOT_FOUND" && deniedReads === 0;
   } finally {
     store.readAssembledUtf8 = read;
   }
@@ -124,7 +126,7 @@ async function verifyRetryDuringRelease(owner: InkadeClient, store: ProbeStore) 
   };
   try {
     const first = await pushDocument(owner, digest, "before_retry");
-    if (first.result.status !== "applied" || !retried || outcomes.length !== 1 ||
+    if (first.result.status !== SYNC_MUTATION_STATUSES.byKey.Applied || !retried || outcomes.length !== 1 ||
         (await owner.documents.get(first.documentId)).contentMarkdown !== text) {
       throw new Error("Missing release interleaving control");
     }
@@ -133,16 +135,16 @@ async function verifyRetryDuringRelease(owner: InkadeClient, store: ProbeStore) 
   }
   const next = await pushDocument(owner, digest, "after_retry");
   const consumed = await pushDocument(owner, digest, "after_second_commit");
-  return outcomes[0] === false && next.result.status === "applied" && !next.result.idempotentReplay &&
+  return outcomes[0] === false && next.result.status === SYNC_MUTATION_STATUSES.byKey.Applied && !next.result.idempotentReplay &&
     (await owner.documents.get(next.documentId)).contentMarkdown === text &&
-    consumed.result.status === "rejected" && consumed.result.errorCode === "BLOB_NOT_FOUND";
+    consumed.result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && consumed.result.errorCode === "BLOB_NOT_FOUND";
 }
 
 async function expectRateLimited(action: Promise<unknown>): Promise<boolean> {
   return action.then(
     () => false,
     (error: unknown) => {
-      if (isInkadeError(error) && error.code === "RATE_LIMITED") return true;
+      if (isInkadeError(error) && error.code === INKADE_ERROR_CODES.byKey.RateLimited) return true;
       throw error;
     },
   );
@@ -266,12 +268,12 @@ export async function verifyStagingLifecycle(owner: InkadeClient, baseUrl: strin
   };
   const readBack = async (id: string) => {
     const write = await pushDocument(owner, digest, id);
-    return write.result.status === "applied" && !write.result.idempotentReplay &&
+    return write.result.status === SYNC_MUTATION_STATUSES.byKey.Applied && !write.result.idempotentReplay &&
       (await owner.documents.get(write.documentId)).contentMarkdown === content;
   };
   await stage();
   const first = await pushDocument(owner, digest, "cycle");
-  if (first.result.status !== "applied" || first.result.idempotentReplay ||
+  if (first.result.status !== SYNC_MUTATION_STATUSES.byKey.Applied || first.result.idempotentReplay ||
       (await owner.documents.get(first.documentId)).contentMarkdown !== content) {
     throw new Error("Missing committed upload control");
   }
@@ -283,7 +285,7 @@ export async function verifyStagingLifecycle(owner: InkadeClient, baseUrl: strin
   const replayPreservesUpload = await readBack("after_replay");
   await stage();
   const ignored = await pushDocument(owner, digest, "ignored", first.documentId);
-  if (ignored.result.status !== "applied" || ignored.result.idempotentReplay) throw new Error("Missing existing ID control");
+  if (ignored.result.status !== SYNC_MUTATION_STATUSES.byKey.Applied || ignored.result.idempotentReplay) throw new Error("Missing existing ID control");
   const ignoredUpsertPreservesUpload = await readBack("after_ignored");
 
   // A bad upload should be rejected identically whether another identity staged this digest or not.
@@ -303,7 +305,7 @@ export async function verifyStagingLifecycle(owner: InkadeClient, baseUrl: strin
     control: true,
     surface: "http + sync-blob-store-control",
     checks: {
-      releasedAfterCommit: afterCommit.result.status === "rejected" && afterCommit.result.errorCode === "BLOB_NOT_FOUND",
+      releasedAfterCommit: afterCommit.result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && afterCommit.result.errorCode === "BLOB_NOT_FOUND",
       replayPreservesUpload, ignoredUpsertPreservesUpload, completeIsolated,
       ownerRetained: await readBack("after_mismatch"),
       quotaIsolated: await verifyQuotaIsolation(dir),

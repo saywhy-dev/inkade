@@ -2,16 +2,17 @@ import type { Hono } from "hono";
 import {
   attachmentExtractTextBodySchema,
   attachmentIdParamSchema,
-  type BindEntityAttachmentInput,
   bindEntityAttachmentInputSchema,
   cleanupOrphansBodySchema,
-  type DocumentId,
+  INKADE_ERROR_CODES,
   InkadeError,
   isInkadeError,
   listAttachmentsQuerySchema,
+  unbindEntityAttachmentInputSchema,
+  type BindEntityAttachmentInput,
+  type DocumentId,
   type ObjectBlobRole,
   type OpenEntityType,
-  unbindEntityAttachmentInputSchema,
 } from "@inkade/core";
 import {
   GET_ATTACHMENTS_ENDPOINT,
@@ -330,7 +331,7 @@ export function registerAttachmentRoutes(
         const attachment = await services.attachment.getAttachment(principal, attachmentId);
         return contractJson(c, GET_ATTACHMENT_ENDPOINT, { attachment });
       } catch (err) {
-        if (isInkadeError(err) && err.code === "FORBIDDEN" && !isUnrestrictedAdmin(principal)) {
+        if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.Forbidden && !isUnrestrictedAdmin(principal)) {
           throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
         }
         rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
@@ -417,7 +418,7 @@ export function registerAttachmentRoutes(
     } catch (err) {
       if (
         isInkadeError(err) &&
-        err.code === "NOT_FOUND" &&
+        err.code === INKADE_ERROR_CODES.byKey.NotFound &&
         err.details?.attachmentStatus === "uploading"
       ) {
         return c.json(
@@ -435,7 +436,7 @@ export function registerAttachmentRoutes(
           },
         );
       }
-      if (isInkadeError(err) && err.code === "FORBIDDEN" && !isUnrestrictedAdmin(principal)) {
+      if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.Forbidden && !isUnrestrictedAdmin(principal)) {
         throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
       }
       rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);

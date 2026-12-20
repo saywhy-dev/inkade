@@ -5,6 +5,7 @@ import {
   deleteWorkflowStateInputSchema,
   InkadeError,
   updateWorkflowStateInputSchema,
+  WORKFLOW_SCOPE_TYPES,
   type CreateWorkflowStateInput,
   type Space,
   type UpdateWorkflowStateInput,
@@ -48,7 +49,7 @@ export class WorkflowStateService {
     state: WorkflowStateRecord,
     allSpaces: readonly Space[],
   ): Promise<boolean> {
-    if (state.scopeType === "workspace") {
+    if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) {
       return allSpaces.some((s) =>
         hasScopeAccess(
           principal.scope,
@@ -58,7 +59,7 @@ export class WorkflowStateService {
         ),
       );
     }
-    if (state.scopeType === "space" && state.scopeId) {
+    if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && state.scopeId) {
       return hasScopeAccess(
         principal.scope,
         "read",
@@ -66,7 +67,7 @@ export class WorkflowStateService {
         allSpaces,
       );
     }
-    if (state.scopeType === "project" && state.scopeId) {
+    if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && state.scopeId) {
       const project = await this.deps.kernel.work.getProjectById(
         principal.workspaceId,
         asProjectId(state.scopeId),
@@ -89,11 +90,11 @@ export class WorkflowStateService {
     allSpaces: readonly Space[],
   ): Promise<void> {
     assertNonEmptyWritePrincipal(principal, "mutate workflow state");
-    if (scopeType === "workspace") {
+    if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) {
       assertAdminPrincipal(principal, allSpaces);
       return;
     }
-    if (scopeType === "space") {
+    if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) {
       if (!scopeId || !allSpaces.some((s) => s.id === scopeId)) {
         throw new InkadeError("NOT_FOUND", `Space "${scopeId ?? ""}" not found`);
       }

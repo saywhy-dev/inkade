@@ -1,5 +1,7 @@
 import {
+  ADE_THREAD_STATUSES,
   asThreadBindingId,
+  BRIDGE_SESSION_STATUSES,
   formatHostDisplayName,
   maskMarkdownCodeBlocksAndSpans,
   type AdeKind,
@@ -52,9 +54,9 @@ function sanitizeMentionLabel(rawLabel: string): string {
 export function isBindingActiveForAgentMention(binding: AdeThreadBinding): boolean {
   if (binding.releasedAt !== null) return false;
   return (
-    binding.status === "running" ||
-    binding.status === "waiting_input" ||
-    binding.status === "queued"
+    binding.status === ADE_THREAD_STATUSES.byKey.Running ||
+    binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput ||
+    binding.status === ADE_THREAD_STATUSES.byKey.Queued
   );
 }
 
@@ -207,7 +209,7 @@ export function hasActiveAgentSurface(
   if (bindings && buildAgentMentionCandidates(bindings).length > 0) {
     return true;
   }
-  return Boolean(onlineBridgeSessions?.some((session) => session.status === "online"));
+  return Boolean(onlineBridgeSessions?.some((session) => session.status === BRIDGE_SESSION_STATUSES.byKey.Online));
 }
 
 /**

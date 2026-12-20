@@ -1,8 +1,10 @@
 import {
+  ADE_THREAD_STATUSES,
   analyzeTaskTiming,
   classifyTaskDateTone,
   extractInlineTags,
   isTaskCompleted,
+  WORKFLOW_STATE_CATEGORIES,
   type AdeThreadBinding,
   type ProjectRecord,
   type Space,
@@ -68,8 +70,8 @@ export function resolveTaskCardDerivations(input: TaskCardDerivationInput): Task
   const effectiveScheduledDate = task.scheduledDate ?? null;
   const isCompleted =
     isTaskCompleted(task) ||
-    workflowState?.category === "completed" ||
-    workflowState?.category === "canceled";
+    workflowState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed ||
+    workflowState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled;
   const timing = analyzeTaskTiming(
     {
       completedAt: isCompleted ? (task.completedAt ?? task.updatedAt) : null,
@@ -88,7 +90,7 @@ export function resolveTaskCardDerivations(input: TaskCardDerivationInput): Task
   const bindings = input.bindings ?? [];
   const activeDelegateBinding = task.delegatedBindingId
     ? bindings.find((b) => b.id === task.delegatedBindingId) ?? null
-    : bindings.find((b) => b.releasedAt === null && (b.status === "running" || b.status === "waiting_input" || b.status === "queued")) ?? null;
+    : bindings.find((b) => b.releasedAt === null && (b.status === ADE_THREAD_STATUSES.byKey.Running || b.status === ADE_THREAD_STATUSES.byKey.WaitingInput || b.status === ADE_THREAD_STATUSES.byKey.Queued)) ?? null;
 
   return {
     effectiveScheduledDate,

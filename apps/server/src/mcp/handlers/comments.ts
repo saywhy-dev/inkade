@@ -1,5 +1,6 @@
 import {
   assertNever,
+  COMMENT_STATUSES,
   InkadeError,
   type EntityCommentRecord,
   type InkadeToolOutputMap,
@@ -163,7 +164,7 @@ export function createCommentHandlers(
       return {
         comment: projectEntityCommentForMcp(reply, "detailed"),
         rootComment: projectEntityCommentForMcp(rootComment, "detailed"),
-        resolved: rootComment.status === "resolved",
+        resolved: rootComment.status === COMMENT_STATUSES.byKey.Resolved,
       };
     },
   };

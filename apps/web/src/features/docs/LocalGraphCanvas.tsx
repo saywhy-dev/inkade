@@ -7,6 +7,7 @@ import { RotateCcwIcon, StructureIcon, ZoomInIcon, ZoomOutIcon } from "@inkade/u
 import type React from "react";
 import { useId } from "react";
 import type { GraphSimLink, GraphSimNode } from "./LocalGraphPanel.tsx";
+import { DOCUMENT_GRAPH_EDGE_KINDS } from "@inkade/core";
 
 export const LOCAL_GRAPH_SVG_WIDTH = 340;
 export const LOCAL_GRAPH_SVG_HEIGHT = 270;
@@ -129,10 +130,10 @@ export function LocalGraphSvgCanvas({
                 <line
                   data-edge-id={link.id}
                   data-edge-kind={link.kind}
-                  markerEnd={link.kind === "link" ? `url(#${arrowMarkerId})` : undefined}
+                  markerEnd={link.kind === DOCUMENT_GRAPH_EDGE_KINDS.byKey.Link ? `url(#${arrowMarkerId})` : undefined}
                   pointerEvents="none"
                   stroke={isSelected ? "var(--primary)" : "currentColor"}
-                  strokeDasharray={link.kind === "semantic" ? "5 4" : undefined}
+                  strokeDasharray={link.kind === DOCUMENT_GRAPH_EDGE_KINDS.byKey.Semantic ? "5 4" : undefined}
                   strokeOpacity={isSelected ? 0.95 : isHighlighted ? 0.35 : 0.1}
                   strokeWidth={isSelected ? 2 : isHighlighted ? 1.5 : 1}
                   x1={x1}

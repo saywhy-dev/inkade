@@ -7,6 +7,7 @@ import {
   isContextPackTrustAllowed,
   isSystemInternalDocument,
   matchesEntityTypePattern,
+  SAVED_VIEW_TARGETS,
   type ContextPack,
   type ContextPackBreakdownItem,
   type DocumentSummary,
@@ -39,7 +40,7 @@ export async function resolveSavedViewEntityKeys(
   );
   if (!view) return new Set();
   const target = getSavedViewTarget(view);
-  if (target === "documents") {
+  if (target === SAVED_VIEW_TARGETS.byKey.Documents) {
     const viewRes = await deps.viewQuery.queryView(principal, {
       ...(view.filter.spaceId ? { spaceId: view.filter.spaceId } : {}),
       ...(view.filter.kind ? { kind: view.filter.kind } : {}),
@@ -55,7 +56,7 @@ export async function resolveSavedViewEntityKeys(
   }
 
   const res = await deps.viewQuery.queryEntities(principal, {
-    entityTypes: [target === "tasks" ? "task" : "project"],
+    entityTypes: [target === SAVED_VIEW_TARGETS.byKey.Tasks ? "task" : "project"],
     ...(view.filter.spaceId ? { spaceId: view.filter.spaceId } : {}),
     ...(view.filter.projectId ? { projectId: view.filter.projectId } : {}),
     ...(view.filter.tag ? { tags: [view.filter.tag] } : {}),
@@ -66,7 +67,7 @@ export async function resolveSavedViewEntityKeys(
     res.items
       .map((item) => (typeof item.id === "string" ? item.id : null))
       .filter((id): id is string => id !== null)
-      .map((id) => `${target === "tasks" ? "task" : "project"}:${id}`),
+      .map((id) => `${target === SAVED_VIEW_TARGETS.byKey.Tasks ? "task" : "project"}:${id}`),
   );
 }
 

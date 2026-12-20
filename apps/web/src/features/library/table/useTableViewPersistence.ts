@@ -18,6 +18,7 @@ import {
   TOGGLEABLE_BUILTIN_COLS,
 } from "./column-registry.ts";
 import { PROPERTY_FIELD_STRATEGIES } from "./property-field-strategies.ts";
+import { SORT_DIRECTIONS } from "@inkade/core";
 
 function partitionPinnedFirst(rows: Row<DocumentSummary>[]): Row<DocumentSummary>[] {
   const pinned: Row<DocumentSummary>[] = [];
@@ -202,10 +203,10 @@ export function useTableVirtualWindow({
     }
     pendingInternalSortRef.current = null;
     if (tableSortRules) {
-      setSorting(tableSortRules.map((r) => ({ id: r.field, desc: r.dir === "desc" })));
+      setSorting(tableSortRules.map((r) => ({ id: r.field, desc: r.dir === SORT_DIRECTIONS.byKey.Desc })));
       return;
     }
-    setSorting([{ id: sortBy, desc: sortDir === "desc" }]);
+    setSorting([{ id: sortBy, desc: sortDir === SORT_DIRECTIONS.byKey.Desc }]);
   }, [pendingInternalSortRef, setSorting, sortBy, sortDir, tableSortRules]);
 
   useEffect(() => {

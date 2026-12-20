@@ -26,6 +26,7 @@ import {
   useSettingsSearchRegistry,
 } from "./settings-search-context.tsx";
 import type { SettingsTranslationKey } from "./types.ts";
+import { SANDBOX_ISOLATION_MODES } from "@inkade/core";
 
 const SECURITY_CHECKLIST_KEYS: readonly SettingsTranslationKey[] = [
   "settings.securityCheckCookieStrip",
@@ -146,7 +147,7 @@ export function SecurityRuntimeSection(): React.ReactElement {
   useSettingsDisclosureAutoExpand(SECURITY_DISCLOSURE_SETTING_IDS, expandSecurityDetails);
 
   const status = runtimeQuery.data;
-  const isSameSite = status?.sameSite === true || status?.mode === "same_site";
+  const isSameSite = status?.sameSite === true || status?.mode === SANDBOX_ISOLATION_MODES.byKey.SameSite;
 
   const refreshAction = (
     <Button

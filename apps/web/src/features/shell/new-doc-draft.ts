@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   asSpaceId,
+  DOCUMENT_KINDS,
   stripLeadingDuplicateTitle,
   type DocumentRecord,
   type OutlineBatchOperation,
@@ -101,7 +102,7 @@ export function readStoredNewDocDraft(
   }
   return {
     draftKey,
-    kind: parsed.kind === "outline" ? "outline" : "article",
+    kind: parsed.kind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article",
     spaceId: asSpaceId(parsed.spaceId),
     title: typeof parsed.title === "string" ? parsed.title : "",
     contentMarkdown: typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "",

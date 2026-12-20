@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
   InkadeError,
   type AuditBatchId,
   type AuditLogRecord,
@@ -290,7 +291,7 @@ export async function planBatchRollback(
     }
     const target = resolveAuditEntryTarget(entry);
     if (!target) continue;
-    if (target.entityType === "document" && !entry.undoPayload) {
+    if (target.entityType === CORE_ENTITY_TYPES.byKey.Document && !entry.undoPayload) {
       const docId = entry.documentId ?? asDocumentId(target.entityId);
       const list = docEntriesById.get(docId);
       if (list) list.push(entry);

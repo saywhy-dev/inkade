@@ -1,8 +1,10 @@
 import {
   buildOutlineChildrenMap,
+  DOCUMENT_VISIBILITIES,
   extractReferencedBlobIds,
   InkadeError,
   type ActorType,
+  type ApiTokenId,
   type AttachmentId,
   type AuditBatchId,
   type DocumentRecord,
@@ -13,7 +15,6 @@ import {
   type RevisionId,
   type TokenScope,
   type UserId,
-  type ApiTokenId,
   type WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -80,7 +81,7 @@ export async function syncOutlineSideEffects(
   );
 
   await kernel.searchRag.deleteSearchIndexByScopeRootAndType(doc.id, "outline_node");
-  if (doc.visibility === "system_hidden" || doc.trashedAt !== null) {
+  if (doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden || doc.trashedAt !== null) {
     return;
   }
   await kernel.searchRag.upsertSearchIndexAndFts({

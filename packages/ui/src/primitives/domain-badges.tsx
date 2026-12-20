@@ -79,14 +79,7 @@ export interface HostToneStyle {
   readonly pillClass: string;
 }
 
-const HOST_TONES: readonly UiHostBadgeTone[] = [
-  "blue",
-  "emerald",
-  "violet",
-  "amber",
-  "rose",
-  "slate",
-];
+const HOST_TONES: readonly UiHostBadgeTone[] = [...UI_HOST_BADGE_TONES, "slate"];
 
 export const HOST_TONE_STYLES: Readonly<Record<UiHostBadgeTone, HostToneStyle>> =
   Object.fromEntries(

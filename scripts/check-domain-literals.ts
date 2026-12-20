@@ -39,6 +39,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const WORKSPACE_PACKAGES = [
   "packages/core",
+  "packages/i18n",
   "packages/clipper-core",
   "packages/db",
   "packages/sync-engine",
@@ -516,20 +517,29 @@ export function auditDomainLiterals(
     scannedFiles: 0,
   };
 
-  for (const pkg of selectedPackages) {
-    const tsconfigPath = resolve(repoRoot, pkg, "tsconfig.json");
-    if (!existsSync(tsconfigPath)) continue;
-    const parsed = loadTsConfig(tsconfigPath);
-    const program = ts.createProgram(parsed.fileNames, parsed.options);
-    const checker = program.getTypeChecker();
+  const scannedRelPaths = new Set<string>();
 
-    for (const sf of program.getSourceFiles()) {
-      const relPath = normalizeCatalogRelPath(repoRoot, sf.fileName);
-      if (!relPath.startsWith(`${pkg}/`)) continue;
-      if (isExcludedDomainLiteralFile(relPath) || isSqlSchemaExemptFile(relPath)) continue;
-      if (pkg === "packages/editor-host" && !relPath.startsWith("packages/editor-host/src/")) continue;
-      state.scannedFiles += 1;
-      scanSourceFile(state, pkg, relPath, sf, checker);
+  for (const pkg of selectedPackages) {
+    const tsconfigCandidates = [
+      resolve(repoRoot, pkg, "tsconfig.json"),
+      resolve(repoRoot, pkg, "tsconfig.verify.json"),
+    ];
+    for (const tsconfigPath of tsconfigCandidates) {
+      if (!existsSync(tsconfigPath)) continue;
+      const parsed = loadTsConfig(tsconfigPath);
+      const program = ts.createProgram(parsed.fileNames, parsed.options);
+      const checker = program.getTypeChecker();
+
+      for (const sf of program.getSourceFiles()) {
+        const relPath = normalizeCatalogRelPath(repoRoot, sf.fileName);
+        if (!relPath.startsWith(`${pkg}/`)) continue;
+        if (scannedRelPaths.has(relPath)) continue;
+        if (isExcludedDomainLiteralFile(relPath) || isSqlSchemaExemptFile(relPath)) continue;
+        if (pkg === "packages/editor-host" && !relPath.startsWith("packages/editor-host/src/")) continue;
+        scannedRelPaths.add(relPath);
+        state.scannedFiles += 1;
+        scanSourceFile(state, pkg, relPath, sf, checker);
+      }
     }
   }
 

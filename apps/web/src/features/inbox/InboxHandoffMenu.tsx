@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentSummary,
@@ -82,7 +83,7 @@ export function InboxHandoffMenu({
     const deduped = new Map<DocumentId, DocumentSummary>();
     for (const candidate of [...(outlinesQuery.data ?? []), ...allDocs]) {
       if (
-        candidate.kind === "outline" &&
+        candidate.kind === DOCUMENT_KINDS.byKey.Outline &&
         candidate.id !== doc.id &&
         candidate.trashedAt === null &&
         !deduped.has(candidate.id)

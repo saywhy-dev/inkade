@@ -1,4 +1,4 @@
-import { type WorkspaceId } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, type WorkspaceId } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import { computeSyncNamespace } from "@inkade/sync-engine";
 import {
@@ -66,7 +66,7 @@ export function resolveMobileSyncNamespace(): string {
   const { baseUrl, whoami } = state.connection;
   const workspaceId = state.activeWorkspaceId ?? whoami.workspaceId;
   const principalId =
-    whoami.principalKind === "user"
+    whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? `user:${whoami.userId ?? ""}`
       : `token:${whoami.tokenId ?? ""}`;
   return computeSyncNamespace({

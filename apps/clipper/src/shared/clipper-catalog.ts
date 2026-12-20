@@ -76,8 +76,6 @@ export const CLIPPER_LOCALES = [
   { id: "en-US", labelKey: "clipper.languageEn" },
 ] as const satisfies readonly CatalogOption<InkadeLocale>[];
 
-export const HIGHLIGHT_COLOR_ORDER = ["amber", "rose", "emerald", "sky", "violet", "slate"] as const;
-
 export const HIGHLIGHT_COLORS = [
   { id: "amber", labelKey: "clipper.colorAmber", swatchCss: "var(--color-amber-500, #f59e0b)" },
   { id: "rose", labelKey: "clipper.colorRose", swatchCss: "var(--color-rose-500, #f43f5e)" },
@@ -86,6 +84,15 @@ export const HIGHLIGHT_COLORS = [
   { id: "violet", labelKey: "clipper.colorViolet", swatchCss: "var(--color-violet-500, #8b5cf6)" },
   { id: "slate", labelKey: "clipper.colorSlate", swatchCss: "var(--color-slate-500, #64748b)" },
 ] as const satisfies readonly (CatalogOption<CommentColor> & { readonly swatchCss: string })[];
+
+export const HIGHLIGHT_COLOR_ORDER = [
+  HIGHLIGHT_COLORS[0].id,
+  HIGHLIGHT_COLORS[1].id,
+  HIGHLIGHT_COLORS[2].id,
+  HIGHLIGHT_COLORS[3].id,
+  HIGHLIGHT_COLORS[4].id,
+  HIGHLIGHT_COLORS[5].id,
+] as const;
 
 export const HIGHLIGHT_SWATCH_CSS: Readonly<Record<CommentColor, string>> = {
   amber: HIGHLIGHT_COLORS[0].swatchCss,

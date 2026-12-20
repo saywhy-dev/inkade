@@ -11,6 +11,7 @@ import type {
   CommandPaletteScopeLockChip,
   CommandSearchMode,
 } from "./command-palette-types.tsx";
+import { SEMANTIC_SEARCH_MODES } from "@inkade/core";
 
 export interface CommandSearchHeaderProps {
   readonly query: string;
@@ -91,11 +92,11 @@ function resolveSearchModeLabel(
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string {
   switch (searchMode) {
-    case "hybrid":
+    case SEMANTIC_SEARCH_MODES.byKey.Hybrid:
       return t("command.modeHybrid");
-    case "semantic":
+    case SEMANTIC_SEARCH_MODES.byKey.Semantic:
       return t("command.matchSourceSemantic");
-    case "keyword":
+    case SEMANTIC_SEARCH_MODES.byKey.Keyword:
       return t("command.modeKeyword");
   }
 }
@@ -107,7 +108,7 @@ function CommandSearchModeToggle({
 }: Pick<CommandSearchHeaderProps, "isCommandMode" | "searchMode" | "onSearchModeChange">): React.ReactElement {
   const { t } = useInkadeTranslation();
   const formatShortcut = useShortcutDisplayFormatter();
-  const isSemanticMode = searchMode === "hybrid" || searchMode === "semantic";
+  const isSemanticMode = searchMode === SEMANTIC_SEARCH_MODES.byKey.Hybrid || searchMode === SEMANTIC_SEARCH_MODES.byKey.Semantic;
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       {isCommandMode && (
@@ -121,7 +122,7 @@ function CommandSearchModeToggle({
           className={!onSearchModeChange ? "disabled:opacity-100" : undefined}
           disabled={!onSearchModeChange}
           leading={isSemanticMode ? <SparklesIcon className="size-3" /> : <SearchIcon className="size-3" />}
-          onClick={() => onSearchModeChange?.(searchMode === "keyword" ? "hybrid" : "keyword")}
+          onClick={() => onSearchModeChange?.(searchMode === SEMANTIC_SEARCH_MODES.byKey.Keyword ? "hybrid" : "keyword")}
           size="sm"
           title={t("command.toggleSearchModeTitle")}
           trailing={

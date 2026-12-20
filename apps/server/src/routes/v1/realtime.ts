@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
+  AUDIT_PRINCIPAL_KINDS,
   embedCommandInputSchema,
   embedShellEventInputSchema,
   InkadeError,
@@ -109,8 +110,8 @@ export function registerRealtimeRoutes(
         payload: {
           direction: "inkade_to_host",
           embedSessionId: effectiveEmbedSessionId,
-          targetTokenId: principal.kind === "token" ? principal.tokenId : null,
-          targetUserId: principal.kind === "user" ? principal.userId : null,
+          targetTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null,
+          targetUserId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : null,
           message: body.message,
         },
       });
@@ -160,8 +161,8 @@ export function registerRealtimeRoutes(
         payload: {
           direction: "host_to_inkade",
           embedSessionId: resolvedEmbedSessionId,
-          targetTokenId: principal.kind === "token" ? principal.tokenId : null,
-          targetUserId: principal.kind === "user" ? principal.userId : null,
+          targetTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null,
+          targetUserId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : null,
           message: body.message,
         },
       });
@@ -178,8 +179,8 @@ export function registerRealtimeRoutes(
   router.get("/events", async (c) => {
     const principal = c.get("principal");
     const subscriberIdentity = {
-      tokenId: principal.kind === "token" ? principal.tokenId : null,
-      userId: principal.kind === "user" ? principal.userId : null,
+      tokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null,
+      userId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : null,
       embedSessionId: c.get("embedSessionId") ?? null,
     };
 

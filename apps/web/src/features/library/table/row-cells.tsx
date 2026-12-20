@@ -146,14 +146,14 @@ export function PriorityCellEditor({
         >
           <Badge
             className={
-              docPriority !== "none"
+              docPriority !== TASK_PRIORITIES.byKey.None
                 ? priorityStyle.pillClass
                 : "border-transparent text-muted-foreground hover:border-border hover:bg-muted"
             }
             size="sm"
-            variant={docPriority !== "none" ? "outline" : "secondary"}
+            variant={docPriority !== TASK_PRIORITIES.byKey.None ? "outline" : "secondary"}
           >
-            {docPriority !== "none" && <StatusDot className={priorityStyle.dotClass} size="xs" />}
+            {docPriority !== TASK_PRIORITIES.byKey.None && <StatusDot className={priorityStyle.dotClass} size="xs" />}
             <span>{formatDocumentPriorityLabel(doc, null, t)}</span>
           </Badge>
         </PopoverTrigger>
@@ -166,9 +166,9 @@ export function PriorityCellEditor({
             options={TASK_PRIORITIES.values.map((p) => ({
               value: p,
               label:
-                p === "none" ? t("library.priorityNone") : t(getTaskPriorityLabelKey(p, true)),
+                p === TASK_PRIORITIES.byKey.None ? t("library.priorityNone") : t(getTaskPriorityLabelKey(p, true)),
               leading:
-                p !== "none" ? (
+                p !== TASK_PRIORITIES.byKey.None ? (
                   <StatusDot className={getTaskPriorityStyle(p).dotClass} size="sm" />
                 ) : undefined,
             }))}

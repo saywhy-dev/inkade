@@ -125,8 +125,9 @@ export interface WebhookIngestResult {
   readonly batchId: AuditBatchId;
 }
 
-export const audioTranscribeTargetSchema = z.enum(["clip", "daily", "document"]);
-export type AudioTranscribeTarget = z.infer<typeof audioTranscribeTargetSchema>;
+export const AUDIO_TRANSCRIBE_TARGETS = /*#__PURE__*/ defineLiteralSet(["clip", "daily", "document"]);
+export type AudioTranscribeTarget = (typeof AUDIO_TRANSCRIBE_TARGETS.values)[number];
+export const audioTranscribeTargetSchema = z.enum(AUDIO_TRANSCRIBE_TARGETS.values);
 
 export const AUDIO_TRANSCRIBE_MODES = /*#__PURE__*/ defineLiteralSet(["raw_only", "merge_notes"]);
 export type AudioTranscribeMode = (typeof AUDIO_TRANSCRIBE_MODES.values)[number];

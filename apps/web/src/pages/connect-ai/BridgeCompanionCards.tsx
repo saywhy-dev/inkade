@@ -1,4 +1,5 @@
 import {
+  BRIDGE_SESSION_STATUSES,
   formatHostDisplayName,
   type BridgeSessionRecord,
   type ConnectHostKind,
@@ -146,7 +147,7 @@ export function BridgeSessionsSection({
       ) : (
         <div className="divide-y divide-border/60 rounded-lg border border-border/70 bg-background/70">
           {bridgeSessions.map((session) => {
-            const isOnline = session.status === "online";
+            const isOnline = session.status === BRIDGE_SESSION_STATUSES.byKey.Online;
             const statusLabel = isOnline
               ? t("connect.bridgeStatusOnline")
               : t("connect.bridgeStatusOffline");

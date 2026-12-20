@@ -1,5 +1,6 @@
 import {
   asProjectMilestoneId,
+  TASK_PRIORITIES,
   type ProjectId,
   type ProjectMilestoneId,
   type TaskPriority,
@@ -51,17 +52,17 @@ export function PriorityPropertyPill({
             disabled={readonly}
             size="xs"
             type="button"
-            variant={priorityDraft !== "none" ? "secondary" : "outline"}
+            variant={priorityDraft !== TASK_PRIORITIES.byKey.None ? "secondary" : "outline"}
           />
         }
       >
-        {priorityDraft === "none" ? (
+        {priorityDraft === TASK_PRIORITIES.byKey.None ? (
           <FlagIcon className="size-3.5 text-muted-foreground" />
         ) : (
           <StatusDot className={priorityStyle.dotClass} size="sm" />
         )}
         <span>
-          {priorityDraft === "none"
+          {priorityDraft === TASK_PRIORITIES.byKey.None
             ? t("tasks.priorityLabel")
             : t(getTaskPriorityLabelKey(priorityDraft, true))}
         </span>

@@ -1,4 +1,6 @@
 import {
+  AI_PROVIDER_PRESETS,
+  BRIEFING_TARGET_MODES,
   todayLocalDateString,
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
@@ -91,7 +93,7 @@ async function synthesizeBriefingMarkdown(
     (settings.enabled &&
       Boolean(settings.model.trim()) &&
       Boolean(settings.baseUrl.trim()) &&
-      (settings.provider === "ollama" || Boolean(settings.apiKey.trim())));
+      (settings.provider === AI_PROVIDER_PRESETS.byKey.Ollama || Boolean(settings.apiKey.trim())));
 
   const renderedPrompt = renderTemplateTokens(job.promptTemplate, job);
   if (!hasConfiguredLlm) {
@@ -195,7 +197,7 @@ async function writeDailySectionTarget(
 
   const beforeRev = await deps.kernel.proseTree.getLatestRevision(daily.document.id);
   const sectionTitle = renderTemplateTokens(
-    job.target.mode === "daily_section" ? job.target.sectionHeading : job.name,
+    job.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection ? job.target.sectionHeading : job.name,
     job,
   );
   const ops = parseMarkdownLinesToOutlineNodes(
@@ -271,7 +273,7 @@ async function writeNewArticleTarget(
     allSpaces,
   );
 
-  const titleTemplate = job.target.mode === "space_article" ? job.target.titleTemplate : job.name;
+  const titleTemplate = job.target.mode === BRIEFING_TARGET_MODES.byKey.SpaceArticle ? job.target.titleTemplate : job.name;
   const title = renderTemplateTokens(titleTemplate, job);
   const fullMarkdown = appendReferencesFooter(
     rawMarkdown,
@@ -355,7 +357,7 @@ export function createBriefingWriteCommand(params: {
         deps,
         principal,
         input.job,
-        input.job.target.mode === "daily_section" ? "append" : "write",
+        input.job.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection ? "append" : "write",
         input.allSpaces,
       );
       return { rawMarkdown, targetSpaceId };
@@ -363,7 +365,7 @@ export function createBriefingWriteCommand(params: {
     commit: async ({ principal, input, prepared, execCtx }) => {
       const { job, run, batchId, allSpaces, evidence, startedMs } = input;
       const targetResult =
-        job.target.mode === "daily_section"
+        job.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection
           ? await writeDailySectionTarget(
               deps,
               principal,

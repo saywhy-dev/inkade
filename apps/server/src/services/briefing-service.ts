@@ -1,4 +1,6 @@
 import {
+  BRIEFING_EXECUTION_PATHS,
+  BRIEFING_TARGET_MODES,
   InkadeError,
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
@@ -208,7 +210,7 @@ export class BriefingService {
         throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
       }
       const requiredTargetPerm =
-        job.executionPath === "external_ade" || job.target.mode === "daily_section" ? "append" : "write";
+        job.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde || job.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection ? "append" : "write";
       const targetSpaceId = await authorizeBriefingJobRuntimeTargetOp(
         this.deps,
         principal,

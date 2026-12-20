@@ -1,4 +1,5 @@
 import {
+  TASK_BUCKETS,
   type TaskBucket,
   type TaskId,
   type TaskRecord,
@@ -44,10 +45,10 @@ function resolveGroupDefaultScheduleDate(
   todayStr: string,
   tomorrowStr: string,
 ): string | null {
-  if (bucket === "tomorrow") return tomorrowStr;
-  if (bucket === "week") return shiftDailyDate(todayStr, 2);
-  if (bucket === "upcoming") return shiftDailyDate(todayStr, 8);
-  if (bucket === "anytime") return null;
+  if (bucket === TASK_BUCKETS.byKey.Tomorrow) return tomorrowStr;
+  if (bucket === TASK_BUCKETS.byKey.Week) return shiftDailyDate(todayStr, 2);
+  if (bucket === TASK_BUCKETS.byKey.Upcoming) return shiftDailyDate(todayStr, 8);
+  if (bucket === TASK_BUCKETS.byKey.Anytime) return null;
   return todayStr;
 }
 

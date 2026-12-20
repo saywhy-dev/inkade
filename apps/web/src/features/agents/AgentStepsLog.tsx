@@ -7,6 +7,7 @@ import { CheckIcon, ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatElapsedDuration, type SharedI18nTranslateFn } from "../shared/formatters.ts";
+import { AGENT_STEP_STATUSES } from "@inkade/core";
 
 const MAX_VISIBLE_SOURCE_PILLS = 3;
 
@@ -58,12 +59,12 @@ export function shouldAutoCollapseSteps(
   collapseOnComplete: boolean,
 ): boolean {
   if (!collapseOnComplete || !wasRunning || steps.length === 0) return false;
-  return !steps.some((s) => s.status === "running") && steps.every((s) => s.status === "completed");
+  return !steps.some((s) => s.status === AGENT_STEP_STATUSES.byKey.Running) && steps.every((s) => s.status === AGENT_STEP_STATUSES.byKey.Completed);
 }
 
 function formatStepDurationLabel(step: AgentStepItem, t: SharedI18nTranslateFn): string {
-  if (step.status === "running") return t("agentControl.stepStatusRunning");
-  if (step.status === "failed" && step.durationMs == null) return t("agentControl.stepStatusFailed");
+  if (step.status === AGENT_STEP_STATUSES.byKey.Running) return t("agentControl.stepStatusRunning");
+  if (step.status === AGENT_STEP_STATUSES.byKey.Failed && step.durationMs == null) return t("agentControl.stepStatusFailed");
   if (step.durationMs == null) return t("agentControl.stepStatusPending");
   return formatElapsedDuration(step.durationMs, t);
 }
@@ -183,9 +184,9 @@ export function AgentStepsLog({
   const { t } = useInkadeTranslation();
   const [expanded, setExpanded] = useState(defaultExpanded);
 
-  const hasRunning = steps.some((s) => s.status === "running");
-  const hasFailed = steps.some((s) => s.status === "failed");
-  const completedCount = steps.filter((s) => s.status === "completed").length;
+  const hasRunning = steps.some((s) => s.status === AGENT_STEP_STATUSES.byKey.Running);
+  const hasFailed = steps.some((s) => s.status === AGENT_STEP_STATUSES.byKey.Failed);
+  const completedCount = steps.filter((s) => s.status === AGENT_STEP_STATUSES.byKey.Completed).length;
   const wasRunningRef = useRef<boolean>(hasRunning);
 
   useEffect(() => {
@@ -245,7 +246,7 @@ export function AgentStepsLog({
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <StatusDot
                   className={cn("ring-2 ring-card", STEP_DOT_CLASS[step.status])}
-                  pulse={step.status === "running"}
+                  pulse={step.status === AGENT_STEP_STATUSES.byKey.Running}
                   size="xs"
                 />
                 <span className={cn("truncate", STEP_LABEL_CLASS[step.status])}>{step.label}</span>

@@ -1,4 +1,5 @@
 import type { EntityCommentRecord } from "@inkade/core/clipper-lite";
+import { COMMENT_ANCHOR_KINDS } from "@inkade/core/clipper-lite";
 
 export interface TemplateHighlightSummary {
   readonly quote: string;
@@ -13,7 +14,7 @@ export function getCommentQuote(comment: EntityCommentRecord): string {
 
 /** Returns whether an entity comment carries a live DOM text-quote anchor. */
 export function isTextQuoteComment(comment: EntityCommentRecord): boolean {
-  return comment.anchorKind === "text_quote" && Boolean(comment.anchor?.quote?.trim());
+  return comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && Boolean(comment.anchor?.quote?.trim());
 }
 
 /** Maps active text-quote comments onto the Liquid template `highlights` view model. */

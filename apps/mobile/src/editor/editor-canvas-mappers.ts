@@ -1,5 +1,8 @@
 import {
+  COMMENT_ANCHOR_KINDS,
+  DOCUMENT_KINDS,
   extractExcerpt,
+  MOBILE_CANVAS_MODES,
   resolveDocumentDisplayTitle,
   type AdeThreadBinding,
   type DocumentRecord,
@@ -50,7 +53,7 @@ function mapCommentsToCanvasSummaries(
     .filter(
       (comment) =>
         comment.deletedAt === null &&
-        comment.anchorKind === "text_quote" &&
+        comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote &&
         (comment.anchor?.quote ?? "").trim().length > 0,
     )
     .map((comment) => ({
@@ -94,7 +97,7 @@ export function toMobileCanvasInitMessage(input: {
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
 }): Extract<MobileHostToCanvasMessage, { readonly kind: "init" }> {
   const mappedOutlineNodes =
-    input.document.kind === "outline"
+    input.document.kind === DOCUMENT_KINDS.byKey.Outline
       ? mapOutlineNodesToCanvasSummaries(input.outlineNodes)
       : undefined;
   return {
@@ -121,7 +124,7 @@ export function toMobileCanvasDocumentUpdateMessage(input: {
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
 }): Extract<MobileHostToCanvasMessage, { readonly kind: "document_update" }> {
   const mappedOutlineNodes =
-    input.document.kind === "outline"
+    input.document.kind === DOCUMENT_KINDS.byKey.Outline
       ? mapOutlineNodesToCanvasSummaries(input.outlineNodes)
       : undefined;
   return {
@@ -169,7 +172,7 @@ export function shouldHideReaderChrome(
   scrollY: number,
   mode: MobileCanvasMode,
 ): boolean {
-  if (mode !== "read") return false;
+  if (mode !== MOBILE_CANVAS_MODES.byKey.Read) return false;
   return direction === "down" && scrollY > READER_CHROME_HIDE_SCROLL_Y;
 }
 
@@ -178,7 +181,7 @@ export function resolveQuickViewVisibleForScroll(
   scrollY: number,
   mode: MobileCanvasMode,
 ): boolean {
-  if (mode !== "read") return false;
+  if (mode !== MOBILE_CANVAS_MODES.byKey.Read) return false;
   if (scrollY > QUICK_VIEW_HIDE_SCROLL_Y) return false;
   if (scrollY <= QUICK_VIEW_SHOW_SCROLL_Y) return true;
   return currentlyVisible;
@@ -194,7 +197,7 @@ export function resolveMetaStripVisibleForScroll(
   scrollY: number,
   mode: MobileCanvasMode,
 ): boolean {
-  if (mode !== "read") return false;
+  if (mode !== MOBILE_CANVAS_MODES.byKey.Read) return false;
   if (scrollY > META_STRIP_HIDE_SCROLL_Y) return false;
   if (scrollY <= META_STRIP_SHOW_SCROLL_Y) return true;
   return currentlyVisible;

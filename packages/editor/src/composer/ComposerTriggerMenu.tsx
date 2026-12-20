@@ -1,6 +1,6 @@
 "use client";
 
-import { asDocumentId, resolveDocumentDisplayTitle, type DocumentId, type Space } from "@inkade/core";
+import { asDocumentId, resolveDocumentDisplayTitle, TRIGGER_KINDS, type DocumentId, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, DocumentKindIcon, GlideHighlight, Heading1Icon, Kbd } from "@inkade/ui";
 import {
@@ -59,21 +59,21 @@ export function ComposerTriggerMenu({
       header={
         <div className="flex items-center justify-between border-b border-border/60 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
           <span>
-            {triggerMatch.kind === "slash"
+            {triggerMatch.kind === TRIGGER_KINDS.byKey.Slash
               ? t("editor.composerSlashPromptGroup")
               : t("editor.composerMentionDocGroup")}
           </span>
           <Kbd>
-            {triggerMatch.kind === "slash"
+            {triggerMatch.kind === TRIGGER_KINDS.byKey.Slash
               ? "/"
-              : triggerMatch.kind === "wikilink"
+              : triggerMatch.kind === TRIGGER_KINDS.byKey.Wikilink
                 ? "[["
                 : "@"}
           </Kbd>
         </div>
       }
       isEmpty={triggerItems.length === 0}
-      open={triggerMatch.kind !== "slash" || triggerItems.length > 0}
+      open={triggerMatch.kind !== TRIGGER_KINDS.byKey.Slash || triggerItems.length > 0}
       portal
       preview={
         previewDoc ? (

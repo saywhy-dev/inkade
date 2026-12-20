@@ -1,4 +1,6 @@
 import {
+  ACTOR_TYPES,
+  DOCUMENT_KINDS,
   InkadeError,
   isValidDailyDate,
   PERMISSION_RANK,
@@ -264,7 +266,7 @@ async function applyDefaultDailyTemplate(
   const defaultTemplate = await deps.kernel.workspaceAuth.getDefaultDailyTemplate(
     principal.workspaceId,
   );
-  if (!defaultTemplate || defaultTemplate.kind !== "outline") return;
+  if (!defaultTemplate || defaultTemplate.kind !== DOCUMENT_KINDS.byKey.Outline) return;
 
   const rendered = renderTemplateVariables(defaultTemplate.contentMarkdown, {
     date: dailyDate,
@@ -272,7 +274,7 @@ async function applyDefaultDailyTemplate(
     space: dailySpace.name,
     title: document.title,
   });
-  const actorType = principal.actorType === "agent" ? "agent" : "human";
+  const actorType = principal.actorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human";
   const ops = buildTemplateOutlineCreateOps(
     document.id,
     rendered,

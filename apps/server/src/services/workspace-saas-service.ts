@@ -1,6 +1,8 @@
 import {
   assertWorkspaceRole,
+  AUDIT_PRINCIPAL_KINDS,
   InkadeError,
+  WORKSPACE_ROLES,
   type CreateWorkspaceRequestInput,
   type UpdateWorkspaceRequestInput,
   type UserId,
@@ -109,7 +111,7 @@ export class WorkspaceSaasService {
   }
 
   async listWorkspaces(principal: Principal): Promise<readonly WorkspaceMembershipSummary[]> {
-    if (principal.kind === "user") {
+    if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
       const list = await this.deps.kernel.workspaceAuth.listWorkspacesForUser(principal.userId);
       if (list.length > 0 || principal.userId !== DEFAULT_LOCAL_OWNER_ID) {
         return list;
@@ -243,13 +245,13 @@ export class WorkspaceSaasService {
       if (!target) {
         throw new InkadeError("NOT_FOUND", `Workspace member "${targetUserId}" not found`);
       }
-      if (actor.role !== "owner" && (target.role === "owner" || nextRole === "owner")) {
+      if (actor.role !== WORKSPACE_ROLES.byKey.Owner && (target.role === WORKSPACE_ROLES.byKey.Owner || nextRole === WORKSPACE_ROLES.byKey.Owner)) {
         throw new InkadeError(
           "FORBIDDEN",
           "Only workspace owners can assign or modify the owner role",
         );
       }
-      if (target.role === "owner" && nextRole !== "owner") {
+      if (target.role === WORKSPACE_ROLES.byKey.Owner && nextRole !== WORKSPACE_ROLES.byKey.Owner) {
         const ownerCount = await this.deps.kernel.workspaceAuth.countWorkspaceOwners(workspaceId);
         if (ownerCount <= 1) {
           throw new InkadeError("VALIDATION_ERROR", "Cannot demote the last workspace owner");
@@ -290,10 +292,10 @@ export class WorkspaceSaasService {
       if (!target) {
         throw new InkadeError("NOT_FOUND", `Workspace member "${targetUserId}" not found`);
       }
-      if (!isSelfLeave && target.role === "owner" && actor.role !== "owner") {
+      if (!isSelfLeave && target.role === WORKSPACE_ROLES.byKey.Owner && actor.role !== WORKSPACE_ROLES.byKey.Owner) {
         throw new InkadeError("FORBIDDEN", "Only workspace owners can remove another owner");
       }
-      if (target.role === "owner") {
+      if (target.role === WORKSPACE_ROLES.byKey.Owner) {
         const ownerCount = await this.deps.kernel.workspaceAuth.countWorkspaceOwners(workspaceId);
         if (ownerCount <= 1) {
           throw new InkadeError("VALIDATION_ERROR", "Cannot remove the last workspace owner");

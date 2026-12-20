@@ -1,5 +1,6 @@
 import {
   asOutlineNodeId,
+  CORE_ENTITY_TYPES,
   intersectEntityTypePatterns,
   type ContentTrustTier,
   type DocumentId,
@@ -226,7 +227,7 @@ export async function collectFtsChunkHits(params: {
     const matchedChunk =
       (hit.nodeId
         ? entityChunks.find(
-            (c) => c.entityType === "outline_node" && c.entityId === hit.nodeId,
+            (c) => c.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && c.entityId === hit.nodeId,
           )
         : undefined) ?? entityChunks[0];
     if (!matchedChunk || seenChunkKeys.has(matchedChunk.id)) continue;
@@ -248,7 +249,7 @@ export async function collectFtsChunkHits(params: {
         headingPath: matchedChunk.headingPath,
         nodeId:
           hit.nodeId ??
-          (matchedChunk.entityType === "outline_node"
+          (matchedChunk.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode
             ? asOutlineNodeId(matchedChunk.entityId)
             : null),
         snippet: hit.snippet || matchedChunk.snippet || hit.title,

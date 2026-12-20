@@ -19,6 +19,7 @@ import {
 import { resolveWebContinueLastIdentity } from "../../lib/continue-last-record.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 function findLiveNode(
   nodes: readonly { readonly id: OutlineNodeId; readonly deletedAt: string | null }[],
@@ -65,7 +66,7 @@ export function DailyContinueLastBanner({
 
   const doc = docQuery.data;
   const validDoc =
-    candidate && doc && doc.kind === "outline" && doc.trashedAt === null ? doc : null;
+    candidate && doc && doc.kind === DOCUMENT_KINDS.byKey.Outline && doc.trashedAt === null ? doc : null;
 
   const handleDismiss = useCallback(() => {
     if (!identity) return;

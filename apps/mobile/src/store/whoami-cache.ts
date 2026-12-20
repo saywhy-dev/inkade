@@ -3,6 +3,7 @@ import {
   asSpaceId,
   asUserId,
   asWorkspaceId,
+  AUDIT_PRINCIPAL_KINDS,
   contentTrustTierSchema,
   entityTypePatternSchema,
   isPlainRecord,
@@ -164,7 +165,7 @@ function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
 export function validateWhoAmIScopeResponse(raw: unknown): WhoAmIScopeResponse | null {
   if (!isPlainRecord(raw)) return null;
   if (typeof raw.workspaceId !== "string" || !raw.workspaceId.trim()) return null;
-  if (raw.principalKind !== "token" && raw.principalKind !== "user") return null;
+  if (!AUDIT_PRINCIPAL_KINDS.is(raw.principalKind)) return null;
   if (typeof raw.tokenName !== "string") return null;
   if (raw.tokenId !== null && (typeof raw.tokenId !== "string" || !raw.tokenId.trim())) {
     return null;

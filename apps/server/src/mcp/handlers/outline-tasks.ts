@@ -1,4 +1,5 @@
 import {
+  INKADE_ERROR_CODES,
   InkadeError,
   todayLocalDateString,
   type CreateOutlineNodeInput,
@@ -18,7 +19,7 @@ async function handleGetDailyOutlineForMcp(
       args.date ?? todayLocalDateString(),
     );
   } catch (err) {
-    if (err instanceof InkadeError && err.code === "NOT_FOUND") {
+    if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.NotFound) {
       return { document: null, nodes: [], created: false };
     }
     throw err;

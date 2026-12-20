@@ -1,4 +1,6 @@
 import {
+  AUDIT_DECISIONS,
+  CORE_ENTITY_TYPES,
   isReversibleEntityAuditEntry,
   REVERSIBLE_MUTATION_ACTIONS,
   type AuditBatchId,
@@ -106,10 +108,10 @@ export function isCreatedEntityAction(action: string): boolean {
 export function isReversibleSpaceCreationEntry(entry: AuditLogRecord): boolean {
   const target = resolveAuditEntryTarget(entry);
   return (
-    entry.decision === "allowed" &&
+    entry.decision === AUDIT_DECISIONS.byKey.Allowed &&
     entry.reversible === true &&
     entry.reversedByAuditId == null &&
-    target?.entityType === "space" &&
+    target?.entityType === CORE_ENTITY_TYPES.byKey.Space &&
     REVERSIBLE_SPACE_CREATE_ACTIONS.has(entry.action)
   );
 }
@@ -120,10 +122,10 @@ export function isReversibleEntityRollbackEntry(entry: AuditLogRecord): boolean 
     return true;
   }
   if (
-    normalized.decision === "allowed" &&
+    normalized.decision === AUDIT_DECISIONS.byKey.Allowed &&
     normalized.reversible === true &&
     normalized.reversedByAuditId == null &&
-    normalized.entityType === "document" &&
+    normalized.entityType === CORE_ENTITY_TYPES.byKey.Document &&
     normalized.entityId != null &&
     REVERSIBLE_MUTATION_ACTIONS.has(normalized.action) &&
     isCreatedEntityAction(normalized.action) &&

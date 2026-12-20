@@ -1,4 +1,4 @@
-import { asDocumentId } from "@inkade/core";
+import { asDocumentId, DOCUMENT_KINDS } from "@inkade/core";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
@@ -83,7 +83,7 @@ export function buildDocumentHeaderProps(
         void (async () => {
           const resolvedDoc = state.documentId
             ? doc
-            : await draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+            : await draft.ensureMaterializedDoc({ kind: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article" });
           if (!resolvedDoc) return;
           state.openDispatch({
             target: { entityType: "document", entityId: resolvedDoc.id },

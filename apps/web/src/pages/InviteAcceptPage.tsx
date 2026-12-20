@@ -32,6 +32,7 @@ import { formatTimestamp } from "../features/shell/dates.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { getWorkspaceRoleLabel } from "../features/shell/workspace-role-labels.ts";
 import { setActiveWorkspaceId } from "../lib/api.ts";
+import { WORKSPACE_INVITATION_STATUSES } from "@inkade/core";
 
 export interface InviteAcceptPageProps {
   readonly token: string;
@@ -45,13 +46,13 @@ function resolveStatusBadge(
   readonly variant: "info" | "success" | "destructive" | "warning";
 } {
   switch (status) {
-    case "pending":
+    case WORKSPACE_INVITATION_STATUSES.byKey.Pending:
       return { label: t("invite.statusPending"), variant: "info" };
-    case "accepted":
+    case WORKSPACE_INVITATION_STATUSES.byKey.Accepted:
       return { label: t("invite.statusAccepted"), variant: "success" };
-    case "revoked":
+    case WORKSPACE_INVITATION_STATUSES.byKey.Revoked:
       return { label: t("invite.statusRevoked"), variant: "destructive" };
-    case "expired":
+    case WORKSPACE_INVITATION_STATUSES.byKey.Expired:
       return { label: t("invite.statusExpired"), variant: "warning" };
   }
 }
@@ -121,11 +122,11 @@ function InvitePreviewAction({
   onGoWorkspace,
 }: InvitePreviewCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (preview.status !== "pending") {
+  if (preview.status !== WORKSPACE_INVITATION_STATUSES.byKey.Pending) {
     return (
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          {preview.status === "accepted" ? (
+          {preview.status === WORKSPACE_INVITATION_STATUSES.byKey.Accepted ? (
             <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
           ) : (
             <CloseCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
@@ -241,7 +242,7 @@ export function InviteAcceptPage({ token }: InviteAcceptPageProps): React.ReactE
   const preview = previewQuery.data?.invitation;
   if (previewQuery.isError || !preview) return <InviteInvalidCard onGoWorkspace={goWorkspace} />;
 
-  const isPending = preview.status === "pending";
+  const isPending = preview.status === WORKSPACE_INVITATION_STATUSES.byKey.Pending;
   const isSignedIn = Boolean(whoamiQuery.data);
   const checkingAuth = whoamiQuery.isPending;
 

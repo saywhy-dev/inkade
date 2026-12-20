@@ -1,5 +1,6 @@
 import {
   DEFAULT_ROW_GESTURE_CONTRACT,
+  DOCUMENT_KINDS,
   formatRelativeTime,
   getSwipeActionSpecs,
   resolveDocumentDisplayTitle,
@@ -50,10 +51,10 @@ function renderInboxDocumentKindIcon(
   kind: DocumentKind,
   color: string,
 ): React.ReactElement {
-  if (kind === "clip") {
+  if (kind === DOCUMENT_KINDS.byKey.Clip) {
     return <LinkRoundIcon size={DOC_TYPE_ICON_SIZE} color={color} />;
   }
-  if (kind === "outline") {
+  if (kind === DOCUMENT_KINDS.byKey.Outline) {
     return <ListIcon size={DOC_TYPE_ICON_SIZE} color={color} />;
   }
   return <DocumentTextIcon size={DOC_TYPE_ICON_SIZE} color={color} />;

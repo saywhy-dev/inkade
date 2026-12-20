@@ -1,4 +1,5 @@
 import { asDocumentId, asEntityCommentId, asSpaceId } from "@inkade/core/clipper-lite";
+import { PROTOCOL_LITE_CLASS_A_ENTITY_TYPES } from "@inkade/core/protocol-lite";
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { syncHighlightToInkade, syncSelectionClipToInkade } from "../../core/sync.ts";
@@ -155,7 +156,10 @@ export function handleUpdateHighlightMessage(
       const comment = await client.comments.update(commentId, msg.patch);
       broadcastClipperStateChanged({
         tabId: senderTabId,
-        documentId: comment.targetType === "document" ? comment.targetId : undefined,
+        documentId:
+          comment.targetType === PROTOCOL_LITE_CLASS_A_ENTITY_TYPES.byKey.Document
+            ? comment.targetId
+            : undefined,
         reason: "highlight-update",
       });
       sendResponse({ ok: true, comment });

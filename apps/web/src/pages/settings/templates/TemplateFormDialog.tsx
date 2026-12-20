@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { DOCUMENT_KINDS, type DocumentTemplate, type Space, type SpaceId } from "@inkade/core";
+import { DOCUMENT_KINDS, PROPERTY_SCHEMA_SCOPE_TYPES, type DocumentTemplate, type Space, type SpaceId } from "@inkade/core";
 import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
@@ -84,7 +84,7 @@ function TemplateMetadataFields({ form }: TemplateMetadataFieldsProps): React.Re
                   onValueChange={(val) => {
                     const nextKind = val ?? "article";
                     field.onChange(nextKind);
-                    if (nextKind !== "outline") {
+                    if (nextKind !== DOCUMENT_KINDS.byKey.Outline) {
                       form.setValue("isDefaultDaily", false);
                     }
                   }}
@@ -122,7 +122,7 @@ function TemplateMetadataFields({ form }: TemplateMetadataFieldsProps): React.Re
         )}
       />
 
-      {watchedKind === "outline" ? (
+      {watchedKind === DOCUMENT_KINDS.byKey.Outline ? (
         <FormField
           control={form.control}
           name="isDefaultDaily"
@@ -162,7 +162,7 @@ function TemplateSchemaSection({
   });
   const fields =
     (templateSchemaQuery.data ?? []).find(
-      (s) => s.scopeType === "template" && s.scopeId === editingTemplate.id,
+      (s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template && s.scopeId === editingTemplate.id,
     )?.fields ?? [];
   const upsertTemplateSchemaMutation = useUpsertPropertySchemaMutation({
     onSuccess: () => inkadeNotifier.success(t("schema.savedToast")),
@@ -219,7 +219,7 @@ export function TemplateFormDialog({
       kind: values.kind,
       description: values.description.trim(),
       contentMarkdown: values.contentMarkdown,
-      isDefaultDaily: values.kind === "outline" ? values.isDefaultDaily : false,
+      isDefaultDaily: values.kind === DOCUMENT_KINDS.byKey.Outline ? values.isDefaultDaily : false,
     }),
   );
 

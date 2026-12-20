@@ -1,8 +1,10 @@
 import {
+  ACTOR_TYPES,
   findProtectedServerFields,
   InkadeError,
   isCustomEntityType,
   isPlainRecord,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   resolveEffectivePropertySchema,
   type AttachmentId,
   type ObjectTypeRecord,
@@ -109,7 +111,7 @@ export async function assertCustomObjectWriteAllowed(
   spaceId: SpaceId | null,
   allSpaces: readonly Space[],
 ): Promise<void> {
-  if (!typeRow.allowAgentWrite && principal.actorType === "agent") {
+  if (!typeRow.allowAgentWrite && principal.actorType === ACTOR_TYPES.byKey.Agent) {
     throw new InkadeError(
       "FORBIDDEN",
       `External agents cannot write unmanaged object type "${typeRow.typeId}" without opt-in`,
@@ -119,17 +121,17 @@ export async function assertCustomObjectWriteAllowed(
   const spaceChain = spaceId
     ? buildAncestorSpaceChain(allSpaces, spaceId).map(
         (space) =>
-          schemas.find((s) => s.scopeType === "space" && s.scopeId === space.id)?.fields ?? [],
+          schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === space.id)?.fields ?? [],
       )
     : [];
   const fields: readonly PropertyFieldDefinition[] = resolveEffectivePropertySchema({
-    workspace: schemas.find((s) => s.scopeType === "workspace")?.fields,
+    workspace: schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace)?.fields,
     spaceChain,
   });
   for (const field of fields) {
     const value = data[field.key];
     if (value === undefined) {
-      if (field.requiredByAgent && principal.actorType === "agent") {
+      if (field.requiredByAgent && principal.actorType === ACTOR_TYPES.byKey.Agent) {
         throw new InkadeError("VALIDATION_ERROR", `Field "${field.key}" is required for agents`);
       }
       continue;

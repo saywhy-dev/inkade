@@ -1,5 +1,6 @@
 import {
   AUDIO_LANGUAGE_HINTS,
+  AUDIO_TRANSCRIBE_TARGETS,
   formatClockSeconds,
   todayLocalDateString,
   type AudioLanguageHint,
@@ -180,7 +181,7 @@ export function StandaloneVoiceCaptureBar({
           : { target, ...(dailyDate ? { dailyDate } : {}) }),
       });
       onInvalidateDocuments?.(result.document?.id, result.document?.kind);
-      if (target === "daily" && !targetDocumentId) {
+      if (target === AUDIO_TRANSCRIBE_TARGETS.byKey.Daily && !targetDocumentId) {
         onInvalidateDaily?.(dailyDate ?? todayLocalDateString());
       }
       if (result.suggestedActionItems && result.suggestedActionItems.length > 0) setSuggestedItems(result.suggestedActionItems);

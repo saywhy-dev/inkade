@@ -19,6 +19,7 @@ import { formatLocalizedBriefingError, formatLocalizedBriefingSummary } from "./
 import type { InboxBatchDigestMetadata, UnifiedInboxEntry } from "./inbox-engine.ts";
 import { isBindingBackedInboxItem } from "./inbox-kind-registry.ts";
 import { useBoundItemMutation } from "./inbox-mutation-helpers.ts";
+import { ADE_THREAD_STATUSES, BRIEFING_RUN_STATUSES, CORE_ENTITY_TYPES } from "@inkade/core";
 
 /** Maps each document ID to its most recent audit batch or briefing run metadata. */
 export function buildDocLatestBatchMap(
@@ -29,7 +30,7 @@ export function buildDocLatestBatchMap(
   const map: Record<string, InboxBatchDigestMetadata> = {};
   for (const batch of auditBatches) {
     for (const target of batch.targets) {
-      if (target.entityType !== "document") continue;
+      if (target.entityType !== CORE_ENTITY_TYPES.byKey.Document) continue;
       const docId = target.entityId;
       if (!map[docId]) {
         map[docId] = {
@@ -41,7 +42,7 @@ export function buildDocLatestBatchMap(
     }
   }
   for (const run of briefingRuns) {
-    if (run.status === "succeeded" && run.documentId && run.batchId) {
+    if (run.status === BRIEFING_RUN_STATUSES.byKey.Succeeded && run.documentId && run.batchId) {
       const ts = run.finishedAt ?? run.startedAt;
       const prev = map[run.documentId];
       if (!prev || ts >= prev.createdAt) {
@@ -70,7 +71,7 @@ function useInboxBriefingMutations(
     {
       onSuccess: (run, vars) => {
         invalidateAllTriageQueries(run.documentId ?? undefined);
-        if (run.status === "failed") {
+        if (run.status === BRIEFING_RUN_STATUSES.byKey.Failed) {
           presentUserFacingError(undefined, {
             notifier: inkadeNotifier,
             title: t("briefings.runFailedToast"),
@@ -199,7 +200,7 @@ export function useInboxAgentControl({
     { mutationFn: (client, vars) => client.threadBindings.cancel(vars.bindingId) },
     {
       onSuccess: (updated, vars) => {
-        if (updated.status === "canceled" || updated.status === "expired") {
+        if (updated.status === ADE_THREAD_STATUSES.byKey.Canceled || updated.status === ADE_THREAD_STATUSES.byKey.Expired) {
           advanceSelectionIfActive(vars.itemId);
         }
         invalidateAllTriageQueries();

@@ -32,6 +32,7 @@ import {
   type MobileInboxSegment,
 } from "./inbox-helpers.ts";
 import { useMobileInboxActions } from "./useMobileInboxActions.ts";
+import { TOKEN_PERMISSIONS } from "@inkade/core";
 
 function resolveInboxSyncStatus(input: {
   readonly isOnline: boolean;
@@ -113,7 +114,7 @@ export function useInboxTabState(options?: UseInboxTabStateOptions) {
     (isOnline && (sessionCaps.isPending || sessionCaps.isError)) ||
     sessionCaps.isOperatorReadOnly;
   const isAdminPrincipal =
-    whoami?.scope.permission === "admin" && whoami.scope.spaceIds === "*";
+    whoami?.scope.permission === TOKEN_PERMISSIONS.byKey.Admin && whoami.scope.spaceIds === "*";
 
   const [segment, setSegment] = useState<MobileInboxSegment>(() =>
     resolveInitialInboxSegment(options),

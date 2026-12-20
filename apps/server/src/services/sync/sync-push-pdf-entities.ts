@@ -1,7 +1,8 @@
 import {
+  buildPdfCitationUri,
+  DOCUMENT_KINDS,
   ID_PREFIXES,
   InkadeError,
-  buildPdfCitationUri,
   markdownToPlainText,
   type DocumentAsset,
   type DocumentId,
@@ -199,7 +200,7 @@ export async function handlePdfAnnotationUpsert(
     annotations: nextAnnotations,
   });
 
-  if (nextAnnotation.noteNodeId && doc.kind === "outline") {
+  if (nextAnnotation.noteNodeId && doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     await deps.kernel.proseTree.ensureOutlineBaselineRevision(doc);
     await syncCompanionPdfOutlineNode(
       deps,
@@ -267,7 +268,7 @@ export async function handlePdfAnnotationDelete(
   await deps.kernel.blob.updateDocumentAsset(workspaceId, asset.id, {
     annotations: asset.annotations.filter((ann) => ann.id !== annotationId),
   });
-  if (target.noteNodeId && doc.kind === "outline") {
+  if (target.noteNodeId && doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     await deleteCompanionPdfOutlineNode(deps, principal, doc.id, target.noteNodeId);
   }
   return {

@@ -11,6 +11,7 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
 export const WAKE_COALESCE_WINDOW_MS = 1_500;
 export const WAKE_RATE_LIMIT_MAX_PER_MIN = 20;
@@ -135,7 +136,7 @@ export function resolvePrincipalSenderId(principal: {
   readonly userId?: string;
   readonly tokenId?: string;
 }): string {
-  return principal.kind === "user"
+  return principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User
     ? `user:${principal.userId ?? "unknown"}`
     : `token:${principal.tokenId ?? "unknown"}`;
 }

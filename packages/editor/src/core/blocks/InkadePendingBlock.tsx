@@ -1,7 +1,10 @@
 "use client";
 
 import {
+  ADE_THREAD_STATUSES,
+  AGENT_STEP_STATUSES,
   formatHostDisplayName,
+  INKADE_PENDING_STATUSES,
   type AdeThreadBinding,
   type InkadePendingStatus,
 } from "@inkade/core";
@@ -41,9 +44,9 @@ function resolveEffectiveStatus(
   binding?: AdeThreadBinding,
 ): InkadePendingStatus {
   if (!binding) return rawStatus;
-  if (binding.status === "failed") return "error";
-  if (binding.status === "running") return "generating";
-  if (binding.status === "queued" || binding.status === "waiting_input") return "queued";
+  if (binding.status === ADE_THREAD_STATUSES.byKey.Failed) return "error";
+  if (binding.status === ADE_THREAD_STATUSES.byKey.Running) return "generating";
+  if (binding.status === ADE_THREAD_STATUSES.byKey.Queued || binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput) return "queued";
   return rawStatus;
 }
 
@@ -69,7 +72,7 @@ function renderPendingStatusIcon(
   status: InkadePendingStatus,
   startedAt: string | null,
 ): React.ReactElement {
-  if (status === "generating") {
+  if (status === INKADE_PENDING_STATUSES.byKey.Generating) {
     return (
       <ThinkingIndicator
         shimmer={false}
@@ -79,7 +82,7 @@ function renderPendingStatusIcon(
       />
     );
   }
-  if (status === "error") {
+  if (status === INKADE_PENDING_STATUSES.byKey.Error) {
     return <AlertCircleIcon className="size-3.5 shrink-0 text-destructive-text" />;
   }
   return <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />;
@@ -105,11 +108,11 @@ export function InkadePendingBlock({
   const statusLabel = t(statusUi.labelKey);
   const threadStatusLabel = binding ? getAdeStatusLabel(binding.status, t) : "";
 
-  const runningStep = binding?.progressSteps?.find((step) => step.status === "running");
+  const runningStep = binding?.progressSteps?.find((step) => step.status === AGENT_STEP_STATUSES.byKey.Running);
   const latestStep = binding?.progressSteps?.[binding.progressSteps.length - 1];
   const stepText = runningStep?.label ?? latestStep?.label ?? binding?.lastSummary ?? null;
   const startedAt =
-    effectiveStatus === "generating" && binding
+    effectiveStatus === INKADE_PENDING_STATUSES.byKey.Generating && binding
       ? (binding.runningSince ?? binding.createdAt)
       : null;
 
@@ -226,7 +229,7 @@ export function InkadePendingBlock({
         </div>
       ) : null}
 
-      {effectiveStatus !== "error" ? (
+      {effectiveStatus !== INKADE_PENDING_STATUSES.byKey.Error ? (
         <div aria-hidden="true" className="mt-2.5 flex flex-col gap-1.5">
           <Skeleton className="h-2.5 w-4/5" />
           <Skeleton className="h-2.5 w-3/5" />

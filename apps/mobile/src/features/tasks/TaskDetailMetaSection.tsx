@@ -44,7 +44,7 @@ function resolvePriorityFlagColor(
   selected: boolean,
   theme: MobileTheme,
 ): string {
-  if (priority === "p1") return theme.colors.destructive;
+  if (priority === TASK_PRIORITIES.byKey.P1) return theme.colors.destructive;
   if (selected) return theme.colors.actionTint;
   return theme.colors.statusIconForeground;
 }
@@ -76,7 +76,7 @@ function TaskDetailStatusAndProjectSection({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const [editingField, setEditingField] = useState<"space" | "project" | null>(null);
+  const [editingField, setEditingField] = useState<"space_picker" | "project_picker" | null>(null);
 
   useEffect(() => {
     setEditingField(null);
@@ -116,7 +116,7 @@ function TaskDetailStatusAndProjectSection({
               testID="task-detail-space-row"
               surface="elevated"
               inset="none"
-              showDivider={spaceProjects.length > 0 || Boolean(resolvedProject) || Boolean(onChangeProject) || editingField === "space"}
+              showDivider={spaceProjects.length > 0 || Boolean(resolvedProject) || Boolean(onChangeProject) || editingField === "space_picker"}
               title={t("mobile.tasks.spaceLabel")}
               subtitle={currentSpace?.name ?? task.spaceId}
               leading={<LayersIcon size={17} color={theme.colors.statusIconForeground} />}
@@ -127,11 +127,11 @@ function TaskDetailStatusAndProjectSection({
               }
               onPress={
                 canWrite && onChangeSpace
-                  ? () => setEditingField((prev) => (prev === "space" ? null : "space"))
+                  ? () => setEditingField((prev) => (prev === "space_picker" ? null : "space_picker"))
                   : undefined
               }
             />
-            {editingField === "space" && canWrite && onChangeSpace ? (
+            {editingField === "space_picker" && canWrite && onChangeSpace ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pickerScroll}>
                 <View style={styles.pickerRow}>
                   {spaces.map((space) => (
@@ -156,7 +156,7 @@ function TaskDetailStatusAndProjectSection({
           testID="task-detail-project-row"
           surface="elevated"
           inset="none"
-          showDivider={editingField === "project"}
+          showDivider={editingField === "project_picker"}
           title={t("mobile.tasks.projectLabel")}
           subtitle={
             resolvedProject
@@ -171,12 +171,12 @@ function TaskDetailStatusAndProjectSection({
           }
           onPress={
             canWrite && onChangeProject
-              ? () => setEditingField((prev) => (prev === "project" ? null : "project"))
+              ? () => setEditingField((prev) => (prev === "project_picker" ? null : "project_picker"))
               : undefined
           }
         />
 
-        {editingField === "project" && canWrite && onChangeProject ? (
+        {editingField === "project_picker" && canWrite && onChangeProject ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pickerScroll}>
             <View style={styles.pickerRow}>
               <MobileChip
@@ -249,9 +249,9 @@ function TaskDetailPrioritySection({
               label={shortKey ? t(shortKey) : t("tasks.priorityShortNone")}
               selected={selected}
               disabled={!canWrite}
-              tone={priority === "p1" ? "destructive" : "default"}
+              tone={priority === TASK_PRIORITIES.byKey.P1 ? "destructive" : "default"}
               icon={
-                priority !== "none" ? (
+                priority !== TASK_PRIORITIES.byKey.None ? (
                   <FlagIcon size={14} color={resolvePriorityFlagColor(priority, selected, theme)} />
                 ) : undefined
               }

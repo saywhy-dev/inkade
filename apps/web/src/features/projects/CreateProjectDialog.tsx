@@ -1,6 +1,8 @@
 import {
   asSpaceId,
+  PROJECT_STATUSES,
   projectKeyPrefixSchema,
+  PROPERTY_OPTION_COLORS,
   type ProjectRecord,
   type ProjectStatus,
   type Space,
@@ -88,8 +90,8 @@ function hasProjectDraftContent(draft: CreateProjectDraft): boolean {
       draft.startDate ||
       draft.targetDate ||
       draft.keyTouched ||
-      draft.color !== "indigo" ||
-      draft.status !== "planned",
+      draft.color !== PROPERTY_OPTION_COLORS.byKey.Indigo ||
+      draft.status !== PROJECT_STATUSES.byKey.Planned,
   );
 }
 

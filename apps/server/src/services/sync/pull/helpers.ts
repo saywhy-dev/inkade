@@ -1,6 +1,7 @@
 import type { SyncHydratedEntityItem, SyncScopeFilter, SyncWorkspaceStateRecord } from "@inkade/db";
 import {
   ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_CHANGELOG_OPS,
   type OpenEntityType,
   type SyncPullEntityRecord,
   type SyncPullResponse,
@@ -72,13 +73,13 @@ export async function packPlanItems(
   for (; cursorIdx < items.length; ) {
     const chunk = items.slice(cursorIdx, cursorIdx + HYDRATE_CHUNK_SIZE);
     const putItems = chunk.filter(
-      (item): item is Extract<PullPlanItem, { readonly op: "put" }> => item.op === "put",
+      (item): item is Extract<PullPlanItem, { readonly op: "put" }> => item.op === SYNC_CHANGELOG_OPS.byKey.Put,
     );
     const hydratedMap = await indexHydratedPuts(deps, workspaceId, scopeFilter, putItems);
 
     for (const cand of chunk) {
       let record: SyncPullEntityRecord | null = null;
-      if (cand.op === "del") {
+      if (cand.op === SYNC_CHANGELOG_OPS.byKey.Del) {
         record = {
           entityType: cand.entityType,
           entityId: cand.entityId,

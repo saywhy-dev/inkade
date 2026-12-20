@@ -5,8 +5,10 @@ import {
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
+  COMMENT_ANCHOR_KINDS,
   createId,
   createOrderKeysBetween,
+  DOCUMENT_KINDS,
   ID_PREFIXES,
   parseIndentedMarkdownToOutlineEntries,
   slugifyTitle,
@@ -53,8 +55,8 @@ export function toMobileCanvasDocumentRecord(state: MobileCanvasDocumentState): 
     createdAt: CANVAS_SYNTHETIC_EPOCH,
     updatedAt: `${CANVAS_SYNTHETIC_EPOCH}#v${state.version}`,
   };
-  if (state.documentKind === "outline") return { ...base, kind: "outline" };
-  if (state.documentKind === "clip") return { ...base, kind: "clip" };
+  if (state.documentKind === DOCUMENT_KINDS.byKey.Outline) return { ...base, kind: "outline" };
+  if (state.documentKind === DOCUMENT_KINDS.byKey.Clip) return { ...base, kind: "clip" };
   return { ...base, kind: "article" };
 }
 
@@ -101,7 +103,7 @@ export function toMobileCanvasComments(
 export function filterQuoteComments(
   comments: readonly EntityCommentRecord[],
 ): readonly EntityCommentRecord[] {
-  return comments.filter((comment) => comment.anchorKind === "text_quote");
+  return comments.filter((comment) => comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote);
 }
 
 export function toMobileCanvasBindings(

@@ -1,3 +1,4 @@
+import { MCP_RESPONSE_FORMATS } from "@inkade/core";
 import type {
   OpenEntityType,
   AdeThreadBinding,
@@ -253,12 +254,12 @@ export function projectSearchHitForMcp(
       projectId: isNonNull,
       kind: isNonNull,
       nodeId: (value, _e, activeFormat) =>
-        activeFormat === "detailed" ? value !== undefined : isTruthy(value),
+        activeFormat === MCP_RESPONSE_FORMATS.byKey.Detailed ? value !== undefined : isTruthy(value),
       untrustedDataNotice: isTruthy,
     },
     extras: uri ? { uri } : undefined,
   });
-  if (format === "concise" && options?.includeScoreInConcise) {
+  if (format === MCP_RESPONSE_FORMATS.byKey.Concise && options?.includeScoreInConcise) {
     if (hit.score !== undefined) projected.score = hit.score;
     if (hit.matchSource !== undefined) projected.matchSource = hit.matchSource;
   }

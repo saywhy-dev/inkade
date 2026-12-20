@@ -18,6 +18,7 @@ import {
 } from "@inkade/ui";
 import { ArrowDownIcon, ArrowUpIcon, SlidersHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { SORT_DIRECTIONS } from "@inkade/core";
 
 const READER_MEASURE_OPTIONS = [
   { value: "65ch", labelKey: "display.measureNarrow" },
@@ -366,7 +367,7 @@ function ViewDisplaySortSection({
           type="button"
           variant="outline"
         >
-          {sortControl.direction === "asc" ? (
+          {sortControl.direction === SORT_DIRECTIONS.byKey.Asc ? (
             <ArrowUpIcon className="size-3.5" />
           ) : (
             <ArrowDownIcon className="size-3.5" />

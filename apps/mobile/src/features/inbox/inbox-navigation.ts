@@ -7,6 +7,7 @@ import {
   buildMobileSpaceRoutePath,
   buildMobileTaskRoutePath,
 } from "../../shell/deep-link-mapper.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 /**
  * Navigates directly from Inbox to the target native entity route without intermediary routes.
@@ -16,7 +17,7 @@ export function navigateToInboxTargetEntity(
   target: EntityRef,
   options?: { readonly reviewDiff?: boolean | undefined },
 ): void {
-  if (target.entityType === "document") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     router.push(
       buildMobileDocumentRoutePath(target.entityId, {
         reviewDiff: options?.reviewDiff,
@@ -24,15 +25,15 @@ export function navigateToInboxTargetEntity(
     );
     return;
   }
-  if (target.entityType === "task") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     router.push(buildMobileTaskRoutePath(target.entityId));
     return;
   }
-  if (target.entityType === "project") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     router.push(buildMobileProjectRoutePath(target.entityId));
     return;
   }
-  if (target.entityType === "space") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Space) {
     router.push(buildMobileSpaceRoutePath(target.entityId));
   }
 }
@@ -45,13 +46,13 @@ export function navigateFromInboxCommentReply(
   entry: MobileInboxCommentReplyEntry,
 ): void {
   const reply = entry.reply;
-  if (reply.targetType === "document") {
+  if (reply.targetType === CORE_ENTITY_TYPES.byKey.Document) {
     router.push(
       buildMobileDocumentRoutePath(reply.targetId, { commentId: reply.commentId }),
     );
     return;
   }
-  if (reply.targetType === "task") {
+  if (reply.targetType === CORE_ENTITY_TYPES.byKey.Task) {
     router.push(
       buildMobileTaskRoutePath(reply.targetId, {
         commentId: reply.commentId,
@@ -59,11 +60,11 @@ export function navigateFromInboxCommentReply(
     );
     return;
   }
-  if (reply.targetType === "project") {
+  if (reply.targetType === CORE_ENTITY_TYPES.byKey.Project) {
     router.push(buildMobileProjectRoutePath(reply.targetId));
     return;
   }
-  if (reply.targetType === "space") {
+  if (reply.targetType === CORE_ENTITY_TYPES.byKey.Space) {
     router.push(buildMobileSpaceRoutePath(reply.targetId));
   }
 }

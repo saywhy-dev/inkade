@@ -1,6 +1,8 @@
 import {
   asDocumentId,
   formatPropertyScalar,
+  PROPERTY_FIELD_TYPES,
+  TASK_PRIORITIES,
   type AdeThreadBinding,
   type DocumentId,
   type DocumentSummary,
@@ -57,7 +59,7 @@ function renderCardSchemaProperty(
 ): React.ReactElement | null {
   const val = doc.properties?.[field.key];
   if (val === undefined || val === null || val === "") return null;
-  if (field.type === "select" && typeof val === "string") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Select && typeof val === "string") {
     const opt = field.options.find((o) => o.value === val);
     return <PropertyOptionPill color={opt?.color} key={field.key} label={opt?.label ?? val} />;
   }
@@ -137,7 +139,7 @@ function DraggableBoardCard({
         .filter((badge): badge is React.ReactElement => badge !== null)
     : [];
   const showPriorityBadge =
-    showProperties && groupFieldKey !== "priority" && docPriority !== "none" && !hasSchemaPriority;
+    showProperties && groupFieldKey !== "priority" && docPriority !== TASK_PRIORITIES.byKey.None && !hasSchemaPriority;
   const hasMetaRow =
     showPriorityBadge || visibleSchemaBadges.length > 0 || Boolean(spaceName) || Boolean(adeSummary);
 

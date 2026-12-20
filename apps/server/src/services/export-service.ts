@@ -1,18 +1,33 @@
 import { posix } from "node:path";
 import { zipSync, type Zippable } from "fflate";
 import {
-  asAttachmentId, buildDocumentExportFrontmatter, formatUtcIsoDate,
+  asAttachmentId,
+  buildDocumentExportFrontmatter,
+  DOCUMENT_KINDS,
+  formatUtcIsoDate,
   IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
   IMPORT_ARCHIVE_MAX_ENTRIES,
   IMPORT_ARCHIVE_MAX_TOTAL_BYTES,
-  InkadeError, parseMarkdownWithFrontmatter,
-  resolveAllowedSpaceIds, resolveDocumentDisplayTitle, serializeMarkdownWithFrontmatter,
-  stripMarkdownSpeakerNotes, type DocxExportMediaAsset, type DocumentId, type DocumentRecord,
-  type OutlineNode, type PdfAnnotation, type PdfExtractedPage, type PropertyFieldDefinition,
-  type Space, type SpaceId,
+  INKADE_ERROR_CODES,
   INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
   INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
   INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
+  InkadeError,
+  parseMarkdownWithFrontmatter,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
+  resolveAllowedSpaceIds,
+  resolveDocumentDisplayTitle,
+  serializeMarkdownWithFrontmatter,
+  stripMarkdownSpeakerNotes,
+  type DocumentId,
+  type DocumentRecord,
+  type DocxExportMediaAsset,
+  type OutlineNode,
+  type PdfAnnotation,
+  type PdfExtractedPage,
+  type PropertyFieldDefinition,
+  type Space,
+  type SpaceId,
   type WorkspaceAttachmentBinding,
   type WorkspaceAttachmentEntry,
   type WorkspaceAttachmentManifest,
@@ -132,7 +147,7 @@ async function planWorkspaceDocumentExports(
     usedPaths.add(candidatePath);
 
     const outlineNodes =
-      doc.kind === "outline" ? await kernel.proseTree.listOutlineNodes(doc.id) : [];
+      doc.kind === DOCUMENT_KINDS.byKey.Outline ? await kernel.proseTree.listOutlineNodes(doc.id) : [];
     const content = formatDocumentWithFrontmatter(
       doc,
       spacePath,
@@ -258,8 +273,8 @@ async function packageWorkspaceAttachments(input: {
     try {
       await attachmentService.getAttachment(principal, attachmentIdTyped);
     } catch (err) {
-      if (err instanceof InkadeError && err.code === "FORBIDDEN") continue;
-      if (err instanceof InkadeError && err.code === "NOT_FOUND") {
+      if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.Forbidden) continue;
+      if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.NotFound) {
         const existingRecord = await kernel.blob.getAttachmentById(
           principal.workspaceId,
           attachmentIdTyped,
@@ -313,12 +328,12 @@ function buildExportedDocumentSchemas(
   const exportedSchemas: ExportedDocumentSchemaEntry[] = [];
   for (const schema of docSchemas) {
     if (schema.fields.length === 0) continue;
-    if (schema.scopeType === "workspace") {
+    if (schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) {
       exportedSchemas.push({ scopeType: "workspace", fields: schema.fields });
       continue;
     }
     const scopeSpaceId = schema.scopeId ?? schema.spaceId;
-    if (schema.scopeType !== "space" || scopeSpaceId === null) continue;
+    if (schema.scopeType !== PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space || scopeSpaceId === null) continue;
     const spaceId = scopeSpaceId as SpaceId;
     if (!includeAllDocumentSchemas && !exportedSpaceIds.has(spaceId)) continue;
     const spaceSlugPath = spacePaths.get(spaceId);
@@ -445,7 +460,7 @@ function formatDocumentWithFrontmatter(
   const parsedExisting = parseMarkdownWithFrontmatter(doc.contentMarkdown);
 
   const body =
-    doc.kind === "outline"
+    doc.kind === DOCUMENT_KINDS.byKey.Outline
       ? buildOutlineDocumentMarkdownForExport(parsedExisting.bodyMarkdown, outlineNodes)
       : parsedExisting.bodyMarkdown.trimEnd();
 
@@ -535,7 +550,7 @@ interface PlannedAttachmentCandidate {
 
 /** A failed authorized attachment is classified for the manifest without leaking unauthorized ones. */
 function classifyAttachmentFailure(err: unknown): WorkspaceAttachmentMissingReason {
-  if (err instanceof InkadeError && err.code === "NOT_FOUND") return "missing_file";
+  if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.NotFound) return "missing_file";
   const message = err instanceof Error ? err.message : String(err);
   if (/SHA-256/i.test(message)) return "hash_mismatch";
   if (/missing on disk/i.test(message)) return "missing_file";
@@ -624,11 +639,11 @@ export class ExportService {
   ): Promise<{ readonly filename: string; readonly bytes: Uint8Array }> {
     const doc = await this.documentService.getDocument(principal, documentId);
     const outlineNodes =
-      doc.kind === "outline" ? await this.kernel.proseTree.listOutlineNodes(doc.id) : [];
+      doc.kind === DOCUMENT_KINDS.byKey.Outline ? await this.kernel.proseTree.listOutlineNodes(doc.id) : [];
 
     const parsedBody = parseMarkdownWithFrontmatter(doc.contentMarkdown).bodyMarkdown.trimEnd();
     const body =
-      doc.kind === "outline"
+      doc.kind === DOCUMENT_KINDS.byKey.Outline
         ? buildOutlineDocumentMarkdownForExport(parsedBody, outlineNodes)
         : parsedBody;
     const docxMarkdown = prepareMarkdownForDocx(body);
@@ -694,7 +709,7 @@ export class ExportService {
     ]);
     const spacePaths = buildSpacePathIndex(allSpaces);
     const outlineNodes =
-      doc.kind === "outline" ? await this.kernel.proseTree.listOutlineNodes(doc.id) : [];
+      doc.kind === DOCUMENT_KINDS.byKey.Outline ? await this.kernel.proseTree.listOutlineNodes(doc.id) : [];
     const markdown = formatDocumentWithFrontmatter(
       doc,
       spacePaths.get(doc.spaceId) ?? doc.spaceId,
@@ -732,7 +747,7 @@ export class ExportService {
     const docSchemas = await this.kernel.object.listPropertySchemas(principal.workspaceId, "document");
     const schemaBySpaceId = new Map<string, readonly PropertyFieldDefinition[]>();
     for (const schema of docSchemas) {
-      const sid = schema.scopeType === "space" ? (schema.scopeId ?? schema.spaceId) : null;
+      const sid = schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space ? (schema.scopeId ?? schema.spaceId) : null;
       if (sid) schemaBySpaceId.set(sid, schema.fields);
     }
 

@@ -1,5 +1,5 @@
 import { InkadeError, type DocumentId, type WorkspaceId } from "@inkade/core";
-import type { InkadeDbKernel } from "@inkade/db";
+import { IDEMPOTENCY_KEY_STATUSES, type InkadeDbKernel } from "@inkade/db";
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { AuditService } from "../services/audit-service.ts";
@@ -689,7 +689,7 @@ class CommandPipelineImpl implements CommandPipeline {
     record: IdempotencyLedgerRecord | null,
     requestHash: string | undefined,
   ): Promise<Output | null> {
-    if (record === null || record.status !== "completed") return null;
+    if (record === null || record.status !== IDEMPOTENCY_KEY_STATUSES.byKey.Completed) return null;
     if (
       requestHash !== undefined &&
       record.requestHash !== null &&

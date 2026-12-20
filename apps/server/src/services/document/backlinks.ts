@@ -1,6 +1,9 @@
 import {
   asDocumentId,
   asOutlineNodeId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   evaluateScopeAccess,
   rewriteWikilinksTitle,
   slugifyTitle,
@@ -88,15 +91,15 @@ export async function syncRenamedDocumentBacklinks(
   const sourceDocIdSet = new Set<DocumentId>();
   const outlineNodeIdSet = new Set<OutlineNodeId>();
   for (const link of resolvedLinks) {
-    if (link.srcType === "document") sourceDocIdSet.add(asDocumentId(link.srcId));
-    else if (link.srcType === "outline_node") outlineNodeIdSet.add(asOutlineNodeId(link.srcId));
+    if (link.srcType === CORE_ENTITY_TYPES.byKey.Document) sourceDocIdSet.add(asDocumentId(link.srcId));
+    else if (link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode) outlineNodeIdSet.add(asOutlineNodeId(link.srcId));
   }
   for (const link of unresolvedLinks) {
     if (link.dstId !== null || !link.dstUnresolvedKey) continue;
     const key = link.dstUnresolvedKey.trim().toLowerCase();
     if (key !== titleKey && key !== slugKey) continue;
-    if (link.srcType === "document") sourceDocIdSet.add(asDocumentId(link.srcId));
-    else if (link.srcType === "outline_node") outlineNodeIdSet.add(asOutlineNodeId(link.srcId));
+    if (link.srcType === CORE_ENTITY_TYPES.byKey.Document) sourceDocIdSet.add(asDocumentId(link.srcId));
+    else if (link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode) outlineNodeIdSet.add(asOutlineNodeId(link.srcId));
   }
   if (outlineNodeIdSet.size > 0) {
     const nodeDocIds = await Promise.all(
@@ -116,7 +119,7 @@ export async function syncRenamedDocumentBacklinks(
   for (const srcId of sourceDocIdSet) {
     if (srcId === documentId) continue;
     const srcDoc = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, srcId);
-    if (!srcDoc || srcDoc.trashedAt !== null || srcDoc.visibility === "system_hidden") continue;
+    if (!srcDoc || srcDoc.trashedAt !== null || srcDoc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) continue;
     if (
       !isUnrestrictedAdmin &&
       !evaluateScopeAccess(
@@ -156,7 +159,7 @@ export async function syncRenamedDocumentBacklinks(
       }
     }
 
-    if (srcDoc.kind === "outline") {
+    if (srcDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
       const outlineChanged = await syncOutlineBacklinkNodes(
         deps,
         principal,

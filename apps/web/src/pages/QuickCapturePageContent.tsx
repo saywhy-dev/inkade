@@ -1,4 +1,4 @@
-import { todayLocalDateString, type SpaceId } from "@inkade/core";
+import { SUPPORTED_LOCALES, todayLocalDateString, type SpaceId } from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { DEFAULT_QUICK_CAPTURE_SHORTCUT, toggleQuickCaptureWindow } from "@inkade/desktop/bridge";
 import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
@@ -90,7 +90,7 @@ function QuickCapturePageHeader({
         <Button
           aria-label={t("desktop.languageToggle")}
           onClick={() => {
-            const next = locale === "zh-CN" ? "en-US" : "zh-CN";
+            const next = locale === SUPPORTED_LOCALES.byKey.ZhCn ? "en-US" : "zh-CN";
             setInkadeLocale(next);
             setLocale(next);
           }}
@@ -217,7 +217,7 @@ function useQuickCapturePageSubmit(
       }
       setComposer((prev) => ({ ...prev, title: "", content: "", tagsCsv: "", status: { kind: "success", text: successText } }));
     } catch (err) {
-      const resolved = resolveUserFacingError(err);
+      const resolved = resolveUserFacingError(err, { isWriteOperation: true });
       setComposer((prev) => ({
         ...prev,
         status: {

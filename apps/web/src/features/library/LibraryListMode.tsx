@@ -18,6 +18,7 @@ import {
 } from "./components/LibraryStatusWidgets.tsx";
 import { presentLibraryCard } from "./document-presenters.ts";
 import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface LibraryListModeProps {
   readonly state: LibraryWorkspaceState;
@@ -198,7 +199,7 @@ export function LibraryListMode({
               onCreateArticle={() =>
                 navigation.openNewDocument?.({
                   spaceId: activeSpace?.id,
-                  kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
+                  kind: activeSpace?.defaultKind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article",
                 })
               }
               onResetFilters={state.handleResetFilters}

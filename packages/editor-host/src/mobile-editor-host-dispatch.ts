@@ -1,5 +1,7 @@
 import {
   asDocumentId,
+  DOCUMENT_KINDS,
+  MOBILE_CANVAS_MODES,
   type BatchOutlineNodesResult,
   type MobileCanvasMode,
   type MobileCanvasThemePayload,
@@ -119,14 +121,14 @@ function handleInitMessage(
 
   const cleanBody = resolveMobileCanvasCleanBody(msg.documentKind, msg.markdown, msg.title);
   const initSummaries =
-    msg.documentKind === "outline" &&
+    msg.documentKind === DOCUMENT_KINDS.byKey.Outline &&
     msg.outlineNodes !== undefined &&
     msg.outlineNodes.length === 0 &&
     msg.markdown.trim().length > 0
       ? undefined
       : msg.outlineNodes;
   const nextOutlineNodes =
-    msg.documentKind === "outline"
+    msg.documentKind === DOCUMENT_KINDS.byKey.Outline
       ? toMobileCanvasOutlineNodes(asDocumentId(msg.documentId), initSummaries, msg.markdown)
       : [];
   void hydrateMobileCanvasMath(cleanBody);
@@ -171,13 +173,13 @@ function handleDocumentUpdateMessage(
   const cleanBody = resolveMobileCanvasCleanBody(nextKind, msg.markdown, msg.title);
   const preserveSyntheticFallback =
     !switchedDoc &&
-    nextKind === "outline" &&
+    nextKind === DOCUMENT_KINDS.byKey.Outline &&
     msg.outlineNodes !== undefined &&
     msg.outlineNodes.length === 0 &&
     msg.markdown.trim().length > 0 &&
     ctx.localOutlineNodes.some((node) => node.id.startsWith("nod_canvas_"));
   const nextOutlineNodes =
-    nextKind === "outline"
+    nextKind === DOCUMENT_KINDS.byKey.Outline
       ? preserveSyntheticFallback
         ? ctx.localOutlineNodes
         : toMobileCanvasOutlineNodes(
@@ -198,7 +200,7 @@ function handleDocumentUpdateMessage(
     ctx.findController.close(buildFindTarget(ctx), { silent: true });
     ctx.setFocusRootId(null);
     ctx.clearCanvasSelection();
-    if (nextMode === "read") {
+    if (nextMode === MOBILE_CANVAS_MODES.byKey.Read) {
       handleImeSuppressedMessage(false, ctx);
       ctx.setKeyboardInset(0);
     }
@@ -211,10 +213,10 @@ function handleDocumentUpdateMessage(
       document.activeElement.blur();
     }
     ctx.resetTransientBridgeCursors();
-    if (nextMode === "edit") {
+    if (nextMode === MOBILE_CANVAS_MODES.byKey.Edit) {
       ctx.scheduleSelectionAndTriggerEmit();
     }
-  } else if (nextMode === "read" && prev.mode !== "read") {
+  } else if (nextMode === MOBILE_CANVAS_MODES.byKey.Read && prev.mode !== MOBILE_CANVAS_MODES.byKey.Read) {
     handleImeSuppressedMessage(false, ctx);
     ctx.setKeyboardInset(0);
   }
@@ -275,7 +277,7 @@ function handleExecCommandMessage(
 ): void {
   if (!ctx.state.hasReceivedDocument) return;
   const preserveBlur = ctx.imeSuppressed || msg.payload?.preserveBlur === true;
-  if (ctx.state.documentKind === "outline") {
+  if (ctx.state.documentKind === DOCUMENT_KINDS.byKey.Outline) {
     executeOutlineCommand({
       container: ctx.canvasRoot,
       command: msg.command,
@@ -312,7 +314,7 @@ function handleInsertAtTriggerMessage(
     replaceTo: msg.replaceTo,
     activeTrigger: ctx.activeTrigger,
   };
-  if (ctx.state.documentKind === "outline") {
+  if (ctx.state.documentKind === DOCUMENT_KINDS.byKey.Outline) {
     insertTextAtOutlineTrigger(ctx.canvasRoot, insertInput);
   } else {
     insertTextAtArticleTrigger(ctx.articleHandle, insertInput);
@@ -344,7 +346,7 @@ async function handleApplyRewriteMessage(
     return;
   }
 
-  if (ctx.state.documentKind === "outline") {
+  if (ctx.state.documentKind === DOCUMENT_KINDS.byKey.Outline) {
     const result = applyRewriteToOutlineNodes({
       documentId: asDocumentId(ctx.state.documentId),
       nodes: ctx.localOutlineNodes,
@@ -367,7 +369,7 @@ async function handleApplyRewriteMessage(
   }
 
   const currentMarkdown =
-    (ctx.state.mode === "edit" ? ctx.articleHandle?.flushMarkdown() : undefined) ||
+    (ctx.state.mode === MOBILE_CANVAS_MODES.byKey.Edit ? ctx.articleHandle?.flushMarkdown() : undefined) ||
     ctx.latestMarkdown ||
     ctx.state.markdown;
   const result = applyRewriteToMarkdown({
@@ -416,10 +418,10 @@ export function dispatchMobileHostMessage(
         isModeTransition && shouldPreserveScroll
           ? (msg.scrollAnchor ?? captureScrollAnchor(ctx.canvasRoot))
           : null;
-      if (ctx.state.mode === "edit" && msg.mode === "read") {
+      if (ctx.state.mode === MOBILE_CANVAS_MODES.byKey.Edit && msg.mode === MOBILE_CANVAS_MODES.byKey.Read) {
         ctx.flushImmediately();
       }
-      if (msg.mode === "read") {
+      if (msg.mode === MOBILE_CANVAS_MODES.byKey.Read) {
         ctx.setKeyboardInset(0);
       }
       if (capturedAnchor) {
@@ -455,7 +457,7 @@ export function dispatchMobileHostMessage(
       });
       return;
     case "set_keyboard_inset": {
-      if (!ctx.state.hasReceivedDocument || ctx.state.mode !== "edit") {
+      if (!ctx.state.hasReceivedDocument || ctx.state.mode !== MOBILE_CANVAS_MODES.byKey.Edit) {
         ctx.setKeyboardInset(0);
         return;
       }

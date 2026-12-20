@@ -1,4 +1,4 @@
-import { parseTagListInput, type Space, type SpaceId } from "@inkade/core";
+import { BRIEFING_TARGET_MODES, parseTagListInput, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeTags } from "@inkade/sdk/react";
 import {
@@ -156,7 +156,7 @@ export function BriefingTargetSection({
           onClick={() => setDraft((prev) => ({ ...prev, targetMode: "daily_section" }))}
           size="xs"
           type="button"
-          variant={draft.targetMode === "daily_section" ? "default" : "outline"}
+          variant={draft.targetMode === BRIEFING_TARGET_MODES.byKey.DailySection ? "default" : "outline"}
         >
           {t("briefings.modeDailySection")}
         </Button>
@@ -164,13 +164,13 @@ export function BriefingTargetSection({
           onClick={() => setDraft((prev) => ({ ...prev, targetMode: "space_article" }))}
           size="xs"
           type="button"
-          variant={draft.targetMode === "space_article" ? "default" : "outline"}
+          variant={draft.targetMode === BRIEFING_TARGET_MODES.byKey.SpaceArticle ? "default" : "outline"}
         >
           {t("briefings.modeSpaceArticle")}
         </Button>
       </div>
 
-      {draft.targetMode === "daily_section" ? (
+      {draft.targetMode === BRIEFING_TARGET_MODES.byKey.DailySection ? (
         <label className="flex flex-col gap-1">
           <span className="text-muted-foreground">{t("briefings.fieldSectionHeading")}</span>
           <Input

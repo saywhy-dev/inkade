@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  ACTOR_TYPES,
   asObjectId,
   createId,
   entityLinkRelationKindSchema,
@@ -134,11 +135,11 @@ function importedObjectCommand(deps: StandaloneObjectCommitDeps, allSpaces: read
       if (!type || type.deletedAt !== null || type.builtIn) {
         throw new InkadeError("VALIDATION_ERROR", `Object type "${value.typeId}" is not writable`);
       }
-      if (!type.allowAgentWrite && principal.actorType === "agent") {
+      if (!type.allowAgentWrite && principal.actorType === ACTOR_TYPES.byKey.Agent) {
         throw new InkadeError("FORBIDDEN", `Agent writes to "${value.typeId}" are not opted in`);
       }
       const authorTier =
-        principal.actorType === "agent"
+        principal.actorType === ACTOR_TYPES.byKey.Agent
           ? "agent_authored"
           : resolveTaskAuthorTrustTier(principal);
       const effectiveTrustTier = pickMinimumTrustTier(authorTier, value.trustTier);

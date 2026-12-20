@@ -28,6 +28,7 @@ import {
 } from "./editor-exit-navigation.ts";
 import { dismissEditorKeyboardAndMatrix } from "./editor-canvas-protocol.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
+import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
 
 type ReadSelectionChange = Extract<
   MobileCanvasToHostMessage,
@@ -111,10 +112,10 @@ function useBreadcrumbAndInitialNodeNav(args: {
     if (!canvasReady || !document || !cleanNodeId) return;
     const key = `${document.id}:${cleanNodeId}`;
     if (appliedInitialNodeKeyRef.current === key) return;
-    if (document.kind === "outline" && outlineLoading && !outlineNodes) return;
+    if (document.kind === DOCUMENT_KINDS.byKey.Outline && outlineLoading && !outlineNodes) return;
 
     appliedInitialNodeKeyRef.current = key;
-    if (document.kind === "outline") {
+    if (document.kind === DOCUMENT_KINDS.byKey.Outline) {
       canvasRef.current?.execCommand("zoomIn", { nodeId: cleanNodeId });
     } else {
       canvasRef.current?.scrollToHeading(cleanNodeId);
@@ -303,9 +304,9 @@ export function useDocumentChromeState({
   const [chrome, setChrome] = useState<ReaderChromeState>({
     chromeHidden: false,
     readerScrollY: 0,
-    quickViewScrollVisible: initialMode === "read",
+    quickViewScrollVisible: initialMode === MOBILE_CANVAS_MODES.byKey.Read,
     quickViewExpanded: false,
-    metaStripVisible: initialMode === "read",
+    metaStripVisible: initialMode === MOBILE_CANVAS_MODES.byKey.Read,
   });
   const [meta, setMeta] = useState<CanvasRuntimeMeta>({
     ready: false,
@@ -330,9 +331,9 @@ export function useDocumentChromeState({
     setChrome({
       chromeHidden: false,
       readerScrollY: 0,
-      quickViewScrollVisible: initialMode === "read",
+      quickViewScrollVisible: initialMode === MOBILE_CANVAS_MODES.byKey.Read,
       quickViewExpanded: false,
-      metaStripVisible: initialMode === "read",
+      metaStripVisible: initialMode === MOBILE_CANVAS_MODES.byKey.Read,
     });
     setMeta((prev) => ({ ...prev, error: null, tocHeadings: [], selectionState: null }));
     setReadSelection(null);

@@ -1,6 +1,9 @@
 import {
+  AUDIO_TRANSCRIBE_MODES,
+  AUDIO_TRANSCRIBE_TARGETS,
   buildCaptureSourceMeta,
   createId,
+  DOCUMENT_KINDS,
   ID_PREFIXES,
   InkadeError,
   type AttachmentId,
@@ -95,7 +98,7 @@ export function createWebhookIngestCommand(deps: IngestServiceRuntimeDeps) {
         payload.url ||
         `Webhook Capture (${webhook.name})`;
       const outlineLines =
-        (payload.kind ?? webhook.defaultKind) === "outline" && body
+        (payload.kind ?? webhook.defaultKind) === DOCUMENT_KINDS.byKey.Outline && body
           ? body
               .split(/\r?\n/)
               .map((line) => line.replace(/^\s*[-*]\s+/, "").trim())
@@ -122,7 +125,7 @@ export function createWebhookIngestCommand(deps: IngestServiceRuntimeDeps) {
           spaceId: webhook.targetSpaceId,
           kind,
           title,
-          contentMarkdown: kind === "outline" ? "" : body || title,
+          contentMarkdown: kind === DOCUMENT_KINDS.byKey.Outline ? "" : body || title,
           tags,
           sourceUrl: payload.url,
           sourceMeta: {
@@ -419,7 +422,7 @@ export function createAudioIngestCommand(deps: IngestServiceRuntimeDeps) {
       let createdNode: OutlineNode | null = null;
       let batchId = input.batchId;
 
-      if (input.target === "daily") {
+      if (input.target === AUDIO_TRANSCRIBE_TARGETS.byKey.Daily) {
         const daily = await deps.outlineService.getOrCreateDailyOutline(
           principal,
           input.dailyDate,
@@ -431,7 +434,7 @@ export function createAudioIngestCommand(deps: IngestServiceRuntimeDeps) {
           writeCtx,
         );
         savedDoc = daily.document;
-      } else if (input.target === "document" && input.documentId) {
+      } else if (input.target === AUDIO_TRANSCRIBE_TARGETS.byKey.Document && input.documentId) {
         const doc = await deps.kernel.proseTree.getDocumentById(
           principal.workspaceId,
           input.documentId,
@@ -439,7 +442,7 @@ export function createAudioIngestCommand(deps: IngestServiceRuntimeDeps) {
         if (!doc || doc.trashedAt !== null) {
           throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
         }
-        if (doc.kind === "outline") {
+        if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
           createdNode = await deps.outlineService.createNode(
             principal,
             { ...nodeInput, documentId: doc.id },
@@ -450,7 +453,7 @@ export function createAudioIngestCommand(deps: IngestServiceRuntimeDeps) {
           batchId = createId(ID_PREFIXES.auditBatch);
           const existingBody = doc.contentMarkdown.trimEnd();
           const nextMd =
-            input.mode === "merge_notes" && input.userNotesPresent
+            input.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes && input.userNotesPresent
               ? input.bodyMarkdown
               : existingBody
                 ? `${existingBody}\n\n${input.bodyMarkdown}`
@@ -461,7 +464,7 @@ export function createAudioIngestCommand(deps: IngestServiceRuntimeDeps) {
             {
               contentMarkdown: nextMd,
               changeSummary:
-                input.mode === "merge_notes"
+                input.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes
                   ? "Merged voice recording with shorthand notes"
                   : "Appended voice transcription",
             },

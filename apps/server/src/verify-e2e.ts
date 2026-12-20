@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type {
-  ApiTokenId,
-  DocumentId,
-  InkadeEvent,
-  OutlineNodeId,
-  PublicSitePayload,
+import {
+  CORE_ENTITY_TYPES,
+  type ApiTokenId,
+  type DocumentId,
+  type InkadeEvent,
+  type OutlineNodeId,
+  type PublicSitePayload,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents, type InkadeClient } from "@inkade/sdk";
@@ -317,8 +318,8 @@ async function runJourney3Article(ctx: E2EAgentContext): Promise<E2EReportContex
   assert.ok(
     backlinks.some(
       (link) =>
-        (link.srcType === "outline_node" && link.srcId === ctx.researchForwardNodeId) ||
-        (link.srcType === "document" && link.dstId === reportDocumentId),
+        (link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode && link.srcId === ctx.researchForwardNodeId) ||
+        (link.srcType === CORE_ENTITY_TYPES.byKey.Document && link.dstId === reportDocumentId),
     ),
     `Expected forward same-space wikilink from outline node (${ctx.researchForwardNodeId}) to resolve in backlinks; got ${JSON.stringify(backlinks)}`,
   );

@@ -2,6 +2,10 @@ import {
   asDocumentId,
   asProjectId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
+  SYNC_OP_NAMES,
+  WORKFLOW_SCOPE_TYPES,
   type OpenEntityType,
   type SyncMutationOp,
 } from "@inkade/core";
@@ -29,7 +33,7 @@ function rewriteUpsertOp(
   aliases: ClientAliasLookup,
 ): SyncMutationOp {
   switch (op.entityType) {
-    case "space":
+    case CORE_ENTITY_TYPES.byKey.Space:
       return {
         ...op,
         entityId: aliases.space(op.entityId),
@@ -40,36 +44,36 @@ function rewriteUpsertOp(
             : {}),
         },
       };
-    case "workflow_state":
+    case CORE_ENTITY_TYPES.byKey.WorkflowState:
       return {
         ...op,
         entityId: aliases.workflowState(op.entityId),
         payload: {
           ...op.payload,
           ...("scopeType" in op.payload &&
-          op.payload.scopeType === "space" &&
+          op.payload.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space &&
           typeof op.payload.scopeId === "string"
             ? { scopeId: aliases.space(asSpaceId(op.payload.scopeId)) }
             : "scopeType" in op.payload &&
-                op.payload.scopeType === "project" &&
+                op.payload.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project &&
                 typeof op.payload.scopeId === "string"
               ? { scopeId: aliases.project(asProjectId(op.payload.scopeId)) }
               : {}),
         },
       };
-    case "project":
+    case CORE_ENTITY_TYPES.byKey.Project:
       return {
         ...op,
         entityId: aliases.project(op.entityId),
         payload: { ...op.payload, spaceId: aliases.space(op.payload.spaceId) },
       };
-    case "project_milestone":
+    case CORE_ENTITY_TYPES.byKey.ProjectMilestone:
       return {
         ...op,
         entityId: aliases.milestone(op.entityId),
         payload: { ...op.payload, projectId: aliases.project(op.payload.projectId) },
       };
-    case "document":
+    case CORE_ENTITY_TYPES.byKey.Document:
       return {
         ...op,
         entityId: aliases.doc(op.entityId),
@@ -85,7 +89,7 @@ function rewriteUpsertOp(
             : {}),
         },
       };
-    case "task":
+    case CORE_ENTITY_TYPES.byKey.Task:
       return {
         ...op,
         entityId: aliases.task(op.entityId),
@@ -106,11 +110,11 @@ function rewriteUpsertOp(
             : {}),
         },
       };
-    case "document_template":
+    case CORE_ENTITY_TYPES.byKey.DocumentTemplate:
       return { ...op, entityId: aliases.template(op.entityId) };
-    case "saved_view":
+    case CORE_ENTITY_TYPES.byKey.SavedView:
       return { ...op, entityId: aliases.savedView(op.entityId) };
-    case "document_asset":
+    case CORE_ENTITY_TYPES.byKey.DocumentAsset:
       return {
         ...op,
         entityId: aliases.documentAsset(op.entityId),
@@ -125,8 +129,8 @@ function rewriteUpsertOp(
             : {}),
         },
       };
-    case "object_type":
-    case "workspace_tag":
+    case CORE_ENTITY_TYPES.byKey.ObjectType:
+    case CORE_ENTITY_TYPES.byKey.WorkspaceTag:
       return op;
     default:
       return {
@@ -157,7 +161,7 @@ function rewritePatchOp(
   aliases: ClientAliasLookup,
 ): SyncMutationOp {
   switch (op.entityType) {
-    case "document":
+    case CORE_ENTITY_TYPES.byKey.Document:
       return {
         ...op,
         entityId: aliases.doc(op.entityId),
@@ -166,7 +170,7 @@ function rewritePatchOp(
           ...(op.patch.spaceId !== undefined ? { spaceId: aliases.space(op.patch.spaceId) } : {}),
         },
       };
-    case "project":
+    case CORE_ENTITY_TYPES.byKey.Project:
       return {
         ...op,
         entityId: aliases.project(op.entityId),
@@ -175,7 +179,7 @@ function rewritePatchOp(
           ...(op.patch.spaceId !== undefined ? { spaceId: aliases.space(op.patch.spaceId) } : {}),
         },
       };
-    case "task":
+    case CORE_ENTITY_TYPES.byKey.Task:
       return {
         ...op,
         entityId: aliases.task(op.entityId),
@@ -196,8 +200,8 @@ function rewritePatchOp(
             : {}),
         },
       };
-    case "object_type":
-    case "user_preferences":
+    case CORE_ENTITY_TYPES.byKey.ObjectType:
+    case CORE_ENTITY_TYPES.byKey.UserPreferences:
       return op;
     default:
       return {
@@ -257,7 +261,7 @@ function rewriteRelationOp(
   aliases: ClientAliasLookup,
 ): SyncMutationOp {
   switch (op.relation) {
-    case "entity_tag":
+    case CORE_ENTITY_TYPES.byKey.EntityTag:
       return {
         ...op,
         entityId: aliases.entityTag(op.entityId),
@@ -266,7 +270,7 @@ function rewriteRelationOp(
           ? { spaceId: aliases.space(op.spaceId) }
           : {}),
       };
-    case "entity_link":
+    case CORE_ENTITY_TYPES.byKey.EntityLink:
       if (op.action === "create") {
         return {
           ...op,
@@ -285,7 +289,7 @@ function rewriteRelationOp(
         };
       }
       return { ...op, entityId: aliases.link(op.entityId) };
-    case "entity_comment":
+    case CORE_ENTITY_TYPES.byKey.EntityComment:
       if (op.action === "create") {
         return {
           ...op,
@@ -301,25 +305,25 @@ function rewriteRelationOp(
         };
       }
       return { ...op, entityId: aliases.entityComment(op.entityId) };
-    case "object_blob":
+    case CORE_ENTITY_TYPES.byKey.ObjectBlob:
       return {
         ...op,
         entityId: aliases.objectBlob(op.entityId),
         blobId: aliases.attachment(op.blobId),
         targetId: aliases.resolveEntityRefId(op.targetType, op.targetId),
       };
-    case "entity_property_schema":
+    case CORE_ENTITY_TYPES.byKey.EntityPropertySchema:
       if (op.action === "upsert") {
         return {
           ...op,
           entityId: aliases.propertySchema(op.entityId),
-          ...(op.scopeType === "space" && typeof op.scopeId === "string"
+          ...(op.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && typeof op.scopeId === "string"
             ? { scopeId: aliases.space(asSpaceId(op.scopeId)) }
             : {}),
         };
       }
       return { ...op, entityId: aliases.propertySchema(op.entityId) };
-    case "thread_binding":
+    case CORE_ENTITY_TYPES.byKey.ThreadBinding:
       if (op.action === "upsert") {
         return {
           ...op,
@@ -353,21 +357,21 @@ export function rewriteOpWithAliases(
   aliases: ClientAliasLookup,
 ): SyncMutationOp {
   switch (op.op) {
-    case "object.upsert":
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
       return rewriteUpsertOp(op, aliases);
-    case "object.patch":
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
       return rewritePatchOp(op, aliases);
-    case "object.lifecycle":
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
       return rewriteLifecycleOp(op, aliases);
-    case "relation.mutate":
+    case SYNC_OP_NAMES.byKey.RelationMutate:
       return rewriteRelationOp(op, aliases);
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       return {
         ...op,
         documentId: aliases.doc(op.documentId),
         referencedAttachmentIds: op.referencedAttachmentIds.map((id) => aliases.attachment(id)),
       };
-    case "outline.batch":
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
       return {
         ...op,
         entityId: aliases.doc(op.entityId),
@@ -435,7 +439,7 @@ export function rewriteOpWithAliases(
           return { ...item, ...rewrittenDoc, nodeId: aliases.outlineNode(item.nodeId) };
         }),
       };
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       return {
         ...op,
         entityId: aliases.doc(asDocumentId(op.entityId)),

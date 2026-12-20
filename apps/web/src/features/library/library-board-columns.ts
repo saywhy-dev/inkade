@@ -65,7 +65,7 @@ export function buildBoardColumns(
     return TASK_PRIORITIES.values.map((p) => ({
       key: p,
       value: p,
-      label: p === "none" ? t("library.priorityNone") : t(getTaskPriorityLabelKey(p, true)),
+      label: p === TASK_PRIORITIES.byKey.None ? t("library.priorityNone") : t(getTaskPriorityLabelKey(p, true)),
     }));
   }
   const baseOpts: BoardColumnSpec[] = (activeFieldDef?.options ?? []).map((opt) => ({

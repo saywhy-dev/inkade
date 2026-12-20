@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   DEFAULT_HOST_KIND,
   type AdeKind,
   type AdeThreadBinding,
@@ -121,7 +122,7 @@ export async function claimUnownedForTargetOp(params: {
   readonly ctx?: ExecutionContext | undefined;
 }): Promise<readonly WakeEnvelope[]> {
   const { principal, bridgeContext } = params;
-  if (principal.kind !== "token" && !bridgeContext?.sessionId) {
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.Token && !bridgeContext?.sessionId) {
     return [];
   }
 
@@ -136,7 +137,7 @@ export async function claimUnownedForTargetOp(params: {
       adeKind: bridgeContext?.host ?? DEFAULT_HOST_KIND,
       externalThreadId:
         bridgeContext?.sessionId ??
-        (principal.kind === "token" ? `token:${principal.tokenId}` : `user:${principal.userId}`),
+        (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? `token:${principal.tokenId}` : `user:${principal.userId}`),
       workspacePath: bridgeContext?.workspacePath ?? null,
     },
     ...(params.ctx !== undefined ? { ctx: params.ctx } : {}),

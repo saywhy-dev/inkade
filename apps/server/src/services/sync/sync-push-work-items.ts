@@ -1,15 +1,21 @@
 import {
   asProjectId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
   createMilestoneInputSchema,
   createProjectInputSchema,
   createWorkflowStateInputSchema,
   deleteWorkflowStateInputSchema,
   ID_PREFIXES,
   InkadeError,
+  SCOPE_ACTIONS,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
+  TOKEN_PERMISSIONS,
   updateMilestoneInputSchema,
   updateProjectInputSchema,
   updateWorkflowStateInputSchema,
+  WORKFLOW_SCOPE_TYPES,
   type Space,
   type WorkflowScopeType,
 } from "@inkade/core";
@@ -122,7 +128,7 @@ async function handleProjectLifecycle(
   op: Extract<SyncWorkItemOp, { op: "object.lifecycle"; entityType: "project" }>,
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
-  const isDelete = op.transition === "delete" || op.transition === "hard_delete";
+  const isDelete = op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete || op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete;
   if (isDelete) {
     const [existing, allSpaces] = await Promise.all([
       deps.kernel.work.getProjectById(wsId, op.entityId),
@@ -138,7 +144,7 @@ async function handleProjectLifecycle(
           "hard_delete is blocked by token policy (denyHardDelete)",
         );
       }
-      if (principal.scope.permission !== "admin") {
+      if (principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin) {
         throw new SyncRejectedError("FORBIDDEN", "Hard delete requires admin permission");
       }
       return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
@@ -167,11 +173,11 @@ async function handleProjectLifecycle(
   if (op.expectedVersion !== undefined && project.version !== op.expectedVersion) {
     throw new SyncRejectedError("VERSION_CONFLICT", `Project "${op.entityId}" version mismatch`);
   }
-  if (op.transition === "archive") {
+  if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Archive) {
     const updated = await deps.kernel.work.archiveProject(wsId, project.id);
     return { status: "applied", canonicalEntityId: updated.id, newVersion: updated.version, entity: updated, mutated: true };
   }
-  if (op.transition === "restore") {
+  if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore) {
     const updated = await deps.kernel.work.updateProject(wsId, project.id, { archived: false });
     return { status: "applied", canonicalEntityId: updated.id, newVersion: updated.version, entity: updated, mutated: true };
   }
@@ -186,7 +192,7 @@ async function handleMilestoneSyncOp(
   const wsId = principal.workspaceId;
   assertNonEmptyWritePrincipal(principal, `${op.op}:${op.entityType}`);
   const projectId =
-    op.op === "object.lifecycle" ? op.transitionParams?.projectId : op.payload.projectId;
+    op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle ? op.transitionParams?.projectId : op.payload.projectId;
   if (!projectId) {
     throw new InkadeError("VALIDATION_ERROR", `Project milestone op requires projectId`);
   }
@@ -201,7 +207,7 @@ async function handleMilestoneSyncOp(
   }
   assertScope(
     principal.scope,
-    op.op === "object.lifecycle" ? "soft_delete" : "write",
+    op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle ? "soft_delete" : "write",
     { entityType: "project_milestone", spaceId: project.spaceId },
     allSpaces,
   );
@@ -210,7 +216,7 @@ async function handleMilestoneSyncOp(
   if (existing && existing.projectId !== project.id) {
     throw new InkadeError("NOT_FOUND", `Milestone "${op.entityId}" not found`);
   }
-  if (op.op === "object.lifecycle") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Milestone "${op.entityId}" not found`);
     }
@@ -248,22 +254,22 @@ async function authorizeWorkflowStateScope(
   action: "read" | "write" = "write",
   notFoundMessage = "Workflow state not found",
 ): Promise<void> {
-  if (action === "write") {
+  if (action === SCOPE_ACTIONS.byKey.Write) {
     assertNonEmptyWritePrincipal(principal, "mutate workflow state");
   }
-  if (scopeType === "workspace") {
+  if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) {
     if (
       !hasScopeAccess(principal.scope, "read", { entityType: "workflow_state", spaceId: null }, allSpaces)
     ) {
       throw new InkadeError("NOT_FOUND", notFoundMessage);
     }
-    if (action === "write") {
+    if (action === SCOPE_ACTIONS.byKey.Write) {
       assertAdminPrincipal(principal, allSpaces);
       assertScope(principal.scope, "write", { entityType: "workflow_state", spaceId: null }, allSpaces);
     }
     return;
   }
-  if (scopeType === "space") {
+  if (scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) {
     if (
       !scopeId ||
       !allSpaces.some((s) => s.id === scopeId) ||
@@ -313,7 +319,7 @@ async function handleWorkflowStateSyncOp(
   const wsId = principal.workspaceId;
   const spaces = await getAllWorkspaceSpaces(deps.kernel, wsId);
 
-  if (op.op === "object.lifecycle") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     const parsed = deleteWorkflowStateInputSchema.parse({
       fallbackStateId: op.transitionParams?.fallbackStateId,
     });
@@ -376,15 +382,15 @@ export async function handleWorkItemSyncOp(
   principal: Principal,
   op: SyncWorkItemOp,
 ): Promise<SyncOpHandledResult> {
-  if (op.entityType === "task") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     return handleTaskSyncOp(deps, principal, op);
   }
-  if (op.entityType === "project") {
-    if (op.op === "object.upsert") return handleProjectCreate(deps, principal, op);
-    if (op.op === "object.patch") return handleProjectUpdate(deps, principal, op);
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Project) {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) return handleProjectCreate(deps, principal, op);
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch) return handleProjectUpdate(deps, principal, op);
     return handleProjectLifecycle(deps, principal, op);
   }
-  if (op.entityType === "project_milestone") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.ProjectMilestone) {
     return handleMilestoneSyncOp(deps, principal, op);
   }
   return handleWorkflowStateSyncOp(deps, principal, op);

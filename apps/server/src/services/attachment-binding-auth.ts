@@ -1,8 +1,10 @@
 import {
   asEntityCommentId,
+  CORE_ENTITY_TYPES,
   InkadeError,
   isCustomEntityType,
   isInkadeError,
+  OBJECT_BLOB_SOURCES,
   type AttachmentId,
   type AttachmentRecord,
   type ContentTrustTier,
@@ -45,7 +47,7 @@ export async function canReadEntityAttachmentBinding(
     // D5: `source = "inline_ref"` comment refs bind to the PARENT object with
     // `source_ref_id = cmt_*`. Resolve the real comment before trusting the parent's scope.
     let inlineCommentId: string | null = null;
-    if (binding.entityType === "entity_comment") {
+    if (binding.entityType === CORE_ENTITY_TYPES.byKey.EntityComment) {
       inlineCommentId = binding.entityId;
     } else {
       const objectBinding = (await deps.blob.listObjectBlobsByBlobIds(
@@ -53,7 +55,7 @@ export async function canReadEntityAttachmentBinding(
         [binding.attachmentId],
       )).find((row) => row.id === binding.id);
       if (
-        objectBinding?.source === "inline_ref" &&
+        objectBinding?.source === OBJECT_BLOB_SOURCES.byKey.InlineRef &&
         objectBinding.sourceRefId.startsWith("cmt_")
       ) {
         inlineCommentId = objectBinding.sourceRefId;
@@ -218,13 +220,13 @@ export async function purgeDocumentAttachmentFts(
   entityType: OpenEntityType,
   entityId: string,
 ): Promise<void> {
-  if (entityType !== "document") return;
+  if (entityType !== CORE_ENTITY_TYPES.byKey.Document) return;
   const remaining = await deps.blob.listBindingsForAttachment(
     workspaceId,
     attachmentId,
   );
   const stillBoundToDoc = remaining.some(
-    (b) => b.entityType === "document" && b.entityId === entityId && b.deletedAt === null,
+    (b) => b.entityType === CORE_ENTITY_TYPES.byKey.Document && b.entityId === entityId && b.deletedAt === null,
   );
   if (!stillBoundToDoc) {
     await deps.searchRag.deleteFtsByEntityKeyPrefix(`att:${attachmentId}:${entityId}`);

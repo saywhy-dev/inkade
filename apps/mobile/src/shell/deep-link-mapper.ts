@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   isValidDailyDate,
   parseInkadeDeepLink,
   sanitizeRelativeWebPath,
@@ -183,7 +184,7 @@ function mapEntityRouteToShellAction(
     readonly page?: number | undefined;
   } = {},
 ): DeepLinkShellAction {
-  if (entityType === "document") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return {
       kind: "native_route",
       path: buildMobileDocumentRoutePath(entityId, {
@@ -193,7 +194,7 @@ function mapEntityRouteToShellAction(
       }),
     };
   }
-  if (entityType === "task") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Task) {
     return {
       kind: "native_route",
       path: buildMobileTasksTabRoutePath({
@@ -202,10 +203,10 @@ function mapEntityRouteToShellAction(
       }),
     };
   }
-  if (entityType === "project") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Project) {
     return { kind: "native_route", path: buildMobileProjectRoutePath(entityId) };
   }
-  if (entityType === "space") {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Space) {
     return { kind: "native_route", path: buildMobileSpaceRoutePath(entityId) };
   }
   return { kind: "native_route", path: "/(tabs)/library" };

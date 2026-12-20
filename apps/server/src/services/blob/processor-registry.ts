@@ -1,4 +1,5 @@
 import {
+  ATTACHMENT_EXTRACTION_STATUSES,
   InkadeError,
   type AttachmentId,
   type BlobExtractionErrorCode,
@@ -336,7 +337,7 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
     );
     if (!existing || existing.deletedAt !== null) return;
     if (
-      existing.extractionStatus === "ready" &&
+      existing.extractionStatus === ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready &&
       decodeExtractedTextPayload(existing.extractedText)?.trim()
     ) {
       return;

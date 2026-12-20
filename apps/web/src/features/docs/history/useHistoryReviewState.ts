@@ -1,4 +1,4 @@
-import { asRevisionId, type DocumentId, type DocumentRecord, type DocumentRevision } from "@inkade/core";
+import { ACTOR_TYPES, asRevisionId, type DocumentId, type DocumentRecord, type DocumentRevision } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient, useInkadeRevisionDiff } from "@inkade/sdk/react";
 import { useQuery } from "@tanstack/react-query";
@@ -91,7 +91,7 @@ export function useHistoryReviewState(
       version: doc.version,
       contentMarkdown: doc.contentMarkdown,
       changeSummary: null,
-      actorType: doc.lastEditedByType === "agent" ? "agent" : "human",
+      actorType: doc.lastEditedByType === ACTOR_TYPES.byKey.Agent ? "agent" : "human",
       actorId: null,
       createdAt: doc.updatedAt,
       batchId: null,

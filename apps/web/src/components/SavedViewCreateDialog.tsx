@@ -186,7 +186,7 @@ function SavedViewDisplayAndFlags({
             </FormItem>
           )}
         />
-        {svDisplayMode === "board" && (
+        {svDisplayMode === SAVED_VIEW_DISPLAY_MODES.byKey.Board && (
           <FormField
             control={form.control}
             name="groupByField"
@@ -440,7 +440,7 @@ export function SavedViewCreateDialog({
           icon: "Bookmark",
           color: values.color,
           displayMode: values.displayMode,
-          groupByField: values.displayMode === "board" && cleanGroupBy ? cleanGroupBy : null,
+          groupByField: values.displayMode === SAVED_VIEW_DISPLAY_MODES.byKey.Board && cleanGroupBy ? cleanGroupBy : null,
           ...(initialDraft?.visibleColumns !== undefined
             ? {
                 visibleColumns: initialDraft.visibleColumns

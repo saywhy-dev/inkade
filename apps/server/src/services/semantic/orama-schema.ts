@@ -1,6 +1,8 @@
 import { create, search, type Tokenizer, type WhereCondition } from "@orama/orama";
 import {
+  CORE_ENTITY_TYPES,
   MAX_FTS_QUERY_INPUT_CHARS,
+  SEMANTIC_SEARCH_MODES,
   tokenizeForFtsIndex,
   type ContentTrustTier,
   type DocumentKind,
@@ -170,7 +172,7 @@ export function toOramaDocShape(entry: OramaChunkEntry): OramaDocShape {
     tags: [...entry.tags],
     title: entry.title,
     headingPath: entry.chunk.headingPath ?? "",
-    nodeId: entry.chunk.entityType === "outline_node" ? entry.chunk.entityId : "",
+    nodeId: entry.chunk.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode ? entry.chunk.entityId : "",
     snippet: entry.chunk.snippet,
     contentText: entry.chunk.contentText,
     updatedAt: entry.chunk.updatedAt,
@@ -216,15 +218,15 @@ export async function executeOramaChunkSearch(
   const boundedQuery = params.queryText.trim().slice(0, MAX_FTS_QUERY_INPUT_CHARS);
   const hasTokens = tokenizeForFtsIndex(boundedQuery).length > 0;
   const effectiveMode: SemanticSearchMode =
-    params.mode === "hybrid" && !hasTokens ? "semantic" : params.mode;
-  if (effectiveMode === "keyword" && !hasTokens) {
+    params.mode === SEMANTIC_SEARCH_MODES.byKey.Hybrid && !hasTokens ? "semantic" : params.mode;
+  if (effectiveMode === SEMANTIC_SEARCH_MODES.byKey.Keyword && !hasTokens) {
     return [];
   }
 
   const limit = Math.max(1, Math.min(params.limit, 100));
   const fulltextProperties = ["title", "headingPath", "contentText", "snippet"] as const;
   const result =
-    effectiveMode === "hybrid"
+    effectiveMode === SEMANTIC_SEARCH_MODES.byKey.Hybrid
       ? await search(bucket.db, {
           mode: "hybrid",
           term: boundedQuery,
@@ -237,7 +239,7 @@ export async function executeOramaChunkSearch(
           hybridWeights: { text: 0.45, vector: 0.55 },
           boost: { title: 2, headingPath: 1.5 },
         })
-      : effectiveMode === "semantic"
+      : effectiveMode === SEMANTIC_SEARCH_MODES.byKey.Semantic
         ? await search(bucket.db, {
             mode: "vector",
             vector: { value: [...params.queryVector], property: "embedding" },

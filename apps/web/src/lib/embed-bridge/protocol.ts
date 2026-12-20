@@ -1,19 +1,20 @@
 import type { Dispatch, SetStateAction } from "react";
 import {
+  CORE_ENTITY_TYPES,
+  INKADE_EMBED_PROTOCOL,
+  isPlainRecord,
   type AdeThreadBinding,
   type EmbedHostCapability,
   type EmbedProjectContext,
   type EntityRef,
   type HostGotoAnchorPayload,
   type HostToInkadeMessage,
-  INKADE_EMBED_PROTOCOL,
   type InkadeEventPayloadMap,
   type InkadePlaceChangedPayload,
   type InkadeRouteChangedPayload,
   type InkadeSaveStateChangedPayload,
   type InkadeStatusChangedPayload,
   type InkadeToHostMessage,
-  isPlainRecord,
   type SelectionAnchor,
 } from "@inkade/core";
 import { usePreferencesStore } from "../../features/shell/preferences-store.ts";
@@ -214,7 +215,7 @@ export function buildOpenThreadRequestMessage(
   binding: AdeThreadBinding,
 ): InkadeToHostMessage {
   const anchorNodeId =
-    binding.target.entityType === "outline_node"
+    binding.target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode
       ? binding.target.entityId
       : isPlainRecord(binding.anchor) && typeof binding.anchor.nodeId === "string"
         ? binding.anchor.nodeId
@@ -228,7 +229,7 @@ export function buildOpenThreadRequestMessage(
         id: binding.id,
         workspaceId: binding.workspaceId,
         target: binding.target,
-        ...(binding.target.entityType === "document"
+        ...(binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document
           ? { documentId: binding.target.entityId }
           : {}),
         nodeId: anchorNodeId,

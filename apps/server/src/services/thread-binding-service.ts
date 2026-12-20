@@ -1,8 +1,11 @@
 import {
+  ADE_THREAD_STATUSES,
+  AUDIT_PRINCIPAL_KINDS,
   createId,
   DEFAULT_HOST_KIND,
   ID_PREFIXES,
   InkadeError,
+  TOKEN_PERMISSIONS,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type AgentActivityItem,
@@ -63,7 +66,7 @@ const DEFAULT_STEER_RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_LEASE_DURATION_SEC = 1_800;
 
 function isReadOrAppendPrincipal(principal: Principal): boolean {
-  return principal.scope.permission === "read" || principal.scope.permission === "append";
+  return principal.scope.permission === TOKEN_PERMISSIONS.byKey.Read || principal.scope.permission === TOKEN_PERMISSIONS.byKey.Append;
 }
 
 function hasPendingApprovalDecisionFields(
@@ -79,7 +82,7 @@ function hasPendingApprovalDecisionFields(
 
 function isApprovalGatedBinding(binding: AdeThreadBinding): boolean {
   return (
-    binding.status === "waiting_input" ||
+    binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput ||
     (binding.pendingApproval !== undefined &&
       binding.pendingApproval !== null &&
       binding.pendingApproval.decision == null)
@@ -126,7 +129,7 @@ function assertAppendCallerBindingMutationAllowed(
   if (
     isApprovalGatedBinding(existing) &&
     mutation.status !== undefined &&
-    mutation.status !== "waiting_input"
+    mutation.status !== ADE_THREAD_STATUSES.byKey.WaitingInput
   ) {
     throw new InkadeError(
       "FORBIDDEN",
@@ -285,7 +288,7 @@ export class ThreadBindingService {
           target: loaded.target,
           spaceId: input.spaceId ?? loaded.spaceId,
         },
-        { createdByTokenId: principal.kind === "token" ? principal.tokenId : null },
+        { createdByTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null },
       );
       await promoteDelegatedTaskOnRunningBindingInTx(this.kernel, principal.workspaceId, row);
       return row;

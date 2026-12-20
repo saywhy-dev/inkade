@@ -4,6 +4,7 @@ import {
   asOutlineNodeId,
   asProjectId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
   type InkadeSaveStateChangedPayload,
 } from "@inkade/core";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -83,7 +84,7 @@ export function useAppShellEmbedSync(params: {
     onGotoAnchor: (anchor) => {
       const targetDocId =
         anchor.documentId ??
-        (anchor.entityType === "document" && anchor.entityId ? anchor.entityId : undefined);
+        (anchor.entityType === CORE_ENTITY_TYPES.byKey.Document && anchor.entityId ? anchor.entityId : undefined);
       if (targetDocId) {
         void router.navigate({
           to: "/docs/$docId",
@@ -96,18 +97,18 @@ export function useAppShellEmbedSync(params: {
         });
         return;
       }
-      if (anchor.entityType === "project" && anchor.entityId) {
+      if (anchor.entityType === CORE_ENTITY_TYPES.byKey.Project && anchor.entityId) {
         void router.navigate({
           to: "/projects/$projectId",
           params: { projectId: asProjectId(anchor.entityId) },
         });
         return;
       }
-      if (anchor.entityType === "task") {
+      if (anchor.entityType === CORE_ENTITY_TYPES.byKey.Task) {
         void router.navigate({ to: "/tasks" });
         return;
       }
-      if (anchor.entityType === "space" && anchor.entityId) {
+      if (anchor.entityType === CORE_ENTITY_TYPES.byKey.Space && anchor.entityId) {
         void router.navigate({
           to: "/spaces/$spaceId",
           params: { spaceId: asSpaceId(anchor.entityId) },

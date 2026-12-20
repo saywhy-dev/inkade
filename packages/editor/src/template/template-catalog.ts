@@ -1,4 +1,5 @@
 import type { InkadeTranslationKey } from "../core/editor-formatters.ts";
+import { CLIPPER_TRIGGER_TYPES } from "@inkade/core";
 
 export type TemplateEditorPreset = "clipper" | "document";
 
@@ -330,7 +331,7 @@ export function evaluateTriggerRulePreview(
     return { valid: true, matched: false };
   }
 
-  if (type === "regex") {
+  if (type === CLIPPER_TRIGGER_TYPES.byKey.Regex) {
     try {
       const re = new RegExp(trimmed, "i");
       if (!testUrl) return { valid: true, matched: false };
@@ -350,7 +351,7 @@ export function evaluateTriggerRulePreview(
     }
   }
 
-  if (type === "url-prefix") {
+  if (type === CLIPPER_TRIGGER_TYPES.byKey.UrlPrefix) {
     if (!testUrl) return { valid: true, matched: false };
     const matched = testUrl.toLowerCase().startsWith(trimmed.toLowerCase());
     return {
@@ -360,7 +361,7 @@ export function evaluateTriggerRulePreview(
     };
   }
 
-  if (type === "glob") {
+  if (type === CLIPPER_TRIGGER_TYPES.byKey.Glob) {
     const escaped = trimmed
       .replace(/[.+^${}()|[\]\\]/g, "\\$&")
       .replace(/\*/g, ".*")

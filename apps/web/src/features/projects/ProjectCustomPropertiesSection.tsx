@@ -6,6 +6,7 @@ import { DatabaseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+import { CORE_ENTITY_TYPES, PROPERTY_FIELD_TYPES, PROPERTY_SCHEMA_SCOPE_TYPES } from "@inkade/core";
 
 function mergeEntityPropertyFields(
   schemas: readonly EntityPropertySchema[],
@@ -14,13 +15,13 @@ function mergeEntityPropertyFields(
 ): readonly PropertyFieldDefinition[] {
   const byKey = new Map<string, PropertyFieldDefinition>();
   const rank = (s: EntityPropertySchema): number => {
-    if (s.scopeType === "workspace") return 0;
-    if (s.scopeType === "space" && s.scopeId === spaceId) return 1;
-    if (s.scopeType === "project" && s.scopeId === projectId) return 2;
+    if (s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) return 0;
+    if (s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === spaceId) return 1;
+    if (s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && s.scopeId === projectId) return 2;
     return -1;
   };
   const relevant = schemas
-    .filter((s) => s.entityType === "project" && rank(s) >= 0)
+    .filter((s) => s.entityType === CORE_ENTITY_TYPES.byKey.Project && rank(s) >= 0)
     .sort((a, b) => rank(a) - rank(b));
 
   for (const schema of relevant) {
@@ -80,7 +81,7 @@ function ProjectBatchedPropertyInput({
       setSaveFailed(false);
       return;
     }
-    if (field.type === "number" && trimmed !== "") {
+    if (field.type === PROPERTY_FIELD_TYPES.byKey.Number && trimmed !== "") {
       const parsed = Number(trimmed);
       if (!Number.isFinite(parsed)) {
         setSaveFailed(true);
@@ -118,7 +119,7 @@ function ProjectBatchedPropertyInput({
         }}
         placeholder={t("document.propertyValueEmptyPlaceholder")}
         size="sm"
-        type={field.type === "number" ? "number" : field.type === "url" ? "url" : "text"}
+        type={field.type === PROPERTY_FIELD_TYPES.byKey.Number ? "number" : field.type === PROPERTY_FIELD_TYPES.byKey.Url ? "url" : "text"}
         value={draft}
       />
       {saveFailed ? (
@@ -142,7 +143,7 @@ function ProjectPropertyFieldEditor({
   readonly onChange: (nextVal: unknown) => Promise<void>;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  if (field.type === "checkbox") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Checkbox) {
     return (
       <label className="flex items-center gap-2 text-xs text-foreground">
         <Checkbox
@@ -154,7 +155,7 @@ function ProjectPropertyFieldEditor({
       </label>
     );
   }
-  if (field.type === "select") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Select) {
     return (
       <OptionalSelect
         disabled={readonly}
@@ -167,7 +168,7 @@ function ProjectPropertyFieldEditor({
       />
     );
   }
-  if (field.type === "number" || field.type === "url" || field.type === "text") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Number || field.type === PROPERTY_FIELD_TYPES.byKey.Url || field.type === PROPERTY_FIELD_TYPES.byKey.Text) {
     return (
       <ProjectBatchedPropertyInput
         field={field}
@@ -177,7 +178,7 @@ function ProjectPropertyFieldEditor({
       />
     );
   }
-  if (field.type === "date") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Date) {
     return (
       <DatePicker
         ariaLabel={field.label}

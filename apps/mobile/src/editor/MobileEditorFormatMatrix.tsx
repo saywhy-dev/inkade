@@ -22,6 +22,7 @@ import {
   FormatMatrixInlineRow,
   FormatMatrixOutlineRow,
 } from "./FormatMatrixRows.tsx";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export {
   type FormatMatrixKeycapAppearance,
@@ -95,7 +96,7 @@ export function MobileEditorFormatMatrix({
           activeMarks={activeMarks}
           onFireCommand={fireCommand}
         />
-        {docKind === "outline" ? (
+        {docKind === DOCUMENT_KINDS.byKey.Outline ? (
           <FormatMatrixOutlineRow
             selection={selection}
             activeBlock={activeBlock}

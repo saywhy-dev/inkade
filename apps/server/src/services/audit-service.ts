@@ -1,5 +1,6 @@
 import {
   asAuditBatchId,
+  AUDIT_PRINCIPAL_KINDS,
   createId,
   deriveQuietGovernanceSummary,
   ID_PREFIXES,
@@ -13,8 +14,8 @@ import {
   type DiffPreview,
   type DocumentId,
   type EntityRef,
-  type OpenEntityType,
   type ExecutionMode,
+  type OpenEntityType,
   type RevisionId,
   type SpaceId,
   type WorkspaceId,
@@ -106,12 +107,12 @@ export class AuditService {
     const executionMode: ExecutionMode =
       sink?.executionMode ??
       ctx?.executionMode ??
-      (principal.kind === "token"
+      (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
         ? deriveQuietGovernanceSummary(principal.scope).mode
         : "autonomous");
     let batchId: AuditBatchId | null =
       sink?.batchId !== undefined ? sink.batchId : ctx?.batchId !== undefined ? ctx.batchId : null;
-    if (!batchId && principal.kind === "token") {
+    if (!batchId && principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {
       batchId = createId(ID_PREFIXES.auditBatch);
     }
     if (sink) {
@@ -206,7 +207,7 @@ export class AuditService {
       input.executionMode ??
       sink?.executionMode ??
       ctx?.executionMode ??
-      (principal.kind === "token" ? deriveQuietGovernanceSummary(principal.scope).mode : "autonomous");
+      (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? deriveQuietGovernanceSummary(principal.scope).mode : "autonomous");
     const documentId = input.documentId ?? null;
     const entityType =
       input.entityType !== undefined
@@ -225,8 +226,8 @@ export class AuditService {
 
     return this.kernel.syncAudit.createAuditLog(principal.workspaceId, {
       principalKind: principal.kind,
-      tokenId: principal.kind === "token" ? principal.tokenId : null,
-      tokenName: principal.kind === "token" ? principal.tokenName : null,
+      tokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null,
+      tokenName: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenName : null,
       ...input,
       entityType,
       entityId,

@@ -21,8 +21,10 @@ import {
   runDesktopMarkdownMirror,
 } from "./mirror-desktop-runner.ts";
 import { toMirrorSpaces } from "./mirror-documents.ts";
+import { defineLiteralSet } from "@inkade/core";
 
-export type MirrorSchedulerSupport = "desktop" | "web";
+export const MIRROR_SCHEDULER_SUPPORTS = /*#__PURE__*/ defineLiteralSet(["desktop", "web"]);
+export type MirrorSchedulerSupport = (typeof MIRROR_SCHEDULER_SUPPORTS.values)[number];
 export type MirrorSchedulerStatus = "unsupported" | "idle" | "scheduled" | "running";
 
 export interface MirrorSchedulerSummary {
@@ -105,7 +107,7 @@ function createRuntimeCore(options: MirrorSchedulerRuntimeOptions): MirrorRuntim
 }
 
 function resolveStatus(core: MirrorRuntimeCore): MirrorSchedulerStatus {
-  if (core.options.support === "web") return "unsupported";
+  if (core.options.support === MIRROR_SCHEDULER_SUPPORTS.byKey.Web) return "unsupported";
   if (core.inFlight !== null) return "running";
   return core.timerHandle !== null ? "scheduled" : "idle";
 }
@@ -176,7 +178,7 @@ async function executeMirror(core: MirrorRuntimeCore): Promise<MarkdownMirrorRun
 /** Single-flight: a slow run never overlaps with the next tick. */
 function runMirrorNow(core: MirrorRuntimeCore): Promise<MarkdownMirrorRunResult> {
   if (core.inFlight !== null) return core.inFlight;
-  if (core.options.support !== "desktop") {
+  if (core.options.support !== MIRROR_SCHEDULER_SUPPORTS.byKey.Desktop) {
     return Promise.reject(new Error("Background directory mirroring is desktop-only."));
   }
   if (!core.config.targetDir.trim()) {
@@ -191,7 +193,7 @@ function runMirrorNow(core: MirrorRuntimeCore): Promise<MarkdownMirrorRunResult>
 /** Only a desktop host with an enabled config and a target directory may hold a timer. */
 function isScheduleEligible(core: MirrorRuntimeCore): boolean {
   return (
-    core.options.support === "desktop" &&
+    core.options.support === MIRROR_SCHEDULER_SUPPORTS.byKey.Desktop &&
     core.config.enabled &&
     core.config.targetDir.trim().length > 0
   );

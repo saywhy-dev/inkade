@@ -68,7 +68,7 @@ function AutonomyActionMatrix({
             );
           })}
         </div>
-        {value === "read_only" && (
+        {value === EXECUTION_MODES.byKey.ReadOnly && (
           <span className="text-[11px] text-muted-foreground">
             {t("settings.autonomyNoAutoActions")}
           </span>
@@ -99,7 +99,7 @@ function AutonomyActionMatrix({
           })}
         </div>
         <span className="text-[11px] leading-relaxed text-muted-foreground">
-          {value === "read_only"
+          {value === EXECUTION_MODES.byKey.ReadOnly
             ? t("settings.autonomyNoAutoActions")
             : t("settings.autonomyNoExtraApprovals")}
         </span>

@@ -1,4 +1,4 @@
-import { formatDocumentWikilinkTarget, resolveDocumentDisplayTitle, type Space } from "@inkade/core";
+import { formatDocumentWikilinkTarget, resolveDocumentDisplayTitle, TRIGGER_KINDS, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo } from "react";
@@ -67,14 +67,14 @@ export function useComposerTriggers({
     handleTriggerKeyDown,
   } = useTriggerNavigation({
     isSuppressed: () => !(editorRef.current?.isEditable ?? false),
-    filterMatch: (match) => (match.kind === "blockref" ? null : match),
+    filterMatch: (match) => (match.kind === TRIGGER_KINDS.byKey.Blockref ? null : match),
   });
 
   const triggerItems = useMemo<readonly ComposerTriggerItem[]>(() => {
     if (!triggerMatch) return [];
     const q = triggerMatch.query.trim().toLowerCase();
 
-    if (triggerMatch.kind === "mention" || triggerMatch.kind === "wikilink") {
+    if (triggerMatch.kind === TRIGGER_KINDS.byKey.Mention || triggerMatch.kind === TRIGGER_KINDS.byKey.Wikilink) {
       const matchedDocs: ComposerTriggerItem[] = workspaceDocs
         .filter((d) => {
           if (docId && d.id === docId) return false;
@@ -91,10 +91,13 @@ export function useComposerTriggers({
           triggerKind: "composer-doc",
           id: doc.id,
           doc,
-          mode: triggerMatch.kind === "mention" ? "mention" : "wikilink",
+          mode:
+            triggerMatch.kind === TRIGGER_KINDS.byKey.Mention
+              ? TRIGGER_KINDS.byKey.Mention
+              : TRIGGER_KINDS.byKey.Wikilink,
         }));
 
-      if (triggerMatch.kind === "wikilink") {
+      if (triggerMatch.kind === TRIGGER_KINDS.byKey.Wikilink) {
         return matchedDocs;
       }
 
@@ -116,7 +119,7 @@ export function useComposerTriggers({
       return [...matchedDocs, ...dateItems];
     }
 
-    if (triggerMatch.kind === "slash") {
+    if (triggerMatch.kind === TRIGGER_KINDS.byKey.Slash) {
       const snippets = [
         ...prompts.map((p) => ({
           triggerKind: "composer-slash-snippet" as const,
@@ -188,7 +191,7 @@ export function useComposerTriggers({
 
       switch (item.triggerKind) {
         case "composer-doc": {
-          if (item.mode === "mention") {
+          if (item.mode === TRIGGER_KINDS.byKey.Mention) {
             activeEditor
               .chain()
               .focus()

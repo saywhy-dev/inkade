@@ -1,6 +1,7 @@
 import {
   buildMatchingSpaceIds,
   projectLibraryDocuments,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   type DocumentId,
   type DocumentKind,
   type DocumentSummary,
@@ -106,7 +107,7 @@ export function useLibrarySpacesMeta(
     const map = new Map<SpaceId, EntityPropertySchema>();
     for (const s of spaceSchemas) {
       const targetSpaceId =
-        s.spaceId ?? (s.scopeType === "space" && s.scopeId ? (s.scopeId as SpaceId) : null);
+        s.spaceId ?? (s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId ? (s.scopeId as SpaceId) : null);
       if (targetSpaceId) map.set(targetSpaceId, s);
     }
     return map;
@@ -119,7 +120,7 @@ export function useLibrarySpacesMeta(
     const seen = new Set<string>();
     const out: PropertyFieldDefinition[] = [];
     for (const schema of spaceSchemas) {
-      if (!schema.spaceId && schema.scopeType !== "space" && schema.scopeType !== "workspace") continue;
+      if (!schema.spaceId && schema.scopeType !== PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && schema.scopeType !== PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) continue;
       for (const field of schema.fields) {
         if (!seen.has(field.key)) {
           seen.add(field.key);

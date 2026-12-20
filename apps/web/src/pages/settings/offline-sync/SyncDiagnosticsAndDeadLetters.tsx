@@ -1,3 +1,4 @@
+import { SYNC_PUSH_ERROR_CODES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type {
   DeadLetterRecord,
@@ -178,7 +179,7 @@ export function SyncDeadLettersCard({
           previewingId === item.mutationId ||
           exportingId === item.mutationId ||
           (dialog?.mutationId === item.mutationId && dialog.submitting);
-        const isOversized = item.errorCode === "PAYLOAD_TOO_LARGE";
+        const isOversized = item.errorCode === SYNC_PUSH_ERROR_CODES.byKey.PayloadTooLarge;
         const resolved = resolveUserFacingError(
           {
             code: item.errorCode,

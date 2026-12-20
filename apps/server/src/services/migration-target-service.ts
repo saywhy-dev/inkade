@@ -1,6 +1,8 @@
 import {
+  DOCUMENT_VISIBILITIES,
   InkadeError,
   isSystemSpaceId,
+  MIGRATION_TARGET_STATES,
   type DocumentId,
   type MigrationTargetPreflight,
   type PurgePristineSeedsRequest,
@@ -40,7 +42,7 @@ export class MigrationTargetService {
       if (
         !doc ||
         doc.trashedAt !== null ||
-        doc.visibility !== "user" ||
+        doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User ||
         isSystemSpaceId(doc.spaceId)
       ) {
         continue;
@@ -93,7 +95,7 @@ export class MigrationTargetService {
         .map((seed) => seed.documentId)
         .sort();
       if (
-        preflight.state !== "pristine_seeded_only" ||
+        preflight.state !== MIGRATION_TARGET_STATES.byKey.PristineSeededOnly ||
         preflight.userDocumentCount > 0 ||
         authorized.length !== requested.length ||
         authorized.some((id, index) => id !== requested[index])

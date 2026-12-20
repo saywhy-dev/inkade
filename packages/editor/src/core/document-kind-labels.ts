@@ -1,4 +1,4 @@
-import type { DocumentKind } from "@inkade/core";
+import { DOCUMENT_KINDS, type DocumentKind } from "@inkade/core";
 import type { InkadeTranslate } from "./editor-formatters.ts";
 
 /**
@@ -12,8 +12,8 @@ export function getDocumentKindLabelMap(t: InkadeTranslate): Readonly<Record<Doc
   };
 }
 
-export function formatDocumentKindLabel(kind: string, t: InkadeTranslate): string {
-  if (kind === "outline") return t("common.kindOutline");
-  if (kind === "clip") return t("common.kindClip");
+export function formatDocumentKindLabel(kind: DocumentKind, t: InkadeTranslate): string {
+  if (kind === DOCUMENT_KINDS.byKey.Outline) return t("common.kindOutline");
+  if (kind === DOCUMENT_KINDS.byKey.Clip) return t("common.kindClip");
   return t("common.kindArticle");
 }

@@ -18,6 +18,7 @@ import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveWorkspaceRoleLabelKey } from "./settings-helpers.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
 function useWorkspaceSwitcherController() {
   const { t } = useInkadeTranslation();
@@ -32,7 +33,7 @@ function useWorkspaceSwitcherController() {
   const activeWorkspaceId = storeActiveWorkspaceId ?? whoami?.workspaceId ?? null;
 
   const workspacesQuery = useInkadeWorkspaces({
-    enabled: isConnected && isOnline && whoami?.principalKind === "user",
+    enabled: isConnected && isOnline && whoami?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User,
     staleTime: 60_000,
   });
 
@@ -76,7 +77,7 @@ function useWorkspaceSwitcherController() {
     switchingId,
     isLoading: workspacesQuery.isLoading,
     isOnline,
-    canCreate: whoami?.principalKind === "user",
+    canCreate: whoami?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User,
     handleSwitchWorkspace,
   };
 }

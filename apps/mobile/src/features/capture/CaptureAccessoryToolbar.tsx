@@ -21,6 +21,7 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { CaptureMediaAction } from "../../capture/native-media-adapter.ts";
+import { MOBILE_CAPTURE_TARGETS } from "@inkade/core";
 
 export type CaptureToolbarCommand =
   | "bold"
@@ -265,7 +266,7 @@ export function CaptureAccessoryToolbar({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const isClipTarget = isCaptureClipUrlMode(mode, target);
-  const showSpaceSlot = mode !== "note" || target !== "daily";
+  const showSpaceSlot = mode !== "note" || target !== MOBILE_CAPTURE_TARGETS.byKey.Daily;
 
   const pressedTint = theme.colors.pressWashStrong;
   const verticalDividerColor = theme.colors.sheetTopRim;

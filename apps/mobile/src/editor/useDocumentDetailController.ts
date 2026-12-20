@@ -25,6 +25,7 @@ import { useDocumentFindAndMatrix } from "./useDocumentFindAndMatrix.ts";
 import { useDocumentQueriesAndSync } from "./useDocumentQueriesAndSync.ts";
 import { useDocumentPdfStudy } from "./useDocumentPdfStudy.ts";
 import { useDocumentSaveLifecycle } from "./useDocumentSaveLifecycle.ts";
+import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES, MOBILE_CANVAS_TRIGGER_KINDS, MOBILE_PDF_STUDY_VIEWS } from "@inkade/core";
 
 export type { ActiveDocumentSheet };
 
@@ -105,7 +106,7 @@ export function useDocumentDetailController(
   const relationsQueriesEnabled = activeSheet?.kind === "relations";
   const workspaceDocsPoolEnabled =
     (activeSheet?.kind === "relations" && activeSheet.tab === "backlinks") ||
-    (activeSheet?.kind === "trigger" && activeSheet.triggerKind !== "slash");
+    (activeSheet?.kind === "trigger" && activeSheet.triggerKind !== MOBILE_CANVAS_TRIGGER_KINDS.byKey.Slash);
   const hasDeepLinkAnchor = Boolean(
     activeInitialNodeId?.trim() || activeInitialCommentId?.trim(),
   );
@@ -357,9 +358,9 @@ export function useDocumentDetailController(
 
   const handleRequestEditMode = useCallback(
     (_request: Extract<MobileCanvasToHostMessage, { readonly kind: "request_edit_mode" }>): void => {
-      if (chrome.mode !== "read") return;
+      if (chrome.mode !== MOBILE_CANVAS_MODES.byKey.Read) return;
       const kind = queries.document?.kind;
-      if (kind !== "article" && kind !== "outline") return;
+      if (kind !== DOCUMENT_KINDS.byKey.Article && kind !== DOCUMENT_KINDS.byKey.Outline) return;
       handleEnterEditMode();
     },
     [chrome.mode, handleEnterEditMode, queries.document],
@@ -407,7 +408,7 @@ export function useDocumentDetailController(
   });
 
   const nextActivePdfPage =
-    pdfStudy.hasAsset && pdfStudy.activeView === "pdf" ? pdfStudy.currentPage : activeInitialPage;
+    pdfStudy.hasAsset && pdfStudy.activeView === MOBILE_PDF_STUDY_VIEWS.byKey.Pdf ? pdfStudy.currentPage : activeInitialPage;
   useLayoutEffect(() => {
     activePdfPageRef.current = nextActivePdfPage;
   }, [nextActivePdfPage]);

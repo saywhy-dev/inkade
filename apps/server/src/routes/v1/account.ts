@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import {
+  AUDIT_PRINCIPAL_KINDS,
   DEFAULT_LOCAL_OWNER_ID,
   InkadeError,
   type ApiTokenId,
@@ -200,7 +201,7 @@ export function registerAccountRoutes(
     validateContractJson(POST_ACCOUNT_CHANGE_PASSWORD_ENDPOINT, changePasswordBodySchema),
     async (c) => {
       const principal = c.get("principal");
-      if (principal.kind !== "user") {
+      if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User) {
         throw new InkadeError("FORBIDDEN", "Authenticated user session required to change password");
       }
       if (principal.userId === DEFAULT_LOCAL_OWNER_ID) {

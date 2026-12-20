@@ -1,6 +1,7 @@
 import {
   DEFAULT_ROW_GESTURE_CONTRACT,
   getSwipeActionSpecs,
+  TASK_PRIORITIES,
   type AdeThreadBinding,
   type ProjectRecord,
   type TaskPriority,
@@ -60,9 +61,9 @@ function resolveTaskDateTextColor(
 }
 
 function resolvePriorityDotColor(priority: TaskPriority, theme: MobileTheme): string {
-  if (priority === "p1") return theme.colors.todayFlag;
-  if (priority === "p2") return theme.colors.warning;
-  if (priority === "p3") return theme.colors.actionTint;
+  if (priority === TASK_PRIORITIES.byKey.P1) return theme.colors.todayFlag;
+  if (priority === TASK_PRIORITIES.byKey.P2) return theme.colors.warning;
+  if (priority === TASK_PRIORITIES.byKey.P3) return theme.colors.actionTint;
   return theme.colors.statusIconForeground;
 }
 
@@ -134,7 +135,7 @@ function TaskRowMetadata({
   const dateTextColor = resolveTaskDateTextColor(dateVisualTone, isCompleted, theme);
   const dateLabel = effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate;
   const priorityTextColor =
-    !isCompleted && task.priority === "p1" ? theme.colors.todayFlag : theme.colors.mutedForeground;
+    !isCompleted && task.priority === TASK_PRIORITIES.byKey.P1 ? theme.colors.todayFlag : theme.colors.mutedForeground;
   const microKinds = resolveTaskRowMicroIndicators(task);
   const microIconColor = isCompleted
     ? theme.colors.mutedForeground

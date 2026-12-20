@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  COMMENT_STATUSES,
   stripLeadingDuplicateExcerptTitle,
   type DocumentId,
   type EntityCommentId,
@@ -43,7 +44,7 @@ function CommentAnnotationCard({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const swatch = theme.colors.commentColors[comment.color] ?? theme.colors.commentColors.amber;
-  const isResolved = comment.status === "resolved";
+  const isResolved = comment.status === COMMENT_STATUSES.byKey.Resolved;
   const isDiscussion = isEntityDiscussionComment(comment);
   const quoteText = comment.anchor?.quote ?? "";
 

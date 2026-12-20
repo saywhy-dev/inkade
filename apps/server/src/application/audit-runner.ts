@@ -3,6 +3,7 @@ import {
   asDocumentId,
   asSpaceId,
   ID_PREFIXES,
+  INKADE_ERROR_CODES,
   isInkadeError,
   isPrefixedId,
   type AuditBatchId,
@@ -95,7 +96,8 @@ export function resolveDefaultAuditResource(op: string, targetIds: AuditTargetId
 export function isAccessDeniedError(error: unknown): boolean {
   return (
     isInkadeError(error) &&
-    (error.code === "FORBIDDEN" || error.code === "HARD_DELETE_BLOCKED")
+    (error.code === INKADE_ERROR_CODES.byKey.Forbidden ||
+      error.code === INKADE_ERROR_CODES.byKey.HardDeleteBlocked)
   );
 }
 

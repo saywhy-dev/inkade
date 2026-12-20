@@ -1,5 +1,9 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
+  ENTITY_LINK_RELATION_KINDS,
+  PROPERTY_FIELD_TYPES,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentSummary,
@@ -41,8 +45,8 @@ function resolveLinkRelationLabel(
   relationKind: EntityLinkRelationKind,
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string {
-  if (relationKind === "blocks") return t("tasks.linksRelationBlocks");
-  if (relationKind === "derived_from") return t("tasks.linksRelationDerivedFrom");
+  if (relationKind === ENTITY_LINK_RELATION_KINDS.byKey.Blocks) return t("tasks.linksRelationBlocks");
+  if (relationKind === ENTITY_LINK_RELATION_KINDS.byKey.DerivedFrom) return t("tasks.linksRelationDerivedFrom");
   return t("tasks.linksRelationRelatesTo");
 }
 
@@ -51,13 +55,13 @@ function mergeTaskSchemaFields(
   task: TaskRecord,
 ): readonly PropertyFieldDefinition[] {
   const rank = (s: EntityPropertySchema): number => {
-    if (s.scopeType === "workspace") return 0;
-    if (s.scopeType === "space" && s.scopeId === task.spaceId) return 1;
-    if (s.scopeType === "project" && task.projectId && s.scopeId === task.projectId) return 2;
+    if (s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) return 0;
+    if (s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === task.spaceId) return 1;
+    if (s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && task.projectId && s.scopeId === task.projectId) return 2;
     return -1;
   };
   const byKey = new Map<string, PropertyFieldDefinition>();
-  for (const s of schemas.filter((sc) => sc.entityType === "task" && rank(sc) >= 0).sort((a, b) => rank(a) - rank(b))) {
+  for (const s of schemas.filter((sc) => sc.entityType === CORE_ENTITY_TYPES.byKey.Task && rank(sc) >= 0).sort((a, b) => rank(a) - rank(b))) {
     for (const f of s.fields) byKey.set(f.key, f);
   }
   return [...byKey.values()];
@@ -75,7 +79,7 @@ function TaskPropertyEditor({
   readonly onChange: (nextVal: unknown) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (field.type === "checkbox") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Checkbox) {
     return (
       <label className="flex items-center gap-2 text-xs text-foreground">
         <Checkbox checked={Boolean(value)} disabled={readonly} onCheckedChange={(c) => onChange(Boolean(c))} />
@@ -83,16 +87,16 @@ function TaskPropertyEditor({
       </label>
     );
   }
-  if (field.type === "select") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Select) {
     return <OptionalSelect disabled={readonly} emptyLabel={t("common.clear")} onValueChange={(next) => onChange(next)} options={field.options.map((o) => ({ value: o.value, label: o.label }))} placeholder={t("schema.selectOptionPlaceholder")} size="sm" value={typeof value === "string" ? value : null} />;
   }
-  if (field.type === "date") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Date) {
     return <DatePicker ariaLabel={field.label} disabled={readonly} onChange={(next) => onChange(next || null)} size="sm" value={typeof value === "string" ? value : ""} />;
   }
-  if (field.type === "number") {
+  if (field.type === PROPERTY_FIELD_TYPES.byKey.Number) {
     return <Input disabled={readonly} onChange={(e) => { const raw = e.target.value.trim(); onChange(raw === "" ? null : Number(raw)); }} size="sm" type="number" value={typeof value === "number" ? String(value) : ""} />;
   }
-  return <Input disabled={readonly} onChange={(e) => onChange(e.target.value || null)} placeholder={t("document.propertyValueEmptyPlaceholder")} size="sm" type={field.type === "url" ? "url" : "text"} value={typeof value === "string" ? value : ""} />;
+  return <Input disabled={readonly} onChange={(e) => onChange(e.target.value || null)} placeholder={t("document.propertyValueEmptyPlaceholder")} size="sm" type={field.type === PROPERTY_FIELD_TYPES.byKey.Url ? "url" : "text"} value={typeof value === "string" ? value : ""} />;
 }
 
 function TaskLinksSubSection({
@@ -134,23 +138,23 @@ function TaskLinksSubSection({
       ) : (
         <div className="flex flex-col gap-1">
           {links.map((link) => {
-            const isOutgoing = link.srcType === "task" && link.srcId === task.id;
+            const isOutgoing = link.srcType === CORE_ENTITY_TYPES.byKey.Task && link.srcId === task.id;
             const targetType = isOutgoing ? link.dstType : link.srcType;
             const targetId = (isOutgoing ? link.dstId : link.srcId) ?? "";
-            const linkedDoc = targetType === "document" && targetId ? docById.get(asDocumentId(targetId)) : undefined;
+            const linkedDoc = targetType === CORE_ENTITY_TYPES.byKey.Document && targetId ? docById.get(asDocumentId(targetId)) : undefined;
             const label = linkedDoc ? resolveDocumentDisplayTitle(linkedDoc, t("common.untitled")) : targetId || link.dstUnresolvedKey || t("common.untitled");
             return (
               <div className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/20 px-2.5 py-1 text-xs" key={link.id}>
                 <div className="flex min-w-0 items-center gap-1.5">
                   <Badge size="sm" variant="outline">{resolveLinkRelationLabel(link.relationKind, t)}</Badge>
-                  {targetType === "document" && targetId && onOpenDocument ? (
+                  {targetType === CORE_ENTITY_TYPES.byKey.Document && targetId && onOpenDocument ? (
                     <button className="truncate text-left font-medium text-foreground hover:underline" onClick={() => onOpenDocument(asDocumentId(targetId))} type="button">{label}</button>
                   ) : (
                     <span className="truncate font-medium text-foreground">{label}</span>
                   )}
                 </div>
                 {!readonly ? (
-                  <Button aria-label={t("common.delete")} disabled={deleteLink.isPending} onClick={() => setPendingDeleteLink({ id: link.id, label, targetDocumentId: targetType === "document" && targetId ? asDocumentId(targetId) : null })} size="icon-xs" type="button" variant="ghost">
+                  <Button aria-label={t("common.delete")} disabled={deleteLink.isPending} onClick={() => setPendingDeleteLink({ id: link.id, label, targetDocumentId: targetType === CORE_ENTITY_TYPES.byKey.Document && targetId ? asDocumentId(targetId) : null })} size="icon-xs" type="button" variant="ghost">
                     <TrashIcon className="size-3 text-muted-foreground hover:text-destructive" />
                   </Button>
                 ) : null}

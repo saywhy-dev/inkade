@@ -1,7 +1,13 @@
 import {
+  ACTOR_TYPES,
+  AUDIT_PRINCIPAL_KINDS,
   createObjectTypeInputSchema,
+  DOCUMENT_VISIBILITIES,
   InkadeError,
   isCustomEntityType,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
+  TOKEN_PERMISSIONS,
   updateObjectTypeInputSchema,
   type CustomEntityType,
   type ObjectRecord,
@@ -35,7 +41,7 @@ import {
 } from "./sync-push-entity-types.ts";
 
 function resolveSyncObjectAuthorTrustTier(principal: Principal) {
-  if (principal.kind === "token") return "agent_authored" as const;
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) return "agent_authored" as const;
   return isWorkspaceOwnerPrincipal(principal)
     ? ("owner_authored" as const)
     : ("collaborator_input" as const);
@@ -55,7 +61,7 @@ async function handleObjectTypeOp(
   }
   const existing = await deps.kernel.object.getObjectType(principal.workspaceId, op.entityId);
 
-  if (op.op === "object.lifecycle") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     if (!existing || existing.deletedAt !== null) {
       return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
     }
@@ -83,7 +89,7 @@ async function handleObjectTypeOp(
     return { status: "applied", canonicalEntityId: op.entityId, mutated: deleted };
   }
 
-  if (op.op === "object.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
     if (!existing || existing.deletedAt !== null) {
       throw new SyncRejectedError("NOT_FOUND", `Object type "${op.entityId}" not found`);
     }
@@ -199,7 +205,7 @@ async function authorizeExistingCustomObject(
   if (!existing || existing.deletedAt !== null || existing.typeId !== expectedTypeId) {
     throw new SyncRejectedError("NOT_FOUND", `Object "${objectId}" not found`);
   }
-  if (existing.visibility === "system_hidden") {
+  if (existing.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
     throw new SyncRejectedError("NOT_FOUND", `Object "${objectId}" not found`);
   }
   const tags = await deps.kernel.object.listTagsForEntity(
@@ -251,7 +257,7 @@ async function handleCustomObjectUpsert(
     scope: { includeTrashed: true, includeSystem: true },
   });
   if (existing) {
-    if (existing.deletedAt !== null || existing.typeId !== op.entityType || existing.visibility === "system_hidden") {
+    if (existing.deletedAt !== null || existing.typeId !== op.entityType || existing.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
       throw new SyncRejectedError("CONFLICT", `Object "${op.entityId}" cannot be overwritten`);
     }
     const tags = await deps.kernel.object.listTagsForEntity(
@@ -415,7 +421,7 @@ async function handleCustomObjectLifecycle(
   allSpaces: readonly Space[],
   op: Extract<SyncOpenObjectOp, { op: "object.lifecycle"; entityType: CustomEntityType }>,
 ): Promise<SyncOpHandledResult> {
-  if (op.transition === "hard_delete") {
+  if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete) {
     const existing = await deps.kernel.object.getObjectById(principal.workspaceId, op.entityId, {
       scope: { includeTrashed: true, includeSystem: true },
     });
@@ -429,12 +435,12 @@ async function handleCustomObjectLifecycle(
           "hard_delete is blocked by token policy (denyHardDelete)",
         );
       }
-      if (principal.scope.permission !== "admin") {
+      if (principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin) {
         throw new SyncRejectedError("FORBIDDEN", "Hard delete requires admin permission");
       }
       return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
     }
-    if (existing.typeId !== op.entityType || existing.visibility === "system_hidden") {
+    if (existing.typeId !== op.entityType || existing.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
       throw new SyncRejectedError("NOT_FOUND", `Object "${op.entityId}" not found`);
     }
     const tags = await deps.kernel.object.listTagsForEntity(
@@ -457,7 +463,7 @@ async function handleCustomObjectLifecycle(
       principal.workspaceId,
       op.entityType,
     );
-    if (!typeRow.allowAgentWrite && principal.actorType === "agent") {
+    if (!typeRow.allowAgentWrite && principal.actorType === ACTOR_TYPES.byKey.Agent) {
       throw new SyncRejectedError(
         "FORBIDDEN",
         `External agents cannot write unmanaged object type "${typeRow.typeId}" without opt-in`,
@@ -478,7 +484,7 @@ async function handleCustomObjectLifecycle(
     principal.workspaceId,
     op.entityType,
   );
-  if (!typeRow.allowAgentWrite && principal.actorType === "agent") {
+  if (!typeRow.allowAgentWrite && principal.actorType === ACTOR_TYPES.byKey.Agent) {
     throw new SyncRejectedError(
       "FORBIDDEN",
       `External agents cannot write unmanaged object type "${typeRow.typeId}" without opt-in`,
@@ -498,7 +504,7 @@ async function handleCustomObjectLifecycle(
       `Object "${op.entityId}" version mismatch: expected ${op.expectedVersion}, got ${existing.version}`,
     );
   }
-  if (op.transition === "trash") {
+  if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash) {
     if (existing.trashedAt !== null) {
       return {
         status: "applied",
@@ -517,7 +523,7 @@ async function handleCustomObjectLifecycle(
       mutated: true,
     };
   }
-  if (op.transition === "restore") {
+  if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore) {
     if (existing.trashedAt === null) {
       return {
         status: "applied",
@@ -553,7 +559,7 @@ export async function handleOpenObjectSyncOp(
     return handleObjectTypeOp(deps, principal, op);
   }
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
-  if (op.op === "object.lifecycle") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     return handleCustomObjectLifecycle(deps, principal, allSpaces, op);
   }
   const typeRow = await requireRegisteredCustomObjectType(
@@ -561,7 +567,7 @@ export async function handleOpenObjectSyncOp(
     principal.workspaceId,
     op.entityType,
   );
-  if (op.op === "object.upsert") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
     return handleCustomObjectUpsert(deps, principal, typeRow, allSpaces, op);
   }
   return handleCustomObjectPatch(deps, principal, typeRow, allSpaces, op);

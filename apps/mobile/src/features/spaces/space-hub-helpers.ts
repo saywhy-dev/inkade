@@ -1,5 +1,8 @@
 import {
+  ADE_THREAD_STATUSES,
   asDocumentId,
+  COMMENT_STATUSES,
+  CORE_ENTITY_TYPES,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type DocumentId,
@@ -16,9 +19,9 @@ import {
 export type SpaceHubTab = "docs" | "tasks" | "projects" | "collab";
 
 const ACTIVE_THREAD_STATUSES: ReadonlySet<AdeThreadStatus> = new Set([
-  "queued",
-  "running",
-  "waiting_input",
+  ADE_THREAD_STATUSES.byKey.Queued,
+  ADE_THREAD_STATUSES.byKey.Running,
+  ADE_THREAD_STATUSES.byKey.WaitingInput,
 ]);
 
 export function parseSpaceHubTabParam(
@@ -102,12 +105,12 @@ export function buildSpaceCollaborationGroups(params: {
     const entityKey = `${entityType}:${entityId}`;
     const existing = grouped.get(entityKey);
     if (existing) return existing;
-    const meta = entityType === "document" ? docMeta.get(entityId) : undefined;
+    const meta = entityType === CORE_ENTITY_TYPES.byKey.Document ? docMeta.get(entityId) : undefined;
     const created: MutableCollabGroup = {
       entityKey,
       entityType,
       entityId,
-      ...(entityType === "document" ? { documentId: asDocumentId(entityId) } : {}),
+      ...(entityType === CORE_ENTITY_TYPES.byKey.Document ? { documentId: asDocumentId(entityId) } : {}),
       title: meta?.title ?? (fallbackTitle || untitledFallback),
       ...(meta?.kind ?? fallbackKind ? { documentKind: meta?.kind ?? fallbackKind } : {}),
       threads: [],
@@ -122,13 +125,13 @@ export function buildSpaceCollaborationGroups(params: {
     if (!ACTIVE_THREAD_STATUSES.has(binding.status)) continue;
     const inSpace =
       binding.spaceId === spaceId ||
-      (binding.target.entityType === "document" && docMeta.has(binding.target.entityId));
+      (binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document && docMeta.has(binding.target.entityId));
     if (!inSpace) continue;
     const entry = ensureGroup(
       binding.target.entityType,
       binding.target.entityId,
       binding.targetTitle ?? binding.title,
-      binding.target.entityType === "document" ? "article" : undefined,
+      binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? "article" : undefined,
     );
     entry.threads.push(binding);
     const activityAt = binding.lastSyncedAt || binding.createdAt;
@@ -136,14 +139,14 @@ export function buildSpaceCollaborationGroups(params: {
   }
 
   for (const comment of comments) {
-    if (comment.spaceId !== spaceId || comment.deletedAt !== null || comment.status !== "open") {
+    if (comment.spaceId !== spaceId || comment.deletedAt !== null || comment.status !== COMMENT_STATUSES.byKey.Open) {
       continue;
     }
     const entry = ensureGroup(
       comment.targetType,
       comment.targetId,
       comment.targetTitle,
-      comment.targetType === "document" ? "article" : undefined,
+      comment.targetType === CORE_ENTITY_TYPES.byKey.Document ? "article" : undefined,
     );
     entry.comments.push(comment);
     if (comment.updatedAt > entry.latestActivityAt) entry.latestActivityAt = comment.updatedAt;

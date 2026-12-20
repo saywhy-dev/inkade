@@ -1,6 +1,7 @@
 import { Temporal } from "temporal-polyfill";
 import {
   computeNextRecurrenceDate,
+  TASK_RECURRENCE_MODES,
   type TaskRecord,
   type UserId,
   type WorkspaceId,
@@ -59,7 +60,7 @@ export async function reconcileTaskRecurrenceOnUpdate(
   if (!wasCompleted && isNowCompleted && after.recurrenceRule && !after.spawnedNextTaskId) {
     const completionDate = resolveCompletionAnchorDate(after.completedAt, after.timezone);
     const anchorDate =
-      after.recurrenceMode === "completion"
+      after.recurrenceMode === TASK_RECURRENCE_MODES.byKey.Completion
         ? completionDate
         : (after.scheduledDate ?? after.dueDate ?? completionDate);
     const nextDate = computeNextRecurrenceDate(anchorDate, after.recurrenceRule);

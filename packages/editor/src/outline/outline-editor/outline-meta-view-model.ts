@@ -1,5 +1,6 @@
 import {
   asOutlineNodeId,
+  HUMAN_AGENT_ACTOR_TYPES,
   type AdeThreadBinding,
   type DocumentId,
   type OutlineNode,
@@ -37,8 +38,10 @@ export function resolveOutlineNodeMetaViewModel(
   const authorType = activeNode?.authorType ?? attrs.authorType;
   const parentNode = activeNode?.parentNodeId ? activeById.get(activeNode.parentNodeId) : undefined;
   const inheritedAgentProvenance =
-    authorType === "agent" && parentNode?.authorType === "agent";
-  const showAgentBadge = authorType === "agent" && !inheritedAgentProvenance;
+    authorType === HUMAN_AGENT_ACTOR_TYPES.byKey.Agent &&
+    parentNode?.authorType === HUMAN_AGENT_ACTOR_TYPES.byKey.Agent;
+  const showAgentBadge =
+    authorType === HUMAN_AGENT_ACTOR_TYPES.byKey.Agent && !inheritedAgentProvenance;
   const mirrorOfNodeId = activeNode?.mirrorOfNodeId ?? attrs.mirrorOfNodeId ?? null;
   const mirroredNode = mirrorOfNodeId ? (activeById.get(mirrorOfNodeId) ?? null) : null;
   const mirrorCount = activeNode?.mirrorCount ?? 0;

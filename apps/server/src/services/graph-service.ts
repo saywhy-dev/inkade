@@ -1,6 +1,7 @@
 import {
   computeBoundCursorScopeHash,
   computeDocumentListFingerprint,
+  CORE_ENTITY_TYPES,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
   encodeBoundCursor,
   fnv1a32,
@@ -262,7 +263,7 @@ export class GraphService {
     );
     const linkedSourceDocIds = new Set(
       existingBacklinks
-        .filter((l) => l.srcType === "document")
+        .filter((l) => l.srcType === CORE_ENTITY_TYPES.byKey.Document)
         .map((l) => l.srcId),
     );
 
@@ -283,7 +284,7 @@ export class GraphService {
         },
       );
       for (const hit of hits) {
-        if (hit.entityType !== "document") continue;
+        if (hit.entityType !== CORE_ENTITY_TYPES.byKey.Document) continue;
         const docId = hit.entityId as DocumentId;
         if (seen.has(docId) || linkedSourceDocIds.has(docId)) continue;
         seen.add(docId);
@@ -399,7 +400,7 @@ export class GraphService {
         ]);
 
         for (const link of [...outgoing, ...incoming]) {
-          if (link.srcType !== "document" || link.dstType !== "document" || !link.dstId) {
+          if (link.srcType !== CORE_ENTITY_TYPES.byKey.Document || link.dstType !== CORE_ENTITY_TYPES.byKey.Document || !link.dstId) {
             continue;
           }
           const srcDocId = link.srcId as DocumentId;
@@ -730,13 +731,13 @@ export class GraphService {
     const tagFilter = query.tag ? normalizeTagKey(query.tag) || undefined : undefined;
     const rawNodes = new Map<string, RawWorkspaceGraphNode>();
 
-    if (requestedTypes.includes("document")) {
+    if (requestedTypes.includes(CORE_ENTITY_TYPES.byKey.Document)) {
       await this.collectDocumentGraphNodes(principal, allSpaces, query, tagFilter, scopedSpaceIds, rawNodes);
     }
-    if (requestedTypes.includes("task")) {
+    if (requestedTypes.includes(CORE_ENTITY_TYPES.byKey.Task)) {
       await this.collectTaskGraphNodes(principal, allSpaces, query, tagFilter, scopedSpaceIds, rawNodes);
     }
-    if (requestedTypes.includes("project")) {
+    if (requestedTypes.includes(CORE_ENTITY_TYPES.byKey.Project)) {
       await this.collectProjectGraphNodes(principal, allSpaces, query, tagFilter, scopedSpaceIds, rawNodes);
     }
 

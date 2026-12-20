@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   extractToc,
   stripLeadingDuplicateTitle,
   stripMarkdownSpeakerNotes,
@@ -134,7 +135,7 @@ export function InspectorOutlineTab({
             </button>
           ))}
         </nav>
-      ) : doc.kind === "outline" && sdkCtx?.client ? (
+      ) : doc.kind === DOCUMENT_KINDS.byKey.Outline && sdkCtx?.client ? (
         <OutlineRootNodesList containerRef={containerRef} documentId={doc.id} />
       ) : (
         <Empty className="py-6" density="compact">

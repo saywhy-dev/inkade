@@ -1,4 +1,4 @@
-import { extractToc, stripLeadingDuplicateTitle, TYPESET_PRESETS } from "@inkade/core";
+import { DOCUMENT_KINDS, extractToc, stripLeadingDuplicateTitle, TYPESET_PRESETS } from "@inkade/core";
 import { DocumentCanvasFrame } from "@inkade/editor/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
@@ -126,7 +126,7 @@ function PublicShareMainContent({
 }): React.ReactElement {
   return (
     <main className="w-full min-w-0">
-      {shared.document.kind === "outline" && outlineNodes.length > 0 ? (
+      {shared.document.kind === DOCUMENT_KINDS.byKey.Outline && outlineNodes.length > 0 ? (
         <DocumentCanvasFrame
           fontFamily={typography.fontFamily}
           hasMarginRail={false}
@@ -180,7 +180,7 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
   const shared = shareQuery.data;
 
   const toc = useMemo(() => {
-    if (!shared || shared.document.kind === "outline") return [];
+    if (!shared || shared.document.kind === DOCUMENT_KINDS.byKey.Outline) return [];
     return extractToc(stripLeadingDuplicateTitle(shared.document.contentMarkdown, shared.document.title));
   }, [shared]);
 

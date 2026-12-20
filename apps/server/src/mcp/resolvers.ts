@@ -1,10 +1,11 @@
 import {
   asDocumentId,
   asSpaceId,
+  ID_PREFIXES,
+  INKADE_ERROR_CODES,
   InkadeError,
   isInkadeError,
   isPrefixedId,
-  ID_PREFIXES,
   normalizeDocumentSlug,
   slugifyTitle,
   type DocumentId,
@@ -379,7 +380,7 @@ export async function executeUpsertDocument(
     if (
       normalizedSlug !== undefined &&
       isInkadeError(err) &&
-      err.code === "CONFLICT" &&
+      err.code === INKADE_ERROR_CODES.byKey.Conflict &&
       !err.message.toLowerCase().includes("daily outline")
     ) {
       // Single bounded retry to resolve concurrent upsert race without leaking invisible occupants.

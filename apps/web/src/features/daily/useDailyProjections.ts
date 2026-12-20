@@ -1,6 +1,7 @@
 import {
   asOutlineNodeId,
   asTaskId,
+  CORE_ENTITY_TYPES,
   isPlainRecord,
   isTaskCompleted,
   type AdeThreadBinding,
@@ -21,7 +22,7 @@ import { pickDailySerendipityDocs } from "./serendipity.ts";
 import type { DailyFocusRailTaskEntry } from "./types.ts";
 
 function resolveBindingOutlineNodeId(binding: AdeThreadBinding): OutlineNodeId | null {
-  if (binding.target.entityType === "outline_node") {
+  if (binding.target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     return asOutlineNodeId(binding.target.entityId);
   }
   if (
@@ -44,7 +45,7 @@ function buildFocusAndScheduleData(params: {
 
   const bindingsByTaskId = new Map<TaskId, AdeThreadBinding[]>();
   for (const b of allBindings) {
-    if (b.target.entityType !== "task") continue;
+    if (b.target.entityType !== CORE_ENTITY_TYPES.byKey.Task) continue;
     const tid = asTaskId(b.target.entityId);
     const list = bindingsByTaskId.get(tid) ?? [];
     list.push(b);

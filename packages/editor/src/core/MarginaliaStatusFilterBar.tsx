@@ -5,6 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import type React from "react";
 import type { MarginaliaStatusFilter } from "./marginalia-helpers.ts";
+import { COMMENT_STATUSES } from "@inkade/core";
 
 /** All / open / resolved segmented filter with live counts. */
 export function MarginaliaFilterBar({
@@ -19,7 +20,7 @@ export function MarginaliaFilterBar({
   const { t } = useInkadeTranslation();
   const activeComments = comments.filter((c) => c.deletedAt === null && c.parentId === null);
   if (activeComments.length === 0) return null;
-  const openCount = activeComments.filter((c) => c.status !== "resolved").length;
+  const openCount = activeComments.filter((c) => c.status !== COMMENT_STATUSES.byKey.Resolved).length;
   const filterItems: readonly { readonly key: MarginaliaStatusFilter; readonly label: string }[] = [
     { key: "all", label: `${t("reader.commentFilterAll")} (${activeComments.length})` },
     { key: "open", label: `${t("reader.commentFilterOpen")} (${openCount})` },

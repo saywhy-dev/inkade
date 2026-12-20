@@ -1,5 +1,7 @@
 import {
   buildCompactDiffPreview,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   extractInlineTags,
   InkadeError,
   type DocumentId,
@@ -82,7 +84,7 @@ export interface OutlineServiceDeps {
 export function assertIsOutlineDocument(
   doc: Pick<DocumentRecord, "id" | "kind">,
 ): void {
-  if (doc.kind !== "outline") {
+  if (doc.kind !== DOCUMENT_KINDS.byKey.Outline) {
     throw new InkadeError(
       "VALIDATION_ERROR",
       `Document "${doc.id}" is not an outline (kind: ${doc.kind})`,
@@ -125,7 +127,7 @@ export function publishOutlineChanged(
       entityId: resolvedEntityId,
       relatedDocumentId: doc.id,
       target:
-        entity === "outline_node" && options.entityId
+        entity === CORE_ENTITY_TYPES.byKey.OutlineNode && options.entityId
           ? { entityType: "outline_node", entityId: options.entityId }
           : { entityType: "document", entityId: doc.id },
       ...(options.meta ? { meta: options.meta } : {}),
@@ -141,7 +143,7 @@ export async function assertReadableEmbeddedEntity(
 ): Promise<void> {
   if (!embeddedEntity) return;
   switch (embeddedEntity.entityType) {
-    case "document":
+    case CORE_ENTITY_TYPES.byKey.Document:
       await loadAuthorizedActiveDocument(
         kernel,
         principal,
@@ -149,7 +151,7 @@ export async function assertReadableEmbeddedEntity(
         "read",
       );
       return;
-    case "task":
+    case CORE_ENTITY_TYPES.byKey.Task:
       await loadAuthorizedTask(
         kernel,
         principal,
@@ -157,7 +159,7 @@ export async function assertReadableEmbeddedEntity(
         "read",
       );
       return;
-    case "project":
+    case CORE_ENTITY_TYPES.byKey.Project:
       await loadAuthorizedProject(
         kernel,
         principal,
@@ -165,7 +167,7 @@ export async function assertReadableEmbeddedEntity(
         "read",
       );
       return;
-    case "outline_node": {
+    case CORE_ENTITY_TYPES.byKey.OutlineNode: {
       const nodeId = embeddedEntity.entityId as OutlineNode["id"];
       const docId = await kernel.proseTree.findDocumentIdByNodeId(
         principal.workspaceId,
@@ -446,7 +448,7 @@ export function assertMergedOutlineDocumentLimits(
   doc: Pick<DocumentRecord, "kind" | "tags">,
   nextNodes: readonly OutlineNodeLimitFragment[],
 ): void {
-  if (doc.kind !== "outline") return;
+  if (doc.kind !== DOCUMENT_KINDS.byKey.Outline) return;
   const fullMarkdown = nextNodes
     .map((node) => `${node.contentMarkdown}\n${node.noteMarkdown ?? ""}`.trim())
     .filter((segment) => segment.length > 0)
@@ -464,7 +466,7 @@ export async function assertMirrorSiblingOutlineLimits(
   siblingNodeId: OutlineNode["id"],
   sourceNode: OutlineNodeLimitFragment,
 ): Promise<void> {
-  if (siblingDoc.kind !== "outline") return;
+  if (siblingDoc.kind !== DOCUMENT_KINDS.byKey.Outline) return;
   const siblingNodes = await kernel.proseTree.listOutlineNodes(siblingDoc.id);
   assertMergedOutlineDocumentLimits(
     siblingDoc,

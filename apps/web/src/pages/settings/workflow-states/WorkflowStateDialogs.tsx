@@ -28,6 +28,7 @@ import {
   WorkflowStateFormFields,
   type WorkflowStateFormDraft,
 } from "./WorkflowStateFormFields.tsx";
+import { WORKFLOW_SCOPE_TYPES } from "@inkade/core";
 
 export { WORKFLOW_CATEGORY_LABEL_KEYS, type WorkflowStateFormDraft };
 
@@ -82,7 +83,7 @@ export function WorkflowStateFormDialog({
 
   const canSubmit =
     Boolean(draft.name.trim()) &&
-    (draft.scopeType === "workspace" || Boolean(draft.scopeId.trim()));
+    (draft.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace || Boolean(draft.scopeId.trim()));
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>

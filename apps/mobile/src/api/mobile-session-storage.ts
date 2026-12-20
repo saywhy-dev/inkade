@@ -1,4 +1,4 @@
-import { asWorkspaceId, normalizeBaseUrl, type WorkspaceId } from "@inkade/core";
+import { asWorkspaceId, AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl, type WorkspaceId } from "@inkade/core";
 import type {
   PersistedGenerationFence,
   RemoteRevocationResult,
@@ -22,7 +22,7 @@ export function buildMobileSessionIdentity(
 ): SessionIdentity {
   const endpoint = normalizeBaseUrl(conn.baseUrl);
   const accountId =
-    conn.whoami.principalKind === "user"
+    conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? `user:${conn.whoami.userId ?? ""}`
       : `token:${conn.whoami.tokenId ?? ""}`;
   const sessionId = `${conn.authMode}:${conn.whoami.tokenId ?? conn.whoami.userId ?? "session"}`;

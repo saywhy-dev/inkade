@@ -1,4 +1,7 @@
 import {
+  ADE_THREAD_STATUSES,
+  AGENT_STEERING_MODES,
+  CORE_ENTITY_TYPES,
   resolveDocumentDisplayTitle,
   type AdeThreadBinding,
   type AgentSteeringMode,
@@ -54,7 +57,7 @@ function InboxConflictThreadRow({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const meta = ADE_STATUS_META[binding.status];
-  const isRunning = binding.status === "running";
+  const isRunning = binding.status === ADE_THREAD_STATUSES.byKey.Running;
   const isActive = isActiveThreadStatus(binding.status);
   const canStop = !isReadOnly && isActive && !binding.cancelRequestedAt && Boolean(onCancelBinding);
   const isCanceling = Boolean(binding.cancelRequestedAt) && isActive;
@@ -119,7 +122,7 @@ function InboxConflictThreadRow({
           onDraftChange={(text) => onChangeSteeringDraft(binding.id, text)}
           onSubmit={onSteer}
           onToggleMode={() =>
-            onToggleSteeringMode(binding.id, steeringMode === "queued" ? "interrupt" : "queued")
+            onToggleSteeringMode(binding.id, steeringMode === AGENT_STEERING_MODES.byKey.Queued ? "interrupt" : "queued")
           }
           pending={steerPending}
           showQueuePreview={false}
@@ -201,7 +204,7 @@ export function InboxConflictView({
     Boolean(onOpenEntityTarget && hasNavigableInboxEntityTarget(conflict.target));
   const targetActionLabel = conflictDocId
     ? t("reader.viewDiff")
-    : conflict.target.entityType === "task"
+    : conflict.target.entityType === CORE_ENTITY_TYPES.byKey.Task
       ? t("agentControl.threadsOpenTask")
       : t("agentControl.threadsOpenProject");
   const openConflictTarget = () => {

@@ -1,9 +1,12 @@
 import {
+  CORE_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
   resolveSyncOpMetadata,
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_MUTATION_STATUSES,
+  SYNC_OP_NAMES,
   type OpenEntityType,
   type SyncMutationEnvelope,
   type SyncMutationOp,
@@ -23,9 +26,9 @@ const TEXT_ENCODER = new TextEncoder();
 
 function extractOpEntityId(op: SyncMutationOp): string {
   switch (op.op) {
-    case "prose.patch":
+    case SYNC_OP_NAMES.byKey.ProsePatch:
       return op.documentId;
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       return op.nodeId;
     default:
       return op.entityId;
@@ -33,7 +36,7 @@ function extractOpEntityId(op: SyncMutationOp): string {
 }
 
 function resolveWrittenEntityType(envelope: SyncMutationEnvelope): OpenEntityType {
-  if (envelope.op.op === "outline.batch" || envelope.op.op === "daily.append") {
+  if (envelope.op.op === SYNC_OP_NAMES.byKey.OutlineBatch || envelope.op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
     return "outline_node";
   }
   return resolveSyncOpMetadata(envelope.op).entityType;
@@ -54,8 +57,8 @@ function captureAssignedTaskFields(
   state: MutableMigrationState,
 ): void {
   if (
-    envelope.op.op !== "object.upsert" ||
-    envelope.op.entityType !== "task" ||
+    envelope.op.op !== SYNC_OP_NAMES.byKey.ObjectUpsert ||
+    envelope.op.entityType !== CORE_ENTITY_TYPES.byKey.Task ||
     !result.assignedFields
   ) {
     return;
@@ -160,7 +163,7 @@ export async function pushTierEnvelopes(
           createSnapshotCheckpoint(state),
         );
       }
-      if (res.status === "rejected" || res.status === "conflict") {
+      if (res.status === SYNC_MUTATION_STATUSES.byKey.Rejected || res.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
         throw new LocalToRemoteMigrationError(
           "SYNC_MUTATION_REJECTED",
           `Migration mutation ${sentEnv.mutationId} (${describeSyncOp(sentEnv.op)}) failed with status "${res.status}": ${

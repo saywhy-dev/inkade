@@ -2,6 +2,7 @@
 
 import {
   CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
   type ContentTrustTier,
   type EntityType,
   type EntityTypePattern,
@@ -26,23 +27,23 @@ import {
 import { ScopeTrustTiersSection } from "./ScopeTrustTiersSection.tsx";
 
 const SCOPE_SELECTABLE_ENTITY_TYPES: readonly EntityType[] = [
-  "document",
-  "outline_node",
-  "task",
-  "project",
-  "project_milestone",
-  "entity_comment",
-  "entity_link",
-  "entity_tag",
-  "object_blob",
-  "object_type",
-  "entity_property_schema",
-  "workflow_state",
-  "space",
-  "document_template",
-  "saved_view",
-  "context_pack",
-  "attachment_meta",
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.OutlineNode,
+  CORE_ENTITY_TYPES.byKey.Task,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.ProjectMilestone,
+  CORE_ENTITY_TYPES.byKey.EntityComment,
+  CORE_ENTITY_TYPES.byKey.EntityLink,
+  CORE_ENTITY_TYPES.byKey.EntityTag,
+  CORE_ENTITY_TYPES.byKey.ObjectBlob,
+  CORE_ENTITY_TYPES.byKey.ObjectType,
+  CORE_ENTITY_TYPES.byKey.EntityPropertySchema,
+  CORE_ENTITY_TYPES.byKey.WorkflowState,
+  CORE_ENTITY_TYPES.byKey.Space,
+  CORE_ENTITY_TYPES.byKey.DocumentTemplate,
+  CORE_ENTITY_TYPES.byKey.SavedView,
+  CORE_ENTITY_TYPES.byKey.ContextPack,
+  CORE_ENTITY_TYPES.byKey.AttachmentMeta,
 ];
 
 function toggleScopeTrustTier(

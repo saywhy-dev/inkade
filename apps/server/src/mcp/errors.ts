@@ -1,6 +1,7 @@
 import {
   ERROR_METADATA,
   extractPendingBlocks,
+  INKADE_ERROR_CODES,
   isHiddenResourceNotFoundError,
   isInkadeError,
   type DocumentArtifactId,
@@ -176,7 +177,7 @@ async function resolveConflictCurrentSnapshot(
     readonly objectId?: string | null | undefined;
   },
 ): Promise<unknown> {
-  if (error.code !== "VERSION_CONFLICT" && error.code !== "CONFLICT") {
+  if (error.code !== INKADE_ERROR_CODES.byKey.VersionConflict && error.code !== INKADE_ERROR_CODES.byKey.Conflict) {
     return undefined;
   }
   if (targets.artifactId) {
@@ -262,7 +263,7 @@ export async function resolveMcpConflictContext(
   const pendingFix =
     error.details?.reason === "PENDING_BLOCK_NOT_FOUND"
       ? "Target pending block no longer exists (removed or edited by human). Call get_document to inspect current headings and remaining pending blocks before retrying."
-      : error.code === "VERSION_CONFLICT" && targets.artifactId
+      : error.code === INKADE_ERROR_CODES.byKey.VersionConflict && targets.artifactId
         ? "Artifact sha256 conflict. Retry upsert_document_artifact with ifMatchSha256 set to current.sha256."
         : undefined;
   return {

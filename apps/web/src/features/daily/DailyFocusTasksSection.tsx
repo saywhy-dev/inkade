@@ -23,6 +23,7 @@ import {
   getDailyScheduleSlotLabelKey,
 } from "./selectors.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
+import { TASK_PRIORITIES } from "@inkade/core";
 
 function renderSlotIcon(slot: DailyScheduleBucketKey): React.ReactElement | null {
   switch (slot) {
@@ -84,7 +85,7 @@ function DailyFocusRailTaskRow({
         title={t("daily.openTaskDetailAria")}
         type="button"
       >
-        {priority !== "none" && (
+        {priority !== TASK_PRIORITIES.byKey.None && (
           <StatusDot className={cn("mt-1.5", priorityStyle.dotClass)} size="xs" />
         )}
         <span className="min-w-0 flex-1">

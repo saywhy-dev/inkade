@@ -1,6 +1,8 @@
 import type { Context, Hono } from "hono";
 import {
+  AUDIT_PRINCIPAL_KINDS,
   embedTicketExchangeInputSchema,
+  INKADE_ERROR_CODES,
   INKADE_VERSION,
   InkadeError,
   isInkadeError,
@@ -85,7 +87,7 @@ function applySessionHintCookie(
 ): void {
   const cookieHeader = c.req.header("cookie") ?? "";
   if (
-    principal.kind === "user" &&
+    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User &&
     principal.userId &&
     !c.req.header("authorization") &&
     /(?:better-auth|__Host-inkade)\.session_token=/i.test(cookieHeader)
@@ -128,13 +130,13 @@ function classifySessionBootAuthError(
 ): SessionBootUnauthenticatedStatus | null {
   if (!isInkadeError(err)) return null;
   switch (err.code) {
-    case "TOKEN_REVOKED":
+    case INKADE_ERROR_CODES.byKey.TokenRevoked:
       return "token_revoked";
-    case "SESSION_EXPIRED":
+    case INKADE_ERROR_CODES.byKey.SessionExpired:
       return "session_expired";
-    case "FORBIDDEN":
+    case INKADE_ERROR_CODES.byKey.Forbidden:
       return "forbidden";
-    case "UNAUTHORIZED":
+    case INKADE_ERROR_CODES.byKey.Unauthorized:
       return hasAuthHeader ? "invalid_token" : "unauthenticated";
     default:
       return null;

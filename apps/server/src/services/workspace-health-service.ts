@@ -1,8 +1,11 @@
 import {
   createId,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   ID_PREFIXES,
   InkadeError,
   normalizeClipUrl,
+  WORKSPACE_HEALTH_ISSUE_KINDS,
   type DocumentId,
   type DocumentSummary,
   type ParsedWorkspaceHealthApplyInput,
@@ -76,7 +79,7 @@ export class WorkspaceHealthService {
     const activeDocs = rawDocs.filter(
       (doc) =>
         doc.trashedAt === null &&
-        (doc.visibility ?? "user") === "user" &&
+        (doc.visibility ?? "user") === DOCUMENT_VISIBILITIES.byKey.User &&
         doc.triage?.archived !== true,
     );
 
@@ -94,7 +97,7 @@ export class WorkspaceHealthService {
         list.push(doc);
         byUrl.set(key, list);
       }
-      if (doc.kind !== "outline" && doc.title.trim()) {
+      if (doc.kind !== DOCUMENT_KINDS.byKey.Outline && doc.title.trim()) {
         const normTitle = normalizeTitle(doc.title);
         const key = `${doc.spaceId}::title::${normTitle}`;
         const list = byTitle.get(key) ?? [];
@@ -109,7 +112,7 @@ export class WorkspaceHealthService {
       reasonLabel: string,
     ) => {
       if (docs.length < 2) return;
-      const nonOutline = docs.filter((d) => d.kind !== "outline");
+      const nonOutline = docs.filter((d) => d.kind !== DOCUMENT_KINDS.byKey.Outline);
       if (nonOutline.length < 2) return;
       const sorted = [...nonOutline].sort((a, b) => {
         const lenDiff = b.excerpt.length - a.excerpt.length;
@@ -151,7 +154,7 @@ export class WorkspaceHealthService {
     // 2. Broken outgoing wikilinks or stale unread clips
     const staleCutoffMs = Date.now() - input.staleDays * 24 * 60 * 60 * 1000;
     const staleOrBrokenBySpace = new Map<SpaceId, WorkspaceHealthFindingDoc[]>();
-    const nonOutlineDocs = activeDocs.filter((doc) => doc.kind !== "outline");
+    const nonOutlineDocs = activeDocs.filter((doc) => doc.kind !== DOCUMENT_KINDS.byKey.Outline);
     const brokenCountsByDocId = new Map<DocumentId, number>();
 
     for (let i = 0; i < nonOutlineDocs.length; i += OUTGOING_LINKS_BATCH_SIZE) {
@@ -175,7 +178,7 @@ export class WorkspaceHealthService {
 
       const updatedMs = Date.parse(doc.updatedAt);
       if (
-        doc.kind === "clip" &&
+        doc.kind === DOCUMENT_KINDS.byKey.Clip &&
         !doc.pinned &&
         Number.isFinite(updatedMs) &&
         updatedMs < staleCutoffMs
@@ -243,9 +246,9 @@ export class WorkspaceHealthService {
     }
 
     const counts = {
-      duplicate_docs: findings.filter((f) => f.kind === "duplicate_docs").length,
-      broken_links_or_stale: findings.filter((f) => f.kind === "broken_links_or_stale").length,
-      topic_cluster_toc: findings.filter((f) => f.kind === "topic_cluster_toc").length,
+      duplicate_docs: findings.filter((f) => f.kind === WORKSPACE_HEALTH_ISSUE_KINDS.byKey.DuplicateDocs).length,
+      broken_links_or_stale: findings.filter((f) => f.kind === WORKSPACE_HEALTH_ISSUE_KINDS.byKey.BrokenLinksOrStale).length,
+      topic_cluster_toc: findings.filter((f) => f.kind === WORKSPACE_HEALTH_ISSUE_KINDS.byKey.TopicClusterToc).length,
     };
 
     return {
@@ -387,7 +390,7 @@ async function applyMergeDuplicates(
   }
 
   const primaryDoc = await deps.documentService.getDocument(principal, primaryId);
-  if (primaryDoc.kind === "outline") {
+  if (primaryDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
     throw new InkadeError("VALIDATION_ERROR", "Cannot merge outline documents");
   }
 
@@ -395,7 +398,7 @@ async function applyMergeDuplicates(
   for (const docId of uniqueIds) {
     if (docId === primaryId) continue;
     const sec = await deps.documentService.getDocument(principal, docId);
-    if (sec.kind === "outline") {
+    if (sec.kind === DOCUMENT_KINDS.byKey.Outline) {
       throw new InkadeError("VALIDATION_ERROR", "Cannot merge outline documents");
     }
     secondaryDocs.push(sec);
@@ -455,7 +458,7 @@ async function applyArchiveStale(
   const affectedIds: DocumentId[] = [];
   for (const docId of [...new Set(input.documentIds)]) {
     const doc = await deps.documentService.getDocument(principal, docId);
-    if (doc.kind === "outline") continue;
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline) continue;
     const nextMarkdown = doc.contentMarkdown.startsWith(ARCHIVED_MARKER)
       ? doc.contentMarkdown
       : `${ARCHIVED_MARKER}\n${doc.contentMarkdown}`;

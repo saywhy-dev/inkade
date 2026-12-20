@@ -1,5 +1,6 @@
 import {
   isTaskCompleted,
+  WORKFLOW_SCOPE_TYPES,
   type BatchUpdateTasksInput,
   type ProjectId,
   type ProjectRecord,
@@ -54,11 +55,11 @@ export function filterBulkMetaBySelection(
   const singleProjectId = projectIds.size === 1 ? [...projectIds][0] : null;
   return {
     workflowStates: workflowStates.filter((wf) => {
-      if (wf.scopeType === "workspace") return true;
-      if (wf.scopeType === "space") {
+      if (wf.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) return true;
+      if (wf.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) {
         return singleSpaceId !== null && wf.scopeId === (singleSpaceId as SpaceId | ProjectId);
       }
-      if (wf.scopeType === "project") {
+      if (wf.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project) {
         return singleProjectId !== null && wf.scopeId === singleProjectId;
       }
       return false;

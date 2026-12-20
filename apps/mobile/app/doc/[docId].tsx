@@ -1,4 +1,4 @@
-import { asDocumentId, type DocumentId } from "@inkade/core";
+import { asDocumentId, MOBILE_CANVAS_MODES, MOBILE_PDF_STUDY_VIEWS, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef } from "react";
@@ -145,9 +145,9 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     usesNativeSticky,
   });
   const readHiddenBottomClearance =
-    ctrl.mode === "read" && !ctrl.findOpen && ctrl.chromeHidden ? Math.max(insets.bottom, 8) : 0;
-  const isCollapsedReadChrome = ctrl.mode === "read" && ctrl.chromeHidden && !ctrl.findOpen;
-  const showPdfStudy = ctrl.pdfStudy.hasAsset && ctrl.pdfStudy.activeView === "pdf";
+    ctrl.mode === MOBILE_CANVAS_MODES.byKey.Read && !ctrl.findOpen && ctrl.chromeHidden ? Math.max(insets.bottom, 8) : 0;
+  const isCollapsedReadChrome = ctrl.mode === MOBILE_CANVAS_MODES.byKey.Read && ctrl.chromeHidden && !ctrl.findOpen;
+  const showPdfStudy = ctrl.pdfStudy.hasAsset && ctrl.pdfStudy.activeView === MOBILE_PDF_STUDY_VIEWS.byKey.Pdf;
 
   return (
     <View

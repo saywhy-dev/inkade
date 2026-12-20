@@ -1,5 +1,7 @@
 import {
+  BRIEFING_EXECUTION_PATHS,
   BRIEFING_PRESET_TEMPLATES,
+  BRIEFING_TARGET_MODES,
   parseTagListInput,
   type AgentBriefingJobRecord,
   type ApiTokenId,
@@ -141,7 +143,7 @@ export function buildBriefingJobPayload(
     cronExpr: draft.cronExpr.trim(),
     timezone: draft.timezone.trim() || "UTC",
     executionPath: draft.executionPath,
-    bindingId: draft.executionPath === "external_ade" ? draft.bindingId : null,
+    bindingId: draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde ? draft.bindingId : null,
     tokenRuleId: draft.tokenRuleId,
     promptTemplate: draft.promptTemplate.trim(),
     sources: {
@@ -158,7 +160,7 @@ export function buildBriefingJobPayload(
       sectionHeading:
         draft.sectionHeading.trim() || t("inbox.briefingDefaultSectionHeading"),
       targetSpaceId:
-        draft.targetMode === "space_article" ? (draft.targetSpaceId ?? defaultArticleSpaceId) : null,
+        draft.targetMode === BRIEFING_TARGET_MODES.byKey.SpaceArticle ? (draft.targetSpaceId ?? defaultArticleSpaceId) : null,
       titleTemplate:
         draft.titleTemplate.trim() || t("inbox.briefingDefaultTitleTemplate"),
       tags: tags.length > 0 ? tags : ["briefing"],

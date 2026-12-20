@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   evaluateScopeAccess,
   type GetViewerContextResult,
   type ParsedUpdateViewerContextInput,
@@ -64,7 +65,7 @@ export class ViewerContextStore {
     for (const [key, entry] of this.cache.entries()) {
       if (
         key.startsWith(userKeyPrefix) &&
-        entry.actorKind === "user" &&
+        entry.actorKind === AUDIT_PRINCIPAL_KINDS.byKey.User &&
         (!latest || entry.updatedAtMs >= latest.entry.updatedAtMs)
       ) {
         latest = { key, entry };
@@ -94,7 +95,7 @@ export class ViewerContextStore {
 
     const snapshot: ViewerContextSnapshot = {
       workspaceId: principal.workspaceId,
-      userId: principal.kind === "user" ? principal.userId : null,
+      userId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : null,
       documentId: doc.id,
       documentTitle: doc.title,
       viewMode: input.viewMode,
@@ -122,7 +123,7 @@ export class ViewerContextStore {
     let resolvedKey = entryKey;
     let entry = this.cache.get(entryKey, { touchLru: false });
 
-    if (!entry && principal.kind === "token") {
+    if (!entry && principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {
       const userEntry = this.findLatestUserEntryForWorkspace(principal.workspaceId);
       if (userEntry) {
         resolvedKey = userEntry.key;

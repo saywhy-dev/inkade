@@ -1,11 +1,12 @@
 "use client";
 
 import {
+  getHostInitials,
+  THREAD_CONFLICT_SCOPES,
   type AdeKind,
   type AdeThreadBinding,
   type ThreadBindingId,
   type ThreadConflictItem,
-  getHostInitials,
 } from "@inkade/core";
 import { CONFLICT_SCOPE_LABEL_KEYS } from "../shared/conflict-presenters.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -112,7 +113,7 @@ export function ConflictRadarBanner({
   const { visible, overflowCount } = summarizeConflictHosts(allBindings, 4);
 
   const targetName = resolveConflictTargetName(primary, documentTitlesById);
-  const isDelegateRace = primary.scope === "delegate_race";
+  const isDelegateRace = primary.scope === THREAD_CONFLICT_SCOPES.byKey.DelegateRace;
   const summaryText =
     conflicts.length === 1
       ? t("agentControl.conflictSingleSummary", {

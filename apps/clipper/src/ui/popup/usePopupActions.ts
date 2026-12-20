@@ -15,6 +15,7 @@ import { usePopupStore } from "../stores/popup-store.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { usePopupClipActions } from "./usePopupClipActions.ts";
 import { usePopupHighlightActions } from "./usePopupHighlightActions.ts";
+import { SUPPORTED_LOCALES } from "@inkade/core";
 
 interface PopupActionDeps {
   readonly userEditedFormRef: MutableRefObject<boolean>;
@@ -64,7 +65,7 @@ function useLocaleToggleAction(): () => Promise<void> {
   const saveSettingsPatch = useClipperSettingsStore((s) => s.saveSettingsPatch);
 
   return useCallback(async () => {
-    const nextLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
+    const nextLocale = locale === SUPPORTED_LOCALES.byKey.ZhCn ? "en-US" : "zh-CN";
     const saved = await saveSettingsPatch({ locale: nextLocale });
     setInkadeLocale(saved.locale);
     setLocale(saved.locale);

@@ -15,6 +15,7 @@ import {
 import type React from "react";
 import { useMemo } from "react";
 import { evaluateTriggerRulePreview } from "./template-catalog.ts";
+import { CLIPPER_TRIGGER_TYPES } from "@inkade/core";
 
 export type TriggerRuleType = "url-prefix" | "glob" | "regex" | "schema-type";
 
@@ -38,9 +39,9 @@ export interface TriggerRuleRowInputProps {
 function buildPatternFromCurrentUrl(type: TriggerRuleType, rawUrl: string): string | null {
   try {
     const parsed = new URL(rawUrl);
-    if (type === "url-prefix") return `${parsed.origin}/`;
-    if (type === "glob") return `${parsed.origin}/*`;
-    if (type === "regex") {
+    if (type === CLIPPER_TRIGGER_TYPES.byKey.UrlPrefix) return `${parsed.origin}/`;
+    if (type === CLIPPER_TRIGGER_TYPES.byKey.Glob) return `${parsed.origin}/*`;
+    if (type === CLIPPER_TRIGGER_TYPES.byKey.Regex) {
       const escapedHost = parsed.hostname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       return `^https?://${escapedHost}/`;
     }
@@ -68,7 +69,7 @@ export function TriggerRuleRowInput({
     [value.type, value.pattern, testUrl, schemaTypes],
   );
 
-  const canFillCurrentSite = Boolean(testUrl && value.type !== "schema-type");
+  const canFillCurrentSite = Boolean(testUrl && value.type !== CLIPPER_TRIGGER_TYPES.byKey.SchemaType);
 
   return (
     <div className="flex flex-col gap-1 rounded-md border border-border/70 bg-muted/20 p-2">
@@ -77,10 +78,10 @@ export function TriggerRuleRowInput({
           disabled={disabled}
           onValueChange={(nextType) => {
             if (
-              nextType === "url-prefix" ||
-              nextType === "glob" ||
-              nextType === "regex" ||
-              nextType === "schema-type"
+              nextType === CLIPPER_TRIGGER_TYPES.byKey.UrlPrefix ||
+              nextType === CLIPPER_TRIGGER_TYPES.byKey.Glob ||
+              nextType === CLIPPER_TRIGGER_TYPES.byKey.Regex ||
+              nextType === CLIPPER_TRIGGER_TYPES.byKey.SchemaType
             ) {
               onChange({ ...value, type: nextType });
             }

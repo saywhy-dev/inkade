@@ -8,6 +8,7 @@ import { OutputScale, TextLayer, type PDFDocumentProxy, type RenderTask } from "
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { usePendingConfirm } from "../../lib/use-pending-confirm.ts";
+import { HIGHLIGHT_COLORS } from "@inkade/core";
 
 export type PdfHighlightColor = "amber" | "emerald" | "blue" | "rose";
 
@@ -91,7 +92,7 @@ function PdfPageAnnotationsOverlay({
       {annotations.map((ann) => {
         const isFlashing = activeFlashAnnotationId === ann.id;
         const colorKey: PdfHighlightColor =
-          ann.color === "emerald" || ann.color === "blue" || ann.color === "rose" ? ann.color : "amber";
+          ann.color === HIGHLIGHT_COLORS.byKey.Emerald || ann.color === HIGHLIGHT_COLORS.byKey.Blue || ann.color === HIGHLIGHT_COLORS.byKey.Rose ? ann.color : "amber";
         return ann.rects.map((rect, idx) => (
           <div
             className={cn(

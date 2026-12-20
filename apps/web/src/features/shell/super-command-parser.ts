@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
@@ -31,8 +32,6 @@ export interface NestedTagTreeNode {
   readonly totalCount: number;
   readonly children: readonly NestedTagTreeNode[];
 }
-
-const VALID_KINDS = new Set<DocumentKind>(["article", "clip", "outline"]);
 
 function tokenizeCommandInput(input: string): string[] {
   const tokens: string[] = [];
@@ -124,8 +123,8 @@ export function parseSuperCommandQuery(
       continue;
     }
     if (lower.startsWith("kind:")) {
-      const candidate = unquote(lower.slice("kind:".length)).toLowerCase() as DocumentKind;
-      if (VALID_KINDS.has(candidate)) {
+      const candidate = unquote(lower.slice("kind:".length)).toLowerCase();
+      if (DOCUMENT_KINDS.is(candidate)) {
         kind = candidate;
         continue;
       }

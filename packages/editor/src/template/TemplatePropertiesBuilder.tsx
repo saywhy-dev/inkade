@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from "react";
 import { TechnicalErrorDetails } from "../core/UserFacingErrorNotice.tsx";
 import { LiquidTemplateEditor } from "./LiquidTemplateEditor.tsx";
 import type { TemplateEditorPreset, TemplateVariableSpec } from "./template-catalog.ts";
+import { CLIPPER_PROPERTY_TYPES } from "@inkade/core";
 
 export type TemplatePropertyType = "text" | "number" | "boolean" | "list" | "date";
 
@@ -39,13 +40,7 @@ export interface TemplatePropertiesBuilderProps {
   readonly disabled?: boolean | undefined;
 }
 
-const PROPERTY_TYPES: readonly TemplatePropertyType[] = [
-  "text",
-  "number",
-  "boolean",
-  "list",
-  "date",
-];
+const PROPERTY_TYPES: readonly TemplatePropertyType[] = CLIPPER_PROPERTY_TYPES.values;
 
 function isValidPropertyType(raw: unknown): raw is TemplatePropertyType {
   return (
@@ -128,15 +123,15 @@ export function TemplatePropertiesBuilder({
 
   const typeLabel = (type: TemplatePropertyType): string => {
     switch (type) {
-      case "text":
+      case CLIPPER_PROPERTY_TYPES.byKey.Text:
         return t("templateEditor.propertyTypeText");
-      case "number":
+      case CLIPPER_PROPERTY_TYPES.byKey.Number:
         return t("templateEditor.propertyTypeNumber");
-      case "boolean":
+      case CLIPPER_PROPERTY_TYPES.byKey.Boolean:
         return t("templateEditor.propertyTypeBoolean");
-      case "list":
+      case CLIPPER_PROPERTY_TYPES.byKey.List:
         return t("templateEditor.propertyTypeList");
-      case "date":
+      case CLIPPER_PROPERTY_TYPES.byKey.Date:
         return t("templateEditor.propertyTypeDate");
     }
   };

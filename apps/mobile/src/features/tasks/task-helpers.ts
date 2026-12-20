@@ -10,6 +10,8 @@ import {
   shiftLocalCalendarDate,
   slotForScheduledStartMin,
   todayLocalDateString,
+  WORKFLOW_SCOPE_TYPES,
+  WORKFLOW_STATE_CATEGORIES,
   type AdeThreadBinding,
   type GroupProjectionTasksOptions,
   type ProjectId,
@@ -299,9 +301,9 @@ export function filterWorkflowStatesForTaskScope(
   projectId: ProjectId | null | undefined,
 ): readonly WorkflowStateRecord[] {
   return workflowStates.filter((state) => {
-    if (state.scopeType === "workspace") return true;
-    if (state.scopeType === "space") return Boolean(spaceId && state.scopeId === spaceId);
-    if (state.scopeType === "project") return Boolean(projectId && state.scopeId === projectId);
+    if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) return true;
+    if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) return Boolean(spaceId && state.scopeId === spaceId);
+    if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project) return Boolean(projectId && state.scopeId === projectId);
     return false;
   });
 }
@@ -342,7 +344,7 @@ export function isTaskRecordDone(
 ): boolean {
   if (task.completedAt !== null || task.canceledAt !== null) return true;
   const cat = workflowState?.category ?? task.statusCategory;
-  return cat === "completed" || cat === "canceled";
+  return cat === WORKFLOW_STATE_CATEGORIES.byKey.Completed || cat === WORKFLOW_STATE_CATEGORIES.byKey.Canceled;
 }
 
 /** Enriches `TaskRecord[]` with workflow state category and AI delegation counts for `@inkade/core` projection grouping. */

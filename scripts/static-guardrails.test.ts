@@ -3127,12 +3127,13 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     }
   });
 
-  test("run-static-checks --skip-ratchet-lock drops only ratchet-lock while preserving the other 15 gates", () => {
+  test("run-static-checks --skip-ratchet-lock drops only ratchet-lock while preserving the other 16 gates", () => {
     const full = buildStaticCheckSteps(false).map((s) => s.label);
     const skipped = buildStaticCheckSteps(true).map((s) => s.label);
-    expect(full).toHaveLength(16);
+    expect(full).toHaveLength(17);
     expect(full).toContain("check:ratchet-lock");
-    expect(skipped).toHaveLength(15);
+    expect(full).toContain("check:domain-literals");
+    expect(skipped).toHaveLength(16);
     expect(skipped).not.toContain("check:ratchet-lock");
     expect(skipped).toEqual(full.filter((label) => label !== "check:ratchet-lock"));
   });

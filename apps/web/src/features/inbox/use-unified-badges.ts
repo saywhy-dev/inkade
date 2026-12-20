@@ -1,4 +1,4 @@
-import { resolveInboxSpaceId } from "@inkade/core";
+import { ADE_THREAD_STATUSES, resolveInboxSpaceId } from "@inkade/core";
 import { buildUnifiedInboxEntries, reconcileUnreadDigestCount } from "./inbox-engine.ts";
 import {
   useInkadeBriefingRuns,
@@ -67,18 +67,18 @@ export function useUnifiedWorkspaceBadges(): UnifiedWorkspaceBadges {
         const hasPendingApproval = Boolean(
           binding.pendingApproval && binding.pendingApproval.decision == null,
         );
-        if (binding.status === "running" || binding.status === "queued") {
+        if (binding.status === ADE_THREAD_STATUSES.byKey.Running || binding.status === ADE_THREAD_STATUSES.byKey.Queued) {
           runningThreadsCount++;
         }
-        if (binding.status === "failed") {
+        if (binding.status === ADE_THREAD_STATUSES.byKey.Failed) {
           failedThreadsCount++;
         }
-        if (binding.status === "waiting_input" || hasPendingApproval) {
+        if (binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput || hasPendingApproval) {
           waitingThreadsCount++;
         }
         if (
-          binding.status === "waiting_input" ||
-          binding.status === "failed" ||
+          binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput ||
+          binding.status === ADE_THREAD_STATUSES.byKey.Failed ||
           hasPendingApproval ||
           binding.unreadResult
         ) {

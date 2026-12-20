@@ -39,6 +39,7 @@ import {
   LocalGraphHeaderBar,
   LocalGraphSvgCanvas,
 } from "./LocalGraphCanvas.tsx";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface GraphSimNode extends SimulationNodeDatum {
   readonly id: DocumentId;
@@ -92,9 +93,9 @@ export function buildLocalGraphSimulationData(
   const nodes: GraphSimNode[] = graph.nodes.map((n, index) => {
     const spaceColor = spaceColorMap.get(n.spaceId) as SpaceColorName | undefined;
     const fallbackColor =
-      n.kind === "outline"
+      n.kind === DOCUMENT_KINDS.byKey.Outline
         ? SEMANTIC_PALETTE.indigo.oklchBase
-        : n.kind === "clip"
+        : n.kind === DOCUMENT_KINDS.byKey.Clip
           ? SEMANTIC_PALETTE.teal.oklchBase
           : SEMANTIC_PALETTE.amber.oklchBase;
     const colorHex = (spaceColor && SEMANTIC_PALETTE[spaceColor]?.oklchBase) ?? fallbackColor;

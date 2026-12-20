@@ -22,6 +22,7 @@ import {
   LibraryErrorState,
   LibraryPaginationBar,
 } from "./LibraryStatusWidgets.tsx";
+import { DOCUMENT_KINDS, LIBRARY_VIEW_MODES } from "@inkade/core";
 
 function LibraryStudioToolbarActions({
   state,
@@ -175,7 +176,7 @@ function LibraryStudioNonBoardBody({
   );
 
   if (docsQuery.isPending) {
-    return viewMode === "table" ? (
+    return viewMode === LIBRARY_VIEW_MODES.byKey.Table ? (
       <LibraryTableSkeleton compact={isCompact} />
     ) : (
       <LibraryGridSkeleton compact={isCompact} />
@@ -194,7 +195,7 @@ function LibraryStudioNonBoardBody({
       />
     );
   }
-  if (viewMode === "grid") {
+  if (viewMode === LIBRARY_VIEW_MODES.byKey.Grid) {
     return (
       <>
         <LibraryGridMode
@@ -289,19 +290,19 @@ export function LibraryStudioContentPane({
   readonly onOpenSchemaDialog: () => void;
 }): React.ReactElement {
   const { navigation, canvasWidth, viewMode, activeSpace, selectedDocs } = state;
-  useOverflowFadeX(studioScrollRef, viewMode === "table");
+  useOverflowFadeX(studioScrollRef, viewMode === LIBRARY_VIEW_MODES.byKey.Table);
 
   const createDefaultDoc = () =>
     navigation.openNewDocument?.({
       spaceId: activeSpace?.id,
-      kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
+      kind: activeSpace?.defaultKind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article",
     });
 
   return (
     <>
       <LibraryStudioFilterToolbar onOpenSchemaDialog={onOpenSchemaDialog} state={state} />
 
-      {viewMode === "board" ? (
+      {viewMode === LIBRARY_VIEW_MODES.byKey.Board ? (
         <div
           className={cn(
             "flex min-h-0 w-full flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 pb-0 sm:px-6 sm:pt-4",
@@ -314,21 +315,21 @@ export function LibraryStudioContentPane({
       ) : (
         <ScrollArea
           className="min-h-0 flex-1"
-          lockAxis={viewMode === "table" ? undefined : "x"}
+          lockAxis={viewMode === LIBRARY_VIEW_MODES.byKey.Table ? undefined : "x"}
           scrollbarGutter="auto"
           scrollFade
-          viewportClassName={viewMode === "table" ? "inkade-scroll-fade-x overflow-x-auto scroll-px-3" : undefined}
+          viewportClassName={viewMode === LIBRARY_VIEW_MODES.byKey.Table ? "inkade-scroll-fade-x overflow-x-auto scroll-px-3" : undefined}
           viewportRef={studioScrollRef}
         >
           <div
             className={cn(
               "w-full px-4 sm:px-6",
-              viewMode === "table"
+              viewMode === LIBRARY_VIEW_MODES.byKey.Table
                 ? "pt-3 pb-[calc(1rem+var(--inkade-scroll-gutter))] sm:pt-4 sm:pb-[calc(1rem+var(--inkade-scroll-gutter))]"
                 : "py-3 pb-6 sm:py-4 md:pb-4",
               selectedDocs.length > 0 && "pb-20 sm:pb-20 md:pb-20",
               resolveWidthContainerClass(
-                viewMode === "grid"
+                viewMode === LIBRARY_VIEW_MODES.byKey.Grid
                   ? { kind: "single-column", canvasWidth }
                   : { kind: "board-or-agenda" },
               ),

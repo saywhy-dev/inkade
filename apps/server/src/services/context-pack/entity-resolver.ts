@@ -3,6 +3,8 @@ import {
   asEntityCommentId,
   asProjectId,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   evaluateScopeAccess,
   isContextPackTrustAllowed,
   isSystemInternalDocument,
@@ -96,7 +98,7 @@ export async function renderDocumentBody(
     return parts.join("\n\n") || doc.title;
   }
 
-  if (doc.kind === "outline") {
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     const nodes = await deps.kernel.proseTree.listOutlineNodes(doc.id);
     const active = nodes.filter((n) => n.deletedAt === null);
     if (active.length > 0) {
@@ -170,7 +172,7 @@ async function resolveCommentSourceTitle(
   comment: EntityCommentRecord,
   allSpaces: readonly Space[],
 ): Promise<string | null> {
-  if (comment.targetType !== "document") return null;
+  if (comment.targetType !== CORE_ENTITY_TYPES.byKey.Document) return null;
   const source = await deps.kernel.proseTree.getDocumentById(
     principal.workspaceId,
     asDocumentId(comment.targetId),
@@ -316,13 +318,13 @@ export async function resolveAuthorizedEntity(
   rules: Pick<ContextPackRules, "allowedTrustTiers">,
 ): Promise<ResolvedEntityPayload | null> {
   switch (ref.entityType) {
-    case "document":
+    case CORE_ENTITY_TYPES.byKey.Document:
       return resolveAuthorizedDocument(deps, principal, ref.entityId, allSpaces, summaryOnly, rules);
-    case "task":
+    case CORE_ENTITY_TYPES.byKey.Task:
       return resolveAuthorizedTask(deps, principal, ref.entityId, allSpaces, summaryOnly);
-    case "project":
+    case CORE_ENTITY_TYPES.byKey.Project:
       return resolveAuthorizedProject(deps, principal, ref.entityId, allSpaces, summaryOnly);
-    case "entity_comment":
+    case CORE_ENTITY_TYPES.byKey.EntityComment:
       return resolveAuthorizedComment(deps, principal, ref.entityId, allSpaces);
     default:
       return null;

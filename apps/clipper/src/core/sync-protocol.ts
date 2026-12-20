@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
@@ -8,7 +9,10 @@ import {
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MUTATION_STATUSES,
+  SYNC_OP_NAMES,
   SYNC_OVERSIZE_ENTITY_BYTES,
+  SYNC_PUSH_ERROR_CODES,
   type AttachmentId,
   type DocumentId,
   type DocumentRecord,
@@ -172,20 +176,20 @@ export function consumeAttemptedSyncMeta(
 
 function mapSyncPushErrorCodeToStatus(errorCode: string | undefined): number {
   switch (errorCode) {
-    case "UNAUTHORIZED":
+    case SYNC_PUSH_ERROR_CODES.byKey.Unauthorized:
       return 401;
-    case "FORBIDDEN":
+    case SYNC_PUSH_ERROR_CODES.byKey.Forbidden:
       return 403;
-    case "NOT_FOUND":
+    case SYNC_PUSH_ERROR_CODES.byKey.NotFound:
       return 404;
-    case "VALIDATION_ERROR":
-    case "PROTOCOL_VERSION_MISMATCH":
+    case SYNC_PUSH_ERROR_CODES.byKey.ValidationError:
+    case SYNC_PUSH_ERROR_CODES.byKey.ProtocolVersionMismatch:
       return 400;
-    case "CONFLICT":
+    case SYNC_PUSH_ERROR_CODES.byKey.Conflict:
       return 409;
-    case "PAYLOAD_TOO_LARGE":
+    case SYNC_PUSH_ERROR_CODES.byKey.PayloadTooLarge:
       return 413;
-    case "BLOB_NOT_FOUND":
+    case SYNC_PUSH_ERROR_CODES.byKey.BlobNotFound:
       return 503;
     default:
       return 500;
@@ -195,7 +199,7 @@ function mapSyncPushErrorCodeToStatus(errorCode: string | undefined): number {
 export function toClipperApiErrorFromPushResult(
   result: SyncPushMutationResult,
 ): InkadeApiError {
-  if (result.status === "conflict") {
+  if (result.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
     return new InkadeApiError(
       409,
       "VERSION_CONFLICT",
@@ -242,7 +246,7 @@ export async function prepareSyncOpWithBlobChunking(
   op: SyncMutationOp,
   uploadedBlobShas?: Set<string>,
 ): Promise<SyncMutationOp> {
-  if (op.op === "object.upsert" && op.entityType === "document") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     const markdown = op.payload.contentMarkdown;
     if (markdown === undefined || clipperUtf8ByteLength(markdown) <= SYNC_OVERSIZE_ENTITY_BYTES) {
       return op;
@@ -263,7 +267,7 @@ export async function prepareSyncOpWithBlobChunking(
     };
   }
 
-  if (op.op === "prose.patch" && op.contentMarkdown !== undefined) {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch && op.contentMarkdown !== undefined) {
     if (clipperUtf8ByteLength(op.contentMarkdown) <= SYNC_OVERSIZE_ENTITY_BYTES) {
       return op;
     }
@@ -355,7 +359,7 @@ export async function pushSingleSyncMutation(
     if (!result) {
       throw new InkadeApiError(500, "INTERNAL_ERROR", "Missing mutation result from /api/v1/sync/push");
     }
-    if (result.status === "conflict" || result.status === "rejected") {
+    if (result.status === SYNC_MUTATION_STATUSES.byKey.Conflict || result.status === SYNC_MUTATION_STATUSES.byKey.Rejected) {
       throw toClipperApiErrorFromPushResult(result);
     }
     return { response, result, envelope };

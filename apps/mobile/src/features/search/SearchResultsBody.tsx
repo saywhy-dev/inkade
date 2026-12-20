@@ -1,4 +1,4 @@
-import { tagMatchesHierarchyFilter, type DocumentKind, type DocumentSummary, type Space, type SpaceId } from "@inkade/core";
+import { CORE_ENTITY_TYPES, tagMatchesHierarchyFilter, type DocumentKind, type DocumentSummary, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
@@ -323,11 +323,11 @@ export function SearchResultsBody({
   const renderResultRow = useCallback(
     ({ item }: { readonly item: MobileSearchResultItem }) => {
       let badgeLabel = t("mobile.library.kindArticle");
-      if (item.entityType === "task") {
+      if (item.entityType === CORE_ENTITY_TYPES.byKey.Task) {
         badgeLabel = t("mobile.library.viewTasks");
-      } else if (item.entityType === "project") {
+      } else if (item.entityType === CORE_ENTITY_TYPES.byKey.Project) {
         badgeLabel = t("projects.title");
-      } else if (item.entityType === "outline_node") {
+      } else if (item.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
         badgeLabel = kindLabels.outline;
       } else if (item.kind) {
         badgeLabel = kindLabels[item.kind];
@@ -342,7 +342,7 @@ export function SearchResultsBody({
           onOpen={() => onRecordQuery(trimmedQuery)}
           onPressIn={() => {
             if (
-              (item.entityType === "document" || item.entityType === "outline_node") &&
+              (item.entityType === CORE_ENTITY_TYPES.byKey.Document || item.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) &&
               item.documentId
             ) {
               handlePrefetchTarget({

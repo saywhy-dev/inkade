@@ -1,4 +1,4 @@
-import { isCustomEntityType } from "@inkade/core";
+import { CORE_ENTITY_TYPES, isCustomEntityType, WORKSPACE_GRAPH_EDGE_KINDS } from "@inkade/core";
 import type {
   DocumentKind,
   SpaceId,
@@ -103,8 +103,8 @@ function GraphDrawerNeighbors({
                       <Badge data-direction={direction} size="sm" variant="outline">
                         {resolveNeighborDirectionLabel(t, direction)}
                       </Badge>
-                      <Badge size="sm" variant={kind === "mirror" ? "default" : "outline"}>
-                        {kind === "mirror" ? t("graph.legendMirror") : t("graph.legendExplicit")}
+                      <Badge size="sm" variant={kind === WORKSPACE_GRAPH_EDGE_KINDS.byKey.Mirror ? "default" : "outline"}>
+                        {kind === WORKSPACE_GRAPH_EDGE_KINDS.byKey.Mirror ? t("graph.legendMirror") : t("graph.legendExplicit")}
                       </Badge>
                     </span>
                   </button>
@@ -262,7 +262,7 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
           <ExternalLinkIcon />
           <span>{t("graph.previewOpenPrimary")}</span>
         </Button>
-        {selectedNode.entityType === "document" ? (
+        {selectedNode.entityType === CORE_ENTITY_TYPES.byKey.Document ? (
           <Button className="hidden flex-1 lg:inline-flex" onClick={() => onOpenSplit(selectedNode.id)} size="xs" variant="outline">
             <Columns2Icon />
             <span>{t("graph.previewOpenSplit")}</span>

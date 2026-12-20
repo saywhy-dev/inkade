@@ -1,5 +1,6 @@
 import {
   computeNextRecurrenceDate,
+  TASK_RECURRENCE_MODES,
   type ProjectId,
   type Space,
   type SpaceId,
@@ -68,7 +69,7 @@ function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
               Boolean(resolved.spawnedNextTaskId) ||
               Boolean(vars.task.completedAt === null && vars.task.recurrenceRule && !vars.task.spawnedNextTaskId);
             const anchorDate =
-              resolved.recurrenceMode === "completion"
+              resolved.recurrenceMode === TASK_RECURRENCE_MODES.byKey.Completion
                 ? todayStr
                 : (resolved.scheduledDate ?? resolved.dueDate ?? todayStr);
             const nextDate = resolved.recurrenceRule

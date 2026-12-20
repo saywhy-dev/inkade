@@ -1,17 +1,18 @@
 import {
   computeProjectTaskStats as computeAuthoritativeProjectTaskStats,
+  PROJECT_STATUSES,
   type ProjectRecord,
   type ProjectStatus,
   type TaskRecord,
 } from "@inkade/core";
 
 export const PROJECT_STATUS_ORDER: readonly ProjectStatus[] = [
-  "in_progress",
-  "planned",
-  "backlog",
-  "paused",
-  "completed",
-  "canceled",
+  PROJECT_STATUSES.byKey.InProgress,
+  PROJECT_STATUSES.byKey.Planned,
+  PROJECT_STATUSES.byKey.Backlog,
+  PROJECT_STATUSES.byKey.Paused,
+  PROJECT_STATUSES.byKey.Completed,
+  PROJECT_STATUSES.byKey.Canceled,
 ] as const;
 
 export interface ProjectStatusStyleSpec {

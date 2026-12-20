@@ -34,6 +34,7 @@ import {
   resolveViewColumnAccessor,
   resolveViewColumnHeader,
 } from "./view-block-viewmodel.tsx";
+import { PROPERTY_FIELD_TYPES } from "@inkade/core";
 
 export interface InkadeViewTableProps {
   readonly documents: readonly ViewQueryDocumentItem[];
@@ -108,14 +109,14 @@ export function InkadeViewTable({
               <TableHead
                 className={cn(
                   "whitespace-nowrap px-2.5 py-2 text-xs",
-                  schemaByKey.get(header.id)?.type === "number" && "text-right",
+                  schemaByKey.get(header.id)?.type === PROPERTY_FIELD_TYPES.byKey.Number && "text-right",
                 )}
                 key={header.id}
               >
                 <button
                   className={cn(
                     "inline-flex cursor-pointer items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground",
-                    schemaByKey.get(header.id)?.type === "number" && "ml-auto justify-end",
+                    schemaByKey.get(header.id)?.type === PROPERTY_FIELD_TYPES.byKey.Number && "ml-auto justify-end",
                   )}
                   onClick={header.column.getToggleSortingHandler()}
                   type="button"
@@ -137,7 +138,7 @@ export function InkadeViewTable({
               <TableCell
                 className={cn(
                   "px-2.5 py-2",
-                  schemaByKey.get(cell.column.id)?.type === "number" && "text-right",
+                  schemaByKey.get(cell.column.id)?.type === PROPERTY_FIELD_TYPES.byKey.Number && "text-right",
                 )}
                 key={cell.id}
               >
@@ -156,7 +157,7 @@ export function InkadeViewTable({
                 <TableCell
                   className={cn(
                     "border-t border-border/80 px-2.5 py-2 text-[11px] font-medium text-muted-foreground",
-                    schemaByKey.get(colKey)?.type === "number" && "text-right",
+                    schemaByKey.get(colKey)?.type === PROPERTY_FIELD_TYPES.byKey.Number && "text-right",
                   )}
                   key={colKey}
                 >

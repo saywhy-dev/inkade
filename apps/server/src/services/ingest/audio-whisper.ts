@@ -1,4 +1,7 @@
 import {
+  AI_PROVIDER_PRESETS,
+  AUDIO_LANGUAGE_HINTS,
+  AUDIO_TRANSCRIBE_MODES,
   InkadeError,
   type AudioTranscribeMode,
 } from "@inkade/core";
@@ -54,7 +57,7 @@ export function buildTransparentVoiceMarkdown(options: {
     "</details>",
   ].join("\n");
 
-  if (options.mode === "merge_notes") {
+  if (options.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes) {
     const userSkeleton = options.userNotesMarkdown.trim();
     if (options.mergedNotesMarkdown?.trim()) {
       return `${options.mergedNotesMarkdown.trim()}\n\n${foldedTranscript}`;
@@ -94,7 +97,7 @@ export async function requestWhisperTranscript(params: {
   }
   const rawEndpoint = `${baseUrl.replace(/\/+$/, "").replace(/\/chat\/completions$/, "")}/audio/transcriptions`;
   const safeEndpoint = await validateAiEndpointUrl(rawEndpoint, {
-    allowPrivateLoopback: settings.provider === "ollama",
+    allowPrivateLoopback: settings.provider === AI_PROVIDER_PRESETS.byKey.Ollama,
     resolveDns: deps.transport.resolveDns,
     allowLocalForTest: deps.transport.allowLocalForTest,
   });
@@ -109,7 +112,7 @@ export async function requestWhisperTranscript(params: {
   );
   formData.append("model", input.transcriptionModel?.trim() || "whisper-1");
   if (resolvedLanguage) formData.append("language", resolvedLanguage);
-  if (input.languageHint === "zh-en") {
+  if (input.languageHint === AUDIO_LANGUAGE_HINTS.byKey.ZhEn) {
     formData.append("prompt", "中英文混合记录，请保留专有名词与英文术语原文。");
   }
 

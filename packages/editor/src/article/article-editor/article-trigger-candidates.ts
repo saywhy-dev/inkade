@@ -9,6 +9,7 @@ import type {
 } from "../../core/triggers/types.ts";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import { scoreSlashCommand } from "../markdown-utils.ts";
+import { TRIGGER_KINDS } from "@inkade/core";
 
 function computeMentionTriggerItems({
   rawQuery,
@@ -101,7 +102,7 @@ export function computeArticleTriggerItems({
   const q = rawQuery.toLowerCase();
 
   switch (triggerMatch.kind) {
-    case "slash": {
+    case TRIGGER_KINDS.byKey.Slash: {
       const matchedCommands = !q
         ? slashCommands
         : slashCommands
@@ -112,7 +113,7 @@ export function computeArticleTriggerItems({
       return matchedCommands.map((cmd) => ({ triggerKind: "slash", ...cmd }));
     }
 
-    case "wikilink":
+    case TRIGGER_KINDS.byKey.Wikilink:
       return mentionCandidates
         .filter((d) => d.id !== docId && (!q || d.title.toLowerCase().includes(q)))
         .slice(0, 12)
@@ -123,10 +124,10 @@ export function computeArticleTriggerItems({
           kind: d.kind,
         }));
 
-    case "mention":
+    case TRIGGER_KINDS.byKey.Mention:
       return computeMentionTriggerItems({ rawQuery, q, mentionCandidates, bindings, docId, t });
 
-    case "blockref": {
+    case TRIGGER_KINDS.byKey.Blockref: {
       const headingItems: TriggerCandidate[] = docTocEntries
         .filter((entry) => !q || entry.text.toLowerCase().includes(q))
         .slice(0, 6)

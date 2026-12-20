@@ -14,6 +14,7 @@ import {
   useWorkspaceShellStore,
 } from "../../shell/workspace-shell-store.ts";
 import type { LibraryViewUrlState } from "../types.ts";
+import { LIBRARY_VIEW_MODES } from "@inkade/core";
 
 export interface UseLibraryStudioNavigationOptions {
   readonly navigation: AppNavigationAdapter;
@@ -69,7 +70,7 @@ function transitionLibraryViewMode({
     }
   }
   setViewMode(next);
-  if (next !== "list") {
+  if (next !== LIBRARY_VIEW_MODES.byKey.List) {
     setLocalSelectedDocId(null);
     if (isUrlSearchControlled && urlState?.doc) {
       onUrlStateChange?.({ view: next, doc: undefined });

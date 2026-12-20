@@ -1,6 +1,10 @@
 import {
   computeGuidanceContentHash,
+  CONTENT_TRUST_TIERS,
+  DOCUMENT_KINDS,
   GUIDANCE_ERROR_CODES,
+  type ContentTrustTier,
+  type DocumentKind,
   type GuidanceRejectionReason,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -13,8 +17,8 @@ export interface GuidanceAttestationDocument {
   readonly title: string;
   readonly contentMarkdown: string;
   readonly trashedAt: string | null;
-  readonly kind: string;
-  readonly trustTier?: string | null | undefined;
+  readonly kind: DocumentKind;
+  readonly trustTier?: ContentTrustTier | null | undefined;
   readonly ownerAttestedAt?: string | null | undefined;
   readonly ownerAttestedHash?: string | null | undefined;
 }
@@ -59,8 +63,8 @@ export function resolveGuidanceRejection(
   if (fromServer) return fromServer.reason;
   if (!doc) return null;
   if (doc.trashedAt !== null) return "trashed";
-  if (doc.kind !== "article") return "unsupported_kind";
-  if (doc.trustTier && doc.trustTier !== "owner_authored") return "untrusted_tier";
+  if (doc.kind !== DOCUMENT_KINDS.byKey.Article) return "unsupported_kind";
+  if (doc.trustTier && doc.trustTier !== CONTENT_TRUST_TIERS.byKey.OwnerAuthored) return "untrusted_tier";
   if (!doc.ownerAttestedAt) return "missing_attestation";
   if (!doc.ownerAttestedHash) return "missing_hash";
   const expected = computeGuidanceContentHash(doc.title, doc.contentMarkdown).toLowerCase();

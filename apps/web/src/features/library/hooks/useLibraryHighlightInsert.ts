@@ -1,4 +1,6 @@
 import {
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   extractToc,
   type DocumentId,
   type DocumentSummary,
@@ -37,7 +39,7 @@ export function useLibraryHighlightInsert(options: {
     if (!canWrite) return [];
     const needle = searchText.trim().toLowerCase();
     return (docsQuery.data ?? []).filter((doc) => {
-      if (doc.kind !== "article" || doc.trashedAt !== null || doc.visibility === "system_hidden") {
+      if (doc.kind !== DOCUMENT_KINDS.byKey.Article || doc.trashedAt !== null || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
         return false;
       }
       if (writableSpaceIds && !writableSpaceIds.has(doc.spaceId)) return false;

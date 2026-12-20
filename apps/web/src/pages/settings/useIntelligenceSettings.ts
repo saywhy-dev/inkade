@@ -1,9 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   AI_PROVIDER_DEFAULTS,
+  AI_PROVIDER_PRESETS,
+  EMBEDDING_PROVIDER_DEFAULTS,
+  TOKEN_PERMISSIONS,
   type AiProviderPreset,
   type AiSettingsRecord,
-  EMBEDDING_PROVIDER_DEFAULTS,
   type EmbeddingProviderPreset,
   type ReindexSearchResult,
   type SearchIndexStatus,
@@ -160,7 +162,7 @@ function deriveIntelligenceMetrics(params: {
     progressPct,
     ragDiagnostics,
     isLlmConfigured:
-      Boolean(aiSettings?.enabled) && (aiSettings?.provider === "ollama" || Boolean(aiSettings?.hasApiKey)),
+      Boolean(aiSettings?.enabled) && (aiSettings?.provider === AI_PROVIDER_PRESETS.byKey.Ollama || Boolean(aiSettings?.hasApiKey)),
   };
 }
 
@@ -274,7 +276,7 @@ export function useIntelligenceSettings() {
     bucketSegments,
     summaryPending: summaryQuery.isPending,
     permissionLabel: getPermissionLabel(permission, t),
-    canReindex: permission === "admin",
+    canReindex: permission === TOKEN_PERMISSIONS.byKey.Admin,
     lastResult,
     lastEmbTest,
     reindexPending: reindexMutation.isPending,

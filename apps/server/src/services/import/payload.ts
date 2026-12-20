@@ -7,6 +7,7 @@ import {
   IMPORT_ARCHIVE_MAX_NESTING_DEPTH,
   IMPORT_ARCHIVE_MAX_TOTAL_BYTES,
   IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES,
+  IMPORT_FORMATS,
   InkadeError,
   type ImportFormat,
   type ImportPreviewInput,
@@ -225,8 +226,8 @@ function decodePayload(input: ImportPreviewInput): {
 }
 
 function defaultExtensionFor(format: ImportFormat, text: string | null): string {
-  if (format === "html") return ".html";
-  if (format === "readwise" && (text ?? "").includes(",")) return ".csv";
+  if (format === IMPORT_FORMATS.byKey.Html) return ".html";
+  if (format === IMPORT_FORMATS.byKey.Readwise && (text ?? "").includes(",")) return ".csv";
   return ".md";
 }
 
@@ -238,7 +239,7 @@ export function collectPayloadEntries(input: ImportPreviewInput): ZipEntryFile[]
   const { bytes, text, filename } = decodePayload(input);
   if (bytes && isZipBytes(bytes, filename)) {
     return extractZipEntries(bytes, {
-      expandNestedZips: input.format === "notion",
+      expandNestedZips: input.format === IMPORT_FORMATS.byKey.Notion,
     });
   }
   const contentBytes = bytes ?? new TextEncoder().encode(text ?? "");

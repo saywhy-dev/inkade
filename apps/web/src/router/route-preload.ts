@@ -2,6 +2,7 @@ import {
   asDocumentId,
   asProjectId,
   asSpaceId,
+  DOCUMENT_KINDS,
   encodeFilterRulesToParam,
   ID_PREFIXES,
   isPrefixedId,
@@ -355,7 +356,7 @@ export async function preloadDocumentRoute(
     await ensureReplicaQueryData(ready, inkadeQueryKeys.document(typedDocId), () =>
       Promise.resolve(doc),
     );
-    if (doc.kind === "outline") {
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
       await ensureReplicaQueryData(ready, inkadeQueryKeys.outlineNodes(typedDocId), () =>
         readReplicaOutlineNodes(ready.replicaStore, typedDocId),
       );

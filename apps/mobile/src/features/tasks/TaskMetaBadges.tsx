@@ -1,5 +1,6 @@
 import {
   formatHostDisplayName,
+  WORKFLOW_STATE_CATEGORIES,
   type AdeThreadBinding,
   type TaskRecord,
   type WorkflowStateCategory,
@@ -20,16 +21,16 @@ import type { MobileTheme } from "../../theme/tokens.ts";
 
 function resolveStateCategoryDotColor(category: WorkflowStateCategory, theme: MobileTheme): string {
   switch (category) {
-    case "triage":
-    case "backlog":
+    case WORKFLOW_STATE_CATEGORIES.byKey.Triage:
+    case WORKFLOW_STATE_CATEGORIES.byKey.Backlog:
       return theme.colors.warning;
-    case "unstarted":
+    case WORKFLOW_STATE_CATEGORIES.byKey.Unstarted:
       return theme.colors.mutedForeground;
-    case "started":
+    case WORKFLOW_STATE_CATEGORIES.byKey.Started:
       return theme.colors.actionTint;
-    case "completed":
+    case WORKFLOW_STATE_CATEGORIES.byKey.Completed:
       return theme.colors.success;
-    case "canceled":
+    case WORKFLOW_STATE_CATEGORIES.byKey.Canceled:
       return theme.colors.recessedForeground;
   }
 }

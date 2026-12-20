@@ -6,7 +6,10 @@ import {
   asProjectMilestoneId,
   asSpaceId,
   computeGuidanceContentHash,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   isCustomEntityType,
+  SYNC_MUTATION_STATUSES,
   type CreateProjectInput,
   type CustomEntityType,
   type DocumentRecord,
@@ -245,7 +248,7 @@ export async function pushDocumentTier(
   }
 
   await pushTierEnvelopes("document", envelopes, ctx.input.remoteClient, ctx.state, (env, result) => {
-    if (result.status === "redirected" && result.canonicalEntityId) {
+    if (result.status === SYNC_MUTATION_STATUSES.byKey.Redirected && result.canonicalEntityId) {
       const localDocId = docLocalIdByMutationId.get(env.mutationId);
       const sentDocId = sentDocIdByMutationId.get(env.mutationId);
       if (sentDocId && result.canonicalEntityId !== sentDocId) {
@@ -282,7 +285,7 @@ export async function attestAndLinkDeferredGuidance(
   for (const doc of docPlan.activeLocalDocs) {
     const isGuidance = guidanceDocIds.has(doc.id);
     if (!isGuidance && !doc.ownerAttestedAt) continue;
-    if (doc.kind !== "article" || doc.visibility !== "user") continue;
+    if (doc.kind !== DOCUMENT_KINDS.byKey.Article || doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User) continue;
     const mappedDocId = asDocumentId(mapId(doc.id));
     if (!documentsApi) {
       if (isGuidance) attestedDocIds.add(mappedDocId);
@@ -352,7 +355,7 @@ export async function pushCustomObjectTier(
 ): Promise<number> {
   const mapId = createIdMapper(ctx.state.idMap);
   const eligible = ctx.localBundle.customObjects.filter(
-    (obj) => obj.deletedAt === null && obj.visibility === "user" && isCustomEntityType(obj.typeId),
+    (obj) => obj.deletedAt === null && obj.visibility === DOCUMENT_VISIBILITIES.byKey.User && isCustomEntityType(obj.typeId),
   );
   const eligibleIdSet = new Set<string>(eligible.map((obj) => obj.id));
   const sorted = topologicallySortCustomObjects(eligible);

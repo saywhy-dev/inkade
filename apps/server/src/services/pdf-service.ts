@@ -1,12 +1,31 @@
 import { extname } from "node:path";
 import { generateText } from "ai";
 import {
-  buildPdfCitationUri, containsCjk, createId, evaluateScopeAccess, ID_PREFIXES, InkadeError,
+  AI_PROVIDER_PRESETS,
+  ASSET_KINDS,
+  ATTACHMENT_EXTRACTION_STATUSES,
+  BLOB_DERIVATIVE_KINDS,
+  buildPdfCitationUri,
+  containsCjk,
+  createId,
+  evaluateScopeAccess,
+  ID_PREFIXES,
+  InkadeError,
+  SUPPORTED_LOCALES,
   type AttachmentId,
-  type CreatePdfAnnotationInput, type DocumentAsset, type DocumentAssetId, type DocumentId,
-  type DocumentRecord, type PdfAnnotation, type PdfAnnotationMutationResult,
-  type PdfDistillPageInput, type PdfDistillPageResult, type PdfExtractedPage, type SpaceId,
-  type UpdatePdfAnnotationInput, type UploadPdfWorkspaceResult,
+  type CreatePdfAnnotationInput,
+  type DocumentAsset,
+  type DocumentAssetId,
+  type DocumentId,
+  type DocumentRecord,
+  type PdfAnnotation,
+  type PdfAnnotationMutationResult,
+  type PdfDistillPageInput,
+  type PdfDistillPageResult,
+  type PdfExtractedPage,
+  type SpaceId,
+  type UpdatePdfAnnotationInput,
+  type UploadPdfWorkspaceResult,
 } from "@inkade/core";
 import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -75,7 +94,7 @@ function buildFallbackPageDistillation(
     .map((s) => s.trim())
     .filter((s) => s.length > 0)
     .slice(0, 4);
-  const isZh = targetLanguage === "zh-CN" || (targetLanguage !== "en-US" && containsCjk(clean));
+  const isZh = targetLanguage === SUPPORTED_LOCALES.byKey.ZhCn || (targetLanguage !== SUPPORTED_LOCALES.byKey.EnUs && containsCjk(clean));
   if (sentences.length === 0) {
     return isZh ? `第 ${page} 页未提取到可提炼文本。` : `Page ${page} has no extractable text.`;
   }
@@ -155,8 +174,8 @@ export class PdfService {
       bytes,
       principal,
     });
-    if (result.status !== "ready") return { totalPages: 1, pages: [] };
-    const payload = result.derivatives.find((entry) => entry.kind === "pdf_pages");
+    if (result.status !== ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready) return { totalPages: 1, pages: [] };
+    const payload = result.derivatives.find((entry) => entry.kind === BLOB_DERIVATIVE_KINDS.byKey.PdfPages);
     if (!payload) return { totalPages: 1, pages: [] };
     try {
       const parsed = JSON.parse(payload.payloadJson) as {
@@ -389,7 +408,7 @@ export class PdfService {
       principal.workspaceId,
       documentId,
     );
-    if (!asset || asset.assetKind !== "pdf") return null;
+    if (!asset || asset.assetKind !== ASSET_KINDS.byKey.Pdf) return null;
     return {
       ...asset,
       downloadUrl: buildPdfAssetFileUrl(asset.id),
@@ -515,7 +534,7 @@ export class PdfService {
       settings.enabled &&
       Boolean(settings.model.trim()) &&
       Boolean(settings.baseUrl.trim()) &&
-      (settings.provider === "ollama" || Boolean(settings.apiKey.trim()));
+      (settings.provider === AI_PROVIDER_PRESETS.byKey.Ollama || Boolean(settings.apiKey.trim()));
 
     let summaryMarkdown = "";
     let usedFallback = true;
@@ -529,9 +548,9 @@ export class PdfService {
           allowLocalForTest: this.transport.allowLocalForTest,
         });
         const languageHint =
-          input.targetLanguage === "zh-CN"
+          input.targetLanguage === SUPPORTED_LOCALES.byKey.ZhCn
             ? "Write concise bullet summary in Simplified Chinese."
-            : input.targetLanguage === "en-US"
+            : input.targetLanguage === SUPPORTED_LOCALES.byKey.EnUs
               ? "Write concise bullet summary in English."
               : "Match the language of the PDF excerpt.";
         const model = createChatLanguageModel({

@@ -1,5 +1,8 @@
 import {
   asTaskId,
+  CORE_ENTITY_TYPES,
+  TASK_PRIORITIES,
+  WORKFLOW_STATE_CATEGORIES,
   type DocumentRecord,
   type EntityLinkRecord,
   type TaskRecord,
@@ -64,7 +67,7 @@ function isTaskCompleted(
   task: TaskRecord,
   stateById: ReadonlyMap<string, WorkflowStateRecord>,
 ): boolean {
-  return task.completedAt !== null || stateById.get(task.statusId)?.category === "completed";
+  return task.completedAt !== null || stateById.get(task.statusId)?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed;
 }
 
 function LinkedTaskRow({
@@ -93,9 +96,9 @@ function LinkedTaskRow({
       </div>
       <div className="min-w-0 flex-1">
         <p className={cn("break-words leading-snug text-foreground", checked && "text-muted-foreground line-through")}>{title}</p>
-        {task.priority !== "none" || scheduleLabel ? (
+        {task.priority !== TASK_PRIORITIES.byKey.None || scheduleLabel ? (
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            {task.priority !== "none" ? (
+            {task.priority !== TASK_PRIORITIES.byKey.None ? (
               <Badge className={getTaskPriorityStyle(task.priority).pillClass} size="sm" variant="outline">
                 {t(getTaskPriorityLabelKey(task.priority, true))}
               </Badge>
@@ -202,10 +205,10 @@ function useLinkedDocumentTasksData(
   const linkedTasks = useMemo(() => {
     const linkedIds = new Set<string>();
     for (const link of inboundLinksQuery.data ?? EMPTY_LINKS) {
-      if (link.srcType === "task" && link.dstId === doc.id) linkedIds.add(link.srcId);
+      if (link.srcType === CORE_ENTITY_TYPES.byKey.Task && link.dstId === doc.id) linkedIds.add(link.srcId);
     }
     for (const link of outboundLinksQuery.data ?? EMPTY_LINKS) {
-      if (link.dstType === "task" && link.dstId && link.srcId === doc.id) linkedIds.add(link.dstId);
+      if (link.dstType === CORE_ENTITY_TYPES.byKey.Task && link.dstId && link.srcId === doc.id) linkedIds.add(link.dstId);
     }
     if (linkedIds.size === 0) return EMPTY_TASKS;
     return (tasksQuery.data ?? EMPTY_TASKS).filter((task) => task.trashedAt === null && linkedIds.has(task.id));

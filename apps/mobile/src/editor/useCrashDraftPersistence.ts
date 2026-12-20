@@ -1,4 +1,4 @@
-import { normalizeBaseUrl, type DocumentRecord } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl, type DocumentRecord } from "@inkade/core";
 import type { DraftSafetyController } from "@inkade/sdk";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -22,7 +22,7 @@ function resolveCurrentOwnerKey(): string | undefined {
   if (conn.status !== "connected") return undefined;
   const endpoint = normalizeBaseUrl(conn.baseUrl);
   const accountId =
-    conn.whoami.principalKind === "user"
+    conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? `user:${conn.whoami.userId ?? ""}`
       : `token:${conn.whoami.tokenId ?? ""}`;
   return `${endpoint}::${accountId}`;

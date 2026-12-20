@@ -3,6 +3,7 @@ import {
   asSpaceId,
   asUserId,
   asWorkspaceId,
+  AUDIT_PRINCIPAL_KINDS,
   contentTrustTierSchema,
   documentKindSchema,
   entityTypePatternSchema,
@@ -226,7 +227,7 @@ function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
 export function validateCachedWhoAmI(raw: unknown): WhoAmIScopeResponse | null {
   if (!isPlainRecord(raw)) return null;
   if (typeof raw.workspaceId !== "string" || !raw.workspaceId.trim()) return null;
-  if (raw.principalKind !== "token" && raw.principalKind !== "user") return null;
+  if (!AUDIT_PRINCIPAL_KINDS.is(raw.principalKind)) return null;
   if (typeof raw.tokenName !== "string") return null;
   if (raw.tokenId !== null && (typeof raw.tokenId !== "string" || !raw.tokenId.trim())) {
     return null;
@@ -271,7 +272,7 @@ function buildAuthBinding(
   whoami: WhoAmIScopeResponse,
 ): SessionSnapshotAuthBinding {
   const activeToken = readActiveBearerTokenForBinding();
-  if (whoami.principalKind === "token" || activeToken) {
+  if (whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.Token || activeToken) {
     return {
       mode: "token",
       tokenHash: activeToken ? sha256Hex(activeToken).slice(0, 16) : "",
@@ -293,7 +294,7 @@ function isAuthBindingSatisfied(
 ): boolean {
   const mode =
     binding?.mode ??
-    (whoami.principalKind === "token"
+    (whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.Token
       ? "token"
       : bootstrap.authMode === "local-auto"
         ? "local-auto"

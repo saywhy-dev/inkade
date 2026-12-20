@@ -6,6 +6,7 @@ import {
   ID_PREFIXES,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, type InkadeClient } from "@inkade/sdk";
@@ -316,7 +317,7 @@ export async function verifyLargeDocWrite13(dir: string) {
       const pushed = await pushDocument(owner, digest, `p13_sync_${i}`, syncDocId);
       writeLatenciesMs.push(performance.now() - syncStart);
       const syncRead = await owner.documents.get(syncDocId);
-      if (pushed.result.status !== "applied" || syncRead.contentMarkdown !== syncBody) {
+      if (pushed.result.status !== SYNC_MUTATION_STATUSES.byKey.Applied || syncRead.contentMarkdown !== syncBody) {
         syncLargeDocWriteAndReadBack = false;
       }
       await assertSearchablePair(syncDocId, syncHead, syncTail);

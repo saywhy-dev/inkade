@@ -3,6 +3,7 @@ import {
   ADMIN_USER_SCOPE,
   assertGovernanceAllowed,
   asUserId,
+  AUDIT_PRINCIPAL_KINDS,
   DEFAULT_LOCAL_OWNER_ID,
   evaluateScopeAccess,
   ID_PREFIXES,
@@ -10,6 +11,7 @@ import {
   isPrefixedId,
   resolveScopeForWorkspaceRole,
   safeDecodeUriComponent,
+  TOKEN_PERMISSIONS,
   WORKSPACE_ROLE_RANK,
   type ApiTokenRecord,
   type TokenScope,
@@ -136,7 +138,7 @@ async function validateCalendarFeedCredential(
     }
     assertGovernanceAllowed("token", parent.scope, "calendar.feed_token.create");
     const isUnrestrictedAdminScope =
-      parent.scope.permission === "admin" &&
+      parent.scope.permission === TOKEN_PERMISSIONS.byKey.Admin &&
       parent.scope.spaceIds === "*" &&
       parent.scope.tagAllowlist === undefined &&
       parent.scope.allowedEntityTypes === undefined &&
@@ -422,7 +424,7 @@ export async function resolveCurrentPrincipalScope(
   principal: Principal,
   kernel: WorkspaceAuthKernel,
 ): Promise<TokenScope | null> {
-  if (principal.kind === "user") {
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
     if (principal.userId === DEFAULT_LOCAL_OWNER_ID) {
       return resolveScopeForWorkspaceRole(principal.workspaceRole);
     }

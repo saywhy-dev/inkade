@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   InkadeError,
   parseDocumentOnceCached,
   resolveTaskCreateIntent,
@@ -6,8 +7,8 @@ import {
   type DocumentKind,
   type DocumentRecord,
   type ParsedMarkdownDocument,
-  type ResolveTaskCreateIntentInput,
   type ResolvedTaskCreateIntent,
+  type ResolveTaskCreateIntentInput,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -162,7 +163,7 @@ export async function prepareDocumentUpdateWrite(
   }
   const nextMarkdown = input.contentMarkdown;
   if (
-    currentDoc.kind === "outline" &&
+    currentDoc.kind === DOCUMENT_KINDS.byKey.Outline &&
     nextMarkdown !== undefined &&
     nextMarkdown !== currentDoc.contentMarkdown
   ) {

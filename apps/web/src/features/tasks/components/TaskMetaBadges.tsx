@@ -1,6 +1,8 @@
 import {
   analyzeTaskTiming,
   formatScheduledStartMin,
+  TASK_PRIORITIES,
+  TASK_SCHEDULE_SLOTS,
   type AdeThreadBinding,
   type ProjectRecord,
   type Space,
@@ -153,7 +155,7 @@ function PriorityBadge({
   readonly rail?: boolean | undefined;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  if (priority === "none") {
+  if (priority === TASK_PRIORITIES.byKey.None) {
     return rail ? (
       <span
         aria-hidden="true"
@@ -261,7 +263,7 @@ function TimeBadges({
       {scheduledSlot && (
         <span className="inline-flex items-center gap-1 text-muted-foreground">
           <TaskSlotIcon slot={scheduledSlot} />
-          <span>{scheduledSlot === "evening" && isToday ? t("tasks.eveningBadge") : t(getTaskSlotLabelKey(scheduledSlot))}</span>
+          <span>{scheduledSlot === TASK_SCHEDULE_SLOTS.byKey.Evening && isToday ? t("tasks.eveningBadge") : t(getTaskSlotLabelKey(scheduledSlot))}</span>
         </span>
       )}
     </span>
@@ -298,7 +300,10 @@ function TaskSyncIssueBadge({
   const variant = syncIssue.kind === "dead_letter" ? "destructive" : "warning";
   const detail =
     syncIssue.errorCode || syncIssue.errorMessage
-      ? resolveUserFacingError({ code: syncIssue.errorCode, message: syncIssue.errorMessage }).description
+      ? resolveUserFacingError(
+          { code: syncIssue.errorCode, message: syncIssue.errorMessage },
+          { isWriteOperation: true },
+        ).description
       : label;
   return (
     <span data-testid="task-sync-issue-badge" role="status" title={detail}>

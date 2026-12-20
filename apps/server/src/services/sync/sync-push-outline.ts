@@ -1,4 +1,4 @@
-import { ID_PREFIXES, InkadeError } from "@inkade/core";
+import { ID_PREFIXES, InkadeError, SYNC_OP_NAMES } from "@inkade/core";
 import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import { OutlineBaselineConflictError, assertOutlineBatchBaselines } from "../outline/baseline-conflict.ts";
 import {
@@ -300,9 +300,9 @@ export async function handleOutlineSyncOp(
   execCtx: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   switch (op.op) {
-    case "outline.batch":
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
       return handleOutlineBatch(deps, principal, op);
-    case "daily.append":
+    case SYNC_OP_NAMES.byKey.DailyAppend:
       return handleDailyAppend(deps, principal, op, execCtx);
   }
 }

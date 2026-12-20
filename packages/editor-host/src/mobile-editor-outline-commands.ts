@@ -1,9 +1,11 @@
 import {
   asOutlineNodeId,
+  HIGHLIGHT_COLORS,
   isSafeExternalUrl,
   normalizeCalloutKind,
   normalizeHighlightColor,
   todayLocalDateString,
+  type HighlightColor,
   type MobileEditorCommand,
   type OutlineNode,
   type OutlineNodeId,
@@ -83,10 +85,10 @@ function wrapDomSelectionWithMarkdownToken(
 
 function wrapDomSelectionWithHtmlHighlight(
   pmDom: HTMLElement,
-  color: string,
+  color: HighlightColor,
   preserveBlur = false,
 ): boolean {
-  if (color === "amber") {
+  if (color === HIGHLIGHT_COLORS.byKey.Amber) {
     return wrapDomSelectionWithMarkdownToken(pmDom, "==", preserveBlur);
   }
   if (typeof window === "undefined" || typeof document === "undefined") return false;

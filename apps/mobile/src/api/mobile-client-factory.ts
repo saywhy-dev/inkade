@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { normalizeBaseUrl } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import { InkadeApiError, InkadeClient, type FetchLike } from "@inkade/sdk";
 import {
@@ -144,7 +144,7 @@ function readConnectedAuthIdentitySnapshot(): MobileAuthCallbackContext["identit
   const conn = useAppStore.getState().connection;
   if (conn.status !== "connected") return null;
   const accountId =
-    conn.whoami.principalKind === "user"
+    conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? `user:${conn.whoami.userId ?? ""}`
       : `token:${conn.whoami.tokenId ?? ""}`;
   const sessionId = `${conn.authMode}:${conn.whoami.tokenId ?? conn.whoami.userId ?? "session"}`;
@@ -217,7 +217,7 @@ function resolveCurrentTokenScopeKey(
   let principalKey: string = conn.status;
   if (conn.status === "connected") {
     principalKey =
-      conn.whoami.principalKind === "user"
+      conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
         ? `user:${conn.whoami.userId ?? ""}`
         : `token:${conn.whoami.tokenId ?? ""}`;
   }

@@ -3,11 +3,14 @@ import {
   asObjectId,
   asSpaceId,
   asWorkspaceId,
+  AUDIO_TRANSCRIBE_MODES,
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
   isCaptureSource,
   isPlainRecord,
   isValidCaptureClient,
+  MOBILE_CAPTURE_TARGETS,
   type AttachmentId,
   type AudioTranscribeMode,
   type AudioTranscribeResult,
@@ -280,7 +283,7 @@ export function resolveVoiceTranscribeTarget(
   if (morphMode === "article" || morphMode === "outline" || mergeWithNotes) {
     return "clip";
   }
-  return target === "daily" ? "daily" : "clip";
+  return target === MOBILE_CAPTURE_TARGETS.byKey.Daily ? "daily" : "clip";
 }
 
 /**
@@ -292,7 +295,7 @@ export function resolveVoiceTranscribePayloadOptions(options: {
   readonly mode?: AudioTranscribeMode | undefined;
   readonly userNotesMarkdown?: string | undefined;
 }): ResolvedVoiceTranscribeOptions {
-  if (options.mode === "raw_only") {
+  if (options.mode === AUDIO_TRANSCRIBE_MODES.byKey.RawOnly) {
     return {};
   }
   const cleanNotes = options.userNotesMarkdown?.trim() ?? "";
@@ -302,7 +305,7 @@ export function resolveVoiceTranscribePayloadOptions(options: {
       userNotesMarkdown: cleanNotes,
     };
   }
-  if (options.mode === "merge_notes") {
+  if (options.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes) {
     return { mode: "merge_notes" };
   }
   return {};
@@ -533,7 +536,7 @@ export async function transcribeVoiceCapture(ctx: {
     mode: ctx.mode,
     userNotesMarkdown: ctx.userNotesMarkdown,
   });
-  const isMergeNotes = mergeOpts.mode === "merge_notes";
+  const isMergeNotes = mergeOpts.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes;
   const captureSource: CaptureSource =
     ctx.captureSource && isCaptureSource(ctx.captureSource) ? ctx.captureSource : "mobile_voice";
   const captureClientRaw = ctx.captureClient?.trim();
@@ -677,7 +680,7 @@ export async function bindCaptureAttachments(ctx: {
     const spaceId = ctx.spaceId ?? asSpaceId("spc_inbox");
     const workspaceId = ctx.workspaceId ?? asWorkspaceId("ws_default");
     const scopeRootType =
-      ctx.target.entityType === "document" || ctx.target.entityType === "task"
+      ctx.target.entityType === CORE_ENTITY_TYPES.byKey.Document || ctx.target.entityType === CORE_ENTITY_TYPES.byKey.Task
         ? ctx.target.entityType
         : null;
     let boundCount = 0;

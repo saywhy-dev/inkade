@@ -3,6 +3,8 @@ import {
   asProjectId,
   asSpaceId,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   ID_PREFIXES,
   isPrefixedId,
   type DocumentId,
@@ -67,18 +69,18 @@ export function useCommandPaletteHandlers({
   const navigation = useAppNavigation();
 
   const handleSelectHit = async (hit: CommandPaletteSearchHit): Promise<void> => {
-    if (hit.entityType === "project") {
+    if (hit.entityType === CORE_ENTITY_TYPES.byKey.Project) {
       navigation.openProject(asProjectId(hit.projectId ?? hit.entityId));
       return;
     }
-    if (hit.entityType === "task") {
+    if (hit.entityType === CORE_ENTITY_TYPES.byKey.Task) {
       const taskId = isPrefixedId(ID_PREFIXES.task, hit.entityId)
         ? asTaskId(hit.entityId)
         : undefined;
       navigation.openTasks(taskId ? { taskId } : undefined);
       return;
     }
-    if (hit.entityType === "space") {
+    if (hit.entityType === CORE_ENTITY_TYPES.byKey.Space) {
       const targetSpaceId = isPrefixedId(ID_PREFIXES.space, hit.entityId)
         ? asSpaceId(hit.entityId)
         : hit.spaceId;
@@ -91,11 +93,11 @@ export function useCommandPaletteHandlers({
     }
     recordRecentDocVisit(hit.documentId);
     onBumpRecentVisits();
-    if (hit.entityType === "entity_comment") {
+    if (hit.entityType === CORE_ENTITY_TYPES.byKey.EntityComment) {
       navigation.openDocument(hit.documentId, { comment: asEntityCommentId(hit.entityId) });
       return;
     }
-    if (hit.entityType === "outline_node" && hit.nodeId) {
+    if (hit.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && hit.nodeId) {
       let targetDoc: DocumentSummary | DocumentRecord | undefined = docById.get(hit.documentId);
       if (!targetDoc) {
         try {
@@ -105,7 +107,7 @@ export function useCommandPaletteHandlers({
           targetDoc = undefined;
         }
       }
-      if (targetDoc?.kind === "outline" && targetDoc.dailyDate) {
+      if (targetDoc?.kind === DOCUMENT_KINDS.byKey.Outline && targetDoc.dailyDate) {
         navigation.openDaily(targetDoc.dailyDate, { nodeId: hit.nodeId });
         return;
       }
@@ -119,7 +121,7 @@ export function useCommandPaletteHandlers({
     recordRecentDocVisit(documentId);
     onBumpRecentVisits();
     const doc = docById.get(documentId);
-    if (doc?.kind === "outline" && doc.dailyDate) {
+    if (doc?.kind === DOCUMENT_KINDS.byKey.Outline && doc.dailyDate) {
       navigation.openDaily(doc.dailyDate);
       return;
     }
@@ -150,7 +152,7 @@ export function useCommandPaletteHandlers({
   const handleDispatchAde = useCallback(
     (documentId: DocumentId, title: string) => {
       const existingDoc = docById.get(documentId);
-      if (existingDoc?.kind === "outline" && existingDoc.dailyDate) {
+      if (existingDoc?.kind === DOCUMENT_KINDS.byKey.Outline && existingDoc.dailyDate) {
         navigation.openDaily(existingDoc.dailyDate);
       } else {
         navigation.openDocument(documentId);

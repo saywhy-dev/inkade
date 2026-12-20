@@ -3,7 +3,7 @@ import {
   readQuickCaptureDraft,
   writeQuickCaptureDraft,
 } from "../../features/capture/quick-capture-storage.ts";
-import type { SpaceId } from "@inkade/core";
+import { DOCUMENT_KINDS, TASK_PRIORITIES, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
@@ -76,11 +76,11 @@ function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]
     tagsText: z.string(),
     captureAsTodo: z.boolean(),
     markForAde: z.boolean(),
-    priority: z.enum(["p1", "p2", "p3", "p4", "none"]),
+    priority: z.enum(TASK_PRIORITIES.values),
     statusId: z.string(),
     scheduledDate: z.string(),
     scheduledSlot: z.enum(["morning", "afternoon", "evening", ""]),
-    docKind: z.enum(["article", "outline"]),
+    docKind: z.enum([DOCUMENT_KINDS.byKey.Article, DOCUMENT_KINDS.byKey.Outline]),
     templateId: z.string(),
   });
 }

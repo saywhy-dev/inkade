@@ -2,9 +2,11 @@ import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   bindEntityAttachmentInputSchema,
+  CORE_ENTITY_TYPES,
   createId,
   ID_PREFIXES,
   ignoreExpectedError,
+  INKADE_ERROR_CODES,
   InkadeError,
   isClientDeterministicId,
   isCustomEntityType,
@@ -95,10 +97,10 @@ const DEFAULT_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const DEFAULT_ATTACHMENT_DRAFT_LEASE_MS = 30 * 60 * 1000;
 const EXTRACTED_TEXT_MAX_CHARS = 500_000;
 const BINDABLE_ATTACHMENT_ENTITY_TYPES: ReadonlySet<OpenEntityType> = new Set([
-  "document",
-  "task",
-  "project",
-  "outline_node",
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Task,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.OutlineNode,
 ]);
 
 /**
@@ -288,7 +290,7 @@ export class AttachmentService {
       try {
         await assertCanBindExistingAttachment(this.deps.kernel, principal, existing, spaces);
       } catch (err) {
-        if (isInkadeError(err) && err.code === "NOT_FOUND") {
+        if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.NotFound) {
           throw new InkadeError("CONFLICT", `Attachment "${input.id}" conflicts with existing attachment`);
         }
         throw err;
@@ -829,7 +831,7 @@ export class AttachmentService {
     try {
       attachment = await this.getAttachment(principal, attachmentId);
     } catch (err) {
-      if (isInkadeError(err) && err.code === "NOT_FOUND") {
+      if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.NotFound) {
         const uploading = await isAttachmentReferencedByRecentReadableDocument(
           this.deps.kernel,
           principal,

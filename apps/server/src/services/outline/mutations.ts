@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   InkadeError,
   type DocumentId,
   type MoveOutlineNodeInput,
@@ -131,7 +132,7 @@ export async function updateNodeWithResultOp(
       effectiveUpdateInput.contentMarkdown ?? previousNode.contentMarkdown,
       effectiveUpdateInput.noteMarkdown ?? previousNode.noteMarkdown,
     ]);
-    if (activeDoc.kind === "outline") {
+    if (activeDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
       const existingNodes = await deps.kernel.proseTree.listOutlineNodes(documentId);
       assertMergedOutlineDocumentLimits(
         activeDoc,

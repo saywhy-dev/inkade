@@ -5,7 +5,7 @@
  * `./migration/` and this module owns the public result/error surface consumed by the
  * desktop bridge.
  */
-import { assertRegistryComplete, type WorkspaceId } from "@inkade/core";
+import { assertRegistryComplete, MIGRATION_TARGET_STATES, type WorkspaceId } from "@inkade/core";
 import {
   migrateAttachments,
   prepareDocumentPayloads,
@@ -51,14 +51,14 @@ async function enforceBlankRemoteTarget(
   const seedApi = input.remoteClient.migration;
   if (seedApi) {
     let preflight = await seedApi.preflight();
-    if (preflight.state === "has_user_content") {
+    if (preflight.state === MIGRATION_TARGET_STATES.byKey.HasUserContent) {
       throw new LocalToRemoteMigrationError(
         "REMOTE_WORKSPACE_NOT_EMPTY",
         `Target remote workspace ${targetWorkspaceId} contains ${preflight.userDocumentCount} user document(s), ${preflight.userTaskCount} task(s) and ${preflight.userProjectCount} project(s). Select "merge_existing" or use an unseeded target instead of "blank_remote".`,
         createSnapshotCheckpoint(state),
       );
     }
-    if (preflight.state === "pristine_seeded_only") {
+    if (preflight.state === MIGRATION_TARGET_STATES.byKey.PristineSeededOnly) {
       if (input.blankRemoteSeedPolicy !== "clear_pristine_seeds") {
         throw new LocalToRemoteMigrationError(
           "REMOTE_WORKSPACE_PRISTINE_SEEDS",
@@ -70,7 +70,7 @@ async function enforceBlankRemoteTarget(
         documentIds: preflight.pristineSeedDocuments.map((seed) => seed.documentId),
       });
       preflight = await seedApi.preflight();
-      if (preflight.state !== "truly_empty") {
+      if (preflight.state !== MIGRATION_TARGET_STATES.byKey.TrulyEmpty) {
         throw new LocalToRemoteMigrationError(
           "REMOTE_WORKSPACE_NOT_EMPTY",
           `Target remote workspace ${targetWorkspaceId} is not empty after the pristine-seed purge; refusing to migrate.`,

@@ -1,3 +1,4 @@
+import { SYNC_PUSH_ERROR_CODES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { DeadLetterRecord, DiscardDependentAction } from "@inkade/sync-engine";
 import { CopyIcon } from "@solar-icons/react-native/linear/copy";
@@ -76,7 +77,7 @@ export function DeadLetterQueueSection({
       {items.map((item) => {
         const vm = formatDeadLetterItemViewModel(item, t("common.unknownError"), t);
         const isBusy = busyIds.has(vm.id);
-        const isOversized = item.errorCode === "PAYLOAD_TOO_LARGE";
+        const isOversized = item.errorCode === SYNC_PUSH_ERROR_CODES.byKey.PayloadTooLarge;
         const blockRetry = isOversized || vm.isUnknownWriteOutcome;
         const detailsExpanded = expandedIds.has(vm.id);
 

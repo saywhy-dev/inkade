@@ -73,13 +73,13 @@ function SchemaFieldTypeOptions({
   const { t } = useInkadeTranslation();
   const parsedOptions = useMemo(
     () =>
-      draft.type === "select" || draft.type === "multi_select"
+      draft.type === PROPERTY_FIELD_TYPES.byKey.Select || draft.type === PROPERTY_FIELD_TYPES.byKey.MultiSelect
         ? parseOptionsLines(draft.optionsText)
         : [],
     [draft.optionsText, draft.type],
   );
 
-  if (draft.type === "number") {
+  if (draft.type === PROPERTY_FIELD_TYPES.byKey.Number) {
     return (
       <div className="grid grid-cols-1 gap-2 pl-6 sm:grid-cols-2">
         <Select<PropertyNumberFormat>
@@ -111,7 +111,7 @@ function SchemaFieldTypeOptions({
     );
   }
 
-  if (draft.type === "select" || draft.type === "multi_select") {
+  if (draft.type === PROPERTY_FIELD_TYPES.byKey.Select || draft.type === PROPERTY_FIELD_TYPES.byKey.MultiSelect) {
     return (
       <div className="flex flex-col gap-1.5 pl-6">
         <span className="text-[11px] text-muted-foreground">{t("schema.fieldOptionsLabel")}</span>

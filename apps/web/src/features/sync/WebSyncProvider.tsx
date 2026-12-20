@@ -59,6 +59,7 @@ import {
   type WebSyncActionsValue,
   type WebSyncSnapshotValue,
 } from "./web-sync-context.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
 export {
   useWebSyncActions,
@@ -77,7 +78,7 @@ export interface WebSyncProviderProps {
 
 function resolveSyncPrincipalId(whoami: WhoAmIScopeResponse | undefined): string | undefined {
   if (!whoami) return undefined;
-  return whoami.principalKind === "user"
+  return whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
     ? `user:${whoami.userId ?? whoami.tokenName}`
     : `token:${whoami.tokenId ?? whoami.tokenName}`;
 }

@@ -1,5 +1,8 @@
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
+  ENTITY_SYNC_CLASSES,
   getEntitySyncMetadata,
   InkadeError,
   isPlainRecord,
@@ -9,6 +12,7 @@ import {
   resolveAllowedSpaceIds,
   resolveSyncProtocolRange,
   sha256Hex,
+  SYNC_CHANGELOG_OPS,
   SYNC_ENTITY_TYPES,
   SYNC_MAX_BATCH_BYTES,
   SYNC_OVERSIZE_ENTITY_BYTES,
@@ -40,21 +44,21 @@ import {
 } from "./types.ts";
 
 const GLOBAL_UNSPACED_ENTITY_TYPES: ReadonlySet<OpenEntityType> = new Set([
-  "workspace",
-  "object_type",
-  "document_template",
-  "workspace_tag",
-  "user_preferences",
-  "calendar_event",
-  "context_pack",
-  "saved_view",
+  CORE_ENTITY_TYPES.byKey.Workspace,
+  CORE_ENTITY_TYPES.byKey.ObjectType,
+  CORE_ENTITY_TYPES.byKey.DocumentTemplate,
+  CORE_ENTITY_TYPES.byKey.WorkspaceTag,
+  CORE_ENTITY_TYPES.byKey.UserPreferences,
+  CORE_ENTITY_TYPES.byKey.CalendarEvent,
+  CORE_ENTITY_TYPES.byKey.ContextPack,
+  CORE_ENTITY_TYPES.byKey.SavedView,
 ]);
 
 function isGlobalUnspacedChangelogRow(row: SyncChangelogRow): boolean {
   if (row.spaceId !== null) return false;
   if (GLOBAL_UNSPACED_ENTITY_TYPES.has(row.entityType)) return true;
-  if (row.entityType === "workflow_state" || row.entityType === "entity_property_schema") {
-    return row.scopeRootType !== "space" && row.scopeRootType !== "project";
+  if (row.entityType === CORE_ENTITY_TYPES.byKey.WorkflowState || row.entityType === CORE_ENTITY_TYPES.byKey.EntityPropertySchema) {
+    return row.scopeRootType !== CORE_ENTITY_TYPES.byKey.Space && row.scopeRootType !== CORE_ENTITY_TYPES.byKey.Project;
   }
   return false;
 }
@@ -62,7 +66,7 @@ function isGlobalUnspacedChangelogRow(row: SyncChangelogRow): boolean {
 const NON_ROOT_CLASS_A_ENTITY_TYPES: readonly SyncEntityType[] = [
   ...SYNC_ENTITY_TYPES.values.filter((entityType) => {
     const meta = getEntitySyncMetadata(entityType);
-    return meta?.syncClass === "A" && !meta.cvrRoot;
+    return meta?.syncClass === ENTITY_SYNC_CLASSES.byKey.A && !meta.cvrRoot;
   }),
   "attachment_meta",
 ];
@@ -205,7 +209,7 @@ export function redactPullEntityData(
   data: unknown,
   scope?: SyncScopeFilter,
 ): unknown {
-  if (entityType !== "entity_link" || !scope || !isPlainRecord(data)) {
+  if (entityType !== CORE_ENTITY_TYPES.byKey.EntityLink || !scope || !isPlainRecord(data)) {
     return data;
   }
   if (isDestinationEntityAllowed(data.dstType, data.dstSpaceId, scope)) {
@@ -291,7 +295,7 @@ function isTagGatedChangelogRow(row: SyncChangelogRow): boolean {
   return (
     Boolean(getEntitySyncMetadata(row.entityType)?.supportsTagScope) ||
     Boolean(getEntitySyncMetadata(rootType)?.supportsTagScope) ||
-    row.entityType === "workspace_tag"
+    row.entityType === CORE_ENTITY_TYPES.byKey.WorkspaceTag
   );
 }
 
@@ -304,7 +308,7 @@ function rowMatchesTagAllowlist(
     tagAllowlist.map(normalizeTagKey).filter((tag) => tag.length > 0),
   );
   if (allowedTags.size === 0) return false;
-  if (row.entityType === "workspace_tag") {
+  if (row.entityType === CORE_ENTITY_TYPES.byKey.WorkspaceTag) {
     return allowedTags.has(normalizeTagKey(row.entityId));
   }
   const prevTags: unknown = row.prevTags;
@@ -341,8 +345,8 @@ function isSpaceAllowedForChangelogRow(row: SyncChangelogRow, scope: SyncScopeFi
 }
 
 function isScopedEntityTombstoneVisible(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
-  if (row.entityType === "user_preferences" && row.entityId !== scope.principalKey) return false;
-  if (getEntitySyncMetadata(row.entityType)?.syncClass !== "A") return false;
+  if (row.entityType === CORE_ENTITY_TYPES.byKey.UserPreferences && row.entityId !== scope.principalKey) return false;
+  if (getEntitySyncMetadata(row.entityType)?.syncClass !== ENTITY_SYNC_CLASSES.byKey.A) return false;
   if (!rowMatchesEntityTypePatterns(row, scope.allowedEntityTypes)) return false;
   if (!rowMatchesTagAllowlist(row, scope.tagAllowlist)) return false;
   return rowMatchesTrustTierAllowlist(row, scope.allowedTrustTiers);
@@ -356,7 +360,7 @@ export function needsScopedDeleteRebootstrap(
   row: SyncChangelogRow,
   scope: SyncScopeFilter,
 ): boolean {
-  if (row.op !== "del" || getEntitySyncMetadata(row.entityType)?.syncClass !== "A") {
+  if (row.op !== SYNC_CHANGELOG_OPS.byKey.Del || getEntitySyncMetadata(row.entityType)?.syncClass !== ENTITY_SYNC_CLASSES.byKey.A) {
     return false;
   }
   if (
@@ -381,7 +385,7 @@ export function needsScopedPutRebootstrap(
   row: SyncChangelogRow,
   scope: SyncScopeFilter,
 ): boolean {
-  if (row.op !== "put" || getEntitySyncMetadata(row.entityType)?.syncClass !== "A") {
+  if (row.op !== SYNC_CHANGELOG_OPS.byKey.Put || getEntitySyncMetadata(row.entityType)?.syncClass !== ENTITY_SYNC_CLASSES.byKey.A) {
     return false;
   }
   return (
@@ -393,7 +397,7 @@ export function needsScopedPutRebootstrap(
 
 export function isChangelogDeleteVisible(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
   if (isEmptySyncScope(scope)) return false;
-  if (row.entityType === "user_preferences") return row.entityId === scope.principalKey;
+  if (row.entityType === CORE_ENTITY_TYPES.byKey.UserPreferences) return row.entityId === scope.principalKey;
   if (!isSpaceAllowedForChangelogRow(row, scope)) return false;
   if (!rowMatchesEntityTypePatterns(row, scope.allowedEntityTypes)) return false;
   if (!rowMatchesTagAllowlist(row, scope.tagAllowlist)) return false;
@@ -408,17 +412,17 @@ export function isScopeRestrictedEntityPutTombstoneVisible(
   row: SyncChangelogRow,
   scope: SyncScopeFilter,
 ): boolean {
-  if (row.op !== "put" || isEmptySyncScope(scope)) {
+  if (row.op !== SYNC_CHANGELOG_OPS.byKey.Put || isEmptySyncScope(scope)) {
     return false;
   }
-  if (row.entityType === "user_preferences" && row.entityId !== scope.principalKey) {
+  if (row.entityType === CORE_ENTITY_TYPES.byKey.UserPreferences && row.entityId !== scope.principalKey) {
     return false;
   }
   const hasFilterRestriction =
     scope.allowedEntityTypes !== undefined ||
     scope.tagAllowlist !== undefined ||
     scope.allowedTrustTiers !== undefined ||
-    row.visibility === "system_hidden";
+    row.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden;
   if (!hasFilterRestriction || !isSpaceAllowedForChangelogRow(row, scope)) {
     return false;
   }
@@ -434,13 +438,13 @@ export function isScopeRestrictedEntityPutTombstoneVisible(
  */
 export function isScopeRevokedEntityPut(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
   if (
-    row.op !== "put" ||
+    row.op !== SYNC_CHANGELOG_OPS.byKey.Put ||
     isEmptySyncScope(scope) ||
     scope.allowedSpaceIds === "*"
   ) {
     return false;
   }
-  if (getEntitySyncMetadata(row.entityType)?.syncClass !== "A") {
+  if (getEntitySyncMetadata(row.entityType)?.syncClass !== ENTITY_SYNC_CLASSES.byKey.A) {
     return false;
   }
   if (row.spaceId !== null && scope.allowedSpaceIds.includes(row.spaceId)) {

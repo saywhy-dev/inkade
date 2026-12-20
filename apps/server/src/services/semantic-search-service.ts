@@ -1,6 +1,8 @@
 import {
   asDocumentId,
+  AUDIT_PRINCIPAL_KINDS,
   buildEmbeddingModelKey,
+  CORE_ENTITY_TYPES,
   isSystemInternalDocument,
   type ContextualRelatedResponse,
   type DocumentId,
@@ -229,7 +231,7 @@ export class SemanticSearchService {
     const key = `${workspaceId}:${formatOramaEntityKey(target.entityType, target.entityId)}`;
     await this.runSerializedEntityOp(key, async () => {
       await this.oramaIndex.removeEntity(workspaceId, target);
-      if (target.entityType === "document") {
+      if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
         this.centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
       }
     });
@@ -311,7 +313,7 @@ export class SemanticSearchService {
       });
       const documentChunks = new Map<string, string[]>();
       for (const chunk of chunks) {
-        if (chunk.entityType !== "document") continue;
+        if (chunk.entityType !== CORE_ENTITY_TYPES.byKey.Document) continue;
         const list = documentChunks.get(chunk.entityId) ?? [];
         list.push(chunk.id);
         documentChunks.set(chunk.entityId, list);
@@ -438,7 +440,7 @@ export class SemanticSearchService {
   ): Promise<SemanticSearchResult> {
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
 
-    if (principal.kind === "token" && this.auditService) {
+    if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token && this.auditService) {
       await this.auditService
         .recordPrincipalEvent(
           principal,

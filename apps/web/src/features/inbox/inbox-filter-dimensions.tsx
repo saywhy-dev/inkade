@@ -1,4 +1,4 @@
-import { CAPTURE_ORIGIN_GROUPS, type DocumentKind, type Space } from "@inkade/core";
+import { CAPTURE_ORIGIN_GROUPS, DOCUMENT_KINDS, type DocumentKind, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { SpaceIcon } from "@inkade/ui";
 import { ClockIcon, FolderKanbanIcon, InboxIcon, MailIcon, SmartphoneIcon, TagIcon } from "@inkade/ui/icons";
@@ -29,7 +29,11 @@ const CATEGORY_LABEL_KEYS = {
   clip: "inbox.kindClip",
 } as const satisfies Record<(typeof INBOX_CATEGORY_VALUES)[number], string>;
 
-const INBOX_KIND_VALUES: readonly DocumentKind[] = ["article", "clip", "outline"];
+const INBOX_KIND_VALUES: readonly DocumentKind[] = [
+  DOCUMENT_KINDS.byKey.Article,
+  DOCUMENT_KINDS.byKey.Clip,
+  DOCUMENT_KINDS.byKey.Outline,
+];
 
 /** Linear-parity Inbox filter surface: unread state, Space, document kind, and category. */
 export function useInboxFilterDimensions(

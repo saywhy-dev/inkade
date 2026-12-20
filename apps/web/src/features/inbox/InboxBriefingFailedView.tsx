@@ -1,4 +1,5 @@
 import {
+  BRIEFING_TRIGGER_KINDS,
   formatRelativeTime,
   type BriefingJobId,
   type BriefingRunId,
@@ -136,7 +137,7 @@ export function InboxBriefingFailedView(props: InboxBriefingFailedViewProps): Re
             <span>
               {t("inbox.briefingTriggerLabel", {
                 trigger:
-                  run.triggerKind === "schedule"
+                  run.triggerKind === BRIEFING_TRIGGER_KINDS.byKey.Schedule
                     ? t("briefings.triggerSchedule")
                     : t("briefings.triggerManual"),
               })}

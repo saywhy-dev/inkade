@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   resolveDocumentDisplayTitle,
   type AuditBatchId,
   type BatchRollbackConflict,
@@ -165,7 +166,7 @@ function InboxDigestProminentActionsBar(
 function InboxDigestDiffBody(props: InboxDigestDetailViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const doc = props.item.doc;
-  if (props.reviewRevisionsPending || (doc.kind !== "outline" && props.detailPending)) {
+  if (props.reviewRevisionsPending || (doc.kind !== DOCUMENT_KINDS.byKey.Outline && props.detailPending)) {
     return <>{props.diffSkeleton}</>;
   }
   if (props.hasReviewDiff && props.previousReviewRevision && props.fullDoc) {

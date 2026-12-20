@@ -41,6 +41,7 @@ import { useInboxQueueStatus } from "./useInboxQueueStatus.ts";
 import { filterInboxEntries, useInboxUrlState } from "./useInboxUrlState.ts";
 import { adjustTabCountsWithServerDigest, resolveDefaultInboxTab } from "./inbox-tab-resolution.ts";
 import type { InboxFilterTab } from "./types.ts";
+import { FILTER_RULE_OPERATORS } from "@inkade/core";
 
 export { resolveDefaultInboxTab } from "./inbox-tab-resolution.ts";
 
@@ -241,12 +242,12 @@ function useFilteredCommentReplies(
       filterText,
       unreadOnly,
       docsById,
-      spaceIds: spaceRule && spaceRule.operator !== "is_not" ? spaceRule.values : undefined,
-      excludeSpaceIds: spaceRule?.operator === "is_not" ? spaceRule.values : undefined,
-      docKinds: kindRule && kindRule.operator !== "is_not" ? kindRule.values : undefined,
-      excludeDocKinds: kindRule?.operator === "is_not" ? kindRule.values : undefined,
-      originGroups: originRule && originRule.operator !== "is_not" ? originRule.values : undefined,
-      excludeOriginGroups: originRule?.operator === "is_not" ? originRule.values : undefined,
+      spaceIds: spaceRule && spaceRule.operator !== FILTER_RULE_OPERATORS.byKey.IsNot ? spaceRule.values : undefined,
+      excludeSpaceIds: spaceRule?.operator === FILTER_RULE_OPERATORS.byKey.IsNot ? spaceRule.values : undefined,
+      docKinds: kindRule && kindRule.operator !== FILTER_RULE_OPERATORS.byKey.IsNot ? kindRule.values : undefined,
+      excludeDocKinds: kindRule?.operator === FILTER_RULE_OPERATORS.byKey.IsNot ? kindRule.values : undefined,
+      originGroups: originRule && originRule.operator !== FILTER_RULE_OPERATORS.byKey.IsNot ? originRule.values : undefined,
+      excludeOriginGroups: originRule?.operator === FILTER_RULE_OPERATORS.byKey.IsNot ? originRule.values : undefined,
     });
   }, [docsById, entries, filterRules, filterText, unreadOnly]);
 }

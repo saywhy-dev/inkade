@@ -1,5 +1,6 @@
 import {
   extractCaptureSourceMeta,
+  FILTER_RULE_OPERATORS,
   isInboxDocumentStale,
   resolveCaptureOriginGroup,
   type CaptureOriginGroup,
@@ -74,7 +75,7 @@ export function hasInboxFilterRuleValue(
   return rules.some(
     (rule) =>
       rule.dimensionId === dimensionId &&
-      rule.operator !== "is_not" &&
+      rule.operator !== FILTER_RULE_OPERATORS.byKey.IsNot &&
       rule.values.includes(value),
   );
 }

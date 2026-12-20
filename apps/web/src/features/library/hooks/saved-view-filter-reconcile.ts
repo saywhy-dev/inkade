@@ -1,4 +1,4 @@
-import { stripTagPrefix, type CanonicalFilterRule } from "@inkade/core";
+import { FILTER_RULE_OPERATORS, stripTagPrefix, type CanonicalFilterRule } from "@inkade/core";
 
 /** Scalar fields exposed by the SavedView dialog and the Library filter snapshot. */
 export interface SavedViewScalarFilterForm {
@@ -42,7 +42,7 @@ function scalarRuleValueForDim(
   dimId: string,
   rule: CanonicalFilterRule,
 ): string | null {
-  if (rule.operator !== "is" || rule.values.length !== 1) return null;
+  if (rule.operator !== FILTER_RULE_OPERATORS.byKey.Is || rule.values.length !== 1) return null;
   const value = rule.values[0] ?? "";
   switch (dimId) {
     case "space":

@@ -1,4 +1,4 @@
-import { SYNC_SCHEMA_VERSION } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, SYNC_SCHEMA_VERSION } from "@inkade/core";
 import {
   createSyncRuntimeCoordinator,
   type InvalidationSink,
@@ -110,7 +110,7 @@ export function getMobileConnectionSessionKey(connection: ConnectionState): stri
   }
   const { baseUrl, authMode, token, whoami } = connection;
   const principalId =
-    whoami.principalKind === "user"
+    whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? `user:${whoami.userId ?? ""}`
       : `token:${whoami.tokenId ?? ""}`;
   return [

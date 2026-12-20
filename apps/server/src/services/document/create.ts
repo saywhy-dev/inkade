@@ -1,4 +1,5 @@
 import {
+  ACTOR_TYPES,
   buildCompactDiffPreview,
   buildScaffoldMarkdown,
   extractPendingBlocks,
@@ -81,7 +82,7 @@ export async function createDocumentInternalOp(
     actorId: principal.actorId,
     visibility: auditMeta?.visibility ?? "user",
     trustTier,
-    unreadAgentUpdate: principal.actorType === "agent",
+    unreadAgentUpdate: principal.actorType === ACTOR_TYPES.byKey.Agent,
     changeSummary: auditMeta?.changeSummary,
     batchId: batchCtx?.batchId,
     executionMode: batchCtx?.executionMode,

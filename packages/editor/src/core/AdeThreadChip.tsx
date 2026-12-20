@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  ADE_THREAD_STATUSES,
+  AGENT_STEP_STATUSES,
+  formatRelativeTime,
   type AdeThreadBinding,
   type AdeThreadStatus,
-  formatRelativeTime,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -37,20 +39,20 @@ export { ADE_STATUS_META, formatAdeKindLabel };
 
 function StatusIcon({ status }: { status: AdeThreadStatus }): React.ReactElement {
   switch (status) {
-    case "running":
+    case ADE_THREAD_STATUSES.byKey.Running:
       return <Spinner className="size-3" size="xs" />;
-    case "waiting_input":
+    case ADE_THREAD_STATUSES.byKey.WaitingInput:
       return <ChatIcon className="size-3" />;
-    case "completed":
+    case ADE_THREAD_STATUSES.byKey.Completed:
       return <CheckCircleIcon className="size-3" />;
-    case "failed":
+    case ADE_THREAD_STATUSES.byKey.Failed:
       return <AlertCircleIcon className="size-3" />;
-    case "archived":
+    case ADE_THREAD_STATUSES.byKey.Archived:
       return <ArchiveIcon className="size-3" />;
-    case "canceled":
+    case ADE_THREAD_STATUSES.byKey.Canceled:
       return <CloseCircleIcon className="size-3" />;
-    case "expired":
-    case "queued":
+    case ADE_THREAD_STATUSES.byKey.Expired:
+    case ADE_THREAD_STATUSES.byKey.Queued:
       return <ClockIcon className="size-3" />;
   }
 }
@@ -106,12 +108,12 @@ export function AdeThreadChip({
         <span className="shrink-0 font-semibold">{kindLabel}</span>
         <span aria-hidden="true" className="opacity-50">·</span>
         <span className="shrink-0">{statusLabel}</span>
-        {binding.status === "running" && binding.progressSteps && binding.progressSteps.length > 0 && (
+        {binding.status === ADE_THREAD_STATUSES.byKey.Running && binding.progressSteps && binding.progressSteps.length > 0 && (
           <>
             <span aria-hidden="true" className="opacity-50">·</span>
             <span className="shrink-0 font-mono text-[10.5px]">
               {t("editor.adeProgressStepsCount", {
-                done: binding.progressSteps.filter((s) => s.status === "completed").length,
+                done: binding.progressSteps.filter((s) => s.status === AGENT_STEP_STATUSES.byKey.Completed).length,
                 total: binding.progressSteps.length,
               })}
             </span>
@@ -173,11 +175,11 @@ export function AdeThreadChip({
             {binding.progressSteps.slice(0, 5).map((step) => (
               <li className="flex items-center gap-1.5 text-[11px] leading-snug" key={step.id}>
                 <span className="shrink-0">
-                  {step.status === "completed" ? (
+                  {step.status === AGENT_STEP_STATUSES.byKey.Completed ? (
                     <CheckCircleIcon className="size-3 text-success-text" />
-                  ) : step.status === "running" ? (
+                  ) : step.status === AGENT_STEP_STATUSES.byKey.Running ? (
                     <Spinner className="size-3 text-info-text" size="xs" />
-                  ) : step.status === "failed" ? (
+                  ) : step.status === AGENT_STEP_STATUSES.byKey.Failed ? (
                     <AlertCircleIcon className="size-3 text-destructive-text" />
                   ) : (
                     <ClockIcon className="size-3 text-muted-foreground" />
@@ -186,9 +188,9 @@ export function AdeThreadChip({
                 <span
                   className={cn(
                     "min-w-0 flex-1 truncate",
-                    step.status === "completed"
+                    step.status === AGENT_STEP_STATUSES.byKey.Completed
                       ? "text-muted-foreground"
-                      : step.status === "running"
+                      : step.status === AGENT_STEP_STATUSES.byKey.Running
                         ? "font-medium text-foreground"
                         : "text-foreground/85",
                   )}

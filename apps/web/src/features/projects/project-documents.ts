@@ -6,6 +6,7 @@ import type {
   EntityLinkRecord,
   ProjectRecord,
 } from "@inkade/core";
+import { CORE_ENTITY_TYPES, ENTITY_LINK_RELATION_KINDS } from "@inkade/core";
 
 const PROJECT_MAIN_DOCUMENT_RELATION = "relates_to" as const;
 
@@ -65,7 +66,7 @@ export function selectProjectRelatedDocumentIds(
   const seen = new Set<string>();
   const ids: DocumentSummary["id"][] = [];
   for (const link of links) {
-    if (link.srcType !== "project" || link.dstType !== "document" || !link.dstId) continue;
+    if (link.srcType !== CORE_ENTITY_TYPES.byKey.Project || link.dstType !== CORE_ENTITY_TYPES.byKey.Document || !link.dstId) continue;
     if (seen.has(link.dstId)) continue;
     seen.add(link.dstId);
     ids.push(link.dstId as DocumentSummary["id"]);
@@ -75,9 +76,9 @@ export function selectProjectRelatedDocumentIds(
 
 export function isProjectDocumentLink(link: EntityLinkRecord): boolean {
   return (
-    link.srcType === "project" &&
-    link.dstType === "document" &&
-    (link.relationKind === "relates_to" || link.relationKind === "governs")
+    link.srcType === CORE_ENTITY_TYPES.byKey.Project &&
+    link.dstType === CORE_ENTITY_TYPES.byKey.Document &&
+    (link.relationKind === ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo || link.relationKind === ENTITY_LINK_RELATION_KINDS.byKey.Governs)
   );
 }
 

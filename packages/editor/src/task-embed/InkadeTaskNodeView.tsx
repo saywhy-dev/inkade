@@ -10,6 +10,7 @@ import { readStringAttr } from "../core/extensions/markdown-node-helpers.ts";
 import type { TaskEmbedDisplayMode } from "@inkade/core";
 import { InkadeTaskBlock } from "./InkadeTaskBlock.tsx";
 import type { InkadeTaskExtensionOptions } from "./inkade-task-extension.ts";
+import { TASK_EMBED_DISPLAY_MODES } from "@inkade/core";
 
 function normalizeDisplayAttr(raw: unknown): TaskEmbedDisplayMode | undefined {
   if (typeof raw !== "string") return undefined;
@@ -53,7 +54,7 @@ export function InkadeTaskNodeView({
         <Button
           aria-label={t("editor.inkadeTaskSwitchDisplayAria")}
           onClick={() =>
-            updateAttributes({ display: display === "compact" ? "card" : "compact" })
+            updateAttributes({ display: display === TASK_EMBED_DISPLAY_MODES.byKey.Compact ? "card" : "compact" })
           }
           size="icon-xs"
           title={t("editor.inkadeTaskSwitchDisplayAria")}

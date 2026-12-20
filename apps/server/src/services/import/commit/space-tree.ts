@@ -1,5 +1,6 @@
 import {
   InkadeError,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   asSpaceId,
   slugifyTitle,
   type PropertyFieldDefinition,
@@ -216,7 +217,7 @@ export async function createSpaceTree(ctx: ImportCommitContext): Promise<ImportS
   await materializeManifestSpaces(ctx, createdSpaceIds);
 
   for (const schemaPlan of ctx.bundle.schemas) {
-    if (schemaPlan.scopeType === "workspace") {
+    if (schemaPlan.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) {
       assertAdminPrincipal(ctx.principal, ctx.allSpaces);
       await applySchemaPlan(ctx, null, schemaPlan.fields, "workspace");
       continue;
@@ -411,9 +412,9 @@ async function applySchemaPlan(
   planFields: readonly PropertyFieldDefinition[],
   scopeType: "space" | "workspace",
 ): Promise<void> {
-  const scopeId = scopeType === "space" && targetSpace ? targetSpace.id : null;
-  if (scopeType === "space" && !targetSpace) return;
-  if (scopeType === "workspace") {
+  const scopeId = scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && targetSpace ? targetSpace.id : null;
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && !targetSpace) return;
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) {
     assertAdminPrincipal(ctx.principal, ctx.allSpaces);
   } else if (targetSpace) {
     assertScope(

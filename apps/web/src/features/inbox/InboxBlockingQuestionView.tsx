@@ -22,6 +22,7 @@ import {
   resolveBindingDocumentOpenOptions,
 } from "./inbox-binding-helpers.ts";
 import type { UnifiedInboxItem } from "./types.ts";
+import { CORE_ENTITY_TYPES, HUMAN_DECISION_URGENCIES } from "@inkade/core";
 
 function InboxBlockingActionCard({
   bindingId,
@@ -138,7 +139,7 @@ export function InboxBlockingQuestionView({
     Boolean(onOpenEntityTarget && hasNavigableInboxEntityTarget(binding.target));
   const openTargetLabel = targetDoc
     ? t("inbox.openDocForConflict")
-    : binding.target.entityType === "task"
+    : binding.target.entityType === CORE_ENTITY_TYPES.byKey.Task
       ? t("agentControl.threadsOpenTask")
       : t("agentControl.threadsOpenProject");
   const handleOpenTarget = () => {
@@ -186,7 +187,7 @@ export function InboxBlockingQuestionView({
             <ArrowLeftIcon />
             {t("inbox.backToQueue")}
           </Button>
-          <Badge size="sm" variant={approval?.urgency === "high" ? "error" : "warning"}>
+          <Badge size="sm" variant={approval?.urgency === HUMAN_DECISION_URGENCIES.byKey.High ? "error" : "warning"}>
             {t("inbox.kindBlockingQuestion")}
           </Badge>
           <span className="truncate text-sm font-medium text-foreground">{binding.title}</span>

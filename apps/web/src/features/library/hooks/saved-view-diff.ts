@@ -9,6 +9,7 @@ import type {
 } from "@inkade/core";
 import type { DocumentSortField } from "../../shell/typed-properties.ts";
 import { stripSavedViewScalarRules } from "./saved-view-filter-reconcile.ts";
+import { LIBRARY_VIEW_MODES, SORT_DIRECTIONS } from "@inkade/core";
 
 export type ViewPrefsSlice = {
   readonly viewMode: LibraryViewMode;
@@ -126,10 +127,10 @@ export function extractSavedViewOverrides(activeSavedView: SavedView): SavedView
     sortDir?: SortDirection | undefined;
   } = {};
   if (
-    resolvedViewMode === "list" ||
-    resolvedViewMode === "grid" ||
-    resolvedViewMode === "table" ||
-    resolvedViewMode === "board"
+    resolvedViewMode === LIBRARY_VIEW_MODES.byKey.List ||
+    resolvedViewMode === LIBRARY_VIEW_MODES.byKey.Grid ||
+    resolvedViewMode === LIBRARY_VIEW_MODES.byKey.Table ||
+    resolvedViewMode === LIBRARY_VIEW_MODES.byKey.Board
   ) {
     next.viewMode = resolvedViewMode;
   }
@@ -141,7 +142,7 @@ export function extractSavedViewOverrides(activeSavedView: SavedView): SavedView
   ) {
     next.sortBy = filter.sortBy;
   }
-  if (filter.sortDir === "asc" || filter.sortDir === "desc") {
+  if (filter.sortDir === SORT_DIRECTIONS.byKey.Asc || filter.sortDir === SORT_DIRECTIONS.byKey.Desc) {
     next.sortDir = filter.sortDir;
   }
   return next;

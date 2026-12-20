@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   completeFocusSessionInputSchema,
   createFocusSessionInputSchema,
   createTaskReminderInputSchema,
@@ -46,7 +47,7 @@ export async function claimDueRemindersOp(
   readonly reminders: readonly ClaimedDueReminderDto[];
   readonly mutatedSync: boolean;
 }> {
-  if (principal.kind !== "user") {
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User) {
     throw new InkadeError("FORBIDDEN", "Only human users can claim task reminders");
   }
   const asOfIso = input.asOfIso ?? new Date().toISOString();
@@ -169,7 +170,7 @@ export async function listUserFocusSessionsOp(
   principal: Principal,
   options?: { readonly activeOnly?: boolean | undefined; readonly limit?: number | undefined },
 ): Promise<readonly FocusSessionRecord[]> {
-  if (principal.kind !== "user") {
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User) {
     throw new InkadeError("FORBIDDEN", "Only user principals own focus sessions");
   }
   const sessions = await deps.kernel.work.listFocusSessionsByUser(
@@ -202,7 +203,7 @@ export async function startFocusSessionOp(
   principal: Principal,
   rawInput: CreateFocusSessionInput,
 ): Promise<FocusSessionRecord> {
-  if (principal.kind !== "user") {
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User) {
     throw new InkadeError("FORBIDDEN", "Only human user principals can start focus sessions");
   }
   const parsed = createFocusSessionInputSchema.parse(rawInput);
@@ -227,7 +228,7 @@ export async function completeFocusSessionOp(
   sessionId: FocusSessionId,
   rawInput?: CompleteFocusSessionInput,
 ): Promise<FocusSessionRecord> {
-  if (principal.kind !== "user") {
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User) {
     throw new InkadeError("FORBIDDEN", "Only human user principals can complete focus sessions");
   }
   const existing = await deps.kernel.work.getFocusSessionById(

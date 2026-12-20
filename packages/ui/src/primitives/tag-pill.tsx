@@ -5,19 +5,11 @@ import { HashtagIcon, CloseIcon } from "../icons/index.ts";
 import React from "react";
 import { normalizeTagKey, stripTagPrefix } from "../lib/tag.ts";
 import { cn } from "../lib/utils.ts";
-import { isSemanticHue, SEMANTIC_PALETTE, type SemanticHue } from "../theme/semantic-palette.ts";
+import { isSemanticHue, SEMANTIC_HUES, SEMANTIC_PALETTE, type SemanticHue } from "../theme/semantic-palette.ts";
 
-const TAG_HUE_POOL: readonly SemanticHue[] = [
-  "indigo",
-  "blue",
-  "teal",
-  "emerald",
-  "amber",
-  "orange",
-  "rose",
-  "pink",
-  "violet",
-];
+const TAG_HUE_POOL: readonly SemanticHue[] = SEMANTIC_HUES.filter(
+  (hue) => hue !== SEMANTIC_PALETTE.slate.id,
+);
 
 const TAG_KEYWORD_COLOR_RULES: ReadonlyArray<{
   readonly keywords: readonly string[];

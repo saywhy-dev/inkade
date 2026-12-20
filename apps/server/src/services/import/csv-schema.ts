@@ -1,4 +1,5 @@
 import {
+  PROPERTY_FIELD_TYPES,
   PROPERTY_KEY_REGEX,
   type PropertyFieldDefinition,
   type PropertyFieldType,
@@ -113,18 +114,18 @@ export function coerceCsvCellValue(raw: string, type: PropertyFieldType): unknow
   const val = raw.trim();
   if (!val) return undefined;
   switch (type) {
-    case "checkbox":
+    case PROPERTY_FIELD_TYPES.byKey.Checkbox:
       return /^(true|yes|是|1)$/i.test(val);
-    case "number": {
+    case PROPERTY_FIELD_TYPES.byKey.Number: {
       const n = Number(val);
       return Number.isFinite(n) ? n : val;
     }
-    case "multi_select":
+    case PROPERTY_FIELD_TYPES.byKey.MultiSelect:
       return val
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-    case "date": {
+    case PROPERTY_FIELD_TYPES.byKey.Date: {
       const match = /^(\d{4}-\d{2}-\d{2})/.exec(val);
       return match?.[1] ?? val;
     }

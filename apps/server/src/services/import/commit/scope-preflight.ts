@@ -1,4 +1,12 @@
-import { asSpaceId, type ContentTrustTier, type Space } from "@inkade/core";
+import {
+  ACTOR_TYPES,
+  asSpaceId,
+  DOCUMENT_KINDS,
+  IMPORT_CONFLICT_POLICIES,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
+  type ContentTrustTier,
+  type Space,
+} from "@inkade/core";
 import { deriveDocumentTrustTier } from "../../../lib/trust.ts";
 import {
   assertAdminPrincipal,
@@ -63,7 +71,7 @@ export async function assertImportCommitScope(
   const projectedSpaces = projectManifestSpacesForPreflight(ctx);
   let syntheticFolderCounter = 0;
   for (const schemaPlan of ctx.bundle.schemas) {
-    if (schemaPlan.scopeType === "workspace") {
+    if (schemaPlan.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) {
       assertAdminPrincipal(ctx.principal, ctx.allSpaces);
       continue;
     }
@@ -165,14 +173,14 @@ export async function assertImportCommitScope(
     );
     assertImportedOutlineInlineTags(ctx, effectiveCandidate, parent, trustTier);
     const outline =
-      effectiveCandidate.kind === "outline"
+      effectiveCandidate.kind === DOCUMENT_KINDS.byKey.Outline
         ? planImportedOutline(
             effectiveCandidate.markdownBody,
-            ctx.principal.actorType === "agent" ? "agent" : "human",
+            ctx.principal.actorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human",
             ctx.principal.actorId,
           )
         : [];
-    if (ctx.policy === "overwrite") {
+    if (ctx.policy === IMPORT_CONFLICT_POLICIES.byKey.Overwrite) {
       const matched = await assertOverwriteTargetWritable(
         ctx,
         effectiveCandidate,
@@ -200,11 +208,11 @@ export async function assertImportCommitScope(
       matchFingerprint,
       ctx.matchScope,
     );
-    if (matched !== null && ctx.policy === "skip") {
+    if (matched !== null && ctx.policy === IMPORT_CONFLICT_POLICIES.byKey.Skip) {
       continue;
     }
     let projectedTitle = effectiveCandidate.title;
-    if (ctx.policy === "rename" && (matched !== null || plannedTitles.has(projectedTitle.trim().toLowerCase()))) {
+    if (ctx.policy === IMPORT_CONFLICT_POLICIES.byKey.Rename && (matched !== null || plannedTitles.has(projectedTitle.trim().toLowerCase()))) {
       let counter = 2;
       while (plannedTitles.has(`${effectiveCandidate.title} (${counter})`.toLowerCase())) {
         counter += 1;
@@ -258,10 +266,10 @@ async function assertOverwriteTargetWritable(
     candidate,
     markdownBody: candidate.markdownBody,
     outline:
-      candidate.kind === "outline"
+      candidate.kind === DOCUMENT_KINDS.byKey.Outline
         ? planImportedOutline(
             candidate.markdownBody,
-            ctx.principal.actorType === "agent" ? "agent" : "human",
+            ctx.principal.actorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human",
             ctx.principal.actorId,
           )
         : [],
@@ -276,10 +284,10 @@ function assertImportedOutlineInlineTags(
   space: Space,
   trustTier: ContentTrustTier,
 ): void {
-  if (candidate.kind !== "outline") return;
+  if (candidate.kind !== DOCUMENT_KINDS.byKey.Outline) return;
   const ops = planImportedOutline(
     candidate.markdownBody,
-    ctx.principal.actorType === "agent" ? "agent" : "human",
+    ctx.principal.actorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human",
     ctx.principal.actorId,
   );
   if (ops.length === 0) return;

@@ -1,8 +1,11 @@
 import {
   assertDocumentContentMarkdownBudget,
+  AUDIT_PRINCIPAL_KINDS,
+  CORE_ENTITY_TYPES,
   extractReferencedBlobIds,
   InkadeError,
   isClientDeterministicId,
+  TOKEN_PERMISSIONS,
   trashGenerationSchema,
   type AttachmentId,
   type DocumentRecord,
@@ -48,7 +51,7 @@ export function resolveSyncActorMeta(principal: Principal): {
   actorType: "human" | "agent";
   actorId: string;
 } {
-  if (principal.kind === "token") {
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {
     return { actorType: "agent", actorId: principal.tokenId };
   }
   return { actorType: "human", actorId: principal.userId };
@@ -266,7 +269,7 @@ export async function bindReferencedAttachments(
       const conflict = bindings.find(
         (b) =>
           b.deletedAt === null &&
-          !(b.objectType === "document" && `${b.objectId}` === `${doc.id}`),
+          !(b.objectType === CORE_ENTITY_TYPES.byKey.Document && `${b.objectId}` === `${doc.id}`),
       );
       if (conflict) {
         throw new InkadeError(
@@ -391,7 +394,7 @@ export async function handleDocumentHardDelete(
         "hard_delete is blocked by token policy (denyHardDelete)",
       );
     }
-    if (principal.scope.permission !== "admin") {
+    if (principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin) {
       throw new InkadeError("FORBIDDEN", "Hard delete requires admin permission");
     }
     return {

@@ -48,6 +48,7 @@ import {
 } from "./project-helpers.ts";
 import { ProjectFormSheet } from "./ProjectFormSheet.tsx";
 import { ProjectOverviewTab } from "./ProjectOverviewTab.tsx";
+import { PROJECT_STATUSES } from "@inkade/core";
 
 type ProjectDetailTab = "tasks" | "overview";
 
@@ -345,7 +346,7 @@ export function MobileProjectDetailScreen({
             <MobileProgressBar
               testID="project-hero-progress"
               value={progressRatio}
-              tone={project.status === "completed" ? "success" : "accent"}
+              tone={project.status === PROJECT_STATUSES.byKey.Completed ? "success" : "accent"}
               height={5}
             />
             <Text

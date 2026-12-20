@@ -34,6 +34,7 @@ import {
   type ProjectSummaryCardModel,
 } from "./project-helpers.ts";
 import { ProjectFormSheet } from "./ProjectFormSheet.tsx";
+import { PROJECT_STATUSES } from "@inkade/core";
 
 export interface NativeProjectsListProps {
   readonly spaceId?: SpaceId | null | undefined;
@@ -95,7 +96,7 @@ function ProjectCardRow({
 
         <MobileProgressBar
           value={progressRatio}
-          tone={project.status === "completed" ? "success" : "accent"}
+          tone={project.status === PROJECT_STATUSES.byKey.Completed ? "success" : "accent"}
           height={4}
         />
 

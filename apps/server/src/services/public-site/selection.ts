@@ -2,12 +2,16 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   evaluateViewQueryOnDocuments,
+  FILTER_RULE_OPERATORS,
   fnv1a32,
   InkadeError,
   isDocumentSavedView,
   isSystemInternalDocument,
   parseMarkdownWithFrontmatter,
+  PUBLIC_SITE_SOURCE_TYPES,
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentSummary,
@@ -94,7 +98,7 @@ function matchesSavedViewRule(
   const values = rule.values;
   if (!Array.isArray(values) || values.length === 0) return true;
   const operator = rule.operator;
-  if (operator !== "is" && operator !== "is_any_of" && operator !== "is_not") {
+  if (operator !== FILTER_RULE_OPERATORS.byKey.Is && operator !== FILTER_RULE_OPERATORS.byKey.IsAnyOf && operator !== FILTER_RULE_OPERATORS.byKey.IsNot) {
     return false;
   }
   let hit: boolean;
@@ -136,7 +140,7 @@ function matchesSavedViewRule(
       );
       break;
   }
-  return operator === "is_not" ? !hit : hit;
+  return operator === FILTER_RULE_OPERATORS.byKey.IsNot ? !hit : hit;
 }
 
 function matchesSavedViewFilter(
@@ -187,7 +191,7 @@ async function selectGardenDocsOp(
   let schemas: GardenDocsSelection["schemas"] = null;
   let matchingDocs: DocumentSummary[] = [];
 
-  if (site.sourceType === "space") {
+  if (site.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space) {
     const targetSpaceExists = activeSpaces.some((s) => s.id === site.sourceId);
     if (targetSpaceExists) {
       const spaceIds = collectSpaceSubtreeIds(asSpaceId(site.sourceId), activeSpaces, {
@@ -347,7 +351,7 @@ export async function resolveGardenContextOp(
   const schemaBySpaceId = indexSpaceSchemaFields(schemas);
 
   const visibleSpaceIds = new Set(matchingDocs.map((d) => d.spaceId));
-  if (site.sourceType === "space") {
+  if (site.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space) {
     for (const sid of collectSpaceSubtreeIds(asSpaceId(site.sourceId), activeSpaces, {
       excludeArchived: true,
     })) {
@@ -438,7 +442,7 @@ export async function resolvePublicDocDetailOp(
   );
 
   const [rawOutlineNodes, rawBacklinks] = await Promise.all([
-    doc.kind === "outline" ? kernel.proseTree.listOutlineNodes(doc.id) : Promise.resolve(undefined),
+    doc.kind === DOCUMENT_KINDS.byKey.Outline ? kernel.proseTree.listOutlineNodes(doc.id) : Promise.resolve(undefined),
     kernel.object.listBacklinks(ctx.site.workspaceId, "document", doc.id),
   ]);
   const outlineNodes = rawOutlineNodes?.map((node) => ({
@@ -454,9 +458,9 @@ export async function resolvePublicDocDetailOp(
   const backlinks: PublicSiteBacklinkRef[] = [];
   for (const link of rawBacklinks) {
     const srcDocId =
-      link.srcType === "document"
+      link.srcType === CORE_ENTITY_TYPES.byKey.Document
         ? asDocumentId(link.srcId)
-        : link.srcType === "outline_node"
+        : link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode
           ? await kernel.proseTree.findDocumentIdByNodeId(
               ctx.site.workspaceId,
               asOutlineNodeId(link.srcId),

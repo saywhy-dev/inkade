@@ -1,4 +1,4 @@
-import { formatRelativeTime, type DocumentId, type DocumentSummary } from "@inkade/core";
+import { DOCUMENT_KINDS, formatRelativeTime, type DocumentId, type DocumentSummary } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -318,7 +318,7 @@ export function LibraryGridCard({
             onTogglePin={onTogglePin}
             onToggleSelection={onToggleSelection}
           />
-          {doc.kind === "clip" && propsInfo.coverImageUrl && (
+          {doc.kind === DOCUMENT_KINDS.byKey.Clip && propsInfo.coverImageUrl && (
             <ClipCoverThumbnail coverImageUrl={propsInfo.coverImageUrl} />
           )}
           {displayOptions.showExcerpt && excerpt && (

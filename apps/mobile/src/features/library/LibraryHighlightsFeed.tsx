@@ -1,4 +1,6 @@
 import {
+  COMMENT_COLORS as CORE_COMMENT_COLORS,
+  CORE_ENTITY_TYPES,
   formatRelativeTime,
   resolveDocumentDisplayTitle,
   type CommentColor,
@@ -155,11 +157,11 @@ function CommentFeedCard({
         accessibilityLabel={isDiscussion ? `${docTitle} — ${t("document.discussionsTitle")}` : docTitle}
         style={styles.card}
         onPress={() => {
-          if (item.targetType === "task") {
+          if (item.targetType === CORE_ENTITY_TYPES.byKey.Task) {
             router.push(buildMobileTaskRoutePath(item.targetId));
             return;
           }
-          if (item.targetType === "project") {
+          if (item.targetType === CORE_ENTITY_TYPES.byKey.Project) {
             router.push(buildMobileProjectRoutePath(item.targetId));
             return;
           }
@@ -195,12 +197,12 @@ const ALL_COLORS_KEY = "all" as const;
 type HighlightColorFilterKey = typeof ALL_COLORS_KEY | CommentColor;
 
 const COMMENT_COLORS: readonly CommentColor[] = [
-  "amber",
-  "emerald",
-  "sky",
-  "violet",
-  "rose",
-  "slate",
+  CORE_COMMENT_COLORS.byKey.Amber,
+  CORE_COMMENT_COLORS.byKey.Emerald,
+  CORE_COMMENT_COLORS.byKey.Sky,
+  CORE_COMMENT_COLORS.byKey.Violet,
+  CORE_COMMENT_COLORS.byKey.Rose,
+  CORE_COMMENT_COLORS.byKey.Slate,
 ];
 
 export function LibraryHighlightsFeed({

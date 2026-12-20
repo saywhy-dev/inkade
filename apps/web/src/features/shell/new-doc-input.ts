@@ -1,4 +1,4 @@
-import { stripLeadingDuplicateTitle, type CreateDocumentInput, type SpaceId } from "@inkade/core";
+import { DOCUMENT_KINDS, stripLeadingDuplicateTitle, type CreateDocumentInput, type SpaceId } from "@inkade/core";
 
 export function buildCreateDocumentInputFromDraft(params: {
   readonly spaceId: SpaceId;
@@ -11,7 +11,7 @@ export function buildCreateDocumentInputFromDraft(params: {
   const cleanTitle = params.title.trim();
   const cleanBody = stripLeadingDuplicateTitle(params.contentMarkdown, cleanTitle);
   const fullMarkdown =
-    params.kind === "article"
+    params.kind === DOCUMENT_KINDS.byKey.Article
       ? cleanTitle
         ? cleanBody.trim()
           ? `# ${cleanTitle}\n\n${cleanBody}`

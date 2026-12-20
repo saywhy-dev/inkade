@@ -2,15 +2,17 @@ import {
   asDocumentId,
   asProjectId,
   asTaskId,
+  CORE_ENTITY_TYPES,
   createEntityLinkInputSchema,
+  DOCUMENT_VISIBILITIES,
   InkadeError,
   listEntityLinksQuerySchema,
   updateEntityLinkInputSchema,
   type CreateEntityLinkInput,
   type EntityLinkRecord,
   type EntityLinkRelationKind,
-  type OpenEntityType,
   type LinkId,
+  type OpenEntityType,
   type ParsedListEntityLinksQuery,
   type ScopeAction,
   type Space,
@@ -82,12 +84,12 @@ export class EntityLinkService {
     if (cached) return cached;
 
     let result: EntityVisibilityCheck = { exists: false, readable: false };
-    if (entityType === "document") {
+    if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
       const doc = await this.deps.kernel.proseTree.getDocumentById(
         principal.workspaceId,
         asDocumentId(entityId),
       );
-      if (doc && doc.trashedAt === null && doc.visibility !== "system_hidden") {
+      if (doc && doc.trashedAt === null && doc.visibility !== DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
         result = {
           exists: true,
           readable: hasScopeAccess(
@@ -98,7 +100,7 @@ export class EntityLinkService {
           ),
         };
       }
-    } else if (entityType === "task") {
+    } else if (entityType === CORE_ENTITY_TYPES.byKey.Task) {
       const task = await this.deps.kernel.work.getTaskById(
         principal.workspaceId,
         asTaskId(entityId),
@@ -114,7 +116,7 @@ export class EntityLinkService {
           ),
         };
       }
-    } else if (entityType === "project") {
+    } else if (entityType === CORE_ENTITY_TYPES.byKey.Project) {
       const project = await this.deps.kernel.work.getProjectById(
         principal.workspaceId,
         asProjectId(entityId),

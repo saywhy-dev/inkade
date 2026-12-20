@@ -2,6 +2,7 @@ import {
   buildCompactDiffPreview,
   formatInkadeArtifactFence,
   InkadeError,
+  WAKE_SENDER_KINDS,
   type ArtifactCapabilities,
   type DocumentArtifactId,
   type DocumentId,
@@ -375,7 +376,7 @@ export async function submitArtifactCommentOp(
     ctx,
   );
   const wakeEvent =
-    result.wakeEvent?.senderKind === "collaborator"
+    result.wakeEvent?.senderKind === WAKE_SENDER_KINDS.byKey.Collaborator
       ? result.wakeEvent
       : deps.wakeService
         ? await deps.wakeService.enqueueWake(

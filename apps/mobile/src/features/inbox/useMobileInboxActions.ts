@@ -1,4 +1,5 @@
 import {
+  AGENT_APPROVAL_DECISIONS,
   resolveDocumentDisplayTitle,
   type AdeThreadBinding,
   type AuditBatchId,
@@ -288,14 +289,14 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         return;
       }
       const trimmedNote = note?.trim();
-      if (decision === "adjusted" && !trimmedNote) return;
+      if (decision === AGENT_APPROVAL_DECISIONS.byKey.Adjusted && !trimmedNote) return;
 
       let successKey:
         | "mobile.threads.approvalApplied"
         | "agentControl.resolvedAdjusted"
         | "mobile.threads.approvalRejected" = "mobile.threads.approvalApplied";
-      if (decision === "adjusted") successKey = "agentControl.resolvedAdjusted";
-      else if (decision === "denied") successKey = "mobile.threads.approvalRejected";
+      if (decision === AGENT_APPROVAL_DECISIONS.byKey.Adjusted) successKey = "agentControl.resolvedAdjusted";
+      else if (decision === AGENT_APPROVAL_DECISIONS.byKey.Denied) successKey = "mobile.threads.approvalRejected";
       const successMessage = t(successKey);
 
       const decided = await runUndoableInboxAction(
@@ -312,7 +313,7 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
             }),
           undo: () => undoApprovalMutation.mutateAsync(binding),
           successMessage,
-          successTone: decision === "denied" ? "warning" : "success",
+          successTone: decision === AGENT_APPROVAL_DECISIONS.byKey.Denied ? "warning" : "success",
           errorMessage: t("agentControl.approvalFailedToast"),
         },
         hapticsEnabled,

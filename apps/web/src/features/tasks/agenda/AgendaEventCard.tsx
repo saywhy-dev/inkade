@@ -1,5 +1,5 @@
 import type { EventDisplayInfo } from "@fullcalendar/react";
-import { isTaskCompleted, type TaskPriority } from "@inkade/core";
+import { isTaskCompleted, TASK_PRIORITIES, type TaskPriority } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Checkbox, cn, StatusDot } from "@inkade/ui";
 import { LockIcon, RepeatIcon } from "@inkade/ui/icons";
@@ -119,7 +119,7 @@ export function AgendaEventCard({
   const { t } = useInkadeTranslation();
   const layout = resolveAgendaEventCardLayout(model.durationMin, model.allDay);
   const priorityStyle =
-    model.priority !== null && model.priority !== "none" ? getTaskPriorityStyle(model.priority) : null;
+    model.priority !== null && model.priority !== TASK_PRIORITIES.byKey.None ? getTaskPriorityStyle(model.priority) : null;
   const time = formatCardTime(model);
   const meta =
     time && model.durationMin !== null

@@ -1,10 +1,11 @@
 import {
   asContextPackId,
+  AUDIT_PRINCIPAL_KINDS,
   clamp,
-  INKADE_VERSION,
   evaluateScopeAccess,
   formatContextPackEntityKey,
   INKADE_MCP_TOOL_NAMES,
+  INKADE_VERSION,
   InkadeError,
   intersectEntityTypePatterns,
   resolveAllowedSpaceIds,
@@ -297,7 +298,7 @@ export class ContextPackService {
           }
         : baseRendered;
 
-    if (principal.kind === "token" && this.audit) {
+    if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token && this.audit) {
       await this.audit
         .recordCapturedEvent(
           principal,
@@ -357,7 +358,7 @@ export class ContextPackService {
         tokenName: l.tokenName,
         createdAt: l.createdAt,
       }));
-    } else if (principal.kind === "token") {
+    } else if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {
       activeTokensCount = 1;
     }
 

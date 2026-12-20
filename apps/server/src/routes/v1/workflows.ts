@@ -6,6 +6,7 @@ import {
   deleteWorkflowStateInputSchema,
   listWorkflowStatesQuerySchema,
   updateWorkflowStateInputSchema,
+  WORKFLOW_SCOPE_TYPES,
   workflowStateIdParamSchema,
 } from "@inkade/core";
 import {
@@ -103,7 +104,7 @@ export function registerWorkflowRoutes(
         ...(query.scopeId !== undefined
           ? {
               scopeId:
-                query.scopeType === "space"
+                query.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space
                   ? asSpaceId(query.scopeId)
                   : asProjectId(query.scopeId),
             }

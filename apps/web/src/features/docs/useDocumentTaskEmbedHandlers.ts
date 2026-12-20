@@ -1,4 +1,4 @@
-import { asDocumentId, asTaskId, type DocumentId, type DocumentRecord, type TaskId, type TaskRecord } from "@inkade/core";
+import { asDocumentId, asTaskId, DOCUMENT_KINDS, WORKFLOW_STATE_CATEGORIES, type DocumentId, type DocumentRecord, type TaskId, type TaskRecord } from "@inkade/core";
 import type { TaskEmbedSummary } from "@inkade/editor/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -123,7 +123,7 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
       const wfState = stateById.get(task.statusId);
       return {
         ...task,
-        completed: task.completedAt !== null || wfState?.category === "completed",
+        completed: task.completedAt !== null || wfState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed,
         statusName: wfState?.name,
         statusCategory: wfState?.category,
         statusColor: wfState?.color,
@@ -155,10 +155,10 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
     async (title: string, context?: { readonly checked: boolean }) => {
       const targetDoc = state.documentId
         ? doc
-        : await state.draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+        : await state.draft.ensureMaterializedDoc({ kind: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article" });
       if (!targetDoc) throw new Error(t("document.createDocFailed"));
       const doneStateId = context?.checked
-        ? (statesQuery.data ?? []).find((s) => s.category === "completed")?.id
+        ? (statesQuery.data ?? []).find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed)?.id
         : undefined;
       const promoted = await localTasks.promoteChecklistWithLink.mutateAsync({
         sourceDocumentId: targetDoc.id,
@@ -182,7 +182,7 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
     async (input?: { readonly title?: string | undefined }) => {
       const targetDoc = state.documentId
         ? doc
-        : await state.draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+        : await state.draft.ensureMaterializedDoc({ kind: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article" });
       if (!targetDoc) throw new Error(t("document.createDocFailed"));
       const title = input?.title?.trim() || t("common.untitled");
       const promoted = await localTasks.promoteChecklistWithLink.mutateAsync({

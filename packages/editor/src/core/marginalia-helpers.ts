@@ -1,5 +1,9 @@
 import {
+  ADE_THREAD_STATUSES,
   asEntityCommentId,
+  COMMENT_ANCHOR_KINDS,
+  COMMENT_STATUSES,
+  CORE_ENTITY_TYPES,
   formatDocumentWikilinkTarget,
   matchHighlightAnchor,
   type AdeThreadBinding,
@@ -65,7 +69,7 @@ export function partitionMarginaliaComments(
   const entityDiscussions: EntityCommentRecord[] = [];
   for (const comment of comments) {
     if (comment.deletedAt !== null || comment.parentId !== null) continue;
-    if (comment.anchorKind === "text_quote" && comment.anchor?.quote?.trim()) {
+    if (comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && comment.anchor?.quote?.trim()) {
       anchoredComments.push(comment);
     } else {
       entityDiscussions.push(comment);
@@ -83,16 +87,16 @@ export function resolveCommentBinding(
       (b) =>
         b.id === comment.bindingId &&
         b.releasedAt === null &&
-        b.status !== "archived" &&
-        b.status !== "canceled" &&
-        b.status !== "expired",
+        b.status !== ADE_THREAD_STATUSES.byKey.Archived &&
+        b.status !== ADE_THREAD_STATUSES.byKey.Canceled &&
+        b.status !== ADE_THREAD_STATUSES.byKey.Expired,
     );
     if (direct) return direct;
   }
   return (
-    bindings.find((b) => b.releasedAt === null && b.status === "running") ??
-    bindings.find((b) => b.releasedAt === null && b.status === "waiting_input") ??
-    bindings.find((b) => b.releasedAt === null && b.status === "queued") ??
+    bindings.find((b) => b.releasedAt === null && b.status === ADE_THREAD_STATUSES.byKey.Running) ??
+    bindings.find((b) => b.releasedAt === null && b.status === ADE_THREAD_STATUSES.byKey.WaitingInput) ??
+    bindings.find((b) => b.releasedAt === null && b.status === ADE_THREAD_STATUSES.byKey.Queued) ??
     null
   );
 }
@@ -126,7 +130,7 @@ export function estimateMarginaliaCardHeight(
   options?: EstimateMarginaliaHeightOptions,
 ): number {
   const hasBoundThread = Boolean(options?.hasBoundThread ?? comment.bindingId);
-  if (comment.status === "resolved" && !options?.isExpanded) {
+  if (comment.status === COMMENT_STATUSES.byKey.Resolved && !options?.isExpanded) {
     return hasBoundThread ? 96 : 76;
   }
   if (!options) {
@@ -204,7 +208,7 @@ export function formatCommentsReviewMarkdown(input: {
       ? `> ${quote}`
       : `**${translate("editor.reviewChecklistWholeDocLabel")}**`;
     const statusSuffix =
-      comment.status === "resolved" ? ` ${translate("editor.reviewChecklistResolvedTag")}` : "";
+      comment.status === COMMENT_STATUSES.byKey.Resolved ? ` ${translate("editor.reviewChecklistResolvedTag")}` : "";
     const note = comment.bodyMarkdown.trim();
     lines.push(`- [ ] ${header}${statusSuffix}${note ? ` — ${note}` : ""}`);
     for (const reply of replies) {
@@ -245,7 +249,7 @@ function formatSourcedWikilinkReference(
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
-  if (comment.targetType !== "document") return flattenedTitle || untitled;
+  if (comment.targetType !== CORE_ENTITY_TYPES.byKey.Document) return flattenedTitle || untitled;
   const safeAlias = flattenedTitle.replace(/\]\]/g, "] ]");
   const safeSlug = comment.targetId.trim().replace(/[|\]]+/g, "-") || untitled;
   let baseLink: string;

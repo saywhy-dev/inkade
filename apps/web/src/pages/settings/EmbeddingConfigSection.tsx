@@ -66,7 +66,7 @@ function EmbeddingEndpointInputs({
             <FormControl>
               <Input
                 aria-label={t("settings.embBaseUrlLabel")}
-                disabled={!canReindex || embProvider === "local"}
+                disabled={!canReindex || embProvider === EMBEDDING_PROVIDER_PRESETS.byKey.Local}
                 placeholder={EMBEDDING_PROVIDER_DEFAULTS[embProvider].baseUrl || AI_PROVIDER_DEFAULTS.openai.baseUrl}
                 size="sm"
                 {...field}
@@ -85,7 +85,7 @@ function EmbeddingEndpointInputs({
             <FormControl>
               <Input
                 aria-label={t("settings.embModelLabel")}
-                disabled={!canReindex || embProvider === "local"}
+                disabled={!canReindex || embProvider === EMBEDDING_PROVIDER_PRESETS.byKey.Local}
                 placeholder={EMBEDDING_PROVIDER_DEFAULTS[embProvider].model}
                 size="sm"
                 {...field}
@@ -219,7 +219,7 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
     onTestEmbedding,
   } = props;
 
-  const isExternalProvider = embProvider !== "local";
+  const isExternalProvider = embProvider !== EMBEDDING_PROVIDER_PRESETS.byKey.Local;
   const embeddingProviderLabels: Readonly<Record<EmbeddingProviderPreset, string>> = {
     local: t("settings.embProviderLocal"),
     ollama: t("settings.embProviderOllama"),
@@ -266,7 +266,7 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
       <GridDisclosure duration="quick" open={isExternalProvider}>
         <div className="divide-y divide-border/70 border-t border-border/70">
           <SettingRow
-            description={embProvider === "ollama" ? t("settings.aiEndpointOllamaNote") : t("settings.aiEndpointDesc")}
+            description={embProvider === EMBEDDING_PROVIDER_PRESETS.byKey.Ollama ? t("settings.aiEndpointOllamaNote") : t("settings.aiEndpointDesc")}
             highlighted={highlightedSettingId === "embedding-endpoint"}
             layout="vertical"
             settingId="embedding-endpoint"

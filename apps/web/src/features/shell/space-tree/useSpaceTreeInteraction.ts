@@ -13,6 +13,7 @@ import type {
   DropTargetSpace,
   SpaceTreeRowCallbacks,
 } from "./space-tree-types.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface UseSpaceTreeInteractionOptions {
   readonly isReadOnly: boolean;
@@ -67,7 +68,7 @@ export function useSpaceTreeInteraction({
       }
       navigation.openNewDocument?.({
         spaceId: space.id,
-        kind: space.defaultKind === "outline" ? "outline" : "article",
+        kind: space.defaultKind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article",
       });
     },
     onOpenSpaceDialog: (options) => {

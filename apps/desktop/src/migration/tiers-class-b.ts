@@ -4,6 +4,7 @@ import {
   asOutlineNodeId,
   asPdfAnnotationId,
   asProjectId,
+  ASSET_KINDS,
   asSpaceId,
   asTaskId,
   type ArtifactSourceMeta,
@@ -104,7 +105,7 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
   if (assets.length === 0) return 0;
 
   const mapId = createIdMapper(ctx.state.idMap);
-  const pdfAssets = assets.filter((a) => a.assetKind === "pdf");
+  const pdfAssets = assets.filter((a) => a.assetKind === ASSET_KINDS.byKey.Pdf);
   const pdfApi = ctx.input.remoteClient.pdf;
   if (pdfAssets.length > 0 && !pdfApi) {
     throw new LocalToRemoteMigrationError(
@@ -119,7 +120,7 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
 
   for (const asset of assets) {
     const mutId = `mig_ast_${asset.id}`;
-    if (asset.assetKind === "audio") {
+    if (asset.assetKind === ASSET_KINDS.byKey.Audio) {
       recordMappedExistingEntity(ctx.state, "document_asset", mapId(asset.id));
       ctx.warnings.push(
         `Audio document_asset ${asset.id} relies on migrated attachment_meta ${mapId(asset.attachmentId)}.`,

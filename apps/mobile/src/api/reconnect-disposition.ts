@@ -1,4 +1,4 @@
-import { normalizeBaseUrl } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl } from "@inkade/core";
 import type { SessionIdentity, SessionLifecyclePhase, WhoAmIScopeResponse } from "@inkade/sdk";
 import type { MobileAuthMode, StoredConnectionCredentials } from "../storage/credentials.ts";
 import type { ConnectionState } from "../store/app-store.ts";
@@ -9,7 +9,7 @@ export type ReconnectDisposition =
   | "purge_and_connect";
 
 function resolvePrincipalAccountId(whoami: WhoAmIScopeResponse): string | null {
-  if (whoami.principalKind === "user") {
+  if (whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
     return whoami.userId ? `user:${whoami.userId}` : null;
   }
   return whoami.tokenId ? `token:${whoami.tokenId}` : null;

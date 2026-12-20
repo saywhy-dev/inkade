@@ -3,6 +3,7 @@ import { CopyButton, SettingsGroup, SettingsSectionHeader, cn, resolveUserFacing
 import type React from "react";
 import {
   MarkdownMirrorPanel,
+  MIRROR_SCHEDULER_SUPPORTS,
   useAppMirrorSchedulerRuntime,
   useAppMirrorSchedulerState,
 } from "../../features/desktop/index.ts";
@@ -18,7 +19,7 @@ export function SyncAndMirrorSettings(): React.ReactElement {
   const runtime = useAppMirrorSchedulerRuntime();
   const scheduler = useAppMirrorSchedulerState();
   const webExport = useWebMirrorExport();
-  const isDesktop = scheduler.support === "desktop";
+  const isDesktop = scheduler.support === MIRROR_SCHEDULER_SUPPORTS.byKey.Desktop;
   const rawMirrorError = isDesktop ? scheduler.lastError : webExport.errorMessage;
   const resolvedMirrorError = rawMirrorError ? resolveUserFacingError(rawMirrorError) : null;
 

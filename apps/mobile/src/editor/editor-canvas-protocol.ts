@@ -5,6 +5,7 @@ import type {
   MobileEditorCommand,
 } from "@inkade/core";
 import { MOBILE_NATIVE_I18N_KEYS } from "../components/native/i18n-keys.ts";
+import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
 
 export {
   buildInjectHostMessageScript,
@@ -205,7 +206,7 @@ export function resolveEditorToolbarSpec(
     pinnedRight: true,
   };
 
-  if (docKind === "outline") {
+  if (docKind === DOCUMENT_KINDS.byKey.Outline) {
     const scrollableItems = buildOutlineToolbarItems(selection, isTaskActive, formatMatrixOpen);
     return { mode: "outline", scrollableItems, dismissItem, items: [...scrollableItems, dismissItem] };
   }
@@ -283,8 +284,8 @@ export function resolveEditBottomDockState(input: {
 }): EditBottomDockState {
   const keyboardOpen = input.keyboardHeight > 0;
   const liftedOffset = keyboardOpen ? Math.max(0, input.keyboardHeight - input.insetBottom) : 0;
-  const nativeOwnsBottomOcclusion = input.mode === "read" && input.findOpen;
-  const showFormatMatrix = input.mode === "edit" && input.formatMatrixOpen && !keyboardOpen;
+  const nativeOwnsBottomOcclusion = input.mode === MOBILE_CANVAS_MODES.byKey.Read && input.findOpen;
+  const showFormatMatrix = input.mode === MOBILE_CANVAS_MODES.byKey.Edit && input.formatMatrixOpen && !keyboardOpen;
   const toolbarUseSticky = input.usesNativeSticky && (!input.formatMatrixOpen || keyboardOpen);
   const toolbarFallbackMarginBottom = !toolbarUseSticky && keyboardOpen ? liftedOffset : 0;
 

@@ -1,4 +1,4 @@
-import { sha256Hex } from "@inkade/core/clipper-lite";
+import { AUDIT_PRINCIPAL_KINDS, sha256Hex } from "@inkade/core/clipper-lite";
 import { loadCachedClipperIdentity } from "../shared/storage/identity.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import {
@@ -187,7 +187,7 @@ function normalizeAdeDraftEntries(raw: unknown): AdeDraftSnapshotEntry[] {
 function normalizeOwnerIdentity(raw: unknown): ClipperQuarantineOwnerIdentity | null {
   const record = asRecord<Partial<ClipperQuarantineOwnerIdentity>>(raw);
   if (!record || typeof record.workspaceId !== "string") return null;
-  if (record.principalKind !== "token" && record.principalKind !== "user") return null;
+  if (record.principalKind !== AUDIT_PRINCIPAL_KINDS.byKey.Token && record.principalKind !== AUDIT_PRINCIPAL_KINDS.byKey.User) return null;
   return {
     userId: typeof record.userId === "string" ? record.userId : null,
     workspaceId: record.workspaceId,

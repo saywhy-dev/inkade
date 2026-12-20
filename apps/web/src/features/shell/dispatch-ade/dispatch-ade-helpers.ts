@@ -1,6 +1,8 @@
 import { buildDispatchPrompt } from "@inkade/ade-kit";
 import {
   asDocumentId,
+  BRIDGE_SESSION_STATUSES,
+  CORE_ENTITY_TYPES,
   truncateText,
   type AdeKind,
   type AdeThreadBinding,
@@ -56,7 +58,7 @@ export function buildDispatchComposerDocuments(
     }));
   if (
     target &&
-    target.target.entityType === "document" &&
+    target.target.entityType === CORE_ENTITY_TYPES.byKey.Document &&
     !options.some((item) => item.id === target.target.entityId)
   ) {
     options.unshift({
@@ -73,7 +75,7 @@ export function buildDispatchInitialMentionedDocs(
   composerDocuments: readonly ComposerDocumentOption[],
   target: DispatchThreadTarget | null,
 ): ComposerDocumentOption[] {
-  if (!target || target.target.entityType !== "document") return [];
+  if (!target || target.target.entityType !== CORE_ENTITY_TYPES.byKey.Document) return [];
   const docId = asDocumentId(target.target.entityId);
   const matched = composerDocuments.find((doc) => doc.id === docId);
   return [
@@ -96,7 +98,7 @@ export function buildTargetDispatchPrompt(
     target: target.target,
     targetTitle: target.title,
     ...(target.spaceId ? { spaceId: target.spaceId } : {}),
-    ...(target.target.entityType === "document"
+    ...(target.target.entityType === CORE_ENTITY_TYPES.byKey.Document
       ? {
           document: {
             id: asDocumentId(target.target.entityId),
@@ -159,7 +161,7 @@ export function resolveDispatchTargetScopeKeys(target: DispatchThreadTarget | nu
     | "dialogs.dispatchDescDoc";
   readonly badgeKey: "dialogs.nodeBound" | "dialogs.selectionBound" | "dialogs.docBound";
 } {
-  if (target?.nodeId || target?.target.entityType === "outline_node") {
+  if (target?.nodeId || target?.target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     return { descriptionKey: "dialogs.dispatchDescNode", badgeKey: "dialogs.nodeBound" };
   }
   if (target?.selectionAnchor) {
@@ -175,7 +177,7 @@ function selectOnlineBridgeSession(
   sessions: readonly BridgeSessionRecord[],
   adeKind: AdeKind,
 ): BridgeSessionRecord | null {
-  const online = sessions.filter((session) => session.status === "online");
+  const online = sessions.filter((session) => session.status === BRIDGE_SESSION_STATUSES.byKey.Online);
   if (online.length === 0) return null;
   const normalized = adeKind.trim().toLowerCase();
   if (normalized && normalized !== "any") {
@@ -247,7 +249,7 @@ export async function executeDispatchAde(
     await deps.embedHost.requestSpawnThread({
       target: input.target.target,
       entityTitle: input.target.title,
-      ...(input.target.target.entityType === "document"
+      ...(input.target.target.entityType === CORE_ENTITY_TYPES.byKey.Document
         ? {
             documentId: input.target.target.entityId,
             documentTitle: input.target.title,

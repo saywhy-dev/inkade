@@ -1,7 +1,10 @@
 import {
   AI_PROVIDER_DEFAULTS,
+  AI_PROVIDER_PRESETS,
   EMBEDDING_PROVIDER_DEFAULTS,
+  EMBEDDING_PROVIDER_PRESETS,
   InkadeError,
+  SUPPORTED_LOCALES,
   type AiProviderPreset,
   type AiRewriteAction,
   type AiRewriteStreamEvent,
@@ -79,9 +82,9 @@ function buildRewritePrompts(input: AiRewriteStreamInput): {
     "Return ONLY the rewritten Markdown text without preambles, wrappers, or meta commentary.",
     ACTION_INSTRUCTIONS[input.action ?? "polish"],
   ];
-  if (input.targetLanguage === "zh-CN") {
+  if (input.targetLanguage === SUPPORTED_LOCALES.byKey.ZhCn) {
     systemLines.push("Output language: Simplified Chinese (zh-CN).");
-  } else if (input.targetLanguage === "en-US") {
+  } else if (input.targetLanguage === SUPPORTED_LOCALES.byKey.EnUs) {
     systemLines.push("Output language: English (en-US).");
   }
 
@@ -195,7 +198,7 @@ export class AiRewriteService {
           : existing.baseUrl;
 
     if (nextEnabled || input.baseUrl !== undefined || providerChanged) {
-      await this.validateBaseUrl(candidateBaseUrl, nextProvider === "ollama");
+      await this.validateBaseUrl(candidateBaseUrl, nextProvider === AI_PROVIDER_PRESETS.byKey.Ollama);
     }
 
     const nextEmbProvider = input.embeddingProvider ?? existing.embeddingProvider;
@@ -210,8 +213,8 @@ export class AiRewriteService {
           ? embDefaults.baseUrl
           : existing.embeddingBaseUrl;
 
-    if (nextEmbProvider !== "local" && candidateEmbBaseUrl.length > 0) {
-      await this.validateBaseUrl(candidateEmbBaseUrl, nextEmbProvider === "ollama");
+    if (nextEmbProvider !== EMBEDDING_PROVIDER_PRESETS.byKey.Local && candidateEmbBaseUrl.length > 0) {
+      await this.validateBaseUrl(candidateEmbBaseUrl, nextEmbProvider === EMBEDDING_PROVIDER_PRESETS.byKey.Ollama);
     }
   }
 
@@ -273,7 +276,7 @@ export class AiRewriteService {
         "AI rewrite gateway is disabled in workspace intelligence settings",
       );
     }
-    if (settings.provider !== "ollama" && !settings.apiKey.trim()) {
+    if (settings.provider !== AI_PROVIDER_PRESETS.byKey.Ollama && !settings.apiKey.trim()) {
       throw new InkadeError(
         "VALIDATION_ERROR",
         "AI gateway API key is not configured in workspace intelligence settings",
@@ -283,9 +286,9 @@ export class AiRewriteService {
       throw new InkadeError("VALIDATION_ERROR", "AI gateway model is not configured");
     }
 
-    const base = await this.validateBaseUrl(settings.baseUrl, settings.provider === "ollama");
+    const base = await this.validateBaseUrl(settings.baseUrl, settings.provider === AI_PROVIDER_PRESETS.byKey.Ollama);
     const endpointUrl =
-      settings.provider === "anthropic"
+      settings.provider === AI_PROVIDER_PRESETS.byKey.Anthropic
         ? base.endsWith("/messages")
           ? base
           : `${base}/messages`

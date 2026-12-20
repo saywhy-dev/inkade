@@ -8,6 +8,7 @@ import { registerMobileSessionPurgeListener } from "../storage/session-purge.ts"
 import { useAppStore, type MobileAppState } from "../store/app-store.ts";
 import { resolvePendingDeepLinkScopeKey } from "./pending-deep-link.ts";
 import type { MobileTabKey } from "./tab-fab-visibility.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
 interface ActivityScreen {
   readonly lineage: string;
@@ -25,7 +26,7 @@ function captureScope(state: MobileAppState): string | null {
   const { connection, activeWorkspaceId, sessionExpired, fetchStatus } = state;
   if (connection.status !== "connected" || sessionExpired || fetchStatus === "revoked") return null;
   const { whoami } = connection;
-  const principal = whoami.principalKind === "user" ? whoami.userId : whoami.tokenId;
+  const principal = whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User ? whoami.userId : whoami.tokenId;
   if (!principal?.trim() || !whoami.serverInstanceId?.trim() || !whoami.workspaceId.trim()) return null;
   if (activeWorkspaceId && activeWorkspaceId !== whoami.workspaceId) return null;
   return JSON.stringify([whoami.serverInstanceId, resolvePendingDeepLinkScopeKey(state)]);

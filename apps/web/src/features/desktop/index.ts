@@ -20,6 +20,7 @@ export {
 } from "./mirror-config.ts";
 export {
   disposeAppMirrorSchedulerRuntime,
+  MIRROR_SCHEDULER_SUPPORTS,
   useAppMirrorSchedulerRuntime,
   useAppMirrorSchedulerState,
   type MirrorSchedulerRuntime,

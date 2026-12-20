@@ -39,6 +39,7 @@ import {
   TrashIcon,
 } from "@inkade/ui/icons";
 import type { EntityActionSpec } from "./entity-actions.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 type ContextMenuTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
@@ -499,7 +500,7 @@ export function buildGraphNodeContextMenuEntries(
   if (handlers.onOpenPrimary) {
     entries.push({ kind: "item", id: "open-primary", label: t("graph.previewOpenPrimary"), icon: <ExternalLinkIcon className="size-3.5" />, onSelect: handlers.onOpenPrimary });
   }
-  if (handlers.node.entityType === "document" && handlers.onOpenSplit) {
+  if (handlers.node.entityType === CORE_ENTITY_TYPES.byKey.Document && handlers.onOpenSplit) {
     entries.push({ kind: "item", id: "open-split", label: t("graph.previewOpenSplit"), icon: <Columns2Icon className="size-3.5" />, onSelect: handlers.onOpenSplit });
   }
   if (handlers.onCopyLink) {

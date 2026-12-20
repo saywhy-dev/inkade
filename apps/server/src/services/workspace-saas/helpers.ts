@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import {
   assertWorkspaceRole,
+  AUDIT_PRINCIPAL_KINDS,
   InkadeError,
+  TOKEN_PERMISSIONS,
   type TokenPermission,
   type WorkspaceId,
   type WorkspaceInvitation,
@@ -75,8 +77,8 @@ export function resolveValidatedWorkspaceSlug(
 }
 
 export function resolveTokenDisplayRole(permission: TokenPermission): WorkspaceRole {
-  if (permission === "admin") return "admin";
-  if (permission === "read") return "viewer";
+  if (permission === TOKEN_PERMISSIONS.byKey.Admin) return "admin";
+  if (permission === TOKEN_PERMISSIONS.byKey.Read) return "viewer";
   return "editor";
 }
 
@@ -105,7 +107,7 @@ export function requireUserPrincipal(
   principal: Principal,
   action: string,
 ): Extract<Principal, { readonly kind: "user" }> {
-  if (principal.kind !== "user") {
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User) {
     throw new InkadeError("FORBIDDEN", `Authenticated user session required for "${action}"`);
   }
   return principal;

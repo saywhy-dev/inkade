@@ -5,6 +5,7 @@ import type React from "react";
 import type { DocumentReadingStats } from "../../shell/daily-studio.ts";
 import { getDocumentKindLabel } from "../../shell/document-kind-ui-registry.ts";
 import { formatInspectorTimestamp } from "./helpers.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface InspectorDocumentInfoSectionProps {
   readonly doc: DocumentRecord;
@@ -44,7 +45,7 @@ export function InspectorDocumentInfoSection({
           {formatInspectorTimestamp(doc.createdAt)}
         </span>
       </div>
-      {doc.kind !== "outline" && (
+      {doc.kind !== DOCUMENT_KINDS.byKey.Outline && (
         <>
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground">{t("inspector.infoWords")}</span>

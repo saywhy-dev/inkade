@@ -1,6 +1,9 @@
 import {
   asDocumentId,
+  COMMENT_STATUSES,
+  HIGHLIGHT_COLORS,
   isSafeExternalUrl,
+  MOBILE_SELECTION_INTENTS,
   todayLocalDateString,
   type CommentColor,
   type DocumentId,
@@ -108,7 +111,7 @@ function buildSelectionTaskTitle(quote: string): string {
 
 /** The canvas persists highlight semantics, while entity comments use the shared comment palette. */
 function toCommentColor(color: HighlightColor): CommentColor {
-  return color === "blue" ? "sky" : color;
+  return color === HIGHLIGHT_COLORS.byKey.Blue ? "sky" : color;
 }
 
 function useDocumentMetaAndTrashActions({
@@ -226,7 +229,7 @@ function useDocumentSelectionAndCommentActions(
       const cleanQuote = payload.quote.trim();
       if (!cleanQuote) return;
 
-      if (payload.intent === "highlight") {
+      if (payload.intent === MOBILE_SELECTION_INTENTS.byKey.Highlight) {
         const targetDocId = asDocumentId(payload.documentId);
         commentMutations.create.mutate(
           {
@@ -258,7 +261,7 @@ function useDocumentSelectionAndCommentActions(
       }
 
       void triggerSelectionHaptic(hapticsEnabled);
-      onOpenAiAde?.(payload.intent === "ask_agent" ? "ask" : "rewrite", {
+      onOpenAiAde?.(payload.intent === MOBILE_SELECTION_INTENTS.byKey.AskAgent ? "ask" : "rewrite", {
         documentId: payload.documentId,
         quote: cleanQuote,
         ...(payload.prefixContext ? { prefixContext: payload.prefixContext } : {}),
@@ -271,14 +274,14 @@ function useDocumentSelectionAndCommentActions(
   const handleToggleResolveComment = useCallback(
     (comment: EntityCommentRecord): void => {
       if (!document) return;
-      const nextStatus = comment.status === "resolved" ? "open" : "resolved";
+      const nextStatus = comment.status === COMMENT_STATUSES.byKey.Resolved ? "open" : "resolved";
       commentMutations.update.mutate(
         { commentId: comment.id, patch: { status: nextStatus }, baseVersion: comment.version },
         {
           onSuccess: () =>
             showToast({
               message:
-                nextStatus === "resolved"
+                nextStatus === COMMENT_STATUSES.byKey.Resolved
                   ? t("document.threadResolved")
                   : t("document.threadReopened"),
               tone: "success",

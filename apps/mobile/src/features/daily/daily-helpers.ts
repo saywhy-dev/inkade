@@ -1,5 +1,6 @@
 import {
   buildOutlineChildrenMap,
+  DOCUMENT_KINDS,
   type DocumentId,
   type DocumentSummary,
   type OutlineNode,
@@ -185,7 +186,7 @@ export function findPreviousDailyOutlineDoc(
 ): DailyRolloverSourceDoc | null {
   let best: DailyRolloverSourceDoc | null = null;
   for (const doc of docs) {
-    if (doc.trashedAt !== null || doc.kind !== "outline" || !doc.dailyDate) continue;
+    if (doc.trashedAt !== null || doc.kind !== DOCUMENT_KINDS.byKey.Outline || !doc.dailyDate) continue;
     if (doc.dailyDate >= targetIsoDate) continue;
     if (!best || doc.dailyDate > best.dailyDate) {
       best = { id: doc.id, dailyDate: doc.dailyDate };

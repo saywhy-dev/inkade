@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { InkadeError } from "@inkade/core";
-import type { InkadeDbKernel } from "@inkade/db";
+import { IDEMPOTENCY_KEY_STATUSES, type InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../types.ts";
 
 /**
@@ -201,7 +201,7 @@ export class IdempotencyService {
       await new Promise((resolve) => setTimeout(resolve, delay));
       const current = await this.kernel.syncAudit.find(scope);
       if (current === null) return null;
-      if (current.status === "completed") {
+      if (current.status === IDEMPOTENCY_KEY_STATUSES.byKey.Completed) {
         const replayed = await this.replayCompleted(current, request);
         if (replayed) return replayed;
         throw new InkadeError(
@@ -245,7 +245,7 @@ export class IdempotencyService {
     await this.kernel.syncAudit.purgeExpired(nowIso).catch(() => 0);
 
     const existing = await this.kernel.syncAudit.find(base);
-    if (existing?.status === "completed") {
+    if (existing?.status === IDEMPOTENCY_KEY_STATUSES.byKey.Completed) {
       const replayed = await this.replayCompleted(existing, request);
       if (replayed) return replayed;
       throw new InkadeError(
@@ -258,7 +258,7 @@ export class IdempotencyService {
     let claimInput = makeClaimInput();
     let claim = await this.kernel.syncAudit.claim(claimInput);
     if (!claim.claimed) {
-      if (claim.record.status === "completed") {
+      if (claim.record.status === IDEMPOTENCY_KEY_STATUSES.byKey.Completed) {
         const replayed = await this.replayCompleted(claim.record, request);
         if (replayed) return replayed;
         throw new InkadeError(
@@ -274,7 +274,7 @@ export class IdempotencyService {
       claimInput = makeClaimInput();
       claim = await this.kernel.syncAudit.claim(claimInput);
       if (!claim.claimed) {
-        if (claim.record.status === "completed") {
+        if (claim.record.status === IDEMPOTENCY_KEY_STATUSES.byKey.Completed) {
           const replayed = await this.replayCompleted(claim.record, request);
           if (replayed) return replayed;
         }

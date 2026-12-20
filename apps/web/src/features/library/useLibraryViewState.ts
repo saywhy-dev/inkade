@@ -1,5 +1,6 @@
 import {
   isDocumentSavedView,
+  LIBRARY_VIEW_MODES,
   type LibrarySortField,
   type LibraryViewMode,
   type SavedViewDisplayMode,
@@ -300,7 +301,7 @@ export function useLibraryViewState({
   );
 
   const currentDisplayMode: SavedViewDisplayMode =
-    viewMode === "table" || viewMode === "board" ? viewMode : "grid";
+    viewMode === LIBRARY_VIEW_MODES.byKey.Table || viewMode === LIBRARY_VIEW_MODES.byKey.Board ? viewMode : "grid";
   const persistableSortBy: LibrarySortField | undefined = sortBy === "space" ? undefined : sortBy;
 
   return {

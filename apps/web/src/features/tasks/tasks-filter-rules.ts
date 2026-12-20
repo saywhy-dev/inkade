@@ -3,6 +3,7 @@ import {
   asSpaceId,
   asWorkflowStateId,
   extractInlineTags,
+  FILTER_RULE_OPERATORS,
   isTaskCompleted,
   normalizeFilterRules,
   type CanonicalFilterRule,
@@ -73,7 +74,7 @@ function deriveStatusFilter(rules: readonly FilterRuleInput[]): TaskStatusFilter
       entry.values.length > 0,
   );
   if (!rule) return "open";
-  if (rule.operator === "is_not") {
+  if (rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot) {
     const excludesCompleted = rule.values.includes("completed");
     const excludesOpen = rule.values.includes("open");
     const excludesAll = rule.values.includes("all");
@@ -107,7 +108,7 @@ export function normalizeCanonicalTaskRules(
     (rule) =>
       !(
         rule.dimId === TASK_RULE_STATUS &&
-        rule.operator === "is" &&
+        rule.operator === FILTER_RULE_OPERATORS.byKey.Is &&
         rule.values.length === 1 &&
         rule.values[0] === "open"
       ),

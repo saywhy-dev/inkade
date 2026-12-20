@@ -5,6 +5,7 @@ import {
   isSystemInternalDocument,
   matchesEntityTypePattern,
   resolveAllowedSpaceIds,
+  TOKEN_PERMISSIONS,
   type BatchTriageDocumentsInput,
   type BatchTriageDocumentsResponse,
   type DocumentId,
@@ -47,7 +48,7 @@ function validateTargetSpaceForBatchTriage(
       failedSpaceId: targetSpaceId,
     });
   }
-  if (principal.scope.permission !== "write" && principal.scope.permission !== "admin") {
+  if (principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Write && principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin) {
     throw new InkadeError(
       "FORBIDDEN",
       `token permission "${principal.scope.permission}" cannot perform "write"`,
@@ -167,7 +168,7 @@ export async function prepareBatchTriageDocumentsOp(
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
 
   // Enforce token-level write permission and document entityType before resource lookup (403).
-  if (principal.scope.permission !== "write" && principal.scope.permission !== "admin") {
+  if (principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Write && principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin) {
     throw new InkadeError("FORBIDDEN", "Token lacks write permission to batch triage documents");
   }
   if (

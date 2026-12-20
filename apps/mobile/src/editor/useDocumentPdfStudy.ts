@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
+import { MOBILE_PDF_STUDY_VIEWS } from "@inkade/core";
 
 const MIN_PDF_ZOOM = 0.75;
 const MAX_PDF_ZOOM = 2.0;
@@ -136,7 +137,7 @@ export function useDocumentPdfStudy({
     (page: number): void => {
       const next = Math.max(1, Math.min(pageCount, Math.round(page)));
       setCurrentPage(next);
-      if (activeView === "pdf") {
+      if (activeView === MOBILE_PDF_STUDY_VIEWS.byKey.Pdf) {
         canvasRef.current?.setPdfStudyView("pdf", next);
       }
     },

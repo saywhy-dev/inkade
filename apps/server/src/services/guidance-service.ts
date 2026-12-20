@@ -6,6 +6,7 @@ import {
   GUIDANCE_MAX_TOKENS_PER_LAYER,
   resolveHierarchicalGuidance,
   validateGuidanceAttestation,
+  WORKFLOW_SCOPE_TYPES,
   type ContentTrustTier,
   type DocumentId,
   type GuidanceLayerCandidate,
@@ -288,7 +289,7 @@ export class GuidanceService {
       const target = targets[i];
       if (!target) continue;
       const doc = docs[i] ?? null;
-      const scopeType = target.layerKind === "project" ? "project" : "space";
+      const scopeType = target.layerKind === WORKFLOW_SCOPE_TYPES.byKey.Project ? "project" : "space";
       if (!doc) {
         summaries.push({
           scopeType,

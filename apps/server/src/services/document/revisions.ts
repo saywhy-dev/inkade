@@ -1,7 +1,8 @@
 import {
   buildCompactDiffPreview,
-  computeRevisionDiff,
   computeBoundCursorScopeHash,
+  computeRevisionDiff,
+  DOCUMENT_KINDS,
   InkadeError,
   renderOutlineNodesToMarkdown,
   type DocumentId,
@@ -64,7 +65,7 @@ export async function prepareRestoreRevisionOp(
 ): Promise<PreparedRestoreRevision | undefined> {
   if (!deps.largeDocWorker) return undefined;
   const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
-  if (!current || current.trashedAt !== null || current.kind === "outline") return undefined;
+  if (!current || current.trashedAt !== null || current.kind === DOCUMENT_KINDS.byKey.Outline) return undefined;
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
   if (
     !hasScopeAccess(
@@ -190,7 +191,7 @@ export async function getRevisionDiffOp(
   let liveMarkdown: string | undefined;
   const resolveLiveMarkdown = async (): Promise<string> => {
     if (liveMarkdown !== undefined) return liveMarkdown;
-    if (doc.kind === "outline") {
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
       const nodes = await deps.kernel.proseTree.listOutlineNodes(documentId);
       liveMarkdown = renderOutlineNodesToMarkdown(nodes.filter((node) => node.deletedAt === null));
       return liveMarkdown;
@@ -280,16 +281,16 @@ export async function restoreRevisionOp(
     isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal),
   });
   const revDetail =
-    current.kind === "outline" ? await deps.kernel.proseTree.getRevisionById(rev.id) : null;
+    current.kind === DOCUMENT_KINDS.byKey.Outline ? await deps.kernel.proseTree.getRevisionById(rev.id) : null;
   const tagSegments =
-    current.kind === "outline" && revDetail?.outlineSnapshot
+    current.kind === DOCUMENT_KINDS.byKey.Outline && revDetail?.outlineSnapshot
       ? revDetail.outlineSnapshot.flatMap((node) => [
           node.contentMarkdown,
           node.noteMarkdown ?? undefined,
         ])
       : rev.contentMarkdown;
   const parsedRestored =
-    current.kind !== "outline" &&
+    current.kind !== DOCUMENT_KINDS.byKey.Outline &&
     prepared &&
     prepared.revisionId === rev.id &&
     prepared.markdown === rev.contentMarkdown
@@ -309,7 +310,7 @@ export async function restoreRevisionOp(
 
   const beforeRev = await deps.kernel.proseTree.getLatestRevision(documentId);
   const preparedArticleRefs =
-    current.kind === "outline"
+    current.kind === DOCUMENT_KINDS.byKey.Outline
       ? null
       : await prepareInlineBlobRefs(
           deps.kernel,
@@ -320,7 +321,7 @@ export async function restoreRevisionOp(
           [current.contentMarkdown],
         );
   let updated: DocumentRecord;
-  if (current.kind === "outline") {
+  if (current.kind === DOCUMENT_KINDS.byKey.Outline) {
     if (!deps.restoreOutlineRevisionSnapshot) {
       throw new InkadeError("INTERNAL_ERROR", "Outline revision restore handler is not configured");
     }
@@ -389,7 +390,7 @@ export async function restoreRevisionOp(
     );
   }
 
-  if (current.kind !== "outline") {
+  if (current.kind !== DOCUMENT_KINDS.byKey.Outline) {
     publishDocumentChangeAfterCommit(
       deps,
       principal,

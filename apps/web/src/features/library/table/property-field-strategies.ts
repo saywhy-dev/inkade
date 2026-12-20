@@ -1,5 +1,6 @@
 import {
   formatPropertyScalar,
+  PROPERTY_NUMBER_FORMATS,
   type PropertyFieldDefinition,
   type PropertyFieldType,
 } from "@inkade/core";
@@ -25,7 +26,7 @@ function formatMultiSelectCsv(raw: unknown, field: PropertyFieldDefinition): str
 
 function formatNumberDisplay(raw: unknown, field: PropertyFieldDefinition): string {
   if (typeof raw !== "number") return formatPropertyScalar(raw);
-  if (field.numberFormat === "percent") return `${raw}%`;
+  if (field.numberFormat === PROPERTY_NUMBER_FORMATS.byKey.Percent) return `${raw}%`;
   return field.numberUnit ? `${raw} ${field.numberUnit}` : String(raw);
 }
 

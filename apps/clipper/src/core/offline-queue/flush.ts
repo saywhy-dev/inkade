@@ -5,6 +5,7 @@ import {
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import type { DocumentId, SyncPushMutationResult } from "@inkade/core";
 import { type InkadeClient } from "@inkade/sdk";
@@ -36,7 +37,7 @@ async function uploadEntryAttachments(
     (aliasedDocId !== undefined ? asDocumentId(aliasedDocId) : entry.docId);
 
   if (
-    primaryResult?.status === "redirected" &&
+    primaryResult?.status === SYNC_MUTATION_STATUSES.byKey.Redirected &&
     primaryResult.canonicalEntityId &&
     entry.docId !== resolvedDocId
   ) {

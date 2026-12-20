@@ -1,4 +1,4 @@
-import { asSpaceId, slugifyTitle, type PublicSite, type PublicSiteSourceType, type Space } from "@inkade/core";
+import { asSpaceId, PUBLIC_SITE_SOURCE_TYPES, slugifyTitle, type PublicSite, type PublicSiteSourceType, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Checkbox,
@@ -66,10 +66,10 @@ export function createInitialGardenFormState(params: {
   const sourceType = presetSource?.sourceType ?? "space";
   const sourceId =
     presetSource?.sourceId ??
-    (sourceType === "space" ? activeSpaces[0]?.id ?? "" : savedViews[0]?.id ?? "");
+    (sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space ? activeSpaces[0]?.id ?? "" : savedViews[0]?.id ?? "");
   const defaultTitle =
     presetSource?.suggestedTitle ??
-    (sourceType === "space"
+    (sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space
       ? activeSpaces.find((s) => s.id === sourceId)?.name
       : savedViews.find((v) => v.id === sourceId)?.name) ??
     "";
@@ -168,10 +168,10 @@ export function DigitalGardenFormFields({
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-foreground">{t("garden.fieldSourceType")}</span>
         <SegmentedControl size="sm">
-          <SegmentedControlItem onClick={() => onSwitchSourceType("space")} pressed={formState.sourceType === "space"}>
+          <SegmentedControlItem onClick={() => onSwitchSourceType("space")} pressed={formState.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space}>
             {t("garden.sourceSpace")}
           </SegmentedControlItem>
-          <SegmentedControlItem onClick={() => onSwitchSourceType("saved_view")} pressed={formState.sourceType === "saved_view"}>
+          <SegmentedControlItem onClick={() => onSwitchSourceType("saved_view")} pressed={formState.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.SavedView}>
             {t("garden.sourceSavedView")}
           </SegmentedControlItem>
         </SegmentedControl>
@@ -179,7 +179,7 @@ export function DigitalGardenFormFields({
 
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-foreground">{t("garden.fieldSourceTarget")}</span>
-        {formState.sourceType === "space" ? (
+        {formState.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space ? (
           <SpacePicker
             onChange={(nextSpaceId) => {
               const chosen = spaces.find((space) => space.id === nextSpaceId);

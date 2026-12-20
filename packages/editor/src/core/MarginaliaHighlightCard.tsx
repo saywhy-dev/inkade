@@ -46,6 +46,7 @@ import {
   EntityCommentReplyThread,
   MarginaliaReplyComposer,
 } from "./MarginaliaReplyComposer.tsx";
+import { COMMENT_ANCHOR_KINDS, COMMENT_STATUSES } from "@inkade/core";
 
 export interface MarginaliaCommentCardItem {
   readonly comment: EntityCommentRecord;
@@ -136,7 +137,7 @@ function CommentCardHeader({
   const { t } = useInkadeTranslation();
   const colorSpec = getCommentColorSpec(comment.color);
   const quote = comment.anchor?.quote ?? "";
-  const quoteLabel = comment.anchorKind === "entity" && !quote ? t("document.discussionsTitle") : quote;
+  const quoteLabel = comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.Entity && !quote ? t("document.discussionsTitle") : quote;
 
   const floatingActionsVisible = Boolean(state.isHovered);
   const hasActions =
@@ -156,7 +157,7 @@ function CommentCardHeader({
         {state.selectable && !state.readOnly && !isResolved && (
           <Checkbox aria-label={t("reader.selectHighlightForBatchAria")} checked={Boolean(state.isSelected)} data-testid={`marginalia-select-${comment.id}`} onCheckedChange={() => actions.onToggleSelected?.(comment.id)} />
         )}
-        <button aria-expanded={isBodyExpanded} className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => { actions.onSelectComment?.(comment.id); actions.onToggleExpand?.(); }} title={comment.anchorKind === "entity" ? quoteLabel : t("reader.jumpToHighlight")} type="button">
+        <button aria-expanded={isBodyExpanded} className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => { actions.onSelectComment?.(comment.id); actions.onToggleExpand?.(); }} title={comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.Entity ? quoteLabel : t("reader.jumpToHighlight")} type="button">
           <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", colorSpec.dotClass)} />
           <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground">{quoteLabel}</span>
         </button>
@@ -339,7 +340,7 @@ export function MarginaliaHighlightCard({
 }: MarginaliaHighlightCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { comment, replies, bindings, onlineBridgeSessions, deliveryReceipt, linkedTasks = [] } = item;
-  const isResolved = comment.status === "resolved";
+  const isResolved = comment.status === COMMENT_STATUSES.byKey.Resolved;
   const boundThread = resolveCommentBinding(comment, bindings);
   const receiptSummary = formatThreadReceiptInfo({ comment, replies, receipt: deliveryReceipt, bindings });
   const cardKey = `comment:${comment.id}`;

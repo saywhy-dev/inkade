@@ -9,6 +9,7 @@ import {
   sanitizeInlinePromptField,
   wrapUntrustedDataBlock,
 } from "./trust.ts";
+import { CORE_ENTITY_TYPES, WAKE_SENDER_KINDS } from "@inkade/core";
 
 function formatUnownedWakeTransferHeader(
   reason: WakeReason,
@@ -66,11 +67,11 @@ export function formatWakePromptText(input: FormatWakePromptTextInput): string {
   const body = sanitizedMessage.length > 0 ? sanitizedMessage : safeSummary;
 
   const senderLine =
-    input.senderKind === "owner"
+    input.senderKind === WAKE_SENDER_KINDS.byKey.Owner
       ? `From: ${safeSender} (owner)`
       : `From: ${safeSender} (${input.senderKind}, not owner)`;
 
-  const targetPrefix = input.target.entityType === "document" ? "Document" : `Target[${input.target.entityType}]`;
+  const targetPrefix = input.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? "Document" : `Target[${input.target.entityType}]`;
   const lines: string[] = [];
   if (input.unownedClaimed) {
     lines.push(formatUnownedWakeTransferHeader(input.reason, input.createdAt, input.now));

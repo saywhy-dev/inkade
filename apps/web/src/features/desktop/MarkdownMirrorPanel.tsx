@@ -1,5 +1,9 @@
 import type { MarkdownMirrorConfigState, MarkdownMirrorIntervalMinutes } from "./mirror-config.ts";
-import type { MirrorSchedulerSupport, MirrorSchedulerSummary } from "./mirror-scheduler-runtime.ts";
+import {
+  MIRROR_SCHEDULER_SUPPORTS,
+  type MirrorSchedulerSupport,
+  type MirrorSchedulerSummary,
+} from "./mirror-scheduler-runtime.ts";
 import type { WebMirrorExportMode } from "../../pages/settings/backup/desktop-mirror-adapter.ts";
 import { pickDesktopDirectory, supportsNativeDirectoryPicker } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -214,7 +218,7 @@ function MirrorWebExportActions(props: {
  */
 export function MarkdownMirrorPanel(props: MarkdownMirrorPanelProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const isDesktop = props.support === "desktop";
+  const isDesktop = props.support === MIRROR_SCHEDULER_SUPPORTS.byKey.Desktop;
   const bare = props.bare === true;
 
   const body = isDesktop ? (

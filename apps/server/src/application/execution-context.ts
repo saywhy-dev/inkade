@@ -10,6 +10,7 @@ import type {
   SpaceId,
 } from "@inkade/core";
 import type { PostCommitQueue } from "./post-commit.ts";
+import { AUDIT_TRANSPORTS } from "@inkade/core";
 
 export interface BridgeRequestContext {
   readonly host?: AdeKind | undefined;
@@ -33,8 +34,8 @@ export type CommandTransport =
 
 /** Maps a legacy `AuditTransport` back onto its best-matching command ingress. */
 export function toCommandTransport(transport: AuditTransport): CommandTransport {
-  if (transport === "rest") return "rest";
-  if (transport === "mcp") return "mcp";
+  if (transport === AUDIT_TRANSPORTS.byKey.Rest) return "rest";
+  if (transport === AUDIT_TRANSPORTS.byKey.Mcp) return "mcp";
   return "system";
 }
 

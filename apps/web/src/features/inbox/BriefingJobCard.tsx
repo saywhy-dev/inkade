@@ -8,6 +8,7 @@ import { formatTimestamp } from "../shell/dates.ts";
 import { BriefingRunHistory, BriefingStatusBadge } from "./BriefingRunHistory.tsx";
 import { formatLocalizedBriefingError } from "./briefings-i18n.ts";
 import { formatCronHumanReadable } from "./cron-format.ts";
+import { BRIEFING_EXECUTION_PATHS, BRIEFING_RUN_STATUSES, BRIEFING_TARGET_MODES } from "@inkade/core";
 
 export interface BriefingJobCardProps {
   readonly job: AgentBriefingJobRecord;
@@ -50,7 +51,7 @@ export function BriefingJobCard({
   const scheduleLabel = formatCronHumanReadable(job.cronExpr, t, locale);
   const nextRunFormatted = job.nextRunAt ? formatTimestamp(job.nextRunAt, { variant: "short" }) : null;
   const lastRunFormatted = job.lastRunAt ? formatTimestamp(job.lastRunAt, { variant: "short" }) : null;
-  const failedRun = runs.find((run) => run.status === "failed" && run.dismissedAt === null);
+  const failedRun = runs.find((run) => run.status === BRIEFING_RUN_STATUSES.byKey.Failed && run.dismissedAt === null);
 
   return (
     <Card
@@ -63,12 +64,12 @@ export function BriefingJobCard({
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-medium text-foreground">{job.name}</span>
             <Badge size="sm" variant="secondary">
-              {job.executionPath === "external_ade"
+              {job.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde
                 ? t("briefings.pathExternalAde")
                 : t("briefings.pathBuiltinRag")}
             </Badge>
             <Badge size="sm" variant="outline">
-              {job.target.mode === "daily_section"
+              {job.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection
                 ? t("briefings.modeDailySection")
                 : t("briefings.modeSpaceArticle")}
             </Badge>

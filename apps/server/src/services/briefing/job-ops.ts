@@ -1,7 +1,10 @@
 import {
+  BRIEFING_EXECUTION_PATHS,
   BRIEFING_PRESET_TEMPLATES,
+  BRIEFING_TARGET_MODES,
   createBriefingJobInputSchema,
   InkadeError,
+  SCOPE_ACTIONS,
   updateBriefingJobInputSchema,
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
@@ -186,7 +189,7 @@ export async function authorizeBriefingJobRuntimeTargetOp(
       if (!hasScopeAccess(principal.scope, "read", scopeTarget, allSpaces)) {
         throw new InkadeError("NOT_FOUND", `Briefing job "${job.id}" not found`);
       }
-      if (action !== "read") {
+      if (action !== SCOPE_ACTIONS.byKey.Read) {
         assertScope(principal.scope, action, scopeTarget, allSpaces);
       }
       const targetSpaceId = resolveTargetSpaceId(job, allSpaces, targetLoaded.spaceId);
@@ -209,7 +212,7 @@ export async function authorizeBriefingJobRuntimeTargetOp(
     action,
     targetSpaceId,
     allSpaces,
-    job.targetEntityType ?? (action === "read" ? "space" : "document"),
+    job.targetEntityType ?? (action === SCOPE_ACTIONS.byKey.Read ? "space" : "document"),
     job.target.tags,
   );
   return targetSpaceId;
@@ -256,7 +259,7 @@ export async function createBriefingJobOp(
   validateScheduleConfig(input.cronExpr, input.timezone);
 
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
-  const requiredPerm = input.target.mode === "daily_section" ? "append" : "write";
+  const requiredPerm = input.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection ? "append" : "write";
   const entitySpaceId = await authorizeOptionalJobTargetEntity(
     deps.kernel,
     principal,
@@ -273,7 +276,7 @@ export async function createBriefingJobOp(
   );
   assertSourcesWithinScope(principal.scope, input.sources, allSpaces);
 
-  if (input.executionPath === "external_ade" && input.bindingId) {
+  if (input.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde && input.bindingId) {
     const binding = await deps.kernel.object.getThreadBindingById(principal.workspaceId, input.bindingId);
     if (!binding) {
       throw new InkadeError("VALIDATION_ERROR", `Thread binding "${input.bindingId}" not found`);
@@ -318,12 +321,12 @@ export async function updateBriefingJobOp(
     deps,
     principal,
     existing,
-    existing.target.mode === "daily_section" ? "append" : "write",
+    existing.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection ? "append" : "write",
     allSpaces,
   );
 
   const nextTarget = input.target ?? existing.target;
-  const nextPerm = nextTarget.mode === "daily_section" ? "append" : "write";
+  const nextPerm = nextTarget.mode === BRIEFING_TARGET_MODES.byKey.DailySection ? "append" : "write";
   const nextTargetEntityType =
     input.targetEntityType !== undefined ? input.targetEntityType : existing.targetEntityType;
   const nextTargetEntityId =

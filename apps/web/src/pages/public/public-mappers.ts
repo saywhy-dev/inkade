@@ -1,6 +1,7 @@
 import {
   asSpaceId,
   asWorkspaceId,
+  DOCUMENT_KINDS,
   formatPropertyScalar,
   type DocumentId,
   type DocumentKind,
@@ -75,8 +76,8 @@ export function toPublicShareDocumentRecord(doc: SharedPublicDocumentShape): Doc
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
-  if (doc.kind === "outline") return { ...base, kind: "outline" };
-  if (doc.kind === "clip") return { ...base, kind: "clip" };
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) return { ...base, kind: "outline" };
+  if (doc.kind === DOCUMENT_KINDS.byKey.Clip) return { ...base, kind: "clip" };
   return { ...base, kind: "article" };
 }
 
@@ -138,8 +139,8 @@ function toPublicSiteDocBase(doc: PublicSiteDocSummary) {
 
 export function toPublicSiteDocumentSummary(doc: PublicSiteDocSummary): DocumentSummary {
   const base = toPublicSiteDocBase(doc);
-  if (doc.kind === "outline") return { ...base, kind: "outline" };
-  if (doc.kind === "clip") return { ...base, kind: "clip" };
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) return { ...base, kind: "outline" };
+  if (doc.kind === DOCUMENT_KINDS.byKey.Clip) return { ...base, kind: "clip" };
   return { ...base, kind: "article" };
 }
 
@@ -149,8 +150,8 @@ export function toPublicSiteDocumentRecord(doc: PublicSiteDocDetail): DocumentRe
     contentMarkdown: doc.contentMarkdown,
     contentText: doc.excerpt,
   };
-  if (doc.kind === "outline") return { ...base, kind: "outline" };
-  if (doc.kind === "clip") return { ...base, kind: "clip" };
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) return { ...base, kind: "outline" };
+  if (doc.kind === DOCUMENT_KINDS.byKey.Clip) return { ...base, kind: "clip" };
   return { ...base, kind: "article" };
 }
 

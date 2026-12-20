@@ -13,6 +13,7 @@ import { memo, useSyncExternalStore } from "react";
 import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
 import { OrphanedHighlightBadge } from "../sync/index.ts";
 import type { ActiveHeadingStore } from "./active-heading-store.ts";
+import { COMMENT_STATUSES, ENTITY_LINK_REANCHOR_STATUSES } from "@inkade/core";
 
 export const DocumentOutlineSidebarPanel = memo(function DocumentOutlineSidebarPanel({
   store,
@@ -92,12 +93,12 @@ export const DocumentOutlineSidebarPanel = memo(function DocumentOutlineSidebarP
           <div className="flex flex-col gap-1">
             {comments.slice(0, 12).map((comment) => {
               const quote = comment.anchor?.quote?.trim() || comment.bodyMarkdown.trim();
-              const isOrphaned = comment.anchor?.anchorStatus === "orphaned";
+              const isOrphaned = comment.anchor?.anchorStatus === ENTITY_LINK_REANCHOR_STATUSES.byKey.Orphaned;
               return (
                 <button
                   className={cn(
                     "flex w-full cursor-pointer flex-col gap-0.5 rounded-md border border-transparent px-2 py-1.5 text-left transition-colors hover:border-border/70 hover:bg-sidebar-accent/70",
-                    comment.status === "resolved" && "opacity-70",
+                    comment.status === COMMENT_STATUSES.byKey.Resolved && "opacity-70",
                   )}
                   key={comment.id}
                   onClick={() => onScrollToComment(comment.id)}
@@ -111,10 +112,10 @@ export const DocumentOutlineSidebarPanel = memo(function DocumentOutlineSidebarP
                       <InkadeInlineMarkdown interactive={false} text={comment.bodyMarkdown} />
                     </span>
                   ) : null}
-                  {(comment.status === "resolved" || isOrphaned) && (
+                  {(comment.status === COMMENT_STATUSES.byKey.Resolved || isOrphaned) && (
                     <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                       {isOrphaned && <OrphanedHighlightBadge />}
-                      {comment.status === "resolved" && (
+                      {comment.status === COMMENT_STATUSES.byKey.Resolved && (
                         <span>{t("reader.commentResolvedBadge")}</span>
                       )}
                     </span>

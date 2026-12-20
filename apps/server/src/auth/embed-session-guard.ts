@@ -3,6 +3,8 @@ import {
   asProjectId,
   asSpaceId,
   asTaskId,
+  AUDIT_PRINCIPAL_KINDS,
+  CORE_ENTITY_TYPES,
   documentIdSchema,
   entityRefSchema,
   InkadeError,
@@ -39,7 +41,7 @@ export async function assertEmbedPrincipalActive(
   embedPrincipal: Principal,
   kernel: WorkspaceAuthKernel,
 ): Promise<Principal> {
-  if (embedPrincipal.kind !== "token") {
+  if (embedPrincipal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.Token) {
     if (embedPrincipal.userId === DEFAULT_LOCAL_OWNER_ID) {
       return embedPrincipal;
     }
@@ -113,14 +115,14 @@ export async function resolveAuthorizedEmbedSessionId(params: {
     throw new InkadeError("FORBIDDEN", "Embed session belongs to another workspace");
   }
   if (
-    principal.kind === "token" &&
-    (bound.principal.kind !== "token" || bound.principal.tokenId !== principal.tokenId)
+    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token &&
+    (bound.principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.Token || bound.principal.tokenId !== principal.tokenId)
   ) {
     throw new InkadeError("FORBIDDEN", "Embed session belongs to another token");
   }
   if (
-    principal.kind === "user" &&
-    (bound.principal.kind !== "user" || bound.principal.userId !== principal.userId)
+    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User &&
+    (bound.principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User || bound.principal.userId !== principal.userId)
   ) {
     throw new InkadeError("FORBIDDEN", "Embed session belongs to another user");
   }
@@ -213,12 +215,12 @@ function extractRawEmbedFields(message: HostToInkadeMessage | InkadeToHostMessag
   }
 
   return {
-    rawDocId: rawDocId ?? (explicitTarget?.entityType === "document" ? explicitTarget.entityId : null),
-    rawSpaceId: rawSpaceId ?? (explicitTarget?.entityType === "space" ? explicitTarget.entityId : null),
+    rawDocId: rawDocId ?? (explicitTarget?.entityType === CORE_ENTITY_TYPES.byKey.Document ? explicitTarget.entityId : null),
+    rawSpaceId: rawSpaceId ?? (explicitTarget?.entityType === CORE_ENTITY_TYPES.byKey.Space ? explicitTarget.entityId : null),
     rawPath,
     explicitTarget,
-    rawTaskId: explicitTarget?.entityType === "task" ? explicitTarget.entityId : null,
-    rawProjectId: explicitTarget?.entityType === "project" ? explicitTarget.entityId : null,
+    rawTaskId: explicitTarget?.entityType === CORE_ENTITY_TYPES.byKey.Task ? explicitTarget.entityId : null,
+    rawProjectId: explicitTarget?.entityType === CORE_ENTITY_TYPES.byKey.Project ? explicitTarget.entityId : null,
   };
 }
 
@@ -313,7 +315,7 @@ export async function authorizeEmbedMessageTarget(
 
   let entitySpaceId: SpaceId | null = doc?.spaceId ?? authorizedSpace?.id ?? null;
   const target = extracted.target;
-  if (target && target.entityType === "task") {
+  if (target && target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     const parsedTask = taskIdSchema.safeParse(target.entityId);
     if (!parsedTask.success) {
       throw new InkadeError("VALIDATION_ERROR", `Invalid embed target taskId "${target.entityId}"`);
@@ -326,7 +328,7 @@ export async function authorizeEmbedMessageTarget(
       throw new InkadeError("FORBIDDEN", "Embed target spaceId does not match task space");
     }
     entitySpaceId = task.spaceId;
-  } else if (target && target.entityType === "project") {
+  } else if (target && target.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     const parsedProj = projectIdSchema.safeParse(target.entityId);
     if (!parsedProj.success) {
       throw new InkadeError(

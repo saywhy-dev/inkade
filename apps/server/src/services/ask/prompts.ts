@@ -1,6 +1,8 @@
 import {
+  ASK_SYNTHESIS_DEPTHS,
   cleanDisplaySnippet,
   containsCjk,
+  SUPPORTED_LOCALES,
   type AskCitation,
   type AskSynthesisDepth,
 } from "@inkade/core";
@@ -22,14 +24,14 @@ export function buildAskSystemPrompt(
     strictGrounded
       ? "STRICT CLOSED-BOOK MODE: Do NOT introduce outside knowledge, speculation, or unverified background facts. Every substantive claim MUST be supported by at least one inline citation [n]. If any part of the question is not supported by the selected sources, explicitly state that it is not mentioned in the selected sources."
       : "If the provided excerpts do not contain enough evidence, say clearly what is missing without fabricating facts.",
-    depth === "detailed"
+    depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed
       ? "DEPTH = DETAILED: Provide a thorough, well-structured synthesis that covers each relevant source systematically, preserving exact figures, dates, caveats, agreements, and contradictions rather than giving a brief surface-level summary."
       : "DEPTH = CONCISE: Keep the answer crisp, scannable, and focused on the highest-signal conclusions.",
     "Respond in clean, readable Markdown.",
   ];
-  if (targetLanguage === "zh-CN") {
+  if (targetLanguage === SUPPORTED_LOCALES.byKey.ZhCn) {
     lines.push("Write your answer in Simplified Chinese (zh-CN).");
-  } else if (targetLanguage === "en-US") {
+  } else if (targetLanguage === SUPPORTED_LOCALES.byKey.EnUs) {
     lines.push("Write your answer in English (en-US).");
   }
   return lines.join("\n");
@@ -42,8 +44,8 @@ export function buildOfflineEvidenceAnswer(
   strictGrounded = false,
 ): string {
   const isZh =
-    targetLanguage === "zh-CN" ||
-    (targetLanguage !== "en-US" && containsCjk(question));
+    targetLanguage === SUPPORTED_LOCALES.byKey.ZhCn ||
+    (targetLanguage !== SUPPORTED_LOCALES.byKey.EnUs && containsCjk(question));
 
   if (citations.length === 0) {
     if (strictGrounded) {

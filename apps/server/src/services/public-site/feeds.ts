@@ -1,5 +1,6 @@
 import { Feed } from "feed";
 import {
+  DOCUMENT_KINDS,
   InkadeError,
   parseMarkdownWithFrontmatter,
   resolveDocumentDisplayTitle,
@@ -168,7 +169,7 @@ async function buildFeedXmlFromContextOp(
     const docUrl = `${siteUrl}/${encodeURIComponent(doc.slug)}`;
     const { bodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
     const rawMdSource =
-      doc.kind === "outline"
+      doc.kind === DOCUMENT_KINDS.byKey.Outline
         ? buildOutlineDocumentMarkdown("", await kernel.proseTree.listOutlineNodes(doc.id))
         : bodyMarkdown;
     const mdSource = await degradeArtifactBlocksInMarkdown(

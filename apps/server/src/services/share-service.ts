@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  DOCUMENT_KINDS,
   evaluateScopeAccess,
   InkadeError,
   isSystemInternalDocument,
@@ -238,7 +239,7 @@ export class ShareService {
       `${basePath}/api/v1/public/shares/${encodeURIComponent(token)}/attachments/${encodeURIComponent(attachmentId)}`;
 
     const nodes =
-      doc.kind === "outline"
+      doc.kind === DOCUMENT_KINDS.byKey.Outline
         ? (await this.kernel.proseTree.listOutlineNodes(doc.id)).map((n) => ({
             id: n.id,
             parentNodeId: n.parentNodeId,

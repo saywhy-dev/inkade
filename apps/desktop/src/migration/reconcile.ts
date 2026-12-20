@@ -1,4 +1,8 @@
 import {
+  ASSET_KINDS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
+  ENTITY_SYNC_CLASSES,
   ENTITY_TYPE_MANIFEST_HASH,
   getEntitySyncMetadata,
   isCustomEntityType,
@@ -25,10 +29,10 @@ import {
 const EMPTY_ID_SET: ReadonlySet<string> = new Set<string>();
 
 const STRICT_CLASS_B_TYPES: ReadonlySet<SyncEntityType> = new Set([
-  "attachment_meta",
-  "document_asset",
-  "document_artifact",
-  "task_reminder",
+  CORE_ENTITY_TYPES.byKey.AttachmentMeta,
+  CORE_ENTITY_TYPES.byKey.DocumentAsset,
+  CORE_ENTITY_TYPES.byKey.DocumentArtifact,
+  CORE_ENTITY_TYPES.byKey.TaskReminder,
 ]);
 
 const CLASS_A_SET: ReadonlySet<string> = new Set<string>(SYNC_CLASS_A_ENTITY_TYPES.values);
@@ -69,9 +73,9 @@ const SOURCE_ACTIVE_COUNTER: Readonly<Record<SyncEntityType, (bundle: PulledWork
 function countSourceActive(bundle: PulledWorkspaceBundle, entityType: OpenEntityType): number {
   if (isCustomEntityType(entityType)) {
     const items = bundle.customObjectsByType.get(entityType) ?? [];
-    return items.filter((obj) => obj.deletedAt === null && obj.visibility === "user").length;
+    return items.filter((obj) => obj.deletedAt === null && obj.visibility === DOCUMENT_VISIBILITIES.byKey.User).length;
   }
-  if (entityType === "entity_property_index") return 0;
+  if (entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return 0;
   return SOURCE_ACTIVE_COUNTER[entityType](bundle);
 }
 
@@ -112,7 +116,7 @@ function getPushedCount(
   if (isCustomEntityType(entityType)) {
     return ctx.state.pushedCountByType.get(entityType) ?? 0;
   }
-  if (entityType === "entity_property_index") return 0;
+  if (entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return 0;
   return PUSHED_COUNT_GETTER[entityType](breakdown);
 }
 
@@ -122,20 +126,20 @@ const MAPPED_EXISTING_GETTER: Readonly<Partial<Record<SyncEntityType, (ctx: Migr
   workflow_state: (ctx) => ctx.remapPlan.skipWorkflowStateIds.size,
   document: (ctx) => ctx.remapPlan.skipCreateDocumentIds.size,
   document_asset: (ctx) =>
-    ctx.localBundle.documentAssets.filter((a) => a.assetKind === "audio").length,
+    ctx.localBundle.documentAssets.filter((a) => a.assetKind === ASSET_KINDS.byKey.Audio).length,
 };
 
 function getMappedExistingCount(ctx: MigrationContext, entityType: OpenEntityType): number {
   if (isCustomEntityType(entityType)) {
     return ctx.state.mappedExistingIdsByType.get(entityType)?.size ?? 0;
   }
-  if (entityType === "entity_property_index") return 0;
+  if (entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return 0;
   return MAPPED_EXISTING_GETTER[entityType]?.(ctx) ?? 0;
 }
 
 function isStrictlyTrackedType(entityType: OpenEntityType): boolean {
   if (isCustomEntityType(entityType)) return true;
-  if (entityType === "entity_property_index") return false;
+  if (entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return false;
   return CLASS_A_SET.has(entityType) || STRICT_CLASS_B_TYPES.has(entityType);
 }
 
@@ -153,7 +157,7 @@ function buildEntryForType(
       createSnapshotCheckpoint(ctx.state),
     );
   }
-  const syncClass = meta.syncClass === "A" ? "A" : "B";
+  const syncClass = meta.syncClass === ENTITY_SYNC_CLASSES.byKey.A ? "A" : "B";
   const sourcePulled = (ctx.localBundle.idsByType.get(entityType) ?? EMPTY_ID_SET).size;
   const sourceActive = countSourceActive(ctx.localBundle, entityType);
 
@@ -179,8 +183,8 @@ function buildEntryForType(
   const remoteAfterIds = remoteAfterBundle.idsByType.get(entityType) ?? EMPTY_ID_SET;
 
   const skipPullCheck =
-    (entityType === "workspace" && ctx.remoteBundle.workspace === null) ||
-    (entityType === "document_asset" && mappedToExisting === sourceActive);
+    (entityType === CORE_ENTITY_TYPES.byKey.Workspace && ctx.remoteBundle.workspace === null) ||
+    (entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset && mappedToExisting === sourceActive);
 
   const missingIds: string[] = [];
   const unexpectedIds: string[] = [];
@@ -191,7 +195,7 @@ function buildEntryForType(
         missingIds.push(id);
       }
     }
-    if (entityType === "entity_link") {
+    if (entityType === CORE_ENTITY_TYPES.byKey.EntityLink) {
       for (const id of remoteAfterIds) {
         if (!expectedIds.has(id) && !preExistingRemoteIds.has(id)) {
           unexpectedIds.push(id);

@@ -1,5 +1,6 @@
 import {
   isTaskCompleted,
+  TASK_PRIORITIES,
   type AdeThreadBinding,
   type TaskRecord,
 } from "@inkade/core";
@@ -55,7 +56,7 @@ function DailyFocusTaskMetaRow({
   const effectiveDuration = task.durationMin;
   const hasDifferentDate = task.scheduledDate !== null && task.scheduledDate !== activeDate;
   const hasAnyMeta =
-    priority !== "none" ||
+    priority !== TASK_PRIORITIES.byKey.None ||
     hasDifferentDate ||
     effectiveSlot !== null ||
     effectiveDuration !== null ||
@@ -66,7 +67,7 @@ function DailyFocusTaskMetaRow({
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-      {priority !== "none" && (
+      {priority !== TASK_PRIORITIES.byKey.None && (
         <Badge className={priorityStyle.pillClass} size="sm" variant="secondary">
           <StatusDot className={priorityStyle.dotClass} size="xs" />
           <span>{t(getTaskPriorityLabelKey(priority, true))}</span>

@@ -10,6 +10,7 @@ import { readBindingQuote } from "../../core/ade-status.ts";
 import { readCommentMarkId, type MarginaliaAnchorPosition } from "../../core/MarginaliaOverlay.tsx";
 import { scrollElementWithinScrollParent, unwrapInkadeMarks } from "./reader-dom-helpers.ts";
 import { syncReaderDomHighlights } from "./reader-utils.ts";
+import { COMMENT_ANCHOR_KINDS, CORE_ENTITY_TYPES } from "@inkade/core";
 
 interface HighlightSyncSnapshot {
   readonly container: HTMLElement | null;
@@ -33,8 +34,8 @@ function buildHighlightSpec(
     if (
       comment.deletedAt !== null ||
       comment.parentId !== null ||
-      comment.targetType !== "document" ||
-      comment.anchorKind !== "text_quote"
+      comment.targetType !== CORE_ENTITY_TYPES.byKey.Document ||
+      comment.anchorKind !== COMMENT_ANCHOR_KINDS.byKey.TextQuote
     ) {
       continue;
     }

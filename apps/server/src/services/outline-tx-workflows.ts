@@ -1,4 +1,5 @@
 import {
+  ACTOR_TYPES,
   InkadeError,
   type ActorType,
   type DocumentRecord,
@@ -251,7 +252,7 @@ export async function batchMutateOutlineWithTransitionsInTx(
             noteMarkdown: op.noteMarkdown,
             checked: op.checked,
             collapsed: op.collapsed,
-            authorType: op.authorType ?? (actorType === "agent" ? "agent" : "human"),
+            authorType: op.authorType ?? (actorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human"),
             authorId: op.authorId ?? actorId,
             sourceBindingId: op.sourceBindingId,
             mirrorOfNodeId: resolveNodeRef(op.mirrorOfNodeId),

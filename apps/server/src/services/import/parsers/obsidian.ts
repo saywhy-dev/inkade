@@ -9,6 +9,7 @@ import {
   parseMarkdownWithFrontmatter,
   pdfAnnotationArraySchema,
   pdfExtractedPageArraySchema,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   propertyFieldDefinitionSchema,
   SYSTEM_FRONTMATTER_KEYS,
   type ImportManifestDiagnostic,
@@ -377,7 +378,7 @@ function readInkadeDocumentSchemas(
         typeof record.spaceSlugPath === "string" && record.spaceSlugPath.trim()
           ? record.spaceSlugPath.trim()
           : undefined;
-      if (scopeType === "space" && !spaceSlugPath) {
+      if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && !spaceSlugPath) {
         recordImportDiagnostic(diagnostics, warnings, {
           manifestPath: INKADE_DOCUMENT_SCHEMAS_PATH,
           severity: "error",

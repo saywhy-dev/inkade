@@ -1,5 +1,7 @@
 import {
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
+  DOCUMENT_VISIBILITIES,
   getEntitySyncMetadata,
   isSystemSpaceId,
   type DocumentRecord,
@@ -106,23 +108,23 @@ function allocateRemainingRegistryEntities(
   allocator: CollisionIdAllocator,
 ): void {
   const remainingTypes: readonly OpenEntityType[] = [
-    "project_milestone",
-    "outline_node",
-    "task",
-    "entity_tag",
-    "entity_comment",
-    "entity_link",
-    "object_blob",
-    "document_template",
-    "saved_view",
-    "attachment_meta",
-    "document_asset",
-    "document_artifact",
-    "task_reminder",
-    "context_pack",
-    "focus_session",
-    "thread_binding",
-    "calendar_event",
+    CORE_ENTITY_TYPES.byKey.ProjectMilestone,
+    CORE_ENTITY_TYPES.byKey.OutlineNode,
+    CORE_ENTITY_TYPES.byKey.Task,
+    CORE_ENTITY_TYPES.byKey.EntityTag,
+    CORE_ENTITY_TYPES.byKey.EntityComment,
+    CORE_ENTITY_TYPES.byKey.EntityLink,
+    CORE_ENTITY_TYPES.byKey.ObjectBlob,
+    CORE_ENTITY_TYPES.byKey.DocumentTemplate,
+    CORE_ENTITY_TYPES.byKey.SavedView,
+    CORE_ENTITY_TYPES.byKey.AttachmentMeta,
+    CORE_ENTITY_TYPES.byKey.DocumentAsset,
+    CORE_ENTITY_TYPES.byKey.DocumentArtifact,
+    CORE_ENTITY_TYPES.byKey.TaskReminder,
+    CORE_ENTITY_TYPES.byKey.ContextPack,
+    CORE_ENTITY_TYPES.byKey.FocusSession,
+    CORE_ENTITY_TYPES.byKey.ThreadBinding,
+    CORE_ENTITY_TYPES.byKey.CalendarEvent,
   ];
   for (const entityType of remainingTypes) {
     const meta = getEntitySyncMetadata(entityType);
@@ -134,7 +136,7 @@ function allocateRemainingRegistryEntities(
     }
   }
   for (const obj of localBundle.customObjects) {
-    if (obj.deletedAt !== null || obj.visibility !== "user") continue;
+    if (obj.deletedAt !== null || obj.visibility !== DOCUMENT_VISIBILITIES.byKey.User) continue;
     allocator.allocate(obj.id, obj.typeId);
   }
 }

@@ -1,13 +1,17 @@
 import {
+  ADE_THREAD_STATUSES,
+  AGENT_PENDING_REQUEST_KINDS,
+  AUDIT_PRINCIPAL_KINDS,
   createId,
   DEFAULT_HOST_KIND,
+  HUMAN_DECISION_URGENCIES,
   ID_PREFIXES,
   InkadeError,
   type AdeThreadBinding,
   type AgentPendingApproval,
   type EntityRef,
-  type OpenEntityType,
   type HumanDecisionUrgency,
+  type OpenEntityType,
   type OutlineNodeId,
   type ThreadBindingId,
 } from "@inkade/core";
@@ -55,14 +59,14 @@ export async function requestHumanDecisionOp(
   }
   const { loaded } = await authorizeTargetEntity(deps.kernel, principal, resolvedTarget, "append", { allSpaces });
   const currentBindings = await deps.kernel.object.listThreadBindings(principal.workspaceId);
-  const unresolvedCount = currentBindings.filter((b) => b.status === "waiting_input" && b.pendingApproval && !b.pendingApproval.decision).length;
+  const unresolvedCount = currentBindings.filter((b) => b.status === ADE_THREAD_STATUSES.byKey.WaitingInput && b.pendingApproval && !b.pendingApproval.decision).length;
   if (!existing) {
     existing = currentBindings.find(
       (b) =>
         b.target.entityType === resolvedTarget.entityType &&
         b.target.entityId === resolvedTarget.entityId &&
-        b.status === "waiting_input" &&
-        b.pendingApproval?.requestKind === "blocking_question" &&
+        b.status === ADE_THREAD_STATUSES.byKey.WaitingInput &&
+        b.pendingApproval?.requestKind === AGENT_PENDING_REQUEST_KINDS.byKey.BlockingQuestion &&
         !b.pendingApproval.decision,
     ) ?? null;
     if (!existing && unresolvedCount >= 20) {
@@ -75,7 +79,7 @@ export async function requestHumanDecisionOp(
   const pendingApproval: AgentPendingApproval = {
     id: questionId,
     action: input.question,
-    risk: urgency === "high" ? "high" : "medium",
+    risk: urgency === HUMAN_DECISION_URGENCIES.byKey.High ? "high" : "medium",
     requestKind: "blocking_question",
     question: input.question,
     ...(input.context ? { context: input.context } : {}),
@@ -104,7 +108,7 @@ export async function requestHumanDecisionOp(
           unreadResult: true,
           pendingApproval,
         },
-        { createdByTokenId: principal.kind === "token" ? principal.tokenId : null },
+        { createdByTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null },
       );
   await auditBindingMutationOp(deps.auditService, principal, loaded, binding.id, {
     action: "request_human_decision",

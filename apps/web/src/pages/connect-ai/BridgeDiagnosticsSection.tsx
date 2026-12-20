@@ -1,7 +1,9 @@
 import {
-  type ConnectHostKind,
+  AUDIT_DECISIONS,
+  BRIDGE_SESSION_STATUSES,
   connectHostToHarnessName,
   normalizeBaseUrl,
+  type ConnectHostKind,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { isInkadeApiError } from "@inkade/sdk";
@@ -86,9 +88,9 @@ function BridgeTelemetryRows({
                   <Badge
                     size="sm"
                     variant={
-                      call.decision === "allowed"
+                      call.decision === AUDIT_DECISIONS.byKey.Allowed
                         ? "success"
-                        : call.decision === "denied"
+                        : call.decision === AUDIT_DECISIONS.byKey.Denied
                           ? "destructive"
                           : "warning"
                     }
@@ -148,7 +150,7 @@ export function BridgeDiagnosticsSection({
 
   const bridgeSessions = useMemo(() => bridgeSessionsQuery.data ?? [], [bridgeSessionsQuery.data]);
   const onlineBridgeCount = useMemo(
-    () => bridgeSessions.filter((s) => s.status === "online").length,
+    () => bridgeSessions.filter((s) => s.status === BRIDGE_SESSION_STATUSES.byKey.Online).length,
     [bridgeSessions],
   );
 

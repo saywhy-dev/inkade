@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   asProjectId,
+  CORE_ENTITY_TYPES,
   formatInkadeDeepLink,
   type DocumentKind,
   type EntityType,
@@ -124,15 +125,15 @@ function openGraphPrimaryNode(
 ): void {
   const target = resolveGraphPrimaryNodeTarget(node);
   if (!target) return;
-  if (target.kind === "project") {
+  if (target.kind === CORE_ENTITY_TYPES.byKey.Project) {
     navigation.openProject(asProjectId(target.projectId));
     return;
   }
-  if (target.kind === "task") {
+  if (target.kind === CORE_ENTITY_TYPES.byKey.Task) {
     navigation.openTasks({ taskId: target.taskId });
     return;
   }
-  if (target.kind === "document") {
+  if (target.kind === CORE_ENTITY_TYPES.byKey.Document) {
     navigation.openSidePeek(target.documentId);
     return;
   }
@@ -156,7 +157,7 @@ function useGraphLinkActions(nodeById: ReadonlyMap<string, WorkspaceGraphNode>) 
   });
 
   const handleLinkSemantic = (source: WorkspaceGraphNode, target: WorkspaceGraphNode): void => {
-    if (source.entityType === "document" && target.entityType === "document") {
+    if (source.entityType === CORE_ENTITY_TYPES.byKey.Document && target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       linkTargetMutation.mutate({
         documentId: asDocumentId(source.id),
         targetDocumentId: asDocumentId(target.id),
@@ -406,7 +407,7 @@ export function GraphPage({
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const selectedNode = interaction.selectedNodeId ? (nodeById.get(interaction.selectedNodeId) ?? null) : null;
   const selectedDocQuery = useInkadeDocument(
-    selectedNode?.entityType === "document" ? asDocumentId(selectedNode.id) : undefined,
+    selectedNode?.entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(selectedNode.id) : undefined,
   );
   const { handleLinkSemantic, linkPending } = useGraphLinkActions(nodeById);
 
@@ -453,11 +454,11 @@ export function GraphPage({
             ? () => openGraphPrimaryNode(node, navigation)
             : undefined,
           onOpenSplit:
-            isLgUp && node.entityType === "document"
+            isLgUp && node.entityType === CORE_ENTITY_TYPES.byKey.Document
               ? () => requestOpenSplitDoc(asDocumentId(node.id))
               : undefined,
           onCopyLink:
-            node.entityType === "document"
+            node.entityType === CORE_ENTITY_TYPES.byKey.Document
               ? () => {
                   const link = formatInkadeDeepLink({
                     kind: "document",
@@ -542,8 +543,8 @@ export function GraphPage({
           <GraphNodeDrawer
             buildNodeMenuItems={buildNodeMenuItems}
             directNeighbors={directNeighbors}
-            excerpt={selectedNode.entityType === "document" ? selectedDocQuery.data?.excerpt : null}
-            excerptPending={selectedNode.entityType === "document" ? selectedDocQuery.isPending : false}
+            excerpt={selectedNode.entityType === CORE_ENTITY_TYPES.byKey.Document ? selectedDocQuery.data?.excerpt : null}
+            excerptPending={selectedNode.entityType === CORE_ENTITY_TYPES.byKey.Document ? selectedDocQuery.isPending : false}
             kindLabels={kindLabels}
             linkPending={linkPending}
             onClose={handleCloseDrawer}

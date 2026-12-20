@@ -1,8 +1,9 @@
 import {
   formatScheduledStartMin,
   isTaskCompleted,
-  type TaskRecord,
+  TASK_PRIORITIES,
   type TaskPriority,
+  type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useStartFocusSessionMutation } from "@inkade/sdk/react";
@@ -140,7 +141,7 @@ export function AgendaTaskQuickEditor({
         <SegmentedControl className="grid w-full grid-cols-5" size="sm">
           {PRIORITY_CHOICES.map((priority) => {
             const choice = priority ?? "none";
-            const priorityStyle = choice !== "none" ? getTaskPriorityStyle(choice) : null;
+            const priorityStyle = choice !== TASK_PRIORITIES.byKey.None ? getTaskPriorityStyle(choice) : null;
             return (
               <SegmentedControlItem
                 className="min-w-0 justify-center gap-1 px-1 text-[11px]"

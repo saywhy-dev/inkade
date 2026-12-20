@@ -36,6 +36,7 @@ import { TemplateBodyFields } from "./TemplateBodyFields.tsx";
 import { TemplateTriggersField } from "./TemplateTriggersField.tsx";
 import { BUILTIN_TEMPLATE_IDS } from "./template-blueprints.ts";
 import { getBehaviorLabel, type TemplateEditorFormValues } from "./template-utils.ts";
+import { CLIPPER_TEMPLATE_BEHAVIORS } from "@inkade/core";
 
 export interface TemplateEditorFormProps {
   readonly templateId: string;
@@ -226,9 +227,9 @@ export function TemplateEditorForm({
                     <Select
                       onValueChange={(value) => {
                         if (
-                          value === "create" ||
-                          value === "append-existing" ||
-                          value === "daily-only"
+                          value === CLIPPER_TEMPLATE_BEHAVIORS.byKey.Create ||
+                          value === CLIPPER_TEMPLATE_BEHAVIORS.byKey.AppendExisting ||
+                          value === CLIPPER_TEMPLATE_BEHAVIORS.byKey.DailyOnly
                         ) {
                           field.onChange(value);
                         }

@@ -6,10 +6,11 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
   markdownToPlainText,
-  outlineBaselineFromNode,
   OUTLINE_BATCH_MAX_OPS,
   OUTLINE_CONCURRENT_FIELDS,
+  outlineBaselineFromNode,
   SYNC_JSON_BODY_MAX_BYTES,
+  SYNC_OP_NAMES,
   type DocumentId,
   type OutlineBatchOp,
   type OutlineNode,
@@ -440,7 +441,7 @@ async function verifyMidChunkAndInboxNotStarved(
   const transport: SyncTransport = {
     ...baseTransport,
     push: (req, options) => {
-      const hasOutline = req.mutations.some((m) => m.op.op === "outline.batch");
+      const hasOutline = req.mutations.some((m) => m.op.op === SYNC_OP_NAMES.byKey.OutlineBatch);
       if (hasOutline) {
         outlinePushCalls += 1;
         if (outlinePushCalls === 2 && transientFailuresRemaining > 0) {
@@ -536,7 +537,7 @@ async function verifyMidChunkAndInboxNotStarved(
     // First sync: chunk 1 commits, chunk 2 hits transient error (stays pending with backoff).
     await engine.syncNow().catch(() => undefined);
     const afterFirstFailNodes = await owner.outlineNodes.list(docId);
-    const midChunkPending = (await outbox.listMutations()).some((m) => m.op.op === "outline.batch" && m.status === "pending");
+    const midChunkPending = (await outbox.listMutations()).some((m) => m.op.op === SYNC_OP_NAMES.byKey.OutlineBatch && m.status === "pending");
 
     // While outline chunk 2 is in backoff and legacy oversized group exists, enqueue an independent inbox doc.
     const inboxDocId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
@@ -569,7 +570,7 @@ async function verifyMidChunkAndInboxNotStarved(
     virtualNow += 5_000;
     await engine.syncNow();
     const finalNodes = await owner.outlineNodes.list(docId);
-    const remainingOutline = (await outbox.listMutations()).filter((m) => m.op.op === "outline.batch");
+    const remainingOutline = (await outbox.listMutations()).filter((m) => m.op.op === SYNC_OP_NAMES.byKey.OutlineBatch);
     const midChunkFailureRecovers =
       afterFirstFailNodes.length === OUTLINE_BATCH_MAX_OPS &&
       midChunkPending &&

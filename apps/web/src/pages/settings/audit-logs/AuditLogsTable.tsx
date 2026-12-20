@@ -11,6 +11,7 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
+import { AUDIT_DECISIONS } from "@inkade/core";
 
 export interface AuditLogsTableProps {
   readonly logs: readonly AuditLogRecord[];
@@ -42,9 +43,9 @@ export function AuditLogsTable({
               <Badge
                 size="sm"
                 variant={
-                  entry.decision === "allowed"
+                  entry.decision === AUDIT_DECISIONS.byKey.Allowed
                     ? "success"
-                    : entry.decision === "denied"
+                    : entry.decision === AUDIT_DECISIONS.byKey.Denied
                       ? "error"
                       : "warning"
                 }

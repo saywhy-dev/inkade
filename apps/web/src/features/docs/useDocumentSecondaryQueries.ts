@@ -31,6 +31,9 @@ import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
 import { filterActiveShareLinks, filterVisibleShareLinks } from "./share/ShareLinkRow.tsx";
 import { EMPTY_COMMENTS, EMPTY_DOCS, EMPTY_SPACES } from "./types.ts";
+import { defineLiteralSet, DOCUMENT_KINDS, PROPERTY_FIELD_TYPES, PROPERTY_SCHEMA_SCOPE_TYPES } from "@inkade/core";
+
+export const WEB_DOC_VIEW_MODES = /*#__PURE__*/ defineLiteralSet(["edit", "read"]);
 
 export interface UseDocumentSecondaryQueriesOptions {
   readonly documentId?: DocumentId | undefined;
@@ -64,9 +67,9 @@ function useDocumentOutlineAndRevisionQueries({
 }) {
   const queryClient = useQueryClient();
   const primaryOutlineNodesQuery = useInkadeOutlineNodes(
-    documentId && doc?.kind === "outline" ? documentId : undefined,
+    documentId && doc?.kind === DOCUMENT_KINDS.byKey.Outline ? documentId : undefined,
   );
-  const recoverableOutlineDocId = !isReadOnly && documentId && doc?.kind === "outline" ? documentId : undefined;
+  const recoverableOutlineDocId = !isReadOnly && documentId && doc?.kind === DOCUMENT_KINDS.byKey.Outline ? documentId : undefined;
   const applyPrimaryOutlineNodesToCache = useCallback(
     (nextNodes: readonly OutlineNode[]) => {
       if (recoverableOutlineDocId) {
@@ -155,7 +158,7 @@ function resolveSpaceSchemaFields(
 ) {
   if (!spaceId || !schemas) return [];
   const matched = schemas.find(
-    (s) => s.spaceId === spaceId || (s.scopeType === "space" && s.scopeId === spaceId),
+    (s) => s.spaceId === spaceId || (s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === spaceId),
   );
   return matched?.fields ?? [];
 }
@@ -168,7 +171,7 @@ function resolveEditingMode(
   if (!doc || isReadOnly) return false;
   const kindCaps = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities;
   if (!kindCaps.supportsDirectMarkdownEdit) return false;
-  return viewModeOverride !== null ? viewModeOverride === "edit" : kindCaps.supportsYjs;
+  return viewModeOverride !== null ? viewModeOverride === WEB_DOC_VIEW_MODES.byKey.Edit : kindCaps.supportsYjs;
 }
 
 const INKADE_VIEW_FENCE_RE = /^\s{0,3}(?:`{3,}|~{3,})[ \t]*inkade-view\b/m;
@@ -189,13 +192,13 @@ function shouldEnableWorkspaceDocsList(params: {
   if (params.docsListEnabled) return true;
   const { doc } = params;
   if (!doc) return false;
-  if (doc.kind === "outline" && !params.isReadOnly) return true;
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline && !params.isReadOnly) return true;
   if (doc.contentMarkdown.includes("[[")) return true;
   if (hasInkadeViewFence(doc.contentMarkdown)) return true;
   const props = doc.properties;
   if (!props) return false;
   return params.spaceSchemaFields.some(
-    (field) => field.type === "relation_doc" && props[field.key] != null,
+    (field) => field.type === PROPERTY_FIELD_TYPES.byKey.RelationDoc && props[field.key] != null,
   );
 }
 
@@ -268,7 +271,7 @@ export function useDocumentSecondaryQueries({
     enabled: !isReadOnly && templatesEnabled,
   });
   const templatesQuery = useMemo(
-    () => ({ ...allTemplatesQuery, data: (allTemplatesQuery.data ?? []).filter((tpl) => tpl.kind === "article") }),
+    () => ({ ...allTemplatesQuery, data: (allTemplatesQuery.data ?? []).filter((tpl) => tpl.kind === DOCUMENT_KINDS.byKey.Article) }),
     [allTemplatesQuery],
   );
   const outlineAndRevisions = useDocumentOutlineAndRevisionQueries({
@@ -294,7 +297,7 @@ export function useDocumentSecondaryQueries({
     allTemplatesQuery, templatesQuery, ...outlineAndRevisions, spaceObj, pendingCreate,
     spaceName: spaceObj?.name ?? doc?.spaceId ?? "",
     activeSpaces: spaces.filter((s) => s.archivedAt === null),
-    isViewingTodayDaily: doc?.kind === "outline" && doc?.dailyDate === today,
+    isViewingTodayDaily: doc?.kind === DOCUMENT_KINDS.byKey.Outline && doc?.dailyDate === today,
     secondaryDocs, buildPublicShareUrl,
   };
 }

@@ -1,4 +1,7 @@
 import {
+  ACTOR_TYPES,
+  DOCUMENT_KINDS,
+  IMPORT_CONFLICT_POLICIES,
   serializeMarkdownWithFrontmatter,
   type ImportConflictPolicy,
   type ImportManifestDiagnostic,
@@ -84,10 +87,10 @@ export async function planImportPreview(
     );
     const action = resolvePreviewAction(policy, Boolean(existing), tally);
     const outline =
-      doc.kind === "outline"
+      doc.kind === DOCUMENT_KINDS.byKey.Outline
         ? planImportedOutline(
             doc.markdownBody,
-            principal.actorType === "agent" ? "agent" : "human",
+            principal.actorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human",
             principal.actorId,
           )
         : [];
@@ -186,11 +189,11 @@ function resolvePreviewAction(
     tally.documentsToCreate += 1;
     return "create";
   }
-  if (policy === "skip") {
+  if (policy === IMPORT_CONFLICT_POLICIES.byKey.Skip) {
     tally.documentsSkipped += 1;
     return "skip";
   }
-  if (policy === "overwrite") {
+  if (policy === IMPORT_CONFLICT_POLICIES.byKey.Overwrite) {
     tally.documentsToUpdate += 1;
     return "overwrite";
   }

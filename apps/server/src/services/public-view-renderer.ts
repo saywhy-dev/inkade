@@ -3,6 +3,7 @@ import {
   extractArtifactBlocks,
   extractInkadeViewBlocks,
   INTERNAL_HIDDEN_PROPERTY_KEYS,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   replaceInkadeArtifactFencesWithFallback,
   type DocumentId,
   type DocumentSummary,
@@ -42,7 +43,7 @@ export function indexSpaceSchemaFields(
 ): Map<SpaceId, readonly PropertyFieldDefinition[]> {
   const bySpaceId = new Map<SpaceId, readonly PropertyFieldDefinition[]>();
   for (const schema of schemas) {
-    const sid = schema.scopeType === "space" ? (schema.scopeId as SpaceId | null) : null;
+    const sid = schema.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space ? (schema.scopeId as SpaceId | null) : null;
     if (sid) {
       bySpaceId.set(sid, schema.fields);
     }

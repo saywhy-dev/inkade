@@ -6,6 +6,7 @@ import { BotIcon, ClockIcon, GitDiffIcon, ShieldCheckIcon } from "@inkade/ui/ico
 import type React from "react";
 import { getAdeStatusLabel } from "../../agents/ade-status-labels.ts";
 import { formatInspectorTimestamp } from "./helpers.ts";
+import { ACTOR_TYPES, ADE_THREAD_STATUSES } from "@inkade/core";
 
 export type MergedTimelineEntry =
   | { readonly kind: "revision"; readonly id: string; readonly at: string; readonly revision: DocumentRevision }
@@ -46,7 +47,7 @@ function RevisionTimelineItem({
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className="font-mono text-xs font-semibold">{t("common.version", { version: rev.version })}</span>
-              <Badge size="sm" variant={isAiBatch ? "info" : rev.actorType === "agent" ? "info" : "secondary"}>
+              <Badge size="sm" variant={isAiBatch ? "info" : rev.actorType === ACTOR_TYPES.byKey.Agent ? "info" : "secondary"}>
                 {isAiBatch ? t("diff.aiBatch") : actorLabels[rev.actorType]}
               </Badge>
               {isCurrent && <Badge size="sm" variant="secondary">{t("common.current")}</Badge>}
@@ -76,7 +77,7 @@ function RevisionTimelineItem({
 function ThreadTimelineItem({ binding: b, at }: { readonly binding: AdeThreadBinding; readonly at: string }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <TimelineItem state={b.status === "waiting_input" ? "waiting" : b.status === "running" ? "running" : "neutral"}>
+    <TimelineItem state={b.status === ADE_THREAD_STATUSES.byKey.WaitingInput ? "waiting" : b.status === ADE_THREAD_STATUSES.byKey.Running ? "running" : "neutral"}>
       <TimelineIndicator className="flex items-center justify-center border border-border/80 bg-card shadow-2xs">
         <BotIcon className="size-2.5" />
       </TimelineIndicator>

@@ -31,6 +31,7 @@ import {
 import { writeLibraryPropertiesInline } from "./hooks/library-inline-writes.ts";
 import { useLocalFirstSavedViewMutations } from "../shared/local-first-saved-view.ts";
 import { useLibraryBulkMutations } from "./hooks/useLibraryBulkMutations.ts";
+import { TASK_PRIORITIES } from "@inkade/core";
 
 export interface UseLibraryMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -297,7 +298,7 @@ function useLibraryQuickTagAndPriorityMutations(
       mutationFn: (_client, { doc, priority }) =>
         writeLibraryPropertiesInline({
           docId: doc.id,
-          changes: { priority: priority === "none" ? null : priority },
+          changes: { priority: priority === TASK_PRIORITIES.byKey.None ? null : priority },
           queryClient,
           localPatchMeta: (input) => localPatchMeta.mutateAsync(input),
           fallback: { properties: doc.properties ?? {}, tags: doc.tags, version: doc.version },

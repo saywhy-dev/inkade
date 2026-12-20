@@ -52,6 +52,7 @@ import {
   type QuickCaptureDestination,
   type QuickCaptureIntent,
 } from "./quick-capture-types.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 const INTENT_LABEL_KEYS = {
   note: "composer.intentNote",
@@ -169,7 +170,7 @@ function countActiveSecondaryProps(
     if (tagsFieldVisible) count += 1;
     return count;
   }
-  if (draft.destination === "space" && draft.docKind === "outline") count += 1;
+  if (draft.destination === "space" && draft.docKind === DOCUMENT_KINDS.byKey.Outline) count += 1;
   if (draft.destination === "daily" && draft.captureAsTodo) count += 1;
   return count;
 }

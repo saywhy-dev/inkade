@@ -28,6 +28,7 @@ import {
   getMarginaliaSlots,
   type MarginaliaRichTextSlotProps,
 } from "./marginalia-slots.tsx";
+import { COMMENT_AUTHOR_TYPES } from "@inkade/core";
 
 export function EntityCommentReplyThread({
   replies,
@@ -46,18 +47,18 @@ export function EntityCommentReplyThread({
     <div className="mt-2 flex flex-col divide-y divide-border/50 border-t border-border/50 pt-1.5" data-testid="highlight-comment-list">
       {visibleReplies.map((reply) => {
         const authorLabel =
-          reply.authorType === "agent"
+          reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Agent
             ? reply.authorName || t("reader.authorAgent")
-            : reply.authorType === "collaborator"
+            : reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Collaborator
               ? reply.authorName || t("reader.authorCollaborator")
               : t("reader.authorOwner");
         return (
           <div
             className={cn(
               "px-1.5 py-1.5 text-[11px]",
-              reply.authorType === "agent"
+              reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Agent
                 ? "bg-primary/[0.04] text-foreground"
-                : reply.authorType === "collaborator"
+                : reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Collaborator
                   ? "bg-amber-500/[0.06] text-foreground"
                   : "bg-muted/25 text-foreground",
             )}
@@ -65,9 +66,9 @@ export function EntityCommentReplyThread({
           >
             <div className="mb-0.5 flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
               <span className="inline-flex items-center gap-1 font-medium text-foreground/85">
-                {reply.authorType === "agent" ? (
+                {reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Agent ? (
                   <BotIcon className="size-3 text-primary" />
-                ) : reply.authorType === "collaborator" ? (
+                ) : reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Collaborator ? (
                   <UsersIcon className="size-3 text-amber-600 dark:text-amber-400" />
                 ) : (
                   <UserIcon className="size-3" />

@@ -7,6 +7,7 @@ import { formatTaskDurationLabel } from "../shared/formatters.ts";
 import { getTaskPriorityStyle } from "../shared/task-presenters.ts";
 import { flattenScheduleEntries } from "./selectors.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
+import { TASK_PRIORITIES } from "@inkade/core";
 
 /** A quiet "today page" never opens with a 40-row backlog: show 5, expand on demand. */
 const DEFAULT_TODAY_FOCUS_LIMIT = 5;
@@ -71,7 +72,7 @@ export function DailyTodayFocusStrip({
                 }
                 type="button"
               >
-                {task.priority !== "none" && (
+                {task.priority !== TASK_PRIORITIES.byKey.None && (
                   <StatusDot className={priorityStyle.dotClass} size="xs" />
                 )}
                 <span className="min-w-0 flex-1 truncate">

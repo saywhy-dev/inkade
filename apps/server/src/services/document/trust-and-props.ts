@@ -1,8 +1,11 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
+  computeBoundCursorScopeHash,
   computeDocumentListFingerprint,
   computeGuidanceContentHash,
-  computeBoundCursorScopeHash,
   decodeBoundCursor,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   encodeBoundCursor,
   InkadeError,
   intersectEntityTypePatterns,
@@ -293,7 +296,7 @@ export async function attestOwnerDocumentOp(
   input?: AttestOwnerDocumentInput,
   ctx?: ExecutionContext,
 ): Promise<DocumentRecord> {
-  if (!isWorkspaceOwnerPrincipal(principal) || principal.kind !== "user") {
+  if (!isWorkspaceOwnerPrincipal(principal) || principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User) {
     throw new InkadeError("FORBIDDEN", "Only the workspace owner may attest guidance documents");
   }
 
@@ -303,13 +306,13 @@ export async function attestOwnerDocumentOp(
   if (doc.trashedAt !== null) {
     throw new InkadeError("VALIDATION_ERROR", `Cannot attest trashed document "${documentId}"`);
   }
-  if (doc.kind !== "article") {
+  if (doc.kind !== DOCUMENT_KINDS.byKey.Article) {
     throw new InkadeError(
       "VALIDATION_ERROR",
       `Only article documents can be owner-attested (got "${doc.kind}")`,
     );
   }
-  if (doc.visibility !== "user") {
+  if (doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User) {
     throw new InkadeError(
       "VALIDATION_ERROR",
       "System hidden documents cannot be owner-attested as guidance",

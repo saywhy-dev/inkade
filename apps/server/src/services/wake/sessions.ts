@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   ID_PREFIXES,
   InkadeError,
   type ApiTokenId,
@@ -50,7 +51,7 @@ export async function isForeignSessionOp(
   principal: Principal,
   externalThreadId: string | null | undefined,
 ): Promise<boolean> {
-  if (principal.kind !== "token") return false;
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.Token) return false;
   const ownerTokenId = ownerTokenIdOfSession(
     await findRegisteredSessionOp(kernel, principal.workspaceId, externalThreadId),
   );
@@ -65,7 +66,7 @@ export function assertBridgeSessionNotForeign(
   principal: Principal,
   session: BridgeSessionRecord | null | undefined,
 ): void {
-  if (principal.kind !== "token") return;
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.Token) return;
   const ownerTokenId = ownerTokenIdOfSession(session);
   if (ownerTokenId !== null && ownerTokenId !== principal.tokenId) {
     throw new InkadeError(
@@ -85,7 +86,7 @@ export async function listVisibleBridgeSessionsOp(
   options?: ListBridgeSessionsInput,
 ): Promise<readonly BridgeSessionRecord[]> {
   const sessions = await kernel.object.listBridgeSessions(principal.workspaceId, options);
-  if (principal.kind !== "token" || sessions.length === 0) return sessions;
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.Token || sessions.length === 0) return sessions;
 
   const bindings = await kernel.object.listThreadBindings(principal.workspaceId);
   const boundTargetByThreadKey = new Map<string, EntityRef>();
@@ -123,7 +124,7 @@ export async function heartbeatBridgeSessionOp(
   );
   if (
     existingOwnerTokenId !== null &&
-    principal.kind === "token" &&
+    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token &&
     existingOwnerTokenId !== principal.tokenId
   ) {
     throw new InkadeError(
@@ -133,7 +134,7 @@ export async function heartbeatBridgeSessionOp(
   }
 
   // The registering token owns the thread; a human heartbeat keeps an existing binding.
-  const ownerTokenId = principal.kind === "token" ? principal.tokenId : existingOwnerTokenId;
+  const ownerTokenId = principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : existingOwnerTokenId;
   const capabilities =
     ownerTokenId === null
       ? input.capabilities

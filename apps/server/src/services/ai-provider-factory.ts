@@ -2,6 +2,9 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
+  AI_PROVIDER_PRESETS,
+  EMBEDDING_PROVIDER_PRESETS,
+  INKADE_ERROR_CODES,
   InkadeError,
   type AiProviderPreset,
   type EmbeddingProviderPreset,
@@ -126,7 +129,8 @@ export async function validateAiEndpointUrl(
     if (!isPrivateAiEndpointExplicitlyAllowed(trimmed)) throw err;
     if (
       !(err instanceof InkadeError) ||
-      (err.code !== "FORBIDDEN" && err.code !== "VALIDATION_ERROR")
+      (err.code !== INKADE_ERROR_CODES.byKey.Forbidden &&
+        err.code !== INKADE_ERROR_CODES.byKey.ValidationError)
     ) {
       throw err;
     }
@@ -177,7 +181,7 @@ export function createChatLanguageModel(options: {
   const cleanBase = normalizeOpenAiV1BaseUrl(options.baseUrl);
   const customFetch = (options.fetchFn ?? createDefaultAiFetch(cleanBase)) as unknown as typeof fetch;
 
-  if (options.provider === "anthropic") {
+  if (options.provider === AI_PROVIDER_PRESETS.byKey.Anthropic) {
     const anthropic = createAnthropic({
       baseURL: cleanBase || "https://api.anthropic.com/v1",
       apiKey: options.apiKey,
@@ -191,7 +195,7 @@ export function createChatLanguageModel(options: {
   const compat = createOpenAICompatible({
     name: options.provider,
     baseURL: cleanBase,
-    apiKey: options.apiKey || (options.provider === "ollama" ? "ollama" : ""),
+    apiKey: options.apiKey || (options.provider === AI_PROVIDER_PRESETS.byKey.Ollama ? "ollama" : ""),
     fetch: customFetch,
   });
   return compat.chatModel(options.model);
@@ -207,7 +211,7 @@ export function createAiSdkEmbeddingModel(options: {
   const cleanBase = options.baseUrl.replace(/\/+$/, "");
   const customFetch = (options.fetchFn ?? createDefaultAiFetch(cleanBase)) as unknown as typeof fetch;
 
-  if (options.provider === "openai") {
+  if (options.provider === EMBEDDING_PROVIDER_PRESETS.byKey.Openai) {
     const openai = createOpenAI({
       baseURL: cleanBase || "https://api.openai.com/v1",
       apiKey: options.apiKey,
@@ -217,7 +221,7 @@ export function createAiSdkEmbeddingModel(options: {
   }
 
   const resolvedBase =
-    options.provider === "ollama"
+    options.provider === EMBEDDING_PROVIDER_PRESETS.byKey.Ollama
       ? cleanBase.endsWith("/v1")
         ? cleanBase
         : `${cleanBase || "http://127.0.0.1:11434"}/v1`
@@ -226,7 +230,7 @@ export function createAiSdkEmbeddingModel(options: {
   const compat = createOpenAICompatible({
     name: options.provider,
     baseURL: resolvedBase,
-    apiKey: options.apiKey || (options.provider === "ollama" ? "ollama" : ""),
+    apiKey: options.apiKey || (options.provider === EMBEDDING_PROVIDER_PRESETS.byKey.Ollama ? "ollama" : ""),
     fetch: customFetch,
   });
   return compat.embeddingModel(options.model);

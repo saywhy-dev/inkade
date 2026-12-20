@@ -1,4 +1,5 @@
 import {
+  COMMENT_ANCHOR_KINDS,
   createNormalizedTextIndex,
   matchHighlightAnchorContextualWithIndex,
   type EntityCommentId,
@@ -49,7 +50,7 @@ function buildCommentDecorations(
       comment.deletedAt === null &&
       comment.parentId === null &&
       comment.targetType === targetType &&
-      comment.anchorKind === "text_quote" &&
+      comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote &&
       Boolean(comment.anchor?.quote?.trim()),
   );
   if (anchorCandidates.length === 0) return DecorationSet.empty;

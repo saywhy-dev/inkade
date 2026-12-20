@@ -41,6 +41,7 @@ import {
   useScopedFindShortcut,
 } from "./useScopedFindShortcut.ts";
 import { useWorkspaceShellStore } from "./workspace-shell-store.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 const EMPTY_DOCS: readonly DocumentSummary[] = [];
 const EMPTY_SPACES: readonly Space[] = [];
@@ -89,7 +90,7 @@ function useSplitPaneDataAndBatches(args: {
   );
   const splitDocQuery = useInkadeDocument(splitMode === "doc" ? (splitDocId ?? undefined) : undefined);
   const splitDocNodesQuery = useInkadeOutlineNodes(
-    splitMode === "doc" && splitDocId && splitDocQuery.data?.kind === "outline"
+    splitMode === "doc" && splitDocId && splitDocQuery.data?.kind === DOCUMENT_KINDS.byKey.Outline
       ? splitDocId
       : undefined,
   );

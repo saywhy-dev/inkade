@@ -33,6 +33,7 @@ import { InboxDetailSkeleton, InboxDiffSkeleton } from "./InboxSkeletons.tsx";
 import { InboxTriageQuickNoteSection } from "./InboxTriageQuickNoteSection.tsx";
 import { isInboxArchivedDoc } from "./inbox-engine.ts";
 import type { UnifiedInboxItem } from "./types.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface InboxDocumentDetailProps {
   readonly item: Extract<UnifiedInboxItem, { kind: "digest" | "clip" }>;
@@ -208,8 +209,8 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
 
   const isDigest = props.item.kind === "digest";
   const isReadOnly = props.isReadOnly === true;
-  const canEditInline = Boolean(!isReadOnly && props.fullDoc && props.fullDoc.kind !== "outline" && props.onSaveQuickEdit);
-  const canArchiveClip = !isReadOnly && !isInboxArchivedDoc(doc) && (doc.spaceId === props.inboxSpaceId || doc.kind === "clip");
+  const canEditInline = Boolean(!isReadOnly && props.fullDoc && props.fullDoc.kind !== DOCUMENT_KINDS.byKey.Outline && props.onSaveQuickEdit);
+  const canArchiveClip = !isReadOnly && !isInboxArchivedDoc(doc) && (doc.spaceId === props.inboxSpaceId || doc.kind === DOCUMENT_KINDS.byKey.Clip);
   const activeBatchConflict =
     isDigest &&
     props.item.batchId &&

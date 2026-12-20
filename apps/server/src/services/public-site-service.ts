@@ -1,6 +1,7 @@
 import {
   InkadeError,
   isDocumentSavedView,
+  PUBLIC_SITE_SOURCE_TYPES,
   publicSiteSlugSchema,
   slugifyTitle,
   type AttachmentId,
@@ -81,7 +82,7 @@ export class PublicSiteService {
     sourceId: string,
     allSpaces: readonly Space[],
   ): Promise<void> {
-    if (sourceType === "space") {
+    if (sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space) {
       const target = allSpaces.find((s) => s.id === sourceId && s.archivedAt === null);
       if (!target) {
         throw new InkadeError("NOT_FOUND", `Space "${sourceId}" not found`);

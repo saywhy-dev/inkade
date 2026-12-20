@@ -3,6 +3,7 @@ import {
   asSpaceId,
   auditUndoPayloadSchema,
   InkadeError,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   type AuditLogRecord,
   type AuditUndoPayload,
   type EntityRef,
@@ -36,11 +37,11 @@ async function authorizeWorkflowOrSchemaScope(
   entityType: "workflow_state" | "entity_property_schema",
   allSpaces: readonly Space[],
 ): Promise<SpaceId | null> {
-  if (scopeType === "workspace" || scopeType === "template" || !scopeId) {
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace || scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template || !scopeId) {
     assertAdminPrincipal(principal, allSpaces);
     return null;
   }
-  if (scopeType === "space") {
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space) {
     const spaceId = asSpaceId(scopeId);
     assertScope(principal.scope, "write", { entityType, spaceId }, allSpaces);
     return spaceId;

@@ -1,5 +1,7 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
+  SAVED_VIEW_TARGETS,
   type DocumentId,
   type SavedView,
   type SortDirection,
@@ -63,7 +65,7 @@ function useLibraryRelationIds(enabled: boolean) {
   const linkedThreadDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();
     for (const binding of threadsQuery.data ?? []) {
-      if (binding.target.entityType === "document") {
+      if (binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
         ids.add(asDocumentId(binding.target.entityId));
       }
     }
@@ -73,7 +75,7 @@ function useLibraryRelationIds(enabled: boolean) {
   const highlightedDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();
     for (const item of commentsFeed.items) {
-      if (item.targetType === "document") {
+      if (item.targetType === CORE_ENTITY_TYPES.byKey.Document) {
         ids.add(asDocumentId(item.targetId));
       }
     }
@@ -83,12 +85,12 @@ function useLibraryRelationIds(enabled: boolean) {
   const taskDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();
     for (const link of taskToDocLinksQuery.data ?? []) {
-      if (link.dstType === "document" && link.dstId) {
+      if (link.dstType === CORE_ENTITY_TYPES.byKey.Document && link.dstId) {
         ids.add(asDocumentId(link.dstId));
       }
     }
     for (const link of docToTaskLinksQuery.data ?? []) {
-      if (link.srcType === "document") {
+      if (link.srcType === CORE_ENTITY_TYPES.byKey.Document) {
         ids.add(asDocumentId(link.srcId));
       }
     }
@@ -236,14 +238,14 @@ export function useLibraryTabState(params: {
   const handleApplySavedView = useCallback(
     (view: SavedView) => {
       const action = resolveSavedViewAction(view);
-      if (action.kind === "tasks") {
+      if (action.kind === SAVED_VIEW_TARGETS.byKey.Tasks) {
         if (action.hasPartialSupport) {
           showToast({ message: t("mobile.library.savedViewPartialNotice"), tone: "warning" });
         }
         navigateToTab(router, "tasks", { projectId: action.projectId });
         return;
       }
-      if (action.kind === "projects") {
+      if (action.kind === SAVED_VIEW_TARGETS.byKey.Projects) {
         if (action.hasPartialSupport) {
           showToast({ message: t("mobile.library.savedViewPartialNotice"), tone: "warning" });
         }

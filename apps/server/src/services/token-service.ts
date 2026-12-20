@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   evaluateScopeAccess,
   summarizeEffectiveScope,
   type ApiTokenId,
@@ -138,7 +139,7 @@ export class TokenService {
     );
 
     let workspaces: readonly WorkspaceMembershipSummary[] | undefined;
-    if (principal.kind === "user") {
+    if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
       const listed = await this.kernel.workspaceAuth.listWorkspacesForUser(principal.userId);
       if (listed.length > 0 || principal.userId !== DEFAULT_LOCAL_OWNER_ID) {
         workspaces = listed;
@@ -166,13 +167,13 @@ export class TokenService {
     return {
       workspaceId: principal.workspaceId,
       principalKind: principal.kind,
-      tokenId: principal.kind === "token" ? principal.tokenId : null,
-      tokenName: principal.kind === "token" ? principal.tokenName : "Owner Session",
-      userId: principal.kind === "user" ? principal.userId : null,
+      tokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null,
+      tokenName: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenName : "Owner Session",
+      userId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : null,
       scope: principal.scope,
       visibleSpaces,
       effectiveSummary: summarizeEffectiveScope(principal.scope, allSpaces),
-      ...(principal.kind === "user"
+      ...(principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User
         ? {
             workspaceRole: principal.workspaceRole,
             ...(workspaces !== undefined ? { workspaces } : {}),
@@ -264,7 +265,7 @@ export class TokenService {
   async revokeSelfToken(principal: Principal, ctx?: ExecutionContext): Promise<ApiTokenRecord> {
     // Self-revocation is intentionally not a governance operation: the credential ID comes only
     // from the authenticated principal, so no caller can target another token or gain admin power.
-    if (principal.kind !== "token") {
+    if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.Token) {
       throw new InkadeError(
         "FORBIDDEN",
         "User sessions must use auth.sign-out; token self-revoke requires a bearer token",

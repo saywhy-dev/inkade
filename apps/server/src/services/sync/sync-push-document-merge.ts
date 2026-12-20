@@ -1,6 +1,13 @@
 import {
+  ACTOR_TYPES,
+  AUDIT_PRINCIPAL_KINDS,
+  COMMENT_ANCHOR_KINDS,
+  COMMENT_STATUSES,
   createNormalizedTextIndex,
+  DOCUMENT_KINDS,
+  ENTITY_LINK_REANCHOR_STATUSES,
   InkadeError,
+  MARKDOWN_MERGE3_STATUSES,
   matchHighlightAnchorContextualWithIndex,
   mergeMarkdownSafely,
   parseDocumentOnceCached,
@@ -49,8 +56,8 @@ async function reconcileOpenCommentsAfterMerge(
   const openTextComments = comments.filter(
     (c) =>
       c.deletedAt === null &&
-      c.status === "open" &&
-      c.anchorKind === "text_quote" &&
+      c.status === COMMENT_STATUSES.byKey.Open &&
+      c.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote &&
       Boolean(c.anchor?.quote),
   );
   if (openTextComments.length === 0) {
@@ -75,7 +82,7 @@ async function reconcileOpenCommentsAfterMerge(
         expectedVersion: comment.version,
       });
     }
-    if (nextAnchorStatus === "orphaned") {
+    if (nextAnchorStatus === ENTITY_LINK_REANCHOR_STATUSES.byKey.Orphaned) {
       orphanedCommentIds.push(comment.id);
     }
   }
@@ -117,7 +124,7 @@ export async function handleDocumentUpdateContent(
   }
 
   // Dual-engine integrity guard: outline content is authoritative in `outline_nodes`.
-  if (serverDoc.kind === "outline" && localMarkdown !== serverDoc.contentMarkdown) {
+  if (serverDoc.kind === DOCUMENT_KINDS.byKey.Outline && localMarkdown !== serverDoc.contentMarkdown) {
     throw new InkadeError(
       "VALIDATION_ERROR",
       "Outline documents must be mutated via outline node operations",
@@ -177,7 +184,7 @@ export async function handleDocumentUpdateContent(
     assertTrustTierAllowedForWrite(principal.scope, "document", nextTrustTier);
   }
   const serverLastEditedByType: "human" | "agent" =
-    serverDoc.lastEditedByType === "agent" ? "agent" : "human";
+    serverDoc.lastEditedByType === ACTOR_TYPES.byKey.Agent ? "agent" : "human";
 
   if (serverDoc.version === op.baseVersion) {
     if (normalizedServerHash !== op.baseContentSha256.toLowerCase()) {
@@ -212,7 +219,7 @@ export async function handleDocumentUpdateContent(
         contentMarkdown: localMarkdown,
         expectedVersion: serverDoc.version,
         changeSummary: "offline_update",
-        unreadAgentUpdate: principal.kind === "token" ? true : undefined,
+        unreadAgentUpdate: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? true : undefined,
       },
       {
         actorType,
@@ -295,7 +302,7 @@ export async function handleDocumentUpdateContent(
         localMarkdown,
         serverDoc.contentMarkdown,
       );
-  if (mergeRes.status === "conflict") {
+  if (mergeRes.status === MARKDOWN_MERGE3_STATUSES.byKey.Conflict) {
     return {
       status: "conflict",
       canonicalEntityId: serverDoc.id,
@@ -347,7 +354,7 @@ export async function handleDocumentUpdateContent(
       contentMarkdown: mergeRes.mergedMarkdown,
       expectedVersion: serverDoc.version,
       changeSummary: "offline_auto_merge",
-      unreadAgentUpdate: principal.kind === "token" ? true : undefined,
+      unreadAgentUpdate: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? true : undefined,
     },
     {
       actorType,
@@ -384,7 +391,7 @@ export async function handleDocumentUpdateContent(
       ...(preMergeServerRevision?.id ? { preMergeServerRevisionId: preMergeServerRevision.id } : {}),
       ...(mergedRevision?.id ? { mergedRevisionId: mergedRevision.id } : {}),
       mergedByAgentOrMultiSection:
-        serverLastEditedByType === "agent" || mergeRes.autoMergedSections > 1,
+        serverLastEditedByType === ACTOR_TYPES.byKey.Agent || mergeRes.autoMergedSections > 1,
       autoMergedSections: mergeRes.autoMergedSections,
       orphanedCommentIds,
       serverLastEditedByType,

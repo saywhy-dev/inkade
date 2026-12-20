@@ -1,4 +1,4 @@
-import { formatScheduledStartMin, type Space } from "@inkade/core";
+import { formatScheduledStartMin, TASK_PRIORITIES, type Space } from "@inkade/core";
 import type { InkadeTranslationSchema } from "@inkade/i18n";
 import {
   CalendarIcon,
@@ -202,7 +202,7 @@ export function buildContextualCommandActions(params: ContextualCommandActionPar
     const todoIntent = resolveCommandTodoIntent({ rawText: todoQuickAddText, todayDate });
     const fields = todoIntent.fields;
     const previewParts: string[] = [];
-    if (fields.priority !== "none") previewParts.push(fields.priority.toUpperCase());
+    if (fields.priority !== TASK_PRIORITIES.byKey.None) previewParts.push(fields.priority.toUpperCase());
     if (fields.scheduledDate) previewParts.push(fields.scheduledDate);
     if (fields.scheduledStartMin !== null) {
       previewParts.push(formatScheduledStartMin(fields.scheduledStartMin));

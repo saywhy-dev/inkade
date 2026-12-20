@@ -12,7 +12,7 @@ import {
   tasksViewModeSchema,
 } from "@inkade/core";
 import { taskPrioritySchema } from "@inkade/core";
-import { documentKindSchema, libraryViewModeSchema, sortDirectionSchema } from "@inkade/core";
+import { DOCUMENT_KINDS, documentKindSchema, libraryViewModeSchema, sortDirectionSchema } from "@inkade/core";
 
 const optionalStringParam = z
   .unknown()
@@ -182,7 +182,7 @@ export type DocDetailSearchParams = z.infer<typeof docDetailSearchSchema>;
 
 export const docNewSearchSchema = z.object({
   spaceId: optionalBrandedIdParam(ID_PREFIXES.space).optional(),
-  kind: optionalEnumParam(z.enum(["article", "outline"])).optional(),
+  kind: optionalEnumParam(z.enum([DOCUMENT_KINDS.byKey.Article, DOCUMENT_KINDS.byKey.Outline])).optional(),
   templateId: optionalBrandedIdParam(ID_PREFIXES.template).optional(),
   starterAction: optionalEnumParam(z.enum(["clip", "import"])).optional(),
   draftKey: optionalStringParam.optional(),

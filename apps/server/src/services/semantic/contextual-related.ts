@@ -1,5 +1,6 @@
 import {
   cleanDisplaySnippet,
+  SEMANTIC_SEARCH_MODES,
   type ContextualRelatedHit,
   type ContextualRelatedResponse,
   type ParsedContextualRelatedInput,
@@ -97,9 +98,9 @@ export async function findContextualRelatedOp(params: {
         kind: hit.kind ?? "article",
         matchedExcerpt: excerpt,
         matchReason:
-          hit.matchSource === "semantic"
+          hit.matchSource === SEMANTIC_SEARCH_MODES.byKey.Semantic
             ? "semantic"
-            : hit.matchSource === "keyword"
+            : hit.matchSource === SEMANTIC_SEARCH_MODES.byKey.Keyword
               ? "keyword"
               : (hit.semanticScore ?? 0) >= (hit.keywordScore ?? 0)
                 ? "semantic"

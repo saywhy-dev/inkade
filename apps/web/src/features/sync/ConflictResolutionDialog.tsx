@@ -33,6 +33,7 @@ import {
   runSyncCallback,
 } from "./sync-presenters.ts";
 import type { ConflictDocumentIdentity, ConflictResolutionDialogProps } from "./types.ts";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 
 interface ConflictResolutionFooterProps {
   readonly mutationId: string;
@@ -209,11 +210,11 @@ function ConflictResolutionBody({
     identity?.kind,
   );
   const documentPatchConflict =
-    conflict.op.op === "object.patch" && conflict.op.entityType === "document";
+    conflict.op.op === SYNC_OP_NAMES.byKey.ObjectPatch && conflict.op.entityType === CORE_ENTITY_TYPES.byKey.Document;
   const genericObjectPatchConflict =
-    conflict.op.op === "object.patch" && conflict.op.entityType !== "document";
+    conflict.op.op === SYNC_OP_NAMES.byKey.ObjectPatch && conflict.op.entityType !== CORE_ENTITY_TYPES.byKey.Document;
   const nonDocumentLifecycleConflict =
-    conflict.op.op === "object.lifecycle" && conflict.op.entityType !== "document";
+    conflict.op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle && conflict.op.entityType !== CORE_ENTITY_TYPES.byKey.Document;
   const nonProseConflict =
     documentPatchConflict || genericObjectPatchConflict || nonDocumentLifecycleConflict;
   const comparisonSides = useMemo(() => {

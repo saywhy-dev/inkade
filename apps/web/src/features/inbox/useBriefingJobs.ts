@@ -1,5 +1,10 @@
 import {
+  ADE_THREAD_STATUSES,
+  BRIEFING_PRESET_IDS,
   BRIEFING_PRESET_TEMPLATES,
+  BRIEFING_RUN_STATUSES,
+  BRIEFING_TARGET_MODES,
+  TOKEN_PERMISSIONS,
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
   type AuditBatchId,
@@ -72,7 +77,7 @@ function useBriefingJobActions(params: {
         sources: { ...template.sources },
         target: {
           ...template.target,
-          targetSpaceId: template.target.mode === "space_article" ? (template.target.targetSpaceId ?? params.defaultArticleSpaceId) : null,
+          targetSpaceId: template.target.mode === BRIEFING_TARGET_MODES.byKey.SpaceArticle ? (template.target.targetSpaceId ?? params.defaultArticleSpaceId) : null,
         },
         enabled: true,
       });
@@ -120,14 +125,14 @@ function useBriefingJobActions(params: {
     setRunningJobId(job.id);
     try {
       const run = await runJobNowMutation.mutateAsync({ jobId: job.id });
-      if (run.status === "failed") {
+      if (run.status === BRIEFING_RUN_STATUSES.byKey.Failed) {
         presentUserFacingError(undefined, {
           notifier: inkadeNotifier,
           title: t("briefings.runFailedToast"),
           fallbackDescription: formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t),
         });
       }
-      else if (run.status === "dispatched") inkadeNotifier.success(t("briefings.runDispatchedToast"), job.name);
+      else if (run.status === BRIEFING_RUN_STATUSES.byKey.Dispatched) inkadeNotifier.success(t("briefings.runDispatchedToast"), job.name);
       else inkadeNotifier.success(t("briefings.runSucceededToast"), job.name);
     } catch (err) {
       inkadeNotifier.error(t("briefings.runFailedToast"), err);
@@ -178,8 +183,8 @@ export function useBriefingJobs() {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
   const whoamiQuery = useInkadeWhoami();
-  const isAdmin = whoamiQuery.data?.scope.permission === "admin";
-  const isReadOnly = whoamiQuery.data?.scope.permission === "read";
+  const isAdmin = whoamiQuery.data?.scope.permission === TOKEN_PERMISSIONS.byKey.Admin;
+  const isReadOnly = whoamiQuery.data?.scope.permission === TOKEN_PERMISSIONS.byKey.Read;
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingJobId, setEditingJobId] = useState<BriefingJobId | null>(null);
@@ -198,7 +203,7 @@ export function useBriefingJobs() {
     [activeSpaces],
   );
   const activeTokens = useMemo(() => (tokensQuery.data ?? []).filter((tk) => tk.revokedAt === null), [tokensQuery.data]);
-  const activeBindings = useMemo(() => (bindingsQuery.data ?? []).filter((b) => b.status !== "archived"), [bindingsQuery.data]);
+  const activeBindings = useMemo(() => (bindingsQuery.data ?? []).filter((b) => b.status !== ADE_THREAD_STATUSES.byKey.Archived), [bindingsQuery.data]);
 
   const jobs = jobsQuery.data?.jobs ?? [];
   const presets = jobsQuery.data?.presets ?? BRIEFING_PRESET_TEMPLATES;
@@ -213,10 +218,10 @@ export function useBriefingJobs() {
   }, [runsQuery.data]);
 
   const getPresetLabel = (presetId: BriefingPresetId) => {
-    if (presetId === "morning_clips_rss") {
+    if (presetId === BRIEFING_PRESET_IDS.byKey.MorningClipsRss) {
       return { name: t("briefings.presetMorningName"), desc: t("briefings.presetMorningDesc") };
     }
-    if (presetId === "daily_tasks_focus") {
+    if (presetId === BRIEFING_PRESET_IDS.byKey.DailyTasksFocus) {
       return { name: t("briefings.presetDailyTasksName"), desc: t("briefings.presetDailyTasksDesc") };
     }
     return { name: t("briefings.presetWeeklyName"), desc: t("briefings.presetWeeklyDesc") };

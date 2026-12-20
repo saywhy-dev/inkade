@@ -2,6 +2,7 @@ import {
   buildEmbeddingModelKey,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
   EMBEDDING_PROVIDER_DEFAULTS,
+  EMBEDDING_PROVIDER_PRESETS,
   InkadeError,
   type EmbeddingProviderPreset,
   type TestEmbeddingInput,
@@ -166,7 +167,7 @@ export async function resolveActiveEmbedder(params: {
   }
 
   const settings = await params.workspaceAuth.getAiSettingsSecret(params.workspaceId);
-  if (settings.embeddingProvider === "local") {
+  if (settings.embeddingProvider === EMBEDDING_PROVIDER_PRESETS.byKey.Local) {
     if ((process.env.INKADE_EMBEDDING_PROVIDER ?? "local").trim().toLowerCase() !== "local") {
       return params.envFallbackProvider;
     }
@@ -182,13 +183,13 @@ export async function resolveActiveEmbedder(params: {
   if (!baseUrl) {
     return params.fallbackProvider;
   }
-  if ((preset === "openai" || preset === "openai-compatible") && !apiKey) {
+  if ((preset === EMBEDDING_PROVIDER_PRESETS.byKey.Openai || preset === EMBEDDING_PROVIDER_PRESETS.byKey.OpenaiCompatible) && !apiKey) {
     return params.fallbackProvider;
   }
 
   try {
     const validated = await validateAiEndpointUrl(baseUrl, {
-      allowPrivateLoopback: preset === "ollama",
+      allowPrivateLoopback: preset === EMBEDDING_PROVIDER_PRESETS.byKey.Ollama,
       resolveDns: params.transport.resolveDns,
       allowLocalForTest: params.transport.allowLocalForTest,
     });
@@ -256,7 +257,7 @@ export async function embedTextsWithFallback(params: {
       modelKey: buildEmbeddingModelKey(embedder.providerName, embedder.model),
     };
   } catch (err) {
-    if (embedder.providerName !== "local") {
+    if (embedder.providerName !== EMBEDDING_PROVIDER_PRESETS.byKey.Local) {
       logger?.warn(
         { error: redactErrorForLogging(err, embedder.knownSecrets), model: embedder.model },
         "Embedding provider failed, falling back to local-ngram-128",
@@ -286,7 +287,7 @@ export async function testEmbeddingConnectionConfig(params: {
   const modelKey = buildEmbeddingModelKey(preset, model);
   const start = performance.now();
 
-  if (preset === "local") {
+  if (preset === EMBEDDING_PROVIDER_PRESETS.byKey.Local) {
     const vec = await params.fallbackProvider.embed("inkade embedding connectivity check");
     return {
       ok: true,
@@ -306,12 +307,12 @@ export async function testEmbeddingConnectionConfig(params: {
     settings.apiKey.trim();
 
   const validatedBase = await validateAiEndpointUrl(baseUrl, {
-    allowPrivateLoopback: preset === "ollama",
+    allowPrivateLoopback: preset === EMBEDDING_PROVIDER_PRESETS.byKey.Ollama,
     resolveDns: params.transport.resolveDns,
     allowLocalForTest: params.transport.allowLocalForTest,
   });
 
-  if ((preset === "openai" || preset === "openai-compatible") && !apiKey) {
+  if ((preset === EMBEDDING_PROVIDER_PRESETS.byKey.Openai || preset === EMBEDDING_PROVIDER_PRESETS.byKey.OpenaiCompatible) && !apiKey) {
     throw new InkadeError(
       "VALIDATION_ERROR",
       "Embedding API key is required for OpenAI / OpenAI-compatible provider",

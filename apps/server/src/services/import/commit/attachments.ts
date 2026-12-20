@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import {
   ASSET_KINDS,
+  CORE_ENTITY_TYPES,
   INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
   OBJECT_BLOB_ROLES,
   type AssetKind,
@@ -128,7 +129,7 @@ export async function restoreImportedAttachmentBindings(
         const role = isAttachmentRole(binding.role) ? binding.role : "inline";
         let entityType: OpenEntityType = "document";
         let entityId: string = imported.doc.id;
-        if (binding.entityType === "outline_node" || binding.nodeId) {
+        if (binding.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode || binding.nodeId) {
           const mappedNodeId = binding.nodeId
             ? ctx.outlineNodeIdBySourceId.get(binding.nodeId)
             : undefined;

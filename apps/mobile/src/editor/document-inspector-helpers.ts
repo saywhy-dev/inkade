@@ -1,5 +1,6 @@
 import {
   computeReadingStats,
+  DOCUMENT_KINDS,
   normalizeLineEndings,
   type DocumentKind,
   type DocumentRecord,
@@ -43,7 +44,7 @@ export function countDocumentChecklistTasks(input: {
   readonly contentMarkdown: string;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
 }): DocumentTaskCounts {
-  if (input.kind === "outline" && input.outlineNodes) {
+  if (input.kind === DOCUMENT_KINDS.byKey.Outline && input.outlineNodes) {
     let total = 0;
     let completed = 0;
     for (const node of input.outlineNodes) {
@@ -157,7 +158,7 @@ export function computeDocumentInspectorStats(
   }
 
   let sourceText = document.contentMarkdown;
-  if (document.kind === "outline" && outlineNodes && outlineNodes.length > 0) {
+  if (document.kind === DOCUMENT_KINDS.byKey.Outline && outlineNodes && outlineNodes.length > 0) {
     const parts: string[] = [];
     for (const node of outlineNodes) {
       if (node.deletedAt !== null) continue;

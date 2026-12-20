@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   ignoreExpectedError,
   normalizeBaseUrl,
   type DocumentRecord,
@@ -67,7 +68,7 @@ function resolveMobileDraftOwnerKey(): string | undefined {
   if (conn.status !== "connected") return undefined;
   const endpoint = normalizeBaseUrl(conn.baseUrl);
   const accountId =
-    conn.whoami.principalKind === "user"
+    conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? `user:${conn.whoami.userId ?? ""}`
       : `token:${conn.whoami.tokenId ?? ""}`;
   return `${endpoint}::${accountId}`;

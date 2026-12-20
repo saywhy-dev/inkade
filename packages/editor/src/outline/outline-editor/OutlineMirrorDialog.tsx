@@ -19,6 +19,7 @@ import {
   ScrollArea,
 } from "@inkade/ui";
 import type { ProseMirrorWorkspaceDocSummary, WorkspaceOutlineSearchMatch } from "./types.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export type OutlineMirrorDialogState =
   | { readonly mode: "push"; readonly sourceNode: OutlineNode }
@@ -110,7 +111,7 @@ function OutlineMirrorDialogBody({
 
   const outlineDocs = workspaceDocs.filter(
     (d) =>
-      d.kind === "outline" &&
+      d.kind === DOCUMENT_KINDS.byKey.Outline &&
       d.id !== currentDocumentId &&
       (!query.trim() || d.title.toLowerCase().includes(query.trim().toLowerCase())),
   );

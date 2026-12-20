@@ -1,6 +1,6 @@
 "use client";
 
-import { isCustomEntityType } from "@inkade/core";
+import { AUDIT_DECISIONS, AUDIT_PRINCIPAL_KINDS, isCustomEntityType } from "@inkade/core";
 
 import type { AuditLogId, AuditLogRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -68,8 +68,8 @@ function resolveLedgerDotClass(options: {
 }): string {
   if (options.cascadeStatus === "downstream_review") return "bg-warning";
   if (options.canRollback) return "bg-emerald-500";
-  if (options.decision === "denied") return "bg-destructive";
-  if (options.decision === "failed") return "bg-warning";
+  if (options.decision === AUDIT_DECISIONS.byKey.Denied) return "bg-destructive";
+  if (options.decision === AUDIT_DECISIONS.byKey.Failed) return "bg-warning";
   return "bg-muted-foreground/50";
 }
 
@@ -186,7 +186,7 @@ export function AgentLedgerRow({
   );
   const actorLabel =
     entry.tokenName ??
-    (entry.principalKind === "user"
+    (entry.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? t("settings.ledgerPrincipalUser")
       : entry.transport.toUpperCase());
   const entityLabel = entry.entityType
@@ -209,9 +209,9 @@ export function AgentLedgerRow({
   const irreversibleLabel = reasonKey
     ? t(reasonKey)
     : entry.irreversibleReason ??
-      (entry.decision === "denied"
+      (entry.decision === AUDIT_DECISIONS.byKey.Denied
         ? t("settings.decisionDenied")
-        : entry.decision === "failed"
+        : entry.decision === AUDIT_DECISIONS.byKey.Failed
           ? t("settings.decisionFailed")
           : t("settings.ledgerIrreversibleFallback"));
   const diffPreview = entry.diffPreview;

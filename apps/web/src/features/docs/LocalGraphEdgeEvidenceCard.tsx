@@ -9,12 +9,13 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import type { GraphSimLink } from "./LocalGraphPanel.tsx";
+import { DOCUMENT_GRAPH_EDGE_DIRECTIONS, DOCUMENT_GRAPH_EDGE_KINDS } from "@inkade/core";
 
 function resolveEdgeDirectionLabel(
   t: ReturnType<typeof useInkadeTranslation>["t"],
   direction: GraphSimLink["direction"],
 ): string {
-  if (direction === "out") return t("reader.graphEdgeDirectionOut");
+  if (direction === DOCUMENT_GRAPH_EDGE_DIRECTIONS.byKey.Out) return t("reader.graphEdgeDirectionOut");
   return t("reader.graphEdgeDirectionIn");
 }
 
@@ -30,7 +31,7 @@ export function LocalGraphEdgeEvidenceCard({
   readonly onOpenDocument?: ((documentId: DocumentId) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const isLink = link.kind === "link";
+  const isLink = link.kind === DOCUMENT_GRAPH_EDGE_KINDS.byKey.Link;
   const relatedDocumentId = link.sourceId === centerDocumentId ? link.targetId : link.sourceId;
   const quote = link.evidenceQuote?.trim() ?? "";
   const sourceTitle = link.sourceTitle.trim() || t("common.untitled");

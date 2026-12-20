@@ -2,6 +2,9 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   type AttachmentId,
   type DocumentId,
   type ObjectBlobRecord,
@@ -52,12 +55,12 @@ async function indexSingleBoundTarget(
 ): Promise<void> {
   // Comment inline refs are permission-gated separately and must not escalate parent FTS.
   if (binding.sourceRefId) return;
-  if (binding.objectType === "document") {
+  if (binding.objectType === CORE_ENTITY_TYPES.byKey.Document) {
     const doc = await kernel.proseTree.getDocumentById(
       workspaceId,
       asDocumentId(binding.objectId),
     );
-    if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") return;
+    if (!doc || doc.trashedAt !== null || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return;
     await kernel.searchRag.upsertSearchIndexAndFts({
       entityKey: `att:${blobId}:${doc.id}`,
       workspaceId,
@@ -74,14 +77,14 @@ async function indexSingleBoundTarget(
     });
     return;
   }
-  if (binding.objectType === "outline_node") {
+  if (binding.objectType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     const documentId = await resolveOutlineNodeDocumentId(
       kernel,
       workspaceId,
       asOutlineNodeId(binding.objectId),
     );
     const doc = await kernel.proseTree.getDocumentById(workspaceId, documentId);
-    if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") return;
+    if (!doc || doc.trashedAt !== null || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return;
     await kernel.searchRag.upsertSearchIndexAndFts({
       entityKey: `att:${blobId}:${binding.objectId}`,
       workspaceId,
@@ -98,7 +101,7 @@ async function indexSingleBoundTarget(
     });
     return;
   }
-  if (binding.objectType === "task") {
+  if (binding.objectType === CORE_ENTITY_TYPES.byKey.Task) {
     const task = await kernel.work.getTaskById(workspaceId, asTaskId(binding.objectId));
     if (!task || task.trashedAt !== null) return;
     await kernel.searchRag.upsertSearchIndexAndFts({
@@ -121,7 +124,7 @@ async function indexSingleBoundTarget(
     !object ||
     object.trashedAt !== null ||
     object.deletedAt !== null ||
-    object.visibility !== "user" ||
+    object.visibility !== DOCUMENT_VISIBILITIES.byKey.User ||
     !object.spaceId
   ) {
     return;
@@ -170,13 +173,13 @@ export async function syncDocumentAttachmentFtsFromDerivatives(
   runInTx: InkadeDbKernel["tx"]["runInTx"],
 ): Promise<void> {
   const doc = await kernel.proseTree.getDocumentById(workspaceId, documentId);
-  if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") return;
+  if (!doc || doc.trashedAt !== null || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return;
 
   const docBindings = await kernel.blob.listObjectBlobs(workspaceId, "document", documentId);
   const targets: ObjectBlobRecord[] = docBindings.filter(
     (binding) => binding.deletedAt === null && !binding.sourceRefId,
   );
-  if (doc.kind === "outline") {
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     const nodes = await kernel.proseTree.listOutlineNodes(doc.id);
     for (const node of nodes) {
       if (!node.contentMarkdown.includes("att_") && !(node.noteMarkdown ?? "").includes("att_")) {

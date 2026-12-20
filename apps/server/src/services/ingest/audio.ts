@@ -1,5 +1,9 @@
 import {
+  AUDIO_LANGUAGE_HINTS,
+  AUDIO_TRANSCRIBE_MODES,
+  AUDIO_TRANSCRIBE_TARGETS,
   containsCjk,
+  DOCUMENT_KINDS,
   InkadeError,
   todayLocalDateString,
   validateControlledCaptureSourceMetaRecord,
@@ -34,11 +38,11 @@ async function resolveAudioTargetWriteAccess(
   requestedSpaceId: SpaceId | undefined,
   dailyDate: string,
 ): Promise<SpaceId | undefined> {
-  if (target === "daily") {
+  if (target === AUDIO_TRANSCRIBE_TARGETS.byKey.Daily) {
     await deps.outlineService.assertDailyWriteAccess(principal, dailyDate);
     return undefined;
   }
-  if (target === "document" && effectiveDocumentId) {
+  if (target === AUDIO_TRANSCRIBE_TARGETS.byKey.Document && effectiveDocumentId) {
     const doc = await deps.kernel.proseTree.getDocumentById(
       principal.workspaceId,
       effectiveDocumentId,
@@ -49,7 +53,7 @@ async function resolveAudioTargetWriteAccess(
     const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
     assertScope(
       principal.scope,
-      doc.kind === "outline" ? "append" : "write",
+      doc.kind === DOCUMENT_KINDS.byKey.Outline ? "append" : "write",
       {
         entityType: "document",
         entitySubtype: doc.kind,
@@ -81,7 +85,7 @@ function normalizeAudioTranscribeRequest(
   const dailyDate = input.dailyDate ?? todayLocalDateString();
   const resolvedLanguage =
     input.language?.trim() ||
-    (input.languageHint === "zh" ? "zh" : input.languageHint === "en" ? "en" : undefined);
+    (input.languageHint === AUDIO_LANGUAGE_HINTS.byKey.Zh ? "zh" : input.languageHint === AUDIO_LANGUAGE_HINTS.byKey.En ? "en" : undefined);
   return { effectiveDocumentId, effectiveMode, target, dailyDate, resolvedLanguage };
 }
 
@@ -108,7 +112,7 @@ async function mergeVoiceTranscriptWithAi(params: {
     isZh,
   } = params;
   const aiRewriteService = deps.aiRewriteService;
-  if (effectiveMode !== "merge_notes" || !aiRewriteService || !aiEnabled) {
+  if (effectiveMode !== AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes || !aiRewriteService || !aiEnabled) {
     return undefined;
   }
   try {
@@ -251,8 +255,8 @@ export async function transcribeAudioAndSaveOp(
 
   const userNotes = (input.userNotesMarkdown ?? "").trim();
   const isZh =
-    input.languageHint === "zh" ||
-    input.languageHint === "zh-en" ||
+    input.languageHint === AUDIO_LANGUAGE_HINTS.byKey.Zh ||
+    input.languageHint === AUDIO_LANGUAGE_HINTS.byKey.ZhEn ||
     containsCjk(`${transcript} ${userNotes}`);
   const suggestedActionItems = extractSuggestedActionItems(transcript);
   const mergedNotesMarkdown = await mergeVoiceTranscriptWithAi({
@@ -280,7 +284,8 @@ export async function transcribeAudioAndSaveOp(
   const nodeMarkdown = `${mergedNotesMarkdown || transcript} (${audioLinkMd})`;
   const documentTitle = resolveVoiceNoteDocumentTitle(input.title, transcript, today);
   const targetSpaceId =
-    target === "daily" || (target === "document" && effectiveDocumentId)
+    target === AUDIO_TRANSCRIBE_TARGETS.byKey.Daily ||
+    (target === AUDIO_TRANSCRIBE_TARGETS.byKey.Document && effectiveDocumentId)
       ? undefined
       : captureSpaceId;
 
@@ -295,7 +300,7 @@ export async function transcribeAudioAndSaveOp(
       nodeMarkdown,
       bodyMarkdown: formattedBody,
       documentTitle,
-      documentKind: effectiveMode === "merge_notes" ? "article" : "clip",
+      documentKind: effectiveMode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes ? "article" : "clip",
       ...(targetSpaceId !== undefined ? { spaceId: targetSpaceId } : {}),
       tags: [...new Set(["voice", ...(input.tags ?? [])])],
       userNotesPresent: userNotes.length > 0,

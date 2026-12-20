@@ -2,6 +2,7 @@ import {
   asDocumentId,
   asOutlineNodeId,
   buildHighlightSegments,
+  CORE_ENTITY_TYPES,
   formatHighlightSegmentsAsMarkdown,
   mergeUnifiedSearchHits,
   type DocumentId,
@@ -60,15 +61,15 @@ export function resolveSearchResultRoute(
     "entityType" | "entityId" | "documentId" | "projectId" | "nodeId"
   >,
 ): string {
-  if (item.entityType === "task") {
+  if (item.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     return buildMobileTaskRoutePath(item.entityId);
   }
-  if (item.entityType === "project") {
+  if (item.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     return buildMobileProjectRoutePath(item.projectId ?? item.entityId);
   }
   const docId = item.documentId ?? item.entityId;
   const nodeId =
-    item.nodeId ?? (item.entityType === "outline_node" ? item.entityId : undefined);
+    item.nodeId ?? (item.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode ? item.entityId : undefined);
   return buildMobileDocumentRoutePath(docId, nodeId ? { nodeId } : undefined);
 }
 
@@ -126,7 +127,7 @@ export function toMobileSearchResultItem(
   item: UnifiedSearchResultItem,
 ): MobileSearchResultItem {
   const resolvedNodeId =
-    item.nodeId ?? (item.entityType === "outline_node" ? asOutlineNodeId(item.entityId) : null);
+    item.nodeId ?? (item.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode ? asOutlineNodeId(item.entityId) : null);
   return {
     entityType: item.entityType,
     entityId: item.entityId,

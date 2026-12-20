@@ -33,6 +33,7 @@ import { useDocumentInspectorQueries } from "./useDocumentInspectorQueries.ts";
 import { useInspectorAnnotationsData } from "./useInspectorAnnotationsData.ts";
 import { useInspectorMutations } from "./useInspectorMutations.ts";
 import { useInspectorTabAndFocusState } from "./useInspectorTabAndFocusState.ts";
+import { ADE_THREAD_STATUSES, DOCUMENT_KINDS, PROPERTY_SCHEMA_SCOPE_TYPES } from "@inkade/core";
 
 export interface UseDocumentInspectorDataOptions {
   readonly documentId: DocumentId | null;
@@ -148,10 +149,10 @@ export function useDocumentInspectorData({
   const hasActivityAttention = useMemo(
     () =>
       Boolean(queries.doc?.unreadAgentUpdate) ||
-      filteredBindings.some((b) => b.status === "running" || b.status === "waiting_input" || b.status === "failed" || b.unreadResult),
+      filteredBindings.some((b) => b.status === ADE_THREAD_STATUSES.byKey.Running || b.status === ADE_THREAD_STATUSES.byKey.WaitingInput || b.status === ADE_THREAD_STATUSES.byKey.Failed || b.unreadResult),
     [queries.doc?.unreadAgentUpdate, filteredBindings],
   );
-  const hasUrgentActivity = filteredBindings.some((b) => b.status === "waiting_input" || b.status === "failed");
+  const hasUrgentActivity = filteredBindings.some((b) => b.status === ADE_THREAD_STATUSES.byKey.WaitingInput || b.status === ADE_THREAD_STATUSES.byKey.Failed);
   const activeShareLinks = useMemo<readonly ShareLink[]>(() => filterActiveShareLinks(queries.shareLinksQuery.data), [queries.shareLinksQuery.data]);
   const shareLinks = useMemo<readonly ShareLink[]>(() => filterVisibleShareLinks(queries.shareLinksQuery.data), [queries.shareLinksQuery.data]);
   const allDocs = useMemo(() => queries.allDocsQuery.data ?? EMPTY_DOCS, [queries.allDocsQuery.data]);
@@ -159,7 +160,7 @@ export function useDocumentInspectorData({
   const handleNavigateDoc = (targetDocumentId: DocumentId, sourceNodeId?: OutlineNodeId | null): void => {
     const matched = allDocs.find((item) => item.id === targetDocumentId);
     const opts = sourceNodeId ? { nodeId: sourceNodeId } : undefined;
-    if (matched?.kind === "outline" && matched.dailyDate) navigation.openDaily(matched.dailyDate, opts);
+    if (matched?.kind === DOCUMENT_KINDS.byKey.Outline && matched.dailyDate) navigation.openDaily(matched.dailyDate, opts);
     else navigation.openDocument(targetDocumentId, opts);
   };
   const handleOpenRelatedDoc = (hit: RelatedDocumentHit): void => handleNavigateDoc(hit.documentId);
@@ -175,7 +176,7 @@ export function useDocumentInspectorData({
   const schemaFields = useMemo(() => {
     const list = queries.spaceSchemasQuery.data ?? [];
     const matched = list.find(
-      (s) => s.spaceId === queries.doc?.spaceId || (s.scopeType === "space" && s.scopeId === queries.doc?.spaceId),
+      (s) => s.spaceId === queries.doc?.spaceId || (s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === queries.doc?.spaceId),
     );
     return matched?.fields ?? [];
   }, [queries.doc?.spaceId, queries.spaceSchemasQuery.data]);

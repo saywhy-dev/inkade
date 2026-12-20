@@ -17,6 +17,7 @@ import { DocumentFirstFrameVeil } from "./DocumentFirstFrameVeil.tsx";
 import { DocumentMetadataStrip, DocumentQuickViewCard } from "./DocumentReaderChrome.tsx";
 import { useEditorCanvasSessionFence } from "./EditorCanvasSessionFence.tsx";
 import { EditorCanvasWebView, type CanvasInitState } from "./EditorCanvasWebView.tsx";
+import { MOBILE_CANVAS_MODES } from "@inkade/core";
 
 type DocumentCanvasWebViewComponent = typeof EditorCanvasWebView;
 
@@ -52,12 +53,12 @@ export function DocumentCanvasSurface({
   const router = useRouter();
   const { t } = useInkadeTranslation();
   const showQuickView =
-    ctrl.mode === "read" &&
+    ctrl.mode === MOBILE_CANVAS_MODES.byKey.Read &&
     !ctrl.chromeHidden &&
     !ctrl.findOpen &&
     ctrl.quickViewScrollVisible &&
     Boolean(ctrl.quickSummary);
-  const showMetaStrip = ctrl.mode === "read" && !ctrl.chromeHidden && ctrl.metaStripVisible;
+  const showMetaStrip = ctrl.mode === MOBILE_CANVAS_MODES.byKey.Read && !ctrl.chromeHidden && ctrl.metaStripVisible;
   const metaSpace = ctrl.spaces.find((space) => space.id === document.spaceId) ?? null;
   const CanvasWebView = canvasWebViewForTesting ?? EditorCanvasWebView;
   const sessionFence = useEditorCanvasSessionFence();

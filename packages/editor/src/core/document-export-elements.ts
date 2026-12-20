@@ -5,12 +5,13 @@ import type {
 } from "@inkade/core";
 import { t as translate } from "@inkade/i18n";
 import type { Element } from "hast";
+import { INKADE_PENDING_STATUSES } from "@inkade/core";
 
 export function buildPendingExportElement(parsed: InkadePendingPayload): Element {
   const badgeText =
-    parsed.status === "error"
+    parsed.status === INKADE_PENDING_STATUSES.byKey.Error
       ? translate("inkadePending.badgeError")
-      : parsed.status === "queued"
+      : parsed.status === INKADE_PENDING_STATUSES.byKey.Queued
         ? translate("inkadePending.badgeQueued")
         : translate("inkadePending.exportBadge");
   const labelText = parsed.label || translate("inkadePending.defaultLabel");

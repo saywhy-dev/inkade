@@ -1,5 +1,6 @@
 import {
   buildCompactDiffPreview,
+  DOCUMENT_KINDS,
   InkadeError,
   parseDocumentOnceCached,
   resolveDocumentDisplayTitle,
@@ -47,7 +48,7 @@ function validateDocumentUpdateScopes(
     );
   }
   if (
-    current.kind === "outline" &&
+    current.kind === DOCUMENT_KINDS.byKey.Outline &&
     input.contentMarkdown !== undefined &&
     input.contentMarkdown !== current.contentMarkdown
   ) {
@@ -236,7 +237,7 @@ export async function updateDocumentOp(
     tags: effectiveTags,
     triageNoteMarkdown: input.triage?.noteMarkdown,
   });
-  if (shouldValidateTags && current.kind === "outline") {
+  if (shouldValidateTags && current.kind === DOCUMENT_KINDS.byKey.Outline) {
     const existingNodes = await deps.kernel.proseTree.listOutlineNodes(current.id);
     assertMergedOutlineDocumentLimits(
       { kind: "outline", tags: effectiveTags ?? current.tags },

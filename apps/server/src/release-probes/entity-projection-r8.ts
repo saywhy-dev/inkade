@@ -7,7 +7,10 @@ import {
   asOutlineNodeId,
   asUserId,
   asWakeEventId,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
+  DOCUMENT_KINDS,
   ID_PREFIXES,
   isInkadeError,
   resolveScopeForWorkspaceRole,
@@ -368,7 +371,7 @@ async function verifyOutlineTrustTierSseAndRestoreParity(
     includeArchived: true,
   });
   const outlineEvents = captured.filter(
-    (ev) => ev.type === "entity.changed" && ev.entityType === "outline_node",
+    (ev) => ev.type === "entity.changed" && ev.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode,
   );
   const visible = outlineEvents.filter((ev) =>
     isEventVisibleToScope(ev, tierPrincipal.scope, spaces),
@@ -387,7 +390,7 @@ async function verifyOutlineTrustTierSseAndRestoreParity(
     instance.services.outline.restoreRevisionSnapshot(tierPrincipal, clipOutline.id, clipRev1.id),
   );
   const ok =
-    visible.some((ev) => ev.documentId === ownerOutline.id && ev.trustTier === "owner_authored") &&
+    visible.some((ev) => ev.documentId === ownerOutline.id && ev.trustTier === CONTENT_TRUST_TIERS.byKey.OwnerAuthored) &&
     !visible.some((ev) => ev.documentId === clipOutline.id) &&
     restored.document.id === ownerOutline.id &&
     clipErr.status === 404 &&
@@ -626,8 +629,8 @@ async function verifyRevisionDiffAndAuditParity(
   const syncMirrorOk =
     syncRes?.status === "applied" &&
     newNonTransportAuditRows.length === 0 &&
-    changes.some((c) => c.entityType === "document" && c.entityId === srcDoc.id) &&
-    changes.some((c) => c.entityType === "document" && c.entityId === sibDoc.id);
+    changes.some((c) => c.entityType === CORE_ENTITY_TYPES.byKey.Document && c.entityId === srcDoc.id) &&
+    changes.some((c) => c.entityType === CORE_ENTITY_TYPES.byKey.Document && c.entityId === sibDoc.id);
 
   return artDiffOk && outlineDiffOk && auditOk && syncMirrorOk;
 }
@@ -698,10 +701,10 @@ function verifyDisplayAndAuditParityR8(events: readonly InkadeEvent[]): boolean 
     events.every(
       (ev) =>
         ev.type === "entity.changed" &&
-        ev.entityType === "outline_node" &&
+        ev.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode &&
         typeof ev.entityId === "string" &&
         typeof ev.documentId === "string" &&
-        ev.documentKind === "outline" &&
+        ev.documentKind === DOCUMENT_KINDS.byKey.Outline &&
         typeof ev.spaceId === "string" &&
         typeof ev.trustTier === "string",
     );

@@ -1,10 +1,11 @@
 import {
   asSpaceId,
+  DOCUMENT_KINDS,
   isPlainRecord,
   truncateText,
   type DocumentId,
-  type EntityRef,
   type DocumentRecord,
+  type EntityRef,
   type OutlineNodeId,
   type Space,
   type SpaceId,
@@ -195,7 +196,7 @@ export async function resolveExistingDailyDocumentId(params: {
         isPlainRecord(entity.data) &&
         entity.data.dailyDate === todayDate &&
         entity.data.trashedAt === null &&
-        entity.data.kind === "outline"
+        entity.data.kind === DOCUMENT_KINDS.byKey.Outline
       ) {
         return entity.data.id;
       }

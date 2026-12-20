@@ -1,5 +1,10 @@
 import {
+  ADE_THREAD_STATUSES,
   asDocumentId,
+  AUDIT_PRINCIPAL_KINDS,
+  COMMENT_ANCHOR_KINDS,
+  COMMENT_STATUSES,
+  CORE_ENTITY_TYPES,
   createEntityCommentInputSchema,
   createEntityLinkInputSchema,
   createNormalizedTextIndex,
@@ -42,19 +47,19 @@ type AuthorizedTarget = Awaited<ReturnType<typeof authorizeTargetEntity>>;
 
 function resolveCommentAuthorInfo(principal: Principal) {
   const trustTier =
-    principal.kind === "token"
+    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
       ? ("agent_authored" as const)
       : isWorkspaceOwnerPrincipal(principal)
         ? ("owner_authored" as const)
         : ("collaborator_input" as const);
   const authorType =
-    principal.kind === "token"
+    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
       ? ("agent" as const)
       : isWorkspaceOwnerPrincipal(principal)
         ? ("human" as const)
         : ("collaborator" as const);
   const authorId = principal.actorId;
-  const authorName = principal.kind === "token" ? principal.tokenName : principal.userId;
+  const authorName = principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenName : principal.userId;
   return { trustTier, authorType, authorId, authorName };
 }
 
@@ -76,9 +81,9 @@ async function tryResolveCommentBindingId(
   if (!binding) return null;
   if (
     binding.releasedAt !== null ||
-    binding.status === "canceled" ||
-    binding.status === "failed" ||
-    binding.status === "expired"
+    binding.status === ADE_THREAD_STATUSES.byKey.Canceled ||
+    binding.status === ADE_THREAD_STATUSES.byKey.Failed ||
+    binding.status === ADE_THREAD_STATUSES.byKey.Expired
   ) {
     return null;
   }
@@ -160,8 +165,8 @@ async function handleEntityCommentCreate(
   }
   let resolvedAnchor = parsed.anchor ?? null;
   if (
-    parsed.anchorKind === "text_quote" &&
-    parsed.targetType === "document" &&
+    parsed.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote &&
+    parsed.targetType === CORE_ENTITY_TYPES.byKey.Document &&
     resolvedAnchor?.quote &&
     !resolvedAnchor.anchorStatus
   ) {
@@ -286,9 +291,9 @@ async function handleEntityCommentUpdate(
   });
   const updated = await deps.kernel.object.updateComment(wsId, existing.id, parsed, {
     resolvedByType:
-      parsed.status === "resolved"
+      parsed.status === COMMENT_STATUSES.byKey.Resolved
         ? principal.actorType
-        : parsed.status === "open"
+        : parsed.status === COMMENT_STATUSES.byKey.Open
           ? null
           : undefined,
   });
@@ -486,7 +491,7 @@ export async function handleCommentLinkSyncOp(
   execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   assertNoProtectedSyncFields(op);
-  if (op.relation === "entity_comment") {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.EntityComment) {
     if (op.action === "create") return handleEntityCommentCreate(deps, principal, op, execCtx);
     if (op.action === "update") return handleEntityCommentUpdate(deps, principal, op);
     return handleEntityCommentDelete(deps, principal, op);

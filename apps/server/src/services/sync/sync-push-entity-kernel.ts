@@ -2,12 +2,15 @@ import {
   asProjectId,
   asSpaceId,
   attachEntityTagInputSchema,
+  AUDIT_PRINCIPAL_KINDS,
+  CORE_ENTITY_TYPES,
   createThreadBindingInputSchema,
   DEFAULT_HOST_KIND,
   detachEntityTagInputSchema,
   ID_PREFIXES,
   InkadeError,
   normalizeTagKey,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   updateThreadBindingInputSchema,
   upsertEntityPropertySchemaInputSchema,
   type PropertySchemaScopeType,
@@ -66,7 +69,7 @@ async function authorizeSchemaWriteScope(
   notFoundMessage = "Property schema not found",
 ): Promise<SpaceId | null> {
   assertNonEmptyWritePrincipal(principal, "mutate property schema");
-  if (scopeType === "workspace" || scopeType === "template") {
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace || scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template) {
     assertAdminPrincipal(principal, allSpaces);
     assertScope(
       principal.scope,
@@ -76,7 +79,7 @@ async function authorizeSchemaWriteScope(
     );
     return null;
   }
-  if (scopeType === "space") {
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space) {
     if (
       !scopeId ||
       !allSpaces.some((s) => s.id === scopeId) ||
@@ -274,7 +277,7 @@ async function handleAttachmentEntityBinding(
     ...(op.role !== undefined ? { role: op.role } : {}),
     ...(op.sourceRefId !== undefined ? { sourceRefId: op.sourceRefId } : {}),
   });
-  if (op.targetType === "document") {
+  if (op.targetType === CORE_ENTITY_TYPES.byKey.Document) {
     await purgeDocumentAttachmentFts(deps.kernel, wsId, op.blobId, op.targetType, op.targetId);
   }
   return { status: "applied", canonicalEntityId: removed[0]?.id ?? op.entityId, mutated: removed.length > 0 };
@@ -443,7 +446,7 @@ async function handleThreadBindingSyncOp(
   const created = await deps.kernel.withTx(async () => {
     const row = await deps.kernel.object.upsertThreadBinding(wsId, parsedCreate, {
       id: op.entityId,
-      createdByTokenId: principal.kind === "token" ? principal.tokenId : null,
+      createdByTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null,
     });
     await promoteDelegatedTaskOnRunningBindingInTx(deps.kernel, wsId, row);
     return row;
@@ -459,16 +462,16 @@ export async function handleEntityKernelSyncOp(
 ): Promise<SyncOpHandledResult> {
   assertNoProtectedSyncFields(op);
   switch (op.relation) {
-    case "entity_comment":
-    case "entity_link":
+    case CORE_ENTITY_TYPES.byKey.EntityComment:
+    case CORE_ENTITY_TYPES.byKey.EntityLink:
       return handleCommentLinkSyncOp(deps, principal, op, execCtx);
-    case "entity_tag":
+    case CORE_ENTITY_TYPES.byKey.EntityTag:
       return handleTagAttachOrDetach(deps, principal, op);
-    case "object_blob":
+    case CORE_ENTITY_TYPES.byKey.ObjectBlob:
       return handleAttachmentEntityBinding(deps, principal, op);
-    case "entity_property_schema":
+    case CORE_ENTITY_TYPES.byKey.EntityPropertySchema:
       return handleEntityPropertySchemaSyncOp(deps, principal, op);
-    case "thread_binding":
+    case CORE_ENTITY_TYPES.byKey.ThreadBinding:
       return handleThreadBindingSyncOp(deps, principal, op);
   }
 }

@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeMutation } from "@inkade/sdk/react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface HistoryWritebackOptions {
   readonly documentId: DocumentId | null;
@@ -90,7 +91,7 @@ export function useHistoryReviewMutations({ documentId, doc, onWritebackSuccess 
 
   return {
     doc,
-    canWriteMarkdown: doc ? doc.kind !== "outline" : false,
+    canWriteMarkdown: doc ? doc.kind !== DOCUMENT_KINDS.byKey.Outline : false,
     applyMarkdownMutation,
     restoreRevisionMutation,
     rollbackBatchMutation,

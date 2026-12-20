@@ -1,5 +1,6 @@
 import {
   buildCompactDiffPreview,
+  DOCUMENT_KINDS,
   extractPendingBlocks,
   extractToc,
   extractTypedFenceBlocks,
@@ -194,7 +195,7 @@ export async function preparePatchDocumentSectionOp(
 ): Promise<PreparedPatchSection | undefined> {
   if (!deps.largeDocWorker) return undefined;
   const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
-  if (!current || current.trashedAt !== null || current.kind === "outline") return undefined;
+  if (!current || current.trashedAt !== null || current.kind === DOCUMENT_KINDS.byKey.Outline) return undefined;
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
   if (
     !hasScopeAccess(
@@ -240,7 +241,7 @@ export async function patchDocumentSectionOp(
       `Document "${documentId}" is in trash and must be restored before patching`,
     );
   }
-  if (current.kind === "outline") {
+  if (current.kind === DOCUMENT_KINDS.byKey.Outline) {
     throw new InkadeError(
       "VALIDATION_ERROR",
       "Outline documents do not support markdown section patching",

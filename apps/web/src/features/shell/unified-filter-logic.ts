@@ -1,4 +1,4 @@
-import { tagMatchesHierarchyFilter, type CanonicalFilterRule, type FilterRuleOperator } from "@inkade/core";
+import { FILTER_RULE_OPERATORS, tagMatchesHierarchyFilter, type CanonicalFilterRule, type FilterRuleOperator } from "@inkade/core";
 import type React from "react";
 import {
   type FilterRuleInput,
@@ -93,7 +93,7 @@ export function matchesFilterValueRule(
 ): boolean {
   if (!rule || rule.values.length === 0) return true;
   const hasValue = typeof value === "string" && rule.values.includes(value);
-  return rule.operator === "is_not" ? !hasValue : hasValue;
+  return rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot ? !hasValue : hasValue;
 }
 
 export function matchesTagHierarchyRule(
@@ -103,7 +103,7 @@ export function matchesTagHierarchyRule(
   if (!rule || rule.values.length === 0) return true;
   const wanted = rule.values.map((value) => value.replace(/^#/u, "").trim()).filter(Boolean);
   const hit = tags.some((tag) => wanted.some((value) => tagMatchesHierarchyFilter(tag, value)));
-  return rule.operator === "is_not" ? !hit : hit;
+  return rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot ? !hit : hit;
 }
 
 export function formatRuleValuesSummary(

@@ -3,7 +3,9 @@ import {
   asProjectId,
   asTaskId,
   buildEmbeddingModelKey,
+  CORE_ENTITY_TYPES,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+  EMBEDDING_PROVIDER_PRESETS,
   isSystemInternalDocument,
   type ChunkEmbeddingRecord,
   type DocumentKind,
@@ -79,7 +81,7 @@ async function resolveMissingChunkEmbeddings(params: {
   }
 
   const canReusePrecomputedLocal =
-    embedder.providerName === "local" &&
+    embedder.providerName === EMBEDDING_PROVIDER_PRESETS.byKey.Local &&
     precomputedLocalVectors !== null &&
     precomputedLocalVectors.length === drafts.length &&
     missingChunks.every((chunk) => {
@@ -161,7 +163,7 @@ async function removeEntityFromSearchIndexes(params: {
   const { kernel, oramaIndex, centroidCache, workspaceId, target } = params;
   await kernel.searchRag.deleteEntityChunks(workspaceId, target);
   await oramaIndex.removeEntity(workspaceId, target);
-  if (target.entityType === "document") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
   }
 }
@@ -255,7 +257,7 @@ async function indexEntityPayload(params: {
     let ranAsync = false;
     if (largeDocWorker) {
       const workerResult = await largeDocWorker.chunkAndEmbedEntity(toChunkEntityInput(currentPayload), {
-        embedLocal: embedder.providerName === "local",
+        embedLocal: embedder.providerName === EMBEDDING_PROVIDER_PRESETS.byKey.Local,
         dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
       });
       drafts = workerResult.drafts;
@@ -348,7 +350,7 @@ async function indexEntityPayload(params: {
         target,
         oramaEntries,
       );
-      if (target.entityType === "document") {
+      if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
         const centroid = averageVectors(oramaEntries.map((entry) => entry.vector));
         centroidCache.updateEntry(workspaceId, effectiveModelKey, asDocumentId(target.entityId), {
           updatedAt: currentPayload.updatedAt,
@@ -357,7 +359,7 @@ async function indexEntityPayload(params: {
       }
     } else {
       await oramaIndex.removeEntity(workspaceId, target);
-      if (target.entityType === "document") {
+      if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
         centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
       }
     }
@@ -448,12 +450,12 @@ export async function hydrateOramaFromEntityChunks(params: {
     const batch = uniqueEntries.slice(offset, offset + META_HYDRATE_BATCH_SIZE);
     await Promise.all(
       batch.map(async ([key, ref]) => {
-        if (ref.entityType === "document") {
+        if (ref.entityType === CORE_ENTITY_TYPES.byKey.Document) {
           const doc = await kernel.proseTree.getDocumentById(workspaceId, asDocumentId(ref.entityId));
           if (doc && doc.trashedAt === null && !isSystemInternalDocument(doc)) {
             metaByKey.set(key, { title: doc.title, kind: doc.kind, projectId: null, tags: doc.tags });
           }
-        } else if (ref.entityType === "task" && kernel.work) {
+        } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.Task && kernel.work) {
           const task = await kernel.work.getTaskById(workspaceId, asTaskId(ref.entityId));
           if (task && task.trashedAt === null) {
             metaByKey.set(key, {
@@ -463,7 +465,7 @@ export async function hydrateOramaFromEntityChunks(params: {
               tags: task.tags,
             });
           }
-        } else if (ref.entityType === "project" && kernel.work) {
+        } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.Project && kernel.work) {
           const project = await kernel.work.getProjectById(workspaceId, asProjectId(ref.entityId));
           if (project && project.archivedAt === null) {
             metaByKey.set(key, {
@@ -487,7 +489,7 @@ export async function hydrateOramaFromEntityChunks(params: {
     if (!emb || emb.vector.length !== activeDimensions) continue;
     const key = `${c.entityType}:${c.entityId}`;
     const meta = metaByKey.get(key);
-    if (c.entityType === "document" && !meta) continue;
+    if (c.entityType === CORE_ENTITY_TYPES.byKey.Document && !meta) continue;
     entries.push({
       chunk: c,
       title: meta?.title ?? c.entityId,

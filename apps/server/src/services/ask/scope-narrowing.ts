@@ -4,8 +4,10 @@ import {
   asProjectId,
   asSpaceId,
   asTaskId,
+  CORE_ENTITY_TYPES,
   getSavedViewTarget,
   InkadeError,
+  SAVED_VIEW_TARGETS,
   type AgentStepSource,
   type AskRequestInput,
   type DocumentId,
@@ -66,7 +68,7 @@ async function resolveExplicitEntityRef(
     readonly explicitProjects: ProjectRecord[];
   },
 ): Promise<void> {
-  if (ref.entityType === "document") {
+  if (ref.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     const { doc } = await loadAuthorizedActiveDocument(
       deps.kernel,
       principal,
@@ -80,7 +82,7 @@ async function resolveExplicitEntityRef(
     }
     return;
   }
-  if (ref.entityType === "task") {
+  if (ref.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     const { task } = await loadAuthorizedTask(
       deps.kernel,
       principal,
@@ -91,7 +93,7 @@ async function resolveExplicitEntityRef(
     if (scopeSources.length < 6) scopeSources.push({ label: task.title, kind: "doc" });
     return;
   }
-  if (ref.entityType === "project") {
+  if (ref.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     const { project } = await loadAuthorizedProject(
       deps.kernel,
       principal,
@@ -102,7 +104,7 @@ async function resolveExplicitEntityRef(
     if (scopeSources.length < 6) scopeSources.push({ label: project.name, kind: "space" });
     return;
   }
-  if (ref.entityType === "entity_comment") {
+  if (ref.entityType === CORE_ENTITY_TYPES.byKey.EntityComment) {
     const comment = await deps.kernel.object.getCommentById(
       principal.workspaceId,
       asEntityCommentId(ref.entityId),
@@ -168,7 +170,7 @@ export async function narrowScopeBySavedView(
     throw new InkadeError("NOT_FOUND", `Saved view "${savedViewId}" not found`);
   }
   const viewTarget = getSavedViewTarget(view);
-  if (viewTarget === "documents") {
+  if (viewTarget === SAVED_VIEW_TARGETS.byKey.Documents) {
     const f = view.filter;
     const queryResult = await deps.viewQuery.queryView(principal, {
       ...(f.spaceId ? { spaceId: asSpaceId(f.spaceId) } : {}),
@@ -186,7 +188,7 @@ export async function narrowScopeBySavedView(
       inferredEntityType: "document",
     };
   }
-  const entType = viewTarget === "tasks" ? "task" : "project";
+  const entType = viewTarget === SAVED_VIEW_TARGETS.byKey.Tasks ? "task" : "project";
   const res = await deps.viewQuery.queryEntities(principal, {
     entityTypes: [entType],
     ...(view.filter.spaceId ? { spaceId: view.filter.spaceId } : {}),
@@ -212,7 +214,7 @@ export async function narrowScopeByTag(
 ): Promise<Set<string> | undefined> {
   if (!context.tag) return undefined;
   scopeSources.push({ label: `#${context.tag}`, kind: "tag" });
-  if (entityTypeFilter && entityTypeFilter !== "document") return undefined;
+  if (entityTypeFilter && entityTypeFilter !== CORE_ENTITY_TYPES.byKey.Document) return undefined;
 
   const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces].map(asSpaceId);
   const { documents: taggedDocs } = await listAuthorizedSummaries(
@@ -225,5 +227,5 @@ export async function narrowScopeByTag(
       ...(spaceIds !== undefined ? { spaceIds } : {}),
     },
   );
-  return entityTypeFilter === "document" ? new Set(taggedDocs.map((d) => d.id)) : undefined;
+  return entityTypeFilter === CORE_ENTITY_TYPES.byKey.Document ? new Set(taggedDocs.map((d) => d.id)) : undefined;
 }

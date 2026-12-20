@@ -1,12 +1,16 @@
 import { basename, extname } from "node:path";
 import {
-  InkadeError,
+  ACTOR_TYPES,
   asDocumentId,
   asOutlineNodeId,
+  DOCUMENT_KINDS,
+  IMPORT_CONFLICT_POLICIES,
+  InkadeError,
   normalizeDocumentSlug,
   parseDocumentOnceCached,
   serializeMarkdownWithFrontmatter,
   stripControlPlaneProperties,
+  type ApiTokenId,
   type ContentTrustTier,
   type DocumentId,
   type DocumentRecord,
@@ -15,7 +19,6 @@ import {
   type ParsedMarkdownDocument,
   type Space,
   type SpaceId,
-  type ApiTokenId,
   type UserId,
 } from "@inkade/core";
 import {
@@ -205,14 +208,14 @@ async function planImportDocumentWrite(
     state.matchFingerprint,
     ctx.matchScope,
   );
-  if (matched !== null && ctx.policy === "skip") {
+  if (matched !== null && ctx.policy === IMPORT_CONFLICT_POLICIES.byKey.Skip) {
     return { action: "skip", existing: matched };
   }
   const outline =
-    candidate.kind === "outline"
+    candidate.kind === DOCUMENT_KINDS.byKey.Outline
       ? planImportedOutline(input.markdownBody, outlineActorType(principal), principal.actorId)
       : [];
-  if (matched !== null && ctx.policy === "overwrite") {
+  if (matched !== null && ctx.policy === IMPORT_CONFLICT_POLICIES.byKey.Overwrite) {
     return planImportOverwrite(ctx, kernel, principal, input, matched, outline);
   }
   return planImportCreate(ctx, kernel, principal, input, matched, outline);
@@ -677,7 +680,7 @@ function nonEmptyProperties(
 }
 
 function outlineActorType(principal: Principal): "human" | "agent" {
-  return principal.actorType === "agent" ? "agent" : "human";
+  return principal.actorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human";
 }
 
 /** Rebuilds an overwritten outline: retire the live nodes, then materialize the imported tree. */
@@ -776,7 +779,7 @@ function resolveImportDocumentSlug(
   if (ctx.activeSlugBySpace.has(slugKey)) {
     return undefined;
   }
-  if (ctx.policy === "rename" && (options.matched !== null || options.renamed)) {
+  if (ctx.policy === IMPORT_CONFLICT_POLICIES.byKey.Rename && (options.matched !== null || options.renamed)) {
     return undefined;
   }
   return normalized;
@@ -790,7 +793,7 @@ function resolveCreateTitle(
 ): string {
   let finalTitle = candidate.title;
   const titleTaken = ctx.activeTitleSet.has(candidate.title.trim().toLowerCase());
-  if ((matched !== null || titleTaken) && ctx.policy === "rename") {
+  if ((matched !== null || titleTaken) && ctx.policy === IMPORT_CONFLICT_POLICIES.byKey.Rename) {
     let counter = 2;
     while (ctx.activeTitleSet.has(`${candidate.title} (${counter})`.toLowerCase())) {
       counter += 1;

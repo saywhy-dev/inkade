@@ -1,8 +1,12 @@
 import {
   createTaskInputSchema,
   ID_PREFIXES,
+  INKADE_ERROR_CODES,
   InkadeError,
   isInkadeError,
+  SYNC_LIFECYCLE_TRANSITIONS,
+  SYNC_OP_NAMES,
+  TOKEN_PERMISSIONS,
   updateTaskInputSchema,
   type ProjectId,
   type ProjectMilestoneId,
@@ -95,7 +99,7 @@ async function validateTaskSyncRelations(
           { allSpaces },
         );
       } catch (err) {
-        if (isInkadeError(err) && err.code === "NOT_FOUND") {
+        if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.NotFound) {
           throw new InkadeError("NOT_FOUND", `Project milestone "${refs.milestoneId}" not found`);
         }
         throw err;
@@ -338,7 +342,7 @@ async function handleTaskLifecycle(
   op: Extract<SyncTaskOp, { op: "object.lifecycle" }>,
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
-  const isHardDelete = op.transition === "hard_delete";
+  const isHardDelete = op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete;
   if (isHardDelete) {
     const [existing, allSpaces] = await Promise.all([
       deps.kernel.work.getTaskById(wsId, op.entityId),
@@ -354,7 +358,7 @@ async function handleTaskLifecycle(
           "hard_delete is blocked by token policy (denyHardDelete)",
         );
       }
-      if (principal.scope.permission !== "admin") {
+      if (principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin) {
         throw new SyncRejectedError("FORBIDDEN", "Hard delete requires admin permission");
       }
       return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
@@ -379,7 +383,7 @@ async function handleTaskLifecycle(
     return { status: "applied", canonicalEntityId: existing.id, mutated: true };
   }
   assertNonEmptyWritePrincipal(principal, `task.${op.transition}`);
-  if (op.transition === "restore") {
+  if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore) {
     const { task: existing } = await loadAuthorizedTask(
       deps.kernel,
       principal,
@@ -444,11 +448,11 @@ export async function handleTaskSyncOp(
   op: SyncTaskOp,
 ): Promise<SyncOpHandledResult> {
   switch (op.op) {
-    case "object.upsert":
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
       return handleTaskCreate(deps, principal, op);
-    case "object.patch":
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
       return handleTaskUpdate(deps, principal, op);
-    case "object.lifecycle":
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
       return handleTaskLifecycle(deps, principal, op);
   }
 }

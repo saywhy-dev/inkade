@@ -42,7 +42,7 @@ export function createIntelligenceFormSchema(
           ctx.addIssue({ code: "custom", path: ["model"], message: t("validation.required") });
         }
       }
-      if (vals.embeddingProvider !== "local") {
+      if (vals.embeddingProvider !== EMBEDDING_PROVIDER_PRESETS.byKey.Local) {
         if (!vals.embeddingBaseUrl.trim()) {
           ctx.addIssue({
             code: "custom",

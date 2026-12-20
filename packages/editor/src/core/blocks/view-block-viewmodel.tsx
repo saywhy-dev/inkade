@@ -1,8 +1,11 @@
 import {
   asSpaceId,
   asWorkspaceId,
+  DOCUMENT_KINDS,
   formatPropertyScalar,
   isSafeExternalUrl,
+  PROPERTY_FIELD_TYPES,
+  PROPERTY_NUMBER_FORMATS,
   type DocumentSummary,
   type PropertyFieldDefinition,
   type PropertyFieldType,
@@ -103,8 +106,8 @@ export function toFallbackDocumentSummaries(
       createdAt: "",
       updatedAt: "",
     };
-    if (doc.kind === "clip") return { ...base, kind: "clip" as const };
-    if (doc.kind === "outline") return { ...base, kind: "outline" as const };
+    if (doc.kind === DOCUMENT_KINDS.byKey.Clip) return { ...base, kind: "clip" as const };
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline) return { ...base, kind: "outline" as const };
     return { ...base, kind: "article" as const };
   });
 }
@@ -149,7 +152,7 @@ const VIEW_FIELD_RENDERERS: Readonly<Partial<Record<PropertyFieldType, FieldRend
     const unit = fieldDef?.numberUnit ? ` ${fieldDef.numberUnit}` : "";
     return (
       <span className="font-mono text-xs tabular-nums">
-        {fieldDef?.numberFormat === "percent" ? `${raw}%` : `${raw}${unit}`}
+        {fieldDef?.numberFormat === PROPERTY_NUMBER_FORMATS.byKey.Percent ? `${raw}%` : `${raw}${unit}`}
       </span>
     );
   },
@@ -249,13 +252,13 @@ export function buildViewBoardGroups(params: {
   const { documents, schemaFields, schemaByKey, spaceById, configuredGroupBy, t } = params;
   const groupKey =
     configuredGroupBy ??
-    schemaFields.find((f) => f.type === "select")?.key ??
+    schemaFields.find((f) => f.type === PROPERTY_FIELD_TYPES.byKey.Select)?.key ??
     "kind";
   const fieldDef = schemaByKey.get(groupKey);
   const orderedKeys: string[] = [];
   const grouped = new Map<string, ViewQueryDocumentItem[]>();
 
-  if (fieldDef?.type === "select") {
+  if (fieldDef?.type === PROPERTY_FIELD_TYPES.byKey.Select) {
     for (const opt of fieldDef.options) {
       orderedKeys.push(opt.value);
       grouped.set(opt.value, []);

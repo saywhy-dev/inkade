@@ -46,6 +46,7 @@ import { downloadBinaryFile } from "../../../lib/download.ts";
 import { usePendingConfirm } from "../../../lib/use-pending-confirm.ts";
 import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
+import { PUBLIC_SITE_SOURCE_TYPES } from "@inkade/core";
 
 interface PublicSiteRowProps {
   readonly site: PublicSite;
@@ -95,7 +96,7 @@ function PublicSiteRow({
             {site.enabled ? t("garden.statusLive") : t("garden.statusPaused")}
           </Badge>
           <Badge size="sm" variant="secondary">
-            {site.sourceType === "space" ? t("garden.sourceSpace") : t("garden.sourceSavedView")}
+            {site.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space ? t("garden.sourceSpace") : t("garden.sourceSavedView")}
           </Badge>
         </div>
       }

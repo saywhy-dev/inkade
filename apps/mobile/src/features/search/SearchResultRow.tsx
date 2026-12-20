@@ -1,4 +1,4 @@
-import { formatRelativeTime, type Space } from "@inkade/core";
+import { CORE_ENTITY_TYPES, formatRelativeTime, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useRouter } from "expo-router";
 import React from "react";
@@ -93,7 +93,7 @@ export function SearchResultRow({
           return;
         }
         if (
-          (item.entityType === "document" || item.entityType === "outline_node") &&
+          (item.entityType === CORE_ENTITY_TYPES.byKey.Document || item.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) &&
           item.documentId
         ) {
           void prefetchDocument({

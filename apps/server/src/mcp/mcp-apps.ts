@@ -1,5 +1,6 @@
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  AUDIT_PRINCIPAL_KINDS,
   InkadeError,
   isPlainRecord,
   resolveDocumentDisplayTitle,
@@ -101,7 +102,7 @@ export class McpAppsCardStore {
 }
 
 export function principalKeyOf(principal: Principal): string {
-  return principal.kind === "token"
+  return principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
     ? `tok:${principal.workspaceId}:${principal.tokenId}`
     : `usr:${principal.workspaceId}:${principal.userId}`;
 }

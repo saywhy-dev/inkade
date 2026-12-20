@@ -2,7 +2,9 @@ import {
   asEntityCommentId,
   asProjectId,
   asSpaceId,
+  COMMENT_STATUSES,
   InkadeError,
+  WORKFLOW_SCOPE_TYPES,
   type AuditUndoPayload,
   type EntityRef,
   type InkadeEntityChangeAction,
@@ -154,9 +156,9 @@ async function applyWorkflowStateUndoInTx(
     });
   } else {
     const scopeId =
-      payload.scopeType === "space" && payload.scopeId
+      payload.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && payload.scopeId
         ? asSpaceId(payload.scopeId)
-        : payload.scopeType === "project" && payload.scopeId
+        : payload.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && payload.scopeId
           ? asProjectId(payload.scopeId)
           : null;
     await workflowStates.createWorkflowState(
@@ -221,7 +223,7 @@ async function applyCommentUndoInTx(
       authorType: "human",
       authorName: "Audit Rollback",
     });
-    if (payload.status === "resolved") {
+    if (payload.status === COMMENT_STATUSES.byKey.Resolved) {
       created = await comments.updateCommentStatus(principal.workspaceId, created.id, {
         status: "resolved",
         resolvedAt: new Date().toISOString(),

@@ -1,4 +1,5 @@
 import {
+  SUPPORTED_LOCALES,
   type AdeThreadBinding,
   type DocumentId,
   type DocumentSummary,
@@ -270,7 +271,7 @@ export function useCommandPaletteActions(options: UseCommandPaletteActionsOption
       onSwitchLanguage();
       return;
     }
-    const nextLocale: InkadeLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
+    const nextLocale: InkadeLocale = locale === SUPPORTED_LOCALES.byKey.ZhCn ? "en-US" : "zh-CN";
     setLocale(nextLocale, (result) => {
       if (!result.ok && !result.stale) {
         inkadeNotifier.error(t("settings.languageLoadFailed"));

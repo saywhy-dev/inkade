@@ -1,4 +1,5 @@
 import {
+  COMMENT_STATUSES,
   type CommentColor,
   type EntityCommentId,
   type EntityCommentListItem,
@@ -138,7 +139,7 @@ export function HighlightFeedCard({
 }: HighlightFeedCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const shiftClick = useShiftClickCapture();
-  const isResolved = item.status === "resolved";
+  const isResolved = item.status === COMMENT_STATUSES.byKey.Resolved;
   const quote = item.anchor?.quote?.trim() ?? "";
   const targetLabel = item.targetTitle?.trim() || item.targetId;
   const dotClass = getCommentDotClass(item.color);

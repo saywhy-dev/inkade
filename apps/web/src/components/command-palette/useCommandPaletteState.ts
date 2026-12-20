@@ -1,4 +1,4 @@
-import { asDocumentId, asSpaceId, isPlainRecord, type DocumentId, type SpaceId } from "@inkade/core";
+import { ADE_THREAD_STATUSES, asDocumentId, asSpaceId, CORE_ENTITY_TYPES, isPlainRecord, type DocumentId, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeProjects, useInkadeSpaces } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
@@ -95,11 +95,11 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   const docById = useMemo(() => new Map(allDocs.map((d) => [d.id, d])), [allDocs]);
   const spaceNameById = useMemo(() => new Map(activeSpaces.map((s) => [s.id, s.name])), [activeSpaces]);
   const spaceSlugById = useMemo(() => new Map(activeSpaces.map((s) => [s.id, s.slug])), [activeSpaces]);
-  const waitingBindings = useMemo(() => (bindingsQuery.data ?? []).filter((b) => b.status === "waiting_input"), [bindingsQuery.data]);
+  const waitingBindings = useMemo(() => (bindingsQuery.data ?? []).filter((b) => b.status === ADE_THREAD_STATUSES.byKey.WaitingInput), [bindingsQuery.data]);
   const waitingDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();
     for (const b of waitingBindings) {
-      if (b.target.entityType === "document") {
+      if (b.target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
         ids.add(asDocumentId(b.target.entityId));
       } else if (isPlainRecord(b.anchor) && typeof b.anchor.documentId === "string" && b.anchor.documentId) {
         ids.add(asDocumentId(b.anchor.documentId));

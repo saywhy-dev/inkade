@@ -1,6 +1,12 @@
 "use client";
 
-import { asOutlineNodeId, type OutlineNode, type OutlineNodeId, type Space } from "@inkade/core";
+import {
+  asOutlineNodeId,
+  TRIGGER_KINDS,
+  type OutlineNode,
+  type OutlineNodeId,
+  type Space,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { RepeatIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -82,7 +88,7 @@ export function OutlineHoverPreviewCard({
       }
       surfaceRef={floatingRef}
     >
-      {hoverPreview.kind === "wikilink" ? (
+      {hoverPreview.kind === TRIGGER_KINDS.byKey.Wikilink ? (
         <WikilinkHoverBody docsByKey={docsByKey} spaces={spaces} target={hoverPreview.target} />
       ) : (
         <BlockRefHoverBody activeById={activeById} target={hoverPreview.target} />

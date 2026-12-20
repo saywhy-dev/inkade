@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import {
+  IMPORT_FORMATS,
   parseDocumentOnceCached,
   type DocumentId,
   type ParsedMarkdownDocument,
@@ -79,13 +80,13 @@ function planLinkRebind(ctx: ImportCommitContext, input: ImportLinkRebindInput):
   let nextMarkdown = input.doc.contentMarkdown;
   let reboundCount = 0;
 
-  if (ctx.format === "obsidian" && nextMarkdown.includes("[[")) {
+  if (ctx.format === IMPORT_FORMATS.byKey.Obsidian && nextMarkdown.includes("[[")) {
     const rewritten = rewriteObsidianWikiLinks(nextMarkdown, (link) => resolveObsidianLink(ctx, link));
     nextMarkdown = rewritten.markdown;
     reboundCount += rewritten.rewrittenCount;
   }
 
-  if (ctx.format === "notion") {
+  if (ctx.format === IMPORT_FORMATS.byKey.Notion) {
     const notion = rewriteNotionLinks(nextMarkdown, input.candidate, ctx.titleByLookupKey);
     nextMarkdown = notion.markdown;
     reboundCount += notion.reboundCount;

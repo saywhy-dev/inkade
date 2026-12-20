@@ -7,6 +7,7 @@ import type {
 import { resolveTaskComposerIntent } from "../../features/tasks/composer/task-composer-intent.ts";
 import { parseCaptureTags } from "../../features/capture/quick-capture-core.ts";
 import type { QuickCaptureFormValues } from "./quick-capture-types.ts";
+import { TASK_PRIORITIES } from "@inkade/core";
 
 export type QuickCaptureTaskValues = Pick<
   QuickCaptureFormValues,
@@ -38,7 +39,7 @@ export function resolveQuickCaptureTaskIntent(input: QuickCaptureTaskIntentInput
       ...(projectId ? { projectId } : {}),
     },
     explicitOverrides: {
-      ...(values.priority !== "none" ? { priority: values.priority } : {}),
+      ...(values.priority !== TASK_PRIORITIES.byKey.None ? { priority: values.priority } : {}),
       ...(scheduledDate ? { scheduledDate } : {}),
       ...(values.scheduledSlot ? { scheduledSlot: values.scheduledSlot } : {}),
     },

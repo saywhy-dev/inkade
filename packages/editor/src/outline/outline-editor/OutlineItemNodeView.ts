@@ -1,3 +1,4 @@
+import { HUMAN_AGENT_ACTOR_TYPES } from "@inkade/core";
 import { inkadeI18n, t as translate } from "@inkade/i18n";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorView, NodeView } from "@tiptap/pm/view";
@@ -320,7 +321,7 @@ export class OutlineItemNodeView implements NodeView {
     this.bulletBtn.classList.toggle("border-dashed", isMirrored);
     this.bulletBtn.classList.toggle("border-teal-500/75", isMirrored);
     let dotToneClass = "bg-foreground/65";
-    if (attrs.authorType === "agent") {
+    if (attrs.authorType === HUMAN_AGENT_ACTOR_TYPES.byKey.Agent) {
       dotToneClass = "bg-info";
     } else if (attrs.collapsed && hasChildren) {
       dotToneClass = "bg-primary";

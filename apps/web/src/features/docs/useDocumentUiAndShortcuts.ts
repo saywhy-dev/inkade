@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   stripLeadingDuplicateTitle,
   type DocumentId,
   type DocumentRecord,
@@ -22,6 +23,7 @@ import { useDocumentEditorViewState } from "./useDocumentEditorViewState.ts";
 import { useDocumentHighlightFocusState } from "./useDocumentHighlightFocusState.ts";
 import { useDocumentOverlayState } from "./useDocumentOverlayState.ts";
 import { useDocumentReviewState } from "./useDocumentReviewState.ts";
+import { WEB_DOC_VIEW_MODES } from "./useDocumentSecondaryQueries.ts";
 
 export interface UseDocumentUiStateOptions {
   readonly mode?: "read" | "edit" | undefined;
@@ -135,7 +137,7 @@ export function useDocumentUiAndShortcuts(options: {
 
   useScopedFindShortcut({
     scope: "primary",
-    enabled: Boolean(doc && !(doc.kind === "outline" && doc.dailyDate)),
+    enabled: Boolean(doc && !(doc.kind === DOCUMENT_KINDS.byKey.Outline && doc.dailyDate)),
     overlayOwnerId,
     onOpen: () => setFindOpen(true),
   });
@@ -149,7 +151,7 @@ export function useDocumentUiAndShortcuts(options: {
       if (!kindSpec) return;
       event.preventDefault();
       const currentlyEditing =
-        viewModeOverrideRef.current !== null ? viewModeOverrideRef.current === "edit" : kindSpec.supportsYjs;
+        viewModeOverrideRef.current !== null ? viewModeOverrideRef.current === WEB_DOC_VIEW_MODES.byKey.Edit : kindSpec.supportsYjs;
       if (currentlyEditing) onBeforeSwitchToReadRef.current?.();
       setViewModeOverride(currentlyEditing ? "read" : "edit");
     },

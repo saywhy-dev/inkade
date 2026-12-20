@@ -1,4 +1,5 @@
 import {
+  INKADE_ERROR_CODES,
   InkadeError,
   isInkadeError,
   type CreateRssFeedInput,
@@ -222,7 +223,7 @@ export async function syncFeedOp(
     );
     return output.result;
   } catch (err) {
-    if (isInkadeError(err) && err.code === "NOT_FOUND") throw err;
+    if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.NotFound) throw err;
     const message = err instanceof Error ? err.message : String(err);
     await deps.commandPipeline.run(
       createRssSyncFailureCommand(),

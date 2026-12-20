@@ -36,6 +36,7 @@ import { useDailyInteractionState } from "./useDailyInteractionState.ts";
 import { useDailyMutations } from "./useDailyMutations.ts";
 import { useDailyPreferencesAndUi } from "./useDailyPreferencesAndUi.ts";
 import { useDailyProjections } from "./useDailyProjections.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
 function useDailyWorkspaceQueries(activeDate: string, focusCommentId?: EntityCommentId) {
   const dailyQuery = useInkadeDailyOutline(activeDate);
@@ -243,7 +244,7 @@ export function useDailyWorkspace({
   );
 
   const memberWorkspaceId =
-    queries.whoamiQuery.data?.principalKind === "user"
+    queries.whoamiQuery.data?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? queries.whoamiQuery.data.workspaceId
       : undefined;
   const membersQuery = useInkadeWorkspaceMembers(memberWorkspaceId);

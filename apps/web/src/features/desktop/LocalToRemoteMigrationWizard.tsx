@@ -38,6 +38,7 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
+import { MIGRATION_TARGET_STATES } from "@inkade/core";
 
 export interface LocalToRemoteMigrationWizardProps {
   readonly bare?: boolean | undefined;
@@ -126,7 +127,7 @@ async function executeWizardMigration(
     const remoteClient = createRemoteClient({ serverUrl: trimmedUrl, token: trimmedToken });
     const nextResult = await runMigration({
       mode: state.strategy, localClient: resolvedLocalClient, remoteClient,
-      ...(state.strategy === "blank_remote" && state.preflight?.state === "pristine_seeded_only" && state.allowClearPristineSeeds
+      ...(state.strategy === "blank_remote" && state.preflight?.state === MIGRATION_TARGET_STATES.byKey.PristineSeededOnly && state.allowClearPristineSeeds
         ? { blankRemoteSeedPolicy: "clear_pristine_seeds" as const }
         : {}),
       ...(resumeCheckpoint ? { checkpoint: resumeCheckpoint } : {}),
@@ -163,11 +164,11 @@ function MigrationPreflightCallout({
     <InlineCallout
       icon={<AlertCircleIcon className="size-4" />}
       testId="migration-preflight-callout"
-      tone={preflight.state === "has_user_content" ? "danger" : "info"}
+      tone={preflight.state === MIGRATION_TARGET_STATES.byKey.HasUserContent ? "danger" : "info"}
     >
       <div className="space-y-1.5">
-        {preflight.state === "truly_empty" ? <p>{t("desktop.preflightTrulyEmpty")}</p> : null}
-        {preflight.state === "pristine_seeded_only" ? (
+        {preflight.state === MIGRATION_TARGET_STATES.byKey.TrulyEmpty ? <p>{t("desktop.preflightTrulyEmpty")}</p> : null}
+        {preflight.state === MIGRATION_TARGET_STATES.byKey.PristineSeededOnly ? (
           <>
             <p>{t("desktop.preflightPristineSeeds", { count: preflight.pristineSeedDocuments.length, titles: preflight.pristineSeedDocuments.map((seed) => seed.title).join(", ") })}</p>
             <div className="flex items-center gap-2 text-xs">
@@ -180,7 +181,7 @@ function MigrationPreflightCallout({
             </div>
           </>
         ) : null}
-        {preflight.state === "has_user_content" ? (
+        {preflight.state === MIGRATION_TARGET_STATES.byKey.HasUserContent ? (
           <p>{t("desktop.preflightHasUserContent", { documents: preflight.userDocumentCount, tasks: preflight.userTaskCount, projects: preflight.userProjectCount })}</p>
         ) : null}
       </div>
@@ -348,7 +349,7 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
       </div>
       {preflightCallout}
       {state.errorCode === "REMOTE_WORKSPACE_PRISTINE_SEEDS" ||
-      (state.preflight?.state === "pristine_seeded_only" && !state.allowClearPristineSeeds) ? (
+      (state.preflight?.state === MIGRATION_TARGET_STATES.byKey.PristineSeededOnly && !state.allowClearPristineSeeds) ? (
         <p className="text-xs text-muted-foreground" data-testid="migration-pristine-seeds-hint">{t("desktop.pristineSeedsBlockedHint")}</p>
       ) : null}
       <MigrationOutcomeBanners checkpoint={state.checkpoint} errorDetail={state.errorDetail} errorMessage={state.errorMessage} progress={state.progress} result={state.result} />

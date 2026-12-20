@@ -1,12 +1,14 @@
 import {
   asUserId,
+  AUDIT_PRINCIPAL_KINDS,
   formatLocalIsoDate,
   resolveTaskCreateIntent,
+  WORKFLOW_SCOPE_TYPES,
   type ActorType,
   type AdeThreadBinding,
+  type AuditUndoPayload,
   type ContentTrustTier,
   type EntityRef,
-  type AuditUndoPayload,
   type InkadeEntityChangeAction,
   type Space,
   type SpaceId,
@@ -96,7 +98,7 @@ const SCOPE_PRECEDENCE: Readonly<Record<WorkflowScopeType, number>> = {
 };
 
 export function resolveTaskAuthorTrustTier(principal: Principal): ContentTrustTier {
-  if (principal.kind === "token") return "agent_authored";
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) return "agent_authored";
   return isWorkspaceOwnerPrincipal(principal) ? "owner_authored" : "collaborator_input";
 }
 
@@ -108,7 +110,7 @@ export function pickMinimumTrustTier(
 }
 
 export function resolveReporterId(principal: Principal): UserId | null {
-  return principal.kind === "user" ? asUserId(principal.userId) : null;
+  return principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? asUserId(principal.userId) : null;
 }
 
 export function collectEffectiveCreateTags(
@@ -143,8 +145,8 @@ export async function pickApplicableWorkflowState(
   const eligible = states
     .filter((s) => {
       if (!categories.includes(s.category)) return false;
-      if (s.scopeType === "workspace") return true;
-      if (s.scopeType === "space") return s.scopeId === spaceId;
+      if (s.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) return true;
+      if (s.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) return s.scopeId === spaceId;
       return projectId != null && s.scopeId === projectId;
     })
     .sort((a, b) => {
@@ -162,8 +164,8 @@ export function isWorkflowStateAllowedForTask(
   spaceId: SpaceId,
   projectId: string | null,
 ): boolean {
-  if (state.scopeType === "workspace") return true;
-  if (state.scopeType === "space") return state.scopeId === spaceId;
+  if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) return true;
+  if (state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space) return state.scopeId === spaceId;
   return projectId !== null && state.scopeId === projectId;
 }
 

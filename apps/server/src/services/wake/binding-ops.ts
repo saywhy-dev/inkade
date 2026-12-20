@@ -1,8 +1,14 @@
 import {
+  ADE_THREAD_STATUSES,
+  AGENT_APPROVAL_DECISIONS,
+  AGENT_PENDING_REQUEST_KINDS,
   asOutlineNodeId,
+  AUDIT_PRINCIPAL_KINDS,
+  CORE_ENTITY_TYPES,
   createId,
   ID_PREFIXES,
   InkadeError,
+  TOKEN_PERMISSIONS,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type AgentPendingApproval,
@@ -52,7 +58,7 @@ export interface BindingOpsDeps {
 }
 
 function nodeIdForTarget(target: EntityRef): OutlineNodeId | null {
-  return target.entityType === "outline_node" ? asOutlineNodeId(target.entityId) : null;
+  return target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode ? asOutlineNodeId(target.entityId) : null;
 }
 
 async function withBindingNotFound<T>(bindingId: ThreadBindingId, run: () => Promise<T>): Promise<T> {
@@ -152,7 +158,7 @@ export async function requestCancelBindingOp(
   input: RequestCancelBindingInput = {},
   ctx?: ExecutionContext,
 ): Promise<AdeThreadBinding> {
-  if (principal.scope.permission === "read") {
+  if (principal.scope.permission === TOKEN_PERMISSIONS.byKey.Read) {
     throw new InkadeError("FORBIDDEN", 'token permission "read" cannot request cancellation');
   }
   const { binding, loaded } = await requireAuthorizedBindingOp(deps.kernel, principal, bindingId, "append");
@@ -193,8 +199,8 @@ export async function requestCancelBindingOp(
         target: loaded.target,
         bindingId: updated.id,
         reason: "cancel_requested",
-        senderKind: principal.kind === "user" ? "owner" : "system",
-        senderName: principal.kind === "user" ? "Owner" : principal.tokenName,
+        senderKind: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system",
+        senderName: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "Owner" : principal.tokenName,
         senderPrincipalId: resolvePrincipalSenderId(principal),
         nodeId: nodeIdForTarget(loaded.target),
         summary: `Cancel: ${reasonText}`.slice(0, 120),
@@ -269,8 +275,8 @@ export async function approveBindingOp(
     decisionNote: input.note ?? null,
     decidedAt: now,
   };
-  const nextStatus: AdeThreadStatus = input.decision === "denied" ? "failed" : "running";
-  const isBlockingQuestion = pending?.requestKind === "blocking_question";
+  const nextStatus: AdeThreadStatus = input.decision === AGENT_APPROVAL_DECISIONS.byKey.Denied ? "failed" : "running";
+  const isBlockingQuestion = pending?.requestKind === AGENT_PENDING_REQUEST_KINDS.byKey.BlockingQuestion;
   const wakeMessage = input.note?.trim()
     ? isBlockingQuestion ? input.note.trim() : `${input.decision}: ${input.note.trim()}`
     : `Decision: ${input.decision}${input.alwaysAllow ? " (alwaysAllow)" : ""}`;
@@ -301,8 +307,8 @@ export async function approveBindingOp(
       target: loaded.target,
       bindingId: updated.id,
       reason: isBlockingQuestion ? "blocking_reply" : "approval_decision",
-      senderKind: principal.kind === "user" ? "owner" : "system",
-      senderName: principal.kind === "user" ? "Owner" : principal.tokenName,
+      senderKind: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system",
+      senderName: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "Owner" : principal.tokenName,
       senderPrincipalId,
       nodeId: nodeIdForTarget(loaded.target),
       summary: `${isBlockingQuestion ? "Reply" : "Approval"} (${input.decision}): ${binding.title}`.slice(0, 120),
@@ -320,10 +326,10 @@ export async function steerBindingOp(
   input: SteerThreadBindingInput,
   ctx?: ExecutionContext,
 ): Promise<AdeThreadBinding> {
-  if (principal.scope.permission === "read") {
+  if (principal.scope.permission === TOKEN_PERMISSIONS.byKey.Read) {
     throw new InkadeError("FORBIDDEN", 'token permission "read" cannot steer thread bindings');
   }
-  const action = principal.kind === "user" || principal.scope.allowGovernanceMutation === true ? "append" : "write";
+  const action = principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User || principal.scope.allowGovernanceMutation === true ? "append" : "write";
   const { binding, loaded } = await requireAuthorizedBindingOp(deps.kernel, principal, bindingId, action);
   deps.steerRateLimiter.consume(`${principal.workspaceId}::${resolvePrincipalActorKey(principal)}`);
   const senderPrincipalId = resolvePrincipalSenderId(principal);
@@ -357,8 +363,8 @@ export async function steerBindingOp(
       target: loaded.target,
       bindingId: updated.id,
       reason: "steering",
-      senderKind: principal.kind === "user" ? "owner" : "system",
-      senderName: principal.kind === "user" ? "Owner" : principal.tokenName,
+      senderKind: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system",
+      senderName: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "Owner" : principal.tokenName,
       senderPrincipalId,
       nodeId: nodeIdForTarget(loaded.target),
       summary: input.text.trim().slice(0, 120),
@@ -370,7 +376,7 @@ export async function steerBindingOp(
 }
 
 function assertWritePermissionForBindingTransition(principal: Principal, verb: string): void {
-  if (principal.scope.permission === "read" || principal.scope.permission === "append") {
+  if (principal.scope.permission === TOKEN_PERMISSIONS.byKey.Read || principal.scope.permission === TOKEN_PERMISSIONS.byKey.Append) {
     throw new InkadeError(
       "FORBIDDEN",
       `token permission "${principal.scope.permission}" cannot ${verb} thread bindings`,
@@ -446,7 +452,7 @@ export async function retryBindingOp(
       summary: (title) => `Retried thread binding "${title}"`,
       reason: "Thread binding manually retried",
       validate: async (binding, loaded) => {
-        if (binding.status === "running") {
+        if (binding.status === ADE_THREAD_STATUSES.byKey.Running) {
           throw new InkadeError("CONFLICT", `Thread binding "${binding.id}" is already running`);
         }
         if (binding.pendingApproval && binding.pendingApproval.decision == null) {
@@ -479,9 +485,9 @@ export async function retryBindingOp(
     {
       target: loaded.target,
       bindingId: updated.id,
-      reason: loaded.target.entityType === "task" ? "task_delegated" : "steering",
-      senderKind: principal.kind === "user" ? "owner" : "system",
-      senderName: principal.kind === "user" ? "Owner" : principal.tokenName,
+      reason: loaded.target.entityType === CORE_ENTITY_TYPES.byKey.Task ? "task_delegated" : "steering",
+      senderKind: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system",
+      senderName: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "Owner" : principal.tokenName,
       senderPrincipalId: resolvePrincipalSenderId(principal),
       nodeId: nodeIdForTarget(loaded.target),
       summary: `Retry: ${updated.title}`.slice(0, 120),

@@ -1,4 +1,4 @@
-import { asWorkspaceId } from "@inkade/core";
+import { asWorkspaceId, AUDIT_PRINCIPAL_KINDS, CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 import type {
   PlatformSessionAdapter,
   RemoteRevocationResult,
@@ -218,7 +218,7 @@ function collectMobileBundleDraftEntries(bundle: OutboxEscapeBundle): MobileEsca
   ): MobileEscapeDraftEntry | null => {
     const op = record.op;
     const status = source === "outbox" ? (record as OutboxMutationRecord).status : "dead_letter";
-    if (op.op === "object.upsert" && op.entityType === "document") {
+    if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
       const title = op.payload.title?.trim() || op.entityId;
       const body = op.payload.contentMarkdown ?? "";
       return {
@@ -232,7 +232,7 @@ function collectMobileBundleDraftEntries(bundle: OutboxEscapeBundle): MobileEsca
         ].join("\n"),
       };
     }
-    if (op.op === "prose.patch") {
+    if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
       const conflict = source === "outbox" ? (record as OutboxMutationRecord).conflictDetail : undefined;
       const sent = source === "outbox" ? (record as OutboxMutationRecord).sentContentSnapshot : undefined;
       const body = op.contentMarkdown ?? sent ?? conflict?.localContentMarkdown ?? "";
@@ -444,7 +444,7 @@ async function invokeRemoteRevocationForCurrentSession(): Promise<RemoteRevocati
   const client = makeClient(conn.baseUrl, conn.authMode, conn.token, workspaceId);
   const attempt = await attemptRemoteSignOut(
     () =>
-      conn.whoami.principalKind === "token" ? client.tokens.revokeSelf() : client.auth.signOut(),
+      conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? client.tokens.revokeSelf() : client.auth.signOut(),
     timeoutMs,
   );
   mobileSignOutContext.lastAttempt = attempt;

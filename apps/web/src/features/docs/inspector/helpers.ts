@@ -1,5 +1,6 @@
 import {
   extractWikilinks,
+  PROPERTY_FIELD_TYPES,
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentRecord,
@@ -28,7 +29,7 @@ export function buildOutboundRelations(
   const docById = new Map(allDocs.map((d) => [d.id, d]));
 
   for (const field of schemaFields) {
-    if (field.type !== "relation_doc") continue;
+    if (field.type !== PROPERTY_FIELD_TYPES.byKey.RelationDoc) continue;
     const rawVal = doc.properties?.[field.key];
     if (typeof rawVal !== "string" || !rawVal) continue;
     const matched = docById.get(rawVal as DocumentId);

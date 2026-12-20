@@ -3,6 +3,8 @@ import {
   asDocumentId,
   createClientDeterministicId,
   ID_PREFIXES,
+  SYNC_OP_NAMES,
+  TASK_SCHEDULE_SLOTS,
   type SyncMutationOp,
   type TaskId,
   type TaskRecord,
@@ -115,7 +117,7 @@ export async function verifyWorkPlanning120(owner: InkadeClient) {
         !remote ||
         !local ||
         remote.scheduledDate !== "2026-12-21" ||
-        remote.scheduledSlot !== "evening" ||
+        remote.scheduledSlot !== TASK_SCHEDULE_SLOTS.byKey.Evening ||
         remote.version !== 2 ||
         local.version !== 2
       ) {
@@ -177,7 +179,7 @@ export async function verifyWorkPlanning120(owner: InkadeClient) {
     const conflicts = await outboxStore.listMutations({ status: "conflict" });
     let singleFailureIsolated =
       conflicts.length === 1 &&
-      conflicts[0]?.op.op === "object.patch" &&
+      conflicts[0]?.op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
       conflicts[0].op.entityId === conflictTarget.id;
 
     for (const task of seeded) {
@@ -190,12 +192,12 @@ export async function verifyWorkPlanning120(owner: InkadeClient) {
         if (
           remote.title !== "Server Concurrent Title" ||
           remote.scheduledDate !== "2026-12-21" ||
-          remote.scheduledSlot !== "evening"
+          remote.scheduledSlot !== TASK_SCHEDULE_SLOTS.byKey.Evening
         ) {
           singleFailureIsolated = false;
           break;
         }
-      } else if (remote.scheduledDate !== "2026-12-22" || remote.scheduledSlot !== "morning") {
+      } else if (remote.scheduledDate !== "2026-12-22" || remote.scheduledSlot !== TASK_SCHEDULE_SLOTS.byKey.Morning) {
         singleFailureIsolated = false;
         break;
       }

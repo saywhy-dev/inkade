@@ -14,6 +14,7 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import type { SseHub } from "./sse-hub.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 /**
  * Single source of truth for `entity.changed` SSE envelopes.
@@ -124,7 +125,7 @@ export function documentEntityChanged(
   const entityType = options?.entityType ?? "document";
   const entityId =
     options?.entityId ??
-    (entityType === "outline_node" && change.entityId ? change.entityId : doc.id);
+    (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && change.entityId ? change.entityId : doc.id);
   return {
     type: "entity.changed",
     workspaceId: actor.workspaceId,

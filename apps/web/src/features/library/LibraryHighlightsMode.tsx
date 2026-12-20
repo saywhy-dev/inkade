@@ -2,6 +2,8 @@ import {
   asDocumentId,
   asProjectId,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  TOKEN_PERMISSIONS,
   type CommentColor,
   type DocumentId,
   type EntityCommentId,
@@ -330,11 +332,11 @@ function useCommentsFeedSelection({
   const handleOpenTarget = useCallback(
     (item: EntityCommentListItem) => {
       onBeforeOpenTarget?.(item);
-      if (item.targetType === "document") {
+      if (item.targetType === CORE_ENTITY_TYPES.byKey.Document) {
         onOpenDocument(asDocumentId(item.targetId), { commentId: item.id });
-      } else if (item.targetType === "project") {
+      } else if (item.targetType === CORE_ENTITY_TYPES.byKey.Project) {
         onOpenProject?.(asProjectId(item.targetId));
-      } else if (item.targetType === "task") {
+      } else if (item.targetType === CORE_ENTITY_TYPES.byKey.Task) {
         onOpenTasks?.({ taskId: asTaskId(item.targetId), commentId: item.id });
       }
     },
@@ -404,7 +406,7 @@ export function LibraryHighlightsMode({
   const whoamiQuery = useInkadeWhoami({ enabled: false });
   const scope = whoamiQuery.data?.scope;
   const permission = scope?.permission;
-  const canWriteInsert = !isReadOnly && permission !== "read" && permission !== "append";
+  const canWriteInsert = !isReadOnly && permission !== TOKEN_PERMISSIONS.byKey.Read && permission !== TOKEN_PERMISSIONS.byKey.Append;
   const writableSpaceIds = useMemo(() => {
     if (!scope || scope.spaceIds === "*") return null;
     const allowed = new Set<SpaceId>(scope.spaceIds);

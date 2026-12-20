@@ -130,7 +130,7 @@ function AiGatewayEndpointRow({
   const highlightedSettingId = useHighlightedSettingId();
   return (
     <SettingRow
-      description={aiProvider === "ollama" ? t("settings.aiEndpointOllamaNote") : t("settings.aiEndpointDesc")}
+      description={aiProvider === AI_PROVIDER_PRESETS.byKey.Ollama ? t("settings.aiEndpointOllamaNote") : t("settings.aiEndpointDesc")}
       highlighted={highlightedSettingId === "ai-endpoint"}
       layout="vertical"
       settingId="ai-endpoint"

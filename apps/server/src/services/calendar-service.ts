@@ -1,15 +1,17 @@
 import { Temporal } from "temporal-polyfill";
 import {
-  InkadeError,
   asUserId,
+  AUDIT_PRINCIPAL_KINDS,
+  INKADE_ERROR_CODES,
+  InkadeError,
   isInkadeError,
   matchesEntityTypePattern,
   resolveAllowedSpaceIds,
   type ActorType,
   type ApiTokenId,
   type CalendarEventInstance,
-  type CalendarScheduleOverview,
   type CalendarScheduledTaskItem,
+  type CalendarScheduleOverview,
   type CalendarSubId,
   type CalendarSubscription,
   type CreateCalendarSubscriptionInput,
@@ -423,7 +425,7 @@ export class CalendarService {
       return { subscription: result.subscription, syncedCount: result.syncedCount };
     } catch (error) {
       // A subscription that vanished mid-refresh must stay a hard NOT_FOUND, not a recorded error.
-      if (isInkadeError(error) && error.code === "NOT_FOUND") throw error;
+      if (isInkadeError(error) && error.code === INKADE_ERROR_CODES.byKey.NotFound) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const failed = await this.pipeline.run(
         createCalendarRefreshErrorCommand(),
@@ -713,7 +715,7 @@ export class CalendarService {
       Date.now() + FEED_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString();
     const issuerRef =
-      principal.kind === "token"
+      principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
         ? `token:${principal.tokenId}`
         : `user:${principal.userId}`;
     const { rawToken, tokenPrefix } = generateRawCalendarFeedToken();

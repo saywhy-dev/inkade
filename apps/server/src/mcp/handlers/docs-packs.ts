@@ -1,6 +1,8 @@
 import {
+  DOCUMENT_KINDS,
   extractPendingBlocks,
   InkadeError,
+  SEMANTIC_SEARCH_MODES,
   type DocumentId,
   type InkadeToolArgsMap,
   type InkadeToolOutputMap,
@@ -252,7 +254,7 @@ export function createDocsPacksHandlers(
 
   return {
     search_documents: async (principal, args, ctx) => {
-      if (args.mode !== "keyword" && args.cursor !== undefined) {
+      if (args.mode !== SEMANTIC_SEARCH_MODES.byKey.Keyword && args.cursor !== undefined) {
         throw new InkadeError(
           "VALIDATION_ERROR",
           `Pagination cursor is only supported for mode 'keyword' (got '${args.mode}')`,
@@ -266,7 +268,7 @@ export function createDocsPacksHandlers(
       }
 
       const searchResult =
-        args.mode === "keyword"
+        args.mode === SEMANTIC_SEARCH_MODES.byKey.Keyword
           ? {
               mode: "keyword" as const,
               ...(await services.search.searchPage(principal, {
@@ -310,7 +312,7 @@ export function createDocsPacksHandlers(
         mode: searchResult.mode,
         hits: annotated.hits.map((hit) =>
           projectSearchHitForMcp(hit, args.responseFormat, {
-            includeScoreInConcise: args.mode !== "keyword",
+            includeScoreInConcise: args.mode !== SEMANTIC_SEARCH_MODES.byKey.Keyword,
           }),
         ),
         nextCursor: searchResult.nextCursor,
@@ -353,7 +355,7 @@ export function createDocsPacksHandlers(
       const document = await services.document.getDocument(principal, resolvedDocId);
       stampAuditSinkDocument(ctx, document);
       const allNodes =
-        document.kind === "outline"
+        document.kind === DOCUMENT_KINDS.byKey.Outline
           ? await services.outline.listNodes(principal, document.id)
           : undefined;
       const nodesTruncated = allNodes ? allNodes.length > MAX_MCP_OUTLINE_NODES : undefined;

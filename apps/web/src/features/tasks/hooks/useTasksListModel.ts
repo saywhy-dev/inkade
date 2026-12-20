@@ -1,5 +1,7 @@
 import {
   asTaskId,
+  AUDIT_PRINCIPAL_KINDS,
+  CORE_ENTITY_TYPES,
   encodeFilterRulesToParam,
   getTaskProjectionRowKey,
   normalizeFilterRules,
@@ -260,7 +262,7 @@ function buildBindingsByTaskIdMap(
   const byBindingId = new Map<string, AdeThreadBinding>();
   for (const b of bindings ?? []) {
     byBindingId.set(b.id, b);
-    if (b.target.entityType === "task") {
+    if (b.target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
       const tid = asTaskId(b.target.entityId);
       const list = map.get(tid) ?? [];
       list.push(b);
@@ -301,7 +303,7 @@ function useTaskWorkspaceEntities(spaces: readonly Space[]) {
   const bindingsQuery = useWorkspaceThreadBindings({});
   const whoamiQuery = useInkadeWhoami();
   const memberWorkspaceId =
-    whoamiQuery.data?.principalKind === "user" ? whoamiQuery.data.workspaceId : undefined;
+    whoamiQuery.data?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User ? whoamiQuery.data.workspaceId : undefined;
   const membersQuery = useInkadeWorkspaceMembers(memberWorkspaceId);
 
   const workspaceDocs = useMemo(() => (docsQuery.data ?? []).filter((d) => d.trashedAt === null), [docsQuery.data]);

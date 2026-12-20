@@ -26,6 +26,7 @@ import {
 import { dispatchArticleUnloadBackup, replayEmergencyDraftOnline } from "./emergency-draft-replay.ts";
 import type { DocumentConflictState } from "./useDocumentSaveAndOutlineMutations.ts";
 import type { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface RestorableConflictEmergencyDraft {
   readonly contentMarkdown: string;
@@ -182,7 +183,7 @@ function applyEmergencyDraftSnapshot(args: {
   if (recoveredCommittedMarkdownRef.current !== null && canonicalEditorBody === recoveredCommittedMarkdownRef.current) {
     recoveredCommittedMarkdownRef.current = null;
   }
-  if (doc && documentId && doc.kind !== "outline" && !wroteEmergencyThisMountRef.current) {
+  if (doc && documentId && doc.kind !== DOCUMENT_KINDS.byKey.Outline && !wroteEmergencyThisMountRef.current) {
     const emergency = readStoredEmergencyArticleDraft(workspaceScope, doc.id);
     if (emergency && activeSessionId !== null && !isPriorSessionEmergencyDraft(emergency, activeSessionId)) {
       return;
@@ -270,7 +271,7 @@ function replayPersistedEmergencyDraft(args: {
     engine, client, queryClient, saveMutation,
   } = args;
 
-  if (!doc || doc.kind === "outline" || !documentId || isReadOnly || !activeSession || wroteEmergencyThisMountRef.current) return;
+  if (!doc || doc.kind === DOCUMENT_KINDS.byKey.Outline || !documentId || isReadOnly || !activeSession || wroteEmergencyThisMountRef.current) return;
   const mountReplayKey = `${documentId}:${activeSession.mountEpoch}`;
   if (evaluatedReplayMountKeyRef.current === mountReplayKey) return;
 
@@ -419,7 +420,7 @@ function flushDepartingEmergencyDraft(args: {
     snapshot, isUnmountingCurrentDoc, workspaceScope, editorRef, latestDraftRef,
     lastCleanServerBodyRef, recoveredCommittedMarkdownRef, lastUnloadFlushSignatureRef, wroteEmergencyThisMountRef,
   } = args;
-  if (snapshot.doc.kind === "outline" || snapshot.isReadOnly) return;
+  if (snapshot.doc.kind === DOCUMENT_KINDS.byKey.Outline || snapshot.isReadOnly) return;
 
   const cleanBody = isUnmountingCurrentDoc
     ? (lastCleanServerBodyRef.current ?? snapshot.cleanBody)
@@ -505,7 +506,7 @@ function useDebouncedEmergencyDraftPersistence(args: {
         });
       return;
     }
-    if (!doc || doc.id !== documentId || doc.kind === "outline" || isReadOnly || !activeSession) return;
+    if (!doc || doc.id !== documentId || doc.kind === DOCUMENT_KINDS.byKey.Outline || isReadOnly || !activeSession) return;
     const cleanBody = lastCleanServerBodyRef.current ?? canonicalEditorBody;
     if (!hasConflict && draftMarkdown === cleanBody) {
       clearLargeThrottleTimer();
@@ -722,7 +723,7 @@ export function useDocumentEmergencyDraftLifecycle(
 
   const flushArticleDraftOnUnload = useCallback((suspendReason: PlatformSuspendReason = "pagehide"): void => {
     const { doc: currentDoc, documentId: currentDocId, isReadOnly: currentReadOnly, hasConflict: currentHasConflict, conflictServerDoc: currentConflictServerDoc, canonicalEditorBody: currentCanonicalBody, isDirty: currentDirty } = unloadCtxRef.current;
-    if (!currentDoc || !currentDocId || currentDoc.kind === "outline" || currentReadOnly) return;
+    if (!currentDoc || !currentDocId || currentDoc.kind === DOCUMENT_KINDS.byKey.Outline || currentReadOnly) return;
     const cleanBody = lastCleanServerBodyRef.current ?? currentCanonicalBody;
     const hasPendingEditorChanges = editorRef.current?.hasPendingChanges?.() ?? false;
     const hasSyncDraftDivergence = lastCleanServerBodyRef.current !== null && latestDraftRef.current !== lastCleanServerBodyRef.current;

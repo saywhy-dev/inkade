@@ -1,4 +1,4 @@
-import { isSafeExternalUrl, type DocumentKind } from "@inkade/core";
+import { DOCUMENT_KINDS, isSafeExternalUrl, MOBILE_CANVAS_MODES, type DocumentKind } from "@inkade/core";
 import { ArticleEditor } from "@inkade/editor/article";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
@@ -104,7 +104,7 @@ function MobileEditorCanvasBody({
     return null;
   }
 
-  if (state.documentKind === "outline") {
+  if (state.documentKind === DOCUMENT_KINDS.byKey.Outline) {
     return (
       <div className="min-w-0 max-w-full" data-slot="mobile-outline-stage">
         <ProseMirrorOutlineEditor
@@ -121,7 +121,7 @@ function MobileEditorCanvasBody({
           onHistoryStateChange={bridge.handleOutlineHistoryChange}
           onOpenBinding={bridge.handleOpenBinding}
           onOpenDocument={bridge.handleNavigateWikilink}
-          readOnly={state.mode === "read"}
+          readOnly={state.mode === MOBILE_CANVAS_MODES.byKey.Read}
           ref={bridge.outlineEditorRef}
           rootTitle={docRecord.title}
         />
@@ -129,7 +129,7 @@ function MobileEditorCanvasBody({
     );
   }
 
-  if (state.mode === "edit") {
+  if (state.mode === MOBILE_CANVAS_MODES.byKey.Edit) {
     return (
       <div className="min-w-0 max-w-full" data-slot="mobile-article-edit-stage">
         <ArticleEditor
@@ -301,7 +301,7 @@ function MobileEditorCanvasContent({
   );
 
   useEffect(() => {
-    if (!state.hasReceivedDocument || state.mode !== "read") return;
+    if (!state.hasReceivedDocument || state.mode !== MOBILE_CANVAS_MODES.byKey.Read) return;
     const container = canvasRootRef.current;
     if (!container) return;
     return observeSmartTapToEdit({

@@ -14,6 +14,7 @@ import {
   INKADE_ERROR_CODES,
   resolveScopeForWorkspaceRole,
   SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MUTATION_STATUSES,
   type AuditLogRecord,
   type InkadeErrorCategory,
   type InkadeErrorCode,
@@ -227,7 +228,7 @@ async function verifySyncUnknownErrorRedacted(
   );
   const unitErrMsg = typeof unitRes.errorMessage === "string" ? unitRes.errorMessage : "";
   const unitOk =
-    unitRes.status === "rejected" &&
+    unitRes.status === SYNC_MUTATION_STATUSES.byKey.Rejected &&
     unitRes.errorCode === "INTERNAL_ERROR" &&
     unitErrMsg === "Internal server error" &&
     !containsAnyMarker(unitErrMsg, markers);

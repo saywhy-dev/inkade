@@ -9,6 +9,7 @@ import type {
   OutboxMutationRecord,
 } from "@inkade/sync-engine";
 import { strToU8, zipSync } from "fflate";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 
 const BASE64_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -208,23 +209,23 @@ function isDocumentDraftOp(
 ): op is
   | Extract<SyncMutationOp, { readonly op: "object.upsert"; readonly entityType: "document" }>
   | Extract<SyncMutationOp, { readonly op: "prose.patch" }> {
-  return (op.op === "object.upsert" && op.entityType === "document") || op.op === "prose.patch";
+  return (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) || op.op === SYNC_OP_NAMES.byKey.ProsePatch;
 }
 
 function describeEscapeMutationSummary(op: SyncMutationOp): {
   readonly opLabel: string;
   readonly targetLabel: string;
 } {
-  if (op.op === "object.upsert" || op.op === "object.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert || op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
     return { opLabel: `${op.op}:${op.entityType}`, targetLabel: op.entityId };
   }
-  if (op.op === "object.lifecycle") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     return { opLabel: `${op.transition}:${op.entityType}`, targetLabel: op.entityId };
   }
-  if (op.op === "relation.mutate") {
+  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
     return { opLabel: `${op.relation}.${op.action}`, targetLabel: op.entityId };
   }
-  if (op.op === "prose.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     return { opLabel: op.op, targetLabel: op.documentId };
   }
   return { opLabel: op.op, targetLabel: op.entityId };
@@ -254,7 +255,7 @@ function formatDraftMarkdownFile(item: DraftSourceRecord): {
   const mutationId = item.record.mutationId;
   const clientSeq = item.record.clientSeq;
   const status = item.source === "outbox" ? item.record.status : "dead_letter";
-  if (op.op === "object.upsert" && op.entityType === "document") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     const title = op.payload.title?.trim() || op.entityId;
     const body = op.payload.contentMarkdown ?? "";
     return {
@@ -268,7 +269,7 @@ function formatDraftMarkdownFile(item: DraftSourceRecord): {
       ].join("\n"),
     };
   }
-  if (op.op === "prose.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     const conflict = item.source === "outbox" ? item.record.conflictDetail : undefined;
     const sentSnapshot = item.source === "outbox" ? item.record.sentContentSnapshot : undefined;
     const localBody =

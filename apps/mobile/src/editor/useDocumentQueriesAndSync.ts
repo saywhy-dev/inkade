@@ -1,4 +1,4 @@
-import { asDocumentId, resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord } from "@inkade/core";
+import { asDocumentId, DOCUMENT_KINDS, resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -120,7 +120,7 @@ export function useDocumentQueriesAndSync({
   const secondaryQueriesEnabled = isConnected && Boolean(resolvedDocumentId) && !pendingCreate;
 
   useEffect(() => {
-    if (!pendingCreate || !resolvedDocumentId || document?.kind !== "outline") return;
+    if (!pendingCreate || !resolvedDocumentId || document?.kind !== DOCUMENT_KINDS.byKey.Outline) return;
     const replicaStore = syncCtx?.replicaStore;
     if (!replicaStore) return;
     const queryKey = inkadeQueryKeys.outlineNodes(resolvedDocumentId);
@@ -142,7 +142,7 @@ export function useDocumentQueriesAndSync({
   }, [document?.kind, pendingCreate, queryClient, resolvedDocumentId, syncCtx?.replicaStore]);
 
   const outlineQuery = useInkadeOutlineNodes(resolvedDocumentId, {
-    enabled: secondaryQueriesEnabled && document?.kind === "outline",
+    enabled: secondaryQueriesEnabled && document?.kind === DOCUMENT_KINDS.byKey.Outline,
   });
   const commentsQuery = useInkadeEntityComments(
     resolvedDocumentId ? { targetType: "document", targetId: resolvedDocumentId } : {},
@@ -173,7 +173,7 @@ export function useDocumentQueriesAndSync({
     () => (relatedQuery.data ?? []).slice(0, RELATED_DOCS_FETCH_LIMIT),
     [relatedQuery.data],
   );
-  const outlineNodes = document?.kind === "outline" ? outlineQuery.data : undefined;
+  const outlineNodes = document?.kind === DOCUMENT_KINDS.byKey.Outline ? outlineQuery.data : undefined;
   const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
   const workspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents, {
     enabled: isConnected && workspaceDocsPoolEnabled,

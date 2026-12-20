@@ -21,6 +21,7 @@ import type React from "react";
 import { useRef, useState } from "react";
 import { VoiceCaptureBar } from "../../components/VoiceCaptureBar.tsx";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface NewDocStarterStripProps {
   readonly activeKind: "article" | "outline";
@@ -232,7 +233,7 @@ export function NewDocStarterStrip({
         type="file"
       />
       <div className="flex flex-wrap items-center gap-1.5">
-        <StarterPillButton active={activeKind === "outline"} disabled={busy} icon={<ListTreeIcon className="size-3.5 text-muted-foreground" />} label={t("document.starterOutlineDoc")} onClick={onSelectOutline} testId="starter-outline-doc" />
+        <StarterPillButton active={activeKind === DOCUMENT_KINDS.byKey.Outline} disabled={busy} icon={<ListTreeIcon className="size-3.5 text-muted-foreground" />} label={t("document.starterOutlineDoc")} onClick={onSelectOutline} testId="starter-outline-doc" />
         <StarterTemplateMenu busy={busy} onApplyTemplate={onApplyTemplate} templates={templates} />
         <StarterImportClipMenu active={activeInputPanel === "clip" || initialStarterAction === "import"} busy={busy} onOpenClip={() => togglePanel("clip")} onTriggerImport={() => fileInputRef.current?.click()} />
         <StarterPillButton active={activeInputPanel === "voice"} disabled={busy} expanded={activeInputPanel === "voice"} icon={<MicrophoneAltIcon className="size-3.5 text-muted-foreground" />} label={t("document.starterVoiceCapture")} onClick={() => togglePanel("voice")} testId="starter-voice-capture" />

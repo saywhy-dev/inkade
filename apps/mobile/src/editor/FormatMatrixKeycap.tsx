@@ -1,15 +1,15 @@
-import type { HighlightColor, MobileCanvasSelectionState } from "@inkade/core";
+import {
+  HIGHLIGHT_COLORS,
+  type HighlightColor,
+  type MobileCanvasSelectionState,
+} from "@inkade/core";
 import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../theme/tokens.ts";
 
-export const FORMAT_MATRIX_HIGHLIGHT_COLORS: readonly HighlightColor[] = [
-  "amber",
-  "emerald",
-  "blue",
-  "rose",
-] as const;
+export const FORMAT_MATRIX_HIGHLIGHT_COLORS: readonly HighlightColor[] =
+  HIGHLIGHT_COLORS.values;
 
 const HIGHLIGHT_COLOR_SET: ReadonlySet<string> = new Set(FORMAT_MATRIX_HIGHLIGHT_COLORS);
 

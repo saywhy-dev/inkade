@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
   InkadeError,
   type AuditLogId,
   type AuditLogRecord,
@@ -199,10 +200,10 @@ export async function resolveSingleRollbackTarget(
     assertAdminPrincipal(principal, allSpaces);
     throw new InkadeError("VALIDATION_ERROR", `Audit log "${auditLogId}" has no rollback target`);
   }
-  if (targetRef.entityType === "document" && !record.undoPayload) {
+  if (targetRef.entityType === CORE_ENTITY_TYPES.byKey.Document && !record.undoPayload) {
     return resolveDocumentRollbackTarget(deps, principal, record, allSpaces, force);
   }
-  if (targetRef.entityType === "space") {
+  if (targetRef.entityType === CORE_ENTITY_TYPES.byKey.Space) {
     authorizeSpaceRollbackEntries(principal, [record], allSpaces);
     const spaceId = resolveSpaceIdForAuditEntry(record);
     const space = spaceId ? await deps.kernel.workspaceAuth.getSpaceById(principal.workspaceId, spaceId) : null;

@@ -6,6 +6,7 @@ import {
   getEntryDocumentTarget,
   type InternalCommandPaletteEntry,
 } from "./command-palette-types.tsx";
+import { SEMANTIC_SEARCH_MODES } from "@inkade/core";
 
 export interface CommandPaletteKeyDownContext {
   readonly query: string;
@@ -72,7 +73,7 @@ function handleSearchModeToggle(event: KeydownEvent, ctx: CommandPaletteKeyDownC
     (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "k";
   if (!isToggleShortcut || !ctx.onSearchModeChange) return false;
   consume(event);
-  ctx.onSearchModeChange(ctx.searchMode === "hybrid" ? "keyword" : "hybrid");
+  ctx.onSearchModeChange(ctx.searchMode === SEMANTIC_SEARCH_MODES.byKey.Hybrid ? "keyword" : "hybrid");
   return true;
 }
 

@@ -1,5 +1,6 @@
 import type { AuditLogId, AuditLogRecord } from "@inkade/core";
 import type { AgentLedgerCascadeStatus } from "../../../features/agents/AgentLedgerRow.tsx";
+import { AUDIT_DECISIONS } from "@inkade/core";
 
 const READ_ONLY_REST_PREFIXES = [
   "POST /api/v1/sync/pull",
@@ -20,7 +21,7 @@ const READ_ONLY_MCP_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 export function isReadOnlyAuditPollingEntry(entry: AuditLogRecord): boolean {
-  if (entry.decision !== "allowed" || entry.reversible) return false;
+  if (entry.decision !== AUDIT_DECISIONS.byKey.Allowed || entry.reversible) return false;
   const action = entry.action.trim();
   if (READ_ONLY_REST_PREFIXES.some((prefix) => action.startsWith(prefix))) {
     return true;

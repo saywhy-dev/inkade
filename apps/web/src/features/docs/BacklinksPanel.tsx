@@ -3,6 +3,8 @@
 import {
   asDocumentId,
   asOutlineNodeId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentKind,
@@ -45,8 +47,8 @@ export function resolveBacklinkSourceDocumentId(
   link: EntityLinkRecord,
   nodeMap: ReadonlyMap<OutlineNodeId, BacklinkSourceNodeSummary>,
 ): DocumentId | null {
-  if (link.srcType === "document") return asDocumentId(link.srcId);
-  if (link.srcType === "outline_node") {
+  if (link.srcType === CORE_ENTITY_TYPES.byKey.Document) return asDocumentId(link.srcId);
+  if (link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     return nodeMap.get(asOutlineNodeId(link.srcId))?.documentId ?? null;
   }
   return null;
@@ -145,7 +147,7 @@ function BacklinksQueryNodeResolver({
   const outlineNodeIdsNeeded = useMemo(() => {
     const ids = new Set<OutlineNodeId>();
     for (const link of links) {
-      if (link.srcType === "outline_node") ids.add(asOutlineNodeId(link.srcId));
+      if (link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode) ids.add(asOutlineNodeId(link.srcId));
       else if (link.anchor?.nodeId) ids.add(link.anchor.nodeId);
     }
     return ids;
@@ -176,7 +178,7 @@ function BacklinksQueryNodeResolver({
 
   const outlineDocIds = useMemo(() => {
     if (!hasMissingNode || !sdkCtx?.client) return [] as DocumentId[];
-    return sourceDocuments.filter((d) => d.kind === "outline").map((d) => d.id);
+    return sourceDocuments.filter((d) => d.kind === DOCUMENT_KINDS.byKey.Outline).map((d) => d.id);
   }, [hasMissingNode, sdkCtx?.client, sourceDocuments]);
 
   const fetchedResults = useQueries(
@@ -215,7 +217,7 @@ export function useBacklinkSourceNodeMap(
   const queryClient = useContext(QueryClientContext);
 
   const outlineLinksNeedReplica = useMemo(
-    () => links.some((link) => link.srcType === "outline_node" || Boolean(link.anchor?.nodeId)),
+    () => links.some((link) => link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode || Boolean(link.anchor?.nodeId)),
     [links],
   );
   const replicaNodes = useReplicaOutlineSourceNodes(outlineLinksNeedReplica);
@@ -308,7 +310,7 @@ function BacklinkGroupCard({
         {group.items.map((item) => {
           const sourceNodeId =
             item.anchor?.nodeId ??
-            (item.srcType === "outline_node" ? asOutlineNodeId(item.srcId) : null);
+            (item.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode ? asOutlineNodeId(item.srcId) : null);
           const sourceNode = sourceNodeId ? nodeMap.get(sourceNodeId) : undefined;
           const targetDocId = group.sourceDocumentId ?? sourceNode?.documentId ?? null;
           const snippet = item.anchor?.contextSnippet || item.anchor?.quote || "";
@@ -367,9 +369,9 @@ function BacklinksPanelBody({
   const grouped = useMemo(() => {
     const groups = new Map<string, BacklinkGroup>();
     for (const link of links) {
-      if (link.srcType !== "document" && link.srcType !== "outline_node") continue;
+      if (link.srcType !== CORE_ENTITY_TYPES.byKey.Document && link.srcType !== CORE_ENTITY_TYPES.byKey.OutlineNode) continue;
       const resolvedDocId = resolveBacklinkSourceDocumentId(link, nodeMap);
-      const node = link.srcType === "outline_node" ? nodeMap.get(asOutlineNodeId(link.srcId)) : undefined;
+      const node = link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode ? nodeMap.get(asOutlineNodeId(link.srcId)) : undefined;
       const groupKey = resolvedDocId ?? `outline_node:${link.srcId}`;
       const existing = groups.get(groupKey);
       if (existing) { existing.items.push(link); continue; }
@@ -381,7 +383,7 @@ function BacklinksPanelBody({
         groupKey,
         sourceDocumentId: resolvedDocId,
         title: doc ? resolveDocumentDisplayTitle(doc, t("common.untitled")) : fallbackTitle,
-        kind: doc?.kind ?? (link.srcType === "outline_node" ? "outline" : null),
+        kind: doc?.kind ?? (link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode ? "outline" : null),
         doc,
         items: [link],
       });
@@ -431,7 +433,7 @@ export function BacklinksPanel(props: BacklinksPanelProps): React.ReactElement |
   const queryClient = useContext(QueryClientContext);
   const explicitSourceNodes = props.sourceNodes ?? EMPTY_NODES;
   const hasOutlineLinks = props.links.some(
-    (link) => link.srcType === "outline_node" || Boolean(link.anchor?.nodeId),
+    (link) => link.srcType === CORE_ENTITY_TYPES.byKey.OutlineNode || Boolean(link.anchor?.nodeId),
   );
   const staticNodeMap = useMemo(
     () => new Map(explicitSourceNodes.map((node) => [node.id, node])),

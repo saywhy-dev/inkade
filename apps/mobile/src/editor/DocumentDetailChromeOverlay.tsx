@@ -25,6 +25,7 @@ import { MobileEditorKeyboardToolbar } from "./MobileEditorKeyboardToolbar.tsx";
 import type { EditBottomDockState } from "./editor-canvas-protocol.ts";
 import { resolveDocumentSelectionAnchor } from "./useDocumentActions.ts";
 import type { useDocumentDetailController } from "./useDocumentDetailController.ts";
+import { MOBILE_CANVAS_MODES } from "@inkade/core";
 
 export type DocumentDetailController = ReturnType<typeof useDocumentDetailController>;
 
@@ -68,11 +69,11 @@ export function DocumentTopChrome({
   const { t } = useInkadeTranslation();
   const zoomBreadcrumb = ctrl.selectionState?.zoomBreadcrumb ?? [];
   const showZoomBreadcrumb =
-    ctrl.mode === "edit" &&
+    ctrl.mode === MOBILE_CANVAS_MODES.byKey.Edit &&
     (zoomBreadcrumb.length > 1 ||
       (zoomBreadcrumb.length === 1 && zoomBreadcrumb[0]?.id !== "__root__"));
 
-  if (ctrl.mode === "edit") {
+  if (ctrl.mode === MOBILE_CANVAS_MODES.byKey.Edit) {
     return (
       <>
         <DocumentEditHeader
@@ -144,7 +145,7 @@ export function DocumentFloatingCanvasOverlay({
     );
   }
 
-  if (ctrl.mode === "read") {
+  if (ctrl.mode === MOBILE_CANVAS_MODES.byKey.Read) {
     const selection = resolveDocumentSelectionAnchor(ctrl.readSelection);
     if (selection) {
       return (
@@ -247,7 +248,7 @@ export function DocumentEditBottomDock({
   readonly editDockState: EditBottomDockState;
   readonly lastMatrixCommandAtRef: React.MutableRefObject<number>;
 }): React.ReactElement | null {
-  if (ctrl.mode !== "edit" || ctrl.findOpen) return null;
+  if (ctrl.mode !== MOBILE_CANVAS_MODES.byKey.Edit || ctrl.findOpen) return null;
 
   // The dock overlays a full-height canvas: bottom occlusion in edit mode belongs exclusively to
   // `set_keyboard_inset` (see `resolveEditBottomDockState`), so the WebView must keep the whole

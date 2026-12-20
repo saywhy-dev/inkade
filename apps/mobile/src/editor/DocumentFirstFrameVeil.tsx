@@ -1,4 +1,6 @@
 import {
+  DOCUMENT_KINDS,
+  MOBILE_CANVAS_MODES,
   stripLeadingDuplicateTitle,
   type DocumentRecord,
   type MobileCanvasMode,
@@ -145,22 +147,22 @@ export function DocumentFirstFrameVeil({
   const cardBg = usePaperPalette ? theme.colors.paper.card : theme.colors.elevatedSurface;
   const borderColor = usePaperPalette ? theme.colors.paper.border : theme.colors.hairline;
 
-  const isTransitionCard = hasDeepLinkAnchor || mode === "edit";
+  const isTransitionCard = hasDeepLinkAnchor || mode === MOBILE_CANVAS_MODES.byKey.Edit;
 
   const articleBlocks = useMemo(() => {
-    if (isTransitionCard || document.kind === "outline") return [];
+    if (isTransitionCard || document.kind === DOCUMENT_KINDS.byKey.Outline) return [];
     const cleanBody = stripLeadingDuplicateTitle(document.contentMarkdown, displayTitle);
     return splitMarkdownBlocks(cleanBody).slice(0, MAX_FIRST_FRAME_ARTICLE_BLOCKS);
   }, [displayTitle, document.contentMarkdown, document.kind, isTransitionCard]);
 
   const outlineRows = useMemo(() => {
-    if (isTransitionCard || document.kind !== "outline") return [];
+    if (isTransitionCard || document.kind !== DOCUMENT_KINDS.byKey.Outline) return [];
     return buildOutlinePreviewRows(outlineNodes);
   }, [document.kind, isTransitionCard, outlineNodes]);
 
   if (isTransitionCard) {
     const statusLabel =
-      mode === "edit" ? t("mobile.doc.editMode") : t("mobile.common.loading");
+      mode === MOBILE_CANVAS_MODES.byKey.Edit ? t("mobile.doc.editMode") : t("mobile.common.loading");
     return (
       <View
         testID="doc-native-first-frame"
@@ -192,7 +194,7 @@ export function DocumentFirstFrameVeil({
   }
 
   let bodySection: React.ReactNode = null;
-  if (document.kind === "outline") {
+  if (document.kind === DOCUMENT_KINDS.byKey.Outline) {
     if (outlineRows.length > 0) {
       bodySection = (
         <View testID="doc-first-frame-outline-list" style={styles.outlineList}>

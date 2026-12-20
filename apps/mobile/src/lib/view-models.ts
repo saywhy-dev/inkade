@@ -1,4 +1,6 @@
 import {
+  CORE_ENTITY_TYPES,
+  SYNC_OP_NAMES,
   type Space,
   type SpaceId,
   type SyncMutationOp,
@@ -133,13 +135,13 @@ export interface DeadLetterItemViewModel {
 }
 
 function formatMobileSyncOpLabel(op: SyncMutationOp): string {
-  if (op.op === "object.upsert" || op.op === "object.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert || op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
     return `${op.op}:${op.entityType}`;
   }
-  if (op.op === "object.lifecycle") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     return `${op.transition}:${op.entityType}`;
   }
-  if (op.op === "relation.mutate") {
+  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
     return `${op.relation}.${op.action}`;
   }
   return op.op;
@@ -147,13 +149,13 @@ function formatMobileSyncOpLabel(op: SyncMutationOp): string {
 
 function summarizeMutationTitle(record: DeadLetterRecord): string {
   const { op } = record;
-  if (op.op === "object.upsert" && op.entityType === "document") {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return op.payload.title?.trim() || op.entityId;
   }
-  if (op.op === "daily.append") {
+  if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
     return `Daily · ${op.date}`;
   }
-  if (op.op === "prose.patch") {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     return op.documentId;
   }
   return op.entityId;

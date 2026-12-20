@@ -7,6 +7,7 @@ import { CalendarIcon, HashtagIcon, PlusIcon, SparklesIcon } from "@inkade/ui/ic
 import type React from "react";
 import { getAdeStatusLabel } from "../../core/ade-status.ts";
 import type { SlashCommandCategory, TriggerCandidate } from "../types.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 const ITEM_BUTTON_BASE =
   "relative z-10 flex cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs transition-colors";
@@ -41,12 +42,12 @@ export function TriggerMentionActionRow({
   const isBindAde = mentionItem.triggerKind === "mention-bind-ade";
   const actionLabel = isBindAde
     ? t("editor.mentionBindAde")
-    : mentionItem.docKind === "article"
+    : mentionItem.docKind === DOCUMENT_KINDS.byKey.Article
       ? t("editor.mentionCreateArticle")
       : t("editor.mentionCreateOutline");
   const actionDesc = isBindAde
     ? t("editor.mentionBindAdeDesc")
-    : mentionItem.docKind === "article"
+    : mentionItem.docKind === DOCUMENT_KINDS.byKey.Article
       ? t("editor.mentionCreateArticleDesc", { title: mentionItem.title })
       : t("editor.mentionCreateOutlineDesc", { title: mentionItem.title });
 

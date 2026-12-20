@@ -1,4 +1,5 @@
 import {
+  MOBILE_CANVAS_TRIGGER_KINDS,
   type DocumentId,
   type DocumentSummary,
   type MobileCanvasTrigger,
@@ -91,8 +92,8 @@ const SLASH_BLOCK_OPTIONS: readonly SlashBlockOption[] = [
 ];
 
 function resolveTriggerSheetTitleKey(kind: MobileCanvasTriggerKind) {
-  if (kind === "tag") return MOBILE_NATIVE_I18N_KEYS.doc.triggerTagTitle;
-  if (kind === "slash") return MOBILE_NATIVE_I18N_KEYS.doc.triggerBlockTitle;
+  if (kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Tag) return MOBILE_NATIVE_I18N_KEYS.doc.triggerTagTitle;
+  if (kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Slash) return MOBILE_NATIVE_I18N_KEYS.doc.triggerBlockTitle;
   return MOBILE_NATIVE_I18N_KEYS.doc.triggerLinkTitle;
 }
 
@@ -232,7 +233,7 @@ export function DocumentTriggerSheet({
     if (visible) setQuery(trigger?.query ?? "");
   }, [trigger?.query, visible]);
 
-  const isDocLinkMode = kind === "wikilink" || kind === "mention" || kind === "blockref";
+  const isDocLinkMode = kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Wikilink || kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Mention || kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Blockref;
   const offlineSearch = useOfflineSearch(visible && isDocLinkMode ? query.trim() : "", 15);
   const untitledLabel = t("common.untitled");
 
@@ -244,7 +245,7 @@ export function DocumentTriggerSheet({
     [currentDocumentId, isDocLinkMode, offlineSearch.results, query, untitledLabel, workspaceDocs],
   );
   const tagCandidates = useMemo(
-    () => (kind === "tag" ? buildTagCandidates(workspaceDocs, query) : []),
+    () => (kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Tag ? buildTagCandidates(workspaceDocs, query) : []),
     [kind, query, workspaceDocs],
   );
 
@@ -261,7 +262,7 @@ export function DocumentTriggerSheet({
   };
   const handleSelectBlock = (command: MobileEditorCommand): void => {
     void triggerSelectionHaptic(hapticsEnabled);
-    if (trigger && trigger.kind === "slash") onInsertText("", trigger.from, trigger.to);
+    if (trigger && trigger.kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Slash) onInsertText("", trigger.from, trigger.to);
     onExecCommand(command);
     onClose();
   };
@@ -274,28 +275,28 @@ export function DocumentTriggerSheet({
       detent="half"
       testID="doc-trigger-sheet"
     >
-      {kind !== "slash" ? (
+      {kind !== MOBILE_CANVAS_TRIGGER_KINDS.byKey.Slash ? (
         <View style={styles.searchWrap}>
           <MobileSearchInput
             variant="sheet"
             value={query}
             onChangeText={setQuery}
             placeholder={
-              kind === "tag" ? t("document.addTagPlaceholder") : t("editor.filterWorkspaceDocs")
+              kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Tag ? t("document.addTagPlaceholder") : t("editor.filterWorkspaceDocs")
             }
           />
         </View>
       ) : null}
 
       {isDocLinkMode ? <TriggerDocCandidatesList candidates={docCandidates} onSelect={handleSelectDoc} /> : null}
-      {kind === "tag" ? (
+      {kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Tag ? (
         <TriggerTagCandidatesList
           cleanTagQuery={query.replace(/^#/, "").replace(/\s+/g, "-").trim()}
           tagCandidates={tagCandidates}
           onSelectTag={handleSelectTag}
         />
       ) : null}
-      {kind === "slash" ? (
+      {kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Slash ? (
         <View style={styles.list}>
           {SLASH_BLOCK_OPTIONS.map((opt, idx) => (
             <MobileRow

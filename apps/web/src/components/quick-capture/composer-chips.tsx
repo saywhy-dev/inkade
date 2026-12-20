@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   TASK_PRIORITIES,
   type ProjectId,
   type SpaceId,
@@ -245,7 +246,7 @@ export function ScheduleChip(): React.ReactElement {
 export function PriorityChip(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
-  const active = draft.priority !== "none";
+  const active = draft.priority !== TASK_PRIORITIES.byKey.None;
   return (
     <EntityPickerPopover<TaskPriority>
       align="start"
@@ -271,7 +272,7 @@ export function PriorityChip(): React.ReactElement {
 export function DocKindChip(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
-  const isOutline = draft.docKind === "outline";
+  const isOutline = draft.docKind === DOCUMENT_KINDS.byKey.Outline;
   return (
     <Button
       aria-label={t("composer.docKindChip")}

@@ -6,7 +6,7 @@ import type {
   ViewQueryRequestInput,
   ViewQueryResponse,
 } from "@inkade/core";
-import { postMobileCanvasBridgeMessage } from "@inkade/core";
+import { OBJECT_DEFAULT_LAYOUTS, postMobileCanvasBridgeMessage } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { SortingState } from "@tanstack/react-table";
 import {
@@ -213,7 +213,7 @@ export function InkadeViewBlock({
       );
     }
     const content =
-      displayMode === "table" ? (
+      displayMode === OBJECT_DEFAULT_LAYOUTS.byKey.Table ? (
         <InkadeViewTable
           columnKeys={columnKeys}
           documents={effectiveResponse.documents}
@@ -223,7 +223,7 @@ export function InkadeViewBlock({
           schemaByKey={schemaByKey}
           sorting={sorting}
         />
-      ) : displayMode === "cards" ? (
+      ) : displayMode === OBJECT_DEFAULT_LAYOUTS.byKey.Cards ? (
         <InkadeViewCards
           cardFields={cardFields}
           documents={effectiveResponse.documents}
@@ -282,21 +282,21 @@ export function InkadeViewBlock({
           <SegmentedControl size="sm">
             <SegmentedControlItem
               onClick={() => setDisplayMode("table")}
-              pressed={displayMode === "table"}
+              pressed={displayMode === OBJECT_DEFAULT_LAYOUTS.byKey.Table}
             >
               <TableIcon className="size-3" />
               <span>{t("inkadeView.modeTable")}</span>
             </SegmentedControlItem>
             <SegmentedControlItem
               onClick={() => setDisplayMode("cards")}
-              pressed={displayMode === "cards"}
+              pressed={displayMode === OBJECT_DEFAULT_LAYOUTS.byKey.Cards}
             >
               <Grid2x2Icon className="size-3" />
               <span>{t("inkadeView.modeCards")}</span>
             </SegmentedControlItem>
             <SegmentedControlItem
               onClick={() => setDisplayMode("board")}
-              pressed={displayMode === "board"}
+              pressed={displayMode === OBJECT_DEFAULT_LAYOUTS.byKey.Board}
             >
               <KanbanIcon className="size-3" />
               <span>{t("inkadeView.modeBoard")}</span>
@@ -321,7 +321,7 @@ export function InkadeViewBlock({
 
       {renderStageBody()}
 
-      {displayMode !== "table" && effectiveResponse.numericAggregates.length > 0 && (
+      {displayMode !== OBJECT_DEFAULT_LAYOUTS.byKey.Table && effectiveResponse.numericAggregates.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/25 px-3 py-1.5 text-[11px] text-muted-foreground">
           {effectiveResponse.numericAggregates.map((agg) => (
             <span className="font-mono tabular-nums" key={agg.field}>

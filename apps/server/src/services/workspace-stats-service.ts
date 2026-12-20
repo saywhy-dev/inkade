@@ -1,5 +1,8 @@
 import {
+  ADE_THREAD_STATUSES,
+  CORE_ENTITY_TYPES,
   DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES,
+  DOCUMENT_KINDS,
   evaluateScopeAccess,
   formatLocalIsoDate,
   shiftLocalCalendarDate,
@@ -117,7 +120,7 @@ export class WorkspaceStatsService {
       for (const tag of doc.tags) {
         tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
       }
-      if (doc.kind === "outline" && doc.dailyDate) {
+      if (doc.kind === DOCUMENT_KINDS.byKey.Outline && doc.dailyDate) {
         dailyDocByDate.set(doc.dailyDate, doc);
       }
       if (doc.unreadAgentUpdate) {
@@ -140,32 +143,38 @@ export class WorkspaceStatsService {
     for (const item of attentionItems) {
       const targetVisible =
         !item.target ||
-        (item.target.entityType === "document"
+        (item.target.entityType === CORE_ENTITY_TYPES.byKey.Document
           ? visibleDocMap.has(item.target.entityId as DocumentId)
           : evaluateScopeAccess(
               principal.scope,
               "read",
               {
                 entityType:
-                  item.target.entityType === "outline_node" ? "document" : item.target.entityType,
+                  item.target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode ? "document" : item.target.entityType,
                 spaceId: null,
               },
               allSpaces,
             ).allowed);
       if (item.itemType === "binding") {
         if (!item.target || !targetVisible) continue;
-        if (item.status === "running" || item.status === "queued") {
+        if (
+          item.status === ADE_THREAD_STATUSES.byKey.Running ||
+          item.status === ADE_THREAD_STATUSES.byKey.Queued
+        ) {
           runningThreadsCount++;
         }
-        if (item.status === "failed") {
+        if (item.status === ADE_THREAD_STATUSES.byKey.Failed) {
           failedThreadsCount++;
         }
-        if (item.status === "waiting_input" || item.hasPendingApproval) {
+        if (
+          item.status === ADE_THREAD_STATUSES.byKey.WaitingInput ||
+          item.hasPendingApproval
+        ) {
           waitingThreadsCount++;
         }
         if (
-          item.status === "waiting_input" ||
-          item.status === "failed" ||
+          item.status === ADE_THREAD_STATUSES.byKey.WaitingInput ||
+          item.status === ADE_THREAD_STATUSES.byKey.Failed ||
           item.hasPendingApproval ||
           item.unreadResult
         ) {

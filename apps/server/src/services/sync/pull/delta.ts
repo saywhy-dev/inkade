@@ -2,6 +2,7 @@ import {
   asSpaceId,
   ENTITY_TYPE_MANIFEST_HASH,
   InkadeError,
+  SYNC_CHANGELOG_OPS,
   type SyncPullEntityRecord,
   type SyncPullRequest,
   type SyncPullResponse,
@@ -114,7 +115,7 @@ export async function pullDeltaCore(
     if (rows.length === 0) break;
 
     const putItems = rows
-      .filter((row) => row.op === "put")
+      .filter((row) => row.op === SYNC_CHANGELOG_OPS.byKey.Put)
       .map((row) => ({ entityType: row.entityType, entityId: row.entityId, syncSeq: row.syncSeq }));
     const hydratedMap = await indexHydratedPuts(deps, wsId, ctx.scopeFilter, putItems);
 
@@ -125,7 +126,7 @@ export async function pullDeltaCore(
         return buildRebootstrapResponse(ctx, state, "seq_pruned");
       }
       let record: SyncPullEntityRecord | null = null;
-      if (row.op === "del") {
+      if (row.op === SYNC_CHANGELOG_OPS.byKey.Del) {
         if (isChangelogDeleteVisible(row, ctx.scopeFilter)) {
           record = {
             entityType: row.entityType,

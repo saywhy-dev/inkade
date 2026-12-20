@@ -7,6 +7,7 @@ import {
   asUserId,
   createClientDeterministicId,
   ID_PREFIXES,
+  INKADE_ERROR_CATEGORIES,
   isInkadeError,
   resolveScopeForWorkspaceRole,
   SYNC_MAX_PROTOCOL_VERSION,
@@ -784,8 +785,8 @@ export async function verifyErrorProjection(dir: string): Promise<{
       dailyProjectionNoOracle &&
       idempotencyReasonStructured &&
       unknownErrorsRedacted &&
-      IMPORT_DIAGNOSTIC_ERROR_CATEGORY.unsupported_version === "protocol" &&
-      resolveImportDiagnosticCategory("denied_link") === "auth";
+      IMPORT_DIAGNOSTIC_ERROR_CATEGORY.unsupported_version === INKADE_ERROR_CATEGORIES.byKey.Protocol &&
+      resolveImportDiagnosticCategory("denied_link") === INKADE_ERROR_CATEGORIES.byKey.Auth;
 
     return {
       serverMcpCli3: {

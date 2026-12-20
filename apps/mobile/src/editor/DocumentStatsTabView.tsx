@@ -16,6 +16,7 @@ import {
   formatInspectorCount,
   type DocumentInspectorStats,
 } from "./document-inspector-helpers.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface SplitMetricNumeral {
   readonly numeral: string;
@@ -43,22 +44,22 @@ function resolveKindLabelKey(
   kind: DocumentKind,
 ): "mobile.library.kindArticle" | "mobile.library.kindOutline" | "mobile.library.kindClip" {
   switch (kind) {
-    case "article":
+    case DOCUMENT_KINDS.byKey.Article:
       return MOBILE_NATIVE_I18N_KEYS.library.kindArticle;
-    case "outline":
+    case DOCUMENT_KINDS.byKey.Outline:
       return MOBILE_NATIVE_I18N_KEYS.library.kindOutline;
-    case "clip":
+    case DOCUMENT_KINDS.byKey.Clip:
       return MOBILE_NATIVE_I18N_KEYS.library.kindClip;
   }
 }
 
 function renderKindMicroIcon(kind: DocumentKind, color: string): React.ReactElement {
   switch (kind) {
-    case "article":
+    case DOCUMENT_KINDS.byKey.Article:
       return <DocumentTextIcon size={13} color={color} />;
-    case "outline":
+    case DOCUMENT_KINDS.byKey.Outline:
       return <ListIcon size={13} color={color} />;
-    case "clip":
+    case DOCUMENT_KINDS.byKey.Clip:
       return <LinkRoundIcon size={13} color={color} />;
   }
 }

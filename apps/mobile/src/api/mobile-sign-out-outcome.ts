@@ -1,6 +1,7 @@
 import { t as inkadeT } from "@inkade/i18n";
 import { isInkadeApiError, isLikelyNetworkError, type WhoAmIScopeResponse } from "@inkade/sdk";
 import type { MobileUnsyncedDataReport } from "../storage/sync-sqlite-store.ts";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
 export type RemoteSignOutAttempt =
   | "succeeded"
@@ -64,14 +65,14 @@ export function resolveRemoteStatus(
   isLocalAutoAuth: boolean,
 ): SignOutOutcome["remoteStatus"] {
   if (attempt === "owner_required") {
-    return principalKind === "token"
+    return principalKind === AUDIT_PRINCIPAL_KINDS.byKey.Token
       ? "local_only_requires_owner_revoke"
       : "local_only_failed";
   }
   if (attempt === "offline" || attempt === "timeout") return "local_only_offline_or_timeout";
   if (attempt !== "succeeded") return "local_only_failed";
   // local-auto has no server session cookie: a 204 sign-out response is a no-op, not a revocation.
-  if (principalKind === "user" && isLocalAutoAuth) return "local_only_failed";
+  if (principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User && isLocalAutoAuth) return "local_only_failed";
   return "revoked";
 }
 

@@ -22,6 +22,7 @@ import type {
   BriefingServiceDeps,
   GatheredBriefingEvidence,
 } from "./types.ts";
+import { BRIEFING_TRIGGER_KINDS } from "@inkade/core";
 
 /**
  * The shared pipeline wins when the host injects it; a local one over the same kernel keeps the
@@ -47,7 +48,7 @@ function resolveBriefingTransport(
   ctx?: ExecutionContext,
 ): CommandTransport {
   if (ctx?.commandTransport !== undefined) return ctx.commandTransport;
-  return triggerKind === "schedule" ? "scheduler" : "system";
+  return triggerKind === BRIEFING_TRIGGER_KINDS.byKey.Schedule ? "scheduler" : "system";
 }
 
 export async function runBuiltinRagBriefing(params: {

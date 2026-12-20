@@ -1,5 +1,7 @@
 import {
   asDocumentId,
+  DOCUMENT_KINDS,
+  HIGHLIGHT_COLORS,
   stripLeadingDuplicateTitle,
   type DocumentRecord,
   type EntityCommentId,
@@ -92,7 +94,7 @@ function buildArticleEditBridgeActions({
 
   const handleCreateLinkedDocument = async ({ title, kind }: { readonly title: string; readonly kind: "article" | "outline" }) => {
     try {
-      const created = await client.documents.create({ spaceId: doc.spaceId, kind, title, contentMarkdown: kind === "article" ? `# ${title}\n\n` : undefined });
+      const created = await client.documents.create({ spaceId: doc.spaceId, kind, title, contentMarkdown: kind === DOCUMENT_KINDS.byKey.Article ? `# ${title}\n\n` : undefined });
       await queryClient.refetchQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
       inkadeNotifier.success(t("document.createdFromWikilink", { title: created.title }));
@@ -132,7 +134,7 @@ function buildArticleEditBridgeActions({
     onBatchSendComments: review.handleBatchSendComments,
     onBindAdeThread: (query) => {
       void (async () => {
-        const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+        const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article" });
         if (!resolvedDoc) return;
         state.openDispatch({
           target: { entityType: "document", entityId: resolvedDoc.id },
@@ -152,7 +154,7 @@ function buildArticleEditBridgeActions({
     onDirtyChange: () => { if (!state.isReadOnly) { draft.setIsDirty(true); draft.setAutosaveStatus("unsaved"); } },
     onDispatchAde: ({ anchor, instruction }) => {
       void (async () => {
-        const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+        const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article" });
         if (!resolvedDoc) return;
         state.openDispatch({
           target: { entityType: "document", entityId: resolvedDoc.id },
@@ -176,7 +178,7 @@ function buildArticleEditBridgeActions({
     onFindOpenChange: stage.setFindOpen,
     onFocusTitle: () => stage.titleRef.current?.focusEnd(),
     onHighlightSelection: ({ quote, color }) =>
-      ctx.commentActions.onCreate({ quote, prefixContext: "", suffixContext: "", color: color === "blue" ? "sky" : color }),
+      ctx.commentActions.onCreate({ quote, prefixContext: "", suffixContext: "", color: color === HIGHLIGHT_COLORS.byKey.Blue ? "sky" : color }),
     onIssueArtifactTicket,
     onModeChange: stage.setEditorMode,
     onOpenAiSettings: () => navigation.openSettings?.("rag"),
@@ -288,7 +290,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
     const restored = state.documentId
       ? readRestorableConflictEmergencyDraft(workspaceScope, asDocumentId(state.documentId))
       : null;
-    if (!restored || doc.kind !== "article") return doc;
+    if (!restored || doc.kind !== DOCUMENT_KINDS.byKey.Article) return doc;
     return { ...doc, contentMarkdown: restored.contentMarkdown };
   }, [doc, state.documentId, workspaceScope]);
   useResolveDomAttachmentImages(stage.primaryContentRef, webSync?.attachmentResolver, displayDoc.contentMarkdown);

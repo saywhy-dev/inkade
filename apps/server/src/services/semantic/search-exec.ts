@@ -5,7 +5,7 @@ import type {
   OpenEntityType,
   SpaceId,
 } from "@inkade/core";
-import { asDocumentId, type SemanticSearchHit } from "@inkade/core";
+import { asDocumentId, CORE_ENTITY_TYPES, SEMANTIC_SEARCH_MODES, type SemanticSearchHit } from "@inkade/core";
 import { computeRrfFusion } from "../../lib/rag.ts";
 import type { Principal } from "../../types.ts";
 import type { OramaIndexService } from "../orama-index-service.ts";
@@ -63,7 +63,7 @@ export async function searchKeywordWithFallback(params: {
       entityId: oh.entityId,
       scopeRootType: oh.scopeRootType,
       scopeRootId: oh.scopeRootId,
-      documentId: oh.entityType === "document" ? asDocumentId(oh.entityId) : null,
+      documentId: oh.entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(oh.entityId) : null,
       projectId: oh.projectId,
       spaceId: oh.spaceId,
       kind: oh.kind,
@@ -120,7 +120,7 @@ function fuseFtsAndOramaHits(
           entityId: oh.entityId,
           scopeRootType: oh.scopeRootType,
           scopeRootId: oh.scopeRootId,
-          documentId: oh.entityType === "document" ? asDocumentId(oh.entityId) : null,
+          documentId: oh.entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(oh.entityId) : null,
           projectId: oh.projectId ?? null,
           spaceId: oh.spaceId,
           kind: oh.kind,
@@ -222,7 +222,7 @@ export async function runSemanticOrHybridChunkSearch(params: {
     workspaceId: principal.workspaceId,
     modelKey: effectiveModelKey,
     dimensions: queryVector.length || dimensions,
-    mode: input.mode === "semantic" ? "semantic" : "hybrid",
+    mode: input.mode === SEMANTIC_SEARCH_MODES.byKey.Semantic ? "semantic" : "hybrid",
     queryText: input.q,
     queryVector,
     authorizedEntityKeys,
@@ -235,14 +235,14 @@ export async function runSemanticOrHybridChunkSearch(params: {
     limit: Math.max(input.limit * 3, 40),
   });
 
-  if (input.mode === "semantic") {
+  if (input.mode === SEMANTIC_SEARCH_MODES.byKey.Semantic) {
     return oramaHits.slice(0, input.limit).map((oh) => ({
       chunkId: oh.chunkId,
       entityType: oh.entityType,
       entityId: oh.entityId,
       scopeRootType: oh.scopeRootType,
       scopeRootId: oh.scopeRootId,
-      documentId: oh.entityType === "document" ? asDocumentId(oh.entityId) : null,
+      documentId: oh.entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(oh.entityId) : null,
       projectId: oh.projectId,
       spaceId: oh.spaceId,
       kind: oh.kind,

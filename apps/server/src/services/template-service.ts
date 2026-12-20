@@ -1,4 +1,6 @@
 import {
+  ACTOR_TYPES,
+  DOCUMENT_KINDS,
   formatUtcIsoDate,
   formatUtcWeekdayName,
   InkadeError,
@@ -138,9 +140,9 @@ export class TemplateService {
 
     const allSpaces = await getAllWorkspaceSpaces(this.kernel, principal.workspaceId);
     const preferredPreset =
-      template.kind === "outline"
+      template.kind === DOCUMENT_KINDS.byKey.Outline
         ? "daily"
-        : template.kind === "clip"
+        : template.kind === DOCUMENT_KINDS.byKey.Clip
           ? "inbox"
           : "research";
 
@@ -191,7 +193,7 @@ export class TemplateService {
     const weekday = formatUtcWeekdayName(parsedDate);
     const resolvedTitle =
       input.title ??
-      (template.kind === "outline" && input.dailyDate
+      (template.kind === DOCUMENT_KINDS.byKey.Outline && input.dailyDate
         ? `Daily · ${input.dailyDate}`
         : `${template.name} · ${dateStr}`);
 
@@ -207,7 +209,7 @@ export class TemplateService {
       templateId,
     );
 
-    if (template.kind === "outline") {
+    if (template.kind === DOCUMENT_KINDS.byKey.Outline) {
       const doc = input.dailyDate
         ? (
             await this.outlineService.getOrCreateDailyOutline(
@@ -237,7 +239,7 @@ export class TemplateService {
       const ops = buildOutlineOpsOrThrowValidation(
         doc.id,
         renderedMarkdown,
-        principal.actorType === "agent" ? "agent" : "human",
+        principal.actorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human",
         principal.actorId,
         templateId,
       );

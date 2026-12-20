@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   resolveDocumentDisplayTitle,
   stripLeadingDuplicateTitle,
   type CreateDocumentInput,
@@ -242,7 +243,7 @@ export function promoteAndSyncCreatedDraft(options: {
     title: resolveDocumentDisplayTitle(created, t("tabs.untitled")),
   });
   const createdBody = stripLeadingDuplicateTitle(created.contentMarkdown, created.title);
-  if (created.kind === "article" && liveMd !== createdBody) {
+  if (created.kind === DOCUMENT_KINDS.byKey.Article && liveMd !== createdBody) {
     if (skipRemoteUpdate) {
       clearStoredNewDocDraft(workspaceScope, activeDraftKey);
       setIsDirty(true);
@@ -267,5 +268,5 @@ export function promoteAndSyncCreatedDraft(options: {
     return;
   }
   clearStoredNewDocDraft(workspaceScope, activeDraftKey);
-  if (created.kind === "article") { setIsDirty(false); setAutosaveStatus("saved"); }
+  if (created.kind === DOCUMENT_KINDS.byKey.Article) { setIsDirty(false); setAutosaveStatus("saved"); }
 }

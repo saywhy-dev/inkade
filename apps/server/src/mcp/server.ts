@@ -1,10 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
-  INKADE_VERSION,
+  AUDIT_PRINCIPAL_KINDS,
   INKADE_MCP_INSTRUCTIONS,
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
+  INKADE_VERSION,
   InkadeError,
   parseMcpToolsets,
   selectVisibleMcpTools,
@@ -238,8 +239,8 @@ export function createInkadeMcpServer(
   ) {
     const toolDef = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
     const invocationId = `inv_${crypto.randomUUID().slice(0, 12)}`;
-    const tokenId = principal.kind === "token" ? principal.tokenId : null;
-    const tokenName = principal.kind === "token" ? principal.tokenName : null;
+    const tokenId = principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null;
+    const tokenName = principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenName : null;
     const startedAt = performance.now();
     const sseHub = deps.sseHub;
     const sseActive = sseHub?.hasActiveListeners() ?? false;

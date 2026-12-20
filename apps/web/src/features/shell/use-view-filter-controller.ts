@@ -85,7 +85,7 @@ export function toActiveFilterRules(rules: readonly CanonicalFilterRule[]): Lega
 
 export function resolveSingleInclusionValue(rules: readonly FilterRuleInput[], dimId: string): string | undefined {
   const rule = rules.find((entry) => getRuleDimId(entry) === dimId);
-  return rule && rule.operator === "is" && rule.values.length === 1 ? rule.values[0] : undefined;
+  return rule && rule.operator === FILTER_RULE_OPERATORS.byKey.Is && rule.values.length === 1 ? rule.values[0] : undefined;
 }
 
 export function countNonScalarRules(
@@ -95,7 +95,7 @@ export function countNonScalarRules(
   let count = 0;
   for (const rule of rules) {
     if (rule.values.length === 0) continue;
-    const single = rule.operator === "is" && rule.values.length === 1 ? rule.values[0] : undefined;
+    const single = rule.operator === FILTER_RULE_OPERATORS.byKey.Is && rule.values.length === 1 ? rule.values[0] : undefined;
     if (!single || !isScalarRule(getRuleDimId(rule), single)) count += 1;
   }
   return count;
@@ -106,7 +106,7 @@ function resolveCanonicalRuleOperator(
   current: FilterRuleOperator = "is",
   allowMultiple = true,
 ): FilterRuleOperator {
-  if (current === "is_not") return "is_not";
+  if (current === FILTER_RULE_OPERATORS.byKey.IsNot) return "is_not";
   if (!allowMultiple) return "is";
   return valuesCount > 1 ? "is_any_of" : "is";
 }
@@ -116,7 +116,7 @@ export function toggleCanonicalRuleOperator(rules: readonly CanonicalFilterRule[
     rule.dimId === dimId
       ? {
           ...rule,
-          operator: rule.operator === "is_not" ? resolveCanonicalRuleOperator(rule.values.length, "is") : "is_not",
+          operator: rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot ? resolveCanonicalRuleOperator(rule.values.length, "is") : "is_not",
         }
       : rule,
   );

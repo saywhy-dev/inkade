@@ -1,5 +1,6 @@
 import type { ContextPackAdhocPromptPreset } from "@inkade/core";
 import type { InkadeTranslationSchema, useInkadeTranslation } from "@inkade/i18n";
+import { CONTEXT_PACK_ADHOC_PROMPT_PRESETS } from "@inkade/core";
 
 export type ContextPackTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
@@ -41,7 +42,7 @@ export function resolveContextPackPrompt(
   preset: ContextPackAdhocPromptPreset,
   t: ContextPackTranslateFn,
 ): string {
-  if (preset === "none") return "";
+  if (preset === CONTEXT_PACK_ADHOC_PROMPT_PRESETS.byKey.None) return "";
   return t(PROMPT_KEY_BY_PRESET[preset]).trim();
 }
 

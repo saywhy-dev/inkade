@@ -1,4 +1,6 @@
 import {
+  COMMENT_ANCHOR_KINDS,
+  CORE_ENTITY_TYPES,
   createNormalizedTextIndex,
   matchHighlightAnchorContextualWithIndex,
   safeDecodeUriComponent,
@@ -175,8 +177,8 @@ export function syncReaderDomHighlights(
     (c) =>
       c.deletedAt === null &&
       c.parentId === null &&
-      c.targetType === "document" &&
-      c.anchorKind === "text_quote" &&
+      c.targetType === CORE_ENTITY_TYPES.byKey.Document &&
+      c.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote &&
       Boolean(c.anchor?.quote?.trim()),
   );
   const hasQuotedBinding = bindings.some((b) => Boolean(readBindingQuote(b)));

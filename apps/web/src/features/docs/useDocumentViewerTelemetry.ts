@@ -9,6 +9,7 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { useCallback, useEffect, useRef } from "react";
 import { useDebounceCallback } from "usehooks-ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { DOCUMENT_KINDS, EMBED_SAVE_STATES } from "@inkade/core";
 
 function resolveReportedSaveState(
   isReadOnly: boolean,
@@ -26,7 +27,7 @@ function resolveViewerMode(
   showAgentDiff: boolean,
   editing: boolean,
 ): UpdateViewerContextInput["viewMode"] {
-  if (doc.kind === "outline") return "outline";
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) return "outline";
   if (showAgentDiff) return "diff";
   return editing ? "editor" : "reader";
 }
@@ -64,7 +65,7 @@ export function useDocumentViewerTelemetry({
     const state = resolveReportedSaveState(isReadOnly, isDirty, autosaveStatus);
     useWorkspaceShellStore.getState().setReportedSaveState({
       state,
-      leaveLosesWork: !isReadOnly && (isDirty || state === "saving" || state === "unsaved"),
+      leaveLosesWork: !isReadOnly && (isDirty || state === EMBED_SAVE_STATES.byKey.Saving || state === EMBED_SAVE_STATES.byKey.Unsaved),
     });
   }, [autosaveStatus, isDirty, isReadOnly]);
 

@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import {
   asDocumentId,
+  DOCUMENT_KINDS,
   type BatchTriageDocumentsInput,
   type BatchTriageDocumentsResponse,
   type DocumentRecord,
@@ -439,7 +440,7 @@ function registerDocumentReadRoutes(
       const principal = c.get("principal");
       const document = await services.document.getDocument(principal, c.req.valid("param").id);
       const nodes =
-        document.kind === "outline"
+        document.kind === DOCUMENT_KINDS.byKey.Outline
           ? await services.outline.listNodes(principal, document.id)
           : undefined;
       const trustTier = deriveDocumentTrustTier(document);

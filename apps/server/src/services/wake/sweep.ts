@@ -1,6 +1,7 @@
 import {
   asTaskId,
   CANCEL_ACK_TIMEOUTS_BY_LEVEL,
+  CORE_ENTITY_TYPES,
   resolveCancelAckTimeoutMs,
   type HarnessWakeProfile,
   type WorkspaceId,
@@ -52,7 +53,7 @@ async function forceCancelTimedOutBinding(params: {
     );
 
     let revertedTask = false;
-    if (releasedBinding.target.entityType === "task") {
+    if (releasedBinding.target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
       const taskId = asTaskId(releasedBinding.target.entityId);
       const task = await kernel.work.getTaskById(workspaceId, taskId);
       if (task && task.delegatedBindingId === releasedBinding.id) {

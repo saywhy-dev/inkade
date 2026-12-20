@@ -1,4 +1,4 @@
-import { type TokenPermission } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, TOKEN_PERMISSIONS, type TokenPermission } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeWhoami } from "@inkade/sdk/react";
 import {
@@ -56,7 +56,7 @@ function resolveWorkspaceAccountSummary(
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): { readonly title: string; readonly roleLabel: string } | null {
   if (!whoami) return null;
-  if (whoami.principalKind === "user") {
+  if (whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
     const hasWorkspaces = (whoami.workspaces?.length ?? 0) > 0;
     if (hasWorkspaces) return null;
     const rawName = whoami.tokenName?.trim() ?? "";
@@ -228,7 +228,7 @@ export function SidebarWorkspaceMenu(props: SidebarWorkspaceMenuProps): React.Re
           <MenuTrigger
             render={
               <button
-                aria-label={`${workspaceName}${whoami && whoami.scope.permission !== "admin" ? ` ${permissionLabels[whoami.scope.permission]}` : ""} — ${t("nav.workspaceSwitcherAria")}`}
+                aria-label={`${workspaceName}${whoami && whoami.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin ? ` ${permissionLabels[whoami.scope.permission]}` : ""} — ${t("nav.workspaceSwitcherAria")}`}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-lg px-1 py-1 text-left transition-colors hover:bg-sidebar-accent active:scale-[0.985]"
                 type="button"
               />
@@ -242,7 +242,7 @@ export function SidebarWorkspaceMenu(props: SidebarWorkspaceMenuProps): React.Re
             <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold tracking-tight text-foreground">
               {workspaceName}
             </span>
-            {whoami && whoami.scope.permission !== "admin" ? (
+            {whoami && whoami.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin ? (
               <Badge className="shrink-0" size="sm" variant="outline">{permissionLabels[whoami.scope.permission]}</Badge>
             ) : null}
             <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />

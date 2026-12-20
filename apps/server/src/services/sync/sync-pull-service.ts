@@ -8,6 +8,7 @@ import {
   isKnownSyncEntityType,
   isPlainRecord,
   sha256Hex,
+  SYNC_PULL_MODES,
   syncPullRequestSchema,
   type OpenEntityType,
   type SyncPullRequest,
@@ -85,10 +86,10 @@ export class SyncPullService {
       maxBytes,
     };
 
-    if (req.mode === "bootstrap_hot" || req.mode === "bootstrap_full") {
+    if (req.mode === SYNC_PULL_MODES.byKey.BootstrapHot || req.mode === SYNC_PULL_MODES.byKey.BootstrapFull) {
       return pullBootstrapCore(this.deps, this.caches, principal, req, req.mode, ctx);
     }
-    if (req.mode === "cvr_reconcile") {
+    if (req.mode === SYNC_PULL_MODES.byKey.CvrReconcile) {
       return pullCvrReconcileCore(this.deps, this.caches, principal, req, ctx);
     }
     return pullDeltaCore(this.deps, principal, req, ctx);

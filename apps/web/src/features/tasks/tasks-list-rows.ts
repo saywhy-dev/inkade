@@ -7,6 +7,7 @@ import type {
   TasksBucketedGroups,
   TasksFlatVirtualRow,
 } from "./types.ts";
+import { TASK_SCHEDULE_SLOTS } from "@inkade/core";
 
 export interface BuildTasksVirtualRowsOptions {
   readonly filteredTasks: readonly TaskRecord[];
@@ -65,7 +66,7 @@ function buildTodaySlotRows(
   const eveningTasks: TaskRecord[] = [];
   const regularTodayTasks: TaskRecord[] = [];
   for (const task of filteredTasks) {
-    if (task.scheduledSlot === "evening") eveningTasks.push(task);
+    if (task.scheduledSlot === TASK_SCHEDULE_SLOTS.byKey.Evening) eveningTasks.push(task);
     else regularTodayTasks.push(task);
   }
   if (eveningTasks.length === 0) return null;

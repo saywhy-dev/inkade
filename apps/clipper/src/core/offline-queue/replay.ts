@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   sha256Hex,
+  SYNC_MUTATION_STATUSES,
   todayLocalDateString,
   type DocumentId,
   type SyncMutationEnvelope,
@@ -306,7 +307,7 @@ export function findEntryFailureResult(
         errorMessage: `Missing push result for mutation ${mutId}`,
       };
     }
-    if (res.status === "conflict" || res.status === "rejected") return res;
+    if (res.status === SYNC_MUTATION_STATUSES.byKey.Conflict || res.status === SYNC_MUTATION_STATUSES.byKey.Rejected) return res;
   }
   return null;
 }

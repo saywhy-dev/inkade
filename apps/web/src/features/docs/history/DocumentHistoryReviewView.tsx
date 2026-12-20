@@ -21,6 +21,7 @@ import { useHistoryReviewMutations } from "./useHistoryReviewMutations.ts";
 import { useHistoryReviewState } from "./useHistoryReviewState.ts";
 import { SectionChangeMinibar } from "./SectionChangeMinibar.tsx";
 import { VersionTimelinePanel } from "./VersionTimelinePanel.tsx";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface DocumentHistoryReviewViewProps {
   readonly doc: DocumentRecord;
@@ -133,7 +134,7 @@ export function DocumentHistoryReviewView({
   }, [doc.version, history.selection.fromVersion, history.selection.toVersion, mutations.applyMarkdownMutation, t]);
 
   const handleApplyResolved = useCallback((resolvedMarkdown: string): void => {
-    if (doc.kind === "outline" || isReadOnly) return;
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline || isReadOnly) return;
     if (history.selection.toVersion < doc.version) {
       setPendingHistoricalApply(resolvedMarkdown);
       return;
@@ -145,7 +146,7 @@ export function DocumentHistoryReviewView({
     mutations.restoreRevisionMutation.mutate(version);
   }, [mutations.restoreRevisionMutation]);
 
-  const isOutline = doc.kind === "outline";
+  const isOutline = doc.kind === DOCUMENT_KINDS.byKey.Outline;
   const canCompare = history.selection.fromVersion !== history.selection.toVersion;
   const diffData = history.diffQuery.data?.diff;
   const snapshotMarkdown =

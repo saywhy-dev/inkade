@@ -26,9 +26,14 @@ import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { SpaceSchemaEditor } from "../shell/SpaceSchemaEditor.tsx";
+import { CORE_ENTITY_TYPES, PROPERTY_SCHEMA_SCOPE_TYPES } from "@inkade/core";
 
 const EMPTY_SCHEMA_FIELDS: readonly PropertyFieldDefinition[] = [];
-const EDITABLE_ENTITY_TYPES = ["document", "task", "project"] as const;
+const EDITABLE_ENTITY_TYPES = [
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Task,
+  CORE_ENTITY_TYPES.byKey.Project,
+] as const;
 type SchemaEntityOption = (typeof EDITABLE_ENTITY_TYPES)[number];
 
 export interface SpaceEntitySchemaDialogProps {
@@ -71,8 +76,8 @@ export function SpaceEntitySchemaDialog({
     if (open) setEntityType(defaultEntityType);
   }, [defaultEntityType, open]);
 
-  const scopeType: PropertySchemaScopeType = projectId && entityType === "project" ? "project" : "space";
-  const scopeId: string = scopeType === "project" && projectId ? projectId : spaceId;
+  const scopeType: PropertySchemaScopeType = projectId && entityType === CORE_ENTITY_TYPES.byKey.Project ? "project" : "space";
+  const scopeId: string = scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && projectId ? projectId : spaceId;
 
   const schemasQuery = useInkadePropertySchemas(
     { entityType, scopeType, scopeId },

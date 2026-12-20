@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { zipSync } from "fflate";
 import {
   asUserId,
+  INKADE_ERROR_CODES,
+  isInkadeError,
   manageCommentStrictSchema,
   manageEntityLinkStrictSchema,
   manageObjectStrictSchema,
@@ -14,7 +16,6 @@ import {
   parseDocumentOnce,
   resolveScopeForWorkspaceRole,
   upsertDocumentArtifactStrictSchema,
-  isInkadeError,
   type InkadeEvent,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
@@ -326,7 +327,7 @@ export async function verifyInputBoundary(dir: string): Promise<ProbeResult> {
         { markdown: "Different B", parsed: parseDocumentOnce("Different B") },
       );
     } catch (error) {
-      mismatchRejected = isInkadeError(error) && error.code === "INTERNAL_ERROR";
+      mismatchRejected = isInkadeError(error) && error.code === INKADE_ERROR_CODES.byKey.InternalError;
     }
     const afterMismatch = await instance.services.document.getDocument(owner, doc.id);
     const updateDocumentMismatchedParsedRejected =

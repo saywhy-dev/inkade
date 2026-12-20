@@ -1,6 +1,7 @@
 import {
-  type ConnectHostKind,
+  BRIDGE_SESSION_STATUSES,
   buildHostConnectConfig,
+  type ConnectHostKind,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -45,7 +46,7 @@ export function useConnectAiWorkspaceState() {
     [bridgeSessionsQuery.data],
   );
   const onlineBridgeCount = useMemo(
-    () => bridgeSessions.filter((s) => s.status === "online").length,
+    () => bridgeSessions.filter((s) => s.status === BRIDGE_SESSION_STATUSES.byKey.Online).length,
     [bridgeSessions],
   );
 

@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   evaluateScopeAccess,
   InkadeError,
   matchProjectScopeRules,
@@ -29,7 +30,7 @@ export class ScopeRuleService {
   ) {}
 
   private async assertWorkspaceReadPrincipal(principal: Principal): Promise<void> {
-    if (principal.kind === "user" || principal.scope.spaceIds === "*") {
+    if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User || principal.scope.spaceIds === "*") {
       return;
     }
     const allSpaces = await getAllWorkspaceSpaces(

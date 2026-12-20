@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import {
   apiTokenIdParamSchema,
+  AUDIT_PRINCIPAL_KINDS,
   auditBatchIdParamSchema,
   auditLogIdParamSchema,
   batchRollbackInputSchema,
@@ -10,8 +11,8 @@ import {
   matchProjectScopeRulesInputSchema,
   projectRuleIdParamSchema,
   projectScopeRuleInputSchema,
-  type ProjectRuleId,
   updateApiTokenInputSchema,
+  type ProjectRuleId,
 } from "@inkade/core";
 import {
   DELETE_SCOPE_RULE_ENDPOINT,
@@ -156,7 +157,7 @@ export function registerAdminRoutes(
   const consumeTokenMutationBudget = (principal: Principal): void => {
     if (tokenMutationRateLimitDisabled) return;
     tokenMutationLimiter.consume(
-      principal.kind === "user" ? `user:${principal.userId}` : `token:${principal.tokenId}`,
+      principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? `user:${principal.userId}` : `token:${principal.tokenId}`,
     );
   };
 

@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   formatRelativeTime,
   resolveDocumentDisplayTitle,
   type AdeThreadBinding,
@@ -67,8 +68,8 @@ function resolveBindingTargetLabel(
 ): string | null {
   if (targetDoc) return t("inbox.openDocForConflict");
   if (!hasNavigableInboxEntityTarget(binding.target)) return null;
-  if (binding.target.entityType === "task") return t("agentControl.threadsOpenTask");
-  if (binding.target.entityType === "project") return t("agentControl.threadsOpenProject");
+  if (binding.target.entityType === CORE_ENTITY_TYPES.byKey.Task) return t("agentControl.threadsOpenTask");
+  if (binding.target.entityType === CORE_ENTITY_TYPES.byKey.Project) return t("agentControl.threadsOpenProject");
   return t("inbox.openDocForConflict");
 }
 

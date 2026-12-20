@@ -2,6 +2,7 @@ import {
   buildEmbeddingModelKey,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
   EMBEDDING_PROVIDER_DEFAULTS,
+  EMBEDDING_PROVIDER_PRESETS,
   isSystemInternalDocument,
   type DocumentRecord,
   type EntityRef,
@@ -41,7 +42,7 @@ export async function getWorkspaceSearchIndexStatus(params: {
     : 0;
 
   const fallbackDim =
-    embedder.providerName === "local"
+    embedder.providerName === EMBEDDING_PROVIDER_PRESETS.byKey.Local
       ? DEFAULT_LOCAL_EMBEDDING_DIMENSIONS
       : (EMBEDDING_PROVIDER_DEFAULTS[embedder.providerName]?.dimensions ??
           DEFAULT_LOCAL_EMBEDDING_DIMENSIONS);

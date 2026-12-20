@@ -838,24 +838,21 @@ export default [
       ],
     },
   },
-  // Stage B · W5-B1: enforce closed domain literal sets in the 7 migrated core packages.
+  // Stage B · W5-C: globally enforce closed domain literal sets across all workspace production code.
   {
-    files: [
-      "packages/core/src/**/*.{ts,tsx,mts,cts}",
-      "packages/db/src/**/*.{ts,tsx,mts,cts}",
-      "packages/sync-engine/src/**/*.{ts,tsx,mts,cts}",
-      "packages/sdk/src/**/*.{ts,tsx,mts,cts}",
-      "packages/clipper-core/src/**/*.{ts,tsx,mts,cts}",
-      "packages/ade-kit/src/**/*.{ts,tsx,mts,cts}",
-      "packages/cli/src/**/*.{ts,tsx,mts,cts}",
-    ],
+    files: WORKSPACE_TS_FILES,
     ignores: [
       "**/*.test.{ts,tsx,mts,cts}",
       "**/*.spec.{ts,tsx,mts,cts}",
+      "**/__tests__/**",
+      "**/src/test/**",
       "**/test-utils/**",
       "**/test-helpers/**",
       "**/test-helpers.*",
       "**/fixtures/**",
+      "packages/core/src/domain-literals.ts",
+      "packages/db/src/schema/sqlite/**",
+      "packages/db/src/migrations-inline.ts",
     ],
     rules: {
       "inkade-arch/no-domain-literal": "error",

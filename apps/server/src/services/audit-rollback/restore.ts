@@ -1,5 +1,6 @@
 import {
   buildCompactDiffPreview,
+  DOCUMENT_KINDS,
   type DocumentRecord,
   type RevisionId,
 } from "@inkade/core";
@@ -22,7 +23,7 @@ export async function restoreOneDocumentInTx(
     readonly markAgentUpdateRead: boolean;
   },
 ): Promise<RestoredDocumentOutcome> {
-  if (input.doc.kind === "outline") {
+  if (input.doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     const res = await deps.outlineService.restoreRevisionSnapshot(
       principal,
       input.doc.id,

@@ -1,4 +1,4 @@
-import { asDocumentId, asTaskId, type WorkspaceGraphNode } from "@inkade/core";
+import { asDocumentId, asTaskId, CORE_ENTITY_TYPES, type WorkspaceGraphNode } from "@inkade/core";
 
 type GraphPrimaryNodeTarget =
   | { readonly kind: "project"; readonly projectId: string }
@@ -9,9 +9,9 @@ type GraphPrimaryNodeTarget =
 export function resolveGraphPrimaryNodeTarget(
   node: WorkspaceGraphNode,
 ): GraphPrimaryNodeTarget | null {
-  if (node.entityType === "project") return { kind: "project", projectId: node.id };
-  if (node.entityType === "task") return { kind: "task", taskId: asTaskId(node.id) };
-  if (node.entityType === "document") {
+  if (node.entityType === CORE_ENTITY_TYPES.byKey.Project) return { kind: "project", projectId: node.id };
+  if (node.entityType === CORE_ENTITY_TYPES.byKey.Task) return { kind: "task", taskId: asTaskId(node.id) };
+  if (node.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return { kind: "document", documentId: asDocumentId(node.id) };
   }
   return null;

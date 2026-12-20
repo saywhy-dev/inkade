@@ -1,5 +1,6 @@
 import {
   HIGHLIGHT_COLOR_PATTERN,
+  HIGHLIGHT_COLORS,
   normalizeHighlightColor,
   type HighlightColor,
 } from "@inkade/core";
@@ -106,7 +107,7 @@ export const InkadeHighlightMark = Mark.create({
   renderMarkdown(node, h) {
     const color = normalizeHighlightColor(node.attrs?.color);
     const inner = renderMarkdownChildren(node, h);
-    if (color === "amber") {
+    if (color === HIGHLIGHT_COLORS.byKey.Amber) {
       return `==${inner}==`;
     }
     return `<mark data-inkade-mark="true" data-color="${color}">${inner}</mark>`;

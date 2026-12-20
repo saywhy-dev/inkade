@@ -3,6 +3,7 @@ import { parse as parseDomain } from "tldts";
 import {
   ARTIFACT_HTML_MAX_BYTES,
   InkadeError,
+  SANDBOX_ISOLATION_MODES,
   type ArtifactHtmlValidationResult,
   type SandboxIsolationMode,
 } from "@inkade/core";
@@ -286,7 +287,7 @@ export function buildSandboxArtifactOrigin(
   readonly mode: SandboxIsolationMode;
 } {
   const validated = validateDualOriginConfig(config);
-  if (validated.mode === "same_site" && (!config.sandboxOrigin || !config.sandboxOrigin.trim())) {
+  if (validated.mode === SANDBOX_ISOLATION_MODES.byKey.SameSite && (!config.sandboxOrigin || !config.sandboxOrigin.trim())) {
     return { origin: validated.appOrigin, mode: "same_site" };
   }
 

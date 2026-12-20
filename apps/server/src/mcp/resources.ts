@@ -2,6 +2,8 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mc
 import {
   asLinkId,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   documentIdSchema,
   entityCommentIdSchema,
   entityTypeSchema,
@@ -55,12 +57,12 @@ async function loadAuthorizedEntityResource(
   entityId: string,
 ): Promise<Record<string, unknown>> {
   switch (entityType) {
-    case "document": {
+    case CORE_ENTITY_TYPES.byKey.Document: {
       const parsed = documentIdSchema.safeParse(entityId);
       if (!parsed.success) throw new InkadeError("VALIDATION_ERROR", "Invalid document id");
       const doc = await services.document.getDocument(principal, parsed.data);
       const nodes =
-        doc.kind === "outline"
+        doc.kind === DOCUMENT_KINDS.byKey.Outline
           ? (await services.outline.listNodes(principal, doc.id)).map((n) =>
               projectOutlineNodeForMcp(n, "detailed"),
             )
@@ -71,25 +73,25 @@ async function loadAuthorizedEntityResource(
         ...(nodes ? { nodes } : {}),
       };
     }
-    case "task": {
+    case CORE_ENTITY_TYPES.byKey.Task: {
       const parsed = taskIdSchema.safeParse(entityId);
       if (!parsed.success) throw new InkadeError("VALIDATION_ERROR", "Invalid task id");
       const task = await services.task.getTask(principal, asTaskId(parsed.data));
       return { entityType: "task", entity: projectTaskForMcp(task, "detailed") };
     }
-    case "project": {
+    case CORE_ENTITY_TYPES.byKey.Project: {
       const parsed = projectIdSchema.safeParse(entityId);
       if (!parsed.success) throw new InkadeError("VALIDATION_ERROR", "Invalid project id");
       const project = await services.project.getProject(principal, parsed.data);
       return { entityType: "project", entity: projectProjectForMcp(project, "detailed") };
     }
-    case "entity_comment": {
+    case CORE_ENTITY_TYPES.byKey.EntityComment: {
       const parsed = entityCommentIdSchema.safeParse(entityId);
       if (!parsed.success) throw new InkadeError("VALIDATION_ERROR", "Invalid entity_comment id");
       const comment = await services.entityComment.getComment(principal, parsed.data);
       return { entityType: "entity_comment", entity: projectEntityCommentForMcp(comment, "detailed") };
     }
-    case "entity_link": {
+    case CORE_ENTITY_TYPES.byKey.EntityLink: {
       const parsed = linkIdSchema.safeParse(entityId);
       if (!parsed.success) throw new InkadeError("VALIDATION_ERROR", "Invalid entity_link id");
       const links = await services.entityLink.listLinks(principal, { limit: 500 });
@@ -97,7 +99,7 @@ async function loadAuthorizedEntityResource(
       if (!found) throw new InkadeError("NOT_FOUND", `Entity link "${entityId}" not found`);
       return { entityType: "entity_link", entity: projectEntityLinkForMcp(found, "detailed") };
     }
-    case "space": {
+    case CORE_ENTITY_TYPES.byKey.Space: {
       const parsed = spaceIdSchema.safeParse(entityId);
       if (!parsed.success) throw new InkadeError("VALIDATION_ERROR", "Invalid space id");
       const [space, spaces] = await Promise.all([

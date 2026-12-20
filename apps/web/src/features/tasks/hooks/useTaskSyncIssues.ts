@@ -1,4 +1,4 @@
-import { asTaskId, type SyncMutationOp, type TaskId } from "@inkade/core";
+import { asTaskId, CORE_ENTITY_TYPES, SYNC_OP_NAMES, type SyncMutationOp, type TaskId } from "@inkade/core";
 import {
   useSyncBlockedMutations,
   useSyncConflicts,
@@ -28,8 +28,8 @@ const ISSUE_PRIORITY: Readonly<Record<TaskSyncIssueKind, number>> = {
 
 function extractTaskIdFromSyncOp(op: SyncMutationOp): TaskId | null {
   if (
-    (op.op === "object.patch" || op.op === "object.upsert" || op.op === "object.lifecycle") &&
-    op.entityType === "task"
+    (op.op === SYNC_OP_NAMES.byKey.ObjectPatch || op.op === SYNC_OP_NAMES.byKey.ObjectUpsert || op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) &&
+    op.entityType === CORE_ENTITY_TYPES.byKey.Task
   ) {
     return asTaskId(op.entityId);
   }

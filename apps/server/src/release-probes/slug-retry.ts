@@ -8,6 +8,7 @@ import {
   asUserId,
   computeScopeHash,
   evaluateScopeAccess,
+  INKADE_ERROR_CODES,
   isInkadeError,
   resolveScopeForWorkspaceRole,
   type TokenScope,
@@ -113,7 +114,7 @@ function readError(json: Record<string, unknown>): {
 
 function isSanitizedConflict(err: unknown, secrets: readonly string[]): boolean {
   if (!isInkadeError(err)) return false;
-  if (err.code !== "CONFLICT" || err.message !== SANITIZED_SLUG_CONFLICT) return false;
+  if (err.code !== INKADE_ERROR_CODES.byKey.Conflict || err.message !== SANITIZED_SLUG_CONFLICT) return false;
   const serialized = JSON.stringify({ message: err.message, details: err.details ?? null });
   return secrets.every((secret) => !serialized.includes(secret));
 }
@@ -455,7 +456,7 @@ async function checkTagAndSlugCollisionR8(
       renameTo: "r8-node-renamed",
     });
   } catch (err) {
-    outOfScopeNodeBlocked = isInkadeError(err) && err.code === "FORBIDDEN";
+    outOfScopeNodeBlocked = isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.Forbidden;
   }
 
   return {

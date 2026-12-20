@@ -1,5 +1,5 @@
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
-import { asDocumentId } from "@inkade/core";
+import { ADE_THREAD_STATUSES, asDocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
@@ -44,7 +44,7 @@ export function useSidePanelAdeActions(options: {
 
   const hasPendingBindings = Boolean(
     store.lookup?.threadBindings.some(
-      (b) => b.status === "queued" || b.status === "running" || b.status === "waiting_input",
+      (b) => b.status === ADE_THREAD_STATUSES.byKey.Queued || b.status === ADE_THREAD_STATUSES.byKey.Running || b.status === ADE_THREAD_STATUSES.byKey.WaitingInput,
     ),
   );
 

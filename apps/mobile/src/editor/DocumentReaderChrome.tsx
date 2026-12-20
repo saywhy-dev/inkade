@@ -27,6 +27,7 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../theme/tokens.ts";
 import type { MobileTheme } from "../theme/tokens.ts";
 import { DocumentTaskRingBadge } from "./DocumentTaskRingBadge.tsx";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export {
   DocumentReaderFloatingBar,
@@ -385,11 +386,11 @@ function resolveMetadataKindLabelKey(
   | typeof MOBILE_NATIVE_I18N_KEYS.library.kindOutline
   | typeof MOBILE_NATIVE_I18N_KEYS.library.kindClip {
   switch (kind) {
-    case "article":
+    case DOCUMENT_KINDS.byKey.Article:
       return MOBILE_NATIVE_I18N_KEYS.library.kindArticle;
-    case "outline":
+    case DOCUMENT_KINDS.byKey.Outline:
       return MOBILE_NATIVE_I18N_KEYS.library.kindOutline;
-    case "clip":
+    case DOCUMENT_KINDS.byKey.Clip:
       return MOBILE_NATIVE_I18N_KEYS.library.kindClip;
   }
 }

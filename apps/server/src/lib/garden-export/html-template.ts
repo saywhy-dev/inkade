@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   escapeHtml,
   formatPropertyScalar,
   parseMarkdownWithFrontmatter,
@@ -75,7 +76,7 @@ export function renderDocumentMarkdownSource(
   outlineNodes?: readonly OutlineNode[],
 ): string {
   const { bodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
-  if (doc.kind === "outline" && outlineNodes && outlineNodes.length > 0) {
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline && outlineNodes && outlineNodes.length > 0) {
     return buildOutlineDocumentMarkdown(bodyMarkdown, outlineNodes);
   }
   return bodyMarkdown;

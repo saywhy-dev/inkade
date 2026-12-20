@@ -1,12 +1,14 @@
 import {
-  type BatchOutlineNodesResult,
+  ADE_THREAD_STATUSES,
   computeReadingStats,
+  DOCUMENT_KINDS,
+  extractToc,
   formatLocalIsoDate,
   parseIsoCalendarDate,
   type AdeThreadStatus,
+  type BatchOutlineNodesResult,
   type DocumentRecord,
   type DocumentSummary,
-  extractToc,
   type OutlineBatchOperation,
   type OutlineNode,
   type OutlineNodeId,
@@ -86,7 +88,7 @@ export function filterDocumentsCreatedOnDate(
     .filter((doc) => {
       if (doc.trashedAt !== null) return false;
       if (excludeDocumentId && doc.id === excludeDocumentId) return false;
-      if (doc.kind === "outline" && doc.dailyDate === targetDate) return false;
+      if (doc.kind === DOCUMENT_KINDS.byKey.Outline && doc.dailyDate === targetDate) return false;
       if (toLocalDailyDate(doc.createdAt) !== targetDate) return false;
       if (seenIds.has(doc.id)) return false;
       seenIds.add(doc.id);
@@ -143,10 +145,10 @@ export function computeDocumentReadingStats(markdown: string): DocumentReadingSt
  */
 export function isPendingAdeStatus(status: AdeThreadStatus): boolean {
   return (
-    status === "queued" ||
-    status === "running" ||
-    status === "waiting_input" ||
-    status === "failed"
+    status === ADE_THREAD_STATUSES.byKey.Queued ||
+    status === ADE_THREAD_STATUSES.byKey.Running ||
+    status === ADE_THREAD_STATUSES.byKey.WaitingInput ||
+    status === ADE_THREAD_STATUSES.byKey.Failed
   );
 }
 

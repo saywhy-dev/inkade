@@ -1,4 +1,5 @@
 import {
+  PROPERTY_FIELD_TYPES,
   PROPERTY_NUMBER_FORMATS,
   PROPERTY_OPTION_COLORS,
   type PropertyFieldDefinition,
@@ -102,7 +103,7 @@ export function toFieldDefinition(
   const key = sanitizeFieldKey(draft.key || draft.label, index);
   const label = draft.label.trim() || key;
   const options =
-    draft.type === "select" || draft.type === "multi_select"
+    draft.type === PROPERTY_FIELD_TYPES.byKey.Select || draft.type === PROPERTY_FIELD_TYPES.byKey.MultiSelect
       ? [...parseOptionsLines(draft.optionsText)]
       : [];
   return {
@@ -110,8 +111,8 @@ export function toFieldDefinition(
     label,
     type: draft.type,
     options,
-    ...(draft.type === "number" ? { numberFormat: draft.numberFormat } : {}),
-    ...(draft.type === "number" && draft.numberUnit.trim()
+    ...(draft.type === PROPERTY_FIELD_TYPES.byKey.Number ? { numberFormat: draft.numberFormat } : {}),
+    ...(draft.type === PROPERTY_FIELD_TYPES.byKey.Number && draft.numberUnit.trim()
       ? { numberUnit: draft.numberUnit.trim() }
       : {}),
     showInTable: draft.showInTable,

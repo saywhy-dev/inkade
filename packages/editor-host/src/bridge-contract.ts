@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_KINDS,
   extractToc,
   MOBILE_ACCENT_PRESETS,
   MOBILE_BRIDGE_PROTOCOL_VERSION,
@@ -18,13 +19,13 @@ import {
   type DocumentKind,
   type MobileBridgeAuthMismatchReason,
   type MobileCanvasCommentSummary,
+  type MobileCanvasMessageSink,
   type MobileCanvasMode,
   type MobileCanvasOutlineNodeSummary,
   type MobileCanvasThemePayload,
   type MobileCanvasThreadBindingSummary,
-  type MobileCanvasToHostMessageInput,
-  type MobileCanvasMessageSink,
   type MobileCanvasTocHeading,
+  type MobileCanvasToHostMessageInput,
   type MobileHostToCanvasMessage,
 } from "@inkade/core";
 import { applyUiAppearanceToDocument } from "@inkade/ui/appearance";
@@ -105,7 +106,7 @@ export function resolveMobileCanvasCleanBody(
   markdown: string,
   title: string,
 ): string {
-  return documentKind === "outline" ? markdown : stripLeadingDuplicateTitle(markdown, title);
+  return documentKind === DOCUMENT_KINDS.byKey.Outline ? markdown : stripLeadingDuplicateTitle(markdown, title);
 }
 
 export function createInitialCanvasDocumentState(

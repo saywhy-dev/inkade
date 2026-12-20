@@ -46,6 +46,7 @@ import type {
   LibraryViewUrlState,
 } from "./types.ts";
 import { useLibraryWorkspace, type LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
+import { LIBRARY_VIEW_MODES } from "@inkade/core";
 
 export type { DocumentListViewProps, LibraryViewUrlState };
 
@@ -165,7 +166,7 @@ function LibraryMainSurface({
       />
     );
   }
-  if (state.viewMode !== "list" && !explicitDocParam) {
+  if (state.viewMode !== LIBRARY_VIEW_MODES.byKey.List && !explicitDocParam) {
     return (
       <LibraryStudioContentPane
         onOpenSchemaDialog={onOpenSchemaDialog}
@@ -322,11 +323,11 @@ function DocumentListViewInner(props: DocumentListViewProps = {}): React.ReactEl
     restoreKey: buildCurrentRouteRestoreKey(),
     isReady: surfaceTab === "documents" && !state.docsQuery.isPending && state.filteredDocs.length > 0,
     getScrollContainer: () =>
-      viewMode === "list" ? listScrollRef.current : studioScrollRef.current,
+      viewMode === LIBRARY_VIEW_MODES.byKey.List ? listScrollRef.current : studioScrollRef.current,
     getItemElement: (id) => {
       const fromRef = state.itemRefs.current.get(id as DocumentId);
       if (fromRef) return fromRef;
-      const container = viewMode === "list" ? listScrollRef.current : studioScrollRef.current;
+      const container = viewMode === LIBRARY_VIEW_MODES.byKey.List ? listScrollRef.current : studioScrollRef.current;
       if (!container) return null;
       const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(id) : id;
       return container.querySelector<HTMLElement>(
@@ -355,7 +356,7 @@ function DocumentListViewInner(props: DocumentListViewProps = {}): React.ReactEl
     setStatusFilter: setAnnotationStatusFilter,
   });
   const showsInlineDocumentDetail = Boolean(props.urlState?.doc) ||
-    (state.viewMode === "list" && Boolean(state.displayOptions.showSplitPreview));
+    (state.viewMode === LIBRARY_VIEW_MODES.byKey.List && Boolean(state.displayOptions.showSplitPreview));
   const reviewHost = useDocumentReviewRequestHost(
     showsInlineDocumentDetail ? null : activeInspectorDocId ?? null,
     { enabled: !showsInlineDocumentDetail },

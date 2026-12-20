@@ -9,6 +9,7 @@ import {
   ID_PREFIXES,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_MUTATION_STATUSES,
   SYNC_SCHEMA_VERSION,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
@@ -76,7 +77,7 @@ async function stageAndPushDoc(
     }
   }
   const written = await pushDocument(owner, digest, id);
-  if (written.result.status !== "applied") {
+  if (written.result.status !== SYNC_MUTATION_STATUSES.byKey.Applied) {
     throw new Error(`Push failed for ${id}: ${written.result.status}`);
   }
   return written.documentId;

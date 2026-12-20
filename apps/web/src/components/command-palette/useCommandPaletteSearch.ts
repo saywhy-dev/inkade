@@ -1,6 +1,8 @@
 import {
   asDocumentId,
   asSpaceId,
+  CORE_ENTITY_TYPES,
+  SEMANTIC_SEARCH_MODES,
   type DocumentKind,
   type HighlightSegment,
   type SpaceId,
@@ -52,7 +54,7 @@ function mapInstantItemsToPaletteHits(
     const remote = remoteByEntityKey.get(`${item.entityType}:${item.entityId}`);
     const documentId =
       item.documentId ??
-      (item.entityType === "document" || item.entityType === "outline_node"
+      (item.entityType === CORE_ENTITY_TYPES.byKey.Document || item.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode
         ? asDocumentId(item.entityId)
         : null);
     return {
@@ -124,7 +126,7 @@ export function useCommandPaletteSearch({
   );
 
   const semanticFallbackError = useMemo(() => {
-    if (!active || (searchMode !== "hybrid" && searchMode !== "semantic")) return null;
+    if (!active || (searchMode !== SEMANTIC_SEARCH_MODES.byKey.Hybrid && searchMode !== SEMANTIC_SEARCH_MODES.byKey.Semantic)) return null;
     if (!instant.semanticFallbackError) return null;
     return instant.semanticFallbackError instanceof Error
       ? instant.semanticFallbackError.message

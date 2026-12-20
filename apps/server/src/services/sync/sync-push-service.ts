@@ -1,10 +1,11 @@
 import {
   asDocumentId,
   asProjectId,
+  assertValidSyncGroupId,
   asTaskId,
   asWorkspaceId,
-  assertValidSyncGroupId,
   checkSyncProtocolVersion,
+  CORE_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
   evaluateSyncPushRequestBudget,
   ignoreExpectedError,
@@ -16,12 +17,14 @@ import {
   resolveSyncOpMetadata,
   SYNC_MAX_GROUP_PREPARED_STAGED_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MUTATION_STATUSES,
+  SYNC_OP_NAMES,
   syncPushRequestSchema,
   utf8ByteLength,
+  type PublishableInkadeEvent,
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPushMutationResult,
-  type PublishableInkadeEvent,
   type SyncPushRequest,
   type SyncPushResponse,
 } from "@inkade/core";
@@ -423,11 +426,11 @@ export class SyncPushService {
     const entityId = result.canonicalEntityId ?? result.entityId;
     if (!entityId) return;
     try {
-      if (entityType === "document" || entityType === "outline_node") {
+      if (entityType === CORE_ENTITY_TYPES.byKey.Document || entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
         const hostDocId =
-          op.op === "outline.batch" || op.op === "daily.append"
+          op.op === SYNC_OP_NAMES.byKey.OutlineBatch || op.op === SYNC_OP_NAMES.byKey.DailyAppend
             ? op.entityId
-            : op.op === "prose.patch"
+            : op.op === SYNC_OP_NAMES.byKey.ProsePatch
               ? op.documentId
               : entityId;
         const doc = await this.deps.kernel.proseTree.getDocumentById(
@@ -435,13 +438,13 @@ export class SyncPushService {
           asDocumentId(hostDocId),
         );
         if (doc?.spaceId) out.add(doc.spaceId);
-      } else if (entityType === "task") {
+      } else if (entityType === CORE_ENTITY_TYPES.byKey.Task) {
         const task = await this.deps.kernel.work.getTaskById(
           asWorkspaceId(workspaceId),
           asTaskId(entityId),
         );
         if (task?.spaceId) out.add(task.spaceId);
-      } else if (entityType === "project") {
+      } else if (entityType === CORE_ENTITY_TYPES.byKey.Project) {
         const project = await this.deps.kernel.work.getProjectById(
           asWorkspaceId(workspaceId),
           asProjectId(entityId),
@@ -498,7 +501,7 @@ export class SyncPushService {
     const supersededDailyRedirectLastIndex = new Map<string, number>();
     for (let idx = envelopes.length - 1; idx >= 0; idx -= 1) {
       const op = envelopes[idx]?.op;
-      if (op?.op === "prose.patch" && !supersededDailyRedirectLastIndex.has(op.documentId)) {
+      if (op?.op === SYNC_OP_NAMES.byKey.ProsePatch && !supersededDailyRedirectLastIndex.has(op.documentId)) {
         supersededDailyRedirectLastIndex.set(op.documentId, idx);
       }
     }
@@ -563,7 +566,7 @@ export class SyncPushService {
       idempotencyClientKey,
       mutationId,
     );
-    if (!cached || cached.status === "conflict" || cached.status === "rejected") {
+    if (!cached || cached.status === SYNC_MUTATION_STATUSES.byKey.Conflict || cached.status === SYNC_MUTATION_STATUSES.byKey.Rejected) {
       return null;
     }
     const parsed = JSON.parse(cached.resultJson) as SyncPushMutationResult;
@@ -621,7 +624,7 @@ export class SyncPushService {
         ? { canonicalEntityId: handled.canonicalEntityId }
         : {}),
       ...(handled.newVersion !== undefined ? { newVersion: handled.newVersion } : {}),
-      ...(handled.status === "applied" || handled.status === "merged"
+      ...(handled.status === SYNC_MUTATION_STATUSES.byKey.Applied || handled.status === SYNC_MUTATION_STATUSES.byKey.Merged
         ? { syncSeq: resultSyncSeq }
         : {}),
       ...(handled.assignedFields !== undefined ? { assignedFields: handled.assignedFields } : {}),
@@ -638,7 +641,7 @@ export class SyncPushService {
     envelope: SyncMutationEnvelope,
     result: SyncPushMutationResult,
   ): Promise<void> {
-    if (result.status !== "applied" && result.status !== "merged" && result.status !== "redirected") {
+    if (result.status !== SYNC_MUTATION_STATUSES.byKey.Applied && result.status !== SYNC_MUTATION_STATUSES.byKey.Merged && result.status !== SYNC_MUTATION_STATUSES.byKey.Redirected) {
       return;
     }
     await this.deps.kernel.syncAudit.saveAppliedMutation(workspaceId, {
@@ -665,7 +668,7 @@ export class SyncPushService {
         entityId,
       );
       if (entitySeq !== null) return entitySeq;
-      if (entityType !== "document" && handled.canonicalDocumentId !== undefined) {
+      if (entityType !== CORE_ENTITY_TYPES.byKey.Document && handled.canonicalDocumentId !== undefined) {
         const documentSeq = await this.deps.kernel.syncAudit.getEntityChecksumSeq(
           asWorkspaceId(workspaceId),
           "document",

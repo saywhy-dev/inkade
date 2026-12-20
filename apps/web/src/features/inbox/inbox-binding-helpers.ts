@@ -1,8 +1,10 @@
 import {
+  ADE_THREAD_STATUSES,
   asDocumentId,
   asOutlineNodeId,
   asProjectId,
   asTaskId,
+  CORE_ENTITY_TYPES,
   selectionAnchorSchema,
   type AdeThreadBinding,
   type AdeThreadStatus,
@@ -15,13 +17,13 @@ import {
 import type { AppNavigationAdapter } from "../shell/navigation.ts";
 
 export function getBindingDocumentId(binding: Pick<AdeThreadBinding, "target">): DocumentId | null {
-  return binding.target.entityType === "document" ? asDocumentId(binding.target.entityId) : null;
+  return binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(binding.target.entityId) : null;
 }
 
 export function getConflictDocumentId(
   conflict: Pick<ThreadConflictItem, "target">,
 ): DocumentId | null {
-  return conflict.target.entityType === "document" ? asDocumentId(conflict.target.entityId) : null;
+  return conflict.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(conflict.target.entityId) : null;
 }
 
 export function getBindingAnchorNodeId(binding: Pick<AdeThreadBinding, "anchor">): OutlineNodeId | null {
@@ -117,9 +119,9 @@ export function openInboxDocument(
 
 export function hasNavigableInboxEntityTarget(target: AdeThreadBinding["target"]): boolean {
   return (
-    target.entityType === "document" ||
-    target.entityType === "project" ||
-    target.entityType === "task"
+    target.entityType === CORE_ENTITY_TYPES.byKey.Document ||
+    target.entityType === CORE_ENTITY_TYPES.byKey.Project ||
+    target.entityType === CORE_ENTITY_TYPES.byKey.Task
   );
 }
 
@@ -128,21 +130,21 @@ export function openInboxEntityTarget(
   target: AdeThreadBinding["target"],
   docOptions?: InboxDocumentOpenOptions,
 ): void {
-  if (target.entityType === "document") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     openInboxDocument(navigation, asDocumentId(target.entityId), docOptions);
     return;
   }
-  if (target.entityType === "project") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     navigation.openProject(asProjectId(target.entityId));
     return;
   }
-  if (target.entityType === "task") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     navigation.openTasks({ taskId: asTaskId(target.entityId) });
   }
 }
 
 export function isActiveThreadStatus(status: AdeThreadStatus): boolean {
-  return status === "queued" || status === "running" || status === "waiting_input";
+  return status === ADE_THREAD_STATUSES.byKey.Queued || status === ADE_THREAD_STATUSES.byKey.Running || status === ADE_THREAD_STATUSES.byKey.WaitingInput;
 }
 
 export function resolveBindingTargetTitle(

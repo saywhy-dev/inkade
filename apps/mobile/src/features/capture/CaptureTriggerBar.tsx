@@ -20,6 +20,7 @@ import {
   type CaptureDocCandidate,
   type CaptureTriggerMatch,
 } from "./capture-helpers.ts";
+import { MOBILE_CANVAS_TRIGGER_KINDS } from "@inkade/core";
 
 export interface CaptureTriggerBarProps {
   readonly trigger: CaptureTriggerMatch | null;
@@ -200,8 +201,8 @@ export function CaptureTriggerBar({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetQuery, setSheetQuery] = useState("");
 
-  const isWikilink = trigger?.kind === "wikilink";
-  const isTag = trigger?.kind === "tag";
+  const isWikilink = trigger?.kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Wikilink;
+  const isTag = trigger?.kind === MOBILE_CANVAS_TRIGGER_KINDS.byKey.Tag;
   const effectiveQuery =
     sheetOpen && sheetQuery.trim() ? sheetQuery.trim() : (trigger?.query ?? "");
 

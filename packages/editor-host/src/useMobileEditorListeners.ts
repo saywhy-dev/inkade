@@ -16,6 +16,7 @@ import {
 import { calibrateCaretForKeyboardInset } from "./mobile-editor-keyboard-inset.ts";
 import { observeReadSelection } from "./mobile-editor-read-selection.ts";
 import { resolveCurrentScrollY, resolveMaxScroll } from "./mobile-editor-scroll-anchor.ts";
+import { COMMENT_ANCHOR_KINDS, DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
 
 const SCROLL_EMIT_THROTTLE_MS = 100;
 
@@ -42,7 +43,7 @@ export function syncReadModeCommentNoteDots(
     comments
       .filter(
         (comment) =>
-          comment.anchorKind === "text_quote" && comment.bodyMarkdown.trim().length > 0,
+          comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && comment.bodyMarkdown.trim().length > 0,
       )
       .map((comment) => comment.id),
   );
@@ -93,7 +94,7 @@ function useReadModeScrollReporter(params: {
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
-    if (!hasReceivedDocument || mode !== "read") return;
+    if (!hasReceivedDocument || mode !== MOBILE_CANVAS_MODES.byKey.Read) return;
 
     let throttleTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingTrailing = false;
@@ -172,12 +173,12 @@ function useEditSelectionSubscription(params: {
   } = params;
 
   useEffect(() => {
-    if (!hasReceivedDocument || mode !== "edit") {
+    if (!hasReceivedDocument || mode !== MOBILE_CANVAS_MODES.byKey.Edit) {
       onClearActiveTrigger();
       return;
     }
 
-    if (documentKind === "outline") {
+    if (documentKind === DOCUMENT_KINDS.byKey.Outline) {
       const rootEl = canvasRootRef.current;
       if (typeof document !== "undefined") {
         document.addEventListener("selectionchange", onSelectionActivity);
@@ -309,7 +310,7 @@ export function useMobileEditorListeners(options: UseMobileEditorListenersOption
   }, [articleEditorRef, canvasRootRef, documentId, documentKind, hasReceivedDocument, imeSuppressed, mode]);
 
   useEffect(() => {
-    if (!hasReceivedDocument || documentKind === "outline" || mode !== "read") return;
+    if (!hasReceivedDocument || documentKind === DOCUMENT_KINDS.byKey.Outline || mode !== MOBILE_CANVAS_MODES.byKey.Read) return;
     const container = canvasRootRef.current;
     if (!container) return;
     syncReadModeCommentNoteDots(container, comments);
@@ -331,7 +332,7 @@ export function useMobileEditorListeners(options: UseMobileEditorListenersOption
   }, [canvasRootRef, comments, documentId, documentKind, hasReceivedDocument, mode]);
 
   useEffect(() => {
-    if (!hasReceivedDocument || isPreloadDocId(documentId) || documentKind === "outline") return;
+    if (!hasReceivedDocument || isPreloadDocId(documentId) || documentKind === DOCUMENT_KINDS.byKey.Outline) return;
     const serialized = JSON.stringify({ documentId, headings: tocHeadings });
     if (serialized === lastTocJsonRef.current) return;
     lastTocJsonRef.current = serialized;
@@ -352,7 +353,7 @@ export function useMobileEditorListeners(options: UseMobileEditorListenersOption
 
   useEffect(() => {
     if (typeof document === "undefined") return;
-    if (!hasReceivedDocument || mode !== "read" || isPreloadDocId(documentId)) return;
+    if (!hasReceivedDocument || mode !== MOBILE_CANVAS_MODES.byKey.Read || isPreloadDocId(documentId)) return;
     const container = canvasRootRef.current;
     if (!container) return;
     return observeReadSelection({
@@ -364,7 +365,7 @@ export function useMobileEditorListeners(options: UseMobileEditorListenersOption
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
-    if (!hasReceivedDocument || mode !== "edit") return;
+    if (!hasReceivedDocument || mode !== MOBILE_CANVAS_MODES.byKey.Edit) return;
     const calibrateCaret = (): void => {
       calibrateCaretForKeyboardInset({ insetPx: keyboardInsetPxRef.current });
     };

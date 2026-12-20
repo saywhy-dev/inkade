@@ -3,6 +3,7 @@ import type {
   WorkspaceGraphEdgeKind,
   WorkspaceGraphNode,
 } from "@inkade/core";
+import { WORKSPACE_GRAPH_EDGE_KINDS } from "@inkade/core";
 
 export type GraphNeighborDirection = "out" | "in" | "both";
 
@@ -78,7 +79,7 @@ export function computeGraphNeighbors(
     const other = nodeById.get(otherId);
     if (!other) continue;
     const direction = edgeDirectionForNode(edge, selectedNode.id);
-    if (edge.kind === "semantic") {
+    if (edge.kind === WORKSPACE_GRAPH_EDGE_KINDS.byKey.Semantic) {
       if (directMap.has(otherId)) continue;
       const existingSemantic = semanticMap.get(otherId);
       if (!existingSemantic || edge.weight > existingSemantic.weight) {

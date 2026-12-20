@@ -1,6 +1,8 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
   isSafeExternalDeepLink,
+  TOKEN_PERMISSIONS,
   type AdeThreadBinding,
   type DocumentId,
   type EntityRef,
@@ -130,7 +132,7 @@ function useOptionalWhoamiReadOnly(): boolean {
   const getSnapshot = useCallback(() => {
     if (!queryClient) return false;
     const whoami = queryClient.getQueryData<WhoAmIScopeResponse>(inkadeQueryKeys.whoami());
-    return whoami?.scope?.permission === "read";
+    return whoami?.scope?.permission === TOKEN_PERMISSIONS.byKey.Read;
   }, [queryClient]);
   return useSyncExternalStore(subscribe, getSnapshot, () => false);
 }
@@ -172,7 +174,7 @@ export function dispatchOrOpenThreadDialog(
     void adapter.requestSpawnThread({
       target: target.target,
       entityTitle: target.title,
-      ...(target.target.entityType === "document"
+      ...(target.target.entityType === CORE_ENTITY_TYPES.byKey.Document
         ? {
             documentId: target.target.entityId,
             documentTitle: target.title,
@@ -200,7 +202,7 @@ export function openBindingInHostOrTab(binding: AdeThreadBinding): void {
     openExternalUrlWithHostFallback(binding.deepLink);
     return;
   }
-  if (binding.target.entityType === "document") {
+  if (binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     getEmbedRouteNavigator()?.openDocument(asDocumentId(binding.target.entityId));
   }
   useWorkspaceShellStore.getState().openInspectorTab("threads");

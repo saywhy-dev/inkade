@@ -1,6 +1,11 @@
 import {
+  AI_PROVIDER_PRESETS,
   asAgentStepId,
+  ASK_CONTEXT_MODES,
+  ASK_SYNTHESIS_DEPTHS,
+  AUDIT_PRINCIPAL_KINDS,
   containsCjk,
+  SUPPORTED_LOCALES,
   type AgentStepItem,
   type AgentStepSource,
   type AskRequestInput,
@@ -74,7 +79,7 @@ export class AskService {
 
     const strictGrounded = rawInput.strictGrounded ?? false;
     const depth: AskSynthesisDepth = rawInput.depth ?? "concise";
-    const limit = Math.min(Math.max(rawInput.limit ?? (depth === "detailed" ? 12 : 8), 1), 20);
+    const limit = Math.min(Math.max(rawInput.limit ?? (depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed ? 12 : 8), 1), 20);
     const searchMode = rawInput.mode ?? "hybrid";
 
     const settings = await this.deps.kernel.workspaceAuth.getAiSettingsSecret(principal.workspaceId);
@@ -82,11 +87,11 @@ export class AskService {
       settings.enabled &&
       Boolean(settings.model.trim()) &&
       Boolean(settings.baseUrl.trim()) &&
-      (settings.provider === "ollama" || Boolean(settings.apiKey.trim()));
+      (settings.provider === AI_PROVIDER_PRESETS.byKey.Ollama || Boolean(settings.apiKey.trim()));
 
     const validatedBaseUrl = hasConfiguredLlm
       ? await validateAiEndpointUrl(settings.baseUrl, {
-          allowPrivateLoopback: settings.provider === "ollama",
+          allowPrivateLoopback: settings.provider === AI_PROVIDER_PRESETS.byKey.Ollama,
           resolveDns: this.transport.resolveDns,
           allowLocalForTest: this.transport.allowLocalForTest,
         })
@@ -111,7 +116,7 @@ export class AskService {
       ...(narrowed.projectIdFilter ? { projectIdFilter: narrowed.projectIdFilter } : {}),
       ...(narrowed.entityTypeFilter ? { entityTypeFilter: narrowed.entityTypeFilter } : {}),
       ...(context?.kind ? { kindFilter: context.kind } : {}),
-      ...(mode === "tag" && context?.tag ? { tagFilter: context.tag } : {}),
+      ...(mode === ASK_CONTEXT_MODES.byKey.Tag && context?.tag ? { tagFilter: context.tag } : {}),
       ...(narrowed.narrowedEntityIds ? { narrowedEntityIds: narrowed.narrowedEntityIds } : {}),
       ...(narrowed.explicitDocs.length > 0 ? { explicitDocs: narrowed.explicitDocs } : {}),
       ...(narrowed.explicitRefs.length > 0 ? { explicitRefs: narrowed.explicitRefs } : {}),
@@ -132,7 +137,7 @@ export class AskService {
 
   private async retrieveAskEvidence(validated: ValidatedAskContext) {
     const res = await retrieveAskEvidenceOp(this.deps, validated);
-    if (validated.principal.kind === "token" && this.audit) {
+    if (validated.principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token && this.audit) {
       await this.audit
         .recordPrincipalEvent(validated.principal, {
           transport: "rest",
@@ -170,8 +175,8 @@ export class AskService {
     signal?: AbortSignal,
   ): AsyncGenerator<AskStreamEvent, void, void> {
     const isZh =
-      validated.input.targetLanguage === "zh-CN" ||
-      (validated.input.targetLanguage !== "en-US" && containsCjk(validated.input.question));
+      validated.input.targetLanguage === SUPPORTED_LOCALES.byKey.ZhCn ||
+      (validated.input.targetLanguage !== SUPPORTED_LOCALES.byKey.EnUs && containsCjk(validated.input.question));
 
     yield {
       type: "stage",
@@ -242,8 +247,8 @@ export class AskService {
     const activeProvider = prepared.fallbackMode ? "local-rag" : prepared.settings.provider;
     const activeModel = prepared.fallbackMode ? "evidence-summary" : prepared.settings.model;
     const isZh =
-      prepared.input.targetLanguage === "zh-CN" ||
-      (prepared.input.targetLanguage !== "en-US" && containsCjk(prepared.input.question));
+      prepared.input.targetLanguage === SUPPORTED_LOCALES.byKey.ZhCn ||
+      (prepared.input.targetLanguage !== SUPPORTED_LOCALES.byKey.EnUs && containsCjk(prepared.input.question));
 
     yield {
       type: "meta",

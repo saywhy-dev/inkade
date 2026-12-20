@@ -1,15 +1,18 @@
-import type {
-  DocumentId,
-  DocumentSummary,
-  EntityLinkRecord,
-  ProjectId,
-  ProjectMilestoneId,
-  ProjectRecord,
-  ProjectStatus,
-  ProjectWithTaskStats,
-  TaskRecord,
-  WorkflowStateId,
-  WorkflowStateRecord,
+import {
+  CORE_ENTITY_TYPES,
+  PROJECT_STATUSES,
+  WORKFLOW_STATE_CATEGORIES,
+  type DocumentId,
+  type DocumentSummary,
+  type EntityLinkRecord,
+  type ProjectId,
+  type ProjectMilestoneId,
+  type ProjectRecord,
+  type ProjectStatus,
+  type ProjectWithTaskStats,
+  type TaskRecord,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import type { MobileBadgeTone } from "../../components/native/index.ts";
 
@@ -31,12 +34,12 @@ const PROJECT_STATUS_LABEL_KEYS: Readonly<Record<ProjectStatus, ProjectStatusLab
 };
 
 export const PROJECT_STATUS_LIST: readonly ProjectStatus[] = [
-  "in_progress",
-  "planned",
-  "backlog",
-  "paused",
-  "completed",
-  "canceled",
+  PROJECT_STATUSES.byKey.InProgress,
+  PROJECT_STATUSES.byKey.Planned,
+  PROJECT_STATUSES.byKey.Backlog,
+  PROJECT_STATUSES.byKey.Paused,
+  PROJECT_STATUSES.byKey.Completed,
+  PROJECT_STATUSES.byKey.Canceled,
 ];
 
 const PROJECT_STATUS_ORDER: Readonly<Record<ProjectStatus, number>> = {
@@ -62,9 +65,9 @@ export function resolveProjectStatusLabelKey(status: ProjectStatus): ProjectStat
 }
 
 export function resolveProjectStatusBadgeTone(status: ProjectStatus): MobileBadgeTone {
-  if (status === "in_progress") return "accent";
-  if (status === "completed") return "success";
-  if (status === "paused") return "warning";
+  if (status === PROJECT_STATUSES.byKey.InProgress) return "accent";
+  if (status === PROJECT_STATUSES.byKey.Completed) return "success";
+  if (status === PROJECT_STATUSES.byKey.Paused) return "warning";
   return "default";
 }
 
@@ -93,7 +96,7 @@ export function deriveProjectKeyPrefix(name: string): string {
 }
 
 function isProjectDocumentLink(link: EntityLinkRecord): boolean {
-  return link.srcType === "project" && link.dstType === "document" && Boolean(link.dstId);
+  return link.srcType === CORE_ENTITY_TYPES.byKey.Project && link.dstType === CORE_ENTITY_TYPES.byKey.Document && Boolean(link.dstId);
 }
 
 export function selectProjectRelatedDocuments(
@@ -129,7 +132,7 @@ function isProjectTaskCompleted(
   workflowStatesById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>,
 ): boolean {
   if (task.completedAt !== null) return true;
-  return workflowStatesById.get(task.statusId)?.category === "completed";
+  return workflowStatesById.get(task.statusId)?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed;
 }
 
 function isProjectTaskExcluded(
@@ -137,7 +140,7 @@ function isProjectTaskExcluded(
   workflowStatesById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>,
 ): boolean {
   if (task.trashedAt !== null || task.canceledAt !== null) return true;
-  return workflowStatesById.get(task.statusId)?.category === "canceled";
+  return workflowStatesById.get(task.statusId)?.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled;
 }
 
 function hasServerTaskStats(

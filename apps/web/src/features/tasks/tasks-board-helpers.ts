@@ -4,6 +4,7 @@ import {
   createOrderKeyBetween,
   groupProjectionTasksByBucket,
   isTaskCompleted,
+  TASK_BUCKETS,
   TASK_PRIORITIES,
   type ProjectId,
   type ProjectRecord,
@@ -168,7 +169,11 @@ export function buildTasksBoardColumns({
   return scheduleCols;
 }
 
-const UPCOMING_COMBINED_BUCKETS = new Set(["tomorrow", "week", "upcoming"]);
+const UPCOMING_COMBINED_BUCKETS = new Set<string>([
+  TASK_BUCKETS.byKey.Tomorrow,
+  TASK_BUCKETS.byKey.Week,
+  TASK_BUCKETS.byKey.Upcoming,
+]);
 
 export interface BoardDropPlan {
   readonly patch: TaskSchedulePatch | null;

@@ -1,4 +1,8 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
+  BRIEFING_EXECUTION_PATHS,
+  BRIEFING_TARGET_MODES,
+  DOCUMENT_VISIBILITIES,
   evaluateScopeAccess,
   InkadeError,
   intersectTokenScopes,
@@ -102,7 +106,7 @@ export function resolveTargetSpaceId(
     return fallbackEntitySpaceId;
   }
   const preferredPresets =
-    job.target.mode === "daily_section" ? (["daily"] as const) : (["research", "inbox"] as const);
+    job.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection ? (["daily"] as const) : (["research", "inbox"] as const);
   const resolved = resolveFallbackSpace(allSpaces, { preferredPresets });
   if (resolved) {
     return resolved.id;
@@ -118,7 +122,7 @@ export function isLoadedBriefingTargetAvailable(
   loaded: LoadedEntityTarget | null | undefined,
 ): loaded is LoadedEntityTarget {
   if (!loaded || loaded.trashed) return false;
-  if (loaded.document && loaded.document.visibility !== "user") return false;
+  if (loaded.document && loaded.document.visibility !== DOCUMENT_VISIBILITIES.byKey.User) return false;
   if (loaded.project && loaded.project.archivedAt !== null) return false;
   return true;
 }
@@ -186,8 +190,8 @@ export function assertSourcesWithinScope(
 /** Audit columns recorded on the job so scheduled execution always re-validates the real creator. */
 export function creationAudit(principal: Principal): BriefingJobCreationAudit {
   return {
-    createdByTokenId: principal.kind === "token" ? principal.tokenId : null,
-    creatorPrincipalId: principal.kind === "user" ? principal.userId : principal.tokenId,
+    createdByTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null,
+    creatorPrincipalId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : principal.tokenId,
     creatorScope: principal.scope,
   };
 }
@@ -234,7 +238,7 @@ export async function resolveScheduledPrincipal(
   });
 
   const requiredTargetPerm: ScopeAction =
-    job.executionPath === "external_ade" || job.target.mode === "daily_section"
+    job.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde || job.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection
       ? "append"
       : "write";
 

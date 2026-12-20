@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   resolveDocumentDisplayTitle,
   type DocumentSummary,
   type OpenEntityType,
@@ -36,17 +37,17 @@ export function stripCommandQueryPrefix(rawQuery: string): string {
 
 /** Entity buckets for grouped palette results, in the order a reader expects to scan them. */
 const ENTITY_GROUP_ORDER: readonly OpenEntityType[] = [
-  "document",
-  "task",
-  "entity_comment",
-  "project",
-  "workspace",
-  "space",
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.Task,
+  CORE_ENTITY_TYPES.byKey.EntityComment,
+  CORE_ENTITY_TYPES.byKey.Project,
+  CORE_ENTITY_TYPES.byKey.Workspace,
+  CORE_ENTITY_TYPES.byKey.Space,
 ];
 
 function resolveHitGroupEntity(entityType: OpenEntityType): OpenEntityType {
   // Outline nodes are still notes: one "documents" bucket keeps the group list scannable.
-  return entityType === "outline_node" ? "document" : entityType;
+  return entityType === CORE_ENTITY_TYPES.byKey.OutlineNode ? "document" : entityType;
 }
 
 /**

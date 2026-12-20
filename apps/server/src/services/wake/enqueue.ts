@@ -1,10 +1,13 @@
 import {
   asThreadBindingId,
+  AUDIT_PRINCIPAL_KINDS,
   createId,
   ID_PREFIXES,
   InkadeError,
   pickLeastTrustedWakeSender,
   shouldSkipWakeLoop,
+  WAKE_REASONS,
+  WAKE_SENDER_KINDS,
   type AdeThreadBinding,
   type ApiTokenId,
   type BridgeSessionRecord,
@@ -229,7 +232,7 @@ export async function enqueueWakeOp(params: {
           lastSummary: input.summary.slice(0, 120),
           unreadResult: false,
         },
-        { createdByTokenId: principal.kind === "token" ? principal.tokenId : null },
+        { createdByTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null },
       );
     }
 
@@ -291,13 +294,13 @@ export async function enqueueWakeOp(params: {
 
     // Never allow an API token principal to forge "owner" sender trust.
     let senderKind: WakeSenderKind =
-      input.senderKind ?? (principal.kind === "user" ? "owner" : "system");
-    if (principal.kind === "token" && senderKind === "owner") {
+      input.senderKind ?? (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system");
+    if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token && senderKind === WAKE_SENDER_KINDS.byKey.Owner) {
       senderKind = "system";
     }
     const senderName =
       input.senderName?.trim() ||
-      (principal.kind === "user" ? "Owner" : principal.tokenName || "Agent");
+      (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "Owner" : principal.tokenName || "Agent");
 
     const wakeId = createId(ID_PREFIXES.wakeEvent);
     const createdAt = new Date(nowMs).toISOString();
@@ -333,7 +336,7 @@ export async function enqueueWakeOp(params: {
       createdAt,
     };
 
-    const canCoalesce = input.reason === "comment_sent" || input.reason === "steering";
+    const canCoalesce = input.reason === WAKE_REASONS.byKey.CommentSent || input.reason === WAKE_REASONS.byKey.Steering;
     const dedupeKey = canCoalesce
       ? `${effectiveBindingId ?? `${loaded.target.entityType}:${loaded.target.entityId}`}:${targetExternalThreadId ?? "unowned"}`
       : null;

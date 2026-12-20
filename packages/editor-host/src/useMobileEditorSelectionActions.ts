@@ -26,6 +26,7 @@ import {
   postMobileCanvasRequestEditMode,
   type MobileCanvasDocumentState,
 } from "./bridge-contract.ts";
+import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
 
 const SELECTION_STATE_DEBOUNCE_MS = 60;
 
@@ -49,7 +50,7 @@ function readCurrentCanvasSelection(
   readonly nextTrigger: MobileCanvasTrigger | null;
 } {
   const { state: current, focusRootId, isDirty, t } = snapshot;
-  if (current.documentKind === "outline") {
+  if (current.documentKind === DOCUMENT_KINDS.byKey.Outline) {
     return {
       nextState: readOutlineSelectionState({
         container: canvasRoot,
@@ -120,8 +121,8 @@ export function useMobileEditorHostCallbacks(
     const { state: current } = latestRef.current;
     if (!current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
     if (
-      current.mode !== "read" ||
-      (current.documentKind !== "article" && current.documentKind !== "outline")
+      current.mode !== MOBILE_CANVAS_MODES.byKey.Read ||
+      (current.documentKind !== DOCUMENT_KINDS.byKey.Article && current.documentKind !== DOCUMENT_KINDS.byKey.Outline)
     ) {
       return;
     }
@@ -204,7 +205,7 @@ export function useMobileEditorSelectionActions(params: {
 
   const emitSelectionAndTriggerNow = useCallback((): void => {
     const snapshot = latestRef.current;
-    if (!snapshot.state.hasReceivedDocument || snapshot.state.mode !== "edit") {
+    if (!snapshot.state.hasReceivedDocument || snapshot.state.mode !== MOBILE_CANVAS_MODES.byKey.Edit) {
       clearActiveTrigger();
       return;
     }

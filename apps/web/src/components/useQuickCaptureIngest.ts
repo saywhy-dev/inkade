@@ -1,4 +1,4 @@
-import { asSpaceId, type Space } from "@inkade/core";
+import { asSpaceId, TASK_PRIORITIES, type Space } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import type { TagChipsInputHandle } from "@inkade/ui";
 import {
@@ -376,7 +376,7 @@ export function useQuickCaptureIngest({
         Boolean(
           current.projectId.trim() ||
             current.scheduledDate.trim() ||
-            current.priority !== "none" ||
+            current.priority !== TASK_PRIORITIES.byKey.None ||
             current.statusId.trim(),
         );
       if (hasTaskOnlyFields) {

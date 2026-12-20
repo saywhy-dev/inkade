@@ -2,6 +2,7 @@ import type { DocumentRecord, OutlineNode, Space } from "@inkade/core";
 import type { MarkdownMirrorDocument, MarkdownMirrorSpace } from "@inkade/desktop/bridge";
 import type { InkadeClient } from "@inkade/sdk";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 /** Shared document collector for the desktop mirror runner and the Web snapshot exporter. */
 export async function collectMirrorDocuments(
@@ -31,7 +32,7 @@ export async function collectMirrorDocuments(
         tags: item.data.tags,
         contentMarkdown: item.data.contentMarkdown,
         contentText: item.data.contentText,
-        outlineNodes: item.data.kind === "outline" ? (nodesByDoc.get(item.data.id) ?? []) : undefined,
+        outlineNodes: item.data.kind === DOCUMENT_KINDS.byKey.Outline ? (nodesByDoc.get(item.data.id) ?? []) : undefined,
         updatedAt: item.data.updatedAt,
         version: item.data.version,
       }));
@@ -58,7 +59,7 @@ export async function collectMirrorDocuments(
   const results: MarkdownMirrorDocument[] = [];
   for (const summary of summaries) {
     const full = await client.documents.get(summary.id);
-    const outlineNodes = full.kind === "outline" ? await client.outlineNodes.list(full.id) : undefined;
+    const outlineNodes = full.kind === DOCUMENT_KINDS.byKey.Outline ? await client.outlineNodes.list(full.id) : undefined;
     results.push({
       id: full.id,
       title: full.title,

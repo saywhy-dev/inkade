@@ -4,6 +4,7 @@ import {
   ID_PREFIXES,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_MUTATION_STATUSES,
   type DocumentId,
 } from "@inkade/core";
 import { isInkadeApiError, type InkadeClient } from "@inkade/sdk";
@@ -31,7 +32,7 @@ export async function verifyContentLimit(owner: InkadeClient) {
   const roundTrip = async (text: string, via: "inline" | "staged", id: string) => {
     const body = via === "inline" ? { contentMarkdown: text } : await stage(text);
     const written = await pushDocument(owner, body, id);
-    return written.result.status === "applied" &&
+    return written.result.status === SYNC_MUTATION_STATUSES.byKey.Applied &&
       (await owner.documents.get(written.documentId)).contentMarkdown === text;
   };
   const isAbsent = async (id: DocumentId) => {
@@ -61,7 +62,7 @@ export async function verifyContentLimit(owner: InkadeClient) {
     checks: {
       inlineAtLimit, stagedAtLimit, multibyteReadBack,
       inlineRejected, inlineAbsent: await isAbsent(inlineId),
-      stagedRejected: staged.result.status === "rejected" && staged.result.errorCode === "VALIDATION_ERROR",
+      stagedRejected: staged.result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && staged.result.errorCode === "VALIDATION_ERROR",
       stagedAbsent: await isAbsent(blobId),
     },
   };

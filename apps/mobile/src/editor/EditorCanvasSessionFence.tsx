@@ -1,4 +1,4 @@
-import { normalizeBaseUrl } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl } from "@inkade/core";
 import React, {
   createContext,
   useCallback,
@@ -59,7 +59,7 @@ export function resolveEditorCanvasSessionFenceScopeKey(
   const conn = state.connection;
   const baseUrl = normalizeBaseUrl(conn.baseUrl);
   const principalKey =
-    conn.whoami.principalKind === "user"
+    conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? `user:${conn.whoami.userId ?? ""}`
       : `token:${conn.whoami.tokenId ?? ""}`;
   const workspaceId = state.activeWorkspaceId ?? conn.whoami.workspaceId;

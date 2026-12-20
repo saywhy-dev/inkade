@@ -6,6 +6,7 @@ import { Button, Input, ThinkingIndicator } from "@inkade/ui";
 import { SendAltIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { shouldSubmitWithSendKey, useSendMessageKey } from "../../lib/send-key.ts";
+import { AGENT_STEERING_MODES } from "@inkade/core";
 
 export interface ThreadSteeringBarProps {
   readonly binding: AdeThreadBinding;
@@ -59,7 +60,7 @@ export function ThreadSteeringBar({
       type="button"
       variant="outline"
     >
-      {mode === "interrupt"
+      {mode === AGENT_STEERING_MODES.byKey.Interrupt
         ? t("agentControl.steeringInterruptMode")
         : t("agentControl.steeringQueueMode")}
     </Button>
@@ -129,7 +130,7 @@ export function ThreadSteeringBar({
             let statusBadge = t("agentControl.steeringQueuedBadge");
             if (note.deliveredAt) {
               statusBadge = t("agentControl.steeringDeliveredBadge");
-            } else if (note.mode === "interrupt") {
+            } else if (note.mode === AGENT_STEERING_MODES.byKey.Interrupt) {
               statusBadge = t("agentControl.steeringInterruptBadge");
             }
             return (

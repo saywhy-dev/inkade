@@ -14,6 +14,7 @@ import {
   formatRuleValuesSummary,
   toggleFilterRuleOperator,
 } from "./unified-filter-logic.ts";
+import { FILTER_RULE_OPERATORS } from "@inkade/core";
 
 export interface UnifiedFilterChipsBarProps {
   readonly dimensions: readonly FilterDimensionDefinition[];
@@ -40,8 +41,8 @@ function ActiveFilterChipItem({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   let opLabel = t("common.filterOperatorIs");
-  if (rule.operator === "is_not") opLabel = t("common.filterOperatorIsNot");
-  else if (rule.operator === "is_any_of") opLabel = t("common.filterOperatorIsAnyOf");
+  if (rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot) opLabel = t("common.filterOperatorIsNot");
+  else if (rule.operator === FILTER_RULE_OPERATORS.byKey.IsAnyOf) opLabel = t("common.filterOperatorIsAnyOf");
 
   return (
     <div
@@ -55,9 +56,9 @@ function ActiveFilterChipItem({
       {dimension.allowExclude !== false ? (
         <button
           aria-label={t("common.filterToggleOperatorAria")}
-          aria-pressed={rule.operator === "is_not"}
+          aria-pressed={rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot}
           className={`h-full cursor-pointer border-x border-border/60 px-1.5 text-[11px] font-medium transition-colors ${
-            rule.operator === "is_not"
+            rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot
               ? "bg-destructive/10 text-destructive-text hover:bg-destructive/15"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"
           }`}

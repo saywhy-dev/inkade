@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  CORE_ENTITY_TYPES,
   type AdeThreadBinding,
   type AuditBatchId,
   type DocumentKind,
@@ -44,7 +45,7 @@ function resolveInboxEntryPrefetchTarget(
         tagsHint: entry.doc.tags,
       };
     case "comment_reply":
-      return entry.reply.targetType === "document"
+      return entry.reply.targetType === CORE_ENTITY_TYPES.byKey.Document
         ? {
             documentId: asDocumentId(entry.reply.targetId),
             spaceIdHint: entry.reply.spaceId,
@@ -52,14 +53,14 @@ function resolveInboxEntryPrefetchTarget(
         : null;
     case "approval":
     case "failed_binding":
-      return entry.binding.target.entityType === "document"
+      return entry.binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document
         ? {
             documentId: asDocumentId(entry.binding.target.entityId),
             spaceIdHint: entry.binding.spaceId,
           }
         : null;
     case "conflict":
-      return entry.conflict?.target.entityType === "document"
+      return entry.conflict?.target.entityType === CORE_ENTITY_TYPES.byKey.Document
         ? { documentId: asDocumentId(entry.conflict.target.entityId) }
         : null;
     case "briefing_failed":

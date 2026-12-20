@@ -1,4 +1,7 @@
 import {
+  COMMENT_ANCHOR_KINDS,
+  COMMENT_AUTHOR_TYPES,
+  COMMENT_STATUSES,
   formatRelativeTime,
   type AgentPendingApproval,
   type InboxFeedCommentReplyItem,
@@ -378,9 +381,9 @@ export function InboxCommentReplyRowItem({
   const { locale } = useInkadeLocale();
   const authorLabel =
     reply.authorName.trim() ||
-    (reply.authorType === "agent"
+    (reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Agent
       ? t("reader.authorAgent")
-      : reply.authorType === "collaborator"
+      : reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Collaborator
         ? t("reader.authorCollaborator")
         : t("reader.authorOwner"));
   const quoteLabel = reply.quote.trim() || t("document.discussionsTitle");
@@ -400,7 +403,7 @@ export function InboxCommentReplyRowItem({
             className={reply.isRead ? "bg-muted-foreground/35" : "bg-primary"}
             size="xs"
           />
-          {reply.anchorKind === "text_quote" ? (
+          {reply.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote ? (
             <HighlighterIcon className="size-3.5 shrink-0 text-amber-500" />
           ) : (
             <ChatIcon className="size-3.5 shrink-0 text-primary" />
@@ -410,7 +413,7 @@ export function InboxCommentReplyRowItem({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {reply.commentStatus === "resolved" && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
+          {reply.commentStatus === COMMENT_STATUSES.byKey.Resolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
           <span className="text-[11px] text-muted-foreground tabular-nums">{formatRelativeTime(reply.updatedAt, { locale })}</span>
           <ArrowUpRightIcon className="size-3.5 text-muted-foreground" />
         </div>

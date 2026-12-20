@@ -1,4 +1,5 @@
 import {
+  IMPORT_FORMATS,
   type ImportFormat,
   type Space,
   type SpaceId,
@@ -20,7 +21,7 @@ export async function resolveTargetSpace(
   format: ImportFormat,
 ): Promise<{ readonly space: Space; readonly allSpaces: readonly Space[] }> {
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
-  const fallbackPreset = format === "readwise" || format === "html" ? "inbox" : "research";
+  const fallbackPreset = format === IMPORT_FORMATS.byKey.Readwise || format === IMPORT_FORMATS.byKey.Html ? "inbox" : "research";
   const resolved = resolveTargetSpaceOrThrow(allSpaces, {
     preferredSpaceId: targetSpaceId,
     preferredPresets: [fallbackPreset, "research"],

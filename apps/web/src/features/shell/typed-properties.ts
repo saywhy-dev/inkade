@@ -1,5 +1,6 @@
 import {
   extractSourceDomain,
+  SORT_DIRECTIONS,
   type DocumentKind,
   type DocumentRecord,
   type LibrarySortField,
@@ -303,7 +304,7 @@ export function sortDocuments<
   options: SortDocumentsOptions = {},
 ): readonly T[] {
   const { pinnedFirst = false, spaceNameById } = options;
-  const dir = sortDir === "asc" ? 1 : -1;
+  const dir = sortDir === SORT_DIRECTIONS.byKey.Asc ? 1 : -1;
 
   return [...docs].sort((a, b) => {
     if (pinnedFirst && a.pinned !== b.pinned) {

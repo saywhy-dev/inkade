@@ -1,9 +1,34 @@
 import {
-  asDocumentId, asOutlineNodeId, asProjectId, asTaskId, evaluateScopeAccess, InkadeError, isInboxArchivedDocument,
-  isInboxSnoozeActive, resolveInboxSpaceId, type AdeThreadBinding, type DocumentId,
-  type DocumentSummary, type OpenEntityType, type InboxFeedAgentUpdateItem, type InboxFeedCounts,
-  type InboxFeedItem, type InboxFeedResponse, type InboxFeedTriageItem, type OutlineNodeId,
-  type ParsedInboxFeedQuery, type ProjectId, type ProjectRecord, type Space, type SpaceId, type TaskRecord,
+  ACTOR_TYPES,
+  ADE_THREAD_STATUSES,
+  asDocumentId,
+  asOutlineNodeId,
+  asProjectId,
+  asTaskId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
+  evaluateScopeAccess,
+  INBOX_FEED_KINDS,
+  InkadeError,
+  isInboxArchivedDocument,
+  isInboxSnoozeActive,
+  resolveInboxSpaceId,
+  type AdeThreadBinding,
+  type DocumentId,
+  type DocumentSummary,
+  type InboxFeedAgentUpdateItem,
+  type InboxFeedCounts,
+  type InboxFeedItem,
+  type InboxFeedResponse,
+  type InboxFeedTriageItem,
+  type OpenEntityType,
+  type OutlineNodeId,
+  type ParsedInboxFeedQuery,
+  type ProjectId,
+  type ProjectRecord,
+  type Space,
+  type SpaceId,
+  type TaskRecord,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../types.ts";
@@ -80,11 +105,11 @@ function resolveCommentBeforeCursor(cursor: InboxFeedCursor | null): InboxFeedKe
 }
 
 function isBindingWaiting(binding: AdeThreadBinding): boolean {
-  return binding.status === "waiting_input" || Boolean(binding.pendingApproval && !binding.pendingApproval.decision);
+  return binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput || Boolean(binding.pendingApproval && !binding.pendingApproval.decision);
 }
 
 function resolveWaitingTargetScopeEntityType(entityType: OpenEntityType): OpenEntityType {
-  return entityType === "outline_node" ? "document" : entityType;
+  return entityType === CORE_ENTITY_TYPES.byKey.OutlineNode ? "document" : entityType;
 }
 
 function toTriageFeedItems(
@@ -109,7 +134,7 @@ function toTriageFeedItems(
 function toAgentUpdateFeedItems(docs: readonly DocumentSummary[], includeRead: boolean): InboxFeedAgentUpdateItem[] {
   const items: InboxFeedAgentUpdateItem[] = [];
   for (const doc of docs) {
-    if (doc.unreadAgentUpdate || (includeRead && doc.lastEditedByType === "agent")) {
+    if (doc.unreadAgentUpdate || (includeRead && doc.lastEditedByType === ACTOR_TYPES.byKey.Agent)) {
       items.push({
         kind: "agent_update", id: `agent_update:${doc.id}`, documentId: doc.id, spaceId: doc.spaceId,
         documentKind: doc.kind, title: doc.title, updatedAt: doc.updatedAt, isRead: !doc.unreadAgentUpdate, document: doc,
@@ -196,25 +221,25 @@ export class InboxFeedService {
     outlineNodesById: ReadonlyMap<string, ResolvedOutlineNodeMeta>,
   ): Promise<{ readonly spaceId: SpaceId | null; readonly tags: readonly string[]; readonly targetTitle: string } | null> {
     const { entityType, entityId } = binding.target;
-    if (entityType === "document") {
+    if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
       const doc = visibleDocsById.get(entityId) ?? extraDocsById.get(entityId) ?? null;
-      return !doc || doc.trashedAt !== null || doc.visibility !== "user"
+      return !doc || doc.trashedAt !== null || doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User
         ? null
         : { spaceId: doc.spaceId, tags: doc.tags, targetTitle: doc.title };
     }
-    if (entityType === "outline_node") {
+    if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
       const nodeMeta = outlineNodesById.get(entityId);
       if (!nodeMeta || !nodeMeta.docId || nodeMeta.deleted) return null;
       const doc = visibleDocsById.get(nodeMeta.docId) ?? extraDocsById.get(nodeMeta.docId) ?? null;
-      return !doc || doc.trashedAt !== null || doc.visibility !== "user"
+      return !doc || doc.trashedAt !== null || doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User
         ? null
         : { spaceId: doc.spaceId, tags: doc.tags, targetTitle: nodeMeta.title || doc.title };
     }
-    if (entityType === "task") {
+    if (entityType === CORE_ENTITY_TYPES.byKey.Task) {
       const task = tasksById.get(entityId) ?? null;
       return !task || task.trashedAt !== null ? null : { spaceId: task.spaceId, tags: task.tags, targetTitle: task.title };
     }
-    if (entityType === "project") {
+    if (entityType === CORE_ENTITY_TYPES.byKey.Project) {
       const project = projectsById.get(entityId) ?? null;
       if (!project || project.archivedAt !== null) return null;
       const tags = await this.kernel.object.listTagsForEntity(principal.workspaceId, "project", project.id);
@@ -254,13 +279,13 @@ export class InboxFeedService {
     const missingProjectIds = new Set<ProjectId>();
     const outlineNodeIds = new Set<OutlineNodeId>();
     for (const binding of eligible) {
-      if (binding.target.entityType === "document" && !visibleDocsById.has(binding.target.entityId)) {
+      if (binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document && !visibleDocsById.has(binding.target.entityId)) {
         missingDocIds.add(asDocumentId(binding.target.entityId));
-      } else if (binding.target.entityType === "task") {
+      } else if (binding.target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
         missingTaskIds.add(binding.target.entityId);
-      } else if (binding.target.entityType === "project") {
+      } else if (binding.target.entityType === CORE_ENTITY_TYPES.byKey.Project) {
         missingProjectIds.add(asProjectId(binding.target.entityId));
-      } else if (binding.target.entityType === "outline_node") {
+      } else if (binding.target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
         outlineNodeIds.add(asOutlineNodeId(binding.target.entityId));
       }
     }
@@ -339,9 +364,9 @@ export class InboxFeedService {
     const inboxSpaceId = resolveInboxSpaceId(allSpaces);
     const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
     const commentPushdown = buildEntityScopePushdown(principal, allSpaces, "entity_comment");
-    const needTriage = !query.kind || query.kind === "triage";
-    const needAgentUpdate = !query.kind || query.kind === "agent_update";
-    const needCommentReply = !query.kind || query.kind === "comment_reply";
+    const needTriage = !query.kind || query.kind === INBOX_FEED_KINDS.byKey.Triage;
+    const needAgentUpdate = !query.kind || query.kind === INBOX_FEED_KINDS.byKey.AgentUpdate;
+    const needCommentReply = !query.kind || query.kind === INBOX_FEED_KINDS.byKey.CommentReply;
 
     const docQueryBase = {
       inboxSpaceId,
@@ -410,11 +435,11 @@ export class InboxFeedService {
 
     const streams = query.kind
       ? [
-          query.kind === "triage"
+          query.kind === INBOX_FEED_KINDS.byKey.Triage
             ? triageItems
-            : query.kind === "agent_update"
+            : query.kind === INBOX_FEED_KINDS.byKey.AgentUpdate
               ? agentItems
-              : query.kind === "thread_waiting"
+              : query.kind === INBOX_FEED_KINDS.byKey.ThreadWaiting
                 ? threadItems
                 : commentItems,
         ]

@@ -4,6 +4,7 @@ import {
   ID_PREFIXES,
   sha256Hex,
   SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MUTATION_STATUSES,
   type SyncPushRequest,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
@@ -64,7 +65,7 @@ export async function stagingWriter(owner: InkadeClient, baseUrl: string) {
   const controlBytes = new TextEncoder().encode(controlContent);
   const upload = await other.sync.uploadBlobChunk(controlDigest, 0, 1, controlBytes);
   const controlWrite = await pushDocument(other, controlDigest, "control");
-  if (!upload.complete || controlWrite.result.status !== "applied" ||
+  if (!upload.complete || controlWrite.result.status !== SYNC_MUTATION_STATUSES.byKey.Applied ||
       (await other.documents.get(controlWrite.documentId)).contentMarkdown !== controlContent) {
     throw new Error("Token write control failed");
   }

@@ -1,4 +1,4 @@
-import { asDocumentId, asProjectId, asTaskId, type DocumentSummary, type InboxFeedCommentReplyItem } from "@inkade/core";
+import { asDocumentId, asProjectId, asTaskId, CORE_ENTITY_TYPES, type DocumentSummary, type InboxFeedCommentReplyItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
 import {
@@ -279,9 +279,9 @@ function InboxQueueAndDetailSplit({
       {visibleCommentReplies.length > 0 && (
         <InboxCommentRepliesStrip
           onOpenComment={(reply) => {
-            if (reply.targetType === "document") {
+            if (reply.targetType === CORE_ENTITY_TYPES.byKey.Document) {
               triage.navigation.openDocument(asDocumentId(reply.targetId), { comment: reply.commentId });
-            } else if (reply.targetType === "project") {
+            } else if (reply.targetType === CORE_ENTITY_TYPES.byKey.Project) {
               triage.navigation.openProject(asProjectId(reply.targetId));
             } else {
               triage.navigation.openTasks({

@@ -28,7 +28,7 @@ export function isCaptureMorphMode(value: unknown): value is CaptureMorphMode {
 }
 
 export function isCaptureClipUrlMode(mode: CaptureMorphMode, target: CaptureTarget): boolean {
-  return mode === "note" && target === "clip";
+  return mode === "note" && target === MOBILE_CAPTURE_TARGETS.byKey.Clip;
 }
 
 /**
@@ -111,7 +111,7 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
   if (explicitTarget) {
     return {
       target: explicitTarget,
-      content: explicitTarget === "clip" && isPureUrlText ? "" : rawText,
+      content: explicitTarget === MOBILE_CAPTURE_TARGETS.byKey.Clip && isPureUrlText ? "" : rawText,
       url: hasEffectiveUrl ? inlineUrl : "",
       title: rawTitle,
       ...(rawSpaceId ? { spaceId: rawSpaceId } : {}),

@@ -54,7 +54,7 @@ const QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA = z.object({
   tagsText: z.string(),
   captureAsTodo: z.boolean(),
   markForAde: z.boolean(),
-  docKind: z.enum(["article", "outline"]).optional(),
+  docKind: z.enum([DOCUMENT_KINDS.byKey.Article, DOCUMENT_KINDS.byKey.Outline]).optional(),
 });
 
 const QUICK_CAPTURE_DRAFT_SCHEMA = QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA.extend({

@@ -23,6 +23,7 @@ import {
   toPublicSiteDocumentSummary,
   toPublicSiteSyntheticSpaces,
 } from "./public-mappers.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export function PublicSiteHeader({
   site,
@@ -175,7 +176,7 @@ export function PublicSiteArticleView({
         </div>
       </header>
 
-      {activeDocument.kind === "outline" && activeDocument.outlineNodes ? (
+      {activeDocument.kind === DOCUMENT_KINDS.byKey.Outline && activeDocument.outlineNodes ? (
         <ProseMirrorOutlineEditor
           documentId={activeDocument.id}
           nodes={activeDocument.outlineNodes}

@@ -25,6 +25,7 @@ import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { formatTimestamp, getTodayDailyDate } from "../../shell/dates.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { FOCUS_SESSION_MODES } from "@inkade/core";
 
 const FOCUS_MODE_LABEL_KEYS: Readonly<Record<FocusSessionMode, "tasks.focusModePomodoro" | "tasks.focusModeDeepWork" | "tasks.focusModeStopwatch">> = {
   pomodoro: "tasks.focusModePomodoro",
@@ -109,7 +110,7 @@ function TaskFocusTimerSubSection({ task, readonly }: { readonly task: TaskRecor
                 <SelectItem value="stopwatch">{t("tasks.focusModeStopwatch")}</SelectItem>
               </SelectPopup>
             </Select>
-            <Button data-testid="task-focus-start-btn" loading={startFocus.isPending} onClick={() => startFocus.mutate({ taskId: task.id, mode: focusMode, plannedMinutes: focusMode === "pomodoro" ? 25 : focusMode === "deep_work" ? 50 : null })} size="xs" type="button" variant="secondary">
+            <Button data-testid="task-focus-start-btn" loading={startFocus.isPending} onClick={() => startFocus.mutate({ taskId: task.id, mode: focusMode, plannedMinutes: focusMode === FOCUS_SESSION_MODES.byKey.Pomodoro ? 25 : focusMode === FOCUS_SESSION_MODES.byKey.DeepWork ? 50 : null })} size="xs" type="button" variant="secondary">
               <PlayIcon className="size-3" />
               <span>{t("tasks.focusStartBtn")}</span>
             </Button>

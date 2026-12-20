@@ -2,9 +2,12 @@ import {
   asDocumentId,
   asEntityCommentId,
   asProjectId,
+  ASSET_KINDS,
   asTaskId,
   chunkDocumentContent,
   chunkEntityContent,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   isSystemInternalDocument,
   type ChunkEntityInput,
   type ContentTrustTier,
@@ -45,11 +48,11 @@ export function toChunkEntityInput(payload: EntityHydrationPayload): ChunkEntity
     scopeRootId: payload.scopeRoot.entityId,
     trustTier: payload.trustTier,
     title: payload.title,
-    ...(payload.target.entityType === "document" ? { kind: payload.kind ?? "article" } : {}),
+    ...(payload.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? { kind: payload.kind ?? "article" } : {}),
     contentMarkdown: payload.contentMarkdown,
     contentText: payload.contentText,
     tags: payload.tags,
-    ...(payload.target.entityType === "document"
+    ...(payload.target.entityType === CORE_ENTITY_TYPES.byKey.Document
       ? { outlineNodes: payload.outlineNodes, pdfPages: payload.pdfPages }
       : {}),
   };
@@ -57,7 +60,7 @@ export function toChunkEntityInput(payload: EntityHydrationPayload): ChunkEntity
 
 export function buildEntityChunkDrafts(payload: EntityHydrationPayload): readonly EntityChunkDraft[] {
   const { target } = payload;
-  if (target.entityType === "document") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return chunkDocumentContent({
       ...toChunkEntityInput(payload),
       kind: payload.kind ?? "article",
@@ -89,7 +92,7 @@ export async function buildDocumentHydrationPayload(
 
   const nodes =
     outlineNodes ??
-    (doc.kind === "outline" ? await kernel.proseTree.listOutlineNodes(doc.id) : undefined);
+    (doc.kind === DOCUMENT_KINDS.byKey.Outline ? await kernel.proseTree.listOutlineNodes(doc.id) : undefined);
   const pdfAsset = kernel.blob
     ? await kernel.blob.getDocumentAssetByDocumentId(doc.workspaceId, doc.id)
     : null;
@@ -107,7 +110,7 @@ export async function buildDocumentHydrationPayload(
     contentMarkdown: doc.contentMarkdown,
     contentText: doc.contentText,
     outlineNodes: nodes,
-    pdfPages: pdfAsset?.assetKind === "pdf" ? pdfAsset.extractedPages : undefined,
+    pdfPages: pdfAsset?.assetKind === ASSET_KINDS.byKey.Pdf ? pdfAsset.extractedPages : undefined,
   };
 }
 
@@ -116,11 +119,11 @@ export async function loadEntityHydrationPayload(
   workspaceId: WorkspaceId,
   target: EntityRef,
 ): Promise<EntityHydrationPayload | null> {
-  if (target.entityType === "document") {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     const doc = await kernel.proseTree.getDocumentById(workspaceId, asDocumentId(target.entityId));
     return doc ? buildDocumentHydrationPayload(kernel, doc) : null;
   }
-  if (target.entityType === "task" && kernel.work) {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Task && kernel.work) {
     const task = await kernel.work.getTaskById(workspaceId, asTaskId(target.entityId));
     if (!task) return null;
     return {
@@ -136,7 +139,7 @@ export async function loadEntityHydrationPayload(
       contentMarkdown: task.descriptionMarkdown,
     };
   }
-  if (target.entityType === "project" && kernel.work) {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.Project && kernel.work) {
     const project = await kernel.work.getProjectById(workspaceId, asProjectId(target.entityId));
     if (!project || project.archivedAt !== null) return null;
     const tags = kernel.object
@@ -155,7 +158,7 @@ export async function loadEntityHydrationPayload(
       contentMarkdown: project.summary,
     };
   }
-  if (target.entityType === "entity_comment" && kernel.object) {
+  if (target.entityType === CORE_ENTITY_TYPES.byKey.EntityComment && kernel.object) {
     const comment = await kernel.object.getCommentById(
       workspaceId,
       asEntityCommentId(target.entityId),

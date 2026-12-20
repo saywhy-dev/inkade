@@ -20,6 +20,7 @@ import { getTodayDailyDate } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { TaskComposer } from "../tasks/composer/TaskComposer.tsx";
 import { resolveProjectQuickTaskInput } from "./project-task-intent.ts";
+import { TASK_PRIORITIES } from "@inkade/core";
 
 export interface ProjectTasksSectionProps {
   readonly project: ProjectWithTaskStats;
@@ -67,7 +68,7 @@ function ProjectTaskRow({
             <span>{workflowState.name}</span>
           </Badge>
         ) : null}
-        {task.priority !== "none" ? (
+        {task.priority !== TASK_PRIORITIES.byKey.None ? (
           <Badge className={getTaskPriorityStyle(task.priority).pillClass} size="sm">
             {t(getTaskPriorityLabelKey(task.priority, true))}
           </Badge>

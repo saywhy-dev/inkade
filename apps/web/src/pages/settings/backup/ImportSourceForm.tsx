@@ -107,7 +107,7 @@ function ImportFileAndPayloadFields({
         </div>
       </div>
 
-      {importFormat !== "docx" && (
+      {importFormat !== IMPORT_FORMATS.byKey.Docx && (
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium text-foreground">{t("importHub.textPayloadLabel")}</label>
           <Textarea
@@ -258,7 +258,7 @@ export function ImportSourceForm({
 
       <div className="flex justify-end">
         <Button
-          disabled={previewLoading || (!selectedImportFile && (importFormat === "docx" || !textPayload.trim()))}
+          disabled={previewLoading || (!selectedImportFile && (importFormat === IMPORT_FORMATS.byKey.Docx || !textPayload.trim()))}
           loading={previewLoading}
           onClick={onPreview}
           size="sm"

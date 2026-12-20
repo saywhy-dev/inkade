@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   formatHostDisplayName,
   formatRelativeTime,
   type AdeThreadBinding,
@@ -85,7 +86,7 @@ export function InboxConflictCard({
   const openTargetDiff = (): void => {
     if (onOpenTarget) {
       onOpenTarget(conflict.target, {
-        reviewDiff: conflict.target.entityType === "document",
+        reviewDiff: conflict.target.entityType === CORE_ENTITY_TYPES.byKey.Document,
       });
     } else {
       onOpenConflict?.(entry);
@@ -189,7 +190,7 @@ export function InboxConflictCard({
               compact
               variant="tonal"
               label={
-                conflict.target.entityType === "document"
+                conflict.target.entityType === CORE_ENTITY_TYPES.byKey.Document
                   ? t("inbox.openDocForConflict")
                   : t("mobile.inbox.openOriginal")
               }

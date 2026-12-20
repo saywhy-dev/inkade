@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   InkadeError,
   resolveAllowedSpaceIds,
   type AckWakeEventInput,
@@ -136,7 +137,7 @@ function loadWakeCandidateBatch(
 ) {
   return runReadStep(kernel.tx, async () => {
     const pages = await Promise.all(
-      principal.kind === "token"
+      principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
         ? [
             kernel.object.listPendingWakeEvents(principal.workspaceId, {
               ...pageOptions,

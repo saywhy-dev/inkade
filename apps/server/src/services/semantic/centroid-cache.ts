@@ -8,6 +8,7 @@ import type { EntityChunkVectorRow } from "@inkade/db";
 import { BoundedLruCache } from "../../lib/bounded-cache.ts";
 import { averageVectors, cosineSimilarity } from "../../lib/rag.ts";
 import type { CachedDocCentroid } from "./types.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 const MAX_CENTROID_BUCKETS = 32;
 const MAX_CENTROID_DOCS_PER_BUCKET = 5000;
@@ -76,7 +77,7 @@ export function rankRelatedDocumentVectors(params: {
 
   const grouped = new Map<DocumentId, Array<readonly number[]>>();
   for (const row of vectorRows) {
-    if (row.entityType !== "document" || row.vector.length === 0) continue;
+    if (row.entityType !== CORE_ENTITY_TYPES.byKey.Document || row.vector.length === 0) continue;
     const docId = row.entityId as DocumentId;
     const list = grouped.get(docId);
     if (list) list.push(row.vector);

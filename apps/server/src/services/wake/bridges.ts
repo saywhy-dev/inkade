@@ -1,7 +1,9 @@
 import {
+  ACTOR_TYPES,
   apiTokenIdSchema,
   asUserId,
   DEFAULT_LOCAL_OWNER_ID,
+  INKADE_ERROR_CODES,
   InkadeError,
   type TokenScope,
   type TokenScopeInput,
@@ -31,7 +33,7 @@ function buildInternalWakePrincipal(
   actorType: "human" | "agent",
   actorId: string | null | undefined,
 ): Principal {
-  if (actorType === "agent" && actorId) {
+  if (actorType === ACTOR_TYPES.byKey.Agent && actorId) {
     const parsedToken = apiTokenIdSchema.safeParse(actorId);
     if (parsedToken.success) {
       return {
@@ -62,14 +64,14 @@ function buildInternalWakePrincipal(
  * mutation that produced the event; every other wake error stays fatal.
  */
 function isSwallowableWakeError(err: unknown): boolean {
-  return err instanceof InkadeError && err.code === "RATE_LIMITED";
+  return err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.RateLimited;
 }
 
 export function createTaskWakeEventBridge(
   wake: WakeService,
 ): (event: TaskWakeEvent, ctx?: ExecutionContext) => Promise<void> {
   return async (event, ctx) => {
-    const actorType = event.triggerActorType === "agent" ? "agent" : "human";
+    const actorType = event.triggerActorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human";
     const principal = buildInternalWakePrincipal(
       event.workspaceId,
       actorType,
@@ -94,8 +96,8 @@ export function createTaskWakeEventBridge(
           target: event.target,
           bindingId: event.bindingId,
           reason: event.eventType,
-          senderKind: actorType === "agent" ? "system" : "owner",
-          senderName: actorType === "agent" ? "Agent" : "Owner",
+          senderKind: actorType === ACTOR_TYPES.byKey.Agent ? "system" : "owner",
+          senderName: actorType === ACTOR_TYPES.byKey.Agent ? "Agent" : "Owner",
           summary,
           messageText,
         },

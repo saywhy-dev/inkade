@@ -1,4 +1,4 @@
-import { assertNever, type ImportPreviewInput } from "@inkade/core";
+import { assertNever, IMPORT_FORMATS, type ImportPreviewInput } from "@inkade/core";
 import { collectPayloadEntries } from "./payload.ts";
 import { parseDocxBundle } from "./parsers/docx.ts";
 import { parseHtmlBundle } from "./parsers/html.ts";
@@ -22,15 +22,15 @@ export function parseImportBundle(
   const defaultTags = input.defaultTags ?? [];
 
   switch (input.format) {
-    case "obsidian":
+    case IMPORT_FORMATS.byKey.Obsidian:
       return parseObsidianBundle(entries, defaultTags);
-    case "notion":
+    case IMPORT_FORMATS.byKey.Notion:
       return parseNotionBundle(entries, defaultTags);
-    case "readwise":
+    case IMPORT_FORMATS.byKey.Readwise:
       return parseReadwiseBundle(entries, defaultTags);
-    case "html":
+    case IMPORT_FORMATS.byKey.Html:
       return parseHtmlBundle(entries, defaultTags);
-    case "docx":
+    case IMPORT_FORMATS.byKey.Docx:
       return parseDocxBundle(entries, defaultTags, input.filename?.trim() || "import");
     default:
       return assertNever(input.format, "ImportFormat");

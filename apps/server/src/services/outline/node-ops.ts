@@ -1,5 +1,7 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   computeBoundCursorScopeHash,
+  DOCUMENT_KINDS,
   type CreateMirrorNodeInput,
   type CreateOutlineNodeInput,
   type DocumentId,
@@ -121,7 +123,7 @@ export async function createNodeOp(
     effectiveInput.contentMarkdown,
     effectiveInput.noteMarkdown,
   ]);
-  if (doc.kind === "outline") {
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     const existingNodes = await deps.kernel.proseTree.listOutlineNodes(doc.id);
     assertMergedOutlineDocumentLimits(doc, [
       ...existingNodes
@@ -143,7 +145,7 @@ export async function createNodeOp(
     allSpaces,
   );
   const authorType =
-    principal.kind === "token" ? "agent" : (effectiveInput.authorType ?? "human");
+    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? "agent" : (effectiveInput.authorType ?? "human");
   // Collected inside the write transaction, emitted only once it commits.
   const pendingEvents: PendingOutlineEvent[] = [];
   const created = await deps.kernel.tx.runInTx(async () => {

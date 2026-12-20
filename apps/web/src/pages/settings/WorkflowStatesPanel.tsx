@@ -35,6 +35,7 @@ import {
   type WorkflowStateFormDraft,
   WorkflowStateSafeDeleteDialog,
 } from "./workflow-states/WorkflowStateDialogs.tsx";
+import { WORKFLOW_SCOPE_TYPES } from "@inkade/core";
 
 function WorkflowStateRow({
   state,
@@ -161,7 +162,7 @@ function useWorkflowStateMutations({
     }
     const payload: CreateWorkflowStateInput = {
       scopeType: draft.scopeType,
-      ...(draft.scopeType !== "workspace" && draft.scopeId
+      ...(draft.scopeType !== WORKFLOW_SCOPE_TYPES.byKey.Workspace && draft.scopeId
         ? { scopeId: draft.scopeId as CreateWorkflowStateInput["scopeId"] }
         : {}),
       name: draft.name.trim(),

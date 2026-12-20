@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   asUserId,
+  CORE_ENTITY_TYPES,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
   resolveScopeForWorkspaceRole,
   type OpenEntityType,
@@ -379,7 +380,13 @@ async function verifyQueryEntitiesR9(
   spaceId: SpaceId,
   expectedKeys: ReadonlySet<string>,
 ): Promise<{ readonly deepOk: boolean; readonly summariesOk: boolean }> {
-  const fiveTypes: readonly OpenEntityType[] = ["document", "task", "project", "entity_comment", "entity_link"];
+  const fiveTypes: readonly OpenEntityType[] = [
+    CORE_ENTITY_TYPES.byKey.Document,
+    CORE_ENTITY_TYPES.byKey.Task,
+    CORE_ENTITY_TYPES.byKey.Project,
+    CORE_ENTITY_TYPES.byKey.EntityComment,
+    CORE_ENTITY_TYPES.byKey.EntityLink,
+  ];
   const seenKeys = new Set<string>();
   const pageCounts: number[] = [];
   let cursor: string | null = null;

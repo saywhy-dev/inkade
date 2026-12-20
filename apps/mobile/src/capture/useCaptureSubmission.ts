@@ -1,4 +1,6 @@
 import {
+  AUDIO_TRANSCRIBE_MODES,
+  MOBILE_CAPTURE_TARGETS,
   parseTagListInput,
   type DocumentId,
   type IngestClipUrlInput,
@@ -199,7 +201,7 @@ async function runCaptureSubmit(params: {
     };
   }
 
-  if (form.target === "clip") {
+  if (form.target === MOBILE_CAPTURE_TARGETS.byKey.Clip) {
     return {
       done: await executeClipCapture({
         cleanUrl: form.url.trim(),
@@ -217,7 +219,7 @@ async function runCaptureSubmit(params: {
     };
   }
 
-  if (form.target === "daily") {
+  if (form.target === MOBILE_CAPTURE_TARGETS.byKey.Daily) {
     await executeDailyCapture({
       cleanContent,
       tags,
@@ -575,7 +577,7 @@ export function useCaptureSubmission(
           const resolvedTarget = resolveVoiceTranscribeTarget(
             activeSnapshot.target,
             activeSnapshot.captureMorphMode,
-            result.mode === "merge_notes",
+            result.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes,
           );
           await invalidateCachesAfterVoiceIngest({
             queryClient,
@@ -589,7 +591,7 @@ export function useCaptureSubmission(
 
           const docId = result.result.document?.id;
           let boundPendingAll = false;
-          if (docId && resolvedTarget === "clip" && pendingAttachmentsRef.current.length > 0 && latest.client) {
+          if (docId && resolvedTarget === MOBILE_CAPTURE_TARGETS.byKey.Clip && pendingAttachmentsRef.current.length > 0 && latest.client) {
             const workspaceId = queryClient.getQueryData<{ readonly workspaceId?: WorkspaceId }>(
               inkadeQueryKeys.whoami(),
             )?.workspaceId;
@@ -613,9 +615,9 @@ export function useCaptureSubmission(
           }
 
           let toastMessage = t("mobile.capture.savedInboxToast");
-          if (result.mode === "merge_notes") {
+          if (result.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes) {
             toastMessage = t("mobile.capture.voiceMergedToast");
-          } else if (resolvedTarget === "daily") {
+          } else if (resolvedTarget === MOBILE_CAPTURE_TARGETS.byKey.Daily) {
             toastMessage = t("mobile.capture.savedDailyToast");
           }
           showToast({ message: toastMessage, tone: "success" });
@@ -630,7 +632,7 @@ export function useCaptureSubmission(
             if (
               (activeSnapshot.captureMorphMode === "article" ||
                 activeSnapshot.captureMorphMode === "outline") &&
-              resolvedTarget === "clip" &&
+              resolvedTarget === MOBILE_CAPTURE_TARGETS.byKey.Clip &&
               docId
             ) {
               router.replace(buildMobileDocumentRoutePath(docId, { mode: "edit" }));
@@ -818,7 +820,7 @@ export function useCaptureSubmission(
       if (!isOnline || !client) {
         showToast({
           message:
-            mergeOpts.mode === "merge_notes"
+            mergeOpts.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes
               ? t("mobile.capture.voiceOfflineQueuedMerge")
               : t("mobile.capture.voiceOfflineQueued"),
           tone: "warning",

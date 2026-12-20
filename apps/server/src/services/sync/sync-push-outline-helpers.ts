@@ -1,6 +1,10 @@
 import {
   asOutlineNodeId,
+  COMMENT_ANCHOR_KINDS,
+  COMMENT_STATUSES,
+  CORE_ENTITY_TYPES,
   createNormalizedTextIndex,
+  ENTITY_LINK_REANCHOR_STATUSES,
   evaluateScopeAccess,
   InkadeError,
   isValidOrderKey,
@@ -58,7 +62,7 @@ function resolveOutlineCommentAnchorStatus(
   const anchor = comment.anchor;
   if (!anchor) return null;
   const scopedNodeId =
-    comment.targetType === "outline_node"
+    comment.targetType === CORE_ENTITY_TYPES.byKey.OutlineNode
       ? comment.targetId
       : typeof anchor.nodeId === "string" && anchor.nodeId.length > 0
         ? anchor.nodeId
@@ -69,7 +73,7 @@ function resolveOutlineCommentAnchorStatus(
     if (!node || node.deletedAt !== null) {
       return "orphaned";
     }
-    if (comment.anchorKind === "text_quote" && anchor.quote) {
+    if (comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && anchor.quote) {
       const matched = matchHighlightAnchorContextualWithIndex(getNodeTextIndex(node), {
         quote: anchor.quote,
         prefixContext: anchor.prefixContext ?? "",
@@ -80,7 +84,7 @@ function resolveOutlineCommentAnchorStatus(
     return "anchored";
   }
 
-  if (comment.anchorKind === "text_quote" && anchor.quote) {
+  if (comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && anchor.quote) {
     const matched = matchHighlightAnchorContextualWithIndex(getCombinedTextIndex(), {
       quote: anchor.quote,
       prefixContext: anchor.prefixContext ?? "",
@@ -121,7 +125,7 @@ export async function reconcileOutlineCommentAnchors(
   });
   const candidatesById = new Map<EntityCommentId, EntityCommentRecord>();
   for (const c of docComments) {
-    if (c.deletedAt === null && c.status === "open" && c.anchor) {
+    if (c.deletedAt === null && c.status === COMMENT_STATUSES.byKey.Open && c.anchor) {
       candidatesById.set(c.id, c);
     }
   }
@@ -131,7 +135,7 @@ export async function reconcileOutlineCommentAnchors(
       entityId: nodeId,
     });
     for (const c of nodeComments) {
-      if (c.deletedAt === null && c.status === "open" && c.anchor) {
+      if (c.deletedAt === null && c.status === COMMENT_STATUSES.byKey.Open && c.anchor) {
         candidatesById.set(c.id, c);
       }
     }
@@ -178,7 +182,7 @@ export async function reconcileOutlineCommentAnchors(
         expectedVersion: comment.version,
       });
     }
-    if (nextAnchorStatus === "orphaned") {
+    if (nextAnchorStatus === ENTITY_LINK_REANCHOR_STATUSES.byKey.Orphaned) {
       orphanedCommentIds.push(comment.id);
     }
   }

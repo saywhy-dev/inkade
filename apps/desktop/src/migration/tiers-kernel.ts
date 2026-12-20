@@ -6,6 +6,8 @@ import {
   asLinkId,
   asOutlineNodeId,
   asSpaceId,
+  COMMENT_STATUSES,
+  ENTITY_LINK_REANCHOR_STATUSES,
   type CreateEntityLinkInput,
   type EntityCommentRecord,
   type SyncCreateEntityCommentInput,
@@ -134,7 +136,7 @@ export async function pushEntityCommentTier(
         input: buildCommentCreateInput(comment, mapId, ctx.state.idMap),
       }),
     );
-    if (comment.status === "resolved") {
+    if (comment.status === COMMENT_STATUSES.byKey.Resolved) {
       envelopes.push(
         makeEnvelope(ctx.state, `mig_cmt_res_${mappedId}`, `${comment.targetType}:${mappedTargetId}`, ctx.nowIso, {
           op: "relation.mutate",
@@ -186,7 +188,7 @@ export async function pushEntityLinkTier(
         input: linkInput,
       }),
     );
-    if (link.reanchorStatus !== "anchored") {
+    if (link.reanchorStatus !== ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored) {
       envelopes.push(
         makeEnvelope(ctx.state, `mig_lnk_upd_${mappedId}`, `${link.srcType}:${mappedSrcId}`, ctx.nowIso, {
           op: "relation.mutate",

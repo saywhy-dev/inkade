@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import {
   InkadeError,
+  WORKSPACE_INVITATION_STATUSES,
+  WORKSPACE_ROLES,
   type WorkspaceId,
   type WorkspaceInvitation,
   type WorkspaceInvitationId,
@@ -59,7 +61,7 @@ export async function createWorkspaceInvitationOp(
     "admin",
     "workspace.invitations.create",
   );
-  if (input.role === "owner" && actor.role !== "owner") {
+  if (input.role === WORKSPACE_ROLES.byKey.Owner && actor.role !== WORKSPACE_ROLES.byKey.Owner) {
     throw new InkadeError("FORBIDDEN", "Only workspace owners can issue owner invitations");
   }
 
@@ -137,13 +139,13 @@ export async function acceptWorkspaceInvitationOp(
   }
 
   const status = resolveInvitationStatus(invitation);
-  if (status === "revoked") {
+  if (status === WORKSPACE_INVITATION_STATUSES.byKey.Revoked) {
     throw new InkadeError("CONFLICT", "Workspace invitation has been revoked");
   }
-  if (status === "accepted") {
+  if (status === WORKSPACE_INVITATION_STATUSES.byKey.Accepted) {
     throw new InkadeError("CONFLICT", "Workspace invitation has already been accepted");
   }
-  if (status === "expired") {
+  if (status === WORKSPACE_INVITATION_STATUSES.byKey.Expired) {
     throw new InkadeError("CONFLICT", "Workspace invitation has expired");
   }
 

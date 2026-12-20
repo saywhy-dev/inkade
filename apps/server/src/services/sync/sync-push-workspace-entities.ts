@@ -4,6 +4,7 @@ import {
   isBuiltinSeedSpaceId,
   isSystemSpaceId,
   normalizeTagKey,
+  TOKEN_PERMISSIONS,
   type CreateDocumentTemplateInput,
   type CreateSavedViewInput,
   type EntityTypePattern,
@@ -366,7 +367,7 @@ export async function handleWorkspaceTagUpsert(
   op: Extract<SyncWorkspaceEntityOp, { op: "object.upsert"; entityType: "workspace_tag" }>,
 ): Promise<SyncOpHandledResult> {
   const perm = principal.scope.permission;
-  if (perm !== "write" && perm !== "admin") {
+  if (perm !== TOKEN_PERMISSIONS.byKey.Write && perm !== TOKEN_PERMISSIONS.byKey.Admin) {
     throw new InkadeError("FORBIDDEN", `Permission "${perm}" does not allow this sync operation`);
   }
   const sourceTag = normalizeTagKey(op.entityId);

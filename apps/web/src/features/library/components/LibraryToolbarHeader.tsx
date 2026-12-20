@@ -50,6 +50,7 @@ import {
   RESERVED_BUILT_IN_COLS,
 } from "../table/column-registry.ts";
 import type { LibraryHighlightsSummary } from "../types.ts";
+import { LIBRARY_VIEW_MODES, SORT_DIRECTIONS } from "@inkade/core";
 
 const LIBRARY_SORT_FIELDS: readonly DocumentSortField[] = [
   "updatedAt",
@@ -82,18 +83,18 @@ function buildLibrarySortControl(state: LibraryWorkspaceState): ViewDisplayPopov
     space: t("library.sortSpace"),
   };
 
-  const primaryTableSort = viewMode === "table" ? tableSortRules?.[0] : undefined;
+  const primaryTableSort = viewMode === LIBRARY_VIEW_MODES.byKey.Table ? tableSortRules?.[0] : undefined;
   const activeField = primaryTableSort?.field ?? sortBy;
   const activeDir = primaryTableSort?.dir ?? sortDir;
-  const nextActiveDir = activeDir === "asc" ? "desc" : "asc";
-  const dirLabel = activeDir === "asc" ? t("library.sortDirAsc") : t("library.sortDirDesc");
+  const nextActiveDir = activeDir === SORT_DIRECTIONS.byKey.Asc ? "desc" : "asc";
+  const dirLabel = activeDir === SORT_DIRECTIONS.byKey.Asc ? t("library.sortDirAsc") : t("library.sortDirDesc");
 
   const options: ViewDisplayOptionItem[] = LIBRARY_SORT_FIELDS.map((field) => ({
     value: field,
     label: sortLabels[field],
   }));
 
-  if (viewMode === "table") {
+  if (viewMode === LIBRARY_VIEW_MODES.byKey.Table) {
     const schemaFields = activeSchemaFields.length > 0 ? activeSchemaFields : allSchemaFields;
     const priorityField = schemaFields.find((f) => f.key === BUILTIN_COLUMN_IDS.priority);
     options.push({
@@ -116,7 +117,7 @@ function buildLibrarySortControl(state: LibraryWorkspaceState): ViewDisplayPopov
     value: activeField,
     options,
     onValueChange: (next) => {
-      if (viewMode === "table") {
+      if (viewMode === LIBRARY_VIEW_MODES.byKey.Table) {
         if (isPersistableSortField(next)) {
           applyLibrarySort(next, activeDir);
         }
@@ -130,7 +131,7 @@ function buildLibrarySortControl(state: LibraryWorkspaceState): ViewDisplayPopov
     directionTitle: dirLabel,
     directionTestId: "library-sort-dir-toggle",
     onToggleDirection: () => {
-      if (viewMode === "table" && primaryTableSort) {
+      if (viewMode === LIBRARY_VIEW_MODES.byKey.Table && primaryTableSort) {
         if (isPersistableSortField(primaryTableSort.field)) {
           applyLibrarySort(primaryTableSort.field, nextActiveDir);
         }
@@ -186,10 +187,10 @@ function buildLibraryDisplayPopoverProps(
       showProperties: t("library.showProperties"),
       showEmptyDailies: t("library.showEmptyDailies"),
     },
-  }).filter((item) => viewMode !== "table" || item.key !== "showExcerpt");
+  }).filter((item) => viewMode !== LIBRARY_VIEW_MODES.byKey.Table || item.key !== "showExcerpt");
 
   const toggles: ViewDisplayToggleItem[] = [
-    ...(viewMode === "list"
+    ...(viewMode === LIBRARY_VIEW_MODES.byKey.List
       ? [
           {
             key: "showSplitPreview",
@@ -203,11 +204,11 @@ function buildLibraryDisplayPopoverProps(
     ...propertyToggles,
   ];
 
-  const usesSplitPreview = viewMode === "list" && Boolean(displayOptions.showSplitPreview);
-  const showsCanvasWidth = viewMode === "grid" || (viewMode === "list" && !usesSplitPreview);
+  const usesSplitPreview = viewMode === LIBRARY_VIEW_MODES.byKey.List && Boolean(displayOptions.showSplitPreview);
+  const showsCanvasWidth = viewMode === LIBRARY_VIEW_MODES.byKey.Grid || (viewMode === LIBRARY_VIEW_MODES.byKey.List && !usesSplitPreview);
 
   const boardGrouping =
-    viewMode === "board"
+    viewMode === LIBRARY_VIEW_MODES.byKey.Board
       ? computeLibraryBoardGroupSelection({
           activeSchemaFields,
           allSchemaFields,

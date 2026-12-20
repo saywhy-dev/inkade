@@ -1,6 +1,7 @@
 import {
   asSpaceId,
   buildOutlineBatchOpsFromMarkdown,
+  DOCUMENT_KINDS,
   formatLocalIsoDate,
   normalizeControlledSourceMetaRecord,
   type DocumentId,
@@ -247,7 +248,7 @@ export async function executeDocumentCapture(ctx: {
     ...(safeSourceUrl ? { sourceUrl: safeSourceUrl } : {}),
     ...(resolvedSourceMeta ? { sourceMeta: resolvedSourceMeta } : {}),
   });
-  if (ctx.kind === "outline" && ctx.createOutlineBatch) {
+  if (ctx.kind === DOCUMENT_KINDS.byKey.Outline && ctx.createOutlineBatch) {
     const outlineOps = buildOutlineBatchOpsFromMarkdown(ctx.cleanContent, {
       tempIdPrefix: "cap_nod_",
     });

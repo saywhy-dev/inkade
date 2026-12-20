@@ -3,6 +3,7 @@ import {
   asOutlineNodeId,
   asProjectId,
   asTaskId,
+  CORE_ENTITY_TYPES,
   evaluateScopeAccess,
   InkadeError,
   isCustomEntityType,
@@ -162,13 +163,13 @@ export async function loadEntityTargetRecord(
     return loadCustomObjectTarget(kernel, workspaceId, target);
   }
   switch (target.entityType) {
-    case "document":
+    case CORE_ENTITY_TYPES.byKey.Document:
       return loadDocumentTarget(kernel, workspaceId, target.entityId);
-    case "outline_node":
+    case CORE_ENTITY_TYPES.byKey.OutlineNode:
       return loadOutlineNodeTarget(kernel, workspaceId, target.entityId);
-    case "task":
+    case CORE_ENTITY_TYPES.byKey.Task:
       return loadTaskTarget(kernel, workspaceId, target.entityId);
-    case "project":
+    case CORE_ENTITY_TYPES.byKey.Project:
       return loadProjectTarget(kernel, workspaceId, target.entityId);
     default:
       throw new InkadeError(
@@ -268,7 +269,7 @@ export function publishTargetEntityChanged(
     readonly meta?: Readonly<Record<string, unknown>> | undefined;
   },
 ): void {
-  if (loaded.target.entityType === "document" && loaded.document) {
+  if (loaded.target.entityType === CORE_ENTITY_TYPES.byKey.Document && loaded.document) {
     publishDocumentEntityChanged(sseHub, actor, loaded.document, {
       ...change,
       target: loaded.target,

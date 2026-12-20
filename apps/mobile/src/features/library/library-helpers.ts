@@ -1,7 +1,11 @@
 import {
   asSpaceId,
+  COMMENT_ANCHOR_KINDS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   formatRelativeTime,
   projectLibraryDocuments,
+  SAVED_VIEW_TARGETS,
   type CommentAnchorKind,
   type CommentColor,
   type DocumentKind,
@@ -194,7 +198,7 @@ export function isEntityDiscussionComment(comment: {
   readonly quote?: string | undefined;
 }): boolean {
   const quoteText = comment.anchor?.quote ?? comment.quote ?? "";
-  return comment.anchorKind === "entity" || quoteText.trim().length === 0;
+  return comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.Entity || quoteText.trim().length === 0;
 }
 
 export interface DocumentRowMetaSignal {
@@ -299,8 +303,8 @@ export function resolveLibraryRowMicroIndicators(
   if (relations?.hasLinkedThreads) indicators.push("threads");
   if (relations?.hasHighlights) indicators.push("highlights");
   if (relations?.hasTasks) indicators.push("tasks");
-  if (doc.kind === "clip") indicators.push("clip");
-  else if (doc.kind === "outline") indicators.push("outline");
+  if (doc.kind === DOCUMENT_KINDS.byKey.Clip) indicators.push("clip");
+  else if (doc.kind === DOCUMENT_KINDS.byKey.Outline) indicators.push("outline");
   return indicators.slice(0, 3);
 }
 
@@ -458,9 +462,9 @@ function hasUnsupportedDocumentFilterFields(view: SavedView): boolean {
       filter.projectId ||
       filter.taskFilter ||
       unsupportedSort ||
-      (view.targetEntityType !== "document" &&
-        view.targetEntityType !== "task" &&
-        view.targetEntityType !== "project"),
+      (view.targetEntityType !== CORE_ENTITY_TYPES.byKey.Document &&
+        view.targetEntityType !== CORE_ENTITY_TYPES.byKey.Task &&
+        view.targetEntityType !== CORE_ENTITY_TYPES.byKey.Project),
   );
 }
 
@@ -482,7 +486,7 @@ function hasUnsupportedProjectFilterFields(filter: SavedView["filter"]): boolean
  * or navigation to Projects / Tasks without mutating the Saved View definition.
  */
 export function resolveSavedViewAction(view: SavedView): SavedViewMobileAction {
-  if (view.targetEntityType === "task" || view.filter.target === "tasks") {
+  if (view.targetEntityType === CORE_ENTITY_TYPES.byKey.Task || view.filter.target === SAVED_VIEW_TARGETS.byKey.Tasks) {
     const taskFilter = view.filter.taskFilter;
     const projectId = taskFilter?.projectId ?? view.filter.projectId;
     const partial = hasUnsupportedTaskFilterFields(view.filter);
@@ -493,7 +497,7 @@ export function resolveSavedViewAction(view: SavedView): SavedViewMobileAction {
       ...(partial ? { hasPartialSupport: true } : {}),
     };
   }
-  if (view.targetEntityType === "project" || view.filter.target === "projects") {
+  if (view.targetEntityType === CORE_ENTITY_TYPES.byKey.Project || view.filter.target === SAVED_VIEW_TARGETS.byKey.Projects) {
     const partial = hasUnsupportedProjectFilterFields(view.filter);
     return {
       kind: "projects",
@@ -538,9 +542,9 @@ export function formatSavedViewSummary(
     ? (options.spaceById.get(view.filter.spaceId)?.name ?? options.allSpacesLabel)
     : options.allSpacesLabel;
   let targetLabel = options.documentsLabel;
-  if (view.targetEntityType === "task" || view.filter.target === "tasks") {
+  if (view.targetEntityType === CORE_ENTITY_TYPES.byKey.Task || view.filter.target === SAVED_VIEW_TARGETS.byKey.Tasks) {
     targetLabel = options.tasksLabel;
-  } else if (view.targetEntityType === "project" || view.filter.target === "projects") {
+  } else if (view.targetEntityType === CORE_ENTITY_TYPES.byKey.Project || view.filter.target === SAVED_VIEW_TARGETS.byKey.Projects) {
     targetLabel = options.projectsLabel;
   } else if (view.filter.kind && options.kindLabels) {
     targetLabel = options.kindLabels[view.filter.kind];

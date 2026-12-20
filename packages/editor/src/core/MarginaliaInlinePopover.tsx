@@ -3,6 +3,7 @@
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
 import {
   asEntityCommentId,
+  BRIDGE_SESSION_STATUSES,
   type EntityCommentId,
   type EntityCommentRecord,
 } from "@inkade/core";
@@ -223,7 +224,7 @@ function MarginaliaInlinePopoverCardBody({
     callbacks.editingCommentId !== undefined ? callbacks.editingCommentId : localEditingCommentId;
   const onEditingCommentChange = callbacks.onEditingCommentChange ?? setLocalEditingCommentId;
   const onlineBridgeSessions = useMemo(
-    () => (callbacks.bridgeSessions ?? []).filter((session) => session.status === "online"),
+    () => (callbacks.bridgeSessions ?? []).filter((session) => session.status === BRIDGE_SESSION_STATUSES.byKey.Online),
     [callbacks.bridgeSessions],
   );
   const localExpandedIds = useMemo<ReadonlySet<string>>(

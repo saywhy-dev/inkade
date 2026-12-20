@@ -1,5 +1,6 @@
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
   createClientDeterministicId,
   CVR_ROOT_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
@@ -75,7 +76,7 @@ async function buildCvrPlanItemsCore(
         syncSeq: snapshotSeq,
         scopeRootType: rootType,
         scopeRootId: entityId,
-        spaceId: rootType === "space" ? asSpaceId(entityId) : null,
+        spaceId: rootType === CORE_ENTITY_TYPES.byKey.Space ? asSpaceId(entityId) : null,
       });
     }
     const addedSet = new Set<string>([...serverSet].filter((id) => !clientSet.has(id)));
@@ -94,10 +95,10 @@ async function buildCvrPlanItemsCore(
         if (addedByType.get(cand.scopeRootType)?.has(cand.scopeRootId)) return true;
         if (cand.spaceId !== null && addedSpaceSet.has(cand.spaceId)) {
           return (
-            cand.entityType === "workflow_state" ||
-            cand.entityType === "entity_property_schema" ||
-            cand.entityType === "saved_view" ||
-            cand.entityType === "project_milestone"
+            cand.entityType === CORE_ENTITY_TYPES.byKey.WorkflowState ||
+            cand.entityType === CORE_ENTITY_TYPES.byKey.EntityPropertySchema ||
+            cand.entityType === CORE_ENTITY_TYPES.byKey.SavedView ||
+            cand.entityType === CORE_ENTITY_TYPES.byKey.ProjectMilestone
           );
         }
         return false;

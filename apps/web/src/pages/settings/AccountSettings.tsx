@@ -1,4 +1,4 @@
-import { CORE_ENTITY_TYPES, type EntityType } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, CORE_ENTITY_TYPES, type EntityType } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeBootstrap, useInkadeWhoami, useInkadeWorkspaces } from "@inkade/sdk/react";
 import {
@@ -186,7 +186,7 @@ export function AccountSettings(): React.ReactElement {
   const bootstrapQuery = useInkadeBootstrap();
   const whoamiQuery = useInkadeWhoami();
   const workspacesQuery = useInkadeWorkspaces({
-    enabled: whoamiQuery.data?.principalKind === "user",
+    enabled: whoamiQuery.data?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User,
   });
 
   const handleSignOut = async (): Promise<void> => {
@@ -223,7 +223,7 @@ export function AccountSettings(): React.ReactElement {
             <SettingRow
               badge={
                 <Badge size="sm" variant="info">
-                  {data.principalKind === "user"
+                  {data.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
                     ? t("settings.principalUser")
                     : t("settings.principalToken")}
                 </Badge>
@@ -265,11 +265,11 @@ export function AccountSettings(): React.ReactElement {
             </SettingRow>
           </SettingsGroup>
 
-          {data.principalKind === "user" && bootstrapQuery.data?.authMode !== "local-auto" ? (
+          {data.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User && bootstrapQuery.data?.authMode !== "local-auto" ? (
             <AccountChangePasswordCard highlighted={highlightedSettingId === "account-password"} />
           ) : null}
 
-          {data.principalKind === "user" ? (
+          {data.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User ? (
             <AccountSessionsCard highlighted={highlightedSettingId === "account-sessions"} />
           ) : null}
 

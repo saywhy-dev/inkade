@@ -1,5 +1,6 @@
 import {
   clamp,
+  CONTENT_TRUST_TIERS,
   countBpeTokens,
   formatContextPackEntityKey,
   truncateToTokenBudget,
@@ -49,7 +50,7 @@ export function formatContextSectionHeader(
       ? ` | Tags: ${entity.tags.map((t) => `#${t}`).join(" ")}`
       : "";
   const metaLine = `Entity: ${entity.target.entityType} | ${kindPart}Space: ${entity.spaceId} | Updated: ${entity.updatedAt}${tagsPart}${hopPart}${modeTag}`;
-  const isUntrustedTier = entity.trustTier !== "owner_authored";
+  const isUntrustedTier = entity.trustTier !== CONTENT_TRUST_TIERS.byKey.OwnerAuthored;
   return [
     `## ${entity.title} (${entity.target.entityId})`,
     isUntrustedTier

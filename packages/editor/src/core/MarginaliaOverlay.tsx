@@ -54,6 +54,7 @@ import {
   useMarginaliaCardRenderer,
 } from "./useMarginaliaCardRenderer.tsx";
 import { useMarginaliaSelection } from "./useMarginaliaSelection.ts";
+import { BRIDGE_SESSION_STATUSES } from "@inkade/core";
 
 export type {
   CommentReplyMentionContext,
@@ -165,7 +166,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
   });
 
   const onlineBridgeSessions = useMemo(
-    () => bridgeSessions.filter((session) => session.status === "online"),
+    () => bridgeSessions.filter((session) => session.status === BRIDGE_SESSION_STATUSES.byKey.Online),
     [bridgeSessions],
   );
   const anchoredBindings = useMemo(

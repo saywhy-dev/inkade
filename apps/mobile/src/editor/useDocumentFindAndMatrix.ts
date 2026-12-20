@@ -5,6 +5,7 @@ import { BackHandler, Keyboard, Platform } from "react-native";
 import type { EditorCanvasWebViewHandle } from "./editor-canvas-handle.ts";
 import { useFormatMatrixControls } from "./useFormatMatrixControls.ts";
 import { useReadingProgressTracker } from "./useReadingProgressTracker.ts";
+import { MOBILE_CANVAS_MODES } from "@inkade/core";
 
 interface FindState {
   readonly open: boolean;
@@ -74,7 +75,7 @@ function useAndroidDocumentBackHandler(args: {
         onCloseFormatMatrix();
         return true;
       }
-      if (mode === "edit") {
+      if (mode === MOBILE_CANVAS_MODES.byKey.Edit) {
         onExitEditMode();
         return true;
       }

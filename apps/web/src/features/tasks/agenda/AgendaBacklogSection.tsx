@@ -1,5 +1,6 @@
 import {
   isTaskCompleted,
+  TASK_PRIORITIES,
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
@@ -105,7 +106,7 @@ function BacklogTaskRow({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const displayTitle = resolveTaskDisplayTitle({ title: task.title }, t("common.untitled"));
-  const priorityStyle = task.priority !== "none" ? getTaskPriorityStyle(task.priority) : null;
+  const priorityStyle = task.priority !== TASK_PRIORITIES.byKey.None ? getTaskPriorityStyle(task.priority) : null;
   const durationMin = task.durationMin ?? AGENDA_CONFIG.defaultDurationMin;
 
   return (

@@ -23,6 +23,7 @@ import type React from "react";
 import { BriefingSourcesSection, BriefingTargetSection } from "./BriefingDialogSections.tsx";
 import type { BriefingDraftState, useBriefingJobs } from "./useBriefingJobs.ts";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+import { BRIEFING_EXECUTION_PATHS } from "@inkade/core";
 
 export interface BriefingJobDialogProps {
   readonly open: boolean;
@@ -90,8 +91,8 @@ function BriefingAdvancedFields({
         <div className="flex flex-col gap-1 text-xs">
           <span className="font-medium text-foreground">{t("briefings.fieldExecutionPath")}</span>
           <div className="flex flex-wrap gap-1.5">
-            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: "builtin_rag" }))} size="xs" type="button" variant={draft.executionPath === "builtin_rag" ? "default" : "outline"}>{t("briefings.pathBuiltinRag")}</Button>
-            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: "external_ade" }))} size="xs" type="button" variant={draft.executionPath === "external_ade" ? "default" : "outline"}>{t("briefings.pathExternalAde")}</Button>
+            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: "builtin_rag" }))} size="xs" type="button" variant={draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.BuiltinRag ? "default" : "outline"}>{t("briefings.pathBuiltinRag")}</Button>
+            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: "external_ade" }))} size="xs" type="button" variant={draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde ? "default" : "outline"}>{t("briefings.pathExternalAde")}</Button>
           </div>
         </div>
         {isAdmin ? (
@@ -108,7 +109,7 @@ function BriefingAdvancedFields({
           </div>
         ) : null}
       </div>
-      {draft.executionPath === "external_ade" ? (
+      {draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde ? (
         <div className="flex flex-col gap-1 text-xs">
           <span className="font-medium text-foreground">{t("briefings.fieldBinding")}</span>
           <OptionalSelect

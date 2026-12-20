@@ -1,6 +1,9 @@
 import {
+  ADE_THREAD_STATUSES,
   asTaskId,
+  AUDIT_PRINCIPAL_KINDS,
   cancelTaskDelegationInputSchema,
+  CORE_ENTITY_TYPES,
   createId,
   DEFAULT_HOST_KIND,
   delegateTaskInputSchema,
@@ -8,6 +11,7 @@ import {
   InkadeError,
   PENDING_THREAD_PREFIX,
   TASK_ASSIGNMENT_RELEASE_REASONS,
+  WORKFLOW_STATE_CATEGORIES,
   type AdeThreadBinding,
   type CancelTaskDelegationInput,
   type DelegateTaskInput,
@@ -17,6 +21,7 @@ import {
   type TaskRecord,
   type ThreadBindingId,
   type UserId,
+  type WorkflowStateCategory,
   type WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -45,8 +50,12 @@ function addSecondsIso(seconds: number): string {
   return new Date(Date.now() + seconds * 1000).toISOString();
 }
 
-function shouldMoveToStartedState(category: string | undefined): boolean {
-  return category === "triage" || category === "backlog" || category === "unstarted";
+function shouldMoveToStartedState(category: WorkflowStateCategory | undefined): boolean {
+  return (
+    category === WORKFLOW_STATE_CATEGORIES.byKey.Triage ||
+    category === WORKFLOW_STATE_CATEGORIES.byKey.Backlog ||
+    category === WORKFLOW_STATE_CATEGORIES.byKey.Unstarted
+  );
 }
 
 export interface PromoteDelegatedTaskOptions {
@@ -70,7 +79,7 @@ export async function promoteDelegatedTaskToStartedInTx(
   binding: Pick<AdeThreadBinding, "id" | "target" | "status">,
   options: PromoteDelegatedTaskOptions = {},
 ): Promise<TaskRecord | null> {
-  if (binding.status !== "running" || binding.target.entityType !== "task") return null;
+  if (binding.status !== ADE_THREAD_STATUSES.byKey.Running || binding.target.entityType !== CORE_ENTITY_TYPES.byKey.Task) return null;
   const taskId = asTaskId(binding.target.entityId);
   const task = options.task ?? (await kernel.work.getTaskById(workspaceId, taskId));
   if (!task || task.trashedAt !== null || task.completedAt !== null || task.canceledAt !== null) {
@@ -115,7 +124,7 @@ export async function promoteDelegatedTaskOnRunningBindingInTx(
   workspaceId: WorkspaceId,
   binding: Pick<AdeThreadBinding, "id" | "target" | "status">,
 ): Promise<TaskRecord | null> {
-  if (binding.status !== "running") return null;
+  if (binding.status !== ADE_THREAD_STATUSES.byKey.Running) return null;
   return promoteDelegatedTaskToStartedInTx(kernel, workspaceId, binding);
 }
 
@@ -133,13 +142,13 @@ async function resolveBindingForDelegation(
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Thread binding "${parsed.bindingId}" not found`);
     }
-    if (existing.releasedAt !== null || existing.status === "canceled") {
+    if (existing.releasedAt !== null || existing.status === ADE_THREAD_STATUSES.byKey.Canceled) {
       throw new InkadeError(
         "CONFLICT",
         `Thread binding "${existing.id}" is already released or canceled`,
       );
     }
-    if (existing.target.entityType !== "task" || existing.target.entityId !== task.id) {
+    if (existing.target.entityType !== CORE_ENTITY_TYPES.byKey.Task || existing.target.entityId !== task.id) {
       throw new InkadeError(
         "CONFLICT",
         `Thread binding "${existing.id}" targets another entity`,
@@ -162,7 +171,7 @@ async function resolveBindingForDelegation(
       status: "queued",
       leaseExpiresAt: addSecondsIso(parsed.leaseDurationSec ?? 1800),
     },
-    { createdByTokenId: principal.kind === "token" ? principal.tokenId : null },
+    { createdByTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null },
   );
 }
 
@@ -185,7 +194,7 @@ export async function delegateToAgentOp(
   const outcome = await deps.kernel.withTx(async () => {
     const binding = await resolveBindingForDelegation(deps, principal, task, parsed);
     let updatedTask: TaskRecord;
-    if (binding.status === "running") {
+    if (binding.status === ADE_THREAD_STATUSES.byKey.Running) {
       const promoted = await promoteDelegatedTaskToStartedInTx(
         deps.kernel,
         principal.workspaceId,
@@ -230,7 +239,7 @@ export async function delegateToAgentOp(
         target: { entityType: "task", entityId: outcome.task.id },
         bindingId: outcome.binding.id,
         triggerActorType: principal.actorType,
-        triggerActorId: principal.kind === "user" ? principal.userId : principal.tokenId,
+        triggerActorId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : principal.tokenId,
         prompt: parsed.prompt,
         payload: {
           taskId: outcome.task.id,
@@ -402,7 +411,7 @@ export async function cancelDelegateOp(
         target: { entityType: "task", entityId: outcome.task.id },
         bindingId,
         triggerActorType: principal.actorType,
-        triggerActorId: principal.kind === "user" ? principal.userId : principal.tokenId,
+        triggerActorId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : principal.tokenId,
         reason: parsed.reason,
         payload: {
           taskId: outcome.task.id,

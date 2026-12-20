@@ -1,7 +1,8 @@
 import {
-  ID_PREFIXES,
   asWorkspaceId,
+  AUDIT_PRINCIPAL_KINDS,
   createClientDeterministicId,
+  ID_PREFIXES,
   type OpenEntityType,
   type SyncMutationEnvelope,
   type SyncMutationOp,
@@ -197,7 +198,7 @@ export async function resolveRemotePrincipalKey(
 ): Promise<string> {
   if (!client.auth) return fallbackKey;
   const whoami = await client.auth.whoami();
-  if (whoami.principalKind === "user" && whoami.userId) {
+  if (whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User && whoami.userId) {
     return `user:${whoami.userId}`;
   }
   if (whoami.tokenId) {

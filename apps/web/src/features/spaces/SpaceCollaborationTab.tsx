@@ -1,6 +1,8 @@
 import {
   asProjectId,
   asTaskId,
+  COMMENT_ANCHOR_KINDS,
+  CORE_ENTITY_TYPES,
   type CommentColor,
   type DocumentSummary,
   type EntityCommentListItem,
@@ -57,8 +59,8 @@ function SpaceCollabCommentRow({
   readonly onOpenComment: () => void;
 }): React.ReactElement {
   const quote = comment.anchor?.quote?.trim();
-  const primaryText = comment.anchorKind === "text_quote" && quote ? quote : comment.bodyMarkdown;
-  const secondaryNote = comment.anchorKind === "text_quote" && quote && comment.bodyMarkdown
+  const primaryText = comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && quote ? quote : comment.bodyMarkdown;
+  const secondaryNote = comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && quote && comment.bodyMarkdown
     ? comment.bodyMarkdown
     : null;
 
@@ -91,10 +93,10 @@ function SpaceCollabEntityIcon({
 }: {
   readonly group: SpaceCollabGroup;
 }): React.ReactElement {
-  if (group.entityType === "task") {
+  if (group.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     return <CheckSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />;
   }
-  if (group.entityType === "project") {
+  if (group.entityType === CORE_ENTITY_TYPES.byKey.Project) {
     return <FolderKanbanIcon className="size-3.5 shrink-0 text-muted-foreground" />;
   }
   return (
@@ -123,12 +125,12 @@ function SpaceCollabGroupCard({
       navigation.openDocument(group.documentId, commentId ? { comment: commentId } : undefined);
       return;
     }
-    if (group.entityType === "project") {
+    if (group.entityType === CORE_ENTITY_TYPES.byKey.Project) {
       navigation.openProject(asProjectId(group.entityId));
       return;
     }
     navigation.openTasks(
-      group.entityType === "task"
+      group.entityType === CORE_ENTITY_TYPES.byKey.Task
         ? { taskId: asTaskId(group.entityId), ...(commentId ? { commentId } : {}) }
         : undefined,
     );

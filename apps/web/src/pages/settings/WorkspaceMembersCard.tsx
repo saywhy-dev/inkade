@@ -47,16 +47,16 @@ function canEditMemberRole(
   target: WorkspaceMember,
   currentUserId: UserId | null,
 ): boolean {
-  if (actorRole !== "owner" && actorRole !== "admin") return false;
+  if (actorRole !== WORKSPACE_ROLES.byKey.Owner && actorRole !== WORKSPACE_ROLES.byKey.Admin) return false;
   if (target.userId === currentUserId) return false;
-  if (target.role === "owner" && actorRole !== "owner") return false;
+  if (target.role === WORKSPACE_ROLES.byKey.Owner && actorRole !== WORKSPACE_ROLES.byKey.Owner) return false;
   return true;
 }
 
 function getAssignableRoles(actorRole: WorkspaceRole): readonly WorkspaceRole[] {
-  return actorRole === "owner"
+  return actorRole === WORKSPACE_ROLES.byKey.Owner
     ? WORKSPACE_ROLES.values
-    : WORKSPACE_ROLES.values.filter((role) => role !== "owner");
+    : WORKSPACE_ROLES.values.filter((role) => role !== WORKSPACE_ROLES.byKey.Owner);
 }
 
 interface WorkspaceMemberRowProps {

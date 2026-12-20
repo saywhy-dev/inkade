@@ -1,5 +1,8 @@
 import {
   asDocumentId,
+  AUDIT_PRINCIPAL_KINDS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   evaluateScopeAccess,
   formatDocumentWikilinkTarget,
   InkadeError,
@@ -49,7 +52,7 @@ export async function listBacklinksOp(
   const uniqueDocIds = [
     ...new Set(
       links
-        .filter((link) => link.srcType === "document")
+        .filter((link) => link.srcType === CORE_ENTITY_TYPES.byKey.Document)
         .map((link) => asDocumentId(link.srcId)),
     ),
   ];
@@ -61,7 +64,7 @@ export async function listBacklinksOp(
   );
 
   return links.filter((link) => {
-    if (link.srcType === "document") {
+    if (link.srcType === CORE_ENTITY_TYPES.byKey.Document) {
       const src = sourceDocs.get(asDocumentId(link.srcId));
       if (!src || src.trashedAt !== null) return false;
       return evaluateScopeAccess(
@@ -206,7 +209,7 @@ async function linkWikilinkToOutline(
       documentId: sourceDoc.id,
       parentNodeId: null,
       contentMarkdown: wikilink,
-      authorType: principal.kind === "token" ? "agent" : "human",
+      authorType: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? "agent" : "human",
       authorId: principal.actorId,
     },
     { batchId: batchCtx?.batchId, executionMode: batchCtx?.executionMode },
@@ -302,12 +305,12 @@ export async function linkDocumentTargetOp(
     "document",
     sourceDoc.id,
   );
-  if (outgoing.some((link) => link.dstType === "document" && link.dstId === targetDoc.id)) {
+  if (outgoing.some((link) => link.dstType === CORE_ENTITY_TYPES.byKey.Document && link.dstId === targetDoc.id)) {
     return { document: sourceDoc, linked: true, alreadyLinked: true, createdNodeId: null };
   }
 
   const wikilink = formatDocumentWikilinkTarget(targetDoc);
-  if (sourceDoc.kind === "outline") {
+  if (sourceDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
     return linkWikilinkToOutline(deps, principal, sourceDoc, wikilink, ctx);
   }
 

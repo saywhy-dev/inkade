@@ -16,6 +16,7 @@ import {
   normalizeTagKey,
   OBJECT_QUERY_MAX_LIMIT,
   parseJsonWithSchema,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   resolveEffectivePropertySchema,
   viewQueryRequestSchema,
   type DocumentSummary,
@@ -121,10 +122,10 @@ export class ViewQueryService {
       principal.workspaceId,
       "document",
     );
-    const workspaceLayer = schemas.find((s) => s.scopeType === "workspace")?.fields;
+    const workspaceLayer = schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace)?.fields;
     const spaceChain = spaceId
       ? buildSpaceChain(allSpaces, spaceId).map(
-          (sp) => schemas.find((s) => s.scopeType === "space" && s.scopeId === sp.id)?.fields ?? [],
+          (sp) => schemas.find((s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && s.scopeId === sp.id)?.fields ?? [],
         )
       : [];
     return resolveEffectivePropertySchema({ workspace: workspaceLayer, spaceChain });

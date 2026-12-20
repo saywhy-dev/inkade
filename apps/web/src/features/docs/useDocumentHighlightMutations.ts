@@ -30,6 +30,7 @@ import {
   useCommentBatchSendMutation,
   useCommentTaskMutations,
 } from "./useDocumentCommentBatchAndTaskMutations.ts";
+import { COMMENT_ANCHOR_KINDS } from "@inkade/core";
 
 export interface UseDocumentHighlightMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -88,7 +89,7 @@ function useLocalCommentCreateAndUpdateMutations(
               targetId: targetDocumentId,
               anchorKind,
               color: input.color,
-              anchor: anchorKind === "text_quote" ? { quote: input.quote, prefixContext: input.prefixContext, suffixContext: input.suffixContext } : null,
+              anchor: anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote ? { quote: input.quote, prefixContext: input.prefixContext, suffixContext: input.suffixContext } : null,
               bodyMarkdown: input.bodyMarkdown ?? "",
               ...(input.mentionBindingId ? { bindingId: input.mentionBindingId } : {}),
             },

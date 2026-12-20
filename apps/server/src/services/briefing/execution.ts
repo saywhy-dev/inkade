@@ -1,4 +1,7 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
+  BRIEFING_EXECUTION_PATHS,
+  BRIEFING_TARGET_MODES,
   createId,
   ID_PREFIXES,
   type AgentBriefingJobRecord,
@@ -186,15 +189,15 @@ export async function executeBriefingJob(params: {
     allSpaces,
   );
   const executionPrincipal: Principal =
-    callerPrincipal.kind === "token"
+    callerPrincipal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
       ? { ...callerPrincipal, scope: effectiveScope, actorType: "agent" }
       : { ...callerPrincipal, scope: effectiveScope };
 
   // Validate effective scope against the live target entity & space BEFORE executing or creating anything.
   const requiredTargetPerm =
-    job.executionPath === "external_ade"
+    job.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde
       ? "append"
-      : job.target.mode === "daily_section"
+      : job.target.mode === BRIEFING_TARGET_MODES.byKey.DailySection
         ? "append"
         : "write";
   const effectiveTargetSpaceId = await authorizeBriefingJobRuntimeTargetOp(
@@ -208,7 +211,7 @@ export async function executeBriefingJob(params: {
   const run = await deps.kernel.object.createBriefingRun(callerPrincipal.workspaceId, {
     jobId: job.id,
     triggerKind,
-    status: job.executionPath === "external_ade" ? "dispatched" : "succeeded",
+    status: job.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde ? "dispatched" : "succeeded",
     batchId,
     startedAt,
   });
@@ -233,7 +236,7 @@ export async function executeBriefingJob(params: {
   try {
     const evidence = await gatherBriefingEvidence(deps, executionPrincipal, job, allSpaces);
 
-    if (job.executionPath === "external_ade") {
+    if (job.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde) {
       return await runExternalWakeup({
         deps,
         principal: executionPrincipal,

@@ -16,7 +16,7 @@ interface DomImageHandle {
   abort?: (() => void) | undefined;
   takePreviousRelease?: (() => (() => void) | undefined) | undefined;
   release?: (() => void) | undefined;
-  status: string;
+  status: Exclude<ResolvedAttachmentState["status"], "idle">;
 }
 
 function getReadySubscriber(resolver: AttachmentResolver) {

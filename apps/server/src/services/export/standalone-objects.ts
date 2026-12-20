@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import {
   asObjectId,
   evaluateScopeAccess,
+  INKADE_ERROR_CODES,
   InkadeError,
   isCustomEntityType,
+  OBJECT_BLOB_SOURCES,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   type AttachmentId,
   type ExportedObjectEntry,
   type ExportedObjectFile,
@@ -43,7 +46,7 @@ interface BlobReadResult {
 }
 
 function classifyBlobFailure(err: unknown): StandaloneObjectMissingFile["reason"] {
-  if (err instanceof InkadeError && err.code === "NOT_FOUND") return "missing_file";
+  if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.NotFound) return "missing_file";
   const message = err instanceof Error ? err.message : String(err);
   if (/SHA-256/i.test(message)) return "hash_mismatch";
   if (/missing on disk/i.test(message)) return "missing_file";
@@ -64,7 +67,9 @@ async function readAuthorizedBlob(
     await attachmentService.getAttachment(principal, blobId);
   } catch (err) {
     const denied =
-      err instanceof InkadeError && (err.code === "FORBIDDEN" || err.code === "NOT_FOUND");
+      err instanceof InkadeError &&
+      (err.code === INKADE_ERROR_CODES.byKey.Forbidden ||
+        err.code === INKADE_ERROR_CODES.byKey.NotFound);
     if (denied) {
       const existing = await kernel.blob.getAttachmentById(principal.workspaceId, blobId);
       // A live row this principal cannot read is silently excluded, never named in the ZIP.
@@ -142,7 +147,7 @@ async function listScopedCustomObjects(
       const files: ExportedObjectFile[] = [];
       const packagedBlobIds = new Set<AttachmentId>();
       for (const binding of bindings) {
-        if (binding.source === "inline_ref" && binding.sourceRefId.length > 0) continue;
+        if (binding.source === OBJECT_BLOB_SOURCES.byKey.InlineRef && binding.sourceRefId.length > 0) continue;
         const read = await readAuthorizedBlob(deps, object.id, binding.blobId, {
           blobId: binding.blobId,
           role: binding.role,
@@ -218,7 +223,7 @@ async function exportTypeFields(
   for (const schema of schemas) {
     const scopeSpaceId = schema.scopeId ?? schema.spaceId;
     if (
-      schema.scopeType !== "workspace" &&
+      schema.scopeType !== PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace &&
       (scopeSpaceId === null || !authorizedSpaceIds.has(scopeSpaceId))
     ) {
       continue;

@@ -1,13 +1,15 @@
 import {
-  SYNC_BLOB_CHUNK_MAX_BYTES,
-  SYNC_OVERSIZE_ENTITY_BYTES,
   asAttachmentId,
   asDocumentId,
+  CORE_ENTITY_TYPES,
   extractArtifactBlocks,
   extractTaskEmbedBlocks,
   formatInkadeArtifactFence,
   formatInkadeTaskFence,
+  OBJECT_BLOB_ROLES,
   sha256Hex,
+  SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_OVERSIZE_ENTITY_BYTES,
   type DocumentRecord,
 } from "@inkade/core";
 import {
@@ -147,7 +149,7 @@ export function prepareDocumentPayloads(ctx: MigrationContext): DocumentPayloadP
 
   const explicitInlineBoundAttIdsByLocalDocId = new Map<string, Set<string>>();
   for (const ob of ctx.localBundle.objectBlobs) {
-    if (ob.deletedAt !== null || ob.objectType !== "document" || ob.role !== "inline") continue;
+    if (ob.deletedAt !== null || ob.objectType !== CORE_ENTITY_TYPES.byKey.Document || ob.role !== OBJECT_BLOB_ROLES.byKey.Inline) continue;
     let set = explicitInlineBoundAttIdsByLocalDocId.get(ob.objectId);
     if (!set) {
       set = new Set<string>();

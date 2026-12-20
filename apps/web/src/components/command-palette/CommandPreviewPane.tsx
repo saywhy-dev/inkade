@@ -10,6 +10,7 @@ import {
   type CommandSearchMode,
   type InternalCommandPaletteEntry,
 } from "./command-palette-types.tsx";
+import { SEMANTIC_SEARCH_MODES } from "@inkade/core";
 
 type DocPreviewPick = Pick<
   DocumentSummary,
@@ -185,7 +186,7 @@ export function CommandPaletteFooter({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const fallbackTitle =
-    searchMode === "hybrid" || searchMode === "semantic"
+    searchMode === SEMANTIC_SEARCH_MODES.byKey.Hybrid || searchMode === SEMANTIC_SEARCH_MODES.byKey.Semantic
       ? t("command.footerTitleHybrid")
       : t("command.footerTitle");
 

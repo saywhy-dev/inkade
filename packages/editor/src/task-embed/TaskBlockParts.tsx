@@ -12,6 +12,7 @@ import {
   TASK_BLOCK_OUTER_MARGIN_CLASS,
 } from "../core/block-geometry.ts";
 import type { TaskEmbedSummary } from "../core/task-embed-types.ts";
+import { ADE_THREAD_STATUSES, TASK_EMBED_DISPLAY_MODES } from "@inkade/core";
 
 export function TaskInvalidIdNotice({
   fallbackTitle,
@@ -50,7 +51,7 @@ export function TaskMissingFallbackCard({
   readonly className?: string | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const isCompact = display === "compact" || display === "inline";
+  const isCompact = display === TASK_EMBED_DISPLAY_MODES.byKey.Compact || display === TASK_EMBED_DISPLAY_MODES.byKey.Inline;
   return (
     <div
       className={cn(
@@ -91,8 +92,8 @@ export function TaskDelegateCapsule({
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
 }): React.ReactElement | null {
   if (delegatedBinding) {
-    const isRunning = delegatedBinding.status === "running";
-    const isWaiting = delegatedBinding.status === "waiting_input";
+    const isRunning = delegatedBinding.status === ADE_THREAD_STATUSES.byKey.Running;
+    const isWaiting = delegatedBinding.status === ADE_THREAD_STATUSES.byKey.WaitingInput;
     const dotClass = isRunning
       ? "bg-ade-running inkade-ade-pulse"
       : isWaiting

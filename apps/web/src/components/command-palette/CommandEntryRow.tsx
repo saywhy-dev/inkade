@@ -1,4 +1,4 @@
-import { isCustomEntityType } from "@inkade/core";
+import { CORE_ENTITY_TYPES, isCustomEntityType, SEMANTIC_SEARCH_MODES } from "@inkade/core";
 import { resolveDocumentDisplayTitle, type DocumentKind, type OpenEntityType } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, CommandItem, CommandShortcut, DocumentKindIcon, Kbd, Spinner } from "@inkade/ui";
@@ -20,10 +20,10 @@ import {
 } from "./command-palette-types.tsx";
 
 function renderSearchHitIcon(hit: CommandPaletteSearchHit): React.ReactElement {
-  if (hit.entityType === "task") return <CheckSquareIcon className="size-4 text-muted-foreground" />;
-  if (hit.entityType === "project") return <FolderKanbanIcon className="size-4 text-muted-foreground" />;
-  if (hit.entityType === "entity_comment") return <ChatIcon className="size-4 text-muted-foreground" />;
-  if (hit.entityType === "outline_node") return <ListTreeIcon className="size-4 text-muted-foreground" />;
+  if (hit.entityType === CORE_ENTITY_TYPES.byKey.Task) return <CheckSquareIcon className="size-4 text-muted-foreground" />;
+  if (hit.entityType === CORE_ENTITY_TYPES.byKey.Project) return <FolderKanbanIcon className="size-4 text-muted-foreground" />;
+  if (hit.entityType === CORE_ENTITY_TYPES.byKey.EntityComment) return <ChatIcon className="size-4 text-muted-foreground" />;
+  if (hit.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) return <ListTreeIcon className="size-4 text-muted-foreground" />;
   return <DocumentKindIcon className="size-4 text-muted-foreground" kind={hit.kind ?? "article"} />;
 }
 
@@ -36,11 +36,11 @@ export function resolveEntityGroupLabel(
 ): (entityType: OpenEntityType) => string {
   return (entityType) => {
     switch (entityType) {
-      case "document": return t("command.groupEntityDocuments");
-      case "task": return t("command.groupEntityTasks");
-      case "entity_comment": return t("command.groupEntityComments");
-      case "project": return t("command.groupEntityProjects");
-      case "space": return t("nav.spaces");
+      case CORE_ENTITY_TYPES.byKey.Document: return t("command.groupEntityDocuments");
+      case CORE_ENTITY_TYPES.byKey.Task: return t("command.groupEntityTasks");
+      case CORE_ENTITY_TYPES.byKey.EntityComment: return t("command.groupEntityComments");
+      case CORE_ENTITY_TYPES.byKey.Project: return t("command.groupEntityProjects");
+      case CORE_ENTITY_TYPES.byKey.Space: return t("nav.spaces");
       default: return t(
         isCustomEntityType(entityType) ? "entities.document" : `entities.${entityType}`,
       );
@@ -53,8 +53,8 @@ function resolveSearchHitTypeLabel(
   kindLabels: Readonly<Record<DocumentKind, string>>,
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string {
-  if (hit.entityType === "outline_node") return t("command.nodeBadge");
-  if (hit.entityType === "document" && hit.kind) return kindLabels[hit.kind];
+  if (hit.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) return t("command.nodeBadge");
+  if (hit.entityType === CORE_ENTITY_TYPES.byKey.Document && hit.kind) return kindLabels[hit.kind];
   return t(
     isCustomEntityType(hit.entityType) ? "entities.document" : `entities.${hit.entityType}`,
   );
@@ -95,7 +95,7 @@ const ENTRY_RENDERERS: EntryRendererMap = {
   ),
   hit: (entry, { kindLabels, t }) => {
     const hitMatchSource = entry.matchSource ?? entry.hit.matchSource;
-    const isSemanticOrHybrid = hitMatchSource === "hybrid" || hitMatchSource === "semantic";
+    const isSemanticOrHybrid = hitMatchSource === SEMANTIC_SEARCH_MODES.byKey.Hybrid || hitMatchSource === SEMANTIC_SEARCH_MODES.byKey.Semantic;
     const typeLabel = resolveSearchHitTypeLabel(entry.hit, kindLabels, t);
 
     return (
@@ -111,9 +111,9 @@ const ENTRY_RENDERERS: EntryRendererMap = {
         </div>
         <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
           {isSemanticOrHybrid && (
-            <Badge size="sm" variant={hitMatchSource === "hybrid" ? "info" : "secondary"}>
+            <Badge size="sm" variant={hitMatchSource === SEMANTIC_SEARCH_MODES.byKey.Hybrid ? "info" : "secondary"}>
               <SparklesIcon className="size-2.5" />
-              {hitMatchSource === "hybrid"
+              {hitMatchSource === SEMANTIC_SEARCH_MODES.byKey.Hybrid
                 ? t("command.matchSourceHybrid")
                 : t("command.matchSourceSemantic")}
             </Badge>

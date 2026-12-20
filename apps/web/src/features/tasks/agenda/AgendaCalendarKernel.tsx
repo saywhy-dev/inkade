@@ -68,6 +68,7 @@ import type {
   AgendaCalendarKernelProps,
   AgendaKernelDragState,
 } from "./agenda-kernel-contract.ts";
+import { SUPPORTED_LOCALES } from "@inkade/core";
 
 export function AgendaCalendarKernel({
   events,
@@ -129,7 +130,7 @@ export function AgendaCalendarKernel({
   }, [secondaryTimezone, t]);
   const calendarLocale = useMemo(
     () =>
-      locale === "zh-CN"
+      locale === SUPPORTED_LOCALES.byKey.ZhCn
         ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") }
         : { code: "en", timedText: t("tasks.agendaTimedSlot") },
     [locale, t],

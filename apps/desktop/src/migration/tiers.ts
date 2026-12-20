@@ -1,6 +1,8 @@
 import {
   ENTITY_REGISTRY,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   SYNC_CLASS_A_ENTITY_TYPES,
+  WORKFLOW_SCOPE_TYPES,
   type EntityDependencyTier,
 } from "@inkade/core";
 import type { DocumentPayloadPlan } from "./attachments.ts";
@@ -130,16 +132,16 @@ export async function pushAllEntityTiers(
   const spaces = await pushSpaceTier(ctx, advance);
 
   // Tier 2: workspace/space-scoped metadata & templates
-  const baseWorkflowStates = ctx.localBundle.workflowStates.filter((w) => w.scopeType !== "project");
-  const projectWorkflowStates = ctx.localBundle.workflowStates.filter((w) => w.scopeType === "project");
+  const baseWorkflowStates = ctx.localBundle.workflowStates.filter((w) => w.scopeType !== WORKFLOW_SCOPE_TYPES.byKey.Project);
+  const projectWorkflowStates = ctx.localBundle.workflowStates.filter((w) => w.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project);
   const baseSchemas = ctx.localBundle.entityPropertySchemas.filter(
-    (s) => s.scopeType === "workspace" || s.scopeType === "space",
+    (s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace || s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space,
   );
   const templateSchemas = ctx.localBundle.entityPropertySchemas.filter(
-    (s) => s.scopeType === "template",
+    (s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template,
   );
   const projectSchemas = ctx.localBundle.entityPropertySchemas.filter(
-    (s) => s.scopeType === "project",
+    (s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project,
   );
 
   const baseWsCount = await pushWorkflowStatesSubset(ctx, "workflow_state", baseWorkflowStates, advance);

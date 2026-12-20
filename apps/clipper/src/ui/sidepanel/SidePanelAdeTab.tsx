@@ -1,6 +1,6 @@
 import type { EditorWorkspaceDocSummary } from "@inkade/editor/core";
 import { LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
-import { asDocumentId, type DocumentId } from "@inkade/core";
+import { asDocumentId, CORE_ENTITY_TYPES, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   AdePlatformBadge,
@@ -252,7 +252,7 @@ export function SidePanelAdeTab({
                     </p>
                   ) : null}
                 </div>
-                {binding.target.entityType === "document" ? (
+                {binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? (
                   <Button
                     className="h-auto shrink-0 px-1 py-0 text-xs"
                     onClick={() => onOpenDoc(asDocumentId(binding.target.entityId))}

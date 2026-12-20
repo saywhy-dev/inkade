@@ -1,7 +1,9 @@
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
   extractCaptureSourceMeta,
   getDocumentInboxSnoozedUntil,
+  INBOX_FEED_KINDS,
   isDocumentInboxUnread,
   isInboxArchivedDocument,
   isInboxSnoozeActive,
@@ -271,9 +273,9 @@ export function extractDocsAndCommentRepliesFromFeed(
   const docsById = new Map<DocumentId, DocumentSummary>();
   const commentReplies: InboxCommentReplyEntry[] = [];
   for (const item of feedItems) {
-    if ((item.kind === "triage" || item.kind === "agent_update") && !docsById.has(item.document.id)) {
+    if ((item.kind === INBOX_FEED_KINDS.byKey.Triage || item.kind === INBOX_FEED_KINDS.byKey.AgentUpdate) && !docsById.has(item.document.id)) {
       docsById.set(item.document.id, item.document);
-    } else if (item.kind === "comment_reply") {
+    } else if (item.kind === INBOX_FEED_KINDS.byKey.CommentReply) {
       commentReplies.push(item);
     }
   }
@@ -301,7 +303,7 @@ export function filterCommentReplyEntries(
     if (options.spaceIds?.length && !options.spaceIds.includes(item.spaceId)) return false;
     if (options.excludeSpaceIds?.includes(item.spaceId)) return false;
     const targetDoc =
-      item.targetType === "document" ? options.docsById?.get(item.targetId as DocumentId) : undefined;
+      item.targetType === CORE_ENTITY_TYPES.byKey.Document ? options.docsById?.get(item.targetId as DocumentId) : undefined;
     const targetDocKind = targetDoc?.kind;
     if (options.docKinds?.length && (!targetDocKind || !options.docKinds.includes(targetDocKind))) {
       return false;

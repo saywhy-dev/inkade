@@ -1,8 +1,13 @@
 import {
+  ADE_THREAD_STATUSES,
+  BRIEFING_RUN_STATUSES,
   computeTomorrowMorningIso,
+  CORE_ENTITY_TYPES,
   detectBindingConflicts,
+  DOCUMENT_KINDS,
   extractSourceDomain,
   getDocumentInboxSnoozedUntil,
+  INBOX_FEED_KINDS,
   isDocumentInboxUnread,
   isInboxEligibleDocument,
   isInboxSnoozeActive,
@@ -164,7 +169,7 @@ export function buildMobileInboxItems(
 function toInboxProjectionItem(doc: DocumentSummary): MobileInboxItem {
   return {
     doc,
-    isClip: doc.kind === "clip",
+    isClip: doc.kind === DOCUMENT_KINDS.byKey.Clip,
     isUnread: isDocumentInboxUnread(doc),
     sourceHost: extractSourceDomain(doc.sourceUrl),
   };
@@ -175,11 +180,11 @@ function hasDocumentValue(value: string | null | undefined): value is string {
 }
 
 function getBindingDocumentId(binding: AdeThreadBinding): string | null {
-  return binding.target.entityType === "document" ? binding.target.entityId : null;
+  return binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? binding.target.entityId : null;
 }
 
 function getConflictDocumentId(conflict: ThreadConflictItem): string | null {
-  return conflict.target.entityType === "document" ? conflict.target.entityId : null;
+  return conflict.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? conflict.target.entityId : null;
 }
 
 function collectLatestAuditBatches(
@@ -188,7 +193,7 @@ function collectLatestAuditBatches(
   const byDoc = new Map<string, InboxBatchMetadata>();
   for (const batch of auditBatches) {
     for (const target of batch.targets) {
-      if (target.entityType !== "document") continue;
+      if (target.entityType !== CORE_ENTITY_TYPES.byKey.Document) continue;
       const existing = byDoc.get(target.entityId);
       if (!existing || batch.createdAt > existing.createdAt) {
         byDoc.set(target.entityId, {
@@ -220,7 +225,7 @@ function collectSucceededBriefingBatches(
 ): ReadonlyMap<string, InboxBatchMetadata> {
   const map = new Map<string, InboxBatchMetadata>();
   for (const run of runs) {
-    if (run.status !== "succeeded" || !run.documentId || !run.batchId) continue;
+    if (run.status !== BRIEFING_RUN_STATUSES.byKey.Succeeded || !run.documentId || !run.batchId) continue;
     const createdAt = run.finishedAt ?? run.startedAt;
     const existing = map.get(run.documentId);
     if (!existing || createdAt > existing.createdAt) {
@@ -241,7 +246,7 @@ function collectApprovalEntry(
 ): MobileInboxApprovalEntry | null {
   const approval = binding.pendingApproval;
   if (!approval) return null;
-  if (binding.status === "archived" || binding.status === "failed") return null;
+  if (binding.status === ADE_THREAD_STATUSES.byKey.Archived || binding.status === ADE_THREAD_STATUSES.byKey.Failed) return null;
   const undecided = approval.decision == null;
   const recentlyDecided = Boolean(approval.decision && recentApprovalIds?.has(binding.id));
   if (!undecided && !recentlyDecided) return null;
@@ -262,7 +267,7 @@ function collectFailedBindingEntry(
   docsById: ReadonlyMap<string, DocumentSummary>,
   nowIso: string,
 ): MobileInboxFailedBindingEntry | null {
-  if (binding.status !== "failed") return null;
+  if (binding.status !== ADE_THREAD_STATUSES.byKey.Failed) return null;
   const targetDocId = getBindingDocumentId(binding);
   const targetDoc = targetDocId ? docsById.get(targetDocId) : undefined;
   const targetTitle = targetDoc?.title || binding.targetTitle;
@@ -332,7 +337,7 @@ function collectSyncConflictEntry(
 function collectBriefingFailureEntry(
   run: AgentBriefingRunRecord,
 ): MobileInboxBriefingFailureEntry | null {
-  if (run.status !== "failed" || run.dismissedAt !== null) return null;
+  if (run.status !== BRIEFING_RUN_STATUSES.byKey.Failed || run.dismissedAt !== null) return null;
   return {
     id: `brf:${run.id}`,
     kind: "briefing_failed",
@@ -409,7 +414,7 @@ function collectDocumentEntries(input: {
   const emittedClipIds = new Set<string>();
   for (const item of activeProjected) {
     if (digestDocIds.has(item.doc.id)) continue;
-    if (item.doc.spaceId !== input.inboxSpaceId && item.doc.kind !== "clip") continue;
+    if (item.doc.spaceId !== input.inboxSpaceId && item.doc.kind !== DOCUMENT_KINDS.byKey.Clip) continue;
     emittedClipIds.add(item.doc.id);
     clips.push({
       id: `clip:${item.doc.id}`,
@@ -431,7 +436,7 @@ function collectDocumentEntries(input: {
     const snoozeEndMs = Date.parse(rawSnooze);
     if (!Number.isFinite(snoozeEndMs)) continue;
     if (!isInboxEligibleDocument(doc, input.inboxSpaceId, snoozeEndMs + 1)) continue;
-    if (doc.spaceId !== input.inboxSpaceId && doc.kind !== "clip") continue;
+    if (doc.spaceId !== input.inboxSpaceId && doc.kind !== DOCUMENT_KINDS.byKey.Clip) continue;
     snoozed.push({
       id: `clip:${doc.id}`,
       kind: "clip",
@@ -569,13 +574,13 @@ export function countMobileInboxPending(
   count += options.syncConflicts?.length ?? 0;
 
   for (const binding of bindings) {
-    if (!claimedBindingIds.has(binding.id) && binding.status === "failed") {
+    if (!claimedBindingIds.has(binding.id) && binding.status === ADE_THREAD_STATUSES.byKey.Failed) {
       count += 1;
     }
   }
 
   for (const run of options.briefingRuns ?? []) {
-    if (run.status === "failed" && run.dismissedAt === null) {
+    if (run.status === BRIEFING_RUN_STATUSES.byKey.Failed && run.dismissedAt === null) {
       count += 1;
     }
   }
@@ -630,11 +635,11 @@ export function extractMobileInboxFeed(
   const docsById = new Map<string, DocumentSummary>();
   const commentReplies: InboxFeedCommentReplyItem[] = [];
   for (const item of items) {
-    if (item.kind === "comment_reply") {
+    if (item.kind === INBOX_FEED_KINDS.byKey.CommentReply) {
       commentReplies.push(item);
       continue;
     }
-    if ((item.kind === "triage" || item.kind === "agent_update") && !docsById.has(item.document.id)) {
+    if ((item.kind === INBOX_FEED_KINDS.byKey.Triage || item.kind === INBOX_FEED_KINDS.byKey.AgentUpdate) && !docsById.has(item.document.id)) {
       docsById.set(item.document.id, item.document);
     }
   }
@@ -738,7 +743,7 @@ export function computeInboxBadgeCount(
 export function countWaitingThreads(bindings: readonly AdeThreadBinding[]): number {
   let count = 0;
   for (const binding of bindings) {
-    if (binding.status === "waiting_input" || hasPendingActionableApproval(binding)) {
+    if (binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput || hasPendingActionableApproval(binding)) {
       count += 1;
     }
   }
@@ -753,11 +758,11 @@ export function countThreadAttention(bindings: readonly AdeThreadBinding[]): Thr
   let waiting = 0;
   let failed = 0;
   for (const binding of bindings) {
-    if (binding.status === "failed") {
+    if (binding.status === ADE_THREAD_STATUSES.byKey.Failed) {
       failed += 1;
       continue;
     }
-    if (binding.status === "waiting_input" || hasPendingActionableApproval(binding)) {
+    if (binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput || hasPendingActionableApproval(binding)) {
       waiting += 1;
     }
   }

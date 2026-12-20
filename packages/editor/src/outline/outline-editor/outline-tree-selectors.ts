@@ -1,5 +1,6 @@
 import {
   asOutlineNodeId,
+  CORE_ENTITY_TYPES,
   getOutlineBreadcrumbs,
   type AdeThreadBinding,
   type OutlineNode,
@@ -114,7 +115,7 @@ export function useOutlineWorkspaceIndexes(params: {
   const bindingsByNode = useMemo(() => {
     const map = new Map<OutlineNodeId, AdeThreadBinding[]>();
     for (const b of bindings) {
-      if (b.target.entityType !== "outline_node") continue;
+      if (b.target.entityType !== CORE_ENTITY_TYPES.byKey.OutlineNode) continue;
       const nodeId = asOutlineNodeId(b.target.entityId);
       const list = map.get(nodeId);
       if (list) list.push(b);

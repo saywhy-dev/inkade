@@ -2,6 +2,7 @@ import {
   createSavedViewInputSchema,
   InkadeError,
   normalizeTagKey,
+  SAVED_VIEW_TARGETS,
   updateSavedViewInputSchema,
   type CreateSavedViewInput,
   type OpenEntityType,
@@ -88,8 +89,8 @@ function resolveViewTargetEntityType(
 ): OpenEntityType {
   if (explicitEntityType) return explicitEntityType;
   if (filter.targetEntityType) return filter.targetEntityType;
-  if (filter.target === "tasks" || filter.taskFilter) return "task";
-  if (filter.target === "projects") return "project";
+  if (filter.target === SAVED_VIEW_TARGETS.byKey.Tasks || filter.taskFilter) return "task";
+  if (filter.target === SAVED_VIEW_TARGETS.byKey.Projects) return "project";
   return "document";
 }
 

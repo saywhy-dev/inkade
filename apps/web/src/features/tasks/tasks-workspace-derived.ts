@@ -1,4 +1,4 @@
-import { classifyTaskBucket, type TaskRecord } from "@inkade/core";
+import { classifyTaskBucket, TASK_BUCKETS, type TaskRecord } from "@inkade/core";
 import { useMemo } from "react";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type { useTaskFilterRules } from "./tasks-filter-rules-state.ts";
@@ -29,7 +29,7 @@ export function shouldResetGroupForCreatedTask(
   );
   return (
     (groupFilter === "today" && scheduledDate !== todayStr) ||
-    (groupFilter === "overdue" && bucket !== "overdue") ||
+    (groupFilter === "overdue" && bucket !== TASK_BUCKETS.byKey.Overdue) ||
     (groupFilter === "anytime" && scheduledDate !== null)
   );
 }

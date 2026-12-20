@@ -7,6 +7,7 @@ import type {
   SqliteFtsSearchIndex,
   SqliteReplicaStore,
 } from "@inkade/sync-engine/sqlite-adapter";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 
 export interface MobileOfflineSearchStores {
   readonly replicaStore: SqliteReplicaStore;
@@ -35,7 +36,7 @@ function appendObjectUpsertDeadLetterLines(
   errHeader: string,
   lines: string[],
 ): void {
-  if (op.entityType === "document") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     lines.push(`# ${op.payload.title || op.entityId}`, "");
     lines.push(`- Document ID: ${op.entityId}`);
     lines.push(`- Kind: ${op.payload.kind}`);
@@ -54,7 +55,7 @@ function appendObjectUpsertDeadLetterLines(
     }
     return;
   }
-  if (op.entityType === "task") {
+  if (op.entityType === CORE_ENTITY_TYPES.byKey.Task) {
     lines.push(`# ${op.payload.title || op.entityId}`, "");
     lines.push(`- Task ID: ${op.entityId}`);
     lines.push(`- Space: ${op.payload.spaceId}`);
@@ -77,7 +78,7 @@ function appendRelationDeadLetterLines(
   errHeader: string,
   lines: string[],
 ): void {
-  if (op.relation === "entity_comment" && op.action === "create") {
+  if (op.relation === CORE_ENTITY_TYPES.byKey.EntityComment && op.action === "create") {
     lines.push(`# Comment (${op.entityId})`, "");
     lines.push(`- Target: ${op.targetType}:${op.targetId}`);
     lines.push(`- Failed: ${record.failedAt}`, `- Error: ${errHeader}`, "");
@@ -105,11 +106,11 @@ export function formatSyncDeadLetterAsMarkdown(record: DeadLetterRecord): string
   const lines: string[] = [];
 
   switch (op.op) {
-    case "object.upsert": {
+    case SYNC_OP_NAMES.byKey.ObjectUpsert: {
       appendObjectUpsertDeadLetterLines(op, record, errHeader, lines);
       break;
     }
-    case "prose.patch": {
+    case SYNC_OP_NAMES.byKey.ProsePatch: {
       lines.push(`# Update ${op.documentId}`, "");
       lines.push(`- Document ID: ${op.documentId}`);
       lines.push(`- Base Version: v${op.baseVersion}`);
@@ -121,14 +122,14 @@ export function formatSyncDeadLetterAsMarkdown(record: DeadLetterRecord): string
       }
       break;
     }
-    case "daily.append": {
+    case SYNC_OP_NAMES.byKey.DailyAppend: {
       lines.push(`# Daily ${op.date}`, "");
       lines.push(`- Node ID: ${op.nodeId}`);
       lines.push(`- Failed: ${record.failedAt}`, `- Error: ${errHeader}`, "");
       lines.push(op.input.contentMarkdown);
       break;
     }
-    case "outline.batch": {
+    case SYNC_OP_NAMES.byKey.OutlineBatch: {
       lines.push(`# Outline Batch (${op.entityId})`, "");
       lines.push(`- Document ID: ${op.entityId}`);
       lines.push(`- Failed: ${record.failedAt}`, `- Error: ${errHeader}`, "");
@@ -141,18 +142,18 @@ export function formatSyncDeadLetterAsMarkdown(record: DeadLetterRecord): string
       }
       break;
     }
-    case "object.patch": {
+    case SYNC_OP_NAMES.byKey.ObjectPatch: {
       lines.push(`# Patch ${op.entityType} (${op.entityId})`, "");
       lines.push(`- Entity ID: ${op.entityId}`);
       lines.push(`- Failed: ${record.failedAt}`, `- Error: ${errHeader}`, "");
       lines.push("```json", JSON.stringify(op.patch, null, 2), "```");
       break;
     }
-    case "relation.mutate": {
+    case SYNC_OP_NAMES.byKey.RelationMutate: {
       appendRelationDeadLetterLines(op, record, errHeader, lines);
       break;
     }
-    case "object.lifecycle": {
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle: {
       lines.push(`# Sync Mutation (${op.transition}:${op.entityType})`, "");
       lines.push(`- Mutation ID: ${record.mutationId}`);
       lines.push(`- Partition: ${record.partitionKey}`);

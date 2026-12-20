@@ -1,5 +1,6 @@
 import {
   truncateText,
+  WORKSPACE_GRAPH_EDGE_KINDS,
   type DocumentKind,
   type OpenEntityType,
   type SpaceId,
@@ -39,8 +40,8 @@ export function resolveEdgeColorByKind(
   kind: WorkspaceGraphEdgeKind,
   palette: GraphThemePalette,
 ): string {
-  if (kind === "mirror") return palette.mirrorEdge;
-  if (kind === "semantic") return palette.semanticEdge;
+  if (kind === WORKSPACE_GRAPH_EDGE_KINDS.byKey.Mirror) return palette.mirrorEdge;
+  if (kind === WORKSPACE_GRAPH_EDGE_KINDS.byKey.Semantic) return palette.semanticEdge;
   return palette.explicitEdge;
 }
 
@@ -180,8 +181,8 @@ export function buildGraphologyInstance(
       baseColor,
       edgeKind: edge.kind,
       weight: edge.weight,
-      dashSize: edge.kind === "semantic" ? 7 : 10,
-      gapSize: edge.kind === "semantic" ? 6 : 0,
+      dashSize: edge.kind === WORKSPACE_GRAPH_EDGE_KINDS.byKey.Semantic ? 7 : 10,
+      gapSize: edge.kind === WORKSPACE_GRAPH_EDGE_KINDS.byKey.Semantic ? 6 : 0,
     });
   }
 

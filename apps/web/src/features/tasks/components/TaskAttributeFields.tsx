@@ -1,4 +1,5 @@
 import {
+  defineLiteralSet,
   isValidTaskRecurrenceRule,
   TASK_PRIORITIES,
   TASK_RECURRENCE_RULES,
@@ -29,6 +30,8 @@ const PRIORITY_SEMANTIC_KEYS: Readonly<
   p4: "tasks.priorityLow",
 };
 
+const PRIORITY_LAYOUT_MODES = /*#__PURE__*/ defineLiteralSet(["grid", "list"]);
+
 export function TaskPriorityButtonsList({
   value,
   layout = "grid",
@@ -42,19 +45,19 @@ export function TaskPriorityButtonsList({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <div className={layout === "grid" ? "grid grid-cols-5 gap-1" : "flex flex-col gap-0.5"}>
+    <div className={layout === PRIORITY_LAYOUT_MODES.byKey.Grid ? "grid grid-cols-5 gap-1" : "flex flex-col gap-0.5"}>
       {TASK_PRIORITIES.values.map((priority) => {
         const active = value === priority;
         const style = TASK_PRIORITY_STYLES[priority];
         const fullLabel = t(getTaskPriorityLabelKey(priority, false));
         const shortLabel =
-          priority === "none" ? t("tasks.priorityShortNone") : t(getTaskPriorityLabelKey(priority, true));
-        const semanticLabel = priority === "none" ? null : t(PRIORITY_SEMANTIC_KEYS[priority]);
+          priority === TASK_PRIORITIES.byKey.None ? t("tasks.priorityShortNone") : t(getTaskPriorityLabelKey(priority, true));
+        const semanticLabel = priority === TASK_PRIORITIES.byKey.None ? null : t(PRIORITY_SEMANTIC_KEYS[priority]);
         return (
           <Button
             aria-label={fullLabel}
             className={
-              layout === "grid"
+              layout === PRIORITY_LAYOUT_MODES.byKey.Grid
                 ? "h-auto flex-col gap-0.5 px-1 py-1 text-[11px]"
                 : "justify-start gap-2 text-xs"
             }
@@ -66,7 +69,7 @@ export function TaskPriorityButtonsList({
             type="button"
             variant={active ? "secondary" : "ghost"}
           >
-            {layout === "grid" ? (
+            {layout === PRIORITY_LAYOUT_MODES.byKey.Grid ? (
               <>
                 <span className="inline-flex items-center gap-1">
                   <StatusDot className={style.dotClass} size="sm" />

@@ -9,6 +9,7 @@ import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { MarginaliaHighlightCard } from "./MarginaliaHighlightCard.tsx";
 import type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
+import { COMMENT_STATUSES } from "@inkade/core";
 
 export interface MarginaliaActiveCollapseController {
   readonly suppressedAutoExpandId: EntityCommentId | null;
@@ -120,7 +121,7 @@ export function useMarginaliaCardRenderer({
     const isActive = props.activeCommentId === comment.id;
     const isAutoExpanded =
       isActive &&
-      comment.status !== "resolved" &&
+      comment.status !== COMMENT_STATUSES.byKey.Resolved &&
       activeCollapse.suppressedAutoExpandId !== comment.id;
     const isExpanded = expandedIds.has(comment.id) || isAutoExpanded;
     const isHovered = effectiveHoveredId === comment.id;
@@ -135,7 +136,7 @@ export function useMarginaliaCardRenderer({
           onSelectComment: props.onSelectComment,
           onToggleExpand: () => {
             if (isExpanded) {
-              if (isActive && comment.status !== "resolved") {
+              if (isActive && comment.status !== COMMENT_STATUSES.byKey.Resolved) {
                 activeCollapse.suppressActiveCollapse(comment.id);
               }
               onToggleExpandedId(comment.id, true);

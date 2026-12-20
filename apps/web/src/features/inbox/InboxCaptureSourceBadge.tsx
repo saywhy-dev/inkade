@@ -1,4 +1,4 @@
-import { type CaptureSource } from "@inkade/core";
+import { CAPTURE_SOURCES, type CaptureSource } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge } from "@inkade/ui";
 import {
@@ -23,24 +23,24 @@ function CaptureSourceGlyph({
   readonly className?: string | undefined;
 }): React.ReactElement {
   switch (source) {
-    case "mobile_share":
+    case CAPTURE_SOURCES.byKey.MobileShare:
       return <ShareIcon className={className} />;
-    case "mobile_voice":
+    case CAPTURE_SOURCES.byKey.MobileVoice:
       return <MicrophoneIcon className={className} />;
-    case "mobile_photo":
+    case CAPTURE_SOURCES.byKey.MobilePhoto:
       return <ImageIcon className={className} />;
-    case "mobile_file":
+    case CAPTURE_SOURCES.byKey.MobileFile:
       return <FileTextIcon className={className} />;
-    case "mobile_quick":
+    case CAPTURE_SOURCES.byKey.MobileQuick:
       return <SmartphoneIcon className={className} />;
-    case "desktop_quick":
+    case CAPTURE_SOURCES.byKey.DesktopQuick:
       return <MonitorIcon className={className} />;
-    case "rss":
+    case CAPTURE_SOURCES.byKey.Rss:
       return <RssIcon className={className} />;
-    case "webhook":
+    case CAPTURE_SOURCES.byKey.Webhook:
       return <WebhookIcon className={className} />;
-    case "web_clipper":
-    case "web_quick":
+    case CAPTURE_SOURCES.byKey.WebClipper:
+    case CAPTURE_SOURCES.byKey.WebQuick:
       return <GlobeIcon className={className} />;
   }
 }
