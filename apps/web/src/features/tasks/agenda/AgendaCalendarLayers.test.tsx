@@ -6,6 +6,7 @@ import {
   type CalendarSubscription,
   type UpdateCalendarSubscriptionInput,
 } from "@inkade/core";
+import { t } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { toastManager } from "@inkade/ui";
 import { act } from "react";
@@ -279,7 +280,7 @@ describe("AgendaCalendarLayers", () => {
       expect(toasts).toContainEqual({
         type: "error",
         title: "Calendar operation failed",
-        description: "The service is temporarily unavailable. Please try again later.",
+        description: String(t("errors.internalError")),
       });
     } finally {
       toastManager.add = origAdd;

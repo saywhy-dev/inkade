@@ -32,8 +32,9 @@ import {
   prepareInlineBlobRefs,
   type PreparedInlineBlobRefs,
 } from "../inline-blob-refs.ts";
-import { syncMirrorClusterOp } from "./mirrors.ts";
+import { resolveCanonicalMirrorSource, syncMirrorClusterOp } from "./mirrors.ts";
 import {
+  assertIsOutlineDocument,
   assertMergedOutlineDocumentLimits,
   assertOutlineDocScope,
   assertOutlineInlineTagsAllowed,
@@ -62,6 +63,8 @@ export async function rolloverUncheckedNodesOp(
 
   assertOutlineDocScope(principal, "read", fromDoc, allSpaces);
   assertOutlineDocScope(principal, "write", toDoc, allSpaces);
+  assertIsOutlineDocument(fromDoc);
+  assertIsOutlineDocument(toDoc);
 
   const sourceNodes = await deps.kernel.proseTree.listOutlineNodes(fromDoc.id);
   const { orderedSources } = collectRolloverOutlineNodes(sourceNodes);
@@ -95,20 +98,34 @@ export async function rolloverUncheckedNodesOp(
   }
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
-  const inserted = await rolloverUncheckedNodesInTx(
-    deps.kernel,
-    principal.workspaceId,
-    fromDoc,
-    toDoc,
-    {
-      actorType: principal.actorType,
-      actorId: principal.actorId,
-      ...(batchCtx?.batchId !== undefined ? { batchId: batchCtx.batchId } : {}),
-      ...(batchCtx?.executionMode !== undefined
-        ? { executionMode: batchCtx.executionMode }
-        : {}),
-    },
-  );
+  const inserted = await deps.kernel.tx.runInTx(async () => {
+    const rolled = await rolloverUncheckedNodesInTx(
+      deps.kernel,
+      principal.workspaceId,
+      fromDoc,
+      toDoc,
+      {
+        actorType: principal.actorType,
+        actorId: principal.actorId,
+        ...(batchCtx?.batchId !== undefined ? { batchId: batchCtx.batchId } : {}),
+        ...(batchCtx?.executionMode !== undefined
+          ? { executionMode: batchCtx.executionMode }
+          : {}),
+      },
+    );
+    if (rolled.length > 0) {
+      await captureOutlineRevisionAuditOp(
+        deps,
+        principal,
+        toDoc,
+        toDoc.version,
+        `Rollover ${rolled.length} unchecked outline node(s) from "${fromDoc.title}" to "${toDoc.title}"`,
+        "outline.rollover",
+        ctx,
+      );
+    }
+    return rolled;
+  });
 
   if (inserted.length === 0) {
     return inserted;
@@ -211,6 +228,7 @@ export async function batchMutateOp(
     for (const action of requiredActions) {
       assertOutlineDocScope(principal, action, doc, allSpaces);
     }
+    assertIsOutlineDocument(doc);
 
     const authoritativeNodes = await deps.kernel.proseTree.listOutlineNodes(documentId);
     assertOutlineBatchBaselines(
@@ -281,7 +299,7 @@ export async function batchMutateOp(
 
     const resolvedOps = await Promise.all(
       effectiveOperations.map(async (op) => {
-        if (op.op !== "create" || !op.mirrorOfNodeId) return op;
+        if ((op.op !== "create" && op.op !== "update") || !op.mirrorOfNodeId) return op;
         const mirrorTarget = op.mirrorOfNodeId;
         if (!mirrorTarget.startsWith("nod_")) return op;
         const sourceMatch = await deps.kernel.proseTree.findOutlineNodeByIdInWorkspace(
@@ -289,12 +307,34 @@ export async function batchMutateOp(
           mirrorTarget as OutlineNodeId,
         );
         if (!sourceMatch || sourceMatch.node.deletedAt !== null) return op;
-        const sourceDoc = await getActiveOutlineDocOrThrow(
-          deps.kernel,
+        const sourceDoc = await deps.kernel.proseTree.getDocumentById(
           principal.workspaceId,
           sourceMatch.documentId,
         );
+        if (!sourceDoc || sourceDoc.trashedAt !== null) {
+          throw new InkadeError("NOT_FOUND", `Outline node "${mirrorTarget}" not found`);
+        }
         assertOutlineDocScope(principal, "read", sourceDoc, allSpaces);
+        assertIsOutlineDocument(sourceDoc);
+        if (op.op === "update" && sourceMatch.node.mirrorOfNodeId) {
+          const canonical = await resolveCanonicalMirrorSource(
+            deps.kernel,
+            principal.workspaceId,
+            mirrorTarget as OutlineNodeId,
+            new Set([op.nodeId]),
+          );
+          if (canonical.documentId !== sourceMatch.documentId) {
+            const canonicalDoc = await deps.kernel.proseTree.getDocumentById(
+              principal.workspaceId,
+              canonical.documentId,
+            );
+            if (!canonicalDoc || canonicalDoc.trashedAt !== null) {
+              throw new InkadeError("NOT_FOUND", `Outline node "${mirrorTarget}" not found`);
+            }
+            assertOutlineDocScope(principal, "read", canonicalDoc, allSpaces);
+            assertIsOutlineDocument(canonicalDoc);
+          }
+        }
         return op;
       }),
     );
@@ -401,6 +441,7 @@ export async function restoreRevisionSnapshotOp(
     getAllWorkspaceSpaces(deps.kernel, principal.workspaceId),
   ]);
   assertOutlineDocScope(principal, "write", doc, allSpaces);
+  assertIsOutlineDocument(doc);
 
   const pendingEvents: PendingOutlineEvent[] = [];
   const targetRevision = await deps.kernel.proseTree.getRevisionById(targetRevisionId);

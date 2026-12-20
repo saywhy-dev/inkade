@@ -2,6 +2,7 @@ import { resolveActionSafetyPolicy, type ActionSafetyPolicyId } from "@inkade/co
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { MOBILE_NATIVE_I18N_KEYS } from "./i18n-keys.ts";
@@ -96,7 +97,7 @@ export function ConfirmActionSheet({
             onPress={() => {
               setInternalError(null);
               void Promise.resolve(onConfirm()).catch((err: unknown) => {
-                const fallback = err instanceof Error ? err.message : t("common.unknownError");
+                const fallback = formatErrorMessage(err, t, "common.unknownError");
                 setInternalError(fallback);
                 useAppStore.getState().showToast({ message: fallback, tone: "error" });
               });

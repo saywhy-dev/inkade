@@ -427,7 +427,12 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
       enUS.mobile.settings.protocolCompatible,
     );
 
-    await syncScreen.waitFor(() => syncScreen.queryByText("Scope denied write to archived space"));
+    await syncScreen.waitFor(() => syncScreen.queryByText(enUS.mobile.offline.errorPermissionDenied));
+    expect(syncScreen.queryByText("Scope denied write to archived space")).toBeNull();
+    await syncScreen.press(syncScreen.getByTestId("mobile-dead-letter-details-toggle-mut_dl_settings_1"));
+    expect(syncScreen.getByTestId("mobile-dead-letter-details-mut_dl_settings_1").textContent).toContain(
+      "Scope denied write to archived space",
+    );
     expect(syncScreen.getByText(enUS.mobile.offline.copyMarkdownBtn)).toBeTruthy();
     expect(syncScreen.getByText(enUS.mobile.offline.holdDiscardBtn)).toBeTruthy();
 

@@ -66,6 +66,12 @@ export async function executeOutlineCreateOp(
   await assertOutlineEmbeddedEntityReadable(deps, principal, subOp.embeddedEntity);
 
   let resolvedParentId: OutlineNodeId | null = null;
+  if (subOp.parentNodeId === subOp.id) {
+    throw new InkadeError(
+      "INVALID_PARENT_CYCLE",
+      `Outline node "${subOp.id}" cannot be its own parent`,
+    );
+  }
   if (subOp.parentNodeId) {
     const parent = nodeMap.get(subOp.parentNodeId);
     if (!parent || parent.deletedAt !== null) {
@@ -151,6 +157,12 @@ export async function executeOutlineMoveOp(
 
   let resolvedParentId: OutlineNodeId | null = null;
   if (subOp.parentNodeId !== null && subOp.parentNodeId !== undefined) {
+    if (subOp.parentNodeId === existing.id) {
+      throw new InkadeError(
+        "INVALID_PARENT_CYCLE",
+        `Outline node "${subOp.nodeId}" cannot be its own parent`,
+      );
+    }
     const targetParent = nodeMap.get(subOp.parentNodeId);
     if (!targetParent || targetParent.deletedAt !== null) {
       warnings.push(

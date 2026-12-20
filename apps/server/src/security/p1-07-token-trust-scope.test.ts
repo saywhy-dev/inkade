@@ -377,13 +377,17 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
         title: "P107GAP Owner Outline",
         contentMarkdown: "",
       });
-      const clipDoc = await owner.documents.create({
-        spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "clip",
-        title: "P107GAP External Clip",
-        sourceUrl: "https://external.example.com/p107-gap",
-        contentMarkdown: "",
-      });
+      const clipDoc = await instance.kernel.proseTree.createDocument(
+        DEFAULT_WORKSPACE_ID,
+        {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          kind: "outline",
+          title: "P107GAP External Clip",
+          sourceUrl: "https://external.example.com/p107-gap",
+          contentMarkdown: "",
+        },
+        { trustTier: "external_clip" },
+      );
       const ownerNode = await owner.outlineNodes.create({
         documentId: ownerDoc.id,
         contentMarkdown: "P107GAP owner node",

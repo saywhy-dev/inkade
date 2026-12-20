@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { SettingsGroup, SettingsSectionHeader, cn, resolveUserFacingError } from "@inkade/ui";
+import { CopyButton, SettingsGroup, SettingsSectionHeader, cn, resolveUserFacingError } from "@inkade/ui";
 import type React from "react";
 import {
   MarkdownMirrorPanel,
@@ -53,9 +53,21 @@ export function SyncAndMirrorSettings(): React.ReactElement {
         {resolvedMirrorError?.technicalDetail ? (
           <details className="border-t border-border/70 px-4 py-2.5 text-[11px] text-muted-foreground sm:px-5">
             <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
-            <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono">
-              {resolvedMirrorError.technicalDetail}
-            </pre>
+            <div className="mt-1 flex flex-col gap-1.5">
+              <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono">
+                {resolvedMirrorError.technicalDetail}
+              </pre>
+              <div className="flex justify-end">
+                <CopyButton
+                  copiedLabel={t("errors.technicalDetailsCopied")}
+                  label={t("errors.copyTechnicalDetails")}
+                  showLabel
+                  size="xs"
+                  value={resolvedMirrorError.technicalDetail}
+                  variant="outline"
+                />
+              </div>
+            </div>
           </details>
         ) : null}
       </SettingsGroup>

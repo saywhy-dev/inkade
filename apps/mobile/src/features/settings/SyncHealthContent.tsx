@@ -43,6 +43,24 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveSyncPhaseLabelKey } from "./settings-helpers.ts";
 import { SettingsTelemetryList, type SettingsTelemetryItem } from "./SettingsTelemetryList.tsx";
 
+function formatMobileProtocolBlockedReason(
+  reason: string | null | undefined,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  switch (reason) {
+    case "legacy_outbox_mutations":
+      return t("sync.protocolReasonLegacyOutbox");
+    case "legacy_pending_blobs":
+      return t("sync.protocolReasonLegacyBlobs");
+    case "legacy_uncommitted_drafts":
+      return t("sync.protocolReasonLegacyDrafts");
+    case "protocol_version_mismatch":
+      return t("sync.protocolReasonVersionMismatch");
+    default:
+      return t("mobile.settings.protocolBlockedUnknownReason");
+  }
+}
+
 /**
  * Stack sub-screen content for Sync Health telemetry, dead letters,
  * conflict escalation row, protocol mismatch recovery, and local cache purge.
@@ -226,7 +244,7 @@ export function SyncHealthContent(): React.ReactElement {
           {
             testID: "mobile-protocol-mismatch-row",
             label: t("sync.statusError"),
-            value: mismatch.blockedReason ?? "protocol_version_mismatch",
+            value: formatMobileProtocolBlockedReason(mismatch.blockedReason, t),
             valueColor: theme.colors.destructive,
           },
         ]
@@ -237,7 +255,10 @@ export function SyncHealthContent(): React.ReactElement {
             testID: "mobile-inactive-namespace-diagnostics-row",
             label: t("sync.protocolMismatchTitle"),
             value: `${inactiveNamespaceDiagnostics[0]?.namespace ?? ""} · ${
-              inactiveNamespaceDiagnostics[0]?.blockedReasons[0] ?? "protocol_version_mismatch"
+              formatMobileProtocolBlockedReason(
+                inactiveNamespaceDiagnostics[0]?.blockedReasons[0],
+                t,
+              )
             }`,
             valueColor: theme.colors.warning,
           },

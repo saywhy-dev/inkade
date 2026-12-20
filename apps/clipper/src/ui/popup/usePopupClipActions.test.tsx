@@ -115,7 +115,8 @@ describe("@inkade/clipper usePopupClipActions template failure recovery", () => 
     const state = usePopupStore.getState();
     expect(state.submittingClip).toBe(false);
     expect(state.status?.kind).toBe("error");
-    expect(state.status?.text).toContain("{% if author %}");
+    expect(state.status?.text).not.toContain("{% if author %}");
+    expect(state.status?.text).toContain("剪藏失败：未知错误");
 
     // The submit lock is released, so the retry runs instead of being short-circuited by the
     // `state.submittingClip` guard left set by the failed render.
@@ -733,9 +734,71 @@ describe("@inkade/clipper highlight direct fallback & inkadeNotifier migration",
         await Promise.resolve();
       });
       expect(errorSpy).toHaveBeenCalled();
+      expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).not.toContain("NETWORK_ERROR");
+      expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).not.toContain("sync pull offline");
+
+      errorSpy.mockClear();
+      await act(async () => {
+        await controller.handleTestConnection();
+        await Promise.resolve();
+      });
+      expect(errorSpy).toHaveBeenCalled();
+      expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).not.toContain("UNKNOWN");
+      expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).not.toContain("TIMEOUT");
     } finally {
       successSpy.mockRestore();
       errorSpy.mockRestore();
     }
+  });
+
+  test("usePopupClipActions localizes classified TIMEOUT write error instead of leaking raw code", async () => {
+    const env = setupHighlightDom();
+    restoreDom = env.restore;
+    initInkadeI18n("en-US");
+    const validTemplate = clipperTemplateSchema.parse({
+      id: "tpl_plain_timeout",
+      name: "Plain",
+      triggers: [],
+      behavior: "create",
+      titleTemplate: "{{title}}",
+      tagsTemplate: "",
+      contentTemplate: "{{content}}",
+    });
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve({ ok: false, error: "TIMEOUT" }),
+    });
+    useClipperSettingsStore.setState({
+      settings: {
+        ...useClipperSettingsStore.getState().settings,
+        serverUrl: "https://api.inkade.test",
+        token: "tok_popup_timeout",
+      },
+    });
+    usePopupStore.setState({
+      extraction: { status: "ready", article: makeSampleArticle() },
+      templates: [validTemplate],
+      selectedTemplateId: validTemplate.id,
+      submittingClip: false,
+      status: null,
+    });
+    let clip!: (action: "create-new" | "update-body" | "update-meta") => Promise<void>;
+    function TimeoutHarness() {
+      clip = usePopupClipActions({
+        discardDraft: () => {},
+        scheduleAutoCloseIfEnabled: () => {},
+      });
+      return null;
+    }
+    root = createRoot(env.container);
+    act(() => {
+      root?.render(<TimeoutHarness />);
+    });
+    await act(async () => {
+      await clip("create-new");
+    });
+    const text = usePopupStore.getState().status?.text ?? "";
+    expect(text).not.toContain("TIMEOUT");
+    expect(text).not.toContain("UNKNOWN");
+    expect(text).toContain("No confirmation was received");
   });
 });

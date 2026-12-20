@@ -13,7 +13,7 @@ import {
   loadStoredClipperTemplates,
   saveStoredClipperTemplates,
 } from "../../shared/storage/templates.ts";
-import { formatErrorMessage } from "../../shared/webext.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 import type { TemplateDryRunPreview } from "./TemplateDryRunTester.tsx";
 import {
@@ -94,7 +94,7 @@ export function useTemplateManagerState({
       })
       .catch((err) => {
         console.warn("[Inkade Clipper] Failed to load stored templates:", err);
-        setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+        setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
       });
   }, [setNotice, t]);
 
@@ -129,7 +129,7 @@ export function useTemplateManagerState({
       setNotice(statusSuccess(t("clipper.settingsSavedToast")));
       return true;
     } catch (err) {
-      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
       return false;
     }
   };
@@ -152,7 +152,7 @@ export function useTemplateManagerState({
         }
       })
       .catch((err) => {
-        setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+        setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
       });
   };
 
@@ -176,7 +176,7 @@ export function useTemplateManagerState({
       await persistList([...templates, newTpl]);
       setSelectedId(newTpl.id);
     } catch (err) {
-      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
     }
   };
 
@@ -189,7 +189,7 @@ export function useTemplateManagerState({
       setSelectedId(created.id);
       setNotice(statusSuccess(t("clipper.templateBlueprintCreatedToast", { name })));
     } catch (err) {
-      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
     }
   };
 
@@ -200,7 +200,7 @@ export function useTemplateManagerState({
       await persistList(next);
       setSelectedId(next[0]?.id ?? "");
     } catch (err) {
-      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
     }
   };
 
@@ -211,7 +211,7 @@ export function useTemplateManagerState({
       setSelectedId(defaults[0]?.id ?? "");
       setNotice(statusSuccess(t("clipper.templateResetSuccess")));
     } catch (err) {
-      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
     }
   };
 
@@ -253,7 +253,7 @@ export function useTemplateManagerState({
       return {
         matched: null,
         plan: null,
-        error: formatErrorMessage(err, t("common.unknownError")),
+        error: formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t }),
       };
     }
   }, [testerOpen, selected, watchedValues, testArticle, testUrl, templates, t]);

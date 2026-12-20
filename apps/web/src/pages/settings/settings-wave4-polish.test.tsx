@@ -267,7 +267,9 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
     expect(whoamiCalls).toBeGreaterThan(0);
 
     const callsBeforeRetry = whoamiCalls;
-    const retryButton = errorCard?.querySelector<HTMLButtonElement>("button");
+    const retryButton = Array.from(errorCard?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+      (btn) => btn.textContent?.includes("Retry"),
+    );
     expect(retryButton?.textContent).toContain("Retry");
     act(() => {
       retryButton?.click();

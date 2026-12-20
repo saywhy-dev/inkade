@@ -4,8 +4,8 @@ import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import { generateAiSummaryAndTags, isAiInterpreterReady } from "../../core/interpreter.ts";
 import type { TabUiTriggerMessageType } from "../../shared/runtime-protocol.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import {
-  formatErrorMessage,
   requestHostOriginPermission,
   sendMessageEnsuringScript,
   type WebExtTab,
@@ -163,7 +163,7 @@ function useRunAiEnrichAction(deps: PopupActionDeps): () => Promise<void> {
     } catch (error) {
       patch({
         status: statusError(
-          t("clipper.aiEnrichFailed", { error: formatErrorMessage(error, t("common.unknownError")) }),
+          t("clipper.aiEnrichFailed", { error: formatLocalizedClipperError(error, { fallback: t("common.unknownError"), t }) }),
         ),
       });
     } finally {

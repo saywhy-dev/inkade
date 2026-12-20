@@ -12,6 +12,7 @@ import {
 import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel, ProseTreeStore } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
+import { publishDocumentEntityChanged } from "../../realtime/entity-events.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
 import type { AuditService } from "../audit-service.ts";
@@ -77,6 +78,18 @@ export interface OutlineServiceDeps {
   readonly auditService?: AuditService | undefined;
 }
 
+/** Rejects non-outline documents after scope verification so callers never gain an existence oracle. */
+export function assertIsOutlineDocument(
+  doc: Pick<DocumentRecord, "id" | "kind">,
+): void {
+  if (doc.kind !== "outline") {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Document "${doc.id}" is not an outline (kind: ${doc.kind})`,
+    );
+  }
+}
+
 export async function getActiveOutlineDocOrThrow(
   kernel: Pick<OutlineServiceKernel, "proseTree">,
   workspaceId: WorkspaceId,
@@ -101,20 +114,15 @@ export function publishOutlineChanged(
   },
 ): void {
   const entity = options.entity ?? "outline_node";
-  sseHub.publish({
-    type: "entity.changed",
-    workspaceId: principal.workspaceId,
-    spaceId: doc.spaceId,
-    entityType: entity,
-    entityId: options.entityId ?? doc.id,
-    documentId: doc.id,
-    documentKind: doc.kind,
-    tags: doc.tags,
-    actorType: principal.actorType,
-    payload: {
+  const resolvedEntityId = options.entityId ?? doc.id;
+  publishDocumentEntityChanged(
+    sseHub,
+    principal,
+    doc,
+    {
       entity,
       action: options.action,
-      entityId: options.entityId ?? doc.id,
+      entityId: resolvedEntityId,
       relatedDocumentId: doc.id,
       target:
         entity === "outline_node" && options.entityId
@@ -122,7 +130,8 @@ export function publishOutlineChanged(
           : { entityType: "document", entityId: doc.id },
       ...(options.meta ? { meta: options.meta } : {}),
     },
-  });
+    { entityType: entity, entityId: resolvedEntityId },
+  );
 }
 
 export async function assertReadableEmbeddedEntity(

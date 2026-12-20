@@ -168,7 +168,7 @@ describe("@inkade/clipper offline queue single-writer & overflow recovery", () =
     );
     expect(await failed.promise).toEqual({
       ok: false,
-      error: "Offline queue storage quota exceeded",
+      error: "STORAGE_QUOTA_EXCEEDED",
     });
   });
 

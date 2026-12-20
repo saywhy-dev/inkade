@@ -138,6 +138,14 @@ const SDK_PROJECTION_R3_TEST_FILE = "packages/sdk/src/react/replica/projection-p
 const SDK_PROJECTION_R3_TEST_NAME =
   "authoritative rollback delta replaces equal-version document, list, and inbox-feed entries and removes deleted ghost inbox item";
 const SDK_PROJECTION_R3_SCENARIO = "R3";
+const WEB_WORK_PLANNING_2_TEST_FILE =
+  "apps/web/src/pages/settings/web-diagnostics-localization-21.test.tsx";
+const WEB_WORK_PLANNING_2_TEST_NAME =
+  "renders bilingual settings, banners, screen-reader labels, and notifications without leaking raw internal diagnostics";
+const WEB_WORK_PLANNING_2_SCENARIO = "web-work-planning-2";
+const WEB_DIAGNOSTICS_R10_TEST_NAME =
+  "R10 separates unknown write outcome, redacts ViewErrorBoundary and ViewLoadErrorCard details, and blocks blind retry";
+const WEB_DIAGNOSTICS_R10_SCENARIO = "R10";
 const WEB_SELECTION_SURFACE = "http + web-dom (not real browser)";
 
 interface WebDomProbeBinding {
@@ -190,6 +198,20 @@ const WEB_DOM_BINDINGS: readonly WebDomProbeBinding[] = [
     testName: SDK_PROJECTION_R3_TEST_NAME,
     checkKey: "sdkHydrationParity",
     summaryField: "sdkProjectionR3",
+  },
+  {
+    scenario: WEB_WORK_PLANNING_2_SCENARIO,
+    testFile: WEB_WORK_PLANNING_2_TEST_FILE,
+    testName: WEB_WORK_PLANNING_2_TEST_NAME,
+    checkKey: "webBilingualDiagnosticsSeparated",
+    summaryField: "webWorkPlanning2",
+  },
+  {
+    scenario: WEB_DIAGNOSTICS_R10_SCENARIO,
+    testFile: WEB_WORK_PLANNING_2_TEST_FILE,
+    testName: WEB_DIAGNOSTICS_R10_TEST_NAME,
+    checkKey: "userFacingErrorLocalizedNoRawLeak",
+    summaryField: "webDiagnosticsR10",
   },
 ];
 
@@ -327,6 +349,16 @@ export const SERVER_PROBES = new Map([
       "webBulk120AndSingleFailureBadge",
     ],
   }],
+  [WEB_WORK_PLANNING_2_SCENARIO, {
+    fixture: "Server REST/MCP/Sync unknown error redaction and 6-category alignment paired with bilingual Web settings/banners/a11y/notifications DOM probe",
+    required: [
+      "restUnknownErrorRedacted",
+      "mcpErrorAndWakeRedacted",
+      "syncUnknownErrorRedacted",
+      "structuredErrorCategoriesAligned",
+      "webBilingualDiagnosticsSeparated",
+    ],
+  }],
   [WEB_RECOVERY_R1_SCENARIO, {
     fixture: "Oversized dead-letter non-retry guard, exact atomic/transitive discard preview + stale check, redacted JSON export, and blocked list retry/discard recovery paired with Web DOM recovery UI probe",
     required: [
@@ -380,7 +412,7 @@ export const SERVER_PROBES = new Map([
     ],
   }],
   ["R8", {
-    fixture: "Cross-layer error projection, sync protocol mismatch, MCP/multipart boundaries, slug/tag/scopeHash normalization, and query contracts (B1+B2+B4+B5-DB slices; awaits B8 outline/audit parity)",
+    fixture: "Cross-layer error projection, sync protocol mismatch, MCP/multipart boundaries, slug/tag/scopeHash normalization, query contracts, and REST/MCP/Sync outline/audit/trustTier/version-conflict parity (B1+B2+B4+B5-DB+B8)",
     required: [
       "errorProjectionR8",
       "visibleReadOnlyForbidden",
@@ -392,6 +424,11 @@ export const SERVER_PROBES = new Map([
       "queryContractR8",
       "outlineAndQueryContractR8",
       "displayAndAuditParityR8",
+      "outlineKindRejectedAllThreeEntries",
+      "outlineCycleHandledConsistently",
+      "outlineTrustTierSseAndRestoreParity",
+      "metadataVersionConflictUniform",
+      "revisionDiffAndAuditParity",
     ],
   }],
   ["R9", {
@@ -403,13 +440,17 @@ export const SERVER_PROBES = new Map([
     ],
   }],
   ["R10", {
-    fixture: "SDK/SSE/embed/SSRF/AI-stream/realtime/MCP/Clipper deadlines and abort propagation paired with localized user-facing error separation (B6 slice; awaits B8 user-facing/diagnostics separation)",
+    fixture: "SDK/SSE/embed/SSRF/AI-stream/realtime/MCP/Clipper deadlines and abort propagation paired with server redaction and Web localized user-facing error separation (B6+B8)",
     required: [
       "sdkRequestAndBodyDeadline",
       "sseConnectIdleAndAbortBounded",
       "ssrfAndAiStreamBounded",
       "realtimeAndMcpCleanup",
       "clipperNestedFetchBounded",
+      "restUnknownErrorRedacted",
+      "mcpErrorAndWakeRedacted",
+      "syncUnknownErrorRedacted",
+      "structuredErrorCategoriesAligned",
       "userFacingErrorLocalizedNoRawLeak",
       "diagnosticsRedactedAndSeparable",
     ],

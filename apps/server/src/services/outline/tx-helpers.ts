@@ -280,6 +280,7 @@ export async function restoreOutlineRevisionInTx(
           entityType: "document",
           spaceId: currentDoc.spaceId,
           tags: currentDoc.tags,
+          trustTier: currentDoc.trustTier,
         },
         spaces,
       );
@@ -290,7 +291,7 @@ export async function restoreOutlineRevisionInTx(
 
     if (options.expectedVersion !== undefined && currentDoc.version !== options.expectedVersion) {
       throw new InkadeError(
-        "CONFLICT",
+        "VERSION_CONFLICT",
         `Document version mismatch: expected v${options.expectedVersion}, actual v${currentDoc.version}`,
         { expectedVersion: options.expectedVersion, actualVersion: currentDoc.version },
       );

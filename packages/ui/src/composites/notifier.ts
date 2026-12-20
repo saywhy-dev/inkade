@@ -51,6 +51,7 @@ function resolveErrorToastDescription(
   title: string,
   error?: unknown,
   fallbackDescription?: string,
+  isWriteOperation?: boolean,
 ): string | undefined {
   if (error === undefined || error === null) {
     return fallbackDescription;
@@ -59,11 +60,11 @@ function resolveErrorToastDescription(
     const trimmed = error.trim();
     if (trimmed.length === 0) return fallbackDescription;
     if (classifyErrorCode(trimmed) !== "UNKNOWN") {
-      return resolveUserFacingError(trimmed, { title, fallbackDescription }).description;
+      return resolveUserFacingError(trimmed, { title, fallbackDescription, isWriteOperation }).description;
     }
     return fallbackDescription ?? String(t("errors.unknown"));
   }
-  return resolveUserFacingError(error, { title, fallbackDescription }).description;
+  return resolveUserFacingError(error, { title, fallbackDescription, isWriteOperation }).description;
 }
 
 function resolveDescription(
@@ -161,7 +162,7 @@ export function createInkadeNotifier(manager: ToastManagerLike = toastManager): 
               const undoTitle = undoErrorTitle ?? t("common.undoFailed");
               emitErrorToast(
                 undoTitle,
-                resolveErrorToastDescription(undoTitle, err, t("common.pleaseRetry")),
+                resolveErrorToastDescription(undoTitle, err, t("common.pleaseRetry"), true),
               );
             });
           },
@@ -178,19 +179,105 @@ export interface PresentUserFacingErrorOptions {
   readonly title?: string | undefined;
   /** Safe localized fallback description used ONLY when error cannot be mapped to a known error code/category. */
   readonly fallbackDescription?: string | undefined;
+  /** True only for mutating requests where timeout/network/5xx may have committed server-side. */
+  readonly isWriteOperation?: boolean | undefined;
   readonly notifier?: InkadeNotifier | undefined;
   readonly manager?: ToastManagerLike | undefined;
 }
 
+export const UI_ERROR_CATEGORIES = [
+  "retryable",
+  "permanent",
+  "protocol",
+  "auth",
+  "conflict",
+  "not_found",
+] as const;
+
+export type UiErrorCategory = (typeof UI_ERROR_CATEGORIES)[number];
+
+export const ERROR_CATEGORY_KEY_MAP = {
+  retryable: "errors.category.retryable",
+  permanent: "errors.category.permanent",
+  protocol: "errors.category.protocol",
+  auth: "errors.category.auth",
+  conflict: "errors.category.conflict",
+  not_found: "errors.category.not_found",
+} as const satisfies Readonly<Record<UiErrorCategory, string>>;
+
+export interface UiErrorMetadata {
+  readonly category: UiErrorCategory;
+  readonly httpStatus: number;
+  readonly retryable: boolean;
+  readonly permanentSyncRejection: boolean;
+  readonly outcomeMayBeUnknown: boolean;
+}
+
 export interface ResolvedUserFacingError {
   readonly code: string;
+  readonly category: UiErrorCategory | "unknown";
   readonly title: string;
   readonly description: string;
+  readonly userMessage: string;
   readonly technicalDetail?: string | undefined;
+  readonly isUnknownWriteOutcome: boolean;
+  readonly allowBlindRetry: boolean;
 }
 
 // Kept locally because @inkade/ui must not import @inkade/core (ui-pure-of-domain-and-router).
-// Parity with @inkade/core ERROR_METADATA / ERROR_HTTP_STATUS is locked by notifier.test.ts.
+// 1:1 parity with @inkade/core ERROR_METADATA / ERROR_HTTP_STATUS is locked by error-metadata-parity.test.ts.
+export const UI_ERROR_CODE_METADATA = {
+  UNAUTHORIZED: { category: "auth", httpStatus: 401, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  SESSION_EXPIRED: { category: "auth", httpStatus: 401, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  TOKEN_REVOKED: { category: "auth", httpStatus: 401, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  FORBIDDEN: { category: "auth", httpStatus: 403, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  HARD_DELETE_BLOCKED: { category: "auth", httpStatus: 403, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  NOT_FOUND: { category: "not_found", httpStatus: 404, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  SECTION_NOT_FOUND: { category: "not_found", httpStatus: 404, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  VALIDATION_ERROR: { category: "permanent", httpStatus: 400, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  INVALID_PARENT_CYCLE: { category: "permanent", httpStatus: 422, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  CONFLICT: { category: "conflict", httpStatus: 409, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  VERSION_CONFLICT: { category: "conflict", httpStatus: 409, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  RATE_LIMITED: { category: "retryable", httpStatus: 429, retryable: true, permanentSyncRejection: false, outcomeMayBeUnknown: false },
+  PROTOCOL_VERSION_MISMATCH: { category: "protocol", httpStatus: 400, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  INTERNAL_ERROR: { category: "retryable", httpStatus: 500, retryable: true, permanentSyncRejection: false, outcomeMayBeUnknown: true },
+} as const satisfies Readonly<Record<string, UiErrorMetadata>>;
+
+const CLIENT_ERROR_CODE_CATEGORIES: Readonly<Record<string, UiErrorCategory>> = {
+  SCOPE_DENIED: "auth",
+  BLOB_NOT_FOUND: "not_found",
+  PAYLOAD_TOO_LARGE: "permanent",
+  NETWORK_ERROR: "retryable",
+  TIMEOUT: "retryable",
+  SYNC_TIMEOUT: "retryable",
+  GROUP_ABORTED: "retryable",
+  CONFLICT_DUPLICATED_DEPENDENCY: "conflict",
+  CONFLICT_DISCARDED_DEPENDENCY: "conflict",
+  OPFS_LOCKED: "retryable",
+  STORAGE_LOCKED: "retryable",
+  STORAGE_QUOTA_EXCEEDED: "permanent",
+  QUOTA_EXCEEDED: "permanent",
+  WASM_INIT_FAILED: "permanent",
+};
+
+const UNKNOWN_OUTCOME_CLIENT_CODES: ReadonlySet<string> = new Set([
+  "INTERNAL_ERROR",
+  "TIMEOUT",
+  "SYNC_TIMEOUT",
+  "NETWORK_ERROR",
+]);
+
+const RETRYABLE_CLIENT_CODES: ReadonlySet<string> = new Set([
+  "NETWORK_ERROR",
+  "TIMEOUT",
+  "SYNC_TIMEOUT",
+  "OPFS_LOCKED",
+  "STORAGE_LOCKED",
+  "GROUP_ABORTED",
+]);
+
+// Kept locally because @inkade/ui must not import @inkade/core (ui-pure-of-domain-and-router).
+// Parity with @inkade/core ERROR_METADATA / ERROR_HTTP_STATUS is locked by error-metadata-parity.test.ts.
 export const ERROR_CODE_KEY_MAP = {
   UNAUTHORIZED: "errors.unauthorized",
   SESSION_EXPIRED: "errors.sessionExpired",
@@ -241,21 +328,35 @@ const HTTP_STATUS_ERROR_CODE: Readonly<Record<number, string>> = {
 
 const MAX_TECHNICAL_DETAIL_CHARS = 800;
 
+const REDACT_STOP_MARKER = "(?!\\s+(?:Bearer\\s+\\[REDACTED\\]|\\[REDACTED_TOKEN\\]|\\[PATH\\]|\\[STACK_FRAME\\]))";
+
 const SENSITIVE_DETAIL_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]"],
   [/\bink_(?:emb_)?[A-Za-z0-9_-]{6,}\b/g, "[REDACTED_TOKEN]"],
   [/((?:authorization|cookie|set-cookie|x-inkade-sidecar-secret|x-api-key)\s*[:=]\s*)([^\r\n;,"'}\]]+)/gi, "$1[REDACTED]"],
   [/([?&](?:token|access_token|embedTicket|ticket|secret|password|key|cookie)=)([^&#\s"']+)/gi, "$1[REDACTED]"],
   [/("(?:token|accessToken|password|currentPassword|newPassword|secret|cookie|authorization)"\s*:\s*")([^"]*)(")/gi, "$1[REDACTED]$3"],
+  [/\/(?:Users|home|var|tmp|opt)\/[^\s):"'`,;]+/g, "[PATH]"],
+  [/[A-Za-z]:\\[^\s):"'`,;]+/g, "[PATH]"],
+  [/^([ \t]*)at\s+[^\r\n]+:\d+:\d+\)?[ \t]*$/gm, "$1at [STACK_FRAME]"],
+  [new RegExp(`\\bSQLITE_[A-Z0-9_]+\\b(?:${REDACT_STOP_MARKER}[^\\r\\n;])*`, "g"), "[SQL]"],
+  [new RegExp(`\\b(?:SQLite|UNIQUE|FOREIGN KEY|NOT NULL|CHECK)\\s+constraint\\s+failed\\b(?:${REDACT_STOP_MARKER}[^\\r\\n;])*`, "gi"), "[SQL]"],
+  [new RegExp(`\\b(?:SELECT|DELETE)\\b(?:${REDACT_STOP_MARKER}[^\\r\\n;])*\\bFROM\\b(?:${REDACT_STOP_MARKER}[^\\r\\n;])*`, "gi"), "[SQL]"],
+  [new RegExp(`\\bINSERT\\s+INTO\\b(?:${REDACT_STOP_MARKER}[^\\r\\n;])*`, "gi"), "[SQL]"],
+  [new RegExp(`\\bUPDATE\\b(?:${REDACT_STOP_MARKER}[^\\r\\n;])*\\bSET\\b(?:${REDACT_STOP_MARKER}[^\\r\\n;])*`, "gi"), "[SQL]"],
 ];
 
-function redactTechnicalDetail(raw: string): string {
+/**
+ * Redacts credentials, headers, URL/JSON secrets, local absolute paths, stack frames,
+ * and SQL/SQLite diagnostics from technical error strings before truncation.
+ */
+export function redactTechnicalDetail(raw: string, maxChars = MAX_TECHNICAL_DETAIL_CHARS): string {
   let sanitized = raw.trim();
   for (const [pattern, replacement] of SENSITIVE_DETAIL_PATTERNS) {
     sanitized = sanitized.replace(pattern, replacement);
   }
-  return sanitized.length > MAX_TECHNICAL_DETAIL_CHARS
-    ? `${sanitized.slice(0, MAX_TECHNICAL_DETAIL_CHARS)}…`
+  return sanitized.length > maxChars
+    ? `${sanitized.slice(0, maxChars)}…`
     : sanitized;
 }
 
@@ -354,6 +455,61 @@ function classifyErrorCode(error: unknown): string {
   return "UNKNOWN";
 }
 
+function isCoreUiErrorCode(code: string): code is keyof typeof UI_ERROR_CODE_METADATA {
+  return Object.hasOwn(UI_ERROR_CODE_METADATA, code);
+}
+
+function resolveUiErrorCategory(code: string): UiErrorCategory | "unknown" {
+  if (isCoreUiErrorCode(code)) {
+    return UI_ERROR_CODE_METADATA[code].category;
+  }
+  if (Object.hasOwn(CLIENT_ERROR_CODE_CATEGORIES, code)) {
+    return CLIENT_ERROR_CODE_CATEGORIES[code] ?? "unknown";
+  }
+  return "unknown";
+}
+
+function resolveAllowBlindRetry(code: string, unknownOutcome: boolean): boolean {
+  if (unknownOutcome) return false;
+  if (isCoreUiErrorCode(code)) {
+    return UI_ERROR_CODE_METADATA[code].retryable;
+  }
+  return RETRYABLE_CLIENT_CODES.has(code);
+}
+
+/**
+ * Zero-dependency counterpart to `@inkade/sdk`'s `isUnknownWriteOutcome`.
+ * True when a mutating request may have committed server-side before failing
+ * (timeout, abort, status 0/408/502/503/504/5xx, `INTERNAL_ERROR`, or network drop).
+ */
+export function isUnknownWriteOutcomeLike(error: unknown): boolean {
+  if (error && typeof error === "object") {
+    const record = error as { code?: unknown; status?: unknown; name?: unknown };
+    if (
+      record.status === 0 ||
+      record.status === 408 ||
+      record.status === 502 ||
+      record.status === 503 ||
+      record.status === 504 ||
+      (typeof record.status === "number" && record.status >= 500)
+    ) {
+      return true;
+    }
+    if (typeof record.code === "string") {
+      if (isCoreUiErrorCode(record.code)) {
+        return UI_ERROR_CODE_METADATA[record.code].outcomeMayBeUnknown;
+      }
+      if (UNKNOWN_OUTCOME_CLIENT_CODES.has(record.code)) {
+        return true;
+      }
+    }
+    if (record.name === "AbortError" || record.name === "TimeoutError") {
+      return true;
+    }
+  }
+  return UNKNOWN_OUTCOME_CLIENT_CODES.has(classifyErrorCode(error));
+}
+
 /**
  * Resolves any thrown value into localized user-facing copy by structured `code`/`status`/`name`
  * or plain string error pattern, never exposing raw `error.message`, SQL diagnostics, or stack
@@ -361,19 +517,32 @@ function classifyErrorCode(error: unknown): string {
  */
 export function resolveUserFacingError(
   error: unknown,
-  options?: Pick<PresentUserFacingErrorOptions, "title" | "fallbackDescription">,
+  options?: Pick<PresentUserFacingErrorOptions, "title" | "fallbackDescription" | "isWriteOperation">,
 ): ResolvedUserFacingError {
   const code = classifyErrorCode(error);
+  const category = resolveUiErrorCategory(code);
+  const isUnknownWriteOutcome =
+    options?.isWriteOperation === true && isUnknownWriteOutcomeLike(error);
+  const allowBlindRetry = resolveAllowBlindRetry(code, isUnknownWriteOutcome);
   const mappedKey = isKnownErrorCode(code) ? ERROR_CODE_KEY_MAP[code] : undefined;
-  const description = mappedKey
-    ? String(t(mappedKey))
-    : (options?.fallbackDescription ?? String(t("errors.unknown")));
+  let description: string;
+  if (isUnknownWriteOutcome) {
+    description = String(t("errors.unknownWriteOutcome"));
+  } else if (mappedKey) {
+    description = String(t(mappedKey));
+  } else {
+    description = options?.fallbackDescription ?? String(t("errors.unknown"));
+  }
   const technicalDetail = extractTechnicalDetail(error, description);
   return {
     code,
+    category,
     title: options?.title ?? String(t("errors.defaultTitle")),
     description,
+    userMessage: description,
     ...(technicalDetail ? { technicalDetail } : {}),
+    isUnknownWriteOutcome,
+    allowBlindRetry,
   };
 }
 

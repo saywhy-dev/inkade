@@ -37,7 +37,11 @@ import {
   isCaptureTarget,
   parseCaptureIncomingParams,
 } from "../lib/capture-intent.ts";
-import { formatErrorMessage } from "../lib/errors.ts";
+import {
+  formatErrorMessage,
+  redactMobileTechnicalDetail,
+  resolveMobileUserFacingError,
+} from "../lib/errors.ts";
 import { isHttpUrl, isStrictHttpUrl, normalizeServerBaseUrl } from "../lib/url.ts";
 import {
   ALMOST_READY_THRESHOLD,
@@ -869,7 +873,10 @@ describe("apps/mobile thin-shell core logic", () => {
       id: "m_dl",
       title: "Daily · 2026-12-06",
       kind: "daily.append",
-      errorText: "FORBIDDEN · Forbidden",
+      errorText: "Unknown",
+      technicalDetail: "FORBIDDEN · Forbidden",
+      isUnknownWriteOutcome: false,
+      allowBlindRetry: false,
     });
 
     expect(resolveWebFallbackViewState({ code: 502, message: "Bad Gateway" }, true, false, "Offline")).toEqual({
@@ -899,11 +906,26 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(activeSpaces).toHaveLength(1);
     expect(resolveDefaultCaptureSpaceId(undefined, activeSpaces)).toBe(asSpaceId("spc_inbox"));
     expect(deriveCaptureTitle("", "First line\nSecond line", "Fallback")).toBe("First line");
-    expect(formatErrorMessage(new Error("Boom"), () => "Unknown error")).toBe("Boom");
+    expect(formatErrorMessage(new Error("Boom"), () => "Unknown error")).toBe("Unknown error");
     expect(formatErrorMessage({ weird: true }, () => "Unknown error")).toBe("Unknown error");
     expect(formatErrorMessage({ weird: true }, (k) => `tr:${k}`, "trash.restoreFailed")).toBe(
       "tr:trash.restoreFailed",
     );
+    expect(
+      redactMobileTechnicalDetail(
+        "SQLITE_BUSY: UNIQUE constraint failed CANARY_SQLITE_SECRET Bearer tok_canary /Users/secret/db.sqlite\n    at op (/Users/secret/x.ts:1:2)",
+      ),
+    ).not.toContain("CANARY_SQLITE_SECRET");
+    const mobileTimeout = resolveMobileUserFacingError(
+      { code: "INTERNAL_ERROR", message: "SQLITE_BUSY CANARY_SQLITE_SECRET" },
+      (k) => `tr:${k}`,
+      { isWriteOperation: true },
+    );
+    expect(mobileTimeout.category).toBe("retryable");
+    expect(mobileTimeout.isUnknownWriteOutcome).toBe(true);
+    expect(mobileTimeout.allowBlindRetry).toBe(false);
+    expect(mobileTimeout.userMessage).toBe("tr:mobile.offline.errorUnknownWriteOutcome");
+    expect(mobileTimeout.technicalDetail).not.toContain("CANARY_SQLITE_SECRET");
     expect(
       formatErrorMessage(
         new Error("CLEARTEXT communication to 127.0.0.1 not permitted by network security policy"),

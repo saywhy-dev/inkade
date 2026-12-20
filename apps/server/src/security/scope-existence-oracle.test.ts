@@ -404,7 +404,7 @@ describe("scoped token existence oracle · secondary resource families", () => {
       .attachment.id;
 
     const pdfForm = new FormData();
-    pdfForm.append("documentId", hiddenDocId);
+    pdfForm.append("documentId", hiddenOutlineId);
     pdfForm.append(
       "file",
       new File([new Uint8Array(buildMinimalPdfBytes("oracle"))], "oracle.pdf", {

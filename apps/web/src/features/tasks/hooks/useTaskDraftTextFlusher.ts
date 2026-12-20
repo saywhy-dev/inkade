@@ -7,6 +7,7 @@ import {
   type TaskRecord,
   type UpdateTaskInput,
 } from "@inkade/core";
+import { resolveUserFacingError } from "@inkade/ui";
 import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
 import { useCallback, useEffect, useRef } from "react";
 
@@ -296,10 +297,10 @@ export function useTaskDraftTextFlusher(params: {
           if (isCurrentSession) setSaveIndicator("error");
           setActionErrorState({
             taskId: targetTask.id,
-            message:
-              err instanceof Error && err.message.trim().length > 0
-                ? err.message
-                : t("tasks.detailAutoSaveFailedAlert"),
+            message: resolveUserFacingError(err, {
+              fallbackDescription: t("tasks.detailAutoSaveFailedAlert"),
+              isWriteOperation: true,
+            }).description,
           });
         }
         if (isStillLatestForField || !isCurrentSession) {

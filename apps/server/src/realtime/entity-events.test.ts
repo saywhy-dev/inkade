@@ -125,4 +125,24 @@ describe("entity-events", () => {
     expect(event.spaceId).toBeNull();
     expect(event.payload.entity).toBe("workspace");
   });
+
+  test("document events forward trustTier and optional outline_node entityType", () => {
+    const outlineDoc = { ...doc, trustTier: "owner_authored" as const };
+    const event = documentEntityChanged(
+      principal,
+      outlineDoc,
+      {
+        entity: "outline_node",
+        action: "updated",
+        entityId: "nod_42",
+        relatedDocumentId: doc.id,
+        target: { entityType: "outline_node", entityId: "nod_42" },
+      },
+      { entityType: "outline_node", entityId: "nod_42" },
+    );
+    expect(event.entityType).toBe("outline_node");
+    expect(event.entityId).toBe("nod_42");
+    expect(event.documentId).toBe(doc.id);
+    expect(event.trustTier).toBe("owner_authored");
+  });
 });

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   asApiTokenId,
   asAuditBatchId,
+  asDocumentId,
   asUserId,
   createId,
   ID_PREFIXES,
@@ -562,5 +563,67 @@ describe("AuditService + AuditRollbackService + patchSection", () => {
     expect((await kernel.syncAudit.getAuditLogById(DEFAULT_WORKSPACE_ID, hiddenOnlyLog.id))?.reversedByAuditId).toBeNull();
     expect((await kernel.syncAudit.getAuditLogById(DEFAULT_WORKSPACE_ID, mixedVisLog.id))?.reversedByAuditId).toBeNull();
     expect((await kernel.syncAudit.getAuditLogById(DEFAULT_WORKSPACE_ID, mixedHidLog.id))?.reversedByAuditId).toBeNull();
+  });
+
+  test("AuditService captures sink fields and summarizes batches deterministically", async () => {
+    const { kernel, auditService, agent } = await setupAuditFixture();
+    const ownerId = asUserId("usr_local_owner");
+    const owner: Principal = {
+      kind: "user",
+      userId: ownerId,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "owner",
+      scope: resolveScopeForWorkspaceRole("owner"),
+      actorType: "human",
+      actorId: ownerId,
+    };
+
+    const sink: NonNullable<ReturnType<typeof createExecutionContext>["auditSink"]> = {};
+    const sinkCtx = createExecutionContext({ transport: "mcp", auditSink: sink });
+    const sinkBatchId = asAuditBatchId(`bat_sink_${Date.now()}`);
+    await auditService.captureOrRecord(
+      agent,
+      {
+        batchId: sinkBatchId,
+        reversible: true,
+        documentId: asDocumentId("doc_sink_1"),
+        fallbackAction: "document.update",
+        fallbackResource: "document:doc_sink_1",
+        summary: "sink update",
+      },
+      sinkCtx,
+    );
+    expect(sink.batchId).toBe(sinkBatchId);
+    expect(sink.reversible).toBe(true);
+    expect((sink as { entityType?: string }).entityType).toBe("document");
+    expect((sink as { entityId?: string }).entityId).toBe("doc_sink_1");
+
+    const summaryBatchId = asAuditBatchId(`bat_summary_${Date.now()}`);
+    await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "document.update",
+      resource: "document:doc_sum_1",
+      entityType: "document",
+      entityId: "doc_sum_1",
+      batchId: summaryBatchId,
+      decision: "allowed",
+      reversible: false,
+      summary: "summary line",
+    });
+    const nonEntityBatchId = asAuditBatchId(`bat_skip_${Date.now()}`);
+    await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "system.noop",
+      resource: "system",
+      batchId: nonEntityBatchId,
+      decision: "allowed",
+      reversible: false,
+      summary: "should be skipped",
+    });
+    const summaries = await auditService.listBatchSummaries(owner, 20);
+    expect(summaries.some((s) => s.batchId === summaryBatchId && s.summary === "summary line")).toBe(true);
+    expect(summaries.some((s) => s.batchId === nonEntityBatchId)).toBe(false);
   });
 });

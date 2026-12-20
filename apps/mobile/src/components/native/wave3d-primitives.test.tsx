@@ -308,7 +308,8 @@ describe("Wave 3D native primitives", () => {
 
     await screen.press(screen.getByTestId("err-confirm-ok"));
     const inlineErr = await screen.waitFor(() => screen.queryByTestId("confirm-action-error"));
-    expect(inlineErr.textContent).toContain("Server conflict 409");
+    expect(inlineErr.textContent).toContain(enUS.mobile.offline.errorConflict);
+    expect(inlineErr.textContent).not.toContain("Server conflict 409");
     expect(screen.queryByTestId("err-confirm-sheet")).toBeTruthy();
 
     // Retry succeeds -> sheet closes.

@@ -618,5 +618,17 @@ export const zhCNClipper = {
       "封存槽归属主体与当前连接不一致，已拒绝恢复。",
     quarantineRecoverBlockedWorkspaceMismatch:
       "封存槽所属工作区与当前连接不一致，已拒绝恢复。",
+    errorUnknown: "发生未知错误，请稍后重试。",
+    errorUnknownWriteOutcome: "请求未收到确认，剪藏可能已保存。请先核实再重试。",
+    errorTimeout: "请求超时，请检查网络后重试。",
+    errorNetwork: "网络连接异常，请检查服务器地址和网络。",
+    errorUnauthorized: "登录或访问令牌已失效，请重新配置。",
+    errorForbidden: "当前权限不足，无法执行此操作。",
+    errorNotFound: "找不到目标内容或资源。",
+    errorConflict: "目标内容已更新或存在冲突，请刷新后重试。",
+    errorValidation: "输入内容或格式不符合要求，请检查后再试。",
+    errorRateLimited: "请求过于频繁，请稍候再试。",
+    errorInternal: "服务暂时不可用，请稍后重试。",
+    errorProtocolMismatch: "剪藏插件与服务端协议版本不兼容，请升级插件。",
   },
 } as const;

@@ -46,14 +46,22 @@ export {
 } from "./MonoPreviewBlock.tsx";
 export {
   createInkadeNotifier,
+  ERROR_CATEGORY_KEY_MAP,
+  ERROR_CODE_KEY_MAP,
   inkadeNotifier,
+  isUnknownWriteOutcomeLike,
   presentUserFacingError,
+  redactTechnicalDetail,
   resolveUserFacingError,
+  UI_ERROR_CATEGORIES,
+  UI_ERROR_CODE_METADATA,
   type ActionToastOptions,
   type InkadeNotifier,
   type PresentUserFacingErrorOptions,
   type ResolvedUserFacingError,
   type ToastManagerLike,
+  type UiErrorCategory,
+  type UiErrorMetadata,
   type UndoToastActionOptions,
 } from "./notifier.ts";
 export {

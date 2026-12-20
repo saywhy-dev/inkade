@@ -404,6 +404,11 @@ describe("release behavior evidence", () => {
       "queryContractR8",
       "outlineAndQueryContractR8",
       "displayAndAuditParityR8",
+      "outlineKindRejectedAllThreeEntries",
+      "outlineCycleHandledConsistently",
+      "outlineTrustTierSseAndRestoreParity",
+      "metadataVersionConflictUniform",
+      "revisionDiffAndAuditParity",
     ]);
 
     const w2R8Evidence = {
@@ -455,6 +460,10 @@ describe("release behavior evidence", () => {
       "ssrfAndAiStreamBounded",
       "realtimeAndMcpCleanup",
       "clipperNestedFetchBounded",
+      "restUnknownErrorRedacted",
+      "mcpErrorAndWakeRedacted",
+      "syncUnknownErrorRedacted",
+      "structuredErrorCategoriesAligned",
       "userFacingErrorLocalizedNoRawLeak",
       "diagnosticsRedactedAndSeparable",
     ]);

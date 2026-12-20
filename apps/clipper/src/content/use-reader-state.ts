@@ -1,7 +1,7 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
-import { formatErrorMessage } from "../shared/webext.ts";
+import { formatLocalizedClipperError } from "../shared/error-format.ts";
 import { sendBgMessage, type PageTranslate } from "./page-actions.ts";
 import type { PushToast } from "./use-page-toasts.tsx";
 
@@ -94,7 +94,7 @@ export function useReaderState({
         setReaderOpen(false);
         pushToast({
           kind: "error",
-          text: t("clipper.clipFailed", { error: formatErrorMessage(err) }),
+          text: t("clipper.clipFailed", { error: formatLocalizedClipperError(err, { t }) }),
         });
       })
       .finally(() => {

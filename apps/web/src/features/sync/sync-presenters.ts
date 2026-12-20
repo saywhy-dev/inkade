@@ -1,5 +1,6 @@
 import type { SyncMutationOp } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
+import { redactTechnicalDetail } from "@inkade/ui";
 import {
   extractDocumentPatchConflictEntries,
   type DocumentPatchConflictField,
@@ -124,7 +125,7 @@ export function resolveSyncPillPresentation(
       quiet: false,
       tone: "destructive",
       label,
-      ariaLabel: state.blockedReason ? `${label} (${state.blockedReason})` : label,
+      ariaLabel: t("sync.pillBlockedAria"),
     };
   }
   if (state.conflictCount > 0) {
@@ -189,7 +190,7 @@ export function formatConflictReason(reason: string, t: SyncTranslateFn): string
     case "metadata_version_conflict":
       return t("sync.conflictReasonMetadataVersionConflict");
     default:
-      return reason;
+      return t("sync.conflictReasonUnknown");
   }
 }
 
@@ -275,7 +276,7 @@ export function formatDiagnosticsPlainText(
   return sliceLatestDiagnostics(diagnostics)
     .map((entry) => {
       const ts = formatTimestamp(entry.timestamp, { variant: "local-seconds" });
-      return `[${ts}] [${entry.level.toUpperCase()}] [${entry.phase}] ${entry.message}`;
+      return `[${ts}] [${entry.level.toUpperCase()}] [${entry.phase}] ${redactTechnicalDetail(entry.message)}`;
     })
     .join("\n");
 }

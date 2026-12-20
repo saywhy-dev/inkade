@@ -226,7 +226,8 @@ describe("Library Domain 3 Launchpad & navigation", () => {
       await screen.waitFor(() => screen.queryByTestId("trash-hard-delete-confirm-sheet"));
       await screen.press(screen.getByTestId("trash-hard-delete-confirm-btn"));
 
-      await screen.waitFor(() => screen.queryByText("fts index locked"));
+      await screen.waitFor(() => screen.queryByText(enUS.trash.hardDeleteFailed));
+      expect(screen.queryByText("fts index locked")).toBeNull();
       expect(screen.queryByText(enUS.trash.hardDeletedToast)).toBeNull();
     } finally {
       removeSpy.mockRestore();

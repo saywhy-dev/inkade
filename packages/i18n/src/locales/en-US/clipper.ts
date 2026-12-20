@@ -627,5 +627,17 @@ export const enUSClipper = {
       "The slot owner and the current connection are different principals; restore was refused.",
     quarantineRecoverBlockedWorkspaceMismatch:
       "The slot owner and the current connection are in different workspaces; restore was refused.",
+    errorUnknown: "Something went wrong. Please try again.",
+    errorUnknownWriteOutcome: "No confirmation was received; this clip may already be saved. Verify before retrying.",
+    errorTimeout: "The request timed out. Check your connection and try again.",
+    errorNetwork: "Network error. Check the server URL and connection.",
+    errorUnauthorized: "Authentication or token is invalid. Please reconfigure.",
+    errorForbidden: "You do not have permission to perform this action.",
+    errorNotFound: "The target item could not be found.",
+    errorConflict: "The item changed elsewhere or conflicted. Refresh and try again.",
+    errorValidation: "Invalid input or format. Please check and try again.",
+    errorRateLimited: "Too many requests. Please wait a moment and try again.",
+    errorInternal: "The service is temporarily unavailable. Please try again later.",
+    errorProtocolMismatch: "Clipper and server protocol versions are incompatible. Update the extension.",
   },
 } as const;

@@ -224,12 +224,178 @@ function originPatternForUrl(rawUrl: string): string | null {
   }
 }
 
-/** Extracts a concise human-readable error message from an unknown thrown value. */
+const MAX_CLIPPER_DETAIL_CHARS = 800;
+const CLIPPER_STOP_MARKER =
+  "(?!\\s+(?:Bearer\\s+\\[REDACTED\\]|\\[REDACTED_TOKEN\\]|\\[PATH\\]|\\[STACK_FRAME\\]))";
+
+const CLIPPER_REDACTION_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]"],
+  [/\bink_(?:emb_)?[A-Za-z0-9_-]{6,}\b/g, "[REDACTED_TOKEN]"],
+  [/((?:authorization|cookie|set-cookie|x-inkade-sidecar-secret|x-api-key)\s*[:=]\s*)([^\r\n;,"'}\]]+)/gi, "$1[REDACTED]"],
+  [/([?&](?:token|access_token|embedTicket|ticket|secret|password|key|cookie)=)([^&#\s"']+)/gi, "$1[REDACTED]"],
+  [/("(?:token|accessToken|password|currentPassword|newPassword|secret|cookie|authorization)"\s*:\s*")([^"]*)(")/gi, "$1[REDACTED]$3"],
+  [/\/(?:Users|home|var|tmp|opt)\/[^\s):"'`,;]+/g, "[PATH]"],
+  [/[A-Za-z]:\\[^\s):"'`,;]+/g, "[PATH]"],
+  [/^([ \t]*)at\s+[^\r\n]+:\d+:\d+\)?[ \t]*$/gm, "$1at [STACK_FRAME]"],
+  [new RegExp(`\\bSQLITE_[A-Z0-9_]+\\b(?:${CLIPPER_STOP_MARKER}[^\\r\\n;])*`, "g"), "[SQL]"],
+  [new RegExp(`\\b(?:SQLite|UNIQUE|FOREIGN KEY|NOT NULL|CHECK)\\s+constraint\\s+failed\\b(?:${CLIPPER_STOP_MARKER}[^\\r\\n;])*`, "gi"), "[SQL]"],
+  [new RegExp(`\\b(?:SELECT|DELETE)\\b(?:${CLIPPER_STOP_MARKER}[^\\r\\n;])*\\bFROM\\b(?:${CLIPPER_STOP_MARKER}[^\\r\\n;])*`, "gi"), "[SQL]"],
+  [new RegExp(`\\bINSERT\\s+INTO\\b(?:${CLIPPER_STOP_MARKER}[^\\r\\n;])*`, "gi"), "[SQL]"],
+  [new RegExp(`\\bUPDATE\\b(?:${CLIPPER_STOP_MARKER}[^\\r\\n;])*\\bSET\\b(?:${CLIPPER_STOP_MARKER}[^\\r\\n;])*`, "gi"), "[SQL]"],
+];
+
+export type ClipperErrorCode =
+  | "UNKNOWN_WRITE_OUTCOME"
+  | "TIMEOUT"
+  | "NETWORK_ERROR"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "CONFLICT"
+  | "VALIDATION_ERROR"
+  | "RATE_LIMITED"
+  | "INTERNAL_ERROR"
+  | "PROTOCOL_VERSION_MISMATCH"
+  | "STORAGE_QUOTA_EXCEEDED"
+  | "UNKNOWN";
+
+export function redactClipperDetail(raw: string): string {
+  let sanitized = raw.trim();
+  for (const [pattern, replacement] of CLIPPER_REDACTION_PATTERNS) {
+    sanitized = sanitized.replace(pattern, replacement);
+  }
+  return sanitized.length > MAX_CLIPPER_DETAIL_CHARS
+    ? `${sanitized.slice(0, MAX_CLIPPER_DETAIL_CHARS)}…`
+    : sanitized;
+}
+
+function readClipperErrorSignals(err: unknown): {
+  readonly status?: number | undefined;
+  readonly code?: string | undefined;
+  readonly name?: string | undefined;
+  readonly message: string;
+} {
+  if (typeof err === "string") {
+    return { message: err.trim() };
+  }
+  if (!err || typeof err !== "object") {
+    return { message: "" };
+  }
+  const record = err as {
+    readonly status?: unknown;
+    readonly code?: unknown;
+    readonly name?: unknown;
+    readonly message?: unknown;
+  };
+  return {
+    status: typeof record.status === "number" ? record.status : undefined,
+    code: typeof record.code === "string" ? record.code.trim().toUpperCase() : undefined,
+    name: typeof record.name === "string" ? record.name : undefined,
+    message: typeof record.message === "string" ? record.message.trim() : "",
+  };
+}
+
+const CLIPPER_FIELD_CODE_MAP: Readonly<Record<string, ClipperErrorCode>> = {
+  PROTOCOL_VERSION_MISMATCH: "PROTOCOL_VERSION_MISMATCH",
+  UNAUTHORIZED: "UNAUTHORIZED",
+  SESSION_EXPIRED: "UNAUTHORIZED",
+  TOKEN_REVOKED: "UNAUTHORIZED",
+  FORBIDDEN: "FORBIDDEN",
+  SCOPE_DENIED: "FORBIDDEN",
+  HARD_DELETE_BLOCKED: "FORBIDDEN",
+  NOT_FOUND: "NOT_FOUND",
+  SECTION_NOT_FOUND: "NOT_FOUND",
+  BLOB_NOT_FOUND: "NOT_FOUND",
+  CONFLICT: "CONFLICT",
+  VERSION_CONFLICT: "CONFLICT",
+  VALIDATION_ERROR: "VALIDATION_ERROR",
+  INVALID_PARENT_CYCLE: "VALIDATION_ERROR",
+  PAYLOAD_TOO_LARGE: "VALIDATION_ERROR",
+  RATE_LIMITED: "RATE_LIMITED",
+  INTERNAL_ERROR: "INTERNAL_ERROR",
+  STORAGE_QUOTA_EXCEEDED: "STORAGE_QUOTA_EXCEEDED",
+  QUOTA_EXCEEDED: "STORAGE_QUOTA_EXCEEDED",
+};
+
+const CLIPPER_STATUS_CODE_MAP: Readonly<Record<number, ClipperErrorCode>> = {
+  0: "NETWORK_ERROR",
+  400: "VALIDATION_ERROR",
+  401: "UNAUTHORIZED",
+  403: "FORBIDDEN",
+  404: "NOT_FOUND",
+  408: "TIMEOUT",
+  409: "CONFLICT",
+  412: "CONFLICT",
+  413: "VALIDATION_ERROR",
+  422: "VALIDATION_ERROR",
+  429: "RATE_LIMITED",
+  504: "TIMEOUT",
+};
+
+const CLIPPER_MESSAGE_CODE_PATTERNS: ReadonlyArray<readonly [RegExp, ClipperErrorCode]> = [
+  [/protocol_version_mismatch|protocol version mismatch|legacy_outbox_mutations/i, "PROTOCOL_VERSION_MISMATCH"],
+  [/quota\s*exceeded|storage_quota_exceeded|quotaexceeded/i, "STORAGE_QUOTA_EXCEEDED"],
+  [/signal timed out|request timed out|gateway timeout|\b504\b|\b408\b|timed out|timeout|aborted/i, "TIMEOUT"],
+  [/\b401\b|session[_\s]expired|token[_\s]revoked|unauthorized/i, "UNAUTHORIZED"],
+  [/\b403\b|forbidden|scope[_\s]denied|access denied|permission denied/i, "FORBIDDEN"],
+  [/\b404\b|not found/i, "NOT_FOUND"],
+  [/\b409\b|\b412\b|version[_\s]conflict|conflict/i, "CONFLICT"],
+  [/\b400\b|\b422\b|\b413\b|validation[_\s]error|payload[_\s]too[_\s]large/i, "VALIDATION_ERROR"],
+  [/\b429\b|rate[_\s]limit|too many requests/i, "RATE_LIMITED"],
+  [/\b50[023]\b|internal server error|bad gateway|service unavailable/i, "INTERNAL_ERROR"],
+  [/failed to fetch|fetch failed|networkerror|econnrefused|enotfound|enetunreach|load failed|\b(?:network|device)\s+offline\b/i, "NETWORK_ERROR"],
+];
+
+function classifyClipperCodeByStatus(status: number | undefined): ClipperErrorCode | null {
+  if (status === undefined) return null;
+  if (Object.hasOwn(CLIPPER_STATUS_CODE_MAP, status)) {
+    return CLIPPER_STATUS_CODE_MAP[status] ?? null;
+  }
+  return status >= 500 ? "INTERNAL_ERROR" : null;
+}
+
+function classifyClipperCodeByMessage(message: string): ClipperErrorCode {
+  if (!message) return "UNKNOWN";
+  for (const [pattern, mapped] of CLIPPER_MESSAGE_CODE_PATTERNS) {
+    if (pattern.test(message)) return mapped;
+  }
+  return "UNKNOWN";
+}
+
+export function classifyClipperErrorCode(err: unknown): ClipperErrorCode {
+  const { status, code, name, message } = readClipperErrorSignals(err);
+  if (code && Object.hasOwn(CLIPPER_FIELD_CODE_MAP, code)) {
+    return CLIPPER_FIELD_CODE_MAP[code] ?? "UNKNOWN";
+  }
+  if (name === "QuotaExceededError") return "STORAGE_QUOTA_EXCEEDED";
+  if (name === "AbortError" || name === "TimeoutError") return "TIMEOUT";
+  const byStatus = classifyClipperCodeByStatus(status);
+  if (byStatus !== null) return byStatus;
+  return classifyClipperCodeByMessage(message);
+}
+
+export function formatRedactedDiagnostic(err: unknown): string | undefined {
+  const { status, code, name, message } = readClipperErrorSignals(err);
+  const parts: string[] = [];
+  if (status !== undefined) parts.push(`HTTP ${status}`);
+  if (code) parts.push(code);
+  if (message) parts.push(message);
+  else if (name && name !== "Error") parts.push(name);
+  const redacted = redactClipperDetail(parts.join(" · "));
+  return redacted || undefined;
+}
+
+/**
+ * Lean, zero-i18n error formatter shared with `content-loader.js`.
+ * Never leaks raw `Error.message` or hardcoded English prose; returns a closed error code
+ * or the caller-supplied localized fallback when unclassified.
+ */
 export function formatErrorMessage(err: unknown, fallback?: string): string {
-  if (err instanceof Error) return err.message || fallback || "Unknown error";
-  if (typeof err === "string" && err.trim()) return err;
-  if (fallback !== undefined) return fallback;
-  return String(err);
+  const code = classifyClipperErrorCode(err);
+  if (code !== "UNKNOWN") {
+    return code;
+  }
+  return fallback ?? "UNKNOWN";
 }
 
 export async function hasHostOriginPermission(rawUrl: string): Promise<boolean> {

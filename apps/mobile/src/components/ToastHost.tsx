@@ -5,6 +5,7 @@ import React, { useEffect, useRef } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useActiveKeyboardHeight } from "../editor/useActiveKeyboardHeight.ts";
+import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { resolveToastAccentColor } from "../lib/view-models.ts";
 import {
@@ -155,7 +156,7 @@ function ToastCard({
     onDismiss(item.id, reason);
     if (!fn) return;
     void Promise.resolve(fn()).catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : t("common.undoFailed");
+      const msg = formatErrorMessage(err, t, "common.undoFailed");
       useAppStore.getState().showToast({ message: msg, tone: "error" });
     });
   };

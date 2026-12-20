@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, InlineCallout, resolveUserFacingError } from "@inkade/ui";
+import { Button, cn, CopyButton, InlineCallout, redactTechnicalDetail } from "@inkade/ui";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -301,10 +301,8 @@ function resolveFriendlyBlockReason(
       return t("sync.protocolReasonLegacyDrafts");
     case "protocol_version_mismatch":
       return t("sync.protocolMismatchWorkspaceSchemaDesc");
-    default: {
-      const resolved = resolveUserFacingError(blockedReason);
-      return resolved.code === "UNKNOWN" ? null : resolved.description;
-    }
+    default:
+      return t("sync.protocolReasonUnknown");
   }
 }
 
@@ -324,6 +322,7 @@ export function ProtocolMismatchBanner({
   const { t } = useInkadeTranslation();
   if (!blocked) return null;
   const friendlyReason = blockedReason ? resolveFriendlyBlockReason(blockedReason, t) : null;
+  const redactedReason = blockedReason ? redactTechnicalDetail(blockedReason) : null;
 
   return (
     <InlineCallout
@@ -374,10 +373,24 @@ export function ProtocolMismatchBanner({
       <span className="flex flex-col gap-0.5">
         <span>{t("sync.protocolMismatchDesc")}</span>
         {friendlyReason ? <span>{friendlyReason}</span> : null}
-        {blockedReason ? (
+        {redactedReason ? (
           <details className="mt-1 text-[11px] opacity-85">
             <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
-            <span className="mt-0.5 block font-mono">{blockedReason}</span>
+            <div className="mt-1 flex flex-col gap-1.5">
+              <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                {redactedReason}
+              </pre>
+              <div className="flex justify-end">
+                <CopyButton
+                  copiedLabel={t("errors.technicalDetailsCopied")}
+                  label={t("errors.copyTechnicalDetails")}
+                  showLabel
+                  size="xs"
+                  value={redactedReason}
+                  variant="outline"
+                />
+              </div>
+            </div>
           </details>
         ) : null}
       </span>

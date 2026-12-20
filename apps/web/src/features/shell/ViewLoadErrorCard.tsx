@@ -2,6 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   cn,
+  CopyButton,
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -9,6 +10,7 @@ import {
   EmptyMedia,
   type EmptySurface,
   EmptyTitle,
+  redactTechnicalDetail,
   resolveUserFacingError,
 } from "@inkade/ui";
 import { AlertTriangleIcon, SearchIcon } from "@inkade/ui/icons";
@@ -110,7 +112,13 @@ export function ViewLoadErrorCard({
     resolvedDetail && resolvedDetail.code !== "UNKNOWN" && resolvedDetail.description !== description
       ? resolvedDetail.description
       : null;
-  const collapsedDetail = resolvedDetail ? (resolvedDetail.technicalDetail ?? detail) : detail;
+  const isSafeEntityId =
+    typeof detail === "string" &&
+    /^[A-Za-z0-9_:/.-]{1,120}$/.test(detail) &&
+    !/\/(?:Users|home|var|tmp|opt)\//.test(detail);
+  const collapsedDetail = isNotFound
+    ? (detail && isSafeEntityId ? detail : (detail ? redactTechnicalDetail(detail) : undefined))
+    : resolvedDetail?.technicalDetail;
   const retryAction = resolveRetryAction(onRetry, retryLabel ?? t("common.retry"));
   const resolvedPrimary = primaryAction ?? (isNotFound ? undefined : retryAction);
   const resolvedSecondary = secondaryAction ?? (isNotFound ? retryAction : undefined);
@@ -149,6 +157,16 @@ export function ViewLoadErrorCard({
               <summary className="cursor-pointer select-none text-center text-xs text-muted-foreground hover:text-foreground">
                 {t("common.errorTechnicalDetails")}
               </summary>
+              <div className="mt-1.5 flex justify-end">
+                <CopyButton
+                  copiedLabel={t("errors.technicalDetailsCopied")}
+                  label={t("errors.copyTechnicalDetails")}
+                  showLabel
+                  size="xs"
+                  value={collapsedDetail}
+                  variant="outline"
+                />
+              </div>
               {detailAsPre ? (
                 <pre
                   className="mt-1.5 max-h-36 w-full overflow-auto rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-left font-mono text-[11px] whitespace-pre-wrap break-words text-muted-foreground"

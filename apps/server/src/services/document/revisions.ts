@@ -3,6 +3,7 @@ import {
   computeRevisionDiff,
   computeBoundCursorScopeHash,
   InkadeError,
+  renderOutlineNodesToMarkdown,
   type DocumentId,
   type DocumentRecord,
   type DocumentRevision,
@@ -184,16 +185,31 @@ export async function getRevisionDiffOp(
     deps.kernel.proseTree.getRevision(documentId, toVersion),
   ]);
   // Metadata-only updates advance `doc.version` without writing a duplicate content revision;
-  // when diffing from or up to the document's live version, fall back to its canonical contentMarkdown.
+  // when diffing from or up to the document's live version, fall back to its canonical content
+  // (rendering live active nodes for outline documents whose `contentMarkdown` column is empty).
+  let liveMarkdown: string | undefined;
+  const resolveLiveMarkdown = async (): Promise<string> => {
+    if (liveMarkdown !== undefined) return liveMarkdown;
+    if (doc.kind === "outline") {
+      const nodes = await deps.kernel.proseTree.listOutlineNodes(documentId);
+      liveMarkdown = renderOutlineNodesToMarkdown(nodes.filter((node) => node.deletedAt === null));
+      return liveMarkdown;
+    }
+    liveMarkdown = doc.contentMarkdown;
+    return liveMarkdown;
+  };
   const fromMarkdown =
-    fromRev?.contentMarkdown ?? (fromVersion === doc.version ? doc.contentMarkdown : undefined);
+    fromRev?.contentMarkdown ??
+    (fromVersion === doc.version ? await resolveLiveMarkdown() : undefined);
   if (fromMarkdown === undefined) {
     throw new InkadeError(
       "NOT_FOUND",
       `Revision v${fromVersion} not found for document "${documentId}"`,
     );
   }
-  const toMarkdown = toRev?.contentMarkdown ?? (toVersion === doc.version ? doc.contentMarkdown : undefined);
+  const toMarkdown =
+    toRev?.contentMarkdown ??
+    (toVersion === doc.version ? await resolveLiveMarkdown() : undefined);
   if (toMarkdown === undefined) {
     throw new InkadeError(
       "NOT_FOUND",
@@ -246,7 +262,7 @@ export async function restoreRevisionOp(
   }
   if (expectedVersion !== undefined && current.version !== expectedVersion) {
     throw new InkadeError(
-      "CONFLICT",
+      "VERSION_CONFLICT",
       `Document version mismatch: expected v${expectedVersion}, actual v${current.version}`,
       { expectedVersion, actualVersion: current.version },
     );

@@ -8,6 +8,7 @@ import {
   type ClipperTriggerType,
 } from "@inkade/core";
 import { z } from "zod";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import type { ClipperTranslateFn } from "../shared/clipper-ui-helpers.ts";
 
 export interface TemplateEditorFormValues {
@@ -74,7 +75,7 @@ export function createTemplateEditorSchema(t: ClipperTranslateFn) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: t("templateEditor.propertyJsonInvalid", {
-            error: error instanceof Error ? error.message : String(error),
+            error: formatLocalizedClipperError(error, { fallback: t("clipper.errorValidation"), t }),
           }),
         });
       }

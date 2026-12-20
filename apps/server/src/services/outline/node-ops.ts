@@ -25,6 +25,7 @@ import {
 } from "../inline-blob-refs.ts";
 import { resolveCanonicalMirrorSource, syncMirrorClusterOp } from "./mirrors.ts";
 import {
+  assertIsOutlineDocument,
   assertMergedOutlineDocumentLimits,
   assertOutlineDocScope,
   assertOutlineInlineTagsAllowed,
@@ -51,6 +52,7 @@ export async function listNodesOp(
     principal.workspaceId,
   );
   assertOutlineDocScope(principal, "read", doc, allSpaces);
+  assertIsOutlineDocument(doc);
   return deps.kernel.proseTree.listOutlineNodes(documentId);
 }
 
@@ -74,6 +76,7 @@ export async function createNodeOp(
   } catch (err) {
     rethrowAsResourceNotFound(err, `Document "${input.documentId}" not found`);
   }
+  assertIsOutlineDocument(doc);
 
   await assertReadableEmbeddedEntity(deps.kernel, principal, input.embeddedEntity);
 
@@ -90,6 +93,7 @@ export async function createNodeOp(
     );
     if (sourceDoc) {
       assertOutlineDocScope(principal, "read", sourceDoc, allSpaces);
+      assertIsOutlineDocument(sourceDoc);
     }
     effectiveInput = {
       ...input,
@@ -211,6 +215,7 @@ export async function createMirrorNodeOp(
     canonical.documentId,
   );
   assertOutlineDocScope(principal, "read", sourceDoc, allSpaces);
+  assertIsOutlineDocument(sourceDoc);
 
   const targetDoc = await getActiveOutlineDocOrThrow(
     deps.kernel,
@@ -218,6 +223,7 @@ export async function createMirrorNodeOp(
     input.targetDocumentId,
   );
   assertOutlineDocScope(principal, "append", targetDoc, allSpaces);
+  assertIsOutlineDocument(targetDoc);
 
   const created = await createNodeOp(
     deps,

@@ -30,7 +30,7 @@ import {
   loadCachedWorkspaceTags,
 } from "../../shared/storage/tag-cache.ts";
 import type { ClipperSettings } from "../../shared/storage/types.ts";
-import { formatErrorMessage } from "../../shared/webext.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 import {
   CLIPPER_CONNECTION_GATE_UNAVAILABLE,
@@ -119,7 +119,7 @@ export function useOptionsController() {
       error instanceof Error && error.message === CLIPPER_CONNECTION_GATE_UNAVAILABLE
         ? t("clipper.connectionChangeUnavailable")
         : t("clipper.quarantineFailed", {
-            error: formatErrorMessage(error, t("common.unknownError")),
+            error: formatLocalizedClipperError(error, { fallback: t("common.unknownError"), t }),
           }),
     [t],
   );
@@ -128,7 +128,16 @@ export function useOptionsController() {
     try {
       const result = await requestClipperQuarantineList();
       if (!result.ok) {
-        setStatus(statusError(t("clipper.quarantineFailed", { error: result.error })));
+        setStatus(
+          statusError(
+            t("clipper.quarantineFailed", {
+              error: formatLocalizedClipperError(result.error, {
+                fallback: t("common.unknownError"),
+                t,
+              }),
+            }),
+          ),
+        );
         return;
       }
       setQuarantineSlots(result.slots);
@@ -225,7 +234,9 @@ export function useOptionsController() {
       setConnInfo(null);
       setStatus(
         statusError(
-          t("clipper.connectionFailed", { error: formatErrorMessage(error, t("common.unknownError")) }),
+          t("clipper.connectionFailed", {
+            error: formatLocalizedClipperError(error, { fallback: t("common.unknownError"), t }),
+          }),
         ),
       );
     } finally {
@@ -269,7 +280,14 @@ export function useOptionsController() {
         const result = await requestClipperConnectionChange({ ...pending, disposition });
         if (!result.ok) {
           setStatus(
-            statusError(t("clipper.connectionChangeFailed", { error: result.error })),
+            statusError(
+              t("clipper.connectionChangeFailed", {
+                error: formatLocalizedClipperError(result.error, {
+                  fallback: t("common.unknownError"),
+                  t,
+                }),
+              }),
+            ),
           );
           return;
         }
@@ -329,7 +347,10 @@ export function useOptionsController() {
           error instanceof Error && error.message === CLIPPER_CONNECTION_GATE_UNAVAILABLE
             ? t("clipper.connectionChangeUnavailable")
             : t("clipper.connectionChangeFailed", {
-                error: formatErrorMessage(error, t("common.unknownError")),
+                error: formatLocalizedClipperError(error, {
+                  fallback: t("common.unknownError"),
+                  t,
+                }),
               });
         setStatus(statusError(message));
       } finally {
@@ -434,7 +455,16 @@ export function useOptionsController() {
       try {
         const result = await requestClipperQuarantineExport(scopeKey);
         if (!result.ok) {
-          setStatus(statusError(t("clipper.quarantineFailed", { error: result.error })));
+          setStatus(
+            statusError(
+              t("clipper.quarantineFailed", {
+                error: formatLocalizedClipperError(result.error, {
+                  fallback: t("common.unknownError"),
+                  t,
+                }),
+              }),
+            ),
+          );
           return;
         }
         if (!result.backup) {
@@ -458,7 +488,16 @@ export function useOptionsController() {
       try {
         const result = await requestClipperQuarantineDelete(scopeKey);
         if (!result.ok) {
-          setStatus(statusError(t("clipper.quarantineFailed", { error: result.error })));
+          setStatus(
+            statusError(
+              t("clipper.quarantineFailed", {
+                error: formatLocalizedClipperError(result.error, {
+                  fallback: t("common.unknownError"),
+                  t,
+                }),
+              }),
+            ),
+          );
           return;
         }
         setQuarantineSlots(result.slots);
@@ -486,7 +525,12 @@ export function useOptionsController() {
           const message =
             "reason" in result
               ? quarantineRecoveryMessage(result.reason)
-              : t("clipper.quarantineFailed", { error: result.error });
+              : t("clipper.quarantineFailed", {
+                  error: formatLocalizedClipperError(result.error, {
+                    fallback: t("common.unknownError"),
+                    t,
+                  }),
+                });
           setStatus(statusError(message));
           return;
         }

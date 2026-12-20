@@ -1,6 +1,7 @@
 import type { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { submitClipWithFeedback } from "../shared/clip-submission.ts";
-import { formatErrorMessage, getWebExt } from "../shared/webext.ts";
+import { formatLocalizedClipperError } from "../shared/error-format.ts";
+import { getWebExt } from "../shared/webext.ts";
 
 /** Reply shape every background action these page helpers dispatch answers with. */
 export interface PageActionResponse {
@@ -71,7 +72,12 @@ export async function runPageAction<T extends PageActionResponse>({
       else if (res.message) pushToast({ kind: "success", text: res.message, openUrl: res.openUrl });
     },
     onError: (err) => {
-      pushToast({ kind: "error", text: t(errorKey, { error: formatErrorMessage(err) }) });
+      pushToast({
+        kind: "error",
+        text: t(errorKey, {
+          error: formatLocalizedClipperError(err, { isWriteOperation: true, t }),
+        }),
+      });
     },
   });
 }

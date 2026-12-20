@@ -6,7 +6,7 @@ import {
   type PageExtractionBundle,
 } from "@inkade/clipper-core/utils";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
-import { useInkadeLocale } from "@inkade/i18n";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createClipperSdkClient,
@@ -23,8 +23,8 @@ import {
 } from "../../shared/storage/tag-cache.ts";
 import { loadStoredClipperTemplates } from "../../shared/storage/templates.ts";
 import type { ClipperSettings } from "../../shared/storage/types.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import {
-  formatErrorMessage,
   getWebExt,
   hasHostOriginPermission,
   isRestrictedTabUrl,
@@ -38,6 +38,7 @@ import { usePopupDraftPersistence } from "./usePopupDraftPersistence.ts";
 
 export function usePopupBootAndDraft() {
   const { setLocale } = useInkadeLocale();
+  const { t } = useInkadeTranslation();
   const settingsLoaded = useClipperSettingsStore((s) => s.settingsLoaded);
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
@@ -115,11 +116,16 @@ export function usePopupBootAndDraft() {
           .catch((err) => console.warn("[Inkade Clipper] Failed to load workspace tags:", err));
         return client;
       } catch (err) {
-        patch({ connection: { status: "error", error: formatErrorMessage(err) } });
+        patch({
+          connection: {
+            status: "error",
+            error: formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t }),
+          },
+        });
         return null;
       }
     },
-    [patch],
+    [patch, t],
   );
 
   const extractFromTab = useCallback(

@@ -814,7 +814,10 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     expect(syncScreen.getByTestId("settings-sync-telemetry-card").textContent).toContain(
       zhCN.mobile.offline.deadLetterSectionLabel,
     );
-    await syncScreen.waitFor(() => syncScreen.queryByText("Scope denied write to archived space"));
+    await syncScreen.waitFor(() =>
+      syncScreen.queryByText(zhCN.mobile.offline.errorPermissionDenied),
+    );
+    expect(syncScreen.queryByText("Scope denied write to archived space")).toBeNull();
     expect(syncScreen.getByAriaLabel(zhCN.mobile.settings.holdClearCacheBtn)).toBeTruthy();
   });
 

@@ -77,5 +77,16 @@ export const enUSControlUi = {
     storageQuotaExceeded: "Local storage quota is full. Free up disk space and try again.",
     storageInitFailed: "Local storage engine failed to initialize. Refresh the page and try again.",
     unknown: "Something went wrong. Please try again.",
+    unknownWriteOutcome: "No confirmation was received, so the change may or may not have been saved. Refresh to verify current state before trying again.",
+    copyTechnicalDetails: "Copy redacted details",
+    technicalDetailsCopied: "Redacted details copied",
+    category: {
+      retryable: "Retryable",
+      permanent: "Needs correction",
+      protocol: "Protocol mismatch",
+      auth: "Auth / permission",
+      conflict: "Conflict",
+      not_found: "Not found",
+    },
   },
 } as const;

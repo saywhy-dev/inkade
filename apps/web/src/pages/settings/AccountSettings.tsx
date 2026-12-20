@@ -6,6 +6,7 @@ import {
   Button,
   CopyButton,
   DangerZone,
+  resolveUserFacingError,
   SettingRow,
   SettingsDisclosure,
   SettingsGroup,
@@ -169,7 +170,7 @@ function AccountSettingsLoadFailure({
   return (
     <ViewLoadErrorCard
       description={t("settings.accountLoadFailedDesc")}
-      detail={error instanceof Error ? error.message : undefined}
+      detail={resolveUserFacingError(error).technicalDetail}
       onRetry={onRetry}
       testId="account-settings-error"
       title={t("settings.accountLoadFailedTitle")}

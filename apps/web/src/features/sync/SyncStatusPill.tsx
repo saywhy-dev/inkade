@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   cn,
+  CopyButton,
   Popover,
   PopoverPopup,
   PopoverTrigger,
@@ -288,6 +289,8 @@ export function SyncStatusPill({
   const presentation = resolveSyncPillPresentation(state, t);
   const iconOnlyPill = presentation.quiet || presentation.tone === "syncing";
   const [menuOpen, setMenuOpen] = useState(false);
+  const rawErr = state.lastError ?? (state.protocolMismatchBlocked ? state.blockedReason : null);
+  const resolvedError = rawErr ? resolveUserFacingError(rawErr) : null;
 
   // A modal conflict layer owns the page: the sync menu must never stay stacked above it,
   // whichever surface (pill action, document badge, banner) opened the layer.
@@ -370,28 +373,37 @@ export function SyncStatusPill({
             </p>
           ) : null}
 
-          {state.lastError || (state.protocolMismatchBlocked && state.blockedReason) ? (() => {
-            const rawErr = state.lastError ?? state.blockedReason;
-            const resolved = resolveUserFacingError(rawErr);
-            return (
-              <div
-                className="flex flex-col gap-1.5 rounded-md border border-destructive-border bg-destructive-subtle px-2.5 py-2 text-[11px] leading-relaxed text-destructive-text"
-                data-testid="sync-pill-error-summary"
-              >
-                <p className="break-words">{resolved.description}</p>
-                {resolved.technicalDetail ? (
-                  <details className="text-[11px] text-destructive-text/80">
-                    <summary className="cursor-pointer select-none font-medium">
-                      {t("common.errorTechnicalDetails")}
-                    </summary>
-                    <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
-                      {resolved.technicalDetail}
+          {resolvedError ? (
+            <div
+              className="flex flex-col gap-1.5 rounded-md border border-destructive-border bg-destructive-subtle px-2.5 py-2 text-[11px] leading-relaxed text-destructive-text"
+              data-testid="sync-pill-error-summary"
+              data-unknown-write-outcome={resolvedError.isUnknownWriteOutcome ? "true" : "false"}
+            >
+              <p className="break-words">{resolvedError.description}</p>
+              {resolvedError.technicalDetail ? (
+                <details className="text-[11px] text-destructive-text/80">
+                  <summary className="cursor-pointer select-none font-medium">
+                    {t("common.errorTechnicalDetails")}
+                  </summary>
+                  <div className="mt-1 flex flex-col gap-1.5">
+                    <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                      {resolvedError.technicalDetail}
                     </pre>
-                  </details>
-                ) : null}
-              </div>
-            );
-          })() : null}
+                    <div className="flex justify-end">
+                      <CopyButton
+                        copiedLabel={t("errors.technicalDetailsCopied")}
+                        label={t("errors.copyTechnicalDetails")}
+                        showLabel
+                        size="xs"
+                        value={resolvedError.technicalDetail}
+                        variant="outline"
+                      />
+                    </div>
+                  </div>
+                </details>
+              ) : null}
+            </div>
+          ) : null}
 
           <details className="rounded-md border border-border/60 bg-muted/25 px-2.5 py-2 text-xs" data-testid="sync-pill-diagnostics">
             <summary className="cursor-pointer select-none text-[11px] font-medium text-muted-foreground hover:text-foreground">

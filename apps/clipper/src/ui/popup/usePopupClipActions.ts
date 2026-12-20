@@ -13,7 +13,7 @@ import {
   submitClipWithFeedback,
 } from "../../shared/clip-submission.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
-import { formatErrorMessage } from "../../shared/webext.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { formatSummaryAsCallout, statusError, statusSuccess } from "../shared/clipper-ui-helpers.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
@@ -90,7 +90,7 @@ export function usePopupClipActions(options: {
         patch({
           status: statusError(
             t("clipper.clipFailed", {
-              error: formatErrorMessage(error, t("common.unknownError")),
+              error: formatLocalizedClipperError(error, { fallback: t("common.unknownError"), t }),
             }),
           ),
           submittingClip: false,
@@ -206,7 +206,11 @@ export function usePopupClipActions(options: {
             patch({
               status: statusError(
                 t("clipper.clipFailed", {
-                  error: formatErrorMessage(error, t("common.unknownError")),
+                  error: formatLocalizedClipperError(error, {
+                    fallback: t("common.unknownError"),
+                    isWriteOperation: true,
+                    t,
+                  }),
                 }),
               ),
             });

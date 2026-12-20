@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
+  asAuditLogId,
   asDocumentId,
   asOutlineNodeId,
+  asWakeEventId,
   DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
   MCP_TOOLSETS,
   OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
+  type AuditLogRecord,
+  type ThreadBindingId,
+  type WakeEnvelope,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import {
@@ -20,6 +25,10 @@ import {
 } from "../test/harness.ts";
 import { createMcpToolHandlers } from "./handlers.ts";
 import { stampAuditSinkDocument } from "./handlers/types.ts";
+import {
+  projectAuditLogForMcp,
+  projectWakeEventForMcp,
+} from "./projections-docs.ts";
 
 registerAutoCleanup();
 
@@ -503,7 +512,7 @@ describe("R6 MCP merged final-state write limits", () => {
       { status: 400, code: "VALIDATION_ERROR" },
     );
 
-    // Non-outline (article) skips merged outline-limit check in outline-tasks.ts (service currently accepts it);
+    // Non-outline (article) rejects outline node creation across REST/MCP/Sync with 400 VALIDATION_ERROR;
     // trashed and hidden documents fail closed with 404 NOT_FOUND without leaking merged limits.
     const article = await instance.services.document.createDocument(owner, {
       spaceId: DEFAULT_SPACE_IDS.research,
@@ -512,18 +521,20 @@ describe("R6 MCP merged final-state write limits", () => {
       contentMarkdown: "body",
       tags: uniqueTags(200, "art"),
     });
-    const articleNode = await handlers.append_outline_node(
-      owner,
-      {
-        documentId: article.id,
-        parentNodeId: null,
-        contentMarkdown: "#extra",
-        checked: null,
-        collapsed: false,
-      },
-      createExecutionContext({ transport: "mcp" }),
+    await expectInkadeError(
+      handlers.append_outline_node(
+        owner,
+        {
+          documentId: article.id,
+          parentNodeId: null,
+          contentMarkdown: "#extra",
+          checked: null,
+          collapsed: false,
+        },
+        createExecutionContext({ transport: "mcp" }),
+      ),
+      { status: 400, code: "VALIDATION_ERROR" },
     );
-    expect(articleNode.node).toBeDefined();
     const trashed = await instance.services.document.createDocument(owner, {
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "outline",
@@ -593,5 +604,92 @@ describe("R6 MCP merged final-state write limits", () => {
     expect(unitSink.documentKind).toBe(article.kind);
     expect(unitSink.tags).toEqual(article.tags);
     stampAuditSinkDocument(createExecutionContext({ transport: "mcp" }), article);
+  });
+
+  test("R8-GAP-06: projectWakeEventForMcp and projectAuditLogForMcp redact secrets, SQL, paths, and stacks while preserving error codes", () => {
+    const rawDiag =
+      "UPSTREAM_401 Bearer tok_canary_secret ink_emb_1234567890 token=abc99999 SQLITE_CONSTRAINT UNIQUE constraint failed: objects.id SELECT title FROM objects WHERE id='x' at foo (/Users/secret/app/db.sqlite:42:7)";
+    const wakeId = asWakeEventId("wke_r8_redact");
+    const wakeCreatedAt = "2026-08-01T00:00:00.000Z";
+    const wake: WakeEnvelope = {
+      id: wakeId,
+      workspaceId: "ws_default" as WakeEnvelope["workspaceId"],
+      bindingId: "bnd_r8_redact" as ThreadBindingId,
+      target: { entityType: "document", entityId: "doc_r8" },
+      targetTitle: "Doc",
+      hop: 0,
+      targetAdeKind: "cursor",
+      targetExternalThreadId: "ext_1",
+      targetWorkspacePath: "/workspace",
+      senderKind: "owner",
+      senderName: "Owner",
+      reason: "steering",
+      summary: "summary",
+      formattedPromptText: "prompt",
+      sourcePayload: {
+        kind: "inkade.wake.v2",
+        wakeId,
+        reason: "steering",
+        senderKind: "owner",
+        senderName: "Owner",
+        target: { entityType: "document", entityId: "doc_r8" },
+        targetTitle: "Doc",
+        hop: 0,
+        summary: "summary",
+        createdAt: wakeCreatedAt,
+      },
+      deliveryStatus: "failed",
+      attemptCount: 1,
+      lastError: rawDiag,
+      createdAt: wakeCreatedAt,
+      deliveredAt: null,
+      ackedAt: null,
+    };
+    const projectedWake = projectWakeEventForMcp(wake);
+    const wakeErr = typeof projectedWake.lastError === "string" ? projectedWake.lastError : "";
+    expect(wakeErr).toContain("UPSTREAM_401");
+    expect(wakeErr).not.toContain("tok_canary_secret");
+    expect(wakeErr).not.toContain("ink_emb_1234567890");
+    expect(wakeErr).not.toContain("abc99999");
+    expect(wakeErr).not.toContain("SQLITE_CONSTRAINT");
+    expect(wakeErr).not.toContain("SELECT title FROM objects");
+    expect(wakeErr).not.toContain("/Users/secret/app/db.sqlite");
+
+    const log: AuditLogRecord = {
+      id: asAuditLogId("aud_r8_redact"),
+      workspaceId: "ws_default" as AuditLogRecord["workspaceId"],
+      principalKind: "token",
+      tokenId: "tok_1" as AuditLogRecord["tokenId"],
+      tokenName: "agent",
+      transport: "mcp",
+      action: "document.update",
+      resource: "document:doc_r8",
+      spaceId: DEFAULT_SPACE_IDS.research,
+      documentId: asDocumentId("doc_r8"),
+      entityType: "document",
+      entityId: "doc_r8",
+      decision: "denied",
+      reason: `scope_denied ${rawDiag}`,
+      summary: "denied",
+      irreversibleReason: rawDiag,
+      diffPreview: {
+        oldSnippet: "Authorization: Bearer tok_old_canary",
+        newSnippet: "SELECT secret FROM tokens",
+      },
+      createdAt: "2026-08-01T00:00:00.000Z",
+    };
+    const projectedLog = projectAuditLogForMcp(log);
+    const reasonStr = typeof projectedLog.reason === "string" ? projectedLog.reason : "";
+    const irrevStr =
+      typeof projectedLog.irreversibleReason === "string" ? projectedLog.irreversibleReason : "";
+    expect(reasonStr).toContain("scope_denied");
+    expect(reasonStr).not.toContain("tok_canary_secret");
+    expect(reasonStr).not.toContain("ink_emb_1234567890");
+    expect(reasonStr).not.toContain("SQLITE_CONSTRAINT");
+    expect(reasonStr).not.toContain("/Users/secret/app/db.sqlite");
+    expect(irrevStr).not.toContain("tok_canary_secret");
+    const preview = projectedLog.diffPreview as { oldSnippet: string; newSnippet: string };
+    expect(preview.oldSnippet).not.toContain("tok_old_canary");
+    expect(preview.newSnippet).not.toContain("SELECT secret FROM tokens");
   });
 });

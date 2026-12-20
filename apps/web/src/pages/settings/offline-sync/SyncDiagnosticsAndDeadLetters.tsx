@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   CopyButton,
+  ERROR_CATEGORY_KEY_MAP,
   InlineCallout,
   resolveUserFacingError,
   SettingRow,
@@ -142,7 +143,7 @@ export function SyncDeadLettersCard({
       setDialog({
         ...dialog,
         submitting: false,
-        errorMessage: resolveUserFacingError(error).description,
+        errorMessage: resolveUserFacingError(error, { isWriteOperation: true }).description,
       });
     }
   };
@@ -178,19 +179,29 @@ export function SyncDeadLettersCard({
           exportingId === item.mutationId ||
           (dialog?.mutationId === item.mutationId && dialog.submitting);
         const isOversized = item.errorCode === "PAYLOAD_TOO_LARGE";
-        const resolved = resolveUserFacingError({
-          code: item.errorCode,
-          message: item.errorMessage,
-        });
+        const resolved = resolveUserFacingError(
+          {
+            code: item.errorCode,
+            message: item.errorMessage,
+          },
+          { isWriteOperation: true },
+        );
         return (
           <div key={item.mutationId}>
             <SettingRow
               badge={
-                <Badge size="sm" variant="destructive">
-                  {isOversized
-                    ? t("sync.settingsDeadLetterOversizedBadge")
-                    : t("sync.deadLetterFailedBadge")}
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  {resolved.category !== "unknown" ? (
+                    <Badge size="sm" variant="outline">
+                      {t(ERROR_CATEGORY_KEY_MAP[resolved.category])}
+                    </Badge>
+                  ) : null}
+                  <Badge size="sm" variant="destructive">
+                    {isOversized
+                      ? t("sync.settingsDeadLetterOversizedBadge")
+                      : t("sync.deadLetterFailedBadge")}
+                  </Badge>
+                </div>
               }
               description={
                 <span className="flex flex-col gap-1">
@@ -232,8 +243,10 @@ export function SyncDeadLettersCard({
                 ) : null}
                 {syncProps?.onRetryDeadLetter ? (
                   <Button
+                    data-allow-blind-retry={isOversized || resolved.isUnknownWriteOutcome ? "false" : "true"}
                     data-testid={`dead-letter-retry-btn-${item.mutationId}`}
-                    disabled={itemBusy || isOversized}
+                    data-unknown-write-outcome={resolved.isUnknownWriteOutcome ? "true" : "false"}
+                    disabled={itemBusy || isOversized || resolved.isUnknownWriteOutcome}
                     loading={itemBusy && exportingId !== item.mutationId}
                     onClick={() =>
                       runSyncCallback(
@@ -268,9 +281,21 @@ export function SyncDeadLettersCard({
                 <summary className="cursor-pointer select-none">
                   {t("common.errorTechnicalDetails")}
                 </summary>
-                <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
-                  {resolved.technicalDetail}
-                </pre>
+                <div className="mt-1 flex flex-col gap-1.5">
+                  <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                    {resolved.technicalDetail}
+                  </pre>
+                  <div className="flex justify-end">
+                    <CopyButton
+                      copiedLabel={t("errors.technicalDetailsCopied")}
+                      label={t("errors.copyTechnicalDetails")}
+                      showLabel
+                      size="xs"
+                      value={resolved.technicalDetail}
+                      variant="outline"
+                    />
+                  </div>
+                </div>
               </details>
             ) : null}
           </div>

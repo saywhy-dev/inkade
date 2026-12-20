@@ -16,7 +16,9 @@ import {
   CardHeader,
   CardPanel,
   CardTitle,
+  CopyButton,
   InlineCallout,
+  resolveUserFacingError,
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
@@ -65,6 +67,9 @@ function defaultCheckCloudSync(dataDir: string): Promise<CloudSyncCheckResult> {
 
 function useDesktopModeController(props: DesktopModeOnboardingProps) {
   const initialMode: DesktopWorkspaceMode = props.initialMode ?? "local";
+  const resolvedInitialError = props.initialError
+    ? resolveUserFacingError(props.initialError)
+    : null;
   const [state, setState] = useState({
     mode: initialMode,
     dataDir: props.initialDataDir ?? "",
@@ -72,7 +77,8 @@ function useDesktopModeController(props: DesktopModeOnboardingProps) {
     status: props.initialStatus ?? DEFAULT_OFFLINE_STATUS,
     cloudSyncResult: props.initialCloudSyncResult ?? null,
     busy: false,
-    errorMessage: props.initialError ?? null,
+    errorMessage: resolvedInitialError?.description ?? null,
+    errorDetail: resolvedInitialError?.technicalDetail ?? null,
   });
 
   const loadStatusFn = props.getSidecarStatus ?? getLocalSidecarStatus;
@@ -90,17 +96,27 @@ function useDesktopModeController(props: DesktopModeOnboardingProps) {
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        setState((prev) => ({ ...prev, errorMessage: error instanceof Error ? error.message : String(error) }));
+        const resolved = resolveUserFacingError(error);
+        setState((prev) => ({
+          ...prev,
+          errorMessage: resolved.description,
+          errorDetail: resolved.technicalDetail ?? null,
+        }));
       });
     return () => { cancelled = true; };
   }, [props.initialStatus, loadStatusFn]);
 
   const runAction = async (work: () => Promise<void>): Promise<void> => {
-    setState((prev) => ({ ...prev, errorMessage: null, busy: true }));
+    setState((prev) => ({ ...prev, errorMessage: null, errorDetail: null, busy: true }));
     try {
       await work();
     } catch (error) {
-      setState((prev) => ({ ...prev, errorMessage: error instanceof Error ? error.message : String(error) }));
+      const resolved = resolveUserFacingError(error);
+      setState((prev) => ({
+        ...prev,
+        errorMessage: resolved.description,
+        errorDetail: resolved.technicalDetail ?? null,
+      }));
     } finally {
       setState((prev) => ({ ...prev, busy: false }));
     }
@@ -180,7 +196,7 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps): React.
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const handleSelectMode = (nextMode: DesktopWorkspaceMode): void => {
-    setState((prev) => ({ ...prev, mode: nextMode, errorMessage: null }));
+    setState((prev) => ({ ...prev, mode: nextMode, errorMessage: null, errorDetail: null }));
     props.onModeSelected?.(nextMode);
   };
 
@@ -217,7 +233,29 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps): React.
       )}
       {state.errorMessage ? (
         <InlineCallout icon={<AlertCircleIcon className="size-4" />} testId="desktop-onboarding-error" tone="danger">
-          {t("desktop.statusErrorPrefix", { message: state.errorMessage })}
+          <div className="flex flex-col gap-1">
+            <p>{t("desktop.statusErrorPrefix", { message: state.errorMessage })}</p>
+            {state.errorDetail ? (
+              <details className="text-[11px] opacity-90">
+                <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+                <div className="mt-1 flex flex-col gap-1.5">
+                  <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                    {state.errorDetail}
+                  </pre>
+                  <div className="flex justify-end">
+                    <CopyButton
+                      copiedLabel={t("errors.technicalDetailsCopied")}
+                      label={t("errors.copyTechnicalDetails")}
+                      showLabel
+                      size="xs"
+                      value={state.errorDetail}
+                      variant="outline"
+                    />
+                  </div>
+                </div>
+              </details>
+            ) : null}
+          </div>
         </InlineCallout>
       ) : null}
     </>

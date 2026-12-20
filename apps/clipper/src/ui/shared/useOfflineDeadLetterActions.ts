@@ -9,7 +9,7 @@ import {
 } from "../../core/offline-queue.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { useTransientFlag } from "../../shared/useTransientFlag.ts";
-import { formatErrorMessage } from "../../shared/webext.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "./clipper-ui-helpers.ts";
 
@@ -40,13 +40,25 @@ export function useOfflineDeadLetterActions(options: {
           await refreshOfflineQueueSnapshot();
           const text = res.synced
             ? t("clipper.offlineQueueFlushed", { synced: 1, remaining: res.remaining })
-            : res.error || t("common.unknownError");
+            : formatLocalizedClipperError(res.error, {
+                fallback: t("common.unknownError"),
+                isWriteOperation: true,
+                t,
+              });
           options.onStatus(res.synced ? statusSuccess(text) : statusError(text));
         } else {
           await refreshOfflineQueueSnapshot();
         }
       } catch (err) {
-        options.onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+        options.onStatus(
+          statusError(
+            formatLocalizedClipperError(err, {
+              fallback: t("common.unknownError"),
+              isWriteOperation: true,
+              t,
+            }),
+          ),
+        );
       } finally {
         setBusyId(null);
       }
@@ -61,7 +73,9 @@ export function useOfflineDeadLetterActions(options: {
         await navigator.clipboard.writeText(markdown);
         copiedFlag.trigger(item.id);
       } catch (err) {
-        options.onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+        options.onStatus(
+          statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+        );
       }
     },
     [copiedFlag, options, t],
@@ -74,7 +88,9 @@ export function useOfflineDeadLetterActions(options: {
         await discardClipperDeadLetterItem(id);
         await refreshOfflineQueueSnapshot();
       } catch (err) {
-        options.onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+        options.onStatus(
+          statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+        );
       } finally {
         setBusyId(null);
       }

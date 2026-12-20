@@ -51,6 +51,8 @@ export const enUSSync: typeof zhCNSync extends infer T
     protocolReasonLegacyBlobs: "Legacy pending attachments were preserved intact",
     protocolReasonLegacyDrafts: "Legacy local drafts were preserved intact",
     protocolReasonVersionMismatch: "Client and server sync protocol versions are incompatible",
+    protocolReasonUnknown: "Local sync state is incompatible with this version. Export an escape bundle before retrying.",
+    pillBlockedAria: "Sync paused: protocol or version mismatch. Activate to view details.",
     mergeBannerTitle: "Offline changes auto-merged",
     mergeVersionTransition: "v{{baseVersion}} → v{{mergedVersion}}",
     mergeMergedAt: "Merged {{time}}",
@@ -89,6 +91,7 @@ export const enUSSync: typeof zhCNSync extends infer T
       "Markdown AST integrity check failed after auto-merge; manual review required",
     conflictReasonMetadataVersionConflict:
       "Document was updated on the server before your metadata or triage change synced",
+    conflictReasonUnknown: "A conflict was detected. Review local and server changes to resolve it.",
     conflictMetaLine: "{{field}}: {{value}}",
     conflictMetaFieldTitle: "Title",
     conflictMetaFieldArchived: "Archived",

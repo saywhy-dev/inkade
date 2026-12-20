@@ -1,5 +1,6 @@
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { resolveUserFacingError } from "@inkade/ui";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { getInkadeClient, setEmbedAccessToken, setEmbedSessionId } from "../../lib/api.ts";
@@ -41,7 +42,7 @@ export function useDesktopSidecarGate(): {
         setDesktopGate({
           kind: "needs_onboarding",
           initialMode: readDesktopModePreference() ?? "local",
-          error: error instanceof Error ? error.message : String(error),
+          error: resolveUserFacingError(error).description,
         });
       });
     return () => {
@@ -88,7 +89,9 @@ export function useEmbedTicketExchange(
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setTicketError(err instanceof Error ? err.message : fallbackErrorMessage);
+        setTicketError(
+          resolveUserFacingError(err, { fallbackDescription: fallbackErrorMessage }).description,
+        );
         setExchangingTicket(false);
         consumeEmbedTicketFromUrl();
       });

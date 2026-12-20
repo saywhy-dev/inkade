@@ -7,8 +7,8 @@ import type React from "react";
 import { useCallback, useState } from "react";
 import { pullTemplatesFromInkade, pushTemplatesToInkade } from "../../core/templates/cloud-sync.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import {
-  formatErrorMessage,
   isRestrictedTabUrl,
   resolveTargetTab,
   sendMessageEnsuringScript,
@@ -61,7 +61,9 @@ export function useTemplateCloudAndImport(options: {
       setPendingImport(validated);
       setNotice(null);
     } catch (err) {
-      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      setNotice(
+        statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+      );
     } finally {
       event.target.value = "";
     }
@@ -84,7 +86,9 @@ export function useTemplateCloudAndImport(options: {
       setSelectedId(pendingImport[0]?.id ?? nextList[0]?.id ?? "");
       setNotice(statusSuccess(t("clipper.templateImportedToast", { count: pendingImport.length })));
     } catch (err) {
-      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      setNotice(
+        statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+      );
     } finally {
       setPendingImport(null);
     }
@@ -109,7 +113,15 @@ export function useTemplateCloudAndImport(options: {
         setNotice(statusSuccess(t("clipper.templateCloudSynced", { count: merged.length })));
       }
     } catch (err) {
-      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      setNotice(
+        statusError(
+          formatLocalizedClipperError(err, {
+            fallback: t("common.unknownError"),
+            isWriteOperation: action === "push",
+            t,
+          }),
+        ),
+      );
     } finally {
       setSyncing(false);
     }
@@ -133,7 +145,9 @@ export function useTemplateCloudAndImport(options: {
         setTesterOpen(true);
       }
     } catch (err) {
-      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      setNotice(
+        statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+      );
     }
   }, [setNotice, setTestArticle, setTestUrl, setTesterOpen, t, testUrl]);
 

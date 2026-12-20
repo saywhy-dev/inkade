@@ -1,5 +1,6 @@
 import type { TaskId, TaskRecord, UpdateTaskInput } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { resolveUserFacingError } from "@inkade/ui";
 import { useEffect, useRef, useState } from "react";
 import {
   buildTaskScheduleDiscretePatch,
@@ -90,7 +91,10 @@ function createTaskDrawerActions(params: {
           setConfirmingDeleteForId(null);
           setActionErrorState({
             taskId: deletedTaskId,
-            message: err instanceof Error ? err.message : fallbackDeleteError,
+            message: resolveUserFacingError(err, {
+              fallbackDescription: fallbackDeleteError,
+              isWriteOperation: true,
+            }).description,
           });
         });
     },
@@ -105,7 +109,10 @@ function createTaskDrawerActions(params: {
         .catch((err: unknown) => {
           setActionErrorState({
             taskId: task.id,
-            message: err instanceof Error ? err.message : fallbackConvertError,
+            message: resolveUserFacingError(err, {
+              fallbackDescription: fallbackConvertError,
+              isWriteOperation: true,
+            }).description,
           });
         });
     },

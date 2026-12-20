@@ -120,6 +120,24 @@ describe("@inkade/clipper PageUiRoot open-in-Inkade failure reporting", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
 
-    expect(rootEl.textContent).toContain("Could not open in Inkade: Receiving end does not exist");
+    expect(rootEl.textContent).toContain("Could not open in Inkade: Unknown error");
+    expect(rootEl.textContent).not.toContain("Receiving end does not exist");
+
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: (message) => {
+        const type = (message as { readonly type?: unknown }).type;
+        if (type === CLIPPER_MESSAGES.uiOpenDoc) {
+          return Promise.reject(Object.assign(new Error("Request timed out"), { name: "TimeoutError" }));
+        }
+        return Promise.resolve({ ok: true });
+      },
+    });
+    await act(async () => {
+      openBtn!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(rootEl.textContent).toContain(enUS.clipper.errorTimeout);
+    expect(rootEl.textContent).not.toContain("TIMEOUT");
   });
 });

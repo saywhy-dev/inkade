@@ -8,6 +8,7 @@ import {
   MobileButton,
   MobileInput,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
 export interface InboxArchiveNoteSheetProps {
@@ -59,7 +60,7 @@ export function InboxArchiveNoteSheet({
         }
       })
       .catch((err: unknown) => {
-        setInternalError(err instanceof Error && err.message ? err.message : t("document.actionFailed"));
+        setInternalError(formatErrorMessage(err, t, "document.actionFailed"));
       });
   };
 

@@ -7,6 +7,8 @@ import { verifyAttachment } from "./release-probes/attachments.ts";
 import { verifyBackupImport } from "./release-probes/backup-import.ts";
 import { SERVER_MCP_CLI_4_PROBE_ID, verifyCliHookTimeoutAndTransport } from "./release-probes/cli-hook-timeout.ts";
 import { verifyContentLimit } from "./release-probes/content-limit.ts";
+import { runDiagnosticsLocalizationProbe } from "./release-probes/diagnostics-localization.ts";
+import { runEntityProjectionR8Probe } from "./release-probes/entity-projection-r8.ts";
 import { verifyErrorProjection } from "./release-probes/error-projection.ts";
 import { observe } from "./release-probes/helpers.ts";
 import { verifyInputBoundary } from "./release-probes/input-boundary.ts";
@@ -23,6 +25,32 @@ import { SERVER_SYNC_V3_1_PROBE_ID, verifySyncProtocolPriority } from "./release
 import { verifyTrash } from "./release-probes/trash.ts";
 import { verifyRecoveryR1, verifyWorkPlanning120 } from "./release-probes/work-planning-recovery.ts";
 import { verifyWriteLimits } from "./release-probes/write-limits.ts";
+
+interface ProbeObservation {
+  readonly control: boolean;
+  readonly checks: Record<string, boolean>;
+}
+
+function readProbeObservation(raw: unknown): ProbeObservation {
+  if (typeof raw !== "object" || raw === null) {
+    return { control: false, checks: {} };
+  }
+  const rec = raw as Record<string, unknown>;
+  const control = rec.control === true;
+  const rawChecks = rec.checks;
+  const checks: Record<string, boolean> = {};
+  if (typeof rawChecks === "object" && rawChecks !== null && !Array.isArray(rawChecks)) {
+    for (const [k, v] of Object.entries(rawChecks)) {
+      if (typeof v === "boolean") checks[k] = v;
+    }
+  }
+  return { control, checks };
+}
+
+function allChecksTrue(obs: ProbeObservation): boolean {
+  const values = Object.values(obs.checks);
+  return obs.control && values.length > 0 && values.every(Boolean);
+}
 
 async function run(dir: string) {
   // A caller-supplied directory must never reopen an existing database or staging area.
@@ -75,21 +103,36 @@ async function run(dir: string) {
           tasksScheduledStateAuthorizedTotal300: false,
         },
       }));
+      const b8Diagnostics = readProbeObservation(
+        await runDiagnosticsLocalizationProbe(dir).catch(() => null),
+      );
+      const b8Entity = readProbeObservation(
+        await runEntityProjectionR8Probe(dir).catch(() => null),
+      );
+      const b8DiagnosticsControl = b8Diagnostics.control;
+      const b8DiagnosticsChecks = b8Diagnostics.checks;
+      const b8EntityControl = b8Entity.control;
+      const b8EntityChecks = b8Entity.checks;
+      const outlineAndQueryContractR8 =
+        b8EntityControl &&
+        b8EntityChecks.outlineKindRejectedAllThreeEntries === true &&
+        b8EntityChecks.outlineCycleHandledConsistently === true &&
+        b8EntityChecks.outlineTrustTierSseAndRestoreParity === true &&
+        b8EntityChecks.metadataVersionConflictUniform === true &&
+        b8EntityChecks.revisionDiffAndAuditParity === true;
+      const displayAndAuditParityR8 =
+        b8EntityControl && b8EntityChecks.displayAndAuditParityR8 === true;
+      const diagnosticsRedactedAndSeparable =
+        b8DiagnosticsControl &&
+        b8DiagnosticsChecks.restUnknownErrorRedacted === true &&
+        b8DiagnosticsChecks.mcpErrorAndWakeRedacted === true &&
+        b8DiagnosticsChecks.syncUnknownErrorRedacted === true &&
+        b8DiagnosticsChecks.structuredErrorCategoriesAligned === true;
       const syncAndInputErrorProjectionR8 =
-        b2Sync.protocolErrorProjectionR8.control &&
-        Object.values(b2Sync.protocolErrorProjectionR8.checks).length > 0 &&
-        Object.values(b2Sync.protocolErrorProjectionR8.checks).every(Boolean) &&
-        b2Input.control &&
-        Object.values(b2Input.checks).length > 0 &&
-        Object.values(b2Input.checks).every(Boolean);
-      const tagAndSlugCollisionR8 =
-        b4Slug.tagAndSlugCollisionR8.control &&
-        Object.values(b4Slug.tagAndSlugCollisionR8.checks).length > 0 &&
-        Object.values(b4Slug.tagAndSlugCollisionR8.checks).every(Boolean);
-      const queryContractR8 =
-        b5Query.control &&
-        Object.values(b5Query.checks).length > 0 &&
-        Object.values(b5Query.checks).every(Boolean);
+        allChecksTrue(readProbeObservation(b2Sync.protocolErrorProjectionR8)) &&
+        allChecksTrue(readProbeObservation(b2Input));
+      const tagAndSlugCollisionR8 = allChecksTrue(readProbeObservation(b4Slug.tagAndSlugCollisionR8));
+      const queryContractR8 = allChecksTrue(readProbeObservation(b5Query));
       const results = {
         "server-api-scope-1": await observe(() => verifyBackupImport(dir)),
         [SERVER_SYNC_V3_1_PROBE_ID]: await observe(() => Promise.resolve(b2Sync.serverSyncV31)),
@@ -115,6 +158,18 @@ async function run(dir: string) {
         "server-api-scope-5": await observe(() => verifySearchFreeze16(dir)),
         R7: await observe(() => verifyFtsAndOutlineParityR7(instance, owner)),
         "web-work-planning-1": await observe(() => verifyWorkPlanning120(owner)),
+        "web-work-planning-2": await observe(() =>
+          Promise.resolve({
+            control: b8DiagnosticsControl,
+            checks: {
+              restUnknownErrorRedacted: b8DiagnosticsChecks.restUnknownErrorRedacted === true,
+              mcpErrorAndWakeRedacted: b8DiagnosticsChecks.mcpErrorAndWakeRedacted === true,
+              syncUnknownErrorRedacted: b8DiagnosticsChecks.syncUnknownErrorRedacted === true,
+              structuredErrorCategoriesAligned:
+                b8DiagnosticsChecks.structuredErrorCategoriesAligned === true,
+            },
+          }),
+        ),
         R1: await observe(() => verifyRecoveryR1(owner)),
         [SERVER_MCP_CLI_1_PROBE_ID]: await observe(() => Promise.resolve(b4Slug.serverMcpCli1)),
         "server-api-scope-2": await observe(() =>
@@ -165,16 +220,41 @@ async function run(dir: string) {
               b2Sync.protocolErrorProjectionR8.control &&
               b2Input.control &&
               b4Slug.tagAndSlugCollisionR8.control &&
-              b5Query.control,
+              b5Query.control &&
+              b8EntityControl,
             checks: {
               ...b1Projection.r8.checks,
               syncAndInputErrorProjectionR8,
               tagAndSlugCollisionR8,
               queryContractR8,
+              outlineAndQueryContractR8,
+              displayAndAuditParityR8,
+              outlineKindRejectedAllThreeEntries:
+                b8EntityChecks.outlineKindRejectedAllThreeEntries === true,
+              outlineCycleHandledConsistently:
+                b8EntityChecks.outlineCycleHandledConsistently === true,
+              outlineTrustTierSseAndRestoreParity:
+                b8EntityChecks.outlineTrustTierSseAndRestoreParity === true,
+              metadataVersionConflictUniform:
+                b8EntityChecks.metadataVersionConflictUniform === true,
+              revisionDiffAndAuditParity: b8EntityChecks.revisionDiffAndAuditParity === true,
             },
           }),
         ),
-        R10: await observe(() => Promise.resolve(b6Transport.r10Transport)),
+        R10: await observe(() =>
+          Promise.resolve({
+            control: b6Transport.r10Transport.control && b8DiagnosticsControl,
+            checks: {
+              ...b6Transport.r10Transport.checks,
+              restUnknownErrorRedacted: b8DiagnosticsChecks.restUnknownErrorRedacted === true,
+              mcpErrorAndWakeRedacted: b8DiagnosticsChecks.mcpErrorAndWakeRedacted === true,
+              syncUnknownErrorRedacted: b8DiagnosticsChecks.syncUnknownErrorRedacted === true,
+              structuredErrorCategoriesAligned:
+                b8DiagnosticsChecks.structuredErrorCategoriesAligned === true,
+              diagnosticsRedactedAndSeparable,
+            },
+          }),
+        ),
       };
       writeFileSync(join(dir, "observations.json"), JSON.stringify(results), { flag: "wx" });
     } finally {

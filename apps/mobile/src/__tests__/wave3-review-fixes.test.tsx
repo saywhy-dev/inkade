@@ -112,7 +112,8 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
     const notesErr = await taskScreen.waitFor(() =>
       taskScreen.queryByTestId("task-detail-notes-error"),
     );
-    expect(notesErr.textContent).toContain("Notes write conflict");
+    expect(notesErr.textContent).toContain(enUS.mobile.offline.errorConflict);
+    expect(notesErr.textContent).not.toContain("Notes write conflict");
 
     // Failed title save (`false`) displays inline error without closing input.
     await taskScreen.press(taskScreen.getByTestId("task-detail-title-edit-btn"));
@@ -159,7 +160,8 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
     const archiveErr = await noteScreen.waitFor(() =>
       noteScreen.queryByTestId("inbox-archive-note-error"),
     );
-    expect(archiveErr.textContent).toContain("Archive note timeout");
+    expect(archiveErr.textContent).toContain(enUS.mobile.offline.errorTimeout);
+    expect(archiveErr.textContent).not.toContain("Archive note timeout");
     expect(noteScreen.queryByTestId("inbox-archive-note-sheet")).toBeTruthy();
   });
 
@@ -363,7 +365,8 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
       const cErr = await conflictScreen.waitFor(() =>
         conflictScreen.queryByTestId("confirm-action-error"),
       );
-      expect(cErr.textContent).toContain("Conflict push rejected");
+      expect(cErr.textContent).toContain(enUS.mobile.offline.errorConflict);
+      expect(cErr.textContent).not.toContain("Conflict push rejected");
       expect(conflictScreen.queryByTestId("conflict-resolve-confirm-sheet")).toBeTruthy();
       await conflictScreen.unmount();
       activeScreen = null;

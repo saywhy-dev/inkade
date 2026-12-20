@@ -18,7 +18,7 @@ import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import { DEFAULT_AI_PROVIDER, normalizeServerUrl } from "../../shared/storage/settings.ts";
 import type { ClipperAiProviderKind, ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { useTransientFlag } from "../../shared/useTransientFlag.ts";
-import { formatErrorMessage } from "../../shared/webext.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 
 export interface AiFormValues {
@@ -141,7 +141,9 @@ export function useOptionsQueueAndAi(options: {
     } catch (error) {
       onStatus(
         statusError(
-          t("clipper.aiEnrichFailed", { error: formatErrorMessage(error, t("common.unknownError")) }),
+          t("clipper.aiEnrichFailed", {
+            error: formatLocalizedClipperError(error, { fallback: t("common.unknownError"), t }),
+          }),
         ),
       );
     } finally {
@@ -173,10 +175,22 @@ export function useOptionsQueueAndAi(options: {
         await refreshQueueItems();
         const text = res.synced
           ? t("clipper.offlineQueueFlushed", { synced: 1, remaining: res.remaining })
-          : res.error || t("common.unknownError");
+          : formatLocalizedClipperError(res.error, {
+              fallback: t("common.unknownError"),
+              isWriteOperation: true,
+              t,
+            });
         onStatus(res.synced ? statusSuccess(text) : statusError(text));
       } catch (err) {
-        onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+        onStatus(
+          statusError(
+            formatLocalizedClipperError(err, {
+              fallback: t("common.unknownError"),
+              isWriteOperation: true,
+              t,
+            }),
+          ),
+        );
       } finally {
         setBusyQueueId(null);
       }
@@ -190,7 +204,11 @@ export function useOptionsQueueAndAi(options: {
         await navigator.clipboard.writeText(formatClipperQueueItemAsMarkdown(item));
         copiedQueueFlag.trigger(item.id);
       } catch (err) {
-        onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+        onStatus(
+          statusError(
+            formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t }),
+          ),
+        );
       }
     },
     [copiedQueueFlag, onStatus, t],
@@ -201,7 +219,9 @@ export function useOptionsQueueAndAi(options: {
       await clearOfflineQueue();
       setOfflineQueue([]);
     } catch (err) {
-      onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      onStatus(
+        statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+      );
     }
   }, [onStatus, t]);
 
@@ -210,7 +230,9 @@ export function useOptionsQueueAndAi(options: {
       try {
         setOfflineQueue(await removeOfflineQueueItem(id));
       } catch (err) {
-        onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+        onStatus(
+          statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+        );
       }
     },
     [onStatus, t],

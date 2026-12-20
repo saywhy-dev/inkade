@@ -1542,9 +1542,12 @@ describe("Wave 3C Sync UI Components", () => {
     const trigger = container.querySelector<HTMLButtonElement>('[data-testid="sync-status-pill"]');
     expect(trigger?.getAttribute("data-sync-quiet")).toBe("false");
     expect(trigger?.getAttribute("data-sync-tone")).toBe("destructive");
+    expect(trigger?.getAttribute("aria-label")).not.toContain("legacy_outbox_mutations");
+    expect(trigger?.getAttribute("aria-label")).toContain("protocol or version mismatch");
 
     const mismatchBanner = container.querySelector('[data-testid="sync-protocol-mismatch-banner"]');
     expect(mismatchBanner).not.toBeNull();
+    expect(mismatchBanner?.querySelector('[data-slot="copy-button"]')).not.toBeNull();
     expect(mismatchBanner?.textContent).toContain("legacy_outbox_mutations");
     expect(mismatchBanner?.textContent).toContain("Sync protocol version mismatch");
     expect(mismatchBanner?.textContent).toContain("Pending local changes are preserved intact");

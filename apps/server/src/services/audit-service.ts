@@ -253,6 +253,8 @@ export class AuditService {
   async listBatchSummaries(principal: Principal, limit = 20): Promise<readonly AuditBatchDigestSummary[]> {
     const allSpaces = await getAllWorkspaceSpaces(this.kernel, principal.workspaceId);
     assertAdminPrincipal(principal, allSpaces);
+    // Bounded to the newest 500 allowed audit entries so dashboard summaries stay O(1) memory;
+    // older batches remain queryable through `listLogs` pagination.
     const recent = await this.kernel.syncAudit.listAuditLogs(principal.workspaceId, {
       decision: "allowed",
       limit: 500,
@@ -328,7 +330,7 @@ function summarizeRecentAuditBatches(
     }
   }
   return [...groups.values()]
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.batchId.localeCompare(a.batchId))
     .slice(0, limit)
     .map((grp) => ({
       batchId: grp.batchId,

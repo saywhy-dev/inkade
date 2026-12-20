@@ -77,5 +77,16 @@ export const zhCNControlUi = {
     storageQuotaExceeded: "本地存储空间不足，请清理缓存或释放磁盘空间后重试。",
     storageInitFailed: "本地存储引擎初始化失败，请刷新页面后重试。",
     unknown: "发生未知错误，请稍后重试。",
+    unknownWriteOutcome: "请求未收到确认，更改可能已提交或尚未生效。请先刷新核实最新状态，切勿直接重复提交。",
+    copyTechnicalDetails: "复制脱敏详情",
+    technicalDetailsCopied: "已复制脱敏详情",
+    category: {
+      retryable: "可稍后重试",
+      permanent: "需修正后重试",
+      protocol: "协议不兼容",
+      auth: "权限或会话",
+      conflict: "版本冲突",
+      not_found: "未找到",
+    },
   },
 } as const;

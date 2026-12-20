@@ -9,6 +9,7 @@ import type {
 } from "@inkade/sync-engine";
 import {
   ConfirmActionDialog,
+  redactTechnicalDetail,
   SettingsDisclosure,
   SettingsSectionHeader,
 } from "@inkade/ui";
@@ -156,9 +157,23 @@ function buildSyncDiagnosticsJson(params: {
         replicaEntityCount: params.snapshot.replicaEntityCount,
         outboxMutationCount: params.snapshot.outboxMutationCount,
       },
-      syncState: params.engineState,
-      deadLetters: params.deadLetters,
-      diagnostics: params.latestDiagnostics,
+      syncState: {
+        ...params.engineState,
+        lastError: params.engineState.lastError
+          ? redactTechnicalDetail(params.engineState.lastError)
+          : null,
+        blockedReason: params.engineState.blockedReason
+          ? redactTechnicalDetail(params.engineState.blockedReason)
+          : null,
+      },
+      deadLetters: params.deadLetters.map((item) => ({
+        ...item,
+        errorMessage: item.errorMessage ? redactTechnicalDetail(item.errorMessage) : item.errorMessage,
+      })),
+      diagnostics: params.latestDiagnostics.map((entry) => ({
+        ...entry,
+        message: redactTechnicalDetail(entry.message),
+      })),
       recentClientErrors: getRecentClientErrors(),
       workspaceBuckets: params.workspaceBuckets,
     },

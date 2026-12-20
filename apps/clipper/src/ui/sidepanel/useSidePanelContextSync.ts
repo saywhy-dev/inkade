@@ -1,7 +1,7 @@
 import { matchTemplateForPage } from "@inkade/clipper-core/templates/matcher";
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import type { ExtractedHighlightAnchor, PageExtractionBundle } from "@inkade/clipper-core/utils";
-import { useInkadeLocale } from "@inkade/i18n";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import {
   createClipperSdkClient,
@@ -17,8 +17,8 @@ import {
 } from "../../shared/storage/tag-cache.ts";
 import { loadStoredClipperTemplates } from "../../shared/storage/templates.ts";
 import type { ClipperSettings } from "../../shared/storage/types.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import {
-  formatErrorMessage,
   getWebExt,
   isRestrictedTabUrl,
   resolveTargetTab,
@@ -32,6 +32,7 @@ export function useSidePanelContextSync(
   flushPendingNotesRef?: MutableRefObject<(() => void) | null>,
 ) {
   const { setLocale } = useInkadeLocale();
+  const { t } = useInkadeTranslation();
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
   const refreshOfflineQueueSnapshot = useClipperSettingsStore(
@@ -177,7 +178,10 @@ export function useSidePanelContextSync(
             patch({
               lookup: null,
               connectionStatus: "error",
-              connectionError: formatErrorMessage(err),
+              connectionError: formatLocalizedClipperError(err, {
+                fallback: t("common.unknownError"),
+                t,
+              }),
             });
           }
         } else {
@@ -195,6 +199,7 @@ export function useSidePanelContextSync(
       setLocale,
       setSettings,
       setSettingsLoaded,
+      t,
     ],
   );
 

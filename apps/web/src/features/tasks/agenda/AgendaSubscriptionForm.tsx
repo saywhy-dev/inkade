@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCreateCalendarSubscriptionMutation } from "@inkade/sdk/react";
-import { Button, InlineCallout, Input } from "@inkade/ui";
+import { Button, InlineCallout, Input, presentUserFacingError } from "@inkade/ui";
 import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
@@ -30,7 +30,11 @@ export function AddSubscriptionForm({
     try {
       const res = await createMutation.mutateAsync({ name: trimmedName, url: trimmedUrl });
       if (res.subscription.lastError) {
-        inkadeNotifier.error(t("tasks.agendaCalendarActionFailed"), res.subscription.lastError);
+        presentUserFacingError(res.subscription.lastError, {
+          notifier: inkadeNotifier,
+          title: t("tasks.agendaCalendarActionFailed"),
+          fallbackDescription: t("errors.unknown"),
+        });
       } else {
         inkadeNotifier.success(t("tasks.agendaCalendarAddedToast", { count: res.syncedCount }));
       }
@@ -42,7 +46,12 @@ export function AddSubscriptionForm({
       if (/private or reserved|loopback|local network|ssrf/i.test(message)) {
         setInlineError(t("tasks.agendaSsrfHint"));
       } else {
-        inkadeNotifier.error(t("tasks.agendaCalendarActionFailed"), error);
+        presentUserFacingError(error, {
+          notifier: inkadeNotifier,
+          title: t("tasks.agendaCalendarActionFailed"),
+          fallbackDescription: t("errors.unknown"),
+          isWriteOperation: true,
+        });
       }
     }
   };

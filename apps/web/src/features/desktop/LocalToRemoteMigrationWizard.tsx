@@ -21,8 +21,10 @@ import {
   CardPanel,
   CardTitle,
   Checkbox,
+  CopyButton,
   InlineCallout,
   Input,
+  resolveUserFacingError,
   SegmentedControl,
   SegmentedControlItem,
   Spinner,
@@ -63,6 +65,7 @@ interface MigrationWizardState {
   readonly checkpoint: MigrationCheckpoint | null;
   readonly result: MigrateLocalToRemoteResult | null;
   readonly errorMessage: string | null;
+  readonly errorDetail: string | null;
   readonly errorCode: string | null;
   readonly preflight: MigrationTargetPreflight | null;
   readonly preflightLoading: boolean;
@@ -79,7 +82,7 @@ function createPreflightRunner(
     const serverUrl = state.remoteUrl.trim();
     const token = state.token.trim();
     if (!serverUrl || !token) return;
-    setState((prev) => ({ ...prev, preflightLoading: true, errorMessage: null, errorCode: null, preflight: null, allowClearPristineSeeds: false }));
+    setState((prev) => ({ ...prev, preflightLoading: true, errorMessage: null, errorDetail: null, errorCode: null, preflight: null, allowClearPristineSeeds: false }));
     try {
       const remoteClient = createRemoteClient({ serverUrl, token });
       if (!remoteClient.migration) {
@@ -87,6 +90,7 @@ function createPreflightRunner(
           ...prev,
           preflightLoading: false,
           errorMessage: t("desktop.preflightUnavailable"),
+          errorDetail: null,
           errorCode: null,
         }));
         return;
@@ -94,10 +98,12 @@ function createPreflightRunner(
       const result = await remoteClient.migration.preflight();
       setState((prev) => ({ ...prev, preflight: result, preflightLoading: false }));
     } catch (error) {
+      const resolved = resolveUserFacingError(error);
       setState((prev) => ({
         ...prev,
         preflightLoading: false,
-        errorMessage: error instanceof Error ? error.message : String(error),
+        errorMessage: resolved.description,
+        errorDetail: resolved.technicalDetail ?? null,
       }));
     }
   };
@@ -115,7 +121,7 @@ async function executeWizardMigration(
   const trimmedUrl = state.remoteUrl.trim();
   const trimmedToken = state.token.trim();
   if (!trimmedUrl || !trimmedToken) return;
-  setState((prev) => ({ ...prev, running: true, errorMessage: null, errorCode: null, result: null }));
+  setState((prev) => ({ ...prev, running: true, errorMessage: null, errorDetail: null, errorCode: null, result: null }));
   try {
     const remoteClient = createRemoteClient({ serverUrl: trimmedUrl, token: trimmedToken });
     const nextResult = await runMigration({
@@ -129,10 +135,12 @@ async function executeWizardMigration(
     setState((prev) => ({ ...prev, checkpoint: nextResult.checkpoint, result: nextResult }));
     onCompleted?.(nextResult);
   } catch (error) {
+    const resolved = resolveUserFacingError(error, { isWriteOperation: true });
     setState((prev) => ({
       ...prev,
       checkpoint: error instanceof LocalToRemoteMigrationError ? error.checkpoint : prev.checkpoint,
-      errorMessage: error instanceof Error ? error.message : String(error),
+      errorMessage: resolved.description,
+      errorDetail: resolved.technicalDetail ?? null,
       errorCode: error instanceof LocalToRemoteMigrationError ? error.code : null,
     }));
   } finally {
@@ -198,11 +206,13 @@ function translateMigrationPhase(
 function MigrationOutcomeBanners({
   progress,
   errorMessage,
+  errorDetail,
   checkpoint,
   result,
 }: {
   readonly progress: MigrationProgressEvent | null;
   readonly errorMessage: string | null;
+  readonly errorDetail: string | null;
   readonly checkpoint: MigrationCheckpoint | null;
   readonly result: MigrateLocalToRemoteResult | null;
 }): React.ReactElement {
@@ -229,6 +239,26 @@ function MigrationOutcomeBanners({
             {checkpoint ? (
               <p className="text-xs">{t("desktop.checkpointSavedHint", { attachments: checkpoint.completedAttachmentIds.length, mutations: checkpoint.completedMutationIds.length })}</p>
             ) : null}
+            {errorDetail ? (
+              <details className="text-[11px] opacity-90">
+                <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+                <div className="mt-1 flex flex-col gap-1.5">
+                  <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                    {errorDetail}
+                  </pre>
+                  <div className="flex justify-end">
+                    <CopyButton
+                      copiedLabel={t("errors.technicalDetailsCopied")}
+                      label={t("errors.copyTechnicalDetails")}
+                      showLabel
+                      size="xs"
+                      value={errorDetail}
+                      variant="outline"
+                    />
+                  </div>
+                </div>
+              </details>
+            ) : null}
           </div>
         </InlineCallout>
       ) : null}
@@ -253,7 +283,7 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
     strategy: props.initialMode ?? "blank_remote",
     remoteUrl: props.initialRemoteUrl ?? "",
     token: props.initialToken ?? "",
-    running: false, progress: null, checkpoint: null, result: null, errorMessage: null, errorCode: null,
+    running: false, progress: null, checkpoint: null, result: null, errorMessage: null, errorDetail: null, errorCode: null,
     preflight: null, preflightLoading: false, allowClearPristineSeeds: false,
   });
 
@@ -321,7 +351,7 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
       (state.preflight?.state === "pristine_seeded_only" && !state.allowClearPristineSeeds) ? (
         <p className="text-xs text-muted-foreground" data-testid="migration-pristine-seeds-hint">{t("desktop.pristineSeedsBlockedHint")}</p>
       ) : null}
-      <MigrationOutcomeBanners checkpoint={state.checkpoint} errorMessage={state.errorMessage} progress={state.progress} result={state.result} />
+      <MigrationOutcomeBanners checkpoint={state.checkpoint} errorDetail={state.errorDetail} errorMessage={state.errorMessage} progress={state.progress} result={state.result} />
     </>
   );
 

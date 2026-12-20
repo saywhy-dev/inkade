@@ -96,6 +96,12 @@ describe("P1-01 empty tagAllowlist is a deny-all scope on every read channel", (
     const { baseUrl } = await startTestServer();
     const owner = createInkadeClient({ baseUrl });
     const article = await owner.documents.create(CLASSIFIED_ARTICLE);
+    const outline = await owner.documents.create({
+      ...CLASSIFIED_ARTICLE,
+      kind: "outline",
+      title: "CONFIDENTIAL OUTLINE",
+      contentMarkdown: "",
+    });
     await owner.documents.create(CLASSIFIED_CLIP);
     await owner.comments.create({
       targetType: "document",
@@ -106,7 +112,7 @@ describe("P1-01 empty tagAllowlist is a deny-all scope on every read channel", (
       color: "amber",
     });
     await owner.outlineNodes.create({
-      documentId: article.id,
+      documentId: outline.id,
       contentMarkdown: "CONFIDENTIAL-OUTLINE-NODE",
     });
 

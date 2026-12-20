@@ -26,6 +26,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { t } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { act } from "react";
 import {
@@ -1427,7 +1428,8 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       // Failure rolls back only the failed field; newer due-date optimism survives.
       expect(latestHook.priorityDraft).toBe("p2");
       expect(latestHook.dueDateDraft).toBe("2026-12-20");
-      expect(latestHook.actionError).toBe("priority failed");
+      expect(latestHook.actionError).toBe(String(t("tasks.detailAutoSaveFailedAlert")));
+      expect(latestHook.actionError).not.toContain("priority failed");
 
       const remoteWithDue = { ...remoteTask, dueDate: "2026-12-21" };
       await handle.rerender(<Probe task={remoteWithDue} />);
@@ -1501,7 +1503,8 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       expect(latestHook.titleDraft).toBe("Paused Beta");
       expect(latestHook.actionError).toBeNull();
       await handle.rerender(<Probe task={taskA} />);
-      expect(latestHook.actionError).toBe("Alpha background save failed");
+      expect(latestHook.actionError).toBe(String(t("tasks.detailAutoSaveFailedAlert")));
+      expect(latestHook.actionError).not.toContain("Alpha background save failed");
 
       // Delete for A resolving after switching to B must not clear B's draft or close the drawer.
       act(() => {

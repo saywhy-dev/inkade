@@ -6,6 +6,10 @@ import {
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import type { DeadLetterRecord } from "@inkade/sync-engine";
 import type { MobileFetchStatus } from "../api/mobile-http-transport.ts";
+import {
+  resolveMobileUserFacingError,
+  type MobileErrorTranslationKey,
+} from "./errors.ts";
 import type { MobileToastItem } from "../store/app-store.ts";
 import { DARK_ACCENTS, MOBILE_SEMANTIC_COLORS_DARK } from "../theme/token-palettes.ts";
 import type { MobileTheme } from "../theme/tokens.ts";
@@ -123,6 +127,9 @@ export interface DeadLetterItemViewModel {
   readonly title: string;
   readonly kind: string;
   readonly errorText: string;
+  readonly technicalDetail?: string | undefined;
+  readonly isUnknownWriteOutcome: boolean;
+  readonly allowBlindRetry: boolean;
 }
 
 function formatMobileSyncOpLabel(op: SyncMutationOp): string {
@@ -155,13 +162,23 @@ function summarizeMutationTitle(record: DeadLetterRecord): string {
 export function formatDeadLetterItemViewModel(
   item: DeadLetterRecord,
   unknownErrorLabel: string,
+  t?: (key: MobileErrorTranslationKey) => string,
 ): DeadLetterItemViewModel {
-  const codePrefix = item.errorCode ? `${item.errorCode} · ` : "";
+  const translator: (key: MobileErrorTranslationKey) => string =
+    t ?? (() => unknownErrorLabel);
+  const resolved = resolveMobileUserFacingError(
+    { code: item.errorCode, message: item.errorMessage },
+    translator,
+    { isWriteOperation: true },
+  );
   return {
     id: item.mutationId,
     title: summarizeMutationTitle(item),
     kind: formatMobileSyncOpLabel(item.op),
-    errorText: `${codePrefix}${item.errorMessage || unknownErrorLabel}`,
+    errorText: resolved.userMessage,
+    ...(resolved.technicalDetail ? { technicalDetail: resolved.technicalDetail } : {}),
+    isUnknownWriteOutcome: resolved.isUnknownWriteOutcome,
+    allowBlindRetry: resolved.allowBlindRetry,
   };
 }
 
@@ -213,7 +230,7 @@ export function resolveWebFallbackViewState(
   if (!webError) {
     return { showFallbackOverlay, errorReason: offlineFallbackLabel };
   }
-  const errorReason = webError.code ? String(webError.code) : webError.message;
+  const errorReason = webError.code ? String(webError.code) : offlineFallbackLabel;
   return { showFallbackOverlay, errorReason };
 }
 

@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button } from "@inkade/ui";
+import { Button, resolveUserFacingError } from "@inkade/ui";
 import { RefreshIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Component, useEffect, useState, useSyncExternalStore } from "react";
@@ -35,6 +35,17 @@ export function ViewErrorFallback({
   const staleChunk = isStaleChunkError(error);
   const hasWaitingUpdate = !staleChunk && pwaUpdate.updateAvailable;
   const isUpdating = reloading || pwaUpdate.updating;
+  const resolvedError = resolveUserFacingError(error, {
+    fallbackDescription: t("common.errorDesc"),
+  });
+  let description = t("common.errorDesc");
+  if (staleChunk) {
+    description = t("common.staleChunkDesc");
+  } else if (hasWaitingUpdate) {
+    description = t("common.errorDescWithUpdate");
+  } else if (resolvedError.isUnknownWriteOutcome) {
+    description = resolvedError.description;
+  }
 
   useEffect(() => {
     void checkForWaitingSwUpdate();
@@ -56,14 +67,8 @@ export function ViewErrorFallback({
 
   return (
     <ViewLoadErrorCard
-      description={
-        staleChunk
-          ? t("common.staleChunkDesc")
-          : hasWaitingUpdate
-            ? t("common.errorDescWithUpdate")
-            : t("common.errorDesc")
-      }
-      detail={!staleChunk && error.message ? error.message : undefined}
+      description={description}
+      detail={!staleChunk ? resolvedError.technicalDetail : undefined}
       detailAsPre
       icon={staleChunk ? <RotateCcwIcon className="text-primary" /> : undefined}
       leadingActions={

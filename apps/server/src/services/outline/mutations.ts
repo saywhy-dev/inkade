@@ -22,6 +22,7 @@ import {
 } from "../inline-blob-refs.ts";
 import { resolveCanonicalMirrorSource, syncMirrorClusterOp } from "./mirrors.ts";
 import {
+  assertIsOutlineDocument,
   assertMergedOutlineDocumentLimits,
   assertOutlineDocScope,
   assertOutlineInlineTagsAllowed,
@@ -73,6 +74,7 @@ export async function updateNodeWithResultOp(
     } catch (err) {
       rethrowAsResourceNotFound(err, `Outline node "${nodeId}" not found`);
     }
+    assertIsOutlineDocument(activeDoc);
 
     if (!previousNode || previousNode.deletedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Outline node "${nodeId}" not found`);
@@ -84,12 +86,39 @@ export async function updateNodeWithResultOp(
 
     let effectiveUpdateInput = input;
     if (input.mirrorOfNodeId) {
+      const initialMatch = await deps.kernel.proseTree.findOutlineNodeByIdInWorkspace(
+        principal.workspaceId,
+        input.mirrorOfNodeId,
+      );
+      if (!initialMatch || initialMatch.node.deletedAt !== null) {
+        throw new InkadeError("NOT_FOUND", `Outline node "${input.mirrorOfNodeId}" not found`);
+      }
+      const initialDoc = await deps.kernel.proseTree.getDocumentById(
+        principal.workspaceId,
+        initialMatch.documentId,
+      );
+      if (!initialDoc || initialDoc.trashedAt !== null) {
+        throw new InkadeError("NOT_FOUND", `Outline node "${input.mirrorOfNodeId}" not found`);
+      }
+      assertOutlineDocScope(principal, "read", initialDoc, allSpaces);
+      assertIsOutlineDocument(initialDoc);
       const canonical = await resolveCanonicalMirrorSource(
         deps.kernel,
         principal.workspaceId,
         input.mirrorOfNodeId,
         new Set([nodeId]),
       );
+      if (canonical.documentId !== initialMatch.documentId) {
+        const canonicalDoc = await deps.kernel.proseTree.getDocumentById(
+          principal.workspaceId,
+          canonical.documentId,
+        );
+        if (!canonicalDoc || canonicalDoc.trashedAt !== null) {
+          throw new InkadeError("NOT_FOUND", `Outline node "${input.mirrorOfNodeId}" not found`);
+        }
+        assertOutlineDocScope(principal, "read", canonicalDoc, allSpaces);
+        assertIsOutlineDocument(canonicalDoc);
+      }
       effectiveUpdateInput = { ...input, mirrorOfNodeId: canonical.node.id };
     }
 
@@ -153,22 +182,22 @@ export async function updateNodeWithResultOp(
       ? await syncMirrorClusterOp(deps, principal, updated, pendingEvents, undefined, ctx)
       : null;
 
+    await captureOutlineRevisionAuditOp(
+      deps,
+      principal,
+      activeDoc,
+      activeDoc.version,
+      `Update outline node ${updated.id} in "${activeDoc.title}"`,
+      "outline.update",
+      ctx,
+    );
+
     return {
       doc: activeDoc,
       updated,
       syncedSourceDocument,
     };
   });
-
-  await captureOutlineRevisionAuditOp(
-    deps,
-    principal,
-    updatedResult.doc,
-    updatedResult.doc.version,
-    `Update outline node ${updatedResult.updated.id} in "${updatedResult.doc.title}"`,
-    "outline.update",
-    ctx,
-  );
 
   pendingEvents.push({
     doc: updatedResult.doc,
@@ -197,49 +226,44 @@ export async function moveNodeOp(
 ): Promise<OutlineNode> {
   const documentId =
     documentIdHint ??
-    (await resolveOutlineNodeDocumentId(
-        deps.kernel,
+    (await resolveOutlineNodeDocumentId(deps.kernel, principal.workspaceId, nodeId));
+  const { doc, moved } = await deps.kernel.tx.runInTx(async () => {
+    const [activeDoc, allSpaces] = await Promise.all([
+      getActiveOutlineDocOrThrow(deps.kernel, principal.workspaceId, documentId),
+      getAllWorkspaceSpaces(deps.kernel.workspaceAuth, principal.workspaceId),
+    ]);
+    try {
+      assertOutlineDocScope(principal, "write", activeDoc, allSpaces);
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Outline node "${nodeId}" not found`);
+    }
+    assertIsOutlineDocument(activeDoc);
+
+    const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
+    const nextMoved = await deps.kernel.proseTree.moveOutlineNode(
       principal.workspaceId,
+      documentId,
       nodeId,
-    ));
-  const doc = await getActiveOutlineDocOrThrow(
-    deps.kernel,
-    principal.workspaceId,
-    documentId,
-  );
-  const allSpaces = await getAllWorkspaceSpaces(
-    deps.kernel.workspaceAuth,
-    principal.workspaceId,
-  );
-  try {
-    assertOutlineDocScope(principal, "write", doc, allSpaces);
-  } catch (err) {
-    rethrowAsResourceNotFound(err, `Outline node "${nodeId}" not found`);
-  }
+      input,
+      {
+        actorType: principal.actorType,
+        actorId: principal.actorId,
+        batchId: batchCtx?.batchId,
+        executionMode: batchCtx?.executionMode,
+      },
+    );
 
-  const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
-  const moved = await deps.kernel.proseTree.moveOutlineNode(
-    principal.workspaceId,
-    documentId,
-    nodeId,
-    input,
-    {
-      actorType: principal.actorType,
-      actorId: principal.actorId,
-      batchId: batchCtx?.batchId,
-      executionMode: batchCtx?.executionMode,
-    },
-  );
-
-  await captureOutlineRevisionAuditOp(
-    deps,
-    principal,
-    doc,
-    doc.version,
-    `Move outline node ${moved.id} in "${doc.title}"`,
-    "outline.move",
-    ctx,
-  );
+    await captureOutlineRevisionAuditOp(
+      deps,
+      principal,
+      activeDoc,
+      activeDoc.version,
+      `Move outline node ${nextMoved.id} in "${activeDoc.title}"`,
+      "outline.move",
+      ctx,
+    );
+    return { doc: activeDoc, moved: nextMoved };
+  });
 
   publishOutlineEventAfterCommit(
     deps,
@@ -260,48 +284,43 @@ export async function softDeleteNodeOp(
 ): Promise<readonly OutlineNode[]> {
   const documentId =
     documentIdHint ??
-    (await resolveOutlineNodeDocumentId(
-        deps.kernel,
+    (await resolveOutlineNodeDocumentId(deps.kernel, principal.workspaceId, nodeId));
+  const { doc, deleted } = await deps.kernel.tx.runInTx(async () => {
+    const [activeDoc, allSpaces] = await Promise.all([
+      getActiveOutlineDocOrThrow(deps.kernel, principal.workspaceId, documentId),
+      getAllWorkspaceSpaces(deps.kernel.workspaceAuth, principal.workspaceId),
+    ]);
+    try {
+      assertOutlineDocScope(principal, "soft_delete", activeDoc, allSpaces);
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Outline node "${nodeId}" not found`);
+    }
+    assertIsOutlineDocument(activeDoc);
+
+    const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
+    const nextDeleted = await deps.kernel.proseTree.softDeleteOutlineNode(
       principal.workspaceId,
+      documentId,
       nodeId,
-    ));
-  const doc = await getActiveOutlineDocOrThrow(
-    deps.kernel,
-    principal.workspaceId,
-    documentId,
-  );
-  const allSpaces = await getAllWorkspaceSpaces(
-    deps.kernel.workspaceAuth,
-    principal.workspaceId,
-  );
-  try {
-    assertOutlineDocScope(principal, "soft_delete", doc, allSpaces);
-  } catch (err) {
-    rethrowAsResourceNotFound(err, `Outline node "${nodeId}" not found`);
-  }
+      {
+        actorType: principal.actorType,
+        actorId: principal.actorId,
+        batchId: batchCtx?.batchId,
+        executionMode: batchCtx?.executionMode,
+      },
+    );
 
-  const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
-  const deleted = await deps.kernel.proseTree.softDeleteOutlineNode(
-    principal.workspaceId,
-    documentId,
-    nodeId,
-    {
-      actorType: principal.actorType,
-      actorId: principal.actorId,
-      batchId: batchCtx?.batchId,
-      executionMode: batchCtx?.executionMode,
-    },
-  );
-
-  await captureOutlineRevisionAuditOp(
-    deps,
-    principal,
-    doc,
-    doc.version,
-    `Delete outline node ${nodeId} in "${doc.title}"`,
-    "outline.delete",
-    ctx,
-  );
+    await captureOutlineRevisionAuditOp(
+      deps,
+      principal,
+      activeDoc,
+      activeDoc.version,
+      `Delete outline node ${nodeId} in "${activeDoc.title}"`,
+      "outline.delete",
+      ctx,
+    );
+    return { doc: activeDoc, deleted: nextDeleted };
+  });
 
   publishOutlineEventAfterCommit(
     deps,

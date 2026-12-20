@@ -372,7 +372,7 @@ describe("@inkade/clipper background message handlers", () => {
     ).toBe(true);
     expect(await quotaFailedAde.promise).toEqual({
       ok: false,
-      error: "Offline queue storage quota exceeded",
+      error: "STORAGE_QUOTA_EXCEEDED",
     });
 
     webExt.local.set = origSet;

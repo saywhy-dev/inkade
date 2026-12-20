@@ -1,3 +1,5 @@
+import { redactTechnicalDetail } from "@inkade/ui";
+
 export type ClientErrorKind =
   | "error"
   | "unhandledrejection"
@@ -25,35 +27,12 @@ export interface RecordClientErrorContext {
 const MAX_CLIENT_ERRORS = 50;
 const MAX_FIELD_CHARS = 1_200;
 
-const SENSITIVE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]"],
-  [/\bink_(?:emb_)?[A-Za-z0-9_-]{6,}\b/g, "[REDACTED_TOKEN]"],
-  [
-    /((?:authorization|cookie|set-cookie|x-inkade-sidecar-secret|x-api-key)\s*[:=]\s*)([^\r\n;,"'}\]]+)/gi,
-    "$1[REDACTED]",
-  ],
-  [
-    /([?&](?:token|access_token|embedTicket|ticket|secret|password|key|cookie)=)([^&#\s"']+)/gi,
-    "$1[REDACTED]",
-  ],
-  [
-    /("(?:token|accessToken|password|currentPassword|newPassword|secret|cookie|authorization)"\s*:\s*")([^"]*)(")/gi,
-    "$1[REDACTED]$3",
-  ],
-];
-
 const errorRingBuffer: ClientErrorRecord[] = [];
 let nextErrorSeq = 1;
 let installedUninstall: (() => void) | null = null;
 
 export function redactSensitiveErrorText(raw: string): string {
-  let sanitized = raw;
-  for (const [pattern, replacement] of SENSITIVE_PATTERNS) {
-    sanitized = sanitized.replace(pattern, replacement);
-  }
-  return sanitized.length > MAX_FIELD_CHARS
-    ? `${sanitized.slice(0, MAX_FIELD_CHARS)}…`
-    : sanitized;
+  return redactTechnicalDetail(raw, MAX_FIELD_CHARS);
 }
 
 function resolveCurrentRoutePath(): string | undefined {

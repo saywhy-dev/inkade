@@ -85,7 +85,29 @@ describe("@inkade/clipper page-actions runPageAction", () => {
     });
 
     expect(toasts).toEqual([
-      { kind: "error", text: "clipper.highlightFailed|highlight limit reached" },
+      { kind: "error", text: "clipper.highlightFailed|clipper.errorUnknown" },
+    ]);
+  });
+
+  test("localizes classified background error codes instead of exposing raw TIMEOUT or UNAUTHORIZED", async () => {
+    const { toasts, pushToast } = collect();
+    reply = { ok: false, error: "TIMEOUT" };
+    await runPageAction({
+      message: { type: "INKADE_UI_CREATE_HIGHLIGHT" },
+      errorKey: "clipper.highlightFailed",
+      t,
+      pushToast,
+    });
+    reply = { ok: false, error: "UNAUTHORIZED" };
+    await runPageAction({
+      message: { type: "INKADE_UI_CREATE_HIGHLIGHT" },
+      errorKey: "clipper.highlightFailed",
+      t,
+      pushToast,
+    });
+    expect(toasts).toEqual([
+      { kind: "error", text: "clipper.highlightFailed|clipper.errorUnknownWriteOutcome" },
+      { kind: "error", text: "clipper.highlightFailed|clipper.errorUnauthorized" },
     ]);
   });
 
@@ -102,7 +124,7 @@ describe("@inkade/clipper page-actions runPageAction", () => {
       },
     });
 
-    expect(toasts).toEqual([{ kind: "error", text: "clipper.highlightFailed|Failed" }]);
+    expect(toasts).toEqual([{ kind: "error", text: "clipper.highlightFailed|clipper.errorUnknown" }]);
   });
 
   test("toasts the error key when the extension runtime is missing", async () => {
@@ -119,7 +141,7 @@ describe("@inkade/clipper page-actions runPageAction", () => {
 
     expect(webExt.sentMessages).toEqual([]);
     expect(toasts).toEqual([
-      { kind: "error", text: "clipper.clipFailed|Extension runtime unavailable" },
+      { kind: "error", text: "clipper.clipFailed|clipper.errorUnknown" },
     ]);
   });
 });

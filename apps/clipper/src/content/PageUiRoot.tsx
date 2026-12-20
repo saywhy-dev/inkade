@@ -24,7 +24,7 @@ import type {
 } from "../shared/storage/types.ts";
 import { HighlightOverlay } from "./HighlightOverlay.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
-import { formatErrorMessage } from "../shared/webext.ts";
+import { formatLocalizedClipperError } from "../shared/error-format.ts";
 import { runPageAction, sendBgMessage } from "./page-actions.ts";
 import { ReaderOverlay } from "./ReaderOverlay.tsx";
 import { RegionPicker } from "./RegionPicker.tsx";
@@ -221,7 +221,7 @@ export function PageUiRoot({
           pushToast({
             kind: "error",
             text: t("clipper.openInInkadeFailed", {
-              error: formatErrorMessage(error, t("common.unknownError")),
+              error: formatLocalizedClipperError(error, { fallback: t("common.unknownError"), t }),
             }),
           });
         },

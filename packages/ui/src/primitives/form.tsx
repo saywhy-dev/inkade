@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@inkade/i18n";
 import React, { createContext, useContext, useId } from "react";
 import {
   Controller,
@@ -146,13 +147,48 @@ export function FormDescription({
   );
 }
 
+const MAX_FORM_MESSAGE_CHARS = 200;
+
+const UNSAFE_FORM_ERROR_PATTERNS: readonly RegExp[] = [
+  /\bSQLITE_[A-Z0-9_]+\b/i,
+  /\bconstraint\s+failed\b/i,
+  /\b(?:SELECT|DELETE)\b[^\r\n;]*\bFROM\b/i,
+  /\bINSERT\s+INTO\b/i,
+  /\bUPDATE\b[^\r\n;]*\bSET\b/i,
+  /\/(?:Users|home|var|tmp|opt)\/\S+/i,
+  /[A-Za-z]:\\\S+/,
+  /(?:^|\n)\s*at\s+[^\r\n]+:\d+:\d+/m,
+  /Bearer\s+[A-Za-z0-9._~+/=-]+/i,
+  /\bink_(?:emb_)?[A-Za-z0-9_-]{6,}\b/,
+  /(?:authorization|cookie|set-cookie|x-api-key)\s*[:=]/i,
+  /[?&](?:token|access_token|embedTicket|ticket|secret|password|key|cookie)=/i,
+  /\bHTTP\s+5\d\d\b|\b50[0234]\b|internal server error|bad gateway|service unavailable/i,
+  /^(?:Type|Reference|Syntax|Range|URI|Eval)?Error\s*:/i,
+  /^[A-Z][A-Z0-9_]{3,}$/,
+  /\b[A-Z]{2,}(?:_[A-Z0-9]+){2,}\b/,
+];
+
+function resolveSafeFormMessage(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.length > MAX_FORM_MESSAGE_CHARS) {
+    return String(t("errors.validationError"));
+  }
+  for (const pattern of UNSAFE_FORM_ERROR_PATTERNS) {
+    if (pattern.test(trimmed)) {
+      return String(t("errors.validationError"));
+    }
+  }
+  return trimmed;
+}
+
 export function FormMessage({
   className,
   children,
   ...props
 }: React.HTMLAttributes<HTMLParagraphElement>): React.ReactElement | null {
   const { error, formMessageId } = useFormField();
-  const body = error ? String(error.message ?? "") : children;
+  const body = error ? resolveSafeFormMessage(String(error.message ?? "")) : children;
   if (!body) return null;
   return (
     <p

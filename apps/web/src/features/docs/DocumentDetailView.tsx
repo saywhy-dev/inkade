@@ -487,10 +487,7 @@ function renderDocumentLoadErrorCard({
           fallbackDescription: t("document.loadFailedDesc"),
         })
       : null;
-  const detail =
-    isError && docQuery.error instanceof Error && docQuery.error.message.trim()
-      ? docQuery.error.message
-      : documentId;
+  const detail = notFound ? documentId : resolvedError?.technicalDetail;
   const backAction = {
     label: backButtonLabel ?? (canGoBackInHistory ? t("nav.backToPrevious") : t("document.backToLibrary")),
     onClick: onNavigateBack,

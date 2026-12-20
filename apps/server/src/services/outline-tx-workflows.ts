@@ -156,6 +156,7 @@ export async function syncMirrorClusterForNode(
           entityType: "document",
           spaceId: siblingDoc.spaceId,
           tags: siblingDoc.tags,
+          trustTier: siblingDoc.trustTier,
         },
         allSpaces,
       );

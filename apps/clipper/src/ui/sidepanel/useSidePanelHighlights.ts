@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { isTextQuoteComment } from "../../shared/comment-helpers.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
-import { formatErrorMessage, sendMessageEnsuringScript } from "../../shared/webext.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
+import { sendMessageEnsuringScript } from "../../shared/webext.ts";
 import { statusError, statusSuccess } from "../shared/clipper-ui-helpers.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { useSidePanelStore, type NoteSaveState } from "../stores/sidepanel-store.ts";
@@ -151,7 +152,7 @@ export function useSidePanelHighlights(options: {
         if (patchInput.bodyMarkdown !== undefined) setSaveState("dirty");
         patch({
           status: statusError(
-            t("clipper.highlightFailed", { error: formatErrorMessage(err, t("common.unknownError")) }),
+            t("clipper.highlightFailed", { error: formatLocalizedClipperError(err, { fallback: t("common.unknownError"), isWriteOperation: true, t }) }),
           ),
         });
       } finally {

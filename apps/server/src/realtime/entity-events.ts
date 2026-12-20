@@ -108,18 +108,29 @@ export function entityChanged(
   };
 }
 
+/** Optional envelope override for document-scoped child entities (such as `outline_node`). */
+export interface DocumentEntityEventOptions {
+  readonly entityType?: "document" | "outline_node" | undefined;
+  readonly entityId?: string | null | undefined;
+}
+
 /** Envelope for an entity that belongs to a document (document, outline, binding, …). */
 export function documentEntityChanged(
   actor: EntityChangeActor,
   doc: EntityDocumentRef,
   change: EntityChange,
+  options?: DocumentEntityEventOptions,
 ): EntityChangedEvent {
+  const entityType = options?.entityType ?? "document";
+  const entityId =
+    options?.entityId ??
+    (entityType === "outline_node" && change.entityId ? change.entityId : doc.id);
   return {
     type: "entity.changed",
     workspaceId: actor.workspaceId,
     spaceId: doc.spaceId,
-    entityType: "document",
-    entityId: doc.id,
+    entityType,
+    entityId,
     documentId: doc.id,
     documentKind: doc.kind,
     tags: doc.tags,
@@ -179,8 +190,9 @@ export function publishDocumentEntityChanged(
   actor: EntityChangeActor,
   doc: EntityDocumentRef,
   change: EntityChange,
+  options?: DocumentEntityEventOptions,
 ): void {
-  sseHub.publish(documentEntityChanged(actor, doc, change));
+  sseHub.publish(documentEntityChanged(actor, doc, change, options));
 }
 
 export function publishSpaceEntityChanged(

@@ -16,6 +16,7 @@ import type {
   RevisionDiffResult,
   WakeEnvelope,
 } from "@inkade/core";
+import { redactSensitiveSecrets } from "../lib/redact-secrets.ts";
 import { buildSpacePathIndex } from "../lib/space-tree-utils.ts";
 import type { AttachmentUploadSpec } from "../services/attachment-service.ts";
 import type { WhoAmIScopeResult } from "../services/token-service.ts";
@@ -276,6 +277,45 @@ export function projectRequestHumanDecisionResultForMcp(res: {
   };
 }
 
+const MAX_MCP_DIAGNOSTIC_CHARS = 800;
+
+const MCP_SENSITIVE_SQL_OR_PATH_PATTERNS: readonly RegExp[] = [
+  /\b(token|secret|password|cookie)\s*[:=]\s*["']?[^\s"'`,;}\]]+/i,
+  /\bSQLITE_[A-Z_]+\b/,
+  /\b(?:UNIQUE|PRIMARY KEY|FOREIGN KEY|CHECK|NOT NULL)\s+constraint failed/i,
+  /\b(?:SELECT|INSERT|UPDATE|DELETE)\s+[^;\n]*\b(?:FROM|INTO|SET)\b/i,
+  /^\s*at\s+.*(?::\d+:\d+|\([^)]+\))\s*$/m,
+  /\bat\s+[^\s(]+\s*\([^)]*:\d+:\d+\)/,
+  /\/(?:Users|home|var|tmp|opt|etc)\/[^\s):"',;]+/,
+  /[A-Za-z]:\\[^\s):"',;]+/,
+];
+
+const LEADING_ERROR_CODE_RE = /^([A-Za-z][A-Za-z0-9_.-]{1,47})\b/;
+const DISALLOWED_LEADING_CODES = new Set(["SELECT", "INSERT", "UPDATE", "DELETE", "Bearer", "Authorization"]);
+
+function hasSensitiveDiagnosticContent(raw: string, afterSecretRedaction: string): boolean {
+  if (afterSecretRedaction !== raw) return true;
+  return MCP_SENSITIVE_SQL_OR_PATH_PATTERNS.some((pattern) => pattern.test(raw));
+}
+
+function redactMcpDiagnosticText(raw: string): string {
+  const afterSecrets = redactSensitiveSecrets(raw);
+  if (hasSensitiveDiagnosticContent(raw, afterSecrets)) {
+    const match = LEADING_ERROR_CODE_RE.exec(raw.trim());
+    const candidate = match?.[1];
+    const isSafeCode =
+      candidate !== undefined &&
+      !candidate.startsWith("SQLITE_") &&
+      !DISALLOWED_LEADING_CODES.has(candidate) &&
+      !candidate.includes("sk-") &&
+      !candidate.includes("ink_");
+    return isSafeCode ? `${candidate} [REDACTED]` : "[REDACTED]";
+  }
+  return afterSecrets.length > MAX_MCP_DIAGNOSTIC_CHARS
+    ? `${afterSecrets.slice(0, MAX_MCP_DIAGNOSTIC_CHARS)}...`
+    : afterSecrets;
+}
+
 export function projectWakeEventForMcp(wake: WakeEnvelope): Record<string, unknown> {
   return {
     id: wake.id,
@@ -297,7 +337,9 @@ export function projectWakeEventForMcp(wake: WakeEnvelope): Record<string, unkno
     sourcePayload: { ...wake.sourcePayload },
     deliveryStatus: wake.deliveryStatus,
     attemptCount: wake.attemptCount,
-    ...(wake.lastError !== undefined ? { lastError: wake.lastError } : {}),
+    ...(wake.lastError !== undefined
+      ? { lastError: wake.lastError === null ? null : redactMcpDiagnosticText(wake.lastError) }
+      : {}),
     createdAt: wake.createdAt,
     deliveredAt: wake.deliveredAt,
     ackedAt: wake.ackedAt,
@@ -330,7 +372,7 @@ export function projectAuditLogForMcp(log: AuditLogRecord): Record<string, unkno
     entityType: log.entityType,
     entityId: log.entityId,
     decision: log.decision,
-    reason: log.reason,
+    reason: typeof log.reason === "string" ? redactMcpDiagnosticText(log.reason) : log.reason,
     summary: log.summary,
     createdAt: log.createdAt,
     ...(log.entityVersionBefore !== undefined
@@ -341,9 +383,25 @@ export function projectAuditLogForMcp(log: AuditLogRecord): Record<string, unkno
       : {}),
     ...(log.beforeRevisionId !== undefined ? { beforeRevisionId: log.beforeRevisionId } : {}),
     ...(log.afterRevisionId !== undefined ? { afterRevisionId: log.afterRevisionId } : {}),
-    ...(log.diffPreview !== undefined ? { diffPreview: log.diffPreview } : {}),
+    ...(log.diffPreview !== undefined
+      ? {
+          diffPreview: log.diffPreview
+            ? {
+                oldSnippet: redactMcpDiagnosticText(log.diffPreview.oldSnippet),
+                newSnippet: redactMcpDiagnosticText(log.diffPreview.newSnippet),
+              }
+            : log.diffPreview,
+        }
+      : {}),
     ...(log.reversible !== undefined ? { reversible: log.reversible } : {}),
-    ...(log.irreversibleReason !== undefined ? { irreversibleReason: log.irreversibleReason } : {}),
+    ...(log.irreversibleReason !== undefined
+      ? {
+          irreversibleReason:
+            typeof log.irreversibleReason === "string"
+              ? redactMcpDiagnosticText(log.irreversibleReason)
+              : log.irreversibleReason,
+        }
+      : {}),
     ...(log.batchId !== undefined ? { batchId: log.batchId } : {}),
     ...(log.executionMode !== undefined ? { executionMode: log.executionMode } : {}),
     ...(log.reversedByAuditId !== undefined ? { reversedByAuditId: log.reversedByAuditId } : {}),

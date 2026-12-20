@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { appendClipToDaily, createClipperSdkClient } from "../../core/connection.ts";
 import { resolveWebAppDocUrl } from "../../shared/storage/settings.ts";
 import type { ClipperSettings } from "../../shared/storage/types.ts";
-import { formatErrorMessage } from "../../shared/webext.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { statusError, statusSuccess } from "../shared/clipper-ui-helpers.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import {
@@ -197,7 +197,10 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
         console.warn("[Inkade Clipper] Related search failed:", err);
         patch({
           relatedHits: [],
-          relatedError: formatErrorMessage(err, t("common.unknownError")),
+          relatedError: formatLocalizedClipperError(err, {
+            fallback: t("common.unknownError"),
+            t,
+          }),
         });
       } finally {
         if (seq === requestSeqRef.current) {
@@ -248,7 +251,13 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
       } catch (err) {
         patch({
           status: statusError(
-            t("clipper.clipFailed", { error: formatErrorMessage(err, t("common.unknownError")) }),
+            t("clipper.clipFailed", {
+              error: formatLocalizedClipperError(err, {
+                fallback: t("common.unknownError"),
+                isWriteOperation: true,
+                t,
+              }),
+            }),
           ),
         });
       }

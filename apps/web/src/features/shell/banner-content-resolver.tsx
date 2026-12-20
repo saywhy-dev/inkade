@@ -151,7 +151,7 @@ function resolveProtocolMismatchBannerReason(
       return t("sync.protocolReasonVersionMismatch");
     default:
       return reason
-        ? resolveUserFacingError(reason).description
+        ? t("sync.protocolReasonUnknown")
         : t("sync.quotaOutboxProtectedHint");
   }
 }

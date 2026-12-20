@@ -5,7 +5,7 @@ import { createClipperSdkClient } from "../../core/connection.ts";
 import { syncHighlightToInkade, syncSelectionClipToInkade } from "../../core/sync.ts";
 import { submitClipWithFeedback } from "../../shared/clip-submission.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
-import { formatErrorMessage } from "../../shared/webext.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { statusError, statusSuccess } from "../shared/clipper-ui-helpers.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
@@ -117,7 +117,7 @@ export function usePopupHighlightActions(options: {
         onError: (error) => {
           patch({
             status: statusError(
-              t("clipper.highlightFailed", { error: formatErrorMessage(error, t("common.unknownError")) }),
+              t("clipper.highlightFailed", { error: formatLocalizedClipperError(error, { fallback: t("common.unknownError"), isWriteOperation: true, t }) }),
             ),
           });
         },
@@ -194,7 +194,7 @@ export function usePopupHighlightActions(options: {
         onError: (error) => {
           patch({
             status: statusError(
-              t("clipper.clipFailed", { error: formatErrorMessage(error, t("common.unknownError")) }),
+              t("clipper.clipFailed", { error: formatLocalizedClipperError(error, { fallback: t("common.unknownError"), isWriteOperation: true, t }) }),
             ),
           });
         },

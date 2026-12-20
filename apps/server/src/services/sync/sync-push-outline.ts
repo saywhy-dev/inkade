@@ -2,6 +2,7 @@ import { ID_PREFIXES, InkadeError } from "@inkade/core";
 import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import { OutlineBaselineConflictError, assertOutlineBatchBaselines } from "../outline/baseline-conflict.ts";
 import {
+  assertIsOutlineDocument,
   assertMergedOutlineDocumentLimits,
   buildNextOutlineNodesForBatch,
 } from "../outline/types.ts";
@@ -55,12 +56,7 @@ async function handleOutlineBatch(
     doc,
     requiredAction,
   );
-  if (doc.kind !== "outline") {
-    throw new InkadeError(
-      "VALIDATION_ERROR",
-      `Document ${doc.id} is not an outline (kind: ${doc.kind})`,
-    );
-  }
+  assertIsOutlineDocument(doc);
 
   if (doc.trashedAt !== null) {
     throw new InkadeError(
@@ -218,6 +214,7 @@ async function handleDailyAppend(
     dailyDoc,
     "append",
   );
+  assertIsOutlineDocument(dailyDoc);
   assertOutlineInlineTagsForWrite(principal, "append", dailyDoc, spaces, [
     op.input.contentMarkdown,
     op.input.noteMarkdown,

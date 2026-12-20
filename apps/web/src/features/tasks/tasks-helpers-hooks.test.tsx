@@ -675,7 +675,8 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
         await Promise.resolve();
       });
       expect(stateBox.save).toBe("error");
-      expect(stateBox.error?.message).toBe("save boom");
+      expect(stateBox.error?.message).toBe("Failed to save changes. Check your connection and retry.");
+      expect(stateBox.error?.message).not.toContain("save boom");
       expect(api!.titleDirtyRef.current).toBe(true);
 
       shouldFail = false;

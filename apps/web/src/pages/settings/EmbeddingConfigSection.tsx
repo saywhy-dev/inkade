@@ -9,6 +9,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
+  CopyButton,
   FormControl,
   FormField,
   FormItem,
@@ -160,9 +161,21 @@ function EmbeddingFooterBar({
               {resolvedEmbError?.technicalDetail ? (
                 <details className="pl-5 text-[11px] text-muted-foreground">
                   <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
-                  <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
-                    {resolvedEmbError.technicalDetail}
-                  </pre>
+                  <div className="mt-1 flex flex-col gap-1.5">
+                    <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                      {resolvedEmbError.technicalDetail}
+                    </pre>
+                    <div className="flex justify-end">
+                      <CopyButton
+                        copiedLabel={t("errors.technicalDetailsCopied")}
+                        label={t("errors.copyTechnicalDetails")}
+                        showLabel
+                        size="xs"
+                        value={resolvedEmbError.technicalDetail}
+                        variant="outline"
+                      />
+                    </div>
+                  </div>
                 </details>
               ) : null}
             </div>

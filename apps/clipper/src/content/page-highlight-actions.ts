@@ -2,7 +2,7 @@ import type { DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/c
 import type { Dispatch, SetStateAction } from "react";
 import { getCommentQuote, isTextQuoteComment } from "../shared/comment-helpers.ts";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
-import { formatErrorMessage } from "../shared/webext.ts";
+import { formatLocalizedClipperError } from "../shared/error-format.ts";
 import { locateHighlightRange } from "./highlight-renderer.ts";
 import { sendBgMessage, type PageTranslate } from "./page-actions.ts";
 import type { PushToast } from "./use-page-toasts.tsx";
@@ -89,7 +89,11 @@ export function deleteHighlightWithUndo(params: {
             pushToast({
               kind: "error",
               text: t("clipper.highlightFailed", {
-                error: res?.error || t("common.unknownError"),
+                error: formatLocalizedClipperError(res?.error, {
+                  fallback: t("common.unknownError"),
+                  isWriteOperation: true,
+                  t,
+                }),
               }),
             });
           }
@@ -97,7 +101,9 @@ export function deleteHighlightWithUndo(params: {
           setHighlights((prev) => [highlight, ...prev]);
           pushToast({
             kind: "error",
-            text: t("clipper.highlightFailed", { error: formatErrorMessage(err) }),
+            text: t("clipper.highlightFailed", {
+              error: formatLocalizedClipperError(err, { isWriteOperation: true, t }),
+            }),
           });
         }
       })();
@@ -120,7 +126,9 @@ export function deleteHighlightWithUndo(params: {
         }).catch((err) => {
           pushToast({
             kind: "error",
-            text: t("clipper.highlightFailed", { error: formatErrorMessage(err) }),
+            text: t("clipper.highlightFailed", {
+              error: formatLocalizedClipperError(err, { isWriteOperation: true, t }),
+            }),
           });
         });
       }

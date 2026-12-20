@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { asAuditBatchId, asSpaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { assertMergedOutlineDocumentLimits } from "./outline/types.ts";
 import {
   createTestApp,
   expectInkadeError,
@@ -619,5 +620,104 @@ describe("Core domain services: edge cases, invariants, and transactional rollba
     );
     expect(staleRow?.deliveryStatus).toBe("expired");
     expect(asSpaceId(DEFAULT_SPACE_IDS.research)).toBe(DEFAULT_SPACE_IDS.research);
+  });
+
+  test("outline batch/rollover and embedded entity guards reject invalid targets without leaking", async () => {
+    const { instance } = await createTestApp({ prefix: "inkade-domain-batch-mut-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const doc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Outline Guard Doc",
+      contentMarkdown: "",
+    });
+    const otherDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Outline Guard Other",
+      contentMarkdown: "",
+    });
+    const node = await instance.services.outline.createNode(owner, {
+      documentId: doc.id,
+      parentNodeId: null,
+      contentMarkdown: "live item",
+      checked: false,
+    });
+    const deletedUnchecked = await instance.services.outline.createNode(owner, {
+      documentId: doc.id,
+      parentNodeId: null,
+      contentMarkdown: "deleted #forbidden",
+      checked: false,
+    });
+    await instance.services.outline.softDeleteNode(owner, deletedUnchecked.id, doc.id);
+
+    // Scoped token with tagAllowlist=["allowed"] rolling over skips deleted unchecked nodes with #forbidden.
+    const taggedDoc = await instance.services.document.updateDocument(owner, otherDoc.id, {
+      tags: ["allowed"],
+    });
+    await instance.services.document.updateDocument(owner, doc.id, { tags: ["allowed"] });
+    const taggedToken = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      tagAllowlist: ["allowed"],
+      includeDescendants: true,
+      denyHardDelete: true,
+    });
+    const rolled = await instance.services.outline.rolloverUncheckedNodes(
+      taggedToken,
+      doc.id,
+      taggedDoc.id,
+    );
+    expect(rolled).toHaveLength(1);
+
+    // batchMutate with no documentId resolves document from non-create op, rejects mismatched per-op documentId,
+    // handles missing-parent move during limit projection, and rejects missing embedded outline_node.
+    const updated = await instance.services.outline.batchMutate(owner, {
+      operations: [{ op: "update", nodeId: node.id, contentMarkdown: "via node lookup" }],
+    });
+    expect(updated.documentId).toBe(doc.id);
+    await expectInkadeError(
+      instance.services.outline.batchMutate(owner, {
+        documentId: doc.id,
+        operations: [{ op: "update", documentId: otherDoc.id, nodeId: node.id, contentMarkdown: "cross-doc" }],
+      }),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
+    const validEmbedNode = await instance.services.outline.createNode(owner, {
+      documentId: doc.id,
+      parentNodeId: null,
+      contentMarkdown: "valid embed",
+      embeddedEntity: { entityType: "outline_node", entityId: node.id },
+    });
+    expect(validEmbedNode.embeddedEntity?.entityId).toBe(node.id);
+    await instance.services.outline.batchMutate(owner, {
+      documentId: doc.id,
+      operations: [
+        { op: "move", nodeId: node.id, parentNodeId: null },
+        { op: "delete", nodeId: node.id },
+      ],
+    });
+    await expectInkadeError(
+      instance.services.outline.createNode(owner, {
+        documentId: doc.id,
+        parentNodeId: null,
+        contentMarkdown: "bad embed",
+        embeddedEntity: { entityType: "outline_node", entityId: "nod_missing_embed_1" },
+      }),
+      { status: 404, code: "NOT_FOUND" },
+    );
+
+    // Pure unit check: merged outline tag limit rejects combined doc tags + node inline tags exceeding 200.
+    const inlineTags = Array.from({ length: 60 }, (_, i) => `#nt${i}`).join(" ");
+    let mergedTagErr: unknown;
+    try {
+      assertMergedOutlineDocumentLimits(
+        { kind: "outline", tags: Array.from({ length: 150 }, (_, i) => `dt${i}`) },
+        [{ contentMarkdown: inlineTags }],
+      );
+    } catch (err) {
+      mergedTagErr = err;
+    }
+    expect((mergedTagErr as { code?: string } | undefined)?.code).toBe("VALIDATION_ERROR");
   });
 });

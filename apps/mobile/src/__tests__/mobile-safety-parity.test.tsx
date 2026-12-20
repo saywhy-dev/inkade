@@ -349,7 +349,8 @@ describe("Wave 3D Task 3.1 — ActionSafetyPolicy mobile parity", () => {
 
       const undoBtn = await screen.waitFor(() => screen.queryByTestId("global-toast-undo-btn"));
       await screen.press(undoBtn);
-      await screen.waitFor(() => screen.queryByText("Permission revoked"));
+      await screen.waitFor(() => screen.queryByText(enUS.common.unknownError));
+      expect(screen.queryByText("Permission revoked")).toBeNull();
       expect(screen.queryByTestId("trash-row-doc_trashed_1")).toBeNull();
     } finally {
       if (origEnqueueDesc) {

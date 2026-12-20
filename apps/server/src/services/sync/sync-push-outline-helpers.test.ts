@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { asOutlineNodeId, type OutlineNode } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
-import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../test/harness.ts";
+import {
+  createTestApp,
+  expectInkadeError,
+  makeOwnerPrincipal,
+  registerAutoCleanup,
+} from "../../test/harness.ts";
 import {
   reconcileOutlineCommentAnchors,
   resolveAuthorizedMirrorTarget,
@@ -70,6 +75,11 @@ describe("sync-push-outline-helpers", () => {
     expect(valid).toEqual({ afterNodeId: s1.id, beforeNodeId: s2.id, orderKey: undefined });
     expect(warningsValid).toHaveLength(0);
 
+    const warningsNullAfter: string[] = [];
+    const nullAfter = validateSiblingPositionRefs(map, p1, null, s2.id, undefined, "nod_new", warningsNullAfter);
+    expect(nullAfter).toEqual({ afterNodeId: undefined, beforeNodeId: s2.id, orderKey: undefined });
+    expect(warningsNullAfter).toHaveLength(0);
+
     const warningsMismatch: string[] = [];
     const mismatch = validateSiblingPositionRefs(
       map,
@@ -134,12 +144,30 @@ describe("sync-push-outline-helpers", () => {
       anchor: { nodeId: nodeC.id, quote: "Original gamma", anchorStatus: "anchored" },
       bodyMarkdown: "live node comment",
     });
+    const commentLiveMatched = await instance.services.entityComment.createComment(owner, {
+      targetType: "outline_node",
+      targetId: nodeC.id,
+      anchorKind: "text_quote",
+      anchor: { nodeId: nodeC.id, quote: "Gamma changed", anchorStatus: "orphaned" },
+      bodyMarkdown: "live matched node comment",
+    });
     const commentDoc = await instance.services.entityComment.createComment(owner, {
       targetType: "document",
       targetId: doc.id,
       anchorKind: "text_quote",
       anchor: { quote: "Beta line", anchorStatus: "orphaned" },
       bodyMarkdown: "doc comment",
+    });
+    const commentDocResolved = await instance.services.entityComment.createComment(owner, {
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Missing quote", anchorStatus: "anchored" },
+      bodyMarkdown: "resolved doc comment",
+    });
+    await instance.kernel.object.updateComment(owner.workspaceId, commentDocResolved.id, {
+      status: "resolved",
+      expectedVersion: commentDocResolved.version,
     });
     const nodeBEntry = { ...nodeB, id: asOutlineNodeId("nod_tie_1"), orderKey: "a1", contentText: "", noteText: "" };
     const nodeCEntry = { ...nodeC, orderKey: "a1", contentText: "", noteText: "" };
@@ -170,7 +198,9 @@ describe("sync-push-outline-helpers", () => {
     expect(orphaned.sort()).toEqual([commentNode.id, commentLiveUpdated.id].sort());
     expect((await instance.kernel.object.getCommentById(owner.workspaceId, commentNode.id))?.anchor?.anchorStatus).toBe("orphaned");
     expect((await instance.kernel.object.getCommentById(owner.workspaceId, commentLiveUpdated.id))?.anchor?.anchorStatus).toBe("orphaned");
+    expect((await instance.kernel.object.getCommentById(owner.workspaceId, commentLiveMatched.id))?.anchor?.anchorStatus).toBe("anchored");
     expect((await instance.kernel.object.getCommentById(owner.workspaceId, commentDoc.id))?.anchor?.anchorStatus).toBe("anchored");
+    expect((await instance.kernel.object.getCommentById(owner.workspaceId, commentDocResolved.id))?.anchor?.anchorStatus).toBe("anchored");
     expect((await instance.kernel.object.getCommentById(owner.workspaceId, commentCombinedOrder.id))?.anchor?.anchorStatus).toBe("anchored");
   });
 
@@ -214,9 +244,42 @@ describe("sync-push-outline-helpers", () => {
     expect(await resolveAuthorizedMirrorTarget(deps, owner, spaces, "nod_missing_1", warnings, "ctx")).toBeUndefined();
     expect(warnings).toHaveLength(1);
 
+    const stateBefore = await instance.kernel.syncAudit.ensureWorkspaceState(owner.workspaceId);
     await syncPermittedMirrorSiblings(deps, owner, spaces, { ...rootNode, contentMarkdown: "Synced!" });
     expect(
       (await instance.kernel.proseTree.getOutlineNodeById(docB.id, mirrorNode.id))?.contentMarkdown,
     ).toBe("Synced!");
+    const changes = await instance.kernel.syncAudit.listChangelogSince(
+      owner.workspaceId,
+      stateBefore.currentSeq,
+      { limit: 20 },
+    );
+    expect(changes.some((c) => c.entityType === "document" && c.entityId === docB.id)).toBe(true);
+
+    const docC = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Mirror C",
+      contentMarkdown: "",
+    });
+    const mirrorNodeC = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: docC.id,
+      parentNodeId: null,
+      contentMarkdown: "Original",
+      mirrorOfNodeId: mirrorNode.id,
+    });
+    // Direct self-mirror, 2-hop A -> B -> A, and 3-hop A -> B -> C -> A cycles reject with INVALID_PARENT_CYCLE.
+    await expectInkadeError(
+      resolveAuthorizedMirrorTarget(deps, owner, spaces, rootNode.id, warnings, rootNode.id),
+      { status: 422, code: "INVALID_PARENT_CYCLE" },
+    );
+    await expectInkadeError(
+      resolveAuthorizedMirrorTarget(deps, owner, spaces, mirrorNode.id, warnings, rootNode.id),
+      { status: 422, code: "INVALID_PARENT_CYCLE" },
+    );
+    await expectInkadeError(
+      resolveAuthorizedMirrorTarget(deps, owner, spaces, mirrorNodeC.id, warnings, rootNode.id),
+      { status: 422, code: "INVALID_PARENT_CYCLE" },
+    );
   });
 });

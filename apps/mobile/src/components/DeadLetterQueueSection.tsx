@@ -4,9 +4,11 @@ import { CopyIcon } from "@solar-icons/react-native/linear/copy";
 import { DownloadMinimalisticIcon } from "@solar-icons/react-native/linear/download-minimalistic";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
+import React, { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { formatDeadLetterItemViewModel } from "../lib/view-models.ts";
+import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import type {
   DeadLetterDiscardPreviewState,
@@ -38,17 +40,45 @@ export function DeadLetterQueueSection({
 }: DeadLetterQueueSectionProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
 
   if (items.length === 0) {
     return null;
   }
 
+  const toggleDetails = (id: string): void => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleCopyDetails = (detail: string): void => {
+    void Clipboard.setStringAsync(detail)
+      .then(() => {
+        useAppStore.getState().showToast({
+          message: t("errors.technicalDetailsCopied"),
+          tone: "success",
+        });
+      })
+      .catch(() => {
+        useAppStore.getState().showToast({
+          message: t("common.unknownError"),
+          tone: "error",
+        });
+      });
+  };
+
   return (
     <View style={[styles.wrapper, { borderTopColor: theme.colors.hairline }]}>
       {items.map((item) => {
-        const vm = formatDeadLetterItemViewModel(item, t("common.unknownError"));
+        const vm = formatDeadLetterItemViewModel(item, t("common.unknownError"), t);
         const isBusy = busyIds.has(vm.id);
         const isOversized = item.errorCode === "PAYLOAD_TOO_LARGE";
+        const blockRetry = isOversized || vm.isUnknownWriteOutcome;
+        const detailsExpanded = expandedIds.has(vm.id);
 
         return (
           <View
@@ -69,9 +99,42 @@ export function DeadLetterQueueSection({
                 {isOversized ? t("sync.settingsDeadLetterOversizedBadge") : vm.kind}
               </Text>
             </View>
-            <Text numberOfLines={2} style={[styles.itemError, { color: theme.colors.destructive }]}>
+            <Text style={[styles.itemError, { color: theme.colors.destructive }]}>
               {vm.errorText}
             </Text>
+            {vm.technicalDetail ? (
+              <View style={styles.detailBlock}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: detailsExpanded }}
+                  onPress={() => toggleDetails(vm.id)}
+                  style={styles.detailToggle}
+                  testID={`mobile-dead-letter-details-toggle-${vm.id}`}
+                >
+                  <Text style={[styles.detailToggleText, { color: theme.colors.mutedForeground }]}>
+                    {t("mobile.offline.technicalDetailsLabel")}
+                  </Text>
+                </Pressable>
+                {detailsExpanded ? (
+                  <View
+                    style={[styles.exportPreview, { borderColor: theme.colors.hairline }]}
+                    testID={`mobile-dead-letter-details-${vm.id}`}
+                  >
+                    <Text selectable style={[styles.exportJson, { color: theme.colors.foreground }]}>
+                      {vm.technicalDetail}
+                    </Text>
+                    <MobileButton
+                      icon={<CopyIcon size={13} color={theme.colors.foreground} />}
+                      label={t("mobile.offline.copyTechnicalDetails")}
+                      onPress={() => handleCopyDetails(vm.technicalDetail!)}
+                      size="sm"
+                      testID={`mobile-dead-letter-copy-details-${vm.id}`}
+                      variant="secondary"
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
             {isOversized ? (
               <Text
                 testID={`mobile-dead-letter-oversized-${vm.id}`}
@@ -85,7 +148,7 @@ export function DeadLetterQueueSection({
                 testID={`mobile-dead-letter-retry-${vm.id}`}
                 size="sm"
                 variant="secondary"
-                disabled={isBusy || isOversized}
+                disabled={isBusy || blockRetry}
                 icon={<RefreshIcon size={13} color={theme.colors.actionTint} />}
                 label={t("common.retry")}
                 onPress={() => onRetry(vm.id)}
@@ -319,6 +382,19 @@ const styles = StyleSheet.create({
   itemError: {
     fontSize: 14,
     lineHeight: 20,
+  },
+  detailBlock: {
+    gap: 6,
+  },
+  detailToggle: {
+    alignSelf: "flex-start",
+    paddingVertical: 4,
+  },
+  detailToggleText: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: "600",
+    textDecorationLine: "underline",
   },
   actionsRow: {
     flexDirection: "row",

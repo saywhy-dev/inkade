@@ -103,7 +103,8 @@ describe("@inkade/clipper page highlight delete acknowledgement", () => {
     expect(run.highlights.at(-1)).toEqual([HIGHLIGHT]);
     const errorToast = run.toasts.find((toast) => toast.kind === "error");
     expect(errorToast).toBeDefined();
-    expect(errorToast?.text).toContain("HTTP 403: forbidden");
+    expect(errorToast?.text).toContain(String(t("clipper.errorForbidden")));
+    expect(errorToast?.text).not.toContain("HTTP 403: forbidden");
   });
 
   test("a successful delete keeps the optimistic state", async () => {

@@ -665,9 +665,11 @@ describe("document UI craft wave 2.2 behaviors", () => {
       expect(errCard?.getAttribute("role")).toBe("alert");
       expect(errCard?.textContent).toContain("Unable to load document");
       expect(errCard?.textContent).toContain("Database unavailable");
-      const buttons = Array.from(errCard?.querySelectorAll("button") ?? []);
-      expect(buttons[0]?.textContent).toBe("Retry");
-      expect(buttons[1]?.textContent).toBe("Back to Library");
+      const actionButtons = Array.from(errCard?.querySelectorAll("button") ?? []).filter(
+        (btn) => btn.closest("details") === null,
+      );
+      expect(actionButtons[0]?.textContent).toBe("Retry");
+      expect(actionButtons[1]?.textContent).toBe("Back to Library");
     } finally {
       await app500.unmount();
     }

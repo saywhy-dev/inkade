@@ -3,8 +3,12 @@ import { initInkadeI18n, t } from "@inkade/i18n";
 import {
   createInkadeNotifier,
   ERROR_CODE_KEY_MAP,
+  isUnknownWriteOutcomeLike,
   presentUserFacingError,
+  redactTechnicalDetail,
   resolveUserFacingError,
+  UI_ERROR_CATEGORIES,
+  UI_ERROR_CODE_METADATA,
   type ToastManagerLike,
 } from "./notifier.ts";
 
@@ -142,7 +146,7 @@ describe("createInkadeNotifier", () => {
     expect(closed).toEqual(["toast_1", "toast_1"]);
     expect(added[1]).toEqual({
       title: "Could not revert",
-      description: String(t("errors.networkError")),
+      description: String(t("errors.unknownWriteOutcome")),
       type: "error",
       timeout: 5000,
     });
@@ -271,7 +275,7 @@ describe("createInkadeNotifier", () => {
     const { manager, added } = createFakeToastManager();
     const notifier = createInkadeNotifier(manager);
     notifier.error("同步失败", "signal timed out");
-    expect(added[0]?.description).toBe("请求响应超时，请稍后再试。");
+    expect(added[0]?.description).toBe(String(t("errors.timeout")));
     expect(added[0]?.description).not.toContain("signal timed out");
 
     // presentUserFacingError emits localized copy verbatim instead of reclassifying it as UNKNOWN.
@@ -337,5 +341,73 @@ describe("createInkadeNotifier", () => {
     }
     expect(resolveUserFacingError({ status: 422, message: "cycle" }).code).toBe("INVALID_PARENT_CYCLE");
     expect(resolveUserFacingError({ status: 403, message: "denied" }).code).toBe("FORBIDDEN");
+    expect([...UI_ERROR_CATEGORIES]).toEqual([
+      "retryable",
+      "permanent",
+      "protocol",
+      "auth",
+      "conflict",
+      "not_found",
+    ]);
+    expect(Object.keys(UI_ERROR_CODE_METADATA).sort()).toEqual([...coreCodes].sort());
+  });
+
+  it("redacts SQL/SQLite errors, absolute paths, stack frames, caps at 800 chars, and flags unknown write outcomes", () => {
+    const raw =
+      "SQLITE_BUSY: UNIQUE constraint failed CANARY_SQLITE_SECRET Bearer tok_canary ink_live_abcdef123456 /Users/secret/db.sqlite C:\\Users\\secret\\db.sqlite\n    at saveDoc (/Users/secret/app.ts:12:34)";
+    const redacted = redactTechnicalDetail(raw);
+    expect(redacted).not.toContain("CANARY_SQLITE_SECRET");
+    expect(redacted).not.toContain("tok_canary");
+    expect(redacted).not.toContain("ink_live_abcdef123456");
+    expect(redacted).not.toContain("/Users/secret");
+    expect(redacted).not.toContain("C:\\Users\\secret");
+    expect(redacted).toContain("[SQL]");
+    expect(redacted).toContain("Bearer [REDACTED]");
+    expect(redacted).toContain("[REDACTED_TOKEN]");
+    expect(redacted).toContain("[PATH]");
+    expect(redacted).toContain("[STACK_FRAME]");
+
+    expect(redactTechnicalDetail("SELECT secret FROM api_tokens WHERE id = 1")).toBe("[SQL]");
+    expect(redactTechnicalDetail("a".repeat(1200)).length).toBeLessThanOrEqual(801);
+
+    const timeoutErr = Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    expect(isUnknownWriteOutcomeLike(timeoutErr)).toBe(true);
+    expect(isUnknownWriteOutcomeLike({ status: 504 })).toBe(true);
+    expect(isUnknownWriteOutcomeLike({ code: "INTERNAL_ERROR" })).toBe(true);
+    expect(isUnknownWriteOutcomeLike({ code: "RATE_LIMITED" })).toBe(false);
+
+    initInkadeI18n("en-US");
+    const contrastCases = [
+      { err: timeoutErr, readKey: "errors.timeout" },
+      { err: { status: 504, message: "Gateway Timeout" }, readKey: "errors.timeout" },
+      { err: { code: "INTERNAL_ERROR", message: "boom" }, readKey: "errors.internalError" },
+      { err: new TypeError("Failed to fetch"), readKey: "errors.networkError" },
+    ] as const;
+    for (const { err, readKey } of contrastCases) {
+      const readDefault = resolveUserFacingError(err);
+      expect(readDefault.isUnknownWriteOutcome).toBe(false);
+      expect(readDefault.allowBlindRetry).toBe(true);
+      expect(readDefault.description).toBe(String(t(readKey)));
+      expect(readDefault.description).not.toBe(String(t("errors.unknownWriteOutcome")));
+
+      const readExplicit = resolveUserFacingError(err, { isWriteOperation: false });
+      expect(readExplicit.isUnknownWriteOutcome).toBe(false);
+      expect(readExplicit.allowBlindRetry).toBe(true);
+      expect(readExplicit.description).toBe(String(t(readKey)));
+
+      const writeExplicit = resolveUserFacingError(err, { isWriteOperation: true });
+      expect(writeExplicit.isUnknownWriteOutcome).toBe(true);
+      expect(writeExplicit.allowBlindRetry).toBe(false);
+      expect(writeExplicit.description).toBe(String(t("errors.unknownWriteOutcome")));
+      expect(writeExplicit.userMessage).toBe(String(t("errors.unknownWriteOutcome")));
+    }
+
+    const { manager: writeManager, added: writeAdded } = createFakeToastManager();
+    presentUserFacingError(timeoutErr, { manager: writeManager, isWriteOperation: true });
+    expect(writeAdded[0]?.description).toBe(String(t("errors.unknownWriteOutcome")));
+
+    const resolvedRateLimited = resolveUserFacingError({ code: "RATE_LIMITED" });
+    expect(resolvedRateLimited.isUnknownWriteOutcome).toBe(false);
+    expect(resolvedRateLimited.allowBlindRetry).toBe(true);
   });
 });
