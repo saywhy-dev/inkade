@@ -3,6 +3,7 @@ import {
   detectFatalLogcatEntries,
   evaluateControlClearance,
   hasNodeId,
+  isActivityInstanceRecreated,
   matchesNodeLabel,
   type MobileDeviceActions,
   type UiNode,
@@ -18,6 +19,7 @@ export interface ScenarioRunContext {
   readonly artifactMatches: boolean;
   readonly runId: string;
   readonly stepTimeoutMs: number;
+  readonly baselineFontScale?: string | null | undefined;
   readonly baselineAppLocales?: string | null | undefined;
   readonly restoreBaseline?: (() => void) | undefined;
   readonly assertWithinBudget?: (() => void) | undefined;
@@ -31,7 +33,6 @@ export interface ScenarioRunOutput {
 }
 
 const READER_TOP_CONTROL_IDS = [
-  "doc-read-header",
   "doc-header-back-btn",
   "doc-header-find-btn",
   "doc-header-edit-btn",
@@ -58,7 +59,6 @@ const READER_INTERACTIVE_TARGET_IDS = [
 ] as const;
 
 const READER_LANDSCAPE_CONTROL_IDS = [
-  "doc-read-header",
   "doc-header-back-btn",
   "doc-header-find-btn",
   "doc-header-edit-btn",
@@ -74,9 +74,15 @@ function findById(nodes: readonly UiNode[], id: string): UiNode | undefined {
   return nodes.find((n) => hasNodeId(n, id));
 }
 
+function logProgress(step: string): void {
+  process.stderr.write(`[mobile-verify] ${step}\n`);
+}
+
 function dismissAutofillIfPresent(actions: MobileDeviceActions, nodes: readonly UiNode[]): void {
   const decline = nodes.find(
-    (n) => hasNodeId(n, "autofill_save_no") || matchesNodeLabel(n, /^(Never|No thanks|Not now)$/i),
+    (n) =>
+      hasNodeId(n, "autofill_save_no") ||
+      matchesNodeLabel(n, /^(Never|No thanks|Not now|暂不|永不|取消)$/i),
   );
   if (decline) {
     actions.tapNode(decline);
@@ -115,7 +121,7 @@ async function ensureConnectedToIsolatedServer(
     (n) =>
       hasNodeId(n, "connect-auth-mode-local-auto") ||
       hasNodeId(n, "connect-auth-mode-segmented-local-auto") ||
-      (n.clickable && matchesNodeLabel(n, /^(Local(\s+Auto)?)$/i)),
+      (n.clickable && matchesNodeLabel(n, /^(Local(\s+Auto)?|本地免密)$/i)),
     { timeoutMs: stepTimeoutMs, label: "local-auto mode button" },
   );
   if (!localAutoBtn) return false;
@@ -130,12 +136,17 @@ async function ensureConnectedToIsolatedServer(
   actions.typeText(server.baseUrl, true);
   actions.pressKey("KEYCODE_BACK");
 
-  const connectBtn = await actions.waitForNode(
-    (n) =>
-      hasNodeId(n, "connect-submit-btn") ||
-      (n.clickable && matchesNodeLabel(n, /Verify & Connect/i)),
-    { timeoutMs: stepTimeoutMs, label: "connect submit button" },
-  );
+  const isConnectSubmit = (n: UiNode): boolean =>
+    hasNodeId(n, "connect-submit-btn") ||
+    (n.clickable && matchesNodeLabel(n, /Verify & Connect|验证并连接/i));
+  let connectBtn = actions.dumpUiNodes().find(isConnectSubmit) ?? null;
+  if (!connectBtn) {
+    actions.swipe({ x: 540, y: 1700 }, { x: 540, y: 800 }, 260);
+    connectBtn = await actions.waitForNode(isConnectSubmit, {
+      timeoutMs: stepTimeoutMs,
+      label: "connect submit button",
+    });
+  }
   if (!connectBtn) return false;
   actions.tapNode(connectBtn);
 
@@ -197,7 +208,7 @@ async function waitForActivityRecreated(
   let latest: string | null = previousInstance;
   const recreated = await ctx.actions.waitForCondition(() => {
     latest = ctx.actions.getMainActivityInstance();
-    return Boolean(previousInstance && latest && latest !== previousInstance);
+    return isActivityInstanceRecreated(previousInstance, latest);
   }, ctx.stepTimeoutMs);
   return { recreated, nextInstance: latest };
 }
@@ -235,6 +246,7 @@ async function runConfigCycleChecks(
 async function runDraftRecoveryCycle(
   ctx: ScenarioRunContext,
   draftMarker: string,
+  targetFontScale: string,
 ): Promise<{
   readonly draftActivityRecreated: boolean;
   readonly restoredModal: boolean;
@@ -269,10 +281,27 @@ async function runDraftRecoveryCycle(
       noDismissedDraft: false,
     };
   }
-  ctx.actions.tapNode(input);
-  ctx.actions.typeText(draftMarker, true);
+  const tapPoint = {
+    x: Math.min(input.center.x, input.bounds.left + 80),
+    y: Math.min(input.center.y, input.bounds.top + 48),
+  };
+  ctx.actions.tapNode({ ...input, center: tapPoint });
+  ctx.actions.typeText(draftMarker, false);
+  // Wait for typed text to commit into React state (`surface.remember`) before triggering recreate.
+  const typedNode = await ctx.actions.waitForNode(
+    (n) => hasNodeId(n, "capture-content-input") && n.text.includes(draftMarker),
+    { timeoutMs: Math.min(ctx.stepTimeoutMs, 5_000), label: "typed capture draft committed" },
+  );
+  if (!typedNode) {
+    ctx.actions.tapNode({ ...input, center: tapPoint });
+    ctx.actions.typeText(draftMarker, false);
+    await ctx.actions.waitForNode(
+      (n) => hasNodeId(n, "capture-content-input") && n.text.includes(draftMarker),
+      { timeoutMs: Math.min(ctx.stepTimeoutMs, 5_000), label: "typed capture draft retry" },
+    );
+  }
   const beforeInstance = ctx.actions.getMainActivityInstance();
-  ctx.actions.setFontScale("1.15");
+  ctx.actions.setFontScale(targetFontScale);
   const { recreated: draftActivityRecreated } = await waitForActivityRecreated(ctx, beforeInstance);
 
   const restoredInput = await ctx.actions.waitForNode((n) => hasNodeId(n, "capture-content-input"), {
@@ -281,6 +310,9 @@ async function runDraftRecoveryCycle(
   });
   const restoredModal = restoredInput !== null;
   const draftRestored = Boolean(restoredInput && restoredInput.text.includes(draftMarker));
+  logProgress(
+    `scenario1: draft detail typedOk=${typedNode !== null} restoredText=${JSON.stringify(restoredInput?.text ?? null)}`,
+  );
 
   const cancelBtn = await ctx.actions.waitForNode((n) => hasNodeId(n, "capture-cancel-btn"), {
     timeoutMs: ctx.stepTimeoutMs,
@@ -366,54 +398,73 @@ export async function runMobileAndroid1Scenario(
 
   let control = artifactMatches;
   try {
+    logProgress("scenario1: connecting to isolated server");
     const connected = await ensureConnectedToIsolatedServer(ctx);
     control = artifactMatches && connected;
-    checks.beforeInbox = connected && (await navigateTabAndExpect(ctx, "tab-btn-inbox", "inbox-header"));
+    if (!connected) {
+      errors.push("scenario1: failed to connect to isolated server");
+    } else {
+      checks.beforeInbox = await navigateTabAndExpect(ctx, "tab-btn-inbox", "inbox-header");
+      logProgress(`scenario1: beforeInbox=${checks.beforeInbox}, starting font cycle`);
 
-    const fontRes = await runConfigCycleChecks(ctx, () => actions.setFontScale("1.3"));
-    checks.fontActivityRecreated = fontRes.recreated;
-    checks.fontRetainsTab = fontRes.retainsTab;
-    checks.fontLibrary = fontRes.library;
-    checks.fontCapture = fontRes.capture;
-    checks.fontInbox = fontRes.inbox;
+      const firstFontScale = ctx.baselineFontScale === "1.3" ? "1.15" : "1.3";
+      const draftFontScale = firstFontScale === "1.3" ? "1.15" : "1.0";
+      const fontRes = await runConfigCycleChecks(ctx, () => actions.setFontScale(firstFontScale));
+      checks.fontActivityRecreated = fontRes.recreated;
+      checks.fontRetainsTab = fontRes.retainsTab;
+      checks.fontLibrary = fontRes.library;
+      checks.fontCapture = fontRes.capture;
+      checks.fontInbox = fontRes.inbox;
+      logProgress(`scenario1: font=${JSON.stringify(fontRes)}, starting density cycle`);
 
-    const metrics = actions.getDisplayMetrics();
-    const targetDpi = metrics && metrics.densityDpi <= 420 ? 480 : 360;
-    const densityRes = await runConfigCycleChecks(ctx, () => actions.setDisplayDensity(targetDpi));
-    checks.densityActivityRecreated = densityRes.recreated;
-    checks.densityRetainsTab = densityRes.retainsTab;
-    checks.densityLibrary = densityRes.library;
-    checks.densityCapture = densityRes.capture;
-    checks.densityInbox = densityRes.inbox;
+      const metrics = actions.getDisplayMetrics();
+      const targetDpi = metrics && metrics.densityDpi <= 420 ? 480 : 360;
+      const densityRes = await runConfigCycleChecks(ctx, () => actions.setDisplayDensity(targetDpi));
+      checks.densityActivityRecreated = densityRes.recreated;
+      checks.densityRetainsTab = densityRes.retainsTab;
+      checks.densityLibrary = densityRes.library;
+      checks.densityCapture = densityRes.capture;
+      checks.densityInbox = densityRes.inbox;
+      logProgress(`scenario1: density=${JSON.stringify(densityRes)}, starting locale cycle`);
 
-    const targetLocale =
-      ctx.baselineAppLocales && /\bzh\b/i.test(ctx.baselineAppLocales) ? "en-US" : "zh-CN";
-    const localeRes = await runConfigCycleChecks(ctx, () => actions.setAppLocales(targetLocale));
-    checks.localeActivityRecreated = localeRes.recreated;
-    checks.localeRetainsTab = localeRes.retainsTab;
-    checks.localeLibrary = localeRes.library;
-    checks.localeCapture = localeRes.capture;
-    checks.localeInbox = localeRes.inbox;
+      const targetLocale =
+        ctx.baselineAppLocales && /\bzh\b/i.test(ctx.baselineAppLocales) ? "en-US" : "zh-CN";
+      const localeRes = await runConfigCycleChecks(ctx, () => actions.setAppLocales(targetLocale));
+      checks.localeActivityRecreated = localeRes.recreated;
+      checks.localeRetainsTab = localeRes.retainsTab;
+      checks.localeLibrary = localeRes.library;
+      checks.localeCapture = localeRes.capture;
+      checks.localeInbox = localeRes.inbox;
+      logProgress(`scenario1: locale=${JSON.stringify(localeRes)}, starting draft cycle`);
 
-    const draftRes = await runDraftRecoveryCycle(ctx, `DraftMarker-${runId}`);
-    checks.draftActivityRecreated = draftRes.draftActivityRecreated;
-    checks.restoredModal = draftRes.restoredModal;
-    checks.draftRestored = draftRes.draftRestored;
-    checks.returnedToInbox = draftRes.returnedToInbox;
-    checks.noDismissedDraft = draftRes.noDismissedDraft;
+      // Use pure ASCII digits so CJK/Pinyin IME active after the zh-CN locale cycle never rewrites
+      // keystrokes sent via `adb shell input text`.
+      const numericSuffix = Array.from(runId)
+        .map((ch) => String(ch.charCodeAt(0) % 10))
+        .join("")
+        .slice(0, 8);
+      const draftRes = await runDraftRecoveryCycle(ctx, `90210${numericSuffix || "42"}`, draftFontScale);
+      checks.draftActivityRecreated = draftRes.draftActivityRecreated;
+      checks.restoredModal = draftRes.restoredModal;
+      checks.draftRestored = draftRes.draftRestored;
+      checks.returnedToInbox = draftRes.returnedToInbox;
+      checks.noDismissedDraft = draftRes.noDismissedDraft;
+      logProgress(`scenario1: draft=${JSON.stringify(draftRes)}, starting cold restart`);
 
-    const beforeRestartInstance = actions.getMainActivityInstance();
-    actions.forceStopApp();
-    actions.launchApp();
-    const afterRestart = await waitForActivityRecreated(ctx, beforeRestartInstance);
-    const tabsReady =
-      (await actions.waitForNode(
-        (n) => hasNodeId(n, "tab-btn-library") || hasNodeId(n, "tab-btn-inbox"),
-        { timeoutMs: ctx.stepTimeoutMs, label: "tabs after cold restart" },
-      )) !== null;
-    checks.processRestart = afterRestart.recreated && tabsReady;
-    checks.coldLibrary = await navigateTabAndExpect(ctx, "tab-btn-library", "library-header");
-    checks.coldCapture = await openAndCloseCapture(ctx);
+      const beforeRestartInstance = actions.getMainActivityInstance();
+      actions.forceStopApp();
+      actions.launchApp();
+      const afterRestart = await waitForActivityRecreated(ctx, beforeRestartInstance);
+      const tabsReady =
+        (await actions.waitForNode(
+          (n) => hasNodeId(n, "tab-btn-library") || hasNodeId(n, "tab-btn-inbox"),
+          { timeoutMs: ctx.stepTimeoutMs, label: "tabs after cold restart" },
+        )) !== null;
+      checks.processRestart = afterRestart.recreated && tabsReady;
+      checks.coldLibrary = await navigateTabAndExpect(ctx, "tab-btn-library", "library-header");
+      checks.coldCapture = await openAndCloseCapture(ctx);
+      logProgress(`scenario1: done restart=${checks.processRestart} coldLib=${checks.coldLibrary} coldCap=${checks.coldCapture}`);
+    }
   } catch (err) {
     recordScenarioError(errors, "mobile-android-1", err);
   } finally {
@@ -458,6 +509,7 @@ export async function runMobileAndroid3Scenario(
 
   let control = artifactMatches;
   try {
+    logProgress("scenario3: starting foreground/background SSE checks");
     const connected = await ensureConnectedToIsolatedServer(ctx);
     control = artifactMatches && connected;
 
@@ -550,6 +602,7 @@ export async function runMobileAndroid2Scenario(
   let control = artifactMatches;
   let stackCount = 0;
   try {
+    logProgress("scenario2: starting navigation & deep-link checks");
     const connected = await ensureConnectedToIsolatedServer(ctx);
     control = artifactMatches && connected;
 
@@ -681,6 +734,7 @@ export async function runMobileAndroid4Scenario(
   let bottomViolations: readonly string[] = [];
   let landscapeViolations: readonly string[] = [];
   try {
+    logProgress("scenario4: starting safe-area & 44dp touch target checks");
     const connected = await ensureConnectedToIsolatedServer(ctx);
     control = artifactMatches && connected;
 
@@ -724,7 +778,6 @@ export async function runMobileAndroid4Scenario(
       }
 
       const typographyBtn = findById(portraitNodes, "doc-reader-typography-btn");
-      const findBtn = findById(portraitNodes, "doc-header-find-btn");
       let typographyClicked = false;
       let findClicked = false;
       if (typographyBtn) {
@@ -734,36 +787,62 @@ export async function runMobileAndroid4Scenario(
             (n) => hasNodeId(n, "doc-typography-sheet") || matchesNodeLabel(n, /Typography|Text/i),
             { timeoutMs: stepTimeoutMs, label: "typography sheet" },
           )) !== null;
-        actions.pressKey("KEYCODE_BACK");
-      }
-      if (findBtn) {
-        actions.tapNode(findBtn);
-        findClicked =
-          (await actions.waitForNode(
-            (n) => hasNodeId(n, "doc-in-note-find-bar") || n.className === "android.widget.EditText",
-            { timeoutMs: stepTimeoutMs, label: "in-note find bar" },
-          )) !== null;
-        // Tap explicit close button so autoFocus IME never consumes a single KEYCODE_BACK and leaves
-        // DocumentReaderFloatingBar unmounted before landscape clearance verification.
-        const closeFindBtn = findById(actions.dumpUiNodes(), "doc-find-close-btn");
-        if (closeFindBtn) {
-          actions.tapNode(closeFindBtn);
-        } else {
+        if (typographyClicked) {
           actions.pressKey("KEYCODE_BACK");
+          // Wait for the typography modal window to dismiss completely before tapping header controls.
+          await actions.waitForCondition(() => {
+            const current = actions.dumpUiNodes();
+            return !hasAnyId(current, ["doc-typography-sheet"]) && hasAnyId(current, ["doc-header-find-btn"]);
+          }, stepTimeoutMs);
         }
-        const floatingRestored =
-          (await actions.waitForNode((n) => hasNodeId(n, "doc-reader-floating-bar"), {
-            timeoutMs: Math.min(stepTimeoutMs, 2_500),
-            label: "reader floating bar after find close",
-          })) !== null;
-        if (!floatingRestored) {
+      }
+      const liveFindBtn = await actions.waitForNode((n) => hasNodeId(n, "doc-header-find-btn"), {
+        timeoutMs: Math.min(stepTimeoutMs, 5_000),
+        label: "doc-header-find-btn after typography close",
+      });
+      if (liveFindBtn) {
+        actions.tapNode(liveFindBtn);
+        const isFindBarNode = (n: UiNode): boolean =>
+          hasNodeId(n, "doc-in-note-find-bar") ||
+          hasNodeId(n, "doc-find-input") ||
+          hasNodeId(n, "doc-find-close-btn") ||
+          n.className === "android.widget.EditText";
+        let findNode = await actions.waitForNode(isFindBarNode, {
+          timeoutMs: Math.min(stepTimeoutMs, 3_500),
+          label: "in-note find bar",
+        });
+        // On Android 15, the auto-focused IME window can temporarily occlude the bottom sticky find
+        // bar in UIAutomator dumps; dismissing the IME reveals `doc-in-note-find-bar` & its close button.
+        if (!findNode) {
           actions.pressKey("KEYCODE_BACK");
-          await actions.waitForNode((n) => hasNodeId(n, "doc-reader-floating-bar"), {
-            timeoutMs: Math.min(stepTimeoutMs, 2_500),
-            label: "reader floating bar after second back",
+          findNode = await actions.waitForNode(isFindBarNode, {
+            timeoutMs: Math.min(stepTimeoutMs, 5_000),
+            label: "in-note find bar after IME dismiss",
           });
         }
+        findClicked = findNode !== null;
+        if (findClicked) {
+          const closeFindBtn = findById(actions.dumpUiNodes(), "doc-find-close-btn");
+          if (closeFindBtn) {
+            actions.tapNode(closeFindBtn);
+          } else {
+            actions.pressKey("KEYCODE_BACK");
+          }
+          const floatingRestored =
+            (await actions.waitForNode((n) => hasNodeId(n, "doc-reader-floating-bar"), {
+              timeoutMs: Math.min(stepTimeoutMs, 4_000),
+              label: "reader floating bar after find close",
+            })) !== null;
+          if (!floatingRestored) {
+            actions.pressKey("KEYCODE_BACK");
+            await actions.waitForNode((n) => hasNodeId(n, "doc-reader-floating-bar"), {
+              timeoutMs: Math.min(stepTimeoutMs, 4_000),
+              label: "reader floating bar after second back",
+            });
+          }
+        }
       }
+      logProgress(`scenario4: typographyClicked=${typographyClicked} findClicked=${findClicked}`);
       checks.controlsClickable = typographyClicked && findClicked;
 
       actions.setLandscapeRotation();

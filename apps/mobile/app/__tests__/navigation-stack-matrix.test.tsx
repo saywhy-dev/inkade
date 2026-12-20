@@ -6,6 +6,7 @@ import {
   resetRnMocks,
   setMockCanGoBack,
   setMockPlatformOs,
+  triggerMockHardwareBackPress,
 } from "../../src/test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
@@ -69,6 +70,24 @@ describe("Mobile navigation stack & cold deep-link matrix (#14)", () => {
 
     await screen.waitFor(() => screen.queryByTestId("capture-cancel-btn"));
     await screen.press(screen.getByTestId("capture-cancel-btn"));
+    expect(screen.routerCalls.at(-1)).toEqual({
+      method: "replace",
+      target: "/(tabs)/inbox",
+    });
+  });
+
+  test("cold-launched /capture?target=inbox handles Android hardware BackHandler without exiting app", async () => {
+    setMockPlatformOs("android");
+    const screen = await renderMobileScreen(<CaptureScreen />, {
+      routeParams: { target: "inbox", title: "DLTitle", text: "DLBody" },
+      routeLocation: { pathname: "/capture", segmentList: ["capture"] },
+      canGoBack: false,
+    });
+    activeScreen = screen;
+
+    await screen.waitFor(() => screen.queryByTestId("capture-content-input"));
+    const handled = triggerMockHardwareBackPress();
+    expect(handled).toBe(true);
     expect(screen.routerCalls.at(-1)).toEqual({
       method: "replace",
       target: "/(tabs)/inbox",

@@ -1,8 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCreateWorkspaceMutation } from "@inkade/sdk/react";
-import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { navigateBackOrFallback } from "../../navigation/mobile-navigation.ts";
+import { useMobileBackAction } from "../../navigation/mobile-navigation.ts";
 import { StyleSheet, Text, View } from "react-native";
 import { switchMobileWorkspace } from "../../api/client.ts";
 import { MobileButton, MobileCard, MobileInput } from "../../components/native/index.ts";
@@ -16,7 +15,7 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
  * and switching the mobile session onto it immediately.
  */
 export function CreateWorkspaceContent(): React.ReactElement {
-  const router = useRouter();
+  const navigateBack = useMobileBackAction("/settings/workspace");
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
@@ -56,7 +55,7 @@ export function CreateWorkspaceContent(): React.ReactElement {
       }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("dialogs.workspaceCreatedToast"), tone: "success" });
-      navigateBackOrFallback(router, "/settings/workspace");
+      navigateBack();
     } catch (error) {
       const message = formatErrorMessage(error, t) || t("dialogs.workspaceCreateFailed");
       setErrorText(message);

@@ -8,7 +8,7 @@ import {
   MobileHeader,
   MobileScreen,
 } from "../src/components/native/index.ts";
-import { navigateBackOrFallback, navigateToTab } from "../src/navigation/mobile-navigation.ts";
+import { navigateToTab, useMobileBackAction } from "../src/navigation/mobile-navigation.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
 /**
@@ -17,6 +17,7 @@ import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
  */
 export default function NotFoundScreen(): React.ReactElement {
   const router = useRouter();
+  const handleBack = useMobileBackAction("/(tabs)/library");
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
 
@@ -25,7 +26,7 @@ export default function NotFoundScreen(): React.ReactElement {
       <MobileHeader
         variant="detail"
         title={t("common.notFoundTitle")}
-        onBack={() => navigateBackOrFallback(router, "/(tabs)/library")}
+        onBack={handleBack}
       />
       <View style={styles.center}>
         <MobileEmptyState

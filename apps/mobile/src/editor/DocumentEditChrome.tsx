@@ -110,7 +110,13 @@ export function DocumentEditHeader({
         },
       ]}
     >
-      <View style={styles.editLeadingActions}>
+      <View
+        testID="doc-edit-leading-actions"
+        style={[
+          styles.editLeadingActions,
+          insets.left > 0 ? styles.editLeadingActionsInset : undefined,
+        ]}
+      >
         {!formatMatrixOpen ? (
           <>
             <EditHeaderIconButton
@@ -285,6 +291,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   editLeadingActions: { flexDirection: "row", alignItems: "center", gap: 2, marginLeft: -6 },
+  editLeadingActionsInset: { marginLeft: 0 },
   doneCapsuleBtn: {
     minWidth: 44,
     minHeight: 38,

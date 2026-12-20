@@ -47,7 +47,17 @@ function buildForwardHeaders(incoming: Headers, upstreamHost: string): Headers {
   next.delete("keep-alive");
   next.delete("transfer-encoding");
   next.delete("upgrade");
+  next.set("accept-encoding", "identity");
   next.set("host", upstreamHost);
+  return next;
+}
+
+function buildResponseHeaders(upstreamHeaders: Headers): Headers {
+  const next = new Headers(upstreamHeaders);
+  next.delete("content-encoding");
+  next.delete("content-length");
+  next.delete("transfer-encoding");
+  next.delete("connection");
   return next;
 }
 
@@ -128,7 +138,7 @@ function createSseObservingProxy(upstreamBaseUrl: string): SseObservingProxy {
           return new Response(upRes.body, {
             status: upRes.status,
             statusText: upRes.statusText,
-            headers: upRes.headers,
+            headers: buildResponseHeaders(upRes.headers),
           });
         }
 
@@ -176,7 +186,7 @@ function createSseObservingProxy(upstreamBaseUrl: string): SseObservingProxy {
         return new Response(stream, {
           status: upRes.status,
           statusText: upRes.statusText,
-          headers: upRes.headers,
+          headers: buildResponseHeaders(upRes.headers),
         });
       } catch (err) {
         releaseStream();

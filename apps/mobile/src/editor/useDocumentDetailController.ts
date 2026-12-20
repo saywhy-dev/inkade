@@ -7,7 +7,7 @@ import type {
 import { useOptionalSyncEngine } from "@inkade/sdk/react";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter, usePreventRemove } from "expo-router";
+import { useNavigation, useRouter, usePreventRemove } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { prefetchMobileDocumentFromReplica } from "../lib/mobile-doc-prefetch.ts";
 import { useAppStore } from "../store/app-store.ts";
@@ -49,6 +49,7 @@ export function useDocumentDetailController(
   initialPage?: number,
 ) {
   const router = useRouter();
+  const navigation = useNavigation();
   const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
   const connectionStatus = useAppStore((s) => s.connection.status);
@@ -325,7 +326,7 @@ export function useDocumentDetailController(
         }
       },
       navigation: {
-        canGoBack: () => router.canGoBack(),
+        canGoBack: () => navigation.canGoBack(),
         back: () => {
           disableRemovalPreventionRef.current();
           setExitPreventionDismissed(true);

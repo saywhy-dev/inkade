@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
   dockBtnCompact: { flex: 0.9 },
   dockBtnWide: { flex: 1.2 },
   dockBtnRelations: { flex: 1.15 },
-  dockMoreBtn: { width: 44, minHeight: 46, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  dockMoreBtn: { width: 46, minHeight: 46, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   dockLabel: { fontSize: 13, lineHeight: 17, fontWeight: "500" },
   inlineCountText: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
   aaGlyph: { fontSize: 14.5, lineHeight: 18, fontWeight: "700", letterSpacing: -0.3 },

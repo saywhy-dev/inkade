@@ -3,11 +3,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http, { type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   auditReaderTouchTargets,
   detectFatalLogcatEntries,
   evaluateControlClearance,
+  isActivityInstanceRecreated,
   MOBILE_APP_ID,
   parseBounds,
   parseDisplayMetrics,
@@ -126,8 +128,13 @@ async function startFakeInkadeUpstream(): Promise<FakeUpstreamHandle> {
       const bodyRaw = Buffer.concat(chunks).toString("utf8");
       const parsed = bodyRaw ? (JSON.parse(bodyRaw) as Record<string, string>) : {};
       if (req.method === "POST" && path === "/api/v1/spaces") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ space: { id: "spc_verify" } }));
+        const gzipped = gzipSync(Buffer.from(JSON.stringify({ space: { id: "spc_verify" } })));
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "content-encoding": "gzip",
+          "content-length": String(gzipped.byteLength),
+        });
+        res.end(gzipped);
         return;
       }
       if (req.method === "POST" && path === "/api/v1/documents") {
@@ -175,6 +182,7 @@ interface MockDeviceConfig {
   readonly initialAppLocalesOutput?: string;
   readonly findBarHasCloseButton?: boolean;
   readonly imeConsumesFirstBackInFind?: boolean;
+  readonly dropTopDumpOnceOnFont?: boolean;
 }
 
 interface MockDeviceState {
@@ -353,9 +361,15 @@ function createStatefulMockAdbRunner(config: MockDeviceConfig): {
           ? "mCurrentRotation=ROTATION_90 DisplayCutout{insets=Rect(88, 0 - 0, 0)} mStableInsets=Rect(88, 0 - 0, 48)"
           : "mCurrentRotation=ROTATION_0 DisplayCutout{insets=Rect(0, 128 - 0, 0)} mStableInsets=Rect(0, 128 - 0, 132)";
       }
-      if (cmd === "shell dumpsys activity activities") {
+      if (cmd === "shell dumpsys activity top") {
+        if (config.dropTopDumpOnceOnFont && state.fontScale === "1.3") {
+          return "";
+        }
         const hex = state.activitySeq.toString(16).padStart(7, "0");
-        return `topResumedActivity=ActivityRecord{${hex} u0 ${MOBILE_APP_ID}/.MainActivity t12}\n  * Hist #0: ActivityRecord{${hex} u0 ${MOBILE_APP_ID}/.MainActivity t12}`;
+        return `  ACTIVITY ${MOBILE_APP_ID}/.MainActivity 7ef497a pid=2848 userId=0\n    Local Activity ${hex} State:`;
+      }
+      if (cmd === "shell dumpsys activity activities") {
+        return `topResumedActivity=ActivityRecord{7ef497a u0 ${MOBILE_APP_ID}/.MainActivity t12}\n  * Hist #0: ActivityRecord{7ef497a u0 ${MOBILE_APP_ID}/.MainActivity t12}`;
       }
       if (cmd.startsWith("shell settings put system font_scale ")) {
         state.fontScale = args[5] ?? "1.0";
@@ -504,26 +518,51 @@ describe("mobile-android-adb parsers and audits", () => {
       "  * Hist #0: ActivityRecord{abc123 u0 app.inkade.mobile/.MainActivity t9}",
       "  * Hist #1: ActivityRecord{def456 u0 app.inkade.mobile/.MainActivity t9}",
     ].join("\n");
-    expect(parseMainActivityInstanceId(dumpsys)).toBe("abc123");
+    expect(parseMainActivityInstanceId(dumpsys)).toBe("record:abc123");
     expect(countMainActivityStackRecords(dumpsys)).toBe(2);
     expect(parseMainActivityInstanceId("no matching app here")).toBeNull();
+
+    // Android 15 `dumpsys activity top` keeps ActivityRecord constant across in-process recreation
+    // while `Local Activity <hex> State:` changes on every recreate. Cross-namespace fallback
+    // (`local:` -> `record:`) must NEVER report a false-positive recreation.
+    const topBefore = [
+      "  ACTIVITY app.inkade.mobile/.MainActivity 7ef497a pid=2848 userId=0",
+      "    Local Activity 21f7eae State:",
+    ].join("\n");
+    const topAfter = [
+      "  ACTIVITY app.inkade.mobile/.MainActivity 7ef497a pid=2848 userId=0",
+      "    Local Activity a75ca62 State:",
+    ].join("\n");
+    const idBefore = parseMainActivityInstanceId(topBefore);
+    const idAfter = parseMainActivityInstanceId(topAfter);
+    const idFallback = parseMainActivityInstanceId(dumpsys);
+    expect(idBefore).toBe("local:2848:21f7eae");
+    expect(idAfter).toBe("local:2848:a75ca62");
+    expect(isActivityInstanceRecreated(idBefore, idAfter)).toBe(true);
+    expect(isActivityInstanceRecreated(idBefore, idBefore)).toBe(false);
+    expect(isActivityInstanceRecreated(idBefore, idFallback)).toBe(false);
+    expect(isActivityInstanceRecreated(idFallback, idAfter)).toBe(false);
   });
 
   test("audits portrait/landscape safe-area clearance, 44dp touch targets, and logcat fatals", () => {
     const portrait = parseDisplayMetrics({
       wmSizeOutput: "Physical size: 1080x2400",
       wmDensityOutput: "Physical density: 420",
-      dumpsysDisplaysOutput: "mCurrentRotation=ROTATION_0 DisplayCutout{insets=Rect(0, 120 - 0, 0)} mStableInsets=Rect(0, 120 - 0, 100)",
+      dumpsysDisplaysOutput: [
+        "mCurrentRotation=ROTATION_0 DisplayCutout{insets=Rect(0, 120 - 0, 0)}",
+        "InsetsSource id=b6510000 type=statusBars frame=[0,0][1080,136] visible=true flags= sideHint=TOP",
+        "InsetsSource id=f9820001 type=navigationBars frame=[0,2337][1080,2400] visible=true flags= sideHint=BOTTOM",
+      ].join("\n"),
     });
-    expect(portrait).toMatchObject({ width: 1080, height: 2400, densityDpi: 420, insets: { top: 120, bottom: 100 } });
+    expect(portrait).toMatchObject({ width: 1080, height: 2400, densityDpi: 420, insets: { top: 136, bottom: 63 } });
     expect(parseDisplayMetrics({ wmSizeOutput: "bad", wmDensityOutput: "bad", dumpsysDisplaysOutput: "" })).toBeNull();
 
     const nodes = parseUiAutomatorNodes(
       wrapXml([
-        xmlNode("top-ok", "[40,120][200,240]"),
+        xmlNode("top-ok", "[40,136][200,256]"),
         xmlNode("top-bad", "[40,80][200,200]"),
         xmlNode("bottom-ok", "[40,2180][200,2300]"),
-        xmlNode("bottom-bad", "[40,2220][200,2340]"),
+        xmlNode("bottom-bad", "[40,2250][200,2360]"),
         xmlNode("target-pass", "[0,0][116,116]"),
         xmlNode("target-fail", "[0,0][105,116]"),
       ]),
@@ -640,6 +679,7 @@ describe("mobile-android-proxy and isolated driver end-to-end", () => {
       upstream,
       serverSession: session,
       recreateOnFont: false,
+      dropTopDumpOnceOnFont: true,
       readerFindWidthPx: 105,
     });
     activeCleanups.push(mock.cleanup);

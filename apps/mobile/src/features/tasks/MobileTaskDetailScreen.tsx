@@ -30,7 +30,7 @@ import {
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
-import { navigateBackOrFallback, navigateToTab } from "../../navigation/mobile-navigation.ts";
+import { navigateToTab, useMobileBackAction } from "../../navigation/mobile-navigation.ts";
 import { buildMobileProjectRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -129,9 +129,7 @@ export function MobileTaskDetailScreen({
     [membersQuery.data],
   );
 
-  const handleBack = (): void => {
-    navigateBackOrFallback(router, fallbackRoute);
-  };
+  const handleBack = useMobileBackAction(fallbackRoute);
 
   if (!taskId) {
     return (

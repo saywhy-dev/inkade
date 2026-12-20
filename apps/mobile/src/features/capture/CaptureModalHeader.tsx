@@ -3,6 +3,7 @@ import { ArrowUpIcon } from "@solar-icons/react-native/linear/arrow-up";
 import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import React, { useMemo } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MobileSegmentedControl,
   type MobileSegmentedOption,
@@ -44,6 +45,7 @@ export function CaptureModalHeader({
 }: CaptureModalHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
   const topSafeAreaConsumed = useTopSafeAreaConsumed();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
@@ -72,6 +74,8 @@ export function CaptureModalHeader({
         styles.header,
         {
           paddingTop: headerTopPadding,
+          paddingLeft: Math.max(insets.left, 14),
+          paddingRight: Math.max(insets.right, 14),
           backgroundColor: theme.colors.canvas,
         },
       ]}
@@ -86,6 +90,7 @@ export function CaptureModalHeader({
         }}
         style={({ pressed }) => [
           styles.topCircleTouchLeft,
+          insets.left > 0 ? styles.topCircleTouchInsetLeft : undefined,
           pressed ? { opacity: 0.82, transform: [{ scale: pressScale }] } : undefined,
         ]}
       >
@@ -120,6 +125,7 @@ export function CaptureModalHeader({
         onPress={onSubmit}
         style={({ pressed }) => [
           styles.topCircleTouchRight,
+          insets.right > 0 ? styles.topCircleTouchInsetRight : undefined,
           pressed && canSave ? { transform: [{ scale: pressScale }] } : undefined,
         ]}
       >
@@ -156,7 +162,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 14,
     paddingBottom: 8,
     gap: 10,
   },
@@ -167,12 +172,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  topCircleTouchInsetLeft: {
+    marginLeft: 0,
+  },
   topCircleTouchRight: {
     width: 48,
     height: 48,
     marginRight: -4,
     alignItems: "center",
     justifyContent: "center",
+  },
+  topCircleTouchInsetRight: {
+    marginRight: 0,
   },
   topCircleGlass: {
     width: 38,

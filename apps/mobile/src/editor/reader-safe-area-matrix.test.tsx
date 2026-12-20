@@ -289,17 +289,26 @@ describe("Mobile reader safe-area & 44dp hit-target matrix (#19)", () => {
       );
       activeScreen = screen;
 
-      // Read header clears top, left, and right safe areas.
+      // Read header clears top, left, and right safe areas; back button must not pull into a
+      // horizontal landscape cutout via negative marginLeft.
       const readHeaderStyle = readStyle(screen.getByTestId("doc-read-header"));
       expect(resolvePaddingEdge(readHeaderStyle, "Top")).toBeGreaterThanOrEqual(tc.insets.top);
       expect(resolvePaddingEdge(readHeaderStyle, "Left")).toBeGreaterThanOrEqual(tc.insets.left);
       expect(resolvePaddingEdge(readHeaderStyle, "Right")).toBeGreaterThanOrEqual(tc.insets.right);
+      const backBtnStyle = readStyle(screen.getByTestId("doc-header-back-btn"));
+      if (tc.insets.left > 0) {
+        expect(resolveMarginEdge(backBtnStyle, "Left")).toBeGreaterThanOrEqual(0);
+      }
 
-      // Edit header clears top, left, and right safe areas.
+      // Edit header clears top, left, and right safe areas; leading actions must not pull into cutout.
       const editHeaderStyle = readStyle(screen.getByTestId("doc-edit-header"));
       expect(resolvePaddingEdge(editHeaderStyle, "Top")).toBeGreaterThanOrEqual(tc.insets.top);
       expect(resolvePaddingEdge(editHeaderStyle, "Left")).toBeGreaterThanOrEqual(tc.insets.left);
       expect(resolvePaddingEdge(editHeaderStyle, "Right")).toBeGreaterThanOrEqual(tc.insets.right);
+      const editLeadingStyle = readStyle(screen.getByTestId("doc-edit-leading-actions"));
+      if (tc.insets.left > 0) {
+        expect(resolveMarginEdge(editLeadingStyle, "Left")).toBeGreaterThanOrEqual(0);
+      }
 
       // Reader floating bar clears bottom, left, and right safe areas.
       const dockStyle = readStyle(screen.getByTestId("doc-reader-dock-wrap"));

@@ -10,7 +10,7 @@ import type {
   MobileCanvasTriggerKind,
   OutlineNode,
 } from "@inkade/core";
-import { useRouter } from "expo-router";
+import { useNavigation, useRouter } from "expo-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";
@@ -174,6 +174,7 @@ function useDocumentModeTransitions(args: {
   readonly clearReadSelection: () => void;
 }) {
   const router = useRouter();
+  const navigation = useNavigation();
   const {
     mode,
     isDirty,
@@ -190,18 +191,24 @@ function useDocumentModeTransitions(args: {
 
   const handleNavigateBack = useCallback((): void => {
     // Guard re-entrant taps while the exit waits for the canvas `flush_ack`. Awaiting it (250 ms
-    // ceiling) before `router.back()` unmounts the WebView keeps the last autosave window alive.
+    // ceiling) before `navigation.goBack()` unmounts the WebView keeps the last autosave window alive.
+    // Use the screen-scoped `useNavigation()` handle rather than imperative `router.canGoBack()`,
+    // whose module-global navigationRef can detach across Android Activity configuration recreations.
     if (exitInFlightRef.current) return;
     exitInFlightRef.current = true;
     void exitDocumentWithFlush({
       canvas: canvasRef.current,
       isDirty,
-      navigation: router,
+      navigation: {
+        canGoBack: () => navigation.canGoBack(),
+        back: () => navigation.goBack(),
+        replace: (path) => router.replace(path),
+      },
       fallback: exitFallback,
     }).finally(() => {
       exitInFlightRef.current = false;
     });
-  }, [router, canvasRef, exitFallback, isDirty]);
+  }, [navigation, router, canvasRef, exitFallback, isDirty]);
 
   const enterEditMode = useCallback((): void => {
     clearReadSelection();

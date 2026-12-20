@@ -18,8 +18,9 @@ import {
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCanGoBack, useIsFocused, useRouter } from "expo-router";
+import { useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BackHandler, Platform } from "react-native";
 import { useInkadeClient } from "../api/client.ts";
 import {
   applyCaptureTemplate,
@@ -260,6 +261,7 @@ export function useCaptureSubmission(
   options: UseCaptureSubmissionOptions = {},
 ) {
   const router = useRouter();
+  const navigation = useNavigation();
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const queryClient = useQueryClient();
@@ -289,16 +291,25 @@ export function useCaptureSubmission(
   );
   const surface = useContext(ActivitySurfaceContext);
   const focused = useIsFocused();
-  // The imperative canGoBack() reads Expo's global ref, which may already be detached.
-  const canGoBack = useCanGoBack();
+  // Query the screen-scoped navigation handle rather than Expo's module-global router ref,
+  // which can detach across Android Activity configuration recreations.
   const dismissCapture = useCallback(() => {
     const targetFallback =
       params.target === "inbox" || params.target === "clip" ? "/(tabs)/inbox" : "/(tabs)/daily";
     const fallback = surface?.hasCommittedRoute ? surface.returnRoute : targetFallback;
     surface?.clear();
-    if (canGoBack) router.back();
+    if (navigation.canGoBack()) navigation.goBack();
     else router.replace(fallback);
-  }, [canGoBack, params.target, router, surface]);
+  }, [navigation, params.target, router, surface]);
+
+  useEffect(() => {
+    if (Platform.OS !== "android" || !focused) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      dismissCapture();
+      return true;
+    });
+    return () => sub.remove();
+  }, [dismissCapture, focused]);
   const localInput = !isShareCapture && !queuedVoice && !params.spaceId && !params.target;
   const formState = useCaptureFormState(params, localInput ? surface?.initialInput ?? null : null);
   const autoAttemptedQueueIdsRef = useRef<Set<string>>(new Set());

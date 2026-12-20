@@ -414,6 +414,7 @@ export async function runIsolatedAndroidDriver(
       artifactMatches,
       runId,
       stepTimeoutMs: options.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS,
+      baselineFontScale: capturedBaseline.fontScale,
       baselineAppLocales: capturedBaseline.appLocales,
       restoreBaseline: () => {
         const restoreErrors = restoreDeviceBaselineSettings(runner, options.serial, capturedBaseline);

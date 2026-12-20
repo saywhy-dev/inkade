@@ -100,7 +100,7 @@ const DENSITY_PHYSICAL_RE = /Physical density:\s*(\d+)/;
 const CUTOUT_INSETS_RE = /DisplayCutout\{[^}]*insets=Rect\((\d+),\s*(\d+)\s*-\s*(\d+),\s*(\d+)\)/;
 const STABLE_INSETS_RE = /mStableInsets=Rect\((\d+),\s*(\d+)\s*-\s*(\d+),\s*(\d+)\)/;
 const SYSTEM_BAR_FRAME_RE =
-  /InsetsSource\{[^}]*type=(statusBars|navigationBars|displayCutout)[^}]*frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\](?:[^}]*visible=(true|false))?/g;
+  /InsetsSource(?:\{[^}]*|\s+[^\n]*?)type=(statusBars|navigationBars|displayCutout)[^\n}]*frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\](?:[^\n}]*visible=(true|false))?/g;
 const ROTATION_RE =
   /(?:mCurrentRotation=ROTATION_(0|90|180|270)|SurfaceOrientation:\s*(0|1|2|3)|mCurrentRotation=(0|1|2|3))/;
 
@@ -129,6 +129,7 @@ export function createSystemAdbRunner(
       const res = spawnSync(resolveBinary(), ["-s", serial, ...args], {
         encoding: "utf8",
         timeout: timeoutMs,
+        maxBuffer: 32 * 1024 * 1024,
       });
       if (res.error) {
         throw new Error(`adb ${args[0] ?? ""} error: ${res.error.message}`);
@@ -287,30 +288,69 @@ function escapeRegExp(literal: string): string {
 }
 
 /**
- * Extracts the active Android `MainActivity` ActivityRecord hash id from `dumpsys activity activities`.
- * Comparing ids before and after font/density/locale changes detects real Activity recreation.
+ * Extracts a namespaced Android `MainActivity` instance identifier:
+ * - `"local:<pid>:<localHex>"` from `dumpsys activity top` (`Local Activity <hex> State:`)
+ * - `"record:<recordHex>"` from `dumpsys activity activities` (`ActivityRecord{<hex> ...}`)
+ * Explicit namespace prefixes prevent cross-format false positives in `isActivityInstanceRecreated`.
  */
 export function parseMainActivityInstanceId(
   dumpsysOutput: string,
   packageName: string = MOBILE_APP_ID,
 ): string | null {
   const pkgEsc = escapeRegExp(packageName);
+  const topActivityRe = new RegExp(
+    `\\bACTIVITY\\s+${pkgEsc}\\/(?:\\.|${pkgEsc}\\.)MainActivity\\s+[0-9a-fA-F]+\\s+pid=(\\d+)`,
+  );
+  const localActivityRe = /\bLocal Activity\s+([0-9a-fA-F]+)\s+State:/;
+  const lines = dumpsysOutput.split(/\r?\n/);
+
+  let matchedLocal: string | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const headerMatch = topActivityRe.exec(lines[i] ?? "");
+    if (!headerMatch) continue;
+    const pid = headerMatch[1] ?? "";
+    for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
+      const localMatch = localActivityRe.exec(lines[j] ?? "");
+      if (localMatch?.[1]) {
+        matchedLocal = `local:${pid}:${localMatch[1].toLowerCase()}`;
+        break;
+      }
+    }
+  }
+  if (matchedLocal !== null) return matchedLocal;
+
   const recordRe = new RegExp(
     `ActivityRecord\\{([0-9a-fA-F]+)\\s+[^}]*\\b${pkgEsc}\\/(?:\\.|${pkgEsc}\\.)MainActivity\\b`,
     "g",
   );
-  const lines = dumpsysOutput.split(/\r?\n/);
   for (const line of lines) {
     if (!/(?:topResumedActivity|mResumedActivity|ResumedActivity|mFocusedActivity)/.test(line)) {
       continue;
     }
     recordRe.lastIndex = 0;
     const match = recordRe.exec(line);
-    if (match?.[1]) return match[1].toLowerCase();
+    if (match?.[1]) return `record:${match[1].toLowerCase()}`;
   }
   recordRe.lastIndex = 0;
   const fallback = recordRe.exec(dumpsysOutput);
-  return fallback?.[1] ? fallback[1].toLowerCase() : null;
+  return fallback?.[1] ? `record:${fallback[1].toLowerCase()}` : null;
+}
+
+/**
+ * Returns true only when `previous` and `next` share the same ID namespace (`local:` vs `record:`)
+ * and carry distinct instance identifiers, preventing false-positive recreation detection if
+ * `dumpsys activity top` transiently falls back to `ActivityRecord` mid-relaunch.
+ */
+export function isActivityInstanceRecreated(
+  previous: string | null,
+  next: string | null,
+): boolean {
+  if (!previous || !next) return false;
+  const prevColon = previous.indexOf(":");
+  const nextColon = next.indexOf(":");
+  if (prevColon <= 0 || nextColon <= 0) return false;
+  if (previous.slice(0, prevColon) !== next.slice(0, nextColon)) return false;
+  return previous !== next;
 }
 
 /** Counts distinct `MainActivity` records in the activity history stack for duplicate-stack checks. */
@@ -742,8 +782,11 @@ export function createMobileDeviceActions(
       run(["logcat", "-c"]);
     },
     readLogcat: () => run(["logcat", "-d", "-v", "time"], 20_000),
-    getMainActivityInstance: () =>
-      parseMainActivityInstanceId(run(["shell", "dumpsys", "activity", "activities"])),
+    getMainActivityInstance: () => {
+      const fromTop = parseMainActivityInstanceId(run(["shell", "dumpsys", "activity", "top"]));
+      if (fromTop !== null) return fromTop;
+      return parseMainActivityInstanceId(run(["shell", "dumpsys", "activity", "activities"]));
+    },
     countMainActivityStack: () =>
       countMainActivityStackRecords(run(["shell", "dumpsys", "activity", "activities"])),
     getDisplayMetrics: () =>

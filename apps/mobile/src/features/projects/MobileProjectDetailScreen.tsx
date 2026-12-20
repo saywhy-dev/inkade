@@ -34,7 +34,7 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
-import { navigateBackOrFallback } from "../../navigation/mobile-navigation.ts";
+import { useMobileBackAction } from "../../navigation/mobile-navigation.ts";
 import {
   buildMobileSpaceRoutePath,
   buildMobileTaskRoutePath,
@@ -205,9 +205,7 @@ export function MobileProjectDetailScreen({
     [project, t, theme.colors.statusIconForeground],
   );
 
-  const handleBack = (): void => {
-    navigateBackOrFallback(router, "/(tabs)/library?view=projects");
-  };
+  const handleBack = useMobileBackAction("/(tabs)/library?view=projects");
 
   const handleToggleTask = (task: TaskRecord): void => {
     void triggerSelectionHaptic(hapticsEnabled);

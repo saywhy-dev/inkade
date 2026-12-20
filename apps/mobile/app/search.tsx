@@ -1,8 +1,8 @@
 import { asSpaceId, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeDocuments, useInkadeSpaces } from "@inkade/sdk/react";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { navigateBackOrFallback } from "../src/navigation/mobile-navigation.ts";
+import { useMobileBackAction } from "../src/navigation/mobile-navigation.ts";
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MobileScreen } from "../src/components/native/index.ts";
@@ -28,7 +28,6 @@ import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 const EMPTY_SPACES: readonly Space[] = [];
 
 export default function MobileSearchScreen(): React.ReactElement {
-  const router = useRouter();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
@@ -109,9 +108,7 @@ export default function MobileSearchScreen(): React.ReactElement {
     [activeSpaces],
   );
 
-  const handleClose = useCallback(() => {
-    navigateBackOrFallback(router, "/(tabs)/library");
-  }, [router]);
+  const handleClose = useMobileBackAction("/(tabs)/library");
 
   const handleClear = useCallback(() => {
     void triggerSelectionHaptic(hapticsEnabled);

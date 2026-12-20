@@ -1,4 +1,5 @@
-import type { Href } from "expo-router";
+import { useNavigation, useRouter, type Href } from "expo-router";
+import { useCallback } from "react";
 
 type MobileTabKey = "daily" | "tasks" | "inbox" | "library";
 type MobileQueryParamValue = string | number | boolean | null | undefined;
@@ -64,4 +65,24 @@ export function navigateBackOrFallback(
     return;
   }
   routerLike.replace(fallbackRoute);
+}
+
+/**
+ * Screen-scoped back action that queries `useNavigation().canGoBack()` / `goBack()` rather than
+ * Expo Router's module-global `router.canGoBack()` ref, which can detach across Android Activity
+ * configuration recreations.
+ */
+export function useMobileBackAction(fallbackRoute: Href = "/(tabs)/daily"): () => void {
+  const router = useRouter();
+  const navigation = useNavigation();
+  return useCallback(() => {
+    navigateBackOrFallback(
+      {
+        canGoBack: () => navigation.canGoBack(),
+        back: () => navigation.goBack(),
+        replace: (href) => router.replace(href),
+      },
+      fallbackRoute,
+    );
+  }, [navigation, router, fallbackRoute]);
 }
