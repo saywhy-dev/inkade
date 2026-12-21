@@ -357,4 +357,84 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
     );
     expect(missing).toBe(false);
   });
+
+  test("[RC-4] extracts 2 MiB tail-only and cross-64KiB-boundary snippets in O(N) time for both RYOW and FTS paths", async () => {
+    const { kernel } = createTestKernel();
+    await seedDefaultWorkspace(kernel, { mode: "structure_only" });
+
+    const twoMiB = 2 * 1024 * 1024;
+    const filler = "alpha beta gamma delta epsilon zeta eta theta ".repeat(
+      Math.ceil(twoMiB / 46),
+    );
+    const tailBody = `${filler.slice(0, twoMiB - 64)}\nTAIL_PERF_NEEDLE_ZZ9\n`;
+    const boundaryHead = "x".repeat(65_530);
+    const boundaryBody = `${boundaryHead} CROSS_BOUNDARY_NEEDLE_Q7 ${"y".repeat(200_000)}`;
+
+    const tailDoc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Two MiB Tail Doc",
+      contentMarkdown: tailBody,
+    });
+    const boundaryDoc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Boundary Pending Doc",
+      contentMarkdown: boundaryBody,
+    });
+
+    // Warm once, then verify RYOW tail extraction stays well below 25ms.
+    const ryowTailWarm = await kernel.searchRag.searchFts(
+      DEFAULT_WORKSPACE_ID,
+      "tail_perf_needle_zz9",
+    );
+    expect(ryowTailWarm.map((h) => h.entityId)).toEqual([tailDoc.id]);
+    expect(ryowTailWarm[0]?.snippet.toLowerCase()).toContain("tail_perf_needle_zz9");
+
+    const tRyowStart = performance.now();
+    const ryowTailHits = await kernel.searchRag.searchFts(
+      DEFAULT_WORKSPACE_ID,
+      "tail_perf_needle_zz9",
+    );
+    const ryowElapsedMs = performance.now() - tRyowStart;
+    expect(ryowTailHits.map((h) => h.entityId)).toEqual([tailDoc.id]);
+    expect(ryowElapsedMs).toBeLessThan(25);
+
+    const ryowBoundaryHits = await kernel.searchRag.searchFts(
+      DEFAULT_WORKSPACE_ID,
+      "cross_boundary_needle_q7",
+    );
+    expect(ryowBoundaryHits.map((h) => h.entityId)).toEqual([boundaryDoc.id]);
+    expect(ryowBoundaryHits[0]?.snippet.toLowerCase()).toContain("cross_boundary_needle_q7");
+
+    // Drain both jobs into search_fts and verify FTS snippet path is also O(N) (< 25ms).
+    const jobs = await kernel.searchRag.listDuePendingIndexJobs("2999-01-01T00:00:00.000Z", 10);
+    expect(jobs).toHaveLength(2);
+    for (const job of jobs) {
+      const payload = (await kernel.searchRag.loadPendingIndexJobDocumentPayload(job))!;
+      await kernel.searchRag.completePendingIndexJobIfVersionMatches({
+        entityKey: payload.entityKey,
+        targetVersion: payload.version,
+        ftsInput: payload,
+        precomputedTokens: tokenizeForFtsIndex(`${payload.title} ${payload.body}`),
+      });
+    }
+
+    const tFtsStart = performance.now();
+    const ftsTailHits = await kernel.searchRag.searchFts(
+      DEFAULT_WORKSPACE_ID,
+      "tail_perf_needle_zz9",
+    );
+    const ftsElapsedMs = performance.now() - tFtsStart;
+    expect(ftsTailHits.map((h) => h.entityId)).toEqual([tailDoc.id]);
+    expect(ftsTailHits[0]?.snippet.toLowerCase()).toContain("tail_perf_needle_zz9");
+    expect(ftsElapsedMs).toBeLessThan(25);
+
+    const ftsBoundaryHits = await kernel.searchRag.searchFts(
+      DEFAULT_WORKSPACE_ID,
+      "cross_boundary_needle_q7",
+    );
+    expect(ftsBoundaryHits.map((h) => h.entityId)).toEqual([boundaryDoc.id]);
+    expect(ftsBoundaryHits[0]?.snippet.toLowerCase()).toContain("cross_boundary_needle_q7");
+  });
 });

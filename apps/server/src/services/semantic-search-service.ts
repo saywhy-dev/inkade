@@ -89,7 +89,9 @@ export class SemanticSearchService {
   private readonly logger: ServerLogger | undefined;
   private readonly largeDocWorker: LargeDocWorkerService | undefined;
   readonly oramaIndex: OramaIndexService;
-  private readonly pendingJobs = new Map<string, Promise<void>>();
+  private readonly bgQueue = new Map<string, { readonly workspaceId: WorkspaceId; readonly target: EntityRef }>();
+  private activeBgJobKey: string | null = null;
+  private activeBgPump: Promise<void> | null = null;
   private readonly dirtyEntitiesByWorkspace = new Map<WorkspaceId, Set<string>>();
   private readonly opTails = new Map<string, Promise<void>>();
   private readonly dirtyWorkspaces = new Set<WorkspaceId>();
@@ -155,13 +157,17 @@ export class SemanticSearchService {
     });
   }
 
+  private get pendingJobsCount(): number {
+    return this.bgQueue.size + (this.activeBgJobKey !== null ? 1 : 0);
+  }
+
   async getIndexStatus(principal: Principal): Promise<SearchIndexStatus> {
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
     return getWorkspaceSearchIndexStatus({
       kernel: this.kernel,
       workspaceId: principal.workspaceId,
       embedder,
-      pendingJobsCount: this.pendingJobs.size,
+      pendingJobsCount: this.pendingJobsCount,
       progress: this.reindexProgress.get(principal.workspaceId),
     });
   }
@@ -246,6 +252,50 @@ export class SemanticSearchService {
     });
   }
 
+  private startBgPump(): void {
+    if (this.activeBgPump !== null || this.disposing) return;
+    let currentPump: Promise<void> | null = null;
+    const pump = (async () => {
+      try {
+        while (this.bgQueue.size > 0) {
+          const first = this.bgQueue.entries().next();
+          if (first.done) break;
+          const [jobKey, item] = first.value;
+          this.bgQueue.delete(jobKey);
+          this.activeBgJobKey = jobKey;
+          const entityKey = formatOramaEntityKey(item.target.entityType, item.target.entityId);
+          this.dirtyEntitiesByWorkspace.get(item.workspaceId)?.delete(entityKey);
+          try {
+            await this.indexEntity(item.workspaceId, item.target);
+          } catch (err) {
+            this.logger?.warn(
+              { err, workspaceId: item.workspaceId, target: item.target },
+              "Background embedding indexing failed",
+            );
+          } finally {
+            const needsRerun =
+              !this.disposing &&
+              (this.dirtyEntitiesByWorkspace.get(item.workspaceId)?.delete(entityKey) ?? false);
+            if (needsRerun && !this.bgQueue.has(jobKey)) {
+              this.bgQueue.set(jobKey, item);
+            }
+            this.activeBgJobKey = null;
+          }
+          if (this.bgQueue.size > 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          }
+        }
+      } finally {
+        this.activeBgJobKey = null;
+        if (this.activeBgPump === currentPump) {
+          this.activeBgPump = null;
+        }
+      }
+    })();
+    currentPump = pump;
+    this.activeBgPump = pump;
+  }
+
   scheduleIndexEntity(workspaceId: WorkspaceId, target: EntityRef): void {
     if (this.disposing) return;
     const entityKey = formatOramaEntityKey(target.entityType, target.entityId);
@@ -259,7 +309,7 @@ export class SemanticSearchService {
     }
 
     const jobKey = `${workspaceId}:${entityKey}`;
-    if (this.pendingJobs.has(jobKey)) {
+    if (this.activeBgJobKey === jobKey) {
       let dirtySet = this.dirtyEntitiesByWorkspace.get(workspaceId);
       if (!dirtySet) {
         dirtySet = new Set<string>();
@@ -268,26 +318,10 @@ export class SemanticSearchService {
       dirtySet.add(entityKey);
       return;
     }
-
-    const job = (async () => {
-      try {
-        let shouldRun = true;
-        while (shouldRun) {
-          this.dirtyEntitiesByWorkspace.get(workspaceId)?.delete(entityKey);
-          try {
-            await this.indexEntity(workspaceId, target);
-          } catch (err) {
-            this.logger?.warn({ err, workspaceId, target }, "Background embedding indexing failed");
-          }
-          shouldRun = this.dirtyEntitiesByWorkspace.get(workspaceId)?.has(entityKey) ?? false;
-        }
-      } finally {
-        this.dirtyEntitiesByWorkspace.get(workspaceId)?.delete(entityKey);
-        this.pendingJobs.delete(jobKey);
-      }
-    })();
-
-    this.pendingJobs.set(jobKey, job);
+    if (!this.bgQueue.has(jobKey)) {
+      this.bgQueue.set(jobKey, { workspaceId, target });
+    }
+    this.startBgPump();
   }
 
   scheduleIndexDocument(workspaceId: WorkspaceId, documentId: DocumentId): void {
@@ -358,7 +392,7 @@ export class SemanticSearchService {
   async drainPendingJobs(): Promise<void> {
     for (;;) {
       const tasks = new Set<Promise<unknown>>([
-        ...this.pendingJobs.values(),
+        ...(this.activeBgPump ? [this.activeBgPump] : []),
         ...this.inFlightReindex.values(),
         ...this.opTails.values(),
       ]);
@@ -569,7 +603,9 @@ export class SemanticSearchService {
 
   dispose(): void {
     this.disposing = true;
-    this.pendingJobs.clear();
+    this.bgQueue.clear();
+    this.activeBgJobKey = null;
+    this.activeBgPump = null;
     this.dirtyEntitiesByWorkspace.clear();
     this.opTails.clear();
     this.dirtyWorkspaces.clear();

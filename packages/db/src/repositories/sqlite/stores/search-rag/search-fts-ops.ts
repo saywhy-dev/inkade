@@ -141,44 +141,96 @@ function highlightBoundedSnippet(windowText: string, terms: readonly string[]): 
   });
 }
 
-interface RawChunkSnippetRow {
-  readonly hit_pos: number;
-  readonly window_text: string;
-}
-
-function scanBodyChunksForSnippet(
-  chunkStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
-  sliceStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
-  rowid: number,
-  bodyLen: number,
-  lowerTerms: readonly string[],
-): RawSnippetWindowRow | null {
+function computeSliceOverlap(lowerTerms: readonly string[]): number {
   const maxTermLen = lowerTerms.reduce((max, term) => Math.max(max, term.length), 0);
-  const overlap = Math.min(
+  return Math.min(
     SNIPPET_HEAD_FAST_CHARS - 4_096,
     Math.max(SNIPPET_WINDOW_CHARS + SNIPPET_LEADING_CONTEXT_CHARS, maxTermLen + SNIPPET_WINDOW_CHARS),
   );
+}
+
+function buildWindowFromFullText(fullText: string, hitIndex0: number): RawSnippetWindowRow {
+  const bodyLen = fullText.length;
+  const startPos0 = Math.max(0, hitIndex0 - SNIPPET_LEADING_CONTEXT_CHARS);
+  return {
+    body_len: bodyLen,
+    hit_pos: hitIndex0 + 1,
+    window_text: fullText.slice(startPos0, Math.min(bodyLen, startPos0 + SNIPPET_WINDOW_CHARS)),
+  };
+}
+
+function findTermWindowInTextSlices(
+  fullText: string,
+  lowerTerms: readonly string[],
+  startOffset0 = 0,
+): RawSnippetWindowRow | null {
+  const bodyLen = fullText.length;
+  if (bodyLen === 0 || lowerTerms.length === 0) return null;
+  const overlap = computeSliceOverlap(lowerTerms);
   const stride = Math.max(4_096, SNIPPET_HEAD_FAST_CHARS - overlap);
-  let offset = Math.max(1, SNIPPET_HEAD_FAST_CHARS - overlap + 1);
-  while (offset <= bodyLen) {
-    const chunkLen = Math.min(SNIPPET_HEAD_FAST_CHARS, bodyLen - offset + 1);
-    const chunkWin = chunkStmt.get(offset, chunkLen, rowid, ...lowerTerms) as RawChunkSnippetRow | null;
-    if (chunkWin && chunkWin.hit_pos > 0) {
-      const globalHitPos = offset - 1 + chunkWin.hit_pos;
-      const startPos =
-        globalHitPos > SNIPPET_LEADING_CONTEXT_CHARS ? globalHitPos - SNIPPET_LEADING_CONTEXT_CHARS : 1;
-      const localStart = startPos - offset + 1;
-      const crossesChunkEnd = localStart + SNIPPET_WINDOW_CHARS - 1 > chunkLen && offset + chunkLen <= bodyLen;
-      if (crossesChunkEnd) {
-        const sliceRow = sliceStmt.get(startPos, SNIPPET_WINDOW_CHARS, rowid) as { window_text: string } | null;
-        return { body_len: bodyLen, hit_pos: globalHitPos, window_text: sliceRow?.window_text ?? chunkWin.window_text };
+  let offset = Math.max(0, startOffset0);
+  while (offset < bodyLen) {
+    const end = Math.min(bodyLen, offset + SNIPPET_HEAD_FAST_CHARS);
+    const lowerChunk = fullText.slice(offset, end).toLowerCase();
+    for (const term of lowerTerms) {
+      const idx = lowerChunk.indexOf(term);
+      if (idx >= 0) {
+        return buildWindowFromFullText(fullText, offset + idx);
       }
-      return { body_len: bodyLen, hit_pos: globalHitPos, window_text: chunkWin.window_text };
     }
-    if (offset + chunkLen > bodyLen) break;
+    if (end >= bodyLen) break;
     offset += stride;
   }
   return null;
+}
+
+function matchAllTermsInTextSlices(
+  fullText: string,
+  lowerTerms: readonly string[],
+  titleLower: string,
+): { readonly allMatched: boolean; readonly firstBodyWindow: RawSnippetWindowRow | null } {
+  const inTitle = lowerTerms.map((term) => titleLower.includes(term));
+  const bodyHitIndices = new Array<number>(lowerTerms.length).fill(-1);
+  let remainingRequired = inTitle.filter((hit) => !hit).length;
+
+  const bodyLen = fullText.length;
+  if (bodyLen > 0 && lowerTerms.length > 0) {
+    const overlap = computeSliceOverlap(lowerTerms);
+    const stride = Math.max(4_096, SNIPPET_HEAD_FAST_CHARS - overlap);
+    let offset = 0;
+    while (offset < bodyLen) {
+      const end = Math.min(bodyLen, offset + SNIPPET_HEAD_FAST_CHARS);
+      const lowerChunk = fullText.slice(offset, end).toLowerCase();
+      for (let i = 0; i < lowerTerms.length; i += 1) {
+        const prevHit = bodyHitIndices[i];
+        if (prevHit !== undefined && prevHit >= 0) continue;
+        const term = lowerTerms[i];
+        if (term === undefined) continue;
+        const idx = lowerChunk.indexOf(term);
+        if (idx >= 0) {
+          bodyHitIndices[i] = offset + idx;
+          if (!inTitle[i]) remainingRequired -= 1;
+        }
+      }
+      const firstTermHit = bodyHitIndices[0];
+      if (remainingRequired === 0 && (firstTermHit !== undefined && firstTermHit >= 0)) {
+        break;
+      }
+      if (end >= bodyLen) break;
+      offset += stride;
+    }
+  }
+
+  if (remainingRequired > 0) {
+    return { allMatched: false, firstBodyWindow: null };
+  }
+  const firstMatchPos = bodyHitIndices.findIndex((pos) => pos >= 0);
+  const firstIdx = firstMatchPos >= 0 ? bodyHitIndices[firstMatchPos] : undefined;
+  return {
+    allMatched: true,
+    firstBodyWindow:
+      firstIdx !== undefined && firstIdx >= 0 ? buildWindowFromFullText(fullText, firstIdx) : null,
+  };
 }
 
 function loadBoundedSnippetsForRows(
@@ -213,26 +265,16 @@ function loadBoundedSnippetsForRows(
        substr(head_text, CASE WHEN hit_pos > ${SNIPPET_LEADING_CONTEXT_CHARS} THEN hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS} ELSE 1 END, ${SNIPPET_WINDOW_CHARS}) AS window_text
      FROM located`,
   );
-  const chunkStmt = ctx.sqlite.prepare<RawChunkSnippetRow, Array<string | number>>(
-    `WITH chunk AS (
-       SELECT substr(body, ?, ?) AS chunk_text FROM search_fts WHERE rowid = ?
-     ),
-     lowered AS (
-       SELECT chunk_text, lower(chunk_text) AS lower_text FROM chunk
-     ),
-     located AS (
-       SELECT chunk_text, ${hitPosExpr} AS hit_pos FROM lowered
-     )
-     SELECT
-       hit_pos,
-       substr(chunk_text, CASE WHEN hit_pos > ${SNIPPET_LEADING_CONTEXT_CHARS} THEN hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS} ELSE 1 END, ${SNIPPET_WINDOW_CHARS}) AS window_text
-     FROM located`,
+  const fullBodyStmt = ctx.sqlite.prepare<{ body: string }, [number]>(
+    "SELECT body FROM search_fts WHERE rowid = ?",
   );
   const sliceStmt = ctx.sqlite.prepare<{ window_text: string }, [number, number, number]>(
     "SELECT substr(body, ?, ?) AS window_text FROM search_fts WHERE rowid = ?",
   );
 
   try {
+    const startAfterHead =
+      lowerTerms.length > 0 ? Math.max(0, SNIPPET_HEAD_FAST_CHARS - computeSliceOverlap(lowerTerms)) : 0;
     for (const row of rows) {
       let win = headStmt.get(row.fts_rowid, ...lowerTerms);
       if (win && win.body_len > SNIPPET_HEAD_FAST_CHARS && lowerTerms.length > 0) {
@@ -243,7 +285,10 @@ function loadBoundedSnippetsForRows(
         const crossesHeadBoundary =
           win.hit_pos > 0 && headStartPos - 1 + SNIPPET_WINDOW_CHARS > SNIPPET_HEAD_FAST_CHARS;
         if (win.hit_pos === 0) {
-          win = scanBodyChunksForSnippet(chunkStmt, sliceStmt, row.fts_rowid, win.body_len, lowerTerms) ?? win;
+          const fullRow = fullBodyStmt.get(row.fts_rowid);
+          if (fullRow?.body) {
+            win = findTermWindowInTextSlices(fullRow.body, lowerTerms, startAfterHead) ?? win;
+          }
         } else if (crossesHeadBoundary) {
           const sliceRow = sliceStmt.get(headStartPos, SNIPPET_WINDOW_CHARS, row.fts_rowid);
           if (sliceRow) {
@@ -271,7 +316,7 @@ function loadBoundedSnippetsForRows(
     }
   } finally {
     headStmt.finalize();
-    chunkStmt.finalize();
+    fullBodyStmt.finalize();
     sliceStmt.finalize();
   }
   return snippets;
@@ -318,43 +363,6 @@ function formatBoundedHighlightedSnippet(
   return `${prefix}${highlightBoundedSnippet(normalized, terms)}${suffix}`;
 }
 
-function findTermWindowInDocumentChunks(
-  chunkStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
-  sliceStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
-  metaStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
-  documentId: string,
-  lowerTerm: string,
-): RawSnippetWindowRow | null {
-  const meta = metaStmt.get(documentId) as { body_len: number } | null;
-  const bodyLen = meta?.body_len ?? 0;
-  if (bodyLen === 0) return null;
-  const overlap = Math.min(
-    SNIPPET_HEAD_FAST_CHARS - 4_096,
-    Math.max(SNIPPET_WINDOW_CHARS + SNIPPET_LEADING_CONTEXT_CHARS, lowerTerm.length + SNIPPET_WINDOW_CHARS),
-  );
-  const stride = Math.max(4_096, SNIPPET_HEAD_FAST_CHARS - overlap);
-  let offset = 1;
-  while (offset <= bodyLen) {
-    const chunkLen = Math.min(SNIPPET_HEAD_FAST_CHARS, bodyLen - offset + 1);
-    const chunkWin = chunkStmt.get(offset, chunkLen, documentId, lowerTerm) as RawChunkSnippetRow | null;
-    if (chunkWin && chunkWin.hit_pos > 0) {
-      const globalHitPos = offset - 1 + chunkWin.hit_pos;
-      const startPos =
-        globalHitPos > SNIPPET_LEADING_CONTEXT_CHARS ? globalHitPos - SNIPPET_LEADING_CONTEXT_CHARS : 1;
-      const localStart = startPos - offset + 1;
-      const crossesChunkEnd = localStart + SNIPPET_WINDOW_CHARS - 1 > chunkLen && offset + chunkLen <= bodyLen;
-      if (crossesChunkEnd) {
-        const sliceRow = sliceStmt.get(startPos, SNIPPET_WINDOW_CHARS, documentId) as { window_text: string } | null;
-        return { body_len: bodyLen, hit_pos: globalHitPos, window_text: sliceRow?.window_text ?? chunkWin.window_text };
-      }
-      return { body_len: bodyLen, hit_pos: globalHitPos, window_text: chunkWin.window_text };
-    }
-    if (offset + chunkLen > bodyLen) break;
-    offset += stride;
-  }
-  return null;
-}
-
 function collectRyowPendingMatches(
   ctx: SqliteRepoContext,
   pendingDocs: readonly PendingRyowDocumentRow[],
@@ -364,23 +372,8 @@ function collectRyowPendingMatches(
   const lowerTerms = terms.map((t) => t.toLowerCase());
   if (pendingDocs.length === 0 || lowerTerms.length === 0) return [];
 
-  const metaStmt = ctx.sqlite.prepare<{ body_len: number }, [string]>(
-    "SELECT length(content_text) AS body_len FROM documents WHERE id = ?",
-  );
-  const chunkStmt = ctx.sqlite.prepare<RawChunkSnippetRow, [number, number, string, string]>(
-    `WITH chunk AS (
-       SELECT substr(content_text, ?, ?) AS chunk_text FROM documents WHERE id = ?
-     ),
-     located AS (
-       SELECT chunk_text, instr(lower(chunk_text), ?) AS hit_pos FROM chunk
-     )
-     SELECT
-       hit_pos,
-       substr(chunk_text, CASE WHEN hit_pos > ${SNIPPET_LEADING_CONTEXT_CHARS} THEN hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS} ELSE 1 END, ${SNIPPET_WINDOW_CHARS}) AS window_text
-     FROM located`,
-  );
-  const sliceStmt = ctx.sqlite.prepare<{ window_text: string }, [number, number, string]>(
-    "SELECT substr(content_text, ?, ?) AS window_text FROM documents WHERE id = ?",
+  const docBodyStmt = ctx.sqlite.prepare<{ content_text: string }, [string]>(
+    "SELECT content_text FROM documents WHERE id = ?",
   );
 
   const matched: RawSearchFtsRow[] = [];
@@ -388,19 +381,13 @@ function collectRyowPendingMatches(
     const queryLower = rawQuery.trim().slice(0, MAX_FTS_QUERY_INPUT_CHARS).toLowerCase();
     for (const [i, doc] of pendingDocs.entries()) {
       const titleLower = doc.title.toLowerCase();
-      let allMatched = true;
-      let firstBodyWindow: RawSnippetWindowRow | null = null;
-      for (const term of lowerTerms) {
-        const inTitle = titleLower.includes(term);
-        if (inTitle && firstBodyWindow !== null) continue;
-        const win = findTermWindowInDocumentChunks(chunkStmt, sliceStmt, metaStmt, doc.entityId, term);
-        if (win) {
-          if (!firstBodyWindow) firstBodyWindow = win;
-        } else if (!inTitle) {
-          allMatched = false;
-          break;
-        }
-      }
+      const docBodyRow = docBodyStmt.get(doc.entityId);
+      const body = docBodyRow ? docBodyRow.content_text : "";
+      const { allMatched, firstBodyWindow } = matchAllTermsInTextSlices(
+        body,
+        lowerTerms,
+        titleLower,
+      );
       if (!allMatched) continue;
       let snippet = "";
       if (firstBodyWindow) {
@@ -414,13 +401,13 @@ function collectRyowPendingMatches(
           firstBodyWindow.body_len,
           terms,
         );
-      } else {
-        const meta = metaStmt.get(doc.entityId);
-        const bodyLen = meta?.body_len ?? 0;
-        const head = bodyLen > 0 ? sliceStmt.get(1, SNIPPET_WINDOW_CHARS, doc.entityId) : null;
-        if (head?.window_text) {
-          snippet = formatBoundedHighlightedSnippet(head.window_text, 1, bodyLen, terms);
-        }
+      } else if (body.length > 0) {
+        snippet = formatBoundedHighlightedSnippet(
+          body.slice(0, SNIPPET_WINDOW_CHARS),
+          1,
+          body.length,
+          terms,
+        );
       }
       const titleBonus = titleLower.includes(queryLower) ? -50.0 : 0.0;
       matched.push({
@@ -440,9 +427,7 @@ function collectRyowPendingMatches(
       });
     }
   } finally {
-    metaStmt.finalize();
-    chunkStmt.finalize();
-    sliceStmt.finalize();
+    docBodyStmt.finalize();
   }
   return matched;
 }

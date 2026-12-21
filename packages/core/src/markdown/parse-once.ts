@@ -1,3 +1,4 @@
+import GithubSlugger from "github-slugger";
 import type { Nodes, Root } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
 import type { ExtractedWikilink, TocEntry } from "../types/index.ts";
@@ -300,6 +301,227 @@ function extractSectionsFromTree(tree: Root, markdownLength: number): TocEntry[]
   );
 }
 
+const PLAIN_PROSE_MIN_CHARS = 65_536;
+const LARGE_STRUCTURED_MARKDOWN_MIN_CHARS = 128 * 1024;
+const HEADING_SPLIT_TARGET_CHARS = 64 * 1024;
+const PLAIN_PROSE_FORBIDDEN_RE =
+  /[\r\t\u000b\u000c#$`~*_<>[\]\\|&!+=@]|^[ ]{0,3}(?:-|\d+[.)](?:[ \t]|$))|^[ ]{4}|[ ]{2,}\n|:\/\/|www\.|mailto:|xmpp:/im;
+const LINK_REF_DEF_RE = /^[ ]{0,3}\[[^\]]+\]:/m;
+const MULTILINE_HTML_BLOCK_RE =
+  /<!--|<!\[CDATA\[|<\?|<(?:pre|script|style|textarea)(?:[\s>/]|$)/i;
+const FRONTMATTER_START_RE = /^---(?:\r?\n|$)/;
+const TOP_LEVEL_ATX_HEADING_RE = /^#{1,6}[ \t]/;
+const FENCE_OPEN_RE = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/;
+
+export interface MarkdownChunkRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * Conservatively detects oversized plain-prose Markdown (> 64 KiB) that contains zero syntax
+ * characters or block constructs capable of changing remark/GFM/wikilink/tag/excerpt output.
+ */
+export function isPlainProseWithoutMarkdownSyntax(markdown: string): boolean {
+  if (markdown.length <= PLAIN_PROSE_MIN_CHARS) return false;
+  return !PLAIN_PROSE_FORBIDDEN_RE.test(markdown);
+}
+
+/**
+ * Splits structured Markdown > 128 KiB at blank-line-preceded column-0 ATX headings outside
+ * fenced code blocks into ~64 KiB chunks. Returns `null` when frontmatter, reference link
+ * definitions, multi-line HTML blocks, or lack of split points require a full-document parse.
+ */
+export function splitLargeMarkdownAtTopLevelHeadings(
+  markdown: string,
+): MarkdownChunkRange[] | null {
+  if (markdown.length <= LARGE_STRUCTURED_MARKDOWN_MIN_CHARS) return null;
+  if (FRONTMATTER_START_RE.test(markdown)) return null;
+  if (LINK_REF_DEF_RE.test(markdown)) return null;
+  if (MULTILINE_HTML_BLOCK_RE.test(markdown)) return null;
+
+  const ranges: MarkdownChunkRange[] = [];
+  let chunkStart = 0;
+  let fenceChar: string | null = null;
+  let fenceLen = 0;
+  let prevLineBlank = true;
+  let lineStart = 0;
+
+  while (lineStart < markdown.length) {
+    const nlIdx = markdown.indexOf("\n", lineStart);
+    const lineEnd = nlIdx >= 0 ? nlIdx : markdown.length;
+    const rawLine = markdown.slice(lineStart, lineEnd);
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+
+    if (fenceChar !== null) {
+      const trimmedEnd = line.replace(/[ \t]+$/, "");
+      let leadSpaces = 0;
+      while (leadSpaces < 3 && trimmedEnd.charCodeAt(leadSpaces) === 0x20) {
+        leadSpaces += 1;
+      }
+      const rest = trimmedEnd.slice(leadSpaces);
+      if (
+        rest.length >= fenceLen &&
+        rest[0] === fenceChar &&
+        [...rest].every((ch) => ch === fenceChar)
+      ) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      prevLineBlank = false;
+    } else {
+      const fenceMatch = FENCE_OPEN_RE.exec(line);
+      if (fenceMatch && fenceMatch[1] !== undefined) {
+        const marker = fenceMatch[1];
+        const info = fenceMatch[2] === undefined ? "" : fenceMatch[2];
+        const ch = marker[0];
+        if (ch !== undefined && (ch !== "`" || !info.includes("`"))) {
+          fenceChar = ch;
+          fenceLen = marker.length;
+          prevLineBlank = false;
+        } else {
+          prevLineBlank = line.trim().length === 0;
+        }
+      } else {
+        if (
+          prevLineBlank &&
+          lineStart - chunkStart >= HEADING_SPLIT_TARGET_CHARS &&
+          TOP_LEVEL_ATX_HEADING_RE.test(line)
+        ) {
+          ranges.push({ start: chunkStart, end: lineStart });
+          chunkStart = lineStart;
+        }
+        prevLineBlank = line.trim().length === 0;
+      }
+    }
+
+    if (nlIdx < 0) break;
+    lineStart = nlIdx + 1;
+  }
+
+  if (ranges.length === 0) return null;
+  ranges.push({ start: chunkStart, end: markdown.length });
+  return ranges;
+}
+
+function extractPlainProseExcerptSegments(markdown: string, maxLength: number): string[] {
+  const scanBudget = Math.max(2_048, maxLength * 8);
+  const sepRe = /\n[ \t]*\n+/g;
+  const segments: string[] = [];
+  let accumulated = 0;
+  let cursor = 0;
+
+  while (cursor < markdown.length && accumulated <= scanBudget) {
+    sepRe.lastIndex = cursor;
+    const match = sepRe.exec(markdown);
+    const segEnd = match ? match.index : markdown.length;
+    const rawSeg = markdown.slice(cursor, segEnd);
+    cursor = match ? match.index + match[0].length : markdown.length;
+
+    const candidate =
+      rawSeg.length > scanBudget ? rawSeg.slice(0, scanBudget) : rawSeg;
+    const cleaned = candidate.replace(/\s+/g, " ").trim();
+    if (rawSeg.length > scanBudget && cleaned.length <= maxLength) {
+      const fullCleaned = rawSeg.replace(/\s+/g, " ").trim();
+      if (fullCleaned) {
+        segments.push(fullCleaned);
+        accumulated += fullCleaned.length + 3;
+      }
+    } else if (cleaned) {
+      segments.push(cleaned);
+      accumulated += cleaned.length + 3;
+    }
+
+    if (!match) break;
+  }
+  return segments;
+}
+
+function parsePlainProseDocument(
+  markdown: string,
+  maxLength: number,
+): ParsedMarkdownDocument {
+  return {
+    plainText: markdown.replace(/\s+/g, " ").trim(),
+    excerpt: finalizeExcerptSegments(
+      extractPlainProseExcerptSegments(markdown, maxLength),
+      maxLength,
+    ),
+    inlineTags: [],
+    wikilinks: [],
+    sections: [],
+  };
+}
+
+function parseChunkedStructuredDocument(
+  markdown: string,
+  ranges: readonly MarkdownChunkRange[],
+  maxLength: number,
+): ParsedMarkdownDocument {
+  const slugger = new GithubSlugger();
+  const entries: Array<{
+    depth: number;
+    text: string;
+    slug: string;
+    path: string[];
+    startOffset: number;
+    endOffset: number;
+  }> = [];
+  const stack: Array<{ depth: number; entryIdx: number }> = [];
+  const buffers: DocumentSignalBuffers = {
+    plainSegments: [],
+    excerptSegments: [],
+    wikilinks: [],
+    seenTags: new Set<string>(),
+  };
+
+  for (const range of ranges) {
+    const chunkText = markdown.slice(range.start, range.end);
+    const tree = parseAst(chunkText);
+    for (const child of tree.children) {
+      if (child.type !== "heading") continue;
+      const text = mdastToString(child).trim();
+      const slug = slugger.slug(text || "section");
+      const posStart = child.position?.start.offset;
+      const startOffset = range.start + (typeof posStart === "number" ? posStart : 0);
+
+      while (stack.length > 0) {
+        const top = stack.at(-1);
+        const topEntry = top ? entries[top.entryIdx] : undefined;
+        if (!topEntry || topEntry.depth < child.depth) break;
+        const closed = stack.pop();
+        if (closed) {
+          const closedEntry = entries[closed.entryIdx];
+          if (closedEntry) closedEntry.endOffset = startOffset;
+        }
+      }
+
+      const top = stack.at(-1);
+      const parent = top ? entries[top.entryIdx] : undefined;
+      const path = parent ? [...parent.path, text] : [text];
+      const entryIdx = entries.length;
+      entries.push({
+        depth: child.depth,
+        text,
+        slug,
+        path,
+        startOffset,
+        endOffset: markdown.length,
+      });
+      stack.push({ depth: child.depth, entryIdx });
+    }
+    walkNodeForDocumentSignals(tree, buffers, false, false, chunkText);
+  }
+
+  return {
+    plainText: finalizePlainTextSegments(buffers.plainSegments),
+    excerpt: finalizeExcerptSegments(buffers.excerptSegments, maxLength),
+    inlineTags: [...buffers.seenTags],
+    wikilinks: buffers.wikilinks,
+    sections: entries,
+  };
+}
+
 /**
  * Parses Markdown into a single remark AST and synchronously derives plainText,
  * excerpt, inlineTags, wikilinks, and section TOC entries in one pass.
@@ -318,6 +540,15 @@ export function parseDocumentOnce(
       wikilinks: [],
       sections: [],
     };
+  }
+
+  if (isPlainProseWithoutMarkdownSyntax(safeMarkdown)) {
+    return parsePlainProseDocument(safeMarkdown, maxLength);
+  }
+
+  const headingChunks = splitLargeMarkdownAtTopLevelHeadings(safeMarkdown);
+  if (headingChunks) {
+    return parseChunkedStructuredDocument(safeMarkdown, headingChunks, maxLength);
   }
 
   const tree = parseAst(safeMarkdown);

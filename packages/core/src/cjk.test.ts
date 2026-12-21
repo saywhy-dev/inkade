@@ -25,7 +25,7 @@ describe("CJK search tokenization and query builder", () => {
     expect(buildFtsMatchQuery("知识库")).toBe('"知识" "识库"');
     expect(buildFtsMatchQuery("知识库检索")).toBe('"知识" "识库" "库检" "检索"');
     expect(buildFtsMatchQuery("RAG检索")).toBe('"rag"* "检索"');
-    expect(buildFtsMatchQuery('C++ "foo-bar"')).toBe('"c"* "foo"* "bar"*');
+    expect(buildFtsMatchQuery('C++ "foo-bar"')).toBe('"c"* "foo" "bar"*');
     expect(buildFtsMatchQuery("_")).toBe('"_"*');
     expect(buildFtsMatchQuery("   ")).toBeNull();
   });
@@ -39,7 +39,10 @@ describe("CJK search tokenization and query builder", () => {
     expect(tokens).toContain("3");
     expect(tokens).toContain("usesyncenginev3");
     expect(tokens).toContain("usesyncengine_v3");
-    expect(buildFtsMatchQuery("useSyncEngine_v3")).toBe('"use"* "sync"* "engine"* "v"* "3"*');
+    expect(buildFtsMatchQuery("useSyncEngine_v3")).toBe('"use" "sync" "engine" "v" "3"');
+    expect(buildFtsMatchQuery("rperf1normalhit")).toBe('"rperf" "1" "normalhit"*');
+    expect(buildFtsMatchQuery("http2")).toBe('"http" "2"');
+    expect(buildFtsMatchQuery("useSyncEng")).toBe('"use" "sync" "eng"*');
     expect(buildFtsMatchQuery("sync")).toBe('"sync"*');
 
     const hugeToken = `alpha_${"x".repeat(100_000)}`;

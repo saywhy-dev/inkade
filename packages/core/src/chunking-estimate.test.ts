@@ -41,4 +41,64 @@ describe("chunking tokenCounter estimate mode", () => {
     );
     expect(loadedAfter).toBe(loadedBefore);
   });
+
+  test("[RC-5] oversized plain prose and large heading-structured markdown chunk equivalently without loading gpt-tokenizer", () => {
+    const loadedBefore = Object.keys(require.cache).some((key) =>
+      key.includes("gpt-tokenizer"),
+    );
+
+    // 1. Oversized plain prose (> 64 KiB, zero markdown syntax)
+    const plainProse = Array.from(
+      { length: 2_000 },
+      (_, i) => `Paragraph ${i} discusses pure prose indexing without any syntax characters.`,
+    ).join("\n\n");
+    expect(plainProse.length).toBeGreaterThan(65_536);
+
+    const plainChunks = chunkEntityContent(
+      {
+        entityType: "document",
+        entityId: asDocumentId("doc_rc5_plain"),
+        title: "Plain Prose",
+        kind: "article",
+        contentMarkdown: plainProse,
+      },
+      { tokenCounter: "estimate" },
+    );
+    expect(plainChunks.length).toBeGreaterThan(20);
+    expect(plainChunks.every((c) => c.headingPath === null && c.tokenCount > 0)).toBe(true);
+
+    // 2. Large structured markdown (> 128 KiB) with multiple ATX sections and fenced headings
+    const sections = Array.from({ length: 40 }, (_, i) => [
+      `# Chapter ${i}`,
+      "",
+      `Intro text for chapter ${i} with **bold**, [link](https://example.com/${i}), and \`code\`.`,
+      "",
+      "```md",
+      "# Fake Heading Inside Fence",
+      "```",
+      "",
+      Array.from({ length: 80 }, (__, j) => `Line ${j} body content filler words for section ${i}.`).join(" "),
+    ].join("\n")).join("\n\n");
+    expect(sections.length).toBeGreaterThan(128 * 1024);
+
+    const structuredChunks = chunkEntityContent(
+      {
+        entityType: "document",
+        entityId: asDocumentId("doc_rc5_struct"),
+        title: "Structured Large",
+        kind: "article",
+        contentMarkdown: sections,
+      },
+      { tokenCounter: "estimate" },
+    );
+    expect(structuredChunks.length).toBeGreaterThan(30);
+    expect(structuredChunks.some((c) => c.headingPath === "Chapter 0")).toBe(true);
+    expect(structuredChunks.some((c) => c.headingPath === "Chapter 39")).toBe(true);
+    expect(structuredChunks.some((c) => c.headingPath?.includes("Fake Heading"))).toBe(false);
+
+    const loadedAfter = Object.keys(require.cache).some((key) =>
+      key.includes("gpt-tokenizer"),
+    );
+    expect(loadedAfter).toBe(loadedBefore);
+  });
 });

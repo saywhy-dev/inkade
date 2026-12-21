@@ -341,8 +341,42 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
       if (options?.entityIds !== undefined && options.entityIds.length === 0) return [];
       if (options?.chunkIds !== undefined && options.chunkIds.length === 0) return [];
       const queryBatch = (chunkBatch?: readonly string[]): RawChunkEmbeddingRow[] => {
-        const whereClauses: string[] = ["ce.workspace_id = ?", "ce.model_key = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
-        const params: Array<string | number> = [workspaceId, modelKey];
+        const driveByEntity =
+          !(chunkBatch && chunkBatch.length > 0) &&
+          options?.entityIds !== undefined &&
+          options.entityIds.length > 0;
+        if (driveByEntity) {
+          const whereClauses: string[] = [
+            "ec.workspace_id = ?",
+            "ec.trashed_at IS NULL",
+            "er.trashed_at IS NULL",
+          ];
+          const params: Array<string | number> = [modelKey, workspaceId, workspaceId];
+          if (options.entityType) {
+            whereClauses.push("ec.entity_type = ?");
+            params.push(options.entityType);
+          }
+          appendChunkVisibilityAndIds(whereClauses, params, options.includeSystem, options.entityIds);
+          return ctx.sqlite
+            .query<RawChunkEmbeddingRow, Array<string | number>>(
+              `SELECT ce.chunk_id AS chunkId, ce.workspace_id AS workspaceId, ce.model_key AS modelKey,
+                      ce.dimensions, ce.vector_blob AS vectorBlob, ce.updated_at AS updatedAt
+               FROM entity_chunks ec
+               CROSS JOIN chunk_embeddings ce ON ce.chunk_id = ec.id AND ce.model_key = ? AND ce.workspace_id = ?
+               INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
+               ${CHUNK_DOC_VISIBILITY_JOINS} WHERE ${whereClauses.join(" AND ")}`,
+            )
+            .all(...params);
+        }
+
+        const whereClauses: string[] = [
+          "ce.workspace_id = ?",
+          "ec.workspace_id = ?",
+          "ce.model_key = ?",
+          "ec.trashed_at IS NULL",
+          "er.trashed_at IS NULL",
+        ];
+        const params: Array<string | number> = [workspaceId, workspaceId, modelKey];
         if (options?.entityType) {
           whereClauses.push("ec.entity_type = ?");
           params.push(options.entityType);

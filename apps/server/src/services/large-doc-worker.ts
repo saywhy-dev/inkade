@@ -29,7 +29,7 @@ function yieldMacrotask(): Promise<void> {
 /** Documents at or above this UTF-16 length run Markdown parsing/chunking off the main event loop. */
 export const LARGE_DOC_WORKER_THRESHOLD_CHARS = 128 * 1024;
 const DEFAULT_TASK_TIMEOUT_MS = 30_000;
-const DEFAULT_IDLE_TERMINATE_MS = 8_000;
+const DEFAULT_IDLE_TERMINATE_MS = 15_000;
 const DEFAULT_MAX_QUEUE_LENGTH = 64;
 
 type LargeDocWorkerSuccessResponse = Extract<LargeDocWorkerResponse, { readonly ok: true }>;

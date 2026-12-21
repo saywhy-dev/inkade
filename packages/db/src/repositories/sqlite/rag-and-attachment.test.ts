@@ -1,3 +1,4 @@
+import type { SQLQueryBindings } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import {
   asApiTokenId,
@@ -297,6 +298,126 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo V2 i
       // [P2-1] Even if entity_chunks.trashed_at wasn't synced, objects.trashed_at IS NOT NULL filters listChunkEmbeddings
       bundle.sqlite.query("UPDATE objects SET trashed_at = ? WHERE type_id = 'document' AND id = 'doc_pub'").run(TS);
       expect(await bundle.ragIndex.listChunkEmbeddings(WS_ID, "m1")).toEqual([]);
+    } finally {
+      bundle.sqlite.close();
+    }
+  });
+
+  test("[RC-1] listChunkEmbeddings drives entityIds queries via idx_entity_chunks_ws_entity + PK and isolates workspaces/visibility", async () => {
+    const bundle = setupBundle();
+    try {
+      const otherWs = asWorkspaceId("ws_other");
+      const otherSpc = asSpaceId("spc_other");
+      bundle.db
+        .insert(workspaces)
+        .values({ id: otherWs, slug: "other", name: "Other", ownerUserId: asUserId("usr_owner"), createdAt: TS, updatedAt: TS })
+        .run();
+      bundle.db
+        .insert(spaces)
+        .values({ id: otherSpc, workspaceId: otherWs, slug: "other-spc", name: "Other Space", createdAt: TS, updatedAt: TS })
+        .run();
+
+      seedDoc(bundle, { id: "doc_pub_1", visibility: "user" });
+      seedDoc(bundle, { id: "doc_sys_1", visibility: "system_hidden" });
+      seedDoc(bundle, { id: "doc_trash_1", visibility: "user", trashedAt: TS });
+      upsertObjectRootSync(bundle.db, { entityType: "document", entityId: "doc_other_ws", workspaceId: otherWs, spaceId: otherSpc });
+      bundle.db
+        .insert(documents)
+        .values({
+          id: "doc_other_ws",
+          workspaceId: otherWs,
+          spaceId: otherSpc,
+          kind: "article",
+          visibility: "user",
+          title: "Other WS Doc",
+          slug: "doc_other_ws",
+          contentMarkdown: "",
+          contentText: "",
+          createdAt: TS,
+          updatedAt: TS,
+        })
+        .run();
+
+      const pubChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_pub_1" }, [
+        { entityType: "document", entityId: "doc_pub_1", nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_pub_1", headingPath: null, tokenCount: 4, snippet: "p0", contentText: "p0", contentHash: "hp0", trustTier: "owner_authored" },
+        { entityType: "document", entityId: "doc_pub_1", nodeId: null, chunkIndex: 1, scopeRootType: "document", scopeRootId: "doc_pub_1", headingPath: null, tokenCount: 4, snippet: "p1", contentText: "p1", contentHash: "hp1", trustTier: "owner_authored" },
+      ]);
+      const sysChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_sys_1" }, [
+        { entityType: "document", entityId: "doc_sys_1", nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_sys_1", headingPath: null, tokenCount: 4, snippet: "s0", contentText: "s0", contentHash: "hs0", trustTier: "owner_authored" },
+      ]);
+      const trashChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_trash_1" }, [
+        { entityType: "document", entityId: "doc_trash_1", nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_trash_1", headingPath: null, tokenCount: 4, snippet: "t0", contentText: "t0", contentHash: "ht0", trustTier: "owner_authored" },
+      ], { trashedAt: TS });
+      const otherChunks = await bundle.ragIndex.replaceEntityChunks(otherWs, otherSpc, { entityType: "document", entityId: "doc_other_ws" }, [
+        { entityType: "document", entityId: "doc_other_ws", nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_other_ws", headingPath: null, tokenCount: 4, snippet: "o0", contentText: "o0", contentHash: "ho0", trustTier: "owner_authored" },
+      ]);
+
+      await bundle.ragIndex.upsertChunkEmbeddings(WS_ID, [
+        { chunkId: pubChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [1, 0] },
+        { chunkId: pubChunks[1]!.id, modelKey: "m1", dimensions: 2, vector: [0, 1] },
+        { chunkId: sysChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [1, 1] },
+        { chunkId: trashChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [2, 0] },
+      ]);
+      await bundle.ragIndex.upsertChunkEmbeddings(otherWs, [
+        { chunkId: otherChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [3, 0] },
+      ]);
+
+      // Intercept the SQL issued by listChunkEmbeddings to assert EXPLAIN QUERY PLAN.
+      const capturedSql: Array<{ sql: string; params: Array<string | number> }> = [];
+      const origQuery = bundle.sqlite.query.bind(bundle.sqlite);
+      bundle.sqlite.query = ((sql: string) => {
+        const stmt = origQuery(sql);
+        const origAll = stmt.all.bind(stmt);
+        stmt.all = (...args: SQLQueryBindings[]) => {
+          if (sql.includes("FROM ") && sql.includes("chunk_embeddings ce")) {
+            capturedSql.push({ sql, params: args as Array<string | number> });
+          }
+          return origAll(...args);
+        };
+        return stmt;
+      }) as typeof bundle.sqlite.query;
+
+      const byEntityDefault = await bundle.ragIndex.listChunkEmbeddings(WS_ID, "m1", {
+        entityType: "document",
+        entityIds: ["doc_pub_1", "doc_sys_1", "doc_trash_1", "doc_other_ws"],
+      });
+      expect(byEntityDefault.map((e) => e.chunkId).sort()).toEqual(
+        [pubChunks[0]!.id, pubChunks[1]!.id].sort(),
+      );
+
+      const planRows = origQuery(`EXPLAIN QUERY PLAN ${capturedSql[0]!.sql}`).all(
+        ...capturedSql[0]!.params,
+      ) as Array<{ detail: string }>;
+      const planText = planRows.map((r) => r.detail).join("\n");
+      expect(planText).toContain("idx_entity_chunks_ws_entity");
+      expect(planText).toContain("sqlite_autoindex_chunk_embeddings_1");
+      expect(planText).not.toContain("idx_chunk_embeddings_workspace_model");
+      expect(capturedSql[0]!.sql).toContain("ec.workspace_id = ?");
+
+      // Restore original query method for remaining semantic assertions.
+      bundle.sqlite.query = origQuery;
+
+      const byEntityWithSystem = await bundle.ragIndex.listChunkEmbeddings(WS_ID, "m1", {
+        entityType: "document",
+        entityIds: ["doc_pub_1", "doc_sys_1", "doc_trash_1", "doc_other_ws"],
+        includeSystem: true,
+      });
+      expect(byEntityWithSystem.map((e) => e.chunkId).sort()).toEqual(
+        [pubChunks[0]!.id, pubChunks[1]!.id, sysChunks[0]!.id].sort(),
+      );
+
+      const byChunkIds = await bundle.ragIndex.listChunkEmbeddings(WS_ID, "m1", {
+        chunkIds: [pubChunks[1]!.id, sysChunks[0]!.id, otherChunks[0]!.id],
+      });
+      expect(byChunkIds.map((e) => e.chunkId)).toEqual([pubChunks[1]!.id]);
+
+      const byChunkIdsWithSystem = await bundle.ragIndex.listChunkEmbeddings(WS_ID, "m1", {
+        chunkIds: [pubChunks[1]!.id, sysChunks[0]!.id, otherChunks[0]!.id],
+        includeSystem: true,
+      });
+      expect(byChunkIdsWithSystem.map((e) => e.chunkId).sort()).toEqual(
+        [pubChunks[1]!.id, sysChunks[0]!.id].sort(),
+      );
     } finally {
       bundle.sqlite.close();
     }

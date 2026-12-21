@@ -78,6 +78,12 @@ function quoteFtsToken(token: string, withPrefix: boolean): string {
   return withPrefix ? `"${safe}"*` : `"${safe}"`;
 }
 
+function shouldPrefixPart(parts: readonly string[], idx: number): boolean {
+  if (parts.length === 1) return true;
+  const part = parts[idx];
+  return idx === parts.length - 1 && part !== undefined && part.length >= 2;
+}
+
 function appendSingleCjkRun(
   run: string,
   tokens: string[],
@@ -369,16 +375,18 @@ export function buildFtsQueryPlan(
         }
         return true;
       }
-      for (const part of parts) {
-        const q = quoteFtsToken(part, true);
+      for (const [idx, part] of parts.entries()) {
+        const q = quoteFtsToken(part, shouldPrefixPart(parts, idx));
         if (q && !pushClause(q)) return false;
         addTerm(part);
       }
       return true;
     }
 
-    const collapsedClause = quoteFtsToken(collapsed, true);
-    const partClauses = parts.map((p) => quoteFtsToken(p, true)).filter((c) => c.length > 0);
+    const collapsedClause = quoteFtsToken(collapsed, collapsed.length >= 2 || parts.length === 1);
+    const partClauses = parts
+      .map((p, idx) => quoteFtsToken(p, shouldPrefixPart(parts, idx)))
+      .filter((c) => c.length > 0);
     if (partClauses.length === 0) {
       if (collapsedClause.length > 0 && !pushClause(collapsedClause)) return false;
       addTerm(collapsed);

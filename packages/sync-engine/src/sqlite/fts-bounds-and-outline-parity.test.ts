@@ -49,11 +49,20 @@ describe("Local SQLite FTS query bounds & oversized token safety (R7)", () => {
     expect((hugeNoSpace?.matchExpr ?? "").length).toBeLessThanOrEqual(512);
     expect(hugeNoSpace?.matchExpr).toMatch(/^"a+"\*/);
 
-    // Code identifier splitting still works normally for realistic identifiers
+    // Code identifier splitting still works normally for realistic identifiers without 1-char/interior prefix blowup
     const ident = buildSqliteFtsQueryPlan("useSyncEngine_v3");
     expect(ident).not.toBeNull();
-    expect(ident?.matchExpr).toContain("usesyncenginev3");
-    expect(ident?.matchExpr).toContain("sync");
+    expect(ident?.matchExpr).toBe(
+      '("usesyncenginev3"* OR ("use" AND "sync" AND "engine" AND "v" AND "3"))',
+    );
+    const numericMid = buildSqliteFtsQueryPlan("rperf1normalhit");
+    expect(numericMid?.matchExpr).toBe(
+      '("rperf1normalhit"* OR ("rperf" AND "1" AND "normalhit"*))',
+    );
+    const singleChar = buildSqliteFtsQueryPlan("c");
+    expect(singleChar?.matchExpr).toBe('"c"*');
+    const shortTail = buildSqliteFtsQueryPlan("http2");
+    expect(shortTail?.matchExpr).toBe('("http2"* OR ("http" AND "2"))');
   });
 
   test("buildSqliteFtsQueryPlan keeps balanced parentheses when truncating long compound identifiers", () => {

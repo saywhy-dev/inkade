@@ -10,7 +10,11 @@ import { hashTextForEmbedding } from "./utils/index.ts";
 import { parseInkadeArtifactPayload } from "./markdown/artifact.ts";
 import { parseAst } from "./markdown/ast.ts";
 import { classifyInkadeFenceLang } from "./markdown/fence.ts";
-import { trimReadableExcerpt } from "./markdown/parse-once.ts";
+import {
+  isPlainProseWithoutMarkdownSyntax,
+  splitLargeMarkdownAtTopLevelHeadings,
+  trimReadableExcerpt,
+} from "./markdown/parse-once.ts";
 import type {
   ContentTrustTier,
   DocumentKind,
@@ -368,7 +372,22 @@ function extractMarkdownSections(markdown: string, docTitle: string): RawSemanti
       : [];
   }
 
-  const tree: Root = parseAst(trimmed);
+  if (isPlainProseWithoutMarkdownSyntax(trimmed)) {
+    const blocks = trimmed
+      .split(/\n[ \t]*\n+/)
+      .map((part) => part.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (blocks.length === 0 && docTitle.trim()) {
+      return [{ headingPath: null, nodeId: null, blocks: [docTitle.trim()] }];
+    }
+    return blocks.length > 0 ? [{ headingPath: null, nodeId: null, blocks }] : [];
+  }
+
+  const headingChunks = splitLargeMarkdownAtTopLevelHeadings(trimmed);
+  const trees: Root[] = headingChunks
+    ? headingChunks.map((range) => parseAst(trimmed.slice(range.start, range.end)))
+    : [parseAst(trimmed)];
+
   const sections: Array<{
     headingPath: string | null;
     blocks: string[];
@@ -388,35 +407,37 @@ function extractMarkdownSections(markdown: string, docTitle: string): RawSemanti
     }
   };
 
-  for (const child of tree.children) {
-    if (child.type === "yaml") continue;
-    if (child.type === "heading") {
-      const headingText = mdastToString(child).replace(/\s+/g, " ").trim();
-      if (child.depth <= 3) {
-        flushCurrent();
-        while (
-          headingStack.length > 0 &&
-          (headingStack[headingStack.length - 1]?.depth ?? 0) >= child.depth
-        ) {
-          headingStack.pop();
-        }
-        if (headingText) {
-          headingStack.push({ depth: child.depth, text: headingText });
-        }
-        currentHeadingPath =
-          headingStack.length > 0 ? headingStack.map((h) => h.text).join(" > ") : null;
-        if (headingText) {
+  for (const tree of trees) {
+    for (const child of tree.children) {
+      if (child.type === "yaml") continue;
+      if (child.type === "heading") {
+        const headingText = mdastToString(child).replace(/\s+/g, " ").trim();
+        if (child.depth <= 3) {
+          flushCurrent();
+          while (
+            headingStack.length > 0 &&
+            (headingStack[headingStack.length - 1]?.depth ?? 0) >= child.depth
+          ) {
+            headingStack.pop();
+          }
+          if (headingText) {
+            headingStack.push({ depth: child.depth, text: headingText });
+          }
+          currentHeadingPath =
+            headingStack.length > 0 ? headingStack.map((h) => h.text).join(" > ") : null;
+          if (headingText) {
+            currentBlocks.push(headingText);
+          }
+        } else if (headingText) {
           currentBlocks.push(headingText);
         }
-      } else if (headingText) {
-        currentBlocks.push(headingText);
+        continue;
       }
-      continue;
-    }
 
-    const blockText = extractNodePlainText(child);
-    if (blockText) {
-      currentBlocks.push(blockText);
+      const blockText = extractNodePlainText(child);
+      if (blockText) {
+        currentBlocks.push(blockText);
+      }
     }
   }
   flushCurrent();
