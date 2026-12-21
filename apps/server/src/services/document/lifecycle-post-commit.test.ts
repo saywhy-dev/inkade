@@ -237,4 +237,47 @@ describe("document lifecycle post-commit deferral", () => {
     );
     expect(downloaded.bytes).toEqual(TINY_PNG_BYTES);
   });
+
+  test("createDocument strips control-plane properties, normalizes controlled sourceMeta, and scaffoldDocument preserves slug/properties/singular summary", async () => {
+    const harness = await createTestApp({
+      prefix: "inkade-create-norm-scaffold-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const document = harness.instance.services.document;
+
+    const created = await document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Normalized Create",
+      contentMarkdown: "body",
+      properties: { owner: "alice", inboxArchived: true },
+      sourceMeta: { captureSource: "web_clipper", captureClient: "  clipper-ext  " },
+    });
+    expect(created.properties).toEqual({ owner: "alice" });
+    expect(created.sourceMeta).toEqual({
+      captureSource: "web_clipper",
+      captureClient: "clipper-ext",
+    });
+
+    const singleSection = await document.scaffoldDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Single Pending Scaffold",
+      slug: "custom-scaffold-slug",
+      properties: { owner: "alice" },
+      sections: [{ heading: "Only Section" }],
+    });
+    expect(singleSection.slug).toBe("custom-scaffold-slug");
+    expect(singleSection.properties).toEqual({ owner: "alice" });
+    const singleRevisions = await document.listRevisions(owner, singleSection.id);
+    expect(singleRevisions[0]?.changeSummary).toBe("Initial scaffold (1 pending block)");
+
+    const twoSections = await document.scaffoldDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Two Pending Scaffold",
+      sections: [{ heading: "Part A" }, { heading: "Part B" }],
+    });
+    const twoRevisions = await document.listRevisions(owner, twoSections.id);
+    expect(twoRevisions[0]?.changeSummary).toBe("Initial scaffold (2 pending blocks)");
+  });
 });
