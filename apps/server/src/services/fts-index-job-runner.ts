@@ -32,7 +32,7 @@ const DEFAULT_BASE_BACKOFF_MS = 500;
 const DEFAULT_MAX_BACKOFF_MS = 60_000;
 const DEFAULT_POLL_INTERVAL_MS = 5_000;
 const DEFAULT_MERGE_IDLE_DELAY_MS = 2_000;
-const DEFAULT_MERGE_PAGES = 16;
+const DEFAULT_MERGE_PAGES = 4;
 
 function defaultYield(): Promise<void> {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -47,7 +47,7 @@ function isSqliteBusyError(err: unknown): boolean {
  * Background drainer for `pending_index_jobs`: tokenizes large document bodies outside any SQLite
  * write lock (off-thread via `LargeDocWorkerService` for `>= 128 KiB`), atomically swaps `search_fts`
  * only when the live document version still matches `target_version`, and schedules a bounded idle
- * FTS5 `merge(16)` once writes settle.
+ * FTS5 `merge(4)` once writes settle.
  */
 export class FtsIndexJobRunner {
   private readonly kernel: InkadeDbKernel;

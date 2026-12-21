@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import type { SQLQueryBindings } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -638,5 +639,45 @@ describe("FtsIndexJobRunner", () => {
     expect(await kernel.searchRag.countPendingIndexJobs(DEFAULT_WORKSPACE_ID)).toBe(0);
     expect(await kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, "MARKER_RACEV1")).toHaveLength(0);
     expect(await kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, "MARKER_RACEV2")).toHaveLength(1);
+  });
+
+  test("defaults idle FTS5 mergePages to 4 to bound write-lock stalls", async () => {
+    const dbPath = createTempDbPath();
+    const bundle = createSqliteDatabase(dbPath, { useInlineMigrations: true });
+    const kernel = createInkadeDbKernel(bundle.sqlite, bundle.db);
+    await seedDefaultWorkspace(kernel, { mode: "structure_only" });
+
+    const runner = new FtsIndexJobRunner({
+      kernel,
+      largeDocWorker: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
+      pollIntervalMs: 0,
+      enableIdleMerge: true,
+    });
+    cleanups.push(async () => {
+      await runner.stop();
+      bundle.sqlite.close();
+    });
+
+    const mergeArgs: unknown[] = [];
+    const origQuery = bundle.sqlite.query.bind(bundle.sqlite);
+    const querySpy = spyOn(bundle.sqlite, "query").mockImplementation(
+      <ReturnType, ParamsType extends SQLQueryBindings | SQLQueryBindings[]>(sql: string) => {
+        const stmt = origQuery<ReturnType, ParamsType>(sql);
+        if (/values\('merge'/i.test(sql)) {
+          const origRun = stmt.run.bind(stmt);
+          stmt.run = (...args) => {
+            mergeArgs.push(...args);
+            return origRun(...args);
+          };
+        }
+        return stmt;
+      },
+    );
+    try {
+      expect(await runner.runIdleMerge()).toBe(true);
+    } finally {
+      querySpy.mockRestore();
+    }
+    expect(mergeArgs).toEqual([4]);
   });
 });

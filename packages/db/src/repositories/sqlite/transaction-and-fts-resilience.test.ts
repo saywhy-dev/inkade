@@ -243,6 +243,90 @@ describe("SQLite transaction thenable and mutex safety", () => {
       expect(probeCount(sqlite)).toBe(0);
     });
   });
+
+  test("waitForActiveTransactionToSettle waits through queued T1 -> T2 rollback and breaks out on unmanaged BEGIN", async () => {
+    await withTxProbeDb(async ({ sqlite, tx }) => {
+      const t1Entered = createDeferred();
+      const t1Release = createDeferred();
+      const t2Entered = createDeferred();
+      const t2Release = createDeferred();
+
+      const t1 = tx.runInTx(async () => {
+        t1Entered.resolve();
+        await t1Release.promise;
+      });
+      await t1Entered.promise;
+      expect(sqlite.inTransaction).toBe(true);
+
+      // Queue T2 behind T1, then start reader barrier while T1 is still open
+      const t2 = tx
+        .runInTx(async () => {
+          sqlite.exec("INSERT INTO tx_probe (v) VALUES ('t2-uncommitted')");
+          t2Entered.resolve();
+          await t2Release.promise;
+          throw new Error("t2-rollback");
+        })
+        .catch((err: unknown) => err);
+
+      let waiterResolved = false;
+      const waiter = tx.waitForActiveTransactionToSettle().then(() => {
+        waiterResolved = true;
+        return { inTx: sqlite.inTransaction, count: probeCount(sqlite) };
+      });
+
+      t1Release.resolve();
+      await t1;
+      await t2Entered.promise;
+      await flushMicrotasks(2);
+      // T2 holds an uncommitted write right now; waiter MUST NOT have resolved into T2
+      expect(waiterResolved).toBe(false);
+      expect(sqlite.inTransaction).toBe(true);
+
+      t2Release.resolve();
+      const t2Err = await t2;
+      expect(t2Err).toBeInstanceOf(Error);
+      const stateWhenWaiterResolved = await waiter;
+      expect(waiterResolved).toBe(true);
+      expect(stateWhenWaiterResolved).toEqual({ inTx: false, count: 0 });
+
+      // Waiter started before T2 queues must still never observe T2's uncommitted state
+      const t3Entered = createDeferred();
+      const t3Release = createDeferred();
+      const t4Entered = createDeferred();
+      const t4Release = createDeferred();
+      const t3 = tx.runInTx(async () => {
+        t3Entered.resolve();
+        await t3Release.promise;
+      });
+      await t3Entered.promise;
+      const earlyWaiter = tx.waitForActiveTransactionToSettle().then(() => ({
+        inTx: sqlite.inTransaction,
+        count: probeCount(sqlite),
+      }));
+      const t4 = tx
+        .runInTx(async () => {
+          sqlite.exec("INSERT INTO tx_probe (v) VALUES ('t4-uncommitted')");
+          t4Entered.resolve();
+          await t4Release.promise;
+          throw new Error("t4-rollback");
+        })
+        .catch((err: unknown) => err);
+      t3Release.resolve();
+      await t3;
+      await t4Entered.promise;
+      t4Release.resolve();
+      await t4;
+      const earlyState = await earlyWaiter;
+      expect(earlyState).toEqual({ inTx: false, count: 0 });
+
+      // Raw unmanaged BEGIN (outside runner mutex) must exit immediately without looping forever
+      sqlite.exec("BEGIN");
+      await tx.waitForActiveTransactionToSettle();
+      expect(sqlite.inTransaction).toBe(true);
+      sqlite.exec("ROLLBACK");
+      expect(sqlite.inTransaction).toBe(false);
+    });
+  });
 });
 
 describe("SQLite FTS objects trash guard", () => {

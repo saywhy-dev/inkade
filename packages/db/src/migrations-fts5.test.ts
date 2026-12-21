@@ -661,4 +661,605 @@ describe("V2 Single-Baseline Schema, CJK FTS5, & Entity Scope Pushdown", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("FTS snippet 4,096-char probe handles boundary words, crossing windows, exact 4,096/4,097/4,141 ellipses, and title-only hits", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-fts-probe4k-"));
+    try {
+      const bundle = createSqliteDatabase(join(dir, "probe4k.db"), { useInlineMigrations: true });
+      const { sqlite, db } = bundle;
+      const { createInkadeDbKernel } = await import("./repositories/sqlite/index.ts");
+      const kernel = createInkadeDbKernel(sqlite, db);
+      const wsId = asWorkspaceId("ws_fts_p4k");
+      const spcId = asSpaceId("spc_fts_p4k");
+      const now = "2026-12-21T00:00:00.000Z";
+
+      sqlite.exec(`
+        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
+          VALUES ('${wsId}', 'ws-fts-p4k', 'FTS Probe 4K', 'usr_1', '${now}', '${now}');
+        INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
+          VALUES ('${spcId}', '${wsId}', 'spc-fts-p4k', 'Space P4K', 0, '${now}', '${now}');
+        INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+          VALUES ('${wsId}', 'document', 'Document', 'Documents', '${now}', '${now}');
+      `);
+
+      const insertDoc = (id: string, title: string, body: string) => {
+        sqlite
+          .query(
+            `INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, 'document', ?, ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, wsId, spcId, title, now, now);
+        sqlite
+          .query(
+            `INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, ?, ?, 'article', ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, wsId, spcId, title, id, now, now);
+        upsertSearchIndexAndFtsSync(sqlite, {
+          entityKey: `doc:${id}`,
+          workspaceId: wsId,
+          entityType: "document",
+          entitySubtype: "article",
+          entityId: id,
+          scopeRootId: id,
+          spaceId: spcId,
+          trustTier: "owner_authored",
+          updatedAt: now,
+          title,
+          body,
+        });
+      };
+
+      // Word straddling the 4,096 boundary (starts at 4,090, ends at 4,105)
+      const crossWord = "cross4096tokend";
+      const crossBody = `${"a".repeat(4_089)} ${crossWord} ${"b".repeat(500)}`;
+      insertDoc("doc_cross4k", "Cross 4K", crossBody);
+
+      // Long word (>300 chars) straddling 4,096
+      const longWord = `l${"q".repeat(380)}z`;
+      const longBody = `${"a".repeat(3_900)} ${longWord} ${"b".repeat(500)}`;
+      insertDoc("doc_long4k", "Long 4K", longBody);
+
+      // Hit inside probe (index 4,000), window [3,920..4,140) crosses 4,097
+      const winToken = "wincross4097";
+      const winAfter = "post4097mark";
+      const winPrefix = `${"a".repeat(3_999)} ${winToken}`;
+      const winPadLen = 4_100 - winPrefix.length;
+      const winBody = `${winPrefix}${"c".repeat(winPadLen)} ${winAfter} ${"d".repeat(200)}`;
+      insertDoc("doc_win4k", "Window Cross 4K", winBody);
+
+      // Exact length 4,096: end hit has no trailing ellipsis, start hit has trailing ellipsis
+      const end4096Tok = "end4096tok";
+      const start4096Tok = "start4096tok";
+      const exact4096Body =
+        `${start4096Tok} ${"m".repeat(4_096 - start4096Tok.length - 1 - end4096Tok.length - 1)} ${end4096Tok}`;
+      expect(exact4096Body.length).toBe(4_096);
+      insertDoc("doc_exact4096", "Exact 4096", exact4096Body);
+
+      // Exact length 4,097: hit at 4,000 -> windowEnd0 = 4,140 >= 4,097 -> no trailing ellipsis
+      const end4097Tok = "end4097tok";
+      const exact4097Body = `${"n".repeat(3_999)} ${end4097Tok} ${"p".repeat(4_097 - 4_000 - end4097Tok.length - 1)}`;
+      expect(exact4097Body.length).toBe(4_097);
+      insertDoc("doc_exact4097", "Exact 4097", exact4097Body);
+
+      // Exact length 4,141: hit at 4,000 -> startPos0 = 3,920, windowEnd0 = 4,140 < 4,141 -> trailing ellipsis
+      const end4141Tok = "end4141tok";
+      const exact4141Body = `${"r".repeat(3_999)} ${end4141Tok} ${"s".repeat(4_141 - 4_000 - end4141Tok.length - 1)}`;
+      expect(exact4141Body.length).toBe(4_141);
+      insertDoc("doc_exact4141", "Exact 4141", exact4141Body);
+
+      // Title-only match with body > 4,096
+      insertDoc("doc_title4k", "UniqueTitleOnly4K", "t".repeat(5_000));
+
+      const crossHits = await kernel.searchRag.searchFts(wsId, crossWord);
+      expect(crossHits.map((h) => h.entityId)).toEqual(["doc_cross4k"]);
+      expect(crossHits[0]!.snippet).toContain(crossWord);
+      expect(crossHits[0]!.snippet.startsWith("…")).toBe(true);
+      expect(crossHits[0]!.snippet.endsWith("…")).toBe(true);
+
+      const longHits = await kernel.searchRag.searchFts(wsId, longWord);
+      expect(longHits.map((h) => h.entityId)).toEqual(["doc_long4k"]);
+      expect(longHits[0]!.snippet.startsWith("…")).toBe(true);
+      expect(longHits[0]!.snippet.endsWith("…")).toBe(true);
+
+      const winHits = await kernel.searchRag.searchFts(wsId, winToken);
+      expect(winHits.map((h) => h.entityId)).toEqual(["doc_win4k"]);
+      expect(winHits[0]!.snippet).toContain(winToken);
+      expect(winHits[0]!.snippet).toContain(winAfter);
+      expect(winHits[0]!.snippet.startsWith("…")).toBe(true);
+      expect(winHits[0]!.snippet.endsWith("…")).toBe(true);
+
+      const end4096Hits = await kernel.searchRag.searchFts(wsId, end4096Tok);
+      expect(end4096Hits[0]!.snippet).toContain(end4096Tok);
+      expect(end4096Hits[0]!.snippet.startsWith("…")).toBe(true);
+      expect(end4096Hits[0]!.snippet.endsWith("…")).toBe(false);
+
+      const start4096Hits = await kernel.searchRag.searchFts(wsId, start4096Tok);
+      expect(start4096Hits[0]!.snippet).toContain(start4096Tok);
+      expect(start4096Hits[0]!.snippet.startsWith("…")).toBe(false);
+      expect(start4096Hits[0]!.snippet.endsWith("…")).toBe(true);
+
+      const end4097Hits = await kernel.searchRag.searchFts(wsId, end4097Tok);
+      expect(end4097Hits[0]!.snippet).toContain(end4097Tok);
+      expect(end4097Hits[0]!.snippet.startsWith("…")).toBe(true);
+      expect(end4097Hits[0]!.snippet.endsWith("…")).toBe(false);
+
+      const end4141Hits = await kernel.searchRag.searchFts(wsId, end4141Tok);
+      expect(end4141Hits[0]!.snippet).toContain(end4141Tok);
+      expect(end4141Hits[0]!.snippet.startsWith("…")).toBe(true);
+      expect(end4141Hits[0]!.snippet.endsWith("…")).toBe(true);
+
+      const titleHits = await kernel.searchRag.searchFts(wsId, "UniqueTitleOnly4K");
+      expect(titleHits.map((h) => h.entityId)).toEqual(["doc_title4k"]);
+      expect(titleHits[0]!.snippet.startsWith("…")).toBe(false);
+      expect(titleHits[0]!.snippet.endsWith("…")).toBe(true);
+      expect(titleHits[0]!.snippet.length).toBeLessThanOrEqual(222);
+
+      bundle.sqlite.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("loadBoundedSnippetsForRows yields to event loop outside transactions and stays synchronous inside withTx", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-fts-yield-"));
+    const origPerfNow = performance.now.bind(performance);
+    try {
+      const bundle = createSqliteDatabase(join(dir, "yield.db"), { useInlineMigrations: true });
+      const { sqlite, db } = bundle;
+      const { createInkadeDbKernel } = await import("./repositories/sqlite/index.ts");
+      const kernel = createInkadeDbKernel(sqlite, db);
+      const wsId = asWorkspaceId("ws_fts_yield");
+      const spcId = asSpaceId("spc_fts_yield");
+      const now = "2026-12-21T00:00:00.000Z";
+
+      sqlite.exec(`
+        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
+          VALUES ('${wsId}', 'ws-fts-yield', 'FTS Yield', 'usr_1', '${now}', '${now}');
+        INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
+          VALUES ('${spcId}', '${wsId}', 'spc-fts-yield', 'Space Yield', 0, '${now}', '${now}');
+        INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+          VALUES ('${wsId}', 'document', 'Document', 'Documents', '${now}', '${now}');
+      `);
+
+      const docCount = 4;
+      for (let i = 0; i < docCount; i += 1) {
+        const id = `doc_yield_${i}`;
+        const body = `ordinary word sequence ftsyieldneedle${i} ftsyieldshared`;
+        sqlite
+          .query(
+            `INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, 'document', ?, ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, wsId, spcId, `Yield Doc ${i}`, now, now);
+        sqlite
+          .query(
+            `INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, ?, ?, 'article', ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, wsId, spcId, `Yield Doc ${i}`, id, now, now);
+        upsertSearchIndexAndFtsSync(sqlite, {
+          entityKey: `doc:${id}`,
+          workspaceId: wsId,
+          entityType: "document",
+          entitySubtype: "article",
+          entityId: id,
+          scopeRootId: id,
+          spaceId: spcId,
+          trustTier: "owner_authored",
+          updatedAt: now,
+          title: `Yield Doc ${i}`,
+          body,
+        });
+      }
+
+      // Deterministically advance performance.now by +10 ms per call so yield triggers without wall-clock flakiness
+      let fakeNow = 100;
+      performance.now = () => {
+        fakeNow += 10;
+        return fakeNow;
+      };
+
+      // Outside transaction: setTimeout(0) MUST interleave before multi-doc search resolves
+      let outsideDone = false;
+      let timerInterleavedOutside = false;
+      const outsidePromise = kernel.searchRag
+        .searchFts(wsId, "ftsyieldshared", { limit: 30 })
+        .then((res) => {
+          outsideDone = true;
+          return res;
+        });
+      const outsideTimer = new Promise<void>((resolve) => {
+        setTimeout(() => {
+          timerInterleavedOutside = !outsideDone;
+          resolve();
+        }, 0);
+      });
+      const outsideHits = await outsidePromise;
+      await outsideTimer;
+      expect(outsideHits).toHaveLength(docCount);
+      expect(timerInterleavedOutside).toBe(true);
+
+      // Inside transaction: MUST NOT yield or escape transaction even when clock exceeds yield budget
+      let txTimerInterleaved = false;
+      let txTimer!: ReturnType<typeof setTimeout>;
+      await kernel.withTx(async () => {
+        let insideDone = false;
+        const insidePromise = kernel.searchRag
+          .searchFts(wsId, "ftsyieldshared", { limit: 30 })
+          .then((res) => {
+            insideDone = true;
+            return res;
+          });
+        txTimer = setTimeout(() => {
+          if (!insideDone) txTimerInterleaved = true;
+        }, 0);
+        const insideHits = await insidePromise;
+        expect(insideHits).toHaveLength(docCount);
+        expect(kernel.tx.isInTransaction()).toBe(true);
+        expect(sqlite.inTransaction).toBe(true);
+      });
+      clearTimeout(txTimer);
+      expect(txTimerInterleaved).toBe(false);
+      expect(sqlite.inTransaction).toBe(false);
+
+      bundle.sqlite.close();
+    } finally {
+      performance.now = origPerfNow;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("[P1] blocks cross-workspace rowid reuse snippet leak and mid-yield RYOW trash/hide leak", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-fts-p1-leak-"));
+    const origPerfNow = performance.now.bind(performance);
+    try {
+      const bundle = createSqliteDatabase(join(dir, "p1leak.db"), { useInlineMigrations: true });
+      const { sqlite, db } = bundle;
+      const { createInkadeDbKernel } = await import("./repositories/sqlite/index.ts");
+      const kernel = createInkadeDbKernel(sqlite, db);
+      const wsA = asWorkspaceId("ws_p1_a");
+      const wsB = asWorkspaceId("ws_p1_b");
+      const spcA = asSpaceId("spc_p1_a");
+      const spcB = asSpaceId("spc_p1_b");
+      const now = "2026-12-21T00:00:00.000Z";
+
+      sqlite.exec(`
+        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
+          VALUES
+            ('${wsA}', 'ws-p1-a', 'WS A', 'usr_1', '${now}', '${now}'),
+            ('${wsB}', 'ws-p1-b', 'WS B', 'usr_2', '${now}', '${now}');
+        INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
+          VALUES
+            ('${spcA}', '${wsA}', 'spc-p1-a', 'Space A', 0, '${now}', '${now}'),
+            ('${spcB}', '${wsB}', 'spc-p1-b', 'Space B', 0, '${now}', '${now}');
+        INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+          VALUES
+            ('${wsA}', 'document', 'Document', 'Documents', '${now}', '${now}'),
+            ('${wsB}', 'document', 'Document', 'Documents', '${now}', '${now}');
+      `);
+
+      const insertDoc = (ws: string, spc: string, id: string, title: string, body: string) => {
+        sqlite
+          .query(
+            `INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, 'document', ?, ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, ws, spc, title, now, now);
+        sqlite
+          .query(
+            `INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, ?, ?, 'article', ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, ws, spc, title, id, now, now);
+        upsertSearchIndexAndFtsSync(sqlite, {
+          entityKey: `doc:${id}`,
+          workspaceId: asWorkspaceId(ws),
+          entityType: "document",
+          entitySubtype: "article",
+          entityId: id,
+          scopeRootId: id,
+          spaceId: asSpaceId(spc),
+          trustTier: "owner_authored",
+          updatedAt: now,
+          title,
+          body,
+        });
+      };
+
+      insertDoc(wsA, spcA, "doc_a_0", "Doc A0 p1shared", "p1shared safe alpha body");
+      insertDoc(wsA, spcA, "doc_a_1", "Doc A1", "p1shared safe beta body");
+      // Secret document exists in workspace B (not yet indexed at victim rowid)
+      sqlite
+        .query(
+          `INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+           VALUES ('doc_secret_b', 'document', ?, ?, 'Secret B', 'user', 'owner_authored', ?, ?)`,
+        )
+        .run(wsB, spcB, now, now);
+      sqlite
+        .query(
+          `INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+           VALUES ('doc_secret_b', ?, ?, 'article', 'Secret B', 'doc-secret-b', 'user', 'owner_authored', ?, ?)`,
+        )
+        .run(wsB, spcB, now, now);
+
+      const victimRow = sqlite
+        .query<{ fts_rowid: number }, [string]>(
+          "SELECT fts_rowid FROM search_fts_rowid_map WHERE entity_key = ?",
+        )
+        .get("doc:doc_a_1")!;
+      expect(victimRow.fts_rowid).toBeGreaterThan(0);
+
+      let fakeNow = 100;
+      performance.now = () => {
+        fakeNow += 10;
+        return fakeNow;
+      };
+
+      // Queue mutation timer BEFORE searchFts so it fires during searchFts's first yieldMacrotask()
+      const mutateTimer = new Promise<void>((resolve) => {
+        setTimeout(() => {
+          sqlite.query("DELETE FROM search_fts WHERE rowid = ?").run(victimRow.fts_rowid);
+          sqlite.query("DELETE FROM search_fts_rowid_map WHERE entity_key = 'doc:doc_a_1'").run();
+          sqlite.query("DELETE FROM search_index WHERE entity_key = 'doc:doc_a_1'").run();
+          sqlite
+            .query(
+              `INSERT INTO search_fts (rowid, entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id, entity_subtype, title, body, tokens)
+               VALUES (?, 'doc:doc_secret_b', ?, 'document', 'doc_secret_b', 'doc_secret_b', ?, 'article', 'Secret B', 'TOP_SECRET_CROSS_WS_TOKEN_99', 'secret')`,
+            )
+            .run(victimRow.fts_rowid, wsB, spcB);
+          sqlite
+            .query(
+              `INSERT INTO search_index (entity_key, workspace_id, entity_type, entity_subtype, entity_id, scope_root_id, space_id, trust_tier, updated_at)
+               VALUES ('doc:doc_secret_b', ?, 'document', 'article', 'doc_secret_b', 'doc_secret_b', ?, 'owner_authored', ?)`,
+            )
+            .run(wsB, spcB, now);
+          resolve();
+        }, 0);
+      });
+      const searchPromise = kernel.searchRag.searchFts(wsA, "p1shared", { limit: 10 });
+
+      const hits = await searchPromise;
+      await mutateTimer;
+      expect(hits.some((h) => h.snippet.includes("TOP_SECRET_CROSS_WS_TOKEN_99"))).toBe(false);
+      expect(hits.map((h) => h.entityId)).toEqual(["doc_a_0"]);
+
+      // Also verify RYOW mid-yield revocation (trash & system_hidden)
+      const insertPending = (id: string, body: string, title = id) => {
+        sqlite
+          .query(
+            `INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, 'document', ?, ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, wsA, spcA, title, now, now);
+        sqlite
+          .query(
+            `INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, content_text, created_at, updated_at)
+             VALUES (?, ?, ?, 'article', ?, ?, 'user', 'owner_authored', ?, ?, ?)`,
+          )
+          .run(id, wsA, spcA, title, id, body, now, now);
+        sqlite
+          .query(
+            `INSERT INTO search_index (entity_key, workspace_id, entity_type, entity_subtype, entity_id, scope_root_id, space_id, trust_tier, updated_at)
+             VALUES (?, ?, 'document', 'article', ?, ?, ?, 'owner_authored', ?)`,
+          )
+          .run(`doc:${id}`, wsA, id, id, spcA, now);
+        sqlite
+          .query(
+            `INSERT INTO pending_index_jobs (entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id, target_version, status, attempts, enqueued_at, next_retry_at, updated_at)
+             VALUES (?, ?, 'document', ?, ?, ?, 1, 'pending', 0, ?, ?, ?)`,
+          )
+          .run(`doc:${id}`, wsA, id, id, spcA, now, now, now);
+      };
+
+      insertPending("doc_ryow_0", "ryowp1shared keep visible", "doc_ryow_0 ryowp1shared");
+      insertPending("doc_ryow_1", "ryowp1shared will be trashed", "doc_ryow_1");
+      insertPending("doc_ryow_2", "ryowp1shared will be hidden", "doc_ryow_2");
+
+      const ryowMutateTimer = new Promise<void>((resolve) => {
+        setTimeout(() => {
+          sqlite
+            .query("UPDATE documents SET trashed_at = ?, content_text = 'RYOW_TRASHED_SECRET' WHERE id = 'doc_ryow_1'")
+            .run(now);
+          sqlite.query("UPDATE objects SET trashed_at = ? WHERE id = 'doc_ryow_1'").run(now);
+          sqlite
+            .query("UPDATE documents SET visibility = 'system_hidden', content_text = 'RYOW_HIDDEN_SECRET' WHERE id = 'doc_ryow_2'")
+            .run();
+          sqlite.query("UPDATE objects SET visibility = 'system_hidden' WHERE id = 'doc_ryow_2'").run();
+          resolve();
+        }, 0);
+      });
+      const ryowPromise = kernel.searchRag.searchFts(wsA, "ryowp1shared", { limit: 10 });
+
+      const ryowHits = await ryowPromise;
+      await ryowMutateTimer;
+      expect(ryowHits.map((h) => h.entityId)).toEqual(["doc_ryow_0"]);
+      expect(ryowHits.some((h) => h.snippet.includes("RYOW_TRASHED_SECRET"))).toBe(false);
+      expect(ryowHits.some((h) => h.snippet.includes("RYOW_HIDDEN_SECRET"))).toBe(false);
+
+      bundle.sqlite.close();
+    } finally {
+      performance.now = origPerfNow;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("[P2] waits for foreign write transaction to settle after yield so uncommitted writes never leak", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-fts-p2-txiso-"));
+    const origPerfNow = performance.now.bind(performance);
+    try {
+      const bundle = createSqliteDatabase(join(dir, "p2txiso.db"), { useInlineMigrations: true });
+      const { sqlite, db } = bundle;
+      const { createInkadeDbKernel } = await import("./repositories/sqlite/index.ts");
+      const kernel = createInkadeDbKernel(sqlite, db);
+      const wsId = asWorkspaceId("ws_p2_txiso");
+      const spcId = asSpaceId("spc_p2_txiso");
+      const now = "2026-12-21T00:00:00.000Z";
+
+      sqlite.exec(`
+        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
+          VALUES ('${wsId}', 'ws-p2-txiso', 'WS TXISO', 'usr_1', '${now}', '${now}');
+        INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
+          VALUES ('${spcId}', '${wsId}', 'spc-p2-txiso', 'Space TXISO', 0, '${now}', '${now}');
+        INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+          VALUES ('${wsId}', 'document', 'Document', 'Documents', '${now}', '${now}');
+      `);
+
+      for (let i = 0; i < 3; i += 1) {
+        const id = `doc_txiso_${i}`;
+        sqlite
+          .query(
+            `INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, 'document', ?, ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, wsId, spcId, `TXIso ${i}`, now, now);
+        sqlite
+          .query(
+            `INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, ?, ?, 'article', ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, wsId, spcId, `TXIso ${i}`, id, now, now);
+        upsertSearchIndexAndFtsSync(sqlite, {
+          entityKey: `doc:${id}`,
+          workspaceId: wsId,
+          entityType: "document",
+          entitySubtype: "article",
+          entityId: id,
+          scopeRootId: id,
+          spaceId: spcId,
+          trustTier: "owner_authored",
+          updatedAt: now,
+          title: i === 0 ? `txisoshared TXIso ${i}` : `TXIso ${i}`,
+          body: `txisoshared clean committed text ${i}`,
+        });
+      }
+
+      const targetRow = sqlite
+        .query<{ fts_rowid: number }, [string]>(
+          "SELECT fts_rowid FROM search_fts_rowid_map WHERE entity_key = ?",
+        )
+        .get("doc:doc_txiso_1")!;
+
+      let fakeNow = 100;
+      performance.now = () => {
+        fakeNow += 10;
+        return fakeNow;
+      };
+
+      let rollbackError: unknown = null;
+      let txDirtyApplied = false;
+      let txPromise!: Promise<void>;
+      const launchTxTimer = new Promise<void>((resolve) => {
+        setTimeout(() => {
+          txPromise = kernel
+            .withTx(async () => {
+              sqlite
+                .query("UPDATE search_fts SET body = 'UNCOMMITTED_DIRTY_SECRET' WHERE rowid = ?")
+                .run(targetRow.fts_rowid);
+              txDirtyApplied = true;
+              await new Promise((r) => setTimeout(r, 15));
+              throw new Error("intentional rollback");
+            })
+            .catch((err: unknown) => {
+              rollbackError = err;
+            });
+          resolve();
+        }, 0);
+      });
+      const searchPromise = kernel.searchRag.searchFts(wsId, "txisoshared", { limit: 10 });
+
+      const hits = await searchPromise;
+      await launchTxTimer;
+      await txPromise;
+      expect(txDirtyApplied).toBe(true);
+      expect(rollbackError).toBeInstanceOf(Error);
+      expect(hits).toHaveLength(3);
+      expect(hits.some((h) => h.snippet.includes("UNCOMMITTED_DIRTY_SECRET"))).toBe(false);
+      expect(hits.find((h) => h.entityId === "doc_txiso_1")?.snippet).toContain("clean committed text 1");
+      expect(sqlite.inTransaction).toBe(false);
+
+      bundle.sqlite.close();
+    } finally {
+      performance.now = origPerfNow;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("[P2] handles emoji surrogate pairs accurately across Unicode code-point probe boundary", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-fts-p2-emoji-"));
+    try {
+      const bundle = createSqliteDatabase(join(dir, "p2emoji.db"), { useInlineMigrations: true });
+      const { sqlite, db } = bundle;
+      const { createInkadeDbKernel } = await import("./repositories/sqlite/index.ts");
+      const kernel = createInkadeDbKernel(sqlite, db);
+      const wsId = asWorkspaceId("ws_p2_emoji");
+      const spcId = asSpaceId("spc_p2_emoji");
+      const now = "2026-12-21T00:00:00.000Z";
+
+      sqlite.exec(`
+        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
+          VALUES ('${wsId}', 'ws-p2-emoji', 'WS Emoji', 'usr_1', '${now}', '${now}');
+        INSERT INTO spaces (id, workspace_id, slug, name, sort_order, created_at, updated_at)
+          VALUES ('${spcId}', '${wsId}', 'spc-p2-emoji', 'Space Emoji', 0, '${now}', '${now}');
+        INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+          VALUES ('${wsId}', 'document', 'Document', 'Documents', '${now}', '${now}');
+      `);
+
+      const insertDoc = (id: string, title: string, body: string) => {
+        sqlite
+          .query(
+            `INSERT INTO objects (id, type_id, workspace_id, space_id, title, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, 'document', ?, ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, wsId, spcId, title, now, now);
+        sqlite
+          .query(
+            `INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, visibility, trust_tier, created_at, updated_at)
+             VALUES (?, ?, ?, 'article', ?, ?, 'user', 'owner_authored', ?, ?)`,
+          )
+          .run(id, wsId, spcId, title, id, now, now);
+        upsertSearchIndexAndFtsSync(sqlite, {
+          entityKey: `doc:${id}`,
+          workspaceId: wsId,
+          entityType: "document",
+          entitySubtype: "article",
+          entityId: id,
+          scopeRootId: id,
+          spaceId: spcId,
+          trustTier: "owner_authored",
+          updatedAt: now,
+          title,
+          body,
+        });
+      };
+
+      // Case A: 2,000 emoji (4,000 UTF-16 units, 2,000 code points) + token + 90 ASCII (<= 4,096 code points, > 4,096 UTF-16)
+      const caseAToken = "emojicaseatoken";
+      const caseABody = `${"😀".repeat(2_000)} ${caseAToken} ${"x".repeat(90)}`;
+      expect(caseABody.length).toBeGreaterThan(4_096);
+      expect([...caseABody].length).toBeLessThanOrEqual(4_096);
+      insertDoc("doc_emoji_a", "Emoji Case A", caseABody);
+
+      // Case B: 3,950 emoji + padding + token straddling code point 4,096 + trailing text
+      const caseBToken = "emojicasebcrosstoken";
+      const caseBBody = `${"😀".repeat(3_950)} ${"y".repeat(138)} ${caseBToken} ${"z".repeat(400)}`;
+      expect([...caseBBody].length).toBeGreaterThan(4_096);
+      insertDoc("doc_emoji_b", "Emoji Case B", caseBBody);
+
+      const hitsA = await kernel.searchRag.searchFts(wsId, caseAToken);
+      expect(hitsA.map((h) => h.entityId)).toEqual(["doc_emoji_a"]);
+      expect(hitsA[0]!.snippet).toContain(`<mark>${caseAToken}</mark>`);
+      expect(hitsA[0]!.snippet.endsWith("…")).toBe(false);
+
+      const hitsB = await kernel.searchRag.searchFts(wsId, caseBToken);
+      expect(hitsB.map((h) => h.entityId)).toEqual(["doc_emoji_b"]);
+      expect(hitsB[0]!.snippet).toContain(`<mark>${caseBToken}</mark>`);
+      expect(hitsB[0]!.snippet.startsWith("…")).toBe(true);
+      expect(hitsB[0]!.snippet.endsWith("…")).toBe(true);
+
+      bundle.sqlite.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

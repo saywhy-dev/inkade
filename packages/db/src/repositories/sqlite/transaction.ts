@@ -124,6 +124,22 @@ export class SqliteTransactionRunner {
   }
 
   /**
+   * Read-only barrier for cooperatively-yielding readers: waits for an active foreign write
+   * transaction to settle before resuming queries. Returns immediately when this async context
+   * owns the transaction (never deadlocks) or when no transaction is open.
+   */
+  async waitForActiveTransactionToSettle(): Promise<void> {
+    if (this.isInTransaction() || !this.sqlite.inTransaction) return;
+    while (!this.isInTransaction()) {
+      const tail = this.mutexTail;
+      await tail;
+      if (this.mutexTail === tail) {
+        break;
+      }
+    }
+  }
+
+  /**
    * Registers a post-commit hook. Outside a transaction the hook runs immediately (isolated, so a
    * throwing hook can never mask a caller's own result); inside one it settles after the owning
    * `COMMIT` or, for a released savepoint, after the outermost commit of the frame it merged into.

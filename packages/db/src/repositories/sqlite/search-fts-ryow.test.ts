@@ -437,4 +437,74 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
     expect(ftsBoundaryHits.map((h) => h.entityId)).toEqual([boundaryDoc.id]);
     expect(ftsBoundaryHits[0]?.snippet.toLowerCase()).toContain("cross_boundary_needle_q7");
   });
+
+  test("RYOW scan yields to event loop outside transactions and stays safe inside withTx", async () => {
+    const origPerfNow = performance.now.bind(performance);
+    try {
+      const { kernel, sqlite } = createTestKernel();
+      await seedDefaultWorkspace(kernel, { mode: "structure_only" });
+
+      const filler = "ordinary word sequence ".repeat(Math.ceil((ASYNC_FTS_THRESHOLD_CHARS + 1_024) / 23));
+      const docCount = 4;
+      for (let i = 0; i < docCount; i += 1) {
+        await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          kind: "article",
+          title: `RYOW Yield Doc ${i}`,
+          contentMarkdown: `${filler} ryowyieldshared ryowitem${i}`,
+        });
+      }
+      expect(await kernel.searchRag.countPendingIndexJobs(DEFAULT_WORKSPACE_ID)).toBe(docCount);
+
+      // Deterministically advance performance.now by +10 ms per call so yield triggers without wall-clock flakiness
+      let fakeNow = 100;
+      performance.now = () => {
+        fakeNow += 10;
+        return fakeNow;
+      };
+
+      let outsideDone = false;
+      let timerInterleavedOutside = false;
+      const searchPromise = kernel.searchRag
+        .searchFts(DEFAULT_WORKSPACE_ID, "ryowyieldshared", { limit: 30 })
+        .then((res) => {
+          outsideDone = true;
+          return res;
+        });
+      const timerPromise = new Promise<void>((resolve) => {
+        setTimeout(() => {
+          timerInterleavedOutside = !outsideDone;
+          resolve();
+        }, 0);
+      });
+      const outsideHits = await searchPromise;
+      await timerPromise;
+      expect(outsideHits).toHaveLength(docCount);
+      expect(timerInterleavedOutside).toBe(true);
+
+      let txTimerInterleaved = false;
+      let txTimer!: ReturnType<typeof setTimeout>;
+      await kernel.withTx(async () => {
+        let insideDone = false;
+        const insidePromise = kernel.searchRag
+          .searchFts(DEFAULT_WORKSPACE_ID, "ryowyieldshared", { limit: 30 })
+          .then((res) => {
+            insideDone = true;
+            return res;
+          });
+        txTimer = setTimeout(() => {
+          if (!insideDone) txTimerInterleaved = true;
+        }, 0);
+        const insideHits = await insidePromise;
+        expect(insideHits).toHaveLength(docCount);
+        expect(kernel.tx.isInTransaction()).toBe(true);
+        expect(sqlite.inTransaction).toBe(true);
+      });
+      clearTimeout(txTimer);
+      expect(txTimerInterleaved).toBe(false);
+      expect(sqlite.inTransaction).toBe(false);
+    } finally {
+      performance.now = origPerfNow;
+    }
+  });
 });
