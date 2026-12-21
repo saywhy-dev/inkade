@@ -2,10 +2,8 @@ import {
   COMMENT_ANCHOR_KINDS,
   createNormalizedTextIndex,
   matchHighlightAnchorContextualWithIndex,
-  type EntityCommentId,
-  type EntityCommentRecord,
-  type EntityType,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { EntityCommentId, EntityCommentRecord, EntityType } from "@inkade/core";
 import { Extension } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";

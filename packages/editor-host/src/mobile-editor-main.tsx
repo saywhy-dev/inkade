@@ -1,7 +1,4 @@
-// Keep this first: disables Zod's `new Function` JIT probe before any schema module evaluates
-// so strict `script-src 'self'` CSP never triggers a violation.
-import "./zod-jitless.ts";
-import { safeDecodeUriComponent } from "@inkade/core";
+import { safeDecodeUriComponent } from "@inkade/core/pure";
 import {
   DEFAULT_LOCALE,
   detectInitialLocale,

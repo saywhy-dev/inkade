@@ -1,4 +1,4 @@
-import { formatLocalIsoDate } from "@inkade/core";
+import { formatLocalIsoDate } from "@inkade/core/pure";
 import type { InkadeTranslate } from "../editor-formatters.ts";
 import type { MentionDateCandidate, TriggerCandidate } from "./types.ts";
 

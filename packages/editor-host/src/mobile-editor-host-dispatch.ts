@@ -1,16 +1,14 @@
-import {
-  asDocumentId,
-  DOCUMENT_KINDS,
-  MOBILE_CANVAS_MODES,
-  type BatchOutlineNodesResult,
-  type MobileCanvasMode,
-  type MobileCanvasThemePayload,
-  type MobileCanvasTrigger,
-  type MobileHostToCanvasMessage,
-  type MobileScrollAnchor,
-  type OutlineBatchOperation,
-  type OutlineNode,
-  type OutlineNodeId,
+import { asDocumentId, DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core/pure";
+import type {
+  BatchOutlineNodesResult,
+  MobileCanvasMode,
+  MobileCanvasThemePayload,
+  MobileCanvasTrigger,
+  MobileHostToCanvasMessage,
+  MobileScrollAnchor,
+  OutlineBatchOperation,
+  OutlineNode,
+  OutlineNodeId,
 } from "@inkade/core";
 import type { ArticleEditorHandle, ArticleSelectionRange } from "@inkade/editor/article";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";

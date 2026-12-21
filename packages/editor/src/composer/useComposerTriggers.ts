@@ -1,4 +1,6 @@
-import { formatDocumentWikilinkTarget, resolveDocumentDisplayTitle, TRIGGER_KINDS, type Space } from "@inkade/core";
+import { resolveDocumentDisplayTitle, TRIGGER_KINDS } from "@inkade/core/pure";
+import { formatDocumentWikilinkTarget } from "@inkade/core/editor-lite";
+import type { Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo } from "react";

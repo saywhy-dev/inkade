@@ -1,14 +1,13 @@
 "use client";
 
-import {
-  buildInlineReviewModel,
-  computeRevisionDiff,
-  reconstructMarkdownFromSuggestions,
-  type AdeThreadBinding,
-  type BridgeSessionRecord,
-  type RevisionDiffHunk,
-  type SuggestionDecision,
-  type SuggestionHunk,
+import { buildInlineReviewModel, reconstructMarkdownFromSuggestions } from "@inkade/core/pure";
+import { computeRevisionDiff } from "@inkade/core/editor-lite";
+import type {
+  AdeThreadBinding,
+  BridgeSessionRecord,
+  RevisionDiffHunk,
+  SuggestionDecision,
+  SuggestionHunk,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { GitDiffIcon, SparklesIcon } from "@inkade/ui/icons";

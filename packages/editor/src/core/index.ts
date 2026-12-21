@@ -244,10 +244,12 @@ export {
   computeLineAwareDiffTokens,
   computeWordDiffTokens,
   reconstructMarkdownFromSuggestions,
-  type InlineReviewSegment,
-  type InlineTokenDiff,
-  type SuggestionDecision,
-  type SuggestionHunk,
+} from "@inkade/core/pure";
+export type {
+  InlineReviewSegment,
+  InlineTokenDiff,
+  SuggestionDecision,
+  SuggestionHunk,
 } from "@inkade/core";
 export {
   applyHunkDecisionWithHistory,

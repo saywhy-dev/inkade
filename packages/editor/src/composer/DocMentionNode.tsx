@@ -1,14 +1,12 @@
 "use client";
 
-import {
-  asDocumentId,
-  formatDocumentWikilinkTarget,
-  formatRelativeTime,
-  resolveDocumentDisplayTitle,
-  type DocumentId,
-  type DocumentKind,
-  type DocumentStatus,
-  type Space,
+import { asDocumentId, formatRelativeTime, resolveDocumentDisplayTitle } from "@inkade/core/pure";
+import { formatDocumentWikilinkTarget } from "@inkade/core/editor-lite";
+import type {
+  DocumentId,
+  DocumentKind,
+  DocumentStatus,
+  Space,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {

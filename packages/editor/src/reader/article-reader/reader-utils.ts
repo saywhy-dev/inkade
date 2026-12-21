@@ -4,11 +4,13 @@ import {
   createNormalizedTextIndex,
   matchHighlightAnchorContextualWithIndex,
   safeDecodeUriComponent,
-  type AdeThreadBinding,
-  type CommentColor,
-  type DocumentKind,
-  type EntityCommentRecord,
-  type SelectionAnchor,
+} from "@inkade/core/pure";
+import type {
+  AdeThreadBinding,
+  CommentColor,
+  DocumentKind,
+  EntityCommentRecord,
+  SelectionAnchor,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { readBindingQuote } from "../../core/ade-status.ts";

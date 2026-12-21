@@ -1,6 +1,5 @@
 import {
   DOCUMENT_KINDS,
-  extractToc,
   MOBILE_ACCENT_PRESETS,
   MOBILE_BRIDGE_PROTOCOL_VERSION,
   MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
@@ -15,18 +14,20 @@ import {
   postMobileCanvasBridgeMessage,
   registerMobileCanvasMessageSink,
   stripLeadingDuplicateTitle,
-  stripMarkdownSpeakerNotes,
-  type DocumentKind,
-  type MobileBridgeAuthMismatchReason,
-  type MobileCanvasCommentSummary,
-  type MobileCanvasMessageSink,
-  type MobileCanvasMode,
-  type MobileCanvasOutlineNodeSummary,
-  type MobileCanvasThemePayload,
-  type MobileCanvasThreadBindingSummary,
-  type MobileCanvasTocHeading,
-  type MobileCanvasToHostMessageInput,
-  type MobileHostToCanvasMessage,
+} from "@inkade/core/pure";
+import { extractToc, stripMarkdownSpeakerNotes } from "@inkade/core/editor-lite";
+import type {
+  DocumentKind,
+  MobileBridgeAuthMismatchReason,
+  MobileCanvasCommentSummary,
+  MobileCanvasMessageSink,
+  MobileCanvasMode,
+  MobileCanvasOutlineNodeSummary,
+  MobileCanvasThemePayload,
+  MobileCanvasThreadBindingSummary,
+  MobileCanvasTocHeading,
+  MobileCanvasToHostMessageInput,
+  MobileHostToCanvasMessage,
 } from "@inkade/core";
 import { applyUiAppearanceToDocument } from "@inkade/ui/appearance";
 

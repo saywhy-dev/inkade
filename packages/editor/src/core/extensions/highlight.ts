@@ -2,8 +2,8 @@ import {
   HIGHLIGHT_COLOR_PATTERN,
   HIGHLIGHT_COLORS,
   normalizeHighlightColor,
-  type HighlightColor,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { HighlightColor } from "@inkade/core";
 import { Mark, mergeAttributes } from "@tiptap/react";
 import { renderMarkdownChildren } from "./markdown-node-helpers.ts";
 

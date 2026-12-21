@@ -3,8 +3,8 @@ import {
   ARTIFACT_MAX_HEIGHT_PX,
   ARTIFACT_MIN_HEIGHT_PX,
   clamp,
-  type ReaderPaperModePref,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { ReaderPaperModePref } from "@inkade/core";
 import { useEffect, useState } from "react";
 import {
   createInkadeLightRemarkPlugins,

@@ -23,6 +23,15 @@ const REQUIRED_DYNAMIC = [
   [/^locale-en-us-.*\.js$/, "locale-en-us"],
 ] as const;
 
+const FORBIDDEN_ZOD_MARKERS = [
+  "ZodError",
+  "_zod.def",
+  "safeParseAsync",
+  "Invalid discriminator value",
+  "Too big: expected",
+  "zod/v4",
+] as const;
+
 export interface MobileEditorClosureDynamicChunk {
   readonly label: string;
   readonly files: readonly string[];
@@ -37,6 +46,7 @@ export interface MobileEditorClosureAudit {
   readonly traversedStaticEdges: number;
   readonly forbiddenHtml: readonly string[];
   readonly forbiddenClosure: readonly string[];
+  readonly forbiddenZodMatches: readonly string[];
   readonly dynamicChunks: readonly MobileEditorClosureDynamicChunk[];
   readonly errors: readonly string[];
 }
@@ -81,6 +91,7 @@ export function auditMobileEditorClosure(bundleDirInput: string): MobileEditorCl
     traversedStaticEdges: 0,
     forbiddenHtml: [],
     forbiddenClosure: [],
+    forbiddenZodMatches: [],
     dynamicChunks: [],
     errors: [error],
   });
@@ -129,6 +140,15 @@ export function auditMobileEditorClosure(bundleDirInput: string): MobileEditorCl
   const forbiddenClosure = closure.filter((name) =>
     FORBIDDEN.some((pattern) => pattern.test(name)),
   );
+  const forbiddenZodMatches: string[] = [];
+  for (const assetName of assetNames) {
+    if (!assetName.endsWith(".js")) continue;
+    const content = readFileSync(join(assetsDir, assetName), "utf8");
+    const hits = FORBIDDEN_ZOD_MARKERS.filter((marker) => content.includes(marker));
+    if (hits.length > 0) {
+      forbiddenZodMatches.push(`assets/${assetName} (${hits.join(", ")})`);
+    }
+  }
   const dynamicChunks = REQUIRED_DYNAMIC.map(([pattern, label]) => ({
     label,
     files: assetNames.filter((name) => pattern.test(name)),
@@ -146,6 +166,9 @@ export function auditMobileEditorClosure(bundleDirInput: string): MobileEditorCl
   if (forbiddenClosure.length > 0) {
     errors.push(`forbidden chunks in static closure: ${forbiddenClosure.join(", ")}`);
   }
+  if (forbiddenZodMatches.length > 0) {
+    errors.push(`forbidden Zod runtime markers in bundle JS: ${forbiddenZodMatches.join("; ")}`);
+  }
   for (const { label, files } of dynamicChunks) {
     if (files.length === 0) errors.push(`missing dynamic chunk: ${label}`);
   }
@@ -159,6 +182,7 @@ export function auditMobileEditorClosure(bundleDirInput: string): MobileEditorCl
     traversedStaticEdges,
     forbiddenHtml,
     forbiddenClosure,
+    forbiddenZodMatches,
     dynamicChunks,
     errors,
   };
@@ -182,6 +206,9 @@ export function formatMobileEditorClosureAudit(audit: MobileEditorClosureAudit):
   );
   lines.push(
     `[mobile-editor-closure] forbidden in static closure: ${audit.forbiddenClosure.join(", ") || "none"}`,
+  );
+  lines.push(
+    `[mobile-editor-closure] forbidden Zod markers: ${audit.forbiddenZodMatches.join("; ") || "none"}`,
   );
   return lines;
 }

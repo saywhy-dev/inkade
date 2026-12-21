@@ -8,17 +8,26 @@ import {
   type WorkspaceId,
 } from "../ids.ts";
 import type { ViewQueryResponse } from "./property-schema.ts";
+import {
+  ARTIFACT_DEFAULT_HEIGHT_PX,
+  ARTIFACT_MAX_HEIGHT_PX,
+  ARTIFACT_MIN_HEIGHT_PX,
+  INKADE_ARTIFACT_CHANNEL,
+} from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+
+export {
+  ARTIFACT_DEFAULT_HEIGHT_PX,
+  ARTIFACT_MAX_HEIGHT_PX,
+  ARTIFACT_MIN_HEIGHT_PX,
+  INKADE_ARTIFACT_CHANNEL,
+};
 
 export const ARTIFACT_HTML_MAX_BYTES = 512 * 1024;
 
 export const SANDBOX_ISOLATION_MODES = /*#__PURE__*/ defineLiteralSet(["dual_origin", "dev_localhost", "same_site"]);
 export type SandboxIsolationMode = (typeof SANDBOX_ISOLATION_MODES.values)[number];
 export const sandboxIsolationModeSchema = z.enum(SANDBOX_ISOLATION_MODES.values);
-
-export const ARTIFACT_MIN_HEIGHT_PX = 160;
-export const ARTIFACT_MAX_HEIGHT_PX = 1200;
-export const ARTIFACT_DEFAULT_HEIGHT_PX = 420;
 
 export const artifactNetworkCapabilitySchema = z.union([
   z.literal("none"),
@@ -235,4 +244,4 @@ export interface SandboxRuntimeConfigStatus {
   readonly hostCookiePrefixEnabled: boolean;
 }
 
-export const INKADE_ARTIFACT_CHANNEL = "inkade.artifact.v1" as const;
+

@@ -1,6 +1,7 @@
 "use client";
 
-import { asOutlineNodeId, type OutlineNodeId } from "@inkade/core";
+import { asOutlineNodeId } from "@inkade/core/pure";
+import type { OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { redo, undo } from "@tiptap/pm/history";
 import type { EditorView } from "@tiptap/pm/view";

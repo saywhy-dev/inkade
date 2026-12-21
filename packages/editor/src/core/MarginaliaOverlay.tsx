@@ -1,6 +1,11 @@
 "use client";
 
-import type { EntityCommentId } from "@inkade/core";
+import type {
+  AdeThreadBinding,
+  BridgeSessionRecord,
+  EntityCommentId,
+  EntityCommentRecord,
+} from "@inkade/core";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { readBindingQuote } from "./ade-status.ts";
@@ -54,7 +59,7 @@ import {
   useMarginaliaCardRenderer,
 } from "./useMarginaliaCardRenderer.tsx";
 import { useMarginaliaSelection } from "./useMarginaliaSelection.ts";
-import { BRIDGE_SESSION_STATUSES } from "@inkade/core";
+import { BRIDGE_SESSION_STATUSES } from "@inkade/core/pure";
 
 export type {
   CommentReplyMentionContext,
@@ -100,9 +105,9 @@ export {
   type ResolveMarginaliaCollisionOptions,
 };
 
-const EMPTY_REPLIES: Readonly<Record<string, readonly import("@inkade/core").EntityCommentRecord[]>> = {};
-const EMPTY_BINDINGS: readonly import("@inkade/core").AdeThreadBinding[] = [];
-const EMPTY_SESSIONS: readonly import("@inkade/core").BridgeSessionRecord[] = [];
+const EMPTY_REPLIES: Readonly<Record<string, readonly EntityCommentRecord[]>> = {};
+const EMPTY_BINDINGS: readonly AdeThreadBinding[] = [];
+const EMPTY_SESSIONS: readonly BridgeSessionRecord[] = [];
 const EMPTY_RECEIPTS: Readonly<Record<string, MarginaliaDeliveryReceipt>> = {};
 
 /**

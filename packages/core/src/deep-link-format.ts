@@ -4,8 +4,8 @@ import {
   type DistributiveOmit,
   type InkadeDeepLinkRoute,
 } from "./deep-link.ts";
-import { ID_PREFIXES, isPrefixedId, type DocumentId } from "./ids.ts";
-import { safeDecodeUriComponent } from "./url.ts";
+import { ID_PREFIXES, isPrefixedId, type DocumentId } from "./ids-pure.ts";
+import { safeDecodeUriComponent } from "./url-pure.ts";
 
 function appendCommentFragment(base: string, commentId?: string): string {
   return commentId ? `${base}#comment=${encodeURIComponent(commentId)}` : base;

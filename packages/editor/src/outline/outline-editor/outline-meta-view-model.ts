@@ -1,10 +1,9 @@
-import {
-  asOutlineNodeId,
-  HUMAN_AGENT_ACTOR_TYPES,
-  type AdeThreadBinding,
-  type DocumentId,
-  type OutlineNode,
-  type OutlineNodeId,
+import { asOutlineNodeId, HUMAN_AGENT_ACTOR_TYPES } from "@inkade/core/pure";
+import type {
+  AdeThreadBinding,
+  DocumentId,
+  OutlineNode,
+  OutlineNodeId,
 } from "@inkade/core";
 import type { OutlineItemAttrs } from "../outline-schema.ts";
 

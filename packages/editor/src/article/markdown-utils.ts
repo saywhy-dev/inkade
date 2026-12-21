@@ -2,7 +2,7 @@ import {
   detectEditorTrigger,
   sanitizeSerializedMarkdown,
   unescapeTemplateMustaches,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { computeMentionDateCandidates } from "../core/triggers/trigger-date-items.ts";
 import type { MentionDateCandidate, SlashCommandItem } from "./types.ts";
 

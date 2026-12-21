@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  sanitizeSerializedMarkdown,
-  unescapeTemplateMustaches,
-} from "@inkade/core";
+import { sanitizeSerializedMarkdown, unescapeTemplateMustaches } from "@inkade/core/pure";
 import { type Editor, useEditorState } from "@tiptap/react";
 import type React from "react";
 import { useEffect, useImperativeHandle, useRef } from "react";

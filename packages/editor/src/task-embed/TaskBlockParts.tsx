@@ -12,7 +12,8 @@ import {
   TASK_BLOCK_OUTER_MARGIN_CLASS,
 } from "../core/block-geometry.ts";
 import type { TaskEmbedSummary } from "../core/task-embed-types.ts";
-import { ADE_THREAD_STATUSES, TASK_EMBED_DISPLAY_MODES } from "@inkade/core";
+import { ADE_THREAD_STATUSES } from "@inkade/core/pure";
+import { TASK_EMBED_DISPLAY_MODES } from "@inkade/core/editor-lite";
 
 export function TaskInvalidIdNotice({
   fallbackTitle,

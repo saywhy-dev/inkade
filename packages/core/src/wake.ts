@@ -27,7 +27,10 @@ import {
   type EntityRef,
 } from "./types/common.ts";
 import type { AdeThreadBinding } from "./types/thread.ts";
+import { BRIDGE_SESSION_STATUSES, type BridgeSessionStatus } from "./domain-constants-pure.ts";
 import { defineLiteralSet, defineLiteralSubset } from "./domain-literals.ts";
+
+export { BRIDGE_SESSION_STATUSES, type BridgeSessionStatus };
 
 export const MAX_WAKE_HOP = 2 as const;
 export const MAX_WAKE_RECENT_ROOT_HOPS = 3 as const;
@@ -64,8 +67,6 @@ export const HOOK_DIALECTS = /*#__PURE__*/ defineLiteralSet(["claude-code", "cur
 export type BuiltinHookDialect = (typeof HOOK_DIALECTS.values)[number];
 export const hookDialectSchema = z.enum(HOOK_DIALECTS.values);
 
-export const BRIDGE_SESSION_STATUSES = /*#__PURE__*/ defineLiteralSet(["online", "offline"]);
-export type BridgeSessionStatus = (typeof BRIDGE_SESSION_STATUSES.values)[number];
 export const bridgeSessionStatusSchema = z.enum(BRIDGE_SESSION_STATUSES.values);
 
 export const HARNESS_PROFILE_LEVELS = /*#__PURE__*/ defineLiteralSet(["L1", "L2", "L3"]);

@@ -6,11 +6,13 @@ import {
   isSafeExternalUrl,
   PROPERTY_FIELD_TYPES,
   PROPERTY_NUMBER_FORMATS,
-  type DocumentSummary,
-  type PropertyFieldDefinition,
-  type PropertyFieldType,
-  type Space,
-  type ViewQueryDocumentItem,
+} from "@inkade/core/pure";
+import type {
+  DocumentSummary,
+  PropertyFieldDefinition,
+  PropertyFieldType,
+  Space,
+  ViewQueryDocumentItem,
 } from "@inkade/core";
 import { Badge, DocumentKindIcon, PropertyOptionPill, TagPill } from "@inkade/ui";
 import { ExternalLinkIcon } from "@inkade/ui/icons";

@@ -6,7 +6,7 @@ import type {
   ViewQueryRequestInput,
   ViewQueryResponse,
 } from "@inkade/core";
-import { OBJECT_DEFAULT_LAYOUTS, postMobileCanvasBridgeMessage } from "@inkade/core";
+import { OBJECT_DEFAULT_LAYOUTS, postMobileCanvasBridgeMessage } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { SortingState } from "@tanstack/react-table";
 import {

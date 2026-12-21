@@ -1,4 +1,4 @@
-import { type AdeThreadBinding, type DocumentId, type OutlineNodeId } from "@inkade/core";
+import type { AdeThreadBinding, DocumentId, OutlineNodeId } from "@inkade/core";
 import type { EditorView } from "@tiptap/pm/view";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";

@@ -1,11 +1,5 @@
-import {
-  asDocumentId,
-  asOutlineNodeId,
-  asThreadBindingId,
-  type DocumentId,
-  type OutlineNodeId,
-  type ThreadBindingId,
-} from "@inkade/core";
+import { asDocumentId, asOutlineNodeId, asThreadBindingId } from "@inkade/core/pure";
+import type { DocumentId, OutlineNodeId, ThreadBindingId } from "@inkade/core";
 import { Fragment, type Node as PMNode, Schema } from "@tiptap/pm/model";
 
 export interface OutlineItemAttrs {

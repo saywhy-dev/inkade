@@ -1,10 +1,10 @@
-import {
-  asOutlineNodeId,
-  type BatchOutlineNodesResult,
-  type DocumentId,
-  type OutlineNode,
-  type OutlineNodeId,
-  type ThreadBindingId,
+import { asOutlineNodeId } from "@inkade/core/pure";
+import type {
+  BatchOutlineNodesResult,
+  DocumentId,
+  OutlineNode,
+  OutlineNodeId,
+  ThreadBindingId,
 } from "@inkade/core";
 import type { Node as PMNode, Schema } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";

@@ -1,11 +1,13 @@
 import {
   asDocumentArtifactId,
-  documentArtifactIdSchema,
   INKADE_ARTIFACT_CHANNEL,
-  type ArtifactSandboxTicket,
-  type DocumentArtifactId,
-  type ReaderPaperModePref,
-  type SubmitArtifactCommentInput,
+  isDocumentArtifactId,
+} from "@inkade/core/pure";
+import type {
+  ArtifactSandboxTicket,
+  DocumentArtifactId,
+  ReaderPaperModePref,
+  SubmitArtifactCommentInput,
 } from "@inkade/core";
 import type { DispatchEntityCommentResult } from "../marginalia-helpers.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -121,8 +123,7 @@ export function useArtifactSandboxFrame({
   const parsedArtifactId = useMemo(() => {
     const trimmed = artifactId.trim();
     if (!trimmed) return null;
-    const res = documentArtifactIdSchema.safeParse(trimmed);
-    return res.success ? asDocumentArtifactId(res.data) : null;
+    return isDocumentArtifactId(trimmed) ? asDocumentArtifactId(trimmed) : null;
   }, [artifactId]);
 
   const [sandbox, setSandbox] = useState<SandboxStatusState>(() =>

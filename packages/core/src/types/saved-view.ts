@@ -19,10 +19,10 @@ import {
   sortDirectionSchema,
 } from "./common.ts";
 import { taskPrioritySchema } from "./task.ts";
+import { SAVED_VIEW_TARGETS, type SavedViewTarget } from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
 
-export const SAVED_VIEW_TARGETS = /*#__PURE__*/ defineLiteralSet(["documents", "tasks", "projects"]);
-export type SavedViewTarget = (typeof SAVED_VIEW_TARGETS.values)[number];
+export { SAVED_VIEW_TARGETS, type SavedViewTarget };
 export const savedViewTargetSchema = z.enum(SAVED_VIEW_TARGETS.values);
 
 export const savedViewFilterRuleOperatorSchema = canonicalFilterRuleOperatorSchema;

@@ -1,8 +1,5 @@
-import {
-  MOBILE_BRIDGE_PROTOCOL_VERSION,
-  type MobileCanvasThemePayload,
-  type MobileHostToCanvasMessage,
-} from "@inkade/core";
+import { MOBILE_BRIDGE_PROTOCOL_VERSION } from "@inkade/core/pure";
+import type { MobileCanvasThemePayload, MobileHostToCanvasMessage } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";

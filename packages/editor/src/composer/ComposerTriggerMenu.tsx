@@ -1,6 +1,7 @@
 "use client";
 
-import { asDocumentId, resolveDocumentDisplayTitle, TRIGGER_KINDS, type DocumentId, type Space } from "@inkade/core";
+import { asDocumentId, resolveDocumentDisplayTitle, TRIGGER_KINDS } from "@inkade/core/pure";
+import type { DocumentId, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, DocumentKindIcon, GlideHighlight, Heading1Icon, Kbd } from "@inkade/ui";
 import {

@@ -16,7 +16,7 @@ import {
   computeArticleTriggerItems,
   extractArticleDocToc,
 } from "./slash-commands.tsx";
-import { TRIGGER_KINDS } from "@inkade/core";
+import { TRIGGER_KINDS } from "@inkade/core/pure";
 
 export interface UseArticleTriggersOptions {
   readonly editor: Editor | null;

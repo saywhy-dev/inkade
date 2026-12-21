@@ -11,7 +11,7 @@ import {
   type OutlineMatchEntry,
 } from "./mobile-editor-find-dom.ts";
 import { postMobileCanvasMessage } from "./bridge-contract.ts";
-import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
+import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 export interface MobileFindMatchReport {
   readonly current: number;

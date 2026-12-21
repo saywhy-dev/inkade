@@ -1,12 +1,7 @@
 "use client";
 
-import {
-  formatRelativeTime,
-  resolveDocumentDisplayTitle,
-  type DocumentKind,
-  type DocumentStatus,
-  type Space,
-} from "@inkade/core";
+import { formatRelativeTime, resolveDocumentDisplayTitle } from "@inkade/core/pure";
+import type { DocumentKind, DocumentStatus, Space } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,

@@ -34,7 +34,7 @@ import {
   resolveViewColumnAccessor,
   resolveViewColumnHeader,
 } from "./view-block-viewmodel.tsx";
-import { PROPERTY_FIELD_TYPES } from "@inkade/core";
+import { PROPERTY_FIELD_TYPES } from "@inkade/core/pure";
 
 export interface InkadeViewTableProps {
   readonly documents: readonly ViewQueryDocumentItem[];

@@ -7,7 +7,7 @@ import {
   resolveCommentBinding,
   type MarginaliaDeliveryReceipt,
 } from "./marginalia-helpers.ts";
-import { COMMENT_STATUSES } from "@inkade/core";
+import { COMMENT_STATUSES } from "@inkade/core/pure";
 
 export interface MarginaliaLayoutItem {
   readonly id: string;

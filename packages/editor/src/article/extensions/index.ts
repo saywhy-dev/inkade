@@ -1,4 +1,4 @@
-export { CALLOUT_KINDS } from "@inkade/core";
+export { CALLOUT_KINDS } from "@inkade/core/pure";
 export { AgentMentionExtension, type AgentMentionExtensionOptions } from "./agent-mention.tsx";
 export { InkadeCalloutExtension } from "./callout.ts";
 export { InkadeCodeBlockExtension } from "./code-block.ts";

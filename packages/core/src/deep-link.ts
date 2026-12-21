@@ -1,9 +1,9 @@
 import { parsePdfCitationUri } from "./deep-link-citations.ts";
-import { adeKindSchema, type AdeKind } from "./hosts.ts";
-import { ID_PREFIXES, isPrefixedId, isValidDailyDate } from "./ids.ts";
-import { CORE_ENTITY_TYPES, entityTypeSchema, type EntityType } from "./types/common.ts";
+import { parseAdeKind, type AdeKind } from "./hosts-pure.ts";
+import { ID_PREFIXES, isPrefixedId, isValidDailyDate } from "./ids-pure.ts";
+import { CORE_ENTITY_TYPES, type EntityType } from "./domain-constants-pure.ts";
 import type { PdfRect } from "./types/pdf.ts";
-import { safeDecodeUriComponent } from "./url.ts";
+import { safeDecodeUriComponent } from "./url-pure.ts";
 
 export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -190,15 +190,13 @@ function parseEntityDeepLink(
 ): InkadeDeepLinkRoute | null {
   const rawType = segments[0]?.trim();
   const entityId = segments[1]?.trim();
-  if (!rawType || !entityId) return null;
-  const parsedType = entityTypeSchema.safeParse(rawType);
-  if (!parsedType.success) return null;
+  if (!rawType || !entityId || !CORE_ENTITY_TYPES.is(rawType)) return null;
   const commentId = parseOptionalCommentId(parsed);
-  const base = buildEntityWebBasePath(parsedType.data, entityId);
+  const base = buildEntityWebBasePath(rawType, entityId);
   const webPath = commentId ? `${base}?commentId=${encodeURIComponent(commentId)}` : base;
   return {
     kind: "entity",
-    entityType: parsedType.data,
+    entityType: rawType,
     entityId,
     ...(commentId ? { commentId } : {}),
     webPath,
@@ -233,12 +231,11 @@ function parseThreadDeepLink(
     return { kind: "threads", webPath: "/inbox" };
   }
   const rawAde = segments[0]?.trim() ?? "";
-  const parsedAde = adeKindSchema.safeParse(rawAde);
+  const adeKind = parseAdeKind(rawAde);
   const externalThreadId = segments.slice(1).join("/").trim();
-  if (!parsedAde.success || !externalThreadId) {
+  if (!adeKind || !externalThreadId) {
     return null;
   }
-  const adeKind: AdeKind = parsedAde.data;
   return {
     kind: "thread",
     adeKind,

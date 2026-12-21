@@ -1,11 +1,5 @@
-import {
-  asOutlineNodeId,
-  buildOutlineChildrenMap,
-  collectSubtreeIds,
-  type OutlineBatchOperation,
-  type OutlineNode,
-  type OutlineNodeId,
-} from "@inkade/core";
+import { asOutlineNodeId, buildOutlineChildrenMap, collectSubtreeIds } from "@inkade/core/pure";
+import type { OutlineBatchOperation, OutlineNode, OutlineNodeId } from "@inkade/core";
 import type { Schema } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { longestIncreasingSubsequenceIds } from "../outline-diff-ops.ts";

@@ -1,4 +1,5 @@
-import { asOutlineNodeId, type DocumentId } from "@inkade/core";
+import { asOutlineNodeId } from "@inkade/core/pure";
+import type { DocumentId } from "@inkade/core";
 import { t as translate, useInkadeLocale } from "@inkade/i18n";
 import { baseKeymap } from "@tiptap/pm/commands";
 import { history, redo, undo } from "@tiptap/pm/history";

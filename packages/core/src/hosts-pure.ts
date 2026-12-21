@@ -30,11 +30,15 @@ export type HostBadgeTone = (typeof HOST_BADGE_TONES)[number] | "slate";
  * falling back to `DEFAULT_HOST_KIND` (`"any"`) when invalid or empty.
  * Mirrors `adeKindSchema.safeParse` exactly without requiring the zod runtime.
  */
-export function normalizeHostKind(raw: unknown): AdeKind {
-  if (typeof raw !== "string") return DEFAULT_HOST_KIND;
+export function parseAdeKind(raw: unknown): AdeKind | null {
+  if (typeof raw !== "string") return null;
   const value = raw.trim().toLowerCase();
-  if (!value || value.length > 64 || !HOST_KIND_PATTERN.test(value)) return DEFAULT_HOST_KIND;
+  if (!value || value.length > 64 || !HOST_KIND_PATTERN.test(value)) return null;
   return value;
+}
+
+export function normalizeHostKind(raw: unknown): AdeKind {
+  return parseAdeKind(raw) ?? DEFAULT_HOST_KIND;
 }
 
 /** Whether a host identifier represents an unclaimed / host-agnostic binding. */

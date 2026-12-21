@@ -16,7 +16,7 @@ import {
 import { calibrateCaretForKeyboardInset } from "./mobile-editor-keyboard-inset.ts";
 import { observeReadSelection } from "./mobile-editor-read-selection.ts";
 import { resolveCurrentScrollY, resolveMaxScroll } from "./mobile-editor-scroll-anchor.ts";
-import { COMMENT_ANCHOR_KINDS, DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
+import { COMMENT_ANCHOR_KINDS, DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 const SCROLL_EMIT_THROTTLE_MS = 100;
 

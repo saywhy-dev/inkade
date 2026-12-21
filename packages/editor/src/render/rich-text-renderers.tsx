@@ -5,10 +5,8 @@ import {
   isSafeExternalUrl,
   parseInternalDocumentHref,
   safeDecodeUriComponent,
-  type CalloutIconId,
-  type DocumentId,
-  type GfmCalloutKind,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { CalloutIconId, DocumentId, GfmCalloutKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Checkbox, cn, TagPill } from "@inkade/ui";
 import {

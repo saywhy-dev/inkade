@@ -20,7 +20,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { TechnicalErrorDetails } from "../core/UserFacingErrorNotice.tsx";
 import { LiquidTemplateEditor } from "./LiquidTemplateEditor.tsx";
 import type { TemplateEditorPreset, TemplateVariableSpec } from "./template-catalog.ts";
-import { CLIPPER_PROPERTY_TYPES } from "@inkade/core";
+import { CLIPPER_PROPERTY_TYPES } from "@inkade/core/pure";
 
 export type TemplatePropertyType = "text" | "number" | "boolean" | "list" | "date";
 

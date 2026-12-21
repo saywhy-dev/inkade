@@ -1,6 +1,6 @@
 // Keep this first: it disables Zod's `new Function` JIT probe before any schema module is
-// evaluated, so a strict `script-src 'self'` CSP never logs a violation. See @inkade/editor-host/zod-jitless.
-import "@inkade/editor-host/zod-jitless";
+// evaluated, so a strict `script-src 'self'` CSP never logs a violation.
+import "./zod-jitless.ts";
 import { DEFAULT_LOCALE, detectInitialLocale, ensureInkadeLocaleLoaded } from "@inkade/i18n";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

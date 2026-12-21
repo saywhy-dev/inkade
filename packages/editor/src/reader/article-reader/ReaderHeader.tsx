@@ -35,7 +35,7 @@ import { buildAttachmentDownloadUrl } from "../../core/app-base-path.ts";
 import { READER_FAVICON_SIZE_PX } from "../../core/block-geometry.ts";
 import { TypographySettingsPanel } from "../../core/TypographyPopover.tsx";
 import { getDocumentKindLabels } from "./reader-utils.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
 
 export interface ReaderClipMeta {
   readonly snapshotAttachmentId: string | null;

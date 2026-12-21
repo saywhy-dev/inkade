@@ -1,13 +1,8 @@
 "use client";
 
-import {
-  ADE_THREAD_STATUSES,
-  AGENT_STEP_STATUSES,
-  formatHostDisplayName,
-  INKADE_PENDING_STATUSES,
-  type AdeThreadBinding,
-  type InkadePendingStatus,
-} from "@inkade/core";
+import { ADE_THREAD_STATUSES, AGENT_STEP_STATUSES, formatHostDisplayName } from "@inkade/core/pure";
+import { INKADE_PENDING_STATUSES } from "@inkade/core/editor-lite";
+import type { AdeThreadBinding, InkadePendingStatus } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   AlertCircleIcon,

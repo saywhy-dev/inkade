@@ -9,7 +9,7 @@ import {
   type BatchSendCommentsMode,
   type MarginaliaStatusFilter,
 } from "./marginalia-helpers.ts";
-import { COMMENT_STATUSES } from "@inkade/core";
+import { COMMENT_STATUSES } from "@inkade/core/pure";
 
 export interface MarginaliaSelectionOptions {
   readonly comments: readonly EntityCommentRecord[];

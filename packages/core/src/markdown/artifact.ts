@@ -3,7 +3,7 @@ import {
   ARTIFACT_DEFAULT_HEIGHT_PX,
   ARTIFACT_MAX_HEIGHT_PX,
   ARTIFACT_MIN_HEIGHT_PX,
-} from "../types/artifact.ts";
+} from "../domain-constants-pure.ts";
 import { clamp } from "../utils/index.ts";
 import { chooseFenceMarker, readFenceField } from "./ast.ts";
 import {

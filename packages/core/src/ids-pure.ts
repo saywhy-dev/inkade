@@ -148,11 +148,23 @@ export const SAFE_ID_SUFFIX_PATTERN = /^[A-Za-z0-9_-]+$/;
 export const SAFE_UNPREFIXED_ID_PATTERN = /^[^\r\n\0/\\]+$/;
 export const DEFAULT_ID_MAX_LENGTH = 128;
 
-export function isPrefixedId<P extends IdPrefix>(prefix: P, value: unknown): value is BrandedId<P> {
+export function isBrandedId<P extends IdPrefix>(
+  prefix: P,
+  value: unknown,
+  maxLength: number = DEFAULT_ID_MAX_LENGTH,
+): value is BrandedId<P> {
   if (typeof value !== "string") return false;
-  if (value.length <= prefix.length + 1 || value.length > DEFAULT_ID_MAX_LENGTH) return false;
+  if (value.length <= prefix.length + 1 || value.length > maxLength) return false;
   if (!value.startsWith(`${prefix}_`)) return false;
   return SAFE_ID_SUFFIX_PATTERN.test(value.slice(prefix.length + 1));
+}
+
+export function isPrefixedId<P extends IdPrefix>(prefix: P, value: unknown): value is BrandedId<P> {
+  return isBrandedId(prefix, value, DEFAULT_ID_MAX_LENGTH);
+}
+
+export function isDocumentArtifactId(value: unknown): value is DocumentArtifactId {
+  return isBrandedId(ID_PREFIXES.documentArtifact, value);
 }
 
 /**

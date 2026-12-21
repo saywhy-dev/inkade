@@ -3,12 +3,14 @@ import {
   collectSubtreeIds,
   compareOrderKeys,
   createOrderKeysBetween,
-  type DocumentId,
-  type OutlineBatchOperation,
-  type OutlineNode,
-  type OutlineNodeId,
-  type ParsedMarkdownOutlineEntry,
-  type ThreadBindingId,
+} from "@inkade/core/pure";
+import type {
+  DocumentId,
+  OutlineBatchOperation,
+  OutlineNode,
+  OutlineNodeId,
+  ParsedMarkdownOutlineEntry,
+  ThreadBindingId,
 } from "@inkade/core";
 import type { Node as PMNode, Schema } from "@tiptap/pm/model";
 import { createOutlineItemNode, getOutlineItemAttrs, outlineSchema } from "./outline-schema.ts";

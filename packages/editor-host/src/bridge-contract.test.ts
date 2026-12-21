@@ -1,6 +1,6 @@
 import "./test-utils/bootstrap-dom.ts";
 import { describe, expect, spyOn, test } from "bun:test";
-import * as inkadeCore from "@inkade/core";
+import * as inkadeCorePure from "@inkade/core/pure";
 import {
   MOBILE_BRIDGE_PROTOCOL_VERSION,
   MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
@@ -562,7 +562,7 @@ describe("hardened EditorBridgeContract trust boundary", () => {
       search: tokenSearch(token),
     });
     const received: MobileHostToCanvasMessage[] = [];
-    const parseSpy = spyOn(inkadeCore, "parseMobileHostMessage");
+    const parseSpy = spyOn(inkadeCorePure, "parseMobileHostMessage");
     const cleanup = registerMobileCanvasBridge(
       (msg) => received.push(msg),
       { win, doc: null },
@@ -596,7 +596,7 @@ describe("hardened EditorBridgeContract trust boundary", () => {
       hostname: "app.inkade.test",
       search: tokenSearch(token),
     });
-    const parseSpy = spyOn(inkadeCore, "parseMobileHostMessage");
+    const parseSpy = spyOn(inkadeCorePure, "parseMobileHostMessage");
     const cleanup = registerMobileCanvasBridge(
       () => undefined,
       { win, doc: null },

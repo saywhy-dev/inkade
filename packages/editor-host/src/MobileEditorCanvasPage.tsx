@@ -1,4 +1,5 @@
-import { DOCUMENT_KINDS, isSafeExternalUrl, MOBILE_CANVAS_MODES, type DocumentKind } from "@inkade/core";
+import { DOCUMENT_KINDS, isSafeExternalUrl, MOBILE_CANVAS_MODES } from "@inkade/core/pure";
+import type { DocumentKind } from "@inkade/core";
 import { ArticleEditor } from "@inkade/editor/article";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";

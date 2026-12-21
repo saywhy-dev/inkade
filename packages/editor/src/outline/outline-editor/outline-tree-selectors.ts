@@ -1,11 +1,5 @@
-import {
-  asOutlineNodeId,
-  CORE_ENTITY_TYPES,
-  getOutlineBreadcrumbs,
-  type AdeThreadBinding,
-  type OutlineNode,
-  type OutlineNodeId,
-} from "@inkade/core";
+import { asOutlineNodeId, CORE_ENTITY_TYPES, getOutlineBreadcrumbs } from "@inkade/core/pure";
+import type { AdeThreadBinding, OutlineNode, OutlineNodeId } from "@inkade/core";
 import { useMemo } from "react";
 import { computeMentionDateCandidates } from "../../article/markdown-utils.ts";
 import { buildDocsByKeyIndex } from "../../reader/article-reader/reader-utils.ts";

@@ -1,11 +1,7 @@
 "use client";
 
-import {
-  GFM_CALLOUT_SPEC_MAP,
-  GFM_CALLOUT_SPECS,
-  normalizeCalloutKind,
-  type CalloutIconId,
-} from "@inkade/core";
+import { GFM_CALLOUT_SPEC_MAP, GFM_CALLOUT_SPECS, normalizeCalloutKind } from "@inkade/core/pure";
+import type { CalloutIconId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import {

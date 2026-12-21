@@ -1,12 +1,8 @@
 "use client";
 
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-import {
-  asEntityCommentId,
-  BRIDGE_SESSION_STATUSES,
-  type EntityCommentId,
-  type EntityCommentRecord,
-} from "@inkade/core";
+import { asEntityCommentId, BRIDGE_SESSION_STATUSES } from "@inkade/core/pure";
+import type { EntityCommentId, EntityCommentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, EditorPopoverSurface } from "@inkade/ui";
 import { CloseIcon } from "@inkade/ui/icons";

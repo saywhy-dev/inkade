@@ -1,4 +1,5 @@
-import { DOCUMENT_KINDS, type DocumentKind } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
+import type { DocumentKind } from "@inkade/core";
 import type { InkadeTranslate } from "./editor-formatters.ts";
 
 /**

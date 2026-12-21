@@ -1,9 +1,6 @@
-import {
-  extractToc,
-  sanitizeSerializedMarkdown,
-  type AdeThreadBinding,
-  type SelectionAnchor,
-} from "@inkade/core";
+import { sanitizeSerializedMarkdown } from "@inkade/core/pure";
+import { extractToc } from "@inkade/core/editor-lite";
+import type { AdeThreadBinding, SelectionAnchor } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import type { QuickCreateTaskEmbedHandler } from "../../core/task-embed-types.ts";

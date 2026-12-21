@@ -15,7 +15,7 @@ import {
 import type React from "react";
 import { useMemo } from "react";
 import { evaluateTriggerRulePreview } from "./template-catalog.ts";
-import { CLIPPER_TRIGGER_TYPES } from "@inkade/core";
+import { CLIPPER_TRIGGER_TYPES } from "@inkade/core/pure";
 
 export type TriggerRuleType = "url-prefix" | "glob" | "regex" | "schema-type";
 

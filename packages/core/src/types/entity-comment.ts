@@ -15,24 +15,35 @@ import type { ActorType } from "./common.ts";
 import { entityLinkReanchorStatusSchema } from "./entity-link.ts";
 import { openEntityTypeSchema, type OpenEntityType } from "../open-objects/types.ts";
 import type { ContentTrustTier } from "./trust.ts";
-import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
+import {
+  COMMENT_AUTHOR_TYPES,
+  COMMENT_COLORS,
+  COMMENT_STATUSES,
+  type CommentAuthorType,
+  type CommentColor,
+  type CommentStatus,
+} from "../domain-constants-pure.ts";
+import { defineLiteralSubset } from "../domain-literals.ts";
 import { WAKE_SENDER_KINDS } from "../wake.ts";
 import { COMMENT_ANCHOR_KINDS, type CommentAnchorKind } from "./entity-comment-pure.ts";
 
-import { COMMENT_STATUSES, type CommentStatus } from "../domain-constants-pure.ts";
-
-export { COMMENT_ANCHOR_KINDS, COMMENT_STATUSES, type CommentAnchorKind, type CommentStatus };
+export {
+  COMMENT_ANCHOR_KINDS,
+  COMMENT_AUTHOR_TYPES,
+  COMMENT_COLORS,
+  COMMENT_STATUSES,
+  type CommentAnchorKind,
+  type CommentAuthorType,
+  type CommentColor,
+  type CommentStatus,
+};
 
 export const commentAnchorKindSchema = z.enum(COMMENT_ANCHOR_KINDS.values);
 
 export const commentStatusSchema = z.enum(COMMENT_STATUSES.values);
 
-export const COMMENT_COLORS = /*#__PURE__*/ defineLiteralSet(["amber", "rose", "emerald", "sky", "violet", "slate"]);
-export type CommentColor = (typeof COMMENT_COLORS.values)[number];
 export const commentColorSchema = z.enum(COMMENT_COLORS.values);
 
-export const COMMENT_AUTHOR_TYPES = /*#__PURE__*/ defineLiteralSet(["human", "agent", "collaborator"]);
-export type CommentAuthorType = (typeof COMMENT_AUTHOR_TYPES.values)[number];
 export const commentAuthorTypeSchema = z.enum(COMMENT_AUTHOR_TYPES.values);
 
 export const commentPdfRectSchema = z.object({

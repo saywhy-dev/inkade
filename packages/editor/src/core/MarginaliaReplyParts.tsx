@@ -28,7 +28,7 @@ import {
   getMarginaliaSlots,
   type MarginaliaRichTextSlotProps,
 } from "./marginalia-slots.tsx";
-import { COMMENT_AUTHOR_TYPES } from "@inkade/core";
+import { COMMENT_AUTHOR_TYPES } from "@inkade/core/pure";
 
 export function EntityCommentReplyThread({
   replies,

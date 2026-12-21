@@ -23,7 +23,10 @@ import {
 } from "./common.ts";
 import { diffPreviewSchema } from "./document.ts";
 import { contentTrustTierSchema } from "./trust.ts";
+import { AGENT_STEP_STATUSES, type AgentStepStatus } from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+
+export { AGENT_STEP_STATUSES, type AgentStepStatus };
 
 export const selectionAnchorSchema = z.object({
   quote: z.string().min(1),
@@ -39,8 +42,6 @@ export const agentStepSourceSchema = z.object({
 });
 export type AgentStepSource = z.infer<typeof agentStepSourceSchema>;
 
-export const AGENT_STEP_STATUSES = /*#__PURE__*/ defineLiteralSet(["pending", "running", "completed", "failed"]);
-export type AgentStepStatus = (typeof AGENT_STEP_STATUSES.values)[number];
 export const agentStepStatusSchema = z.enum(AGENT_STEP_STATUSES.values);
 
 export const agentStepItemSchema = z.object({

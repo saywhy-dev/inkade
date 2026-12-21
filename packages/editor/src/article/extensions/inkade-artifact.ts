@@ -2,7 +2,7 @@ import {
   formatInkadeArtifactFence,
   INKADE_ARTIFACT_FENCE_LANG,
   parseInkadeArtifactPayload,
-} from "@inkade/core";
+} from "@inkade/core/editor-lite";
 import { mergeAttributes, Node } from "@tiptap/react";
 import { createAtomNodeViewRenderer } from "../../core/extensions/atom-node-view-helpers.ts";
 import {

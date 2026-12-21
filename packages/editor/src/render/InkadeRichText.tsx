@@ -1,11 +1,7 @@
 "use client";
 
-import {
-  GFM_CALLOUT_SPEC_MAP,
-  stabilizeStreamingMarkdown,
-  type DocumentId,
-  type GfmCalloutKind,
-} from "@inkade/core";
+import { GFM_CALLOUT_SPEC_MAP, stabilizeStreamingMarkdown } from "@inkade/core/pure";
+import type { DocumentId, GfmCalloutKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import type React from "react";

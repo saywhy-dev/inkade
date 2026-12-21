@@ -1,13 +1,11 @@
 "use client";
 
-import {
-  asOutlineNodeId,
-  buildOutlineBlockDeepLink,
-  collectSubtreeIds,
-  type AdeThreadBinding,
-  type DocumentId,
-  type OutlineNode,
-  type OutlineNodeId,
+import { asOutlineNodeId, buildOutlineBlockDeepLink, collectSubtreeIds } from "@inkade/core/pure";
+import type {
+  AdeThreadBinding,
+  DocumentId,
+  OutlineNode,
+  OutlineNodeId,
 } from "@inkade/core";
 import type { EditorView } from "@tiptap/pm/view";
 import type React from "react";

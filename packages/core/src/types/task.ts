@@ -23,23 +23,29 @@ import { isTaskScheduleSpanValid } from "../task-schedule-span.ts";
 import { adeKindSchema, dailyDateSchema, isoTimestampSchema } from "./common.ts";
 import type { ContentTrustTier } from "./trust.ts";
 import { workflowStateCategorySchema } from "./workflow.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
-
-export const TASK_PRIORITIES = /*#__PURE__*/ defineLiteralSet(["p1", "p2", "p3", "p4", "none"]);
-export type TaskPriority = (typeof TASK_PRIORITIES.values)[number];
-export const taskPrioritySchema = z.enum(TASK_PRIORITIES.values);
-
 import {
   TASK_FILTER_DATE_BUCKETS,
+  TASK_PRIORITIES,
   TASK_SCHEDULED_STATES,
   type TaskFilterDateBucket,
+  type TaskPriority,
   type TaskScheduledState,
 } from "../domain-constants-pure.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 
-export { TASK_FILTER_DATE_BUCKETS, type TaskFilterDateBucket };
+export {
+  TASK_FILTER_DATE_BUCKETS,
+  TASK_PRIORITIES,
+  TASK_SCHEDULED_STATES,
+  type TaskFilterDateBucket,
+  type TaskPriority,
+  type TaskScheduledState,
+};
+
+export const taskPrioritySchema = z.enum(TASK_PRIORITIES.values);
+
 export const taskFilterDateBucketSchema = z.enum(TASK_FILTER_DATE_BUCKETS.values);
 
-export { TASK_SCHEDULED_STATES, type TaskScheduledState };
 export const taskScheduledStateSchema = z.enum(TASK_SCHEDULED_STATES.values);
 
 export const TASK_SCHEDULE_SLOTS = /*#__PURE__*/ defineLiteralSet(["morning", "afternoon", "evening"]);

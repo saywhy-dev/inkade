@@ -1,15 +1,13 @@
 "use client";
 
 import {
-  type AdeKind,
-  type AdeThreadBinding,
-  type AdeThreadStatus,
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
   DEFAULT_HOST_KIND,
   normalizeHostKind,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { AdeKind, AdeThreadBinding, AdeThreadStatus } from "@inkade/core";
 import { t as translate, useInkadeTranslation } from "@inkade/i18n";
 import {
   mergeAttributes,

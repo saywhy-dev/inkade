@@ -5,7 +5,7 @@ import type {
 } from "@inkade/core";
 import { t as translate } from "@inkade/i18n";
 import type { Element } from "hast";
-import { INKADE_PENDING_STATUSES } from "@inkade/core";
+import { INKADE_PENDING_STATUSES } from "@inkade/core/editor-lite";
 
 export function buildPendingExportElement(parsed: InkadePendingPayload): Element {
   const badgeText =

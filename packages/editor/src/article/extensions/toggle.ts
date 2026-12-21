@@ -1,4 +1,4 @@
-import { maskMarkdownCodeBlocksAndSpans } from "@inkade/core";
+import { maskMarkdownCodeBlocksAndSpans } from "@inkade/core/pure";
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
 import {
   readBooleanAttr,

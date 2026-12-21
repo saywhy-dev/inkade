@@ -1,4 +1,4 @@
-import { asOutlineNodeId } from "@inkade/core";
+import { asOutlineNodeId } from "@inkade/core/pure";
 import { type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { createClientTempNodeId, isNodeBindingProtected } from "../outline-diff-ops.ts";

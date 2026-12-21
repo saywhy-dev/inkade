@@ -1,10 +1,5 @@
-import {
-  asOutlineNodeId,
-  cycleTodoState,
-  toggleTodoCheckedState,
-  type BatchOutlineNodesResult,
-  type OutlineNode,
-} from "@inkade/core";
+import { asOutlineNodeId, cycleTodoState, toggleTodoCheckedState } from "@inkade/core/pure";
+import type { BatchOutlineNodesResult, OutlineNode } from "@inkade/core";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type React from "react";

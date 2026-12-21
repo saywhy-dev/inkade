@@ -1,3 +1,4 @@
+import type { MobileReadSelectionChangeMessage } from "@inkade/core/pure";
 import {
   asDocumentId,
   COMMENT_STATUSES,
@@ -13,7 +14,6 @@ import {
   type EntityCommentId,
   type EntityCommentRecord,
   type HighlightColor,
-  type MobileCanvasToHostMessage,
   type MobileSelectionIntent,
   type SpaceId,
 } from "@inkade/core";
@@ -58,10 +58,7 @@ export interface UseDocumentActionsParams {
   readonly onNavigateToDocument?: ((documentId: DocumentId) => void | Promise<void>) | undefined;
 }
 
-export type ReadSelectionChangeMessage = Extract<
-  MobileCanvasToHostMessage,
-  { readonly kind: "read_selection_change" }
->;
+export type ReadSelectionChangeMessage = MobileReadSelectionChangeMessage;
 
 /** Trimmed, non-empty read-mode selection anchor shared by the action bar and note sheet. */
 export interface DocumentSelectionAnchor {

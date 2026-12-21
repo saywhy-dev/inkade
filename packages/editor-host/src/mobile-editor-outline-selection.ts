@@ -1,10 +1,9 @@
-import {
-  detectEditorTrigger,
-  getOutlineBreadcrumbs,
-  type MobileCanvasSelectionState,
-  type MobileCanvasTrigger,
-  type OutlineNode,
-  type OutlineNodeId,
+import { detectEditorTrigger, getOutlineBreadcrumbs } from "@inkade/core/pure";
+import type {
+  MobileCanvasSelectionState,
+  MobileCanvasTrigger,
+  OutlineNode,
+  OutlineNodeId,
 } from "@inkade/core";
 import { extractTagTrigger, type OutlineHistoryState } from "@inkade/editor/outline";
 

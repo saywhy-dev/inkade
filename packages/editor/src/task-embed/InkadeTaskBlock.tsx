@@ -21,7 +21,8 @@ import {
   TaskInvalidIdNotice,
   TaskMissingFallbackCard,
 } from "./TaskBlockParts.tsx";
-import { TASK_EMBED_DISPLAY_MODES, TASK_PRIORITIES, WORKFLOW_STATE_CATEGORIES } from "@inkade/core";
+import { TASK_PRIORITIES, WORKFLOW_STATE_CATEGORIES } from "@inkade/core/pure";
+import { TASK_EMBED_DISPLAY_MODES } from "@inkade/core/editor-lite";
 
 export type { TaskEmbedSummary };
 

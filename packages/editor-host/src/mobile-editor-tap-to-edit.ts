@@ -1,5 +1,5 @@
 import type { DocumentKind, MobileCanvasMode } from "@inkade/core";
-import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
+import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 const TAP_TO_EDIT_MAX_DISPLACEMENT_PX = 8;
 const TAP_TO_EDIT_MAX_DURATION_MS = 350;

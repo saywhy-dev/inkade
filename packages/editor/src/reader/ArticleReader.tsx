@@ -1,19 +1,19 @@
 "use client";
 
-import {
-  asThreadBindingId,
-  type AdeThreadBinding,
-  type BridgeSessionRecord,
-  type DocumentRecord,
-  type EntityCommentId,
-  type EntityCommentRecord,
-  type ReaderFontFamilyPref,
-  type ReaderFontSizePref,
-  type ReaderMeasurePref,
-  type ReaderTypographyPrefs,
-  type Space,
-  type TocEntry,
-  type ViewQueryResponse,
+import { asThreadBindingId } from "@inkade/core/pure";
+import type {
+  AdeThreadBinding,
+  BridgeSessionRecord,
+  DocumentRecord,
+  EntityCommentId,
+  EntityCommentRecord,
+  ReaderFontFamilyPref,
+  ReaderFontSizePref,
+  ReaderMeasurePref,
+  ReaderTypographyPrefs,
+  Space,
+  TocEntry,
+  ViewQueryResponse,
 } from "@inkade/core";
 import { cn, useResolvedTheme } from "@inkade/ui";
 import type React from "react";

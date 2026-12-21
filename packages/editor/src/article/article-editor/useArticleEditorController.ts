@@ -1,4 +1,5 @@
-import { stripLeadingDuplicateTitle, type ReaderFontSizePref } from "@inkade/core";
+import { stripLeadingDuplicateTitle } from "@inkade/core/pure";
+import type { ReaderFontSizePref } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useResolvedTheme } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";

@@ -1,13 +1,16 @@
 import type { Nodes } from "mdast";
-import { Document as YamlDocument, isMap, parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
+import { Document as YamlDocument, isMap, parseDocument, stringify as stringifyYaml } from "yaml";
 import { formatUtcIsoDate } from "./dates.ts";
 import { parseAst } from "./markdown/ast.ts";
 import { extractTypedFenceBlocks } from "./markdown/fence.ts";
+import {
+  parseInkadeViewBlock,
+  type ParseInkadeViewBlockResult,
+} from "./markdown/view-block.ts";
 import { stripTagPrefix } from "./normalizers.ts";
 import {
   documentKindSchema,
   documentStatusSchema,
-  inkadeViewSpecSchema,
   type DocumentKind,
   type DocumentRecord,
   type DocumentStatus,
@@ -16,6 +19,8 @@ import {
 } from "./types/index.ts";
 import { isPlainRecord } from "./utils/index.ts";
 import { formatPropertyScalar } from "./view-query.ts";
+
+export { parseInkadeViewBlock, type ParseInkadeViewBlockResult };
 
 export const SYSTEM_FRONTMATTER_KEYS = [
   "id",
@@ -453,45 +458,7 @@ export function importMarkdownWithFrontmatter(rawMarkdown: string): ImportedMark
   };
 }
 
-// --- ```inkade-view``` YAML block parser & serializer ---
-
-export type ParseInkadeViewBlockResult =
-  | { readonly ok: true; readonly spec: InkadeViewSpec }
-  | { readonly ok: false; readonly error: string };
-
-/**
- * Parses YAML inside a ```inkade-view``` fenced block into a validated `InkadeViewSpec`.
- */
-export function parseInkadeViewBlock(yamlSource: string): ParseInkadeViewBlockResult {
-  const trimmed = typeof yamlSource === "string" ? yamlSource.trim() : "";
-  if (!trimmed) {
-    return { ok: true, spec: inkadeViewSpecSchema.parse({}) };
-  }
-  try {
-    const raw: unknown = parseYaml(trimmed);
-    if (raw === null || raw === undefined) {
-      return { ok: true, spec: inkadeViewSpecSchema.parse({}) };
-    }
-    if (!isPlainRecord(raw)) {
-      return { ok: false, error: "inkade-view YAML block must evaluate to a key/value object" };
-    }
-    const parsed = inkadeViewSpecSchema.safeParse(raw);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      return {
-        ok: false,
-        error: issue ? `${issue.path.join(".") || "view"}: ${issue.message}` : "Invalid inkade-view config",
-      };
-    }
-    return { ok: true, spec: parsed.data };
-  } catch (err) {
-    // intentional-fallback: best-effort operation failed; return structured fallback result
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Invalid YAML in inkade-view block",
-    };
-  }
-}
+// --- ```inkade-view``` YAML block serializer & extractor ---
 
 /**
  * Serializes an `InkadeViewSpec` into clean, readable YAML for ```inkade-view``` fenced blocks.

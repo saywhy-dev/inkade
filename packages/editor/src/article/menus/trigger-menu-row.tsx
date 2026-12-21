@@ -7,7 +7,7 @@ import { CalendarIcon, HashtagIcon, PlusIcon, SparklesIcon } from "@inkade/ui/ic
 import type React from "react";
 import { getAdeStatusLabel } from "../../core/ade-status.ts";
 import type { SlashCommandCategory, TriggerCandidate } from "../types.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
 
 const ITEM_BUTTON_BASE =
   "relative z-10 flex cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs transition-colors";

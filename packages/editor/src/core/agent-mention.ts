@@ -4,12 +4,14 @@ import {
   BRIDGE_SESSION_STATUSES,
   formatHostDisplayName,
   maskMarkdownCodeBlocksAndSpans,
-  type AdeKind,
-  type AdeThreadBinding,
-  type AdeThreadStatus,
-  type BridgeSessionRecord,
-  type EntityRef,
-  type ThreadBindingId,
+} from "@inkade/core/pure";
+import type {
+  AdeKind,
+  AdeThreadBinding,
+  AdeThreadStatus,
+  BridgeSessionRecord,
+  EntityRef,
+  ThreadBindingId,
 } from "@inkade/core";
 import { ADE_STATUS_META } from "./ade-status.ts";
 

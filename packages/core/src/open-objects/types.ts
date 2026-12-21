@@ -28,7 +28,10 @@ import {
   isCustomEntityType,
   type CustomEntityType,
 } from "./custom-entity-type-pure.ts";
+import { OBJECT_DEFAULT_LAYOUTS, type ObjectDefaultLayout } from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+
+export { OBJECT_DEFAULT_LAYOUTS, type ObjectDefaultLayout };
 
 export {
   CUSTOM_ENTITY_TYPE_RE,
@@ -67,8 +70,6 @@ export function isOpenEntityType(value: string): value is OpenEntityType {
 export const OBJECT_ENGINE_TRAITS = /*#__PURE__*/ defineLiteralSet(["ProseBody", "TreeBody", "WorkItem"]);
 export type ObjectEngineTrait = (typeof OBJECT_ENGINE_TRAITS.values)[number];
 
-export const OBJECT_DEFAULT_LAYOUTS = /*#__PURE__*/ defineLiteralSet(["table", "cards", "board"]);
-export type ObjectDefaultLayout = (typeof OBJECT_DEFAULT_LAYOUTS.values)[number];
 export const objectDefaultLayoutSchema = z.enum(OBJECT_DEFAULT_LAYOUTS.values);
 
 export const OBJECT_CAPABILITIES = /*#__PURE__*/ defineLiteralSet([

@@ -1,4 +1,4 @@
-import { HUMAN_AGENT_ACTOR_TYPES } from "@inkade/core";
+import { HUMAN_AGENT_ACTOR_TYPES } from "@inkade/core/pure";
 import { inkadeI18n, t as translate } from "@inkade/i18n";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorView, NodeView } from "@tiptap/pm/view";

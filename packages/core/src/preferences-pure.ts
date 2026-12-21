@@ -27,6 +27,27 @@ export const ICON_PACK_PREFERENCES = [
 ] as const;
 export type IconPackPreferencePref = (typeof ICON_PACK_PREFERENCES)[number];
 
+export const ACCENT_PRESETS = ["indigo", "sage", "terracotta", "mono"] as const;
+export type AccentPreset = (typeof ACCENT_PRESETS)[number];
+
+export const SURFACE_THEMES = ["light", "light-dimmed", "dark", "dark-dimmed"] as const;
+export type SurfaceTheme = (typeof SURFACE_THEMES)[number];
+
+export const TYPESET_PRESETS = ["compact", "standard", "relaxed"] as const;
+export type TypesetPreset = (typeof TYPESET_PRESETS)[number];
+
+export const MOTION_PROFILES = ["comfort", "reduced-pulse"] as const;
+export type MotionProfile = (typeof MOTION_PROFILES)[number];
+
+export const READER_FONT_FAMILIES = ["sans", "serif", "mono"] as const;
+export type ReaderFontFamilyPref = (typeof READER_FONT_FAMILIES)[number];
+
+export const READER_FONT_SIZES = ["sm", "base", "lg"] as const;
+export type ReaderFontSizePref = (typeof READER_FONT_SIZES)[number];
+
+export const READER_PAPER_MODES = ["default", "sepia"] as const;
+export type ReaderPaperModePref = (typeof READER_PAPER_MODES)[number];
+
 export function isEnumValue<const T extends readonly string[]>(
   allowed: T,
   value: unknown,

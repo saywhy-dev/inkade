@@ -1,15 +1,29 @@
 import { z } from "zod";
 
 import {
+  ACCENT_PRESETS,
   cloneDefaultUserPreferences,
   makeEnumGuard,
   mergeUserPreferences,
+  MOTION_PROFILES,
   PRIMARY_NAV_ITEM_IDS,
+  READER_FONT_FAMILIES,
+  READER_FONT_SIZES,
+  READER_PAPER_MODES,
   SIDEBAR_BADGE_STYLES,
   SIDEBAR_SECTION_IDS,
+  SURFACE_THEMES,
+  TYPESET_PRESETS,
   UI_SKIN_IDS,
+  type AccentPreset,
+  type MotionProfile,
   type PrimaryNavItemId,
+  type ReaderFontFamilyPref,
+  type ReaderFontSizePref,
+  type ReaderPaperModePref,
   type SidebarSectionId,
+  type SurfaceTheme,
+  type TypesetPreset,
 } from "./preferences-pure.ts";
 
 export * from "./preferences-pure.ts";
@@ -29,41 +43,27 @@ export const THEME_PREFERENCES = ["light", "dark", "system"] as const;
 export const themePreferenceSchema = z.enum(THEME_PREFERENCES);
 export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 
-export const ACCENT_PRESETS = ["indigo", "sage", "terracotta", "mono"] as const;
 export const accentPresetSchema = z.enum(ACCENT_PRESETS);
-export type AccentPreset = (typeof ACCENT_PRESETS)[number];
 
 export const SHELL_STYLES = ["inset", "flush"] as const;
 export const shellStyleSchema = z.enum(SHELL_STYLES);
 export type ShellStyle = (typeof SHELL_STYLES)[number];
 
-export const SURFACE_THEMES = ["light", "light-dimmed", "dark", "dark-dimmed"] as const;
 export const surfaceThemeSchema = z.enum(SURFACE_THEMES);
-export type SurfaceTheme = (typeof SURFACE_THEMES)[number];
 
-export const TYPESET_PRESETS = ["compact", "standard", "relaxed"] as const;
 export const typesetPresetSchema = z.enum(TYPESET_PRESETS);
-export type TypesetPreset = (typeof TYPESET_PRESETS)[number];
 
-export const MOTION_PROFILES = ["comfort", "reduced-pulse"] as const;
 export const motionProfileSchema = z.enum(MOTION_PROFILES);
-export type MotionProfile = (typeof MOTION_PROFILES)[number];
 
-export const READER_FONT_FAMILIES = ["sans", "serif", "mono"] as const;
 export const readerFontFamilySchema = z.enum(READER_FONT_FAMILIES);
-export type ReaderFontFamilyPref = (typeof READER_FONT_FAMILIES)[number];
 
-export const READER_FONT_SIZES = ["sm", "base", "lg"] as const;
 export const readerFontSizeSchema = z.enum(READER_FONT_SIZES);
-export type ReaderFontSizePref = (typeof READER_FONT_SIZES)[number];
 
 export const READER_MEASURES = ["65ch", "72ch", "88ch", "full"] as const;
 export const readerMeasureSchema = z.enum(READER_MEASURES);
 export type ReaderMeasurePref = (typeof READER_MEASURES)[number];
 
-export const READER_PAPER_MODES = ["default", "sepia"] as const;
 export const readerPaperModeSchema = z.enum(READER_PAPER_MODES);
-export type ReaderPaperModePref = (typeof READER_PAPER_MODES)[number];
 
 export const UI_DENSITIES = ["comfortable", "compact"] as const;
 export const uiDensitySchema = z.enum(UI_DENSITIES);

@@ -1,12 +1,12 @@
-import {
-  evaluateViewQueryOnDocuments,
-  parseInkadeViewBlock,
-  type DocumentId,
-  type ObjectDefaultLayout,
-  type Space,
-  type ViewQueryDocumentItem,
-  type ViewQueryRequestInput,
-  type ViewQueryResponse,
+import { evaluateViewQueryOnDocuments } from "@inkade/core/pure";
+import { parseInkadeViewBlock } from "@inkade/core/editor-lite";
+import type {
+  DocumentId,
+  ObjectDefaultLayout,
+  Space,
+  ViewQueryDocumentItem,
+  ViewQueryRequestInput,
+  ViewQueryResponse,
 } from "@inkade/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";

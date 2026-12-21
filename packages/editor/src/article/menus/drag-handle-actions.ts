@@ -1,4 +1,4 @@
-import { sanitizeSerializedMarkdown } from "@inkade/core";
+import { sanitizeSerializedMarkdown } from "@inkade/core/pure";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Editor, JSONContent } from "@tiptap/react";
 import { deriveExtractedDocTitle } from "../../core/editor-formatters.ts";

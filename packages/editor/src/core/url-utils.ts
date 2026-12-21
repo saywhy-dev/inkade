@@ -4,7 +4,7 @@ import {
   isSafeExternalDeepLink,
   isSafeExternalUrl,
   parseInternalDocumentHref,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 
 export { parseInternalDocumentHref };
 

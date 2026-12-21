@@ -1,4 +1,5 @@
-import { formatHostDisplayName, type AdeKind } from "@inkade/core";
+import { formatHostDisplayName } from "@inkade/core/pure";
+import type { AdeKind } from "@inkade/core";
 import type { InkadeTranslationSchema, t as inkadeT } from "@inkade/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 

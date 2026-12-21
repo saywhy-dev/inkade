@@ -19,7 +19,7 @@ import {
   ScrollArea,
 } from "@inkade/ui";
 import type { ProseMirrorWorkspaceDocSummary, WorkspaceOutlineSearchMatch } from "./types.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
 
 export type OutlineMirrorDialogState =
   | { readonly mode: "push"; readonly sourceNode: OutlineNode }

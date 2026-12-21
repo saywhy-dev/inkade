@@ -1,12 +1,7 @@
 "use client";
 
-import {
-  ADE_THREAD_STATUSES,
-  AGENT_STEP_STATUSES,
-  formatRelativeTime,
-  type AdeThreadBinding,
-  type AdeThreadStatus,
-} from "@inkade/core";
+import { ADE_THREAD_STATUSES, AGENT_STEP_STATUSES, formatRelativeTime } from "@inkade/core/pure";
+import type { AdeThreadBinding, AdeThreadStatus } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   AlertCircleIcon,

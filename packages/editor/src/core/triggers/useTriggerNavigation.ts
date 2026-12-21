@@ -1,6 +1,7 @@
 "use client";
 
-import { detectEditorTrigger, triggersEqual, type TriggerMatch } from "@inkade/core";
+import { detectEditorTrigger, triggersEqual } from "@inkade/core/pure";
+import type { TriggerMatch } from "@inkade/core";
 import { isImeEvent } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useRef, useState } from "react";

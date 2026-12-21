@@ -260,10 +260,8 @@ export {
   type QuickCreateTaskEmbedHandler,
   type TaskEmbedSummary,
 } from "./task-embed/index.ts";
-export {
-  parseIndentedMarkdownToOutlineEntries,
-  type ParsedMarkdownOutlineEntry,
-} from "@inkade/core";
+export { parseIndentedMarkdownToOutlineEntries } from "@inkade/core/pure";
+export type { ParsedMarkdownOutlineEntry } from "@inkade/core";
 export {
   buildOutlineChildrenMap,
   compareOrderKeys,

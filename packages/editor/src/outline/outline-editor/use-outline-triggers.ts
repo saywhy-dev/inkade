@@ -1,10 +1,5 @@
-import {
-  asOutlineNodeId,
-  extractSlashTrigger,
-  extractWikilinkTrigger,
-  type DocumentId,
-  type OutlineNode,
-} from "@inkade/core";
+import { asOutlineNodeId, extractSlashTrigger, extractWikilinkTrigger } from "@inkade/core/pure";
+import type { DocumentId, OutlineNode } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import type { EditorView } from "@tiptap/pm/view";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";

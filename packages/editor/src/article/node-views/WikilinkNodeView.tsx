@@ -1,6 +1,6 @@
 "use client";
 
-import { asDocumentId, resolveDocumentDisplayTitle } from "@inkade/core";
+import { asDocumentId, resolveDocumentDisplayTitle } from "@inkade/core/pure";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import type React from "react";
 import { useMemo, useState } from "react";

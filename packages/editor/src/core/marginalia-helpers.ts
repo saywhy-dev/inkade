@@ -4,15 +4,17 @@ import {
   COMMENT_ANCHOR_KINDS,
   COMMENT_STATUSES,
   CORE_ENTITY_TYPES,
-  formatDocumentWikilinkTarget,
   matchHighlightAnchor,
-  type AdeThreadBinding,
-  type AnchorMatchResult,
-  type AnchorSpec,
-  type CommentStatus,
-  type EntityCommentId,
-  type EntityCommentRecord,
-  type WakeEnvelope,
+} from "@inkade/core/pure";
+import { formatDocumentWikilinkTarget } from "@inkade/core/editor-lite";
+import type {
+  AdeThreadBinding,
+  AnchorMatchResult,
+  AnchorSpec,
+  CommentStatus,
+  EntityCommentId,
+  EntityCommentRecord,
+  WakeEnvelope,
 } from "@inkade/core";
 import { t as translate } from "@inkade/i18n";
 import type { CommentColorSpec } from "./marginalia-colors.ts";

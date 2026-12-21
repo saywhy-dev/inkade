@@ -1,9 +1,5 @@
-import {
-  COMMENT_COLORS,
-  HIGHLIGHT_COLOR_SPEC_MAP,
-  type CommentColor,
-  type HighlightColor,
-} from "@inkade/core";
+import { COMMENT_COLORS, HIGHLIGHT_COLOR_SPEC_MAP } from "@inkade/core/pure";
+import type { CommentColor, HighlightColor } from "@inkade/core";
 
 export interface CommentColorSpec {
   readonly color: CommentColor;

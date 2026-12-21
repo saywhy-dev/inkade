@@ -1,14 +1,12 @@
-import {
-  asThreadBindingId,
-  extractToc,
-  stripLeadingDuplicateTitle,
-  stripMarkdownSpeakerNotes,
-  type AdeThreadBinding,
-  type EntityCommentId,
-  type EntityCommentRecord,
-  type ReaderTypographyPrefs,
-  type Space,
-  type ThreadBindingId,
+import { asThreadBindingId, stripLeadingDuplicateTitle } from "@inkade/core/pure";
+import { extractToc, stripMarkdownSpeakerNotes } from "@inkade/core/editor-lite";
+import type {
+  AdeThreadBinding,
+  EntityCommentId,
+  EntityCommentRecord,
+  ReaderTypographyPrefs,
+  Space,
+  ThreadBindingId,
 } from "@inkade/core";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_TYPOGRAPHY_PREFS } from "../../core/TypographyPopover.tsx";

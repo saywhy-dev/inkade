@@ -51,7 +51,7 @@ import {
   useMobileEditorSelectionActions,
   type MobileEditorLatestSnapshot,
 } from "./useMobileEditorSelectionActions.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
 
 export interface MobileEditorBridgeController {
   readonly state: MobileCanvasDocumentState;

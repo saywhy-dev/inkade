@@ -10,7 +10,7 @@ import { readBindingQuote } from "../../core/ade-status.ts";
 import { readCommentMarkId, type MarginaliaAnchorPosition } from "../../core/MarginaliaOverlay.tsx";
 import { scrollElementWithinScrollParent, unwrapInkadeMarks } from "./reader-dom-helpers.ts";
 import { syncReaderDomHighlights } from "./reader-utils.ts";
-import { COMMENT_ANCHOR_KINDS, CORE_ENTITY_TYPES } from "@inkade/core";
+import { COMMENT_ANCHOR_KINDS, CORE_ENTITY_TYPES } from "@inkade/core/pure";
 
 interface HighlightSyncSnapshot {
   readonly container: HTMLElement | null;

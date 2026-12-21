@@ -18,7 +18,7 @@
  * text and serialization falls back to the edited content instead of restoring stale source.
  */
 
-import { matchRaggedTableBlock } from "@inkade/core";
+import { matchRaggedTableBlock } from "@inkade/core/pure";
 import { preprocessTablePipes } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
 import {

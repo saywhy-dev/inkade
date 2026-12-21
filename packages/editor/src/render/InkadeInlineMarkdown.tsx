@@ -4,8 +4,8 @@ import {
   isSafeExternalUrl,
   isSafeInlineMarkdownHref,
   tokenizeInlineMarkdown,
-  type ParsedWikilink,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { ParsedWikilink } from "@inkade/core";
 import { cn, TagPill } from "@inkade/ui";
 import type React from "react";
 import { Fragment } from "react";

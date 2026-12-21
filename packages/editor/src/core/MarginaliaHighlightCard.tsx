@@ -46,7 +46,7 @@ import {
   EntityCommentReplyThread,
   MarginaliaReplyComposer,
 } from "./MarginaliaReplyComposer.tsx";
-import { COMMENT_ANCHOR_KINDS, COMMENT_STATUSES } from "@inkade/core";
+import { COMMENT_ANCHOR_KINDS, COMMENT_STATUSES } from "@inkade/core/pure";
 
 export interface MarginaliaCommentCardItem {
   readonly comment: EntityCommentRecord;

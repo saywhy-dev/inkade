@@ -2,8 +2,8 @@ import {
   GFM_CALLOUT_BLOCK_REGEX,
   GFM_CALLOUT_LINE_START_REGEX,
   normalizeCalloutKind,
-  type GfmCalloutKind,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { GfmCalloutKind } from "@inkade/core";
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
 import {
   readStringAttr,

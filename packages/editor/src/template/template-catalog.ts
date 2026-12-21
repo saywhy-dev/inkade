@@ -1,5 +1,5 @@
 import type { InkadeTranslationKey } from "../core/editor-formatters.ts";
-import { CLIPPER_TRIGGER_TYPES } from "@inkade/core";
+import { CLIPPER_TRIGGER_TYPES } from "@inkade/core/pure";
 
 export type TemplateEditorPreset = "clipper" | "document";
 

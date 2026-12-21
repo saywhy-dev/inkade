@@ -1,12 +1,10 @@
-import {
-  asDocumentId,
-  DOCUMENT_KINDS,
-  MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
-  type BatchOutlineNodesResult,
-  type DocumentId,
-  type OutlineBatchOperation,
-  type OutlineNode,
-  type OutlineNodeId,
+import { asDocumentId, DOCUMENT_KINDS, MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH } from "@inkade/core/pure";
+import type {
+  BatchOutlineNodesResult,
+  DocumentId,
+  OutlineBatchOperation,
+  OutlineNode,
+  OutlineNodeId,
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";

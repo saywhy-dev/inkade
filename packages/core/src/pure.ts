@@ -36,22 +36,36 @@ export { isPlainRecord } from "./utils/object.ts";
 export { createKeyedMutex, type KeyedMutexRunner } from "./utils/keyed-mutex.ts";
 export { isSafeExternalUrl, normalizeBaseUrl, tryParseOrigin } from "./utils/url.ts";
 export {
+  ACCENT_PRESETS,
   ICON_PACK_PREFERENCES,
+  MOTION_PROFILES,
   PRIMARY_NAV_ITEM_IDS,
+  READER_FONT_FAMILIES,
+  READER_FONT_SIZES,
+  READER_PAPER_MODES,
   SIDEBAR_BADGE_STYLES,
   SIDEBAR_SECTION_IDS,
+  SURFACE_THEMES,
+  TYPESET_PRESETS,
   UI_SKIN_IDS,
   cloneDefaultUserPreferences,
   isEnumValue,
   makeEnumGuard,
   mergeUserPreferences,
   normalizePrimaryNavOrder,
+  type AccentPreset,
   type IconPackPreferencePref,
+  type MotionProfile,
   type PrimaryNavItemId,
   type PureUserPreferences,
   type PureUserPreferencesPatch,
+  type ReaderFontFamilyPref,
+  type ReaderFontSizePref,
+  type ReaderPaperModePref,
   type SidebarBadgeStyle,
   type SidebarSectionId,
+  type SurfaceTheme,
+  type TypesetPreset,
   type UiSkinIdPref,
 } from "./preferences-pure.ts";
 export {
@@ -170,3 +184,114 @@ export {
   LOCAL_SYNC_STORAGE_VERSION,
   SYNC_CHECKSUM_BUCKET_COUNT,
 } from "./protocol-lite.ts";
+export {
+  DEFAULT_HOST_KIND,
+  formatHostDisplayName,
+  normalizeHostKind,
+  parseAdeKind,
+  type AdeKind,
+} from "./hosts-pure.ts";
+export { COMMENT_ANCHOR_KINDS, type CommentAnchorKind } from "./types/entity-comment-pure.ts";
+export { DOCX_MIME_TYPE } from "./types/docx.ts";
+export { safeDecodeUriComponent } from "./url-pure.ts";
+export {
+  isSafeExportHref,
+  isSafeExportSrc,
+  isSafeExternalDeepLink,
+} from "./utils/url.ts";
+export { escapeHtml } from "./utils/html.ts";
+export { clamp } from "./utils/math.ts";
+export { collectSubtreeIds } from "./utils/tree.ts";
+export { formatLocalIsoDate, formatRelativeTime } from "./dates.ts";
+export { createOrderKeysBetween } from "./ordering.ts";
+export {
+  CLIPPER_TRIGGER_TYPES,
+  matchClipperTrigger,
+  type ClipperTriggerInput,
+  type ClipperTriggerType,
+} from "./clipper/trigger-matcher.ts";
+export {
+  createNormalizedTextIndex,
+  type AnchorMatchResult,
+  type AnchorSpec,
+  type NormalizedTextIndex,
+} from "./clipper/anchor-index.ts";
+export {
+  matchHighlightAnchor,
+  matchHighlightAnchorContextualWithIndex,
+} from "./clipper/anchor-matcher.ts";
+export {
+  buildOutlineBlockDeepLink,
+  parseOutlineBlockDeepLink,
+} from "./deep-link-citations.ts";
+export { parseInternalDocumentHref } from "./deep-link-format.ts";
+export {
+  evaluateViewQueryOnDocuments,
+  formatPropertyScalar,
+} from "./view-query.ts";
+export {
+  TRIGGER_KINDS,
+  detectEditorTrigger,
+  triggersEqual,
+} from "./triggers/trigger-detection.ts";
+export {
+  buildOutlineChildrenMap,
+  compareOrderKeys,
+  cycleTodoState,
+  extractSlashTrigger,
+  extractWikilinkTrigger,
+  getOutlineBreadcrumbs,
+  isImeComposing,
+  toggleTodoCheckedState,
+} from "./outline/outline-helpers.ts";
+export { parseIndentedMarkdownToOutlineEntries } from "./markdown/outline-parse.ts";
+export {
+  CALLOUT_KINDS,
+  GFM_CALLOUT_BLOCK_REGEX,
+  GFM_CALLOUT_HEADER_ONLY_LINE_REGEX,
+  GFM_CALLOUT_HEADER_REGEX,
+  GFM_CALLOUT_LINE_START_REGEX,
+  GFM_CALLOUT_SPEC_MAP,
+  GFM_CALLOUT_SPECS,
+  HIGHLIGHT_COLOR_PATTERN,
+  HIGHLIGHT_COLOR_SPEC_MAP,
+  HIGHLIGHT_COLOR_SPECS,
+  normalizeCalloutKind,
+  normalizeHighlightColor,
+  type CalloutIconId,
+  type GfmCalloutKind,
+  type GfmCalloutSpec,
+  type HighlightColorSpec,
+} from "./markdown/block-specs.ts";
+export {
+  INKADE_BLOCK_REF_REGEX,
+  INKADE_CITATION_REGEX,
+  INKADE_HIGHLIGHT_REGEX,
+  INKADE_WIKILINK_REGEX,
+  SKIPPED_INLINE_SYNTAX_NODES,
+  parseWikilinkInner,
+  remarkInkadeHighlights,
+  remarkInkadeWikilinks,
+} from "./markdown/syntax-wikilink.ts";
+export {
+  maskMarkdownCodeBlocksAndSpans,
+  maskMarkdownNonCodeLines,
+  sanitizeSerializedMarkdown,
+  stabilizeStreamingMarkdown,
+  unescapeTemplateMustaches,
+} from "./markdown/code-mask.ts";
+export {
+  findRaggedTableLineIndexes,
+  matchRaggedTableBlock,
+} from "./markdown/gfm-table.ts";
+export {
+  isSafeInlineMarkdownHref,
+  tokenizeInlineMarkdown,
+} from "./markdown/inline-tokenizer.ts";
+export {
+  buildInlineReviewModel,
+  computeLineAwareDiffTokens,
+  computeWordDiffTokens,
+  reconstructMarkdownFromSuggestions,
+} from "./track-changes/diff-model.ts";
+export * from "./mobile-bridge-pure.ts";

@@ -5,7 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import type React from "react";
 import type { MarginaliaStatusFilter } from "./marginalia-helpers.ts";
-import { COMMENT_STATUSES } from "@inkade/core";
+import { COMMENT_STATUSES } from "@inkade/core/pure";
 
 /** All / open / resolved segmented filter with live counts. */
 export function MarginaliaFilterBar({

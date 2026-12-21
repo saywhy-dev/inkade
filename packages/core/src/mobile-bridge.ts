@@ -1,13 +1,38 @@
 import { z } from "zod";
 import { safeExternalUrlSchema } from "./url.ts";
 import {
-  ACCENT_PRESETS,
-  MOTION_PROFILES,
-  READER_FONT_FAMILIES,
-  READER_FONT_SIZES,
-  READER_PAPER_MODES,
-  SURFACE_THEMES,
-  TYPESET_PRESETS,
+  MOBILE_ACCENT_PRESETS,
+  MOBILE_BRIDGE_AUTH_MISMATCH_REASONS,
+  MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
+  MOBILE_BRIDGE_PROTOCOL_VERSION,
+  MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
+  MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
+  MOBILE_CANVAS_MODES,
+  MOBILE_CANVAS_TRIGGER_KINDS,
+  MOBILE_EDITOR_COMMANDS,
+  MOBILE_MOTION_PROFILES,
+  MOBILE_PAPER_MODES,
+  MOBILE_PDF_STUDY_VIEWS,
+  MOBILE_READER_FONT_SIZES,
+  MOBILE_READER_FONTS,
+  MOBILE_SELECTION_INTENTS,
+  MOBILE_SURFACE_THEMES,
+  MOBILE_TYPESET_PRESETS,
+  type MobileAccentPreset,
+  type MobileBridgeAuthMismatchReason,
+  type MobileCanvasMode,
+  type MobileCanvasTriggerKind,
+  type MobileEditorCommand,
+  type MobileMotionProfile,
+  type MobilePaperMode,
+  type MobilePdfStudyView,
+  type MobileReaderFont,
+  type MobileReaderFontSize,
+  type MobileSelectionIntent,
+  type MobileSurfaceTheme,
+  type MobileTypesetPreset,
+} from "./mobile-bridge-pure.ts";
+import {
   accentPresetSchema,
   motionProfileSchema,
   readerFontFamilySchema,
@@ -15,13 +40,6 @@ import {
   readerPaperModeSchema,
   surfaceThemeSchema,
   typesetPresetSchema,
-  type AccentPreset,
-  type MotionProfile,
-  type ReaderFontFamilyPref,
-  type ReaderFontSizePref,
-  type ReaderPaperModePref,
-  type SurfaceTheme,
-  type TypesetPreset,
 } from "./preferences.ts";
 import {
   HUMAN_AGENT_ACTOR_TYPES,
@@ -35,25 +53,45 @@ import {
   highlightColorSchema,
   outlineBatchOperationSchema,
 } from "./types/index.ts";
-import { defineLiteralSet } from "./domain-literals.ts";
 
 /**
- * Bridge v2 protocol version negotiated through the `hello` / `ready` handshake. Both the native
- * host and the WebView canvas must advertise this version before any document payload is accepted.
+ * Bridge v2 Zod schemas built strictly from the single-source literals in `mobile-bridge-pure.ts`.
  */
-export const MOBILE_BRIDGE_PROTOCOL_VERSION = 2 as const;
-export const MOBILE_BRIDGE_SESSION_TOKEN_PARAM = "bridgeToken" as const;
-export const MOBILE_BRIDGE_SESSION_TOKEN_FIELD = "__inkade_mobile_bridge_token" as const;
-export const MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH = 5 * 1024 * 1024;
+export {
+  MOBILE_ACCENT_PRESETS,
+  MOBILE_BRIDGE_AUTH_MISMATCH_REASONS,
+  MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
+  MOBILE_BRIDGE_PROTOCOL_VERSION,
+  MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
+  MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
+  MOBILE_CANVAS_MODES,
+  MOBILE_CANVAS_TRIGGER_KINDS,
+  MOBILE_EDITOR_COMMANDS,
+  MOBILE_MOTION_PROFILES,
+  MOBILE_PAPER_MODES,
+  MOBILE_PDF_STUDY_VIEWS,
+  MOBILE_READER_FONT_SIZES,
+  MOBILE_READER_FONTS,
+  MOBILE_SELECTION_INTENTS,
+  MOBILE_SURFACE_THEMES,
+  MOBILE_TYPESET_PRESETS,
+  type MobileAccentPreset,
+  type MobileBridgeAuthMismatchReason,
+  type MobileCanvasMode,
+  type MobileCanvasTriggerKind,
+  type MobileEditorCommand,
+  type MobileMotionProfile,
+  type MobilePaperMode,
+  type MobilePdfStudyView,
+  type MobileReaderFont,
+  type MobileReaderFontSize,
+  type MobileSelectionIntent,
+  type MobileSurfaceTheme,
+  type MobileTypesetPreset,
+};
 
 export const mobileBridgeSessionTokenSchema = z.string().min(16).max(256);
 
-export const MOBILE_BRIDGE_AUTH_MISMATCH_REASONS = /*#__PURE__*/ defineLiteralSet([
-  "missing_session_token",
-  "token_mismatch",
-]);
-export type MobileBridgeAuthMismatchReason =
-  (typeof MOBILE_BRIDGE_AUTH_MISMATCH_REASONS.values)[number];
 export const mobileBridgeAuthMismatchReasonSchema = z.enum(
   MOBILE_BRIDGE_AUTH_MISMATCH_REASONS.values,
 );
@@ -67,56 +105,16 @@ const mobileBridgeHandshakeFields = {
 export const mobileBridgeHandshakeSchema = z.object(mobileBridgeHandshakeFields);
 export type MobileBridgeHandshake = z.infer<typeof mobileBridgeHandshakeSchema>;
 
-export const MOBILE_SURFACE_THEMES = SURFACE_THEMES;
-export type MobileSurfaceTheme = SurfaceTheme;
 export const mobileSurfaceThemeSchema = surfaceThemeSchema;
-
-export const MOBILE_ACCENT_PRESETS = ACCENT_PRESETS;
-export type MobileAccentPreset = AccentPreset;
 export const mobileAccentPresetSchema = accentPresetSchema;
-
-export const MOBILE_PAPER_MODES = READER_PAPER_MODES;
-export type MobilePaperMode = ReaderPaperModePref;
 export const mobilePaperModeSchema = readerPaperModeSchema;
-
-export const MOBILE_READER_FONTS = READER_FONT_FAMILIES;
-export type MobileReaderFont = ReaderFontFamilyPref;
 export const mobileReaderFontSchema = readerFontFamilySchema;
-
-export const MOBILE_READER_FONT_SIZES = READER_FONT_SIZES;
-export type MobileReaderFontSize = ReaderFontSizePref;
 export const mobileReaderFontSizeSchema = readerFontSizeSchema;
-
-export const MOBILE_TYPESET_PRESETS = TYPESET_PRESETS;
-export type MobileTypesetPreset = TypesetPreset;
 export const mobileTypesetPresetSchema = typesetPresetSchema;
-
-export const MOBILE_MOTION_PROFILES = MOTION_PROFILES;
-export type MobileMotionProfile = MotionProfile;
 export const mobileMotionProfileSchema = motionProfileSchema;
 
-export const MOBILE_CANVAS_MODES = /*#__PURE__*/ defineLiteralSet(["read", "edit"]);
-export type MobileCanvasMode = (typeof MOBILE_CANVAS_MODES.values)[number];
 export const mobileCanvasModeSchema = z.enum(MOBILE_CANVAS_MODES.values);
-
-export const MOBILE_SELECTION_INTENTS = /*#__PURE__*/ defineLiteralSet([
-  "highlight",
-  "annotate",
-  "quote",
-  "create_task",
-  "ask_agent",
-]);
-export type MobileSelectionIntent = (typeof MOBILE_SELECTION_INTENTS.values)[number];
 export const mobileSelectionIntentSchema = z.enum(MOBILE_SELECTION_INTENTS.values);
-
-export const MOBILE_EDITOR_COMMANDS = [
-  "bold", "italic", "strike", "code", "heading1", "heading2", "heading3",
-  "bulletList", "orderedList", "taskList", "blockquote", "codeBlock", "horizontalRule",
-  "insert_date", "insert_table", "insert_callout", "toggle_highlight", "insert_divider",
-  "backspace", "insert_newline", "edit_link", "indent", "outdent",
-  "moveUp", "moveDown", "zoomIn", "zoomOut", "undo", "redo", "blur", "focus",
-] as const;
-export type MobileEditorCommand = (typeof MOBILE_EDITOR_COMMANDS)[number];
 export const mobileEditorCommandSchema = z.enum(MOBILE_EDITOR_COMMANDS);
 
 export const mobileCanvasThemePayloadSchema = z.object({
@@ -201,14 +199,6 @@ export const mobileCanvasTocHeadingSchema = z.object({
 });
 export type MobileCanvasTocHeading = z.infer<typeof mobileCanvasTocHeadingSchema>;
 
-export const MOBILE_CANVAS_TRIGGER_KINDS = /*#__PURE__*/ defineLiteralSet([
-  "slash",
-  "wikilink",
-  "blockref",
-  "mention",
-  "tag",
-]);
-export type MobileCanvasTriggerKind = (typeof MOBILE_CANVAS_TRIGGER_KINDS.values)[number];
 export const mobileCanvasTriggerKindSchema = z.enum(MOBILE_CANVAS_TRIGGER_KINDS.values);
 
 export const mobileCanvasTriggerSchema = z.object({
@@ -234,9 +224,7 @@ export const mobileScrollAnchorSchema = z.object({
 });
 export type MobileScrollAnchor = z.infer<typeof mobileScrollAnchorSchema>;
 
-export const MOBILE_PDF_STUDY_VIEWS = /*#__PURE__*/ defineLiteralSet(["pdf", "outline"]);
 export const mobilePdfStudyViewSchema = z.enum(MOBILE_PDF_STUDY_VIEWS.values);
-export type MobilePdfStudyView = z.infer<typeof mobilePdfStudyViewSchema>;
 
 export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
   z.object({

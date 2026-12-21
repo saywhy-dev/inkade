@@ -5,20 +5,22 @@ import type { OpenEntityType, SortDirection } from "./types/common.ts";
 import type { DocumentSummary } from "./types/document.ts";
 import type { ProjectRecord } from "./types/project.ts";
 import {
-  inkadeViewStructuredConditionSchema,
+  CORE_ENTITY_TYPES,
   PROPERTY_FIELD_TYPES,
-  type InkadeViewSortRule,
-  type PropertyFieldDefinition,
-  type ViewQueryDocumentItem,
-  type ViewQueryNumericAggregate,
-  type ViewQueryRequest,
-  type ViewQueryResponse,
+  SAVED_VIEW_TARGETS,
+  SORT_DIRECTIONS,
+} from "./domain-constants-pure.ts";
+import type {
+  InkadeViewSortRule,
+  PropertyFieldDefinition,
+  ViewQueryDocumentItem,
+  ViewQueryNumericAggregate,
+  ViewQueryRequest,
+  ViewQueryResponse,
 } from "./types/property-schema.ts";
 import type { SavedViewFilter, SavedViewTarget } from "./types/saved-view.ts";
 import type { TaskRecord } from "./types/task.ts";
 import { QUERY_FILTER_OPERATORS } from "./query/operator-matrix.ts";
-import { CORE_ENTITY_TYPES, SORT_DIRECTIONS } from "./types/common.ts";
-import { SAVED_VIEW_TARGETS } from "./types/saved-view.ts";
 
 export interface SavedViewTargetInput {
   readonly targetEntityType?: OpenEntityType | undefined;
@@ -235,9 +237,10 @@ function matchesCondition(actual: unknown, rawCond: unknown): boolean {
     "op" in rawCond &&
     typeof (rawCond as { op?: unknown }).op === "string"
   ) {
-    const cond = inkadeViewStructuredConditionSchema.safeParse(rawCond);
-    if (!cond.success) return false;
-    const { op, value } = cond.data;
+    const rawOp = (rawCond as { op?: unknown }).op;
+    if (!QUERY_FILTER_OPERATORS.is(rawOp)) return false;
+    const op = rawOp;
+    const value = (rawCond as { value?: unknown }).value;
     switch (op) {
       case QUERY_FILTER_OPERATORS.byKey.Eq:
         return matchesEquality(actual, value);

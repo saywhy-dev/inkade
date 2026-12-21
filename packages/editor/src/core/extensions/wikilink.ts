@@ -1,4 +1,4 @@
-import { parseWikilinkInner } from "@inkade/core";
+import { parseWikilinkInner } from "@inkade/core/pure";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import {
   mergeAttributes,

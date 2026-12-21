@@ -4,7 +4,7 @@ import { toString as mdastToString } from "mdast-util-to-string";
 import { InkadeError } from "../errors.ts";
 import type { SectionPatchMode, TocEntry } from "../types/index.ts";
 import { parseAst } from "./ast.ts";
-import { PATCH_MODES } from "../types/common.ts";
+import { PATCH_MODES } from "../domain-constants-pure.ts";
 
 export interface InternalSectionEntry extends TocEntry {
   readonly slugPath: readonly string[];

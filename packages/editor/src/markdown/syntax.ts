@@ -11,17 +11,19 @@ import {
   parseWikilinkInner,
   remarkInkadeHighlights,
   remarkInkadeWikilinks,
-  type CalloutIconId,
-  type GfmCalloutKind,
-  type GfmCalloutSpec,
-  type HighlightColorSpec,
-  type MdastBlockquoteNode,
-  type MdastLinkNode,
-  type MdastNode,
-  type MdastParagraphNode,
-  type MdastRoot,
-  type MdastTextNode,
-  type ParsedWikilink,
+} from "@inkade/core/pure";
+import type {
+  CalloutIconId,
+  GfmCalloutKind,
+  GfmCalloutSpec,
+  HighlightColorSpec,
+  MdastBlockquoteNode,
+  MdastLinkNode,
+  MdastNode,
+  MdastParagraphNode,
+  MdastRoot,
+  MdastTextNode,
+  ParsedWikilink,
 } from "@inkade/core";
 import remarkGfm from "remark-gfm";
 import type { PluggableList } from "unified";

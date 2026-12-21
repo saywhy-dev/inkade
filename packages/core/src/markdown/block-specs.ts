@@ -1,4 +1,4 @@
-import { HIGHLIGHT_COLORS, type HighlightColor } from "../types/index.ts";
+import { HIGHLIGHT_COLORS, type HighlightColor } from "../domain-constants-pure.ts";
 
 export type GfmCalloutKind = "note" | "tip" | "important" | "warning" | "caution";
 export type CalloutIconId =

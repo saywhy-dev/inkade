@@ -1,16 +1,16 @@
-import {
-  parseWikilinkInner,
-  type AdeThreadBinding,
-  type ArtifactSandboxTicket,
-  type DocumentArtifactId,
-  type DocumentId,
-  type EntityCommentId,
-  type ReaderMeasurePref,
-  type ReaderPaperModePref,
-  type Space,
-  type SubmitArtifactCommentInput,
-  type ViewQueryRequestInput,
-  type ViewQueryResponse,
+import { parseWikilinkInner } from "@inkade/core/pure";
+import type {
+  AdeThreadBinding,
+  ArtifactSandboxTicket,
+  DocumentArtifactId,
+  DocumentId,
+  EntityCommentId,
+  ReaderMeasurePref,
+  ReaderPaperModePref,
+  Space,
+  SubmitArtifactCommentInput,
+  ViewQueryRequestInput,
+  ViewQueryResponse,
 } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import type React from "react";

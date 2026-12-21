@@ -7,7 +7,7 @@ import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import type React from "react";
 import { useEditorSurface } from "../core/editor-surface-context.tsx";
 import { readStringAttr } from "../core/extensions/markdown-node-helpers.ts";
-import { normalizeTaskEmbedDisplay, TASK_EMBED_DISPLAY_MODES } from "@inkade/core";
+import { normalizeTaskEmbedDisplay, TASK_EMBED_DISPLAY_MODES } from "@inkade/core/editor-lite";
 import { InkadeTaskBlock } from "./InkadeTaskBlock.tsx";
 import type { InkadeTaskExtensionOptions } from "./inkade-task-extension.ts";
 

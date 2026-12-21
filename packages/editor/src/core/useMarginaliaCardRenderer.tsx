@@ -9,7 +9,7 @@ import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { MarginaliaHighlightCard } from "./MarginaliaHighlightCard.tsx";
 import type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
-import { COMMENT_STATUSES } from "@inkade/core";
+import { COMMENT_STATUSES } from "@inkade/core/pure";
 
 export interface MarginaliaActiveCollapseController {
   readonly suppressedAutoExpandId: EntityCommentId | null;

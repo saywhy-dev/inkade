@@ -1,12 +1,7 @@
 "use client";
 
-import {
-  asOutlineNodeId,
-  TRIGGER_KINDS,
-  type OutlineNode,
-  type OutlineNodeId,
-  type Space,
-} from "@inkade/core";
+import { asOutlineNodeId, TRIGGER_KINDS } from "@inkade/core/pure";
+import type { OutlineNode, OutlineNodeId, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { RepeatIcon } from "@inkade/ui/icons";
 import type React from "react";

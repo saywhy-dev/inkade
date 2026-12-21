@@ -4,37 +4,51 @@ import { isValidDailyDate } from "../ids.ts";
 import type { OpenEntityType } from "../open-objects/types.ts";
 import {
   ACTOR_TYPES,
+  ADE_THREAD_STATUSES,
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
+  HIGHLIGHT_COLORS,
+  HUMAN_AGENT_ACTOR_TYPES,
+  PATCH_MODES,
   SEMANTIC_SEARCH_MODES,
   SORT_DIRECTIONS,
   TOKEN_PERMISSIONS,
   type ActorType,
+  type AdeThreadStatus,
   type DocumentKind,
   type DocumentVisibility,
   type EntityType,
+  type HighlightColor,
+  type SectionPatchMode,
   type SemanticSearchMode,
   type SortDirection,
   type TokenPermission,
 } from "../domain-constants-pure.ts";
-import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 import { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind } from "./common-pure.ts";
 
 export {
   ACTOR_TYPES,
+  ADE_THREAD_STATUSES,
   AUDIT_PRINCIPAL_KINDS,
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
+  HIGHLIGHT_COLORS,
+  HUMAN_AGENT_ACTOR_TYPES,
+  PATCH_MODES,
   SEMANTIC_SEARCH_MODES,
   SORT_DIRECTIONS,
   TOKEN_PERMISSIONS,
   type ActorType,
+  type AdeThreadStatus,
   type AuditPrincipalKind,
   type DocumentKind,
   type DocumentVisibility,
   type EntityType,
+  type HighlightColor,
+  type SectionPatchMode,
   type SemanticSearchMode,
   type SortDirection,
   type TokenPermission,
@@ -78,22 +92,6 @@ export const localeSchema = supportedLocaleSchema;
 
 export const actorTypeSchema = z.enum(ACTOR_TYPES.values);
 
-export const HUMAN_AGENT_ACTOR_TYPES = /*#__PURE__*/ defineLiteralSubset(ACTOR_TYPES, [
-  "human",
-  "agent",
-]);
-
-export const ADE_THREAD_STATUSES = /*#__PURE__*/ defineLiteralSet([
-  "queued",
-  "running",
-  "waiting_input",
-  "completed",
-  "failed",
-  "archived",
-  "canceled",
-  "expired",
-]);
-export type AdeThreadStatus = (typeof ADE_THREAD_STATUSES.values)[number];
 export const adeThreadStatusSchema = z.enum(ADE_THREAD_STATUSES.values);
 
 export const tokenPermissionSchema = z.enum(TOKEN_PERMISSIONS.values);
@@ -116,8 +114,6 @@ export const PROJECT_SCOPE_RULE_MATCH_TYPES = /*#__PURE__*/ defineLiteralSet([
 export type ProjectScopeRuleMatchType = (typeof PROJECT_SCOPE_RULE_MATCH_TYPES.values)[number];
 export const projectScopeRuleMatchTypeSchema = z.enum(PROJECT_SCOPE_RULE_MATCH_TYPES.values);
 
-export const PATCH_MODES = /*#__PURE__*/ defineLiteralSet(["replace", "append", "prepend"]);
-export type SectionPatchMode = (typeof PATCH_MODES.values)[number];
 export const sectionPatchModeSchema = z.enum(PATCH_MODES.values);
 
 export const LIBRARY_VIEW_MODES = /*#__PURE__*/ defineLiteralSet(["list", "grid", "table", "board"]);
@@ -130,8 +126,6 @@ export const librarySortFieldSchema = z.enum(LIBRARY_SORT_FIELDS);
 
 export const sortDirectionSchema = z.enum(SORT_DIRECTIONS.values);
 
-export const HIGHLIGHT_COLORS = /*#__PURE__*/ defineLiteralSet(["amber", "emerald", "blue", "rose"]);
-export type HighlightColor = (typeof HIGHLIGHT_COLORS.values)[number];
 export const highlightColorSchema = z.enum(HIGHLIGHT_COLORS.values);
 
 export const auditPrincipalKindSchema = z.enum(AUDIT_PRINCIPAL_KINDS.values);

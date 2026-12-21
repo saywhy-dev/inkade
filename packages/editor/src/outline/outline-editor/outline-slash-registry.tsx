@@ -1,4 +1,4 @@
-import { asOutlineNodeId, collectSubtreeIds } from "@inkade/core";
+import { asOutlineNodeId, collectSubtreeIds } from "@inkade/core/pure";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";

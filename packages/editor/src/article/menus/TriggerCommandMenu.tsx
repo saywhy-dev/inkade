@@ -15,7 +15,7 @@ import { FloatingTriggerMenu, toDomRect } from "../../core/FloatingTriggerMenu.t
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import type { SlashCommandCategory, TriggerCandidate, TriggerMatch } from "../types.ts";
 import { TriggerMentionActionRow, TriggerScrollableRow } from "./trigger-menu-row.tsx";
-import { TRIGGER_KINDS } from "@inkade/core";
+import { TRIGGER_KINDS } from "@inkade/core/pure";
 
 export interface TriggerCommandMenuProps {
   readonly editor: Editor;

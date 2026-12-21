@@ -2,7 +2,7 @@ import {
   asOutlineNodeId,
   parseIndentedMarkdownToOutlineEntries,
   parseOutlineBlockDeepLink,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { Fragment } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import type React from "react";

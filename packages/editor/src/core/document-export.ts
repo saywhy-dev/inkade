@@ -1,18 +1,18 @@
+import { DOCX_MIME_TYPE, escapeHtml, normalizeCalloutKind } from "@inkade/core/pure";
 import {
-  DOCX_MIME_TYPE,
-  escapeHtml,
   INKADE_ARTIFACT_FENCE_LANG,
   INKADE_PENDING_FENCE_LANG,
   INKADE_TASK_FENCE_LANG,
-  normalizeCalloutKind,
   parseInkadeArtifactPayload,
   parseInkadePendingPayload,
   parseInkadeTaskPayload,
   stripMarkdownSpeakerNotes,
-  type ReaderFontFamilyPref,
-  type ReaderFontSizePref,
-  type ReaderMeasurePref,
-  type ReaderPaperModePref,
+} from "@inkade/core/editor-lite";
+import type {
+  ReaderFontFamilyPref,
+  ReaderFontSizePref,
+  ReaderMeasurePref,
+  ReaderPaperModePref,
 } from "@inkade/core";
 import { getInkadeLocale, t as translate } from "@inkade/i18n";
 import { saveBlob } from "@inkade/ui";

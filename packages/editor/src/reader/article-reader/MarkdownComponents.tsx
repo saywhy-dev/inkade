@@ -1,23 +1,24 @@
 "use client";
 
+import { asDocumentId, safeDecodeUriComponent } from "@inkade/core/pure";
 import {
-  asDocumentId,
   INKADE_ARTIFACT_FENCE_LANG,
   INKADE_PENDING_FENCE_LANG,
   INKADE_TASK_FENCE_LANG,
   parseInkadeArtifactPayload,
   parseInkadePendingPayload,
   parseInkadeTaskPayload,
-  safeDecodeUriComponent,
-  type AdeThreadBinding,
-  type ArtifactSandboxTicket,
-  type DocumentArtifactId,
-  type DocumentId,
-  type ReaderPaperModePref,
-  type Space,
-  type SubmitArtifactCommentInput,
-  type ViewQueryRequestInput,
-  type ViewQueryResponse,
+} from "@inkade/core/editor-lite";
+import type {
+  AdeThreadBinding,
+  ArtifactSandboxTicket,
+  DocumentArtifactId,
+  DocumentId,
+  ReaderPaperModePref,
+  Space,
+  SubmitArtifactCommentInput,
+  ViewQueryRequestInput,
+  ViewQueryResponse,
 } from "@inkade/core";
 import {
   Checkbox,

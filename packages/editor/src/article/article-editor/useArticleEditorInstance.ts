@@ -1,9 +1,5 @@
-import {
-  sanitizeSerializedMarkdown,
-  type AdeThreadBinding,
-  type EntityCommentId,
-  type EntityCommentRecord,
-} from "@inkade/core";
+import { sanitizeSerializedMarkdown } from "@inkade/core/pure";
+import type { AdeThreadBinding, EntityCommentId, EntityCommentRecord } from "@inkade/core";
 import { type Editor, useEditor } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useEffect, useImperativeHandle, useRef } from "react";

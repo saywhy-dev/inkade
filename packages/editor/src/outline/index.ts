@@ -8,9 +8,11 @@ export {
   isImeComposing,
   parseIndentedMarkdownToOutlineEntries,
   toggleTodoCheckedState,
-  type KeyboardEventLike,
-  type OutlineBreadcrumbItem,
-  type ParsedMarkdownOutlineEntry,
+} from "@inkade/core/pure";
+export type {
+  KeyboardEventLike,
+  OutlineBreadcrumbItem,
+  ParsedMarkdownOutlineEntry,
 } from "@inkade/core";
 export {
   ProseMirrorOutlineEditor,

@@ -9,7 +9,7 @@ import {
   hasHeaderRow,
   replaceTableRows,
 } from "./table-node-geometry.ts";
-import { SORT_DIRECTIONS } from "@inkade/core";
+import { SORT_DIRECTIONS } from "@inkade/core/pure";
 
 const DEFAULT_ROW_HIGHLIGHT_TOKEN = "color-mix(in srgb, var(--primary) 12%, transparent)";
 

@@ -3,9 +3,8 @@ import {
   INKADE_TASK_FENCE_LANG,
   normalizeTaskEmbedDisplay,
   parseInkadeTaskPayload,
-  type AdeThreadBinding,
-  type TaskEmbedDisplayMode,
-} from "@inkade/core";
+} from "@inkade/core/editor-lite";
+import type { AdeThreadBinding, TaskEmbedDisplayMode } from "@inkade/core";
 import { mergeAttributes, Node } from "@tiptap/react";
 import { createAtomNodeViewRenderer } from "../core/extensions/atom-node-view-helpers.ts";
 import {

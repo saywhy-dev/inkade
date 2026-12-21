@@ -1,4 +1,5 @@
-export { detectEditorTrigger, triggersEqual, type TriggerKind, type TriggerMatch } from "@inkade/core";
+export { detectEditorTrigger, triggersEqual } from "@inkade/core/pure";
+export type { TriggerKind, TriggerMatch } from "@inkade/core";
 export {
   buildMentionDateTriggerItems,
   computeMentionDateCandidates,

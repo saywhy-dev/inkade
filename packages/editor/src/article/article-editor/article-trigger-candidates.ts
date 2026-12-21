@@ -9,7 +9,7 @@ import type {
 } from "../../core/triggers/types.ts";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import { scoreSlashCommand } from "../markdown-utils.ts";
-import { TRIGGER_KINDS } from "@inkade/core";
+import { TRIGGER_KINDS } from "@inkade/core/pure";
 
 function computeMentionTriggerItems({
   rawQuery,

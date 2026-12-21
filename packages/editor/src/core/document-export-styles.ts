@@ -1,9 +1,5 @@
-import {
-  escapeHtml,
-  type ReaderFontFamilyPref,
-  type ReaderFontSizePref,
-  type ReaderPaperModePref,
-} from "@inkade/core";
+import { escapeHtml } from "@inkade/core/pure";
+import type { ReaderFontFamilyPref, ReaderFontSizePref, ReaderPaperModePref } from "@inkade/core";
 
 function resolveFontStack(font: ReaderFontFamilyPref): string {
   if (font === "serif") {

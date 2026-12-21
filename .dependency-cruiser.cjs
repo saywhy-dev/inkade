@@ -373,6 +373,36 @@ module.exports = {
       },
     },
     {
+      name: "editor-host-and-editor-no-core-root-value-import",
+      severity: "error",
+      comment:
+        "@inkade/editor-host and @inkade/editor production sources must not value-import @inkade/core's root barrel (prevents leaking Zod, chrono-node, rrule-temporal, temporal-polyfill, gpt-tokenizer, and node-diff3 into the mobile editor bundle). Use @inkade/core/pure or @inkade/core/editor-lite (type-only root imports remain allowed).",
+      from: {
+        path: "^packages/(?:editor-host|editor)/src/",
+        pathNot: "(?:\\.(test|spec)\\.(ts|tsx)$|/test-utils/)",
+      },
+      to: {
+        path: "^packages/core/src/index\\.ts$",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "editor-host-and-editor-no-zod",
+      severity: "error",
+      comment:
+        "@inkade/editor-host and @inkade/editor production sources must not import zod even as a type-only import.",
+      from: {
+        path: "^packages/(?:editor-host|editor)/src/",
+        pathNot: "(?:\\.(test|spec)\\.(ts|tsx)$|/test-utils/)",
+      },
+      to: {
+        path: [
+          "^zod(?:/|$)",
+          "node_modules/zod(?:/|$)",
+        ],
+      },
+    },
+    {
       name: "web-features-no-kanban-or-tsx-util-cross-import",
       severity: "error",
       comment:

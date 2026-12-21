@@ -81,7 +81,12 @@ function buildTaskEmbedHelpersSource(): string {
   return `
 import React from "react";
 import { mergeAttributes, Node, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
-import { formatInkadeTaskFence, INKADE_TASK_FENCE_LANG, parseInkadeTaskPayload } from "@inkade/core";
+import {
+  formatInkadeTaskFence,
+  INKADE_TASK_FENCE_LANG,
+  normalizeTaskEmbedDisplay,
+  parseInkadeTaskPayload,
+} from "@inkade/core/editor-lite";
 
 function readStrAttr(attrs, key) {
   const val = attrs?.[key];
@@ -96,13 +101,6 @@ function readOptStrAttr(attrs, key) {
 function readTokStr(token, key) {
   const val = token?.[key];
   return typeof val === "string" ? val : "";
-}
-
-function normalizeDisplayAttr(raw) {
-  if (typeof raw !== "string") return undefined;
-  const val = raw.trim().toLowerCase();
-  if (val === "card" || val === "compact" || val === "inline") return val;
-  return undefined;
 }
 
 function chooseTaskFallbackFence(rawBody) {
@@ -159,7 +157,7 @@ function MobileTaskNodeView(props) {
   const attrs = props?.node?.attrs ?? {};
   const taskId = readStrAttr(attrs, "taskId");
   const fallbackTitle = readStrAttr(attrs, "title");
-  const display = normalizeDisplayAttr(attrs.display) ?? "card";
+  const display = normalizeTaskEmbedDisplay(attrs.display) ?? "card";
   const opts = props?.extension?.options ?? {};
   const resolvedTask = taskId && typeof opts.resolveTask === "function"
     ? opts.resolveTask(taskId) ?? null
@@ -218,7 +216,7 @@ export const InkadeTaskExtension = Node.create({
           return {
             taskId: el.getAttribute("data-task-id") ?? el.getAttribute("data-id") ?? "",
             title: el.getAttribute("data-title") ?? "",
-            display: normalizeDisplayAttr(el.getAttribute("data-display")),
+            display: normalizeTaskEmbedDisplay(el.getAttribute("data-display")),
             rawBody: el.getAttribute("data-raw-body") ?? "",
           };
         },
@@ -228,7 +226,7 @@ export const InkadeTaskExtension = Node.create({
   renderHTML({ HTMLAttributes }) {
     const taskId = readStrAttr(HTMLAttributes, "taskId");
     const title = readStrAttr(HTMLAttributes, "title");
-    const display = normalizeDisplayAttr(HTMLAttributes.display);
+    const display = normalizeTaskEmbedDisplay(HTMLAttributes.display);
     const rawBody = readOptStrAttr(HTMLAttributes, "rawBody");
     return [
       "div",
@@ -276,14 +274,14 @@ function buildTaskEmbedExtensionMarkdownSource(): string {
     return helpers.createNode("inkadeTask", {
       taskId: readTokStr(token, "taskId"),
       title: readTokStr(token, "title"),
-      display: normalizeDisplayAttr(readTokStr(token, "display")),
+      display: normalizeTaskEmbedDisplay(readTokStr(token, "display")),
       rawBody: readTokStr(token, "rawBody"),
     });
   },
   renderMarkdown(node) {
     const taskId = readStrAttr(node.attrs, "taskId").trim();
     const title = readStrAttr(node.attrs, "title").trim();
-    const display = normalizeDisplayAttr(node.attrs?.display);
+    const display = normalizeTaskEmbedDisplay(node.attrs?.display);
     const rawBody = readStrAttr(node.attrs, "rawBody");
     if (taskId) {
       return formatInkadeTaskFence({

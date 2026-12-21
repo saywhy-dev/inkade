@@ -26,7 +26,7 @@ import {
   postMobileCanvasRequestEditMode,
   type MobileCanvasDocumentState,
 } from "./bridge-contract.ts";
-import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
+import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 const SELECTION_STATE_DEBOUNCE_MS = 60;
 

@@ -1,4 +1,4 @@
-import { sanitizeSerializedMarkdown } from "@inkade/core";
+import { sanitizeSerializedMarkdown } from "@inkade/core/pure";
 import { EditorState } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

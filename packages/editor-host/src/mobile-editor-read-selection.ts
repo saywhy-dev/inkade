@@ -1,4 +1,6 @@
-import type { MobileCanvasToHostMessage } from "@inkade/core";
+import type { MobileReadSelectionChangeMessage } from "@inkade/core/pure";
+
+export type { MobileReadSelectionChangeMessage };
 
 export const READ_SELECTION_DEBOUNCE_MS = 80;
 const READ_SELECTION_CONTEXT_MAX_CHARS = 48;
@@ -21,11 +23,6 @@ export interface MobileReadSelectionSnapshot {
   readonly suffixContext?: string;
   readonly rect?: MobileReadSelectionRect;
 }
-
-export type MobileReadSelectionChangeMessage = Extract<
-  MobileCanvasToHostMessage,
-  { readonly kind: "read_selection_change" }
->;
 
 export interface ReadSelectionObserverScheduler {
   schedule(callback: () => void, delayMs: number): unknown;

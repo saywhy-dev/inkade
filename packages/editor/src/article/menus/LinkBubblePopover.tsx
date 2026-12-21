@@ -1,6 +1,6 @@
 "use client";
 
-import { asDocumentId, resolveDocumentDisplayTitle } from "@inkade/core";
+import { asDocumentId, resolveDocumentDisplayTitle } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, EditorPopoverSurface, Input, isImeReactKeyEvent } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";

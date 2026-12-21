@@ -1,8 +1,5 @@
-import {
-  findRaggedTableLineIndexes,
-  maskMarkdownNonCodeLines,
-  rehypeSafeUrlAttributes,
-} from "@inkade/core";
+import { findRaggedTableLineIndexes, maskMarkdownNonCodeLines } from "@inkade/core/pure";
+import { rehypeSafeUrlAttributes } from "@inkade/core/editor-lite";
 import rehypeKatex from "rehype-katex";
 import rehypeSlug from "rehype-slug";
 import rehypeStringify from "rehype-stringify";

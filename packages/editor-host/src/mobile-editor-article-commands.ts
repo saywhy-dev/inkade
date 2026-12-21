@@ -1,8 +1,8 @@
-import {
-  slugifyTitle,
-  type MobileCanvasSelectionState,
-  type MobileCanvasTrigger,
-  type MobileEditorCommand,
+import { slugifyTitle } from "@inkade/core/pure";
+import type {
+  MobileCanvasSelectionState,
+  MobileCanvasTrigger,
+  MobileEditorCommand,
 } from "@inkade/core";
 import {
   createEmptyArticleSelectionState,

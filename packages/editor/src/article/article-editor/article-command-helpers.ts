@@ -2,7 +2,7 @@ import {
   isSafeExternalUrl,
   normalizeHighlightColor,
   todayLocalDateString,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { Editor } from "@tiptap/react";
 import type { ArticleSelectionRange } from "../types.ts";
 

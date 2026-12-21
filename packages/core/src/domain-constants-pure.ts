@@ -1,4 +1,4 @@
-import { defineLiteralSet } from "./domain-literals.ts";
+import { defineLiteralSet, defineLiteralSubset } from "./domain-literals.ts";
 import {
   PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
   PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
@@ -27,6 +27,95 @@ export type DocumentKind = (typeof DOCUMENT_KINDS.values)[number];
 
 export const ACTOR_TYPES = /*#__PURE__*/ defineLiteralSet(["human", "agent", "system"]);
 export type ActorType = (typeof ACTOR_TYPES.values)[number];
+
+export const HUMAN_AGENT_ACTOR_TYPES = /*#__PURE__*/ defineLiteralSubset(ACTOR_TYPES, [
+  "human",
+  "agent",
+]);
+
+export const ADE_THREAD_STATUSES = /*#__PURE__*/ defineLiteralSet([
+  "queued",
+  "running",
+  "waiting_input",
+  "completed",
+  "failed",
+  "archived",
+  "canceled",
+  "expired",
+]);
+export type AdeThreadStatus = (typeof ADE_THREAD_STATUSES.values)[number];
+
+export const AGENT_STEP_STATUSES = /*#__PURE__*/ defineLiteralSet([
+  "pending",
+  "running",
+  "completed",
+  "failed",
+]);
+export type AgentStepStatus = (typeof AGENT_STEP_STATUSES.values)[number];
+
+export const PATCH_MODES = /*#__PURE__*/ defineLiteralSet(["replace", "append", "prepend"]);
+export type SectionPatchMode = (typeof PATCH_MODES.values)[number];
+
+export const HIGHLIGHT_COLORS = /*#__PURE__*/ defineLiteralSet(["amber", "emerald", "blue", "rose"]);
+export type HighlightColor = (typeof HIGHLIGHT_COLORS.values)[number];
+
+export const COMMENT_COLORS = /*#__PURE__*/ defineLiteralSet([
+  "amber",
+  "rose",
+  "emerald",
+  "sky",
+  "violet",
+  "slate",
+]);
+export type CommentColor = (typeof COMMENT_COLORS.values)[number];
+
+export const COMMENT_AUTHOR_TYPES = /*#__PURE__*/ defineLiteralSet([
+  "human",
+  "agent",
+  "collaborator",
+]);
+export type CommentAuthorType = (typeof COMMENT_AUTHOR_TYPES.values)[number];
+
+export const PROPERTY_FIELD_TYPES = /*#__PURE__*/ defineLiteralSet([
+  "text",
+  "number",
+  "select",
+  "multi_select",
+  "date",
+  "checkbox",
+  "url",
+  "relation_doc",
+]);
+export type PropertyFieldType = (typeof PROPERTY_FIELD_TYPES.values)[number];
+
+export const PROPERTY_NUMBER_FORMATS = /*#__PURE__*/ defineLiteralSet([
+  "plain",
+  "percent",
+  "currency",
+  "unit",
+]);
+export type PropertyNumberFormat = (typeof PROPERTY_NUMBER_FORMATS.values)[number];
+
+export const TASK_PRIORITIES = /*#__PURE__*/ defineLiteralSet(["p1", "p2", "p3", "p4", "none"]);
+export type TaskPriority = (typeof TASK_PRIORITIES.values)[number];
+
+export const OBJECT_DEFAULT_LAYOUTS = /*#__PURE__*/ defineLiteralSet(["table", "cards", "board"]);
+export type ObjectDefaultLayout = (typeof OBJECT_DEFAULT_LAYOUTS.values)[number];
+
+export const SAVED_VIEW_TARGETS = /*#__PURE__*/ defineLiteralSet([
+  "documents",
+  "tasks",
+  "projects",
+]);
+export type SavedViewTarget = (typeof SAVED_VIEW_TARGETS.values)[number];
+
+export const BRIDGE_SESSION_STATUSES = /*#__PURE__*/ defineLiteralSet(["online", "offline"]);
+export type BridgeSessionStatus = (typeof BRIDGE_SESSION_STATUSES.values)[number];
+
+export const ARTIFACT_MIN_HEIGHT_PX = 160;
+export const ARTIFACT_MAX_HEIGHT_PX = 1200;
+export const ARTIFACT_DEFAULT_HEIGHT_PX = 420;
+export const INKADE_ARTIFACT_CHANNEL = "inkade.artifact.v1" as const;
 
 export const SEMANTIC_SEARCH_MODES = /*#__PURE__*/ defineLiteralSet([
   "hybrid",
