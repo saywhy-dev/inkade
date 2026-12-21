@@ -30,6 +30,13 @@ import {
   isMutatingSqliteStatement,
   resetMobileStorageFenceForTesting,
 } from "./mobile-storage-fence.ts";
+import {
+  applyMobileSqlitePragmas,
+  clearMobileSqliteCompactState,
+  runThrottledMobileSqliteCompact,
+  type MobileSqliteCompactOptions,
+  type MobileSqliteCompactResult,
+} from "./sync-sqlite-maintenance.ts";
 
 export { getMobileNativePathGeneration };
 
@@ -97,6 +104,7 @@ export const MOBILE_SYNC_SCHEMA_CONTRACT_KEY = "mobile_sync_schema_contract";
 const MOBILE_SYNC_CONTRACT_VALUE = `${LOCAL_SYNC_STORAGE_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`;
 
 const openedDbEntries = new Map<string, MobileSqliteDbEntry>();
+const txQueueByExecutor = new WeakMap<SqliteExecutor, <T>(task: () => Promise<T>) => Promise<T>>();
 const syncInterrupters = new Map<string, Set<MobileSyncInterrupter>>();
 let registryDbHandle: ExpoSqliteDatabaseLike | null = null;
 let registryExecutorPromise: Promise<SqliteExecutor> | null = null;
@@ -105,19 +113,13 @@ let nativePathOpTail: Promise<void> = Promise.resolve();
 
 function enqueueRegistryOp<T>(task: () => Promise<T>): Promise<T> {
   const next = registryOpTail.then(task, task);
-  registryOpTail = next.then(
-    () => undefined,
-    () => undefined,
-  );
+  registryOpTail = next.then(() => undefined, () => undefined);
   return next;
 }
 
 function enqueueNativePathOp<T>(task: () => Promise<T>): Promise<T> {
   const next = nativePathOpTail.then(task, task);
-  nativePathOpTail = next.then(
-    () => undefined,
-    () => undefined,
-  );
+  nativePathOpTail = next.then(() => undefined, () => undefined);
   return next;
 }
 
@@ -170,10 +172,7 @@ export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExec
   let txQueue: Promise<void> = Promise.resolve();
   const enqueueQueue = <T>(task: () => Promise<T>): Promise<T> => {
     const nextRun = txQueue.then(task, task);
-    txQueue = nextRun.then(
-      () => undefined,
-      () => undefined,
-    );
+    txQueue = nextRun.then(() => undefined, () => undefined);
     return nextRun;
   };
 
@@ -211,7 +210,7 @@ export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExec
       }
     });
 
-  return {
+  const executor: SqliteExecutor = {
     ...base,
     transaction: runTransaction,
     batch: (statements) => {
@@ -219,6 +218,8 @@ export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExec
       return runTransaction((tx) => executeSqliteBatchStatementsSequentially(tx, statements));
     },
   };
+  txQueueByExecutor.set(executor, enqueueQueue);
+  return executor;
 }
 
 function trackDbOperation<T>(
@@ -237,12 +238,7 @@ function trackDbOperation<T>(
     return Promise.reject(createClosedDbError(entry.dbName));
   }
   const opPromise = Promise.resolve().then(run);
-  entry.inFlightTail = entry.inFlightTail.then(() =>
-    opPromise.then(
-      () => undefined,
-      () => undefined,
-    ),
-  );
+  entry.inFlightTail = entry.inFlightTail.then(() => opPromise.then(() => undefined, () => undefined));
   return opPromise;
 }
 
@@ -266,7 +262,7 @@ function runExecutorBatch(
 function wrapManagedSqliteExecutor(entry: MobileSqliteDbEntry, rawExecutor: SqliteExecutor): SqliteExecutor {
   const hasTransaction = typeof rawExecutor.transaction === "function";
   const hasBatch = typeof rawExecutor.batch === "function";
-  return {
+  const wrapped: SqliteExecutor = {
     exec: (sql) => trackDbOperation(entry, () => rawExecutor.exec(sql), isMutatingSqliteStatement(sql)),
     run: (sql, params) =>
       trackDbOperation(entry, () => rawExecutor.run(sql, params), isMutatingSqliteStatement(sql)),
@@ -287,6 +283,9 @@ function wrapManagedSqliteExecutor(entry: MobileSqliteDbEntry, rawExecutor: Sqli
         }
       : {}),
   };
+  const queue = txQueueByExecutor.get(rawExecutor);
+  if (queue) txQueueByExecutor.set(wrapped, queue);
+  return wrapped;
 }
 
 function isExpoSqliteModule(value: unknown): value is ExpoSqliteModuleLike {
@@ -552,11 +551,7 @@ async function openDefaultMobileSqliteExecutor(
     if (entry.teardownStarted || entry.closed) {
       throw createClosedDbError(dbName);
     }
-    try {
-      await managedExecutor.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
-    } catch (error) {
-      console.warn(`[mobile-sync-sqlite] WAL tuning skipped for ${dbName}`, error);
-    }
+    await applyMobileSqlitePragmas(managedExecutor, dbName);
     await ensureV2ReplicaSchemaCompatibility(managedExecutor);
     await recordKnownMobileSyncDb(dbName);
     return managedExecutor;
@@ -617,7 +612,25 @@ export function resetMobileSqliteHandleRegistryForTesting(): void {
   registryDbHandle = null;
   registryOpTail = Promise.resolve();
   nativePathOpTail = Promise.resolve();
+  clearMobileSqliteCompactState();
   resetMobileStorageFenceForTesting();
+}
+
+export async function compactMobileSyncDatabase(
+  namespaceOrDbName = "default",
+  options?: MobileSqliteCompactOptions & { readonly throttled?: boolean | undefined },
+): Promise<MobileSqliteCompactResult | null> {
+  const dbName = resolveMobileSyncDbName(namespaceOrDbName);
+  const entry = openedDbEntries.get(dbName);
+  if (!entry || entry.closed || entry.teardownStarted || !entry.executorPromise) return null;
+  const executor = await entry.executorPromise;
+  await entry.inFlightTail;
+  const run = () =>
+    entry.closed || entry.teardownStarted
+      ? Promise.resolve(null)
+      : runThrottledMobileSqliteCompact(dbName, executor, options);
+  const enqueue = txQueueByExecutor.get(executor);
+  return enqueue ? enqueue(run) : run();
 }
 
 export function registerMobileSyncInterrupter(
@@ -739,6 +752,7 @@ async function closeManagedDbHandle(entry: MobileSqliteDbEntry | undefined, dbNa
   if (openedDbEntries.get(dbName) === entry) {
     openedDbEntries.delete(dbName);
   }
+  clearMobileSqliteCompactState(dbName);
 }
 
 async function deleteAndVerifyDbFiles(

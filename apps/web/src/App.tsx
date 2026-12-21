@@ -1,6 +1,10 @@
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { isInkadeApiError } from "@inkade/sdk";
-import { InkadeSdkProvider } from "@inkade/sdk/react";
+import {
+  DEFAULT_QUERY_GC_TIME_MS,
+  InkadeSdkProvider,
+  installBoundedDocumentDetailCache,
+} from "@inkade/sdk/react";
 import { createInkadeSkin, InkadeSkinBoundary, ToastProvider } from "@inkade/ui";
 import { IconPackProvider } from "@inkade/ui/icons/packs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -31,6 +35,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 15_000,
+      gcTime: DEFAULT_QUERY_GC_TIME_MS,
       refetchOnWindowFocus: false,
       networkMode: "always",
       retry: (failureCount, error) => {
@@ -45,6 +50,8 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+installBoundedDocumentDetailCache(queryClient);
 
 export function App(): React.ReactElement {
   const { effectiveUiSkinId } = useUiSkinId();

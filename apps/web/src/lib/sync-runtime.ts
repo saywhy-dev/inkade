@@ -219,7 +219,10 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
     emitSnapshot: snapshots.emitSnapshot,
     ...(tabRpcForwarder !== undefined ? { tabRpcForwarder } : {}),
     onLeaderChange: (isLeader) => {
-      if (isLeader) tabRpcClient?.notifySelfPromoted();
+      if (isLeader) {
+        tabRpcClient?.notifySelfPromoted();
+        tabRpcHost?.notifyLeaderPromoted();
+      }
     },
     onLocalProjection: (event) => coordinator.handleLocalProjection(event),
   });

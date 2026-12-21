@@ -488,11 +488,14 @@ describe("Mobile SSE progressive transport, lifecycle, and SQLite startup lock s
     ]);
 
     expect(results).toHaveLength(4);
-    const pragmaIdx = sqlLog.findIndex((s) => s.includes("journal_mode") || s.includes("busy_timeout"));
-    expect(pragmaIdx).toBeGreaterThanOrEqual(0);
-    const pragmaSql = sqlLog[pragmaIdx] ?? "";
-    expect(pragmaSql.indexOf("busy_timeout")).toBeGreaterThanOrEqual(0);
-    expect(pragmaSql.indexOf("busy_timeout")).toBeLessThan(pragmaSql.indexOf("journal_mode"));
+    const allSql = sqlLog.join("\n");
+    const busyTimeoutIdx = allSql.indexOf("busy_timeout");
+    const journalModeIdx = allSql.indexOf("journal_mode");
+    expect(busyTimeoutIdx).toBeGreaterThanOrEqual(0);
+    expect(journalModeIdx).toBeGreaterThan(busyTimeoutIdx);
+    expect(allSql).toContain("PRAGMA auto_vacuum = INCREMENTAL");
+    expect(allSql).toContain("PRAGMA cache_size = -8000");
+    expect(allSql).toContain("PRAGMA wal_autocheckpoint = 1000");
 
     const contractReads = sqlLog.filter((s) => s.includes("SELECT value_text FROM local_outbox_meta"));
     expect(contractReads).toHaveLength(1);

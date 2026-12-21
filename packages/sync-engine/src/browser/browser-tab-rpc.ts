@@ -1,9 +1,16 @@
 import type { EntityRef, ObjectQueryAST, ObjectQueryScopeFilter } from "@inkade/core";
+import { ignoreExpectedError } from "@inkade/core/worker-safe";
 import {
   isValidTabRpcResponseOrSignal,
   parseTabRpcRequest,
 } from "../core/local-codecs.ts";
-import { pruneRpcDedupSql, runWithRpcDedup, SqliteRpcError, type RpcDedupErrorCode } from "../sqlite/outbox-dedup.ts";
+import {
+  DEFAULT_RPC_DEDUP_RETENTION_MS,
+  pruneRpcDedupSql,
+  runWithRpcDedup,
+  SqliteRpcError,
+  type RpcDedupErrorCode,
+} from "../sqlite/outbox-dedup.ts";
 import { createSqliteAbortError } from "../sqlite/tx.ts";
 import type { SqliteReplicaStore } from "../sqlite/replica-store.ts";
 import { SyncEngineOperationError } from "../errors.ts";
@@ -18,6 +25,7 @@ import type {
 export const TAB_RPC_CHANNEL_PREFIX = "inkade_tab_rpc_" as const;
 export const DEFAULT_TAB_RPC_TIMEOUT_MS = 2_500;
 export const DEFAULT_TAB_RPC_MAX_RETRIES = 2;
+const DEFAULT_TAB_RPC_DEDUP_PRUNE_INTERVAL_MS = 60_000;
 
 export interface TabMutationRpcRequest<TPayload = unknown> {
   readonly kind: "rpc_mutation_request";
@@ -85,6 +93,7 @@ export interface BrowserTabRpcHostOptions {
   readonly sessionGeneration: number;
   readonly isLeader?: (() => boolean) | undefined;
   readonly dedupRetentionMs?: number | undefined;
+  readonly dedupPruneIntervalMs?: number | undefined;
   readonly now?: (() => number) | undefined;
   readonly broadcastChannelFactory?: ((name: string) => BroadcastChannelLike) | undefined;
   readonly lifecycleTarget?: LifecycleTargetLike | null | undefined;
@@ -232,6 +241,7 @@ export class BrowserTabRpcHost {
   private activeGeneration: number;
   private readonly isLeaderFn: () => boolean;
   private readonly dedupRetentionMs: number | undefined;
+  private readonly dedupPruneIntervalMs: number;
   private readonly now: () => number;
   private readonly channelFactory: (name: string) => BroadcastChannelLike;
   private readonly lifecycleTarget: LifecycleTargetLike | null;
@@ -246,6 +256,9 @@ export class BrowserTabRpcHost {
   private suspended = false;
   private listenersAttached = false;
   private lifecycleTail: Promise<void> = Promise.resolve();
+  private lastDedupPruneAtMs = Number.NEGATIVE_INFINITY;
+  private pruneInFlight = false;
+  private activePrunePromise: Promise<void> | null = null;
 
   constructor(options: BrowserTabRpcHostOptions) {
     this.namespace = options.namespace;
@@ -255,6 +268,8 @@ export class BrowserTabRpcHost {
     this.activeGeneration = options.sessionGeneration;
     this.isLeaderFn = options.isLeader ?? (() => true);
     this.dedupRetentionMs = options.dedupRetentionMs;
+    this.dedupPruneIntervalMs =
+      options.dedupPruneIntervalMs ?? DEFAULT_TAB_RPC_DEDUP_PRUNE_INTERVAL_MS;
     this.now = options.now ?? (() => Date.now());
     this.channelFactory = options.broadcastChannelFactory ?? resolveDefaultTabChannelFactory();
     this.lifecycleTarget =
@@ -292,6 +307,48 @@ export class BrowserTabRpcHost {
     return pruneRpcDedupSql(this.executor, cutoffMs);
   }
 
+  /**
+   * Notifies the host that this tab has acquired leadership (e.g. after `tabRpcHost.start()` ran
+   * before `WebLocksLeaderElector` resolved) so expired `local_rpc_dedup` rows are pruned promptly.
+   */
+  notifyLeaderPromoted(): void {
+    this.scheduleExpiredDedupPrune(true);
+  }
+
+  private scheduleExpiredDedupPrune(force: boolean): void {
+    if (!this.started || this.suspended || !this.isLeaderFn() || this.pruneInFlight) {
+      return;
+    }
+    const nowMs = this.now();
+    if (!force && nowMs - this.lastDedupPruneAtMs < this.dedupPruneIntervalMs) {
+      return;
+    }
+    const retentionMs = this.dedupRetentionMs ?? DEFAULT_RPC_DEDUP_RETENTION_MS;
+    const cutoffMs = nowMs - retentionMs;
+    if (!Number.isFinite(cutoffMs)) {
+      return;
+    }
+    this.pruneInFlight = true;
+    this.lastDedupPruneAtMs = nowMs;
+    const prunePromise = this.pruneExpiredDedup(cutoffMs)
+      .then(() => undefined)
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!this.started || this.suspended || /closed|aborted/i.test(msg)) {
+          ignoreExpectedError(err, "cleanup_best_effort");
+          return;
+        }
+        this.onError?.(err);
+      })
+      .finally(() => {
+        this.pruneInFlight = false;
+        if (this.activePrunePromise === prunePromise) {
+          this.activePrunePromise = null;
+        }
+      });
+    this.activePrunePromise = prunePromise;
+  }
+
   private readonly handlePageHide = (): void => {
     const task = this.lifecycleTail
       .then(() => this.suspendForBfcache())
@@ -323,11 +380,15 @@ export class BrowserTabRpcHost {
       this.lifecycleTarget.addEventListener("pageshow", this.handlePageShow);
       this.listenersAttached = true;
     }
+    this.scheduleExpiredDedupPrune(true);
   }
 
   async stop(): Promise<void> {
     this.started = false;
     await this.lifecycleTail;
+    if (this.activePrunePromise) {
+      await this.activePrunePromise;
+    }
     if (this.listenersAttached && this.lifecycleTarget) {
       this.lifecycleTarget.removeEventListener("pagehide", this.handlePageHide);
       this.lifecycleTarget.removeEventListener("pageshow", this.handlePageShow);
@@ -344,6 +405,9 @@ export class BrowserTabRpcHost {
       sessionGeneration: this.activeGeneration,
     } satisfies TabRpcLifecycleBroadcast);
     this.closeChannel();
+    if (this.activePrunePromise) {
+      await this.activePrunePromise;
+    }
     await this.onSuspendHandles?.();
   }
 
@@ -356,6 +420,7 @@ export class BrowserTabRpcHost {
       kind: "rpc_host_resumed",
       sessionGeneration: this.activeGeneration,
     } satisfies TabRpcLifecycleBroadcast);
+    this.scheduleExpiredDedupPrune(true);
   }
 
   private ensureChannel(): void {
@@ -443,6 +508,9 @@ export class BrowserTabRpcHost {
           replayed: outcome.replayed,
           result: outcome.result,
         });
+        if (!outcome.replayed) {
+          this.scheduleExpiredDedupPrune(false);
+        }
         return;
       }
 

@@ -27,6 +27,7 @@ import {
   useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
 import { readReplicaDocument, readReplicaDocuments } from "../replica/replica-readers.ts";
+import { DOCUMENT_DETAIL_GC_TIME_MS } from "../query-cache-bounds.ts";
 import {
   applyBaseOptions,
   nullableIdQuery,
@@ -175,6 +176,7 @@ export function useInkadeDocument(
         emptyErrorMessage: `Document ${documentId} is not available offline`,
       });
     },
+    gcTime: DOCUMENT_DETAIL_GC_TIME_MS,
     ...applyBaseOptions(
       options,
       Boolean(documentId),

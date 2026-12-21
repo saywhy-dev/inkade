@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
 import type {
@@ -12,7 +13,7 @@ import * as Network from "expo-network";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
-import type { MobileSharedSyncStores } from "../storage/sync-sqlite-store.ts";
+import { compactMobileSyncDatabase, type MobileSharedSyncStores } from "../storage/sync-sqlite-store.ts";
 import {
   getMobileDraftSafetyController,
   registerMobileDraftFlushErrorListener,
@@ -35,6 +36,7 @@ import {
   purgeMobileLocalSessionData,
   reconcileMobileSessionFenceOnStartup,
   registerMobileSyncSuccessHaptic,
+  resolveMobileSyncNamespace,
   resumeMobileSessionAfterRelogin,
   setMobileSyncOnline,
   signOutOutcomeMessage,
@@ -492,9 +494,18 @@ export function useOfflineSyncController(): void {
           });
         }
       } else if (nextState === "background" || nextState === "inactive") {
-        void getMobileDraftSafetyController().handlePlatformSuspend(
+        const suspendPromise = getMobileDraftSafetyController().handlePlatformSuspend(
           nextState === "background" ? "app_background" : "app_inactive",
         );
+        if (nextState === "background") {
+          void suspendPromise.finally(() => {
+            void compactMobileSyncDatabase(resolveMobileSyncNamespace(), { throttled: true }).catch(
+              (err) => {
+                ignoreExpectedError(err, "cleanup_best_effort");
+              },
+            );
+          });
+        }
       }
     });
     return () => sub.remove();

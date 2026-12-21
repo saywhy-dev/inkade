@@ -4,6 +4,8 @@ import { t as inkadeT } from "@inkade/i18n";
 import { InkadeApiError, InkadeClient, type FetchLike } from "@inkade/sdk";
 import {
   createActiveEditorRebaseRegistry,
+  DEFAULT_QUERY_GC_TIME_MS,
+  installBoundedDocumentDetailCache,
   type ActiveEditorRebaseRegistry,
 } from "@inkade/sdk/react";
 import { createSdkSyncTransport, type SyncTransport } from "@inkade/sync-engine";
@@ -44,7 +46,7 @@ export const mobileQueryClient = new QueryClient({
     queries: {
       networkMode: "offlineFirst",
       staleTime: 15_000,
-      gcTime: 1000 * 60 * 60 * 24,
+      gcTime: DEFAULT_QUERY_GC_TIME_MS,
       retry: 1,
     },
     mutations: {
@@ -52,6 +54,8 @@ export const mobileQueryClient = new QueryClient({
     },
   },
 });
+
+installBoundedDocumentDetailCache(mobileQueryClient);
 
 export const mobileEditorRebaseRegistry: ActiveEditorRebaseRegistry =
   createActiveEditorRebaseRegistry();

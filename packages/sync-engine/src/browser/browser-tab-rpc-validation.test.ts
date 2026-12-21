@@ -249,4 +249,191 @@ describe("BrowserTabRpcHost & outbox-dedup fail-closed validation", () => {
     }
     expect(executed).toBe(0);
   });
+
+  it("auto-prunes expired local_rpc_dedup rows on start and throttled mutation commits with zero dangling callbacks after stop/suspend", async () => {
+    const db = new Database(":memory:");
+    cleanups.push(() => db.close());
+    const exec = createBunExecutor(db);
+    await initializeSqliteSyncSchema(exec);
+
+    // Seed an expired row created well before the retention window.
+    let nowMs = 1_000_000;
+    const retentionMs = 60_000;
+    await exec.run(
+      `INSERT INTO local_rpc_dedup (request_id, session_generation, result_json, created_at)
+       VALUES (?, ?, ?, ?)`,
+      ["req_old_seed", 1, JSON.stringify({ ok: true }), nowMs - retentionMs - 5_000],
+    );
+
+    const bus = createInMemoryBus();
+    const errors: unknown[] = [];
+    const host = new BrowserTabRpcHost({
+      namespace: "ns_rpc_autoprune",
+      executor: exec,
+      replicaStore: {
+        queryEntityIdsByAst: () =>
+          Promise.resolve({ entityKeys: [], totalCount: 0, hasMore: false, nextCursor: null }),
+        getEntitiesByKeys: () => Promise.resolve([]),
+      },
+      sessionGeneration: 1,
+      dedupRetentionMs: retentionMs,
+      dedupPruneIntervalMs: 30_000,
+      now: () => nowMs,
+      broadcastChannelFactory: bus.factory,
+      lifecycleTarget: null,
+      handleMutation: () => ({ ok: true }),
+      onError: (err) => errors.push(err),
+    });
+
+    const probe = bus.factory(host.channelName);
+    host.start();
+    cleanups.push(async () => {
+      probe.close();
+      await host.stop();
+    });
+
+    // Wait for initial start() microtask/async prune to complete.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const afterStartOld = await exec.get<{ readonly request_id: string }>(
+      "SELECT request_id FROM local_rpc_dedup WHERE request_id = ?",
+      ["req_old_seed"],
+    );
+    const metaAfterStart = await exec.get<{ readonly value_text: string }>(
+      "SELECT value_text FROM local_outbox_meta WHERE key = 'rpc_dedup_pruned_before_ms'",
+    );
+    expect(afterStartOld).toBeNull();
+    expect(Number(metaAfterStart?.value_text)).toBe(nowMs - retentionMs);
+
+    // Seed another row that will expire once clock advances past dedupPruneIntervalMs.
+    await exec.run(
+      `INSERT INTO local_rpc_dedup (request_id, session_generation, result_json, created_at)
+       VALUES (?, ?, ?, ?)`,
+      ["req_mid_expired", 1, JSON.stringify({ ok: true }), nowMs - 40_000],
+    );
+
+    // Before throttle interval (only +10s), mutation commit must NOT prune yet.
+    nowMs += 10_000;
+    probe.postMessage({
+      kind: "rpc_mutation_request",
+      requestId: "req_mut_1",
+      sessionGeneration: 1,
+      op: "sync.enqueue_mutation",
+      sentAtMs: nowMs,
+      payload: {},
+      senderTabId: "tab_1",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(
+      await exec.get("SELECT request_id FROM local_rpc_dedup WHERE request_id = ?", [
+        "req_mid_expired",
+      ]),
+    ).not.toBeNull();
+
+    // After throttle interval (+35s total from start), mutation commit triggers auto-prune.
+    nowMs += 25_000;
+    probe.postMessage({
+      kind: "rpc_mutation_request",
+      requestId: "req_mut_2",
+      sessionGeneration: 1,
+      op: "sync.enqueue_mutation",
+      sentAtMs: nowMs,
+      payload: {},
+      senderTabId: "tab_1",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(
+      await exec.get("SELECT request_id FROM local_rpc_dedup WHERE request_id = ?", [
+        "req_mid_expired",
+      ]),
+    ).toBeNull();
+    const metaAfterThrottled = await exec.get<{ readonly value_text: string }>(
+      "SELECT value_text FROM local_outbox_meta WHERE key = 'rpc_dedup_pruned_before_ms'",
+    );
+    expect(Number(metaAfterThrottled?.value_text)).toBe(nowMs - retentionMs);
+
+    // stop() drains any in-flight prune and leaves zero errors / dangling callbacks.
+    await host.stop();
+    nowMs += 120_000;
+    probe.postMessage({
+      kind: "rpc_mutation_request",
+      requestId: "req_after_stop",
+      sessionGeneration: 1,
+      op: "sync.enqueue_mutation",
+      sentAtMs: nowMs,
+      payload: {},
+      senderTabId: "tab_1",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(
+      await exec.get("SELECT request_id FROM local_rpc_dedup WHERE request_id = ?", [
+        "req_after_stop",
+      ]),
+    ).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  it("defers startup prune while follower and runs immediately when notifyLeaderPromoted() fires", async () => {
+    const db = new Database(":memory:");
+    cleanups.push(() => db.close());
+    const exec = createBunExecutor(db);
+    await initializeSqliteSyncSchema(exec);
+
+    const nowMs = 2_000_000;
+    const retentionMs = 60_000;
+    await exec.run(
+      `INSERT INTO local_rpc_dedup (request_id, session_generation, result_json, created_at)
+       VALUES (?, ?, ?, ?)`,
+      ["req_promoted_old", 1, JSON.stringify({ ok: true }), nowMs - retentionMs - 1_000],
+    );
+
+    let isLeader = false;
+    const bus = createInMemoryBus();
+    const host = new BrowserTabRpcHost({
+      namespace: "ns_rpc_promote_prune",
+      executor: exec,
+      replicaStore: {
+        queryEntityIdsByAst: () =>
+          Promise.resolve({ entityKeys: [], totalCount: 0, hasMore: false, nextCursor: null }),
+        getEntitiesByKeys: () => Promise.resolve([]),
+      },
+      sessionGeneration: 1,
+      isLeader: () => isLeader,
+      dedupRetentionMs: retentionMs,
+      now: () => nowMs,
+      broadcastChannelFactory: bus.factory,
+      lifecycleTarget: null,
+      handleMutation: () => ({ ok: true }),
+    });
+    host.start();
+    cleanups.push(() => host.stop());
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    // While not yet leader, start() must have skipped pruning.
+    expect(
+      await exec.get("SELECT request_id FROM local_rpc_dedup WHERE request_id = ?", [
+        "req_promoted_old",
+      ]),
+    ).not.toBeNull();
+    expect(
+      await exec.get(
+        "SELECT value_text FROM local_outbox_meta WHERE key = 'rpc_dedup_pruned_before_ms'",
+      ),
+    ).toBeNull();
+
+    // Leadership acquired later: notifyLeaderPromoted() must prune immediately.
+    isLeader = true;
+    host.notifyLeaderPromoted();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(
+      await exec.get("SELECT request_id FROM local_rpc_dedup WHERE request_id = ?", [
+        "req_promoted_old",
+      ]),
+    ).toBeNull();
+    const meta = await exec.get<{ readonly value_text: string }>(
+      "SELECT value_text FROM local_outbox_meta WHERE key = 'rpc_dedup_pruned_before_ms'",
+    );
+    expect(Number(meta?.value_text)).toBe(nowMs - retentionMs);
+  });
 });

@@ -1260,4 +1260,120 @@ describe("Web V3.4b SQLite Worker + OPFS/CacheStorage physical wipe & failure pr
     expect(order.indexOf("engine.stop")).toBeLessThan(order.indexOf("tabRpcClient.close"));
     expect(state.disposed).toBe(true);
   });
+
+  it("prunes expired local_rpc_dedup rows once WebLocks promotes the tab after tabRpcHost.start()", async () => {
+    const harness: WebDomHarness = installWebDomHarness({ url: "http://localhost:3456/", locale: "en-US" });
+    cleanups.push(() => harness.cleanup());
+
+    const dbHarness = createInMemorySqliteDatabaseHarness();
+    cleanups.push(() => dbHarness.close());
+    const workerDeps = createInMemoryWorkerBackendDependencies(dbHarness, { idbFactory: null });
+    const workerDetachers: Array<() => void> = [];
+    cleanups.push(() => {
+      for (const d of workerDetachers.splice(0)) d();
+    });
+
+    const makePort = () => {
+      const pair = createInMemoryWorkerPortPair();
+      const detach = attachWaSqliteWorkerHost(pair.workerPort, workerDeps);
+      workerDetachers.push(() => {
+        detach();
+        pair.clientPort.close?.();
+        pair.workerPort.close?.();
+      });
+      return pair.clientPort;
+    };
+
+    const channels = new Map<string, Set<{ onmessage: ((event: MessageEvent<unknown>) => void) | null }>>();
+    const channelFactory = (name: string): BroadcastChannelLike => {
+      let listeners = channels.get(name);
+      if (!listeners) {
+        listeners = new Set();
+        channels.set(name, listeners);
+      }
+      const ch: BroadcastChannelLike = {
+        onmessage: null,
+        postMessage: (data: unknown) => {
+          for (const target of [...(channels.get(name) ?? [])]) {
+            if (target !== ch) {
+              queueMicrotask(() => {
+                target.onmessage?.({ data } as MessageEvent<unknown>);
+              });
+            }
+          }
+        },
+        close: () => {
+          channels.get(name)?.delete(ch);
+        },
+      };
+      listeners.add(ch);
+      return ch;
+    };
+
+    const webLocks: WebLockManagerLike = {
+      request<T>(
+        name: string,
+        optionsOrCallback:
+          | { readonly signal?: AbortSignal; readonly ifAvailable?: boolean }
+          | ((lock: unknown) => Promise<T>),
+        maybeCallback?: (lock: unknown) => Promise<T>,
+      ): Promise<T> {
+        const callback =
+          typeof optionsOrCallback === "function" ? optionsOrCallback : maybeCallback;
+        if (!callback) throw new Error("Missing WebLocks callback");
+        return callback({ name });
+      },
+    };
+
+    const makeRuntime = () =>
+      createWebSyncRuntime({
+        client: createTestInkadeClient(),
+        embed: false,
+        workspaceId: asWorkspaceId("ws_rpc_promote"),
+        principalId: "usr_rpc_promote",
+        serverInstanceId: "srv_rpc_promote",
+        serverOrigin: "http://localhost:3456",
+        initialOnline: false,
+        webLocks,
+        tabRpcChannelFactory: channelFactory,
+        workerPortFactory: makePort,
+      });
+
+    // First session initializes SQLite schema and seeds an expired local_rpc_dedup row.
+    const seedRuntime = makeRuntime();
+    await seedRuntime.start();
+    const expiredCreatedAt = Date.now() - 10 * 60_000;
+    const seedDb = dbHarness.db;
+    seedDb.run(
+      `INSERT INTO local_rpc_dedup (request_id, session_generation, result_json, created_at)
+       VALUES (?, ?, ?, ?)`,
+      ["req_runtime_expired", 1, JSON.stringify({ ok: true }), expiredCreatedAt],
+    );
+    seedDb.run("DELETE FROM local_outbox_meta WHERE key = 'rpc_dedup_pruned_before_ms'");
+    await seedRuntime.dispose();
+
+    // Fresh tab startup runs tabRpcHost.start() BEFORE engine.start() acquires leadership;
+    // onLeaderChange(true) must notify tabRpcHost so the expired row is pruned.
+    const nextRuntime = makeRuntime();
+    cleanups.push(() => nextRuntime.dispose());
+    await nextRuntime.start();
+    expect(nextRuntime.engine.getState().isLeader).toBe(true);
+
+    const deadline = Date.now() + 1_000;
+    let remaining: unknown = { request_id: "req_runtime_expired" };
+    while (Date.now() < deadline) {
+      remaining = seedDb
+        .query("SELECT request_id FROM local_rpc_dedup WHERE request_id = ?")
+        .get("req_runtime_expired");
+      if (remaining === null) break;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    expect(remaining).toBeNull();
+    const prunedMeta = seedDb
+      .query<{ readonly value_text: string }, []>(
+        "SELECT value_text FROM local_outbox_meta WHERE key = 'rpc_dedup_pruned_before_ms'",
+      )
+      .get();
+    expect(Number(prunedMeta?.value_text)).toBeGreaterThan(expiredCreatedAt);
+  });
 });
