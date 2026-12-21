@@ -127,6 +127,24 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo V2 i
       expect(stats.indexedEntities).toBe(1);
       expect(stats.dimensions).toBe(4);
       expect(stats.lastIndexedAt).not.toBeNull();
+
+      // Deleted/missing or cross-workspace chunk IDs must be skipped atomically without throwing FK errors.
+      await bundle.ragIndex.upsertChunkEmbeddings(WS_ID, [
+        { chunkId: asEntityChunkId("chk_deleted_concurrently"), modelKey: "text-embed-v1", dimensions: 4, vector: vec0 },
+        { chunkId: initial[1]!.id, modelKey: "text-embed-v1", dimensions: 4, vector: vec1 },
+      ]);
+      await bundle.ragIndex.upsertChunkEmbeddings(asWorkspaceId("ws_wrong_owner"), [
+        { chunkId: initial[0]!.id, modelKey: "text-embed-v1", dimensions: 4, vector: vec1 },
+      ]);
+      const postSkipEmbeddings = await bundle.ragIndex.listChunkEmbeddings(WS_ID, "text-embed-v1", {
+        entityType: "document",
+        entityIds: ["doc_live"],
+      });
+      expect(postSkipEmbeddings).toHaveLength(1);
+      expect(postSkipEmbeddings[0]!.chunkId).toBe(initial[0]!.id);
+      for (let i = 0; i < vec0.length; i += 1) {
+        expect(postSkipEmbeddings[0]!.vector[i]).toBeCloseTo(vec0[i]!, 5);
+      }
     } finally {
       bundle.sqlite.close();
     }

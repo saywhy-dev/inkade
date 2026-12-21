@@ -154,6 +154,7 @@ export interface SyncTabRpcForwarder {
     readonly nowIso: string;
     readonly nowMs: number;
     readonly requestId?: string | undefined;
+    readonly followUpMutationId?: string | null | undefined;
   }): Promise<EnqueueWithProjectionResult>;
   enqueueMutationGroupWithProjection(input: {
     readonly clientId: string;

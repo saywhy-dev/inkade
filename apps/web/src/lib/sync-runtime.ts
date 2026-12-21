@@ -121,7 +121,10 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
             if (options.onTabRpcMutation) {
               return options.onTabRpcMutation(tx, request);
             }
-            return executeDefaultWebTabRpcMutationInTx(tx, request);
+            return executeDefaultWebTabRpcMutationInTx(tx, request, {
+              getSettledMutationVersionForEntity: (entityType, entityId, mutationId) =>
+                engineRef?.getSettledMutationVersionForEntity(entityType, entityId, mutationId),
+            });
           },
           onMutationCommitted: ({ request, result, replayed }) => {
             if (replayed) return;
@@ -154,6 +157,8 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
           getActiveSessionGeneration: () => ensureWebSessionController().getGeneration(),
           assertWriteAllowed,
           isSelfLeader: () => engineRef?.getState().isLeader ?? false,
+          getSettledMutationVersionForEntity: (entityType, entityId, mutationId) =>
+            engineRef?.getSettledMutationVersionForEntity(entityType, entityId, mutationId),
           onCommitted: () => {
             void coordinator.refreshFromStores().catch((error: unknown) => {
               console.warn("[sync-runtime] objectReplica rpc fallback refresh failed", error);

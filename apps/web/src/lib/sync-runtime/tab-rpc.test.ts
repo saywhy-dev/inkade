@@ -846,4 +846,163 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
       expect(replayedExplicit[key]).toBeNull();
     }
   });
+
+  it("validates and rebases followUpMutationId on leader RPC and self-promotion fallback", async () => {
+    const db = new Database(":memory:");
+    cleanups.push(() => db.close());
+    const exec = {
+      exec: (sql: string) => void db.exec(sql),
+      run: (sql: string, params?: readonly unknown[]) => {
+        const res = db.query(sql).run(...((params ?? []) as never[]));
+        return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
+      },
+      get: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
+        (db.query<T, never[]>(sql).get(...((params ?? []) as never[])) ?? null) as T | null,
+      all: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
+        db.query<T, never[]>(sql).all(...((params ?? []) as never[])),
+    };
+    const outbox = new SqliteOutboxStore(exec);
+    await outbox.listMutations();
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const docId = asDocumentId("doc_tab_rpc_followup");
+    const spaceId = asSpaceId("spc_tab_rpc_followup");
+    const settledLookup = (entityType: string, entityId: string, mutationId: string) =>
+      entityType === "document" && entityId === docId && mutationId === "mut_settled_leader"
+        ? 7
+        : undefined;
+
+    for (const badFollowUp of ["", "   ", 42]) {
+      const err = await captureRejection(() =>
+        executeDefaultWebTabRpcMutationInTx(exec, {
+          kind: "rpc_mutation_request",
+          requestId: `req_bad_fu_${String(badFollowUp)}`,
+          sessionGeneration: 1,
+          op: "sync.enqueue_with_projection",
+          sentAtMs: nowMs,
+          senderTabId: "tab_follower",
+          payload: {
+            clientId: "cli_1",
+            op: {
+              op: "object.patch",
+              entityType: "document",
+              entityId: docId,
+              expectedVersion: 3,
+              patch: { title: "Bad" },
+            },
+            followUpMutationId: badFollowUp,
+            nowIso,
+            nowMs,
+          },
+        }),
+      );
+      expect(err.message).toMatch(/followUpMutationId/i);
+    }
+
+    const leaderRes = (await executeDefaultWebTabRpcMutationInTx(
+      exec,
+      {
+        kind: "rpc_mutation_request",
+        requestId: "req_leader_followup_ok",
+        sessionGeneration: 1,
+        op: "sync.enqueue_with_projection",
+        sentAtMs: nowMs,
+        senderTabId: "tab_follower",
+        payload: {
+          clientId: "cli_1",
+          op: {
+            op: "object.patch",
+            entityType: "document",
+            entityId: docId,
+            expectedVersion: 3,
+            patch: { title: "Rebased on leader" },
+          },
+          projection: {
+            puts: [
+              {
+                key: `document:${docId}`,
+                entityType: "document",
+                entityId: docId,
+                spaceId,
+                scopeRootType: "document",
+                scopeRootId: docId,
+                syncSeq: 0,
+                version: 3,
+                updatedAt: nowIso,
+                data: { id: docId, version: 3, title: "Rebased on leader" },
+              },
+            ],
+          },
+          followUpMutationId: "mut_settled_leader",
+          nowIso,
+          nowMs,
+        },
+      },
+      { getSettledMutationVersionForEntity: settledLookup },
+    )) as { readonly record: { readonly op: { readonly expectedVersion?: number } } };
+    expect(leaderRes.record.op.expectedVersion).toBe(7);
+
+    const projectedRow = exec.get<{ version: number; data_json: string }>(
+      "SELECT version, data_json FROM local_replica_entities WHERE entity_type = ? AND entity_id = ?",
+      ["document", docId],
+    );
+    expect(projectedRow?.version).toBe(7);
+    expect((JSON.parse(projectedRow?.data_json ?? "{}") as { version?: number }).version).toBe(7);
+
+    const fallbackDocId = asDocumentId("doc_tab_rpc_fallback_fu");
+    const fallbackForwarder = createWebTabRpcForwarder({
+      tabRpcClient: {
+        mutate: () => Promise.reject(new Error("leader stepped down")),
+      } as unknown as Parameters<typeof createWebTabRpcForwarder>[0]["tabRpcClient"],
+      executor: exec,
+      writerGeneration: 1,
+      getActiveSessionGeneration: () => 1,
+      assertWriteAllowed: () => undefined,
+      isSelfLeader: () => true,
+      getSettledMutationVersionForEntity: (entityType, entityId, mutationId) =>
+        entityType === "document" && entityId === fallbackDocId && mutationId === "mut_settled_fb"
+          ? 9
+          : undefined,
+    });
+    const fbRes = await fallbackForwarder.enqueueMutationWithProjection({
+      clientId: "cli_1",
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: fallbackDocId,
+        expectedVersion: 4,
+        patch: { title: "Rebased on fallback" },
+      },
+      projection: {
+        puts: [
+          {
+            key: `document:${fallbackDocId}`,
+            entityType: "document",
+            entityId: fallbackDocId,
+            spaceId,
+            scopeRootType: "document",
+            scopeRootId: fallbackDocId,
+            syncSeq: 0,
+            version: 4,
+            updatedAt: nowIso,
+            data: { id: fallbackDocId, version: 4, title: "Rebased on fallback" },
+          },
+        ],
+      },
+      followUpMutationId: "mut_settled_fb",
+      nowIso,
+      nowMs,
+      requestId: "req_fallback_fu_ok",
+    });
+    expect(fbRes.record.op.op).toBe("object.patch");
+    if (fbRes.record.op.op === "object.patch") {
+      expect(fbRes.record.op.expectedVersion).toBe(9);
+    }
+    const fbRow = exec.get<{ version: number }>(
+      "SELECT version FROM local_replica_entities WHERE entity_type = ? AND entity_id = ?",
+      ["document", fallbackDocId],
+    );
+    expect(fbRow?.version).toBe(9);
+  });
 });

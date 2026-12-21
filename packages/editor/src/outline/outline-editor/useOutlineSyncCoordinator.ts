@@ -56,6 +56,7 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
   const tempToServerIdRef = useRef<Map<string, string>>(new Map());
   const lastScrolledHighlightRef = useRef<OutlineNodeId | null>(null);
   const lastRevealAttemptRef = useRef<OutlineNodeId | null>(null);
+  const metaSyncRafRef = useRef<number | null>(null);
 
   const { metaSlotEntries, syncMetaSlotsState } = useOutlineMetaSlots({
     viewRef,
@@ -66,6 +67,21 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
     rolloverDocDatesById,
     highlightedNodeId,
   });
+
+  const scheduleScopeMetaSlotsSync = useCallback(() => {
+    if (metaSyncRafRef.current !== null) cancelAnimationFrame(metaSyncRafRef.current);
+    metaSyncRafRef.current = requestAnimationFrame(() => {
+      metaSyncRafRef.current = null;
+      syncMetaSlotsState();
+    });
+  }, [syncMetaSlotsState]);
+
+  useEffect(() => () => {
+    if (metaSyncRafRef.current !== null) {
+      cancelAnimationFrame(metaSyncRafRef.current);
+      metaSyncRafRef.current = null;
+    }
+  }, []);
 
   const { debouncedSync, markDirty, flushChanges, flushPendingSnapshot, scheduleFlush, resetFlushQueue } =
     useOutlineFlushQueue({
@@ -144,9 +160,9 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
       docScopeRootRef.current = targetRoot;
       pendingTargetFocusRootRef.current = targetRoot;
       lastSyncedNodesRef.current = sourceNodes;
-      requestAnimationFrame(() => syncMetaSlotsState());
+      scheduleScopeMetaSlotsSync();
     },
-    [isApplyingExternalRef, lastSyncedNodesRef, syncMetaSlotsState],
+    [isApplyingExternalRef, lastSyncedNodesRef, scheduleScopeMetaSlotsSync],
   );
 
   const rollbackPendingFocusRoot = useCallback(
@@ -293,7 +309,14 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
     } finally {
       isApplyingExternalRef.current = false;
     }
-    requestAnimationFrame(() => syncMetaSlotsState());
+    let cancelled = false;
+    const rafId = requestAnimationFrame(() => {
+      if (!cancelled) syncMetaSlotsState();
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+    };
   }, [
     applyScopeDocument,
     debouncedSync,

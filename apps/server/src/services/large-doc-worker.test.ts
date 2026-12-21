@@ -758,4 +758,143 @@ describe("LargeDocWorkerService", () => {
       globalThis.Worker = origWorker;
     }
   });
+
+  test("direct indexEntity with >=64 chunks survives concurrent hardDelete during yield and embedding without FK errors", async () => {
+    let releaseEmbed!: () => void;
+    let embedEntered!: () => void;
+    let shouldPauseEmbed = false;
+    const embedStarted = new Promise<void>((resolve) => {
+      embedEntered = resolve;
+    });
+    const embedGate = new Promise<void>((resolve) => {
+      releaseEmbed = resolve;
+    });
+    const origEmbedMany = async (texts: readonly string[]): Promise<readonly (readonly number[])[]> => {
+      if (shouldPauseEmbed) {
+        shouldPauseEmbed = false;
+        embedEntered();
+        await embedGate;
+      }
+      return texts.map((t) => computeLocalTextEmbedding(t, 8));
+    };
+    const embedder: EmbeddingProvider = {
+      providerName: "openai",
+      model: "yield-fk-race-mock",
+      embed: (text) => Promise.resolve(computeLocalTextEmbedding(text, 8)),
+      embedMany: origEmbedMany,
+    };
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-yield-fk-race-",
+      embeddingProvider: embedder,
+    });
+    const principal = makeOwnerPrincipal();
+    const longSections = Array.from(
+      { length: 72 },
+      (_, idx) => `## Section ${idx}\n\n${`Detailed paragraph content for section ${idx}. `.repeat(30)}`,
+    ).join("\n\n");
+    const doc = await instance.services.document.createDocument(principal, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Large Yield FK Race",
+      contentMarkdown: longSections,
+    });
+    await instance.services.semanticSearch.drainPendingJobs();
+
+    // Case 1: hard delete lands during the >=64-chunk setTimeout(0) yield -> post-yield guard aborts before embedMany.
+    const activeChunks = await instance.kernel.searchRag.listEntityChunks(principal.workspaceId, {
+      entityType: "document",
+      entityIds: [doc.id],
+    });
+    expect(activeChunks.length).toBeGreaterThanOrEqual(64);
+    instance.sqlite.query("DELETE FROM chunk_embeddings").run();
+
+    const docYield = await instance.services.document.createDocument(principal, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Large Yield Abort",
+      contentMarkdown: longSections,
+    });
+    await instance.services.semanticSearch.drainPendingJobs();
+    instance.sqlite.query("DELETE FROM chunk_embeddings").run();
+    let embedCalledDuringYieldCase = false;
+    embedder.embedMany = (texts) => {
+      embedCalledDuringYieldCase = true;
+      return origEmbedMany(texts);
+    };
+    const origReplaceEntityChunks = instance.kernel.searchRag.replaceEntityChunks.bind(
+      instance.kernel.searchRag,
+    );
+    let injectedYieldDelete = false;
+    let resolveYieldDelete!: () => void;
+    let rejectYieldDelete!: (err: unknown) => void;
+    const yieldDeleteDone = new Promise<void>((resolve, reject) => {
+      resolveYieldDelete = resolve;
+      rejectYieldDelete = reject;
+    });
+    instance.kernel.searchRag.replaceEntityChunks = async (...args) => {
+      const res = await origReplaceEntityChunks(...args);
+      if (!injectedYieldDelete && args[2].entityId === docYield.id && res.length >= 64) {
+        injectedYieldDelete = true;
+        // Run trash + hard-delete in a microtask so the DB purge executes before setTimeout(0)
+        // resumes, without blocking opTails ahead of hardDeleteDocument's post-commit eviction.
+        queueMicrotask(() => {
+          void (async () => {
+            try {
+              const t = await instance.services.document.trashDocument(principal, docYield.id);
+              await instance.services.document.hardDeleteDocument(
+                principal,
+                docYield.id,
+                t.trashGeneration!,
+              );
+              resolveYieldDelete();
+            } catch (err) {
+              rejectYieldDelete(err);
+            }
+          })();
+        });
+      }
+      return res;
+    };
+    try {
+      const yieldRes = await instance.services.semanticSearch.indexEntity(principal.workspaceId, {
+        entityType: "document",
+        entityId: docYield.id,
+      });
+      await yieldDeleteDone;
+      expect(injectedYieldDelete).toBe(true);
+      expect(embedCalledDuringYieldCase).toBe(false);
+      expect(yieldRes).toEqual({ skipped: true, chunksCount: 0 });
+    } finally {
+      instance.kernel.searchRag.replaceEntityChunks = origReplaceEntityChunks;
+      embedder.embedMany = origEmbedMany;
+    }
+
+    // Case 2: hard delete lands while embedMany is suspended -> upsertChunkEmbeddings skips deleted chunks cleanly.
+    shouldPauseEmbed = true;
+    const directIndexPromise = instance.services.semanticSearch.indexEntity(principal.workspaceId, {
+      entityType: "document",
+      entityId: doc.id,
+    });
+    await embedStarted;
+    const trashed = await instance.services.document.trashDocument(principal, doc.id);
+    const deletePromise = instance.services.document.hardDeleteDocument(
+      principal,
+      doc.id,
+      trashed.trashGeneration!,
+    );
+    releaseEmbed();
+    const [directRes] = await Promise.all([directIndexPromise, deletePromise]);
+    expect(directRes).toEqual({ skipped: true, chunksCount: 0 });
+
+    const remainingChunks = await instance.kernel.searchRag.listEntityChunks(principal.workspaceId, {
+      entityType: "document",
+      entityIds: [doc.id],
+    });
+    expect(remainingChunks).toHaveLength(0);
+    const remainingEmbeddings = instance.sqlite
+      .query<{ count: number }, []>("SELECT COUNT(*) AS count FROM chunk_embeddings")
+      .get();
+    expect(remainingEmbeddings?.count ?? 0).toBe(0);
+  });
 });

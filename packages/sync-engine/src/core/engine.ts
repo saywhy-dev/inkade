@@ -179,7 +179,12 @@ export class SyncEngine {
     return undefined;
   }
 
-  private getSettledMutationVersionForEntity(
+  /**
+   * Returns the authoritative server version produced when `mutationId` settled as `applied`
+   * or `merged` for the exact `(entityType, entityId)` target, enabling Leader-side Tab RPC
+   * handlers to rebase follower `followUpMutationId` optimistic locks atomically.
+   */
+  getSettledMutationVersionForEntity(
     entityType: OpenEntityType,
     entityId: string,
     mutationId: string,

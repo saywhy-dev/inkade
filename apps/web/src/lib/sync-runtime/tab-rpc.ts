@@ -2,6 +2,7 @@ import {
   assertValidSyncGroupId,
   isPlainRecord,
   syncMutationOpSchema,
+  type OpenEntityType,
   type SyncMutationOp,
 } from "@inkade/core";
 import {
@@ -12,6 +13,7 @@ import {
   parseReplicaSyncMetaPatch,
   parseStoredSyncEntityShape,
   parseSyncConflictDetailShape,
+  rebaseFollowUpEnqueueInput,
   type AtomicReplicaProjection,
   type EnqueueGroupWithProjectionResult,
   type EnqueueWithProjectionResult,
@@ -116,6 +118,15 @@ interface ParsedEnqueueGroupPayload {
 
 interface ParsedEnqueueWithProjectionPayload extends ParsedEnqueueMutationPayload {
   readonly projection?: AtomicReplicaProjection | undefined;
+  readonly followUpMutationId?: string | null | undefined;
+}
+
+export interface WebTabRpcExecutionOptions {
+  readonly getSettledMutationVersionForEntity?: (
+    entityType: OpenEntityType,
+    entityId: string,
+    mutationId: string,
+  ) => number | undefined;
 }
 
 interface ParsedEnqueueGroupWithProjectionPayload extends ParsedEnqueueGroupPayload {
@@ -198,9 +209,28 @@ async function executeProjectionInTx(
 async function executeEnqueueWithProjectionInTx(
   tx: SqliteExecutor,
   parsed: ParsedEnqueueWithProjectionPayload,
+  getSettledMutationVersionForEntity?: WebTabRpcExecutionOptions["getSettledMutationVersionForEntity"],
 ): Promise<EnqueueWithProjectionResult> {
-  const record = await enqueueWithCompaction(createTxScopedOutboxStore(tx), parsed);
-  const delta = await executeProjectionInTx(tx, parsed.projection);
+  const resolved =
+    parsed.followUpMutationId && getSettledMutationVersionForEntity
+      ? rebaseFollowUpEnqueueInput(
+          {
+            op: parsed.op,
+            projection: parsed.projection,
+            groupId: parsed.groupId,
+            followUpMutationId: parsed.followUpMutationId,
+          },
+          getSettledMutationVersionForEntity,
+        )
+      : parsed;
+  const record = await enqueueWithCompaction(createTxScopedOutboxStore(tx), {
+    clientId: parsed.clientId,
+    op: resolved.op,
+    groupId: resolved.groupId,
+    nowIso: parsed.nowIso,
+    nowMs: parsed.nowMs,
+  });
+  const delta = await executeProjectionInTx(tx, resolved.projection);
   return {
     record,
     appliedEntities: delta.appliedEntities,
@@ -241,6 +271,14 @@ function parseOptionalGroupId(value: unknown, label: string): string | undefined
       `Invalid ${label} RPC payload: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+}
+
+function parseOptionalFollowUpMutationId(value: unknown, label: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`Invalid ${label} RPC payload: invalid followUpMutationId`);
+  }
+  return value;
 }
 
 function parseMutationBatchAtomicity(
@@ -317,6 +355,7 @@ function parseGroupEnqueuePayload(payload: unknown): ParsedEnqueueGroupPayload {
 export async function executeDefaultWebTabRpcMutationInTx(
   tx: SqliteExecutor,
   request: TabMutationRpcRequest,
+  options?: WebTabRpcExecutionOptions,
 ): Promise<unknown> {
   switch (request.op) {
     case "sync.enqueue_mutation": {
@@ -332,7 +371,21 @@ export async function executeDefaultWebTabRpcMutationInTx(
       const projection = isPlainRecord(request.payload)
         ? parseAtomicReplicaProjection(request.payload.projection)
         : undefined;
-      return executeEnqueueWithProjectionInTx(tx, { ...base, projection });
+      const followUpMutationId = isPlainRecord(request.payload)
+        ? parseOptionalFollowUpMutationId(
+            request.payload.followUpMutationId,
+            "sync.enqueue_with_projection",
+          )
+        : undefined;
+      return executeEnqueueWithProjectionInTx(
+        tx,
+        {
+          ...base,
+          projection,
+          ...(followUpMutationId !== undefined ? { followUpMutationId } : {}),
+        },
+        options?.getSettledMutationVersionForEntity,
+      );
     }
     case "sync.enqueue_group_with_projection": {
       const base = parseGroupEnqueuePayload(request.payload);
@@ -476,6 +529,7 @@ export function createWebTabRpcForwarder(args: {
   readonly getActiveSessionGeneration: () => number;
   readonly assertWriteAllowed: () => void;
   readonly isSelfLeader: () => boolean;
+  readonly getSettledMutationVersionForEntity?: WebTabRpcExecutionOptions["getSettledMutationVersionForEntity"];
   readonly onCommitted?: (() => void) | undefined;
 }): SyncTabRpcForwarder {
   return {
@@ -530,7 +584,8 @@ export function createWebTabRpcForwarder(args: {
         payload: input,
         requestId,
         sentAtMs: input.nowMs,
-        executeLocalInTx: (tx) => executeEnqueueWithProjectionInTx(tx, input),
+        executeLocalInTx: (tx) =>
+          executeEnqueueWithProjectionInTx(tx, input, args.getSettledMutationVersionForEntity),
         decodeResult: decodeEnqueueWithProjectionResult,
         onCommitted: args.onCommitted,
       });

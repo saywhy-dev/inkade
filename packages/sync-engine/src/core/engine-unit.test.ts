@@ -1887,4 +1887,78 @@ describe("engine-drafts boundaries", () => {
     };
     expect(rebaseFollowUpEnqueueInput(nonPatchOp, settledLookup)).toBe(nonPatchOp);
   });
+
+  test("follower enqueueMutationWithProjection forwards followUpMutationId to tabRpcForwarder", async () => {
+    const outbox = new MemoryOutboxStore("ns_follower_followup");
+    const replica = new MemoryReplicaStore("ns_follower_followup");
+    await replica.putMeta(createReadyMeta());
+    const docId = asDocumentId("doc_follower_followup");
+    const forwardedFollowUpIds: Array<string | null | undefined> = [];
+    const forwarder: SyncTabRpcForwarder = {
+      enqueueMutation: () => Promise.reject(new Error("unused")),
+      enqueueMutationGroup: () => Promise.reject(new Error("unused")),
+      enqueueMutationGroupWithProjection: () => Promise.reject(new Error("unused")),
+      enqueueMutationWithProjection: (input) => {
+        forwardedFollowUpIds.push(input.followUpMutationId);
+        return Promise.resolve({
+          record: {
+            mutationId: "mut_forwarded_followup",
+            clientId: input.clientId,
+            clientSeq: 1,
+            partitionKey: `doc:${docId}`,
+            groupId: null,
+            dependsOn: [],
+            derivedFromMutationId: null,
+            op: input.op,
+            sentContentSnapshot: null,
+            status: "pending",
+            retryCount: 0,
+            nextRetryAt: 0,
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            conflictDetail: null,
+            createdAt: input.nowIso,
+            updatedAt: input.nowIso,
+          },
+          appliedEntities: [],
+          deletedEntities: [],
+        });
+      },
+    };
+    const engine = new SyncEngine({
+      namespace: "ns_follower_followup",
+      outboxStore: outbox,
+      replicaStore: replica,
+      leaderElector: new ControllableLeaderElector(false),
+      tabRpcForwarder: forwarder,
+      transport: createStubTransport(),
+      fallbackPullIntervalMs: 0,
+      initialOnline: false,
+    });
+    try {
+      await engine.start();
+      await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: docId,
+          expectedVersion: 2,
+          patch: { title: "Follower follow-up" },
+        },
+        followUpMutationId: "mut_prev_v2",
+      });
+      await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: docId,
+          expectedVersion: 2,
+          patch: { title: "No follow-up" },
+        },
+      });
+      expect(forwardedFollowUpIds).toEqual(["mut_prev_v2", undefined]);
+    } finally {
+      await engine.stop();
+    }
+  });
 });

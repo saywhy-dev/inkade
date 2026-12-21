@@ -1253,4 +1253,36 @@ describe("Red #10: Zero bare protocolVersion=3, schema misuse, and engine meta w
     ]);
     await engine.stop();
   });
+
+  test("push blocks D5 fail-closed when direct transport returns non-integer or missing protocolVersion", async () => {
+    const invalidVersions: readonly unknown[] = [Number.NaN, undefined, String(SYNC_MAX_PROTOCOL_VERSION), 3.5];
+    for (const [idx, invalidVersion] of invalidVersions.entries()) {
+      const replica = new MemoryReplicaStore(`ns_vb_push_bad_ver_${idx}`);
+      const outbox = new MemoryOutboxStore(`ns_vb_push_bad_ver_${idx}`);
+      await replica.applyEntriesMonotonic([makeSeedDoc()], [], makeReadyMeta());
+      await outbox.enqueue(makeOutboxMutation());
+      const engine = new SyncEngine({
+        namespace: replica.namespace,
+        replicaStore: replica,
+        outboxStore: outbox,
+        transport: makeTransport({
+          push: (req) =>
+            Promise.resolve({
+              ...makePushResponse(req),
+              protocolVersion: invalidVersion as number,
+            }),
+          pull: () => Promise.resolve(makePullResponse()),
+        }),
+        fallbackPullIntervalMs: 0,
+      });
+      await engine.start();
+      await engine.syncNow();
+      expect(engine.getState().protocolMismatchBlocked).toBe(true);
+      expect(engine.getState().blockedReason).toBe("protocol_version_mismatch");
+      expect((await outbox.listMutations()).map((m) => [m.status, m.retryCount])).toEqual([
+        ["pending", 0],
+      ]);
+      await engine.stop();
+    }
+  });
 });

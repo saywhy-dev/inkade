@@ -140,7 +140,14 @@ export function useOutlineMetaSlots({
     } finally {
       isApplyingExternalRef.current = false;
     }
-    requestAnimationFrame(() => syncMetaSlotsState());
+    let cancelled = false;
+    const rafId = requestAnimationFrame(() => {
+      if (!cancelled) syncMetaSlotsState();
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+    };
   }, [
     bindingsSignature,
     highlightedNodeId,

@@ -399,4 +399,123 @@ describe("Outline 300-node incremental decoration perf & delta meta slots", () =
       env.cleanup();
     }
   });
+
+  it("cancels pending meta-slot requestAnimationFrame callbacks on unmount", () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCaf = globalThis.cancelAnimationFrame;
+    const queued = new Map<number, FrameRequestCallback>();
+    const cancelledIds: number[] = [];
+    let nextId = 1;
+    let stateCallsAfterUnmount = 0;
+
+    globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      const id = nextId++;
+      queued.set(id, cb);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = (id: number) => {
+      cancelledIds.push(id);
+      queued.delete(id);
+    };
+
+    const nodes = [makeNode(0, { authorType: "agent" })];
+    const doc = outlineToProseMirrorDoc(nodes, null, outlineSchema);
+    const editorHost = env.document.createElement("div");
+    env.document.body.appendChild(editorHost);
+    let view: EditorView | null = new EditorView(editorHost, {
+      state: EditorState.create({ doc, schema: outlineSchema }),
+    });
+    const root = createRoot(env.container);
+
+    try {
+      const slotEl = env.document.createElement("div");
+      env.document.body.appendChild(slotEl);
+      const metaSlotsMap = new Map<string, HTMLElement>([["nod_0", slotEl]]);
+      const viewRef: React.RefObject<EditorView | null> = { current: view };
+
+      function Harness({ currentNodes }: { readonly currentNodes: readonly OutlineNode[] }) {
+        const editorHostRef = useRef<HTMLDivElement | null>(editorHost);
+        const metaSlotsMapRef = useRef(metaSlotsMap);
+        const lastSyncedNodesRef = useRef<readonly OutlineNode[]>(nodes);
+        const flightSyncRef = useRef<FlightSyncState>(IDLE_FLIGHT_SYNC_STATE);
+        const isApplyingExternalRef = useRef(false);
+        const latestRef = useRef<OutlineLatestState>({
+          documentId: asDocumentId("doc_perf"),
+          nodes: currentNodes,
+          activeNodes: currentNodes,
+          activeById: new Map(currentNodes.map((n) => [n.id, n])),
+          bindingsByNode: new Map(),
+          bindingsCountByNode: new Map(),
+          focusRootId: null,
+          readOnly: false,
+          highlightedNodeId: null,
+          onBatchMutate: undefined,
+          onDeferNode: undefined,
+          onDispatchToAde: undefined,
+          onPromoteToArticle: undefined,
+          onOpenDocument: undefined,
+          onClickTag: undefined,
+          onOpenMirrorPull: () => {},
+          setFocusRootId: () => {},
+          emptyLineHint: "",
+        });
+
+        useOutlineSyncCoordinator({
+          viewRef,
+          editorHostRef,
+          metaSlotsMapRef,
+          lastSyncedNodesRef,
+          flightSyncRef,
+          isApplyingExternalRef,
+          latestRef,
+          nodes: currentNodes,
+          bindings: [],
+          focusRootId: null,
+        });
+        return null;
+      }
+
+      act(() => {
+        root.render(React.createElement(Harness, { currentNodes: nodes }));
+      });
+      // Re-render with a fresh nodes array reference so useOutlineSyncCoordinator's effect
+      // also schedules its own meta-slot rAF alongside useOutlineMetaSlots.
+      act(() => {
+        root.render(React.createElement(Harness, { currentNodes: [...nodes] }));
+      });
+      const scheduledIds = [...queued.keys()];
+      const staleCallbacks = [...queued.values()];
+      expect(scheduledIds.length).toBeGreaterThanOrEqual(2);
+
+      // Wrap doc.descendants to confirm stale callbacks never touch the view after unmount.
+      const origDescendants = view.state.doc.descendants.bind(view.state.doc);
+      view.state.doc.descendants = (fn) => {
+        stateCallsAfterUnmount += 1;
+        return origDescendants(fn);
+      };
+
+      act(() => {
+        root.unmount();
+      });
+
+      for (const id of scheduledIds) {
+        expect(cancelledIds).toContain(id);
+      }
+      expect(queued.size).toBe(0);
+
+      // Even if a host already dispatched the captured callback before cancellation took effect,
+      // the cancelled guard keeps it from touching view/state.
+      for (const cb of staleCallbacks) {
+        cb(0);
+      }
+      expect(stateCallsAfterUnmount).toBe(0);
+    } finally {
+      view?.destroy();
+      view = null;
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCaf;
+      env.cleanup();
+    }
+  });
 });

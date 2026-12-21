@@ -118,6 +118,7 @@ export async function enqueueSingleMutationWithProjectionForContext(
       nowIso,
       nowMs,
       requestId: input.requestId,
+      ...(input.followUpMutationId ? { followUpMutationId: input.followUpMutationId } : {}),
     });
   }
   const hasProj = hasAtomicReplicaProjection(input.projection);

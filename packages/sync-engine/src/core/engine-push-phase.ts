@@ -866,9 +866,12 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
     }
     noProgressRetries = 0;
 
+    const rawProtocolVersion: unknown = pushRes?.protocolVersion;
     if (
-      pushRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
-      pushRes.protocolVersion > SYNC_MAX_PROTOCOL_VERSION
+      typeof rawProtocolVersion !== "number" ||
+      !Number.isInteger(rawProtocolVersion) ||
+      rawProtocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
+      rawProtocolVersion > SYNC_MAX_PROTOCOL_VERSION
     ) {
       await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
       await blockEngineForProtocolVersionMismatch(
@@ -876,11 +879,11 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
         "push",
         Object.assign(
           new Error(
-            `Server returned unsupported sync protocolVersion ${pushRes.protocolVersion} during push`,
+            `Server returned unsupported sync protocolVersion ${String(rawProtocolVersion)} during push`,
           ),
           {
             code: PROTOCOL_VERSION_MISMATCH,
-            details: { protocolVersion: pushRes.protocolVersion },
+            details: { protocolVersion: rawProtocolVersion },
           },
         ),
       );

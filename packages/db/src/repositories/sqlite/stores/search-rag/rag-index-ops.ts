@@ -499,7 +499,11 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
       const ts = nowIso();
       const stmt = ctx.sqlite.prepare(
         `INSERT INTO chunk_embeddings (chunk_id, workspace_id, model_key, dimensions, vector_blob, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+         SELECT ?, ?, ?, ?, ?, ?
+         WHERE EXISTS (
+           SELECT 1 FROM entity_chunks ec
+           WHERE ec.id = ? AND ec.workspace_id = ?
+         )
          ON CONFLICT(chunk_id, model_key) DO UPDATE SET
            workspace_id = excluded.workspace_id,
            dimensions = excluded.dimensions,
@@ -509,7 +513,16 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
       try {
         for (const item of items) {
           const vectorBlob = encodeFloat32Vector(item.vector);
-          stmt.run(item.chunkId, workspaceId, item.modelKey, item.dimensions, vectorBlob, ts);
+          stmt.run(
+            item.chunkId,
+            workspaceId,
+            item.modelKey,
+            item.dimensions,
+            vectorBlob,
+            ts,
+            item.chunkId,
+            workspaceId,
+          );
         }
       } finally {
         stmt.finalize();

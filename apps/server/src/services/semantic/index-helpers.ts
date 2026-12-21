@@ -330,6 +330,20 @@ async function indexEntityPayload(params: {
     );
     if (persistedChunks.length >= 64) {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const postYieldGuard = await recheckEntityFreshness({
+        kernel,
+        oramaIndex,
+        centroidCache,
+        workspaceId,
+        target,
+        expected: currentPayload,
+        canRetry,
+      });
+      if (postYieldGuard.action === "aborted") return { skipped: true, chunksCount: 0 };
+      if (postYieldGuard.action === "retry") {
+        currentPayload = postYieldGuard.payload;
+        continue;
+      }
     }
 
     const { effectiveModelKey, changedEmbeddings, embByChunkId } =

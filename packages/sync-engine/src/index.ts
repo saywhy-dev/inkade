@@ -62,6 +62,7 @@ export {
 } from "./core/quota.ts";
 export { SyncEngineOperationError, UnknownSyncEntityTypeError } from "./core/engine-helpers.ts";
 export { SyncEngine } from "./core/engine.ts";
+export { rebaseFollowUpEnqueueInput } from "./core/engine-drafts.ts";
 export {
   assertSyncStorageWriterCurrent,
   discoverSyncStorageSourceNamespaces,
