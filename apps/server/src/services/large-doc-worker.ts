@@ -1,5 +1,6 @@
 import {
   chunkEntityContent,
+  isPlainProseWithoutMarkdownSyntax,
   parseDocumentOnce,
   parseDocumentOnceCached,
   tokenizeForFtsIndex,
@@ -299,6 +300,7 @@ export class LargeDocWorkerService {
   private readonly parseLane: BoundedWorkerLane;
   private readonly indexLane: BoundedWorkerLane;
   private nextRequestId = 1;
+  private disposed = false;
 
   constructor(options?: LargeDocWorkerServiceOptions) {
     const taskTimeoutMs = options?.taskTimeoutMs ?? DEFAULT_TASK_TIMEOUT_MS;
@@ -328,6 +330,13 @@ export class LargeDocWorkerService {
   async parseDocument(markdown: string): Promise<ParsedMarkdownDocument> {
     if (markdown.length < this.thresholdChars) {
       return parseDocumentOnceCached(markdown);
+    }
+    if (isPlainProseWithoutMarkdownSyntax(markdown)) {
+      if (this.disposed) {
+        throw new Error("LargeDocWorkerService is disposed");
+      }
+      await yieldMacrotask();
+      return parseDocumentOnce(markdown);
     }
     const id = this.nextRequestId++;
     try {
@@ -416,6 +425,7 @@ export class LargeDocWorkerService {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.parseLane.dispose();
     this.indexLane.dispose();
   }

@@ -98,14 +98,14 @@ export async function createDocumentInternalOp(
     callerActorKey: resolvePrincipalActorKey(principal),
   });
 
-  const afterRev = await deps.kernel.proseTree.getRevision(created.id, created.version);
+  const afterRevId = await deps.kernel.proseTree.getRevisionId(created.id, created.version);
   await deps.auditService?.captureOrRecord(
     principal,
     {
       spaceId: created.spaceId,
       documentId: created.id,
       beforeRevisionId: null,
-      afterRevisionId: afterRev?.id ?? null,
+      afterRevisionId: afterRevId,
       diffPreview: buildCompactDiffPreview("", created.contentMarkdown),
       reversible: false,
       irreversibleReason: "Initial document creation has no prior revision",

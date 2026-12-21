@@ -142,4 +142,45 @@ describe("bounded revision history (S02-P1-3)", () => {
       else process.env.INKADE_MAX_RETAINED_REVISIONS = prevEnv;
     }
   });
+
+  test("getRevisionId and getLatestRevisionId match full revision lookups and return null when missing", async () => {
+    const { sqlite, revision } = setupRevisionDb("article");
+    try {
+      const docId = asDocumentId("doc_rev");
+      const missingDocId = asDocumentId("doc_missing");
+
+      expect(await revision.getRevisionId(docId, 1)).toBeNull();
+      expect(await revision.getLatestRevisionId(docId)).toBeNull();
+      expect(await revision.getLatestRevisionId(missingDocId)).toBeNull();
+
+      const r1 = await revision.createRevision({
+        documentId: docId,
+        version: 1,
+        contentMarkdown: "alpha ".repeat(200),
+        actorType: "human",
+        createdAt: "2026-12-10T00:00:01.000Z",
+      });
+      const r2 = await revision.createRevision({
+        documentId: docId,
+        version: 2,
+        contentMarkdown: "beta ".repeat(400),
+        actorType: "human",
+        createdAt: "2026-12-10T00:00:02.000Z",
+      });
+
+      const full1 = await revision.getRevision(docId, 1);
+      const full2 = await revision.getRevision(docId, 2);
+      const latest = await revision.getLatestRevision(docId);
+
+      expect(await revision.getRevisionId(docId, 1)).toBe(r1.id);
+      expect(await revision.getRevisionId(docId, 1)).toBe(full1?.id ?? null);
+      expect(await revision.getRevisionId(docId, 2)).toBe(r2.id);
+      expect(await revision.getRevisionId(docId, 2)).toBe(full2?.id ?? null);
+      expect(await revision.getRevisionId(docId, 999)).toBeNull();
+      expect(await revision.getLatestRevisionId(docId)).toBe(r2.id);
+      expect(await revision.getLatestRevisionId(docId)).toBe(latest?.id ?? null);
+    } finally {
+      sqlite.close();
+    }
+  });
 });

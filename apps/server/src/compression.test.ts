@@ -2,8 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync, inflateSync } from "node:zlib";
+import { Hono } from "hono";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { createBunCompressMiddleware } from "./lib/compress-middleware.ts";
 
 describe("HTTP response compression middleware", () => {
   const cleanups: Array<() => Promise<void> | void> = [];
@@ -159,5 +161,241 @@ describe("HTTP response compression middleware", () => {
       }),
     );
     expect(cached304.status).toBe(304);
+  });
+
+  test("handles q=0 rejection, deflate, 4.2 MiB JSON round-trip, no-transform, HEAD, binary types, and SSE", async () => {
+    const app = new Hono();
+    app.use("*", createBunCompressMiddleware());
+
+    const largeJsonPayload = JSON.stringify({
+      items: Array.from({ length: 32_000 }, (_, i) => ({
+        id: `doc_${i}`,
+        title: `Inkade compression roundtrip entry number ${i} with repeated searchable text payload`,
+        tags: ["alpha", "beta", "gamma"],
+      })),
+    });
+    expect(Buffer.byteLength(largeJsonPayload, "utf8")).toBeGreaterThan(4.2 * 1024 * 1024);
+
+    app.get("/large.json", (c) => {
+      c.header("ETag", '"large-v1"');
+      return c.body(largeJsonPayload, 200, { "content-type": "application/json; charset=utf-8" });
+    });
+    app.get("/medium.txt", (c) =>
+      c.body("compressible-text-".repeat(120), 200, { "content-type": "text/plain; charset=utf-8" }),
+    );
+    app.get("/no-transform.txt", (c) =>
+      c.body("no-transform-text-".repeat(120), 200, {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "public, max-age=60, no-transform",
+      }),
+    );
+    app.get("/svg", (c) =>
+      c.body(`<svg xmlns="http://www.w3.org/2000/svg">${"<path d='M0 0'/>".repeat(120)}</svg>`, 200, {
+        "content-type": "image/svg+xml",
+      }),
+    );
+    app.get("/problem", (c) =>
+      c.body(JSON.stringify({ detail: "problem-json-".repeat(120) }), 200, {
+        "content-type": "application/problem+json",
+      }),
+    );
+    app.get("/binary.wasm", (c) =>
+      c.body(new Uint8Array(2048).fill(0x41), 200, { "content-type": "application/wasm" }),
+    );
+    app.get("/doc.pdf", (c) =>
+      c.body(new Uint8Array(2048).fill(0x25), 200, { "content-type": "application/pdf" }),
+    );
+    app.get("/sse", (c) =>
+      c.body(`data: ${"event-".repeat(300)}\n\n`, 200, {
+        "content-type": "text/event-stream; charset=utf-8",
+      }),
+    );
+    app.get("/empty", (c) => c.body(null, 204));
+    app.get("/small-dynamic", (c) =>
+      c.body("tiny", 200, { "content-type": "text/plain; charset=utf-8" }),
+    );
+
+    // q=0 rejects gzip and falls back to deflate when permitted
+    const qZeroAll = await app.request("http://127.0.0.1/medium.txt", {
+      headers: { "accept-encoding": "gzip;q=0, deflate;q=0" },
+    });
+    expect(qZeroAll.status).toBe(200);
+    expect(qZeroAll.headers.get("content-encoding")).toBeNull();
+    expect(qZeroAll.headers.get("vary")?.toLowerCase()).toContain("accept-encoding");
+    expect(await qZeroAll.text()).toBe("compressible-text-".repeat(120));
+
+    const deflateFallback = await app.request("http://127.0.0.1/medium.txt", {
+      headers: { "accept-encoding": "gzip;q=0, deflate;q=0.5" },
+    });
+    expect(deflateFallback.status).toBe(200);
+    expect(deflateFallback.headers.get("content-encoding")).toBe("deflate");
+    expect(inflateSync(new Uint8Array(await deflateFallback.arrayBuffer())).toString("utf8")).toBe(
+      "compressible-text-".repeat(120),
+    );
+
+    // Explicit higher q for deflate beats lower q for gzip
+    const deflateHigherQ = await app.request("http://127.0.0.1/medium.txt", {
+      headers: { "accept-encoding": "gzip;q=0.2, deflate;q=0.9" },
+    });
+    expect(deflateHigherQ.headers.get("content-encoding")).toBe("deflate");
+
+    // 4.2 MiB JSON round-trip via Bun.gzipSync + strong ETag weakened
+    const bigRes = await app.request("http://127.0.0.1/large.json", {
+      headers: { "accept-encoding": "gzip, deflate" },
+    });
+    expect(bigRes.status).toBe(200);
+    expect(bigRes.headers.get("content-encoding")).toBe("gzip");
+    expect(bigRes.headers.get("etag")).toBe('W/"large-v1"');
+    expect(bigRes.headers.get("vary")?.toLowerCase()).toContain("accept-encoding");
+    const bigCompressed = new Uint8Array(await bigRes.arrayBuffer());
+    expect(Number(bigRes.headers.get("content-length"))).toBe(bigCompressed.byteLength);
+    expect(gunzipSync(bigCompressed).toString("utf8")).toBe(largeJsonPayload);
+
+    // no-transform skips compression
+    const noTransform = await app.request("http://127.0.0.1/no-transform.txt", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(noTransform.headers.get("content-encoding")).toBeNull();
+    expect(await noTransform.text()).toBe("no-transform-text-".repeat(120));
+
+    // HEAD skips compression
+    const headRes = await app.request("http://127.0.0.1/large.json", {
+      method: "HEAD",
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get("content-encoding")).toBeNull();
+
+    // SVG and *+json are compressible; wasm, pdf, SSE, and 204 are skipped
+    const svgRes = await app.request("http://127.0.0.1/svg", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(svgRes.headers.get("content-encoding")).toBe("gzip");
+
+    const problemRes = await app.request("http://127.0.0.1/problem", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(problemRes.headers.get("content-encoding")).toBe("gzip");
+
+    const wasmRes = await app.request("http://127.0.0.1/binary.wasm", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(wasmRes.headers.get("content-encoding")).toBeNull();
+
+    const pdfRes = await app.request("http://127.0.0.1/doc.pdf", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(pdfRes.headers.get("content-encoding")).toBeNull();
+
+    const sseRes = await app.request("http://127.0.0.1/sse", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(sseRes.headers.get("content-encoding")).toBeNull();
+
+    const emptyRes = await app.request("http://127.0.0.1/empty", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(emptyRes.status).toBe(204);
+    expect(emptyRes.headers.get("content-encoding")).toBeNull();
+
+    const smallDynRes = await app.request("http://127.0.0.1/small-dynamic", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(smallDynRes.headers.get("content-encoding")).toBeNull();
+    expect(await smallDynRes.text()).toBe("tiny");
+  });
+
+  test("skips buffering and compression for Content-Disposition: attachment streams and responses exceeding maxBytes", async () => {
+    const app = new Hono();
+    app.use("*", createBunCompressMiddleware({ maxBytes: 4096 }));
+
+    const attachmentBody = "attachment-line-payload-".repeat(200);
+    let attachmentPullCount = 0;
+    app.get("/attachment.txt", () => {
+      const encoded = new TextEncoder().encode(attachmentBody);
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            attachmentPullCount += 1;
+            controller.enqueue(encoded);
+            controller.close();
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      );
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "content-disposition": 'attachment; filename="export.txt"',
+          "content-length": String(encoded.byteLength),
+        },
+      });
+    });
+
+    const oversizeBody = "oversize-stream-chunk-".repeat(400);
+    let oversizePullCount = 0;
+    app.get("/oversize-declared.txt", () => {
+      const encoded = new TextEncoder().encode(oversizeBody);
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            oversizePullCount += 1;
+            controller.enqueue(encoded);
+            controller.close();
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      );
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "content-length": String(encoded.byteLength),
+        },
+      });
+    });
+
+    app.get("/oversize-undeclared.txt", () => {
+      const encoded = new TextEncoder().encode(oversizeBody);
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoded);
+            controller.close();
+          },
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        },
+      );
+    });
+
+    const attRes = await app.request("http://127.0.0.1/attachment.txt", {
+      headers: { "accept-encoding": "gzip, deflate" },
+    });
+    expect(attRes.status).toBe(200);
+    expect(attRes.headers.get("content-encoding")).toBeNull();
+    expect(attRes.headers.get("content-disposition")).toContain("attachment");
+    expect(attachmentPullCount).toBe(0);
+    expect(await attRes.text()).toBe(attachmentBody);
+    expect(attachmentPullCount).toBe(1);
+
+    const declaredOverRes = await app.request("http://127.0.0.1/oversize-declared.txt", {
+      headers: { "accept-encoding": "gzip, deflate" },
+    });
+    expect(declaredOverRes.status).toBe(200);
+    expect(declaredOverRes.headers.get("content-encoding")).toBeNull();
+    expect(oversizePullCount).toBe(0);
+    expect(await declaredOverRes.text()).toBe(oversizeBody);
+    expect(oversizePullCount).toBe(1);
+
+    const undeclaredOverRes = await app.request("http://127.0.0.1/oversize-undeclared.txt", {
+      headers: { "accept-encoding": "gzip, deflate" },
+    });
+    expect(undeclaredOverRes.status).toBe(200);
+    expect(undeclaredOverRes.headers.get("content-encoding")).toBeNull();
+    expect(await undeclaredOverRes.text()).toBe(oversizeBody);
   });
 });

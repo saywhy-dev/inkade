@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 import { Hono, type Context } from "hono";
-import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -16,6 +15,7 @@ import { createInkadeAuth, isPlaceholderAuthSecret, type InkadeAuth } from "./au
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import { buildCorsOriginAllowlist, isAllowedCorsOrigin, isSameWebSocketOrigin } from "./auth/origin-policy.ts";
 import { createPrincipalMiddleware, parseBearerHeader, resolvePrincipalContextFromRequest } from "./auth/principal.ts";
+import { createBunCompressMiddleware } from "./lib/compress-middleware.ts";
 import {
   resolveProxyTrustFromEnv,
   sanitizeForwardedPrefix,
@@ -444,7 +444,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     return;
   });
   app.use("*", createRequestLoggerMiddleware(logger));
-  app.use("*", compress());
+  app.use("*", createBunCompressMiddleware());
   app.use("*", createSandboxIsolationMiddleware(runtimeConfig, { sidecarSecret, trustProxy }));
   app.use("*", async (c, next) => {
     await next();

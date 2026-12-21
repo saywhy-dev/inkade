@@ -6,8 +6,8 @@ import {
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentRecord,
-  type DocumentRevision,
   type ParsedMarkdownDocument,
+  type RevisionId,
   type Space,
   type UpdateDocumentInput,
 } from "@inkade/core";
@@ -145,23 +145,23 @@ async function recordDocumentUpdateAudit(
   principal: Principal,
   current: DocumentRecord,
   updated: DocumentRecord,
-  beforeRev: DocumentRevision | null,
+  beforeRevId: RevisionId | null,
   changeSummary: string | null | undefined,
   ctx?: ExecutionContext,
 ): Promise<void> {
   if (updated.version !== current.version) {
-    const afterRev = await deps.kernel.proseTree.getRevision(updated.id, updated.version);
+    const afterRevId = await deps.kernel.proseTree.getRevisionId(updated.id, updated.version);
     await deps.auditService?.captureOrRecord(
       principal,
       {
         spaceId: updated.spaceId,
         documentId: updated.id,
-        beforeRevisionId: beforeRev?.id ?? null,
-        afterRevisionId: afterRev?.id ?? null,
+        beforeRevisionId: beforeRevId,
+        afterRevisionId: afterRevId,
         diffPreview: buildCompactDiffPreview(current.contentMarkdown, updated.contentMarkdown),
-        reversible: Boolean(beforeRev && afterRev),
+        reversible: Boolean(beforeRevId && afterRevId),
         irreversibleReason:
-          beforeRev && afterRev ? null : "Missing before/after revision snapshot",
+          beforeRevId && afterRevId ? null : "Missing before/after revision snapshot",
         summary: changeSummary ?? `Updated "${resolveDocumentDisplayTitle(updated)}" (v${updated.version})`,
         fallbackAction: "document.update",
         fallbackResource: `document:${updated.id}`,
@@ -279,8 +279,8 @@ export async function updateDocumentOp(
   });
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
-  const { beforeRev, updated, updatedBacklinkSources } = await deps.kernel.tx.runInTx(async () => {
-    const preRev = await deps.kernel.proseTree.getLatestRevision(documentId);
+  const { beforeRevId, updated, updatedBacklinkSources } = await deps.kernel.tx.runInTx(async () => {
+    const preRevId = await deps.kernel.proseTree.getLatestRevisionId(documentId);
     const nextDoc = await deps.kernel.proseTree.updateDocument(
       principal.workspaceId,
       documentId,
@@ -313,7 +313,7 @@ export async function updateDocumentOp(
             allSpaces,
           )
         : [];
-    return { beforeRev: preRev, updated: nextDoc, updatedBacklinkSources: touchedSources };
+    return { beforeRevId: preRevId, updated: nextDoc, updatedBacklinkSources: touchedSources };
   });
 
   for (const afterSrc of updatedBacklinkSources) {
@@ -331,7 +331,7 @@ export async function updateDocumentOp(
     principal,
     current,
     updated,
-    beforeRev,
+    beforeRevId,
     input.changeSummary,
     ctx,
   );

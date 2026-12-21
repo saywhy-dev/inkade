@@ -172,6 +172,22 @@ export class RevisionOps {
     });
   }
 
+  getRevisionId(documentId: DocumentId, version: number): Promise<RevisionId | null> {
+    return syncToPromise(() => {
+      const row = this.ctx.db
+        .select({ id: documentRevisions.id })
+        .from(documentRevisions)
+        .where(
+          and(
+            eq(documentRevisions.documentId, documentId),
+            eq(documentRevisions.version, version),
+          ),
+        )
+        .get();
+      return row ? asRevisionId(row.id) : null;
+    });
+  }
+
   getRevisionById(revisionId: RevisionId): Promise<RevisionWithOutlineSnapshot | null> {
     return syncToPromise(() => {
       const row = this.ctx.db
@@ -199,6 +215,19 @@ export class RevisionOps {
         .limit(1)
         .get();
       return row ? mapDocumentRevisionRow(row) : null;
+    });
+  }
+
+  getLatestRevisionId(documentId: DocumentId): Promise<RevisionId | null> {
+    return syncToPromise(() => {
+      const row = this.ctx.db
+        .select({ id: documentRevisions.id })
+        .from(documentRevisions)
+        .where(eq(documentRevisions.documentId, documentId))
+        .orderBy(desc(documentRevisions.version))
+        .limit(1)
+        .get();
+      return row ? asRevisionId(row.id) : null;
     });
   }
 

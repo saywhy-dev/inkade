@@ -50,18 +50,56 @@ export function cosineSimilarity(a: readonly number[], b: readonly number[]): nu
   return sim;
 }
 
+const ASCII_WORD_TOKEN_RE = /^[a-z0-9_]+$/;
+
+function isWhitespaceCode(code: number): boolean {
+  if (code <= 0x20) {
+    return code === 0x20 || (code >= 0x09 && code <= 0x0d);
+  }
+  return (
+    code === 0x00a0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    code === 0xfeff
+  );
+}
+
+function isSingleCodePoint(token: string): boolean {
+  if (token.length <= 1) return true;
+  if (token.length !== 2) return false;
+  const high = token.charCodeAt(0);
+  const low = token.charCodeAt(1);
+  return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
+}
+
 function extractWeightedFeatures(text: string): Map<string, number> {
   const counts = new Map<string, number>();
   const tokenized = tokenizeForSearch(text);
   if (!tokenized) return counts;
 
-  const baseTokens = tokenized.split(/\s+/).filter(Boolean);
-  for (const token of baseTokens) {
-    const isSingleChar = Array.from(token).length <= 1;
-    const baseWeight = isSingleChar ? 0.65 : 1.35;
+  const len = tokenized.length;
+  let pos = 0;
+  while (pos < len) {
+    while (pos < len && isWhitespaceCode(tokenized.charCodeAt(pos))) {
+      pos += 1;
+    }
+    if (pos >= len) break;
+    let end = pos + 1;
+    while (end < len && !isWhitespaceCode(tokenized.charCodeAt(end))) {
+      end += 1;
+    }
+    const token = tokenized.slice(pos, end);
+    pos = end;
+
+    const baseWeight = isSingleCodePoint(token) ? 0.65 : 1.35;
     counts.set(`t:${token}`, (counts.get(`t:${token}`) ?? 0) + baseWeight);
 
-    if (/^[a-z0-9_]+$/.test(token) && token.length >= 4) {
+    if (token.length >= 4 && ASCII_WORD_TOKEN_RE.test(token)) {
       for (let i = 0; i <= token.length - 3; i++) {
         const trigram = token.slice(i, i + 3);
         counts.set(`g3:${trigram}`, (counts.get(`g3:${trigram}`) ?? 0) + 0.5);

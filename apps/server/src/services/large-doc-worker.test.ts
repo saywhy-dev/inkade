@@ -60,6 +60,39 @@ describe("LargeDocWorkerService", () => {
     expect((disposedErr as Error).message).toMatch(/disposed/i);
   });
 
+  test("parseDocument takes inline macrotask fast path for oversized plain prose without spawning parseLane worker", async () => {
+    const plainWorker = new LargeDocWorkerService({ thresholdChars: 1_024 });
+    activeWorkers.push(plainWorker);
+
+    const plainLarge = Array.from(
+      { length: 1_200 },
+      (_, idx) => `Plain paragraph ${idx} describing local knowledge storage and search quality.`,
+    ).join("\n\n");
+    expect(plainLarge.length).toBeGreaterThan(65_536);
+
+    const parsedPlain = await plainWorker.parseDocument(plainLarge);
+    expect(plainWorker.hasActiveWorker).toBe(false);
+    expect(parsedPlain).toEqual(parseDocumentOnce(plainLarge));
+
+    plainWorker.dispose();
+    let disposedPlainErr: unknown = null;
+    try {
+      await plainWorker.parseDocument(plainLarge);
+    } catch (err) {
+      disposedPlainErr = err;
+    }
+    expect(disposedPlainErr).toBeInstanceOf(Error);
+    expect((disposedPlainErr as Error).message).toMatch(/disposed/i);
+
+    const mdWorker = new LargeDocWorkerService({ thresholdChars: 1_024 });
+    activeWorkers.push(mdWorker);
+    const structuredLarge = `# Heading\n\n${plainLarge}`;
+    expect(structuredLarge.length).toBeGreaterThan(65_536);
+    const parsedStructured = await mdWorker.parseDocument(structuredLarge);
+    expect(mdWorker.hasActiveWorker).toBe(true);
+    expect(parsedStructured).toEqual(parseDocumentOnce(structuredLarge));
+  });
+
   test("parseDocumentCached does not pin multi-hundred-KiB strings in module cache", () => {
     const bigMd = `# Big\n\n${"z".repeat(LARGE_DOC_WORKER_THRESHOLD_CHARS)}`;
     const first = parseDocumentOnceCached(bigMd);

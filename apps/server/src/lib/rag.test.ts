@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hashTextForEmbedding } from "@inkade/core";
+import { DEFAULT_LOCAL_EMBEDDING_DIMENSIONS, fnv1a32, hashTextForEmbedding, tokenizeForSearch } from "@inkade/core";
 import {
   computeLocalTextEmbedding,
   computeRrfFusion,
@@ -36,6 +36,47 @@ describe("apps/server rag utilities", () => {
     expect(computeLocalTextEmbedding("   ", 64).every((n) => n === 0)).toBe(true);
     expect(hashTextForEmbedding("abc")).toBe(hashTextForEmbedding("abc"));
     expect(hashTextForEmbedding("abc")).not.toBe(hashTextForEmbedding("abd"));
+  });
+
+  test("computeLocalTextEmbedding stays bit-identical across ASCII, CJK, and emoji surrogate pairs", () => {
+    const referenceEmbedding = (text: string, dimensions = DEFAULT_LOCAL_EMBEDDING_DIMENSIONS): number[] => {
+      const dim = Math.max(1, Math.floor(dimensions));
+      const vec = new Array<number>(dim).fill(0);
+      const counts = new Map<string, number>();
+      const tokenized = tokenizeForSearch(text.slice(0, 20_000));
+      if (!tokenized) return vec;
+      for (const token of tokenized.split(/\s+/).filter(Boolean)) {
+        const weight = Array.from(token).length <= 1 ? 0.65 : 1.35;
+        counts.set(`t:${token}`, (counts.get(`t:${token}`) ?? 0) + weight);
+        if (/^[a-z0-9_]+$/.test(token) && token.length >= 4) {
+          for (let i = 0; i <= token.length - 3; i += 1) {
+            const trigram = token.slice(i, i + 3);
+            counts.set(`g3:${trigram}`, (counts.get(`g3:${trigram}`) ?? 0) + 0.5);
+          }
+        }
+      }
+      for (const [feature, rawWeight] of counts) {
+        const tfWeight = 1 + Math.log(Math.max(1, rawWeight));
+        const bucket = fnv1a32(feature, 0x811c9dc5) % dim;
+        const sign = (fnv1a32(feature, 0x9e3779b9) & 1) === 0 ? 1 : -1;
+        vec[bucket] = (vec[bucket] ?? 0) + sign * tfWeight;
+      }
+      let normSq = 0;
+      for (let i = 0; i < dim; i += 1) normSq += (vec[i] ?? 0) ** 2;
+      if (normSq === 0) return vec;
+      const norm = Math.sqrt(normSq);
+      return vec.map((v) => Number((v / norm).toFixed(8)));
+    };
+
+    const samples = [
+      "🚀 launch rocket 🚀🚀 alpha_beta123 xyz",
+      "中文语义检索与 English mixed\t\n\u3000fullwidth   tokens",
+      "a b c 🚀 🔥 🎯 single code points and longerword123",
+      "   \t\r\n   ",
+    ];
+    for (const sample of samples) {
+      expect(computeLocalTextEmbedding(sample, 128)).toEqual(referenceEmbedding(sample, 128));
+    }
   });
 
   test("computeRrfFusion merges multiple ranked lists with k=60", () => {

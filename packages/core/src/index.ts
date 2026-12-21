@@ -92,6 +92,7 @@ export {
 } from "./markdown/outline-parse.ts";
 export {
   extractExcerpt,
+  isPlainProseWithoutMarkdownSyntax,
   markdownToPlainText,
   parseDocumentOnce,
   parseDocumentOnceCached,
