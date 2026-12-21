@@ -763,7 +763,13 @@ export class EntityCommentService {
     }
 
     this.publishCommentEvent(principal, "updated", comment, ctx);
-    return { comment, binding, wakeEvent };
+    const enrichedBinding =
+      binding &&
+      binding.target.entityType === target.target.entityType &&
+      binding.target.entityId === target.target.entityId
+        ? { ...binding, targetTitle: target.title }
+        : binding;
+    return { comment, binding: enrichedBinding, wakeEvent };
   }
 
   /**

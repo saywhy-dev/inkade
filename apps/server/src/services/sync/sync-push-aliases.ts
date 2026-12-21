@@ -41,7 +41,13 @@ export function buildClientAliasKey(principal: Principal, clientId: string): Syn
   };
 }
 
-export function extractOpEntityId(op: SyncMutationOp): string {
+/**
+ * Returns the primary entity ID affected by a sync mutation result: for `daily.append`, the
+ * created outline node (`op.nodeId`) rather than the container daily document (`op.entityId`);
+ * for `prose.patch`, `op.documentId`; otherwise `op.entityId`.
+ * Use `getSyncOpContainerEntityId` in sync-engine when the container document ID is needed.
+ */
+export function extractOpAffectedEntityId(op: SyncMutationOp): string {
   if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) return op.nodeId;
   if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) return op.documentId;
   return op.entityId;
@@ -89,7 +95,7 @@ export function mapMutationErrorToRejectedResult(
     mutationId,
     status: "rejected" as const,
     entityType: resolveSyncOpMetadata(op).entityType,
-    entityId: extractOpEntityId(op),
+    entityId: extractOpAffectedEntityId(op),
   };
   if (err instanceof SyncRejectedError) {
     return { ...base, errorCode: err.errorCode, errorMessage: err.message };

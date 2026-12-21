@@ -227,7 +227,11 @@ export async function delegateToAgentOp(
       taskId: task.id,
       bindingId: binding.id,
     });
-    return { task: updatedTask, binding, assignment };
+    return {
+      task: updatedTask,
+      binding: { ...binding, targetTitle: updatedTask.title },
+      assignment,
+    };
   });
 
   if (deps.onWakeEvent) {
@@ -316,7 +320,10 @@ export async function releaseDelegateOp(
             : existing;
       }
     }
-    return { task: updatedTask, binding: releasedBinding };
+    return {
+      task: updatedTask,
+      binding: releasedBinding ? { ...releasedBinding, targetTitle: updatedTask.title } : null,
+    };
   });
 
   await recordTaskAudit(
@@ -441,7 +448,11 @@ export async function cancelDelegateOp(
     ctx,
   );
   publishTaskEvent(deps, principal, "revoked", outcome.task, ctx, { cancelState });
-  return { task: outcome.task, binding: outcome.binding, cancelState };
+  return {
+    task: outcome.task,
+    binding: outcome.binding ? { ...outcome.binding, targetTitle: outcome.task.title } : null,
+    cancelState,
+  };
 }
 
 export async function listAssignmentsOp(

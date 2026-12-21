@@ -24,7 +24,11 @@ import {
 const SAFE_PUSH_BATCH_BYTES = Math.min(SYNC_MAX_BATCH_BYTES, 440 * 1024);
 const TEXT_ENCODER = new TextEncoder();
 
-function extractOpEntityId(op: SyncMutationOp): string {
+/**
+ * Returns the primary affected entity ID for a sync mutation op: for `daily.append`, `op.nodeId`
+ * (the appended outline node) rather than the container daily document (`op.entityId`).
+ */
+function extractOpAffectedEntityId(op: SyncMutationOp): string {
   switch (op.op) {
     case SYNC_OP_NAMES.byKey.ProsePatch:
       return op.documentId;
@@ -69,7 +73,7 @@ function captureAssignedTaskFields(
   const taskKey = typeof keyRaw === "string" ? keyRaw : null;
   if (sequenceNumber !== null || taskKey !== null) {
     state.assignedTaskFields.set(
-      result.canonicalEntityId ?? extractOpEntityId(envelope.op),
+      result.canonicalEntityId ?? extractOpAffectedEntityId(envelope.op),
       { sequenceNumber, taskKey },
     );
   }
@@ -177,7 +181,7 @@ export async function pushTierEnvelopes(
       recordWrittenEntityId(
         state.writtenEntityIdsByType,
         writtenEntityType,
-        res.canonicalEntityId ?? extractOpEntityId(sentEnv.op),
+        res.canonicalEntityId ?? extractOpAffectedEntityId(sentEnv.op),
       );
       onAfterEnvelopeApplied?.(sentEnv, res);
       state.completedMutationIds.add(sentEnv.mutationId);

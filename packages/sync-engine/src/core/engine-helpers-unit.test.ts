@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asObjectId,
+  asOutlineNodeId,
   asSpaceId,
   measureSyncPushRequestUtf8Bytes,
   LOCAL_SYNC_STORAGE_VERSION,
@@ -18,7 +19,7 @@ import {
   extractErrorCode,
   extractErrorMessage,
   extractErrorStatus,
-  getSyncOpEntityId,
+  getSyncOpContainerEntityId,
   isCustomObjectLifecycleOp,
   isCustomObjectPatchOp,
   isCustomObjectUpsertOp,
@@ -92,7 +93,7 @@ describe("engine-helpers pure unit boundaries", () => {
       }),
     ).toBe(false);
     expect(
-      getSyncOpEntityId({
+      getSyncOpContainerEntityId({
         op: "prose.patch",
         documentId: asDocumentId("doc_id_p"),
         baseVersion: 1,
@@ -101,6 +102,23 @@ describe("engine-helpers pure unit boundaries", () => {
         referencedAttachmentIds: [],
       }),
     ).toBe("doc_id_p");
+    expect(
+      getSyncOpContainerEntityId({
+        op: "daily.append",
+        entityId: "daily:2026-12-21",
+        date: "2026-12-21",
+        nodeId: asOutlineNodeId("nod_daily_1"),
+        input: { contentMarkdown: "entry" },
+      }),
+    ).toBe("daily:2026-12-21");
+    expect(
+      getSyncOpContainerEntityId({
+        op: "object.upsert",
+        entityType: CUSTOM_TYPE,
+        entityId: asObjectId("obj_x"),
+        payload: { spaceId: SPC_ID, title: "X", data: {} },
+      }),
+    ).toBe("obj_x");
 
     expect(measureSyncPushRequestUtf8Bytes({ clientId: "中", mutations: [] })).toBe(
       new TextEncoder().encode(JSON.stringify({ clientId: "中", mutations: [] })).byteLength,

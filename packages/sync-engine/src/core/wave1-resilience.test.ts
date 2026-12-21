@@ -19,7 +19,7 @@ import {
   type OutboxMutationRecord,
   type SyncTransport,
 } from "../index.ts";
-import { getSyncOpEntityId } from "./engine-helpers.ts";
+import { getSyncOpContainerEntityId } from "./engine-helpers.ts";
 import { isQuotaExceededError } from "./quota.ts";
 import { settlePushResult } from "./rebase.ts";
 
@@ -63,7 +63,7 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
         results: req.mutations.map((m) => ({
           mutationId: m.mutationId,
           status: "applied" as const,
-          canonicalEntityId: getSyncOpEntityId(m.op),
+          canonicalEntityId: getSyncOpContainerEntityId(m.op),
           newVersion: 1,
           syncSeq: 1,
         })),

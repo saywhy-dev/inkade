@@ -66,7 +66,13 @@ export function isCustomObjectLifecycleOp(op: SyncMutationOp): op is CustomObjec
   return op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle && isCustomEntityType(op.entityType);
 }
 
-export function getSyncOpEntityId(op: SyncMutationOp): string {
+/**
+ * Returns the container/root entity ID for a sync mutation op: for `prose.patch`, `op.documentId`;
+ * for `daily.append`, `op.entityId` (the parent daily document ID or `daily:YYYY-MM-DD` placeholder,
+ * NOT the created outline node `op.nodeId`); otherwise `op.entityId`.
+ * Use `extractOpAffectedEntityId` on the server when the affected child node ID is needed.
+ */
+export function getSyncOpContainerEntityId(op: SyncMutationOp): string {
   return op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId;
 }
 

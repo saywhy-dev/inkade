@@ -22,7 +22,7 @@ import {
 import type { OutboxMutationRecord, SyncTransport } from "../types/index.ts";
 import { AttachmentSyncManager } from "./attachment-gc.ts";
 import { SyncEngine } from "./engine.ts";
-import { getSyncOpEntityId, UnknownSyncEntityTypeError } from "./engine-helpers.ts";
+import { getSyncOpContainerEntityId, UnknownSyncEntityTypeError } from "./engine-helpers.ts";
 import { MemoryOutboxStore } from "./memory-outbox-store.ts";
 import { MemoryReplicaStore } from "./memory-replica-store.ts";
 import { packPushBatch } from "./partitioner.ts";
@@ -115,7 +115,7 @@ function createBaseTransport(handlers: {
           results: req.mutations.map((m) => ({
             mutationId: m.mutationId,
             status: "applied" as const,
-            canonicalEntityId: getSyncOpEntityId(m.op),
+            canonicalEntityId: getSyncOpContainerEntityId(m.op),
             newVersion: 1,
             syncSeq: 1,
           })),
@@ -1035,7 +1035,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               ...(bad && mode === "unknown_entity"
                 ? { entityType: "future_unknown_kind" as unknown as OpenEntityType }
                 : {}),
-              canonicalEntityId: getSyncOpEntityId(m.op),
+              canonicalEntityId: getSyncOpContainerEntityId(m.op),
               newVersion: 1,
               syncSeq: 5,
             })),
@@ -1134,7 +1134,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           syncEpoch: EPOCH_1,
           serverCurrentSeq: 3,
           results: req.mutations.map((m) => {
-            const primaryId = getSyncOpEntityId(m.op);
+            const primaryId = getSyncOpContainerEntityId(m.op);
             if (rejectM1Once && primaryId === tId1) {
               rejectM1Once = false;
               return {
@@ -1600,7 +1600,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             serverCurrentSeq: 6,
             workspaceSchemaVersion: 1,
             results: req.mutations.map((m) => {
-              const targetId = getSyncOpEntityId(m.op) as DocumentId;
+              const targetId = getSyncOpContainerEntityId(m.op) as DocumentId;
               if (targetId === conflictDoc.id && !resolveServerConflict) {
                 const remoteDoc: DocumentRecord = {
                   ...conflictDoc,
@@ -1748,7 +1748,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           }),
         push: (req) => {
           pushCall += 1;
-          const ids = req.mutations.map((m) => getSyncOpEntityId(m.op));
+          const ids = req.mutations.map((m) => getSyncOpContainerEntityId(m.op));
           pushedBatches.push(ids);
           if (pushCall === 2) {
             engine.setOnline(false);
@@ -1763,7 +1763,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             results: req.mutations.map((m) => ({
               mutationId: m.mutationId,
               status: "applied" as const,
-              canonicalEntityId: getSyncOpEntityId(m.op),
+              canonicalEntityId: getSyncOpContainerEntityId(m.op),
               newVersion: 2,
               syncSeq: 2,
             })),

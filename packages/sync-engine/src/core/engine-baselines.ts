@@ -29,7 +29,7 @@ import type {
 import {
   buildSearchDocInputFromRecord,
   createInitialMeta,
-  getSyncOpEntityId,
+  getSyncOpContainerEntityId,
 } from "./engine-helpers.ts";
 import { shouldApplyIncomingReplicaEntity } from "./replica-consistency.ts";
 import type {
@@ -130,7 +130,7 @@ export function collectAffectedEntityRefsForOp(op: SyncMutationOp): readonly Ent
       { entityType: "document", entityId: op.entityId },
     ];
   }
-  return [{ entityType: resolveSyncOpMetadata(op).entityType, entityId: getSyncOpEntityId(op) }];
+  return [{ entityType: resolveSyncOpMetadata(op).entityType, entityId: getSyncOpContainerEntityId(op) }];
 }
 
 export async function captureConfirmedBaselinesBeforeProjection(

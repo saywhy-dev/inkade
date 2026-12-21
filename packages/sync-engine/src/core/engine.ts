@@ -51,7 +51,7 @@ import {
 import {
   buildEngineStateSnapshot,
   extractErrorMessage,
-  getSyncOpEntityId,
+  getSyncOpContainerEntityId,
   SyncEngineOperationError,
 } from "./engine-helpers.ts";
 import {
@@ -213,7 +213,7 @@ export class SyncEngine {
     const outboxEntry =
       rawOutboxEntry &&
       resolveSyncOpMetadata(rawOutboxEntry.op).entityType === input.entityType &&
-      getSyncOpEntityId(rawOutboxEntry.op) === input.entityId
+      getSyncOpContainerEntityId(rawOutboxEntry.op) === input.entityId
         ? rawOutboxEntry
         : null;
     const deadLetterEntry =
@@ -221,7 +221,7 @@ export class SyncEngine {
         (d) =>
           d.mutationId === input.mutationId &&
           resolveSyncOpMetadata(d.op).entityType === input.entityType &&
-          getSyncOpEntityId(d.op) === input.entityId,
+          getSyncOpContainerEntityId(d.op) === input.entityId,
       ) ?? null;
     const key = makeSettlementKey(input.entityType, input.entityId, input.mutationId);
     const discarded = this.discardedMutations.get(key);

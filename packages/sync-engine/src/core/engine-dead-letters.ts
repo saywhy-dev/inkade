@@ -12,7 +12,7 @@ import type { DeadLetterRecord, OutboxMutationRecord } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import { projectDocumentMarkdownToReplicaAndSearch } from "./conflict-resolution-helpers.ts";
 import {
-  getSyncOpEntityId,
+  getSyncOpContainerEntityId,
   SyncEngineOperationError,
 } from "./engine-helpers.ts";
 import {
@@ -46,7 +46,7 @@ export interface DiscardedMutationIdentity {
 function toDiscardedIdentity(mutationId: string, op: SyncMutationOp): DiscardedMutationIdentity {
   return {
     entityType: resolveSyncOpMetadata(op).entityType,
-    entityId: getSyncOpEntityId(op),
+    entityId: getSyncOpContainerEntityId(op),
     mutationId,
   };
 }
@@ -364,7 +364,7 @@ function toEntitySummary(
   return {
     mutationId,
     entityType: resolveSyncOpMetadata(op).entityType,
-    entityId: getSyncOpEntityId(op),
+    entityId: getSyncOpContainerEntityId(op),
     op: op.op,
     relation,
     status,

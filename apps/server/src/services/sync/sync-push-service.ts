@@ -51,7 +51,7 @@ import {
   GroupRollbackSignal,
   buildClientAliasKey,
   buildScopedIdempotencyClientKey,
-  extractOpEntityId,
+  extractOpAffectedEntityId,
 } from "./sync-push-aliases.ts";
 import {
   createSyncMutationCommand,
@@ -545,7 +545,7 @@ export class SyncPushService {
                 mutationId: env.mutationId,
                 status: "rejected" as const,
                 entityType: resolveSyncOpMetadata(env.op).entityType,
-                entityId: extractOpEntityId(env.op),
+                entityId: extractOpAffectedEntityId(env.op),
                 errorCode: "GROUP_ABORTED",
                 errorMessage: `Atomic group "${groupId}" rolled back due to failed mutation ${failedMutationId}`,
               },
@@ -619,7 +619,7 @@ export class SyncPushService {
       mutationId: envelope.mutationId,
       status: handled.status,
       entityType: resolveSyncOpMetadata(rewrittenOp).entityType,
-      entityId: extractOpEntityId(rewrittenOp),
+      entityId: extractOpAffectedEntityId(rewrittenOp),
       ...(handled.canonicalEntityId !== undefined
         ? { canonicalEntityId: handled.canonicalEntityId }
         : {}),

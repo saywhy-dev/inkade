@@ -9,7 +9,6 @@ import {
   isCustomEntityType,
   type DocumentVisibility,
   type OpenEntityType,
-  type Space,
   type SpaceId,
   type SyncEntityType,
   type Workspace,
@@ -17,6 +16,7 @@ import {
 import { documents, objects, projects, spaces, tasks, workspaces } from "../../schema/sqlite.ts";
 import type { SyncChangeRecordInput, SyncHydratedEntityItem, SyncScopeFilter } from "./stores/sync-audit/types.ts";
 import { chunkIdsForInArray, loadTagsForEntitiesSync, nowIso, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapSpaceRow } from "./mappers/workspace.ts";
 import {
   isEntityOrNullableSpaceAllowed,
   isEntitySpaceAllowed,
@@ -207,23 +207,6 @@ function mapWorkspaceToSyncData(row: typeof workspaces.$inferSelect): Workspace 
   return { id: asWorkspaceId(row.id), slug: row.slug, name: row.name, ownerUserId: asUserId(row.ownerUserId), createdAt: row.createdAt, updatedAt: row.updatedAt };
 }
 
-function mapSpaceToSyncData(row: typeof spaces.$inferSelect): Space {
-  return {
-    id: asSpaceId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    parentId: row.parentId ? asSpaceId(row.parentId) : null,
-    slug: row.slug,
-    name: row.name,
-    icon: row.icon ?? undefined,
-    color: row.color ?? undefined,
-    defaultKind: row.defaultKind ?? undefined,
-    sortOrder: row.sortOrder,
-    archivedAt: row.archivedAt,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
 export function hydrateWorkspaceEntity(hydrate: SyncHydrateContext, wsMap: SyncSeqMap | undefined): SyncHydratedEntityItem[] {
   if (!wsMap?.has(hydrate.workspaceId) || !isEntityTypeAllowed("workspace", null, hydrate.scope)) return [];
   const row = hydrate.ctx.db.select().from(workspaces).where(eq(workspaces.id, hydrate.workspaceId)).get();
@@ -238,7 +221,7 @@ export function hydrateSpaceEntities(hydrate: SyncHydrateContext, spaceMap: Sync
   );
   return rows
     .filter((row) => isEntityOrNullableSpaceAllowed(row.id, hydrate.scope))
-    .map((row) => ({ entityType: "space", entityId: row.id, syncSeq: spaceMap.get(row.id)!, scopeRootType: "space", scopeRootId: row.id, spaceId: asSpaceId(row.id), data: mapSpaceToSyncData(row) }));
+    .map((row) => ({ entityType: "space", entityId: row.id, syncSeq: spaceMap.get(row.id)!, scopeRootType: "space", scopeRootId: row.id, spaceId: asSpaceId(row.id), data: mapSpaceRow(row) }));
 }
 
 interface RawBackfillRow {

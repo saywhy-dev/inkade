@@ -261,3 +261,320 @@ export function parseMobileCrashDraftEnvelope(
     },
   };
 }
+
+export const STORAGE_MIGRATION_RECORD_SCHEMA_VERSION = 1 as const;
+
+const STORAGE_MIGRATION_SURFACE_VALUES = [
+  "web",
+  "mobile",
+  "sync_engine",
+  "desktop",
+  "clipper",
+] as const;
+export type StorageMigrationSurface = (typeof STORAGE_MIGRATION_SURFACE_VALUES)[number];
+
+const STORAGE_MIGRATION_PHASE_VALUES = [
+  "preparing",
+  "copying",
+  "reconciling",
+  "committed",
+  "verified",
+  "completed",
+  "aborted",
+] as const;
+export type StorageMigrationPhase = (typeof STORAGE_MIGRATION_PHASE_VALUES)[number];
+
+const FORBIDDEN_CHECKSUM_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+export interface StorageMigrationCounts {
+  readonly outbox: number;
+  readonly deadLetters: number;
+  readonly pendingBlobs: number;
+  readonly aliases: number;
+  readonly drafts: number;
+}
+
+export interface StorageMigrationRecord {
+  readonly schemaVersion: typeof STORAGE_MIGRATION_RECORD_SCHEMA_VERSION;
+  readonly surface: StorageMigrationSurface;
+  readonly fromStorageVersion: number;
+  readonly toStorageVersion: number;
+  readonly fromNamespace: string;
+  readonly toNamespace: string;
+  readonly phase: StorageMigrationPhase;
+  readonly startedAt: string;
+  readonly updatedAt: string;
+  readonly committedAt: string | null;
+  readonly completedAt: string | null;
+  readonly checksums: Readonly<Record<string, string>>;
+  readonly counts: StorageMigrationCounts;
+  readonly clientIdHash: string | null;
+  readonly lastError: string | null;
+}
+
+function readRequiredNonEmptyString(
+  rec: Readonly<Record<string, unknown>>,
+  key: string,
+): LocalCodecParseResult<string> {
+  const value = rec[key];
+  if (value === undefined) return fail("missing_field", `storage migration record missing ${key}`);
+  if (!isNonEmptyStringPure(value) || value.trim().length === 0) {
+    return fail("invalid_field", `storage migration record ${key} must be a non-empty string`);
+  }
+  return { ok: true, value };
+}
+
+function readRequiredNullableString(
+  rec: Readonly<Record<string, unknown>>,
+  key: string,
+): LocalCodecParseResult<string | null> {
+  const value = rec[key];
+  if (value === undefined) return fail("missing_field", `storage migration record missing ${key}`);
+  if (!isNullableStringPure(value)) {
+    return fail("invalid_field", `storage migration record ${key} must be a string or null`);
+  }
+  if (value !== null && value.trim().length === 0) {
+    return fail(
+      "invalid_field",
+      `storage migration record ${key} must be a non-empty string or null`,
+    );
+  }
+  return { ok: true, value };
+}
+
+function parseStorageMigrationChecksums(
+  raw: unknown,
+): LocalCodecParseResult<Readonly<Record<string, string>>> {
+  if (raw === undefined) return fail("missing_field", "storage migration record missing checksums");
+  if (!isPlainRecordPure(raw)) {
+    return fail("invalid_field", "storage migration record checksums must be a JSON object");
+  }
+  const checksums: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key.trim().length === 0) {
+      return fail("invalid_field", "storage migration record checksum key must be non-empty");
+    }
+    if (FORBIDDEN_CHECKSUM_KEYS.has(key)) {
+      return fail("invalid_field", `storage migration record checksum key is forbidden: ${key}`);
+    }
+    if (typeof value !== "string" || value.trim().length === 0) {
+      return fail(
+        "invalid_field",
+        `storage migration record checksum "${key}" must be a non-empty string`,
+      );
+    }
+    checksums[key] = value;
+  }
+  return { ok: true, value: checksums };
+}
+
+function readRequiredNonNegSafeInt(
+  rec: Readonly<Record<string, unknown>>,
+  key: string,
+  label: string,
+): LocalCodecParseResult<number> {
+  const value = rec[key];
+  if (value === undefined) return fail("missing_field", `${label} missing ${key}`);
+  if (!isNonNegSafeIntPure(value)) {
+    return fail("invalid_field", `${label}.${key} must be a non-negative integer`);
+  }
+  return { ok: true, value };
+}
+
+function parseStorageMigrationCounts(
+  raw: unknown,
+): LocalCodecParseResult<StorageMigrationCounts> {
+  if (raw === undefined) return fail("missing_field", "storage migration record missing counts");
+  if (!isPlainRecordPure(raw)) {
+    return fail("invalid_field", "storage migration record counts must be a JSON object");
+  }
+  const label = "storage migration record counts";
+  const outbox = readRequiredNonNegSafeInt(raw, "outbox", label);
+  if (!outbox.ok) return outbox;
+  const deadLetters = readRequiredNonNegSafeInt(raw, "deadLetters", label);
+  if (!deadLetters.ok) return deadLetters;
+  const pendingBlobs = readRequiredNonNegSafeInt(raw, "pendingBlobs", label);
+  if (!pendingBlobs.ok) return pendingBlobs;
+  const aliases = readRequiredNonNegSafeInt(raw, "aliases", label);
+  if (!aliases.ok) return aliases;
+  const drafts = readRequiredNonNegSafeInt(raw, "drafts", label);
+  if (!drafts.ok) return drafts;
+  return {
+    ok: true,
+    value: {
+      outbox: outbox.value,
+      deadLetters: deadLetters.value,
+      pendingBlobs: pendingBlobs.value,
+      aliases: aliases.value,
+      drafts: drafts.value,
+    },
+  };
+}
+
+function parseStorageMigrationSurface(raw: unknown): StorageMigrationSurface | null {
+  if (typeof raw !== "string") return null;
+  for (const candidate of STORAGE_MIGRATION_SURFACE_VALUES) {
+    if (candidate === raw) return candidate;
+  }
+  return null;
+}
+
+function parseStorageMigrationPhase(raw: unknown): StorageMigrationPhase | null {
+  if (typeof raw !== "string") return null;
+  for (const candidate of STORAGE_MIGRATION_PHASE_VALUES) {
+    if (candidate === raw) return candidate;
+  }
+  return null;
+}
+
+function parseStorageMigrationHeader(
+  rec: Readonly<Record<string, unknown>>,
+): LocalCodecParseResult<{
+  readonly schemaVersion: typeof STORAGE_MIGRATION_RECORD_SCHEMA_VERSION;
+  readonly surface: StorageMigrationSurface;
+  readonly phase: StorageMigrationPhase;
+  readonly fromStorageVersion: number;
+  readonly toStorageVersion: number;
+}> {
+  if (rec.schemaVersion !== STORAGE_MIGRATION_RECORD_SCHEMA_VERSION) {
+    return fail("invalid_field", `storage migration record has unsupported schemaVersion: ${String(rec.schemaVersion)}`);
+  }
+  const surface = parseStorageMigrationSurface(rec.surface);
+  if (surface === null) {
+    return fail("invalid_field", `storage migration record has invalid surface: ${String(rec.surface)}`);
+  }
+  const phase = parseStorageMigrationPhase(rec.phase);
+  if (phase === null) {
+    return fail("invalid_field", `storage migration record has invalid phase: ${String(rec.phase)}`);
+  }
+  if (!isNonNegSafeIntPure(rec.fromStorageVersion) || !isNonNegSafeIntPure(rec.toStorageVersion)) {
+    return fail("invalid_field", "storage migration record versions must be non-negative integers");
+  }
+  if (rec.fromStorageVersion >= rec.toStorageVersion) {
+    return fail(
+      "invalid_field",
+      `storage migration record requires fromStorageVersion < toStorageVersion (${rec.fromStorageVersion} >= ${rec.toStorageVersion})`,
+    );
+  }
+  return {
+    ok: true,
+    value: {
+      schemaVersion: STORAGE_MIGRATION_RECORD_SCHEMA_VERSION,
+      surface,
+      phase,
+      fromStorageVersion: rec.fromStorageVersion,
+      toStorageVersion: rec.toStorageVersion,
+    },
+  };
+}
+
+function validateStorageMigrationPhaseTimestamps(
+  phase: StorageMigrationPhase,
+  committedAt: string | null,
+  completedAt: string | null,
+): LocalCodecParseResult<true> {
+  if (phase === "committed" || phase === "verified") {
+    if (committedAt === null || completedAt !== null) {
+      return fail(
+        "invalid_field",
+        `storage migration record phase "${phase}" requires committedAt !== null and completedAt === null`,
+      );
+    }
+    return { ok: true, value: true };
+  }
+  if (phase === "completed") {
+    if (committedAt === null || completedAt === null) {
+      return fail(
+        "invalid_field",
+        'storage migration record phase "completed" requires committedAt !== null and completedAt !== null',
+      );
+    }
+    return { ok: true, value: true };
+  }
+  if (committedAt !== null || completedAt !== null) {
+    return fail(
+      "invalid_field",
+      `storage migration record phase "${phase}" requires committedAt === null and completedAt === null`,
+    );
+  }
+  return { ok: true, value: true };
+}
+
+/**
+ * Pure, zero-Zod validator for persisted one-way storage migration records shared by Web, Mobile,
+ * sync-engine, Desktop, and Clipper. Callers must fail closed on `{ ok: false }`.
+ */
+export function parseStorageMigrationRecord(
+  raw: string | null,
+): LocalCodecParseResult<StorageMigrationRecord> | null {
+  if (raw === null || raw.length === 0) return null;
+  const objRes = parseJsonPlainObject(raw, "storage migration record");
+  if (!objRes.ok) return objRes;
+  const rec = objRes.value;
+
+  const headerRes = parseStorageMigrationHeader(rec);
+  if (!headerRes.ok) return headerRes;
+  const fromNamespace = readRequiredNonEmptyString(rec, "fromNamespace");
+  if (!fromNamespace.ok) return fromNamespace;
+  const toNamespace = readRequiredNonEmptyString(rec, "toNamespace");
+  if (!toNamespace.ok) return toNamespace;
+  const startedAt = readRequiredNonEmptyString(rec, "startedAt");
+  if (!startedAt.ok) return startedAt;
+  const updatedAt = readRequiredNonEmptyString(rec, "updatedAt");
+  if (!updatedAt.ok) return updatedAt;
+  const committedAt = readRequiredNullableString(rec, "committedAt");
+  if (!committedAt.ok) return committedAt;
+  const completedAt = readRequiredNullableString(rec, "completedAt");
+  if (!completedAt.ok) return completedAt;
+  const phaseTimestamps = validateStorageMigrationPhaseTimestamps(
+    headerRes.value.phase,
+    committedAt.value,
+    completedAt.value,
+  );
+  if (!phaseTimestamps.ok) return phaseTimestamps;
+  const clientIdHash = readRequiredNullableString(rec, "clientIdHash");
+  if (!clientIdHash.ok) return clientIdHash;
+  const lastError = readRequiredNullableString(rec, "lastError");
+  if (!lastError.ok) return lastError;
+  const checksums = parseStorageMigrationChecksums(rec.checksums);
+  if (!checksums.ok) return checksums;
+  const counts = parseStorageMigrationCounts(rec.counts);
+  if (!counts.ok) return counts;
+
+  return {
+    ok: true,
+    value: {
+      ...headerRes.value,
+      fromNamespace: fromNamespace.value,
+      toNamespace: toNamespace.value,
+      startedAt: startedAt.value,
+      updatedAt: updatedAt.value,
+      committedAt: committedAt.value,
+      completedAt: completedAt.value,
+      checksums: checksums.value,
+      counts: counts.value,
+      clientIdHash: clientIdHash.value,
+      lastError: lastError.value,
+    },
+  };
+}
+
+export function serializeStorageMigrationRecord(record: StorageMigrationRecord): string {
+  return JSON.stringify(record);
+}
+
+/**
+ * Post-commit crashes (`committed` / `verified`) MUST resume forward to verification and cleanup;
+ * callers must never blindly roll back to the pre-migration storage generation once committed.
+ */
+export function shouldResumeStorageMigrationForward(record: StorageMigrationRecord): boolean {
+  return record.phase === "committed" || record.phase === "verified";
+}
+
+export function isStorageMigrationTerminalComplete(record: StorageMigrationRecord): boolean {
+  return record.phase === "completed";
+}

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  asDocumentId,
   asSpaceId,
   asUserId,
   asWorkspaceId,
@@ -33,6 +34,7 @@ import {
   isTrustTierAllowed,
 } from "./sync-hydrate-scope.ts";
 import { backfillSyncChecksumsIfEmptySync } from "./sync-hydrate-core.ts";
+import { mapSpaceRow } from "./mappers/workspace.ts";
 import {
   deleteScopeRootChildChecksumsSync,
   recordRestoredEntityChildrenSync,
@@ -634,5 +636,46 @@ describe("V2 sync engine, multi-entity hydration & scope-root lifecycle", () => 
       principalKey: "u:1",
     });
     expect(emptyTrustWhere.clauses.some((c) => c.startsWith("NOT ("))).toBe(true);
+  });
+
+  test("hydrateSpaceEntities preserves guidanceDocId identically to mapSpaceRow for both set and null values", async () => {
+    const bundle = setupSyncBundle();
+    try {
+      const spWithGuidance = asSpaceId("spc_guidance_set");
+      const spNullGuidance = asSpaceId("spc_guidance_null");
+      const guidanceDocId = asDocumentId("doc_guidance_01");
+      seedSpace(bundle, spWithGuidance, "With Guidance");
+      seedSpace(bundle, spNullGuidance, "Without Guidance");
+      seedDoc(bundle, guidanceDocId, spWithGuidance, "article", "Space Guidance");
+      bundle.sqlite
+        .query(
+          `UPDATE documents SET owner_attested_at = ?, owner_attested_by = ?, owner_attested_hash = ? WHERE id = ?`,
+        )
+        .run(TS, "usr_owner", "a".repeat(64), guidanceDocId);
+      bundle.sqlite
+        .query(`UPDATE spaces SET guidance_doc_id = ? WHERE id = ?`)
+        .run(guidanceDocId, spWithGuidance);
+
+      const hydrated = await bundle.sync.hydrateEntitiesForSync(
+        WS_ID,
+        { allowedSpaceIds: "*", principalKey: "user:owner" },
+        [
+          { entityType: "space", entityId: spWithGuidance, syncSeq: 10 },
+          { entityType: "space", entityId: spNullGuidance, syncSeq: 11 },
+        ],
+      );
+      const rawRows = bundle.db.select().from(spaces).all();
+      const rowWith = rawRows.find((r) => r.id === spWithGuidance)!;
+      const rowNull = rawRows.find((r) => r.id === spNullGuidance)!;
+      const hydWith = hydrated.find((item) => item.entityId === spWithGuidance)?.data;
+      const hydNull = hydrated.find((item) => item.entityId === spNullGuidance)?.data;
+
+      expect(hydWith).toEqual(mapSpaceRow(rowWith));
+      expect((hydWith as { guidanceDocId?: string | null }).guidanceDocId).toBe(guidanceDocId);
+      expect(hydNull).toEqual(mapSpaceRow(rowNull));
+      expect((hydNull as { guidanceDocId?: string | null }).guidanceDocId).toBeNull();
+    } finally {
+      bundle.sqlite.close();
+    }
   });
 });

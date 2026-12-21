@@ -34,7 +34,7 @@ import {
   registerAutoCleanup,
 } from "../../test/harness.ts";
 import type { Principal } from "../../types.ts";
-import { buildScopedIdempotencyClientKey, mapMutationErrorToRejectedResult } from "./sync-push-aliases.ts";
+import { buildScopedIdempotencyClientKey, extractOpAffectedEntityId, mapMutationErrorToRejectedResult } from "./sync-push-aliases.ts";
 import { SyncPushService } from "./sync-push-service.ts";
 import { createSyncGroupPrepareContext } from "./sync-push-inline-refs.ts";
 import { recordPendingDocumentUpsertState } from "./sync-push-staged-auth.ts";
@@ -2534,5 +2534,42 @@ describe("SyncPushService staged-body preparation (D0)", () => {
       ]),
     );
     expect(delOk.results[0]).toMatchObject({ status: "applied" });
+  });
+
+  test("extractOpAffectedEntityId distinguishes daily.append nodeId from prose.patch documentId and object.upsert entityId", () => {
+    const nodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const docId = createClientDeterministicId(ID_PREFIXES.document);
+    expect(
+      extractOpAffectedEntityId({
+        op: "daily.append",
+        entityId: "daily:2026-12-21",
+        date: "2026-12-21",
+        nodeId,
+        input: { contentMarkdown: "entry" },
+      }),
+    ).toBe(nodeId);
+    expect(
+      extractOpAffectedEntityId({
+        op: "prose.patch",
+        documentId: docId,
+        baseVersion: 1,
+        baseContentSha256: "a".repeat(64),
+        contentMarkdown: "body",
+        referencedAttachmentIds: [],
+      }),
+    ).toBe(docId);
+    expect(
+      extractOpAffectedEntityId({
+        op: "object.upsert",
+        entityType: "document",
+        entityId: docId,
+        payload: {
+          spaceId: DEFAULT_SPACE_IDS.inbox,
+          kind: "article",
+          title: "Doc",
+          contentMarkdown: "",
+        },
+      }),
+    ).toBe(docId);
   });
 });

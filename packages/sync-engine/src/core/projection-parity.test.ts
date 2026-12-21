@@ -41,7 +41,7 @@ import {
   readConfirmedBaselines,
   readPersistedDiscardedMutations,
 } from "./engine-baselines.ts";
-import { getSyncOpEntityId } from "./engine-helpers.ts";
+import { getSyncOpContainerEntityId } from "./engine-helpers.ts";
 import { createEngineContext } from "./engine-lifecycle.ts";
 import { EngineTimerController } from "./engine-timers.ts";
 
@@ -1091,7 +1091,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
           syncEpoch: "ep_r3_matrix",
           serverCurrentSeq: 40,
           results: req.mutations.map((m) => {
-            const targetId = getSyncOpEntityId(m.op);
+            const targetId = getSyncOpContainerEntityId(m.op);
             if (m.op.op === "outline.batch") {
               const serverNode: OutlineNode = {
                 id: NODE_BASE,

@@ -233,6 +233,7 @@ describe("Sync push dual-engine write integrity", () => {
       title: "Queued Sync Delegation",
     });
     expect(delegated.binding.externalThreadId.startsWith(PENDING_THREAD_PREFIX)).toBe(true);
+    expect(delegated.binding.targetTitle).toBe(created.title);
     expect(delegated.task.statusId).toBe(priorStatusId);
 
     // 1. In-place upsert updating externalThreadId while staying queued succeeds (no false CONFLICT) and does NOT promote task.

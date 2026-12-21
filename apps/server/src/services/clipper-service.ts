@@ -234,7 +234,7 @@ export class ClipperService {
       normalizedUrl,
       document: match,
       comments: commentsRes.comments,
-      threadBindings,
+      threadBindings: threadBindings.map((binding) => ({ ...binding, targetTitle: match.title })),
     };
   }
 

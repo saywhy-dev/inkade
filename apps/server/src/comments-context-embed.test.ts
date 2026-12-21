@@ -1183,6 +1183,11 @@ describe("V2 Entity Comments, 1-hop ContextPacks, Viewer Context, and Embed v1 r
       wake!.bindingId!,
     );
     expect(autoBinding?.externalThreadId).toBe("thr_comment_create_bridge_session");
+
+    const dispatched = await ownerSdk.comments.dispatch(explicitComment.id, {
+      bindingId: autoBinding!.id,
+    });
+    expect(dispatched.binding?.targetTitle).toBe(doc.title);
   });
 
   test("comment creation hides FORBIDDEN cross-type bindingId existence, offline sync wakes bridgeSessionId without bindingId, and REST reply + MCP manage_comment forward bridgeSessionId", async () => {

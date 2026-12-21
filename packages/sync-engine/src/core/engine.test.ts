@@ -65,7 +65,7 @@ import {
   SyncEngine,
   SyncEngineOperationError,
 } from "../index.ts";
-import { getSyncOpEntityId } from "./engine-helpers.ts";
+import { getSyncOpContainerEntityId } from "./engine-helpers.ts";
 
 const WS_ID = asWorkspaceId("ws_test01");
 const SPC_A = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
@@ -224,7 +224,7 @@ function createMockTransport(handlers: MockTransportHandlers): SyncTransport {
         results: req.mutations.map((m) => ({
           mutationId: m.mutationId,
           status: "applied" as const,
-          canonicalEntityId: getSyncOpEntityId(m.op),
+          canonicalEntityId: getSyncOpContainerEntityId(m.op),
           newVersion: 1,
           syncSeq: 1,
         })),
@@ -1149,7 +1149,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             {
               mutationId: m.mutationId,
               status: "applied",
-              canonicalEntityId: getSyncOpEntityId(m.op),
+              canonicalEntityId: getSyncOpContainerEntityId(m.op),
               newVersion: 2,
               syncSeq: 12,
             },
@@ -1751,7 +1751,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           results: req.mutations.map((m) => ({
             mutationId: m.mutationId,
             status: "applied" as const,
-            canonicalEntityId: getSyncOpEntityId(m.op),
+            canonicalEntityId: getSyncOpContainerEntityId(m.op),
             newVersion: 2,
             syncSeq: 6,
           })),
@@ -2043,7 +2043,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       push: async (req) => {
         const results: SyncPushMutationResult[] = [];
         for (const m of req.mutations) {
-          const primaryId = getSyncOpEntityId(m.op);
+          const primaryId = getSyncOpContainerEntityId(m.op);
           pushedDocIds.push(primaryId);
           if (primaryId === docConflict && simulateConflict) {
             if (injectFollowupOnce) {
@@ -2232,7 +2232,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       push: async (req) => {
         const results: SyncPushMutationResult[] = [];
         for (const m of req.mutations) {
-          const primaryId = getSyncOpEntityId(m.op);
+          const primaryId = getSyncOpContainerEntityId(m.op);
           pushedEntityIds.push(primaryId);
           if (m.op.op === "object.upsert" && m.op.entityType === "document" && m.op.entityId === clientDailyDoc) {
             if (!queuedOutlineDuringInFlight) {
@@ -3071,7 +3071,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           results: req.mutations.map((m) => ({
             mutationId: m.mutationId,
             status: "applied",
-            canonicalEntityId: getSyncOpEntityId(m.op),
+            canonicalEntityId: getSyncOpContainerEntityId(m.op),
             newVersion: 2,
             syncSeq: 12,
           })),
@@ -3160,7 +3160,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         const results: SyncPushMutationResult[] = [];
         for (const { mutationId, op } of req.mutations) {
           sent.push(mutationId);
-          if (getSyncOpEntityId(op) === target) {
+          if (getSyncOpContainerEntityId(op) === target) {
             results.push({ mutationId, status: "rejected", errorCode: "FORBIDDEN" });
           }
           results.unshift({ mutationId, status: "applied", newVersion: 2 });
@@ -3240,7 +3240,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
 
     const transport = createMockTransport({
       push: (req) => {
-        if (req.mutations.some((m) => getSyncOpEntityId(m.op) === docA)) {
+        if (req.mutations.some((m) => getSyncOpContainerEntityId(m.op) === docA)) {
           return Promise.reject(Object.assign(new Error("Payload Too Large"), { status: 413 }));
         }
         return Promise.resolve({
@@ -3251,7 +3251,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           results: req.mutations.map((m) => ({
             mutationId: m.mutationId,
             status: "applied",
-            canonicalEntityId: getSyncOpEntityId(m.op),
+            canonicalEntityId: getSyncOpContainerEntityId(m.op),
             newVersion: 2,
             syncSeq: 20,
           })),
@@ -3289,7 +3289,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     const dead = await outbox.listDeadLetters();
     expect(dead).toHaveLength(1);
     expect(dead[0]?.errorCode).toBe("PAYLOAD_TOO_LARGE");
-    expect(dead[0] ? getSyncOpEntityId(dead[0].op) : null).toBe(docA);
+    expect(dead[0] ? getSyncOpContainerEntityId(dead[0].op) : null).toBe(docA);
     // Independent mutation docB still applied cleanly!
     expect(engine.getState().pendingCount).toBe(0);
     expect(engine.getState().deadLetterCount).toBe(1);
@@ -3331,7 +3331,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       outboxStore: outbox400,
       transport: createMockTransport({
         push: (req) => {
-          if (req.mutations.some((m) => getSyncOpEntityId(m.op) === docBad)) {
+          if (req.mutations.some((m) => getSyncOpContainerEntityId(m.op) === docBad)) {
             return Promise.reject(
               Object.assign(new Error("Request validation failed"), {
                 status: 400,
@@ -3347,7 +3347,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
             results: req.mutations.map((m) => ({
               mutationId: m.mutationId,
               status: "applied",
-              canonicalEntityId: getSyncOpEntityId(m.op),
+              canonicalEntityId: getSyncOpContainerEntityId(m.op),
               newVersion: 2,
               syncSeq: 30,
             })),
@@ -3373,7 +3373,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     const dead400 = await outbox400.listDeadLetters();
     expect(dead400).toHaveLength(1);
     expect(dead400[0]?.errorCode).toBe("VALIDATION_ERROR");
-    expect(dead400[0] ? getSyncOpEntityId(dead400[0].op) : null).toBe(docBad);
+    expect(dead400[0] ? getSyncOpContainerEntityId(dead400[0].op) : null).toBe(docBad);
     expect(engine400.getState().pendingCount).toBe(0);
     await engine400.stop();
   });
@@ -3532,7 +3532,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     });
     const dupReplica = await replica.getEntity<{ title: string; contentMarkdown: string }>(
       "document",
-      getSyncOpEntityId(dupMut.op),
+      getSyncOpContainerEntityId(dupMut.op),
     );
     expect(dupReplica?.data.title).toBe("Doc 2 (Local Copy)");
     expect(dupReplica?.data.contentMarkdown).toBe("Local Fork Content");

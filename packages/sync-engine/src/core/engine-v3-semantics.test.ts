@@ -40,7 +40,7 @@ import {
   buildSearchDocInputFromRecord,
   extractBucketDrift,
   extractErrorStatus,
-  getSyncOpEntityId,
+  getSyncOpContainerEntityId,
   isValidationBadRequestError,
   UnknownSyncEntityTypeError,
 } from "./engine-helpers.ts";
@@ -180,7 +180,7 @@ function makeTransport(handlers?: {
           results: req.mutations.map((m) => ({
             mutationId: m.mutationId,
             status: "applied" as const,
-            canonicalEntityId: getSyncOpEntityId(m.op),
+            canonicalEntityId: getSyncOpContainerEntityId(m.op),
             newVersion: 1,
             syncSeq: 11,
           })),
@@ -1136,7 +1136,7 @@ describe("Task 2.2 + Edge #5: Lossless Prose/Staged Bodies, Outline Bindings, Re
         push: (req) => {
           const results: SyncPushMutationResult[] = req.mutations.map((m) => {
             if (m.groupId === "grp_bad_outline") {
-              return m.op.op === "outline.batch" && getSyncOpEntityId(m.op) === docB
+              return m.op.op === "outline.batch" && getSyncOpContainerEntityId(m.op) === docB
                 ? {
                     mutationId: m.mutationId,
                     status: "rejected" as const,
@@ -1154,7 +1154,7 @@ describe("Task 2.2 + Edge #5: Lossless Prose/Staged Bodies, Outline Bindings, Re
             return {
               mutationId: m.mutationId,
               status: "applied" as const,
-              canonicalEntityId: getSyncOpEntityId(m.op),
+              canonicalEntityId: getSyncOpContainerEntityId(m.op),
               newVersion: 2,
               syncSeq: 12,
             };
@@ -1378,7 +1378,7 @@ describe("Task 2.2 + Edge #5: Lossless Prose/Staged Bodies, Outline Bindings, Re
             return {
               mutationId: m.mutationId,
               status: "applied",
-              canonicalEntityId: getSyncOpEntityId(m.op),
+              canonicalEntityId: getSyncOpContainerEntityId(m.op),
               newVersion: 2,
               syncSeq: 14,
             };

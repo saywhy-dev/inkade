@@ -6,6 +6,17 @@ export {
   LEGACY_LOCAL_SYNC_STORAGE_VERSION,
   LOCAL_SYNC_STORAGE_VERSION,
 } from "./protocol-lite.ts";
+export {
+  isStorageMigrationTerminalComplete,
+  parseStorageMigrationRecord,
+  serializeStorageMigrationRecord,
+  shouldResumeStorageMigrationForward,
+  STORAGE_MIGRATION_RECORD_SCHEMA_VERSION,
+  type StorageMigrationCounts,
+  type StorageMigrationPhase,
+  type StorageMigrationRecord,
+  type StorageMigrationSurface,
+} from "./local-codecs-pure.ts";
 export * from "./entity-registry.ts";
 export * from "./contracts/index.ts";
 export * from "./interaction-contracts.ts";

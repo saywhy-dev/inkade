@@ -19,7 +19,7 @@ import { SyncEngine } from "./engine.ts";
 import {
   createInitialMeta,
   extractErrorCode,
-  getSyncOpEntityId,
+  getSyncOpContainerEntityId,
 } from "./engine-helpers.ts";
 import {
   bufferLocalDraftContent,
@@ -63,7 +63,7 @@ function createStubTransport(overrides?: Partial<SyncTransport>): SyncTransport 
           results: req.mutations.map((m) => ({
             mutationId: m.mutationId,
             status: "applied" as const,
-            canonicalEntityId: getSyncOpEntityId(m.op),
+            canonicalEntityId: getSyncOpContainerEntityId(m.op),
             newVersion: 1,
             syncSeq: 1,
           })),

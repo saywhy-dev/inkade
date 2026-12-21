@@ -83,6 +83,7 @@ describe("GET /api/v1/clips/lookup", () => {
     expect(found.comments[0]?.anchor?.quote).toBe("stable node IDs and W3C anchors");
     expect(found.threadBindings).toHaveLength(1);
     expect(found.threadBindings[0]?.externalThreadId).toBe("thr_clip_lookup_1");
+    expect(found.threadBindings[0]?.targetTitle).toBe(targetDoc.title);
 
     // Scope isolation: Inbox URL returns found=false for research-only token
     const blocked = await researchSdk.clips.lookup("https://secret.example.com/hidden");

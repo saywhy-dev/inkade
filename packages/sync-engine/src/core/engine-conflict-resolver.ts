@@ -34,7 +34,7 @@ import {
   reconcileEntityProjectionsFromBaselines,
   type EntityTargetRef,
 } from "./engine-baselines.ts";
-import { createResolutionMutationId, getSyncOpEntityId } from "./engine-helpers.ts";
+import { createResolutionMutationId, getSyncOpContainerEntityId } from "./engine-helpers.ts";
 import type { DiscardedMutationIdentity } from "./engine-dead-letters.ts";
 import type {
   ConfirmedBaselineSlot,
@@ -427,7 +427,7 @@ export async function resolveConflictAcceptServer(
       const removedSeeds = followup ? [target, followup] : [target];
       const discardedIdentities: DiscardedMutationIdentity[] = removedSeeds.map((seed) => ({
         entityType: resolveSyncOpMetadata(seed.op).entityType,
-        entityId: getSyncOpEntityId(seed.op),
+        entityId: getSyncOpContainerEntityId(seed.op),
         mutationId: seed.mutationId,
       }));
       const removedIds = new Set(removedSeeds.map((s) => s.mutationId));

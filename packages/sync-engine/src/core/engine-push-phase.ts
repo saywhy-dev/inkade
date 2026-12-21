@@ -28,7 +28,7 @@ import {
   buildSearchDocInputFromRecord,
   createInitialMeta,
   extractErrorMessage,
-  getSyncOpEntityId,
+  getSyncOpContainerEntityId,
   isPayloadTooLargeError,
   isProtocolVersionMismatchError,
   isSessionExpiredError,
@@ -344,7 +344,7 @@ async function applySettledMutationSideEffects(
     ctx.onAppliedMutationObservation?.({
       namespace: ctx.namespace,
       entityType: resolveSyncOpMetadata(mutation.op).entityType,
-      entityId: getSyncOpEntityId(mutation.op),
+      entityId: getSyncOpContainerEntityId(mutation.op),
       mutationId: mutation.mutationId,
       outcome: appliedOutcome,
       ...(typeof res.newVersion === "number" ? { serverVersion: res.newVersion } : {}),
@@ -353,7 +353,7 @@ async function applySettledMutationSideEffects(
   }
 
   if (outcome.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
-    await ctx.recordDiagnostic("warn", "push", `Conflict detected on ${mutation.op.op} (${getSyncOpEntityId(mutation.op)})`);
+    await ctx.recordDiagnostic("warn", "push", `Conflict detected on ${mutation.op.op} (${getSyncOpContainerEntityId(mutation.op)})`);
   } else if (outcome.status === SYNC_MUTATION_STATUSES.byKey.Rejected) {
     await ctx.recordDiagnostic(
       "error",
@@ -362,7 +362,7 @@ async function applySettledMutationSideEffects(
       { errorCode: res.errorCode, blockedMutationIds: outcome.blockedMutationIds ?? [] },
     );
   } else if (outcome.status === SYNC_MUTATION_STATUSES.byKey.Merged) {
-    await ctx.recordDiagnostic("info", "rebase", `Auto-merged ${getSyncOpEntityId(mutation.op)} to v${res.newVersion ?? "?"}`);
+    await ctx.recordDiagnostic("info", "rebase", `Auto-merged ${getSyncOpContainerEntityId(mutation.op)} to v${res.newVersion ?? "?"}`);
   }
 
   if (outcome.editorRebase && ctx.editorRebaseBridge) {
