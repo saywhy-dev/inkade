@@ -185,6 +185,9 @@ export const mobileEnUS = {
     notFoundTitle: "Space not found",
     notFoundDescription: "This Space may be archived, deleted, or outside your access scope.",
     backToLibrary: "Back to Library",
+    loadMoreDocuments: "Load more documents",
+    loadMoreTasks: "Load more tasks",
+    commentsTruncatedNotice: "Showing the first {{count}} open comments in this Space.",
   },
   projects: {
     title: "Projects",

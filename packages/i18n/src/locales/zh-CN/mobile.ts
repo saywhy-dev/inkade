@@ -185,6 +185,9 @@ export const mobileZhCN = {
     notFoundTitle: "未找到该空间",
     notFoundDescription: "该空间可能已归档或删除，也可能超出你的访问范围。",
     backToLibrary: "返回知识库",
+    loadMoreDocuments: "加载更多文档",
+    loadMoreTasks: "加载更多任务",
+    commentsTruncatedNotice: "当前仅显示此空间的前 {{count}} 条未解决评论。",
   },
   projects: {
     title: "项目",

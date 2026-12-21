@@ -347,6 +347,7 @@ export interface ExternalBlobStorage {
   get(ref: string): Promise<Uint8Array>;
   delete(ref: string): Promise<void>;
   clearNamespace(namespace: string): Promise<void>;
+  listNamespaceRefs?(namespace: string): Promise<readonly string[]>;
 }
 
 export interface RpcDedupRecord {
@@ -419,6 +420,12 @@ export interface LocalOutboxStore {
     patch: Partial<LocalPendingBlobRecord>,
   ): Promise<void>;
   deletePendingBlob(attachmentId: AttachmentId): Promise<void>;
+  listActiveBlobStorageRefs?(): Promise<ReadonlySet<string>>;
+  /**
+   * Returns true while any external sidecar `stageBlobBytes` -> SQLite commit sequence is in flight
+   * on this store instance so orphan sidecar reaping never races an uncommitted upload.
+   */
+  hasInFlightBlobStaging?(): boolean;
   appendDiagnostic(entry: SyncDiagnosticEntry): Promise<void>;
   listDiagnostics(): Promise<SyncDiagnosticEntry[]>;
   putMergeReview(review: AutoMergeReviewRecord): Promise<void>;

@@ -141,6 +141,16 @@ class MockOpfsDirectory implements OpfsDirectoryHandleLike {
     return Promise.resolve(null);
   }
 
+  async *keys(): AsyncIterableIterator<string> {
+    await Promise.resolve();
+    for (const [subName] of this.subdirs) {
+      yield subName;
+    }
+    for (const [fileName] of this.files) {
+      yield fileName;
+    }
+  }
+
   async *values(): AsyncIterableIterator<
     { readonly kind: "directory" | "file"; readonly name: string }
   > {
@@ -474,6 +484,11 @@ function createInMemoryIdbFactory(options?: {
                     val instanceof Uint8Array ? new Uint8Array(val) : val;
                   req.onsuccess?.(new Event("success"));
                 }),
+              getAllKeys: () =>
+                createRequest<IDBValidKey[]>((req) => {
+                  (req as unknown as { result: IDBValidKey[] }).result = Array.from(store.keys());
+                  req.onsuccess?.(new Event("success"));
+                }),
               delete: (key: IDBValidKey) =>
                 createRequest<undefined>((req) => {
                   store.delete(keyText(key));
@@ -596,6 +611,92 @@ describe("Browser ExternalBlobStorage, VFS fallback, crash integrity, and destro
     );
     expect(openErr).toBeInstanceOf(Error);
     expect((openErr as Error).message).toMatch(/Simulated open failure/i);
+  });
+
+  test("listNamespaceRefs enumerates OPFS/IDB without creating missing IDB DBs and merges dual-mode results", async () => {
+    const opfsRoot = new MockOpfsDirectory();
+    const opfs = createOpfsExternalBlobStorage({ getRoot: async () => Promise.resolve(opfsRoot) });
+    const { idbFactory, hasDatabase } = createInMemoryIdbFactory();
+    const idb = createIdbExternalBlobStorage({ idbFactory });
+    const browserStorage = createBrowserExternalBlobStorage({
+      mode: "opfs",
+      opfs: { getRoot: async () => Promise.resolve(opfsRoot) },
+      idb: { idbFactory },
+    });
+
+    // Missing namespaces return [] without creating an empty IDB database.
+    expect(await opfs.listNamespaceRefs?.("ns_missing")).toEqual([]);
+    expect(await idb.listNamespaceRefs?.("ns_missing")).toEqual([]);
+    expect(hasDatabase("inkade-blobs-ns_missing")).toBe(false);
+
+    // IDB factory without databases() returns [] instead of calling open().
+    let openCalled = false;
+    const noDatabasesIdb = createIdbExternalBlobStorage({
+      idbFactory: {
+        ...idbFactory,
+        databases: undefined,
+        open: () => {
+          openCalled = true;
+          throw new Error("should not open");
+        },
+      } as unknown as IDBFactory,
+    });
+    expect(await noDatabasesIdb.listNamespaceRefs?.("ns_no_list")).toEqual([]);
+    expect(openCalled).toBe(false);
+
+    // OPFS directory handle without keys() returns [] gracefully.
+    const noKeysOpfs = createOpfsExternalBlobStorage({
+      getRoot: () =>
+        Promise.resolve({
+          getDirectoryHandle: () =>
+            Promise.resolve({
+              getDirectoryHandle: () =>
+                Promise.resolve({
+                  getDirectoryHandle: () => Promise.reject(new Error("unused")),
+                  getFileHandle: () => Promise.reject(new Error("unused")),
+                  removeEntry: () => Promise.resolve(),
+                }),
+              getFileHandle: () => Promise.reject(new Error("unused")),
+              removeEntry: () => Promise.resolve(),
+            }),
+          getFileHandle: () => Promise.reject(new Error("unused")),
+          removeEntry: () => Promise.resolve(),
+        }),
+    });
+    expect(await noKeysOpfs.listNamespaceRefs?.("ns_no_keys")).toEqual([]);
+
+    // Dual-mode merges OPFS and IDB refs for the same namespace.
+    const opfsRef = await opfs.put("ns_dual", asAttachmentId("att_opfs_1"), new Uint8Array([1, 2]));
+    const idbRef = await idb.put("ns_dual", asAttachmentId("att_idb_1"), new Uint8Array([3, 4]));
+    expect(await opfs.listNamespaceRefs?.("ns_dual")).toEqual([opfsRef]);
+    expect(await idb.listNamespaceRefs?.("ns_dual")).toEqual([idbRef]);
+    expect([...(await browserStorage.listNamespaceRefs?.("ns_dual") ?? [])].sort()).toEqual(
+      [idbRef, opfsRef].sort(),
+    );
+
+    // Invalid OPFS/IDB refs fail closed on wrong rootDir and missing namespace/id segments.
+    await expectRejectedError(opfs.get("opfs:wrong-root/ns_dual/att_opfs_1"));
+    await expectRejectedError(idb.get("idb:/att_idb_1"));
+    await expectRejectedError(idb.get("idb:ns_dual/"));
+
+    // Dual-mode IDB-only listing works even when navigator.storage.getDirectory is missing.
+    const savedNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    try {
+      Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: { storage: {} },
+      });
+      const idbOnlyBrowser = createBrowserExternalBlobStorage({
+        mode: "idb",
+        idb: { idbFactory },
+      });
+      expect(await idbOnlyBrowser.listNamespaceRefs?.("ns_dual")).toEqual([idbRef]);
+      await expectRejectedError(
+        createOpfsExternalBlobStorage().put("ns_x", asAttachmentId("att_x"), new Uint8Array([1])),
+      );
+    } finally {
+      if (savedNav) Object.defineProperty(globalThis, "navigator", savedNav);
+    }
   });
 
   test("OPFS sync path stays on sync WASM while simulated SecurityError falls back to IDBBatchAtomicVFS + async WASM", async () => {

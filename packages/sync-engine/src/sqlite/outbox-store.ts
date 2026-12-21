@@ -148,6 +148,7 @@ export class SqliteOutboxStore implements LocalOutboxStore {
   private readonly externalBlobStorage?: ExternalBlobStorage | undefined;
   private readonly externalBlobSpilloverBytes: number;
   private readonly incrementalVacuumPagesAfterBlobCleanup: number;
+  private inFlightBlobStageCount = 0;
 
   constructor(
     private readonly executor: SqliteExecutor,
@@ -314,17 +315,20 @@ export class SqliteOutboxStore implements LocalOutboxStore {
 
   async putPendingBlob(blob: LocalPendingBlobRecord): Promise<void> {
     await ensureSqliteSyncSchema(this.executor);
-    const preRow = await this.executor.get<{ readonly blob_storage_ref: string | null }>(
-      "SELECT blob_storage_ref FROM local_pending_blobs WHERE attachment_id = ?",
-      [blob.attachmentId],
-    );
-    const { storedBytes, blobStorageRef } = await this.stageBlobBytes(
-      blob.attachmentId,
-      blob.bytes,
-      preRow?.blob_storage_ref ?? null,
-    );
+    this.inFlightBlobStageCount += 1;
     let previousRef: string | null = null;
+    let blobStorageRef: string | null = null;
     try {
+      const preRow = await this.executor.get<{ readonly blob_storage_ref: string | null }>(
+        "SELECT blob_storage_ref FROM local_pending_blobs WHERE attachment_id = ?",
+        [blob.attachmentId],
+      );
+      const staged = await this.stageBlobBytes(
+        blob.attachmentId,
+        blob.bytes,
+        preRow?.blob_storage_ref ?? null,
+      );
+      blobStorageRef = staged.blobStorageRef;
       await runInSqliteTransaction(this.executor, async (tx) => {
         const prev = await tx.get<{ readonly blob_storage_ref: string | null }>(
           "SELECT blob_storage_ref FROM local_pending_blobs WHERE attachment_id = ?",
@@ -335,7 +339,7 @@ export class SqliteOutboxStore implements LocalOutboxStore {
           tx,
           {
             ...blob,
-            bytes: storedBytes,
+            bytes: staged.storedBytes,
           },
           blobStorageRef,
         );
@@ -347,6 +351,8 @@ export class SqliteOutboxStore implements LocalOutboxStore {
         });
       }
       throw err;
+    } finally {
+      this.inFlightBlobStageCount -= 1;
     }
     if (previousRef && previousRef !== blobStorageRef && this.externalBlobStorage) {
       await this.externalBlobStorage.delete(previousRef);
@@ -409,19 +415,22 @@ export class SqliteOutboxStore implements LocalOutboxStore {
     }
 
     const nextBytes = patch.bytes;
-    const preRow = await this.executor.get<{ readonly blob_storage_ref: string | null }>(
-      "SELECT blob_storage_ref FROM local_pending_blobs WHERE attachment_id = ?",
-      [attachmentId],
-    );
-    if (!preRow) return;
-    const { storedBytes, blobStorageRef } = await this.stageBlobBytes(
-      attachmentId,
-      nextBytes,
-      preRow.blob_storage_ref,
-    );
+    this.inFlightBlobStageCount += 1;
     let previousRef: string | null = null;
+    let blobStorageRef: string | null = null;
     let updated = false;
     try {
+      const preRow = await this.executor.get<{ readonly blob_storage_ref: string | null }>(
+        "SELECT blob_storage_ref FROM local_pending_blobs WHERE attachment_id = ?",
+        [attachmentId],
+      );
+      if (!preRow) return;
+      const staged = await this.stageBlobBytes(
+        attachmentId,
+        nextBytes,
+        preRow.blob_storage_ref,
+      );
+      blobStorageRef = staged.blobStorageRef;
       await runInSqliteTransaction(this.executor, async (tx) => {
         const row = await tx.get<PendingBlobMetadataRow>(
           `SELECT ${SELECT_PENDING_BLOB_METADATA_COLUMNS}
@@ -437,7 +446,7 @@ export class SqliteOutboxStore implements LocalOutboxStore {
           ...patch,
           byteSize: patch.byteSize ?? nextBytes.byteLength,
           attachmentId: existingMeta.attachmentId,
-          bytes: storedBytes,
+          bytes: staged.storedBytes,
         };
         await updatePendingBlobSql(tx, attachmentId, nextRecord, blobStorageRef);
         updated = true;
@@ -452,6 +461,8 @@ export class SqliteOutboxStore implements LocalOutboxStore {
         });
       }
       throw err;
+    } finally {
+      this.inFlightBlobStageCount -= 1;
     }
     if (!updated && blobStorageRef && this.externalBlobStorage) {
       await this.externalBlobStorage.delete(blobStorageRef);
@@ -480,6 +491,18 @@ export class SqliteOutboxStore implements LocalOutboxStore {
     if (this.incrementalVacuumPagesAfterBlobCleanup > 0) {
       await runIncrementalVacuum(this.executor, this.incrementalVacuumPagesAfterBlobCleanup);
     }
+  }
+
+  async listActiveBlobStorageRefs(): Promise<ReadonlySet<string>> {
+    await ensureSqliteSyncSchema(this.executor);
+    const rows = await this.executor.all<{ readonly blob_storage_ref: string }>(
+      "SELECT blob_storage_ref FROM local_pending_blobs WHERE blob_storage_ref IS NOT NULL",
+    );
+    return new Set(rows.map((row) => row.blob_storage_ref));
+  }
+
+  hasInFlightBlobStaging(): boolean {
+    return this.inFlightBlobStageCount > 0;
   }
 
   async appendDiagnostic(entry: SyncDiagnosticEntry): Promise<void> {

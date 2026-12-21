@@ -1,9 +1,11 @@
 import type { AttachmentId, AttachmentRecord, DocumentId } from "@inkade/core";
 import type {
+  ExternalBlobStorage,
   LocalOutboxStore,
   LocalPendingBlobRecord,
   LocalReplicaStore,
   OutboxMutationRecord,
+  SyncDiagnosticEntry,
   SyncTransport,
 } from "../types/index.ts";
 import {
@@ -13,11 +15,13 @@ import {
 import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 
 export const DEFAULT_ORPHAN_BLOB_GRACE_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_ORPHAN_SIDECAR_GRACE_MS = 15 * 60 * 1000;
 
 export interface AttachmentSyncManagerDeps {
   readonly outboxStore: LocalOutboxStore;
   readonly replicaStore: LocalReplicaStore;
   readonly transport: SyncTransport;
+  readonly externalBlobStorage?: ExternalBlobStorage | undefined;
   readonly onAttachmentEvicted?: ((attachmentId: AttachmentId) => void | Promise<void>) | undefined;
 }
 
@@ -40,6 +44,37 @@ export interface OrphanBlobGcResult {
   readonly markedOrphanCount: number;
   readonly revivedCount: number;
   readonly deletedCount: number;
+}
+
+export interface ReapOrphanedExternalSidecarsOptions {
+  readonly nowMs: number;
+  /**
+   * Must be `true` only while holding the namespace leader lock (e.g. Web Locks).
+   * Non-leader tabs skip immediately to avoid deleting sidecars staged by the leader.
+   */
+  readonly isLeader: boolean;
+  /**
+   * Caller-supplied flag indicating an external sidecar `put` -> SQLite commit sequence is in
+   * flight. Because OPFS directory `keys()` and IDB `getAllKeys()` do not expose reliable write
+   * mtimes, callers without `getRefLastModifiedMs` MUST invoke this only during a quiescent
+   * leader maintenance window with no concurrent `stageBlobBytes`.
+   */
+  readonly hasInFlightBlobStaging?: boolean | undefined;
+  readonly externalBlobStorage?: ExternalBlobStorage | undefined;
+  readonly graceMs?: number | undefined;
+  /**
+   * Optional per-ref timestamp lookup. When provided, refs younger than `graceMs` or whose
+   * timestamp is missing/non-finite are skipped fail-closed.
+   */
+  readonly getRefLastModifiedMs?: ((ref: string) => Promise<number | null> | number | null) | undefined;
+}
+
+export interface OrphanSidecarReapResult {
+  readonly skippedReason: "not_leader" | "staging_in_flight" | "unsupported" | null;
+  readonly scannedCount: number;
+  readonly skippedRecentCount: number;
+  readonly deletedCount: number;
+  readonly failedCount: number;
 }
 
 /**
@@ -159,6 +194,10 @@ export class AttachmentSyncManager {
     return { uploadedIds, deferredIds, orphanedIds };
   }
 
+  private async appendGcDiagnosticSafely(entry: SyncDiagnosticEntry): Promise<void> {
+    await this.deps.outboxStore.appendDiagnostic(entry).catch(() => undefined);
+  }
+
   private async tryDeleteExpiredBlob(
     attachmentId: AttachmentId,
     nowMs: number,
@@ -169,30 +208,27 @@ export class AttachmentSyncManager {
       await this.deps.outboxStore.deletePendingBlob(attachmentId);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await this.deps.outboxStore
-        .appendDiagnostic({
-          id: `gc_del_err_${attachmentId}_${nowMs}`,
-          timestamp: nowIso,
-          level: "warn",
-          phase: "gc",
-          message: `Failed to delete expired blob ${attachmentId}: ${message}`,
-        })
-        .catch(() => undefined);
+      await this.appendGcDiagnosticSafely({
+        id: `gc_del_err_${attachmentId}_${nowMs}`,
+        timestamp: nowIso,
+        level: "warn",
+        phase: "gc",
+        message: `Failed to delete expired blob ${attachmentId}: ${message}`,
+      });
       return false;
     }
     try {
       await onAttachmentEvicted?.(attachmentId);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await this.deps.outboxStore
-        .appendDiagnostic({
-          id: `gc_evict_cb_err_${attachmentId}_${nowMs}`,
-          timestamp: nowIso,
-          level: "warn",
-          phase: "gc",
-          message: `Failed to notify eviction callback for blob ${attachmentId}: ${message}`,
-        })
-        .catch(() => undefined);
+      await this.appendGcDiagnosticSafely({
+        id: `gc_evict_cb_err_${attachmentId}_${nowMs}`,
+        timestamp: nowIso,
+        level: "warn",
+        phase: "gc",
+        message: `Failed to notify eviction callback for blob ${attachmentId}: ${message}`,
+      });
+      return true;
     }
     return true;
   }
@@ -277,6 +313,109 @@ export class AttachmentSyncManager {
     }
 
     return { markedOrphanCount, revivedCount, deletedCount };
+  }
+
+  /**
+   * Reaps external OPFS/IDB sidecar entries not referenced by `local_pending_blobs`.
+   *
+   * Safety invariant: OPFS `keys()` and IDB `getAllKeys()` do not provide reliable write mtimes,
+   * so callers without `getRefLastModifiedMs` MUST only run this while holding the namespace
+   * leader lock (`isLeader: true`) and with no concurrent `stageBlobBytes` -> SQLite commit in flight.
+   */
+  async reapOrphanedExternalSidecars(
+    options: ReapOrphanedExternalSidecarsOptions,
+  ): Promise<OrphanSidecarReapResult> {
+    if (!options.isLeader) {
+      return {
+        skippedReason: "not_leader",
+        scannedCount: 0,
+        skippedRecentCount: 0,
+        deletedCount: 0,
+        failedCount: 0,
+      };
+    }
+    if (
+      options.hasInFlightBlobStaging === true ||
+      this.deps.outboxStore.hasInFlightBlobStaging?.() === true
+    ) {
+      return {
+        skippedReason: "staging_in_flight",
+        scannedCount: 0,
+        skippedRecentCount: 0,
+        deletedCount: 0,
+        failedCount: 0,
+      };
+    }
+    const storage = options.externalBlobStorage ?? this.deps.externalBlobStorage;
+    if (!storage?.listNamespaceRefs || !this.deps.outboxStore.listActiveBlobStorageRefs) {
+      return {
+        skippedReason: "unsupported",
+        scannedCount: 0,
+        skippedRecentCount: 0,
+        deletedCount: 0,
+        failedCount: 0,
+      };
+    }
+
+    const graceMs = options.graceMs ?? DEFAULT_ORPHAN_SIDECAR_GRACE_MS;
+    const nowIso = new Date(options.nowMs).toISOString();
+    const [namespaceRefs, activeRefs] = await Promise.all([
+      storage.listNamespaceRefs(this.deps.outboxStore.namespace),
+      this.deps.outboxStore.listActiveBlobStorageRefs(),
+    ]);
+
+    let skippedRecentCount = 0;
+    let deletedCount = 0;
+    let failedCount = 0;
+    for (const ref of namespaceRefs) {
+      if (activeRefs.has(ref)) continue;
+      if (options.getRefLastModifiedMs) {
+        const mtimeMs = await options.getRefLastModifiedMs(ref);
+        if (mtimeMs === null || !Number.isFinite(mtimeMs) || options.nowMs - mtimeMs < graceMs) {
+          skippedRecentCount += 1;
+          continue;
+        }
+      }
+      try {
+        await storage.delete(ref);
+        deletedCount += 1;
+      } catch (err) {
+        failedCount += 1;
+        const message = err instanceof Error ? err.message : String(err);
+        await this.appendGcDiagnosticSafely({
+          id: `gc_sidecar_del_err_${options.nowMs}_${failedCount}`,
+          timestamp: nowIso,
+          level: "warn",
+          phase: "gc",
+          message: `Failed to delete orphaned sidecar ref ${ref}: ${message}`,
+          detail: { ref },
+        });
+      }
+    }
+
+    if (deletedCount > 0) {
+      await this.appendGcDiagnosticSafely({
+        id: `gc_sidecar_reap_${options.nowMs}`,
+        timestamp: nowIso,
+        level: "info",
+        phase: "gc",
+        message: `Reaped ${deletedCount} orphaned external blob sidecar(s)`,
+        detail: {
+          scannedCount: namespaceRefs.length,
+          deletedCount,
+          skippedRecentCount,
+          failedCount,
+        },
+      });
+    }
+
+    return {
+      skippedReason: null,
+      scannedCount: namespaceRefs.length,
+      skippedRecentCount,
+      deletedCount,
+      failedCount,
+    };
   }
 }
 

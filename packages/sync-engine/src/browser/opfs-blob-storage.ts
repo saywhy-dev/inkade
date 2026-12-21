@@ -28,6 +28,7 @@ export interface OpfsFileHandleLike {
 }
 
 export interface OpfsDirectoryHandleLike {
+  keys?(): AsyncIterable<string>;
   getDirectoryHandle(
     name: string,
     options?: { readonly create?: boolean },
@@ -59,9 +60,9 @@ export function isNotFoundError(err: unknown): boolean {
   return typeof err === "object" && err !== null && "name" in err && err.name === "NotFoundError";
 }
 
-export function validateExternalBlobSegment(label: string, value: string): string {
+function isValidExternalBlobSegment(value: string): boolean {
   const trimmed = value.trim();
-  if (
+  return !(
     trimmed.length === 0 ||
     trimmed !== value ||
     trimmed === "." ||
@@ -69,10 +70,14 @@ export function validateExternalBlobSegment(label: string, value: string): strin
     trimmed.includes("/") ||
     trimmed.includes("\\") ||
     trimmed.includes("\0")
-  ) {
+  );
+}
+
+export function validateExternalBlobSegment(label: string, value: string): string {
+  if (!isValidExternalBlobSegment(value)) {
     throw new RangeError(`Invalid ${label} segment for external blob storage: "${value}"`);
   }
-  return trimmed;
+  return value.trim();
 }
 
 function parseOpfsRef(
@@ -217,6 +222,32 @@ export function createOpfsExternalBlobStorage(
         }
       }
     },
+
+    async listNamespaceRefs(namespace: string): Promise<readonly string[]> {
+      const safeNs = validateExternalBlobSegment("namespace", namespace);
+      const root = await getRoot();
+      let nsDir: OpfsDirectoryHandleLike;
+      try {
+        const baseDir = await root.getDirectoryHandle(rootDirName, { create: false });
+        nsDir = await baseDir.getDirectoryHandle(safeNs, { create: false });
+      } catch (err) {
+        if (isNotFoundError(err)) {
+          return [];
+        }
+        throw err;
+      }
+      if (typeof nsDir.keys !== "function") {
+        return [];
+      }
+      const refs: string[] = [];
+      for await (const name of nsDir.keys()) {
+        if (!isValidExternalBlobSegment(name)) {
+          continue;
+        }
+        refs.push(`${OPFS_REF_PREFIX}${rootDirName}/${safeNs}/${name}`);
+      }
+      return refs;
+    },
   };
 }
 
@@ -347,6 +378,34 @@ export function createIdbExternalBlobStorage(
         db.close();
       }
     },
+
+    async listNamespaceRefs(namespace: string): Promise<readonly string[]> {
+      const safeNs = validateExternalBlobSegment("namespace", namespace);
+      const idbFactory = resolveIdbFactory(options?.idbFactory);
+      const dbName = dbNameForNamespace(safeNs);
+      // Avoid opening a missing IDB database, which would materialize an empty store on disk.
+      if (typeof idbFactory.databases !== "function") {
+        return [];
+      }
+      const existing = await idbFactory.databases();
+      if (!existing.some((info) => info.name === dbName)) {
+        return [];
+      }
+      const db = await openIdbBlobDatabase(idbFactory, dbName);
+      try {
+        if (!db.objectStoreNames.contains(IDB_BLOB_STORE_NAME)) {
+          return [];
+        }
+        const tx = db.transaction(IDB_BLOB_STORE_NAME, "readonly");
+        const store = tx.objectStore(IDB_BLOB_STORE_NAME);
+        const keys = await runIdbRequest(store.getAllKeys(), `listNamespaceRefs(${safeNs})`);
+        return keys
+          .filter((key): key is string => typeof key === "string" && isValidExternalBlobSegment(key))
+          .map((key) => `${IDB_REF_PREFIX}${safeNs}/${key}`);
+      } finally {
+        db.close();
+      }
+    },
   };
 }
 
@@ -418,6 +477,30 @@ export function createBrowserExternalBlobStorage(
           ? errors[0]
           : new AggregateError(errors, `Failed clearing external blob namespace "${namespace}"`);
       }
+    },
+
+    async listNamespaceRefs(namespace: string): Promise<readonly string[]> {
+      const hasOpfs =
+        mode === "opfs" ||
+        Boolean(options?.opfs?.getRoot) ||
+        (typeof navigator !== "undefined" &&
+          "storage" in navigator &&
+          typeof navigator.storage?.getDirectory === "function");
+      const hasIdb =
+        mode === "idb" ||
+        Boolean(options?.idb?.idbFactory) ||
+        (typeof globalThis !== "undefined" &&
+          "indexedDB" in globalThis &&
+          Boolean(globalThis.indexedDB));
+      const [opfsRefs, idbRefs] = await Promise.all([
+        hasOpfs && opfsStorage.listNamespaceRefs
+          ? opfsStorage.listNamespaceRefs(namespace)
+          : Promise.resolve([]),
+        hasIdb && idbStorage.listNamespaceRefs
+          ? idbStorage.listNamespaceRefs(namespace)
+          : Promise.resolve([]),
+      ]);
+      return [...new Set([...opfsRefs, ...idbRefs])];
     },
   };
 }

@@ -68,6 +68,9 @@ export function SpaceHubDocsTab({
   isPending,
   isError,
   onRetry,
+  hasNextPage = false,
+  isFetchingNextPage = false,
+  onLoadMore,
   hapticsEnabled,
 }: {
   readonly documents: readonly DocumentSummary[];
@@ -75,6 +78,9 @@ export function SpaceHubDocsTab({
   readonly isPending: boolean;
   readonly isError: boolean;
   readonly onRetry: () => void;
+  readonly hasNextPage?: boolean | undefined;
+  readonly isFetchingNextPage?: boolean | undefined;
+  readonly onLoadMore?: (() => void) | undefined;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
   const router = useRouter();
@@ -169,6 +175,19 @@ export function SpaceHubDocsTab({
           </InsetGroup>
         </View>
       ) : null}
+
+      {hasNextPage && onLoadMore ? (
+        <View style={styles.loadMoreWrap}>
+          <MobileButton
+            testID="space-hub-docs-load-more"
+            variant="outline"
+            size="compact"
+            label={t("mobile.spaceHub.loadMoreDocuments")}
+            loading={isFetchingNextPage}
+            onPress={onLoadMore}
+          />
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -178,6 +197,9 @@ export function SpaceHubTasksTab({
   isPending,
   isError,
   onRetry,
+  hasNextPage = false,
+  isFetchingNextPage = false,
+  onLoadMore,
   onToggleTask,
   hapticsEnabled,
 }: {
@@ -185,6 +207,9 @@ export function SpaceHubTasksTab({
   readonly isPending: boolean;
   readonly isError: boolean;
   readonly onRetry: () => void;
+  readonly hasNextPage?: boolean | undefined;
+  readonly isFetchingNextPage?: boolean | undefined;
+  readonly onLoadMore?: (() => void) | undefined;
   readonly onToggleTask: (task: TaskRecord) => void;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
@@ -251,6 +276,19 @@ export function SpaceHubTasksTab({
           );
         })}
       </InsetGroup>
+
+      {hasNextPage && onLoadMore ? (
+        <View style={styles.loadMoreWrap}>
+          <MobileButton
+            testID="space-hub-tasks-load-more"
+            variant="outline"
+            size="compact"
+            label={t("mobile.spaceHub.loadMoreTasks")}
+            loading={isFetchingNextPage}
+            onPress={onLoadMore}
+          />
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -385,12 +423,16 @@ export function SpaceHubCollabTab({
   groups,
   isPending,
   isError,
+  commentsTruncated = false,
+  commentsLimit = 100,
   onRetry,
   hapticsEnabled,
 }: {
   readonly groups: readonly SpaceCollabGroup[];
   readonly isPending: boolean;
   readonly isError: boolean;
+  readonly commentsTruncated?: boolean | undefined;
+  readonly commentsLimit?: number | undefined;
   readonly onRetry: () => void;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
@@ -435,6 +477,23 @@ export function SpaceHubCollabTab({
           onPress={() => navigateToTab(router, "inbox")}
         />
       </View>
+
+      {commentsTruncated ? (
+        <Text
+          testID="space-hub-comments-truncated-notice"
+          maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+          style={[
+            styles.truncationNotice,
+            {
+              color: theme.colors.mutedForeground,
+              fontSize: theme.typography.caption.fontSize,
+              lineHeight: theme.typography.caption.lineHeight,
+            },
+          ]}
+        >
+          {t("mobile.spaceHub.commentsTruncatedNotice", { count: commentsLimit })}
+        </Text>
+      ) : null}
 
       {groups.map((group) => (
         <MobileCard
@@ -552,5 +611,12 @@ const styles = StyleSheet.create({
   },
   collabHeaderAction: {
     alignItems: "flex-start",
+  },
+  loadMoreWrap: {
+    alignItems: "center",
+    paddingTop: 4,
+  },
+  truncationNotice: {
+    paddingHorizontal: 2,
   },
 });

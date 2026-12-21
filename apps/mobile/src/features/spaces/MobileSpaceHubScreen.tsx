@@ -1,12 +1,12 @@
 import type { SpaceId, TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useInkadeDocuments,
+  useInfiniteInkadeDocuments,
+  useInfiniteInkadeTasks,
   useInkadeEntityComments,
   useInkadeProjects,
   useInkadeSpaces,
   useInkadeSpaceSummary,
-  useInkadeTasks,
   useInkadeThreadBindings,
   useLocalFirstTaskMutations,
 } from "@inkade/sdk/react";
@@ -45,6 +45,8 @@ export interface MobileSpaceHubScreenProps {
   readonly initialTab?: SpaceHubTab | undefined;
 }
 
+const SPACE_HUB_COMMENTS_LIMIT = 100;
+
 export function MobileSpaceHubScreen({
   spaceId,
   initialTab = "docs",
@@ -64,11 +66,14 @@ export function MobileSpaceHubScreen({
   const enabled = isConnected && Boolean(spaceId);
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const summaryQuery = useInkadeSpaceSummary(spaceId, { enabled });
-  const docsQuery = useInkadeDocuments({ spaceId, limit: 100 }, { enabled });
-  const tasksQuery = useInkadeTasks({ spaceId, includeCompleted: true, limit: 200 }, { enabled });
+  const docsQuery = useInfiniteInkadeDocuments({ spaceId }, { enabled });
+  const tasksQuery = useInfiniteInkadeTasks({ spaceId, includeCompleted: true }, { enabled });
   const projectsQuery = useInkadeProjects({ spaceId, includeArchived: false }, { enabled });
   const threadsQuery = useInkadeThreadBindings({}, { enabled });
-  const commentsQuery = useInkadeEntityComments({ spaceId, status: "open", limit: 100 }, { enabled });
+  const commentsQuery = useInkadeEntityComments(
+    { spaceId, status: "open", limit: SPACE_HUB_COMMENTS_LIMIT },
+    { enabled },
+  );
   const taskMutations = useLocalFirstTaskMutations();
 
   const activeSpaces = useMemo(
@@ -80,10 +85,11 @@ export function MobileSpaceHubScreen({
     [activeSpaces, spaceId],
   );
 
-  const docs = useMemo(() => docsQuery.data ?? [], [docsQuery.data]);
-  const tasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data]);
+  const docs = docsQuery.documents;
+  const tasks = tasksQuery.tasks;
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
   const summary = summaryQuery.data;
+  const commentsTruncated = (commentsQuery.data?.length ?? 0) >= SPACE_HUB_COMMENTS_LIMIT;
 
   const collabGroups = useMemo(
     () =>
@@ -236,6 +242,13 @@ export function MobileSpaceHubScreen({
             isPending={docsQuery.isPending}
             isError={docsQuery.isError}
             onRetry={() => void docsQuery.refetch()}
+            hasNextPage={docsQuery.hasNextPage}
+            isFetchingNextPage={docsQuery.isFetchingNextPage}
+            onLoadMore={() => {
+              if (docsQuery.hasNextPage && !docsQuery.isFetchingNextPage) {
+                void docsQuery.fetchNextPage();
+              }
+            }}
             hapticsEnabled={hapticsEnabled}
           />
         ) : null}
@@ -245,6 +258,13 @@ export function MobileSpaceHubScreen({
             isPending={tasksQuery.isPending}
             isError={tasksQuery.isError}
             onRetry={() => void tasksQuery.refetch()}
+            hasNextPage={tasksQuery.hasNextPage}
+            isFetchingNextPage={tasksQuery.isFetchingNextPage}
+            onLoadMore={() => {
+              if (tasksQuery.hasNextPage && !tasksQuery.isFetchingNextPage) {
+                void tasksQuery.fetchNextPage();
+              }
+            }}
             onToggleTask={handleToggleTask}
             hapticsEnabled={hapticsEnabled}
           />
@@ -263,6 +283,8 @@ export function MobileSpaceHubScreen({
             groups={collabGroups}
             isPending={commentsQuery.isPending && threadsQuery.isPending}
             isError={commentsQuery.isError && threadsQuery.isError}
+            commentsTruncated={commentsTruncated}
+            commentsLimit={SPACE_HUB_COMMENTS_LIMIT}
             onRetry={() => {
               void commentsQuery.refetch();
               void threadsQuery.refetch();

@@ -456,5 +456,122 @@ describe("OramaIndexService duplicate, recovery & LRU budget guarantees", () => 
     expect(orama.getTotalIndexedChunks()).toBe(2);
     expect(orama.hasAnyHydratedForModel(wsA, modelKey)).toBe(false);
     expect(orama.hasAnyHydratedForModel(wsB, modelKey)).toBe(true);
+
+    // Budget enforcement skips empty other slots and evicts the oldest entity inside the protected slot.
+    const wsEmpty = "ws_budget_empty" as typeof DEFAULT_WORKSPACE_ID;
+    await orama.replaceWorkspaceIndex(wsEmpty, modelKey, dim, []);
+    const wsSolo = "ws_budget_solo" as typeof DEFAULT_WORKSPACE_ID;
+    await orama.replaceWorkspaceIndex(wsSolo, modelKey, dim, [
+      makeEntry({ chunkId: "chk_s1", entityId: "doc_s1" }),
+      makeEntry({ chunkId: "chk_s2", entityId: "doc_s2" }),
+      makeEntry({ chunkId: "chk_s3", entityId: "doc_s3" }),
+      makeEntry({ chunkId: "chk_s4", entityId: "doc_s4" }),
+    ]);
+    expect(orama.getTotalIndexedChunks()).toBeLessThanOrEqual(3);
+    const soloFirstHits = await orama.searchChunks({
+      workspaceId: wsSolo,
+      modelKey,
+      dimensions: dim,
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
+      authorizedEntityKeys: [formatOramaEntityKey("document", "doc_s1")],
+      limit: 5,
+    });
+    expect(soloFirstHits).toHaveLength(0);
+    const soloLastHits = await orama.searchChunks({
+      workspaceId: wsSolo,
+      modelKey,
+      dimensions: dim,
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
+      authorizedEntityKeys: [formatOramaEntityKey("document", "doc_s4")],
+      limit: 5,
+    });
+    expect(soloLastHits).toHaveLength(1);
+  });
+
+  test("upsertEntityEntriesIfActive buffers writes while a rebuild is in progress on an unhydrated slot", async () => {
+    const orama = new OramaIndexService();
+    const docId = asDocumentId("doc_rebuilding_buffer");
+    const entry = makeEntry({ chunkId: "chk_reb_1", entityId: docId, vector: [1, 0, 0, 0] });
+    const replacePromise = orama.replaceWorkspaceIndex(DEFAULT_WORKSPACE_ID, modelKey, dim, [
+      makeEntry({ chunkId: "chk_seed_0", entityId: "doc_seed_0", vector: [0, 1, 0, 0] }),
+    ]);
+    const wroteDuringRebuild = await orama.upsertEntityEntriesIfActive(
+      DEFAULT_WORKSPACE_ID,
+      modelKey,
+      dim,
+      { entityType: "document", entityId: docId },
+      [entry],
+    );
+    await replacePromise;
+    expect(wroteDuringRebuild).toBe(true);
+    const hits = await orama.searchChunks({
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      modelKey,
+      dimensions: dim,
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
+      authorizedEntityKeys: [formatOramaEntityKey("document", docId)],
+      limit: 5,
+    });
+    expect(hits.map((h) => h.chunkId)).toEqual([asEntityChunkId("chk_reb_1")]);
+  });
+
+  test("concurrent upsert never exposes a transient empty or partial read window in searchChunks", async () => {
+    const orama = new OramaIndexService();
+    const docId = asDocumentId("doc_atomic_upsert");
+    const entityKey = formatOramaEntityKey("document", docId);
+    const chunkCount = 25;
+    const v1Entries = Array.from({ length: chunkCount }, (_, i) =>
+      makeEntry({ chunkId: `chk_atomic_${i}`, entityId: docId, vector: [1, 0, 0, 0] }),
+    );
+    const v2Entries = Array.from({ length: chunkCount }, (_, i) =>
+      makeEntry({ chunkId: `chk_atomic_${i}`, entityId: docId, vector: [0.99, 0.1, 0, 0] }),
+    );
+
+    await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, dim, docId, v1Entries);
+
+    const observedCounts: number[] = [];
+    let upsertDone = false;
+    const upsertPromise = orama
+      .upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, dim, docId, v2Entries)
+      .finally(() => {
+        upsertDone = true;
+      });
+
+    while (!upsertDone) {
+      const hits = await orama.searchChunks({
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        modelKey,
+        dimensions: dim,
+        mode: "semantic",
+        queryText: "",
+        queryVector: [1, 0, 0, 0],
+        authorizedEntityKeys: [entityKey],
+        limit: chunkCount + 5,
+      });
+      observedCounts.push(hits.length);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+
+    await upsertPromise;
+    expect(observedCounts.length).toBeGreaterThan(0);
+    expect(observedCounts.filter((count) => count !== chunkCount)).toEqual([]);
+
+    const finalHits = await orama.searchChunks({
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      modelKey,
+      dimensions: dim,
+      mode: "semantic",
+      queryText: "",
+      queryVector: [0.99, 0.1, 0, 0],
+      authorizedEntityKeys: [entityKey],
+      limit: chunkCount + 5,
+    });
+    expect(finalHits).toHaveLength(chunkCount);
   });
 });

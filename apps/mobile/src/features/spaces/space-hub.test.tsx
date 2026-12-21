@@ -349,5 +349,72 @@ describe("Mobile Space Hub screen", () => {
     );
     expect(threadRow.textContent).toContain("Mobile Waiting Session");
     expect(screen.queryByTestId("space-hub-collab-empty")).toBeNull();
+    expect(screen.queryByTestId("space-hub-comments-truncated-notice")).toBeNull();
+  });
+
+  test("paginates docs beyond 50 and tasks beyond 100 and displays comments truncation notice at limit 100", async () => {
+    const baseSeed = createMobileSeedState();
+    const docTemplate = baseSeed.documents.find((d) => d.spaceId === "spc_research")!;
+    const manyDocs = Array.from({ length: 55 }, (_, idx) => ({
+      ...docTemplate,
+      id: asDocumentId(`doc_page_test_${idx + 1}`),
+      title: `Paged Doc ${idx + 1}`,
+      pinned: false,
+    }));
+    const taskTemplate = baseSeed.tasks.find((t) => t.spaceId === "spc_research")!;
+    const manyTasks = Array.from({ length: 105 }, (_, idx) => ({
+      ...taskTemplate,
+      id: `tsk_page_test_${idx + 1}` as typeof taskTemplate.id,
+      title: `Paged Task ${idx + 1}`,
+      completedAt: null,
+      canceledAt: null,
+      trashedAt: null,
+    }));
+    const commentTemplate = baseSeed.entityComments[0]!;
+    const manyComments = Array.from({ length: 100 }, (_, idx) => ({
+      ...commentTemplate,
+      id: asEntityCommentId(`cmt_limit_${idx + 1}`),
+      spaceId: asSpaceId("spc_research"),
+      targetType: "document" as const,
+      targetId: asDocumentId("doc_page_test_1"),
+      bodyMarkdown: `Comment ${idx + 1}`,
+      status: "open" as const,
+      deletedAt: null,
+    }));
+
+    const screen = await renderMobileScreen(<SpaceHubRouteScreen />, {
+      routeParams: { spaceId: "spc_research" },
+      seedData: {
+        documents: manyDocs,
+        tasks: manyTasks,
+        entityComments: manyComments,
+      },
+    });
+    activeScreen = screen;
+
+    await screen.waitFor(() => screen.queryByTestId("space-hub-doc-doc_page_test_1"));
+    expect(screen.queryByTestId("space-hub-doc-doc_page_test_55")).toBeNull();
+    const loadMoreDocsBtn = await screen.waitFor(() =>
+      screen.queryByTestId("space-hub-docs-load-more"),
+    );
+    await screen.press(loadMoreDocsBtn);
+    await screen.waitFor(() => screen.queryByTestId("space-hub-doc-doc_page_test_55"));
+    expect(screen.queryByTestId("space-hub-docs-load-more")).toBeNull();
+
+    await screen.press(screen.getByTestId("space-hub-tab-tasks"));
+    await screen.waitFor(() => screen.queryByTestId("space-hub-task-tsk_page_test_1"));
+    expect(screen.queryByTestId("space-hub-task-tsk_page_test_105")).toBeNull();
+    const loadMoreTasksBtn = await screen.waitFor(() =>
+      screen.queryByTestId("space-hub-tasks-load-more"),
+    );
+    await screen.press(loadMoreTasksBtn);
+    await screen.waitFor(() => screen.queryByTestId("space-hub-task-tsk_page_test_105"));
+    expect(screen.queryByTestId("space-hub-tasks-load-more")).toBeNull();
+
+    await screen.press(screen.getByTestId("space-hub-tab-collab"));
+    const notice = await screen.waitFor(() =>
+      screen.queryByTestId("space-hub-comments-truncated-notice"),
+    );
+    expect(notice.textContent).toContain("100");
   });
 });

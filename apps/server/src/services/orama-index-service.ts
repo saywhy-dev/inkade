@@ -1,4 +1,4 @@
-import { insertMultiple, removeMultiple } from "@orama/orama";
+import { insert, insertMultiple, remove, removeMultiple } from "@orama/orama";
 import type { DocumentId, EntityRef, WorkspaceId } from "@inkade/core";
 import {
   createChunkOramaDb,
@@ -18,7 +18,6 @@ export type { OramaChunkEntry, OramaChunkHit };
 
 const MAX_ORAMA_SLOT_COUNT = 16;
 const DEFAULT_MAX_ORAMA_TOTAL_CHUNKS = 50_000;
-const ORAMA_INSERT_BATCH_SIZE = 10;
 const ORAMA_REBUILD_BATCH_SIZE = 25;
 const ORAMA_REMOVE_BATCH_SIZE = 20;
 
@@ -28,6 +27,13 @@ export interface OramaIndexServiceOptions {
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
+function assertSyncOramaResult<T>(result: T | Promise<T>, label: string): T {
+  if (result instanceof Promise) {
+    throw new Error(`Expected synchronous Orama ${label} on hookless vector index`);
+  }
+  return result;
 }
 
 function isDocumentAlreadyExistsError(err: unknown): boolean {
@@ -250,31 +256,51 @@ export class OramaIndexService {
     }
   }
 
-  private async applyUpsertToBucket(
+  private insertDocRecoveringDuplicateSync(bucket: OramaBucket, doc: OramaDocShape): void {
+    try {
+      assertSyncOramaResult(insert(bucket.db, doc), "insert");
+    } catch (err) {
+      if (!isDocumentAlreadyExistsError(err)) throw err;
+      // Recover from any pre-existing orphaned chunk ID inside Orama synchronously.
+      assertSyncOramaResult(remove(bucket.db, doc.id), "remove");
+      assertSyncOramaResult(insert(bucket.db, doc), "insert");
+    }
+  }
+
+  private applyUpsertToBucket(
     bucket: OramaBucket,
     entityKey: string,
     entries: readonly OramaChunkEntry[],
-  ): Promise<void> {
-    await this.removeEntityFromBucket(bucket, entityKey);
+  ): void {
     const valid = deduplicateValidEntries(entries, bucket.dimensions);
-    if (valid.length === 0) return;
-
-    const conflictingIds = this.detachConflictingChunkOwners(bucket, entityKey, valid);
-    for (let offset = 0; offset < conflictingIds.length; offset += ORAMA_REMOVE_BATCH_SIZE) {
-      await removeMultiple(bucket.db, conflictingIds.slice(offset, offset + ORAMA_REMOVE_BATCH_SIZE));
-    }
-
+    const oldIds = bucket.entityChunkIds.get(entityKey);
+    const conflictingIds =
+      valid.length > 0 ? this.detachConflictingChunkOwners(bucket, entityKey, valid) : [];
     const docs = valid.map(toOramaDocShape);
+
+    // Clear ownership maps, remove stale/conflicting vectors, and insert replacement vectors in
+    // one unbroken synchronous turn (zero `await` / `yieldToEventLoop`) so concurrent `searchChunks`
+    // reads against `slot.liveBucket` never observe a missing or partially updated entity.
+    if (oldIds && oldIds.length > 0) {
+      bucket.entityChunkIds.delete(entityKey);
+      for (const id of oldIds) {
+        if (bucket.chunkIdToEntityKey.get(id) === entityKey) {
+          bucket.chunkIdToEntityKey.delete(id);
+        }
+        assertSyncOramaResult(remove(bucket.db, id), "remove");
+      }
+    }
+    for (const id of conflictingIds) {
+      assertSyncOramaResult(remove(bucket.db, id), "remove");
+    }
+    if (docs.length === 0) return;
+
     const insertedIds: string[] = [];
     try {
-      for (let offset = 0; offset < docs.length; offset += ORAMA_INSERT_BATCH_SIZE) {
-        const batch = docs.slice(offset, offset + ORAMA_INSERT_BATCH_SIZE);
-        await this.insertBatchRecoveringDuplicates(bucket, batch);
-        for (const doc of batch) {
-          insertedIds.push(doc.id);
-          bucket.chunkIdToEntityKey.set(doc.id, entityKey);
-        }
-        await yieldToEventLoop();
+      for (const doc of docs) {
+        this.insertDocRecoveringDuplicateSync(bucket, doc);
+        insertedIds.push(doc.id);
+        bucket.chunkIdToEntityKey.set(doc.id, entityKey);
       }
     } finally {
       if (insertedIds.length > 0) {
@@ -346,7 +372,7 @@ export class OramaIndexService {
               if (op.type === "remove") {
                 await this.removeEntityFromBucket(stagingBucket, op.entityKey);
               } else {
-                await this.applyUpsertToBucket(stagingBucket, op.entityKey, op.entries ?? []);
+                this.applyUpsertToBucket(stagingBucket, op.entityKey, op.entries ?? []);
               }
             }
           }
@@ -399,7 +425,7 @@ export class OramaIndexService {
       const bucket =
         slot.liveBucket ??
         (slot.liveBucket = this.createEmptyBucket(workspaceId, modelKey, dim));
-      await this.applyUpsertToBucket(bucket, entityKey, entries);
+      this.applyUpsertToBucket(bucket, entityKey, entries);
       await this.enforceGlobalChunkBudget(slot.key, bucket);
     });
   }
@@ -435,7 +461,7 @@ export class OramaIndexService {
         buffer.push({ type: "upsert", entityKey, entries });
       }
       if (slot.liveBucket?.hydrated) {
-        await this.applyUpsertToBucket(slot.liveBucket, entityKey, entries);
+        this.applyUpsertToBucket(slot.liveBucket, entityKey, entries);
         await this.enforceGlobalChunkBudget(slot.key, slot.liveBucket);
       }
       return true;

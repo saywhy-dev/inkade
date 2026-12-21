@@ -782,4 +782,102 @@ describe("SQLite PRAGMAs, external blob spillover, and local_rpc_dedup", () => {
 
     db.close();
   });
+
+  test("listActiveBlobStorageRefs returns only non-null sidecar refs and hasInFlightBlobStaging tracks active stageBlobBytes", async () => {
+    const db = new Database(":memory:");
+    const executor = createBunExecutor(db);
+    await initializeSqliteSyncSchema(executor);
+
+    let releasePut!: () => void;
+    let putStarted!: () => void;
+    const putStartedPromise = new Promise<void>((resolve) => {
+      putStarted = resolve;
+    });
+    const gatePutPromise = new Promise<void>((resolve) => {
+      releasePut = resolve;
+    });
+
+    const backing = createMemoryExternalBlobStorage();
+    const gatedStorage: ExternalBlobStorage = {
+      ...backing.storage,
+      async put(namespace, attachmentId, bytes) {
+        if (attachmentId === "att_inflight") {
+          putStarted();
+          await gatePutPromise;
+        }
+        return backing.storage.put(namespace, attachmentId, bytes);
+      },
+    };
+
+    const outbox = new SqliteOutboxStore(executor, "ns_refs", {
+      externalBlobStorage: gatedStorage,
+      externalBlobSpilloverBytes: 8,
+    });
+
+    await outbox.putPendingBlob(makePendingBlob("att_inline", new Uint8Array([1, 2, 3])));
+    await outbox.putPendingBlob(makePendingBlob("att_spilled", new Uint8Array(32).fill(9)));
+    expect(outbox.hasInFlightBlobStaging()).toBe(false);
+    expect([...(await outbox.listActiveBlobStorageRefs())]).toEqual([
+      "opfs:inkade-blobs/ns_refs/att_spilled",
+    ]);
+
+    const pendingPut = outbox.putPendingBlob(
+      makePendingBlob("att_inflight", new Uint8Array(32).fill(5)),
+    );
+    await putStartedPromise;
+    expect(outbox.hasInFlightBlobStaging()).toBe(true);
+    releasePut();
+    await pendingPut;
+    expect(outbox.hasInFlightBlobStaging()).toBe(false);
+    expect((await outbox.listActiveBlobStorageRefs()).size).toBe(2);
+
+    // Inline (non-spilled) rollback must NOT call externalBlobStorage.delete(null).
+    const deleteCalls: string[] = [];
+    let abortInlineWrite = false;
+    const inlineAbortExec: SqliteExecutor = {
+      exec: (sql) => executor.exec(sql),
+      run: async (sql, params) => {
+        if (
+          abortInlineWrite &&
+          (sql.includes("INSERT INTO local_pending_blobs") ||
+            sql.includes("UPDATE local_pending_blobs"))
+        ) {
+          throw new Error("inline abort");
+        }
+        return executor.run(sql, params);
+      },
+      get: (sql, params) => executor.get(sql, params),
+      all: (sql, params) => executor.all(sql, params),
+      transaction: (fn) => executor.transaction!(async () => fn(inlineAbortExec)),
+    };
+    const inlineOutbox = new SqliteOutboxStore(inlineAbortExec, "ns_inline_guard", {
+      externalBlobStorage: {
+        ...backing.storage,
+        delete: async (ref) => {
+          deleteCalls.push(String(ref));
+          return backing.storage.delete(ref);
+        },
+      },
+      externalBlobSpilloverBytes: 64,
+    });
+    await inlineOutbox.putPendingBlob(makePendingBlob("att_inline_ok", new Uint8Array([1, 2, 3])));
+    abortInlineWrite = true;
+    await expectRejectedError(
+      inlineOutbox.putPendingBlob(makePendingBlob("att_inline_new", new Uint8Array([4, 5, 6]))),
+    );
+    await expectRejectedError(
+      inlineOutbox.updatePendingBlob(asAttachmentId("att_inline_ok"), {
+        bytes: new Uint8Array([7, 8, 9]),
+      }),
+    );
+    abortInlineWrite = false;
+    expect(deleteCalls).toEqual([]);
+
+    // Empty deleteMutations is a strict no-op.
+    await inlineOutbox.runAtomicOutboxTx(async (tx) => {
+      await tx.deleteMutations?.([]);
+    });
+
+    db.close();
+  });
 });
