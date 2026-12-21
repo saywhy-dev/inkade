@@ -141,7 +141,7 @@ export function buildPendingOutboxRecord(params: {
     clientId: params.clientId,
     clientSeq: params.clientSeq,
     partitionKey: params.partitionKey,
-    ...(params.groupId !== undefined ? { groupId: params.groupId } : {}),
+    groupId: params.groupId ?? null,
     dependsOn: params.dependsOn,
     op: params.op,
     status: "pending",
@@ -149,9 +149,11 @@ export function buildPendingOutboxRecord(params: {
     nextRetryAt: 0,
     createdAt: params.nowIso,
     updatedAt: params.nowIso,
-    ...(params.derivedFromMutationId !== undefined
-      ? { derivedFromMutationId: params.derivedFromMutationId }
-      : {}),
+    derivedFromMutationId: params.derivedFromMutationId ?? null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   };
 }
 

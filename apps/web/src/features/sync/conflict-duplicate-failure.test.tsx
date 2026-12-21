@@ -57,6 +57,11 @@ function makeConflict(): OutboxMutationRecord {
       reason: "overlapping_changes",
       detectedAt: "2026-01-01T00:00:00.000Z",
     },
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
   };
 }
 
@@ -138,6 +143,11 @@ function makeOutlineConflict(): OutboxMutationRecord {
         localContentMarkdown: "local outline draft",
       },
     },
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
   };
 }
 

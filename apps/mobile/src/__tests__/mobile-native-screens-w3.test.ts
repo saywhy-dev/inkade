@@ -604,6 +604,11 @@ describe("Wave 3 Settings helpers: preference patch mapping & conflict diffs", (
         reason: "overlapping_edit",
         detectedAt: "2026-12-07T10:01:00.000Z",
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     };
 
     const conflictVm = buildConflictDiffViewModel(conflictRecord);

@@ -83,6 +83,7 @@ describe("sync pull keyset types and helpers", () => {
       serverInstanceId: "srv_1",
       syncEpoch: "epoch_9",
       serverCurrentSeq: 120,
+      bootstrapStartSeq: null,
       scopeHash: "hash_1",
       rebootstrapRequired: true,
       rebootstrapReason: "epoch_mismatch",

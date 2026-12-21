@@ -322,7 +322,7 @@ function throwIfProtocolMismatchBlocked(ctx: EngineRuntimeContext, action: strin
   if (!ctx.state.protocolMismatchBlocked) return;
   throw new SyncEngineOperationError(
     "PROTOCOL_MISMATCH_BLOCKED",
-    `Cannot execute ${action} while Sync V3 protocol mismatch guard is blocking recovery (${ctx.state.blockedReason ?? "unknown"})`,
+    `Cannot execute ${action} while Sync V4 protocol mismatch guard is blocking recovery (${ctx.state.blockedReason ?? "unknown"})`,
   );
 }
 

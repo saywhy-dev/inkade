@@ -158,6 +158,7 @@ function conflictTransport(outline: OutlineBatchConflict): SyncTransport {
         syncEpoch: "evt_1",
         serverCurrentSeq: 7,
         results,
+        workspaceSchemaVersion: 1,
       });
     },
     pull(req: SyncPullRequest): Promise<SyncPullResponse> {
@@ -168,6 +169,9 @@ function conflictTransport(outline: OutlineBatchConflict): SyncTransport {
         serverInstanceId: "srv_1",
         syncEpoch: "evt_1",
         serverCurrentSeq: req.lastSyncSeq,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
         ...(req.mode === "bootstrap_hot" || req.mode === "bootstrap_full"
           ? { bootstrapStartSeq: req.lastSyncSeq }
           : {}),

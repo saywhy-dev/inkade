@@ -95,6 +95,11 @@ function makeMutation(
     createdAt: "2026-12-06T00:00:00.000Z",
     updatedAt: "2026-12-06T00:00:00.000Z",
     sentContentSnapshot: markdown,
+    groupId: null,
+    derivedFromMutationId: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   };
 }
 

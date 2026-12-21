@@ -141,6 +141,7 @@ describe("R3 SDK replica hydration parity for rollbacks, deletions, and filtered
               errorMessage: "denied",
               retryable: false,
             })),
+            workspaceSchemaVersion: 1,
           }),
         pull: () =>
           Promise.resolve({
@@ -155,6 +156,9 @@ describe("R3 SDK replica hydration parity for rollbacks, deletions, and filtered
             hasMore: false,
             nextCursor: null,
             appliedSeq: 3,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         checksums: () => {
           const spcB = computeSyncEntityChecksum(SPC_INBOX, 1);

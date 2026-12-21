@@ -170,6 +170,11 @@ describe("Web ObjectReplicaController canonical alias, conflict telemetry & scop
             entityId: canonicalDocId,
             patch: { title: "Conflict" },
           },
+          groupId: null,
+          derivedFromMutationId: null,
+          sentContentSnapshot: null,
+          lastErrorCode: null,
+          conflictDetail: null,
         });
         await objectReplica.refreshFromStores();
       });

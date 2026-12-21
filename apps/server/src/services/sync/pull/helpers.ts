@@ -29,6 +29,7 @@ export function buildRebootstrapResponse(
     serverInstanceId: meta.serverInstanceId,
     syncEpoch: state.syncEpoch,
     serverCurrentSeq: state.currentSeq,
+    bootstrapStartSeq: null,
     scopeHash: meta.scopeHash,
     rebootstrapRequired: true,
     rebootstrapReason: reason,

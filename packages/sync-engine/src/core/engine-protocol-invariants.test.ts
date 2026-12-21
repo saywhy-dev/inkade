@@ -102,6 +102,7 @@ function makeDocDelete(id: DocumentId, syncSeq: number) {
   return {
     entityType: "document" as const,
     entityId: id,
+    spaceId: null,
     op: "del" as const,
     syncSeq,
     scopeRootType: "document" as const,
@@ -130,6 +131,7 @@ function createBaseTransport(handlers: {
             newVersion: 1,
             syncSeq: 1,
           })),
+          workspaceSchemaVersion: 1,
         })),
     checksums: (req) =>
       Promise.resolve({
@@ -198,6 +200,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: 0,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           };
           // Rotate epoch right after the first hot stage completes.
           if (hotCalls === 1) {
@@ -220,6 +224,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: 1,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         return Promise.resolve({
@@ -234,6 +240,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           hasMore: false,
           nextCursor: null,
           appliedSeq: 1,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
     });
@@ -290,6 +299,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: 0,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           };
           if (hotCalls === 1) {
             serverScope = SCOPE_NARROW;
@@ -310,6 +321,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: 1,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         return Promise.resolve({
@@ -324,6 +337,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           hasMore: false,
           nextCursor: null,
           appliedSeq: 1,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
     });
@@ -372,6 +388,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               hasMore: true,
               nextCursor: "hot_page_2",
               appliedSeq: 0,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           }
           return Promise.resolve({
@@ -387,6 +405,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: 0,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         return Promise.resolve({
@@ -405,6 +425,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           hasMore: false,
           nextCursor: null,
           appliedSeq: 1,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
     });
@@ -459,6 +481,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: req.mode === "bootstrap_full" ? serverSeq : 0,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         seenDeltaEpochs.push(req.lastSyncEpoch);
@@ -478,6 +502,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             appliedSeq: req.lastSyncSeq,
             rebootstrapRequired: true,
             rebootstrapReason: "epoch_mismatch",
+            bootstrapStartSeq: null,
           });
         }
         return Promise.resolve({
@@ -492,6 +517,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           hasMore: false,
           nextCursor: null,
           appliedSeq: serverSeq,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
       push: (req) => {
@@ -509,6 +537,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             syncSeq: serverSeq,
             entity: makeDoc(DOC_E2_KEEP, SPC_A, "E2 Pushed Doc"),
           })),
+          workspaceSchemaVersion: 1,
         });
       },
     });
@@ -586,6 +615,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: req.mode === "bootstrap_full" ? serverSeq : 0,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         if (serverEpoch === EPOCH_2 && failFirstDeltaAfterRotation) {
@@ -608,6 +639,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             appliedSeq: req.lastSyncSeq,
             rebootstrapRequired: true,
             rebootstrapReason: "epoch_mismatch",
+            bootstrapStartSeq: null,
           });
         }
         return Promise.resolve({
@@ -622,6 +654,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           hasMore: false,
           nextCursor: null,
           appliedSeq: serverSeq,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
       push: (req) => {
@@ -639,6 +674,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             syncSeq: serverSeq,
             entity: makeDoc(DOC_E2_KEEP, SPC_A, "E2 Pushed Doc"),
           })),
+          workspaceSchemaVersion: 1,
         });
       },
     });
@@ -716,6 +752,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: 0,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         if (req.mode === "bootstrap_full") {
@@ -732,6 +770,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: gapSeq,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         if (req.mode === "cvr_reconcile") {
@@ -748,6 +788,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: req.lastSyncSeq,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         deltaWatermarks.push(req.lastSyncSeq);
@@ -763,6 +806,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           hasMore: false,
           nextCursor: null,
           appliedSeq: gapSeq,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
     });
@@ -907,9 +953,10 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
                 syncEpoch: driftKind === "syncEpoch" ? EPOCH_2 : EPOCH_1,
                 serverCurrentSeq: 10,
                 scopeHash: driftKind === "scopeHash" ? SCOPE_NARROW : SCOPE_WIDE,
+                bootstrapStartSeq: null,
                 ...(driftKind === "rebootstrapRequired"
-                  ? { rebootstrapRequired: true, rebootstrapReason: "epoch_mismatch" as const }
-                  : {}),
+                  ? { rebootstrapRequired: true as const, rebootstrapReason: "epoch_mismatch" as const }
+                  : { rebootstrapRequired: false as const, rebootstrapReason: null }),
                 entries: [],
                 hasMore: false,
                 nextCursor: null,
@@ -935,6 +982,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
                 hasMore: false,
                 nextCursor: null,
                 appliedSeq: req.mode === "bootstrap_full" ? 20 : 0,
+                rebootstrapRequired: false,
+                rebootstrapReason: null,
               });
             }
             return Promise.resolve({
@@ -949,6 +998,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               hasMore: false,
               nextCursor: null,
               appliedSeq: 10,
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           },
         }),
@@ -1015,6 +1067,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               hasMore: false,
               nextCursor: null,
               appliedSeq: 5,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           }
           if (injectBadPush) {
@@ -1032,6 +1086,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             hasMore: false,
             nextCursor: null,
             appliedSeq: 5,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
         push: (req) => {
@@ -1055,6 +1112,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               newVersion: 1,
               syncSeq: 5,
             })),
+            workspaceSchemaVersion: 1,
           });
         },
       });
@@ -1081,7 +1139,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         expect(bootstrapRuns).toBe(2);
         expect(engine.getState().protocolMismatchBlocked).toBe(true);
         expect(engine.getState().blockedReason).toBe("protocol_version_mismatch");
-        expect(engine.getState().protocolMismatch?.namespaces[0]?.detectedProtocolVersion).toBe(2);
+        expect(engine.getState().protocolMismatch?.namespaces[0]?.detectedProtocolVersion).toBe(3);
         expect((await outbox.getMutation(beforeMut.mutationId))?.retryCount).toBe(0);
       } else {
         expect(bootstrapRuns).toBe(4);
@@ -1137,6 +1195,8 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
           hasMore: false,
           nextCursor: null,
           appliedSeq: req.mode === "bootstrap_full" ? 2 : 0,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         }),
       push: (req) => {
         pushedBatches.push(req.mutations.map((m) => `${m.mutationId}:${m.groupId ?? ""}`));
@@ -1176,6 +1236,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               syncSeq: 3,
             };
           }),
+          workspaceSchemaVersion: 1,
         });
       },
     });
@@ -1259,6 +1320,11 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-09T00:00:00.000Z",
       updatedAt: "2026-12-09T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outA.enqueue({
       mutationId: "leg_corrupt",
@@ -1272,6 +1338,12 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-09T00:00:00.000Z",
       updatedAt: "2026-12-09T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outA.enqueue({
       mutationId: "v2_dep",
@@ -1285,6 +1357,12 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-09T00:00:00.000Z",
       updatedAt: "2026-12-09T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outA.enqueue({
       mutationId: "v2_grp",
@@ -1299,6 +1377,11 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-09T00:00:00.000Z",
       updatedAt: "2026-12-09T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outA.enqueue({
       mutationId: "v2_grand",
@@ -1312,6 +1395,12 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-09T00:00:00.000Z",
       updatedAt: "2026-12-09T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outA.enqueue({
       mutationId: "v2_inflight",
@@ -1325,6 +1414,12 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-09T00:00:00.000Z",
       updatedAt: "2026-12-09T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const engA = new SyncEngine({
@@ -1382,6 +1477,10 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         reason: "overlapping_changes",
         detectedAt: "2026-12-09T00:00:00.000Z",
       },
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     };
     await outB.enqueue(baseMut);
     await outB.enqueue({
@@ -1396,6 +1495,12 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-09T00:00:00.000Z",
       updatedAt: "2026-12-09T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outB.enqueue({
       mutationId: "mut_conflict_sib",
@@ -1410,6 +1515,11 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-09T00:00:00.000Z",
       updatedAt: "2026-12-09T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const engB = new SyncEngine({
@@ -1443,20 +1553,32 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
     await outB.putDeadLetter({
       mutationId: "m_a", clientId: "c1", clientSeq: 1, partitionKey: "doc:doc_a",
       dependsOn: [], op: makeDocOp("doc_a"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+      groupId: null,
+      derivedFromMutationId: null,
     });
     await outB.putDeadLetter({
       mutationId: "m_b", clientId: "c1", clientSeq: 2, partitionKey: "doc:doc_b",
       dependsOn: [], op: makeDocOp("doc_b"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+      groupId: null,
+      derivedFromMutationId: null,
     });
     await outB.enqueue({
       mutationId: "m_c", clientId: "c1", clientSeq: 3, partitionKey: "doc:doc_c", groupId: "grp_split",
       dependsOn: ["m_a", "m_b"], op: makeDocOp("doc_c"), status: "blocked_by_dependency",
       retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outB.enqueue({
       mutationId: "m_d", clientId: "c1", clientSeq: 4, partitionKey: "doc:doc_d", groupId: "grp_split",
       dependsOn: [], op: makeDocOp("doc_d"), status: "blocked_by_dependency",
       retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     const engB = new SyncEngine({
       namespace: "r2-p1-1-b", replicaStore: repB, outboxStore: outB, initialOnline: false,
@@ -1484,21 +1606,35 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       await outA.putDeadLetter({
         mutationId: "m1_root", clientId: "c1", clientSeq: 1, partitionKey: "doc:doc_1",
         dependsOn: [], op: makeDocOp("doc_1"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+        groupId: null,
+        derivedFromMutationId: null,
       });
       await outA.enqueue({
         mutationId: "m2_child_grp", clientId: "c1", clientSeq: 2, partitionKey: "doc:doc_2", groupId: "grp_down",
         dependsOn: ["m1_root"], op: makeDocOp("doc_2"), status: "blocked_by_dependency",
         retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       await outA.enqueue({
         mutationId: "m3_grp_sib", clientId: "c1", clientSeq: 3, partitionKey: "doc:doc_3", groupId: "grp_down",
         dependsOn: [], op: makeDocOp("doc_3"), status: "blocked_by_dependency",
         retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       await outA.enqueue({
         mutationId: "m4_derived_grand", clientId: "c1", clientSeq: 4, partitionKey: "doc:doc_4",
         dependsOn: [], derivedFromMutationId: "m2_child_grp", op: makeDocOp("doc_4"), status: "blocked_by_dependency",
         retryCount: 0, nextRetryAt: 0, createdAt: ts, updatedAt: ts, lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+        groupId: null,
+        sentContentSnapshot: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       const engA = new SyncEngine({
         namespace: `r2-p1-1-a-${action}`, replicaStore: repA, outboxStore: outA, initialOnline: false,
@@ -1529,10 +1665,12 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
     await outC.putDeadLetter({
       mutationId: "dl_1", clientId: "c1", clientSeq: 1, partitionKey: "doc:doc_dl1", groupId: "grp_cyc",
       dependsOn: [], op: makeDocOp("doc_dl1"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+      derivedFromMutationId: null,
     });
     await outC.putDeadLetter({
       mutationId: "dl_2", clientId: "c1", clientSeq: 2, partitionKey: "doc:doc_dl2", groupId: "grp_cyc",
       dependsOn: ["dl_1"], op: makeDocOp("doc_dl2"), errorCode: "ERR", errorMessage: "err", failedAt: ts, retryable: true,
+      derivedFromMutationId: null,
     });
     const engC = new SyncEngine({
       namespace: "r2-p1-1-c", replicaStore: repC, outboxStore: outC, initialOnline: false,
@@ -1604,6 +1742,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             appliedSeq: Math.max(5, req.lastSyncSeq),
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         push: (req) => {
           for (const m of req.mutations) {
@@ -1761,6 +1902,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             appliedSeq: Math.max(1, req.lastSyncSeq),
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         push: (req) => {
           pushCall += 1;
@@ -1884,6 +2028,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             appliedSeq: Math.max(pushSeq, req.lastSyncSeq),
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         push: (req) => {
           pushSeq += 1;
@@ -2103,6 +2250,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               appliedSeq: Math.max(seq, req.lastSyncSeq),
               workspaceSchemaVersion: 1,
               serverInstanceId: "srv_1",
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             }),
           push: (req) => {
             pushBatches.push(
@@ -2291,6 +2441,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
             appliedSeq: Math.max(2, req.lastSyncSeq),
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         push: (req) =>
           Promise.resolve({
@@ -2386,6 +2539,9 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
               appliedSeq: 1,
               workspaceSchemaVersion: 1,
               serverInstanceId: "srv_1",
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           },
         }),

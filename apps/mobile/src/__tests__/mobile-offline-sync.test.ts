@@ -1279,6 +1279,12 @@ describe("P0-01 mobile multi-namespace unsynced inspection", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
   }
 
@@ -1323,6 +1329,8 @@ describe("P0-01 mobile multi-namespace unsynced inspection", () => {
         errorMessage: "rejected",
         failedAt: "2026-12-01T00:00:00.000Z",
         retryable: false,
+        groupId: null,
+        derivedFromMutationId: null,
       });
       await history.outboxStore.putPendingBlob({
         attachmentId: asAttachmentId("att_inspect_history_1"),
@@ -1537,6 +1545,12 @@ describe("P0-01 mobile multi-namespace unsynced inspection", () => {
         nextRetryAt: 0,
         createdAt: "2026-12-08T00:00:00.000Z",
         updatedAt: "2026-12-08T00:00:00.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
 
       const inFlightQuery = stores.executor.all("SELECT 1 /* DELAYED_INFLIGHT_CHECK */");

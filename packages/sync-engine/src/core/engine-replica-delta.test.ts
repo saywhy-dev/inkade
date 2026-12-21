@@ -130,6 +130,7 @@ function createDeltaTestEngine(options: {
             syncSeq: 11,
             newVersion: 1,
           })),
+          workspaceSchemaVersion: 1,
         })),
     pull:
       options.transport?.pull ??
@@ -141,6 +142,9 @@ function createDeltaTestEngine(options: {
           serverInstanceId: "srv_delta",
           syncEpoch: "evt_delta_epoch",
           serverCurrentSeq: req.lastSyncSeq,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
           ...(req.mode === "bootstrap_hot" || req.mode === "bootstrap_full"
             ? { bootstrapStartSeq: req.lastSyncSeq }
             : {}),
@@ -278,6 +282,9 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
                 hasMore: false,
                 nextCursor: null,
                 appliedSeq: 12,
+                bootstrapStartSeq: null,
+                rebootstrapRequired: false,
+                rebootstrapReason: null,
               });
             }
             return Promise.resolve({
@@ -292,6 +299,9 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
               hasMore: false,
               nextCursor: null,
               appliedSeq: req.lastSyncSeq,
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           },
         },
@@ -397,6 +407,12 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
       nextRetryAt: 0,
       createdAt: NOW_ISO,
       updatedAt: NOW_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outbox.enqueue({
       mutationId: "mut_reject_optimistic_rel",
@@ -418,6 +434,12 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
       nextRetryAt: 0,
       createdAt: NOW_ISO,
       updatedAt: NOW_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     await outbox.putDeadLetter({
@@ -436,6 +458,8 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
       errorMessage: "Permanent error",
       failedAt: NOW_ISO,
       retryable: false,
+      groupId: null,
+      derivedFromMutationId: null,
     });
 
     const seedConflictMutation = (id: string, seq: number): OutboxMutationRecord => ({
@@ -467,6 +491,11 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
         reason: "VERSION_CONFLICT",
         detectedAt: NOW_ISO,
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     });
     await outbox.enqueue(seedConflictMutation("mut_conf_accept", 4));
     await outbox.enqueue(seedConflictMutation("mut_conf_merge", 5));
@@ -490,6 +519,7 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
               errorMessage: "Rejected permanently",
               retryable: false,
             })),
+            workspaceSchemaVersion: 1,
           }),
       },
     });
@@ -620,6 +650,9 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
               hasMore: false,
               nextCursor: null,
               appliedSeq: 10,
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           }
           if (mode === "quota_pull") {
@@ -646,6 +679,9 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
               hasMore: false,
               nextCursor: null,
               appliedSeq: 11,
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           }
           if (mode === "revoke") {
@@ -666,6 +702,9 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
             hasMore: false,
             nextCursor: null,
             appliedSeq: req.lastSyncSeq,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       },

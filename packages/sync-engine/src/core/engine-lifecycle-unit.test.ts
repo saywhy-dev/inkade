@@ -341,6 +341,12 @@ describe("engine-lifecycle boundaries", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     const inactiveSource: PersistedNamespaceSnapshotSource = {
       namespace: "ns_inactive_old",
@@ -365,6 +371,12 @@ describe("engine-lifecycle boundaries", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     const blockedCtx = createEngineContext(
       {
@@ -418,6 +430,12 @@ describe("engine-lifecycle boundaries", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     const resetCtx = createEngineContext(
       {
@@ -605,6 +623,12 @@ describe("engine-lifecycle boundaries", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outbox.putPendingBlob({
       attachmentId: asAttachmentId("att_lc_uploading"),
@@ -662,6 +686,12 @@ describe("engine-lifecycle boundaries", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:01.000Z",
       updatedAt: "2026-12-10T00:00:01.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await refreshEngineState(ctx, new Set(), () =>
       buildEngineStateSnapshot(ctx.namespace, ctx.clientId, ctx.state),

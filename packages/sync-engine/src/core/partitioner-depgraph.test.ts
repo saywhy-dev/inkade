@@ -66,6 +66,12 @@ function makeRec(
     nextRetryAt: overrides?.nextRetryAt ?? 0,
     createdAt: "2026-12-11T00:00:00.000Z",
     updatedAt: "2026-12-11T00:00:00.000Z",
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
     ...(overrides?.groupId !== undefined ? { groupId: overrides.groupId } : {}),
     ...(overrides?.derivedFromMutationId !== undefined
       ? { derivedFromMutationId: overrides.derivedFromMutationId }

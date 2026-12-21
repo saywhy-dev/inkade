@@ -165,8 +165,8 @@ describe("outbox-mappers edge & null handling", () => {
       conflict_detail_json: null,
     });
     expect(minMut.dependsOn).toEqual(["dep_1"]);
-    expect("groupId" in minMut).toBe(false);
-    expect("conflictDetail" in minMut).toBe(false);
+    expect(minMut.groupId).toBeNull();
+    expect(minMut.conflictDetail).toBeNull();
 
     const fullMut = mapOutboxMutationRow({
       mutation_id: "mut_2",
@@ -400,6 +400,12 @@ describe("SqliteOutboxStore sidecar cleanup, filters, and tx-scoped adapter", ()
         nextRetryAt: 0,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       await store.enqueue({
         mutationId: "m_2",
@@ -413,6 +419,12 @@ describe("SqliteOutboxStore sidecar cleanup, filters, and tx-scoped adapter", ()
         nextRetryAt: 0,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
 
       expect((await store.listMutations({ status: ["conflict"] })).map((m) => m.mutationId)).toEqual(["m_2"]);
@@ -447,6 +459,12 @@ describe("SqliteOutboxStore sidecar cleanup, filters, and tx-scoped adapter", ()
             nextRetryAt: 0,
             createdAt: "2026-12-01T00:00:00.000Z",
             updatedAt: "2026-12-01T00:00:00.000Z",
+            groupId: null,
+            derivedFromMutationId: null,
+            sentContentSnapshot: null,
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            conflictDetail: null,
           });
           await otx.deleteMutation("m_2");
           await otx.putDeadLetter({

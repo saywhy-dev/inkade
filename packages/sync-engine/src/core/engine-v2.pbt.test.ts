@@ -79,19 +79,33 @@ function makeStoredEntity(
 }
 
 function makePullRes(overrides: Partial<SyncPullResponse>): SyncPullResponse {
-  return {
+  const base = {
     protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_v2",
     syncEpoch: "evt_epoch_v2",
     serverCurrentSeq: 1,
+    bootstrapStartSeq: null,
     scopeHash: "scope_v2",
     entries: [],
     hasMore: false,
     nextCursor: null,
     appliedSeq: 1,
+  };
+  if (overrides.rebootstrapRequired) {
+    return {
+      ...base,
+      ...overrides,
+      rebootstrapRequired: true,
+      rebootstrapReason: overrides.rebootstrapReason ?? "epoch_mismatch",
+    };
+  }
+  return {
+    ...base,
     ...overrides,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -229,6 +243,7 @@ describe("M3 V2 Property-Based Tests", () => {
                 syncEpoch: "evt_epoch_v2",
                 serverCurrentSeq: serverSeq,
                 results,
+                workspaceSchemaVersion: 1,
               });
             },
             pull: (req: SyncPullRequest): Promise<SyncPullResponse> => {
@@ -248,7 +263,7 @@ describe("M3 V2 Property-Based Tests", () => {
                 makePullRes({
                   entries: allEntries,
                   serverCurrentSeq: serverSeq,
-                  bootstrapStartSeq: req.mode === "bootstrap_hot" || req.mode === "bootstrap_full" ? serverSeq : undefined,
+                  bootstrapStartSeq: req.mode === "bootstrap_hot" || req.mode === "bootstrap_full" ? serverSeq : null,
                   appliedSeq: serverSeq,
                 }),
               );
@@ -465,6 +480,7 @@ describe("M3 V2 Property-Based Tests", () => {
                       syncSeq: 31,
                       scopeRootType: rootType,
                       scopeRootId: id,
+                      spaceId: null,
                     });
                   }
                 }
@@ -477,6 +493,7 @@ describe("M3 V2 Property-Based Tests", () => {
                       syncSeq: 31,
                       scopeRootType: entity.scopeRootType ?? entity.entityType,
                       scopeRootId: entity.scopeRootId ?? entity.entityId,
+                      spaceId: null,
                     });
                   }
                 }
@@ -608,6 +625,12 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     }));
     expect([...deriveMutationDependencies(taskOp, existing)].sort()).toEqual(["m_0", "m_1", "m_2", "m_3"]);
     expect([...deriveMutationDependencies(cmtOp, existing)].sort()).toEqual(["m_0", "m_4"]);
@@ -662,6 +685,12 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     }));
 
     const extraOps: readonly SyncMutationOp[] = [
@@ -729,6 +758,12 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const engine = new SyncEngine({
@@ -788,6 +823,7 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
               errorMessage: "aborted with group failure",
             },
           ],
+          workspaceSchemaVersion: 1,
         });
       },
       pull: (req) => {
@@ -812,6 +848,7 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
                   scopeRootType: "document",
                   scopeRootId: "doc_1",
                   data: { id: "fut_1" },
+                  spaceId: null,
                 },
               ],
               serverCurrentSeq: 6,

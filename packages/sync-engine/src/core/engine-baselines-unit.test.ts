@@ -63,7 +63,10 @@ function makeTransport(push: (req: SyncPushRequest) => Promise<SyncPushResponse>
         serverInstanceId: "srv_bl",
         syncEpoch: "ep_bl",
         serverCurrentSeq: 20,
+        bootstrapStartSeq: null,
         scopeHash: "sc_bl",
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
         entries: [],
         hasMore: false,
         nextCursor: null,
@@ -742,6 +745,7 @@ describe("engine-baselines unit boundaries", () => {
               }
               return { mutationId: m.mutationId, status: "redirected" as const, entityType: "document" as const, entityId: DOC_ID, canonicalEntityId: DOC_CANON, newVersion: 3, syncSeq: 20, entity: { ...canonDoc.data, version: 3 } };
             }),
+            workspaceSchemaVersion: 1,
           }),
         ),
         checksums: () =>
@@ -835,6 +839,7 @@ describe("engine-baselines unit boundaries", () => {
     );
 
     let mode: "reject_trashed" | "assigned" | "outline_delete" | "restore" = "reject_trashed";
+    let checksumCalls = 0;
     const engine = new SyncEngine({
       namespace: "ns_bl_push_extra",
       replicaStore: replica,
@@ -852,7 +857,7 @@ describe("engine-baselines unit boundaries", () => {
             serverCurrentSeq: 30,
             results: req.mutations.map((m) => {
               if (mode === "reject_trashed") {
-                return { mutationId: m.mutationId, status: "rejected" as const, errorCode: "FORBIDDEN", errorMessage: "trashed", entityType: "document" as const, entityId: DOC_ID, syncSeq: 30, entity: { ...docBase.data, trashedAt: LATER_ISO } };
+                return { mutationId: m.mutationId, status: "rejected" as const, errorCode: "FORBIDDEN", errorMessage: "trashed", entityType: "document" as const, entityId: DOC_ID };
               }
               if (mode === "assigned") {
                 return { mutationId: m.mutationId, status: "applied" as const, entityType: "document" as const, entityId: DOC_ID, newVersion: 2, syncSeq: 30, assignedFields: { title: "Server Assigned" } };
@@ -862,10 +867,12 @@ describe("engine-baselines unit boundaries", () => {
               }
               return { mutationId: m.mutationId, status: "applied" as const, entityType: "document" as const, entityId: DOC_ID, newVersion: 4, syncSeq: 30, entity: { ...docBase.data, trashedAt: null, version: 4 } };
             }),
+            workspaceSchemaVersion: 1,
           }),
         ),
-        checksums: () =>
-          Promise.resolve({
+        checksums: () => {
+          checksumCalls += 1;
+          return Promise.resolve({
             syncEpoch: "ep_bl",
             serverCurrentSeq: 30,
             stale: false,
@@ -873,18 +880,20 @@ describe("engine-baselines unit boundaries", () => {
               { entityType: "space" as const, bucket: spcB.bucket, count: 1, hashHiSum: spcB.hashHi, hashLoSum: spcB.hashLo },
               { entityType: "document" as const, bucket: docB.bucket, count: 1, hashHiSum: docB.hashHi, hashLoSum: docB.hashLo },
             ],
-          }),
+          });
+        },
       },
     });
     await engine.start();
     try {
-      // 1) rejected with server trashedAt removes local doc baseline cleanly
+      // 1) rejected mutation rolls back optimistic edit to confirmed baseline and marks checksum repair needed
       await engine.enqueueMutationWithProjection({
         op: { op: "object.patch", entityType: "document", entityId: DOC_ID, expectedVersion: 1, patch: { title: "Try Edit" } },
         projection: { puts: [makeDocEntity(DOC_ID, 0, 1, { title: "Try Edit" })] },
       });
       await engine.syncNow();
-      expect(await replica.getEntity("document", DOC_ID)).toBeNull();
+      expect((await replica.getEntity<Record<string, unknown>>("document", DOC_ID))?.data.title).toBe("Orig");
+      expect(checksumCalls).toBe(1);
 
       // 2) applied with assignedFields advances baseline for concurrent pending M2
       await replica.applyEntriesMonotonic([{ ...docBase, syncSeq: 0 }]);
@@ -1099,6 +1108,11 @@ describe("engine-baselines unit boundaries", () => {
           serverContentMarkdown: "v2 body",
           detectedAt: NOW_ISO,
         },
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
       });
     });
 
@@ -1130,6 +1144,124 @@ describe("engine-baselines unit boundaries", () => {
       expect(current?.version).toBe(3);
       expect(current?.syncSeq).toBe(15);
       expect(current?.data.title).toBe("Pulled V3");
+    } finally {
+      await engine.stop();
+    }
+  });
+
+  test("reverts push error without incrementing retryCount when offline mid-flight or token revoked and clears searchIndex only when needed on permanent 400 rejection", async () => {
+    const replica = new MemoryReplicaStore("ns_bl_push_err_guards");
+    const outbox = new MemoryOutboxStore("ns_bl_push_err_guards");
+    const removedDocIds: string[] = [];
+    const upsertedDocIds: string[] = [];
+    let removeCalls = 0;
+    let upsertCalls = 0;
+    const searchIndex = {
+      upsertDocument: (doc: { readonly id: string }) => {
+        upsertedDocIds.push(doc.id);
+        return Promise.resolve();
+      },
+      upsertDocuments: (docs: readonly { readonly id: string }[]) => {
+        upsertCalls += 1;
+        for (const doc of docs) upsertedDocIds.push(doc.id);
+        return Promise.resolve();
+      },
+      removeDocument: (id: string) => {
+        removedDocIds.push(id);
+        return Promise.resolve();
+      },
+      removeDocuments: (ids: readonly string[]) => {
+        removeCalls += 1;
+        removedDocIds.push(...ids);
+        return Promise.resolve();
+      },
+      search: () => Promise.resolve([]),
+      clear: () => Promise.resolve(),
+      replaceAll: () => Promise.resolve(),
+      getStats: () => Promise.resolve({ docCount: 0, estimatedBytes: 0 }),
+    };
+    await replica.putMeta({
+      ...createInitialMeta(),
+      syncEpoch: "ep_bl",
+      lastSeq: 5,
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      lastChecksumAt: Date.now(),
+    });
+    const tempDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5P99");
+    let mode: "offline_err" | "token_revoked" | "perm_400" = "offline_err";
+    const engine = new SyncEngine({
+      namespace: "ns_bl_push_err_guards",
+      replicaStore: replica,
+      outboxStore: outbox,
+      searchIndex,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      checksumCooldownMs: 3600_000,
+      localDebounceMs: 0,
+      transport: makeTransport(() => {
+        if (mode === "offline_err") {
+          engine.setOnline(false);
+          return Promise.reject(new Error("socket closed during offline transition"));
+        }
+        if (mode === "token_revoked") {
+          return Promise.reject(
+            Object.assign(new Error("revoked"), { code: "TOKEN_REVOKED", status: 401 }),
+          );
+        }
+        return Promise.reject(
+          Object.assign(new Error("invalid batch"), { code: "VALIDATION_ERROR", status: 400 }),
+        );
+      }),
+    });
+    await engine.start();
+    try {
+      const { record } = await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: tempDocId,
+          payload: { spaceId: SPC_ID, kind: "article", title: "Temp", contentMarkdown: "body" },
+        },
+        projection: { puts: [makeDocEntity(tempDocId, 0, 1, { title: "Temp" })] },
+      });
+      await engine.syncNow().catch(() => undefined);
+      expect((await outbox.getMutation(record.mutationId))?.retryCount).toBe(0);
+      expect((await outbox.getMutation(record.mutationId))?.status).toBe("pending");
+
+      mode = "perm_400";
+      engine.setOnline(true);
+      await engine.syncNow();
+      expect((await outbox.listDeadLetters()).map((d) => d.mutationId)).toEqual([record.mutationId]);
+      expect(removeCalls).toBe(1);
+      expect(upsertCalls).toBe(0);
+      expect(removedDocIds).toContain(tempDocId);
+      expect(await replica.getEntity("document", tempDocId)).toBeNull();
+
+      // Non-document task rejection produces empty searchDeleteDocIds -> must not call removeDocuments again
+      const taskRec = await engine.enqueueMutation({
+        op: "object.patch",
+        entityType: "task",
+        entityId: asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5P88"),
+        patch: { title: "Bad task" },
+      });
+      await engine.syncNow();
+      expect((await outbox.listDeadLetters()).map((d) => d.mutationId)).toContain(taskRec.mutationId);
+      expect(removeCalls).toBe(1);
+      expect(upsertCalls).toBe(0);
+
+      // TOKEN_REVOKED aborts push cycle and reverts without incrementing retryCount
+      mode = "token_revoked";
+      const revokedRec = await engine.enqueueMutation({
+        op: "object.patch",
+        entityType: "task",
+        entityId: asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5P89"),
+        patch: { title: "Keep pending" },
+      });
+      await engine.syncNow().catch(() => undefined);
+      expect(engine.getState().lastError).toBe("revoked");
+      expect((await outbox.getMutation(revokedRec.mutationId))?.retryCount).toBe(0);
+      expect((await outbox.getMutation(revokedRec.mutationId))?.status).toBe("pending");
     } finally {
       await engine.stop();
     }

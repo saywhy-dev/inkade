@@ -74,6 +74,8 @@ function makeDeadLetter(mutationId: string): DeadLetterRecord {
     errorMessage: "Denied",
     failedAt: "2026-12-10T00:00:00.000Z",
     retryable: false,
+    groupId: null,
+    derivedFromMutationId: null,
   };
 }
 
@@ -114,11 +116,14 @@ function buildPullResponse(seq = 1): SyncPullResponse {
     serverInstanceId: "srv_dl_test",
     syncEpoch: "ep_dl_test",
     serverCurrentSeq: seq,
+    bootstrapStartSeq: null,
     scopeHash: "sc_dl_test",
     entries: [],
     hasMore: false,
     nextCursor: null,
     appliedSeq: seq,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -266,6 +271,11 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const preview = await previewMobileDeadLetterDiscard("dl_mobile_grp_root");
@@ -388,6 +398,12 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await stores.outboxStore.enqueue({
       mutationId: "blk_r1_dep",
@@ -406,6 +422,12 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const exported = await clientMod.exportMobileDeadLetterPayload("dl_r1_secret");
@@ -457,6 +479,12 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     expect(await refreshPendingMutationCount()).toBe(1);
@@ -480,6 +508,12 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:01:00.000Z",
       updatedAt: "2026-12-10T00:01:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await stores.outboxStore.putDeadLetter(makeDeadLetter("dl_pr_1"));
 
@@ -517,6 +551,12 @@ describe("@inkade/mobile client dead-letter engine gating", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const listSpy = spyOn(SqliteOutboxStore.prototype, "listMutations").mockRejectedValueOnce(

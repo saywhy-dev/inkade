@@ -53,6 +53,7 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
           status: "applied" as const,
           newVersion: 2,
         })),
+        workspaceSchemaVersion: 1,
       }),
     pull: () =>
       Promise.resolve({
@@ -62,7 +63,10 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
         serverInstanceId: "srv_r1",
         syncEpoch: "ep_r1",
         serverCurrentSeq: 2,
+        bootstrapStartSeq: null,
         scopeHash: "sc_r1",
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
         entries: [],
         hasMore: false,
         nextCursor: null,
@@ -112,6 +116,12 @@ function makeRecord(
     nextRetryAt: overrides?.nextRetryAt ?? 0,
     createdAt: NOW_ISO,
     updatedAt: NOW_ISO,
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
     ...(overrides?.groupId !== undefined ? { groupId: overrides.groupId } : {}),
     ...(overrides?.derivedFromMutationId !== undefined
       ? { derivedFromMutationId: overrides.derivedFromMutationId }
@@ -492,6 +502,7 @@ describe("R1 dead-letter and blocked recovery contracts", () => {
               status: "applied" as const,
               newVersion: 2,
             })),
+            workspaceSchemaVersion: 1,
           });
         },
       }),

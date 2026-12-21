@@ -85,7 +85,7 @@ export const SYNC_ONLY_ERROR_METADATA = {
 } as const satisfies Record<Exclude<SyncPushErrorCode, InkadeErrorCode>, SyncPushErrorMetadata>;
 
 /**
- * Unified Sync V3 error metadata table derived from `ERROR_METADATA` plus sync-only codes.
+ * Unified Sync V4 error metadata table derived from `ERROR_METADATA` plus sync-only codes.
  */
 export const SYNC_PUSH_ERROR_METADATA = {
   ...ERROR_METADATA,
@@ -135,8 +135,8 @@ export function checkSyncProtocolVersion(version: number): SyncProtocolVersionCh
 
 /**
  * Resolves a possibly partial pull version range `[minVersion, maxVersion]` against the server's
- * supported window. Single-sided out-of-range bounds (e.g. `{ maxProtocolVersion: 2 }` or
- * `{ minProtocolVersion: 4 }`) resolve as `"mismatch"` rather than falling back to defaults and
+ * supported window. Single-sided out-of-range bounds (e.g. `{ maxProtocolVersion: 3 }` or
+ * `{ minProtocolVersion: 5 }`) resolve as `"mismatch"` rather than falling back to defaults and
  * collapsing into an invalid `min > max` validation error.
  */
 export function resolveSyncProtocolRange(
@@ -175,7 +175,7 @@ export function resolveSyncProtocolRange(
 
 /**
  * Negotiates the highest mutually supported sync protocol version in `[minVersion, maxVersion]`,
- * strictly hard-rejecting V1/V2-only clients when `SYNC_MIN_PROTOCOL_VERSION === 3`.
+ * strictly hard-rejecting V1/V2/V3-only clients when `SYNC_MIN_PROTOCOL_VERSION === 4`.
  */
 export function negotiateSyncProtocolVersion(
   minVersion: number,

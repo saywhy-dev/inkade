@@ -400,7 +400,7 @@ describe("sync budgets & wire projection (core SSOT)", () => {
     for (const invalid of [
       { ...ack, entity: undefined }, { ...ack, entityType: undefined }, { ...ack, entityId: undefined },
       { ...ack, entity: { id: "tsk_other" } }, { ...ack, entityId: "tsk_other" },
-      { ...ack, canonicalEntityId: undefined }, { ...ack, entityType: "document" as const },
+      Object.assign({}, ack, { canonicalEntityId: undefined }), { ...ack, entityType: "document" as const },
     ]) {
       expect(classifyPushBatchAcks(batch, [invalid, applied]).settled).toHaveLength(0);
     }

@@ -157,6 +157,12 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
         partitionKey: `doc:${id}`, dependsOn: [], status: "pending", retryCount: 0, nextRetryAt: 0,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         op: { op: "object.lifecycle", entityType: "document", entityId: id, transition },
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
     }
     expect(await outboxStore.listMutations()).toHaveLength(2);

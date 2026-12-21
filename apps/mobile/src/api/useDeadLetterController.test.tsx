@@ -57,11 +57,14 @@ function buildPullResponse(): SyncPullResponse {
     serverInstanceId: "srv_dl_ctrl",
     syncEpoch: "ep_dl_ctrl",
     serverCurrentSeq: 1,
+    bootstrapStartSeq: null,
     scopeHash: "sc_dl_ctrl",
     entries: [],
     hasMore: false,
     nextCursor: null,
     appliedSeq: 1,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -123,6 +126,7 @@ describe("useDeadLetterController preview, confirm, and stale refresh", () => {
       errorMessage: "Failed",
       failedAt: "2026-12-20T00:00:00.000Z",
       retryable: false,
+      derivedFromMutationId: null,
     });
     await stores.outboxStore.enqueue({
       mutationId: "m_ctrl_sib",
@@ -142,6 +146,11 @@ describe("useDeadLetterController preview, confirm, and stale refresh", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-20T00:00:00.000Z",
       updatedAt: "2026-12-20T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     let latest: ReturnType<typeof useDeadLetterController> | null = null;
@@ -191,6 +200,12 @@ describe("useDeadLetterController preview, confirm, and stale refresh", () => {
         nextRetryAt: 0,
         createdAt: "2026-12-20T00:00:00.000Z",
         updatedAt: "2026-12-20T00:00:00.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
 
       await act(async () => {
@@ -255,6 +270,8 @@ describe("useDeadLetterController preview, confirm, and stale refresh", () => {
       errorMessage: "Too big Bearer abc123",
       failedAt: "2026-12-20T00:00:00.000Z",
       retryable: false,
+      groupId: null,
+      derivedFromMutationId: null,
     });
     await stores.outboxStore.enqueue({
       mutationId: "blk_ctrl_ok",
@@ -273,6 +290,12 @@ describe("useDeadLetterController preview, confirm, and stale refresh", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-20T00:00:00.000Z",
       updatedAt: "2026-12-20T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await stores.outboxStore.enqueue({
       mutationId: "blk_ctrl_dep",
@@ -291,6 +314,12 @@ describe("useDeadLetterController preview, confirm, and stale refresh", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-20T00:00:00.000Z",
       updatedAt: "2026-12-20T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await stores.outboxStore.enqueue({
       mutationId: "blk_ctrl_child",
@@ -309,6 +338,12 @@ describe("useDeadLetterController preview, confirm, and stale refresh", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-20T00:00:00.000Z",
       updatedAt: "2026-12-20T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     let latest: ReturnType<typeof useDeadLetterController> | null = null;
@@ -410,6 +445,12 @@ describe("useDeadLetterController preview, confirm, and stale refresh", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-20T00:00:00.000Z",
       updatedAt: "2026-12-20T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     let latest: ReturnType<typeof useDeadLetterController> | null = null;
@@ -463,6 +504,12 @@ describe("useDeadLetterController preview, confirm, and stale refresh", () => {
         nextRetryAt: 0,
         createdAt: "2026-12-20T00:00:01.000Z",
         updatedAt: "2026-12-20T00:00:01.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       await act(async () => {
         root.render(

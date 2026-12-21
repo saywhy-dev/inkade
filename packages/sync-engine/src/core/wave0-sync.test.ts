@@ -71,6 +71,12 @@ describe("Wave 0A sync engine extensions", () => {
         entityId: localDocId,
         payload: { spaceId: asSpaceId("spc_1"), kind: "article", title: "Draft", contentMarkdown: "" },
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     expect(deriveMutationDependencies(bindOp, [createRecord])).toEqual(["mut_create_1"]);
   });
@@ -194,6 +200,7 @@ describe("Wave 0A sync engine extensions", () => {
           serverCurrentSeq: 0,
           syncEpoch: "evt_0",
           results: [],
+          workspaceSchemaVersion: 1,
         }),
       pull: () =>
         Promise.resolve({
@@ -208,6 +215,9 @@ describe("Wave 0A sync engine extensions", () => {
           hasMore: false,
           nextCursor: null,
           appliedSeq: 0,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         }),
       checksums: () =>
         Promise.resolve({

@@ -306,6 +306,7 @@ export async function duplicateAsNewInTx(params: {
     clientId: ctx.clientId,
     clientSeq: allocatedSeq,
     partitionKey: derivePartitionKey(createOp),
+    groupId: null,
     dependsOn: [],
     op: createOp,
     status: "pending",
@@ -314,6 +315,10 @@ export async function duplicateAsNewInTx(params: {
     createdAt: nowIso,
     updatedAt: nowIso,
     derivedFromMutationId: mutationId,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   };
   if (!existingDuplicate) {
     await tx.putMutation(record);

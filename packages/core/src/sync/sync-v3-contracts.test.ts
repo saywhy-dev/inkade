@@ -702,7 +702,10 @@ describe("Sync V3 semantic coverage, protected fields, CVR, and manifest isolati
       syncSeq: 99,
       idempotentReplay: true,
     });
-    expect(replayResult.idempotentReplay).toBe(true);
+    expect(replayResult.status).toBe("applied");
+    if (replayResult.status === "applied") {
+      expect(replayResult.idempotentReplay).toBe(true);
+    }
     expect(replayResult.entityType).toBe("custom:media_asset");
   });
 

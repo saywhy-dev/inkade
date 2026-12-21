@@ -574,6 +574,7 @@ describe("apps/mobile thin-shell core logic", () => {
                 syncSeq: 2,
               },
             ],
+            workspaceSchemaVersion: 1,
           };
           return Promise.resolve(
             new Response(JSON.stringify(pushRes), {
@@ -589,11 +590,14 @@ describe("apps/mobile thin-shell core logic", () => {
           serverInstanceId: "srv_sql",
           syncEpoch: "ep_sql",
           serverCurrentSeq: 2,
+          bootstrapStartSeq: null,
           scopeHash: "sc_sql",
           entries: [],
           hasMore: false,
           nextCursor: null,
           appliedSeq: 2,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         };
         return Promise.resolve(
           new Response(JSON.stringify(pullRes), {
@@ -1074,6 +1078,12 @@ describe("apps/mobile thin-shell core logic", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T01:00:00.000Z",
       updatedAt: "2026-12-01T01:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await stores.outboxStore.enqueue({
       mutationId: "m_sql_tail",
@@ -1093,6 +1103,12 @@ describe("apps/mobile thin-shell core logic", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T02:00:00.000Z",
       updatedAt: "2026-12-01T02:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     let phase: "401" | "403_first" | "200" = "401";
@@ -1115,6 +1131,7 @@ describe("apps/mobile thin-shell core logic", () => {
             ? {
                 protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
                 entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                workspaceSchemaVersion: 1,
                 syncEpoch: "ep_1",
                 serverCurrentSeq: 2,
                 results: [
@@ -1140,6 +1157,7 @@ describe("apps/mobile thin-shell core logic", () => {
             : {
                 protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
                 entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                workspaceSchemaVersion: 1,
                 syncEpoch: "ep_1",
                 serverCurrentSeq: 3,
                 results: [
@@ -1168,7 +1186,10 @@ describe("apps/mobile thin-shell core logic", () => {
           serverInstanceId: "srv_1",
           syncEpoch: "ep_1",
           serverCurrentSeq: 3,
+          bootstrapStartSeq: null,
           scopeHash: "sc_1",
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
           entries: [],
           hasMore: false,
           nextCursor: null,

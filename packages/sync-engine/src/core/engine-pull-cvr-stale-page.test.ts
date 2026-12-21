@@ -69,19 +69,33 @@ function makeRevokedDocRecord(): DocumentRecord {
 }
 
 function makePullResponse(overrides: Partial<SyncPullResponse>): SyncPullResponse {
-  return {
+  const base = {
     protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_cvr",
     syncEpoch: EPOCH_OLD,
     serverCurrentSeq: 10,
+    bootstrapStartSeq: null,
     scopeHash: SCOPE_OLD,
     entries: [],
     hasMore: false,
     nextCursor: null,
     appliedSeq: 5,
+  };
+  if (overrides.rebootstrapRequired) {
+    return {
+      ...base,
+      ...overrides,
+      rebootstrapRequired: true,
+      rebootstrapReason: overrides.rebootstrapReason ?? "epoch_mismatch",
+    };
+  }
+  return {
+    ...base,
     ...overrides,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -126,6 +140,7 @@ function createTransport(handlers: {
           newVersion: 1,
           syncSeq: 10,
         })),
+        workspaceSchemaVersion: 1,
       }),
     pull: (req) => {
       handlers.onPull?.(req);

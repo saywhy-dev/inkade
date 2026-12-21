@@ -355,7 +355,7 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
     expect(outline).toHaveLength(2);
     if (!outline[0]) throw new Error("Missing first RPC page");
     expect(outline[1]?.dependsOn).toEqual([outline[0].mutationId]);
-    expect(outline[1]?.groupId).toBeUndefined();
+    expect(outline[1]?.groupId).toBeNull();
 
     const badOutboxRecords: unknown[] = [
       {
@@ -719,5 +719,76 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
       }),
     );
     expect(corruptErr.message).toMatch(/Invalid cached OutboxMutationRecord/i);
+
+    // Legacy outbox.enqueue payload and legacy cached dedup entry omitting the 6 nullable fields normalize to null.
+    const legacyPayloadRecord = {
+      mutationId: "mut_legacy_rpc_enqueue",
+      clientId: "cli_1",
+      clientSeq: 1,
+      partitionKey: "doc:doc_legacy_rpc",
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_legacy_rpc"),
+        patch: { title: "legacy" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: new Date(nowMs).toISOString(),
+      updatedAt: new Date(nowMs).toISOString(),
+    };
+    const enqueuedLegacy = (await executeDefaultWebTabRpcMutationInTx(exec, {
+      kind: "rpc_mutation_request",
+      requestId: "req_legacy_enqueue",
+      sessionGeneration: 1,
+      op: "outbox.enqueue",
+      sentAtMs: nowMs,
+      senderTabId: "tab_legacy",
+      payload: { record: legacyPayloadRecord },
+    })) as Record<string, unknown>;
+    for (const key of [
+      "groupId",
+      "derivedFromMutationId",
+      "sentContentSnapshot",
+      "lastErrorCode",
+      "lastErrorMessage",
+      "conflictDetail",
+    ] as const) {
+      expect(enqueuedLegacy[key]).toBeNull();
+    }
+
+    exec.run(
+      "INSERT INTO local_rpc_dedup (request_id, session_generation, result_json, created_at) VALUES (?, ?, ?, ?)",
+      [
+        "req_legacy_replay",
+        1,
+        JSON.stringify({ ...legacyPayloadRecord, mutationId: "mut_legacy_rpc_replay" }),
+        nowMs,
+      ],
+    );
+    const replayedLegacy = (await forwarder.enqueueMutation({
+      clientId: "cli_1",
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_legacy_rpc"),
+        patch: { title: "legacy" },
+      },
+      nowIso: new Date(nowMs).toISOString(),
+      nowMs,
+      requestId: "req_legacy_replay",
+    })) as unknown as Record<string, unknown>;
+    for (const key of [
+      "groupId",
+      "derivedFromMutationId",
+      "sentContentSnapshot",
+      "lastErrorCode",
+      "lastErrorMessage",
+      "conflictDetail",
+    ] as const) {
+      expect(replayedLegacy[key]).toBeNull();
+    }
   });
 });

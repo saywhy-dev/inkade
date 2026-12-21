@@ -239,6 +239,7 @@ function createMockTransport(handlers: MockTransportHandlers): SyncTransport {
           newVersion: 1,
           syncSeq: 1,
         })),
+        workspaceSchemaVersion: 1,
       });
     },
     pull(req, options) {
@@ -250,6 +251,9 @@ function createMockTransport(handlers: MockTransportHandlers): SyncTransport {
         serverInstanceId: "srv_1",
         syncEpoch: "evt_epoch1",
         serverCurrentSeq: req.lastSyncSeq,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
         ...(req.mode === "bootstrap_hot" || req.mode === "bootstrap_full"
           ? { bootstrapStartSeq: req.lastSyncSeq }
           : {}),
@@ -481,6 +485,12 @@ describe("namespace, domain migration, and account switch guard", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-07T00:00:00.000Z",
       updatedAt: "2026-12-07T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(record);
     expect(await checkAccountSwitchGuard(outbox)).toMatchObject({
@@ -707,6 +717,12 @@ describe("partitioner, dependencies, tiered packing, and outbox compaction", () 
       nextRetryAt: 0,
       createdAt: "2026-12-07T00:00:06.000Z",
       updatedAt: "2026-12-07T00:00:06.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const all = await outbox.listMutations();
@@ -745,6 +761,12 @@ describe("partitioner, dependencies, tiered packing, and outbox compaction", () 
       nextRetryAt: 0,
       createdAt: "2026-12-07T00:00:00.000Z",
       updatedAt: "2026-12-07T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     const hugeBatch = packPushBatch([largeMutation], { now: 2000, maxItems: 10, maxBytes: 100 });
     expect(hugeBatch.length).toBe(1);
@@ -968,6 +990,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             hasMore: false,
             nextCursor: null,
             appliedSeq: 10,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         if (req.mode === "bootstrap_full" && !req.cursor) {
@@ -995,6 +1019,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             hasMore: true,
             nextCursor: "cur_full_p2",
             appliedSeq: 0,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         if (req.mode === "bootstrap_full" && req.cursor === "cur_full_p2") {
@@ -1023,6 +1049,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             hasMore: false,
             nextCursor: null,
             appliedSeq: 10,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         // Trailing Mode B delta catches seq 11!
@@ -1051,6 +1079,9 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           hasMore: false,
           nextCursor: null,
           appliedSeq: 11,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
       checksums: (req) => {
@@ -1170,6 +1201,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
               syncSeq: 12,
             },
           ],
+          workspaceSchemaVersion: 1,
         });
       },
       pull: (req) => {
@@ -1200,6 +1232,9 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             hasMore: false,
             nextCursor: null,
             appliedSeq: 13,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         return Promise.resolve({
@@ -1214,6 +1249,9 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           hasMore: false,
           nextCursor: null,
           appliedSeq: 13,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
       getOversizeEntity: () =>
@@ -1283,7 +1321,10 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           serverInstanceId: "srv_1",
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 14,
+          bootstrapStartSeq: null,
           scopeHash: "scope_1",
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
           entries: [
             {
               entityType: "document",
@@ -1292,6 +1333,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
               syncSeq: 14,
               scopeRootType: "document",
               scopeRootId: badDocId,
+              spaceId: null,
               oversize: true,
               contentUrl: `/api/v1/sync/entities/document/${badDocId}`,
               contentSha256: sha256Hex("expected"),
@@ -1465,6 +1507,9 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             hasMore: false,
             nextCursor: null,
             appliedSeq: req.lastSyncSeq,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         if (triggerRebootstrap && req.mode === "delta") {
@@ -1483,6 +1528,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             hasMore: false,
             nextCursor: null,
             appliedSeq: 0,
+            bootstrapStartSeq: null,
           });
         }
         if (req.mode === "bootstrap_hot" || req.mode === "bootstrap_full") {
@@ -1510,6 +1556,8 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             hasMore: false,
             nextCursor: null,
             appliedSeq: 20,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         return Promise.resolve({
@@ -1524,6 +1572,9 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           hasMore: false,
           nextCursor: null,
           appliedSeq: 10,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
     });
@@ -1569,6 +1620,12 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
       nextRetryAt: 0,
       createdAt: "2026-12-07T00:00:00.000Z",
       updatedAt: "2026-12-07T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     // Clear pending one so push doesn't fail/consume, conflict one stays in outbox!
     const allMuts = await outbox.listMutations({ status: "pending" });
@@ -1660,6 +1717,9 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             hasMore: false,
             nextCursor: null,
             appliedSeq: 10,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         return Promise.resolve({
@@ -1674,6 +1734,9 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           hasMore: false,
           nextCursor: null,
           appliedSeq: 10,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
     });
@@ -1771,6 +1834,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
             newVersion: 2,
             syncSeq: 6,
           })),
+          workspaceSchemaVersion: 1,
         });
       },
     });
@@ -1968,6 +2032,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
                   },
                 },
               ],
+              workspaceSchemaVersion: 1,
             };
           });
         }
@@ -1992,6 +2057,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
               }),
             },
           ],
+          workspaceSchemaVersion: 1,
         });
       },
     });
@@ -2108,6 +2174,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 12,
           results,
+          workspaceSchemaVersion: 1,
         };
       },
     });
@@ -2307,6 +2374,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 15,
           results,
+          workspaceSchemaVersion: 1,
         };
       },
       uploadAttachment: (input) => {
@@ -2664,6 +2732,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
             syncEpoch: "ep",
             serverCurrentSeq: 1,
             results: req.mutations.map((m) => ({ mutationId: m.mutationId, status: "applied" })),
+            workspaceSchemaVersion: 1,
           }),
         pull: () =>
           Promise.resolve({
@@ -2678,6 +2747,9 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
             hasMore: false,
             nextCursor: null,
             appliedSeq: 0,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         checksums: () =>
           Promise.resolve({ syncEpoch: "ep", serverCurrentSeq: 0, stale: false, buckets: [] }),
@@ -2762,6 +2834,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           hasMore: false,
           nextCursor: null,
           appliedSeq: 3,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         }),
       checksums: () => {
         checksumCalls += 1;
@@ -2822,6 +2896,9 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
             hasMore: false,
             nextCursor: null,
             appliedSeq: 12,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         }
         return Promise.resolve({
@@ -2836,6 +2913,9 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           hasMore: false,
           nextCursor: null,
           appliedSeq: 12,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
       checksums: () => {
@@ -3106,6 +3186,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
             newVersion: 2,
             syncSeq: 12,
           })),
+          workspaceSchemaVersion: 1,
         };
       },
     });
@@ -3199,6 +3280,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         return Promise.resolve({
           protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1", serverCurrentSeq: 10, results: results.reverse(),
+          workspaceSchemaVersion: 1,
         });
       },
     });
@@ -3286,6 +3368,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
             newVersion: 2,
             syncSeq: 20,
           })),
+          workspaceSchemaVersion: 1,
         });
       },
     });
@@ -3382,6 +3465,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
               newVersion: 2,
               syncSeq: 30,
             })),
+            workspaceSchemaVersion: 1,
           });
         },
       }),
@@ -3446,6 +3530,8 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       errorMessage: "Denied",
       failedAt: "2026-12-07T00:00:01.000Z",
       retryable: false,
+      groupId: null,
+      derivedFromMutationId: null,
     });
 
     const engine = new SyncEngine({
@@ -3520,6 +3606,11 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         reason: "overlap",
         detectedAt: "2026-12-07T00:00:00.000Z",
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     });
     await outbox.enqueue({
       mutationId: "mut_conf_dup",
@@ -3550,6 +3641,11 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         reason: "overlap",
         detectedAt: "2026-12-07T00:00:00.000Z",
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     });
 
     await engine.resolveConflictManualMerge("mut_conf_merge", "Merged Offline Body");
@@ -3621,11 +3717,17 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         mutationId: "dl_doc_opt", clientId: "c1", clientSeq: 1, partitionKey: `doc:${docOpt}`, groupId: "grp_dl_drop",
         dependsOn: [], op: { op: "object.upsert", entityType: "document", entityId: docOpt, payload: { spaceId: SPC_A, kind: "article", title: "Opt", contentMarkdown: "x" } },
         errorCode: "VALIDATION_ERROR", errorMessage: "bad", failedAt: "2026-12-20T00:00:00.000Z", retryable: false,
+        derivedFromMutationId: null,
       });
       await outbox.enqueue({
         mutationId: "dl_child_drop", clientId: "c1", clientSeq: 2, partitionKey: `spc:${spcOpt}`, groupId: "grp_dl_drop",
         dependsOn: ["dl_doc_opt"], op: { op: "object.upsert", entityType: "space", entityId: spcOpt, payload: { name: "Tmp", slug: "tmp" } },
         status: "blocked_by_dependency", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       const dropPreview = await engine.previewDiscardDeadLetter("dl_doc_opt");
       await engine.discardDeadLetter("dl_doc_opt", {
@@ -3641,11 +3743,19 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         mutationId: "dl_unblock_root", clientId: "c1", clientSeq: 3, partitionKey: "tsk:u1", dependsOn: [],
         op: { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_u1"), patch: { title: "root" } },
         errorCode: "FORBIDDEN", errorMessage: "denied", failedAt: "2026-12-20T00:00:00.000Z", retryable: false,
+        groupId: null,
+        derivedFromMutationId: null,
       });
       await outbox.enqueue({
         mutationId: "blk_dep_1", clientId: "c1", clientSeq: 4, partitionKey: "tsk:u2", dependsOn: ["dl_unblock_root"],
         op: { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_u2"), patch: { title: "dep" } },
         status: "blocked_by_dependency", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       const detachPreview = await engine.previewDiscardDeadLetter("dl_unblock_root");
       await engine.discardDeadLetter("dl_unblock_root", {
@@ -3658,6 +3768,12 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
         mutationId: "blk_daily_drop", clientId: "c1", clientSeq: 5, partitionKey: "daily:2026-12-20", dependsOn: [],
         op: { op: "daily.append", date: "2026-12-20", entityId: docOpt, nodeId: dayNodeId, input: { contentMarkdown: "tmp" } },
         status: "blocked_by_dependency", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       await engine.discardBlockedMutation("blk_dep_1"); // pending -> no-op
       expect(await outbox.getMutation("blk_dep_1")).not.toBeNull();

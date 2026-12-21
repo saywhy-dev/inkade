@@ -69,6 +69,10 @@ function makeSyncConflict(): OutboxMutationRecord {
       localContentMarkdown: "Local draft content",
       serverContentMarkdown: "Server authoritative content",
     },
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
   };
 }
 

@@ -10,13 +10,19 @@ import { defineLiteralSet } from "../domain-literals.ts";
 
 export * from "./sync-ops.ts";
 
-export const SYNC_MIN_PROTOCOL_VERSION = 3 as const;
-export const SYNC_MAX_PROTOCOL_VERSION = 3 as const;
+export type SyncPullRebootstrapReason =
+  | "epoch_mismatch"
+  | "seq_ahead_of_server"
+  | "seq_pruned"
+  | "manifest_mismatch";
+
+export const SYNC_MIN_PROTOCOL_VERSION = 4 as const;
+export const SYNC_MAX_PROTOCOL_VERSION = 4 as const;
 /**
- * Wire-only alias kept until the v4 wire bump; local storage, namespace hashing,
+ * Wire-only alias kept at the active wire version; local storage, namespace hashing,
  * replica metadata defaults, and D5 storage guards MUST use `LOCAL_SYNC_STORAGE_VERSION`.
  */
-export const SYNC_SCHEMA_VERSION = 3 as const;
+export const SYNC_SCHEMA_VERSION = 4 as const;
 /** Current wire sync protocol version used by active tests, probes, and transport helpers. */
 export const SYNC_WIRE_PROTOCOL_VERSION = SYNC_MAX_PROTOCOL_VERSION;
 /** Frozen legacy v3 wire protocol version reserved for historical mismatch fixtures once wire advances to v4. */
@@ -116,9 +122,8 @@ export interface SyncDocumentMergeReviewMeta {
   readonly mergedAt: string;
 }
 
-export interface SyncPushMutationResult {
+interface SyncPushMutationResultEntityFields {
   readonly mutationId: string;
-  readonly status: SyncMutationStatus;
   readonly entityType?: OpenEntityType | undefined;
   readonly entityId?: string | undefined;
   readonly canonicalEntityId?: string | undefined;
@@ -127,17 +132,81 @@ export interface SyncPushMutationResult {
   readonly idempotentReplay?: boolean | undefined;
   readonly entity?: unknown;
   readonly assignedFields?: Readonly<Record<string, unknown>> | undefined;
-  readonly conflict?: SyncPushConflictDetail | undefined;
-  readonly mergeReview?: SyncDocumentMergeReviewMeta | undefined;
   readonly warnings?: readonly string[] | undefined;
+}
+
+export interface SyncPushAppliedResult extends SyncPushMutationResultEntityFields {
+  readonly status: "applied";
+  readonly conflict?: never;
+  readonly mergeReview?: never;
+  readonly errorCode?: never;
+  readonly errorMessage?: never;
+}
+
+export interface SyncPushMergedResult extends SyncPushMutationResultEntityFields {
+  readonly status: "merged";
+  readonly mergeReview?: SyncDocumentMergeReviewMeta | undefined;
+  readonly conflict?: never;
+  readonly errorCode?: never;
+  readonly errorMessage?: never;
+}
+
+export interface SyncPushRedirectedResult extends SyncPushMutationResultEntityFields {
+  readonly status: "redirected";
+  readonly canonicalEntityId: string;
+  readonly conflict?: never;
+  readonly mergeReview?: never;
+  readonly errorCode?: never;
+  readonly errorMessage?: never;
+}
+
+export interface SyncPushConflictResult {
+  readonly mutationId: string;
+  readonly status: "conflict";
+  readonly entityType?: OpenEntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly canonicalEntityId?: string | undefined;
+  readonly newVersion?: number | undefined;
+  readonly syncSeq?: number | undefined;
+  readonly entity?: unknown;
+  readonly conflict?: SyncPushConflictDetail | undefined;
   readonly errorCode?: string | undefined;
   readonly errorMessage?: string | undefined;
+  readonly idempotentReplay?: never;
+  readonly mergeReview?: never;
+  readonly assignedFields?: never;
+  readonly warnings?: never;
 }
+
+export interface SyncPushRejectedResult {
+  readonly mutationId: string;
+  readonly status: "rejected";
+  readonly entityType?: OpenEntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly errorCode: string;
+  readonly errorMessage?: string | undefined;
+  readonly canonicalEntityId?: never;
+  readonly newVersion?: never;
+  readonly syncSeq?: never;
+  readonly entity?: never;
+  readonly idempotentReplay?: never;
+  readonly assignedFields?: never;
+  readonly conflict?: never;
+  readonly mergeReview?: never;
+  readonly warnings?: never;
+}
+
+export type SyncPushMutationResult =
+  | SyncPushAppliedResult
+  | SyncPushMergedResult
+  | SyncPushRedirectedResult
+  | SyncPushConflictResult
+  | SyncPushRejectedResult;
 
 export interface SyncPushResponse {
   readonly protocolVersion: number;
   readonly entityTypeManifestHash: string;
-  readonly workspaceSchemaVersion?: number | undefined;
+  readonly workspaceSchemaVersion: number;
   readonly syncEpoch: string;
   readonly serverCurrentSeq: number;
   readonly results: readonly SyncPushMutationResult[];
@@ -234,7 +303,7 @@ export type SyncPullEntityRecord =
       readonly syncSeq: number;
       readonly scopeRootType: OpenEntityType;
       readonly scopeRootId: string;
-      readonly spaceId?: SpaceId | null | undefined;
+      readonly spaceId: SpaceId | null;
       readonly oversize?: false | undefined;
       readonly data: unknown;
     }
@@ -245,7 +314,7 @@ export type SyncPullEntityRecord =
       readonly syncSeq: number;
       readonly scopeRootType: OpenEntityType;
       readonly scopeRootId: string;
-      readonly spaceId?: SpaceId | null | undefined;
+      readonly spaceId: SpaceId | null;
       readonly oversize: true;
       readonly contentUrl: string;
       readonly contentSha256: string;
@@ -259,30 +328,33 @@ export type SyncPullEntityRecord =
       readonly syncSeq: number;
       readonly scopeRootType: OpenEntityType;
       readonly scopeRootId: string;
-      readonly spaceId?: SpaceId | null | undefined;
+      readonly spaceId: SpaceId | null;
     };
 
-export interface SyncPullResponse {
+interface SyncPullResponseBase {
   readonly protocolVersion: number;
   readonly entityTypeManifestHash: string;
   readonly workspaceSchemaVersion: number;
   readonly serverInstanceId: string;
   readonly syncEpoch: string;
   readonly serverCurrentSeq: number;
-  readonly bootstrapStartSeq?: number | undefined;
+  readonly bootstrapStartSeq: number | null;
   readonly scopeHash: string;
-  readonly rebootstrapRequired?: boolean | undefined;
-  readonly rebootstrapReason?:
-    | "epoch_mismatch"
-    | "seq_ahead_of_server"
-    | "seq_pruned"
-    | "manifest_mismatch"
-    | undefined;
   readonly entries: readonly SyncPullEntityRecord[];
   readonly hasMore: boolean;
   readonly nextCursor: string | null;
   readonly appliedSeq: number;
 }
+
+export type SyncPullResponse =
+  | (SyncPullResponseBase & {
+      readonly rebootstrapRequired: true;
+      readonly rebootstrapReason: SyncPullRebootstrapReason;
+    })
+  | (SyncPullResponseBase & {
+      readonly rebootstrapRequired: false;
+      readonly rebootstrapReason: null;
+    });
 
 export interface SyncChecksumBucket {
   readonly entityType: OpenEntityType;

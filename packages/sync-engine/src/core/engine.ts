@@ -857,6 +857,7 @@ export class SyncEngine {
         clientId: this.ctx.clientId,
         clientSeq: nextSeq,
         partitionKey: `document:${draft.documentId}`,
+        groupId: null,
         dependsOn: [],
         op: {
           op: "prose.patch",
@@ -872,6 +873,11 @@ export class SyncEngine {
         nextRetryAt: 0,
         createdAt: bundle.exportedAt,
         updatedAt: bundle.exportedAt,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       nextSeq += 1;
     }
@@ -887,7 +893,7 @@ export class SyncEngine {
     }
     throw new SyncEngineOperationError(
       "PROTOCOL_MISMATCH_BLOCKED",
-      `Cannot execute ${action} while Sync V3 protocol mismatch guard is blocking recovery (${this.ctx.state.blockedReason ?? "unknown"})`,
+      `Cannot execute ${action} while Sync V4 protocol mismatch guard is blocking recovery (${this.ctx.state.blockedReason ?? "unknown"})`,
     );
   }
 

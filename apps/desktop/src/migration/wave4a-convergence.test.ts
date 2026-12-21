@@ -450,6 +450,7 @@ function createTestClient(
             scopeRootType,
             scopeRootId,
             data,
+            spaceId: null,
           });
         };
         add("workspace", bundle.workspace.id, "workspace", bundle.workspace.id, bundle.workspace);
@@ -479,6 +480,9 @@ function createTestClient(
           hasMore: false,
           nextCursor: null,
           appliedSeq: seq,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
       push(input: SyncPushRequest) {

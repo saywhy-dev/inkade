@@ -43,6 +43,12 @@ function makeMutation(): OutboxMutationRecord {
     nextRetryAt: 0,
     createdAt: "2026-12-16T00:00:00.000Z",
     updatedAt: "2026-12-16T00:00:00.000Z",
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   };
 }
 

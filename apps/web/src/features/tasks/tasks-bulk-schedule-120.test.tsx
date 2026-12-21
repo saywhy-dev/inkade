@@ -128,6 +128,9 @@ function makeServerBackedTransport(serverTasks: Map<TaskId, TaskRecord>, failTas
         hasMore: false,
         nextCursor: null,
         appliedSeq: seq,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
       });
     },
     push: (req) => {

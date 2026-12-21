@@ -10,6 +10,7 @@ import {
   asTaskId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
   sha256Hex,
   SYNC_WIRE_PROTOCOL_VERSION,
   type SyncChecksumsRequest,
@@ -25,6 +26,7 @@ import {
   SqliteOutboxStore,
   type SqliteExecutor,
 } from "../sqlite-adapter.ts";
+import { extractObjectPatchConflictEntries } from "./conflict-resolution-helpers.ts";
 import type {
   ApplyEntriesMonotonicResult,
   LocalOutboxStore,
@@ -166,6 +168,9 @@ function createOfflineTransport(): SyncTransport {
         serverInstanceId: "srv_1",
         syncEpoch: "evt_epoch1",
         serverCurrentSeq: req.lastSyncSeq,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
         ...(req.mode === "bootstrap_hot" || req.mode === "bootstrap_full"
           ? { bootstrapStartSeq: req.lastSyncSeq }
           : {}),
@@ -351,6 +356,11 @@ function makeConflictRecord(): OutboxMutationRecord {
       reason: "overlapping_changes",
       detectedAt: "2026-01-01T00:00:00.000Z",
     },
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
   };
 }
 
@@ -391,6 +401,11 @@ async function seedConflictState(stores: StorePair): Promise<void> {
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     derivedFromMutationId: CONFLICT_MUT,
+    groupId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   });
   await stores.outbox.enqueue({
     mutationId: DEPENDENT_MUT,
@@ -409,6 +424,12 @@ async function seedConflictState(stores: StorePair): Promise<void> {
     nextRetryAt: 0,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   });
 }
 
@@ -807,6 +828,11 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       nextRetryAt: 9_999,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     const m1: OutboxMutationRecord = {
       mutationId: "mut_grp_rebase_m1",
@@ -827,6 +853,11 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(m0);
     await outbox.enqueue(m1);
@@ -900,6 +931,9 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      conflictDetail: null,
     };
     const siblingBlocked: OutboxMutationRecord = {
       mutationId: "mut_grp_sibling_dep",
@@ -921,6 +955,9 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      conflictDetail: null,
     };
     const conflictRoot: OutboxMutationRecord = {
       mutationId: "mut_grp_conflict_root",
@@ -950,6 +987,10 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
         reason: "metadata_version_conflict",
         detectedAt: "2026-01-01T00:00:00.000Z",
       },
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     };
     await outbox.enqueue(upstreamBlocked);
     await outbox.enqueue(siblingBlocked);
@@ -966,6 +1007,21 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
   test("settlePushBatch dead-letters non-deferred rejections even in a rebased group and reconciles rejected entity snapshots without wiping cascade-blocked siblings", async () => {
     const outbox = new MemoryOutboxStore("ns_batch_reject_reconcile");
     const replica = new MemoryReplicaStore("ns_batch_reject_reconcile");
+    await replica.putMeta({
+      key: "primary",
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
+      syncEpoch: "ep_1",
+      lastSeq: 5,
+      scopeHash: "sc_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: null,
+      bootstrapCursor: null,
+      lastChecksumAt: 1000,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: "srv_1",
+    });
     const projectId = asProjectId("prj_01ARZ3NDEKTSV4RRFFQ69G5FD1");
     const rejectedDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FD2");
     const siblingTaskId = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FD3");
@@ -1016,6 +1072,11 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     const mPermReject: OutboxMutationRecord = {
       mutationId: "mut_mix_forbidden",
@@ -1035,6 +1096,11 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     const mCascadeSibling: OutboxMutationRecord = {
       mutationId: "mut_mix_sibling",
@@ -1054,6 +1120,11 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(mRebase);
     await outbox.enqueue(mPermReject);
@@ -1079,8 +1150,6 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
             mutationId: mPermReject.mutationId,
             status: "rejected",
             errorCode: "FORBIDDEN",
-            syncSeq: 9,
-            entity: makeDocData({ id: rejectedDocId, title: "Server authoritative title" }),
           },
           deferredGroupAborted: false,
         },
@@ -1096,15 +1165,14 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       ],
     });
 
-    // Non-deferred permanent rejection must still dead-letter and roll back its replica snapshot.
+    // Non-deferred permanent rejection must dead-letter without carrying entity and force checksum repair.
     const dls = await outbox.listDeadLetters();
     expect(dls.map((d) => d.mutationId)).toEqual([mPermReject.mutationId]);
-    const docAfter = await replica.getEntity<Record<string, unknown>>("document", rejectedDocId);
-    expect(docAfter?.data.title).toBe("Server authoritative title");
+    expect((await replica.getMeta())?.lastChecksumAt).toBeNull();
     // Cascade-blocked sibling must NOT have its local entity wiped by reconcileRejectedReplica.
     expect(await replica.getEntity("task", siblingTaskId)).not.toBeNull();
 
-    // Direct settlePushResult reconciles rejected non-rebased mutation onto authoritative server entity.
+    // Direct settlePushResult on a non-rebased rejection without entity schedules checksum repair.
     const singleDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FD4");
     const singleMut: OutboxMutationRecord = {
       mutationId: "mut_single_reject",
@@ -1123,8 +1191,30 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(singleMut);
+    await replica.putMeta({
+      key: "primary",
+      syncEpoch: "ep_1",
+      lastSeq: 5,
+      scopeHash: "scope_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 5,
+      bootstrapCursor: null,
+      lastChecksumAt: 12345,
+      lastPullAt: 1000,
+      lastPushAt: 1000,
+      serverInstanceId: "srv_1",
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
+      workspaceSchemaVersion: 1,
+    });
     await settlePushResult({
       replicaStore: replica,
       outboxStore: outbox,
@@ -1133,13 +1223,11 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
         mutationId: singleMut.mutationId,
         status: "rejected",
         errorCode: "FORBIDDEN",
-        syncSeq: 12,
-        entity: makeDocData({ id: singleDocId, title: "Single server snapshot" }),
       },
       nowIso: "2026-01-01T00:00:03.000Z",
     });
-    const singleDoc = await replica.getEntity<Record<string, unknown>>("document", singleDocId);
-    expect(singleDoc?.data.title).toBe("Single server snapshot");
+    expect((await outbox.listDeadLetters()).some((d) => d.mutationId === singleMut.mutationId)).toBe(true);
+    expect((await replica.getMeta())?.lastChecksumAt).toBeNull();
   });
 
   test("resolveConflictKeepLocal releases a 3-node same-group DEPENDENCY_CONFLICT chain A -> B -> C while keeping dead-letter or discarded blockers paused", async () => {
@@ -1177,6 +1265,10 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
           reason: "metadata_version_conflict",
           detectedAt: "2026-01-01T00:00:00.000Z",
         },
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
       };
       const mutB: OutboxMutationRecord = {
         mutationId: "mut_chain_b",
@@ -1193,6 +1285,9 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
         nextRetryAt: 0,
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        conflictDetail: null,
       };
       const mutC: OutboxMutationRecord = {
         mutationId: "mut_chain_c",
@@ -1209,6 +1304,9 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
         nextRetryAt: 0,
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        conflictDetail: null,
       };
       return { mutA, mutB, mutC };
     };
@@ -1252,6 +1350,7 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
           errorMessage: "denied",
           failedAt: "2026-01-01T00:00:00.000Z",
           retryable: false,
+          derivedFromMutationId: null,
         }),
       );
       const engine = createEngine({ outbox, replica });
@@ -1280,6 +1379,9 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
         nextRetryAt: 0,
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        conflictDetail: null,
       };
       await outbox.enqueue(mutD);
       await outbox.enqueue(mutA);
@@ -1290,5 +1392,65 @@ describe("atomic group rollback rebase and cross-group conflict unblock guards",
       expect((await outbox.getMutation(mutB.mutationId))?.status).toBe("blocked_by_dependency");
       expect((await outbox.getMutation(mutC.mutationId))?.status).toBe("blocked_by_dependency");
     }
+  });
+
+  test("extractObjectPatchConflictEntries covers document pinned/serverEntity and task JSON scalar/expectedVersion filtering", () => {
+    const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5CF1");
+    const taskId = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5CF2");
+    const baseConflict: OutboxMutationRecord = {
+      mutationId: "mut_conf_entries_1",
+      clientId: "cli_1",
+      clientSeq: 1,
+      partitionKey: `doc:${docId}`,
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: docId,
+        expectedVersion: 1,
+        patch: { pinned: true },
+      },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: {
+        entityId: docId,
+        baseVersion: 1,
+        serverVersion: 2,
+        reason: "metadata_version_conflict",
+        serverContentMarkdown: "",
+        localContentMarkdown: "",
+        detectedAt: "2026-01-01T00:00:00.000Z",
+        serverEntity: { title: "Server Title", pinned: false },
+      },
+    };
+    expect(extractObjectPatchConflictEntries(baseConflict)).toEqual([
+      { field: "title", localValue: "Server Title", serverValue: "Server Title" },
+      { field: "pinned", localValue: true, serverValue: false },
+    ]);
+    expect(
+      extractObjectPatchConflictEntries({
+        ...baseConflict,
+        mutationId: "mut_conf_entries_2",
+        partitionKey: `task:${taskId}`,
+        op: {
+          op: "object.patch",
+          entityType: "task",
+          entityId: taskId,
+          patch: { tags: ["a", "b"], expectedVersion: 2 },
+        },
+        conflictDetail: {
+          ...baseConflict.conflictDetail!,
+          serverEntity: { tags: ["a"] },
+        },
+      }),
+    ).toEqual([{ field: "tags", localValue: '["a","b"]', serverValue: '["a"]' }]);
   });
 });

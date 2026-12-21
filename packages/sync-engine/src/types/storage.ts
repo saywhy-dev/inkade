@@ -92,7 +92,7 @@ export interface OutboxMutationRecord {
   readonly clientId: string;
   readonly clientSeq: number;
   readonly partitionKey: string;
-  readonly groupId?: string | null | undefined;
+  readonly groupId: string | null;
   readonly dependsOn: readonly string[];
   readonly op: SyncMutationOp;
   readonly status: OutboxMutationStatus;
@@ -100,11 +100,11 @@ export interface OutboxMutationRecord {
   readonly nextRetryAt: number;
   readonly createdAt: string;
   readonly updatedAt: string;
-  readonly derivedFromMutationId?: string | null | undefined;
-  readonly sentContentSnapshot?: string | null | undefined;
-  readonly lastErrorCode?: string | null | undefined;
-  readonly lastErrorMessage?: string | null | undefined;
-  readonly conflictDetail?: SyncConflictDetail | null | undefined;
+  readonly derivedFromMutationId: string | null;
+  readonly sentContentSnapshot: string | null;
+  readonly lastErrorCode: string | null;
+  readonly lastErrorMessage: string | null;
+  readonly conflictDetail: SyncConflictDetail | null;
 }
 
 export interface DeadLetterRecord {

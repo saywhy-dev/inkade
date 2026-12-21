@@ -242,19 +242,19 @@ export async function retryDeadLetter(
         clientId: target.clientId,
         clientSeq: target.clientSeq,
         partitionKey: target.partitionKey,
-        ...(target.groupId !== undefined ? { groupId: target.groupId } : {}),
+        groupId: target.groupId ?? null,
         dependsOn: [...target.dependsOn],
-        ...(target.derivedFromMutationId !== undefined
-          ? { derivedFromMutationId: target.derivedFromMutationId }
-          : {}),
+        derivedFromMutationId: target.derivedFromMutationId ?? null,
         op: target.op,
         status: "blocked_by_dependency",
         retryCount: 0,
         nextRetryAt: 0,
         createdAt: target.failedAt,
         updatedAt: nowIso,
+        sentContentSnapshot: null,
         lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
         lastErrorMessage: "Waiting for remaining dead-lettered group/upstream dependency",
+        conflictDetail: null,
       };
       await tx.putMutation(retriedRecord);
 

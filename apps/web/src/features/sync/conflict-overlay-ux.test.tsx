@@ -82,6 +82,11 @@ function makeConflict(mutationId: string, docId: string): OutboxMutationRecord {
       reason: "overlapping_changes",
       detectedAt: WEB_TEST_ISO,
     },
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
   };
 }
 
@@ -168,6 +173,11 @@ function makeOutlineConflict(mutationId: string, docId: string): OutboxMutationR
         localContentMarkdown: OUTLINE_LOCAL,
       },
     },
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
   };
 }
 
@@ -536,6 +546,11 @@ describe("P1-14 conflict overlay layering & readable document identity", () => {
           triage: { archived: false, snoozedUntil: null, markedUnread: false },
         },
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     };
     const keepLocalCalls: string[] = [];
     const acceptServerCalls: string[] = [];

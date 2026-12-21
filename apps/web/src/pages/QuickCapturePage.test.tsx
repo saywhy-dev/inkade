@@ -87,11 +87,14 @@ function buildSyncPullResponse() {
     serverInstanceId: "srv_test_1",
     syncEpoch: "epoch_1",
     serverCurrentSeq: 1,
+    bootstrapStartSeq: null,
     scopeHash: "scope_1",
     entries: [],
     hasMore: false,
     nextCursor: null,
     appliedSeq: 1,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -109,6 +112,7 @@ function buildSyncPushAck(body: unknown) {
   };
   return {
     protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+    workspaceSchemaVersion: 1,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     syncEpoch: "epoch_1",
     serverCurrentSeq: 2,

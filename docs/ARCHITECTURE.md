@@ -155,9 +155,9 @@
 
 ---
 
-## 4. Sync V3 断代协议、统一查询编译器与多端状态机
+## 4. Sync V4 断代协议、统一查询编译器与多端状态机
 
-同步引擎已演进为 **Breaking Sync V3**：硬拒绝任何 V1/V2 握手（`SYNC_MIN_PROTOCOL_VERSION = 3`、`SYNC_MAX_PROTOCOL_VERSION = 3`、`SYNC_SCHEMA_VERSION = 3`），客户端请求与服务端响应严格绑定 `protocolVersion: 3`；全部写操作收敛为 **7 大判别操作家族**（`SyncMutationOp`：`object.upsert`、`object.patch`、`object.lifecycle`、`relation.mutate`、`prose.patch`、`outline.batch`、`daily.append`），由 `SYNC_PROTECTED_SERVER_FIELDS`（21 个服务端主权字段）在 Schema 与 Push 服务层双重拦截。当结构注册表哈希（`entityTypeManifestHash`）失配时下发 `"manifest_mismatch"` 触发干净重水合；而动态 `custom:*` `object_type` DDL 仅推进 `workspaceSchemaVersion`（`sync_workspace_state.schema_version`），不重置客户端副本。
+同步引擎 wire 协议已演进为 **Breaking Sync V4**：硬拒绝任何 V1/V2/V3 握手（`SYNC_MIN_PROTOCOL_VERSION = 4`、`SYNC_MAX_PROTOCOL_VERSION = 4`、`SYNC_SCHEMA_VERSION = 4`、`PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 4`），客户端请求与服务端响应严格绑定 `protocolVersion: 4`；本地持久化版本通过 `LOCAL_SYNC_STORAGE_VERSION` 独立演进（当前仍冻结为 `3`，避免未完成迁移前误触发删库或 D5 锁死）。`SyncPushMutationResult` 采用五分支判别联合（`rejected` 严禁携带 `entity`/`idempotentReplay`），`SyncPushResponse.workspaceSchemaVersion` 与 `SyncPullEntityRecord.spaceId: SpaceId | null` 均为必填，`SyncPullResponse` 按 `rebootstrapRequired` 判别并显式返回 `bootstrapStartSeq: number | null`；客户端由引擎四阶段 Zod-free 双向校验与主线程 `sdk-transport.ts` 响应 schema 双层守护。全部写操作收敛为 **7 大判别操作家族**（`SyncMutationOp`：`object.upsert`、`object.patch`、`object.lifecycle`、`relation.mutate`、`prose.patch`、`outline.batch`、`daily.append`），由 `SYNC_PROTECTED_SERVER_FIELDS`（21 个服务端主权字段）在 Schema 与 Push 服务层双重拦截。当结构注册表哈希（`entityTypeManifestHash`）失配时下发 `"manifest_mismatch"` 触发干净重水合；而动态 `custom:*` `object_type` DDL 仅推进 `workspaceSchemaVersion`（`sync_workspace_state.schema_version`），不重置客户端副本。
 
 ### 4.1 27 类实体分级（18 Class A / 8 Class B / 1 Derived）
 

@@ -160,6 +160,12 @@ describe("quota degradation level 2 evicts cold documents (S02-P2-3)", () => {
         nextRetryAt: 0,
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
 
       const pinnedId = asDocumentId("doc_sql_pinned");

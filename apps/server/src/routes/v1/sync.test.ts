@@ -7,6 +7,7 @@ import {
   computeScopeHash,
   createClientDeterministicId,
   ID_PREFIXES,
+  LEGACY_WIRE_PROTOCOL_VERSION,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_WIRE_PROTOCOL_VERSION,
@@ -697,7 +698,7 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
       return { status: res.status, json };
     };
 
-    const legacyVersion = SYNC_WIRE_PROTOCOL_VERSION - 1;
+    const legacyVersion = LEGACY_WIRE_PROTOCOL_VERSION;
     const futureVersion = SYNC_WIRE_PROTOCOL_VERSION + 1;
 
     // (a1) /push old protocolVersion + legacy envelope / legacy op -> PROTOCOL_VERSION_MISMATCH

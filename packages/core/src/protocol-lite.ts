@@ -10,7 +10,7 @@ import { defineLiteralSet } from "./domain-literals.ts";
  * Local storage, namespace hashing, replica metadata, and D5 storage guards MUST use
  * `LOCAL_SYNC_STORAGE_VERSION` instead.
  */
-export const PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 3 as const;
+export const PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 4 as const;
 
 /**
  * Local client storage schema version (namespace hash, replica meta default, Mobile contract, D5 guard).

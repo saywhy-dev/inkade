@@ -146,6 +146,11 @@ function makeConflictMutation(
       reason: "overlapping_changes",
       detectedAt: WEB_TEST_ISO,
     },
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
     ...overrides,
   };
 }
@@ -1402,6 +1407,12 @@ describe("Wave 3C Sync UI Components", () => {
           nextRetryAt: 0,
           createdAt: WEB_TEST_ISO,
           updatedAt: WEB_TEST_ISO,
+          groupId: null,
+          derivedFromMutationId: null,
+          sentContentSnapshot: null,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          conflictDetail: null,
         });
       });
 
@@ -1959,6 +1970,12 @@ describe("Wave 3C Sync UI Components", () => {
         nextRetryAt: 0,
         createdAt: WEB_TEST_ISO,
         updatedAt: WEB_TEST_ISO,
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
 
       await runtime.outboxStore.enqueue({
@@ -1990,6 +2007,11 @@ describe("Wave 3C Sync UI Components", () => {
           reason: "overlap",
           detectedAt: WEB_TEST_ISO,
         },
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
       });
 
       await runtime.outboxStore.putMergeReview({
@@ -2043,11 +2065,14 @@ describe("Wave 3C Sync UI Components", () => {
               serverInstanceId: "srv_split_1",
               syncEpoch: "ep_split_1",
               serverCurrentSeq: seq,
+              bootstrapStartSeq: null,
               scopeHash: "scope_split_1",
               entries: [],
               hasMore: false,
               nextCursor: null,
               appliedSeq: seq,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
               workspaceSchemaVersion: 1,
             }),
             { status: 200, headers: { "content-type": "application/json" } },

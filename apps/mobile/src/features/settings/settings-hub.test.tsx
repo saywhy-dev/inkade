@@ -112,6 +112,10 @@ const CONFLICT_RECORD: OutboxMutationRecord = {
     localContentMarkdown: "Local draft content",
     serverContentMarkdown: "Server authoritative content",
   },
+  derivedFromMutationId: null,
+  sentContentSnapshot: null,
+  lastErrorCode: null,
+  lastErrorMessage: null,
 };
 
 describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring", () => {

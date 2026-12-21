@@ -737,7 +737,7 @@ describe("rebase-replica", () => {
     await applySettledEntityToReplica(
       redirStore,
       { op: "object.upsert", entityType: "document", entityId: optDoc, payload: { spaceId: optSpace, kind: "article", title: "Opt", contentMarkdown: "" } },
-      { mutationId: "mut_redir_opt", status: "redirected", entityType: "document", entityId: targetDoc, syncSeq: 8, newVersion: 1, assignedFields: { title: "Canonical" } },
+      { mutationId: "mut_redir_opt", status: "redirected", entityType: "document", entityId: optDoc, canonicalEntityId: targetDoc, syncSeq: 8, newVersion: 1, assignedFields: { title: "Canonical" } },
       NOW,
     );
     expect((await redirStore.getEntity("document", targetDoc))?.spaceId).toBe(optSpace);

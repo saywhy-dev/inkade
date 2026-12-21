@@ -557,6 +557,12 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       nextRetryAt: 0,
       createdAt: WEB_TEST_ISO,
       updatedAt: WEB_TEST_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const buckets: StorageBucketsResponse = {
@@ -743,6 +749,12 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
         nextRetryAt: 0,
         createdAt: WEB_TEST_ISO,
         updatedAt: WEB_TEST_ISO,
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
 
       mounted = await renderWithApp(<OfflineSyncSections />, { container, client });

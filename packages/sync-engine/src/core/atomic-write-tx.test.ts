@@ -78,6 +78,7 @@ function createStubTransport(): SyncTransport {
           syncSeq: 1,
           newVersion: 1,
         })),
+        workspaceSchemaVersion: 1,
       }),
     pull: (req) =>
       Promise.resolve<SyncPullResponse>({
@@ -87,6 +88,9 @@ function createStubTransport(): SyncTransport {
         serverInstanceId: "srv_atomic",
         syncEpoch: "ep_atomic",
         serverCurrentSeq: req.lastSyncSeq,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
         ...(req.mode === "bootstrap_hot" || req.mode === "bootstrap_full"
           ? { bootstrapStartSeq: req.lastSyncSeq }
           : {}),
@@ -450,12 +454,54 @@ describe("Stage 3.1 atomic Outbox+Replica tx, Tab RPC projection ops, and task c
         serverSyncSeq: 40,
         serverEntity: serverTask,
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     };
 
     expect(extractDocumentPatchConflictEntries(conflictRecord)).toEqual([]);
     expect(extractObjectPatchConflictEntries(conflictRecord)).toEqual([
       { field: "priority", localValue: "p3", serverValue: "p1" },
       { field: "title", localValue: "Local Task", serverValue: "Server Task" },
+    ]);
+    // Kill scalar/JSON/pinned/serverEntity-guard mutants in conflict-resolution-helpers.ts
+    const docPatchRecord: OutboxMutationRecord = {
+      ...conflictRecord,
+      mutationId: "mut_doc_patch_conf_pinned",
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: asDocumentId("doc_patch_conf_pinned"),
+        expectedVersion: 1,
+        patch: { pinned: true },
+      },
+      conflictDetail: {
+        ...conflictRecord.conflictDetail!,
+        serverEntity: { title: "Server Title", pinned: false },
+      },
+    };
+    expect(extractObjectPatchConflictEntries(docPatchRecord)).toEqual([
+      { field: "title", localValue: "Server Title", serverValue: "Server Title" },
+      { field: "pinned", localValue: true, serverValue: false },
+    ]);
+    const arrayTaskRecord: OutboxMutationRecord = {
+      ...conflictRecord,
+      mutationId: "mut_task_patch_conf_array",
+      op: {
+        op: "object.patch",
+        entityType: "task",
+        entityId: taskId,
+        patch: { tags: ["a", "b"], expectedVersion: 2 },
+      },
+      conflictDetail: {
+        ...conflictRecord.conflictDetail!,
+        serverEntity: { tags: ["a"] },
+      },
+    };
+    expect(extractObjectPatchConflictEntries(arrayTaskRecord)).toEqual([
+      { field: "tags", localValue: '["a","b"]', serverValue: '["a"]' },
     ]);
 
     const replica = new MemoryReplicaStore("ns_task_conf");

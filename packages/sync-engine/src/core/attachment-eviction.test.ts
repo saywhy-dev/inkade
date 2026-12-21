@@ -151,6 +151,12 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outbox.putPendingBlob(makeBlob("att_deferred", "doc_deferred", "pending_upload"));
 
@@ -277,6 +283,12 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const blockedReport = await scanPersistedNamespacesForProtocolMismatch({
@@ -387,6 +399,8 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
             hasMore: false,
             nextCursor: null,
             appliedSeq: 1,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       },
@@ -477,6 +491,9 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
             hasMore: false,
             nextCursor: null,
             appliedSeq: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
       },
     });
@@ -549,6 +566,8 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
             hasMore: false,
             nextCursor: null,
             appliedSeq: 1,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       },
@@ -594,6 +613,12 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     abortAfterPush.ctx.transport.push = () => {
       abortAfterPush.ctx.state.stopController.abort();
@@ -630,6 +655,9 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
             hasMore: false,
             nextCursor: null,
             appliedSeq: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       },
@@ -692,6 +720,12 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outbox.putPendingBlob(
       makeBlob("att_non_doc_upsert", "shared_id_1", "pending_upload", {

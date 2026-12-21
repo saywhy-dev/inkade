@@ -73,6 +73,9 @@ function makeFakeMigrationClient(): MigrationClientLike {
           hasMore: false,
           nextCursor: null,
           appliedSeq: 0,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
       push() {
@@ -82,6 +85,7 @@ function makeFakeMigrationClient(): MigrationClientLike {
           syncEpoch: "ep_1",
           serverCurrentSeq: 0,
           results: [],
+          workspaceSchemaVersion: 1,
         });
       },
       uploadBlobChunk(sha256, chunkIndex, totalChunks, bytes) {

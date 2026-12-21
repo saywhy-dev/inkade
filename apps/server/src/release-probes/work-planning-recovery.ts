@@ -257,6 +257,11 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       nextRetryAt: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outboxStore.enqueue({
       mutationId: "mut_r1_over_sib",
@@ -278,6 +283,11 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       nextRetryAt: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await engine.syncNow();
     const dlAfterOver = (await outboxStore.listDeadLetters()).find(
@@ -328,6 +338,11 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       nextRetryAt: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outboxStore.enqueue(grpSib);
 
@@ -347,6 +362,7 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       clientId: engine.getState().clientId,
       clientSeq: await outboxStore.nextClientSeq(),
       partitionKey: "doc:doc_r1_grp_3",
+      groupId: null,
       dependsOn: ["m_r1_grp_sib"],
       op: mkDocOp("doc_r1_grp_3"),
       status: "blocked_by_dependency",
@@ -354,6 +370,11 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       nextRetryAt: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     const staleErr = await engine
       .discardDeadLetter("dl_r1_grp_root", {
@@ -385,6 +406,7 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       clientId: engine.getState().clientId,
       clientSeq: await outboxStore.nextClientSeq(),
       partitionKey: "doc:doc_r1_ch_2",
+      groupId: null,
       dependsOn: ["dl_r1_chain_root"],
       op: mkDocOp("doc_r1_ch_2"),
       status: "blocked_by_dependency",
@@ -392,12 +414,18 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       nextRetryAt: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outboxStore.enqueue({
       mutationId: "m_r1_chain_leaf",
       clientId: engine.getState().clientId,
       clientSeq: await outboxStore.nextClientSeq(),
       partitionKey: "doc:doc_r1_ch_3",
+      groupId: null,
       dependsOn: ["m_r1_chain_mid"],
       op: mkDocOp("doc_r1_ch_3"),
       status: "blocked_by_dependency",
@@ -405,6 +433,11 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       nextRetryAt: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     const chainPreview = await engine.previewDiscardDeadLetter("dl_r1_chain_root");
     await engine.discardDeadLetter("dl_r1_chain_root", {
@@ -458,6 +491,7 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       clientId: engine.getState().clientId,
       clientSeq: await outboxStore.nextClientSeq(),
       partitionKey: `task:${liveTaskId}`,
+      groupId: null,
       dependsOn: [],
       op: {
         op: "object.upsert",
@@ -470,12 +504,18 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       nextRetryAt: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outboxStore.enqueue({
       mutationId: "blk_r1_waiting",
       clientId: engine.getState().clientId,
       clientSeq: await outboxStore.nextClientSeq(),
       partitionKey: "doc:doc_r1_wait",
+      groupId: null,
       dependsOn: ["dl_r1_secret"],
       op: mkDocOp("doc_r1_wait"),
       status: "blocked_by_dependency",
@@ -483,6 +523,11 @@ export async function verifyRecoveryR1(owner: InkadeClient) {
       nextRetryAt: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const details = await engine.listBlockedMutationDetails();

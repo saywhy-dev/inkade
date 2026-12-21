@@ -37,10 +37,45 @@ function generateWebRpcRequestId(): string {
   return `webrpc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-type RawOutboxMutationRecord = Omit<OutboxMutationRecord, "dependsOn" | "nextRetryAt"> & {
+type RawOutboxMutationRecord = Omit<
+  OutboxMutationRecord,
+  | "dependsOn"
+  | "nextRetryAt"
+  | "groupId"
+  | "derivedFromMutationId"
+  | "sentContentSnapshot"
+  | "lastErrorCode"
+  | "lastErrorMessage"
+  | "conflictDetail"
+> & {
   readonly dependsOn?: readonly string[] | undefined;
   readonly nextRetryAt: number | null;
+  readonly groupId?: string | null | undefined;
+  readonly derivedFromMutationId?: string | null | undefined;
+  readonly sentContentSnapshot?: string | null | undefined;
+  readonly lastErrorCode?: string | null | undefined;
+  readonly lastErrorMessage?: string | null | undefined;
+  readonly conflictDetail?: OutboxMutationRecord["conflictDetail"] | undefined;
 };
+
+function normalizeNullableOutboxFields(raw: RawOutboxMutationRecord): Pick<
+  OutboxMutationRecord,
+  | "groupId"
+  | "derivedFromMutationId"
+  | "sentContentSnapshot"
+  | "lastErrorCode"
+  | "lastErrorMessage"
+  | "conflictDetail"
+> {
+  return {
+    groupId: raw.groupId ?? null,
+    derivedFromMutationId: raw.derivedFromMutationId ?? null,
+    sentContentSnapshot: raw.sentContentSnapshot ?? null,
+    lastErrorCode: raw.lastErrorCode ?? null,
+    lastErrorMessage: raw.lastErrorMessage ?? null,
+    conflictDetail: raw.conflictDetail ?? null,
+  };
+}
 
 function isOutboxMutationRecordLike(value: unknown): value is RawOutboxMutationRecord {
   if (!isPlainRecord(value)) return false;
@@ -333,6 +368,7 @@ export async function executeDefaultWebTabRpcMutationInTx(
         rawRecord.clientSeq > 0 ? rawRecord.clientSeq : await nextClientSeqSql(tx);
       const nextRecord: OutboxMutationRecord = {
         ...rawRecord,
+        ...normalizeNullableOutboxFields(rawRecord),
         clientSeq,
         dependsOn: rawRecord.dependsOn ?? [],
         nextRetryAt: rawRecord.nextRetryAt ?? 0,
@@ -357,6 +393,7 @@ function decodeOutboxMutationRecord(raw: unknown): OutboxMutationRecord {
   }
   return {
     ...raw,
+    ...normalizeNullableOutboxFields(raw),
     dependsOn: raw.dependsOn,
     nextRetryAt: raw.nextRetryAt,
   };

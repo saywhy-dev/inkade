@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { defineLiteralSubset } from "../domain-literals.ts";
-import { documentIdSchema, entityCommentIdSchema, spaceIdSchema } from "../ids.ts";
+import {
+  documentIdSchema,
+  entityCommentIdSchema,
+  outlineNodeIdSchema,
+  spaceIdSchema,
+} from "../ids.ts";
 import { HUMAN_AGENT_ACTOR_TYPES } from "../types/common.ts";
+import { OUTLINE_CONCURRENT_FIELDS, type OutlineNode } from "../types/outline.ts";
 import {
   SYNC_CHECKSUM_BUCKET_COUNT,
   SYNC_CVR_MAX_SERIALIZED_BYTES,
@@ -13,13 +19,13 @@ import {
   SYNC_PULL_MODES,
   type SyncMutationEnvelope,
 } from "../types/sync.ts";
+import { isPlainRecord } from "../utils/object.ts";
 import { PROTOCOL_VERSION_MISMATCH, SYNC_REBOOTSTRAP_REASONS } from "./protocol.ts";
 import {
   boundedEntityIdSchema,
   sha256HexSchema,
   syncEntityTypeSchema,
   syncMutationOpSchema,
-  syncMutationStatusSchema,
   syncPullModeSchema,
 } from "./schemas-ops.ts";
 import { isValidSyncGroupId, SYNC_BLOB_MAX_CHUNKS } from "./budgets.ts";
@@ -102,6 +108,27 @@ const SYNC_BOOTSTRAP_PULL_MODES = /*#__PURE__*/ defineLiteralSubset(SYNC_PULL_MO
   "bootstrap_full",
 ]);
 
+const outlineBatchConflictSchema = z.object({
+  documentId: documentIdSchema,
+  nodeId: outlineNodeIdSchema,
+  kind: z.enum(["field_diverged", "edit_after_delete", "delete_after_edit"]),
+  fields: z.array(
+    z.object({
+      field: z.enum([...OUTLINE_CONCURRENT_FIELDS, "deletedAt"]),
+      baseValue: z.unknown(),
+      serverValue: z.unknown(),
+      localValue: z.unknown(),
+    }),
+  ),
+  baseVersion: z.number().int().nonnegative(),
+  serverVersion: z.number().int().nonnegative(),
+  serverUpdatedAt: z.string().optional(),
+  serverNode: z.custom<OutlineNode>((val) => isPlainRecord(val)),
+  baseContentMarkdown: z.string(),
+  serverContentMarkdown: z.string(),
+  localContentMarkdown: z.string(),
+});
+
 export const syncPushConflictDetailSchema = z.object({
   reason: z.string(),
   baseVersion: z.number().int().nonnegative(),
@@ -111,6 +138,9 @@ export const syncPushConflictDetailSchema = z.object({
   localMarkdown: z.string(),
   serverUpdatedAt: z.string().optional(),
   serverLastEditedByType: z.enum(HUMAN_AGENT_ACTOR_TYPES.values).optional(),
+  entityId: boundedEntityIdSchema.optional(),
+  nodeId: outlineNodeIdSchema.optional(),
+  outline: outlineBatchConflictSchema.optional(),
 });
 
 export const syncDocumentMergeReviewMetaSchema = z.object({
@@ -126,9 +156,8 @@ export const syncDocumentMergeReviewMetaSchema = z.object({
   mergedAt: z.string(),
 });
 
-export const syncPushMutationResultSchema = z.object({
+const syncPushMutationResultEntityFieldsShape = {
   mutationId: z.string().trim().min(1).max(128),
-  status: syncMutationStatusSchema,
   entityType: syncEntityTypeSchema.optional(),
   entityId: boundedEntityIdSchema.optional(),
   canonicalEntityId: boundedEntityIdSchema.optional(),
@@ -137,17 +166,61 @@ export const syncPushMutationResultSchema = z.object({
   idempotentReplay: z.boolean().optional(),
   entity: z.unknown().optional(),
   assignedFields: z.record(z.string(), z.unknown()).optional(),
-  conflict: syncPushConflictDetailSchema.optional(),
-  mergeReview: syncDocumentMergeReviewMetaSchema.optional(),
   warnings: z.array(z.string()).optional(),
-  errorCode: z.string().optional(),
-  errorMessage: z.string().optional(),
-});
+};
+
+export const syncPushMutationResultSchema = z.discriminatedUnion("status", [
+  z
+    .object({
+      ...syncPushMutationResultEntityFieldsShape,
+      status: z.literal("applied"),
+    })
+    .strict(),
+  z
+    .object({
+      ...syncPushMutationResultEntityFieldsShape,
+      status: z.literal("merged"),
+      mergeReview: syncDocumentMergeReviewMetaSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      ...syncPushMutationResultEntityFieldsShape,
+      status: z.literal("redirected"),
+      canonicalEntityId: boundedEntityIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      mutationId: z.string().trim().min(1).max(128),
+      status: z.literal("conflict"),
+      entityType: syncEntityTypeSchema.optional(),
+      entityId: boundedEntityIdSchema.optional(),
+      canonicalEntityId: boundedEntityIdSchema.optional(),
+      newVersion: z.number().int().positive().optional(),
+      syncSeq: z.number().int().nonnegative().optional(),
+      entity: z.unknown().optional(),
+      conflict: syncPushConflictDetailSchema.optional(),
+      errorCode: z.string().optional(),
+      errorMessage: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mutationId: z.string().trim().min(1).max(128),
+      status: z.literal("rejected"),
+      entityType: syncEntityTypeSchema.optional(),
+      entityId: boundedEntityIdSchema.optional(),
+      errorCode: z.string(),
+      errorMessage: z.string().optional(),
+    })
+    .strict(),
+]);
 
 export const syncPushResponseSchema = z.object({
   protocolVersion: z.literal(SYNC_MAX_PROTOCOL_VERSION),
   entityTypeManifestHash: z.string().trim().min(1).max(128),
-  workspaceSchemaVersion: z.number().int().nonnegative().optional(),
+  workspaceSchemaVersion: z.number().int().nonnegative(),
   syncEpoch: z.string().trim().min(1).max(128),
   serverCurrentSeq: z.number().int().nonnegative(),
   results: z.array(syncPushMutationResultSchema),
@@ -262,7 +335,7 @@ export const syncPullEntityRecordSchema = z.union([
     syncSeq: z.number().int().nonnegative(),
     scopeRootType: syncEntityTypeSchema,
     scopeRootId: boundedEntityIdSchema,
-    spaceId: spaceIdSchema.nullable().optional(),
+    spaceId: spaceIdSchema.nullable(),
     oversize: z.literal(false).optional(),
     data: z.unknown(),
   }),
@@ -273,7 +346,7 @@ export const syncPullEntityRecordSchema = z.union([
     syncSeq: z.number().int().nonnegative(),
     scopeRootType: syncEntityTypeSchema,
     scopeRootId: boundedEntityIdSchema,
-    spaceId: spaceIdSchema.nullable().optional(),
+    spaceId: spaceIdSchema.nullable(),
     oversize: z.literal(true),
     contentUrl: z.string().min(1),
     contentSha256: sha256HexSchema,
@@ -287,26 +360,35 @@ export const syncPullEntityRecordSchema = z.union([
     syncSeq: z.number().int().nonnegative(),
     scopeRootType: syncEntityTypeSchema,
     scopeRootId: boundedEntityIdSchema,
-    spaceId: spaceIdSchema.nullable().optional(),
+    spaceId: spaceIdSchema.nullable(),
   }),
 ]);
 
-export const syncPullResponseSchema = z.object({
+const syncPullResponseBaseSchema = z.object({
   protocolVersion: z.literal(SYNC_MAX_PROTOCOL_VERSION),
   entityTypeManifestHash: z.string().trim().min(1).max(128),
   workspaceSchemaVersion: z.number().int().nonnegative(),
   serverInstanceId: z.string().trim().min(1).max(128),
   syncEpoch: z.string().trim().min(1).max(128),
   serverCurrentSeq: z.number().int().nonnegative(),
-  bootstrapStartSeq: z.number().int().nonnegative().optional(),
+  bootstrapStartSeq: z.number().int().nonnegative().nullable(),
   scopeHash: z.string().trim().min(1).max(128),
-  rebootstrapRequired: z.boolean().optional(),
-  rebootstrapReason: z.enum(SYNC_REBOOTSTRAP_REASONS.values).optional(),
   entries: z.array(syncPullEntityRecordSchema),
   hasMore: z.boolean(),
   nextCursor: z.string().nullable(),
   appliedSeq: z.number().int().nonnegative(),
 });
+
+export const syncPullResponseSchema = z.discriminatedUnion("rebootstrapRequired", [
+  syncPullResponseBaseSchema.extend({
+    rebootstrapRequired: z.literal(true),
+    rebootstrapReason: z.enum(SYNC_REBOOTSTRAP_REASONS.values),
+  }),
+  syncPullResponseBaseSchema.extend({
+    rebootstrapRequired: z.literal(false),
+    rebootstrapReason: z.null(),
+  }),
+]);
 
 export const syncChecksumsRequestSchema = z.object({
   clientId: z.string().trim().min(1).max(128),

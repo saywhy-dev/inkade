@@ -197,6 +197,10 @@ describe("Wave 3D Task 3.1 — ActionSafetyPolicy mobile parity", () => {
         localContentMarkdown: "Local draft content",
         serverContentMarkdown: "Server authoritative content",
       },
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     };
 
     const screen = await renderMobileScreen(

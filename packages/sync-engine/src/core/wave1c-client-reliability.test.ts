@@ -36,19 +36,33 @@ function readyMeta(overrides?: { readonly workspaceSchemaVersion?: number }) {
 }
 
 function pullResponse(overrides?: Partial<SyncPullResponse>): SyncPullResponse {
-  return {
+  const base = {
     protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_w1c",
     syncEpoch: "ep_w1c",
     serverCurrentSeq: 10,
+    bootstrapStartSeq: null,
     scopeHash: "scope_w1c",
     entries: [],
     hasMore: false,
     nextCursor: null,
     appliedSeq: 10,
+  };
+  if (overrides?.rebootstrapRequired) {
+    return {
+      ...base,
+      ...overrides,
+      rebootstrapRequired: true,
+      rebootstrapReason: overrides.rebootstrapReason ?? "epoch_mismatch",
+    };
+  }
+  return {
+    ...base,
     ...overrides,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -71,6 +85,12 @@ function docPatchRecord(): OutboxMutationRecord {
     nextRetryAt: 0,
     createdAt: "2026-12-16T00:00:00.000Z",
     updatedAt: "2026-12-16T00:00:00.000Z",
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   };
 }
 

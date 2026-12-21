@@ -616,6 +616,7 @@ function createV3Client(store: V3Store): MigrationClientLike {
             scopeRootType,
             scopeRootId,
             data,
+            spaceId: null,
           });
         };
         put("workspace", store.workspace.id, "workspace", store.workspace.id, store.workspace);
@@ -690,6 +691,9 @@ function createV3Client(store: V3Store): MigrationClientLike {
           hasMore,
           nextCursor: hasMore ? `afterTier:1:offset:${nextOffset}` : null,
           appliedSeq: seq,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
       push(input: SyncPushRequest): Promise<SyncPushResponse> {

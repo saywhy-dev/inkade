@@ -28,19 +28,33 @@ const WS_ID = asWorkspaceId("ws_resilience");
 const SPC_ID = asSpaceId("spc_resilience");
 
 function makePullResponse(overrides: Partial<SyncPullResponse> = {}): SyncPullResponse {
-  return {
+  const base = {
     protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_1",
     syncEpoch: "epoch_1",
     serverCurrentSeq: 1,
+    bootstrapStartSeq: null,
     scopeHash: "scope_resilience",
     entries: [],
     hasMore: false,
     nextCursor: null,
     appliedSeq: 1,
+  };
+  if (overrides.rebootstrapRequired) {
+    return {
+      ...base,
+      ...overrides,
+      rebootstrapRequired: true,
+      rebootstrapReason: overrides.rebootstrapReason ?? "epoch_mismatch",
+    };
+  }
+  return {
+    ...base,
     ...overrides,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -155,6 +169,12 @@ describe("Wave 1 Sync-Engine resilience", () => {
       nextRetryAt: 0,
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(rejectedMetaMut);
     await settlePushResult({
@@ -168,21 +188,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
         errorMessage: "Read-only space",
         entityType: "document",
         entityId: docId,
-        entity: {
-          id: docId,
-          workspaceId: WS_ID,
-          spaceId: SPC_ID,
-          kind: "article",
-          title: "Server Authoritative Title",
-          version: 3,
-          updatedAt: "2026-12-09T10:00:00.000Z",
-        },
       },
       nowIso: FIXED_ISO,
     });
-    const restored = await replica.getEntity<{ title: string; version: number }>("document", docId);
-    expect(restored?.data.title).toBe("Server Authoritative Title");
-    expect(restored?.data.version).toBe(3);
+    expect((await outbox.listDeadLetters()).some((d) => d.mutationId === rejectedMetaMut.mutationId)).toBe(true);
+    expect((await replica.getMeta())?.lastChecksumAt).toBeNull();
 
     const nodeId = asOutlineNodeId("nod_failed_daily");
     await replica.applyEntriesMonotonic([
@@ -217,6 +227,12 @@ describe("Wave 1 Sync-Engine resilience", () => {
       nextRetryAt: 0,
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(dailyFailMut);
     await settlePushResult({
@@ -247,6 +263,12 @@ describe("Wave 1 Sync-Engine resilience", () => {
       nextRetryAt: 0,
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(projPatchMut);
     await settlePushResult({
@@ -284,6 +306,12 @@ describe("Wave 1 Sync-Engine resilience", () => {
       nextRetryAt: 0,
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(patchFailMut);
     await settlePushResult({
@@ -344,6 +372,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
         reason: "VERSION_CONFLICT",
         detectedAt: FIXED_ISO,
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     });
     await outbox.enqueue({
       mutationId: "mut_dep_child",
@@ -363,6 +396,12 @@ describe("Wave 1 Sync-Engine resilience", () => {
       nextRetryAt: 0,
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await replica.applyEntriesMonotonic([
       {
@@ -410,6 +449,10 @@ describe("Wave 1 Sync-Engine resilience", () => {
       updatedAt: FIXED_ISO,
       lastErrorCode: "CONFLICT_DISCARDED_DEPENDENCY",
       lastErrorMessage: "Paused",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      conflictDetail: null,
     });
     await engine.retryBlockedMutation("mut_blocked_retry");
     expect(engine.getState().blockedCount).toBe(0);
@@ -440,6 +483,12 @@ describe("Wave 1 Sync-Engine resilience", () => {
       nextRetryAt: 0,
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const engine = new SyncEngine({
@@ -578,6 +627,10 @@ describe("Wave 1 Sync-Engine resilience", () => {
       updatedAt: FIXED_ISO,
       lastErrorCode: "CONFLICT_DISCARDED_DEPENDENCY",
       lastErrorMessage: "Paused root",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      conflictDetail: null,
     });
     await outbox.enqueue({
       mutationId: "mut_chain_m2",
@@ -599,6 +652,10 @@ describe("Wave 1 Sync-Engine resilience", () => {
       updatedAt: FIXED_ISO,
       lastErrorCode: "CONFLICT_DISCARDED_DEPENDENCY",
       lastErrorMessage: "Paused child",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      conflictDetail: null,
     });
     await outbox.enqueue({
       mutationId: "mut_chain_m3",
@@ -620,6 +677,10 @@ describe("Wave 1 Sync-Engine resilience", () => {
       updatedAt: FIXED_ISO,
       lastErrorCode: "CONFLICT_DISCARDED_DEPENDENCY",
       lastErrorMessage: "Paused grandchild",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      conflictDetail: null,
     });
 
     const chainPreview = await engine.previewDiscardBlockedMutation("mut_chain_m1");
@@ -651,6 +712,8 @@ describe("Wave 1 Sync-Engine resilience", () => {
         errorMessage: "No permission",
         failedAt: FIXED_ISO,
         retryable: false,
+        groupId: null,
+        derivedFromMutationId: null,
       });
     });
     await outbox.enqueue({
@@ -671,6 +734,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
       lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outbox.enqueue({
       mutationId: "mut_shared_m2",
@@ -690,6 +758,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
       lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outbox.enqueue({
       mutationId: "mut_shared_m3",
@@ -709,6 +782,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
       lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await outbox.enqueue({
       mutationId: "mut_shared_m4",
@@ -728,6 +806,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
       lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const sharedPreview = await engine.previewDiscardBlockedMutation("mut_shared_m1");
@@ -764,6 +847,8 @@ describe("Wave 1 Sync-Engine resilience", () => {
         errorMessage: "Denied",
         failedAt: FIXED_ISO,
         retryable: false,
+        groupId: null,
+        derivedFromMutationId: null,
       });
     });
     await replica.applyEntriesMonotonic([
@@ -798,6 +883,11 @@ describe("Wave 1 Sync-Engine resilience", () => {
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
       lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const metaBeforeDl = await replica.getMeta();
@@ -990,6 +1080,12 @@ describe("Wave 1 Sync-Engine resilience", () => {
       nextRetryAt: 0,
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     engine.setOnline(true);
     await engine.syncNow();
@@ -1086,6 +1182,12 @@ describe("Wave 1 Sync-Engine resilience", () => {
       nextRetryAt: 0,
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await engine.syncNow();
     expect(await replica.getEntity("outline_node", nodeRej)).toBeNull();
@@ -1132,6 +1234,8 @@ describe("Wave 1 Sync-Engine resilience", () => {
         errorMessage: "Denied",
         failedAt: FIXED_ISO,
         retryable: false,
+        groupId: null,
+        derivedFromMutationId: null,
       });
     });
     await engine.discardDeadLetter("dl_daily_discard");

@@ -570,6 +570,12 @@ export class SyncPushService {
       return null;
     }
     const parsed = JSON.parse(cached.resultJson) as SyncPushMutationResult;
+    if (
+      parsed.status === SYNC_MUTATION_STATUSES.byKey.Conflict ||
+      parsed.status === SYNC_MUTATION_STATUSES.byKey.Rejected
+    ) {
+      return null;
+    }
     return { ...parsed, idempotentReplay: true };
   }
 
@@ -615,22 +621,55 @@ export class SyncPushService {
       handled,
       postMutationState.currentSeq,
     );
-    return {
+    const entityType = resolveSyncOpMetadata(rewrittenOp).entityType;
+    const entityId = extractOpAffectedEntityId(rewrittenOp);
+    const shared = {
       mutationId: envelope.mutationId,
-      status: handled.status,
-      entityType: resolveSyncOpMetadata(rewrittenOp).entityType,
-      entityId: extractOpAffectedEntityId(rewrittenOp),
+      entityType,
+      entityId,
+      ...(handled.newVersion !== undefined ? { newVersion: handled.newVersion } : {}),
+      ...(handled.entity !== undefined ? { entity: handled.entity } : {}),
+    };
+    if (handled.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
+      return {
+        ...shared,
+        status: "conflict",
+        ...(handled.canonicalEntityId !== undefined
+          ? { canonicalEntityId: handled.canonicalEntityId }
+          : {}),
+        ...(handled.conflict !== undefined ? { conflict: handled.conflict } : {}),
+      };
+    }
+    if (handled.status === SYNC_MUTATION_STATUSES.byKey.Redirected) {
+      return {
+        ...shared,
+        status: "redirected",
+        canonicalEntityId: handled.canonicalEntityId ?? entityId,
+        ...(handled.assignedFields !== undefined ? { assignedFields: handled.assignedFields } : {}),
+        ...(handled.warnings && handled.warnings.length > 0 ? { warnings: handled.warnings } : {}),
+      };
+    }
+    if (handled.status === SYNC_MUTATION_STATUSES.byKey.Merged) {
+      return {
+        ...shared,
+        status: "merged",
+        ...(handled.canonicalEntityId !== undefined
+          ? { canonicalEntityId: handled.canonicalEntityId }
+          : {}),
+        syncSeq: resultSyncSeq,
+        ...(handled.assignedFields !== undefined ? { assignedFields: handled.assignedFields } : {}),
+        ...(handled.mergeReview !== undefined ? { mergeReview: handled.mergeReview } : {}),
+        ...(handled.warnings && handled.warnings.length > 0 ? { warnings: handled.warnings } : {}),
+      };
+    }
+    return {
+      ...shared,
+      status: "applied",
       ...(handled.canonicalEntityId !== undefined
         ? { canonicalEntityId: handled.canonicalEntityId }
         : {}),
-      ...(handled.newVersion !== undefined ? { newVersion: handled.newVersion } : {}),
-      ...(handled.status === SYNC_MUTATION_STATUSES.byKey.Applied || handled.status === SYNC_MUTATION_STATUSES.byKey.Merged
-        ? { syncSeq: resultSyncSeq }
-        : {}),
+      syncSeq: resultSyncSeq,
       ...(handled.assignedFields !== undefined ? { assignedFields: handled.assignedFields } : {}),
-      ...(handled.conflict !== undefined ? { conflict: handled.conflict } : {}),
-      ...(handled.mergeReview !== undefined ? { mergeReview: handled.mergeReview } : {}),
-      ...(handled.entity !== undefined ? { entity: handled.entity } : {}),
       ...(handled.warnings && handled.warnings.length > 0 ? { warnings: handled.warnings } : {}),
     };
   }

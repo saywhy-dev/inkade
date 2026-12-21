@@ -42,6 +42,12 @@ function mutation(
     nextRetryAt: 0,
     createdAt: "2026-12-07T00:00:00.000Z",
     updatedAt: "2026-12-07T00:00:00.000Z",
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
     ...overrides,
   };
 }
@@ -125,7 +131,7 @@ describe("settleAppliedInTx", () => {
     expect((nextDerived?.op as { expectedVersion?: number }).expectedVersion).toBe(7);
     const nextDependent = remaining.find((m) => m.mutationId === "mut_dependent");
     expect(nextDependent?.dependsOn).toEqual([]);
-    expect(nextDependent?.derivedFromMutationId).toBeUndefined();
+    expect(nextDependent?.derivedFromMutationId).toBeNull();
   });
 
   test("re-bases derived prose patches with the applied content hash and never touches derived document patches", async () => {

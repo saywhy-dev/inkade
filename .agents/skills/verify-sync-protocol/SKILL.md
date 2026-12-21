@@ -1,15 +1,16 @@
 ---
 name: verify-sync-protocol
-description: "Formally verify Inkade's offline sync protocol (two-stage bootstrap, push-before-pull cycle, delta pagination, multi-page Mode C CVR scope reconciliation, post-cooldown checksum repair, manifest hash compatibility guards, and monotonic replica cascade closure) using TLA+ and TLC. Use whenever editing packages/sync-engine/src/core/{engine-cycle,engine-bootstrap,engine-push-phase,engine-pull-phase,engine-checksum-phase,engine-pull-apply,rebase-replica,replica-consistency,memory-replica-store}.ts or apps/server/src/services/sync/{sync-push-service,pull/bootstrap,pull/delta,pull/cvr}.ts."
+description: "Formally verify Inkade's Sync V4 offline sync protocol (two-stage bootstrap, push-before-pull cycle, delta pagination, multi-page Mode C CVR scope reconciliation, post-cooldown checksum repair, manifest hash compatibility guards, D5 fail-closed protocol mismatch and schema regression guards, HTTP 413/GROUP_ABORTED handling, bounded pull-cycle restarts, and monotonic replica cascade closure) using TLA+ and TLC. Use whenever editing packages/sync-engine/src/core/{engine-cycle,engine-bootstrap,engine-push-phase,engine-pull-phase,engine-checksum-phase,engine-pull-apply,rebase-replica,replica-consistency,memory-replica-store}.ts or apps/server/src/services/sync/{sync-push-service,pull/bootstrap,pull/delta,pull/cvr}.ts."
 ---
 
-# Verify Inkade Offline Sync Protocol
+# Verify Inkade Offline Sync Protocol (Sync V4)
 
-Formally model-checks every reachable interleaving of Inkade's V2 offline sync state machine—two-stage bootstrap (`bootstrap_hot` → `bootstrap_full` with a locked hot-stage watermark), `push` → `pull` → `checksum` sync cycles, multi-page Mode C CVR reconciliation across all `CVR_ROOT_ENTITY_TYPES` (`space`, `project`, `document`, `task`) with final-page commit semantics + `ENTITY_REGISTRY`-driven cascade deletion closure, `entityTypeManifestHash` / `syncEpoch` / `UnknownSyncEntityTypeError` fail-closed self-heal resets across push/pull/CVR/checksum, delayed pre-CVR delta responses, server `syncEpoch` rotation, and token scope revocation—against nine unconditional safety invariants using TLA+ (`SyncProtocol.tla`).
+Formally model-checks reachable interleavings of Inkade's Sync V4 offline sync state machine—two-stage bootstrap (`bootstrap_hot` → `bootstrap_full` with a locked hot-stage watermark), `push` → `pull` → `checksum` sync cycles, multi-page Mode C CVR reconciliation across all `CVR_ROOT_ENTITY_TYPES` (`space`, `project`, `document`, `task`) plus concrete `custom:*` roots (`custom:item`) with final-page commit semantics and `ENTITY_REGISTRY`-driven cascade deletion closure, `entityTypeManifestHash` / `syncEpoch` / `UnknownSyncEntityTypeError` fail-closed self-heal resets, D5 permanent fail-closed `protocolVersion` mismatch (`3`/`5` vs client `4`) and `workspaceSchemaVersion` regression guards across all 4 client phases, `<16 KiB` single-mutation HTTP 413 retry retention, atomic `GROUP_ABORTED` rollback re-queueing without starving independent partitions, bounded `MAX_PULL_CYCLE_RESTARTS = 3` restarts, delayed pre-CVR delta responses, server `syncEpoch` rotation, and token scope revocation (`space_narrow`, `tag_narrow`, `trust_narrow`)—against 15 unconditional safety invariants, deadlock freedom, and 3 liveness properties using TLA+ (`SyncProtocol.tla`).
 
-## Sync Commit & Covered Code
+## Sync Wire & Covered Code
 
-- **Kernel V2 baseline**: `arch/enterprise-kernel-v2` (client M3 sync-engine synchronized; server `apps/server/src/services/sync/**` tracks parallel M4 alignment on `CVR_ROOT_ENTITY_TYPES`)
+- **Wire protocol**: Sync V4 (`SYNC_MIN_PROTOCOL_VERSION = SYNC_MAX_PROTOCOL_VERSION = SYNC_SCHEMA_VERSION = PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 4`; local storage evolves independently via `LOCAL_SYNC_STORAGE_VERSION = 3` until storage migration).
+- **CI gate**: `.github/workflows/ci.yml` job `tlc-sync-protocol` runs `tla2tools.jar` (v1.7.4, SHA-256 verified) with deadlock checking enabled (never pass `-deadlock`).
 - **Spec files**:
   - Model: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.tla`
   - Config: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg`
@@ -19,19 +20,17 @@ Formally model-checks every reachable interleaving of Inkade's V2 offline sync s
 
 | Layer | File | Covered Functions / Guards |
 | :--- | :--- | :--- |
-| Registry SSOT | `packages/core/src/entity-registry.ts` | `ENTITY_REGISTRY`, `CVR_ROOT_ENTITY_TYPES`, `ENTITY_TYPE_MANIFEST_HASH` |
-| Client cycle | `packages/sync-engine/src/core/engine-cycle.ts` | `executeSingleSyncCycle` (`bootstrap` → `push` → `pull` ordering; post-bootstrap checksum skip; `L17`) |
-| Client bootstrap | `packages/sync-engine/src/core/engine-bootstrap.ts` | `resetReplicaForBootstrapRetry` (`L31`), `runHotBootstrapStage` (`L45`, `manifest_mismatch` `L81`, `unknown_entity` `L102`), `runFullBootstrapStage` (`L125`, `manifest_mismatch` `L162`, `unknown_entity` `L184`), `runTwoStageBootstrap` (`L214`) |
-| Client push | `packages/sync-engine/src/core/engine-push-phase.ts`, `rebase-replica.ts` | `resetAndRebootstrapFromPush` (`L159`), `settlePushBatchResults` (`L174`, `UnknownSyncEntityTypeError` `L219`), `runPushPhase` (`L295`, manifest/protocol guard `L350-367`, `epochRotatedDuringPush` `L371-383` preserves local `meta.syncEpoch`), `applySettledEntityToReplica` (`rebase-replica.ts:207`, `KNOWN_ENTITY_TYPES` check `L216-227`) |
-| Client pull & CVR | `packages/sync-engine/src/core/engine-pull-phase.ts` | `checkPullResponseCompatibility` (`L30-41`, `manifest_mismatch` `L37-39`), `resetAndRebootstrapFromPull` (`L43`), `runCvrReconcile` (`L54`, iterates `CVR_ROOT_ENTITY_TYPES` `L59`, compat reset `L88-91`, cross-page epoch/scope check `L92-99`, `UnknownSyncEntityTypeError` `L105-107`, final-page-only `scopeHash`/`lastSeq`/`syncEpoch` commit `L111-125`), `runPullPhase` (`L139`, `cvrReconciledThisCycle` `L141,L198-208`, `scopeHash` mismatch `L197`, `stale_sync_epoch` `L214`, `appliedSeqFloor` `L222`, unknown entity reset `L225-227`) |
-| Client checksum repair | `packages/sync-engine/src/core/engine-checksum-phase.ts` | `removePhantomBucketEntities` (`L32`), `resetAndRebootstrapFromChecksum` (`L58`), `repairDriftedEntityTypeBuckets` (`L69`, `rebootstrapRequired`/epoch/scope/manifest guard `L98-107`, `UnknownSyncEntityTypeError` `L120-122`), `runChecksumRepairPhase` (`L142`, stale early exit `L193-205`, epoch drift reset `L207-212`, outer loop abort on rebootstrap `L219-231`) |
-| Client hydrate/apply | `packages/sync-engine/src/core/engine-pull-apply.ts` | `hydratePullEntries` (`L87`, fail-closed `UnknownSyncEntityTypeError` at `L100`, `isReplicaEntrySupersededByPullWatermark` at `L102`), `applyHydratedPullBatch` (`L216`) |
-| Client monotonic & cascade | `packages/sync-engine/src/core/replica-consistency.ts` | `shouldApplyIncomingReplicaEntity` (`L27`), `isReplicaEntrySupersededByPullWatermark` (`L76`), `buildCascadeCandidateFilters` (`L131`), `collectCascadeDeleteKeys` (`L218`, BFS cycle-safe registry closure), `resolveCascadeDeleteKeysWithLoader` (`L303`) |
-| Client store | `packages/sync-engine/src/core/memory-replica-store.ts` | `listEntities` (`L75`), `applyEntriesMonotonic` (`L100`), `deleteByRoot` (`L144`), `selfHealReset` (`L235`) |
-| Server bootstrap | `apps/server/src/services/sync/pull/bootstrap.ts` | `pullBootstrapCore`, `resolveBootstrapSnapshot` |
-| Server delta | `apps/server/src/services/sync/pull/delta.ts` | `pullDeltaCore`, `resolveStartStateChecks` (`epoch_mismatch`, `seq_ahead_of_server`) |
-| Server CVR | `apps/server/src/services/sync/pull/cvr.ts` | `pullCvrReconcileCore`, `buildCvrPlanItemsCore` (`appliedSeq: req.lastSyncSeq`) |
-| Server push | `apps/server/src/services/sync/sync-push-service.ts` | `SyncPushService.push` (returns `finalState.syncEpoch`) |
+| Registry & wire SSOT | `packages/core/src/entity-registry.ts`, `packages/core/src/types/sync.ts` | `ENTITY_REGISTRY`, `CVR_ROOT_ENTITY_TYPES`, `ENTITY_TYPE_MANIFEST_HASH`, `SYNC_MIN_PROTOCOL_VERSION`, `SYNC_MAX_PROTOCOL_VERSION`, `LEGACY_WIRE_PROTOCOL_VERSION` |
+| Transport Layer 2 validation | `packages/sync-engine/src/core/sdk-transport.ts` | `createSdkSyncTransport` validates Sync V4 push/pull/checksums responses via `@inkade/core` Zod schemas while passing mismatched `protocolVersion` through to Layer 1 D5 guards |
+| Client cycle | `packages/sync-engine/src/core/engine-cycle.ts` | `executeSingleSyncCycle` (`bootstrap` → `push` → `pull` ordering; post-bootstrap checksum skip) |
+| Client bootstrap | `packages/sync-engine/src/core/engine-bootstrap.ts` | `runHotBootstrapStage`, `runFullBootstrapStage`, `runTwoStageBootstrap` (D5 bidirectional `protocolVersion` + `workspaceSchemaVersion` regression + `manifest_mismatch` + `unknown_entity`) |
+| Client push | `packages/sync-engine/src/core/engine-push-phase.ts`, `rebase-replica.ts` | `runPushPhase`, `settlePushBatchResults` (D5 guard, `epochRotatedDuringPush`, `<16 KiB` HTTP 413 retry retention, atomic `GROUP_ABORTED` rollback re-queue) |
+| Client pull & CVR | `packages/sync-engine/src/core/engine-pull-phase.ts` | `runCvrReconcile` (`CVR_ROOT_ENTITY_TYPES`, cross-page epoch/scope/D5 checks, final-page commit), `runPullPhase` (`MAX_PULL_CYCLE_RESTARTS = 3`, `cvrReconciledThisCycle`, `scopeHash`, `stale_sync_epoch`, `appliedSeqFloor`) |
+| Client checksum repair | `packages/sync-engine/src/core/engine-checksum-phase.ts` | `repairDriftedEntityTypeBuckets`, `runChecksumRepairPhase` (D5 `protocolVersion` + `workspaceSchemaVersion` regression + stale exit + epoch/scope/manifest drift resets) |
+| Client hydrate/apply | `packages/sync-engine/src/core/engine-pull-apply.ts` | `hydratePullEntries`, `applyHydratedPullBatch` |
+| Client monotonic & cascade | `packages/sync-engine/src/core/replica-consistency.ts` | `shouldApplyIncomingReplicaEntity`, `isReplicaEntrySupersededByPullWatermark`, `collectCascadeDeleteKeys` |
+| Client store | `packages/sync-engine/src/core/memory-replica-store.ts` | `listEntities`, `applyEntriesMonotonic`, `deleteByRoot`, `selfHealReset` |
+| Server bootstrap/delta/CVR/push | `apps/server/src/services/sync/{sync-push-service,pull/bootstrap,pull/delta,pull/cvr}.ts` | `pullBootstrapCore`, `pullDeltaCore`, `pullCvrReconcileCore`, `SyncPushService.push` (Sync V4 discriminated unions, explicit `null` fields, D5 version gate) |
 
 ## Step 1: Check Whether Covered Code Changed
 
@@ -40,6 +39,8 @@ Inspect diffs across covered files when sync protocol code changes:
 ```sh
 git status --short -- \
   packages/core/src/entity-registry.ts \
+  packages/core/src/types/sync.ts \
+  packages/sync-engine/src/core/sdk-transport.ts \
   packages/sync-engine/src/core/engine-cycle.ts \
   packages/sync-engine/src/core/engine-bootstrap.ts \
   packages/sync-engine/src/core/engine-push-phase.ts \
@@ -55,69 +56,77 @@ git status --short -- \
   apps/server/src/services/sync/sync-push-service.ts
 ```
 
-Never weaken an invariant to make a changed protocol pass.
+Never weaken an invariant or add `-deadlock` to make a changed protocol pass.
 
 ## Step 2: Run the Model Checker
 
-Always run and read results with the **`/statechart`** script against:
-
-- Spec: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.tla`
-- Config: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg`
-- View: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.view.mjs`
-
-Write `/statechart` output to a scratch folder outside the repository so generated reports and diagrams never pollute the working tree:
+Run with the **`/statechart`** script (output outside the repository so generated artifacts never pollute the working tree):
 
 ```sh
 <statechart-skill>/scripts/statechart \
   .agents/skills/verify-sync-protocol/spec/SyncProtocol.tla \
   --config .agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg \
   --view .agents/skills/verify-sync-protocol/spec/SyncProtocol.view.mjs \
-  --out /tmp/inkade-tlc-run
+  --out /tmp/inkade-tlc-v4
 ```
 
-## Properties Verified (Plain-Language Promises & Harm)
+Or run TLC directly (deadlock checking stays enabled by default; never pass `-deadlock`):
 
-| Invariant | Promise | Harm If Broken | Status at current head |
-| :--- | :--- | :--- | :--- |
-| `NoBootstrapEpochSkewLeak` | Finishing two-stage bootstrap on a new server epoch never leaves behind a phantom entity written during the hot stage from an older epoch. | Restored/reset workspaces keep deleted phantom entities locally while claiming `bootstrapComplete = true`. | **HOLDS** |
-| `NoBootstrapScopeSkewLeak` | Finishing two-stage bootstrap under a narrowed token scope never leaves behind revoked scoped entities written during the hot stage. | A scoped token retains readable entities from a revoked root mid-bootstrap, bypassing CVR and post-bootstrap checksums. | **HOLDS** |
-| `NoPushMasksEpochRotation` | Pushing a queued offline edit after a server epoch rotation never masks `epoch_mismatch` from the subsequent pull phase. | A client with pending offline edits silently adopts the new epoch without rebootstrapping, keeping stale epoch-1 phantoms. | **HOLDS** |
-| `NoRevokedScopedEntityAfterSteadyPull` | Completing a steady-state pull under a narrowed scope never leaves or resurrects any revoked `ScopedEntity` across all Class A roots & multi-hop cascades (even if a delayed pre-CVR delta arrives). | Revoked-scope data or cascade children leak back into local replica and search index. | **HOLDS** |
-| `NoEpochRegression` | Once a client adopts epoch 2 (without `selfHealReset`), a delayed epoch-1 delta page can never regress `meta.syncEpoch` back to epoch 1. | Client corrupts its epoch cursor and triggers spurious resets or stale replays. | **HOLDS** |
-| `WatermarkNeverExceedsServer` | While synced on the server's active epoch, durable `meta.lastSeq` never exceeds the server's `currentSeq`. | Client permanently skips future server mutations whose `sync_seq <= lastSeq`. | **HOLDS** |
-| `NoBootstrapGapDocLeak` | Once the durable watermark passes a delete / tag revocation committed between bootstrap stages, its local phantom is gone. | Full stage adopts a newer `bootstrapStartSeq`, skipping the gap tombstone and leaving a zombie entity in replica/FTS. | **HOLDS** |
-| `NoCvrRootOmissionLeak` | Every Class A root in `AllExpectedCvrRoots` (`{"space", "project", "document", "task"}`) is reconciled via `CvrRootTypes` (`CVR_ROOT_ENTITY_TYPES`); omitting any root leaks that entity class and its cascade subtree. | Scoped tokens retain revoked projects, tasks, reminders, or comments inside kept spaces. | **HOLDS** |
-| `NoManifestMismatchBypass` | Any server response (`bootstrap_hot`/`bootstrap_full`/`push`/`pull_delta`/`pull_cvr`/`checksum`) whose `entityTypeManifestHash` diverges from the client registry (or surfaces `UnknownSyncEntityTypeError`) fails closed into `SelfHealResetToBoot` without persisting accepted response state (`cSeenManifest` is assigned on every phase's non-reset accept path). | Stale clients silently ignore manifest/entity incompatibilities or settle partial mutations and advance watermarks, permanently losing data. | **HOLDS** |
+```sh
+java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC \
+  -workers auto \
+  -config .agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg \
+  .agents/skills/verify-sync-protocol/spec/SyncProtocol.tla
+```
 
-## Code-to-Model Mapping
+## Properties Verified (15 Invariants + Deadlock Freedom + 3 Liveness)
 
-| TLA+ Action | Real Code Site |
-| :--- | :--- |
-| `BootstrapHotStep` | `engine-bootstrap.ts` (`runHotBootstrapStage` L45; `manifest_mismatch` L81; `unknown_entity` L102) + `pull/bootstrap.ts` |
-| `BootstrapFullStep` | `engine-bootstrap.ts` (`runFullBootstrapStage` L125; `manifest_mismatch` L162; `unknown_entity` L184) + `pull/bootstrap.ts` |
-| `ServerRevokeDocInBootstrapGap` | `pull/delta.ts` content-free `del` tombstones for trash / tag / scope revocation without `scopeHash` change |
-| `ServerBumpManifest` / `ServerAlignManifest` | Server schema upgrade changing `ENTITY_TYPE_MANIFEST_HASH` (`entity-registry.ts`) |
-| `StartSyncCycle` | `engine-cycle.ts` (`executeSingleSyncCycle` L17) |
-| `PushPhaseSkipEmpty` | `engine-push-phase.ts` (`runPushPhase` L295, empty outbox exit) |
-| `PushPhaseCommit` | `engine-push-phase.ts` (`runPushPhase` L295, manifest/protocol guard `L350-367`, `epochRotatedDuringPush` `L371-383`) + `rebase-replica.ts` (`applySettledEntityToReplica` L207) + `sync-push-service.ts` (`push`) |
-| `PullDeltaLive` | `engine-pull-phase.ts` (`runPullPhase` L139, `checkPullResponseCompatibility` L30-41) + `engine-pull-apply.ts` (`hydratePullEntries` L87, `UnknownSyncEntityTypeError` L100) + `pull/delta.ts` |
-| `PullDeltaReceiveStale` | `engine-pull-phase.ts` (`scopeHash` L197, foreign `syncEpoch` L214, `appliedSeqFloor` L222) + `replica-consistency.ts` (`isReplicaEntrySupersededByPullWatermark` L76) |
-| `PullCvrPage1` / `PullCvrAbortMidway` / `PullCvrPage2` | `engine-pull-phase.ts` (`runCvrReconcile` L54, `CVR_ROOT_ENTITY_TYPES` L59, cross-page epoch/scope guard `L92-99`, final-page-only commit `L111-125`) + `replica-consistency.ts` (`collectCascadeDeleteKeys` L218) + `pull/cvr.ts` |
-| `ChecksumProbeStaleSkip` | `engine-checksum-phase.ts` (`runChecksumRepairPhase` L182-205: `/sync/checksums` returns `stale: true` or 0 drifted buckets without manifest/scope fields and returns to `idle` untouched) |
-| `ChecksumProbeEpochReset` | `engine-checksum-phase.ts` (`runChecksumRepairPhase` L207-212: non-stale `/sync/checksums` with changed `syncEpoch` triggers `resetAndRebootstrapFromChecksum`) |
-| `ChecksumRepairDriftedBucket` | `engine-checksum-phase.ts` (`repairDriftedEntityTypeBuckets` L69-140 & L219-231: bucket-filtered `pull` checks `rebootstrapRequired`/epoch/scope/manifest `L98-107`, `UnknownSyncEntityTypeError` `L120-122`, resets and aborts outer loop on drift) |
-| `SelfHealResetToBoot` | `memory-replica-store.ts` (`selfHealReset` L235) + `engine-bootstrap.ts` (`resetReplicaForBootstrapRetry` L31) + `engine-pull-phase.ts` (`resetAndRebootstrapFromPull` L43) + `engine-push-phase.ts` (`resetAndRebootstrapFromPush` L159) + `engine-checksum-phase.ts` (`resetAndRebootstrapFromChecksum` L58) |
+### Safety Invariants
+
+| Invariant | Promise | Status |
+| :--- | :--- | :--- |
+| `NoBootstrapEpochSkewLeak` | Finishing two-stage bootstrap on a new server epoch never leaves behind a hot-stage epoch-1 phantom. | **HOLDS** |
+| `NoBootstrapScopeSkewLeak` | Finishing two-stage bootstrap under a narrowed scope (`space_narrow`, `tag_narrow`, `trust_narrow`) never leaves revoked scoped entities. | **HOLDS** |
+| `NoPushMasksEpochRotation` | Pushing offline edits after a server epoch rotation never masks `epoch_mismatch` from pull. | **HOLDS** |
+| `NoRevokedScopedEntityAfterSteadyPull` | Steady-state pull under a narrowed scope never leaves or resurrects revoked `ScopedEntities`. | **HOLDS** |
+| `NoEpochRegression` | Once epoch 2 is adopted (without `selfHealReset`), a delayed epoch-1 delta never regresses `cEpoch`. | **HOLDS** |
+| `WatermarkNeverExceedsServer` | While synced on the active epoch, `cLastSeq <= srvSeq`. | **HOLDS** |
+| `NoBootstrapGapDocLeak` | Passing a gap revocation watermark purges the revoked gap document phantom. | **HOLDS** |
+| `NoCvrRootOmissionLeak` | Every built-in CVR root (`space`, `project`, `document`, `task`) is reconciled and purged on narrowing. | **HOLDS** |
+| `NoManifestMismatchBypass` | Any response with mismatched `entityTypeManifestHash` fails closed without persisting `cSeenManifest`. | **HOLDS** |
+| `NoCustomRootOmissionLeak` | Concrete `custom:*` roots (`custom:item`) and cascade children are reconciled on narrowing. | **HOLDS** |
+| `NoDynamicTypeResetLoop` | Advancing `workspaceSchemaVersion` from dynamic `custom:*` DDL never triggers a reset loop (`cSchemaVersion <= srvSchemaVersion`). | **HOLDS** |
+| `NoTagTrustRevocationLeak` | Narrowing `tagAllowlist` or `allowedTrustTiers` clears revoked entities and low-trust child comments. | **HOLDS** |
+| `NoProtocolMismatchWriteOrWipe` | Once D5 engages on wire `protocolVersion` mismatch (`3`/`5`) or `workspaceSchemaVersion` regression in any of the 4 phases, the client never pushes, advances `cLastSeq`, clears `cOutbox`, or wipes local replica data. | **HOLDS** |
+| `NoTiny413DeadLetter` | A `<16 KiB` single-mutation HTTP 413 remains queued for retry and is never dead-lettered. | **HOLDS** |
+| `PullRestartsBounded` | CVR completion and stale-page pull restarts never exceed `MAX_PULL_CYCLE_RESTARTS = 3`. | **HOLDS** |
+
+### Liveness & Deadlock Freedom
+
+| Property | Promise | Status |
+| :--- | :--- | :--- |
+| `NoDeadlock` | Every non-blocked and blocked reachable state preserves progress (deadlock checking enabled; `BlockedIdle` models permanent fail-closed halt). | **HOLDS** |
+| `ValidMutationEventuallySettles` | Assuming eventual network recovery, aligned manifest, and `NoPermanentProtocolBlock`, valid/transient/`GROUP_ABORTED` partition A mutations eventually reach `"settled"`. | **HOLDS** |
+| `OversizedMutationReachesTerminal` | Under the same fairness assumptions, oversized partition A mutations eventually reach `"dead_letter"`. | **HOLDS** |
+| `UnrelatedPartitionNotStarved` | Under the same fairness assumptions, independent partition B mutations eventually reach `"settled"`. | **HOLDS** |
+
+## Latest Verified Run
+
+- **Spec commit baseline**: Sync V4 cutover (`MaxFaults = 2`, pairwise concurrent server/network/stale fault injections with un-gated recoveries and client queues)
+- **TLC version**: `TLC2 Version 2.19` (`-workers 1 -fp 0 -lncheck final` via `/statechart`)
+- **Result**: `268,123` states generated, `98,784` distinct states found, `0` states left on queue, depth `34`, `12s`
+- **Verdict**: `0` invariant violations, `0` temporal property violations, `0` deadlocks
 
 ## Telling a Real Bug From a Modeling Error
 
-Whenever `/statechart` reports a broken invariant:
+Whenever `/statechart` or TLC reports a broken invariant:
 
-1. Read the shortest numbered path in `/statechart`'s `report.md` step by step.
-2. Replay those exact steps against the real TypeScript code (`SyncEngine` / `runTwoStageBootstrap` / `runPullPhase` with `MemoryReplicaStore`, `MemoryOutboxStore`, and a transport reproducing the exact server responses) in `packages/sync-engine/src/core/engine-protocol-invariants.test.ts` or `engine-v2.pbt.test.ts`.
+1. Read the shortest counterexample trace step by step.
+2. Replay those exact steps against the real TypeScript code (`SyncEngine` with `MemoryReplicaStore`, `MemoryOutboxStore`, and a transport reproducing the exact server responses) in `packages/sync-engine/src/core/engine-protocol-invariants.test.ts` or `engine-v2.pbt.test.ts`.
 3. **If the replay reproduces the invariant break**: fix the product code and add a permanent regression test.
 4. **If the replay does NOT reproduce the break**: align `SyncProtocol.tla` with the real code and rerun `/statechart`.
 
 ## Scope, Bounds, and Exclusions
 
-- **Verified bounds**: 1 client, 1 workspace, 2 server epochs (`{1, 2}`), 2 scopes (`"wide"`, `"narrow"`), 2 registry manifest versions (`{1, 2}`), 4 Class A CVR root classes split across 2 CVR pages (`Page1CvrRoots = {"space", "project"}`, `Page2CvrRoots = {"document", "task"}`) with mid-CVR disconnect + cross-page epoch/scope/manifest guards + 4 cascade child representatives (`ScopedEntities = {"e_spc2", "e_prj2", "e_doc2", "e_tsk2", "e_nod2", "e_ms2", "e_rem2", "e_cmt2"}`), two-step post-pull checksum probe & drifted-bucket repair (`ChecksumProbeStaleSkip` / `ChecksumProbeEpochReset` / `ChecksumRepairDriftedBucket`), `srvSeq \in 1..2`, 1 pending offline edit slot, 1 delayed pre-CVR delta response, and 1 in-gap revocation (`3,342` distinct states verified with 0 invariant violations and 0 deadlocks).
+- **Verified bounds**: 1 client, 1 workspace, 2 server epochs (`{1, 2}`), 4 scopes (`"wide"`, `"space_narrow"`, `"tag_narrow"`, `"trust_narrow"`), 2 manifest versions (`{1, 2}`), `srvProtocolVersion \in {3, 4, 5}` (client expects `4`), `srvSchemaVersion \in 0..3` with once-only regression fault, `srvSeq \in 1..2`, `MaxFaults = 2` (bounding concurrent server/network/stale fault injections while keeping recoveries and client queues un-gated), 4 built-in CVR roots + `custom:item` across 2 CVR pages with mid-CVR disconnect and `MAX_PULL_CYCLE_RESTARTS = 3`, `<16 KiB` tiny HTTP 413 retry retention, and atomic `GROUP_ABORTED` rollback re-queue.
 - **Explicitly excluded**: Multi-client concurrent conflict auto-merge (`rebase-merge.ts`), multi-page pagination within a single delta stage, attachment blob uploads/GC, multi-tab leader election, and mid-transaction storage crashes.

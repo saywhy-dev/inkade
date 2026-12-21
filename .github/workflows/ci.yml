@@ -120,6 +120,33 @@ jobs:
             playwright-report/
           retention-days: 7
 
+  tlc-sync-protocol:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download and verify tla2tools.jar (MIT)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o tla2tools.jar \
+            "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c -
+
+      - name: Model-check SyncProtocol.tla with TLC (deadlock checking enabled)
+        run: |
+          set -euo pipefail
+          java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC \
+            -workers auto \
+            -config .agents/skills/verify-sync-protocol/spec/SyncProtocol.cfg \
+            .agents/skills/verify-sync-protocol/spec/SyncProtocol.tla
+
   docker-build:
     runs-on: ubuntu-latest
     steps:

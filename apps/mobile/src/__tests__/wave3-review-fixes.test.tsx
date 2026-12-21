@@ -335,6 +335,10 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
           localContentMarkdown: "Local text",
           serverContentMarkdown: "Remote text",
         },
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
       };
 
       const conflictEngineRef: {

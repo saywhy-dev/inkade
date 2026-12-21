@@ -985,6 +985,7 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
             scopeRootType,
             scopeRootId,
             data,
+            spaceId: null,
           });
         };
 
@@ -1035,6 +1036,7 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
             scopeRootType: "document",
             scopeRootId: "doc_1",
             data: {},
+            spaceId: null,
           });
         }
 
@@ -1056,6 +1058,9 @@ function createFakeSyncClient(store: SimulatedStore): MigrationClientLike {
           hasMore,
           nextCursor: hasMore ? String(nextOffset) : null,
           appliedSeq: seq,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         });
       },
 

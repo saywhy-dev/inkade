@@ -536,11 +536,12 @@ async function runRejectCheck(
       Promise.resolve({
         protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: bootstrapMeta.workspaceSchemaVersion ?? 1,
         syncEpoch: bootstrapMeta.syncEpoch === null ? "ep_r3" : bootstrapMeta.syncEpoch,
         serverCurrentSeq: bootstrapMeta.lastSeq + 10,
         results: req.mutations.map((m) =>
           rejectAll || m.mutationId === rejectedId
-            ? { mutationId: m.mutationId, status: "rejected" as const, errorCode: "FORBIDDEN", errorMessage: "denied", retryable: false }
+            ? { mutationId: m.mutationId, status: "rejected" as const, errorCode: "FORBIDDEN", errorMessage: "denied" }
             : { mutationId: m.mutationId, status: "applied" as const, newVersion: 2, syncSeq: bootstrapMeta.lastSeq + 10 },
         ),
       }),
@@ -597,6 +598,7 @@ async function runConflictCheck(
       Promise.resolve({
         protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: bootstrapMeta.workspaceSchemaVersion ?? 1,
         syncEpoch: bootstrapMeta.syncEpoch === null ? "ep_r3" : bootstrapMeta.syncEpoch,
         serverCurrentSeq: seq,
         results: req.mutations.map((m) => {
@@ -806,6 +808,7 @@ async function runDiscardRestartAndLateAckChecks(
       Promise.resolve({
         protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: bootstrapMeta.workspaceSchemaVersion ?? 1,
         syncEpoch: bootstrapMeta.syncEpoch === null ? "ep_r3" : bootstrapMeta.syncEpoch,
         serverCurrentSeq: lateSeq,
         results: req.mutations.map((m) => {

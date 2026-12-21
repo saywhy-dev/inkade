@@ -168,6 +168,9 @@ function createMockTransport(overrides: Partial<SyncTransport> = {}): SyncTransp
         nextCursor: null,
         appliedSeq: 1,
         workspaceSchemaVersion: 1,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
       }),
     push: (): Promise<SyncPushResponse> =>
       Promise.resolve({
@@ -176,6 +179,7 @@ function createMockTransport(overrides: Partial<SyncTransport> = {}): SyncTransp
         syncEpoch: "epoch_1",
         serverCurrentSeq: 1,
         results: [],
+        workspaceSchemaVersion: 1,
       }),
     checksums: () =>
       Promise.resolve({
@@ -584,6 +588,9 @@ describe("Task 3.1: Replica-First online primary reads & dynamic Infinity staleT
             nextCursor: null,
             appliedSeq: 5,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           };
         },
       }),
@@ -996,6 +1003,9 @@ describe("Task 3.1: Replica-First online primary reads & dynamic Infinity staleT
             nextCursor: null,
             appliedSeq: 2,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           };
         },
       }),

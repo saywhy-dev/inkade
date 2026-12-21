@@ -322,6 +322,9 @@ describe("Wave 2A 1000-round Property-Based Test", () => {
         ): SyncPushMutationResult => {
           const cached = serverIdempotent.get(m.mutationId);
           if (cached) {
+            if (cached.status === "conflict" || cached.status === "rejected") {
+              return cached;
+            }
             return { ...cached, idempotentReplay: true };
           }
 

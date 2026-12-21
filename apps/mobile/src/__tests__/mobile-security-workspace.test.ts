@@ -454,11 +454,14 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
           serverInstanceId: "srv_ent_1",
           syncEpoch: `ep_${resolveMobileSyncNamespace()}`,
           serverCurrentSeq: 2,
+          bootstrapStartSeq: null,
           scopeHash: `sc_${resolveMobileSyncNamespace()}`,
           entries: [],
           hasMore: false,
           nextCursor: null,
           appliedSeq: 2,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         };
         return Promise.resolve(
           new Response(JSON.stringify(pullRes), {
@@ -598,9 +601,14 @@ function makePendingMutation(mutationId: string, status: "pending" | "conflict")
     nextRetryAt: 0,
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
-    ...(status === "conflict"
-      ? {
-          conflictDetail: {
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail:
+      status === "conflict"
+        ? {
             entityId: UNSYNCED_DOC_ID,
             serverVersion: 2,
             serverContentMarkdown: "server body",
@@ -608,9 +616,8 @@ function makePendingMutation(mutationId: string, status: "pending" | "conflict")
             baseVersion: 1,
             reason: "content_changed",
             detectedAt: "2026-12-01T00:00:00.000Z",
-          },
-        }
-      : {}),
+          }
+        : null,
   };
 }
 
@@ -637,6 +644,8 @@ async function seedUnsyncedOutboxWork(stores: MobileSharedSyncStores): Promise<v
     errorMessage: "rejected",
     failedAt: "2026-12-01T00:00:00.000Z",
     retryable: false,
+    groupId: null,
+    derivedFromMutationId: null,
   });
   await stores.outboxStore.putPendingBlob({
     attachmentId: asAttachmentId("att_mobile_guard_1"),
@@ -1388,11 +1397,14 @@ describe("Wave 2 · Session Recovery, Purge Completeness & Sync Isolation", () =
                   serverInstanceId: "srv_ent_1",
                   syncEpoch: "ep_reauth",
                   serverCurrentSeq: 1,
+                  bootstrapStartSeq: null,
                   scopeHash: "sc_reauth",
                   entries: [],
                   hasMore: false,
                   nextCursor: null,
                   appliedSeq: 1,
+                  rebootstrapRequired: false,
+                  rebootstrapReason: null,
                 };
                 return Promise.resolve(
                   new Response(JSON.stringify(payload), {

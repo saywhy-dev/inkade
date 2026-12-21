@@ -60,10 +60,10 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
     expect(SYNC_ENTITY_TYPES.values).toHaveLength(26);
     expect(CORE_ENTITY_TYPES.values).toHaveLength(27);
 
-    expect(SYNC_MIN_PROTOCOL_VERSION).toBe(3);
-    expect(SYNC_MAX_PROTOCOL_VERSION).toBe(3);
-    expect(SYNC_SCHEMA_VERSION).toBe(3);
-    expect(PROTOCOL_LITE_SYNC_PROTOCOL_VERSION).toBe(3);
+    expect(SYNC_MIN_PROTOCOL_VERSION).toBe(4);
+    expect(SYNC_MAX_PROTOCOL_VERSION).toBe(4);
+    expect(SYNC_SCHEMA_VERSION).toBe(4);
+    expect(PROTOCOL_LITE_SYNC_PROTOCOL_VERSION).toBe(4);
     expect(LOCAL_SYNC_STORAGE_VERSION).toBe(3);
     expect(LEGACY_LOCAL_SYNC_STORAGE_VERSION).toBe(3);
 
@@ -341,9 +341,9 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
     expect(() =>
       validateEntityRegistry({
         ...badVersion,
-        protocolLite: { ...badVersion.protocolLite, syncProtocolVersion: 2 },
+        protocolLite: { ...badVersion.protocolLite, syncProtocolVersion: 3 },
       }),
-    ).toThrow(/protocol-lite version 3/);
+    ).toThrow(/protocol-lite version 4/);
 
     const badClassA = baseInput();
     expect(() =>

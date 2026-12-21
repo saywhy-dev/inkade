@@ -179,7 +179,11 @@ function createStatefulSyncSimulator(options?: {
         const cacheKey = `${req.clientId}:${env.mutationId}`;
         const cached = appliedMutations.get(cacheKey);
         if (cached) {
-          results.push({ ...cached, idempotentReplay: true });
+          if (cached.status === "conflict" || cached.status === "rejected") {
+            results.push(cached);
+          } else {
+            results.push({ ...cached, idempotentReplay: true });
+          }
           continue;
         }
 

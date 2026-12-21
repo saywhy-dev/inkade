@@ -188,6 +188,7 @@ async function verifyClientD5Path(
       clientId: `cli_${ns}`,
       clientSeq: 1,
       partitionKey: `task:${taskId}`,
+      groupId: null,
       dependsOn: [],
       op: {
         op: "object.upsert",
@@ -200,6 +201,11 @@ async function verifyClientD5Path(
       nextRetryAt: 0,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
   }
 

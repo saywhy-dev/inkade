@@ -485,9 +485,7 @@ async function reconcileSingleEntityOutcome(
   }
   if (originalRes.status === SYNC_MUTATION_STATUSES.byKey.Rejected && !cascadeBlockedWithoutSettle) {
     collector.mustReconcileKeys.add(entityKey);
-    if (rawEntity === null) return;
-    if (isTrashedDoc) collector.baselineUpdates.set(entityKey, { kind: "absent" });
-    else await recordConfirmedBaselineUpdate(collector, ref, originalRes);
+    return;
   }
 }
 
@@ -648,16 +646,12 @@ async function settlePushBatchResults(
   const originalResults = new Map<string, SyncPushMutationResult>();
   const entries: SettlePushBatchEntry[] = classified.settled.map(({ mutation, result }) => {
     originalResults.set(mutation.mutationId, result);
-    // Prevent rebase.ts from cascade-deleting children on parent rejection; reconcile below handles
-    // authoritative entity rollback without cascading.
-    const sanitizedResult =
-      result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && result.entity !== undefined
-        ? { ...result, entity: undefined }
-        : result;
     return {
       mutation,
-      result: sanitizedResult,
-      deferredGroupAborted: result.status === SYNC_MUTATION_STATUSES.byKey.Rejected && result.errorCode === SYNC_PUSH_ERROR_CODES.byKey.GroupAborted,
+      result,
+      deferredGroupAborted:
+        result.status === SYNC_MUTATION_STATUSES.byKey.Rejected &&
+        result.errorCode === SYNC_PUSH_ERROR_CODES.byKey.GroupAborted,
     };
   });
   const nowIso = ctx.nowIso();
@@ -856,26 +850,6 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
     }
     noProgressRetries = 0;
 
-    const metaBeforeSettle = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
-    const schemaIssue = validateWorkspaceSchemaVersion(
-      pushRes.workspaceSchemaVersion,
-      metaBeforeSettle.workspaceSchemaVersion,
-    );
-    if (schemaIssue !== null) {
-      await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
-      await blockEngineForProtocolVersionMismatch(
-        ctx,
-        "push",
-        schemaIssue,
-        "workspace_schema_regression",
-        {
-          expectedWorkspaceSchemaVersion: metaBeforeSettle.workspaceSchemaVersion ?? null,
-          actualWorkspaceSchemaVersion: pushRes.workspaceSchemaVersion,
-        },
-      );
-      return;
-    }
-
     const protocolMismatchResult = pushRes.results.find(
       (r) => r.status === SYNC_MUTATION_STATUSES.byKey.Rejected && r.errorCode === SYNC_PUSH_ERROR_CODES.byKey.ProtocolVersionMismatch,
     );
@@ -906,6 +880,26 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
             details: { protocolVersion: pushRes.protocolVersion },
           },
         ),
+      );
+      return;
+    }
+
+    const metaBeforeSettle = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
+    const schemaIssue = validateWorkspaceSchemaVersion(
+      pushRes.workspaceSchemaVersion,
+      metaBeforeSettle.workspaceSchemaVersion,
+    );
+    if (schemaIssue !== null) {
+      await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "push",
+        schemaIssue,
+        "workspace_schema_regression",
+        {
+          expectedWorkspaceSchemaVersion: metaBeforeSettle.workspaceSchemaVersion ?? null,
+          actualWorkspaceSchemaVersion: pushRes.workspaceSchemaVersion,
+        },
       );
       return;
     }

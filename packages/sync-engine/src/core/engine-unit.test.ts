@@ -67,6 +67,7 @@ function createStubTransport(overrides?: Partial<SyncTransport>): SyncTransport 
             newVersion: 1,
             syncSeq: 1,
           })),
+          workspaceSchemaVersion: 1,
         })),
     pull:
       overrides?.pull ??
@@ -78,6 +79,9 @@ function createStubTransport(overrides?: Partial<SyncTransport>): SyncTransport 
           serverInstanceId: "srv_u",
           syncEpoch: "ep_u",
           serverCurrentSeq: req.lastSyncSeq,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
           ...(req.mode === "bootstrap_hot" || req.mode === "bootstrap_full"
             ? { bootstrapStartSeq: req.lastSyncSeq }
             : {}),
@@ -285,6 +289,9 @@ describe("SyncEngine runSyncLoop, guards, visibility, poke, and follower forward
             hasMore: false,
             nextCursor: null,
             appliedSeq: req.lastSyncSeq,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       }),
@@ -331,6 +338,8 @@ describe("SyncEngine runSyncLoop, guards, visibility, poke, and follower forward
             hasMore: false,
             nextCursor: null,
             appliedSeq: req.lastSyncSeq,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       }),
@@ -432,6 +441,9 @@ describe("SyncEngine runSyncLoop, guards, visibility, poke, and follower forward
             hasMore: false,
             nextCursor: null,
             appliedSeq: req.lastSyncSeq,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       }),
@@ -684,6 +696,12 @@ describe("engine-push-wire boundaries", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const envs = await prepareWireEnvelopes(
@@ -786,6 +804,12 @@ describe("engine-push-wire boundaries", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     const taskUpsert: OutboxMutationRecord = {
       mutationId: "m_task_up",
@@ -804,6 +828,12 @@ describe("engine-push-wire boundaries", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(docUpsert);
     await outbox.enqueue(taskUpsert);
@@ -819,7 +849,7 @@ describe("engine-push-wire boundaries", () => {
     const nonInFlightTask = await outbox.getMutation("m_task_up");
     expect(revDoc?.status).toBe("pending");
     expect(revDoc?.retryCount).toBe(0);
-    expect("lastErrorCode" in (revDoc ?? {})).toBe(false);
+    expect(revDoc?.lastErrorCode).toBeNull();
     expect(nonInFlightTask?.status).toBe("conflict");
 
     // Re-mark in_flight using fresh snapshot (stale snapshots never freeze) then revert with incrementRetry + error
@@ -876,6 +906,12 @@ describe("engine-drafts boundaries", () => {
           nextRetryAt: 0,
           createdAt: input.nowIso,
           updatedAt: input.nowIso,
+          groupId: null,
+          derivedFromMutationId: null,
+          sentContentSnapshot: null,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          conflictDetail: null,
         });
       },
       enqueueMutationGroup: () => Promise.resolve([]),
@@ -1026,6 +1062,12 @@ describe("engine-drafts boundaries", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     let releasePreflight!: () => void;
@@ -1143,6 +1185,12 @@ describe("engine-drafts boundaries", () => {
           const rec: OutboxMutationRecord = {
             mutationId: "fwd_s", clientId: i.clientId, clientSeq: 91, partitionKey: "doc:d",
             dependsOn: [], op: i.op, status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: i.nowIso, updatedAt: i.nowIso,
+            groupId: null,
+            derivedFromMutationId: null,
+            sentContentSnapshot: null,
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            conflictDetail: null,
           };
           await outbox.enqueue(rec);
           return rec;
@@ -1152,6 +1200,12 @@ describe("engine-drafts boundaries", () => {
           return Promise.resolve([{
             mutationId: "fwd_g", clientId: i.clientId, clientSeq: 92, partitionKey: "doc:d",
             dependsOn: [], op: i.ops[0]!, status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: i.nowIso, updatedAt: i.nowIso,
+            groupId: null,
+            derivedFromMutationId: null,
+            sentContentSnapshot: null,
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            conflictDetail: null,
           }]);
         },
         enqueueMutationWithProjection: (i) => {
@@ -1160,6 +1214,12 @@ describe("engine-drafts boundaries", () => {
             record: {
               mutationId: "fwd_sp", clientId: i.clientId, clientSeq: 93, partitionKey: "doc:d",
               dependsOn: [], op: i.op, status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: i.nowIso, updatedAt: i.nowIso,
+              groupId: null,
+              derivedFromMutationId: null,
+              sentContentSnapshot: null,
+              lastErrorCode: null,
+              lastErrorMessage: null,
+              conflictDetail: null,
             },
             appliedEntities: [],
             deletedEntities: [],
@@ -1171,6 +1231,12 @@ describe("engine-drafts boundaries", () => {
             records: [{
               mutationId: "fwd_gp", clientId: i.clientId, clientSeq: 94, partitionKey: "doc:d",
               dependsOn: [], op: i.ops[0]!, status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: i.nowIso, updatedAt: i.nowIso,
+              groupId: null,
+              derivedFromMutationId: null,
+              sentContentSnapshot: null,
+              lastErrorCode: null,
+              lastErrorMessage: null,
+              conflictDetail: null,
             }],
             appliedEntities: [],
             deletedEntities: [],
@@ -1287,6 +1353,7 @@ describe("engine-drafts boundaries", () => {
           Promise.resolve({
             protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 1,
             syncEpoch: "ep_cap",
             serverCurrentSeq: 2,
             results: req.mutations.map((m) => {
@@ -1307,18 +1374,36 @@ describe("engine-drafts boundaries", () => {
         mutationId: `cap_${i}`, clientId: "c1", clientSeq: i + 1, partitionKey: `tsk:cap_${i}`, dependsOn: [],
         op: { op: "object.patch", entityType: "task", entityId: asTaskId(`tsk_cap_${i}`), patch: { title: "c" } },
         status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
     }
     await capOutbox.enqueue({
       mutationId: "cap_merged", clientId: "c1", clientSeq: 600, partitionKey: "tsk:cm", dependsOn: [],
       op: { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_cm"), patch: { title: "m" } },
       status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await capOutbox.enqueue({
       // The tier-3 create must not settle before the 513 tier-4 patches evict the oldest observation.
       mutationId: "cap_redir", clientId: "c1", clientSeq: 601, partitionKey: "doc:r", dependsOn: ["cap_merged"],
       op: { op: "object.upsert", entityType: "document", entityId: asDocumentId("doc_cap_r"), payload: { spaceId: SPC_ID, kind: "article", dailyDate: "2026-12-20", title: "R", contentMarkdown: "r" } },
       status: "pending", retryCount: 0, nextRetryAt: 0, createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     capEngine.setOnline(true);
     await capEngine.syncNow();
@@ -1389,6 +1474,8 @@ describe("engine-drafts boundaries", () => {
       mutationId: "dl_identity_1", clientId: "c1", clientSeq: 99, partitionKey: "tsk:a", dependsOn: [],
       op: { op: "object.patch", entityType: "task", entityId: taskProjId, patch: { title: "dead" } },
       errorCode: "FORBIDDEN", errorMessage: "no", failedAt: "2026-12-20T00:00:00.000Z", retryable: false,
+      groupId: null,
+      derivedFromMutationId: null,
     });
     expect(await engine.getMutationSettlement({ entityType: "task", entityId: taskProjId, mutationId: "dl_identity_1" })).toMatchObject({ status: "rejected", errorCode: "FORBIDDEN" });
     expect(await engine.getMutationSettlement({ entityType: "document", entityId: taskProjId, mutationId: "dl_identity_1" })).toMatchObject({ status: "unknown" });

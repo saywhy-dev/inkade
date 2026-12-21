@@ -83,6 +83,12 @@ function makeMutation(mutationId: string, clientSeq: number): OutboxMutationReco
     nextRetryAt: 0,
     createdAt: NOW_ISO,
     updatedAt: NOW_ISO,
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   };
 }
 

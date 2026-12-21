@@ -62,6 +62,7 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
           status: "applied" as const,
           newVersion: 2,
         })),
+        workspaceSchemaVersion: 3,
       }),
     pull: () =>
       Promise.resolve({
@@ -76,6 +77,9 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
         hasMore: false,
         nextCursor: null,
         appliedSeq: 2,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
       }),
     checksums: () =>
       Promise.resolve({ syncEpoch: "ep_settle", serverCurrentSeq: 2, stale: false, buckets: [] }),
@@ -112,6 +116,12 @@ function makeRecord(
     nextRetryAt: overrides?.nextRetryAt ?? 0,
     createdAt: "2026-12-20T00:00:00.000Z",
     updatedAt: "2026-12-20T00:00:00.000Z",
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
     ...(overrides?.groupId !== undefined ? { groupId: overrides.groupId } : {}),
   };
 }
@@ -192,6 +202,7 @@ describe("A2a sync settlement & budget invariants", () => {
           mutationId, status: "applied" as const, newVersion: 42,
           entityType: "task" as const, entityId: "tsk_other", canonicalEntityId: "tsk_other",
         })),
+        workspaceSchemaVersion: 3,
       }),
     });
     const engine = new SyncEngine({ namespace, outboxStore, replicaStore, transport, initialOnline: false, now: () => 90_000 });
@@ -338,6 +349,7 @@ describe("A2a sync settlement & budget invariants", () => {
             results: req.mutations.map((m) => m.op.op === "outline.batch"
               ? { mutationId: m.mutationId, status: "rejected" as const, errorCode: "VALIDATION_ERROR", errorMessage: "bad edit" }
               : { mutationId: m.mutationId, status: "applied" as const, newVersion: 2 }),
+            workspaceSchemaVersion: 3,
           });
         },
       }),
@@ -399,6 +411,7 @@ describe("A2a sync settlement & budget invariants", () => {
               status: "applied" as const,
               newVersion: 2,
             })),
+            workspaceSchemaVersion: 3,
           });
         },
       }),
@@ -577,6 +590,7 @@ describe("A2a sync settlement & budget invariants", () => {
             syncEpoch: "ep_settle",
             serverCurrentSeq: 9,
             results: results.reverse(),
+            workspaceSchemaVersion: 3,
           });
         },
       }),
@@ -956,6 +970,7 @@ describe("A2a sync settlement & budget invariants", () => {
             if (m.mutationId === "ok_redir") return { mutationId: m.mutationId, status: "redirected" as const, entityType: "document" as const, entityId: "doc_local_day", canonicalEntityId: "doc_srv_day" };
             return { mutationId: m.mutationId, status: "applied" as const, entityType: "document" as const, entityId: "nod_day_1", canonicalEntityId: "doc_srv_day", newVersion: 9 };
           }),
+          workspaceSchemaVersion: 3,
         }),
       }),
     });
@@ -996,7 +1011,7 @@ describe("A2a sync settlement & budget invariants", () => {
       op: op as OutboxMutationRecord["op"],
     });
 
-    // Equal with reordered object keys and undefined vs null optional IDs
+    // Equal with reordered object keys and null optional IDs
     expect(
       matchesFrozenMutationRecord(
         withOp(
@@ -1006,21 +1021,21 @@ describe("A2a sync settlement & budget invariants", () => {
             entityType: "task",
             op: "object.patch",
           },
-          { groupId: undefined },
+          { groupId: null },
         ),
-        withOp(base.op, { groupId: undefined }),
+        withOp(base.op, { groupId: null }),
       ),
     ).toBe(true);
     expect(
       matchesFrozenMutationRecord(
         { ...base, derivedFromMutationId: null },
-        { ...base, derivedFromMutationId: undefined },
+        Object.assign({}, base, { derivedFromMutationId: undefined }),
       ),
     ).toBe(true);
     expect(
       matchesFrozenMutationRecord(
         { ...base, groupId: "grp_a" },
-        { ...base, groupId: undefined },
+        { ...base, groupId: null },
       ),
     ).toBe(false);
 

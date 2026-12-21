@@ -213,6 +213,12 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
           nextRetryAt: 0,
           createdAt: "2026-12-07T00:10:00.000Z",
           updatedAt: "2026-12-07T00:10:00.000Z",
+          groupId: null,
+          derivedFromMutationId: null,
+          sentContentSnapshot: null,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          conflictDetail: null,
         },
         {
           mutationId: "mut_2",
@@ -243,6 +249,11 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
             reason: "overlapping_changes",
             detectedAt: "2026-12-07T00:25:00.000Z",
           },
+          groupId: null,
+          derivedFromMutationId: null,
+          sentContentSnapshot: null,
+          lastErrorCode: null,
+          lastErrorMessage: null,
         },
       ],
       deadLetters: [
@@ -455,6 +466,12 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-07T00:00:00.000Z",
       updatedAt: "2026-12-07T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     let authFailureCode: "SESSION_EXPIRED" | "TOKEN_REVOKED" | null = "SESSION_EXPIRED";
@@ -916,6 +933,12 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const runtime = createWebSyncRuntime({

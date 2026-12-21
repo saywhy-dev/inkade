@@ -75,6 +75,11 @@ describe("ConflictResolutionDialog non-document object.patch & lifecycle conflic
           version: 3,
         },
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     };
 
     mounted = await renderWithApp(

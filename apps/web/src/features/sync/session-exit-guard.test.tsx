@@ -258,6 +258,7 @@ function createSyncReadyClient(pushBodies: string[]): InkadeClient {
       pushBodies.push(JSON.stringify(request.mutations));
       return Promise.resolve({
         protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        workspaceSchemaVersion: 1,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "epoch_guard",
         serverCurrentSeq: 1,
@@ -276,11 +277,14 @@ function createSyncReadyClient(pushBodies: string[]): InkadeClient {
         serverInstanceId: SERVER_INSTANCE_ID,
         syncEpoch: "epoch_guard",
         serverCurrentSeq: 0,
+        bootstrapStartSeq: null,
         scopeHash: "scope_guard",
         entries: [],
         hasMore: false,
         nextCursor: null,
         appliedSeq: 0,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
       }),
     checksums: () =>
       Promise.resolve({
@@ -665,6 +669,12 @@ describe("P0-01 active sign-out guard", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const toggle = await waitForCondition(

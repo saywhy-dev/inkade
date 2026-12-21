@@ -2098,6 +2098,12 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       nextRetryAt: 0,
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const queuedDocId = asDocumentId("doc_pending_queued");
@@ -3737,6 +3743,9 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
           hasMore: false,
           nextCursor: null,
           appliedSeq: 20,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         }),
       push: (req) => {
         sentBatches.push(req.mutations.length);
@@ -3750,6 +3759,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
               ? { mutationId: m.mutationId, status: "rejected" as const, errorCode: "FORBIDDEN", errorMessage: "denied" }
               : { mutationId: m.mutationId, status: "applied" as const, newVersion: 2 },
           ),
+          workspaceSchemaVersion: 1,
         });
       },
       checksums: () =>
@@ -4466,6 +4476,9 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
               hasMore: false,
               nextCursor: null,
               appliedSeq: Math.max(5, req.lastSyncSeq),
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             }),
           push: (req) => {
             for (const m of req.mutations) {
@@ -4624,6 +4637,9 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
             hasMore: false,
             nextCursor: null,
             appliedSeq: Math.max(5, req.lastSyncSeq),
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         push: (req) =>
           Promise.resolve({
@@ -4792,6 +4808,9 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
             hasMore: false,
             nextCursor: null,
             appliedSeq: Math.max(5, req.lastSyncSeq),
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         push: (req) =>
           Promise.resolve({
@@ -4985,6 +5004,9 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
             hasMore: false,
             nextCursor: null,
             appliedSeq: Math.max(5, req.lastSyncSeq),
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         push: (req) =>
           Promise.resolve({
@@ -5132,6 +5154,9 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
             hasMore: false,
             nextCursor: null,
             appliedSeq: Math.max(7, req.lastSyncSeq),
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         push: (req) =>
           Promise.resolve({

@@ -5,6 +5,8 @@ import {
   asDocumentId,
   asUserId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
+  LEGACY_WIRE_PROTOCOL_VERSION,
   SYNC_WIRE_PROTOCOL_VERSION,
   type ApiTokenId,
   type AttachmentRecord,
@@ -59,19 +61,23 @@ describe("createSdkSyncTransport", () => {
     };
     const emptyPush: SyncPushResponse = {
       protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      entityTypeManifestHash: "hash",
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+      workspaceSchemaVersion: 1,
       syncEpoch: "epoch",
       serverCurrentSeq: 0,
       results: [],
     };
     const emptyPull: SyncPullResponse = {
       protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      entityTypeManifestHash: "hash",
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       workspaceSchemaVersion: 1,
       serverInstanceId: "srv",
       syncEpoch: "epoch",
       serverCurrentSeq: 0,
+      bootstrapStartSeq: null,
       scopeHash: "scope",
+      rebootstrapRequired: false,
+      rebootstrapReason: null,
       entries: [],
       hasMore: false,
       nextCursor: null,
@@ -158,19 +164,23 @@ describe("createSdkSyncTransport", () => {
     };
     const pushResponse: SyncPushResponse = {
       protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      entityTypeManifestHash: "hash",
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+      workspaceSchemaVersion: 1,
       syncEpoch: "epoch_transport",
       serverCurrentSeq: 1,
       results: [],
     };
     const pullResponse: SyncPullResponse = {
       protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      entityTypeManifestHash: "hash",
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       workspaceSchemaVersion: 1,
       serverInstanceId: "srv_transport_1",
       syncEpoch: "epoch_transport",
       serverCurrentSeq: 1,
+      bootstrapStartSeq: null,
       scopeHash: "scope",
+      rebootstrapRequired: false,
+      rebootstrapReason: null,
       entries: [],
       hasMore: false,
       nextCursor: null,
@@ -251,9 +261,9 @@ describe("createSdkSyncTransport", () => {
     };
     const transport = createSdkSyncTransport(client);
 
-    expect(await transport.push(pushReq, { signal })).toBe(pushResponse);
-    expect(await transport.pull(pullReq, { signal })).toBe(pullResponse);
-    expect(await transport.checksums(checksumsReq, { signal })).toBe(checksumsResponse);
+    expect(await transport.push(pushReq, { signal })).toEqual(pushResponse);
+    expect(await transport.pull(pullReq, { signal })).toEqual(pullResponse);
+    expect(await transport.checksums(checksumsReq, { signal })).toEqual(checksumsResponse);
     const chunkBytes = new Uint8Array([1, 2]);
     expect(await transport.uploadBlobChunk("b".repeat(64), 0, 1, chunkBytes, { signal })).toBe(chunkResponse);
     expect(await transport.getOversizeEntity("document", "doc_big", { signal })).toBe(oversize);
@@ -292,5 +302,156 @@ describe("createSdkSyncTransport", () => {
       `chunk:${"b".repeat(64)}:0:1:2:signal`,
       "oversize:document:doc_big:signal",
     ]);
+  });
+
+  test("validates Sync V4 responses, preserves outline conflict details, and passes through mismatched protocolVersion for D5 handling", async () => {
+    const validPush = {
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+      workspaceSchemaVersion: 1,
+      syncEpoch: "ep_1",
+      serverCurrentSeq: 2,
+      results: [
+        {
+          mutationId: "mut_outline_c",
+          status: "conflict" as const,
+          entityType: "document" as const,
+          entityId: "doc_1",
+          conflict: {
+            reason: "outline_node_conflict",
+            baseVersion: 1,
+            serverVersion: 2,
+            ancestorMarkdown: null,
+            serverMarkdown: "srv",
+            localMarkdown: "loc",
+            outline: {
+              documentId: "doc_1",
+              nodeId: "nod_1",
+              kind: "field_diverged" as const,
+              fields: [
+                {
+                  field: "contentMarkdown" as const,
+                  baseValue: "a",
+                  serverValue: "srv",
+                  localValue: "loc",
+                },
+              ],
+              baseVersion: 1,
+              serverVersion: 2,
+              serverNode: { id: "nod_1", contentMarkdown: "srv" },
+              baseContentMarkdown: "a",
+              serverContentMarkdown: "srv",
+              localContentMarkdown: "loc",
+            },
+          },
+        },
+      ],
+    };
+    const invalidPush = {
+      ...validPush,
+      results: [{ mutationId: "mut_bad", status: "rejected", errorCode: "FORBIDDEN", entity: {} }],
+    };
+    const legacyV3Push = {
+      ...validPush,
+      protocolVersion: LEGACY_WIRE_PROTOCOL_VERSION,
+      results: [],
+    };
+    const futureV5Pull = {
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION + 1,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+      workspaceSchemaVersion: 1,
+      serverInstanceId: "srv_1",
+      syncEpoch: "ep_1",
+      serverCurrentSeq: 1,
+      bootstrapStartSeq: null,
+      scopeHash: "scope",
+      rebootstrapRequired: false,
+      rebootstrapReason: null,
+      entries: [],
+      hasMore: false,
+      nextCursor: null,
+      appliedSeq: 1,
+    };
+    const invalidPullMissingSpace = {
+      ...futureV5Pull,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      entries: [
+        {
+          entityType: "task",
+          entityId: "tsk_1",
+          op: "del",
+          syncSeq: 1,
+          scopeRootType: "task",
+          scopeRootId: "tsk_1",
+        },
+      ],
+    };
+    let pushReply: unknown = validPush;
+    let pullReply: unknown = futureV5Pull;
+    let checksumsReply: unknown = { syncEpoch: "ep_1", serverCurrentSeq: 1, stale: false, buckets: [] };
+    const transport = createSdkSyncTransport({
+      sync: {
+        push: () => Promise.resolve(pushReply as SyncPushResponse),
+        pull: () => Promise.resolve(pullReply as SyncPullResponse),
+        checksums: () => Promise.resolve(checksumsReply as SyncChecksumsResponse),
+        uploadBlobChunk: () => Promise.reject(new Error("unused")),
+        getOversizeEntity: () => Promise.reject(new Error("unused")),
+      },
+      attachments: {
+        upload: () => Promise.reject(new Error("unused")),
+      },
+    });
+    const reqPush: SyncPushRequest = { clientId: "cli_v", mutations: [] };
+    const reqPull: SyncPullRequest = {
+      clientId: "cli_v",
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      mode: "delta",
+      lastSyncSeq: 0,
+    };
+    const reqChecksums: SyncChecksumsRequest = {
+      clientId: "cli_v",
+      clientSyncSeq: 0,
+      syncEpoch: "ep_1",
+    };
+
+    const parsedConflict = await transport.push(reqPush);
+    expect(parsedConflict.results[0]?.status).toBe("conflict");
+    if (parsedConflict.results[0]?.status === "conflict") {
+      expect(String(parsedConflict.results[0].conflict?.outline?.nodeId)).toBe("nod_1");
+    }
+
+    const expectInvalidResponse = async (
+      fn: () => Promise<unknown>,
+      expectedSubstring?: string,
+    ): Promise<void> => {
+      let caught: unknown;
+      try {
+        await fn();
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toMatchObject({ code: "INVALID_SYNC_RESPONSE" });
+      if (expectedSubstring !== undefined) {
+        expect(caught instanceof Error ? caught.message : "").toContain(expectedSubstring);
+      }
+    };
+
+    pushReply = invalidPush;
+    await expectInvalidResponse(() => transport.push(reqPush));
+
+    pushReply = "not-an-object";
+    await expectInvalidResponse(() => transport.push(reqPush), "<root>:");
+
+    pushReply = legacyV3Push;
+    expect((await transport.push(reqPush)).protocolVersion).toBe(LEGACY_WIRE_PROTOCOL_VERSION);
+
+    expect((await transport.pull(reqPull)).protocolVersion).toBe(SYNC_WIRE_PROTOCOL_VERSION + 1);
+
+    pullReply = invalidPullMissingSpace;
+    await expectInvalidResponse(() => transport.pull(reqPull));
+
+    checksumsReply = { syncEpoch: "ep_1", serverCurrentSeq: "bad", stale: false, buckets: [] };
+    await expectInvalidResponse(() => transport.checksums(reqChecksums));
   });
 });

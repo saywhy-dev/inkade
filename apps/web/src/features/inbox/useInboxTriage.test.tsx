@@ -1914,6 +1914,9 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
               },
             ],
             deletes: [],
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         checksums: () =>
           Promise.resolve({
@@ -2117,6 +2120,9 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
               },
             ],
             deletes: [],
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         checksums: () =>
           Promise.resolve({
@@ -2206,6 +2212,11 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         nextRetryAt: 0,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:01.000Z",
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       });
       await executeBatchRestoreDocs({
         client,

@@ -135,6 +135,9 @@ function makeTransport(push: (req: SyncPushRequest) => Promise<SyncPushResponse>
         hasMore: false,
         nextCursor: null,
         appliedSeq: 20,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
       }),
     checksums: () =>
       Promise.resolve({
@@ -970,6 +973,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
               syncSeq: 30,
             };
           }),
+          workspaceSchemaVersion: 1,
         }),
       ),
       true,
@@ -1186,6 +1190,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
           mirrorCount: null,
           rolledOverToDocId: null,
           embeddedEntity: null,
+          workspaceSchemaVersion: 1,
         }),
       ),
       true,
@@ -1602,6 +1607,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
               entity: activeCase.m2Optimistic.data,
             };
           }),
+          workspaceSchemaVersion: 1,
         }),
       ),
       true,
@@ -1918,6 +1924,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
               newVersion: 2,
               syncSeq: 80,
             })),
+          workspaceSchemaVersion: 1,
         }),
       ),
       true,
@@ -2143,6 +2150,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
                     retryable: false,
                   },
             ),
+            workspaceSchemaVersion: 1,
           }),
         ),
         checksums: () => {
@@ -2334,6 +2342,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
               syncSeq: 40,
               entity: { ...docC.confirmed.data, title: "Server V2", version: 2, updatedAt: SRV_ISO },
             })),
+            workspaceSchemaVersion: 1,
           }),
         ),
       },
@@ -2369,6 +2378,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
             syncEpoch: "ep_r3_matrix",
             serverCurrentSeq: 40,
             results: [],
+            workspaceSchemaVersion: 1,
           }),
         ),
       });

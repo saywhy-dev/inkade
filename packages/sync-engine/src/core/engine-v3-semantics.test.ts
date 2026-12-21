@@ -118,19 +118,33 @@ function makeDoc(id: ReturnType<typeof asDocumentId>, title: string, md = `# ${t
 }
 
 function makePullResponse(overrides?: Partial<SyncPullResponse>): SyncPullResponse {
-  return {
+  const base = {
     protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_v3",
     syncEpoch: "ep_v3_1",
     serverCurrentSeq: 10,
+    bootstrapStartSeq: null,
     scopeHash: "scope_v3",
     entries: [],
     hasMore: false,
     nextCursor: null,
     appliedSeq: 10,
+  };
+  if (overrides?.rebootstrapRequired) {
+    return {
+      ...base,
+      ...overrides,
+      rebootstrapRequired: true,
+      rebootstrapReason: overrides.rebootstrapReason ?? "epoch_mismatch",
+    };
+  }
+  return {
+    ...base,
     ...overrides,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -270,6 +284,12 @@ describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-12T00:00:00.000Z",
       updatedAt: "2026-12-12T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await inactiveOutbox.enqueue({
       mutationId: "mut_v2_inactive_conflict",
@@ -289,6 +309,12 @@ describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-12T00:00:00.000Z",
       updatedAt: "2026-12-12T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await inactiveOutbox.putPendingBlob({
       attachmentId: blobId,
@@ -1606,6 +1632,12 @@ describe("Task 2.2 + Edge #5: Lossless Prose/Staged Bodies, Outline Bindings, Re
       nextRetryAt: 0,
       createdAt: "2026-12-12T00:00:00.000Z",
       updatedAt: "2026-12-12T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     }));
 
     expect(deriveMutationDependencies(opSpace, records)).toEqual(["m_dep_2"]);

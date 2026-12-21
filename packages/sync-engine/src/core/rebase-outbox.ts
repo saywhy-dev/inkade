@@ -394,7 +394,7 @@ async function tryRebaseStaleLwwPatchInTx(
     clientId: mutation.clientId,
     clientSeq: mutation.clientSeq,
     partitionKey: mutation.partitionKey,
-    ...(mutation.groupId !== undefined ? { groupId: mutation.groupId } : {}),
+    groupId: mutation.groupId ?? null,
     dependsOn: mutation.dependsOn,
     op: rebasedOp,
     status: "pending",
@@ -402,6 +402,11 @@ async function tryRebaseStaleLwwPatchInTx(
     nextRetryAt: 0,
     createdAt: mutation.createdAt,
     updatedAt: nowIso,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   });
   return true;
 }

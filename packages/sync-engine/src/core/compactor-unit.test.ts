@@ -75,7 +75,7 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     if (!split[0]) throw new Error("Missing first page");
     expect(split[1]?.dependsOn).toEqual([split[0].mutationId]);
     for (const item of split) {
-      expect(item.groupId).toBeUndefined();
+      expect(item.groupId).toBeNull();
       expect(syncMutationEnvelopeSchema.safeParse(toSyncMutationEnvelope(item)).success).toBe(true);
       expect(evaluatePushUnitFeasibility([item]).ok).toBe(true);
     }
@@ -701,7 +701,7 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
       nowMs: 13,
       op: { op: "object.patch", entityType: "project", entityId: projBarrierId, expectedVersion: 2, patch: { name: "Unchained" } },
     });
-    expect(projAfterBarrier.derivedFromMutationId).toBeUndefined();
+    expect(projAfterBarrier.derivedFromMutationId).toBeNull();
     expect(projAfterBarrier.mutationId).not.toBe(projInFlight.mutationId);
 
     // Also verify lifecycle barrier after pending custom patch blocks pending coalesce while keeping in_flight empty

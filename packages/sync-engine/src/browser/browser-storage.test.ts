@@ -2095,6 +2095,12 @@ describe("Browser module boundary and resilience coverage", () => {
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await srcOutbox.putPendingBlob({
       attachmentId: asAttachmentId("att_mig_1"),
@@ -3002,6 +3008,12 @@ describe("Browser module boundary and resilience coverage", () => {
       nextRetryAt: 0,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await sOut.enqueue(dupMut);
     await sOut.enqueue({ ...dupMut, mutationId: "mut_mig_extra", clientSeq: 2 });
@@ -3619,6 +3631,12 @@ describe("Browser module boundary and resilience coverage", () => {
       nextRetryAt: 0,
       createdAt: "2026-04-01T00:00:00.000Z",
       updatedAt: "2026-04-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     const dbDiag = await collectSqliteDiagnostics(exec, {
       namespace: "ns_p02_db",

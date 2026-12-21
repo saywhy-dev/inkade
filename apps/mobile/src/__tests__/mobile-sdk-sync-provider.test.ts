@@ -172,6 +172,9 @@ function buildPullResponse(seq: number): SyncPullResponse {
     hasMore: false,
     nextCursor: null,
     appliedSeq: seq,
+    bootstrapStartSeq: null,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -278,6 +281,12 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       nextRetryAt: 0,
       createdAt: "2026-12-08T00:00:00.000Z",
       updatedAt: "2026-12-08T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     let storesRequests = 0;
@@ -317,6 +326,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
               syncSeq: 2,
             },
           ],
+          workspaceSchemaVersion: 1,
         };
         return Promise.resolve(
           new Response(JSON.stringify(body), {
@@ -839,7 +849,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
     const blockedError = await session!.engine.syncNow().catch((error: unknown) => error);
     expect(blockedError).toBeInstanceOf(Error);
     expect(blockedError instanceof Error ? blockedError.message : "").toContain(
-      "Cannot execute syncNow while Sync V3 protocol mismatch guard is blocking recovery",
+      "Cannot execute syncNow while Sync V4 protocol mismatch guard is blocking recovery",
     );
     expect(await controller.flushOfflineQueueNow(true)).toBeUndefined();
     expect(await controller.flushOfflineQueueNow(false)).toBeUndefined();
@@ -1127,6 +1137,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
             syncEpoch: "ep_fg",
             serverCurrentSeq: pullSeq,
             results: [],
+            workspaceSchemaVersion: 1,
           }),
         pull: async (): Promise<SyncPullResponse> => {
           if (gatePullPromise) {
@@ -1145,6 +1156,9 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
             nextCursor: null,
             appliedSeq: pullSeq,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           };
         },
         checksums: () =>
@@ -1430,6 +1444,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
             syncEpoch: "ep_yield",
             serverCurrentSeq: pullSeq,
             results: [],
+            workspaceSchemaVersion: 1,
           }),
         pull: (): Promise<SyncPullResponse> => {
           if (!pullsEnabled) {
@@ -1445,6 +1460,9 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
               nextCursor: null,
               appliedSeq: pullSeq,
               workspaceSchemaVersion: 1,
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           }
           pullStep += 1;
@@ -1473,6 +1491,9 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
               nextCursor: null,
               appliedSeq: 2,
               workspaceSchemaVersion: 1,
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           }
           if (pullStep === 2) {
@@ -1500,6 +1521,9 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
               nextCursor: null,
               appliedSeq: 3,
               workspaceSchemaVersion: 1,
+              bootstrapStartSeq: null,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
             });
           }
           return Promise.resolve({
@@ -1514,6 +1538,9 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
             nextCursor: null,
             appliedSeq: pullSeq,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
         checksums: () =>

@@ -621,12 +621,16 @@ describe("SyncProtocolV3 Zod schemas", () => {
       syncSeq: 42,
       assignedFields: { sequenceNumber: 42, taskKey: "INK-42" },
     });
-    expect(pushResult.assignedFields).toEqual({ sequenceNumber: 42, taskKey: "INK-42" });
+    expect(pushResult.status).toBe("applied");
+    if (pushResult.status === "applied") {
+      expect(pushResult.assignedFields).toEqual({ sequenceNumber: 42, taskKey: "INK-42" });
+    }
 
     expect(
       syncPushResponseSchema.parse({
         protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: 4,
         syncEpoch: "ep_1",
         serverCurrentSeq: 42,
         results: [pushResult],
@@ -641,7 +645,10 @@ describe("SyncProtocolV3 Zod schemas", () => {
         serverInstanceId: "srv_1",
         syncEpoch: "ep_1",
         serverCurrentSeq: 42,
+        bootstrapStartSeq: null,
         scopeHash: "abc123",
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
         entries: [
           {
             entityType: "task",
@@ -659,6 +666,143 @@ describe("SyncProtocolV3 Zod schemas", () => {
         appliedSeq: 42,
       }).workspaceSchemaVersion,
     ).toBe(4);
+
+    // Sync V4 discriminated union negative contract checks
+    expect(
+      syncPushMutationResultSchema.safeParse({
+        mutationId: "mut_rej_entity",
+        status: "rejected",
+        errorCode: "FORBIDDEN",
+        entity: { id: "doc_1" },
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPushMutationResultSchema.safeParse({
+        mutationId: "mut_rej_replay",
+        status: "rejected",
+        errorCode: "FORBIDDEN",
+        idempotentReplay: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPushMutationResultSchema.safeParse({
+        mutationId: "mut_rej_nocode",
+        status: "rejected",
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPushMutationResultSchema.safeParse({
+        mutationId: "mut_conflict_replay",
+        status: "conflict",
+        idempotentReplay: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPushMutationResultSchema.safeParse({
+        mutationId: "mut_redirect_no_canon",
+        status: "redirected",
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPushMutationResultSchema.safeParse({
+        mutationId: "mut_applied_err",
+        status: "applied",
+        errorCode: "INTERNAL_ERROR",
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPushResponseSchema.safeParse({
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        syncEpoch: "ep_1",
+        serverCurrentSeq: 1,
+        results: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPullResponseSchema.safeParse({
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: 4,
+        serverInstanceId: "srv_1",
+        syncEpoch: "ep_1",
+        serverCurrentSeq: 1,
+        bootstrapStartSeq: null,
+        scopeHash: "abc123",
+        rebootstrapRequired: true,
+        rebootstrapReason: null,
+        entries: [],
+        hasMore: false,
+        nextCursor: null,
+        appliedSeq: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPullResponseSchema.safeParse({
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: 4,
+        serverInstanceId: "srv_1",
+        syncEpoch: "ep_1",
+        serverCurrentSeq: 1,
+        bootstrapStartSeq: null,
+        scopeHash: "abc123",
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
+        entries: [
+          {
+            entityType: "task",
+            entityId: "tsk_1",
+            op: "del",
+            syncSeq: 2,
+            scopeRootType: "task",
+            scopeRootId: "tsk_1",
+          },
+        ],
+        hasMore: false,
+        nextCursor: null,
+        appliedSeq: 2,
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPullResponseSchema.safeParse({
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: 4,
+        serverInstanceId: "srv_1",
+        syncEpoch: "ep_1",
+        serverCurrentSeq: 1,
+        bootstrapStartSeq: null,
+        scopeHash: "abc123",
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
+        entries: [
+          {
+            entityType: "task",
+            entityId: "tsk_1",
+            op: "del",
+            syncSeq: 2,
+            scopeRootType: "task",
+            scopeRootId: "tsk_1",
+            spaceId: null,
+          },
+        ],
+        hasMore: false,
+        nextCursor: null,
+        appliedSeq: 2,
+      }).success,
+    ).toBe(true);
+    // Reject legacy v3 wire responses against strict v4 schema
+    expect(
+      syncPushResponseSchema.safeParse({
+        protocolVersion: LEGACY_WIRE_PROTOCOL_VERSION,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: 4,
+        syncEpoch: "ep_1",
+        serverCurrentSeq: 1,
+        results: [],
+      }).success,
+    ).toBe(false);
   });
 
   test("exposes the PROTOCOL_VERSION_MISMATCH contract and only rejects malformed protocol versions at the schema layer", () => {

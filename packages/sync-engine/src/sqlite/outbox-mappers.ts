@@ -180,7 +180,7 @@ export function mapOutboxMutationRow(row: OutboxMutationRow): OutboxMutationReco
     clientId: row.client_id,
     clientSeq: Number(row.client_seq),
     partitionKey: row.partition_key,
-    ...(row.group_id !== null ? { groupId: row.group_id } : {}),
+    groupId: row.group_id ?? null,
     dependsOn,
     op,
     status: row.status,
@@ -188,15 +188,11 @@ export function mapOutboxMutationRow(row: OutboxMutationRow): OutboxMutationReco
     nextRetryAt: Number(row.next_retry_at),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    ...(row.derived_from_mutation_id !== null
-      ? { derivedFromMutationId: row.derived_from_mutation_id }
-      : {}),
-    ...(row.sent_content_snapshot !== null
-      ? { sentContentSnapshot: row.sent_content_snapshot }
-      : {}),
-    ...(row.last_error_code !== null ? { lastErrorCode: row.last_error_code } : {}),
-    ...(row.last_error_message !== null ? { lastErrorMessage: row.last_error_message } : {}),
-    ...(conflictDetail !== null ? { conflictDetail } : {}),
+    derivedFromMutationId: row.derived_from_mutation_id ?? null,
+    sentContentSnapshot: row.sent_content_snapshot ?? null,
+    lastErrorCode: row.last_error_code ?? null,
+    lastErrorMessage: row.last_error_message ?? null,
+    conflictDetail,
   };
 }
 

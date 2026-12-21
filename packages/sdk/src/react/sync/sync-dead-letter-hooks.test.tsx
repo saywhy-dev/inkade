@@ -106,6 +106,7 @@ function makeTransport(): SyncTransport {
           status: "applied" as const,
           newVersion: 2,
         })),
+        workspaceSchemaVersion: 1,
       }),
     pull: () =>
       Promise.resolve({
@@ -120,6 +121,9 @@ function makeTransport(): SyncTransport {
         hasMore: false,
         nextCursor: null,
         appliedSeq: 2,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
       }),
     checksums: () =>
       Promise.resolve({ syncEpoch: "ep_sdk_r1", serverCurrentSeq: 2, stale: false, buckets: [] }),
@@ -201,6 +205,11 @@ describe("SDK dead-letter & blocked recovery hooks", () => {
       createdAt: NOW_ISO,
       updatedAt: NOW_ISO,
       lastErrorCode: "DEPENDENCY_DEAD_LETTERED",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await engine.start();
 

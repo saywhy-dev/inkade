@@ -162,6 +162,11 @@ function buildConflictRecord(
     createdAt: CONFLICT_NOW,
     updatedAt: CONFLICT_NOW,
     conflictDetail: detail,
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
   };
 }
 
@@ -239,6 +244,11 @@ describe("settings-helpers conflict classification & Web escalation pricing", ()
           version: 3,
         },
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     };
     const fakeT = ((key: string, opts?: Record<string, unknown>) => {
       if (key === "sync.conflictMetaLine") return `${String(opts?.field)}: ${String(opts?.value)}`;

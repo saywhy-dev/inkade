@@ -121,6 +121,9 @@ function createHeldPullTransport(pullPromise: Promise<void>): SyncTransport {
         nextCursor: null,
         appliedSeq: 2,
         workspaceSchemaVersion: 1,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
       };
     },
     push: (): Promise<SyncPushResponse> =>

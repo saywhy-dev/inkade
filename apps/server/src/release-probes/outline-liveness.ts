@@ -518,6 +518,11 @@ async function verifyMidChunkAndInboxNotStarved(
         nextRetryAt: 0,
         createdAt: legacyTs,
         updatedAt: legacyTs,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       },
       {
         mutationId: "mut_r2_legacy_over_2",
@@ -539,6 +544,11 @@ async function verifyMidChunkAndInboxNotStarved(
         nextRetryAt: 0,
         createdAt: legacyTs,
         updatedAt: legacyTs,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       },
     ];
     for (const row of legacyRows) await outbox.enqueue(row);

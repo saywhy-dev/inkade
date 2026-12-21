@@ -295,6 +295,7 @@ function createTestTransport(overrides?: {
           syncEpoch: "epoch_1",
           serverCurrentSeq: 1,
           results: [],
+          workspaceSchemaVersion: 1,
         })),
     pull:
       overrides?.pull ??
@@ -311,6 +312,9 @@ function createTestTransport(overrides?: {
           nextCursor: null,
           appliedSeq: Math.max(1, req.lastSyncSeq),
           workspaceSchemaVersion: 1,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
         })),
     checksums:
       overrides?.checksums ??
@@ -569,6 +573,12 @@ function createOutboxRecord(
     nextRetryAt: 0,
     createdAt: FIXED_TEST_ISO,
     updatedAt: FIXED_TEST_ISO,
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   };
 }
 
@@ -752,6 +762,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
                   },
                 },
               ],
+              workspaceSchemaVersion: 1,
             });
           }
           if (pushMode === "merged") {
@@ -784,6 +795,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
                   },
                 },
               ],
+              workspaceSchemaVersion: 1,
             });
           }
           return Promise.resolve({
@@ -799,6 +811,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
                 errorMessage: "Permission denied for workspace target",
               },
             ],
+            workspaceSchemaVersion: 1,
           });
         },
       }),
@@ -1055,6 +1068,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
                 },
               },
             ],
+            workspaceSchemaVersion: 1,
           });
         },
       }),
@@ -2049,6 +2063,9 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
             nextCursor: null,
             appliedSeq: 5,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       }),
@@ -2181,6 +2198,9 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
             nextCursor: null,
             appliedSeq: nextSeq,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       }),
@@ -2573,6 +2593,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
                 },
               },
             ],
+            workspaceSchemaVersion: 1,
           });
         },
       }),
@@ -2846,6 +2867,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
                 entity: makeTestDocument({ id: docIso, spaceId: asSpaceId("spc_1"), version: 2 }),
               },
             ],
+            workspaceSchemaVersion: 1,
           });
         },
         pull: (): Promise<SyncPullResponse> => {
@@ -2862,6 +2884,9 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
             nextCursor: null,
             appliedSeq: currentSeq,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           });
         },
       }),
@@ -3058,6 +3083,9 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
             nextCursor: null,
             appliedSeq: pullSeq,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           };
         },
       }),
@@ -3182,6 +3210,9 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
             nextCursor: null,
             appliedSeq: 0,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
       }),
     });
@@ -3305,6 +3336,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
               errorMessage: "denied",
               retryable: false,
             })),
+            workspaceSchemaVersion: 1,
           }),
         checksums: () => {
           const docB = computeSyncEntityChecksum(docA, 2);
@@ -3332,6 +3364,9 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
             nextCursor: null,
             appliedSeq: 3,
             workspaceSchemaVersion: 1,
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
       }),
     });

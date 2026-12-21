@@ -173,6 +173,9 @@ describe("successful save clears conflicted emergency draft storage", () => {
             workspaceSchemaVersion: 1,
             entries: [],
             deletes: [],
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         checksums: () =>
           Promise.resolve({
@@ -523,6 +526,9 @@ describe("successful save clears conflicted emergency draft storage", () => {
             workspaceSchemaVersion: 1,
             entries: [],
             deletes: [],
+            bootstrapStartSeq: null,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
           }),
         checksums: () =>
           Promise.resolve({

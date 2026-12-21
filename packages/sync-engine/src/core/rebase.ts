@@ -1,6 +1,4 @@
 import {
-  isKnownSyncEntityType,
-  isPlainRecord,
   markdownToPlainText,
   SYNC_MUTATION_STATUSES,
   SYNC_OP_NAMES,
@@ -16,7 +14,6 @@ import type {
   OutboxMutationRecord,
   OutboxTxContext,
 } from "../types/index.ts";
-import { inferSyncEntityTypeFromOp } from "./alias-rewriter.ts";
 import { settleConflictInTx, settleMergedInTx } from "./rebase-merge.ts";
 import {
   settleAppliedInTx,
@@ -41,31 +38,8 @@ export async function reconcileRejectedReplica(input: {
   readonly searchDeleteDocId?: DocumentId | undefined;
   readonly searchDeleteDocIds?: readonly DocumentId[] | undefined;
 }> {
-  const { replicaStore, op, result, nowIso } = input;
+  const { replicaStore, op } = input;
   const meta = await replicaStore.getMeta();
-
-  if (result.entity !== undefined && isPlainRecord(result.entity)) {
-    const entityType = result.entityType ?? inferSyncEntityTypeFromOp(op);
-    if (isKnownSyncEntityType(entityType)) {
-      const entityId =
-        result.canonicalEntityId ??
-        (typeof result.entity.id === "string"
-          ? result.entity.id
-          : (result.entityId ?? (op.op === SYNC_OP_NAMES.byKey.ProsePatch ? op.documentId : op.entityId)));
-      const existing = await replicaStore.getEntity(entityType, entityId);
-      // Clear stale optimistic entry with higher local updatedAt before writing authoritative server state.
-      if (existing) {
-        await replicaStore.deleteEntity(entityType, entityId);
-      }
-      const fallbackSeq = Math.max(1, meta?.lastSeq ?? 0, existing?.syncSeq ?? 0);
-      return applySettledEntityToReplica(
-        replicaStore,
-        op,
-        { ...result, syncSeq: result.syncSeq ?? fallbackSeq },
-        nowIso,
-      );
-    }
-  }
 
   if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
     const dailyPrune = await pruneDiscardedDailyAppendOptimistic(replicaStore, op);

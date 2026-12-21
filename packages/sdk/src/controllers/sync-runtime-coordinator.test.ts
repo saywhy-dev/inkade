@@ -62,6 +62,12 @@ function makeMutation(
     nextRetryAt: 0,
     createdAt: "2026-12-17T00:00:00.000Z",
     updatedAt: "2026-12-17T00:00:00.000Z",
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   };
 }
 

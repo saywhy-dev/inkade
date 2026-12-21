@@ -715,6 +715,12 @@ describe("V2 replica entity readers", () => {
       nextRetryAt: 0,
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     await outbox.enqueue(taskMutation);
     await settlePushResult({

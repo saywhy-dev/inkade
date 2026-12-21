@@ -413,6 +413,9 @@ function createMockTransport(overrides: Partial<SyncTransport> = {}): SyncTransp
         nextCursor: null,
         appliedSeq: 1,
         workspaceSchemaVersion: 1,
+        bootstrapStartSeq: null,
+        rebootstrapRequired: false,
+        rebootstrapReason: null,
       }),
     push: (): Promise<SyncPushResponse> =>
       Promise.resolve({
@@ -421,6 +424,7 @@ function createMockTransport(overrides: Partial<SyncTransport> = {}): SyncTransp
         syncEpoch: "ep_perf_budget",
         serverCurrentSeq: 1,
         results: [],
+        workspaceSchemaVersion: 1,
       }),
     checksums: () =>
       Promise.resolve({

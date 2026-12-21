@@ -1,26 +1,79 @@
-import type {
-  ApiTokenId,
-  AttachmentId,
-  AttachmentRecord,
-  DocumentId,
-  OpenEntityType,
-  SyncBlobChunkUploadResult,
-  SyncChecksumsRequest,
-  SyncChecksumsResponse,
-  SyncPullRequest,
-  SyncPullResponse,
-  SyncPushRequest,
-  SyncPushResponse,
-  UserId,
-  WorkspaceId,
+import {
+  AUDIT_PRINCIPAL_KINDS,
+  isPlainRecord,
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MIN_PROTOCOL_VERSION,
+  syncChecksumsResponseSchema,
+  syncPullResponseSchema,
+  syncPushResponseSchema,
+  type ApiTokenId,
+  type AttachmentId,
+  type AttachmentRecord,
+  type DocumentId,
+  type OpenEntityType,
+  type SyncBlobChunkUploadResult,
+  type SyncChecksumsRequest,
+  type SyncChecksumsResponse,
+  type SyncPullRequest,
+  type SyncPullResponse,
+  type SyncPushRequest,
+  type SyncPushResponse,
+  type UserId,
+  type WorkspaceId,
 } from "@inkade/core";
+import { SyncEngineOperationError } from "../errors.ts";
 import type {
   SyncOversizeEntityPayload,
   SyncTransport,
   SyncTransportUploadAttachmentInput,
   SyncTransportWhoAmI,
 } from "../types/index.ts";
-import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
+
+interface ResponseSchemaLike<T> {
+  safeParse(input: unknown):
+    | { readonly success: true; readonly data: T }
+    | {
+        readonly success: false;
+        readonly error: {
+          readonly issues: readonly { readonly path: readonly PropertyKey[]; readonly message: string }[];
+        };
+      };
+}
+
+function isMismatchedProtocolVersionResponse(raw: unknown): boolean {
+  if (!isPlainRecord(raw)) return false;
+  const version = raw.protocolVersion;
+  return (
+    typeof version === "number" &&
+    Number.isInteger(version) &&
+    (version < SYNC_MIN_PROTOCOL_VERSION || version > SYNC_MAX_PROTOCOL_VERSION)
+  );
+}
+
+function validateSyncResponse<T>(
+  endpoint: "push" | "pull" | "checksums",
+  raw: T,
+  schema: ResponseSchemaLike<T>,
+  passThroughProtocolMismatch: boolean,
+): T {
+  // Let engine-level D5 guards handle out-of-window server protocolVersion responses (e.g. v3/v5)
+  // instead of turning them into generic schema errors.
+  if (passThroughProtocolMismatch && isMismatchedProtocolVersionResponse(raw)) {
+    return raw;
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    const issueSummary = parsed.error.issues
+      .slice(0, 5)
+      .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`)
+      .join("; ");
+    throw new SyncEngineOperationError(
+      "INVALID_SYNC_RESPONSE",
+      `Invalid Sync V${SYNC_MAX_PROTOCOL_VERSION} ${endpoint} response: ${issueSummary}`,
+    );
+  }
+  return parsed.data;
+}
 
 export interface SdkSyncClientLike {
   readonly auth?:
@@ -97,14 +150,17 @@ export function createSdkSyncTransport(client: SdkSyncClientLike): SyncTransport
           },
         }
       : {}),
-    push(req, options) {
-      return client.sync.push(req, options);
+    async push(req, options) {
+      const raw = await client.sync.push(req, options);
+      return validateSyncResponse("push", raw, syncPushResponseSchema, true);
     },
-    pull(req, options) {
-      return client.sync.pull(req, options);
+    async pull(req, options) {
+      const raw = await client.sync.pull(req, options);
+      return validateSyncResponse("pull", raw, syncPullResponseSchema, true);
     },
-    checksums(req, options) {
-      return client.sync.checksums(req, options);
+    async checksums(req, options) {
+      const raw = await client.sync.checksums(req, options);
+      return validateSyncResponse("checksums", raw, syncChecksumsResponseSchema, false);
     },
     uploadBlobChunk(sha256, index, totalChunks, bytes, options) {
       return client.sync.uploadBlobChunk(sha256, index, totalChunks, bytes, options);

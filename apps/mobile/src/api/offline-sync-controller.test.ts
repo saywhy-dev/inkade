@@ -97,11 +97,14 @@ function buildPullResponse(seq = 1): SyncPullResponse {
     serverInstanceId: "srv_1",
     syncEpoch: "ep_1",
     serverCurrentSeq: seq,
+    bootstrapStartSeq: null,
     scopeHash: "sc_1",
     entries: [],
     hasMore: false,
     nextCursor: null,
     appliedSeq: seq,
+    rebootstrapRequired: false,
+    rebootstrapReason: null,
   };
 }
 
@@ -140,6 +143,12 @@ describe("@inkade/mobile offline-sync-controller", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     let pushCalls = 0;
@@ -167,6 +176,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
         await pushGate;
         const body: SyncPushResponse = {
           protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+          workspaceSchemaVersion: 1,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_1",
           serverCurrentSeq: 2,
@@ -274,6 +284,12 @@ describe("@inkade/mobile offline-sync-controller", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
     await stores.outboxStore.enqueue({
       mutationId: "mut_rejected",
@@ -297,6 +313,12 @@ describe("@inkade/mobile offline-sync-controller", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:01.000Z",
       updatedAt: "2026-12-01T00:00:01.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const recordedConflicts: number[] = [];
@@ -322,6 +344,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
       if (url.endsWith("/api/v1/sync/push")) {
         const body: SyncPushResponse = {
           protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+          workspaceSchemaVersion: 1,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_1",
           serverCurrentSeq: 1,
@@ -437,6 +460,12 @@ describe("@inkade/mobile offline-sync-controller", () => {
       nextRetryAt: 0,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     });
 
     const syncHistory: boolean[] = [];
@@ -459,6 +488,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
       if (url.endsWith("/api/v1/sync/push")) {
         const body: SyncPushResponse = {
           protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+          workspaceSchemaVersion: 1,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_1",
           serverCurrentSeq: 2,
@@ -541,6 +571,12 @@ describe("@inkade/mobile offline-sync-controller", () => {
         nextRetryAt: 0,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       },
       {
         mutationId: "1b",
@@ -560,6 +596,12 @@ describe("@inkade/mobile offline-sync-controller", () => {
         nextRetryAt: 0,
         createdAt: "2026-12-01T00:00:00.500Z",
         updatedAt: "2026-12-01T00:00:00.500Z",
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
       },
     ];
     const deadLetters: DeadLetterRecord[] = [
@@ -580,6 +622,8 @@ describe("@inkade/mobile offline-sync-controller", () => {
         errorMessage: "Bad payload",
         failedAt: "2026-12-01T00:00:01.000Z",
         retryable: false,
+        groupId: null,
+        derivedFromMutationId: null,
       },
     ];
     // blocked_by_dependency is excluded from actionable pendingCount
@@ -829,24 +873,25 @@ describe("@inkade/mobile offline-sync-controller", () => {
                   serverInstanceId: "srv_1",
                   syncEpoch: "ep_1",
                   serverCurrentSeq: 2,
+                  bootstrapStartSeq: 2,
                   scopeHash: "sc_1",
                   entries: [
                     {
-                      key: `document:${docBoot}`,
                       entityType: "document",
                       entityId: docBoot,
-                      spaceId,
+                      op: "put",
+                      syncSeq: 1,
                       scopeRootType: "document",
                       scopeRootId: docBoot,
-                      syncSeq: 1,
-                      version: 1,
-                      updatedAt: "2026-12-01T00:00:00.000Z",
+                      spaceId,
                       data: { id: docBoot, spaceId, title: "Page 1 Boot" },
                     },
                   ],
                   hasMore: true,
                   nextCursor: "page_2",
                   appliedSeq: 1,
+                  rebootstrapRequired: false,
+                  rebootstrapReason: null,
                 }),
                 { status: 200, headers: { "content-type": "application/json" } },
               );

@@ -131,6 +131,12 @@ async function seedDocument(
     nextRetryAt: 0,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   });
   await replicaStore.applyEntriesMonotonic([
     {

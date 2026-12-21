@@ -117,6 +117,12 @@ function makeDocUpsertMutation(mutationId: string, docId: string, title = "Note"
         contentMarkdown: "Body text",
       },
     },
+    groupId: null,
+    derivedFromMutationId: null,
+    sentContentSnapshot: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    conflictDetail: null,
   };
 }
 
@@ -1794,6 +1800,12 @@ describe("SessionLifecycleController — Workspace/Account Switch & D1 Auth Even
         entityId: "tsk_1" as TaskId,
         payload: { spaceId: "spc_1" as SpaceId, title: "Task not doc" },
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     const taskDl: DeadLetterRecord = {
       mutationId: "dl_task",
@@ -1832,6 +1844,11 @@ describe("SessionLifecycleController — Workspace/Account Switch & D1 Auth Even
         referencedAttachmentIds: [],
         contentBlobSha256: "b".repeat(64),
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
     };
     const proseConflict: OutboxMutationRecord = {
       mutationId: "mut_conf",
@@ -1861,6 +1878,11 @@ describe("SessionLifecycleController — Workspace/Account Switch & D1 Auth Even
         referencedAttachmentIds: [],
         contentBlobSha256: "b".repeat(64),
       },
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
     };
     h.bundles.set("ns_only", {
       exportedAt: "2026-01-01T00:00:00.000Z",
