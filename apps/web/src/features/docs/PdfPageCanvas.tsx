@@ -30,6 +30,31 @@ export interface PdfPageCanvasProps {
   readonly onVisiblePage?: ((pageNumber: number, isVisible: boolean) => void) | undefined;
 }
 
+function clearPdfTextLayerHost(textHost: HTMLDivElement): void {
+  if (typeof textHost.replaceChildren === "function") {
+    textHost.replaceChildren();
+  } else {
+    textHost.textContent = "";
+  }
+}
+
+function releasePdfPageSurface(
+  canvas: HTMLCanvasElement | null,
+  textHost: HTMLDivElement | null,
+): void {
+  if (canvas) {
+    canvas.width = 0;
+    canvas.height = 0;
+    canvas.style.width = "";
+    canvas.style.height = "";
+  }
+  if (textHost) {
+    clearPdfTextLayerHost(textHost);
+    textHost.style.width = "";
+    textHost.style.height = "";
+  }
+}
+
 async function renderPdfPageToCanvasAndText(args: {
   readonly pdfDoc: PDFDocumentProxy;
   readonly pageNumber: number;
@@ -58,18 +83,27 @@ async function renderPdfPageToCanvasAndText(args: {
   const renderTask = page.render({ canvas, viewport, ...(transform ? { transform } : {}) });
   onRenderTask(renderTask);
   await renderTask.promise;
-  if (isCancelled()) return;
+  if (isCancelled()) {
+    releasePdfPageSurface(canvas, textHost);
+    return;
+  }
 
-  textHost.innerHTML = "";
+  clearPdfTextLayerHost(textHost);
   textHost.style.width = `${viewport.width}px`;
   textHost.style.height = `${viewport.height}px`;
 
   const textContent = await page.getTextContent();
-  if (isCancelled()) return;
+  if (isCancelled()) {
+    releasePdfPageSurface(canvas, textHost);
+    return;
+  }
 
   const textLayerInstance = new TextLayer({ textContentSource: textContent, container: textHost, viewport });
   onTextLayer(textLayerInstance);
   await textLayerInstance.render();
+  if (isCancelled()) {
+    releasePdfPageSurface(canvas, textHost);
+  }
 }
 
 function PdfPageAnnotationsOverlay({
@@ -164,23 +198,26 @@ export function PdfPageCanvas({
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) setIsNearViewport(true);
+          setIsNearViewport(entry.isIntersecting);
           onVisiblePage?.(pageNumber, entry.intersectionRatio >= 0.35);
         }
       },
-      { rootMargin: "360px 0px", threshold: [0, 0.35, 0.7] },
+      { rootMargin: "600px 0px", threshold: [0, 0.35, 0.7] },
     );
     observer.observe(el);
     return () => observer.disconnect();
   }, [onVisiblePage, pageNumber]);
 
   useEffect(() => {
-    if (!isNearViewport) return;
+    const canvas = canvasRef.current;
+    const textHost = textLayerRef.current;
+    if (!isNearViewport) {
+      releasePdfPageSurface(canvas, textHost);
+      return;
+    }
     let cancelled = false;
     let renderTask: RenderTask | null = null;
     let textLayerInstance: TextLayer | null = null;
-    const canvas = canvasRef.current;
-    const textHost = textLayerRef.current;
     if (canvas && textHost) {
       void renderPdfPageToCanvasAndText({
         pdfDoc,
@@ -202,6 +239,7 @@ export function PdfPageCanvas({
       cancelled = true;
       renderTask?.cancel();
       textLayerInstance?.cancel();
+      releasePdfPageSurface(canvas, textHost);
     };
   }, [isNearViewport, pageNumber, pdfDoc, scale]);
 

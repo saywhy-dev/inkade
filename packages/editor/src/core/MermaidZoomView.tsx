@@ -13,13 +13,12 @@ import {
 } from "@inkade/ui";
 import { DownloadIcon, RotateCcwIcon, ZoomInIcon, ZoomOutIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   buildMermaidCacheKey,
   fitMountedMermaidSvgViewBox,
   getCachedMermaidSvg,
   renderMermaidDiagram,
-  sanitizeMermaidSvg,
   setCachedMermaidSvg,
 } from "./mermaid-theme.ts";
 import { createFrameSlicedQueue } from "./viewport-deferred.ts";
@@ -57,8 +56,7 @@ export function useMermaidDiagramSvg({
   const cacheKey = trimmed ? buildMermaidCacheKey(trimmed, theme) : null;
   const [svg, setSvg] = useState<string | null>(() => {
     if (!enabled || !cacheKey) return null;
-    const cached = getCachedMermaidSvg(cacheKey);
-    return cached ? sanitizeMermaidSvg(cached) : null;
+    return getCachedMermaidSvg(cacheKey) ?? null;
   });
   const [error, setError] = useState<string | null>(null);
   const prevRenderedChartRef = useRef<string | null>(null);
@@ -78,7 +76,7 @@ export function useMermaidDiagramSvg({
     const cached = getCachedMermaidSvg(cacheKey);
     if (cached !== undefined) {
       prevRenderedChartRef.current = trimmed;
-      setSvg(sanitizeMermaidSvg(cached));
+      setSvg(cached);
       setError(null);
       return;
     }
@@ -87,16 +85,14 @@ export function useMermaidDiagramSvg({
     const runRender = () => {
       const renderId = `${idPrefix}-${++mermaidRenderSeq}`;
       void scheduleMermaidRender(async () => {
-        const rendered = sanitizeMermaidSvg(
-          await renderMermaidDiagram(renderId, trimmed, theme),
-        );
-        if (!rendered) {
+        const rendered = await renderMermaidDiagram(renderId, trimmed, theme);
+        const safeRendered = setCachedMermaidSvg(cacheKey, rendered);
+        if (!safeRendered) {
           throw new Error(errorFallbackRef.current);
         }
-        setCachedMermaidSvg(cacheKey, rendered);
         prevRenderedChartRef.current = trimmed;
         if (!cancelled) {
-          setSvg(rendered);
+          setSvg(safeRendered);
           setError(null);
         }
       }).catch((err) => {
@@ -125,8 +121,7 @@ export function useMermaidDiagramSvg({
     };
   }, [cacheKey, debounceMs, enabled, idPrefix, theme, trimmed]);
 
-  const safeSvg = useMemo(() => (svg ? sanitizeMermaidSvg(svg) : null), [svg]);
-  return { safeSvg, error };
+  return { safeSvg: svg, error };
 }
 
 /**

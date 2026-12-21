@@ -457,4 +457,92 @@ describe("LibraryPowerTable inline tag isolation & grouped row measurement", () 
       await handle.unmount();
     }
   });
+
+  it("renders valid tbody > tr structure with zero nested <div> console errors, preserves context menu, and bounds virtualized DOM rows", async () => {
+    harness = installWebDomHarness({
+      locale: "en-US",
+      pretendToBeVisual: true,
+    });
+    Date.now = () => FIXED_NOW_MS;
+
+    const consoleErrors: string[] = [];
+    const origConsoleError = console.error;
+    console.error = (...args: unknown[]) => {
+      consoleErrors.push(args.map((a) => String(a)).join(" "));
+    };
+
+    const docs = Array.from({ length: 120 }, (_, idx) =>
+      makeLibraryDocSummary(idx + 1, {
+        title: `Virtual Doc ${idx + 1}`,
+        tags: [],
+      }),
+    );
+
+    function Host() {
+      const { t } = useInkadeTranslation();
+      const scrollViewportRef = useRef<HTMLDivElement | null>(null);
+      const scrollToDocIdRef = useRef<((docId: DocumentSummary["id"]) => void) | null>(null);
+      const state = makeWorkspaceStateBase(t, docs, {
+        tableVisibleColumns: ["select", "title"],
+      });
+      return (
+        <div ref={scrollViewportRef} style={{ height: "360px", overflow: "auto" }}>
+          <LibraryPowerTable
+            scrollToDocIdRef={scrollToDocIdRef}
+            scrollViewportRef={scrollViewportRef}
+            state={state}
+          />
+        </div>
+      );
+    }
+
+    let handle: Awaited<ReturnType<typeof renderWithApp>> | null = null;
+    try {
+      handle = await renderWithApp(<Host />, { container: harness.container });
+      const tbody = harness.container.querySelector("tbody");
+      expect(tbody).not.toBeNull();
+
+      // Every direct child of <tbody> must be a <tr> (never a wrapper <div>).
+      const directChildren = Array.from(tbody!.children);
+      expect(directChildren.length).toBeGreaterThan(0);
+      for (const child of directChildren) {
+        expect(child.tagName).toBe("TR");
+      }
+      expect(tbody!.querySelector(":scope > div")).toBeNull();
+
+      // Virtualized DOM keeps rendered rows bounded well below the 120 total docs.
+      const dataRows = Array.from(tbody!.querySelectorAll("tr[data-doc-id]"));
+      expect(dataRows.length).toBeGreaterThan(0);
+      expect(dataRows.length).toBeLessThan(docs.length);
+
+      // Right-click context menu still opens on the <tr> trigger.
+      const firstRow = dataRows[0]!;
+      await act(async () => {
+        firstRow.dispatchEvent(
+          new harness!.window.MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 40,
+            clientY: 40,
+          }),
+        );
+        await Promise.resolve();
+      });
+
+      const menuPopup = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[role="menu"]'),
+        { label: "table row context menu popup" },
+      );
+      expect(menuPopup).not.toBeNull();
+
+      // Zero React invalid DOM nesting errors for <tbody> > <div>.
+      const domNestingErrors = consoleErrors.filter((msg) =>
+        msg.includes("cannot contain a nested <div>") || msg.includes("validateDOMNesting"),
+      );
+      expect(domNestingErrors).toEqual([]);
+    } finally {
+      console.error = origConsoleError;
+      if (handle) await handle.unmount();
+    }
+  });
 });

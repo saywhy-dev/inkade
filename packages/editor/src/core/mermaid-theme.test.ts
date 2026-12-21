@@ -58,25 +58,59 @@ describe("sanitizeMermaidSvg", () => {
 });
 
 describe("mermaid SVG LRU cache", () => {
-  test("keys by theme + chart and evicts oldest entry when exceeding 200 items", () => {
-    const kLight = buildMermaidCacheKey("graph TD\nA-->B", "light");
-    const kDark = buildMermaidCacheKey("graph TD\nA-->B", "dark");
-    expect(kLight).not.toBe(kDark);
+  test("keys by theme + chart, sanitizes on write, and evicts oldest entry when exceeding 200 items", () => {
+    const env = installEditorDomEnv();
+    try {
+      const kLight = buildMermaidCacheKey("graph TD\nA-->B", "light");
+      const kDark = buildMermaidCacheKey("graph TD\nA-->B", "dark");
+      expect(kLight).not.toBe(kDark);
 
-    const firstKey = buildMermaidCacheKey("graph TD\nLRU_0-->B", "light");
-    setCachedMermaidSvg(firstKey, "<svg>0</svg>");
-    expect(getCachedMermaidSvg(firstKey)).toBe("<svg>0</svg>");
+      const xssKey = buildMermaidCacheKey("graph TD\nXSS_WRITE-->B", "light");
+      setCachedMermaidSvg(xssKey, '<svg onload="alert(1)"><script>bad()</script><rect width="10" height="10"/></svg>');
+      const storedXss = getCachedMermaidSvg(xssKey);
+      expect(storedXss).toBeDefined();
+      expect(storedXss).not.toContain("<script");
+      expect(storedXss).not.toContain("onload");
 
-    for (let i = 1; i <= 200; i += 1) {
-      setCachedMermaidSvg(
-        buildMermaidCacheKey(`graph TD\nLRU_${i}-->B`, "light"),
-        `<svg>${i}</svg>`,
-      );
+      const firstKey = buildMermaidCacheKey("graph TD\nLRU_0-->B", "light");
+      setCachedMermaidSvg(firstKey, "<svg>0</svg>");
+      expect(getCachedMermaidSvg(firstKey)).toBe("<svg>0</svg>");
+
+      for (let i = 1; i <= 200; i += 1) {
+        setCachedMermaidSvg(
+          buildMermaidCacheKey(`graph TD\nLRU_${i}-->B`, "light"),
+          `<svg>${i}</svg>`,
+        );
+      }
+
+      expect(getCachedMermaidSvg(firstKey)).toBeUndefined();
+      const lastKey = buildMermaidCacheKey("graph TD\nLRU_200-->B", "light");
+      expect(getCachedMermaidSvg(lastKey)).toBe("<svg>200</svg>");
+    } finally {
+      env.cleanup();
     }
+  });
 
-    expect(getCachedMermaidSvg(firstKey)).toBeUndefined();
-    const lastKey = buildMermaidCacheKey("graph TD\nLRU_200-->B", "light");
-    expect(getCachedMermaidSvg(lastKey)).toBe("<svg>200</svg>");
+  test("evicts oldest entries when total cached SVG characters exceed the byte/char budget", () => {
+    const env = installEditorDomEnv();
+    try {
+      const payload = "A".repeat(450_000);
+      const makeSvg = (id: string) => `<svg id="${id}"><desc>${payload}</desc></svg>`;
+      const keys = Array.from({ length: 6 }, (_, i) =>
+        buildMermaidCacheKey(`graph TD\nBUDGET_${i}-->B`, "light"),
+      );
+
+      for (let i = 0; i < keys.length; i += 1) {
+        setCachedMermaidSvg(keys[i]!, makeSvg(`b${i}`));
+      }
+
+      // 6 * ~450k = ~2.7M chars > 2M budget, so earliest entries must have been evicted even though count is 6 << 200.
+      expect(getCachedMermaidSvg(keys[0]!)).toBeUndefined();
+      expect(getCachedMermaidSvg(keys[1]!)).toBeUndefined();
+      expect(getCachedMermaidSvg(keys[5]!)).toBeDefined();
+    } finally {
+      env.cleanup();
+    }
   });
 
   test("dark Mermaid theme uses high-contrast #d4d4d8 edges/arrowheads and crisp edge labels", () => {

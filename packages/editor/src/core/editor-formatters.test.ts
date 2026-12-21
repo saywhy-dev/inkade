@@ -34,6 +34,38 @@ describe("core/editor-formatters and domain helpers", () => {
     expect(cache.size).toBe(0);
   });
 
+  it("enforces optional maxTotalWeight by evicting LRU entries and skipping oversized single entries", () => {
+    const cache = new BoundedLruCache<string, string>(10, {
+      maxTotalWeight: 10,
+      measureWeight: (v) => v.length,
+    });
+    cache.set("a", "1234");
+    cache.set("b", "5678");
+    expect(cache.totalWeight).toBe(8);
+    // Touch "a" so "b" becomes least recently used.
+    expect(cache.get("a")).toBe("1234");
+    // Adding weight 4 overflows 10 -> evicts "b" (4), leaving "a" + "c" = 8.
+    cache.set("c", "9012");
+    expect(cache.has("b")).toBe(false);
+    expect(cache.has("a")).toBe(true);
+    expect(cache.has("c")).toBe(true);
+    expect(cache.totalWeight).toBe(8);
+
+    // Oversized new entry is skipped without wiping healthy cache entries.
+    cache.set("huge", "x".repeat(11));
+    expect(cache.has("huge")).toBe(false);
+    expect(cache.size).toBe(2);
+    expect(cache.totalWeight).toBe(8);
+
+    // Updating an existing key with an oversized value removes the stale entry.
+    cache.set("a", "y".repeat(11));
+    expect(cache.has("a")).toBe(false);
+    expect(cache.totalWeight).toBe(4);
+
+    cache.clear();
+    expect(cache.totalWeight).toBe(0);
+  });
+
   it("parses numeric table cells uniformly across currency symbols, percent signs, commas, and spaces", () => {
     expect(parseTableCellNumber("  $1,250.50 ")).toBe(1250.5);
     expect(parseTableCellNumber("¥ 9,000")).toBe(9000);

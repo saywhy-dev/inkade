@@ -157,11 +157,30 @@ export const SHIKI_SUPPORTED_LANGUAGES: readonly string[] = (() => {
 })();
 
 const MAX_SHIKI_CACHE_ENTRIES = 200;
+const MAX_SHIKI_HTML_CACHE_CHARS = 1_000_000;
+const MAX_SHIKI_TOKENS_CACHE_CHARS = 1_000_000;
 const MAX_HIGHLIGHT_CHAR_LENGTH = 40_000;
 
-const shikiHtmlCache = new BoundedLruCache<string, string>(MAX_SHIKI_CACHE_ENTRIES);
+function measureShikiTokensWeight(tokens: readonly (readonly ThemedToken[])[]): number {
+  let total = 0;
+  for (const line of tokens) {
+    for (const token of line) {
+      total += token.content.length + 16;
+    }
+  }
+  return total;
+}
+
+const shikiHtmlCache = new BoundedLruCache<string, string>(MAX_SHIKI_CACHE_ENTRIES, {
+  maxTotalWeight: MAX_SHIKI_HTML_CACHE_CHARS,
+  measureWeight: (html) => html.length,
+});
 const shikiTokensCache = new BoundedLruCache<string, readonly (readonly ThemedToken[])[]>(
   MAX_SHIKI_CACHE_ENTRIES,
+  {
+    maxTotalWeight: MAX_SHIKI_TOKENS_CACHE_CHARS,
+    measureWeight: measureShikiTokensWeight,
+  },
 );
 const loadedLanguages = new Set<string>(["plaintext", "text"]);
 const inFlightLanguageLoads = new Map<string, Promise<string>>();

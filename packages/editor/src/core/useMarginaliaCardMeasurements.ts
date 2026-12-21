@@ -42,19 +42,31 @@ export function useMarginaliaCardMeasurements() {
     (cardKey: string) => {
       let cached = refCallbacksRef.current.get(cardKey);
       if (!cached) {
-        cached = (node: HTMLDivElement | null) => {
+        const refCallback = (node: HTMLDivElement | null) => {
           const prevNode = cardNodesRef.current.get(cardKey);
           if (prevNode && prevNode !== node) {
             resizeObserverRef.current?.unobserve(prevNode);
             cardNodesRef.current.delete(cardKey);
           }
           if (node) {
+            // Re-register under React StrictMode's simulated ref(null) -> ref(node) cycle
+            // so the next render keeps the same stable callback identity.
+            refCallbacksRef.current.set(cardKey, refCallback);
             cardNodesRef.current.set(cardKey, node);
             resizeObserverRef.current?.observe(node);
             updateCardMeasurement(cardKey, node);
+          } else {
+            refCallbacksRef.current.delete(cardKey);
+            setMeasuredHeights((prev) => {
+              if (!Object.prototype.hasOwnProperty.call(prev, cardKey)) return prev;
+              const next = { ...prev };
+              delete next[cardKey];
+              return next;
+            });
           }
         };
-        refCallbacksRef.current.set(cardKey, cached);
+        cached = refCallback;
+        refCallbacksRef.current.set(cardKey, refCallback);
       }
       return cached;
     },

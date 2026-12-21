@@ -1,0 +1,246 @@
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, it } from "bun:test";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { act } from "react";
+import {
+  installWebDomHarness,
+  waitForCondition,
+  type WebDomHarness,
+} from "../../test-utils/dom-harness.ts";
+import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import { PdfPageCanvas } from "./PdfPageCanvas.tsx";
+
+interface MockObserverRecord {
+  readonly element: Element;
+  readonly callback: IntersectionObserverCallback;
+  disconnected: boolean;
+}
+
+function makeMockPdfDoc() {
+  const renderCalls: number[] = [];
+  const cancelCalls: number[] = [];
+
+  const pdfDoc = {
+    getPage: (pageNumber: number) =>
+      Promise.resolve({
+        getViewport: ({ scale }: { scale: number }) => ({
+          width: 600 * scale,
+          height: 800 * scale,
+          transform: [scale, 0, 0, scale, 0, 0],
+          clone: () => ({ width: 600 * scale, height: 800 * scale }),
+        }),
+        render: ({ canvas }: { canvas: HTMLCanvasElement }) => {
+          renderCalls.push(pageNumber);
+          const task = {
+            promise: Promise.resolve().then(() => {
+              canvas.dataset.renderedPage = String(pageNumber);
+            }),
+            cancel: () => {
+              cancelCalls.push(pageNumber);
+            },
+          };
+          return task;
+        },
+        getTextContent: () =>
+          Promise.resolve({
+            items: [],
+            styles: {},
+          }),
+      }),
+  } as unknown as PDFDocumentProxy;
+
+  return { pdfDoc, renderCalls, cancelCalls };
+}
+
+function installMockIntersectionObserver(win: WebDomHarness["window"]) {
+  const records: MockObserverRecord[] = [];
+  const prevGlobal = globalThis.IntersectionObserver;
+  const prevWinDesc = Object.getOwnPropertyDescriptor(win, "IntersectionObserver");
+
+  class MockIntersectionObserver implements IntersectionObserver {
+    readonly root = null;
+    readonly rootMargin: string;
+    readonly scrollMargin = "0px";
+    readonly thresholds: readonly number[];
+    private readonly callback: IntersectionObserverCallback;
+    private readonly observed: MockObserverRecord[] = [];
+
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      this.callback = callback;
+      this.rootMargin = options?.rootMargin ?? "0px";
+      const rawThreshold = options?.threshold ?? 0;
+      this.thresholds = Array.isArray(rawThreshold) ? rawThreshold : [rawThreshold];
+    }
+
+    observe(element: Element): void {
+      const rec: MockObserverRecord = {
+        element,
+        callback: this.callback,
+        disconnected: false,
+      };
+      this.observed.push(rec);
+      records.push(rec);
+    }
+
+    unobserve(): void {}
+
+    disconnect(): void {
+      for (const rec of this.observed) {
+        rec.disconnected = true;
+      }
+    }
+
+    takeRecords(): IntersectionObserverEntry[] {
+      return [];
+    }
+  }
+
+  globalThis.IntersectionObserver = MockIntersectionObserver;
+  Object.defineProperty(win, "IntersectionObserver", {
+    configurable: true,
+    writable: true,
+    value: MockIntersectionObserver,
+  });
+
+  const emitIntersection = (pageNumber: number, isIntersecting: boolean, ratio = isIntersecting ? 0.8 : 0) => {
+    for (const rec of records) {
+      if (rec.disconnected) continue;
+      if (rec.element.getAttribute("data-pdf-page") === String(pageNumber)) {
+        const entry = {
+          target: rec.element,
+          isIntersecting,
+          intersectionRatio: ratio,
+        } as unknown as IntersectionObserverEntry;
+        rec.callback([entry], {} as IntersectionObserver);
+      }
+    }
+  };
+
+  return {
+    records,
+    emitIntersection,
+    restore: () => {
+      globalThis.IntersectionObserver = prevGlobal;
+      if (prevWinDesc) {
+        Object.defineProperty(win, "IntersectionObserver", prevWinDesc);
+      } else {
+        Reflect.deleteProperty(win, "IntersectionObserver");
+      }
+    },
+  };
+}
+
+describe("PdfPageCanvas viewport bitmap & TextLayer recycling", () => {
+  let harness: WebDomHarness | null = null;
+
+  afterEach(() => {
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("releases offscreen canvas bitmaps and TextLayer DOM across 10 scrolling pages while preserving container dimensions", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const observer = installMockIntersectionObserver(harness.window);
+    const { pdfDoc } = makeMockPdfDoc();
+    const visibilityEvents: Array<{ page: number; visible: boolean }> = [];
+
+    const pages = Array.from({ length: 10 }, (_, idx) => idx + 1);
+    const handle = await renderWithApp(
+      <div>
+        {pages.map((pageNumber) => (
+          <PdfPageCanvas
+            activeFlashAnnotationId={null}
+            annotations={[]}
+            key={pageNumber}
+            onVisiblePage={(page, visible) => visibilityEvents.push({ page, visible })}
+            pageNumber={pageNumber}
+            pdfDoc={pdfDoc}
+            readOnly
+            scale={1}
+          />
+        ))}
+      </div>,
+      { container: harness.container },
+    );
+
+    let unmounted = false;
+    try {
+      // Initially pages 1-3 render eagerly. Wait for page 1 canvas to be sized and inject textLayer child.
+      const page1Container = harness.container.querySelector<HTMLDivElement>('[data-pdf-page="1"]')!;
+      const page1Canvas = page1Container.querySelector<HTMLCanvasElement>("canvas")!;
+
+      await waitForCondition(() => page1Canvas.width > 0 && page1Canvas.height > 0, {
+        label: "page 1 rendered canvas dimensions",
+      });
+      const renderedWidth = page1Container.style.width;
+      const renderedHeight = page1Container.style.height;
+      expect(renderedWidth).toBe("600px");
+      expect(renderedHeight).toBe("800px");
+
+      // Scroll sequentially through pages 1..10, keeping only the current page intersecting.
+      for (const activePage of pages) {
+        await act(async () => {
+          for (const page of pages) {
+            observer.emitIntersection(page, page === activePage, page === activePage ? 0.9 : 0);
+          }
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        const activeContainer = harness.container.querySelector<HTMLDivElement>(
+          `[data-pdf-page="${activePage}"]`,
+        )!;
+        const activeCanvas = activeContainer.querySelector<HTMLCanvasElement>("canvas")!;
+        const activeTextLayer = activeContainer.querySelector<HTMLDivElement>(".textLayer")!;
+
+        await waitForCondition(() => activeCanvas.width > 0 && activeCanvas.height > 0, {
+          label: `page ${activePage} active canvas render`,
+        });
+
+        // Simulate TextLayer span nodes populated by pdf.js
+        const span = harness.document.createElement("span");
+        span.textContent = `Page ${activePage} text`;
+        activeTextLayer.appendChild(span);
+      }
+
+      // After scrolling to page 10, pages 1..9 must have released canvas backing store and textLayer children.
+      for (let page = 1; page <= 9; page += 1) {
+        const containerEl = harness.container.querySelector<HTMLDivElement>(
+          `[data-pdf-page="${page}"]`,
+        )!;
+        const canvasEl = containerEl.querySelector<HTMLCanvasElement>("canvas")!;
+        const textLayerEl = containerEl.querySelector<HTMLDivElement>(".textLayer")!;
+        expect(canvasEl.width).toBe(0);
+        expect(canvasEl.height).toBe(0);
+        expect(textLayerEl.childNodes.length).toBe(0);
+        // Placeholder dimensions stay intact so scroll offset never jumps.
+        expect(containerEl.style.width).toBe("600px");
+        expect(containerEl.style.height).toBe("800px");
+      }
+
+      // Active page 10 stays rendered.
+      const page10Canvas = harness.container
+        .querySelector<HTMLDivElement>('[data-pdf-page="10"]')!
+        .querySelector<HTMLCanvasElement>("canvas")!;
+      const page10TextLayer = harness.container
+        .querySelector<HTMLDivElement>('[data-pdf-page="10"]')!
+        .querySelector<HTMLDivElement>(".textLayer")!;
+      expect(page10Canvas.width).toBeGreaterThan(0);
+      expect(page10Canvas.height).toBeGreaterThan(0);
+      expect(page10TextLayer.childNodes.length).toBe(1);
+      expect(visibilityEvents.length).toBeGreaterThan(0);
+
+      // Unmounting releases the active page surface synchronously as well.
+      await handle.unmount();
+      unmounted = true;
+      expect(page10Canvas.width).toBe(0);
+      expect(page10Canvas.height).toBe(0);
+      expect(page10TextLayer.childNodes.length).toBe(0);
+    } finally {
+      if (!unmounted) {
+        await handle.unmount();
+      }
+      observer.restore();
+    }
+  });
+});

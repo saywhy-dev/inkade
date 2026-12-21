@@ -10,19 +10,38 @@ type NestedTranslationKey<T> = {
 
 export type InkadeTranslationKey = NestedTranslationKey<InkadeTranslationSchema>;
 
+export interface BoundedLruCacheOptions<V> {
+  readonly maxTotalWeight?: number | undefined;
+  readonly measureWeight?: ((value: V) => number) | undefined;
+}
+
 /**
  * Bounded LRU cache shared across Mermaid SVG rendering and Shiki code highlighting.
  */
 export class BoundedLruCache<K, V> {
-  private readonly store = new Map<K, V>();
+  private readonly store = new Map<K, { readonly value: V; readonly weight: number }>();
   private readonly maxEntries: number;
+  private readonly maxTotalWeight: number | null;
+  private readonly measureWeight: ((value: V) => number) | null;
+  private currentTotalWeight = 0;
 
-  constructor(maxEntries: number) {
+  constructor(maxEntries: number, options?: BoundedLruCacheOptions<V>) {
     this.maxEntries = Math.max(1, maxEntries);
+    if (options?.maxTotalWeight !== undefined && options.measureWeight) {
+      this.maxTotalWeight = Math.max(1, options.maxTotalWeight);
+      this.measureWeight = options.measureWeight;
+    } else {
+      this.maxTotalWeight = null;
+      this.measureWeight = null;
+    }
   }
 
   get size(): number {
     return this.store.size;
+  }
+
+  get totalWeight(): number {
+    return this.currentTotalWeight;
   }
 
   has(key: K): boolean {
@@ -30,31 +49,54 @@ export class BoundedLruCache<K, V> {
   }
 
   get(key: K): V | undefined {
-    const value = this.store.get(key);
-    if (value === undefined) return undefined;
+    const entry = this.store.get(key);
+    if (entry === undefined) return undefined;
     this.store.delete(key);
-    this.store.set(key, value);
-    return value;
+    this.store.set(key, entry);
+    return entry.value;
   }
 
   set(key: K, value: V): void {
-    if (this.store.has(key)) {
+    const existing = this.store.get(key);
+    if (existing !== undefined) {
+      this.currentTotalWeight -= existing.weight;
       this.store.delete(key);
-    } else if (this.store.size >= this.maxEntries) {
-      const oldestKey = this.store.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.store.delete(oldestKey);
-      }
     }
-    this.store.set(key, value);
+
+    const weight = this.measureWeight ? Math.max(0, this.measureWeight(value)) : 0;
+    if (this.maxTotalWeight !== null && weight > this.maxTotalWeight) {
+      return;
+    }
+
+    while (
+      this.store.size >= this.maxEntries ||
+      (this.maxTotalWeight !== null &&
+        this.currentTotalWeight + weight > this.maxTotalWeight &&
+        this.store.size > 0)
+    ) {
+      const oldestKey = this.store.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.store.get(oldestKey);
+      if (oldest !== undefined) {
+        this.currentTotalWeight -= oldest.weight;
+      }
+      this.store.delete(oldestKey);
+    }
+
+    this.store.set(key, { value, weight });
+    this.currentTotalWeight += weight;
   }
 
   delete(key: K): boolean {
+    const existing = this.store.get(key);
+    if (existing === undefined) return false;
+    this.currentTotalWeight -= existing.weight;
     return this.store.delete(key);
   }
 
   clear(): void {
     this.store.clear();
+    this.currentTotalWeight = 0;
   }
 }
 

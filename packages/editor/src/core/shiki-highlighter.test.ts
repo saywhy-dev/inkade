@@ -1,10 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { InkadeCodeBlockExtension, inkadeShikiHighlightKey } from "../article/extensions/code-block.ts";
 import {
   ensureCodeTokens,
   getCachedShikiHtml,
+  getShikiHighlighter,
   highlightCodeToHtml,
   resolveShikiLanguage,
   SHIKI_SUPPORTED_LANGUAGES,
@@ -90,5 +91,43 @@ describe("Lazy Shiki highlighter & codeBlock extension", () => {
     expect(firstDecoHtml).toContain("inkade-shiki-token");
     expect(firstDecoHtml).toContain("--shiki-light");
     expect(firstDecoHtml).toContain("--shiki-dark");
+  });
+
+  it("evicts oldest Shiki HTML and token cache entries when total weight exceeds budget", async () => {
+    // Each snippet is ~18k chars of TypeScript -> HTML/token weight far exceeds 100k each,
+    // so 16 unique snippets stay well below the 200-entry cap yet exceed the 1M weight budget.
+    const makeSnippet = (id: number) =>
+      `const marker_${id} = ${id};\n` + "const v = 1 + 2;\n".repeat(1000);
+
+    const htmlFirst = makeSnippet(0);
+    await highlightCodeToHtml(htmlFirst, "ts", "light");
+    expect(getCachedShikiHtml(htmlFirst, "ts", "light")).not.toBeNull();
+
+    for (let i = 1; i <= 16; i += 1) {
+      await highlightCodeToHtml(makeSnippet(i), "ts", "light");
+    }
+    expect(getCachedShikiHtml(htmlFirst, "ts", "light")).toBeNull();
+    expect(getCachedShikiHtml(makeSnippet(16), "ts", "light")).not.toBeNull();
+
+    const tokFirst = makeSnippet(100);
+    expect(await ensureCodeTokens(tokFirst, "ts")).toBe(true);
+    const hl = await getShikiHighlighter();
+    const tokSpy = spyOn(hl, "codeToTokens");
+    try {
+      // Still cached immediately after insert: zero re-tokenization.
+      expect(tokenizeCodeSync(tokFirst, "ts")).not.toBeNull();
+      expect(tokSpy).toHaveBeenCalledTimes(0);
+
+      for (let i = 101; i <= 116; i += 1) {
+        expect(await ensureCodeTokens(makeSnippet(i), "ts")).toBe(true);
+      }
+      const callsBeforeLookup = tokSpy.mock.calls.length;
+
+      // Oldest entry must have been evicted by total weight budget -> re-tokenizes on lookup.
+      expect(tokenizeCodeSync(tokFirst, "ts")).not.toBeNull();
+      expect(tokSpy.mock.calls.length).toBe(callsBeforeLookup + 1);
+    } finally {
+      tokSpy.mockRestore();
+    }
   });
 });

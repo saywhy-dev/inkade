@@ -28,7 +28,7 @@ import {
 } from "@inkade/ui";
 import { MoreHorizontalIcon } from "@inkade/ui/icons";
 import { useAppHotkeys, useDefaultHotkeysOptions } from "@tanstack/react-hotkeys";
-import { useState } from "react";
+import { cloneElement, useState } from "react";
 import type React from "react";
 import { isAppHotkeyId } from "./app-hotkeys.ts";
 import {
@@ -84,6 +84,7 @@ export interface EntityContextMenuProps {
   readonly sideOffset?: number | undefined;
   readonly collisionPadding?: number | undefined;
   readonly popupClassName?: string | undefined;
+  readonly triggerRender?: React.ReactElement | undefined;
   readonly children: React.ReactNode;
 }
 
@@ -233,10 +234,11 @@ export function EntityContextMenu({
   sideOffset,
   collisionPadding,
   popupClassName,
+  triggerRender,
   children,
 }: EntityContextMenuProps): React.ReactElement {
   if (disabled || (open === undefined && items.length === 0)) {
-    return <>{children}</>;
+    return triggerRender ? cloneElement(triggerRender, undefined, children) : <>{children}</>;
   }
 
   return (
@@ -244,7 +246,11 @@ export function EntityContextMenu({
       {...(open !== undefined ? { open } : {})}
       {...(onOpenChange ? { onOpenChange } : {})}
     >
-      <ContextMenuTrigger className="contents">{children}</ContextMenuTrigger>
+      {triggerRender ? (
+        <ContextMenuTrigger render={triggerRender}>{children}</ContextMenuTrigger>
+      ) : (
+        <ContextMenuTrigger className="contents">{children}</ContextMenuTrigger>
+      )}
       <ContextMenuPopup
         {...(align !== undefined ? { align } : {})}
         {...(alignOffset !== undefined ? { alignOffset } : {})}

@@ -70,43 +70,47 @@ function LibraryPowerDataRow({
   const isHighlighted = state.selectedDocIds.has(doc.id) || state.activeCursorDocId === doc.id;
 
   return (
-    <EntityContextMenu items={contextMenuItems}>
-    <TableRow
-      className={cn(
-        "group/row cursor-pointer focus-visible:outline-2 focus-visible:outline-ring",
-        state.isCompact ? "h-9" : "h-11",
-        isLastRow && "border-b-0",
-        isHighlighted && "bg-accent/40",
-      )}
-      data-doc-id={doc.id}
-      data-index={virtualIndex}
-      onClick={(e) => {
-        if (e.shiftKey) {
-          e.preventDefault();
-          state.toggleDocSelection(doc.id, true, visibleDataDocs);
-          return;
-        }
-        state.handleOpenStudioDoc(doc, e);
-      }}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget || isImeReactKeyEvent(e)) return;
-        if (e.key === " ") {
-          e.preventDefault();
-          e.stopPropagation();
-          onSidePeek(doc.id);
-          return;
-        }
-        if (e.key === "Enter") {
-          e.preventDefault();
-          state.handleOpenStudioDoc(doc);
-        }
-      }}
-      ref={(el) => {
-        measureElement(el);
-        if (el) state.itemRefs.current.set(doc.id, el);
-        else state.itemRefs.current.delete(doc.id);
-      }}
-      tabIndex={0}
+    <EntityContextMenu
+      items={contextMenuItems}
+      triggerRender={
+        <TableRow
+          className={cn(
+            "group/row cursor-pointer focus-visible:outline-2 focus-visible:outline-ring",
+            state.isCompact ? "h-9" : "h-11",
+            isLastRow && "border-b-0",
+            isHighlighted && "bg-accent/40",
+          )}
+          data-doc-id={doc.id}
+          data-index={virtualIndex}
+          onClick={(e) => {
+            if (e.shiftKey) {
+              e.preventDefault();
+              state.toggleDocSelection(doc.id, true, visibleDataDocs);
+              return;
+            }
+            state.handleOpenStudioDoc(doc, e);
+          }}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget || isImeReactKeyEvent(e)) return;
+            if (e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              onSidePeek(doc.id);
+              return;
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              state.handleOpenStudioDoc(doc);
+            }
+          }}
+          ref={(el) => {
+            measureElement(el);
+            if (el) state.itemRefs.current.set(doc.id, el);
+            else state.itemRefs.current.delete(doc.id);
+          }}
+          tabIndex={0}
+        />
+      }
     >
       {row.getVisibleCells().map((cell) => {
         const colId = cell.column.id;
@@ -129,7 +133,6 @@ function LibraryPowerDataRow({
           </TableCell>
         );
       })}
-    </TableRow>
     </EntityContextMenu>
   );
 }

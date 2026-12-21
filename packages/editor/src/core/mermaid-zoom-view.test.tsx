@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { enUS, InkadeI18nProvider } from "@inkade/i18n";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -7,6 +7,7 @@ import {
   exportMermaidSvg,
   MermaidZoomDialog,
 } from "../index.ts";
+import * as mermaidTheme from "./mermaid-theme.ts";
 import {
   useMermaidDiagramSvg,
   useMermaidSvgAutoFit,
@@ -181,6 +182,41 @@ describe("MermaidZoomView and helpers", () => {
     } finally {
       if (createObjDesc) Object.defineProperty(URL, "createObjectURL", createObjDesc);
       if (revokeObjDesc) Object.defineProperty(URL, "revokeObjectURL", revokeObjDesc);
+    }
+  });
+
+  it("does not re-run sanitizeMermaidSvg on cache hits", async () => {
+    const chart = "graph TD\nCACHE_HIT_SANITIZE-->B";
+    const key = mermaidTheme.buildMermaidCacheKey(chart, "light");
+    mermaidTheme.setCachedMermaidSvg(key, SAMPLE_SVG);
+
+    const sanitizeSpy = spyOn(mermaidTheme, "sanitizeMermaidSvg");
+    const mountRoot = createRoot(domEnv!.container);
+    root = mountRoot;
+    let latestState: ReturnType<typeof useMermaidDiagramSvg> = { safeSvg: null, error: null };
+
+    function CacheHarness(): React.ReactElement {
+      latestState = useMermaidDiagramSvg({
+        chart,
+        theme: "light",
+        enabled: true,
+        errorFallback: "Mermaid failed",
+      });
+      return <div data-svg-len={latestState.safeSvg?.length ?? 0} />;
+    }
+
+    try {
+      await act(async () => {
+        mountRoot.render(<CacheHarness />);
+        await Promise.resolve();
+      });
+
+      expect(latestState.error).toBeNull();
+      expect(latestState.safeSvg).toContain("<svg");
+      // Cache entry was already sanitized on write; initial state + effect + return must not re-sanitize.
+      expect(sanitizeSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      sanitizeSpy.mockRestore();
     }
   });
 });

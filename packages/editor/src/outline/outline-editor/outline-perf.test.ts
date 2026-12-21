@@ -1,15 +1,16 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { asDocumentId, asOutlineNodeId, type OutlineNode } from "@inkade/core";
-import { initInkadeI18n } from "@inkade/i18n";
+import { initInkadeI18n, inkadeI18n } from "@inkade/i18n";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import { DecorationSet, type Decoration, type EditorView } from "@tiptap/pm/view";
+import { DecorationSet, EditorView, type Decoration } from "@tiptap/pm/view";
 import React, { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { installEditorDomEnv } from "../../test-utils/dom-env.ts";
 import { outlineToProseMirrorDoc } from "../outline-diff-ops.ts";
 import { outlineSchema } from "../outline-schema.ts";
+import { OutlineItemNodeView } from "./OutlineItemNodeView.ts";
 import { createOutlineLivePreviewPlugin } from "./outline-live-preview.ts";
-import type { OutlineLatestState } from "./types.ts";
+import type { NodeViewActionBridge, OutlineLatestState } from "./types.ts";
 import {
   IDLE_FLIGHT_SYNC_STATE,
   type FlightSyncState,
@@ -267,6 +268,134 @@ describe("Outline 300-node incremental decoration perf & delta meta slots", () =
         root.unmount();
       });
     } finally {
+      env.cleanup();
+    }
+  });
+
+  it("batch-collapses and expands a 300-node nested outline within budget without leaking nodeView listeners", () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    const onSpy = spyOn(inkadeI18n, "on");
+    const offSpy = spyOn(inkadeI18n, "off");
+    let view: EditorView | null = null;
+    try {
+      // 30 parent sections * (1 parent + 9 children) = 300 nodes
+      const nodes: OutlineNode[] = [];
+      for (let group = 0; group < 30; group += 1) {
+        const parentId = asOutlineNodeId(`nod_parent_${group}`);
+        nodes.push(
+          makeNode(group * 10, {
+            id: parentId,
+            parentNodeId: null,
+            orderKey: `a${String(group).padStart(4, "0")}`,
+          }),
+        );
+        for (let child = 0; child < 9; child += 1) {
+          nodes.push(
+            makeNode(group * 10 + child + 1, {
+              id: asOutlineNodeId(`nod_child_${group}_${child}`),
+              parentNodeId: parentId,
+              orderKey: `b${String(child).padStart(4, "0")}`,
+            }),
+          );
+        }
+      }
+      expect(nodes).toHaveLength(300);
+
+      const activeNodeViews = new Set<OutlineItemNodeView>();
+      const bridge: NodeViewActionBridge = {
+        readOnly: () => false,
+        getViewMode: () => "outline",
+        onZoomIn: () => {},
+        onToggleTodo: () => {},
+        onToggleCollapse: () => {},
+        onAddNote: () => {},
+        onOpenNodeMenu: () => {},
+        onDropMove: () => {},
+      };
+
+      const doc = outlineToProseMirrorDoc(nodes, null, outlineSchema);
+      const state = EditorState.create({ doc, schema: outlineSchema });
+      view = new EditorView(env.container, {
+        state,
+        nodeViews: {
+          outlineItem: (node, v, getPos) => {
+            const itemView = new OutlineItemNodeView(node, v, getPos, bridge, () => {
+              activeNodeViews.delete(itemView);
+            });
+            activeNodeViews.add(itemView);
+            return itemView;
+          },
+        },
+      });
+      expect(activeNodeViews.size).toBe(300);
+
+      const buildBatchCollapseTr = (collapsed: boolean) => {
+        const tr = view!.state.tr;
+        view!.state.doc.descendants((node, pos) => {
+          if (node.type.name === "outlineItem") {
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, collapsed });
+            return false;
+          }
+          return true;
+        });
+        return tr;
+      };
+
+      // Measure batch collapse of all 30 parents (hiding 270 children).
+      const tCollapse0 = performance.now();
+      view.dispatch(buildBatchCollapseTr(true));
+      const collapseMs = performance.now() - tCollapse0;
+
+      const collapsedParents = env.container.querySelectorAll(
+        '[data-outline-item="true"][data-collapsed="true"]',
+      );
+      expect(collapsedParents.length).toBe(30);
+      const pills = env.container.querySelectorAll('[data-outline-collapsed-pill="true"]');
+      expect(pills.length).toBe(30);
+      expect(pills[0]?.getAttribute("data-hidden-count")).toBe("9");
+
+      // Measure batch expand of all 30 parents.
+      const tExpand0 = performance.now();
+      view.dispatch(buildBatchCollapseTr(false));
+      const expandMs = performance.now() - tExpand0;
+
+      expect(
+        env.container.querySelectorAll('[data-outline-item="true"][data-collapsed="true"]').length,
+      ).toBe(0);
+      expect(env.container.querySelectorAll('[data-outline-collapsed-pill="true"]').length).toBe(0);
+
+      // Repeat 3 more cycles to ensure no nodeView churn or quadratic slowdown.
+      let maxCycleMs = 0;
+      for (let cycle = 0; cycle < 3; cycle += 1) {
+        const tc = performance.now();
+        view.dispatch(buildBatchCollapseTr(true));
+        view.dispatch(buildBatchCollapseTr(false));
+        maxCycleMs = Math.max(maxCycleMs, performance.now() - tc);
+      }
+
+      console.log(
+        `[outline-perf] 300-node batch collapse=${collapseMs.toFixed(2)}ms expand=${expandMs.toFixed(2)}ms maxCycle=${maxCycleMs.toFixed(2)}ms`,
+      );
+      expect(collapseMs).toBeLessThan(150);
+      expect(expandMs).toBeLessThan(150);
+      expect(maxCycleMs).toBeLessThan(250);
+
+      const registeredLangListeners = onSpy.mock.calls.filter(
+        ([event]) => event === "languageChanged",
+      ).length;
+      view.destroy();
+      view = null;
+      const removedLangListeners = offSpy.mock.calls.filter(
+        ([event]) => event === "languageChanged",
+      ).length;
+
+      expect(activeNodeViews.size).toBe(0);
+      expect(registeredLangListeners).toBe(300);
+      expect(removedLangListeners).toBe(registeredLangListeners);
+    } finally {
+      view?.destroy();
+      onSpy.mockRestore();
+      offSpy.mockRestore();
       env.cleanup();
     }
   });

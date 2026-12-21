@@ -6,7 +6,11 @@ let renderChain: Promise<void> = Promise.resolve();
 let mermaidPromise: Promise<typeof import("mermaid").default> | null = null;
 const svgPurifyByWindow = new WeakMap<object, DOMPurify>();
 const MAX_MERMAID_SVG_CACHE = 200;
-const mermaidSvgCache = new BoundedLruCache<string, string>(MAX_MERMAID_SVG_CACHE);
+const MAX_MERMAID_SVG_CACHE_CHARS = 2_000_000;
+const mermaidSvgCache = new BoundedLruCache<string, string>(MAX_MERMAID_SVG_CACHE, {
+  maxTotalWeight: MAX_MERMAID_SVG_CACHE_CHARS,
+  measureWeight: (svg) => svg.length,
+});
 
 export function buildMermaidCacheKey(chart: string, theme: "light" | "dark"): string {
   return `v4:${theme}\0${chart.trim()}`;
@@ -16,9 +20,12 @@ export function getCachedMermaidSvg(key: string): string | undefined {
   return mermaidSvgCache.get(key);
 }
 
-export function setCachedMermaidSvg(key: string, svg: string): void {
-  if (!svg) return;
-  mermaidSvgCache.set(key, svg);
+export function setCachedMermaidSvg(key: string, svg: string): string {
+  if (!svg) return "";
+  const sanitized = sanitizeMermaidSvg(svg);
+  if (!sanitized) return "";
+  mermaidSvgCache.set(key, sanitized);
+  return sanitized;
 }
 
 const MERMAID_FORBIDDEN_TAGS = [
