@@ -149,6 +149,11 @@ export async function createNodeOp(
   // Collected inside the write transaction, emitted only once it commits.
   const pendingEvents: PendingOutlineEvent[] = [];
   const created = await deps.kernel.tx.runInTx(async () => {
+    const preDoc = await getActiveOutlineDocOrThrow(
+      deps.kernel,
+      principal.workspaceId,
+      doc.id,
+    );
     const node = await deps.kernel.proseTree.createOutlineNode(
       principal.workspaceId,
       {
@@ -166,19 +171,19 @@ export async function createNodeOp(
       objectType: "outline_node",
       objectId: node.id,
       prepared,
-      spaceId: doc.spaceId,
+      spaceId: preDoc.spaceId,
       callerActorKey: resolvePrincipalActorKey(principal),
     });
-    pendingEvents.push({ doc, entity: "outline_node", action: "created", entityId: node.id });
+    pendingEvents.push({ doc: preDoc, entity: "outline_node", action: "created", entityId: node.id });
     if (node.mirrorOfNodeId && effectiveInput.contentMarkdown === input.contentMarkdown) {
       await syncMirrorClusterOp(deps, principal, node, pendingEvents, undefined, ctx);
     }
     await captureOutlineRevisionAuditOp(
       deps,
       principal,
-      doc,
-      doc.version,
-      `Append outline node ${node.id} in "${doc.title}"`,
+      preDoc,
+      preDoc.version,
+      `Append outline node ${node.id} in "${preDoc.title}"`,
       "outline.append",
       ctx,
     );

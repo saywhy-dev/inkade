@@ -85,4 +85,54 @@ describe("@inkade/i18n/lazy deferred locale loading", () => {
     expect(runtime2.getInkadeLocale()).toBe("en-US");
     expect(runtime2.t("outline.rolloverBanner", { count: 2 })).toContain("2 unfinished");
   });
+
+  it("handles rejected changeLanguage calls in commit and fallback paths without unhandled rejections", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const commitErr = new Error("commit changeLanguage boom");
+      const commitRuntime = createInkadeI18nRuntime(
+        { "zh-CN": { translation: zhCN } },
+        {
+          loadLocaleBundle: async (locale, instance) => {
+            const { enUS } = await import("./locales/en-US.ts");
+            instance.addResourceBundle(locale, "translation", enUS, true, true);
+          },
+        },
+      );
+      commitRuntime.initInkadeI18n("zh-CN");
+      commitRuntime.i18n.changeLanguage = () => Promise.reject(commitErr);
+
+      const commitResult = await new Promise<{ ok: boolean; error?: unknown }>((resolve) => {
+        commitRuntime.setInkadeLocale("en-US", resolve);
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(commitResult.ok).toBe(false);
+      expect(commitResult.error).toBe(commitErr);
+
+      const loadErr = new Error("lazy bundle load boom");
+      const fallbackErr = new Error("fallback changeLanguage boom");
+      const fallbackRuntime = createInkadeI18nRuntime(
+        { "zh-CN": { translation: zhCN } },
+        {
+          loadLocaleBundle: () => Promise.reject(loadErr),
+        },
+      );
+      fallbackRuntime.initInkadeI18n("zh-CN");
+      fallbackRuntime.i18n.changeLanguage = () => Promise.reject(fallbackErr);
+
+      const fallbackResult = await new Promise<{ ok: boolean; error?: unknown }>((resolve) => {
+        fallbackRuntime.setInkadeLocale("en-US", resolve);
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(fallbackResult.ok).toBe(false);
+      expect(fallbackResult.error).toBe(loadErr);
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
 });

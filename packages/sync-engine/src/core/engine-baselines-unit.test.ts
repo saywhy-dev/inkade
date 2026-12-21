@@ -881,6 +881,101 @@ describe("engine-baselines unit boundaries", () => {
     }
   });
 
+  test("marks canonical baseline absent when redirected document upsert resolves to a trashed canonical doc", async () => {
+    const replica = new MemoryReplicaStore("ns_bl_redir_trashed");
+    const outbox = new MemoryOutboxStore("ns_bl_redir_trashed");
+    const canonDoc = makeDocEntity(DOC_CANON, 10, 1, { title: "Canonical", trashedAt: null });
+    const spcB = computeSyncEntityChecksum(SPC_ID, 1);
+    const canonB = computeSyncEntityChecksum(DOC_CANON, 10);
+    await replica.applyEntriesMonotonic(
+      [
+        { key: `space:${SPC_ID}`, entityType: "space", entityId: SPC_ID, spaceId: SPC_ID, scopeRootType: "space", scopeRootId: SPC_ID, syncSeq: 1, version: null, updatedAt: NOW_ISO, data: { id: SPC_ID, name: "Main", slug: "main" } },
+        canonDoc,
+      ],
+      [],
+      { ...createInitialMeta(), lastSeq: 10, syncEpoch: "ep_redir", bootstrapComplete: true, bootstrapPhase: "ready", lastChecksumAt: Date.now() },
+    );
+
+    const engine = new SyncEngine({
+      namespace: "ns_bl_redir_trashed",
+      replicaStore: replica,
+      outboxStore: outbox,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      checksumCooldownMs: 3600_000,
+      localDebounceMs: 0,
+      transport: {
+        ...makeTransport((req) =>
+          Promise.resolve({
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: "ep_redir",
+            serverCurrentSeq: 20,
+            results: req.mutations.map((m) => ({
+              mutationId: m.mutationId,
+              status: "redirected" as const,
+              entityType: "document" as const,
+              entityId: DOC_ID,
+              canonicalEntityId: DOC_CANON,
+              newVersion: 2,
+              syncSeq: 20,
+              entity: { ...canonDoc.data, id: DOC_CANON, version: 2, trashedAt: LATER_ISO },
+            })),
+            workspaceSchemaVersion: 1,
+          }),
+        ),
+        checksums: () =>
+          Promise.resolve({
+            syncEpoch: "ep_redir",
+            serverCurrentSeq: 20,
+            stale: false,
+            buckets: [
+              { entityType: "space" as const, bucket: spcB.bucket, count: 1, hashHiSum: spcB.hashHi, hashLoSum: spcB.hashLo },
+              { entityType: "document" as const, bucket: canonB.bucket, count: 1, hashHiSum: canonB.hashHi, hashLoSum: canonB.hashLo },
+            ],
+          }),
+      },
+    });
+    await engine.start();
+    try {
+      const { record: upsertRec } = await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: DOC_ID,
+          payload: { spaceId: SPC_ID, kind: "article", title: "Temp", contentMarkdown: "" },
+        },
+        projection: { puts: [makeDocEntity(DOC_ID, 0, 1, { title: "Temp" })] },
+      });
+      await outbox.updateMutation(upsertRec.mutationId, (r) => ({ ...r, status: "in_flight" }));
+      const { record: followUp } = await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: DOC_CANON,
+          patch: { title: "Stale patch after redirected trash" },
+        },
+        projection: { puts: [makeDocEntity(DOC_CANON, 10, 1, { title: "Stale patch after redirected trash" })] },
+      });
+      await outbox.updateMutation(upsertRec.mutationId, (r) => ({ ...r, status: "pending", nextRetryAt: 0 }));
+      await outbox.updateMutation(followUp.mutationId, (r) => ({
+        ...r,
+        dependsOn: [],
+        derivedFromMutationId: null,
+        nextRetryAt: Date.now() + 60_000,
+      }));
+
+      await engine.syncNow();
+
+      const baselines = readConfirmedBaselines(await replica.getMeta());
+      expect(baselines[`document:${DOC_ID}`]).toBeUndefined();
+      expect(baselines[`document:${DOC_CANON}`]).toEqual({ kind: "absent" });
+      expect(await replica.getEntity("document", DOC_CANON)).toBeNull();
+    } finally {
+      await engine.stop();
+    }
+  });
+
   test("reconciles rejected trashed doc, restored doc, assignedFields, and outline delete baseline advance", async () => {
     const replica = new MemoryReplicaStore("ns_bl_push_extra");
     const outbox = new MemoryOutboxStore("ns_bl_push_extra");

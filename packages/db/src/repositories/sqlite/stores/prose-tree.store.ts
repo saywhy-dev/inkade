@@ -70,7 +70,7 @@ export function createProseTreeStore(ctx: SqliteRepoContext): ProseTreeStore {
     softDeleteOutlineNode: (workspaceId, documentId, nodeId, options) => outline.softDeleteOutlineNode(workspaceId, documentId, nodeId, options),
     markNodesRolledOver: (nodeIds, toDocumentId, updatedAt) => outline.markNodesRolledOver(nodeIds, toDocumentId, updatedAt),
     upsertOutlineNodeFromSnapshot: (documentId, snap, computed) => outline.upsertOutlineNodeFromSnapshot(documentId, snap, computed),
-    findOutlineNodeByIdInWorkspace: (workspaceId, nodeId) => outline.findOutlineNodeByIdInWorkspace(workspaceId, nodeId),
+    findOutlineNodeByIdInWorkspace: (workspaceId, nodeId, options) => outline.findOutlineNodeByIdInWorkspace(workspaceId, nodeId, options),
     listMirrorNodesOf: (workspaceId, sourceNodeId) => outline.listMirrorNodesOf(workspaceId, sourceNodeId),
     searchOutlineNodes: (workspaceId, query, options) => outline.searchOutlineNodes(workspaceId, query, options),
     searchOutlineNodesPage: (workspaceId, query, options) => outline.searchOutlineNodesPage(workspaceId, query, options),

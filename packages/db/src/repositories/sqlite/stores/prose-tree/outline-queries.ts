@@ -13,6 +13,7 @@ import {
 } from "@inkade/core";
 import { documents, outlineNodes } from "../../../../schema/sqlite.ts";
 import type {
+  FindOutlineNodeInWorkspaceOptions,
   ListOutlineNodesOptions,
   PaginatedWorkspaceOutlineNodeMatches,
   SearchOutlineNodesOptions,
@@ -86,6 +87,7 @@ export function findOutlineNodeByIdInWorkspaceSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   nodeId: string,
+  options?: FindOutlineNodeInWorkspaceOptions,
 ): WorkspaceOutlineNodeMatch | null {
   const row = ctx.db
     .select({
@@ -100,9 +102,9 @@ export function findOutlineNodeByIdInWorkspaceSync(
     .where(
       and(
         eq(documents.workspaceId, workspaceId),
-        isNull(documents.trashedAt),
+        ...(options?.includeTrashedDocuments ? [] : [isNull(documents.trashedAt)]),
         eq(outlineNodes.id, nodeId),
-        isNull(outlineNodes.deletedAt),
+        ...(options?.includeDeleted ? [] : [isNull(outlineNodes.deletedAt)]),
       ),
     )
     .get();

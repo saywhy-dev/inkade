@@ -174,6 +174,11 @@ export interface OutlineCreateNodeOptions extends OutlineNodeMutationOptions {
   readonly id?: string | undefined;
 }
 
+export interface FindOutlineNodeInWorkspaceOptions {
+  readonly includeDeleted?: boolean | undefined;
+  readonly includeTrashedDocuments?: boolean | undefined;
+}
+
 export interface WorkspaceOutlineNodeMatch {
   readonly node: OutlineNode;
   readonly documentId: DocumentId;

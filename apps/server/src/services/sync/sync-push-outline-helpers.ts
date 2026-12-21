@@ -325,11 +325,9 @@ export async function resolveAuthorizedMirrorTarget(
   if (targetNodeId === undefined || targetNodeId === null) {
     return targetNodeId;
   }
+  const cycleMessage = "Mirroring outline node creates a cycle";
   if (targetNodeId === contextId) {
-    throw new InkadeError(
-      "INVALID_PARENT_CYCLE",
-      `Mirroring outline node "${targetNodeId}" creates a cycle`,
-    );
+    throw new InkadeError("INVALID_PARENT_CYCLE", cycleMessage);
   }
   const brandedTargetId = asOutlineNodeId(targetNodeId);
   const unavailableWarning = `Skipped unavailable mirror target ${targetNodeId} on ${contextId}`;
@@ -359,34 +357,22 @@ export async function resolveAuthorizedMirrorTarget(
     warnings.push(unavailableWarning);
     return undefined;
   }
+  // Walk the full mirror chain without scope/trash/delete short-circuits so callers cannot
+  // bypass cycle detection via invisible, trashed, or soft-deleted intermediate nodes.
   const visited = new Set<string>([contextId, brandedTargetId]);
   let current = match;
   while (current.node.mirrorOfNodeId) {
     const nextMirrorId = current.node.mirrorOfNodeId;
     if (visited.has(nextMirrorId)) {
-      throw new InkadeError(
-        "INVALID_PARENT_CYCLE",
-        `Mirroring outline node "${targetNodeId}" creates a cycle`,
-      );
+      throw new InkadeError("INVALID_PARENT_CYCLE", cycleMessage);
     }
     visited.add(nextMirrorId);
     const nextMatch = await deps.kernel.proseTree.findOutlineNodeByIdInWorkspace(
       principal.workspaceId,
       nextMirrorId,
+      { includeDeleted: true, includeTrashedDocuments: true },
     );
-    if (!nextMatch || nextMatch.node.deletedAt !== null) break;
-    const nextDoc = await deps.kernel.proseTree.getDocumentById(
-      principal.workspaceId,
-      nextMatch.documentId,
-    );
-    if (!nextDoc || nextDoc.trashedAt !== null) break;
-    const nextAccess = evaluateScopeAccess(
-      principal.scope,
-      "read",
-      { entityType: "document", spaceId: nextDoc.spaceId, tags: nextDoc.tags, trustTier: nextDoc.trustTier },
-      spaces,
-    );
-    if (!nextAccess.allowed) break;
+    if (!nextMatch) break;
     current = nextMatch;
   }
   return brandedTargetId;

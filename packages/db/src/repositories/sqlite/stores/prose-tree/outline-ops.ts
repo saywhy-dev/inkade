@@ -16,6 +16,7 @@ import {
 } from "@inkade/core";
 import { outlineNodes } from "../../../../schema/sqlite.ts";
 import type {
+  FindOutlineNodeInWorkspaceOptions,
   ListOutlineNodesOptions,
   OutlineCreateNodeOptions,
   OutlineNodeMutationOptions,
@@ -231,8 +232,14 @@ export class OutlineOps {
     );
   }
 
-  findOutlineNodeByIdInWorkspace(workspaceId: WorkspaceId, nodeId: OutlineNodeId): Promise<WorkspaceOutlineNodeMatch | null> {
-    return syncToPromise(() => findOutlineNodeByIdInWorkspaceSync(this.ctx, workspaceId, nodeId));
+  findOutlineNodeByIdInWorkspace(
+    workspaceId: WorkspaceId,
+    nodeId: OutlineNodeId,
+    options?: FindOutlineNodeInWorkspaceOptions,
+  ): Promise<WorkspaceOutlineNodeMatch | null> {
+    return syncToPromise(() =>
+      findOutlineNodeByIdInWorkspaceSync(this.ctx, workspaceId, nodeId, options),
+    );
   }
 
   listMirrorNodesOf(workspaceId: WorkspaceId, sourceNodeId: OutlineNodeId): Promise<readonly WorkspaceOutlineNodeMatch[]> {

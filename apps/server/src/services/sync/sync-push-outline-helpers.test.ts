@@ -5,6 +5,7 @@ import {
   createTestApp,
   expectInkadeError,
   makeOwnerPrincipal,
+  makeScopedPrincipal,
   registerAutoCleanup,
 } from "../../test/harness.ts";
 import {
@@ -285,5 +286,146 @@ describe("sync-push-outline-helpers", () => {
       resolveAuthorizedMirrorTarget(deps, owner, spaces, mirrorNodeC.id, warnings, rootNode.id),
       { status: 422, code: "INVALID_PARENT_CYCLE" },
     );
+  });
+
+  test("resolveAuthorizedMirrorTarget detects mirror cycles through unauthorized, trashed, or deleted intermediates without leaking IDs or titles", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-outline-helper-cycle-scope-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const secretSpace = await instance.kernel.workspaceAuth.createSpace(owner.workspaceId, {
+      name: "Top Secret Vault",
+      slug: "top-secret-vault",
+      parentId: null,
+    });
+    const spaces = await instance.kernel.workspaceAuth.listSpaces(owner.workspaceId, {
+      includeArchived: true,
+    });
+    const permittedDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Permitted Outline",
+      contentMarkdown: "",
+    });
+    const hiddenDoc = await instance.services.document.createDocument(owner, {
+      spaceId: secretSpace.id,
+      kind: "outline",
+      title: "Classified Secret Title",
+      contentMarkdown: "",
+    });
+    const trashedDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Trashed Intermediate Title",
+      contentMarkdown: "",
+    });
+
+    const nodeA = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: permittedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Node A",
+    });
+    const hiddenNode = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: hiddenDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Hidden middle",
+      mirrorOfNodeId: nodeA.id,
+    });
+    const entryViaHidden = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: permittedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Entry via hidden",
+      mirrorOfNodeId: hiddenNode.id,
+    });
+
+    const trashedMid = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: trashedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Trashed middle",
+      mirrorOfNodeId: nodeA.id,
+    });
+    const entryViaTrashed = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: permittedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Entry via trashed",
+      mirrorOfNodeId: trashedMid.id,
+    });
+    await instance.services.document.trashDocument(owner, trashedDoc.id);
+
+    const deletedMid = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: permittedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Deleted middle",
+      mirrorOfNodeId: nodeA.id,
+    });
+    const entryViaDeleted = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: permittedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Entry via deleted",
+      mirrorOfNodeId: deletedMid.id,
+    });
+    // Simulate a soft-deleted intermediate node whose incoming mirror pointer has not been unbound
+    // yet (e.g. concurrent sync push or legacy row); softDeleteOutlineNode normally clears it.
+    instance.sqlite
+      .query("UPDATE outline_nodes SET deleted_at = ? WHERE id = ?")
+      .run("2026-12-22T00:00:00.000Z", deletedMid.id);
+
+    // Non-cyclic chain through unauthorized intermediate stays permitted.
+    const unrelatedDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Unrelated Root",
+      contentMarkdown: "",
+    });
+    const unrelatedRoot = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: unrelatedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Root",
+    });
+    const hiddenNonCyclic = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: hiddenDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Hidden bridge",
+      mirrorOfNodeId: unrelatedRoot.id,
+    });
+    const entryNonCyclic = await instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: permittedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Non-cyclic entry",
+      mirrorOfNodeId: hiddenNonCyclic.id,
+    });
+
+    const restricted = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+    });
+    const deps = { kernel: instance.kernel } as Parameters<typeof resolveAuthorizedMirrorTarget>[0];
+    const warnings: string[] = [];
+
+    for (const [entryId, forbiddenId, forbiddenTitle] of [
+      [entryViaHidden.id, hiddenNode.id, "Classified Secret Title"],
+      [entryViaTrashed.id, trashedMid.id, "Trashed Intermediate Title"],
+      [entryViaDeleted.id, deletedMid.id, "Deleted middle"],
+    ] as const) {
+      let caught: unknown = null;
+      try {
+        await resolveAuthorizedMirrorTarget(deps, restricted, spaces, entryId, warnings, nodeA.id);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeTruthy();
+      expect((caught as { code?: string; httpStatus?: number }).code).toBe("INVALID_PARENT_CYCLE");
+      expect((caught as { code?: string; httpStatus?: number }).httpStatus).toBe(422);
+      const message = (caught as Error).message;
+      expect(message).toBe("Mirroring outline node creates a cycle");
+      expect(message).not.toContain(forbiddenId);
+      expect(message).not.toContain(forbiddenTitle);
+      expect(message).not.toContain(entryId);
+    }
+
+    expect(
+      await resolveAuthorizedMirrorTarget(deps, restricted, spaces, entryNonCyclic.id, warnings, nodeA.id),
+    ).toBe(entryNonCyclic.id);
   });
 });

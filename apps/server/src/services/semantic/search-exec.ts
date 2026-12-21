@@ -131,11 +131,13 @@ async function hydrateOramaHitsFromSqlite(params: {
       (oh.scopeRootType === CORE_ENTITY_TYPES.byKey.Document
         ? metaByKey.get(formatOramaEntityKey("document", oh.scopeRootId))
         : undefined);
-    if (
-      (oh.entityType === CORE_ENTITY_TYPES.byKey.Document ||
-        oh.scopeRootType === CORE_ENTITY_TYPES.byKey.Document) &&
-      !meta
-    ) {
+    const requiresHydratedMeta =
+      oh.entityType === CORE_ENTITY_TYPES.byKey.Document ||
+      oh.scopeRootType === CORE_ENTITY_TYPES.byKey.Document ||
+      (Boolean(kernel.work) &&
+        (oh.entityType === CORE_ENTITY_TYPES.byKey.Task ||
+          oh.entityType === CORE_ENTITY_TYPES.byKey.Project));
+    if (requiresHydratedMeta && !meta) {
       continue;
     }
     hydrated.set(oh.chunkId, {

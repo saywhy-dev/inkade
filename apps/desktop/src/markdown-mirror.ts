@@ -869,7 +869,11 @@ export function createScheduledMarkdownMirror<T = MarkdownMirrorRunResult>(
         if (inFlightPromise !== null) return;
         runNow().catch((error: unknown) => {
           lastError = error;
-          options.onError?.(error);
+          try {
+            options.onError?.(error);
+          } catch (callbackError) {
+            ignoreExpectedError(callbackError, "optimistic_secondary");
+          }
         });
       }, options.intervalMs);
     },

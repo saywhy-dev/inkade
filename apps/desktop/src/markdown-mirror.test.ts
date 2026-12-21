@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { sha256Hex } from "@inkade/core";
 import {
   createNodeMirrorFileSystem,
+  createScheduledMarkdownMirror,
   MarkdownMirrorOperationError,
   MIRROR_JOURNAL_FILENAME,
   MIRROR_MANIFEST_FILENAME,
@@ -715,6 +716,41 @@ describe("runMarkdownEscapeMirror real desktop directory writes", () => {
           reason: "unmanaged-path",
         },
       ]);
+    }
+  });
+
+  test("createScheduledMarkdownMirror isolates synchronous throws from options.onError without unhandled rejections", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    const mirrorFailure = new Error("mirror disk boom");
+    const callbackFailure = new Error("onError listener boom");
+    let attempts = 0;
+    const scheduler = createScheduledMarkdownMirror({
+      intervalMs: 15,
+      runMirror: () => {
+        attempts += 1;
+        if (attempts === 1) return Promise.reject(mirrorFailure);
+        return Promise.resolve("recovered");
+      },
+      onError: () => {
+        throw callbackFailure;
+      },
+    });
+    try {
+      scheduler.start();
+      await new Promise((resolve) => setTimeout(resolve, 65));
+      expect(attempts).toBeGreaterThanOrEqual(2);
+      expect(scheduler.isRunning()).toBe(false);
+      // Second run succeeded and cleared lastError; waitForIdle stays clean.
+      await scheduler.waitForIdle?.();
+      expect(scheduler.getLastError()).toBeNull();
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      scheduler.stop();
+      process.off("unhandledRejection", onUnhandled);
     }
   });
 });

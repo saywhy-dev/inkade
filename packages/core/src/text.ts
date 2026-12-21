@@ -77,7 +77,7 @@ export function computeReadingStats(markdown: string): ReadingStats {
 }
 
 const FRONTMATTER_REGEX = /^---\n[\s\S]*?\n---(?:\n|$)/;
-const FENCE_OPEN_REGEX = /^[ \t]*(`{3,}|~{3,})([^\n]*)$/;
+const FENCE_OPEN_REGEX = /^ {0,3}(`{3,}|~{3,})([^\n]*)$/;
 const DROPPED_PLAIN_TEXT_FENCE_LANGS = new Set(["inkade-view", "inkade-pending"]);
 
 function stripMarkdownProseSegment(segment: string): string {

@@ -48,12 +48,41 @@ type RowActionState = Pick<
   | "navigation"
 >;
 
+async function writeClipboardWithToast(
+  value: string,
+  options: {
+    readonly successTitle?: string | undefined;
+    readonly successDescription?: string | undefined;
+    readonly failureTitle: string;
+  },
+): Promise<boolean> {
+  if (!value) return false;
+  const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+  if (!clipboard?.writeText) {
+    inkadeNotifier.error(options.failureTitle);
+    return false;
+  }
+  try {
+    await clipboard.writeText(value);
+    if (options.successTitle) {
+      inkadeNotifier.success(options.successTitle, options.successDescription);
+    }
+    return true;
+  } catch (err) {
+    inkadeNotifier.error(options.failureTitle, err);
+    return false;
+  }
+}
+
 function useLibraryDocShareAction(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   return useCreateShareLinkMutation({
     onSuccess: (link) => {
       const shareUrl = buildPublicShareUrl(resolveWebAppBaseUrl(), link.token);
-      void navigator.clipboard?.writeText(shareUrl);
-      inkadeNotifier.success(t("common.contextCopyLink"), shareUrl);
+      void writeClipboardWithToast(shareUrl, {
+        successTitle: t("common.contextCopyLink"),
+        successDescription: shareUrl,
+        failureTitle: t("controlUi.copyFailed"),
+      });
     },
     onError: (err) => inkadeNotifier.error(t("inspector.shareLinkCreateFailed"), err),
   });
@@ -165,11 +194,15 @@ export function useLibraryDocRowActions(
   });
   const openTagEditor = tagEditor.open;
 
-  const copyText = useCallback((value: string, title?: string): void => {
-    if (!value) return;
-    void navigator.clipboard?.writeText(value);
-    if (title) inkadeNotifier.success(title);
-  }, []);
+  const copyText = useCallback(
+    (value: string, title?: string): void => {
+      void writeClipboardWithToast(value, {
+        successTitle: title,
+        failureTitle: t("controlUi.copyFailed"),
+      });
+    },
+    [t],
+  );
 
   const failWith = useCallback<LibraryDocFailureHandler>(
     (failureKey) => (err) => inkadeNotifier.error(t(failureKey as "document.actionFailed"), err),

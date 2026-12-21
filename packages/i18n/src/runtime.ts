@@ -72,7 +72,10 @@ function createLocaleSwitchController(
     return pending;
   }
 
-  function commitLocale(locale: InkadeLocale, forceNotify = false): void {
+  function commitLocale(
+    locale: InkadeLocale,
+    forceNotify = false,
+  ): Promise<InkadeLocaleSwitchResult> {
     syncDocumentLang(locale);
     writeStoredLocale(locale);
     if (
@@ -80,29 +83,32 @@ function createLocaleSwitchController(
       normalizeInkadeLocale(inkadeI18n.language) !== locale ||
       !inkadeI18n.hasResourceBundle(locale, "translation")
     ) {
-      void inkadeI18n.changeLanguage(locale);
+      return Promise.resolve(inkadeI18n.changeLanguage(locale)).then(
+        () => ({ ok: true }),
+        (error: unknown) => ({ ok: false, error }),
+      );
     }
+    return Promise.resolve({ ok: true });
   }
 
   function switchLocale(locale: InkadeLocale): Promise<InkadeLocaleSwitchResult> {
     const seq = ++localeSwitchSeq;
     const hadBundle = inkadeI18n.hasResourceBundle(locale, "translation");
     if (hadBundle || !loadLocaleBundle) {
-      commitLocale(locale, false);
-      return Promise.resolve({ ok: true });
+      return commitLocale(locale, false);
     }
     return loadLocaleOnce(locale).then(
       () => {
         if (seq !== localeSwitchSeq) return { ok: false, stale: true };
-        commitLocale(locale, !hadBundle);
-        return { ok: true };
+        return commitLocale(locale, !hadBundle);
       },
-      (error: unknown) => {
+      (error: unknown) =>
         // A failed lazy load leaves i18next at the requested language even though rendering
         // falls back to the loaded catalog. Keep `i18n.language` consistent with that fallback.
-        void inkadeI18n.changeLanguage(fallbackLocale());
-        return { ok: false, error };
-      },
+        Promise.resolve(inkadeI18n.changeLanguage(fallbackLocale())).then(
+          () => ({ ok: false, error }),
+          () => ({ ok: false, error }),
+        ),
     );
   }
 

@@ -476,21 +476,28 @@ async function reconcileSingleEntityOutcome(
     originalRes.status === SYNC_MUTATION_STATUSES.byKey.Redirected;
 
   if (isAppliedOrRedirect) {
-    if (originalRes.status === SYNC_MUTATION_STATUSES.byKey.Redirected && originalRes.canonicalEntityId && originalRes.canonicalEntityId !== ref.entityId) {
+    let targetRef = ref;
+    if (
+      originalRes.status === SYNC_MUTATION_STATUSES.byKey.Redirected &&
+      originalRes.canonicalEntityId &&
+      originalRes.canonicalEntityId !== ref.entityId
+    ) {
       collector.dropBaselineKeys.add(entityKey);
-      const canonRef: EntityTargetRef = { entityType: ref.entityType, entityId: originalRes.canonicalEntityId };
-      collector.targetRefs.push(canonRef);
-      await recordConfirmedBaselineUpdate(collector, canonRef, originalRes);
-      collector.skipReplayWhenNoMutation.add(`${canonRef.entityType}:${canonRef.entityId}`);
-      return;
+      targetRef = { entityType: ref.entityType, entityId: originalRes.canonicalEntityId };
+      collector.targetRefs.push(targetRef);
     }
-    const restoredDoc = ref.entityType === CORE_ENTITY_TYPES.byKey.Document && rawEntity !== null && rawEntity.trashedAt === null;
+    const targetKey = `${targetRef.entityType}:${targetRef.entityId}`;
+    const restoredDoc =
+      targetRef.entityType === CORE_ENTITY_TYPES.byKey.Document &&
+      rawEntity !== null &&
+      rawEntity.trashedAt === null;
     const isActualDelete = (isDeleteSyncMutationOp(mutation.op) && !restoredDoc) || isTrashedDoc;
-    if (isActualDelete) collector.baselineUpdates.set(entityKey, { kind: "absent" });
-    else if (rawEntity !== null || isPlainRecord(originalRes.assignedFields)) {
-      await recordConfirmedBaselineUpdate(collector, ref, originalRes);
+    if (isActualDelete) {
+      collector.baselineUpdates.set(targetKey, { kind: "absent" });
+    } else if (rawEntity !== null || isPlainRecord(originalRes.assignedFields)) {
+      await recordConfirmedBaselineUpdate(collector, targetRef, originalRes);
     }
-    collector.skipReplayWhenNoMutation.add(entityKey);
+    collector.skipReplayWhenNoMutation.add(targetKey);
     return;
   }
   if (originalRes.status === SYNC_MUTATION_STATUSES.byKey.Conflict && rawEntity !== null) {

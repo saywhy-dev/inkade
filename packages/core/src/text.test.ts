@@ -32,4 +32,18 @@ describe("text.ts excerpt stripping", () => {
     const plain = stripMarkdownToPlainText(input);
     expect(plain).toBe("const x = #notHeading; Real Heading");
   });
+
+  it("enforces CommonMark 0-3 leading spaces for fenced code blocks and rejects backticks in backtick info strings", () => {
+    const threeSpaces = ["   ```ts", "const a = #code;", "   ```", "# After"].join("\n");
+    expect(stripMarkdownToPlainText(threeSpaces)).toBe("const a = #code; After");
+
+    const fourSpaces = ["    ```ts", "# NotTrapped", "**bold**"].join("\n");
+    expect(stripMarkdownToPlainText(fourSpaces)).toBe("ts NotTrapped bold");
+
+    const tabIndented = ["\t```ts", "# AlsoNotTrapped", "**strong**"].join("\n");
+    expect(stripMarkdownToPlainText(tabIndented)).toBe("ts AlsoNotTrapped strong");
+
+    const backtickInfo = ["```ts `meta`", "# OutsideFence", "**text**"].join("\n");
+    expect(stripMarkdownToPlainText(backtickInfo)).toBe("ts meta OutsideFence text");
+  });
 });
