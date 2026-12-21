@@ -4,7 +4,6 @@ import { asDocumentId, asEntityChunkId, asSpaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { OramaIndexService, type OramaChunkEntry } from "./orama-index-service.ts";
 import {
-  createChunkOramaDb,
   formatOramaEntityKey,
   toOramaDocShape,
 } from "./semantic/orama-schema.ts";
@@ -12,9 +11,9 @@ import {
 function makeEntry(params: {
   readonly chunkId: string;
   readonly entityId: string;
-  readonly title: string;
-  readonly contentText: string;
   readonly vector?: readonly number[] | undefined;
+  readonly kind?: "article" | "outline" | undefined;
+  readonly tags?: readonly string[] | undefined;
 }): OramaChunkEntry {
   return {
     chunk: {
@@ -27,58 +26,57 @@ function makeEntry(params: {
       entityId: params.entityId,
       chunkIndex: 0,
       headingPath: null,
-      contentText: params.contentText,
-      snippet: params.contentText.slice(0, 80),
+      contentText: "",
+      snippet: "",
       tokenCount: 10,
       contentHash: `hash_${params.chunkId}`,
       trustTier: "owner_authored",
       trashedAt: null,
       updatedAt: "2026-12-20T00:00:00.000Z",
     },
-    title: params.title,
-    kind: "article",
-    tags: ["orama-test"],
+    kind: params.kind ?? "article",
+    tags: params.tags ?? ["orama-test"],
     vector: params.vector ?? [1, 0, 0, 0],
   };
 }
 
-describe("OramaIndexService duplicate & recovery guarantees", () => {
+describe("OramaIndexService duplicate, recovery & LRU budget guarantees", () => {
   const modelKey = "local:test";
   const dim = 4;
 
   test("deduplicates repeated chunk IDs inside upsertEntityEntries and replaceWorkspaceIndex", async () => {
     const orama = new OramaIndexService();
     const docId = asDocumentId("doc_dup_1");
-    const first = makeEntry({ chunkId: "chk_same", entityId: docId, title: "Old Title", contentText: "stale alpha" });
-    const latest = makeEntry({ chunkId: "chk_same", entityId: docId, title: "New Title", contentText: "fresh omega" });
+    const first = makeEntry({ chunkId: "chk_same", entityId: docId, vector: [0, 1, 0, 0] });
+    const latest = makeEntry({ chunkId: "chk_same", entityId: docId, vector: [1, 0, 0, 0] });
 
     await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, dim, docId, [first, latest]);
     const hitsAfterUpsert = await orama.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "omega",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docId)],
       limit: 5,
     });
     expect(hitsAfterUpsert).toHaveLength(1);
-    expect(hitsAfterUpsert[0]?.title).toBe("New Title");
+    expect(hitsAfterUpsert[0]?.score).toBeGreaterThan(0.99);
 
     await orama.replaceWorkspaceIndex(DEFAULT_WORKSPACE_ID, modelKey, dim, [first, latest]);
     const hitsAfterReplace = await orama.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "omega",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docId)],
       limit: 5,
     });
     expect(hitsAfterReplace).toHaveLength(1);
-    expect(hitsAfterReplace[0]?.title).toBe("New Title");
+    expect(hitsAfterReplace[0]?.score).toBeGreaterThan(0.99);
   });
 
   test("detaches colliding chunk IDs moved across entities without DOCUMENT_ALREADY_EXISTS", async () => {
@@ -86,19 +84,19 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
     const docA = asDocumentId("doc_owner_a");
     const docB = asDocumentId("doc_owner_b");
     await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, dim, docA, [
-      makeEntry({ chunkId: "chk_shared", entityId: docA, title: "Owner A", contentText: "sharedtoken a" }),
+      makeEntry({ chunkId: "chk_shared", entityId: docA }),
     ]);
     await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, dim, docB, [
-      makeEntry({ chunkId: "chk_shared", entityId: docB, title: "Owner B", contentText: "sharedtoken b" }),
+      makeEntry({ chunkId: "chk_shared", entityId: docB }),
     ]);
 
     const hitsA = await orama.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "sharedtoken",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docA)],
       limit: 5,
     });
@@ -106,9 +104,9 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "sharedtoken",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docB)],
       limit: 5,
     });
@@ -121,9 +119,9 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "sharedtoken",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docB)],
       limit: 5,
     });
@@ -144,12 +142,7 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
   test("recovers from pre-existing untracked orphaned chunk IDs in Orama db", async () => {
     const orama = new OramaIndexService();
     const docId = asDocumentId("doc_orphan_recover");
-    const entry = makeEntry({
-      chunkId: "chk_orphan_1",
-      entityId: docId,
-      title: "Recovered",
-      contentText: "orphanrecovertoken",
-    });
+    const entry = makeEntry({ chunkId: "chk_orphan_1", entityId: docId, vector: [0, 1, 0, 0] });
     await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, dim, docId, [entry]);
 
     // Simulate a prior half-failed insert where Orama holds the chunk ID but entityChunkIds dropped it.
@@ -160,33 +153,26 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
     slot.liveBucket.entityChunkIds.clear();
     slot.liveBucket.chunkIdToEntityKey.clear();
 
-    const updated = makeEntry({
-      chunkId: "chk_orphan_1",
-      entityId: docId,
-      title: "Recovered V2",
-      contentText: "orphanrecovertoken v2",
-    });
+    const updated = makeEntry({ chunkId: "chk_orphan_1", entityId: docId, vector: [1, 0, 0, 0] });
     await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, dim, docId, [updated]);
     const hits = await orama.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "orphanrecovertoken",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docId)],
       limit: 5,
     });
     expect(hits).toHaveLength(1);
-    expect(hits[0]?.title).toBe("Recovered V2");
+    expect(hits[0]?.score).toBeGreaterThan(0.99);
 
     // Also test direct orphan injection inside Orama DB followed by batched insert (> 50 chunks)
     const bigEntries = Array.from({ length: 120 }, (_, i) =>
       makeEntry({
         chunkId: `chk_big_${i}`,
         entityId: "doc_big_orama",
-        title: `Big ${i}`,
-        contentText: `bigoramatoken item${i}`,
       }),
     );
     await insertMultiple(slot.liveBucket.db, [toOramaDocShape(bigEntries[55]!)], 1);
@@ -196,9 +182,9 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "bigoramatoken",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", "doc_big_orama")],
       limit: 5,
     });
@@ -213,23 +199,23 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
     expect(orama.getActiveDimensionsForModel(DEFAULT_WORKSPACE_ID, modelKey)).toBeNull();
 
     await orama.replaceWorkspaceIndex(DEFAULT_WORKSPACE_ID, modelKey, dim, [
-      makeEntry({ chunkId: "chk_keep_1", entityId: docA, title: "Keep 1", contentText: "keepone alpha" }),
-      makeEntry({ chunkId: "chk_move_2", entityId: docA, title: "Move 2", contentText: "movetwo beta" }),
+      makeEntry({ chunkId: "chk_keep_1", entityId: docA }),
+      makeEntry({ chunkId: "chk_move_2", entityId: docA }),
     ]);
     expect(orama.hasAnyHydratedForModel(DEFAULT_WORKSPACE_ID, modelKey)).toBe(true);
     expect(orama.hasAnyHydratedForModel(DEFAULT_WORKSPACE_ID, "local:other")).toBe(false);
     expect(orama.getActiveDimensionsForModel(DEFAULT_WORKSPACE_ID, modelKey)).toBe(dim);
 
     await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, dim, docB, [
-      makeEntry({ chunkId: "chk_move_2", entityId: docB, title: "Moved to B", contentText: "movetwo gamma" }),
+      makeEntry({ chunkId: "chk_move_2", entityId: docB }),
     ]);
     const docAHits = await orama.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "keepone",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docA)],
       limit: 5,
     });
@@ -240,9 +226,9 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "keepone",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docA)],
       limit: 5,
     });
@@ -250,8 +236,9 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
 
     // Replacing model in one workspace must not evict another workspace's slot.
     const otherWs = "ws_other_isolation" as typeof DEFAULT_WORKSPACE_ID;
+    const otherBase = makeEntry({ chunkId: "chk_other_ws", entityId: docA });
     await orama.replaceWorkspaceIndex(otherWs, "local:keep", dim, [
-      { ...makeEntry({ chunkId: "chk_other_ws", entityId: docA, title: "OtherWS", contentText: "otherws" }), chunk: { ...makeEntry({ chunkId: "chk_other_ws", entityId: docA, title: "OtherWS", contentText: "otherws" }).chunk, workspaceId: otherWs } },
+      { ...otherBase, chunk: { ...otherBase.chunk, workspaceId: otherWs } },
     ]);
     await orama.replaceWorkspaceIndex(DEFAULT_WORKSPACE_ID, "local:new", dim, []);
     expect(orama.hasAnyHydratedForModel(otherWs, "local:keep")).toBe(true);
@@ -262,18 +249,18 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
     // Changing vector dimensions removes the entity from the stale slot without crashing.
     const docC = asDocumentId("doc_dim_switch");
     await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, 4, docC, [
-      makeEntry({ chunkId: "chk_dim_4", entityId: docC, title: "Dim4", contentText: "dimswitchtoken old", vector: [1, 0, 0, 0] }),
+      makeEntry({ chunkId: "chk_dim_4", entityId: docC, vector: [1, 0, 0, 0] }),
     ]);
     await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, 6, docC, [
-      makeEntry({ chunkId: "chk_dim_6", entityId: docC, title: "Dim6", contentText: "dimswitchtoken new", vector: [1, 0, 0, 0, 0, 0] }),
+      makeEntry({ chunkId: "chk_dim_6", entityId: docC, vector: [1, 0, 0, 0, 0, 0] }),
     ]);
     const staleDimHits = await orama.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: 4,
-      mode: "keyword",
-      queryText: "dimswitchtoken",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docC)],
       limit: 5,
     });
@@ -282,24 +269,25 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: 6,
-      mode: "keyword",
-      queryText: "dimswitchtoken",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docC)],
       limit: 5,
     });
     expect(freshDimHits.map((h) => h.chunkId)).toEqual([asEntityChunkId("chk_dim_6")]);
 
     // Non-duplicate Orama errors must propagate and leave entityChunkIds empty (not stale).
-    let caughtBadTitle: unknown = null;
+    let caughtBadUpdatedAt: unknown = null;
     try {
+      const badEntry = makeEntry({ chunkId: "chk_bad", entityId: docC });
       await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, "local:err", 4, docC, [
-        { ...makeEntry({ chunkId: "chk_bad", entityId: docC, title: "Bad", contentText: "bad" }), title: 123 as unknown as string },
+        { ...badEntry, chunk: { ...badEntry.chunk, updatedAt: 123 as unknown as string } },
       ]);
     } catch (err) {
-      caughtBadTitle = err;
+      caughtBadUpdatedAt = err;
     }
-    expect(caughtBadTitle).toBeInstanceOf(Error);
+    expect(caughtBadUpdatedAt).toBeInstanceOf(Error);
     const errSlots = (orama as unknown as {
       slots: Map<string, { liveBucket: { entityChunkIds: Map<string, string[]>; lastUsedAt?: number }; lastUsedAt: number }>;
     }).slots;
@@ -308,20 +296,20 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
 
     // Same modelKey + same docId in a different workspace must NOT be evicted on dimension switch.
     const sameIdOtherWs = "ws_same_id_other" as typeof DEFAULT_WORKSPACE_ID;
-    const baseOtherEntry = makeEntry({ chunkId: "chk_ws_same", entityId: docC, title: "KeepWS", contentText: "keepwsmatch", vector: [1, 0, 0, 0] });
+    const baseOtherEntry = makeEntry({ chunkId: "chk_ws_same", entityId: docC, vector: [1, 0, 0, 0] });
     await orama.upsertDocumentEntries(sameIdOtherWs, modelKey, 4, docC, [
       { ...baseOtherEntry, chunk: { ...baseOtherEntry.chunk, workspaceId: sameIdOtherWs } },
     ]);
     await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, modelKey, 8, docC, [
-      makeEntry({ chunkId: "chk_ws_main_8", entityId: docC, title: "Main8", contentText: "keepwsmatch", vector: [1, 0, 0, 0, 0, 0, 0, 0] }),
+      makeEntry({ chunkId: "chk_ws_main_8", entityId: docC, vector: [1, 0, 0, 0, 0, 0, 0, 0] }),
     ]);
     const keptOtherWsHits = await orama.searchChunks({
       workspaceId: sameIdOtherWs,
       modelKey,
       dimensions: 4,
-      mode: "keyword",
-      queryText: "keepwsmatch",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docC)],
       limit: 5,
     });
@@ -358,7 +346,7 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
   test("upsertEntityEntriesIfActive skips unhydrated buckets, writes hydrated ones, and evicts stale dims", async () => {
     const orama = new OramaIndexService();
     const docId = asDocumentId("doc_lazy_skip");
-    const entry = makeEntry({ chunkId: "chk_lazy", entityId: docId, title: "Lazy", contentText: "lazyskip" });
+    const entry = makeEntry({ chunkId: "chk_lazy", entityId: docId });
 
     const wroteUnhydrated = await orama.upsertEntityEntriesIfActive(
       DEFAULT_WORKSPACE_ID,
@@ -380,7 +368,7 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
       modelKey,
       6,
       { entityType: "document", entityId: docId },
-      [makeEntry({ chunkId: "chk_lazy_6", entityId: docId, title: "Lazy6", contentText: "lazyskip6", vector: [1, 0, 0, 0, 0, 0] })],
+      [makeEntry({ chunkId: "chk_lazy_6", entityId: docId, vector: [1, 0, 0, 0, 0, 0] })],
     );
     expect(wroteOtherDim).toBe(false);
     expect(orama.isBucketHydrated(DEFAULT_WORKSPACE_ID, modelKey, 6)).toBe(false);
@@ -388,9 +376,9 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: 4,
-      mode: "keyword",
-      queryText: "lazyskip",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docId)],
       limit: 5,
     });
@@ -409,9 +397,9 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: 4,
-      mode: "keyword",
-      queryText: "lazyskip",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", docId)],
       limit: 5,
     });
@@ -422,7 +410,7 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
     const orama = new OramaIndexService();
     const docId = asDocumentId("doc_read_fast");
     await orama.replaceWorkspaceIndex(DEFAULT_WORKSPACE_ID, modelKey, dim, [
-      makeEntry({ chunkId: "chk_fast", entityId: docId, title: "Fast Read", contentText: "fastreadneedle" }),
+      makeEntry({ chunkId: "chk_fast", entityId: docId }),
     ]);
     const internalSlots = (orama as unknown as {
       slots: Map<string, { opTail: Promise<void> }>;
@@ -438,9 +426,9 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
           workspaceId: DEFAULT_WORKSPACE_ID,
           modelKey,
           dimensions: dim,
-          mode: "keyword",
-          queryText: "fastreadneedle",
-          queryVector: [],
+          mode: "semantic",
+          queryText: "",
+          queryVector: [1, 0, 0, 0],
           authorizedEntityKeys: [formatOramaEntityKey("document", docId)],
           limit: 5,
         }),
@@ -453,14 +441,20 @@ describe("OramaIndexService duplicate & recovery guarantees", () => {
     }
   });
 
-  test("Orama CJK tokenizer normalizationCache is bounded", () => {
-    const db = createChunkOramaDb(dim) as unknown as {
-      tokenizer: { normalizationCache: Map<string, string> };
-    };
-    const cache = db.tokenizer.normalizationCache;
-    for (let i = 0; i < 12_000; i += 1) {
-      cache.set(`tok_${i}`, `norm_${i}`);
-    }
-    expect(cache.size).toBeLessThanOrEqual(8_192);
+  test("enforceGlobalChunkBudget evicts coldest other slot before touching the active slot", async () => {
+    const orama = new OramaIndexService({ maxTotalChunks: 3 });
+    const wsA = "ws_budget_a" as typeof DEFAULT_WORKSPACE_ID;
+    const wsB = "ws_budget_b" as typeof DEFAULT_WORKSPACE_ID;
+    await orama.replaceWorkspaceIndex(wsA, modelKey, dim, [
+      makeEntry({ chunkId: "chk_a1", entityId: "doc_a1" }),
+      makeEntry({ chunkId: "chk_a2", entityId: "doc_a2" }),
+    ]);
+    await orama.replaceWorkspaceIndex(wsB, modelKey, dim, [
+      makeEntry({ chunkId: "chk_b1", entityId: "doc_b1" }),
+      makeEntry({ chunkId: "chk_b2", entityId: "doc_b2" }),
+    ]);
+    expect(orama.getTotalIndexedChunks()).toBe(2);
+    expect(orama.hasAnyHydratedForModel(wsA, modelKey)).toBe(false);
+    expect(orama.hasAnyHydratedForModel(wsB, modelKey)).toBe(true);
   });
 });

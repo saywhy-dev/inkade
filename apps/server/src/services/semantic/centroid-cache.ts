@@ -1,14 +1,12 @@
 import type {
   DocumentId,
-  DocumentRecord,
+  DocumentSummary,
   RelatedDocumentHit,
   WorkspaceId,
 } from "@inkade/core";
-import type { EntityChunkVectorRow } from "@inkade/db";
 import { BoundedLruCache } from "../../lib/bounded-cache.ts";
-import { averageVectors, cosineSimilarity } from "../../lib/rag.ts";
+import { cosineSimilarity } from "../../lib/rag.ts";
 import type { CachedDocCentroid } from "./types.ts";
-import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 const MAX_CENTROID_BUCKETS = 32;
 const MAX_CENTROID_DOCS_PER_BUCKET = 5000;
@@ -61,36 +59,19 @@ export class CentroidLruCache {
   }
 }
 
-export function rankRelatedDocumentVectors(params: {
+export function rankRelatedDocumentCentroids(params: {
   readonly cache: CentroidLruCache;
   readonly workspaceId: WorkspaceId;
   readonly modelKey: string;
-  readonly vectorRows: readonly EntityChunkVectorRow[];
+  readonly centroids: ReadonlyMap<DocumentId, readonly number[]>;
   readonly sourceDoc: { readonly id: DocumentId; readonly updatedAt: string };
   readonly limit: number;
 }): {
   readonly sourceCentroid: readonly number[] | null;
   readonly scoredDocIds: readonly { readonly docId: DocumentId; readonly similarity: number }[];
 } {
-  const { cache, workspaceId, modelKey, vectorRows, sourceDoc, limit } = params;
+  const { cache, workspaceId, modelKey, centroids, sourceDoc, limit } = params;
   const bucket = cache.getOrCreateBucket(workspaceId, modelKey);
-
-  const grouped = new Map<DocumentId, Array<readonly number[]>>();
-  for (const row of vectorRows) {
-    if (row.entityType !== CORE_ENTITY_TYPES.byKey.Document || row.vector.length === 0) continue;
-    const docId = row.entityId as DocumentId;
-    const list = grouped.get(docId);
-    if (list) list.push(row.vector);
-    else grouped.set(docId, [row.vector]);
-  }
-
-  const centroids = new Map<DocumentId, readonly number[]>();
-  for (const [docId, vecs] of grouped) {
-    const centroid = averageVectors(vecs);
-    if (centroid.length > 0) {
-      centroids.set(docId, centroid);
-    }
-  }
 
   const cachedSource = bucket.get(sourceDoc.id);
   const sourceCentroid =
@@ -121,7 +102,7 @@ export function rankRelatedDocumentVectors(params: {
 
 export function buildRelatedDocumentHits(
   scored: readonly { readonly docId: DocumentId; readonly similarity: number }[],
-  docsById: ReadonlyMap<DocumentId, DocumentRecord>,
+  docsById: ReadonlyMap<DocumentId, DocumentSummary>,
 ): readonly RelatedDocumentHit[] {
   const hits: RelatedDocumentHit[] = [];
   for (const item of scored) {

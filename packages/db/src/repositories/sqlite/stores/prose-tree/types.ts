@@ -137,6 +137,18 @@ export interface DocumentSeedIdentity extends DocumentSeedFingerprint {
   readonly createdAt: string;
 }
 
+/** Lightweight metadata projection used by async indexing freshness checks without reading body columns. */
+export interface DocumentIndexFreshnessMeta {
+  readonly id: DocumentId;
+  readonly spaceId: SpaceId;
+  readonly trustTier: ContentTrustTier;
+  readonly visibility: DocumentVisibility;
+  readonly trashedAt: string | null;
+  readonly updatedAt: string;
+  readonly version: number;
+  readonly tags: readonly string[];
+}
+
 export interface ListOutlineNodesOptions {
   readonly includeDeleted?: boolean | undefined;
 }

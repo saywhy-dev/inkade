@@ -1103,7 +1103,7 @@ describe("InkadeDbKernel Wave 1 contracts", () => {
           journalMode: "wal",
           foreignKeys: 1,
           tempStore: 2,
-          cacheSize: -64000,
+          cacheSize: -16000,
         });
       } finally {
         fileBundle.sqlite.close();

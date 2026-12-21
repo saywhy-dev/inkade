@@ -860,7 +860,7 @@ async function runDriver(config: BenchConfig): Promise<number> {
     const idleAfterHealthProbe = startScheduledHealthProbe(baseUrl, config.healthIntervalMs, config.healthTimeoutMs);
     if (config.idleSeconds > 0) await Bun.sleep(config.idleSeconds * 1_000);
     const idleAfterHealth = await idleAfterHealthProbe.stop();
-    const idleAfterRss = await fetchBenchJson<{ rssMb: number; peakRssMb: number }>(`${baseUrl}/__bench/gc`);
+    const idleAfterRss = await fetchBenchJson<RssSnapshot & { peakRssMb: number }>(`${baseUrl}/__bench/gc`);
     const rssHistory = await fetchBenchJson<{ peakRssMb: number; history: RssSnapshot[] }>(`${baseUrl}/__bench/history`);
 
     const budgets = evaluatePerfBudgets({
@@ -911,6 +911,11 @@ async function runDriver(config: BenchConfig): Promise<number> {
         peakDuringRunMb: rssHistory.peakRssMb,
         afterWriteDrainMb: writeBench.afterDrainRssMb,
         afterIdleRecoveryMb: idleAfterRss.rssMb,
+        externalMb: idleAfterRss.externalMb,
+        arrayBuffersMb: idleAfterRss.arrayBuffersMb,
+        hasActiveWorker: idleAfterRss.hasActiveWorker,
+        dbBytes: idleAfterRss.dbBytes,
+        walBytes: idleAfterRss.walBytes,
         historySampleCount: rssHistory.history.length,
         history: rssHistory.history,
       },

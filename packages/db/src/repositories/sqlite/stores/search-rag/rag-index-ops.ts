@@ -248,6 +248,20 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
       );
       if (!scopeOk) return [];
 
+      const isPaged = options.limit !== undefined || options.afterChunkId !== undefined;
+      if (options.afterChunkId) {
+        whereClauses.push("ec.id > ?");
+        params.push(options.afterChunkId);
+      }
+      const orderSql = isPaged
+        ? "ORDER BY ec.id ASC"
+        : "ORDER BY ec.entity_type ASC, ec.entity_id ASC, ec.chunk_index ASC";
+      let limitSql = "";
+      if (options.limit !== undefined) {
+        limitSql = "LIMIT ?";
+        params.push(Math.max(1, Math.min(Math.floor(options.limit), 2_000)));
+      }
+
       const rows = ctx.sqlite
         .query<typeof entityChunks.$inferSelect, Array<string | number>>(
           `SELECT ec.id, ec.workspace_id AS workspaceId, ec.space_id AS spaceId,
@@ -261,10 +275,46 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
            INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
            ${CHUNK_DOC_VISIBILITY_JOINS}
            WHERE ${whereClauses.join(" AND ")}
-           ORDER BY ec.entity_type ASC, ec.entity_id ASC, ec.chunk_index ASC`,
+           ${orderSql}
+           ${limitSql}`,
         )
         .all(...params);
       return rows.map(mapEntityChunkRow);
+    });
+  },
+
+  getEntityChunksByIds(
+    workspaceId: WorkspaceId,
+    chunkIds: readonly EntityChunkId[],
+  ): Promise<ReadonlyMap<EntityChunkId, EntityChunkRecord>> {
+    return syncToPromise(() => {
+      const result = new Map<EntityChunkId, EntityChunkRecord>();
+      if (chunkIds.length === 0) return result;
+      const uniqueIds = [...new Set(chunkIds)];
+      const BATCH_SIZE = 500;
+      for (let offset = 0; offset < uniqueIds.length; offset += BATCH_SIZE) {
+        const batch = uniqueIds.slice(offset, offset + BATCH_SIZE);
+        const placeholders = batch.map(() => "?").join(", ");
+        const rows = ctx.sqlite
+          .query<typeof entityChunks.$inferSelect, Array<string | number>>(
+            `SELECT ec.id, ec.workspace_id AS workspaceId, ec.space_id AS spaceId,
+                    ec.scope_root_type AS scopeRootType, ec.scope_root_id AS scopeRootId,
+                    ec.entity_type AS entityType, ec.entity_id AS entityId,
+                    ec.chunk_index AS chunkIndex, ec.heading_path AS headingPath,
+                    ec.token_count AS tokenCount, ec.snippet, ec.content_text AS contentText,
+                    ec.content_hash AS contentHash, ec.trust_tier AS trustTier,
+                    ec.trashed_at AS trashedAt, ec.updated_at AS updatedAt
+             FROM entity_chunks ec
+             INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
+             WHERE ec.workspace_id = ? AND ec.id IN (${placeholders}) AND ec.trashed_at IS NULL AND er.trashed_at IS NULL`,
+          )
+          .all(workspaceId, ...batch);
+        for (const row of rows) {
+          const mapped = mapEntityChunkRow(row);
+          result.set(mapped.id, mapped);
+        }
+      }
+      return result;
     });
   },
 
@@ -280,27 +330,49 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
   listChunkEmbeddings(
     workspaceId: WorkspaceId,
     modelKey: string,
-    options?: { readonly entityType?: OpenEntityType | undefined; readonly entityIds?: readonly string[] | undefined; readonly includeSystem?: boolean | undefined },
+    options?: {
+      readonly entityType?: OpenEntityType | undefined;
+      readonly entityIds?: readonly string[] | undefined;
+      readonly chunkIds?: readonly EntityChunkId[] | undefined;
+      readonly includeSystem?: boolean | undefined;
+    },
   ): Promise<readonly ChunkEmbeddingRecord[]> {
     return syncToPromise(() => {
       if (options?.entityIds !== undefined && options.entityIds.length === 0) return [];
-      const whereClauses: string[] = ["ce.workspace_id = ?", "ce.model_key = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
-      const params: Array<string | number> = [workspaceId, modelKey];
-      if (options?.entityType) {
-        whereClauses.push("ec.entity_type = ?");
-        params.push(options.entityType);
+      if (options?.chunkIds !== undefined && options.chunkIds.length === 0) return [];
+      const queryBatch = (chunkBatch?: readonly string[]): RawChunkEmbeddingRow[] => {
+        const whereClauses: string[] = ["ce.workspace_id = ?", "ce.model_key = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
+        const params: Array<string | number> = [workspaceId, modelKey];
+        if (options?.entityType) {
+          whereClauses.push("ec.entity_type = ?");
+          params.push(options.entityType);
+        }
+        if (chunkBatch && chunkBatch.length > 0) {
+          whereClauses.push(`ce.chunk_id IN (${chunkBatch.map(() => "?").join(", ")})`);
+          params.push(...chunkBatch);
+        }
+        appendChunkVisibilityAndIds(whereClauses, params, options?.includeSystem, options?.entityIds);
+        return ctx.sqlite
+          .query<RawChunkEmbeddingRow, Array<string | number>>(
+            `SELECT ce.chunk_id AS chunkId, ce.workspace_id AS workspaceId, ce.model_key AS modelKey,
+                    ce.dimensions, ce.vector_blob AS vectorBlob, ce.updated_at AS updatedAt
+             FROM chunk_embeddings ce
+             INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
+             INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
+             ${CHUNK_DOC_VISIBILITY_JOINS} WHERE ${whereClauses.join(" AND ")}`,
+          )
+          .all(...params);
+      };
+      const rows: RawChunkEmbeddingRow[] = [];
+      if (options?.chunkIds && options.chunkIds.length > 0) {
+        const uniqueChunkIds = [...new Set(options.chunkIds)];
+        const BATCH_SIZE = 500;
+        for (let offset = 0; offset < uniqueChunkIds.length; offset += BATCH_SIZE) {
+          rows.push(...queryBatch(uniqueChunkIds.slice(offset, offset + BATCH_SIZE)));
+        }
+      } else {
+        rows.push(...queryBatch());
       }
-      appendChunkVisibilityAndIds(whereClauses, params, options?.includeSystem, options?.entityIds);
-      const rows = ctx.sqlite
-        .query<RawChunkEmbeddingRow, Array<string | number>>(
-          `SELECT ce.chunk_id AS chunkId, ce.workspace_id AS workspaceId, ce.model_key AS modelKey,
-                  ce.dimensions, ce.vector_blob AS vectorBlob, ce.updated_at AS updatedAt
-           FROM chunk_embeddings ce
-           INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
-           INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
-           ${CHUNK_DOC_VISIBILITY_JOINS} WHERE ${whereClauses.join(" AND ")}`,
-        )
-        .all(...params);
       return rows.map((row) => ({
         chunkId: asEntityChunkId(row.chunkId), workspaceId: asWorkspaceId(row.workspaceId), modelKey: row.modelKey,
         dimensions: Number(row.dimensions), vector: decodeFloat32Vector(row.vectorBlob), updatedAt: row.updatedAt,
@@ -341,6 +413,18 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
       );
       if (!scopeOk) return [];
 
+      const isPaged = filter.limit !== undefined || filter.afterChunkId !== undefined;
+      if (filter.afterChunkId) {
+        whereClauses.push("ce.chunk_id > ?");
+        params.push(filter.afterChunkId);
+      }
+      const orderSql = isPaged ? "ORDER BY ce.chunk_id ASC" : "";
+      let limitSql = "";
+      if (filter.limit !== undefined) {
+        limitSql = "LIMIT ?";
+        params.push(Math.max(1, Math.min(Math.floor(filter.limit), 2_000)));
+      }
+
       const rows = ctx.sqlite
         .query<RawChunkVectorRow, Array<string | number>>(
           `SELECT ce.chunk_id AS chunkId, ec.entity_type AS entityType, ec.entity_id AS entityId,
@@ -351,7 +435,9 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
            INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
            INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
            ${CHUNK_DOC_VISIBILITY_JOINS}
-           WHERE ${whereClauses.join(" AND ")}`,
+           WHERE ${whereClauses.join(" AND ")}
+           ${orderSql}
+           ${limitSql}`,
         )
         .all(...params);
 

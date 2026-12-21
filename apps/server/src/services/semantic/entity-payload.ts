@@ -61,12 +61,15 @@ export function toChunkEntityInput(payload: EntityHydrationPayload): ChunkEntity
 export function buildEntityChunkDrafts(payload: EntityHydrationPayload): readonly EntityChunkDraft[] {
   const { target } = payload;
   if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
-    return chunkDocumentContent({
-      ...toChunkEntityInput(payload),
-      kind: payload.kind ?? "article",
-    });
+    return chunkDocumentContent(
+      {
+        ...toChunkEntityInput(payload),
+        kind: payload.kind ?? "article",
+      },
+      { tokenCounter: "estimate" },
+    );
   }
-  return chunkEntityContent(toChunkEntityInput(payload));
+  return chunkEntityContent(toChunkEntityInput(payload), { tokenCounter: "estimate" });
 }
 
 export async function buildDocumentHydrationPayload(

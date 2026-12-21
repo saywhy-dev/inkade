@@ -40,6 +40,8 @@ export function createProseTreeStore(ctx: SqliteRepoContext): ProseTreeStore {
     listInboxCandidateDocuments: (workspaceId, options) => document.listInboxCandidateDocuments(workspaceId, options),
     countInboxCandidateDocuments: (workspaceId, options) => document.countInboxCandidateDocuments(workspaceId, options),
     getDocumentById: (workspaceId, documentId) => document.getDocumentById(workspaceId, documentId),
+    getDocumentSummariesByIds: (workspaceId, ids) => document.getDocumentSummariesByIds(workspaceId, ids),
+    getDocumentIndexFreshnessMeta: (workspaceId, id) => document.getDocumentIndexFreshnessMeta(workspaceId, id),
     getDocumentBySlug: (workspaceId, slug) => document.getDocumentBySlug(workspaceId, slug),
     findActiveDocumentsBySlug: (workspaceId, slug, options) => document.findActiveDocumentsBySlug(workspaceId, slug, options),
     findDocumentBySourceUrl: (workspaceId, sourceUrl, options) => document.findDocumentBySourceUrl(workspaceId, sourceUrl, options),

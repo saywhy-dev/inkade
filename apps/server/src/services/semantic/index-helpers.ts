@@ -5,9 +5,11 @@ import {
   buildEmbeddingModelKey,
   CORE_ENTITY_TYPES,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+  DOCUMENT_VISIBILITIES,
   EMBEDDING_PROVIDER_PRESETS,
   isSystemInternalDocument,
   type ChunkEmbeddingRecord,
+  type DocumentId,
   type DocumentKind,
   type DocumentRecord,
   type EntityChunkDraft,
@@ -181,8 +183,8 @@ function haveSameTagSet(left: readonly string[], right: readonly string[]): bool
 }
 
 function hasSameIndexedMetadata(
-  before: EntityHydrationPayload,
-  after: EntityHydrationPayload,
+  before: Pick<EntityHydrationPayload, "updatedAt" | "spaceId" | "trustTier" | "tags">,
+  after: Pick<EntityHydrationPayload, "updatedAt" | "spaceId" | "trustTier" | "tags">,
 ): boolean {
   return (
     before.updatedAt === after.updatedAt &&
@@ -206,6 +208,37 @@ async function recheckEntityFreshness(params: {
   readonly expected: EntityHydrationPayload;
   readonly canRetry: boolean;
 }): Promise<FreshEntityGuardResult> {
+  if (params.target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
+    const freshMeta = await params.kernel.proseTree.getDocumentIndexFreshnessMeta(
+      params.workspaceId,
+      asDocumentId(params.target.entityId),
+    );
+    if (
+      !freshMeta ||
+      freshMeta.trashedAt !== null ||
+      freshMeta.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden
+    ) {
+      await removeEntityFromSearchIndexes(params);
+      return { action: "aborted" };
+    }
+    if (hasSameIndexedMetadata(params.expected, freshMeta)) {
+      return { action: "proceed" };
+    }
+    if (params.canRetry) {
+      const fullPayload = await loadEntityHydrationPayload(
+        params.kernel,
+        params.workspaceId,
+        params.target,
+      );
+      if (!fullPayload || fullPayload.trashedAt !== null) {
+        await removeEntityFromSearchIndexes(params);
+        return { action: "aborted" };
+      }
+      return { action: "retry", payload: fullPayload };
+    }
+    await removeEntityFromSearchIndexes(params);
+    return { action: "aborted" };
+  }
   const fresh = await loadEntityHydrationPayload(params.kernel, params.workspaceId, params.target);
   if (!fresh || fresh.trashedAt !== null) {
     await removeEntityFromSearchIndexes(params);
@@ -257,6 +290,7 @@ async function indexEntityPayload(params: {
     let ranAsync = false;
     if (largeDocWorker) {
       const workerResult = await largeDocWorker.chunkAndEmbedEntity(toChunkEntityInput(currentPayload), {
+        chunkingOptions: { tokenCounter: "estimate" },
         embedLocal: embedder.providerName === EMBEDDING_PROVIDER_PRESETS.byKey.Local,
         dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
       });
@@ -333,7 +367,6 @@ async function indexEntityPayload(params: {
       if (!emb || emb.vector.length === 0) continue;
       oramaEntries.push({
         chunk,
-        title: currentPayload.title,
         projectId: currentPayload.projectId ?? null,
         kind: currentPayload.kind ?? null,
         tags: currentPayload.tags,
@@ -412,11 +445,12 @@ export async function loadAndIndexSingleEntity(params: {
 }
 
 interface HydratedEntityMeta {
-  readonly title: string;
   readonly kind: DocumentKind | null;
   readonly projectId: ProjectId | null;
   readonly tags: readonly string[];
 }
+
+const HYDRATE_CHUNK_PAGE_SIZE = 512;
 
 export async function hydrateOramaFromEntityChunks(params: {
   readonly kernel: SemanticSearchKernel;
@@ -426,78 +460,98 @@ export async function hydrateOramaFromEntityChunks(params: {
   readonly activeDimensions: number;
 }): Promise<void> {
   const { kernel, oramaIndex, workspaceId, effectiveModelKey, activeDimensions } = params;
-  const allChunks = await kernel.searchRag.listEntityChunks(workspaceId, { includeSystem: false });
-  if (allChunks.length === 0) {
-    await oramaIndex.replaceWorkspaceIndex(workspaceId, effectiveModelKey, activeDimensions, []);
-    return;
-  }
-
-  const allEmbs = await kernel.searchRag.listChunkEmbeddings(workspaceId, effectiveModelKey, {
-    includeSystem: false,
-  });
-  const embMap = new Map(allEmbs.map((e) => [e.chunkId, e]));
-  const metaByKey = new Map<string, HydratedEntityMeta>();
-
-  const uniqueKeys = new Map<string, EntityRef>();
-  for (const c of allChunks) {
-    const key = `${c.entityType}:${c.entityId}`;
-    if (!uniqueKeys.has(key)) uniqueKeys.set(key, { entityType: c.entityType, entityId: c.entityId });
-  }
-
-  const uniqueEntries = [...uniqueKeys.entries()];
-  const META_HYDRATE_BATCH_SIZE = 64;
-  for (let offset = 0; offset < uniqueEntries.length; offset += META_HYDRATE_BATCH_SIZE) {
-    const batch = uniqueEntries.slice(offset, offset + META_HYDRATE_BATCH_SIZE);
-    await Promise.all(
-      batch.map(async ([key, ref]) => {
-        if (ref.entityType === CORE_ENTITY_TYPES.byKey.Document) {
-          const doc = await kernel.proseTree.getDocumentById(workspaceId, asDocumentId(ref.entityId));
-          if (doc && doc.trashedAt === null && !isSystemInternalDocument(doc)) {
-            metaByKey.set(key, { title: doc.title, kind: doc.kind, projectId: null, tags: doc.tags });
-          }
-        } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.Task && kernel.work) {
-          const task = await kernel.work.getTaskById(workspaceId, asTaskId(ref.entityId));
-          if (task && task.trashedAt === null) {
-            metaByKey.set(key, {
-              title: task.taskKey ? `${task.taskKey} ${task.title}` : task.title,
-              kind: null,
-              projectId: task.projectId,
-              tags: task.tags,
-            });
-          }
-        } else if (ref.entityType === CORE_ENTITY_TYPES.byKey.Project && kernel.work) {
-          const project = await kernel.work.getProjectById(workspaceId, asProjectId(ref.entityId));
-          if (project && project.archivedAt === null) {
-            metaByKey.set(key, {
-              title: `${project.keyPrefix}: ${project.name}`,
-              kind: null,
-              projectId: project.id,
-              tags: [],
-            });
-          }
-        }
-      }),
-    );
-    if (offset + META_HYDRATE_BATCH_SIZE < uniqueEntries.length) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
-  }
-
+  const metaByKey = new Map<string, HydratedEntityMeta | null>();
   const entries: OramaChunkEntry[] = [];
-  for (const c of allChunks) {
-    const emb = embMap.get(c.id);
-    if (!emb || emb.vector.length !== activeDimensions) continue;
-    const key = `${c.entityType}:${c.entityId}`;
-    const meta = metaByKey.get(key);
-    if (c.entityType === CORE_ENTITY_TYPES.byKey.Document && !meta) continue;
-    entries.push({
-      chunk: c,
-      title: meta?.title ?? c.entityId,
-      projectId: meta?.projectId ?? null,
-      kind: meta?.kind ?? null,
-      tags: meta?.tags ?? [],
-      vector: emb.vector,
+  let afterChunkId: string | undefined;
+
+  for (;;) {
+    const chunkPage = await kernel.searchRag.listEntityChunks(workspaceId, {
+      includeSystem: false,
+      limit: HYDRATE_CHUNK_PAGE_SIZE,
+      ...(afterChunkId !== undefined ? { afterChunkId } : {}),
     });
+    if (chunkPage.length === 0) break;
+
+    const embs = await kernel.searchRag.listChunkEmbeddings(workspaceId, effectiveModelKey, {
+      chunkIds: chunkPage.map((c) => c.id),
+      includeSystem: false,
+    });
+    const embMap = new Map(embs.map((e) => [e.chunkId, e]));
+
+    const missingDocIds: DocumentId[] = [];
+    const missingTaskIds: string[] = [];
+    const missingProjectIds: string[] = [];
+    const seenMissing = new Set<string>();
+    for (const c of chunkPage) {
+      const key = `${c.entityType}:${c.entityId}`;
+      if (metaByKey.has(key) || seenMissing.has(key)) continue;
+      seenMissing.add(key);
+      if (c.entityType === CORE_ENTITY_TYPES.byKey.Document) {
+        missingDocIds.push(asDocumentId(c.entityId));
+      } else if (c.entityType === CORE_ENTITY_TYPES.byKey.Task) {
+        missingTaskIds.push(c.entityId);
+      } else if (c.entityType === CORE_ENTITY_TYPES.byKey.Project) {
+        missingProjectIds.push(c.entityId);
+      }
+    }
+
+    if (missingDocIds.length > 0) {
+      const summaries = await kernel.proseTree.getDocumentSummariesByIds(workspaceId, missingDocIds);
+      for (const docId of missingDocIds) {
+        const doc = summaries.get(docId);
+        metaByKey.set(
+          `document:${docId}`,
+          doc && doc.trashedAt === null && !isSystemInternalDocument(doc)
+            ? { kind: doc.kind, projectId: null, tags: doc.tags }
+            : null,
+        );
+      }
+    }
+    if (missingTaskIds.length > 0 && kernel.work) {
+      await Promise.all(
+        missingTaskIds.map(async (taskId) => {
+          const task = await kernel.work.getTaskById(workspaceId, asTaskId(taskId));
+          metaByKey.set(
+            `task:${taskId}`,
+            task && task.trashedAt === null
+              ? { kind: null, projectId: task.projectId, tags: task.tags }
+              : null,
+          );
+        }),
+      );
+    }
+    if (missingProjectIds.length > 0 && kernel.work) {
+      await Promise.all(
+        missingProjectIds.map(async (projectId) => {
+          const project = await kernel.work.getProjectById(workspaceId, asProjectId(projectId));
+          metaByKey.set(
+            `project:${projectId}`,
+            project && project.archivedAt === null
+              ? { kind: null, projectId: project.id, tags: [] }
+              : null,
+          );
+        }),
+      );
+    }
+
+    for (const c of chunkPage) {
+      const emb = embMap.get(c.id);
+      if (!emb || emb.vector.length !== activeDimensions) continue;
+      const meta = metaByKey.get(`${c.entityType}:${c.entityId}`) ?? null;
+      if (c.entityType === CORE_ENTITY_TYPES.byKey.Document && !meta) continue;
+      entries.push({
+        chunk: c,
+        projectId: meta?.projectId ?? null,
+        kind: meta?.kind ?? null,
+        tags: meta?.tags ?? [],
+        vector: emb.vector,
+      });
+    }
+
+    if (chunkPage.length < HYDRATE_CHUNK_PAGE_SIZE) break;
+    afterChunkId = chunkPage[chunkPage.length - 1]?.id;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
+
   await oramaIndex.replaceWorkspaceIndex(workspaceId, effectiveModelKey, activeDimensions, entries);
 }

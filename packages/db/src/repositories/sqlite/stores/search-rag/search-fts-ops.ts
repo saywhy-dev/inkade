@@ -133,6 +133,46 @@ function highlightBoundedSnippet(windowText: string, terms: readonly string[]): 
   });
 }
 
+interface RawChunkSnippetRow {
+  readonly hit_pos: number;
+  readonly window_text: string;
+}
+
+function scanBodyChunksForSnippet(
+  chunkStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
+  sliceStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
+  rowid: number,
+  bodyLen: number,
+  lowerTerms: readonly string[],
+): RawSnippetWindowRow | null {
+  const maxTermLen = lowerTerms.reduce((max, term) => Math.max(max, term.length), 0);
+  const overlap = Math.min(
+    SNIPPET_HEAD_FAST_CHARS - 4_096,
+    Math.max(SNIPPET_WINDOW_CHARS + SNIPPET_LEADING_CONTEXT_CHARS, maxTermLen + SNIPPET_WINDOW_CHARS),
+  );
+  const stride = Math.max(4_096, SNIPPET_HEAD_FAST_CHARS - overlap);
+  let offset = Math.max(1, SNIPPET_HEAD_FAST_CHARS - overlap + 1);
+  while (offset <= bodyLen) {
+    const chunkLen = Math.min(SNIPPET_HEAD_FAST_CHARS, bodyLen - offset + 1);
+    const chunkWin = chunkStmt.get(offset, chunkLen, rowid, ...lowerTerms) as RawChunkSnippetRow | null;
+    if (chunkWin && chunkWin.hit_pos > 0) {
+      const globalHitPos = offset - 1 + chunkWin.hit_pos;
+      const startPos =
+        globalHitPos > SNIPPET_LEADING_CONTEXT_CHARS ? globalHitPos - SNIPPET_LEADING_CONTEXT_CHARS : 1;
+      const localStart = startPos - offset + 1;
+      const crossesChunkEnd = localStart + SNIPPET_WINDOW_CHARS - 1 > chunkLen && offset + chunkLen <= bodyLen;
+      if (crossesChunkEnd) {
+        const sliceRow = sliceStmt.get(startPos, SNIPPET_WINDOW_CHARS, rowid) as { window_text: string } | null;
+        return { body_len: bodyLen, hit_pos: globalHitPos, window_text: sliceRow?.window_text ?? chunkWin.window_text };
+      }
+      return { body_len: bodyLen, hit_pos: globalHitPos, window_text: chunkWin.window_text };
+    }
+    if (offset + chunkLen > bodyLen) break;
+    offset += stride;
+  }
+  return null;
+}
+
 function loadBoundedSnippetsForRows(
   ctx: SqliteRepoContext,
   rows: readonly RawSearchFtsRow[],
@@ -141,9 +181,10 @@ function loadBoundedSnippetsForRows(
   const snippets = new Map<number, string>();
   if (rows.length === 0) return snippets;
   const terms = extractFtsSearchTerms(rawQuery);
+  const lowerTerms = terms.map((t) => t.toLowerCase());
   const hitPosExpr =
-    terms.length > 0
-      ? `COALESCE(${terms.map(() => "NULLIF(instr(lower_text, ?), 0)").join(", ")}, 0)`
+    lowerTerms.length > 0
+      ? `COALESCE(${lowerTerms.map(() => "NULLIF(instr(lower_text, ?), 0)").join(", ")}, 0)`
       : "0";
   const headStmt = ctx.sqlite.prepare<RawSnippetWindowRow, Array<string | number>>(
     `WITH target AS (
@@ -164,33 +205,42 @@ function loadBoundedSnippetsForRows(
        substr(head_text, CASE WHEN hit_pos > ${SNIPPET_LEADING_CONTEXT_CHARS} THEN hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS} ELSE 1 END, ${SNIPPET_WINDOW_CHARS}) AS window_text
      FROM located`,
   );
-  const fullStmt = ctx.sqlite.prepare<RawSnippetWindowRow, Array<string | number>>(
-    `WITH target AS (SELECT body FROM search_fts WHERE rowid = ?),
+  const chunkStmt = ctx.sqlite.prepare<RawChunkSnippetRow, Array<string | number>>(
+    `WITH chunk AS (
+       SELECT substr(body, ?, ?) AS chunk_text FROM search_fts WHERE rowid = ?
+     ),
      lowered AS (
-       SELECT length(body) AS body_len, body, lower(body) AS lower_text FROM target
+       SELECT chunk_text, lower(chunk_text) AS lower_text FROM chunk
      ),
      located AS (
-       SELECT body_len, ${hitPosExpr} AS hit_pos, body FROM lowered
+       SELECT chunk_text, ${hitPosExpr} AS hit_pos FROM lowered
      )
      SELECT
-       body_len,
        hit_pos,
-       substr(body, CASE WHEN hit_pos > ${SNIPPET_LEADING_CONTEXT_CHARS} THEN hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS} ELSE 1 END, ${SNIPPET_WINDOW_CHARS}) AS window_text
+       substr(chunk_text, CASE WHEN hit_pos > ${SNIPPET_LEADING_CONTEXT_CHARS} THEN hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS} ELSE 1 END, ${SNIPPET_WINDOW_CHARS}) AS window_text
      FROM located`,
+  );
+  const sliceStmt = ctx.sqlite.prepare<{ window_text: string }, [number, number, number]>(
+    "SELECT substr(body, ?, ?) AS window_text FROM search_fts WHERE rowid = ?",
   );
 
   try {
     for (const row of rows) {
-      let win = headStmt.get(row.fts_rowid, ...terms);
-      if (win && win.body_len > SNIPPET_HEAD_FAST_CHARS && terms.length > 0) {
+      let win = headStmt.get(row.fts_rowid, ...lowerTerms);
+      if (win && win.body_len > SNIPPET_HEAD_FAST_CHARS && lowerTerms.length > 0) {
         const headStartPos =
           win.hit_pos > SNIPPET_LEADING_CONTEXT_CHARS
             ? win.hit_pos - SNIPPET_LEADING_CONTEXT_CHARS
             : 1;
         const crossesHeadBoundary =
           win.hit_pos > 0 && headStartPos - 1 + SNIPPET_WINDOW_CHARS > SNIPPET_HEAD_FAST_CHARS;
-        if (win.hit_pos === 0 || crossesHeadBoundary) {
-          win = fullStmt.get(row.fts_rowid, ...terms);
+        if (win.hit_pos === 0) {
+          win = scanBodyChunksForSnippet(chunkStmt, sliceStmt, row.fts_rowid, win.body_len, lowerTerms) ?? win;
+        } else if (crossesHeadBoundary) {
+          const sliceRow = sliceStmt.get(headStartPos, SNIPPET_WINDOW_CHARS, row.fts_rowid);
+          if (sliceRow) {
+            win = { body_len: win.body_len, hit_pos: win.hit_pos, window_text: sliceRow.window_text };
+          }
         }
       }
       if (!win || !win.window_text) {
@@ -213,7 +263,8 @@ function loadBoundedSnippetsForRows(
     }
   } finally {
     headStmt.finalize();
-    fullStmt.finalize();
+    chunkStmt.finalize();
+    sliceStmt.finalize();
   }
   return snippets;
 }

@@ -97,7 +97,7 @@ describe("LargeDocWorkerService", () => {
     ]);
 
     expect(chunkRes.ranAsync).toBe(true);
-    const expectedDrafts = chunkEntityContent(input);
+    const expectedDrafts = chunkEntityContent(input, { tokenCounter: "estimate" });
     expect(chunkRes.drafts).toEqual(expectedDrafts);
     expect(chunkRes.localVectors).not.toBeNull();
     expect(chunkRes.localVectors).toHaveLength(expectedDrafts.length);
@@ -311,13 +311,16 @@ describe("LargeDocWorkerService", () => {
       );
       expect(chunkRes.ranAsync).toBe(true);
       expect(chunkRes.drafts).toEqual(
-        chunkEntityContent({
-          entityType: "document",
-          entityId: "doc_fallback_chunk",
-          title: "Fallback",
-          kind: "article",
-          contentMarkdown: md,
-        }),
+        chunkEntityContent(
+          {
+            entityType: "document",
+            entityId: "doc_fallback_chunk",
+            title: "Fallback",
+            kind: "article",
+            contentMarkdown: md,
+          },
+          { tokenCounter: "estimate" },
+        ),
       );
       expect(chunkRes.localVectors).toHaveLength(chunkRes.drafts.length);
       expect(warnings.length).toBeGreaterThanOrEqual(1);
@@ -494,9 +497,9 @@ describe("LargeDocWorkerService", () => {
       workspaceId: principal.workspaceId,
       modelKey: "openai:c1-race-mock",
       dimensions: 16,
-      mode: "keyword",
-      queryText: "raceembedneedle",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: computeLocalTextEmbedding("raceembedneedle content to embed", 16),
       authorizedEntityKeys: [`document:${doc.id}`],
       limit: 5,
     });
@@ -573,9 +576,9 @@ describe("LargeDocWorkerService", () => {
       workspaceId: principal.workspaceId,
       modelKey: "openai:c1-tag-race",
       dimensions: 16,
-      mode: "keyword",
-      queryText: "tagraceneedle",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: computeLocalTextEmbedding("tagraceneedle body", 16),
       authorizedEntityKeys: [`document:${tagDoc.id}`],
       tag: "open",
       limit: 5,
@@ -585,9 +588,9 @@ describe("LargeDocWorkerService", () => {
       workspaceId: principal.workspaceId,
       modelKey: "openai:c1-tag-race",
       dimensions: 16,
-      mode: "keyword",
-      queryText: "tagraceneedle",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: computeLocalTextEmbedding("tagraceneedle body", 16),
       authorizedEntityKeys: [`document:${tagDoc.id}`],
       tag: "secret",
       limit: 5,

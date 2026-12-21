@@ -9,7 +9,7 @@ import {
   type OpenEntityType,
   type SpaceId,
 } from "@inkade/core";
-import type { EntityChunkVectorRow, ListEntityChunkVectorsFilter } from "@inkade/db";
+import type { ListEntityChunkVectorsFilter } from "@inkade/db";
 import type { Principal } from "../../types.ts";
 import { assertScope, buildScopeFilter, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import { formatOramaEntityKey } from "./orama-schema.ts";
@@ -263,14 +263,4 @@ export async function collectFtsChunkHits(params: {
     });
   }
   return ftsEntries;
-}
-
-export function extractAuthorizedKeysFromVectors(
-  rows: readonly EntityChunkVectorRow[],
-): string[] {
-  const seen = new Set<string>();
-  for (const row of rows) {
-    seen.add(formatOramaEntityKey(row.entityType, row.entityId));
-  }
-  return [...seen];
 }

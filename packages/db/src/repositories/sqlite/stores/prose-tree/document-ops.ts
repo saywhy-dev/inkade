@@ -1,5 +1,7 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import {
+  asDocumentId,
+  asSpaceId,
   InkadeError,
   normalizeDocumentSlug,
   type CreateDocumentInput,
@@ -14,6 +16,7 @@ import {
 import { documents } from "../../../../schema/sqlite.ts";
 import type {
   CreateDocumentOptions,
+  DocumentIndexFreshnessMeta,
   DocumentSeedIdentity,
   FindDocumentBySourceUrlOptions,
   InboxCandidateDocumentCounts,
@@ -56,7 +59,12 @@ import {
   reloadUpdatedDocumentSync,
   resolveSavedTagsSync,
 } from "./document-update-plan.ts";
-import { assertStrictIsoTimestamp, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
+import {
+  assertStrictIsoTimestamp,
+  loadTagsForEntitiesSync,
+  syncToPromise,
+  type SqliteRepoContext,
+} from "../../helpers/index.ts";
 import { mapDocumentRow, mapDocumentSummaryRow } from "../../mappers/documents.ts";
 import { buildEntityScopeConditions, type EntityScopePushdownFilter } from "../../scope-pushdown.ts";
 
@@ -142,6 +150,64 @@ export class DocumentOps {
         .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
         .get();
       return row ? hydrateDocumentRowSync(this.ctx, row) : null;
+    });
+  }
+
+  getDocumentSummariesByIds(
+    workspaceId: WorkspaceId,
+    ids: readonly DocumentId[],
+  ): Promise<ReadonlyMap<DocumentId, DocumentSummary>> {
+    return syncToPromise(() => {
+      const result = new Map<DocumentId, DocumentSummary>();
+      if (ids.length === 0) return result;
+      const uniqueIds = [...new Set(ids)];
+      const BATCH_SIZE = 500;
+      for (let offset = 0; offset < uniqueIds.length; offset += BATCH_SIZE) {
+        const batchIds = uniqueIds.slice(offset, offset + BATCH_SIZE);
+        const rows = this.ctx.db
+          .select(DOCUMENT_SUMMARY_COLUMNS)
+          .from(documents)
+          .where(and(eq(documents.workspaceId, workspaceId), inArray(documents.id, batchIds)))
+          .all();
+        const hydrated = hydrateDocumentRowsSync(this.ctx, rows, mapDocumentSummaryRow);
+        for (const summary of hydrated) {
+          result.set(summary.id, summary);
+        }
+      }
+      return result;
+    });
+  }
+
+  getDocumentIndexFreshnessMeta(
+    workspaceId: WorkspaceId,
+    id: DocumentId,
+  ): Promise<DocumentIndexFreshnessMeta | null> {
+    return syncToPromise(() => {
+      const row = this.ctx.db
+        .select({
+          id: documents.id,
+          spaceId: documents.spaceId,
+          trustTier: documents.trustTier,
+          visibility: documents.visibility,
+          trashedAt: documents.trashedAt,
+          updatedAt: documents.updatedAt,
+          version: documents.version,
+        })
+        .from(documents)
+        .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, id)))
+        .get();
+      if (!row) return null;
+      const tags = loadTagsForEntitiesSync(this.ctx.db, workspaceId, "document", [row.id]).get(row.id) ?? [];
+      return {
+        id: asDocumentId(row.id),
+        spaceId: asSpaceId(row.spaceId),
+        trustTier: row.trustTier,
+        visibility: row.visibility,
+        trashedAt: row.trashedAt,
+        updatedAt: row.updatedAt,
+        version: row.version,
+        tags,
+      };
     });
   }
 

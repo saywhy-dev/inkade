@@ -73,7 +73,11 @@ self.onmessage = (event: MessageEvent<LargeDocWorkerRequest>) => {
       });
       return;
     }
-    const drafts = chunkEntityContent(req.input, req.options);
+    const chunkOptions: ChunkingOptions = {
+      ...req.options,
+      tokenCounter: req.options?.tokenCounter ?? "estimate",
+    };
+    const drafts = chunkEntityContent(req.input, chunkOptions);
     const localVectors = req.embedLocal
       ? drafts.map((draft) => computeLocalTextEmbedding(draft.contentText, req.dimensions))
       : null;

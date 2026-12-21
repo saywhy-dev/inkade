@@ -254,6 +254,32 @@ export interface CreateSqliteDatabaseOptions {
   readonly useInlineMigrations?: boolean | undefined;
   readonly backupBeforeMigration?: boolean | undefined;
   readonly backupDir?: string | undefined;
+  /** File-backed SQLite page cache budget in KiB (overrides `INKADE_SQLITE_CACHE_KB`; defaults to 16000). */
+  readonly cacheSizeKiB?: number | undefined;
+}
+
+const DEFAULT_FILE_CACHE_SIZE_KIB = 16_000;
+const MIN_FILE_CACHE_SIZE_KIB = 1_024;
+const MAX_FILE_CACHE_SIZE_KIB = 1_048_576;
+const FILE_WAL_AUTOCHECKPOINT_PAGES = 16_384;
+const FILE_JOURNAL_SIZE_LIMIT_BYTES = 134_217_728;
+
+function clampFileCacheSizeKiB(value: number): number {
+  return Math.min(MAX_FILE_CACHE_SIZE_KIB, Math.max(MIN_FILE_CACHE_SIZE_KIB, Math.floor(value)));
+}
+
+function resolveFileCacheSizeKiB(explicit?: number): number {
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) {
+    return clampFileCacheSizeKiB(explicit);
+  }
+  const raw = process.env.INKADE_SQLITE_CACHE_KB?.trim();
+  if (raw && /^\d+$/.test(raw)) {
+    const parsed = Number(raw);
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return clampFileCacheSizeKiB(parsed);
+    }
+  }
+  return DEFAULT_FILE_CACHE_SIZE_KIB;
 }
 
 function readLastAppliedMigrationCreatedAt(sqlite: Database): number | null {
@@ -322,13 +348,16 @@ export function createSqliteDatabase(
   const sqlite = new Database(dbPath, { create: true });
   if (!isMemory) {
     sqlite.exec("PRAGMA journal_mode = WAL;");
+    sqlite.exec(`PRAGMA wal_autocheckpoint = ${FILE_WAL_AUTOCHECKPOINT_PAGES};`);
+    sqlite.exec(`PRAGMA journal_size_limit = ${FILE_JOURNAL_SIZE_LIMIT_BYTES};`);
   }
   sqlite.exec("PRAGMA foreign_keys = ON;");
   sqlite.exec("PRAGMA busy_timeout = 5000;");
   sqlite.exec("PRAGMA synchronous = NORMAL;");
   sqlite.exec("PRAGMA temp_store = MEMORY;");
-  // 64 MiB page cache for file-backed DBs; a conservative 8 MiB for ephemeral `:memory:` DBs.
-  sqlite.exec(isMemory ? "PRAGMA cache_size = -8000;" : "PRAGMA cache_size = -64000;");
+  // Configurable page cache for file-backed DBs (default 16 MiB); conservative 8 MiB for `:memory:`.
+  const cacheSizeKiB = isMemory ? 8_000 : resolveFileCacheSizeKiB(options?.cacheSizeKiB);
+  sqlite.exec(`PRAGMA cache_size = -${cacheSizeKiB};`);
 
   const db = drizzle(sqlite, { schema: sqliteSchema });
   const shouldUseInline =

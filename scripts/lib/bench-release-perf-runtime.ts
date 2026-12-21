@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export interface HealthSample {
@@ -15,6 +15,21 @@ export interface RssSnapshot {
   readonly tsMs: number;
   readonly rssMb: number;
   readonly heapUsedMb: number;
+  readonly externalMb: number;
+  readonly arrayBuffersMb: number;
+  readonly hasActiveWorker: boolean;
+  readonly dbBytes: number;
+  readonly walBytes: number;
+}
+
+function readFileSizeSafe(filePath: string): number {
+  if (!existsSync(filePath)) return 0;
+  try {
+    return statSync(filePath).size;
+  } catch (err) {
+    if ((err as { readonly code?: string }).code === "ENOENT") return 0;
+    throw err;
+  }
 }
 
 export function round2(value: number): number {
@@ -24,8 +39,9 @@ export function round2(value: number): number {
 export async function runServerChild(dataDir: string): Promise<void> {
   const { createInkadeApp } = await import("../../apps/server/src/app.ts");
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const dbPath = join(dataDir, "bench.sqlite");
   const instance = createInkadeApp({
-    dbPath: join(dataDir, "bench.sqlite"),
+    dbPath,
     dataDir,
     localAutoAuth: true,
     seedMode: "structure_only",
@@ -43,6 +59,11 @@ export async function runServerChild(dataDir: string): Promise<void> {
       tsMs: round2(performance.now() - startedAt),
       rssMb: round2(usage.rss / (1024 * 1024)),
       heapUsedMb: round2(usage.heapUsed / (1024 * 1024)),
+      externalMb: round2(usage.external / (1024 * 1024)),
+      arrayBuffersMb: round2(usage.arrayBuffers / (1024 * 1024)),
+      hasActiveWorker: instance.services.largeDocWorker.hasActiveWorker,
+      dbBytes: readFileSizeSafe(dbPath),
+      walBytes: readFileSizeSafe(`${dbPath}-wal`),
     };
     if (snap.rssMb > peakRssMb) peakRssMb = snap.rssMb;
     if (rssHistory.length < 2_400) rssHistory.push(snap);

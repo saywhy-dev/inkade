@@ -4,7 +4,7 @@ import {
   type ContentTrustTier,
   type DocumentId,
   type DocumentKind,
-  type DocumentRecord,
+  type DocumentSummary,
   type OpenEntityType,
   type TrustClassifiableDocument,
 } from "@inkade/core";
@@ -324,28 +324,23 @@ export async function annotateHitsWithTrust<
     readonly trustTier?: ContentTrustTier | undefined;
   },
 >(
-  proseTree: Pick<ProseTreeStore, "getDocumentById">,
+  proseTree: Pick<ProseTreeStore, "getDocumentSummariesByIds">,
   principal: Principal,
   hits: readonly THit[],
   logger?: ServerLogger,
 ): Promise<SearchTrustAnnotationResult<THit>> {
-  const docById = new Map<DocumentId, DocumentRecord>();
+  let docById: ReadonlyMap<DocumentId, DocumentSummary> = new Map<DocumentId, DocumentSummary>();
   if (hits.length > 0) {
     const uniqueIds = [
       ...new Set(hits.map((hit) => hit.documentId).filter((id): id is DocumentId => id !== null)),
     ];
-    const loaded = await Promise.all(
-      uniqueIds.map((docId) =>
-        proseTree.getDocumentById(principal.workspaceId, docId).catch((err: unknown) => {
-          logger?.warn({ err, docId }, "Failed to hydrate document metadata for search hit trust");
-          return null;
-        }),
-      ),
-    );
-    for (const doc of loaded) {
-      if (doc) {
-        docById.set(doc.id, doc);
-      }
+    if (uniqueIds.length > 0) {
+      docById = await proseTree
+        .getDocumentSummariesByIds(principal.workspaceId, uniqueIds)
+        .catch((err: unknown) => {
+          logger?.warn({ err, docCount: uniqueIds.length }, "Failed to hydrate document summaries for search hit trust");
+          return new Map<DocumentId, DocumentSummary>();
+        });
     }
   }
 

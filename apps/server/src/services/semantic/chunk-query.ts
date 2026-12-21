@@ -15,9 +15,9 @@ import {
   runSemanticOrHybridChunkSearch,
   searchKeywordWithFallback,
 } from "./search-exec.ts";
+import { formatOramaEntityKey } from "./orama-schema.ts";
 import {
   collectFtsChunkHits,
-  extractAuthorizedKeysFromVectors,
   resolveSearchScopePushdown,
 } from "./search-helpers.ts";
 import type { ChunkSearchHit, EmbeddingProvider, SearchChunksInput, SemanticSearchKernel } from "./types.ts";
@@ -25,10 +25,36 @@ import type { ChunkSearchHit, EmbeddingProvider, SearchChunksInput, SemanticSear
 export { deduplicateChunksToEntityHits };
 
 const MAX_INLINE_REQUESTED_ENTITY_INDEX = 10;
+const VECTOR_SCAN_PAGE_SIZE = 512;
+
+async function collectAuthorizedVectorKeys(
+  kernel: SemanticSearchKernel,
+  workspaceId: WorkspaceId,
+  filter: Parameters<SemanticSearchKernel["searchRag"]["listEntityChunkVectors"]>[1],
+): Promise<{ readonly keys: string[]; readonly dimensions: number | null }> {
+  const keySet = new Set<string>();
+  let dimensions: number | null = null;
+  let afterChunkId: string | undefined;
+  for (;;) {
+    const page = await kernel.searchRag.listEntityChunkVectors(workspaceId, {
+      ...filter,
+      limit: VECTOR_SCAN_PAGE_SIZE,
+      ...(afterChunkId !== undefined ? { afterChunkId } : {}),
+    });
+    if (page.length === 0) break;
+    for (const row of page) {
+      if (dimensions === null) dimensions = row.dimensions;
+      keySet.add(formatOramaEntityKey(row.entityType, row.entityId));
+    }
+    if (page.length < VECTOR_SCAN_PAGE_SIZE) break;
+    afterChunkId = page[page.length - 1]?.chunkId;
+  }
+  return { keys: [...keySet], dimensions };
+}
 
 /**
- * Executes fail-closed chunk search via SQL-pushed `searchRag.listEntityChunkVectors` and
- * `searchRag.searchFts`, hydrating Orama lazily without materializing full workspace doc IDs.
+ * Executes fail-closed chunk search via SQL-pushed `searchRag.listEntityChunkVectors` (keyset-paged)
+ * and `searchRag.searchFts`, hydrating Orama lazily only for vector/hybrid legs.
  */
 export async function executeSqlPushdownChunkSearch(params: {
   readonly kernel: SemanticSearchKernel;
@@ -62,40 +88,25 @@ export async function executeSqlPushdownChunkSearch(params: {
     }
   }
 
-  let sqlVectors = await kernel.searchRag.listEntityChunkVectors(principal.workspaceId, {
+  let authScan = await collectAuthorizedVectorKeys(kernel, principal.workspaceId, {
     ...scope.vectorFilter,
     modelKey,
   });
-  if (sqlVectors.length === 0) {
+  if (authScan.keys.length === 0) {
     const localKey = buildEmbeddingModelKey(fallbackProvider.providerName, fallbackProvider.model);
     if (localKey !== modelKey) {
-      const localVectors = await kernel.searchRag.listEntityChunkVectors(principal.workspaceId, {
+      const localScan = await collectAuthorizedVectorKeys(kernel, principal.workspaceId, {
         ...scope.vectorFilter,
         modelKey: localKey,
       });
-      if (localVectors.length > 0) {
-        sqlVectors = localVectors;
+      if (localScan.keys.length > 0) {
+        authScan = localScan;
         modelKey = localKey;
       }
     }
   }
 
-  const authorizedEntityKeys = extractAuthorizedKeysFromVectors(sqlVectors);
-  const activeDimensions =
-    sqlVectors[0]?.dimensions ??
-    oramaIndex.getActiveDimensionsForModel(principal.workspaceId, modelKey) ??
-    DEFAULT_LOCAL_EMBEDDING_DIMENSIONS;
-
-  if (!oramaIndex.isBucketHydrated(principal.workspaceId, modelKey, activeDimensions)) {
-    await hydrateOramaFromEntityChunks({
-      kernel,
-      oramaIndex,
-      workspaceId: principal.workspaceId,
-      effectiveModelKey: modelKey,
-      activeDimensions,
-    });
-  }
-
+  const authorizedEntityKeys = authScan.keys;
   const authorizedEntityKeySet = new Set(authorizedEntityKeys);
   const ftsEntries =
     input.mode === SEMANTIC_SEARCH_MODES.byKey.Keyword || input.mode === SEMANTIC_SEARCH_MODES.byKey.Hybrid
@@ -110,19 +121,28 @@ export async function executeSqlPushdownChunkSearch(params: {
 
   if (input.mode === SEMANTIC_SEARCH_MODES.byKey.Keyword) {
     return searchKeywordWithFallback({
-      oramaIndex,
-      principal,
       input,
-      modelKey,
-      dimensions: activeDimensions,
-      authorizedEntityKeys,
-      searchSpaceIds: scope.searchSpaceIds,
       ftsEntries,
     });
   }
 
   if (authorizedEntityKeys.length === 0) {
     return [];
+  }
+
+  const activeDimensions =
+    authScan.dimensions ??
+    oramaIndex.getActiveDimensionsForModel(principal.workspaceId, modelKey) ??
+    DEFAULT_LOCAL_EMBEDDING_DIMENSIONS;
+
+  if (!oramaIndex.isBucketHydrated(principal.workspaceId, modelKey, activeDimensions)) {
+    await hydrateOramaFromEntityChunks({
+      kernel,
+      oramaIndex,
+      workspaceId: principal.workspaceId,
+      effectiveModelKey: modelKey,
+      activeDimensions,
+    });
   }
 
   const queryEmbResult = await embedTextsWithFallback({
@@ -132,6 +152,7 @@ export async function executeSqlPushdownChunkSearch(params: {
     logger,
   });
   return runSemanticOrHybridChunkSearch({
+    kernel,
     oramaIndex,
     principal,
     input,

@@ -19,6 +19,7 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MUTATION_STATUSES,
   SYNC_OP_NAMES,
+  syncPushMutationResultSchema,
   syncPushRequestSchema,
   utf8ByteLength,
   type PublishableInkadeEvent,
@@ -84,6 +85,77 @@ type WorkspaceSyncState = Awaited<
 
 const APPLIED_MUTATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const APPLIED_MUTATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+const MAX_INLINE_RESULT_ENTITY_BYTES = 65_536;
+const FAST_OVERSIZED_ENTITY_CHARS = 32_768;
+const SLIM_STORED_RESULT_FORMAT = "slim_v1";
+
+interface SlimEntityRef {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly version: number | null;
+  readonly trashedAt: string | null;
+}
+
+interface StoredSlimResultEnvelope {
+  readonly __storedFormat: typeof SLIM_STORED_RESULT_FORMAT;
+  readonly result: Record<string, unknown>;
+  readonly entityRef: SlimEntityRef;
+}
+
+function isResultEntityOversized(entity: unknown): boolean {
+  if (entity === undefined || entity === null) return false;
+  if (isPlainRecord(entity)) {
+    const mdLen = typeof entity.contentMarkdown === "string" ? entity.contentMarkdown.length : 0;
+    const textLen = typeof entity.contentText === "string" ? entity.contentText.length : 0;
+    if (mdLen + textLen > FAST_OVERSIZED_ENTITY_CHARS) {
+      return true;
+    }
+  }
+  return utf8ByteLength(JSON.stringify(entity)) > MAX_INLINE_RESULT_ENTITY_BYTES;
+}
+
+function serializeAppliedMutationResult(result: SyncPushMutationResult): string {
+  if (
+    result.status === SYNC_MUTATION_STATUSES.byKey.Conflict ||
+    result.status === SYNC_MUTATION_STATUSES.byKey.Rejected ||
+    result.entity === undefined ||
+    !isResultEntityOversized(result.entity)
+  ) {
+    return JSON.stringify(result);
+  }
+  const targetEntityId = result.canonicalEntityId ?? result.entityId;
+  if (!result.entityType || !targetEntityId) {
+    return JSON.stringify(result);
+  }
+  const { entity, ...resultWithoutEntity } = result;
+  const trashedAt =
+    isPlainRecord(entity) && typeof entity.trashedAt === "string" ? entity.trashedAt : null;
+  const version =
+    result.newVersion ??
+    (isPlainRecord(entity) && typeof entity.version === "number" ? entity.version : null);
+  const envelope: StoredSlimResultEnvelope = {
+    __storedFormat: SLIM_STORED_RESULT_FORMAT,
+    result: resultWithoutEntity,
+    entityRef: {
+      entityType: result.entityType,
+      entityId: targetEntityId,
+      version,
+      trashedAt,
+    },
+  };
+  return JSON.stringify(envelope);
+}
+
+function isStoredSlimResultEnvelope(raw: unknown): raw is StoredSlimResultEnvelope {
+  return (
+    isPlainRecord(raw) &&
+    raw.__storedFormat === SLIM_STORED_RESULT_FORMAT &&
+    isPlainRecord(raw.result) &&
+    isPlainRecord(raw.entityRef) &&
+    typeof raw.entityRef.entityType === "string" &&
+    typeof raw.entityRef.entityId === "string"
+  );
+}
 
 /** Collects every explicit `spaceId` carried by a mutation (including nested inputs/patches). */
 function collectSpaceIdsFromValue(value: unknown, out: Set<string>): void {
@@ -569,7 +641,41 @@ export class SyncPushService {
     if (!cached || cached.status === SYNC_MUTATION_STATUSES.byKey.Conflict || cached.status === SYNC_MUTATION_STATUSES.byKey.Rejected) {
       return null;
     }
-    const parsed = JSON.parse(cached.resultJson) as SyncPushMutationResult;
+    const raw: unknown = JSON.parse(cached.resultJson);
+    if (isStoredSlimResultEnvelope(raw)) {
+      const parsedBase = syncPushMutationResultSchema.safeParse(raw.result);
+      if (!parsedBase.success) return null;
+      const baseResult = parsedBase.data;
+      if (
+        baseResult.status === SYNC_MUTATION_STATUSES.byKey.Conflict ||
+        baseResult.status === SYNC_MUTATION_STATUSES.byKey.Rejected
+      ) {
+        return null;
+      }
+      const { entityRef } = raw;
+      if (
+        entityRef.entityType === CORE_ENTITY_TYPES.byKey.Document &&
+        typeof entityRef.version === "number"
+      ) {
+        const liveDoc = await this.deps.kernel.proseTree.getDocumentById(
+          workspaceId,
+          asDocumentId(entityRef.entityId),
+        );
+        const expectedTrashedAt =
+          typeof entityRef.trashedAt === "string" ? entityRef.trashedAt : null;
+        if (
+          liveDoc &&
+          liveDoc.version === entityRef.version &&
+          (liveDoc.trashedAt ?? null) === expectedTrashedAt
+        ) {
+          return { ...baseResult, entity: liveDoc, idempotentReplay: true };
+        }
+      }
+      return { ...baseResult, idempotentReplay: true };
+    }
+    const parsedLegacy = syncPushMutationResultSchema.safeParse(raw);
+    if (!parsedLegacy.success) return null;
+    const parsed = parsedLegacy.data;
     if (
       parsed.status === SYNC_MUTATION_STATUSES.byKey.Conflict ||
       parsed.status === SYNC_MUTATION_STATUSES.byKey.Rejected
@@ -688,7 +794,7 @@ export class SyncPushService {
       mutationId: envelope.mutationId,
       clientSeq: envelope.clientSeq,
       status: result.status,
-      resultJson: JSON.stringify(result),
+      resultJson: serializeAppliedMutationResult(result),
     });
   }
 

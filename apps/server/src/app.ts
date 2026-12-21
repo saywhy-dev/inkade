@@ -87,6 +87,7 @@ export interface InkadeAppInstance {
 }
 
 const SYNC_BLOB_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+const WAL_PASSIVE_CHECKPOINT_INTERVAL_MS = 10_000;
 const APP_SHUTDOWN_GRACE_MS = 5_000;
 
 const UNSAFE_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -214,6 +215,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   }
 
   const ownsSqlite = options.dbBundle === undefined;
+  const isMemoryDb = dbPath === ":memory:" || dbPath.startsWith("file::memory:");
   const bundle =
     options.dbBundle ??
     createSqliteDatabase(dbPath, {
@@ -296,6 +298,35 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       syncBlobPruneTimer = null;
     }
   };
+  let walCheckpointTimer: ReturnType<typeof setTimeout> | null = null;
+  let walCheckpointFailures = 0;
+  const stopWalCheckpointTimer = (): void => {
+    if (walCheckpointTimer !== null) {
+      clearTimeout(walCheckpointTimer);
+      walCheckpointTimer = null;
+    }
+  };
+  const scheduleWalCheckpoint = (delayMs = WAL_PASSIVE_CHECKPOINT_INTERVAL_MS): void => {
+    if (!ownsSqlite || isMemoryDb || closed || draining || tornDown) return;
+    if (walCheckpointTimer !== null) return;
+    walCheckpointTimer = setTimeout(() => {
+      walCheckpointTimer = null;
+      if (closed || draining || tornDown) return;
+      let nextDelayMs = WAL_PASSIVE_CHECKPOINT_INTERVAL_MS;
+      if (!kernel.tx.isInTransaction()) {
+        try {
+          bundle.sqlite.query("PRAGMA wal_checkpoint(PASSIVE);").get();
+          walCheckpointFailures = 0;
+        } catch (err) {
+          walCheckpointFailures += 1;
+          nextDelayMs = Math.min(60_000, WAL_PASSIVE_CHECKPOINT_INTERVAL_MS * Math.min(6, walCheckpointFailures));
+          logger.warn({ err, consecutiveFailures: walCheckpointFailures }, "Idle SQLite passive WAL checkpoint failed");
+        }
+      }
+      scheduleWalCheckpoint(nextDelayMs);
+    }, delayMs);
+    (walCheckpointTimer as { readonly unref?: () => void }).unref?.();
+  };
 
   const waitForInFlightRequests = (): Promise<void> => {
     if (inFlightRequests === 0) return Promise.resolve();
@@ -356,6 +387,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
         }, syncBlobPruneIntervalMs);
         (syncBlobPruneTimer as { readonly unref?: () => void }).unref?.();
       }
+      scheduleWalCheckpoint();
     }
   })();
 
@@ -786,6 +818,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     tornDown = true;
     closed = true;
     draining = true;
+    stopWalCheckpointTimer();
     stopSyncBlobPruneTimer();
     lastTouchedByTokenId.clear();
     calendarRefreshScheduler.stop();
@@ -809,6 +842,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     const graceMs = Math.max(0, shutdownOptions?.graceMs ?? defaultGraceMs);
     closed = true;
     draining = true;
+    stopWalCheckpointTimer();
     stopSyncBlobPruneTimer();
     calendarRefreshScheduler.stop();
     services.briefing.stopScheduler();

@@ -17,9 +17,14 @@ import {
 export type { OramaChunkEntry, OramaChunkHit };
 
 const MAX_ORAMA_SLOT_COUNT = 16;
+const DEFAULT_MAX_ORAMA_TOTAL_CHUNKS = 50_000;
 const ORAMA_INSERT_BATCH_SIZE = 10;
 const ORAMA_REBUILD_BATCH_SIZE = 25;
 const ORAMA_REMOVE_BATCH_SIZE = 20;
+
+export interface OramaIndexServiceOptions {
+  readonly maxTotalChunks?: number | undefined;
+}
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -43,11 +48,28 @@ function deduplicateValidEntries(
 }
 
 /**
- * Pure-TS `@orama/orama` hybrid BM25 + dense vector index partitioned by
- * `(workspaceId, modelKey, dimensions)`. Works cleanly across OS platforms with zero native extensions.
+ * Pure-TS `@orama/orama` dense vector index partitioned by `(workspaceId, modelKey, dimensions)`.
+ * Fulltext search runs solely in SQLite FTS5; this index enforces bounded slot count and a global
+ * LRU chunk budget.
  */
 export class OramaIndexService {
   private readonly slots = new Map<string, OramaBucketSlot>();
+  private readonly maxTotalChunks: number;
+
+  constructor(options?: OramaIndexServiceOptions) {
+    this.maxTotalChunks = Math.max(
+      1,
+      Math.floor(options?.maxTotalChunks ?? DEFAULT_MAX_ORAMA_TOTAL_CHUNKS),
+    );
+  }
+
+  getTotalIndexedChunks(): number {
+    let total = 0;
+    for (const slot of this.slots.values()) {
+      total += slot.liveBucket?.chunkIdToEntityKey.size ?? 0;
+    }
+    return total;
+  }
 
   private bucketKey(workspaceId: WorkspaceId, modelKey: string, dimensions: number): string {
     return `${workspaceId}::${modelKey}::${Math.max(1, Math.floor(dimensions))}`;
@@ -116,6 +138,35 @@ export class OramaIndexService {
       }
       if (oldestKey === null) return;
       this.slots.delete(oldestKey);
+    }
+  }
+
+  private async enforceGlobalChunkBudget(
+    protectedKey: string,
+    protectedBucket: OramaBucket | null,
+  ): Promise<void> {
+    while (this.getTotalIndexedChunks() > this.maxTotalChunks) {
+      let oldestKey: string | null = null;
+      let oldestUsedAt = Number.POSITIVE_INFINITY;
+      for (const [key, slot] of this.slots) {
+        if (key === protectedKey || !slot.liveBucket || slot.liveBucket.chunkIdToEntityKey.size === 0) {
+          continue;
+        }
+        if (slot.lastUsedAt < oldestUsedAt) {
+          oldestUsedAt = slot.lastUsedAt;
+          oldestKey = key;
+        }
+      }
+      if (oldestKey !== null) {
+        this.slots.delete(oldestKey);
+        continue;
+      }
+      if (!protectedBucket || protectedBucket.entityChunkIds.size === 0) {
+        break;
+      }
+      const oldestEntity = protectedBucket.entityChunkIds.keys().next();
+      if (oldestEntity.done) break;
+      await this.removeEntityFromBucket(protectedBucket, oldestEntity.value);
     }
   }
 
@@ -302,6 +353,7 @@ export class OramaIndexService {
           stagingBucket.hydrated = true;
           slot.liveBucket = stagingBucket;
           slot.activeRebuildBuffers.delete(writeBuffer);
+          await this.enforceGlobalChunkBudget(slot.key, stagingBucket);
         });
       } finally {
         slot.activeRebuildBuffers.delete(writeBuffer);
@@ -348,6 +400,7 @@ export class OramaIndexService {
         slot.liveBucket ??
         (slot.liveBucket = this.createEmptyBucket(workspaceId, modelKey, dim));
       await this.applyUpsertToBucket(bucket, entityKey, entries);
+      await this.enforceGlobalChunkBudget(slot.key, bucket);
     });
   }
 
@@ -383,6 +436,7 @@ export class OramaIndexService {
       }
       if (slot.liveBucket?.hydrated) {
         await this.applyUpsertToBucket(slot.liveBucket, entityKey, entries);
+        await this.enforceGlobalChunkBudget(slot.key, slot.liveBucket);
       }
       return true;
     });

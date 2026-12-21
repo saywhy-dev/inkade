@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { CONTENT_TRUST_TIERS } from "@inkade/core";
+import { asDocumentId, CONTENT_TRUST_TIERS, type DocumentId, type DocumentSummary } from "@inkade/core";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import {
+  annotateHitsWithTrust,
   buildUntrustedDataNotice,
   deriveDocumentTrustTier,
   pickLeastTrustedTier,
@@ -8,6 +10,7 @@ import {
   summarizeCollectionTrust,
   wrapUntrustedDataBlock,
 } from "./trust.ts";
+import { makeOwnerPrincipal } from "../test/harness.ts";
 
 describe("Phase 52 — Trust tier classification & external data isolation", () => {
   test("deriveDocumentTrustTier deterministically classifies all 5 content trust tiers", () => {
@@ -146,5 +149,84 @@ describe("Phase 52 — Trust tier classification & external data isolation", () 
     ]);
     expect(mixed.trustTier).toBe("external_clip");
     expect(mixed.untrustedDataNotice).toContain("external_clip");
+  });
+
+  test("annotateHitsWithTrust batches 30 hits into a single getDocumentSummariesByIds call and zero getDocumentById calls", async () => {
+    const principal = makeOwnerPrincipal();
+    const docIds = Array.from({ length: 30 }, (_, i) => asDocumentId(`doc_trust_batch_${i}`));
+    const summaries = new Map<DocumentId, DocumentSummary>();
+    for (const [idx, id] of docIds.entries()) {
+      summaries.set(id, {
+        id,
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: idx % 5 === 0 ? "clip" : "article",
+        visibility: "user",
+        trustTier: idx % 5 === 0 ? "external_clip" : "owner_authored",
+        ownerAttestedAt: null,
+        ownerAttestedBy: null,
+        ownerAttestedHash: null,
+        triage: null,
+        title: `Doc ${idx}`,
+        icon: null,
+        docStatus: null,
+        slug: `doc-trust-batch-${idx}`,
+        dailyDate: null,
+        excerpt: "",
+        tags: [],
+        sourceUrl: idx % 5 === 0 ? "https://example.com/a" : null,
+        sourceMeta: idx % 5 === 0 ? { domain: "example.com" } : null,
+        properties: null,
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        trashGeneration: null,
+        createdAt: "2026-12-21T00:00:00.000Z",
+        updatedAt: "2026-12-21T00:00:00.000Z",
+      });
+    }
+
+    let batchCalls = 0;
+    let singleCalls = 0;
+    const mockProseTree = {
+      getDocumentSummariesByIds: (
+        _workspaceId: typeof principal.workspaceId,
+        ids: readonly DocumentId[],
+      ) => {
+        batchCalls += 1;
+        const out = new Map<DocumentId, DocumentSummary>();
+        for (const id of ids) {
+          const summary = summaries.get(id);
+          if (summary) out.set(id, summary);
+        }
+        return Promise.resolve(out as ReadonlyMap<DocumentId, DocumentSummary>);
+      },
+      getDocumentById: () => {
+        singleCalls += 1;
+        return Promise.reject(new Error("getDocumentById must not be called"));
+      },
+    };
+
+    const hits = docIds.map((documentId, i) => ({
+      documentId,
+      entityType: "document" as const,
+      title: `Doc ${i}`,
+    }));
+    const annotated = await annotateHitsWithTrust(
+      mockProseTree,
+      principal,
+      hits,
+    );
+    expect(batchCalls).toBe(1);
+    expect(singleCalls).toBe(0);
+    expect(annotated.hits).toHaveLength(30);
+    expect(annotated.trustTier).toBe("external_clip");
+    expect(annotated.untrustedDataNotice).toContain("6 of 30 returned items");
+    expect(annotated.hits[0]?.trustTier).toBe("external_clip");
+    expect(annotated.hits[0]?.untrustedDataNotice).toContain("example.com");
+    expect(annotated.hits[1]?.trustTier).toBe("owner_authored");
+    expect(annotated.hits[1]?.untrustedDataNotice).toBeUndefined();
   });
 });

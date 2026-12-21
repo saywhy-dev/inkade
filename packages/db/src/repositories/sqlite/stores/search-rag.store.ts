@@ -91,6 +91,8 @@ export interface ListEntityChunksOptions {
   readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly includeSystem?: boolean | undefined;
+  readonly limit?: number | undefined;
+  readonly afterChunkId?: string | undefined;
 }
 
 export interface ListEntityChunkVectorsFilter {
@@ -104,4 +106,6 @@ export interface ListEntityChunkVectorsFilter {
   readonly tag?: string | undefined;
   readonly entityIds?: readonly string[] | undefined;
   readonly includeSystem?: boolean | undefined;
+  readonly limit?: number | undefined;
+  readonly afterChunkId?: string | undefined;
 }

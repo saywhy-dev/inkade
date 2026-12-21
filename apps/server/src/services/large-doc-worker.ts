@@ -28,7 +28,7 @@ function yieldMacrotask(): Promise<void> {
 /** Documents at or above this UTF-16 length run Markdown parsing/chunking off the main event loop. */
 export const LARGE_DOC_WORKER_THRESHOLD_CHARS = 128 * 1024;
 const DEFAULT_TASK_TIMEOUT_MS = 30_000;
-const DEFAULT_IDLE_TERMINATE_MS = 30_000;
+const DEFAULT_IDLE_TERMINATE_MS = 8_000;
 const DEFAULT_MAX_QUEUE_LENGTH = 64;
 
 type LargeDocWorkerSuccessResponse = Extract<LargeDocWorkerResponse, { readonly ok: true }>;
@@ -335,9 +335,13 @@ export class LargeDocWorkerService {
       readonly dimensions: number;
     },
   ): Promise<LargeDocChunkAndEmbedResult & { readonly ranAsync: boolean }> {
+    const chunkingOptions: ChunkingOptions = {
+      ...options.chunkingOptions,
+      tokenCounter: options.chunkingOptions?.tokenCounter ?? "estimate",
+    };
     if (estimateChunkInputSize(input) < this.thresholdChars) {
       return {
-        drafts: chunkEntityContent(input, options.chunkingOptions),
+        drafts: chunkEntityContent(input, chunkingOptions),
         localVectors: null,
         ranAsync: false,
       };
@@ -348,7 +352,7 @@ export class LargeDocWorkerService {
         id,
         kind: "chunk_and_embed",
         input,
-        options: options.chunkingOptions,
+        options: chunkingOptions,
         embedLocal: options.embedLocal,
         dimensions: options.dimensions,
       });
@@ -359,7 +363,7 @@ export class LargeDocWorkerService {
     } catch (err) {
       if (err instanceof WorkerUnavailableError) {
         await yieldMacrotask();
-        const drafts = chunkEntityContent(input, options.chunkingOptions);
+        const drafts = chunkEntityContent(input, chunkingOptions);
         const localVectors = options.embedLocal
           ? drafts.map((draft) => computeLocalTextEmbedding(draft.contentText, options.dimensions))
           : null;

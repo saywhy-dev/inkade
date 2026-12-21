@@ -26,8 +26,6 @@ registerAutoCleanup();
 function makeOramaEntry(params: {
   readonly chunkId: string;
   readonly docId: string;
-  readonly title: string;
-  readonly contentText: string;
   readonly vector: readonly number[];
   readonly spaceId?: string | undefined;
 }): OramaChunkEntry {
@@ -43,15 +41,14 @@ function makeOramaEntry(params: {
       entityId: params.docId,
       chunkIndex: 0,
       headingPath: null,
-      contentText: params.contentText,
-      snippet: params.contentText.slice(0, 80),
+      contentText: "",
+      snippet: "",
       tokenCount: 10,
       contentHash: `hash_${params.chunkId}`,
       trustTier: "owner_authored",
       trashedAt: null,
       updatedAt: now,
     },
-    title: params.title,
     kind: "article",
     tags: ["scale-index"],
     vector: params.vector,
@@ -152,8 +149,6 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
     const preEntry = makeOramaEntry({
       chunkId: "chk_pre",
       docId: preDocId,
-      title: "Pre-existing Anchor",
-      contentText: "legacy anchor token alpha",
       vector: [1, 0, 0, 0],
     });
     await orama.replaceWorkspaceIndex(DEFAULT_WORKSPACE_ID, modelKey, dim, [preEntry]);
@@ -167,8 +162,6 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
         makeOramaEntry({
           chunkId: `chk_bulk_${i}`,
           docId: targetDocId,
-          title: i === 0 ? "Ephemeral Deleted Doc" : `Bulk Rebuild Item ${i}`,
-          contentText: i === 0 ? "ephemeral deleted body" : `bulk rebuild item ${i} signal`,
           vector: [0.5, 0.5, 0, 0],
         }),
       );
@@ -178,8 +171,6 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
     const concurrentEntry = makeOramaEntry({
       chunkId: "chk_concurrent_1",
       docId: concurrentDocId,
-      title: "Concurrent Upsert Title",
-      contentText: "concurrently written vector token zebra",
       vector: [0, 1, 0, 0],
     });
 
@@ -201,9 +192,9 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "legacy anchor token alpha",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [1, 0, 0, 0],
       authorizedEntityKeys,
       limit: 5,
     });
@@ -224,9 +215,9 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "zebra",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [0, 1, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", concurrentDocId)],
       limit: 5,
     });
@@ -236,9 +227,9 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "ephemeral deleted",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [0.5, 0.5, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", deleteDocId)],
       limit: 5,
     });
@@ -248,9 +239,9 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "bulk rebuild item 599",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [0.5, 0.5, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", "doc_bulk_599")],
       limit: 5,
     });
@@ -269,9 +260,9 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "bulk rebuild item 599",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [0.5, 0.5, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", "doc_bulk_599")],
       limit: 5,
     });
@@ -289,9 +280,9 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
-      mode: "keyword",
-      queryText: "zebra",
-      queryVector: [],
+      mode: "semantic",
+      queryText: "",
+      queryVector: [0, 1, 0, 0],
       authorizedEntityKeys: [formatOramaEntityKey("document", concurrentDocId)],
       limit: 5,
     });
