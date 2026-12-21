@@ -14,6 +14,7 @@ import { reconcileTrackedDailyPlaceholders } from "./daily-placeholder-tracker.t
 import {
   syncCommentCachesFromReplica,
   syncEntityLinkCachesFromReplica,
+  syncEntityTagQueriesFromReplica,
   syncNonDocCachesFromReplica,
   syncTaskCachesFromReplica,
 } from "./replica-cache-sync.ts";
@@ -30,7 +31,10 @@ import {
   reconcileActiveMetadataCollections,
   reconcileActiveSpacesAndProjects,
 } from "./replica-hydrate-active-collections.ts";
-import { shouldAcceptReplicaContent } from "./replica-hydrate-freshness.ts";
+import {
+  shouldAcceptMonotonicEntity,
+  shouldAcceptReplicaContent,
+} from "./replica-hydrate-freshness.ts";
 import { invalidateOnlineDerivedCaches } from "./replica-hydrate-invalidations.ts";
 import { hydrateDocumentListsFromReplica } from "./replica-hydrate-lists.ts";
 import { syncInboxFeedCachesFromReplica } from "./replica-inbox-feed-sync.ts";
@@ -89,6 +93,38 @@ function outlineNodeSignature(nodes: readonly OutlineNode[] | undefined): string
       ].join("\u0000"),
     )
     .join("\n");
+}
+
+function hasDocumentRecordChanged(
+  prev: DocumentRecord | undefined,
+  next: DocumentRecord,
+): boolean {
+  if (!prev) return true;
+  if (
+    prev.version !== next.version ||
+    prev.updatedAt !== next.updatedAt ||
+    prev.title !== next.title ||
+    prev.contentMarkdown !== next.contentMarkdown ||
+    prev.spaceId !== next.spaceId ||
+    prev.trashedAt !== next.trashedAt ||
+    prev.pinned !== next.pinned ||
+    prev.unreadAgentUpdate !== next.unreadAgentUpdate ||
+    prev.docStatus !== next.docStatus ||
+    prev.icon !== next.icon ||
+    prev.lastEditedByType !== next.lastEditedByType ||
+    prev.tags.length !== next.tags.length ||
+    prev.tags.some((t, i) => t !== next.tags[i])
+  ) {
+    return true;
+  }
+  const prevTriage = prev.triage;
+  const nextTriage = next.triage;
+  return (
+    Boolean(prevTriage?.archived) !== Boolean(nextTriage?.archived) ||
+    (prevTriage?.snoozedUntil ?? null) !== (nextTriage?.snoozedUntil ?? null) ||
+    Boolean(prevTriage?.markedUnread) !== Boolean(nextTriage?.markedUnread) ||
+    (prevTriage?.noteMarkdown ?? null) !== (nextTriage?.noteMarkdown ?? null)
+  );
 }
 
 function recordDocVersionIfHigher(maxById: Map<string, number>, item: unknown): void {
@@ -277,11 +313,25 @@ async function reconcileSingleDocumentTarget(params: {
     const maxListVersion = maxListVersions?.get(docId);
     const listHasNewerServerVersion =
       maxListVersion !== undefined && doc.version < maxListVersion;
+    const canAcceptDoc =
+      params.forceReplace === true ||
+      (!listHasNewerServerVersion &&
+        shouldAcceptMonotonicEntity({
+          isOffline,
+          pulledNow,
+          cachedDocument: existingCached,
+          replicaVersion: doc.version,
+          replicaServerAuthoritative: (snapshot?.syncSeq ?? 0) > 0,
+          replicaBootstrapped: hasBootstrap,
+          cachedNodeCount: 0,
+          replicaNodeCount: 0,
+          cachedLatestNodeUpdate: "",
+          replicaLatestNodeUpdate: "",
+        }));
     if (
       syncDocDetail &&
-      (params.forceReplace ||
-        (!listHasNewerServerVersion &&
-          (!existingCached || doc.version > existingCached.version))) &&
+      canAcceptDoc &&
+      (params.forceReplace === true || hasDocumentRecordChanged(existingCached, doc)) &&
       (isOffline || queryClient.getQueryState(docKey)?.status !== "error")
     ) {
       queryClient.setQueryData(docKey, doc, setDataOpts);
@@ -472,6 +522,8 @@ async function reconcileActiveDocumentsAndOutlines(params: {
       deletedDocumentIds: dirty.deletedDocumentIds,
       deletedSpaceIds: dirty.deletedSpaceIds,
       replaceDocumentIds,
+      pulledDocumentIds: pulledDocIds,
+      hasBootstrap,
     });
   } else if (targets.tokens.has("inbox-feed")) {
     await syncInboxFeedCachesFromReplica(queryClient, replicaStore, {
@@ -479,6 +531,8 @@ async function reconcileActiveDocumentsAndOutlines(params: {
       activeOnly: true,
       deletedDocumentIds: dirty.deletedDocumentIds,
       replaceDocumentIds,
+      pulledDocumentIds: pulledDocIds,
+      hasBootstrap,
     });
   }
 }
@@ -493,6 +547,7 @@ async function reconcileActiveNonDocDomains(params: {
   readonly setDataOpts: { readonly updatedAt: number } | undefined;
 }): Promise<void> {
   const { queryClient, replicaStore, targets, dirty, hasBootstrap, isOffline, setDataOpts } = params;
+  const baseSetDataOpts = setDataOpts ?? {};
   await reconcileActiveSpacesAndProjects({
     queryClient,
     replicaStore,
@@ -538,9 +593,11 @@ async function reconcileActiveNonDocDomains(params: {
       }
     }
     await syncTaskCachesFromReplica(queryClient, replicaStore, {
-      ...(setDataOpts ?? {}),
+      ...baseSetDataOpts,
       ...(!isOffline && !cascadeRemoveTasks && !dirty.authoritativeReplace ? { skipUnsettled: true } : {}),
       activeOnly: true,
+      hasBootstrap,
+      ...(dirty.idsByType.get("task") ? { pulledTaskIds: dirty.idsByType.get("task") } : {}),
       ...(targetTaskIds ? { targetTaskIds } : {}),
       ...(dirty.deletedIdsByType.has("task")
         ? { deletedTaskIds: dirty.deletedIdsByType.get("task") }
@@ -561,7 +618,15 @@ async function reconcileActiveNonDocDomains(params: {
 
   if (targets.tokens.has("entity-links")) {
     await syncEntityLinkCachesFromReplica(queryClient, replicaStore, {
-      ...(setDataOpts ?? {}),
+      ...baseSetDataOpts,
+      ...(!isOffline ? { skipUnsettled: true } : {}),
+      activeOnly: true,
+    });
+  }
+
+  if (targets.tokens.has("entity-tags")) {
+    await syncEntityTagQueriesFromReplica(queryClient, replicaStore, {
+      ...baseSetDataOpts,
       ...(!isOffline ? { skipUnsettled: true } : {}),
       activeOnly: true,
     });
@@ -580,7 +645,7 @@ async function reconcileActiveNonDocDomains(params: {
         CORE_ENTITY_TYPES.byKey.AttachmentMeta,
       ]),
       {
-        ...(setDataOpts ?? {}),
+        ...baseSetDataOpts,
         ...(!isOffline ? { skipUnsettled: true } : {}),
         activeOnly: true,
       },
@@ -696,7 +761,20 @@ async function hydrateOfflineColdStartDocs(
     const doc = normalizeStoredDocument(rawDoc);
     const docKey = inkadeQueryKeys.document(doc.id);
     const existing = queryClient.getQueryData<DocumentRecord>(docKey);
-    if (!existing || doc.version > existing.version) {
+    if (
+      shouldAcceptMonotonicEntity({
+        isOffline: true,
+        pulledNow: false,
+        cachedDocument: existing,
+        replicaVersion: doc.version,
+        replicaServerAuthoritative: entity.syncSeq > 0,
+        replicaBootstrapped: hasBootstrap,
+        cachedNodeCount: 0,
+        replicaNodeCount: 0,
+        cachedLatestNodeUpdate: "",
+        replicaLatestNodeUpdate: "",
+      })
+    ) {
       queryClient.setQueryData(docKey, doc, setDataOpts);
     }
     if (doc.kind === DOCUMENT_KINDS.byKey.Outline && doc.dailyDate) {
@@ -815,6 +893,10 @@ async function hydrateInitialOrExplicitFromReplica(
     await hydrateDocumentListsFromReplica(queryClient, replicaStore, {
       ...(options.updatedAt !== undefined ? { updatedAt: options.updatedAt } : {}),
       online: !isOffline,
+      pulledDocumentIds: options.changedDocumentIds
+        ? new Set<DocumentId>(options.changedDocumentIds)
+        : new Set<DocumentId>(),
+      hasBootstrap,
     });
   }
 
@@ -874,6 +956,7 @@ async function hydrateInitialOrExplicitFromReplica(
     await syncNonDocCachesFromReplica(queryClient, replicaStore, undefined, {
       ...(setDataOpts ?? {}),
       skipUnsettled: true,
+      hasBootstrap,
     });
   }
 

@@ -19,7 +19,30 @@ import {
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { readReplicaDocuments, readReplicaSpaces } from "./replica-readers.ts";
+import { shouldAcceptMonotonicEntity } from "./replica-hydrate-freshness.ts";
+import {
+  hasBootstrappedReplica,
+  readReplicaDocuments,
+  readReplicaSpaces,
+} from "./replica-readers.ts";
+
+async function readServerAuthFeedDocIds(
+  replicaStore: LocalReplicaStore,
+  docIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const auth = new Set<string>();
+  const uniqueIds = [...new Set(docIds)];
+  if (uniqueIds.length === 0) return auth;
+  const entities = replicaStore.getEntitiesByKeys
+    ? await replicaStore.getEntitiesByKeys(uniqueIds.map((id) => `document:${id}`))
+    : (await Promise.all(uniqueIds.map((id) => replicaStore.getEntity("document", id)))).filter(
+        (entity): entity is NonNullable<typeof entity> => entity !== null,
+      );
+  for (const entity of entities) {
+    if (entity.syncSeq > 0) auth.add(entity.entityId);
+  }
+  return auth;
+}
 
 function isInboxFeedResponse(value: unknown): value is InboxFeedResponse {
   return isPlainRecord(value) && Array.isArray(value.items);
@@ -76,6 +99,9 @@ function patchFeedPageFromReplica(params: {
   readonly nowMs: number;
   readonly deletedDocumentIds?: ReadonlySet<string> | undefined;
   readonly replaceDocumentIds?: ReadonlySet<string> | undefined;
+  readonly pulledDocumentIds?: ReadonlySet<string> | undefined;
+  readonly serverAuthoritativeIds?: ReadonlySet<string> | undefined;
+  readonly hasBootstrap?: boolean | undefined;
 }): { readonly changed: boolean; readonly page: InboxFeedResponse } {
   const {
     page,
@@ -86,6 +112,9 @@ function patchFeedPageFromReplica(params: {
     nowMs,
     deletedDocumentIds,
     replaceDocumentIds,
+    pulledDocumentIds,
+    serverAuthoritativeIds,
+    hasBootstrap,
   } = params;
   let changed = prependItems.length > 0;
   const nextItems: InboxFeedItem[] = prependItems.length > 0 ? [...prependItems] : [];
@@ -104,15 +133,24 @@ function patchFeedPageFromReplica(params: {
       nextItems.push(item);
       continue;
     }
-    if (preserveExistingOnline && !replaceDocumentIds?.has(item.documentId)) {
-      const isNewer =
-        replicaDoc.version > item.document.version ||
-        (replicaDoc.version === item.document.version &&
-          replicaDoc.updatedAt > item.document.updatedAt);
-      if (!isNewer) {
-        nextItems.push(item);
-        continue;
-      }
+    if (
+      preserveExistingOnline &&
+      !shouldAcceptMonotonicEntity({
+        forceReplace: replaceDocumentIds?.has(item.documentId) === true,
+        isOffline: false,
+        pulledNow: pulledDocumentIds?.has(item.documentId) === true,
+        cachedDocument: item.document,
+        replicaVersion: replicaDoc.version,
+        replicaServerAuthoritative: serverAuthoritativeIds?.has(item.documentId) === true,
+        replicaBootstrapped: hasBootstrap === true,
+        cachedNodeCount: 0,
+        replicaNodeCount: 0,
+        cachedLatestNodeUpdate: item.document.updatedAt,
+        replicaLatestNodeUpdate: replicaDoc.updatedAt,
+      })
+    ) {
+      nextItems.push(item);
+      continue;
     }
     if (!hasInboxSummaryChanged(item.document, replicaDoc)) {
       nextItems.push(item);
@@ -197,6 +235,9 @@ export async function syncInboxFeedCachesFromReplica(
     readonly activeOnly?: boolean | undefined;
     readonly deletedDocumentIds?: ReadonlySet<string> | undefined;
     readonly replaceDocumentIds?: ReadonlySet<string> | undefined;
+    readonly pulledDocumentIds?: ReadonlySet<string> | undefined;
+    readonly serverAuthoritativeIds?: ReadonlySet<string> | undefined;
+    readonly hasBootstrap?: boolean | undefined;
   },
 ): Promise<void> {
   const cachedQueries = queryClient
@@ -210,11 +251,21 @@ export async function syncInboxFeedCachesFromReplica(
 
   const preserveExistingOnline = options?.online === true;
   const setDataOpts = options?.online === false ? { updatedAt: 0 } : undefined;
-  const [allDocs, spaces] = await Promise.all([
+  const [allDocs, spaces, hasBootstrap] = await Promise.all([
     readReplicaDocuments(replicaStore, { includeTrashed: true }),
     readReplicaSpaces(replicaStore),
+    options?.hasBootstrap !== undefined
+      ? Promise.resolve(options.hasBootstrap)
+      : preserveExistingOnline
+        ? replicaStore.getMeta().then((meta) => hasBootstrappedReplica(meta))
+        : Promise.resolve(false),
   ]);
   const docsById = new Map<string, DocumentSummary>(allDocs.map((doc) => [doc.id, doc]));
+  const serverAuthoritativeIds =
+    options?.serverAuthoritativeIds ??
+    (preserveExistingOnline && !hasBootstrap
+      ? await readServerAuthFeedDocIds(replicaStore, [...docsById.keys()])
+      : undefined);
   const inboxSpaceId = resolveInboxSpaceId(spaces);
   const nowMs = Date.now();
 
@@ -241,6 +292,9 @@ export async function syncInboxFeedCachesFromReplica(
           nowMs,
           deletedDocumentIds: options?.deletedDocumentIds,
           replaceDocumentIds: options?.replaceDocumentIds,
+          pulledDocumentIds: options?.pulledDocumentIds,
+          serverAuthoritativeIds,
+          hasBootstrap,
         });
         if (patched.changed) anyPageChanged = true;
         return patched.page;
@@ -274,6 +328,9 @@ export async function syncInboxFeedCachesFromReplica(
         nowMs,
         deletedDocumentIds: options?.deletedDocumentIds,
         replaceDocumentIds: options?.replaceDocumentIds,
+        pulledDocumentIds: options?.pulledDocumentIds,
+        serverAuthoritativeIds,
+        hasBootstrap,
       });
       if (patched.changed) {
         queryClient.setQueryData(query.queryKey, patched.page, setDataOpts);

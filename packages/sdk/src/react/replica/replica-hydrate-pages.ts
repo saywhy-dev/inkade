@@ -1,6 +1,7 @@
 import type { DocumentSummary, PaginatedDocumentListResponse } from "@inkade/core";
 import { encodeBoundCursor, isPlainRecord } from "@inkade/core/pure";
 import type { ListDocumentsParams } from "../../client.ts";
+import { shouldAcceptMonotonicEntity } from "./replica-hydrate-freshness.ts";
 import { buildReplicaDocumentCursorContext } from "./replica-readers.ts";
 
 /**
@@ -72,20 +73,71 @@ export function buildHydratedInfinitePages(
   return { pages, pageParams };
 }
 
+function hasDocumentSummaryChanged(prev: DocumentSummary, next: DocumentSummary): boolean {
+  if (
+    prev.version !== next.version ||
+    prev.updatedAt !== next.updatedAt ||
+    prev.title !== next.title ||
+    prev.spaceId !== next.spaceId ||
+    prev.trashedAt !== next.trashedAt ||
+    prev.pinned !== next.pinned ||
+    prev.unreadAgentUpdate !== next.unreadAgentUpdate ||
+    prev.excerpt !== next.excerpt ||
+    prev.docStatus !== next.docStatus ||
+    prev.icon !== next.icon ||
+    prev.lastEditedByType !== next.lastEditedByType ||
+    prev.tags.length !== next.tags.length ||
+    prev.tags.some((t, i) => t !== next.tags[i])
+  ) {
+    return true;
+  }
+  const prevTriage = prev.triage;
+  const nextTriage = next.triage;
+  return (
+    Boolean(prevTriage?.archived) !== Boolean(nextTriage?.archived) ||
+    (prevTriage?.snoozedUntil ?? null) !== (nextTriage?.snoozedUntil ?? null) ||
+    Boolean(prevTriage?.markedUnread) !== Boolean(nextTriage?.markedUnread) ||
+    (prevTriage?.noteMarkdown ?? null) !== (nextTriage?.noteMarkdown ?? null)
+  );
+}
+
+export interface MergeMonotonicDocumentListOptions {
+  readonly replaceDocumentIds?: ReadonlySet<string> | undefined;
+  readonly pulledDocumentIds?: ReadonlySet<string> | undefined;
+  readonly serverAuthoritativeIds?: ReadonlySet<string> | undefined;
+  readonly hasBootstrap?: boolean | undefined;
+}
+
 /**
- * Monotonically upgrades existing cached document list rows when the synced local replica carries
- * a strictly newer server version, while preserving server-only rows not yet pulled into replica.
+ * Upgrades existing cached document list rows when `shouldAcceptReplicaContent` allows the
+ * incoming local replica copy (newer version, authoritative equal-version pull, or explicit
+ * replacement), while preserving server-only rows not yet pulled into replica.
  */
 export function mergeMonotonicOnlineDocumentList(
   existing: readonly DocumentSummary[],
   replicaList: readonly DocumentSummary[],
-  replaceDocumentIds?: ReadonlySet<string>,
+  options?: MergeMonotonicDocumentListOptions,
 ): readonly DocumentSummary[] | null {
   const replicaById = new Map(replicaList.map((doc) => [doc.id, doc] as const));
   let changed = false;
   const next = existing.map((cached) => {
     const incoming = replicaById.get(cached.id);
-    if (incoming && (incoming.version > cached.version || replaceDocumentIds?.has(cached.id))) {
+    if (!incoming) return cached;
+    const forceReplace = options?.replaceDocumentIds?.has(cached.id) === true;
+    const accepted = shouldAcceptMonotonicEntity({
+      forceReplace,
+      isOffline: false,
+      pulledNow: options?.pulledDocumentIds?.has(cached.id) === true,
+      cachedDocument: cached,
+      replicaVersion: incoming.version,
+      replicaServerAuthoritative: options?.serverAuthoritativeIds?.has(cached.id) === true,
+      replicaBootstrapped: options?.hasBootstrap === true,
+      cachedNodeCount: 0,
+      replicaNodeCount: 0,
+      cachedLatestNodeUpdate: cached.updatedAt,
+      replicaLatestNodeUpdate: incoming.updatedAt,
+    });
+    if (accepted && hasDocumentSummaryChanged(cached, incoming)) {
       changed = true;
       return incoming;
     }

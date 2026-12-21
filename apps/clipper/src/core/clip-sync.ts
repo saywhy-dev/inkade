@@ -22,7 +22,6 @@ import {
 import {
   createClipperAttachmentId,
   createClipperDocumentId,
-  hasSyncPushSupport,
   pushSingleSyncMutation,
   recordAttemptedSyncMeta,
   resolveDocumentFromSyncResult,
@@ -156,21 +155,6 @@ async function runAsyncPostCreateAssets(
     };
   }
 
-  if (snapshotAttachmentId && !hasSyncPushSupport(client)) {
-    try {
-      await client.documents.update(doc.id, {
-        expectedVersion: doc.version,
-        sourceMeta: {
-          ...baseSourceMeta,
-          snapshotAttachmentId,
-          mirroredImages: 0,
-        },
-      });
-    } catch {
-      /* Ignore version conflict when patching snapshot metadata */
-    }
-  }
-
   return {
     mirroredImages: 0,
     snapshotAttachmentId,
@@ -179,8 +163,8 @@ async function runAsyncPostCreateAssets(
 }
 
 /**
- * Clip create/update for `client-dom` mode via `/api/v1/sync/push` with deterministic IDs,
- * `>400KB` chunking, and graceful fallback when `client.sync` isn't mocked in legacy tests.
+ * Clip create/update for `client-dom` mode via `/api/v1/sync/push` with deterministic IDs
+ * and `>400KB` chunking (`documents.update` is used only when `baseVersion` is absent).
  */
 async function upsertClipDocument(
   client: InkadeClient,
@@ -193,7 +177,7 @@ async function upsertClipDocument(
   deterministicDocId: DocumentId,
 ): Promise<DocumentRecord> {
   if (input.existingDocumentId) {
-    if (hasSyncPushSupport(client) && input.baseVersion !== undefined) {
+    if (input.baseVersion !== undefined) {
       const baseContentSha256 = input.baseContentSha256 ?? sha256Hex("");
       const pushed = await pushSingleSyncMutation(client, {
         mutationId: input.mutationId,
@@ -259,34 +243,30 @@ async function upsertClipDocument(
     pinned: false,
   };
 
-  if (hasSyncPushSupport(client)) {
-    const pushed = await pushSingleSyncMutation(client, {
-      mutationId: input.mutationId,
-      clientId: input.clientId,
-      clientSeq: input.clientSeq,
-      op: {
-        op: "object.upsert",
-        entityType: "document",
-        entityId: deterministicDocId,
-        payload: {
-          ...docInput,
-          ...(referencedAttachmentIds.length > 0
-            ? { referencedAttachmentIds: [...referencedAttachmentIds] }
-            : {}),
-        },
+  const pushed = await pushSingleSyncMutation(client, {
+    mutationId: input.mutationId,
+    clientId: input.clientId,
+    clientSeq: input.clientSeq,
+    op: {
+      op: "object.upsert",
+      entityType: "document",
+      entityId: deterministicDocId,
+      payload: {
+        ...docInput,
+        ...(referencedAttachmentIds.length > 0
+          ? { referencedAttachmentIds: [...referencedAttachmentIds] }
+          : {}),
       },
-      metaForRetry: {
-        entityId: deterministicDocId,
-        documentId: deterministicDocId,
-        ...(input.snapshotAttachmentId ? { snapshotAttachmentId: input.snapshotAttachmentId } : {}),
-        ...(input.dailyNodeId ? { nodeId: input.dailyNodeId } : {}),
-        ...(input.dailyMutationId ? { dailyNodeMutationId: input.dailyMutationId } : {}),
-      },
-    });
-    return resolveDocumentFromSyncResult(client, pushed.result, deterministicDocId);
-  }
-
-  return client.documents.create(docInput);
+    },
+    metaForRetry: {
+      entityId: deterministicDocId,
+      documentId: deterministicDocId,
+      ...(input.snapshotAttachmentId ? { snapshotAttachmentId: input.snapshotAttachmentId } : {}),
+      ...(input.dailyNodeId ? { nodeId: input.dailyNodeId } : {}),
+      ...(input.dailyMutationId ? { dailyNodeMutationId: input.dailyMutationId } : {}),
+    },
+  });
+  return resolveDocumentFromSyncResult(client, pushed.result, deterministicDocId);
 }
 
 async function ingestClipViaServer(
@@ -474,21 +454,6 @@ export async function syncClipPage(
 
   if (preparedImages.length > 0) {
     await uploadPreparedClipImages(client, doc.id, preparedImages);
-  }
-
-  if (snapshotAttachmentId && !hasSyncPushSupport(client)) {
-    try {
-      await client.documents.update(doc.id, {
-        expectedVersion: doc.version,
-        sourceMeta: {
-          ...baseSourceMeta,
-          snapshotAttachmentId,
-          mirroredImages: preparedImages.length,
-        },
-      });
-    } catch {
-      /* Ignore version conflict when patching snapshot metadata */
-    }
   }
 
   return {

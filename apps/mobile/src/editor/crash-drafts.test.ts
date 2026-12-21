@@ -438,6 +438,60 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
     });
     expect(wrongDocResult).toEqual({ applied: false });
   });
+
+  test("forwards exact event.mergedVersion when updateDocumentCache returns undefined and getDocument() holds a higher stale version", async () => {
+    const { adapter } = createMemoryKv();
+    const staleDoc = makeDoc({ version: 5 });
+    const sentMessages: MobileHostToCanvasMessage[] = [];
+
+    const handler = createMobileEditorRebaseHandler({
+      documentId: staleDoc.id,
+      getOwnerKey: () => TEST_OWNER_KEY,
+      getActiveMarkdown: () => staleDoc.contentMarkdown,
+      getDocument: () => staleDoc,
+      sendCanvasMessage: (msg) => sentMessages.push(msg),
+      updateDocumentCache: () => undefined,
+      kv: adapter,
+    });
+
+    const outcome = await handler({
+      documentId: staleDoc.id,
+      expectedBaseSha256: sha256Hex(staleDoc.contentMarkdown),
+      mergedContentMarkdown: "Rebased body",
+      mergedVersion: 3,
+      orphanedCommentIds: [],
+    });
+    expect(outcome.applied).toBe(true);
+    expect(sentMessages).toHaveLength(1);
+    expect(sentMessages[0]?.kind).toBe("document_update");
+    if (sentMessages[0]?.kind === "document_update") {
+      expect(sentMessages[0].version).toBe(3);
+      expect(sentMessages[0].markdown).toBe("Rebased body");
+    }
+
+    // When currentDoc is absent, version lower-bound 1 still applies for 0 while preserving 3.
+    const noDocMessages: MobileHostToCanvasMessage[] = [];
+    const noDocHandler = createMobileEditorRebaseHandler({
+      documentId: staleDoc.id,
+      getOwnerKey: () => TEST_OWNER_KEY,
+      getActiveMarkdown: () => staleDoc.contentMarkdown,
+      getDocument: () => undefined,
+      sendCanvasMessage: (msg) => noDocMessages.push(msg),
+      updateDocumentCache: () => undefined,
+      kv: adapter,
+    });
+    await noDocHandler({
+      documentId: staleDoc.id,
+      expectedBaseSha256: sha256Hex(staleDoc.contentMarkdown),
+      mergedContentMarkdown: "No doc body",
+      mergedVersion: 0,
+      orphanedCommentIds: [],
+    });
+    expect(noDocMessages[0]?.kind).toBe("document_update");
+    if (noDocMessages[0]?.kind === "document_update") {
+      expect(noDocMessages[0].version).toBe(1);
+    }
+  });
 });
 
 describe("resolveCrashDraftSnapshot (unmount crash-draft fallback)", () => {

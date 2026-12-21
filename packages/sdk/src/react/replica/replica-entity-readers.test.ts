@@ -5,6 +5,7 @@ import {
   asEntityAttachmentId,
   asEntityCommentId,
   asEntityPropertySchemaId,
+  asEntityTagId,
   asLinkId,
   asObjectId,
   asProjectId,
@@ -16,6 +17,7 @@ import {
   type EntityCommentRecord,
   type EntityLinkRecord,
   type EntityPropertySchema,
+  type EntityTagRecord,
   type ObjectBlobRecord,
   type ProjectRecord,
   type WorkflowStateRecord,
@@ -26,6 +28,7 @@ import {
   readReplicaAttachments,
   readReplicaEntityComments,
   readReplicaEntityLinks,
+  readReplicaEntityTags,
   readReplicaObjectBlobs,
   readReplicaProjects,
   readReplicaPropertySchemas,
@@ -442,5 +445,55 @@ describe("replica-entity-readers unit boundaries", () => {
         })
       ).map((s) => s.id),
     ).toEqual([schema1.id]);
+  });
+
+  test("readReplicaEntityTags filters by entityType/entityId/spaceId/tagKey, excludes deleted, and sorts deterministically", async () => {
+    const store = new MemoryReplicaStore("rep_ent_tags");
+    const makeTag = (id: string, overrides: Partial<EntityTagRecord> = {}): EntityTagRecord => ({
+      id: asEntityTagId(id),
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      entityType: "document",
+      entityId: "doc_tag_1",
+      tagKey: "beta",
+      createdAt: FIXED_TEST_ISO,
+      deletedAt: null,
+      ...overrides,
+    });
+    const tBeta = makeTag("etg_b", { tagKey: "beta" });
+    const tAlpha = makeTag("etg_a", { tagKey: "alpha" });
+    const tAlpha2 = makeTag("etg_a2", { tagKey: "alpha" });
+    const tDeleted = makeTag("etg_del", { tagKey: "gone", deletedAt: FIXED_TEST_ISO });
+    const tOtherEntity = makeTag("etg_other", {
+      spaceId: SPC_B,
+      entityType: "task",
+      entityId: "tsk_tag_1",
+      tagKey: "alpha",
+    });
+
+    await store.applyEntriesMonotonic(
+      [tBeta, tAlpha2, tAlpha, tDeleted, tOtherEntity].map((tag) =>
+        buildReplicaEntityRecord("entity_tag", tag.id, tag, {
+          spaceId: tag.spaceId,
+          scopeRootType: tag.entityType === "task" ? "task" : "document",
+          scopeRootId: tag.entityId,
+          updatedAt: tag.createdAt,
+        }),
+      ),
+    );
+
+    expect(
+      (await readReplicaEntityTags(store, { entityType: "document", entityId: "doc_tag_1" })).map(
+        (t) => t.id,
+      ),
+    ).toEqual([tAlpha.id, tAlpha2.id, tBeta.id]);
+    expect((await readReplicaEntityTags(store, { spaceId: SPC_B })).map((t) => t.id)).toEqual([
+      tOtherEntity.id,
+    ]);
+    expect((await readReplicaEntityTags(store, { tagKey: "alpha" })).map((t) => t.id)).toEqual([
+      tAlpha.id,
+      tAlpha2.id,
+      tOtherEntity.id,
+    ]);
   });
 });

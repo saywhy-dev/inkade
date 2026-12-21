@@ -387,7 +387,7 @@ export function createMobileEditorRebaseHandler(
       const nextDoc: DocumentRecord = {
         ...currentDoc,
         contentMarkdown: event.mergedContentMarkdown,
-        version: Math.max(currentDoc.version, event.mergedVersion),
+        version: event.mergedVersion,
       };
       deps.sendCanvasMessage(
         toMobileCanvasDocumentUpdateMessage({

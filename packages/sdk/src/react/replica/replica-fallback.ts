@@ -89,7 +89,7 @@ export function useRealtimeReplicaFresh(
 }
 
 /**
- * Returns `Infinity` staleTime ONLY for Sync V3 whitelisted core entities when the local SQLite
+ * Returns `Infinity` staleTime ONLY for Sync V4 whitelisted core entities when the local SQLite
  * replica is fresh and realtime SSE is caught up; returns `defaultStaleTime` otherwise so
  * derived endpoints and catch-up / pre-bootstrap windows continue to revalidate against HTTP.
  */

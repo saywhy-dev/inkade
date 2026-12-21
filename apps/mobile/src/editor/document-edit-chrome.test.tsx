@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import React from "react";
-import { asDocumentId, asWorkspaceId } from "@inkade/core";
-import { DraftSafetyController, InkadeClient } from "@inkade/sdk";
-import { createSdkSyncTransport } from "@inkade/sync-engine";
+import { asDocumentId, asWorkspaceId, sha256Hex, type DocumentRecord } from "@inkade/core";
+import { DraftSafetyController, InkadeClient, inkadeQueryKeys } from "@inkade/sdk";
+import { useOptionalSyncEngine } from "@inkade/sdk/react";
+import { createSdkSyncTransport, type ActiveEditorRebaseBridge } from "@inkade/sync-engine";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getSharedMobileSyncStores } from "../storage/sync-sqlite-store.ts";
 import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
 import { useAppStore } from "../store/app-store.ts";
@@ -345,6 +347,118 @@ describe("native document edit chrome owns the only outline history commands", (
       // Inner SyncEngineProvider drives exactly one coalesced offline hydration pass
       // (reading active + archived space collections once each = 2, vs 4 if outer mount duplicated).
       expect(spaceReadCount).toBe(2);
+    } finally {
+      await syncController.disposeSession();
+      useAppStore.getState().clearConnection();
+      await unmountActiveScreen();
+    }
+  });
+
+  test("useDocumentQueriesAndSync rebase updateDocumentCache trusts mergedVersion without Math.max clamp", async () => {
+    const docId = asDocumentId("doc_rebase_exact_ver");
+    const syncController = createOfflineSyncController({
+      getStores: () => getSharedMobileSyncStores("ns_mobile_rebase_exact_ver"),
+      getConnection: () => useAppStore.getState().connection,
+      getIsOnline: () => false,
+      createTransport: (baseUrl, _authMode, token) =>
+        createSdkSyncTransport(new InkadeClient({ baseUrl, ...(token ? { token } : {}) })),
+      setSyncState: () => undefined,
+    });
+    const connection = {
+      status: "connected" as const,
+      baseUrl: "https://mock.inkade.test",
+      authMode: "token" as const,
+      token: "tok_mobile_rebase_ver",
+      whoami: {
+        ...createOfflineFallbackWhoami("token"),
+        workspaceId: asWorkspaceId("ws_default"),
+      },
+    };
+    const initialDoc: DocumentRecord = {
+      id: docId,
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: "spc_inbox" as DocumentRecord["spaceId"],
+      kind: "article",
+      title: "Rebase Version",
+      slug: "rebase-version",
+      dailyDate: null,
+      contentMarkdown: "base body",
+      contentText: "base body",
+      excerpt: "base body",
+      version: 5,
+      trashedAt: null,
+      properties: null,
+      tags: [],
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      updatedAt: "2026-12-21T00:00:00.000Z",
+      createdAt: "2026-12-21T00:00:00.000Z",
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      trashGeneration: null,
+    };
+    const canvasRef = { current: null };
+    const latestDraftMarkdownRef = { current: initialDoc.contentMarkdown };
+    let capturedRebase: ActiveEditorRebaseBridge["applyNonDestructiveRebase"] | null = null;
+    let capturedQc: QueryClient | null = null;
+
+    function RebaseProbe() {
+      const qc = useQueryClient();
+      const syncCtx = useOptionalSyncEngine();
+      const registry = syncCtx?.rebaseRegistry ?? null;
+      capturedQc = qc;
+      capturedRebase = registry
+        ? (ev) => Promise.resolve(registry.bridge.applyNonDestructiveRebase(ev))
+        : null;
+      useDocumentQueriesAndSync({
+        documentId: docId,
+        isConnected: true,
+        isOnline: false,
+        canvasRef,
+        latestDraftMarkdownRef,
+        onRebaseApplied: () => undefined,
+      });
+      return null;
+    }
+
+    activeScreen = await renderMobileScreen(
+      <MobileSdkSyncProvider
+        controller={syncController}
+        createClient={(baseUrl, _mode, token) => new InkadeClient({ baseUrl, ...(token ? { token } : {}) })}
+      >
+        <RebaseProbe />
+      </MobileSdkSyncProvider>,
+    );
+
+    try {
+      useAppStore.getState().setConnectionReady(connection);
+      await syncController.ensureActiveSession();
+      await new Promise((r) => setTimeout(r, 30));
+      const qc = capturedQc as QueryClient | null;
+      const runRebase = capturedRebase as ActiveEditorRebaseBridge["applyNonDestructiveRebase"] | null;
+      expect(qc).not.toBeNull();
+      expect(runRebase).not.toBeNull();
+      if (!qc || !runRebase) return;
+      qc.setQueryData(inkadeQueryKeys.document(docId), initialDoc);
+      await new Promise((r) => setTimeout(r, 20));
+      const outcome = await runRebase({
+        documentId: docId,
+        expectedBaseSha256: sha256Hex(initialDoc.contentMarkdown),
+        mergedContentMarkdown: "rebased body",
+        mergedVersion: 3,
+        orphanedCommentIds: [],
+      });
+      expect(outcome.applied).toBe(true);
+      expect(qc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.version).toBe(3);
     } finally {
       await syncController.disposeSession();
       useAppStore.getState().clearConnection();

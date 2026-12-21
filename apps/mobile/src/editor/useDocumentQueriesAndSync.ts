@@ -210,7 +210,7 @@ export function useDocumentQueriesAndSync({
                 ? {
                     ...prev,
                     contentMarkdown: mergedMarkdown,
-                    version: Math.max(prev.version, mergedVersion),
+                    version: mergedVersion,
                   }
                 : prev,
           ),

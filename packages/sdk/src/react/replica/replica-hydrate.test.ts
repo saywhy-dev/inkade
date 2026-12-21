@@ -97,6 +97,377 @@ describe("hydrateQueryClientFromReplica document tie-break", () => {
       "pulled newer",
     );
   });
+
+  test("equal-version serverAuthoritative (syncSeq > 0) replica refreshes cached document, list, inbox feed, and task while lower version does not", async () => {
+    const store = new MemoryReplicaStore("hydrate-server-auth-equal-ver");
+    const authDoc = makeDoc("Server Authoritative Equal v2", 2);
+    const taskId = asTaskId("tsk_eq_auth_1");
+    const task: TaskRecord = {
+      id: taskId,
+      workspaceId: asWorkspaceId("ws_hydrate"),
+      spaceId: SPACE_ID,
+      projectId: null,
+      milestoneId: null,
+      parentTaskId: null,
+      treeDepth: 0,
+      sequenceNumber: 1,
+      taskKey: "EQ-1",
+      orderKey: "a0",
+      title: "Server Authoritative Task v2",
+      descriptionMarkdown: "",
+      descriptionText: "",
+      statusId: asWorkflowStateId("wfs_todo"),
+      cancelRevertStatusId: null,
+      priority: "none",
+      assigneeId: null,
+      delegatedBindingId: null,
+      reporterId: null,
+      estimate: null,
+      scheduledDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      dueDate: null,
+      dueTimeMin: null,
+      timezone: "UTC",
+      recurrenceRule: null,
+      recurrenceMode: "schedule",
+      spawnedNextTaskId: null,
+      sourceKind: "native",
+      trustTier: "owner_authored",
+      properties: null,
+      tags: [],
+      version: 2,
+      completedAt: null,
+      canceledAt: null,
+      trashedAt: null,
+      createdAt: "2026-12-09T09:00:00.000Z",
+      updatedAt: "2026-12-09T10:00:00.000Z",
+    };
+    await store.applyEntriesMonotonic([
+      {
+        ...buildReplicaEntityRecord("document", DOC_ID, authDoc, {
+          spaceId: SPACE_ID,
+          scopeRootType: "document",
+          scopeRootId: DOC_ID,
+          version: 2,
+          updatedAt: authDoc.updatedAt,
+        }),
+        syncSeq: 10,
+      },
+      {
+        ...buildReplicaEntityRecord("task", taskId, task, {
+          spaceId: SPACE_ID,
+          scopeRootType: "task",
+          scopeRootId: taskId,
+          version: 2,
+          updatedAt: task.updatedAt,
+        }),
+        syncSeq: 11,
+      },
+    ]);
+    await store.putMeta({
+      key: "primary",
+      syncEpoch: "ep_eq_auth",
+      lastSeq: 11,
+      scopeHash: null,
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: null,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: null,
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const cachedStaleDoc = makeDoc("Stale Equal v2", 2);
+    const cachedStaleTask: TaskRecord = { ...task, title: "Stale Equal Task v2" };
+    const listKey = inkadeQueryKeys.documents({ spaceId: SPACE_ID });
+    const feedKey = inkadeQueryKeys.inboxFeed({ includeRead: true });
+    queryClient.setQueryData(inkadeQueryKeys.document(DOC_ID), cachedStaleDoc);
+    queryClient.setQueryData(listKey, [cachedStaleDoc]);
+    queryClient.setQueryData(feedKey, {
+      items: [
+        {
+          kind: "triage",
+          id: `triage:${DOC_ID}`,
+          documentId: DOC_ID,
+          spaceId: SPACE_ID,
+          documentKind: "article",
+          title: cachedStaleDoc.title,
+          updatedAt: cachedStaleDoc.updatedAt,
+          isRead: false,
+          document: cachedStaleDoc,
+        },
+      ],
+      nextCursor: null,
+      counts: { total: 1, unread: 1, triage: 1, agent_update: 0, thread_waiting: 0, comment_reply: 0 },
+    } satisfies InboxFeedResponse);
+    queryClient.setQueryData(inkadeQueryKeys.task(taskId), cachedStaleTask);
+
+    await hydrateQueryClientFromReplica(queryClient, store, { online: true });
+
+    expect(queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(DOC_ID))?.title).toBe(
+      "Server Authoritative Equal v2",
+    );
+    expect(queryClient.getQueryData<readonly DocumentRecord[]>(listKey)?.[0]?.title).toBe(
+      "Server Authoritative Equal v2",
+    );
+    const firstItem = queryClient.getQueryData<InboxFeedResponse>(feedKey)?.items[0];
+    expect(firstItem?.kind === "triage" ? firstItem.title : null).toBe(
+      "Server Authoritative Equal v2",
+    );
+    expect(queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(taskId))?.title).toBe(
+      "Server Authoritative Task v2",
+    );
+
+    // Strictly newer online cache version (v3) must NOT be rolled back by v2 serverAuthoritative replica.
+    const newerDoc = makeDoc("Newer Online v3", 3);
+    const newerTask: TaskRecord = { ...task, title: "Newer Online Task v3", version: 3 };
+    queryClient.setQueryData(inkadeQueryKeys.document(DOC_ID), newerDoc);
+    queryClient.setQueryData(listKey, [newerDoc]);
+    queryClient.setQueryData(feedKey, {
+      items: [
+        {
+          kind: "triage",
+          id: `triage:${DOC_ID}`,
+          documentId: DOC_ID,
+          spaceId: SPACE_ID,
+          documentKind: "article",
+          title: newerDoc.title,
+          updatedAt: newerDoc.updatedAt,
+          isRead: false,
+          document: newerDoc,
+        },
+      ],
+      nextCursor: null,
+      counts: { total: 1, unread: 1, triage: 1, agent_update: 0, thread_waiting: 0, comment_reply: 0 },
+    } satisfies InboxFeedResponse);
+    queryClient.setQueryData(inkadeQueryKeys.task(taskId), newerTask);
+
+    await hydrateQueryClientFromReplica(queryClient, store, { online: true });
+
+    expect(queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(DOC_ID))?.title).toBe(
+      "Newer Online v3",
+    );
+    expect(queryClient.getQueryData<readonly DocumentRecord[]>(listKey)?.[0]?.title).toBe(
+      "Newer Online v3",
+    );
+    const newerItem = queryClient.getQueryData<InboxFeedResponse>(feedKey)?.items[0];
+    expect(newerItem?.kind === "triage" ? newerItem.title : null).toBe(
+      "Newer Online v3",
+    );
+    expect(queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(taskId))?.title).toBe(
+      "Newer Online Task v3",
+    );
+  });
+
+  test("pulledNow: true with strictly lower version (v2) never rolls back cached v3 across documents list, inbox-feed, tasks list, or task(id)", async () => {
+    const store = new MemoryReplicaStore("hydrate-pulled-now-no-rollback");
+    const taskId = asTaskId("tsk_pn_guard_1");
+    const docV2 = makeDoc("Stale Pulled Doc v2", 2);
+    const taskV2: TaskRecord = {
+      id: taskId,
+      workspaceId: asWorkspaceId("ws_hydrate"),
+      spaceId: SPACE_ID,
+      projectId: null,
+      milestoneId: null,
+      parentTaskId: null,
+      treeDepth: 0,
+      sequenceNumber: 1,
+      taskKey: "PN-1",
+      orderKey: "a0",
+      title: "Stale Pulled Task v2",
+      descriptionMarkdown: "",
+      descriptionText: "",
+      statusId: asWorkflowStateId("wfs_todo"),
+      cancelRevertStatusId: null,
+      priority: "none",
+      assigneeId: null,
+      delegatedBindingId: null,
+      reporterId: null,
+      estimate: null,
+      scheduledDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      dueDate: null,
+      dueTimeMin: null,
+      timezone: "UTC",
+      recurrenceRule: null,
+      recurrenceMode: "schedule",
+      spawnedNextTaskId: null,
+      sourceKind: "native",
+      trustTier: "owner_authored",
+      properties: null,
+      tags: [],
+      version: 2,
+      completedAt: null,
+      canceledAt: null,
+      trashedAt: null,
+      createdAt: "2026-12-09T09:00:00.000Z",
+      updatedAt: "2026-12-09T10:00:00.000Z",
+    };
+    await store.applyEntriesMonotonic(
+      [
+        {
+          ...buildReplicaEntityRecord("document", DOC_ID, docV2, {
+            spaceId: SPACE_ID,
+            scopeRootType: "document",
+            scopeRootId: DOC_ID,
+            version: 2,
+            updatedAt: docV2.updatedAt,
+          }),
+          syncSeq: 20,
+        },
+        {
+          ...buildReplicaEntityRecord("task", taskId, taskV2, {
+            spaceId: SPACE_ID,
+            scopeRootType: "task",
+            scopeRootId: taskId,
+            version: 2,
+            updatedAt: taskV2.updatedAt,
+          }),
+          syncSeq: 21,
+        },
+      ],
+      [],
+      {
+        key: "primary",
+        syncEpoch: "ep_pn",
+        lastSeq: 21,
+        scopeHash: null,
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+        bootstrapStartSeq: null,
+        bootstrapCursor: null,
+        lastChecksumAt: null,
+        lastPullAt: null,
+        lastPushAt: null,
+        serverInstanceId: null,
+      },
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const docV3 = makeDoc("Live REST Doc v3", 3);
+    const taskV3: TaskRecord = { ...taskV2, title: "Live REST Task v3", version: 3 };
+    const docListKey = inkadeQueryKeys.documents({ spaceId: SPACE_ID });
+    const feedKey = inkadeQueryKeys.inboxFeed({ includeRead: true });
+    const tasksListKey = inkadeQueryKeys.tasks({ spaceId: SPACE_ID });
+    const taskDetailKey = inkadeQueryKeys.task(taskId);
+    const docDetailKey = inkadeQueryKeys.document(DOC_ID);
+    const seedFeed = (doc: DocumentRecord): InboxFeedResponse => ({
+      items: [
+        {
+          kind: "triage",
+          id: `triage:${DOC_ID}`,
+          documentId: DOC_ID,
+          spaceId: SPACE_ID,
+          documentKind: "article",
+          title: doc.title,
+          updatedAt: doc.updatedAt,
+          isRead: false,
+          document: doc,
+        },
+      ],
+      nextCursor: null,
+      counts: { total: 1, unread: 1, triage: 1, agent_update: 0, thread_waiting: 0, comment_reply: 0 },
+    });
+
+    const { QueryObserver } = await import("@tanstack/react-query");
+    const mount = (key: readonly unknown[], data: unknown) => {
+      queryClient.setQueryData(key, data);
+      const obs = new QueryObserver(queryClient, {
+        queryKey: key,
+        queryFn: () => new Promise(() => undefined),
+        staleTime: Infinity,
+      });
+      return obs.subscribe(() => undefined);
+    };
+    const unsubs = [
+      mount(docDetailKey, docV3),
+      mount(docListKey, [docV3]),
+      mount(feedKey, seedFeed(docV3)),
+      mount(tasksListKey, [taskV3]),
+      mount(taskDetailKey, taskV3),
+    ];
+
+    try {
+      // pulledNow: true with older v2 delta must NOT roll back any v3 cache.
+      await hydrateQueryClientFromReplica(queryClient, store, {
+        online: true,
+        changedDocumentIds: [DOC_ID],
+        delta: {
+          upserts: [
+            { entityType: "document", entityId: DOC_ID },
+            { entityType: "task", entityId: taskId },
+          ],
+        },
+      });
+      expect(queryClient.getQueryData<DocumentRecord>(docDetailKey)?.version).toBe(3);
+      expect(queryClient.getQueryData<readonly DocumentRecord[]>(docListKey)?.[0]?.version).toBe(3);
+      const feedAfterV2 = queryClient.getQueryData<InboxFeedResponse>(feedKey)?.items[0];
+      expect(feedAfterV2?.kind === "triage" ? feedAfterV2.document.version : 0).toBe(3);
+      expect(queryClient.getQueryData<readonly TaskRecord[]>(tasksListKey)?.[0]?.version).toBe(3);
+      expect(queryClient.getQueryData<TaskRecord>(taskDetailKey)?.version).toBe(3);
+
+      // Same-version v3 server-authoritative delta MUST refresh all caches cleanly.
+      const docV3Auth = makeDoc("Server Authoritative Doc v3", 3);
+      const taskV3Auth: TaskRecord = { ...taskV3, title: "Server Authoritative Task v3" };
+      await store.applyEntriesMonotonic([
+        {
+          ...buildReplicaEntityRecord("document", DOC_ID, docV3Auth, {
+            spaceId: SPACE_ID,
+            scopeRootType: "document",
+            scopeRootId: DOC_ID,
+            version: 3,
+            updatedAt: docV3Auth.updatedAt,
+          }),
+          syncSeq: 22,
+        },
+        {
+          ...buildReplicaEntityRecord("task", taskId, taskV3Auth, {
+            spaceId: SPACE_ID,
+            scopeRootType: "task",
+            scopeRootId: taskId,
+            version: 3,
+            updatedAt: taskV3Auth.updatedAt,
+          }),
+          syncSeq: 23,
+        },
+      ]);
+      await hydrateQueryClientFromReplica(queryClient, store, {
+        online: true,
+        changedDocumentIds: [DOC_ID],
+        delta: {
+          upserts: [
+            { entityType: "document", entityId: DOC_ID },
+            { entityType: "task", entityId: taskId },
+          ],
+        },
+      });
+      expect(queryClient.getQueryData<DocumentRecord>(docDetailKey)?.title).toBe(
+        "Server Authoritative Doc v3",
+      );
+      expect(queryClient.getQueryData<readonly DocumentRecord[]>(docListKey)?.[0]?.title).toBe(
+        "Server Authoritative Doc v3",
+      );
+      const feedAfterV3 = queryClient.getQueryData<InboxFeedResponse>(feedKey)?.items[0];
+      expect(feedAfterV3?.kind === "triage" ? feedAfterV3.title : null).toBe(
+        "Server Authoritative Doc v3",
+      );
+      expect(queryClient.getQueryData<readonly TaskRecord[]>(tasksListKey)?.[0]?.title).toBe(
+        "Server Authoritative Task v3",
+      );
+      expect(queryClient.getQueryData<TaskRecord>(taskDetailKey)?.title).toBe(
+        "Server Authoritative Task v3",
+      );
+    } finally {
+      for (const unsub of unsubs) unsub();
+    }
+  });
 });
 
 describe("hydrateQueryClientFromReplica online document list authority", () => {

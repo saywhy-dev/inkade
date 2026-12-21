@@ -19,7 +19,7 @@ import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 
 /**
- * Exhaustive Sync V3 entity union replicated into client SQLite and tracked by
+ * Exhaustive Sync V4 entity union replicated into client SQLite and tracked by
  * `SYNCED_ENTITY_CACHE_REGISTRY`.
  */
 export type ReplicaFirstSyncedEntityType = SyncEntityType;
@@ -393,7 +393,7 @@ const ALL_SYNCED_COLLECTION_TOKENS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Returns `true` when `entityType` is covered by Sync V3 replication (either a registered built-in
+ * Returns `true` when `entityType` is covered by Sync V4 replication (either a registered built-in
  * `ReplicaFirstSyncedEntityType` or a `custom:*` open object type).
  */
 export function isSyncV3CoveredEntityKind(entityType: string): boolean {

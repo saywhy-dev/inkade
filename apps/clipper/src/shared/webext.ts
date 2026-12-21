@@ -1,3 +1,5 @@
+import { ignoreExpectedError } from "@inkade/core/pure";
+
 export interface WebExtTab {
   readonly id?: number | undefined;
   readonly windowId?: number | undefined;
@@ -218,8 +220,8 @@ function originPatternForUrl(rawUrl: string): string | null {
       return null;
     }
     return `${parsed.protocol}//${parsed.host}/*`;
-  } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return null;
   }
 }
@@ -404,8 +406,8 @@ export async function hasHostOriginPermission(rawUrl: string): Promise<boolean> 
   if (!pattern || !ext?.permissions?.contains) return true;
   try {
     return await ext.permissions.contains({ origins: [pattern] });
-  } catch {
-    // intentional-fallback: best-effort check failed; treat as false
+  } catch (err) {
+    ignoreExpectedError(err, "unsupported_platform");
     return false;
   }
 }
@@ -420,8 +422,8 @@ export async function requestHostOriginPermission(rawUrl: string): Promise<boole
   if (!pattern || !ext?.permissions?.request) return false;
   try {
     return await ext.permissions.request({ origins: [pattern] });
-  } catch {
-    // intentional-fallback: best-effort check failed; treat as false
+  } catch (err) {
+    ignoreExpectedError(err, "unsupported_platform");
     return false;
   }
 }
@@ -497,8 +499,8 @@ export async function resolveTargetTab(preferredTabId?: number | null): Promise<
 
     const allTabs = await ext.tabs.query({});
     return [...allTabs].reverse().find((tab) => !isRestrictedTabUrl(tab.url)) ?? null;
-  } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
+  } catch (err) {
+    ignoreExpectedError(err, "not_found");
     return null;
   }
 }
@@ -533,8 +535,8 @@ export async function sendMessageEnsuringScript<T = unknown>(
     });
     const retry = await ext.tabs.sendMessage<T | undefined>(tabId, message);
     return retry ?? null;
-  } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
+  } catch (err) {
+    ignoreExpectedError(err, "unsupported_platform");
     return null;
   }
 }

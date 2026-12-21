@@ -1,5 +1,6 @@
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import { ADE_THREAD_STATUSES, asDocumentId } from "@inkade/core";
+import { ignoreExpectedError } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
@@ -93,7 +94,12 @@ export function useSidePanelAdeActions(options: {
   useEffect(() => {
     if (store.sectionTab !== "ade" || !isConfigured || !docId || !hasPendingBindings) return;
 
+    let disposed = false;
+    let inFlight = false;
+    const controller = new AbortController();
     const timer = setInterval(() => {
+      if (disposed || inFlight) return;
+      inFlight = true;
       void (async () => {
         try {
           const client = createClipperSdkClient({
@@ -104,16 +110,31 @@ export function useSidePanelAdeActions(options: {
             targetType: "document",
             targetId: docId,
           });
+          if (disposed || controller.signal.aborted) return;
           const currentLookup = useSidePanelStore.getState().lookup;
           if (currentLookup && currentLookup.document?.id === docId) {
             patch({ lookup: { ...currentLookup, threadBindings: latest } });
           }
         } catch (err) {
+          if (
+            disposed ||
+            controller.signal.aborted ||
+            (err instanceof Error && err.name === "AbortError")
+          ) {
+            ignoreExpectedError(err, "abort_cancelled");
+            return;
+          }
           console.warn("[Inkade Clipper] Transient ADE binding poll failed:", err);
+        } finally {
+          inFlight = false;
         }
       })();
     }, 4000);
-    return () => clearInterval(timer);
+    return () => {
+      disposed = true;
+      controller.abort();
+      clearInterval(timer);
+    };
   }, [docId, hasPendingBindings, isConfigured, patch, settings.serverUrl, settings.token, store.sectionTab]);
 
   const handleQuickClip = useCallback(async () => {

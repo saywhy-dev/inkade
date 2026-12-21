@@ -142,13 +142,24 @@ export function allocateClipperSyncIdentity(preferredClientId?: string): Promise
       nextSeq: clientSeq + 1,
     };
 
-    memoryFallbackClientState = nextState;
     if (canPersist) {
+      const previousMemoryState = memoryFallbackClientState;
       try {
-        await writeStored(area, SYNC_CLIENT_STATE_KEY, nextState);
-      } catch {
-        /* Best-effort client sequence persistence; never fail caller on storage quota */
+        const writeError = await writeStored(area, SYNC_CLIENT_STATE_KEY, nextState);
+        if (writeError !== null) {
+          const err = new Error(`Failed to persist Clipper sync client sequence (${writeError})`);
+          if (writeError === "quota_exceeded") {
+            err.name = "QuotaExceededError";
+          }
+          throw err;
+        }
+        memoryFallbackClientState = nextState;
+      } catch (err) {
+        memoryFallbackClientState = previousMemoryState;
+        throw err;
       }
+    } else {
+      memoryFallbackClientState = nextState;
     }
     return { clientId, clientSeq };
   });

@@ -89,7 +89,6 @@ export const LEGACY_HIGH_COMPLEXITY_FREEZE_LIST: ReadonlySet<string> = new Set<s
   "apps/web/src/features/sync/WebSyncProvider.tsx::syncConnectivitySignals",
   "packages/editor-host/vite.config.ts::resolveMobileEditorChunk",
   "packages/editor/src/article/article-editor/article-commands.ts::executeArticleEditorCommand",
-  "apps/clipper/src/core/clip-sync.ts::syncClipPage",
   "apps/server/src/services/import/parsers/readwise.ts::parseReadwiseCsv",
   "apps/web/src/features/inbox/inbox-engine-collectors.ts::collectTerminalAndAttentionBindings",
   "scripts/run-tests-parallel.ts::mergeLcovFiles",

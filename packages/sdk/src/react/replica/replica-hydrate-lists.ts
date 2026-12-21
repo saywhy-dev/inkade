@@ -10,8 +10,26 @@ import {
   pruneDeletedFromInfiniteDocumentPages,
 } from "./replica-hydrate-pages.ts";
 import { isInfiniteDocumentListQueryKey } from "../queries/document-cache-helpers.ts";
-import { readReplicaDocuments } from "./replica-readers.ts";
+import { hasBootstrappedReplica, readReplicaDocuments } from "./replica-readers.ts";
 import { syncInboxFeedCachesFromReplica } from "./replica-inbox-feed-sync.ts";
+
+async function readServerAuthDocIds(
+  replicaStore: LocalReplicaStore,
+  docIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const auth = new Set<string>();
+  const uniqueIds = [...new Set(docIds)];
+  if (uniqueIds.length === 0) return auth;
+  const entities = replicaStore.getEntitiesByKeys
+    ? await replicaStore.getEntitiesByKeys(uniqueIds.map((id) => `document:${id}`))
+    : (await Promise.all(uniqueIds.map((id) => replicaStore.getEntity("document", id)))).filter(
+        (entity): entity is NonNullable<typeof entity> => entity !== null,
+      );
+  for (const entity of entities) {
+    if (entity.syncSeq > 0) auth.add(entity.entityId);
+  }
+  return auth;
+}
 
 function isDocumentListFilterQueryKey(
   queryKey: readonly unknown[],
@@ -33,6 +51,9 @@ export async function hydrateDocumentListsFromReplica(
     readonly deletedDocumentIds?: ReadonlySet<string> | undefined;
     readonly deletedSpaceIds?: ReadonlySet<string> | undefined;
     readonly replaceDocumentIds?: ReadonlySet<string> | undefined;
+    readonly pulledDocumentIds?: ReadonlySet<string> | undefined;
+    readonly serverAuthoritativeIds?: ReadonlySet<string> | undefined;
+    readonly hasBootstrap?: boolean | undefined;
   },
 ): Promise<void> {
   const preserveExistingOnlineLists = options?.online === true;
@@ -40,6 +61,13 @@ export async function hydrateDocumentListsFromReplica(
   const deletedDocIds = options?.deletedDocumentIds;
   const deletedSpaceIds = options?.deletedSpaceIds;
   const replaceDocumentIds = options?.replaceDocumentIds;
+  const pulledDocumentIds = options?.pulledDocumentIds;
+  const hasBootstrap =
+    options?.hasBootstrap !== undefined
+      ? options.hasBootstrap
+      : preserveExistingOnlineLists
+        ? hasBootstrappedReplica(await replicaStore.getMeta())
+        : false;
   const hasExplicitDeletions =
     (deletedDocIds?.size ?? 0) > 0 || (deletedSpaceIds?.size ?? 0) > 0;
   const hasExplicitReplacements = Boolean(replaceDocumentIds && replaceDocumentIds.size > 0);
@@ -48,13 +76,12 @@ export async function hydrateDocumentListsFromReplica(
   /**
    * Online background sync ticks never replace server-authoritative lists (preserving FTS5 `q`
    * rankings and freshly REST-created docs not yet pulled into the replica), but they do
-   * monotonically upgrade existing list rows when the synced replica carries a strictly newer
-   * server version (`incoming.version > cached.version`) and prune explicitly deleted docs/spaces.
+   * upgrade existing list rows via `shouldAcceptReplicaContent` and prune explicitly deleted docs/spaces.
    */
-  const setListSafely = (
+  const setListSafely = async (
     queryKey: readonly unknown[],
     value: readonly DocumentSummary[],
-  ): void => {
+  ): Promise<void> => {
     if (!preserveExistingOnlineLists) {
       queryClient.setQueryData(queryKey, value, setDataOpts);
       return;
@@ -72,7 +99,20 @@ export async function hydrateDocumentListsFromReplica(
         )
       : existing;
     const prunedChanged = baseExisting.length !== existing.length;
-    const upgraded = mergeMonotonicOnlineDocumentList(baseExisting, value, replaceDocumentIds);
+    const serverAuthoritativeIds =
+      options?.serverAuthoritativeIds ??
+      (hasBootstrap
+        ? undefined
+        : await readServerAuthDocIds(
+            replicaStore,
+            baseExisting.map((doc) => doc.id),
+          ));
+    const upgraded = mergeMonotonicOnlineDocumentList(baseExisting, value, {
+      replaceDocumentIds,
+      pulledDocumentIds,
+      serverAuthoritativeIds,
+      hasBootstrap,
+    });
     if (upgraded) {
       queryClient.setQueryData(queryKey, upgraded, setDataOpts);
     } else if (prunedChanged) {
@@ -88,7 +128,7 @@ export async function hydrateDocumentListsFromReplica(
 
   if (!activeOnly) {
     const defaultList = await readReplicaDocuments(replicaStore, {});
-    setListSafely(inkadeQueryKeys.documents({}), defaultList);
+    await setListSafely(inkadeQueryKeys.documents({}), defaultList);
   }
 
   for (const query of cachedQueries) {
@@ -113,7 +153,7 @@ export async function hydrateDocumentListsFromReplica(
         continue;
       }
       const filtered = await readReplicaDocuments(replicaStore, filter);
-      setListSafely(query.queryKey, filtered);
+      await setListSafely(query.queryKey, filtered);
       continue;
     }
     if ((!preserveExistingOnlineLists || hasExplicitDeletions) && isInfiniteDocumentListQueryKey(query.queryKey)) {
@@ -148,6 +188,9 @@ export async function hydrateDocumentListsFromReplica(
     activeOnly,
     deletedDocumentIds: deletedDocIds,
     replaceDocumentIds,
+    pulledDocumentIds,
+    serverAuthoritativeIds: options?.serverAuthoritativeIds,
+    hasBootstrap,
   });
 }
 

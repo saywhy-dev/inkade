@@ -28,10 +28,12 @@ import {
   readReplicaAttachments,
   readReplicaEntityComments,
   readReplicaEntityLinks,
+  readReplicaEntityTags,
   readReplicaObjectBlobs,
   type ReadReplicaEntityCommentsFilter,
   type ReadReplicaEntityLinksParams,
 } from "./replica-readers.ts";
+import { shouldAcceptMonotonicEntity } from "./replica-hydrate-freshness.ts";
 import { hasBootstrappedReplica, parseStoredEntity } from "./replica-reader-primitives.ts";
 import { isInfiniteTaskData, isPaginatedTaskData } from "./task-cache-snapshot.ts";
 import {
@@ -63,6 +65,12 @@ export interface CacheSyncSetOptions {
   readonly deletedTaskIds?: ReadonlySet<string> | undefined;
   /** Task IDs undergoing authoritative rollback/replacement even at equal or lower version. */
   readonly replaceTaskIds?: ReadonlySet<string> | undefined;
+  /** Task IDs explicitly reported as changed by the just-finished pull. */
+  readonly pulledTaskIds?: ReadonlySet<string> | undefined;
+  /** Task IDs whose replica row came from a server pull (`syncSeq > 0`). */
+  readonly serverAuthoritativeTaskIds?: ReadonlySet<string> | undefined;
+  /** Whether the local replica has completed at least one server pull. */
+  readonly hasBootstrap?: boolean | undefined;
   /** When `true` (e.g., space/doc/project delete or reset), verify active `task(id)` caches exist. */
   readonly removeMissingTasks?: boolean | undefined;
 }
@@ -96,13 +104,26 @@ function taskRowForHydration(
   if (cached === undefined || cached === null) return incoming;
   const cachedTask = parseStoredEntity("task", cached);
   if (
-    cachedTask &&
-    cachedTask.id === incoming.id &&
-    cachedTask.workspaceId === incoming.workspaceId &&
-    cachedTask.spaceId === incoming.spaceId &&
-    cachedTask.version > incoming.version
-  ) return cachedTask;
-  return incoming;
+    !cachedTask ||
+    cachedTask.id !== incoming.id ||
+    cachedTask.workspaceId !== incoming.workspaceId ||
+    cachedTask.spaceId !== incoming.spaceId
+  ) {
+    return incoming;
+  }
+  const accept = shouldAcceptMonotonicEntity({
+    isOffline: false,
+    pulledNow: options.pulledTaskIds?.has(incoming.id) === true,
+    cachedDocument: cachedTask,
+    replicaVersion: incoming.version,
+    replicaServerAuthoritative: options.serverAuthoritativeTaskIds?.has(incoming.id) === true,
+    replicaBootstrapped: options.hasBootstrap === true,
+    cachedNodeCount: 0,
+    replicaNodeCount: 0,
+    cachedLatestNodeUpdate: cachedTask.updatedAt,
+    replicaLatestNodeUpdate: incoming.updatedAt,
+  });
+  return accept ? incoming : cachedTask;
 }
 
 function indexCachedTasks(cached: unknown, options: CacheSyncSetOptions | undefined) {
@@ -130,6 +151,45 @@ function taskListForHydration(
 ): readonly TaskRecord[] {
   if (!byId || byId.size === 0) return incoming;
   return incoming.map((row) => taskRowForHydration(row, byId.get(row.id), options));
+}
+
+async function resolveServerAuthTaskIds(
+  replicaStore: LocalReplicaStore,
+  taskIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const auth = new Set<string>();
+  const uniqueIds = [...new Set(taskIds)];
+  if (uniqueIds.length === 0) return auth;
+  const entities = replicaStore.getEntitiesByKeys
+    ? await replicaStore.getEntitiesByKeys(uniqueIds.map((id) => `task:${id}`))
+    : (await Promise.all(uniqueIds.map((id) => replicaStore.getEntity("task", id)))).filter(
+        (entity): entity is NonNullable<typeof entity> => entity !== null,
+      );
+  for (const entity of entities) {
+    if (entity.syncSeq > 0) auth.add(entity.entityId);
+  }
+  return auth;
+}
+
+async function withTaskAuthOptions(
+  replicaStore: LocalReplicaStore,
+  tasks: readonly TaskRecord[],
+  options: CacheSyncSetOptions | undefined,
+): Promise<CacheSyncSetOptions | undefined> {
+  if (
+    !options?.skipUnsettled ||
+    options.hasBootstrap ||
+    options.removeMissingTasks ||
+    options.serverAuthoritativeTaskIds !== undefined ||
+    tasks.length === 0
+  ) {
+    return options;
+  }
+  const serverAuthoritativeTaskIds = await resolveServerAuthTaskIds(
+    replicaStore,
+    tasks.map((task) => task.id),
+  );
+  return { ...options, serverAuthoritativeTaskIds };
 }
 
 // Before bootstrap a point delta says nothing about siblings fetched over HTTP.
@@ -301,6 +361,48 @@ function resolveInfiniteTaskListPageSize(key: readonly unknown[]): { readonly ma
   return { matched: false, pageSize: undefined };
 }
 
+async function syncTaskListQueriesFromReplica(params: {
+  readonly queryClient: QueryClient;
+  readonly replicaStore: LocalReplicaStore;
+  readonly lists: readonly Query[];
+  readonly isCurrent: (q: Query) => boolean;
+  readonly readUnpaginated: (filter: ListTasksParams) => Promise<TaskRecord[] | null>;
+  readonly resolvedOptions: CacheSyncSetOptions | undefined;
+  readonly setOpts: { readonly updatedAt: number } | undefined;
+}): Promise<void> {
+  const { queryClient, replicaStore, lists, isCurrent, readUnpaginated, resolvedOptions, setOpts } = params;
+  for (const q of lists) {
+    if (!isCurrent(q)) continue;
+    const key = q.queryKey;
+    // Both task key factories always supply an object, including the unfiltered list.
+    if (!isPlainRecord(key[2])) continue;
+    const filter: ListTasksParams = key[2];
+    if (key.length === 3) {
+      const tasks = await readReplicaTasks(replicaStore, filter);
+      if (tasks !== null && isCurrent(q)) {
+        const cached = indexCachedTasks(q.state.data, resolvedOptions);
+        const taskOpts = cached ? await withTaskAuthOptions(replicaStore, tasks, resolvedOptions) : resolvedOptions;
+        if (isCurrent(q)) {
+          queryClient.setQueryData(key, taskListForHydration(tasks, cached, taskOpts), setOpts);
+        }
+      }
+      continue;
+    }
+    const infMatch = resolveInfiniteTaskListPageSize(key);
+    if (!infMatch.matched) continue;
+    const effectiveFilter = infMatch.pageSize !== undefined ? { ...filter, limit: infMatch.pageSize } : filter;
+    const allTasks = await readUnpaginated(filter);
+    if (allTasks !== null && isCurrent(q)) {
+      const cached = indexCachedTasks(q.state.data, resolvedOptions);
+      const taskOpts = cached ? await withTaskAuthOptions(replicaStore, allTasks, resolvedOptions) : resolvedOptions;
+      if (isCurrent(q)) {
+        const nextPages = buildTaskInfinitePagesData(allTasks, effectiveFilter, q.state.data, taskOpts);
+        queryClient.setQueryData(key, nextPages, setOpts);
+      }
+    }
+  }
+}
+
 /** Projects mounted task lists, infinite task pages, task subtasks, and calendar overview caches from `replicaStore`. */
 export async function syncTaskCachesFromReplica(
   queryClient: QueryClient,
@@ -308,7 +410,11 @@ export async function syncTaskCachesFromReplica(
   options?: CacheSyncSetOptions,
 ): Promise<void> {
   if (!replicaStore) return;
-  const setOpts = toSetDataOptions(options);
+  const resolvedOptions: CacheSyncSetOptions | undefined =
+    options?.skipUnsettled && options.hasBootstrap === undefined && !options.removeMissingTasks
+      ? { ...options, hasBootstrap: hasBootstrappedReplica(await replicaStore.getMeta()) }
+      : options;
+  const setOpts = toSetDataOptions(resolvedOptions);
   const unpaginatedMemo = new Map<string, Promise<TaskRecord[] | null>>();
   const readUnpaginated = (filter: ListTasksParams): Promise<TaskRecord[] | null> => {
     const normalized: ListTasksParams = { ...filter };
@@ -334,30 +440,15 @@ export async function syncTaskCachesFromReplica(
   const children = targets(inkadeQueryKeys.taskSubtasksPrefix());
   const details = targets(inkadeQueryKeys.taskPrefix());
   const calendars = targets(inkadeQueryKeys.calendarEventsPrefix());
-  for (const q of lists) {
-    if (!isCurrent(q)) continue;
-    const key = q.queryKey;
-    // Both task key factories always supply an object, including the unfiltered list.
-    if (!isPlainRecord(key[2])) continue;
-    const filter: ListTasksParams = key[2];
-    if (key.length === 3) {
-      const tasks = await readReplicaTasks(replicaStore, filter);
-      if (tasks !== null && isCurrent(q)) {
-        const cached = indexCachedTasks(q.state.data, options);
-        queryClient.setQueryData(key, taskListForHydration(tasks, cached, options), setOpts);
-      }
-      continue;
-    }
-    const infMatch = resolveInfiniteTaskListPageSize(key);
-    if (infMatch.matched) {
-      const effectiveFilter = infMatch.pageSize !== undefined ? { ...filter, limit: infMatch.pageSize } : filter;
-      const allTasks = await readUnpaginated(filter);
-      if (allTasks !== null && isCurrent(q)) {
-        const nextPages = buildTaskInfinitePagesData(allTasks, effectiveFilter, q.state.data, options);
-        queryClient.setQueryData(key, nextPages, setOpts);
-      }
-    }
-  }
+  await syncTaskListQueriesFromReplica({
+    queryClient,
+    replicaStore,
+    lists,
+    isCurrent,
+    readUnpaginated,
+    resolvedOptions,
+    setOpts,
+  });
 
   for (const q of children) {
     if (!isCurrent(q)) continue;
@@ -368,7 +459,10 @@ export async function syncTaskCachesFromReplica(
     const parentTaskId = key[2] as TaskId;
     const page = await readReplicaTaskPage(replicaStore, { parentTaskId, includeCompleted: true });
     if (!isCurrent(q)) continue;
-    queryClient.setQueryData(key, subtasksForHydration(parentTaskId, page, q.state.data, options), setOpts);
+    const pageTasks = page ? page.tasks : [];
+    const taskOpts = await withTaskAuthOptions(replicaStore, pageTasks, resolvedOptions);
+    if (!isCurrent(q)) continue;
+    queryClient.setQueryData(key, subtasksForHydration(parentTaskId, page, q.state.data, taskOpts), setOpts);
   }
 
   for (const q of details) {
@@ -377,18 +471,20 @@ export async function syncTaskCachesFromReplica(
     if (key.length !== 3 || typeof key[2] !== "string" || !key[2]) continue;
     const taskId = key[2] as TaskId;
     if (
-      options?.targetTaskIds &&
-      !options.targetTaskIds.has(taskId) &&
-      !options.deletedTaskIds?.has(taskId) &&
-      !options.removeMissingTasks
+      resolvedOptions?.targetTaskIds &&
+      !resolvedOptions.targetTaskIds.has(taskId) &&
+      !resolvedOptions.deletedTaskIds?.has(taskId) &&
+      !resolvedOptions.removeMissingTasks
     ) {
       continue;
     }
     const task = await readReplicaTask(replicaStore, taskId);
     if (!isCurrent(q)) continue;
     if (task !== null) {
-      queryClient.setQueryData(key, taskRowForHydration(task, q.state.data, options), setOpts);
-    } else if (options?.removeMissingTasks || options?.deletedTaskIds?.has(taskId)) {
+      const taskOpts = await withTaskAuthOptions(replicaStore, [task], resolvedOptions);
+      if (!isCurrent(q)) continue;
+      queryClient.setQueryData(key, taskRowForHydration(task, q.state.data, taskOpts), setOpts);
+    } else if (resolvedOptions?.removeMissingTasks || resolvedOptions?.deletedTaskIds?.has(taskId)) {
       queryClient.removeQueries({ queryKey: key, exact: true });
     }
   }
@@ -432,7 +528,11 @@ export async function syncCommentCachesFromReplica(
   options?: CacheSyncSetOptions,
 ): Promise<void> {
   if (!replicaStore) return;
-  const setOpts = toSetDataOptions(options);
+  const resolvedOptions: CacheSyncSetOptions | undefined =
+    options?.skipUnsettled && options.hasBootstrap === undefined && !options.removeMissingTasks
+      ? { ...options, hasBootstrap: hasBootstrappedReplica(await replicaStore.getMeta()) }
+      : options;
+  const setOpts = toSetDataOptions(resolvedOptions);
 
   for (const q of queryClient
     .getQueryCache()
@@ -495,7 +595,11 @@ export async function syncEntityLinkCachesFromReplica(
   options?: CacheSyncSetOptions,
 ): Promise<void> {
   if (!replicaStore) return;
-  const setOpts = toSetDataOptions(options);
+  const resolvedOptions: CacheSyncSetOptions | undefined =
+    options?.skipUnsettled && options.hasBootstrap === undefined && !options.removeMissingTasks
+      ? { ...options, hasBootstrap: hasBootstrappedReplica(await replicaStore.getMeta()) }
+      : options;
+  const setOpts = toSetDataOptions(resolvedOptions);
   for (const q of queryClient
     .getQueryCache()
     .findAll({
@@ -557,7 +661,11 @@ async function syncAttachmentCachesFromReplica(
   options?: CacheSyncSetOptions,
 ): Promise<void> {
   if (!replicaStore) return;
-  const setOpts = toSetDataOptions(options);
+  const resolvedOptions: CacheSyncSetOptions | undefined =
+    options?.skipUnsettled && options.hasBootstrap === undefined && !options.removeMissingTasks
+      ? { ...options, hasBootstrap: hasBootstrappedReplica(await replicaStore.getMeta()) }
+      : options;
+  const setOpts = toSetDataOptions(resolvedOptions);
   const fallbackById = collectCachedAttachmentsById(queryClient, extraAttachments);
 
   for (const q of queryClient
@@ -599,6 +707,36 @@ async function syncAttachmentCachesFromReplica(
   }
 }
 
+/** Projects mounted `entity-tags` queries from `replicaStore`. */
+export async function syncEntityTagQueriesFromReplica(
+  queryClient: QueryClient,
+  replicaStore: LocalReplicaStore | null,
+  options?: CacheSyncSetOptions,
+): Promise<void> {
+  if (!replicaStore) return;
+  const setOpts = toSetDataOptions(options);
+  const cache = queryClient.getQueryCache();
+  const targets = cache.findAll({
+    queryKey: inkadeQueryKeys.entityTagsPrefix(),
+    type: options?.activeOnly ? "active" : "all",
+  });
+  for (const q of targets) {
+    if (cache.get(q.queryHash) !== q) continue;
+    if (options?.activeOnly && !q.isActive()) continue;
+    if (shouldSkipSyncTarget(q, options)) continue;
+    const key = q.queryKey;
+    if (key.length !== 4 || typeof key[2] !== "string" || typeof key[3] !== "string") continue;
+    const tags = await readReplicaEntityTags(replicaStore, {
+      entityType: key[2] as OpenEntityType,
+      entityId: key[3],
+    });
+    if (cache.get(q.queryHash) !== q) continue;
+    if (options?.activeOnly && !q.isActive()) continue;
+    if (shouldSkipSyncTarget(q, options)) continue;
+    queryClient.setQueryData(key, tags, setOpts);
+  }
+}
+
 /** Syncs all replica-projected non-document caches needed during offline hydration or online deltas. */
 export async function syncNonDocCachesFromReplica(
   queryClient: QueryClient,
@@ -614,6 +752,9 @@ export async function syncNonDocCachesFromReplica(
   }
   if (!entityTypes || entityTypes.has(CORE_ENTITY_TYPES.byKey.EntityLink)) {
     await syncEntityLinkCachesFromReplica(queryClient, replicaStore, options);
+  }
+  if (!entityTypes || entityTypes.has(CORE_ENTITY_TYPES.byKey.EntityTag)) {
+    await syncEntityTagQueriesFromReplica(queryClient, replicaStore, options);
   }
   if (!entityTypes || entityTypes.has(CORE_ENTITY_TYPES.byKey.ObjectBlob) || entityTypes.has(CORE_ENTITY_TYPES.byKey.AttachmentMeta)) {
     await syncAttachmentCachesFromReplica(queryClient, replicaStore, undefined, options);

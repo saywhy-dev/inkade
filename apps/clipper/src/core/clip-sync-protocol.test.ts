@@ -43,6 +43,7 @@ import {
 import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { syncClipPage } from "./clip-sync.ts";
+import { allocateClipperSyncIdentity } from "./sync-protocol.ts";
 import { appendClipToDaily } from "./connection.ts";
 import { withOfflineFallback } from "./offline-fallback.ts";
 import {
@@ -1562,6 +1563,61 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
     ];
     for (const op of ops) {
       expect(deriveClipperPartitionKey(op)).toBe(derivePartitionKey(op));
+    }
+  });
+
+  test("allocateClipperSyncIdentity rejects and does not advance memoryFallbackClientState when storage write fails", async () => {
+    const backed = new Map<string, unknown>();
+    let failWrites = true;
+    const localArea = webExt.chromeMock["storage"] as {
+      local: {
+        get: (keys?: string | readonly string[] | null) => Promise<Record<string, unknown>>;
+        set: (items: Record<string, unknown>) => Promise<void>;
+      };
+    };
+    const origGet = localArea.local.get;
+    const origSet = localArea.local.set;
+    localArea.local.get = (keys) => {
+      if (typeof keys === "string") {
+        return Promise.resolve(keys in Object.fromEntries(backed) ? { [keys]: backed.get(keys) } : {});
+      }
+      return Promise.resolve(Object.fromEntries(backed));
+    };
+    localArea.local.set = (items) => {
+      if (failWrites) {
+        return Promise.reject(new DOMException("QuotaExceededError", "QuotaExceededError"));
+      }
+      for (const [k, v] of Object.entries(items)) {
+        backed.set(k, v);
+      }
+      return Promise.resolve();
+    };
+
+    try {
+      let firstErr: unknown = null;
+      try {
+        await allocateClipperSyncIdentity("cli_quota_test");
+      } catch (err) {
+        firstErr = err;
+      }
+      expect(firstErr).toMatchObject({ name: "QuotaExceededError" });
+      failWrites = false;
+      const firstCommitted = await allocateClipperSyncIdentity("cli_quota_test");
+      expect(firstCommitted).toEqual({ clientId: "cli_quota_test", clientSeq: 1 });
+      failWrites = true;
+      let secondErr: unknown = null;
+      try {
+        await allocateClipperSyncIdentity("cli_quota_test");
+      } catch (err) {
+        secondErr = err;
+      }
+      expect(secondErr).toMatchObject({ name: "QuotaExceededError" });
+      failWrites = false;
+      const secondCommitted = await allocateClipperSyncIdentity("cli_quota_test");
+      expect(secondCommitted).toEqual({ clientId: "cli_quota_test", clientSeq: 2 });
+    } finally {
+      localArea.local.get = origGet;
+      localArea.local.set = origSet;
     }
   });
 });

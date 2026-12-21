@@ -38,6 +38,7 @@ import {
 import {
   readReplicaEntityComments,
   readReplicaEntityLinks,
+  readReplicaEntityTags,
   readReplicaPropertySchemas,
 } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
@@ -250,20 +251,55 @@ export function useInkadeEntityTags(
   targetId: string | undefined,
   options?: BaseQueryOptions,
 ): UseQueryResult<readonly EntityTagRecord[]> {
-  const client = useInkadeClient();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
   const valid = Boolean(targetType && targetId);
-  return useQuery<readonly EntityTagRecord[]>({
-    queryKey:
+  const queryKey =
+    targetType && targetId
+      ? inkadeQueryKeys.entityTags(targetType, targetId)
+      : [...inkadeQueryKeys.entityTagsPrefix(), null];
+  const enabled = (options?.enabled ?? true) && valid;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) =>
       targetType && targetId
-        ? inkadeQueryKeys.entityTags(targetType, targetId)
-        : [...inkadeQueryKeys.entityTagsPrefix(), null],
+        ? readReplicaEntityTags(replicaStore, { entityType: targetType, entityId: targetId })
+        : Promise.resolve(null),
+    shouldSeed: (items, hasBootstrap) => hasBootstrap || items.length > 0,
+  });
+
+  return useQuery<readonly EntityTagRecord[]>({
+    queryKey,
     queryFn: () => {
       if (!targetType || !targetId) {
         return Promise.reject(new Error("targetType and targetId are required"));
       }
-      return client.entityTags.list({ entityType: targetType, entityId: targetId });
+      return executeReplicaFirstQuery<readonly EntityTagRecord[]>({
+        syncCtx,
+        entityType: "entity_tag",
+        fetchRemote: () =>
+          requireInkadeClient(client).entityTags.list({
+            entityType: targetType,
+            entityId: targetId,
+          }),
+        readReplica: (replicaStore) =>
+          readReplicaEntityTags(replicaStore, { entityType: targetType, entityId: targetId }),
+      });
     },
-    ...applyBaseOptions(options, valid),
+    ...applyBaseOptions(
+      options,
+      valid,
+      resolveReplicaFirstStaleTime(isReplicaFresh, "entity_tag"),
+    ),
   });
 }
 

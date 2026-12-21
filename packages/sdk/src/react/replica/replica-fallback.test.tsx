@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asEntityTagId,
   asSpaceId,
   asTaskId,
   asWorkspaceId,
   SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentRecord,
+  type EntityTagRecord,
   type SyncPullResponse,
   type SyncPushResponse,
   type TaskRecord,
@@ -38,6 +40,7 @@ import {
   useInkadeCalendarEvents,
   useInkadeDocument,
   useInkadeDocuments,
+  useInkadeEntityTags,
   useInkadeRelatedDocuments,
   useInkadeRevisions,
   useInkadeTasks,
@@ -1072,5 +1075,214 @@ describe("Task 3.1: Replica-First online primary reads & dynamic Infinity staleT
     await waitForCondition(() => isRealtimeReplicaFresh(syncCtx) === true, {
       label: "freshness restored after reconnect pull settles",
     });
+  });
+
+  test("useInkadeEntityTags reads Replica-First when fresh/offline (0 REST) and falls back to REST when unbootstrapped", async () => {
+    const docId = asDocumentId("doc_tag_rf_1");
+    const spaceId = asSpaceId("spc_tag_rf_1");
+    const replicaTag: EntityTagRecord = {
+      id: asEntityTagId("etg_rf_1"),
+      workspaceId: asWorkspaceId("ws_rf_tags"),
+      spaceId,
+      entityType: "document",
+      entityId: docId,
+      tagKey: "replica-tag",
+      createdAt: FIXED_TEST_ISO,
+      deletedAt: null,
+    };
+    const remoteTag: EntityTagRecord = {
+      ...replicaTag,
+      id: asEntityTagId("etg_rf_remote"),
+      tagKey: "remote-tag",
+    };
+
+    // 1. Fresh online replica hits SQLite with 0 REST requests.
+    const nsFresh = "ns_rf_entity_tags_fresh";
+    const freshStore = new MemoryReplicaStore(nsFresh);
+    const freshOutbox = new MemoryOutboxStore(nsFresh);
+    await freshStore.applyEntriesMonotonic(
+      [
+        {
+          key: `entity_tag:${replicaTag.id}`,
+          entityType: "entity_tag",
+          entityId: replicaTag.id,
+          spaceId,
+          scopeRootType: "document",
+          scopeRootId: docId,
+          syncSeq: 5,
+          version: 1,
+          updatedAt: FIXED_TEST_ISO,
+          data: replicaTag,
+        },
+      ],
+      [],
+      { syncEpoch: "epoch_1", lastSeq: 5, bootstrapComplete: true, bootstrapPhase: "ready" },
+    );
+    const freshEngine = new SyncEngine({
+      namespace: nsFresh,
+      replicaStore: freshStore,
+      outboxStore: freshOutbox,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      localDebounceMs: 0,
+      initialOnline: true,
+      transport: createMockTransport(),
+    });
+    await freshEngine.start();
+    cleanups.push(() => freshEngine.stop());
+
+    let freshRestCalls = 0;
+    const freshClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4395",
+      fetch: () => {
+        freshRestCalls += 1;
+        return Promise.resolve(jsonResponse({ tags: [remoteTag] }));
+      },
+    });
+    const freshQc = makeQueryClient();
+    const observedFresh: { tags?: readonly EntityTagRecord[] | undefined; syncCtx?: SyncEngineContextValue | null } = {};
+    function FreshTagProbe({ active }: { readonly active: boolean }): null {
+      observedFresh.syncCtx = useOptionalSyncEngine();
+      const q = useInkadeEntityTags(active ? "document" : undefined, active ? docId : undefined);
+      useEffect(() => {
+        if (q.data) observedFresh.tags = q.data;
+      }, [q.data]);
+      return null;
+    }
+    let setFreshActive!: (v: boolean) => void;
+    function FreshHarness(): React.ReactNode {
+      const [active, setActive] = useState(false);
+      setFreshActive = setActive;
+      return (
+        <QueryClientProvider client={freshQc}>
+          <InkadeSdkProvider client={freshClient} queryClient={freshQc}>
+            <SyncEngineProvider engine={freshEngine} replicaStore={freshStore} outboxStore={freshOutbox} queryClient={freshQc}>
+              <FreshTagProbe active={active} />
+            </SyncEngineProvider>
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    }
+    const freshMount = mountInDom(<FreshHarness />);
+    cleanups.push(() => freshMount.unmount());
+    const freshCtx = await waitForCondition(() => observedFresh.syncCtx, { label: "fresh tag syncCtx" });
+    act(() => {
+      freshCtx.realtimeFreshness?.setRealtimeConnected(true);
+      setFreshActive(true);
+    });
+    await waitForCondition(() => observedFresh.tags?.map((t) => t.tagKey).includes("replica-tag"), {
+      label: "fresh entity tags served from replica",
+    });
+    expect(freshRestCalls).toBe(0);
+
+    // 2. Offline replica also serves entity tags with 0 REST requests.
+    const nsOff = "ns_rf_entity_tags_offline";
+    const offStore = new MemoryReplicaStore(nsOff);
+    const offOutbox = new MemoryOutboxStore(nsOff);
+    await offStore.applyEntriesMonotonic([
+      {
+        key: `entity_tag:${replicaTag.id}`,
+        entityType: "entity_tag",
+        entityId: replicaTag.id,
+        spaceId,
+        scopeRootType: "document",
+        scopeRootId: docId,
+        syncSeq: 1,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+        data: replicaTag,
+      },
+    ]);
+    const offEngine = new SyncEngine({
+      namespace: nsOff,
+      replicaStore: offStore,
+      outboxStore: offOutbox,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      localDebounceMs: 0,
+      initialOnline: false,
+      transport: createMockTransport(),
+    });
+    await offEngine.start();
+    cleanups.push(() => offEngine.stop());
+    let offRestCalls = 0;
+    const offClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4396",
+      fetch: () => {
+        offRestCalls += 1;
+        return Promise.resolve(jsonResponse({ tags: [remoteTag] }));
+      },
+    });
+    const offQc = makeQueryClient();
+    const observedOff: { tags?: readonly EntityTagRecord[] | undefined } = {};
+    function OffTagProbe(): null {
+      const q = useInkadeEntityTags("document", docId);
+      useEffect(() => {
+        if (q.data) observedOff.tags = q.data;
+      }, [q.data]);
+      return null;
+    }
+    const offMount = mountInDom(
+      <QueryClientProvider client={offQc}>
+        <InkadeSdkProvider client={offClient} queryClient={offQc}>
+          <SyncEngineProvider engine={offEngine} replicaStore={offStore} outboxStore={offOutbox} queryClient={offQc}>
+            <OffTagProbe />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    cleanups.push(() => offMount.unmount());
+    await waitForCondition(() => observedOff.tags?.map((t) => t.tagKey).includes("replica-tag"), {
+      label: "offline entity tags served from replica",
+    });
+    expect(offRestCalls).toBe(0);
+
+    // 3. Unbootstrapped online replica falls back to REST.
+    const nsUnboot = "ns_rf_entity_tags_unboot";
+    const unbootStore = new MemoryReplicaStore(nsUnboot);
+    const unbootOutbox = new MemoryOutboxStore(nsUnboot);
+    const unbootEngine = new SyncEngine({
+      namespace: nsUnboot,
+      replicaStore: unbootStore,
+      outboxStore: unbootOutbox,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      localDebounceMs: 0,
+      initialOnline: true,
+      transport: createMockTransport(),
+    });
+    await unbootEngine.start();
+    cleanups.push(() => unbootEngine.stop());
+    let unbootRestCalls = 0;
+    const unbootClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4397",
+      fetch: () => {
+        unbootRestCalls += 1;
+        return Promise.resolve(jsonResponse({ tags: [remoteTag] }));
+      },
+    });
+    const unbootQc = makeQueryClient();
+    const observedUnboot: { tags?: readonly EntityTagRecord[] | undefined } = {};
+    function UnbootTagProbe(): null {
+      const q = useInkadeEntityTags("document", docId);
+      useEffect(() => {
+        if (q.data) observedUnboot.tags = q.data;
+      }, [q.data]);
+      return null;
+    }
+    const unbootMount = mountInDom(
+      <QueryClientProvider client={unbootQc}>
+        <InkadeSdkProvider client={unbootClient} queryClient={unbootQc}>
+          <SyncEngineProvider engine={unbootEngine} replicaStore={unbootStore} outboxStore={unbootOutbox} queryClient={unbootQc}>
+            <UnbootTagProbe />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    cleanups.push(() => unbootMount.unmount());
+    await waitForCondition(() => observedUnboot.tags?.map((t) => t.tagKey).includes("remote-tag"), {
+      label: "unbootstrapped entity tags fetched from REST",
+    });
+    expect(unbootRestCalls).toBe(1);
   });
 });

@@ -9,6 +9,7 @@ import type {
   EntityLinkRecord,
   EntityLinkRelationKind,
   EntityPropertySchema,
+  EntityTagRecord,
   ObjectBlobRecord,
   OpenEntityType,
   ProjectId,
@@ -353,6 +354,50 @@ export async function readReplicaAttachments(
   }
   return [...byId.values()].sort(
     (a, b) => compareLexicalDesc(a.createdAt, b.createdAt) || compareLexicalAsc(a.id, b.id),
+  );
+}
+
+export interface ReadReplicaEntityTagsParams {
+  readonly entityType?: OpenEntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly tagKey?: string | undefined;
+}
+
+export async function readReplicaEntityTags(
+  replicaStore: LocalReplicaStore,
+  params: ReadReplicaEntityTagsParams = {},
+): Promise<EntityTagRecord[]> {
+  const scopeRootType = params.entityType ? toReplicaSyncEntityType(params.entityType) : null;
+  const scopeFilter =
+    scopeRootType && params.entityId
+      ? { scopeRootType, scopeRootId: params.entityId }
+      : params.spaceId !== undefined
+        ? { spaceId: params.spaceId }
+        : undefined;
+  const entities = await queryAllReplicaEntitiesByAst(
+    replicaStore,
+    {
+      entityTypes: ["entity_tag"],
+      ...(params.spaceId?.trim() ? { spaceIds: [params.spaceId.trim()] } : {}),
+      includeSystem: true,
+      includeTrashed: true,
+    },
+    () => replicaStore.listEntities("entity_tag", scopeFilter),
+  );
+  const tags: EntityTagRecord[] = [];
+  for (const entity of entities) {
+    const tag = parseStoredEntity("entity_tag", entity.data);
+    if (!tag) continue;
+    if (tag.deletedAt !== null) continue;
+    if (params.entityType !== undefined && tag.entityType !== params.entityType) continue;
+    if (params.entityId !== undefined && tag.entityId !== params.entityId) continue;
+    if (params.spaceId !== undefined && tag.spaceId !== params.spaceId) continue;
+    if (params.tagKey !== undefined && tag.tagKey !== params.tagKey) continue;
+    tags.push(tag);
+  }
+  return [...tags].sort(
+    (a, b) => compareLexicalAsc(a.tagKey, b.tagKey) || compareLexicalAsc(a.id, b.id),
   );
 }
 

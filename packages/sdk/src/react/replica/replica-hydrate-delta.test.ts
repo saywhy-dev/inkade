@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asEntityCommentId,
+  asEntityTagId,
   asOutlineNodeId,
   asProjectId,
   asSpaceId,
@@ -13,6 +14,7 @@ import {
   type DocumentId,
   type DocumentRecord,
   type EntityCommentRecord,
+  type EntityTagRecord,
   type OutlineNode,
   type ProjectWithTaskStats,
   type Space,
@@ -793,12 +795,16 @@ describe("Cascade-delete fan-out from root delete deltas", () => {
     expect(docOnlyQc.getQueryState(inactiveDailyStaleKey)?.isInvalidated).toBe(true);
     unsubDocOnly();
 
-    // Offline cold-start hydration preserves equal-version cached doc (L663) & ignores null dailyDate outline docs (L666)
+    // Offline cold-start hydration accepts equal-version server-authoritative replica (syncSeq > 0)
+    // via shouldAcceptReplicaContent, preserves strictly newer cached docs, and ignores null dailyDate.
     const offlineQc = new QueryClient();
     const equalLocalDoc = { ...doc, title: "Local Equal v2" };
     offlineQc.setQueryData(inkadeQueryKeys.document(docId), equalLocalDoc);
     await hydrateQueryClientFromReplica(offlineQc, steadyHotStore, { online: false });
-    expect(offlineQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title).toBe("Local Equal v2");
+    expect(offlineQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title).toBe("Edge Doc");
+    offlineQc.setQueryData(inkadeQueryKeys.document(docId), { ...doc, title: "Newer v3", version: 3 });
+    await hydrateQueryClientFromReplica(offlineQc, steadyHotStore, { online: false });
+    expect(offlineQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title).toBe("Newer v3");
     expect(offlineQc.getQueryData(["inkade", "daily", null])).toBeUndefined();
 
     // Empty delta online flushes without errors and does not touch existing state.
@@ -982,6 +988,84 @@ describe("Cascade-delete fan-out from root delete deltas", () => {
     expect(updated?.pages[0]?.hasMore).toBe(true);
     expect(updated?.pages[0]?.nextCursor).toBe(serverCursor);
     expect(updated?.pageParams).toEqual([null]);
+  });
+
+  test("offline hydration and entity-tags delta refresh active entityTags queries after attach/detach", async () => {
+    const store = new MemoryReplicaStore("delta-entity-tags-hydration");
+    const docId = asDocumentId("doc_tag_hydrate_1");
+    const tag1: EntityTagRecord = {
+      id: asEntityTagId("etg_hyd_1"),
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      entityType: "document",
+      entityId: docId,
+      tagKey: "alpha",
+      createdAt: FIXED_TEST_ISO,
+      deletedAt: null,
+    };
+    const tag2: EntityTagRecord = {
+      ...tag1,
+      id: asEntityTagId("etg_hyd_2"),
+      tagKey: "beta",
+    };
+
+    await store.applyEntriesMonotonic(
+      [
+        {
+          ...buildReplicaEntityRecord("entity_tag", tag1.id, tag1, {
+            spaceId: SPC_A,
+            scopeRootType: "document",
+            scopeRootId: docId,
+            updatedAt: FIXED_TEST_ISO,
+          }),
+          syncSeq: 1,
+        },
+      ],
+      [],
+      readyMeta(1),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const tagsKey = inkadeQueryKeys.entityTags("document", docId);
+    const unsub = mountActiveQuery(qc, tagsKey, [], () => undefined);
+
+    try {
+      // 1. Offline cold-start / full hydration updates mounted entityTags query.
+      await hydrateQueryClientFromReplica(qc, store, { online: false });
+      expect(qc.getQueryData<readonly EntityTagRecord[]>(tagsKey)?.map((t) => t.tagKey)).toEqual([
+        "alpha",
+      ]);
+
+      // 2. Delta attach updates active entityTags cache immediately.
+      await store.applyEntriesMonotonic([
+        buildReplicaEntityRecord("entity_tag", tag2.id, tag2, {
+          spaceId: SPC_A,
+          scopeRootType: "document",
+          scopeRootId: docId,
+          updatedAt: FIXED_TEST_ISO,
+        }),
+      ]);
+      await hydrateQueryClientFromReplica(qc, store, {
+        online: false,
+        delta: { upserts: [{ entityType: "entity_tag", entityId: tag2.id }] },
+      });
+      expect(qc.getQueryData<readonly EntityTagRecord[]>(tagsKey)?.map((t) => t.tagKey)).toEqual([
+        "alpha",
+        "beta",
+      ]);
+
+      // 3. Delta detach (delete) removes detached tag from active entityTags cache immediately.
+      await store.deleteEntity("entity_tag", tag1.id);
+      await hydrateQueryClientFromReplica(qc, store, {
+        online: false,
+        delta: { deletes: [{ entityType: "entity_tag", entityId: tag1.id }] },
+      });
+      expect(qc.getQueryData<readonly EntityTagRecord[]>(tagsKey)?.map((t) => t.tagKey)).toEqual([
+        "beta",
+      ]);
+    } finally {
+      unsub();
+    }
   });
 });
 

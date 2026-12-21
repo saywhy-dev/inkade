@@ -273,6 +273,10 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
         create: () =>
           Promise.reject(new InkadeApiError(403, "SCOPE_FORBIDDEN", "Space denied")),
       },
+      sync: {
+        push: () =>
+          Promise.reject(new InkadeApiError(403, "SCOPE_FORBIDDEN", "Space denied")),
+      },
     } as unknown as InkadeClient;
 
     const first = await flushOfflineQueue(failingClient, { now: FIXED_NOW_MS });
@@ -297,6 +301,9 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       documents: {
         findBySourceUrl: () => Promise.resolve({ found: false, document: null, comments: [] }),
         create: () => Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "Token expired")),
+      },
+      sync: {
+        push: () => Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "Token expired")),
       },
     } as unknown as InkadeClient;
     const retry401 = await retryOfflineQueueItem(authFailClient, queued.id);
