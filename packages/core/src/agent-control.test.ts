@@ -54,6 +54,13 @@ function makeBinding(overrides: Partial<AdeThreadBinding> = {}): AdeThreadBindin
     cancelRequestedAt: null,
     leaseExpiresAt: null,
     releasedAt: null,
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
     ...overrides,
   };
 }
@@ -819,6 +826,12 @@ describe("Enterprise Kernel V2 — agent control, conflict detection & entity re
         createdAt: "2026-11-24T10:00:00.000Z",
         updatedAt: "2026-11-24T10:00:00.000Z",
         deletedAt: "2026-11-24T11:00:00.000Z",
+        noteMarkdown: "",
+        noteText: "",
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
       {
         id: asOutlineNodeId("nod_b"),
@@ -837,6 +850,10 @@ describe("Enterprise Kernel V2 — agent control, conflict detection & entity re
         createdAt: "2026-11-24T10:00:00.000Z",
         updatedAt: "2026-11-24T10:00:00.000Z",
         deletedAt: null,
+        noteText: "",
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
       },
       {
         id: asOutlineNodeId("nod_a"),
@@ -854,6 +871,11 @@ describe("Enterprise Kernel V2 — agent control, conflict detection & entity re
         createdAt: "2026-11-24T10:00:00.000Z",
         updatedAt: "2026-11-24T10:00:00.000Z",
         deletedAt: null,
+        noteText: "",
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
       {
         id: asOutlineNodeId("nod_2"),
@@ -870,6 +892,12 @@ describe("Enterprise Kernel V2 — agent control, conflict detection & entity re
         createdAt: "2026-11-24T10:00:00.000Z",
         updatedAt: "2026-11-24T10:00:00.000Z",
         deletedAt: null,
+        noteMarkdown: "",
+        noteText: "",
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
     ];
     expect(renderOutlineNodesToMarkdown(nodes)).toBe(

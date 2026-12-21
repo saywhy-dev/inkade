@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { asBridgeSessionId, asThreadBindingId } from "../ids.ts";
+import { asBridgeSessionId, asDocumentId, asThreadBindingId } from "../ids.ts";
+import type { DocumentGraphEdge, EntityCommentRecord } from "../types/index.ts";
+import type { WakeEnvelope } from "../wake.ts";
 import {
   CALENDAR_FEED_ICS_ENDPOINT,
   CALENDAR_SCHEDULE_OVERVIEW_ENDPOINT,
@@ -281,5 +283,52 @@ describe("@inkade/core/contracts Slice B (work-collab)", () => {
       targetId: "tsk_1",
     };
     expect(query.status).toBeUndefined();
+  });
+
+  test("DocumentGraphEdge and DispatchEntityCommentResponse discriminate strictly", () => {
+    const linkEdge: DocumentGraphEdge = {
+      id: "lnk_1",
+      sourceDocumentId: asDocumentId("doc_a"),
+      targetDocumentId: asDocumentId("doc_b"),
+      anchorText: "ref",
+      kind: "link",
+      relationKind: "wikilink",
+      direction: "out",
+      evidenceQuote: "see ref",
+    };
+    const semanticEdge: DocumentGraphEdge = {
+      id: "semantic:doc_a:doc_c",
+      sourceDocumentId: asDocumentId("doc_a"),
+      targetDocumentId: asDocumentId("doc_c"),
+      anchorText: null,
+      kind: "semantic",
+      relationKind: null,
+      direction: "out",
+      evidenceQuote: null,
+      weight: 0.85,
+    };
+    expect(linkEdge.kind).toBe("link");
+    expect("weight" in linkEdge).toBe(false);
+    expect(semanticEdge.kind).toBe("semantic");
+    expect(semanticEdge.weight).toBe(0.85);
+
+    const mockComment = {} as EntityCommentRecord;
+    const mockWake = {} as WakeEnvelope;
+    const dispatchedRes: DispatchEntityCommentResponse = {
+      dispatched: true,
+      comment: mockComment,
+      binding: null,
+      wakeEvent: mockWake,
+    };
+    const skippedRes: DispatchEntityCommentResponse = {
+      dispatched: false,
+      comment: mockComment,
+      binding: null,
+      wakeEvent: null,
+    };
+    const getWake = (res: DispatchEntityCommentResponse): WakeEnvelope | null =>
+      res.dispatched ? res.wakeEvent : null;
+    expect(getWake(dispatchedRes)).toBe(mockWake);
+    expect(getWake(skippedRes)).toBeNull();
   });
 });

@@ -376,10 +376,10 @@ export async function resolveGardenContextOp(
   const sanitizedSummaryDocs: DocumentSummary[] = [];
   const visibleSummaries: PublicSiteDocSummary[] = matchingDocs.map((doc) => {
     const safeProps = sanitizePublicDocumentProperties(doc.properties, allowedFieldSet);
-    const { triage: _omitTriage, ...docWithoutTriage } = doc;
     const resolvedTitle = resolveDocumentDisplayTitle(doc);
     sanitizedSummaryDocs.push({
-      ...docWithoutTriage,
+      ...doc,
+      triage: null,
       title: resolvedTitle,
       properties: safeProps,
       pinned: false,
@@ -393,7 +393,7 @@ export async function resolveGardenContextOp(
       title: resolvedTitle,
       tags: doc.tags,
       excerpt: doc.excerpt,
-      sourceUrl: doc.sourceUrl,
+      sourceUrl: doc.sourceUrl ?? undefined,
       properties: safeProps,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
@@ -448,10 +448,7 @@ export async function resolvePublicDocDetailOp(
   const outlineNodes = rawOutlineNodes?.map((node) => ({
     ...node,
     contentMarkdown: rewritePublicAttachmentUrls(node.contentMarkdown, buildPublicSiteAttachmentUrl),
-    noteMarkdown:
-      node.noteMarkdown !== undefined
-        ? rewritePublicAttachmentUrls(node.noteMarkdown, buildPublicSiteAttachmentUrl)
-        : undefined,
+    noteMarkdown: rewritePublicAttachmentUrls(node.noteMarkdown, buildPublicSiteAttachmentUrl),
   }));
 
   const backlinkSeen = new Set<DocumentId>();
@@ -488,7 +485,7 @@ export async function resolvePublicDocDetailOp(
     title: resolveDocumentDisplayTitle(doc),
     tags: doc.tags,
     excerpt: doc.excerpt,
-    sourceUrl: doc.sourceUrl,
+    sourceUrl: doc.sourceUrl ?? undefined,
     properties: sanitizePublicDocumentProperties(doc.properties, allowedFieldSet),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,

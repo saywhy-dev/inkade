@@ -103,6 +103,10 @@ function applyWave4aObjectUpsert(
       archivedAt: null,
       createdAt: NOW,
       updatedAt: NOW,
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
     };
     if (idx >= 0) bundle.spaces[idx] = nextSpace;
     else bundle.spaces.push(nextSpace);
@@ -186,6 +190,15 @@ function applyWave4aObjectUpsert(
       trashedAt: null,
       createdAt: NOW,
       updatedAt: NOW,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     });
   } else if (op.entityType === "task") {
     counters.taskSeq += 1;
@@ -385,6 +398,10 @@ function applyWave4aEnv(
           createdAt: NOW,
           updatedAt: NOW,
           deletedAt: null,
+          noteMarkdown: "",
+          noteText: "",
+          mirrorCount: null,
+          rolledOverToDocId: null,
         });
       }
     }
@@ -523,6 +540,10 @@ describe("Kernel V2 desktop migration fidelity & reconciliation", () => {
       archivedAt: null,
       createdAt: NOW,
       updatedAt: NOW,
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
     };
 
     const wfState: WorkflowStateRecord = {
@@ -599,6 +620,15 @@ describe("Kernel V2 desktop migration fidelity & reconciliation", () => {
       updatedAt: NOW,
       contentMarkdown: "# Architecture Source",
       contentText: "Architecture Source",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
 
     const outlineDoc: DocumentRecord = {
@@ -673,6 +703,10 @@ describe("Kernel V2 desktop migration fidelity & reconciliation", () => {
       createdAt: NOW,
       updatedAt: NOW,
       deletedAt: null,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorCount: null,
+      rolledOverToDocId: null,
     };
 
     const docDiscussion: EntityCommentRecord = {

@@ -105,6 +105,10 @@ describe("R3 SDK replica hydration parity for rollbacks, deletions, and filtered
       archivedAt: null,
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
     };
     await store.applyEntriesMonotonic(
       [

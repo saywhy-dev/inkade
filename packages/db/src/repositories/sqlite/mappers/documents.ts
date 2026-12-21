@@ -35,18 +35,18 @@ export function mapDocumentSummaryRow(
     kind: row.kind,
     visibility: row.visibility,
     trustTier: row.trustTier,
-    ...(row.ownerAttestedAt !== null ? { ownerAttestedAt: row.ownerAttestedAt } : {}),
-    ...(row.ownerAttestedBy !== null ? { ownerAttestedBy: asUserId(row.ownerAttestedBy) } : {}),
-    ...(row.ownerAttestedHash !== null ? { ownerAttestedHash: row.ownerAttestedHash } : {}),
-    ...(triage ? { triage } : {}),
+    ownerAttestedAt: row.ownerAttestedAt,
+    ownerAttestedBy: row.ownerAttestedBy !== null ? asUserId(row.ownerAttestedBy) : null,
+    ownerAttestedHash: row.ownerAttestedHash,
+    triage,
     title: row.title,
-    ...(row.icon !== null && row.icon !== undefined ? { icon: row.icon } : {}),
-    ...(row.docStatus !== null && row.docStatus !== undefined ? { docStatus: row.docStatus } : {}),
+    icon: row.icon,
+    docStatus: row.docStatus,
     slug: row.slug,
     dailyDate: row.dailyDate,
     excerpt: row.excerpt,
     tags,
-    sourceUrl: row.sourceUrl ?? undefined,
+    sourceUrl: row.sourceUrl,
     sourceMeta: parseJsonWithSchema(row.sourceMetaJson, jsonRecordSchema.nullable(), null),
     properties: parseJsonWithSchema(row.propertiesJson, jsonRecordSchema.nullable(), null),
     version: row.version,
@@ -54,7 +54,7 @@ export function mapDocumentSummaryRow(
     unreadAgentUpdate: row.unreadAgentUpdate,
     lastEditedByType: row.lastEditedByType,
     trashedAt: row.trashedAt,
-    ...(row.trashedAt !== null && row.trashGeneration !== null ? { trashGeneration: row.trashGeneration } : {}),
+    trashGeneration: row.trashedAt !== null ? row.trashGeneration : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -73,21 +73,15 @@ export function mapDocumentRow(
 }
 
 /**
- * Sync V3 down-wire projection: canonical document mapping with attestation fields
- * normalized to explicit `null` so the down-wire payload shape stays stable.
+ * Sync down-wire projection: identical to `mapDocumentRow` now that all nullable fields
+ * are explicitly emitted as `null`.
  */
 export function mapDocumentSyncRow(
   row: typeof documents.$inferSelect,
   tags: readonly string[],
   triage: DocumentTriageState | null,
 ): DocumentRecord {
-  const mapped = mapDocumentRow(row, tags, triage);
-  return {
-    ...mapped,
-    ownerAttestedAt: mapped.ownerAttestedAt ?? null,
-    ownerAttestedBy: mapped.ownerAttestedBy ?? null,
-    ownerAttestedHash: mapped.ownerAttestedHash ?? null,
-  };
+  return mapDocumentRow(row, tags, triage);
 }
 
 export function mapOutlineNodeRow(row: typeof outlineNodes.$inferSelect): OutlineNode {
@@ -106,15 +100,15 @@ export function mapOutlineNodeRow(row: typeof outlineNodes.$inferSelect): Outlin
     authorId: row.authorId ? asActorId(row.authorId) : null,
     sourceBindingId: row.sourceBindingId ? asThreadBindingId(row.sourceBindingId) : null,
     mirrorOfNodeId: row.mirrorOfNodeId ? asOutlineNodeId(row.mirrorOfNodeId) : null,
+    mirrorCount: null,
     rolledOverToDocId: row.rolledOverToDocId ? asDocumentId(row.rolledOverToDocId) : null,
-    ...(row.embeddedEntityType && row.embeddedEntityId
-      ? {
-          embeddedEntity: {
+    embeddedEntity:
+      row.embeddedEntityType && row.embeddedEntityId
+        ? {
             entityType: row.embeddedEntityType as EntityType,
             entityId: row.embeddedEntityId,
-          },
-        }
-      : {}),
+          }
+        : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     deletedAt: row.deletedAt,

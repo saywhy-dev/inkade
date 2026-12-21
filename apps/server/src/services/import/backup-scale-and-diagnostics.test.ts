@@ -80,6 +80,16 @@ function makeSummary(index: number): DocumentSummary {
     createdAt: now,
     updatedAt: now,
     trashedAt: null,
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
   };
 }
 

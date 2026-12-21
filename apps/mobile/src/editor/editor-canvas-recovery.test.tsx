@@ -74,6 +74,17 @@ function makeDoc(id: string, title: string, markdown: string, version = 1): Docu
     trashedAt: null,
     createdAt: "2026-12-08T09:00:00.000Z",
     updatedAt: "2026-12-08T09:00:00.000Z",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
   };
 }
 

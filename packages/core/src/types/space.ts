@@ -25,10 +25,10 @@ export interface Space {
   readonly parentId: SpaceId | null;
   readonly slug: string;
   readonly name: string;
-  readonly icon?: string | undefined;
-  readonly color?: string | undefined;
-  readonly defaultKind?: DocumentKind | undefined;
-  readonly guidanceDocId?: DocumentId | null | undefined;
+  readonly icon: string | null;
+  readonly color: string | null;
+  readonly defaultKind: DocumentKind | null;
+  readonly guidanceDocId: DocumentId | null;
   readonly sortOrder: number;
   readonly archivedAt: string | null;
   readonly createdAt: string;

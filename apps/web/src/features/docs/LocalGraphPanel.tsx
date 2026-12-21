@@ -1,12 +1,14 @@
 "use client";
 
-import type {
-  DocumentGraph,
-  DocumentGraphEdgeDirection,
-  DocumentGraphEdgeKind,
-  DocumentGraphNode,
-  DocumentId,
-  Space,
+import {
+  DOCUMENT_GRAPH_EDGE_KINDS,
+  DOCUMENT_KINDS,
+  type DocumentGraph,
+  type DocumentGraphEdgeDirection,
+  type DocumentGraphEdgeKind,
+  type DocumentGraphNode,
+  type DocumentId,
+  type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -39,7 +41,6 @@ import {
   LocalGraphHeaderBar,
   LocalGraphSvgCanvas,
 } from "./LocalGraphCanvas.tsx";
-import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface GraphSimNode extends SimulationNodeDatum {
   readonly id: DocumentId;
@@ -131,10 +132,10 @@ export function buildLocalGraphSimulationData(
       targetTitle: nodeById.get(e.targetDocumentId)?.title ?? "",
       anchorText: e.anchorText,
       kind: e.kind,
-      relationKind: e.relationKind ?? null,
+      relationKind: e.relationKind,
       direction: e.direction,
-      evidenceQuote: e.evidenceQuote ?? null,
-      weight: e.weight ?? null,
+      evidenceQuote: e.evidenceQuote,
+      weight: e.kind === DOCUMENT_GRAPH_EDGE_KINDS.byKey.Semantic ? e.weight : null,
     }));
 
   return { nodes, links };

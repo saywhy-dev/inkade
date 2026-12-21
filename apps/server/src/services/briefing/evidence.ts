@@ -92,7 +92,7 @@ function createCitationAccumulator(): CitationAccumulator {
 
 function pushClipSummaryCitation(
   citations: CitationAccumulator,
-  summary: { readonly id: DocumentId; readonly title: string; readonly kind: DocumentRecord["kind"]; readonly spaceId: SpaceId; readonly excerpt: string; readonly sourceUrl?: string | undefined },
+  summary: { readonly id: DocumentId; readonly title: string; readonly kind: DocumentRecord["kind"]; readonly spaceId: SpaceId; readonly excerpt: string; readonly sourceUrl?: string | null | undefined },
 ): void {
   citations.push({
     entityType: "document",
@@ -102,7 +102,7 @@ function pushClipSummaryCitation(
     kind: summary.kind,
     spaceId: summary.spaceId,
     excerpt: summary.excerpt || summary.title,
-    url: summary.sourceUrl,
+    url: summary.sourceUrl ?? undefined,
   });
 }
 

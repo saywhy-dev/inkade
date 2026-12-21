@@ -39,8 +39,8 @@ function makeClipDoc(id: string, title: string, unread: boolean): DocumentRecord
     contentMarkdown: title,
     contentText: title,
     excerpt: title,
-    triage: { archived: false, snoozedUntil: null, markedUnread: unread },
-  });
+    triage: { archived: false, snoozedUntil: null, markedUnread: unread , noteMarkdown: null },
+});
 }
 
 function createInboxFeedClient(params: {
@@ -553,7 +553,7 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
       return Promise.resolve({
         documents: [staleInboxClip, staleOtherArticle]
           .filter((doc) => input.documentIds.includes(doc.id))
-          .map((doc) => ({ ...doc, triage: { archived: true, snoozedUntil: null, markedUnread: false } })),
+          .map((doc) => ({ ...doc, triage: { archived: true, snoozedUntil: null, markedUnread: false , noteMarkdown: null } })),
         updatedCount: input.documentIds.length,
       });
     };
@@ -727,7 +727,7 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
     client.documents.batchTriage = (input) => {
       docsState = docsState.map((doc) =>
         input.documentIds.includes(doc.id)
-          ? { ...doc, triage: { archived: true, snoozedUntil: null, markedUnread: false } }
+          ? { ...doc, triage: { archived: true, snoozedUntil: null, markedUnread: false , noteMarkdown: null } }
           : doc,
       );
       return Promise.resolve({

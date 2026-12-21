@@ -235,7 +235,12 @@ async function bindQuickCaptureWithSyncEngine(
       sha256: "",
       storageKey: `${workspaceId}/${att.attachmentId}`,
       filename: att.filename,
+      extractedText: null,
+      extractionStatus: "none",
+      uploadedByActorKey: null,
       createdAt: nowIso,
+      draftLeaseExpiresAt: null,
+      deletedAt: null,
     };
     try {
       const hasMeta = replicaStore

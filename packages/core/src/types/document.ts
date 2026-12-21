@@ -34,6 +34,7 @@ import {
   type DocumentVisibility,
   type ExecutionMode,
 } from "./common.ts";
+import type { EntityLinkRelationKind } from "./entity-link.ts";
 import type { ContentTrustTier } from "./trust.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
 
@@ -47,7 +48,7 @@ export interface DocumentTriageState {
   readonly archived: boolean;
   readonly snoozedUntil: string | null;
   readonly markedUnread: boolean;
-  readonly noteMarkdown?: string | null | undefined;
+  readonly noteMarkdown: string | null;
 }
 
 export const documentTriagePatchSchema = z.object({
@@ -62,28 +63,28 @@ export interface DocumentSummaryBase {
   readonly id: DocumentId;
   readonly workspaceId: WorkspaceId;
   readonly spaceId: SpaceId;
-  readonly visibility?: DocumentVisibility | undefined;
-  readonly trustTier?: ContentTrustTier | undefined;
-  readonly ownerAttestedAt?: string | null | undefined;
-  readonly ownerAttestedBy?: UserId | null | undefined;
-  readonly ownerAttestedHash?: string | null | undefined;
-  readonly triage?: DocumentTriageState | undefined;
+  readonly visibility: DocumentVisibility;
+  readonly trustTier: ContentTrustTier;
+  readonly ownerAttestedAt: string | null;
+  readonly ownerAttestedBy: UserId | null;
+  readonly ownerAttestedHash: string | null;
+  readonly triage: DocumentTriageState | null;
   readonly title: string;
-  readonly icon?: string | null | undefined;
-  readonly docStatus?: DocumentStatus | null | undefined;
+  readonly icon: string | null;
+  readonly docStatus: DocumentStatus | null;
   readonly slug: string;
   readonly dailyDate: string | null;
   readonly excerpt: string;
   readonly tags: readonly string[];
-  readonly sourceUrl?: string | undefined;
-  readonly sourceMeta?: Record<string, unknown> | null | undefined;
-  readonly properties?: Record<string, unknown> | null | undefined;
+  readonly sourceUrl: string | null;
+  readonly sourceMeta: Record<string, unknown> | null;
+  readonly properties: Record<string, unknown> | null;
   readonly version: number;
   readonly pinned: boolean;
   readonly unreadAgentUpdate: boolean;
   readonly lastEditedByType: ActorType;
   readonly trashedAt: string | null;
-  readonly trashGeneration?: string | undefined;
+  readonly trashGeneration: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -109,7 +110,7 @@ export interface PaginatedDocumentListResponse {
   readonly documents: readonly DocumentSummary[];
   readonly total: number;
   readonly hasMore: boolean;
-  readonly nextCursor?: string | null | undefined;
+  readonly nextCursor: string | null;
 }
 
 export interface DocumentBase extends DocumentSummaryBase {
@@ -209,12 +210,12 @@ export interface ViewerContextSnapshot {
   readonly workspaceId: WorkspaceId;
   readonly userId: UserId | null;
   readonly documentId: DocumentId;
-  readonly documentTitle?: string | undefined;
+  readonly documentTitle: string;
   readonly viewMode: ViewerContextViewMode;
-  readonly headingSlug?: string | null | undefined;
-  readonly activeNodeId?: OutlineNodeId | null | undefined;
-  readonly selectedQuote?: string | null | undefined;
-  readonly selectedCommentId?: EntityCommentId | null | undefined;
+  readonly headingSlug: string | null;
+  readonly activeNodeId: OutlineNodeId | null;
+  readonly selectedQuote: string | null;
+  readonly selectedCommentId: EntityCommentId | null;
   readonly updatedAt: string;
 }
 
@@ -254,17 +255,28 @@ export type DocumentGraphEdgeKind = (typeof DOCUMENT_GRAPH_EDGE_KINDS.values)[nu
 export const DOCUMENT_GRAPH_EDGE_DIRECTIONS = /*#__PURE__*/ defineLiteralSet(["out", "in"]);
 export type DocumentGraphEdgeDirection = (typeof DOCUMENT_GRAPH_EDGE_DIRECTIONS.values)[number];
 
-export interface DocumentGraphEdge {
+export interface DocumentGraphEdgeBase {
   readonly id: string;
   readonly sourceDocumentId: DocumentId;
   readonly targetDocumentId: DocumentId;
   readonly anchorText: string | null;
-  readonly kind: DocumentGraphEdgeKind;
-  readonly relationKind?: string | null | undefined;
   readonly direction: DocumentGraphEdgeDirection;
-  readonly evidenceQuote?: string | null | undefined;
-  readonly weight?: number | undefined;
 }
+
+export interface DocumentGraphLinkEdge extends DocumentGraphEdgeBase {
+  readonly kind: "link";
+  readonly relationKind: EntityLinkRelationKind | null;
+  readonly evidenceQuote: string | null;
+}
+
+export interface DocumentGraphSemanticEdge extends DocumentGraphEdgeBase {
+  readonly kind: "semantic";
+  readonly relationKind: null;
+  readonly evidenceQuote: null;
+  readonly weight: number;
+}
+
+export type DocumentGraphEdge = DocumentGraphLinkEdge | DocumentGraphSemanticEdge;
 
 export interface DocumentGraph {
   readonly centerDocumentId: DocumentId;

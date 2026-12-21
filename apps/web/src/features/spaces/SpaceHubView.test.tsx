@@ -708,7 +708,7 @@ describe("SpaceHubView", () => {
     client.spaces.getSummary = () => Promise.resolve(summary);
     client.projects.list = () => Promise.resolve([]);
     client.tasks.list = () => Promise.resolve([]);
-    client.documents.listPage = () => Promise.resolve({ documents: docs, total: docs.length, hasMore: false });
+    client.documents.listPage = () => Promise.resolve({ documents: docs, total: docs.length, hasMore: false , nextCursor: null });
 
     const router = mountWithSpaceRouter(
       <SpaceHubView

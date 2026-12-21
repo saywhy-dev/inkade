@@ -55,6 +55,9 @@ function makeNode(id: string, text: string, parentNodeId: OutlineNode["parentNod
     deletedAt: null,
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
+    noteText: "",
+    mirrorCount: null,
+    embeddedEntity: null,
   };
 }
 

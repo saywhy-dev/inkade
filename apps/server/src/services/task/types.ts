@@ -1,6 +1,7 @@
 import {
   asUserId,
   AUDIT_PRINCIPAL_KINDS,
+  createEntityChangedPayload,
   formatLocalIsoDate,
   resolveTaskCreateIntent,
   WORKFLOW_SCOPE_TYPES,
@@ -209,15 +210,15 @@ function publishTaskEventNow(
     entityId: task.id,
     tags: task.tags,
     actorType: principal.actorType,
-    payload: {
+    payload: createEntityChangedPayload({
       entity: "task",
       action,
       entityId: task.id,
       taskId: task.id,
       projectId: task.projectId,
       target: { entityType: "task", entityId: task.id },
-      ...(meta ? { meta } : {}),
-    },
+      meta: meta ?? null,
+    }),
   });
 }
 

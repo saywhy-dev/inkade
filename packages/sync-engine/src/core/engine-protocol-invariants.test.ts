@@ -57,16 +57,27 @@ function makeDoc(id: DocumentId, spaceId: SpaceId, title: string): DocumentRecor
     spaceId,
     kind: "article",
     visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
     title,
+    icon: null,
+    docStatus: null,
     slug: title.toLowerCase().replaceAll(" ", "-"),
     dailyDate: null,
     excerpt: title,
     tags: [],
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
     version: 1,
     pinned: false,
     unreadAgentUpdate: false,
     lastEditedByType: "human",
     trashedAt: null,
+    trashGeneration: null,
     createdAt: "2026-12-09T00:00:00.000Z",
     updatedAt: "2026-12-09T00:00:00.000Z",
     contentMarkdown: `# ${title}`,
@@ -148,6 +159,11 @@ function createBaseTransport(handlers: {
           sha256: input.sha256,
           storageKey: `att/${input.id}`,
           filename: input.filename,
+          extractedText: null,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
           createdAt: "2026-12-09T00:00:00.000Z",
         },
       }),
@@ -1606,7 +1622,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
                   ...conflictDoc,
                   title: "Remote Edited Clip 3",
                   version: 2,
-                  triage: { archived: false, snoozedUntil: null, markedUnread: false },
+                  triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: null },
                 };
                 return {
                   mutationId: m.mutationId,
@@ -1635,7 +1651,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
                 entity: {
                   ...docs.find((d) => d.id === targetId)!,
                   version: resolveServerConflict ? 3 : 2,
-                  triage: { archived: true, snoozedUntil: null, markedUnread: false },
+                  triage: { archived: true, snoozedUntil: null, markedUnread: false, noteMarkdown: null },
                 },
               };
             }),
@@ -1814,7 +1830,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         ...makeDoc(asDocumentId(`doc_meta_prose_${strategy}`), SPC_A, "Clip Original"),
         contentMarkdown: initialBody,
         contentSha256: sha256Hex(initialBody),
-        triage: { archived: false, snoozedUntil: null, markedUnread: false },
+        triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: null },
       };
 
       await rep.putMeta({
@@ -1905,6 +1921,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
                     archived: m.op.patch.triagePatch?.archived ?? serverDoc.triage?.archived ?? false,
                     snoozedUntil: serverDoc.triage?.snoozedUntil ?? null,
                     markedUnread: serverDoc.triage?.markedUnread ?? false,
+                    noteMarkdown: null,
                   },
                 };
                 return {
@@ -2023,7 +2040,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
         ...makeDoc(asDocumentId(`doc_prose_then_meta_${String(hasConcurrentExternalEdit)}`), SPC_A, "Clip Draft"),
         contentMarkdown: initialBody,
         contentSha256: sha256Hex(initialBody),
-        triage: { archived: false, snoozedUntil: null, markedUnread: false },
+        triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: null },
       };
 
       await rep.putMeta({
@@ -2144,6 +2161,7 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
                       archived: m.op.patch.triagePatch?.archived ?? serverDoc.triage?.archived ?? false,
                       snoozedUntil: serverDoc.triage?.snoozedUntil ?? null,
                       markedUnread: serverDoc.triage?.markedUnread ?? false,
+                      noteMarkdown: null,
                     },
                   };
                   return {

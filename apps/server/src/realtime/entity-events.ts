@@ -14,7 +14,7 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import type { SseHub } from "./sse-hub.ts";
-import { CORE_ENTITY_TYPES } from "@inkade/core";
+import { CORE_ENTITY_TYPES, createEntityChangedPayload } from "@inkade/core";
 
 /**
  * Single source of truth for `entity.changed` SSE envelopes.
@@ -66,19 +66,17 @@ export type EntityChangedEvent = PublishableInkadeEvent<"entity.changed">;
 export type EntityChangedPublisher = Pick<SseHub, "publish">;
 
 function toPayload(change: EntityChange): EntityChangedEvent["payload"] {
-  return {
+  return createEntityChangedPayload({
     entity: change.entity,
     action: change.action,
-    ...(change.entityId !== undefined ? { entityId: change.entityId } : {}),
-    ...(change.entitySubtype !== undefined ? { entitySubtype: change.entitySubtype } : {}),
-    ...(change.target !== undefined ? { target: change.target } : {}),
-    ...(change.relatedDocumentId !== undefined
-      ? { relatedDocumentId: change.relatedDocumentId }
-      : {}),
-    ...(change.taskId !== undefined ? { taskId: change.taskId } : {}),
-    ...(change.projectId !== undefined ? { projectId: change.projectId } : {}),
-    ...(change.meta !== undefined ? { meta: change.meta } : {}),
-  };
+    entityId: change.entityId,
+    entitySubtype: change.entitySubtype,
+    target: change.target,
+    relatedDocumentId: change.relatedDocumentId,
+    taskId: change.taskId,
+    projectId: change.projectId,
+    meta: change.meta,
+  });
 }
 
 /** Generic multi-entity event envelope builder carrying complete scope tuple. */
@@ -96,16 +94,16 @@ export function entityChanged(
     ...(ref.tags !== undefined ? { tags: ref.tags } : {}),
     ...(ref.trustTier !== undefined ? { trustTier: ref.trustTier } : {}),
     actorType: actor.actorType,
-    payload: {
+    payload: createEntityChangedPayload({
       ...toPayload(change),
       entityId: change.entityId ?? ref.id,
-      ...(ref.entitySubtype !== undefined && change.entitySubtype === undefined
-        ? { entitySubtype: ref.entitySubtype }
-        : {}),
-      ...(change.target === undefined
-        ? { target: { entityType: ref.entityType, entityId: ref.id } }
-        : {}),
-    },
+      entitySubtype:
+        change.entitySubtype === undefined ? (ref.entitySubtype ?? null) : change.entitySubtype,
+      target:
+        change.target === undefined
+          ? { entityType: ref.entityType, entityId: ref.id }
+          : change.target,
+    }),
   };
 }
 

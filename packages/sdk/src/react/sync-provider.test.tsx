@@ -347,6 +347,9 @@ function makeTestSpace(overrides?: Partial<Space>): Space {
     archivedAt: null,
     createdAt: FIXED_TEST_ISO,
     updatedAt: FIXED_TEST_ISO,
+    color: null,
+    defaultKind: null,
+    guidanceDocId: null,
     ...overrides,
   };
 }

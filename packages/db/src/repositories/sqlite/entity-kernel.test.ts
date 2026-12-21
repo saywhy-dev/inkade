@@ -551,7 +551,7 @@ describe("Entity Kernel V2 repositories", () => {
         reason: "task_delegated",
         summary: "Run task",
         formattedPromptText: "Run task",
-        sourcePayload: { kind: "inkade.wake.v2", wakeId: asWakeEventId("wke_placeholder"), reason: "task_delegated", senderKind: "owner", senderName: "Owner", target: { entityType: "task", entityId: "tsk_tag" }, targetTitle: "Tagged Task", hop: 1, summary: "Run task", createdAt: TS },
+        sourcePayload: { kind: "inkade.wake.v2", wakeId: asWakeEventId("wke_placeholder"), reason: "task_delegated", senderKind: "owner", senderName: "Owner", senderPrincipalId: "agent:a", target: { entityType: "task", entityId: "tsk_tag" }, targetTitle: "Tagged Task", nodeId: null, commentId: null, bindingId: null, rootWakeId: asWakeEventId("wke_root_1"), hop: 1, summary: "Run task", createdAt: TS },
         dedupeKey: null,
       });
       expect(await k.wake.countRecentWakeEvents(WS_ID, { rootWakeId: asWakeEventId("wke_root_1"), senderPrincipalId: "agent:a", sinceIso: "2026-01-01T00:00:00.000Z" })).toBe(1);

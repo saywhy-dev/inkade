@@ -167,6 +167,12 @@ function createOutlineBatchModel(initialNodes: readonly OutlineNode[]): OutlineS
           createdAt: FIXED_TEST_ISO,
           updatedAt: FIXED_TEST_ISO,
           deletedAt: null,
+          noteMarkdown: "",
+          noteText: "",
+          mirrorOfNodeId: null,
+          mirrorCount: null,
+          rolledOverToDocId: null,
+          embeddedEntity: null,
         };
         nodes.set(id, node);
         if (op.tempId) localTempIds[op.tempId] = id;
@@ -269,6 +275,12 @@ const crossChunkBatchScenarioArb: fc.Arbitrary<GeneratedBatchScenario> = fc
         createdAt: FIXED_TEST_ISO,
         updatedAt: FIXED_TEST_ISO,
         deletedAt: null,
+        noteMarkdown: "",
+        noteText: "",
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
     ];
 
@@ -390,6 +402,15 @@ describe("packages/sdk SSE & chunked outline batch property-based invariants", (
               entity: "space",
               action: spec.action,
               entityId: spec.entityId,
+              entitySubtype: null,
+              target: null,
+              relatedDocumentId: null,
+              commentId: null,
+              taskId: null,
+              projectId: null,
+              targetTokenId: null,
+              targetUserId: null,
+              meta: null,
             },
           }));
 

@@ -454,6 +454,9 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
         archivedAt: null,
         createdAt: FIXED_ISO,
         updatedAt: FIXED_ISO,
+        icon: null,
+        defaultKind: null,
+        guidanceDocId: null,
       },
       {
         id: spcOther,
@@ -466,6 +469,9 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
         archivedAt: null,
         createdAt: FIXED_ISO,
         updatedAt: FIXED_ISO,
+        icon: null,
+        defaultKind: null,
+        guidanceDocId: null,
       },
     ];
     const customProjects: readonly ProjectRecord[] = [

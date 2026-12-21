@@ -11,6 +11,7 @@ import {
   asWakeEventId,
   asWorkflowStateId,
   asWorkspaceId,
+  createEntityChangedPayload,
   type InkadeEvent,
 } from "@inkade/core";
 import { QueryClient } from "@tanstack/react-query";
@@ -42,7 +43,6 @@ import {
   type RealtimeConnectionState,
   type RecentAgentToolFailure,
 } from "./realtime.ts";
-import type { CustomEntityType } from "@inkade/core";
 
 describe("@inkade/sdk/react zero-DOM headless layer", () => {
   test("creates InkadeSdkProvider element with injected client without DOM dependencies", () => {
@@ -91,7 +91,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase({ documentId: doc42, documentKind: "outline" }),
       type: "entity.changed",
-      payload: { entity: "document", action: "updated", entityId: doc42 },
+      payload: createEntityChangedPayload({ entity: "document", action: "updated", entityId: doc42 }),
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "documents"]);
     expect(invalidated).toContainEqual(inkadeQueryKeys.document(doc42));
@@ -101,7 +101,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase({ documentId: doc42 }),
       type: "entity.changed",
-      payload: { entity: "thread_binding", action: "claimed", entityId: "bnd_1" },
+      payload: createEntityChangedPayload({ entity: "thread_binding", action: "claimed", entityId: "bnd_1" }),
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "thread-bindings"]);
 
@@ -111,12 +111,12 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase({ documentId: docHl1 }),
       type: "entity.changed",
-      payload: {
+      payload: createEntityChangedPayload({
         entity: "entity_comment",
         action: "created",
         entityId: "cmt_1",
         target: { entityType: "document", entityId: docHl1 },
-      },
+      }),
     });
     expect(invalidated).toContainEqual(
       inkadeQueryKeys.entityCommentThreadsPrefix("document", docHl1),
@@ -126,12 +126,12 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase(),
       type: "entity.changed",
-      payload: {
+      payload: createEntityChangedPayload({
         entity: "entity_comment",
         action: "deleted",
         entityId: "cmt_1",
         relatedDocumentId: docHl1,
-      },
+      }),
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "entity-comments"]);
 
@@ -140,13 +140,13 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase({ documentId: docHl1 }),
       type: "entity.changed",
-      payload: {
+      payload: createEntityChangedPayload({
         entity: "entity_comment",
         action: "commented",
         entityId: cmt1,
         commentId: cmt1,
         target: { entityType: "document", entityId: docHl1 },
-      },
+      }),
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "entity-comments"]);
     expect(invalidated).toContainEqual(
@@ -158,14 +158,14 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase({ documentId: docHl1 }),
       type: "entity.changed",
-      payload: {
+      payload: createEntityChangedPayload({
         entity: "entity_comment",
         action: "resolved",
         entityId: cmt1,
         commentId: cmt1,
         target: { entityType: "document", entityId: docHl1 },
         meta: { resolved: true },
-      },
+      }),
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "entity-comments"]);
     expect(invalidated).toContainEqual(
@@ -177,7 +177,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase(),
       type: "entity.changed",
-      payload: { entity: "template", action: "updated", entityId: "tpl_1" },
+      payload: createEntityChangedPayload({ entity: "template", action: "updated", entityId: "tpl_1" }),
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "templates"]);
 
@@ -185,7 +185,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase(),
       type: "entity.changed",
-      payload: { entity: "saved_view", action: "created", entityId: "viw_1" },
+      payload: createEntityChangedPayload({ entity: "saved_view", action: "created", entityId: "viw_1" }),
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.savedViews());
 
@@ -233,11 +233,11 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase(),
       type: "entity.changed",
-      payload: {
+      payload: createEntityChangedPayload({
         entity: "briefing_run",
         action: "failed",
         entityId: "brr_1",
-      },
+      }),
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.briefingJobs());
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "briefing-runs"]);
@@ -247,12 +247,12 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeTestEventBase({ documentId: doc42 }),
       type: "entity.changed",
-      payload: {
+      payload: createEntityChangedPayload({
         entity: "briefing_run",
         action: "succeeded",
         entityId: "brr_1",
         relatedDocumentId: doc42,
-      },
+      }),
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.briefingJobs());
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "briefing-runs"]);
@@ -444,7 +444,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "space", action: "updated", entityId: "spc_1" },
+          payload: createEntityChangedPayload({ entity: "space", action: "updated", entityId: "spc_1" }),
         },
         expectedKeys: [[...inkadeQueryKeys.all, "spaces"], inkadeQueryKeys.workspaceSummary()],
       },
@@ -453,7 +453,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "entity_property_schema", action: "updated", entityId: "eps_1" },
+          payload: createEntityChangedPayload({ entity: "entity_property_schema", action: "updated", entityId: "eps_1" }),
         },
         expectedKeys: [
           inkadeQueryKeys.propertySchemasPrefix(),
@@ -466,12 +466,12 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase({ documentId: docId }),
           type: "entity.changed",
-          payload: {
+          payload: createEntityChangedPayload({
             entity: "outline_node",
             action: "updated",
             entityId: "nod_1",
             relatedDocumentId: docId,
-          },
+          }),
         },
         expectedKeys: [
           inkadeQueryKeys.outlineNodes(docId),
@@ -483,7 +483,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "task", action: "updated", entityId: "tsk_1" },
+          payload: createEntityChangedPayload({ entity: "task", action: "updated", entityId: "tsk_1" }),
         },
         expectedKeys: [inkadeQueryKeys.tasksPrefix(), inkadeQueryKeys.entitiesQueryPrefix()],
       },
@@ -492,7 +492,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "preferences", action: "updated", entityId: "pref_1" },
+          payload: createEntityChangedPayload({ entity: "preferences", action: "updated", entityId: "pref_1" }),
         },
         expectedKeys: [inkadeQueryKeys.preferences()],
       },
@@ -501,7 +501,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "context_pack", action: "updated", entityId: "cpk_1" },
+          payload: createEntityChangedPayload({ entity: "context_pack", action: "updated", entityId: "cpk_1" }),
         },
         expectedKeys: [inkadeQueryKeys.contextPacks(), [...inkadeQueryKeys.all, "context-pack"]],
       },
@@ -510,12 +510,12 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase({ documentId: docId }),
           type: "entity.changed",
-          payload: {
+          payload: createEntityChangedPayload({
             entity: "document_asset",
             action: "updated",
             entityId: assetId,
             relatedDocumentId: docId,
-          },
+          }),
         },
         expectedKeys: [
           inkadeQueryKeys.pdfAssets(),
@@ -528,12 +528,12 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase({ documentId: docId }),
           type: "entity.changed",
-          payload: {
+          payload: createEntityChangedPayload({
             entity: "document_artifact",
             action: "created",
             entityId: artifactId,
             relatedDocumentId: docId,
-          },
+          }),
         },
         expectedKeys: [
           inkadeQueryKeys.artifact(artifactId),
@@ -545,7 +545,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "rss_feed", action: "synced", entityId: "rss_1" },
+          payload: createEntityChangedPayload({ entity: "rss_feed", action: "synced", entityId: "rss_1" }),
         },
         expectedKeys: [inkadeQueryKeys.rssFeeds()],
       },
@@ -554,7 +554,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "ingest_webhook", action: "created", entityId: "whk_1" },
+          payload: createEntityChangedPayload({ entity: "ingest_webhook", action: "created", entityId: "whk_1" }),
         },
         expectedKeys: [inkadeQueryKeys.ingestWebhooks()],
       },
@@ -563,7 +563,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
         event: {
           ...makeTestEventBase(),
           type: "entity.changed",
-          payload: { entity: "briefing_job", action: "updated", entityId: "brj_1" },
+          payload: createEntityChangedPayload({ entity: "briefing_job", action: "updated", entityId: "brj_1" }),
         },
         expectedKeys: [inkadeQueryKeys.briefingJobs(), [...inkadeQueryKeys.all, "briefing-runs"]],
       },
@@ -596,10 +596,15 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
               bindingId: null,
               target: { entityType: "document", entityId: docId },
               targetTitle: "Doc",
+              commentId: null,
+              rootWakeId: null,
               hop: 0,
+              senderPrincipalId: null,
+              targetTrashedAt: null,
               targetAdeKind: "codex",
               targetExternalThreadId: "thr_1",
               targetWorkspacePath: null,
+              targetTokenId: null,
               senderKind: "owner",
               senderName: "Euan",
               reason: "steering",
@@ -611,8 +616,13 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
                 reason: "steering",
                 senderKind: "owner",
                 senderName: "Euan",
+                senderPrincipalId: null,
                 target: { entityType: "document", entityId: docId },
                 targetTitle: "Doc",
+                nodeId: null,
+                commentId: null,
+                bindingId: null,
+                rootWakeId: null,
                 hop: 0,
                 summary: "Ping",
                 createdAt: FIXED_TEST_ISO,
@@ -774,10 +784,10 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     }) as QueryClient["invalidateQueries"];
 
     const v3AndDerivedEvents = [
-      { ...makeTestEventBase({ seq: 1 }), type: "entity.changed" as const, payload: { entity: "document" as const, action: "updated" as const, entityId: "doc_rt_1" } },
-      { ...makeTestEventBase({ seq: 2 }), type: "entity.changed" as const, payload: { entity: "task" as const, action: "updated" as const, entityId: "tsk_rt_1" } },
-      { ...makeTestEventBase({ seq: 3 }), type: "entity.changed" as const, payload: { entity: "custom:notes" as CustomEntityType, action: "updated" as const, entityId: "obj_rt_1" } },
-      { ...makeTestEventBase({ seq: 4 }), type: "entity.changed" as const, payload: { entity: "rss_feed" as const, action: "updated" as const, entityId: "rss_rt_1" } },
+      { ...makeTestEventBase({ seq: 1 }), type: "entity.changed" as const, payload: createEntityChangedPayload({ entity: "document" as const, action: "updated" as const, entityId: "doc_rt_1" }) },
+      { ...makeTestEventBase({ seq: 2 }), type: "entity.changed" as const, payload: createEntityChangedPayload({ entity: "task" as const, action: "updated" as const, entityId: "tsk_rt_1" }) },
+      { ...makeTestEventBase({ seq: 3 }), type: "entity.changed" as const, payload: createEntityChangedPayload({ entity: "custom:notes", action: "updated" as const, entityId: "obj_rt_1" }) },
+      { ...makeTestEventBase({ seq: 4 }), type: "entity.changed" as const, payload: createEntityChangedPayload({ entity: "rss_feed" as const, action: "updated" as const, entityId: "rss_rt_1" }) },
     ];
     const streamPayload = v3AndDerivedEvents
       .map((ev) => `event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)

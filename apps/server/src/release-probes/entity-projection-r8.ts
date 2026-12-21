@@ -309,7 +309,7 @@ async function verifyOutlineCycleHandledConsistently(
     ancestorWarnings.length > 0 &&
     nodeAAfter !== null &&
     nodeAAfter.parentNodeId === null &&
-    (nodeAAfter.mirrorOfNodeId === undefined || nodeAAfter.mirrorOfNodeId === null)
+    nodeAAfter.mirrorOfNodeId === null
   );
 }
 
@@ -646,10 +646,15 @@ function verifyDisplayAndAuditParityR8(events: readonly InkadeEvent[]): boolean 
     bindingId: `bnd_r8_${randomUUID().slice(0, 8)}` as ThreadBindingId,
     target: { entityType: "document", entityId: "doc_r8" },
     targetTitle: "Doc",
+    commentId: null,
+    rootWakeId: null,
     hop: 0,
+    senderPrincipalId: null,
+    targetTrashedAt: null,
     targetAdeKind: "cursor",
     targetExternalThreadId: "ext_r8",
     targetWorkspacePath: "/workspace",
+    targetTokenId: null,
     senderKind: "owner",
     senderName: "Owner",
     reason: "steering",
@@ -661,8 +666,13 @@ function verifyDisplayAndAuditParityR8(events: readonly InkadeEvent[]): boolean 
       reason: "steering",
       senderKind: "owner",
       senderName: "Owner",
+      senderPrincipalId: null,
       target: { entityType: "document", entityId: "doc_r8" },
       targetTitle: "Doc",
+      nodeId: null,
+      commentId: null,
+      bindingId: null,
+      rootWakeId: null,
       hop: 0,
       summary: "r8",
       createdAt: wakeCreatedAt,

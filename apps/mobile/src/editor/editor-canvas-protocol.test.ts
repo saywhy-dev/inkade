@@ -548,6 +548,12 @@ describe("document-inspector-helpers task ring, stats bento, find counter & hide
       createdAt: "2026-12-08T08:00:00.000Z",
       updatedAt: "2026-12-08T08:00:00.000Z",
       deletedAt,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     });
 
     const counts = countDocumentChecklistTasks({

@@ -249,7 +249,7 @@ describe("Library Golden Combo opening matrix & Space isolation", () => {
     client.spaces.list = () => Promise.resolve([space]);
     client.documents.list = () => Promise.resolve([doc]);
     client.documents.listPage = () =>
-      Promise.resolve({ documents: [doc], total: 1, hasMore: false });
+      Promise.resolve({ documents: [doc], total: 1, hasMore: false , nextCursor: null });
     client.propertySchemas.list = () => Promise.resolve([]);
     client.tags.list = () => Promise.resolve([]);
     client.threadBindings.list = () => Promise.resolve([]);

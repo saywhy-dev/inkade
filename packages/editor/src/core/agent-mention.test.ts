@@ -95,6 +95,14 @@ function makeBinding(
     cancelRequestedAt: null,
     leaseExpiresAt: null,
     releasedAt: null,
+    targetTitle: null,
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
     ...overrides,
   };
 }

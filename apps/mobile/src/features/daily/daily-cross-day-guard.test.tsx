@@ -74,6 +74,17 @@ function makeDailyDoc(id: string, date: string): DocumentRecord {
     createdAt: FIXED_ISO,
     updatedAt: FIXED_ISO,
     trashedAt: null,
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
   };
 }
 
@@ -101,6 +112,10 @@ function makeNode(
     createdAt: FIXED_ISO,
     updatedAt: FIXED_ISO,
     deletedAt: null,
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
   };
 }
 

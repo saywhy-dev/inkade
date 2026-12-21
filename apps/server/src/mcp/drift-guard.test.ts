@@ -256,6 +256,7 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       trashedAt: now,
       createdAt: now,
       updatedAt: now,
+      trashGeneration: null,
     };
     assertProjectionMatchesPolicy(
       "DocumentSummary",

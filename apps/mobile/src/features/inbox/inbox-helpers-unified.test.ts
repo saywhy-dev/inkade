@@ -50,6 +50,17 @@ function makeDoc(id: string, overrides: Partial<DocumentSummary> = {}): Document
     trashedAt: null,
     createdAt: FIXED_ISO,
     updatedAt: FIXED_ISO,
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
     ...overrides,
   };
 }
@@ -76,6 +87,14 @@ function makeBinding(id: string, overrides: Partial<AdeThreadBinding> = {}): Ade
     leaseExpiresAt: null,
     releasedAt: null,
     activities: [],
+    anchor: null,
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
     ...overrides,
   };
 }
@@ -143,11 +162,12 @@ describe("Unified inbox helper buckets", () => {
         archived: false,
         snoozedUntil: "2026-12-09T09:00:00.000Z",
         markedUnread: false,
+        noteMarkdown: null,
       },
-    });
+});
     const archivedDoc = makeDoc("doc_archived", {
-      triage: { archived: true, snoozedUntil: null, markedUnread: false },
-    });
+      triage: { archived: true, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
+});
     const trashedDoc = makeDoc("doc_trashed", { trashedAt: FIXED_ISO });
     const approvalBinding = makeBinding("thr_helper_approval", {
       status: "waiting_input",

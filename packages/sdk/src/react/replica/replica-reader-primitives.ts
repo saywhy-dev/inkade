@@ -1,4 +1,8 @@
 import {
+  ATTACHMENT_EXTRACTION_STATUSES,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
   isPlainRecord,
   type AttachmentRecord,
   type DocumentRecord,
@@ -154,9 +158,86 @@ function matchesStoredEntityValidator<K extends StoredReplicaEntityType>(
   return isPlainRecord(record) && validator(record);
 }
 
+const LEGACY_NULLABLE_KEYS: Partial<Record<StoredReplicaEntityType, readonly string[]>> = {
+  document: [
+    "ownerAttestedAt",
+    "ownerAttestedBy",
+    "ownerAttestedHash",
+    "triage",
+    "icon",
+    "docStatus",
+    "sourceUrl",
+    "sourceMeta",
+    "properties",
+    "trashGeneration",
+  ],
+  outline_node: [
+    "mirrorOfNodeId",
+    "mirrorCount",
+    "rolledOverToDocId",
+    "embeddedEntity",
+  ],
+  space: ["icon", "color", "defaultKind", "guidanceDocId"],
+  attachment_meta: [
+    "extractedText",
+    "uploadedByActorKey",
+    "draftLeaseExpiresAt",
+    "deletedAt",
+  ],
+};
+
+function normalizeLegacyStoredEntity(
+  entityType: StoredReplicaEntityType,
+  record: Record<string, unknown>,
+): Record<string, unknown> {
+  const keys = LEGACY_NULLABLE_KEYS[entityType];
+  if (!keys) return record;
+  let copy: Record<string, unknown> | null = null;
+  for (const key of keys) {
+    if (record[key] === undefined) {
+      if (copy === null) copy = { ...record };
+      copy[key] = null;
+    }
+  }
+  if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
+    const target = copy ?? record;
+    if (target.visibility === undefined) {
+      if (copy === null) copy = { ...record };
+      copy.visibility = DOCUMENT_VISIBILITIES.byKey.User;
+    }
+    if (target.trustTier === undefined) {
+      if (copy === null) copy = { ...record };
+      copy.trustTier = CONTENT_TRUST_TIERS.byKey.OwnerAuthored;
+    }
+    if (isPlainRecord(target.triage) && target.triage.noteMarkdown === undefined) {
+      if (copy === null) copy = { ...record };
+      copy.triage = { ...target.triage, noteMarkdown: null };
+    }
+  } else if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
+    const target = copy ?? record;
+    if (target.noteMarkdown === undefined) {
+      if (copy === null) copy = { ...record };
+      copy.noteMarkdown = "";
+    }
+    if (target.noteText === undefined) {
+      if (copy === null) copy = { ...record };
+      copy.noteText = "";
+    }
+  } else if (entityType === CORE_ENTITY_TYPES.byKey.AttachmentMeta) {
+    const target = copy ?? record;
+    if (target.extractionStatus === undefined) {
+      if (copy === null) copy = { ...record };
+      copy.extractionStatus = ATTACHMENT_EXTRACTION_STATUSES.byKey.None;
+    }
+  }
+  return copy ?? record;
+}
+
 /**
  * Table-driven parser for rebuildable local replica rows.
  * Skips malformed rows (returning `null`) and emits a deduplicated diagnostic per entity/reason.
+ * While `LOCAL_SYNC_STORAGE_VERSION` remains `3`, missing keys from legacy v3 replica rows are
+ * normalized to explicit `null`/default values so reads stay backward-compatible until `B9e`.
  */
 export function parseStoredEntity<K extends StoredReplicaEntityType>(
   entityType: K,
@@ -174,9 +255,10 @@ export function parseStoredEntity<K extends StoredReplicaEntityType>(
     emitCorruptReplicaDiagnostic(entityType, data, "unknown_entity_type", onCorrupt);
     return null;
   }
-  if (!matchesStoredEntityValidator(entityType, data, validator)) {
+  const normalized = normalizeLegacyStoredEntity(entityType, data);
+  if (!matchesStoredEntityValidator(entityType, normalized, validator)) {
     emitCorruptReplicaDiagnostic(entityType, data, "missing_or_invalid_fields", onCorrupt);
     return null;
   }
-  return data;
+  return normalized;
 }

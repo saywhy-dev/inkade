@@ -3,6 +3,7 @@ import {
   asProjectId,
   asTaskId,
   CORE_ENTITY_TYPES,
+  createEntityChangedPayload,
   createEntityLinkInputSchema,
   DOCUMENT_VISIBILITIES,
   InkadeError,
@@ -226,12 +227,12 @@ export class EntityLinkService {
         entityType: "entity_link",
         entityId: link.id,
         actorType: principal.actorType,
-        payload: {
+        payload: createEntityChangedPayload({
           entity: "entity_link",
           action,
           entityId: link.id,
           target: { entityType: link.srcType, entityId: link.srcId },
-        },
+        }),
       });
     };
     const postCommit = ctx?.postCommit;

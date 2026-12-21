@@ -85,9 +85,9 @@ export async function pushSpaceTier(
       name: space.name,
       slug: ctx.remapPlan.spaceSlugByLocalId.get(space.id) ?? space.slug,
       parentId: mappedParentId,
-      ...(space.icon !== undefined ? { icon: space.icon } : {}),
-      ...(space.color !== undefined ? { color: space.color } : {}),
-      ...(space.defaultKind !== undefined ? { defaultKind: space.defaultKind } : {}),
+      ...(space.icon !== null ? { icon: space.icon } : {}),
+      ...(space.color !== null ? { color: space.color } : {}),
+      ...(space.defaultKind !== null ? { defaultKind: space.defaultKind } : {}),
       sortOrder: space.sortOrder,
     };
     const mutId = `mig_spc_upsert_${mappedSpaceId}`;

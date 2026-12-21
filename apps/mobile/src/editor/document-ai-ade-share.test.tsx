@@ -222,6 +222,14 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
           cancelRequestedAt: null,
           leaseExpiresAt: null,
           releasedAt: null,
+          targetTitle: null,
+          createdByTokenId: null,
+          tokenScopeSummary: null,
+          runningSince: null,
+          parentBindingId: null,
+          progressSteps: [],
+          pendingApproval: null,
+          steeringQueue: [],
         };
         return new Response(JSON.stringify({ binding }), {
           status: 200,

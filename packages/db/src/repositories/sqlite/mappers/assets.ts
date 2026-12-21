@@ -73,13 +73,9 @@ function projectDocumentAssetRow(
     assetKind: row.assetKind,
     pageCount: row.pageCount,
     annotations: parseJsonWithSchema(row.annotationsJson, pdfAnnotationArraySchema, []),
-    ...(att
-      ? {
-          filename: att.filename,
-          mimeType: att.mimeType,
-          byteSize: att.byteSize,
-        }
-      : {}),
+    filename: att ? att.filename : null,
+    mimeType: att ? att.mimeType : null,
+    byteSize: att ? att.byteSize : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

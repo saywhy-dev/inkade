@@ -120,7 +120,7 @@ describe("graph edge evidence and scope projection", () => {
     expect(semanticEdge).toBeDefined();
     expect(semanticEdge?.direction).toBe("out");
     expect(semanticEdge?.evidenceQuote).toBeNull();
-    expect(semanticEdge?.weight ?? 0).toBeGreaterThanOrEqual(0.3);
+    expect(semanticEdge?.kind === "semantic" ? semanticEdge.weight : 0).toBeGreaterThanOrEqual(0.3);
     expect(
       adminGraph.edges.some(
         (edge) => edge.kind === "semantic" && edge.targetDocumentId === explicitTarget.id,

@@ -22,9 +22,9 @@ import type {
   UpdateObjectInput,
   UpdateObjectTypeInput,
 } from "../open-objects/types.ts";
+import type { DispatchEntityCommentResponse } from "./work-collab.ts";
 import type { DocumentVisibility } from "../types/common.ts";
 import type {
-  AdeThreadBinding,
   ArtifactHtmlValidationResult,
   ArtifactSandboxTicket,
   AttachEntityTagInput,
@@ -47,7 +47,6 @@ import type {
   DocumentRecord,
   DocumentRevision,
   EntityAttachmentRecord,
-  EntityCommentRecord,
   EntityLinkRecord,
   EntityLinkRelationKind,
   EntityPropertySchema,
@@ -80,7 +79,6 @@ import type {
   WorkflowStateRecord,
   WorkspaceTagEntry,
 } from "../types/index.ts";
-import type { WakeEnvelope } from "../wake.ts";
 import {
   HANDOFF_DOCUMENT_ENDPOINT,
   type CaptureOriginGroup,
@@ -382,11 +380,7 @@ export interface IngestClipUrlResponse {
   readonly mirroredImages: number;
 }
 
-export interface SubmitArtifactCommentResponse {
-  readonly comment: EntityCommentRecord;
-  readonly binding?: AdeThreadBinding | null | undefined;
-  readonly wakeEvent?: WakeEnvelope | null | undefined;
-}
+export type SubmitArtifactCommentResponse = DispatchEntityCommentResponse;
 
 export interface CreateDocumentArtifactResponse {
   readonly artifact: DocumentArtifact;

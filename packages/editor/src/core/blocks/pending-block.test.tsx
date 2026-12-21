@@ -101,6 +101,12 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
       cancelRequestedAt: null,
       leaseExpiresAt: null,
       releasedAt: null,
+      targetTitle: null,
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      parentBindingId: null,
+      pendingApproval: null,
+      steeringQueue: [],
     };
 
     const editableHtml = renderToStaticMarkup(
@@ -223,14 +229,22 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
       workspaceId: asWorkspaceId("ws_default"),
       spaceId: asSpaceId("spc_research"),
       kind: "article",
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
       title: "Streaming Report",
+      icon: null,
+      docStatus: null,
       slug: "streaming-report",
       dailyDate: null,
       excerpt: "",
       contentMarkdown: markdown,
       contentText: "",
       tags: [],
-      sourceUrl: undefined,
+      sourceUrl: null,
       sourceMeta: null,
       properties: {},
       pinned: false,
@@ -240,6 +254,7 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
       createdAt: "2026-11-26T10:00:00.000Z",
       updatedAt: "2026-11-26T10:00:00.000Z",
       trashedAt: null,
+      trashGeneration: null,
     };
 
     const binding: AdeThreadBinding = {
@@ -263,6 +278,14 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
       cancelRequestedAt: null,
       leaseExpiresAt: null,
       releasedAt: null,
+      targetTitle: null,
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      runningSince: null,
+      parentBindingId: null,
+      progressSteps: [],
+      pendingApproval: null,
+      steeringQueue: [],
     };
 
     const readerHtml = renderToStaticMarkup(

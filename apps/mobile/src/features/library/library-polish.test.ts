@@ -90,9 +90,9 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
       updatedAt: "2026-12-08T00:00:00.000Z",
     };
 
-    const article: DocumentSummary = { ...base, kind: "article" };
-    const pinnedClip: DocumentSummary = { ...base, kind: "clip", pinned: true };
-    const outline: DocumentSummary = { ...base, kind: "outline" };
+    const article: DocumentSummary = { ...base, kind: "article" , visibility: "user", trustTier: "owner_authored", ownerAttestedAt: null, ownerAttestedBy: null, ownerAttestedHash: null, triage: null, icon: null, docStatus: null, sourceUrl: null, sourceMeta: null, properties: null, trashGeneration: null };
+    const pinnedClip: DocumentSummary = { ...base, kind: "clip", pinned: true , visibility: "user", trustTier: "owner_authored", ownerAttestedAt: null, ownerAttestedBy: null, ownerAttestedHash: null, triage: null, icon: null, docStatus: null, sourceUrl: null, sourceMeta: null, properties: null, trashGeneration: null };
+    const outline: DocumentSummary = { ...base, kind: "outline" , visibility: "user", trustTier: "owner_authored", ownerAttestedAt: null, ownerAttestedBy: null, ownerAttestedHash: null, triage: null, icon: null, docStatus: null, sourceUrl: null, sourceMeta: null, properties: null, trashGeneration: null };
 
     expect(resolveLibraryRowMicroIndicators(article)).toEqual([]);
     expect(resolveLibraryRowMicroIndicators(pinnedClip)).toEqual(["pinned", "clip"]);
@@ -221,6 +221,18 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
       trashedAt: null,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
     const docs: readonly DocumentSummary[] = [
       { ...base, id: asDocumentId("doc_daily"), kind: "outline", dailyDate: "2026-12-08", updatedAt: "2026-12-09T00:00:00.000Z" },
@@ -253,6 +265,10 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
           parentId: null,
           slug: "research",
           name: "Research",
+          icon: null,
+          color: null,
+          defaultKind: null,
+          guidanceDocId: null,
           sortOrder: 0,
           archivedAt: null,
           createdAt: "2026-12-01T00:00:00.000Z",

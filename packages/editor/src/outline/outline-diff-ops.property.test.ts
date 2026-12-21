@@ -95,6 +95,8 @@ function buildValidOutlineTree(specs: readonly RawNodeSpec[]): OutlineNode[] {
       createdAt: FIXED_ISO,
       updatedAt: FIXED_ISO,
       deletedAt: null,
+      mirrorCount: null,
+      embeddedEntity: null,
     });
   }
 
@@ -191,6 +193,8 @@ function applyOutlineBatchOps(
         createdAt: FIXED_ISO,
         updatedAt: FIXED_ISO,
         deletedAt: null,
+        mirrorCount: null,
+        embeddedEntity: null,
       };
       byId.set(serverId, created);
       if (op.tempId) {

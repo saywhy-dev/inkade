@@ -286,6 +286,11 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
           storageKey: `attachments/${input.filename}`,
           filename: input.filename,
           createdAt: new Date().toISOString(),
+          extractedText: null,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         },
         downloadUrl: `/api/v1/attachments/${id}/download`,
       });
@@ -426,6 +431,12 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
         createdAt: "2026-04-10T10:00:00.000Z",
         updatedAt: "2026-04-10T10:00:00.000Z",
         deletedAt: null,
+        noteMarkdown: "",
+        noteText: "",
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       });
     const { handle, dialog, router, toasts } = await mount({
       client,
@@ -471,6 +482,11 @@ describe("P2-21 quick capture receipt reflects the real target space, mode and a
           storageKey: `attachments/${input.filename}`,
           filename: input.filename,
           createdAt: new Date().toISOString(),
+          extractedText: null,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         },
         downloadUrl: `/api/v1/attachments/${id}/download`,
       });

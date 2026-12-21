@@ -610,10 +610,21 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
         decidedAt: null,
       },
       createdAt: FIXED_TEST_ISO,
+      targetTitle: null,
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      runningSince: null,
+      parentBindingId: null,
+      progressSteps: [],
+      steeringQueue: [],
     };
     const mockSpace: Space = {
       id: spcId, workspaceId: wsId, parentId: null, slug: "eng", name: "Engineering",
       sortOrder: 0, archivedAt: null, createdAt: FIXED_TEST_ISO, updatedAt: FIXED_TEST_ISO,
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
     };
 
     const fetchFn: FetchLike = (input, init) => {

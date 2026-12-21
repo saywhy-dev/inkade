@@ -178,7 +178,7 @@ describe("SQL pushdown wake queue", () => {
           reason: "steering",
           summary: "Continue",
           formattedPromptText: "Continue",
-          sourcePayload: { kind: "inkade.wake.v2", wakeId: asWakeEventId("wke_p"), reason: "steering", senderKind: "owner", senderName: "Owner", target: { entityType: "document", entityId: docId }, targetTitle: "Doc", hop: 0, summary: "Continue", createdAt: TS },
+          sourcePayload: { kind: "inkade.wake.v2", wakeId: asWakeEventId("wke_p"), reason: "steering", senderKind: "owner", senderName: "Owner", senderPrincipalId: null, target: { entityType: "document", entityId: docId }, targetTitle: "Doc", nodeId: null, commentId: null, bindingId: null, rootWakeId: null, hop: 0, summary: "Continue", createdAt: TS },
           dedupeKey: null,
         });
 

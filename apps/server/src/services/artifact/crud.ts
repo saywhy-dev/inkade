@@ -408,5 +408,8 @@ export async function submitArtifactCommentOp(
     ctx,
   );
 
-  return { ...result, wakeEvent };
+  if (wakeEvent) {
+    return { dispatched: true, comment: result.comment, binding: result.binding, wakeEvent };
+  }
+  return { dispatched: false, comment: result.comment, binding: result.binding, wakeEvent: null };
 }

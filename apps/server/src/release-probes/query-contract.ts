@@ -157,7 +157,6 @@ async function checkDocumentPatchTriState(
     body: { icon: null, docStatus: null, sourceUrl: null },
   });
   const reloaded = await reqJson<ParsedDocumentEnvelope>(instance, `/api/v1/documents/${doc.id}`);
-  // `mapDocumentSummaryRow` omits cleared optional properties in JSON while SQLite stores NULL.
   const persistedRow = instance.kernel.sqlite
     .query<
       { icon: string | null; doc_status: string | null; source_url: string | null },
@@ -178,15 +177,21 @@ async function checkDocumentPatchTriState(
   return (
     cleared.status === 200 &&
     clearedDoc !== undefined &&
-    clearedDoc.icon === undefined &&
-    clearedDoc.docStatus === undefined &&
-    clearedDoc.sourceUrl === undefined &&
+    Object.prototype.hasOwnProperty.call(clearedDoc, "icon") &&
+    Object.prototype.hasOwnProperty.call(clearedDoc, "docStatus") &&
+    Object.prototype.hasOwnProperty.call(clearedDoc, "sourceUrl") &&
+    clearedDoc.icon === null &&
+    clearedDoc.docStatus === null &&
+    clearedDoc.sourceUrl === null &&
     clearedDoc.title === "QC Doc v2" &&
     reloaded.status === 200 &&
     reloadedDoc !== undefined &&
-    reloadedDoc.icon === undefined &&
-    reloadedDoc.docStatus === undefined &&
-    reloadedDoc.sourceUrl === undefined &&
+    Object.prototype.hasOwnProperty.call(reloadedDoc, "icon") &&
+    Object.prototype.hasOwnProperty.call(reloadedDoc, "docStatus") &&
+    Object.prototype.hasOwnProperty.call(reloadedDoc, "sourceUrl") &&
+    reloadedDoc.icon === null &&
+    reloadedDoc.docStatus === null &&
+    reloadedDoc.sourceUrl === null &&
     persistedRow?.icon === null &&
     persistedRow.doc_status === null &&
     persistedRow.source_url === null &&

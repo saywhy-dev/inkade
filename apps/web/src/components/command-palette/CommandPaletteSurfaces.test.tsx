@@ -212,8 +212,8 @@ describe("command palette shared surfaces", () => {
         query=""
         scopeLockChip={{
           label: "Locked Space",
-          color: SPACE.color,
-          icon: SPACE.icon,
+          color: SPACE.color ?? undefined,
+          icon: SPACE.icon ?? undefined,
           onClear: () => cleared.push("yes"),
         }}
         searchMode="hybrid"

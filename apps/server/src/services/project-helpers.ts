@@ -1,5 +1,6 @@
 import {
   computeGuidanceContentHash,
+  createEntityChangedPayload,
   GUIDANCE_ERROR_CODES,
   InkadeError,
   projectKeyPrefixSchema,
@@ -215,13 +216,13 @@ export function publishProjectEvent(
       entityType: "project",
       entityId: project.id,
       actorType: principal.actorType,
-      payload: {
+      payload: createEntityChangedPayload({
         entity: "project",
         action,
         entityId: project.id,
         projectId: project.id,
         target: { entityType: "project", entityId: project.id },
-      },
+      }),
     });
   };
   const postCommit = ctx?.postCommit;

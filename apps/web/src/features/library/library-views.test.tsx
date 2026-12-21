@@ -141,6 +141,17 @@ function PropertiesProbe() {
     trashedAt: null,
     createdAt: "2026-11-25T00:00:00.000Z",
     updatedAt: "2026-11-25T00:00:00.000Z",
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    trashGeneration: null,
   };
 
   return (

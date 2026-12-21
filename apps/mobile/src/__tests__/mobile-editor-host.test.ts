@@ -66,6 +66,18 @@ function makeSampleDocument(overrides: Partial<DocumentRecord> = {}): DocumentRe
     updatedAt: "2026-12-07T10:00:00.000Z",
     contentMarkdown: "# Mobile Native Editor Spec\n\nBody content with [[Design System]].",
     contentText: "Mobile Native Editor Spec Body content with Design System.",
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
   };
   return { ...base, ...overrides };
 }
@@ -180,6 +192,12 @@ describe("buildInjectHostMessageScript & Bridge v2 host message serialization", 
       createdAt: "2026-12-07T08:00:00.000Z",
       updatedAt: "2026-12-07T08:00:00.000Z",
       deletedAt: null,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     };
     const comment: EntityCommentRecord = {
       id: asEntityCommentId("cmt_1"),
@@ -233,6 +251,14 @@ describe("buildInjectHostMessageScript & Bridge v2 host message serialization", 
       leaseExpiresAt: null,
       releasedAt: null,
       activities: [],
+      anchor: null,
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      runningSince: null,
+      parentBindingId: null,
+      progressSteps: [],
+      pendingApproval: null,
+      steeringQueue: [],
     };
 
     const initMsg = toMobileCanvasInitMessage({

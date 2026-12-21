@@ -78,6 +78,7 @@ interface RawViewDocRow {
   readonly unread_agent_update: number;
   readonly last_edited_by_type: string;
   readonly trashed_at: string | null;
+  readonly trash_generation?: string | null;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -303,18 +304,18 @@ export class ViewQueryService {
         kind: documentKindSchema.parse(row.kind),
         visibility: documentVisibilitySchema.parse(row.visibility),
         trustTier: contentTrustTierSchema.parse(row.trust_tier),
-        ...(row.owner_attested_at !== null ? { ownerAttestedAt: row.owner_attested_at } : {}),
-        ...(row.owner_attested_by !== null ? { ownerAttestedBy: asUserId(row.owner_attested_by) } : {}),
-        ...(row.owner_attested_hash !== null ? { ownerAttestedHash: row.owner_attested_hash } : {}),
-        ...(triage ? { triage } : {}),
+        ownerAttestedAt: row.owner_attested_at,
+        ownerAttestedBy: row.owner_attested_by !== null ? asUserId(row.owner_attested_by) : null,
+        ownerAttestedHash: row.owner_attested_hash,
+        triage: triage ?? null,
         title: row.title,
-        ...(row.icon !== null ? { icon: row.icon } : {}),
-        ...(docStatus !== null ? { docStatus } : {}),
+        icon: row.icon,
+        docStatus,
         slug: row.slug,
         dailyDate: row.daily_date,
         excerpt: row.excerpt,
         tags: tagsByDoc.get(row.id) ?? [],
-        sourceUrl: row.source_url ?? undefined,
+        sourceUrl: row.source_url,
         sourceMeta: parseJsonWithSchema(row.source_meta_json, jsonRecordSchema.nullable(), null),
         properties: parseJsonWithSchema(row.properties_json, jsonRecordSchema.nullable(), null),
         version: row.version,
@@ -322,6 +323,7 @@ export class ViewQueryService {
         unreadAgentUpdate: Boolean(row.unread_agent_update),
         lastEditedByType: actorTypeSchema.parse(row.last_edited_by_type),
         trashedAt: row.trashed_at,
+        trashGeneration: row.trashed_at !== null ? (row.trash_generation ?? null) : null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       };

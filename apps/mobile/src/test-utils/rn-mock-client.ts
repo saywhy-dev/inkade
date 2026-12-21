@@ -78,18 +78,29 @@ function createDocumentFromBody(
     spaceId,
     kind,
     visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
     title,
+    icon: null,
+    docStatus: null,
     slug: id,
     dailyDate: typeof body.dailyDate === "string" ? body.dailyDate : null,
     contentMarkdown,
     contentText: contentMarkdown,
     excerpt: contentMarkdown.slice(0, 120),
     tags: Array.isArray(body.tags) ? (body.tags as string[]) : [],
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
     version: 1,
     pinned: false,
     unreadAgentUpdate: false,
     lastEditedByType: "human",
     trashedAt: null,
+    trashGeneration: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -104,13 +115,23 @@ function resolveDailyDocument(state: MutableMobileSeedState, date: string): Docu
     spaceId: state.spaces[0]?.id ?? asSpaceId("spc_inbox"),
     kind: "outline",
     visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
     title: date,
+    icon: null,
+    docStatus: null,
     slug: `daily-${date}`,
     dailyDate: date,
     contentMarkdown: "",
     contentText: "",
     excerpt: "",
     tags: ["daily"],
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
     version: 1,
     pinned: false,
     unreadAgentUpdate: false,
@@ -118,6 +139,7 @@ function resolveDailyDocument(state: MutableMobileSeedState, date: string): Docu
     trashedAt: null,
     createdAt: SEED_FIXED_ISO,
     updatedAt: SEED_FIXED_ISO,
+    trashGeneration: null,
   };
   state.documents.push(created);
   return created;
@@ -134,9 +156,7 @@ function mockTrashDocument(doc: DocumentRecord): DocumentRecord {
 }
 
 function mockRestoreDocument(doc: DocumentRecord): DocumentRecord {
-  const { trashGeneration: _discarded, ...rest } = doc;
-  void _discarded;
-  return { ...rest, trashedAt: null };
+  return { ...doc, trashGeneration: null, trashedAt: null };
 }
 
 function handleDocumentReviewRoutes(
@@ -193,7 +213,7 @@ function handleDocumentReviewRoutes(
 }
 
 function mergeMockDocumentTriage(
-  current: DocumentTriageState | undefined,
+  current: DocumentTriageState | null | undefined,
   body: Record<string, unknown>,
 ): DocumentTriageState | undefined {
   let rawTriage: Record<string, unknown> | null = null;
@@ -210,7 +230,7 @@ function mergeMockDocumentTriage(
   const nextNoteMarkdown =
     rawTriage.noteMarkdown === null || typeof rawTriage.noteMarkdown === "string"
       ? rawTriage.noteMarkdown
-      : current?.noteMarkdown;
+      : (current?.noteMarkdown ?? null);
   return {
     ...(current ?? {}),
     archived: typeof rawTriage.archived === "boolean" ? rawTriage.archived : (current?.archived ?? false),
@@ -219,7 +239,7 @@ function mergeMockDocumentTriage(
       typeof rawTriage.markedUnread === "boolean"
         ? rawTriage.markedUnread
         : (current?.markedUnread ?? false),
-    ...(nextNoteMarkdown !== undefined ? { noteMarkdown: nextNoteMarkdown } : {}),
+    noteMarkdown: nextNoteMarkdown,
   };
 }
 
@@ -665,6 +685,10 @@ function handleMockDailyAndTemplateRoutes(
       createdAt: SEED_FIXED_ISO,
       updatedAt: SEED_FIXED_ISO,
       deletedAt: null,
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     };
     state.dailyNodesByDate[targetDoc.dailyDate] = [...existing, createdNode];
     return jsonResp({ document: targetDoc, nodes: [createdNode] });

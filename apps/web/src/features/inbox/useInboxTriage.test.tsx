@@ -66,7 +66,7 @@ function makeClip(id: string, title: string, snoozedUntil: string | null = null)
     contentText: title,
     excerpt: title,
     properties: null,
-    triage: snoozedUntil ? { archived: false, snoozedUntil, markedUnread: false } : undefined,
+    triage: snoozedUntil ? { archived: false, snoozedUntil, markedUnread: false, noteMarkdown: null } : null,
     createdAt: "2026-12-04T08:00:00.000Z",
     updatedAt: "2026-12-04T09:00:00.000Z",
   });
@@ -231,7 +231,7 @@ describe("useInboxTriage selection race & snooze clock", () => {
         resolveArchive({
           ...doc1,
           spaceId: researchSpace.id,
-          triage: { archived: true, snoozedUntil: null, markedUnread: false },
+          triage: { archived: true, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
         });
         await Promise.resolve();
         await Promise.resolve();
@@ -744,6 +744,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
             archived,
             snoozedUntil: doc.triage?.snoozedUntil ?? null,
             markedUnread: doc.triage?.markedUnread ?? false,
+            noteMarkdown: null,
           },
         }));
       return Promise.resolve({ documents, updatedCount: documents.length });
@@ -906,6 +907,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
               archived: parsed.triage?.archived ?? false,
               snoozedUntil: doc.triage?.snoozedUntil ?? null,
               markedUnread: doc.triage?.markedUnread ?? false,
+              noteMarkdown: null,
             },
           }));
         return Promise.resolve(
@@ -1021,7 +1023,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
     });
     const unreadClip: DocumentRecord = {
       ...makeClip("doc_unread_inplace", "Unread Inbox Clip"),
-      triage: { archived: false, snoozedUntil: null, markedUnread: true },
+      triage: { archived: false, snoozedUntil: null, markedUnread: true , noteMarkdown: null },
     };
 
     const updatePayloads: Array<{ id: string; input: unknown }> = [];
@@ -1035,6 +1037,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
           archived: input.triage?.archived ?? unreadClip.triage?.archived ?? false,
           snoozedUntil: input.triage?.snoozedUntil ?? unreadClip.triage?.snoozedUntil ?? null,
           markedUnread: input.triage?.markedUnread ?? unreadClip.triage?.markedUnread ?? false,
+          noteMarkdown: null,
         },
       });
     };
@@ -1159,6 +1162,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
             archived,
             snoozedUntil: base.triage?.snoozedUntil ?? null,
             markedUnread: base.triage?.markedUnread ?? false,
+            noteMarkdown: null,
           },
         };
       });
@@ -1266,6 +1270,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
             archived,
             snoozedUntil: base.triage?.snoozedUntil ?? null,
             markedUnread: base.triage?.markedUnread ?? false,
+            noteMarkdown: null,
           },
         };
       });
@@ -1391,6 +1396,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
             archived,
             snoozedUntil: current.triage?.snoozedUntil ?? null,
             markedUnread: current.triage?.markedUnread ?? false,
+            noteMarkdown: null,
           },
         };
         serverStateById.set(id, nextDoc);
@@ -1778,7 +1784,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       ...makeClip(docId, "Undo E2E Clip"),
       spaceId: inboxSpace.id,
       version: 1,
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
+      triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
     };
 
     const outboxStore = new MemoryOutboxStore("ns_batch_undo_e2e");
@@ -1838,7 +1844,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
                       version: serverVersion,
                       contentMarkdown: "# Real body",
                       contentText: "Real body",
-                      triage: { archived: serverArchived, snoozedUntil: null, markedUnread: false },
+                      triage: { archived: serverArchived, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
                     },
                   },
                 };
@@ -1903,7 +1909,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
                   version: serverVersion,
                   contentMarkdown: "# Real body",
                   contentText: "Real body",
-                  triage: { archived: serverArchived, snoozedUntil: null, markedUnread: false },
+                  triage: { archived: serverArchived, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
                 },
               },
             ],
@@ -1985,7 +1991,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       ...makeClip(docId, "Fast Undo Clip"),
       spaceId: inboxSpace.id,
       version: 1,
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
+      triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
     };
 
     const outboxStore = new MemoryOutboxStore("ns_batch_fast_undo");
@@ -2045,7 +2051,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
                       version: serverVersion,
                       contentMarkdown: "# Real body",
                       contentText: "Real body",
-                      triage: { archived: serverArchived, snoozedUntil: null, markedUnread: false },
+                      triage: { archived: serverArchived, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
                     },
                   },
                 };
@@ -2106,7 +2112,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
                   version: serverVersion,
                   contentMarkdown: "# Real body",
                   contentText: "Real body",
-                  triage: { archived: serverArchived, snoozedUntil: null, markedUnread: false },
+                  triage: { archived: serverArchived, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
                 },
               },
             ],
@@ -2179,7 +2185,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         ...makeClip(conflictDocId, "Conflict Undo Clip"),
         spaceId: inboxSpace.id,
         version: 1,
-        triage: { archived: false, snoozedUntil: null, markedUnread: false },
+        triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
       };
       await outboxStore.enqueue({
         mutationId: "mut_archive_conflict",

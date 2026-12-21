@@ -54,7 +54,7 @@ function makeMobileInboxDoc(params: {
     excerpt: `Excerpt for ${params.title}`,
     ...(params.sourceUrl !== undefined ? { sourceUrl: params.sourceUrl } : {}),
     ...(params.sourceMeta !== undefined ? { sourceMeta: params.sourceMeta } : {}),
-    triage: { archived: false, snoozedUntil: null, markedUnread: true },
+    triage: { archived: false, snoozedUntil: null, markedUnread: true , noteMarkdown: null },
   } as const;
   if (params.kind === "article") {
     return makeTestDoc({ ...common, kind: "article" });
@@ -459,7 +459,7 @@ describe("Inbox mobile capture provenance filter, badges, safe links, and X4 han
           sourceDocument: {
             ...src,
             spaceId: targetSpaceId,
-            triage: { archived: true, snoozedUntil: null, markedUnread: true },
+            triage: { archived: true, snoozedUntil: null, markedUnread: true , noteMarkdown: null },
             version: src.version + 1,
           },
           targetDocument: null,
@@ -506,7 +506,7 @@ describe("Inbox mobile capture provenance filter, badges, safe links, and X4 han
         action: "append_to_outline",
         sourceDocument: {
           ...src,
-          triage: { archived: true, snoozedUntil: null, markedUnread: true },
+          triage: { archived: true, snoozedUntil: null, markedUnread: true , noteMarkdown: null },
           version: src.version + 1,
         },
         targetDocument: outlineTargetDoc,

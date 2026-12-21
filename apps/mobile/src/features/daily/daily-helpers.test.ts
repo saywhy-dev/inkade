@@ -45,6 +45,12 @@ function makeNode(
     createdAt: "2026-12-08T08:00:00.000Z",
     updatedAt: "2026-12-08T08:00:00.000Z",
     deletedAt: null,
+    noteMarkdown: "",
+    noteText: "",
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
     ...rest,
   };
 }
@@ -277,6 +283,18 @@ describe("daily-helpers resurfacing shuffle, keep & snooze triage", () => {
       trashedAt: null,
       createdAt: "2026-10-01",
       updatedAt: "2026-10-02",
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
       ...overrides,
     };
   }

@@ -95,6 +95,12 @@ function makeOutlineNode(
     createdAt: "2026-12-07T08:00:00.000Z",
     updatedAt: "2026-12-07T08:00:00.000Z",
     deletedAt: overrides.deletedAt ?? null,
+    noteMarkdown: "",
+    noteText: "",
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
   };
 }
 
@@ -179,6 +185,14 @@ function makeThreadBinding(
     leaseExpiresAt: null,
     releasedAt: null,
     activities: [],
+    anchor: null,
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
     ...overrides,
   };
 }

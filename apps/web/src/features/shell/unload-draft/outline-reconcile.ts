@@ -194,19 +194,17 @@ function applyOptimisticOutlineOps(
         orderKey: op.orderKey ?? `z${String(i).padStart(4, "0")}`,
         contentMarkdown: op.contentMarkdown,
         contentText: markdownToPlainText(op.contentMarkdown),
-        ...(op.noteMarkdown !== undefined
-          ? {
-              noteMarkdown: op.noteMarkdown,
-              noteText: op.noteMarkdown ? markdownToPlainText(op.noteMarkdown) : "",
-            }
-          : {}),
+        noteMarkdown: op.noteMarkdown !== undefined ? op.noteMarkdown : "",
+        noteText: op.noteMarkdown ? markdownToPlainText(op.noteMarkdown) : "",
         checked: op.checked ?? null,
         collapsed: op.collapsed ?? false,
         authorType: op.authorType ?? "human",
         authorId: null,
         sourceBindingId: op.sourceBindingId ?? null,
         mirrorOfNodeId: null,
+        mirrorCount: null,
         rolledOverToDocId: null,
+        embeddedEntity: null,
         deletedAt: null,
         createdAt: updatedAt,
         updatedAt,

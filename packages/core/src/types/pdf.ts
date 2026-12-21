@@ -83,9 +83,9 @@ export interface DocumentAsset {
   readonly pageCount: number;
   readonly annotations: readonly PdfAnnotation[];
   readonly extractedPages?: readonly PdfExtractedPage[] | undefined;
-  readonly filename?: string | undefined;
-  readonly mimeType?: string | undefined;
-  readonly byteSize?: number | undefined;
+  readonly filename: string | null;
+  readonly mimeType: string | null;
+  readonly byteSize: number | null;
   readonly downloadUrl?: string | undefined;
   readonly createdAt: string;
   readonly updatedAt: string;

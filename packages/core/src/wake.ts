@@ -84,13 +84,13 @@ export const wakeSourcePayloadSchema = z.object({
   reason: wakeReasonSchema,
   senderKind: wakeSenderKindSchema,
   senderName: z.string().trim().min(1).max(200),
-  senderPrincipalId: z.string().trim().min(1).max(160).nullable().optional(),
+  senderPrincipalId: z.string().trim().min(1).max(160).nullable().default(null),
   target: entityRefSchema,
   targetTitle: z.string().trim().min(1).max(300),
-  nodeId: outlineNodeIdSchema.nullable().optional(),
-  commentId: entityCommentIdSchema.nullable().optional(),
-  bindingId: threadBindingIdSchema.nullable().optional(),
-  rootWakeId: wakeEventIdSchema.nullable().optional(),
+  nodeId: outlineNodeIdSchema.nullable().default(null),
+  commentId: entityCommentIdSchema.nullable().default(null),
+  bindingId: threadBindingIdSchema.nullable().default(null),
+  rootWakeId: wakeEventIdSchema.nullable().default(null),
   hop: z.number().int().min(0).default(0),
   summary: z.string().trim().min(1).max(120),
   createdAt: isoTimestampSchema,
@@ -102,13 +102,13 @@ export interface WakeSourcePayload {
   readonly reason: WakeReason;
   readonly senderKind: WakeSenderKind;
   readonly senderName: string;
-  readonly senderPrincipalId?: string | null | undefined;
+  readonly senderPrincipalId: string | null;
   readonly target: EntityRef;
   readonly targetTitle: string;
-  readonly nodeId?: OutlineNodeId | null | undefined;
-  readonly commentId?: EntityCommentId | null | undefined;
-  readonly bindingId?: ThreadBindingId | null | undefined;
-  readonly rootWakeId?: WakeEventId | null | undefined;
+  readonly nodeId: OutlineNodeId | null;
+  readonly commentId: EntityCommentId | null;
+  readonly bindingId: ThreadBindingId | null;
+  readonly rootWakeId: WakeEventId | null;
   readonly hop: number;
   readonly summary: string;
   readonly createdAt: string;
@@ -120,15 +120,15 @@ export const wakeEnvelopeSchema = z.object({
   bindingId: threadBindingIdSchema.nullable(),
   target: entityRefSchema,
   targetTitle: z.string().trim().min(1).max(300),
-  commentId: entityCommentIdSchema.nullable().optional(),
-  rootWakeId: wakeEventIdSchema.nullable().optional(),
+  commentId: entityCommentIdSchema.nullable().default(null),
+  rootWakeId: wakeEventIdSchema.nullable().default(null),
   hop: z.number().int().min(0).default(0),
-  senderPrincipalId: z.string().trim().min(1).max(160).nullable().optional(),
-  targetTrashedAt: isoTimestampSchema.nullable().optional(),
+  senderPrincipalId: z.string().trim().min(1).max(160).nullable().default(null),
+  targetTrashedAt: isoTimestampSchema.nullable().default(null),
   targetAdeKind: adeKindSchema.nullable(),
   targetExternalThreadId: z.string().min(1).nullable(),
   targetWorkspacePath: z.string().min(1).nullable(),
-  targetTokenId: apiTokenIdSchema.nullable().optional(),
+  targetTokenId: apiTokenIdSchema.nullable().default(null),
   senderKind: wakeSenderKindSchema,
   senderName: z.string().min(1).max(200),
   reason: wakeReasonSchema,
@@ -137,7 +137,7 @@ export const wakeEnvelopeSchema = z.object({
   sourcePayload: wakeSourcePayloadSchema,
   deliveryStatus: wakeDeliveryStatusSchema,
   attemptCount: z.number().int().nonnegative(),
-  lastError: z.string().nullable().optional(),
+  lastError: z.string().nullable().default(null),
   createdAt: isoTimestampSchema,
   deliveredAt: isoTimestampSchema.nullable(),
   ackedAt: isoTimestampSchema.nullable(),
@@ -149,15 +149,15 @@ export interface WakeEnvelope {
   readonly bindingId: ThreadBindingId | null;
   readonly target: EntityRef;
   readonly targetTitle: string;
-  readonly commentId?: EntityCommentId | null | undefined;
-  readonly rootWakeId?: WakeEventId | null | undefined;
+  readonly commentId: EntityCommentId | null;
+  readonly rootWakeId: WakeEventId | null;
   readonly hop: number;
-  readonly senderPrincipalId?: string | null | undefined;
-  readonly targetTrashedAt?: string | null | undefined;
+  readonly senderPrincipalId: string | null;
+  readonly targetTrashedAt: string | null;
   readonly targetAdeKind: AdeKind | null;
   readonly targetExternalThreadId: string | null;
   readonly targetWorkspacePath: string | null;
-  readonly targetTokenId?: ApiTokenId | null | undefined;
+  readonly targetTokenId: ApiTokenId | null;
   readonly senderKind: WakeSenderKind;
   readonly senderName: string;
   readonly reason: WakeReason;
@@ -166,7 +166,7 @@ export interface WakeEnvelope {
   readonly sourcePayload: WakeSourcePayload;
   readonly deliveryStatus: WakeDeliveryStatus;
   readonly attemptCount: number;
-  readonly lastError?: string | null | undefined;
+  readonly lastError: string | null;
   readonly createdAt: string;
   readonly deliveredAt: string | null;
   readonly ackedAt: string | null;

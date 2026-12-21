@@ -45,6 +45,18 @@ function makeDoc(overrides: Partial<DocumentRecord> & { readonly id: DocumentId 
     trashedAt: null,
     createdAt: "2026-11-24T04:00:00.000Z",
     updatedAt: "2026-11-24T04:00:00.000Z",
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
     ...overrides,
   };
 }
@@ -68,6 +80,8 @@ function makeOutlineNode(overrides: Partial<OutlineNode> & { readonly id: Outlin
     createdAt: "2026-11-24T00:00:00.000Z",
     updatedAt: "2026-11-24T00:00:00.000Z",
     deletedAt: null,
+    mirrorCount: null,
+    embeddedEntity: null,
     ...overrides,
   };
 }

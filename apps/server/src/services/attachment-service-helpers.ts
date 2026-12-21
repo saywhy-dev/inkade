@@ -1,9 +1,10 @@
-import type {
-  AttachmentRecord,
-  bindEntityAttachmentInputSchema,
-  EntityRef,
-  Space,
-  SpaceId,
+import {
+  createEntityChangedPayload,
+  type AttachmentRecord,
+  type bindEntityAttachmentInputSchema,
+  type EntityRef,
+  type Space,
+  type SpaceId,
 } from "@inkade/core";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
@@ -35,12 +36,12 @@ export function enqueueBindingChangedEvent(
       entityType: target.entityType,
       entityId: target.entityId,
       actorType: principal.actorType,
-      payload: {
+      payload: createEntityChangedPayload({
         entity: target.entityType,
         action: "updated",
         entityId: target.entityId,
         target,
-      },
+      }),
     });
   };
   const postCommit = ctx?.postCommit;

@@ -115,6 +115,17 @@ describe("Mobile navigation stack & cold deep-link matrix (#14)", () => {
       trashedAt: null,
       createdAt: "2026-12-20T00:00:00.000Z",
       updatedAt: "2026-12-20T00:00:00.000Z",
+      trustTier: "owner_authored" as const,
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
 
     const screen = await renderMobileScreen(

@@ -75,6 +75,17 @@ function makeDoc(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
     trashedAt: null,
     createdAt: "2026-12-01T08:00:00.000Z",
     updatedAt: "2026-12-05T10:00:00.000Z",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
   };
   return { ...base, ...overrides };
 }
@@ -189,13 +200,13 @@ describe("projections/inbox-rules", () => {
     const snoozedDoc = makeDoc({
       id: asDocumentId("doc_snoozed"),
       spaceId: SPC_INBOX,
-      triage: { archived: false, snoozedUntil: "2026-12-09T09:00:00.000Z", markedUnread: false },
-    });
+      triage: { archived: false, snoozedUntil: "2026-12-09T09:00:00.000Z", markedUnread: false , noteMarkdown: null },
+});
     const archivedDoc = makeDoc({
       id: asDocumentId("doc_archived"),
       spaceId: SPC_INBOX,
-      triage: { archived: true, snoozedUntil: null, markedUnread: false },
-    });
+      triage: { archived: true, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
+});
     const hiddenDoc = makeDoc({
       id: asDocumentId("doc_hidden"),
       spaceId: SPC_INBOX,
@@ -236,14 +247,14 @@ describe("projections/inbox-rules", () => {
 
     expect(
       getDocumentInboxSnoozedUntil(
-        makeDoc({ triage: { archived: false, snoozedUntil: "   ", markedUnread: false } }),
+        makeDoc({ triage: { archived: false, snoozedUntil: "   ", markedUnread: false , noteMarkdown: null } ,  }),
       ),
     ).toBeNull();
     expect(
       getDocumentInboxSnoozedUntil(
         makeDoc({
-          triage: { archived: false, snoozedUntil: "  2026-12-09T09:00:00.000Z  ", markedUnread: false },
-        }),
+          triage: { archived: false, snoozedUntil: "  2026-12-09T09:00:00.000Z  ", markedUnread: false , noteMarkdown: null },
+}),
       ),
     ).toBe("2026-12-09T09:00:00.000Z");
     expect(isInboxSnoozeActive("   ", nowMs)).toBe(false);
@@ -287,9 +298,9 @@ describe("projections/inbox-rules", () => {
     const archivedInPlace = makeDoc({
       id: asDocumentId("doc_archived_inplace"),
       spaceId: SPC_INBOX,
-      triage: { archived: true, snoozedUntil: null, markedUnread: true },
+      triage: { archived: true, snoozedUntil: null, markedUnread: true , noteMarkdown: null },
       updatedAt: strictlyStaleIso,
-    });
+});
     expect(archivedInPlace.spaceId).toBe(SPC_INBOX);
     expect(isDocumentInboxUnread(archivedInPlace)).toBe(true);
     expect(isInboxEligibleDocument(archivedInPlace, SPC_INBOX, nowMs)).toBe(false);
@@ -314,9 +325,9 @@ describe("projections/inbox-rules", () => {
     const staleSnoozedDoc = makeDoc({
       id: asDocumentId("doc_stale_snoozed"),
       spaceId: SPC_INBOX,
-      triage: { archived: false, snoozedUntil: "2026-12-16T09:00:00.000Z", markedUnread: false },
+      triage: { archived: false, snoozedUntil: "2026-12-16T09:00:00.000Z", markedUnread: false , noteMarkdown: null },
       updatedAt: strictlyStaleIso,
-    });
+});
 
     expect(isInboxDocumentStale(boundaryDoc, nowMs)).toBe(false);
     expect(isInboxDocumentStale(staleInboxDoc, nowMs)).toBe(true);
@@ -826,6 +837,15 @@ describe("deriveBindingAttention", () => {
       cancelRequestedAt: null,
       leaseExpiresAt: null,
       releasedAt: null,
+      targetTitle: null,
+      anchor: null,
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      runningSince: null,
+      parentBindingId: null,
+      progressSteps: [],
+      pendingApproval: null,
+      steeringQueue: [],
       ...overrides,
     };
   }

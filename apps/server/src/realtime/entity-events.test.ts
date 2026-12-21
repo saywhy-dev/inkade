@@ -38,7 +38,15 @@ describe("entity-events", () => {
       entity: "outline_node",
       action: "updated",
       entityId: "nod_1",
+      entitySubtype: null,
+      target: null,
       relatedDocumentId: doc.id,
+      commentId: null,
+      taskId: null,
+      projectId: null,
+      targetTokenId: null,
+      targetUserId: null,
+      meta: null,
     });
   });
 
@@ -74,13 +82,26 @@ describe("entity-events", () => {
     expect(event.payload.target).toEqual({ entityType: "task", entityId: "tsk_1" });
   });
 
-  test("optional payload fields are omitted, never null-filled", () => {
+  test("optional payload fields are explicitly null-filled", () => {
     const event = documentEntityChanged(principal, doc, {
       entity: "document",
       action: "updated",
       entityId: doc.id,
     });
-    expect(Object.keys(event.payload).sort()).toEqual(["action", "entity", "entityId"]);
+    expect(event.payload).toEqual({
+      entity: "document",
+      action: "updated",
+      entityId: doc.id,
+      entitySubtype: null,
+      target: null,
+      relatedDocumentId: null,
+      commentId: null,
+      taskId: null,
+      projectId: null,
+      targetTokenId: null,
+      targetUserId: null,
+      meta: null,
+    });
   });
 
   test("document events always take the document id from the document ref", () => {

@@ -120,6 +120,12 @@ describe("Enterprise Kernel V2 — Chunking, Multi-Entity Ask, Context Packs & C
         createdAt: "2026-11-25T08:00:00.000Z",
         updatedAt: "2026-11-25T08:00:00.000Z",
         deletedAt: null,
+        noteMarkdown: "",
+        noteText: "",
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
       {
         id: childA,
@@ -136,6 +142,12 @@ describe("Enterprise Kernel V2 — Chunking, Multi-Entity Ask, Context Packs & C
         createdAt: "2026-11-25T08:01:00.000Z",
         updatedAt: "2026-11-25T08:01:00.000Z",
         deletedAt: null,
+        noteMarkdown: "",
+        noteText: "",
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
       {
         id: rootB,
@@ -152,6 +164,12 @@ describe("Enterprise Kernel V2 — Chunking, Multi-Entity Ask, Context Packs & C
         createdAt: "2026-11-25T09:00:00.000Z",
         updatedAt: "2026-11-25T09:00:00.000Z",
         deletedAt: null,
+        noteMarkdown: "",
+        noteText: "",
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
     ];
 

@@ -263,7 +263,7 @@ async function handoffConvertToArticle(params: {
       title: input.title?.trim() || resolveDocumentDisplayTitle(sourceDoc),
       contentMarkdown: articleBody,
       tags,
-      ...(sourceDoc.sourceUrl !== undefined ? { sourceUrl: sourceDoc.sourceUrl } : {}),
+      ...(sourceDoc.sourceUrl !== null ? { sourceUrl: sourceDoc.sourceUrl } : {}),
       sourceMeta: buildPreservedCaptureSourceMeta(sourceDoc),
       pinned: false,
     },

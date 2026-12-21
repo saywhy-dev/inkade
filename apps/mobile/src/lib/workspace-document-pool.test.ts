@@ -35,6 +35,18 @@ function makeSummary(index: number, overrides: Partial<DocumentSummary> = {}): D
     trashedAt: null,
     createdAt: `2026-01-01T00:${updatedMinute}:00.000Z`,
     updatedAt: `2026-01-01T00:${updatedMinute}:00.000Z`,
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
     ...overrides,
   };
 }

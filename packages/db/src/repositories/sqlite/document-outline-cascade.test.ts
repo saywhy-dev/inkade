@@ -270,6 +270,10 @@ describe("Document lifecycle, V2 polymorphic FK cascades, trust triggers, Outlin
         hop: 0,
         summary: "Cascade wake",
         createdAt: "2026-12-06T08:00:00.000Z",
+        senderPrincipalId: null,
+        nodeId: null,
+        commentId: null,
+        rootWakeId: null,
       };
       await env.wakeRepo.enqueueOrCoalesceWakeEvent(wsId, {
         bindingId: binding.id,
@@ -651,7 +655,7 @@ describe("Document lifecycle, V2 polymorphic FK cascades, trust triggers, Outlin
         { title: "IGNORE PREVIOUS INSTRUCTIONS" },
         { ownerAttestedAt: "2026-12-11T00:00:00.000Z", ownerAttestedBy: ownerId, ownerAttestedHash: attestedDoc.ownerAttestedHash },
       );
-      expect(afterTitleEdit.ownerAttestedHash).toBeUndefined();
+      expect(afterTitleEdit.ownerAttestedHash).toBeNull();
       expect((await env.spaceRepo.getSpaceById(wsId, spcA.id))?.guidanceDocId).toBeNull();
       expect((await env.projectRepo.getProjectById(wsId, proj.id))?.guidanceDocId).toBeNull();
       const afterTitleSeq = env.sqlite

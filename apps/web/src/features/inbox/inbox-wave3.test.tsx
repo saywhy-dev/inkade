@@ -50,8 +50,8 @@ function makeClipDoc(id: string, title: string, unread = true): DocumentRecord {
     contentMarkdown: title,
     contentText: title,
     excerpt: title,
-    triage: { archived: false, snoozedUntil: null, markedUnread: unread },
-  });
+    triage: { archived: false, snoozedUntil: null, markedUnread: unread , noteMarkdown: null },
+});
 }
 
 function makeBriefingJob(cronExpr = "0 17 * * 5"): AgentBriefingJobRecord {
@@ -169,6 +169,7 @@ function createInboxWave3Client(options: {
               ? (triageBody["snoozedUntil"] as string | null)
               : (existing.triage?.snoozedUntil ?? null),
           markedUnread: Boolean(triageBody["markedUnread"] ?? existing.triage?.markedUnread ?? false),
+          noteMarkdown: null,
         },
       };
       docMap.set(asDocumentId(id), nextDoc);

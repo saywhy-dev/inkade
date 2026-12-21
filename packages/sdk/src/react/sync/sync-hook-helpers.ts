@@ -313,7 +313,7 @@ export function mergeDocumentProperties(
 }
 
 export function mergeDocumentTriage(
-  existing: DocumentTriageState | undefined,
+  existing: DocumentTriageState | null | undefined,
   patch: DocumentTriagePatch,
 ): DocumentTriageState {
   return {
@@ -448,8 +448,7 @@ function applyDocumentFieldsPatch(
   };
   const next = { ...existing, ...fields };
   if (patch.trashedAt !== undefined) {
-    const { trashGeneration: _trashGeneration, ...withoutTrashGeneration } = next;
-    return withoutTrashGeneration;
+    return { ...next, trashGeneration: null };
   }
   return next;
 }

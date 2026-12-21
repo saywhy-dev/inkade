@@ -41,6 +41,17 @@ function makeDoc(
     trashedAt: null,
     createdAt: iso,
     updatedAt: iso,
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
     ...overrides,
   };
 }

@@ -69,9 +69,12 @@ function makeWake(overrides: Partial<WakeEnvelope> = {}): WakeEnvelope {
       reason: overrides.reason ?? "steering",
       senderKind: overrides.senderKind ?? "owner",
       senderName: overrides.senderName ?? "Euan",
+      senderPrincipalId: overrides.senderPrincipalId ?? null,
       target,
       targetTitle,
+      nodeId: null,
       commentId: overrides.commentId ?? null,
+      bindingId: overrides.bindingId ?? null,
       rootWakeId: overrides.rootWakeId ?? null,
       hop: overrides.hop ?? 0,
       summary: overrides.summary ?? "Check tests",
@@ -83,6 +86,9 @@ function makeWake(overrides: Partial<WakeEnvelope> = {}): WakeEnvelope {
     createdAt,
     deliveredAt: overrides.deliveredAt ?? null,
     ackedAt: overrides.ackedAt ?? null,
+    senderPrincipalId: null,
+    targetTrashedAt: null,
+    targetTokenId: null,
   };
 }
 

@@ -85,7 +85,7 @@ describe("Security: Realtime SSE isolation, revocation, replay & logger redactio
           e.type === "entity.changed" && e.payload.entity === "preferences",
       );
       expect(ownerPrefEvents).toHaveLength(1);
-      expect(ownerPrefEvents[0]!.payload.entityId).toBeUndefined();
+      expect(ownerPrefEvents[0]!.payload.entityId).toBeNull();
 
       expect(
         sseA.events.some((e) => e.type === "entity.changed" && e.payload.entity === "preferences"),
@@ -118,7 +118,7 @@ describe("Security: Realtime SSE isolation, revocation, replay & logger redactio
           e.type === "entity.changed" && e.payload.entity === "preferences",
       );
       expect(tokenAPrefEvents).toHaveLength(1);
-      expect(tokenAPrefEvents[0]!.payload.entityId).toBeUndefined();
+      expect(tokenAPrefEvents[0]!.payload.entityId).toBeNull();
       expect(
         sseOwner.events.filter((e) => e.type === "entity.changed" && e.payload.entity === "preferences"),
       ).toHaveLength(1);
@@ -151,6 +151,15 @@ describe("Security: Realtime SSE isolation, revocation, replay & logger redactio
           entity: "preferences",
           action: "updated",
           entityId: `token:${tokenARecord.id}`,
+          entitySubtype: null,
+          target: null,
+          relatedDocumentId: null,
+          commentId: null,
+          taskId: null,
+          projectId: null,
+          targetTokenId: null,
+          targetUserId: null,
+          meta: null,
         },
       };
       expect(

@@ -356,11 +356,19 @@ export interface ReplyEntityCommentBodyInput {
 
 export type DispatchEntityCommentBodyInput = DispatchEntityCommentInput;
 
-export interface DispatchEntityCommentResponse {
-  readonly comment: EntityCommentRecord;
-  readonly binding?: AdeThreadBinding | null | undefined;
-  readonly wakeEvent?: WakeEnvelope | null | undefined;
-}
+export type DispatchEntityCommentResponse =
+  | {
+      readonly dispatched: true;
+      readonly comment: EntityCommentRecord;
+      readonly binding: AdeThreadBinding | null;
+      readonly wakeEvent: WakeEnvelope;
+    }
+  | {
+      readonly dispatched: false;
+      readonly comment: EntityCommentRecord;
+      readonly binding: AdeThreadBinding | null;
+      readonly wakeEvent: null;
+    };
 
 // ---------------------------------------------------------------------------
 // Threads & wake: client query/body contracts

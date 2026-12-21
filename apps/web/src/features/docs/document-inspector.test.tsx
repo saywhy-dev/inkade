@@ -314,6 +314,9 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       ],
       createdAt: WEB_TEST_ISO,
       updatedAt: WEB_TEST_ISO,
+      filename: null,
+      mimeType: null,
+      byteSize: null,
     };
 
     const queryClient = createTestQueryClient();
@@ -383,6 +386,11 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
           sha256: "abc",
           storageKey: "att_01JONLINERESULT0001",
           createdAt: WEB_TEST_ISO,
+          extractedText: null,
+          extractionStatus: "none" as const,
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         },
         downloadUrl: "/api/v1/attachments/att_01JONLINERESULT0001/download",
       });
@@ -448,6 +456,11 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       sha256: "abc",
       storageKey: "att_01JINSPECTORATT0001",
       createdAt: WEB_TEST_ISO,
+      extractedText: null,
+      extractionStatus: "none" as const,
+      uploadedByActorKey: null,
+      draftLeaseExpiresAt: null,
+      deletedAt: null,
     };
 
     const app = await renderWithApp(
@@ -469,7 +482,7 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
         shareExpiry="7d"
         shareOpen={false}
       />,
-      { container: harness.container, client: createTestInkadeClient() },
+      { container: harness.container, client: createTestInkadeClient() ,  },
     );
 
     try {
@@ -701,6 +714,10 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       sha256: "abc",
       extractedText: null,
       createdAt: WEB_TEST_ISO,
+      extractionStatus: "none" as const,
+      uploadedByActorKey: null,
+      draftLeaseExpiresAt: null,
+      deletedAt: null,
     };
 
     const heroHtml = renderToStaticMarkup(

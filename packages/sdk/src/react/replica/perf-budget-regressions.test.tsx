@@ -880,6 +880,7 @@ describe("Task 5.3 Client Quantitative Performance Budgets", () => {
       archivedAt: null,
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
+      guidanceDocId: null,
     };
     const doc = makeTestDocument({
       id: docId,
@@ -905,6 +906,12 @@ describe("Task 5.3 Client Quantitative Performance Budgets", () => {
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
       deletedAt: null,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     });
     const node1 = makeNode(node1Id, "a0", "First outline bullet");
     const node2 = makeNode(node2Id, "a1", "Second outline bullet");

@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { asSpaceId, asTaskId } from "@inkade/core";
+import {
+  asSpaceId,
+  asTaskId,
+  attachmentExtractionStatusSchema,
+  contentTrustTierSchema,
+  documentVisibilitySchema,
+} from "@inkade/core";
 import { MemoryReplicaStore } from "@inkade/sync-engine";
 import { InkadeApiError } from "../../errors.ts";
 import { InkadeHttpTransport } from "../../http-transport.ts";
@@ -69,9 +75,63 @@ describe("parseStoredEntity table-driven replica codec & deduped diagnostics (Re
     ];
     expect(samples).toHaveLength(16);
     for (const [entityType, valid] of samples) {
-      expect<unknown>(parseStoredEntity(entityType, valid, () => {})).toEqual(valid);
+      expect<unknown>(parseStoredEntity(entityType, valid, () => {})).toMatchObject(valid);
       expect(parseStoredEntity(entityType, {}, () => {})).toBeNull();
     }
+  });
+
+  test("normalizes legacy v3 nullable fields using valid core domain constants", () => {
+    resetCorruptReplicaDiagnosticsForTests();
+    const doc = parseStoredEntity(
+      "document",
+      {
+        id: "doc_legacy_1",
+        spaceId: "spc_1",
+        kind: "article",
+        title: "Legacy",
+        triage: { archived: false, snoozedUntil: null, markedUnread: true },
+      },
+      () => {},
+    );
+    expect(doc).not.toBeNull();
+    expect(doc?.visibility).toBe("user");
+    expect(documentVisibilitySchema.safeParse(doc?.visibility).success).toBe(true);
+    expect(doc?.trustTier).toBe("owner_authored");
+    expect(contentTrustTierSchema.safeParse(doc?.trustTier).success).toBe(true);
+    expect(doc?.triage?.noteMarkdown).toBeNull();
+    expect(doc?.icon).toBeNull();
+    expect(doc?.docStatus).toBeNull();
+    expect(doc?.sourceUrl).toBeNull();
+    expect(doc?.sourceMeta).toBeNull();
+    expect(doc?.properties).toBeNull();
+    expect(doc?.trashGeneration).toBeNull();
+    expect(doc?.ownerAttestedAt).toBeNull();
+    expect(doc?.ownerAttestedBy).toBeNull();
+    expect(doc?.ownerAttestedHash).toBeNull();
+
+    const node = parseStoredEntity(
+      "outline_node",
+      { id: "nod_legacy_1", documentId: "doc_1", orderKey: "a0" },
+      () => {},
+    );
+    expect(node?.noteMarkdown).toBe("");
+    expect(node?.noteText).toBe("");
+    expect(node?.mirrorOfNodeId).toBeNull();
+    expect(node?.mirrorCount).toBeNull();
+    expect(node?.rolledOverToDocId).toBeNull();
+    expect(node?.embeddedEntity).toBeNull();
+
+    const attachment = parseStoredEntity(
+      "attachment_meta",
+      { id: "att_legacy_1", filename: "a.png", mimeType: "image/png" },
+      () => {},
+    );
+    expect(attachment?.extractionStatus).toBe("none");
+    expect(attachmentExtractionStatusSchema.safeParse(attachment?.extractionStatus).success).toBe(true);
+    expect(attachment?.extractedText).toBeNull();
+    expect(attachment?.uploadedByActorKey).toBeNull();
+    expect(attachment?.draftLeaseExpiresAt).toBeNull();
+    expect(attachment?.deletedAt).toBeNull();
   });
 
   test("syncTaskCachesFromReplica does not warn when React Query cache holds null", async () => {

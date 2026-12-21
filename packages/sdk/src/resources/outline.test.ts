@@ -63,6 +63,12 @@ function createFakeOutlineBatchServer(options: { failOnRequestIndex?: number } =
           createdAt: NOW,
           updatedAt: NOW,
           deletedAt: null,
+          noteMarkdown: "",
+          noteText: "",
+          mirrorOfNodeId: null,
+          mirrorCount: null,
+          rolledOverToDocId: null,
+          embeddedEntity: null,
         };
         nodes.set(id, node);
         if (op.tempId) localTempIds[op.tempId] = id;

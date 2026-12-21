@@ -120,7 +120,7 @@ describe("sdk transport encoding, SSE framing & entity invalidation contracts", 
       actorType: "human",
       timestamp: "2026-12-06T00:00:00.000Z",
       type: "entity.changed",
-      payload: { entity: "custom:book", action: "created", entityId: "obj_1" },
+      payload: { entity: "custom:book", action: "created", entityId: "obj_1", entitySubtype: null, target: null, relatedDocumentId: null, commentId: null, taskId: null, projectId: null, targetTokenId: null, targetUserId: null, meta: null },
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.entitiesQueryPrefix());
 
@@ -133,7 +133,7 @@ describe("sdk transport encoding, SSE framing & entity invalidation contracts", 
       actorType: "agent",
       timestamp: "2026-12-06T00:00:00.000Z",
       type: "entity.changed",
-      payload: { entity: "document_asset", action: "updated", entityId: assetId },
+      payload: { entity: "document_asset", action: "updated", entityId: assetId, entitySubtype: null, target: null, relatedDocumentId: null, commentId: null, taskId: null, projectId: null, targetTokenId: null, targetUserId: null, meta: null },
     });
 
     expect(invalidated).toContainEqual(inkadeQueryKeys.pdfAsset(assetId));

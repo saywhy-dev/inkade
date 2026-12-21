@@ -671,6 +671,12 @@ describe("engine-baselines unit boundaries", () => {
       createdAt: NOW_ISO,
       updatedAt: NOW_ISO,
       deletedAt: null,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     };
     const canonDoc = makeDocEntity(DOC_CANON, 10, 1, { kind: "outline", dailyDate: "2026-12-20", title: "2026-12-20" });
     const spcB = computeSyncEntityChecksum(SPC_ID, 1);

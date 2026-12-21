@@ -38,7 +38,7 @@ function changedEvent(
   return {
     ...makeTestEventBase({ eventId: asEventId("evt_symmetry"), ...overrides }),
     type: "entity.changed",
-    payload: { entity, action: "updated", entityId: overrides.documentId ?? "doc_1", ...payloadOverrides },
+    payload: { entity, action: "updated", entityId: overrides.documentId ?? "doc_1", entitySubtype: null, target: null, relatedDocumentId: null, commentId: null, taskId: null, projectId: null, targetTokenId: null, targetUserId: null, meta: null, ...payloadOverrides },
   };
 }
 
@@ -197,7 +197,7 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
     applyInkadeEventToQueryCache(event.client, {
       ...makeTestEventBase({ eventId: asEventId("evt_symmetry"), spaceId }),
       type: "entity.changed",
-      payload: { entity: "space", action: "updated", entityId: spaceId },
+      payload: { entity: "space", action: "updated", entityId: spaceId , entitySubtype: null, target: null, relatedDocumentId: null, commentId: null, taskId: null, projectId: null, targetTokenId: null, targetUserId: null, meta: null },
     });
 
     const mutation = recordingClient();

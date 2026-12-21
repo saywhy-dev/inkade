@@ -216,6 +216,13 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
       cancelRequestedAt: null,
       leaseExpiresAt: null,
       releasedAt: null,
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      runningSince: null,
+      parentBindingId: null,
+      progressSteps: [],
+      pendingApproval: null,
+      steeringQueue: [],
     };
     const mentionCreated: unknown[] = [];
     function ReaderNoteHarness() {

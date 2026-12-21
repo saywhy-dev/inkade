@@ -58,6 +58,14 @@ describe("@inkade/editor/task-embed UI & checklist promotion menus", () => {
       cancelRequestedAt: null,
       leaseExpiresAt: null,
       releasedAt: null,
+      targetTitle: null,
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      runningSince: null,
+      parentBindingId: null,
+      progressSteps: [],
+      pendingApproval: null,
+      steeringQueue: [],
     };
 
     const cardHtml = renderToStaticMarkup(

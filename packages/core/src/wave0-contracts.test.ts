@@ -139,6 +139,15 @@ describe("V2 Core Domain Contracts", () => {
       updatedAt: "2026-12-01T01:00:00.000Z",
       contentMarkdown: "# Architecture\n\nBody",
       contentText: "Architecture Body",
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      trashGeneration: null,
     };
     const { frontmatter, keyOrder } = buildDocumentExportFrontmatter(doc, "root");
     const exported = serializeMarkdownWithFrontmatter({

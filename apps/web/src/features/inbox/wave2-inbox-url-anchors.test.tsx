@@ -68,8 +68,8 @@ function makeClipDoc(id: string, title: string, unread: boolean): DocumentRecord
     contentMarkdown: title,
     contentText: title,
     excerpt: title,
-    triage: { archived: false, snoozedUntil: null, markedUnread: unread },
-  });
+    triage: { archived: false, snoozedUntil: null, markedUnread: unread , noteMarkdown: null },
+});
 }
 
 function createInboxClient(

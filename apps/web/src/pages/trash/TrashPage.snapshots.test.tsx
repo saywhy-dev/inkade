@@ -103,10 +103,8 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
     ]);
 
     // Missing generation fails closed.
-    const { trashGeneration: _missing, ...withoutGen } = doc1;
-    void _missing;
     const missingGenErr = await collectEmptyTrashSnapshot({
-      listPage: () => Promise.resolve({ documents: [withoutGen], total: 1, hasMore: false }),
+      listPage: () => Promise.resolve({ documents: [{ ...doc1, trashGeneration: null }], total: 1, hasMore: false, nextCursor: null }),
       pendingRestoreIds: new Set(),
     }).then(() => null, (err: unknown) => err);
     expect(missingGenErr).toBeInstanceOf(Error);
@@ -139,12 +137,12 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
 
     // Incomplete pagination fails closed.
     const emptyHasMoreErr = await collectEmptyTrashSnapshot({
-      listPage: () => Promise.resolve({ documents: [], total: 1, hasMore: true }),
+      listPage: () => Promise.resolve({ documents: [], total: 1, hasMore: true, nextCursor: null }),
       pendingRestoreIds: new Set(),
     }).then(() => null, (err: unknown) => err);
     expect(emptyHasMoreErr).toBeInstanceOf(Error);
     const shortTotalErr = await collectEmptyTrashSnapshot({
-      listPage: () => Promise.resolve({ documents: [doc1], total: 2, hasMore: false }),
+      listPage: () => Promise.resolve({ documents: [doc1], total: 2, hasMore: false, nextCursor: null }),
       pendingRestoreIds: new Set(),
     }).then(() => null, (err: unknown) => err);
     expect(shortTotalErr).toBeInstanceOf(Error);
@@ -195,7 +193,7 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
 
     const client = createTestInkadeClient(() => Promise.resolve(new Response("{}", { status: 200 })));
     client.documents.listPage = () =>
-      Promise.resolve({ documents: serverDocs, total: serverDocs.length, hasMore: false });
+      Promise.resolve({ documents: serverDocs, total: serverDocs.length, hasMore: false , nextCursor: null });
     client.documents.delete = (id, opts) => {
       deleteCalls.push({ id, opts });
       return Promise.resolve({ deleted: true, id });
@@ -267,7 +265,7 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
     const client = createTestInkadeClient(() => Promise.resolve(new Response("{}", { status: 200 })));
     client.documents.listPage = () => {
       listPageCalls += 1;
-      return Promise.resolve({ documents: serverDocs, total: serverDocs.length, hasMore: false });
+      return Promise.resolve({ documents: serverDocs, total: serverDocs.length, hasMore: false, nextCursor: null });
     };
     client.documents.delete = (id, opts) => {
       deleteCalls.push({ id, opts });
@@ -365,7 +363,7 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
     const doc = makeTrashedDoc("doc_unmask_1", "Unmask Me", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     const client = createTestInkadeClient(() => Promise.resolve(new Response("{}", { status: 200 })));
     client.documents.listPage = () =>
-      Promise.resolve({ documents: [doc], total: 1, hasMore: false });
+      Promise.resolve({ documents: [doc], total: 1, hasMore: false , nextCursor: null });
     const outboxStore = new MemoryOutboxStore("ns_unmask");
     const replicaStore = new MemoryReplicaStore("ns_unmask");
     const engine = new SyncEngine({

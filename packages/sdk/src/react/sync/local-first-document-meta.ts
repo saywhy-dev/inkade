@@ -464,10 +464,9 @@ export function useLocalFirstTrashRestoreDocument(
       const nowIso = shared?.nowIso ?? new Date().toISOString();
       let updatedDoc: DocumentRecord | null = null;
       if (existingDoc) {
-        const { trashGeneration: _discarded, ...rest } = existingDoc;
-        void _discarded;
         updatedDoc = {
-          ...rest,
+          ...existingDoc,
+          trashGeneration: null,
           trashedAt: vars.action === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash ? nowIso : null,
           updatedAt: nowIso,
         };

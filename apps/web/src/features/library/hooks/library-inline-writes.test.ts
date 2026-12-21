@@ -28,6 +28,17 @@ function makeDoc(version: number, properties: Record<string, unknown>): Document
     lastEditedByType: "human",
     updatedAt: "2026-12-09T10:00:00.000Z",
     createdAt: "2026-12-09T09:00:00.000Z",
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    trashGeneration: null,
   };
 }
 

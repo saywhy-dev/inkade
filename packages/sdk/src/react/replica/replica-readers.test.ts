@@ -146,9 +146,9 @@ describe("replica-readers unit boundaries", () => {
       contentMarkdown: "Body without explicit excerpt",
       contentText: "ContentTextMarker",
       tags: ["gamma"],
-      triage: { archived: false, snoozedUntil: null, markedUnread: true },
+      triage: { archived: false, snoozedUntil: null, markedUnread: true , noteMarkdown: null },
       updatedAt: "2026-12-09T00:00:00.000Z",
-    });
+});
     const tieDocB = makeDoc("doc_tie_b", {
       pinned: false,
       updatedAt: "2026-12-07T00:00:00.000Z",
@@ -362,6 +362,10 @@ describe("replica-readers unit boundaries", () => {
       archivedAt: null,
       createdAt: "2026-01-02T00:00:00.000Z",
       updatedAt: FIXED_TEST_ISO,
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
     };
     const spaceTieB: Space = { ...spaceA, id: asSpaceId("spc_sort_c"), name: "Space C" };
     const spaceTieEarlier: Space = {
@@ -457,6 +461,12 @@ describe("replica-readers unit boundaries", () => {
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
       deletedAt: null,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     };
     const tagMetaShared: WorkspaceTagMeta = {
       workspaceId: WS_ID,

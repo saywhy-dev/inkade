@@ -115,6 +115,11 @@ function makeAttachmentMeta(id: string, createdAt = "2026-12-05T00:00:00.000Z"):
     storageKey: `att/${id}`,
     filename: `${id}.png`,
     createdAt,
+    extractedText: null,
+    extractionStatus: "none",
+    uploadedByActorKey: null,
+    draftLeaseExpiresAt: null,
+    deletedAt: null,
   };
 }
 

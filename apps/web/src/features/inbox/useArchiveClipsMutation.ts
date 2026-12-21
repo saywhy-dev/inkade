@@ -68,7 +68,7 @@ function resolveTriageState(
     archived,
     snoozedUntil: source.triage?.snoozedUntil ?? null,
     markedUnread: source.triage?.markedUnread ?? false,
-    ...(source.triage?.noteMarkdown !== undefined ? { noteMarkdown: source.triage.noteMarkdown } : {}),
+    noteMarkdown: source.triage?.noteMarkdown ?? null,
   };
 }
 

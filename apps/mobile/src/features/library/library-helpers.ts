@@ -316,7 +316,7 @@ export function buildDocumentMetaSignals(
   doc: DocumentSummary,
   options: {
     readonly spaceById: ReadonlyMap<SpaceId, Space>;
-    readonly resolveColor: (color?: string) => string;
+    readonly resolveColor: (color?: string | null) => string;
     readonly kindLabels: Readonly<Record<DocumentKind, string>>;
     readonly nowMs?: number | undefined;
     readonly locale?: string | undefined;

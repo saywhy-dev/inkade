@@ -53,6 +53,14 @@ function makeBinding(
     releasedAt: null,
     lastSyncedAt: "2026-11-24T05:00:00.000Z",
     createdAt: "2026-11-24T05:00:00.000Z",
+    targetTitle: null,
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
     ...rest,
   };
 }

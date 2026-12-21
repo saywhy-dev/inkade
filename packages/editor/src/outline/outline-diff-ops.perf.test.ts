@@ -31,6 +31,9 @@ function buildFlatTree(count: number): OutlineNode[] {
     deletedAt: null,
     createdAt: stamp,
     updatedAt: stamp,
+    noteText: "",
+    mirrorCount: null,
+    embeddedEntity: null,
   });
   const root = makeNode("nd_root", null, "a0000", "Root node");
   const children: OutlineNode[] = [];

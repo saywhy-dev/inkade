@@ -6,6 +6,7 @@ import {
   AUDIT_PRINCIPAL_KINDS,
   COMMENT_STATUSES,
   CORE_ENTITY_TYPES,
+  createEntityChangedPayload,
   createEntityCommentInputSchema,
   dispatchEntityCommentInputSchema,
   INKADE_ERROR_CODES,
@@ -80,11 +81,19 @@ export interface ReplyEntityCommentServiceInput {
   readonly bridgeSessionId?: BridgeSessionId | null | undefined;
 }
 
-export interface DispatchCommentResult {
-  readonly comment: EntityCommentRecord;
-  readonly binding: AdeThreadBinding | null;
-  readonly wakeEvent: WakeEnvelope | null;
-}
+export type DispatchCommentResult =
+  | {
+      readonly dispatched: true;
+      readonly comment: EntityCommentRecord;
+      readonly binding: AdeThreadBinding | null;
+      readonly wakeEvent: WakeEnvelope;
+    }
+  | {
+      readonly dispatched: false;
+      readonly comment: EntityCommentRecord;
+      readonly binding: AdeThreadBinding | null;
+      readonly wakeEvent: null;
+    };
 
 export interface EntityCommentServiceDeps {
   readonly kernel: InkadeDbKernel;
@@ -276,22 +285,25 @@ export class EntityCommentService {
         entityType: "entity_comment",
         entityId: comment.id,
         actorType: principal.actorType,
-        payload: {
+        payload: createEntityChangedPayload({
           entity: "entity_comment",
           action,
           entityId: comment.id,
           commentId: comment.id,
           target: { entityType: comment.targetType, entityId: comment.targetId },
-          ...(comment.targetType === CORE_ENTITY_TYPES.byKey.Document
-            ? { relatedDocumentId: asDocumentId(comment.targetId) }
-            : {}),
-          ...(comment.targetType === CORE_ENTITY_TYPES.byKey.Task
-            ? { taskId: asTaskId(comment.targetId) }
-            : {}),
-          ...(comment.targetType === CORE_ENTITY_TYPES.byKey.Project
-            ? { projectId: asProjectId(comment.targetId) }
-            : {}),
-        },
+          relatedDocumentId:
+            comment.targetType === CORE_ENTITY_TYPES.byKey.Document
+              ? asDocumentId(comment.targetId)
+              : null,
+          taskId:
+            comment.targetType === CORE_ENTITY_TYPES.byKey.Task
+              ? asTaskId(comment.targetId)
+              : null,
+          projectId:
+            comment.targetType === CORE_ENTITY_TYPES.byKey.Project
+              ? asProjectId(comment.targetId)
+              : null,
+        }),
       });
     const postCommit = ctx?.postCommit;
     if (postCommit !== undefined) {
@@ -769,7 +781,10 @@ export class EntityCommentService {
       binding.target.entityId === target.target.entityId
         ? { ...binding, targetTitle: target.title }
         : binding;
-    return { comment, binding: enrichedBinding, wakeEvent };
+    if (wakeEvent) {
+      return { dispatched: true, comment, binding: enrichedBinding, wakeEvent };
+    }
+    return { dispatched: false, comment, binding: enrichedBinding, wakeEvent: null };
   }
 
   /**

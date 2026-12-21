@@ -61,6 +61,7 @@ describe("server MCP projection, param validation, cache & lifecycle contracts",
       archivedAt: null,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-02T00:00:00.000Z",
+      guidanceDocId: null,
     };
 
     const customPolicy: Record<keyof Space, McpFieldProjectionPolicy> = {
@@ -75,6 +76,7 @@ describe("server MCP projection, param validation, cache & lifecycle contracts",
       icon: "microscope",
       color: "#2563eb",
       defaultKind: "article",
+      guidanceDocId: null,
       sortOrder: 2,
       archivedAt: null,
     });

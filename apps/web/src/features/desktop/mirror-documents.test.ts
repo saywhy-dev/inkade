@@ -23,6 +23,18 @@ function makeDocSummary(index: number): DocumentSummary {
     trashedAt: null,
     createdAt: ts,
     updatedAt: ts,
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
   };
 }
 

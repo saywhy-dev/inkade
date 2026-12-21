@@ -144,6 +144,8 @@ describe("Wave 3.4 Single-Screen PDF Study", () => {
       ],
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      mimeType: null,
+      byteSize: null,
     };
 
     let createdColor: string | null = null;

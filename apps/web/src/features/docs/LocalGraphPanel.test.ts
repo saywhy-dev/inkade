@@ -64,6 +64,7 @@ describe("LocalGraphPanel graph projection", () => {
           targetDocumentId: asDocumentId("doc_missing"),
           anchorText: null,
           kind: "link",
+          relationKind: null,
           direction: "out",
           evidenceQuote: null,
         },

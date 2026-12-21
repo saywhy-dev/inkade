@@ -149,10 +149,10 @@ describe("B5-DB option contracts and PATCH tri-state null preservation", () => {
           ownerAttestedHash: null,
         },
       );
-      expect(cleared.icon).toBeUndefined();
-      expect(cleared.ownerAttestedAt).toBeUndefined();
-      expect(cleared.ownerAttestedBy).toBeUndefined();
-      expect(cleared.ownerAttestedHash).toBeUndefined();
+      expect(cleared.icon).toBeNull();
+      expect(cleared.ownerAttestedAt).toBeNull();
+      expect(cleared.ownerAttestedBy).toBeNull();
+      expect(cleared.ownerAttestedHash).toBeNull();
       const clearedRow = sqlite
         .query<
           {

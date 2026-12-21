@@ -249,6 +249,9 @@ describe("Wave 1 SDK correctness regressions", () => {
       archivedAt: null,
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
+      icon: null,
+      color: null,
+      guidanceDocId: null,
     };
     await replica.applyEntriesMonotonic([
       buildReplicaEntityRecord("space", spcDaily, dailySpace, { updatedAt: FIXED_TEST_ISO }),
@@ -592,6 +595,9 @@ describe("Wave 1 SDK correctness regressions", () => {
       archivedAt: null,
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
+      icon: null,
+      color: null,
+      guidanceDocId: null,
     };
 
     const runScenario = async (mode: "settle" | "pull" | "reject" | "discard"): Promise<void> => {

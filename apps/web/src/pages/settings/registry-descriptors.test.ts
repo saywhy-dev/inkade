@@ -161,6 +161,11 @@ describe("buildStorageMetricsSummary", () => {
       filename: "file.png",
       storageKey: "attachments/file.png",
       createdAt: "2026-12-01T00:00:00.000Z",
+      extractedText: null,
+      extractionStatus: "none",
+      uploadedByActorKey: null,
+      draftLeaseExpiresAt: null,
+      deletedAt: null,
     };
     const orphanIds = new Set([asAttachmentId("att_2"), asAttachmentId("att_3")]);
     const summary = buildStorageMetricsSummary(

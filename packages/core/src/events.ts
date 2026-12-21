@@ -79,6 +79,21 @@ export type InkadeEntityChangeAction =
 export interface EntityChangedPayload {
   readonly entity: InkadeEntityKind;
   readonly action: InkadeEntityChangeAction;
+  readonly entityId: string | null;
+  readonly entitySubtype: string | null;
+  readonly target: EntityRef | null;
+  readonly relatedDocumentId: DocumentId | null;
+  readonly commentId: EntityCommentId | null;
+  readonly taskId: TaskId | null;
+  readonly projectId: ProjectId | null;
+  readonly targetTokenId: ApiTokenId | null;
+  readonly targetUserId: UserId | null;
+  readonly meta: Readonly<Record<string, unknown>> | null;
+}
+
+export interface EntityChangedPayloadInput {
+  readonly entity: InkadeEntityKind;
+  readonly action: InkadeEntityChangeAction;
   readonly entityId?: string | null | undefined;
   readonly entitySubtype?: string | null | undefined;
   readonly target?: EntityRef | null | undefined;
@@ -88,7 +103,27 @@ export interface EntityChangedPayload {
   readonly projectId?: ProjectId | null | undefined;
   readonly targetTokenId?: ApiTokenId | null | undefined;
   readonly targetUserId?: UserId | null | undefined;
-  readonly meta?: Readonly<Record<string, unknown>> | undefined;
+  readonly meta?: Readonly<Record<string, unknown>> | null | undefined;
+}
+
+/**
+ * Normalizes an `entity.changed` payload so every nullable field is explicitly present as `T | null`.
+ */
+export function createEntityChangedPayload(input: EntityChangedPayloadInput): EntityChangedPayload {
+  return {
+    entity: input.entity,
+    action: input.action,
+    entityId: input.entityId ?? null,
+    entitySubtype: input.entitySubtype ?? null,
+    target: input.target ?? null,
+    relatedDocumentId: input.relatedDocumentId ?? null,
+    commentId: input.commentId ?? null,
+    taskId: input.taskId ?? null,
+    projectId: input.projectId ?? null,
+    targetTokenId: input.targetTokenId ?? null,
+    targetUserId: input.targetUserId ?? null,
+    meta: input.meta ?? null,
+  };
 }
 
 export interface InkadeEventPayloadMap {

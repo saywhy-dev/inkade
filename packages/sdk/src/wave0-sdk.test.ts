@@ -193,7 +193,7 @@ describe("Wave 0A SDK client, query keys, invalidations, and replica tasks", () 
     const event: InkadeEvent<"entity.changed"> = {
       ...makeTestEventBase(),
       type: "entity.changed",
-      payload: { entity: "workspace_tag", action: "updated", entityId: "spec" },
+      payload: { entity: "workspace_tag", action: "updated", entityId: "spec", entitySubtype: null, target: null, relatedDocumentId: null, commentId: null, taskId: null, projectId: null, targetTokenId: null, targetUserId: null, meta: null },
     };
     expect(ENTITY_INVALIDATION_DISPATCH.workspace_tag).toBeDefined();
     applyInkadeEventToQueryCache(clientEvt, event);

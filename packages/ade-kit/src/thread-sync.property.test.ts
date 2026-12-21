@@ -114,6 +114,13 @@ function makeBaseBinding(overrides: Partial<AdeThreadBinding> = {}): AdeThreadBi
     releasedAt: null,
     lastSyncedAt: "2026-12-06T00:00:00.000Z",
     createdAt: "2026-12-06T00:00:00.000Z",
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
     ...overrides,
   };
 }
@@ -201,8 +208,8 @@ describe("@inkade/ade-kit thread-sync property-based invariants", () => {
         lastSummary: fc.option(fc.string({ minLength: 1, maxLength: 60 }), { nil: null }),
         deepLink: fc.option(fc.constantFrom("/threads/1", "bb://thread/1"), { nil: null }),
         unreadResult: fc.boolean(),
-        progressSteps: fc.option(fc.array(stepItemArb, { maxLength: 3 }), { nil: undefined }),
-        pendingApproval: fc.option(fc.option(approvalArb, { nil: null }), { nil: undefined }),
+        progressSteps: fc.array(stepItemArb, { maxLength: 3 }),
+        pendingApproval: fc.option(approvalArb, { nil: null }),
       })
       .map((fields) => makeBaseBinding(fields));
 

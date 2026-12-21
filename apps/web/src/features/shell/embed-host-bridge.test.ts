@@ -30,6 +30,14 @@ function makeBinding(deepLink: string | null): AdeThreadBinding {
     releasedAt: null,
     lastSyncedAt: "2026-12-04T00:00:00.000Z",
     createdAt: "2026-12-04T00:00:00.000Z",
+    targetTitle: null,
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
   };
 }
 

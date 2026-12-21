@@ -33,6 +33,11 @@ const attachmentRecord: AttachmentRecord = {
   storageKey: "ws_transport_1/att_transport_1",
   filename: "note.txt",
   createdAt: "2026-12-01T00:00:00.000Z",
+  extractedText: null,
+  extractionStatus: "none",
+  uploadedByActorKey: null,
+  draftLeaseExpiresAt: null,
+  deletedAt: null,
 };
 
 interface WhoAmIResult {

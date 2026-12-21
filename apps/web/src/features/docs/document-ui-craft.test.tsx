@@ -851,10 +851,11 @@ describe("document UI craft wave 2.2 behaviors", () => {
       ],
       createdAt: WEB_TEST_ISO,
       updatedAt: WEB_TEST_ISO,
+      byteSize: null,
     };
 
     const client = createTestInkadeClient();
-    client.pdf.getByDocument = () => Promise.resolve({ asset });
+    client.pdf.getByDocument = () => Promise.resolve({ asset , filename: null, mimeType: null, byteSize: null });
     client.pdf.deleteAnnotation = () => Promise.reject(new Error("delete failed"));
 
     const queryClient = createTestQueryClient();

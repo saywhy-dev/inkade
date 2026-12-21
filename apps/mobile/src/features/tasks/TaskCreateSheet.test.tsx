@@ -32,6 +32,10 @@ const SPACE: Space = {
   archivedAt: null,
   createdAt: FIXED_ISO,
   updatedAt: FIXED_ISO,
+  icon: null,
+  color: null,
+  defaultKind: null,
+  guidanceDocId: null,
 };
 
 const PROJECT: ProjectRecord = {

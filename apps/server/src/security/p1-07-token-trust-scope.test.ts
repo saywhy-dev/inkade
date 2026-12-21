@@ -670,6 +670,11 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       ownerAttestedHash: null,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
+      triage: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
       ...overrides,
     });
     const fakeDocs: readonly DocumentSummary[] = [

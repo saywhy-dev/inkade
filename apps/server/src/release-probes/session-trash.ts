@@ -217,7 +217,7 @@ async function verifyUndoRestoreRoundTrip(owner: InkadeClient): Promise<boolean>
   return (
     Boolean(trashed.trashGeneration) &&
     restored.trashedAt === null &&
-    restored.trashGeneration === undefined &&
+    restored.trashGeneration === null &&
     fetched.contentMarkdown === contentMarkdown &&
     attOk &&
     !trashedList.some((item) => item.id === doc.id)

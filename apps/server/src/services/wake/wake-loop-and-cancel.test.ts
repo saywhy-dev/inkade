@@ -141,7 +141,7 @@ describe("ThreadBindingService + WakeService inkade.wake.v2", () => {
     expect(wake.sourcePayload.target).toEqual({ entityType: "task", entityId: task.id });
     expect(wake.sourcePayload.targetTitle).toBe("Verify wake v2 task binding");
     expect(wake.sourcePayload.reason).toBe("cancel_requested");
-    expect(wake.sourcePayload.rootWakeId).toBeUndefined();
+    expect(wake.sourcePayload.rootWakeId).toBeNull();
     expect(wake.sourcePayload.hop).toBe(0);
     expect(wake.sourcePayload.senderPrincipalId).toBe(`user:${DEFAULT_LOCAL_OWNER_ID}`);
 

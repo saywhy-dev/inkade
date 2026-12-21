@@ -5,6 +5,7 @@ import {
   asTaskId,
   attachEntityTagInputSchema,
   CORE_ENTITY_TYPES,
+  createEntityChangedPayload,
   deduplicateTags,
   detachEntityTagInputSchema,
   InkadeError,
@@ -218,12 +219,12 @@ export class TagService {
         entityId: target.entityId,
         ...(documentId !== undefined ? { documentId } : {}),
         actorType: principal.actorType,
-        payload: {
+        payload: createEntityChangedPayload({
           entity: target.entityType,
           action,
           entityId: target.entityId,
           target,
-        },
+        }),
       });
     };
     const postCommit = ctx?.postCommit;

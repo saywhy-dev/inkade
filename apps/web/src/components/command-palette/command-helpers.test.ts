@@ -33,6 +33,10 @@ function makeSpace(id: string, slug: string, name: string): Space {
     archivedAt: null,
     createdAt: now,
     updatedAt: now,
+    icon: null,
+    color: null,
+    defaultKind: null,
+    guidanceDocId: null,
   };
 }
 

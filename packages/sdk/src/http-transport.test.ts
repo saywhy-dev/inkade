@@ -302,6 +302,11 @@ describe("packages/sdk http-transport", () => {
       sha256: "sha256_deadbeef",
       storageKey: "attachments/att_hermes_1.png",
       createdAt: "2026-12-08T00:00:00.000Z",
+      extractedText: null,
+      extractionStatus: "none",
+      uploadedByActorKey: null,
+      draftLeaseExpiresAt: null,
+      deletedAt: null,
     };
 
     const fetchFn: FetchLike = (input, init) => {

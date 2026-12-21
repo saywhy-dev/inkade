@@ -157,6 +157,10 @@ function makeTestWhoami(overrides?: Partial<WhoAmIScopeResponse>): WhoAmIScopeRe
         archivedAt: null,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
+        icon: null,
+        color: null,
+        defaultKind: null,
+        guidanceDocId: null,
       },
     ],
     effectiveSummary: {
@@ -900,6 +904,10 @@ describe("apps/mobile thin-shell core logic", () => {
         archivedAt: "2026-01-01T00:00:00.000Z",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
+        icon: null,
+        color: null,
+        defaultKind: null,
+        guidanceDocId: null,
       },
       ...makeTestWhoami().visibleSpaces,
     ];

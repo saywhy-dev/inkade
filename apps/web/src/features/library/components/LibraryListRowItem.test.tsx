@@ -30,6 +30,8 @@ const SPACE: Space = {
   archivedAt: null,
   createdAt: "2026-12-01T00:00:00.000Z",
   updatedAt: "2026-12-01T00:00:00.000Z",
+  defaultKind: null,
+  guidanceDocId: null,
 };
 
 const DOC: DocumentSummary = {
@@ -50,6 +52,17 @@ const DOC: DocumentSummary = {
   lastEditedByType: "human",
   updatedAt: "2026-12-09T10:00:00.000Z",
   createdAt: "2026-12-09T09:00:00.000Z",
+  visibility: "user",
+  trustTier: "owner_authored",
+  ownerAttestedAt: null,
+  ownerAttestedBy: null,
+  ownerAttestedHash: null,
+  triage: null,
+  icon: null,
+  docStatus: null,
+  sourceUrl: null,
+  sourceMeta: null,
+  trashGeneration: null,
 };
 
 const DISPLAY_OPTIONS: LibraryDisplayOptions = {

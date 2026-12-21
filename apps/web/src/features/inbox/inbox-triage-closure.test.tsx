@@ -194,8 +194,8 @@ describe("Inbox Phase 2A triage closure regressions", () => {
       spaceId: inboxSpace.id,
       kind: "clip",
       title: "Recovered Clip Entry",
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
-    });
+      triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
+});
 
     const urlPatches: InboxViewUrlState[] = [];
     function ControlledInboxHost() {
@@ -853,8 +853,8 @@ describe("Inbox Phase 2A triage closure regressions", () => {
       spaceId: inboxSpace.id,
       kind: "clip",
       title: "Ordinary Clip Item",
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
-    });
+      triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
+});
     const failedBinding = makeTestBinding({
       id: asThreadBindingId("bnd_sys_url_fail"),
       title: "System Failed Run",

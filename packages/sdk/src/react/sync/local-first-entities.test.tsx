@@ -716,6 +716,10 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       archivedAt: null,
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
     };
     const dailyDocId = asDocumentId("doc_daily_1");
     const openState: WorkflowStateRecord = {
@@ -738,14 +742,15 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       orderKey: "a0",
       contentMarkdown: "Daily item",
       contentText: "Daily item",
-      noteMarkdown: undefined,
-      noteText: undefined,
+      noteMarkdown: "",
+      noteText: "",
       checked: false,
       collapsed: false,
       authorType: "human",
       authorId: null,
       sourceBindingId: null,
       mirrorOfNodeId: null,
+      mirrorCount: null,
       rolledOverToDocId: null,
       embeddedEntity: null,
       createdAt: FIXED_TEST_ISO,
@@ -962,6 +967,11 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       storageKey: `${wsId}/${attId}`,
       filename: "notes.txt",
       createdAt: FIXED_TEST_ISO,
+      extractedText: null,
+      extractionStatus: "none",
+      uploadedByActorKey: null,
+      draftLeaseExpiresAt: null,
+      deletedAt: null,
     };
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("workspace", wsId, { id: wsId, name: "Main", slug: "main", ownerUserId: "usr_1", createdAt: FIXED_TEST_ISO, updatedAt: FIXED_TEST_ISO }, { spaceId: null, scopeRootType: "workspace", scopeRootId: wsId, version: 1, updatedAt: FIXED_TEST_ISO }),
@@ -1147,6 +1157,12 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
       deletedAt: null,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     };
     const postBodies: unknown[] = [];
     const requestLog: string[] = [];
@@ -1371,6 +1387,12 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
       deletedAt: null,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     };
     cacheQc.setQueryData(inkadeQueryKeys.dailyOutline("2026-12-10"), {
       document: cacheDoc,
@@ -2458,6 +2480,12 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
       deletedAt: null,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     };
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("document", dailyDoc.id, dailyDoc, {
@@ -2701,6 +2729,12 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       trashedAt: null,
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      trashGeneration: null,
     };
 
     // Offline / SyncEngine path where document(id) is NOT cached and replica does NOT contain docId:
@@ -2709,7 +2743,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     const infKey = inkadeQueryKeys.infiniteDocuments({});
     qc.setQueryData<readonly DocumentSummary[]>(listKey, [summaryItem]);
     qc.setQueryData<InfiniteData<PaginatedDocumentListResponse, number>>(infKey, {
-      pages: [{ documents: [summaryItem], total: 1, hasMore: false }],
+      pages: [{ documents: [summaryItem], total: 1, hasMore: false , nextCursor: null }],
       pageParams: [0],
     });
     expect(qc.getQueryData(inkadeQueryKeys.document(docId))).toBeUndefined();
@@ -3192,6 +3226,16 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       trashedAt: null,
       createdAt: FIXED_TEST_ISO,
       updatedAt: FIXED_TEST_ISO,
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
     const docBSummary: DocumentSummary = {
       ...docASummary,
@@ -4374,8 +4418,8 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         id: asDocumentId(`doc_sdk_conf_${resolution}`),
         title: "Local Clip Title",
         version: 1,
-        triage: { archived: false, snoozedUntil: null, markedUnread: false },
-      });
+        triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
+});
       await replicaStore.applyEntriesMonotonic([
         {
           ...buildReplicaEntityRecord("document", targetDoc.id, targetDoc, {
@@ -4395,7 +4439,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         ...targetDoc,
         title: "Remote Authoritative Title",
         version: 2,
-        triage: { archived: false, snoozedUntil: null, markedUnread: true },
+        triage: { archived: false, snoozedUntil: null, markedUnread: true , noteMarkdown: null },
         updatedAt: "2026-12-10T01:00:00.000Z",
       };
 
@@ -4461,7 +4505,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
                       entity: {
                         ...remoteDoc,
                         version: 3,
-                        triage: { archived: true, snoozedUntil: null, markedUnread: true },
+                        triage: { archived: true, snoozedUntil: null, markedUnread: true , noteMarkdown: null },
                       },
                     },
               ),
@@ -4540,8 +4584,8 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       id: asDocumentId("doc_sdk_followup"),
       title: "Fixture Article",
       version: 2,
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
-    });
+      triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
+});
     await replicaStore.applyEntriesMonotonic([
       {
         ...buildReplicaEntityRecord("document", targetDoc.id, targetDoc, {
@@ -4618,6 +4662,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
                   archived: archived ?? currentServerDoc.triage?.archived ?? false,
                   snoozedUntil: currentServerDoc.triage?.snoozedUntil ?? null,
                   markedUnread: currentServerDoc.triage?.markedUnread ?? false,
+                  noteMarkdown: null,
                 },
               };
               return {
@@ -4707,8 +4752,8 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       id: asDocumentId("doc_sdk_followup_race"),
       title: "Original Title",
       version: 2,
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
-    });
+      triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
+});
     await replicaStore.applyEntriesMonotonic([
       {
         ...buildReplicaEntityRecord("document", targetDoc.id, targetDoc, {
@@ -4785,6 +4830,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
                   archived: archived ?? currentServerDoc.triage?.archived ?? false,
                   snoozedUntil: currentServerDoc.triage?.snoozedUntil ?? null,
                   markedUnread: currentServerDoc.triage?.markedUnread ?? false,
+                  noteMarkdown: null,
                 },
               };
               return {
@@ -4893,8 +4939,8 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       id: asDocumentId("doc_sdk_followup_accept"),
       title: "Original Title",
       version: 2,
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
-    });
+      triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
+});
     await replicaStore.applyEntriesMonotonic([
       {
         ...buildReplicaEntityRecord("document", targetDoc.id, targetDoc, {
@@ -4914,7 +4960,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       ...targetDoc,
       title: "External Title v3",
       version: 3,
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
+      triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: null },
     };
     const engine = new SyncEngine({
       namespace: "sdk_meta_followup_accept_server",
@@ -5054,8 +5100,8 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         id: asDocumentId(`doc_sdk_cold_${String(externalJump)}`),
         title: "Cold Restart Doc",
         version: 2,
-        triage: { archived: false, snoozedUntil: null, markedUnread: false },
-      });
+        triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
+});
       await replicaStore.applyEntriesMonotonic([
         {
           ...buildReplicaEntityRecord("document", targetDoc.id, targetDoc, {
@@ -5124,6 +5170,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
                   archived: archived ?? currentServerDoc.triage?.archived ?? false,
                   snoozedUntil: currentServerDoc.triage?.snoozedUntil ?? null,
                   markedUnread: currentServerDoc.triage?.markedUnread ?? false,
+                  noteMarkdown: null,
                 },
               };
               return {

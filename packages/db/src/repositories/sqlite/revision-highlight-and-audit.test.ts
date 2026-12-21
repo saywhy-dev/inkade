@@ -101,7 +101,7 @@ describe("SqliteEntityCommentRepo, SqliteRevisionRepo & SqliteAuditRepo V2 integ
         reason: "comment_sent",
         summary: "Sent 2 comments",
         formattedPromptText: "Review comments",
-        sourcePayload: { kind: "inkade.wake.v2", wakeId: asWakeEventId("wke_sent_1"), reason: "comment_sent", senderKind: "owner", senderName: "Alice", target: { entityType: "document", entityId: "doc_res" }, targetTitle: "Research Spec", hop: 0, summary: "Sent 2 comments", createdAt: TS },
+        sourcePayload: { kind: "inkade.wake.v2", wakeId: asWakeEventId("wke_sent_1"), reason: "comment_sent", senderKind: "owner", senderName: "Alice", senderPrincipalId: null, target: { entityType: "document", entityId: "doc_res" }, targetTitle: "Research Spec", nodeId: null, commentId: null, bindingId: null, rootWakeId: null, hop: 0, summary: "Sent 2 comments", createdAt: TS },
         dedupeKey: null,
       });
 

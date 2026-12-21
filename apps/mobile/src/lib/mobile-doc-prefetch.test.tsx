@@ -52,6 +52,10 @@ function makeOutlineNode(documentId: DocumentRecord["id"]): OutlineNode {
     createdAt: "2026-12-08T09:00:00.000Z",
     updatedAt: "2026-12-08T09:00:00.000Z",
     deletedAt: null,
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
   };
 }
 
@@ -79,6 +83,17 @@ function makeReplicaDoc(
     trashedAt: null,
     createdAt: "2026-12-08T09:00:00.000Z",
     updatedAt: "2026-12-08T09:00:00.000Z",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
     ...rest,
   };
 }
@@ -154,6 +169,17 @@ describe("Task 4.3: press-in local replica prefetch (Library & Search)", () => {
       trashedAt: docRecord.trashedAt,
       createdAt: docRecord.createdAt,
       updatedAt: docRecord.updatedAt,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
 
     const spaceById = new Map();
@@ -419,6 +445,17 @@ describe("Task 4.3: press-in local replica prefetch (Library & Search)", () => {
       trashedAt: doc.trashedAt,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     });
 
     const approvalBinding: AdeThreadBinding = {
@@ -449,6 +486,12 @@ describe("Task 4.3: press-in local replica prefetch (Library & Search)", () => {
       releasedAt: null,
       lastSyncedAt: "2026-12-08T09:00:00.000Z",
       createdAt: "2026-12-08T09:00:00.000Z",
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      runningSince: null,
+      parentBindingId: null,
+      progressSteps: [],
+      steeringQueue: [],
     };
 
     const entries: MobileInboxEntry[] = [
@@ -668,6 +711,16 @@ describe("Task 4.3: press-in local replica prefetch (Library & Search)", () => {
       trashedAt: externalClipDoc.trashedAt,
       createdAt: externalClipDoc.createdAt,
       updatedAt: externalClipDoc.updatedAt,
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
 
     activeScreen = await renderMobileScreen(

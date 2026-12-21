@@ -106,6 +106,12 @@ function makeOutlineConflict(mutationId: string, docId: string): OutboxMutationR
     createdAt: WEB_TEST_ISO,
     updatedAt: WEB_TEST_ISO,
     deletedAt: null,
+    noteMarkdown: "",
+    noteText: "",
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
   };
   return {
     mutationId,
@@ -230,6 +236,10 @@ function makeSpace(id: SpaceId, name: string): Space {
     archivedAt: null,
     createdAt: WEB_TEST_ISO,
     updatedAt: WEB_TEST_ISO,
+    icon: null,
+    color: null,
+    defaultKind: null,
+    guidanceDocId: null,
   };
 }
 

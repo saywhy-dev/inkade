@@ -57,7 +57,7 @@ function loadDocumentTriageMap(hydrate: SyncHydrateContext, docIds: readonly str
       archived: row.archived,
       snoozedUntil: row.snoozedUntil,
       markedUnread: row.markedUnread,
-      ...(row.noteMarkdown !== null ? { noteMarkdown: row.noteMarkdown } : {}),
+      noteMarkdown: row.noteMarkdown,
     });
   }
   return map;

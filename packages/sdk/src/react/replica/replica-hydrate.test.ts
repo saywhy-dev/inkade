@@ -44,6 +44,17 @@ function makeDoc(title: string, version: number): DocumentRecord {
     lastEditedByType: "human",
     updatedAt: "2026-12-09T10:00:00.000Z",
     createdAt: "2026-12-09T09:00:00.000Z",
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    trashGeneration: null,
   };
 }
 
@@ -208,13 +219,14 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
       archivedAt: null,
       createdAt: "2026-12-09T09:00:00.000Z",
       updatedAt: "2026-12-09T09:00:00.000Z",
+      guidanceDocId: null,
     };
     const clipV1: DocumentRecord = {
       ...makeDoc("Clip One", 1),
       id: clipId,
       spaceId: inboxSpaceId,
       kind: "clip",
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
+      triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: null },
     };
     const store = new MemoryReplicaStore("hydrate-inbox-feed");
     await store.applyEntriesMonotonic([
@@ -279,7 +291,7 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
     const clipArchivedOpt: DocumentRecord = {
       ...clipV1,
       spaceId: SPACE_ID,
-      triage: { archived: true, snoozedUntil: null, markedUnread: false },
+      triage: { archived: true, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
       updatedAt: "2026-12-09T10:05:00.000Z",
     };
     const prevEntity = await store.getEntity<DocumentRecord>("document", clipId);
@@ -477,6 +489,7 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
       archivedAt: null,
       createdAt: "2026-12-09T09:00:00.000Z",
       updatedAt: "2026-12-09T09:00:00.000Z",
+      guidanceDocId: null,
     };
     const commentId = asEntityCommentId("cmt_err_guard_1");
     await store.applyEntriesMonotonic([
@@ -807,6 +820,9 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
       guidanceDocId: null,
       createdAt: "2026-12-09T09:00:00.000Z",
       updatedAt: "2026-12-09T09:00:00.000Z",
+      icon: null,
+      color: null,
+      defaultKind: null,
     };
     await seededUnboot.applyEntriesMonotonic([
       buildReplicaEntityRecord("space", SPACE_ID, spcItem, {

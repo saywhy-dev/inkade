@@ -216,6 +216,10 @@ describe("3A.2 Tasks state isolation, schema normalization, scope filtering, com
         archivedAt: null,
         createdAt: FIXED_ISO,
         updatedAt: FIXED_ISO,
+        icon: null,
+        color: null,
+        defaultKind: null,
+        guidanceDocId: null,
       },
       {
         id: SPC_B,
@@ -227,6 +231,10 @@ describe("3A.2 Tasks state isolation, schema normalization, scope filtering, com
         archivedAt: null,
         createdAt: FIXED_ISO,
         updatedAt: FIXED_ISO,
+        icon: null,
+        color: null,
+        defaultKind: null,
+        guidanceDocId: null,
       },
     ];
     const projects: readonly ProjectRecord[] = [

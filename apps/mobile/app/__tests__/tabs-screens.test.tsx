@@ -228,6 +228,17 @@ describe("Mobile native screens — Connect & Primary Tabs (5/11)", () => {
       trashedAt: null,
       createdAt: "2026-11-10T08:00:00.000Z",
       updatedAt: "2026-11-10T08:00:00.000Z",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
 
     const screen = await renderMobileScreen(<LibraryTabScreen />, {

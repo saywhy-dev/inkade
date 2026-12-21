@@ -11,6 +11,7 @@ import {
   asUserId,
   asWakeEventId,
   asWorkspaceId,
+  createEntityChangedPayload,
   type InkadeEvent,
   type Space,
   type TokenScope,
@@ -351,7 +352,7 @@ describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
     const prefTargetToken = baseEvent({
       type: "entity.changed",
       spaceId: null,
-      payload: { entity: "preferences", action: "updated", targetTokenId: tokA },
+      payload: createEntityChangedPayload({ entity: "preferences", action: "updated", targetTokenId: tokA }),
     });
     expect(isEventVisibleToScope(prefTargetToken, scopedWrite, spaces, { tokenId: tokA })).toBe(true);
     expect(isEventVisibleToScope(prefTargetToken, scopedWrite, spaces, { tokenId: tokB })).toBe(false);
@@ -359,7 +360,7 @@ describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
     const prefTargetUser = baseEvent({
       type: "entity.changed",
       spaceId: null,
-      payload: { entity: "user_preferences", action: "updated", targetUserId: usrA },
+      payload: createEntityChangedPayload({ entity: "user_preferences", action: "updated", targetUserId: usrA }),
     });
     expect(isEventVisibleToScope(prefTargetUser, scopedWrite, spaces, { userId: usrA })).toBe(true);
     expect(
@@ -369,20 +370,20 @@ describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
     const prefEntityToken = baseEvent({
       type: "entity.changed",
       spaceId: null,
-      payload: { entity: "preferences", action: "updated", entityId: `token:${tokA}` },
+      payload: createEntityChangedPayload({ entity: "preferences", action: "updated", entityId: `token:${tokA}` }),
     });
     expect(isEventVisibleToScope(prefEntityToken, scopedWrite, spaces, { tokenId: tokA })).toBe(true);
 
     const prefEntityUser = baseEvent({
       type: "entity.changed",
       spaceId: null,
-      payload: { entity: "preferences", action: "updated", entityId: `user:${usrA}` },
+      payload: createEntityChangedPayload({ entity: "preferences", action: "updated", entityId: `user:${usrA}` }),
     });
     expect(isEventVisibleToScope(prefEntityUser, scopedWrite, spaces, { userId: usrA })).toBe(true);
     expect(isEventVisibleToScope(baseEvent({
       type: "entity.changed",
       spaceId: null,
-      payload: { entity: "preferences", action: "updated" },
+      payload: createEntityChangedPayload({ entity: "preferences", action: "updated" }),
     }), scopedWrite, spaces)).toBe(false);
 
     const embedDeniedSpace = baseEvent({
@@ -449,20 +450,20 @@ describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
 
     const templateEvt = baseEvent({
       type: "entity.changed",
-      payload: { entity: "template", action: "created" },
+      payload: createEntityChangedPayload({ entity: "template", action: "created" }),
     });
     expect(isEventVisibleToScope(templateEvt, OWNER_SCOPE, spaces)).toBe(true);
 
     const artifactEvt = baseEvent({
       type: "entity.changed",
-      payload: { entity: "artifact", action: "updated", entitySubtype: "custom:chart" },
+      payload: createEntityChangedPayload({ entity: "artifact", action: "updated", entitySubtype: "custom:chart" }),
     });
     expect(isEventVisibleToScope(artifactEvt, scopedWrite, spaces)).toBe(true);
 
     const spaceScopedEvt = baseEvent({
       type: "entity.changed",
       spaceId: spcHidden,
-      payload: { entity: "briefing_run", action: "succeeded" },
+      payload: createEntityChangedPayload({ entity: "briefing_run", action: "succeeded" }),
     });
     expect(isEventVisibleToScope(spaceScopedEvt, scopedWrite, spaces)).toBe(false);
 
@@ -475,10 +476,15 @@ describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
           bindingId: asThreadBindingId("thr_1"),
           target: { entityType: "document", entityId: asDocumentId("doc_1") },
           targetTitle: "Doc",
+          commentId: null,
+          rootWakeId: null,
           hop: 0,
+          senderPrincipalId: null,
+          targetTrashedAt: null,
           targetAdeKind: null,
           targetExternalThreadId: null,
           targetWorkspacePath: null,
+          targetTokenId: null,
           senderKind: "owner",
           senderName: "Owner",
           reason: "steering",
@@ -490,14 +496,20 @@ describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
             reason: "steering",
             senderKind: "owner",
             senderName: "Owner",
+            senderPrincipalId: null,
             target: { entityType: "document", entityId: asDocumentId("doc_1") },
             targetTitle: "Doc",
+            nodeId: null,
+            commentId: null,
+            bindingId: null,
+            rootWakeId: null,
             hop: 0,
             summary: "Check",
             createdAt: "2026-01-01T00:00:00.000Z",
           },
           deliveryStatus: "pending",
           attemptCount: 0,
+          lastError: null,
           createdAt: "2026-01-01T00:00:00.000Z",
           deliveredAt: null,
           ackedAt: null,

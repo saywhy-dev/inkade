@@ -31,7 +31,7 @@ describe("permanent document deletion", () => {
       expect(first.trashedAt).toBe(second.trashedAt);
       expect(first.trashGeneration).toBeString();
       expect(replay.trashGeneration).toBe(first.trashGeneration);
-      expect(active.trashGeneration).toBeUndefined();
+      expect(active.trashGeneration).toBeNull();
       expect(second.trashGeneration).toBeString();
       expect(second.trashGeneration).not.toBe(first.trashGeneration);
       const stored = await kernel.proseTree.getDocumentById(owner.workspaceId, doc.id);
@@ -93,11 +93,11 @@ describe("permanent document deletion", () => {
       });
       return response.results[0];
     };
-    expect(await push(first.trashGeneration, 1)).toMatchObject({ status: "rejected", errorCode: "CONFLICT" });
+    expect(await push(first.trashGeneration ?? undefined, 1)).toMatchObject({ status: "rejected", errorCode: "CONFLICT" });
     expect(await kernel.proseTree.getDocumentById(owner.workspaceId, doc.id)).toMatchObject({
       trashGeneration: current.trashGeneration, contentMarkdown: doc.contentMarkdown,
     });
-    expect(await push(current.trashGeneration, 2)).toMatchObject({ status: "applied" });
+    expect(await push(current.trashGeneration ?? undefined, 2)).toMatchObject({ status: "applied" });
     expect(await kernel.proseTree.getDocumentById(owner.workspaceId, doc.id)).toBeNull();
   });
 

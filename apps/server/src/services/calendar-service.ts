@@ -2,6 +2,7 @@ import { Temporal } from "temporal-polyfill";
 import {
   asUserId,
   AUDIT_PRINCIPAL_KINDS,
+  createEntityChangedPayload,
   INKADE_ERROR_CODES,
   InkadeError,
   isInkadeError,
@@ -200,12 +201,12 @@ export class CalendarService {
         entityType: "space",
         entityId: subscriptionId,
         actorType: actor.actorType,
-        payload: {
+        payload: createEntityChangedPayload({
           entity: "space",
           action,
           entityId: subscriptionId,
           meta: { calendarSubscriptionId: subscriptionId },
-        },
+        }),
       });
     };
     const postCommit = ctx?.postCommit;

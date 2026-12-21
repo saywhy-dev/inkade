@@ -38,6 +38,12 @@ function makeBindingWithSteering(notes: readonly AgentSteeringNote[]): AdeThread
     lastSyncedAt: "2026-12-01T00:00:00.000Z",
     createdAt: "2026-12-01T00:00:00.000Z",
     steeringQueue: [...notes],
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
   };
 }
 

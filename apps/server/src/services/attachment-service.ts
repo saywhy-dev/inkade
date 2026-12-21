@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import {
   bindEntityAttachmentInputSchema,
   CORE_ENTITY_TYPES,
+  createEntityChangedPayload,
   createId,
   ID_PREFIXES,
   ignoreExpectedError,
@@ -675,12 +676,12 @@ export class AttachmentService {
           entityType: parsed.entityType,
           entityId: parsed.entityId,
           actorType: principal.actorType,
-          payload: {
+          payload: createEntityChangedPayload({
             entity: parsed.entityType,
             action: "updated",
             entityId: parsed.entityId,
             target,
-          },
+          }),
         });
       };
       const postCommit = ctx?.postCommit;

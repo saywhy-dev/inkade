@@ -731,6 +731,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
         archived: false,
         snoozedUntil: tomorrowIso,
         markedUnread: false,
+        noteMarkdown: null,
       },
     };
     const snoozedDigestDoc = {
@@ -744,6 +745,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
         archived: false,
         snoozedUntil: tomorrowIso,
         markedUnread: false,
+        noteMarkdown: null,
       },
     };
     const activeClipDoc = {
@@ -756,6 +758,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
         archived: false,
         snoozedUntil: null,
         markedUnread: false,
+        noteMarkdown: null,
       },
     };
 
@@ -827,7 +830,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
       spaceId: asSpaceId("spc_inbox"),
       title: "Mobile Versioned Clip",
       version: 5,
-      triage: { archived: false, snoozedUntil: null, markedUnread: false },
+      triage: { archived: false, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
     };
     const targetSpace: Space =
       baseSeed.spaces.find((s) => s.id !== versionedClip.spaceId && s.archivedAt === null) ??

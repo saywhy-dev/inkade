@@ -43,6 +43,10 @@ function buildDefaultDailyNode(): OutlineNode {
     createdAt: SEED_FIXED_ISO,
     updatedAt: SEED_FIXED_ISO,
     deletedAt: null,
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
   };
 }
 

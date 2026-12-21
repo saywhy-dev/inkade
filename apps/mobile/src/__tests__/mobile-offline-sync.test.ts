@@ -506,6 +506,11 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
           sha256: "sha_123",
           storageKey: "attachments/att_det_1.bin",
           createdAt: "2026-12-07T00:00:00.000Z",
+          extractedText: null,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         };
         return Promise.resolve(
           new Response(JSON.stringify({ attachment }), {

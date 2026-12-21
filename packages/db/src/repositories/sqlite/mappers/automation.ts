@@ -70,13 +70,13 @@ export function mapThreadBindingRow(
       : null;
   const progressSteps = row.progressStepsJson
     ? parseJsonWithSchema(row.progressStepsJson, agentStepsListSchema, [])
-    : undefined;
+    : [];
   const pendingApproval = row.pendingApprovalJson
     ? parseJsonWithSchema(row.pendingApprovalJson, nullablePendingApprovalSchema, null)
-    : undefined;
+    : null;
   const steeringQueue = row.steeringQueueJson
-    ? parseJsonWithSchema(row.steeringQueueJson, agentSteeringListSchema, undefined)
-    : undefined;
+    ? parseJsonWithSchema(row.steeringQueueJson, agentSteeringListSchema, [])
+    : [];
 
   return {
     id: asThreadBindingId(row.id),
@@ -86,6 +86,7 @@ export function mapThreadBindingRow(
       entityType: row.targetType,
       entityId: row.targetId,
     },
+    targetTitle: null,
     anchor: parseJsonWithSchema(row.anchorJson, jsonRecordSchema.nullable(), null),
     adeKind: row.adeKind,
     externalWorkspaceId: row.externalWorkspaceId,
@@ -101,10 +102,10 @@ export function mapThreadBindingRow(
     tokenScopeSummary,
     runningSince: row.runningSince,
     parentBindingId: row.parentBindingId ? asThreadBindingId(row.parentBindingId) : null,
-    ...(progressSteps !== undefined ? { progressSteps } : {}),
+    progressSteps,
     activities: parseActivitiesArray(row.activitiesJson),
-    ...(pendingApproval !== undefined ? { pendingApproval } : {}),
-    ...(steeringQueue !== undefined ? { steeringQueue } : {}),
+    pendingApproval,
+    steeringQueue,
     lastAckAt: row.lastAckAt,
     cancelRequestedAt: row.cancelRequestedAt,
     leaseExpiresAt: row.leaseExpiresAt,

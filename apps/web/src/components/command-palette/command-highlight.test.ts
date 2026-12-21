@@ -39,6 +39,10 @@ describe("buildSpaceSelectionTree", () => {
       archivedAt: null,
       createdAt: "2026-11-24T00:00:00.000Z",
       updatedAt: "2026-11-24T00:00:00.000Z",
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
     },
     {
       id: asSpaceId("sp_child"),
@@ -50,6 +54,10 @@ describe("buildSpaceSelectionTree", () => {
       archivedAt: null,
       createdAt: "2026-11-24T00:00:00.000Z",
       updatedAt: "2026-11-24T00:00:00.000Z",
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
     },
   ];
 

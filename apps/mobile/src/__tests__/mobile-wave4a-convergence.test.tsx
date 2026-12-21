@@ -52,6 +52,9 @@ function makeSpace(): Space {
     archivedAt: null,
     createdAt: NOW,
     updatedAt: NOW,
+    icon: null,
+    defaultKind: null,
+    guidanceDocId: null,
   };
 }
 
@@ -74,6 +77,17 @@ function makeDocSummary(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     trashedAt: null,
     createdAt: NOW,
     updatedAt: NOW,
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
     ...overrides,
   };
 }
@@ -276,6 +290,14 @@ describe("Wave 4A mobile UI & bridge alignment", () => {
       leaseExpiresAt: null,
       releasedAt: null,
       activities: [],
+      anchor: null,
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      runningSince: null,
+      parentBindingId: null,
+      progressSteps: [],
+      pendingApproval: null,
+      steeringQueue: [],
     };
     const task: TaskRecord = {
       id: asTaskId("tsk_prov"),
@@ -371,6 +393,17 @@ describe("Wave 4A mobile UI & bridge alignment", () => {
       updatedAt: NOW,
       contentMarkdown: "Sample prose",
       contentText: "Sample prose",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
     const comments: readonly EntityCommentRecord[] = [
       {

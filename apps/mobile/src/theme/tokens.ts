@@ -72,7 +72,7 @@ export {
   type TypesetSpec,
 };
 
-export function resolveSpaceColor(color?: string): string {
+export function resolveSpaceColor(color?: string | null): string {
   if (!color) return SPACE_COLOR_HEX["indigo"]!;
   const mapped = SPACE_COLOR_HEX[color.toLowerCase()];
   if (mapped) return mapped;

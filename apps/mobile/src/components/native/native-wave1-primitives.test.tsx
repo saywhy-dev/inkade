@@ -45,6 +45,9 @@ const SPACES: readonly Space[] = [
     archivedAt: null,
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
+    icon: null,
+    defaultKind: null,
+    guidanceDocId: null,
   },
   {
     id: asSpaceId("spc_life"),
@@ -57,6 +60,9 @@ const SPACES: readonly Space[] = [
     archivedAt: null,
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
+    icon: null,
+    defaultKind: null,
+    guidanceDocId: null,
   },
 ];
 

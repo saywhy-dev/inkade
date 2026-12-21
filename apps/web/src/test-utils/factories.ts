@@ -41,6 +41,18 @@ export function makeTestDoc(overrides: Partial<DocumentRecord> = {}): DocumentRe
     trashedAt: null,
     createdAt: WEB_TEST_ISO,
     updatedAt: WEB_TEST_ISO,
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
     ...overrides,
   };
 }
@@ -63,6 +75,10 @@ export function makeTestNode(overrides: Partial<OutlineNode> = {}): OutlineNode 
     deletedAt: null,
     createdAt: WEB_TEST_ISO,
     updatedAt: WEB_TEST_ISO,
+    noteMarkdown: "",
+    noteText: "",
+    mirrorCount: null,
+    embeddedEntity: null,
     ...overrides,
   };
 }
@@ -79,6 +95,9 @@ export function makeTestSpace(overrides: Partial<Space> = {}): Space {
     archivedAt: null,
     createdAt: WEB_TEST_ISO,
     updatedAt: WEB_TEST_ISO,
+    color: null,
+    defaultKind: null,
+    guidanceDocId: null,
     ...overrides,
   };
 }
@@ -108,6 +127,13 @@ export function makeTestBinding(
     releasedAt: null,
     lastSyncedAt: WEB_TEST_ISO,
     createdAt: WEB_TEST_ISO,
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
     ...overrides,
   };
 }

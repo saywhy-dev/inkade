@@ -81,7 +81,7 @@ describe("Wave 0 -> Enterprise Kernel V2 SQLite repositories", () => {
         icon: null,
       });
       expect(updated.docStatus).toBe("evergreen");
-      expect(updated.icon).toBeUndefined();
+      expect(updated.icon).toBeNull();
 
       const hiddenDoc = await env.docRepo.createDocument(wsId, {
         spaceId: spaceB.id,

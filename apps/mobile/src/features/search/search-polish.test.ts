@@ -63,6 +63,17 @@ describe("Search deep-link query param & duplicate-title snippet stripping", () 
         trashedAt: null,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-07T11:00:00.000Z",
+        trustTier: "owner_authored",
+        ownerAttestedAt: null,
+        ownerAttestedBy: null,
+        ownerAttestedHash: null,
+        triage: null,
+        icon: null,
+        docStatus: null,
+        sourceUrl: null,
+        sourceMeta: null,
+        properties: null,
+        trashGeneration: null,
       },
     ];
 

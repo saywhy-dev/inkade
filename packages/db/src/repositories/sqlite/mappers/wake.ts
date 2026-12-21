@@ -29,6 +29,7 @@ function buildFallbackSourcePayload(row: typeof threadWakeEvents.$inferSelect): 
       entityId: row.targetId,
     },
     targetTitle: row.targetTitle || row.targetId,
+    nodeId: null,
     commentId: row.commentId ? asEntityCommentId(row.commentId) : null,
     bindingId: row.bindingId ? asThreadBindingId(row.bindingId) : null,
     rootWakeId: row.rootWakeId ? asWakeEventId(row.rootWakeId) : null,

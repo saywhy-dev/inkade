@@ -78,6 +78,18 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
     updatedAt: "2026-12-08T09:00:00.000Z",
     contentMarkdown: "# Crash Recovery Spec\n\nOriginal server body.",
     contentText: "Crash Recovery Spec Original server body.",
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
     ...overrides,
   };
 }

@@ -93,6 +93,14 @@ function readActiveBearerTokenForBinding(): string | null {
   return storedToken ?? null;
 }
 
+function isNullableOptionalString(value: unknown): value is string | null | undefined {
+  return value === undefined || value === null || typeof value === "string";
+}
+
+function parseOptionalString(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
 function parseCachedSpace(raw: unknown): Space | null {
   if (!isPlainRecord(raw)) return null;
   if (
@@ -107,19 +115,19 @@ function parseCachedSpace(raw: unknown): Space | null {
   ) {
     return null;
   }
-  if (raw.parentId !== undefined && raw.parentId !== null && typeof raw.parentId !== "string") {
+  if (
+    !isNullableOptionalString(raw.parentId) ||
+    !isNullableOptionalString(raw.archivedAt) ||
+    !isNullableOptionalString(raw.icon) ||
+    !isNullableOptionalString(raw.color) ||
+    (raw.createdAt !== undefined && typeof raw.createdAt !== "string") ||
+    (raw.updatedAt !== undefined && typeof raw.updatedAt !== "string")
+  ) {
     return null;
   }
-  if (raw.archivedAt !== undefined && raw.archivedAt !== null && typeof raw.archivedAt !== "string") {
-    return null;
-  }
-  if (raw.createdAt !== undefined && typeof raw.createdAt !== "string") return null;
-  if (raw.updatedAt !== undefined && typeof raw.updatedAt !== "string") return null;
-  if (raw.icon !== undefined && typeof raw.icon !== "string") return null;
-  if (raw.color !== undefined && typeof raw.color !== "string") return null;
 
-  let defaultKind: DocumentKind | undefined;
-  if (raw.defaultKind !== undefined) {
+  let defaultKind: DocumentKind | null = null;
+  if (raw.defaultKind !== undefined && raw.defaultKind !== null) {
     const parsedKind = documentKindSchema.safeParse(raw.defaultKind);
     if (!parsedKind.success) return null;
     defaultKind = parsedKind.data;
@@ -131,11 +139,12 @@ function parseCachedSpace(raw: unknown): Space | null {
     parentId: typeof raw.parentId === "string" && raw.parentId ? asSpaceId(raw.parentId) : null,
     slug: raw.slug,
     name: raw.name,
-    ...(raw.icon !== undefined ? { icon: raw.icon } : {}),
-    ...(raw.color !== undefined ? { color: raw.color } : {}),
-    ...(defaultKind !== undefined ? { defaultKind } : {}),
+    icon: parseOptionalString(raw.icon),
+    color: parseOptionalString(raw.color),
+    defaultKind,
+    guidanceDocId: null,
     sortOrder: raw.sortOrder,
-    archivedAt: typeof raw.archivedAt === "string" ? raw.archivedAt : null,
+    archivedAt: parseOptionalString(raw.archivedAt),
     createdAt: typeof raw.createdAt === "string" ? raw.createdAt : "",
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
   };

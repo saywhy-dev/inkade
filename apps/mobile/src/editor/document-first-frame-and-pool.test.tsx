@@ -75,6 +75,17 @@ function makeDoc(overrides: Partial<DocumentRecord> & Pick<DocumentRecord, "id" 
     trashedAt: null,
     createdAt: "2026-12-08T09:00:00.000Z",
     updatedAt: "2026-12-08T09:00:00.000Z",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
+    trashGeneration: null,
     ...rest,
   };
 }
@@ -180,6 +191,10 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
         createdAt: "2026-12-08T09:00:00.000Z",
         updatedAt: "2026-12-08T09:00:00.000Z",
         deletedAt: null,
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
       {
         id: asOutlineNodeId("nod_child_1"),
@@ -198,6 +213,10 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
         createdAt: "2026-12-08T09:00:00.000Z",
         updatedAt: "2026-12-08T09:00:00.000Z",
         deletedAt: null,
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
       {
         id: asOutlineNodeId("nod_hidden_grandchild"),
@@ -216,6 +235,10 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
         createdAt: "2026-12-08T09:00:00.000Z",
         updatedAt: "2026-12-08T09:00:00.000Z",
         deletedAt: null,
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
       },
     ];
 

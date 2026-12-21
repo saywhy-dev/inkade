@@ -4,7 +4,7 @@ import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { resolvePrincipalActorKey } from "./scope-guard.ts";
-import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, createEntityChangedPayload } from "@inkade/core";
 
 export class PreferencesService {
   constructor(
@@ -35,13 +35,13 @@ export class PreferencesService {
         workspaceId: principal.workspaceId,
         spaceId: null,
         actorType: principal.actorType,
-        payload: {
+        payload: createEntityChangedPayload({
           entity: "preferences",
           action: "updated",
           targetTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null,
           targetUserId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : null,
           meta: { updatedAt: updated.updatedAt },
-        },
+        }),
       });
     };
     const postCommit = ctx?.postCommit;

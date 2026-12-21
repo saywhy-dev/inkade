@@ -301,6 +301,7 @@ describe("Unified Inbox clips and snoozed triage", () => {
         archived: false,
         snoozedUntil: computeTomorrowMorningIso(),
         markedUnread: false,
+        noteMarkdown: null,
       },
     };
     const showToastOrig = useAppStore.getState().showToast;

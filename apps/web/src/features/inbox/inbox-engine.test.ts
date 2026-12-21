@@ -38,7 +38,7 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
     contentText: "Body",
     excerpt: "Body",
     tags: [],
-    sourceUrl: undefined,
+    sourceUrl: null,
     sourceMeta: null,
     properties: null,
     version: 1,
@@ -48,6 +48,15 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
     trashedAt: null,
     createdAt: "2026-11-24T08:00:00.000Z",
     updatedAt: "2026-11-24T09:00:00.000Z",
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    trashGeneration: null,
     ...overrides,
   };
 }
@@ -75,6 +84,13 @@ function makeBinding(overrides: Partial<AdeThreadBinding> = {}): AdeThreadBindin
     cancelRequestedAt: null,
     leaseExpiresAt: null,
     releasedAt: null,
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
     ...overrides,
   };
 }
@@ -96,21 +112,21 @@ describe("inbox core unification", () => {
       makeDoc({
         id: asDocumentId("doc_clip_archived"),
         kind: "clip",
-        triage: { archived: true, snoozedUntil: null, markedUnread: false },
+        triage: { archived: true, snoozedUntil: null, markedUnread: false , noteMarkdown: null },
         title: "Clip Archived",
-      }),
+}),
       makeDoc({
         id: asDocumentId("doc_clip_snoozed"),
         kind: "clip",
-        triage: { archived: false, snoozedUntil: "2026-11-24T18:00:00.000Z", markedUnread: false },
+        triage: { archived: false, snoozedUntil: "2026-11-24T18:00:00.000Z", markedUnread: false , noteMarkdown: null },
         title: "Clip Snoozed",
-      }),
+}),
       makeDoc({
         id: asDocumentId("doc_clip_expired_snooze"),
         kind: "clip",
-        triage: { archived: false, snoozedUntil: "2026-11-24T10:00:00.000Z", markedUnread: true },
+        triage: { archived: false, snoozedUntil: "2026-11-24T10:00:00.000Z", markedUnread: true , noteMarkdown: null },
         title: "Clip Expired Snooze",
-      }),
+}),
       makeDoc({
         id: asDocumentId("doc_review"),
         spaceId: asSpaceId("spc_research"),
@@ -194,8 +210,9 @@ describe("inbox core unification", () => {
         archived: true,
         snoozedUntil: "2026-11-25T09:00:00.000Z",
         markedUnread: false,
+        noteMarkdown: null,
       },
-    });
+});
     expect(isInboxArchivedDoc(doc)).toBe(true);
     expect(isDocInboxUnread(doc)).toBe(false);
     expect(getDocInboxSnoozedUntil(doc)).toBe("2026-11-25T09:00:00.000Z");

@@ -23,7 +23,7 @@ const sampleEvent: InkadeEvent<"entity.changed"> = {
     actorType: "human",
   }),
   type: "entity.changed",
-  payload: { entity: "space", action: "created", entityId: "spc_new" },
+  payload: { entity: "space", action: "created", entityId: "spc_new", entitySubtype: null, target: null, relatedDocumentId: null, commentId: null, taskId: null, projectId: null, targetTokenId: null, targetUserId: null, meta: null },
 };
 
 function apiErrorWithHeaders(
@@ -299,6 +299,15 @@ describe("packages/sdk SSE auth fatal vs retryable handling", () => {
         entity: "space",
         action: "created",
         entityId: "spc_new",
+        entitySubtype: null,
+        target: null,
+        relatedDocumentId: null,
+        commentId: null,
+        taskId: null,
+        projectId: null,
+        targetTokenId: null,
+        targetUserId: null,
+        meta: null,
       },
     };
     const rawSse = `id: 7\r\nretry: 5\r\ndata: ${JSON.stringify(evt7)}\r\n\r\n`;
@@ -491,7 +500,7 @@ describe("packages/sdk SSE connectTimeoutMs, idleTimeoutMs, and abort semantics"
         actorType: "human",
       }),
       type: "entity.changed",
-      payload: { entity: "space", action: "updated", entityId: "spc_inbox" },
+      payload: { entity: "space", action: "updated", entityId: "spc_inbox", entitySubtype: null, target: null, relatedDocumentId: null, commentId: null, taskId: null, projectId: null, targetTokenId: null, targetUserId: null, meta: null },
     };
 
     const fetchFn: FetchLike = (_input, init) => {

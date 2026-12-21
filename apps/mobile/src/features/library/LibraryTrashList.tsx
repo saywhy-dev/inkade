@@ -299,10 +299,9 @@ function useTrashRestoreUndo(options: {
             tone: "success",
             haptic: "none",
             onUndo: () => {
-              const { trashGeneration: _discarded, ...rest } = doc;
-              void _discarded;
               const trashedDoc: DocumentSummary = {
-                ...rest,
+                ...doc,
+                trashGeneration: null,
                 trashedAt: doc.trashedAt ?? new Date().toISOString(),
               };
               updateInfiniteTrashedDocumentsCache(queryClient, trashedDoc, "prepend");

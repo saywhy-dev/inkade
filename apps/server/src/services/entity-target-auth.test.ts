@@ -56,6 +56,10 @@ const ALL_SPACES: readonly Space[] = [
     archivedAt: null,
     createdAt: NOW,
     updatedAt: NOW,
+    icon: null,
+    color: null,
+    defaultKind: null,
+    guidanceDocId: null,
   },
 ];
 
@@ -124,6 +128,12 @@ function makeOutlineNode(overrides: Partial<OutlineNode> = {}): OutlineNode {
     createdAt: NOW,
     updatedAt: NOW,
     deletedAt: null,
+    noteMarkdown: "",
+    noteText: "",
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
     ...overrides,
   };
 }

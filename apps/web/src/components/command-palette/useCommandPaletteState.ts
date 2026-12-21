@@ -122,7 +122,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     [parsedLive, quickTagFilter, resolvedSpace, t],
   );
   const scopeLockChip = useMemo<CommandPaletteScopeLockChip | null>(
-    () => (lockedSpace ? { label: t("command.scopeLockChip", { name: lockedSpace.name }), color: lockedSpace.color, icon: lockedSpace.icon, onClear: () => setLockedSpaceId(null) } : null),
+    () => (lockedSpace ? { label: t("command.scopeLockChip", { name: lockedSpace.name }), color: lockedSpace.color ?? undefined, icon: lockedSpace.icon ?? undefined, onClear: () => setLockedSpaceId(null) } : null),
     [lockedSpace, t],
   );
   const bumpRecentVisits = useCallback(() => setRecentVisitsVersion((v) => v + 1), []);

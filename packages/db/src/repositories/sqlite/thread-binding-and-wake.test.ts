@@ -70,6 +70,10 @@ function makeWakeSourcePayload(
     hop: 0,
     summary: "Please review",
     createdAt: "2026-12-06T08:00:00.000Z",
+    senderPrincipalId: null,
+    nodeId: null,
+    commentId: null,
+    rootWakeId: null,
     ...overrides,
   };
 }

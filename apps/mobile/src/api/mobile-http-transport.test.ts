@@ -94,6 +94,11 @@ describe("@inkade/mobile unified mobile-http-transport", () => {
           sha256: "sha_photo_1",
           storageKey: "attachments/att_sync_1.png",
           createdAt: "2026-12-08T00:00:00.000Z",
+          extractedText: null,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         };
         return Promise.resolve(
           new Response(JSON.stringify({ attachment, downloadUrl: "/api/v1/attachments/att_sync_1/download" }), {

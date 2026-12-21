@@ -53,8 +53,8 @@ function parseCachedSpace(raw: unknown): Space | null {
   }
   if (raw.parentId !== null && typeof raw.parentId !== "string") return null;
   if (raw.archivedAt !== null && typeof raw.archivedAt !== "string") return null;
-  if (raw.icon !== undefined && typeof raw.icon !== "string") return null;
-  if (raw.color !== undefined && typeof raw.color !== "string") return null;
+  if (raw.icon !== undefined && raw.icon !== null && typeof raw.icon !== "string") return null;
+  if (raw.color !== undefined && raw.color !== null && typeof raw.color !== "string") return null;
 
   return {
     id: asSpaceId(raw.id),
@@ -62,8 +62,10 @@ function parseCachedSpace(raw: unknown): Space | null {
     parentId: raw.parentId ? asSpaceId(raw.parentId) : null,
     slug: raw.slug,
     name: raw.name,
-    ...(raw.icon !== undefined ? { icon: raw.icon } : {}),
-    ...(raw.color !== undefined ? { color: raw.color } : {}),
+    icon: raw.icon ?? null,
+    color: raw.color ?? null,
+    defaultKind: null,
+    guidanceDocId: null,
     sortOrder: raw.sortOrder,
     archivedAt: raw.archivedAt,
     createdAt: raw.createdAt,

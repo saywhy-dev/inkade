@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   ADMIN_USER_SCOPE,
+  createEntityChangedPayload,
   InkadeError,
   type AuditLogRecord,
   type DocumentId,
@@ -480,7 +481,7 @@ describe("CommandPipeline (d) reason-preserving post-commit dispatch", () => {
       workspaceId: f.workspaceId,
       spaceId: DEFAULT_SPACE_IDS.research,
       actorType: "human",
-      payload: { entity: "document", action: "created", entityId: "doc_queued" },
+      payload: createEntityChangedPayload({ entity: "document", action: "created", entityId: "doc_queued" }),
     });
     queue.enqueueDocumentIndex(f.workspaceId, "doc_queued" as DocumentId);
     queue.enqueueDocumentIndex(f.workspaceId, "doc_queued" as DocumentId);

@@ -41,6 +41,7 @@ const SAMPLE_SPACE: Space = {
   archivedAt: null,
   createdAt: "2026-11-01T00:00:00Z",
   updatedAt: "2026-11-01T00:00:00Z",
+  guidanceDocId: null,
 };
 
 const INBOX_SPACE: Space = {
@@ -56,6 +57,7 @@ const INBOX_SPACE: Space = {
   archivedAt: null,
   createdAt: "2026-11-01T00:00:00Z",
   updatedAt: "2026-11-01T00:00:00Z",
+  guidanceDocId: null,
 };
 
 function renderWithSeededQueryClient(
@@ -174,6 +176,16 @@ function make150Documents(kind: "article" | "clip", prefix: string): readonly Do
       createdAt: iso,
       updatedAt: iso,
       trashedAt: null,
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      trashGeneration: null,
     };
   });
 }

@@ -265,9 +265,11 @@ describe("B9d shared zero-Zod StorageMigrationRecord contract", () => {
     const coreSrc = import.meta.dirname;
     const forbiddenMarkers = ["_zod", "$Zod", "zod/v4", "ZodError", "toJSONSchema"] as const;
     for (const entry of ["worker-safe.ts", "protocol-lite.ts"] as const) {
+      // Keep zero-dep nanoid external to avoid Bun 1.3.14 concurrent shard EISDIR on nanoid/index.js.
       const built = await Bun.build({
         entrypoints: [join(coreSrc, entry)],
         target: "bun",
+        external: ["nanoid"],
       });
       expect(built.success).toBe(true);
       const output = await built.outputs[0]?.text();
@@ -275,6 +277,7 @@ describe("B9d shared zero-Zod StorageMigrationRecord contract", () => {
       for (const marker of forbiddenMarkers) {
         expect(output).not.toContain(marker);
       }
+      expect(output).not.toMatch(/["']zod(?:\/[^"']*)?["']/);
     }
   });
 

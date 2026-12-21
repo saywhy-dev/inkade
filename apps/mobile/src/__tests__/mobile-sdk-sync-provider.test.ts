@@ -430,6 +430,10 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       archivedAt: null,
       createdAt: nowIso,
       updatedAt: nowIso,
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
     };
 
     const article: DocumentRecord = {
@@ -452,6 +456,17 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       trashedAt: null,
       createdAt: nowIso,
       updatedAt: nowIso,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
 
     const dailyDoc: DocumentRecord = {
@@ -474,6 +489,17 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       trashedAt: null,
       createdAt: nowIso,
       updatedAt: nowIso,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     };
 
     const dailyNode: OutlineNode = {
@@ -493,6 +519,10 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       createdAt: nowIso,
       updatedAt: nowIso,
       deletedAt: null,
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
     };
 
     await stores.replicaStore.applyEntriesMonotonic([
@@ -1049,6 +1079,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
             icon: "book",
             color: "sky",
             defaultKind: "article",
+            guidanceDocId: null,
             sortOrder: 0,
             archivedAt: null,
             createdAt: "2026-12-08T10:00:00.000Z",
@@ -1318,6 +1349,17 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       trashedAt: null,
       createdAt: "2026-12-08T10:00:00.000Z",
       updatedAt: `2026-12-08T10:0${version}:00.000Z`,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     });
 
     await stores.replicaStore.applyEntriesMonotonic(

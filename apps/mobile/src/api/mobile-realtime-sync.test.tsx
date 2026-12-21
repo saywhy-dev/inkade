@@ -52,6 +52,15 @@ function makeEntityChangedEvent(seq: number, entityId = "doc_remote_1"): InkadeE
       entity: "document",
       action: "updated",
       entityId,
+      entitySubtype: null,
+      target: null,
+      relatedDocumentId: null,
+      commentId: null,
+      taskId: null,
+      projectId: null,
+      targetTokenId: null,
+      targetUserId: null,
+      meta: null,
     },
   };
 }

@@ -76,6 +76,12 @@ function makeOutlineConflict(): OutboxMutationRecord {
     createdAt: CREATED_AT,
     updatedAt: CREATED_AT,
     deletedAt: null,
+    noteMarkdown: "",
+    noteText: "",
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
   };
   return {
     mutationId: CONFLICT_MUT,

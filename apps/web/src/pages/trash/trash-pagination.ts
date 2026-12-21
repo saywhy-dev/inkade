@@ -20,7 +20,7 @@ export interface TrashDeleteTarget {
 
 export function toTrashDeleteTargetKey(
   id: DocumentId,
-  trashGeneration: string | undefined,
+  trashGeneration: string | null | undefined,
 ): string {
   return `${id}\u0000${trashGeneration ?? ""}`;
 }

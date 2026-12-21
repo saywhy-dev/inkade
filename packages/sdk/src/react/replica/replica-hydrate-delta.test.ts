@@ -64,6 +64,7 @@ function makeSpace(id: string, name: string): Space {
     archivedAt: null,
     createdAt: FIXED_TEST_ISO,
     updatedAt: FIXED_TEST_ISO,
+    guidanceDocId: null,
   };
 }
 
@@ -83,6 +84,12 @@ function makeOutlineNode(id: string, documentId: DocumentId, text: string): Outl
     createdAt: FIXED_TEST_ISO,
     updatedAt: FIXED_TEST_ISO,
     deletedAt: null,
+    noteMarkdown: "",
+    noteText: "",
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
   };
 }
 

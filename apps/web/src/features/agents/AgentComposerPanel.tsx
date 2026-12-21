@@ -29,7 +29,7 @@ export interface AgentComposerPanelProps {
   readonly availableHosts?: readonly AdeKind[] | undefined;
   readonly hideHostPicker?: boolean | undefined;
   readonly scopeSummary?: ScopeEffectiveSummary | null | undefined;
-  readonly spaces?: readonly Pick<Space, "id" | "name">[] | undefined;
+  readonly spaces?: readonly (Pick<Space, "id" | "name"> & Partial<Pick<Space, "icon" | "color">>)[] | undefined;
   readonly initialMentionedDocs?: readonly ComposerDocumentOption[] | undefined;
   readonly initialPrompt?: string | undefined;
   readonly templates?: readonly ComposerTemplateOption[] | undefined;
@@ -132,7 +132,7 @@ export function AgentComposerPanel({
           prompts={state.composerPrompts}
           ref={state.composerRef}
           showFooterHint={false}
-          spaces={spaces}
+          spaces={spaces?.map((s) => ({ id: s.id, name: s.name, icon: s.icon ?? null, color: s.color ?? null }))}
           testId="agent-composer-rich-input"
           value={state.prompt}
           variant="borderless"

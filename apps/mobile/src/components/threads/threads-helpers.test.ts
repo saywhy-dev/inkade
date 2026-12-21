@@ -59,6 +59,13 @@ function makeBinding(
     leaseExpiresAt: null,
     releasedAt: null,
     activities: overrides.activities ?? [],
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    pendingApproval: null,
+    steeringQueue: [],
     ...overrides,
   };
 }
@@ -230,6 +237,8 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       archivedAt,
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-01T00:00:00.000Z",
+      defaultKind: null,
+      guidanceDocId: null,
     });
 
     const writableAllSpaces: ThreadTokenScopeSummary = {

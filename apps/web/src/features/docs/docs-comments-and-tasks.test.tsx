@@ -922,6 +922,7 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
     client.comments.dispatch = (commentId, input) => {
       dispatchCalls.push({ commentId, input });
       return Promise.resolve({
+        dispatched: false,
         comment: makeTestComment({ id: commentId, targetId: doc.id }),
         wakeEvent: null,
         binding: null,
@@ -981,6 +982,7 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
     client.comments.list = () => Promise.resolve([comment]);
     client.comments.dispatch = (commentId) =>
       Promise.resolve({
+        dispatched: false,
         comment: makeTestComment({ id: commentId, targetId: doc.id }),
         wakeEvent: null,
         binding: null,

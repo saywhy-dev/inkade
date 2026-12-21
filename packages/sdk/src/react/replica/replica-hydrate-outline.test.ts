@@ -36,6 +36,17 @@ function makeDoc(title: string, version: number): DocumentRecord {
     lastEditedByType: "human",
     updatedAt: "2026-12-09T10:00:00.000Z",
     createdAt: "2026-12-09T09:00:00.000Z",
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    sourceMeta: null,
+    trashGeneration: null,
   };
 }
 
@@ -69,6 +80,12 @@ function makeNode(id: string, text: string, orderKey: string): OutlineNode {
     createdAt: "2026-12-09T09:00:00.000Z",
     updatedAt: "2026-12-09T10:00:00.000Z",
     deletedAt: null,
+    noteMarkdown: "",
+    noteText: "",
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: null,
   };
 }
 

@@ -225,6 +225,9 @@ function applyUpsert(store: V3Store, op: ObjectUpsertOp, mutationId: string): Sy
       archivedAt: prev?.archivedAt ?? null,
       createdAt: prev?.createdAt ?? NOW,
       updatedAt: NOW,
+      icon: null,
+      color: null,
+      defaultKind: null,
     };
     if (idx >= 0) store.spaces[idx] = next;
     else store.spaces.push(next);
@@ -304,6 +307,17 @@ function applyUpsert(store: V3Store, op: ObjectUpsertOp, mutationId: string): Sy
       trashedAt: null,
       createdAt: NOW,
       updatedAt: NOW,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
     });
   } else if (op.entityType === "task") {
     store.tasks.push({
@@ -559,6 +573,10 @@ function applyEnv(store: V3Store, env: SyncMutationEnvelope): SyncPushMutationRe
           createdAt: NOW,
           updatedAt: NOW,
           deletedAt: null,
+          noteMarkdown: "",
+          noteText: "",
+          mirrorCount: null,
+          rolledOverToDocId: null,
         });
       }
     }
@@ -717,6 +735,10 @@ function createV3Client(store: V3Store): MigrationClientLike {
           storageKey: `blobs/${id}`,
           extractedText: input.extractedText ?? null,
           createdAt: NOW,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         };
         store.attachments.push({ meta, bytes: input.data });
         return Promise.resolve({ attachment: meta, downloadUrl: `/api/v1/attachments/${id}/download` });
@@ -766,6 +788,10 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
         archivedAt: null,
         createdAt: NOW,
         updatedAt: NOW,
+        icon: null,
+        color: null,
+        defaultKind: null,
+        guidanceDocId: null,
       },
     ];
     local.entityPropertySchemas = [
@@ -803,6 +829,10 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
           storageKey: "local/cover.png",
           extractedText: null,
           createdAt: NOW,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         },
         bytes: coverBytes,
       },
@@ -963,6 +993,10 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
         archivedAt: null,
         createdAt: NOW,
         updatedAt: NOW,
+        icon: null,
+        color: null,
+        defaultKind: null,
+        guidanceDocId: null,
       },
     ];
     local.attachments = [
@@ -977,6 +1011,10 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
           storageKey: "k1",
           extractedText: null,
           createdAt: NOW,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         },
         bytes: bytes1,
       },
@@ -991,6 +1029,10 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
           storageKey: "k2",
           extractedText: null,
           createdAt: NOW,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         },
         bytes: bytes2,
       },
@@ -1300,6 +1342,10 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
         archivedAt: NOW,
         createdAt: NOW,
         updatedAt: NOW,
+        icon: null,
+        color: null,
+        defaultKind: null,
+        guidanceDocId: null,
       },
     ];
     local.workflowStates = [
@@ -1376,9 +1422,19 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
         unreadAgentUpdate: false,
         lastEditedByType: "human",
         trashedAt: null,
-        triage: { archived: true, markedUnread: false, snoozedUntil: null },
+        triage: { archived: true, markedUnread: false, snoozedUntil: null , noteMarkdown: null },
         createdAt: NOW,
         updatedAt: NOW,
+        trustTier: "owner_authored",
+        ownerAttestedAt: null,
+        ownerAttestedBy: null,
+        ownerAttestedHash: null,
+        icon: null,
+        docStatus: null,
+        sourceUrl: null,
+        sourceMeta: null,
+        properties: null,
+        trashGeneration: null,
       },
       {
         id: bigDocId,
@@ -1400,6 +1456,17 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
         trashedAt: null,
         createdAt: NOW,
         updatedAt: NOW,
+        trustTier: "owner_authored",
+        ownerAttestedAt: null,
+        ownerAttestedBy: null,
+        ownerAttestedHash: null,
+        triage: null,
+        icon: null,
+        docStatus: null,
+        sourceUrl: null,
+        sourceMeta: null,
+        properties: null,
+        trashGeneration: null,
       },
     ];
     local.customObjects = [
@@ -1512,6 +1579,10 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
         createdAt: NOW,
         updatedAt: NOW,
         deletedAt: null,
+        noteMarkdown: "",
+        noteText: "",
+        mirrorCount: null,
+        rolledOverToDocId: null,
       },
     ];
     local.templates = [
@@ -1627,6 +1698,10 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
           storageKey: "local/spec.bin",
           extractedText: null,
           createdAt: NOW,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
         },
         bytes,
       },

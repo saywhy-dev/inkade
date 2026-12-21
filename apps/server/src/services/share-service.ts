@@ -246,10 +246,7 @@ export class ShareService {
             orderKey: n.orderKey,
             contentMarkdown: rewritePublicAttachmentUrls(n.contentMarkdown, buildPublicAttachmentUrl),
             contentText: n.contentText,
-            noteMarkdown:
-              n.noteMarkdown !== undefined
-                ? rewritePublicAttachmentUrls(n.noteMarkdown, buildPublicAttachmentUrl)
-                : undefined,
+            noteMarkdown: rewritePublicAttachmentUrls(n.noteMarkdown, buildPublicAttachmentUrl),
             noteText: n.noteText,
             checked: n.checked,
             collapsed: n.collapsed,
@@ -282,7 +279,7 @@ export class ShareService {
         contentMarkdown: safeContentMarkdown,
         excerpt: doc.excerpt,
         tags: doc.tags,
-        sourceUrl: doc.sourceUrl,
+        sourceUrl: doc.sourceUrl ?? undefined,
         createdAt: doc.createdAt,
         updatedAt: doc.updatedAt,
       },
@@ -338,9 +335,9 @@ export class ShareService {
             continue;
           }
           matchedDocIds.add(candidate.id);
-          const { triage: _omitTriage, ...candidateWithoutTriage } = candidate;
           publicDocs.push({
-            ...candidateWithoutTriage,
+            ...candidate,
+            triage: null,
             title: resolveDocumentDisplayTitle(candidate),
             properties: sanitizePublicDocumentProperties(candidate.properties),
           });
