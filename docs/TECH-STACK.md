@@ -16,10 +16,10 @@
 | Web 前端 | **React 19 + Vite + TanStack Router + TanStack Query + Zustand + React Hook Form + Tailwind v4** | MIT | 路由按需懒加载与查询缓存能力成熟，`zustand` 统一收敛客户端偏好存储，`react-hook-form` + `zod` 统一表单校验 |
 | UI 组件体系 | **`cosscom/ui`（`@base-ui/react` + Tailwind v4 + CVA + Solar Icons / Kubai Icons / Lobe Icons）** | MIT / Apache-2.0 / ISC / CC BY 4.0（署名见 `THIRD-PARTY-NOTICES.md`） | 源码级归属纯粹 `packages/ui`（零 `@inkade/core` / `@inkade/sdk` 耦合，仅依赖 `@inkade/i18n`）；基于 Base UI（MUI 团队无障碍底层），提供 `PreviewCard`、`Command`、`Toolbar`、`Drawer`、`Sidebar`、`Composer` 等原语，搭配 Solar Icons（480 Design，`@solar-icons/react`）、Kubai Icons（Space 局部彩色动效）与 `@lobehub/icons-static-svg` 宿主品牌 Logo |
 | 富文本与大纲编辑器 | **Tiptap（MIT 核心）+ 自定义 `AdeThreadChip` 扩展 + 键盘原生大纲引擎（`@inkade/editor`）** | MIT | 从 `packages/ui` 解耦为独立 `@inkade/editor` 包（`.`, `./core`, `./article`, `./outline`, `./reader`, `./katex.css`），ProseMirror 中文 IME 与自定义 NodeView 最稳，100% MIT 可控 |
-| 实时与离线协同 | **Scope 过滤 SSE（11 变体 `InkadeEvent`）+ Yjs WebSocket & IndexedDB + 队列式移动离线同步** | MIT | `entity.changed` 泛型事件 + 10 个专项实时事件支撑多端低噪声缓存失效；`packages/sdk/sync` 接入 `y-protocols` 与 `idb`；`apps/mobile` 使用仅保留 `offline_mutations` 的 SQLite 离线变更队列 |
+| 实时与离线协同 | **Scope 过滤 SSE（12 变体 `InkadeEvent`）+ Sync V4 + `@inkade/sync-engine` 统一 SQLite 双区（`wa-sqlite` OPFS/IDB VFS & `expo-sqlite`）** | MIT | `entity.changed` 泛型事件 + 11 个专项实时事件（含 `sync.poke`）支撑多端低噪声缓存失效；Web 与 Mobile 共用 `@inkade/sync-engine/sqlite-adapter` 双区 Schema（Outbox Zone 含 `local_rpc_dedup` + Replica Zone 含 `local_replica_fts` / `local_replica_property_index` / `local_replica_tags`），彻底退役 Dexie/IDB 旧方案 |
 | 桌面端 | **Tauri v2（轻壳封装 + `@inkade/desktop/bridge`）** | MIT / Apache-2.0 | 直接渲染 `apps/web` `/quick-capture?chromeless=1` 悬浮快记并打通系统托盘待办角标与 `inkade://` 深链（嵌入式 Sidecar 暂缓） |
 | 移动端 | **Phase 1-2: 极致响应式 PWA + 快捷收集；Phase 3: Expo React Native** | MIT | 防止过早被 iOS/Android 商店审核与双端适配拖死；核心产品跑通后再复刻原生体验 |
-| 网页剪藏与共享解析核 | **共享 `@inkade/clipper-core`（`defuddle/full` + `turndown` + `liquidjs`）+ 自研 React 19 MV3 扩展 + 共享 Tailwind v4 编译器（`scripts/tailwind-v4-compiler.ts`）** | MIT | Web 与扩展共享 `tailwindcss` + `@tailwindcss/oxide` 编译管线（严禁引入 MPL `lightningcss`），剪藏与服务端模板渲染统一收口至 `@inkade/clipper-core` 并复用 `@inkade/sdk/offline` 离线队列，严禁整仓 Fork 或引入 AGPL/MPL 依赖 |
+| 网页剪藏与共享解析核 | **共享 `@inkade/clipper-core`（`defuddle/full` + `turndown` + `liquidjs`）+ 自研 React 19 MV3 扩展 + 共享 Tailwind v4 编译器（`scripts/tailwind-v4-compiler.ts`）** | MIT | Web 与扩展共享 `tailwindcss` + `@tailwindcss/oxide` 编译管线（严禁引入 MPL `lightningcss`），剪藏与服务端模板渲染统一收口至 `@inkade/clipper-core`，离线重试统一走扩展内 Sync V4 Outbox 与 `offline-queue-normalize.ts`（零 Zod），严禁整仓 Fork 或引入 AGPL/MPL 依赖 |
 
 ---
 
@@ -38,7 +38,7 @@
 | `packages/core` | `ProjectScopeRule` 路径匹配 | `picomatch` | MIT | 高性能标准 glob 语义，兼容 Windows/POSIX 路径风格 |
 | `packages/core` | Notion 数据库 / CSV 列推断与结构化导入 | `papaparse` + `zod` | MIT | 严格 RFC 4180 CSV 解析与零运行期异常字段映射；自动推导 Space 属性 Schema（`number` / `date` / `checkbox` / `url` / `select` / `text`）并绑定文档 Frontmatter 属性 |
 | `packages/core` | Obsidian `[[WikiLink]]` AST 识别与双向链接重写 | `micromark-extension-wiki-link` + `mdast-util-wiki-link` + `unified` + `remark-frontmatter` | MIT | 基于真实 Markdown AST 提取与重连 `[[target#anchor\|alias]]` 与 `![[asset]]` 嵌入，彻底隔离行内代码与围栏代码块，避免正则误伤代码片段 |
-| `packages/db` | ORM 与 SQLite 迁移工具链 | `drizzle-orm` + `drizzle-kit` + `bun:sqlite` | Apache-2.0 / MIT | 强类型 SQL 构建 + 单一基线 `drizzle/` 迁移（`0000_init.sql` 42 表 + `0001_fts5.sql` `search_fts`），23 个窄接口 Port + WAL/FTS5 混合查询 |
+| `packages/db` | ORM 与 SQLite 迁移工具链 | `drizzle-orm` + `drizzle-kit` + `bun:sqlite` | Apache-2.0 / MIT | 强类型 SQL 构建 + 冻结 GA 基线 `drizzle/` 迁移（`0000_enterprise_kernel.sql` 64 表 + `0001_fts5.sql` `search_fts` + 增量 `0002_index_jobs.sql`），`InkadeDbKernel` + 7 领域 Stores + WAL/FTS5 混合查询 |
 | `apps/server` | HTTP 路由与参数校验 | `hono` + `@hono/zod-validator` | MIT | Web Standard Request/Response、SSE 流原生支持、按域拆分路由 |
 | `apps/server` | 定时 Agent 简报调度 | `croner` | MIT | 标准 5/6 字段 Cron 解析、IANA 时区支持、防重入保护（`protect: true`）与可控停机清理（`stop()`），零 GPL 风险 |
 | `apps/server` | 原生 PDF 页文本提取与精读索引 | `unpdf` | MIT | 零原生二进制依赖的服务端 PDF 逐页文本解析引擎，直连 FTS5 与 `@orama/orama` 分块向量检索，兼容 `DocumentAsset` 与伴生大纲 |
@@ -52,7 +52,7 @@
 | `apps/web/src/features/*` | 业务工作台视图、日程时间轴与统一客户端偏好状态 | `zustand` (`persist`) + `@tanstack/react-virtual` + `@fullcalendar/react` (v7 MIT 插件) + `react-hook-form` + `@hookform/resolvers` + `usehooks-ts` + `date-fns` | MIT | `usePreferencesStore`（`apps/web/src/features/shell/preferences-store.ts`，唯一持久键 `inkade:preferences:v1`）取代分散多键与 `CustomEvent`；列表/表格/队列统一虚拟化；FullCalendar v7（`timegrid`/`daygrid`/`interaction`/`themes/classic`）直接引入原生 CSS 子路径并独立打包至 `vendor-calendar` |
 | `packages/clipper-core` | 跨扩展/服务端共享网页提取、Markdown 与模板引擎 | `defuddle/full` + `turndown` + `liquidjs` | MIT | 统一网页正文提取、GFM/KaTeX/代码块转换与沙箱化 `Liquid` Declarative Template 编译，由 `apps/clipper` 与 `apps/server` 共用，杜绝双端逻辑漂移 |
 | `packages/editor` | 富文本编辑、大纲树 DnD、PDF/图表阅读与 HTML 导出 | `@tiptap/react` + `@tiptap/starter-kit` + `@tiptap/markdown` + `@atlaskit/pragmatic-drag-and-drop` + `react-markdown` + `rehype-slug` + `shiki` + `mermaid` + `katex` + `dompurify` + `papaparse` + `@tanstack/react-table` | MIT / Apache-2.0 | 统一 Markdown 编辑与 ProseMirror 大纲交互；按需懒加载语言 grammar 的双主题 `shiki/core` 与离线 Mermaid SVG 缓存；独立 HTML 导出全量走 AST 管道并用 DOMPurify 净化 |
-| `packages/sdk` | Subpath 分包、SSE 解析与本地同步 | `eventsource-parser` + `idb` + `y-protocols` + `@tanstack/react-query` | MIT / ISC | 拆分 `.` / `./offline` / `./sync` / `./embed` / `./react`（根目录零 Yjs/DOM/Zod）；统一 WHATWG SSE 跨包 `\r\n` 与 `retry:` 解析、标准 IndexedDB 包装、`queryOptions` 与收敛后的 11 变体缓存同步 |
+| `packages/sdk` | Subpath 分包、SSE 解析与零 Zod 边界 | `eventsource-parser` + `@tanstack/react-query` + `@inkade/core/pure` | MIT / ISC | 拆分 `.` / `./embed` / `./react`（已退役 `./offline`），全量依赖零 Zod `@inkade/core/pure` 与零 DOM `controllers/*`；统一 WHATWG SSE 解析、`queryOptions` 与 Sync V4 `Local-First` hooks |
 | `packages/i18n` | 跨端国际化与强类型文案 | `i18next` + `react-i18next` | MIT | 零打包器宏依赖，UI / Editor / Web / Clipper / Desktop / RN 统一共享 `zh-CN` / `en-US` 词典 |
 | 根工程门禁 | 插件 ZIP 打包、CLI 解析、硬编码文案与架构守卫 | `fflate` + `node:util` `parseArgs` + `eslint` + `@typescript-eslint/parser` + `eslint-plugin-i18next`（+ `scripts/check-i18n.ts`） | MIT | `fflate.zipSync` 生成多 ADE 插件归档，原生 `parseArgs` 解析 `@inkade/cli` 与工程脚本；ESLint 聚焦 `no-reexport-shim` / `no-service-cycle` / `no-feature-cycle` 与 UI 字符串国际化强制检验 |
 | `apps/web` | 路由、状态缓存、懒加载分包、快捷键与 PWA | `@tanstack/react-router` (`validateSearch` + Zod) + `@tanstack/react-query` + `@tanstack/react-virtual` + `date-fns` + `@tanstack/react-hotkeys` + `pdfjs-dist` + `vite-plugin-pwa` | MIT / Apache-2.0 | `apps/web/src/features/shell/route-search.ts` 集中定义路由查询 Schema；`apps/web/src/features/shell/app-hotkeys.ts` 集中声明全站快捷键 SSOT 与自定义改键；Vite `manualChunks` 拆分 `vendor-pdf`、`vendor-graph`、`vendor-calendar` 等重依赖，并提供无壳 `/quick-capture` 悬浮路由 |
@@ -89,9 +89,9 @@
 
 | 层次 | 包 / 产物 | 目标宿主 | 架构约束 |
 | :--- | :--- | :--- | :--- |
-| **Mode A · 后端契约** | `@inkade/core` + `@inkade/cli` + `/mcp` + `/api/v1/events` | 所有 MCP 客户端与终端宿主 | 开放 `AdeKind`（开放 slug）、`@inkade/core` `INKADE_TOOL_DEFINITIONS` 单一工具定义、11 变体判别联合 `InkadeEvent`（泛型 `entity.changed` + 10 个专项实时事件，含瞬态 `agent.tool.started` / `agent.tool.finished`）与 `claim_thread_binding` / `get_thread_binding` |
+| **Mode A · 后端契约** | `@inkade/core` + `@inkade/cli` + `/mcp` + `/api/v1/events` | 所有 MCP 客户端与终端宿主 | 开放 `AdeKind`（开放 slug）、`@inkade/core` `INKADE_TOOL_DEFINITIONS` 单一工具定义、12 变体判别联合 `InkadeEvent`（泛型 `entity.changed` + 11 个专项实时事件，含 `sync.poke` 与瞬态 `agent.tool.started` / `agent.tool.finished`）与 `claim_thread_binding` / `get_thread_binding` |
 | **Mode B · Web Embed** | `apps/web` `?embed=1` + `@inkade/sdk/embed` | iframe / WebView 宿主 | URL 裁剪参数（`embed` / `chrome` / `hide` / `theme` / `density` / `readonly` / `host` / `embedTicket`）、相对 `./` 构建产物、`X-Forwarded-Prefix` 动态 `<base>` + 条件 SW 抑制、60s 单次 `embedTicket` 与 `createInkadeEmbedHost` 双向 `postMessage` Bridge |
-| **Mode C · Headless SDK** | `@inkade/sdk`（`.` / `./offline` / `./sync` / `./react`）+ `@inkade/ade-kit` | React Native / TUI / Daemon 等无 DOM 宿主 | 纯 HTTP 资源客户端 + 非 DOM 离线队列 + TanStack Query v5 `queryOptions` 与 SSE 同步，通过 `tsconfig.react-headless.json` 严格禁止 DOM 类型与 Yjs/Zod 污染 |
+| **Mode C · Headless SDK** | `@inkade/sdk`（`.` / `./embed` / `./react`，依赖零 Zod `@inkade/core/pure`）+ `@inkade/sync-engine`（`.` / `./sqlite-adapter` / `./browser`）+ `@inkade/ade-kit` | React Native / TUI / Daemon 等无 DOM 宿主 | 纯 HTTP 资源客户端 + 零 DOM 控制器 + SQLite 双区 Sync V4 + TanStack Query v5 `queryOptions` 与 SSE 同步，通过 `tsconfig.react-headless.json` 与 `.dependency-cruiser.cjs` 严格禁止 DOM 类型与 Zod/remark 污染 |
 
 ### ADR-006：为什么复用 MIT `defuddle/full` + 自研架构，而不整仓 Fork `obsidian-clipper`？
 - **背景**：网页剪藏的通用清洗难点（DOM 降噪、MathML→LaTeX、主流站点提取）已由 [`defuddle`](https://github.com/kepano/defuddle) 以 MIT 协议拆出；而传统扩展栈与 Inkade 全仓的 Bun + React 19 + `@inkade/core` + `@inkade/sdk` + `@inkade/i18n` 技术栈差异较大。
@@ -170,3 +170,21 @@
   4. **`bun patch` 瘦身**：`patches/@ctrl-ui+react@0.15.0.patch` 将 46 个模块的顶部静态 `lucide-react` fallback 替换为零依赖 `dist/lib/lucide-fallback.js`；`lucide-react@^1.87.0`（ISC）仅作为未映射键的兜底依赖保留。`INKADE_SKIN_ICONS` 对 dist 实际消费的 89 个图标键 100% 覆盖。
   5. **i18n 与标签**：Control UI 的 254 条英文默认串通过 `packages/ui/src/control-ui/labels.ts` + `@inkade/i18n` `controlUi.*` 注入；`control-ui/**` 与 `composites/**` 纳入 `UI_I18N_FILES`。
   6. **Clipper 隔离**：扩展只消费 `@inkade/ui/primitives` / `@inkade/ui/composites`；`apps/clipper/scripts/verify-bundles.ts` 强制 `styles.css ≤ 500 KB`、page script 预算与 `useVirtualizer` / `react-resizable-panels` / `diffArrays` 黑名单。
+
+### ADR-012：Desktop 离线镜像与单事实源策略
+- **背景**：Desktop 端（Tauri v2）既需要支持将文档导出为本地 Markdown 目录供用户阅读/备份，又需要保持离线编辑与同步状态严格符合客户端单一事实源原则（`I6`），避免再造一套独立可写本地 ledger 与 Web/Mobile `@inkade/sync-engine` 产生双写分叉。
+- **决策**：
+  1. **复用统一双区引擎**：Desktop 壳渲染 Web 应用并复用 `@inkade/sync-engine`（SQLite 双区 Outbox + Replica）作为唯一可写同步事实源，**禁止**为桌面端单独引入第二套可写本地 ledger。
+  2. **只写镜像与严格校验（`apps/desktop/src/markdown-mirror.ts`）**：本地 Markdown 目录镜像（`_inkade-mirror-manifest.json` + `_inkade-mirror-journal.json`）采用预写 journal + 写入后回读 SHA-256 验证机制；发现损坏 journal 或外部用户修改时保留原文件并上报冲突（`external-modification` / `unmanaged-path`），绝不静默覆盖用户文件或推进未验证 manifest。
+  3. **迁移对账独立验证**：工作区级迁移记录（`_inkade-storage-migration-v3-v4.json`）与写入代次文件均通过 `@inkade/core/worker-safe` 纯零 Zod 解析器严格校验，并保留 18 Class A 与 4 Strict Class B 行数对账机制。
+- **结果**：桌面端具备可靠的本地可恢复 Markdown 目录镜像，同时 100% 保持多端 Sync V4 单一状态归属。
+
+### ADR-013：采用 `@inkade/core/pure` 子入口隔离而非物理拆出 `@inkade/contracts` 包
+- **背景**：`ARCH-PLAN.md`（C3）原计划评估是否将零 Zod 领域常量、类型与纯工具物理拆出为独立 `@inkade/contracts` 包，以消除 `@inkade/sdk` 与 `apps/clipper` 注入脚本中的 Zod/remark 打包体积膨胀。
+- **决策**：**不物理拆出 `@inkade/contracts` 包**，而是在 `@inkade/core` 内新增零 Zod 子入口 `@inkade/core/pure`（`packages/core/src/pure.ts`），配合 `@inkade/core/protocol-lite` 与 `@inkade/core/worker-safe` 分层隔离，并由 `.dependency-cruiser.cjs` 永久锁死依赖边界（禁止 `@inkade/sdk` / Clipper 运行时导入 Zod 或 `@inkade/core` 根 barrel）。
+- **实测依据（Stage C · C3 里程碑记录）**：
+  - `sdk-root` 产物体积下降 **71.5%**（0 Zod）；
+  - `sdk-embed` 产物体积下降 **93.9%**（0 Zod）；
+  - `sdk-react` 产物体积下降 **65.8%**（0 Zod / 0 `remark`）；
+  - `clipper background.js` 产物体积下降 **54.6%**（0 Zod）。
+- **权衡与结论**：在获得同等包体隔离与零 Zod 收益的前提下，彻底避免了多包双源维护、跨包发版/版本漂移和重复导出成本，守住 `@inkade/core` 单一事实源约束。

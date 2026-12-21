@@ -26,7 +26,7 @@
 ## 包依赖方向
 
 ```text
-packages/core        (零内部依赖、零 IO；导出 .、./clipper-lite、./protocol-lite、./worker-safe)
+packages/core        (零内部依赖、零 IO；导出 .、./pure、./contracts、./validators、./clipper-lite、./protocol-lite、./worker-safe)
 packages/i18n        (零内部依赖；i18next + react-i18next；zh-CN/en-US 对称)
 packages/clipper-core (抽取 + Markdown + liquidjs；clipper 与 server 共用)
   ├── packages/db       (core + drizzle)
@@ -94,6 +94,8 @@ bun run check:ratchet-lock  # 棘轮基线防篡改（支持 retired: true + rep
 bun run check:orphans   # 多态表级联探针 + legacy DDL 扫描
 bun run check:fts-schema # FTS5 列与查询安全
 bun run check:drizzle-immutability # 冻结 Drizzle 基线与已提交增量迁移不可变 + 内存 SQLite 升级探针
+bun run check:domain-literals -- --strict # 领域字面量收口守卫
+bun run release:gate -- --list --stage B --json # 校验发布门禁契约完整性（仅清单校验，非签收；真机场景见 --stage A/B）
 bun run check:artifacts # 构建产物 SHA-256/新鲜度
 bun run verify:mobile-editor # 审计 packages/editor-host/dist ↔ apps/mobile/assets/web-dist 闭包与 SHA-256 parity
 bun run prepare:mobile-editor # build:mobile-editor + sync:web-dist + verify:mobile-editor

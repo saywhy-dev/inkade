@@ -63,7 +63,7 @@ export const NEW_CORE_MIN_KILL_RATE_PCT = 85;
 
 /** Existing measured lower floors for active core targets (grandfathered; never lowered further). */
 export const LEGACY_LOWER_CORE_FLOORS: Readonly<Record<string, number>> = {
-  "apps/server/src/realtime/scope-filter.ts": 37, "apps/server/src/services/ask/scope-narrowing.ts": 0,
+  "apps/server/src/realtime/scope-filter.ts": 45, "apps/server/src/services/ask/scope-narrowing.ts": 0,
   "apps/server/src/services/attachment-orphan-gc.ts": 0, "apps/server/src/services/entity-target-auth.ts": 75,
   "apps/server/src/services/import/commit/scope-preflight.ts": 12, "apps/server/src/services/sync/protected-fields.ts": 80,
   "apps/server/src/services/sync/pull/bootstrap.ts": 58, "apps/server/src/services/sync/pull/cvr.ts": 49,
@@ -79,12 +79,12 @@ export const LEGACY_LOWER_CORE_FLOORS: Readonly<Record<string, number>> = {
   "apps/server/src/services/sync/sync-push-pdf-entities.ts": 37, "apps/server/src/services/sync/sync-push-service.ts": 37,
   "apps/server/src/services/sync/sync-push-tasks.ts": 62, "apps/server/src/services/sync/sync-push-work-items.ts": 12,
   "apps/server/src/services/sync/sync-push-workspace-entities.ts": 24, "apps/server/src/services/token-service.ts": 12,
-  "packages/core/src/filter-rules.ts": 80, "packages/core/src/query/ast.ts": 80,
+  "packages/core/src/filter-rules.ts": 80,
   "packages/core/src/query/compiler-clauses.ts": 80, "packages/core/src/query/compiler.ts": 75,
   "packages/core/src/sync/protocol.ts": 62, "packages/core/src/sync/schemas-ops.ts": 82,
   "packages/core/src/sync/schemas.ts": 80, "packages/sync-engine/src/core/alias-rewriter-helpers.ts": 0,
   "packages/sync-engine/src/core/alias-rewriter-ops.ts": 62, "packages/sync-engine/src/core/alias-rewriter.ts": 75,
-  "packages/sync-engine/src/core/attachment-gc.ts": 80, "packages/sync-engine/src/core/attachment-refs.ts": 80,
+  "packages/sync-engine/src/core/attachment-refs.ts": 80,
   "packages/sync-engine/src/core/compactor-merge.ts": 24, "packages/sync-engine/src/core/compactor.ts": 80,
   "packages/sync-engine/src/core/conflict-duplicate-projection.ts": 24, "packages/sync-engine/src/core/conflict-resolution-helpers.ts": 49,
   "packages/sync-engine/src/core/dependency-graph-helpers.ts": 50, "packages/sync-engine/src/core/engine-bootstrap.ts": 24,
@@ -98,7 +98,7 @@ export const LEGACY_LOWER_CORE_FLOORS: Readonly<Record<string, number>> = {
   "packages/sync-engine/src/core/quota.ts": 80, "packages/sync-engine/src/core/rebase-merge.ts": 37,
   "packages/sync-engine/src/core/rebase-outbox.ts": 49, "packages/sync-engine/src/core/rebase-replica.ts": 80,
   "packages/sync-engine/src/core/rebase.ts": 37, "packages/sync-engine/src/core/sdk-transport.ts": 80,
-  "packages/sync-engine/src/core/protocol-mismatch-guard.ts": 75, "packages/sync-engine/src/core/memory-query-evaluator.ts": 75,
+  "packages/sync-engine/src/core/protocol-mismatch-guard.ts": 75, "packages/sync-engine/src/core/memory-query-evaluator.ts": 77,
   "apps/server/src/mcp/handlers/ade-wake.ts": 0, "apps/server/src/mcp/handlers/core-spaces.ts": 24,
   "apps/server/src/mcp/resolvers.ts": 12, "apps/server/src/mcp/server.ts": 12,
   "apps/server/src/routes/api-v1.ts": 0, "apps/server/src/routes/v1/account.ts": 12,

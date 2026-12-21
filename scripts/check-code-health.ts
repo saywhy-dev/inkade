@@ -11,7 +11,7 @@
  * soft-capped at 1000 lines (declarative dictionaries/SVG catalogs exempt) with a
  * hard ceiling of 1500 lines; mobile route shells at 220 lines; functions are
  * soft-capped at CC 35 with a hard ceiling of 60. All remaining metrics are
- * only-decreasing ceilings in HEALTH_RATCHET_CEILINGS, plus MAX_AS_NEVER_ESCAPES = 3,
+ * only-decreasing ceilings in HEALTH_RATCHET_CEILINGS, plus MAX_AS_NEVER_ESCAPES = 1,
  * so any new silent catch, free-text intentional-fallback comment, hardcoded CJK prompt,
  * type-assertion escape, `as never` escape, or complexity regression fails
  * `bun run check:health:strict` immediately.
@@ -124,30 +124,25 @@ export interface HealthRatchetCeilings {
 
 export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   giantLogicFiles: 0,
-  // Tightened with zero slack from the live measurement (200 -> 165).
-  silentCatches: 165,
-  // 97 = 68 pre-existing `.ts` literals + 29 `.tsx` UI literals that the old `.ts`-only CJK
-  // audit could not even see (DEF-11). Coverage expansion, not a regression: the ceiling is frozen
-  // at the newly measured value and may only ever decrease.
-  hardcodedCjkStrings: 97,
-  // Tightened with zero slack from the live measurement (297 -> 246).
-  typeAssertionEscapes: 246,
+  // Tightened with zero slack from the live measurement (165 -> 147).
+  silentCatches: 147,
+  // Tightened from 97 -> 95 (covers both .ts and .tsx CJK UI literals).
+  hardcodedCjkStrings: 95,
+  // Tightened with zero slack from the live measurement (246 -> 221).
+  typeAssertionEscapes: 221,
   // OPT-02: functions scoring > 35 and the repo-wide worst score, tightened after decomposing
-  // outline-diff-ops (66), deep-link (63), inline-tokenizer (59), isSafeRegexPattern (29),
-  // and removing library-keyboard.ts::processLibraryKeyDown in the TanStack Hotkeys migration.
+  // top legacy high-CC functions (20 -> 11, max 49 -> 40).
   highComplexityFunctions: 11,
   maxCyclomaticComplexity: 40,
-  // main@8fb7a264 had 326 raw matches (325 AST comments + 1 regex literal in this file);
-  // Stage 1.1 removed 1 comment in check-artifacts.ts, leaving 324 live AST comment matches.
-  // Pinned with zero slack: any single new free-text fallback marker comment fails closed.
-  intentionalFallbackCatches: 324,
+  // Tightened with zero slack from 324 -> 260 (AST free-text fallback marker comments).
+  intentionalFallbackCatches: 260,
   // Live ceilings can tighten below the independent prep budgets (check-ratchet-lock.ts).
   jsonParseAs: 2,
-  nestedTernaries: 458,
-  domainFallbackHits: 987,
-  displayFallbackHits: 661,
-  residualFallbackHits: 777,
-  loggedOnlyCatches: 95,
+  nestedTernaries: 434,
+  domainFallbackHits: 985,
+  displayFallbackHits: 651,
+  residualFallbackHits: 770,
+  loggedOnlyCatches: 93,
   eslintDisableDirectives: 19,
   allowlistEntries: 0,
   allowlistHits: 0,

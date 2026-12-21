@@ -4,7 +4,7 @@
 
 ## Purpose & Primitives
 
-Converge Inkade's full non-test codebase (2,450 source files / 479,717 lines across 15 workspaces) onto highest-discipline architecture, zero compatibility shims, Enterprise Kernel V2 entity boundaries, and machine-enforced anti-rot guardrails without regressing any existing product capability, open-host contract (`/mcp` V2.5, `?embed=1`, `@inkade/sdk`), or bundle/license constraint.
+Converge Inkade's full non-test codebase (live count measured via `bun run check:health`; 16 workspaces) onto highest-discipline architecture, zero compatibility shims, Enterprise Kernel V2 entity boundaries, and machine-enforced anti-rot guardrails without regressing any existing product capability, open-host contract (`/mcp` V2.5, `?embed=1`, `@inkade/sdk`), or bundle/license constraint.
 
 Core architectural primitives established and enforced by this Living Spec:
 
@@ -55,10 +55,11 @@ Before any slice merges into the integration branch (and after every merge commi
 
 1. **Stage 1 Review (Spec & Zero-Shim Fidelity)**: Confirm zero legacy shims, zero Kill-List tokens, zero out-of-scope file edits, and all slice acceptance criteria + behavior tests present.
 2. **Stage 2 Anti-Rot Gates** (all must exit `0`):
-   - `bun run check:static` (**19 项并发**：`licenses`, `i18n`, `motion`, `css-tokens`, `icons`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`, `health:strict`, `artifacts`, `production-wiring`, `ownership`, `serializers`, `persisted-shape`, `gate-integrity`, `orphans`, `fts-schema`, `tag-sites`)
-   - `bun run check:coverage`（**21 核心目录 LCOV 棘轮** + `requireInstrumentedFiles` on `scope-guard.ts`, `ask-service.ts`, `context-pack-service.ts`）与 `bun run test:mutation`（**36 个现役变异目标** + 1 退役，10 个 `PROTECTED_MUTATION_PREFIXES` `--mutate` fail-closed，timeout `<= 10%` 且不计击杀）
+   - `bun run check:static` (**18 项并发**：`licenses`, `privacy-hygiene`, `version-parity`, `i18n`, `motion`, `css-tokens`, `icons`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`, `health:strict`, `artifacts`, `orphans`, `fts-schema`, `drizzle-immutability`, `domain-literals`, `ratchet-lock`)
+   - `bun run check:coverage`（**23 桶 LCOV 棘轮：22 现役 + 1 退役**，含 `requireInstrumentedFiles` on critical services）与 `bun run test:mutation`（单一事实源见 `scripts/run-mutation-tests.ts`；当前口径：**436 现役 + 10 退役 = 446 条，185 core**，受保护前缀 `--mutate` fail-closed，timeout `<= 10%` 且不计击杀）
+   - `bun run release:gate`（Linux CI 执行 `--list --stage B --json` 契约校验；真机签收需附 `--mobile-evidence`）
    - `bun run lint` (uncached full workspace)
-   - `bun run typecheck` (all 15 workspaces + scripts + e2e + `apps/server/tsconfig.verify.json`)
+   - `bun run typecheck` (all 16 workspaces + scripts + e2e + `apps/server/tsconfig.verify.json`)
    - `bun run test` (unit/integration + isolated perf)
    - Surface builds & desktop/mobile parity at milestone boundaries: `bun run build:web`, `bun run scripts/check-web-bundle-budget.ts`, `bun run verify:mobile-editor`, `apps/clipper` build + `verify-bundles.ts`, `apps/desktop` migration tier & `reconcileMigrationCounts` tests, TLA+ TLC SyncProtocol check, `bun run test:e2e`.
 
@@ -84,4 +85,5 @@ Before any slice merges into the integration branch (and after every merge commi
 | Post-3B Cleanup | `refactor/full-repo-hygiene` | Full-repo zero-shim atomic deletion + E2E sync | `done` | Deleted `lib/undo.ts`, `kanban/{task-styles,pragmatic-dnd}.ts`, `acknowledgeSilent` (server+SDK), outline 4-callback fallback, `usePaperMode` aliases, dead i18n key; `1341/1341` tests, `check:coverage` 7/7, E2E 5/5 PASS |
 | Batch 4 · `W4-Gates-Docs` | `refactor/hyg-w4-gates-docs` | `scripts/**`, `.dependency-cruiser.cjs`, `eslint.config.*`, `knip.json`, `tsconfig.scripts.json`, `docs/**`, `AGENTS.md` | `done` | 统一 `scripts/lib/fs-walk.ts`、`eslint-plugins/architecture/*` (19 rules) + `i18n.ts`、`build-ade-plugins.ts`（零 `.mjs` 垫片）、`seed-showcase.ts` 991L→223L、`check-web-bundle-budget.ts` 498L→358L；`.dependency-cruiser.cjs` 19 条边界；第 8 项并发门禁 `check:mcp-ssot`（36 tools/39 prefixes）；11 目标 `test:mutation` 378/417 (`90.65%` ≥ 85%)；发布 `docs/DEVELOPMENT-STANDARDS.md` 并同步 `AGENTS.md`/`ARCHITECTURE.md` |
 | Convergence · `Wave 0–4A` | `feat/first-principles-convergence` | `packages/**`, `apps/**`, `scripts/run-mutation-tests.ts`, `docs/**` | `done` | `useViewFilterController` SSOT、`QuickCapture` 3-slice context、无 `MutationObserver` `SettingsSearchRegistry`、`CommandPalette` 显式 `inputRef`、4 项新受保护变异目标及全端原语对齐 |
-| Enterprise Kernel V2 · `M0–M8` | `arch/enterprise-kernel-v2` | 全仓 `packages/**`, `apps/**`, `scripts/**`, `docs/**`, `AGENTS.md` | `done` | 8 项 M0 静态门禁（`check:static` 19/19）+ `no-memory-pagination`；26 实体内核 & 61 表 `0000_enterprise_kernel.sql` + 37 Ports；6 口 SQL Pushdown；Sync V2（17A/8B/1D、Mode C `roots[]`、`groupId`、`assignedFields`、TLA+ 0 违例）；MCP V2.5（38 工具、`discover_schema`、`comments` 吸收划线）；Wake V2 & 双轨委派；Mobile `VIRTUAL_NOOP_TASK_EMBED` & 8.50 MiB 上限；Clipper `bundle-attribution`；Desktop 17 Class A 双向对账 |
+| Enterprise Kernel V2 · `M0–M8` | `arch/enterprise-kernel-v2` | 全仓 `packages/**`, `apps/**`, `scripts/**`, `docs/**`, `AGENTS.md` | `done` | 8 项 M0 静态门禁（历史 19/19）+ `no-memory-pagination`；26 实体内核 & 61 表 `0000_enterprise_kernel.sql` + 37 Ports；6 口 SQL Pushdown；Sync V2（17A/8B/1D、Mode C `roots[]`、`groupId`、`assignedFields`、TLA+ 0 违例）；MCP V2.5（38 工具、`discover_schema`、`comments` 吸收划线）；Wake V2 & 双轨委派；Mobile `VIRTUAL_NOOP_TASK_EMBED` & 8.50 MiB 上限；Clipper `bundle-attribution`；Desktop 17 Class A 双向对账 |
+| Stage A–D · `ARCH-PLAN v1.1` | `refactor/stageB-b1-error-contract` | 全仓 16 workspaces（`packages/**`, `apps/**`, `scripts/**`, `docs/**`） | `done` | **Stage A/B**：GA 切换 `Sync V4`（`protocolVersion = 4`、`LOCAL_SYNC_STORAGE_VERSION = 4`）、Drizzle 基线冻结 + `check:drizzle-immutability`、`check:domain-literals` 全仓零违例、`check:privacy-hygiene`；**Stage C**：`0002_index_jobs.sql` 异步 FTS5、客户端缓存有界、零 Zod `@inkade/core/pure`（SDK 与 Clipper `background.js` 去 Zod/remark，详见 ADR-013）；**Stage D**：DraftSafety 单例与 Replica-First 收敛、`jsonParseAs=2`、`asNeverEscapes=1`、`ArticleEditorHandle` 全必填、拆解 9 个高 CC 函数（`highComplexityFunctions 20->11`, `maxCC 49->40`）、全量棘轮单调收紧与 `release:gate --list` 接入 CI |

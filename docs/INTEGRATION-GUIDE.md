@@ -1,4 +1,4 @@
-# Inkade Open Integration Guide (Sync V3 · 40 MCP Tools · ADE-Agnostic)
+# Inkade Open Integration Guide (Sync V4 · 40 MCP Tools · ADE-Agnostic)
 
 Inkade is **ADE-agnostic by design**. The core server, SDK, UI components, and Web application carry no built-in coupling to any commercial or third-party Agent Development Environment (ADE). Any ADE, coding agent, editor, terminal tool, or standalone host plugin can integrate with Inkade through **three open integration modes**.
 
@@ -6,7 +6,7 @@ Inkade is **ADE-agnostic by design**. The core server, SDK, UI components, and W
 
 | Mode | Best For | Key Packages / Endpoints | Server-Side Isolation |
 | :--- | :--- | :--- | :--- |
-| **Mode A · Pure MCP + SSE + Sync V3** | Cursor, Claude Code, Codex, Windsurf, OpenCode, Pi, Zed, custom agents | `POST /mcp`, `GET /api/v1/events`, `/api/v1/sync/*` (`protocolVersion: 3`), `INKADE_TOOL_DEFINITIONS`, `@inkade/cli` | Enforced across 6 SQL pushdown mouths via `TokenScope` (`spaceIds`, `tagAllowlist`, `allowedEntityTypes`, `allowedTrustTiers`, `permission`, `denyHardDelete`) + `ProjectScopeRule` |
+| **Mode A · Pure MCP + SSE + Sync V4** | Cursor, Claude Code, Codex, Windsurf, OpenCode, Pi, Zed, custom agents | `POST /mcp`, `GET /api/v1/events`, `/api/v1/sync/*` (`protocolVersion: 4`), `INKADE_TOOL_DEFINITIONS`, `@inkade/cli` | Enforced across 6 SQL pushdown mouths via `TokenScope` (`spaceIds`, `tagAllowlist`, `allowedEntityTypes`, `allowedTrustTiers`, `permission`, `denyHardDelete`) + `ProjectScopeRule` |
 | **Mode B · Web Embed (`iframe` / WebView)** | Desktop / Web ADEs embedding `apps/web` panels | `?embed=1&chrome=...`, `INKADE_BASE_PATH` / `X-Forwarded-Prefix`, `embedTicket`, `inkade.embed.v1` | Scoped short-lived embed session (`ink_emb_*`) + `PrincipalResolver` + CSP `INKADE_FRAME_ANCESTORS` |
 | **Mode C · Zero-DOM Headless SDK & Adapter Kit** | React Native, terminal TUI, CLI bridges, custom UI hosts | `@inkade/sdk` (`.`, `./embed`, `./react`; DOM-free `controllers/*`), `@inkade/sync-engine` (`.`, `./sqlite-adapter`, `./browser`), `@inkade/ade-kit`, `@inkade/core` | Verified DOM-free via `packages/sdk/tsconfig.react-headless.json` + `.dependency-cruiser.cjs` (`sdk-controllers-zero-dom-and-native`) |
 
@@ -19,17 +19,17 @@ Thread bindings and dispatch controls accept **any normalized open host slug** (
 
 ---
 
-## Mode A · Pure MCP + SSE + Sync V3 (Zero Adapter Required)
+## Mode A · Pure MCP + SSE + Sync V4 (Zero Adapter Required)
 
 ### 1. Create a Scoped API Token (`allowedEntityTypes` & `allowedTrustTiers`)
 
-Create a token under **Settings → API Tokens** (or `POST /api/v1/tokens`) specifying server-enforced boundaries pushed into SQL across REST, `/mcp`, `/events`, Sync V3 Pull/Push/Checksums/Blobs, `search_fts`, and `RagIndexRepo` / `entity_chunks` vector retrieval:
+Create a token under **Settings → API Tokens** (or `POST /api/v1/tokens`) specifying server-enforced boundaries pushed into SQL across REST, `/mcp`, `/events`, Sync V4 Pull/Push/Checksums/Blobs, `search_fts`, and `RagIndexRepo` / `entity_chunks` vector retrieval:
 
 - `spaceIds`: allowed workspace spaces (with optional `includeDescendants`; `[]` fails closed)
 - `tagAllowlist`: required tags for visibility/mutation (`[]` fails closed — never treated as unrestricted)
 - `allowedEntityTypes`: optional array of `EntityTypePattern` values — any of the **27 `CORE_ENTITY_TYPES`** (18 Class A + 8 Class B + 1 derived `entity_property_index`, e.g. `"document"`, `"outline_node"`, `"task"`, `"project"`, `"entity_comment"`, `"entity_link"`), `"*"`, or `"custom:*"` (open object types). `[]` fails closed across all tools and endpoints.
-- `allowedTrustTiers`: optional array of `ContentTrustTier` values (`"owner_authored" | "agent_authored" | "external_clip" | "external_ingest" | "collaborator_input"`) for indirect prompt-injection isolation (`ContextPack` defaults to `["owner_authored", "agent_authored"]`). It is a first-class `TokenScope` field, is persisted with the token, returned by `GET /api/v1/whoami` and effective-scope readback, and is part of `computeScopeHash`. Unknown authorization keys are rejected with `400 VALIDATION_ERROR` (schemas are `.strict()`); `allowedTrustTiers: []` is rejected rather than treated as unrestricted. A narrowed trust-tier set changes `scopeHash`, forcing Sync V3 CVR reconciliation instead of reusing an older cursor/cache.
-- The trust allowlist is enforced for `document`, `outline_node` (inherits its document), `task`, `project`, `entity_comment`, and their derived `search_fts` / `entity_chunks` entries across REST, `/mcp`, `/events`, Sync V3 pull/checksums/push, FTS5, and vector retrieval. Tool-level trust filters only narrow the token scope, never widen it.
+- `allowedTrustTiers`: optional array of `ContentTrustTier` values (`"owner_authored" | "agent_authored" | "external_clip" | "external_ingest" | "collaborator_input"`) for indirect prompt-injection isolation (`ContextPack` defaults to `["owner_authored", "agent_authored"]`). It is a first-class `TokenScope` field, is persisted with the token, returned by `GET /api/v1/whoami` and effective-scope readback, and is part of `computeScopeHash`. Unknown authorization keys are rejected with `400 VALIDATION_ERROR` (schemas are `.strict()`); `allowedTrustTiers: []` is rejected rather than treated as unrestricted. A narrowed trust-tier set changes `scopeHash`, forcing Sync V4 CVR reconciliation instead of reusing an older cursor/cache.
+- The trust allowlist is enforced for `document`, `outline_node` (inherits its document), `task`, `project`, `entity_comment`, and their derived `search_fts` / `entity_chunks` entries across REST, `/mcp`, `/events`, Sync V4 pull/checksums/push, FTS5, and vector retrieval. Tool-level trust filters only narrow the token scope, never widen it.
 - `permission`: `"read" | "append" | "write" | "admin"`
 - `denyHardDelete`: forbid permanent entity/node deletion
 - `ID_PREFIXES`: **49** canonical prefixes in `@inkade/core` (`ws_`, `spc_`, `doc_`, `nod_`, `tsk_`, `prj_`, `obj_`, `custom:*` object IDs, etc.) validated at REST/MCP/Sync boundaries.
@@ -91,7 +91,7 @@ Key workflow tools:
   - `inkade://tasks/focus` — scope-authorized open & focused tasks (`tsk_*`) ordered by workflow and priority
 - **Built-in MCP Prompts (3)**: `sync_research_round`, `daily_triage_and_plan`, `review_document_marginalia`.
 
-### 4. Real-Time SSE (`GET /api/v1/events`), `inkade.wake.v2` & Sync V3
+### 4. Real-Time SSE (`GET /api/v1/events`), `inkade.wake.v2` & Sync V4
 
 #### 12-Variant SSE Stream (`InkadeEventPayloadMap`)
 
@@ -219,16 +219,16 @@ host.destroy();
 
 ---
 
-## Mode C · Zero-DOM Headless SDK, Sync V3 Engine & Adapter Kit
+## Mode C · Zero-DOM Headless SDK, Sync V4 Engine & Adapter Kit
 
-`@inkade/sdk` exposes **3 strict dependency-isolated subpaths** (zero DOM, zero React Native, zero Yjs, zero Zod runtime):
+`@inkade/sdk` exposes **3 strict dependency-isolated subpaths** (zero DOM, zero React Native, zero Yjs, zero Zod runtime — powered by zero-Zod `@inkade/core/pure` and enforced by `.dependency-cruiser.cjs`):
 
 - `@inkade/sdk` (`.`): pure HTTP `InkadeClient` composed from domain resources (`bootstrap`, `auth`, `spaces`, `documents`, `outlineNodes`, `projects`, `workflows`, `tasks`, `entityComments`, `entityLinks`, `entities`, `threadBindings`, `search`, `tokens`, `scopeRules`, `attachments`, `workspace`, `clips`, `templates`, `shareLinks`, `savedViews`, `auditLogs`, `ai`, `preferences`, `objects`, etc.), `InkadeApiError`, `isRetryableOfflineStatus`, `subscribeInkadeEvents`, `inkadeQueryKeys`, and DOM-free lifecycle controllers (`SessionLifecycleController`, `DraftSafetyController`, `ObjectReplicaController` under `src/controllers/`).
 - `@inkade/sdk/embed`: `createInkadeEmbedHost` iframe protocol host helper (`inkade.embed.v1`).
-- `@inkade/sdk/react`: headless TanStack Query v5 `inkadeQueries`, typed Local-First Sync V3 hooks (`useLocalFirstTaskMutations`, `useLocalFirstProjectMutations`, `useLocalFirstWorkflowMutations`, `useLocalFirstEntityCommentMutations`, `useLocalFirstEntityLinkMutations`, `useLocalFirstOutlineBatch`, `useLocalFirstSaveDocumentContent`, etc.), `InkadeSdkProvider`, and `useInkadeRealtimeSync`. Verified DOM-free alongside `src/controllers/*` via `tsc -p packages/sdk/tsconfig.react-headless.json --noEmit` and `.dependency-cruiser.cjs`.
-- **Retired**: `@inkade/sdk/offline` is physically removed; use the zero-DOM controllers + `@inkade/sync-engine` Sync V3 stores instead.
+- `@inkade/sdk/react`: headless TanStack Query v5 `inkadeQueries`, typed Local-First Sync V4 hooks (`useLocalFirstTaskMutations`, `useLocalFirstProjectMutations`, `useLocalFirstWorkflowMutations`, `useLocalFirstEntityCommentMutations`, `useLocalFirstEntityLinkMutations`, `useLocalFirstOutlineBatch`, `useLocalFirstSaveDocumentContent`, etc.), `InkadeSdkProvider`, and `useInkadeRealtimeSync`. Verified DOM-free alongside `src/controllers/*` via `tsc -p packages/sdk/tsconfig.react-headless.json --noEmit` and `.dependency-cruiser.cjs`.
+- **Retired**: `@inkade/sdk/offline` is physically removed; use the zero-DOM controllers + `@inkade/sync-engine` Sync V4 stores instead.
 
-`@inkade/sync-engine` exports **3 subpaths**: `.`, `./sqlite-adapter`, and `./browser` (`@journeyapps/wa-sqlite@2.0.11` with `OPFSCoopSyncVFS` + `IDBBatchAtomicVFS`, lazy privacy-mode wasm, external blob sidecar overflow, and SW attachment cache). The legacy Dexie IDB and worker entrypoints are retired and physically removed. It implements Sync V4 wire (`protocolVersion = 4`, `SYNC_SCHEMA_VERSION = 4`, decoupled from `LOCAL_SYNC_STORAGE_VERSION = 3`) with dual-zone SQLite storage (Outbox `local_outbox_*` / `local_rpc_dedup`; Replica `local_replica_*` + `local_replica_fts`), `entityTypeManifestHash`, `workspaceSchemaVersion`, Mode C `cvrRoots.roots[]`, atomic operation-family groups, and `assignedFields` server key/sequence write-back.
+`@inkade/sync-engine` exports **3 subpaths**: `.`, `./sqlite-adapter`, and `./browser` (`@journeyapps/wa-sqlite@2.0.11` with `OPFSCoopSyncVFS` + `IDBBatchAtomicVFS`, lazy privacy-mode wasm, external blob sidecar overflow, and SW attachment cache). The legacy Dexie IDB and worker entrypoints are retired and physically removed. It implements Sync V4 wire (`protocolVersion = 4`, `SYNC_SCHEMA_VERSION = 4`, `LOCAL_SYNC_STORAGE_VERSION = 4` since `B9e` cutover; `LEGACY_LOCAL_SYNC_STORAGE_VERSION = 3` and `LEGACY_WIRE_PROTOCOL_VERSION = 3` retained solely for one-way GA+1 v3→v4 migrators) with dual-zone SQLite storage (Outbox `local_outbox_*` / `local_rpc_dedup`; Replica `local_replica_*` + `local_replica_fts`), `entityTypeManifestHash`, `workspaceSchemaVersion`, Mode C `cvrRoots.roots[]`, atomic operation-family groups, and `assignedFields` server key/sequence write-back.
 
 ---
 

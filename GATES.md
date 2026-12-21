@@ -433,3 +433,21 @@ Scope: Harden 5 existing anti-rot gates, split server verify-e2e tsconfig, enabl
   CHECK: bun -e 'import { readFileSync } from "node:fs"; const t = readFileSync("<artifacts>/m8-audit-4.md", "utf8"); if (!t.includes("VERDICT: PASS (0 P0, 0 P1)")) { console.error("Audit #4 missing PASS verdict"); process.exit(1); } console.log("M8_G10_AUDIT_4_PASS");'
   EXPECT: M8_G10_AUDIT_4_PASS
   EVIDENCE: automatic-evidence=v1; definition-sha256=0b605dea965a48a4924f23e925f242d84f1bf66a48d7cc9ee3f634b0919d211d; exit=0; EXPECT=matched; output-sha256=c1de6948fa6e522c6b56c6a92a7bab393949bba540f0461a5d52566a1e387a47; output-bytes=20; shell=/bin/sh; cwd=<worktree>; path=204f9a3f3078/30 entries
+
+---
+
+## Architecture Plan v1.1（Stage A–D）治理账本（D2 收口快照）
+
+本节汇总 Stage A–D 完成后现行的常驻治理防线与收紧后的单一事实源基线：
+
+### 1. 常驻门禁矩阵
+
+- **18 项并发静态门禁（`bun run check:static`）**：`check:licenses`、`check:privacy-hygiene`、`check:version-parity`、`check:i18n`、`check:motion`、`check:css-tokens`、`check:icons`、`check:test-hygiene`、`check:mcp-ssot`、`check:knip`、`check:deps`、`check:health:strict`、`check:artifacts`、`check:orphans`、`check:fts-schema`、`check:drizzle-immutability`、`check:domain-literals`（`--strict`）、`check:ratchet-lock`（CI 单独以 `--ci-auto --new-key-budget-ref 8202060e9cca1bf1cdc10354b807c905b5943a89` 执行）。
+- **行为门禁（`bun run release:gate`）**：Linux CI 已接入 `bun run release:gate -- --list --stage B --json` 作为无设备确定性契约校验（仅检查分母与绑定完整性，不替代真机放行签收）；`--stage A` / `--stage B` 真机场景仍须通过 `--mobile-evidence` 签收。
+- **形式化验证（TLA+ / TLC）**：`.agents/skills/verify-sync-protocol/spec/SyncProtocol.{tla,cfg}` 在 CI `tlc-sync-protocol` 任务下开启死锁检查运行，保持 0 违例。
+
+### 2. D2 单调收紧基线摘要
+
+- **代码健康棘轮（`scripts/check-code-health.ts`）**：`silentCatches` `165 → 147`、`hardcodedCjkStrings` `97 → 95`、`typeAssertionEscapes` `246 → 221`、`intentionalFallbackCatches` `324 → 260`、`nestedTernaries` `458 → 434`、`domainFallbackHits` `987 → 985`、`displayFallbackHits` `661 → 651`、`residualFallbackHits` `777 → 770`、`loggedOnlyCatches` `95 → 93`；维持 `highComplexityFunctions = 11`、`maxCyclomaticComplexity = 40`、`jsonParseAs = 2`、`MAX_AS_NEVER_ESCAPES = 1`、`eslintDisableDirectives = 19`、`allowlistEntries/Hits = 0/0`。
+- **AST 变异靶标（`scripts/run-mutation-tests.ts` + `scripts/lib/mutation-runner.ts`）**：单一事实源共 446 条（436 现役 / 10 退役 / 185 core）；D2 实测并稳健收紧 5 项：`attachment-gc.ts`（`80 → 85`，移出 `LEGACY_LOWER_CORE_FLOORS`）、`query/ast.ts`（`80 → 85`，移出 `LEGACY_LOWER_CORE_FLOORS`）、`scope-filter.ts`（`37 → 45`）、`memory-query-evaluator.ts`（`75 → 77`）、`pdf-service.ts`（`49 → 55`）；其余 11 个 0% 地板靶标中 `ade-wake.ts` 两次实测波动于 `3/8` 与 `1/8`（其余 10 个 `0/N` 或 `1/8`），暂保留 `0%` 防抖并登记待补测。`scripts/static-guardrails.test.ts` 已改为基于下界断言（`>= 401` 总 / `>= 391` 现役），避免重复手抄总数。
+- **LCOV 覆盖率棘轮（`scripts/check-coverage-ratchet.ts`）**：23 桶（22 现役 + 1 退役 `replacedBy`）；全仓实测 `6453 pass, 0 fail`（1126/1126 文件），最长前缀去重汇总 `2153/2187` 文件（98.45%）、行覆盖 `86.41%`、真实源码行覆盖 `86.11%`。对实测高于原门槛 `>= 5` 个百分点的指标稳健上调 `2–4` 个百分点并保留 `>= 3` 个百分点防抖余量（未修改 `NEW_KEY_BUDGETS`）。

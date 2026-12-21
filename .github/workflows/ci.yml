@@ -41,6 +41,9 @@ jobs:
           GITHUB_REF: ${{ github.ref }}
         run: bun run check:static -- --skip-ratchet-lock --ci-auto
 
+      - name: Validate release gate plan contract (list-only, zero-device CI check; not a release sign-off)
+        run: bun run release:gate -- --list --stage B --json > /dev/null
+
       - name: Lint
         run: bun run lint
 

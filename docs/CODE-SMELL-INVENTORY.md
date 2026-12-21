@@ -234,3 +234,33 @@
 - AST 统计：使用 TypeScript Compiler API 解析 `packages/*` 与 `apps/*` 下生产 `.ts/.tsx`，排除测试、`dist`、`e2e`、`scripts/fixtures`、`.d.ts`；嵌套三元按最外层 `ConditionalExpression` 的 `whenTrue`/`whenFalse` 是否为 `ConditionalExpression` 计数；可选属性统计 `PropertySignature`/`PropertyDeclaration` 的 `questionToken`；类型谓词统计返回类型为 `TypePredicateNode` 的函数。
 - 文本统计：使用 `rg` 对同一范围统计 `typeof`、`instanceof`、字符串字面量比较、`?? ""`、`Record<string, unknown>`、`Partial<`、`as unknown as`、`JSON.parse(...) as` 等模式。
 - 已知口径影响：`exactOptionalPropertyTypes: true` 会强制 `?: T | undefined`；`?? ""` 等默认值很多是合理业务默认；`Date.now()`、`void promise` 等包含合理用法。所有数字都应作为线索，而不是逐条定罪。
+
+---
+
+## 8. Stage D 最终收敛状态（D2 棘轮收紧快照）
+
+以下数值来自 `bun run check:health` 在 Stage D · D2 收口时的实测值与已单调收紧的 `HEALTH_RATCHET_CEILINGS`（单一事实源见 `scripts/check-code-health.ts` 与 `scripts/check-ratchet-lock.ts`）：
+
+| 指标 | 收紧前上限 | D2 实测值 | D2 收紧上限 | 备注 |
+| --- | ---: | ---: | ---: | --- |
+| `giantLogicFiles` (>1000L) | 0 | 0 | 0 | 零容忍（`HARD_CAP_LOGIC_FILE_LINES = 1500`） |
+| `silentCatches` | 165 | 147 | **147** | 压降 18 处，零余量锁定 |
+| `intentionalFallbackCatches` | 324 | 260 | **260** | 压降 64 处，改用 `ignoreExpectedError` |
+| `hardcodedCjkStrings` | 97 | 95 | **95** | 覆盖 `.ts` 与 `.tsx` UI 文案 |
+| `typeAssertionEscapes` | 246 | 221 | **221** | 压降 25 处 |
+| `asNeverEscapes` | 1 | 1 | **1** | 仅保留 1 处第三方适配边界（`MAX_AS_NEVER_ESCAPES = 1`） |
+| `highComplexityFunctions` (>35) | 11 | 11 | **11** | D1e 已将历史 20 个拆解至 11 个 |
+| `maxCyclomaticComplexity` | 40 | 40 | **40** | D1e 已从 49 压降至 40（`HARD_CAP_CC = 60`） |
+| `jsonParseAs` | 2 | 2 | **2** | D1c 已从 43 压降至 2（仅保留同源受信任服务端响应与测试夹具） |
+| `nestedTernaries` | 458 | 434 | **434** | 压降 24 处 |
+| `domainFallbackHits` | 987 | 985 | **985** | 压降 2 处 |
+| `displayFallbackHits` | 661 | 651 | **651** | 压降 10 处（其余多为合理展示默认值） |
+| `residualFallbackHits` | 777 | 770 | **770** | 压降 7 处 |
+| `loggedOnlyCatches` | 95 | 93 | **93** | 压降 2 处 |
+| `eslintDisableDirectives` | 19 | 19 | **19** | 非测试文件冻结 |
+| `allowlistEntries` / `allowlistHits` | 0 / 0 | 0 / 0 | **0 / 0** | 零白名单豁免 |
+
+**明确按设计保留与延后项**：
+- `jsonParseAs = 2`：受信任自有服务端 multipart 传输边界与服务端测试夹具；
+- `asNeverEscapes = 1`：第三方适配边界（禁转为 `as unknown as`）；
+- 其余 `displayFallbackHits` / 展示默认值、以及 `LEGACY_LOWER_CORE_FLOORS` 中仍为 0% 击杀率的存量测试靶标（已如实登记在 D2 盘点中），留待后续触碰对应领域时按需加强测试。
