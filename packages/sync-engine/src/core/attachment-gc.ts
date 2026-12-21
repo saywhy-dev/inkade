@@ -161,6 +161,8 @@ export class AttachmentSyncManager {
 
   private async tryDeleteExpiredBlob(
     attachmentId: AttachmentId,
+    nowMs: number,
+    nowIso: string,
     onAttachmentEvicted: RunOrphanBlobGcOptions["onAttachmentEvicted"],
   ): Promise<boolean> {
     try {
@@ -169,8 +171,8 @@ export class AttachmentSyncManager {
       const message = err instanceof Error ? err.message : String(err);
       await this.deps.outboxStore
         .appendDiagnostic({
-          id: `gc_del_err_${attachmentId}_${Date.now()}`,
-          timestamp: new Date().toISOString(),
+          id: `gc_del_err_${attachmentId}_${nowMs}`,
+          timestamp: nowIso,
           level: "warn",
           phase: "gc",
           message: `Failed to delete expired blob ${attachmentId}: ${message}`,
@@ -184,8 +186,8 @@ export class AttachmentSyncManager {
       const message = err instanceof Error ? err.message : String(err);
       await this.deps.outboxStore
         .appendDiagnostic({
-          id: `gc_evict_cb_err_${attachmentId}_${Date.now()}`,
-          timestamp: new Date().toISOString(),
+          id: `gc_evict_cb_err_${attachmentId}_${nowMs}`,
+          timestamp: nowIso,
           level: "warn",
           phase: "gc",
           message: `Failed to notify eviction callback for blob ${attachmentId}: ${message}`,
@@ -217,7 +219,7 @@ export class AttachmentSyncManager {
         const createdExpired = Number.isFinite(createdAtMs) && options.nowMs - createdAtMs >= graceMs;
         const orphanExpired = Number.isFinite(orphanAtMs) && options.nowMs - orphanAtMs >= graceMs;
         if (createdExpired || orphanExpired) {
-          if (await this.tryDeleteExpiredBlob(summary.attachmentId, onAttachmentEvicted)) {
+          if (await this.tryDeleteExpiredBlob(summary.attachmentId, options.nowMs, nowIso, onAttachmentEvicted)) {
             deletedCount += 1;
           }
         }
@@ -268,7 +270,7 @@ export class AttachmentSyncManager {
 
       const orphanedAtMs = Date.parse(summary.orphanedAt);
       if (Number.isFinite(orphanedAtMs) && options.nowMs - orphanedAtMs >= graceMs) {
-        if (await this.tryDeleteExpiredBlob(summary.attachmentId, onAttachmentEvicted)) {
+        if (await this.tryDeleteExpiredBlob(summary.attachmentId, options.nowMs, nowIso, onAttachmentEvicted)) {
           deletedCount += 1;
         }
       }

@@ -4,6 +4,7 @@ import type React from "react";
 import { cn } from "../lib/utils.ts";
 
 export interface KeyValueRow {
+  readonly id?: string | undefined;
   readonly label: React.ReactNode;
   readonly value: React.ReactNode;
   readonly mono?: boolean | undefined;
@@ -25,6 +26,12 @@ const COLUMN_CLASS: Readonly<Record<1 | 2 | 3 | 4, string>> = {
   4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
 };
 
+function getKeyValueRowBaseKey(row: KeyValueRow): string {
+  if (row.id !== undefined && row.id.length > 0) return `id:${row.id}`;
+  if (typeof row.label === "string" && row.label.length > 0) return `lbl:${row.label}`;
+  return "kv-node";
+}
+
 /** Compact definition grid shared by security, thread and binding panels. */
 export function KeyValueGrid({
   rows,
@@ -33,6 +40,17 @@ export function KeyValueGrid({
   className,
   testId,
 }: KeyValueGridProps): React.ReactElement {
+  const seenKeys = new Map<string, number>();
+  const keyedRows = rows.map((row) => {
+    const base = getKeyValueRowBaseKey(row);
+    const occurrence = (seenKeys.get(base) ?? 0) + 1;
+    seenKeys.set(base, occurrence);
+    return {
+      key: occurrence === 1 ? base : `${base}#${occurrence}`,
+      row,
+    };
+  });
+
   return (
     <dl
       className={cn(
@@ -43,10 +61,10 @@ export function KeyValueGrid({
       )}
       data-testid={testId}
     >
-      {rows.map((row, index) => (
+      {keyedRows.map(({ key, row }) => (
         <div
           className={cn("flex min-w-0 flex-col gap-0.5", row.spanFull && "sm:col-span-full")}
-          key={index}
+          key={key}
         >
           <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             {row.label}

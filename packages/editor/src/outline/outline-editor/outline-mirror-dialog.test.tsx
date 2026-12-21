@@ -259,5 +259,6 @@ describe("OutlineMirrorDialog", () => {
       () => domEnv!.document.body.textContent?.includes(enUS.common.pleaseRetry) ?? false,
       { timeoutMs: 3000 },
     );
+    expect(domEnv!.document.body.textContent).not.toContain("Remote architecture node");
   });
 });

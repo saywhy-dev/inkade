@@ -47,6 +47,15 @@ function PreviewStatsBadges({ previewResult }: { readonly previewResult: ImportP
 function PreviewWarnings({ count, warnings }: { readonly count: number; readonly warnings: readonly string[] }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   if (count === 0) return null;
+  const seen = new Map<string, number>();
+  const keyedWarnings = warnings.slice(0, 6).map((warning) => {
+    const occurrence = (seen.get(warning) ?? 0) + 1;
+    seen.set(warning, occurrence);
+    return {
+      key: occurrence === 1 ? warning : `${warning}#${occurrence}`,
+      warning,
+    };
+  });
   return (
     <div className="rounded-lg border border-warning-border bg-warning-subtle p-3 text-xs text-warning-text">
       <div className="mb-1 flex items-center gap-1.5 font-semibold">
@@ -54,7 +63,7 @@ function PreviewWarnings({ count, warnings }: { readonly count: number; readonly
         <span>{t("importHub.warningsHeading", { count })}</span>
       </div>
       <ul className="list-disc space-y-0.5 pl-4">
-        {warnings.slice(0, 6).map((warning, idx) => <li key={idx}>{warning}</li>)}
+        {keyedWarnings.map(({ key, warning }) => <li key={key}>{warning}</li>)}
       </ul>
     </div>
   );
@@ -68,6 +77,16 @@ function PreviewTable({ items }: { readonly items: ImportPreviewResult["items"] 
     skip: t("importHub.actionSkip"),
     rename: t("importHub.actionRename"),
   };
+  const seen = new Map<string, number>();
+  const keyedItems = items.map((item) => {
+    const base = `${item.sourcePath}|${item.title}|${item.action}|${item.targetSpaceName}`;
+    const occurrence = (seen.get(base) ?? 0) + 1;
+    seen.set(base, occurrence);
+    return {
+      key: occurrence === 1 ? base : `${base}#${occurrence}`,
+      item,
+    };
+  });
   return (
     <Table
       className="table-fixed text-left text-xs"
@@ -84,8 +103,8 @@ function PreviewTable({ items }: { readonly items: ImportPreviewResult["items"] 
         </TableRow>
       </TableHeader>
       <TableBody className="divide-y divide-border/60">
-        {items.map((item, idx) => (
-          <TableRow key={idx}>
+        {keyedItems.map(({ key, item }) => (
+          <TableRow key={key}>
             <TableCell className="truncate px-3 py-1.5 font-medium text-foreground">{item.title}</TableCell>
             <TableCell className="px-3 py-1.5">
               <Badge size="sm" variant="outline">{actionLabels[item.action] ?? item.action}</Badge>

@@ -319,4 +319,123 @@ describe("Wave 3.4 Single-Screen PDF Study", () => {
       JSON.stringify(inkadeQueryKeys.outlineNodes(asDocumentId("doc_article_1"))),
     );
   });
+
+  test("resets PDF mutation state on document switch and discards stale in-flight distill responses", async () => {
+    const { useAppStore } = await import("../store/app-store.ts");
+    const { useDocumentPdfStudy } = await import("./useDocumentPdfStudy.ts");
+    const docA = asDocumentId("doc_pdf_switch_a");
+    const docB = asDocumentId("doc_pdf_switch_b");
+    const makeAsset = (docId: ReturnType<typeof asDocumentId>, assetId: string): DocumentAsset => ({
+      id: assetId as DocumentAsset["id"],
+      workspaceId: "wks_1" as DocumentAsset["workspaceId"],
+      attachmentId: "att_1" as DocumentAsset["attachmentId"],
+      companionDocumentId: docId,
+      assetKind: "pdf",
+      filename: `${docId}.pdf`,
+      pageCount: 4,
+      annotations: [],
+      extractedPages: [{ page: 1, text: "Page 1" }, { page: 2, text: "Page 2" }],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      mimeType: null,
+      byteSize: null,
+    });
+
+    let resolveDistillA!: (res: Response) => void;
+    const distillAPromise = new Promise<Response>((resolve) => {
+      resolveDistillA = resolve;
+    });
+
+    const customFetch = (input: string | URL | Request): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const path = new URL(url, "http://127.0.0.1:3456").pathname;
+      if (path === `/api/v1/documents/${docA}/pdf-asset`) {
+        return Promise.resolve(new Response(JSON.stringify({ asset: makeAsset(docA, "ast_a") }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }));
+      }
+      if (path === `/api/v1/documents/${docB}/pdf-asset`) {
+        return Promise.resolve(new Response(JSON.stringify({ asset: makeAsset(docB, "ast_b") }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }));
+      }
+      if (path === "/api/v1/pdf-assets/ast_a/distill-page") {
+        return distillAPromise;
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }));
+    };
+
+    const client = new InkadeClient({ baseUrl: "http://127.0.0.1:3456", fetch: customFetch });
+    const canvasRef = { current: createRecordingCanvas() };
+    let studyRef: ReturnType<typeof useDocumentPdfStudy> | null = null;
+    const readStudy = () => studyRef;
+
+    function StudyProbe() {
+      const [docId, setDocId] = React.useState(docA);
+      const study = useDocumentPdfStudy({
+        documentId: docId,
+        isConnected: true,
+        canvasRef,
+      });
+      studyRef = study;
+      return (
+        <div>
+          <button
+            data-testid="switch-doc-b"
+            onClick={() => setDocId(docB)}
+            type="button"
+          >
+            Switch
+          </button>
+          <div data-testid="pdf-study-probe">{`${docId}:${study.currentPage}:${study.distillingPage ?? "idle"}`}</div>
+        </div>
+      );
+    }
+
+    useAppStore.setState({ toasts: [] });
+    const screen = await renderMobileScreen(
+      <InkadeSdkProvider client={client}>
+        <StudyProbe />
+      </InkadeSdkProvider>,
+    );
+    activeScreen = screen;
+
+    await screen.waitFor(() => readStudy()?.asset?.id === ("ast_a" as DocumentAsset["id"]));
+    readStudy()!.setPage(2);
+    await screen.waitFor(() => readStudy()?.currentPage === 2);
+
+    const inflight = readStudy()!.distillCurrentPage();
+    await screen.waitFor(() => readStudy()?.distillingPage === 2);
+
+    // Switch to docB while docA distill is still in flight
+    await screen.press(screen.getByTestId("switch-doc-b"));
+    await screen.waitFor(
+      () =>
+        readStudy()?.currentPage === 1 &&
+        readStudy()?.zoomScale === 1 &&
+        readStudy()?.distillingPage === null,
+    );
+
+    // Resolve stale docA distill -> must be discarded with zero toast
+    resolveDistillA(
+      new Response(
+        JSON.stringify({
+          assetId: "ast_a",
+          page: 2,
+          summaryMarkdown: "- stale",
+          createdNode: null,
+          usedFallback: false,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    expect(await inflight).toBeNull();
+    expect(useAppStore.getState().toasts).toHaveLength(0);
+    expect(readStudy()?.distillingPage).toBeNull();
+  });
 });

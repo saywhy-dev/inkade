@@ -16,7 +16,7 @@ import {
   Textarea,
 } from "@inkade/ui/primitives";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TechnicalErrorDetails } from "../core/UserFacingErrorNotice.tsx";
 import { LiquidTemplateEditor } from "./LiquidTemplateEditor.tsx";
 import type { TemplateEditorPreset, TemplateVariableSpec } from "./template-catalog.ts";
@@ -97,6 +97,11 @@ export function serializeTemplatePropertiesJson(rows: readonly TemplatePropertyR
   );
 }
 
+interface TemplatePropertyEntry {
+  readonly id: string;
+  readonly row: TemplatePropertyRow;
+}
+
 export function TemplatePropertiesBuilder({
   jsonValue,
   onChangeJson,
@@ -108,17 +113,37 @@ export function TemplatePropertiesBuilder({
   const { t } = useInkadeTranslation();
   const [mode, setMode] = useState<"visual" | "json">("visual");
   const parsed = useMemo(() => parseTemplatePropertiesJson(jsonValue), [jsonValue]);
-  const [rows, setRows] = useState<readonly TemplatePropertyRow[]>(parsed.rows);
+  const nextEntryIdRef = useRef(0);
+  const lastCommittedJsonRef = useRef<string | null>(null);
+  const [entries, setEntries] = useState<readonly TemplatePropertyEntry[]>(() =>
+    parsed.rows.map((row) => {
+      nextEntryIdRef.current += 1;
+      return { id: `prop_${nextEntryIdRef.current}`, row };
+    }),
+  );
+
+  const allocEntryId = (): string => {
+    nextEntryIdRef.current += 1;
+    return `prop_${nextEntryIdRef.current}`;
+  };
 
   useEffect(() => {
-    if (parsed.errorKind === "none") {
-      setRows(parsed.rows);
-    }
-  }, [parsed]);
+    if (parsed.errorKind !== "none") return;
+    if (jsonValue === lastCommittedJsonRef.current) return;
+    lastCommittedJsonRef.current = null;
+    setEntries((prev) =>
+      parsed.rows.map((row, idx) => ({
+        id: prev[idx]?.id ?? allocEntryId(),
+        row,
+      })),
+    );
+  }, [jsonValue, parsed]);
 
-  const commitRows = (nextRows: readonly TemplatePropertyRow[]) => {
-    setRows(nextRows);
-    onChangeJson(serializeTemplatePropertiesJson(nextRows));
+  const commitEntries = (nextEntries: readonly TemplatePropertyEntry[]) => {
+    setEntries(nextEntries);
+    const nextJson = serializeTemplatePropertiesJson(nextEntries.map((entry) => entry.row));
+    lastCommittedJsonRef.current = nextJson;
+    onChangeJson(nextJson);
   };
 
   const typeLabel = (type: TemplatePropertyType): string => {
@@ -166,7 +191,9 @@ export function TemplatePropertiesBuilder({
         {mode === "visual" ? (
           <Button
             disabled={disabled}
-            onClick={() => commitRows([...rows, { key: "", value: "", type: "text" }])}
+            onClick={() =>
+              commitEntries([...entries, { id: allocEntryId(), row: { key: "", value: "", type: "text" } }])
+            }
             size="xs"
             type="button"
             variant="outline"
@@ -197,7 +224,7 @@ export function TemplatePropertiesBuilder({
           size="sm"
           value={jsonValue}
         />
-      ) : rows.length === 0 ? (
+      ) : entries.length === 0 ? (
         <EmptyState
           className="rounded-md bg-muted/20 px-3 py-2.5"
           density="compact"
@@ -206,71 +233,84 @@ export function TemplatePropertiesBuilder({
         />
       ) : (
         <div className="flex flex-col gap-1.5">
-          {rows.map((row, idx) => (
-            <div
-              className="grid grid-cols-[minmax(0,1fr)_88px_minmax(0,1.6fr)_28px] items-start gap-1.5"
-              key={idx}
-            >
-              <Input
-                disabled={disabled}
-                onChange={(e) => {
-                  const key = e.target.value;
-                  commitRows(rows.map((r, i) => (i === idx ? { ...r, key } : r)));
-                }}
-                placeholder={t("templateEditor.propertyKeyPlaceholder")}
-                size="sm"
-                value={row.key}
-              />
+          {entries.map((entry) => {
+            const { id, row } = entry;
+            return (
+              <div
+                className="grid grid-cols-[minmax(0,1fr)_88px_minmax(0,1.6fr)_28px] items-start gap-1.5"
+                key={id}
+              >
+                <Input
+                  disabled={disabled}
+                  onChange={(e) => {
+                    const key = e.target.value;
+                    commitEntries(
+                      entries.map((item) => (item.id === id ? { ...item, row: { ...item.row, key } } : item)),
+                    );
+                  }}
+                  placeholder={t("templateEditor.propertyKeyPlaceholder")}
+                  size="sm"
+                  value={row.key}
+                />
 
-              <Select
-                disabled={disabled}
-                onValueChange={(nextType) => {
-                  if (isValidPropertyType(nextType)) {
-                    commitRows(rows.map((r, i) => (i === idx ? { ...r, type: nextType } : r)));
+                <Select
+                  disabled={disabled}
+                  onValueChange={(nextType) => {
+                    if (isValidPropertyType(nextType)) {
+                      commitEntries(
+                        entries.map((item) =>
+                          item.id === id ? { ...item, row: { ...item.row, type: nextType } } : item,
+                        ),
+                      );
+                    }
+                  }}
+                  value={row.type}
+                >
+                  <SelectTrigger className="w-full" size="sm">
+                    <SelectValue>{typeLabel(row.type)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {PROPERTY_TYPES.map((pt) => (
+                      <SelectItem key={pt} value={pt}>
+                        {typeLabel(pt)}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+
+                <LiquidTemplateEditor
+                  disabled={disabled}
+                  extraVariables={extraVariables}
+                  onChange={(nextVal) =>
+                    commitEntries(
+                      entries.map((item) =>
+                        item.id === id ? { ...item, row: { ...item.row, value: nextVal } } : item,
+                      ),
+                    )
                   }
-                }}
-                value={row.type}
-              >
-                <SelectTrigger className="w-full" size="sm">
-                  <SelectValue>{typeLabel(row.type)}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  {PROPERTY_TYPES.map((pt) => (
-                    <SelectItem key={pt} value={pt}>
-                      {typeLabel(pt)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
+                  placeholder={t("templateEditor.propertyValuePlaceholder")}
+                  preset={preset}
+                  sampleValues={sampleValues}
+                  showModeToggle={false}
+                  showToolbar={false}
+                  singleLine
+                  value={row.value}
+                />
 
-              <LiquidTemplateEditor
-                disabled={disabled}
-                extraVariables={extraVariables}
-                onChange={(nextVal) =>
-                  commitRows(rows.map((r, i) => (i === idx ? { ...r, value: nextVal } : r)))
-                }
-                placeholder={t("templateEditor.propertyValuePlaceholder")}
-                preset={preset}
-                sampleValues={sampleValues}
-                showModeToggle={false}
-                showToolbar={false}
-                singleLine
-                value={row.value}
-              />
-
-              <Button
-                aria-label={t("templateEditor.propertyRemoveAria")}
-                className="mt-0.5"
-                disabled={disabled}
-                onClick={() => commitRows(rows.filter((_, i) => i !== idx))}
-                size="icon-xs"
-                type="button"
-                variant="ghost"
-              >
-                <TrashIcon className="size-3.5 text-muted-foreground hover:text-[var(--destructive-text)]" />
-              </Button>
-            </div>
-          ))}
+                <Button
+                  aria-label={t("templateEditor.propertyRemoveAria")}
+                  className="mt-0.5"
+                  disabled={disabled}
+                  onClick={() => commitEntries(entries.filter((item) => item.id !== id))}
+                  size="icon-xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <TrashIcon className="size-3.5 text-muted-foreground hover:text-[var(--destructive-text)]" />
+                </Button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

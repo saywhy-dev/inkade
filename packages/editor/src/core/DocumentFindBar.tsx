@@ -61,6 +61,15 @@ export function DocumentFindBar({
   const [replaceText, setReplaceText] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [showReplace, setShowReplace] = useState(initialShowReplace);
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevInitialShowReplace, setPrevInitialShowReplace] = useState(initialShowReplace);
+  if (prevOpen !== open || prevInitialShowReplace !== initialShowReplace) {
+    setPrevOpen(open);
+    setPrevInitialShowReplace(initialShowReplace);
+    if (open && initialShowReplace) {
+      setShowReplace(true);
+    }
+  }
   const [status, setStatus] = useState<FindMatchStatus>(EMPTY_STATUS);
   const queryInputRef = useRef<HTMLInputElement | null>(null);
   const appliedQueryRef = useRef<{ query: string; caseSensitive: boolean } | null>(null);
@@ -90,7 +99,6 @@ export function DocumentFindBar({
 
   useLayoutEffect(() => {
     if (!open) return undefined;
-    setShowReplace((prev) => prev || initialShowReplace);
     const input = queryInputRef.current;
     input?.focus();
     input?.select();
@@ -102,7 +110,7 @@ export function DocumentFindBar({
       queryInputRef.current?.select();
     });
     return () => window.cancelAnimationFrame(id);
-  }, [open, initialShowReplace]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) {

@@ -31,7 +31,7 @@ import {
   extractEmbedMessageTarget,
   resolveAuthorizedEmbedSessionId,
 } from "./embed-session-guard.ts";
-import { sha256Hex } from "./tokens.ts";
+import { CALENDAR_FEED_TOKEN_PREFIX, sha256Hex } from "./tokens.ts";
 import {
   createCookieFetch,
   expectInkadeError,
@@ -1314,5 +1314,191 @@ describe("embed session guard ownership and target parsing", () => {
       ),
       { code: "VALIDATION_ERROR" },
     );
+  });
+
+  test("unit: principal expiry and parent feed-token checks honor injected now without monkey-patching Date.now", async () => {
+    let fakeNow = 1_950_000_000_000;
+    const workspaceId = asWorkspaceId("ws_principal_clock");
+    const tokenByHash = new Map<string, ApiTokenRecord>();
+    const tokenById = new Map<string, ApiTokenRecord>();
+    const touchedIds: string[] = [];
+
+    const register = async (
+      raw: string,
+      id: string,
+      overrides?: Partial<ApiTokenRecord>,
+    ): Promise<ApiTokenRecord> => {
+      const record: ApiTokenRecord = {
+        id: asApiTokenId(id),
+        workspaceId,
+        name: `Token ${id}`,
+        tokenPrefix: raw.slice(0, 12),
+        scope: {
+          permission: "admin",
+          spaceIds: "*",
+          includeDescendants: true,
+          denyHardDelete: true,
+        },
+        createdAt: new Date(fakeNow - 10_000).toISOString(),
+        updatedAt: new Date(fakeNow - 10_000).toISOString(),
+        lastUsedAt: null,
+        expiresAt: null,
+        revokedAt: null,
+        ...overrides,
+      };
+      tokenByHash.set(await sha256Hex(raw), record);
+      tokenById.set(record.id, record);
+      return record;
+    };
+
+    const fakeRepo = {
+      findApiTokenByHash: (hash: string) => {
+        const token = tokenByHash.get(hash);
+        return Promise.resolve(token ? { token, workspaceId: token.workspaceId } : null);
+      },
+      getApiTokenById: (_wsId: string, id: string) => Promise.resolve(tokenById.get(id) ?? null),
+      getWorkspaceMembership: () => Promise.resolve(null),
+      listSpaces: () => Promise.resolve([]),
+      touchApiTokenLastUsed: (id: string) => {
+        touchedIds.push(id);
+        return Promise.resolve();
+      },
+    } as unknown as WorkspaceAuthStore;
+
+    const fakeAuth = {
+      api: { getSession: () => Promise.resolve(null) },
+    } as unknown as InkadeAuth;
+
+    const lastTouchedByTokenId = new Map<string, number>();
+    const deps: PrincipalResolverDeps = {
+      kernel: testKernel(fakeRepo),
+      auth: fakeAuth,
+      lastTouchedByTokenId,
+      now: () => fakeNow,
+      defaultWorkspaceId: workspaceId,
+      localAutoAuth: false,
+    };
+
+    const boundaryRaw = "ink_boundary_tok";
+    const boundaryToken = await register(boundaryRaw, "tok_boundary", {
+      expiresAt: new Date(fakeNow + 1).toISOString(),
+    });
+    const reqBearer = () =>
+      new Request("http://localhost/api/v1/whoami", {
+        headers: { authorization: `Bearer ${boundaryRaw}` },
+      });
+
+    // expiresAt === now + 1 -> allowed
+    const allowed = await resolvePrincipalContextFromRequest(reqBearer(), deps);
+    expect(allowed.principal.kind).toBe("token");
+    expect(await resolveCurrentPrincipalScope(allowed.principal, testKernel(fakeRepo), () => fakeNow)).toEqual(
+      boundaryToken.scope,
+    );
+    expect(touchedIds).toEqual(["tok_boundary"]);
+
+    // Advance 1ms -> expiresAt === now -> rejected
+    fakeNow += 1;
+    await expectInkadeError(resolvePrincipalContextFromRequest(reqBearer(), deps), {
+      code: "UNAUTHORIZED",
+    });
+    expect(
+      await resolveCurrentPrincipalScope(allowed.principal, testKernel(fakeRepo), () => fakeNow),
+    ).toBeNull();
+
+    // Parent token expiry rejects derived calendar feed token at exact boundary
+    const parent = await register("ink_parent_tok", "tok_parent_feed", {
+      scope: {
+        permission: "admin",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: true,
+        allowGovernanceMutation: true,
+      },
+      expiresAt: new Date(fakeNow + 1).toISOString(),
+    });
+    const feedRaw = `${CALENDAR_FEED_TOKEN_PREFIX}derived_1`;
+    await register(feedRaw, "tok_feed_child", {
+      tokenPrefix: CALENDAR_FEED_TOKEN_PREFIX,
+      issuerRef: `token:${parent.id}`,
+      expiresAt: new Date(fakeNow + 60_000).toISOString(),
+    });
+    const reqFeed = () =>
+      new Request(`http://localhost/api/v1/calendar/feed.ics?token=${feedRaw}`, {
+        method: "GET",
+      });
+
+    const feedOk = await resolvePrincipalContextFromRequest(reqFeed(), deps);
+    expect(feedOk.principal.kind).toBe("token");
+    expect(feedOk.principal.scope.permission).toBe("read");
+
+    // Advance 1ms -> parent expiresAt === now -> derived feed token rejected
+    fakeNow += 1;
+    await expectInkadeError(resolvePrincipalContextFromRequest(reqFeed(), deps), {
+      code: "UNAUTHORIZED",
+    });
+
+    // Parent revoked -> derived feed token rejected
+    tokenById.set(parent.id, {
+      ...parent,
+      expiresAt: null,
+      revokedAt: new Date(fakeNow - 1).toISOString(),
+    });
+    await expectInkadeError(resolvePrincipalContextFromRequest(reqFeed(), deps), {
+      code: "UNAUTHORIZED",
+    });
+
+    // Parent narrowed with tagAllowlist or allowedTrustTiers -> derived feed token rejected (FORBIDDEN)
+    tokenById.set(parent.id, {
+      ...parent,
+      expiresAt: null,
+      revokedAt: null,
+      scope: { ...parent.scope, tagAllowlist: ["public"] },
+    });
+    await expectInkadeError(resolvePrincipalContextFromRequest(reqFeed(), deps), {
+      code: "FORBIDDEN",
+    });
+    tokenById.set(parent.id, {
+      ...parent,
+      expiresAt: null,
+      revokedAt: null,
+      scope: { ...parent.scope, allowedTrustTiers: ["owner_authored"] },
+    });
+    await expectInkadeError(resolvePrincipalContextFromRequest(reqFeed(), deps), {
+      code: "FORBIDDEN",
+    });
+
+    // Non-owner user issuer with missing membership -> derived feed token rejected (FORBIDDEN)
+    const userFeedRaw = `${CALENDAR_FEED_TOKEN_PREFIX}user_missing_1`;
+    await register(userFeedRaw, "tok_feed_user_missing", {
+      tokenPrefix: CALENDAR_FEED_TOKEN_PREFIX,
+      issuerRef: "user:usr_removed_member",
+      expiresAt: new Date(fakeNow + 60_000).toISOString(),
+    });
+    await expectInkadeError(
+      resolvePrincipalContextFromRequest(
+        new Request(`http://localhost/api/v1/calendar/feed.ics?token=${userFeedRaw}`, {
+          method: "GET",
+        }),
+        deps,
+      ),
+      { code: "FORBIDDEN" },
+    );
+
+    // Injected clock drives lastUsed throttle window cleanly
+    const throttleRaw = "ink_clock_throttle";
+    await register(throttleRaw, "tok_clock_throttle");
+    const reqThrottle = () =>
+      new Request("http://localhost/api/v1/whoami", {
+        headers: { authorization: `Bearer ${throttleRaw}` },
+      });
+    touchedIds.length = 0;
+    await resolvePrincipalContextFromRequest(reqThrottle(), deps);
+    expect(touchedIds).toEqual(["tok_clock_throttle"]);
+    fakeNow += 29_999;
+    await resolvePrincipalContextFromRequest(reqThrottle(), deps);
+    expect(touchedIds).toEqual(["tok_clock_throttle"]);
+    fakeNow += 1;
+    await resolvePrincipalContextFromRequest(reqThrottle(), deps);
+    expect(touchedIds).toEqual(["tok_clock_throttle", "tok_clock_throttle"]);
   });
 });

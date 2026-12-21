@@ -41,6 +41,12 @@ export interface OutlineMirrorDialogProps {
   readonly onClose: () => void;
 }
 
+type PullSearchState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "loading" }
+  | { readonly kind: "success"; readonly matches: readonly WorkspaceOutlineSearchMatch[] }
+  | { readonly kind: "error" };
+
 function OutlineMirrorDialogBody({
   state,
   currentDocumentId,
@@ -56,50 +62,24 @@ function OutlineMirrorDialogBody({
   const { t } = useInkadeTranslation();
   const [query, setQuery] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [matches, setMatches] = useState<readonly WorkspaceOutlineSearchMatch[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState(false);
+  const [searchState, setSearchState] = useState<PullSearchState>({ kind: "idle" });
   const [selectedIndex, setSelectedIndex] = useState(0);
 
+  const trimmedQuery = query.trim();
+
   useEffect(() => {
-    if (state.mode !== "pull") return;
+    if (state.mode !== "pull" || !onSearchWorkspaceNodes) return;
 
     let cancelled = false;
-    const trimmed = query.trim();
-    setSearchError(false);
-
-    if (!onSearchWorkspaceNodes) {
-      const localMatches: WorkspaceOutlineSearchMatch[] = localNodes
-        .filter(
-          (n) =>
-            n.deletedAt === null &&
-            (!trimmed || n.contentText.toLowerCase().includes(trimmed.toLowerCase())),
-        )
-        .slice(0, 20)
-        .map((node) => ({
-          node,
-          documentId: currentDocumentId,
-          documentTitle: t("outline.defaultTitle"),
-        }));
-      setMatches(localMatches);
-      return;
-    }
-
-    setSearching(true);
+    setSearchState({ kind: "loading" });
     const timer = setTimeout(() => {
-      void onSearchWorkspaceNodes(trimmed)
+      void onSearchWorkspaceNodes(trimmedQuery)
         .then((res) => {
-          if (!cancelled) setMatches(res);
+          if (!cancelled) setSearchState({ kind: "success", matches: res });
         })
         .catch((err) => {
           console.error("[OutlineMirrorDialog] workspace node search failed:", err);
-          if (!cancelled) {
-            setMatches([]);
-            setSearchError(true);
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false);
+          if (!cancelled) setSearchState({ kind: "error" });
         });
     }, 150);
 
@@ -107,13 +87,40 @@ function OutlineMirrorDialogBody({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [currentDocumentId, localNodes, onSearchWorkspaceNodes, query, state.mode, t]);
+  }, [onSearchWorkspaceNodes, state.mode, trimmedQuery]);
+
+  const localPullMatches: readonly WorkspaceOutlineSearchMatch[] =
+    state.mode === "pull" && !onSearchWorkspaceNodes
+      ? localNodes
+          .filter(
+            (n) =>
+              n.deletedAt === null &&
+              (!trimmedQuery || n.contentText.toLowerCase().includes(trimmedQuery.toLowerCase())),
+          )
+          .slice(0, 20)
+          .map((node) => ({
+            node,
+            documentId: currentDocumentId,
+            documentTitle: t("outline.defaultTitle"),
+          }))
+      : [];
+
+  let matches: readonly WorkspaceOutlineSearchMatch[] = [];
+  if (state.mode === "pull") {
+    if (!onSearchWorkspaceNodes) {
+      matches = localPullMatches;
+    } else if (searchState.kind === "success") {
+      matches = searchState.matches;
+    }
+  }
+  const searching = state.mode === "pull" && Boolean(onSearchWorkspaceNodes) && searchState.kind === "loading";
+  const searchError = state.mode === "pull" && Boolean(onSearchWorkspaceNodes) && searchState.kind === "error";
 
   const outlineDocs = workspaceDocs.filter(
     (d) =>
       d.kind === DOCUMENT_KINDS.byKey.Outline &&
       d.id !== currentDocumentId &&
-      (!query.trim() || d.title.toLowerCase().includes(query.trim().toLowerCase())),
+      (!trimmedQuery || d.title.toLowerCase().includes(trimmedQuery.toLowerCase())),
   );
 
   const activeListCount = state.mode === "push" ? outlineDocs.length : matches.length;

@@ -129,4 +129,34 @@ describe("Backup import Wave 1A fixes", () => {
     await clickButtonWithText(document.body, "Roll back batch");
     expect(rollbacks).toBe(1);
   });
+
+  test("renders duplicate warnings and duplicate preview items without duplicate-key errors", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const consoleErrors: string[] = [];
+    const origError = console.error;
+    console.error = (...args: unknown[]) => {
+      consoleErrors.push(args.map(String).join(" "));
+      origError(...args);
+    };
+    try {
+      const dupPreview: ImportPreviewResult = {
+        ...makePreview(2),
+        warnings: ["Duplicate heading", "Duplicate heading"],
+        items: [makeItem(0), makeItem(0)],
+      };
+      rendered = await renderWithApp(
+        <BackupImportPreviewPanel
+          commitLoading={false}
+          onBack={() => undefined}
+          onCommit={() => undefined}
+          previewResult={dupPreview}
+        />,
+      );
+      expect(rendered.container.querySelectorAll("tbody tr")).toHaveLength(2);
+      expect(rendered.container.querySelectorAll("ul li")).toHaveLength(2);
+      expect(consoleErrors.some((msg) => msg.includes("same key"))).toBe(false);
+    } finally {
+      console.error = origError;
+    }
+  });
 });

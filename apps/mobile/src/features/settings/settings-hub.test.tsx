@@ -876,4 +876,97 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
       await engine.stop().catch(() => undefined);
     }
   }, 20_000);
+
+  test("SyncHealthContent enforces mutual exclusion across protocol actions and retains discard error until closed", async () => {
+    const { SyncHealthContent } = await import("./SyncHealthContent.tsx");
+    const { SyncEngineProvider } = await import("@inkade/sdk/react");
+    const { MemoryOutboxStore, MemoryReplicaStore, SingleTabLeaderElector, createSdkSyncTransport } =
+      await import("@inkade/sync-engine");
+    const { InkadeClient } = await import("@inkade/sdk");
+
+    const replica = new MemoryReplicaStore("ns_mutex_mobile");
+    const outbox = new MemoryOutboxStore("ns_mutex_mobile");
+    const engine = new SyncEngine({
+      namespace: "ns_mutex_mobile",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport: createSdkSyncTransport(
+        new InkadeClient({
+          baseUrl: "https://mock.inkade.test",
+          token: "tok_mobile_test",
+          fetch: globalThis.fetch,
+        }),
+      ),
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+      namespaceProtocolVersion: 2,
+      uncommittedDrafts: [
+        {
+          documentId: asDocumentId("doc_mutex_mobile"),
+          baseVersion: 1,
+          protocolVersion: 2,
+          incompatibleReason: "legacy_draft",
+        },
+      ],
+    });
+    await engine.start();
+
+    let resolveRecheck!: () => void;
+    const recheckGate = new Promise<void>((resolve) => {
+      resolveRecheck = resolve;
+    });
+    const recheckSpy = spyOn(engine, "recheckProtocolCompatibility").mockImplementation(async () => {
+      await recheckGate;
+      return engine.getState().protocolMismatch!;
+    });
+    const exportSpy = spyOn(engine, "exportAllNamespaceEscapeBundles");
+    const discardSpy = spyOn(engine, "confirmDiscardProtocolMismatchAndResetReplica").mockRejectedValueOnce(
+      new Error("quota exceeded"),
+    );
+
+    try {
+      const screen = await renderMobileScreen(
+        <SyncEngineProvider engine={engine} outboxStore={outbox} replicaStore={replica}>
+          <SyncHealthContent />
+        </SyncEngineProvider>,
+      );
+      activeScreen = screen;
+
+      await screen.waitFor(() => screen.queryByTestId("mobile-protocol-recheck-btn"), 10_000);
+      await screen.press(screen.getByTestId("mobile-protocol-recheck-btn"));
+
+      // While rechecking, export and discard buttons are mutually disabled
+      expect(screen.getByTestId("mobile-protocol-export-btn").getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByTestId("mobile-protocol-discard-btn").getAttribute("aria-disabled")).toBe("true");
+      await screen.press(screen.getByTestId("mobile-protocol-export-btn"));
+      expect(exportSpy).not.toHaveBeenCalled();
+
+      resolveRecheck();
+      await screen.waitFor(
+        () => screen.getByTestId("mobile-protocol-discard-btn").getAttribute("aria-disabled") !== "true",
+        10_000,
+      );
+
+      // Open discard confirm, fail once -> confirm sheet stays open with error message
+      await screen.press(screen.getByTestId("mobile-protocol-discard-btn"));
+      await screen.waitFor(() => screen.queryByTestId("settings-protocol-discard-confirm"), 10_000);
+      const confirmSheet = screen.getByTestId("settings-protocol-discard-confirm");
+      const confirmBtn = Array.from(confirmSheet.querySelectorAll<HTMLElement>("button")).find(
+        (btn) => btn.textContent?.includes(enUS.settings.syncRebuildConfirmAction),
+      );
+      expect(confirmBtn).toBeTruthy();
+      await screen.press(confirmBtn!);
+      await screen.waitFor(() => discardSpy.mock.calls.length === 1, 10_000);
+      await screen.waitFor(() => screen.queryByTestId("confirm-action-error"), 10_000);
+      expect(screen.getByTestId("confirm-action-error").textContent).toContain(
+        enUS.mobile.offline.errorStorageFull,
+      );
+    } finally {
+      recheckSpy.mockRestore();
+      exportSpy.mockRestore();
+      discardSpy.mockRestore();
+      await engine.stop().catch(() => undefined);
+    }
+  }, 20_000);
 });

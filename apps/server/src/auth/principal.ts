@@ -53,9 +53,10 @@ export function extractRequestedWorkspaceId(req: Request): string | null {
 function shouldTouchLastUsed(
   lastTouchedByTokenId: Map<string, number> | undefined,
   tokenId: string,
+  nowFn: () => number,
 ): boolean {
   const tracker = lastTouchedByTokenId ?? defaultLastTouchedByTokenId;
-  const now = Date.now();
+  const now = nowFn();
   const prev = tracker.get(tokenId) ?? 0;
   if (now - prev < LAST_USED_TOUCH_INTERVAL_MS) {
     return false;
@@ -82,6 +83,7 @@ export interface PrincipalResolverDeps {
   readonly auth: InkadeAuth;
   readonly embedTickets?: EmbedTicketManager | undefined;
   readonly lastTouchedByTokenId?: Map<string, number> | undefined;
+  readonly now?: (() => number) | undefined;
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;
 }
@@ -125,11 +127,12 @@ async function validateCalendarFeedCredential(
   }
   const [, issuerType, issuerId] = match;
   if (issuerType === "token") {
+    const now = deps.now ?? Date.now;
     const parent = await deps.kernel.workspaceAuth.getApiTokenById(token.workspaceId, issuerId!);
     if (
       !parent ||
       parent.revokedAt !== null ||
-      (parent.expiresAt !== null && Date.parse(parent.expiresAt) <= Date.now())
+      (parent.expiresAt !== null && Date.parse(parent.expiresAt) <= now())
     ) {
       throw new InkadeError(
         "UNAUTHORIZED",
@@ -196,7 +199,8 @@ async function resolveApiTokenPrincipal(
   if (token.revokedAt !== null) {
     throw new InkadeError("TOKEN_REVOKED", "API token has been revoked");
   }
-  if (token.expiresAt !== null && Date.parse(token.expiresAt) <= Date.now()) {
+  const now = deps.now ?? Date.now;
+  if (token.expiresAt !== null && Date.parse(token.expiresAt) <= now()) {
     throw new InkadeError("UNAUTHORIZED", "API token has expired");
   }
 
@@ -219,7 +223,7 @@ async function resolveApiTokenPrincipal(
     await validateCalendarFeedCredential(token, deps);
   }
 
-  if (shouldTouchLastUsed(deps.lastTouchedByTokenId, token.id)) {
+  if (shouldTouchLastUsed(deps.lastTouchedByTokenId, token.id, now)) {
     void deps.kernel.workspaceAuth.touchApiTokenLastUsed(token.id).catch((err) => {
       console.warn("touchApiTokenLastUsed failed:", err);
     });
@@ -423,6 +427,7 @@ async function resolveLocalAutoAuthPrincipal(
 export async function resolveCurrentPrincipalScope(
   principal: Principal,
   kernel: WorkspaceAuthKernel,
+  now: () => number = Date.now,
 ): Promise<TokenScope | null> {
   if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
     if (principal.userId === DEFAULT_LOCAL_OWNER_ID) {
@@ -444,7 +449,7 @@ export async function resolveCurrentPrincipalScope(
   );
   if (!latest) return null;
   if (latest.revokedAt !== null) return null;
-  if (latest.expiresAt !== null && Date.parse(latest.expiresAt) <= Date.now()) {
+  if (latest.expiresAt !== null && Date.parse(latest.expiresAt) <= now()) {
     return null;
   }
   return latest.scope;

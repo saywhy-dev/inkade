@@ -16,6 +16,7 @@ import type React from "react";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useEmbedConfig } from "../lib/embed-config.ts";
 import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
+import type { CachedSessionSnapshot } from "../lib/session-snapshot.ts";
 import { formatSyncLifecycleError } from "../lib/sync-runtime/web-session-fence.ts";
 import { reconcileWebPersistedFenceOnBoot } from "../lib/sync-runtime/web-session-lifecycle.ts";
 import {
@@ -119,7 +120,8 @@ function useAuthGateState(
     isTauriDesktop && configuredBaseUrl.length > 0 ? configuredBaseUrl : undefined;
 
   const isNavigatorOffline = typeof navigator !== "undefined" && navigator.onLine === false;
-  const [offlineEnabledBlock, setOfflineEnabledBlock] = useState(false);
+  const offlineSnapshotState = useState<CachedSessionSnapshot | null>(null);
+  const offlineEnabledBlock = offlineSnapshotState[0] !== null;
 
   const sessionBootQuery = useQuery({
     queryKey: inkadeQueryKeys.sessionBoot(),
@@ -181,7 +183,7 @@ function useAuthGateState(
           ? priorCachedWhoami
           : undefined;
 
-  const { offlineSnapshot, effectiveOfflineSnapshot, reverifyOnlineSession } =
+  const { effectiveOfflineSnapshot, reverifyOnlineSession } =
     useAuthOfflineFallback({
       client,
       queryClient,
@@ -195,11 +197,8 @@ function useAuthGateState(
       whoamiError: derivedBootAuthError,
       whoamiIsError: derivedBootAuthError !== undefined,
       onRefetchQueries: refetchQueries,
+      offlineSnapshotState,
     });
-
-  useEffect(() => {
-    setOfflineEnabledBlock(offlineSnapshot !== null);
-  }, [offlineSnapshot]);
 
   return {
     sessionBootQuery,

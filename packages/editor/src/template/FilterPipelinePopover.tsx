@@ -34,8 +34,20 @@ export function FilterPipelinePopover({
 }: FilterPipelinePopoverProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const parsedInitial = useMemo(() => parseVariableExpression(innerExpr), [innerExpr]);
-  const [rootVar, setRootVar] = useState(parsedInitial.root);
-  const [steps, setSteps] = useState<readonly ParsedTemplateFilterStep[]>(parsedInitial.filters);
+  const rootVar = parsedInitial.root;
+  const [stepsDraft, setStepsDraft] = useState<{
+    readonly forExpr: string;
+    readonly steps: readonly ParsedTemplateFilterStep[];
+  } | null>(null);
+  const steps =
+    stepsDraft && stepsDraft.forExpr === innerExpr
+      ? stepsDraft.steps
+      : parsedInitial.filters;
+  const updateSteps = (
+    updater: (prev: readonly ParsedTemplateFilterStep[]) => readonly ParsedTemplateFilterStep[],
+  ): void => {
+    setStepsDraft({ forExpr: innerExpr, steps: updater(steps) });
+  };
   const [filterSearch, setFilterSearch] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const anchorRectRef = useRef<DOMRect | null>(anchorRect);
@@ -43,11 +55,6 @@ export function FilterPipelinePopover({
     anchorRectRef.current = anchorRect;
   });
   const [coords, setCoords] = useState<{ readonly x: number; readonly y: number } | null>(null);
-
-  useEffect(() => {
-    setRootVar(parsedInitial.root);
-    setSteps(parsedInitial.filters);
-  }, [parsedInitial]);
 
   const left = anchorRect?.left;
   const top = anchorRect?.top;
@@ -169,7 +176,7 @@ export function FilterPipelinePopover({
                   className="h-6 flex-1 font-mono text-[11px]"
                   onChange={(e) => {
                     const nextArgs = e.target.value;
-                    setSteps((prev) =>
+                    updateSteps((prev) =>
                       prev.map((item, idx) =>
                         idx === index ? { ...item, args: nextArgs } : item,
                       ),
@@ -181,7 +188,7 @@ export function FilterPipelinePopover({
                 />
                 <Button
                   aria-label={t("templateEditor.filterRemoveAria", { name: step.name })}
-                  onClick={() => setSteps((prev) => prev.filter((_, idx) => idx !== index))}
+                  onClick={() => updateSteps((prev) => prev.filter((_, idx) => idx !== index))}
                   size="icon-xs"
                   type="button"
                   variant="ghost"
@@ -206,7 +213,7 @@ export function FilterPipelinePopover({
                 className="h-5 px-1.5 text-[11px]"
                 key={spec.name}
                 onClick={() =>
-                  setSteps((prev) => [
+                  updateSteps((prev) => [
                     ...prev,
                     { name: spec.name, args: spec.hasArg ? (spec.defaultArg ?? "") : "" },
                   ])

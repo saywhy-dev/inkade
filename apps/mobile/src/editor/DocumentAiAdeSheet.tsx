@@ -36,6 +36,12 @@ export interface DocumentAiAdeSheetProps {
   readonly onClose: () => void;
 }
 
+type AiAdeTaskState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "streaming" }
+  | { readonly kind: "applying" }
+  | { readonly kind: "error"; readonly message: string };
+
 function resolveAiAdeTitle(
   tab: DocumentAiAdeTab,
   t: (key: "mobile.doc.aiAskTitle" | "mobile.doc.aiRewriteTitle") => string,
@@ -65,9 +71,10 @@ export function DocumentAiAdeSheet({
   const [rewrittenText, setRewrittenText] = useState("");
   const [askPrompt, setAskPrompt] = useState("");
   const [askAnswer, setAskAnswer] = useState("");
-  const [streaming, setStreaming] = useState(false);
-  const [applying, setApplying] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [taskState, setTaskState] = useState<AiAdeTaskState>({ kind: "idle" });
+  const streaming = taskState.kind === "streaming";
+  const applying = taskState.kind === "applying";
+  const errorMessage = taskState.kind === "error" ? taskState.message : null;
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -77,9 +84,7 @@ export function DocumentAiAdeSheet({
     setRewrittenText("");
     setAskPrompt("");
     setAskAnswer("");
-    setErrorMessage(null);
-    setStreaming(false);
-    setApplying(false);
+    setTaskState({ kind: "idle" });
     return () => {
       abortRef.current?.abort();
       abortRef.current = null;
@@ -101,7 +106,7 @@ export function DocumentAiAdeSheet({
       abortRef.current.abort();
       abortRef.current = null;
     }
-    setStreaming(false);
+    setTaskState((prev) => (prev.kind === "streaming" ? { kind: "idle" } : prev));
     onRestoreSelection?.();
   };
 
@@ -119,14 +124,13 @@ export function DocumentAiAdeSheet({
   }): Promise<void> => {
     const client = sdkCtx?.client;
     if (!client) {
-      setErrorMessage(t("mobile.doc.aiRewriteError"));
+      setTaskState({ kind: "error", message: t("mobile.doc.aiRewriteError") });
       return;
     }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setStreaming(true);
-    setErrorMessage(null);
+    setTaskState({ kind: "streaming" });
     args.resetOutput();
     try {
       await args.execute(controller.signal);
@@ -135,21 +139,23 @@ export function DocumentAiAdeSheet({
       if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
         return;
       }
-      setErrorMessage(t("mobile.doc.aiRewriteError"));
+      setTaskState({ kind: "error", message: t("mobile.doc.aiRewriteError") });
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setStreaming(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setTaskState((prev) => (prev.kind === "streaming" ? { kind: "idle" } : prev));
+      }
     }
   };
 
   const handleRunRewrite = (): void => {
     if (!quote) {
-      setErrorMessage(t("mobile.doc.aiRewriteEmpty"));
+      setTaskState({ kind: "error", message: t("mobile.doc.aiRewriteEmpty") });
       return;
     }
     const client = sdkCtx?.client;
     if (!client) {
-      setErrorMessage(t("mobile.doc.aiRewriteError"));
+      setTaskState({ kind: "error", message: t("mobile.doc.aiRewriteError") });
       return;
     }
     void runStreamingTask({
@@ -177,9 +183,8 @@ export function DocumentAiAdeSheet({
   };
 
   const handleApplyRewrite = async (): Promise<void> => {
-    if (!selection || !rewrittenText.trim() || applying) return;
-    setApplying(true);
-    setErrorMessage(null);
+    if (!selection || !rewrittenText.trim() || taskState.kind === "applying" || taskState.kind === "streaming") return;
+    setTaskState({ kind: "applying" });
     try {
       const ok = await onApplyRewrite({
         documentId: document.id,
@@ -190,18 +195,17 @@ export function DocumentAiAdeSheet({
       });
       if (!ok) {
         void triggerOutcomeHaptic(hapticsEnabled, "error");
-        setErrorMessage(t("mobile.doc.aiRewriteApplyFailed"));
+        setTaskState({ kind: "error", message: t("mobile.doc.aiRewriteApplyFailed") });
         return;
       }
+      setTaskState({ kind: "idle" });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("mobile.doc.aiRewriteApplied"), tone: "success" });
       onClearSelection();
       onClose();
     } catch {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      setErrorMessage(t("mobile.doc.aiRewriteApplyFailed"));
-    } finally {
-      setApplying(false);
+      setTaskState({ kind: "error", message: t("mobile.doc.aiRewriteApplyFailed") });
     }
   };
 
@@ -210,7 +214,7 @@ export function DocumentAiAdeSheet({
     if (!cleanPrompt || !quote) return;
     const client = sdkCtx?.client;
     if (!client) {
-      setErrorMessage(t("mobile.doc.aiRewriteError"));
+      setTaskState({ kind: "error", message: t("mobile.doc.aiRewriteError") });
       return;
     }
     void runStreamingTask({
@@ -251,7 +255,7 @@ export function DocumentAiAdeSheet({
           onChange={(next) => {
             void triggerSelectionHaptic(hapticsEnabled);
             cancelInFlight();
-            setErrorMessage(null);
+            setTaskState({ kind: "idle" });
             setTab(next as DocumentAiAdeTab);
           }}
         />

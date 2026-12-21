@@ -13,7 +13,7 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
@@ -22,6 +22,12 @@ import { MOBILE_PDF_STUDY_VIEWS } from "@inkade/core";
 const MIN_PDF_ZOOM = 0.75;
 const MAX_PDF_ZOOM = 2.0;
 const PDF_ZOOM_STEP = 0.25;
+
+type PdfMutationState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "creating_annotation" }
+  | { readonly kind: "deleting_annotation"; readonly annotationId: string }
+  | { readonly kind: "distilling"; readonly page: number };
 
 const DEFAULT_HIGHLIGHT_RECT: PdfRect = {
   x: 0.08,
@@ -97,14 +103,22 @@ export function useDocumentPdfStudy({
   );
   const [currentPage, setCurrentPage] = useState(normalizedInitialPage ?? 1);
   const [zoomScale, setZoomScale] = useState(1);
-  const [creatingAnnotation, setCreatingAnnotation] = useState(false);
-  const [deletingAnnotationId, setDeletingAnnotationId] = useState<string | null>(null);
-  const [distillingPage, setDistillingPage] = useState<number | null>(null);
+  const [mutationState, setMutationState] = useState<PdfMutationState>({ kind: "idle" });
+  const requestEpochRef = useRef(0);
+  const creatingAnnotation = mutationState.kind === "creating_annotation";
+  const deletingAnnotationId =
+    mutationState.kind === "deleting_annotation" ? mutationState.annotationId : null;
+  const distillingPage = mutationState.kind === "distilling" ? mutationState.page : null;
 
   useEffect(() => {
+    requestEpochRef.current += 1;
     setActiveViewState(normalizedInitialPage ? "pdf" : "outline");
     setCurrentPage(normalizedInitialPage ?? 1);
     setZoomScale(1);
+    setMutationState({ kind: "idle" });
+    return () => {
+      requestEpochRef.current += 1;
+    };
   }, [documentId, normalizedInitialPage]);
 
   const assetQuery = useQuery({
@@ -177,8 +191,11 @@ export function useDocumentPdfStudy({
     }): Promise<boolean> => {
       const client = sdkCtx?.client;
       const cleanQuote = input.quote.trim();
-      if (!client || !asset || !documentId || !cleanQuote) return false;
-      setCreatingAnnotation(true);
+      if (!client || !asset || !documentId || !cleanQuote || mutationState.kind !== "idle") {
+        return false;
+      }
+      const epoch = requestEpochRef.current;
+      setMutationState({ kind: "creating_annotation" });
       try {
         const payload: CreatePdfAnnotationInput = {
           page: clampedPage,
@@ -188,60 +205,84 @@ export function useDocumentPdfStudy({
           createCompanionNode: true,
         };
         await client.pdf.createAnnotation(asset.id, payload);
+        if (epoch !== requestEpochRef.current) return false;
         await invalidatePdfAndOutline();
+        if (epoch !== requestEpochRef.current) return false;
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("mobile.pdf.highlightSaved"), tone: "success" });
         return true;
       } catch {
+        if (epoch !== requestEpochRef.current) return false;
         void triggerOutcomeHaptic(hapticsEnabled, "error");
         showToast({ message: t("mobile.pdf.highlightFailed"), tone: "error" });
         return false;
       } finally {
-        setCreatingAnnotation(false);
+        if (epoch === requestEpochRef.current) {
+          setMutationState((prev) => (prev.kind === "creating_annotation" ? { kind: "idle" } : prev));
+        }
       }
     },
-    [asset, clampedPage, documentId, hapticsEnabled, invalidatePdfAndOutline, sdkCtx?.client, showToast, t],
+    [asset, clampedPage, documentId, hapticsEnabled, invalidatePdfAndOutline, mutationState.kind, sdkCtx?.client, showToast, t],
   );
 
   const deleteHighlight = useCallback(
     async (annotationId: string): Promise<boolean> => {
       const client = sdkCtx?.client;
-      if (!client || !asset || !documentId) return false;
-      setDeletingAnnotationId(annotationId);
+      if (!client || !asset || !documentId || mutationState.kind !== "idle") return false;
+      const epoch = requestEpochRef.current;
+      setMutationState({ kind: "deleting_annotation", annotationId });
       try {
         await client.pdf.deleteAnnotation(asset.id, annotationId);
+        if (epoch !== requestEpochRef.current) return false;
         await invalidatePdfAndOutline();
+        if (epoch !== requestEpochRef.current) return false;
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         return true;
       } catch {
+        if (epoch !== requestEpochRef.current) return false;
         void triggerOutcomeHaptic(hapticsEnabled, "error");
         showToast({ message: t("mobile.pdf.highlightFailed"), tone: "error" });
         return false;
       } finally {
-        setDeletingAnnotationId(null);
+        if (epoch === requestEpochRef.current) {
+          setMutationState((prev) =>
+            prev.kind === "deleting_annotation" && prev.annotationId === annotationId
+              ? { kind: "idle" }
+              : prev,
+          );
+        }
       }
     },
-    [asset, documentId, hapticsEnabled, invalidatePdfAndOutline, sdkCtx?.client, showToast, t],
+    [asset, documentId, hapticsEnabled, invalidatePdfAndOutline, mutationState.kind, sdkCtx?.client, showToast, t],
   );
 
   const distillCurrentPage = useCallback(async (): Promise<PdfDistillPageResult | null> => {
     const client = sdkCtx?.client;
-    if (!client || !asset || !documentId) return null;
-    setDistillingPage(clampedPage);
+    if (!client || !asset || !documentId || mutationState.kind !== "idle") return null;
+    const epoch = requestEpochRef.current;
+    const targetPage = clampedPage;
+    setMutationState({ kind: "distilling", page: targetPage });
     try {
-      const result = await client.pdf.distillPage(asset.id, { page: clampedPage });
+      const result = await client.pdf.distillPage(asset.id, { page: targetPage });
+      if (epoch !== requestEpochRef.current) return null;
       await invalidatePdfAndOutline();
+      if (epoch !== requestEpochRef.current) return null;
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("mobile.pdf.distillSuccess"), tone: "success" });
       return result;
     } catch {
+      if (epoch !== requestEpochRef.current) return null;
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: t("mobile.pdf.distillFailed"), tone: "error" });
       return null;
     } finally {
-      setDistillingPage(null);
+      if (epoch === requestEpochRef.current) {
+        setMutationState((prev) =>
+          prev.kind === "distilling" && prev.page === targetPage ? { kind: "idle" } : prev,
+        );
+      }
     }
-  }, [asset, clampedPage, documentId, hapticsEnabled, invalidatePdfAndOutline, sdkCtx?.client, showToast, t]);
+  }, [asset, clampedPage, documentId, hapticsEnabled, invalidatePdfAndOutline, mutationState.kind, sdkCtx?.client, showToast, t]);
 
   const pageAnnotations = useMemo(
     () => (asset?.annotations ?? []).filter((ann) => ann.page === clampedPage),

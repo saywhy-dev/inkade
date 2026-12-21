@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asSpaceId, type DocumentRecord } from "@inkade/core";
+import { asDocumentId, asSpaceId, asWorkspaceId, type DocumentRecord } from "@inkade/core";
 import type React from "react";
 import {
   runSingleFlightSaveLoop,
@@ -7,26 +7,40 @@ import {
 } from "./document-autosave-flight.ts";
 import type { DocumentConflictState } from "./useDocumentDetailMutations.ts";
 
-function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
-  const base = {
+function makeDoc(overrides: Partial<Omit<DocumentRecord, "kind">> = {}): DocumentRecord {
+  const base: DocumentRecord = {
     id: asDocumentId("doc_autosave_baseline_1"),
-    workspaceId: "ws_1" as DocumentRecord["workspaceId"],
+    workspaceId: asWorkspaceId("ws_1"),
     spaceId: asSpaceId("spc_1"),
-    kind: "article" as const,
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    kind: "article",
     title: "Baseline test",
+    icon: null,
+    docStatus: null,
+    slug: "baseline-test",
+    dailyDate: null,
     contentMarkdown: "server markdown v2",
     contentText: "server markdown v2",
-    excerpt: null,
+    excerpt: "server markdown v2",
     tags: [],
-    properties: {},
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: null,
     version: 2,
-    archivedAt: null,
+    pinned: false,
+    unreadAgentUpdate: false,
+    lastEditedByType: "human",
     trashedAt: null,
+    trashGeneration: null,
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
-    trustTier: "human" as const,
   };
-  return { ...base, ...overrides } as DocumentRecord;
+  return { ...base, ...overrides };
 }
 
 describe("document autosave empty server baseline fail-closed", () => {

@@ -97,6 +97,7 @@ export function TemplateManager({
             canDelete={state.templates.length > 1}
             form={state.form}
             isDirty={state.isDirty}
+            key={state.selected.id}
             onDeleteSelected={() => void state.handleDeleteSelected()}
             onSubmitSave={() => void state.handleSaveSelected()}
             onToggleTester={() => state.setTesterOpen((v) => !v)}

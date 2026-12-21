@@ -15,8 +15,9 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
+  inkadeQueries,
   useInkadeAiSettings,
-  useInkadeSearchIndexStatus,
+  useInkadeClient,
   useInkadeStorageBuckets,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
@@ -24,7 +25,7 @@ import {
   useTestEmbeddingMutation,
   useUpdateAiSettingsMutation,
 } from "@inkade/sdk/react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { getPermissionLabel } from "../../features/shell/document-kind-ui-registry.ts";
@@ -199,9 +200,10 @@ function createInstantAiToggle(
 
 export function useIntelligenceSettings() {
   const { t } = useInkadeTranslation();
+  const client = useInkadeClient();
   const [lastResult, setLastResult] = useState<ReindexSearchResult | null>(null);
   const [lastEmbTest, setLastEmbTest] = useState<TestEmbeddingResult | null>(null);
-  const [pollIndexActive, setPollIndexActive] = useState(false);
+  const [reindexRequested, setReindexRequested] = useState(false);
 
   const aiSchema = useMemo(() => createIntelligenceFormSchema(t), [t]);
   const aiForm = useForm<AiFormValues>({ resolver: zodResolver(aiSchema), defaultValues: AI_FORM_DEFAULTS });
@@ -219,11 +221,11 @@ export function useIntelligenceSettings() {
   const whoamiQuery = useInkadeWhoami();
   const bucketsQuery = useInkadeStorageBuckets();
   const aiSettingsQuery = useInkadeAiSettings();
-  const indexStatusQuery = useInkadeSearchIndexStatus({ refetchInterval: pollIndexActive ? 800 : false });
-
-  useEffect(() => {
-    setPollIndexActive(Boolean(indexStatusQuery.data?.reindexing?.active));
-  }, [indexStatusQuery.data?.reindexing?.active]);
+  const indexStatusQuery = useQuery({
+    ...inkadeQueries.searchIndexStatus(client),
+    refetchInterval: (query) =>
+      reindexRequested || query.state.data?.reindexing?.active ? 800 : false,
+  });
 
   useEffect(() => {
     if (!aiSettingsQuery.data || aiForm.formState.isDirty) return;
@@ -234,7 +236,7 @@ export function useIntelligenceSettings() {
     aiForm,
     setLastResult,
     setLastEmbTest,
-    setPollIndexActive,
+    setReindexRequested,
   );
   const saveAiDraftForLeave = useCallback(async (): Promise<boolean> => {
     if (!aiForm.formState.isDirty) return true;

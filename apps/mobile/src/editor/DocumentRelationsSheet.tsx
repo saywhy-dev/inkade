@@ -12,7 +12,7 @@ import {
   type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
   MOBILE_NATIVE_I18N_KEYS,
@@ -167,10 +167,16 @@ export function DocumentRelationsSheet({
   const { t } = useInkadeTranslation();
   const [activeTab, setActiveTab] = useState<DocumentRelationsTab>(initialTab);
   const [hideSameTag, setHideSameTag] = useState(false);
-
-  useEffect(() => {
-    if (visible) setActiveTab(initialTab);
-  }, [initialTab, visible]);
+  const [prevResetTrigger, setPrevResetTrigger] = useState({ visible, initialTab });
+  if (
+    prevResetTrigger.visible !== visible ||
+    prevResetTrigger.initialTab !== initialTab
+  ) {
+    setPrevResetTrigger({ visible, initialTab });
+    if (visible) {
+      setActiveTab(initialTab);
+    }
+  }
 
   const { currentDocTags, matchedSpace, filteredRelated, stats, docTitleById, tabOptions } =
     useRelationsSheetData({

@@ -17,9 +17,11 @@ interface SubmissionDedupe {
 export function createSubmissionDedupe(options?: {
   readonly cooldownMs?: number | undefined;
   readonly maxEntries?: number | undefined;
+  readonly now?: (() => number) | undefined;
 }): SubmissionDedupe {
   const cooldownMs = options?.cooldownMs ?? 3_000;
   const maxEntries = options?.maxEntries ?? 200;
+  const nowFn = options?.now ?? Date.now;
   const inFlight = new Set<string>();
   const recentSuccess = new Map<string, number>();
 
@@ -38,7 +40,7 @@ export function createSubmissionDedupe(options?: {
     key: string,
     task: () => Promise<T>,
   ): Promise<SubmissionDedupeResult<T>> => {
-    const now = Date.now();
+    const now = nowFn();
     pruneRecent(now);
     if (inFlight.has(key)) return { status: "duplicate" };
     const lastSuccess = recentSuccess.get(key);
@@ -48,7 +50,7 @@ export function createSubmissionDedupe(options?: {
     inFlight.add(key);
     try {
       const value = await task();
-      recentSuccess.set(key, Date.now());
+      recentSuccess.set(key, nowFn());
       return { status: "ran", value };
     } finally {
       inFlight.delete(key);

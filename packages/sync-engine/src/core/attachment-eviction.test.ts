@@ -803,4 +803,63 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
     );
     expect(revivedGlobal?.orphanedAt).toBeNull();
   });
+
+  test("runOrphanBlobGc stamps delete and eviction error diagnostics with deterministic options.nowMs", async () => {
+    const fixedNowMs = Date.parse("2026-06-15T12:34:56.789Z");
+    const fixedNowIso = new Date(fixedNowMs).toISOString();
+    const expiredCreatedAt = new Date(fixedNowMs - 10 * 24 * 60 * 60 * 1000).toISOString();
+
+    const backing = new MemoryOutboxStore("ns_gc_diag_clock");
+    const replica = new MemoryReplicaStore("ns_gc_diag_clock");
+    await backing.putPendingBlob(
+      makeBlob("att_del_fail", null, "uploaded", { createdAt: expiredCreatedAt }),
+    );
+    await backing.putPendingBlob(
+      makeBlob("att_evict_fail", null, "uploaded", { createdAt: expiredCreatedAt }),
+    );
+
+    const outbox: LocalOutboxStore = {
+      ...createSummaryOnlyOutboxProxy(backing).proxy,
+      deletePendingBlob: (id) => {
+        if (id === asAttachmentId("att_del_fail")) {
+          return Promise.reject(new Error("disk busy"));
+        }
+        return backing.deletePendingBlob(id);
+      },
+    };
+
+    const manager = new AttachmentSyncManager({
+      outboxStore: outbox,
+      replicaStore: replica,
+      transport: createStubTransport(),
+      onAttachmentEvicted: (id) => {
+        if (id === asAttachmentId("att_evict_fail")) {
+          return Promise.reject(new Error("evict hook failed"));
+        }
+        return undefined;
+      },
+    });
+
+    const result = await manager.runOrphanBlobGc({ nowMs: fixedNowMs });
+    expect(result.deletedCount).toBe(1);
+
+    const diagnostics = await backing.listDiagnostics();
+    const delDiag = diagnostics.find((d) => d.id.startsWith("gc_del_err_att_del_fail_"));
+    const evictDiag = diagnostics.find((d) => d.id.startsWith("gc_evict_cb_err_att_evict_fail_"));
+
+    expect(delDiag).toEqual({
+      id: `gc_del_err_att_del_fail_${fixedNowMs}`,
+      timestamp: fixedNowIso,
+      level: "warn",
+      phase: "gc",
+      message: "Failed to delete expired blob att_del_fail: disk busy",
+    });
+    expect(evictDiag).toEqual({
+      id: `gc_evict_cb_err_att_evict_fail_${fixedNowMs}`,
+      timestamp: fixedNowIso,
+      level: "warn",
+      phase: "gc",
+      message: "Failed to notify eviction callback for blob att_evict_fail: evict hook failed",
+    });
+  });
 });

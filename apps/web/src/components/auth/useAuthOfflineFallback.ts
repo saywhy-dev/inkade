@@ -57,6 +57,10 @@ export interface UseAuthOfflineFallbackParams {
   readonly whoamiError: unknown;
   readonly whoamiIsError: boolean;
   readonly onRefetchQueries: () => void;
+  readonly offlineSnapshotState?: readonly [
+    CachedSessionSnapshot | null,
+    React.Dispatch<React.SetStateAction<CachedSessionSnapshot | null>>,
+  ] | undefined;
 }
 
 function useOnlineReverifyProbe(
@@ -540,12 +544,15 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
     whoamiError,
     whoamiIsError,
     onRefetchQueries,
+    offlineSnapshotState,
   } = params;
 
   useNavigatorOnlineConnectivitySync();
   useEventDrivenWhoamiRevalidation(queryClient, activeWorkspaceId, embed);
 
-  const [offlineSnapshot, setOfflineSnapshot] = useState<CachedSessionSnapshot | null>(null);
+  const internalOfflineSnapshotState = useState<CachedSessionSnapshot | null>(null);
+  const [offlineSnapshot, setOfflineSnapshot] =
+    offlineSnapshotState ?? internalOfflineSnapshotState;
   const mountedRef = useRef(true);
   const seededOfflineRef = useRef(false);
   const reverifyingRef = useRef(false);
@@ -618,7 +625,7 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
     } finally {
       reverifyingRef.current = false;
     }
-  }, [client, embed, purgeFallbackMessage, queryClient, snapshotOrigin]);
+  }, [client, embed, purgeFallbackMessage, queryClient, setOfflineSnapshot, snapshotOrigin]);
 
   useOnlineReverifyProbe(effectiveOfflineSnapshot, reverifyOnlineSession);
 

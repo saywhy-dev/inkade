@@ -361,4 +361,48 @@ describe("DocumentFindBar hit targets", () => {
       expect(tag).not.toContain('data-inkade-size="icon-xs"');
     }
   });
+
+  it("reveals the replace row when initialShowReplace flips true while already open", async () => {
+    initInkadeI18n("en-US");
+    const env = setupDom();
+    const host = env.document.createElement("div");
+    env.document.body.appendChild(host);
+    const { createRoot } = await import("react-dom/client");
+    const { act } = await import("react");
+    const React = await import("react");
+    const root = createRoot(host);
+
+    const renderBar = (initialShowReplace: boolean) => {
+      act(() => {
+        root.render(
+          React.createElement(DocumentFindBar, {
+            canReplace: true,
+            initialShowReplace,
+            onClose: () => undefined,
+            onTextareaValueChange: () => undefined,
+            open: true,
+            textareaRef: { current: null },
+            textareaValue: "alpha beta",
+          }),
+        );
+      });
+    };
+
+    try {
+      renderBar(false);
+      const toggleBefore = host.querySelector('button[aria-label="Toggle replace"]');
+      expect(toggleBefore?.getAttribute("aria-pressed")).toBe("false");
+      expect(host.querySelectorAll("input").length).toBe(1);
+
+      renderBar(true);
+      const toggleAfter = host.querySelector('button[aria-label="Toggle replace"]');
+      expect(toggleAfter?.getAttribute("aria-pressed")).toBe("true");
+      expect(host.querySelectorAll("input").length).toBe(2);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
 });

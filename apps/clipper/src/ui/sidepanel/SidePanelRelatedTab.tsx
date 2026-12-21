@@ -41,12 +41,15 @@ const RELATED_SCOPES: ReadonlyArray<{
 
 function renderHighlightedSnippet(snippet: string): React.ReactNode {
   const parts = snippet.split(/(<mark>[\s\S]*?<\/mark>)/gi);
-  return parts.map((part, index) => {
+  let offset = 0;
+  return parts.map((part) => {
+    const key = `${offset}:${part}`;
+    offset += part.length;
     const matched = part.match(/^<mark>([\s\S]*)<\/mark>$/i);
     if (matched) {
-      return <mark key={index}>{matched[1]}</mark>;
+      return <mark key={key}>{matched[1]}</mark>;
     }
-    return <React.Fragment key={index}>{part}</React.Fragment>;
+    return <React.Fragment key={key}>{part}</React.Fragment>;
   });
 }
 

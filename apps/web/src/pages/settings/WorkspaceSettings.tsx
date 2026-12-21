@@ -18,7 +18,7 @@ import {
 } from "@inkade/ui";
 import { PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CreateWorkspaceDialog } from "../../components/CreateWorkspaceDialog.tsx";
 import { ViewLoadErrorCard } from "../../features/shell/ViewLoadErrorCard.tsx";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
@@ -191,7 +191,11 @@ function useWorkspaceSettingsController() {
     enabled: sessionCaps.isUserPrincipal,
   });
 
-  const [nameInput, setNameInput] = useState("");
+  const [nameDraft, setNameDraft] = useState<{
+    readonly workspaceId: string;
+    readonly baseName: string;
+    readonly value: string;
+  } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
@@ -204,10 +208,16 @@ function useWorkspaceSettingsController() {
     : sessionCaps.capabilities;
   const activeWorkspace = workspaces.find((ws) => ws.workspaceId === whoami?.workspaceId);
   const resolvedName = activeWorkspace?.name ?? "";
-
-  useEffect(() => {
-    setNameInput(resolvedName);
-  }, [resolvedName, whoami?.workspaceId]);
+  const activeWorkspaceId = whoami?.workspaceId ?? "";
+  const nameInput =
+    nameDraft &&
+    nameDraft.workspaceId === activeWorkspaceId &&
+    nameDraft.baseName === resolvedName
+      ? nameDraft.value
+      : resolvedName;
+  const setNameInput = (value: string): void => {
+    setNameDraft({ workspaceId: activeWorkspaceId, baseName: resolvedName, value });
+  };
 
   const updateMutation = useUpdateWorkspaceMutation({
     onSuccess: () => inkadeNotifier.success(t("settings.workspaceRenamedToast")),

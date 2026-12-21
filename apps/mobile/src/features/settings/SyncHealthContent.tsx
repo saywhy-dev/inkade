@@ -63,6 +63,14 @@ function formatMobileProtocolBlockedReason(
   }
 }
 
+type ProtocolActionState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "rechecking" }
+  | { readonly kind: "exporting" }
+  | { readonly kind: "confirming_discard"; readonly errorMessage: string | null }
+  | { readonly kind: "discarding" }
+  | { readonly kind: "clearing_cache" };
+
 /**
  * Stack sub-screen content for Sync Health telemetry, dead letters,
  * conflict escalation row, protocol mismatch recovery, and local cache purge.
@@ -92,12 +100,16 @@ export function SyncHealthContent(): React.ReactElement {
     blockedMutationCount,
     engineRefreshKey,
   );
-  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
-  const [recheckingProtocol, setRecheckingProtocol] = useState(false);
-  const [discardingProtocol, setDiscardingProtocol] = useState(false);
-  const [exportingProtocol, setExportingProtocol] = useState(false);
-  const [discardError, setDiscardError] = useState<string | null>(null);
-  const [clearingCache, setClearingCache] = useState(false);
+  const [actionState, setActionState] = useState<ProtocolActionState>({ kind: "idle" });
+  const confirmDiscardOpen =
+    actionState.kind === "confirming_discard" || actionState.kind === "discarding";
+  const recheckingProtocol = actionState.kind === "rechecking";
+  const discardingProtocol = actionState.kind === "discarding";
+  const exportingProtocol = actionState.kind === "exporting";
+  const clearingCache = actionState.kind === "clearing_cache";
+  const discardError =
+    actionState.kind === "confirming_discard" ? actionState.errorMessage : null;
+  const isBusy = actionState.kind !== "idle";
 
   const effectivePending = syncState?.pendingCount ?? pendingMutationCount;
   const conflictCount = Math.max(conflicts.length, syncState?.conflictCount ?? 0);
@@ -115,13 +127,13 @@ export function SyncHealthContent(): React.ReactElement {
     : t("sync.neverSynced");
 
   const handleConfirmDiscardAndReset = useCallback((): void => {
-    setDiscardError(null);
-    setConfirmDiscardOpen(true);
-  }, []);
+    if (actionState.kind !== "idle") return;
+    setActionState({ kind: "confirming_discard", errorMessage: null });
+  }, [actionState.kind]);
 
   const handleRecheckProtocol = useCallback(async (): Promise<void> => {
-    if (recheckingProtocol || discardingProtocol) return;
-    setRecheckingProtocol(true);
+    if (actionState.kind !== "idle") return;
+    setActionState({ kind: "rechecking" });
     try {
       const report = await mismatch.recheckProtocolCompatibility();
       if (report && !report.blocked) {
@@ -135,13 +147,13 @@ export function SyncHealthContent(): React.ReactElement {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: formatErrorMessage(err, t), tone: "error" });
     } finally {
-      setRecheckingProtocol(false);
+      setActionState((prev) => (prev.kind === "rechecking" ? { kind: "idle" } : prev));
     }
-  }, [discardingProtocol, hapticsEnabled, mismatch, recheckingProtocol, showToast, t]);
+  }, [actionState.kind, hapticsEnabled, mismatch, showToast, t]);
 
   const handleExportProtocolMismatch = useCallback(async (): Promise<void> => {
-    if (exportingProtocol || recheckingProtocol || discardingProtocol) return;
-    setExportingProtocol(true);
+    if (actionState.kind !== "idle") return;
+    setActionState({ kind: "exporting" });
     try {
       const bundles = await mismatch.exportAllNamespaceEscapeBundles();
       await exportMobileProtocolMismatchEscapeArchive({ bundles });
@@ -151,45 +163,33 @@ export function SyncHealthContent(): React.ReactElement {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: formatErrorMessage(err, t), tone: "error" });
     } finally {
-      setExportingProtocol(false);
+      setActionState((prev) => (prev.kind === "exporting" ? { kind: "idle" } : prev));
     }
-  }, [
-    discardingProtocol,
-    exportingProtocol,
-    hapticsEnabled,
-    mismatch,
-    recheckingProtocol,
-    showToast,
-    t,
-  ]);
+  }, [actionState.kind, hapticsEnabled, mismatch, showToast, t]);
 
   const handleDiscardProtocolMismatch = useCallback(async (): Promise<void> => {
-    if (discardingProtocol) return;
-    setDiscardingProtocol(true);
-    setDiscardError(null);
+    if (actionState.kind !== "confirming_discard") return;
+    setActionState({ kind: "discarding" });
     try {
       await mismatch.confirmDiscardProtocolMismatchAndResetReplica({ confirmDiscard: true });
-      setDiscardError(null);
-      setConfirmDiscardOpen(false);
+      setActionState({ kind: "idle" });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
     } catch (err) {
       const msg = formatErrorMessage(err, t);
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      setDiscardError(msg);
+      setActionState({ kind: "confirming_discard", errorMessage: msg });
       showToast({ message: msg, tone: "error" });
-    } finally {
-      setDiscardingProtocol(false);
     }
-  }, [discardingProtocol, hapticsEnabled, mismatch, showToast, t]);
+  }, [actionState.kind, hapticsEnabled, mismatch, showToast, t]);
 
   const handleClearCache = useCallback(async (): Promise<void> => {
-    if (clearingCache) return;
+    if (clearingCache || actionState.kind !== "idle") return;
     if (protocolMismatchBlocked) {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: t("mobile.offline.protocolBlockedNotice"), tone: "error" });
       return;
     }
-    setClearingCache(true);
+    setActionState({ kind: "clearing_cache" });
     try {
       if (syncCtx?.engine) {
         await syncCtx.engine.rebuildReplicaOnly();
@@ -210,9 +210,10 @@ export function SyncHealthContent(): React.ReactElement {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: formatErrorMessage(err, t), tone: "error" });
     } finally {
-      setClearingCache(false);
+      setActionState((prev) => (prev.kind === "clearing_cache" ? { kind: "idle" } : prev));
     }
   }, [
+    actionState.kind,
     clearingCache,
     hapticsEnabled,
     protocolMismatchBlocked,
@@ -382,7 +383,7 @@ export function SyncHealthContent(): React.ReactElement {
                 testID="mobile-protocol-recheck-btn"
                 size="lg"
                 loading={recheckingProtocol}
-                disabled={recheckingProtocol || discardingProtocol}
+                disabled={isBusy}
                 icon={<RefreshIcon size={16} color={theme.colors.actionTint} />}
                 label={t("connectivity.retryNowBtn")}
                 onPress={() => void handleRecheckProtocol()}
@@ -391,7 +392,7 @@ export function SyncHealthContent(): React.ReactElement {
                 testID="mobile-protocol-export-btn"
                 size="lg"
                 loading={exportingProtocol}
-                disabled={recheckingProtocol || discardingProtocol || exportingProtocol}
+                disabled={isBusy}
                 icon={<DownloadMinimalisticIcon size={16} color={theme.colors.actionTint} />}
                 label={t("sync.protocolMismatchExportAction")}
                 onPress={() => void handleExportProtocolMismatch()}
@@ -400,7 +401,7 @@ export function SyncHealthContent(): React.ReactElement {
                 testID="mobile-protocol-discard-btn"
                 size="lg"
                 variant="destructive"
-                disabled={recheckingProtocol || discardingProtocol || exportingProtocol}
+                disabled={isBusy}
                 icon={<ShieldWarningIcon size={16} color={theme.colors.destructive} />}
                 label={t("settings.syncRebuildConfirmAction")}
                 onPress={handleConfirmDiscardAndReset}
@@ -466,8 +467,7 @@ export function SyncHealthContent(): React.ReactElement {
         onConfirm={handleDiscardProtocolMismatch}
         onClose={() => {
           if (!discardingProtocol) {
-            setDiscardError(null);
-            setConfirmDiscardOpen(false);
+            setActionState({ kind: "idle" });
           }
         }}
       />

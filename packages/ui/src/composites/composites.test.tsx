@@ -210,6 +210,23 @@ describe("KeyValueGrid", () => {
     expect(html).toContain("https://example.com");
     expect(html).toContain("font-mono");
   });
+
+  it("supports explicit row.id, duplicate string labels, and ReactNode labels cleanly", () => {
+    const html = renderToStaticMarkup(
+      <KeyValueGrid
+        rows={[
+          { id: "primary-url", label: "Endpoint", value: "https://a.example.com" },
+          { label: "Tag", value: "alpha" },
+          { label: "Tag", value: "beta" },
+          { label: <span>Custom</span>, value: "gamma" },
+        ]}
+      />,
+    );
+    expect(html).toContain("https://a.example.com");
+    expect(html).toContain("alpha");
+    expect(html).toContain("beta");
+    expect(html).toContain("gamma");
+  });
 });
 
 describe("InlineCallout", () => {
