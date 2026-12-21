@@ -4,17 +4,19 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from "@tanstack/react-query";
+import type {
+  CreateWorkflowStateInput,
+  SyncUpsertWorkflowStateInput,
+  WorkflowStateId,
+  WorkflowStateRecord,
+} from "@inkade/core";
 import {
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
   isPrefixedId,
   WORKFLOW_SCOPE_TYPES,
-  type CreateWorkflowStateInput,
-  type SyncUpsertWorkflowStateInput,
-  type WorkflowStateId,
-  type WorkflowStateRecord,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";

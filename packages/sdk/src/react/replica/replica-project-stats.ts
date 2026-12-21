@@ -1,13 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  computeProjectTaskStats,
-  EMPTY_PROJECT_TASK_STATS,
-  type ProjectId,
-  type ProjectRecord,
-  type ProjectTaskStats,
-  type ProjectWithTaskStats,
-  type TaskRecord,
+import type {
+  ProjectId,
+  ProjectRecord,
+  ProjectTaskStats,
+  ProjectWithTaskStats,
+  TaskRecord,
 } from "@inkade/core";
+import { computeProjectTaskStats, EMPTY_PROJECT_TASK_STATS } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import {

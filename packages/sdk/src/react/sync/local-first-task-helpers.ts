@@ -1,19 +1,21 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type {
+  CreateTaskInput,
+  TaskId,
+  TaskRecord,
+  UpdateTaskInput,
+  WorkflowStateCategory,
+  WorkflowStateId,
+  WorkflowStateRecord,
+} from "@inkade/core";
 import {
   asUserId,
   deduplicateTags,
   isPlainRecord,
-  markdownToPlainText,
+  stripMarkdownToPlainText,
   resolveTaskScheduleSpan,
   WORKFLOW_STATE_CATEGORIES,
-  type CreateTaskInput,
-  type TaskId,
-  type TaskRecord,
-  type UpdateTaskInput,
-  type WorkflowStateCategory,
-  type WorkflowStateId,
-  type WorkflowStateRecord,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { syncTaskCachesFromReplica } from "../replica/replica-cache-sync.ts";
@@ -64,7 +66,7 @@ export async function buildOptimisticTaskRecord(
     orderKey: input.orderKey ?? "a0",
     title: input.title,
     descriptionMarkdown,
-    descriptionText: markdownToPlainText(descriptionMarkdown),
+    descriptionText: stripMarkdownToPlainText(descriptionMarkdown),
     statusId,
     cancelRevertStatusId: null,
     priority: input.priority ?? "none",
@@ -193,7 +195,7 @@ function buildOptimisticTaskFields(
   }
   if (patch.descriptionMarkdown !== undefined) {
     fields.descriptionMarkdown = patch.descriptionMarkdown;
-    fields.descriptionText = markdownToPlainText(patch.descriptionMarkdown);
+    fields.descriptionText = stripMarkdownToPlainText(patch.descriptionMarkdown);
   }
   if (patch.assigneeId !== undefined) {
     fields.assigneeId = patch.assigneeId ? asUserId(patch.assigneeId) : null;

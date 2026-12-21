@@ -1,10 +1,5 @@
-import {
-  extractExcerpt,
-  markdownToPlainText,
-  type DocumentId,
-  type DocumentRecord,
-  type OutlineNode,
-} from "@inkade/core";
+import type { DocumentId, DocumentRecord, OutlineNode } from "@inkade/core";
+import { stripMarkdownToExcerpt, stripMarkdownToPlainText } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import {
   compareLexicalAsc,
@@ -19,11 +14,11 @@ export interface ReplicaDocumentSnapshot {
 export function normalizeStoredDocument(doc: DocumentRecord): DocumentRecord {
   const contentMarkdown = typeof doc.contentMarkdown === "string" ? doc.contentMarkdown : "";
   const contentText =
-    typeof doc.contentText === "string" ? doc.contentText : markdownToPlainText(contentMarkdown);
+    typeof doc.contentText === "string" ? doc.contentText : stripMarkdownToPlainText(contentMarkdown);
   const excerpt =
     typeof doc.excerpt === "string" && doc.excerpt.length > 0
       ? doc.excerpt
-      : extractExcerpt(contentMarkdown);
+      : stripMarkdownToExcerpt(contentMarkdown);
   return { ...doc, contentMarkdown, contentText, excerpt };
 }
 

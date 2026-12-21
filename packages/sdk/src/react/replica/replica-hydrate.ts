@@ -1,13 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  CORE_ENTITY_TYPES,
-  DOCUMENT_KINDS,
-  isPlainRecord,
-  type DocumentId,
-  type DocumentRecord,
-  type OpenEntityType,
-  type OutlineNode,
+import type {
+  DocumentId,
+  DocumentRecord,
+  OpenEntityType,
+  OutlineNode,
 } from "@inkade/core";
+import { CORE_ENTITY_TYPES, DOCUMENT_KINDS, isPlainRecord } from "@inkade/core/pure";
 import type { LocalReplicaStore, ReplicaSyncMeta } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";

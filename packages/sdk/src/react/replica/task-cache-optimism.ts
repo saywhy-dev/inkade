@@ -2,20 +2,22 @@ import type {
   QueryClient,
   UseMutationOptions,
 } from "@tanstack/react-query";
+import type {
+  CalendarScheduledTaskItem,
+  CreateTaskInput,
+  TaskId,
+  TaskQuerySpec,
+  TaskRecord,
+  UpdateTaskInput,
+  WorkflowStateCategory,
+} from "@inkade/core";
 import {
   buildTaskQuerySpec,
   isPlainRecord,
   isTaskScheduleSpanValid,
   matchesTaskQuerySpec,
   WORKFLOW_STATE_CATEGORIES,
-  type CalendarScheduledTaskItem,
-  type CreateTaskInput,
-  type TaskId,
-  type TaskQuerySpec,
-  type TaskRecord,
-  type UpdateTaskInput,
-  type WorkflowStateCategory,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { ListTasksParams } from "../../client.ts";
 import {
   inkadeInvalidations,

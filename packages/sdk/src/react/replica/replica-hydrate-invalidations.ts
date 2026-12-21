@@ -1,9 +1,5 @@
-import {
-  CORE_ENTITY_TYPES,
-  isCustomEntityType,
-  type DocumentId,
-  type OpenEntityType,
-} from "@inkade/core";
+import type { DocumentId, OpenEntityType } from "@inkade/core";
+import { CORE_ENTITY_TYPES, isCustomEntityType } from "@inkade/core/pure";
 import type { QueryClient } from "@tanstack/react-query";
 import { inkadeInvalidations, type InvalidationSink } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";

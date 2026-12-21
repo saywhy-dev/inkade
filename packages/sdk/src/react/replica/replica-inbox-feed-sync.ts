@@ -1,3 +1,11 @@
+import type {
+  DocumentSummary,
+  InboxFeedItem,
+  InboxFeedQuery,
+  InboxFeedResponse,
+  InboxFeedTriageItem,
+  SpaceId,
+} from "@inkade/core";
 import {
   ACTOR_TYPES,
   INBOX_FEED_KINDS,
@@ -7,13 +15,7 @@ import {
   isPlainRecord,
   isSystemInternalDocument,
   resolveInboxSpaceId,
-  type DocumentSummary,
-  type InboxFeedItem,
-  type InboxFeedQuery,
-  type InboxFeedResponse,
-  type InboxFeedTriageItem,
-  type SpaceId,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";

@@ -325,6 +325,20 @@ module.exports = {
       },
     },
     {
+      name: "sdk-and-clipper-core-no-core-root-value-import",
+      severity: "error",
+      comment:
+        "@inkade/sdk and @inkade/clipper-core production sources must not value-import @inkade/core's root barrel (prevents leaking Zod, remark/unified, yaml, chrono-node, rrule-temporal, temporal-polyfill, and gpt-tokenizer into client/clipper bundles). Use @inkade/core/pure, @inkade/core/contracts, @inkade/core/protocol-lite, @inkade/core/worker-safe, or @inkade/core/clipper-lite (type-only root imports remain allowed).",
+      from: {
+        path: "^packages/(?:sdk|clipper-core)/src/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/core/src/index\\.ts$",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
       name: "web-features-no-kanban-or-tsx-util-cross-import",
       severity: "error",
       comment:

@@ -1,4 +1,5 @@
-import { isPlainRecord, type DocumentSummary } from "@inkade/core";
+import type { DocumentSummary } from "@inkade/core";
+import { isPlainRecord } from "@inkade/core/pure";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ListDocumentsParams } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";

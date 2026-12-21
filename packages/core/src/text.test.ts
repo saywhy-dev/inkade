@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { stripMarkdownToExcerpt } from "./text.ts";
+import { stripMarkdownToExcerpt, stripMarkdownToPlainText } from "./text.ts";
 
 describe("text.ts excerpt stripping", () => {
   it("preserves math and comparison operators alongside real markdown syntax", () => {
@@ -16,5 +16,20 @@ describe("text.ts excerpt stripping", () => {
     expect(excerpt).toContain("a -> b");
     expect(excerpt).toContain("Status stays clean");
     expect(excerpt).not.toContain("<span");
+  });
+
+  it("does not treat standalone inline triple-backtick spans as unclosed fenced code blocks", () => {
+    const input = ["```foo```", "# Heading", "**bold**"].join("\n");
+    const plain = stripMarkdownToPlainText(input);
+    expect(plain).toBe("foo Heading bold");
+    expect(plain).not.toContain("#");
+    expect(plain).not.toContain("**");
+    expect(plain).not.toContain("```");
+  });
+
+  it("still treats tilde fences with backticks in info string as fenced code blocks", () => {
+    const input = ["~~~ts `meta`", "const x = #notHeading;", "~~~", "# Real Heading"].join("\n");
+    const plain = stripMarkdownToPlainText(input);
+    expect(plain).toBe("const x = #notHeading; Real Heading");
   });
 });

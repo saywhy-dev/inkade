@@ -15,7 +15,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { SyncEngineContext } from "../sync-provider.tsx";
 import { isDocumentScopedDeadLetter, isDocumentScopedMutation } from "./document-sync-status.ts";
 import { useEngineStateSubscription } from "./sync-engine-store.ts";
-import { CORE_ENTITY_TYPES, SYNC_LIFECYCLE_TRANSITIONS, SYNC_OP_NAMES } from "@inkade/core";
+import { CORE_ENTITY_TYPES, SYNC_LIFECYCLE_TRANSITIONS, SYNC_OP_NAMES } from "@inkade/core/pure";
 
 export interface OutboxListHookState {
   readonly isLoading: boolean;

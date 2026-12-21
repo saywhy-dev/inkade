@@ -1,20 +1,22 @@
 import { useMutation, useQueryClient, type QueryClient, type UseMutationResult } from "@tanstack/react-query";
+import type {
+  CreateOutlineNodeInput,
+  DocumentId,
+  DocumentRecord,
+  OutlineNode,
+  OutlineNodeId,
+  SpaceId,
+  SyncDailyAppendInput,
+} from "@inkade/core";
 import {
   asSpaceId,
   createClientDeterministicId,
   DOCUMENT_KINDS,
-  extractExcerpt,
+  stripMarkdownToExcerpt,
   ID_PREFIXES,
   isPlainRecord,
-  markdownToPlainText,
-  type CreateOutlineNodeInput,
-  type DocumentId,
-  type DocumentRecord,
-  type OutlineNode,
-  type OutlineNodeId,
-  type SpaceId,
-  type SyncDailyAppendInput,
-} from "@inkade/core";
+  stripMarkdownToPlainText,
+} from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
@@ -133,9 +135,9 @@ function buildOptimisticDailyNode(params: {
     parentNodeId,
     orderKey,
     contentMarkdown: input.contentMarkdown,
-    contentText: markdownToPlainText(input.contentMarkdown),
+    contentText: stripMarkdownToPlainText(input.contentMarkdown),
     noteMarkdown: input.noteMarkdown !== undefined ? input.noteMarkdown : "",
-    noteText: input.noteMarkdown ? markdownToPlainText(input.noteMarkdown) : "",
+    noteText: input.noteMarkdown ? stripMarkdownToPlainText(input.noteMarkdown) : "",
     checked: input.checked ?? null,
     collapsed: input.collapsed ?? false,
     authorType: "human",
@@ -275,7 +277,7 @@ export function useLocalFirstDailyAppend(
           docStatus: null,
           slug: vars.date,
           dailyDate: vars.date,
-          excerpt: extractExcerpt(vars.input.contentMarkdown),
+          excerpt: stripMarkdownToExcerpt(vars.input.contentMarkdown),
           tags: [],
           sourceUrl: null,
           sourceMeta: null,

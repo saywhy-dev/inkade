@@ -32,7 +32,7 @@ import {
   shiftQueuedState,
   type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
-import { SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core";
+import { SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core/pure";
 
 export interface LocalFirstPatchDocumentMetaInput {
   readonly documentId: DocumentId;

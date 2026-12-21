@@ -159,14 +159,16 @@ export function stripMarkdownToPlainText(markdown: string): string {
       const marker = openMatch[1];
       const rawInfo = openMatch[2];
       const info = typeof rawInfo === "string" ? rawInfo.trim() : "";
-      const spaceIdx = info.search(/\s/);
-      const lang = (spaceIdx === -1 ? info : info.slice(0, spaceIdx)).toLowerCase();
-      flushProse();
-      fenceChar = marker[0] === "~" ? "~" : "`";
-      fenceLen = marker.length;
-      dropFence = DROPPED_PLAIN_TEXT_FENCE_LANGS.has(lang);
-      codeLines = [];
-      continue;
+      if (!(marker[0] === "`" && info.includes("`"))) {
+        const spaceIdx = info.search(/\s/);
+        const lang = (spaceIdx === -1 ? info : info.slice(0, spaceIdx)).toLowerCase();
+        flushProse();
+        fenceChar = marker[0] === "~" ? "~" : "`";
+        fenceLen = marker.length;
+        dropFence = DROPPED_PLAIN_TEXT_FENCE_LANGS.has(lang);
+        codeLines = [];
+        continue;
+      }
     }
 
     proseLines.push(line);

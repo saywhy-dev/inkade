@@ -1,3 +1,15 @@
+import type {
+  CanonicalFilterRule,
+  ObjectQueryAST,
+  ObjectQueryFilterClause,
+  ObjectQueryFilterLeaf,
+  PaginatedTaskListResponse,
+  TaskId,
+  TaskQuerySpec,
+  TaskRecord,
+  WorkflowStateId,
+  WorkflowStateRecord,
+} from "@inkade/core";
 import {
   buildTaskQuerySpec,
   CORE_ENTITY_TYPES,
@@ -10,17 +22,7 @@ import {
   stripTagPrefix,
   TASK_SCHEDULED_STATES,
   WORKFLOW_STATE_CATEGORIES,
-  type CanonicalFilterRule,
-  type ObjectQueryAST,
-  type ObjectQueryFilterClause,
-  type ObjectQueryFilterLeaf,
-  type PaginatedTaskListResponse,
-  type TaskId,
-  type TaskQuerySpec,
-  type TaskRecord,
-  type WorkflowStateId,
-  type WorkflowStateRecord,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { ListTasksParams } from "../../client.ts";
 import { queryAllReplicaEntitiesByAst, queryReplicaSinglePageByAst } from "./replica-ast-query.ts";

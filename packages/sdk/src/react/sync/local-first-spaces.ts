@@ -4,17 +4,19 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from "@tanstack/react-query";
+import type {
+  CreateSpaceInput,
+  Space,
+  SpaceId,
+  SyncUpsertSpaceInput,
+} from "@inkade/core";
 import {
   createClientDeterministicId,
   ID_PREFIXES,
   InkadeError,
   isPlainRecord,
   slugifyTitle,
-  type CreateSpaceInput,
-  type Space,
-  type SpaceId,
-  type SyncUpsertSpaceInput,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";

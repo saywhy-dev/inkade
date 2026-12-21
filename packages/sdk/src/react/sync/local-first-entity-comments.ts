@@ -4,22 +4,24 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from "@tanstack/react-query";
+import type {
+  CreateEntityCommentInput,
+  EntityCommentId,
+  EntityCommentListItem,
+  EntityCommentRecord,
+  OpenEntityType,
+  PaginatedEntityCommentsResponse,
+  SpaceId,
+  ThreadBindingId,
+  UpdateEntityCommentInput,
+} from "@inkade/core";
 import {
   asSpaceId,
   COMMENT_STATUSES,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
-  type CreateEntityCommentInput,
-  type EntityCommentId,
-  type EntityCommentListItem,
-  type EntityCommentRecord,
-  type OpenEntityType,
-  type PaginatedEntityCommentsResponse,
-  type SpaceId,
-  type ThreadBindingId,
-  type UpdateEntityCommentInput,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { InkadeClient, ReplyEntityCommentInput } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";

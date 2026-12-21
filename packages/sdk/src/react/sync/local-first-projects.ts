@@ -4,6 +4,17 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from "@tanstack/react-query";
+import type {
+  CreateMilestoneInput,
+  CreateProjectInput,
+  ProjectId,
+  ProjectMilestoneId,
+  ProjectMilestoneRecord,
+  ProjectRecord,
+  ProjectWithTaskStats,
+  UpdateMilestoneInput,
+  UpdateProjectInput,
+} from "@inkade/core";
 import {
   asUserId,
   createClientDeterministicId,
@@ -11,16 +22,7 @@ import {
   ID_PREFIXES,
   isPlainRecord,
   slugifyTitle,
-  type CreateMilestoneInput,
-  type CreateProjectInput,
-  type ProjectId,
-  type ProjectMilestoneId,
-  type ProjectMilestoneRecord,
-  type ProjectRecord,
-  type ProjectWithTaskStats,
-  type UpdateMilestoneInput,
-  type UpdateProjectInput,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";

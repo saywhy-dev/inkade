@@ -1,19 +1,21 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
+import type {
+  AttachmentId,
+  CreateDocumentInput,
+  DocumentId,
+  DocumentRecord,
+  WorkspaceId,
+} from "@inkade/core";
 import {
   createClientDeterministicId,
   deduplicateTags,
   DOCUMENT_KINDS,
-  extractExcerpt,
+  stripMarkdownToExcerpt,
   ID_PREFIXES,
-  markdownToPlainText,
+  stripMarkdownToPlainText,
   sha256Hex,
   slugifyTitle,
-  type AttachmentId,
-  type CreateDocumentInput,
-  type DocumentId,
-  type DocumentRecord,
-  type WorkspaceId,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
@@ -111,7 +113,7 @@ function buildOptimisticDocumentRecord(params: {
     docStatus: docInput.docStatus ?? null,
     slug: docInput.slug ?? slugifyTitle(title || "untitled"),
     dailyDate: docInput.dailyDate ?? null,
-    excerpt: extractExcerpt(contentMarkdown),
+    excerpt: stripMarkdownToExcerpt(contentMarkdown),
     tags: deduplicateTags(docInput.tags ?? []),
     sourceUrl: docInput.sourceUrl ?? null,
     sourceMeta: docInput.sourceMeta ?? null,
@@ -125,7 +127,7 @@ function buildOptimisticDocumentRecord(params: {
     createdAt: nowIso,
     updatedAt: nowIso,
     contentMarkdown,
-    contentText: markdownToPlainText(contentMarkdown),
+    contentText: stripMarkdownToPlainText(contentMarkdown),
   };
 }
 
@@ -295,7 +297,7 @@ export function useLocalFirstSaveDocumentContent(
       const nowIso = new Date().toISOString();
       const detailKey = inkadeQueryKeys.document(vars.documentId);
       const existingDetail = queryClient.getQueryData<DocumentRecord>(detailKey);
-      const excerpt = extractExcerpt(vars.contentMarkdown);
+      const excerpt = stripMarkdownToExcerpt(vars.contentMarkdown);
       const { snapshots } = applyOptimisticDocumentPatchSynchronously({
         queryClient,
         documentId: vars.documentId,
@@ -306,7 +308,7 @@ export function useLocalFirstSaveDocumentContent(
         queryClient.setQueryData<DocumentRecord>(detailKey, {
           ...existingDetail,
           contentMarkdown: vars.contentMarkdown,
-          contentText: markdownToPlainText(vars.contentMarkdown),
+          contentText: stripMarkdownToPlainText(vars.contentMarkdown),
           excerpt,
           updatedAt: nowIso,
         });
@@ -367,8 +369,8 @@ export function useLocalFirstSaveDocumentContent(
         ? {
             ...existingDoc,
             contentMarkdown: vars.contentMarkdown,
-            contentText: markdownToPlainText(vars.contentMarkdown),
-            excerpt: extractExcerpt(vars.contentMarkdown),
+            contentText: stripMarkdownToPlainText(vars.contentMarkdown),
+            excerpt: stripMarkdownToExcerpt(vars.contentMarkdown),
             updatedAt: nowIso,
           }
         : null;

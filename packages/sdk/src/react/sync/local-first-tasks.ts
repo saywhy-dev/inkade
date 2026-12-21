@@ -4,26 +4,28 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from "@tanstack/react-query";
+import type {
+  BatchUpdateTasksInput,
+  CreateTaskInput,
+  DocumentId,
+  EntityLinkAnchor,
+  EntityLinkRecord,
+  EntityLinkRelationKind,
+  LinkId,
+  LocalFirstMutationSettlement,
+  OutlineNodeId,
+  SyncMutationOp,
+  TaskId,
+  TaskRecord,
+  UpdateTaskInput,
+} from "@inkade/core";
 import {
   assertValidSyncGroupId,
   createClientDeterministicId,
   ID_PREFIXES,
   resolveLocalFirstMutationSettlement,
   SYNC_OP_NAMES,
-  type BatchUpdateTasksInput,
-  type CreateTaskInput,
-  type DocumentId,
-  type EntityLinkAnchor,
-  type EntityLinkRecord,
-  type EntityLinkRelationKind,
-  type LinkId,
-  type LocalFirstMutationSettlement,
-  type OutlineNodeId,
-  type SyncMutationOp,
-  type TaskId,
-  type TaskRecord,
-  type UpdateTaskInput,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";

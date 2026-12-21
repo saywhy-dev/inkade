@@ -1,3 +1,9 @@
+import type {
+  DocumentId,
+  EntityRef,
+  OpenEntityType,
+  SyncEntityType,
+} from "@inkade/core";
 import {
   asProjectId,
   asSpaceId,
@@ -5,11 +11,7 @@ import {
   CORE_ENTITY_TYPES,
   isCustomEntityType,
   isPlainRecord,
-  type DocumentId,
-  type EntityRef,
-  type OpenEntityType,
-  type SyncEntityType,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { Query } from "@tanstack/react-query";
 import type { InvalidationSink } from "../../query-invalidations.ts";

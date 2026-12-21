@@ -1,3 +1,18 @@
+import type {
+  BoundCursorSortEntry,
+  DocumentKind,
+  DocumentRecord,
+  DocumentSummary,
+  DocumentTemplate,
+  ObjectQueryAST,
+  ObjectQueryFilterLeaf,
+  PaginatedDocumentListResponse,
+  SavedView,
+  Space,
+  WorkspaceId,
+  WorkspaceTagEntry,
+  WorkspaceTagMeta,
+} from "@inkade/core";
 import {
   asSpaceId,
   asWorkspaceId,
@@ -7,25 +22,12 @@ import {
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
   encodeBoundCursor,
-  extractExcerpt,
+  stripMarkdownToExcerpt,
   InkadeError,
   normalizeTagKey,
   OBJECT_QUERY_MAX_LIMIT,
   stripTagPrefix,
-  type BoundCursorSortEntry,
-  type DocumentKind,
-  type DocumentRecord,
-  type DocumentSummary,
-  type DocumentTemplate,
-  type ObjectQueryAST,
-  type ObjectQueryFilterLeaf,
-  type PaginatedDocumentListResponse,
-  type SavedView,
-  type Space,
-  type WorkspaceId,
-  type WorkspaceTagEntry,
-  type WorkspaceTagMeta,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse, ListDocumentsParams } from "../../client.ts";
 import { queryAllReplicaEntitiesByAst, queryReplicaSinglePageByAst } from "./replica-ast-query.ts";
@@ -78,7 +80,7 @@ function buildDocumentSummary(doc: DocumentRecord): DocumentSummary {
   const fallbackExcerpt =
     typeof doc.excerpt === "string" && doc.excerpt.length > 0
       ? doc.excerpt
-      : extractExcerpt(doc.contentMarkdown ?? "");
+      : stripMarkdownToExcerpt(doc.contentMarkdown ?? "");
   return {
     ...rest,
     excerpt: fallbackExcerpt,

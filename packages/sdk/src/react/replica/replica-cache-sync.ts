@@ -1,23 +1,25 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
+import type {
+  AttachmentId,
+  AttachmentRecord,
+  CalendarScheduledTaskItem,
+  EntityAttachmentRecord,
+  ObjectBlobRecord,
+  OpenEntityType,
+  PaginatedEntityCommentsResponse,
+  PaginatedTaskListResponse,
+  ProjectId,
+  SpaceId,
+  TaskId,
+  TaskRecord,
+} from "@inkade/core";
 import {
   asEntityAttachmentId,
   asSpaceId,
   CORE_ENTITY_TYPES,
   isPlainRecord,
   SYSTEM_SPACE_ID,
-  type AttachmentId,
-  type AttachmentRecord,
-  type CalendarScheduledTaskItem,
-  type EntityAttachmentRecord,
-  type ObjectBlobRecord,
-  type OpenEntityType,
-  type PaginatedEntityCommentsResponse,
-  type PaginatedTaskListResponse,
-  type ProjectId,
-  type SpaceId,
-  type TaskId,
-  type TaskRecord,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { ListTasksParams } from "../../client.ts";
 import { invalidateQueryKeyPreservingActiveFetchMore } from "../../query-invalidations.ts";

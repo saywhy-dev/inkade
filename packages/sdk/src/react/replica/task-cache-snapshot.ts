@@ -1,22 +1,24 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type {
+  CreateTaskInput,
+  PaginatedTaskListResponse,
+  Space,
+  TaskId,
+  TaskRecord,
+  WorkflowStateCategory,
+  WorkflowStateId,
+  WorkflowStateRecord,
+  WorkspaceId,
+} from "@inkade/core";
 import {
   asUserId,
   asWorkspaceId,
   deduplicateTags,
   isPlainRecord,
   isTaskScheduleSpanValid,
-  markdownToPlainText,
+  stripMarkdownToPlainText,
   resolveTaskScheduleSpan,
-  type CreateTaskInput,
-  type PaginatedTaskListResponse,
-  type Space,
-  type TaskId,
-  type TaskRecord,
-  type WorkflowStateCategory,
-  type WorkflowStateId,
-  type WorkflowStateRecord,
-  type WorkspaceId,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 
 const FALLBACK_WORKSPACE_ID = asWorkspaceId("ws_default");
@@ -189,7 +191,7 @@ export function buildOptimisticTaskRecordSync(
     orderKey: input.orderKey ?? "a0",
     title: input.title,
     descriptionMarkdown,
-    descriptionText: markdownToPlainText(descriptionMarkdown),
+    descriptionText: stripMarkdownToPlainText(descriptionMarkdown),
     statusId,
     cancelRevertStatusId: null,
     priority: input.priority ?? "none",

@@ -1,15 +1,17 @@
+import type {
+  DocumentId,
+  DocumentRecord,
+  SpaceId,
+  WorkflowStateId,
+  WorkflowStateRecord,
+  WorkspaceSummary,
+} from "@inkade/core";
 import {
   deduplicateTags,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
   WORKFLOW_STATE_CATEGORIES,
-  type DocumentId,
-  type DocumentRecord,
-  type SpaceId,
-  type WorkflowStateId,
-  type WorkflowStateRecord,
-  type WorkspaceSummary,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import {
   compareLexicalAsc,

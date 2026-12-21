@@ -4,18 +4,20 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from "@tanstack/react-query";
+import type {
+  CreateEntityLinkInput,
+  DocumentId,
+  EntityLinkRecord,
+  LinkId,
+  UpdateEntityLinkInput,
+} from "@inkade/core";
 import {
   asSpaceId,
   CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
-  type CreateEntityLinkInput,
-  type DocumentId,
-  type EntityLinkRecord,
-  type LinkId,
-  type UpdateEntityLinkInput,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";

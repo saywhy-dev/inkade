@@ -1,8 +1,5 @@
-import {
-  OBJECT_QUERY_MAX_LIMIT,
-  type ObjectQueryAST,
-  type ObjectQueryScopeFilter,
-} from "@inkade/core";
+import type { ObjectQueryAST, ObjectQueryScopeFilter } from "@inkade/core";
+import { OBJECT_QUERY_MAX_LIMIT } from "@inkade/core/pure";
 import type {
   LocalReplicaStore,
   ObjectQueryResult,

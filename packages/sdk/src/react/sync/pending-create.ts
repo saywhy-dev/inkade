@@ -2,7 +2,7 @@ import type { DocumentId, SyncMutationOp } from "@inkade/core";
 import { useEffect, useSyncExternalStore } from "react";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import { useEngineStateSubscription } from "./sync-engine-store.ts";
-import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core/pure";
 
 /**
  * In-process registry of entities that were optimistically created locally and whose

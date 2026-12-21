@@ -1,6 +1,6 @@
 import type { DocumentId, SyncMutationOp } from "@inkade/core";
 import type { DeadLetterRecord, OutboxMutationRecord } from "@inkade/sync-engine";
-import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core/pure";
 
 export type DocumentAutosaveStatus = "idle" | "saving" | "saved" | "unsaved";
 

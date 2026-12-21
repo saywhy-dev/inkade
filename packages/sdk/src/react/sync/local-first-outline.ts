@@ -1,20 +1,22 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
+import type {
+  DocumentId,
+  OutlineBatchOp,
+  DocumentRecord,
+  OutlineNode,
+  OutlineNodeId,
+  SyncOutlineBatchOperation,
+} from "@inkade/core";
 import {
   asOutlineNodeId,
   createClientDeterministicId,
   ID_PREFIXES,
-  markdownToPlainText,
+  stripMarkdownToPlainText,
   outlineBaselineFromNode,
   OUTLINE_BATCH_MAX_OPS,
   OUTLINE_CONCURRENT_FIELDS,
   withOutlineBatchBaselines,
-  type DocumentId,
-  type OutlineBatchOp,
-  type DocumentRecord,
-  type OutlineNode,
-  type OutlineNodeId,
-  type SyncOutlineBatchOperation,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { EntityDeleteRef, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
@@ -88,9 +90,9 @@ function applyCreateOp(
     parentNodeId,
     orderKey,
     contentMarkdown,
-    contentText: markdownToPlainText(contentMarkdown),
+    contentText: stripMarkdownToPlainText(contentMarkdown),
     noteMarkdown: noteMarkdown !== undefined ? noteMarkdown : "",
-    noteText: noteMarkdown ? markdownToPlainText(noteMarkdown) : "",
+    noteText: noteMarkdown ? stripMarkdownToPlainText(noteMarkdown) : "",
     checked: rawOp.checked ?? null,
     collapsed: rawOp.collapsed ?? false,
     authorType: rawOp.authorType ?? "human",
@@ -136,13 +138,13 @@ function applyUpdateOp(
     const nextNote = rawOp.noteMarkdown !== undefined ? rawOp.noteMarkdown : prev.noteMarkdown;
     let nextNoteText = prev.noteText;
     if (rawOp.noteMarkdown !== undefined) {
-      nextNoteText = nextNote ? markdownToPlainText(nextNote) : "";
+      nextNoteText = nextNote ? stripMarkdownToPlainText(nextNote) : "";
     }
     const updatedNode: OutlineNode = {
       ...prev,
       contentMarkdown: nextContent,
       contentText:
-        rawOp.contentMarkdown !== undefined ? markdownToPlainText(nextContent) : prev.contentText,
+        rawOp.contentMarkdown !== undefined ? stripMarkdownToPlainText(nextContent) : prev.contentText,
       ...(nextNote !== undefined ? { noteMarkdown: nextNote, noteText: nextNoteText } : {}),
       ...(rawOp.checked !== undefined ? { checked: rawOp.checked } : {}),
       ...(rawOp.collapsed !== undefined ? { collapsed: rawOp.collapsed } : {}),

@@ -1,9 +1,5 @@
-import {
-  isPlainRecord,
-  type CalendarEventInstance,
-  type CalendarScheduledTaskItem,
-  type TaskRecord,
-} from "@inkade/core";
+import type { CalendarEventInstance, CalendarScheduledTaskItem, TaskRecord } from "@inkade/core";
+import { isPlainRecord } from "@inkade/core/pure";
 
 const ISO_YMD_RE = /^\d{4}-\d{2}-\d{2}/;
 

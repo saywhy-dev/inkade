@@ -1,14 +1,14 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
-import {
-  isPlainRecord,
-  type DocumentId,
-  type DocumentKind,
-  type EntityCommentId,
-  type ProjectId,
-  type ProjectWithTaskStats,
-  type Space,
-  type SpaceId,
+import type {
+  DocumentId,
+  DocumentKind,
+  EntityCommentId,
+  ProjectId,
+  ProjectWithTaskStats,
+  Space,
+  SpaceId,
 } from "@inkade/core";
+import { isPlainRecord } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import {

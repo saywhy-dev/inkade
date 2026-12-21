@@ -1,9 +1,5 @@
-import {
-  encodeBoundCursor,
-  isPlainRecord,
-  type DocumentSummary,
-  type PaginatedDocumentListResponse,
-} from "@inkade/core";
+import type { DocumentSummary, PaginatedDocumentListResponse } from "@inkade/core";
+import { encodeBoundCursor, isPlainRecord } from "@inkade/core/pure";
 import type { ListDocumentsParams } from "../../client.ts";
 import { buildReplicaDocumentCursorContext } from "./replica-readers.ts";
 

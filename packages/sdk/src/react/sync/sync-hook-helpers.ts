@@ -1,30 +1,32 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import type {
+  DocumentId,
+  DocumentRecord,
+  DocumentStatus,
+  DocumentSummary,
+  DocumentTriagePatch,
+  DocumentTriageState,
+  OutlineNode,
+  OutlineNodeId,
+  PaginatedDocumentListResponse,
+  Space,
+  SpaceId,
+  WorkflowStateCategory,
+  WorkflowStateId,
+  WorkflowStateRecord,
+  WorkspaceId,
+} from "@inkade/core";
 import {
   asOutlineNodeId,
   asWorkflowStateId,
   asWorkspaceId,
   createOrderKeyBetween,
   deduplicateTags,
-  extractExcerpt,
+  stripMarkdownToExcerpt,
   isPlainRecord,
   normalizeTagKey,
   WORKFLOW_STATE_CATEGORIES,
-  type DocumentId,
-  type DocumentRecord,
-  type DocumentStatus,
-  type DocumentSummary,
-  type DocumentTriagePatch,
-  type DocumentTriageState,
-  type OutlineNode,
-  type OutlineNodeId,
-  type PaginatedDocumentListResponse,
-  type Space,
-  type SpaceId,
-  type WorkflowStateCategory,
-  type WorkflowStateId,
-  type WorkflowStateRecord,
-  type WorkspaceId,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { isInfiniteDocumentListQueryKey } from "../queries/document-cache-helpers.ts";
@@ -389,7 +391,7 @@ export function projectDocumentSummary(doc: DocumentRecord): DocumentSummary {
   const fallbackExcerpt =
     typeof doc.excerpt === "string" && doc.excerpt.length > 0
       ? doc.excerpt
-      : extractExcerpt(doc.contentMarkdown ?? "");
+      : stripMarkdownToExcerpt(doc.contentMarkdown ?? "");
   return {
     ...rest,
     excerpt: fallbackExcerpt,

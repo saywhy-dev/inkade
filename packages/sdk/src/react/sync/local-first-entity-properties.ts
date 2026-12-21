@@ -4,6 +4,24 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from "@tanstack/react-query";
+import type {
+  AttachEntityTagInput,
+  AttachmentId,
+  AttachmentRecord,
+  BindEntityAttachmentInput,
+  DetachEntityTagInput,
+  EntityAttachmentId,
+  EntityPropertySchema,
+  EntityPropertySchemaId,
+  EntityTagId,
+  EntityTagRecord,
+  ObjectBlobRecord,
+  ObjectBlobRole,
+  OpenEntityType,
+  SpaceId,
+  UnbindEntityAttachmentInput,
+  UpsertEntityPropertySchemaInput,
+} from "@inkade/core";
 import {
   asObjectId,
   asSpaceId,
@@ -13,23 +31,7 @@ import {
   isCustomEntityType,
   isPlainRecord,
   normalizeTagKey,
-  type AttachEntityTagInput,
-  type AttachmentId,
-  type AttachmentRecord,
-  type BindEntityAttachmentInput,
-  type DetachEntityTagInput,
-  type EntityAttachmentId,
-  type EntityPropertySchema,
-  type EntityPropertySchemaId,
-  type EntityTagId,
-  type EntityTagRecord,
-  type ObjectBlobRecord,
-  type ObjectBlobRole,
-  type OpenEntityType,
-  type SpaceId,
-  type UnbindEntityAttachmentInput,
-  type UpsertEntityPropertySchemaInput,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
