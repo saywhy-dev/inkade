@@ -1,5 +1,5 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import { ignoreExpectedError, sha256Hex } from "@inkade/core/pure";
+import { extractReferencedAttachmentIds, ignoreExpectedError, sha256Hex } from "@inkade/core/pure";
 import type {
   AttachmentId,
   DocumentId,
@@ -10,7 +10,6 @@ import type {
 } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
-import { extractClipperReferencedAttachmentIds } from "./sync-helpers.ts";
 import type { ClipExtractionMode } from "../shared/storage/types.ts";
 import { appendClipToDaily, appendClipToDailySafely, resolveTargetSpaceId } from "./connection.ts";
 import {
@@ -384,7 +383,7 @@ export async function syncClipPage(
 
   const referencedAttachmentIds = [
     ...new Set([
-      ...extractClipperReferencedAttachmentIds(effectiveMarkdown),
+      ...extractReferencedAttachmentIds(effectiveMarkdown),
       ...preparedImages.map((img) => img.attachmentId),
       ...(preparedSnapshot ? [preparedSnapshot.attachmentId] : []),
     ]),

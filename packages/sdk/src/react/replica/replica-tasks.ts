@@ -13,6 +13,8 @@ import type {
 import {
   buildTaskQuerySpec,
   CORE_ENTITY_TYPES,
+  decodeUtf8Base64Url,
+  encodeUtf8Base64Url,
   FILTER_RULE_OPERATORS,
   InkadeError,
   matchesTaskQuerySpec,
@@ -531,39 +533,7 @@ export async function readReplicaTask(
   return entity ? parseStoredEntity("task", entity.data) : null;
 }
 
-const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 const TASK_CURSOR_KEYS = new Set(["orderKey", "id"]);
-
-function encodeUtf8Base64Url(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i] ?? 0);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function decodeUtf8Base64Url(raw: string): string {
-  if (!raw || !BASE64URL_PATTERN.test(raw) || raw.length % 4 === 1) {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
-  }
-  const padded = `${raw.replace(/-/g, "+").replace(/_/g, "/")}${"=".repeat((4 - (raw.length % 4)) % 4)}`;
-  let binary: string;
-  try {
-    binary = atob(padded);
-  } catch {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
-  }
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
-  }
-}
 
 interface DecodedReplicaTaskCursor {
   readonly orderKey: string;
@@ -587,6 +557,9 @@ export function encodeReplicaTaskCursor(task: Pick<TaskRecord, "orderKey" | "id"
 /** Decodes a `{ orderKey, id }` task keyset cursor from either server `/api/v1/tasks` or local replica. */
 function decodeReplicaTaskCursor(cursor: string): DecodedReplicaTaskCursor {
   const raw = decodeUtf8Base64Url(cursor);
+  if (raw === null) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

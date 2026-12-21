@@ -1,5 +1,5 @@
 import { inferClipImageFilename } from "@inkade/clipper-core/utils";
-import { ignoreExpectedError, sha256Hex } from "@inkade/core/pure";
+import { extractReferencedAttachmentIds, ignoreExpectedError, sha256Hex } from "@inkade/core/pure";
 import type { AttachmentId, DocumentId } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import {
@@ -10,7 +10,6 @@ import {
   type FetchLike,
   type InkadeClient,
 } from "@inkade/sdk";
-import { extractClipperReferencedAttachmentIds } from "./sync-helpers.ts";
 import { withTemporaryImageRefererRules } from "./dnr-rules.ts";
 import { isSafeProxyFetchTarget } from "./proxy-fetch-guard.ts";
 import { readResponseBytesCapped } from "./response-body-cap.ts";
@@ -608,7 +607,7 @@ export async function mirrorImagesAndPatchDocument(
 
   const referencedAttachmentIds = [
     ...new Set([
-      ...extractClipperReferencedAttachmentIds(prepared.updatedMarkdown),
+      ...extractReferencedAttachmentIds(prepared.updatedMarkdown),
       ...prepared.preparedImages.map((img) => img.attachmentId),
       ...(input.snapshotAttachmentId ? [input.snapshotAttachmentId] : []),
     ]),

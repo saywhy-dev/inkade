@@ -1,4 +1,5 @@
 import { sha256Hex } from "@inkade/core/clipper-lite";
+import { createKeyedMutex } from "@inkade/core/pure";
 import {
   isStorageMigrationTerminalComplete,
   LEGACY_LOCAL_SYNC_STORAGE_VERSION,
@@ -81,22 +82,7 @@ export interface SyncSqliteStorageMigrationResult {
 
 type MigrationLockFn = <T>(fn: () => Promise<T>) => Promise<T>;
 
-const lockChainsByKey = new Map<string, Promise<void>>();
-
-function runWithKeyedMutex<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const prev = lockChainsByKey.get(key) ?? Promise.resolve();
-  const next = prev.then(fn, fn);
-  const settled = next.then(
-    () => undefined,
-    () => undefined,
-  );
-  lockChainsByKey.set(key, settled);
-  return next.finally(() => {
-    if (lockChainsByKey.get(key) === settled) {
-      lockChainsByKey.delete(key);
-    }
-  });
-}
+const runWithKeyedMutex = createKeyedMutex();
 
 /**
  * Returns both legacy v3 namespace hashes for DEC-3 discovery:

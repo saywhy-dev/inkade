@@ -25,7 +25,7 @@ export interface InkadeTaskBlock extends InkadeTaskFencePayload {
   readonly rawBody: string;
 }
 
-function normalizeTaskEmbedDisplay(raw: unknown): TaskEmbedDisplayMode | undefined {
+export function normalizeTaskEmbedDisplay(raw: unknown): TaskEmbedDisplayMode | undefined {
   if (typeof raw !== "string") return undefined;
   const normalized = raw.trim().toLowerCase();
   if (normalized === "card" || normalized === "compact" || normalized === "inline") {

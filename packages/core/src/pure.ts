@@ -27,7 +27,13 @@ export {
   type EmbedSaveState,
   type InkadeToHostMessage,
 } from "./embed-bridge-pure.ts";
+export {
+  decodeUtf8Base64Url,
+  encodeUint8ArrayToBase64,
+  encodeUtf8Base64Url,
+} from "./base64.ts";
 export { isPlainRecord } from "./utils/object.ts";
+export { createKeyedMutex, type KeyedMutexRunner } from "./utils/keyed-mutex.ts";
 export { isSafeExternalUrl, normalizeBaseUrl, tryParseOrigin } from "./utils/url.ts";
 export {
   ICON_PACK_PREFERENCES,
@@ -88,7 +94,12 @@ export {
   type ClipperTemplateBehavior,
   type ClipperTemplateTrigger,
 } from "./clipper/templates-pure.ts";
-export { createClientDeterministicId } from "./sync/deterministic-ids.ts";
+export {
+  computeSyncNamespaceId,
+  createClientDeterministicId,
+} from "./sync/deterministic-ids.ts";
+export { derivePartitionKey } from "./sync/partition-key.ts";
+export { extractReferencedAttachmentIds } from "./sync/attachment-url-refs.ts";
 export {
   outlineBaselineFromNode,
   withOutlineBatchBaselines,

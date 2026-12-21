@@ -30,6 +30,10 @@ import {
   type SyncPushMutationResult,
   type SyncPushRequest,
 } from "@inkade/core";
+import {
+  derivePartitionKey as deriveCorePurePartitionKey,
+  extractReferencedAttachmentIds as extractCorePureReferencedAttachmentIds,
+} from "@inkade/core/pure";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import {
   derivePartitionKey,
@@ -52,11 +56,7 @@ import {
   getOfflineQueueItemSyncMeta,
   retryOfflineQueueItem,
 } from "./offline-queue.ts";
-import {
-  clipperUtf8ByteLength,
-  deriveClipperPartitionKey,
-  extractClipperReferencedAttachmentIds,
-} from "./sync-helpers.ts";
+import { clipperUtf8ByteLength } from "./sync-helpers.ts";
 
 interface StoredMockDoc {
   readonly id: string;
@@ -1208,7 +1208,7 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
       "ignore ![bad](/api/v1/attachments/notatt_123/download) and ![missing](/api/v1/files/att_gamma/download)",
     ];
     for (const md of mdSamples) {
-      expect(extractClipperReferencedAttachmentIds(md)).toEqual(extractReferencedAttachmentIds(md));
+      expect(extractCorePureReferencedAttachmentIds(md)).toEqual(extractReferencedAttachmentIds(md));
     }
 
     const docId = asDocumentId("doc_ssot_1");
@@ -1562,7 +1562,7 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
       },
     ];
     for (const op of ops) {
-      expect(deriveClipperPartitionKey(op)).toBe(derivePartitionKey(op));
+      expect(deriveCorePurePartitionKey(op)).toBe(derivePartitionKey(op));
     }
   });
 

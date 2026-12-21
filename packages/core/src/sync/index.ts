@@ -10,3 +10,5 @@ export * from "./protocol.ts";
 export * from "./protected-fields.ts";
 export * from "./schemas.ts";
 export * from "./op-metadata.ts";
+export * from "./partition-key.ts";
+export * from "./attachment-url-refs.ts";

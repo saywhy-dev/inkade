@@ -2,6 +2,7 @@ import {
   asDocumentId,
   CORE_ENTITY_TYPES,
   createClientDeterministicId,
+  derivePartitionKey,
   ID_PREFIXES,
   isPlainRecord,
   isPrefixedId,
@@ -26,7 +27,7 @@ import type {
   SyncPushResponse,
 } from "@inkade/core";
 import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
-import { clipperUtf8ByteLength, deriveClipperPartitionKey } from "./sync-helpers.ts";
+import { clipperUtf8ByteLength } from "./sync-helpers.ts";
 import {
   CLIPPER_SYNC_CLIENT_STATE_KEY,
   getLocalOnlyArea,
@@ -316,7 +317,7 @@ export function buildClipperSyncEnvelope(params: {
     mutationId: params.mutationId,
     clientId: params.clientId,
     clientSeq: params.clientSeq,
-    partitionKey: deriveClipperPartitionKey(params.op),
+    partitionKey: derivePartitionKey(params.op),
     ...(params.dependsOn && params.dependsOn.length > 0 ? { dependsOn: params.dependsOn } : {}),
     createdAt: params.createdAt ?? new Date().toISOString(),
     op: params.op,
@@ -345,7 +346,7 @@ export async function pushSingleSyncMutation(
       ? { clientId: params.clientId, clientSeq: params.clientSeq }
       : await allocateClipperSyncIdentity(params.clientId);
   const mutationId = params.mutationId ?? createClipperMutationId();
-  const partitionKey = deriveClipperPartitionKey(params.op);
+  const partitionKey = derivePartitionKey(params.op);
   const retryMeta: Partial<ClipperQueuedSyncMeta> = {
     clientId: identity.clientId,
     clientSeq: identity.clientSeq,

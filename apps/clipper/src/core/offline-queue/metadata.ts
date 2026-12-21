@@ -2,12 +2,12 @@ import {
   asDocumentId,
   asEntityCommentId,
   asSpaceId,
+  derivePartitionKey,
   ID_PREFIXES,
   isPrefixedId,
   todayLocalDateString,
 } from "@inkade/core/pure";
 import type { DocumentId, OutlineNodeId } from "@inkade/core";
-import { deriveClipperPartitionKey } from "../sync-helpers.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import {
   readSyncMetaFromPayload,
@@ -66,7 +66,7 @@ function resolvePartitionKeyForQueuedItem(
         { readonly kind: "clip-page" }
       >["payload"];
       if (clipPayload.existingDocumentId) {
-        return deriveClipperPartitionKey({
+        return derivePartitionKey({
           op: "prose.patch",
           documentId: clipPayload.existingDocumentId,
           baseVersion: ids.baseVersion ?? 1,
@@ -75,7 +75,7 @@ function resolvePartitionKeyForQueuedItem(
           referencedAttachmentIds: [],
         });
       }
-      return deriveClipperPartitionKey({
+      return derivePartitionKey({
         op: "object.upsert",
         entityType: "document",
         entityId: asDocumentId(ids.entityId),
@@ -96,7 +96,7 @@ function resolvePartitionKeyForQueuedItem(
       >["payload"];
       const dateStr = ids.dailyDate ?? dailyPayload.date ?? todayLocalDateString();
       const nodeId = ids.nodeId ?? createClipperOutlineNodeId();
-      return deriveClipperPartitionKey({
+      return derivePartitionKey({
         op: "daily.append",
         entityId: `daily:${dateStr}`,
         date: dateStr,
@@ -111,7 +111,7 @@ function resolvePartitionKeyForQueuedItem(
       >["payload"];
       const targetDocId =
         ids.documentId ?? hlPayload.existingDocumentId ?? createClipperDocumentId();
-      return deriveClipperPartitionKey({
+      return derivePartitionKey({
         op: "relation.mutate",
         relation: "entity_comment",
         action: "create",

@@ -1,6 +1,7 @@
 import {
   formatInkadeTaskFence,
   INKADE_TASK_FENCE_LANG,
+  normalizeTaskEmbedDisplay,
   parseInkadeTaskPayload,
   type AdeThreadBinding,
   type TaskEmbedDisplayMode,
@@ -27,15 +28,6 @@ export interface InkadeTaskExtensionOptions {
   readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-}
-
-function normalizeDisplayAttr(raw: unknown): TaskEmbedDisplayMode | undefined {
-  if (typeof raw !== "string") return undefined;
-  const val = raw.trim().toLowerCase();
-  if (val === "card" || val === "compact" || val === "inline") {
-    return val;
-  }
-  return undefined;
 }
 
 function chooseTaskFallbackFence(rawBody: string): string {
@@ -89,7 +81,7 @@ export const InkadeTaskExtension = Node.create<InkadeTaskExtensionOptions>({
           return {
             taskId: el.getAttribute("data-task-id") ?? el.getAttribute("data-id") ?? "",
             title: el.getAttribute("data-title") ?? "",
-            display: normalizeDisplayAttr(el.getAttribute("data-display")),
+            display: normalizeTaskEmbedDisplay(el.getAttribute("data-display")),
             rawBody: el.getAttribute("data-raw-body") ?? "",
           };
         },
@@ -100,7 +92,7 @@ export const InkadeTaskExtension = Node.create<InkadeTaskExtensionOptions>({
   renderHTML({ HTMLAttributes }) {
     const taskId = readStringAttr(HTMLAttributes, "taskId");
     const title = readStringAttr(HTMLAttributes, "title");
-    const display = normalizeDisplayAttr(HTMLAttributes.display);
+    const display = normalizeTaskEmbedDisplay(HTMLAttributes.display);
     const rawBody = readOptionalStringAttr(HTMLAttributes, "rawBody");
     return [
       "div",
@@ -146,7 +138,7 @@ export const InkadeTaskExtension = Node.create<InkadeTaskExtensionOptions>({
     return helpers.createNode("inkadeTask", {
       taskId: readTokenString(token, "taskId"),
       title: readTokenString(token, "title"),
-      display: normalizeDisplayAttr(readTokenString(token, "display")),
+      display: normalizeTaskEmbedDisplay(readTokenString(token, "display")),
       rawBody: readTokenString(token, "rawBody"),
     });
   },
@@ -154,7 +146,7 @@ export const InkadeTaskExtension = Node.create<InkadeTaskExtensionOptions>({
   renderMarkdown(node) {
     const taskId = readStringAttr(node.attrs, "taskId").trim();
     const title = readStringAttr(node.attrs, "title").trim();
-    const display = normalizeDisplayAttr(node.attrs?.display);
+    const display = normalizeTaskEmbedDisplay(node.attrs?.display);
     const rawBody = readStringAttr(node.attrs, "rawBody");
 
     if (taskId) {

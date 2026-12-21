@@ -1,15 +1,15 @@
-import type {
-  DocumentId,
-  DocumentSummary,
-  Space,
-  SpaceId,
+import {
+  isEmptyDailyDocument,
+  tagMatchesHierarchyFilter,
+  type DocumentId,
+  type DocumentSummary,
+  type Space,
+  type SpaceId,
 } from "@inkade/core";
 import {
   matchesDocumentSuperFilters,
-  tagMatchesFilter,
   type ParsedSuperCommandQuery,
 } from "../../features/shell/super-command-parser.ts";
-import { isBlankDailyDoc } from "./command-helpers.ts";
 import type {
   CommandPaletteFilterChip,
   CommandPaletteSearchHit,
@@ -46,11 +46,11 @@ export function filterCommandRecentDocs(params: {
   }
   if (params.quickTagFilter) {
     const qTag = params.quickTagFilter;
-    active = active.filter((d) => d.tags.some((tag) => tagMatchesFilter(tag, qTag)));
+    active = active.filter((d) => d.tags.some((tag) => tagMatchesHierarchyFilter(tag, qTag)));
   }
   if (!params.parsedLive.hasStructuredFilters && !params.parsedLive.textQuery) {
     const filtered =
-      params.lockedSpaceSlug === "daily" ? active : active.filter((d) => !isBlankDailyDoc(d));
+      params.lockedSpaceSlug === "daily" ? active : active.filter((d) => !isEmptyDailyDocument(d));
     return [...filtered].sort((a, b) => {
       const diff =
         (params.recentVisitTimestamps[b.id] ?? 0) - (params.recentVisitTimestamps[a.id] ?? 0);
@@ -78,7 +78,7 @@ export function filterCommandSearchHits(params: {
     if (params.effectiveScopeSpace && hit.spaceId !== params.effectiveScopeSpace.id) return false;
     if (
       params.quickTagFilter &&
-      !hit.tags.some((tag) => tagMatchesFilter(tag, params.quickTagFilter ?? ""))
+      !hit.tags.some((tag) => tagMatchesHierarchyFilter(tag, params.quickTagFilter ?? ""))
     ) {
       return false;
     }
@@ -91,7 +91,7 @@ export function filterCommandSearchHits(params: {
       if (!sName.includes(q) && !sSlug.includes(q)) return false;
     }
     return params.parsedLive.tags.every((req) =>
-      hit.tags.some((tag) => tagMatchesFilter(tag, req)),
+      hit.tags.some((tag) => tagMatchesHierarchyFilter(tag, req)),
     );
   });
 }
@@ -113,7 +113,7 @@ export function buildCommandActiveFilterChips(params: {
     key: `tag:${tag}`,
     label: formatters.tag(tag),
   }));
-  if (quickTagFilter && !parsedLive.tags.some((tag) => tagMatchesFilter(tag, quickTagFilter))) {
+  if (quickTagFilter && !parsedLive.tags.some((tag) => tagMatchesHierarchyFilter(tag, quickTagFilter))) {
     chips.push({
       key: `quick-tag:${quickTagFilter}`,
       label: formatters.tag(quickTagFilter),

@@ -1,3 +1,4 @@
+import { formatLocalIsoDate } from "@inkade/core";
 import type { InkadeTranslate } from "../editor-formatters.ts";
 import type { MentionDateCandidate, TriggerCandidate } from "./types.ts";
 
@@ -5,13 +6,6 @@ export type MentionDateTriggerCandidate = Extract<
   TriggerCandidate,
   { readonly triggerKind: "mention-date" }
 >;
-
-function toLocalIsoDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 /**
  * Generates dynamic Today / Tomorrow / Next Monday ISO dates for `@` mention triggers.
@@ -33,9 +27,9 @@ export function computeMentionDateCandidates(
   nextMonday.setDate(today.getDate() + daysUntilNextMonday);
 
   return [
-    { id: "date-today", isoDate: toLocalIsoDate(today) },
-    { id: "date-tomorrow", isoDate: toLocalIsoDate(tomorrow) },
-    { id: "date-next-monday", isoDate: toLocalIsoDate(nextMonday) },
+    { id: "date-today", isoDate: formatLocalIsoDate(today) },
+    { id: "date-tomorrow", isoDate: formatLocalIsoDate(tomorrow) },
+    { id: "date-next-monday", isoDate: formatLocalIsoDate(nextMonday) },
   ];
 }
 

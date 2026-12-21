@@ -1,3 +1,4 @@
+import { decodeUtf8Base64Url, encodeUtf8Base64Url } from "./base64.ts";
 import { FILTER_RULE_OPERATORS, type FilterRuleOperator } from "./domain-constants-pure.ts";
 import { ignoreExpectedError } from "./errors.ts";
 import { isPlainRecord } from "./utils/object.ts";
@@ -34,35 +35,6 @@ const MAX_FILTER_RULES = 50;
 const MAX_FILTER_DIM_ID_CHARS = 64;
 const MAX_FILTER_VALUE_CHARS = 200;
 const MAX_FILTER_VALUES_PER_RULE = 50;
-const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
-
-function encodeUtf8Base64Url(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i] ?? 0);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function decodeUtf8Base64Url(encoded: string): string | null {
-  if (!BASE64URL_PATTERN.test(encoded)) {
-    return null;
-  }
-  const paddedLength = encoded.length + ((4 - (encoded.length % 4)) % 4);
-  const base64 = encoded.replace(/-/g, "+").replace(/_/g, "/").padEnd(paddedLength, "=");
-  try {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch (err) {
-    ignoreExpectedError(err, "parse_invalid");
-    return null;
-  }
-}
 
 function parseCanonicalFilterRule(raw: unknown): CanonicalFilterRule | null {
   if (!isPlainRecord(raw)) return null;

@@ -1,4 +1,5 @@
 import { sha256Hex } from "@inkade/core/clipper-lite";
+import { createKeyedMutex } from "@inkade/core/pure";
 import {
   asWorkspaceId,
   ignoreExpectedError,
@@ -91,22 +92,7 @@ interface WriterGenerationDoc {
   readonly updatedAt: string;
 }
 
-const lockChainsByDir = new Map<string, Promise<void>>();
-
-function runWithDirMutex<T>(dir: string, fn: () => Promise<T>): Promise<T> {
-  const prev = lockChainsByDir.get(dir) ?? Promise.resolve();
-  const next = prev.then(fn, fn);
-  const settled = next.then(
-    () => undefined,
-    () => undefined,
-  );
-  lockChainsByDir.set(dir, settled);
-  return next.finally(() => {
-    if (lockChainsByDir.get(dir) === settled) {
-      lockChainsByDir.delete(dir);
-    }
-  });
-}
+const runWithDirMutex = createKeyedMutex();
 
 function isQuotaLikeError(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false;

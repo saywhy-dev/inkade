@@ -5,6 +5,7 @@ import {
   asOutlineNodeId,
   asSpaceId,
   asWorkspaceId,
+  isEmptyDailyDocument,
   type DocumentSummary,
   type Space,
 } from "@inkade/core";
@@ -12,7 +13,6 @@ import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-h
 import { makeTestDoc } from "../../test-utils/factories.ts";
 import {
   groupSearchHitsByEntity,
-  isBlankDailyDoc,
   isCommandQuery,
   matchSpaceByQuery,
   parseTodoQuickAddQuery,
@@ -91,9 +91,9 @@ describe("command-helpers", () => {
   });
 
   it("identifies blank daily docs and parses todo quick-add prefixes", () => {
-    expect(isBlankDailyDoc(makeDailyOutlineDoc())).toBe(true);
+    expect(isEmptyDailyDocument(makeDailyOutlineDoc())).toBe(true);
     expect(
-      isBlankDailyDoc(makeDailyOutlineDoc({ excerpt: "# 2026-12-01\n- Write spec" })),
+      isEmptyDailyDocument(makeDailyOutlineDoc({ excerpt: "# 2026-12-01\n- Write spec" })),
     ).toBe(false);
     expect(parseTodoQuickAddQuery("/todo Ship batch cleanup")).toBe("Ship batch cleanup");
     expect(parseTodoQuickAddQuery("待办 整理文档")).toBe("整理文档");

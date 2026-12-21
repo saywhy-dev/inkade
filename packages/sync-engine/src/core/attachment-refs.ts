@@ -1,36 +1,17 @@
 import {
-  asAttachmentId,
   CORE_ENTITY_TYPES,
   isPlainRecord,
-  isPrefixedId,
   SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_OP_NAMES,
   type AttachmentId,
   type DocumentId,
   type SyncMutationOp,
 } from "@inkade/core";
+import { extractReferencedAttachmentIds } from "@inkade/core/pure";
 import type { LocalReplicaStore, OutboxMutationRecord } from "../types/index.ts";
 import { isCustomObjectPatchOp, isCustomObjectUpsertOp } from "./engine-helpers.ts";
 
-const ATTACHMENT_URL_PATTERN = /\/api\/v1\/attachments\/(att_[A-Za-z0-9_-]+)\/download/g;
-
-/**
- * Extracts deduplicated canonical `att_...` IDs referenced via `/api/v1/attachments/<id>/download` URLs.
- */
-export function extractReferencedAttachmentIds(markdown: string): AttachmentId[] {
-  if (!markdown) return [];
-  const found = new Set<AttachmentId>();
-  ATTACHMENT_URL_PATTERN.lastIndex = 0;
-  let match = ATTACHMENT_URL_PATTERN.exec(markdown);
-  while (match !== null) {
-    const rawId = match[1];
-    if (rawId && isPrefixedId("att", rawId)) {
-      found.add(asAttachmentId(rawId));
-    }
-    match = ATTACHMENT_URL_PATTERN.exec(markdown);
-  }
-  return [...found];
-}
+export { extractReferencedAttachmentIds };
 
 function addIdsFromMarkdown(target: Set<AttachmentId>, markdown: unknown): void {
   if (typeof markdown !== "string" || markdown.length === 0) return;

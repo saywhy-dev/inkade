@@ -214,3 +214,15 @@ export function replaceEntityTagsSync(
     return targetTags;
   });
 }
+
+export function addEntityTagsSync(
+  ctx: SqliteRepoContext,
+  params: MutateEntityTagsParams,
+): string[] {
+  const existing =
+    loadTagsForEntitiesSync(ctx.db, params.workspaceId, params.entityType, [params.entityId]).get(
+      params.entityId,
+    ) ?? [];
+  const merged = deduplicateTags([...existing, ...params.tags]);
+  return replaceEntityTagsSync(ctx, { ...params, tags: merged });
+}

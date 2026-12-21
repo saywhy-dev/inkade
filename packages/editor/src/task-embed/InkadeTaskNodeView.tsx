@@ -7,19 +7,9 @@ import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import type React from "react";
 import { useEditorSurface } from "../core/editor-surface-context.tsx";
 import { readStringAttr } from "../core/extensions/markdown-node-helpers.ts";
-import type { TaskEmbedDisplayMode } from "@inkade/core";
+import { normalizeTaskEmbedDisplay, TASK_EMBED_DISPLAY_MODES } from "@inkade/core";
 import { InkadeTaskBlock } from "./InkadeTaskBlock.tsx";
 import type { InkadeTaskExtensionOptions } from "./inkade-task-extension.ts";
-import { TASK_EMBED_DISPLAY_MODES } from "@inkade/core";
-
-function normalizeDisplayAttr(raw: unknown): TaskEmbedDisplayMode | undefined {
-  if (typeof raw !== "string") return undefined;
-  const val = raw.trim().toLowerCase();
-  if (val === "card" || val === "compact" || val === "inline") {
-    return val;
-  }
-  return undefined;
-}
 
 export function InkadeTaskNodeView({
   deleteNode,
@@ -34,7 +24,7 @@ export function InkadeTaskNodeView({
 
   const taskId = readStringAttr(node.attrs, "taskId");
   const fallbackTitle = readStringAttr(node.attrs, "title");
-  const display = normalizeDisplayAttr(node.attrs?.display) ?? "card";
+  const display = normalizeTaskEmbedDisplay(node.attrs?.display) ?? "card";
   const hasValidTaskId = taskId.trim().length > 0;
 
   const resolvedTask = hasValidTaskId

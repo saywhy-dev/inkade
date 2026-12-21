@@ -4,6 +4,7 @@ import {
   type DocumentKind,
   type DocumentRecord,
   isValidDailyDate,
+  tagMatchesHierarchyFilter,
   type SpaceId,
 } from "@inkade/core";
 import { getTodayDailyDate, shiftDailyDate } from "./dates.ts";
@@ -169,15 +170,6 @@ export function parseSuperCommandQuery(
   };
 }
 
-export function tagMatchesFilter(docTag: string, filterTag: string): boolean {
-  const normalizedDoc = docTag.trim().replace(/^#+/, "").toLowerCase();
-  const normalizedFilter = filterTag.trim().replace(/^#+/, "").toLowerCase();
-  if (!normalizedFilter) return true;
-  return (
-    normalizedDoc === normalizedFilter || normalizedDoc.startsWith(`${normalizedFilter}/`)
-  );
-}
-
 export interface DocumentSuperFilterContext {
   readonly spaceNameById: ReadonlyMap<SpaceId, string>;
   readonly spaceSlugById: ReadonlyMap<SpaceId, string>;
@@ -210,7 +202,7 @@ export function matchesDocumentSuperFilters(
     }
   }
   for (const requiredTag of parsed.tags) {
-    if (!doc.tags.some((t) => tagMatchesFilter(t, requiredTag))) {
+    if (!doc.tags.some((t) => tagMatchesHierarchyFilter(t, requiredTag))) {
       return false;
     }
   }

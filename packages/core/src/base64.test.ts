@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { InkadeError } from "./errors.ts";
-import { decodeStrictBase64 } from "./base64.ts";
+import {
+  decodeStrictBase64,
+  decodeUtf8Base64Url,
+  encodeUint8ArrayToBase64,
+  encodeUtf8Base64Url,
+} from "./base64.ts";
 
 function expectValidationError(raw: string): InkadeError {
   let caught: unknown = null;
@@ -87,5 +92,30 @@ describe("decodeStrictBase64", () => {
     expectValidationError("AAB="); // 1 & 0x03 = 1
     expectValidationError("AAC="); // 2 & 0x03 = 2
     expectValidationError("AAD="); // 3 & 0x03 = 3
+  });
+});
+
+describe("encodeUint8ArrayToBase64 and UTF-8 base64url helpers", () => {
+  test("encodes empty and binary payloads identically to Buffer base64", () => {
+    expect(encodeUint8ArrayToBase64(new Uint8Array(0))).toBe("");
+    const allBytes = Uint8Array.from({ length: 256 }, (_, i) => i);
+    expect(encodeUint8ArrayToBase64(allBytes)).toBe(Buffer.from(allBytes).toString("base64"));
+    for (const sample of [new Uint8Array([0]), new Uint8Array([0, 255]), new Uint8Array([1, 2, 3])]) {
+      expect(encodeUint8ArrayToBase64(sample)).toBe(Buffer.from(sample).toString("base64"));
+    }
+  });
+
+  test("round-trips UTF-8 base64url payloads and rejects invalid encodings", () => {
+    const samples = ["", "ascii", "中文测试", JSON.stringify({ q: "🚀✨", id: "doc_1" })];
+    for (const sample of samples) {
+      const encoded = encodeUtf8Base64Url(sample);
+      expect(encoded).not.toMatch(/[+/=]/);
+      expect(sample === "" ? encoded === "" : decodeUtf8Base64Url(encoded) === sample).toBe(true);
+    }
+    expect(decodeUtf8Base64Url("")).toBeNull();
+    expect(decodeUtf8Base64Url("a")).toBeNull();
+    expect(decodeUtf8Base64Url("ab+c")).toBeNull();
+    expect(decodeUtf8Base64Url("AR")).toBeNull(); // non-canonical trailing pad bits
+    expect(decodeUtf8Base64Url("_w")).toBeNull(); // invalid UTF-8 byte 0xff
   });
 });

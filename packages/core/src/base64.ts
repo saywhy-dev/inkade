@@ -1,7 +1,9 @@
-import { InkadeError } from "./errors.ts";
+import { ignoreExpectedError, InkadeError } from "./errors.ts";
+import { encodeUtf8 } from "./sync/utf8.ts";
 
 const STANDARD_BASE64_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 const BASE64_DECODE_TABLE = new Int8Array(128).fill(-1);
 for (let i = 0; i < STANDARD_BASE64_ALPHABET.length; i += 1) {
@@ -134,4 +136,60 @@ export function decodeStrictBase64(raw: string, label = "Base64 payload"): Uint8
   }
 
   return out;
+}
+
+/**
+ * Pure-JS RFC 4648 Base64 encoder for `Uint8Array` (Hermes-safe; zero `Buffer`/`btoa`/`Blob` dependency).
+ */
+export function encodeUint8ArrayToBase64(bytes: Uint8Array): string {
+  if (bytes.byteLength === 0) return "";
+  const chunks: string[] = [];
+  const len = bytes.byteLength;
+  for (let i = 0; i < len; i += 3) {
+    const b0 = bytes[i] ?? 0;
+    const hasB1 = i + 1 < len;
+    const hasB2 = i + 2 < len;
+    const b1 = hasB1 ? (bytes[i + 1] ?? 0) : 0;
+    const b2 = hasB2 ? (bytes[i + 2] ?? 0) : 0;
+
+    const c0 = b0 >> 2;
+    const c1 = ((b0 & 0x03) << 4) | (b1 >> 4);
+    const c2 = ((b1 & 0x0f) << 2) | (b2 >> 6);
+    const c3 = b2 & 0x3f;
+
+    chunks.push(
+      `${STANDARD_BASE64_ALPHABET[c0] ?? ""}${STANDARD_BASE64_ALPHABET[c1] ?? ""}${
+        hasB1 ? (STANDARD_BASE64_ALPHABET[c2] ?? "") : "="
+      }${hasB2 ? (STANDARD_BASE64_ALPHABET[c3] ?? "") : "="}`,
+    );
+  }
+  return chunks.join("");
+}
+
+/**
+ * Encodes a UTF-8 string into unpadded URL-safe Base64 (RFC 4648 §5) without `Buffer`/`btoa`.
+ */
+export function encodeUtf8Base64Url(text: string): string {
+  return encodeUint8ArrayToBase64(encodeUtf8(text))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+/**
+ * Decodes an unpadded URL-safe Base64 (RFC 4648 §5) UTF-8 string strictly, returning `null` on invalid input.
+ */
+export function decodeUtf8Base64Url(encoded: string): string | null {
+  if (!BASE64URL_PATTERN.test(encoded) || encoded.length % 4 === 1) {
+    return null;
+  }
+  const paddedLength = encoded.length + ((4 - (encoded.length % 4)) % 4);
+  const base64 = encoded.replace(/-/g, "+").replace(/_/g, "/").padEnd(paddedLength, "=");
+  try {
+    const bytes = decodeStrictBase64(base64, "base64url payload");
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+    return null;
+  }
 }

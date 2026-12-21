@@ -59,6 +59,7 @@ export {
 export {
   extractTaskEmbedBlocks,
   formatInkadeTaskFence,
+  normalizeTaskEmbedDisplay,
   parseInkadeTaskPayload,
   replaceInkadeTaskFencesWithFallback,
   serializeInkadeTaskPayload,

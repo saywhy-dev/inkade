@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, tagMatchesHierarchyFilter } from "@inkade/core";
 import {
   buildNestedTagTree,
   extractDetectedUrl,
   matchesDocumentSuperFilters,
   parseNaturalDateQuery,
   parseSuperCommandQuery,
-  tagMatchesFilter,
 } from "./super-command-parser.ts";
 
 describe("super-command-parser", () => {
@@ -105,8 +104,8 @@ describe("super-command-parser", () => {
     const parsed = parseSuperCommandQuery("#eng/search space:research kind:article is:unread @waiting bigram");
     expect(matchesDocumentSuperFilters(doc1, parsed, ctx)).toBe(true);
     expect(matchesDocumentSuperFilters(doc2, parsed, ctx)).toBe(false);
-    expect(tagMatchesFilter("eng/search/fts5", "eng")).toBe(true);
-    expect(tagMatchesFilter("english", "eng")).toBe(false);
+    expect(tagMatchesHierarchyFilter("eng/search/fts5", "eng")).toBe(true);
+    expect(tagMatchesHierarchyFilter("english", "eng")).toBe(false);
   });
 
   test("builds Bear-style collapsible nested #a/b/c tag tree with aggregated counts", () => {

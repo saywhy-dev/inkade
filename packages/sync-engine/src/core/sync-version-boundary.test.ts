@@ -22,10 +22,7 @@ import {
   type SyncPushRequest,
   type SyncPushResponse,
 } from "@inkade/core";
-import {
-  computeWorkerSafeSyncNamespaceId,
-  resolveSyncNamespace,
-} from "../browser/namespace-registry.ts";
+import { resolveSyncNamespace } from "../browser/namespace-registry.ts";
 import type {
   OutboxMutationRecord,
   ReplicaSyncMeta,
@@ -503,13 +500,6 @@ describe("Red #8: Local vs Wire version isolation and parameterized namespace ha
       expected32V4,
     );
     expect(expected32V3).not.toBe(expected32V4);
-
-    expect(computeWorkerSafeSyncNamespaceId("https://Notes.Example.com/", WS_ID, "usr_1")).toBe(
-      expected32V4,
-    );
-    expect(computeWorkerSafeSyncNamespaceId("https://Notes.Example.com/", WS_ID, "usr_1", 3)).toBe(
-      expected32V3,
-    );
 
     expect(
       resolveSyncNamespace({

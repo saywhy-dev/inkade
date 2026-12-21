@@ -125,16 +125,6 @@ export function matchSpaceByQuery(
   );
 }
 
-export function isBlankDailyDoc(doc: DocumentSummary): boolean {
-  if (!doc.dailyDate || doc.pinned || doc.unreadAgentUpdate || doc.tags.length > 0) {
-    return false;
-  }
-  const stripped = doc.excerpt
-    .replace(/^#?\s*\d{4}-\d{2}-\d{2}[^\n]*\n*/u, "")
-    .trim();
-  return stripped.length === 0;
-}
-
 export function parseTodoQuickAddQuery(rawQuery: string): string | null {
   const match = rawQuery.trim().match(/^(?:\/todo|todo|待办)\s+(.+)$/iu);
   const title = match?.[1]?.trim() ?? "";

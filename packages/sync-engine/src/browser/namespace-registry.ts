@@ -1,6 +1,8 @@
-import { sha256Hex } from "@inkade/core/clipper-lite";
-import { LOCAL_SYNC_STORAGE_VERSION } from "@inkade/core/protocol-lite";
-import { asWorkspaceId, ignoreExpectedError } from "@inkade/core/worker-safe";
+import {
+  asWorkspaceId,
+  computeSyncNamespaceId,
+  ignoreExpectedError,
+} from "@inkade/core/worker-safe";
 import type {
   LocalOutboxStore,
   OutboxMutationRecord,
@@ -108,23 +110,6 @@ function normalizeParsedMeta(raw: SyncNamespaceMeta): SyncNamespaceMeta {
   };
 }
 
-export function computeWorkerSafeSyncNamespaceId(
-  serverIdentity: string,
-  workspaceId: string,
-  principalId: string,
-  storageVersion: number = LOCAL_SYNC_STORAGE_VERSION,
-): string {
-  if (!serverIdentity.trim() || !workspaceId.trim() || !principalId.trim()) {
-    throw new Error(
-      "computeSyncNamespaceId requires non-empty serverIdentity, workspaceId and principalId",
-    );
-  }
-  const normalizedIdentity = serverIdentity.trim().toLowerCase().replace(/\/+$/, "");
-  return sha256Hex(
-    `${normalizedIdentity}|${workspaceId}|${principalId}|v${storageVersion}`,
-  ).slice(0, 32);
-}
-
 /**
  * Resolves the deterministic client storage namespace hash for `(serverInstanceId ?? serverOrigin, workspaceId, principalId)`.
  */
@@ -135,7 +120,7 @@ export function resolveSyncNamespace(input: SyncNamespaceInput): string {
     input.serverInstanceId.trim().length > 0
       ? input.serverInstanceId
       : input.serverOrigin;
-  return computeWorkerSafeSyncNamespaceId(
+  return computeSyncNamespaceId(
     identity,
     input.workspaceId,
     input.principalId,

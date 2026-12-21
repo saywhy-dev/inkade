@@ -1,3 +1,4 @@
+import { decodeUtf8Base64Url, encodeUtf8Base64Url } from "../base64.ts";
 import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
 import { z } from "zod";
 import { InkadeError } from "../errors.ts";
@@ -31,7 +32,6 @@ export const OBJECT_QUERY_DEFAULT_LIMIT = 50;
 export const OBJECT_QUERY_MAX_OR_BRANCHES = 16;
 export const OBJECT_QUERY_MAX_AND_LEAVES = 16;
 export const PROPERTY_FILTER_PREFIX = "property:";
-const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 const MAX_CURSOR_LENGTH = 2048;
 
 export const OBJECT_QUERY_SCALAR_FIELDS = [
@@ -353,34 +353,6 @@ export interface ObjectQueryCursorPayload {
   readonly sort: readonly ObjectQuerySortClause[];
   readonly values: readonly QueryCursorValue[];
   readonly id: string;
-}
-
-function encodeUtf8Base64Url(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i] ?? 0);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function decodeUtf8Base64Url(encoded: string): string | null {
-  if (!BASE64URL_PATTERN.test(encoded)) {
-    return null;
-  }
-  const paddedLength = encoded.length + ((4 - (encoded.length % 4)) % 4);
-  const base64 = encoded.replace(/-/g, "+").replace(/_/g, "/").padEnd(paddedLength, "=");
-  try {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    // intentional-fallback: reject malformed base64/utf8 URL cursor payloads cleanly
-    return null;
-  }
 }
 
 const cursorPayloadSchema = z

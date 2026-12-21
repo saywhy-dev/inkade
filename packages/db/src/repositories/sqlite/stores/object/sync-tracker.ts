@@ -21,7 +21,7 @@ import {
   serializeSortedSet,
   type EntitySyncMetaSnapshot,
   type PreviousSyncSnapshotRow,
-} from "./sync-tracker-lookups.ts";
+} from "../../sync-tracker-lookups.ts";
 
 function ensureSyncWorkspaceStateSync(
   sqlite: Database,
