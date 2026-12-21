@@ -1,4 +1,18 @@
-import { ignoreExpectedError, type WorkspaceId } from "@inkade/core";
+/**
+ * Low-level HTTP transport for `@inkade/sdk`.
+ *
+ * Runtime response-validation boundary (`ARCH-PLAN.md` §8):
+ * - **Validated at runtime**:
+ *   - `resources/bootstrap.ts` (`parseAuthEmailSessionResponse`): strict zero-Zod structural check.
+ *   - `resources/ai.ts` (`parseAiSseEvent`): top-level object + non-empty `type` check (payload inner fields are NOT validated).
+ *   - `resources/sync.ts` paired with `@inkade/sync-engine`: Sync V4 protocol/manifest/op double-layer validation.
+ * - **NOT runtime-validated** (rely on server-side contract tests and TypeScript compile-time types):
+ *   - `readResponseJsonWithDeadline` (`JSON.parse(...) as T`): enforces HTTP deadline/abort and JSON syntax only.
+ *   - `requestJson` / `requestContract`: pass-through callers across general REST resource endpoints.
+ *   - `parseApiErrorFromResponse`: best-effort extraction of structured error envelope fields only.
+ */
+import type { WorkspaceId } from "@inkade/core";
+import { ignoreExpectedError } from "@inkade/core/pure";
 import {
   interpolateEndpointPath,
   type AnyEndpointDescriptor,

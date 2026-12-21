@@ -1,4 +1,4 @@
-import { isSafeExportHref, isSafeExternalDeepLink } from "../url.ts";
+import { isSafeExportHref, isSafeExternalDeepLink } from "../utils/url.ts";
 import {
   INKADE_CITATION_REGEX,
   isCssHexColorLiteral,

@@ -52,8 +52,12 @@ export const PROPERTY_NUMBER_FORMATS = /*#__PURE__*/ defineLiteralSet(["plain", 
 export type PropertyNumberFormat = (typeof PROPERTY_NUMBER_FORMATS.values)[number];
 export const propertyNumberFormatSchema = z.enum(PROPERTY_NUMBER_FORMATS.values);
 
-export const PROPERTY_SCHEMA_SCOPE_TYPES = /*#__PURE__*/ defineLiteralSet(["workspace", "space", "project", "template"]);
-export type PropertySchemaScopeType = (typeof PROPERTY_SCHEMA_SCOPE_TYPES.values)[number];
+import {
+  PROPERTY_SCHEMA_SCOPE_TYPES,
+  type PropertySchemaScopeType,
+} from "../domain-constants-pure.ts";
+
+export { PROPERTY_SCHEMA_SCOPE_TYPES, type PropertySchemaScopeType };
 export const propertySchemaScopeTypeSchema = z.enum(PROPERTY_SCHEMA_SCOPE_TYPES.values);
 
 export const PROPERTY_KEY_REGEX = /^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/;

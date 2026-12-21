@@ -11,10 +11,12 @@ import {
   type ObjectBlobRole,
   type OpenEntityType,
 } from "../open-objects/types.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
+import {
+  ATTACHMENT_EXTRACTION_STATUSES,
+  type AttachmentExtractionStatus,
+} from "../domain-constants-pure.ts";
 
-export const ATTACHMENT_EXTRACTION_STATUSES = /*#__PURE__*/ defineLiteralSet(["none", "pending", "ready", "failed"]);
-export type AttachmentExtractionStatus = (typeof ATTACHMENT_EXTRACTION_STATUSES.values)[number];
+export { ATTACHMENT_EXTRACTION_STATUSES, type AttachmentExtractionStatus };
 export const attachmentExtractionStatusSchema = z.enum(ATTACHMENT_EXTRACTION_STATUSES.values);
 
 export interface AttachmentRecord {

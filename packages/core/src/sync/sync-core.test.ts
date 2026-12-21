@@ -206,6 +206,27 @@ describe("packages/core sync deterministic IDs & hashing", () => {
     expect(c1.hashLo).toBeGreaterThanOrEqual(0);
     expect(c1.hashLo).toBeLessThanOrEqual(0xffffffff);
     expect(xxhash64("abc")).toBe(xxhash64("abc"));
+    expect(xxhash64("")).toBe(0xef46db3751d8e999n);
+    expect(xxhash64("", 0x9e3779b185ebca87n)).toBe(0x6ec6d05f61c7e7a7n);
+    expect(xxhash64("a")).toBe(0xd24ec4f1a98c6e5bn);
+    expect(xxhash64("abcd")).toBe(0xde0327b0d25d92ccn);
+    expect(xxhash64("12345678")).toBe(0xd2d02f08cf7cfd4an);
+    expect(xxhash64("1234567890123")).toBe(0x81f613829897771fn);
+    expect(xxhash64("The quick brown fox jumps over the lazy dog")).toBe(0x0b242d361fda71bcn);
+    expect(xxhash64("The quick brown fox jumps over the lazy dog", 42n)).toBe(0xaa9f288a8baa3d3fn);
+    expect(
+      xxhash64(
+        new Uint8Array(Array.from({ length: 32 }, (_, idx) => idx)),
+      ),
+    ).toBe(0xcbf59c5116ff32b4n);
+    expect(c1).toEqual({
+      bucket: 45,
+      hashHi: 336318807,
+      hashLo: 1421441553,
+    });
+    expect(sha256Hex(new Uint8Array([0x61, 0x62, 0x63]))).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
   });
 
   test("computeScopeHash is order-invariant for spaceIds, tagAllowlist, and allowedEntityTypes", () => {

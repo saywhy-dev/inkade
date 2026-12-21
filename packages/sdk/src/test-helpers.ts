@@ -6,10 +6,12 @@ import {
   asTaskId,
   asWorkspaceId,
   asWorkflowStateId,
-  type DocumentRecord,
-  type InkadeEventEnvelopeBase,
-  type ProjectRecord,
-  type TaskRecord,
+} from "@inkade/core/pure";
+import type {
+  DocumentRecord,
+  InkadeEventEnvelopeBase,
+  ProjectRecord,
+  TaskRecord,
 } from "@inkade/core";
 
 export const FIXED_TEST_ISO = "2026-12-01T00:00:00.000Z";

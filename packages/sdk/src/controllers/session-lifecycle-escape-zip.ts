@@ -12,7 +12,7 @@ import type {
   SessionExitBackupReceipt,
   SupplementalEscapeDraft,
 } from "./session-lifecycle-types.ts";
-import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core/pure";
 
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const textEncoder = new TextEncoder();

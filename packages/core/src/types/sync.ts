@@ -4,6 +4,7 @@ import type { OutlineBatchConflict } from "./outline.ts";
 import {
   PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
   PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
+  SYNC_CHECKSUM_BUCKET_COUNT,
 } from "../protocol-lite.ts";
 import type { SyncMutationOp } from "./sync-ops.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
@@ -40,7 +41,7 @@ export {
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_OVERSIZE_ENTITY_BYTES,
 } from "../sync/budgets.ts";
-export const SYNC_CHECKSUM_BUCKET_COUNT = 64 as const;
+export { SYNC_CHECKSUM_BUCKET_COUNT };
 export const SYNC_CVR_MAX_TOTAL_ENTITY_IDS = 50_000 as const;
 export const SYNC_CVR_MAX_SERIALIZED_BYTES = 4 * 1024 * 1024;
 

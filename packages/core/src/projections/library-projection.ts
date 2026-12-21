@@ -1,5 +1,6 @@
 import { isSystemInternalDocument, resolveDocumentDisplayTitle } from "../document-text.ts";
-import type { SpaceId } from "../ids.ts";
+import { SORT_DIRECTIONS } from "../domain-constants-pure.ts";
+import type { SpaceId } from "../ids-pure.ts";
 import type {
   DocumentKind,
   DocumentSummary,
@@ -7,7 +8,6 @@ import type {
   SortDirection,
   Space,
 } from "../types/index.ts";
-import { SORT_DIRECTIONS } from "../types/common.ts";
 
 export type LibraryProjectionSortField = LibrarySortField | "space";
 

@@ -1,9 +1,8 @@
 import {
   ERROR_METADATA,
   resolveInkadeErrorCodeFromHttpStatus,
-  type InkadeErrorCategory,
-  type InkadeErrorCode,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { InkadeErrorCategory, InkadeErrorCode } from "@inkade/core";
 
 export class InkadeApiError extends Error {
   readonly status: number;

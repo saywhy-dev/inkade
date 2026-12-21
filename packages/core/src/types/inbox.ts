@@ -20,15 +20,9 @@ import type {
   CommentStatus,
 } from "./entity-comment.ts";
 import type { AdeThreadBinding, AgentPendingApproval } from "./thread.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
+import { INBOX_FEED_KINDS, type InboxFeedKind } from "../domain-constants-pure.ts";
 
-export const INBOX_FEED_KINDS = /*#__PURE__*/ defineLiteralSet([
-  "triage",
-  "agent_update",
-  "thread_waiting",
-  "comment_reply",
-]);
-export type InboxFeedKind = (typeof INBOX_FEED_KINDS.values)[number];
+export { INBOX_FEED_KINDS, type InboxFeedKind };
 export const inboxFeedKindSchema = z.enum(INBOX_FEED_KINDS.values);
 
 export const inboxFeedQuerySchema = z.object({

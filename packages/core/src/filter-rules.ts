@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { defineLiteralSet } from "./domain-literals.ts";
+import { FILTER_RULE_OPERATORS, type FilterRuleOperator } from "./domain-constants-pure.ts";
 
-export const FILTER_RULE_OPERATORS = /*#__PURE__*/ defineLiteralSet(["is", "is_any_of", "is_not"]);
-export type FilterRuleOperator = (typeof FILTER_RULE_OPERATORS.values)[number];
+export { FILTER_RULE_OPERATORS, type FilterRuleOperator };
 
 export const canonicalFilterRuleOperatorSchema = z.enum(FILTER_RULE_OPERATORS.values);
 

@@ -1,8 +1,8 @@
 import { isSystemInternalDocument } from "../document-text.ts";
-import { DEFAULT_SPACE_SLUGS, type SpaceId } from "../ids.ts";
+import { DOCUMENT_KINDS } from "../domain-constants-pure.ts";
+import { DEFAULT_SPACE_SLUGS, type SpaceId } from "../ids-pure.ts";
 import type { DocumentSummary, Space } from "../types/index.ts";
-import { extractSourceDomain } from "../url.ts";
-import { DOCUMENT_KINDS } from "../types/common.ts";
+import { extractSourceDomain } from "../utils/url.ts";
 
 export type InboxEligibleDocumentInput = Pick<
   DocumentSummary,

@@ -1,8 +1,8 @@
 import { isSystemInternalDocument } from "../document-text.ts";
-import { asDocumentId, type DocumentId, type OutlineNodeId, type ProjectId, type SpaceId } from "../ids.ts";
+import { CORE_ENTITY_TYPES } from "../domain-constants-pure.ts";
+import { asDocumentId, type DocumentId, type OutlineNodeId, type ProjectId, type SpaceId } from "../ids-pure.ts";
 import { stripLeadingDuplicateExcerptTitle } from "../markdown/inline-tokenizer.ts";
 import type { DocumentKind, DocumentVisibility, OpenEntityType } from "../types/index.ts";
-import { CORE_ENTITY_TYPES } from "../types/common.ts";
 
 export type UnifiedSearchSource = "local" | "remote" | "both";
 

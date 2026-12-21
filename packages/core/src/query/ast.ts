@@ -24,9 +24,10 @@ import {
   type QueryFilterOperator,
 } from "./operator-matrix.ts";
 
-export const OBJECT_QUERY_MAX_LIMIT = 500;
+import { OBJECT_QUERY_MAX_FILTERS, OBJECT_QUERY_MAX_LIMIT } from "../domain-constants-pure.ts";
+
+export { OBJECT_QUERY_MAX_FILTERS, OBJECT_QUERY_MAX_LIMIT };
 export const OBJECT_QUERY_DEFAULT_LIMIT = 50;
-export const OBJECT_QUERY_MAX_FILTERS = 48;
 export const OBJECT_QUERY_MAX_OR_BRANCHES = 16;
 export const OBJECT_QUERY_MAX_AND_LEAVES = 16;
 export const PROPERTY_FILTER_PREFIX = "property:";

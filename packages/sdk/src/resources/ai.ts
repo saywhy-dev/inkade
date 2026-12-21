@@ -15,7 +15,7 @@ import {
   POST_AI_TEST_EMBEDDING_ENDPOINT,
   PUT_AI_SETTINGS_ENDPOINT,
 } from "@inkade/core/contracts";
-import { ignoreExpectedError, isPlainRecord } from "@inkade/core";
+import { ignoreExpectedError, isPlainRecord } from "@inkade/core/pure";
 import { createParser } from "eventsource-parser";
 import { createAbortError, createTimeoutError, InkadeApiError, isTimeoutError } from "../errors.ts";
 import {

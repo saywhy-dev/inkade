@@ -1,4 +1,4 @@
-import { INKADE_EXPORT_RECEIPT_HEADERS } from "@inkade/core";
+import { INKADE_EXPORT_RECEIPT_HEADERS } from "@inkade/core/pure";
 
 /** Browser-readable receipt for a full-workspace ZIP export (P0-05). */
 export interface WorkspaceZipExportReceipt {

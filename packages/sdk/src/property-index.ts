@@ -5,13 +5,15 @@ import {
   isPlainRecord,
   PROPERTY_SCHEMA_SCOPE_TYPES,
   resolveEffectivePropertySchema,
-  type EntityPropertyIndexRow,
-  type EntityPropertySchema,
-  type OpenEntityType,
-  type PropertySchemaScopeType,
-  type ResolveEffectivePropertySchemaLayers,
-  type SpaceId,
-  type WorkspaceId,
+} from "@inkade/core/pure";
+import type {
+  EntityPropertyIndexRow,
+  EntityPropertySchema,
+  OpenEntityType,
+  PropertySchemaScopeType,
+  ResolveEffectivePropertySchemaLayers,
+  SpaceId,
+  WorkspaceId,
 } from "@inkade/core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 

@@ -85,6 +85,7 @@ function isTrustedExpectedErrorModuleSpecifier(
 ): boolean {
   if (
     specifier === "@inkade/core" ||
+    specifier === "@inkade/core/pure" ||
     specifier === "@inkade/core/worker-safe" ||
     specifier === "@inkade/core/clipper-lite"
   ) {

@@ -2,17 +2,19 @@ import {
   CORE_ENTITY_TYPES,
   isPlainRecord,
   SYNC_OP_NAMES,
-  type AttachmentId,
-  type DocumentArtifactId,
-  type DocumentAssetId,
-  type DocumentId,
-  type DocumentKind,
-  type EntityCommentId,
-  type OpenEntityType,
-  type ProjectId,
-  type SpaceId,
-  type SyncMutationOp,
-  type TaskId,
+} from "@inkade/core/pure";
+import type {
+  AttachmentId,
+  DocumentArtifactId,
+  DocumentAssetId,
+  DocumentId,
+  DocumentKind,
+  EntityCommentId,
+  OpenEntityType,
+  ProjectId,
+  SpaceId,
+  SyncMutationOp,
+  TaskId,
 } from "@inkade/core";
 import { isCustomEntityType } from "@inkade/core/contracts";
 import type {

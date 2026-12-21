@@ -1,9 +1,5 @@
-import {
-  ignoreExpectedError,
-  isPlainRecord,
-  type InkadeEvent,
-  type WorkspaceId,
-} from "@inkade/core";
+import { ignoreExpectedError, isPlainRecord } from "@inkade/core/pure";
+import type { InkadeEvent, WorkspaceId } from "@inkade/core";
 import { createParser, type EventSourceParser } from "eventsource-parser";
 import { createAbortError, createTimeoutError, InkadeApiError } from "./errors.ts";
 import {

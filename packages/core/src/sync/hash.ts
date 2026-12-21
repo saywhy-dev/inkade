@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { SYNC_CHECKSUM_BUCKET_COUNT } from "../types/sync.ts";
+import { SYNC_CHECKSUM_BUCKET_COUNT } from "../protocol-lite.ts";
 import { encodeUtf8 } from "./utf8.ts";
 
 const PRIME64_1 = 11400714785074694791n;

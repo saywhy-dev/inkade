@@ -52,16 +52,12 @@ export interface UpdateOutlineNodeResult {
   readonly node: OutlineNode;
 }
 
-export const OUTLINE_CONCURRENT_FIELDS = [
-  "contentMarkdown",
-  "noteMarkdown",
-  "checked",
-  "collapsed",
-  "embeddedEntity",
-  "mirrorOfNodeId",
-  "rolledOverToDocId",
-] as const;
-export type OutlineConcurrentField = (typeof OUTLINE_CONCURRENT_FIELDS)[number];
+import {
+  OUTLINE_CONCURRENT_FIELDS,
+  type OutlineConcurrentField,
+} from "../domain-constants-pure.ts";
+
+export { OUTLINE_CONCURRENT_FIELDS, type OutlineConcurrentField };
 
 /**
  * Per-field values observed by the client immediately before its own edit. The server compares

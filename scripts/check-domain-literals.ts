@@ -70,6 +70,7 @@ export interface DomainLiteralAuditReport {
     readonly rootLiteralSets: number;
     readonly derivedSubsets: number;
     readonly aliases: number;
+    readonly pureSets: number;
     readonly workerSafeSets: number;
     readonly protocolLiteSets: number;
     readonly clipperLiteSets: number;
@@ -561,6 +562,7 @@ export function auditDomainLiterals(
       rootLiteralSets: roots.length,
       derivedSubsets: derived.length,
       aliases: aliases.length,
+      pureSets: catalog.entries.filter((e) => e.exportedInPure).length,
       workerSafeSets: catalog.entries.filter((e) => e.exportedInWorkerSafe).length,
       protocolLiteSets: catalog.entries.filter((e) => e.exportedInProtocolLite).length,
       clipperLiteSets: catalog.entries.filter((e) => e.exportedInClipperLite).length,

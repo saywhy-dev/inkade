@@ -10,7 +10,7 @@ import type {
   TaskId,
 } from "@inkade/core";
 import { inkadeInvalidations, type InvalidationSink } from "./query-invalidations.ts";
-import { CORE_ENTITY_TYPES } from "@inkade/core";
+import { CORE_ENTITY_TYPES } from "@inkade/core/pure";
 
 function isCustomEntityKind(entity: InkadeEntityKind): entity is CustomEntityType {
   return entity.startsWith("custom:");

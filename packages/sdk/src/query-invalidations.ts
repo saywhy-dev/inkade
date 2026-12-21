@@ -13,7 +13,7 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import { inkadeQueryKeys, queryCollectionKey } from "./query-keys.ts";
-import { CORE_ENTITY_TYPES, DOCUMENT_KINDS } from "@inkade/core";
+import { CORE_ENTITY_TYPES, DOCUMENT_KINDS } from "@inkade/core/pure";
 
 function isCustomEntityRefType(entityType: string): entityType is CustomEntityType {
   return entityType.startsWith("custom:");

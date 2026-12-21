@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts/index.ts",
+    "./pure": "./src/pure.ts",
     "./validators": "./src/validators/index.ts",
     "./clipper-lite": "./src/clipper-lite.ts",
     "./protocol-lite": "./src/protocol-lite.ts",

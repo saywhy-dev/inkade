@@ -39,3 +39,240 @@ export function makeEnumGuard<const T extends readonly string[]>(
 ): (value: unknown) => value is T[number] {
   return (value: unknown): value is T[number] => isEnumValue(allowed, value);
 }
+
+export const PRIMARY_NAV_ITEM_IDS = ["inbox", "daily", "tasks", "projects", "library"] as const;
+export type PrimaryNavItemId = (typeof PRIMARY_NAV_ITEM_IDS)[number];
+
+export const SIDEBAR_SECTION_IDS = ["pinned", "spaces", "views", "tags"] as const;
+export type SidebarSectionId = (typeof SIDEBAR_SECTION_IDS)[number];
+
+export const SIDEBAR_BADGE_STYLES = ["count", "dot", "hidden"] as const;
+export type SidebarBadgeStyle = (typeof SIDEBAR_BADGE_STYLES)[number];
+
+export interface PureUserPreferences {
+  readonly tasks: {
+    readonly viewMode: "list" | "board" | "agenda";
+    readonly boardGroupBy: "schedule" | "priority";
+    readonly groupFilter: "all" | "today" | "overdue" | "anytime" | "ade";
+    readonly statusFilter: "all" | "open" | "done";
+    readonly quickAddPreset: "today" | "tonight" | "tomorrow" | "anytime";
+    readonly showCompletedInAll: boolean;
+    readonly showCardDetails: boolean;
+  };
+  readonly daily: {
+    readonly viewMode: "outline" | "document" | "tasks";
+    readonly focusRailOpen: boolean;
+  };
+  readonly agenda: {
+    readonly defaultView:
+      | "timeGridDay"
+      | "timeGridThreeDay"
+      | "timeGridWorkWeek"
+      | "timeGridWeek"
+      | "dayGridMonth"
+      | "listWeek";
+    readonly workHoursStart: string;
+    readonly workHoursEnd: string;
+    readonly slotDensity: "compact" | "standard" | "comfortable";
+    readonly colorMode: "space" | "project" | "priority";
+    readonly showWeekends: boolean;
+    readonly secondaryTimezone: string | null;
+    readonly sidebarCollapsed: boolean;
+    readonly showCompleted: boolean;
+  };
+  readonly library: {
+    readonly viewMode: "list" | "grid" | "table" | "board";
+    readonly sortBy: "updatedAt" | "createdAt" | "title" | "kind" | "space";
+    readonly sortDir: "asc" | "desc";
+    readonly displayOptions: {
+      readonly showExcerpt: boolean;
+      readonly showTags: boolean;
+      readonly showAdeBadge: boolean;
+      readonly showProperties: boolean;
+      readonly showEmptyDailies: boolean;
+      readonly showSplitPreview: boolean;
+      readonly density: "comfortable" | "compact";
+    };
+  };
+  readonly threads: {
+    readonly viewMode: "status" | "conflicts";
+    readonly hostFilter: string;
+  };
+  readonly inbox: {
+    readonly defaultTab: "exceptions" | "digest" | "clips" | "snoozed";
+  };
+  readonly layout: {
+    readonly workspaceCanvasWidth: "fluid" | "centered";
+    readonly sidebarMode: "tree" | "doc";
+    readonly showFormatBar: boolean;
+    readonly enableWorkspaceTabs: boolean;
+    readonly defaultHomeView: "last" | "daily" | "tasks" | "inbox" | "library";
+    readonly sendMessageKey: "mod-enter" | "enter";
+    readonly weekStartDay: "monday" | "sunday";
+  };
+  readonly reader: {
+    readonly fontFamily: "sans" | "serif" | "mono";
+    readonly fontSize: "sm" | "base" | "lg";
+    readonly measure: "65ch" | "72ch" | "88ch" | "full";
+    readonly paper: "default" | "sepia";
+  };
+  readonly sidebar: {
+    readonly primaryNavOrder: PrimaryNavItemId[];
+    readonly hiddenPrimaryNav: PrimaryNavItemId[];
+    readonly badgedPrimaryNav: PrimaryNavItemId[];
+    readonly collapsedSections: SidebarSectionId[];
+    readonly badgeStyle: SidebarBadgeStyle;
+  };
+  readonly appearance: Record<string, never>;
+}
+
+type PartialExact<T> = {
+  readonly [K in keyof T]?: T[K] | undefined;
+};
+
+export type PureUserPreferencesPatch = {
+  readonly [K in keyof PureUserPreferences]?: K extends "library"
+    ? {
+        readonly viewMode?: PureUserPreferences["library"]["viewMode"] | undefined;
+        readonly sortBy?: PureUserPreferences["library"]["sortBy"] | undefined;
+        readonly sortDir?: PureUserPreferences["library"]["sortDir"] | undefined;
+        readonly displayOptions?: PartialExact<PureUserPreferences["library"]["displayOptions"]> | undefined;
+      } | undefined
+    : PartialExact<PureUserPreferences[K]> | undefined;
+};
+
+export function normalizePrimaryNavOrder(
+  order: readonly PrimaryNavItemId[] | undefined,
+): PrimaryNavItemId[] {
+  const seen = new Set<PrimaryNavItemId>();
+  const out: PrimaryNavItemId[] = [];
+  for (const id of [...(order ?? []), ...PRIMARY_NAV_ITEM_IDS]) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns a fresh mutable clone of the canonical default `UserPreferences` object
+ * without evaluating any Zod schema runtime.
+ */
+export function cloneDefaultUserPreferences(): PureUserPreferences {
+  return {
+    tasks: {
+      viewMode: "list",
+      boardGroupBy: "schedule",
+      groupFilter: "all",
+      statusFilter: "open",
+      quickAddPreset: "today",
+      showCompletedInAll: false,
+      showCardDetails: false,
+    },
+    daily: {
+      viewMode: "outline",
+      focusRailOpen: false,
+    },
+    agenda: {
+      defaultView: "timeGridDay",
+      workHoursStart: "09:00",
+      workHoursEnd: "18:00",
+      slotDensity: "standard",
+      colorMode: "space",
+      showWeekends: true,
+      secondaryTimezone: null,
+      sidebarCollapsed: false,
+      showCompleted: true,
+    },
+    library: {
+      viewMode: "list",
+      sortBy: "updatedAt",
+      sortDir: "desc",
+      displayOptions: {
+        showExcerpt: true,
+        showTags: false,
+        showAdeBadge: true,
+        showProperties: false,
+        showEmptyDailies: false,
+        showSplitPreview: true,
+        density: "comfortable",
+      },
+    },
+    threads: {
+      viewMode: "status",
+      hostFilter: "all",
+    },
+    inbox: {
+      defaultTab: "exceptions",
+    },
+    layout: {
+      workspaceCanvasWidth: "fluid",
+      sidebarMode: "tree",
+      showFormatBar: false,
+      enableWorkspaceTabs: false,
+      defaultHomeView: "daily",
+      sendMessageKey: "mod-enter",
+      weekStartDay: "monday",
+    },
+    reader: {
+      fontFamily: "sans",
+      fontSize: "base",
+      measure: "72ch",
+      paper: "default",
+    },
+    sidebar: {
+      primaryNavOrder: [...PRIMARY_NAV_ITEM_IDS],
+      hiddenPrimaryNav: [],
+      badgedPrimaryNav: [],
+      collapsedSections: ["tags"],
+      badgeStyle: "count",
+    },
+    appearance: {},
+  };
+}
+
+function mergeDefined<T extends Record<string, unknown>>(
+  base: T,
+  patch: { readonly [K in keyof T]?: T[K] | undefined } | undefined,
+): T {
+  if (!patch) return { ...base };
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined) out[key] = value;
+  }
+  return out as T;
+}
+
+export function mergeUserPreferences(
+  base: PureUserPreferences,
+  patch: PureUserPreferencesPatch,
+): PureUserPreferences {
+  return {
+    tasks: mergeDefined(base.tasks, patch.tasks),
+    daily: mergeDefined(base.daily, patch.daily),
+    agenda: mergeDefined(base.agenda, patch.agenda),
+    library: {
+      viewMode: patch.library?.viewMode ?? base.library.viewMode,
+      sortBy: patch.library?.sortBy ?? base.library.sortBy,
+      sortDir: patch.library?.sortDir ?? base.library.sortDir,
+      displayOptions: mergeDefined(base.library.displayOptions, patch.library?.displayOptions),
+    },
+    threads: mergeDefined(base.threads, patch.threads),
+    inbox: mergeDefined(base.inbox, patch.inbox),
+    layout: mergeDefined(base.layout, patch.layout),
+    reader: mergeDefined(base.reader, patch.reader),
+    sidebar: {
+      primaryNavOrder: normalizePrimaryNavOrder(
+        patch.sidebar?.primaryNavOrder ?? base.sidebar.primaryNavOrder,
+      ),
+      hiddenPrimaryNav: [...new Set(patch.sidebar?.hiddenPrimaryNav ?? base.sidebar.hiddenPrimaryNav)],
+      badgedPrimaryNav: [...new Set(patch.sidebar?.badgedPrimaryNav ?? base.sidebar.badgedPrimaryNav)],
+      collapsedSections: [
+        ...new Set(patch.sidebar?.collapsedSections ?? base.sidebar.collapsedSections),
+      ],
+      badgeStyle: patch.sidebar?.badgeStyle ?? base.sidebar.badgeStyle,
+    },
+    appearance: mergeDefined(base.appearance, patch.appearance),
+  };
+}

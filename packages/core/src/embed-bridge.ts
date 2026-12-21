@@ -3,8 +3,14 @@ import { entityRefSchema, entityTypeSchema, selectionAnchorSchema } from "./type
 import { safeExternalUrlSchema } from "./url.ts";
 import { isPlainRecord } from "./utils/index.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
+import {
+  EMBED_SAVE_STATES,
+  INKADE_EMBED_PROTOCOL,
+  parseInkadeToHostMessage,
+  type EmbedSaveState,
+} from "./embed-bridge-pure.ts";
 
-export const INKADE_EMBED_PROTOCOL = "inkade.embed.v1" as const;
+export { EMBED_SAVE_STATES, INKADE_EMBED_PROTOCOL, parseInkadeToHostMessage, type EmbedSaveState };
 
 export const EMBED_HOST_CAPABILITIES = /*#__PURE__*/ defineLiteralSet([
   "spawn_thread",
@@ -186,14 +192,6 @@ export const inkadeRequestOpenUrlPayloadSchema = z.object({
 });
 export type InkadeRequestOpenUrlPayload = z.infer<typeof inkadeRequestOpenUrlPayloadSchema>;
 
-export const EMBED_SAVE_STATES = /*#__PURE__*/ defineLiteralSet([
-  "saved",
-  "saving",
-  "unsaved",
-  "reconnecting",
-  "readonly",
-]);
-export type EmbedSaveState = (typeof EMBED_SAVE_STATES.values)[number];
 export const embedSaveStateSchema = z.enum(EMBED_SAVE_STATES.values);
 
 export const inkadeSaveStateChangedPayloadSchema = z.object({
@@ -311,11 +309,5 @@ export type EmbedShellEventInput = z.infer<typeof embedShellEventInputSchema>;
 export function parseHostToInkadeMessage(raw: unknown): HostToInkadeMessage | null {
   if (!isPlainRecord(raw) || raw.protocol !== INKADE_EMBED_PROTOCOL) return null;
   const parsed = hostToInkadeMessageSchema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
-}
-
-export function parseInkadeToHostMessage(raw: unknown): InkadeToHostMessage | null {
-  if (!isPlainRecord(raw) || raw.protocol !== INKADE_EMBED_PROTOCOL) return null;
-  const parsed = inkadeToHostMessageSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }

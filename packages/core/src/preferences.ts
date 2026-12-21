@@ -1,8 +1,15 @@
 import { z } from "zod";
 
 import {
+  cloneDefaultUserPreferences,
   makeEnumGuard,
+  mergeUserPreferences,
+  PRIMARY_NAV_ITEM_IDS,
+  SIDEBAR_BADGE_STYLES,
+  SIDEBAR_SECTION_IDS,
   UI_SKIN_IDS,
+  type PrimaryNavItemId,
+  type SidebarSectionId,
 } from "./preferences-pure.ts";
 
 export * from "./preferences-pure.ts";
@@ -236,31 +243,11 @@ export type InboxTabPref = z.infer<typeof inboxTabSchema>;
 export const sidebarModeSchema = z.enum(["tree", "doc"]);
 export type SidebarModePref = z.infer<typeof sidebarModeSchema>;
 
-export const PRIMARY_NAV_ITEM_IDS = ["inbox", "daily", "tasks", "projects", "library"] as const;
 export const primaryNavItemIdSchema = z.enum(PRIMARY_NAV_ITEM_IDS);
-export type PrimaryNavItemId = (typeof PRIMARY_NAV_ITEM_IDS)[number];
 
-export const SIDEBAR_SECTION_IDS = ["pinned", "spaces", "views", "tags"] as const;
 export const sidebarSectionIdSchema = z.enum(SIDEBAR_SECTION_IDS);
-export type SidebarSectionId = (typeof SIDEBAR_SECTION_IDS)[number];
 
-export const SIDEBAR_BADGE_STYLES = ["count", "dot", "hidden"] as const;
 export const sidebarBadgeStyleSchema = z.enum(SIDEBAR_BADGE_STYLES);
-export type SidebarBadgeStyle = (typeof SIDEBAR_BADGE_STYLES)[number];
-
-export function normalizePrimaryNavOrder(
-  order: readonly PrimaryNavItemId[] | undefined,
-): PrimaryNavItemId[] {
-  const seen = new Set<PrimaryNavItemId>();
-  const out: PrimaryNavItemId[] = [];
-  for (const id of [...(order ?? []), ...PRIMARY_NAV_ITEM_IDS]) {
-    if (!seen.has(id)) {
-      seen.add(id);
-      out.push(id);
-    }
-  }
-  return out;
-}
 
 export const DEFAULT_HOME_VIEWS = ["last", "daily", "tasks", "inbox", "library"] as const;
 export const defaultHomeViewSchema = z.enum(DEFAULT_HOME_VIEWS);
@@ -476,11 +463,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-export const DEFAULT_USER_PREFERENCES: UserPreferences = deepFreeze(userPreferencesSchema.parse({}));
-
-export function cloneDefaultUserPreferences(): UserPreferences {
-  return userPreferencesSchema.parse({});
-}
+export const DEFAULT_USER_PREFERENCES: UserPreferences = deepFreeze(cloneDefaultUserPreferences());
 
 const SECTION_VALIDATORS: Readonly<Record<keyof UserPreferences, Record<string, z.ZodTypeAny>>> = {
   tasks: tasksBaseShape,
@@ -536,49 +519,4 @@ export function parseUserPreferences(raw: unknown): UserPreferences {
 
   const parsedPatch = userPreferencesPatchSchema.safeParse(candidate);
   return parsedPatch.success ? mergeUserPreferences(base, parsedPatch.data) : base;
-}
-
-function mergeDefined<T extends Record<string, unknown>>(
-  base: T,
-  patch: { readonly [K in keyof T]?: T[K] | undefined } | undefined,
-): T {
-  if (!patch) return { ...base };
-  const out: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(patch)) {
-    if (value !== undefined) out[key] = value;
-  }
-  return out as T;
-}
-
-export function mergeUserPreferences(
-  base: UserPreferences,
-  patch: UserPreferencesPatch,
-): UserPreferences {
-  return {
-    tasks: mergeDefined(base.tasks, patch.tasks),
-    daily: mergeDefined(base.daily, patch.daily),
-    agenda: mergeDefined(base.agenda, patch.agenda),
-    library: {
-      viewMode: patch.library?.viewMode ?? base.library.viewMode,
-      sortBy: patch.library?.sortBy ?? base.library.sortBy,
-      sortDir: patch.library?.sortDir ?? base.library.sortDir,
-      displayOptions: mergeDefined(base.library.displayOptions, patch.library?.displayOptions),
-    },
-    threads: mergeDefined(base.threads, patch.threads),
-    inbox: mergeDefined(base.inbox, patch.inbox),
-    layout: mergeDefined(base.layout, patch.layout),
-    reader: mergeDefined(base.reader, patch.reader),
-    sidebar: {
-      primaryNavOrder: normalizePrimaryNavOrder(
-        patch.sidebar?.primaryNavOrder ?? base.sidebar.primaryNavOrder,
-      ),
-      hiddenPrimaryNav: [...new Set(patch.sidebar?.hiddenPrimaryNav ?? base.sidebar.hiddenPrimaryNav)],
-      badgedPrimaryNav: [...new Set(patch.sidebar?.badgedPrimaryNav ?? base.sidebar.badgedPrimaryNav)],
-      collapsedSections: [
-        ...new Set(patch.sidebar?.collapsedSections ?? base.sidebar.collapsedSections),
-      ],
-      badgeStyle: patch.sidebar?.badgeStyle ?? base.sidebar.badgeStyle,
-    },
-    appearance: mergeDefined(base.appearance, patch.appearance),
-  };
 }

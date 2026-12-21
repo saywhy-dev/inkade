@@ -19,12 +19,12 @@ import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
 import { WAKE_SENDER_KINDS } from "../wake.ts";
 import { COMMENT_ANCHOR_KINDS, type CommentAnchorKind } from "./entity-comment-pure.ts";
 
-export { COMMENT_ANCHOR_KINDS, type CommentAnchorKind };
+import { COMMENT_STATUSES, type CommentStatus } from "../domain-constants-pure.ts";
+
+export { COMMENT_ANCHOR_KINDS, COMMENT_STATUSES, type CommentAnchorKind, type CommentStatus };
 
 export const commentAnchorKindSchema = z.enum(COMMENT_ANCHOR_KINDS.values);
 
-export const COMMENT_STATUSES = /*#__PURE__*/ defineLiteralSet(["open", "resolved"]);
-export type CommentStatus = (typeof COMMENT_STATUSES.values)[number];
 export const commentStatusSchema = z.enum(COMMENT_STATUSES.values);
 
 export const COMMENT_COLORS = /*#__PURE__*/ defineLiteralSet(["amber", "rose", "emerald", "sky", "violet", "slate"]);

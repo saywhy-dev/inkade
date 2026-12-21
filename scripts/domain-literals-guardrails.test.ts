@@ -100,9 +100,10 @@ describe("domain-literal-catalog", () => {
     expect(catalog.entries.length).toBeGreaterThanOrEqual(145);
 
     const docKinds = catalog.byName.get("DOCUMENT_KINDS");
-    expect(docKinds?.definingFile).toBe("packages/core/src/types/common.ts");
+    expect(docKinds?.definingFile).toBe("packages/core/src/domain-constants-pure.ts");
     expect(docKinds?.isDerivedSubset).toBe(false);
     expect(docKinds?.valueToKey.get("outline")).toBe("Outline");
+    expect(docKinds?.exportedInPure).toBe(true);
     expect(docKinds?.exportedInRoot).toBe(true);
 
     for (const derivedName of [

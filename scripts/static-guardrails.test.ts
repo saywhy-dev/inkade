@@ -3549,6 +3549,20 @@ export function badAlias() { try { return 1; } catch (e) { ignoreExpectedError(e
 export function badLocalFn() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); } }
 `,
     );
+    writeRepoFile(
+      catchRepo,
+      "packages/sdk/src/catch-core-pure-legit.ts",
+      `import { ignoreExpectedError } from "@inkade/core/pure";
+export function legitPure() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); return 0; } }
+`,
+    );
+    writeRepoFile(
+      catchRepo,
+      "packages/sdk/src/catch-core-pure-spoof.ts",
+      `import { ignoreExpectedError } from "@inkade/core/pure-fake";
+export function badPureSpoof() { try { return 1; } catch (e) { ignoreExpectedError(e, "not_found"); return 0; } }
+`,
+    );
     const catchReport = buildHealthReport(catchRepo);
     expect(
       catchReport.silentCatches
@@ -3564,6 +3578,7 @@ export function badLocalFn() { try { return 1; } catch (e) { ignoreExpectedError
       "packages/core/src/catch-aliased-spoof.ts:2",
       "packages/core/src/catch-local-fn-fake.ts:2",
       "packages/core/src/catch-untrusted-import.ts:2",
+      "packages/sdk/src/catch-core-pure-spoof.ts:2",
     ]);
     expect(catchReport.asNeverEscapes.map((s) => `${s.name}:${s.lines}`)).toEqual(["<never>:10"]);
   });

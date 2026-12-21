@@ -5,6 +5,7 @@ import ts from "typescript";
 import * as coreClipperLite from "../../packages/core/src/clipper-lite.ts";
 import * as coreRoot from "../../packages/core/src/index.ts";
 import * as coreProtocolLite from "../../packages/core/src/protocol-lite.ts";
+import * as corePure from "../../packages/core/src/pure.ts";
 import * as coreWorkerSafe from "../../packages/core/src/worker-safe.ts";
 import { walkFiles } from "./fs-walk.ts";
 
@@ -31,6 +32,7 @@ export interface DomainLiteralSetEntry {
   readonly isAliasOf: string | null;
   readonly spreadSources: readonly string[];
   readonly exportedInRoot: boolean;
+  readonly exportedInPure: boolean;
   readonly exportedInWorkerSafe: boolean;
   readonly exportedInProtocolLite: boolean;
   readonly exportedInClipperLite: boolean;
@@ -322,12 +324,16 @@ function buildValueToKeyMap(byKey: Readonly<Record<string, string>>): Map<string
 
 function buildCatalog(repoRoot: string): DomainLiteralCatalog {
   const rootExports = collectRuntimeExports(coreRoot);
+  const pureExports = collectRuntimeExports(corePure);
   const workerSafeExports = collectRuntimeExports(coreWorkerSafe);
   const protocolLiteExports = collectRuntimeExports(coreProtocolLite);
   const clipperLiteExports = collectRuntimeExports(coreClipperLite);
 
   const allRuntime = new Map<string, RuntimeLiteralSet>();
   for (const [name, setObj] of rootExports) allRuntime.set(name, setObj);
+  for (const [name, setObj] of pureExports) {
+    if (!allRuntime.has(name)) allRuntime.set(name, setObj);
+  }
   for (const [name, setObj] of workerSafeExports) {
     if (!allRuntime.has(name)) allRuntime.set(name, setObj);
   }
@@ -372,6 +378,7 @@ function buildCatalog(repoRoot: string): DomainLiteralCatalog {
       isAliasOf,
       spreadSources: meta ? meta.spreadSources : [],
       exportedInRoot: rootExports.get(name) === runtime,
+      exportedInPure: pureExports.get(name) === runtime,
       exportedInWorkerSafe: workerSafeExports.get(name) === runtime,
       exportedInProtocolLite: protocolLiteExports.get(name) === runtime,
       exportedInClipperLite: clipperLiteExports.get(name) === runtime,

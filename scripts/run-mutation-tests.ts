@@ -736,6 +736,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/sync-engine/src/sqlite/property-index.ts", tests: ["packages/sync-engine/src/sqlite/property-index.test.ts", "packages/sync-engine/src/sqlite/sqlite-adapter.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 40 },
   // V3.3 remaining touched existing protected modules (honest measured floors)
   { file: "packages/core/src/sync/protocol.ts", tests: V33_CORE_SYNC_TESTS, minKillRatePct: 62, tier: "core", sampleLimit: 8 },
+  { file: "packages/core/src/sync/hash.ts", tests: ["packages/core/src/sync/sync-core.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
   { file: "packages/core/src/sync/schemas.ts", tests: ["packages/core/src/sync/schemas-bounds.test.ts"], minKillRatePct: 80, tier: "core", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/stores/sync-audit/sync-ops.ts", tests: ["packages/db/src/repositories/sqlite/sync-engine.test.ts", "packages/db/src/repositories/sqlite/sync-tracker-tombstone.test.ts", "packages/db/src/repositories/sqlite/scope-pushdown-and-storage.test.ts"], minKillRatePct: 37, tier: "advisory", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/task-queries.ts", tests: V33_DB_TASK_TESTS, minKillRatePct: 12, tier: "advisory", sampleLimit: 8 },

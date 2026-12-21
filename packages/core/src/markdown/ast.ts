@@ -68,14 +68,8 @@ export function readFenceField(record: Record<string, unknown>, key: string): st
   return "";
 }
 
-/**
- * Generates a URL-safe slug for spaces and documents (supporting Unicode fallback).
- */
-export function slugifyTitle(input: string): string {
-  const slugger = new GithubSlugger();
-  const slug = slugger.slug(input.trim());
-  return slug.length > 0 ? slug : "untitled";
-}
+import { slugifyTitle } from "./slug.ts";
+export { slugifyTitle };
 
 /**
  * Canonicalizes an explicit document slug using the shared GithubSlugger pipeline.

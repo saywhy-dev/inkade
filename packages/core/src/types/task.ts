@@ -41,10 +41,10 @@ export const TASK_FILTER_DATE_BUCKETS = /*#__PURE__*/ defineLiteralSet([
 export const taskFilterDateBucketSchema = z.enum(TASK_FILTER_DATE_BUCKETS.values);
 export type TaskFilterDateBucket = z.infer<typeof taskFilterDateBucketSchema>;
 
-/** Server-side scheduling filter matching Mobile's `scheduledDate === null` semantics. */
-export const TASK_SCHEDULED_STATES = /*#__PURE__*/ defineLiteralSet(["all", "scheduled", "unscheduled"]);
+import { TASK_SCHEDULED_STATES, type TaskScheduledState } from "../domain-constants-pure.ts";
+
+export { TASK_SCHEDULED_STATES, type TaskScheduledState };
 export const taskScheduledStateSchema = z.enum(TASK_SCHEDULED_STATES.values);
-export type TaskScheduledState = z.infer<typeof taskScheduledStateSchema>;
 
 export const TASK_SCHEDULE_SLOTS = /*#__PURE__*/ defineLiteralSet(["morning", "afternoon", "evening"]);
 export type TaskScheduleSlot = (typeof TASK_SCHEDULE_SLOTS.values)[number];

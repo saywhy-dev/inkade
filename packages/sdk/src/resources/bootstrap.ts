@@ -1,17 +1,17 @@
-import {
-  isPlainRecord,
-  type BootstrapResponse as CoreBootstrapResponse,
-  type SetupOwnerRequest,
-  type EmbedCommandInput,
-  type EmbedShellEventInput,
-  type EmbedTicketExchangeResponse,
-  type EmbedTicketResponse,
-  type SessionBootAuthStatus as CoreSessionBootAuthStatus,
-  type SessionBootAuthenticatedResponse as CoreSessionBootAuthenticatedResponse,
-  type SessionBootResponse as CoreSessionBootResponse,
-  type SessionBootUnauthenticatedResponse as CoreSessionBootUnauthenticatedResponse,
-  type SessionBootUnauthenticatedStatus as CoreSessionBootUnauthenticatedStatus,
-  type WhoAmIResponse,
+import { isPlainRecord } from "@inkade/core/pure";
+import type {
+  BootstrapResponse as CoreBootstrapResponse,
+  SetupOwnerRequest,
+  EmbedCommandInput,
+  EmbedShellEventInput,
+  EmbedTicketExchangeResponse,
+  EmbedTicketResponse,
+  SessionBootAuthStatus as CoreSessionBootAuthStatus,
+  SessionBootAuthenticatedResponse as CoreSessionBootAuthenticatedResponse,
+  SessionBootResponse as CoreSessionBootResponse,
+  SessionBootUnauthenticatedResponse as CoreSessionBootUnauthenticatedResponse,
+  SessionBootUnauthenticatedStatus as CoreSessionBootUnauthenticatedStatus,
+  WhoAmIResponse,
 } from "@inkade/core";
 import { InkadeApiError } from "../errors.ts";
 import {

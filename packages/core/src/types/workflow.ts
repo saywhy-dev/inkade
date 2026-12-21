@@ -8,21 +8,21 @@ import {
   type WorkflowStateId,
   type WorkspaceId,
 } from "../ids.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
+import {
+  WORKFLOW_SCOPE_TYPES,
+  WORKFLOW_STATE_CATEGORIES,
+  type WorkflowScopeType,
+  type WorkflowStateCategory,
+} from "../domain-constants-pure.ts";
 
-export const WORKFLOW_STATE_CATEGORIES = /*#__PURE__*/ defineLiteralSet([
-  "triage",
-  "backlog",
-  "unstarted",
-  "started",
-  "completed",
-  "canceled",
-]);
-export type WorkflowStateCategory = (typeof WORKFLOW_STATE_CATEGORIES.values)[number];
+export {
+  WORKFLOW_SCOPE_TYPES,
+  WORKFLOW_STATE_CATEGORIES,
+  type WorkflowScopeType,
+  type WorkflowStateCategory,
+};
 export const workflowStateCategorySchema = z.enum(WORKFLOW_STATE_CATEGORIES.values);
 
-export const WORKFLOW_SCOPE_TYPES = /*#__PURE__*/ defineLiteralSet(["workspace", "space", "project"]);
-export type WorkflowScopeType = (typeof WORKFLOW_SCOPE_TYPES.values)[number];
 export const workflowScopeTypeSchema = z.enum(WORKFLOW_SCOPE_TYPES.values);
 
 export interface WorkflowStateRecord {

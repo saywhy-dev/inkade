@@ -216,6 +216,11 @@
 - **V3.4b · `@journeyapps/wa-sqlite@2.0.11` 统一 Web/Mobile SQLite**（`09d7ebd7`）：Web 实际存储选型已落地为统一 SQLite（Dedicated Worker + `OPFSCoopSyncVFS` + 隐私模式懒加载 `wa-sqlite-async.wasm`/`IDBBatchAtomicVFS` + 零 COOP/COEP + >1 MiB 外部 Blob 侧车溢出 + Web Locks Leader RPC + `local_rpc_dedup` + SW `CacheStorage`）；`./idb`、`./worker`、Dexie、MiniSearch、fake-indexeddb 全部物理退役；Web 与 Mobile 共用 `@inkade/sync-engine/sqlite-adapter` 双区 schema。
 - **V3.5 · 独立 `@inkade/editor-host` 与硬化质量门禁**：`packages/editor-host`（`@inkade/editor-host`，依赖 `core + editor + ui + i18n`，零 SDK/apps）承接移动离线编辑器，产物 `packages/editor-host/dist` 直接同步 `apps/mobile/assets/web-dist`；`bridge-contract.ts` 强制同源 `event.origin` + 无条件 `sessionToken` + 冷启动 KaTeX 动态水合；覆盖/变异桶支持 `retired: true` + `replacedBy` 等强替代校验与 CI `--ci-auto` / `--require-distinct-base` 防自比基线；`HEALTH_RATCHET_CEILINGS` 按 ~5% headroom 收紧（`silentCatches 213 -> 201`）。
 
+#### `@inkade/sdk` 通用 HTTP/SSE Transport 运行时响应校验边界（`ARCH-PLAN.md` §8）
+
+- **已做运行时校验**：`resources/bootstrap.ts`（`parseAuthEmailSessionResponse` 零 Zod 严格结构校验）、`resources/ai.ts`（`parseAiSseEvent` 校验顶层 plain record 与非空 `type`，payload 内部字段未校验）、`resources/sync.ts` 搭配 `@inkade/sync-engine`（Sync V4 协议/manifest/op 双层校验）。
+- **未做运行时校验（不伪称全量响应校验）**：`http-transport.ts` 中的 `readResponseJsonWithDeadline`（`JSON.parse(...) as T`，仅保证 deadline/abort 与 JSON 语法）、`requestJson` / `requestContract`（透传至各通用 REST 资源方法，依赖服务端契约测试与 TypeScript 编译期类型）及错误体尽力提取（仅读取结构化错误信封字段）。
+
 ---
 
 ## 5. AI-Native 安全模型、协作闭环与 MCP V2.5

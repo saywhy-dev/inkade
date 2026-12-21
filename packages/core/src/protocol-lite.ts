@@ -94,3 +94,5 @@ export const PROTOCOL_LITE_ID_PREFIXES = {
 
 export const PROTOCOL_LITE_MANIFEST_HASH =
   "e4ed58923b0918a0531c36ad815d7bfaa7fd373a8d1436e0f56c82bdc50164b4" as const;
+
+export const SYNC_CHECKSUM_BUCKET_COUNT = 64 as const;

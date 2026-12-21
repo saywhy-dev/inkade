@@ -3,22 +3,41 @@ import { DEFAULT_HOST_KIND, adeKindSchema, type AdeKind } from "../hosts.ts";
 import { isValidDailyDate } from "../ids.ts";
 import type { OpenEntityType } from "../open-objects/types.ts";
 import {
-  PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
-  PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
-} from "../protocol-lite.ts";
+  ACTOR_TYPES,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
+  SEMANTIC_SEARCH_MODES,
+  SORT_DIRECTIONS,
+  type ActorType,
+  type DocumentKind,
+  type DocumentVisibility,
+  type EntityType,
+  type SemanticSearchMode,
+  type SortDirection,
+} from "../domain-constants-pure.ts";
 import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
 import { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind } from "./common-pure.ts";
 
-export { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind };
+export {
+  ACTOR_TYPES,
+  AUDIT_PRINCIPAL_KINDS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
+  SEMANTIC_SEARCH_MODES,
+  SORT_DIRECTIONS,
+  type ActorType,
+  type AuditPrincipalKind,
+  type DocumentKind,
+  type DocumentVisibility,
+  type EntityType,
+  type SemanticSearchMode,
+  type SortDirection,
+};
 
 export { DEFAULT_HOST_KIND, adeKindSchema, type AdeKind };
 
-export const CORE_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSet([
-  ...PROTOCOL_LITE_CLASS_A_ENTITY_TYPES.values,
-  ...PROTOCOL_LITE_CLASS_B_ENTITY_TYPES.values,
-  "entity_property_index",
-]);
-export type EntityType = (typeof CORE_ENTITY_TYPES.values)[number];
 export type { OpenEntityType } from "../open-objects/types.ts";
 export const entityTypeSchema = z.enum(CORE_ENTITY_TYPES.values);
 
@@ -44,12 +63,8 @@ export const entityTypePatternSchema = z.union([
   z.templateLiteral(["custom:", z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)]),
 ]);
 
-export const DOCUMENT_VISIBILITIES = /*#__PURE__*/ defineLiteralSet(["user", "system_hidden"]);
-export type DocumentVisibility = (typeof DOCUMENT_VISIBILITIES.values)[number];
 export const documentVisibilitySchema = z.enum(DOCUMENT_VISIBILITIES.values);
 
-export const DOCUMENT_KINDS = /*#__PURE__*/ defineLiteralSet(["outline", "article", "clip"]);
-export type DocumentKind = (typeof DOCUMENT_KINDS.values)[number];
 export const documentKindSchema = z.enum(DOCUMENT_KINDS.values);
 
 export const SUPPORTED_LOCALES = /*#__PURE__*/ defineLiteralSet(["zh-CN", "en-US"]);
@@ -57,8 +72,6 @@ export type SupportedLocale = (typeof SUPPORTED_LOCALES.values)[number];
 export const supportedLocaleSchema = z.enum(SUPPORTED_LOCALES.values);
 export const localeSchema = supportedLocaleSchema;
 
-export const ACTOR_TYPES = /*#__PURE__*/ defineLiteralSet(["human", "agent", "system"]);
-export type ActorType = (typeof ACTOR_TYPES.values)[number];
 export const actorTypeSchema = z.enum(ACTOR_TYPES.values);
 
 export const HUMAN_AGENT_ACTOR_TYPES = /*#__PURE__*/ defineLiteralSubset(ACTOR_TYPES, [
@@ -113,8 +126,6 @@ export const LIBRARY_SORT_FIELDS = ["updatedAt", "createdAt", "title", "kind"] a
 export type LibrarySortField = (typeof LIBRARY_SORT_FIELDS)[number];
 export const librarySortFieldSchema = z.enum(LIBRARY_SORT_FIELDS);
 
-export const SORT_DIRECTIONS = /*#__PURE__*/ defineLiteralSet(["asc", "desc"]);
-export type SortDirection = (typeof SORT_DIRECTIONS.values)[number];
 export const sortDirectionSchema = z.enum(SORT_DIRECTIONS.values);
 
 export const HIGHLIGHT_COLORS = /*#__PURE__*/ defineLiteralSet(["amber", "emerald", "blue", "rose"]);
@@ -135,8 +146,6 @@ export const EXECUTION_MODES = /*#__PURE__*/ defineLiteralSet(["autonomous", "sa
 export type ExecutionMode = (typeof EXECUTION_MODES.values)[number];
 export const executionModeSchema = z.enum(EXECUTION_MODES.values);
 
-export const SEMANTIC_SEARCH_MODES = /*#__PURE__*/ defineLiteralSet(["hybrid", "semantic", "keyword"]);
-export type SemanticSearchMode = (typeof SEMANTIC_SEARCH_MODES.values)[number];
 export const semanticSearchModeSchema = z.enum(SEMANTIC_SEARCH_MODES.values);
 
 export const dailyDateSchema = z
