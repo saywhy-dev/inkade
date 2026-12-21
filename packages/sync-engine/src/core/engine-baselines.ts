@@ -1,9 +1,12 @@
 import {
   asDocumentId,
   asSpaceId,
+  ATTACHMENT_EXTRACTION_STATUSES,
   COMMENT_STATUSES,
+  CONTENT_TRUST_TIERS,
   CORE_ENTITY_TYPES,
   deduplicateTags,
+  DOCUMENT_VISIBILITIES,
   extractExcerpt,
   isKnownSyncEntityType,
   isPlainRecord,
@@ -199,7 +202,7 @@ function resolveSpaceId(
   existing: StoredSyncEntity | null,
 ): StoredSyncEntity["spaceId"] {
   if (entityType === CORE_ENTITY_TYPES.byKey.Space) return asSpaceId(entityId);
-  if (typeof data.spaceId === "string") return asSpaceId(data.spaceId);
+  if (typeof data.spaceId === "string" && data.spaceId.length > 0) return asSpaceId(data.spaceId);
   return existing ? existing.spaceId : null;
 }
 
@@ -319,6 +322,64 @@ function applyBooleanTimestamp(
   else if (flagValue === false) next[tsField] = null;
 }
 
+function buildV4EntityDefaults(entityType: OpenEntityType): Record<string, unknown> {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
+    return {
+      visibility: DOCUMENT_VISIBILITIES.byKey.User,
+      trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    };
+  }
+  if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
+    return {
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
+    };
+  }
+  if (entityType === CORE_ENTITY_TYPES.byKey.Space) {
+    return {
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
+    };
+  }
+  if (entityType === CORE_ENTITY_TYPES.byKey.AttachmentMeta) {
+    return {
+      extractionStatus: ATTACHMENT_EXTRACTION_STATUSES.byKey.None,
+      extractedText: null,
+      uploadedByActorKey: null,
+      draftLeaseExpiresAt: null,
+      deletedAt: null,
+    };
+  }
+  return {};
+}
+
+function copyDefinedPayloadFields(
+  base: Record<string, unknown>,
+  payload: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(payload)) {
+    if (value !== undefined) next[key] = value;
+  }
+  return next;
+}
+
 function applyPatchOpToData(
   entityType: OpenEntityType,
   data: Record<string, unknown>,
@@ -329,7 +390,19 @@ function applyPatchOpToData(
     const next = copyPatchFields(data, patch, DOC_SKIP_KEYS);
     mergeTagsAndProps(data, next, patch);
     if (isPlainRecord(patch.triagePatch)) {
-      next.triage = { ...(isPlainRecord(data.triage) ? data.triage : {}), ...patch.triagePatch };
+      const baseTriage: Record<string, unknown> = isPlainRecord(data.triage)
+        ? data.triage
+        : {
+            archived: false,
+            snoozedUntil: null,
+            markedUnread: false,
+            noteMarkdown: null,
+          };
+      const mergedTriage = copyDefinedPayloadFields(baseTriage, patch.triagePatch);
+      if (mergedTriage.noteMarkdown === undefined) {
+        mergedTriage.noteMarkdown = null;
+      }
+      next.triage = mergedTriage;
     }
     return next;
   }
@@ -356,8 +429,13 @@ function applyUpsertOpToEntity(
   payload: Readonly<Record<string, unknown>>,
   nowIso: string,
 ): StoredSyncEntity {
-  const baseData: Record<string, unknown> = current && isPlainRecord(current.data) ? { ...current.data } : { id: entityId };
-  const nextData: Record<string, unknown> = { ...baseData, ...payload, id: entityId, updatedAt: nowIso };
+  const baseData: Record<string, unknown> =
+    current && isPlainRecord(current.data)
+      ? { ...current.data }
+      : { id: entityId, ...buildV4EntityDefaults(entityType) };
+  const nextData = copyDefinedPayloadFields(baseData, payload);
+  nextData.id = entityId;
+  nextData.updatedAt = nowIso;
   if (entityType === CORE_ENTITY_TYPES.byKey.ProjectMilestone) {
     applyBooleanTimestamp(nextData, baseData, payload.completed, "completedAt", nowIso);
     delete nextData.completed;
@@ -365,6 +443,13 @@ function applyUpsertOpToEntity(
   if (entityType === CORE_ENTITY_TYPES.byKey.Document && typeof payload.contentMarkdown === "string") {
     nextData.contentText = markdownToPlainText(payload.contentMarkdown);
     nextData.excerpt = extractExcerpt(payload.contentMarkdown);
+  }
+  if (
+    entityType === CORE_ENTITY_TYPES.byKey.OutlineNode &&
+    typeof payload.noteMarkdown === "string" &&
+    payload.noteText === undefined
+  ) {
+    nextData.noteText = payload.noteMarkdown ? markdownToPlainText(payload.noteMarkdown) : "";
   }
   return buildStoredReplicaRecord(
     entityType,
@@ -416,9 +501,8 @@ function createOutlineNodeEntity(
   const existingData = state && isPlainRecord(state.data) ? state.data : null;
   const contentMarkdown = typeof subOp.contentMarkdown === "string" ? subOp.contentMarkdown : "";
   const orderKey = resolveOutlineOrderKey(subOp, existingData);
-  const noteFields = subOp.noteMarkdown !== undefined
-    ? { noteMarkdown: subOp.noteMarkdown, noteText: subOp.noteMarkdown ? markdownToPlainText(subOp.noteMarkdown) : "" }
-    : {};
+  const noteMarkdown = typeof subOp.noteMarkdown === "string" ? subOp.noteMarkdown : "";
+  const noteText = noteMarkdown ? markdownToPlainText(noteMarkdown) : "";
   const data: Record<string, unknown> = {
     id: nodeId,
     documentId,
@@ -426,13 +510,17 @@ function createOutlineNodeEntity(
     orderKey,
     contentMarkdown,
     contentText: markdownToPlainText(contentMarkdown),
-    ...noteFields,
+    noteMarkdown,
+    noteText,
     checked: subOp.checked === undefined ? null : subOp.checked,
     collapsed: subOp.collapsed === true,
     authorType: subOp.authorType === undefined ? "human" : subOp.authorType,
     authorId: null,
     sourceBindingId: subOp.sourceBindingId === undefined ? null : subOp.sourceBindingId,
-    ...(subOp.embeddedEntity !== undefined ? { embeddedEntity: subOp.embeddedEntity } : {}),
+    mirrorOfNodeId: null,
+    mirrorCount: null,
+    rolledOverToDocId: null,
+    embeddedEntity: subOp.embeddedEntity === undefined ? null : subOp.embeddedEntity,
     createdAt: existingData && typeof existingData.createdAt === "string" ? existingData.createdAt : nowIso,
     updatedAt: nowIso,
     deletedAt: null,
@@ -499,6 +587,7 @@ function applyDailyAppendOp(
   current: StoredSyncEntity | null,
   op: Extract<SyncMutationOp, { readonly op: "daily.append" }>,
   nowIso: string,
+  fallbackSpaceId?: StoredSyncEntity["spaceId"],
 ): StoredSyncEntity | null {
   if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && op.nodeId === entityId) {
     const documentId = resolveDailyAppendDocumentId(current, op);
@@ -525,18 +614,30 @@ function applyDailyAppendOp(
     if (op.entityId.startsWith("daily:")) return null;
     const data: Record<string, unknown> = {
       id: entityId,
+      spaceId: typeof fallbackSpaceId === "string" ? fallbackSpaceId : "",
       kind: "outline",
-      visibility: "user",
+      visibility: DOCUMENT_VISIBILITIES.byKey.User,
+      trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
       title: op.date,
+      icon: null,
+      docStatus: null,
       slug: op.date,
       dailyDate: op.date,
       excerpt: extractExcerpt(op.input.contentMarkdown),
       tags: [],
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
       version: 1,
       pinned: false,
       unreadAgentUpdate: false,
       lastEditedByType: "human",
       trashedAt: null,
+      trashGeneration: null,
       contentMarkdown: "",
       contentText: "",
       createdAt: nowIso,
@@ -596,6 +697,7 @@ export function replayOutboxOpsOnBaseline(
   baseline: StoredSyncEntity | null,
   activeOps: readonly SyncMutationOp[],
   nowIso: string,
+  fallbackSpaceId?: StoredSyncEntity["spaceId"],
 ): StoredSyncEntity | null {
   let current: StoredSyncEntity | null = baseline
     ? { ...baseline, data: isPlainRecord(baseline.data) ? { ...baseline.data } : baseline.data }
@@ -629,7 +731,7 @@ export function replayOutboxOpsOnBaseline(
         }
       }
     } else if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
-      current = applyDailyAppendOp(entityType, entityId, current, op, nowIso);
+      current = applyDailyAppendOp(entityType, entityId, current, op, nowIso, fallbackSpaceId);
     } else if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
       current = applyRelationOpToEntity(entityType, entityId, current, op, nowIso);
     }
@@ -769,6 +871,7 @@ export async function reconcileEntityProjectionsFromBaselines(
       slot.kind === "present" ? slot.entity : null,
       activeRefs ? activeRefs.map((m) => m.op) : [],
       options.nowIso,
+      existing ? existing.spaceId : null,
     );
     const applied = await replaceSingleReplicaEntityWithoutCascade(
       projected === null ? ctx.replicaStore : writeStore,

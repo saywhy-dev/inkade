@@ -244,17 +244,20 @@ async function detectPopulatedSourceNamespace(args: {
   readonly hasNamespaceData?: ((namespace: string) => Promise<boolean> | boolean) | undefined;
 }): Promise<string | null> {
   const known = new Set<string>(
-    args.registry ? args.registry.listKnownNamespaces().map((item) => item.namespace) : undefined,
+    args.registry ? args.registry.listKnownNamespaces().map((item) => item.namespace) : [],
   );
   const activeNs = args.registry?.getLastActiveNamespace()?.namespace ?? null;
   for (const candidate of args.candidates) {
     if (candidate === activeNs || known.has(candidate)) {
       return candidate;
     }
-    if (args.storage?.getItem(getSyncClientIdStorageKey(candidate)) !== null) {
+    if (args.storage !== null && args.storage.getItem(getSyncClientIdStorageKey(candidate)) !== null) {
       return candidate;
     }
-    if (args.storage?.getItem(getWebMirrorExportBaselineNamespaceKey(candidate)) !== null) {
+    if (
+      args.storage !== null &&
+      args.storage.getItem(getWebMirrorExportBaselineNamespaceKey(candidate)) !== null
+    ) {
       return candidate;
     }
     if (args.hasNamespaceData && (await args.hasNamespaceData(candidate))) {
@@ -770,15 +773,48 @@ export async function runWebStorageMigration(
 
 /**
  * Synchronous fast-path check so `WebSyncRuntime.start()` preserves zero-microtask startup timing
- * when storage versions match and no migration record is present.
+ * when no migration record exists and no legacy source namespace is populated.
  */
 export function needsWebStorageMigration(
-  options: Pick<WebStorageMigrationOptions, "fromStorageVersion" | "toStorageVersion" | "storage">,
+  options: Pick<
+    WebStorageMigrationOptions,
+    "fromStorageVersion" | "toStorageVersion" | "storage" | "registry" | "hasNamespaceData"
+  > & { readonly identity?: WebStorageMigrationOptions["identity"] | undefined },
 ): boolean {
   const fromStorageVersion = options.fromStorageVersion ?? LEGACY_LOCAL_SYNC_STORAGE_VERSION;
   const toStorageVersion = options.toStorageVersion ?? LOCAL_SYNC_STORAGE_VERSION;
-  if (toStorageVersion > fromStorageVersion) return true;
-  return hasAnyWebStorageMigrationRecord(options.storage);
+  const storage = resolveMigrationKeyValueStorage(options.storage);
+  if (hasAnyWebStorageMigrationRecord(storage ?? undefined)) return true;
+  if (toStorageVersion <= fromStorageVersion) return false;
+  if (options.hasNamespaceData !== undefined) return true;
+  if (!options.identity) return true;
+
+  const registry =
+    options.registry !== undefined
+      ? options.registry
+      : storage
+        ? new SyncNamespaceRegistry({ storage })
+        : null;
+  const known = new Set<string>(
+    registry ? registry.listKnownNamespaces().map((item) => item.namespace) : [],
+  );
+  const activeNs = registry?.getLastActiveNamespace()?.namespace ?? null;
+  const candidates = deriveWebSyncNamespaceCandidates(options.identity, fromStorageVersion);
+  for (const candidate of candidates) {
+    if (candidate === activeNs || known.has(candidate)) {
+      return true;
+    }
+    if (storage !== null && storage.getItem(getSyncClientIdStorageKey(candidate)) !== null) {
+      return true;
+    }
+    if (
+      storage !== null &&
+      storage.getItem(getWebMirrorExportBaselineNamespaceKey(candidate)) !== null
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

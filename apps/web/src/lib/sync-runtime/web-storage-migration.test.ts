@@ -703,8 +703,8 @@ afterEach(() => {
 });
 
 describe("Web six-stage atomic storage migration (v3 -> v4)", () => {
-  test("stays a lossless no-op when version constants match and no migration record exists", async () => {
-    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(3);
+  test("default v4 startup migrator is a lossless no-op on empty devices", async () => {
+    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(4);
     expect(LEGACY_LOCAL_SYNC_STORAGE_VERSION).toBe(3);
     const fixture = createMigrationFixture();
     let opened = 0;
@@ -1266,6 +1266,10 @@ describe("Web six-stage atomic storage migration (v3 -> v4)", () => {
           serverInstanceId: fixture.identity.serverInstanceId,
           serverOrigin: fixture.identity.serverOrigin,
           storage: fixture.storage,
+          storageMigration: {
+            fromStorageVersion: 3,
+            toStorageVersion: 3,
+          },
           sqliteExecutor: oldHarness.executor,
           tabRpcChannelFactory: hub.factory,
           webLocks: createSerializedWebLocks().locks,

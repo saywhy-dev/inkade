@@ -18,3 +18,6 @@ export const INKADE_EXPORT_RECEIPT_HEADERS = /*#__PURE__*/ defineLiteralSet([
 export const INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH = "_inkade/objects.json";
 export const INKADE_WORKSPACE_OBJECTS_MANIFEST_VERSION = 1 as const;
 export const INKADE_STANDALONE_BLOB_PATH_PREFIX = "objects/blobs/";
+
+export const INKADE_WORKSPACE_BACKUP_MANIFEST_PATH = "_inkade/backup-manifest.json";
+export const INKADE_WORKSPACE_BACKUP_MANIFEST_VERSION = 1 as const;

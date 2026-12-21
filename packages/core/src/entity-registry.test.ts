@@ -64,7 +64,7 @@ describe("@inkade/core EntityRegistry, protocol-lite & V3 foundation contracts",
     expect(SYNC_MAX_PROTOCOL_VERSION).toBe(4);
     expect(SYNC_SCHEMA_VERSION).toBe(4);
     expect(PROTOCOL_LITE_SYNC_PROTOCOL_VERSION).toBe(4);
-    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(3);
+    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(4);
     expect(LEGACY_LOCAL_SYNC_STORAGE_VERSION).toBe(3);
 
     expect(ENTITY_TYPE_MANIFEST_HASH).toMatch(/^[0-9a-f]{64}$/);

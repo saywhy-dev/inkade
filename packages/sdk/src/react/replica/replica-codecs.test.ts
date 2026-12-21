@@ -1,13 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import {
+  asDocumentId,
+  asOutlineNodeId,
   asSpaceId,
   asTaskId,
   attachmentExtractionStatusSchema,
   contentTrustTierSchema,
   documentVisibilitySchema,
 } from "@inkade/core";
-import { MemoryReplicaStore } from "@inkade/sync-engine";
+import {
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  SyncEngine,
+  type OutboxMutationRecord,
+} from "@inkade/sync-engine";
 import { InkadeApiError } from "../../errors.ts";
 import { InkadeHttpTransport } from "../../http-transport.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
@@ -53,11 +60,44 @@ describe("parseStoredEntity table-driven replica codec & deduped diagnostics (Re
     });
   });
 
-  test("accepts valid shapes and rejects missing required fields for all 16 replica entity types", () => {
+  test("accepts valid v4 shapes and rejects missing required or explicit nullable fields for all 16 replica entity types", () => {
     resetCorruptReplicaDiagnosticsForTests();
     const samples: ReadonlyArray<readonly [StoredReplicaEntityType, Record<string, unknown>]> = [
-      ["document", { id: "doc_1", spaceId: "spc_1", kind: "article", title: "T" }],
-      ["outline_node", { id: "nod_1", documentId: "doc_1", orderKey: "a0" }],
+      [
+        "document",
+        {
+          id: "doc_1",
+          spaceId: "spc_1",
+          kind: "article",
+          title: "T",
+          visibility: "user",
+          trustTier: "owner_authored",
+          ownerAttestedAt: null,
+          ownerAttestedBy: null,
+          ownerAttestedHash: null,
+          triage: null,
+          icon: null,
+          docStatus: null,
+          sourceUrl: null,
+          sourceMeta: null,
+          properties: null,
+          trashGeneration: null,
+        },
+      ],
+      [
+        "outline_node",
+        {
+          id: "nod_1",
+          documentId: "doc_1",
+          orderKey: "a0",
+          noteMarkdown: "",
+          noteText: "",
+          mirrorOfNodeId: null,
+          mirrorCount: null,
+          rolledOverToDocId: null,
+          embeddedEntity: null,
+        },
+      ],
       ["task", { id: "tsk_1", spaceId: "spc_1", statusId: "wst_1", title: "Task" }],
       ["project", { id: "prj_1", spaceId: "spc_1", name: "Proj", keyPrefix: "P" }],
       ["project_milestone", { id: "mls_1", projectId: "prj_1", name: "M1" }],
@@ -65,10 +105,22 @@ describe("parseStoredEntity table-driven replica codec & deduped diagnostics (Re
       ["entity_comment", { id: "cmt_1", targetType: "document", targetId: "doc_1", anchorKind: "doc" }],
       ["entity_link", { id: "lnk_1", srcType: "document", srcId: "doc_1", dstType: "task" }],
       ["object_blob", { id: "eat_1", blobId: "att_1", objectType: "document", objectId: "doc_1" }],
-      ["attachment_meta", { id: "att_1", filename: "a.png", mimeType: "image/png" }],
+      [
+        "attachment_meta",
+        {
+          id: "att_1",
+          filename: "a.png",
+          mimeType: "image/png",
+          extractionStatus: "none",
+          extractedText: null,
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
+        },
+      ],
       ["entity_tag", { id: "etg_1", entityType: "document", entityId: "doc_1", tagKey: "t" }],
       ["entity_property_schema", { id: "eps_1", entityType: "document", scopeType: "space", fields: [] }],
-      ["space", { id: "spc_1", name: "Inbox" }],
+      ["space", { id: "spc_1", name: "Inbox", icon: null, color: null, defaultKind: null, guidanceDocId: null }],
       ["saved_view", { id: "view_1", name: "Today" }],
       ["document_template", { id: "tpl_1", name: "Daily", kind: "outline" }],
       ["workspace_tag", { tagKey: "t", workspaceId: "ws_1", displayName: "T" }],
@@ -80,58 +132,327 @@ describe("parseStoredEntity table-driven replica codec & deduped diagnostics (Re
     }
   });
 
-  test("normalizes legacy v3 nullable fields using valid core domain constants", () => {
+  test("rejects legacy v3 rows missing explicit nullable keys or invalid domain literals and reports diagnostics", () => {
     resetCorruptReplicaDiagnosticsForTests();
-    const doc = parseStoredEntity(
-      "document",
-      {
-        id: "doc_legacy_1",
-        spaceId: "spc_1",
-        kind: "article",
-        title: "Legacy",
-        triage: { archived: false, snoozedUntil: null, markedUnread: true },
+    const seen: CorruptReplicaEntityDiagnostic[] = [];
+    const onCorrupt = (diag: CorruptReplicaEntityDiagnostic) => seen.push(diag);
+
+    const legacyDoc = {
+      id: "doc_legacy_1",
+      spaceId: "spc_1",
+      kind: "article",
+      title: "Legacy",
+      triage: { archived: false, snoozedUntil: null, markedUnread: true },
+    };
+    expect(parseStoredEntity("document", legacyDoc, onCorrupt)).toBeNull();
+
+    const fullDoc = {
+      id: "doc_valid_domain",
+      spaceId: "spc_1",
+      kind: "article",
+      title: "Valid",
+      visibility: documentVisibilitySchema.options[0],
+      trustTier: contentTrustTierSchema.options[0],
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: { archived: false, snoozedUntil: null, markedUnread: true, noteMarkdown: null },
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    };
+    expect(parseStoredEntity("document", fullDoc, onCorrupt)).not.toBeNull();
+    expect(
+      parseStoredEntity("document", { ...fullDoc, id: "doc_bad_vis", visibility: "public" }, onCorrupt),
+    ).toBeNull();
+    expect(
+      parseStoredEntity("document", { ...fullDoc, id: "doc_bad_trust", trustTier: "untrusted" }, onCorrupt),
+    ).toBeNull();
+    expect(
+      parseStoredEntity(
+        "document",
+        {
+          ...fullDoc,
+          id: "doc_bad_triage",
+          triage: { archived: false, snoozedUntil: null, markedUnread: true },
+        },
+        onCorrupt,
+      ),
+    ).toBeNull();
+
+    expect(
+      parseStoredEntity(
+        "outline_node",
+        { id: "nod_legacy_1", documentId: "doc_1", orderKey: "a0" },
+        onCorrupt,
+      ),
+    ).toBeNull();
+
+    expect(
+      parseStoredEntity("space", { id: "spc_legacy_1", name: "Inbox" }, onCorrupt),
+    ).toBeNull();
+
+    expect(
+      parseStoredEntity(
+        "attachment_meta",
+        { id: "att_legacy_1", filename: "a.png", mimeType: "image/png" },
+        onCorrupt,
+      ),
+    ).toBeNull();
+    expect(
+      parseStoredEntity(
+        "attachment_meta",
+        {
+          id: "att_bad_status",
+          filename: "a.png",
+          mimeType: "image/png",
+          extractionStatus: "bogus",
+          extractedText: null,
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
+        },
+        onCorrupt,
+      ),
+    ).toBeNull();
+    expect(
+      attachmentExtractionStatusSchema.safeParse(attachmentExtractionStatusSchema.options[0]).success,
+    ).toBe(true);
+
+    expect(seen).toEqual([
+      { entityType: "document", entityId: "doc_legacy_1", reason: "missing_or_invalid_fields" },
+      { entityType: "document", entityId: "doc_bad_vis", reason: "missing_or_invalid_fields" },
+      { entityType: "document", entityId: "doc_bad_trust", reason: "missing_or_invalid_fields" },
+      { entityType: "document", entityId: "doc_bad_triage", reason: "missing_or_invalid_fields" },
+      { entityType: "outline_node", entityId: "nod_legacy_1", reason: "missing_or_invalid_fields" },
+      { entityType: "space", entityId: "spc_legacy_1", reason: "missing_or_invalid_fields" },
+      { entityType: "attachment_meta", entityId: "att_legacy_1", reason: "missing_or_invalid_fields" },
+      { entityType: "attachment_meta", entityId: "att_bad_status", reason: "missing_or_invalid_fields" },
+    ]);
+  });
+
+  test("SyncEngine baseline replay and conflict duplicate projections pass strict parseStoredEntity with zero diagnostics", async () => {
+    resetCorruptReplicaDiagnosticsForTests();
+    const seen: CorruptReplicaEntityDiagnostic[] = [];
+    const onCorrupt = (diag: CorruptReplicaEntityDiagnostic) => seen.push(diag);
+    const nowIso = "2026-12-21T00:00:00.000Z";
+    const docId = asDocumentId("doc_replay_strict_1");
+    const conflictDocId = asDocumentId("doc_conflict_strict_1");
+    const nodeId = asOutlineNodeId("nod_replay_strict_1");
+    const spaceId = asSpaceId("spc_replay_strict_1");
+
+    const replica = new MemoryReplicaStore("ns_dup_strict");
+    const outbox = new MemoryOutboxStore("ns_dup_strict");
+    const unused = () => Promise.reject(new Error("offline"));
+    const engine = new SyncEngine({
+      namespace: replica.namespace,
+      replicaStore: replica,
+      outboxStore: outbox,
+      initialOnline: false,
+      transport: {
+        push: unused,
+        pull: unused,
+        checksums: unused,
+        uploadBlobChunk: unused,
+        getOversizeEntity: unused,
+        uploadAttachment: unused,
       },
-      () => {},
-    );
-    expect(doc).not.toBeNull();
-    expect(doc?.visibility).toBe("user");
-    expect(documentVisibilitySchema.safeParse(doc?.visibility).success).toBe(true);
-    expect(doc?.trustTier).toBe("owner_authored");
-    expect(contentTrustTierSchema.safeParse(doc?.trustTier).success).toBe(true);
-    expect(doc?.triage?.noteMarkdown).toBeNull();
-    expect(doc?.icon).toBeNull();
-    expect(doc?.docStatus).toBeNull();
-    expect(doc?.sourceUrl).toBeNull();
-    expect(doc?.sourceMeta).toBeNull();
-    expect(doc?.properties).toBeNull();
-    expect(doc?.trashGeneration).toBeNull();
-    expect(doc?.ownerAttestedAt).toBeNull();
-    expect(doc?.ownerAttestedBy).toBeNull();
-    expect(doc?.ownerAttestedHash).toBeNull();
+    });
+    await engine.start();
+    try {
+      // 1. Seed confirmed baseline doc (triage: null), enqueue m1 (title patch) and m2
+      //    (triagePatch omitting noteMarkdown), then discard m1 keeping m2 detached so
+      //    reconcileEntityProjectionsFromBaselines replays m2 onto baseline -> strict parseStoredEntity.
+      await replica.applyEntriesMonotonic([
+        {
+          key: `document:${docId}`,
+          entityType: "document",
+          entityId: docId,
+          spaceId,
+          scopeRootType: "document",
+          scopeRootId: docId,
+          syncSeq: 1,
+          version: 1,
+          updatedAt: nowIso,
+          data: {
+            id: docId,
+            spaceId,
+            kind: "article",
+            title: "Confirmed Base",
+            visibility: "user",
+            trustTier: "owner_authored",
+            ownerAttestedAt: null,
+            ownerAttestedBy: null,
+            ownerAttestedHash: null,
+            triage: null,
+            icon: null,
+            docStatus: null,
+            sourceUrl: null,
+            sourceMeta: null,
+            properties: null,
+            trashGeneration: null,
+            contentMarkdown: "Base",
+          },
+        },
+      ]);
+      const { record: m1 } = await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: docId,
+          expectedVersion: 1,
+          patch: { title: "M1 Title" },
+        },
+        projection: {
+          puts: [
+            {
+              key: `document:${docId}`,
+              entityType: "document",
+              entityId: docId,
+              spaceId,
+              scopeRootType: "document",
+              scopeRootId: docId,
+              syncSeq: 0,
+              version: 1,
+              updatedAt: nowIso,
+              data: {
+                id: docId,
+                spaceId,
+                kind: "article",
+                title: "M1 Title",
+                visibility: "user",
+                trustTier: "owner_authored",
+                ownerAttestedAt: null,
+                ownerAttestedBy: null,
+                ownerAttestedHash: null,
+                triage: null,
+                icon: null,
+                docStatus: null,
+                sourceUrl: null,
+                sourceMeta: null,
+                properties: null,
+                trashGeneration: null,
+                contentMarkdown: "Base",
+              },
+            },
+          ],
+        },
+      });
+      await outbox.updateMutation(m1.mutationId, (r) => ({ ...r, status: "blocked_by_dependency" }));
+      await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: docId,
+          expectedVersion: 1,
+          patch: { triagePatch: { archived: true } },
+        },
+      });
+      const preview = await engine.previewDiscardBlockedMutation(m1.mutationId);
+      await engine.discardBlockedMutation(m1.mutationId, {
+        dependentAction: "keep_detached",
+        expectedAffectedIds: preview.affectedMutationIds,
+      });
+      const replayedDoc = await replica.getEntity("document", docId);
+      expect(replayedDoc).not.toBeNull();
+      const parsedReplayedDoc = parseStoredEntity("document", replayedDoc?.data, onCorrupt);
+      expect(parsedReplayedDoc).not.toBeNull();
+      expect(parsedReplayedDoc?.triage?.archived).toBe(true);
+      expect(parsedReplayedDoc?.triage?.noteMarkdown).toBeNull();
 
-    const node = parseStoredEntity(
-      "outline_node",
-      { id: "nod_legacy_1", documentId: "doc_1", orderKey: "a0" },
-      () => {},
-    );
-    expect(node?.noteMarkdown).toBe("");
-    expect(node?.noteText).toBe("");
-    expect(node?.mirrorOfNodeId).toBeNull();
-    expect(node?.mirrorCount).toBeNull();
-    expect(node?.rolledOverToDocId).toBeNull();
-    expect(node?.embeddedEntity).toBeNull();
+      // 2. Seed a conflicted prose.patch and resolveConflictDuplicateAsNew -> projectConflictDuplicateRecord
+      const conflictRecord: OutboxMutationRecord = {
+        mutationId: "mut_conflict_strict_1",
+        clientId: "cli_dup_strict",
+        clientSeq: 99,
+        partitionKey: `doc:${conflictDocId}`,
+        groupId: null,
+        dependsOn: [],
+        op: {
+          op: "prose.patch",
+          documentId: conflictDocId,
+          baseVersion: 1,
+          baseContentSha256: "a".repeat(64),
+          contentMarkdown: "Preserved conflict draft",
+          referencedAttachmentIds: [],
+        },
+        status: "conflict",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        lastErrorCode: "VERSION_CONFLICT",
+        lastErrorMessage: "conflict",
+        conflictDetail: {
+          entityId: conflictDocId,
+          serverVersion: 2,
+          serverContentMarkdown: "Server body",
+          localContentMarkdown: "Preserved conflict draft",
+          baseVersion: 1,
+          reason: "VERSION_CONFLICT",
+          detectedAt: nowIso,
+        },
+      };
+      await outbox.enqueue(conflictRecord);
+      const dupRecord = await engine.resolveConflictDuplicateAsNew(conflictRecord.mutationId, {
+        spaceId,
+        kind: "article",
+        title: "Conflict Copy",
+      });
+      expect(dupRecord.op.op).toBe("object.upsert");
+      if (dupRecord.op.op !== "object.upsert") {
+        throw new Error("Expected object.upsert duplicate mutation");
+      }
+      const storedDup = await replica.getEntity("document", dupRecord.op.entityId);
+      expect(storedDup).not.toBeNull();
+      expect(parseStoredEntity("document", storedDup?.data, onCorrupt)).not.toBeNull();
 
-    const attachment = parseStoredEntity(
-      "attachment_meta",
-      { id: "att_legacy_1", filename: "a.png", mimeType: "image/png" },
-      () => {},
-    );
-    expect(attachment?.extractionStatus).toBe("none");
-    expect(attachmentExtractionStatusSchema.safeParse(attachment?.extractionStatus).success).toBe(true);
-    expect(attachment?.extractedText).toBeNull();
-    expect(attachment?.uploadedByActorKey).toBeNull();
-    expect(attachment?.draftLeaseExpiresAt).toBeNull();
-    expect(attachment?.deletedAt).toBeNull();
+      // 3. Replaying an outline_node create via outline.batch produces a strict v4 outline_node.
+      const { record: n1 } = await engine.enqueueMutationWithProjection({
+        op: {
+          op: "outline.batch",
+          entityId: docId,
+          operations: [{ op: "create", id: nodeId, parentNodeId: null, contentMarkdown: "First" }],
+        },
+        projection: {
+          puts: [
+            {
+              key: `outline_node:${nodeId}`,
+              entityType: "outline_node",
+              entityId: nodeId,
+              spaceId,
+              scopeRootType: "document",
+              scopeRootId: docId,
+              syncSeq: 0,
+              version: null,
+              updatedAt: nowIso,
+              data: {
+                id: nodeId,
+                documentId: docId,
+                orderKey: "a0",
+                noteMarkdown: "",
+                noteText: "",
+                mirrorOfNodeId: null,
+                mirrorCount: null,
+                rolledOverToDocId: null,
+                embeddedEntity: null,
+              },
+            },
+          ],
+        },
+      });
+      expect(n1.op.op).toBe("outline.batch");
+      const storedNode = await replica.getEntity("outline_node", nodeId);
+      expect(parseStoredEntity("outline_node", storedNode?.data, onCorrupt)).not.toBeNull();
+      expect(seen).toEqual([]);
+    } finally {
+      await engine.stop();
+    }
   });
 
   test("syncTaskCachesFromReplica does not warn when React Query cache holds null", async () => {

@@ -213,9 +213,16 @@ Every server workspace tracks a monotonic `syncSeq` and an instance/restore epoc
 - Connected clients immediately detect either `epoch_mismatch` (`lastSyncEpoch !== serverSyncEpoch`), `seq_ahead_of_server`, or `seq_pruned` via `POST /api/v1/sync/pull` (`rebootstrapRequired: true`).
 - `@inkade/sync-engine` responds automatically by wiping **only** the read-only local cache (`local_replica_*`) while **preserving** the write-ahead queue (`local_outbox_mutations`, `local_outbox_meta`, `local_dead_letters`, `local_pending_blobs`), rebootstrapping fresh server state (`bootstrap_hot` -> `bootstrap_full`), and pushing or 3-way-merging pending offline mutations against restored revisions cleanly without silent data loss.
 
-### Schema Migrations
+### Schema Migrations & GA Compatibility Policy
 
-Schema migrations run automatically on server startup from the single-source Drizzle SQL files (`packages/db/drizzle/*.sql`, baseline `0000_enterprise_kernel.sql` + `0001_fts5.sql`). Both the standard server (`runStandardServer`) and the desktop Sidecar (`runSidecarServer`) enable `backupBeforeMigration: true`: before applying pending migrations to an existing database, Inkade takes an online `VACUUM INTO` hot backup at `<dirname(INKADE_DB_PATH)>/backups/pre-migrate-v*.db`; if migration fails, it restores that backup automatically and quarantines the corrupted `.db` / `.db-wal` / `.db-shm` files under `<dirname(INKADE_DB_PATH)>/corrupted/<timestamp>/`. Fresh first-run databases skip the empty `pre-migrate-v0` snapshot.
+Schema migrations run automatically on server startup from the Drizzle SQL files (`packages/db/drizzle/*.sql`). The baseline (`0000_enterprise_kernel.sql`, `0001_fts5.sql`, `meta/0000_snapshot.json`) is **permanently frozen**; future schema changes must be appended strictly as incremental `idx >= 2` migrations. CI enforces this via `bun run check:drizzle-immutability` (verifying frozen SHA-256 hashes, journal append-only ordering, `migrations-inline.ts` parity, and an in-memory SQLite incremental upgrade probe with `PRAGMA foreign_key_check = 0` and preserved baseline rows).
+
+Both the standard server (`runStandardServer`) and the desktop Sidecar (`runSidecarServer`) enable `backupBeforeMigration: true`: before applying pending migrations to an existing database, Inkade takes an online `VACUUM INTO` hot backup at `<dirname(INKADE_DB_PATH)>/backups/pre-migrate-v*.db`; if migration fails, it restores that backup automatically and quarantines the corrupted `.db` / `.db-wal` / `.db-shm` files under `<dirname(INKADE_DB_PATH)>/corrupted/<timestamp>/`. Fresh first-run databases skip the empty `pre-migrate-v0` snapshot.
+
+### Cross-Version ZIP Backup & Sync Window
+
+- **Backup Manifest (`_inkade/backup-manifest.json`)**: Every workspace ZIP export includes `_inkade/backup-manifest.json` (`manifestVersion: 1`, `syncProtocolVersion`, `dbSchemaJournalIdx`, `exportedAt`, `completeness`). On import, malformed manifests (`malformed_manifest`), newer/unsupported versions (`unsupported_version`), or declared partial exports (`export_partial`) are surfaced as error diagnostics and mark restore completeness as `partial`.
+- **Sync GA Compatibility Window**: Clients run `LOCAL_SYNC_STORAGE_VERSION = 4` with one-way atomic `v3 -> v4` migrators retained through GA+1. Post-GA wire upgrades maintain an `[N-1, N]` compatibility window; clients older than `N-1` remain permanently fail-closed under D5 with escape-bundle export.
 
 Operational scripts:
 

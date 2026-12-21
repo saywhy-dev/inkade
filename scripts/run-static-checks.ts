@@ -7,6 +7,9 @@ export function buildStaticCheckSteps(
   const testHygieneCmd = ciAuto
     ? ["bun", "run", "check:test-hygiene", "--", "--ci-auto"]
     : ["bun", "run", "check:test-hygiene"];
+  const drizzleImmutabilityCmd = ciAuto
+    ? ["bun", "run", "check:drizzle-immutability", "--", "--ci-auto"]
+    : ["bun", "run", "check:drizzle-immutability"];
   const steps: CommandSpec[] = [
     { label: "check:licenses", cmd: ["bun", "run", "check:licenses"] },
     { label: "check:privacy-hygiene", cmd: ["bun", "run", "check:privacy-hygiene"] },
@@ -23,6 +26,7 @@ export function buildStaticCheckSteps(
     { label: "check:artifacts", cmd: ["bun", "run", "check:artifacts"] },
     { label: "check:orphans", cmd: ["bun", "run", "check:orphans"] },
     { label: "check:fts-schema", cmd: ["bun", "run", "check:fts-schema"] },
+    { label: "check:drizzle-immutability", cmd: drizzleImmutabilityCmd },
     { label: "check:domain-literals", cmd: ["bun", "run", "check:domain-literals", "--", "--strict"] },
   ];
   if (!skipRatchetLock) {

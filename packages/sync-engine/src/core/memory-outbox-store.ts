@@ -20,19 +20,24 @@ import { selectMergeReviewsToPrune } from "./merge-review-retention.ts";
 
 const MAX_DIAGNOSTICS_ENTRIES = 50;
 
-/**
- * Tolerates legacy v3 outbox records missing nullable metadata keys until B9e strict read cutover.
- */
-function normalizeOutboxMutationRecord(record: OutboxMutationRecord): OutboxMutationRecord {
-  return {
-    ...record,
-    groupId: record.groupId ?? null,
-    derivedFromMutationId: record.derivedFromMutationId ?? null,
-    sentContentSnapshot: record.sentContentSnapshot ?? null,
-    lastErrorCode: record.lastErrorCode ?? null,
-    lastErrorMessage: record.lastErrorMessage ?? null,
-    conflictDetail: record.conflictDetail ?? null,
-  };
+const REQUIRED_NULLABLE_OUTBOX_KEYS = [
+  "groupId",
+  "derivedFromMutationId",
+  "sentContentSnapshot",
+  "lastErrorCode",
+  "lastErrorMessage",
+  "conflictDetail",
+] as const;
+
+function assertExplicitOutboxMutationRecord(record: OutboxMutationRecord): OutboxMutationRecord {
+  for (const key of REQUIRED_NULLABLE_OUTBOX_KEYS) {
+    if (record[key] === undefined) {
+      throw new Error(
+        `Invalid outbox mutation "${record.mutationId}": missing required explicit nullable field "${key}"`,
+      );
+    }
+  }
+  return { ...record };
 }
 
 function matchesStatusFilter(
@@ -66,10 +71,10 @@ export class MemoryOutboxStore implements LocalOutboxStore {
   }
 
   enqueue(record: OutboxMutationRecord): Promise<void> {
-    const normalized = normalizeOutboxMutationRecord(record);
-    this.mutations.set(normalized.mutationId, normalized);
-    if (normalized.clientSeq > this.seqCounter) {
-      this.seqCounter = normalized.clientSeq;
+    const validated = assertExplicitOutboxMutationRecord(record);
+    this.mutations.set(validated.mutationId, validated);
+    if (validated.clientSeq > this.seqCounter) {
+      this.seqCounter = validated.clientSeq;
     }
     return Promise.resolve();
   }
@@ -98,7 +103,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
   ): Promise<OutboxMutationRecord | null> {
     const prev = this.mutations.get(mutationId);
     if (!prev) return Promise.resolve(null);
-    const next = normalizeOutboxMutationRecord(updater(prev));
+    const next = assertExplicitOutboxMutationRecord(updater(prev));
     this.mutations.set(mutationId, next);
     return Promise.resolve(next);
   }
@@ -115,10 +120,10 @@ export class MemoryOutboxStore implements LocalOutboxStore {
         getAllMutations: () =>
           Promise.resolve([...this.mutations.values()].sort((a, b) => a.clientSeq - b.clientSeq)),
         putMutation: (record) => {
-          const normalized = normalizeOutboxMutationRecord(record);
-          this.mutations.set(normalized.mutationId, normalized);
-          if (normalized.clientSeq > this.seqCounter) {
-            this.seqCounter = normalized.clientSeq;
+          const validated = assertExplicitOutboxMutationRecord(record);
+          this.mutations.set(validated.mutationId, validated);
+          if (validated.clientSeq > this.seqCounter) {
+            this.seqCounter = validated.clientSeq;
           }
           return Promise.resolve();
         },

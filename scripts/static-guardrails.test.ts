@@ -3127,13 +3127,14 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     }
   });
 
-  test("run-static-checks --skip-ratchet-lock drops only ratchet-lock while preserving the other 16 gates", () => {
+  test("run-static-checks --skip-ratchet-lock drops only ratchet-lock while preserving the other 17 gates", () => {
     const full = buildStaticCheckSteps(false).map((s) => s.label);
     const skipped = buildStaticCheckSteps(true).map((s) => s.label);
-    expect(full).toHaveLength(17);
+    expect(full).toHaveLength(18);
     expect(full).toContain("check:ratchet-lock");
+    expect(full).toContain("check:drizzle-immutability");
     expect(full).toContain("check:domain-literals");
-    expect(skipped).toHaveLength(16);
+    expect(skipped).toHaveLength(17);
     expect(skipped).not.toContain("check:ratchet-lock");
     expect(skipped).toEqual(full.filter((label) => label !== "check:ratchet-lock"));
   });
@@ -3783,6 +3784,7 @@ export function unrelatedShadowedHelper(h: (e: unknown) => void) { const local =
 
     const ciSteps = buildStaticCheckSteps(true, true);
     expect(ciSteps.find((s) => s.label === "check:test-hygiene")?.cmd).toContain("--ci-auto");
+    expect(ciSteps.find((s) => s.label === "check:drizzle-immutability")?.cmd).toContain("--ci-auto");
   });
 
   test("mutation-runner blocks advisory downgrade on protected sources and fails closed on omitted baselinePassed", async () => {

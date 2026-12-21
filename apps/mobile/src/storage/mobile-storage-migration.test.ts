@@ -560,16 +560,24 @@ describe("@inkade/mobile six-stage v3->v4 storage migration", () => {
     resetMockOfflineShellState();
   });
 
-  test("is a lossless no-op when LOCAL_SYNC_STORAGE_VERSION === LEGACY_LOCAL_SYNC_STORAGE_VERSION and no committed record exists", async () => {
-    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(3);
+  test("default v4 migration migrates legacy v3 fixture atomically without DROP_REPLICA_ZONE_SQL and is a no-op on empty devices", async () => {
+    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(4);
     expect(LEGACY_LOCAL_SYNC_STORAGE_VERSION).toBe(3);
+    const emptyRes = await runMobileStorageMigration({ identity: TEST_IDENTITY });
+    expect(emptyRes.status).toBe("noop");
+    expect(emptyRes.dropReplicaZoneTriggered).toBe(false);
+    expect(readKvString(MOBILE_KV_KEYS.storageMigrationV3ToV4)).toBeNull();
+
     const fixture = await seedLegacyV3Fixture();
     const res = await runMobileStorageMigration({ identity: TEST_IDENTITY });
-    expect(res.status).toBe("noop");
+    expect(res.status).toBe("migrated");
     expect(res.dropReplicaZoneTriggered).toBe(false);
-    expect(existsSync(fileDbPath(fixture.v3DbName))).toBe(true);
-    expect(existsSync(fileDbPath(fixture.v4DbName))).toBe(false);
-    expect(readKvString(MOBILE_KV_KEYS.storageMigrationV3ToV4)).toBeNull();
+    expect(existsSync(fileDbPath(fixture.v4DbName))).toBe(true);
+    expect(readKvString(MOBILE_KV_KEYS.storageMigrationV3ToV4)).not.toBeNull();
+
+    const idempotent = await runMobileStorageMigration({ identity: TEST_IDENTITY });
+    expect(idempotent.status).toBe("already_completed");
+    expect(idempotent.dropReplicaZoneTriggered).toBe(false);
   });
 
   test("scans 32-hex, 24-hex, and default inkade-mobile-sync.db legacy candidates (DEC-3)", () => {

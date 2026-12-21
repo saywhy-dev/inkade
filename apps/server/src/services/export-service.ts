@@ -11,6 +11,8 @@ import {
   INKADE_ERROR_CODES,
   INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
   INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+  INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
+  INKADE_WORKSPACE_BACKUP_MANIFEST_VERSION,
   INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
   InkadeError,
   parseMarkdownWithFrontmatter,
@@ -19,6 +21,7 @@ import {
   resolveDocumentDisplayTitle,
   serializeMarkdownWithFrontmatter,
   stripMarkdownSpeakerNotes,
+  SYNC_MAX_PROTOCOL_VERSION,
   type DocumentId,
   type DocumentRecord,
   type DocxExportMediaAsset,
@@ -33,9 +36,10 @@ import {
   type WorkspaceAttachmentManifest,
   type WorkspaceAttachmentMissingReason,
   type WorkspaceAttachmentSource,
+  type WorkspaceBackupManifest,
   type WorkspaceMissingAttachment,
 } from "@inkade/core";
-import type { InkadeDbKernel } from "@inkade/db";
+import { INLINE_MIGRATION_JOURNAL, type InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { extractAttachmentDownloadRefsFromMarkdown } from "../lib/internal-asset-urls.ts";
 import type { ExtractedAttachmentUrlRef } from "../lib/internal-asset-urls.ts";
@@ -853,6 +857,23 @@ export class ExportService {
       files[INKADE_WARNINGS_PATH] = encoder.encode(JSON.stringify(exportWarnings, null, 2));
     }
 
+    const overallCompleteness =
+      attachmentManifest.completeness === "partial" ||
+      standalone.manifest.completeness === "partial"
+        ? "partial"
+        : "complete";
+    const backupManifest: WorkspaceBackupManifest = {
+      manifestVersion: INKADE_WORKSPACE_BACKUP_MANIFEST_VERSION,
+      syncProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      dbSchemaJournalIdx:
+        INLINE_MIGRATION_JOURNAL.entries[INLINE_MIGRATION_JOURNAL.entries.length - 1]?.idx ?? 1,
+      exportedAt: new Date().toISOString(),
+      completeness: overallCompleteness,
+    };
+    files[INKADE_WORKSPACE_BACKUP_MANIFEST_PATH] = encoder.encode(
+      JSON.stringify(backupManifest, null, 2),
+    );
+
     assertExportArchiveBudget(files);
     const zipBytes = zipSync(files);
     if (zipBytes.byteLength > IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES) {
@@ -862,11 +883,6 @@ export class ExportService {
         { compressedBytes: zipBytes.byteLength, maxCompressedBytes: IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES },
       );
     }
-    const overallCompleteness =
-      attachmentManifest.completeness === "partial" ||
-      standalone.manifest.completeness === "partial"
-        ? "partial"
-        : "complete";
     const dateStamp = formatUtcIsoDate(new Date());
     await this.recordExportAuditSafe(
       principal,

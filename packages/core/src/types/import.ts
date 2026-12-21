@@ -35,6 +35,7 @@ export const IMPORT_PAYLOAD_TEXT_MAX_CHARS = 20_000_000;
 
 export const IMPORT_MANIFEST_PATHS = [
   "_inkade/attachments.json",
+  "_inkade/backup-manifest.json",
   "_inkade/objects.json",
   "_inkade/spaces.json",
   "_inkade/document-schemas.json",

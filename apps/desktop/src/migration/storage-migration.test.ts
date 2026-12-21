@@ -367,4 +367,60 @@ describe("apps/desktop six-stage v3->v4 storage migration and checkpoint guard",
     );
     expect(calls.some((c) => c.command === "mirror_rename")).toBe(true);
   });
+
+  test("loadOrMigrateCheckpoint defaults unversioned legacy checkpoint fromStorageVersion to LEGACY=3 and upgrades to v4", async () => {
+    const targetDir = "/virtual/desktop-unversioned";
+    const fs = new MemoryMirrorFs();
+    const store = new InMemoryMigrationCheckpointStore();
+    const unversioned: MigrationCheckpoint = {
+      mode: "merge_existing",
+      clientId: "cli_desktop_unversioned",
+      targetWorkspaceId: asWorkspaceId("ws_desktop_mig"),
+      idMapEntries: [],
+      redirectedDocumentEntries: [],
+      completedBlobSha256s: [],
+      completedMutationIds: ["mut_legacy_u1"],
+      completedAttachmentIds: [],
+      skippedAttachmentIds: [],
+      nextClientSeq: 5,
+      writtenRanges: [],
+    };
+    await store.save("run_unversioned", unversioned);
+    fs.files.set(`${targetDir}/${DESKTOP_CHECKPOINT_FILENAME}`, JSON.stringify(unversioned));
+    fs.files.set(`${targetDir}/${MIRROR_MANIFEST_FILENAME}`, JSON.stringify(makeManifest()));
+    fs.files.set(
+      `${targetDir}/${MIRROR_JOURNAL_FILENAME}`,
+      JSON.stringify({
+        version: 1,
+        mirroredAt: "2026-12-20T00:00:00.000Z",
+        files: { doc_1: { path: "general/doc-1.md", sha256: sha256Hex("# Doc 1") } },
+      }),
+    );
+
+    let err: unknown = null;
+    try {
+      await migrateLocalToRemote({
+        mode: "merge_existing",
+        checkpointStore: store,
+        checkpointKey: "run_unversioned",
+        autoMigrateStorage: { fs, targetDir },
+        localClient: {} as MigrationClientLike,
+        remoteClient: {} as MigrationClientLike,
+      });
+    } catch (caught) {
+      err = caught;
+    }
+    expect(err).not.toBeNull();
+    expect(err instanceof LocalToRemoteMigrationError && err.code === "STORAGE_MIGRATION_REQUIRED").toBe(false);
+
+    const recordRaw = fs.files.get(`${targetDir}/${DESKTOP_STORAGE_MIGRATION_RECORD_FILENAME}`);
+    expect(recordRaw).toBeTruthy();
+    const parsed = parseStorageMigrationRecord(recordRaw ?? null);
+    expect(parsed?.ok).toBe(true);
+    if (parsed?.ok) {
+      expect(parsed.value.fromStorageVersion).toBe(LEGACY_LOCAL_SYNC_STORAGE_VERSION);
+      expect(parsed.value.toStorageVersion).toBe(4);
+      expect(parsed.value.phase).toBe("completed");
+    }
+  });
 });

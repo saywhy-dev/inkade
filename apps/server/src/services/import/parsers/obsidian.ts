@@ -6,11 +6,15 @@ import {
   importMarkdownWithFrontmatter,
   INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
   INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+  INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
+  INKADE_WORKSPACE_BACKUP_MANIFEST_VERSION,
+  isPlainRecord,
   parseMarkdownWithFrontmatter,
   pdfAnnotationArraySchema,
   pdfExtractedPageArraySchema,
   PROPERTY_SCHEMA_SCOPE_TYPES,
   propertyFieldDefinitionSchema,
+  SYNC_MAX_PROTOCOL_VERSION,
   SYSTEM_FRONTMATTER_KEYS,
   type ImportManifestDiagnostic,
   type PropertyFieldDefinition,
@@ -19,6 +23,7 @@ import {
   type WorkspaceAttachmentRestoreReport,
   type WorkspaceMissingAttachment,
 } from "@inkade/core";
+import { INLINE_MIGRATION_JOURNAL } from "@inkade/db";
 import { guessMimeTypeFromArchivePath } from "../../../lib/archive-mime.ts";
 import { parseObsidianWikiLinks } from "../../../lib/wikilink-ast.ts";
 import { recordImportDiagnostic } from "../diagnostics.ts";
@@ -589,6 +594,82 @@ function buildAttachmentRestoreReport(
   };
 }
 
+function readInkadeBackupManifest(
+  entries: readonly ZipEntryFile[],
+  warnings: string[],
+  diagnostics: ImportManifestDiagnostic[],
+): void {
+  const bytes = entries.find((entry) => entry.path === INKADE_WORKSPACE_BACKUP_MANIFEST_PATH)?.bytes;
+  if (!bytes) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (err) {
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
+      severity: "error",
+      code: "malformed_manifest",
+      message: `Malformed Inkade backup manifest: ${err instanceof Error ? err.message : String(err)}`,
+    });
+    return;
+  }
+  if (!isPlainRecord(parsed)) {
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
+      severity: "error",
+      code: "malformed_manifest",
+      message: "Malformed Inkade backup manifest: expected a JSON object.",
+    });
+    return;
+  }
+  const { manifestVersion, syncProtocolVersion, dbSchemaJournalIdx, exportedAt, completeness } =
+    parsed;
+  const typesValid =
+    typeof manifestVersion === "number" &&
+    Number.isInteger(manifestVersion) &&
+    typeof syncProtocolVersion === "number" &&
+    Number.isInteger(syncProtocolVersion) &&
+    syncProtocolVersion >= 1 &&
+    typeof dbSchemaJournalIdx === "number" &&
+    Number.isInteger(dbSchemaJournalIdx) &&
+    dbSchemaJournalIdx >= 0 &&
+    typeof exportedAt === "string" &&
+    !Number.isNaN(Date.parse(exportedAt)) &&
+    (completeness === "complete" || completeness === "partial");
+  if (!typesValid) {
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
+      severity: "error",
+      code: "malformed_manifest",
+      message: "Malformed Inkade backup manifest: missing or invalid version/metadata fields.",
+    });
+    return;
+  }
+  const currentJournalIdx =
+    INLINE_MIGRATION_JOURNAL.entries[INLINE_MIGRATION_JOURNAL.entries.length - 1]?.idx ?? 1;
+  if (
+    manifestVersion !== INKADE_WORKSPACE_BACKUP_MANIFEST_VERSION ||
+    syncProtocolVersion > SYNC_MAX_PROTOCOL_VERSION ||
+    dbSchemaJournalIdx > currentJournalIdx
+  ) {
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
+      severity: "error",
+      code: "unsupported_version",
+      message: `Unsupported Inkade backup manifest version (manifestVersion=${manifestVersion}, syncProtocolVersion=${syncProtocolVersion}, dbSchemaJournalIdx=${dbSchemaJournalIdx}; max supported manifestVersion=${INKADE_WORKSPACE_BACKUP_MANIFEST_VERSION}, syncProtocolVersion=${SYNC_MAX_PROTOCOL_VERSION}, dbSchemaJournalIdx=${currentJournalIdx}).`,
+    });
+    return;
+  }
+  if (completeness === "partial") {
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
+      severity: "error",
+      code: "export_partial",
+      message: "Inkade backup manifest declared partial export completeness.",
+    });
+  }
+}
+
 /**
  * Obsidian vault export: every `.md` becomes an article (frontmatter title/tags/aliases preserved,
  * inline `#tags` collected, `![[embed]]` refs recorded), media files become attachments, and the
@@ -604,6 +685,7 @@ export function parseObsidianBundle(
   const warnings: string[] = [];
   const manifestDiagnostics: ImportManifestDiagnostic[] = [];
   const manifest = readInkadeSpaceManifest(entries, warnings, manifestDiagnostics);
+  readInkadeBackupManifest(entries, warnings, manifestDiagnostics);
   readInkadeExportWarnings(entries, warnings, manifestDiagnostics);
   const documentSchemas = readInkadeDocumentSchemas(entries, warnings, manifestDiagnostics);
   const documentAssetMetadata = readInkadeDocumentAssetMetadata(

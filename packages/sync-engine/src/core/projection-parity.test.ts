@@ -1783,7 +1783,12 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
       expect(docAfter?.data.title).toBe("Confirmed Doc");
       expect(docAfter?.data.tags).toEqual(["keep"]);
       expect(docAfter?.data.properties).toEqual({ extra: "ok" });
-      expect(docAfter?.data.triage).toEqual({ markedUnread: true });
+      expect(docAfter?.data.triage).toEqual({
+        archived: false,
+        snoozedUntil: null,
+        markedUnread: true,
+        noteMarkdown: null,
+      });
 
       const { record: t1 } = await engine.enqueueMutationWithProjection({
         op: taskC.m1Op,

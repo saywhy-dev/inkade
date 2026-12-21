@@ -741,7 +741,7 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
       workspaceId: WS_ID,
       principalId: "usr_1",
     });
-    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(3);
+    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(4);
     expect(nsV3).toHaveLength(24);
 
     const outbox = new MemoryOutboxStore(nsV3);

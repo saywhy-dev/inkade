@@ -1,3 +1,7 @@
+import {
+  LOCAL_SYNC_STORAGE_VERSION,
+  PROTOCOL_LITE_SYNC_PROTOCOL_VERSION,
+} from "@inkade/core/protocol-lite";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import { generateNonce } from "../../shared/storage/pairing.ts";
 import { loadActiveClipperScopeKey } from "../../shared/storage/scope.ts";
@@ -74,6 +78,8 @@ export async function enqueueOfflineAction(
         input.initialError !== undefined
           ? input.initialError
           : buildInitialQueueError(input.error, createdAt),
+      storageVersion: LOCAL_SYNC_STORAGE_VERSION,
+      protocolVersion: PROTOCOL_LITE_SYNC_PROTOCOL_VERSION,
       ...(targetScope !== null ? { targetScope } : {}),
     } as ClipperOfflineQueueItem;
     const next = capClipperQueueItems([...existing, entry]);

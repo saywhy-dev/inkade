@@ -3,6 +3,7 @@ import {
   asSpaceId,
   asWorkspaceId,
   isPlainRecord,
+  LEGACY_LOCAL_SYNC_STORAGE_VERSION,
   LOCAL_SYNC_STORAGE_VERSION,
   markdownToPlainText,
 } from "@inkade/core";
@@ -293,7 +294,7 @@ export function resolveRuntimeNamespace(
         workspaceId: options.workspaceId,
         principalId: options.principalId,
       },
-      options.storageMigration?.fromStorageVersion ?? LOCAL_SYNC_STORAGE_VERSION,
+      options.storageMigration?.fromStorageVersion ?? LEGACY_LOCAL_SYNC_STORAGE_VERSION,
     );
     const migratedTarget = resolveMigratedTargetNamespaceIfActive(
       legacyCandidates,

@@ -486,8 +486,8 @@ describe("Red #8: Local vs Wire version isolation and parameterized namespace ha
     expect(violations).toEqual([]);
   });
 
-  test("namespace helpers preserve exact 32-hex / 24-hex v3 formulas and distinguish storageVersion 3 vs 4", () => {
-    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(3);
+  test("namespace helpers preserve exact 32-hex / 24-hex formulas and default to v4", () => {
+    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(4);
     expect(LEGACY_LOCAL_SYNC_STORAGE_VERSION).toBe(3);
 
     const expected32V3 = sha256Hex(`https://notes.example.com|${WS_ID}|usr_1|v3`).slice(0, 32);
@@ -495,7 +495,7 @@ describe("Red #8: Local vs Wire version isolation and parameterized namespace ha
     const expected24V3 = sha256Hex(`3|srv_1|${WS_ID}|usr_1`).slice(0, 24);
     const expected24V4 = sha256Hex(`4|srv_1|${WS_ID}|usr_1`).slice(0, 24);
 
-    expect(computeSyncNamespaceId("https://Notes.Example.com/", WS_ID, "usr_1")).toBe(expected32V3);
+    expect(computeSyncNamespaceId("https://Notes.Example.com/", WS_ID, "usr_1")).toBe(expected32V4);
     expect(computeSyncNamespaceId("https://Notes.Example.com/", WS_ID, "usr_1", 3)).toBe(
       expected32V3,
     );
@@ -505,10 +505,10 @@ describe("Red #8: Local vs Wire version isolation and parameterized namespace ha
     expect(expected32V3).not.toBe(expected32V4);
 
     expect(computeWorkerSafeSyncNamespaceId("https://Notes.Example.com/", WS_ID, "usr_1")).toBe(
-      expected32V3,
-    );
-    expect(computeWorkerSafeSyncNamespaceId("https://Notes.Example.com/", WS_ID, "usr_1", 4)).toBe(
       expected32V4,
+    );
+    expect(computeWorkerSafeSyncNamespaceId("https://Notes.Example.com/", WS_ID, "usr_1", 3)).toBe(
+      expected32V3,
     );
 
     expect(
@@ -518,7 +518,7 @@ describe("Red #8: Local vs Wire version isolation and parameterized namespace ha
         workspaceId: WS_ID,
         principalId: "usr_1",
       }),
-    ).toBe(expected32V3);
+    ).toBe(expected32V4);
     expect(
       resolveSyncNamespace({
         serverOrigin: "https://Notes.Example.com/",
@@ -545,7 +545,7 @@ describe("Red #8: Local vs Wire version isolation and parameterized namespace ha
         workspaceId: WS_ID,
         principalId: "usr_1",
       }),
-    ).toBe(expected24V3);
+    ).toBe(expected24V4);
     expect(
       computeSyncNamespace({
         serverOrigin: "https://notes.example.com",
@@ -1085,29 +1085,44 @@ describe("Red #10: Zero bare protocolVersion=3, schema misuse, and engine meta w
     expect(LEGACY_WIRE_PROTOCOL_VERSION).toBe(3);
     expect(LEGACY_LOCAL_SYNC_STORAGE_VERSION).toBe(3);
     expect(SYNC_WIRE_PROTOCOL_VERSION).toBe(4);
-    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(3);
+    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(4);
     expect(SYNC_WIRE_PROTOCOL_VERSION).toBe(SYNC_MAX_PROTOCOL_VERSION);
   });
 
-  test("wire=4 with LOCAL_SYNC_STORAGE_VERSION=3 keeps local meta, mobile contract, and v3 hashes intact", async () => {
+  test("wire=4 with LOCAL_SYNC_STORAGE_VERSION=4 persists v4 local meta, mobile contract, and v4 hashes while keeping v3 explicit", async () => {
     const mobileStoreSource = await Bun.file(
       resolve(REPO_ROOT, "apps/mobile/src/storage/sync-sqlite-store.ts"),
     ).text();
     expect(mobileStoreSource).toContain("MOBILE_SYNC_CONTRACT_VALUE = `${LOCAL_SYNC_STORAGE_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`");
     expect(mobileStoreSource).not.toContain("SYNC_SCHEMA_VERSION");
 
-    const v3Ns32 = computeSyncNamespaceId("https://notes.example.com", WS_ID, "usr_1");
-    const v3Ns24 = computeSyncNamespace({
+    const v4Ns32 = computeSyncNamespaceId("https://notes.example.com", WS_ID, "usr_1");
+    const v4Ns24 = computeSyncNamespace({
       serverOrigin: "https://notes.example.com",
       serverInstanceId: "srv_1",
       workspaceId: WS_ID,
       principalId: "usr_1",
     });
+    const v3Ns32 = computeSyncNamespaceId(
+      "https://notes.example.com",
+      WS_ID,
+      "usr_1",
+      LEGACY_LOCAL_SYNC_STORAGE_VERSION,
+    );
+    const v3Ns24 = computeSyncNamespace({
+      serverOrigin: "https://notes.example.com",
+      serverInstanceId: "srv_1",
+      workspaceId: WS_ID,
+      principalId: "usr_1",
+      storageVersion: LEGACY_LOCAL_SYNC_STORAGE_VERSION,
+    });
+    expect(v4Ns32).toBe(sha256Hex(`https://notes.example.com|${WS_ID}|usr_1|v4`).slice(0, 32));
+    expect(v4Ns24).toBe(sha256Hex(`4|srv_1|${WS_ID}|usr_1`).slice(0, 24));
     expect(v3Ns32).toBe(sha256Hex(`https://notes.example.com|${WS_ID}|usr_1|v3`).slice(0, 32));
     expect(v3Ns24).toBe(sha256Hex(`3|srv_1|${WS_ID}|usr_1`).slice(0, 24));
 
-    const replica = new MemoryReplicaStore(`ns_vb_v4_local_v3`);
-    const outbox = new MemoryOutboxStore(`ns_vb_v4_local_v3`);
+    const replica = new MemoryReplicaStore(`ns_vb_v4_local_v4`);
+    const outbox = new MemoryOutboxStore(`ns_vb_v4_local_v4`);
     await replica.applyEntriesMonotonic([makeSeedDoc()], [], makeReadyMeta());
     await outbox.enqueue(makeOutboxMutation());
     const engine = new SyncEngine({
@@ -1132,7 +1147,7 @@ describe("Red #10: Zero bare protocolVersion=3, schema misuse, and engine meta w
     await engine.syncNow();
     expect(engine.getState().protocolMismatchBlocked).toBe(false);
     expect((await replica.getMeta())?.protocolVersion).toBe(LOCAL_SYNC_STORAGE_VERSION);
-    expect((await replica.getMeta())?.protocolVersion).toBe(LEGACY_LOCAL_SYNC_STORAGE_VERSION);
+    expect((await replica.getMeta())?.protocolVersion).toBe(4);
     await engine.stop();
   });
 

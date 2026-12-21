@@ -1,13 +1,20 @@
 # AGENTS.md — Inkade 施工规则
 
-未发布、零外部用户。**零兼容策略**：不保留 deprecated schema、旧 URL/API、双写桥、fallback shim 或兼容适配层；变更一次性迁移所有调用方与测试并删除旧代码。
+## 兼容政策与适用期（GA 切换）
+
+- **首次对外发布前（历史内部期）**：曾采用零兼容策略，不保留 deprecated schema、旧 URL/API、双写桥或永久 fallback shim。
+- **首次对外发布（GA）生效期**（自 Stage B `B9e` 切换起执行）：
+  - **Drizzle 数据库基线冻结**：`packages/db/drizzle/0000_enterprise_kernel.sql`、`0001_fts5.sql` 与 `meta/0000_snapshot.json` 永久冻结，仅允许末尾追加连续 `idx >= 2` 增量迁移；由 CI 门禁 `bun run check:drizzle-immutability` 强制禁改/禁删已提交迁移并通过真实内存 SQLite 增量升级探针验证。
+  - **Sync N/N-1 兼容窗口**：线协议在 GA 后维护 `[N-1, N]` 双向兼容窗口（当前 `protocolVersion = 4`、`LOCAL_SYNC_STORAGE_VERSION = 4`）；低于 `N-1` 的陈旧协议继续走 D5 永久 fail-closed 护栏并保留逃生导出，严禁静默丢数据。五端单向一次性 `v3 -> v4` 迁移器留存至 GA+1 窗口，确保旧 v3 设备首次启动原子升级不变砖；严格 v4 读取拒绝未迁移/缺显式 null 键的旧格式记录。
+  - **跨版本备份恢复清单**：全工作区 ZIP 导出必含 `_inkade/backup-manifest.json`（`manifestVersion`、`syncProtocolVersion`、`dbSchemaJournalIdx`、`exportedAt`、`completeness`），导入校验未知/未来版本或损坏清单并明确标记 `partial` 与结构化诊断。
+  - **内部无用户代码**：仍坚持零死代码、零双写桥、零永久宽容 shim；变更一次性迁移内部调用方与测试。
 
 ## 非协商约束
 
 1. **许可证**：新依赖/ vendored 组件仅 MIT / Apache-2.0 / BSD / ISC；文件级 MPL-2.0 需人工批准；禁止引入 AGPL/GPL/BSL。
 2. **单一事实源**：领域类型、校验 schema、scope 授权规则在 `packages/core`；`apps/*` 与外部宿主不得复制实体形状或权限判断。
-3. **服务端强制 Scope**：`spaceIds` / `tagAllowlist` / `allowedEntityTypes` / `allowedTrustTiers` / `permission` / `denyHardDelete` 必须在 server/core 业务层以 fail-closed SQL Scope Pushdown（`buildEntityScopeConditions` / `buildSqlEntityScopePushdown`）覆盖 REST、`/mcp`、`/events`、Sync V3 `/api/v1/sync/{pull,checksums,push,blobs}`、FTS5 `search_fts`、`RagIndexRepo` 向量检索与统一查询编译器 `compileObjectQueryToSql`（强制 `scopeFilter`，空允许集 fail-closed 为 `0 = 1`）。system prompt 只作引导，不是安全边界。
-4. **Kernel 与写入口分层**：`@inkade/db` 暴露具体 SQLite `InkadeDbKernel`（`createInkadeDbKernel`，`packages/db/src/repositories/sqlite/kernel.ts`）与领域聚合 Stores（`object` / `work` / `proseTree` / `blob` / `searchRag` / `syncAudit` / `workspaceAuth`，`packages/db/src/repositories/sqlite/stores/`），实例级 `spaceTreeCache` 同步失效与 `withCommandLabel` 慢事务遥测，基于单一 Drizzle SQLite 基线 `packages/db/drizzle/0000_enterprise_kernel.sql`（含 `object_types` / `objects` / `blobs` / `blob_derivatives` / `object_blobs` / `pending_blob_unlinks`）+ `packages/db/drizzle/0001_fts5.sql`。`apps/server/src/{routes,mcp}/**` 禁止 import `drizzle-orm` / `@inkade/db` 原始 schema，也禁止直接调用变更类 `kernel.*` 写方法（ESLint + `.dependency-cruiser.cjs` `server-routes-and-mcp-no-drizzle` + 架构测试强制）；REST、`/mcp`、Import Hub、Sync V3 Push（`protocolVersion=3`、判别操作家族 `object.{upsert,patch,lifecycle}`/`relation.mutate`/`prose.patch`/`outline.batch`/`daily.append`、`object_type`/`object_blob`、`workspaceSchemaVersion`、受保护服务端字段、`sync_client_id_aliases` 隔离、D5 永久 fail-closed 协议失配护栏及 TLC 形式化证明）与 Briefing/Calendar/Ingest/PDF/AuditRollback 全部写入口统一收敛到去中心化 `CommandPipeline`（`apps/server/src/application/command-pipeline.ts`：无锁 `prepare` + 短事务 `commit` + 保留 `reason` 的 `PostCommitQueue`）。列表端点默认返回轻量 `DocumentSummary`（不含 `contentMarkdown`/`contentJson`/`contentText`）。
+3. **服务端强制 Scope**：`spaceIds` / `tagAllowlist` / `allowedEntityTypes` / `allowedTrustTiers` / `permission` / `denyHardDelete` 必须在 server/core 业务层以 fail-closed SQL Scope Pushdown（`buildEntityScopeConditions` / `buildSqlEntityScopePushdown`）覆盖 REST、`/mcp`、`/events`、Sync V4 `/api/v1/sync/{pull,checksums,push,blobs}`、FTS5 `search_fts`、`RagIndexRepo` 向量检索与统一查询编译器 `compileObjectQueryToSql`（强制 `scopeFilter`，空允许集 fail-closed 为 `0 = 1`）。system prompt 只作引导，不是安全边界。
+4. **Kernel 与写入口分层**：`@inkade/db` 暴露具体 SQLite `InkadeDbKernel`（`createInkadeDbKernel`，`packages/db/src/repositories/sqlite/kernel.ts`）与领域聚合 Stores（`object` / `work` / `proseTree` / `blob` / `searchRag` / `syncAudit` / `workspaceAuth`，`packages/db/src/repositories/sqlite/stores/`），实例级 `spaceTreeCache` 同步失效与 `withCommandLabel` 慢事务遥测，基于已冻结 Drizzle SQLite 基线 `packages/db/drizzle/0000_enterprise_kernel.sql`（含 `object_types` / `objects` / `blobs` / `blob_derivatives` / `object_blobs` / `pending_blob_unlinks`）+ `packages/db/drizzle/0001_fts5.sql`（仅允许末尾追加 `idx >= 2` 增量迁移）。`apps/server/src/{routes,mcp}/**` 禁止 import `drizzle-orm` / `@inkade/db` 原始 schema，也禁止直接调用变更类 `kernel.*` 写方法（ESLint + `.dependency-cruiser.cjs` `server-routes-and-mcp-no-drizzle` + 架构测试强制）；REST、`/mcp`、Import Hub、Sync V4 Push（`protocolVersion=4`、`LOCAL_SYNC_STORAGE_VERSION=4`、判别操作家族 `object.{upsert,patch,lifecycle}`/`relation.mutate`/`prose.patch`/`outline.batch`/`daily.append`、`object_type`/`object_blob`、`workspaceSchemaVersion`、受保护服务端字段、`sync_client_id_aliases` 隔离、D5 永久 fail-closed 协议失配护栏及 TLC 形式化证明）与 Briefing/Calendar/Ingest/PDF/AuditRollback 全部写入口统一收敛到去中心化 `CommandPipeline`（`apps/server/src/application/command-pipeline.ts`：无锁 `prepare` + 短事务 `commit` + 保留 `reason` 的 `PostCommitQueue`）。列表端点默认返回轻量 `DocumentSummary`（不含 `contentMarkdown`/`contentJson`/`contentText`）。
 5. **双引擎与结构化写入**：`outline` 通过稳定 `nodeId` 增量操作变更，禁止整篇文本覆写丢失 `AdeThreadBinding`；`article`/`clip` 以干净 Markdown 为 canonical，更新留 revision 快照，用 ```` ```inkade-task ```` 嵌块（`packages/editor/task-embed`）引用一等 `TaskRecord`，禁止影子正则任务表。Markdown 扩展单一源 `ARTICLE_MARKDOWN_EXTENSIONS` 由编辑器与自动往返测试共用，不得输出旧 emoji/`sourceEngine` 标记。
 6. **ADE 无关内核**：domain、API transport、UI 模块与 embed 协议保持宿主中立（`packages/*`、`apps/*`）。宿主插件（Cursor/Claude Code/Codex/OpenCode 等）在独立仓库或 `dist/ade-plugins` 清单中通过 `/mcp`、Web embed + `inkade.embed.v1` 或 `@inkade/ade-kit` + `@inkade/sdk/react` 消费。
 7. **强制 i18n**：`packages/ui`、`packages/editor`、`packages/editor-host`、`apps/{web,clipper,desktop,mobile}` 所有用户可见文案（JSX text、placeholder、title、aria-label、label、description、Toast）必须走 `@inkade/i18n`（`useInkadeTranslation` / `t(...)`）；禁止硬编码中英文、locale 分支双语或 `labelZh`/`labelEn` 旁路字段；`zh-CN`/`en-US` 必须 100% key 对称（`bun run lint`、`bun run check:i18n`）。
@@ -42,7 +49,7 @@ packages/clipper-core (抽取 + Markdown + liquidjs；clipper 与 server 共用)
 
 ## 目录地图
 
-- `packages/core`：`entity-registry.ts`、`query/`（统一查询编译器 `ObjectQueryAST -> SQLite SQL`、keyset 游标、`[custom:, custom;)`）、`sync/`（Sync V3 `protocolVersion=3`）与 `mcp/tools/*`。
+- `packages/core`：`entity-registry.ts`、`query/`（统一查询编译器 `ObjectQueryAST -> SQLite SQL`、keyset 游标、`[custom:, custom;)`）、`sync/`（Sync V4 `protocolVersion=4`，`LOCAL_SYNC_STORAGE_VERSION=4`）与 `mcp/tools/*`。
 - `packages/i18n`：`locales/{zh-CN,en-US}.ts` 单一文案源。
 - `packages/db`：Drizzle 迁移、`InkadeDbKernel` + 领域 Stores、scope pushdown、FTS5。
 - `packages/sync-engine`：统一 Web & Mobile SQLite 双区引擎（exports: `.`、`./sqlite-adapter`、`./browser`）；SQLite 双区 schema（Outbox Zone 含 `local_rpc_dedup`，Replica Zone 含热列 + `local_replica_property_index` / `local_replica_tags` / `local_replica_fts` + `local_replica_fts_rowid_map`）、`@journeyapps/wa-sqlite`（MIT）分包同步 `wa-sqlite.wasm`（`OPFSCoopSyncVFS`）+ 隐私模式懒加载 `wa-sqlite-async.wasm`（`IDBBatchAtomicVFS`）、`ExternalBlobStorage` >1 MiB 侧车溢出（OPFS `inkade-blobs/${ns}/` / IDB `inkade-blobs-${ns}`）、SW `CacheStorage("inkade-att-${ns}")`、`memory-query-evaluator.ts`、D5 永久 fail-closed 协议失配护栏、冲突与校验和。
@@ -86,6 +93,7 @@ bun run check:health:strict # 文件/路由壳体积墙 + 健康棘轮
 bun run check:ratchet-lock  # 棘轮基线防篡改（支持 retired: true + replacedBy 与 CI --ci-auto / --require-distinct-base）
 bun run check:orphans   # 多态表级联探针 + legacy DDL 扫描
 bun run check:fts-schema # FTS5 列与查询安全
+bun run check:drizzle-immutability # 冻结 Drizzle 基线与已提交增量迁移不可变 + 内存 SQLite 升级探针
 bun run check:artifacts # 构建产物 SHA-256/新鲜度
 bun run verify:mobile-editor # 审计 packages/editor-host/dist ↔ apps/mobile/assets/web-dist 闭包与 SHA-256 parity
 bun run prepare:mobile-editor # build:mobile-editor + sync:web-dist + verify:mobile-editor

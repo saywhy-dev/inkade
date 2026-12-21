@@ -398,7 +398,15 @@ export function buildWebSyncRuntimeApi(args: {
             options.workspaceId !== undefined &&
             options.principalId !== undefined &&
             needsWebStorageMigration({
+              identity: {
+                serverInstanceId: options.serverInstanceId ?? null,
+                serverOrigin: serverOrigin ?? options.serverOrigin ?? options.client.getConnectionConfig().baseUrl,
+                workspaceId: options.workspaceId,
+                principalId: options.principalId,
+              },
               storage: options.storage,
+              registry,
+              hasNamespaceData: options.storageMigration?.hasNamespaceData,
               fromStorageVersion: options.storageMigration?.fromStorageVersion,
               toStorageVersion: options.storageMigration?.toStorageVersion,
             })

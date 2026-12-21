@@ -1,7 +1,6 @@
 import {
   ATTACHMENT_EXTRACTION_STATUSES,
   CONTENT_TRUST_TIERS,
-  CORE_ENTITY_TYPES,
   DOCUMENT_VISIBILITIES,
   isPlainRecord,
   type AttachmentRecord,
@@ -94,9 +93,70 @@ function hasStringFields(record: Record<string, unknown>, fields: readonly strin
   return fields.every((field) => typeof record[field] === "string");
 }
 
+function hasExplicitFields(record: Record<string, unknown>, fields: readonly string[]): boolean {
+  return fields.every((field) => record[field] !== undefined);
+}
+
+const VALID_DOCUMENT_VISIBILITIES: ReadonlySet<string> = new Set(DOCUMENT_VISIBILITIES.values);
+const VALID_CONTENT_TRUST_TIERS: ReadonlySet<string> = new Set(CONTENT_TRUST_TIERS.values);
+const VALID_EXTRACTION_STATUSES: ReadonlySet<string> = new Set(
+  ATTACHMENT_EXTRACTION_STATUSES.values,
+);
+
+const DOCUMENT_EXPLICIT_NULLABLE_KEYS = [
+  "ownerAttestedAt",
+  "ownerAttestedBy",
+  "ownerAttestedHash",
+  "triage",
+  "icon",
+  "docStatus",
+  "sourceUrl",
+  "sourceMeta",
+  "properties",
+  "trashGeneration",
+] as const;
+
+const OUTLINE_NODE_EXPLICIT_NULLABLE_KEYS = [
+  "mirrorOfNodeId",
+  "mirrorCount",
+  "rolledOverToDocId",
+  "embeddedEntity",
+] as const;
+
+const SPACE_EXPLICIT_NULLABLE_KEYS = [
+  "icon",
+  "color",
+  "defaultKind",
+  "guidanceDocId",
+] as const;
+
+const ATTACHMENT_META_EXPLICIT_NULLABLE_KEYS = [
+  "extractedText",
+  "uploadedByActorKey",
+  "draftLeaseExpiresAt",
+  "deletedAt",
+] as const;
+
+function isValidDocumentRow(r: Record<string, unknown>): boolean {
+  if (!hasStringFields(r, ["id", "spaceId", "kind", "title"])) return false;
+  if (typeof r.visibility !== "string" || !VALID_DOCUMENT_VISIBILITIES.has(r.visibility)) {
+    return false;
+  }
+  if (typeof r.trustTier !== "string" || !VALID_CONTENT_TRUST_TIERS.has(r.trustTier)) {
+    return false;
+  }
+  if (!hasExplicitFields(r, DOCUMENT_EXPLICIT_NULLABLE_KEYS)) return false;
+  if (r.triage !== null) {
+    if (!isPlainRecord(r.triage) || r.triage.noteMarkdown === undefined) return false;
+  }
+  return true;
+}
+
 const STORED_ENTITY_VALIDATORS: Readonly<Record<StoredReplicaEntityType, EntityFieldValidator>> = {
-  document: (r) => hasStringFields(r, ["id", "spaceId", "kind", "title"]),
-  outline_node: (r) => hasStringFields(r, ["id", "documentId", "orderKey"]),
+  document: isValidDocumentRow,
+  outline_node: (r) =>
+    hasStringFields(r, ["id", "documentId", "orderKey", "noteMarkdown", "noteText"]) &&
+    hasExplicitFields(r, OUTLINE_NODE_EXPLICIT_NULLABLE_KEYS),
   task: (r) => hasStringFields(r, ["id", "spaceId", "statusId", "title"]),
   project: (r) => hasStringFields(r, ["id", "spaceId", "name", "keyPrefix"]),
   project_milestone: (r) => hasStringFields(r, ["id", "projectId", "name"]),
@@ -104,11 +164,16 @@ const STORED_ENTITY_VALIDATORS: Readonly<Record<StoredReplicaEntityType, EntityF
   entity_comment: (r) => hasStringFields(r, ["id", "targetType", "targetId", "anchorKind"]),
   entity_link: (r) => hasStringFields(r, ["id", "srcType", "srcId", "dstType"]),
   object_blob: (r) => hasStringFields(r, ["id", "blobId", "objectType", "objectId"]),
-  attachment_meta: (r) => hasStringFields(r, ["id", "filename", "mimeType"]),
+  attachment_meta: (r) =>
+    hasStringFields(r, ["id", "filename", "mimeType"]) &&
+    typeof r.extractionStatus === "string" &&
+    VALID_EXTRACTION_STATUSES.has(r.extractionStatus) &&
+    hasExplicitFields(r, ATTACHMENT_META_EXPLICIT_NULLABLE_KEYS),
   entity_tag: (r) => hasStringFields(r, ["id", "entityType", "entityId", "tagKey"]),
   entity_property_schema: (r) =>
     hasStringFields(r, ["id", "entityType", "scopeType"]) && Array.isArray(r.fields),
-  space: (r) => hasStringFields(r, ["id", "name"]),
+  space: (r) =>
+    hasStringFields(r, ["id", "name"]) && hasExplicitFields(r, SPACE_EXPLICIT_NULLABLE_KEYS),
   saved_view: (r) => hasStringFields(r, ["id", "name"]),
   document_template: (r) => hasStringFields(r, ["id", "name", "kind"]),
   workspace_tag: (r) => hasStringFields(r, ["tagKey", "workspaceId", "displayName"]),
@@ -158,86 +223,10 @@ function matchesStoredEntityValidator<K extends StoredReplicaEntityType>(
   return isPlainRecord(record) && validator(record);
 }
 
-const LEGACY_NULLABLE_KEYS: Partial<Record<StoredReplicaEntityType, readonly string[]>> = {
-  document: [
-    "ownerAttestedAt",
-    "ownerAttestedBy",
-    "ownerAttestedHash",
-    "triage",
-    "icon",
-    "docStatus",
-    "sourceUrl",
-    "sourceMeta",
-    "properties",
-    "trashGeneration",
-  ],
-  outline_node: [
-    "mirrorOfNodeId",
-    "mirrorCount",
-    "rolledOverToDocId",
-    "embeddedEntity",
-  ],
-  space: ["icon", "color", "defaultKind", "guidanceDocId"],
-  attachment_meta: [
-    "extractedText",
-    "uploadedByActorKey",
-    "draftLeaseExpiresAt",
-    "deletedAt",
-  ],
-};
-
-function normalizeLegacyStoredEntity(
-  entityType: StoredReplicaEntityType,
-  record: Record<string, unknown>,
-): Record<string, unknown> {
-  const keys = LEGACY_NULLABLE_KEYS[entityType];
-  if (!keys) return record;
-  let copy: Record<string, unknown> | null = null;
-  for (const key of keys) {
-    if (record[key] === undefined) {
-      if (copy === null) copy = { ...record };
-      copy[key] = null;
-    }
-  }
-  if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
-    const target = copy ?? record;
-    if (target.visibility === undefined) {
-      if (copy === null) copy = { ...record };
-      copy.visibility = DOCUMENT_VISIBILITIES.byKey.User;
-    }
-    if (target.trustTier === undefined) {
-      if (copy === null) copy = { ...record };
-      copy.trustTier = CONTENT_TRUST_TIERS.byKey.OwnerAuthored;
-    }
-    if (isPlainRecord(target.triage) && target.triage.noteMarkdown === undefined) {
-      if (copy === null) copy = { ...record };
-      copy.triage = { ...target.triage, noteMarkdown: null };
-    }
-  } else if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
-    const target = copy ?? record;
-    if (target.noteMarkdown === undefined) {
-      if (copy === null) copy = { ...record };
-      copy.noteMarkdown = "";
-    }
-    if (target.noteText === undefined) {
-      if (copy === null) copy = { ...record };
-      copy.noteText = "";
-    }
-  } else if (entityType === CORE_ENTITY_TYPES.byKey.AttachmentMeta) {
-    const target = copy ?? record;
-    if (target.extractionStatus === undefined) {
-      if (copy === null) copy = { ...record };
-      copy.extractionStatus = ATTACHMENT_EXTRACTION_STATUSES.byKey.None;
-    }
-  }
-  return copy ?? record;
-}
-
 /**
- * Table-driven parser for rebuildable local replica rows.
- * Skips malformed rows (returning `null`) and emits a deduplicated diagnostic per entity/reason.
- * While `LOCAL_SYNC_STORAGE_VERSION` remains `3`, missing keys from legacy v3 replica rows are
- * normalized to explicit `null`/default values so reads stay backward-compatible until `B9e`.
+ * Strict table-driven parser for rebuildable local v4 replica rows.
+ * Skips malformed or unmigrated rows (returning `null`) and emits a deduplicated diagnostic per
+ * entity/reason without throwing or fabricating defaults.
  */
 export function parseStoredEntity<K extends StoredReplicaEntityType>(
   entityType: K,
@@ -255,10 +244,9 @@ export function parseStoredEntity<K extends StoredReplicaEntityType>(
     emitCorruptReplicaDiagnostic(entityType, data, "unknown_entity_type", onCorrupt);
     return null;
   }
-  const normalized = normalizeLegacyStoredEntity(entityType, data);
-  if (!matchesStoredEntityValidator(entityType, normalized, validator)) {
+  if (!matchesStoredEntityValidator(entityType, data, validator)) {
     emitCorruptReplicaDiagnostic(entityType, data, "missing_or_invalid_fields", onCorrupt);
     return null;
   }
-  return normalized;
+  return data;
 }

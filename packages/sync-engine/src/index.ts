@@ -51,6 +51,7 @@ export {
   parseOutboxMutationStatus,
   parseReplicaSyncMetaPatch,
   parseStoredSyncEntityShape,
+  parseSyncConflictDetailShape,
 } from "./core/local-codecs.ts";
 export {
   DEFAULT_MAX_WARM_DOCS,

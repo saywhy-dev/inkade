@@ -1,6 +1,8 @@
 import {
   asDocumentId,
+  CONTENT_TRUST_TIERS,
   CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
   extractExcerpt,
   ID_PREFIXES,
   ignoreExpectedError,
@@ -72,6 +74,16 @@ function buildOptimisticDuplicateData(params: {
   const contentMarkdown = op.payload.contentMarkdown ?? "";
   const title = op.payload.title ?? "";
   return {
+    visibility: DOCUMENT_VISIBILITIES.byKey.User,
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    icon: null,
+    docStatus: null,
+    sourceUrl: null,
+    trashGeneration: null,
     ...(existing ?? {}),
     id: op.entityId,
     workspaceId,

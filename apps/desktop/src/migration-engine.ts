@@ -7,6 +7,7 @@
  */
 import {
   assertRegistryComplete,
+  LEGACY_LOCAL_SYNC_STORAGE_VERSION,
   LOCAL_SYNC_STORAGE_VERSION,
   MIGRATION_TARGET_STATES,
   SYNC_MAX_PROTOCOL_VERSION,
@@ -221,7 +222,7 @@ async function loadOrMigrateCheckpoint(
       checkpointStore: store,
       checkpointKey,
       mirrorController: input.autoMigrateStorage.mirrorController,
-      fromStorageVersion: loadedCheckpoint.storageVersion ?? LOCAL_SYNC_STORAGE_VERSION,
+      fromStorageVersion: loadedCheckpoint.storageVersion ?? LEGACY_LOCAL_SYNC_STORAGE_VERSION,
       toStorageVersion: LOCAL_SYNC_STORAGE_VERSION,
       toProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
       nowIso: input.nowIso,

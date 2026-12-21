@@ -31,6 +31,7 @@ import { contentTrustTierSchema } from "./trust.ts";
 
 import {
   INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
+  INKADE_WORKSPACE_BACKUP_MANIFEST_VERSION,
   INKADE_WORKSPACE_OBJECTS_MANIFEST_VERSION,
 } from "./export-constants.ts";
 
@@ -190,6 +191,17 @@ export const workspaceStandaloneObjectManifestSchema = z
 export type WorkspaceStandaloneObjectManifest = z.infer<
   typeof workspaceStandaloneObjectManifestSchema
 >;
+
+export const workspaceBackupManifestSchema = z
+  .object({
+    manifestVersion: z.literal(INKADE_WORKSPACE_BACKUP_MANIFEST_VERSION),
+    syncProtocolVersion: z.number().int().positive(),
+    dbSchemaJournalIdx: z.number().int().nonnegative(),
+    exportedAt: isoTimestampSchema,
+    completeness: z.enum(["complete", "partial"]),
+  })
+  .strict();
+export type WorkspaceBackupManifest = z.infer<typeof workspaceBackupManifestSchema>;
 
 /** Result surface returned by `ImportService` for a standalone-object section. */
 export interface StandaloneObjectImportReport {

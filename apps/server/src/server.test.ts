@@ -317,6 +317,7 @@ describe("Inkade Server & SDK Integration", () => {
     const zipPaths = Object.keys(unzipped).sort();
     expect(zipPaths).toEqual([
       "_inkade/attachments.json",
+      "_inkade/backup-manifest.json",
       "_inkade/objects.json",
       "_inkade/spaces.json",
       `projects/alpha/alpha-specs/${publicDoc.slug}.md`,

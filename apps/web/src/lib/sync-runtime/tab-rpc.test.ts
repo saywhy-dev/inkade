@@ -452,7 +452,7 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
       expect(err.message).toMatch(/Invalid outbox\.enqueue/i);
     }
 
-    // Valid outbox.enqueue with optional dependsOn omitted and nextRetryAt: null normalizes cleanly
+    // Valid outbox.enqueue with explicit nullable fields, optional dependsOn omitted and nextRetryAt: null normalizes cleanly
     const normalized = (await executeDefaultWebTabRpcMutationInTx(exec, {
       kind: "rpc_mutation_request",
       requestId: "req_valid_outbox_null_retry",
@@ -466,6 +466,12 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
           clientId: "cli_1",
           clientSeq: 0,
           partitionKey: "doc:doc_ok_1",
+          groupId: null,
+          derivedFromMutationId: null,
+          sentContentSnapshot: null,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          conflictDetail: null,
           op: {
             op: "object.patch",
             entityType: "document",
@@ -720,7 +726,8 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
     );
     expect(corruptErr.message).toMatch(/Invalid cached OutboxMutationRecord/i);
 
-    // Legacy outbox.enqueue payload and legacy cached dedup entry omitting the 6 nullable fields normalize to null.
+    // Strict v4 cutover: legacy outbox.enqueue payloads and cached dedup entries missing any of
+    // the 6 explicit nullable metadata fields must fail closed rather than silently defaulting to null.
     const legacyPayloadRecord = {
       mutationId: "mut_legacy_rpc_enqueue",
       clientId: "cli_1",
@@ -739,14 +746,37 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
       createdAt: new Date(nowMs).toISOString(),
       updatedAt: new Date(nowMs).toISOString(),
     };
-    const enqueuedLegacy = (await executeDefaultWebTabRpcMutationInTx(exec, {
+    const legacyEnqueueErr = await captureRejection(() =>
+      executeDefaultWebTabRpcMutationInTx(exec, {
+        kind: "rpc_mutation_request",
+        requestId: "req_legacy_enqueue",
+        sessionGeneration: 1,
+        op: "outbox.enqueue",
+        sentAtMs: nowMs,
+        senderTabId: "tab_legacy",
+        payload: { record: legacyPayloadRecord },
+      }),
+    );
+    expect(legacyEnqueueErr.message).toMatch(/Invalid outbox\.enqueue/i);
+
+    const validExplicitRecord = {
+      ...legacyPayloadRecord,
+      mutationId: "mut_explicit_rpc_enqueue",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
+    };
+    const enqueuedExplicit = (await executeDefaultWebTabRpcMutationInTx(exec, {
       kind: "rpc_mutation_request",
-      requestId: "req_legacy_enqueue",
+      requestId: "req_explicit_enqueue",
       sessionGeneration: 1,
       op: "outbox.enqueue",
       sentAtMs: nowMs,
-      senderTabId: "tab_legacy",
-      payload: { record: legacyPayloadRecord },
+      senderTabId: "tab_ok",
+      payload: { record: validExplicitRecord },
     })) as Record<string, unknown>;
     for (const key of [
       "groupId",
@@ -756,7 +786,7 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
       "lastErrorMessage",
       "conflictDetail",
     ] as const) {
-      expect(enqueuedLegacy[key]).toBeNull();
+      expect(enqueuedExplicit[key]).toBeNull();
     }
 
     exec.run(
@@ -768,17 +798,42 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
         nowMs,
       ],
     );
-    const replayedLegacy = (await forwarder.enqueueMutation({
+    const legacyReplayErr = await captureRejection(() =>
+      forwarder.enqueueMutation({
+        clientId: "cli_1",
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: asDocumentId("doc_legacy_rpc"),
+          patch: { title: "legacy" },
+        },
+        nowIso: new Date(nowMs).toISOString(),
+        nowMs,
+        requestId: "req_legacy_replay",
+      }),
+    );
+    expect(legacyReplayErr.message).toMatch(/Invalid cached OutboxMutationRecord/i);
+
+    exec.run(
+      "INSERT INTO local_rpc_dedup (request_id, session_generation, result_json, created_at) VALUES (?, ?, ?, ?)",
+      [
+        "req_explicit_replay",
+        1,
+        JSON.stringify({ ...validExplicitRecord, mutationId: "mut_explicit_rpc_replay" }),
+        nowMs,
+      ],
+    );
+    const replayedExplicit = (await forwarder.enqueueMutation({
       clientId: "cli_1",
       op: {
         op: "object.patch",
         entityType: "document",
         entityId: asDocumentId("doc_legacy_rpc"),
-        patch: { title: "legacy" },
+        patch: { title: "explicit" },
       },
       nowIso: new Date(nowMs).toISOString(),
       nowMs,
-      requestId: "req_legacy_replay",
+      requestId: "req_explicit_replay",
     })) as unknown as Record<string, unknown>;
     for (const key of [
       "groupId",
@@ -788,7 +843,7 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
       "lastErrorMessage",
       "conflictDetail",
     ] as const) {
-      expect(replayedLegacy[key]).toBeNull();
+      expect(replayedExplicit[key]).toBeNull();
     }
   });
 });

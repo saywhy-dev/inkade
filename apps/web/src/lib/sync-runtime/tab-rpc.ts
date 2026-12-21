@@ -11,6 +11,7 @@ import {
   parseOutboxMutationStatus,
   parseReplicaSyncMetaPatch,
   parseStoredSyncEntityShape,
+  parseSyncConflictDetailShape,
   type AtomicReplicaProjection,
   type EnqueueGroupWithProjectionResult,
   type EnqueueWithProjectionResult,
@@ -39,42 +40,14 @@ function generateWebRpcRequestId(): string {
 
 type RawOutboxMutationRecord = Omit<
   OutboxMutationRecord,
-  | "dependsOn"
-  | "nextRetryAt"
-  | "groupId"
-  | "derivedFromMutationId"
-  | "sentContentSnapshot"
-  | "lastErrorCode"
-  | "lastErrorMessage"
-  | "conflictDetail"
+  "dependsOn" | "nextRetryAt"
 > & {
   readonly dependsOn?: readonly string[] | undefined;
   readonly nextRetryAt: number | null;
-  readonly groupId?: string | null | undefined;
-  readonly derivedFromMutationId?: string | null | undefined;
-  readonly sentContentSnapshot?: string | null | undefined;
-  readonly lastErrorCode?: string | null | undefined;
-  readonly lastErrorMessage?: string | null | undefined;
-  readonly conflictDetail?: OutboxMutationRecord["conflictDetail"] | undefined;
 };
 
-function normalizeNullableOutboxFields(raw: RawOutboxMutationRecord): Pick<
-  OutboxMutationRecord,
-  | "groupId"
-  | "derivedFromMutationId"
-  | "sentContentSnapshot"
-  | "lastErrorCode"
-  | "lastErrorMessage"
-  | "conflictDetail"
-> {
-  return {
-    groupId: raw.groupId ?? null,
-    derivedFromMutationId: raw.derivedFromMutationId ?? null,
-    sentContentSnapshot: raw.sentContentSnapshot ?? null,
-    lastErrorCode: raw.lastErrorCode ?? null,
-    lastErrorMessage: raw.lastErrorMessage ?? null,
-    conflictDetail: raw.conflictDetail ?? null,
-  };
+function isNullableStringValue(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
 }
 
 function isOutboxMutationRecordLike(value: unknown): value is RawOutboxMutationRecord {
@@ -86,6 +59,14 @@ function isOutboxMutationRecordLike(value: unknown): value is RawOutboxMutationR
   const nextRetryAtValid =
     value.nextRetryAt === null ||
     (typeof value.nextRetryAt === "number" && Number.isFinite(value.nextRetryAt));
+  const nullableMetadataValid =
+    isNullableStringValue(value.groupId) &&
+    isNullableStringValue(value.derivedFromMutationId) &&
+    isNullableStringValue(value.sentContentSnapshot) &&
+    isNullableStringValue(value.lastErrorCode) &&
+    isNullableStringValue(value.lastErrorMessage) &&
+    (value.conflictDetail === null ||
+      parseSyncConflictDetailShape(value.conflictDetail) !== null);
   return (
     typeof value.mutationId === "string" &&
     value.mutationId.length > 0 &&
@@ -102,6 +83,7 @@ function isOutboxMutationRecordLike(value: unknown): value is RawOutboxMutationR
     Number.isSafeInteger(value.retryCount) &&
     value.retryCount >= 0 &&
     nextRetryAtValid &&
+    nullableMetadataValid &&
     typeof value.createdAt === "string" &&
     typeof value.updatedAt === "string"
   );
@@ -368,7 +350,6 @@ export async function executeDefaultWebTabRpcMutationInTx(
         rawRecord.clientSeq > 0 ? rawRecord.clientSeq : await nextClientSeqSql(tx);
       const nextRecord: OutboxMutationRecord = {
         ...rawRecord,
-        ...normalizeNullableOutboxFields(rawRecord),
         clientSeq,
         dependsOn: rawRecord.dependsOn ?? [],
         nextRetryAt: rawRecord.nextRetryAt ?? 0,
@@ -393,7 +374,6 @@ function decodeOutboxMutationRecord(raw: unknown): OutboxMutationRecord {
   }
   return {
     ...raw,
-    ...normalizeNullableOutboxFields(raw),
     dependsOn: raw.dependsOn,
     nextRetryAt: raw.nextRetryAt,
   };

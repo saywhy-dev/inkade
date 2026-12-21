@@ -53,6 +53,7 @@
     "check:ratchet-lock": "bun run scripts/check-ratchet-lock.ts",
     "check:orphans": "bun run scripts/check-orphans.ts",
     "check:fts-schema": "bun run scripts/check-fts-schema.ts",
+    "check:drizzle-immutability": "bun run scripts/check-drizzle-immutability.ts",
     "check:coverage": "bun run scripts/check-coverage-ratchet.ts",
     "check:health": "bun run scripts/check-code-health.ts",
     "check:health:strict": "bun run scripts/check-code-health.ts --strict",

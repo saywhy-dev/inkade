@@ -803,4 +803,108 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
       await instance.kernel.object.getObjectType(owner.workspaceId, "custom:preview_diag"),
     ).toBeNull();
   });
+
+  test("emits _inkade/backup-manifest.json on export and rejects future or malformed manifests as partial on import", async () => {
+    const server = await startTestServer({ prefix: "inkade-backup-manifest-" });
+    const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
+
+    const exportRes = await fetch(`${server.baseUrl}/api/v1/export/zip`);
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers.get("X-Inkade-Export-Completeness")).toBe("complete");
+    const exportedBytes = new Uint8Array(await exportRes.arrayBuffer());
+    const entries = unzipSync(exportedBytes);
+    const rawManifestBytes = entries["_inkade/backup-manifest.json"];
+    expect(rawManifestBytes).toBeDefined();
+    const manifest = JSON.parse(new TextDecoder().decode(rawManifestBytes)) as {
+      readonly manifestVersion: number;
+      readonly syncProtocolVersion: number;
+      readonly dbSchemaJournalIdx: number;
+      readonly exportedAt: string;
+      readonly completeness: string;
+    };
+    expect(manifest.manifestVersion).toBe(1);
+    expect(manifest.syncProtocolVersion).toBe(4);
+    expect(manifest.dbSchemaJournalIdx).toBe(1);
+    expect(manifest.completeness).toBe("complete");
+    expect(Number.isNaN(Date.parse(manifest.exportedAt))).toBe(false);
+
+    const roundtrip = await postImportZipJson(
+      server.baseUrl,
+      exportedBytes,
+      "manifest-roundtrip.zip",
+      spaceId,
+    );
+    expect(roundtrip.status).toBe(201);
+    expect(roundtrip.body.completeness).toBe("complete");
+    expect(
+      (roundtrip.body.manifestDiagnostics ?? []).filter((d) => d.severity === "error"),
+    ).toEqual([]);
+
+    const badCases: ReadonlyArray<{
+      readonly name: string;
+      readonly content: string;
+      readonly expectedCode: string;
+    }> = [
+      {
+        name: "future-manifest-version",
+        content: JSON.stringify({ ...manifest, manifestVersion: 99 }),
+        expectedCode: "unsupported_version",
+      },
+      {
+        name: "future-sync-protocol",
+        content: JSON.stringify({ ...manifest, syncProtocolVersion: 99 }),
+        expectedCode: "unsupported_version",
+      },
+      {
+        name: "future-db-journal-idx",
+        content: JSON.stringify({ ...manifest, dbSchemaJournalIdx: 99 }),
+        expectedCode: "unsupported_version",
+      },
+      {
+        name: "zero-sync-protocol",
+        content: JSON.stringify({ ...manifest, syncProtocolVersion: 0 }),
+        expectedCode: "malformed_manifest",
+      },
+      {
+        name: "negative-sync-protocol",
+        content: JSON.stringify({ ...manifest, syncProtocolVersion: -1 }),
+        expectedCode: "malformed_manifest",
+      },
+      {
+        name: "negative-db-journal-idx",
+        content: JSON.stringify({ ...manifest, dbSchemaJournalIdx: -1 }),
+        expectedCode: "malformed_manifest",
+      },
+      {
+        name: "partial-export",
+        content: JSON.stringify({ ...manifest, completeness: "partial" }),
+        expectedCode: "export_partial",
+      },
+      {
+        name: "malformed-json",
+        content: "{not-valid-json",
+        expectedCode: "malformed_manifest",
+      },
+    ];
+
+    for (const tc of badCases) {
+      const zip = zipSync({
+        "research/ok.md": encoder.encode("---\ntitle: Doc\nkind: article\n---\n\nbody\n"),
+        "_inkade/backup-manifest.json": encoder.encode(tc.content),
+      });
+      const res = await postImportZipJson(server.baseUrl, zip, `${tc.name}.zip`, spaceId);
+      expect(res.status, tc.name).toBe(201);
+      expect(res.body.completeness, tc.name).toBe("partial");
+      const diags = res.body.manifestDiagnostics ?? [];
+      expect(
+        diags.some(
+          (d) =>
+            d.manifestPath === "_inkade/backup-manifest.json" &&
+            d.code === tc.expectedCode &&
+            d.severity === "error",
+        ),
+        tc.name,
+      ).toBe(true);
+    }
+  });
 });

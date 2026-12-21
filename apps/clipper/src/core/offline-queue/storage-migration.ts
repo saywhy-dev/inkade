@@ -871,9 +871,32 @@ export async function ensureClipperStorageMigrated(
   if (!area) return null;
   const fromStorageVersion = input.fromStorageVersion ?? LEGACY_LOCAL_SYNC_STORAGE_VERSION;
   const toStorageVersion = input.toStorageVersion ?? LOCAL_SYNC_STORAGE_VERSION;
+  const toProtocolVersion = input.toProtocolVersion ?? DEFAULT_TARGET_PROTOCOL_VERSION;
   const existingRaw = await readRaw(area, CLIPPER_STORAGE_MIGRATION_KEY);
-  if (toStorageVersion <= fromStorageVersion && existingRaw === undefined) {
-    return null;
+  if (existingRaw === undefined) {
+    if (toStorageVersion <= fromStorageVersion) {
+      return null;
+    }
+    const [rawQueue, rawClient, rawQuarantine] = await Promise.all([
+      readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY),
+      readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY),
+      readRaw(area, CLIPPER_OFFLINE_QUEUE_QUARANTINE_KEY),
+    ]);
+    if (rawQueue === undefined && rawClient === undefined && rawQuarantine === undefined) {
+      return null;
+    }
+    if (
+      rawQuarantine === undefined &&
+      Array.isArray(rawQueue) &&
+      rawQueue.every(
+        (item) =>
+          isPlainRecordPure(item) &&
+          item.storageVersion === toStorageVersion &&
+          item.protocolVersion === toProtocolVersion,
+      )
+    ) {
+      return null;
+    }
   }
   return runClipperStorageMigration({ ...input, area });
 }

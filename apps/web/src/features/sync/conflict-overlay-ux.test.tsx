@@ -262,7 +262,24 @@ function makeReplicaStore(
       return Promise.resolve(
         document
           ? {
-              data: { id: entityId, title: document.title, kind: "article", spaceId: document.spaceId },
+              data: {
+                id: entityId,
+                title: document.title,
+                kind: "article",
+                spaceId: document.spaceId,
+                visibility: "user",
+                trustTier: "owner_authored",
+                ownerAttestedAt: null,
+                ownerAttestedBy: null,
+                ownerAttestedHash: null,
+                triage: null,
+                icon: null,
+                docStatus: null,
+                sourceUrl: null,
+                sourceMeta: null,
+                properties: null,
+                trashGeneration: null,
+              },
               spaceId: document.spaceId,
             }
           : null,

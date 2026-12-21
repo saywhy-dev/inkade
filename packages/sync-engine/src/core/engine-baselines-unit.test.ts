@@ -291,7 +291,12 @@ describe("engine-baselines unit boundaries", () => {
     expect(dataOf(patchedDoc).title).toBe("Base");
     expect(dataOf(patchedDoc).tags).toEqual(["b"]);
     expect(dataOf(patchedDoc).properties).toEqual({ x: 1 });
-    expect(dataOf(patchedDoc).triage).toEqual({ archived: true });
+    expect(dataOf(patchedDoc).triage).toEqual({
+      archived: true,
+      snoozedUntil: null,
+      markedUnread: false,
+      noteMarkdown: null,
+    });
 
     // lifecycle restore space/project clears archivedAt, archive(false) clears archivedAt, delete returns null
     const proj: StoredSyncEntity = {
@@ -524,6 +529,72 @@ describe("engine-baselines unit boundaries", () => {
     );
     expect(dataOf(dailyNode).documentId).toBe(DOC_ID);
     expect(dataOf(dailyNode).orderKey).toBe("z1");
+    expect(dataOf(dailyNode).noteMarkdown).toBe("");
+    expect(dataOf(dailyNode).noteText).toBe("");
+    expect(dataOf(dailyNode).mirrorOfNodeId).toBeNull();
+    expect(dataOf(dailyNode).mirrorCount).toBeNull();
+    expect(dataOf(dailyNode).rolledOverToDocId).toBeNull();
+    expect(dataOf(dailyNode).embeddedEntity).toBeNull();
+
+    const dailyPlaceholderDoc = replayOutboxOpsOnBaseline(
+      "document",
+      DOC_ID,
+      null,
+      [{ op: "daily.append", entityId: DOC_ID, date: "2026-12-21", nodeId: NODE_ID, input: { contentMarkdown: "d" } }],
+      LATER_ISO,
+      SPC_ID,
+    );
+    expect(dataOf(dailyPlaceholderDoc)).toMatchObject({
+      spaceId: SPC_ID,
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    });
+
+    const upsertedSpaceV4 = replayOutboxOpsOnBaseline(
+      "space",
+      SPC_ID,
+      null,
+      [{ op: "object.upsert", entityType: "space", entityId: SPC_ID, payload: { name: "Space", slug: "space" } }],
+      LATER_ISO,
+    );
+    expect(dataOf(upsertedSpaceV4)).toMatchObject({
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
+    });
+
+    const upsertedDocV4 = replayOutboxOpsOnBaseline(
+      "document",
+      DOC_ID,
+      null,
+      [{ op: "object.upsert", entityType: "document", entityId: DOC_ID, payload: { spaceId: SPC_ID, kind: "article", title: "New", contentMarkdown: "body" } }],
+      LATER_ISO,
+    );
+    expect(dataOf(upsertedDocV4)).toMatchObject({
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    });
 
     // prose.patch recomputes contentSha256 and contentText
     const prosed = replayOutboxOpsOnBaseline(

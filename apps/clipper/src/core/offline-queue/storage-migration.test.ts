@@ -18,6 +18,7 @@ import { createInkadeClient } from "@inkade/sdk";
 import {
   assertClipperQueueRevisionCurrent,
   ClipperStorageMigrationError,
+  ensureClipperStorageMigrated,
   exportClipperMigrationRecoveryManifest,
   runClipperStorageMigration,
   type ClipperStorageMigrationStageHookEvent,
@@ -287,11 +288,20 @@ describe("apps/clipper zero-Zod six-stage v3->v4 storage migration", () => {
     );
     const { flushOfflineQueue } = await import("./flush-runner.ts");
 
-    // 1. Default runClipperStorageMigration at v3 with no record must be a lossless noop.
+    // 1. Default ensureClipperStorageMigrated on empty storage is a zero-side-effect noop;
+    //    seeded v3 storage migrates atomically to v4 and repeats idempotently.
+    expect(await ensureClipperStorageMigrated({ area: webExt.local })).toBeNull();
+    expect(Object.keys(webExt.local.store)).toEqual([]);
+
     seedClipperV3(webExt, false);
-    const noopRes = await runClipperStorageMigration({ area: webExt.local });
-    expect((noopRes as { status: string }).status).toBe("noop");
-    expect(webExt.local.store[CLIPPER_STORAGE_MIGRATION_KEY]).toBeUndefined();
+    const migRes = await ensureClipperStorageMigrated({ area: webExt.local });
+    expect(migRes?.status).toBe("migrated");
+    expect(migRes?.record?.fromStorageVersion).toBe(3);
+    expect(migRes?.record?.toStorageVersion).toBe(4);
+    expect(webExt.local.store[CLIPPER_STORAGE_MIGRATION_KEY]).toBeDefined();
+
+    const idempotentRes = await ensureClipperStorageMigrated({ area: webExt.local });
+    expect(idempotentRes?.status).toBe("already_completed");
 
     // 2. normalizeOfflineQueueItem must preserve storageVersion & protocolVersion.
     await saveOfflineQueueItems([
