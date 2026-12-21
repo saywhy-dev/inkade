@@ -10,52 +10,51 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { z } from "zod";
 import {
+  documentKindSchema,
   formatLocalIsoDate,
   shiftLocalCalendarDate,
   type CreateApiTokenInput,
   type CreateDocumentInput,
-  type DocumentKind,
   type DocumentSummary,
   type Space,
   type SpaceId,
 } from "../packages/core/src/index.ts";
 import { createInkadeClient, type InkadeClient } from "../packages/sdk/src/index.ts";
 
-interface ShowcaseManifest {
-  readonly heroTitle?: string;
-  readonly heroArtifactTitle?: string;
-  readonly roadmapTitle?: string;
-  readonly tokenNames?: readonly [string, string];
-  readonly rootSpaceNames?: Readonly<Record<string, string>>;
-  readonly subSpaces: ReadonlyArray<{ readonly key: string; readonly parentKey: "research" | "projects"; readonly slug: string; readonly name: string; readonly icon: string; readonly color: string; readonly defaultKind: DocumentKind }>;
-  readonly bridgeSessions: ReadonlyArray<{ readonly harnessName: "claude-code" | "codex"; readonly adeKind: "claude-code" | "codex"; readonly externalThreadId: string; readonly capabilities: { readonly wake: boolean; readonly nudge: boolean; readonly monitor: boolean } }>;
-  readonly documents: ReadonlyArray<{ readonly key: string; readonly spaceKey: string; readonly kind: DocumentKind; readonly title: string; readonly tags: string[]; readonly pinned?: boolean; readonly sourceUrl?: string; readonly contentLines: readonly string[] }>;
-  readonly heroHighlights: ReadonlyArray<{ readonly quote: string; readonly color: "amber" | "emerald"; readonly noteMarkdown: string; readonly commentMarkdown?: string }>;
-  readonly heroBindings?: ReadonlyArray<{
-    readonly adeKind: "claude-code" | "codex";
-    readonly externalThreadId: string;
-    readonly title: string;
-    readonly status: "completed" | "running";
-    readonly selectionAnchor?: { readonly quote: string };
-    readonly lastSummary: string;
-  }>;
-  readonly dailySections: ReadonlyArray<{
-    readonly heading: string;
-    readonly items: ReadonlyArray<{
-      readonly contentMarkdown: string;
-      readonly checked?: boolean;
-      readonly priority?: "p1" | "p2" | "p3";
-      readonly scheduledForToday?: boolean;
-      readonly scheduledSlot?: "morning" | "afternoon" | "evening";
-      readonly durationMin?: number;
-      readonly mirrorToRoadmap?: boolean;
-      readonly agentFollowUpMarkdown?: string;
-      readonly binding?: { readonly adeKind: "claude-code" | "codex"; readonly externalThreadId: string; readonly title: string; readonly status: "completed" | "running"; readonly lastSummary: string };
-    }>;
-  }>;
-  readonly kanbanTasks: ReadonlyArray<{ readonly title: string; readonly spaceKey: string; readonly dayOffset: number | null; readonly priority: "p1" | "p2" | "p3"; readonly durationMin: number }>;
-}
+const ADE_KIND_SCHEMA = z.enum(["claude-code", "codex"]);
+const PRIORITY_SCHEMA = z.enum(["p1", "p2", "p3"]);
+const BINDING_STATUS_SCHEMA = z.enum(["completed", "running"]);
+const SHOWCASE_MANIFEST_SCHEMA = z.object({
+  heroTitle: z.string().optional(),
+  heroArtifactTitle: z.string().optional(),
+  roadmapTitle: z.string().optional(),
+  tokenNames: z.tuple([z.string(), z.string()]).optional(),
+  rootSpaceNames: z.record(z.string(), z.string()).optional(),
+  subSpaces: z.array(z.object({ key: z.string(), parentKey: z.enum(["research", "projects"]), slug: z.string(), name: z.string(), icon: z.string(), color: z.string(), defaultKind: documentKindSchema })),
+  bridgeSessions: z.array(z.object({ harnessName: ADE_KIND_SCHEMA, adeKind: ADE_KIND_SCHEMA, externalThreadId: z.string(), capabilities: z.object({ wake: z.boolean(), nudge: z.boolean(), monitor: z.boolean() }) })),
+  documents: z.array(z.object({ key: z.string(), spaceKey: z.string(), kind: documentKindSchema, title: z.string(), tags: z.array(z.string()), pinned: z.boolean().optional(), sourceUrl: z.string().optional(), contentLines: z.array(z.string()) })),
+  heroHighlights: z.array(z.object({ quote: z.string(), color: z.enum(["amber", "emerald"]), noteMarkdown: z.string(), commentMarkdown: z.string().optional() })),
+  heroBindings: z.array(z.object({ adeKind: ADE_KIND_SCHEMA, externalThreadId: z.string(), title: z.string(), status: BINDING_STATUS_SCHEMA, selectionAnchor: z.object({ quote: z.string() }).optional(), lastSummary: z.string() })).optional(),
+  dailySections: z.array(z.object({
+    heading: z.string(),
+    items: z.array(z.object({
+      contentMarkdown: z.string(),
+      checked: z.boolean().optional(),
+      priority: PRIORITY_SCHEMA.optional(),
+      scheduledForToday: z.boolean().optional(),
+      scheduledSlot: z.enum(["morning", "afternoon", "evening"]).optional(),
+      durationMin: z.number().optional(),
+      mirrorToRoadmap: z.boolean().optional(),
+      agentFollowUpMarkdown: z.string().optional(),
+      binding: z.object({ adeKind: ADE_KIND_SCHEMA, externalThreadId: z.string(), title: z.string(), status: BINDING_STATUS_SCHEMA, lastSummary: z.string() }).optional(),
+    })),
+  })),
+  kanbanTasks: z.array(z.object({ title: z.string(), spaceKey: z.string(), dayOffset: z.number().nullable(), priority: PRIORITY_SCHEMA, durationMin: z.number() })),
+});
+
+type ShowcaseManifest = z.infer<typeof SHOWCASE_MANIFEST_SCHEMA>;
 
 const FIXTURES_DIR = resolve(import.meta.dir, "fixtures", "showcase");
 
@@ -209,7 +208,7 @@ async function seedDailyAndRoadmap(
 
 export async function seedShowcase(options: { readonly baseUrl: string; readonly token?: string | undefined; readonly workspacePath: string; readonly locale?: "en-US" | "zh-CN" | undefined }): Promise<Record<string, unknown>> {
   const fixturesDir = options.locale === "zh-CN" ? join(FIXTURES_DIR, "zh-CN") : FIXTURES_DIR;
-  const manifest = JSON.parse(readFileSync(join(fixturesDir, "showcase-manifest.json"), "utf8")) as ShowcaseManifest;
+  const manifest = SHOWCASE_MANIFEST_SCHEMA.parse(JSON.parse(readFileSync(join(fixturesDir, "showcase-manifest.json"), "utf8")));
   const client = createInkadeClient({ baseUrl: options.baseUrl, token: options.token });
   if (!(await client.bootstrap.health()).ok) throw new Error(`Inkade health check failed on ${options.baseUrl}`);
 

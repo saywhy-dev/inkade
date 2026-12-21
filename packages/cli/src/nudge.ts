@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { HarnessWakeProfile, NudgeCommandSpec, WakeEnvelope } from "@inkade/core";
-import { WAKE_SENDER_KINDS } from "@inkade/core";
+import { isPlainRecord, WAKE_SENDER_KINDS } from "@inkade/core";
 
 export type ExecFileFn = (
   file: string,
@@ -115,10 +115,8 @@ export function resolveEnvFileCredentials(
 
   for (const candidate of candidates) {
     try {
-      const parsed = JSON.parse(readFileSync(candidate.fullPath, "utf8")) as Record<
-        string,
-        unknown
-      >;
+      const parsed: unknown = JSON.parse(readFileSync(candidate.fullPath, "utf8"));
+      if (!isPlainRecord(parsed)) continue;
       const rawPid = parsed[pidField];
       const pid = typeof rawPid === "number" ? rawPid : Number(rawPid);
       if (!Number.isInteger(pid) || pid <= 0 || !isAlive(pid)) {

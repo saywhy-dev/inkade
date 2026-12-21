@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { z } from "zod";
 import {
   ID_PREFIXES,
   INKADE_TOOL_DEFINITIONS,
@@ -337,9 +338,9 @@ export function loadWorkspaceMcpSsotInput(repoRoot: string = REPO_ROOT): McpSsot
   } as unknown as Parameters<typeof createMcpToolHandlers>[0];
   const handlers = createMcpToolHandlers(dummyDeps);
   const skillTemplateText = readFileSync(resolve(repoRoot, "packaging/ade-plugins/SKILL.template.md"), "utf8");
-  const manifest = JSON.parse(
-    readFileSync(resolve(repoRoot, "packaging/ade-plugins/manifest.json"), "utf8"),
-  ) as { readonly harnesses: ReadonlyArray<{ readonly profileName: string }> };
+  const manifest = z
+    .object({ harnesses: z.array(z.object({ profileName: z.string() })) })
+    .parse(JSON.parse(readFileSync(resolve(repoRoot, "packaging/ade-plugins/manifest.json"), "utf8")));
 
   return {
     tools: INKADE_TOOL_DEFINITIONS,

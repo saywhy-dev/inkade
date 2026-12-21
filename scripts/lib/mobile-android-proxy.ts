@@ -236,12 +236,12 @@ async function allocateFreeLoopbackPort(): Promise<number> {
   return addr.port;
 }
 
-async function apiJson<T>(
+async function apiJson(
   baseUrl: string,
   method: "GET" | "POST" | "PATCH",
   path: string,
   payload?: unknown,
-): Promise<T> {
+): Promise<unknown> {
   const res = await fetch(`${baseUrl}${path}`, {
     method,
     ...(payload !== undefined
@@ -252,7 +252,28 @@ async function apiJson<T>(
   if (!res.ok) {
     throw new Error(`Verify server ${method} ${path} failed (${res.status}): ${text.slice(0, 240)}`);
   }
-  return JSON.parse(text) as T;
+  return JSON.parse(text) as unknown;
+}
+
+function readNestedEntityId(payload: unknown, key: "space" | "document", path: string): string {
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !(key in payload)
+  ) {
+    throw new Error(`Verify server ${path} response missing "${key}" object`);
+  }
+  const entity = (payload as Record<string, unknown>)[key];
+  if (
+    typeof entity !== "object" ||
+    entity === null ||
+    !("id" in entity) ||
+    typeof entity.id !== "string" ||
+    entity.id.length === 0
+  ) {
+    throw new Error(`Verify server ${path} response missing "${key}.id"`);
+  }
+  return entity.id;
 }
 
 async function waitForHealth(baseUrl: string, child: ChildProcess, timeoutMs: number): Promise<void> {
@@ -287,7 +308,7 @@ async function seedIsolatedVerifyServer(
   baseUrl: string,
   runId: string,
 ): Promise<SeededVerifyFixtures> {
-  const spaceRes = await apiJson<{ readonly space: { readonly id: string } }>(
+  const spaceRes = await apiJson(
     baseUrl,
     "POST",
     "/api/v1/spaces",
@@ -298,13 +319,14 @@ async function seedIsolatedVerifyServer(
       color: "#6366f1",
     },
   );
+  const spaceId = readNestedEntityId(spaceRes, "space", "/api/v1/spaces");
   const initialTitle = `VerifyDoc-${runId}`;
-  const docRes = await apiJson<{ readonly document: { readonly id: string } }>(
+  const docRes = await apiJson(
     baseUrl,
     "POST",
     "/api/v1/documents",
     {
-      spaceId: spaceRes.space.id,
+      spaceId,
       kind: "article",
       title: initialTitle,
       contentMarkdown: `# ${initialTitle}\n\nIsolated Android verification fixture body.`,
@@ -312,9 +334,10 @@ async function seedIsolatedVerifyServer(
       pinned: true,
     },
   );
+  const docId = readNestedEntityId(docRes, "document", "/api/v1/documents");
   return {
-    spaceId: spaceRes.space.id,
-    docId: docRes.document.id,
+    spaceId,
+    docId,
     initialTitle,
   };
 }

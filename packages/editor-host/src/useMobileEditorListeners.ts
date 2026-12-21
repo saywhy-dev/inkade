@@ -203,9 +203,9 @@ function useEditSelectionSubscription(params: {
 
     const trySubscribe = (attemptsRemaining: number): void => {
       if (cancelled) return;
-      const subscribe = articleEditorRef.current?.subscribeSelectionChange;
-      if (subscribe) {
-        unsubscribe = subscribe(onSelectionActivity);
+      const handle = articleEditorRef.current;
+      if (handle) {
+        unsubscribe = handle.subscribeSelectionChange(onSelectionActivity);
         return;
       }
       if (attemptsRemaining > 0 && typeof requestAnimationFrame === "function") {
@@ -296,11 +296,11 @@ export function useMobileEditorListeners(options: UseMobileEditorListenersOption
   useEffect(() => {
     const container = canvasRootRef.current;
     if (!container) return;
-    articleEditorRef.current?.setImeSuppressed?.(imeSuppressed);
+    articleEditorRef.current?.setImeSuppressed(imeSuppressed);
     syncProseMirrorImeSuppression(container, imeSuppressed);
     if (!imeSuppressed || typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver(() => {
-      articleEditorRef.current?.setImeSuppressed?.(true);
+      articleEditorRef.current?.setImeSuppressed(true);
       syncProseMirrorImeSuppression(container, true);
     });
     observer.observe(container, { childList: true, subtree: true });

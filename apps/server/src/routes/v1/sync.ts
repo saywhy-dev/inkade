@@ -52,7 +52,7 @@ export function registerSyncRoutes(
     async (c) => {
       // Stream under the 3 MiB HTTP cap, enforce Stage 3 protocol-mismatch priority before Stage 4
       // single full Zod validation, and pass raw compact JSON `wireBytes` without double-parsing.
-      const rawBody = await parseJsonBodyOrThrow<unknown>(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
+      const rawBody = await parseJsonBodyOrThrow(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
       if (isPlainRecord(rawBody)) {
         assertCompatibleSyncProtocolHeader(rawBody);
       }
@@ -68,7 +68,7 @@ export function registerSyncRoutes(
   router.post(
     v1Subpath(POST_SYNC_PULL_ENDPOINT),
     async (c) => {
-      const rawBody = await parseJsonBodyOrThrow<unknown>(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
+      const rawBody = await parseJsonBodyOrThrow(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
       if (isPlainRecord(rawBody)) {
         assertCompatibleSyncPullProtocolHeader(rawBody);
       }
@@ -81,7 +81,7 @@ export function registerSyncRoutes(
   router.post(
     v1Subpath(POST_SYNC_CHECKSUMS_ENDPOINT),
     async (c) => {
-      const rawBody = await parseJsonBodyOrThrow<unknown>(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
+      const rawBody = await parseJsonBodyOrThrow(c.req.raw, DEFAULT_JSON_BODY_MAX_BYTES);
       if (isPlainRecord(rawBody)) {
         assertCompatibleSyncChecksumsProtocolHeader(rawBody);
       }

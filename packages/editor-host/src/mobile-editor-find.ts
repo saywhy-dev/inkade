@@ -86,7 +86,7 @@ export function createMobileFindController(
   };
 
   const clearAllVisuals = (target: MobileFindTarget): void => {
-    target.articleHandle?.clearFind?.();
+    target.articleHandle?.clearFind();
     clearDomFindMarks(target.canvasRoot);
     clearOutlineFindAttrs(target.canvasRoot);
     domMarks = [];
@@ -110,7 +110,7 @@ export function createMobileFindController(
         return emitReport(toMatchReport(0, outlineMatches.length));
       }
 
-      if (target.mode === MOBILE_CANVAS_MODES.byKey.Edit && target.articleHandle?.setFindQuery) {
+      if (target.mode === MOBILE_CANVAS_MODES.byKey.Edit && target.articleHandle) {
         return emitReport(target.articleHandle.setFindQuery(rawQuery));
       }
 
@@ -132,7 +132,7 @@ export function createMobileFindController(
         return emitReport(toMatchReport(nextIdx, outlineMatches.length));
       }
 
-      if (target.mode === MOBILE_CANVAS_MODES.byKey.Edit && target.articleHandle?.stepFindMatch) {
+      if (target.mode === MOBILE_CANVAS_MODES.byKey.Edit && target.articleHandle) {
         return emitReport(target.articleHandle.stepFindMatch(direction));
       }
 

@@ -20,6 +20,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import type { BootstrapResponse, WhoAmIScopeResponse } from "@inkade/sdk";
+import { z } from "zod";
 import {
   readStorageJson,
   readStorageString,
@@ -354,15 +355,50 @@ function snapshotKey(origin?: string): string {
   return `${SESSION_SNAPSHOT_KEY_PREFIX}${resolveIdentity(origin)}`;
 }
 
+const CACHED_BOOTSTRAP_SCHEMA = z.object({
+  initialized: z.boolean(),
+  hasUsers: z.boolean(),
+  authMode: z.enum(["local-auto", "better-auth"]),
+  allowSignup: z.boolean().optional(),
+  serverInstanceId: z.string().optional(),
+  workspace: z
+    .object({
+      id: z.string(),
+      createdAt: z.string(),
+      updatedAt: z.string(),
+    })
+    .nullable(),
+});
+
+const CACHED_AUTH_BINDING_SCHEMA = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("local-auto") }),
+  z.object({ mode: z.literal("token"), tokenHash: z.string() }),
+  z.object({ mode: z.literal("cookie"), principalHint: z.string() }),
+]);
+
 export function readCachedSessionSnapshot(origin?: string): CachedSessionSnapshot | null {
   const storage = snapshotStorage();
   const key = snapshotKey(origin);
-  const stored = readStorageJson<CachedSessionSnapshot>(storage, key);
-  if (!stored || stored.version !== SESSION_SNAPSHOT_VERSION) return null;
-  if (!stored.bootstrap || typeof stored.bootstrap.initialized !== "boolean") return null;
+  const stored = readStorageJson(storage, key);
+  if (!isPlainRecord(stored) || stored.version !== SESSION_SNAPSHOT_VERSION) return null;
+  const parsedBootstrap = CACHED_BOOTSTRAP_SCHEMA.safeParse(stored.bootstrap);
+  if (!parsedBootstrap.success) return null;
+  const bootstrap: BootstrapResponse = {
+    ...parsedBootstrap.data,
+    workspace: parsedBootstrap.data.workspace
+      ? {
+          ...parsedBootstrap.data.workspace,
+          id: asWorkspaceId(parsedBootstrap.data.workspace.id),
+        }
+      : null,
+  };
   const validatedWhoami = validateCachedWhoAmI(stored.whoami);
   if (!validatedWhoami) return null;
-  if (!isAuthBindingSatisfied(stored.bootstrap, validatedWhoami, stored.authBinding)) {
+  const parsedBinding = CACHED_AUTH_BINDING_SCHEMA.safeParse(stored.authBinding);
+  const authBinding: SessionSnapshotAuthBinding | undefined = parsedBinding.success
+    ? parsedBinding.data
+    : undefined;
+  if (!isAuthBindingSatisfied(bootstrap, validatedWhoami, authBinding)) {
     removeStorageKey(storage, key);
     return null;
   }
@@ -370,9 +406,9 @@ export function readCachedSessionSnapshot(origin?: string): CachedSessionSnapsho
     version: stored.version,
     identity: typeof stored.identity === "string" ? stored.identity : resolveIdentity(origin),
     savedAt: typeof stored.savedAt === "string" ? stored.savedAt : new Date().toISOString(),
-    bootstrap: stored.bootstrap,
+    bootstrap,
     whoami: validatedWhoami,
-    ...(stored.authBinding ? { authBinding: stored.authBinding } : {}),
+    ...(authBinding ? { authBinding } : {}),
   };
 }
 

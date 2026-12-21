@@ -65,7 +65,7 @@ function flushDirtyArticleDraft(params: UseMobileEditorSaveActionsParams): boole
   const handle = params.articleEditorRef.current;
   const payload = params.dirtySaveGuardRef.current.flushIfDirty(
     () => handle?.flushMarkdown() ?? params.latestMarkdownRef.current,
-    handle?.hasPendingChanges?.() ?? false,
+    handle?.hasPendingChanges() ?? false,
   );
   if (!payload) return false;
 

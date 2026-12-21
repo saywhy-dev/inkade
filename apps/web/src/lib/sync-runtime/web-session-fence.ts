@@ -858,7 +858,7 @@ function countCorruptOfflineCreateQueues(): number {
       if (!key || !key.startsWith(OFFLINE_CREATE_QUEUE_PREFIX)) continue;
       const raw = readStorageRaw(storage, key);
       if (!raw) continue;
-      const parsed = readStorageJson<unknown>(storage, key);
+      const parsed = readStorageJson(storage, key);
       if (!Array.isArray(parsed)) corruptCount += 1;
     }
   } catch (error) {
@@ -884,7 +884,7 @@ export function countSupplementalWebDrafts(): {
         if (!key || !key.startsWith(QC_OFFLINE_QUEUE_PREFIX)) continue;
         const raw = readStorageRaw(storage, key);
         if (!raw) continue;
-        const parsed = readStorageJson<unknown>(storage, key);
+        const parsed = readStorageJson(storage, key);
         qcQueued += Array.isArray(parsed) ? parsed.length : 1;
       }
     } catch (error) {

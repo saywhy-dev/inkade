@@ -92,15 +92,12 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
       const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
       const latestDraftRef = useRef(initialBody);
       const lastCleanServerBodyRef = useRef<string | null>(remount ? REMOTE_BODY : BASE_BODY);
-      const editorRef = useRef<ArticleEditorHandle | null>({
-        focusStart: () => undefined,
-        focusEnd: () => undefined,
-        flushMarkdown: () => latestDraftRef.current,
-        hasPendingChanges: () => latestDraftRef.current !== (remount ? REMOTE_BODY : BASE_BODY),
-        getMode: () => "rich",
-        setMode: () => undefined,
-        toggleToolbar: () => undefined,
-      } as never);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(
+          () => latestDraftRef.current,
+          () => latestDraftRef.current !== (remount ? REMOTE_BODY : BASE_BODY),
+        ),
+      );
 
       useDocumentEmergencyDraftLifecycle({
         cancelDebouncedAutosave: () => undefined,
@@ -212,15 +209,9 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
       const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
       const latestDraftRef = useRef(restored ? LOCAL_BODY : REMOTE_BODY);
       const lastCleanServerBodyRef = useRef<string | null>(REMOTE_BODY);
-      const editorRef = useRef<ArticleEditorHandle | null>({
-        focusStart: () => undefined,
-        focusEnd: () => undefined,
-        flushMarkdown: () => latestDraftRef.current,
-        hasPendingChanges: () => false,
-        getMode: () => "rich",
-        setMode: () => undefined,
-        toggleToolbar: () => undefined,
-      } as never);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => latestDraftRef.current, () => false),
+      );
       const hasConflict = conflict !== null;
       const isDirty = draftMarkdown !== REMOTE_BODY;
 
@@ -335,15 +326,12 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const latestDraftRef = useRef("dirty local unsaved edits");
       const lastCleanServerBodyRef = useRef<string | null>("initial remote body");
-      const editorRef = useRef<ArticleEditorHandle | null>({
-        focusStart: () => undefined,
-        focusEnd: () => undefined,
-        flushMarkdown: () => latestDraftRef.current,
-        hasPendingChanges: () => latestDraftRef.current !== "initial remote body",
-        getMode: () => "rich",
-        setMode: () => undefined,
-        toggleToolbar: () => undefined,
-      } as never);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(
+          () => latestDraftRef.current,
+          () => latestDraftRef.current !== "initial remote body",
+        ),
+      );
 
       useDocumentEmergencyDraftLifecycle({
         cancelDebouncedAutosave: () => undefined,
@@ -465,15 +453,12 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
       const [, setAutosaveStatus] = useState<"idle" | "saved" | "saving" | "unsaved">("unsaved");
       const latestDraftRef = useRef("edited under StrictMode");
       const lastCleanServerBodyRef = useRef<string | null>("initial server body");
-      const editorRef = useRef<ArticleEditorHandle | null>({
-        focusStart: () => undefined,
-        focusEnd: () => undefined,
-        flushMarkdown: () => latestDraftRef.current,
-        hasPendingChanges: () => latestDraftRef.current !== "initial server body",
-        getMode: () => "rich",
-        setMode: () => undefined,
-        toggleToolbar: () => undefined,
-      } as never);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(
+          () => latestDraftRef.current,
+          () => latestDraftRef.current !== "initial server body",
+        ),
+      );
 
       useDocumentEmergencyDraftLifecycle({
         cancelDebouncedAutosave: () => undefined,
@@ -571,15 +556,9 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
       const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
       const latestDraftRef = useRef(BASE_BODY);
       const lastCleanServerBodyRef = useRef<string | null>(BASE_BODY);
-      const editorRef = useRef<ArticleEditorHandle | null>({
-        focusStart: () => undefined,
-        focusEnd: () => undefined,
-        flushMarkdown: () => latestDraftRef.current,
-        hasPendingChanges: () => false,
-        getMode: () => "rich",
-        setMode: () => undefined,
-        toggleToolbar: () => undefined,
-      } as never);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => latestDraftRef.current, () => false),
+      );
 
       useDocumentEmergencyDraftLifecycle({
         cancelDebouncedAutosave: () => undefined,
@@ -644,6 +623,30 @@ function makeArticleEditorHandle(
     getMode: () => "rich",
     setMode: () => undefined,
     toggleToolbar: () => undefined,
+    replaceRangeWithWikilink: () => undefined,
+    executeCommand: () => false,
+    getSelectionState: (isDirty = false) => ({
+      activeMarks: [],
+      activeBlock: "paragraph",
+      isOutline: false,
+      canIndent: false,
+      canOutdent: false,
+      canMoveUp: false,
+      canMoveDown: false,
+      canUndo: false,
+      canRedo: false,
+      zoomBreadcrumb: [],
+      isDirty,
+    }),
+    getSelectionRange: () => null,
+    setSelectionRange: () => false,
+    detectActiveTrigger: () => null,
+    insertAtTrigger: () => false,
+    setFindQuery: () => ({ current: 0, total: 0 }),
+    stepFindMatch: () => ({ current: 0, total: 0 }),
+    clearFind: () => undefined,
+    setImeSuppressed: () => undefined,
+    subscribeSelectionChange: () => () => undefined,
   };
 }
 

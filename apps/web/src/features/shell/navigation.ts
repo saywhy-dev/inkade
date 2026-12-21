@@ -1,5 +1,6 @@
 import {
   dailyViewModeSchema,
+  isPlainRecord,
   type DailyViewMode,
   type DocumentId,
   type DocumentKind,
@@ -156,7 +157,13 @@ export interface DynamicRouterNavigationOptions {
 export function readOptionalRouterLocation(
   router: AnyRouter | null,
 ): RouterLocationSnapshot | undefined {
-  return router?.state.location as never;
+  const location = router?.state.location;
+  if (!location) return undefined;
+  return {
+    pathname: location.pathname,
+    search: isPlainRecord(location.search) ? location.search : undefined,
+    searchStr: location.searchStr,
+  };
 }
 
 export function navigateRouterDynamic(

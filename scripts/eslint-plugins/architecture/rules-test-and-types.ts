@@ -26,7 +26,6 @@ const TEST_RUNNER_MODULES = new Set([
 
 const AS_NEVER_ALLOWLIST_SUFFIXES = [
   "/apps/web/src/features/shell/navigation.ts",
-  "/packages/editor/src/core/extensions/markdown-node-helpers.ts",
 ] as const;
 
 function isAsNeverAllowlisted(normalizedPath: string): boolean {

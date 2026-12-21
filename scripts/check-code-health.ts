@@ -63,7 +63,7 @@ export const MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35;
 /** Absolute hard ceiling for cyclomatic complexity across every function (zero legacy entries > 60). */
 export const HARD_CAP_CC = 60;
 /** Frozen zero-slack cap on `as never` escapes (third-party adapter sites). */
-export const MAX_AS_NEVER_ESCAPES = 3;
+export const MAX_AS_NEVER_ESCAPES = 1;
 export const MAX_MOBILE_ROUTE_SHELL_LINES = 220;
 export const MOBILE_ROUTE_SHELL_PREFIX = "apps/mobile/app/";
 
@@ -151,7 +151,7 @@ export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   // Pinned with zero slack: any single new free-text fallback marker comment fails closed.
   intentionalFallbackCatches: 324,
   // Live ceilings can tighten below the independent prep budgets (check-ratchet-lock.ts).
-  jsonParseAs: 43,
+  jsonParseAs: 2,
   nestedTernaries: 458,
   domainFallbackHits: 987,
   displayFallbackHits: 661,

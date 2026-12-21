@@ -26,7 +26,7 @@ function getInboxStorage(): Storage | undefined {
 }
 
 function readJsonRecord<T>(key: string): Record<string, T> {
-  const parsed = readStorageJson<unknown>(getInboxStorage(), key);
+  const parsed = readStorageJson(getInboxStorage(), key);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
   return parsed as Record<string, T>;
 }

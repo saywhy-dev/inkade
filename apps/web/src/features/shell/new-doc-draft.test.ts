@@ -319,7 +319,7 @@ describe("new-doc-draft offline queue owner scope (fail-closed replay)", () => {
     const bobHint = computeSessionPrincipalHint(bob as never);
     document.cookie = `${SESSION_HINT_COOKIE_NAME}=${aliceHint}; Path=/; SameSite=Lax`;
     writeCachedSessionSnapshot(
-      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
       alice as never,
       scope,
     );

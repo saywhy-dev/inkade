@@ -259,8 +259,19 @@ export async function readServerBeacon(
         const line = buf.slice(0, idx).trim();
         buf = buf.slice(idx + 1);
         if (line.startsWith("{")) {
-          const parsed = JSON.parse(line) as { type?: string; url?: string; pid?: number };
-          if (parsed.type === "bench_server_ready" && parsed.url && parsed.pid) {
+          const parsed: unknown = JSON.parse(line);
+          if (
+            typeof parsed === "object" &&
+            parsed !== null &&
+            "type" in parsed &&
+            "url" in parsed &&
+            "pid" in parsed &&
+            parsed.type === "bench_server_ready" &&
+            typeof parsed.url === "string" &&
+            parsed.url.length > 0 &&
+            typeof parsed.pid === "number" &&
+            Number.isFinite(parsed.pid)
+          ) {
             return { url: parsed.url, pid: parsed.pid };
           }
         }

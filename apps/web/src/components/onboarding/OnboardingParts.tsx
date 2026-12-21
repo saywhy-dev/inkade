@@ -33,7 +33,7 @@ export function readDismissedFlag(): boolean {
 }
 
 export function readCompletedSteps(): Set<OnboardingStepId> {
-  const parsed = readStorageJson<unknown>(getBrowserLocalStorage(), ONBOARDING_STEPS_STORAGE_KEY);
+  const parsed = readStorageJson(getBrowserLocalStorage(), ONBOARDING_STEPS_STORAGE_KEY);
   if (!Array.isArray(parsed)) return new Set();
   return new Set(
     parsed.filter(

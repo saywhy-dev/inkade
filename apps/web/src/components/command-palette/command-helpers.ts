@@ -88,7 +88,7 @@ function getBrowserLocalStorage(): Storage | undefined {
 }
 
 export function readRecentVisitMap(): Readonly<Record<string, number>> {
-  const parsed = readStorageJson<unknown>(getBrowserLocalStorage(), COMMAND_RECENT_VISITS_KEY);
+  const parsed = readStorageJson(getBrowserLocalStorage(), COMMAND_RECENT_VISITS_KEY);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
   const result: Record<string, number> = {};
   for (const [docId, value] of Object.entries(parsed)) {

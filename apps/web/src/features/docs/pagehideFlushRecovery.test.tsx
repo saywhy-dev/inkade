@@ -1,5 +1,44 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
+
+function makeStubArticleEditorHandle(
+  flushMarkdown: () => string,
+  hasPendingChanges: () => boolean,
+): ArticleEditorHandle {
+  return {
+    focusStart: () => undefined,
+    focusEnd: () => undefined,
+    flushMarkdown,
+    hasPendingChanges,
+    getMode: () => "rich",
+    setMode: () => undefined,
+    toggleToolbar: () => undefined,
+    replaceRangeWithWikilink: () => undefined,
+    executeCommand: () => false,
+    getSelectionState: (isDirty = false) => ({
+      activeMarks: [],
+      activeBlock: "paragraph",
+      isOutline: false,
+      canIndent: false,
+      canOutdent: false,
+      canMoveUp: false,
+      canMoveDown: false,
+      canUndo: false,
+      canRedo: false,
+      zoomBreadcrumb: [],
+      isDirty,
+    }),
+    getSelectionRange: () => null,
+    setSelectionRange: () => false,
+    detectActiveTrigger: () => null,
+    insertAtTrigger: () => false,
+    setFindQuery: () => ({ current: 0, total: 0 }),
+    stepFindMatch: () => ({ current: 0, total: 0 }),
+    clearFind: () => undefined,
+    setImeSuppressed: () => undefined,
+    subscribeSelectionChange: () => () => undefined,
+  };
+}
 import {
   asDocumentId,
   asOutlineNodeId,
@@ -154,15 +193,12 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       const editorHostRef = useRef<HTMLDivElement | null>(null);
       const tocJumpLockUntilRef = useRef(0);
       const activeHeadingStore = useRef(createActiveHeadingStore()).current;
-      const editorRef = useRef<ArticleEditorHandle | null>({
-        focusStart: () => undefined,
-        focusEnd: () => undefined,
-        flushMarkdown: () => liveEditorMarkdown,
-        hasPendingChanges: () => liveEditorMarkdown !== "initial",
-        getMode: () => "rich",
-        setMode: () => undefined,
-        toggleToolbar: () => undefined,
-      });
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeStubArticleEditorHandle(
+          () => liveEditorMarkdown,
+          () => liveEditorMarkdown !== "initial",
+        ),
+      );
 
       const currentDoc =
         queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc.id)) ?? doc;
@@ -302,15 +338,9 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       const tocJumpLockUntilRef = useRef(0);
       const activeHeadingStore = useRef(createActiveHeadingStore()).current;
       // TipTap serialization drops trailing newline even when user never typed anything
-      const editorRef = useRef<ArticleEditorHandle | null>({
-        focusStart: () => undefined,
-        focusEnd: () => undefined,
-        flushMarkdown: () => "Paragraph for embed verification.",
-        hasPendingChanges: () => false,
-        getMode: () => "rich",
-        setMode: () => undefined,
-        toggleToolbar: () => undefined,
-      });
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeStubArticleEditorHandle(() => "Paragraph for embed verification.", () => false),
+      );
 
       const mutations = useDocumentDetailMutations({
         t,
@@ -474,15 +504,9 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       const editorHostRef = useRef<HTMLDivElement | null>(null);
       const tocJumpLockUntilRef = useRef(0);
       const activeHeadingStore = useRef(createActiveHeadingStore()).current;
-      const editorRef = useRef<ArticleEditorHandle | null>({
-        focusStart: () => undefined,
-        focusEnd: () => undefined,
-        flushMarkdown: () => liveMarkdown,
-        hasPendingChanges: () => liveMarkdown !== "server base",
-        getMode: () => "rich",
-        setMode: () => undefined,
-        toggleToolbar: () => undefined,
-      });
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeStubArticleEditorHandle(() => liveMarkdown, () => liveMarkdown !== "server base"),
+      );
 
       observedDraftOnMount = draftMarkdown;
       observedDirtyOnMount = isDirty;
@@ -1019,15 +1043,9 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       const editorHostRef = useRef<HTMLDivElement | null>(null);
       const tocJumpLockUntilRef = useRef(0);
       const activeHeadingStore = useRef(createActiveHeadingStore()).current;
-      const editorRef = useRef<ArticleEditorHandle | null>({
-        focusStart: () => undefined,
-        focusEnd: () => undefined,
-        flushMarkdown: () => liveMarkdown,
-        hasPendingChanges: () => true,
-        getMode: () => "rich",
-        setMode: () => undefined,
-        toggleToolbar: () => undefined,
-      });
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeStubArticleEditorHandle(() => liveMarkdown, () => true),
+      );
 
       const currentDoc =
         queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc.id)) ?? doc;

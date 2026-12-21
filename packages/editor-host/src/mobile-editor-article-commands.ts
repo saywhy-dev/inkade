@@ -38,12 +38,11 @@ export function executeArticleCommand(
   payload?: Readonly<Record<string, unknown>>,
   options?: ExecuteArticleCommandOptions,
 ): boolean {
-  if (handle?.executeCommand) {
+  if (handle) {
     return handle.executeCommand(command, payload, options);
   }
   if (command === "focus") {
-    handle?.focusEnd();
-    return Boolean(handle);
+    return false;
   }
   if (command === "blur") {
     blurDocumentActiveElement();
@@ -56,20 +55,20 @@ export function insertTextAtArticleTrigger(
   handle: ArticleEditorHandle | null,
   input: ArticleTriggerInsertInput,
 ): boolean {
-  return handle?.insertAtTrigger?.(input) ?? false;
+  return handle ? handle.insertAtTrigger(input) : false;
 }
 
 export function readArticleSelectionState(
   handle: ArticleEditorHandle | null,
   isDirty: boolean,
 ): MobileCanvasSelectionState {
-  return handle?.getSelectionState?.(isDirty) ?? createEmptyArticleSelectionState(isDirty);
+  return handle ? handle.getSelectionState(isDirty) : createEmptyArticleSelectionState(isDirty);
 }
 
 export function detectArticleTriggerFromHandle(
   handle: ArticleEditorHandle | null,
 ): MobileCanvasTrigger | null {
-  return handle?.detectActiveTrigger?.() ?? null;
+  return handle ? handle.detectActiveTrigger() : null;
 }
 
 /**

@@ -215,26 +215,35 @@ export function parseEmbedConfigFromSearch(
 
 function readStoredEmbedConfig(): Omit<EmbedConfig, "embedTicket"> | null {
   if (typeof window === "undefined") return null;
-  const parsed = readStorageJson<Partial<Omit<EmbedConfig, "embedTicket">>>(
+  const parsed = readStorageJson(
     window.sessionStorage,
     EMBED_CONFIG_STORAGE_KEY,
   );
-  if (!parsed || typeof parsed !== "object" || !parsed.embed) return null;
-  const chrome = parseEmbedEnum<EmbedChromePreset>(parsed.chrome, VALID_CHROME_PRESETS, "full");
-  const hidden = Array.isArray(parsed.hidden) ? parsed.hidden.filter(isEmbedHideTarget) : [];
+  if (!parsed || typeof parsed !== "object" || !("embed" in parsed) || !parsed.embed) return null;
+  const chrome = parseEmbedEnum<EmbedChromePreset>(
+    "chrome" in parsed ? parsed.chrome : undefined,
+    VALID_CHROME_PRESETS,
+    "full",
+  );
+  const rawHidden = "hidden" in parsed ? parsed.hidden : undefined;
+  const hidden = Array.isArray(rawHidden) ? rawHidden.filter(isEmbedHideTarget) : [];
   const flags = computeHiddenFlags(chrome, hidden);
   return {
     embed: Boolean(parsed.embed),
     chrome,
     ...flags,
     themeOverride: parseEmbedEnum<EmbedThemeOverride>(
-      parsed.themeOverride,
+      "themeOverride" in parsed ? parsed.themeOverride : undefined,
       VALID_THEME_OVERRIDES,
       null,
     ),
-    density: parseEmbedEnum<EmbedDensity>(parsed.density, VALID_DENSITIES, "comfortable"),
-    readonly: Boolean(parsed.readonly),
-    hostId: typeof parsed.hostId === "string" ? parsed.hostId : null,
+    density: parseEmbedEnum<EmbedDensity>(
+      "density" in parsed ? parsed.density : undefined,
+      VALID_DENSITIES,
+      "comfortable",
+    ),
+    readonly: "readonly" in parsed && Boolean(parsed.readonly),
+    hostId: "hostId" in parsed && typeof parsed.hostId === "string" ? parsed.hostId : null,
   };
 }
 

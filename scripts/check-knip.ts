@@ -17,13 +17,18 @@ export const KNIP_BASELINE = {
 export type KnipStrictKind = "files" | "dependencies" | "unlisted" | "unresolved" | "binaries";
 export type KnipCountMap = Record<KnipStrictKind | "deadExports", number>;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function parseKnipJson(text: string): { readonly issues: readonly Record<string, unknown>[] } {
   const start = text.indexOf("{");
   if (start < 0) throw new Error("knip produced no JSON report");
-  const parsed = JSON.parse(text.slice(start)) as {
-    readonly issues?: readonly Record<string, unknown>[];
-  };
-  return { issues: Array.isArray(parsed.issues) ? parsed.issues : [] };
+  const parsed: unknown = JSON.parse(text.slice(start));
+  if (!isRecord(parsed) || !Array.isArray(parsed.issues)) {
+    return { issues: [] };
+  }
+  return { issues: parsed.issues.filter(isRecord) };
 }
 
 export function countKnipIssues(reportText: string): KnipCountMap {

@@ -20,7 +20,7 @@ function buildLastPinnedCountKey(workspaceId: string | undefined): string {
 }
 
 export function readLastPinnedCount(workspaceId?: string): number | null {
-  const raw = readLocalStorageJson<unknown>(buildLastPinnedCountKey(workspaceId));
+  const raw = readLocalStorageJson(buildLastPinnedCountKey(workspaceId));
   if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
   const clamped = Math.round(raw);
   if (clamped < 0) return 0;

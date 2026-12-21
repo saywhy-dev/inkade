@@ -26,18 +26,22 @@ function isIntervalMinutes(value: unknown): value is MarkdownMirrorIntervalMinut
 }
 
 export function readPersistedMirrorState(): PersistedMarkdownMirrorState {
-  const saved = readLocalStorageJson<Partial<PersistedMarkdownMirrorState>>(MIRROR_CONFIG_STORAGE_KEY);
-  if (!saved || typeof saved !== "object") return DEFAULT_MIRROR_STATE;
+  const saved = readLocalStorageJson(MIRROR_CONFIG_STORAGE_KEY);
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return DEFAULT_MIRROR_STATE;
+  const enabled = "enabled" in saved && typeof saved.enabled === "boolean" ? saved.enabled : DEFAULT_MIRROR_STATE.enabled;
+  const rawInterval = "intervalMinutes" in saved ? saved.intervalMinutes : undefined;
+  const rawTargetDir = "targetDir" in saved ? saved.targetDir : undefined;
+  const rawLastMirroredAt = "lastMirroredAt" in saved ? saved.lastMirroredAt : undefined;
   return {
-    enabled: typeof saved.enabled === "boolean" ? saved.enabled : DEFAULT_MIRROR_STATE.enabled,
-    intervalMinutes: isIntervalMinutes(saved.intervalMinutes)
-      ? saved.intervalMinutes
+    enabled,
+    intervalMinutes: isIntervalMinutes(rawInterval)
+      ? rawInterval
       : DEFAULT_MIRROR_STATE.intervalMinutes,
     targetDir:
-      typeof saved.targetDir === "string" && saved.targetDir.trim().length > 0
-        ? saved.targetDir
+      typeof rawTargetDir === "string" && rawTargetDir.trim().length > 0
+        ? rawTargetDir
         : DEFAULT_MIRROR_STATE.targetDir,
-    lastMirroredAt: typeof saved.lastMirroredAt === "string" ? saved.lastMirroredAt : null,
+    lastMirroredAt: typeof rawLastMirroredAt === "string" ? rawLastMirroredAt : null,
   };
 }
 

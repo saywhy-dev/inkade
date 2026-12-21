@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
+import { z } from "zod";
 import {
   INLINE_MIGRATION_JOURNAL,
   INLINE_MIGRATIONS,
@@ -114,9 +115,23 @@ function readSqlFiles(migrationsDir: string): ReadonlyMap<string, string> {
  * must be exactly the journal set: a dropped SQL file, a dropped journal entry that orphans its
  * SQL, or an unlisted migration fails closed.
  */
+const MIGRATION_JOURNAL_SCHEMA: z.ZodType<MigrationJournal> = z.object({
+  version: z.string(),
+  dialect: z.string(),
+  entries: z.array(
+    z.object({
+      idx: z.number(),
+      version: z.string(),
+      when: z.number(),
+      tag: z.string(),
+      breakpoints: z.boolean(),
+    }),
+  ),
+});
+
 export function loadPackagedMigrationManifestFromDisk(migrationsDir: string): PackagedMigrationManifest {
   const journalRaw = readFileSync(join(migrationsDir, "meta/_journal.json"), "utf8");
-  const journal = JSON.parse(journalRaw) as MigrationJournal;
+  const journal = MIGRATION_JOURNAL_SCHEMA.parse(JSON.parse(journalRaw));
   const sqlByTag = readSqlFiles(migrationsDir);
   const manifest = buildPackagedMigrationManifest(journal, Object.fromEntries(sqlByTag));
 

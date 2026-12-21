@@ -358,6 +358,13 @@ describe("ArticleEditorHandle mobile command delegation", () => {
         calls.push(`insert:${input.text}:${input.activeTrigger?.kind ?? "none"}`);
         return true;
       },
+      getSelectionRange: () => null,
+      setSelectionRange: () => false,
+      setFindQuery: () => ({ current: 0, total: 0 }),
+      stepFindMatch: () => ({ current: 0, total: 0 }),
+      clearFind: () => {},
+      setImeSuppressed: () => {},
+      subscribeSelectionChange: () => () => {},
     };
 
     expect(

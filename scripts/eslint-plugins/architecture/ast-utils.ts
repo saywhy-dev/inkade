@@ -103,8 +103,10 @@ function getDeclaredPackageExportTargets(filePath: string): Set<string> {
       const targets = new Set<string>();
       try {
         const raw = fs.readFileSync(pkgJsonPath, "utf8");
-        const parsed = JSON.parse(raw) as { exports?: unknown };
-        collectExportTargets(parsed.exports, dir, targets);
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed === "object" && parsed !== null && "exports" in parsed) {
+          collectExportTargets(parsed.exports, dir, targets);
+        }
       } catch {
         // Ignore unreadable package.json; treat as no declared exports.
       }

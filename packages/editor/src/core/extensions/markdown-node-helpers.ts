@@ -1,4 +1,4 @@
-import type { JSONContent, MarkdownRendererHelpers, Node as PmNode } from "@tiptap/react";
+import type { JSONContent, MarkdownRendererHelpers } from "@tiptap/react";
 
 /**
  * Type-safe attribute/token readers shared across TipTap node & mark extensions
@@ -66,13 +66,13 @@ export function readTokenBoolean(token: unknown, key: string, fallback = false):
 }
 
 /**
- * Renders child nodes via TipTap's Markdown renderer helper cleanly when nodes come from JSONContent or PMNode.
+ * Renders child nodes via TipTap's Markdown renderer helper cleanly.
  */
 export function renderMarkdownChildren(
-  node: JSONContent | PmNode,
+  node: JSONContent,
   helpers: MarkdownRendererHelpers,
 ): string {
-  return helpers.renderChildren(node as never);
+  return helpers.renderChildren(node);
 }
 
 export interface DefineFencedBlockExtensionConfig<TAttrs extends Record<string, unknown>> {

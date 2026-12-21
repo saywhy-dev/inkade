@@ -24,12 +24,14 @@ const stageDir = join(rootDir, ".build-stage");
 const iconsDir = join(rootDir, "assets/icons");
 const isDev = process.argv.includes("--dev");
 
-interface PackageJsonShape {
-  version?: string;
-}
-
-const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8")) as PackageJsonShape;
-const version = pkg.version ?? "0.1.0";
+const rawPkg: unknown = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
+const version =
+  typeof rawPkg === "object" &&
+  rawPkg !== null &&
+  "version" in rawPkg &&
+  typeof rawPkg.version === "string"
+    ? rawPkg.version
+    : "0.1.0";
 
 rmSync(stageDir, { recursive: true, force: true });
 rmSync(distDir, { recursive: true, force: true });

@@ -112,7 +112,7 @@ function parseQueuedItem(value: unknown): QueuedOfflineCreateDocument | null {
 
 function readQueueItems(storageKey: string): QueuedOfflineCreateDocument[] {
   if (typeof window === "undefined") return [];
-  const parsed = readStorageJson<unknown>(window.localStorage, storageKey);
+  const parsed = readStorageJson(window.localStorage, storageKey);
   if (!Array.isArray(parsed)) return [];
   const items: QueuedOfflineCreateDocument[] = [];
   for (const raw of parsed) {

@@ -9,6 +9,7 @@ import {
   type Dirent,
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { z } from "zod";
 
 /**
  * Prunes unreachable sibling-workspace, devDependencies, and unused optionalPeerDependencies
@@ -45,13 +46,22 @@ interface PackageManifest {
   readonly dependencies?: Readonly<Record<string, string>> | undefined;
   readonly optionalDependencies?: Readonly<Record<string, string>> | undefined;
   readonly peerDependencies?: Readonly<Record<string, string>> | undefined;
-  readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>> | undefined;
+  readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean | undefined }>> | undefined;
 }
+
+const PACKAGE_MANIFEST_SCHEMA = z.object({
+  name: z.string().optional(),
+  dependencies: z.record(z.string(), z.string()).optional(),
+  optionalDependencies: z.record(z.string(), z.string()).optional(),
+  peerDependencies: z.record(z.string(), z.string()).optional(),
+  peerDependenciesMeta: z.record(z.string(), z.object({ optional: z.boolean().optional() })).optional(),
+});
 
 function readJsonFile(filePath: string): PackageManifest | null {
   if (!existsSync(filePath)) return null;
   try {
-    return JSON.parse(readFileSync(filePath, "utf8")) as PackageManifest;
+    const parsed = PACKAGE_MANIFEST_SCHEMA.safeParse(JSON.parse(readFileSync(filePath, "utf8")));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

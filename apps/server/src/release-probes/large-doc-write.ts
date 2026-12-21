@@ -219,8 +219,16 @@ async function readProbeChildUrl(
       buffer += decoder.decode(res.value, { stream: true });
       const idx = buffer.indexOf("\n");
       if (idx >= 0) {
-        const parsed = JSON.parse(buffer.slice(0, idx).trim()) as { readonly url?: string };
-        if (parsed.url) return parsed.url;
+        const parsed: unknown = JSON.parse(buffer.slice(0, idx).trim());
+        if (
+          typeof parsed === "object" &&
+          parsed !== null &&
+          "url" in parsed &&
+          typeof parsed.url === "string" &&
+          parsed.url.length > 0
+        ) {
+          return parsed.url;
+        }
       }
     }
     throw new Error("Probe13 child did not emit ready URL");

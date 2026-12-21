@@ -99,7 +99,7 @@ async function parseImportMultipartOrJson<TOut>(
     });
   }
 
-  const rawJson = await parseJsonBodyOrThrow<unknown>(c.req.raw, UPLOAD_BODY_MAX_BYTES);
+  const rawJson = await parseJsonBodyOrThrow(c.req.raw, UPLOAD_BODY_MAX_BYTES);
   return parseJson(normalizeImportJsonPayload(rawJson));
 }
 

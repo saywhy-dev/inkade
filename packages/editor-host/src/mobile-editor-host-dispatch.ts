@@ -247,12 +247,12 @@ function handleImeSuppressedMessage(
   ctx: HostMessageDispatchContext,
 ): void {
   if (suppressed) {
-    const selectionRange = ctx.articleHandle?.getSelectionRange?.() ?? null;
+    const selectionRange = ctx.articleHandle?.getSelectionRange() ?? null;
     if (selectionRange) {
       ctx.setLastArticleSelection(selectionRange);
     }
     ctx.setImeSuppressed(true);
-    ctx.articleHandle?.setImeSuppressed?.(true);
+    ctx.articleHandle?.setImeSuppressed(true);
     syncProseMirrorImeSuppression(ctx.canvasRoot, true);
     if (ctx.canvasRoot) {
       for (const pm of ctx.canvasRoot.querySelectorAll<HTMLElement>(".ProseMirror")) {
@@ -266,7 +266,7 @@ function handleImeSuppressedMessage(
   }
 
   ctx.setImeSuppressed(false);
-  ctx.articleHandle?.setImeSuppressed?.(false);
+  ctx.articleHandle?.setImeSuppressed(false);
   syncProseMirrorImeSuppression(ctx.canvasRoot, false);
   ctx.setLastArticleSelection(null);
 }
@@ -294,7 +294,7 @@ function handleExecCommandMessage(
       savedSelection: ctx.getLastArticleSelection(),
     });
     if (preserveBlur) {
-      const nextSelection = ctx.articleHandle?.getSelectionRange?.() ?? null;
+      const nextSelection = ctx.articleHandle?.getSelectionRange() ?? null;
       if (nextSelection) {
         ctx.setLastArticleSelection(nextSelection);
       }

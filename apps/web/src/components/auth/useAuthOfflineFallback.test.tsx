@@ -56,7 +56,7 @@ describe("useAuthOfflineFallback workspace revocation", () => {
     window.localStorage.setItem(EMERGENCY_DRAFT_KEY, "revoked workspace secret draft");
     clearCachedSessionSnapshot();
     writeCachedSessionSnapshot(
-      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
       revokedWhoami(),
     );
 
@@ -117,7 +117,7 @@ describe("useAuthOfflineFallback workspace revocation", () => {
     window.localStorage.setItem(EMERGENCY_DRAFT_KEY, "revoked token secret draft");
     clearCachedSessionSnapshot();
     writeCachedSessionSnapshot(
-      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
       revokedWhoami(),
     );
     let purged = false;
@@ -189,7 +189,7 @@ describe("useAuthOfflineFallback workspace revocation", () => {
     function Probe() {
       useAuthOfflineFallback({
         activeWorkspaceId: "ws_active",
-        bootstrapData: { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        bootstrapData: { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
         bootstrapError: undefined,
         bootstrapIsError: false,
         client,
@@ -275,7 +275,7 @@ describe("useAuthOfflineFallback workspace revocation", () => {
     }) {
       useAuthOfflineFallback({
         activeWorkspaceId: state.activeWorkspaceId,
-        bootstrapData: { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        bootstrapData: { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
         bootstrapError: undefined,
         bootstrapIsError: false,
         client,
@@ -306,7 +306,7 @@ describe("useAuthOfflineFallback workspace revocation", () => {
       window.localStorage.setItem(ACTIVE_WORKSPACE_ID_KEY, "ws_beta");
       window.localStorage.setItem(bobDraftKey, "Bob private unsaved note");
       writeCachedSessionSnapshot(
-        { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
         bobWhoami,
         scope,
       );
@@ -367,7 +367,7 @@ describe("useAuthOfflineFallback workspace revocation", () => {
     setStoredBearerToken("tok_offline_revoked_raw");
     document.cookie = `${SESSION_HINT_COOKIE_NAME}=${computeSessionPrincipalHint(whoamiSnapshot)}; Path=/; SameSite=Lax`;
     writeCachedSessionSnapshot(
-      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: false, workspace: null } as never,
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: false, workspace: null },
       whoamiSnapshot,
     );
 

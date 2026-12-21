@@ -166,6 +166,30 @@ describe("web-draft-safety-store singleton DraftSafetyController", () => {
         getMode: () => "rich",
         setMode: () => undefined,
         toggleToolbar: () => undefined,
+        replaceRangeWithWikilink: () => undefined,
+        executeCommand: () => false,
+        getSelectionState: (isDirty = false) => ({
+          activeMarks: [],
+          activeBlock: "paragraph",
+          isOutline: false,
+          canIndent: false,
+          canOutdent: false,
+          canMoveUp: false,
+          canMoveDown: false,
+          canUndo: false,
+          canRedo: false,
+          zoomBreadcrumb: [],
+          isDirty,
+        }),
+        getSelectionRange: () => null,
+        setSelectionRange: () => false,
+        detectActiveTrigger: () => null,
+        insertAtTrigger: () => false,
+        setFindQuery: () => ({ current: 0, total: 0 }),
+        stepFindMatch: () => ({ current: 0, total: 0 }),
+        clearFind: () => undefined,
+        setImeSuppressed: () => undefined,
+        subscribeSelectionChange: () => () => undefined,
       });
 
       useDocumentEmergencyDraftLifecycle({
@@ -409,5 +433,21 @@ describe("web-draft-safety-store singleton DraftSafetyController", () => {
     await Promise.resolve();
     expect(readWebArticleEmergencyDraft(SCOPE_A, DOC_A)?.contentMarkdown).toBe("article v2");
     expect(readWebOutlineEmergencyOps(SCOPE_A, DOC_B)?.operations).toHaveLength(2);
+  });
+
+  it("rejects corrupted outline emergency operations entries instead of trusting unvalidated localStorage arrays", () => {
+    harness = installWebDomHarness({ url: SCOPE_A, locale: "en-US" });
+    const key = `inkade:outline-emergency-ops:v1:${SCOPE_A}:${DOC_A}`;
+    harness.window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        documentId: DOC_A,
+        operations: [{ op: "create", contentMarkdown: 12345 }],
+        baseCreateCounts: {},
+        updatedAt: "2026-12-21T02:20:00.000Z",
+      }),
+    );
+
+    expect(readWebOutlineEmergencyOps(SCOPE_A, DOC_A)).toBeNull();
   });
 });

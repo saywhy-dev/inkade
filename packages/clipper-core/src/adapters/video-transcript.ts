@@ -43,6 +43,10 @@ export function formatTranscriptMarkdown(
     .join("\n");
 }
 
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function extractInlineJsonObject(doc: Document, marker: string): Record<string, unknown> | null {
   for (const script of doc.querySelectorAll("script")) {
     const text = script.textContent ?? "";
@@ -76,7 +80,8 @@ function extractInlineJsonObject(doc: Document, marker: string): Record<string, 
         depth--;
         if (depth === 0) {
           try {
-            return JSON.parse(text.slice(startBrace, i + 1)) as Record<string, unknown>;
+            const parsed: unknown = JSON.parse(text.slice(startBrace, i + 1));
+            return isJsonObject(parsed) ? parsed : null;
           } catch {
             // intentional-fallback: best-effort lookup failed; absence is a valid fallback
             return null;

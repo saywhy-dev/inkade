@@ -3,6 +3,7 @@ import {
   AUDIO_LANGUAGE_HINTS,
   AUDIO_TRANSCRIBE_MODES,
   InkadeError,
+  isPlainRecord,
   type AudioTranscribeMode,
 } from "@inkade/core";
 import { createPinnedFetchForTransport, readBytesWithLimit } from "../../lib/ssrf-fetch.ts";
@@ -148,7 +149,14 @@ export async function requestWhisperTranscript(params: {
   let json: { text?: unknown; language?: unknown; duration?: unknown } = {};
   try {
     const bodyBytes = await readBytesWithLimit(response, MAX_AUDIO_RESPONSE_BYTES);
-    json = JSON.parse(new TextDecoder().decode(bodyBytes)) as typeof json;
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bodyBytes));
+    json = isPlainRecord(parsed)
+      ? {
+          text: parsed.text,
+          language: parsed.language,
+          duration: parsed.duration,
+        }
+      : {};
   } catch (err) {
     console.warn(
       "Voice transcription JSON parse failed:",

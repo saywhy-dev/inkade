@@ -311,12 +311,13 @@ function assertDiscoveryFile(paths: SidecarPaths, ready: SidecarReadyBeacon, sec
       throw new Error(`Expected local-server.json mode 0600, got ${mode.toString(8)}`);
     }
   }
-  const discoveryJson = JSON.parse(readFileSync(discoveryPath, "utf8")) as {
-    url?: string;
-    port?: number;
-    secret?: string;
-  };
+  const discoveryJson: unknown = JSON.parse(readFileSync(discoveryPath, "utf8"));
   if (
+    typeof discoveryJson !== "object" ||
+    discoveryJson === null ||
+    !("url" in discoveryJson) ||
+    !("port" in discoveryJson) ||
+    !("secret" in discoveryJson) ||
     discoveryJson.url !== ready.url ||
     discoveryJson.port !== ready.port ||
     discoveryJson.secret !== secret

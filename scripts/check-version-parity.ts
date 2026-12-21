@@ -34,8 +34,13 @@ function readJsonVersion(path: string): string | null {
   const text = readText(path);
   if (text === null) return null;
   try {
-    const parsed = JSON.parse(text) as { version?: unknown };
-    return typeof parsed.version === "string" ? parsed.version : null;
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      "version" in parsed &&
+      typeof parsed.version === "string"
+      ? parsed.version
+      : null;
   } catch (error) {
     console.error(
       `[check:version-parity] Failed to parse JSON ${path}: ${error instanceof Error ? error.message : String(error)}`,

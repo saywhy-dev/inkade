@@ -89,32 +89,32 @@ export interface ArticleEditorHandle {
   readonly focusStart: () => void;
   readonly focusEnd: () => void;
   readonly flushMarkdown: () => string;
-  readonly hasPendingChanges?: () => boolean;
+  readonly hasPendingChanges: () => boolean;
   readonly getMode: () => "rich" | "source";
   readonly setMode: (mode: "rich" | "source") => void;
   readonly toggleToolbar: () => void;
-  readonly replaceRangeWithWikilink?: (
+  readonly replaceRangeWithWikilink: (
     range: { readonly from: number; readonly to: number },
     target: string,
   ) => void;
-  readonly executeCommand?: (
+  readonly executeCommand: (
     command: MobileEditorCommand,
     payload?: Readonly<Record<string, unknown>>,
     options?: ExecuteArticleCommandOptions,
   ) => boolean;
-  readonly getSelectionState?: (isDirty?: boolean) => MobileCanvasSelectionState;
-  readonly getSelectionRange?: () => ArticleSelectionRange | null;
-  readonly setSelectionRange?: (range: ArticleSelectionRange) => boolean;
-  readonly detectActiveTrigger?: () => MobileCanvasTrigger | null;
-  readonly insertAtTrigger?: (input: ArticleTriggerInsertInput) => boolean;
-  readonly setFindQuery?: (query: string, options?: ArticleFindOptions) => ArticleFindMatchReport;
-  readonly stepFindMatch?: (direction: "next" | "prev") => ArticleFindMatchReport;
-  readonly clearFind?: () => void;
-  readonly setImeSuppressed?: (
+  readonly getSelectionState: (isDirty?: boolean) => MobileCanvasSelectionState;
+  readonly getSelectionRange: () => ArticleSelectionRange | null;
+  readonly setSelectionRange: (range: ArticleSelectionRange) => boolean;
+  readonly detectActiveTrigger: () => MobileCanvasTrigger | null;
+  readonly insertAtTrigger: (input: ArticleTriggerInsertInput) => boolean;
+  readonly setFindQuery: (query: string, options?: ArticleFindOptions) => ArticleFindMatchReport;
+  readonly stepFindMatch: (direction: "next" | "prev") => ArticleFindMatchReport;
+  readonly clearFind: () => void;
+  readonly setImeSuppressed: (
     suppressed: boolean,
     options?: ArticleImeSuppressionOptions,
   ) => void;
-  readonly subscribeSelectionChange?: (listener: () => void) => () => void;
+  readonly subscribeSelectionChange: (listener: () => void) => () => void;
 }
 
 export interface ArticleEditorProps {

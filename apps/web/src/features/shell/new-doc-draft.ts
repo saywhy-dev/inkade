@@ -2,6 +2,7 @@ import {
   asDocumentId,
   asSpaceId,
   DOCUMENT_KINDS,
+  isPlainRecord,
   stripLeadingDuplicateTitle,
   type DocumentRecord,
   type OutlineBatchOperation,
@@ -89,11 +90,11 @@ export function readStoredNewDocDraft(
   draftKey: string,
 ): StoredNewDocDraft | null {
   if (typeof window === "undefined") return null;
-  const parsed = readStorageJson<Partial<StoredNewDocDraft>>(
+  const parsed = readStorageJson(
     window.localStorage,
     draftStorageKey(workspaceScope, draftKey),
   );
-  if (!parsed || typeof parsed !== "object" || typeof parsed.spaceId !== "string") {
+  if (!isPlainRecord(parsed) || typeof parsed.spaceId !== "string") {
     return null;
   }
   const currentOwnerKey = resolveCurrentDraftOwnerKey(workspaceScope);
@@ -109,10 +110,7 @@ export function readStoredNewDocDraft(
     tags: Array.isArray(parsed.tags)
       ? parsed.tags.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
       : [],
-    properties:
-      parsed.properties && typeof parsed.properties === "object" && !Array.isArray(parsed.properties)
-        ? parsed.properties
-        : null,
+    properties: isPlainRecord(parsed.properties) ? parsed.properties : null,
     updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
     ...(typeof parsed.ownerKey === "string" && parsed.ownerKey.trim().length > 0
       ? { ownerKey: parsed.ownerKey.trim() }

@@ -22,11 +22,16 @@ export function readProtocolMismatchFlag(
   serverUrl: string,
   storage: Storage | undefined = defaultStorage(),
 ): boolean {
-  const parsed = readStorageJson<Partial<StoredProtocolMismatchFlag>>(
+  const parsed = readStorageJson(
     storage,
     getProtocolMismatchFlagKey(serverUrl),
   );
-  return parsed?.blocked === true;
+  return (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    "blocked" in parsed &&
+    parsed.blocked === true
+  );
 }
 
 export function writeProtocolMismatchFlag(

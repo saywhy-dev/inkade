@@ -18,6 +18,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Database } from "bun:sqlite";
+import { isPlainRecord } from "@inkade/core";
 import { createSqliteHotBackup } from "@inkade/db";
 
 export interface CloudSyncDetectionResult {
@@ -195,7 +196,8 @@ function readSidecarLockPayload(lockPath: string): Partial<SidecarLockPayload> |
     if (/^\d+$/.test(raw)) {
       return { pid: Number(raw) };
     }
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainRecord(parsed)) return null;
     const pid = typeof parsed.pid === "number" && Number.isInteger(parsed.pid) ? parsed.pid : undefined;
     const lockToken = typeof parsed.lockToken === "string" ? parsed.lockToken : undefined;
     const createdAt = typeof parsed.createdAt === "string" ? parsed.createdAt : undefined;
@@ -502,8 +504,8 @@ export function removeLocalServerDiscoveryFile(pid: number, configDir?: string):
   const targetPath = resolveLocalServerDiscoveryPath(configDir);
   try {
     const raw = readFileSync(targetPath, "utf8");
-    const parsed = JSON.parse(raw) as { readonly pid?: unknown };
-    if (parsed.pid === pid) {
+    const parsed: unknown = JSON.parse(raw);
+    if (isPlainRecord(parsed) && parsed.pid === pid) {
       unlinkSync(targetPath);
     }
   } catch (err) {

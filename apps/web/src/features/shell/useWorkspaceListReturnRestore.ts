@@ -138,7 +138,7 @@ function getSafeSessionStorage(): Storage | undefined {
 function readSessionSnapshotMap(): Map<string, RouteContextSnapshot> | null {
   const storage = getSafeSessionStorage();
   if (!storage) return null;
-  const parsed = readStorageJson<unknown>(storage, ROUTE_SNAPSHOT_STORAGE_KEY);
+  const parsed = readStorageJson(storage, ROUTE_SNAPSHOT_STORAGE_KEY);
   if (!parsed) return new Map();
   if (!Array.isArray(parsed)) return new Map();
   const map = new Map<string, RouteContextSnapshot>();

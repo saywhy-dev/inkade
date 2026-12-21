@@ -12,6 +12,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { zipSync, type Zippable } from "fflate";
+import { z } from "zod";
 import {
   INKADE_TOOL_DEFINITIONS,
   SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME,
@@ -29,11 +30,11 @@ export interface HarnessManifestEntry {
   readonly manifestPath: string;
   readonly mcpConfigPath: string;
   readonly mcpFormat: McpFormat;
-  readonly hooksConfigPath?: string;
-  readonly hooksFormat?: HooksFormat;
+  readonly hooksConfigPath?: string | undefined;
+  readonly hooksFormat?: HooksFormat | undefined;
   readonly hookEvents: readonly string[];
-  readonly monitorsConfigPath?: string;
-  readonly extensionPath?: string;
+  readonly monitorsConfigPath?: string | undefined;
+  readonly extensionPath?: string | undefined;
   readonly commandPrefix: string;
 }
 
@@ -304,10 +305,38 @@ function createZipBuffer(
   return Buffer.from(zipSync(entries));
 }
 
+const ADE_PLUGIN_MANIFEST_SCHEMA = z.object({
+  name: z.string(),
+  version: z.string(),
+  license: z.string(),
+  description: z.string(),
+  repository: z.string(),
+  binarySource: z.string(),
+  binaryTargetRelPath: z.string(),
+  harnesses: z.array(
+    z.object({
+      id: z.string(),
+      profileName: z.string(),
+      displayName: z.string(),
+      description: z.string(),
+      manifestPath: z.string(),
+      mcpConfigPath: z.string(),
+      mcpFormat: z.enum(["mcpServers", "opencode"]),
+      hooksConfigPath: z.string().optional(),
+      hooksFormat: z.enum(["claude-code", "cursor", "copilot", "antigravity"]).optional(),
+      hookEvents: z.array(z.string()),
+      monitorsConfigPath: z.string().optional(),
+      extensionPath: z.string().optional(),
+      commandPrefix: z.string(),
+    }),
+  ),
+  marketplaces: z.array(z.object({ path: z.string(), schema: z.string(), pluginIds: z.array(z.string()) })),
+});
+
 export function buildAdePlugins(): BuildAdePluginsResult {
   const manifestPath = join(TEMPLATE_DIR, "manifest.json");
   const skillTemplatePath = join(TEMPLATE_DIR, "SKILL.template.md");
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as AdePluginManifestSpec;
+  const manifest = ADE_PLUGIN_MANIFEST_SCHEMA.parse(JSON.parse(readFileSync(manifestPath, "utf8")));
   const skillTemplate = readFileSync(skillTemplatePath, "utf8");
 
   // Step 1: Build @inkade/cli into packages/cli/dist/inkade-bridge.mjs

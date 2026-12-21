@@ -1,5 +1,11 @@
-import type { DocumentId, DocumentRecord } from "@inkade/core";
+import {
+  DOCUMENT_KINDS,
+  isPlainRecord,
+  type DocumentId,
+  type DocumentRecord,
+} from "@inkade/core";
 import type React from "react";
+import { z } from "zod";
 import {
   doesDraftOwnerMatch,
   resolveCurrentDraftOwnerKey,
@@ -25,27 +31,52 @@ function conflictedEmergencyDraftMarkerKey(workspaceScope: string, documentId: D
   return `${CONFLICTED_EMERGENCY_DRAFT_MARKER_PREFIX}${workspaceScope}:${documentId}`;
 }
 
+const STORED_DOCUMENT_SUMMARY_SCHEMA = z
+  .object({
+    id: z.string(),
+    version: z.number(),
+    title: z.string(),
+    spaceId: z.string(),
+    workspaceId: z.string(),
+    kind: z.enum(DOCUMENT_KINDS.values),
+    contentMarkdown: z.string(),
+    contentText: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    tags: z.array(z.string()),
+  })
+  .passthrough();
+
+const CONFLICTED_MARKER_SCHEMA = z.object({
+  documentId: z.string(),
+  baseVersion: z.number(),
+  updatedAt: z.string(),
+  serverDoc: z.custom<DocumentRecord>(
+    (value): value is DocumentRecord => STORED_DOCUMENT_SUMMARY_SCHEMA.safeParse(value).success,
+  ),
+  ownerKey: z.string().optional(),
+});
+
 export function readConflictedEmergencyDraftMarker(
   workspaceScope: string,
   documentId: DocumentId,
 ): StoredConflictedEmergencyDraftMarker | null {
   const key = conflictedEmergencyDraftMarkerKey(workspaceScope, documentId);
-  const parsed = readLocalStorageJson<Partial<StoredConflictedEmergencyDraftMarker>>(key);
-  if (
-    !parsed ||
-    typeof parsed !== "object" ||
-    parsed.documentId !== documentId ||
-    typeof parsed.baseVersion !== "number" ||
-    typeof parsed.updatedAt !== "string" ||
-    !parsed.serverDoc ||
-    typeof parsed.serverDoc !== "object"
-  ) {
+  const parsed = CONFLICTED_MARKER_SCHEMA.safeParse(readLocalStorageJson(key));
+  if (!parsed.success || parsed.data.documentId !== documentId || parsed.data.serverDoc.id !== documentId) {
     return null;
   }
-  if (!doesDraftOwnerMatch(parsed.ownerKey, resolveCurrentDraftOwnerKey(workspaceScope))) {
+  if (!doesDraftOwnerMatch(parsed.data.ownerKey, resolveCurrentDraftOwnerKey(workspaceScope))) {
     return null;
   }
-  return parsed as StoredConflictedEmergencyDraftMarker;
+  const ownerKey = parsed.data.ownerKey?.trim();
+  return {
+    documentId,
+    baseVersion: parsed.data.baseVersion,
+    updatedAt: parsed.data.updatedAt,
+    serverDoc: parsed.data.serverDoc,
+    ...(ownerKey ? { ownerKey } : {}),
+  };
 }
 
 export function writeConflictedEmergencyDraftMarker(
@@ -66,10 +97,9 @@ export function clearConflictedEmergencyDraftMarker(
 ): void {
   const key = conflictedEmergencyDraftMarkerKey(workspaceScope, documentId);
   if (expectedOwnerKey !== undefined) {
-    const parsed = readLocalStorageJson<Partial<StoredConflictedEmergencyDraftMarker>>(key);
+    const parsed = readLocalStorageJson(key);
     if (
-      parsed &&
-      typeof parsed === "object" &&
+      isPlainRecord(parsed) &&
       !doesDraftOwnerMatch(parsed.ownerKey, expectedOwnerKey)
     ) {
       return;

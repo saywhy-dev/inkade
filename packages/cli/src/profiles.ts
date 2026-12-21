@@ -13,6 +13,7 @@ import {
   ANY_HOST_KIND,
   harnessWakeProfileSchema,
   isNeutralHostKind,
+  isPlainRecord,
   normalizeBaseUrl,
   normalizeHostKind,
   SHIPPED_HARNESS_WAKE_PROFILES,
@@ -74,7 +75,10 @@ export function inspectLocalHarnessProfileFile(filePath: string): HarnessWakePro
       );
     }
   }
-  const raw = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
+  const raw: unknown = JSON.parse(readFileSync(filePath, "utf8"));
+  if (!isPlainRecord(raw)) {
+    throw new Error(`Refusing harness profile "${filePath}": expected JSON object`);
+  }
   if (
     raw.source === "shipped" ||
     DISALLOWED_PROFILE_OVERRIDE_KEYS.some((key) => key in raw)

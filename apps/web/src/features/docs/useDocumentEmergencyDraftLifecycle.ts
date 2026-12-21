@@ -426,7 +426,7 @@ function flushDepartingEmergencyDraft(args: {
   const cleanBody = isUnmountingCurrentDoc
     ? (lastCleanServerBodyRef.current ?? snapshot.cleanBody)
     : snapshot.cleanBody;
-  const hasPendingEditorChanges = isUnmountingCurrentDoc && (editorRef.current?.hasPendingChanges?.() ?? false);
+  const hasPendingEditorChanges = isUnmountingCurrentDoc && (editorRef.current?.hasPendingChanges() ?? false);
   const hasSyncDraftDivergence =
     isUnmountingCurrentDoc &&
     lastCleanServerBodyRef.current !== null &&
@@ -718,7 +718,7 @@ export function useDocumentEmergencyDraftLifecycle(
     const { doc: currentDoc, documentId: currentDocId, isReadOnly: currentReadOnly, hasConflict: currentHasConflict, conflictServerDoc: currentConflictServerDoc, canonicalEditorBody: currentCanonicalBody, isDirty: currentDirty } = unloadCtxRef.current;
     if (!currentDoc || !currentDocId || currentDoc.kind === DOCUMENT_KINDS.byKey.Outline || currentReadOnly) return;
     const cleanBody = lastCleanServerBodyRef.current ?? currentCanonicalBody;
-    const hasPendingEditorChanges = editorRef.current?.hasPendingChanges?.() ?? false;
+    const hasPendingEditorChanges = editorRef.current?.hasPendingChanges() ?? false;
     const hasSyncDraftDivergence = lastCleanServerBodyRef.current !== null && latestDraftRef.current !== lastCleanServerBodyRef.current;
     if (!currentDirty && !hasPendingEditorChanges && !hasSyncDraftDivergence && !currentHasConflict) return;
     const flushedMarkdown = editorRef.current ? editorRef.current.flushMarkdown() : latestDraftRef.current;

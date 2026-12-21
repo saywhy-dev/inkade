@@ -9,6 +9,7 @@ import {
   runHookCommand,
   writeHookDegradedDiagnostic,
 } from "./hook.ts";
+import { harnessWakeProfileSchema } from "@inkade/core";
 import { composeSignalWithDeadline, isTimeoutError } from "@inkade/sdk";
 import { resolveMcpTargetBaseUrlWithSecret } from "./local-discovery.ts";
 import { runMcpBridge, type BridgeFetchLike } from "./mcp-bridge.ts";
@@ -401,7 +402,10 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         if (!rawJson) {
           throw new Error("Missing --json payload for `inkade profile save`");
         }
-        const parsedProfile = JSON.parse(rawJson) as Parameters<typeof saveUserHarnessProfile>[0];
+        const rawProfile: unknown = JSON.parse(rawJson);
+        const parsedProfile = harnessWakeProfileSchema
+          .omit({ source: true })
+          .parse(rawProfile);
         const savedPath = saveUserHarnessProfile(parsedProfile, { env });
         stdout.write(`${JSON.stringify({ savedPath })}\n`);
         return 0;

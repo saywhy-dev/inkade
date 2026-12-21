@@ -11,6 +11,7 @@ import {
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
+  isPlainRecord,
   SUPPORTED_LOCALES,
   type AttachmentId,
   type CreatePdfAnnotationInput,
@@ -178,11 +179,9 @@ export class PdfService {
     const payload = result.derivatives.find((entry) => entry.kind === BLOB_DERIVATIVE_KINDS.byKey.PdfPages);
     if (!payload) return { totalPages: 1, pages: [] };
     try {
-      const parsed = JSON.parse(payload.payloadJson) as {
-        readonly totalPages?: number;
-        readonly pages?: unknown;
-      };
-      const rawPages = Array.isArray(parsed.pages) ? parsed.pages : [];
+      const parsed: unknown = JSON.parse(payload.payloadJson);
+      const record = isPlainRecord(parsed) ? parsed : null;
+      const rawPages = record && Array.isArray(record.pages) ? record.pages : [];
       const pages: PdfExtractedPage[] = rawPages.filter(
         (page): page is PdfExtractedPage =>
           typeof page === "object" &&
@@ -190,7 +189,8 @@ export class PdfService {
           typeof (page as PdfExtractedPage).page === "number" &&
           typeof (page as PdfExtractedPage).text === "string",
       );
-      return { totalPages: parsed.totalPages ?? 1, pages };
+      const totalPages = record && typeof record.totalPages === "number" ? record.totalPages : 1;
+      return { totalPages, pages };
     } catch {
       // intentional-fallback: a malformed processor payload falls back to an empty page set.
       return { totalPages: 1, pages: [] };

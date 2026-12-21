@@ -3,10 +3,12 @@ import {
   asOutlineNodeId,
   type DocumentId,
   markdownToPlainText,
+  outlineBatchOperationSchema,
   type OutlineBatchOperation,
   type OutlineNode,
   type OutlineNodeId,
 } from "@inkade/core";
+import { z } from "zod";
 import {
   doesDraftOwnerMatch,
   resolveCurrentDraftOwnerKey,
@@ -54,32 +56,40 @@ function computeBaselineCreateCounts(nodes: readonly OutlineNode[]): Record<stri
   return counts;
 }
 
+const STORED_EMERGENCY_OUTLINE_OPS_SCHEMA = z.object({
+  documentId: z.string(),
+  operations: z.array(outlineBatchOperationSchema),
+  baseCreateCounts: z.record(z.string(), z.unknown()),
+  updatedAt: z.string(),
+  ownerKey: z.unknown().optional(),
+});
+
 export function readStoredEmergencyOutlineOps(
   workspaceScope: string,
   documentId: DocumentId,
 ): StoredEmergencyOutlineSnapshot | null {
   if (typeof window === "undefined") return null;
-  const parsed = readLocalStorageJson<Partial<StoredEmergencyOutlineSnapshot>>(
+  const raw = readLocalStorageJson(
     emergencyOutlineOpsKey(workspaceScope, documentId),
   );
-  if (
-    !parsed ||
-    typeof parsed !== "object" ||
-    parsed.documentId !== documentId ||
-    !Array.isArray(parsed.operations) ||
-    !parsed.baseCreateCounts ||
-    typeof parsed.baseCreateCounts !== "object" ||
-    typeof parsed.updatedAt !== "string"
-  ) {
+  const parsedResult = STORED_EMERGENCY_OUTLINE_OPS_SCHEMA.safeParse(raw);
+  if (!parsedResult.success || parsedResult.data.documentId !== documentId) {
     return null;
   }
+  const parsed = parsedResult.data;
   if (!doesDraftOwnerMatch(parsed.ownerKey, resolveCurrentDraftOwnerKey(workspaceScope))) {
     return null;
+  }
+  const baseCreateCounts: Record<string, number> = {};
+  for (const [key, value] of Object.entries(parsed.baseCreateCounts)) {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      baseCreateCounts[key] = value;
+    }
   }
   return {
     documentId,
     operations: parsed.operations,
-    baseCreateCounts: parsed.baseCreateCounts,
+    baseCreateCounts,
     updatedAt: parsed.updatedAt,
     ...(typeof parsed.ownerKey === "string" && parsed.ownerKey.trim().length > 0
       ? { ownerKey: parsed.ownerKey.trim() }

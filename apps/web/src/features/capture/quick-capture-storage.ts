@@ -111,7 +111,7 @@ function normalizeValidatedSpace(parsed: z.infer<typeof CACHED_SPACE_SCHEMA>): S
 }
 
 export function readCachedCaptureSpaces(): readonly Space[] {
-  const raw = readStorageJson<unknown>(getLocalStorage(), QUICK_CAPTURE_STORAGE_KEYS.cachedSpaces);
+  const raw = readStorageJson(getLocalStorage(), QUICK_CAPTURE_STORAGE_KEYS.cachedSpaces);
   const parsed = z.array(CACHED_SPACE_SCHEMA).safeParse(raw);
   if (!parsed.success) return [];
   return parsed.data.map(normalizeValidatedSpace);
@@ -167,7 +167,7 @@ function resolveQuickCaptureOwnerKey(storage: Storage | undefined): string | und
 
 export function readQuickCaptureDraft(): StoredQuickCaptureDraft | null {
   const storage = getLocalStorage();
-  const raw = readStorageJson<unknown>(storage, QUICK_CAPTURE_STORAGE_KEYS.draft);
+  const raw = readStorageJson(storage, QUICK_CAPTURE_STORAGE_KEYS.draft);
   if (!raw) return null;
   const parsed = QUICK_CAPTURE_DRAFT_SCHEMA.safeParse(raw);
   if (!parsed.success) return null;
@@ -202,7 +202,7 @@ export function readCachedCaptureWhoami(
   const cleanUrl = serverUrl.trim();
   const cleanToken = token.trim();
   if (!cleanUrl || !cleanToken) return null;
-  const raw = readStorageJson<unknown>(getLocalStorage(), QUICK_CAPTURE_STORAGE_KEYS.cachedWhoami);
+  const raw = readStorageJson(getLocalStorage(), QUICK_CAPTURE_STORAGE_KEYS.cachedWhoami);
   if (!isPlainRecord(raw)) return null;
   if (raw.serverUrl !== normalizeBaseUrl(cleanUrl)) return null;
   if (raw.tokenHash !== sha256Hex(cleanToken).slice(0, 16)) return null;

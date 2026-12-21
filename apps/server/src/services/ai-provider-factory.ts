@@ -6,6 +6,7 @@ import {
   EMBEDDING_PROVIDER_PRESETS,
   INKADE_ERROR_CODES,
   InkadeError,
+  isPlainRecord,
   type AiProviderPreset,
   type EmbeddingProviderPreset,
 } from "@inkade/core";
@@ -249,12 +250,14 @@ export function extractUpstreamErrorMessage(
     const rec = err as { responseBody?: string; message?: string };
     if (typeof rec.responseBody === "string" && rec.responseBody.trim()) {
       try {
-        const parsed = JSON.parse(rec.responseBody) as {
-          error?: { message?: string };
-          message?: string;
-        };
-        if (parsed.error?.message) message = parsed.error.message;
-        else if (parsed.message) message = parsed.message;
+        const parsed: unknown = JSON.parse(rec.responseBody);
+        if (isPlainRecord(parsed)) {
+          if (isPlainRecord(parsed.error) && typeof parsed.error.message === "string" && parsed.error.message) {
+            message = parsed.error.message;
+          } else if (typeof parsed.message === "string" && parsed.message) {
+            message = parsed.message;
+          }
+        }
       } catch {
         // intentional-fallback: provider error bodies are not guaranteed to be JSON. Keep the
         // `message`/fallback below so diagnostics stay useful without leaking response bytes.

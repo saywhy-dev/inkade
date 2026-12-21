@@ -1,6 +1,6 @@
 import type { ClipperFetchLike, ExtractedArticle } from "@inkade/clipper-core/extractor";
 import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
-import { ignoreExpectedError, normalizeBaseUrl, stripTagPrefix } from "@inkade/core/pure";
+import { ignoreExpectedError, isPlainRecord, normalizeBaseUrl, stripTagPrefix } from "@inkade/core/pure";
 import {
   composeSignalWithDeadline,
   createAbortError,
@@ -349,10 +349,8 @@ function parseJsonSummaryPayload(raw: string): { summary: string; tags: string[]
   const end = cleaned.lastIndexOf("}");
   if (start === -1 || end <= start) return null;
   try {
-    const parsed = JSON.parse(cleaned.slice(start, end + 1)) as {
-      readonly summary?: unknown;
-      readonly tags?: unknown;
-    };
+    const parsed: unknown = JSON.parse(cleaned.slice(start, end + 1));
+    if (!isPlainRecord(parsed)) return null;
     const summary = typeof parsed.summary === "string" ? parsed.summary.trim() : "";
     const tags = Array.isArray(parsed.tags)
       ? parsed.tags

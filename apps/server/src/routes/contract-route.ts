@@ -264,7 +264,7 @@ export async function parseContractOptionalJson<
   schema: S & NoInfer<ContractJsonSchema<D, S>>,
   options?: { readonly maxBytes?: number | undefined; readonly message?: string | undefined },
 ): Promise<z.output<S>> {
-  const rawBody = await parseOptionalJsonBody<unknown>(
+  const rawBody = await parseOptionalJsonBody(
     c.req.raw,
     options?.maxBytes ?? DEFAULT_JSON_BODY_MAX_BYTES,
   );

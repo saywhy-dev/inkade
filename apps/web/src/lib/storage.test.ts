@@ -66,7 +66,7 @@ describe("lib/storage safe web storage helpers", () => {
     expect(readStorageString(storage, "blank")).toBeNull();
 
     expect(writeStorageJson(storage, "obj", { a: 1, b: "ok" })).toBe(true);
-    expect(readStorageJson<{ readonly a: number; readonly b: string }>(storage, "obj")).toEqual({
+    expect(readStorageJson(storage, "obj")).toEqual({
       a: 1,
       b: "ok",
     });

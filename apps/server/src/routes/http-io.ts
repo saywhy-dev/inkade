@@ -42,16 +42,16 @@ async function readBodyTextOrThrow(
 /**
  * Parses a required JSON request body, throwing `400 VALIDATION_ERROR` on empty or malformed JSON.
  */
-export async function parseJsonBodyOrThrow<T = unknown>(
+export async function parseJsonBodyOrThrow(
   req: LimitedBodySource,
   maxBytes: number = DEFAULT_JSON_BODY_MAX_BYTES,
-): Promise<T> {
+): Promise<unknown> {
   const text = await readBodyTextOrThrow(req, maxBytes);
   if (text.trim().length === 0) {
     throw new InkadeError("VALIDATION_ERROR", "JSON request body is required");
   }
   try {
-    return JSON.parse(text) as T;
+    return JSON.parse(text) as unknown;
   } catch {
     throw new InkadeError("VALIDATION_ERROR", "Malformed JSON request body");
   }
@@ -61,16 +61,16 @@ export async function parseJsonBodyOrThrow<T = unknown>(
  * Parses an optional JSON request body: returns `{}` when empty, and throws `400 VALIDATION_ERROR`
  * when non-empty JSON is syntactically malformed.
  */
-export async function parseOptionalJsonBody<T = Record<string, unknown>>(
+export async function parseOptionalJsonBody(
   req: LimitedBodySource,
   maxBytes: number = DEFAULT_JSON_BODY_MAX_BYTES,
-): Promise<T> {
+): Promise<unknown> {
   const text = await readBodyTextOrThrow(req, maxBytes);
   if (text.trim().length === 0) {
-    return {} as T;
+    return {};
   }
   try {
-    return JSON.parse(text) as T;
+    return JSON.parse(text) as unknown;
   } catch {
     throw new InkadeError("VALIDATION_ERROR", "Malformed JSON request body");
   }
@@ -197,7 +197,7 @@ export async function readMultipartFileOrBase64(
     return { kind: "multipart", formData, file };
   }
 
-  const rawJson = await parseJsonBodyOrThrow<unknown>(c.req.raw, maxBytes);
+  const rawJson = await parseJsonBodyOrThrow(c.req.raw, maxBytes);
   if (!rawJson || typeof rawJson !== "object" || Array.isArray(rawJson)) {
     throw new InkadeError("VALIDATION_ERROR", "JSON object body is required");
   }

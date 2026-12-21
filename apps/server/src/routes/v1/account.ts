@@ -3,6 +3,7 @@ import {
   AUDIT_PRINCIPAL_KINDS,
   DEFAULT_LOCAL_OWNER_ID,
   InkadeError,
+  isPlainRecord,
   type ApiTokenId,
 } from "@inkade/core";
 import {
@@ -37,15 +38,18 @@ async function extractAuthErrorMessage(response: Response): Promise<string> {
   }
   if (!raw.trim()) return "Failed to change password";
   try {
-    const parsed = JSON.parse(raw) as {
-      readonly message?: unknown;
-      readonly error?: { readonly message?: unknown } | undefined;
-    };
-    if (typeof parsed.message === "string" && parsed.message.trim()) {
-      return parsed.message.trim();
-    }
-    if (typeof parsed.error?.message === "string" && parsed.error.message.trim()) {
-      return parsed.error.message.trim();
+    const parsed: unknown = JSON.parse(raw);
+    if (isPlainRecord(parsed)) {
+      if (typeof parsed.message === "string" && parsed.message.trim()) {
+        return parsed.message.trim();
+      }
+      if (
+        isPlainRecord(parsed.error) &&
+        typeof parsed.error.message === "string" &&
+        parsed.error.message.trim()
+      ) {
+        return parsed.error.message.trim();
+      }
     }
   } catch {
     // intentional-fallback: best-effort operation failed; use safe fallback value

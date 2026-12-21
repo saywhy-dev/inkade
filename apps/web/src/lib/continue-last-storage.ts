@@ -69,7 +69,7 @@ function parseContinueLastRecord(raw: unknown): ContinueLastOutlineRecord | null
 export function readContinueLastOutline(
   identity: ContinueLastOutlineIdentity,
 ): ContinueLastOutlineRecord | null {
-  const raw = readLocalStorageJson<unknown>(continueLastOutlineStorageKey(identity));
+  const raw = readLocalStorageJson(continueLastOutlineStorageKey(identity));
   return parseContinueLastRecord(raw);
 }
 

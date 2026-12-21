@@ -269,30 +269,30 @@ describe("ArticleEditor stable command executor, selection state, triggers, find
     if (!handle) throw new Error("Expected mounted ArticleEditorHandle");
 
     let selectionNotifications = 0;
-    const unsubscribe = handle.subscribeSelectionChange?.(() => {
+    const unsubscribe = handle.subscribeSelectionChange(() => {
       selectionNotifications += 1;
     });
     expect(selectionNotifications).toBeGreaterThanOrEqual(1);
 
-    expect(handle.setSelectionRange?.({ from: 1, to: 6 })).toBe(true);
-    expect(handle.getSelectionRange?.()).toEqual({ from: 1, to: 6 });
-    expect(handle.executeCommand?.("bold")).toBe(true);
-    expect(handle.getSelectionState?.(true).activeMarks).toContain("bold");
+    expect(handle.setSelectionRange({ from: 1, to: 6 })).toBe(true);
+    expect(handle.getSelectionRange()).toEqual({ from: 1, to: 6 });
+    expect(handle.executeCommand("bold")).toBe(true);
+    expect(handle.getSelectionState(true).activeMarks).toContain("bold");
     expect(handle.flushMarkdown()).toContain("**Alpha**");
 
-    expect(handle.setFindQuery?.("alpha")).toEqual({ current: 1, total: 2 });
-    expect(handle.stepFindMatch?.("next")).toEqual({ current: 2, total: 2 });
-    handle.clearFind?.();
+    expect(handle.setFindQuery("alpha")).toEqual({ current: 1, total: 2 });
+    expect(handle.stepFindMatch("next")).toEqual({ current: 2, total: 2 });
+    handle.clearFind();
 
-    handle.setImeSuppressed?.(true);
+    handle.setImeSuppressed(true);
     const pm = domEnv!.container.querySelector<HTMLElement>(".ProseMirror");
     expect(pm?.getAttribute("inputmode")).toBe("none");
-    handle.setImeSuppressed?.(false);
+    handle.setImeSuppressed(false);
     expect(pm?.getAttribute("inputmode")).toBeNull();
 
     const countBeforeUnsub = selectionNotifications;
-    unsubscribe?.();
-    handle.setSelectionRange?.({ from: 1, to: 2 });
+    unsubscribe();
+    handle.setSelectionRange({ from: 1, to: 2 });
     expect(selectionNotifications).toBe(countBeforeUnsub);
   });
 });

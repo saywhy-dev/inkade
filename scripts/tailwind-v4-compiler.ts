@@ -101,6 +101,27 @@ async function readLoadedStylesheet(filePath: string): Promise<TailwindLoadedSty
   };
 }
 
+function resolvePackageStylesheetRelativePath(pkgRaw: unknown, subPath: string): string | undefined {
+  if (typeof pkgRaw === "object" && pkgRaw !== null && !Array.isArray(pkgRaw)) {
+    const entryKey = subPath ? `./${subPath}` : ".";
+    const exportsField = "exports" in pkgRaw ? pkgRaw.exports : undefined;
+    const exp =
+      typeof exportsField === "object" && exportsField !== null && !Array.isArray(exportsField)
+        ? (exportsField as Record<string, unknown>)[entryKey]
+        : undefined;
+    if (typeof exp === "string") return exp;
+    if (typeof exp === "object" && exp !== null && !Array.isArray(exp)) {
+      if ("style" in exp && typeof exp.style === "string") return exp.style;
+      if ("default" in exp && typeof exp.default === "string") return exp.default;
+    }
+    if (!subPath && "style" in pkgRaw && typeof pkgRaw.style === "string") {
+      return pkgRaw.style;
+    }
+  }
+  if (!subPath) return undefined;
+  return subPath.endsWith(".css") ? subPath : `${subPath}.css`;
+}
+
 /**
  * Resolves `@import` specifiers inside Tailwind v4 CSS entrypoints without
  * depending on `@tailwindcss/vite` or `lightningcss`.
@@ -141,22 +162,8 @@ async function resolveTailwindCssImport(
     if (!pkgJsonPath) continue;
 
     const pkgDir = dirname(pkgJsonPath);
-    const pkg = JSON.parse(await readFile(pkgJsonPath, "utf8")) as {
-      style?: string;
-      exports?: Record<string, string | { style?: string; default?: string }>;
-    };
-
-    const entryKey = subPath ? `./${subPath}` : ".";
-    const exp = pkg.exports?.[entryKey];
-    let rel: string | undefined =
-      typeof exp === "string" ? exp : (exp?.style ?? exp?.default);
-
-    if (!rel && !subPath && pkg.style) {
-      rel = pkg.style;
-    }
-    if (!rel && subPath) {
-      rel = subPath.endsWith(".css") ? subPath : `${subPath}.css`;
-    }
+    const pkgRaw: unknown = JSON.parse(await readFile(pkgJsonPath, "utf8"));
+    const rel = resolvePackageStylesheetRelativePath(pkgRaw, subPath);
 
     if (rel) {
       const candidate = resolve(pkgDir, rel);

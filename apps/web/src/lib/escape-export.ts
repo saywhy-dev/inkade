@@ -9,7 +9,7 @@ import type {
   OutboxMutationRecord,
 } from "@inkade/sync-engine";
 import { strToU8, zipSync } from "fflate";
-import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
+import { CORE_ENTITY_TYPES, isPlainRecord, SYNC_OP_NAMES } from "@inkade/core";
 
 const BASE64_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -117,8 +117,8 @@ function readSupplementalDraftForStorageKey(
 ): SupplementalEscapeDraft | null {
   if (key.startsWith("inkade:new-doc-draft:v1:")) {
     if (readStorageRaw(storage, key) === null) return null;
-    const parsed = readStorageJson<Record<string, unknown>>(storage, key);
-    if (!parsed || typeof parsed !== "object") return null;
+    const parsed = readStorageJson(storage, key);
+    if (!isPlainRecord(parsed)) return null;
     const draftKey = key.slice(key.lastIndexOf(":") + 1);
     if (seen.has(`queue:${draftKey}`)) return null;
     const title = typeof parsed.title === "string" ? parsed.title : draftKey;
@@ -134,8 +134,8 @@ function readSupplementalDraftForStorageKey(
   }
   if (key.startsWith(EMERGENCY_OUTLINE_OPS_PREFIX)) {
     if (seen.has(`outline-ops:${key}`)) return null;
-    const parsed = readStorageJson<Record<string, unknown>>(storage, key);
-    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.operations)) return null;
+    const parsed = readStorageJson(storage, key);
+    if (!isPlainRecord(parsed) || !Array.isArray(parsed.operations)) return null;
     if (parsed.operations.length === 0) return null;
     const docId = extractScopedStorageDocId(key, EMERGENCY_OUTLINE_OPS_PREFIX);
     if (!docId) return null;
@@ -148,8 +148,8 @@ function readSupplementalDraftForStorageKey(
   }
   if (!key.startsWith(EMERGENCY_ARTICLE_DRAFT_PREFIX)) return null;
   if (seen.has(`draft:${key}`)) return null;
-  const parsed = readStorageJson<Record<string, unknown>>(storage, key);
-  if (!parsed || typeof parsed !== "object") return null;
+  const parsed = readStorageJson(storage, key);
+  if (!isPlainRecord(parsed)) return null;
   const contentMarkdown =
     typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "";
   if (!contentMarkdown.trim()) return null;

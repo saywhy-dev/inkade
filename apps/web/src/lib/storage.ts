@@ -41,11 +41,22 @@ export function removeStorageKey(storage: Storage | undefined, key: string): voi
   }
 }
 
-export function readStorageJson<T>(storage: Storage | undefined, key: string): T | null {
+export function readStorageJson(storage: Storage | undefined, key: string): unknown;
+export function readStorageJson<T>(
+  storage: Storage | undefined,
+  key: string,
+  parse: (raw: unknown) => T | null,
+): T | null;
+export function readStorageJson<T>(
+  storage: Storage | undefined,
+  key: string,
+  parse?: (raw: unknown) => T | null,
+): unknown {
   const raw = readStorageRaw(storage, key);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as T;
+    const parsed: unknown = JSON.parse(raw);
+    return parse ? parse(parsed) : parsed;
   } catch {
     // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
@@ -69,8 +80,17 @@ function defaultLocalStorage(): Storage | undefined {
   return typeof window !== "undefined" ? window.localStorage : undefined;
 }
 
-export function readLocalStorageJson<T>(key: string): T | null {
-  return readStorageJson<T>(defaultLocalStorage(), key);
+export function readLocalStorageJson(key: string): unknown;
+export function readLocalStorageJson<T>(
+  key: string,
+  parse: (raw: unknown) => T | null,
+): T | null;
+export function readLocalStorageJson<T>(
+  key: string,
+  parse?: (raw: unknown) => T | null,
+): unknown {
+  const storage = defaultLocalStorage();
+  return parse ? readStorageJson(storage, key, parse) : readStorageJson(storage, key);
 }
 
 export function writeLocalStorageJson(key: string, value: unknown): boolean {

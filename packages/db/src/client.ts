@@ -306,7 +306,8 @@ function readLastAppliedMigrationCreatedAt(sqlite: Database): number | null {
 function hasPendingDiskMigrations(sqlite: Database, migrationsFolder: string): boolean {
   try {
     const journalRaw = readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8");
-    const journal = JSON.parse(journalRaw) as { readonly entries?: unknown };
+    const journal: unknown = JSON.parse(journalRaw);
+    if (typeof journal !== "object" || journal === null || !("entries" in journal)) return true;
     if (!Array.isArray(journal.entries)) return true;
     const lastApplied = readLastAppliedMigrationCreatedAt(sqlite);
     return journal.entries.some((entry) => {

@@ -1,4 +1,4 @@
-import { asDocumentId, type DocumentId } from "@inkade/core";
+import { asDocumentId, isPlainRecord, type DocumentId } from "@inkade/core";
 import {
   doesDraftOwnerMatch,
   resolveCurrentDraftOwnerKey,
@@ -71,12 +71,11 @@ export function readStoredEmergencyArticleDraft(
   documentId: DocumentId,
 ): StoredEmergencyArticleDraft | null {
   if (typeof window === "undefined") return null;
-  const parsed = readLocalStorageJson<Partial<StoredEmergencyArticleDraft>>(
+  const parsed = readLocalStorageJson(
     emergencyArticleDraftKey(workspaceScope, documentId),
   );
   if (
-    !parsed ||
-    typeof parsed !== "object" ||
+    !isPlainRecord(parsed) ||
     parsed.documentId !== documentId ||
     typeof parsed.baseVersion !== "number" ||
     typeof parsed.cleanMarkdown !== "string" ||

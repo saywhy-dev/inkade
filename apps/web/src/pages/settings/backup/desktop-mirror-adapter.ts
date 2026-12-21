@@ -9,6 +9,7 @@ import type { InkadeClient } from "@inkade/sdk";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { saveBlob } from "@inkade/ui";
 import { strToU8, zipSync } from "fflate";
+import { z } from "zod";
 import { collectMirrorDocuments, toMirrorSpaces } from "../../../features/desktop/mirror-documents.ts";
 import { readLocalStorageJson, writeLocalStorageJson } from "../../../lib/storage.ts";
 import { assertNamespaceNotSupersededByStorageMigration } from "../../../lib/sync-runtime/web-storage-migration-guard.ts";
@@ -76,23 +77,46 @@ export interface WebMirrorExportPackage {
   readonly downloaded: boolean;
 }
 
+const WEB_MIRROR_EXPORT_MANIFEST_SCHEMA: z.ZodType<WebMirrorExportManifest> = z.object({
+  manifestVersion: z.literal(1),
+  kind: z.literal("inkade-markdown-export"),
+  scope: z.literal("markdown-only"),
+  mode: z.enum(["full", "incremental"]),
+  seq: z.number(),
+  baseManifestSha256: z.string().nullable(),
+  exportedAt: z.string(),
+  documentCount: z.number(),
+  completeness: z.literal("complete"),
+  deletedPaths: z.array(z.string()),
+  files: z.array(
+    z.object({
+      path: z.string(),
+      documentId: z.string(),
+      sha256: z.string(),
+      byteLength: z.number(),
+    }),
+  ),
+});
+
+const WEB_MIRROR_EXPORT_BASELINE_SCHEMA = z.object({
+  seq: z.number().int(),
+  manifestSha256: z.string(),
+  exportedAt: z.string().optional(),
+  fileSha256ByPath: z.record(z.string(), z.string()),
+  manifest: WEB_MIRROR_EXPORT_MANIFEST_SCHEMA,
+});
+
 export function readWebMirrorExportBaseline(
   scope?: WebMirrorExportBaselineScope | null,
 ): WebMirrorExportBaseline | null {
   const key = resolveWebMirrorExportBaselineStorageKey(scope);
   if (key === null) return null;
-  const saved = readLocalStorageJson<Partial<WebMirrorExportBaseline>>(key);
-  if (!saved || typeof saved !== "object") return null;
-  if (!Number.isInteger(saved.seq) || typeof saved.manifestSha256 !== "string") return null;
-  if (
-    typeof saved.manifest !== "object" ||
-    saved.manifest === null ||
-    typeof saved.fileSha256ByPath !== "object" ||
-    saved.fileSha256ByPath === null
-  ) {
-    return null;
-  }
-  return saved as WebMirrorExportBaseline;
+  const parsed = WEB_MIRROR_EXPORT_BASELINE_SCHEMA.safeParse(readLocalStorageJson(key));
+  if (!parsed.success) return null;
+  return {
+    ...parsed.data,
+    exportedAt: parsed.data.exportedAt ?? parsed.data.manifest.exportedAt,
+  };
 }
 
 export function writeWebMirrorExportBaseline(

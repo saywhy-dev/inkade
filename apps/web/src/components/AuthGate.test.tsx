@@ -395,7 +395,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     const cachedWhoami = makeValidCachedWhoami({ userId: "usr_offline" });
     setSessionHintForWhoami(cachedWhoami);
     writeCachedSessionSnapshot(
-      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
       cachedWhoami as never,
     );
 
@@ -439,7 +439,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     const rejectedWhoami = makeValidCachedWhoami({ userId: "usr_rejected" });
     setSessionHintForWhoami(rejectedWhoami);
     writeCachedSessionSnapshot(
-      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
       rejectedWhoami as never,
     );
 
@@ -485,7 +485,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     const initialCachedWhoami = makeValidCachedWhoami({ userId: "usr_cached" });
     setSessionHintForWhoami(initialCachedWhoami);
     writeCachedSessionSnapshot(
-      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
       initialCachedWhoami as never,
     );
 
@@ -1134,7 +1134,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     const aliceWhoami = makeValidCachedWhoami({ userId: "usr_alice", tokenName: "Alice" });
     setSessionHintForWhoami(aliceWhoami);
     writeCachedSessionSnapshot(
-      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
       aliceWhoami as never,
       "http://localhost",
     );
@@ -1152,7 +1152,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       userId: null,
     });
     writeCachedSessionSnapshot(
-      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
       aliceTokenWhoami as never,
       "http://localhost",
     );
@@ -1309,7 +1309,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       const aliceWhoami = makeValidCachedWhoami({ userId: "usr_alice" });
       setSessionHintForWhoami(aliceWhoami);
       writeCachedSessionSnapshot(
-        { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
         aliceWhoami as never,
         scope,
       );
@@ -1350,7 +1350,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
 
       authMode = "403";
       writeCachedSessionSnapshot(
-        { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
         aliceWhoami as never,
         scope,
       );
@@ -1370,7 +1370,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       // Part 2: Confirmed cold-start TOKEN_REVOKED (without WebSyncProvider!) physically wipes DBs via SyncNamespaceRegistry
       authMode = "revoked";
       writeCachedSessionSnapshot(
-        { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
         aliceWhoami as never,
         scope,
       );

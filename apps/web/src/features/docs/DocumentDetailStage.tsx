@@ -171,7 +171,7 @@ function buildArticleEditBridgeActions({
         const sourceDoc = state.documentId ? doc : ((await draft.ensureMaterializedDoc({ kind: "article" })) ?? doc);
         await state.extractArticleSelectionToDoc({
           sourceDoc, markdown: payload.markdown, titleHint: payload.titleHint, replaceRange: payload.replaceRange,
-          onReplaceSourceRange: (range, target) => stage.editorRef.current?.replaceRangeWithWikilink?.(range, target),
+          onReplaceSourceRange: (range, target) => stage.editorRef.current?.replaceRangeWithWikilink(range, target),
         });
       })();
     },

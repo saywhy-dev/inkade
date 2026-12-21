@@ -57,7 +57,7 @@ function isAuditEntry(value: unknown): value is SessionExitAuditEntry {
 
 /** Reads the bounded audit trail (newest first). Never contains document text or credentials. */
 export function listSessionExitAudit(): readonly SessionExitAuditEntry[] {
-  const parsed = readStorageJson<unknown>(defaultStorage(), SESSION_EXIT_AUDIT_STORAGE_KEY);
+  const parsed = readStorageJson(defaultStorage(), SESSION_EXIT_AUDIT_STORAGE_KEY);
   if (!Array.isArray(parsed)) return [];
   return parsed.filter(isAuditEntry);
 }
