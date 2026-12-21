@@ -420,6 +420,7 @@ export function useTaskConvertNoteMutation(params: {
           onUndo: async () => {
             await undoTaskNoteConversion({
               client,
+              syncCtx,
               result,
               updateTaskNote: updateNoteWithFallback,
               trashArticle: async (docId) => {

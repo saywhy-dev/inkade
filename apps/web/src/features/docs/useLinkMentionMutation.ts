@@ -26,6 +26,7 @@ export function useLinkMentionMutation({
     {
       mutationFn: async (client, mention) => {
         if (!doc) return;
+        // Authoritative pre-write read for direct REST RMW; replicaStore may lag until SSE pull.
         if (mention.nodeId) {
           const nodes = await client.outlineNodes.list(mention.documentId);
           const targetNode = nodes.find((n) => n.id === mention.nodeId);

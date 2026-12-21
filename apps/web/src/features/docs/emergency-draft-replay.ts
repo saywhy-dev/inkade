@@ -9,12 +9,12 @@ import type { SyncEngine } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { dispatchKeepaliveDocumentUpdate } from "../../lib/api.ts";
+import type { StoredEmergencyArticleDraft } from "../shell/unload-draft/article-storage.ts";
 import {
-  clearStoredEmergencyArticleDraftIfUnchanged,
-  readStoredEmergencyArticleDraft,
-  writeStoredEmergencyArticleDraft,
-  type StoredEmergencyArticleDraft,
-} from "../shell/unload-draft-persistence.ts";
+  clearWebArticleEmergencyDraftIfUnchanged,
+  readWebArticleEmergencyDraft,
+  writeWebArticleEmergencyDraft,
+} from "../shell/web-draft-safety-store.ts";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import type { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
 
@@ -35,7 +35,7 @@ export function replayEmergencyDraftOnline(args: {
     .then(async (latest) => {
       const latestBody = stripLeadingDuplicateTitle(latest.contentMarkdown, latest.title);
       if (latestBody === emergency.contentMarkdown || latest.contentMarkdown === emergency.contentMarkdown) {
-        clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, documentId, emergency);
+        clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, documentId, emergency);
         queryClient.setQueryData(inkadeQueryKeys.document(latest.id), latest);
         onMarkSynced(latestBody);
         return;
@@ -47,7 +47,7 @@ export function replayEmergencyDraftOnline(args: {
         expectedVersion,
         silent: true,
       });
-      clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, documentId, emergency);
+      clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, documentId, emergency);
       onMarkSynced(emergency.contentMarkdown);
     });
 }
@@ -78,7 +78,7 @@ export function dispatchArticleUnloadBackup(args: {
 
   let persistedOk = !localPersistFailed;
   if (!skipLocalWrite) {
-    persistedOk = writeStoredEmergencyArticleDraft(workspaceScope, {
+    persistedOk = writeWebArticleEmergencyDraft(workspaceScope, {
       documentId: currentDocId,
       baseVersion: currentDoc.version,
       cleanMarkdown: cleanBody,
@@ -107,7 +107,7 @@ export function dispatchArticleUnloadBackup(args: {
 
   if (!isSyncOfflineNow(engine)) {
     const persistedSnapshot = persistedOk
-      ? readStoredEmergencyArticleDraft(workspaceScope, currentDocId)
+      ? readWebArticleEmergencyDraft(workspaceScope, currentDocId)
       : null;
     const keepaliveResult = dispatchKeepaliveDocumentUpdate(client, {
       documentId: currentDocId,
@@ -118,7 +118,7 @@ export function dispatchArticleUnloadBackup(args: {
       void keepaliveResult.promise
         .then((updated) => {
           if (persistedSnapshot) {
-            clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, currentDocId, persistedSnapshot);
+            clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, currentDocId, persistedSnapshot);
           }
           queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
           if (latestDraftRef.current === flushedMarkdown && !localPersistFailed) {

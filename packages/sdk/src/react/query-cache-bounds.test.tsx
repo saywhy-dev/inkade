@@ -165,13 +165,13 @@ afterEach(async () => {
     });
     activeDom.window.close();
     activeDom = null;
+    for (const key of DOM_KEYS) {
+      const prev = savedDescriptors.get(key);
+      if (prev) Object.defineProperty(globalThis, key, prev);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+    savedDescriptors.clear();
   }
-  for (const key of DOM_KEYS) {
-    const prev = savedDescriptors.get(key);
-    if (prev) Object.defineProperty(globalThis, key, prev);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  savedDescriptors.clear();
 });
 
 describe("@inkade/sdk/react bounded document detail cache", () => {

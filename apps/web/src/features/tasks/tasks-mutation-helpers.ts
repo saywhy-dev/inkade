@@ -15,6 +15,8 @@ import {
   type WorkflowStateId,
 } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
+import type { SyncReplicaQueryContext } from "@inkade/sdk/react";
+import { readTaskReplicaFirst } from "../../lib/replica-read-helpers.ts";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type { AppNavigationAdapter } from "../shell/navigation.ts";
 import { resolveDefaultWritableSpaceId } from "../shell/new-doc-draft.ts";
@@ -197,13 +199,18 @@ export async function convertTaskNoteToDocument(options: {
 
 export async function undoTaskNoteConversion(options: {
   readonly client: InkadeClient;
+  readonly syncCtx?: SyncReplicaQueryContext | null | undefined;
   readonly result: NoteConversionResult;
   readonly updateTaskNote?: (task: TaskRecord, descriptionMarkdown: string) => Promise<void>;
   readonly trashArticle?: (documentId: DocumentId) => Promise<void>;
 }): Promise<void> {
-  const { client, result, updateTaskNote, trashArticle } = options;
+  const { client, syncCtx, result, updateTaskNote, trashArticle } = options;
   const { article, nextNote, beforeNote, wikilinkSnippet, task } = result;
-  const liveTask = await client.tasks.get(task.id).catch(() => task);
+  // Authoritative pre-write read for direct REST RMW; replicaStore may lag until SSE pull.
+  const liveTask =
+    updateTaskNote && syncCtx?.engine
+      ? await readTaskReplicaFirst({ client, taskId: task.id, syncCtx }).catch(() => task)
+      : await client.tasks.get(task.id).catch(() => task);
   const currentNote = liveTask.descriptionMarkdown || nextNote;
   const revertedNote =
     currentNote === nextNote

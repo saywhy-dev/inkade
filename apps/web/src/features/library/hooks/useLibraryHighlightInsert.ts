@@ -76,6 +76,7 @@ export function useLibraryHighlightInsert(options: {
         items: selectedItems.map((item) => ({ comment: item, targetTitle: item.targetTitle })),
       });
       const result = await libraryInsertDedupe.run(dedupeKey, async () => {
+        // Authoritative pre-write read for direct REST RMW; replicaStore may lag until SSE pull.
         const target = await client.documents.get(targetDocId);
         const toc = extractToc(target.contentMarkdown);
         const lastSection = toc.at(-1);

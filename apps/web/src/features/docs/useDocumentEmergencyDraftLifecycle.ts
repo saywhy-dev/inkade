@@ -1,6 +1,6 @@
 import type { DocumentId, DocumentRecord } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
-import { DraftSafetyController, type InkadeClient, type PlatformSuspendReason } from "@inkade/sdk";
+import type { DraftSafetyController, InkadeClient, PlatformSuspendReason } from "@inkade/sdk";
 import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
 import type { SyncEngine } from "@inkade/sync-engine";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -9,14 +9,21 @@ import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useRef } f
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import {
-  clearStoredEmergencyArticleDraft,
-  clearStoredEmergencyArticleDraftIfUnchanged,
-  createEmergencyArticleDraftStorageAdapter,
   isPriorSessionEmergencyDraft,
-  readStoredEmergencyArticleDraft,
-  writeStoredEmergencyArticleDraft,
   type StoredEmergencyArticleDraft,
-} from "../shell/unload-draft-persistence.ts";
+} from "../shell/unload-draft/article-storage.ts";
+import {
+  clearWebArticleEmergencyDraft,
+  clearWebArticleEmergencyDraftIfUnchanged,
+  flushWebArticleDraftOnSuspend,
+  getWebDraftSafetyController,
+  readWebArticleEmergencyDraft,
+  registerWebDraftFlushErrorListener,
+  registerWebDraftPersistListener,
+  WEB_DRAFT_ENTITY_TYPES,
+  writeWebArticleEmergencyDraft,
+  type WebEmergencyDraftPayload,
+} from "../shell/web-draft-safety-store.ts";
 import {
   clearConflictedEmergencyDraftMarker,
   readConflictedEmergencyDraftMarker,
@@ -37,7 +44,7 @@ export function readRestorableConflictEmergencyDraft(
   workspaceScope: string,
   documentId: DocumentId,
 ): RestorableConflictEmergencyDraft | null {
-  const emergency = readStoredEmergencyArticleDraft(workspaceScope, documentId);
+  const emergency = readWebArticleEmergencyDraft(workspaceScope, documentId);
   const marker = readConflictedEmergencyDraftMarker(workspaceScope, documentId);
   if (!emergency || !marker) return null;
   return { contentMarkdown: emergency.contentMarkdown, serverDoc: marker.serverDoc };
@@ -105,9 +112,7 @@ export interface UseDocumentEmergencyDraftLifecycleOptions {
   readonly draftMarkdown: string;
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
-  readonly lastAckedServerVersionRef?:
-    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
-    | undefined;
+  readonly getLatestAckVersion?: ((docId: DocumentId) => number) | undefined;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
@@ -162,9 +167,7 @@ function applyEmergencyDraftSnapshot(args: {
   readonly activeSessionId: string | null;
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
-  readonly lastAckedServerVersionRef?:
-    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
-    | undefined;
+  readonly getLatestAckVersion?: ((docId: DocumentId) => number) | undefined;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
@@ -176,7 +179,7 @@ function applyEmergencyDraftSnapshot(args: {
 }): void {
   const {
     documentId, doc, isDirty, hasConflict, canonicalEditorBody, activeSessionId,
-    latestDraftRef, lastCleanServerBodyRef, lastAckedServerVersionRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
+    latestDraftRef, lastCleanServerBodyRef, getLatestAckVersion, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
     workspaceScope, recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, wroteEmergencyThisMountRef,
   } = args;
 
@@ -184,13 +187,13 @@ function applyEmergencyDraftSnapshot(args: {
     recoveredCommittedMarkdownRef.current = null;
   }
   if (doc && documentId && doc.kind !== DOCUMENT_KINDS.byKey.Outline && !wroteEmergencyThisMountRef.current) {
-    const emergency = readStoredEmergencyArticleDraft(workspaceScope, doc.id);
+    const emergency = readWebArticleEmergencyDraft(workspaceScope, doc.id);
     if (emergency && activeSessionId !== null && !isPriorSessionEmergencyDraft(emergency, activeSessionId)) {
       return;
     }
     const conflictMarker = readConflictedEmergencyDraftMarker(workspaceScope, doc.id);
     if (emergency && emergency.contentMarkdown === canonicalEditorBody) {
-      clearStoredEmergencyArticleDraft(workspaceScope, doc.id);
+      clearWebArticleEmergencyDraft(workspaceScope, doc.id);
       clearConflictedEmergencyDraftMarker(workspaceScope, doc.id);
       if (isDirty && latestDraftRef.current === canonicalEditorBody) {
         lastCleanServerBodyRef.current = canonicalEditorBody;
@@ -223,8 +226,8 @@ function applyEmergencyDraftSnapshot(args: {
     return;
   }
   if (!doc || isDirty || hasConflict || (!documentId && doc.version === 0)) return;
-  const acked = lastAckedServerVersionRef?.current;
-  if (acked && acked.docId === doc.id && doc.version < acked.version) return;
+  const latestAckVersion = getLatestAckVersion?.(doc.id) ?? 0;
+  if (latestAckVersion > 0 && doc.version < latestAckVersion) return;
   const divergedBeforeDirtyFlag =
     lastCleanServerBodyRef.current !== null &&
     latestDraftRef.current !== lastCleanServerBodyRef.current &&
@@ -245,9 +248,7 @@ function replayPersistedEmergencyDraft(args: {
   readonly activeSession: EmergencyDraftMountSession | null;
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
-  readonly lastAckedServerVersionRef?:
-    | React.MutableRefObject<{ readonly docId: DocumentId; readonly version: number } | null>
-    | undefined;
+  readonly getLatestAckVersion?: ((docId: DocumentId) => number) | undefined;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
@@ -275,7 +276,7 @@ function replayPersistedEmergencyDraft(args: {
   const mountReplayKey = `${documentId}:${activeSession.mountEpoch}`;
   if (evaluatedReplayMountKeyRef.current === mountReplayKey) return;
 
-  const emergency = readStoredEmergencyArticleDraft(workspaceScope, documentId);
+  const emergency = readWebArticleEmergencyDraft(workspaceScope, documentId);
   if (!emergency || !isPriorSessionEmergencyDraft(emergency, activeSession.sessionId)) {
     evaluatedReplayMountKeyRef.current = mountReplayKey;
     return;
@@ -303,7 +304,7 @@ function replayPersistedEmergencyDraft(args: {
   }
   if (emergency.contentMarkdown === canonicalEditorBody) {
     evaluatedReplayMountKeyRef.current = mountReplayKey;
-    clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+    clearWebArticleEmergencyDraft(workspaceScope, documentId);
     clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
     return;
   }
@@ -335,7 +336,7 @@ function replayPersistedEmergencyDraft(args: {
       .then(async () => {
         await engine.flushLocalDraftsNow();
         if (wroteEmergencyThisMountRef.current) return;
-        const cleared = clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, documentId, emergency);
+        const cleared = clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, documentId, emergency);
         if (cleared) {
           clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
         }
@@ -356,7 +357,7 @@ function replayPersistedEmergencyDraft(args: {
       // Only discard the recoverable local copy after the server accepted the replay and no newer
       // emergency snapshot superseded it. A failed replay keeps both the draft and conflict marker.
       if (wroteEmergencyThisMountRef.current) return;
-      const cleared = clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, documentId, emergency);
+      const cleared = clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, documentId, emergency);
       if (cleared) {
         clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
       }
@@ -382,17 +383,17 @@ function useEmergencyDraftRecoveryEffects(args: {
   } = args;
   const {
     documentId, doc, isReadOnly, isDirty, hasConflict, canonicalEditorBody,
-    latestDraftRef, lastCleanServerBodyRef, lastAckedServerVersionRef, editorRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, saveMutation,
+    latestDraftRef, lastCleanServerBodyRef, getLatestAckVersion, editorRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, saveMutation,
   } = options;
 
   useEffect(() => {
     applyEmergencyDraftSnapshot({
       documentId, doc, isDirty, hasConflict, canonicalEditorBody,
       activeSessionId: activeSession?.sessionId ?? null,
-      latestDraftRef, lastCleanServerBodyRef, lastAckedServerVersionRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
+      latestDraftRef, lastCleanServerBodyRef, getLatestAckVersion, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
       workspaceScope, recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, wroteEmergencyThisMountRef,
     });
-  }, [activeSession?.sessionId, canonicalEditorBody, doc, documentId, hasConflict, isDirty, lastAckedServerVersionRef, lastCleanServerBodyRef, latestDraftRef, recoveredCommittedMarkdownRef, recoveredEmergencyKeyRef, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
+  }, [activeSession?.sessionId, canonicalEditorBody, doc, documentId, getLatestAckVersion, hasConflict, isDirty, lastCleanServerBodyRef, latestDraftRef, recoveredCommittedMarkdownRef, recoveredEmergencyKeyRef, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
 
   useEffect(() => {
     replayPersistedEmergencyDraft({
@@ -448,7 +449,7 @@ function flushDepartingEmergencyDraft(args: {
   lastUnloadFlushSignatureRef.current = signature;
   wroteEmergencyThisMountRef.current = true;
 
-  const persistedOk = writeStoredEmergencyArticleDraft(
+  const persistedOk = writeWebArticleEmergencyDraft(
     workspaceScope,
     buildEmergencyDraftPayload({
       documentId: snapshot.documentId,
@@ -475,7 +476,7 @@ function flushDepartingEmergencyDraft(args: {
 function useDebouncedEmergencyDraftPersistence(args: {
   readonly options: UseDocumentEmergencyDraftLifecycleOptions;
   readonly activeSession: EmergencyDraftMountSession | null;
-  readonly draftSafetyRef: React.MutableRefObject<DraftSafetyController<StoredEmergencyArticleDraft> | null>;
+  readonly controller: DraftSafetyController<WebEmergencyDraftPayload>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
   readonly lastScheduledDraftSignatureRef: React.MutableRefObject<string | null>;
   readonly lastDraftPersistAtRef: React.MutableRefObject<number>;
@@ -488,19 +489,18 @@ function useDebouncedEmergencyDraftPersistence(args: {
   readonly clearLargeThrottleTimer: () => void;
 }): void {
   const {
-    options, activeSession, draftSafetyRef, lastCleanServerBodyRef, lastScheduledDraftSignatureRef,
+    options, activeSession, controller, lastCleanServerBodyRef, lastScheduledDraftSignatureRef,
     lastDraftPersistAtRef, largeThrottleTimerRef, pendingLargeDraftRef, recoveredCommittedMarkdownRef, clearLargeThrottleTimer,
   } = args;
   const { documentId, doc, isReadOnly, isDirty, hasConflict, canonicalEditorBody, draftMarkdown } = options;
 
   useEffect(() => {
-    const controller = draftSafetyRef.current;
-    if (!documentId || !controller) return;
+    if (!documentId) return;
     if (!isDirty && !hasConflict) {
       clearLargeThrottleTimer();
       lastScheduledDraftSignatureRef.current = null;
       void controller
-        .markClean("document", documentId, undefined, { deletePersisted: false })
+        .markClean(WEB_DRAFT_ENTITY_TYPES.article, documentId, undefined, { deletePersisted: false })
         .catch((error: unknown) => {
           console.warn("[draft-safety] markClean sync failed", error);
         });
@@ -512,7 +512,7 @@ function useDebouncedEmergencyDraftPersistence(args: {
       clearLargeThrottleTimer();
       lastScheduledDraftSignatureRef.current = null;
       void controller
-        .markClean("document", documentId, undefined, { deletePersisted: false })
+        .markClean(WEB_DRAFT_ENTITY_TYPES.article, documentId, undefined, { deletePersisted: false })
         .catch((error: unknown) => {
           console.warn("[draft-safety] markClean sync failed", error);
         });
@@ -537,7 +537,7 @@ function useDebouncedEmergencyDraftPersistence(args: {
     if (isLargeDraftPayload(draftMarkdown) && lastDraftPersistAtRef.current > 0) {
       const elapsed = Date.now() - lastDraftPersistAtRef.current;
       if (elapsed < LARGE_DRAFT_THROTTLE_MS) {
-        void controller.markClean("document", documentId, undefined, { deletePersisted: false });
+        void controller.markClean(WEB_DRAFT_ENTITY_TYPES.article, documentId, undefined, { deletePersisted: false });
         pendingLargeDraftRef.current = { documentId, payload };
         if (largeThrottleTimerRef.current === null) {
           const delay = Math.max(400, LARGE_DRAFT_THROTTLE_MS - elapsed);
@@ -545,12 +545,11 @@ function useDebouncedEmergencyDraftPersistence(args: {
             largeThrottleTimerRef.current = null;
             const pending = pendingLargeDraftRef.current;
             pendingLargeDraftRef.current = null;
-            const activeController = draftSafetyRef.current;
-            if (!pending || !activeController) return;
-            activeController.markDirty({
-              entityType: "document",
+            if (!pending) return;
+            controller.markDirty({
+              entityType: WEB_DRAFT_ENTITY_TYPES.article,
               entityId: pending.documentId,
-              payload: pending.payload,
+              payload: { kind: "article", draft: pending.payload },
               immediate: true,
             });
           }, delay);
@@ -561,11 +560,11 @@ function useDebouncedEmergencyDraftPersistence(args: {
 
     clearLargeThrottleTimer();
     controller.markDirty({
-      entityType: "document",
+      entityType: WEB_DRAFT_ENTITY_TYPES.article,
       entityId: documentId,
-      payload,
+      payload: { kind: "article", draft: payload },
     });
-  }, [activeSession, canonicalEditorBody, clearLargeThrottleTimer, doc, documentId, draftMarkdown, draftSafetyRef, hasConflict, isDirty, isReadOnly, largeThrottleTimerRef, lastCleanServerBodyRef, lastDraftPersistAtRef, lastScheduledDraftSignatureRef, pendingLargeDraftRef, recoveredCommittedMarkdownRef]);
+  }, [activeSession, canonicalEditorBody, clearLargeThrottleTimer, controller, doc, documentId, draftMarkdown, hasConflict, isDirty, isReadOnly, largeThrottleTimerRef, lastCleanServerBodyRef, lastDraftPersistAtRef, lastScheduledDraftSignatureRef, pendingLargeDraftRef, recoveredCommittedMarkdownRef]);
 }
 
 export function useDocumentEmergencyDraftLifecycle(
@@ -635,39 +634,33 @@ export function useDocumentEmergencyDraftLifecycle(
     pendingLargeDraftRef.current = null;
   }, []);
 
-  const draftSafetyRef = useRef<DraftSafetyController<StoredEmergencyArticleDraft> | null>(null);
-  const createDraftSafetyController = useCallback(() => {
-    const baseStorage = createEmergencyArticleDraftStorageAdapter(workspaceScope);
-    return new DraftSafetyController<StoredEmergencyArticleDraft>({
-      storage: {
-        ...baseStorage,
-        saveDraft(record) {
-          const ok = writeStoredEmergencyArticleDraft(workspaceScope, record.payload);
-          if (!ok) {
-            throw new Error(`Failed to persist emergency article draft for ${record.entityId}`);
-          }
-          lastDraftPersistAtRef.current = Date.now();
-          wroteEmergencyThisMountRef.current = true;
-        },
-      },
-      onFlushError: () => {
-        setIsDirty(true);
-        setAutosaveStatus("unsaved");
-      },
-    });
-  }, [setAutosaveStatus, setIsDirty, workspaceScope]);
+  const draftSafetyController = getWebDraftSafetyController(workspaceScope);
 
   useEffect(() => {
-    const controller = createDraftSafetyController();
-    draftSafetyRef.current = controller;
+    const unsubscribePersist = registerWebDraftPersistListener(workspaceScope, (event) => {
+      if (
+        event.entityType === WEB_DRAFT_ENTITY_TYPES.article &&
+        event.entityId === renderedDocIdRef.current
+      ) {
+        lastDraftPersistAtRef.current = Date.now();
+        wroteEmergencyThisMountRef.current = true;
+      }
+    });
+    const unsubscribeFlushError = registerWebDraftFlushErrorListener(workspaceScope, (event) => {
+      if (
+        event.entityType === WEB_DRAFT_ENTITY_TYPES.article &&
+        event.entityId === renderedDocIdRef.current
+      ) {
+        setIsDirty(true);
+        setAutosaveStatus("unsaved");
+      }
+    });
     return () => {
       clearLargeThrottleTimer();
-      controller.dispose();
-      if (draftSafetyRef.current === controller) {
-        draftSafetyRef.current = null;
-      }
+      unsubscribePersist();
+      unsubscribeFlushError();
     };
-  }, [clearLargeThrottleTimer, createDraftSafetyController]);
+  }, [clearLargeThrottleTimer, setAutosaveStatus, setIsDirty, workspaceScope]);
 
   useEffect(() => {
     if (lastActiveDocIdRef.current === documentId) return;
@@ -704,15 +697,15 @@ export function useDocumentEmergencyDraftLifecycle(
         });
       }
       if (departedToOtherDoc) {
-        void draftSafetyRef.current?.markClean("document", departingDocId, undefined, { deletePersisted: false });
+        void draftSafetyController.markClean(WEB_DRAFT_ENTITY_TYPES.article, departingDocId, undefined, { deletePersisted: false });
         capturedSnapshots.delete(departingDocId);
         activeSessions.delete(departingDocId);
       }
     };
-  }, [clearLargeThrottleTimer, documentId, editorRef, lastCleanServerBodyRef, latestDraftRef, workspaceScope]);
+  }, [clearLargeThrottleTimer, documentId, draftSafetyController, editorRef, lastCleanServerBodyRef, latestDraftRef, workspaceScope]);
 
   useDebouncedEmergencyDraftPersistence({
-    options, activeSession, draftSafetyRef, lastCleanServerBodyRef, lastScheduledDraftSignatureRef,
+    options, activeSession, controller: draftSafetyController, lastCleanServerBodyRef, lastScheduledDraftSignatureRef,
     lastDraftPersistAtRef, largeThrottleTimerRef, pendingLargeDraftRef, recoveredCommittedMarkdownRef, clearLargeThrottleTimer,
   });
 
@@ -747,15 +740,11 @@ export function useDocumentEmergencyDraftLifecycle(
       contentMarkdown: flushedMarkdown,
       session,
     });
-    let transientController: DraftSafetyController<StoredEmergencyArticleDraft> | null = null;
-    const controller = draftSafetyRef.current ?? (transientController = createDraftSafetyController());
-    controller.markDirty({
-      entityType: "document",
-      entityId: currentDocId,
-      payload: draftPayload,
-    });
-    const suspendPromise = controller.handlePlatformSuspend(suspendReason);
-    const entryFailed = controller.getEntityState("document", currentDocId).status === "failed";
+    const { promise: suspendPromise, failedSync: entryFailed } = flushWebArticleDraftOnSuspend(
+      workspaceScope,
+      draftPayload,
+      suspendReason,
+    );
     if (entryFailed) {
       lastUnloadFlushSignatureRef.current = null;
     }
@@ -770,9 +759,6 @@ export function useDocumentEmergencyDraftLifecycle(
         console.warn("[draft-safety] platform suspend flush failed", error);
         setIsDirty(true);
         setAutosaveStatus("unsaved");
-      })
-      .finally(() => {
-        transientController?.dispose();
       });
     if (currentHasConflict) {
       writeConflictedEmergencyDraftMarker(workspaceScope, {
@@ -788,7 +774,7 @@ export function useDocumentEmergencyDraftLifecycle(
       cleanBody, flushedMarkdown, latestDraftRef, lastCleanServerBodyRef,
       skipLocalWrite: true, localPersistFailed: entryFailed, setIsDirty, setAutosaveStatus,
     });
-  }, [cancelDebouncedAutosave, clearLargeThrottleTimer, client, createDraftSafetyController, editorRef, lastCleanServerBodyRef, latestDraftRef, queryClient, setAutosaveStatus, setIsDirty, syncCtx?.engine, workspaceScope]);
+  }, [cancelDebouncedAutosave, clearLargeThrottleTimer, client, editorRef, lastCleanServerBodyRef, latestDraftRef, queryClient, setAutosaveStatus, setIsDirty, syncCtx?.engine, workspaceScope]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

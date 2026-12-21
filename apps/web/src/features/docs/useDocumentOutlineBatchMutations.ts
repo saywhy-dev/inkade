@@ -19,11 +19,13 @@ import { useCallback } from "react";
 import { recordContinueLastOutlineFromBatch } from "../../lib/continue-last-record.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import {
-  clearStoredEmergencyOutlineOps,
   executeOutlineBatchWithUnloadSupport,
-  recordEmergencyOutlineOps,
   usePageUnloadingRef,
 } from "../shell/unload-draft-persistence.ts";
+import {
+  clearWebOutlineEmergencyOps,
+  recordWebOutlineEmergencyOps,
+} from "../shell/web-draft-safety-store.ts";
 import { runDocOutlineBatch } from "./document-mutation-helpers.ts";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 
@@ -88,13 +90,13 @@ export function useDocumentOutlineBatchMutations({
       if (engine) {
         // Single-track Local-First: when SyncEngine is mounted, always write through Outbox + Replica.
         if (isUnloadingRef.current) {
-          recordEmergencyOutlineOps(workspaceScope, resolvedDocId, operations, currentNodes);
+          recordWebOutlineEmergencyOps(workspaceScope, resolvedDocId, operations, currentNodes);
         }
         result = await runOfflineBatch();
         if (isUnloadingRef.current) {
           await engine.flushLocalDraftsNow();
         }
-        clearStoredEmergencyOutlineOps(workspaceScope, resolvedDocId);
+        clearWebOutlineEmergencyOps(workspaceScope, resolvedDocId);
       } else {
         result = await executeOutlineBatchWithUnloadSupport({
           client,

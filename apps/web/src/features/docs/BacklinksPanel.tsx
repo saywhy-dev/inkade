@@ -35,6 +35,7 @@ import { ArrowUpRightIcon, Link2Icon, ListTreeIcon } from "@inkade/ui/icons";
 import { QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useContext, useEffect, useMemo, useState } from "react";
+import { readOutlineNodesReplicaFirst } from "../../lib/replica-read-helpers.ts";
 import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
 import { UnlinkedMentionsSection } from "./UnlinkedMentionsSection.tsx";
 
@@ -143,6 +144,7 @@ function BacklinksQueryNodeResolver({
   readonly children: (nodeMap: ReadonlyMap<OutlineNodeId, BacklinkSourceNodeSummary>) => React.ReactElement | null;
 }): React.ReactElement | null {
   const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
 
   const outlineNodeIdsNeeded = useMemo(() => {
     const ids = new Set<OutlineNodeId>();
@@ -185,7 +187,12 @@ function BacklinksQueryNodeResolver({
     {
       queries: outlineDocIds.map((docId) => ({
         queryKey: inkadeQueryKeys.outlineNodes(docId),
-        queryFn: () => sdkCtx!.client.outlineNodes.list(docId),
+        queryFn: () =>
+          readOutlineNodesReplicaFirst({
+            client: sdkCtx!.client,
+            documentId: docId,
+            syncCtx,
+          }),
         enabled: Boolean(sdkCtx?.client) && hasMissingNode,
         staleTime: 30_000,
       })),

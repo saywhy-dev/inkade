@@ -5,6 +5,7 @@ import { useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import type React from "react";
 import { createElement, useCallback } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { readDocumentReplicaFirst } from "../../lib/replica-read-helpers.ts";
 import {
   getFollowUpMetaMutationId,
   recordFollowUpMetaMutation,
@@ -434,6 +435,7 @@ function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: Tr
 function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
   const { t } = useInkadeTranslation();
   const syncCtx = useOptionalSyncEngine();
+  const queryClient = useQueryClient();
   const createDoc = useLocalFirstCreateDocument();
   const trashRestore = useLocalFirstTrashRestoreDocument();
 
@@ -443,7 +445,15 @@ function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, help
   >(
     {
       mutationFn: async (client, v) => {
-        const fullDoc = "contentMarkdown" in v.doc ? v.doc : await client.documents.get(v.doc.id);
+        const fullDoc =
+          "contentMarkdown" in v.doc
+            ? v.doc
+            : await readDocumentReplicaFirst({
+                client,
+                documentId: v.doc.id,
+                syncCtx,
+                queryClient,
+              });
         const { document: article } = await createDoc.mutateAsync({
           spaceId: ctx.researchSpaceId,
           kind: "article",

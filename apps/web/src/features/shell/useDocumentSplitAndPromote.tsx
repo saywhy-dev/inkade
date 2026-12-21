@@ -113,6 +113,7 @@ async function executeOutlineNodePromotion(
       </div>
     ),
     onUndo: async () => {
+      // Authoritative pre-write read for direct REST RMW; replicaStore may lag until SSE pull.
       const latestNodes = await client.outlineNodes.list(target.documentId);
       const liveNode = latestNodes.find((n) => n.id === target.rootNode.id);
       if (liveNode) {

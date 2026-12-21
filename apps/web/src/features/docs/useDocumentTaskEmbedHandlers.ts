@@ -15,6 +15,7 @@ import {
   notifyAttachmentMetaReady,
   stageOfflineImageAttachment,
 } from "../../lib/attachment-resolver.ts";
+import { readTaskReplicaFirst } from "../../lib/replica-read-helpers.ts";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import type { useWebSyncActions } from "../sync/index.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
@@ -81,12 +82,8 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
     queries: requestedTaskIds.map((taskId) => ({
       queryKey: inkadeQueryKeys.task(taskId),
       queryFn: async (): Promise<TaskRecord | null> => {
-        if (syncCtx?.replicaStore) {
-          const replica = await syncCtx.replicaStore.getEntity<TaskRecord>("task", taskId);
-          if (replica?.data && !replica.data.trashedAt) return replica.data;
-        }
         try {
-          return await client.tasks.get(taskId);
+          return await readTaskReplicaFirst({ client, taskId, syncCtx });
         } catch {
           return null;
         }

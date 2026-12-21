@@ -1,4 +1,5 @@
 import {
+  asDocumentId,
   asOutlineNodeId,
   type DocumentId,
   markdownToPlainText,
@@ -86,13 +87,13 @@ export function readStoredEmergencyOutlineOps(
   };
 }
 
-export function recordEmergencyOutlineOps(
+export function buildEmergencyOutlineOpsSnapshot(
   workspaceScope: string,
   documentId: DocumentId,
   operations: readonly OutlineBatchOperation[],
   baselineNodes: readonly OutlineNode[],
-): void {
-  if (typeof window === "undefined" || operations.length === 0) return;
+): StoredEmergencyOutlineSnapshot | null {
+  if (typeof window === "undefined" || operations.length === 0) return null;
   const existing = readStoredEmergencyOutlineOps(workspaceScope, documentId);
   const merged: OutlineBatchOperation[] = existing ? [...existing.operations] : [];
   for (const nextOp of operations) {
@@ -116,13 +117,41 @@ export function recordEmergencyOutlineOps(
     merged.push(nextOp);
   }
   const ownerKey = resolveCurrentDraftOwnerKey(workspaceScope);
-  writeLocalStorageJson(emergencyOutlineOpsKey(workspaceScope, documentId), {
+  return {
     documentId,
     operations: merged,
     baseCreateCounts: existing?.baseCreateCounts ?? computeBaselineCreateCounts(baselineNodes),
     updatedAt: new Date().toISOString(),
     ...(ownerKey ? { ownerKey } : {}),
+  };
+}
+
+export function writeStoredEmergencyOutlineOps(
+  workspaceScope: string,
+  snapshot: StoredEmergencyOutlineSnapshot,
+): boolean {
+  if (typeof window === "undefined") return false;
+  const ownerKey = snapshot.ownerKey?.trim() || resolveCurrentDraftOwnerKey(workspaceScope);
+  return writeLocalStorageJson(emergencyOutlineOpsKey(workspaceScope, snapshot.documentId), {
+    ...snapshot,
+    ...(ownerKey ? { ownerKey } : {}),
   } satisfies StoredEmergencyOutlineSnapshot);
+}
+
+export function recordEmergencyOutlineOps(
+  workspaceScope: string,
+  documentId: DocumentId,
+  operations: readonly OutlineBatchOperation[],
+  baselineNodes: readonly OutlineNode[],
+): void {
+  const snapshot = buildEmergencyOutlineOpsSnapshot(
+    workspaceScope,
+    documentId,
+    operations,
+    baselineNodes,
+  );
+  if (!snapshot) return;
+  writeStoredEmergencyOutlineOps(workspaceScope, snapshot);
 }
 
 export function clearStoredEmergencyOutlineOps(
@@ -131,6 +160,22 @@ export function clearStoredEmergencyOutlineOps(
 ): void {
   if (typeof window === "undefined") return;
   removeLocalStorageKey(emergencyOutlineOpsKey(workspaceScope, documentId));
+}
+
+export function listStoredEmergencyOutlineOps(
+  workspaceScope: string,
+): StoredEmergencyOutlineSnapshot[] {
+  if (typeof window === "undefined") return [];
+  const scopePrefix = `${EMERGENCY_OUTLINE_OPS_PREFIX}${workspaceScope}:`;
+  const snapshots: StoredEmergencyOutlineSnapshot[] = [];
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const key = window.localStorage.key(i);
+    if (!key || !key.startsWith(scopePrefix)) continue;
+    const docId = asDocumentId(key.slice(scopePrefix.length));
+    const snapshot = readStoredEmergencyOutlineOps(workspaceScope, docId);
+    if (snapshot) snapshots.push(snapshot);
+  }
+  return snapshots;
 }
 
 function resolveBatchNodeRef(

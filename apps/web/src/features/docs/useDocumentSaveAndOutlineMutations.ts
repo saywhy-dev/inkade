@@ -24,9 +24,9 @@ import { resolveCurrentDraftOwnerKey } from "../../lib/draft-owner-key.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import {
-  clearStoredEmergencyArticleDraftIfUnchanged,
-  readStoredEmergencyArticleDraft,
-} from "../shell/unload-draft-persistence.ts";
+  clearWebArticleEmergencyDraftIfUnchanged,
+  readWebArticleEmergencyDraft,
+} from "../shell/web-draft-safety-store.ts";
 import { clearConflictedEmergencyDraftMarker } from "./emergency-draft-markers.ts";
 import {
   evaluateDocumentSaveSettlement,
@@ -60,15 +60,15 @@ function clearEmergencyDraftAfterServerSave(args: {
   } = args;
   let cleared = false;
   if (capturedSnapshot) {
-    cleared = clearStoredEmergencyArticleDraftIfUnchanged(
+    cleared = clearWebArticleEmergencyDraftIfUnchanged(
       workspaceScope,
       targetDocId,
       capturedSnapshot,
     );
   } else if (stillSameDraft) {
-    const currentSnapshot = readStoredEmergencyArticleDraft(workspaceScope, targetDocId);
+    const currentSnapshot = readWebArticleEmergencyDraft(workspaceScope, targetDocId);
     if (currentSnapshot && currentSnapshot.contentMarkdown === savedMarkdown) {
-      cleared = clearStoredEmergencyArticleDraftIfUnchanged(
+      cleared = clearWebArticleEmergencyDraftIfUnchanged(
         workspaceScope,
         targetDocId,
         currentSnapshot,
@@ -162,7 +162,7 @@ function useDocumentSaveContentMutation(
         );
         const attemptOwnerKey = resolveCurrentDraftOwnerKey(attemptWorkspaceScope);
         latestAttemptSeqByDocRef.current.set(payload.targetDocId, sequence);
-        const capturedEmergencyDraft = readStoredEmergencyArticleDraft(
+        const capturedEmergencyDraft = readWebArticleEmergencyDraft(
           attemptWorkspaceScope,
           payload.targetDocId,
         );

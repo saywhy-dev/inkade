@@ -14,8 +14,11 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { readDocumentReplicaFirst } from "../../lib/replica-read-helpers.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
 import type { DispatchThreadTarget } from "../../features/shell/workspace-shell-store.ts";
@@ -66,6 +69,8 @@ export function useCommandPaletteHandlers({
 }: UseCommandPaletteHandlersOptions) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const queryClient = useQueryClient();
   const navigation = useAppNavigation();
 
   const handleSelectHit = async (hit: CommandPaletteSearchHit): Promise<void> => {
@@ -98,10 +103,17 @@ export function useCommandPaletteHandlers({
       return;
     }
     if (hit.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && hit.nodeId) {
-      let targetDoc: DocumentSummary | DocumentRecord | undefined = docById.get(hit.documentId);
+      let targetDoc: DocumentSummary | DocumentRecord | undefined =
+        docById.get(hit.documentId) ??
+        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(hit.documentId));
       if (!targetDoc) {
         try {
-          targetDoc = await client.documents.get(hit.documentId);
+          targetDoc = await readDocumentReplicaFirst({
+            client,
+            documentId: hit.documentId,
+            syncCtx,
+            queryClient,
+          });
         } catch (err) {
           inkadeNotifier.error(t("common.errorTitle"), err);
           targetDoc = undefined;

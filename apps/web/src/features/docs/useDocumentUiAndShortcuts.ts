@@ -15,7 +15,7 @@ import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import { useInkadeHotkey } from "../../lib/shortcuts.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { clearStoredEmergencyArticleDraft } from "../shell/unload-draft-persistence.ts";
+import { clearWebArticleEmergencyDraft } from "../shell/web-draft-safety-store.ts";
 import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
 import { clearConflictedEmergencyDraftMarker } from "./emergency-draft-markers.ts";
 import type { DocumentConflictState } from "./useDocumentDetailMutations.ts";
@@ -82,7 +82,7 @@ export function useDocumentReviewActions(options: {
     const nextBody = stripLeadingDuplicateTitle(serverDoc.contentMarkdown, serverDoc.title);
     // Clear both persisted halves of the conflicted draft before repainting the server body:
     // recovery effects would otherwise reload the discarded draft and reopen the conflict UI.
-    clearStoredEmergencyArticleDraft(workspaceScope, serverDoc.id);
+    clearWebArticleEmergencyDraft(workspaceScope, serverDoc.id);
     clearConflictedEmergencyDraftMarker(workspaceScope, serverDoc.id);
     queryClient.setQueryData(inkadeQueryKeys.document(serverDoc.id), serverDoc);
     latestDraftRef.current = nextBody;

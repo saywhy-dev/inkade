@@ -1,15 +1,10 @@
-import {
-  asDocumentId,
-  type BatchOutlineNodesResult,
-  type DocumentId,
-  type OutlineBatchOperation,
-  type OutlineNode,
-} from "@inkade/core";
 import type {
-  DraftStorageAdapter,
-  InkadeClient,
-  PersistedDraftRecord,
-} from "@inkade/sdk";
+  BatchOutlineNodesResult,
+  DocumentId,
+  OutlineBatchOperation,
+  OutlineNode,
+} from "@inkade/core";
+import type { InkadeClient } from "@inkade/sdk";
 import {
   isOfflineOrNetworkFailure,
   useInkadeClient,
@@ -19,17 +14,16 @@ import {
 import type React from "react";
 import { useEffect, useRef } from "react";
 import { dispatchKeepaliveOutlineBatch } from "../../lib/api.ts";
-import {
-  doesDraftOwnerMatch,
-  resolveCurrentDraftOwnerKey,
-} from "../../lib/draft-owner-key.ts";
-import {
-  readLocalStorageJson,
-  removeLocalStorageKey,
-  writeLocalStorageJson,
-} from "../../lib/storage.ts";
 import { resolveNewDocWorkspaceScope } from "./new-doc-draft.ts";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
+import {
+  clearStoredEmergencyArticleDraft,
+  clearStoredEmergencyArticleDraftIfUnchanged,
+  isPriorSessionEmergencyDraft,
+  readStoredEmergencyArticleDraft,
+  writeStoredEmergencyArticleDraft,
+  type StoredEmergencyArticleDraft,
+} from "./unload-draft/article-storage.ts";
 import {
   clearStoredEmergencyOutlineOps,
   readStoredEmergencyOutlineOps,
@@ -37,191 +31,25 @@ import {
   recordEmergencyOutlineOps,
   type StoredEmergencyOutlineSnapshot,
 } from "./unload-draft/outline-reconcile.ts";
+import {
+  clearWebOutlineEmergencyOps,
+  readWebOutlineEmergencyOps,
+  recordWebOutlineEmergencyOps,
+} from "./web-draft-safety-store.ts";
 
 export {
+  clearStoredEmergencyArticleDraft,
+  clearStoredEmergencyArticleDraftIfUnchanged,
   clearStoredEmergencyOutlineOps,
+  isPriorSessionEmergencyDraft,
+  readStoredEmergencyArticleDraft,
   readStoredEmergencyOutlineOps,
   reconcileEmergencyOutlineOps,
   recordEmergencyOutlineOps,
+  writeStoredEmergencyArticleDraft,
+  type StoredEmergencyArticleDraft,
   type StoredEmergencyOutlineSnapshot,
 };
-
-const EMERGENCY_ARTICLE_DRAFT_PREFIX = "inkade:doc-emergency-draft:v1:";
-let nextEmergencyArticleSnapshotSeq = 0;
-
-export interface StoredEmergencyArticleDraft {
-  readonly documentId: DocumentId;
-  readonly baseVersion: number;
-  readonly cleanMarkdown: string;
-  readonly contentMarkdown: string;
-  readonly updatedAt: string;
-  readonly ownerKey?: string | undefined;
-  readonly snapshotId?: string | undefined;
-  readonly sessionId?: string | undefined;
-  readonly mountEpoch?: number | undefined;
-}
-
-function normalizeOptionalSessionId(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function normalizeOptionalMountEpoch(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? Math.trunc(value)
-    : undefined;
-}
-
-export function isPriorSessionEmergencyDraft(
-  draft: Pick<StoredEmergencyArticleDraft, "sessionId">,
-  activeSessionId: string,
-): boolean {
-  return draft.sessionId === undefined || draft.sessionId !== activeSessionId;
-}
-
-function emergencyArticleDraftKey(workspaceScope: string, documentId: DocumentId): string {
-  return `${EMERGENCY_ARTICLE_DRAFT_PREFIX}${workspaceScope}:${documentId}`;
-}
-
-export function readStoredEmergencyArticleDraft(
-  workspaceScope: string,
-  documentId: DocumentId,
-): StoredEmergencyArticleDraft | null {
-  if (typeof window === "undefined") return null;
-  const parsed = readLocalStorageJson<Partial<StoredEmergencyArticleDraft>>(
-    emergencyArticleDraftKey(workspaceScope, documentId),
-  );
-  if (
-    !parsed ||
-    typeof parsed !== "object" ||
-    parsed.documentId !== documentId ||
-    typeof parsed.baseVersion !== "number" ||
-    typeof parsed.cleanMarkdown !== "string" ||
-    typeof parsed.contentMarkdown !== "string" ||
-    typeof parsed.updatedAt !== "string"
-  ) {
-    return null;
-  }
-  if (!doesDraftOwnerMatch(parsed.ownerKey, resolveCurrentDraftOwnerKey(workspaceScope))) {
-    return null;
-  }
-  const sessionId = normalizeOptionalSessionId(parsed.sessionId);
-  const mountEpoch = normalizeOptionalMountEpoch(parsed.mountEpoch);
-  return {
-    documentId,
-    baseVersion: parsed.baseVersion,
-    cleanMarkdown: parsed.cleanMarkdown,
-    contentMarkdown: parsed.contentMarkdown,
-    updatedAt: parsed.updatedAt,
-    ...(typeof parsed.ownerKey === "string" && parsed.ownerKey.trim().length > 0
-      ? { ownerKey: parsed.ownerKey.trim() }
-      : {}),
-    ...(typeof parsed.snapshotId === "string" && parsed.snapshotId.length > 0
-      ? { snapshotId: parsed.snapshotId }
-      : {}),
-    ...(sessionId !== undefined ? { sessionId } : {}),
-    ...(mountEpoch !== undefined ? { mountEpoch } : {}),
-  };
-}
-
-export function writeStoredEmergencyArticleDraft(
-  workspaceScope: string,
-  draft: StoredEmergencyArticleDraft,
-): boolean {
-  if (typeof window === "undefined") return false;
-  const ownerKey = draft.ownerKey?.trim() || resolveCurrentDraftOwnerKey(workspaceScope);
-  const snapshotId =
-    typeof draft.snapshotId === "string" && draft.snapshotId.length > 0
-      ? draft.snapshotId
-      : `${Date.now()}-${++nextEmergencyArticleSnapshotSeq}`;
-  const { sessionId: rawSessionId, mountEpoch: rawMountEpoch, ...baseDraft } = draft;
-  const sessionId = normalizeOptionalSessionId(rawSessionId);
-  const mountEpoch = normalizeOptionalMountEpoch(rawMountEpoch);
-  return writeLocalStorageJson(emergencyArticleDraftKey(workspaceScope, draft.documentId), {
-    ...baseDraft,
-    snapshotId,
-    ...(ownerKey ? { ownerKey } : {}),
-    ...(sessionId !== undefined ? { sessionId } : {}),
-    ...(mountEpoch !== undefined ? { mountEpoch } : {}),
-  });
-}
-
-export function clearStoredEmergencyArticleDraft(
-  workspaceScope: string,
-  documentId: DocumentId,
-): void {
-  if (typeof window === "undefined") return;
-  removeLocalStorageKey(emergencyArticleDraftKey(workspaceScope, documentId));
-}
-
-export function clearStoredEmergencyArticleDraftIfUnchanged(
-  workspaceScope: string,
-  documentId: DocumentId,
-  expected: Pick<StoredEmergencyArticleDraft, "updatedAt" | "contentMarkdown" | "snapshotId">,
-): boolean {
-  const current = readStoredEmergencyArticleDraft(workspaceScope, documentId);
-  if (!current) return false;
-  if (expected.snapshotId !== undefined || current.snapshotId !== undefined) {
-    if (current.snapshotId !== expected.snapshotId) return false;
-  } else if (
-    current.updatedAt !== expected.updatedAt ||
-    current.contentMarkdown !== expected.contentMarkdown
-  ) {
-    return false;
-  }
-  clearStoredEmergencyArticleDraft(workspaceScope, documentId);
-  return true;
-}
-
-export function createEmergencyArticleDraftStorageAdapter(
-  workspaceScope: string,
-): DraftStorageAdapter<StoredEmergencyArticleDraft> {
-  const scopePrefix = `${EMERGENCY_ARTICLE_DRAFT_PREFIX}${workspaceScope}:`;
-  return {
-    saveDraft(record: PersistedDraftRecord<StoredEmergencyArticleDraft>): void {
-      const ok = writeStoredEmergencyArticleDraft(workspaceScope, record.payload);
-      if (!ok) {
-        throw new Error(`Failed to persist emergency article draft for ${record.entityId}`);
-      }
-    },
-    loadDraft(_entityType: string, entityId: string): PersistedDraftRecord<StoredEmergencyArticleDraft> | null {
-      const payload = readStoredEmergencyArticleDraft(workspaceScope, asDocumentId(entityId));
-      if (!payload) return null;
-      return {
-        key: `${entityTypeDoc}:${entityId}`,
-        entityType: "document",
-        entityId,
-        revision: 1,
-        payload,
-        savedAt: payload.updatedAt,
-      };
-    },
-    deleteDraft(_entityType: string, entityId: string): void {
-      clearStoredEmergencyArticleDraft(workspaceScope, asDocumentId(entityId));
-    },
-    listDrafts(): readonly PersistedDraftRecord<StoredEmergencyArticleDraft>[] {
-      if (typeof window === "undefined") return [];
-      const records: PersistedDraftRecord<StoredEmergencyArticleDraft>[] = [];
-      for (let i = 0; i < window.localStorage.length; i += 1) {
-        const key = window.localStorage.key(i);
-        if (!key || !key.startsWith(scopePrefix)) continue;
-        const docId = asDocumentId(key.slice(scopePrefix.length));
-        const payload = readStoredEmergencyArticleDraft(workspaceScope, docId);
-        if (!payload) continue;
-        records.push({
-          key: `document:${docId}`,
-          entityType: "document",
-          entityId: docId,
-          revision: 1,
-          payload,
-          savedAt: payload.updatedAt,
-        });
-      }
-      return records;
-    },
-  };
-}
-
-const entityTypeDoc = "document";
 
 /**
  * Tracks browser unload transitions (`beforeunload` / `pagehide`) in capture phase
@@ -306,13 +134,13 @@ export async function executeOutlineBatchWithUnloadSupport(options: {
   } = options;
 
   if (isUnloading) {
-    recordEmergencyOutlineOps(workspaceScope, documentId, operations, currentNodes);
+    recordWebOutlineEmergencyOps(workspaceScope, documentId, operations, currentNodes);
     if (!isOffline) {
       const keepalive = dispatchKeepaliveOutlineBatch(client, { documentId, operations });
       if (keepalive.dispatched) {
         return keepalive.promise
           .then((result) => {
-            clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+            clearWebOutlineEmergencyOps(workspaceScope, documentId);
             applyNodesToCache(result.nodes);
             return result;
           })
@@ -320,7 +148,7 @@ export async function executeOutlineBatchWithUnloadSupport(options: {
             if (isNetworkFailure(err) && runOfflineBatch) {
               const offlineRes = await runOfflineBatch();
               await flushLocalDrafts?.();
-              clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+              clearWebOutlineEmergencyOps(workspaceScope, documentId);
               return offlineRes;
             }
             throw err;
@@ -330,7 +158,7 @@ export async function executeOutlineBatchWithUnloadSupport(options: {
     if (runOfflineBatch) {
       const offlineRes = await runOfflineBatch();
       await flushLocalDrafts?.();
-      clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+      clearWebOutlineEmergencyOps(workspaceScope, documentId);
       return offlineRes;
     }
     return undefined;
@@ -338,18 +166,18 @@ export async function executeOutlineBatchWithUnloadSupport(options: {
 
   if (isOffline && runOfflineBatch) {
     const offlineRes = await runOfflineBatch();
-    clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+    clearWebOutlineEmergencyOps(workspaceScope, documentId);
     return offlineRes;
   }
 
   try {
     const result = await executeOnlineBatch();
-    clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+    clearWebOutlineEmergencyOps(workspaceScope, documentId);
     return result;
   } catch (err) {
     if (runOfflineBatch && isNetworkFailure(err)) {
       const offlineRes = await runOfflineBatch();
-      clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+      clearWebOutlineEmergencyOps(workspaceScope, documentId);
       return offlineRes;
     }
     throw err;
@@ -377,7 +205,7 @@ export function useOutlineEmergencyRecovery(options: {
 
   useEffect(() => {
     if (!documentId || loadedNodes === undefined || isUnloadingRef.current) return;
-    const snapshot = readStoredEmergencyOutlineOps(workspaceScope, documentId);
+    const snapshot = readWebOutlineEmergencyOps(workspaceScope, documentId);
     if (!snapshot) return;
 
     const { pendingOps, optimisticNodes } = reconcileEmergencyOutlineOps(
@@ -387,7 +215,7 @@ export function useOutlineEmergencyRecovery(options: {
     );
     const snapshotKey = `${documentId}:${snapshot.updatedAt}`;
     if (pendingOps.length === 0) {
-      clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+      clearWebOutlineEmergencyOps(workspaceScope, documentId);
       return;
     }
 
@@ -408,7 +236,7 @@ export function useOutlineEmergencyRecovery(options: {
         .mutateAsync({ documentId, operations: pendingOps })
         .then(async (res) => {
           await engine.flushLocalDraftsNow();
-          clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+          clearWebOutlineEmergencyOps(workspaceScope, documentId);
           applyNodesToCache(res.nodes);
           onReplaySuccess?.();
         })
@@ -422,12 +250,14 @@ export function useOutlineEmergencyRecovery(options: {
       return;
     }
 
+    // Authoritative pre-write read before direct REST outlineNodes.batch replay;
+    // replicaStore may lag behind a pagehide keepalive POST until SSE pull.
     void client.outlineNodes
       .list(documentId)
       .then((freshNodes) => {
         const reconciled = reconcileEmergencyOutlineOps(documentId, snapshot, freshNodes);
         if (reconciled.pendingOps.length === 0) {
-          clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+          clearWebOutlineEmergencyOps(workspaceScope, documentId);
           applyNodesToCache(freshNodes);
           onReplaySuccess?.();
           return;
@@ -435,7 +265,7 @@ export function useOutlineEmergencyRecovery(options: {
         return client.outlineNodes
           .batch({ documentId, operations: reconciled.pendingOps })
           .then((res) => {
-            clearStoredEmergencyOutlineOps(workspaceScope, documentId);
+            clearWebOutlineEmergencyOps(workspaceScope, documentId);
             applyNodesToCache(res.nodes);
             onReplaySuccess?.();
           });
@@ -450,14 +280,14 @@ export function useOutlineEmergencyRecovery(options: {
       });
   }, [
     applyNodesToCache,
-    client.outlineNodes,
+    client,
     documentId,
     isFetching,
     isUnloadingRef,
     loadedNodes,
     localOutlineBatch,
     onReplaySuccess,
-    syncCtx?.engine,
+    syncCtx,
     workspaceScope,
   ]);
 }

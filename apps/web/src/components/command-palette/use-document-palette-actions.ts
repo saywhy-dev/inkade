@@ -5,10 +5,12 @@ import {
   useLocalFirstPatchDocumentMeta,
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
+  type SyncReplicaQueryContext,
 } from "@inkade/sdk/react";
 import { saveBlob } from "@inkade/ui";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { readDocumentReplicaFirst } from "../../lib/replica-read-helpers.ts";
 import {
   useActiveDocumentCommandEntry,
   type ActiveDocumentCommandEntry,
@@ -32,6 +34,8 @@ type InkadeClient = ReturnType<typeof useInkadeClient>;
 interface DocumentPaletteContext {
   readonly t: CommandTranslateFn;
   readonly client: InkadeClient;
+  readonly syncCtx: SyncReplicaQueryContext | null;
+  readonly queryClient: QueryClient;
   readonly hasSyncEngine: boolean;
   readonly patchDocumentMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
   readonly trashRestoreDocument: ReturnType<typeof useLocalFirstTrashRestoreDocument>;
@@ -59,6 +63,8 @@ function buildCopyText(t: CommandTranslateFn) {
 function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentCommandActionHandlers {
   const {
     client,
+    syncCtx,
+    queryClient,
     hasSyncEngine,
     patchDocumentMeta,
     trashRestoreDocument,
@@ -105,7 +111,12 @@ function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentComm
     onCopyMarkdown: () => {
       void (async () => {
         try {
-          const full = await client.documents.get(documentId);
+          const full = await readDocumentReplicaFirst({
+            client,
+            documentId,
+            syncCtx,
+            queryClient,
+          });
           await copyText(full.contentMarkdown);
         } catch (err) {
           inkadeNotifier.error(t("common.errorTitle"), err);
@@ -126,7 +137,12 @@ function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentComm
     onExportMarkdown: () => {
       void (async () => {
         try {
-          const full = await client.documents.get(documentId);
+          const full = await readDocumentReplicaFirst({
+            client,
+            documentId,
+            syncCtx,
+            queryClient,
+          });
           saveBlob(new Blob([full.contentMarkdown], { type: "text/markdown;charset=utf-8" }), `${full.title || title}.md`);
         } catch (err) {
           inkadeNotifier.error(t("common.errorTitle"), err);
@@ -157,6 +173,7 @@ function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentComm
 function buildDocumentPaletteActions(params: {
   readonly t: CommandTranslateFn;
   readonly client: InkadeClient;
+  readonly syncCtx: SyncReplicaQueryContext | null;
   readonly hasSyncEngine: boolean;
   readonly patchDocumentMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
   readonly trashRestoreDocument: ReturnType<typeof useLocalFirstTrashRestoreDocument>;
@@ -179,6 +196,8 @@ function buildDocumentPaletteActions(params: {
   const baseActions = buildDocumentCommandActions(params.t, buildDocumentPaletteHandlers({
     t: params.t,
     client: params.client,
+    syncCtx: params.syncCtx,
+    queryClient: params.queryClient,
     hasSyncEngine: params.hasSyncEngine,
     patchDocumentMeta: params.patchDocumentMeta,
     trashRestoreDocument: params.trashRestoreDocument,
@@ -214,6 +233,7 @@ export function useDocumentPaletteActions(params: {
       buildDocumentPaletteActions({
         t,
         client,
+        syncCtx,
         hasSyncEngine,
         patchDocumentMeta,
         trashRestoreDocument,
@@ -222,6 +242,6 @@ export function useDocumentPaletteActions(params: {
         activeSpaces,
         activeEntry,
       }),
-    [activeEntry, activeSpaces, client, docById, hasSyncEngine, patchDocumentMeta, queryClient, t, trashRestoreDocument],
+    [activeEntry, activeSpaces, client, docById, hasSyncEngine, patchDocumentMeta, queryClient, syncCtx, t, trashRestoreDocument],
   );
 }
