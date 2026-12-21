@@ -265,19 +265,25 @@ export function isRealtimeReplicaFresh(
   return freshness.realtimeConnected && !freshness.pendingCatchupPull;
 }
 
+function isAuthBootstrapQueryKey(key: readonly unknown[]): boolean {
+  return (
+    key[0] === inkadeQueryKeys.all[0] &&
+    (key[1] === "bootstrap" || key[1] === "whoami" || key[1] === "session-boot")
+  );
+}
+
 function purgeNonBootstrapQueries(queryClient: QueryClient): void {
-  const rootKey = inkadeQueryKeys.bootstrap()[0];
   queryClient.removeQueries({
     predicate: (query) => {
       const key = query.queryKey;
-      return !(
-        Array.isArray(key) &&
-        key[0] === rootKey &&
-        (key[1] === "bootstrap" || key[1] === "whoami")
-      );
+      return !(Array.isArray(key) && isAuthBootstrapQueryKey(key));
     },
   });
   void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+  void queryClient.invalidateQueries(
+    { queryKey: inkadeQueryKeys.sessionBoot() },
+    { cancelRefetch: false },
+  );
 }
 
 function markNonBootstrapQueriesStale(queryClient: QueryClient): void {
@@ -286,13 +292,7 @@ function markNonBootstrapQueriesStale(queryClient: QueryClient): void {
     {
       predicate: (query) => {
         const key = query.queryKey;
-        return (
-          Array.isArray(key) &&
-          key[0] === rootKey &&
-          key[1] !== "bootstrap" &&
-          key[1] !== "whoami" &&
-          key[1] !== "session-boot"
-        );
+        return Array.isArray(key) && key[0] === rootKey && !isAuthBootstrapQueryKey(key);
       },
       refetchType: "none",
     },

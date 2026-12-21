@@ -3608,4 +3608,103 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
       await engine.stop();
     }
   });
+
+  test("phase=revoked removes data queries while preserving bootstrap, whoami, and session-boot for revalidation", async () => {
+    const queryClient = createTrackedQueryClient();
+    const replica = new MemoryReplicaStore("ns_revoke_preserve_boot");
+    const outbox = new MemoryOutboxStore("ns_revoke_preserve_boot");
+    const engine = new SyncEngine({
+      namespace: "ns_revoke_preserve_boot",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport: createTestTransport(),
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+    });
+    const listeners = new Set<(state: SyncEngineState) => void>();
+    let currentState: SyncEngineState = {
+      ...engine.getState(),
+      online: true,
+      phase: "idle",
+      bootstrapComplete: true,
+    };
+    const getStateSpy = spyOn(engine, "getState").mockImplementation(() => currentState);
+    const subSpy = spyOn(engine, "subscribe").mockImplementation((fn) => {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    });
+    const emit = (next: SyncEngineState): void => {
+      currentState = next;
+      for (const fn of [...listeners]) fn(next);
+    };
+
+    queryClient.setQueryData(inkadeQueryKeys.bootstrap(), { initialized: true });
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), { workspaceId: "ws_1" });
+    queryClient.setQueryData(inkadeQueryKeys.sessionBoot(), {
+      authenticated: true,
+      authStatus: "authenticated",
+    });
+    queryClient.setQueryData(inkadeQueryKeys.documentsPrefix(), [{ id: "doc_secret" }]);
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [{ id: "spc_secret" }]);
+    queryClient.setQueryData(["unrelated", "cached"], { secret: true });
+
+    const invalidatedCalls: Array<{ readonly key: string; readonly cancelRefetch?: boolean | undefined }> = [];
+    const invalidateSpy = spyOn(queryClient, "invalidateQueries").mockImplementation(
+      (filters, options) => {
+        if (filters?.queryKey) {
+          invalidatedCalls.push({
+            key: JSON.stringify(filters.queryKey),
+            cancelRefetch: options?.cancelRefetch,
+          });
+        }
+        return Promise.resolve();
+      },
+    );
+
+    const mount = await mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <SyncEngineProvider
+          engine={engine}
+          outboxStore={outbox}
+          queryClient={queryClient}
+          replicaStore={replica}
+        >
+          <div />
+        </SyncEngineProvider>
+      </QueryClientProvider>,
+    );
+    try {
+      act(() => {
+        emit({ ...currentState, phase: "revoked" });
+      });
+      await flushAct();
+
+      expect(queryClient.getQueryData(inkadeQueryKeys.bootstrap())).toEqual({ initialized: true });
+      expect(queryClient.getQueryData(inkadeQueryKeys.whoami())).toEqual({ workspaceId: "ws_1" });
+      expect(queryClient.getQueryData(inkadeQueryKeys.sessionBoot())).toEqual({
+        authenticated: true,
+        authStatus: "authenticated",
+      });
+      expect(queryClient.getQueryData(inkadeQueryKeys.documentsPrefix())).toBeUndefined();
+      expect(queryClient.getQueryData(inkadeQueryKeys.spaces(false))).toBeUndefined();
+      expect(queryClient.getQueryData(["unrelated", "cached"])).toBeUndefined();
+      expect(invalidatedCalls).toContainEqual({
+        key: JSON.stringify(inkadeQueryKeys.whoami()),
+        cancelRefetch: undefined,
+      });
+      expect(invalidatedCalls).toContainEqual({
+        key: JSON.stringify(inkadeQueryKeys.sessionBoot()),
+        cancelRefetch: false,
+      });
+    } finally {
+      invalidateSpy.mockRestore();
+      getStateSpy.mockRestore();
+      subSpy.mockRestore();
+      await mount.unmount();
+      await engine.stop();
+    }
+  });
 });
